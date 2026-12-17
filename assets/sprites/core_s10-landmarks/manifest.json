@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/spritegen/buildCoreS10Landmarks.ts v3 (NB3 + 45deg SE cast shadow)",
+ "generator": "tools/spritegen/buildCoreS10Landmarks.ts v4 (NB3 + PixelLab W2C, 45deg SE cast shadow)",
  "image": "landmarks.png",
- "imageSha256": "cf300624bba7a09319c4a0877bfec1f4844053fdf8bc6adc2f5bee34e1a61028",
+ "imageSha256": "088705d8a00f1d91e36cd1124cc42a541a02de8b8b85f34bff322ed0de8917f2",
  "sprites": [
   {
    "id": "v8p_lm_cs10_command_spire",
@@ -154,6 +154,44 @@
     "decorative",
     "core_s10",
     "launch_deflector"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_coolant_conduit",
+   "x": 384,
+   "y": 2,
+   "w": 48,
+   "h": 46,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 10,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "coolant_conduit"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_telemetry_spire",
+   "x": 434,
+   "y": 2,
+   "w": 41,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 11,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "telemetry_spire"
    ]
   }
  ]

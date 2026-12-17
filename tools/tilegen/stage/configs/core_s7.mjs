@@ -685,7 +685,7 @@ export function define({ P, root }) {
   const chunks = [
     {
       id: 'obsidian_shelf', rows: 48, loop: true, worldOriginY: 0, sample,
-      // Positioned cleanly clear of bays landmarks (geothermal_vent@52,122, caldera_fissure@166,260, basalt_monolith@50,409, seismic_tower@170,554, coolant_silo@52,694)
+      // Positioned cleanly clear of bays landmarks (geothermal_vent@52,122, caldera_fissure@166,260, basalt_monolith@50,409, seismic_tower@168,553, coolant_silo@52,694)
       craterStamps: [
         ['crater_2', 152, 108],
         ['crater_0', 112, 298],
@@ -704,7 +704,8 @@ export function define({ P, root }) {
         ['crater_1', 120, 566],
         ['crater_3', 178, 690],
       ],
-      landmarks: bays(['slag_crucible', 'caldera_fissure', 'basalt_monolith', 'lava_crane', 'geothermal_vent'], 144, 78, 192, 24),
+      // W2C: the rift's 3 repeat bays now carry the PixelLab volcanic set-pieces (obsidian_pylon, ash_collector, magma_turbine)
+      landmarks: bays(['slag_crucible', 'obsidian_pylon', 'ash_collector', 'lava_crane', 'magma_turbine'], 144, 78, 192, 24),
     },
     joint,
     vaultSeam,

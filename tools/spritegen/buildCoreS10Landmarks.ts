@@ -6,6 +6,7 @@
 // `assets/tiles/sources/nb3_s10_{clouds,reactor_trench}.png`, then deterministically builds
 // `assets/sprites/core_s10-landmarks/landmarks.png` + `manifest.json` with 45° SE hard cast shadows
 // (`#0b0d1a @ 150`), <= 15 opaque colors per landmark, 0 orphans, 0 forbidden magenta, 0 hazard yellow.
+// Wave 2 lane W2C appends 2 PixelLab v2 reactor-trench set-pieces from `pl_sources/pl_*.png`.
 //
 // Usage:
 //   node tools/spritegen/buildCoreS10Landmarks.ts --ingest-raw [--preview]
@@ -84,6 +85,14 @@ const LANDMARKS: readonly LandmarkSpec[] = [
   { type: 'catapult_tower',     plate: 'b', col: 1, row: 0, w: 38, h: 46, shadow: 9,  pal: LM_PAL_GLOW },
   { type: 'aegis_pylon',        plate: 'b', col: 0, row: 1, w: 40, h: 42, shadow: 9,  pal: LM_PAL_GLOW },
   { type: 'launch_deflector',   plate: 'b', col: 1, row: 1, w: 44, h: 38, shadow: 7,  pal: LM_PAL_MAIN },
+];
+
+// PixelLab v2 (Wave 2 lane W2C) reactor-trench set-pieces: committed cleaned 1x bodies in `pl_sources/pl_<type>.png`
+// (tools/artgen/pixellab_w2c_s7_s10_landmarks.mjs), appended after the 8 NB3 landmarks.
+const LM_PL_DIR = join(LM_DIR, 'pl_sources');
+const PL_LANDMARKS: readonly { type: string; shadow: number }[] = [
+  { type: 'coolant_conduit', shadow: 6 },
+  { type: 'telemetry_spire', shadow: 9 },
 ];
 
 interface RgbaImg {
@@ -254,11 +263,15 @@ function ingestRawLandmarksAndTiles(): void {
 }
 
 function buildLandmarksFromSources() {
-  const images = LANDMARKS.map((lm) => {
-    const p = join(LM_SRC_DIR, `nb3_${lm.type}.png`);
+  const specs = [
+    ...LANDMARKS.map((lm) => ({ type: lm.type, shadow: lm.shadow, p: join(LM_SRC_DIR, `nb3_${lm.type}.png`), nb3: true })),
+    ...PL_LANDMARKS.map((lm) => ({ type: lm.type, shadow: lm.shadow, p: join(LM_PL_DIR, `pl_${lm.type}.png`), nb3: false })),
+  ];
+  const images = specs.map((lm) => {
+    const p = lm.p;
     if (!existsSync(p)) throw new Error(`Missing committed landmark source ${p}. Run with --ingest-raw first.`);
     const body: RgbaImg = readPng(p);
-    if (countOrphanPixels(body) !== 0) throw new Error(`${lm.type} source has orphans`);
+    if (lm.nb3 && countOrphanPixels(body) !== 0) throw new Error(`${lm.type} source has orphans`);
 
     // Cast unified 45° SE hard shadow (#0b0d1a @ 150)
     const shadowed: RgbaImg = recastSilhouetteShadow(body, lm.shadow);
@@ -311,7 +324,7 @@ function buildLandmarksFromSources() {
   const png = encodePng(sheet);
   const manifest = {
     version: 1,
-    generator: 'tools/spritegen/buildCoreS10Landmarks.ts v3 (NB3 + 45deg SE cast shadow)',
+    generator: 'tools/spritegen/buildCoreS10Landmarks.ts v4 (NB3 + PixelLab W2C, 45deg SE cast shadow)',
     image: 'landmarks.png',
     imageSha256: createHash('sha256').update(png).digest('hex'),
     sprites,
@@ -346,6 +359,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     mkdirSync(PREVIEW_DIR, { recursive: true });
     writePng(join(PREVIEW_DIR, 'core_s10-landmarks-4x.png'), scaleNearest(built.sheet, 4));
   }
-  console.log(`core_s10 ${built.manifest.sprites.length} NB3 landmarks ${built.sheet.width}x${built.sheet.height} sha256=${built.manifest.imageSha256}`);
+  console.log(`core_s10 ${built.manifest.sprites.length} landmarks ${built.sheet.width}x${built.sheet.height} sha256=${built.manifest.imageSha256}`);
   for (const s of built.manifest.sprites) console.log(`  ${s.id}: ${s.w}x${s.h} (${s.colors} colours)`);
 }

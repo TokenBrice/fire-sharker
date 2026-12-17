@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rail-side fortifications and industrial yards (Core Sector 9 — Iron Bastion, NB3 + Track L).
+// Rail-side fortifications and industrial yards (Core Sector 9 — Iron Bastion, NB3 + PixelLab W2C).
 // Keep footprints <= 48 px wide so every footing sits cleanly inside a single inter-track plaza.
 //
 // Usage:
@@ -23,12 +23,10 @@ import {
   NB3_RAW_ROOT,
   REPO_ROOT,
 } from '../artgen/nb3.mjs';
-import { box, ngon, prism, rect, type Mesh } from './mesh.ts';
-import { render, type Decal } from './render.ts';
-import { drum, type Landmark } from './buildCoreS7Landmarks.ts';
 
 const DIR = fileURLToPath(new URL('../../assets/sprites/core_s9-landmarks/', import.meta.url));
 const NB3_SRC_DIR = join(DIR, 'nb3_sources');
+const PL_SRC_DIR = join(DIR, 'pl_sources');
 const RAW_UNITS_DIR = join(NB3_RAW_ROOT, 'core-s9/units');
 const RAW_BOSS_DIR = join(NB3_RAW_ROOT, 'core-s9/boss');
 const QA_DIR = join(NB3_RAW_ROOT, 'core-s9/qa');
@@ -214,111 +212,20 @@ function generateNb3LandmarkSources(): void {
 // Track L Rail-Yard Fortifications
 // ─────────────────────────────────────────────────────────────────────────────
 
-const iron = 'crane_gunmetal', steel = 'steel', rust = 'rust', dark = 'dark_metal';
-const piers = (height: number): Mesh => [-14, 14].flatMap(x => [
-  ...box(x - 4.5, -8, x + 4.5, 8, 0, 5, { mat: dark }),
-  ...box(x - 3.5, -6.5, x + 3.5, 6.5, 5, height, { mat: steel, topScale: 0.78 }),
-]);
-
-function signalGantry(): Mesh {
-  return [
-    ...piers(28),
-    ...box(-19, -5.5, 19, 5.5, 27, 31, { mat: iron, topScale: 0.95 }),
-    ...box(-19, -5.5, 19, -2.5, 31, 34, { mat: steel }),
-    ...[-13, 0, 13].flatMap(x => [
-      ...box(x - 3.5, -1.5, x + 3.5, 6.5, 29, 36, { mat: dark }),
-      ...drum(x, 2.5, 2.6, 36, 38, x === 0 ? 'livery_red' : 'gunship_teal', 1, 1),
-    ]),
-    ...box(-18, 4, -15, 8, 5, 29, { mat: rust }),
-  ];
-}
-
-function armoredVent(): Mesh {
-  return [
-    ...box(-18, -16, 18, 16, 0, 5, { mat: dark, topScale: 0.96 }),
-    ...box(-16, -15, 16, 15, 5, 14, { mat: iron, topScale: 0.84 }),
-    ...box(-12, -12, 12, 12, 14, 16, { mat: dark, bias: -1 }),
-    ...[-9, -4.5, 0, 4.5, 9].flatMap(y => prism(rect(-11.5, y - 1.3, 11.5, y + 1.3), 16, 20,
-      { mat: steel, topShift: [0, 1.4] })),
-    ...[-14, 14].flatMap(x => box(x - 1.8, -12, x + 1.8, 12, 11, 18, { mat: rust, bias: 1 })),
-    ...[-7, 7].flatMap(x => drum(x, -14, 3.2, 5, 17, steel)),
-  ];
-}
-
-function switchHouse(): Mesh {
-  return [
-    ...box(-18, -14, 18, 14, 0, 5, { mat: iron, topScale: 0.96 }),
-    ...box(-15, -11, 15, 11, 5, 19, { mat: 'citadel_brick', topScale: 0.97 }),
-    ...box(-17, -12, 17, 12, 19, 23, { mat: steel, topScale: 0.9 }),
-    ...box(-14, -10, 14, 9, 23, 27, { mat: iron }),
-    ...[-11, -5, 1, 7].flatMap(x => box(x, 10, x + 4.2, 12.5, 11, 17.5, { mat: 'glass', bias: 2 })),
-    ...drum(8, -4, 4, 27, 40, rust, 0.82),
-    ...drum(8, -4, 2.8, 40, 42, dark),
-    ...[-11, -6, -1].flatMap(x => box(x - 0.8, -6, x + 0.8, 4, 27, 29, { mat: steel })),
-    ...box(-12, -8, -1, -6, 27, 34, { mat: steel }),
-  ];
-}
-
-function blastPylon(): Mesh {
-  return [
-    ...box(-16, -14, 16, 14, 0, 6, { mat: dark, topScale: 0.95 }),
-    ...prism(ngon(0, 0, 15, 13, 8, Math.PI / 8), 6, 38, { mat: iron, topScale: 0.64 }),
-    ...[-11, 11].flatMap(x => box(x - 3, -9, x + 3, 10, 5, 30, { mat: steel, topScale: 0.6 })),
-    ...box(-10, -8, 10, 8, 38, 42, { mat: rust, bias: 1 }),
-    ...box(-7.5, -6.5, 7.5, 6.5, 42, 46, { mat: dark }),
-    ...box(-3, -5, 3, 5, 46, 48, { mat: 'gunship_teal', bias: 1 }),
-  ];
-}
-
-function conduitArch(): Mesh {
-  return [
-    ...piers(16),
-    ...[-6, 0, 6].flatMap(y => [-1, 1].flatMap(s =>
-      prism(rect(s * 14 - 2.5, y - 1.8, s * 14 + 2.5, y + 1.8), 14, 29, {
-        mat: rust, topShift: [-s * 12, 0], bias: 1,
-      }))),
-    ...box(-4, -10, 4, 10, 23, 31, { mat: steel, topScale: 0.92 }),
-    ...drum(0, 0, 4.5, 31, 35, iron),
-    ...drum(0, 0, 2.4, 35, 37, 'gunship_teal', 1, 1),
-  ];
-}
-
-function craneHoist(): Mesh {
-  return [
-    ...box(-18, -14, 18, 15, 0, 4, { mat: dark, topScale: 0.96 }),
-    ...[-12, 12].flatMap(x => box(x - 3.6, -11, x + 3.6, 10, 4, 21, { mat: iron, topScale: 0.8 })),
-    ...box(-17, -6, 17, 6, 21, 25, { mat: steel }),
-    ...[-9, 9].flatMap(x => drum(x, 0, 6.2, 25, 29, rust)),
-    ...[-9, 9].flatMap(x => drum(x, 0, 3.6, 29, 31, dark)),
-    ...box(-3, 2, 3, 14, 14, 24, { mat: steel }),
-    ...box(-9, 10, 9, 16, 7, 14, { mat: rust, bias: 1 }),
-  ];
-}
-
-function radarArray(): Mesh {
-  return [
-    ...prism(ngon(0, 0, 17, 16, 8, Math.PI / 8), 0, 6, { mat: dark, topScale: 0.94 }),
-    ...prism(ngon(0, 0, 14, 13, 8, Math.PI / 8), 6, 16, { mat: iron, topScale: 0.88 }),
-    ...box(-12, 6, 12, 13, 6, 15, { mat: rust }),
-    ...drum(0, -1, 7, 16, 26, steel, 0.82),
-    ...box(-15, -3, 15, 2, 25, 31, { mat: steel, bias: 1 }),
-    ...[-11, -5, 1, 7, 12].flatMap(x => box(x - 1, -4, x + 1, 3, 27, 33, { mat: iron })),
-    ...drum(0, -1, 2.5, 31, 41, 'gunship_teal', 1, 1),
-  ];
-}
-
+// PixelLab v2 (Wave 2 lane W2C) rail-yard set-pieces: committed cleaned 1x bodies in `pl_sources/pl_<type>.png`
+// (tools/artgen/pixellab_w2c_s7_s10_landmarks.mjs). They replace the 7 procedural Track L structures (same ids).
 type LandmarkSpec =
-  | ({ kind: 'trackl' } & Landmark)
+  | { kind: 'pl'; type: string; shadow: number }
   | { kind: 'nb3'; type: string; shadow: number; srcFile: string };
 
 const LANDMARKS: LandmarkSpec[] = [
-  { kind: 'trackl', type: 'signal_gantry', shadow: 7, mesh: signalGantry() },
-  { kind: 'trackl', type: 'armored_vent', shadow: 6, mesh: armoredVent() },
-  { kind: 'trackl', type: 'switch_house', shadow: 8, mesh: switchHouse() },
-  { kind: 'trackl', type: 'blast_pylon', shadow: 10, mesh: blastPylon() },
-  { kind: 'trackl', type: 'conduit_arch', shadow: 7, mesh: conduitArch() },
-  { kind: 'trackl', type: 'crane_hoist', shadow: 8, mesh: craneHoist() },
-  { kind: 'trackl', type: 'radar_array', shadow: 8, mesh: radarArray() },
+  { kind: 'pl', type: 'signal_gantry', shadow: 6 },
+  { kind: 'pl', type: 'armored_vent', shadow: 6 },
+  { kind: 'pl', type: 'switch_house', shadow: 7 },
+  { kind: 'pl', type: 'blast_pylon', shadow: 8 },
+  { kind: 'pl', type: 'conduit_arch', shadow: 6 },
+  { kind: 'pl', type: 'crane_hoist', shadow: 7 },
+  { kind: 'pl', type: 'radar_array', shadow: 7 },
   { kind: 'nb3', type: 'searchlight_tower', shadow: 8, srcFile: 'nb3_searchlight_tower.png' },
   { kind: 'nb3', type: 'laser_gate_pylon', shadow: 9, srcFile: 'nb3_laser_gate_pylon.png' },
   { kind: 'nb3', type: 'armored_casemate', shadow: 8, srcFile: 'nb3_armored_casemate.png' },
@@ -326,25 +233,9 @@ const LANDMARKS: LandmarkSpec[] = [
 
 function buildInMemory() {
   const images = LANDMARKS.map((spec) => {
-    let bodyImg: Img;
-    if (spec.kind === 'trackl') {
-      const f = render(spec.mesh, {
-        w: spec.canvas?.w ?? 76,
-        h: spec.canvas?.h ?? 84,
-        ax: spec.canvas?.ax ?? 38,
-        ay: spec.canvas?.ay ?? 50,
-        castShadow: true,
-        oblique: 0.42,
-        contrast: 'punchy',
-        maxColours: 15,
-        shadowReach: 180,
-      }, spec.decals);
-      bodyImg = { width: f.w, height: f.h, data: f.rgba };
-    } else {
-      const p = join(NB3_SRC_DIR, spec.srcFile);
-      if (!existsSync(p)) throw new Error(`Missing committed NB3 landmark source: ${p}`);
-      bodyImg = readPng(p) as Img;
-    }
+    const p = spec.kind === 'pl' ? join(PL_SRC_DIR, `pl_${spec.type}.png`) : join(NB3_SRC_DIR, spec.srcFile);
+    if (!existsSync(p)) throw new Error(`Missing committed landmark source: ${p}`);
+    const bodyImg = readPng(p) as Img;
 
     const img = recastSilhouetteShadow(bodyImg, spec.shadow) as Img;
     const colors = new Set<number>();
@@ -390,7 +281,7 @@ function buildInMemory() {
   const sha = createHash('sha256').update(png).digest('hex');
   const manifestObj = {
     version: 1,
-    generator: 'tools/spritegen/buildCoreS9Landmarks.ts v3 (NB3 + Track L)',
+    generator: 'tools/spritegen/buildCoreS9Landmarks.ts v4 (NB3 + PixelLab W2C)',
     image: 'landmarks.png',
     imageSha256: sha,
     sprites,
