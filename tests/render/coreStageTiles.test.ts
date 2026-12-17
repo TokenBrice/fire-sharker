@@ -79,12 +79,12 @@ const LM_DIR = 'assets/sprites/core_s2-landmarks';
 const PREFIX = 'v8p_lm_cs2_';
 
 // p4: re-pinned Core S2 hashes after adding PixelLab open-ocean naval set-pieces & bright cobalt sea polish
-const PINNED_HASHES = {
-  tilesetPng: '1fb3aa4d6513cd8f68e4c30d334bedb13d94745295c3cee90f1610c9978345c2',
-  tilesetJson: '556dfbb91cca9fa4d2df1ac5f7af703fc56e4a4e96fb0d8afa05f9bb3519029f',
-  mapJson: 'f4af6f2a970dcc5d0e59c6fe0f3e08e421101fecc771083c866661424b6b5a5d',
-  lmPng: 'fbe5eb538a328049da3b3a173a7a0f83aea080afb0a497a709c6f0fb7d53c3ce',
-  lmManifest: 'ee71d284f3db6a4307f99c11c5d14fbdfc936413a1eeb37402a9b646c3b525a9',
+const PINNED_HASHES = { // pixellab-w1c
+  tilesetPng: '9fd8dbab254ac46ded091f7a273deb57d82b63d8c07e8470efddc91af7297c96',
+  tilesetJson: '904833a1ca15aa993d8fdaf93ea10d5e1c7ea737922e114c50e5b413148b2702',
+  mapJson: 'cea01d29d3c2ebf76c00867d7e7284897d5948ef3c5879471ac63d49a8ffc2ab',
+  lmPng: '9baf0aa0db8ce86b86cfd6845e9a8dc124cf3117b93916bb8590d79082bbf7c8',
+  lmManifest: '753a57b07a385abff1c286d6e6082886dbd124047f9a5ce3239e4c7c341511bb',
 };
 // end p4
 
@@ -411,12 +411,12 @@ const S1_LM_DIR = 'assets/sprites/core_s1-landmarks';
 const S1_PREFIX = 'v8p_lm_cs1_';
 
 // Core 10-sector quality overhaul: re-pinned Core S1 after runway hash fix, touchdown streaks, stone-wall/outcrop gate & Quonset bay
-const S1_PINNED_HASHES = {
-  tilesetPng: 'edb89daeb62d0cda0ffb7a1089efdf04c9d451a82640b90f3e99b3ea61dc3e43',
-  tilesetJson: '6327b57041473fe38beab5b0505ac4e371e5d60c8e755ec2f7ce700c285093b1',
-  mapJson: 'd81604fb9dfa933dab3e592495d1f4975cb0061d6280bee614c04baa6e05d22b',
-  lmPng: '4a2e7401a5f593e6248e7fdae6873d026d6a18ef0ad3ce9d6379f6b23d63b12a',
-  lmManifest: '46b08d56c17548a1f93bc2a88ad4b124e5c455733ec2ee6c78f113cf2b7fb447',
+const S1_PINNED_HASHES = { // pixellab-w1a
+  tilesetPng: '1b823bd77242b47ca34d41ec3ba98fc47c23f937a51b5b6a55cafd51855bf695',
+  tilesetJson: 'b4569a2720cc659cc340c25177ea92155b0b65f3fdc4d1798fb50742601ca23f',
+  mapJson: '10201bebeaa513b1c7d7cf0f1b8884ca0c82edfe4e5daa8af048784024153b7e',
+  lmPng: '3329b0ac6675fec01ef30cfe145a9b98feac1933c1b47911c9da2c9060e55a33',
+  lmManifest: '25fc78dee267048bd1b27d529e866f204d7af4aad421350c4fc8d799fc9cfde1',
 };
 // end q3
 
@@ -777,12 +777,12 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
   const S3_PREFIX = 'v8p_lm_cs3_';
 
   // q3: re-pinned Core S3 hashes after dark-iron grates, multi-variant PixelLab lava, E-W bridges & asymmetric foundry
-  const S3_PINNED_HASHES = {
-    tilesetPng: '0e3d827dd0f9d1b3c8041ca829df87bc2c179b25db97c7001304da4acf8066ac',
+  const S3_PINNED_HASHES = { // pixellab-w1b
+    tilesetPng: '7f07c88c53e70d419d18c5d8682e81c9713a19f1d1860c93f1d5446ce9140120',
     tilesetJson: 'e1f8f68c274381829e321f03fbb5d31ce9dead461e189795ac2b820a5281b19a',
-    mapJson: '034cc6e4f7c33105933c428682896c3c36af70c08f5cc1828164da79382193a4',
-    lmPng: 'a9c5dcd348b3f6157957993ef70d29e6a7b49a25a55fe902a9354e3cefe6cdbd',
-    lmManifest: '3625d05516e7d3bdbe3cf22537db6add40a7869c6be9ef6443f893bef253498e',
+    mapJson: '6cd5d0ac819a649b1e94dfccf881504187919a5435bbd999c5858da60523d08c',
+    lmPng: 'c736c6ca76cd881ec516f6636b376891be23653831e8776741c2c2f1f380a8a3',
+    lmManifest: '6fc36ec8a2e1b061131285e20817fb16f12e48247bd1155f166f38427e7c1135',
   };
   // end q3
 
@@ -1044,12 +1044,12 @@ const S4_PREFIX = 'v8p_lm_cs4_';
 
 // Pinned Core Sector 4 asset hashes (re-pin after `node tools/tilegen/stage/build.mjs core_s4` or `core_s4_landmarks.mjs`)
 // q2: re-pinned Core S4 hashes (dark green-teal oasis V<=0.40, warm ochre sand <=0.84, basalt/wadi, asymmetric red-rock cliffs)
-const S4_PINNED_HASHES = {
-  tilesetPng: '50f9be94a9767a890289891cb85b2ea7a7096be7670b794a3e75e2d3889b3f00',
+const S4_PINNED_HASHES = { // pixellab-w1b
+  tilesetPng: '6840606d81ed52af5125465fb40de9a7a3582ee4dc5ad795cc1ac2334ac42b0b',
   tilesetJson: '283f120271509bca1c7db63c76e8841d2780b10fb1ea018883b8e98ad834fd17',
-  mapJson: '19c1444e849d59325e6fbd625b4ef2cbe643a45c234a1735e5d057f6832fe715',
-  lmPng: 'ccadd4c1247b414b586a69ed42719b9c7b3d35a3e031873b6396f9102c9e74fb',
-  lmManifest: '231ae2881485f56f92b67c1ccccff52b8a638c652d0ec541c51fd6ab0f88f252',
+  mapJson: '82c35bff9fff8c263a72a7c7f5c5188a65a821ca2a4d35e8954b96aa181a4e61',
+  lmPng: '0b7b5d2637847088b220926e4b46ad5ee6f70778e4881c06ad06ad0ac05a768d',
+  lmManifest: '0039598efb41ef553bbf20ea1b5288bfbac0900a24e9dff7e591a22b081318f8',
 };
 // end q2
 
@@ -1393,12 +1393,12 @@ const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
 // w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
-const S5_PINNED_HASHES = {
-  tilesetPng: '135af89058e41091acef70ac5439bc00d4d938da24a9d7e5117ddb0ac50c5d86',
+const S5_PINNED_HASHES = { // pixellab-w1c
+  tilesetPng: 'f095e85a0519a984a6220d81b30ed67a87ff4e7d6ccb7004ec48050ca1b40d20',
   tilesetJson: '77565f7f371aef62fb725c2081d716cf06a5c0490562ebe7fd2d0c7f89f60e9d',
-  mapJson: 'b506521c4ff96731d6a77a9aef3c4cbdbcd7b373626834800edd3e0fb9adb952',
-  lmPng: 'b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31',
-  lmManifest: '98490ad2348117c498bd61b153c6727f082bd7d8f75e09cba42030f703902a13',
+  mapJson: '838cd50159253922ab79fa3becbf9388c9bde9fd57dc32879ee33cd7c19848c9',
+  lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
+  lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',
 };
 // end q2
 
@@ -2018,10 +2018,10 @@ const S7_TO_S10_STAGE_SPECS = [
     prefix: 'v8p_lm_cs7_',
     paletteKeys: ['sea', 'basalt', 'steel'] as const,
     makeField: () => new Sector7VolcanoField('sec_7_volcanic_caldera'),
-    hashes: {
-      tilesetPng: '8285d674ab925c644ba66ae65be21111fe37ce2ffd38d7252ad29671f4162e3b',
-      tilesetJson: 'cb0046658249f1e2c6a8ef23bb70f19884f37b7675de7204b855ed0baeab8ddf',
-      mapJson: 'defe61c65f62e7006fe07c967df8744aa2fdc7d1ad263d8c78fdf914c46182e8',
+    hashes: { // pixellab-w1d
+      tilesetPng: '8c7255b86d7065bc4ba4215c68d24396df844f1aa270701aafb84309ffffef5f',
+      tilesetJson: '91db53418bedb5a87fd0c195aa97412c0e7f5c68dd7fd390f9edbe821347cadc',
+      mapJson: 'ebc98b56e677f33eabdc1632ee513c6ce8cb26e682cc65b5f47b823a025a6c22',
       lmPng: '172a76e18c1f9848ec46b5ca50b32e370545a92b6303579d799f5ce3355dde82',
       lmManifest: 'eda203d22473b60403c2dbb2b9a6039e7823722c88669326ecef173250fed482',
     },

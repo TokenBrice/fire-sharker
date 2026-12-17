@@ -73,4 +73,15 @@ Dispatched after Wave 2 merges and passes verification (exact budget adjusted fr
 
 ## Integration Record
 
-*(Updated by Coordinator after each wave merges.)*
+### Wave 1 (2026-12-17)
+- **Dispatch base:** `0ee20528a10877c1d77ee70eedf63eed20f87f1e`.
+- **Merged branches (clean 5-way octopus, zero conflicts, zero path overlap):**
+  - `pl-w1a-core-s1` @ `0af800aa` — `215 / 280` gens (Core S1: 12 PixelLab landmarks `1,019 → 3,326 px²` avg, 2 Wang sets, 4 `64×64` boss_deck/apron plates).
+  - `pl-w1b-core-s3-s4` @ `204b757c` — `220 / 240` gens (Core S3: 12 PixelLab foundry landmarks `1,275 → 2,236 px²`; Core S4: 6 preserved + 6 PixelLab `1,655 → 2,012 px²`).
+  - `pl-w1c-s5-sea-c6` @ `98c8dc3d` — `355 / 370` gens (Core S5: 13 landmarks `1,366 → 2,333 px²`; Core S2: 18 landmarks + asymmetric `seg1_atoll`; Classic S8: 16 landmarks + 6 `seaLandmarks`; Classic S6: 3 `64×64` seamless rock patches).
+  - `pl-w1d-core-s7` @ `de864e78` — `215 / 260` gens (Core S7: 4 Wang sets, 6 `64×64` patches, 4 craters, 4 `pressure_vault` boss-arena plates; shared helpers preserved byte-compatibly; lava luminance `0.118–0.127 <= 0.16`, `0.00%` bright).
+  - `pl-w1e-p10-probe` @ `83e310d0` — `74 / 150` gens (**VERDICT: FAIL** on multi-dir rotation — PixelLab lacks 90° ortho view enum and 16-dir endpoint; see `docs/plans/pixellab-p10-probe-verdict.md`. Wave 3 `W3E` stays on `P9` Rank-II Overhaul icons + reserve).
+- **PixelLab Spend:** **`1,079 / 1,300` gens** (`221` under cap, `0` non-generation charges, USD credit **`$10.00` untouched**). Live remaining balance: **`2,784.9 / 10,011`**.
+- **Pricing discovery:** `/generate-image-v2` billed `15` gens/call on many `>32 px` / `>64 px` / `no_background` canvases (not flat `10`). Wave 2 & 3 scripts must budget conservatively (`estCost = 15` for `>32 px` calls) and enforce actual ledger `usage.generations`.
+- **Shared-file updates:** Re-pinned SHA-256 hashes in `tests/render/coreStageTiles.test.ts` (S1/S2/S3/S4/S5/S7), `tests/render/stageTiles.test.ts` (C6/C8 + 6 `classic_s8` `seaLandmarks`), `tests/render/kitClassicS8.test.ts`. `node tools/spritegen/genStagePacks.mjs --check` confirmed `packs.json` already up to date.
+- **Verification:** 13 render/tile/contrast/VRAM Vitest suites: **13/13 passed, 380/380 tests** (exit `0`, 40.7 s).

@@ -98,15 +98,15 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s6.json',
     subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
-    hashes: [ // p2: re-pinned
-      '7307670eeb623a7648ab0af7b5eb3e4390cb231c960eb8f323b1ea52225f9d7e',
-      '4dcd562fbd761a02625780e8630ed7487a4e96d1d52135af5baf8d8dbefc62fe',
-      'c92f6e40ae3f6a6d597b7f546ab563a89f325795505a260ce860a92351ddcd17',
+    hashes: [ // pixellab-w1c: re-pinned classic_s6 after 3 64x64 seamless rock/scree patches
+      '3ec42367aa5634bad8f98ad6c097fb4c54c53131f1ecdae376f1e940a1877b92',
+      'ff5e45658452ceb6f1dc8cd18dbdb08acfbd2bf0480549d4ec67e026bcdb3457',
+      '4ac3043eef8ec09ea1b287ed1cd8af435a76956d6def93765f4e91f29369d516',
       // wave-d3: re-pinned classic_s6-landmarks (v8p_lm_s6_wreck 45° SE shadow + selective outline)
       '59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73',
       '9d7d36bb75fcf83b2dfc110640f71e7c34f589a34792f1eb2765b151253618ed',
       // end wave-d3
-    ], // end p2
+    ], // end pixellab-w1c
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
   },
@@ -135,18 +135,16 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s8.json',
     subPalettes: ['sea', 'ground'],
     landmarkPack: 'assets/sprites/classic_s8-landmarks',
-    hashes: [
-      '54fb48d423c2b4f43291b9adb615b2c7b70e505413c799c4e2291dadef1c189a',
-      '19536653112f367eb0232d8ab94d0a67f984aa31dad547a038f9a95a691a5deb',
-      'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
-      // wave-d3: re-pinned classic_s8-landmarks (NW selective outline lift on sea_fort_crane/oct, net_pens, fishing_nets)
-      '7c9ec29d6515521bf27e67897b1717e6c8c568a9ab0b53c6f9523171039fb46f',
-      'dfe584f55809083197dca4b8c9bdc3cb6519dbd437602060872876dfcabdab82',
-      // end wave-d3
+    hashes: [ // pixellab-w1c: re-pinned classic_s8 after adding 6 PixelLab sea set-pieces
+      'd49e626d397eae4e70e2746361678ffac42ede68ee7158ceb6cfbde0d1f3b6de',
+      '137652d56d66dac6b289aec786706eee79c8e9fb09f34854e2a375768f532d56',
+      '0074f4a041a677ca63a9325449f754a198725c46fac418d7b7681ec7b73a824d',
+      'd2c452d25b08e59ff6afcbfed7e5eda343eb7dbb7c886e6756fdde9649c3ed94',
+      'b34d02ea0857d86b462cd02e4a49fe0d13fc18ab8079ac39dbd4affd088aa216',
     ],
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4920, // crosses the mid-sea gun platforms, coral barrier reef, kelp beds and basalt sea-rocks
-    seaLandmarks: ['wreck_hulk', 'wreck_funnel', 'wreck_bow', 'fishing_nets', 'net_pens', 'floating_dock', 'pontoon_slip', 'sea_fort_crane', 'sea_fort_oct', 'buoy_beacon'],
+    seaLandmarks: ['wreck_hulk', 'wreck_funnel', 'wreck_bow', 'fishing_nets', 'net_pens', 'floating_dock', 'pontoon_slip', 'sea_fort_crane', 'sea_fort_oct', 'buoy_beacon', 'atoll_crescent', 'atoll_volcanic', 'reef_shoal_a', 'sea_stacks', 'wreck_tanker', 'work_barge'],
   },
   // end p4
   // t7 (append): Classic Stage 7 (Metropolis & Canal): steel-blue terraced blocks, turquoise canals, urban landmarks
