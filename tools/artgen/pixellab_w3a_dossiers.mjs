@@ -161,11 +161,11 @@ job('boss_s5_cryo_carrier', 'w3a_s5_cryo_carrier_v9', 39001, { description: `${L
 /** bossId -> { key, index } */
 export const CURATED = {
   boss_s1_colossus: { key: 'w3a_s1_colossus_v5', index: 20 },
-  boss_s4_twin_leviathan: { key: 'w3a_s4_twin_leviathan_v7', index: 0 },
+  boss_s4_twin_leviathan: { key: 'w3a_s4_twin_leviathan_v7', index: 34 },
   boss_s6_otakebi: { key: 'w3a_s6_otakebi_v7', index: 25 },
   boss_s7_magma_behemoth: { key: 'w3a_s7_magma_behemoth_v7', index: 35 },
   boss_s9_aegis_monolith: { key: 'w3a_s9_aegis_monolith_v7', index: 2 },
-  boss_s10_crimson_sovereign: { key: 'w3a_s10_crimson_sovereign_v7', index: 7 },
+  boss_s10_crimson_sovereign: { key: 'w3a_s10_crimson_sovereign_v7', index: 11 },
   boss_c1_heavy_tank: { key: 'w3a_c1_heavy_tank_v7', index: 2 },
   boss_c2_gantry: { key: 'w3a_c2_gantry_v7', index: 4 },
   boss_c3_battleship: { key: 'w3a_c3_battleship_v7', index: 6 },

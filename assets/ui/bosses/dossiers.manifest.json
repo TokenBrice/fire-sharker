@@ -71,14 +71,14 @@
       "output": "assets/ui/bosses/dossier_boss_s4_twin_leviathan.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 18,
+      "uniqueColors": 16,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
       "orphans": 0,
-      "tinyCompFrac": 0.2397,
-      "tinyPxFrac": 0.0309,
-      "sourceSha256": "8dafdc39ca98f01ae8bed564c8f2cb8b41458170660c6c52a3409be3fe78cf80",
-      "outputSha256": "1a837e24479797b07b89c202a3b0898101bdea68aff5dc918f69af4981f64b4a"
+      "tinyCompFrac": 0.2661,
+      "tinyPxFrac": 0.0316,
+      "sourceSha256": "9761214b96a394cb143d4b4fbd535189a7ab6d0b71c4d2ffc9464e1696d0b33c",
+      "outputSha256": "9335081690d3d9cd457f9f5f8585383ab8cf185051cbf470eb0f809737a80139"
     },
     {
       "bossId": "boss_s5_cryo_carrier",
@@ -179,14 +179,14 @@
       "output": "assets/ui/bosses/dossier_boss_s10_crimson_sovereign.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 14,
+      "uniqueColors": 15,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
       "orphans": 0,
-      "tinyCompFrac": 0.211,
-      "tinyPxFrac": 0.0242,
-      "sourceSha256": "58afbcaebe9196ee94b5e07042c9358384cfa72e55c42cc5fd883a9822528264",
-      "outputSha256": "fdbf33b64c460c99c3f5274d291a12c06dd62e93b1c335b32d111bd2acfd25d5"
+      "tinyCompFrac": 0.2772,
+      "tinyPxFrac": 0.0258,
+      "sourceSha256": "23daf95bf02605f621076abc0e9933c1b4f59da072a107367d19a6c4849397e5",
+      "outputSha256": "c21d4dda5bd493816ca84e4db0ddc1185167a6d9a12d6d410ff815beccc1f232"
     },
     {
       "bossId": "boss_c1_heavy_tank",

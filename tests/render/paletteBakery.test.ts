@@ -106,8 +106,8 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('code-painted Core bakery & geometry contracts', () => {
-  it('bakes all 49 surviving Core 2× sprites + 667 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
-    expect(CORE_SPRITE_IDS).toHaveLength(49);
+  it('bakes all 55 surviving Core 2× sprites + 671 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
+    expect(CORE_SPRITE_IDS).toHaveLength(55);
     expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 
     const coreOnly = bakeCoreSprites({ includeNormals: false, includeV8Fx: false });

@@ -719,8 +719,7 @@ function main() {
   const builtIcons = new Map();
   const loadedSources = new Map();
 
-  for (const spec of FAMILY_SPECS) {
-    const srcRel = `assets/ui/refit/sources/family_${spec.familyId}.png`;
+  const loadValidatedSource = (spec, srcRel) => {
     const srcPath = join(ROOT, srcRel);
     if (!existsSync(srcPath)) {
       throw new Error(`Missing 24x24 source: ${srcPath}`);
@@ -755,25 +754,49 @@ function main() {
         throw new Error(`${srcRel}: wpn_flame source violates zero-blue flame palette: ${badFlame.join(', ')}`);
       }
     }
+    return { srcRel, srcImg, srcAudit, srcHash: sha256Buf(srcBuf) };
+  };
 
-    const srcHash = sha256Buf(srcBuf);
-    loadedSources.set(spec.familyId, srcImg);
+  for (const spec of FAMILY_SPECS) {
+    const baseSrc = loadValidatedSource(spec, `assets/ui/refit/sources/family_${spec.familyId}.png`);
+    loadedSources.set(spec.familyId, baseSrc.srcImg);
     sourcesManifest.push({
       familyId: spec.familyId,
       weaponId: spec.weaponId,
-      path: srcRel,
+      rank: 1,
+      path: baseSrc.srcRel,
       width: SOURCE_SIZE,
       height: SOURCE_SIZE,
-      opaquePixels: srcAudit.opaquePixels,
-      uniqueColors: srcAudit.uniqueColors,
+      opaquePixels: baseSrc.srcAudit.opaquePixels,
+      uniqueColors: baseSrc.srcAudit.uniqueColors,
       forbiddenMagenta: 0,
       semiAlphaPixels: 0,
-      sha256: srcHash,
+      sha256: baseSrc.srcHash,
     });
 
     for (const rank of [1, 2, 3]) {
+      let rankSrc = baseSrc;
+      if (rank === 2 || rank === 3) {
+        const overrideRel = `assets/ui/refit/sources/family_${spec.familyId}_r${rank}.png`;
+        if (existsSync(join(ROOT, overrideRel))) {
+          rankSrc = loadValidatedSource(spec, overrideRel);
+          sourcesManifest.push({
+            familyId: spec.familyId,
+            weaponId: spec.weaponId,
+            rank,
+            path: rankSrc.srcRel,
+            width: SOURCE_SIZE,
+            height: SOURCE_SIZE,
+            opaquePixels: rankSrc.srcAudit.opaquePixels,
+            uniqueColors: rankSrc.srcAudit.uniqueColors,
+            forbiddenMagenta: 0,
+            semiAlphaPixels: 0,
+            sha256: rankSrc.srcHash,
+          });
+        }
+      }
       const id = `wu_${spec.familyId}_${rank}`;
-      const iconImg = buildRankedIcon(srcImg, spec, rank);
+      const iconImg = buildRankedIcon(rankSrc.srcImg, spec, rank);
       if (iconImg.width !== ICON_SIZE || iconImg.height !== ICON_SIZE) {
         throw new Error(`${id}: expected ${ICON_SIZE}x${ICON_SIZE}, got ${iconImg.width}x${iconImg.height}`);
       }
@@ -816,7 +839,7 @@ function main() {
         rank,
         isCapstone: rank === 3,
         output: `assets/ui/refit/${rel}`,
-        source: srcRel,
+        source: rankSrc.srcRel,
         width: ICON_SIZE,
         height: ICON_SIZE,
         uniqueColors: st.uniqueColors,

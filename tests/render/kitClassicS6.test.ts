@@ -20,10 +20,10 @@ const PINNED: Record<string, string> = {
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
   'assets/tiles/classic_s6/dunes.png': 'a7884f976f973a2adf8dac9ef244a3fb3c44f1d29b7acc802c84c17183f8a8c6',
   'assets/tiles/classic_s6/dunes.json': '5cfcbd1662598c28dc509159f766a4abc1a9d9cd5def0fb5fa7894cc80a9c14d',
-  // wave-d3: re-pinned classic_s6-landmarks (v8p_lm_s6_wreck 45° SE shadow + selective outline)
-  'assets/sprites/classic_s6-landmarks/landmarks.png': '59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73',
-  'assets/sprites/classic_s6-landmarks/manifest.json': '9d7d36bb75fcf83b2dfc110640f71e7c34f589a34792f1eb2765b151253618ed',
-  // end wave-d3
+  // pixellab-w3b: re-pinned classic_s6-landmarks (+4 desert landmarks = 11)
+  'assets/sprites/classic_s6-landmarks/landmarks.png': '8128ac6cf5776c5ab21ce6e9b4afecb40a354141f51cdb575341ba4c0017dd8d',
+  'assets/sprites/classic_s6-landmarks/manifest.json': '3debb6d8a64eedd274fcf8d4ab53d1f61604412720bfe1a9a8b2b484e7948693',
+  // end pixellab-w3b
 };
 
 interface Palette {
@@ -185,10 +185,10 @@ describe('classic_s6 landmark pack', () => {
   const allowed = new Set(terrain);
   for (const v of Object.values(units)) if (Array.isArray(v)) for (const c of v as string[]) allowed.add(c.toLowerCase());
 
-  it('holds the 7 decorative set-pieces under v8p_lm_s6_* ids, on L0 terrain at 1 px scale', () => {
+  it('holds the 11 decorative set-pieces under v8p_lm_s6_* ids, on L0 terrain at 1 px scale', () => {
     expect(pack.version).toBe(1);
     expect(pack.sprites.map((s) => s.id).sort()).toEqual(
-      ['obelisk', 'radar_bastion', 'supply_dump', 'tents', 'watchtower', 'well', 'wreck'].map((t) => `v8p_lm_s6_${t}`),
+      ['hoodoos', 'obelisk', 'palm_grove', 'radar_bastion', 'rock_arch', 'supply_dump', 'temple_ruin', 'tents', 'watchtower', 'well', 'wreck'].map((t) => `v8p_lm_s6_${t}`),
     );
     for (const s of pack.sprites) {
       expect(s.layer).toBe('L0_Terrain');

@@ -46,10 +46,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s2.json',
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/pilot-landmarks',
-    hashes: [
-      'd44a2a48ccc153dadb913c6dec7a2b807b22c1b6a9e6ad6ddb7d05a09e1a498c',
-      '4a5ec6f0fdb0f57c212810936541717d731897f7545f442529a43cd56cc84d14',
-      '913026dd1a335d96ac1cfa1c61073af886a59934b4bb51c726410e5c76226792',
+    hashes: [ // pixellab-w3b: classic_s2 2 Wang sets + 3 apron/pad plates
+      '92fa5df2af411d69755c34a36a6c5916b6faf10c876c4ad4b7165558a3b60dd5',
+      'f4e18a81e551d1b492f9f9095e2d81016f915c6a1a5469612eeaeda4644b8a1f',
+      '17c06de062df71433734cfa2a9357472b33106efc6c95b9c126ab21339668139',
       // q6: re-pinned pilot-landmarks (non-lookalike harbour gantry crane + selective outlines)
       '9a8d85bbf969f5b50b6cb92a094ee0b56fa9532bf9486152a3cf83a8b9385f45',
       '670013eaf8978526a10ca614eacee4fc095881e42802052d5aac58c0b6ef21dd',
@@ -98,15 +98,15 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s6.json',
     subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
-    hashes: [ // pixellab-w1c: re-pinned classic_s6 after 3 64x64 seamless rock/scree patches
-      '3ec42367aa5634bad8f98ad6c097fb4c54c53131f1ecdae376f1e940a1877b92',
-      'ff5e45658452ceb6f1dc8cd18dbdb08acfbd2bf0480549d4ec67e026bcdb3457',
-      '4ac3043eef8ec09ea1b287ed1cd8af435a76956d6def93765f4e91f29369d516',
-      // wave-d3: re-pinned classic_s6-landmarks (v8p_lm_s6_wreck 45° SE shadow + selective outline)
-      '59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73',
-      '9d7d36bb75fcf83b2dfc110640f71e7c34f589a34792f1eb2765b151253618ed',
-      // end wave-d3
-    ], // end pixellab-w1c
+    hashes: [ // pixellab-w3b: re-pinned classic_s6 after 2 calm sand patches + 4 new landmarks
+      '0839c1bbd57429eb2c4e053c92dcaee2dfcb9946e50138bb7fb3413b2594abbe',
+      'b4be7ca897adf0415d2d4dccab4d145e73281525773bb4df1a562699bdbc50c0',
+      '5a89f3342087a8058d508be250be90e3b06a8cd540bf55f40bc6bef603d35d29',
+      // pixellab-w3b: re-pinned classic_s6-landmarks (11 sprites)
+      '8128ac6cf5776c5ab21ce6e9b4afecb40a354141f51cdb575341ba4c0017dd8d',
+      '3debb6d8a64eedd274fcf8d4ab53d1f61604412720bfe1a9a8b2b484e7948693',
+      // end pixellab-w3b
+    ],
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
   },
