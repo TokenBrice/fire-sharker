@@ -259,7 +259,7 @@ const VALLEY_OUTCROPS = [
 
 // Organic 3-lobe diagonal alpine pine grove silhouettes (breaks straight 16-px lattice edges into natural wooded ridges!)
 const VALLEY_PINE_GROVES = [
-  { cx: 82,  wy: 96,  rx: 26, ry: 38, cx2: 62,  wy2: 126, rx2: 20, ry2: 24, cx3: 98,  wy3: 72,  rx3: 16, ry3: 18 },
+  { cx: 82,  wy: 92,  rx: 24, ry: 34, cx2: 62,  wy2: 112, rx2: 18, ry2: 20, cx3: 98,  wy3: 70,  rx3: 16, ry3: 18 },
   { cx: 220, wy: 86,  rx: 34, ry: 44, cx2: 246, wy2: 122, rx2: 24, ry2: 30, cx3: 202, wy3: 56,  rx3: 18, ry3: 20 },
   { cx: 238, wy: 308, rx: 30, ry: 44, cx2: 210, wy2: 340, rx2: 24, ry2: 26, cx3: 248, wy3: 272, rx3: 18, ry3: 22 },
   { cx: 86,  wy: 346, rx: 24, ry: 30, cx2: 64,  wy2: 326, rx2: 18, ry2: 20, cx3: 100, wy3: 360, rx3: 14, ry3: 14 },
@@ -269,7 +269,7 @@ const VALLEY_PINE_GROVES = [
   { cx: 74,  wy: 758, rx: 24, ry: 32, cx2: 96,  wy2: 780, rx2: 18, ry2: 18, cx3: 62,  wy3: 732, rx3: 16, ry3: 18 },
   { cx: 92,  wy: 930, rx: 30, ry: 42, cx2: 66,  wy2: 956, rx2: 22, ry2: 24, cx3: 104, wy3: 896, rx3: 16, ry3: 18 },
   { cx: 226, wy: 882, rx: 32, ry: 38, cx2: 250, wy2: 914, rx2: 22, ry2: 28, cx3: 206, wy3: 860, rx3: 16, ry3: 18 },
-  { cx: 242, wy: 1150, rx: 30, ry: 44, cx2: 214, wy2: 1124, rx2: 22, ry2: 26, cx3: 248, wy3: 1188, rx3: 18, ry3: 20 },
+  { cx: 248, wy: 1160, rx: 24, ry: 40, cx2: 236, wy2: 1136, rx2: 18, ry2: 22, cx3: 254, wy3: 1192, rx3: 16, ry3: 18 },
   { cx: 78,  wy: 1180, rx: 26, ry: 34, cx2: 98,  wy2: 1154, rx2: 18, ry2: 20, cx3: 64,  wy3: 1204, rx3: 16, ry3: 18 },
   { cx: 86,  wy: 1340, rx: 30, ry: 40, cx2: 64,  wy2: 1372, rx2: 20, ry2: 24, cx3: 102, wy3: 1312, rx3: 16, ry3: 18 },
   { cx: 220, wy: 1290, rx: 32, ry: 40, cx2: 248, wy2: 1320, rx2: 22, ry2: 26, cx3: 202, wy3: 1262, rx3: 16, ry3: 18 },
@@ -341,9 +341,9 @@ function runwaySampler(x, wy) {
   x = Math.floor(x);
   const { leftEdge, rightEdge } = riverEnvelope(wy);
   if (x >= leftEdge && x <= rightEdge) return K_WATER;
-  // Gate out lower-right rock outcrop (cx=236, wy=170) on the airfield apron so no rock pokes out of tarmac.
-  if (x >= 195 && wy >= 115 && wy <= 225) {
-    return inValleyPineGrove(x, wy, false) ? K_PINE : K_TURF;
+  // Clear rock outcrops and encroaching pines under the widened airfield apron & grass-tarmac verge.
+  if (wy < 356 && ((x >= 60 && x <= 79) || x >= 195)) {
+    return K_TURF;
   }
   const ground = valleyGround(x, wy);
   return ground === K_WATER ? K_TURF : ground;
@@ -403,59 +403,36 @@ function bossCheckPoints() {
   return pts;
 }
 
-const VALLEY_SPAWN_EXCLUSIONS = [
-  ...BRIDGE_SLOTS.flatMap((by) => [
-    { id: 'bridge_west', x: 24, y: by },
-    { id: 'bridge_east', x: 56, y: by },
-  ]),
-  // Keep landmarks strictly clear of E-W crossroad east arms (wy 810 & 1650), mountain stream (544), viaduct (1040) & stone walls (216, 1432)
-  { id: 'xroad_810_e1', x: 200, y: 810 },
-  { id: 'xroad_810_e2', x: 240, y: 810 },
-  { id: 'xroad_1650_e1', x: 200, y: 1650 },
-  { id: 'stream_w', x: 84, y: 544 },
-  { id: 'stream_e', x: 208, y: 544 },
-  { id: 'viaduct_w', x: 88, y: 1040 },
-  { id: 'viaduct_e', x: 204, y: 1040 },
-  { id: 'wall_216_w', x: 88, y: 216 },
-  { id: 'wall_216_e', x: 204, y: 216 },
-  { id: 'wall_1432_w', x: 88, y: 1432 },
-  { id: 'wall_1432_e', x: 204, y: 1432 },
-  { id: 'hangar_e', x: 205, y: 460 },
-  { id: 'convoy', x: 135, y: 575 },
-  { id: 'landship', x: 59, y: 570 },
-  { id: 'bunker_w', x: 40, y: 365 },
-];
-
-// Wave 12 (2026-12-09): keep valley_loop decorative landmarks off every Sector 1 seg0 ground-unit
-// spawn lane and eastward scroll_ground travel path (generous vertical margin for full tank/infantry
-// sprites), plus the wy=810 west bridge spur road.
+// Keep valley_loop decorative landmarks off every live Sector 1 seg0 ground-unit spawn position and
+// eastward scroll_ground travel path (matching CONTENT_REGISTRY.sectors.sec_1_emerald_foothills.segments[0]),
+// plus the wy=810 west bridge spur road.
 const SEG0_GROUND_AVOID_BANDS = [
   // wy=810 west bridge spur road
   { x0: 40, x1: 140, y0: 796, y1: 824 },
-  // atTick 14 infantry x3 (wy 374, 392, 410) + atTick 55 light tank (wy 415)
-  { x0: 54, x1: 130, y0: 360, y1: 388 },
-  { x0: 102, x1: 178, y0: 378, y1: 406 },
-  { x0: 151, x1: 227, y0: 396, y1: 424 },
-  { x0: 183, x1: 270, y0: 393, y1: 437 },
+  // atTick 48 infantry x3 (wy 408, 426, 444) + atTick 84 light tank (wy 444)
+  { x0: 60, x1: 120, y0: 396, y1: 420 },
+  { x0: 108, x1: 169, y0: 414, y1: 438 },
+  { x0: 157, x1: 218, y0: 432, y1: 456 },
+  { x0: 194, x1: 270, y0: 428, y1: 460 },
   // atTick 190 infantry x3 (wy 550, 566, 582)
-  { x0: 54, x1: 130, y0: 536, y1: 564 },
-  { x0: 94, x1: 170, y0: 552, y1: 580 },
-  { x0: 135, x1: 211, y0: 568, y1: 596 },
-  // atTick 255 light tanks x2 (wy 615 west, wy 635 right lane -> clears ruined_tower)
-  { x0: 48, x1: 180, y0: 593, y1: 637 },
-  { x0: 183, x1: 270, y0: 613, y1: 657 },
+  { x0: 60, x1: 120, y0: 538, y1: 562 },
+  { x0: 100, x1: 161, y0: 554, y1: 578 },
+  { x0: 140, x1: 202, y0: 570, y1: 594 },
+  // atTick 255 light tanks x2 (wy 615 west, wy 635 east)
+  { x0: 60, x1: 166, y0: 599, y1: 631 },
+  { x0: 194, x1: 270, y0: 619, y1: 651 },
   // atTick 345 infantry (wy 705) & atTick 480 AA turret (wy 840)
-  { x0: 189, x1: 265, y0: 691, y1: 719 },
-  { x0: 186, x1: 219, y0: 820, y1: 860 },
-  // atTick 535 infantry x2 (wy 895, 911)
-  { x0: 54, x1: 130, y0: 881, y1: 909 },
-  { x0: 102, x1: 178, y0: 897, y1: 925 },
-  // atTick 590 light tanks x2 (wy 950 west, wy 980 right lane -> clears farmhouse & keeps tank sprite off tower)
-  { x0: 48, x1: 180, y0: 928, y1: 972 },
-  { x0: 183, x1: 270, y0: 956, y1: 1004 },
-  // atTick 880 fuel depots x2 (wy 1240 west, wy 1264 east)
-  { x0: 50, x1: 85, y0: 1222, y1: 1258 },
-  { x0: 185, x1: 220, y0: 1246, y1: 1282 },
+  { x0: 194, x1: 256, y0: 693, y1: 717 },
+  { x0: 190, x1: 216, y0: 826, y1: 854 },
+  // atTick 520 infantry x2 (wy 880, 896)
+  { x0: 60, x1: 120, y0: 874, y1: 892 },
+  { x0: 108, x1: 169, y0: 884, y1: 908 },
+  // atTick 575 light tanks x2 (wy 935 west, wy 965 east)
+  { x0: 60, x1: 166, y0: 919, y1: 951 },
+  { x0: 194, x1: 270, y0: 949, y1: 981 },
+  // atTick 710 fuel depots x2 (wy 1070 west, wy 1094 east)
+  { x0: 56, x1: 80, y0: 1058, y1: 1082 },
+  { x0: 190, x1: 216, y0: 1082, y1: 1106 },
 ];
 
 // ── 5. Coded Exact-Geometry & Accent Raster Passes (landPass) ────────────────────────────────────────────────────
@@ -801,8 +778,37 @@ function shapeRiver(r, row, y, left, right, E, isSea, earth) {
   }
 }
 
+/** Stamp a 16x16 kit tile (ly=0 north..15 south) into raster `r` at tile-aligned `(px0, wy0)` (wy grows north). */
+function stampKitTile(r, W, H, pad, tile, px0, wy0, isSea) {
+  for (let ly = 0; ly < T; ly++) {
+    const R = pad + wy0 + (T - 1 - ly);
+    if (R < 0 || R >= H) continue;
+    for (let lx = 0; lx < T; lx++) {
+      const px = px0 + lx;
+      if (px < 0 || px >= W) continue;
+      const p = R * W + px;
+      if (isSea && isSea(r[p])) continue;
+      r[p] = tile[(ly << 4) | lx];
+    }
+  }
+}
+
 /** Allied airfield. World Y increases up the runway, from the deflector at the bottom of the view. */
-function paintAirbase(r, W, pad, E, K, isSea) {
+function paintAirbase(r, W, pad, E, K, isSea, plates = null, kit = null) {
+  // Stamp cleaned PixelLab grass<->tarmac Wang transitions along the straight west/east apron verges (col 4 & col 16).
+  if (kit) {
+    const wangWest = kit.wang('grass_tarmac_apron', 10); // NE|SE upper=tarmac on east
+    const wangEast = kit.wang('grass_tarmac_apron', 5);  // NW|SW upper=tarmac on west
+    for (let wy0 = 0; wy0 < 336; wy0 += T) {
+      stampKitTile(r, W, (RUNWAY_ROWS + 8) * T, pad, wangWest, 4 * T, wy0, isSea);
+      stampKitTile(r, W, (RUNWAY_ROWS + 8) * T, pad, wangEast, 16 * T, wy0, isSea);
+    }
+  }
+
+  const apron = plates?.apron ?? null;
+  const deck = plates?.deck ?? null;
+  const blast = plates?.blast ?? null;
+
   for (let y = 0; y < RUNWAY_ROWS * T; y++) {
     const row = (pad + y) * W - ORIGIN_X;
     const env = riverEnvelope(y);
@@ -812,49 +818,56 @@ function paintAirbase(r, W, pad, E, K, isSea) {
     // shoulders visible through the last few broken rows of concrete.
     const exit = Math.max(0, Math.min(1, (y - 372) / 78));
     const center = 135 + (valleyRoadCenterX(y) - 135) * exit;
-    const west = Math.round(center - (1 - exit) * 56 - exit * ROAD_SHOULDER_HALF_WIDTH);
-    const east = Math.round(center + (1 - exit) * (y < 340 ? 103 : 103 - (y - 340) / 2) + exit * ROAD_SHOULDER_HALF_WIDTH);
+    // Below y=336 keep apron flush to tile edges col 5 (79) and col 15 (254) so Wang curbs fill col 4 and col 16;
+    // from y=336..371 align cleanly with the Wang curb edges (72 and 262) so there is zero flat step!
+    const westSpan = y < 336 ? 56 : 63;
+    const west = Math.round(center - (1 - exit) * westSpan - exit * ROAD_SHOULDER_HALF_WIDTH);
+    const eastSpan = y < 336 ? 119 : Math.max(103, 127 - (y - 336) * 0.66);
+    const east = Math.round(center + (1 - exit) * eastSpan + exit * ROAD_SHOULDER_HALF_WIDTH);
     if (y >= 450) continue;
     for (let x = west; x <= east; x++) {
+      const px = x - ORIGIN_X;
       const d = x - 135;
       const u = Math.abs(d);
       const edge = Math.min(x - west, east - x);
-      const a = (x + 1) % 16, b = y % 32;
+      const b = y % 32;
       const wear = hash(x >> 1, b, 37);
       if (y >= 434 && y - 434 > 16 * hash(x >> 2, y >> 2, 41)) continue;
-      let c = hash(Math.floor((x + 1) / 16), Math.floor(y / 32), 12) > 0.90 ? E[9] : E[10];
-      if (!a || !b) c = E[8];
-      else if (a === 1 || b === 31) c = E[11];
-      else if (wear < 0.035) c = E[9];
-      if (edge < 3) c = edge === 0 ? E[7] : edge === 1 ? E[11] : E[8];
 
-      // Parallel taxi strip with two curved lead-ins, parking bays & subtle oil stains.
+      // Tile-aligned 64x64 seamless PixelLab weathered concrete apron surface (deduplicates to 4x4 tiles!).
+      let c = apron ? apron.sampleAt(px, y) : E[10];
+      // Crisp 3-px dressed curb only along the tapered northern exit neck (straight y < 336 verges use the Wang tiles!).
+      if (y >= 336 && edge < 3) c = edge === 0 ? E[7] : edge === 1 ? E[11] : E[8];
+
+      // Parallel taxi strip with two curved lead-ins, parking bays & subtle oil stains (64-px periodic for clean dedup).
       if (y < 372 && x >= 179) {
-        if (x >= 200 && x <= 226) {
+        if (x >= 200 && x <= 232) {
           const bayY = (y % 64) - 34;
-          const bayD = Math.hypot((x - 213) * 0.75, bayY);
-          if (bayD < 7.5 && hash(x >> 1, (y % 64) >> 1, 79) < 0.55) c = bayD < 4 ? E[7] : E[8];
+          const bayD = Math.hypot((x - 216) * 0.72, bayY);
+          if (bayD < 7.5 && hash(x >> 1, (y % 64) >> 1, 79) < 0.42) c = bayD < 4 ? E[7] : E[8];
         }
-        // Circular windsock / tie-down pad painted on the east apron at (230, 200).
-        const windD = Math.hypot(x - 230, y - 200);
+        // Circular windsock / tie-down pad painted on the east apron at (244, 134), clear of parked_trucks & quonset_bay.
+        const windD = Math.hypot(x - 244, y - 134);
         if (windD >= 5.5 && windD <= 7.2) c = E[12];
         else if (windD < 5.5) c = windD < 2 ? E[4] : E[8];
-        if (x === 196 || x === 197 || (x > 197 && x < 224 && y % 64 === 36)) c = E[4];
-        if (x >= 207 && x <= 226 && (y % 64 === 10 || y % 64 === 62)) c = E[12];
-        if (x === 224 && Math.abs(y % 64 - 36) < 9) c = E[12];
+        if (x === 196 || x === 197 || (x > 197 && x < 230 && y % 64 === 36)) c = E[4];
+        if (x >= 208 && x <= 232 && (y % 64 === 10 || y % 64 === 62)) c = E[12];
+        if (x === 230 && Math.abs(y % 64 - 36) < 9) c = E[12];
         if ([82, 242].some(cy => Math.abs(Math.hypot(x - 179, y - cy) - 18) < 1)) c = E[4];
       }
       if (y < 372 && u <= 43) {
         const joint = y % 32 === 0 || u === 21;
-        c = joint || wear < 0.025 ? E[7] : E[8];
+        const dc = deck ? deck.sampleAt(px, y) : E[9];
+        const texDark = dc === K || dc === E[6] || dc === E[7] || dc === E[8];
+        c = joint || (texDark && wear < 0.25) ? E[7] : E[8];
         if (u === 43) c = E[6];
         if (u === 42) c = E[9];
         if (u === 40 || u === 39) c = E[12];
-        // Subtle tire-rubber touchdown streaks along u in [5..14], y in [48..220].
+        // Subtle tire-rubber touchdown streaks along u in [5..14], y in [48..220] (32-px periodic inside zone).
         if (u >= 5 && u <= 14 && y >= 48 && y <= 220) {
           const streakLane = (u >= 6 && u <= 9) || (u >= 11 && u <= 13);
-          const intensity = y >= 68 && y <= 168 ? 0.58 : 0.30;
-          if (streakLane && hash(x, b >> 2, 67) < intensity) c = hash(x, b, 71) < 0.32 ? E[6] : E[7];
+          const intensity = y >= 68 && y <= 168 ? 0.52 : 0.26;
+          if (streakLane && hash(x, b >> 2, 67) < intensity) c = hash(x, b, 71) < 0.30 ? E[6] : E[7];
         }
         // Northbound runway designation, worn through at the slab joints.
         if (y >= 82 && y < 96 && u >= 2 && u <= 11) {
@@ -869,7 +882,7 @@ function paintAirbase(r, W, pad, E, K, isSea) {
         if (y >= 12 && y <= 36 && u <= 30) {
           const rim = Math.min(30 - u, y - 12, 36 - y);
           c = rim === 0 ? K : rim === 1 ? E[10] : rim < 5 ? ((x + y) % 8 < 4 ? E[4] : E[7])
-            : u % 13 === 0 ? E[6] : [E[7], E[8], E[10], E[6]][y % 4];
+            : blast ? blast.sampleAt(px - 110, y + 6) : (u % 13 === 0 ? E[6] : [E[7], E[8], E[10], E[6]][y % 4]);
         }
       }
       if (y < 372 && (u === 46 || u === 47) && y % 32 < 4) c = y % 32 === 0 ? K : E[5];
@@ -1263,10 +1276,17 @@ function applyRockReliefAndShadows(r, W, H, E, F, K, isGrass) {
  *   - ONE asymmetric E-W heavy steel service gantry bridge with crane cab & 8-px hard SE cast shadow!
  *   - Engineered so the gunmetal & red-oxide S-1 Iron Colossus pops with maximum figure-ground separation!
  */
-function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F, K, isBossLoop) {
-  const period = 384; // Full 384-px > 360-px screen period; shared 1:1 between boss_deck & fortress_approach for optimal tile dedup!
+function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F, K, isBossLoop, plates = null) {
+  const period = 384; // Full 384-px > 360-px screen period (6 x 64); shared 1:1 between boss_deck & fortress_approach!
   const yOff = isBossLoop ? 0 : 80;
-  const pitX0 = 46, pitX1 = 128, pitY0 = 112, pitY1 = 272;
+  // Exact 16-px tile-aligned asymmetric landmarks (px = lx - ORIGIN_X = lx + 1):
+  //   - West blast-deflector pit: px 48..111 (4 tiles = 64 px), by 112..271 (10 tiles = 160 px)
+  //   - East-center command turntable pad: px 128..191 (4 tiles = 64 px), by 192..255 (4 tiles = 64 px)
+  const pitX0 = 47, pitX1 = 110, pitY0 = 112, pitY1 = 271;
+  const padX0 = 127, padX1 = 190, padY0 = 192, padY1 = 255;
+  const deckTex = plates?.deck ?? null;
+  const padTex = plates?.pad ?? null;
+  const blastTex = plates?.blast ?? null;
 
   for (let R = 0; R < H; R++) {
     const lwy = localWyOfR(R);
@@ -1291,7 +1311,7 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
       }
       if (lx >= 239) {
         const dIn = lx - 239;
-        const isButtress = mod(by + 29, 80) < 18;
+        const isButtress = mod(by + 32, 64) < 18;
         if (dIn === 0) r[R * W + px] = E[12];
         else if (dIn === 1) r[R * W + px] = E[11];
         else if (dIn >= 13) r[R * W + px] = K;
@@ -1307,28 +1327,24 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
         continue;
       }
 
-      // 2. ONE large dark recessed subterranean blast-bay / pit offset asymmetrically to WEST-CENTER!
+      // 2. ONE large recessed dark armored blast-deflector bay offset asymmetrically to WEST-CENTER!
       if (lx >= pitX0 && lx <= pitX1 && by >= pitY0 && by <= pitY1) {
         const dW = lx - pitX0, dE = pitX1 - lx, dS = by - pitY0, dN = pitY1 - by;
-        if (dW + dS >= 10 && dE + dS >= 10 && dW + dN >= 10 && dE + dN >= 10) {
-          if (dN <= 1 || dW <= 1 || dW + dN <= 11) { r[R * W + px] = E[7]; continue; }
-          if (dS <= 1 || dE <= 1 || dE + dS <= 11) { r[R * W + px] = E[12]; continue; }
-          if (dS === 2 || dE === 2 || dE + dS === 12) { r[R * W + px] = E[11]; continue; }
-          if (dN <= 7 || dW <= 7) {
-            r[R * W + px] = (dN <= 4 || dW <= 4) ? K : E[6];
-            continue;
-          }
-          const isTrussY = ((by - pitY0) % 42) < 5;
-          const isSpineX = Math.abs(lx - 87) <= 3;
-          if (isTrussY || isSpineX) {
-            const litEdge = (isTrussY && ((by - pitY0) % 42) === 4) || (isSpineX && lx === 84);
-            r[R * W + px] = litEdge ? E[8] : E[7];
-          } else {
-            const slat = (by % 8) < 2;
-            r[R * W + px] = (dN <= 14 || dW <= 14) ? K : (slat ? K : E[6]);
-          }
+        if (dN <= 1 || dW <= 1) { r[R * W + px] = E[6]; continue; }
+        if (dS === 0 || dE === 0) { r[R * W + px] = E[12]; continue; }
+        if (dS === 1 || dE === 1) { r[R * W + px] = E[11]; continue; }
+        if (dN <= 5 || dW <= 4) {
+          r[R * W + px] = (dN <= 3 || dW <= 2) ? K : E[6];
           continue;
         }
+        r[R * W + px] = blastTex ? blastTex.sampleAt(px - 48, by - pitY0) : E[6];
+        continue;
+      }
+
+      // 2b. Monumental 64x64 asymmetric octagonal armored command landing pad (east-center staging zone)
+      if (lx >= padX0 && lx <= padX1 && by >= padY0 && by <= padY1) {
+        r[R * W + px] = padTex ? padTex.sampleAt(px - 128, by - padY0) : E[10];
+        continue;
       }
 
       // 3. Single ASYMMETRIC recessed armored supply rail track on the EAST side (`x 198..220`)
@@ -1345,49 +1361,32 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
         continue;
       }
 
-      // 4. Broad weathered warm-concrete staging deck (running-bond architectural slabs + asymmetric handcrafted details!)
-      const cY = Math.floor(by / 32);
-      const bondOff = (cY & 1) ? 16 : 0; // Tile-aligned 16-px staggered running bond breaks vertical grid repetition!
-      const pX = mod(lx - 31 + bondOff, 32);
-      const pY = mod(by, 32);
-      const cX = Math.floor((lx - 31 + bondOff) / 32);
-      const isSeam = pX === 0 || pY === 0;
-      const isBevelNW = pX === 1 || pY === 31;
-      const isBevelSE = pX === 31 || pY === 1;
-
-      // 4a. Recessed dark power conduit linking the west blast pit east to the supply rail
-      if (lx >= 129 && lx <= 197 && by >= 126 && by <= 136) {
-        if (by === 136) r[R * W + px] = E[6];
-        else if (by === 126) r[R * W + px] = E[12];
-        else if (by >= 133) r[R * W + px] = K;
+      // 4. Recessed dark power conduits linking west blast-deflector pit -> command pad -> east supply rail
+      if (((lx >= 111 && lx <= 126) || (lx >= 191 && lx <= 197)) && by >= 218 && by <= 229) {
+        if (by === 229) r[R * W + px] = E[6];
+        else if (by === 218) r[R * W + px] = E[12];
+        else if (by >= 226) r[R * W + px] = K;
+        else r[R * W + px] = ((lx % 8) < 2) ? E[6] : E[7];
+        continue;
+      }
+      if (lx >= 111 && lx <= 197 && by >= 118 && by <= 126) {
+        if (by === 126) r[R * W + px] = E[6];
+        else if (by === 118) r[R * W + px] = E[12];
+        else if (by >= 124) r[R * W + px] = K;
         else r[R * W + px] = ((lx % 8) < 2) ? E[6] : E[7];
         continue;
       }
 
-      // 4b. Northern ASYMMETRIC recessed industrial drainage grate & sump channel (`lx 148..190, by 338..366`, clear of approach radio_hut!)
-      if (lx >= 148 && lx <= 190 && by >= 338 && by <= 366) {
-        const dW = lx - 148, dE = 190 - lx, dS = by - 338, dN = 366 - by;
-        if (dW <= 3 || dE <= 3 || dS <= 3 || dN <= 3) {
-          // Sloped concrete drainage apron collar around the grate
-          if (dN === 0 || dW === 0) r[R * W + px] = E[8];
-          else if (dS === 0 || dE === 0) r[R * W + px] = E[12];
-          else if (dN <= 2 || dW <= 2) r[R * W + px] = E[9];
-          else r[R * W + px] = E[10];
-        } else if (dN === 4 || dW === 4) {
-          r[R * W + px] = E[6]; // reversed concavity NW shadow rim
-        } else if (dS === 4 || dE === 4) {
-          r[R * W + px] = E[12]; // sunlit SE inner lip
-        } else if (dN <= 7 || dW <= 7) {
-          r[R * W + px] = K; // deep cast shadow inside sump pit
-        } else {
-          // Heavy parallel cast-iron drainage bars with central cross-rib
-          const isBar = (mod(lx - 152, 6) < 2) || (Math.abs(by - 352) <= 1);
-          if (isBar) r[R * W + px] = (mod(lx - 152, 6) === 0 || by === 353) ? E[9] : E[7];
-          else r[R * W + px] = K;
-        }
+      // 4b. Northern ASYMMETRIC recessed blast-vent grate & drainage culvert (tile-aligned `px 144..191, by 336..367`)
+      if (lx >= 143 && lx <= 190 && by >= 336 && by <= 367) {
+        const dW = lx - 143, dE = 190 - lx, dS = by - 336, dN = 367 - by;
+        if (dN === 0 || dW === 0) r[R * W + px] = E[6];
+        else if (dS === 0 || dE === 0) r[R * W + px] = E[12];
+        else if (dN <= 2 || dW <= 2) r[R * W + px] = K;
+        else if (dS === 1 || dE === 1) r[R * W + px] = E[11];
+        else r[R * W + px] = blastTex ? blastTex.sampleAt(px - 144, by - 336) : K;
         continue;
       }
-      // Narrow recessed drainage culvert linking sump grate eastward into the supply rail (`lx 191..197, by 348..356`)
       if (lx >= 191 && lx <= 197 && by >= 348 && by <= 356) {
         if (by === 356) r[R * W + px] = E[6];
         else if (by === 348) r[R * W + px] = E[12];
@@ -1396,44 +1395,41 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
         continue;
       }
 
-      // 4c. Southern ASYMMETRIC riveted armor maintenance hatch (`lx 62..106, by 68..98`)
-      if (lx >= 62 && lx <= 106 && by >= 68 && by <= 98) {
-        const dW = lx - 62, dE = 106 - lx, dS = by - 68, dN = 98 - by;
+      // 4c. Southern ASYMMETRIC riveted armor maintenance hatch (tile-aligned `px 64..111, by 64..95`)
+      if (lx >= 63 && lx <= 110 && by >= 64 && by <= 95) {
+        const dW = lx - 63, dE = 110 - lx, dS = by - 64, dN = 95 - by;
         const isLug = (dW >= 4 && dW <= 7 || dE >= 4 && dE <= 7) && (dS >= 4 && dS <= 7 || dN >= 4 && dN <= 7);
         if (dS === 0 || dE === 0) r[R * W + px] = K;
         else if (dS === 1 || dE === 1) r[R * W + px] = E[6];
         else if (dN === 0 || dW === 0) r[R * W + px] = E[12];
         else if (dN === 1 || dW === 1) r[R * W + px] = E[11];
-        else if (Math.abs(lx - 84) <= 1) r[R * W + px] = lx === 84 ? K : E[7]; // double-door center seam
-        else if (isLug) r[R * W + px] = (dN >= 4 && dN <= 5 || dW >= 4 && dW <= 5) ? E[14] : E[13]; // rusted iron corner lugs
+        else if (Math.abs(lx - 86) <= 1) r[R * W + px] = lx === 86 ? K : E[7];
+        else if (isLug) r[R * W + px] = (dN >= 4 && dN <= 5 || dW >= 4 && dW <= 5) ? E[14] : E[13];
         else if (dN <= 4 || dW <= 4) r[R * W + px] = E[9];
         else r[R * W + px] = (mod(by, 10) === 0) ? E[7] : E[8];
         continue;
       }
 
-      // 4d. Breached west-north highland earthworks & broken-slab turf encroachment (`lx 36..84, by 294..360`)
-      if (lx >= 36 && lx <= 84 && by >= 294 && by <= 360) {
-        const nx = (lx - 40) / 38;
-        const ny = (by - 328) / 30;
+      // 4d. Breached west-north highland earthworks & broken-slab turf encroachment (`lx 36..80, by 294..358`)
+      if (lx >= 36 && lx <= 80 && by >= 294 && by <= 358) {
+        const nx = (lx - 40) / 36;
+        const ny = (by - 326) / 28;
         const wob = (valueNoise(lx, by, 14, 179) - 0.5) * 0.42;
         const ed = nx * nx + ny * ny + wob;
         if (ed < 0.88) {
           if (ed < 0.34 && lx <= 56) {
-            // Hardy alpine turf & dark moss creeping over broken concrete edge
             r[R * W + px] = valueNoise(lx, by, 10, 181) > 0.52 ? F[7] : F[6];
           } else if (ed < 0.62) {
-            // Packed highland earth & gravel berm
             const n = valueNoise(lx, by, 12, 187);
             r[R * W + px] = n > 0.64 ? E[3] : n > 0.30 ? E[2] : E[1];
           } else {
-            // Cracked dusty gravel verge blending onto concrete slabs
             r[R * W + px] = valueNoise(lx, by, 10, 191) > 0.48 ? E[2] : E[8];
           }
           continue;
         }
       }
 
-      // 4e. Small asymmetric east-south gravel/earthwork drift tucked against east drainage wall (`lx 221..238, by 72..126`)
+      // 4e. Asymmetric east-south gravel/earthwork drift tucked against east drainage wall (`lx 221..238, by 72..126`)
       if (lx >= 221 && lx <= 238 && by >= 72 && by <= 126) {
         const nx = (238 - lx) / 16;
         const ny = (by - 98) / 25;
@@ -1447,59 +1443,37 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
         }
       }
 
-      // 4f. Realistic asymmetric artillery impact crater & weathered rubble apron (`(165, 174)`)
-      const cdx = lx - 165;
-      const cdy = by - 174;
+      // 4f. Realistic asymmetric artillery impact crater & rubble apron (`(158, 160)`, clear of conduit & command pad!)
+      const cdx = lx - 158;
+      const cdy = by - 160;
       const crNoise = (valueNoise(lx, by, 12, 157) - 0.5) * 0.32 + (valueNoise(lx, by, 24, 163) - 0.5) * 0.22;
-      const crDist = Math.hypot(cdx / 16.5, cdy / 14.5) + crNoise;
+      const crDist = Math.hypot(cdx / 15.0, cdy / 13.5) + crNoise;
       if (crDist < 0.96) {
         if (crDist < 0.56) {
-          // Recessed crater bowl with reversed concavity (dark shadowed NW wall, sunlit SE inner lip!)
-          const lit = (cdx * 0.65 - cdy * 0.75) / 14;
+          const lit = (cdx * 0.65 - cdy * 0.75) / 13;
           if (crDist < 0.26) r[R * W + px] = K;
           else if (lit < -0.22) r[R * W + px] = K;
           else if (lit < 0.08) r[R * W + px] = E[6];
           else if (lit < 0.32) r[R * W + px] = E[7];
           else r[R * W + px] = E[9];
         } else if (crDist < 0.76) {
-          // Craggy shattered concrete lip + kicked-up highland earth
-          const lit = (cdx * 0.65 - cdy * 0.75) / 16;
+          const lit = (cdx * 0.65 - cdy * 0.75) / 15;
           if (lit > 0.28) r[R * W + px] = E[11];
           else if (crNoise > 0.06) r[R * W + px] = E[1];
           else r[R * W + px] = E[7];
         } else {
-          // Asymmetric scorch & gravel rubble apron spilling slightly SE
           r[R * W + px] = (crNoise > 0.08 && cdx > -4) ? E[2] : E[8];
         }
         continue;
       }
 
-      // Base staggered concrete slab with subtle slab weathering, drainage run-off & armored tread scuffs
-      if (isSeam) r[R * W + px] = E[8];
-      else if (isBevelNW) r[R * W + px] = E[12];
-      else if (isBevelSE) r[R * W + px] = E[9];
-      else {
-        const slabRoll = hash(cX, cY & 7, 103);
-        let c = slabRoll > 0.62 ? E[11] : slabRoll < 0.16 ? E[9] : E[10];
-        // Subtle weathered drainage runoff streak flowing south-west from the northern drainage grate
-        if (lx >= 156 && lx <= 184 && by >= 312 && by < 338) {
-          const streakW = 3 + ((338 - by) * 0.12);
-          const streakCx = 172 - (338 - by) * 0.25 + 2.5 * Math.sin(by * 0.22);
-          if (Math.abs(lx - streakCx) <= streakW && valueNoise(lx, by, 10, 211) > 0.36) c = E[9];
-        }
-        // Subtle twin armored tread scuff lanes leading north from service gantry toward staging apron
-        if (by >= 60 && by <= 122 && (Math.abs(lx - 138) <= 2 || Math.abs(lx - 152) <= 2)) {
-          if (mod(by, 6) < 4) c = E[9];
-        }
-        // Crisp diagonal hairline fracture cracks radiating directly out from the crater rim across neighboring slabs
-        if (lx >= 136 && lx <= 194 && by >= 148 && by <= 204) {
-          const crack1 = Math.abs((by - 174) - (lx - 165) * 0.65 - Math.round(1.5 * Math.sin(lx * 0.20))) <= 0.75 && lx >= 174 && lx <= 193;
-          const crack2 = Math.abs((by - 174) + (lx - 165) * 0.48 - Math.round(1.5 * Math.cos(lx * 0.18))) <= 0.75 && lx <= 156 && lx >= 138;
-          const crack3 = Math.abs((by - 174) + (lx - 165) * 0.85) <= 0.75 && lx >= 170 && lx <= 184 && by < 166;
-          if (crack1 || crack2 || crack3) c = E[7];
-        }
-        r[R * W + px] = c;
+      // 5. Base tile-aligned 64x64 seamless PixelLab interlocking armored deck plating (4x4 = 16 unique tiles!)
+      let c = deckTex ? deckTex.sampleAt(px, by) : E[10];
+      // Subtle twin armored tread scuff lanes leading north from service gantry toward command pad
+      if (by >= 60 && by <= 116 && (Math.abs(lx - 138) <= 2 || Math.abs(lx - 152) <= 2)) {
+        if (mod(by, 6) < 4) c = c === E[10] ? E[9] : E[8];
       }
+      r[R * W + px] = c;
     }
   }
 
@@ -1594,6 +1568,49 @@ function paintFortressGateWall(r, W, H, pad, E, F, K, isSeaCode, isGrass) {
   }
 }
 
+function makeValleyAvoidBands(hasRail) {
+  const bands = [
+    // Keep landmark boxes east of the west river channel (watermill can kiss bank at x=36..38)
+    { x0: 0, x1: 35, y0: 0, y1: VALLEY_H },
+    // E-W dry-stone walls, mountain stream & elevated stone viaduct
+    { x0: 0, x1: 270, y0: 204, y1: 228 },
+    { x0: 0, x1: 270, y0: 1420, y1: 1444 },
+    { x0: 0, x1: 270, y0: 526, y1: 562 },
+    { x0: 0, x1: 270, y0: 1020, y1: 1054 },
+    // Bridge spur roads (west) & full E-W crossroads (810, 1650)
+    { x0: 0, x1: 175, y0: 374, y1: 406 },
+    { x0: 0, x1: 270, y0: 794, y1: 826 },
+    { x0: 0, x1: 175, y0: 1214, y1: 1246 },
+    { x0: 0, x1: 270, y0: 1634, y1: 1666 },
+  ];
+  // Curving golden dirt supply highway keep-clear envelope
+  for (let wy = 0; wy < VALLEY_H; wy += 32) {
+    const c0 = valleyRoadCenterX(wy);
+    const c1 = valleyRoadCenterX(wy + 32);
+    bands.push({
+      x0: Math.floor(Math.min(c0, c1) - ROAD_SHOULDER_HALF_WIDTH - 2),
+      x1: Math.ceil(Math.max(c0, c1) + ROAD_SHOULDER_HALF_WIDTH + 2),
+      y0: wy,
+      y1: wy + 32,
+    });
+  }
+  if (hasRail) {
+    bands.push({ x0: RAIL_LEFT_X - 8, x1: RAIL_RIGHT_X + 10, y0: 0, y1: VALLEY_H });
+  }
+  return bands;
+}
+
+const VALLEY_CORE_SPAWNS = [
+  ...BRIDGE_SLOTS.flatMap((by) => [
+    { id: 'bridge_west', x: 24, y: by },
+    { id: 'bridge_east', x: 56, y: by },
+  ]),
+  { id: 'hangar_e', x: 205, y: 460 },
+  { id: 'convoy', x: 135, y: 575 },
+  { id: 'landship', x: 59, y: 570 },
+  { id: 'bunker_w', x: 40, y: 365 },
+];
+
 // ── 6. Main Config Export ────────────────────────────────────────────────────────────────────────────────────────
 
 export function define({ P, root }) {
@@ -1606,6 +1623,15 @@ export function define({ P, root }) {
   const nb3Meadow = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s1_meadow.png', P, F.slice(6, 11));
   const nb3Canopy = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s1_canopy.png', P, F.slice(0, 6));
   const nb3Earth = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s1_earth.png', P, E.slice(0, 6));
+
+  // Committed 64x64 PixelLab armored deck & airfield apron plates (exact palette-locked to core_s1.json)
+  const plPlates = {
+    deck: loadNb3BiomeTexture(root, 'assets/tiles/sources/pl_core_s1_deck_plate.png', P, [K, ...E.slice(6, 15)], { mode: 'exact' }),
+    pad: loadNb3BiomeTexture(root, 'assets/tiles/sources/pl_core_s1_command_pad.png', P, [K, ...E.slice(6, 15)], { mode: 'exact' }),
+    blast: loadNb3BiomeTexture(root, 'assets/tiles/sources/pl_core_s1_blast_deflector.png', P, [K, ...E.slice(6, 15)], { mode: 'exact' }),
+    apron: loadNb3BiomeTexture(root, 'assets/tiles/sources/pl_core_s1_apron_worn.png', P, [K, ...E.slice(0, 15)], { mode: 'exact' }),
+  };
+  let stageKit = null;
 
   const isBank = (c) => c === K || (c >= E[0] && c <= E[5]);
   const isGrass = (c) => c >= F[6] && c <= F[10];
@@ -1668,7 +1694,9 @@ export function define({ P, root }) {
       if (a === DECK && (b === RIVER || b === BANK)) return MEADOW;
       return undefined;
     },
-    bases: (kit) => ({
+    bases: (kit) => {
+      stageKit = kit;
+      return {
       [RIVER]: [['river', new Uint8Array(256).fill(CODE.DEEP)]],
       // Seamless 3x3 (48x48) NB3 Emerald Foothills textures (9 tiles each, indexed via pickNb3Index)
       [BANK]: nb3Earth.baseEntries('bank'),
@@ -1680,7 +1708,8 @@ export function define({ P, root }) {
       [DECK]: [0, 1, 2].flatMap((v) =>
         [0, 1, 2, 3].map((k) => [`deck_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)]),
       ),
-    }),
+      };
+    },
     transitions: [
       { lo: RIVER, up: BANK, name: 'river_bank', make: (m) => wangRiverBank(m, nb3Earth.tiles[0]) },
       { lo: RIVER, up: ROCK, name: 'river_rock', make: (m, kit) => wangRiverRock(E, K, m, kit.tile('rock_v0')) },
@@ -1728,7 +1757,7 @@ export function define({ P, root }) {
 
       // 2. Boss Arena Deck (`boss_deck`)
       if (chunk.id === 'boss_deck') {
-        paintArmouredDeckBody(r, W, H, wyOfR, -padRows * T, (BOSS_ROWS + padRows) * T, E, F, K, true);
+        paintArmouredDeckBody(r, W, H, wyOfR, -padRows * T, (BOSS_ROWS + padRows) * T, E, F, K, true, plPlates);
         paintValleyCliffFlanks(r, W, H, wyOfR, -padRows * T, (BOSS_ROWS + padRows) * T, E, F, K);
         return { ...cm, kind: 'boss_deck' };
       }
@@ -1738,7 +1767,7 @@ export function define({ P, root }) {
         paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass, -64, 38, nb3Earth);
         paintEastRailway(r, W, H, E, F, K, isSea, isGrass, 0, padRows * T + 38);
         paintFortressGateWall(r, W, H, padRows, E, F, K, isSea, isGrass);
-        paintArmouredDeckBody(r, W, H, wyOfR, 80, APPROACH_H + padRows * T, E, F, K, false);
+        paintArmouredDeckBody(r, W, H, wyOfR, 80, APPROACH_H + padRows * T, E, F, K, false, plPlates);
         paintValleyCliffFlanks(r, W, H, (R) => wyOfR(R) - 80, 0, APPROACH_H + padRows * T - 80, E, F, K);
         return { ...cm, kind: 'fortress_approach' };
       }
@@ -1832,7 +1861,7 @@ export function define({ P, root }) {
       }
 
       if (chunk.id === 'airbase_runway') {
-        paintAirbase(r, W, padRows * T, E, K, isSea);
+        paintAirbase(r, W, padRows * T, E, K, isSea, plPlates, stageKit);
       } else {
         // The old Wang bank could put a water pixel at x=38. Keep it inside
         // the analytic gorge and taper the wide loop into the runway join.
@@ -1855,26 +1884,32 @@ export function define({ P, root }) {
     landmarks: {
       pack: 'assets/sprites/core_s1-landmarks',
       spritePrefix: 'v8p_lm_cs1_',
-      window: 170,
-      start: 44,
-      clear: [22, 24],
+      window: 152,
+      start: 40,
+      clear: [12, 12],
       rules: {
-        watermill:     { on: [MEADOW, BANK, ROCK] },
-        farmhouse:     { on: [MEADOW, DIRT] },
-        stone_barn:    { on: [MEADOW, DIRT] },
-        stone_wall:    { on: [MEADOW, DIRT] },
-        haystacks:     { on: [MEADOW, DIRT] },
-        ruined_tower:  { on: [MEADOW, ROCK, DIRT] },
-        radio_hut:     { on: [MEADOW, DIRT, DECK] },
-        parked_trucks: { on: [MEADOW, DIRT, DECK] },
+        watermill:        { on: [MEADOW, BANK, ROCK] },
+        farmhouse:        { on: [MEADOW, DIRT] },
+        stone_barn:       { on: [MEADOW, DIRT] },
+        stone_wall:       { on: [MEADOW, DIRT] },
+        haystacks:        { on: [MEADOW, DIRT] },
+        ruined_tower:     { on: [MEADOW, ROCK, DIRT] },
+        radio_hut:        { on: [MEADOW, DIRT, DECK] },
+        parked_trucks:    { on: [MEADOW, DIRT, DECK] },
+        chapel_courtyard: { on: [MEADOW, DIRT] },
+        wind_silo:        { on: [MEADOW, DIRT] },
       },
       xScore: (cx, type, w0) => {
-        if (cx < 44) return 9999;
-        if (type === 'watermill') return Math.abs(cx - 56) * 2.5;
-        if (type === 'ruined_tower') return Math.abs(cx - 216) * 0.6;
-        const target = Math.floor(w0 / 170) % 2 === 0 ? 92 : 210;
-        const highwayPenalty = Math.abs(cx - 150) < 34 ? 400 : 0;
-        return 0.35 * Math.abs(cx - target) + highwayPenalty;
+        if (type === 'watermill') {
+          if (cx > 76) return 9999; // watermill strictly hugs the west river bank!
+          return Math.abs(cx - 66) * 2.0;
+        }
+        if (cx < 58) return 9999;
+        if (type === 'ruined_tower') return Math.abs(cx - 216) * 0.5;
+        const target = Math.floor(w0 / 152) % 2 === 0 ? 86 : 216;
+        // Favor the larger hero rural set-pieces when a clearing fits them so every landmark type shines (used*160 prevents repeats).
+        const heroBonus = type === 'chapel_courtyard' ? -45 : type === 'wind_silo' ? -35 : type === 'stone_barn' ? -25 : 0;
+        return 0.35 * Math.abs(cx - target) + heroBonus;
       },
     },
 
@@ -1889,13 +1924,17 @@ export function define({ P, root }) {
           lockPixel: () => true,
           landmarks: {
             window: 96,
-            start: 22,
+            start: 28,
+            clear: [4, 4],
             rules: {
-              parked_trucks: { on: [MEADOW, DIRT, PINE], y: [45, 118] },
-              quonset_bay: { on: [MEADOW, DIRT, PINE], y: [142, 224] },
-              radio_hut: { on: [MEADOW, DIRT, PINE], y: [248, 336] },
+              parked_trucks: { on: [MEADOW, DIRT, PINE], y: [74, 120] },
+              quonset_bay:   { on: [MEADOW, DIRT, PINE], y: [176, 224] },
+              control_tower: { on: [MEADOW, DIRT, PINE], y: [272, 336] },
             },
-            xScore: (cx, type) => Math.abs(cx - (type === 'quonset_bay' ? 215 : 217)),
+            xScore: (cx, type) => {
+              if (cx < 226) return 9999; // keep strictly east of taxiway stripe (x=196..197)
+              return Math.abs(cx - (type === 'quonset_bay' ? 234 : type === 'control_tower' ? 234 : 232));
+            },
             avoidBands: SEG0_GROUND_AVOID_BANDS,
           },
         },
@@ -1909,10 +1948,23 @@ export function define({ P, root }) {
           checkPoints: valleyCheckPoints(),
           lockPixel: (x) => x >= 39 || (x >= 18 && x <= 22),
           landmarks: {
-            window: 168,
-            start: 48,
-            spawns: VALLEY_SPAWN_EXCLUSIONS,
-            avoidBands: SEG0_GROUND_AVOID_BANDS,
+            window: 132,
+            start: 16,
+            clear: [8, 8],
+            rules: {
+              watermill:        { on: [MEADOW, BANK, ROCK] },
+              farmhouse:        { on: [MEADOW, DIRT, BANK] },
+              stone_barn:       { on: [MEADOW, DIRT, BANK] },
+              stone_wall:       { on: [MEADOW, DIRT, BANK] },
+              haystacks:        { on: [MEADOW, DIRT, BANK] },
+              ruined_tower:     { on: [MEADOW, ROCK, DIRT] },
+              radio_hut:        { on: [MEADOW, DIRT, BANK] },
+              parked_trucks:    { on: [MEADOW, DIRT, BANK] },
+              chapel_courtyard: { on: [MEADOW, DIRT, BANK] },
+              wind_silo:        { on: [MEADOW, DIRT, BANK] },
+            },
+            spawns: VALLEY_CORE_SPAWNS,
+            avoidBands: [...makeValleyAvoidBands(false), ...SEG0_GROUND_AVOID_BANDS],
           },
         },
         {
@@ -1925,18 +1977,31 @@ export function define({ P, root }) {
           checkPoints: valleyCheckPoints(),
           lockPixel: (x) => x >= 39 || (x >= 18 && x <= 22),
           landmarks: {
-            window: 190,
-            start: 64,
-            spawns: [
-              ...VALLEY_SPAWN_EXCLUSIONS,
-              ...[120, 280, 440, 600, 760, 920, 1080, 1240, 1400, 1560].map((y) => ({ id: 'rail', x: 225, y })),
-            ],
-            // Strictly forbid landmarks east of x = 182 so NOTHING ever overlaps the east railway or freight train!
-            xScore: (cx, type, w0) => {
-              if (cx < 44 || cx > 180) return 9999;
-              if (type === 'watermill') return Math.abs(cx - 56) * 2.5;
-              const highwayPenalty = Math.abs(cx - 150) < 34 ? 400 : 0;
-              return 0.35 * Math.abs(cx - 92) + highwayPenalty;
+            window: 152,
+            start: 20,
+            clear: [8, 8],
+            rules: {
+              watermill:        { on: [MEADOW, BANK, ROCK] },
+              farmhouse:        { on: [MEADOW, DIRT, BANK] },
+              stone_barn:       { on: [MEADOW, DIRT, BANK] },
+              stone_wall:       { on: [MEADOW, DIRT, BANK] },
+              haystacks:        { on: [MEADOW, DIRT, BANK] },
+              ruined_tower:     { on: [MEADOW, ROCK, DIRT] },
+              radio_hut:        { on: [MEADOW, DIRT, BANK] },
+              parked_trucks:    { on: [MEADOW, DIRT, BANK] },
+              chapel_courtyard: { on: [MEADOW, DIRT, BANK] },
+              wind_silo:        { on: [MEADOW, DIRT, BANK] },
+            },
+            spawns: VALLEY_CORE_SPAWNS,
+            avoidBands: makeValleyAvoidBands(true),
+            xScore: (cx, type) => {
+              if (type === 'watermill') {
+                if (cx > 76) return 9999;
+                return Math.abs(cx - 66) * 2.0;
+              }
+              if (cx < 58 || cx > 180) return 9999;
+              const heroBonus = type === 'stone_barn' ? -45 : type === 'chapel_courtyard' ? -30 : 0;
+              return 0.35 * Math.abs(cx - 86) + heroBonus;
             },
           },
         },
@@ -1963,30 +2028,39 @@ export function define({ P, root }) {
           northSeam: (x) => (x <= 16 || x >= 254 ? K_ROCK : K_DECK),
           lockPixel: (x, lwy) => lwy >= 44 || x >= 39,
           landmarks: {
-            window: 192,
-            start: 112,
-            clear: [12, 12],
+            window: 176,
+            start: 144,
+            clear: [6, 6],
             spawns: [
               { id: 'seg6_hangar', x: 65, y: 96 },
               { id: 'seg6_depot_w', x: 27, y: 150 },
               { id: 'seg6_depot_e', x: 229, y: 171 },
               { id: 'seg6_bunker', x: 40, y: 580 },
-              // Exclude trackways & bastion flanks (`x <= 78` and `x >= 192`) + blast pits (`wy = 96 + 192k`)
-              ...[96, 288, 480, 672, 864].flatMap((py, idx) => [
-                { id: `pit${idx}_c`, x: 135, y: py },
-                { id: `pit${idx}_n`, x: 135, y: py + 24 },
-                { id: `pit${idx}_s`, x: 135, y: py - 24 },
-              ]),
-              ...[160, 224, 352, 416, 544, 608, 736, 800].flatMap((py, idx) => [
-                { id: `tw${idx}`, x: 52, y: py },
-                { id: `te${idx}`, x: 218, y: py },
-              ]),
+            ],
+            // Keep approach landmarks strictly on solid armored deck, off west blast pit, command pad, gantry, grate & east rail!
+            avoidBands: [
+              { x0: 0, x1: 42, y0: 0, y1: APPROACH_H },     // west retaining parapet
+              { x0: 194, x1: 270, y0: 0, y1: APPROACH_H },  // east supply rail & retaining wall
+              { x0: 44, x1: 114, y0: 188, y1: 356 },        // blast pit (cycle 0: 80 + 112..271)
+              { x0: 44, x1: 114, y0: 572, y1: 740 },        // blast pit (cycle 1: 464 + 112..271)
+              { x0: 124, x1: 194, y0: 268, y1: 340 },       // command pad (cycle 0: 80 + 192..255)
+              { x0: 124, x1: 194, y0: 652, y1: 724 },       // command pad (cycle 1: 464 + 192..255)
+              { x0: 140, x1: 194, y0: 412, y1: 452 },       // north grate (cycle 0: 80 + 336..367)
+              { x0: 140, x1: 194, y0: 796, y1: 836 },       // north grate (cycle 1: 464 + 336..367)
+              { x0: 0, x1: 270, y0: 0, y1: 144 },           // gate wall + gantry 0
+              { x0: 0, x1: 270, y0: 484, y1: 528 },         // gantry 1
+              { x0: 60, x1: 114, y0: 140, y1: 180 },        // south hatch 0
+              { x0: 60, x1: 114, y0: 524, y1: 564 },        // south hatch 1
+              { x0: 142, x1: 176, y0: 224, y1: 258 },       // crater (cycle 0: 80 + 160)
+              { x0: 142, x1: 176, y0: 608, y1: 642 },       // crater (cycle 1: 464 + 160)
             ],
             rules: {
-              radio_hut:     { on: [DECK], y: [185, 795] },
-              parked_trucks: { on: [DECK], y: [185, 795] },
+              parked_trucks: { on: [DECK], y: [185, 840] },
+              radio_hut:     { on: [DECK], y: [185, 840] },
+              control_tower: { on: [DECK], y: [185, 840] },
+              quonset_bay:   { on: [DECK], y: [185, 840] },
             },
-            xScore: (cx) => (cx < 98 || cx > 172 ? 9999 : Math.abs(cx - 135) * 0.4),
+            xScore: (cx) => Math.abs(cx - 122) * 0.4,
           },
         },
         {

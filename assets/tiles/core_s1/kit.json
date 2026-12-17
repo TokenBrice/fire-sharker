@@ -5,7 +5,7 @@
   "image": "kit.png",
   "tileWidth": 16,
   "tileHeight": 16,
-  "tileCount": 89,
+  "tileCount": 106,
   "tiles": [
     {
       "id": "meadow_v0",
@@ -60,7 +60,7 @@
       "material": "dirt",
       "variant": 0,
       "kind": "base",
-      "rawSource": "cs1_ts_meadow_dirt/tile_12.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m15"
     },
     {
       "id": "pine_v0",
@@ -1211,7 +1211,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_06.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m0"
     },
     {
       "id": "wang_meadow_dirt_m01",
@@ -1230,7 +1230,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_05.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m1"
     },
     {
       "id": "wang_meadow_dirt_m02",
@@ -1249,7 +1249,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_02.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m2"
     },
     {
       "id": "wang_meadow_dirt_m03",
@@ -1268,7 +1268,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_03.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m3"
     },
     {
       "id": "wang_meadow_dirt_m04",
@@ -1287,7 +1287,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_10.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m4"
     },
     {
       "id": "wang_meadow_dirt_m05",
@@ -1306,7 +1306,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_01.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m5"
     },
     {
       "id": "wang_meadow_dirt_m06",
@@ -1325,7 +1325,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_04.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m6"
     },
     {
       "id": "wang_meadow_dirt_m07",
@@ -1344,7 +1344,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_13.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m7"
     },
     {
       "id": "wang_meadow_dirt_m08",
@@ -1363,7 +1363,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_07.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m8"
     },
     {
       "id": "wang_meadow_dirt_m09",
@@ -1382,7 +1382,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_14.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m9"
     },
     {
       "id": "wang_meadow_dirt_m10",
@@ -1401,7 +1401,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_11.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m10"
     },
     {
       "id": "wang_meadow_dirt_m11",
@@ -1420,7 +1420,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_00.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m11"
     },
     {
       "id": "wang_meadow_dirt_m12",
@@ -1439,7 +1439,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_09.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m12"
     },
     {
       "id": "wang_meadow_dirt_m13",
@@ -1458,7 +1458,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_08.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m13"
     },
     {
       "id": "wang_meadow_dirt_m14",
@@ -1477,7 +1477,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_15.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m14"
     },
     {
       "id": "wang_meadow_dirt_m15",
@@ -1496,7 +1496,322 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_dirt/tile_12.png"
+      "rawSource": "pl_core_s1_wang_grass_dirt_road.png#m15"
+    },
+    {
+      "id": "tarmac_v0",
+      "x": 144,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "tarmac",
+      "variant": 0,
+      "kind": "base",
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m15"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m00",
+      "x": 160,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m0"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m01",
+      "x": 176,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m1"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m02",
+      "x": 192,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m2"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m03",
+      "x": 208,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m3"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m04",
+      "x": 224,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m4"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m05",
+      "x": 240,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m5"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m06",
+      "x": 0,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m6"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m07",
+      "x": 16,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m7"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m08",
+      "x": 32,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m8"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m09",
+      "x": 48,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m9"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m10",
+      "x": 64,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m10"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m11",
+      "x": 80,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m11"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m12",
+      "x": 96,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m12"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m13",
+      "x": 112,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m13"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m14",
+      "x": 128,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m14"
+    },
+    {
+      "id": "wang_grass_tarmac_apron_m15",
+      "x": 144,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac_apron",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac_apron",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "pl_core_s1_wang_grass_tarmac_apron.png#m15"
     }
   ]
 }
