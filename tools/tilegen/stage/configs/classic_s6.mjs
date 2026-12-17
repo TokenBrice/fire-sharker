@@ -8,7 +8,8 @@
 //   and deep shadowed sunken courts.
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s6` (`--check` asserts byte-identical output).
 import { readSemanticGrid, smoothKinds, valueNoise, hash } from '../lattice.mjs';
-import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
+import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
+import { loadNb3BiomeTiles48, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { loadStamps, placeStamps } from '../stamps.mjs';
 import { CODE, distanceField, weaveA } from '../sea.mjs';
@@ -104,10 +105,35 @@ export function define({ P }) {
   const sandSet = new Set([D0, D1, D2, D3, D4, D5, D6, D7]);
   const stampable = new Set([D3, D4, D5]);
 
-  // NB3 seamless desert sand (48x48 strictly inside D3..D5 so dune stamps place cleanly!) + dark weathered desert rock (32x32)
+  // NB3 seamless desert sand (48x48 strictly inside D3..D5 so dune stamps place cleanly!)
+  // + 3 distinct seamless 64x64 PixelLab desert rock/scree patches (pl_classic_s6_rock_{0,1,2}.png;
+  //   keeps shared nb3_classic_desert_rock.png untouched!).
   const nb3Sand = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_sand.png', [D3, D4, D5], { prefix: 'nb3_s6_sand', toneMap: [0, 1, 1, 2] });
-  const nb3Reg = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [R0, R1, R2, R3], { prefix: 'nb3_s6_reg', toneMap: [0, 0, 1, 2] });
-  const nb3Hardpan = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [H0, H1, H2, H3], { prefix: 'nb3_s6_hardpan', toneMap: [0, 0, 1, 2] });
+  const mod4 = (a) => ((a % 4) + 4) % 4;
+  const plReg = [0, 1, 2].map((k) =>
+    loadNb3BiomeTexture(ROOT, `assets/tiles/sources/pl_classic_s6_rock_${k}.png`, P, [R0, R1, R2, R2], {
+      mode: 'rank',
+      preserveOrder: true,
+    }),
+  );
+  const plHardpan = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/pl_classic_s6_rock_1.png', P, [H0, H1, H2, H2], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
+  // Deterministic rock-patch selection per DARK_FIELD (or fallback 4x4 macro-block hash) so each outcrop
+  // uses a single seamless 64x64 patch (zero internal cross-patch seams) while alternating across outcrops!
+  const pickRockVariant = (ti, tj, mat) => {
+    let bestIdx = -1;
+    let bestD = Infinity;
+    for (let idx = 0; idx < DARK_FIELDS.length; idx++) {
+      const f = DARK_FIELDS[idx];
+      if (f.mat !== mat) continue;
+      const d = Math.hypot((ti - f.i) / f.rx, (tj - f.j) / f.ry);
+      if (d < bestD) { bestD = d; bestIdx = idx; }
+    }
+    if (bestIdx >= 0 && bestD <= 2.2) return bestIdx % 3;
+    return Math.floor(hash(Math.floor(ti / 4), Math.floor(tj / 4), 631 + mat) * 3);
+  };
 
   function smoothMask(r, W, H, m, R0r, flipIn, flipOut) {
     const N = W * H;
@@ -186,10 +212,11 @@ export function define({ P }) {
     for (let Rv = 0; Rv < H; Rv++) for (let x = 0; x < W; x++) {
       const p = Rv * W + x;
       if (dReg[p] >= 4.0) {
-        out[p] = nb3Reg.sampleRaster(x, Rv);
+        const ti = Math.floor(x / TILE), tj = Math.floor(Rv / TILE) - 1;
+        out[p] = plReg[pickRockVariant(ti, tj, REG)].sampleAt(x, Rv - 16);
         n++;
-      } else if (dShale[p] >= 4.0) {
-        out[p] = nb3Hardpan.sampleRaster(x, Rv);
+      } else if (dShale[p] >= 6.0) {
+        out[p] = plHardpan.sampleAt(x, Rv - 16);
         n++;
       } else if (shaleMask[p]) {
         if (!atS(x - 1, Rv) || !atS(x, Rv + 1) || !atS(x - 2, Rv) || !atS(x, Rv + 2)) { out[p] = H0; n++; }
@@ -301,8 +328,8 @@ export function define({ P }) {
         [SAND]: nb3Sand.tiles,
         [NEAR]: nb3Sand.tiles,
         [WALL]: [nb3Sand.tiles[0]],
-        [HARDPAN]: nb3Hardpan.tiles,
-        [REG]: nb3Reg.tiles,
+        [HARDPAN]: plHardpan.baseEntries('pl_s6_hardpan'),
+        [REG]: plReg.flatMap((tex, k) => tex.baseEntries(`pl_s6_reg_${k}`)),
         [WADI]: ids('wadi'),
         [GRASS]: ids('grass'),
         [POOL]: ids('pool').map(([n, t]) => [n, t.map((c) => (c === PG ? P3 : c))]),
@@ -321,7 +348,11 @@ export function define({ P }) {
     pickBase(m, ids, i, j) {
       if (m === SAND || m === NEAR) return pickNb3Base48(ids, i, j);
       if (m === WALL) return ids[0];
-      if (m === HARDPAN || m === REG) return pickNb3Base32(ids, i, j);
+      if (m === HARDPAN) return ids[mod4(j) * 4 + mod4(i)];
+      if (m === REG) {
+        const v = pickRockVariant(i, j, m);
+        return ids[v * 16 + mod4(j) * 4 + mod4(i)];
+      }
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
     landPass(r, RW, RH, { landmarks, mats }) {

@@ -1036,6 +1036,12 @@ export function define({ P, root }) {
         control_cabin: { on: [SLAG, DECK], landRows: 'centre' },
         ladle_car: { on: [SLAG, DECK], landRows: 'centre' },
         overhead_gantry: { on: [SLAG, DECK], landRows: 'centre' },
+        blast_furnace: { on: [SLAG, DECK], landRows: 'centre' },
+        slag_ladle_pit: { on: [SLAG, DECK], landRows: 'centre' },
+        turbine_hall: { on: [SLAG, DECK], landRows: 'centre' },
+        ore_hopper: { on: [SLAG, DECK], landRows: 'centre' },
+        cooling_tower: { on: [SLAG, DECK], landRows: 'centre' },
+        ruined_crane: { on: [SLAG, DECK], landRows: 'centre' },
       },
       xScore: (cx, type, w0) => {
         const target = Math.floor(w0 / 192) % 2 ? 228 : 42;
@@ -1058,11 +1064,15 @@ export function define({ P, root }) {
             window: 192,
             start: 24,
             spawns: RAIL_AND_LANE_EXCLUSIONS(48),
+            avoidBands: [
+              { y0: 210, y1: 262 }, // overhead gantry bridge + shadow
+              { y0: 498, y1: 532 }, // transverse copper pipe bridge
+            ],
             rules: {
-              chimney_stack: { on: [SLAG, DECK], landRows: 'centre' },
-              control_cabin: { on: [SLAG, DECK], landRows: 'centre' },
               gantry_crane: { on: [SLAG, DECK], landRows: 'centre' },
+              control_cabin: { on: [SLAG, DECK], landRows: 'centre' },
               overhead_gantry: { on: [SLAG, DECK], landRows: 'centre' },
+              ore_hopper: { on: [SLAG, DECK], landRows: 'centre' },
             },
           },
         },
@@ -1105,11 +1115,15 @@ export function define({ P, root }) {
             window: 192,
             start: 24,
             spawns: RAIL_AND_LANE_EXCLUSIONS(48),
+            avoidBands: [
+              { y0: 210, y1: 262 }, // overhead smelter gantry + shadow
+              { y0: 678, y1: 732 }, // transverse slag channel bridge
+            ],
             rules: {
+              blast_furnace: { on: [SLAG, DECK], landRows: 'centre' },
               smelter_vat: { on: [SLAG, DECK], landRows: 'centre' },
+              slag_ladle_pit: { on: [SLAG, DECK], landRows: 'centre' },
               ladle_car: { on: [SLAG, DECK], landRows: 'centre' },
-              chimney_stack: { on: [SLAG, DECK], landRows: 'centre' },
-              gantry_crane: { on: [SLAG, DECK], landRows: 'centre' },
             },
           },
         },
@@ -1152,11 +1166,15 @@ export function define({ P, root }) {
             window: 192,
             start: 24,
             spawns: RAIL_AND_LANE_EXCLUSIONS(48),
+            avoidBands: [
+              { y0: 210, y1: 262 }, // armored overhead gantry + shadow
+              { y0: 564, y1: 618 }, // transverse slag channel bridge
+            ],
             rules: {
-              chimney_stack: { on: [SLAG, DECK], landRows: 'centre' },
-              gantry_crane: { on: [SLAG, DECK], landRows: 'centre' },
-              control_cabin: { on: [SLAG, DECK], landRows: 'centre' },
-              overhead_gantry: { on: [SLAG, DECK], landRows: 'centre' },
+              cooling_tower: { on: [SLAG, DECK], landRows: 'centre', y: [400, 564] },
+              turbine_hall: { on: [SLAG, DECK], landRows: 'centre' },
+              chimney_stack: { on: [SLAG, DECK], landRows: 'centre', y: [600, 768] },
+              ruined_crane: { on: [SLAG, DECK], landRows: 'centre' },
             },
           },
         },

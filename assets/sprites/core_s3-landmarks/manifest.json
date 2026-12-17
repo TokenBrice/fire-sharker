@@ -1,16 +1,16 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/wave_d1_core_landmarks.mjs (Wave D1: 3 foundry lookalikes + chimney NW outline)",
+ "generator": "tools/artgen/pixellab_w1b_core_s3_s4.mjs (deterministic from committed sources/)",
  "image": "landmarks.png",
- "imageSha256": "a9c5dcd348b3f6157957993ef70d29e6a7b49a25a55fe902a9354e3cefe6cdbd",
- "note": "Decorative Core Sector 3 (Foundry Rail Corridor) set-pieces: PixelLab v2 cleaned (chimney_stack, smelter_vat, gantry_crane) + Track L (control_cabin, ladle_car, overhead_gantry), top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs3_<type>.",
+ "imageSha256": "c736c6ca76cd881ec516f6636b376891be23653831e8776741c2c2f1f380a8a3",
+ "note": "Decorative Core Sector 3 (Foundry Rail Corridor) set-pieces: 12 PixelLab v2 cleaned foundry landmarks, top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs3_<type>.",
  "sprites": [
   {
    "id": "v8p_lm_cs3_chimney_stack",
    "x": 2,
    "y": 2,
-   "w": 30,
-   "h": 45,
+   "w": 47,
+   "h": 56,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -22,14 +22,15 @@
     "core_s3",
     "chimney_stack"
    ],
-   "colors": 9
+   "rawSource": "w1b_cs3_chimney_stack/raw_7.png",
+   "colors": 10
   },
   {
    "id": "v8p_lm_cs3_smelter_vat",
-   "x": 34,
+   "x": 51,
    "y": 2,
-   "w": 36,
-   "h": 36,
+   "w": 44,
+   "h": 50,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -41,14 +42,15 @@
     "core_s3",
     "smelter_vat"
    ],
-   "colors": 15
+   "rawSource": "w1b_cs3_smelter_vat/raw_4.png",
+   "colors": 13
   },
   {
    "id": "v8p_lm_cs3_gantry_crane",
-   "x": 72,
+   "x": 97,
    "y": 2,
-   "w": 40,
-   "h": 45,
+   "w": 37,
+   "h": 54,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -60,14 +62,15 @@
     "core_s3",
     "gantry_crane"
    ],
-   "colors": 9
+   "rawSource": "w1b_cs3_gantry_crane_v2/raw_9.png",
+   "colors": 12
   },
   {
    "id": "v8p_lm_cs3_control_cabin",
-   "x": 114,
+   "x": 136,
    "y": 2,
-   "w": 31,
-   "h": 33,
+   "w": 41,
+   "h": 50,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -79,14 +82,15 @@
     "core_s3",
     "control_cabin"
    ],
-   "colors": 15
+   "rawSource": "w1b_cs3_control_cabin/raw_16.png",
+   "colors": 13
   },
   {
    "id": "v8p_lm_cs3_ladle_car",
-   "x": 147,
+   "x": 179,
    "y": 2,
-   "w": 26,
-   "h": 35,
+   "w": 33,
+   "h": 58,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -98,14 +102,15 @@
     "core_s3",
     "ladle_car"
    ],
-   "colors": 16
+   "rawSource": "w1b_cs3_ladle_car/raw_13.png",
+   "colors": 13
   },
   {
    "id": "v8p_lm_cs3_overhead_gantry",
-   "x": 175,
+   "x": 214,
    "y": 2,
-   "w": 41,
-   "h": 31,
+   "w": 42,
+   "h": 57,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -117,7 +122,128 @@
     "core_s3",
     "overhead_gantry"
    ],
+   "rawSource": "w1b_cs3_overhead_gantry/raw_16.png",
    "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs3_blast_furnace",
+   "x": 258,
+   "y": 2,
+   "w": 48,
+   "h": 50,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "blast_furnace"
+   ],
+   "rawSource": "w1b_cs3_blast_furnace/raw_0.png",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs3_slag_ladle_pit",
+   "x": 2,
+   "y": 62,
+   "w": 35,
+   "h": 52,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "slag_ladle_pit"
+   ],
+   "rawSource": "w1b_cs3_slag_ladle_pit/raw_16.png",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs3_turbine_hall",
+   "x": 39,
+   "y": 62,
+   "w": 40,
+   "h": 55,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "turbine_hall"
+   ],
+   "rawSource": "w1b_cs3_turbine_hall/raw_5.png",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs3_ore_hopper",
+   "x": 81,
+   "y": 62,
+   "w": 41,
+   "h": 51,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "ore_hopper"
+   ],
+   "rawSource": "w1b_cs3_ore_hopper/raw_3.png",
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs3_cooling_tower",
+   "x": 124,
+   "y": 62,
+   "w": 50,
+   "h": 57,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "cooling_tower"
+   ],
+   "rawSource": "w1b_cs3_cooling_tower_v2/raw_0.png",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs3_ruined_crane",
+   "x": 176,
+   "y": 62,
+   "w": 43,
+   "h": 53,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "ruined_crane"
+   ],
+   "rawSource": "w1b_cs3_ruined_crane/raw_6.png",
+   "colors": 13
   }
  ]
 }

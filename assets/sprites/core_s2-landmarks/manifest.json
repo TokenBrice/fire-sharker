@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "generator": "tools/artgen/stages/wave_d1_core_landmarks.mjs (Wave D1: NW selective outlines)",
+  "generator": "tools/artgen/pixellab_w1c_s5_sea_c6.mjs (PixelLab v2 + clean.mjs + landmarkShadow.mjs)",
   "image": "landmarks.png",
-  "imageSha256": "fbe5eb538a328049da3b3a173a7a0f83aea080afb0a497a709c6f0fb7d53c3ce",
-  "note": "Decorative Core Sector 2 (Azure Armada) PixelLab open-ocean naval set-pieces: sunlit golden sand lighthouse atolls, armored sea-fort moles & bastions, sunken naval cruiser, floating drydocks, channel buoy lines, and palm-wharf sand atolls. Top-left anchored, hard cast shadow #0b0d1a @ 150.",
+  "imageSha256": "9baf0aa0db8ce86b86cfd6845e9a8dc124cf3117b93916bb8590d79082bbf7c8",
+  "note": "Decorative Core Sector 2 (Azure Armada) PixelLab open-ocean naval set-pieces: sunlit golden sand lighthouse atolls, organic coral atolls & sea-stacks, armored sea-fort moles & bastions, sunken shipwrecks, floating drydocks, channel buoy lines, and palm-wharf sand atolls. Top-left anchored, hard cast shadow #0b0d1a @ 150.",
   "sprites": [
     {
       "id": "v8p_lm_cs2_lighthouse_atoll",
@@ -102,8 +102,8 @@
     },
     {
       "id": "v8p_lm_cs2_sunken_cruiser",
-      "x": 2,
-      "y": 71,
+      "x": 330,
+      "y": 2,
       "w": 71,
       "h": 50,
       "anchorX": 0,
@@ -121,7 +121,7 @@
     },
     {
       "id": "v8p_lm_cs2_floating_drydock",
-      "x": 75,
+      "x": 2,
       "y": 71,
       "w": 56,
       "h": 70,
@@ -140,7 +140,7 @@
     },
     {
       "id": "v8p_lm_cs2_drydock_crates",
-      "x": 133,
+      "x": 60,
       "y": 71,
       "w": 59,
       "h": 70,
@@ -159,7 +159,7 @@
     },
     {
       "id": "v8p_lm_cs2_buoy_line",
-      "x": 194,
+      "x": 121,
       "y": 71,
       "w": 57,
       "h": 55,
@@ -178,7 +178,7 @@
     },
     {
       "id": "v8p_lm_cs2_buoy_boom",
-      "x": 253,
+      "x": 180,
       "y": 71,
       "w": 60,
       "h": 55,
@@ -197,7 +197,7 @@
     },
     {
       "id": "v8p_lm_cs2_atoll_wharf",
-      "x": 315,
+      "x": 242,
       "y": 71,
       "w": 63,
       "h": 71,
@@ -216,8 +216,8 @@
     },
     {
       "id": "v8p_lm_cs2_atoll_cay",
-      "x": 2,
-      "y": 144,
+      "x": 307,
+      "y": 71,
       "w": 70,
       "h": 62,
       "anchorX": 0,
@@ -232,6 +232,120 @@
         "atoll_cay"
       ],
       "colors": 14
+    },
+    {
+      "id": "v8p_lm_cs2_atoll_reef_a",
+      "x": 2,
+      "y": 144,
+      "w": 71,
+      "h": 68,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "atoll_reef_a"
+      ],
+      "colors": 13
+    },
+    {
+      "id": "v8p_lm_cs2_atoll_reef_b",
+      "x": 75,
+      "y": 144,
+      "w": 70,
+      "h": 67,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "atoll_reef_b"
+      ],
+      "colors": 11
+    },
+    {
+      "id": "v8p_lm_cs2_sea_stack_arch",
+      "x": 147,
+      "y": 144,
+      "w": 70,
+      "h": 64,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "sea_stack_arch"
+      ],
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_cs2_coral_lagoon",
+      "x": 219,
+      "y": 144,
+      "w": 89,
+      "h": 81,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "coral_lagoon"
+      ],
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_cs2_wreck_freighter",
+      "x": 310,
+      "y": 144,
+      "w": 72,
+      "h": 53,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "wreck_freighter"
+      ],
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_cs2_wreck_corvette",
+      "x": 2,
+      "y": 227,
+      "w": 71,
+      "h": 56,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "wreck_corvette"
+      ],
+      "colors": 8
     }
   ]
 }

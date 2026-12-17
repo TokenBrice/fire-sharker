@@ -540,17 +540,21 @@ export function define({ P }) {
               const dN = isl.rMax - R;
               const edge = Math.min(dW, dE, dS, dN);
 
-              // Connecting armored supply road spine between north & south pads
-              if (localX >= 23 && localX <= 31 && localY >= 86 && localY <= 124) {
-                if (localX === 23) putLand(px, R, F[5]);
-                else if (localX === 31) putLand(px, R, F[0]);
-                else if (localX === 27 && (localY & 7) < 4) putLand(px, R, F[5]);
+              // Connecting armored supply road spine between north & south pads (asymmetric per island on Seg 1!)
+              const spineX0 = isAtoll && isl.side === 1 ? 26 : 23;
+              const spineX1 = spineX0 + 8;
+              if (localX >= spineX0 && localX <= spineX1 && localY >= 86 && localY <= 124) {
+                const sandDriftW = isAtoll && isl.side === 0 && localY >= 99 && localY <= 108 && localX <= 26;
+                if (sandDriftW) putLand(px, R, localX === 23 ? A[4] : A[3]);
+                else if (localX === spineX0) putLand(px, R, F[5]);
+                else if (localX === spineX1) putLand(px, R, F[0]);
+                else if (localX === spineX0 + 4 && (localY & 7) < 4) putLand(px, R, isAtoll && isl.side === 0 ? F[4] : F[5]);
                 else putLand(px, R, isFortress ? F[1] : F[2]);
                 continue;
               }
               // Cast shadow on sand immediately right of supply spine (Seg 1)
-              if (isAtoll && localX >= 32 && localX <= 34 && localY >= 84 && localY <= 122 && isPureSand(r[p0])) {
-                putLand(px, R, localX === 32 ? A[1] : A[2]);
+              if (isAtoll && localX >= spineX1 + 1 && localX <= spineX1 + 3 && localY >= 84 && localY <= 122 && isPureSand(r[p0])) {
+                putLand(px, R, localX === spineX1 + 1 ? A[1] : A[2]);
                 continue;
               }
 
@@ -642,50 +646,87 @@ export function define({ P }) {
                   putLand(px, R, (padX % 16 === 0 || padY % 16 === 0) ? F[1] : F[2]);
                 }
               } else if (isAtoll) {
-                // Seg 1 concrete outpost apron (painted cleanly right inside the exact analytic pad!)
+                // Seg 1 concrete outpost aprons — distinct asymmetric weathering & markings on west vs east islands!
                 const isJoint = padX === 17 || padY === 26;
-                putLand(px, R, isJoint ? F[2] : F[3]);
-                if (inNorth) {
-                  const d = Math.hypot(padX - 17, padY - 26);
-                  if (d >= 7.5 && d <= 9.5) putLand(px, R, padX < 17 || padY > 26 ? F[5] : F[1]);
-                  else if (d < 3.0) putLand(px, R, F[7]);
+                putLand(px, R, isJoint ? F[2] : (isl.side === 0 && padX < 8 && padY > 40 ? A[3] : F[3]));
+                if (isl.side === 0) {
+                  // West island: wind-drifted cargo apron (north) + single offset twin-crate pad (south)
+                  if (inNorth) {
+                    if (padX >= 4 && padX <= 12 && padY >= 12 && padY <= 22) {
+                      putLand(px, R, (padX === 4 || padY === 22) ? F[8] : (padX === 12 || padY === 12) ? F[0] : F[7]);
+                    } else if (padX >= 22 && padX <= 30 && padY >= 32 && padY <= 44) {
+                      putLand(px, R, (padX === 22 || padY === 44) ? F[4] : (padX === 30 || padY === 32) ? F[1] : F[2]);
+                    } else if (padX >= 14 && padX <= 20 && padY >= 6 && padY <= 46 && (padY & 7) < 4) {
+                      putLand(px, R, F[4]);
+                    }
+                  } else {
+                    const d = Math.hypot(padX - 20, padY - 34);
+                    if (d >= 7.0 && d <= 8.8) putLand(px, R, padX < 20 || padY > 34 ? F[5] : F[1]);
+                    else if (d < 2.6) putLand(px, R, F[7]);
+                    else if (padX >= 5 && padX <= 13 && padY >= 8 && padY <= 18) {
+                      putLand(px, R, (padX === 5 || padY === 18) ? F[8] : (padX === 13 || padY === 8) ? K : F[7]);
+                    }
+                  }
                 } else {
-                  const dA = Math.hypot(padX - 17, padY - 15);
-                  const dB = Math.hypot(padX - 17, padY - 37);
-                  const d = Math.min(dA, dB);
-                  if (d >= 5.8 && d <= 7.2) putLand(px, R, padX < 17 ? F[5] : F[1]);
-                  else if (d < 5.8) putLand(px, R, padX < 17 ? F[4] : F[2]);
+                  // East island: circular radar-ring apron (north) + staggered dual fuel-ring pad (south)
+                  if (inNorth) {
+                    const d = Math.hypot(padX - 15, padY - 29);
+                    if (d >= 7.5 && d <= 9.5) putLand(px, R, padX < 15 || padY > 29 ? F[5] : F[1]);
+                    else if (d < 3.0) putLand(px, R, F[7]);
+                    else if (padX >= 24 && padX <= 31 && padY >= 5 && padY <= 13) putLand(px, R, A[3]); // blown sand tongue
+                  } else {
+                    const dA = Math.hypot(padX - 14, padY - 14);
+                    const dB = Math.hypot(padX - 21, padY - 38);
+                    const d = Math.min(dA, dB);
+                    if (d >= 5.6 && d <= 7.0) putLand(px, R, padX < 17 ? F[5] : F[1]);
+                    else if (d < 5.6) putLand(px, R, padX < 17 ? F[4] : F[2]);
+                  }
                 }
               }
             }
           }
         }
 
-        // Seg 1 lush emerald palm-scrub clusters & volcanic basalt outcrops on headlands & mid-island banks
+        // Seg 1 lush emerald palm-scrub clusters & volcanic basalt outcrops — fully asymmetric per island!
+        // (100% solid-preserving via isPureSand so checkPoints & water/solid parity never change.)
         if (isAtoll) {
           for (const isl of islands) {
             const cxBase = isl.minX - ORIGIN_X;
-            const flip = isl.side === 1 ? -1 : 1;
-            const clusters = [
-              // South headland asymmetric scrub grove
-              { x: cxBase + (isl.side ? 36 : 16), wy: S2_ISLAND_OFFSET_START_Y + 17, lobes: [[0, 0, 7.2], [7 * flip, 2, 5.6], [-5 * flip, 4, 5.0], [3 * flip, -4, 4.6]] },
-              { x: cxBase + (isl.side ? 16 : 39), wy: S2_ISLAND_OFFSET_START_Y + 15, lobes: [[0, 0, 5.4], [-4 * flip, 3, 4.4]] },
-              // Mid-waist coastal scrub flanking the causeway spine
-              { x: cxBase + 11, wy: S2_ISLAND_OFFSET_START_Y + 106, lobes: [[0, 0, 6.4], [4, 5, 4.8], [-2, -5, 4.6]] },
-              { x: cxBase + 43, wy: S2_ISLAND_OFFSET_START_Y + 104, lobes: [[0, 0, 6.2], [-3, 5, 4.6], [2, -5, 4.5]] },
-              // North headland asymmetric scrub grove
-              { x: cxBase + (isl.side ? 35 : 19), wy: S2_ISLAND_OFFSET_START_Y + 194, lobes: [[0, 0, 7.0], [8 * flip, -2, 5.4], [-6 * flip, -3, 4.8], [3 * flip, 4, 4.6]] },
-              { x: cxBase + (isl.side ? 15 : 40), wy: S2_ISLAND_OFFSET_START_Y + 191, lobes: [[0, 0, 5.2], [4 * flip, -3, 4.2]] },
-            ];
+            const clusters = isl.side === 0
+              ? [
+                  // West island: dense sweeping SW palm grove, tall west-flank waist thicket, small SE tuft
+                  { x: cxBase + 15, wy: S2_ISLAND_OFFSET_START_Y + 18, lobes: [[0, 0, 8.2], [9, 2, 6.0], [-5, 5, 5.2], [4, -5, 5.0], [14, -1, 4.4]] },
+                  { x: cxBase + 10, wy: S2_ISLAND_OFFSET_START_Y + 101, lobes: [[0, 0, 7.2], [4, 7, 5.6], [-2, -6, 5.2], [5, 13, 4.2]] },
+                  { x: cxBase + 44, wy: S2_ISLAND_OFFSET_START_Y + 113, lobes: [[0, 0, 5.2], [-3, -4, 4.0]] },
+                  { x: cxBase + 14, wy: S2_ISLAND_OFFSET_START_Y + 189, lobes: [[0, 0, 5.8], [6, -3, 4.6]] },
+                ]
+              : [
+                  // East island: rocky volcanic north headland, compact east-edge waist grove, sweeping SE palm hook
+                  { x: cxBase + 40, wy: S2_ISLAND_OFFSET_START_Y + 16, lobes: [[0, 0, 6.4], [-7, 2, 4.8], [4, 5, 4.4]] },
+                  { x: cxBase + 42, wy: S2_ISLAND_OFFSET_START_Y + 95, lobes: [[0, 0, 6.8], [-3, -6, 5.0], [3, 6, 4.6]] },
+                  { x: cxBase + 12, wy: S2_ISLAND_OFFSET_START_Y + 115, lobes: [[0, 0, 4.8], [3, -4, 3.8]] },
+                  { x: cxBase + 38, wy: S2_ISLAND_OFFSET_START_Y + 195, lobes: [[0, 0, 7.6], [-8, -2, 5.8], [5, -4, 4.8], [-3, 5, 4.6]] },
+                  { x: cxBase + 11, wy: S2_ISLAND_OFFSET_START_Y + 186, lobes: [[0, 0, 4.6]] },
+                ];
             for (const cl of clusters) {
               const rCenter = Math.round(cl.wy - chunk.worldOriginY) + 4 * T;
               paintScrubCluster(r, W, H, cl.x, rCenter, cl.lobes, A, isPureSand);
             }
-            // Volcanic basalt boulders anchoring headland tips
-            const rSouth = Math.round(S2_ISLAND_OFFSET_START_Y + 11 - chunk.worldOriginY) + 4 * T;
-            const rNorth = Math.round(S2_ISLAND_OFFSET_START_Y + 201 - chunk.worldOriginY) + 4 * T;
-            paintRockBoulder(r, W, H, cxBase + (isl.side ? 42 : 11), rSouth, 5, 4, A, isPureSand);
-            paintRockBoulder(r, W, H, cxBase + (isl.side ? 12 : 42), rNorth, 5, 4, A, isPureSand);
+            const boulders = isl.side === 0
+              ? [
+                  [41, 13, 6, 4], [46, 19, 4, 3], // SE boulder pair on west island
+                  [39, 196, 6, 5], [32, 201, 4, 4], [45, 202, 4, 3], // rocky NE crag cluster
+                  [44, 94, 4, 3], // waist channel rock
+                ]
+              : [
+                  [13, 12, 7, 5], [21, 10, 4, 3], // rugged SW basalt shelf on east island
+                  [12, 96, 5, 5], [10, 104, 4, 3], // channel-facing basalt ridge
+                  [18, 200, 6, 4], [25, 196, 4, 3], // NW basalt cap
+                ];
+            for (const [bx, by, rx, ry] of boulders) {
+              const rB = Math.round(S2_ISLAND_OFFSET_START_Y + by - chunk.worldOriginY) + 4 * T;
+              paintRockBoulder(r, W, H, cxBase + bx, rB, rx, ry, A, isPureSand);
+            }
           }
         }
         return { painted };
@@ -779,7 +820,7 @@ export function define({ P }) {
       // Ground PixelLab sunlit sand atoll & lighthouse landmarks with a bright azure coastal shelf halo
       // strictly on open deep sea (CODE.DEEP / CODE.DARK -> CODE.SHELF; 100% water-preserving!)
       for (const l of chunk._landmarks ?? []) {
-        if (!/(lighthouse|atoll)/.test(l.id)) continue;
+        if (!/(lighthouse|atoll|reef|lagoon|sea_stack)/.test(l.id)) continue;
         const cx = l.x - ORIGIN_X + l.w * 0.5;
         const cR = (l.y - l.h * 0.5) + 4 * T;
         const rx = l.w * 0.58 + 7;
@@ -816,15 +857,21 @@ export function define({ P }) {
         buoy_line: { on: [DEEP], sea: true, seaClear: 12 },
         atoll_wharf: { on: [DEEP], sea: true, seaClear: 18 },
         atoll_cay: { on: [DEEP], sea: true, seaClear: 22 },
+        atoll_reef_a: { on: [DEEP], sea: true, seaClear: 14 },
+        atoll_reef_b: { on: [DEEP], sea: true, seaClear: 14 },
+        sea_stack_arch: { on: [DEEP], sea: true, seaClear: 14 },
+        coral_lagoon: { on: [DEEP], sea: true, seaClear: 14 },
+        wreck_freighter: { on: [DEEP], sea: true, seaClear: 14 },
+        wreck_corvette: { on: [DEEP], sea: true, seaClear: 12 },
       },
       // Alternate outer flanks (clear of central shipping lane x=92..178) so every 1-1.2 screens has a bold naval set-piece!
       xScore: (cx, type, w0) => {
         if (cx > 84 && cx < 186) return 9999;
-        const side = Math.floor(w0 / 176) % 2;
+        const side = Math.floor(w0 / 160) % 2;
         const target = side ? 226 : 44;
-        // Prioritize our signature set-pieces (floating_drydock, sea_bastion, lighthouse, sunken_cruiser, buoy_line)
-        const priority = /floating_drydock|sea_bastion|lighthouse_atoll|sunken_cruiser|buoy_line/.test(type) ? -25 : 0;
-        const nudge = /buoy|cruiser/.test(type) ? (side ? -10 : 10) : 0;
+        // Prioritize varied signature sea set-pieces (organic atolls, reefs, sea-stacks, wrecks, drydock, bastion, lighthouse)
+        const priority = /coral_lagoon|atoll_reef_a|atoll_reef_b|sea_stack_arch|wreck_freighter|wreck_corvette|floating_drydock|sea_bastion|lighthouse_atoll|sunken_cruiser/.test(type) ? -25 : 0;
+        const nudge = /buoy|cruiser|wreck/.test(type) ? (side ? -10 : 10) : 0;
         return 0.30 * Math.abs(cx - (target + nudge)) + priority;
       },
     },
@@ -840,8 +887,8 @@ export function define({ P }) {
           checkPoints: oceanLoopCheckPoints(),
           lockPixel: lockShippingLane,
           landmarks: {
-            window: 176,
-            start: 20,
+            window: 160,
+            start: 16,
             // Also keep ocean_loop landmarks clear of Seg 3/5 capture-window depot positions around localY ~ 420..465
             spawns: [
               ...OCEAN_BRIDGE_EXCLUSIONS,
@@ -858,7 +905,7 @@ export function define({ P }) {
           sample: makeIslandChunkSampler(1),
           checkPoints: islandCheckPoints(SEG1_SPAWNS),
           lockPixel: lockShippingLane,
-          landmarks: null, // Seg 1 sunlit sand atolls already carry hand-crafted scrub groves, boulders & pads
+          landmarks: null, // Seg 1 twin-island mirror symmetry is broken asymmetrically in landPass (pads, spine, sand drift, scrub & basalt)
         },
         {
           id: 'seg3_drydock',

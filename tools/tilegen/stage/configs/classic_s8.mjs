@@ -395,7 +395,7 @@ export function define({ P }) {
       const cx = l.x + 1 + Math.floor(l.w / 2);
       const cR = l.y + 8 - Math.floor(l.h / 2);
       if (cR < 0 || cR >= H || cx < 0 || cx >= W || !water[cR * W + cx] || dLand[cR * W + cx] < 18) continue;
-      const isReefLm = /wreck|beacon/.test(l.id);
+      const isReefLm = /wreck|beacon|atoll|reef|sea_stack/.test(l.id);
       const rad = isReefLm ? Math.hypot(l.w, l.h) * 0.52 : Math.hypot(l.w, l.h) * 0.36;
       for (let R = Math.max(0, Math.floor(cR - rad - 8)); R <= Math.min(H - 1, Math.ceil(cR + rad + 8)); R++) {
         for (let x = Math.max(0, Math.floor(cx - rad - 8)); x <= Math.min(W - 1, Math.ceil(cx + rad + 8)); x++) {
@@ -849,17 +849,25 @@ export function define({ P }) {
         sea_fort_crane: { on: [SEA], sea: true, seaClear: 20 },
         sea_fort_oct: { on: [SEA], sea: true, seaClear: 20 },
         buoy_beacon: { on: [SEA], sea: true, seaClear: 22 },
+        atoll_crescent: { on: [SEA], sea: true, seaClear: 16 },
+        atoll_volcanic: { on: [SEA], sea: true, seaClear: 16 },
+        reef_shoal_a: { on: [SEA], sea: true, seaClear: 16 },
+        sea_stacks: { on: [SEA], sea: true, seaClear: 16 },
+        wreck_tanker: { on: [SEA], sea: true, seaClear: 16 },
+        work_barge: { on: [SEA], sea: true, seaClear: 16 },
       },
-      // Alternate outer flanks; keep floating docks/nets/forts clear of atoll centres & east cruiser lane!
+      // Alternate outer flanks; keep floating docks/nets/forts & new atoll sprites clear of baked atoll centres & east cruiser lane!
       xScore: (cx, type, w0) => {
-        if (w0 >= 2950 && w0 <= 3550) return 0.45 * Math.abs(cx - 242);
+        const cy = w0 + 170;
+        const isIslandType = /atoll|reef|sea_stack/.test(type);
+        const nearAtoll = RING_ATOLLS.some((a) => Math.hypot(cx - a.x, cy - (a.R - 8)) < (isIslandType ? 54 : 38));
+        const atollPen = !/wreck|dock|slip|barge/.test(type) && nearAtoll ? 120 : 0;
+        if (w0 >= 2950 && w0 <= 3550) return 0.45 * Math.abs(cx - 242) + atollPen;
         const side = Math.floor(w0 / 340) % 2;
         const target = side ? 232 : 42;
-        const cy = w0 + 170;
-        const nearAtoll = RING_ATOLLS.some((a) => Math.hypot(cx - a.x, cy - (a.R - 8)) < 38);
-        const atollPen = !/wreck|dock|slip/.test(type) && nearAtoll ? 90 : 0;
         const reefBonus = /wreck/.test(type) && ((w0 >= 950 && w0 <= 1350) || (w0 >= 2550 && w0 <= 3050)) ? -60 : 0;
-        return 0.32 * Math.abs(cx - target) + reefBonus + atollPen;
+        const newBonus = /atoll_crescent|atoll_volcanic|reef_shoal_a|sea_stacks|wreck_tanker|work_barge/.test(type) ? -18 : 0;
+        return 0.32 * Math.abs(cx - target) + reefBonus + atollPen + newBonus;
       },
       spawns: ALL_SPAWNS,
     },

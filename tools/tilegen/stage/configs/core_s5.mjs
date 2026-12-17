@@ -403,9 +403,14 @@ export function define({ P }) {
         iceberg_tabular: { on: [FLOE] },
         iceberg_spire: { on: [FLOE] },
         ice_wreck: { on: [FLOE] },
+        ice_trawler: { on: [FLOE] },
+        glacial_arch: { on: [FLOE] },
+        ridge_spire: { on: [FLOE] },
         beacon_mast: { on: [FLOE, BUNKER] },
         weather_station: { on: [FLOE, BUNKER] },
         radar_hut: { on: [FLOE, BUNKER] },
+        dome_station: { on: [FLOE, BUNKER] },
+        snowcat_shed: { on: [FLOE, BUNKER] },
         buried_ruin: { on: [FLOE] },
         supply_sledge: { on: [FLOE, BUNKER] },
       },
@@ -430,19 +435,24 @@ export function define({ P }) {
           checkPoints: shelfCheckPoints(105, false),
           lockPixel: lockWaterChannel,
           landmarks: {
-            window: 250,
-            start: 48,
+            window: 220,
+            start: 40,
+            clear: [12, 16],
             spawns: landmarkExclusions(105, [
               // Keep landmarks clear of sculpted outer flank icebergs
               { id: 'berg0', x: 18, y: 125 }, { id: 'berg1', x: 250, y: 485 },
               { id: 'berg2', x: 18, y: 645 }, { id: 'berg3', x: 250, y: 1030 },
               { id: 'berg4', x: 18, y: 1170 }, { id: 'berg5', x: 250, y: 1490 },
             ]),
-            // Pure Frozen Sea landmarks on Seg 0-2: icebergs + frozen trawler wreck ONLY (no base huts!)
+            // Pure Frozen Sea landmarks on Seg 0-2: icebergs, arctic geology, wrecks & buried ruin (no base huts!)
             rules: {
               iceberg_tabular: { on: [FLOE] },
               iceberg_spire: { on: [FLOE] },
               ice_wreck: { on: [FLOE] },
+              ice_trawler: { on: [FLOE] },
+              glacial_arch: { on: [FLOE] },
+              ridge_spire: { on: [FLOE] },
+              buried_ruin: { on: [FLOE] },
             },
           },
         },
@@ -456,12 +466,18 @@ export function define({ P }) {
           checkPoints: shelfCheckPoints(35, false),
           lockPixel: lockWaterChannel,
           landmarks: {
-            window: 240,
-            start: 44,
+            window: 170,
+            start: 30,
+            clear: [12, 16],
             spawns: landmarkExclusions(35, [
               { id: 'gberg0', x: 18, y: 110 }, { id: 'gberg1', x: 250, y: 330 },
             ]),
             rules: {
+              glacial_arch: { on: [FLOE] },
+              ridge_spire: { on: [FLOE] },
+              ice_trawler: { on: [FLOE] },
+              buried_ruin: { on: [FLOE] },
+              supply_sledge: { on: [FLOE] },
               iceberg_tabular: { on: [FLOE] },
               iceberg_spire: { on: [FLOE] },
               ice_wreck: { on: [FLOE] },
@@ -489,8 +505,9 @@ export function define({ P }) {
           checkPoints: shelfCheckPoints(35, true),
           lockPixel: lockWaterChannel,
           landmarks: {
-            window: 260,
-            start: 40,
+            window: 165,
+            start: 30,
+            clear: [10, 12],
             spawns: [
               ...landmarkExclusions(35, [
                 // Keep citadel landmarks off the E-W cross-gantries (wy ~ 152 & 432)
@@ -500,7 +517,18 @@ export function define({ P }) {
               ...Array.from({ length: 16 }, (_, k) => ({ id: 'pad_w', x: 64, y: k * 36 })),
               ...Array.from({ length: 16 }, (_, k) => ({ id: 'pad_e', x: 206, y: k * 36 })),
             ],
+            xScore: (cx, type, w0) => {
+              if (cx > 94 && cx < 176) return 9999;
+              if ((cx >= 54 && cx <= 84) || (cx >= 186 && cx <= 216)) return 9999;
+              const west = (Math.floor(w0 / 165) & 1) === 0;
+              const target = west ? 26 : 244;
+              const prio = /dome_station|weather_station|snowcat_shed/.test(type) ? -12 : 0;
+              return 0.25 * Math.abs(cx - target) + prio;
+            },
             rules: {
+              dome_station: { on: [FLOE, BUNKER] },
+              weather_station: { on: [FLOE, BUNKER] },
+              snowcat_shed: { on: [FLOE, BUNKER] },
               beacon_mast: { on: [FLOE, BUNKER] },
               radar_hut: { on: [FLOE, BUNKER] },
             },
