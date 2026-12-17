@@ -34,7 +34,7 @@ import {
   type StepperStepView,
   type SwapBayView,
 } from './refitModel';
-import { REFIT_MODULE_ICONS, REFIT_MODULE_MINI_ICONS, REFIT_OVERHAUL_ICONS } from './refitIcons';
+import { REFIT_MODULE_ICONS, REFIT_MODULE_MINI_ICONS, REFIT_OVERHAUL_ICONS, REFIT_TROPHY_ICONS } from './refitIcons';
 import '../styles/refitBay.css';
 
 export interface DraftPickerOverlayProps {
@@ -56,6 +56,7 @@ const BENCHED_LABEL = { SittingOut: 'SITTING OUT', Eliminated: 'ELIMINATED' } as
 
 /** Read-only Core V2 Boss Trophy badges decoded from `PlayerState.upgradeMask` bits `9..14` (D-083). */
 export interface BossTrophyBadge {
+  readonly id: TrophyBoonId;
   /** Bit position in `upgradeMask` (`9..14`). */
   readonly bit: 9 | 10 | 11 | 12 | 13 | 14;
   /** Chip abbreviation; the label and effect always come from `TROPHY_BOONS`. */
@@ -101,13 +102,19 @@ function trophyBadgeDetail(def: TrophyBoonDef, overclocked: boolean): string {
 
 export const BOSS_TROPHY_BADGES: readonly BossTrophyBadge[] = TROPHY_BOON_ORDER.map((id) => {
   const def: TrophyBoonDef = TROPHY_BOONS[id];
-  return { bit: def.bit as BossTrophyBadge['bit'], short: TROPHY_CHIP_SHORT[id], label: def.label, detail: trophyBadgeDetail(def, false) };
+  return { id, bit: def.bit as BossTrophyBadge['bit'], short: TROPHY_CHIP_SHORT[id], label: def.label, detail: trophyBadgeDetail(def, false) };
 });
 
 const TROPHY_OVERCLOCK_TITLE = `Synergy Overclock: a Rank-III Overhaul capstone runs every Trophy at its overclocked magnitude`;
 
 /** 2P pane heads fit the heading plus this many strip items (chips + `★ OC`); beyond it the heading yields its space. */
 const COOP_TROPHY_HEADING_MAX_ITEMS = 5;
+
+/**
+ * 2P chips show emblem + abbreviation up to this many strip items (chips + `★ OC`); beyond it they go emblem-only (the
+ * abbreviation stays in the DOM, visually hidden) so the plane name keeps >= ~100 px at 1280x720.
+ */
+const COOP_TROPHY_LABEL_MAX_ITEMS = 3;
 
 /** Extract active Boss Trophy badges from `upgradeMask` bits `9..14` (`(upgradeMask >>> 9) & 0x3f`).
  * Under Synergy Overclock (any Trophy + a Rank-III capstone bit `2`, `5` or `8`) each detail carries the
@@ -147,11 +154,13 @@ const TROPHY_HEADING_STYLE: CSSProperties = {
   color: 'var(--rb-gold)',
 };
 
+/** 16 px emblem flush against the 1 px chip border (18 px chip, still inside the 28 px pane head). */
 const TROPHY_CHIP_STYLE: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  height: '16px',
-  padding: '0 3px',
+  gap: '2px',
+  height: '18px',
+  padding: '0 3px 0 0',
   fontFamily: 'var(--font-mono)',
   fontWeight: 700,
   fontSize: '11px',
@@ -168,10 +177,38 @@ const TROPHY_CHIP_OVERCLOCK_STYLE: CSSProperties = {
   boxShadow: 'inset 0 0 0 1px #ff4d5a',
 };
 
+/** Crowded 2P strip: emblem-only chip (the abbreviation stays in the DOM / tooltip, visually hidden). */
+const TROPHY_CHIP_COMPACT_STYLE: CSSProperties = {
+  position: 'relative',
+  gap: 0,
+  padding: 0,
+};
+
+const VISUALLY_HIDDEN_STYLE: CSSProperties = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  margin: '-1px',
+  padding: 0,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
+
+/** 16x16 Boss Trophy emblem at 16 CSS px (1:1 at 1280x720), nearest-neighbour, decorative only. */
+const TROPHY_EMBLEM_STYLE: CSSProperties = {
+  display: 'block',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  imageRendering: 'pixelated',
+};
+
 const TROPHY_OVERCLOCK_STYLE: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  height: '16px',
+  height: '18px',
   padding: '0 3px',
   fontFamily: 'var(--font-mono)',
   fontWeight: 700,
@@ -306,9 +343,17 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
   const pane = pv.pane;
   const trophies = decodeBossTrophies(upgradeMask);
   const overclock = trophySynergyOverclock({ upgradeMask });
-  // 2P panes are half as wide: once the strip outgrows the heading budget the heading yields its
-  // space so every chip stays intact. Chips never shrink; `.fs-rb-plane` owns the designed ellipsis.
-  const showTrophyHeading = !stacked || trophies.length + (overclock ? 1 : 0) <= COOP_TROPHY_HEADING_MAX_ITEMS;
+  // 2P panes are half as wide: past the label budget the chips go emblem-only (abbreviation kept for
+  // tooltips / screen readers), and past the heading budget the heading yields its space too, so every
+  // chip stays intact and the plane name keeps room. `.fs-rb-plane` owns the designed ellipsis.
+  const stripItems = trophies.length + (overclock ? 1 : 0);
+  const showTrophyHeading = !stacked || stripItems <= COOP_TROPHY_HEADING_MAX_ITEMS;
+  const showChipLabels = !stacked || stripItems <= COOP_TROPHY_LABEL_MAX_ITEMS;
+  const chipStyle = {
+    ...TROPHY_CHIP_STYLE,
+    ...(overclock ? TROPHY_CHIP_OVERCLOCK_STYLE : null),
+    ...(showChipLabels ? null : TROPHY_CHIP_COMPACT_STYLE),
+  };
   return (
     <section
       className={cx('fs-rb-pane', `is-${pv.slot}`, `is-pane-${pane.kind}`)}
@@ -336,9 +381,20 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
                 title={t.detail}
                 data-trophy-bit={t.bit}
                 data-trophy-label={t.label}
-                style={overclock ? { ...TROPHY_CHIP_STYLE, ...TROPHY_CHIP_OVERCLOCK_STYLE } : TROPHY_CHIP_STYLE}
+                data-trophy-id={t.id}
+                style={chipStyle}
               >
-                {t.short}
+                <img
+                  src={REFIT_TROPHY_ICONS[t.id]}
+                  alt=""
+                  aria-hidden="true"
+                  width={16}
+                  height={16}
+                  decoding="async"
+                  draggable={false}
+                  style={TROPHY_EMBLEM_STYLE}
+                />
+                {showChipLabels ? t.short : <span style={VISUALLY_HIDDEN_STYLE}>{t.short}</span>}
               </span>
             ))}
             {overclock && (

@@ -19,6 +19,7 @@
 
 import { FX, WEAPON, type RenderLayerId } from '../../palette';
 import { NB3_EXP_PALETTE, decodeNb3VfxFrame, type Nb3VfxFrameId } from './nb3ExplosionsData';
+import { decodePlDecal, PL_DECALS, type PlDecalId } from './plDecalsData';
 import { Px2x, type BakedSprite2x } from './px2x';
 
 const FM = WEAPON.flamer;
@@ -52,7 +53,6 @@ const CRATER_EMBER = 0x3b1812; // V = 0.231 — Fire Shark scorched crimson-rust
 
 // Stage 2 water aftermath & splash palette (matches assets/palettes/classic_s2.json sea + steel debris).
 const OUTLINE_DARK = 0x0b0d1a; // shared selective shadow outline
-const SLICK_OIL = 0x102042; // dark oil sheen on water
 const SEA_MID = 0x1f4aa8; // deep azure column base
 const SEA_LIT = 0x3f7ad8; // lit wave body
 const SEA_SPRAY = 0x63a0e8; // bright water spray
@@ -284,12 +284,16 @@ export const V8_EXP_LG_IDS = [
   'v8_fx_exp_lg_11',
 ] as const;
 
-// Stage 2 Ground & Water Aftermath
+// Stage 2 Ground & Water Aftermath (W3C: PixelLab 1× decals from `plDecalsData.ts`; [4..7] are the `_b` variants)
 export const V8_CRATER_IDS = [
   'v8_crater_12',
   'v8_crater_20',
   'v8_crater_28',
   'v8_crater_40',
+  'v8_crater_12_b',
+  'v8_crater_20_b',
+  'v8_crater_28_b',
+  'v8_crater_40_b',
 ] as const;
 
 export const V8_WATER_SLICK_IDS = [
@@ -1628,184 +1632,20 @@ function paintNb3VfxFrame1x(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Paint an opaque 3-colour Toaplan scorched ember crater (`12/20/28/40` logical px).
- * Pass 2: chunky irregular Fire Shark blast oval (no starfish symmetry!) with deep charcoal pit,
- * scorched soot basin, scattered warm dark crimson-rust ember flecks, and jagged outer scorch teeth.
+ * Blit a committed W3C PixelLab native-1× decal (`plDecalsData.ts`): opaque 3-tone scorched craters (pit `#0b090e`,
+ * soot `#1c1416`, crimson-rust lip `#3b1812`; ΔV >= 0.25 vs grass/sand/tarmac) and translucent oil slicks with foam
+ * ripples and charred floating wreckage.
  */
-function paintV8Crater1x(px: Px2x, size: 12 | 20 | 28 | 40): void {
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-  const maxR = size * 0.44;
-  const seed = size * 0.61;
-
-  // Build an organic, lumpy multi-lobe silhouette (main crater + 2 asymmetric sub-lobes, never a regular star)
-  const subLobes: readonly (readonly [number, number, number, number])[] = [
-    [0, 0, maxR * 0.96, maxR * 0.88],
-    [-maxR * 0.24, -maxR * 0.16, maxR * 0.62, maxR * 0.54],
-    [maxR * 0.22, maxR * 0.2, maxR * 0.6, maxR * 0.52],
-    [maxR * 0.26, -maxR * 0.14, maxR * 0.44, maxR * 0.48],
-  ];
-
-  // 1. Outer jagged soot blast silhouette
-  const mask = new Uint8Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = x + 0.5 - cx;
-      const dy = y + 0.5 - cy;
-      let inside = false;
-      for (const [lx, ly, rx, ry] of subLobes) {
-        const vx = dx - lx;
-        const vy = dy - ly;
-        const a = Math.atan2(vy, vx);
-        const jag = 1.0 + 0.08 * Math.sin(a * 7 + seed) + 0.06 * Math.cos(a * 11 - seed * 1.4);
-        if ((vx * vx) / ((rx * jag) ** 2) + (vy * vy) / ((ry * jag) ** 2) <= 1.0) {
-          inside = true;
-          break;
-        }
-      }
-      if (!inside) continue;
-      mask[y * size + x] = 1;
-      px.set(x, y, CRATER_SOOT, 255);
+function paintPlDecal1x(px: Px2x, id: PlDecalId): void {
+  const d = PL_DECALS[id];
+  const rgba = decodePlDecal(id);
+  for (let y = 0; y < d.h; y++) {
+    for (let x = 0; x < d.w; x++) {
+      const o = (y * d.w + x) * 4;
+      const a = rgba[o + 3]!;
+      if (a) px.set(x, y, (rgba[o]! << 16) | (rgba[o + 1]! << 8) | rgba[o + 2]!, a);
     }
   }
-
-  // 2. Warm dark crimson-rust scorched inner basin rim (catches bottom-right concave wall + jagged scorch clusters)
-  fillEllipse(px, cx + maxR * 0.06, cy + maxR * 0.06, maxR * 0.72, maxR * 0.64, CRATER_EMBER);
-  fillEllipse(px, cx - maxR * 0.14, cy + maxR * 0.14, maxR * 0.48, maxR * 0.42, CRATER_EMBER);
-
-  // 3. Deep charred pit shifted slightly top-left inside the concave rim (top-left light leaves SE inner lip glowing dark rust)
-  fillEllipse(px, cx - maxR * 0.06, cy - maxR * 0.06, maxR * 0.56, maxR * 0.5, CRATER_PIT);
-  fillEllipse(px, cx + maxR * 0.12, cy + maxR * 0.08, maxR * 0.34, maxR * 0.3, CRATER_PIT);
-
-  // 4. Sculpted Fire Shark style scorched ember flecks & radial blast soot chunks
-  const clusterCount = size >= 40 ? 11 : size >= 28 ? 8 : size >= 20 ? 5 : 3;
-  for (let i = 0; i < clusterCount; i++) {
-    const ang = (i / clusterCount) * Math.PI * 2 + 0.28 + (i % 3) * 0.21;
-    const rad = maxR * (0.44 + (i % 2) * 0.28);
-    const fx = cx + Math.cos(ang) * rad;
-    const fy = cy + Math.sin(ang) * rad;
-    const r = size >= 28 ? 1.65 : 1.15;
-    fillEllipse(px, fx, fy, r, r * 0.85, i % 3 === 0 ? CRATER_PIT : CRATER_EMBER);
-  }
-  // Crisp 2×2 scorched blast-ejecta specks just outside the jagged lip on large craters (Fire Shark ground scarring)
-  if (size >= 28) {
-    const ejectaAngles = [-2.4, -0.7, 0.9, 2.3];
-    for (let i = 0; i < ejectaAngles.length; i++) {
-      const a = ejectaAngles[i]!;
-      const er = maxR * 0.94;
-      const ex = Math.round(cx + Math.cos(a) * er);
-      const ey = Math.round(cy + Math.sin(a) * er);
-      if (ex >= 1 && ex < size - 2 && ey >= 1 && ey < size - 2) {
-        mask[ey * size + ex] = 1;
-        mask[ey * size + ex + 1] = 1;
-        mask[(ey + 1) * size + ex] = 1;
-        px.set(ex, ey, CRATER_SOOT, 255);
-        px.set(ex + 1, ey, CRATER_SOOT, 255);
-        px.set(ex, ey + 1, CRATER_PIT, 255);
-      }
-    }
-  }
-
-  // Clip strictly to the jagged outer crater mask and enforce ragged dark soot outer lip
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const idx = y * size + x;
-      if (mask[idx] === 0) {
-        const o = idx * 4;
-        px.rgba[o] = 0;
-        px.rgba[o + 1] = 0;
-        px.rgba[o + 2] = 0;
-        px.rgba[o + 3] = 0;
-        continue;
-      }
-      const nUp = y > 0 && mask[idx - size]! > 0;
-      const nDn = y + 1 < size && mask[idx + size]! > 0;
-      const nLt = x > 0 && mask[idx - 1]! > 0;
-      const nRt = x + 1 < size && mask[idx + 1]! > 0;
-      if (!nUp || !nDn || !nLt || !nRt) {
-        px.set(x, y, !nDn || !nRt ? CRATER_PIT : CRATER_SOOT, 255);
-      }
-    }
-  }
-  pruneOrphans(px);
-}
-
-/**
- * Paint a persistent water-kill aftermath decal (`20/28/40` logical px):
- * Pass 2: asymmetric swirling dark oil slick + broken concentric surf ripple + angled charred wreckage planks.
- */
-function paintV8WaterSlick1x(px: Px2x, size: 20 | 28 | 40): void {
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-  const maxR = size * 0.46;
-
-  // 1. Asymmetric swirling dark oil sheen (elongated diagonally, zero symmetrical face look!)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = x + 0.5 - cx;
-      const dy = y + 0.5 - cy;
-      // Rotate coordinates 28° for an organic drifting current slick
-      const rx = dx * 0.88 + dy * 0.47;
-      const ry = -dx * 0.47 + dy * 0.88;
-      const d = Math.hypot(rx * 0.86, ry * 1.18);
-      const ang = Math.atan2(ry, rx);
-      const oilR = maxR * (0.58 + 0.14 * Math.sin(ang * 2 + 0.5) + 0.08 * Math.cos(ang * 5 - 0.8));
-      if (d <= oilR * 0.55) {
-        px.set(x, y, OUTLINE_DARK, 215);
-      } else if (d <= oilR) {
-        px.set(x, y, SLICK_OIL, 185);
-      }
-
-      // 2. Broken concentric surf foam ripple ring around the slick
-      const ringD = Math.hypot(dx, dy);
-      const rAng = Math.atan2(dy, dx);
-      const arcMask = Math.sin(rAng * 3 + 0.9) > -0.25;
-      if (arcMask && Math.abs(ringD - maxR * 0.88) <= 0.8) {
-        const isLitArc = dx + dy < -1;
-        px.set(x, y, isLitArc ? SEA_FOAM : SEA_SPRAY, isLitArc ? 230 : 185);
-      } else if (!arcMask && size >= 28 && Math.abs(ringD - maxR * 0.68) <= 0.7) {
-        px.set(x, y, SEA_SPRAY, 165);
-      }
-    }
-  }
-
-  // 3. Asymmetric drifting charred hull wreckage planks & plates (angled randomly, clear material silhouette)
-  const planks: readonly (readonly [number, number, number, number, number])[] =
-    size >= 40
-      ? [
-          [-0.3, -0.05, 7, 2, 0.25],
-          [0.24, -0.24, 5, 2, -0.7],
-          [0.08, 0.28, 6, 2, 0.55],
-          [-0.14, 0.22, 4, 2, -0.3],
-        ]
-      : size >= 28
-        ? [
-            [-0.26, -0.08, 6, 2, 0.3],
-            [0.22, 0.18, 5, 2, -0.6],
-            [0.12, -0.24, 4, 1, 0.9],
-          ]
-        : [
-            [-0.22, -0.08, 5, 2, 0.35],
-            [0.2, 0.18, 4, 1, -0.55],
-          ];
-  for (const [fx, fy, len, thick, ang] of planks) {
-    const sx = cx + fx * maxR;
-    const sy = cy + fy * maxR;
-    const ca = Math.cos(ang);
-    const sa = Math.sin(ang);
-    for (let u = -len * 0.5; u <= len * 0.5; u += 0.6) {
-      for (let v = -thick * 0.5; v <= thick * 0.5; v += 0.6) {
-        const pxX = Math.round(sx + ca * u - sa * v);
-        const pxY = Math.round(sy + sa * u + ca * v);
-        if (pxX >= 1 && pxX < size - 1 && pxY >= 1 && pxY < size - 1) {
-          const isLit = v < 0;
-          px.set(pxX, pxY, isLit ? DEB_STEEL_MID : DEB_DARK_MID, 255);
-          if (pxY + 1 < size - 1 && v >= 0) px.set(pxX, pxY + 1, OUTLINE_DARK, 255);
-        }
-      }
-    }
-  }
-  pruneOrphans(px);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2620,14 +2460,11 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
     bake1x(out, id, 72, 72, 'L5_ExplosionsPickups', (px) => paintNb3VfxFrame1x(px, id, flashTier));
   }
 
-  // 5. Opaque ground craters (12, 20, 28, 40 px) & water oil slicks (20, 28, 40 px)
-  bake1x(out, 'v8_crater_12', 12, 12, 'L1_GroundFX', (px) => paintV8Crater1x(px, 12));
-  bake1x(out, 'v8_crater_20', 20, 20, 'L1_GroundFX', (px) => paintV8Crater1x(px, 20));
-  bake1x(out, 'v8_crater_28', 28, 28, 'L1_GroundFX', (px) => paintV8Crater1x(px, 28));
-  bake1x(out, 'v8_crater_40', 40, 40, 'L1_GroundFX', (px) => paintV8Crater1x(px, 40));
-  bake1x(out, 'v8_water_slick_20', 20, 20, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 20));
-  bake1x(out, 'v8_water_slick_28', 28, 28, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 28));
-  bake1x(out, 'v8_water_slick_40', 40, 40, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 40));
+  // 5. W3C PixelLab 1× decals: opaque ground craters (12/20/28/40 px, 2 variants each) & water oil slicks (20/28/40 px)
+  for (const id of [...V8_CRATER_IDS, ...V8_WATER_SLICK_IDS]) {
+    const d = PL_DECALS[id];
+    bake1x(out, id, d.w, d.h, 'L1_GroundFX', (px) => paintPlDecal1x(px, id));
+  }
 
   // 6. 4-frame fire (12×14) & 4-frame NB3 pixel-art smoke puffs (12×12 small, 20×20 large)
   for (let f = 0; f < 4; f++) {

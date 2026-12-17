@@ -4065,10 +4065,10 @@ export class PixiRenderer {
       }
       placedNapalmCount++;
 
-      const id: SpriteId = (h.uid & 1) === 0 ? 'napalm_scorch_0' : 'napalm_scorch_1';
+      const id = `napalm_scorch_${((h.uid % 3) + 3) % 3}` as SpriteId;
       const s = this.place(pool, atlas, id, hx, hy);
       const life = h.maxTicks > 0 ? Math.min(1, (h.remainingTicks / h.maxTicks) * 1.5) : 1;
-      // `napalm_scorch_{0,1}` are already baked at <= NAPALM_MAX_ALPHA (alpha <= 178); never double-alpha!
+      // `napalm_scorch_{0,1,2}` are already baked at <= NAPALM_MAX_ALPHA (alpha <= 178); never double-alpha!
       s.alpha = life;
       if (largeZone) s.scale.set(s.scale.x * 2, s.scale.y * 2);
     }
@@ -5366,7 +5366,7 @@ export class PixiRenderer {
         const dy = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
         if (dy < -32 || dy > PLAYFIELD_H + 32) continue;
         const fade = d.ageTicks > d.burnTicks - 36 ? (d.burnTicks - d.ageTicks) / 36 : 1;
-        const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_water_slick_40';
+        const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_crater_40_b' || d.spriteId === 'v8_water_slick_40';
         const fireId = V8_FIRE_IDS[(fireBaseTick + di) & 3]!;
         const f = this.place(gsp, atlas, fireId, d.x + (isLg ? -4 : 0), dy + 2);
         f.alpha = fade;

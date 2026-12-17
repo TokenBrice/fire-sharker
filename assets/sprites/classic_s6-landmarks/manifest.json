@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; radar bastion coded) + classic_s6_landmarks.mjs (f4: wreck v2; a5: unified height-tiered #0b0d1a@150 shadows)",
+ "generator": "tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; radar bastion coded) + classic_s6_landmarks.mjs (f4: wreck v2; a5: unified height-tiered #0b0d1a@150 shadows) + pixellab_w3b_terrain_polish.mjs (w3b: rock_arch, temple_ruin, palm_grove, hoodoos)",
  "image": "landmarks.png",
  "note": "Decorative Classic Stage 6 set-pieces (not destructible enemies), top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150, 7 px down-right). Map anchors v8_landmark_s6_<type> resolve to v8p_lm_s6_<type>.",
  "sprites": [
@@ -143,6 +143,86 @@
    ],
    "rawSource": "coded:tools/artgen/stages/classic_s6.mjs",
    "colors": 15
+  },
+  {
+   "id": "v8p_lm_s6_rock_arch",
+   "x": 90,
+   "y": 49,
+   "w": 61,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "rock_arch"
+   ],
+   "rawSource": "pixellab:w3b_s6_lm_rock_arch_r1/raw_0.png -> pl_sources/rock_arch.png (tools/artgen/pixellab_w3b_terrain_polish.mjs)",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_s6_temple_ruin",
+   "x": 153,
+   "y": 49,
+   "w": 45,
+   "h": 46,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "temple_ruin"
+   ],
+   "rawSource": "pixellab:w3b_s6_lm_temple_ruin/raw_7.png -> pl_sources/temple_ruin.png (tools/artgen/pixellab_w3b_terrain_polish.mjs)",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s6_palm_grove",
+   "x": 200,
+   "y": 49,
+   "w": 47,
+   "h": 43,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "palm_grove"
+   ],
+   "rawSource": "pixellab:w3b_s6_lm_palm_grove/raw_9.png -> pl_sources/palm_grove.png (tools/artgen/pixellab_w3b_terrain_polish.mjs)",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_s6_hoodoos",
+   "x": 2,
+   "y": 99,
+   "w": 47,
+   "h": 48,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "hoodoos"
+   ],
+   "rawSource": "pixellab:w3b_s6_lm_hoodoos/raw_0.png -> pl_sources/hoodoos.png (tools/artgen/pixellab_w3b_terrain_polish.mjs)",
+   "colors": 11
   }
  ],
  "imageSha256": "59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73"

@@ -1978,11 +1978,18 @@ export const V8_SHOCKWAVE_TICKS = 10;
 /** Default v0.8 burning duration (ticks) on fresh ground craters & wrecks (3–4.5 s @ 60 Hz). */
 export const V8_WRECK_BURN_TICKS = 270;
 
-/** Pick one of the 4 opaque v0.8 crater sizes (`12, 20, 28, 40` px) by explosion stage & husk presence. */
-export function resolveV8CraterId(stage: ExplosionStage, hasHusk: boolean, roll = 0.5): SpriteId {
-  if (stage === 'large') return V8_CRATER_IDS[3]; // 40 px
-  if (stage === 'medium') return hasHusk || roll >= 0.45 ? V8_CRATER_IDS[2] : V8_CRATER_IDS[1]; // 28 or 20 px
-  return hasHusk || roll >= 0.5 ? V8_CRATER_IDS[1] : V8_CRATER_IDS[0]; // 20 or 12 px
+/**
+ * Pick one of the 4 opaque v0.8 crater sizes (`12, 20, 28, 40` px) by explosion stage & husk presence; an odd
+ * `variant` selects that size's W3C `_b` PixelLab variant.
+ */
+export function resolveV8CraterId(stage: ExplosionStage, hasHusk: boolean, roll = 0.5, variant = 0): SpriteId {
+  const size = stage === 'large' ? 3 : stage === 'medium' ? (hasHusk || roll >= 0.45 ? 2 : 1) : hasHusk || roll >= 0.5 ? 1 : 0;
+  return V8_CRATER_IDS[(variant & 1) === 1 ? size + 4 : size]!; // 12 / 20 / 28 / 40 px
+}
+
+/** True for the 28 / 40 px craters (either variant) that puff larger smoke. */
+export function isV8LargeCraterId(id: SpriteId): boolean {
+  return id === 'v8_crater_40' || id === 'v8_crater_28' || id === 'v8_crater_40_b' || id === 'v8_crater_28_b';
 }
 
 /** Pick persistent v0.8 water aftermath oil slick + floating debris size by explosion stage. */
@@ -3122,7 +3129,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         }
         if (!d.isWater && d.burnTicks > 0 && d.ageTicks < d.burnTicks && sy >= -20) {
           if ((this.vfxTick + d.x * 3 + d.y) % 16 === 0) {
-            const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_crater_28';
+            const isLg = isV8LargeCraterId(d.spriteId);
             this.spawnSmokePuff(
               d.x + this.srand() * (isLg ? 5 : 2),
               d.y - 2,
@@ -3451,7 +3458,8 @@ export class VfxSystem implements LivingWorldVfxSink {
         if (ground) {
           const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
           if (res.spawnCrater) {
-            const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand());
+            // Deterministic variant by kill position parity (no extra RNG draw, so later VFX rolls stay unchanged).
+            const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand(), Math.round(x) + Math.round(y));
             const burn = profile.structureEruption ? 300 : stage === 'large' ? 240 : stage === 'medium' ? 200 : 140;
             this.spawnDecal(craterId, x, y, scrollPx, burn, false, 3600);
           } else if (res.surface === 'water') {

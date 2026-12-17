@@ -6,8 +6,10 @@
 //      assets/ui/bezel/bezel_{core,classic}_{left,right}.png + bezel.manifest.json
 //   2. 2 Illustrated arcade debrief ending key-art plates (240x68 1x):
 //      assets/ui/debrief/ending_{victory,gameover}.png + endings.manifest.json
-//   3. 16 Boss WARNING! tactical dossier portraits (64x40 1x, 6 Core + 10 Classic):
-//      assets/ui/bosses/dossier_<bossId>.png + dossiers.manifest.json
+//   3. 20 Boss WARNING! tactical dossier portraits (64x40 1x, 10 Core + 10 Classic):
+//      assets/ui/bosses/dossier_<bossId>.png + dossiers.manifest.json. A boss with a cleaned PixelLab
+//      1x source in assets/ui/bosses/pl_sources/<bossId>.png is composed into the scope frame from it
+//      (composePlDossierSource); Core S7-S10 are then finished by tools/spritegen/buildCoreBossDossiers7to10.ts.
 //
 // Usage:
 //   node tools/uiart/build_r2_presentation.mjs            # deterministic rebuild from committed 1x sources
@@ -19,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, writePng } from '../gfx/png.mjs';
+import { decodePng, encodePng, readPng, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
   hexToRgb,
@@ -48,6 +50,8 @@ export const ENDINGS_MANIFEST_PATH = join(DEBRIEF_DIR, 'endings.manifest.json');
 
 export const BOSS_DIR = join(ROOT, 'assets/ui/bosses');
 export const BOSS_SRC_DIR = join(BOSS_DIR, 'sources');
+/** W3A native-1x PixelLab boss art (transparent, <= DOSSIER_ART_W x DOSSIER_ART_H); preferred over BOSS_SRC_DIR. */
+export const BOSS_PL_SRC_DIR = join(BOSS_DIR, 'pl_sources');
 export const DOSSIERS_MANIFEST_PATH = join(BOSS_DIR, 'dossiers.manifest.json');
 
 export const RAW_SHARD_DIR = join(NB3_RAW_ROOT, 'r2-w1-presentation');
@@ -68,6 +72,13 @@ export const DOSSIER_H = 40;
 export const DOSSIER_MAX_COLORS = 24;
 export const DOSSIER_MAX_TINY_COMP_FRAC = 0.35;
 export const DOSSIER_MAX_TINY_PX_FRAC = 0.08;
+/**
+ * Boss art safe box: every boss-art pixel lies in x in [7..56], y in [5..34] (zero corner-bracket overlap); only its
+ * 1px #0b0d1a outline ring (a backdrop colour) may sit one pixel outside, still clear of the brackets.
+ */
+export const DOSSIER_SAFE = { x0: 7, x1: 56, y0: 5, y1: 34 };
+export const DOSSIER_ART_W = DOSSIER_SAFE.x1 - DOSSIER_SAFE.x0 + 1; // 50
+export const DOSSIER_ART_H = DOSSIER_SAFE.y1 - DOSSIER_SAFE.y0 + 1; // 30
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Palettes (strictly derived from assets/ui/title/palette.json & assets/palettes/units.json)
@@ -1263,6 +1274,61 @@ function composeBossReconSource(spec) {
   return eliminateAllOrphans(bgImg, { maxPasses: 3 });
 }
 
+/**
+ * W3A: compose a committed native-1x PixelLab boss portrait (`pl_sources/<bossId>.png`, transparent, trimmed to at
+ * most DOSSIER_ART_W x DOSSIER_ART_H) into the 64x40 pre-frame dossier source: the exact tactical scope backdrop
+ * (bg #0b0d1a vignette, scope #11151e, grid #1a2030 every 12/10 px, #252c39 range ticks), the art centred inside
+ * DOSSIER_SAFE with a crisp 1px #0b0d1a outline ring, then 4-neighbour orphan cleanup around the safe box only.
+ * Shared by buildAll (16 dossiers) and tools/spritegen/buildCoreBossDossiers7to10.ts (Core S7-S10).
+ */
+export function composePlDossierSource(pl) {
+  let x0 = pl.width, y0 = pl.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < pl.height; y++) {
+    for (let x = 0; x < pl.width; x++) {
+      const a = pl.data[(y * pl.width + x) * 4 + 3];
+      if (a !== 0 && a !== 255) throw new Error(`pl source has semi-alpha at (${x},${y})`);
+      if (a === 255) {
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    }
+  }
+  const w = x1 - x0 + 1;
+  const h = y1 - y0 + 1;
+  if (x1 < 0 || w > DOSSIER_ART_W || h > DOSSIER_ART_H) throw new Error(`pl source art ${w}x${h} exceeds ${DOSSIER_ART_W}x${DOSSIER_ART_H}`);
+  const img = { width: DOSSIER_W, height: DOSSIER_H, data: new Uint8Array(DOSSIER_W * DOSSIER_H * 4) };
+  const cx = DOSSIER_W >> 1;
+  const cy = DOSSIER_H >> 1;
+  for (let y = 0; y < DOSSIER_H; y++) {
+    for (let x = 0; x < DOSSIER_W; x++) {
+      const isVignette = y <= 5 || y >= DOSSIER_H - 6 || x <= 4 || x >= DOSSIER_W - 5;
+      let col = isVignette ? OUTLINE : '#11151e';
+      if (!isVignette && ((x - cx) % 12 === 0 || (y - cy) % 10 === 0)) col = '#1a2030';
+      if (y === cy && (x === 3 || x === 4 || x === DOSSIER_W - 4 || x === DOSSIER_W - 5)) col = '#252c39';
+      setPx(img, x, y, col);
+    }
+  }
+  const ox = DOSSIER_SAFE.x0 + ((DOSSIER_ART_W - w) >> 1);
+  const oy = DOSSIER_SAFE.y0 + ((DOSSIER_ART_H - h) >> 1);
+  const art = (x, y) => x >= 0 && y >= 0 && x < w && y < h && pl.data[((y0 + y) * pl.width + x0 + x) * 4 + 3] === 255;
+  for (let y = -1; y <= h; y++) {
+    for (let x = -1; x <= w; x++) {
+      if (art(x, y)) {
+        const so = ((y0 + y) * pl.width + x0 + x) * 4;
+        img.data.set([pl.data[so], pl.data[so + 1], pl.data[so + 2], 255], ((oy + y) * DOSSIER_W + ox + x) * 4);
+      } else if (art(x - 1, y) || art(x + 1, y) || art(x, y - 1) || art(x, y + 1)) {
+        setPx(img, ox + x, oy + y, OUTLINE);
+      }
+    }
+  }
+  const protectedMask = new Uint8Array(DOSSIER_W * DOSSIER_H);
+  for (let y = 0; y < DOSSIER_H; y++) {
+    for (let x = 0; x < DOSSIER_W; x++) {
+      if (x < DOSSIER_SAFE.x0 - 1 || x > DOSSIER_SAFE.x1 + 1 || y < DOSSIER_SAFE.y0 - 1 || y > DOSSIER_SAFE.y1 + 1) protectedMask[y * DOSSIER_W + x] = 1;
+    }
+  }
+  return eliminateAllOrphans(img, { maxPasses: 4, protectedMask });
+}
+
 export function composeBossDossierSources() {
   mkdirSync(BOSS_SRC_DIR, { recursive: true });
   for (const spec of BOSS_DOSSIER_SPECS) {
@@ -1646,9 +1712,12 @@ function assertBorderOutline(img, label) {
   }
 }
 
-export function buildAll({ check = false, writeQa = false } = {}) {
+export function buildAll({ check = false, writeQa = false, only = null } = {}) {
   const mismatches = [];
+  // `only` = bezels | endings | bosses: every section is still built and gated, but only that section is written/checked.
+  const sectionDir = { bezels: 'assets/ui/bezel/', endings: 'assets/ui/debrief/', bosses: 'assets/ui/bosses/' }[only];
   const verifyOrWrite = (filePath, expectedBuf, label) => {
+    if (sectionDir && !label.startsWith(sectionDir)) return;
     if (check) {
       if (!existsSync(filePath)) {
         mismatches.push(`missing: ${label}`);
@@ -1762,15 +1831,17 @@ export function buildAll({ check = false, writeQa = false } = {}) {
   };
   verifyOrWrite(ENDINGS_MANIFEST_PATH, Buffer.from(`${JSON.stringify(endingsManifest, null, 2)}\n`), 'assets/ui/debrief/endings.manifest.json');
 
-  // 3. 16 Boss Dossier Portraits
+  // 3. Boss Dossier Portraits
   const dossierEntries = [];
   const dossierImgs = [];
   for (const spec of BOSS_DOSSIER_SPECS) {
     const fileBase = `dossier_${spec.bossId}`;
-    const srcPath = join(BOSS_SRC_DIR, `${fileBase}.png`);
+    const plPath = join(BOSS_PL_SRC_DIR, `${spec.bossId}.png`);
+    const usePl = existsSync(plPath);
+    const srcPath = usePl ? plPath : join(BOSS_SRC_DIR, `${fileBase}.png`);
     if (!existsSync(srcPath)) throw new Error(`Missing boss dossier source: ${srcPath}`);
     const srcBuf = readFileSync(srcPath);
-    const srcImg = readPng(srcPath);
+    const srcImg = usePl ? composePlDossierSource(decodePng(srcBuf)) : readPng(srcPath);
     if (srcImg.width !== DOSSIER_W || srcImg.height !== DOSSIER_H) {
       throw new Error(`${fileBase} source wrong dims ${srcImg.width}x${srcImg.height}`);
     }
@@ -1799,7 +1870,7 @@ export function buildAll({ check = false, writeQa = false } = {}) {
       campaign: spec.campaign,
       code: spec.code,
       name: spec.name,
-      source: `assets/ui/bosses/sources/${fileBase}.png`,
+      source: usePl ? `assets/ui/bosses/pl_sources/${spec.bossId}.png` : `assets/ui/bosses/sources/${fileBase}.png`,
       output: `assets/ui/bosses/${fileBase}.png`,
       width: DOSSIER_W,
       height: DOSSIER_H,
@@ -1865,6 +1936,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       buildAll({ check: false, writeQa: true });
     }
   } else {
-    buildAll({ check, writeQa });
+    buildAll({ check, writeQa, only });
   }
 }

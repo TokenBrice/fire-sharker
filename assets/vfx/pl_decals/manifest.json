@@ -1,0 +1,165 @@
+{
+  "note": "Lane W3C PixelLab static VFX decals: cleaned 1x RGBA sources compiled by tools/artgen/pixellab_w3c_static_vfx.mjs into src/render/sprites/bakery/plDecalsData.ts.",
+  "decals": [
+    {
+      "id": "v8_crater_12",
+      "kind": "crater",
+      "w": 12,
+      "h": 12,
+      "source": "w3c_crater_16#5",
+      "seed": 7301
+    },
+    {
+      "id": "v8_crater_20",
+      "kind": "crater",
+      "w": 20,
+      "h": 20,
+      "source": "w3c_crater_24#2",
+      "seed": 7302
+    },
+    {
+      "id": "v8_crater_28",
+      "kind": "crater",
+      "w": 28,
+      "h": 28,
+      "source": "w3c_crater_40#34",
+      "seed": 7304
+    },
+    {
+      "id": "v8_crater_40",
+      "kind": "crater",
+      "w": 40,
+      "h": 40,
+      "source": "w3c_crater_52#3",
+      "seed": 7305
+    },
+    {
+      "id": "v8_crater_12_b",
+      "kind": "crater",
+      "w": 12,
+      "h": 12,
+      "source": "w3c_crater_16#37",
+      "seed": 7301
+    },
+    {
+      "id": "v8_crater_20_b",
+      "kind": "crater",
+      "w": 20,
+      "h": 20,
+      "source": "w3c_crater_24#23",
+      "seed": 7302
+    },
+    {
+      "id": "v8_crater_28_b",
+      "kind": "crater",
+      "w": 28,
+      "h": 28,
+      "source": "w3c_crater_40#18",
+      "seed": 7304
+    },
+    {
+      "id": "v8_crater_40_b",
+      "kind": "crater",
+      "w": 40,
+      "h": 40,
+      "source": "w3c_crater_52#6",
+      "seed": 7305
+    },
+    {
+      "id": "v8_water_slick_20",
+      "kind": "slick",
+      "w": 20,
+      "h": 20,
+      "source": "w3c_slick_24#54",
+      "seed": 7311
+    },
+    {
+      "id": "v8_water_slick_28",
+      "kind": "slick",
+      "w": 28,
+      "h": 28,
+      "source": "w3c_slick_36#27",
+      "seed": 7312
+    },
+    {
+      "id": "v8_water_slick_40",
+      "kind": "slick",
+      "w": 40,
+      "h": 40,
+      "source": "w3c_slick_52#13",
+      "seed": 7313
+    },
+    {
+      "id": "napalm_scorch_0",
+      "kind": "scorch",
+      "w": 24,
+      "h": 24,
+      "source": "w3c_scorch_32#9",
+      "seed": 7321
+    },
+    {
+      "id": "napalm_scorch_1",
+      "kind": "scorch",
+      "w": 24,
+      "h": 24,
+      "source": "w3c_scorch_32#36",
+      "seed": 7321
+    },
+    {
+      "id": "napalm_scorch_2",
+      "kind": "scorch",
+      "w": 24,
+      "h": 24,
+      "source": "w3c_scorch_32#22",
+      "seed": 7321
+    },
+    {
+      "id": "cloud_wisp_0",
+      "kind": "cloud",
+      "w": 64,
+      "h": 48,
+      "source": "w3c_cloud_80#2",
+      "seed": 7331
+    },
+    {
+      "id": "cloud_wisp_1",
+      "kind": "cloud",
+      "w": 64,
+      "h": 48,
+      "source": "w3c_cloud_80#1",
+      "seed": 7331
+    },
+    {
+      "id": "cloud_wisp_2",
+      "kind": "cloud",
+      "w": 64,
+      "h": 48,
+      "source": "w3c_cloud_80#8",
+      "seed": 7331
+    },
+    {
+      "id": "cloud_wisp_3",
+      "kind": "cloud",
+      "w": 64,
+      "h": 48,
+      "source": "w3c_cloud_72_bank#0",
+      "seed": 7332
+    },
+    {
+      "id": "cloud_wisp_4",
+      "kind": "cloud",
+      "w": 64,
+      "h": 48,
+      "source": "w3c_cloud_72_bank#15",
+      "seed": 7332
+    },
+    {
+      "id": "cloud_wisp_5",
+      "kind": "cloud",
+      "w": 64,
+      "h": 48,
+      "source": "w3c_cloud_72_bank#6",
+      "seed": 7332
+    }
+  ]
+}

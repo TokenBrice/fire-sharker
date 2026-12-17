@@ -6,6 +6,8 @@ import {
   S9_MOAT_LEFT_MAX_X, S9_MOAT_RIGHT_MIN_X,
 } from '../../../../src/render/terrain/sector9Bastion.ts';
 import { hash, valueNoise } from '../lattice.mjs';
+import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
+import { W3B, loadCodeImage, loadWangStrip, wangComposer } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { bays, chunksForSegments, hardCoast, mod, textureOf } from './core_s7.mjs';
 
@@ -18,8 +20,17 @@ export const palette = { file: 'assets/palettes/core_s9.json', order: ['sea', 'm
 export function define({ P, root }) {
   const { K, ramps: { sea, metal: M, copper: C } } = P;
   const ballast = textureOf(root, P, 'core_s3_ballast', [K, M[0], M[1], M[2], M[3]]);
-  const plate = textureOf(root, P, 's9_bastion_armor', [M[1], M[2], M[3], M[3], M[4], M[5]]);
-  const stone = textureOf(root, P, 's9_moat_slate', [M[0], M[1], M[2], M[3], M[4]]);
+  // w3b: PixelLab seamless 64x64 plaza deck plates (alternating per plaza bay) and rampart stonework replace the NB3
+  // s9_bastion_armor / s9_moat_slate textures (both NB3 sources stay untouched on disk).
+  const plTex = (rel, codes) => loadNb3BiomeTexture(root, rel, P, codes, { mode: 'auto' });
+  const plates = W3B.s9.plate.map((rel) => plTex(rel, [K, M[0], M[1], M[2], M[3], M[4], M[5], M[6]]));
+  const stone = plTex(W3B.s9.stone, [K, M[0], M[1], M[2], M[3], M[4], M[5]]);
+  const plate = plates[0];
+  const plateAt = (x, y, bay, isEast, ch) => plates[(bay + (isEast ? 1 : 0) + (ch.salt ?? 0)) & 1].sampleAt(x, y);
+  // w3b: PixelLab Pro plate<->ballast Wang set: shattered blast holes where the deck is torn down to slag rubble.
+  const blastStrip = loadWangStrip(root, W3B.s9.wang, P);
+  // w3b: last_redoubt boss-arena floor plates (armoured blast seal, heavy conduit grate).
+  const arena = { seal: loadCodeImage(root, W3B.s9.seal, P), grate: loadCodeImage(root, W3B.s9.grate, P) };
   const field = new Sector9BastionField();
   const sample = (x, y) => field.sampleSurfaceAtWorld(x, y) === 'water' ? 0 : 2;
 
@@ -117,7 +128,8 @@ export function define({ P, root }) {
     const cellH = 128;
     const v = y % cellH;
     const bay = Math.floor(y / cellH);
-    const kind = (bay * 3 + (isEast ? 2 : 0) + (ch.salt ?? 0)) % 7;
+    // w3b: last_redoubt arena bays (alternating) carry a PixelLab arena plate instead of a coded set-piece
+    const kind = isArenaBay(ch, bay, isEast) ? -1 : (bay * 3 + (isEast ? 2 : 0) + (ch.salt ?? 0)) % 7;
 
     // 1. Diagonal rail crossover connecting adjacent running tracks (68 <-> 135 or 135 <-> 202)
     if ((ch.id === 'marshalling' && (bay === 1 || bay === 5)) || (ch.id === 'transformers' && bay === 3 && isEast)) {
@@ -137,6 +149,8 @@ export function define({ P, root }) {
     const bevel = Math.min(d, Math.floor((d + Math.min(v, cellH - 1 - v) + 24 - u - 5) / 2));
     if (bevel < 4) return bevel < 1 ? M[1] : dx < 0 || v > cellH - 5 ? M[5] : M[2];
     if (u === 19 && (v === 6 || v === cellH - 7)) return M[7];
+    const arenaCode = arenaPlate(x, y, ch);
+    if (arenaCode) return arenaCode;
 
     // 2. Recessed coolant canal with industrial steel grating (non-water codes!)
     if (kind === 0 && v > 18 && v < 110 && u < 16) {
@@ -191,13 +205,10 @@ export function define({ P, root }) {
 
     // 7. Battle-scarred concrete & welded armor deck plates (deterministic per full x,y so zero repeating checkerboards!)
     const scar = valueNoise(x + (ch.salt ?? 0) * 19, y, 22, 137);
-    const craterX = cx + Math.round((hash(bay, isEast ? 7 : 3, 51 + (ch.salt ?? 0)) - 0.5) * 18);
-    const craterY = bay * cellH + 30 + Math.round(hash(bay, isEast ? 13 : 9, 63 + (ch.salt ?? 0)) * 68);
-    const cd = Math.hypot(x - craterX, y - craterY);
-    if (cd < 10.5 && ch.id !== 'last_redoubt') {
-      if (cd < 4.5) return K;
-      if (cd < 7.5) return (x - craterX) + (y - craterY) > 0 ? M[10] : M[12];
-      return hash(x, y, 89) > 0.5 ? M[11] : M[1];
+    // w3b: PixelLab Wang blast holes (deck torn down to slag rubble) replace the coded crater discs
+    if (ch.id !== 'last_redoubt') {
+      const c = blastHoles(ch)(x, y);
+      if (c !== null) return c;
     }
     if (scar > 0.72) {
       // Bolted field-repair steel patch plate
@@ -208,11 +219,43 @@ export function define({ P, root }) {
       return M[4];
     }
     if (u === 17 && v % 32 < 12) return ch.id === 'last_redoubt' ? M[4] : C[3];
-    if (ch.id === 'last_redoubt' && u < 14 && Math.abs(v - 64) < 34) {
-      if (u >= 10) return [M[0], C[4], C[2], K][u - 10];
-      return [K, M[1], M[2], M[4], M[6], M[4], M[1]][v % 7];
+    return plateAt(x, y, bay, isEast, ch);
+  }
+
+  /** w3b: one shattered blast hole per plaza bay (vertex lattice; sometimes two vertices long). */
+  const blastCache = new Map();
+  function blastHoles(ch) {
+    if (!blastCache.has(ch.id)) {
+      const salt = ch.salt ?? 0;
+      const rows = ch.rows;
+      const upper = (i, j) => {
+        const jj = mod(j, rows);
+        const bay = Math.floor(jj / 8);
+        const e = i >= 9 ? 1 : 0;
+        if (i !== (e ? 10 : 6) + (hash(bay, e + 3, 71 + salt) < 0.5 ? 0 : 1)) return false;
+        const j0 = bay * 8 + 2 + Math.floor(hash(bay, e + 5, 73 + salt) * 4);
+        return jj === j0 || (jj === j0 + 1 && hash(bay, e + 7, 79 + salt) < 0.45);
+      };
+      blastCache.set(ch.id, wangComposer({
+        strip: blastStrip, upper,
+        lowerCodes: [M[2], M[3], M[4], M[5]], // M1 stays: the strip's lit plate lip along the torn edge
+        lowerAt: (x, y) => plateAt(x, y, Math.floor(mod(y, rows * 16) / 128), x > 135, ch),
+      }));
     }
-    return plate.sampleAt(x, y);
+    return blastCache.get(ch.id);
+  }
+
+  /** w3b: last_redoubt arena plates — alternating plaza bays carry the blast seal / conduit grate (centred, v = 64). */
+  const isArenaBay = (ch, bay, isEast) => ch.id === 'last_redoubt' && (bay + (isEast ? 1 : 0)) % 2 === 0;
+  function arenaPlate(x, y, ch) {
+    const isEast = x > 135;
+    const bay = Math.floor(y / 128);
+    if (!isArenaBay(ch, bay, isEast)) return null;
+    const st = (bay >> 1) % 2 ? arena.grate : arena.seal;
+    const sx = x - (isEast ? 169 : 101) + (st.w >> 1);
+    const sy = 64 + (st.h >> 1) - 1 - (y % 128);
+    if (sx < 0 || sx >= st.w || sy < 0 || sy >= st.h) return null;
+    return st.at(sx, sy) || null;
   }
 
   function pixel(x, localY, ch, solid) {

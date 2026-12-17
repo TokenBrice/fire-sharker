@@ -7,8 +7,10 @@ import {
 import { SEA_ZONE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
+import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
+import { W3B, loadWangStrip, wangComposer } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
 import { CODE, DARKER, PAT, rolesFromRamp } from '../sea.mjs';
-import { bays, hardCoast, mod, textureOf } from './core_s7.mjs';
+import { bays, hardCoast, mod } from './core_s7.mjs';
 
 export const mode = 'core';
 export const stage = 'core_s8';
@@ -98,8 +100,31 @@ export function define({ P, root }) {
   const { K, ramps: { sea, steel: M, rig: R } } = P;
   const seaRgb = sea.map((c) => P.rgb[c]);
   const stormWeave = loadS8StormSwellWeave(root, seaRgb);
-  const metal = textureOf(root, P, 's8_rig_deck', [M[1], M[2], M[3], M[3], M[4]]);
-  const slab = textureOf(root, P, 'classic_urban_slate', [M[10], M[11], M[11], M[12], M[12]]);
+  // w3b: PixelLab seamless 64x64 rain-soaked rig deck + breakwater concrete slab replace the NB3 s8_rig_deck /
+  // classic_urban_slate textures (both NB3 sources stay untouched on disk); sampled at the true x so the top-left
+  // light of the plates never flips on the mirrored east rig.
+  const metal = loadNb3BiomeTexture(root, W3B.s8.deck, P, [K, M[0], M[1], M[2], M[3], M[4], M[5]], { mode: 'auto' });
+  const slab = loadNb3BiomeTexture(root, W3B.s8.slab, P, [K, M[9], M[10], M[11], M[12], M[13]], { mode: 'auto' });
+  // w3b: PixelLab Pro slab<->wet-deck Wang set: rain puddles with an oily teal sheen spread over the slab bays.
+  const puddleStrip = loadWangStrip(root, W3B.s8.wang, P);
+  const puddleCache = new Map();
+  const puddles = (variant) => {
+    if (!puddleCache.has(variant)) {
+      const upper = (i, j) => {
+        const west = i === 2 || i === 3, east = i === 14 || i === 15;
+        if (!west && !east) return false;
+        const y = j * 16;
+        if (y < S8_RIG_START + 24 || y > S8_RIG_END - 24) return false;
+        const bay = mod(y - 16, 160);
+        if (bay < 20 || bay > 118) return false;
+        const layout = (Math.floor((y - 16) / 160) + 2 * (east ? 1 : 0) + variant) % 4;
+        if (layout !== 0 && layout !== 3) return false;
+        return hash(i, j, 211 + variant) < 0.3;
+      };
+      puddleCache.set(variant, wangComposer({ strip: puddleStrip, upper, lowerCodes: [K, M[9], M[10], M[12], M[13]], lowerAt: () => 0 }));
+    }
+    return puddleCache.get(variant);
+  };
   const water = {
     roles: rolesFromRamp(sea), weave: 'nb3_arctic',
     layers: { zones: {
@@ -174,7 +199,7 @@ export function define({ P, root }) {
     return CODE.DEEP;
   }
 
-  function rig(x, y, side, variant) {
+  function rig(x, y, side, variant, realX) {
     const u = x - S8_RIG_MIN_X, v = S8_RIG_MAX_X - x;
     const edge = Math.min(u, v, y - S8_RIG_START, S8_RIG_END - y);
     const sun = (u === edge && !side) || (v === edge && side) || S8_RIG_END - y === edge;
@@ -207,21 +232,23 @@ export function define({ P, root }) {
       return [M[0], M[1], M[3], M[5]][b % 4];
     }
     if (layout === 0 || layout === 3) {
+      const wet = puddles(variant)(realX, y);
+      if (wet) return wet;
       if (a % 16 === 0 || b % 24 === 0) return M[10];
       if (a % 16 === 1 || b % 24 === 23) return M[13];
       if (Math.abs(dx) === 13 && b % 16 < 9) return M[14];
-      return slab.sampleAt(x, b);
+      return slab.sampleAt(realX, b);
     }
     if (b % 32 === 0 || Math.abs(dx) === 14) return M[0];
     if (b % 32 === 31) return M[5];
     if (layout === 1 && b % 32 < 5) return (a + b) % 8 < 4 ? R[9] : M[2];
     if (layout === 2 && Math.abs(dx) >= 12) return R[3];
-    return metal.sampleAt(x, b);
+    return metal.sampleAt(realX, b);
   }
 
   function pixel(x, y, ch, solid) {
     const flank = Math.min(x, 270 - x);
-    if (solid) return rig(flank, y, Number(x > 135), ch.variant);
+    if (solid) return rig(flank, y, Number(x > 135), ch.variant, x);
     if (ch.variant !== undefined) {
       const d = Math.max(S8_RIG_MIN_X - flank, flank - S8_RIG_MAX_X, S8_RIG_START - y, y - S8_RIG_END);
       const surf = d + Math.floor(valueNoise(x, mod(y, 160), 5, 60) * 4);
