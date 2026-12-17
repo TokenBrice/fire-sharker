@@ -4,6 +4,8 @@ import {
   Sector10ApexField, S10_DECK_MIN_X, S10_DECK_MAX_X, S10_PROW_LENGTH, prowInset,
 } from '../../../../src/render/terrain/sector10Apex.ts';
 import { hash } from '../lattice.mjs';
+import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
+import { W3B } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { bays, hardCoast, mod, textureOf } from './core_s7.mjs';
 
@@ -51,8 +53,12 @@ function buildBanks() {
 export function define({ P, root }) {
   const { K, ramps: { sky: S, hull: H, brass: G } } = P;
   const clouds = textureOf(root, P, 's10_clouds', S.slice(3, 12));
-  const steel = textureOf(root, P, 'core_s6_hull', [H[1], H[2], H[2], H[3], H[3], H[4]]);
-  const trenchDeck = textureOf(root, P, 's10_reactor_trench', [H[0], H[1], H[2], H[3], H[4], H[9], H[10], G[2]]);
+  // w3b: PixelLab seamless 64x64 blackened hull deck, reactor-trench floor and crimson bulkhead plates replace the
+  // NB3 core_s6_hull / s10_reactor_trench textures (both NB3 sources stay untouched on disk).
+  const plTex = (rel, codes) => loadNb3BiomeTexture(root, rel, P, codes, { mode: 'auto' });
+  const steel = plTex(W3B.s10.hull, [K, H[0], H[1], H[2], H[3], H[4], H[5]]);
+  const trenchDeck = plTex(W3B.s10.trench, [K, H[0], H[1], H[2], H[3], H[4], H[9], H[10], G[2]]);
+  const bulkhead = plTex(W3B.s10.bulkhead, [K, H[0], H[1], H[2], H[3], H[9], H[10], H[11], G[2], G[3]]);
   const cloudRows = buildBanks();
 
   function sky(x, y) {
@@ -251,7 +257,7 @@ export function define({ P, root }) {
       }
       if (wallDepth % 16 < 2) return H[0];
       if (wallDepth >= 30 && wallDepth <= 36) return y % 12 < 6 ? H[11] : H[9];
-      return trenchDeck.sampleAt(x, y);
+      return bulkhead.sampleAt(x, y);
     }
 
     // Deep recessed trench floor (u < wallHalfW): NB3 reactor plating + twin glowing plasma coolant channels
@@ -305,7 +311,7 @@ export function define({ P, root }) {
     // Outer fracturing deck plating transitioning into raised reactor bulkhead
     if (t > 0.65) return reactorTrenchPixel(x, y, 62);
     if (y % 24 < 3) return K;
-    return trenchDeck.sampleAt(x, y);
+    return bulkhead.sampleAt(x, y);
   }
 
   function deck(x, y, id, edge) {

@@ -9,12 +9,12 @@
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s6` (`--check` asserts byte-identical output).
 import { readSemanticGrid, smoothKinds, valueNoise, hash } from '../lattice.mjs';
 import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
-import { loadNb3BiomeTiles48, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { loadStamps, placeStamps } from '../stamps.mjs';
 import { CODE, distanceField, weaveA } from '../sea.mjs';
 import { ORIGIN_X, ORIGIN_Y, TILE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { paintWalls } from '../../../artgen/stages/classic_s6_walls.mjs';
+import { W3B } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,6 +31,8 @@ const K_DESERT = 12;
 const K_WALL = 16;
 const SEMANTIC = { classOf: (k) => (k === K_WALL ? K_WALL : K_DESERT), defaultClass: K_DESERT };
 const WALL_STYLE = process.env.S6_WALL_STYLE ?? 'B';
+/** w3b: share of 64 px macro blocks drawn with the second PixelLab sand patch. */
+const SAND_1_SHARE = 0.45;
 
 // Vertex-space features (i: 0..17 columns, j: stage rows). Wadis: sinuous dark dry channels across open desert.
 const WADIS = [
@@ -105,11 +107,16 @@ export function define({ P }) {
   const sandSet = new Set([D0, D1, D2, D3, D4, D5, D6, D7]);
   const stampable = new Set([D3, D4, D5]);
 
-  // NB3 seamless desert sand (48x48 strictly inside D3..D5 so dune stamps place cleanly!)
+  // w3b: 2 calm seamless 64x64 PixelLab desert sand patches (pl_classic_s6_sand_{0,1}.png, locked to D3..D5 so dune
+  // stamps still place cleanly; sand_1's 2 px border is harmonised to sand_0 so 64 px macro blocks alternate with no
+  // seam). They replace the shared NB3 48x48 sand (nb3_classic_desert_sand.png stays untouched for other stages)
   // + 3 distinct seamless 64x64 PixelLab desert rock/scree patches (pl_classic_s6_rock_{0,1,2}.png;
   //   keeps shared nb3_classic_desert_rock.png untouched!).
-  const nb3Sand = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_sand.png', [D3, D4, D5], { prefix: 'nb3_s6_sand', toneMap: [0, 1, 1, 2] });
+  const plSand = W3B.s6.sand.map((rel) => loadNb3BiomeTexture(ROOT, rel, P, [D3, D4, D5], { mode: 'auto' }));
+  const sandTiles = plSand.flatMap((tex, k) => tex.baseEntries(`pl_s6_sand_${k}`));
   const mod4 = (a) => ((a % 4) + 4) % 4;
+  /** Sand patch per 4 x 4 tile macro block (64 px = one patch period). */
+  const pickSandVariant = (i, j) => (hash(Math.floor(i / 4), Math.floor(j / 4), 641) < SAND_1_SHARE ? 1 : 0);
   const plReg = [0, 1, 2].map((k) =>
     loadNb3BiomeTexture(ROOT, `assets/tiles/sources/pl_classic_s6_rock_${k}.png`, P, [R0, R1, R2, R2], {
       mode: 'rank',
@@ -325,9 +332,9 @@ export function define({ P }) {
       const ids = (m) => kit.bases(m).map((id) => [id, kit.tile(id)]);
       return {
         [WELL]: [['well', new Uint8Array(256).fill(CODE.DEEP)]],
-        [SAND]: nb3Sand.tiles,
-        [NEAR]: nb3Sand.tiles,
-        [WALL]: [nb3Sand.tiles[0]],
+        [SAND]: sandTiles,
+        [NEAR]: sandTiles,
+        [WALL]: [sandTiles[0]],
         [HARDPAN]: plHardpan.baseEntries('pl_s6_hardpan'),
         [REG]: plReg.flatMap((tex, k) => tex.baseEntries(`pl_s6_reg_${k}`)),
         [WADI]: ids('wadi'),
@@ -346,7 +353,7 @@ export function define({ P }) {
       { lo: POOL, up: GRASS, name: 'pool_grass', make: (m, kit) => kit.wang('pool_grass', m).map((c) => (c === PG ? P3 : c)) },
     ],
     pickBase(m, ids, i, j) {
-      if (m === SAND || m === NEAR) return pickNb3Base48(ids, i, j);
+      if (m === SAND || m === NEAR) return ids[pickSandVariant(i, j) * 16 + mod4(j) * 4 + mod4(i)];
       if (m === WALL) return ids[0];
       if (m === HARDPAN) return ids[mod4(j) * 4 + mod4(i)];
       if (m === REG) {
@@ -375,9 +382,10 @@ export function define({ P }) {
       const stamps = loadStamps(ROOT, 'assets/tiles/classic_s6/dunes.json', P);
       const byId = Object.fromEntries(stamps.map((s) => [s.id, s]));
       const choice = ['dune_barchan_m', 'dune_ridge_l', 'dune_barchan_s', 'dune_ridge_m', 'dune_barchan_l', 'dune_ridge_s', 'dune_ridge_flat', 'dune_barchan_xl'];
+      // w3b: empty-cell share 0.24 -> 0.25 keeps the 4 extra landmarks + 64 px sand inside the 2 MiB tile budget
       const placed = placeStamps(r, RW, RH, {
         cell: [88, 94], jitter: 34, tries: 12, margin: 4, salt: 604, avoid: lmBoxes,
-        pick: (i, j) => (hash(i, j, 601) < 0.24 ? null : byId[choice[Math.floor(hash(i, j, 602) * choice.length)]]),
+        pick: (i, j) => (hash(i, j, 601) < 0.25 ? null : byId[choice[Math.floor(hash(i, j, 602) * choice.length)]]),
         canStamp: (code, x, R) => stampable.has(code) && !near[(RH - 1 - R) * RW + x],
       });
       const oasis = oasisPass(r, RW, RH);
@@ -417,6 +425,11 @@ export function define({ P }) {
         s6_wreck: { on: [SAND, HARDPAN] },
         s6_tents: { on: [SAND, GRASS, HARDPAN] },
         s6_well: { on: [SAND, GRASS] },
+        // w3b: 4 PixelLab desert set-pieces (tools/artgen/pixellab_w3b_terrain_polish.mjs --build).
+        s6_rock_arch: { on: [SAND, HARDPAN, REG] },
+        s6_hoodoos: { on: [SAND, HARDPAN, REG] },
+        s6_temple_ruin: { on: [SAND, HARDPAN] },
+        s6_palm_grove: { on: [SAND, GRASS] },
       },
       spawns: { file: 'src/content/classic/classicStages6to10.ts', from: 'function buildStage6Events', to: 'function buildStage7Events' },
     },

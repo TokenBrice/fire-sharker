@@ -3,12 +3,17 @@
 // deep-sea/sand/grass/forest/dirt bases and their Wang sets (assets/tiles/pilot-p/classic_s2.*, locked to the Phase 1
 // palette, re-mapped here); coded tiles supply runway asphalt and markings, kerbs, apron concrete and quay walls.
 // Regenerates byte-identical assets: `node tools/tilegen/stage/build.mjs classic_s2 --check`.
-import { asphalt, concreteSlab, grassConcrete, grassTarmac, seaQuay } from '../coded.mjs';
+import { asphalt, grassConcrete, grassTarmac, seaQuay } from '../coded.mjs';
 import { beachRag, clearing, copse, glade, hash, valueNoise } from '../lattice.mjs';
 import { canopyAndMeadow, pavedDecals } from '../land.mjs';
 import { loadNb3MacroTiles } from '../nb3_sea_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { makeFlattenCanopy, makeFlattenSand, regionsTo } from '../tileops.mjs';
+import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
+import { distanceField } from '../sea.mjs';
+import { W3B, loadCodeImage, loadWangStrip } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const stage = 'classic_s2';
 export const palette = { file: 'assets/palettes/classic_s2.json', order: ['sea', 'vegetation', 'ground'] };
@@ -34,7 +39,9 @@ export const PILOT_P_LOCK = ['#00000000', '#0b0d1a',
   '#0c2a16', '#12401f', '#1a5a2a', '#267a33', '#3c9a3e', '#62b84a', '#4f9a3a', '#6cb646', '#8fd05a',
   '#7a5a34', '#9a7446', '#8a7a52', '#c9a56a', '#dfc083', '#f0d9a0', '#3a3f48', '#525964', '#6e7682', '#c8ccd2'];
 
-export function define({ P }) {
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+export function define({ P, root = ROOT }) {
   const { K } = P;
   const S = P.ramps.sea, V = P.ramps.vegetation, G = P.ramps.ground;
   const isSand = (c) => c === K || (c >= G[0] && c <= G[5]);
@@ -53,6 +60,46 @@ export function define({ P }) {
   const grassMac = loadNb3MacroTiles('nb3_reef_grass', [V[6], V[7], V[8]]);
   const forestMac = loadNb3MacroTiles('nb3_reef_forest', [V[0], V[0], V[1], V[2], V[2], V[3]]);
   const grassTile = () => grassMac.tiles9[4];
+  // w3b: PixelLab Pro 16x16 Wang sets (sand<->meadow shoreline, meadow<->forest edge), palette-locked to the nb3 reef
+  // base tones, replace the pilot-p kit transitions; PixelLab seamless 64x64 apron / quay concrete replace the coded
+  // concrete slabs, and a PixelLab cargo hardstand pad is set into the most open aprons.
+  const wangSandGrass = loadWangStrip(root, W3B.s2.wangSandGrass, P);
+  const wangGrassForest = loadWangStrip(root, W3B.s2.wangGrassForest, P);
+  const apronCodes = [G[7], G[8], G[11], G[10], G[9]];
+  const apron = loadNb3BiomeTexture(root, W3B.s2.apron, P, apronCodes, { mode: 'auto' });
+  const quayDeck = loadNb3BiomeTexture(root, W3B.s2.quay, P, apronCodes, { mode: 'auto' });
+  const pad = loadCodeImage(root, W3B.s2.pad, P);
+  /** Concrete vertices that are quays / pier (within 2 vertices of water or on the pier rows). */
+  const quayVertex = new Map();
+  const mod4 = (a) => ((a % 4) + 4) % 4;
+
+  /** w3b: set the PixelLab hardstand pad into the 2 most open aprons (>= 400 px apart, clear of helipads / landmarks). */
+  function placePads(r, W, H, landmarks, helipads) {
+    const paved = new Set(apronCodes);
+    const m = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) m[p] = paved.has(r[p]) ? 0 : 1;
+    const dOut = distanceField(m, W, H);
+    const half = pad.w >> 1;
+    const lm = landmarks.map((l) => ({ x0: l.x - 6, x1: l.x + l.w + 6, R0: l.y - l.h + 8 - 6, R1: l.y + 8 + 6 }));
+    const cands = [];
+    for (let R = half + 4; R < H - half - 4; R += 2) for (let x = half + 2; x < W - half - 2; x += 2) {
+      const d = dOut[R * W + x];
+      if (d < half + 3) continue;
+      if (helipads.some(([hx, hR]) => Math.abs(hx + 1 - x) < half + 18 && Math.abs(hR + 8 - R) < half + 18)) continue;
+      if (lm.some((q) => x + half > q.x0 && x - half < q.x1 && R + half > q.R0 && R - half < q.R1)) continue;
+      cands.push({ x, R, d });
+    }
+    cands.sort((a, b) => b.d - a.d || a.R - b.R || a.x - b.x);
+    const pads = [];
+    for (const c of cands) if (pads.length < 2 && pads.every((q) => Math.abs(q.R - c.R) > 400)) pads.push(c);
+    for (const { x, R } of pads) {
+      for (let py = 0; py < pad.h; py++) for (let px = 0; px < pad.w; px++) {
+        const v = pad.at(px, py);
+        if (v) r[(R + half - 1 - py) * W + x - half + px] = v;
+      }
+    }
+    return { hardstands: pads.map((q) => [q.x - 1, q.R - 8]) };
+  }
 
   return {
     meta: {
@@ -81,7 +128,11 @@ export function define({ P }) {
     material(ctx) {
       const { i, j, k, wd } = ctx;
       const inRunway = j >= RUNWAY.j0 - 1 && j <= RUNWAY.j1 + 1 && i >= RUNWAY.i0 - 1 && i <= RUNWAY.i1 + 1;
-      if (wd === 1) return j >= HARBOUR_FROM_J ? CONCRETE : SAND;
+      if (wd === 1) {
+        quayVertex.set(`${i},${j}`, true);
+        return j >= HARBOUR_FROM_J ? CONCRETE : SAND;
+      }
+      quayVertex.set(`${i},${j}`, j >= PIER_J[0] && j <= PIER_J[1] && wd <= 2);
       if (isTarmacKind(k)) return inRunway ? (i >= RUNWAY.i0 && i <= RUNWAY.i1 && j >= RUNWAY.j0 && j <= RUNWAY.j1 ? TARMAC : GRASS) : harbourGround(i, j, wd);
       // big forests get meadow glades (2 x 2 vertex blocks) so the canopy has macro shape, not one textured slab
       if (k === K_FOREST) return glade(ctx) ? GRASS : FOREST;
@@ -107,16 +158,16 @@ export function define({ P }) {
       [FOREST]: forestMac.tiles9.map((t, k) => [`forest_m${k}`, t]),
       [DIRT]: [['dirt_v0', kit.tile('dirt_v0')]],
       [TARMAC]: [['asphalt', asphalt(paving)]],
-      // 32 px panels: variant index = stain * 4 + (west joint) * 2 + (north joint)
-      [CONCRETE]: [0, 1, 2].flatMap((v) => [0, 1, 2, 3].map((k) => [`concrete_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)])),
+      // w3b: 16 apron tiles then 16 quay-deck tiles (64 px PixelLab periods; names keep the hard-edge `concrete` prefix)
+      [CONCRETE]: [...apron.baseEntries('concrete_pl_apron'), ...quayDeck.baseEntries('concrete_pl_quay')],
     }),
     /** Extra named tiles for `tileAt` (runway markings). */
     extras: () => [['asphalt_dash', asphalt(paving, 'dash')], ['asphalt_keys', asphalt(paving, 'keys')]],
     /** Wang corner sets (lower, upper): from the kit's `<kit pair>` set or coded, both through `make(mask, kit)`. */
     transitions: [
       { lo: DEEP, up: SAND, name: 'sea_sand', make: (m, kit) => flattenSand(kit.wang('sea_sand', m)) },
-      { lo: SAND, up: GRASS, name: 'sand_grass', make: (m, kit) => flattenSand(kit.wang('sand_grass', m)) },
-      { lo: GRASS, up: FOREST, name: 'grass_forest', make: (m, kit) => flattenForest(meadowToGrass(kit.wang('grass_forest', m))) },
+      { lo: SAND, up: GRASS, name: 'sand_grass', make: (m) => wangSandGrass.tile(m) },
+      { lo: GRASS, up: FOREST, name: 'grass_forest', make: (m) => wangGrassForest.tile(m) },
       { lo: GRASS, up: DIRT, name: 'grass_dirt', make: (m, kit) => kit.wang('grass_dirt', m) },
       { lo: GRASS, up: TARMAC, name: 'grass_tarmac', make: (m, kit) => grassTarmac(paving, m, grassTile(kit)) },
       { lo: GRASS, up: CONCRETE, name: 'grass_concrete', make: (m, kit) => grassConcrete(paving, m, grassTile(kit), grassShadow) },
@@ -128,8 +179,9 @@ export function define({ P }) {
         return ids[mod(-j, 3) * 3 + mod(i, 3)];
       }
       if (m === CONCRETE) {
-        const stain = hash(i, j, 44) < 0.7 ? 0 : 1 + Math.floor(hash(i, j, 45) * 2);
-        return ids[stain * 4 + ((i & 1) === 0 ? 2 : 0) + ((j & 1) === 1 ? 1 : 0)];
+        // quays and the pier take the quay-deck plate, aprons the slab plate (4 x 4 tiles = one 64 px period)
+        const quay = quayVertex.get(`${i},${j}`) || quayVertex.get(`${i + 1},${j}`) || quayVertex.get(`${i},${j + 1}`) || quayVertex.get(`${i + 1},${j + 1}`);
+        return ids[(quay ? 16 : 0) + mod4(j) * 4 + mod4(i)];
       }
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
@@ -149,8 +201,9 @@ export function define({ P }) {
         tufts: null,
       });
       // harbour concrete: stains, tyre marks, helipad rings (G8) on the two most open aprons, hazard hatching
-      const b = pavedDecals(r, W, H, { paved: [G[10], G[11]], base: G[10], stain: G[11], paint: G[8], landmarks });
-      return { ...a, ...b };
+      const b = pavedDecals(r, W, H, { paved: apronCodes, base: G[10], stain: G[11], paint: G[8], landmarks });
+      const c = placePads(r, W, H, landmarks, b.pads);
+      return { ...a, ...b, ...c };
     },
     landmarks: {
       pack: 'assets/sprites/pilot-landmarks',
