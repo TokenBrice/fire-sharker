@@ -4,13 +4,15 @@
 //   node tools/spritegen/buildCoreS1Boss.ts                     # build the pack
 //   node tools/spritegen/buildCoreS1Boss.ts --studies <dir>     # silhouette + value studies A/B over the green valley
 //   node tools/spritegen/buildCoreS1Boss.ts --sheet <dir>       # contact sheets (full / armour broken / near / wreck)
-// Deterministic: no randomness beyond a fixed integer hash.
+// Deterministic: no randomness beyond a fixed integer hash. The W2A Boss Rig v2 parts (`PL_PARTS`) are curated native-1×
+// PixelLab sources read from `pl_sources/` (tools/artgen/pixellab_w2a_boss_s1_s3.mjs); after building, re-composite the
+// committed NB3 overlays with `node tools/artgen/bosses/apply_nb3_boss.mjs core-s1-boss`.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng } from '../gfx/png.mjs';
+import { decodePng, encodePng } from '../gfx/png.mjs';
 import { render, type Frame } from './render.ts';
 import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { DAMAGE_SPOTS, WRECK_SPEC, finishWreck, paintDamage, wreckMesh } from './units/bossS1/damage.ts';
@@ -47,6 +49,40 @@ const L2 = 'L2_GroundUnits';
 /** Ground shadow offset of the hull (screen px, lower-right): the machine stands ~35 px tall. Same as the runtime rig. */
 export const GROUND_SHADOW = [9, 11] as const;
 export const TURRETS: readonly TurretKey[] = ['fl', 'fr', 'rl', 'rr'];
+
+/** A curated native-1× PixelLab part (W2A): frame size, anchor and pack tags (prefixed with `boss`, `boss_s1`). */
+export interface PlPart {
+  readonly id: string;
+  readonly w: number;
+  readonly h: number;
+  readonly ax: number;
+  readonly ay: number;
+  readonly tags: readonly string[];
+  readonly silhouette: boolean;
+}
+/**
+ * Boss Rig v2 parts (render-only, `v8S1Overlay`): the FL brass dozer and FR spiked steel ram plows (blades face south,
+ * drawn unscaled at the live plow offset) and the body-1 ammo tender hull (faces east = Angle1024 0, the sim's heading).
+ */
+export const PL_PARTS: readonly PlPart[] = [
+  { id: 'v8b_s1_plow_brass', w: 48, h: 26, ax: 24, ay: 11, tags: ['plow'], silhouette: true },
+  { id: 'v8b_s1_plow_brass_wreck', w: 48, h: 26, ax: 24, ay: 11, tags: ['wreck'], silhouette: false },
+  { id: 'v8b_s1_plow_ram', w: 40, h: 32, ax: 20, ay: 13, tags: ['plow'], silhouette: true },
+  { id: 'v8b_s1_plow_ram_wreck', w: 40, h: 32, ax: 20, ay: 13, tags: ['wreck'], silhouette: false },
+  { id: 'v8b_s1_tender', w: 64, h: 44, ax: 32, ay: 22, tags: ['tender'], silhouette: true },
+  { id: 'v8b_s1_tender_wreck', w: 64, h: 44, ax: 32, ay: 22, tags: ['wreck'], silhouette: true },
+];
+
+/** Loads a committed `pl_sources/<id>.png` (binary alpha, pack palette) as a frame of the declared size. */
+function plFrame(p: PlPart): Frame {
+  const img = decodePng(readFileSync(resolve(OUT_DIR, 'pl_sources', `${p.id}.png`)));
+  if (img.width !== p.w || img.height !== p.h) throw new Error(`${p.id}: pl_sources ${img.width}x${img.height} != ${p.w}x${p.h}`);
+  const n = p.w * p.h;
+  const rgba = new Uint8Array(img.data);
+  const mat = new Int16Array(n);
+  for (let i = 0; i < n; i++) mat[i] = rgba[i * 4 + 3] ? 0 : -1;
+  return { w: p.w, h: p.h, rgba, mat, tone: new Int8Array(n) };
+}
 
 /** Footprint of hull + track units (opaque where either is), on the hull's frame and anchor: the ground shadow. */
 function footprint(hull: Frame, track: Frame): Frame {
@@ -110,6 +146,9 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   push('v8b_s1_wreck', wreck, WRECK_SPEC.ax, WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_s1_hulk_split' });
 
   for (const [id, f, ax, ay] of fxFrames()) push(id, f, ax, ay, ['fx'], { silhouette: false });
+
+  // W2A Boss Rig v2 parts (curated PixelLab sources, native 1×).
+  for (const p of PL_PARTS) push(p.id, plFrame(p), p.ax, p.ay, [...p.tags], { silhouette: p.silhouette });
   return {
     items,
     dirSets: TURRETS.map((k) => ({ base: `v8b_s1_t${k}`, count: 16 as const, replaces: `boss_s1_turret_${k}` })),

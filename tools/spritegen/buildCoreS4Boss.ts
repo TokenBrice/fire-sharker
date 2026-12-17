@@ -9,10 +9,10 @@
 // Deterministic: no randomness beyond a fixed integer hash.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, writePng } from '../gfx/png.mjs';
+import { decodePng, encodePng, writePng } from '../gfx/png.mjs';
 import { render, silhouette, type Frame } from './render.ts';
 import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { DAMAGE_SPOTS, DRAG, WRECK_SPEC, coreDeadMesh, deadHullMesh, finishDeadHull, paintDamage, wreckFrame } from './units/bossS4/damage.ts';
@@ -31,6 +31,22 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s4-boss');
 const GENERATOR = 'tools/spritegen v1 (core-s4-boss, k4 twin-hull leviathan)';
 
+/** Native-1x anchor rule for a PixelLab part: top-centre (bolt-on prows), base-centre (fin) or centre. */
+type PlAnchor = 'top' | 'base' | 'center';
+/**
+ * W2B (PixelLab) bespoke Boss Rig v2 parts: cleaned native-1x sources committed under `pl_sources/<id>.png` (curated by
+ * `tools/artgen/pixellab_w2b_boss_s4_s5.mjs`; this build never calls PixelLab). The Hammer's blunt pile-driver ram and the
+ * Harpoon's twin barbed lances bolt onto each hull's south bow, so the two sand-sharks never read as mirrored twins;
+ * the dorsal fin cuts the sand while the Hammer is submerged. Drawn by `src/render/bossVisualsCore/s4Leviathan.ts`.
+ */
+export const PL_PARTS: readonly { id: string; anchor: PlAnchor; tags: string[]; silhouette: boolean }[] = [
+  { id: 'v8b_s4_prow_hammer', anchor: 'top', tags: ['prow'], silhouette: true },
+  { id: 'v8b_s4_prow_hammer_wreck', anchor: 'top', tags: ['prow', 'wreck'], silhouette: false },
+  { id: 'v8b_s4_prow_harpoon', anchor: 'top', tags: ['prow'], silhouette: true },
+  { id: 'v8b_s4_prow_harpoon_wreck', anchor: 'top', tags: ['prow', 'wreck'], silhouette: false },
+  { id: 'v8b_s4_fin', anchor: 'base', tags: ['fin'], silhouette: true },
+];
+
 export interface BuildItem {
   readonly id: string;
   readonly frame: Frame;
@@ -41,7 +57,21 @@ export interface BuildItem {
   readonly tags: string[];
   readonly replaces?: string;
   readonly extra?: Record<string, unknown>;
+  /** W2B PixelLab part loaded from `pl_sources/` (packed on its own shelves below the Track L sprites). */
+  readonly pl?: boolean;
 }
+
+const PL_DIR = resolve(OUT_DIR, 'pl_sources');
+/** Load a committed native-1x PixelLab source as a frame (binary alpha, pack palette; checked by the art bible). */
+export function plFrame(id: string): Frame {
+  const img = decodePng(readFileSync(resolve(PL_DIR, `${id}.png`)));
+  const n = img.width * img.height;
+  const rgba = Uint8Array.from(img.data);
+  const mat = new Int16Array(n);
+  for (let i = 0; i < n; i++) mat[i] = rgba[i * 4 + 3] ? 0 : -1;
+  return { w: img.width, h: img.height, rgba, mat, tone: new Int8Array(n) };
+}
+const plAnchor = (f: Frame, a: PlAnchor): [number, number] => [f.w >> 1, a === 'top' ? 0 : a === 'base' ? f.h - 1 : f.h >> 1];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const L2 = 'L2_GroundUnits';
@@ -124,6 +154,12 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   plumeFrames().forEach((f, k) => push(`v8b_s4_plume_${k}`, f, PLUME.ax, PLUME.ay, ['fx', 'dust'], { silhouette: false }));
   sprayFrames().forEach((f, k) => push(`v8b_s4_spray_${k}`, f, f.w >> 1, 2, ['fx', 'dust'], { silhouette: false }));
   for (const [id, f, ax, ay] of fxFrames()) push(id, f, ax, ay, ['fx'], { silhouette: false });
+  // W2B PixelLab bespoke parts (native 1x, committed pl_sources/)
+  for (const p of PL_PARTS) {
+    const f = plFrame(p.id);
+    const [ax, ay] = plAnchor(f, p.anchor);
+    push(p.id, f, ax, ay, p.tags, { silhouette: p.silhouette, pl: true });
+  }
   return {
     items,
     dirSets: [
@@ -136,16 +172,21 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
 }
 
 export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Uint8Array; placed: { it: BuildItem; x: number; y: number }[] } {
-  const order = items.map((it, i) => ({ it, i })).sort((a, b) => b.it.frame.h - a.it.frame.h || a.i - b.i);
   const GAP = 1;
   let x = 0, y = 0, rowH = 0;
-  const placedSorted = order.map(({ it }) => {
-    if (x + it.frame.w > sheetW) { x = 0; y += rowH + GAP; rowH = 0; }
-    const p = { it, x, y };
-    x += it.frame.w + GAP;
-    rowH = Math.max(rowH, it.frame.h);
-    return p;
-  });
+  const placedSorted: { it: BuildItem; x: number; y: number }[] = [];
+  // Track L sprites keep their shelf layout; the W2B PixelLab parts start on fresh shelves below them.
+  for (const group of [items.filter((it) => !it.pl), items.filter((it) => it.pl)]) {
+    if (!group.length) continue;
+    if (placedSorted.length) { x = 0; y += rowH + GAP; rowH = 0; }
+    const order = group.map((it, i) => ({ it, i })).sort((a, b) => b.it.frame.h - a.it.frame.h || a.i - b.i);
+    for (const { it } of order) {
+      if (x + it.frame.w > sheetW) { x = 0; y += rowH + GAP; rowH = 0; }
+      placedSorted.push({ it, x, y });
+      x += it.frame.w + GAP;
+      rowH = Math.max(rowH, it.frame.h);
+    }
+  }
   const H = y + rowH;
   const data = new Uint8Array(sheetW * H * 4);
   for (const { it, x: ox, y: oy } of placedSorted) {
@@ -178,7 +219,8 @@ function studyScene(v: Variant): { scene: Img; sil: Img } {
   return { scene, sil };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+/** The whole pack in memory (Track L + pl_sources, before the NB3 overlays): sheet PNG bytes and manifest text. */
+export function buildPack(): { png: Uint8Array; manifestText: string; count: number } {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -192,10 +234,15 @@ if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('-
       silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
     })),
   };
+  return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, count: items.length };
+}
+
+if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+  const { png, manifestText, count } = buildPack();
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), manifestText);
+  console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--studies')) {

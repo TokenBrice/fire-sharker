@@ -213,6 +213,15 @@ function furnaceOpen(s: Readonly<BossOverlayState>): boolean {
 const COUPLER_SPARK_TINT = 0xffd27d;
 const BRAKE_FLARE_TINT = 0xffb454;
 const MAX_COUPLER_LINK_PX = 96;
+/**
+ * W2A Boss Rig v2 railcar hulls per car (fl, fr, rl, rr): the lead flak prow and the railgun car ride armoured
+ * flatcars, the slag mortar wagon a slag tanker, the caboose junction coupler (the interceptor launcher) a drone crane
+ * car. Native 1× art runs east-west; it turns with the rail but is folded into (-90°, 90°] so the NW key light holds.
+ */
+const V8_CS3_CAR_HULLS: readonly string[] = ['car_rail', 'car_slag', 'car_rail', 'car_crane'];
+/** Half the railcar hull length (px): the drawbar coupler sits just past the buffer beam. */
+const CAR_HALF_LEN = 23;
+const foldRot = (r: number): number => (Math.cos(r) < 0 ? r - Math.PI : r);
 
 export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
   const t = s.time;
@@ -349,6 +358,7 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
         const hasInfo = carHasLiveInfo[i]!;
         const isShuttered = Boolean(s.partShutterOpen && !s.partShutterOpen(id));
         const carMoved = hasInfo && (Math.abs(cx - defX) > 2 || Math.abs(cy - defY) > 2 || ang !== 0);
+        const hullRot = foldRot(carRot);
 
         // b8 hook: a live turret whose blast shutter is shut hides under its armoured hood (tracking live car offset!)
         if (isShuttered) {
@@ -381,19 +391,15 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
           const uncoupled = parentUncoupled || linkDist > MAX_COUPLER_LINK_PX || crossesBoiler;
 
           if (!uncoupled && linkDist > 6) {
-            // Crisp coupler-link spark rail connecting locomotive/preceding car to this curving car
+            // W2A: armoured knuckle coupler on the drawbar between the locomotive / preceding car and this car (native
+            // 1×, turned to the link), with live-wire embers crawling along it
+            const ku = Math.max(0, 1 - (CAR_HALF_LEN + 6) / linkDist);
+            pushSprite(out, 'coupler', ax + ldx * ku, ay + ldy * ku, 'under', { rotation: foldRot(linkRot), flashPartId: id });
             const nodes = 4;
             for (let n = 1; n <= nodes; n++) {
               const u = n / (nodes + 1);
               const nx = ax + ldx * u;
               const ny = ay + ldy * u;
-              pushSprite(out, 'glow_vent', nx, ny, 'over', {
-                alpha: 0.24 + 0.16 * (0.5 + 0.5 * Math.sin(t * 0.24 + n + i)),
-                additive: true,
-                rotation: linkRot,
-                scaleX: 0.72,
-                scaleY: 0.55,
-              });
               if ((cyc + n + i) % 3 === 0) {
                 pushSprite(out, `ember_${mod(cyc + n, 3)}`, nx, ny, 'top', { alpha: 0.92 });
               }
@@ -409,15 +415,19 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
               const midX = ax + ldx * 0.5;
               const midY = ay + ldy * 0.5;
               pushSprite(out, 'glow_amber', midX, midY, 'top', {
-                alpha: 0.34 + 0.22 * pulse,
+                alpha: 0.24 + 0.16 * pulse,
                 additive: true,
-                scaleX: 0.75,
-                scaleY: 0.75,
               });
               pushSprite(out, 'lamp_white_on', midX, midY, 'top', { alpha: 0.95 });
             }
           } else if (uncoupled) {
-            // Uncoupled runaway car: snapped-coupler alarm beacon + trailing fire/steam burst
+            // Uncoupled runaway car: snapped drawbar hanging off the buffer beam toward its lost anchor, alarm beacon
+            // + trailing fire/steam burst
+            const ux = linkDist > 0 ? -ldx / linkDist : -1;
+            const uy = linkDist > 0 ? -ldy / linkDist : 0;
+            pushSprite(out, 'coupler_snapped', cx + ux * (CAR_HALF_LEN + 6), cy + uy * (CAR_HALF_LEN + 6), 'under', {
+              rotation: foldRot(linkRot),
+            });
             pushSprite(out, 'lamp_red_on', cx, cy - 10, 'top');
             pushSprite(out, 'glow_red', cx, cy - 10, 'top', { alpha: 0.5 + 0.25 * pulse, additive: true });
             pushSprite(out, `spark_${mod(cyc + i, 3)}`, cx, cy, 'top', { alpha: 0.92, tint: COUPLER_SPARK_TINT });
@@ -429,12 +439,10 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
             alpha: 0.28 + 0.14 * pulse,
             additive: true,
             rotation: carRot,
-            scaleX: 1.1,
-            scaleY: 0.9,
           });
           embers(out, cx, cy, t, 2, 160 + i * 7, 16, 0.88);
-          const trailDx = -Math.cos(carRot) * 14;
-          const trailDy = -Math.sin(carRot) * 14;
+          const trailDx = -Math.cos(carRot) * (CAR_HALF_LEN + 4);
+          const trailDy = -Math.sin(carRot) * (CAR_HALF_LEN + 4);
           pushSprite(out, `drop_${mod(Math.floor(t / 6) + i, 4)}`, cx + trailDx, cy + trailDy, 'under', {
             alpha: 0.8,
             rotation: carRot,
@@ -454,6 +462,11 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
             puffs(out, 'soot', 6, cx, cy - 4, t, 2, 6, 175 + i, 'top', 0.72, -0.22, i & 1 ? 0.16 : -0.16);
           }
         }
+        // W2A Boss Rig v2: the railcar hull under this car's turret (rides the rail below the locomotive), its contact
+        // shadow, flashing with its part
+        const carHull = V8_CS3_CAR_HULLS[i]!;
+        pushSprite(out, carHull, cx + 3, cy + 4, 'shadow', { alpha: 0.8, rotation: hullRot });
+        pushSprite(out, carHull, cx, cy, 'under', { rotation: hullRot, flashPartId: id });
         continue;
       }
 
@@ -464,14 +477,17 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
       const last = s.lastPartOffset?.(id);
       const wx = last ? last[0] : defX;
       const wy = last ? last[1] : defY;
+      // W2A: the derailed railcar hull wreck (lying square to the track) with its snapped drawbar coupler
+      const wreckHull = `${V8_CS3_CAR_HULLS[i]!}_wreck`;
+      pushSprite(out, wreckHull, wx + 3, wy + 4, 'shadow', { alpha: 0.8 });
+      pushSprite(out, wreckHull, wx, wy, 'under');
+      pushSprite(out, 'coupler_snapped', wx + (i & 1 ? -1 : 1) * (CAR_HALF_LEN + 6), wy + 1, 'under');
       fire(out, wx - 1, wy + 1, t, 60 + i, i < 2, 'top');
       puffs(out, 'bigsoot', 6, wx + 3, wy - 6, t, 2, 8, 70 + i, 'top', 0.85, -0.26, 0.16);
       if (last !== null && last !== undefined) {
         pushSprite(out, 'glow_vent', wx, wy + 2, 'over', {
           alpha: 0.32 + 0.18 * pulse,
           additive: true,
-          scaleX: 1.15,
-          scaleY: 1.15,
         });
         embers(out, wx, wy, t, 3, 190 + i * 5, 18, 0.92);
         puffs(out, 'steam', 6, wx - 4, wy - 2, t, 2, 6, 210 + i, 'over', 0.65, -0.32, i & 1 ? 0.14 : -0.14);

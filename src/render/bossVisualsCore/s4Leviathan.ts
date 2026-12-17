@@ -52,6 +52,17 @@ const TRACK_END_Y = 48;
 export const V8_S4_STACKS: readonly (readonly [number, number])[] = [[40, -51], [54, -51]];
 const JOINT_X = 18;
 const MAST = [3, -45] as const;
+/**
+ * Boss Rig v2 bolt-on prows (PixelLab W2B, native 1x, top-centre anchor) capping each hull's bow: the Hammer's heavy
+ * ram (body 0, wrecked with its jaw `turret_fl`) and the Harpoon's twin lances (body 1, wrecked with its gun
+ * `turret_fr`). `x`/`y` sit the collar on a live bow; `deadX`/`deadY` on the yawed dead hull's bow.
+ */
+export const V8_S4_PROWS = [
+  { part: `${P}turret_fl`, live: 'v8b_s4_prow_hammer', wreck: 'v8b_s4_prow_hammer_wreck', x: 47, y: 47, deadX: 43, deadY: 49 },
+  { part: `${P}turret_fr`, live: 'v8b_s4_prow_harpoon', wreck: 'v8b_s4_prow_harpoon_wreck', x: 47, y: 50, deadX: 43, deadY: 52 },
+] as const;
+/** The Hammer's dorsal fin (base anchor) cuts the sand at its burrow while submerged: base y below the hull centre. */
+export const V8_S4_FIN_Y = 6;
 /** Defeat-sequence age at which the renderer swaps to the whole hulk. */
 const HULK_AGE = 82;
 const CORE_X = 34;
@@ -401,8 +412,22 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (tiers[i]! > 0) {
         pushSprite(out, `v8b_s4_dmg_${h.t}_${tiers[i]}`, ox, oy + shudderY, 'under', hullAlpha, false, hullTint, hullExtra);
       }
+      // bolt-on prow at the bow tip: rides the hull's dive squash and bank, flashes and wrecks with its jaw / gun part
+      const pr = V8_S4_PROWS[i]!;
+      const bank = i === 1 ? harpoonBankRad : 0;
+      const lx = h.s * pr.x;
+      const ly = i === 0 && hammerWarning ? Math.round(pr.y * 0.92) : pr.y;
+      const c = Math.cos(bank);
+      const sn = Math.sin(bank);
+      const prowLive = s.partAlive(pr.part);
+      pushSprite(out, prowLive ? pr.live : pr.wreck, ox + lx * c - ly * sn, oy + lx * sn + ly * c + shudderY, 'under', hullAlpha, false, hullTint, {
+        ...(prowLive ? { flashPartId: pr.part } : {}),
+        ...(bank !== 0 ? { rotation: bank } : {}),
+      });
     } else {
       pushSprite(out, `v8b_s4_dead_${h.t}`, ox, oy + drag(i), 'under');
+      const pr = V8_S4_PROWS[i]!;
+      pushSprite(out, pr.wreck, ox + h.s * pr.deadX, oy + pr.deadY + drag(i), 'under');
     }
   }
   if (bridge !== 'wreck' && (!skiffsSplit || dead)) {
@@ -412,6 +437,13 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Hammer submerge / warning sand-vortex plumes at Hammer's live burrow coordinates
   if (hammerWarning || hammerSubmerged) {
     emitHammerSandVortex(out, h0x - 48, h0y, t, tick, hammerWarning);
+  }
+  if (hammerSubmerged) {
+    // only the Hammer's dorsal fin breaks the sand, weaving in the vortex with a bow wave of sand at its base
+    const fx = h0x - 48 + Math.round(Math.sin(t * 0.21) * 3);
+    const fy = h0y + V8_S4_FIN_Y + ((tick >> 3) & 1);
+    pushSprite(out, 'v8b_s4_fin', fx, fy, 'under');
+    pushSprite(out, `v8b_s4_spray_${(tick >> 1) & 3}`, fx, fy - 2, 'under', 0.9, false, 0xf6e6cc);
   }
 
   // ── Harpoon independent flanking dune wake & warm amber harpoon-tether glows

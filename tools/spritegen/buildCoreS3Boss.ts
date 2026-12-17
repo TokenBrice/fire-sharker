@@ -8,10 +8,10 @@
 // Deterministic: no randomness beyond a fixed integer hash.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, writePng } from '../gfx/png.mjs';
+import { decodePng, encodePng, writePng } from '../gfx/png.mjs';
 import { render, silhouette, OUTLINE_HEX, type Frame } from './render.ts';
 import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { DAMAGE_SPOTS, WRECK_SPEC, finishWreck, paintDamage, paintRims, wreckMesh } from './units/bossS3/damage.ts';
@@ -28,6 +28,42 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s3-boss');
 const GENERATOR = 'tools/spritegen v1 (core-s3-boss, k3 foundry war-engine)';
 export const P = 'v8b_cs3_';
+
+/** A curated native-1× PixelLab part (W2A): frame size, anchor and pack tags (prefixed with `boss`, `boss_s{N}`). */
+export interface PlPart {
+  readonly id: string;
+  readonly w: number;
+  readonly h: number;
+  readonly ax: number;
+  readonly ay: number;
+  readonly tags: readonly string[];
+  readonly silhouette: boolean;
+}
+/**
+ * Boss Rig v2 parts (render-only, `v8CoreS3Overlay`): the siege-train railcar hulls (unrotated art runs east = Angle1024
+ * 0, rotated to the car heading) with their wrecks, and the live / snapped armoured train coupler.
+ */
+export const PL_PARTS: readonly PlPart[] = [
+  { id: 'v8b_cs3_car_slag', w: 46, h: 26, ax: 23, ay: 13, tags: ['railcar'], silhouette: true },
+  { id: 'v8b_cs3_car_slag_wreck', w: 46, h: 26, ax: 23, ay: 13, tags: ['wreck'], silhouette: true },
+  { id: 'v8b_cs3_car_rail', w: 46, h: 26, ax: 23, ay: 13, tags: ['railcar'], silhouette: true },
+  { id: 'v8b_cs3_car_rail_wreck', w: 46, h: 26, ax: 23, ay: 13, tags: ['wreck'], silhouette: true },
+  { id: 'v8b_cs3_car_crane', w: 46, h: 26, ax: 23, ay: 13, tags: ['railcar'], silhouette: true },
+  { id: 'v8b_cs3_car_crane_wreck', w: 46, h: 26, ax: 23, ay: 13, tags: ['wreck'], silhouette: true },
+  { id: 'v8b_cs3_coupler', w: 24, h: 16, ax: 12, ay: 8, tags: ['coupler'], silhouette: true },
+  { id: 'v8b_cs3_coupler_snapped', w: 24, h: 16, ax: 12, ay: 8, tags: ['coupler', 'wreck'], silhouette: false },
+];
+
+/** Loads a committed `pl_sources/<id>.png` (binary alpha, pack palette) as a frame of the declared size. */
+function plFrame(p: PlPart): Frame {
+  const img = decodePng(readFileSync(resolve(OUT_DIR, 'pl_sources', `${p.id}.png`)));
+  if (img.width !== p.w || img.height !== p.h) throw new Error(`${p.id}: pl_sources ${img.width}x${img.height} != ${p.w}x${p.h}`);
+  const n = p.w * p.h;
+  const rgba = new Uint8Array(img.data);
+  const mat = new Int16Array(n);
+  for (let i = 0; i < n; i++) mat[i] = rgba[i * 4 + 3] ? 0 : -1;
+  return { w: p.w, h: p.h, rgba, mat, tone: new Int8Array(n) };
+}
 
 export interface BuildItem {
   readonly id: string;
@@ -98,6 +134,9 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   finishWreck(wreck, WRECK_SPEC.ax, WRECK_SPEC.ay);
   cleanOrphans(wreck);
   push('wreck', wreck, WRECK_SPEC.ax, WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_s3_hulk_split' });
+
+  // W2A Boss Rig v2 parts (curated PixelLab sources, native 1×).
+  for (const p of PL_PARTS) push(p.id.slice(P.length), plFrame(p), p.ax, p.ay, [...p.tags], { silhouette: p.silhouette });
 
   for (const [id, f, ax, ay] of fxFrames()) push(id, f, ax, ay, ['fx'], { silhouette: false });
   return {

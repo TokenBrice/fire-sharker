@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Geothermal works & Volcanic Caldera set-pieces (Core Sector 7).
 // Exports shared `writeLandmarks`, `drum`, and `Landmark` used by Core S8–S10 landmark builders.
-// Core S7 upgrades 6 hero volcanic landmarks to Nano Banana 3 (`nb3_sources/`) alongside 4 Track L
-// industrial structures (10 landmarks total), all with unified `#0b0d1a @ 150` 45-degree SE shadows.
+// Core S7 keeps 6 hero volcanic Nano Banana 3 landmarks (`nb3_sources/`) alongside 7 PixelLab v2 set-pieces
+// (`pl_sources/`, lane W2C; 13 landmarks total), all with unified `#0b0d1a @ 150` 45-degree SE shadows.
 //
 // Usage:
 //   node tools/spritegen/buildCoreS7Landmarks.ts --ingest   # raw NB3 -> nb3_sources/ -> landmarks.png + manifest.json
@@ -17,7 +17,7 @@ import { isForbiddenMagenta, rgbToHsv } from '../artgen/clean.mjs';
 import { recastSilhouetteShadow } from '../artgen/landmarkShadow.mjs';
 import { auditAsset, decodeImageAny, floodKeyBackground, NB3_RAW_ROOT } from '../artgen/nb3.mjs';
 import { keyChromaGreen, snapHighResToUnit } from '../artgen/enemies/build_nb3_core_s7_units.mjs';
-import { box, ngon, prism, rect, type Mesh } from './mesh.ts';
+import { ngon, prism, type Mesh } from './mesh.ts';
 import { render, type Decal } from './render.ts';
 
 export interface Landmark {
@@ -41,6 +41,7 @@ interface Nb3LandmarkSpec {
 
 const S7_LM_DIR = fileURLToPath(new URL('../../assets/sprites/core_s7-landmarks/', import.meta.url));
 const S7_NB3_DIR = join(S7_LM_DIR, 'nb3_sources');
+const S7_PL_DIR = join(S7_LM_DIR, 'pl_sources');
 const S7_RAW_DIR = join(NB3_RAW_ROOT, 'core-s7/landmarks');
 
 // Curated <= 15-color volcanic landmark palettes (zero hazard yellow, zero bullet-band magenta)
@@ -247,92 +248,23 @@ export function drum(x: number, y: number, r: number, z: number, top: number, ma
   return prism(ngon(x, y, r, r, 12), z, top, { mat, topScale: scale, bias });
 }
 
-const dark = 'dark_metal', metal = 'steel', copper = 'crane_oxide', iron = 'foundry_iron';
-
-function seismicTower(): Mesh {
-  const mesh: Mesh = [
-    ...box(-16, -14, 16, 14, 0, 5, { mat: iron, topScale: 0.94 }),
-    ...drum(0, 0, 14, 5, 10, dark, 0.9),
-    ...box(-12, 3, 12, 12, 5, 14, { mat: metal, topScale: 0.92 }),
-    ...box(-8, 10, 8, 13, 8, 12, { mat: 'glass', bias: 1 }),
-  ];
-  for (const x of [-11, 11]) {
-    mesh.push(...prism(rect(x - 2.5, -5, x + 2.5, 5), 10, 44, { mat: metal, topShift: [-0.65 * x, 0] }));
-  }
-  for (const z of [14, 25, 36, 44]) {
-    const w = 15 - z / 4.5;
-    mesh.push(...box(-w, -4.5, w, 4.5, z, z + 2.5, { mat: copper, bias: 1 }));
-  }
-  return [
-    ...mesh,
-    ...drum(0, 0, 3.2, 46, 56, metal, 0.7),
-    ...drum(0, 0, 5.5, 51, 53, copper),
-    ...drum(0, 0, 2.2, 56, 62, 'livery_red', 1, 1),
-  ];
-}
-
-function pipeManifold(): Mesh {
-  return [
-    ...box(-20, -14, 20, 14, 0, 5, { mat: dark, topScale: 0.97 }),
-    ...[-8, 0, 8].flatMap(y => [
-      ...box(-21, y - 2.4, 21, y + 2.4, 5, 11, { mat: copper, topScale: [1, 0.65] }),
-      ...[-15, 0, 15].flatMap(x => box(x - 1.5, y - 3.2, x + 1.5, y + 3.2, 4.5, 12.2, { mat: metal })),
-    ]),
-    ...box(-9, -11, 9, 11, 11, 17, { mat: metal, topScale: 0.92 }),
-    ...drum(0, -1, 7.5, 17, 23, iron),
-    ...drum(0, -1, 5.2, 23, 26, 'livery_red', 1, 1),
-    ...box(-1.5, -5, 1.5, 3, 26, 28, { mat: metal }),
-    ...[-12, 12].flatMap(x => drum(x, -10, 3.5, 5, 16, 'gunship_teal', 0.9)),
-  ];
-}
-
-function magmaSluice(): Mesh {
-  return [
-    ...box(-20, -15, 20, 15, 0, 6, { mat: iron, topScale: 0.95 }),
-    ...[-14, 14].flatMap(x => [
-      ...box(x - 5, -13, x + 5, 13, 6, 22, { mat: metal, topScale: 0.86 }),
-      ...box(x - 4, -10, x + 4, 10, 22, 27, { mat: dark, topScale: 0.82 }),
-    ]),
-    ...box(-9, -11, 9, 11, 6, 10, { mat: dark }),
-    ...[-7, -2, 3, 8].flatMap(y => box(-8.5, y - 1.2, 8.5, y + 1.2, 10, 14, { mat: copper, bias: 1 })),
-    ...box(-18, -5, 18, 5, 21, 26, { mat: copper, topScale: 0.94 }),
-    ...box(-16, -3, 16, 3, 26, 29, { mat: metal }),
-    ...drum(0, 0, 4.5, 29, 34, dark),
-    ...drum(0, 0, 2.5, 34, 36, 'livery_red', 1, 1),
-  ];
-}
-
-function slagKiln(): Mesh {
-  return [
-    ...box(-20, -15, 20, 15, 0, 5, { mat: dark, topScale: 0.96 }),
-    ...box(-16, -11, 10, 11, 5, 14, { mat: iron, topScale: 0.94 }),
-    ...box(-15, -8, 9, 8, 14, 21, { mat: copper, topScale: 0.88 }),
-    ...[-11, -3, 5].flatMap(x => box(x - 1.4, -11.5, x + 1.4, 11.5, 5, 22, { mat: metal })),
-    ...box(-7, 9, 3, 16, 5, 11, { mat: metal }),
-    ...box(-5, 10, 1, 15, 11, 12.5, { mat: 'livery_red', bias: 1 }),
-    ...drum(13, -7, 5.2, 5, 35, iron, 0.78),
-    ...drum(13, -7, 4.6, 35, 38, copper),
-    ...drum(13, 6, 4.8, 5, 29, iron, 0.8),
-    ...drum(13, 6, 4.2, 29, 32, metal),
-  ];
-}
-
-const trackLFallbacks: Landmark[] = [
-  {
-    type: 'seismic_tower',
-    shadow: 11,
-    mesh: seismicTower(),
-    decals: [{ at: [0, 4, 25], px: [[-1, 0, 'steel', 3], [0, 0, 'steel', 3], [1, 0, 'steel', 3]] }],
-  },
-  { type: 'pipe_manifold', shadow: 6, mesh: pipeManifold() },
-  { type: 'magma_sluice', shadow: 8, mesh: magmaSluice() },
-  { type: 'slag_kiln', shadow: 9, mesh: slagKiln() },
+// PixelLab v2 (Wave 2 lane W2C) set-pieces: committed cleaned 1x bodies in `pl_sources/pl_<type>.png`, curated by
+// tools/artgen/pixellab_w2c_s7_s10_landmarks.mjs. They replace the 4 procedural Track L structures (same ids) and add
+// 3 volcanic set-pieces. Shadow length follows the set-piece height tier.
+const S7_PL_SPECS: readonly { type: string; shadow: number }[] = [
+  { type: 'seismic_tower', shadow: 9 },
+  { type: 'pipe_manifold', shadow: 6 },
+  { type: 'magma_sluice', shadow: 7 },
+  { type: 'slag_kiln', shadow: 8 },
+  { type: 'obsidian_pylon', shadow: 9 },
+  { type: 'ash_collector', shadow: 7 },
+  { type: 'magma_turbine', shadow: 7 },
 ];
 
 function buildS7Landmarks({ checkOnly = false } = {}) {
   const nb3ByType = new Map(S7_NB3_SPECS.map((s) => [s.type, s]));
-  const tlByType = new Map(trackLFallbacks.map((l) => [l.type, l]));
-  // Canonical ordered list of all 10 Core S7 landmarks (6 NB3 volcanic hero set-pieces + 4 Track L structures)
+  const plByType = new Map(S7_PL_SPECS.map((l) => [l.type, l]));
+  // Canonical ordered list of all 13 Core S7 landmarks (6 NB3 volcanic hero set-pieces + 7 PixelLab set-pieces)
   const order = [
     'geothermal_vent',
     'basalt_monolith',
@@ -344,38 +276,28 @@ function buildS7Landmarks({ checkOnly = false } = {}) {
     'slag_kiln',
     'caldera_fissure',
     'slag_crucible',
+    'obsidian_pylon',
+    'ash_collector',
+    'magma_turbine',
   ];
 
   const images = order.map((type) => {
     const nb3 = nb3ByType.get(type);
+    const pl = plByType.get(type);
+    if (!nb3 && !pl) throw new Error(`No source spec for S7 landmark ${type}`);
+    const srcPath = nb3 ? join(S7_NB3_DIR, `nb3_${type}.png`) : join(S7_PL_DIR, `pl_${type}.png`);
+    if (!existsSync(srcPath)) throw new Error(`Missing committed S7 landmark source: ${srcPath}`);
+    const body = readPng(srcPath);
     if (nb3) {
-      const srcPath = join(S7_NB3_DIR, `nb3_${type}.png`);
-      if (!existsSync(srcPath)) throw new Error(`Missing committed NB3 S7 landmark: ${srcPath}`);
-      const body = readPng(srcPath);
       const bodyAudit = auditAsset(body);
       if (bodyAudit.orphans > 0) throw new Error(`${type}: body orphans=${bodyAudit.orphans}`);
-      const img = recastSilhouetteShadow(body, nb3.shadow);
-      const colors = validateLandmarkBody(type, img);
-      return { ...img, type, colors };
     }
-    const lm = tlByType.get(type)!;
-    const f = render(lm.mesh, {
-      w: lm.canvas?.w ?? 76,
-      h: lm.canvas?.h ?? 84,
-      ax: lm.canvas?.ax ?? 38,
-      ay: lm.canvas?.ay ?? 50,
-      castShadow: true,
-      oblique: 0.42,
-      contrast: 'punchy',
-      maxColours: 15,
-      shadowReach: 180,
-    }, lm.decals);
-    const img = recastSilhouetteShadow({ width: f.w, height: f.h, data: f.rgba }, lm.shadow);
+    const img = recastSilhouetteShadow(body, nb3 ? nb3.shadow : pl!.shadow);
     const colors = validateLandmarkBody(type, img);
     return { ...img, type, colors };
   });
 
-  packAndWriteLandmarks(7, S7_LM_DIR, images, 'tools/spritegen/buildCoreS7Landmarks.ts v3 (NB3 + Track L)', { checkOnly });
+  packAndWriteLandmarks(7, S7_LM_DIR, images, 'tools/spritegen/buildCoreS7Landmarks.ts v4 (NB3 + PixelLab W2C)', { checkOnly });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

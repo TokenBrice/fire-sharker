@@ -407,7 +407,8 @@ export function define({ P, root }) {
     {
       id: 'reactor_breach', rows: 16, loop: false, sample: flight, southSeam: flight, northSeam: flight, landmarks: null,
     },
-    body('inner_reactor_trench', ['aegis_pylon', 'reactor_skylight', 'thruster_cowling', 'aegis_pylon', 'reactor_skylight'], 56, 214),
+    // W2C: the trench's repeat bays carry the PixelLab reactor-trench set-pieces (coolant_conduit, telemetry_spire)
+    body('inner_reactor_trench', ['aegis_pylon', 'coolant_conduit', 'thruster_cowling', 'telemetry_spire', 'reactor_skylight'], 56, 214),
   ];
   const segments = [null, null, 'flight_line', 'aft_catapult_bay', 'golden_bridge', 'inner_reactor_trench', null, null].map(body => ({
     filler: 'sunrise', fillerMode: 'world',
