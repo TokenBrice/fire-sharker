@@ -63,6 +63,24 @@ The test pins every socket against the sim definition.
   - alarm beacons once all four turrets are down.
 - **Glows (additive):** `v8b_s1_glow_red|amber|lamp|core|head`. The core glows amber while any turret stands.
 
+## W2A Boss Rig v2 parts (`pl_sources/`, `v8S1Overlay`)
+
+Native 1× PixelLab (`/generate-image-v2`) sprites, curated by `tools/artgen/pixellab_w2a_boss_s1_s3.mjs`
+(lane W2A). The committed 1× sources live in `pl_sources/<id>.png`: binary alpha, snapped to this pack's existing
+machine palette, at most 16 colours, selective SE outline and zero orphans. The builder loads them deterministically
+(`PL_PARTS`), and `apply_nb3_boss.mjs` then re-composites the untouched `nb3_sources/` overlays. Rebuild with
+`node tools/artgen/pixellab_w2a_boss_s1_s3.mjs --build` and verify with `--check`. The overlay draws every part
+unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains on these rig pieces.
+
+| Sprite | Size, anchor | Use |
+|---|---|---|
+| `v8b_s1_plow_brass` | 48×26, (24,11) | FL brass dozer plow (blade faces south), mounted `PLOW_DY` = 14 px below the live rail offset of `turret_fl` so the blade clears the turret barrels; `over`, under the turret; flashes with the part. Replaces the scaled glow / lamp plow emulation. |
+| `v8b_s1_plow_brass_wreck` | 48×26, (24,11) | FL plow wreck at `lastPartOffset` + `PLOW_DY` once the part is down (the turret wreck draws on top). |
+| `v8b_s1_plow_ram` | 40×32, (20,13) | FR spiked steel ram plow (spearhead faces south), same rule with `PLOW_DY` = 30 px below `turret_fr`. |
+| `v8b_s1_plow_ram_wreck` | 40×32, (20,13) | FR ram wreck at `lastPartOffset` + `PLOW_DY`. |
+| `v8b_s1_tender` | 64×44, (32,22) | Body-1 ammo tender hull: art faces east (Angle1024 0), rotated to the body heading at `bodyPose(1)`, `under` with a `shadow` silhouette. Replaces the two 0.6×0.48 `track_*` frames. |
+| `v8b_s1_tender_wreck` | 64×44, (32,22) | The tender (thrown track, burnt deck) once both tender parts (`turret_rl`, `turret_rr`) are down in Phase 2+. |
+
 ## Renderer contract
 
 `BOSS_S1_VISUAL_SPEC` in `src/render/bossVisuals.ts` is `withCoreS1V8(legacy)`. With the flag off, every getter

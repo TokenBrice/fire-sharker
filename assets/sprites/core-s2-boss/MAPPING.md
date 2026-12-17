@@ -48,6 +48,22 @@ missile batteries aa_l/aa_r (±18,-22). The test pins them against both the sim 
 - Water: `oil_0..2`, `debris_0..3` (trailing aft from tier 2, spreading around the wreck).
 - Lamps: `lamp_red_on|white_on|green_on|off`; glows (additive) `glow_red|amber|lamp|core`.
 
+## W2A Boss Rig v2 parts (`pl_sources/`, `v8CoreS2Overlay`)
+
+Native 1× PixelLab (`/generate-image-v2`) sprites, curated by `tools/artgen/pixellab_w2a_boss_s1_s3.mjs`
+(lane W2A). The committed 1× sources live in `pl_sources/<id>.png`: binary alpha, snapped to this pack's existing
+machine palette, at most 16 colours, selective SE outline and zero orphans. The builder loads them deterministically
+(`PL_PARTS`), and `apply_nb3_boss.mjs` then re-composites the untouched `nb3_sources/` overlays. Rebuild with
+`node tools/artgen/pixellab_w2a_boss_s1_s3.mjs --build` and verify with `--check`. The overlay draws every part
+unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains on these rig pieces.
+
+| Sprite | Size, anchor | Use |
+|---|---|---|
+| `v8b_cs2_stern` | 104×56, (52,36) | Detached burning stern pontoon at `bodyPose(1)` (Phase 3), `under` + `shadow`, rotated to the body angle; transom north, torn bulkhead south like the flagship's own frame; flashes with the live catapult. Replaces the 0.48×0.44 shrunken `wreck` hull and the 0.9×0.72 `turret_wreck_0`. |
+| `v8b_cs2_stern_wreck` | 104×56, (52,36) | The pontoon once every stern hardpoint (`turret_rl/rr`, `aa_l/r`) is down. |
+| `v8b_cs2_bulkhead` | 88×24, (44,12) | Sheared bulkhead cap over the split seam at keel (0,−40) while the stern is detached, `over`, rotating with the keel pose, with seam sparks. |
+| `v8b_cs2_bow_doors` | 36×16, (18,8) | Bow torpedo-door assembly on the transom deck at keel (0,52), `over`, while she lives; its twin red lamps blink through Phase 1 (`P1_BOW_TORPEDOES`). |
+
 ## Wiring
 
 `src/render/bossVisuals.ts` wraps the legacy `BOSS_S2_VISUAL_SPEC` literal in `withCoreS2V8(...)` (marked `k2`). Every

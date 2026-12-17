@@ -44,6 +44,9 @@ export const V8_CS2_SECONDARIES: readonly (readonly [number, number, -1 | 1])[] 
 const PONTOON_BOW_Y = -42;
 const PONTOON_X = 77;
 const STERN_Y = 50;
+/** W2A Boss Rig v2: sheared bulkhead cap over the split seam (keel frame) and the bow torpedo-door assembly. */
+const SEAM_CAP: readonly [number, number] = [0, -40];
+const BOW_DOORS: readonly [number, number] = [0, 52];
 const TURRETS: readonly (readonly [string, number, number])[] = [
   ['boss_s2_dreadnought_turret_fl', -36, 18], ['boss_s2_dreadnought_turret_fr', 36, 18],
   ['boss_s2_dreadnought_turret_rl', -38, -16], ['boss_s2_dreadnought_turret_rr', 38, -16],
@@ -53,6 +56,10 @@ export const V8_CS2_BATTERIES: readonly (readonly [string, number, number])[] = 
 ];
 /** Missile hatch cycle (ticks): closed, cracking open, open (noses up), closing. Offset per battery. */
 export const V8_CS2_DOOR_CYCLE = 240;
+/** Hardpoints riding the stern body (body 1): the pontoon shows its wreck once none of them lives. */
+const V8_CS2_STERN_PARTS: readonly string[] = [
+  'boss_s2_dreadnought_turret_rl', 'boss_s2_dreadnought_turret_rr', 'boss_s2_dreadnought_aa_l', 'boss_s2_dreadnought_aa_r',
+];
 
 // ── Spec data ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -255,54 +262,41 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
       : s.partAlive(V8_CS2_BATTERIES[1]![0])
         ? V8_CS2_BATTERIES[1]![0]
         : undefined;
+    // W2A Boss Rig v2: bespoke native-1× stern pontoon (transom north, torn bulkhead south, like the flagship's own
+    // frame) that sinks to its wreck once every stern hardpoint is down.
+    const sternWrecked = !V8_CS2_STERN_PARTS.some((id) => s.partAlive(id));
+    const sternId = sternWrecked ? 'stern_wreck' : 'stern';
     // Water shadow for the detached burning stern pontoon
     pushSprite(
       out,
-      'wreck',
+      sternId,
       b1x + Math.round(V8_CS2_HULL_SHADOW[0] * 0.65),
       b1y + Math.round(V8_CS2_HULL_SHADOW[1] * 0.65),
       'shadow',
-      {
-        alpha: 0.85,
-        rotation: b1Rot,
-        scaleX: 0.48,
-        scaleY: 0.44,
-      },
+      { alpha: 0.85, rotation: b1Rot },
     );
     // Oil slick & foaming turquoise wake under the detached stern assembly
     pushSprite(out, 'oil_1', b1x, b1y + 10, 'under', {
       alpha: 0.56,
       rotation: b1Rot,
     });
-    const sternWakes: readonly (readonly [number, number, number])[] = [
-      [0, -34, 1.05],
-      [-38, 6, 0.95],
-      [38, 6, 0.95],
+    const sternWakes: readonly (readonly [number, number])[] = [
+      [0, -38],
+      [-50, 4],
+      [50, 4],
     ];
     for (let i = 0; i < sternWakes.length; i++) {
-      const [wx, wy, sc] = sternWakes[i]!;
+      const [wx, wy] = sternWakes[i]!;
       pushSprite(out, `splash_${mod(spFrame + i, 4)}`, b1x + b1rx(wx, wy), b1y + b1ry(wx, wy), 'under', {
         alpha: 0.72,
         rotation: b1Rot,
-        scaleX: sc,
-        scaleY: sc,
         tint: FOAM_TURQUOISE_TINT,
       });
     }
     // Armored stern pontoon raft & sheared bulkhead deck sitting cleanly beneath the detached catapults
-    pushSprite(out, 'wreck', b1x, b1y, 'under', {
-      alpha: 0.96,
+    pushSprite(out, sternId, b1x, b1y, 'under', {
       rotation: b1Rot,
-      scaleX: 0.48,
-      scaleY: 0.44,
-      tint: 0xdce4ee,
       ...(sternFlashPart ? { flashPartId: sternFlashPart } : {}),
-    });
-    pushSprite(out, 'turret_wreck_0', b1x + b1rx(0, 12), b1y + b1ry(0, 12), 'under', {
-      alpha: 0.92,
-      rotation: b1Rot,
-      scaleX: 0.9,
-      scaleY: 0.72,
     });
     // Hull fires, rising soot/smoke & sheared-seam sparks on the detached stern
     fire(out, b1x + b1rx(-14, 6), b1y + b1ry(-14, 6), t, 141, true, 'over');
@@ -321,6 +315,27 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
       );
     }
     lamp(out, 'red', b1x + b1rx(0, 14), b1y + b1ry(0, 14), (t % 16) < 8, 1.3);
+    // Sheared bulkhead cap welded over the split seam the stern tore away from (rides the keel pose)
+    pushSprite(out, 'bulkhead', rx(SEAM_CAP[0], SEAM_CAP[1]), ry(SEAM_CAP[0], SEAM_CAP[1]), 'over', optRot);
+    if (h01(Math.floor(t / 5) * 5 + 3) < 0.6) {
+      const sx = (h01(Math.floor(t / 5) * 13) - 0.5) * 64;
+      pushSprite(out, `spark_${mod(Math.floor(t / 5), 3)}`, rx(sx, SEAM_CAP[1] - 4), ry(sx, SEAM_CAP[1] - 4), 'top', {
+        alpha: 0.82,
+        tint: BROADSIDE_MUZZLE_TINT,
+      });
+    }
+  }
+
+  // ── Bow torpedo-door assembly on the transom deck: the P1 bow tubes' twin warning lamps blink while she runs
+  //    bow-on (the torpedo-volley phase), then the doors stay dogged down.
+  if (!dead) {
+    const [bdx, bdy] = BOW_DOORS;
+    pushSprite(out, 'bow_doors', rx(bdx, bdy), ry(bdx, bdy), 'over', optRot);
+    if (s.phaseIndex === 0) {
+      const on = (t % 20) < 10;
+      lamp(out, 'red', rx(bdx - 14, bdy), ry(bdx - 14, bdy), on, 0.9);
+      lamp(out, 'red', rx(bdx + 14, bdy), ry(bdx + 14, bdy), !on, 0.9);
+    }
   }
 
   // ── Water: wash while she holds station (rotates cleanly with keel on broadside turns), turquoise turning foam,

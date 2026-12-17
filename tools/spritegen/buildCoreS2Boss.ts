@@ -7,10 +7,10 @@
 // Deterministic: no randomness beyond a fixed integer hash.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, writePng } from '../gfx/png.mjs';
+import { decodePng, encodePng, writePng } from '../gfx/png.mjs';
 import { render, silhouette, type Frame } from './render.ts';
 import { blit, cloneImg, col, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 
@@ -36,6 +36,39 @@ import { seaImage, type SeaKind } from './units/bossS2/sea.ts';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s2-boss');
 const GENERATOR = 'tools/spritegen v1 (core-s2-boss, k2 sea fortress)';
+
+/** A curated native-1× PixelLab part (W2A): frame size, anchor and pack tags (prefixed with `boss`, `boss_s{N}`). */
+export interface PlPart {
+  readonly id: string;
+  readonly w: number;
+  readonly h: number;
+  readonly ax: number;
+  readonly ay: number;
+  readonly tags: readonly string[];
+  readonly silhouette: boolean;
+}
+/**
+ * Boss Rig v2 parts (render-only, `v8CoreS2Overlay`): the detached burning stern pontoon (body 1, phase 3) and its sunk
+ * wreck (transom north, torn bulkhead south, unrotated art = the sim's north-facing stern), the sheared bulkhead cap
+ * over the split seam, and the bow torpedo-door assembly on the south transom.
+ */
+export const PL_PARTS: readonly PlPart[] = [
+  { id: 'v8b_cs2_stern', w: 104, h: 56, ax: 52, ay: 36, tags: ['pontoon'], silhouette: true },
+  { id: 'v8b_cs2_stern_wreck', w: 104, h: 56, ax: 52, ay: 36, tags: ['wreck'], silhouette: true },
+  { id: 'v8b_cs2_bulkhead', w: 88, h: 24, ax: 44, ay: 12, tags: ['bulkhead'], silhouette: false },
+  { id: 'v8b_cs2_bow_doors', w: 36, h: 16, ax: 18, ay: 8, tags: ['doors'], silhouette: false },
+];
+
+/** Loads a committed `pl_sources/<id>.png` (binary alpha, pack palette) as a frame of the declared size. */
+function plFrame(p: PlPart): Frame {
+  const img = decodePng(readFileSync(resolve(OUT_DIR, 'pl_sources', `${p.id}.png`)));
+  if (img.width !== p.w || img.height !== p.h) throw new Error(`${p.id}: pl_sources ${img.width}x${img.height} != ${p.w}x${p.h}`);
+  const n = p.w * p.h;
+  const rgba = new Uint8Array(img.data);
+  const mat = new Int16Array(n);
+  for (let i = 0; i < n; i++) mat[i] = rgba[i * 4 + 3] ? 0 : -1;
+  return { w: p.w, h: p.h, rgba, mat, tone: new Int8Array(n) };
+}
 
 export interface BuildItem {
   readonly id: string;
@@ -103,6 +136,9 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   finishWreck(wreck, WRECK_SPEC.ax, WRECK_SPEC.ay);
   cleanOrphans(wreck);
   push('wreck', wreck, WRECK_SPEC.ax, WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_s2_hulk_split' });
+
+  // W2A Boss Rig v2 parts (curated PixelLab sources, native 1×).
+  for (const p of PL_PARTS) push(p.id.slice(PFX.length), plFrame(p), p.ax, p.ay, [...p.tags], { silhouette: p.silhouette });
 
   for (const [id, f, ax, ay] of fxFrames()) push(id, f, ax, ay, ['fx'], { silhouette: false });
   const turretSets = ['fl', 'fr', 'rl', 'rr'].map((s) => ({ base: `${PFX}turret`, count: 9 as const, replaces: `boss_s2_turret_${s}` }));

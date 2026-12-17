@@ -57,5 +57,25 @@ Sim sockets (read-only, `src/content/bosses.ts`): core (0,0) r20 · turrets fl (
 | `v8b_cs3_smoke_*`, `_soot_*`, `_bigsmoke_*`, `_bigsoot_*`, `_fire_*`, `_bigfire_*`, `_steam_*`, `_spark_*` | stack smoke, damage fires by tier, cylinder steam (phase 2+), rail sparks while the engine changes track |
 | `v8b_cs3_slagpool` | the molten pool the wreck lies in |
 
+## W2A Boss Rig v2 parts (`pl_sources/`, `v8CoreS3Overlay`)
+
+Native 1× PixelLab (`/generate-image-v2`) sprites, curated by `tools/artgen/pixellab_w2a_boss_s1_s3.mjs`
+(lane W2A). The committed 1× sources live in `pl_sources/<id>.png`: binary alpha, snapped to this pack's existing
+machine palette, at most 16 colours, selective SE outline and zero orphans. The builder loads them deterministically
+(`PL_PARTS`), and `apply_nb3_boss.mjs` then re-composites the untouched `nb3_sources/` overlays. Rebuild with
+`node tools/artgen/pixellab_w2a_boss_s1_s3.mjs --build` and verify with `--check`. The overlay draws every part
+unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains on these rig pieces.
+
+| Sprite | Size, anchor | Use |
+|---|---|---|
+| `v8b_cs3_car_slag` | 46×26, (23,13) | Slag mortar wagon (`turret_fr`) railcar hull under its turret at the live car offset, `under` + `shadow`. Art runs east-west and turns with the rail, folded into (−90°, 90°] so the NW key light holds. |
+| `v8b_cs3_car_slag_wreck` | 46×26, (23,13) | Burst slag tanker at `lastPartOffset` (lying square to the track). |
+| `v8b_cs3_car_rail` | 46×26, (23,13) | Railgun car (`turret_rl`) flatcar hull; the lead flak prow (`turret_fl`) rides the same armoured flatcar. |
+| `v8b_cs3_car_rail_wreck` | 46×26, (23,13) | Flatcar wreck (railgun car and lead prow). |
+| `v8b_cs3_car_crane` | 46×26, (23,13) | Caboose junction coupler (`turret_rr`, the interceptor launcher) drone crane car hull. |
+| `v8b_cs3_car_crane_wreck` | 46×26, (23,13) | Crane car wreck. |
+| `v8b_cs3_coupler` | 24×16, (12,8) | Live armoured knuckle coupler on the drawbar just past the car's buffer beam, turned to the link (replaces the 0.72×0.55 `glow_vent` spark-rail nodes; the embers stay). |
+| `v8b_cs3_coupler_snapped` | 24×16, (12,8) | Snapped drawbar on an uncoupled runaway car (toward its lost anchor) and beside every car wreck. |
+
 Flag off (`?v8art=1` absent), the spec's art fields resolve to the legacy values. Boss pixels are then byte-identical:
 the k3 captures `full` and `full-b` match the pre-change set exactly.
