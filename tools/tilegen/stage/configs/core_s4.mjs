@@ -1155,14 +1155,19 @@ export function define({ P }) {
         dune_wreck: { on: [SAND, BASALT, REG] },
         supply_dump: { on: [SAND, BASALT] },
         oasis_palms: { on: [SAND, GRASS] },
+        caravan_arch: { on: [SAND, BASALT, REG] },
+        cliff_shrine: { on: [SAND, BASALT, REG] },
+        drill_rig: { on: [SAND, BASALT, REG] },
+        aqueduct_span: { on: [SAND, BASALT, REG] },
+        sandstone_cistern: { on: [SAND, GRASS, BASALT] },
       },
       xScore: (cx, type, w0) => {
         if (Math.abs(cx - 68) < 22 || Math.abs(cx - 202) < 22) return 9999;
-        if (type === 'oasis_palms' || type === 'oasis_well') {
+        if (type === 'oasis_palms' || type === 'oasis_well' || type === 'sandstone_cistern') {
           const target = Math.floor(w0 / 220) % 2 ? 162 : 108;
           return 0.2 * Math.abs(cx - target);
         }
-        const target = Math.floor(w0 / 220) % 2 ? 156 : 114;
+        const target = Math.floor(w0 / 180) % 2 ? 156 : 114;
         return 0.15 * Math.abs(cx - target);
       },
     },
@@ -1178,8 +1183,9 @@ export function define({ P }) {
           sample: makeDrySampler(),
           checkPoints: dryCheckPoints(48, false),
           landmarks: {
-            window: 210,
-            start: 32,
+            window: 180,
+            start: 24,
+            clear: [12, 16],
             spawns: convoyExclusions(48, [
               ...DRY_BUTTES.flatMap((b) => [
                 { id: 'butte', x: b.cx, y: b.wy },
@@ -1192,11 +1198,10 @@ export function define({ P }) {
               ...Array.from({ length: 7 }, (_, k) => ({ id: 'ridge', x: 38 + k * 32, y: 565 })),
             ]),
             rules: {
-              ruined_columns: { on: [SAND, BASALT, REG] },
+              caravan_arch: { on: [SAND, BASALT, REG] },
+              drill_rig: { on: [SAND, BASALT, REG] },
+              aqueduct_span: { on: [SAND, BASALT, REG] },
               caravan_camp: { on: [SAND, BASALT] },
-              watchtower: { on: [SAND, BASALT, REG] },
-              dune_wreck: { on: [SAND, BASALT, REG] },
-              supply_dump: { on: [SAND, BASALT] },
             },
           },
         },
@@ -1231,12 +1236,12 @@ export function define({ P }) {
             rules: {
               oasis_palms: { on: [SAND, GRASS, BASALT] },
               oasis_well: { on: [SAND, GRASS, BASALT] },
-              caravan_camp: { on: [SAND, GRASS, BASALT] },
-              ruined_columns: { on: [SAND, BASALT, REG] },
+              sandstone_cistern: { on: [SAND, GRASS, BASALT] },
+              cliff_shrine: { on: [SAND, BASALT, REG] },
             },
             xScore: (cx, type, w0) => {
               if (Math.abs(cx - 68) < 18 || Math.abs(cx - 202) < 18) return 9999;
-              if (type === 'oasis_palms' || type === 'oasis_well') {
+              if (type === 'oasis_palms' || type === 'oasis_well' || type === 'sandstone_cistern') {
                 const target = Math.floor(w0 / 190) % 2 ? 168 : 104;
                 return 0.2 * Math.abs(cx - target);
               }
@@ -1265,8 +1270,8 @@ export function define({ P }) {
           sample: makeBastionSampler(),
           checkPoints: dryCheckPoints(48, true),
           landmarks: {
-            window: 240,
-            start: 36,
+            window: 180,
+            start: 28,
             clear: [4, 14],
             spawns: [
               ...Array.from({ length: 24 }, (_, k) => [
@@ -1283,8 +1288,8 @@ export function define({ P }) {
               ruined_columns: { on: [SAND, BASALT, REG] },
             },
             xScore: (cx, _type, w0) => {
-              if (cx < 44 || cx > 232 || (cx > 56 && cx < 216)) return 9999;
-              const target = Math.floor(w0 / 240) % 2 ? 226 : 48;
+              if (cx < 18 || cx > 252 || (cx > 56 && cx < 216)) return 9999;
+              const target = w0 < 380 ? 234 : 32;
               return 0.1 * Math.abs(cx - target);
             },
           },

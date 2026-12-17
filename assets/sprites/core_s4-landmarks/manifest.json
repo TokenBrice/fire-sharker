@@ -1,9 +1,9 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/core_s4_landmarks.mjs + wave_d2_core_landmarks.mjs (Wave D2 lookalike sweep & 45° SE depth shadows)",
+ "generator": "tools/artgen/pixellab_w1b_core_s3_s4.mjs (deterministic from committed sources/)",
  "image": "landmarks.png",
- "imageSha256": "ccadd4c1247b414b586a69ed42719b9c7b3d35a3e031873b6396f9102c9e74fb",
- "note": "Decorative Core Sector 4 (Scorched Dune Bastion) PixelLab set-pieces, top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs4_<type>.",
+ "imageSha256": "0b7b5d2637847088b220926e4b46ad5ee6f70778e4881c06ad06ad0ac05a768d",
+ "note": "Decorative Core Sector 4 (Scorched Dune Bastion) PixelLab set-pieces (12 landmarks), top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs4_<type>.",
  "sprites": [
   {
    "id": "v8p_lm_cs4_ruined_columns",
@@ -89,8 +89,8 @@
    "id": "v8p_lm_cs4_dune_wreck",
    "x": 179,
    "y": 2,
-   "w": 39,
-   "h": 37,
+   "w": 50,
+   "h": 51,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -102,12 +102,12 @@
     "core_s4",
     "dune_wreck"
    ],
-   "rawSource": "coded:tools/artgen/stages/wave_d2_core_landmarks.mjs (D2 half-buried grey wreck)",
-   "colors": 12
+   "rawSource": "w1b_cs4_dune_wreck/raw_1.png",
+   "colors": 6
   },
   {
    "id": "v8p_lm_cs4_supply_dump",
-   "x": 220,
+   "x": 231,
    "y": 2,
    "w": 34,
    "h": 34,
@@ -127,8 +127,8 @@
   },
   {
    "id": "v8p_lm_cs4_oasis_palms",
-   "x": 2,
-   "y": 51,
+   "x": 267,
+   "y": 2,
    "w": 41,
    "h": 40,
    "anchorX": 0,
@@ -144,6 +144,106 @@
    ],
    "rawSource": "cs4_lm_oasis_palms/raw_1.png",
    "colors": 8
+  },
+  {
+   "id": "v8p_lm_cs4_caravan_arch",
+   "x": 2,
+   "y": 55,
+   "w": 47,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "caravan_arch"
+   ],
+   "rawSource": "w1b_cs4_caravan_arch_v2/raw_16.png",
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs4_cliff_shrine",
+   "x": 51,
+   "y": 55,
+   "w": 37,
+   "h": 53,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "cliff_shrine"
+   ],
+   "rawSource": "w1b_cs4_cliff_shrine/raw_5.png",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs4_drill_rig",
+   "x": 90,
+   "y": 55,
+   "w": 53,
+   "h": 61,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "drill_rig"
+   ],
+   "rawSource": "w1b_cs4_drill_rig/raw_5.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs4_aqueduct_span",
+   "x": 145,
+   "y": 55,
+   "w": 51,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "aqueduct_span"
+   ],
+   "rawSource": "w1b_cs4_aqueduct_span_v2/raw_15.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_cs4_sandstone_cistern",
+   "x": 198,
+   "y": 55,
+   "w": 46,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "sandstone_cistern"
+   ],
+   "rawSource": "w1b_cs4_sandstone_cistern/raw_6.png",
+   "colors": 12
   }
  ]
 }
