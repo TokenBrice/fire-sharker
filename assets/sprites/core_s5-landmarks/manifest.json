@@ -1,16 +1,16 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/core_s5.mjs + wave_d2_core_landmarks.mjs (Wave D2 polar civilian rebuild & 45° SE depth shadows)",
+ "generator": "tools/artgen/pixellab_w1c_s5_sea_c6.mjs (PixelLab v2 + clean.mjs + landmarkShadow.mjs)",
  "image": "landmarks.png",
- "imageSha256": "b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31",
- "note": "Core Sector 5 (Frozen Sea) decorative landmarks: tabular & spire icebergs, frozen trawler wreck, ice-base structures (placed strictly on fortified segments). Unified hard cast shadow baked (#0b0d1a, alpha 150).",
+ "imageSha256": "007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7",
+ "note": "Core Sector 5 (Frozen Sea) decorative landmarks: tabular & spire icebergs, glacial arch, ridge spires, frozen wrecks/trawler, and civilian polar-expedition stations. Unified hard cast shadow baked (#0b0d1a, alpha 150).",
  "sprites": [
   {
    "id": "v8p_lm_cs5_beacon_mast",
    "x": 2,
    "y": 2,
-   "w": 30,
-   "h": 35,
+   "w": 46,
+   "h": 55,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -22,14 +22,14 @@
     "core_s5",
     "beacon_mast"
    ],
-   "colors": 13
+   "colors": 10
   },
   {
    "id": "v8p_lm_cs5_weather_station",
-   "x": 34,
+   "x": 50,
    "y": 2,
-   "w": 35,
-   "h": 33,
+   "w": 47,
+   "h": 55,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -41,14 +41,14 @@
     "core_s5",
     "weather_station"
    ],
-   "colors": 14
+   "colors": 11
   },
   {
    "id": "v8p_lm_cs5_buried_ruin",
-   "x": 71,
+   "x": 99,
    "y": 2,
-   "w": 39,
-   "h": 39,
+   "w": 41,
+   "h": 46,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -60,11 +60,11 @@
     "core_s5",
     "buried_ruin"
    ],
-   "colors": 8
+   "colors": 9
   },
   {
    "id": "v8p_lm_cs5_ice_wreck",
-   "x": 112,
+   "x": 142,
    "y": 2,
    "w": 37,
    "h": 48,
@@ -83,10 +83,10 @@
   },
   {
    "id": "v8p_lm_cs5_supply_sledge",
-   "x": 151,
+   "x": 181,
    "y": 2,
-   "w": 39,
-   "h": 36,
+   "w": 30,
+   "h": 62,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -98,14 +98,14 @@
     "core_s5",
     "supply_sledge"
    ],
-   "colors": 10
+   "colors": 9
   },
   {
    "id": "v8p_lm_cs5_radar_hut",
-   "x": 192,
+   "x": 213,
    "y": 2,
-   "w": 33,
-   "h": 30,
+   "w": 48,
+   "h": 54,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -117,11 +117,11 @@
     "core_s5",
     "radar_hut"
    ],
-   "colors": 16
+   "colors": 11
   },
   {
    "id": "v8p_lm_cs5_iceberg_tabular",
-   "x": 227,
+   "x": 263,
    "y": 2,
    "w": 47,
    "h": 44,
@@ -140,8 +140,8 @@
   },
   {
    "id": "v8p_lm_cs5_iceberg_spire",
-   "x": 2,
-   "y": 52,
+   "x": 312,
+   "y": 2,
    "w": 30,
    "h": 32,
    "anchorX": 0,
@@ -156,6 +156,101 @@
     "iceberg_spire"
    ],
    "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs5_ice_trawler",
+   "x": 2,
+   "y": 66,
+   "w": 41,
+   "h": 52,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "ice_trawler"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs5_dome_station",
+   "x": 45,
+   "y": 66,
+   "w": 49,
+   "h": 64,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "dome_station"
+   ],
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_cs5_glacial_arch",
+   "x": 96,
+   "y": 66,
+   "w": 52,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "glacial_arch"
+   ],
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs5_snowcat_shed",
+   "x": 150,
+   "y": 66,
+   "w": 51,
+   "h": 63,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "snowcat_shed"
+   ],
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_cs5_ridge_spire",
+   "x": 203,
+   "y": 66,
+   "w": 49,
+   "h": 62,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "ridge_spire"
+   ],
+   "colors": 11
   }
  ]
 }
