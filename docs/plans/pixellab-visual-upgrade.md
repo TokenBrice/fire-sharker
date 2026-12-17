@@ -1,0 +1,76 @@
+# PixelLab Visual Upgrade Plan — Waves 1–3
+
+- **Base SHA:** `bbd0a5017db08ba7347576da0fc5cd9f5ceb47d8` (`main`)
+- **Date:** 2026-12-17
+- **Starting PixelLab Balance:** `3,863.9 / 10,011` subscription generations (`Tier 3: Pixel Architect`, resets **Jan 9**); `$10.00` USD credit (**must remain untouched at `$10.00`**).
+- **Usable Budget:** `3,810` generations (`53.9`-gen floor, enforcing `MIN_LEFT = 50` and `usage.type === 'generations'` on every API call).
+- **Locked Decisions Preserved:** `D-001`, `D-002`, `D-037`, `D-038`, `D-039`, `D-040`, `D-041`, `D-044`, `D-047`, `D-048`, `D-065`, `D-079`, `D-081`, `D-083`.
+- **Verified API Rates (`tools/artgen/pixellab.mjs`):**
+  - `/generate-image-v2` (Pro, async multi-candidate batch, exact `1×` size, `target_palette`, optional `no_background`): `10` gens/call.
+  - `/create-tileset` (Pro, 16-tile `16×16` Wang corner transition set): `15` gens/call.
+  - `/create-image-pixen` (sync single image): `1` gen/call.
+  - Unpinned endpoints (`/create-8-direction-object`, `/rotate`, `/animate-with-text-v3`, `/inpaint-v3`, `/create-tiles-pro`): benchmarked with a single probe call before scaling.
+
+## Shared Contracts & Art-Bible Rules (All Lanes)
+
+1. **Credentials & Billing Safety:** Never read, print, log, or commit `.env.local`. Import `generateCached`, `getBalance`, `pngFileToApiImage` from `tools/artgen/pixellab.mjs`. Every lane tracks its own `rawDir` (under gitignored `agents/pixellab-upgrade/<lane>/`), asserts its own hard lane cap before every call, checks `bal.subscription.generations >= job.cost + 50`, and throws immediately if any usage record has `type !== 'generations'`.
+2. **Deterministic Two-Mode Scripts:** Every new generator script supports:
+   - `--generate`: runs cached PixelLab API calls into `agents/pixellab-upgrade/<lane>/` (respecting lane budget cap), builds a 2×/4× candidate contact sheet PNG for visual inspection.
+   - default / `--build`: reads ONLY curated, cleaned `1×` committed source PNGs from `assets/.../sources/` (or `assets/tiles/sources/`) and deterministically writes the committed sheet/manifest/tileset/kit without needing the PixelLab API or raw cache.
+   - `--check` (or `node tools/tilegen/stage/build.mjs <stage> --check`): verifies byte-identical deterministic output.
+3. **Mandatory Visual Inspection:** Every lane inspects candidate contact sheets and final built sheets/stage previews with `read_file` before finalizing selections (never blindly pick `raw_0.png`).
+4. **Landmark & Sprite Contracts:**
+   - Schema `v1`, `pixelScale: 1`, `silhouette: false`, `anchorX: 0`, `anchorY: 0`, `layer: 'L0_Terrain'` (for landmarks).
+   - `<= 16` opaque unique colors per landmark sprite (`<= 24` for boss parts), zero forbidden magenta (`H ∈ [280°, 340°], S > 0.55, V > 0.55`), zero hazard yellow (`H ∈ [40°, 62°], S > 0.60, V > 0.70`) on decorative landmarks.
+   - Landmark IDs must **never** match `/hangar|bunker|depot|battery/`.
+   - Preserve every existing sprite ID in every modified landmark pack so existing references never break; add new IDs alongside them.
+   - Unified 45° SE hard cast shadow (`#0b0d1a`, alpha `150`) via `tools/artgen/landmarkShadow.mjs` and top-left key-light selective outline via `tools/artgen/clean.mjs` (target dark-edge fraction `0.45–0.75`).
+   - Clean `1×` selected PNGs committed under each pack's `sources/` directory (matching `assets/sprites/core_s10-landmarks/sources/`).
+5. **Terrain Contracts:** `<= 48` authored colors per stage, `<= 10%` checkerboard dither per `16×16` tile, `<= 2 MiB` decoded stage tile RAM, `100%` water/solid agreement, byte-identical `node tools/tilegen/stage/build.mjs <stage> --check`.
+6. **Worktree Dependencies:** If `node_modules` is absent in a worktree, run `pnpm install --frozen-lockfile --offline` first (~0.5 s).
+7. **No Direct Edits to Shared Files by Lanes:** See shared-file matrix below. Run owning tests to confirm **only** pinned SHA-256 hashes (or `packs.json` / `seaLandmarks` if adding new IDs) fail; report exact new SHA-256 hashes and manifest deltas in the handoff.
+
+## Coordinator-Owned Shared Files
+
+The Coordinator exclusively edits/regenerates:
+- `assets/sprites/packs.json` (via `node tools/spritegen/genStagePacks.mjs`)
+- `src/content/enemyHitGeometry.ts` (via `node tools/simsize/enemyHitGeometry.mjs` only if enemy sprite geometry changes)
+- `tests/render/coreStageTiles.test.ts` (pinned SHA-256 hashes)
+- `tests/render/stageTiles.test.ts` (pinned SHA-256 hashes & `seaLandmarks` additions)
+- `tests/render/artBible.test.ts` / `tests/render/coreS*BossArtBible.test.ts` (via `pnpm freeze:art` or manual update after reviewing)
+- `tests/render/v07Baselines.test.ts` / `tests/render/bulletContrast.test.ts` (run only; never loosen gates)
+- `tests/sim/v07Freeze.test.ts` (should remain unchanged — zero sim edits planned)
+- `docs/plans/pixellab-visual-upgrade.md` (integration records)
+- `src/content/registry.ts`, `src/render/renderer.ts` (only if a wave requires wiring)
+
+---
+
+## Wave 1 — Core S1–S5 Landmarks, High-Impact Terrain/Arenas & 16-Dir Probe (`1,300` gens cap)
+
+| Lane | Scope | Hard Cap (gens) | Owned Paths |
+| --- | --- | ---: | --- |
+| **W1A** | `P1-S1` + `P4-S1`: Rebuild 9 + add 3 `core_s1` landmarks (`46–68 px`); `2` Wang sets (`grass↔tarmac_apron`, `grass↔dirt_road`) + `4` `64×64` tarmac/boss-deck plates; rebuild `core_s1` (`boss_deck` & `airbase_runway`) | `280` (`190+90`) | `tools/artgen/pixellab_w1a_core_s1.mjs`, `assets/sprites/core_s1-landmarks/**`, `assets/tiles/core_s1/**`, `assets/tiles/sources/pl_core_s1_*.png`, `assets/maps/core_s1.json`, `tools/tilegen/stage/configs/core_s1.mjs` |
+| **W1B** | `P1-S3` + `P1-S4`: `core_s3` (rebuild 4 Track-L/small + add 6 = 10 generated, `46–64 px`); `core_s4` (keep 6 existing + replace `dune_wreck` + add 5 = 6 generated, preserve `oasis_well` `V <= 0.40`); rebuild both stages | `240` (`160+80`) | `tools/artgen/pixellab_w1b_core_s3_s4.mjs`, `assets/sprites/core_s3-landmarks/**`, `assets/tiles/core_s3/**`, `assets/maps/core_s3.json`, `tools/tilegen/stage/configs/core_s3.mjs`, `assets/sprites/core_s4-landmarks/**`, `assets/tiles/core_s4/**`, `assets/maps/core_s4.json`, `tools/tilegen/stage/configs/core_s4.mjs` |
+| **W1C** | `P1-S5` + `P4-S2/C8/C6`: `core_s5` (replace 5 tiny + add 5 = 10); `core_s2` & `classic_s8` sea set-pieces (**no waves** per L6: 8 varied atolls/sea-stacks/reefs + 4 half-sunken wrecks/flak platforms = 12, break `seg1_atoll` mirror); `classic_s6` 3 `64×64` rock/scree patches (`pl_classic_s6_rock_*.png`, keep `nb3_classic_desert_rock.png` untouched) | `370` (`250+120`) | `tools/artgen/pixellab_w1c_s5_sea_c6.mjs`, `assets/sprites/core_s5-landmarks/**`, `assets/tiles/core_s5/**`, `assets/maps/core_s5.json`, `tools/tilegen/stage/configs/core_s5.mjs`, `assets/sprites/core_s2-landmarks/**`, `assets/tiles/core_s2/**`, `assets/maps/core_s2.json`, `tools/tilegen/stage/configs/core_s2.mjs`, `assets/sprites/classic_s8-landmarks/**`, `assets/tiles/classic_s8/**`, `assets/maps/classic_s8.json`, `tools/tilegen/stage/configs/classic_s8.mjs`, `assets/tiles/sources/pl_classic_s6_rock_*.png`, `assets/tiles/classic_s6/**`, `assets/maps/classic_s6.json`, `tools/tilegen/stage/configs/classic_s6.mjs` |
+| **W1D** | `P4-S7`: `core_s7` Volcanic Caldera terrain + `pressure_vault` boss arena rescue (`4` Wang sets + `6` `64×64` patches + `4` craters + `4` arena plates). **Preserve all exported helpers** (`hardCoast`, `mod`, `textureOf`, `bays`, `chunksForSegments`) imported by `core_s8/s9/s10.mjs`. Preserve S7 lava luminance discipline (`outer-14% avgLum <= 0.16, bright(>0.65) <= 1.5%, hotOrange <= 14%`). | `260` (`200+60`) | `tools/artgen/pixellab_w1d_core_s7.mjs`, `assets/tiles/sources/pl_core_s7_*.png`, `assets/tiles/core_s7/**`, `assets/maps/core_s7.json`, `tools/tilegen/stage/configs/core_s7.mjs` |
+| **W1E** | `P10`: Hard-capped gated R&D probe on `v8s_aegis_ace` (`c-small`) + `v8l_light_tank_hull` (`s2-ground`). Read-only on `assets/`. Measure exact costs of `/create-8-direction-object` and `/rotate`; emit PASS/FAIL verdict. | `150` (hard cap) | `tools/artgen/probe_w1e_16dir.mjs`, `docs/plans/pixellab-p10-probe-verdict.md` |
+
+## Wave 2 — Core S1–S5 Boss Rig v2 Parts & Core S7–S9 Landmarks (`940` gens cap)
+
+Dispatched after Wave 1 merges and passes verification on `main`.
+- **W2A (`360` gens: `180+180`):** Core S1 (`6` parts), S2 (`4` parts), S3 (`8` parts) bespoke Boss Rig v2 parts & wrecks + wire into `buildCoreS{1,2,3}Boss.ts` and `s1Colossus.ts` / `coreS2Fortress.ts` / `s3FoundryEngine.ts`.
+- **W2B (`220` gens: `110+110`):** Core S4 (`5` parts), S5 (`6` parts) bespoke Boss Rig v2 parts & wrecks + wire into `buildCoreS{4,5}Boss.ts` and `s4Leviathan.ts` / `s5CryoCarrier.ts`.
+- **W2C (`360` gens: `240+120`):** Replace `19` Track-L landmarks in Core S7 (`4`), S8 (`8`), S9 (`7`) + `3` extra S7 volcanic + `2` extra S10 trench landmarks (`24` total); rebuild `core_s7..s10` maps/tilesets.
+
+## Wave 3 — Dossiers, Remaining Terrain, Static Decals & UI Icons (`1,430` gens cap + reserve)
+
+Dispatched after Wave 2 merges and passes verification (exact budget adjusted from live balance & `P10` verdict).
+- **W3A (`300` gens: `200+100`):** `P5` — 20 native-`1×` (`56×32`) Boss Recon dossiers wrapped in existing `64×40` frame (including updated S1–S6 Boss Rig v2 silhouettes).
+- **W3B (`340` gens: `250+90`):** `P6` — `classic_s2` (2 Wang + 3 apron), `classic_s6` (4 landmarks + 2 sand patches), `core_s9` (1 Wang + 3 patches + 2 arena stamps), `core_s10` (3 reactor-trench patches), `core_s8` (1 Wang + 2 trench/oil-slick patches).
+- **W3C (`300` gens: `200+100`):** `P7` — Static VFX decals (`8` craters, `6` scorches/oil slicks, `6` cumulus clouds) + inspect/fix `v8_fx_exp_lg_5.png` brightness dip if clean.
+- **W3D (`290` gens: `210+80`):** `P8` — `6` Boss Trophy Boon emblems + `15` Rank-III Capstone icons (`24×24`); wire trophy icons into `DraftPickerOverlay.tsx`.
+- **W3E (`200` gens: `150+50`, or redirected if P10 passes):** `P9` — `15` Rank-II Overhaul icons, or promoted `c-small`/`s2-small` multi-dir upgrade if `P10` passes.
+
+## Integration Record
+
+*(Updated by Coordinator after each wave merges.)*
