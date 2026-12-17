@@ -3,6 +3,7 @@
 // tools/uiart/build_overhaul_icons.mjs and tools/uiart/build_module_icons.mjs.
 import type { DebriefSummarySnapshot } from '@app/hudStore';
 import type { SystemModuleId } from '@content/systemModules';
+import type { TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import { stageWord } from '../format';
 
@@ -132,6 +133,19 @@ export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> =
   sys_tac_salvage_rig: new URL('../../../assets/ui/refit/mod_mini_sys_cap_emergency_bulwark.png', import.meta.url).href,
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_mini_sys_util_ace_telemetry.png', import.meta.url).href,
   sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
+};
+
+/**
+ * 6 Boss Trophy Boon emblems (16x16, `#0b0d1a` rim) for the Refit Bay pane-head trophy chips, drawn at 16 CSS px like the
+ * Module mini icons (1:1 at 1280x720; the bay's own scale applies above that). Built by tools/uiart/build_trophy_icons.mjs.
+ */
+export const REFIT_TROPHY_ICONS: Readonly<Record<TrophyBoonId, string>> = {
+  trophy_iron_grit: new URL('../../../assets/ui/refit/trophy_iron_grit.png', import.meta.url).href,
+  trophy_rail_feast: new URL('../../../assets/ui/refit/trophy_rail_feast.png', import.meta.url).href,
+  trophy_kiln_heart: new URL('../../../assets/ui/refit/trophy_kiln_heart.png', import.meta.url).href,
+  trophy_sky_reef: new URL('../../../assets/ui/refit/trophy_sky_reef.png', import.meta.url).href,
+  trophy_gatekeeper: new URL('../../../assets/ui/refit/trophy_gatekeeper.png', import.meta.url).href,
+  trophy_sovereign: new URL('../../../assets/ui/refit/trophy_sovereign.png', import.meta.url).href,
 };
 
 export type DebriefStampKind = 'victory' | 'full_dismantle' | 'no_hit' | 'threat';
