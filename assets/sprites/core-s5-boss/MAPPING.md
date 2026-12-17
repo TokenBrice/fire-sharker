@@ -49,7 +49,7 @@ Sector 5 has a central crevasse at x 112..158. The tracks sit at x ±87, so they
 | boss_s5_hull | v8b_s5_hull | 224×180 |
 | boss_s5_hull_scar_1..3 | v8b_s5_dmg_1..3 (full-size changed-pixel overlays) | 224×180 |
 | boss_s5_treads_0..3 | v8b_s5_track_l_0..3 (v8b_s5_track_r_* drawn by the overlay) | 29×130 |
-| boss_s5_turret_fl / _fr | dirSet v8b_s5_gun_d00..d15 (d08 = south) | 52×52 |
+| boss_s5_turret_fl / _fr | dirSet v8b_s5_gun_d00..d15 (d08 = south); with the flag on these parts are frost mirrors (see below) | 52×52 |
 | boss_s5_turret_rl / _rr | dirSet v8b_s5_mortar_d00..d15 | 40×40 |
 | boss_s5_turret_wreck / _1 | v8b_s5_turret_wreck_0 / _1 | 34×34 |
 | boss_s5_pylon_l / _r | v8b_s5_pylon_l / _r | 28×40 |
@@ -69,5 +69,28 @@ These are drawn by `v8S5Overlay`, are render-only and are never read by the sim:
 - `fire/bigfire_0..3`, `smoke/soot/bigsoot_0..5`, `burst_0..5`, `spark_0..2`;
 - `crack_0..3`, `icehole`, `sink_0..3`;
 - `glow_core/pylon/amber/red/lamp`, `lamp_red/white/amber/off`.
+
+## Boss Rig v2 parts (PixelLab W2B, `pl_sources/`)
+
+Six native-1× sprites replace two stand-ins: the three orbiting frost mirrors had been drawn as cannons and cyan-tinted
+shutter leaves at `scaleX 0.68`, and the Cryo-Pump had reused `pylon_l`. They come from PixelLab `generate-image-v2`
+(style image: the NB3 hull; damaged and active frames also use the curated intact sprite as a reference image). They are
+cleaned and committed as `pl_sources/<id>.png` by `node tools/artgen/pixellab_w2b_boss_s4_s5.mjs` (`--generate` is
+online and costs credits; `--curate`, `--build` and `--check` are offline and deterministic). The builder packs them on
+their own shelf below the existing sprites, so no existing rectangle moves, and `apply_nb3_boss.mjs` still restores
+every `nb3_sources/` sprite exactly. They use no `glass` colour.
+
+| Sprite | Size | Anchor | Drawn |
+|---|---|---|---|
+| `v8b_s5_mirror` | 28×28 | centre | Overlay, at each live mirror (`turret_fl/fr/rl`) on its orbit, unrotated, flashing with the part. |
+| `v8b_s5_mirror_cracked` | 28×28 | centre | The same frame once the mirror is below 50 % HP (`V8_S5_MIRROR_CRACK_HP`). |
+| `v8b_s5_mirror_wreck` | 26×25 | centre | The mirror parts' `wreckedSpriteId`, at the last offset until the pump regrows the mirror. |
+| `v8b_s5_pump` | 30×31 | centre | Overlay, at the live Cryo-Pump (`pylon_l`) on its wing rail, flashing with the part. |
+| `v8b_s5_pump_active` | 28×30 | centre | The same pump, venting, while any mirror is down and regrowing. |
+| `v8b_s5_pump_wreck` | 26×25 | centre | `pylon_l`'s `wreckedSpriteId`. |
+
+In the spec, the mirrors and the pump carry the non-atlas `liveSpriteId` `v8b_s5_part_overlay` (`V8_S5_OVERLAY_PART`),
+so the renderer's static part pass skips them. The counter-lance (`turret_rr`) keeps its aiming mortar frames and the
+Blizzard Turbine (`pylon_r`) keeps `v8b_s5_pylon_r` / `v8b_s5_pylon_wreck`.
 
 The QA gate is `tests/render/coreS5BossArtBible.test.ts`. It pins the SHA-256 hashes of the sheet and the manifest.

@@ -51,4 +51,24 @@ New ids with no legacy counterpart:
 - `plume_0..5`, `spray_0..3`
 - the fx set: fire, smoke, soot, sparks, debris, lamps
 
+## Boss Rig v2 parts (PixelLab W2B, `pl_sources/`)
+
+Five native-1× sprites drawn by the overlay. They come from PixelLab `generate-image-v2` (style image: the NB3 left
+hull) and are cleaned and committed as `pl_sources/<id>.png` by `node tools/artgen/pixellab_w2b_boss_s4_s5.mjs`
+(`--generate` is online and costs credits; `--curate`, `--build` and `--check` are offline and deterministic). The
+builder packs them on their own shelf below the existing sprites, so no existing rectangle moves, and
+`apply_nb3_boss.mjs` still restores every `nb3_sources/` sprite exactly. All five use the pack's existing machine
+colours (machine total stays 24).
+
+| Sprite | Size | Anchor | Drawn |
+|---|---|---|---|
+| `v8b_s4_prow_hammer` | 44×32 | top centre | Hammer (body 0) bow at (−47, +47): a wide riveted light-steel ram block with three hydraulic rams and a hazard-striped ram edge. Flashes with `turret_fl` (the jaw). It rides the dive squash and shudder. |
+| `v8b_s4_prow_hammer_wreck` | 29×25 | top centre | Replaces the ram once `turret_fl` dies: a scorched, torn stub. On a dead hull it sits at (−43, +49 + drag). |
+| `v8b_s4_prow_harpoon` | 16×44 | top centre | Harpoon (body 1) bow at (+47, +50): a clamp collar with two long barbed lances. Flashes with `turret_fr` and banks with the hull. |
+| `v8b_s4_prow_harpoon_wreck` | 20×37 | top centre | Replaces the lances once `turret_fr` dies: a scorched collar with snapped, bent stubs. On a dead hull it sits at (+43, +52 + drag). |
+| `v8b_s4_fin` | 27×29 | base centre | The Hammer's dorsal fin, at the burrow (hull centre −48, +6) while it is submerged, with a sand bow wave at its base. |
+
+The hammer and the harpoon read differently at a glance: a wide blunt block against a narrow fork. Offsets are
+`V8_S4_PROWS` / `V8_S4_FIN_Y` in the rig.
+
 Runtime rig: `src/render/bossVisualsCore/s4Leviathan.ts` (`withV8CoreS4`). It sits behind `isV8ArtEnabled()`, and every field falls through to the legacy spec when the flag is off.

@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s5-boss, k5 cryo crawler-carrier)",
  "image": "sheet.png",
- "imageSha256": "942c69f94963ecc90d155a5757a47f6b04fe924ed8515cae0659b4c75d725f16",
+ "imageSha256": "79b663d979b2c69489d107c678dda940c05d36bd6c5d69e901c432d2603ffbf0",
  "dirSets": [
   {
    "base": "v8b_s5_gun",
@@ -2422,6 +2422,116 @@
     "boss_s5",
     "fx",
     "lamp"
+   ]
+  },
+  {
+   "id": "v8b_s5_mirror",
+   "x": 60,
+   "y": 954,
+   "w": 28,
+   "h": 28,
+   "anchorX": 14,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s5",
+    "turret",
+    "mirror"
+   ]
+  },
+  {
+   "id": "v8b_s5_mirror_cracked",
+   "x": 89,
+   "y": 954,
+   "w": 28,
+   "h": 28,
+   "anchorX": 14,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s5",
+    "turret",
+    "mirror",
+    "cracked"
+   ]
+  },
+  {
+   "id": "v8b_s5_mirror_wreck",
+   "x": 118,
+   "y": 954,
+   "w": 26,
+   "h": 25,
+   "anchorX": 13,
+   "anchorY": 12,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "boss",
+    "boss_s5",
+    "wreck",
+    "mirror"
+   ]
+  },
+  {
+   "id": "v8b_s5_pump",
+   "x": 0,
+   "y": 954,
+   "w": 30,
+   "h": 31,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s5",
+    "pylon",
+    "pump"
+   ]
+  },
+  {
+   "id": "v8b_s5_pump_active",
+   "x": 31,
+   "y": 954,
+   "w": 28,
+   "h": 30,
+   "anchorX": 14,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s5",
+    "pylon",
+    "pump",
+    "active"
+   ]
+  },
+  {
+   "id": "v8b_s5_pump_wreck",
+   "x": 145,
+   "y": 954,
+   "w": 26,
+   "h": 25,
+   "anchorX": 13,
+   "anchorY": 12,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "boss",
+    "boss_s5",
+    "wreck",
+    "pump"
    ]
   }
  ]

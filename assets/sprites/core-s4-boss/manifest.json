@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s4-boss, k4 twin-hull leviathan)",
  "image": "sheet.png",
- "imageSha256": "0a0b149f75937d11330946efd21b7ba09f1bcfed7c85de91bd71f41a1f30aa16",
+ "imageSha256": "a6b84a0bfaa72e543c5886643c2e5a6908538ac01bc6a0d3b467feca9a2d7e65",
  "dirSets": [
   {
    "base": "v8b_s4_tf",
@@ -2503,6 +2503,93 @@
     "boss",
     "boss_s4",
     "fx"
+   ]
+  },
+  {
+   "id": "v8b_s4_prow_hammer",
+   "x": 38,
+   "y": 655,
+   "w": 44,
+   "h": 32,
+   "anchorX": 22,
+   "anchorY": 0,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s4",
+    "prow"
+   ]
+  },
+  {
+   "id": "v8b_s4_prow_hammer_wreck",
+   "x": 111,
+   "y": 655,
+   "w": 29,
+   "h": 25,
+   "anchorX": 14,
+   "anchorY": 0,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "boss",
+    "boss_s4",
+    "prow",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8b_s4_prow_harpoon",
+   "x": 0,
+   "y": 655,
+   "w": 16,
+   "h": 44,
+   "anchorX": 8,
+   "anchorY": 0,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s4",
+    "prow"
+   ]
+  },
+  {
+   "id": "v8b_s4_prow_harpoon_wreck",
+   "x": 17,
+   "y": 655,
+   "w": 20,
+   "h": 37,
+   "anchorX": 10,
+   "anchorY": 0,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "boss",
+    "boss_s4",
+    "prow",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8b_s4_fin",
+   "x": 83,
+   "y": 655,
+   "w": 27,
+   "h": 29,
+   "anchorX": 13,
+   "anchorY": 28,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "boss",
+    "boss_s4",
+    "fin"
    ]
   }
  ]

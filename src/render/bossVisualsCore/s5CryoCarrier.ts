@@ -62,6 +62,14 @@ const FROST_MIRRORS = [
 ] as const;
 const COUNTER_LANCE = { key: 'turret_rr', fallbackX: 34, fallbackY: -18 } as const;
 const CRYO_PUMP_ID = `${P}pylon_l`;
+/**
+ * Id with no atlas entry: the overlay draws the frost mirrors and the Cryo-Pump (PixelLab W2B, native 1x, centre
+ * anchor) so the renderer skips their static part pass; their wrecks stay renderer-drawn at the last offset.
+ */
+export const V8_S5_OVERLAY_PART = sid('v8b_s5_part_overlay');
+/** Mirror hp fraction under which the intact frost mirror swaps to its cracked frame. */
+export const V8_S5_MIRROR_CRACK_HP = 0.5;
+const MIRROR_KEYS: readonly string[] = FROST_MIRRORS.map((m) => m.key);
 
 // ── Overlay (render-only; pure stateless function of the frame's boss state) ─────────────────────────────────────────
 
@@ -192,44 +200,32 @@ function emitFrostMirrorShield(
   const tx = -uy;
   const ty = ux;
   const shimmer = 0.5 + 0.5 * Math.sin((t * Math.PI) / 14 + index * 2.1);
-  // Outer crystalline shot-blocking barrier plate curving across the mirror's outward face
   const shieldX = mx + ux * 11;
   const shieldY = my + uy * 11;
-  pushSprite(out, index % 2 === 0 ? 'v8b_s5_shutter_l' : 'v8b_s5_shutter_r', shieldX, shieldY, 'top', 0.86, false, 0xa8f2ff, {
-    rotation: rot,
-    scaleX: 0.68,
-    scaleY: 1.18,
-    flashPartId: partId,
-  });
-  // Additive shimmering crystalline barrier arc halo so players immediately read the shot-blocking wall
-  pushSprite(out, 'v8b_s5_glow_core', shieldX + ux * 2, shieldY + uy * 2, 'top', 0.28 + 0.18 * shimmer, true, 0x8ef2ff, {
-    rotation: rot + Math.PI / 2,
-    scaleX: 0.96,
-    scaleY: 0.36,
-    flashPartId: partId,
-  });
-  pushSprite(out, 'v8b_s5_glow_pylon', mx, my, 'top', 0.26 + 0.16 * shimmer, true, 0xbcf8ff, {
-    rotation: rot,
-    scaleX: 1.15,
-    scaleY: 1.15,
-    flashPartId: partId,
-  });
-  // Rotating radial frost wake jet & crystalline mist trailing behind the mirror's orbital sweep
+  // Rotating radial frost wake jet & crystalline mist trailing behind the mirror's orbital sweep (native 1x frames)
   const jetFrame = mod((tick >> 1) + index, V8_S5_FRAMES.jet);
   pushSprite(out, `v8b_s5_jet_e_${jetFrame}`, mx - tx * 10, my - ty * 10, 'over', 0.62, true, 0x9ef0ff, {
     rotation: rot - Math.PI / 2,
-    scaleX: 0.82,
-    scaleY: 0.72,
     flashPartId: partId,
   });
   for (let w = 1; w <= 2; w++) {
     const vFrame = mod(Math.floor(t / 4) + index * 2 + w, V8_S5_FRAMES.vapour);
-    pushSprite(out, `v8b_s5_vapour_${vFrame}`, mx - tx * (12 * w) + ux * 4, my - ty * (12 * w) + uy * 4, 'over', 0.56 - w * 0.14, false, 0xc8f6ff, {
-      rotation: rot,
-      scaleX: 0.78 - w * 0.1,
-      scaleY: 0.78 - w * 0.1,
-    });
+    pushSprite(out, `v8b_s5_vapour_${vFrame}`, mx - tx * (12 * w) + ux * 4, my - ty * (12 * w) + uy * 4, 'over', 0.56 - w * 0.14, false, 0xc8f6ff);
   }
+  // Cold halo under the mirror, then the frost mirror itself (unrotated so its top-left light holds; cracked when hurt)
+  pushSprite(out, 'v8b_s5_glow_pylon', mx, my, 'top', 0.26 + 0.16 * shimmer, true, 0xbcf8ff, {
+    scaleX: 1.15,
+    scaleY: 1.15,
+  });
+  pushSprite(out, hpFrac >= V8_S5_MIRROR_CRACK_HP ? 'v8b_s5_mirror' : 'v8b_s5_mirror_cracked', mx, my, 'top', 1, false, 0xffffff, {
+    flashPartId: partId,
+  });
+  // Additive shimmering crystalline barrier arc on the mirror's outward face so players read the shot-blocking wall
+  pushSprite(out, 'v8b_s5_glow_core', shieldX + ux * 2, shieldY + uy * 2, 'top', 0.2 + 0.14 * shimmer, true, 0x8ef2ff, {
+    rotation: rot + Math.PI / 2,
+    scaleX: 0.96,
+    scaleY: 0.36,
+  });
   // Fractured ice-mirror sparks once heavily damaged
   if (hpFrac < 0.55 && ((tick + index * 5) & 7) < 4) {
     pushSprite(out, `v8b_s5_spark_${mod((tick >> 1) + index, V8_S5_FRAMES.spark)}`, shieldX, shieldY, 'top', 0.88, true, 0xc8fbff, {
@@ -356,6 +352,14 @@ export function v8S5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       puffs(out, 'v8b_s5_vapour', x + 1, y - 2, t, 3, 6, 3 + i, 'top', 0.85, 0.35, 0.22);
     }
     puffs(out, 'v8b_s5_vapour', V8_S5_FUNNEL[0] + 1, V8_S5_FUNNEL[1] - 3, t, 3, 7, 9, 'top', 0.8, 0.35, 0.24);
+    // ── Cryo-Pump (`pylon_l`) on its wing rail: venting (pipes glowing) while it regrows a downed mirror
+    if (s.partAlive(CRYO_PUMP_ID)) {
+      const info = s.partInfo?.(CRYO_PUMP_ID);
+      const regrowing = MIRROR_KEYS.some((k) => !s.partAlive(`${P}${k}`));
+      pushSprite(out, regrowing ? 'v8b_s5_pump_active' : 'v8b_s5_pump', info ? info.dx : PYLONS[0][1], info ? info.dy : PYLONS[0][2], 'top', 1, false, 0xffffff, {
+        flashPartId: CRYO_PUMP_ID,
+      });
+    }
     // ── Cryo pylons pulse frost-white while they stand; wrecked parts burn on their sockets
     for (let i = 0; i < PYLONS.length; i++) {
       const [id, x, y] = PYLONS[i]!;
@@ -539,9 +543,16 @@ export function withV8CoreS5(base: BossVisualSpec): BossVisualSpec {
     // closed leaves meet over the reactor; they slide out into pockets under the collar
     ...(c.shutter ? { shutter: { ...c.shutter, pocketHalfWPx: 17, maxVisibleH2x: 64, retractFactor: 0.85 } } : {}),
   }));
-  const parts = base.parts.map((p) => (
-    p.partId.includes('_pylon_') ? { ...p, wreckedSpriteId: sid('v8b_s5_pylon_wreck') } : { ...p, aimsAtPlayer: true }
-  ));
+  // Frost mirrors and the Cryo-Pump are overlay-drawn (live) with their own W2B wrecks; the counter-lance keeps its
+  // aiming mortar frames and the Blizzard Turbine its pylon sprite.
+  const parts = base.parts.map((p) => {
+    if (p.partId === CRYO_PUMP_ID) return { ...p, liveSpriteId: V8_S5_OVERLAY_PART, wreckedSpriteId: sid('v8b_s5_pump_wreck') };
+    if (p.partId.includes('_pylon_')) return { ...p, wreckedSpriteId: sid('v8b_s5_pylon_wreck') };
+    if (MIRROR_KEYS.some((k) => p.partId === `${P}${k}`)) {
+      return { ...p, aimsAtPlayer: true, liveSpriteId: V8_S5_OVERLAY_PART, wreckedSpriteId: sid('v8b_s5_mirror_wreck') };
+    }
+    return { ...p, aimsAtPlayer: true };
+  });
   return {
     bossId: base.bossId,
     sectorId: base.sectorId,
