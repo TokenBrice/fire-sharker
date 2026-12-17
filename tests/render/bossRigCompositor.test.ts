@@ -1545,8 +1545,8 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     expect(turnedShadow).toBeDefined();
     expect(turnedShadow!.alpha).toBeCloseTo(0.92, 5);
 
-    const sternHull = out.find((o) => o.id === 'v8b_cs2_wreck' && o.layer === 'under' && o.x === 54 && o.y === -20);
-    const sternShadow = out.find((o) => o.id === 'v8b_cs2_wreck' && o.layer === 'shadow');
+    const sternHull = out.find((o) => o.id === 'v8b_cs2_stern' && o.layer === 'under' && o.x === 54 && o.y === -20);
+    const sternShadow = out.find((o) => o.id === 'v8b_cs2_stern' && o.layer === 'shadow');
     expect(sternHull).toBeDefined();
     expect(sternHull!.flashPartId).toBe('boss_s2_dreadnought_aa_l');
     expect(sternShadow).toBeDefined();

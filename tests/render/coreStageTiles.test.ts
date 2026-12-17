@@ -2021,9 +2021,9 @@ const S7_TO_S10_STAGE_SPECS = [
     hashes: { // pixellab-w1d
       tilesetPng: '8c7255b86d7065bc4ba4215c68d24396df844f1aa270701aafb84309ffffef5f',
       tilesetJson: '91db53418bedb5a87fd0c195aa97412c0e7f5c68dd7fd390f9edbe821347cadc',
-      mapJson: 'ebc98b56e677f33eabdc1632ee513c6ce8cb26e682cc65b5f47b823a025a6c22',
-      lmPng: '172a76e18c1f9848ec46b5ca50b32e370545a92b6303579d799f5ce3355dde82',
-      lmManifest: 'eda203d22473b60403c2dbb2b9a6039e7823722c88669326ecef173250fed482',
+      mapJson: '80ccda2fa3e067a3ce056ffee7f6f4fe07d7514be1b820112f88009ba220095a',
+      lmPng: 'de922693caa4f4766c64c0b456dbfb8271a2836a7a0dec27f03d75b4197153bf',
+      lmManifest: '75106b652d263aac177547570f5e38f963bfc911eb16595fe20e9eba0dc352a2',
     },
   },
   {
@@ -2036,9 +2036,9 @@ const S7_TO_S10_STAGE_SPECS = [
     hashes: {
       tilesetPng: 'b8245e9c2656bc6a77ac1d70a2027b51778c61f7d48c9ea2bf615ef02ac97cb1',
       tilesetJson: '9bd54e2b3c37392bcf7ec132e18b264fffed1b898e366a029a5706e0926a0d44',
-      mapJson: 'cba15794de2013e663f98781056d2ff66260c4c8e29b7206dc136fe6cffe3a2b',
-      lmPng: '2647a854617ed353473f6cbc0fc87dbd63bebf02c19ceca5f6acc4c155c0779a',
-      lmManifest: '365942a2d04c759ff0a1bc7a3fb4275a8d978086edee37600d95e8d3cfe0cb8f',
+      mapJson: 'b38be3c8bf46644d68da03fb211c54b422b6ccef629a2a0517d26102e97061e6',
+      lmPng: '819cc0acaaf9e0f0e1419135994c8e657c6ffb59d98697066becdd83ff221679',
+      lmManifest: 'f5a829b111717171256cd7ade515459c6708ff4e703f1d3461365913b3c0105d',
     },
   },
   {
@@ -2051,9 +2051,9 @@ const S7_TO_S10_STAGE_SPECS = [
     hashes: {
       tilesetPng: '28e38a9335c3246735f02f224798605592dd87e0b928b3868429e723235b0a07',
       tilesetJson: '8211746c6dd74cf22f0d87d798a698408d677b4b78490bcab4404abcc5ded83a',
-      mapJson: 'fd24e92979703b7eed9ec778c7ddbbe7e40b5edaf68806ee663cf5b4568522d1',
-      lmPng: 'b4d92beb0ba64009eda80dff7bc7f7e5c75f3d8f1d98c673aaf9ecbc8b4a7594',
-      lmManifest: 'd131307b095d43f3a4854e7cd090f9820b3b89963e8ffcee31580ea354615bae',
+      mapJson: '7af45a1211bac1eefbd0b91c7add5b121cdc3d8b443cecad2868b61bde825537',
+      lmPng: '4cd4609cc90eb9868eabe225f02974a3df9b211a78f3f683c862dfbbd50f61ef',
+      lmManifest: 'e89454436079c42a346fa7286f1a593ae9b24a65e780f922abad2bac430c0a42',
     },
   },
   {
@@ -2066,9 +2066,9 @@ const S7_TO_S10_STAGE_SPECS = [
     hashes: {
       tilesetPng: 'af29c45b16de649368ff8a964bc12b977f06ae264f0bc0eb0948311ca66b06d0',
       tilesetJson: 'aa5a3c95b39355e3442656e6f58c04fb074ecb26bfbad214ba840cf1bec9eae9',
-      mapJson: '45342ef385c0dad4fe1944a6285e06c11a662f26eb180b69166c47aeb630226f',
-      lmPng: 'cf300624bba7a09319c4a0877bfec1f4844053fdf8bc6adc2f5bee34e1a61028',
-      lmManifest: '49717adcf3559ed1f45d047b5a81b6fb4f48c542060d5de06bcae2e856241b98',
+      mapJson: '37c721c83f85646cb41ead434070147768ff90f3f4e746d2b509b9942c4f7977',
+      lmPng: '088705d8a00f1d91e36cd1124cc42a541a02de8b8b85f34bff322ed0de8917f2',
+      lmManifest: 'd25f2ea33cb6a1c1ba000df7af6c8687858e5d109e520e5f9806c53f8eb21f9b',
     },
   },
 ] as const;
