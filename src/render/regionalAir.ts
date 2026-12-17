@@ -8,6 +8,10 @@ export type AirStamp = (id: CoreSpriteId, x: number, y: number, w: number, h: nu
 
 type AirSettings = Pick<RenderAccessibilitySettings, 'reducedFlash' | 'screenShake' | 'colorBlindMode'>;
 
+const WISPS = ['cloud_wisp_0', 'cloud_wisp_1', 'cloud_wisp_2', 'cloud_wisp_3', 'cloud_wisp_4', 'cloud_wisp_5'] as const;
+/** One of the six PixelLab cumulus; callers advance `n` per wrap of a stream, so a swap only happens off-screen. */
+const wisp = (n: number): CoreSpriteId => WISPS[((Math.floor(n) % 6) + 6) % 6]!;
+
 // Uneven banks cross opposite shoulders of the reef. The leading fringe and
 // heavier body use different dither masks. At full strength the overlap is
 // 1 - (1 - .18 * 84/255) * (1 - .18 * 120/255) < .14, even at the darkest point.
@@ -19,7 +23,7 @@ function squall(stamp: AirStamp, drift: number, settings: AirSettings, maxAlpha 
     const y = (drift + 186 + i * 200) % (H + 240) - 120;
     const x = (i === 0 ? 45 : i === 1 ? 222 : 130) + (y - H / 2) * 0.18;
     stamp('cloud_shadow_0', x, y, 256, 192, alpha, 0x1018ff);
-    if (!light && i !== 2) stamp('cloud_wisp_0', x + (i ? -44 : 48), y + 19, 256, 192, alpha, 0x020820);
+    if (!light && i !== 2) stamp(wisp((drift + 186 + i * 200) / (H + 240) + i * 3), x + (i ? -44 : 48), y + 19, 256, 192, alpha, 0x020820);
   }
 }
 
@@ -72,7 +76,7 @@ export function drawRegionalAir(
       if (foundry && !quiet) {
         stamp('fx_l2c_ember', x + curl * 8, y - 9, 6, 4, 0.18, 0x241f1b);
         stamp('fx_l2c_ember', x - curl * 5, y - 13, 3, 3, 0.16, 0xbd9978);
-        if (i % 3 === 0) stamp('cloud_wisp_0', x + curl * 10, y - 18, 60, 42, 0.17, 0x241f1b);
+        if (i % 3 === 0) stamp(wisp((tick * (0.55 + (i % 3) * 0.23) + i * 113) / (H + 80) + i), x + curl * 10, y - 18, 60, 42, 0.17, 0x241f1b);
       }
     }
   } else if (accent === 'snow') {
@@ -126,15 +130,16 @@ export function drawRegionalAir(
       const x = (i === 0 ? 78 : 192) + sweep * 38;
       const y = (scroll * 0.85 + i * 190 + tick * 0.14) % (H + 120) - 60;
       if (!settings.reducedFlash) {
-        stamp('cloud_wisp_0', x, y, 92, 46, quiet ? 0.06 : 0.10, 0x8ad4e6);
+        stamp(wisp((scroll * 0.85 + i * 190 + tick * 0.14) / (H + 120) + i * 2), x, y, 92, 46, quiet ? 0.06 : 0.10, 0x8ad4e6);
       }
-      stamp('cloud_wisp_0', i ? 236 : 34, (scroll * 1.2 + tick * 0.32 + i * 176) % (H + 96) - 48, 86, 54, 0.13, 0x162230);
+      const mist = scroll * 1.2 + tick * 0.32 + i * 176;
+      stamp(wisp(mist / (H + 96) + i * 2 + 1), i ? 236 : 34, mist % (H + 96) - 48, 86, 54, 0.13, 0x162230);
     }
   } else {
     const city = biome === 'classic_metropolis';
     for (let i = 0; i < 2; i++) {
-      const y = (scroll * 1.35 + tick * 0.24 + i * 208) % (H + 96) - 48;
-      stamp('cloud_wisp_0', i ? 221 : 40, y, 128, city ? 36 : 96, city ? 0.11 : 0.15);
+      const drift = scroll * 1.35 + tick * 0.24 + i * 208;
+      stamp(wisp(drift / (H + 96) + i * 3), i ? 221 : 40, drift % (H + 96) - 48, 128, city ? 36 : 96, city ? 0.11 : 0.15);
     }
   }
 }

@@ -4,9 +4,9 @@
  * ZERO PixiJS / DOM imports — pure deterministic `Px2x` typed-array bakery safe for headless Vitest.
  *
  * Retains ONLY sprites still drawn at runtime with no committed sprite-pack replacement:
- *  - L0 Atmosphere & Clouds (7): `cloud_shadow_0`, `cloud_wisp_0`, `fx_l2c_sea_spray`,
+ *  - L0 Atmosphere & Clouds (12): `cloud_shadow_0`, `cloud_wisp_{0..5}` (W3C PixelLab cumulus), `fx_l2c_sea_spray`,
  *    `fx_l2c_ember`, `fx_l2c_dust_streak`, `fx_l2c_snow_mote`, `fx_l2c_mach_cirrus`
- *  - L1 Ground/Sea FX (4): `napalm_scorch_{0,1}`, `fx_sea_wake_{0,1}`
+ *  - L1 Ground/Sea FX (5): `napalm_scorch_{0,1,2}` (W3C PixelLab scorches), `fx_sea_wake_{0,1}`
  *  - L2 Fallback (1): `sprite_missing_placeholder` (code-painted hazard-striped box for unresolved sprite ids)
  *  - L5 Special FX (2): `fx_emp_ring`, `fx_napalm_barrage_plume`
  *  - L6 Sovereign Enemy Bullets (32): `bullet_enemy_{orb,med,diamond,needle}{,_1,_2,_3,_hc,_hc_1,_hc_2,_hc_3}`
@@ -16,16 +16,14 @@ import {
   ENEMY,
   ENEMY_BULLET,
   FX,
-  GROUND_FX,
-  NAPALM_MAX_ALPHA,
   TERRAIN_S1,
   V03_LIVING,
   WEAPON,
 } from '../../palette';
+import { decodePlDecal, PL_DECALS, type PlDecalId } from './plDecalsData';
 import { Px2x, bayer4, clamp, hash2d, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './px2x';
 
 const T = TERRAIN_S1;
-const G = GROUND_FX;
 const V = V03_LIVING;
 const FM = WEAPON.flamer;
 const WAKE_FOAM_RAMP: MaterialRamp = [V.geyserBase, V.geyserMid, V.geyserFoam];
@@ -77,14 +75,6 @@ function vnoise(x: number, y: number, cell: number, period: number, seed: number
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
-function fbm60(x: number, y: number, period: number, seed: number): number {
-  return (
-    0.5 * vnoise(x, y, 20, period, seed) +
-    0.32 * vnoise(x, y, 10, period, seed) +
-    0.18 * vnoise(x, y, 6, period, seed)
-  );
-}
-
 function pickDither(ramp: MaterialRamp, t: number, x: number, y: number, dither = 0.28): number {
   const last = ramp.length - 1;
   if (last <= 0) return ramp[0] ?? 0;
@@ -100,21 +90,27 @@ function pickDither(ramp: MaterialRamp, t: number, x: number, y: number, dither 
 // L0 — Clouds & Biome L2c Ambient Particles
 // ─────────────────────────────────────────────────────────────────────────────
 
-function evalCloudField2x(
-  x: number,
-  y: number,
-  seed: number,
-  lobes: readonly (readonly [number, number, number, number])[],
-): number {
-  let f = 0;
-  for (let i = 0; i < lobes.length; i++) {
-    const l = lobes[i]!;
-    const nx = (x + 0.5 - l[0]) / l[2];
-    const ny = (y + 0.5 - l[1]) / l[3];
-    const d = 1 - (nx * nx + ny * ny);
-    if (d > f) f = d;
+/** W3C PixelLab cumulus (64×48 native 1×, alpha <= 120) baked nearest ×2 into 128×96 2× sprites. */
+export const CLOUD_WISP_IDS = ['cloud_wisp_0', 'cloud_wisp_1', 'cloud_wisp_2', 'cloud_wisp_3', 'cloud_wisp_4', 'cloud_wisp_5'] as const;
+/** W3C PixelLab napalm scorches (24×24 native 1×, alpha <= 178, S <= 0.45, V <= 0.35) baked nearest ×2 into 48×48. */
+export const NAPALM_SCORCH_IDS = ['napalm_scorch_0', 'napalm_scorch_1', 'napalm_scorch_2'] as const;
+
+/** Blit a committed native-1× PixelLab decal (`plDecalsData.ts`) nearest ×2 into a 2× sprite (crisp 1× art pixels). */
+function paintPlDecal2x(px: Px2x, id: PlDecalId): void {
+  const d = PL_DECALS[id];
+  const rgba = decodePlDecal(id);
+  for (let y = 0; y < d.h; y++) {
+    for (let x = 0; x < d.w; x++) {
+      const o = (y * d.w + x) * 4;
+      const a = rgba[o + 3]!;
+      if (!a) continue;
+      const hex = (rgba[o]! << 16) | (rgba[o + 1]! << 8) | rgba[o + 2]!;
+      px.set(2 * x, 2 * y, hex, a);
+      px.set(2 * x + 1, 2 * y, hex, a);
+      px.set(2 * x, 2 * y + 1, hex, a);
+      px.set(2 * x + 1, 2 * y + 1, hex, a);
+    }
   }
-  return f + (vnoise(x, y, 12, 0, seed) - 0.5) * 0.42 + (vnoise(x, y, 6, 0, seed + 1) - 0.5) * 0.16;
 }
 
 const CLOUD_SHADOW_LOBES = [
@@ -122,13 +118,6 @@ const CLOUD_SHADOW_LOBES = [
   [76, 40, 32, 24],
   [88, 60, 28, 20],
   [56, 64, 30, 18],
-] as const;
-
-const CLOUD_WISP_LOBES = [
-  [36, 52, 28, 18],
-  [64, 44, 32, 20],
-  [92, 52, 26, 16],
-  [60, 60, 36, 14],
 ] as const;
 
 function paintCloudShadow2x(px: Px2x): void {
@@ -173,65 +162,6 @@ function paintCloudShadow2x(px: Px2x): void {
       const v = f + (n12 - 0.5) * 0.42 + (n6 - 0.5) * 0.16;
       if (v > 0.52) px.set(x, y, T.cloudShadow, 84);
       else if (v > 0.18 && bayer4(x, y) < (v - 0.18) / 0.34) px.set(x, y, T.cloudShadow, 84);
-    }
-  }
-}
-
-function paintCloudWisp2x(px: Px2x): void {
-  const w = px.w;
-  const h = px.h;
-  const field = new Float32Array(w * h);
-  const l0 = CLOUD_WISP_LOBES[0];
-  const l1 = CLOUD_WISP_LOBES[1];
-  const l2 = CLOUD_WISP_LOBES[2];
-  const l3 = CLOUD_WISP_LOBES[3];
-  const invRx0 = 1 / l0[2], invRx1 = 1 / l1[2], invRx2 = 1 / l2[2], invRx3 = 1 / l3[2];
-  const invRy0 = 1 / l0[3], invRy1 = 1 / l1[3], invRy2 = 1 / l2[3], invRy3 = 1 / l3[3];
-  const s12 = 1200 + 12 * 131;
-  const s6 = 1201 + 6 * 131;
-
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    const yc = y + 0.5;
-    const ny0 = (yc - l0[1]) * invRy0, ny02 = ny0 * ny0;
-    const ny1 = (yc - l1[1]) * invRy1, ny12 = ny1 * ny1;
-    const ny2 = (yc - l2[1]) * invRy2, ny22 = ny2 * ny2;
-    const ny3 = (yc - l3[1]) * invRy3, ny32 = ny3 * ny3;
-    const gy12 = y / 12, y0_12 = Math.floor(gy12), fy12 = gy12 - y0_12, sy12 = fy12 * fy12 * (3 - 2 * fy12);
-    const gy6 = y / 6, y0_6 = Math.floor(gy6), fy6 = gy6 - y0_6, sy6 = fy6 * fy6 * (3 - 2 * fy6);
-
-    for (let x = 0; x < w; x++) {
-      const xc = x + 0.5;
-      let f = 0;
-      const nx0 = (xc - l0[0]) * invRx0, d0 = 1 - (nx0 * nx0 + ny02); if (d0 > f) f = d0;
-      const nx1 = (xc - l1[0]) * invRx1, d1 = 1 - (nx1 * nx1 + ny12); if (d1 > f) f = d1;
-      const nx2 = (xc - l2[0]) * invRx2, d2 = 1 - (nx2 * nx2 + ny22); if (d2 > f) f = d2;
-      const nx3 = (xc - l3[0]) * invRx3, d3 = 1 - (nx3 * nx3 + ny32); if (d3 > f) f = d3;
-
-      const gx12 = x / 12, x0_12 = Math.floor(gx12), fx12 = gx12 - x0_12, sx12 = fx12 * fx12 * (3 - 2 * fx12);
-      const a12 = hash2d(x0_12, y0_12, s12), b12 = hash2d(x0_12 + 1, y0_12, s12);
-      const c12 = hash2d(x0_12, y0_12 + 1, s12), e12 = hash2d(x0_12 + 1, y0_12 + 1, s12);
-      const n12 = a12 + (b12 - a12) * sx12 + (c12 - a12) * sy12 + (a12 - b12 - c12 + e12) * sx12 * sy12;
-
-      const gx6 = x / 6, x0_6 = Math.floor(gx6), fx6 = gx6 - x0_6, sx6 = fx6 * fx6 * (3 - 2 * fx6);
-      const a6 = hash2d(x0_6, y0_6, s6), b6 = hash2d(x0_6 + 1, y0_6, s6);
-      const c6 = hash2d(x0_6, y0_6 + 1, s6), e6 = hash2d(x0_6 + 1, y0_6 + 1, s6);
-      const n6 = a6 + (b6 - a6) * sx6 + (c6 - a6) * sy6 + (a6 - b6 - c6 + e6) * sx6 * sy6;
-
-      field[row + x] = f + (n12 - 0.5) * 0.42 + (n6 - 0.5) * 0.16;
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const v = field[row + x]!;
-      if (v < 0.15) continue;
-      const sx = x - 4;
-      const sy = y - 6;
-      const sv = sx >= 0 && sy >= 0 ? field[sy * w + sx]! : evalCloudField2x(sx, sy, 1200, CLOUD_WISP_LOBES);
-      const c = sv < 0.32 ? T.cloudWispShade : T.cloudWisp;
-      if (v > 0.56) px.set(x, y, c, 120);
-      else if (bayer4(x, y) < (v - 0.15) / 0.41) px.set(x, y, c, 72);
     }
   }
 }
@@ -316,27 +246,6 @@ function paintL2cMachCirrus2x(px: Px2x): void {
 // ─────────────────────────────────────────────────────────────────────────────
 // L1 — Napalm Scorch & Naval Sea Wakes
 // ─────────────────────────────────────────────────────────────────────────────
-
-/** Napalm scorch (`48×48`, strictly `alpha <= 178`, `S <= 0.45, V <= 0.35`). */
-function paintNapalmScorch2x(px: Px2x, seed: number): void {
-  const maxA = Math.floor(NAPALM_MAX_ALPHA * 255); // 178
-  const c = px.w * 0.5;
-  for (let y = 0; y < px.h; y++) {
-    for (let x = 0; x < px.w; x++) {
-      const d = Math.sqrt((x + 0.5 - c) * (x + 0.5 - c) + (y + 0.5 - c) * (y + 0.5 - c)) / (c - 1.0);
-      const field = 1 - d + (fbm60(x, y, 0, seed) - 0.5) * 0.78;
-      if (field > 0.44 && hash2d(x >> 1, y >> 1, seed + 9) < 0.045) {
-        px.set(x, y, G.scorchEmber, maxA);
-      } else if (field > 0.5) {
-        px.set(x, y, G.scorchCore, maxA);
-      } else if (field > 0.3) {
-        px.set(x, y, G.scorch, maxA - 12);
-      } else if (field > 0.12 && bayer4(x, y) < (field - 0.12) / 0.18) {
-        px.set(x, y, G.scorchAsh, maxA - 34);
-      }
-    }
-  }
-}
 
 function paintSeaWake2x(px: Px2x, frame: 0 | 1): void {
   const cx = 21.5;
@@ -573,7 +482,7 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
 
   // L0 — Clouds & Biome L2c Ambient Particles
   bake(out, 'cloud_shadow_0', 128, 96, 'L0_Terrain', paintCloudShadow2x, unlit, globalOpts);
-  bake(out, 'cloud_wisp_0', 128, 96, 'L0_Terrain', paintCloudWisp2x, unlit, globalOpts);
+  for (const id of CLOUD_WISP_IDS) bake(out, id, 128, 96, 'L0_Terrain', (px) => paintPlDecal2x(px, id), unlit, globalOpts);
   bake(out, 'fx_l2c_sea_spray', 32, 16, 'L0_Terrain', paintL2cSeaSpray2x, unlit, globalOpts);
   bake(out, 'fx_l2c_ember', 12, 12, 'L0_Terrain', paintL2cEmber2x, unlit, globalOpts);
   bake(out, 'fx_l2c_dust_streak', 48, 12, 'L0_Terrain', paintL2cDustStreak2x, unlit, globalOpts);
@@ -581,8 +490,7 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   bake(out, 'fx_l2c_mach_cirrus', 64, 20, 'L0_Terrain', paintL2cMachCirrus2x, unlit, globalOpts);
 
   // L1 — Napalm scorch decals & Naval sea wakes
-  bake(out, 'napalm_scorch_0', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 21), unlit, globalOpts);
-  bake(out, 'napalm_scorch_1', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 22), unlit, globalOpts);
+  for (const id of NAPALM_SCORCH_IDS) bake(out, id, 48, 48, 'L1_GroundFX', (px) => paintPlDecal2x(px, id), unlit, globalOpts);
   bake(out, 'fx_sea_wake_0', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 0), { anchorX: 0.5, anchorY: 0.85 }, globalOpts);
   bake(out, 'fx_sea_wake_1', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 1), { anchorX: 0.5, anchorY: 0.85 }, globalOpts);
 

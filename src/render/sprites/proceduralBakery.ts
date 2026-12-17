@@ -2,8 +2,8 @@
  * Fire Sharker — Code-Painted Core Sprite Bakery.
  *
  * ZERO PixiJS / DOM imports. Bakes ONLY the surviving code-painted Core sprites
- * (49 Core 2× sprites: 3 wingman drones, 1 hazard placeholder, 7 L0/L2c atmosphere/clouds, 2 napalm scorches,
- * 2 naval wakes, 2 L5 special FX, and 32 sovereign L6 enemy bullets) plus the 667 v0.8
+ * (55 Core 2× sprites: 3 wingman drones, 1 hazard placeholder, 12 L0/L2c atmosphere/clouds, 3 napalm scorches,
+ * 2 naval wakes, 2 L5 special FX, and 32 sovereign L6 enemy bullets) plus the 671 v0.8
  * 1× FX sprites (`bakery/v8Fx.ts`). All planes, enemies, bosses, pickups, wrecks, and
  * landmarks are served by the committed sprite packs (`assets/sprites/packs.json`).
  */
@@ -53,23 +53,29 @@ export {
   type PlaneSpriteId,
 };
 
-/** Code-painted 2× Core Atlas sprites still drawn at runtime (49 sprites). */
+/** Code-painted 2× Core Atlas sprites still drawn at runtime (55 sprites; W3C clouds & scorches are PixelLab decals). */
 export const CORE_SPRITE_IDS = [
   // L3 — Wingman Drones (3)
   ...DRONE_SPRITE_IDS,
   // L2 — Always-present hazard-striped placeholder for unresolved sprite ids (1)
   'sprite_missing_placeholder',
-  // L0 — Clouds & Biome L2c Ambient Particles (7)
+  // L0 — Clouds & Biome L2c Ambient Particles (12)
   'cloud_shadow_0',
   'cloud_wisp_0',
+  'cloud_wisp_1',
+  'cloud_wisp_2',
+  'cloud_wisp_3',
+  'cloud_wisp_4',
+  'cloud_wisp_5',
   'fx_l2c_sea_spray',
   'fx_l2c_ember',
   'fx_l2c_dust_streak',
   'fx_l2c_snow_mote',
   'fx_l2c_mach_cirrus',
-  // L1 — Napalm Scorch & Naval Wakes (4)
+  // L1 — Napalm Scorch & Naval Wakes (5)
   'napalm_scorch_0',
   'napalm_scorch_1',
+  'napalm_scorch_2',
   'fx_sea_wake_0',
   'fx_sea_wake_1',
   // L5 — Special FX (2)
@@ -133,7 +139,7 @@ export interface RawBakedSprite {
 }
 
 /**
- * Bake the 49 code-painted 2× Core sprites plus (by default) the 667 v0.8 1× FX sprites.
+ * Bake the 55 code-painted 2× Core sprites plus (by default) the 671 v0.8 1× FX sprites.
  */
 export function bakeCoreSprites(opts?: {
   readonly includeNormals?: boolean;
@@ -163,7 +169,7 @@ export function bakeCoreSprites(opts?: {
   return out;
 }
 
-/** Runtime Core Atlas sprites mounted by `PixiRenderer` (49 Core 2× + 667 v0.8 1× FX). */
+/** Runtime Core Atlas sprites mounted by `PixiRenderer` (55 Core 2× + 671 v0.8 1× FX). */
 export function bakeCoreAtlasSprites(opts?: {
   readonly includeNormals?: boolean;
   readonly includeV8Fx?: boolean;
