@@ -242,13 +242,14 @@ function emitSonarRings(
   seed: number,
   fade: number,
 ): void {
-  const ringCount = warning ? 3 : 2;
+  const mantle = seed === 0;
+  const ringCount = warning || mantle ? 3 : 2;
   const period = warning ? 36 : 48;
   for (let r = 0; r < ringCount; r++) {
     const phaseU = mod(time + r * (period / ringCount) + seed * 9, period) / period;
     const frame = Math.min(2, Math.floor(phaseU * 3));
-    const scale = (warning ? 0.85 : 0.72) + phaseU * (warning ? 0.75 : 0.55);
-    const alpha = (1 - phaseU * 0.65) * (warning ? 0.94 : 0.68) * fade;
+    const scale = mantle ? 1 + phaseU * 1.4 : (warning ? 0.85 : 0.72) + phaseU * (warning ? 0.75 : 0.55);
+    const alpha = (1 - phaseU * 0.65) * (warning ? 0.94 : mantle ? 0.88 : 0.72) * fade;
     pushSprite(out, `sonar_ring_${frame}`, x, y, 'under', alpha, true, 0xffffff, {
       scaleX: scale,
       scaleY: scale,
@@ -385,11 +386,27 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entering = !dead && s.entryTicksLeft > 0;
   const tier = dead ? 3 : s.scarTier;
   const phase = s.phaseIndex;
-  const corePresence = dead ? 0 : (s.partPresence?.(CORE_ID) ?? 0);
+  const corePresence = dead ? 0 : (s.hullPresence ?? s.partPresence?.(CORE_ID) ?? 0);
   const mantleVisible = !hulk && corePresence !== 1 && corePresence !== 3;
 
   // 1. Subsurface / Surfacing Sonar Dive concentric rings (`presence === 2 || 3`).
   if (!dead && (corePresence === 2 || corePresence === 3)) {
+    if (corePresence === 3) {
+      // Keep only the mantle shape below the surface, without the lit eye, scars or crown.
+      pushSprite(out, 'kraken_mantle', 0, 0, 'under', 0.28, false, 0x1e4c63);
+      const foam = (tick >> 2) & 3;
+      pushSprite(out, `surge_foam_${foam}`, 0, 34, 'under', 0.62);
+      pushSprite(out, `surge_foam_${(foam + 2) & 3}`, 0, -28, 'under', 0.42, false, 0xffffff, {
+        scaleX: 0.88, scaleY: -0.68,
+      });
+      // Small air bubbles rise between the two foam crests.
+      for (let i = 0; i < 6; i++) {
+        const u = mod(t + i * 6, 36) / 36;
+        const size = 0.16 + u * 0.18;
+        pushSprite(out, 'sonar_ring_0', (i - 2.5) * 13 + 3 * Math.sin(t * 0.12 + i), 26 - u * 54,
+          'under', 0.7 * (1 - u), false, 0x9feaff, { scaleX: size, scaleY: size });
+      }
+    }
     emitSonarRings(out, 0, 8, t, corePresence === 2, 0, fade);
     if (corePresence === 2) {
       pushSprite(out, `surge_foam_${(tick >> 1) & 3}`, 0, 36, 'under', 0.84 * fade);

@@ -233,7 +233,7 @@ function emitBreachRing(
 ): void {
   const frame = ((tick >> 2) + seed) & 3;
   const pulse = 0.86 + 0.14 * Math.sin(time * 0.28 + seed * 1.3);
-  pushSprite(out, 'heat', x, y, 'under', 0.62 * pulse * fade, true, 0xffffff, {
+  pushSprite(out, 'heat', x, y, 'under', 0.76 * pulse * fade, true, 0xffffff, {
     scaleX: 1.4,
     scaleY: 1.4,
   });
@@ -241,9 +241,12 @@ function emitBreachRing(
     scaleX: 0.95 + frame * 0.05,
     scaleY: 0.95 + frame * 0.05,
   });
-  pushSprite(out, 'glow_amber', x, y, 'over', 0.52 * pulse * fade, true);
+  pushSprite(out, 'glow_amber', x, y, 'over', 0.68 * pulse * fade, true);
   const eAge = mod(time + seed * 11, 22);
   pushSprite(out, 'ember', x + Math.sin(eAge * 0.4 + seed) * 10, y - eAge * 0.85, 'over', (1 - eAge / 22) * fade, true);
+  if (eAge < 9) {
+    pushSprite(out, `spark_${Math.floor(eAge / 3)}`, x + (seed % 2 ? -15 : 15), y - 10 - eAge, 'over', 0.8 * fade, true);
+  }
 }
 
 function emitSubterraneanTrailSpot(
@@ -254,8 +257,19 @@ function emitSubterraneanTrailSpot(
   seed: number,
   fade: number,
 ): void {
-  const pulse = 0.26 + 0.16 * Math.sin(time * 0.18 + seed * 1.7);
-  pushSprite(out, 'heat', x, y, 'under', pulse * fade, true, 0xffffff, { scaleX: 0.9, scaleY: 0.9 });
+  // Stagger the molten rings down the spine. The larger leading boil marks the drill head.
+  const pulse = 0.5 + 0.16 * Math.sin(time * 0.18 + seed * 1.7);
+  const frame = mod(Math.floor(time / 6) + seed, 4);
+  const scale = seed === 0 ? 1.45 : 0.78;
+  pushSprite(out, 'heat', x, y, 'under', pulse * fade, true, 0xffffff, { scaleX: scale * 1.3, scaleY: scale * 1.3 });
+  pushSprite(out, `lava_breach_${frame}`, x, y, 'under', (pulse + 0.12) * fade, false, 0xffffff, {
+    scaleX: scale, scaleY: scale,
+  });
+  if (seed === 0) {
+    pushSprite(out, `fissure_${mod(Math.floor(time / 8), 3)}`, x, y, 'under', 0.74 * fade, true, 0xffffff, {
+      scaleX: 0.68, scaleY: 0.68,
+    });
+  }
   const eAge = mod(time + seed * 13, 28);
   pushSprite(
     out,
@@ -290,7 +304,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entering = !dead && s.entryTicksLeft > 0;
   const tier = dead ? 3 : s.scarTier;
   const phase = s.phaseIndex;
-  const headPresence = dead ? 0 : (s.partPresence?.(CORE_ID) ?? 0);
+  const headPresence = dead ? 0 : (s.hullPresence ?? s.partPresence?.(CORE_ID) ?? 0);
   const headVisible = !hulk && headPresence !== 1 && headPresence !== 3;
   const entryLead = entering ? Math.min(22, Math.round(s.entryTicksLeft * 0.2)) : 0;
 
@@ -434,7 +448,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   // 3. Draw volcanic mortar tail stinger FIRST (furthest back, overlapped by `seg_7`).
   if (!hulk) {
-    const stingerPresence = stingerAlive ? (s.partPresence?.(S7_WYRM_STINGER) ?? 0) : 0;
+    const stingerPresence = stingerAlive ? (s.partPresence?.(S7_WYRM_STINGER) ?? headPresence) : 0;
     const stingerRot =
       stingerAlive && s.partAngle1024 !== undefined
         ? ang1024ToPixiRot(s.partAngle1024(S7_WYRM_STINGER))
@@ -459,6 +473,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     } else if (stingerAlive && stingerPresence === 2) {
       emitBreachRing(out, stingerX, stingerY, tick, t, 19, fade);
     } else if (stingerAlive && stingerPresence === 3) {
+      pushSprite(out, 'tail_stinger', stingerX, stingerY, 'under', 0.32 * fade, false, 0x271c18, { rotation: stingerRot });
       emitSubterraneanTrailSpot(out, stingerX, stingerY, t, 19, fade);
     } else if (!stingerAlive) {
       const deadTint = dead && age >= 68 ? 0xfff0cc : 0xffffff;
@@ -488,7 +503,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         alive && s.partAngle1024 !== undefined
           ? ang1024ToPixiRot(s.partAngle1024(id))
           : Math.atan2(aheadY - dy, aheadX - dx) - Math.PI / 2;
-      const presence = alive ? (s.partPresence?.(id) ?? 0) : 0;
+      const presence = alive ? (s.partPresence?.(id) ?? headPresence) : 0;
 
       if (alive && presence === 0) {
         const shutterOpen = s.partShutterOpen?.(id) ?? false;
@@ -545,6 +560,9 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       } else if (alive && presence === 2) {
         emitBreachRing(out, dx, dy, tick, t, i + 1, fade);
       } else if (alive && presence === 3) {
+        pushSprite(out, 'seg_armor_d08', dx, dy, 'under', 0.32 * fade, false, 0x271c18, {
+          dir16Base: 'v8b_s7_seg_armor', rotation: rot,
+        });
         emitSubterraneanTrailSpot(out, dx, dy, t, i + 1, fade);
       } else if (!alive) {
         // Destroyed segment: charred pre-lit 16-dir vertebra wreck + smoking soot & glowing embers.
@@ -586,6 +604,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (headPresence === 2) {
       emitBreachRing(out, 0, 0, tick, t, 0, fade);
     } else if (headPresence === 3) {
+      pushSprite(out, 'wyrm_head_closed', 0, 0, 'under', 0.4 * fade, false, 0x271c18, { rotation: headYaw });
       emitSubterraneanTrailSpot(out, 0, 0, t, 0, fade);
     } else if (headPresence === 0) {
       // Switch to gaping furnace maw in P3 or once all spine segments are stripped.

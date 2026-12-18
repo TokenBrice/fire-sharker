@@ -3,6 +3,8 @@
  * Fire Sharker Core V2 — Lane 0B Articulated Boss Compositor, Stage Hazard VFX,
  * Multi-Form Boss Bar (D-045), Subsurface Presence & Refit Bay Trophy Strip Tests.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Graphics, Sprite, type Container } from 'pixi.js';
@@ -19,6 +21,11 @@ import { stepStageMechanics } from '@sim/systems/stageMechanics';
 import {
   BOSS_S1_VISUAL_SPEC,
   BOSS_S2_VISUAL_SPEC,
+  BOSS_S4_VISUAL_SPEC,
+  BOSS_S6_VISUAL_SPEC,
+  BOSS_S7_VISUAL_SPEC,
+  BOSS_S8_VISUAL_SPEC,
+  BOSS_S10_VISUAL_SPEC,
   registerBossVisualSpec,
   unregisterBossVisualSpec,
   type BossOverlaySprite,
@@ -1292,6 +1299,133 @@ describe('Refit Bay Read-Only Boss Trophy Strip (D-083)', () => {
     expect(Number(modal.dataset.heightPx)).toBeLessThanOrEqual(512);
     // Preserves banned-legacy-copy contract
     expect(c.innerHTML).not.toMatch(/salvage(?![ _]rig)|hangar|\bpoms?\b|boon|hammer/i);
+  });
+});
+
+describe('Core boss dive cues and sliding gun mounts (D-089, D-091)', () => {
+  function overlayFrames(stage: number, spec: BossVisualSpec) {
+    const path = resolve(__dirname, `../../assets/sprites/core-s${stage}-boss/manifest.json`);
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { sprites: { id: string }[] };
+    const ids = new Set(manifest.sprites.map((sprite) => sprite.id));
+    const tints = new Set<number>();
+    return (tick: number, state: Partial<BossOverlayState>) => {
+      const out: BossOverlaySprite[] = [];
+      spec.overlay!({
+        tick, time: tick + 0.5, phaseIndex: 1, scarTier: 0, entryTicksLeft: 0, wreckAge: -1,
+        x: 135, partAlive: () => true, ...state,
+      }, out);
+      const invalid = out.find((o) => !ids.has(o.id) || !(o.alpha >= 0 && o.alpha <= 1)
+        || ![o.x, o.y, o.scaleX ?? 1, o.scaleY ?? 1, o.rotation ?? 0].every(Number.isFinite));
+      expect(invalid, `S${stage} tick ${tick}`).toBeUndefined();
+      for (const sprite of out) {
+        if (!tints.has(sprite.tint)) assertZeroForbiddenMagenta(sprite.tint, sprite.id);
+        tints.add(sprite.tint);
+      }
+      return out.filter((o) => o.alpha > 0);
+    };
+  }
+
+  it('S6 closes the shadow on warning, then dims the hull and all attached effects without a ripple', () => {
+    const spec = BOSS_S6_VISUAL_SPEC;
+    expect(spec.subsurfaceCue).toBe(false);
+    expect(spec.submergedHullAlpha).toBeGreaterThan(0);
+    const draw = overlayFrames(6, spec);
+    const frame = (hullPresence: number, wreckAge = -1) => draw(80, {
+      hullPresence, phaseIndex: 2, phaseTicks: 30, y: 220, scarTier: 2, wreckAge,
+      partAlive: (id) => wreckAge < 0 && id === 'boss_s6_otakebi_core',
+    });
+    const live = frame(0);
+    const warning = frame(2);
+    const dip = frame(3);
+    const shadow = (sprites: BossOverlaySprite[]) => sprites.find((o) => o.layer === 'shadow' && o.id === 'v8b_s6_hull')!;
+    expect(shadow(warning).y).toBeLessThan(shadow(live).y);
+    expect(shadow(dip).y).toBeLessThan(shadow(warning).y);
+    expect(shadow(dip).alpha).toBeLessThan(shadow(live).alpha);
+    expect(live.some((o) => o.id.startsWith('v8b_s6_flame_'))).toBe(true);
+    expect(dip.map((o) => o.id)).toEqual(live.map((o) => o.id));
+    dip.forEach((o, i) => {
+      expect(o.alpha).toBeLessThan(live[i]!.alpha);
+      expect(o.tint).toBe(spec.submergedHullTint);
+      expect(o.scaleX).toBeCloseTo((live[i]!.scaleX ?? 1) * spec.submergedHullScale!);
+      if (o.layer !== 'shadow') {
+        expect(o.x).toBe(Math.round(live[i]!.x * spec.submergedHullScale!));
+        expect(o.y).toBe(Math.round(live[i]!.y * spec.submergedHullScale!));
+      }
+    });
+    expect(frame(3, 96)).toEqual(frame(0, 96));
+  });
+
+  it('S4 keeps a fin, bow wave and churning sand visible for the whole dive with Harpoon dead', () => {
+    const draw = overlayFrames(4, BOSS_S4_VISUAL_SPEC);
+    for (let tick = 0; tick < 40; tick++) {
+      const out = draw(tick, {
+        partAlive: (id) => id.endsWith('_l') || id.endsWith('fl') || id.endsWith('rl'),
+        partPresence: () => 3, bodyPose: (i) => i === 0 ? [tick, 10, 0] : null,
+      });
+      const fin = out.find((o) => o.id === 'v8b_s4_fin')!;
+      expect(fin.alpha).toBe(1);
+      expect(Math.abs(fin.x - (tick - 48))).toBeLessThanOrEqual(3);
+      expect(out.some((o) => o.id.startsWith('v8b_s4_spray_') && o.x === fin.x && o.y === fin.y - 2)).toBe(true);
+      expect(out.some((o) => o.id.startsWith('v8b_s4_bigdust_'))).toBe(true);
+      expect(out.some((o) => o.layer === 'shadow' && o.x === fin.x + 24 && o.y === fin.y)).toBe(true);
+    }
+  });
+
+  it('S7 tracks the submerged head and moving spine with continuous molten rings', () => {
+    const draw = overlayFrames(7, BOSS_S7_VISUAL_SPEC);
+    for (let tick = 0; tick < 90; tick++) {
+      const out = draw(tick, {
+        hullPresence: 3, partPresence: () => 3,
+        partInfo: (id) => id === 'boss_s7_wyrm_seg_2' ? { dx: tick - 45, dy: -72, hpFrac: 1 } : null,
+      });
+      const rings = out.filter((o) => o.id.startsWith('v8b_s7_lava_breach_'));
+      expect(rings.some((o) => o.x === 0 && o.y === 0)).toBe(true);
+      expect(rings.some((o) => o.x === tick - 45 && o.y === -72)).toBe(true);
+      expect(out.some((o) => o.id.startsWith('v8b_s7_fissure_'))).toBe(true);
+      expect(out.filter((o) => o.id === 'v8b_s7_seg_armor_d08' && o.alpha < 0.5)).toHaveLength(8);
+    }
+  });
+
+  it('S8 leaves a dim mantle below continuous sonar and foam through the whole dive', () => {
+    const draw = overlayFrames(8, BOSS_S8_VISUAL_SPEC);
+    for (let tick = 0; tick < 90; tick++) {
+      const out = draw(tick, { hullPresence: 3, partPresence: () => 3 });
+      expect(out.find((o) => o.id === 'v8b_s8_kraken_mantle')!.alpha).toBeLessThan(0.4);
+      expect(out.some((o) => o.id.startsWith('v8b_s8_sonar_ring_') && o.x === 0 && o.y === 8)).toBe(true);
+      expect(out.some((o) => o.id.startsWith('v8b_s8_surge_foam_'))).toBe(true);
+      expect(out.some((o) => o.alpha === 1 || o.flashPartId)).toBe(false);
+    }
+  });
+
+  it('S10 keeps a deck plate and contact shadow beneath each sliding gun and its wreck', () => {
+    const spec = BOSS_S10_VISUAL_SPEC;
+    const draw = overlayFrames(10, spec);
+    const guns = spec.parts.filter((p) => p.partId.startsWith('boss_s10_broadside_'));
+    expect(guns).toHaveLength(4);
+    for (const slide of [0, -20, 20]) {
+      for (const live of [true, false]) {
+        const out = draw(40, {
+          phaseIndex: 0, formIndex: 0,
+          partAlive: (id) => live || !guns.some((g) => g.partId === id),
+          partInfo: (id) => {
+            const gun = guns.find((g) => g.partId === id);
+            return live && gun ? { dx: gun.offsetX, dy: gun.offsetY + slide, hpFrac: 1 } : null;
+          },
+          lastPartOffset: (id) => {
+            const gun = guns.find((g) => g.partId === id);
+            return !live && gun ? [gun.offsetX, gun.offsetY + slide] : null;
+          },
+        });
+        for (const gun of guns) {
+          const x = gun.offsetX;
+          const y = gun.offsetY + slide + 2;
+          const turret = live ? 'v8b_s10_broadside_turret_d08' : 'v8b_s10_broadside_turret_wreck';
+          expect(out).toContainEqual(expect.objectContaining({ id: turret, layer: 'top', x, y }));
+          expect(out).toContainEqual(expect.objectContaining({ id: 'v8b_s10_core_locked', layer: 'over', x, y }));
+          expect(out.some((o) => o.layer === 'over' && o.tint === 0 && o.alpha < 1 && o.x === x + 2 && o.y === y + 3)).toBe(true);
+        }
+      }
+    }
   });
 });
 

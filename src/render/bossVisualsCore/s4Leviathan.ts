@@ -212,17 +212,18 @@ function emitHammerSandVortex(
     scaleX: 1.05,
     scaleY: 1.05,
   });
-  // Six churning sand-vortex dust billows spiralling around Hammer's burrow coordinates
-  const vortexRadius = warning ? 28 + 6 * pulse : 22 + 5 * pulse;
-  for (let i = 0; i < 6; i++) {
-    const ang = t * 0.13 + (i * Math.PI * 2) / 6;
+  // Keep the churning rim outside the fin, widening as the prow breaks through.
+  const vortexRadius = warning ? 34 + 7 * pulse : 28 + 5 * pulse;
+  const dustScale = warning ? 1.25 : 1.12;
+  for (let i = 0; i < 8; i++) {
+    const ang = t * 0.13 + (i * Math.PI * 2) / 8;
     const vx = cx + Math.cos(ang) * vortexRadius;
     const vy = cy + Math.sin(ang) * (vortexRadius * 0.85);
     const frame = mod(Math.floor(t / 3) + i, 6);
-    pushSprite(out, `v8b_s4_bigdust_${frame}`, vx, vy, 'over', warning ? 0.86 : 0.78, false, 0xf2dfc2, {
+    pushSprite(out, `v8b_s4_bigdust_${frame}`, vx, vy, 'over', warning ? 0.95 : 0.88, false, 0xf2dfc2, {
       rotation: ang + Math.PI / 2,
-      scaleX: warning ? 1.15 : 1.0,
-      scaleY: warning ? 1.15 : 1.0,
+      scaleX: dustScale,
+      scaleY: dustScale,
     });
   }
   // Erupting sand plumes & sprays on the north and south rims of the burrow
@@ -321,7 +322,7 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     [h0x, h0y],
     [h1x, h1y],
   ];
-  const hammerPresence = !dead && alive[0] ? (s.partPresence?.(`${P}core_l`) ?? 0) : 0;
+  const hammerPresence = !dead && alive[0] ? (s.partPresence?.(`${P}core_l`) ?? s.hullPresence ?? 0) : 0;
   const hammerWarning = hammerPresence === 2;
   const hammerSubmerged = hammerPresence === 3;
   const harpoonWeaving = !dead && Boolean(alive[1]) && (Math.abs(h1x) > 4 || Math.abs(h1y) > 4 || h1Ang !== 0);
@@ -355,17 +356,17 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (i === 0 && hammerSubmerged) continue;
     const [ox, oy] = hullOffsets[i]!;
     const bank = i === 1 ? harpoonBankRad : 0;
-    const shAlpha = i === 0 && hammerWarning ? 0.55 : 1;
+    const tuck = i === 0 && hammerWarning;
     pushSprite(
       out,
       alive[i] ? `v8b_s4_shadow_${h.t}` : `v8b_s4_shadow_dead_${h.t}`,
-      ox,
-      oy + drag(i),
+      ox - (tuck ? 6 : 0),
+      oy + drag(i) - (tuck ? 5 : 0),
       'shadow',
-      shAlpha,
+      tuck ? 0.48 : 1,
       false,
       0xffffff,
-      bank !== 0 ? { rotation: bank } : undefined,
+      tuck ? { scaleX: 0.9, scaleY: 0.88 } : bank !== 0 ? { rotation: bank } : undefined,
     );
   }
   if (!skiffsSplit || dead) {
@@ -442,8 +443,10 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     // only the Hammer's dorsal fin breaks the sand, weaving in the vortex with a bow wave of sand at its base
     const fx = h0x - 48 + Math.round(Math.sin(t * 0.21) * 3);
     const fy = h0y + V8_S4_FIN_Y + ((tick >> 3) & 1);
-    pushSprite(out, 'v8b_s4_fin', fx, fy, 'under');
-    pushSprite(out, `v8b_s4_spray_${(tick >> 1) & 3}`, fx, fy - 2, 'under', 0.9, false, 0xf6e6cc);
+    // The hull plate is anchored 48 px right of its centre. Centre its half-size shadow on the fin.
+    pushSprite(out, 'v8b_s4_hull_l', fx + 24, fy, 'shadow', 0.62, false, 0xffffff, { scaleX: 0.5, scaleY: 0.44 });
+    pushSprite(out, 'v8b_s4_fin', fx, fy, 'top');
+    pushSprite(out, `v8b_s4_spray_${(tick >> 1) & 3}`, fx, fy - 2, 'top', 0.96, false, 0xf6e6cc);
   }
 
   // ── Harpoon independent flanking dune wake & warm amber harpoon-tether glows

@@ -407,13 +407,20 @@ function renderForm0Dreadnought(
     }
   }
 
-  // 4x 16-direction crimson broadside turrets (`boss_s10_broadside_fl/fr/rl/rr`), nudged +2 px Y to sit flush in barbettes
+  // The sliding guns and their carriages share the same pivot, including the last pose of a wreck.
   for (let i = 0; i < F0_BROADSIDES.length; i++) {
     const b = F0_BROADSIDES[i]!;
+    const live = s.partAlive(b.partId);
+    if (live && isPartHidden(s, b.partId)) continue;
     const [px, py] = partOffset(s, b.partId, b.fallbackX, b.fallbackY);
     const drawY = py + 2;
-    if (s.partAlive(b.partId)) {
-      if (isPartHidden(s, b.partId)) continue;
+    // Reuse the closed armoured collar and two shutter leaves as a deck plate with parallel runners.
+    // Cast its contact shadow on the deck itself, above the hull and below the plate.
+    pushSprite(out, 'core_locked', px + 2, drawY + 3, 'over', { tint: 0x000000, alpha: 0.52, scaleX: 1.2 });
+    pushSprite(out, 'core_locked', px, drawY, 'over', { tint: 0x8999ac, scaleX: 1.2 });
+    pushSprite(out, 'shutter_l', px - 14, drawY, 'over', { tint: 0xb4bfcc, scaleX: 0.5 });
+    pushSprite(out, 'shutter_r', px + 14, drawY, 'over', { tint: 0xb4bfcc, scaleX: 0.5 });
+    if (live) {
       const rawAng = s.partAngle1024?.(b.partId) ?? 0;
       let aimRot = rawAng !== 0 ? angle1024ToRad(rawAng) : 0;
       if (s.targetDx !== undefined && s.targetDy !== undefined) {
@@ -425,7 +432,7 @@ function renderForm0Dreadnought(
         flashPartId: b.partId,
       });
     } else {
-      pushSprite(out, 'broadside_turret_wreck', px, drawY, 'over');
+      pushSprite(out, 'broadside_turret_wreck', px, drawY, 'top');
       emitFire(out, px, drawY, t, 20 + i, i < 2, 'top');
       emitTrail(out, 'soot', px + 1, drawY - 6, t, 2, 7, 30 + i, 0.82, 1.1, 'top');
     }

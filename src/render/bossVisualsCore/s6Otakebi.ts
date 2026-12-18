@@ -31,6 +31,9 @@ const sid = (id: string): SpriteId => id as SpriteId;
 
 /** Cloud-deck shadow offset while flying (screen px): far to the lower-right, it flies high (`FLY_SHADOW` in fx.ts). */
 export const V8_S6_FLY_SHADOW = [26, 58] as const;
+const UNDERPASS_ALPHA = 0.34;
+const UNDERPASS_TINT = 0x8ea8c8;
+const UNDERPASS_SCALE = 0.88;
 /** Boom thruster nozzles (flames start here and trail aft, up-screen) — `MACHINE.booms` in ship.ts. */
 export const V8_S6_BOOMS: readonly (readonly [number, number])[] = [[-84, -39], [84, -39]];
 /** Where a failing boom smokes and burns (on top of the nacelle, behind its crimson band). */
@@ -448,9 +451,11 @@ function emitInterceptorOverdrive(
 }
 
 export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
+  const first = out.length;
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
+  const presence = dead ? 0 : (s.hullPresence ?? s.partPresence?.(`${ID}_core`) ?? 0);
   const age = dead ? s.wreckAge : 0;
   const tier = dead ? 3 : s.scarTier;
   const entering = !dead && s.entryTicksLeft > 0;
@@ -478,7 +483,7 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   //    breathes gently in flight and closes in as the burning wreck loses height.
   const e = entering ? clamp01(s.entryTicksLeft / ENTRY_TICKS) : 0;
   const far = 1 + 3.4 * e ** 1.3;
-  const descend = dead ? clamp01(age / HULK_AGE) * 0.3 : 0;
+  const descend = dead ? clamp01(age / HULK_AGE) * 0.3 : presence === 3 ? 0.56 : presence === 2 ? 0.22 : 0;
   const bobX = dead ? 0 : Math.round(1.2 * Math.sin(t / 90));
   const bobY = dead ? 0 : Math.round(1.8 * Math.sin(t / 64 + 1));
   const sdx = Math.round(V8_S6_FLY_SHADOW[0] * far * (1 - descend)) + bobX;
@@ -502,7 +507,7 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const hullShadowExtra: SpriteExtra | undefined = overdrive
       ? { scaleX: 1 - 0.22 * foldT, scaleY: 1 + 0.12 * foldT }
       : undefined;
-    pushSprite(out, 'v8b_s6_hull', sdx, sdy, 'shadow', 0.95, false, 0xffffff, hullShadowExtra);
+    pushSprite(out, 'v8b_s6_hull', sdx, sdy, 'shadow', presence === 2 ? 0.76 : 0.95, false, 0xffffff, hullShadowExtra);
 
     // ── Outer wings: P1 docked intact wings, P2 detached LIVE wing-drones only, P3 folded bare interceptor!
     for (let i = 0; i < wingDrones.length; i++) {
@@ -753,6 +758,20 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const cyc = Math.floor(t / 5);
     if (h01(cyc + 77) < 0.5 * hulkA) pushSprite(out, `v8b_s6_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', hulkA);
   }
+
+  // Match the renderer's hull transform about the boss origin, including folded wings and exhaust.
+  if (presence === 3) {
+    for (let i = first; i < out.length; i++) {
+      const sprite = out[i]!;
+      sprite.x = Math.round(sprite.x * UNDERPASS_SCALE);
+      sprite.y = Math.round(sprite.y * UNDERPASS_SCALE);
+      sprite.scaleX = (sprite.scaleX ?? 1) * UNDERPASS_SCALE;
+      sprite.scaleY = (sprite.scaleY ?? 1) * UNDERPASS_SCALE;
+      sprite.alpha *= UNDERPASS_ALPHA;
+      sprite.tint = UNDERPASS_TINT;
+      delete sprite.flashPartId;
+    }
+  }
 }
 
 // ── Install: v0.8 sky-dreadnought data ─────────────────────────────────────────────────────────────────────────────
@@ -762,6 +781,10 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 /** Install the v0.8 Core S6 sky-dreadnought art fields onto `spec`. */
 export function k6InstallV8(spec: BossVisualSpec): void {
   const s = spec as Mutable<BossVisualSpec>;
+  s.subsurfaceCue = false;
+  s.submergedHullAlpha = UNDERPASS_ALPHA;
+  s.submergedHullTint = UNDERPASS_TINT;
+  s.submergedHullScale = UNDERPASS_SCALE;
   s.animatedLayers = V8_ANIMATED;
   s.scarLayers = V8_SCARS;
   s.cores = v8Cores(spec.cores);
