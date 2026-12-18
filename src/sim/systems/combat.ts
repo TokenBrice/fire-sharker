@@ -141,7 +141,7 @@ import {
 } from './weapons/index';
 import { lanceArmorPenBps } from './weapons/flame';
 import { extendSolarFlare } from './weapons/flamer';
-import { cutOrdnanceWith, emitOrdnanceExplosion, emitOrdnanceHolderHit, staggerOrdnanceHolder } from './weapons/shared';
+import { cutOrdnanceWith, emitOrdnanceExplosion, emitOrdnanceHolderHit, rangeFalloffDamageSub, staggerOrdnanceHolder } from './weapons/shared';
 
 /* ------------------------------------------------------------------ */
 /* Tunables                                                            */
@@ -175,13 +175,15 @@ const ENEMY_PUSH_TOP_MARGIN_FX = 4_096;
 const MEDAL_CACHE_COUNT = 5;
 /** Close-range-safe Threat Rank >= 2 revenge bullet safeguards. */
 const REVENGE_MAX_PER_TICK = 4;
-const REVENGE_MIN_PLAYER_DIST_FX = 12_288; // 48 px universal distance backstop
+const REVENGE_MIN_PLAYER_DIST_FX = 18_432; // 72 px universal distance backstop
 const REVENGE_BULLET_SPEED_FX = 384; // <= 410 (ENEMY_BULLET_SLOW_FX)
 const REVENGE_BULLET_RADIUS_FX = 384;
 const REVENGE_BULLET_DAMAGE_SUB = 100;
 const REVENGE_BULLET_MAX_AGE_TICKS = 600;
-/** Cyan Shrike `close_air_support`: non-boss air kills within 64 px of the killing shooter. */
-const SHRIKE_CLOSE_AIR_RADIUS_FX = 16_384;
+/** Cyan Shrike: non-boss air and ground kills within 144 px, with double credit within 64 px. */
+const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
+const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
+const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 /** Arc boss-part hop ceiling (<= 12% per hop, <= 1 boss hop per chain) matching the v0.6 contract. */
 const ARC_BOSS_PART_MAX_BPS = 1_200;
 const ARC_SEEN_MAX = 16;
@@ -2283,12 +2285,8 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
  * bands, post-bounce bonuses) happens after it in the handler's `hitDamageSub` (Refit v2).
  */
 function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry): number {
-  const dy = absInt(s.originY - s.y);
-  const falloff = registry.weapons[s.weaponId].falloff;
-  const span = falloff.farFx - falloff.nearFx;
-  if (dy <= falloff.nearFx || span <= 0) return damageSub;
-  const past = minInt(dy, falloff.farFx) - falloff.nearFx;
-  return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
+  const lanceRange = s.weaponId === 'wpn_flame' && s.firedFocused ? s.rangeFx : 0;
+  return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, absInt(s.originY - s.y), lanceRange);
 }
 
 /** Core V2 (e): the frontal guard arc of live boss part `partId`, when it owns one. */
@@ -2504,7 +2502,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
       }
       e.hpSub -= dmg;
-      e.lastHitSource = shot.isBombShrapnel ? 'bomb_shrapnel' : 'shot';
+      e.lastHitSource = shot.isBombShrapnel ? 'bomb_shrapnel' : (shot.isShrapnel || shot.genDepth > 0) ? 'splash' : 'shot';
       e.lastHitPilot = shot.pilot;
       const killed = wasAlive && e.hpSub <= 0;
       if (killed) {
@@ -2638,9 +2636,9 @@ function isBossDyingThisTick(world: WorldState, registry: ContentRegistry): bool
  * Spawns one Threat Rank >= 2 close-range-safe revenge bullet obeying ALL 7 Hard Safeguards:
  *  1. Standard recyclable bullet (`isBoss: false`, `ordnanceKind: 'none'`, `grazeEligible: true`, `speedFx <= 410`).
  *  2. Caller enforces world-global `<= 4` revenge bullets per tick.
- *  3. Suppressed for `'bomb'`, `'bomb_shrapnel'`, `'arc'`, and `'ram'` kills (`lastHitSource`).
+ *  3. Suppressed for bombs, bomb shrapnel, arc, ram and secondary Overhaul kills (splash, burn, shockwave).
  *  4. Suppressed during `sectorClearInvuln` (`sectorClearGraceTicks > 0`).
- *  5. Universal `r < 48 px` distance backstop from ANY active alive player.
+ *  5. Universal `r < 72 px` distance backstop from ANY active alive player.
  *  6. Never spawned by boss parts (`bossPartId === null`) or during boss death purge.
  *  7. Never Threat-scaled (plain authored speed; exempt from `bulletSpeedBps`).
  */
@@ -2651,7 +2649,10 @@ function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
     e.lastHitSource === 'bomb' ||
     e.lastHitSource === 'bomb_shrapnel' ||
     e.lastHitSource === 'arc' ||
-    e.lastHitSource === 'ram'
+    e.lastHitSource === 'ram' ||
+    e.lastHitSource === 'splash' ||
+    e.lastHitSource === 'burn' ||
+    e.lastHitSource === 'shockwave'
   ) {
     return false;
   }
@@ -2661,11 +2662,10 @@ function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
   let bestDistSq = 0;
   for (const pl of world.players) {
     if (!pl.active || pl.status !== 'Alive') continue;
-    // Universal r < 48 px distance backstop protects Shark Fire, Buckshot, and shielded ramming.
-    if (fxWithinRadius(e.x, e.y, pl.x, pl.y, REVENGE_MIN_PLAYER_DIST_FX - 1)) return false;
     const dx = pl.x - e.x;
     const dy = pl.y - e.y;
     const dSq = dx * dx + dy * dy;
+    if (dSq < REVENGE_MIN_PLAYER_DIST_FX * REVENGE_MIN_PLAYER_DIST_FX) return false;
     if (target === null || dSq < bestDistSq) {
       target = pl;
       bestDistSq = dSq;
@@ -2779,12 +2779,24 @@ function settleKillCapacitor(world: WorldState, registry: ContentRegistry, e: En
   if (e.lastHitSource === 'ram' || e.capacitorValue <= 0) return;
   const killer = e.lastHitPilot < 0 ? null : at(world.players, e.lastHitPilot);
   if (killer !== null && hasSystemFlag(killer, SYS_FLAG.SALVAGE_RIG)) spawnSalvageCell(world, e);
-  const closeAirSupport =
-    killer !== null &&
-    e.layer === 'air' &&
-    registry.weaponPlanes[killer.weaponId].chassisRule === 'close_air_support' &&
-    fxWithinRadius(killer.x, killer.y, e.x, e.y, SHRIKE_CLOSE_AIR_RADIUS_FX);
-  creditKillCapacitor(world, e.capacitorValue, closeAirSupport ? killer : null);
+  if (
+    killer === null ||
+    registry.weaponPlanes[killer.weaponId].chassisRule !== 'close_air_support' ||
+    !fxWithinRadius(killer.x, killer.y, e.x, e.y, SHRIKE_CLOSE_AIR_RADIUS_FX)
+  ) {
+    creditKillCapacitor(world, e.capacitorValue);
+    return;
+  }
+  if (fxWithinRadius(killer.x, killer.y, e.x, e.y, SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX)) {
+    creditKillCapacitor(world, e.capacitorValue, killer);
+    return;
+  }
+  // Pay the outer band in one credit so rate scaling and full-shield overflow round only once.
+  for (const pl of world.players) {
+    if (hasSystemFlag(pl, SYS_FLAG.SALVAGE_RIG)) continue;
+    if (pl === killer) creditCapacitor(world, pl, scaleBps(e.capacitorValue, SHRIKE_CLOSE_AIR_KILL_CAP_BPS), 'close_kill');
+    else creditCapacitor(world, pl, e.capacitorValue, 'kill');
+  }
 }
 
 function settleKills(world: WorldState, registry: ContentRegistry): void {

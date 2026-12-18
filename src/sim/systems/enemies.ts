@@ -45,6 +45,8 @@ import { liveFenceEndpoint, segmentHitsSolidWall, trophyThermalSlowActive, troph
 import { threatRankDef } from './threat';
 import {
   ANCHOR_STATE,
+  FAMILY_FLIGHT,
+  ownedRank,
   SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
   seekerInstantRelock,
@@ -318,9 +320,9 @@ function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
 }
 
 /** On-screen acquisition only: never spawn-camp foes still above the top edge or hugging the playfield border. */
-function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: boolean): boolean {
-  // Core V2: a hidden / submerged part or unit cannot be locked.
-  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return false;
+function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, shot: V07ShotSlotView): boolean {
+  // A piercing missile must drop a held lock and skip that foe on every subsequent acquisition.
+  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || shot.hitUids.includes(e.uid)) return false;
   if (
     e.y < SEEKER_MIN_ACQUIRE_Y_FX ||
     e.x < SEEKER_ACQUIRE_MARGIN_FX ||
@@ -330,7 +332,7 @@ function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: bool
     return false;
   }
   if (e.bossPartId === null) return e.shutterOpen;
-  if (!allowBoss) return false;
+  if (shot.isShrapnel) return false;
   // Smart boss targeting: skip cores armored by surviving hardpoints in their armorGroup.
   if (world.boss.coreUids.includes(e.uid)) return !isCoreArmoredForSeeker(world, e);
   return e.shutterOpen;
@@ -347,7 +349,7 @@ function preferredSeekerTarget(e: EnemySlot): boolean {
  *  - When multiple unarmored boss cores live (S4 Twin-Hull), prefers the lowest-HP unarmored core.
  *  - Round-robins deterministically across on-screen eligible foes (zero FOCUS nose-axis override).
  */
-function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number, allowBoss: boolean): EnemySlot | null {
+function findSeekerTarget(world: WorldState, rrIndex: number, shot: V07ShotSlotView): EnemySlot | null {
   const enemies = world.pools.enemies;
   let eligibleCount = 0;
   let preferredCount = 0;
@@ -357,7 +359,7 @@ function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number
   // Pass 1: size the eligible pool and resolve the Twin-Hull smart pick.
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i]!;
-    if (e.uid === excludeUid || !isEligibleSeekerTarget(world, e, allowBoss)) continue;
+    if (!isEligibleSeekerTarget(world, e, shot)) continue;
     eligibleCount += 1;
     if (e.bossPartId !== null) hasBoss = true;
     else if (preferredSeekerTarget(e)) preferredCount += 1;
@@ -378,7 +380,7 @@ function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number
   let ordinal = 0;
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i]!;
-    if (e.uid === excludeUid || !isEligibleSeekerTarget(world, e, allowBoss)) continue;
+    if (!isEligibleSeekerTarget(world, e, shot)) continue;
     if (prefer && !preferredSeekerTarget(e)) continue;
     if (ordinal === pick) return e;
     ordinal += 1;
@@ -386,10 +388,11 @@ function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number
   return null;
 }
 
-function findEligibleSeekerByUid(world: WorldState, uid: number, allowBoss: boolean): EnemySlot | null {
+function findEligibleSeekerByUid(world: WorldState, shot: V07ShotSlotView): EnemySlot | null {
+  const uid = shot.homingTargetUid;
   if (uid < 0) return null;
   for (const e of world.pools.enemies) {
-    if (e.uid === uid) return isEligibleSeekerTarget(world, e, allowBoss) ? e : null;
+    if (e.uid === uid) return isEligibleSeekerTarget(world, e, shot) ? e : null;
   }
   return null;
 }
@@ -409,13 +412,11 @@ function stepHomingAndRicochetShots(world: WorldState): void {
     if (!shot.active) continue;
 
     if (shot.ricochetRemaining > 0) {
-      if (shot.x <= WALL_BANK_MARGIN_FX && shot.vx < 0) {
-        shot.x = WALL_BANK_MARGIN_FX;
-        shot.vx = -shot.vx;
-        shot.ricochetRemaining -= 1;
-        shot.angleAng = fxAtan2(shot.vy, shot.vx) & ANGLE_MASK;
-      } else if (shot.x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && shot.vx > 0) {
-        shot.x = PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
+      const left = shot.x <= WALL_BANK_MARGIN_FX && shot.vx < 0;
+      const right = shot.x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && shot.vx > 0;
+      if (left || right) {
+        shot.x = left ? WALL_BANK_MARGIN_FX : PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
+        if (shot.weaponId === 'wpn_spread' && ownedRank(shot.upgradeMask, FAMILY_FLIGHT) >= 2) shot.pierceRemaining += 1;
         shot.vx = -shot.vx;
         shot.ricochetRemaining -= 1;
         shot.angleAng = fxAtan2(shot.vy, shot.vx) & ANGLE_MASK;
@@ -427,10 +428,7 @@ function stepHomingAndRicochetShots(world: WorldState): void {
 
     const owner = world.players[shot.pilot];
     const instantRelock = seekerInstantRelock(shot.upgradeMask);
-    // Non-boss-damaging shrapnel seekers (e.g. Swarm Echo rebound) never lock onto boss parts.
-    const allowBoss = !shot.isShrapnel;
-
-    let target = findEligibleSeekerByUid(world, shot.homingTargetUid, allowBoss);
+    let target = findEligibleSeekerByUid(world, shot);
     // MACROSS instant relock fires only when a held lock is lost (target killed / left the field); a missile that
     // never locked still flies its launch coast, so stationary boss parts see the bare-tier arc.
     const needRetarget = shot.retargetTimerTicks <= 0 || (instantRelock && target === null && shot.homingTargetUid >= 0);
@@ -438,7 +436,7 @@ function stepHomingAndRicochetShots(world: WorldState): void {
       shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
       if (target === null) {
         const rr = owner.seekerRrIndex;
-        target = findSeekerTarget(world, rr, -1, allowBoss);
+        target = findSeekerTarget(world, rr, shot);
         owner.seekerRrIndex = rr + 1;
         shot.homingTargetUid = target !== null ? target.uid : -1;
       }

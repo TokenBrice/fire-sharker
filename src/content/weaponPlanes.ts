@@ -85,9 +85,10 @@ export const WASP_BOMB_PICKUP_CAP_RAW = 120_000;
 export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;
 /** `no_bomb_bay`: Score burst paid per `WASP_OVERFLOW_SCORE_STEP_CAP` overflow (0 DPS, 0 bombs). */
 export const WASP_OVERFLOW_SCORE_BURST = 5_000;
-/** `close_air_support` (Cyan Shrike): non-boss air kills within 64 px of the killing shooter. */
-export const SHRIKE_CLOSE_AIR_RADIUS_FX = 16_384;
-/** `close_air_support`: raw kill-Capacitor source multiplier (`capacitorValue * 2`, outside the rate-bonus cap). */
+/** Cyan Shrike: raw kill Capacitor for non-boss air and ground kills within 144 px, doubled within 64 px. */
+export const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
+export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
+export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
 
 /* ------------------------------------------------------------------ */
@@ -175,9 +176,9 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     hullHalfWFx: 4_864,
     hullNoseFx: 3_072,
     hullTailFx: 3_584,
-    hitboxRadiusFx: 512,
-    moveSpeedFx: 736,
-    focusSpeedFx: 368,
+    hitboxRadiusFx: 448,
+    moveSpeedFx: 784,
+    focusSpeedFx: 392,
     grazeRadiusFx: 4_096,
     startBombs: 1,
     maxBombs: 2,
@@ -187,7 +188,7 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     lives: 3,
     chassisRule: 'close_air_support',
     ruleTitle: 'Close Air Support',
-    ruleSummary: 'Non-boss air kills within 64 px of your ship pay double kill Capacitor.',
+    ruleSummary: 'Non-boss air and ground kills within 144 px pay ×1.5 kill Capacitor (×2 within 64 px).',
   },
   wpn_flamer: {
     weaponId: 'wpn_flamer',
@@ -236,18 +237,18 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     hullNoseFx: 4_864,
     hullTailFx: 4_608,
     hitboxRadiusFx: 576,
-    moveSpeedFx: 608,
-    focusSpeedFx: 304,
+    moveSpeedFx: 640,
+    focusSpeedFx: 320,
     grazeRadiusFx: 4_608,
     startBombs: 1,
     maxBombs: 2,
     maxShieldCharges: 2,
     startShieldCharges: 2,
-    capacitorRateBonusBps: -1_500,
+    capacitorRateBonusBps: 0,
     lives: 3,
     chassisRule: 'dual_aegis_hull',
     ruleTitle: 'Dual Aegis Hull',
-    ruleSummary: 'The only native 2-shield chassis (launches full) at the cost of -15% Capacitor gain rate.',
+    ruleSummary: 'The only native 2-shield chassis (launches full).',
   },
 };
 
