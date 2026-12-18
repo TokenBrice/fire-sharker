@@ -27,9 +27,9 @@ const BIT_RECYCLER = overhaulBit('wu_flamer_nova_2');
 const BIT_SOLAR = overhaulBit('wu_flamer_nova_3');
 
 const BREATH = WEAPON_UPGRADES.wu_flamer_dragon_3.params;
-const BREATH_HOLD = BREATH.focusHoldTicks ?? 90;
-const BREATH_WALL = BREATH.durationTicks ?? 72;
-const BREATH_PERIOD = Math.max(1, BREATH.periodTicks ?? 180);
+const BREATH_HOLD = BREATH.focusHoldTicks ?? 60;
+const BREATH_WALL = BREATH.durationTicks ?? 90;
+const BREATH_PERIOD = Math.max(1, BREATH.periodTicks ?? 150);
 const WHITE_HOT_TICKS = WEAPON_UPGRADES.wu_flamer_nova_1.params.durationTicks ?? 360;
 const SOLAR_WHITE_HOT_TICKS = WEAPON_UPGRADES.wu_flamer_nova_3.params.durationTicks ?? 480;
 const LANCE_NEAR_PX = (WEAPON_UPGRADES.wu_flamer_dragon_2.params.nearRangeFx ?? 30_720) / 256;
@@ -53,8 +53,8 @@ const TRAIL_SLOTS = 3;
 const TRAIL_SAMPLE_TICKS = 30;
 const TRAIL_PACK_OFFSET_PX = 64;
 const TRAIL_PACK_SPAN = 512;
-/** Furnace wall: 48 px ahead, ±56 px (sim `BREATH_WALL_AHEAD_FX` / `BREATH_WALL_HALF_SPAN_FX`). */
-const WALL_AHEAD_PX = 48;
+/** Furnace wall: 112 px ahead, ±56 px (sim `BREATH_WALL_AHEAD_FX` / `BREATH_WALL_HALF_SPAN_FX`). */
+const WALL_AHEAD_PX = 112;
 const WALL_HALF_SPAN_PX = 56;
 const FLANK_ROOT_PX = 8;
 const SHOT_STANDARD = 0;
@@ -145,7 +145,7 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
   g.moveTo(cx + FLANK_ROOT_PX * s, cy).lineTo(cx + 5 * s, cy - 10 * s);
   g.stroke(stroke(frame, 'flameEmberHot', 2, 0.8));
   if ((p.upgradeMask & BIT_DRAGON_LANCE) !== 0) {
-    // Dragon Lance: brackets the +40% edge of the close ramp (120 px ahead; the bonus fades out by 176 px).
+    // Dragon Lance: brackets the +40% edge of the close ramp (120 px ahead; the bonus fades out by 260 px).
     const ly = cy - LANCE_NEAR_PX * s;
     g.moveTo(cx - 9 * s, ly + 3 * s).lineTo(cx - 9 * s, ly).lineTo(cx - 5 * s, ly);
     g.moveTo(cx + 9 * s, ly + 3 * s).lineTo(cx + 9 * s, ly).lineTo(cx + 5 * s, ly);
@@ -163,7 +163,7 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
     return;
   }
   // Furnace wall: a burning band at the flame front with licking tongues.
-  const wy = cy - WALL_AHEAD_PX * s;
+  const wy = Math.max(8 * s, cy - WALL_AHEAD_PX * s);
   const x0 = cx - WALL_HALF_SPAN_PX * s;
   const w = WALL_HALF_SPAN_PX * 2 * s;
   const fade = Math.min(1, (BREATH_WALL - phase) / 8);

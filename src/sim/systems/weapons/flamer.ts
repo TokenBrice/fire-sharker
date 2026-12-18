@@ -3,17 +3,17 @@
  * bonuses of overhauls-v3.md §4). No card lowers the plain weapon (v4 §2).
  *
  *   DRAGON (Focus) I Dragon Core: focused, the flank tendrils stop sweeping and fuse forward into the core lanes (+1
- *         pierce, +40% stage damage); a Focus form, so releasing Focus gives the sweep back on the next volley → II
+ *         pierce, +40% stage damage, 360 px flank reach). Releasing Focus restores the sweep on the next volley → II
  *         Dragon Lance: the fused lanes pierce 40% of armor and hit +40% within 120 px of the muzzle → III Dragon
  *         Breath: after 60 ticks of Focus (cumulative: releasing Focus pauses the charge and the surge cycle, it never
  *         resets them), a 90-tick surge (every tendril ×3, wider, cutting ordnance, plus a burning furnace wall at the
  *         flame front), repeating every 150 focused ticks.
- *   HYDRA (Flight) I Hydra Steering: the flanks sweep a 50% wider arc and lean against the strafe (`steerBps`) → II
+ *   HYDRA (Flight) I Hydra Steering: flanks reach 25% farther, sweep a 50% wider arc and lean against the strafe → II
  *         Wide Wings: the sweep widens up to +20° with speed and the flank roots leave a 90-tick fire trail that burns
  *         air and ground → III Fire-Ring Whirls: 6 orbiting fireballs that cut ordnance and stream behind the moving
- *         plane as a heavy wake (double hits).
+ *         plane as a heavy wake (double hits), firing forward embers every 24 ticks.
  *   NOVA (Role) I White-Hot: 360 ticks after a bomb the flames sweep 50% wider, run +50%, +1 pierce and cut
- *         ordnance → II Recycler: White-Hot primary kills refill bomb fragments 3× (one bomb back per window at most)
+ *         ordnance → II Recycler: primary boss hits earn fragments, White-Hot primary kills refill 3× (one bomb per window)
  *         → III Solar Flare: White-Hot lasts 480 ticks plus up to 240 from kills. Bombs plant a 240-tick anchor that pulses fire,
  *         pulls pickups and lends the partner's shots that cross it +50% on stage enemies.
  *
@@ -21,7 +21,7 @@
  * take their Overhaul damage only through the two-state calibration (D-076): each primary is stamped at fire time
  * with its condition level (`conditionStamp`: the swing-weighted mean of the owned cards' conditions — focused for
  * Dragon Core, inside a surge for Dragon Breath, plane speed for HYDRA, White-Hot for NOVA), and `bossConditionBps`
- * adds Dragon Lance's share at hit time when a focused lane strikes within 120 px. `bossVolleyExpectation` models the
+ * adds Dragon Lance's share at hit time when a focused lane strikes within 260 px. `bossVolleyExpectation` models the
  * geometry only (fused lanes, surge width, the flank sweep on its live angle lattice), so no condition is modelled
  * twice; each primary also carries its volley's shape (`volleyStamp`: the sweep arc Hydra, Wide Wings' speed and
  * White-Hot widened, Hydra's lean, White-Hot's wider flanks) so `E` models the volley that really flew. Trails,
@@ -34,8 +34,9 @@
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import type { OverhaulParams, WeaponUpgradeId } from '@content/weaponUpgrades';
-import { BPS_ONE, GAUGE_FULL } from '@sim/constants';
+import { BPS_ONE, GAUGE_FULL, PLAYFIELD_H_FX, TICK_HZ } from '@sim/constants';
 import { absInt, clampInt, divTrunc, fxCos, fxMul, fxSegmentHitsCircle, fxSin, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { effectiveBombStockCap } from '@sim/state/pilotStats';
 import type { EnemySlot } from '@sim/state/pools';
 import { addBombFragments } from '../capacitor';
 import {
@@ -69,6 +70,7 @@ import {
   laneHitsTarget,
   plantOrRefreshAnchor,
   spawnOrbiter,
+  spawnShotAt,
   sweepLaneHitBps,
   syncOrStepPilotOrbiters,
 } from './shared';
@@ -105,13 +107,14 @@ const BREATH_PERIOD_TICKS = 150;
 const BREATH_DAMAGE_BPS = 30_000;
 /** Surged tendrils are 4 px wider during the furnace wall. */
 const BREATH_SURGE_WIDTH_FX = 1_024;
-/** Furnace wall: 48 px ahead of the plane, ±56 px wide, 8 px half-thickness; burns every 6 ticks for 25% of a volley. */
-const BREATH_WALL_AHEAD_FX = 12_288;
+/** Furnace wall: 112 px ahead of the plane, ±56 px wide, 8 px half-thickness; burns every 6 ticks for 25% of a volley. */
+const BREATH_WALL_AHEAD_FX = 28_672;
 const BREATH_WALL_HALF_SPAN_FX = 14_336;
 const BREATH_WALL_HALF_WIDTH_FX = 2_048;
 const BREATH_WALL_BURN_EVERY = 6;
 const BREATH_WALL_DAMAGE_BPS = 2_500;
-/** Hydra defaults: steer lean (20°), +50% sweep arc, Wide Wings +20° at full speed. */
+/** Hydra defaults: +25% reach, steer lean (20°), +50% sweep arc, Wide Wings +20° at full speed. */
+const HYDRA_RANGE_BPS = 12_500;
 const HYDRA_STEER_MAX_ANG = 57;
 const HYDRA_ARC_BONUS_ANG = 47;
 const WIDE_WINGS_SPEED_ARC_ANG = 57;
@@ -144,11 +147,17 @@ const FIRE_RING_SLOT_TOLERANCE_ANG = 64;
 const FIRE_RING_HIT_DAMAGE_BPS = 4_000;
 /** Below 15% speed the ring stays centred (and the wake does not burn heavy). */
 const FIRE_RING_WAKE_MIN_BPS = 1_500;
+/** Moving Whirls launch one forward ember at 12 px per tick for 60% of a volley. */
+const EMBER_EVERY_TICKS = 24;
+const EMBER_SPEED_FX = 3_072;
+const EMBER_DAMAGE_BPS = 6_000;
 /** White-Hot: 6 s (Solar Flare 8 s); +50% on stage enemies; flank tendrils 2 px wider. */
 const WHITE_HOT_TICKS = 360;
 const WHITE_HOT_DAMAGE_BPS = 15_000;
 const WHITE_HOT_WIDTH_FX = 512;
-/** Recycler: 2.5% of a bomb per primary kill before the card's `fragmentBps` (3×). */
+/** Recycler: one bomb per 20 seconds of continuous boss contact with every lane. */
+const RECYCLER_BOSS_FRAGMENTS_PER_SECOND = 30_000;
+/** White-Hot pays 2.5% of a bomb per primary kill before the card's `fragmentBps` (3×). */
 const RECYCLER_KILL_FRAGMENTS = 15_000;
 const RECYCLER_FRAGMENT_BPS = 30_000;
 /** Solar Flare: partner shots that crossed the anchor add +50% of their damage to stage enemies they touch. */
@@ -398,7 +407,7 @@ function lanceShareBps(tables: V07WeaponTables, mask: number): number {
 
 /** A Fire Shark primary lane (the only shots that reach boss parts). */
 function isPrimary(shot: V07ShotSlotView): boolean {
-  return shot.genDepth === 0 && shot.shotBehavior === SHOT_BEHAVIOR.STANDARD;
+  return shot.genDepth === 0 && !shot.isShrapnel && !shot.isBombShrapnel && shot.shotBehavior === SHOT_BEHAVIOR.STANDARD;
 }
 
 /** Dragon Lance card params (the close-range ramp keys live on the card). */
@@ -444,6 +453,12 @@ function hydraArcBonusAng(tables: V07WeaponTables, rankHydra: number): number {
   return rankHydra >= 1 ? (prm(tables, FAMILY_FLIGHT, rankHydra).sweepArcBonusAng ?? HYDRA_ARC_BONUS_ANG) : 0;
 }
 
+/** Round up to the first collision pass that reaches the extended range. */
+function flightTicks(rangeFx: number, speedFx: number): number {
+  const speed = maxInt(1, speedFx);
+  return divTrunc(rangeFx + speed - 1, speed);
+}
+
 function tagPrimary(
   _ctx: V07ShotEmitterContext,
   p: V07PilotWeaponView,
@@ -456,6 +471,10 @@ function tagPrimary(
   shot.anchorPulseInterval = TAG.stamp;
   const isFlank = (emitter.sweepSide ?? 0) !== 0;
   const flags = volley.flags;
+  if (isFlank && ((flags & FLAG_FUSED) !== 0 || volley.rank1 >= 1)) {
+    shot.rangeFx = (flags & FLAG_FUSED) !== 0 ? PLAYFIELD_H_FX : scaleBps(emitter.rangeFx, HYDRA_RANGE_BPS);
+    shot.maxAgeTicks = flightTicks(shot.rangeFx, scaleBps(emitter.speedFx, volley.speedBps));
+  }
   if ((flags & FLAG_FUSED) !== 0) {
     // Dragon Core: every tendril flies straight up from a core lane (+1 pierce); Lance adds armor pen.
     shot.pierceRemaining += 1;
@@ -567,12 +586,13 @@ function stepHydraTrail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void
 }
 
 /** Dragon Breath furnace wall: cuts ordnance every tick and burns air / ground along it every 6 ticks (non-boss). */
-function stepFurnaceWall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef): void {
-  const y = p.y - BREATH_WALL_AHEAD_FX;
+function stepFurnaceWall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, phase: number): void {
+  const y = maxInt(BREATH_WALL_HALF_WIDTH_FX, p.y - BREATH_WALL_AHEAD_FX);
   const burn = ctx.world.tick % BREATH_WALL_BURN_EVERY === 0;
   const flags = SEGMENT_FLAG.ORDNANCE | (burn ? SEGMENT_FLAG.AIR | SEGMENT_FLAG.GROUND : 0);
   const dmg = burn ? scaleBps(tierTotalDmgSub(tierDef), BREATH_WALL_DAMAGE_BPS) : 0;
   ctx.damageSegment(p, p.x - BREATH_WALL_HALF_SPAN_FX, y, p.x + BREATH_WALL_HALF_SPAN_FX, y, BREATH_WALL_HALF_WIDTH_FX, dmg, flags);
+  if (phase === 0) ctx.emitProc(p, 'supernova_split', p.x, y);
 }
 
 /** The pilot's planted Solar Flare anchor (`null` = none). */
@@ -666,6 +686,15 @@ function slotIntoRing(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, orb: V0
   }
 }
 
+function fireEmber(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
+  const tier = getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
+  const damage = scaleBps(tierTotalDmgSub(tier), EMBER_DAMAGE_BPS);
+  const ember = spawnShotAt(ctx, p, p.x, p.y, ANGLE_UP, EMBER_SPEED_FX, 1_280, damage, 0, flightTicks(PLAYFIELD_H_FX, EMBER_SPEED_FX), PLAYFIELD_H_FX);
+  if (ember === null) return;
+  ember.isShrapnel = true;
+  ember.genDepth = 1;
+}
+
 /** Fireball contact: sets the trail burn; in the moving wake the fireball hits a second time (heavy wake). */
 function onFireRingHit(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot): void {
   const card = prm(ctx.tables, FAMILY_FLIGHT, 3);
@@ -700,11 +729,20 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
 /* Boss expectation                                                    */
 /* ------------------------------------------------------------------ */
 
+// The shared sweep model truncates range to whole steps. Pass the exact last step on a scratch emitter.
+const HYDRA_SWEEP = { rangeFx: 0 };
+
+function hydraSweepEmitter(em: ProjectileEmitterDef): ProjectileEmitterDef {
+  const lane = Object.assign(HYDRA_SWEEP, em);
+  lane.rangeFx = flightTicks(scaleBps(em.rangeFx, HYDRA_RANGE_BPS), em.speedFx) * em.speedFx;
+  return lane;
+}
+
 /**
  * Unfused volley: static core lanes + the triangle-wave flank sweeps over `a0 .. a1 + arcBonusAng`, sampled on the
  * live angle lattice and turned by `leanAng`; flanks `flankWidthFx` wider (White-Hot).
  */
-function sweepExpectation(tierDef: WeaponTierDef, arcBonusAng: number, leanAng: number, flankWidthFx: number, geo: BossHitGeometry): number {
+function sweepExpectation(tierDef: WeaponTierDef, hydra: boolean, arcBonusAng: number, leanAng: number, flankWidthFx: number, geo: BossHitGeometry): number {
   let e = 0;
   for (const em of tierDef.emitters) {
     const side = em.sweepSide ?? 0;
@@ -713,7 +751,7 @@ function sweepExpectation(tierDef: WeaponTierDef, arcBonusAng: number, leanAng: 
       const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, em.hitboxRadiusFx);
       if (laneHitsTarget(x0, geo.cy, ANGLE_UP, em.hitboxRadiusFx, reach, geo)) e += em.damageSub * em.count * BPS_ONE;
     } else {
-      e += em.damageSub * em.count * sweepLaneHitBps(tierDef, em, x0, geo.cy, arcBonusAng, leanAng, em.hitboxRadiusFx + flankWidthFx, geo);
+      e += em.damageSub * em.count * sweepLaneHitBps(tierDef, hydra ? hydraSweepEmitter(em) : em, x0, geo.cy, arcBonusAng, leanAng, em.hitboxRadiusFx + flankWidthFx, geo);
     }
   }
   return e;
@@ -727,8 +765,10 @@ function fusedExpectation(tierDef: WeaponTierDef, widthFx: number, flankWidthFx:
   let e = 0;
   for (const em of tierDef.emitters) {
     const x0 = geo.cx + fusedOffsetFx(tierDef, em);
-    const radius = em.hitboxRadiusFx + widthFx + ((em.sweepSide ?? 0) !== 0 ? flankWidthFx : 0);
-    if (laneHitsTarget(x0, geo.cy, ANGLE_UP, radius, laneCenterReachFx(em.rangeFx, em.speedFx, 0, radius), geo)) e += em.damageSub * em.count * BPS_ONE;
+    const flank = (em.sweepSide ?? 0) !== 0;
+    const radius = em.hitboxRadiusFx + widthFx + (flank ? flankWidthFx : 0);
+    const reach = flank ? flightTicks(PLAYFIELD_H_FX, em.speedFx) * em.speedFx : laneCenterReachFx(em.rangeFx, em.speedFx, 0, radius);
+    if (laneHitsTarget(x0, geo.cy, ANGLE_UP, radius, reach, geo)) e += em.damageSub * em.count * BPS_ONE;
   }
   return e;
 }
@@ -765,13 +805,20 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     TAG.tier = null;
   },
 
-  onShotHit() {
-    // Card hits resolve in `hitDamageSub` (stage multipliers) and the per-tick systems.
+  onShotHit(ctx, p, shot, e) {
+    if (e.bossPartId === null || !isPrimary(shot) || ownedRank(shot.upgradeMask, FAMILY_ROLE) < 2) return;
+    const pilot = ctx.world.players[p.pilot];
+    if (pilot.status !== 'Alive' || pilot.bombs >= effectiveBombStockCap(pilot)) return;
+    // Boss parts stop primary pierce. Divide each volley's credit over its lanes, independent of White-Hot kills.
+    const tier = getWeaponTier(ctx.tables.weapons[shot.weaponId], shot.weaponLevel);
+    let lanes = 0;
+    for (const em of tier.emitters) lanes += em.count;
+    addBombFragments(ctx.world, pilot, divTrunc(RECYCLER_BOSS_FRAGMENTS_PER_SECOND * tier.cooldownTicks, TICK_HZ * lanes));
   },
 
   onShotKill(ctx, p, shot) {
     // Recycler: primary kills during White-Hot refill bomb fragments, one bomb at most per window.
-    if (ownedRank(shot.upgradeMask, FAMILY_ROLE) < 2 || !whiteHotActive(p, ctx.world.tick)) return;
+    if (!isPrimary(shot) || ownedRank(shot.upgradeMask, FAMILY_ROLE) < 2 || !whiteHotActive(p, ctx.world.tick)) return;
     const regs = p.overhaulRegs;
     const paid = recycledPaid(regs);
     const frag = minInt(scaleBps(RECYCLER_KILL_FRAGMENTS, prm(ctx.tables, FAMILY_ROLE, 2).fragmentBps ?? RECYCLER_FRAGMENT_BPS), GAUGE_FULL - paid);
@@ -817,6 +864,9 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (ownedRank(mask, FAMILY_FOCUS) >= 3) stepBreathCharge(ctx.tables, p, alive || status === 'PendingDeathbomb');
     const rankFlight = ownedRank(mask, FAMILY_FLIGHT);
     if (alive && rankFlight >= 2) stepHydraTrail(ctx, p);
+    if (alive && rankFlight >= 3 && ctx.world.tick % EMBER_EVERY_TICKS === 0 && planeSpeedBps(ctx.tables, p) >= FIRE_RING_WAKE_MIN_BPS) {
+      fireEmber(ctx, p);
+    }
     if (alive && rankFlight >= 3 && ctx.world.tick % FIRE_RING_SPAWN_EVERY === 0) {
       const ring = prm(ctx.tables, FAMILY_FLIGHT, 3);
       if (countPilotOrbiters(ctx, p.pilot) < (ring.orbitCap ?? 6)) {
@@ -828,10 +878,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     }
     if (alive && ownedRank(mask, FAMILY_FOCUS) >= 3) {
       const phase = dragonBreathPhase(ctx.tables, p);
-      if (phase >= 0) {
-        stepFurnaceWall(ctx, p, getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
-        if (phase === 0) ctx.emitProc(p, 'supernova_split', p.x, p.y - BREATH_WALL_AHEAD_FX);
-      }
+      if (phase >= 0) stepFurnaceWall(ctx, p, getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel), phase);
     }
     if (ownedRank(mask, FAMILY_ROLE) >= 3) {
       const anchor = findSolarAnchor(ctx.world.pools.playerShots as V07ShotSlotView[], p.pilot);
@@ -876,7 +923,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   bossConditionBps(ctx, _p, shot) {
-    // The fire-time stamp, plus Dragon Lance's share when a focused lane strikes within 120 px of its muzzle.
+    // The fire-time stamp, plus Dragon Lance's share when a focused lane strikes inside the 260 px ramp.
     if (!isPrimary(shot) || !shot.firedFocused || ownedRank(shot.upgradeMask, FAMILY_FOCUS) < 2) return shot.conditionBps;
     return shot.conditionBps + divTrunc(lanceShareBps(ctx.tables, shot.upgradeMask) * closeRampConditionBps(laneFlownFx(shot), lanceParams(ctx.tables)), BPS_ONE);
   },
@@ -910,9 +957,10 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
       const surged = fusedExpectation(tierDef, BREATH_SURGE_WIDTH_FX, flankWidthFx, geo);
       return divTrunc(fused * (BPS_ONE - wallBps) + surged * wallBps, BPS_ONE);
     }
-    if (shape <= 0) return sweepExpectation(tierDef, hydraArcBonusAng(tables, ownedRank(mask, FAMILY_FLIGHT)), 0, 0, geo);
+    const hydra = ownedRank(mask, FAMILY_FLIGHT);
+    if (shape <= 0) return sweepExpectation(tierDef, hydra >= 1, hydraArcBonusAng(tables, hydra), 0, 0, geo);
     const arc = (shape - 1) % STAMP_ARC_SPAN;
     const lean = divTrunc(shape - 1, STAMP_ARC_SPAN) - STAMP_LEAN_OFFSET;
-    return sweepExpectation(tierDef, arc, lean, flankWidthFx, geo);
+    return sweepExpectation(tierDef, hydra >= 1, arc, lean, flankWidthFx, geo);
   },
 };
