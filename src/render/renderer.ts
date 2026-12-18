@@ -424,6 +424,36 @@ export function resolveAvailableEnemySprite(
   return atlas.has(primary) ? primary : MISSING_SPRITE_PLACEHOLDER_ID;
 }
 
+/** Resolve live stance and shutter frames only when the stage pack supplies them. */
+export function enemyStateSprite(
+  atlas: Pick<SpriteAtlas, 'has'>,
+  en: Readonly<EnemySlot>,
+  tick: number,
+): SpriteId {
+  const base = ENEMY_SPRITES[en.enemyId ?? ''] ?? 'enemy_tank_light';
+  let variant: SpriteId | undefined;
+  switch (en.enemyId) {
+    case 'enemy_sovereign_catapult_silo':
+      if (en.shutterOpen) variant = 'v8u_s10_catapult_silo_open';
+      break;
+    case 'enemy_deck_supercannon':
+      if (en.shutterOpen) variant = 'v8u_s10_deck_supercannon_open';
+      break;
+    case 'enemy_caldera_phalanx':
+      if (en.stanceTicks > 0) variant = 'v8u_s7_caldera_phalanx_open';
+      break;
+    case 'enemy_mirror_escort': {
+      // One counter per stance. The spent mirror vents even if the stance timer is still running.
+      const def = ENEMIES[en.enemyId];
+      const spent = tick - en.lastReflectTick < (def.directionalArmor?.stanceHoldTicks ?? 30);
+      if (en.stanceTicks > 0 && !spent) variant = 'v8u_s9_mirror_escort_reflect';
+      else if (spent || (en.attackTimers[0] ?? 0) > def.attacks[0]!.firstShotDelayTicks) variant = 'v8u_s9_mirror_escort_vent';
+      break;
+    }
+  }
+  return variant && atlas.has(variant) ? variant : base;
+}
+
 /** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */
 const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
   'enemy_light_tank',
@@ -1201,6 +1231,9 @@ export function resolvePilotWingmanPods(p: Readonly<PilotStatsView>): readonly W
   return hasSystemFlag(p, SYS_FLAG.POINT_DEFENSE_DRONE) ? POINT_DEFENSE_PODS : NO_WINGMAN_PODS;
 }
 
+/** Encloses the opaque corners of all three baked PixelLab scorch masks. */
+export const NAPALM_SCORCH_RADIUS_PX = 15;
+
 export interface NapalmDecalPlacement {
   x: number;
   y: number;
@@ -1411,6 +1444,24 @@ export function resolveBossWindDirection(
   return 1;
 }
 
+/** Signed crosswind for both the streaks and regional rain. A queued gust is still a preview
+ * on the last warning tick, when the sim has decremented the timer but applies zero force. */
+export function resolveWindCue(world: Readonly<WorldState>, lastWindCueSign: -1 | 0 | 1) {
+  const { boss, stageMech, stageWindForceFx } = world;
+  if (boss.active && (boss.windTelegraphTicks > 0 || boss.windActiveTicks > 0 || boss.windForceFx !== 0)) {
+    return {
+      forceFx: boss.windForceFx || resolveBossWindDirection(boss, lastWindCueSign) * 64,
+      active: boss.windActiveTicks > 0 || (boss.windTelegraphTicks === 0 && boss.windForceFx !== 0),
+    };
+  }
+  if (world.timeline.sectorClearGraceTicks > 0) return null;
+  if (stageWindForceFx !== 0) return { forceFx: stageWindForceFx, active: true };
+  if (stageMech.windTelegraphTicks > 0 || stageMech.windActiveTicks > 0) {
+    return { forceFx: stageMech.windPendingFx, active: false };
+  }
+  return null;
+}
+
 class SpritePool {
   private readonly sprites: Sprite[] = [];
   private used = 0;
@@ -1451,6 +1502,20 @@ class SpritePool {
   }
 
   get count(): number { return this.used; }
+
+  /** Fit a submerged plate or multi-sprite bay around the boss origin, including its local offsets. */
+  dimSubmerged(first: number, spec: BossVisualSpec, bx: number, by: number): void {
+    const scale = spec.submergedHullScale ?? 1;
+    const x = bx * RENDER_SCALE;
+    const y = by * RENDER_SCALE;
+    for (let i = first; i < this.used; i++) {
+      const s = this.sprites[i]!;
+      s.alpha *= spec.submergedHullAlpha ?? 0;
+      if (spec.submergedHullTint !== undefined) s.tint = spec.submergedHullTint;
+      s.scale.set(s.scale.x * scale, s.scale.y * scale);
+      s.position.set(Math.round(x + (s.x - x) * scale), Math.round(y + (s.y - y) * scale));
+    }
+  }
 
   /** Positions are submitted in simulation space each frame, so scale never accumulates. */
   fitActors(scale: number, first = 0, anchorY?: number): void {
@@ -1638,6 +1703,7 @@ export class PixiRenderer {
   private v8StageBundle: V8LoadedPackBundle | null = null;
   private v8StageSectorId: string | null = null;
   private v8MountedStageSectorId: string | null = null;
+  private v8MountedStageBundle: V8LoadedPackBundle | null = null;
   private v8Pack: V8SpritePack | null = null;
   /** Per-renderer decoded stage tile kit paired with `prepareSector` so stale loads never clobber the active stage. */
   private stageTileData: StageTileData | null = null;
@@ -2630,7 +2696,9 @@ export class PixiRenderer {
       const packsReady =
         this.customBaked !== null ||
         loadedPackBundle === null ||
-        this.v8MountedStageSectorId === sectorId;
+        (this.v8MountedStageSectorId === sectorId &&
+          this.v8MountedStageBundle === loadedPackBundle &&
+          missingPackDirs(stagePackDirsForSector(sectorId), loadedPackBundle).length === 0);
       if (!coreUpdated && this.activeSectorId === sectorId && tileReady && packsReady) return;
       this.executeSectorSwap(
         sectorId,
@@ -2684,6 +2752,7 @@ export class PixiRenderer {
     const sectorSprites = stageBundle ? stageBundle.sprites : new Map<string, AtlasBakedInput>();
     hybrid.mountSectorPack(sectorId, sectorSprites, stageBundle ? { pageW: 1024, pageH: 1024 } : undefined);
     this.v8MountedStageSectorId = stageBundle ? sectorId : null;
+    this.v8MountedStageBundle = stageBundle;
     if (this.v8CoreBundle || stageBundle) {
       const mapping = resolveMergedV8Mapping(this.v8CoreBundle, stageBundle, (id) => Object.hasOwn(ENEMIES, id));
       const allSprites = new Map<string, AtlasBakedInput>();
@@ -2774,11 +2843,11 @@ export class PixiRenderer {
       this.hybridAtlas = rebuilt;
       this.atlas = rebuilt;
       atlas = rebuilt;
-      this.v8MountedStageSectorId = null;
     } else if (this.hybridAtlas) {
       this.hybridAtlas.unmountSectorPack();
-      this.v8MountedStageSectorId = null;
     }
+    this.v8MountedStageSectorId = null;
+    this.v8MountedStageBundle = null;
 
     // Step (e): Mount new Sector Pack, rebuild boss dynamic sub-textures, swap terrain field & ribbon, pre-upload & warm
     this.activeSectorId = sectorId;
@@ -3972,19 +4041,20 @@ export class PixiRenderer {
     }
 
     const tick = world.tick + alpha;
+    const wind = resolveWindCue(world, this.vfx.living.boss.lastWindCueSign);
     this.cloudPool.begin();
-    drawRegionalAir(this.stampAir, biome.id, tick, scrollPx, this.settings, this.l0ShaderActive, world.boss.active);
+    drawRegionalAir(this.stampAir, biome.id, tick, scrollPx, this.settings, this.l0ShaderActive, world.boss.active, wind?.forceFx);
     this.cloudPool.end();
 
-    // S5 Frost Crosswind directional streaks on L2c_MidAirClouds
+    // Boss and stage crosswinds share the lighter warning streaks on L2c_MidAirClouds.
     const wg = this.windGraphics;
     wg.clear();
     const boss = world.boss;
-    if (boss.active && (boss.windTelegraphTicks > 0 || boss.windActiveTicks > 0 || boss.windForceFx !== 0)) {
-      const dir = resolveBossWindDirection(boss, this.vfx.living.boss.lastWindCueSign);
-      const bossSpec = boss.bossId !== null ? getBossVisualSpec(boss.bossId) : null;
+    if (wind?.forceFx) {
+      const dir = Math.sign(wind.forceFx);
+      const bossSpec = boss.active && boss.bossId !== null ? getBossVisualSpec(boss.bossId) : null;
       const streakColor = bossSpec?.cryoAura?.windStreakColor ?? RUNTIME_COLORS.windStreak.color;
-      const activeGust = boss.windActiveTicks > 0 || (boss.windTelegraphTicks === 0 && boss.windForceFx !== 0);
+      const activeGust = wind.active;
       const streakCount = activeGust ? 10 : 5;
       const streakAlpha = activeGust ? 0.36 : 0.22;
       const speed = activeGust ? 7.5 : 3.2;
@@ -4037,11 +4107,13 @@ export class PixiRenderer {
         if (h.y !== rec.initialYFx) rec.simMovesY = true;
       }
 
-      const hx = fx(h.x);
+      const hx = Math.round(fx(h.x) * RENDER_SCALE) / RENDER_SCALE;
       // Scroll napalm hazards cleanly with terrain (adapting automatically if sim already scrolls h.y).
-      const hy = rec.simMovesY
+      const rawY = rec.simMovesY
         ? fx(h.y - scrollSpeedFx * (1 - alpha))
         : VfxSystem.groundAnchoredY(fx(h.y), rec.spawnScrollPx, scrollPx);
+      // Check spacing at the same pixel-snapped centres used by place().
+      const hy = Math.round(rawY * RENDER_SCALE) / RENDER_SCALE;
       if (hy < -32 || hy > PLAYFIELD_H + 32) continue;
 
       // Gate scorch decals strictly to solid land/deck surfaces (never water, slag, or cloud_abyss).
@@ -4050,7 +4122,7 @@ export class PixiRenderer {
 
       // Enforce non-overlapping spacing so combined scorch alpha stays strictly <= 70% (`NAPALM_MAX_ALPHA`).
       const largeZone = fx(h.radiusFx) >= 20;
-      const visualRadius = largeZone ? 24 : 12;
+      const visualRadius = NAPALM_SCORCH_RADIUS_PX * (largeZone ? 2 : 1);
       if (!canPlaceNonOverlappingNapalmDecal(this.placedNapalmScratch, placedNapalmCount, hx, hy, visualRadius)) {
         continue;
       }
@@ -4159,7 +4231,7 @@ export class PixiRenderer {
     const enemyId = en.enemyId;
     if (enemyId === null) return;
     const enemyIdStr: string = enemyId;
-    let id: SpriteId = ENEMY_SPRITES[enemyIdStr] ?? 'enemy_tank_light';
+    let id = enemyStateSprite(atlas, en, world.tick);
     if (enemyIdStr === 'enemy_shutter_bunker' || enemyIdStr === 'enemy_desert_shutter_bunker') {
       const enemyDef = (ENEMIES as Readonly<Record<string, { readonly shutter?: unknown } | undefined>>)[enemyIdStr];
       const hasShutter = enemyDef?.shutter !== undefined || enemyIdStr === 'enemy_desert_shutter_bunker';
@@ -4523,6 +4595,7 @@ export class PixiRenderer {
     spec: BossVisualSpec, tick: number, time: number, phaseIndex: number, scarTier: number, entryTicksLeft: number, wreckAge: number, x: number,
     y = 0, // b9
     bossV8: V8BossRuntimeRead | null = null,
+    hullPresence = 0,
   ): readonly BossOverlaySprite[] {
     const out = this.bossOverlayOut;
     out.length = 0;
@@ -4531,6 +4604,7 @@ export class PixiRenderer {
     st.tick = tick; st.time = time; st.phaseIndex = phaseIndex; st.scarTier = scarTier;
     st.entryTicksLeft = entryTicksLeft; st.wreckAge = wreckAge; st.x = x;
     st.y = y; // b9
+    st.hullPresence = hullPresence;
     st.formIndex = bossV8?.formIndex ?? 0;
     st.formCount = Math.max(1, bossV8?.formCount ?? 1);
     st.phaseTicks = bossV8?.phaseTicks ?? 0;
@@ -4645,13 +4719,15 @@ export class PixiRenderer {
         // v0.8 render-only overlay (machinery, smoke, fire, lamps, entrance cues); empty for specs without the hook
         const bossV8 = boss as Readonly<WorldState['boss']> & V8BossRuntimeRead;
         const hullPresence = resolveBossHullPresence(bossV8, spec, parts);
-        const hullHiddenOrSubmerged = hullPresence === 1 || hullPresence === 3;
+        const dimHull = hullPresence === 3 && (spec.submergedHullAlpha ?? 0) > 0;
+        const hideHull = hullPresence === 1 || (hullPresence === 3 && !dimHull);
+        const genericCue = spec.subsurfaceCue !== false && !spec.overlayDrawsLiveParts;
         const cueMode = resolveSubsurfaceCueMode(world.timeline.sectorId);
         let drewSubsurfaceCue = false;
 
         this.b7Boss.x = boss.x; this.b7Boss.y = boss.y; this.b7Boss.vx = boss.vx; this.b7Boss.live = true; // b7
         this.bossOverlayOriginFx[0] = boss.x; this.bossOverlayOriginFx[1] = boss.y; // b9
-        const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx, by, bossV8);
+        const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx, by, bossV8, hullPresence);
         this.b7Boss.live = false; // b7
         this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, bx, by);
         this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, bx, by, alpha, flashPool);
@@ -4669,7 +4745,7 @@ export class PixiRenderer {
             if (bp === 1 || bp === 3) continue;
             ax = bx + (boundPart.x - boss.x) / FX_SCALE + anim.offsetX;
             ay = by + (boundPart.y - boss.y) / FX_SCALE + anim.offsetY;
-          } else if (hullHiddenOrSubmerged) {
+          } else if (hideHull) {
             continue;
           }
           const shift = resolveBossThrusterTickShift(spec, anim.tickShift ?? 2, boss.phaseIndex);
@@ -4677,6 +4753,7 @@ export class PixiRenderer {
           if (!atlas.has(frameId)) continue;
           const s = this.place(pool, atlas, frameId, ax, ay);
           if (anim.mirrorX) s.scale.x = -s.scale.x;
+          if (dimHull && anim.partId === undefined) pool.dimSubmerged(pool.count - 1, spec, bx, by);
         }
 
         const rootAng1024 = bossV8.bodyAng1024?.[0] ?? 0;
@@ -4693,12 +4770,16 @@ export class PixiRenderer {
           }
         }
 
-        // 2. Main hull (skipped when hidden/submerged via `bossPresence === 1 | 3`)
-        if (!hullHiddenOrSubmerged && atlas.has(spec.hullSpriteId)) {
+        // 2. Main hull (submerged visibility is opt-in)
+        if (!hideHull && atlas.has(spec.hullSpriteId)) {
           const hx = rootRot !== 0 ? spec.hullOffsetX * cosRoot - spec.hullOffsetY * sinRoot : spec.hullOffsetX;
           const hy = rootRot !== 0 ? spec.hullOffsetX * sinRoot + spec.hullOffsetY * cosRoot : spec.hullOffsetY;
           const hullSpr = this.place(pool, atlas, spec.hullSpriteId, bx + hx, by + hy);
           if (rootRot !== 0) hullSpr.rotation = rootRot;
+          if (dimHull) pool.dimSubmerged(pool.count - 1, spec, bx, by);
+          if (hullPresence === 2 && spec.subsurfaceCue === false && !this.settings.reducedFlash) {
+            hullSpr.alpha = 0.94 + 0.06 * Math.cos(this.vfx.vfxTick * TWO_PI / 24);
+          }
         }
 
         // 3. Non-overlapping shadow silhouette pieces (ground -> L1 contactShadowPool; air -> L2b_AirShadows)
@@ -4715,7 +4796,7 @@ export class PixiRenderer {
             sx = bx + (boundPart.x - boss.x) / FX_SCALE;
             sy = by + (boundPart.y - boss.y) / FX_SCALE;
           } else {
-            if (hullHiddenOrSubmerged) continue;
+            if (hullPresence === 1 || hullPresence === 3) continue;
             if (rootRot !== 0) {
               if (hasOverlayShadow) continue;
               sx = bx + (sp.offsetX * cosRoot - sp.offsetY * sinRoot);
@@ -4754,7 +4835,7 @@ export class PixiRenderer {
             if (bp === 1 || bp === 3) continue;
             ax = bx + (boundPart.x - boss.x) / FX_SCALE + anim.offsetX;
             ay = by + (boundPart.y - boss.y) / FX_SCALE + anim.offsetY;
-          } else if (hullHiddenOrSubmerged) {
+          } else if (hideHull) {
             continue;
           }
           const shift = resolveBossThrusterTickShift(spec, anim.tickShift ?? 2, boss.phaseIndex);
@@ -4762,10 +4843,11 @@ export class PixiRenderer {
           if (!atlas.has(frameId)) continue;
           const s = this.place(pool, atlas, frameId, ax, ay);
           if (anim.mirrorX) s.scale.x = -s.scale.x;
+          if (dimHull && anim.partId === undefined) pool.dimSubmerged(pool.count - 1, spec, bx, by);
         }
 
         // 5. Progressive baked 2× battle scars (tier 1..3, supporting mirrored half-hull strips)
-        if (!hullHiddenOrSubmerged && livingBoss.scarTier >= 1) {
+        if (!hideHull && livingBoss.scarTier >= 1) {
           const tierIdx = Math.min(2, livingBoss.scarTier - 1) as 0 | 1 | 2;
           for (let i = 0; i < spec.scarLayers.length; i++) {
             const scar = spec.scarLayers[i]!;
@@ -4775,6 +4857,7 @@ export class PixiRenderer {
             const scy = rootRot !== 0 ? scar.offsetX * sinRoot + scar.offsetY * cosRoot : scar.offsetY;
             const s = this.place(pool, atlas, scarId, bx + scx, by + scy);
             if (scar.mirrorX) s.scale.x = -s.scale.x;
+            if (dimHull) pool.dimSubmerged(pool.count - 1, spec, bx, by);
             if (rootRot !== 0) s.rotation = rootRot;
           }
         }
@@ -4795,7 +4878,7 @@ export class PixiRenderer {
             const partPresence = (part as Readonly<EnemySlot> & V8EnemyPartRead).bossPresence ?? 0;
             if (partPresence === 2 || partPresence === 3) {
               drewSubsurfaceCue = true;
-              if (!spec.overlayDrawsLiveParts) {
+              if (genericCue) {
                 drawSubmergedRippleCue(
                   this.subsurfaceGraphics,
                   tx,
@@ -4892,9 +4975,10 @@ export class PixiRenderer {
                 }
               }
             }
-            if (!partSpec.hideWhenWrecked && (activationPhase ?? 0) <= boss.phaseIndex && atlas.has(partSpec.wreckedSpriteId)) {
+            if (!hideHull && !partSpec.hideWhenWrecked && (activationPhase ?? 0) <= boss.phaseIndex && atlas.has(partSpec.wreckedSpriteId)) {
               const wr = this.place(pool, atlas, partSpec.wreckedSpriteId, tx, ty);
               if (rootRot !== 0) wr.rotation = rootRot;
+              if (dimHull) pool.dimSubmerged(pool.count - 1, spec, bx, by);
             }
           }
         }
@@ -4913,7 +4997,7 @@ export class PixiRenderer {
           const corePresence = (coreSlot as (Readonly<EnemySlot> & V8EnemyPartRead) | undefined)?.bossPresence ?? hullPresence;
           if (corePresence === 2 || corePresence === 3) {
             drewSubsurfaceCue = true;
-            if (!spec.overlayDrawsLiveParts) {
+            if (genericCue) {
               drawSubmergedRippleCue(
                 this.subsurfaceGraphics,
                 coreX,
@@ -4926,7 +5010,8 @@ export class PixiRenderer {
               );
             }
           }
-          if (corePresence === 1 || corePresence === 3) continue;
+          if (corePresence === 1 || (corePresence === 3 && !dimHull)) continue;
+          const firstCoreSprite = pool.count;
           const coreExposed = liveCore ? liveCore.armorBroken : globalExposed;
           const openT = liveCore
             ? coreExposed
@@ -5039,11 +5124,13 @@ export class PixiRenderer {
           }
 
           const coreUid = liveCore && liveCore.uid > 0 ? liveCore.uid : c === 0 ? boss.coreUid : -1;
-          if (coreSprite && coreUid > 0) {
+          if (corePresence === 3) {
+            pool.dimSubmerged(firstCoreSprite, spec, bx, by);
+          } else if (coreSprite && coreUid > 0) {
             this.overlayFlash(flashPool, coreFlashId, coreSprite, coreUid);
           }
         }
-        if (!spec.overlayDrawsLiveParts && !drewSubsurfaceCue && (hullPresence === 2 || hullPresence === 3)) {
+        if (genericCue && !drewSubsurfaceCue && (hullPresence === 2 || hullPresence === 3)) {
           drawSubmergedRippleCue(
             this.subsurfaceGraphics,
             bx,
@@ -6896,16 +6983,36 @@ export class PixiRenderer {
         if ((s.fuseMode & FUSE_MODE.PROXY) !== 0 && s.fuseTriggerRadiusFx > 0) {
           g.circle(px, py, fx(s.fuseTriggerRadiusFx) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: hot, alpha: 0.16 });
         }
-      } else if (isOrbiter(s)) {
-        // N3: remember the widest live orbit per pilot for the dashed ring track drawn below.
-        const k = s.pilot === 1 ? 1 : 0;
-        if (s.orbitRadiusFx > this.orbitTrackFx[k]) {
-          this.orbitTrackFx[k] = s.orbitRadiusFx;
-          this.orbitTrackWeapon[k] = s.weaponId;
+      } else if (isOrbiter(s) && s.weaponId !== 'wpn_spread') {
+        // Shrike already draws its live blade track in overhauls/spread.ts.
+        const owner = world.players[s.pilot];
+        if (!owner || !isDrawnPilot(owner)) continue;
+        const target = s.orbitCenterPilot;
+        const partner = world.players[s.pilot === 0 ? 1 : 0];
+        const partnerAlive = partner.active && partner.status === 'Alive';
+        const midpoint = target === 2 && partnerAlive && owner.status === 'Alive';
+        const center = midpoint ? 2 : partnerAlive && target === partner.pilot ? target : s.pilot;
+        const track = this.orbitTracks[s.pilot * 3 + center]!;
+        const p = center === 2 ? owner : world.players[center]!;
+        let x = p.prevX + (p.x - p.prevX) * alpha;
+        let y = p.prevY + (p.y - p.prevY) * alpha;
+        if (midpoint) {
+          x = (x + partner.prevX + (partner.x - partner.prevX) * alpha) / 2;
+          y = (y + partner.prevY + (partner.y - partner.prevY) * alpha) / 2;
+        }
+        // Match the prev/current interpolation used for the actual L4 satellite.
+        const dx = s.prevX + (s.x - s.prevX) * alpha - x;
+        const dy = s.prevY + (s.y - s.prevY) * alpha - y;
+        const radius = Math.hypot(dx, dy);
+        if (radius > track.radius) {
+          track.radius = radius;
+          track.x = x;
+          track.y = y;
+          track.weapon = s.weaponId;
         }
       }
     }
-    this.drawOrbitTracks(world, alpha);
+    this.drawOrbitTracks();
   }
 
   // x2 BEGIN: v0.8 N2 anchor sprites (Napalm Slag pool / Solar Flare) on L5, faded like the vector pass (<= 40% alpha).
@@ -6925,28 +7032,22 @@ export class PixiRenderer {
   }
   // x2 END
 
-  /** Widest live N3 orbit radius per pilot this frame (`0` = none) + its weapon tint. */
-  private readonly orbitTrackFx: [number, number] = [0, 0];
-  private readonly orbitTrackWeapon: [WeaponId, WeaponId] = ['wpn_spread', 'wpn_spread'];
+  /** One track per owner and live centre (P1, P2, midpoint), reused each frame. */
+  private readonly orbitTracks = Array.from({ length: 6 }, () => ({
+    x: 0, y: 0, radius: 0, weapon: 'wpn_spread' as WeaponId,
+  }));
 
-  /**
-   * N3 `ORBIT` ring track (L5, `<= 22%` alpha, zero L4 cost): a slowly counter-rotating dashed circle around
-   * each pilot that owns live orbiters, so Blade Escort / Thermal Aegis / Wasp Escort / Fire-Ring Whirls read
-   * as a satellite ring distinct from N1 fuse diamonds and N2 hazard zones.
-   */
-  private drawOrbitTracks(world: Readonly<WorldState>, alpha: number): void {
+  /** N3 dashed tracks on L5 (zero L4 cost). */
+  private drawOrbitTracks(): void {
     const g = this.fxGraphics;
     const reduced = this.settings.reducedFlash;
-    for (let k = 0; k < 2; k++) {
-      const rFx = this.orbitTrackFx[k]!;
-      this.orbitTrackFx[k] = 0;
-      if (rFx <= 0) continue;
-      const p = world.players[k];
-      if (!p || !isDrawnPilot(p)) continue;
-      const cx = Math.round(fx(p.prevX + (p.x - p.prevX) * alpha) * RENDER_SCALE);
-      const cy = Math.round(fx(p.prevY + (p.y - p.prevY) * alpha) * RENDER_SCALE);
-      const r = fx(rFx) * RENDER_SCALE;
-      const [base] = ANCHOR_COLORS[this.orbitTrackWeapon[k]!];
+    for (const track of this.orbitTracks) {
+      if (track.radius <= 0) continue;
+      const cx = Math.round(fx(track.x) * RENDER_SCALE);
+      const cy = Math.round(fx(track.y) * RENDER_SCALE);
+      const r = fx(track.radius) * RENDER_SCALE;
+      track.radius = 0;
+      const [base] = ANCHOR_COLORS[track.weapon];
       const dashes = 12;
       const dashArc = TWO_PI / (dashes * 2);
       const spin = reduced ? 0 : -(this.vfx.vfxTick * 0.015) % TWO_PI;
@@ -7723,6 +7824,7 @@ export class PixiRenderer {
     this.v8StageBundle = null;
     this.v8StageSectorId = null;
     this.v8MountedStageSectorId = null;
+    this.v8MountedStageBundle = null;
     this.v8CoreBundle = null;
     this.v8Pack = null;
     this.stageTileData = null;

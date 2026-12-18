@@ -1778,6 +1778,7 @@ export class LivingWorldSystem {
       this.syncBossCoresFromSpec(spec);
 
       // Scan live boss part slots `0..BOSS_RESERVED_SLOTS-1` once (zero heap allocations).
+      let jetCoreHidden = false;
       this.aliveBossPartUidScratch.clear();
       this.aliveBossPartShutteredScratch.clear();
       const limit = Math.min(BOSS_RESERVED_SLOTS, world.pools.enemies.length);
@@ -1785,6 +1786,9 @@ export class LivingWorldSystem {
         const slot = world.pools.enemies[i]!;
         if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
         this.aliveBossPartUidScratch.set(slot.bossPartId, slot.uid);
+        if (spec?.jetOverdrive && slot.bossPartId === spec.cores[0]?.corePartId) {
+          jetCoreHidden = slot.bossPresence === 1 || slot.bossPresence === 3;
+        }
         if (!slot.shutterOpen) {
           this.aliveBossPartShutteredScratch.add(slot.bossPartId);
         }
@@ -2049,7 +2053,7 @@ export class LivingWorldSystem {
               : 0
           : 0;
         this.boss.jetOverdriveTier = jetTier;
-        if (jetSpec && jetTier >= 1 && tickAdvanced && world.hitStopTicks === 0 && world.tick % (jetTier === 2 ? 3 : 5) === 0) {
+        if (jetSpec && !jetCoreHidden && jetTier >= 1 && tickAdvanced && world.hitStopTicks === 0 && world.tick % (jetTier === 2 ? 3 : 5) === 0) {
           for (let n = 0; n < jetSpec.afterburnerOffsets.length; n++) {
             const [ox, oy] = jetSpec.afterburnerOffsets[n]!;
             this.sink.spawnSparks(

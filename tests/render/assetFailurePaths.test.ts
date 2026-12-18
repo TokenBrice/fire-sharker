@@ -24,7 +24,7 @@ import {
 } from '@render/renderer';
 import { biomeForSector } from '@render/biomes';
 import { rgbToHsv } from '@render/palette';
-import { createHybridSpriteAtlas, type AtlasBakedInput, type SpriteManifestV1 } from '@render/sprites/atlas';
+import { createHybridSpriteAtlas, sliceManifestSprites, type AtlasBakedInput, type SpriteManifestV1 } from '@render/sprites/atlas';
 import { bakeCoreAtlasSprites } from '@render/sprites/proceduralBakery';
 import {
   peekV8StagePackBundle,
@@ -52,6 +52,7 @@ import { createWorldState } from '@sim/state/world';
 import { SectorLoadErrorOverlay } from '../../src/ui/overlays/SectorLoadErrorOverlay';
 import { activeOverlay } from '../../src/ui/overlays/visibility';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
+import { decodePng } from '../../tools/gfx/png.mjs';
 import { makeHudSnapshot } from '../ui/hudFixture';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -250,6 +251,40 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
     } finally {
       renderer.dispose();
       warn.mockRestore();
+    }
+  });
+
+  it('mounts the missing Otakebi hull, overlay and directional frames on a same-sector retry', async () => {
+    const sector = 'sec_6_sky_citadel';
+    const dir = 'core-s6-boss';
+    const ids = ['v8b_s6_hull', 'v8b_s6_wing_l_0', 'v8b_s6_gunf_d08'];
+    const manifest = readJson<SpriteManifestV1>(`assets/sprites/${dir}/manifest.json`);
+    const sheet = decodePng(readFileSync(resolve(__dirname, '../../assets/sprites', dir, manifest.image)));
+    const sprites = sliceManifestSprites(manifest, new Uint8ClampedArray(sheet.data), sheet.width);
+    let offline = true;
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async (pack) => {
+      if (pack !== dir) return makeSyntheticPack(pack);
+      return offline ? null : { dir, manifest, sprites };
+    });
+    overrideKit(sector, async () => ({
+      tileset: readJson<StageTilesetJson>('assets/tiles/core_s6/tileset.json'),
+      map: readJson<StageMapJson>('assets/maps/core_s6.json'),
+    }));
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      await renderer.prepareSector(sector);
+      expect(renderer.getLastSectorLoadError()?.failedPacks).toEqual([dir]);
+      expect(renderer.getHybridAtlas()!.has('v8_failtest_s2-ground')).toBe(true);
+      for (const id of ids) expect(renderer.getHybridAtlas()!.has(id), id).toBe(false);
+
+      offline = false;
+      await renderer.prepareSector(sector);
+      expect(renderer.getLastSectorLoadError()).toBeNull();
+      for (const id of ids) expect(renderer.getHybridAtlas()!.has(id), id).toBe(true);
+    } finally {
+      renderer.dispose();
     }
   });
 

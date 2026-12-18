@@ -50,6 +50,7 @@ import {
 } from '@render/palette';
 import { rasterizeText } from '@render/pixelFont';
 import {
+  NAPALM_SCORCH_RADIUS_PX,
   PixiRenderer,
   bossSplitHalfPositions,
   canPlaceNonOverlappingNapalmDecal,
@@ -1957,7 +1958,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     expect(rotSamples[1]!.rotation).toBeCloseTo(Math.atan2(-1024, -1024) + Math.PI / 2, 5);
   });
 
-  it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, napalm_ignite <= 18t TTL on L5, flak_burst, backdraft), Score-EMP ring & non-overlapping napalm scorches', () => {
+  it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, napalm_ignite <= 18t TTL on L5, flak_burst, backdraft), Score-EMP ring & napalm barrage', () => {
     const world = coopWorld(2027);
     const vfx = new VfxSystem(2027);
 
@@ -2052,11 +2053,35 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     const barPlumes = vfx.napalmPlumes.filter((p) => p.active);
     expect(barPlumes).toHaveLength(4);
     for (const bp of barPlumes) expect(bp.maxTicks).toBeLessThanOrEqual(18);
+  });
 
-    // 4. Non-overlapping napalm scorch spacing guarantees <= 40% combined alpha on solid ground
-    const placed = [{ x: 100, y: 150, r: 24 }];
-    expect(canPlaceNonOverlappingNapalmDecal(placed, 1, 110, 155, 24)).toBe(false); // overlapping -> skipped!
-    expect(canPlaceNonOverlappingNapalmDecal(placed, 1, 150, 150, 24)).toBe(true); // spaced (50 >= 48) -> placed!
+  it('bounds every decoded scorch mask and rejects overlapping placements at both scales', () => {
+    const r = NAPALM_SCORCH_RADIUS_PX;
+    for (const id of ['napalm_scorch_0', 'napalm_scorch_1', 'napalm_scorch_2'] as const) {
+      const { width, height, anchorX, anchorY, pixelScale = 1, rgba } = baked.get(id)!;
+      let extent = 0;
+      let peak = 0;
+      for (let i = 0; i < width * height; i++) {
+        const a = rgba[i * 4 + 3]!;
+        if (!a) continue;
+        peak = Math.max(peak, a);
+        // Include the farthest corner of each nontransparent texel, not just its centre.
+        const dx = Math.abs(i % width + 0.5 - anchorX * width) + 0.5;
+        const dy = Math.abs(Math.floor(i / width) + 0.5 - anchorY * height) + 0.5;
+        extent = Math.max(extent, Math.hypot(dx, dy) / pixelScale);
+      }
+      expect(peak, id).toBeGreaterThan(0);
+      expect(peak / 255, id).toBeLessThanOrEqual(0.7);
+      expect(extent, id).toBeLessThanOrEqual(r);
+    }
+    for (const a of [r, 2 * r]) {
+      const placed = [{ x: 0, y: 0, r: a }];
+      for (const b of [r, 2 * r]) {
+        expect(canPlaceNonOverlappingNapalmDecal(placed, 1, 16, 18, b)).toBe(false);
+        expect(canPlaceNonOverlappingNapalmDecal(placed, 1, a + b - 1, 0, b)).toBe(false);
+        expect(canPlaceNonOverlappingNapalmDecal(placed, 1, a + b, 0, b)).toBe(true);
+      }
+    }
   });
 
   /**

@@ -30,7 +30,7 @@ function squall(stamp: AirStamp, drift: number, settings: AirSettings, maxAlpha 
 /** A frame is a function of the current pose, including during pause, seek and terrain-only redraw. */
 export function drawRegionalAir(
   stamp: AirStamp, biome: BiomeId, tick: number, scroll: number,
-  settings: AirSettings, shaderClouds: boolean, bossActive: boolean,
+  settings: AirSettings, shaderClouds: boolean, bossActive: boolean, windForceFx = 0,
 ): void {
   const still = settings.screenShake === 'off';
   const quiet = settings.reducedFlash || settings.screenShake === 'reduced';
@@ -51,11 +51,12 @@ export function drawRegionalAir(
     // Rolling squall cloud shadows + diagonal gale rain/spray streaks (suppressed under reducedFlash).
     squall(stamp, scroll * 0.22 + tick * 0.18, settings, 0.16);
     if (!settings.reducedFlash) {
+      const drift = windForceFx === 0 ? -0.42 : Math.sign(windForceFx) * (0.32 + Math.min(0.4, Math.abs(windForceFx) / 256));
       const count = quiet ? 5 : 10;
       for (let i = 0; i < count; i++) {
         const phase = (tick * (3.1 + (i % 3) * 0.55) + scroll * 1.15 + i * 79) % (H + 96);
         const y = phase - 48;
-        const x = ((i * 53 + 24 - phase * 0.42) % (W + 64) + (W + 64)) % (W + 64) - 32;
+        const x = ((i * 53 + 24 + phase * drift) % (W + 64) + (W + 64)) % (W + 64) - 32;
         stamp('fx_l2c_mach_cirrus', x, y, 28, 3, 0.15, 0x8cb8cc);
       }
     }

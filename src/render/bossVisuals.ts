@@ -213,6 +213,8 @@ export interface BossOverlaySprite {
 
 /** Read-only boss state handed to `BossVisualSpec.overlay` (render-side values only; never written back to the sim). */
 export interface BossOverlayState {
+  /** Resolved hull presence: 0 live, 1 hidden, 2 warning, 3 submerged. */
+  hullPresence?: number;
   /** Sim tick plus the interpolation alpha. */
   time: number;
   tick: number;
@@ -286,6 +288,12 @@ export interface BossVisualSpec {
   readonly sectorId: BiomeSectorId;
   /** `'ground'` renders on `L2a_GroundAndBoss`; `'air'` renders on `L3_AirBoss` (first child of `L3_AirUnits`). */
   readonly layer: AltitudeLayer;
+  /** Generic part, core and hull ripples default to on. Airborne underpasses can opt out. */
+  readonly subsurfaceCue?: boolean;
+  /** Positive opacity keeps the submerged hull and its attached layers visible (default hidden). */
+  readonly submergedHullAlpha?: number;
+  readonly submergedHullTint?: number;
+  readonly submergedHullScale?: number;
   readonly hullSpriteId: SpriteId;
   readonly hullOffsetX: number;
   readonly hullOffsetY: number;
