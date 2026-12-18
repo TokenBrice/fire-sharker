@@ -128,6 +128,8 @@ export interface OverhaulParams {
   readonly wallBounces?: number;
   /** Extra `tierTotalDmgSub`-normalized projectiles per volley. */
   readonly extraProjectiles?: number;
+  /** D-076: Focus Rank I can credit focused boss hits up to this share of a full tier volley, capped by actual convergence. */
+  readonly convergeRefBps?: number;
   /** Cone width multiplier vs base pattern. */
   readonly coneBps?: number;
   /** Projectile speed multiplier. */

@@ -254,7 +254,21 @@ describe('zero-credit capacitor gates', () => {
     expect(p.capacitorGauge).toBe(45_020);
   });
 
-  it('grazes credit into the gauge with a charge held and double when out of charges (Torch Bulwark, the only 2-charge chassis, -15% rate)', () => {
+  it.each(['air', 'ground'] as const)('Close Air Support boosts only the killer at both inclusive boundaries against %s', (layer) => {
+    for (const [distance, raw] of [[64 * FX_SCALE, 7_000], [64 * FX_SCALE + 1, 5_250], [144 * FX_SCALE, 5_250], [144 * FX_SCALE + 1, 3_500]] as const) {
+      const world = makeWorld({ mode: 'coop' });
+      for (const p of world.players) p.shieldCharges = 0;
+      const e = spawnDummy(world, 0, -distance, 0);
+      e.layer = layer;
+      e.capacitorValue = 3_500;
+      e.lastHitSource = 'shot';
+      e.lastHitPilot = 0;
+      stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+      expect(world.players.map((p) => p.capacitorGauge), `${distance} Fx`).toEqual([raw, 3_500]);
+    }
+  });
+
+  it('grazes credit into the gauge with a charge held and double when out of charges (Torch Bulwark, the only 2-charge chassis, normal rate)', () => {
     expect(WEAPON_PLANES.wpn_flame.maxShieldCharges).toBe(2);
     expect(MAX_SHIELD_CHARGES_V4).toBe(2);
     const withCharge = makeWorld({ weaponId: 'wpn_flame' });
@@ -263,8 +277,8 @@ describe('zero-credit capacitor gates', () => {
     spawnBullet(withCharge, pA.x + 8 * FX_SCALE, pA.y);
     stepGrazeRing(withCharge, REGISTRY);
     expect(pA.stats.grazes).toBe(1);
-    expect(pA.capacitorGauge).toBe(scaleBps(3_000, 8_500));
-    expect(pA.capacitorGauge).toBe(2_550);
+    expect(pA.combatStats.capacitorRateBonusBps).toBe(0);
+    expect(pA.capacitorGauge).toBe(3_000);
 
     const bare = makeWorld({ weaponId: 'wpn_flame' });
     const pB = p1(bare);
@@ -272,8 +286,7 @@ describe('zero-credit capacitor gates', () => {
     spawnBullet(bare, pB.x + 8 * FX_SCALE, pB.y);
     stepGrazeRing(bare, REGISTRY);
     expect(pB.stats.grazes).toBe(1);
-    expect(pB.capacitorGauge).toBe(scaleBps(6_000, 8_500));
-    expect(pB.capacitorGauge).toBe(5_100);
+    expect(pB.capacitorGauge).toBe(6_000);
   });
 
   it('the graze ring itself is skipped while invulnerable and credits 0 (no bomb fragments either) during lockout', () => {
@@ -943,14 +956,14 @@ describe('Precision Dodge', () => {
       const boosted = p1(makeWorld({ weaponId, modules: ['sys_hull_vector_thrusters'] })).combatStats.moveSpeedFx;
       expect(boosted, weaponId).toBeGreaterThan(p1(makeWorld({ weaponId })).combatStats.moveSpeedFx);
     }
-    // Worked example: Shrike 736 + 10 % = 809 → 808 / 404.
+    // Worked example: Shrike 784 + 10 % = 862 / 431.
     const shrikeThrusters = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_vector_thrusters'] }));
-    expect(shrikeThrusters.combatStats.moveSpeedFx).toBe(808);
-    expect(shrikeThrusters.combatStats.focusSpeedFx).toBe(404);
-    // Worked example: Shrike 736 − 10 % = 662 / 331.
+    expect(shrikeThrusters.combatStats.moveSpeedFx).toBe(862);
+    expect(shrikeThrusters.combatStats.focusSpeedFx).toBe(431);
+    // Worked example: Shrike 784 − 78 = 706 / 353.
     const shrikePlated = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_heavy_plating'] }));
-    expect(shrikePlated.combatStats.moveSpeedFx).toBe(662);
-    expect(shrikePlated.combatStats.focusSpeedFx).toBe(331);
+    expect(shrikePlated.combatStats.moveSpeedFx).toBe(706);
+    expect(shrikePlated.combatStats.focusSpeedFx).toBe(353);
     // Cap proof: a hypothetical +9_000 bps module clamps at 864 Fx / 432 Fx.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
     derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_hull_heavy_plating.ordinal, {
@@ -993,8 +1006,8 @@ describe('afterburner dash sweep', () => {
     expect(SYSTEM_MODULE_PARAMS.afterburnerDashTicks).toBe(12); // v0.9 g1: was 10
     expect(SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps).toBe(26_000);
     expect(SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks).toBe(120); // v0.9 g1: was 180
-    expect(DASH_SPEED_FX).toBe(1_913);
-    expect(DASH_VY).toBe(-1_913);
+    expect(DASH_SPEED_FX).toBe(2_038);
+    expect(DASH_VY).toBe(-2_038);
     const world = makeWorld({ modules: ['sys_active_afterburner'] });
     const p = p1(world);
     p.activeCooldownTicks = 0;
@@ -1290,6 +1303,75 @@ describe('ordnance-only interceptor purity', () => {
     expect(dummy.hpSub).toBe(500_000);
     expect(shot.active).toBe(true); // never consumed by a hull
     expect(p1(world).stats.kills).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Piercing shots and extended reach                                    */
+/* ------------------------------------------------------------------ */
+
+describe('Overhaul projectile travel', () => {
+  it.each(['wpn_spread', 'wpn_beam'] as const)('%s gains pierce on each wall only with Shrike Wall-Bank', (weaponId) => {
+    const world = makeWorld({ weaponId });
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    shot.weaponId = weaponId;
+    shot.upgradeMask = 0b000_011_000;
+    shot.pierceRemaining = 1;
+    shot.ricochetRemaining = 2;
+    shot.maxAgeTicks = 10;
+    shot.y = p1(world).y;
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    for (const side of [-1, 1]) {
+      shot.x = side < 0 ? 0 : PLAYFIELD_W_FX;
+      shot.vx = side * FX_SCALE;
+      stepMotionAndEnemyAI(world, REGISTRY, ctx);
+      expect(shot.vx).toBe(-side * FX_SCALE);
+      expect(shot.pierceRemaining).toBe(weaponId === 'wpn_spread' ? 3 - shot.ricochetRemaining : 1);
+    }
+  });
+
+  it('a missile drops a surviving pierced target and acquires the next foe even after spending its last pierce', () => {
+    const world = makeWorld({ weaponId: 'wpn_seeker' });
+    const first = spawnDummy(world, 0, -80 * FX_SCALE);
+    const next = spawnDummy(world, 0, -160 * FX_SCALE);
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    shot.weaponId = 'wpn_seeker';
+    shot.x = shot.prevX = first.x;
+    shot.y = shot.prevY = first.y;
+    shot.vy = -FX_SCALE;
+    shot.maxAgeTicks = 20;
+    shot.damageSub = 100;
+    shot.pierceRemaining = 1;
+    shot.homingTargetUid = first.uid;
+    shot.turnRateAng = 12;
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    stepPlayerDamageAndKills(world, REGISTRY, ctx);
+    expect(first.hpSub).toBeGreaterThan(0);
+    expect(shot.hitUids).toContain(first.uid);
+    expect(shot.pierceRemaining).toBe(0);
+    stepMotionAndEnemyAI(world, REGISTRY, ctx);
+    expect(shot.homingTargetUid).toBe(next.uid);
+  });
+
+  it('stretches only focused Torch falloff beyond native reach', () => {
+    function hit(weaponId: WeaponId, focused: boolean, range: number, distance: number): number {
+      const world = makeWorld({ weaponId });
+      const e = spawnDummy(world, 0, -distance * FX_SCALE);
+      const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+      shot.weaponId = weaponId;
+      shot.x = shot.prevX = e.x;
+      shot.y = shot.prevY = e.y;
+      shot.originY = p1(world).y;
+      shot.rangeFx = range * FX_SCALE;
+      shot.firedFocused = focused;
+      shot.damageSub = 10_000;
+      stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+      return e.maxHpSub - e.hpSub;
+    }
+    expect(hit('wpn_flame', true, 364, 120)).toBe(10_000);
+    expect(hit('wpn_flame', true, 364, 280)).toBeGreaterThan(6_500);
+    expect(hit('wpn_flame', false, 364, 260)).toBe(6_500);
+    expect(hit('wpn_spread', true, 360, 220)).toBe(9_000);
   });
 });
 

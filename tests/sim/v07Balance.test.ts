@@ -11,7 +11,8 @@
  *      Doctrine Kit at tick 0 (0 tick-0 modals) and clear cleanly with 0 timeouts.
  *   3. Empirical 60-Build Boss-DPS Gate: all 60 legal 5-pick end builds (5 planes × 12) fire at a live boss
  *      part for 300 ticks at canonical standoff distances; every build's realized single-target boss DPS
- *      ratio sits inside `[1.00×, 1.60×]` of the bare `mask === 0` plane (D-077). Refit v2: the gate also sweeps every
+ *      ratio is ≥ 1.00× bare at the same distance and ≤ 1.60× bare (at 60 px for focused convergence, D-076).
+ *      Refit v2: the gate also sweeps every
  *      legal partial mask, once unfocused and once with FOCUS held (each against the bare plane in the same state).
  *      Overhauls v3: each mask is checked with every card condition unmet (condition 0, the floor) and fully met
  *      (condition 10_000, the peak), forced through the handler's `bossConditionBps` hook. A mask whose floor target
@@ -23,6 +24,7 @@ import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER, resolveKitAtPar, type DoctrineKitId 
 import { PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
+  getWeaponTier,
   resolveSectorDef,
   type BossId,
   type CampaignSectorId,
@@ -43,11 +45,11 @@ import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { BOSS_DEATH_HITSTOP_TICKS, DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
-import { allocEnemy, type EnemySlot } from '@sim/state/pools';
+import { allocEnemy, allocPlayerShot, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { spawnBoss } from '@sim/systems/boss';
-import { WEAPON_BEHAVIORS, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
-import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
+import { FAMILY_FOCUS, WEAPON_BEHAVIORS, cardParams, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
+import { overhaulBossFloorTargetBps, overhaulBossHitScaleBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit, createWorldFromV07Init, runCampaignBot } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
@@ -499,9 +501,48 @@ function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: num
   return measured;
 }
 
+it('D-076 credits focused convergence at 200 px without inflating a clip or reducing point-blank damage', () => {
+  const world = createWorldState(createV07WorldInit({ seed: 42, sectorId: QUIET_SECTOR_1.id }));
+  const p = world.players[0];
+  const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+  shot.weaponId = 'wpn_spread';
+  shot.weaponLevel = DPS_LEVEL;
+  shot.upgradeMask = 1;
+  shot.originX = p.x;
+  shot.originY = p.y;
+  const part = world.pools.enemies[allocEnemy(world)]!;
+  part.x = p.x;
+  part.y = p.y - fxFromInt(200);
+  const cards = CONTENT_REGISTRY.weaponUpgrades;
+  const focus = cards.wu_spread_buckshot_1;
+  const tables = {
+    ...CONTENT_REGISTRY,
+    weaponUpgrades: { ...cards, wu_spread_buckshot_1: { ...focus, params: { ...focus.params, convergeRefBps: 7_000 } } },
+  };
+  const tier = getWeaponTier(tables.weapons.wpn_spread, DPS_LEVEL);
+  const full = tier.emitters.reduce((sum, em) => sum + em.damageSub * em.count, 0);
+  const handler: WeaponBehaviorHandler = {
+    ...WEAPON_BEHAVIORS.wpn_spread,
+    bossVolleyExpectation(_tables, _tier, _level, mask, geo) {
+      // A 40% bare hit becomes a full volley on axis, or a 50% clip off axis. Up close the bare fan lands 90%.
+      if (mask !== 0) return full * (geo.tx === geo.cx ? 10_000 : 5_000);
+      return full * (geo.cy - geo.ty < fxFromInt(60) ? 9_000 : 4_000);
+    },
+  };
+  const target = overhaulBossPeakTargetBps(tables, shot.weaponId, shot.upgradeMask);
+  const scale = (focused: boolean) => overhaulBossHitScaleBps(tables, handler, p, shot, part, focused);
+  expect(scale(false)).toBe(scaleBps(target, 4_000));
+  expect(scale(true)).toBe(scaleBps(target, 7_000));
+  part.x += fxFromInt(25);
+  expect(scale(true)).toBe(target);
+  part.x = p.x;
+  part.y = p.y - fxFromInt(20);
+  expect(scale(true)).toBe(scaleBps(target, 9_000));
+});
+
 const dpsRatios: { readonly label: string; readonly ratio: number }[] = [];
 
-describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in [1.00×, 1.60×] of bare mask 0, floor and peak)', () => {
+describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (floor and peak)', () => {
   it('enumerates exactly 12 legal 5-pick end builds per plane (60 total)', () => {
     let total = 0;
     for (const weaponId of ALL_5_PLANES) {
@@ -519,20 +560,24 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in 
   // Refit v2: every legal mask (not just the 12 end builds) in both FOCUS states, each against the bare plane in
   // the same state (cards may change focused fire only, so the calibration models each state separately).
   // Overhauls v3: in both condition states (floor and peak); a mask whose floor equals its peak is measured once.
-  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask realizes [1.00×, 1.60×] of bare boss DPS at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
+  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask meets the D-076 boss DPS bounds at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
     for (const focused of [false, true]) {
+      const convergence = focused && (cardParams(CONTENT_REGISTRY, weaponId, FAMILY_FOCUS, 1).convergeRefBps ?? 0) > 0;
+      const closeBare = measureBossPartDamage(weaponId, 0, 60, focused);
       for (const distPx of CANONICAL_DISTANCES_PX) {
-        const bare = measureBossPartDamage(weaponId, 0, distPx, focused);
+        const bare = distPx === 60 ? closeBare : measureBossPartDamage(weaponId, 0, distPx, focused);
         expect(bare, `${weaponId} @${distPx}px bare damage (focused=${focused})`).toBeGreaterThan(0);
         for (const mask of legalMasks()) {
           const twoState = overhaulBossFloorTargetBps(CONTENT_REGISTRY, weaponId, mask) !== overhaulBossPeakTargetBps(CONTENT_REGISTRY, weaponId, mask);
           for (const [state, conditionBps] of CONDITION_STATES) {
             if (!twoState && state === 'floor') continue;
-            const ratio = measureBossPartDamage(weaponId, mask, distPx, focused, conditionBps) / bare;
+            const damage = measureBossPartDamage(weaponId, mask, distPx, focused, conditionBps);
+            const ratio = damage / bare;
+            const upperRatio = convergence && (mask & 1) !== 0 ? damage / closeBare : ratio;
             const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} @${distPx}px ${focused ? 'FOCUS' : 'free'} ${twoState ? state : 'floor=peak'}`;
             dpsRatios.push({ label, ratio });
             expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
-            expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+            expect(upperRatio, `${label} upper ratio ${upperRatio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
           }
         }
       }

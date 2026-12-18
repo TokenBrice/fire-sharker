@@ -22,6 +22,7 @@
 import {
   getWeaponTier,
   type ProjectileEmitterDef,
+  type RangeFalloffDef,
   type WeaponDef,
   type WeaponId,
   type WeaponLevel,
@@ -54,6 +55,8 @@ import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
 import {
   cardBossFloorDeltaBps,
   cardBossPeakDeltaBps,
+  cardParams,
+  FAMILY_FOCUS,
   weaponBossTargetCeilingBps,
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
@@ -190,12 +193,16 @@ export function applyOverhaulCadence(p: V07PilotWeaponView, baseCooldownTicks: n
   return maxInt(1, baseCooldownTicks - wholeSaved);
 }
 
+function tierTotalDmgSub(tier: WeaponTierDef): number {
+  let perVolley = 0;
+  for (const em of tier.emitters) perVolley += em.damageSub * em.count;
+  return perVolley;
+}
+
 /** Emitted SubHp/s of the base weapon tier (Σ damageSub × count × 60 / cooldownTicks). */
 export function baseWeaponDpsSub(weaponDef: WeaponDef, level: WeaponLevel): number {
   const tier = getWeaponTier(weaponDef, level);
-  let perVolley = 0;
-  for (const em of tier.emitters) perVolley += em.damageSub * em.count;
-  return divTrunc(perVolley * TICK_HZ, maxInt(1, tier.cooldownTicks));
+  return divTrunc(tierTotalDmgSub(tier) * TICK_HZ, maxInt(1, tier.cooldownTicks));
 }
 
 /** Per-window boss damage budget for `p` (base emitted DPS × `OVERHAUL_BOSS_BUDGET_BPS`). */
@@ -230,6 +237,20 @@ export function applyOverhaulBossBudget(
 /* ------------------------------------------------------------------ */
 /* Overhaul boss-DPS calibration (realized-base envelope)              */
 /* ------------------------------------------------------------------ */
+
+/** Vertical falloff for live hits and boss expectations. Jet Lance stretches both endpoints with its extended reach. */
+export function rangeFalloffDamageSub(falloff: RangeFalloffDef, damageSub: number, dyFx: number, lanceRangeFx: number): number {
+  let near = falloff.nearFx;
+  let far = falloff.farFx;
+  if (lanceRangeFx > far && far > 0) {
+    near = divTrunc(near * lanceRangeFx, far);
+    far = lanceRangeFx;
+  }
+  const span = far - near;
+  if (dyFx <= near || span <= 0) return damageSub;
+  const past = minInt(dyFx, far) - near;
+  return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
+}
 
 /** Nominal Angle1024 LUT direction length (`FX_ONE`). */
 const BOSS_GEO_DIR_LEN = 256;
@@ -516,9 +537,8 @@ function volleyCenterY(weaponId: WeaponId, shotOriginY: number, ownerY: number):
  * Overhaul boss-hit calibration (bps) for a boss-capable Overhaul shot striking boss part `e`:
  * `T_peak(mask) × E(0) / E(mask)`, where `E` is the owner handler's analytic per-volley boss expectation against
  * this exact part. With the condition factor `overhaulBossConditionDamageSub` (`T(condition) / T_peak`, applied
- * before armor) the volley's realized boss damage lands on exactly `T(mask, condition)` × what the bare tier
- * realizes on the same part at the same distance — cone tightening, nozzle trades, sweeps, slugs, orbs and
- * cadence never melt a boss past the declared share, and no card ever drops below the bare tier.
+ * before armor) the reference is the bare tier's damage at the same distance. D-076 lets Focus Rank I
+ * raise that reference to a share of the full volley, bounded by what the focused volley actually lands.
  * `mask = 0` is exactly `BPS_ONE` (byte-identical v0.6 base). `focused` is the owner's FOCUS state when the
  * shot was fired (`shot.firedFocused`): `E(mask)` models that state's volley while `E(0)` never depends on it.
  * Cached per pilot for the static geometry.
@@ -608,7 +628,16 @@ export function overhaulBossHitScaleBps(
       BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
     }
   }
-  const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
+  let num = e0;
+  if (focused && (mask & 1) !== 0) {
+    const refBps = cardParams(tables, shot.weaponId, FAMILY_FOCUS, 1).convergeRefBps ?? 0;
+    if (refBps > 0) {
+      // E is measured in SubHp × BPS_ONE, so multiplying by refBps retains the same units.
+      const refFloor = tierTotalDmgSub(tierDef) * refBps;
+      num = maxInt(e0, minInt(e1, refFloor));
+    }
+  }
+  const scale = num <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * num, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
   entry.valid = true;
   entry.tables = tables;
   entry.weaponId = shot.weaponId;
@@ -1769,7 +1798,7 @@ export function syncOrStepPilotOrbiters(
     for (const e of ctx.world.pools.enemies) {
       if (!isNonBossTarget(e) || (!hitsGround && e.layer === 'ground') || orbiter.hitUids.includes(e.uid)) continue;
       if (!fxWithinRadius(orbiter.x, orbiter.y, e.x, e.y, orbiter.radiusFx + e.radiusFx)) continue;
-      if (ctx.damageEnemy(p, e, orbiter.damageSub, 'shot') <= 0) continue;
+      if (ctx.damageEnemy(p, e, orbiter.damageSub, 'splash') <= 0) continue;
       pushHitUidRing(orbiter, e.uid);
       if (onHit !== null) onHit(ctx, p, orbiter, e);
     }

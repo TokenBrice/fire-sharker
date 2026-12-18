@@ -41,10 +41,11 @@ import {
 } from '@sim/constants';
 import { ANGLE_DOWN, divTrunc, fxHypot } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
-import type { EnemyBulletSlot, EnemySlot, HazardSlot } from '@sim/state/pools';
+import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { bossPartBreaksAtThreat, spawnBoss } from '@sim/systems/boss';
+import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { resolveAttackTelegraphTicks, spawnEnemyAttack } from '@sim/systems/enemies';
 import { spawnEnemyFromEvent } from '@sim/systems/timeline';
 import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
@@ -499,6 +500,47 @@ function curtainAngles(count: number, spreadAng: number): number[] {
   const step = count > 1 ? divTrunc(spreadAng, count - 1) : 0;
   return Array.from({ length: count }, (_, i) => ANGLE_DOWN - half + step * i);
 }
+
+/* ------------------------------------------------------------------ */
+/* Threat 2 — stage kill revenge                                        */
+/* ------------------------------------------------------------------ */
+
+describe('D-078 Threat 2 — stage kill revenge', () => {
+  const prey = enemy('enemy_threat_revenge', []);
+  const registry = registryWith([], [prey]);
+
+  function killAt(distancePx: number, source: 'shot' | 'splash' | 'burn' | 'shockwave' | 'shrapnel' | 'child') {
+    const world = makeWorld(registry, null, 2);
+    const p = world.players[0];
+    const e = spawnUnit(world, registry, prey.id, p.x, p.y - distancePx * 256);
+    if (source === 'shot' || source === 'shrapnel' || source === 'child') {
+      const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+      shot.x = shot.prevX = e.x;
+      shot.y = shot.prevY = shot.originY = e.y;
+      shot.damageSub = e.hpSub * 2;
+      shot.isShrapnel = source === 'shrapnel';
+      shot.genDepth = source === 'child' ? 1 : 0;
+      shot.spawnedTick = world.tick - 1;
+    } else {
+      e.lastHitSource = source;
+      e.lastHitPilot = 0;
+      e.hpSub = 0;
+    }
+    stepPlayerDamageAndKills(world, registry, getLiveOverhaulContext(world, registry));
+    expect(e.active).toBe(false);
+    return world.pools.enemyBullets.filter((b) => b.active);
+  }
+
+  it('suppresses primary kills strictly inside 72 px', () => {
+    expect(killAt(71, 'shot')).toHaveLength(0);
+    expect(killAt(72, 'shot')).toHaveLength(1);
+    expect(killAt(100, 'shot')).toHaveLength(1);
+  });
+
+  it.each(['splash', 'burn', 'shockwave', 'shrapnel', 'child'] as const)('suppresses a %s kill even at 100 px', (source) => {
+    expect(killAt(100, source)).toHaveLength(0);
+  });
+});
 
 /* ------------------------------------------------------------------ */
 /* Threat 3 — part-break revenge                                       */
