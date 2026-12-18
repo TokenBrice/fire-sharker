@@ -4,10 +4,11 @@
 //           furnace wall.
 //   HYDRA:  counter-sweep chevrons that lean with the strafe; Wide Wings burning trail ribbons (register ring); Fire-Ring
 //           Whirls fireball tails that thicken into a heavy wake while the plane moves.
-//   NOVA:   White-Hot halo, countdown arc (local, 6 s or Solar Flare's 8 s) and flame glints; Solar Flare pull ring, rays
+//   NOVA:   White-Hot halo, countdown arc (local, 6 s or Solar Flare's 8–12 s) and flame glints; Solar Flare pull ring, rays
 //           and the ember on partner shots that crossed the sun (+50%).
 // Every cue is a thin stroke or a translucent fill: player-fire opaque coverage is unchanged.
 // Planted anchors and orbiters themselves are drawn by the renderer's generic N2 / N3 layers.
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { GAUGE_FULL } from '@sim/constants';
 import type { PlayerShotSlot } from '@sim/state/pools';
@@ -36,8 +37,14 @@ const SOLAR_PULL_PX = (WEAPON_UPGRADES.wu_flamer_nova_3.params.pullRadiusFx ?? 2
 
 // Mirrors of the sim register map (`src/sim/systems/weapons/flamer.ts`): render may not value-import sim systems.
 const REG_VEL = 2;
+const VEL_PACK_OFFSET = 4_096;
+const VEL_PACK_SPAN = 8_192;
+const FIRE_RING_WAKE_FX = 8_192;
+const FIRE_RING_WAKE_MIN_BPS = 1_500;
+const FIRE_RING_RADIUS_FX = WEAPON_UPGRADES.wu_flamer_hydra_3.params.orbitRadiusFx ?? 12_288;
+const SOLAR_EXTENSION_TICKS = 240;
 const REG_WHITE_HOT_UNTIL = 3;
-/** Reg 4 packs `recycled + 1_048_576 × (breathBank + 1_024 × breathCharge)` (sim `REG_RECYCLED`). */
+/** Reg 4 packs `recycled + 1_048_576 × (breathBank + 1_024 × (breathCharge + 1_024 × solarExtUsed))` (sim `REG_RECYCLED`). */
 const REG_PACKED = 4;
 const RECYCLED_SPAN = 1_048_576;
 const BREATH_SPAN = 1_024;
@@ -76,6 +83,28 @@ function lerpPx(prev: number, cur: number, alpha: number): number {
   return (prev + (cur - prev) * alpha) / 256;
 }
 
+/** Fill the shared L5 dashed guide in fixed-point units, mirroring the Fire-Ring wake in the sim. */
+export function setFireRingTrack(
+  track: { x: number; y: number; radius: number },
+  p: Readonly<PlayerState>,
+  alpha: number,
+): void {
+  track.x = p.prevX + (p.x - p.prevX) * alpha;
+  track.y = p.prevY + (p.y - p.prevY) * alpha;
+  track.radius = FIRE_RING_RADIUS_FX;
+  const packed = p.overhaulRegs[REG_VEL]!;
+  if (packed === 0) return;
+  const vx = packed % VEL_PACK_SPAN - VEL_PACK_OFFSET;
+  const vy = Math.floor(packed / VEL_PACK_SPAN) - VEL_PACK_OFFSET;
+  const len = Math.floor(Math.sqrt(vx * vx + vy * vy));
+  const speedBps = Math.min(10_000, Math.floor(len * 10_000 / WEAPON_PLANES.wpn_flamer.moveSpeedFx));
+  if (speedBps < FIRE_RING_WAKE_MIN_BPS) return;
+  const back = Math.floor(FIRE_RING_WAKE_FX * speedBps / 10_000);
+  track.x -= Math.trunc(vx * back / len);
+  track.y -= Math.trunc(vy * back / len);
+  track.radius = Math.floor(FIRE_RING_RADIUS_FX * (10_000 - (speedBps >> 2)) / 10_000);
+}
+
 /** Progress arc around the plane (local-only cue): `frac` of a full turn from 12 o'clock. */
 function drawArc(frame: OverhaulRenderFrame, cx: number, cy: number, radiusPx: number, frac: number, key: string, alpha: number): void {
   if (frac <= 0) return;
@@ -88,7 +117,7 @@ function drawArc(frame: OverhaulRenderFrame, cx: number, cy: number, radiusPx: n
 /** Dragon Breath charge (focused ticks, normalized): mirrors the sim's `dragonBreathCharge`. */
 function breathCharge(p: Readonly<PlayerState>): number {
   const breath = Math.floor(p.overhaulRegs[REG_PACKED]! / RECYCLED_SPAN);
-  if (!p.focused) return Math.floor(breath / BREATH_SPAN);
+  if (!p.focused) return Math.floor(breath / BREATH_SPAN) % BREATH_SPAN;
   const ticks = (breath % BREATH_SPAN) + p.focusHeldTicks;
   return ticks < BREATH_HOLD ? ticks : BREATH_HOLD + ((ticks - BREATH_HOLD) % BREATH_PERIOD);
 }
@@ -196,7 +225,10 @@ function drawWhiteHot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: 
   const window = (p.upgradeMask & BIT_SOLAR) !== 0 ? SOLAR_WHITE_HOT_TICKS : WHITE_HOT_TICKS;
   if (local) {
     drawArc(frame, cx, cy, 17, left / window, 'bombFlash', 0.8);
-    // The outer arc drains with time. A short gold bank below it fills with the actual refund.
+    if ((p.upgradeMask & BIT_SOLAR) !== 0 && left > SOLAR_WHITE_HOT_TICKS) {
+      drawArc(frame, cx, cy, 19.5, (left - SOLAR_WHITE_HOT_TICKS) / SOLAR_EXTENSION_TICKS, 'powerRingHi', 0.85);
+    }
+    // A short gold bank below the countdown fills with the actual refund.
     if ((p.upgradeMask & BIT_RECYCLER) !== 0) {
       const paid = p.overhaulRegs[REG_PACKED]! % RECYCLED_SPAN;
       const s = frame.scale;

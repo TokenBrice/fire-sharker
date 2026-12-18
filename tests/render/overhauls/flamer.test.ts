@@ -25,12 +25,13 @@ interface Rec {
   colors: Set<number>;
   /** Arc sweeps (fraction of a full turn). */
   arcs: number[];
+  radii: number[];
   /** Stroke widths (px × scale). */
   widths: number[];
 }
 
 function recorder(): { g: Graphics; rec: Rec } {
-  const rec: Rec = { calls: {}, colors: new Set(), arcs: [], widths: [] };
+  const rec: Rec = { calls: {}, colors: new Set(), arcs: [], radii: [], widths: [] };
   const g: Record<string, unknown> = {};
   for (const name of ['moveTo', 'lineTo', 'circle', 'rect']) {
     g[name] = () => {
@@ -40,6 +41,7 @@ function recorder(): { g: Graphics; rec: Rec } {
   }
   g.arc = (_x: number, _y: number, _r: number, a0: number, a1: number) => {
     rec.calls.arc = (rec.calls.arc ?? 0) + 1;
+    rec.radii.push(_r);
     rec.arcs.push((a1 - a0) / (Math.PI * 2));
     return g;
   };
@@ -175,6 +177,22 @@ describe('drawFlamerOverhauls (L4d)', () => {
     expect(read(2).calls.rect).toBeUndefined();
     regs[3] = world.tick;
     expect(read(1).calls.rect).toBeUndefined();
+  });
+
+  it('separates paused Breath charge from Solar extension use and drains the bonus arc first', () => {
+    const world = world2p(fam(0, 3) | fam(2, 3), 'wpn_spread', 0);
+    const regs = world.players[0].overhaulRegs;
+    regs[4] = 42 + 1_048_576 * (5 + 1_024 * (30 + 1_024 * 120));
+    regs[3] = world.tick + 600;
+    const { g, rec } = recorder();
+    drawFlamerOverhauls(frameFor(world, g));
+    expect(rec.radii).toEqual([28, 34, 39]);
+    expect(rec.arcs).toEqual([0.5, 1, 0.5]);
+    expect(rec.colors.has(RUNTIME_COLORS.powerRingHi.color)).toBe(true);
+    regs[3] = world.tick + 480;
+    const base = recorder();
+    drawFlamerOverhauls(frameFor(world, base.g));
+    expect(base.rec.radii).toEqual([28, 34]);
   });
 
   it('the White-Hot countdown arc runs over 6 s, or Solar Flare’s 8 s', () => {

@@ -30,7 +30,7 @@ import {
   type ColorBlindMode,
   type ColorMatrix,
 } from '@render/palette';
-import { terrainPalette } from '@render/terrain/stageTiles/visibility';
+import { remapRgbaForVision, terrainPalette } from '@render/terrain/stageTiles/visibility';
 import { decodePng } from '../../tools/gfx/png.mjs';
 import { bakeProceduralSprites, type RawBakedSprite } from '@render/sprites/proceduralBakery';
 
@@ -160,32 +160,63 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
     }
   });
 
-  it.each([6, 7, 8, 9, 10])('separates every opaque Core S%i tile colour from L6 in all five modes', (stage) => {
-    const url = new URL(`../../assets/tiles/core_s${stage}/tileset.png`, import.meta.url);
-    const { data } = decodePng(readFileSync(url));
+  const stages = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+  function opaquePalette(data: Uint8Array | Uint8ClampedArray): Uint32Array {
     // Match the blitter's RGBA bytes and reserve palette index zero for transparency.
     const colours = new Set<number>();
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 255) colours.add(0xff000000 | (data[i + 2]! << 16) | (data[i + 1]! << 8) | data[i]!);
     }
     expect(colours.size).toBeGreaterThan(0);
-    const source = Uint32Array.from([0, ...colours]);
-    const bodies = bullets.flatMap(bodyColours);
+    return Uint32Array.from([0, ...colours]);
+  }
+
+  function expectSeparated(palette: Uint32Array, path: Path): void {
+    const matrix = displayMatrix(path);
+    const seen = bullets.flatMap(bodyColours).map(body => perceive(body, path));
+    for (const c of palette.subarray(1)) {
+      const rgb: Rgb = [c & 255, (c >>> 8) & 255, (c >>> 16) & 255];
+      const shown = matrix ? applyColorMatrix(matrix, ...rgb) : rgb;
+      const terrain = perceive([shown[0], shown[1], shown[2]], path);
+      const label = `${path} rgb(${rgb.join(',')})`;
+      expect(isInForbiddenBulletBand(...rgb), label).toBe(false);
+      expect(Math.min(...seen.map(body => deltaE(body, terrain))), label).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+    }
+  }
+
+  it.each(stages)('separates every opaque Core S%i tile colour from L6 in all five modes', (stage) => {
+    const url = new URL(`../../assets/tiles/core_s${stage}/tileset.png`, import.meta.url);
+    const source = opaquePalette(decodePng(readFileSync(url)).data);
     for (const path of PATHS) {
       const palette = terrainPalette(source, path === 'raw' ? 'off' : path);
       expect(palette[0]).toBe(0);
       if (path === 'raw' || path === 'high_contrast') expect(palette).toBe(source);
-      const matrix = displayMatrix(path);
-      const seen = bodies.map(body => perceive(body, path));
-      for (const c of palette.subarray(1)) {
-        const rgb: Rgb = [c & 255, (c >>> 8) & 255, (c >>> 16) & 255];
-        const shown = matrix ? applyColorMatrix(matrix, ...rgb) : rgb;
-        const terrain = perceive([shown[0], shown[1], shown[2]], path);
-        const label = `${path} rgb(${rgb.join(',')})`;
-        expect(isInForbiddenBulletBand(...rgb), label).toBe(false);
-        expect(Math.min(...seen.map(body => deltaE(body, terrain))), label).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
-      }
+      expectSeparated(palette, path);
     }
+  });
+
+  it.each(stages)('separates every opaque Core S%i landmark colour from L6 in all five modes', (stage) => {
+    const url = new URL(`../../assets/sprites/core_s${stage}-landmarks/landmarks.png`, import.meta.url);
+    const { data } = decodePng(readFileSync(url));
+    for (const path of PATHS) {
+      const pixels = new Uint8ClampedArray(data);
+      remapRgbaForVision(pixels, path === 'raw' ? 'off' : path);
+      expectSeparated(opaquePalette(pixels), path);
+    }
+  });
+
+  it('only remaps visible RGBA pixels in the affected modes and keeps alpha intact', () => {
+    const pixels = new Uint8Array([0x26, 0x96, 0x96, 0, 0x26, 0x96, 0x96, 120]);
+    const original = pixels.slice();
+    expect(remapRgbaForVision(pixels, 'off')).toBe(false);
+    expect(remapRgbaForVision(pixels, 'high_contrast')).toBe(false);
+    expect(pixels).toEqual(original);
+    expect(remapRgbaForVision(pixels, 'deuteranopia')).toBe(true);
+    expect(pixels.subarray(0, 4)).toEqual(original.subarray(0, 4));
+    expect(pixels.subarray(4, 7)).not.toEqual(original.subarray(4, 7));
+    expect(pixels[7]).toBe(120);
+    expect(remapRgbaForVision(pixels.subarray(0, 4), 'deuteranopia')).toBe(false);
   });
 
   for (const path of PATHS) {

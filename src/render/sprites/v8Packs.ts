@@ -294,6 +294,17 @@ function loadPack(dir: string): Promise<V8LoadedPack | null> {
 function packBundleFrom(loaded: readonly V8LoadedPack[]): V8LoadedPackBundle | null {
   if (!loaded.length) return null;
   const ordered = [...loaded].sort((a, b) => (PACK_ORDER.get(a.dir) ?? 0) - (PACK_ORDER.get(b.dir) ?? 0));
+  return bundleInOrder(ordered);
+}
+
+/** Keep earlier successes across retries, with the newest copy of each recovered core pack. */
+export function mergeCorePacks(previous: V8LoadedPackBundle | null, retry: V8LoadedPackBundle): V8LoadedPackBundle {
+  const byDir = new Map(previous?.packs.map(pack => [pack.dir, pack]));
+  for (const pack of retry.packs) byDir.set(pack.dir, pack);
+  return bundleInOrder(corePackDirs().map(dir => byDir.get(dir)).filter(pack => pack !== undefined));
+}
+
+function bundleInOrder(ordered: readonly V8LoadedPack[]): V8LoadedPackBundle {
   const sprites = new Map<string, AtlasBakedInput>();
   for (const p of ordered) for (const [id, s] of p.sprites) sprites.set(id, s);
   return { packs: ordered, sprites, dirs: ordered.map((p) => p.dir) };

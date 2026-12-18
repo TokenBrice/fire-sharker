@@ -190,7 +190,10 @@ function drawShot(frame: OverhaulRenderFrame, s: Readonly<PlayerShotSlot>, pilot
   const x = lerp(s.prevX, s.x, alpha) / FX_SCALE;
   const y = lerp(s.prevY, s.y, alpha) / FX_SCALE;
   if (s.shotClass === SLUG_CLASS) {
-    g.moveTo(x * scale, y * scale).lineTo(x * scale, (y + 22) * scale).stroke(strokeStyle(colors.empRingCore!.color, 4 * scale, 0.7));
+    const speed = Math.hypot(s.vx, s.vy);
+    const tx = speed > 0 ? (-s.vx / speed) * 22 : 0;
+    const ty = speed > 0 ? (-s.vy / speed) * 22 : 22;
+    g.moveTo(x * scale, y * scale).lineTo((x + tx) * scale, (y + ty) * scale).stroke(strokeStyle(colors.empRingCore!.color, 4 * scale, 0.7));
     g.circle(x * scale, y * scale, 8 * scale).stroke(strokeStyle(colors.sparkSpread!.color, scale, 0.65));
     g.circle(x * scale, y * scale, 12 * scale).stroke(strokeStyle(colors.sparkHot!.color, scale, 0.3));
     return;
