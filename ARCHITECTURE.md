@@ -144,10 +144,10 @@ Runs only while `phase === 'Playing'`; `RefitOffer`, `SectorClear`, `Victory` an
 ### 3.5 Refit Bay Engine (`systems/refitOffer.ts`)
 * `RunPhase = 'Playing' | 'RefitOffer' | 'SectorClear' | 'Victory' | 'GameOver'`.
 * `WorldState.refitOffer: RefitOfferState { active, deferredCrateCount: 0|1, sectorIndex, pickIndex, pilots[2]: PilotRefitState }`, with `PilotRefitState { slotQueue, slotIndex, overhaulOptions, moduleOptions, moduleRerollCount, pendingSwapModuleId }`.
-* [draftSchedule.ts](src/content/draftSchedule.ts) owns post-stage slots and authored crate drops. Core S1–S5 offer an Overhaul and a Module, plus a deferred crate on eligible stages. Core S6 can open a crate bay on pickup. Classic C1–C9 alternate Overhaul and Module with a deferred crate on eligible stages. C1 opens on `stageClearedCleanly`.
+* [draftSchedule.ts](src/content/draftSchedule.ts) owns post-stage slots and authored crate drops. Core Schedule B opens eight bays after S1–S8. S1, S3, S5 (twice) and S7 offer Overhauls. S2, S4, S6 and S8 offer Modules. S5 applies each pilot’s first pick to `upgradeMask` before building the second offer. S9 and S10 skip the bay. Classic keeps nine alternating Overhaul and Module bays after C1–C9, starting with C1 on `stageClearedCleanly`. Collected crates append a Module to the same bay in Core S1/S4/S6/S8 and Classic C1/C5/C6/C8.
 * **`DraftCommand = { atTick, pilot, action }`** with a 14-value `u8` action enum (`pick_0..2`, `reroll`, `swap_0..7`, `swap_cancel`, `swap_skip`). Commands are replay-recorded; invalid ones (e.g. `pick_2` on a 2-card offer) are rejected with no mutation. Co-op: `Alive`, `PendingDeathbomb` and `DownedBeacon` pilots participate; `SittingOut` / `Eliminated` pilots auto-confirm with an empty queue.
 * Rerolls: 1 per pilot (0 in Arcade Pure), +1 per boss Full Dismantle, `MAX_MODULE_REROLLS = 3`.
-* Drop-In / Boss Practice inject a Doctrine Kit (or the practice snapshot) at tick 0; Threat 4–5 clamp injected Module count to `min(parModuleCount, sectorIndex)`.
+* Drop-In / Boss Practice inject a Doctrine Kit (or the practice snapshot) at tick 0. Threat 4–5 clamp kit Modules to `min(parModuleCount, sectorIndex >> 1)`.
 
 ### 3.6 Boss HP Composition
 `bossHpScaleBps()` and `soloCoreMaxHpSubForBoss()` (`boss.ts`) apply, in the same order: the stage multiplier `SectorDef.bossHpMultBps` (Core `1.00 / 0.94 / 0.91 / 0.88 / 0.88 / 0.85`; Classic per stage), `ARCADE_PURE_BOSS_HP_BPS = 8_500` when Arcade Pure, the Threat multiplier (`≤ 1.15×`) and co-op `×1.8`. Boss Practice resolves the multiplier from the boss's home Core sector. The per-boss bomb cap (`BossRuntimeState.bombDamageCapSub`, hashed) is scaled by stage and Arcade Pure only. The frozen analytic envelope (`tests/sim/helpers/ttkEnvelope.ts`) plus the live balance suite keep every cell in `(12, 70) s` (Classic S10 finale `(12, 110) s`) and all 60 end builds in `[1.00×, 1.60×]` at floor and peak (D-077).
@@ -286,7 +286,7 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 
 ## 5. Audio (`src/audio/`)
 
-The [Core Refit arrangements](src/audio/refitScore.ts) loop two bars of selected voices from the incoming score. The controller starts its original intro once the next flight can advance. The S6 mid-flight crate keeps playing the active score. Classic uses Carrier Landing through the bay and [per-track gain](src/audio/tracks/classic/fallbackGain.ts) on synthesized fallback notes and noise only.
+The [Core Refit arrangements](src/audio/refitScore.ts) loop two bars of selected voices from the incoming score. The controller starts its original intro once the next flight can advance. Classic uses Carrier Landing through the bay and [per-track gain](src/audio/tracks/classic/fallbackGain.ts) on synthesized fallback notes and noise only.
 
 The controller sends the current wreck age alongside events, including silent ticks. Both the visual reactor and the last blast use age 68. The Core clear fanfare starts with the large banner at age 76. Hit-stop and pauses freeze that clock. Armor breaks resolve their sound and steam from the matching live socket. Repeated hits use independent histories per pilot.
 

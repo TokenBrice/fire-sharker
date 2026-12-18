@@ -7,10 +7,10 @@
  * cut-over). Everything here drives the REAL `stepWorld` pipeline and the replay-safe
  * `applyDraftCommandToWorld`; no DraftCommand is ever applied to a hand-built `refitOffer` blob.
  *
- *   - Core S1–S5 combined post-boss stepper `[Overhaul → Module → deferred Crate]`, S6 immediate crate bay
+ *   - Core S1–S8 post-boss bays with deferred crates and a double Overhaul at S5, S9 advances directly
  *   - Classic 10-stage cadence (9 pauses: odd stages incl. the no-boss Stage 1 → Overhaul, even → Module, C10 none)
  *   - Missable Zeppelin crate: an escaped Zeppelin or an off-screen crate is lost forever (ZERO queue-on-escape),
- *     a crate still on the field at the boss defeat is auto-vacuumed, an S1–S5 boss timeout keeps a collected crate
+ *     a crate still on the field at the boss defeat is auto-vacuumed, an S1–S8 boss timeout keeps a collected crate
  *   - Threat 4 disables Zeppelin crates (`medal_cache`), Threat 5 offers 2 Module cards (`pick_2` rejected),
  *     Arcade Pure opens 0 Refit modals
  *   - Doctrine Kits & Boss Practice "My Last Build" inject at tick 0 (0 modals, Threat 4–5 par-module clamp)
@@ -201,7 +201,7 @@ function pick(world: WorldState, pilot: 0 | 1, action: DraftCommand['action']): 
 }
 
 /**
- * Opens an immediate crate-only bay mid-stage the way `resolveCratePickup` wires it on Core S6:
+ * Opens an immediate crate-only bay mid-stage for a synthetic non-deferred crate:
  * the engine opener builds the per-pilot queues, the caller flips `phase` to `'RefitOffer'`.
  */
 function openCrateBay(world: WorldState, sectorIndex: number, threatRank: number, arcadePure: boolean): boolean {
@@ -299,7 +299,18 @@ describe('Refit Bay — Core 10-sector post-boss stepper (live stepWorld + apply
     expect([world.economy.fullDismantles, p.moduleRerollsRemaining]).toEqual([2, MAX_MODULE_REROLLS]);
   });
 
-  it('S10: a crate pickup opens its Module bay immediately (deferCrateToPostBoss: false) and the S10 boss goes straight to Victory', () => {
+  it.each(['clean', 'timeout'] as const)('S9 %s advances directly to a playable S10 without opening a bay', (outcome) => {
+    const world = liveWorld({ sectorId: 'sec_9_iron_bastion', maxSectorIndex: 9 });
+    forceStageEnd(world, outcome);
+    expect([world.timeline.sectorId, world.phase]).toEqual([S10, 'Playing']);
+    expect([world.refitOffer.active, world.refitOffer.pickIndex]).toEqual([false, 0]);
+    expect(getEvents(world.events).some((e) => e.type === 'retrofit_offer_opened')).toBe(false);
+    const tick = world.tick;
+    stepWorld(world, 0, 0, REG, { maxSectorIndex: 9 });
+    expect(world.tick).toBe(tick + 1);
+  });
+
+  it('S10: a synthetic crate pickup opens its Module bay immediately (deferCrateToPostBoss: false) and the S10 boss goes straight to Victory', () => {
     const world = liveWorld({ sectorId: S10 });
     expect(CORE_REFIT_SCHEDULE[9]).toMatchObject({ postBossSlots: [], deferCrateToPostBoss: false });
     expect([world.timeline.sectorIndex, world.rules.maxSectorIndex]).toEqual([9, 9]);
@@ -429,7 +440,7 @@ describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
     expect(queues(world)).toEqual([['overhaul'], []]);
   });
 
-  it('an S1–S9 boss timeout preserves an already-collected crate into that stage\'s bay (and still redeploys a benched co-op pilot)', () => {
+  it('an S1–S8 boss timeout preserves an already-collected crate into that stage\'s bay (and still redeploys a benched co-op pilot)', () => {
     const world = liveWorld({ maxSectorIndex: 1, weapons: ['wpn_spread', 'wpn_beam'] });
     const zeppelin = spawnZeppelin(world);
     dropZeppelinCrate(world, zeppelin);

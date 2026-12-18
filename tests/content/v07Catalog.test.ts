@@ -785,22 +785,30 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
-  it('Core S1–S10: odd sectors Overhaul, even sectors Module, S1–S9 deferring crates, S10 none → 9 modals', () => {
+  it('Core Schedule B: S5 doubles up, S9 and S10 skip the bay, eight pauses total', () => {
     expect(CORE_REFIT_SCHEDULE.map((e) => e.sectorId)).toEqual(CONTENT_REGISTRY.sectorOrder);
+    let overhauls = 0;
     CORE_REFIT_SCHEDULE.forEach((e, i) => {
       expect(e.sectorIndex).toBe(i);
-      if (i < 9) {
-        expect(e.postBossSlots).toEqual(i % 2 === 0 ? ['overhaul'] : ['module']);
+      expect(PAR_BUILD_BY_SECTOR[i]?.parOverhaulCount).toBe(overhauls);
+      overhauls += e.postBossSlots.filter((slot) => slot === 'overhaul').length;
+      if (i < 8) {
+        const slots = i % 2 === 0 ? ['overhaul'] : ['module'];
+        if (i === 4) slots.push('overhaul');
+        expect(e.postBossSlots).toEqual(slots);
         expect(e.deferCrateToPostBoss).toBe(true);
         expect(e.refitTrigger).toBe('boss_defeat');
       } else {
         expect(e.postBossSlots).toEqual([]);
         expect(e.deferCrateToPostBoss).toBe(false);
+        expect(e.refitTrigger).toBe('none');
       }
     });
+    expect(overhauls).toBe(5);
+    expect(CORE_REFIT_SCHEDULE.filter((e) => e.zeppelinCrateModule).map((e) => e.sectorIndex)).toEqual([0, 3, 5, 7]);
     const modals = CORE_REFIT_SCHEDULE.filter((e) => e.postBossSlots.length > 0).length;
     expect(modals).toBe(CORE_MAX_REFIT_MODALS);
-    expect(CORE_MAX_REFIT_MODALS).toBe(9);
+    expect(CORE_MAX_REFIT_MODALS).toBe(8);
   });
 
   it('Classic C1–C10: odd stages Overhaul, even stages Module, C1 opens on stageClearedCleanly, C10 none → 9 pauses', () => {
@@ -826,6 +834,7 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
       'classic_s6',
       'classic_s8',
     ]);
+    expect(CLASSIC_REFIT_PAUSES).toBe(9);
     expect(CLASSIC_REFIT_SCHEDULE.filter((e) => e.postBossSlots.length > 0)).toHaveLength(CLASSIC_REFIT_PAUSES);
     expect(CLASSIC_REFIT_SCHEDULE.filter((e) => e.postBossSlots[0] === 'overhaul')).toHaveLength(5);
     expect(refitScheduleFor('classic_s1')).toBe(c1);
@@ -840,10 +849,10 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
       [5, 1, 2],
       [5, 2, 2],
       [6, 2, 4],
-      [6, 3, 4],
-      [6, 3, 6],
+      [6, 4, 4],
       [6, 4, 6],
-      [6, 4, 6],
+      [6, 5, 6],
+      [6, 5, 6],
       [6, 5, 6],
     ]);
     for (const par of PAR_BUILD_BY_SECTOR) expect(par.parModuleCount).toBeLessThanOrEqual(MAX_SYSTEM_MODULES);

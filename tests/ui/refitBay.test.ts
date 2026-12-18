@@ -6,11 +6,13 @@ import { resolve } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
 import type { WeaponId } from '@content/types';
 import type { DraftAction, PilotRefitState, RefitOfferState, RefitSlotKind } from '@content/v07SimTypes';
 import { SYSTEM_MODULE_ORDER, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
-import type { PilotStatus } from '@sim/state/world';
+import { createWorldState, type PilotStatus } from '@sim/state/world';
+import { applyDraftCommandToWorld, openSectorRefitOffer } from '@sim/systems/progression';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, NO_INPUT, gamepadSource } from '@ui/nav/useFocusNav';
 import {
   SWAP_CANCEL_INDEX,
@@ -277,6 +279,44 @@ describe('Refit Bay steps, cards & reroll', () => {
     expect(c.querySelectorAll('.fs-rb-step-arrow')).toHaveLength(2);
     expect(c.querySelector('[data-step="overhaul"]')!.getAttribute('data-state')).toBe('active');
     expect(c.querySelector('[data-step="module"]')!.getAttribute('data-state')).toBe('todo');
+  });
+
+  it('S5 shows both Overhaul steps and advances each pilot independently, then S9 opens no dialog', () => {
+    const world = createWorldState({
+      registry: CONTENT_REGISTRY, contentHash: CONTENT_REGISTRY.contentHash, runSeed: 7, mode: 'coop',
+      sectorId: 'sec_5_frostbound_perimeter', sectorIndex: 4, weapons: ['wpn_spread', 'wpn_beam'],
+      startWeaponLevel: 6, initialAutofire: [true, true],
+    });
+    expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 4)).toBe(true);
+    const { c, onDraftAction } = mount(world.refitOffer, world.players);
+    const renderOffer = () => act(() => root!.render(createElement(DraftPickerOverlay, {
+      offer: { ...world.refitOffer }, pilots: world.players, onDraftAction,
+    })));
+    onDraftAction.mockImplementation((pilot, action) => {
+      expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot, action }, CONTENT_REGISTRY)).toBe(true);
+      renderOffer();
+    });
+    expect([...c.querySelectorAll('.fs-rb-step-chip')].map((el) => el.textContent)).toEqual(['[1 OVERHAUL]', '[2 OVERHAUL]']);
+    const steps = c.querySelectorAll('[data-step="overhaul"]');
+    expect(steps[1]!.getAttribute('data-state')).toBe('todo');
+    click(q(c, 'refit-card-p1-0'));
+    expect(steps[0]!.querySelector('[aria-label="P2 here"]')).not.toBeNull();
+    expect(steps[1]!.querySelector('[aria-label="P1 here"]')).not.toBeNull();
+    expect(q(c, 'refit-pane-p1')!.textContent).toContain('STEP 2/2');
+    expect(q(c, 'refit-pane-p2')!.textContent).toContain('STEP 1/2');
+    const card = q(c, 'refit-card-p1-0')!;
+    expect(card.querySelector('.is-family')!.textContent).toBe(WEAPON_FAMILIES_BY_WEAPON.wpn_spread[0].name);
+    expect(card.querySelectorAll('.fs-rb-pips i.is-on')).toHaveLength(2);
+    expect(q(c, 'refit-reroll-p1')).toBeNull();
+    click(card);
+    expect(q(c, 'refit-ready-p1')).not.toBeNull();
+    click(q(c, 'refit-card-p2-0'));
+    expect(steps[0]!.getAttribute('data-state')).toBe('done');
+    click(q(c, 'refit-card-p2-0'));
+    expect(q(c, 'refit-bay')).toBeNull();
+    expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 8)).toBe(false);
+    renderOffer();
+    expect(q(c, 'refit-bay')).toBeNull();
   });
 
   it('Overhaul step hides Reroll and shows family badge, rank pips & capstone rim', () => {

@@ -1878,15 +1878,17 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(resolveSectorDef(SPLINE_REGISTRY, T_SPLINE)).toBe(SPLINE_SECTOR);
   });
 
-  it('paces post-stage Refit Bays: both 10-stage Core and Classic campaigns alternate Overhaul (odd) / Module (even) across 9 pauses', () => {
+  it('paces post-stage Refit Bays: Core Schedule B has 8 pauses, Classic keeps 9 alternating pauses', () => {
     const core = CONTENT_REGISTRY.draftSchedule.core;
     expect(core.map((e) => e.sectorIndex)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(core.map((e) => e.postBossSlots)).toEqual([
-      ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], [],
+      ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul', 'overhaul'], ['module'], ['overhaul'], ['module'], [], [],
     ]);
-    expect(core.map((e) => e.deferCrateToPostBoss)).toEqual([true, true, true, true, true, true, true, true, true, false]);
-    expect(core.slice(0, 9).every((e) => e.refitTrigger === 'boss_defeat' && e.hasEndBoss)).toBe(true);
-    expect(core[9]).toMatchObject({ sectorIndex: 9, postBossSlots: [], deferCrateToPostBoss: false, refitTrigger: 'none', hasEndBoss: true, zeppelinAuthored: true });
+    expect(core.map((e) => e.deferCrateToPostBoss)).toEqual([true, true, true, true, true, true, true, true, false, false]);
+    expect(core.slice(0, 8).every((e) => e.refitTrigger === 'boss_defeat' && e.hasEndBoss)).toBe(true);
+    for (const entry of core.slice(8)) {
+      expect(entry).toMatchObject({ refitTrigger: 'none', hasEndBoss: true, zeppelinAuthored: true, zeppelinCrateModule: false });
+    }
     // The sim's lookup resolves the same entries for every index.
     for (const e of core) expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', e.sectorIndex)).toBe(e);
     expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', 10)).toBeNull();
@@ -2017,9 +2019,9 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
       expect([world.rules.campaignMode, world.rules.runKind, world.timeline.sectorId, world.timeline.sectorIndex]).toEqual([
         campaignMode, 'campaign', sectorId, sectorIndex,
       ]);
-      // Both 10-stage campaigns alternate odd Overhaul / even Module: index 4 (stage 5) → Overhaul only.
+      // At index 4 only Core has two consecutive Overhaul picks.
       expect(refitScheduleEntryFor(CLASSIC_AUTHENTIC_REGISTRY, world.rules.campaignMode, world.timeline.sectorIndex)?.postBossSlots).toEqual(
-        ['overhaul'],
+        campaignMode === 'core' ? ['overhaul', 'overhaul'] : ['overhaul'],
       );
       // Pure Score: no Salvage / XP purse exists on the economy any more.
       expect(Object.keys(world.economy)).not.toContain('currentSectorSalvage');

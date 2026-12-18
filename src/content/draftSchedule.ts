@@ -1,9 +1,9 @@
 // Fire Sharker v0.7 — Refit schedules & par builds (IMPLEMENTATION_PLAN_V0.7 §1.4–1.5, §2.4).
 //
-// Core 10-Sector cadence: post-boss Refit after S1–S9 (odd sectors Overhaul, even sectors Module) with
-// deferred Armored Zeppelin crate Modules in S1 / S4 / S6 / S8 -> 5 Overhauls, 8 Modules (4 post-boss + 4 crate;
-// 6 bays + 2 late swaps), 9 short pauses; S10 has no post-boss Refit (its Zeppelin drops a medal cache and the
-// S10 boss goes straight to Victory). Threat 4–5 (crates disabled) keeps post-boss Modules only (Core 4, Classic 4).
+// Core Schedule B (D-085): eight post-boss bays, S1–S8. S1, S3, S5 (twice) and S7 grant five Overhauls.
+// S2, S4, S6 and S8 grant Modules. Collected Zeppelin crates in S1, S4, S6 and S8 append a Module to
+// that bay, for up to eight Module offers. S9 advances directly to S10, whose boss ends the run.
+// Threat 4–5 disables crates, leaving four guaranteed Modules in each campaign.
 // Classic 10-Stage cadence: post-stage Refit after C1–C9 (odd stages Overhaul, even stages Module; C1 has no
 // end boss and opens on `stageClearedCleanly`) → 9 short pauses.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
@@ -78,7 +78,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
   {
     sectorId: 'sec_5_frostbound_perimeter',
     sectorIndex: 4,
-    postBossSlots: ['overhaul'],
+    postBossSlots: ['overhaul', 'overhaul'],
     deferCrateToPostBoss: true,
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
@@ -118,9 +118,9 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
   {
     sectorId: 'sec_9_iron_bastion',
     sectorIndex: 8,
-    postBossSlots: ['overhaul'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
+    postBossSlots: [],
+    deferCrateToPostBoss: false,
+    refitTrigger: 'none',
     hasEndBoss: true,
     zeppelinAuthored: true,
     zeppelinCrateModule: false,
@@ -188,8 +188,8 @@ export const CLASSIC_REFIT_SCHEDULE: readonly RefitScheduleEntry<ClassicSectorId
   classicEntry(9),
 ];
 
-/** Core modal ceiling (S1–S9 post-boss Refit Bays; S10 goes straight to Victory). */
-export const CORE_MAX_REFIT_MODALS = 9;
+/** Core modal ceiling (S1–S8 post-boss Refit Bays). */
+export const CORE_MAX_REFIT_MODALS = 8;
 /** Classic post-stage Refit pauses (C1–C9). */
 export const CLASSIC_REFIT_PAUSES = 9;
 
@@ -213,7 +213,7 @@ export interface ParBuild {
  * Core S1–S10 par builds entering each sector (index = sectorIndex). `parModuleCount` is the Modules banked on
  * arrival under the 8-offer 10-sector cadence (post-boss on S2/S4/S6/S8 + Zeppelin crates on S1/S4/S6/S8),
  * capped at the 6 Module Bays: `0, 1, 2, 2, 4, 4, 6, 6, 6, 6`; the 7th and 8th offers (S8 post-boss + S8 crate)
- * are swaps. Overhauls arrive after odd sectors (S1/S3/S5/S7/S9): `0, 1, 1, 2, 2, 3, 3, 4, 4, 5`.
+ * are swaps. Overhaul counts on arrival under Schedule B are `0, 1, 1, 2, 2, 4, 4, 5, 5, 5`.
  */
 export const PAR_BUILD_BY_SECTOR: readonly ParBuild[] = [
   { parWeaponLevel: 3, parOverhaulCount: 0, parModuleCount: 0 },
@@ -221,10 +221,10 @@ export const PAR_BUILD_BY_SECTOR: readonly ParBuild[] = [
   { parWeaponLevel: 5, parOverhaulCount: 1, parModuleCount: 2 },
   { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 2 },
   { parWeaponLevel: 6, parOverhaulCount: 2, parModuleCount: 4 },
-  { parWeaponLevel: 6, parOverhaulCount: 3, parModuleCount: 4 },
-  { parWeaponLevel: 6, parOverhaulCount: 3, parModuleCount: 6 },
+  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 4 },
   { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 6 },
-  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 6 },
+  { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 6 },
+  { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 6 },
   { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 6 },
 ];
 
