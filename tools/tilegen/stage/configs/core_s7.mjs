@@ -440,7 +440,12 @@ export function define({ P, root }) {
       const code = wangTables.basalt_ash_field[mask][p];
       return code === B[6] ? sample64(ash0, x, y) : code;
     }
-    if (other === MAT_SCORIA) return wangTables.basalt_scoria_ridge[mask][p];
+    if (other === MAT_SCORIA) {
+      // Only the flat rust fill in scoria_v0 continues into the world-space texture.
+      // Preserve the B[12..13] lit facets and M[8] undercut along the ridge.
+      const code = wangTables.basalt_scoria_ridge[mask][p];
+      return code === M[9] ? sampleScoria(x, y) : code;
+    }
     return wangTables.basalt_obsidian[mask][p];
   }
 

@@ -2019,9 +2019,9 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sea', 'basalt', 'steel'] as const,
     makeField: () => new Sector7VolcanoField('sec_7_volcanic_caldera'),
     hashes: { // pixellab-w1d
-      tilesetPng: 'fdb5a06a85ba95ad60f89addee73d4f4a7dbb018feb6c79a561bed9f77720935',
-      tilesetJson: '471f442a48a732d4f12f5f90423da617169444d5282f83b763653dbc40f9acad',
-      mapJson: '1a9b175d6d105be85d2c33c0c63959496f80e52a7b4fc77007e665f340c0b7a6',
+      tilesetPng: '906c881a4c45aa9f096a33b481729a1923a39e47272bc8150535155d778bdfd9',
+      tilesetJson: '114470494f5b9e00bab434d308b38719636b5d3c3a82dc7d79479299e07b6927',
+      mapJson: '25e22337f51963b6ffc2de30bd866da27e1209724a06d438223a6756a8b02e20',
       lmPng: 'de922693caa4f4766c64c0b456dbfb8271a2836a7a0dec27f03d75b4197153bf',
       lmManifest: '75106b652d263aac177547570f5e38f963bfc911eb16595fe20e9eba0dc352a2',
     },
