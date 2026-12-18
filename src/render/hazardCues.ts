@@ -3,7 +3,7 @@ import { RENDER_SCALE as S } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
-import { ENEMY, ENEMY_BULLET, FX, PLAYER, V03_LIVING, V04_PRESENTATION as COLORS } from './palette';
+import { ENEMY, ENEMY_BULLET, FX, PLAYER, PLAYFIELD_H, V03_LIVING, V04_PRESENTATION as COLORS } from './palette';
 
 // All paths are in backbuffer pixels. Trace the same path twice so the dark keyline
 // separates the hot edges from bright decks, Torch waves and Fire Shark ribbons.
@@ -196,7 +196,23 @@ export interface V8HazardZoneRead {
   readonly forceFx?: number;
   /** Owning enemy uid (`-1` = stage-authored). */
   readonly ownerUid?: number;
+  readonly pilot?: number;
+  readonly damageSub?: number;
 }
+
+/** Contact damage is authoritative in combat. Older readers may only carry pilot credit. */
+export function isFriendlyStageHazard(h: Readonly<V8HazardZoneRead>): boolean {
+  if (h.kind !== 'slag_jet' && h.kind !== 'lightning_column') return false;
+  return h.damageSub === undefined ? h.pilot !== undefined && h.pilot >= 0 : h.damageSub === 0;
+}
+
+/** Player-triggered slag valves and storm buoys (D-090). */
+export const FRIENDLY_HAZARD_PALETTE = {
+  ink: 0x042d30,
+  fill: 0x00635d,
+  edge: 0x3bffdf,
+  core: 0x8affdd,
+} as const;
 
 /** World-space Q24.8 AABB for active live `solid_wall` hazards that clip rendered searchlight cones. */
 export interface SearchlightOccluderBox {
@@ -278,6 +294,36 @@ function zigOffset(seed: number, step: number, ampPx: number): number {
   return Math.round(norm * ampPx);
 }
 
+/** Paired dashes mark friendly columns even in monochrome. Lethal edges go solid when live. */
+function drawColumnEdge(
+  g: Graphics, h: Readonly<V8HazardZoneRead>, x: number, top: number, hw: number, height: number,
+): void {
+  const edge = new GraphicsPath();
+  const friendly = isFriendlyStageHazard(h);
+  const slag = h.kind === 'slag_jet';
+  const warning = h.telegraphTicks > 0;
+  if (friendly || warning) {
+    brokenSide(edge, x - hw, top, 0, height);
+    brokenSide(edge, x + hw, top, 0, height);
+    if (friendly) {
+      const inset = 3 * S;
+      brokenSide(edge, x - hw + inset, top, 0, height);
+      brokenSide(edge, x + hw - inset, top, 0, height);
+      outlined(g, edge, 1, FRIENDLY_HAZARD_PALETTE.edge, FRIENDLY_HAZARD_PALETTE.ink);
+      return;
+    }
+    if (slag) {
+      brokenSide(edge, x - hw, top, hw * 2, 0);
+      brokenSide(edge, x - hw, top + height, hw * 2, 0);
+    }
+  } else {
+    edge.rect(x - hw, top, hw * 2, height);
+  }
+  const color = slag ? STAGE_HAZARD_PALETTE.slagWarning : STAGE_HAZARD_PALETTE.lightningOuter;
+  const ink = slag ? COLORS.cautionDark : STAGE_HAZARD_PALETTE.lightningOutline;
+  outlined(g, edge, warning ? 1 : 1.5, color, ink);
+}
+
 /** S7 `slag_jet`: tectonic fissure crack telegraph → bubbling lava column. */
 function drawSlagJet(
   g: Graphics,
@@ -291,14 +337,17 @@ function drawSlagJet(
   const y = Math.round(h.y * TO_PX);
   const [hw, hh] = zoneHalfExtents(h, 14 * S, 64 * S);
   const warning = h.telegraphTicks > 0;
-  const edge = new GraphicsPath();
+  const friendly = isFriendlyStageHazard(h);
+  const dark = friendly ? FRIENDLY_HAZARD_PALETTE.ink : STAGE_HAZARD_PALETTE.slagDark;
+  const glow = friendly ? FRIENDLY_HAZARD_PALETTE.edge : STAGE_HAZARD_PALETTE.slagGlow;
+  const hot = friendly ? FRIENDLY_HAZARD_PALETTE.core : STAGE_HAZARD_PALETTE.slagHot;
   const top = y - hh;
   const bot = y + hh;
 
   if (warning) {
     // Tectonic basalt fissure floor + pulsing jagged magma crack telegraph
     g.rect(x - hw, top, hw * 2, hh * 2).fill({
-      color: STAGE_HAZARD_PALETTE.slagDark,
+      color: dark,
       alpha: 0.24,
     });
     const crack = new GraphicsPath();
@@ -312,15 +361,12 @@ function drawSlagJet(
     }
     crack.lineTo(x, bot - 2 * S);
     const glowAlpha = reducedFlash ? 0.65 : 0.55 + 0.35 * pulse;
-    g.path(crack).stroke({ width: 3 * S, color: STAGE_HAZARD_PALETTE.slagDark, alpha: 0.9, cap: 'round' });
-    g.path(crack).stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.slagGlow, alpha: glowAlpha, cap: 'round' });
-    g.path(crack).stroke({ width: 0.75 * S, color: STAGE_HAZARD_PALETTE.slagWarning, alpha: glowAlpha });
+    g.path(crack).stroke({ width: 3 * S, color: dark, alpha: 0.9, cap: 'round' });
+    g.path(crack).stroke({ width: 1.5 * S, color: glow, alpha: glowAlpha, cap: 'round' });
+    const crackCore = friendly ? hot : STAGE_HAZARD_PALETTE.slagWarning;
+    g.path(crack).stroke({ width: 0.75 * S, color: crackCore, alpha: glowAlpha });
 
-    brokenSide(edge, x - hw, top, hw * 2, 0);
-    brokenSide(edge, x - hw, bot, hw * 2, 0);
-    brokenSide(edge, x - hw, top, 0, hh * 2);
-    brokenSide(edge, x + hw, top, 0, hh * 2);
-    outlined(g, edge, 1, STAGE_HAZARD_PALETTE.slagWarning, COLORS.cautionDark);
+    drawColumnEdge(g, h, x, top, hw, hh * 2);
     return;
   }
 
@@ -328,15 +374,15 @@ function drawSlagJet(
   const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(16, h.maxTicks)));
   const heatPulse = reducedFlash ? 0.5 : pulse;
   g.rect(x - hw, top, hw * 2, hh * 2).fill({
-    color: STAGE_HAZARD_PALETTE.slagBase,
+    color: friendly ? FRIENDLY_HAZARD_PALETTE.fill : STAGE_HAZARD_PALETTE.slagBase,
     alpha: (0.42 + 0.1 * heatPulse) * fade,
   });
   g.rect(x - hw * 0.68, top, hw * 1.36, hh * 2).fill({
-    color: STAGE_HAZARD_PALETTE.slagGlow,
+    color: glow,
     alpha: (0.34 + 0.14 * heatPulse) * fade,
   });
   g.rect(x - hw * 0.3, top, hw * 0.6, hh * 2).fill({
-    color: STAGE_HAZARD_PALETTE.slagHot,
+    color: hot,
     alpha: (0.3 + 0.16 * heatPulse) * fade,
   });
 
@@ -349,11 +395,10 @@ function drawSlagJet(
     const by = bot - 3 * S - phase;
     const bx = x + zigOffset(h.uid + 7, i, Math.max(2 * S, hw * 0.55));
     const br = ((i & 1) === 0 ? 2.5 : 1.75) * S;
-    g.circle(bx, by, br).fill({ color: STAGE_HAZARD_PALETTE.slagHot, alpha: 0.72 * fade });
-    g.circle(bx, by, br).stroke({ width: 0.75 * S, color: STAGE_HAZARD_PALETTE.slagDark, alpha: 0.75 * fade });
+    g.circle(bx, by, br).fill({ color: hot, alpha: 0.72 * fade });
+    g.circle(bx, by, br).stroke({ width: 0.75 * S, color: dark, alpha: 0.75 * fade });
   }
-  edge.rect(x - hw, top, hw * 2, hh * 2);
-  outlined(g, edge, 1.5, STAGE_HAZARD_PALETTE.slagWarning, COLORS.cautionDark);
+  drawColumnEdge(g, h, x, top, hw, hh * 2);
 }
 
 /** S8 `lightning_column`: crackling cyan/white warning column → sharp vertical bolt + sea arc splash. */
@@ -371,15 +416,16 @@ function drawLightningColumn(
   const top = y - hh;
   const bot = y + hh;
   const warning = h.telegraphTicks > 0;
+  const friendly = isFriendlyStageHazard(h);
+  const ink = friendly ? FRIENDLY_HAZARD_PALETTE.ink : STAGE_HAZARD_PALETTE.lightningOutline;
+  const wash = friendly ? FRIENDLY_HAZARD_PALETTE.fill : STAGE_HAZARD_PALETTE.lightningOuter;
+  const core = friendly ? FRIENDLY_HAZARD_PALETTE.core : STAGE_HAZARD_PALETTE.lightningCore;
   const segs = Math.max(6, Math.min(16, Math.round((hh * 2) / (20 * S))));
 
   if (warning) {
     const washAlpha = reducedFlash ? 0.11 : 0.08 + 0.08 * pulse;
-    g.rect(x - hw, top, hw * 2, hh * 2).fill({ color: STAGE_HAZARD_PALETTE.lightningOuter, alpha: washAlpha });
-    const edge = new GraphicsPath();
-    brokenSide(edge, x - hw, top, 0, hh * 2);
-    brokenSide(edge, x + hw, top, 0, hh * 2);
-    outlined(g, edge, 1, STAGE_HAZARD_PALETTE.lightningOuter, STAGE_HAZARD_PALETTE.lightningOutline);
+    g.rect(x - hw, top, hw * 2, hh * 2).fill({ color: wash, alpha: washAlpha });
+    drawColumnEdge(g, h, x, top, hw, hh * 2);
 
     // Crackling preview arcs
     const crackle = new GraphicsPath();
@@ -392,14 +438,13 @@ function drawLightningColumn(
     crackle.lineTo(x, bot);
     g.path(crackle).stroke({
       width: 1 * S,
-      color: STAGE_HAZARD_PALETTE.lightningCore,
+      color: core,
       alpha: reducedFlash ? 0.55 : 0.45 + 0.35 * pulse,
     });
     return;
   }
 
   // Active sharp vertical bolt + sea arc splash
-  const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(12, h.maxTicks)));
   const boltSeed = h.uid * 29 + (reducedMotion || reducedFlash ? 0 : tick & 7);
   const bolt = new GraphicsPath();
   bolt.moveTo(x, top);
@@ -409,30 +454,33 @@ function drawLightningColumn(
   }
   bolt.lineTo(x, bot);
 
-  const coreAlpha = (reducedFlash ? 0.78 : 0.94) * fade;
-  g.rect(x - hw * 0.7, top, hw * 1.4, hh * 2).fill({
-    color: STAGE_HAZARD_PALETTE.lightningOuter,
-    alpha: (reducedFlash ? 0.14 : 0.22) * fade,
+  // Contact remains lethal through the last tick. Only the bolt core pulses.
+  const coreAlpha = reducedFlash ? 0.78 : 0.86 + 0.08 * pulse;
+  g.rect(x - hw, top, hw * 2, hh * 2).fill({
+    color: wash,
+    alpha: reducedFlash ? 0.14 : 0.22,
   });
-  g.path(bolt).stroke({ width: 5 * S, color: STAGE_HAZARD_PALETTE.lightningOutline, alpha: 0.82 * fade, cap: 'round' });
-  g.path(bolt).stroke({ width: 3 * S, color: STAGE_HAZARD_PALETTE.lightningOuter, alpha: 0.92 * fade, cap: 'round' });
-  g.path(bolt).stroke({ width: 1.4 * S, color: STAGE_HAZARD_PALETTE.lightningCore, alpha: coreAlpha, cap: 'round' });
+  g.path(bolt).stroke({ width: 5 * S, color: ink, alpha: 0.82, cap: 'round' });
+  g.path(bolt).stroke({ width: 3 * S, color: friendly ? FRIENDLY_HAZARD_PALETTE.edge : wash, alpha: 0.92, cap: 'round' });
+  g.path(bolt).stroke({ width: 1.4 * S, color: core, alpha: coreAlpha, cap: 'round' });
 
   // Sea arc splash at impact base (or center for localized discharges)
-  const splashY = Math.min(bot, y + hh * 0.82);
   const splashR = Math.max(10 * S, hw * 1.45);
+  const splashY = Math.min((PLAYFIELD_H - 6) * S, Math.max(splashR + S, y + hh * 0.82));
   const splash = new GraphicsPath();
   splash.moveTo(x - splashR, splashY).arc(x, splashY, splashR, Math.PI, TWO_PI);
   splash.moveTo(x - splashR * 0.58, splashY).arc(x, splashY, splashR * 0.58, Math.PI, TWO_PI);
-  g.path(splash).stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.lightningFoam, alpha: 0.72 * fade });
+  const foam = friendly ? FRIENDLY_HAZARD_PALETTE.edge : STAGE_HAZARD_PALETTE.lightningFoam;
+  g.path(splash).stroke({ width: 1.5 * S, color: foam, alpha: 0.72 });
   for (let k = -1; k <= 1; k += 2) {
     const fx = x + k * splashR * 0.9;
     const fy = splashY - splashR * 0.55;
     g.moveTo(x + k * 2 * S, splashY - 2 * S)
       .lineTo(x + k * splashR * 0.45, splashY - splashR * 0.35)
       .lineTo(fx, fy)
-      .stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.lightningCore, alpha: 0.8 * fade });
+      .stroke({ width: 1 * S, color: core, alpha: 0.8 });
   }
+  drawColumnEdge(g, h, x, top, hw, hh * 2);
 }
 
 /** S8 `vortex_field`: subtle rotating concentric teal/slate current arcs showing pull radius. */
