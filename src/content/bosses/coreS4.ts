@@ -193,7 +193,7 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
   coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
   timeoutTicks: 7_200,
   bombDamageCapSub: 56_700, // 3.5% of 16,200 HP
-  extendOnDefeat: true,
+  extendOnDefeat: false,
   // Root body = THE HAMMER: the formation's 32 px sweep (locked by `sectors2to4` / `originReadability`).
   motion: { kind: 'twin_orbit', amplitudeFx: 8_192, periodTicks: 512, separationFx: 0 },
   phaseTrigger: 'core_hp',

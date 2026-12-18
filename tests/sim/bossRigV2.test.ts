@@ -36,6 +36,7 @@ import {
   BOSS_TRAIL_SAMPLE_FX,
   BPS_ONE,
   COOP_BOSS_HP_SCALE_BPS,
+  FX_SCALE,
   GRAB_ORDNANCE_SHOT_MULT,
   INPUT_BIT,
   PLAYER_MAX_Y_FX,
@@ -1076,6 +1077,74 @@ describe('Boss Rig v2 — (c) sequential forms', () => {
 /* ------------------------------------------------------------------ */
 
 describe('Boss Rig v2 — (d) bossPresence & layerOverride', () => {
+  it('Otakebi unfolds live at phase tick zero and gives 54 full ticks of warning before diving', () => {
+    // Fight clocks that would land in a dive warning, underwater, or in the surfacing sonar.
+    for (const elapsed of [330, 400, 460]) {
+      const world = makeWorld(CONTENT_REGISTRY, 'boss_s6_otakebi');
+      settleEntry(world, CONTENT_REGISTRY);
+      p1(world).iFrames = 1_000;
+      world.boss.elapsedTicks = elapsed - 1;
+      for (const phase of [1, 2]) {
+        for (const part of bossSlots(world)) part.hpSub = 0;
+        tick(world, CONTENT_REGISTRY, 1);
+        drainHitStop(world, CONTENT_REGISTRY);
+        expect(world.boss.phaseIndex).toBe(phase);
+        expect(world.boss.phaseTicks).toBe(0);
+      }
+      const core = slotOf(world, 'boss_s6_otakebi_core');
+      expect(core.bossPresence).toBe(0);
+      tick(world, CONTENT_REGISTRY, 321);
+      expect(core.bossPresence).toBe(0);
+      for (let t = 0; t < 54; t++) {
+        tick(world, CONTENT_REGISTRY, 1);
+        expect(core.bossPresence).toBe(2);
+      }
+      tick(world, CONTENT_REGISTRY, 1);
+      expect(core.bossPresence).toBe(3);
+      tick(world, CONTENT_REGISTRY, 60);
+      expect(core.bossPresence).toBe(2);
+      tick(world, CONTENT_REGISTRY, 54);
+      expect(core.bossPresence).toBe(0);
+    }
+  });
+
+  it('S4, S7 and S8 still dive on elapsed fight time even with a fresh phase clock', () => {
+    for (const id of ['boss_s4_twin_leviathan', 'boss_s7_magma_behemoth', 'boss_s8_storm_kraken'] as const) {
+      const world = makeWorld(CONTENT_REGISTRY, id);
+      settleEntry(world, CONTENT_REGISTRY);
+      const part = CONTENT_REGISTRY.bosses[id].parts.find((p) => p.presence && hasSlot(world, p.id))!;
+      const cycle = part.presence!;
+      world.boss.elapsedTicks = cycle.surfaceTicks + cycle.warningTicks;
+      tick(world, CONTENT_REGISTRY, 1);
+      expect(slotOf(world, part.id).bossPresence, id).toBe(3);
+    }
+  });
+
+  it('keeps both S10 nacelles below the boss bar and outside the gun tracks for the full Form 0 heave', () => {
+    const world = makeWorld(CONTENT_REGISTRY, 'boss_s10_crimson_sovereign');
+    settleEntry(world, CONTENT_REGISTRY);
+    p1(world).iFrames = 2_000;
+    const pods = ['boss_s10_nacelle_l', 'boss_s10_nacelle_r'].map((id) => slotOf(world, id));
+    const guns = bossSlots(world).filter((part) => part.bossPartId?.includes('broadside'));
+    expect(guns).toHaveLength(4);
+    // Manifest anchors: 44 × 72 px pod, 52 × 52 px gun. Follow all four waypoints back to the first.
+    let reachedLast = false;
+    for (let t = 0; t < 1_200; t++) {
+      tick(world, CONTENT_REGISTRY, 1);
+      for (const pod of pods) {
+        expect(pod.active).toBe(true);
+        expect(pod.y - 36 * FX_SCALE).toBeGreaterThan(28 * FX_SCALE);
+        expect(pod.x - 22 * FX_SCALE).toBeGreaterThanOrEqual(0);
+        expect(pod.x + 22 * FX_SCALE).toBeLessThanOrEqual(PLAYFIELD_W_FX);
+        for (const gun of guns) expect(Math.abs(pod.x - gun.x)).toBeGreaterThan((22 + 26) * FX_SCALE);
+      }
+      if (world.boss.motionState.waypointIndex === 3) reachedLast = true;
+      if (reachedLast && world.boss.motionState.waypointIndex === 0) break;
+    }
+    expect(reachedLast).toBe(true);
+    expect(world.boss.motionState.waypointIndex).toBe(0);
+  });
+
   it('cycles live → warning → submerged → warning on the encounter clock', () => {
     const REG = registryWith([RIG_POSE]);
     const world = makeWorld(REG, 'boss_rig_pose');

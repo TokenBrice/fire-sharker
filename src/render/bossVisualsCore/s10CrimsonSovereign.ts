@@ -23,8 +23,8 @@ const F0_BROADSIDES = [
   { partId: 'boss_s10_broadside_rr', fallbackX: 54, fallbackY: -39 },
 ] as const;
 const F0_NACELLES = [
-  { partId: 'boss_s10_nacelle_l', side: -1, fallbackX: -76, fallbackY: -152 },
-  { partId: 'boss_s10_nacelle_r', side: 1, fallbackX: 76, fallbackY: -152 },
+  { partId: 'boss_s10_nacelle_l', side: -1, fallbackX: -104, fallbackY: 12 },
+  { partId: 'boss_s10_nacelle_r', side: 1, fallbackX: 104, fallbackY: 12 },
 ] as const;
 
 const F1_CORE_ID = 'boss_s10_aegis_core';

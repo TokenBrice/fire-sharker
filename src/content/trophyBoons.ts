@@ -78,7 +78,7 @@ export const TROPHY_BOONS: Readonly<Record<TrophyBoonId, TrophyBoonDef>> = {
     effect: 'phase_bomb_fragments',
     value: 2_500,
     overclockValue: 5_000,
-    sourceBossIds: ['boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s6_otakebi'],
+    sourceBossIds: ['boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier'],
   },
   trophy_kiln_heart: {
     id: 'trophy_kiln_heart',
@@ -108,7 +108,7 @@ export const TROPHY_BOONS: Readonly<Record<TrophyBoonId, TrophyBoonDef>> = {
     effect: 'beam_graze_capacitor',
     value: 20_000,
     overclockValue: 30_000,
-    sourceBossIds: ['boss_s9_aegis_monolith'],
+    sourceBossIds: ['boss_s6_otakebi'],
   },
   trophy_sovereign: {
     id: 'trophy_sovereign',
@@ -118,7 +118,7 @@ export const TROPHY_BOONS: Readonly<Record<TrophyBoonId, TrophyBoonDef>> = {
     effect: 'fatal_guard',
     value: 1,
     overclockValue: 2,
-    sourceBossIds: ['boss_s10_crimson_sovereign'],
+    sourceBossIds: ['boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign'],
   },
 };
 

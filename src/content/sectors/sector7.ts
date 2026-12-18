@@ -12,7 +12,7 @@
 //     legacy units are only the P blimps, the retrofit zeppelin, the fuel depot and the destructible gantry spans.
 //   - 1 elite mid-boss on seg 4 (Ignis Drill head @ t=160 leading 3 segments, <= 12s par TTK).
 //   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total).
-//   - 1 fuel depot on the seg 0 basalt plateau (phalanx column X_L2), 0 bomb depots (odd sector).
+//   - 4 fuel depots on the basalt plateau (one per fixed segment), 0 bomb depots (odd sector).
 //
 // Signature mechanics:
 //   - `slag_jet` fissures (48t telegraph / 90t live) erupt along the magma margins (L [8, 56] / R [214, 262] px)
@@ -307,6 +307,8 @@ export const SECTOR_7: SectorDef = {
         { atTick: 242, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'dive_hook_right',
           formationId: 1, formationBonusDrop: 'medal_cache' },
+        { atTick: 310, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // From here every target sits in the left lanes until the central crack has closed (the inner columns,
         // clear of the live left margin).
         { atTick: 326, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
@@ -447,6 +449,8 @@ export const SECTOR_7: SectorDef = {
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'pincer_dive_right' },
         { atTick: 100, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
           xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
+        { atTick: 110, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: X_L2, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // S7 Elite Mid-Boss: the Ignis Drill head (6,144 HP at 1.28x, 5.4 s par TTK) bores down `custom:0` once the
         // three early fissures have closed, so its magma fans never shove a dodging pilot into a live margin.
         { atTick: 160, enemyId: 'enemy_ignis_drill_head', count: 1, spacingTicks: 0,
@@ -603,6 +607,8 @@ export const SECTOR_7: SectorDef = {
         { atTick: 300, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_left',
           formationId: 1, formationBonusDrop: 'medal_cache' },
+        { atTick: 320, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 390, enemyId: 'enemy_slag_burrower', count: 2, spacingTicks: 40,
           xFracBps: X_L1, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         // Squadron 2: dive hooks (Squadron-Wipe -> medal cache).

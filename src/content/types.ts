@@ -1124,6 +1124,8 @@ export interface BossFormDef {
 
 /** (d) `surfaceTicks` live → `warningTicks` ripple → `submergedTicks` intangible → `warningTicks` sonar → live. */
 export interface BossPresenceCycleDef {
+  /** Restart the cycle on phase entry. Defaults to elapsed fight time. */
+  readonly phaseRelative?: boolean;
   readonly surfaceTicks: number;
   readonly warningTicks: number;
   readonly submergedTicks: number;
