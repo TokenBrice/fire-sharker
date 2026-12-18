@@ -50,6 +50,7 @@ import {
   fxCos,
   fxHypot,
   fxMul,
+  fxSegmentHitsCircle,
   fxSin,
   fxWithinRadius,
   maxInt,
@@ -83,6 +84,8 @@ const ANGLE_HALF_TURN = 512;
 export const WALL_SPAWN_TELEGRAPH_TICKS = 24;
 /** Padding kept between a pushed pilot and the wall face (4 px). */
 const WALL_PUSH_PAD_FX = 1_024;
+/** D-088: granted only when every valid wall exit is threatened. */
+const WALL_PUSH_IFRAMES_TICKS = 15;
 /** Wall / shot segment sampling step (4 px): no wall is thinner than two steps. */
 const WALL_SAMPLE_STEP_FX = 1_024;
 /** Lifetime written on walls that outlive their phase (the phase / segment transition frees them). */
@@ -466,6 +469,11 @@ function stepBreachCycles(world: WorldState, registry: ContentRegistry): void {
   }
 }
 
+/** JAM affects the attack clock. A visible jammed pylon can still anchor its partner's fence. */
+export function liveFenceEndpoint(e: EnemySlot): boolean {
+  return liveNonBoss(e) && e.shutterOpen && !enemyIntangible(e) && isOnScreen(e.x, e.y);
+}
+
 function stepLinkFences(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
@@ -476,12 +484,12 @@ function stepLinkFences(world: WorldState, registry: ContentRegistry): void {
     const e = at(enemies, i);
     if (!liveNonBoss(e) || e.enemyId === null) continue;
     const maxRangeFx = registry.enemies[e.enemyId].linkFence?.maxRangeFx;
-    if (maxRangeFx === undefined) continue;
+    if (maxRangeFx === undefined || !liveFenceEndpoint(e)) continue;
     let best: EnemySlot | null = null;
     let bestDistSq = 0;
     for (let j = BOSS_SLOT_START; j < enemies.length; j++) {
       const other = at(enemies, j);
-      if (!liveNonBoss(other) || other === e || other.enemyId !== e.enemyId || enemyIntangible(other)) continue;
+      if (other === e || other.enemyId !== e.enemyId || !liveFenceEndpoint(other)) continue;
       if (!fxWithinRadius(e.x, e.y, other.x, other.y, maxRangeFx)) continue;
       const dx = other.x - e.x;
       const dy = other.y - e.y;
@@ -723,11 +731,39 @@ function pilotOverlapsAnyTrench(world: WorldState, x: number, y: number, hitR: n
   return false;
 }
 
-/**
- * Nearest-of-four placement (left, right, above, below the struck wall) that lies inside the pushed pilot's own
- * hull bounds on both axes and clear of every other wall and every lethal trench wall; the 48 px corridors
- * guarantee a wall-free candidate always exists.
- */
+/** Step 5 advances projectiles and warnings before Step 7 checks the pushed pilot's stationary hit circle. */
+function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number): boolean {
+  for (const b of world.pools.enemyBullets) {
+    if (!b.active || b.telegraphTicks > 1) continue;
+    const radius = hitR + b.radiusFx;
+    if (b.isBeam && b.lengthFx > 0) {
+      const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
+      const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
+      if (!fxSegmentHitsCircle(b.x, b.y, endX, endY, x, y, radius)) continue;
+    } else {
+      // Include the incoming step so a needle cannot fly onto an apparently clear exit before collision.
+      const wind = b.ordnanceKind === 'none' ? 0 : world.stageWindForceFx;
+      if (!fxSegmentHitsCircle(b.x, b.y, b.x + b.vx + wind, b.y + b.vy, x, y, radius)) continue;
+    }
+    if (!segmentHitsSolidWall(world, b.x, b.y, x, y)) return true;
+  }
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.telegraphTicks > 1) continue;
+    // A mortar hits only on impact. The hazard clock spends no lifetime on its last warning tick.
+    const remaining = h.telegraphTicks === 0 ? h.remainingTicks - 1 : h.remainingTicks;
+    if (remaining <= 0) continue;
+    const column = (h.kind === 'slag_jet' || h.kind === 'lightning_column') && h.damageSub > 0;
+    const impact = h.kind === 'mortar_zone' && remaining === h.tickInterval;
+    if (h.shape === 'rect' && (column || h.kind === 'slag_pool')) {
+      if (circleHitsBox(x, y, h.x, h.y, h.halfWFx, h.halfHFx, hitR)) return true;
+    } else if (impact || h.kind === 'thermal_aura' || h.kind === 'slag_pool') {
+      if (fxWithinRadius(x, y, h.x, h.y, hitR + h.radiusFx)) return true;
+    }
+  }
+  return false;
+}
+
+/** Prefer the nearest clear exit. Walls, lethal trenches and the pilot's own hull bounds are hard limits. */
 function pushPilotOutOfWall(
   world: WorldState,
   p: PlayerState,
@@ -754,18 +790,22 @@ function pushPilotOutOfWall(
   let bestX = -1;
   let bestY = -1;
   let bestDist = -1;
+  let bestThreatened = true;
   for (const [tx, ty] of candidates) {
     if (tx < minX || tx > maxX || ty < minY || ty > maxY) continue;
     if (pilotOverlapsAnyWall(walls, tx, ty, hitR)) continue;
     if (pilotOverlapsAnyTrench(world, tx, ty, hitR)) continue;
     const dist = absInt(tx - p.x) + absInt(ty - p.y);
-    if (bestDist < 0 || dist < bestDist) {
+    const threatened = wallExitThreatened(world, tx, ty, hitR);
+    if (bestDist < 0 || (bestThreatened && !threatened) || (bestThreatened === threatened && dist < bestDist)) {
       bestDist = dist;
       bestX = tx;
       bestY = ty;
+      bestThreatened = threatened;
     }
   }
   if (bestX < 0) return;
+  if (bestThreatened) p.iFrames = maxInt(p.iFrames, WALL_PUSH_IFRAMES_TICKS);
   p.x = bestX;
   p.y = bestY;
   p.prevX = p.x;

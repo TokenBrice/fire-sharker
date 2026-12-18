@@ -558,6 +558,61 @@ describe('Stage mechanics — (1) Breach / Submerged enemy cycle', () => {
 describe('Stage mechanics — (2) Linked Fence', () => {
   const FENCER = enemy('sm_fencer', { linkFence: { maxRangeFx: 40_960 }, attacks: [FENCE_ATTACK] });
 
+  it.each([
+    ['enemy_arc_link_pylon', 60],
+    ['enemy_sovereign_prism_relay', 54],
+  ] as const)('%s emits one mutual fence with the full warning and exactly 90 live ticks', (id, warning) => {
+    const REG = registryWith([], sector([segment()]));
+    const world = makeWorld(REG);
+    pilotOf(world).iFrames = 999;
+    const a = spawnUnit(world, REG, id, 20_480, 25_600);
+    const b = spawnUnit(world, REG, id, 46_080, 25_600);
+    // Pool order must not pick the emitter.
+    [a.uid, b.uid] = [b.uid, a.uid];
+    const attack = REG.enemies[id].attacks.find((x) => x.linkFence)!;
+    tick(world, REG, attack.firstShotDelayTicks);
+    const fences = () => activeBullets(world).filter((x) => x.secondarySourceEnemyUid >= 0);
+    expect(fences().map((x) => [x.sourceEnemyUid, x.secondarySourceEnemyUid])).toEqual([[b.uid, a.uid]]);
+    const beam = fences()[0]!;
+    expect(beam.telegraphTicks).toBe(warning);
+    tick(world, REG, warning - 1);
+    expect(beam.telegraphTicks).toBe(1);
+    let liveTicks = 0;
+    for (let t = 0; beam.active && t < 160; t++) {
+      tick(world, REG, 1);
+      if (beam.active && beam.telegraphTicks === 0) liveTicks += 1;
+    }
+    expect(liveTicks).toBe(90);
+    expect(fences()).toHaveLength(0);
+  });
+
+  it('a jammed lower uid remains a live endpoint and cannot duplicate the fence when it resumes', () => {
+    const REG = registryWith([FENCER], sector([segment()]));
+    const world = makeWorld(REG);
+    const a = spawnUnit(world, REG, FENCER.id, 25_600, 25_600);
+    const b = spawnUnit(world, REG, FENCER.id, 51_200, 25_600);
+    a.jamUntilTick = world.tick + 5;
+    a.jamScaleBps = 0;
+    tick(world, REG, 4);
+    expect(activeBullets(world).map((x) => [x.sourceEnemyUid, x.secondarySourceEnemyUid])).toEqual([[b.uid, a.uid]]);
+    tick(world, REG, 6);
+    expect(activeBullets(world)).toHaveLength(1);
+  });
+
+  it('passes over an offscreen neighbor and stops when the only visible partner dies', () => {
+    const REG = registryWith([FENCER], sector([segment()]));
+    const world = makeWorld(REG);
+    spawnUnit(world, REG, FENCER.id, -256, 25_600);
+    const a = spawnUnit(world, REG, FENCER.id, 5_120, 25_600);
+    const b = spawnUnit(world, REG, FENCER.id, 25_600, 25_600);
+    tick(world, REG, 4);
+    expect(activeBullets(world).map((x) => [x.sourceEnemyUid, x.secondarySourceEnemyUid])).toEqual([[a.uid, b.uid]]);
+    b.hpSub = 0;
+    tick(world, REG, 1);
+    expect(a.linkPartnerEnemyUid).toBe(-1);
+    expect(activeBullets(world)).toHaveLength(0);
+  });
+
   it('partners are the nearest same-type units in range (uid tie-break) and span one dual-source beam that tracks both ends', () => {
     const REG = registryWith([FENCER], sector([segment()]));
     const world = makeWorld(REG);
@@ -571,11 +626,10 @@ describe('Stage mechanics — (2) Linked Fence', () => {
     expect(b.linkPartnerEnemyUid).toBe(a.uid);
     expect(c.linkPartnerEnemyUid).toBe(a.uid);
     expect(far.linkPartnerEnemyUid).toBe(-1);
-    // First shot lands after the authored delay: every fencer spans ONE dual-source beam to its own partner
-    // (never a volley at the pilot) — A↔B, B↔A and C↔A.
-    tickUntil(world, REG, () => activeBullets(world).filter((x) => x.isBeam).length >= 3, 20);
+    // A and B share one beam. C's one-way link to A still fires.
+    tick(world, REG, 3);
     const beams = activeBullets(world).filter((x) => x.isBeam);
-    expect(beams).toHaveLength(3);
+    expect(beams).toHaveLength(2);
     const beam = beams.find((x) => x.sourceEnemyUid === a.uid)!;
     expect(beam).toBeDefined();
     expect([beam.sourceEnemyUid, beam.secondarySourceEnemyUid].sort()).toEqual([a.uid, b.uid].sort());
@@ -1375,6 +1429,105 @@ describe('Council 1 — blast walls are real enemy cover (P0-1)', () => {
     tickUntil(control, PLAIN, () => at(control.stageMech.searchlightCooldownTicks, 0) > 0, 12);
     tick(control, PLAIN, 8);
     expect(controlCore.hpSub).toBe(controlHp);
+  });
+});
+
+describe('D-088 — bullet-aware blast-wall push', () => {
+  const REG = registryWith([], sector([segment()]));
+  const y = 46_080;
+
+  function slidingWall() {
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    const p = pilotOf(world);
+    p.iFrames = 0;
+    // Only the two horizontal exits fit. The wall slides left into the pilot this tick.
+    const wall = spawnSolidWall(world, {
+      id: 0, xFx: 34_816, yFx: y, halfWFx: 2_048, halfHFx: 46_080, vxFx: -256,
+    }, -1)!;
+    wall.telegraphTicks = 0;
+    const face = wall.x + wall.vx - wall.halfWFx;
+    const pad = p.combatStats.hitboxRadiusFx + 1_024;
+    placePilot(world, face - p.combatStats.hitboxRadiusFx + 128, y);
+    return { world, p, left: face - pad, right: face + 2 * wall.halfWFx + pad };
+  }
+
+  function needle(world: WorldState, x: number, vy = 0): BulletSlot {
+    const b = at(world.pools.enemyBullets, allocEnemyBullet(world));
+    b.shape = 'needle';
+    b.x = x;
+    b.y = y - vy;
+    b.vy = vy;
+    b.radiusFx = 384;
+    b.damageSub = 100;
+    b.grazeEligible = true;
+    b.maxAgeTicks = 600;
+    return b;
+  }
+
+  it.each([0, 2_048])('avoids a needle at the nearest exit (vy = %i) without granting protection', (vy) => {
+    const { world, p, left, right } = slidingWall();
+    const shields = p.shieldCharges;
+    needle(world, left, vy);
+    needle(world, right).telegraphTicks = 6;
+    tick(world, REG, 1);
+    expect([p.x, p.y]).toEqual([right, y]);
+    expect([p.iFrames, p.shieldCharges]).toEqual([0, shields]);
+  });
+
+  it('covers the nearest exit for exactly 15 ticks when needles block every valid exit, with no graze', () => {
+    const { world, p, left, right } = slidingWall();
+    const shields = p.shieldCharges;
+    const grazes = p.stats.grazes;
+    needle(world, left);
+    needle(world, right);
+    tick(world, REG, 1);
+    expect([p.x, p.y, p.iFrames]).toEqual([left, y, 15]);
+    solidWalls(world)[0]!.vx = 0;
+    tick(world, REG, 14);
+    expect([p.iFrames, p.shieldCharges, p.stats.grazes]).toEqual([1, shields, grazes]);
+    tick(world, REG, 1);
+    expect(p.shieldCharges).toBe(shields - 1);
+  });
+
+  it('avoids a live beam midpoint but respects wall cover on the far side', () => {
+    const { world, p, left, right } = slidingWall();
+    const source = spawnUnit(world, REG, 'enemy_arc_link_pylon', left - 8_192, y);
+    const beam = spawnBeam(world, source.x, y, 0, 32_768, 100);
+    beam.sourceEnemyUid = source.uid;
+    tick(world, REG, 1);
+    expect([p.x, p.iFrames]).toEqual([right, 0]);
+  });
+
+  it('avoids a mortar that finishes its warning on the push tick', () => {
+    const { world, p, left, right } = slidingWall();
+    const h = at(world.pools.hazards, allocHazard(world));
+    h.kind = 'mortar_zone';
+    h.shape = 'circle';
+    h.x = left;
+    h.y = y;
+    h.radiusFx = 2_048;
+    h.telegraphTicks = 1;
+    h.remainingTicks = h.tickInterval = 12;
+    tick(world, REG, 1);
+    expect([p.x, p.iFrames]).toEqual([right, 0]);
+  });
+
+  it('preserves longer protection when all exits are blocked', () => {
+    const { world, p, left, right } = slidingWall();
+    p.iFrames = 42;
+    needle(world, left);
+    needle(world, right);
+    tick(world, REG, 1);
+    expect([p.x, p.iFrames]).toEqual([left, 41]);
+  });
+
+  it('cancels an Afterburner dash on a clear push with zero i-frames (D-051)', () => {
+    const { world, p, left } = slidingWall();
+    p.combatStats.systemFlags |= SYS_FLAG.AFTERBURNER_DASH;
+    tick(world, REG, 1, INPUT_BIT.ACTIVE | INPUT_BIT.RIGHT);
+    expect(p.activeCooldownTicks).toBeGreaterThan(0);
+    expect([p.x, p.dashTicksRemaining, p.iFrames]).toEqual([left, 0, 0]);
   });
 });
 
