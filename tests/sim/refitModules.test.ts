@@ -242,8 +242,8 @@ describe('Refit v2 — Heavy Plating', () => {
     const plated = p1(makeWorld({ modules: ['sys_hull_heavy_plating'] }));
     expect(plated.combatStats.maxShieldCharges).toBe(base.maxShieldCharges + 1);
     expect(plated.shieldCharges).toBe(base.maxShieldCharges); // the new slot installs empty
-    expect(plated.combatStats.moveSpeedFx).toBe(662); // Shrike 736 − 10 %
-    expect(plated.combatStats.focusSpeedFx).toBe(331);
+    expect(plated.combatStats.moveSpeedFx).toBe(706); // Shrike 784 − 10 %
+    expect(plated.combatStats.focusSpeedFx).toBe(353);
   });
 });
 
@@ -269,9 +269,9 @@ describe('Refit v2 — Vector Thrusters', () => {
       // Plating keeps its +1 shield slot (the Bulwark already sits at the 2-charge ceiling and is never offered it).
       expect(both.maxShieldCharges, weaponId).toBe(Math.min(base.maxShieldCharges + 1, MAX_SHIELD_CHARGES_V4));
     }
-    // Worked example: Shrike 736 + 10 % = 809, even-quantized to 808 / 404.
+    // Worked example: Shrike 784 + 10 % = 862, even-quantized to 862 / 431.
     const shrike = p1(makeWorld({ modules: ['sys_hull_vector_thrusters'] })).combatStats;
-    expect([shrike.moveSpeedFx, shrike.focusSpeedFx]).toEqual([808, 404]);
+    expect([shrike.moveSpeedFx, shrike.focusSpeedFx]).toEqual([862, 431]);
   });
 
   it('a tick of flight covers the boosted distance and FOCUS exactly half of it; the Afterburner dash scales with it', () => {
@@ -284,13 +284,13 @@ describe('Refit v2 — Vector Thrusters', () => {
     stepPlayerMovement(thrusters, [INPUT_BIT.FOCUS | INPUT_BIT.RIGHT, 0]);
     expect(p.x - x1).toBe(p.combatStats.focusSpeedFx);
     expect((p.x - x1) * 2).toBe(p.combatStats.moveSpeedFx);
-    // The bare Shrike chassis covers 736 over the same tick.
+    // The bare Shrike chassis covers 784 over the same tick.
     const plain = makeWorld();
     const xPlain = p1(plain).x;
     stepPlayerMovement(plain, [INPUT_BIT.RIGHT, 0]);
-    expect(p1(plain).x - xPlain).toBe(736);
+    expect(p1(plain).x - xPlain).toBe(784);
 
-    // The dash is 2.6× the derived (boosted) speed: 808 → 2_100, where the bare chassis dashes at 1_913.
+    // The dash is 2.6× the derived (boosted) speed: 862 → 2_241.
     const dash = makeWorld({ modules: ['sys_active_afterburner', 'sys_hull_vector_thrusters'] });
     const q = p1(dash);
     q.activeCooldownTicks = 0;
@@ -301,8 +301,8 @@ describe('Refit v2 — Vector Thrusters', () => {
       0,
       -scaleBps(q.combatStats.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps),
     ]);
-    expect(q.combatStats.moveSpeedFx).toBe(808);
-    expect(q.dashVy).toBe(-2_100);
+    expect(q.combatStats.moveSpeedFx).toBe(862);
+    expect(q.dashVy).toBe(-2_241);
   });
 });
 

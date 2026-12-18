@@ -185,9 +185,9 @@ const EXPECTED_PLANES: Record<WeaponId, Record<string, number | string>> = {
     logicalH: 16,
     halfSpanPx: 13,
     noseOffsetFx: 1_280,
-    hitboxRadiusFx: 512,
-    moveSpeedFx: 736,
-    focusSpeedFx: 368,
+    hitboxRadiusFx: 448,
+    moveSpeedFx: 784,
+    focusSpeedFx: 392,
     grazeRadiusFx: 4_096,
     startBombs: 1,
     maxBombs: 2,
@@ -224,14 +224,14 @@ const EXPECTED_PLANES: Record<WeaponId, Record<string, number | string>> = {
     halfSpanPx: 14,
     noseOffsetFx: 2_560,
     hitboxRadiusFx: 576,
-    moveSpeedFx: 608,
-    focusSpeedFx: 304,
+    moveSpeedFx: 640,
+    focusSpeedFx: 320,
     grazeRadiusFx: 4_608,
     startBombs: 1,
     maxBombs: 2,
     maxShieldCharges: 2,
     startShieldCharges: 2,
-    capacitorRateBonusBps: -1_500,
+    capacitorRateBonusBps: 0,
     lives: 3,
     chassisRule: 'dual_aegis_hull',
     displayName: 'HG-9 Torch Bulwark',
@@ -1048,13 +1048,13 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
 
     // Heavy Plating: -10% speed (even-quantized, Focus exactly half), +1 empty shield slot.
     derive(out, 'wpn_spread', b(['sys_hull_heavy_plating']));
-    expect([out.moveSpeedFx, out.focusSpeedFx, out.maxShieldCharges]).toEqual([662, 331, 2]);
+    expect([out.moveSpeedFx, out.focusSpeedFx, out.maxShieldCharges]).toEqual([706, 353, 2]);
     derive(out, 'wpn_seeker', b(['sys_hull_heavy_plating']));
     expect([out.moveSpeedFx, out.focusSpeedFx, out.maxShieldCharges]).toEqual([634, 317, 2]);
     // Bulwark already holds 2: the (ineligible) plating can never exceed the 2-shield ceiling.
     derive(out, 'wpn_flame', b(['sys_hull_heavy_plating']));
     expect(out.maxShieldCharges).toBe(2);
-    expect(out.capacitorRateBonusBps).toBe(-1_500);
+    expect(out.capacitorRateBonusBps).toBe(0);
 
     // balance-v5: Vector Thrusters +10% (even-quantized, Focus exactly half) on every chassis, under the 864 cap.
     for (const id of ALL_WEAPONS) {
@@ -1068,7 +1068,7 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
       expect([out.moveSpeedFx, out.focusSpeedFx], id).toEqual([base, base >> 1]);
     }
     derive(out, 'wpn_spread', b(['sys_hull_vector_thrusters']));
-    expect([out.moveSpeedFx, out.focusSpeedFx, out.maxShieldCharges, out.systemFlags]).toEqual([808, 404, 1, 0]);
+    expect([out.moveSpeedFx, out.focusSpeedFx, out.maxShieldCharges, out.systemFlags]).toEqual([862, 431, 1, 0]);
 
     derive(out, 'wpn_beam', b(['sys_hull_reactive_armor', 'sys_focus_tractor', 'sys_tac_point_defense']));
     expect([out.shatterLockoutTicks, out.tractorRadiusFx, out.pickupCollectRadiusFx]).toEqual([120, 24_576, 3_072]);

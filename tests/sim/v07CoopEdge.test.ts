@@ -25,6 +25,7 @@ import {
   WASP_OVERFLOW_SCORE_BURST,
   WASP_OVERFLOW_SCORE_STEP_CAP,
   WEAPON_PLANES,
+  SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX,
   SHRIKE_CLOSE_AIR_RADIUS_FX,
 } from '@content/weaponPlanes';
 import {
@@ -349,7 +350,7 @@ describe('v0.7 co-op edge — atomic 6-bay inline SWAP', () => {
     expect(p.modules).toEqual([...SIX_BAYS]);
     expect(p.combatStats.maxShieldCharges).toBe(2); // Shrike 1 + Heavy Plating
     expect(p.combatStats.maxBombs).toBe(2);
-    expect(p.combatStats.moveSpeedFx).toBe(662); // Shrike 736 − 10 %
+    expect(p.combatStats.moveSpeedFx).toBe(706); // Shrike 784 − 10 %
     expect(p.combatStats.shatterLockoutTicks).toBe(120); // Reactive Armor
     p.shieldCharges = 2;
     p.bombs = 2;
@@ -372,7 +373,7 @@ describe('v0.7 co-op edge — atomic 6-bay inline SWAP', () => {
     expect(p.modules.includes('sys_hull_heavy_plating')).toBe(false);
     expect(p.combatStats.maxShieldCharges).toBe(1);
     expect(p.shieldCharges).toBe(1); // clamped atomically with the stat re-derivation
-    expect(p.combatStats.moveSpeedFx).toBe(736); // the −10 % left with the Plating
+    expect(p.combatStats.moveSpeedFx).toBe(784); // the −10 % left with the Plating
     expect(p.bombs).toBe(2);
     expect(p.moduleMask & (1 << SYSTEM_MODULES.sys_hull_heavy_plating.ordinal)).toBe(0);
     expect(p.moduleMask & (1 << SYSTEM_MODULES[replacementA].ordinal)).not.toBe(0);
@@ -468,7 +469,7 @@ describe('v0.7 co-op edge — atomic 6-bay inline SWAP', () => {
     expect(p.modules.includes('sys_hull_heavy_plating')).toBe(true);
     expect(p.combatStats.maxShieldCharges).toBe(2);
     expect(p.shieldCharges).toBe(1); // never granted: the new charge installs empty
-    expect(p.combatStats.moveSpeedFx).toBe(662);
+    expect(p.combatStats.moveSpeedFx).toBe(706);
   });
 });
 
@@ -700,36 +701,48 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
     return [a.capacitorGauge - before[0], b.capacitorGauge - before[1]];
   }
 
-  it("doubles the killing shooter's raw kill Capacitor for a non-boss air kill within 64 px, outside the rate-bonus cap", () => {
+  it("doubles the killing shooter's raw kill Capacitor within 64 px and pays ×1.5 within 144 px (air + ground)", () => {
     expect(WEAPON_PLANES.wpn_spread.chassisRule).toBe('close_air_support');
-    expect(SHRIKE_CLOSE_AIR_RADIUS_FX).toBe(16_384); // 64 px
-    expect(divTrunc(SHRIKE_CLOSE_AIR_RADIUS_FX, 256)).toBe(64);
-    // The close-air 2x applies to the RAW value at the generic rate (Refit v2 has no kill-rate Module).
+    expect(SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX).toBe(16_384); // 64 px
+    expect(SHRIKE_CLOSE_AIR_RADIUS_FX).toBe(36_864); // 144 px
+    expect(divTrunc(SHRIKE_CLOSE_AIR_RADIUS_FX, 256)).toBe(144);
+    // The close-air multiplier applies to the RAW value at the generic rate (Refit v2 has no kill-rate Module).
     const world = makeWorld({ p1Weapon: 'wpn_spread' });
     const a = p1(world);
     expect(a.combatStats.killCapBonusBps).toBe(0);
     expect(KILL_CAP).toBe(3_500);
 
     const closeAir = spawnAirPrey(world, 0, -20 * 256);
-    expect(settleShotKill(world, closeAir, 0)[0]).toBe(KILL_CAP * 2); // 7_000 raw
-    expect(settleShotKill(world, spawnAirPrey(world, 0, -90 * 256), 0)[0]).toBe(KILL_CAP); // plain kill
+    expect(settleShotKill(world, closeAir, 0)[0]).toBe(KILL_CAP * 2); // 7_000 raw (<= 64 px)
+    expect(settleShotKill(world, spawnAirPrey(world, 0, -90 * 256), 0)[0]).toBe(divTrunc(KILL_CAP * 3, 2)); // 5_250 raw (<= 144 px)
+    expect(settleShotKill(world, spawnAirPrey(world, 0, -160 * 256), 0)[0]).toBe(KILL_CAP); // plain kill (> 144 px)
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
   });
 
-  it('respects the 64 px boundary (inclusive), requires an air non-boss target and the killing shooter to be the Shrike', () => {
+  it('respects the 64 px (×2) and 144 px (×1.5) inclusive boundaries for air and ground non-boss kills by the Shrike', () => {
     const world = makeWorld({ p1Weapon: 'wpn_spread' });
     const a = p1(world);
     // Exactly 64 px above the shooter: doubled.
-    const edge = spawnAirPrey(world, 0, -SHRIKE_CLOSE_AIR_RADIUS_FX);
-    expect(settleShotKill(world, edge, 0)[0]).toBe(KILL_CAP * 2);
-    // 64 px + 1 Fx: plain credit.
+    const edge64 = spawnAirPrey(world, 0, -SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX);
+    expect(settleShotKill(world, edge64, 0)[0]).toBe(KILL_CAP * 2);
+    // 64 px + 1 Fx: drops to ×1.5 outer band.
+    const outer = spawnAirPrey(world, 0, -(SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX + 1));
+    expect(settleShotKill(world, outer, 0)[0]).toBe(divTrunc(KILL_CAP * 3, 2));
+    // Exactly 144 px: ×1.5.
+    const edge144 = spawnAirPrey(world, 0, -SHRIKE_CLOSE_AIR_RADIUS_FX);
+    expect(settleShotKill(world, edge144, 0)[0]).toBe(divTrunc(KILL_CAP * 3, 2));
+    // 144 px + 1 Fx: plain credit.
     const beyond = spawnAirPrey(world, 0, -(SHRIKE_CLOSE_AIR_RADIUS_FX + 1));
     expect(settleShotKill(world, beyond, 0)[0]).toBe(KILL_CAP);
-    // Ground kill inside 64 px: plain credit.
+    // Ground kill inside 64 px: also doubled.
     const ground = spawnDummy(world, 0, -20 * 256, 'ground', 10);
     ground.capacitorValue = KILL_CAP;
-    expect(settleShotKill(world, ground, 0)[0]).toBe(KILL_CAP);
-    // A non-Shrike killer gets no doubling even with the target right on top of a Shrike (Fire Shark: 0 bps chassis rate).
+    expect(settleShotKill(world, ground, 0)[0]).toBe(KILL_CAP * 2);
+    // Ground kill at 90 px: ×1.5.
+    const groundOuter = spawnDummy(world, 0, -90 * 256, 'ground', 10);
+    groundOuter.capacitorValue = KILL_CAP;
+    expect(settleShotKill(world, groundOuter, 0)[0]).toBe(divTrunc(KILL_CAP * 3, 2));
+    // A non-Shrike killer gets no bonus even with the target right on top of a Shrike (Fire Shark: 0 bps chassis rate).
     const shark = makeWorld({ p1Weapon: 'wpn_flamer' });
     const nearShark = spawnAirPrey(shark, 0, -20 * 256);
     expect(settleShotKill(shark, nearShark, 0)[0]).toBe(KILL_CAP);

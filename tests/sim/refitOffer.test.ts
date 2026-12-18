@@ -1192,7 +1192,7 @@ describe('Refit Bay â€” R3 survival sweep (every legal eligible module subset: â
 
   it('pins Refit v2 worked examples through installPilotModules', () => {
     const plated = makePilot(0, 'wpn_spread', { modules: ['sys_hull_heavy_plating'] });
-    expect([plated.combatStats.moveSpeedFx, plated.combatStats.focusSpeedFx]).toEqual([662, 331]);
+    expect([plated.combatStats.moveSpeedFx, plated.combatStats.focusSpeedFx]).toEqual([706, 353]);
     expect([plated.combatStats.maxShieldCharges, plated.shieldCharges]).toEqual([2, 1]);
     const base = createDefaultPilotStatBlock('wpn_beam', TABLES);
     const reactive = makePilot(0, 'wpn_beam', { modules: ['sys_hull_reactive_armor'] });

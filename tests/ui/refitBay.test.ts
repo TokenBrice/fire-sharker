@@ -446,10 +446,10 @@ describe('Refit Bay steps, cards & reroll', () => {
       expect(preview.focusSpeedFx * 2).toBe(preview.moveSpeedFx);
       expect(preview.moveSpeedFx).toBeLessThanOrEqual(864);
     }
-    // Shrike 736 → 808 crosses a segment: 4/5 → 5/5.
+    // Shrike 784 → 862 sits at the top segment (5/5 → 5/5) while Vector Thrusters still adds +10% in derived stats above.
     const shrike = buildRefitBayView(offerOf(moduleStep(['sys_hull_vector_thrusters'])), [pilotInput('wpn_spread', []), null]).pilots[0]!.pane;
     if (shrike.kind !== 'cards' || shrike.cards[0]!.kind !== 'module') throw new Error('expected module card');
-    expect([shrike.cards[0]!.stats[0]!.value, shrike.cards[0]!.stats[0]!.preview]).toEqual([4, 5]);
+    expect([shrike.cards[0]!.stats[0]!.value, shrike.cards[0]!.stats[0]!.preview]).toEqual([5, 5]);
     const { c } = mount(offerOf(moduleStep(['sys_hull_vector_thrusters', 'sys_active_afterburner', 'sys_focus_knife_edge'])), [pilotInput('wpn_spread', []), null]);
     const cell = q(c, 'refit-card-p1-0')!;
     expect(cell.querySelector('.fs-rb-badge.cat-hull')!.textContent).toBe('HULL');

@@ -1053,16 +1053,16 @@ describe('WT4A Threat Ranks 0..5 Scaling & Close-Range-Safe Revenge Bullets (All
     stepWorld(wClear, 0, 0, quiet, { maxSectorIndex: 4 });
     expect(activeBullets(wClear)).toHaveLength(0);
 
-    // 5) r < 48 px universal distance backstop (47 px suppressed; 49 px allowed).
+    // 5) r < 72 px universal distance backstop (71 px suppressed; 73 px allowed).
     const wClose = makeThreatWorld(5);
-    const eClose = spawnManualEnemy(wClose, 'enemy_cryo_interceptor', 135, 253, 1); // dy = 47 px < 48 px!
+    const eClose = spawnManualEnemy(wClose, 'enemy_cryo_interceptor', 135, 229, 1); // dy = 71 px < 72 px!
     eClose.hpSub = 0;
     eClose.lastHitSource = 'shot';
     stepWorld(wClose, 0, 0, quiet, { maxSectorIndex: 4 });
     expect(activeBullets(wClose)).toHaveLength(0);
 
     const wFar = makeThreatWorld(5);
-    const eFar = spawnManualEnemy(wFar, 'enemy_cryo_interceptor', 135, 251, 1); // dy = 49 px >= 48 px!
+    const eFar = spawnManualEnemy(wFar, 'enemy_cryo_interceptor', 135, 227, 1); // dy = 73 px >= 72 px!
     eFar.hpSub = 0;
     eFar.lastHitSource = 'shot';
     stepWorld(wFar, 0, 0, quiet, { maxSectorIndex: 4 });

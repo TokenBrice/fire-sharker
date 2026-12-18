@@ -1528,9 +1528,9 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect([parent.active, burner.active, ...turrets.map((t) => t.active)]).toEqual([false, false, false, false]);
     const mult = computeSortieMultiplierBps(world, TURRET_REGISTRY);
     expect(world.economy.score).toBe(scoreBefore + scaleBps(killScore(LANDSHIP) + 2 * killScore(TURRET) + killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter), mult));
-    // Cyan Shrike `close_air_support`: the shooter's own non-boss air kill within 64 px (the burner, 20 px below)
-    // doubles its raw kill Cap; the ground hull and its cascaded mounts pay their plain Capacitor.
-    expect(p.capacitorGauge).toBe(gaugeBefore + LANDSHIP.capacitorValue + 2 * TURRET.capacitorValue + 2 * CONTENT_REGISTRY.enemies.enemy_scout_fighter.capacitorValue);
+    // Cyan Shrike `close_air_support`: non-boss air and ground kills within 64 px double their raw kill Cap
+    // (the burner and the ground hull are both within 64 px); cascaded mounts pay their plain Capacitor.
+    expect(p.capacitorGauge).toBe(gaugeBefore + 2 * LANDSHIP.capacitorValue + 2 * TURRET.capacitorValue + 2 * CONTENT_REGISTRY.enemies.enemy_scout_fighter.capacitorValue);
     expect(eventsOf(world, 'enemy_destroyed').map((e) => e.size).sort()).toEqual(['large', 'medium', 'medium', 'small']);
     // Already-settled: a second pass pays nothing more.
     const scoreAfter = world.economy.score;
@@ -1965,9 +1965,9 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(world.players[0].upgradeMask & OVERHAUL_MASK).toBe(0b11111);
     expect(world.players[0].upgradeMask & TROPHY_MASK).toBe(1 << 9);
     // 4 Module picks (even stages): the first offer leads with an Active, and later card-0 Active picks replace the
-    // held Active in place (Refit v2 §5). With the 18-Module pool (balance-v5) three of the four picks are Actives, so the
-    // bot ends with 2 distinct Modules and 1 Active.
-    expect(world.players[0].modules).toEqual(['sys_active_hijack', 'sys_hull_reactive_armor']);
+    // held Active in place (Refit v2 §5). With the 19-Module pool (Sabot Core added at ordinal 18) two picks are Actives,
+    // so the bot ends with 3 distinct Modules and 1 Active.
+    expect(world.players[0].modules).toEqual(['sys_active_stasis', 'sys_hull_reactive_armor', 'sys_hull_ram_prow']);
     expect(world.players[0].modules.filter((id) => id.startsWith('sys_active_'))).toHaveLength(1);
     expect(world.timeline.sectorIndex).toBe(9);
     expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);
