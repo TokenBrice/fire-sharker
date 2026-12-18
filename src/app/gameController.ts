@@ -2269,7 +2269,10 @@ export class GameController implements GameActions {
     this.pushSnapshot();
   }
 
-  /** A new sector or a restored Refit needs a fresh downbeat. The S6 mid-flight crate keeps its score. */
+  /**
+   * A new sector or a restored Refit needs a fresh downbeat. An immediate crate in Core S9/S10
+   * keeps the current music playing. Core S6 defers its crate to the post-boss bay.
+   */
   private cueSectorMusic(world: WorldState): void {
     this.coreMusicPending = !isClassicSectorId(world.timeline.sectorId);
     if (!this.coreMusicPending) this.playScreenMusic();

@@ -1480,6 +1480,7 @@ function injectLaunchBuilds(
       for (const slot of entry.postBossSlots) if (slot === 'overhaul') parOverhauls += 1;
     }
   }
+  // Classic Practice intentionally uses the Core module par table too. Drop-In is Core-only.
   const parModules = effectiveParModuleCountForThreat(sectorIndex, world.rules.threatRank, tables);
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];

@@ -1,7 +1,7 @@
 /**
  * In-run progression wiring (v0.7): the deterministic Refit Bay lifecycle around the
  * `refitOffer` engine — opening the post-boss / post-stage bay on sector advance, the
- * immediate Core S6 crate offer, Zeppelin crate deferral / vacuum, and the replay-safe
+ * immediate Core S9/S10 crate offer, Zeppelin crate deferral / vacuum, and the replay-safe
  * `DraftCommand` application. Zero meta-progression.
  */
 import type { BossId, ContentRegistry } from '@content/types';
@@ -55,9 +55,9 @@ export function deferCrateToRefit(world: WorldState): void {
 }
 
 /**
- * Resolves a crate pickup for the active sector: Core S1–S5 / Classic C1–C9 defer it into the
- * post-boss bay; Core S6 (and any stage with `deferCrateToPostBoss: false`) opens the Refit Bay
- * immediately. During the Victory Dance grace a crate always defers (never interrupt the dance).
+ * Core S1–S8 (including S6) and Classic C1–C9 defer a crate to the post-boss bay.
+ * Core S9/S10 and Classic C10 open it immediately (`deferCrateToPostBoss: false`).
+ * During the Victory Dance grace a crate always defers (never interrupt the dance).
  * Arcade Pure never opens a bay. Returns `true` when the world entered `'RefitOffer'`.
  */
 export function resolveCratePickup(world: WorldState, registry: ContentRegistry, inVictoryGrace: boolean): boolean {

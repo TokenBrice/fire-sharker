@@ -14,7 +14,7 @@
  *         plane as a heavy wake (double hits).
  *   NOVA (Role) I White-Hot: 360 ticks after a bomb the flames sweep 50% wider, run +50%, +1 pierce and cut
  *         ordnance → II Recycler: White-Hot primary kills refill bomb fragments 3× (one bomb back per window at most)
- *         → III Solar Flare: White-Hot lasts 480 ticks and each bomb plants a 240-tick solar anchor that pulses fire,
+ *         → III Solar Flare: White-Hot lasts 480 ticks plus up to 240 from kills. Bombs plant a 240-tick anchor that pulses fire,
  *         pulls pickups and lends the partner's shots that cross it +50% on stage enemies.
  *
  * Stage damage: every card multiplier above lands in `hitDamageSub` on non-boss targets only (hit time). Boss parts
@@ -29,7 +29,7 @@
  *
  * regs: 0 = plane x last tick (Fx), 1 = plane y last tick (Fx; 0/0 = unset), 2 = eased plane velocity (packed
  *       `vx + 4096 + (vy + 4096) × 8192`, Fx/tick), 3 = White-Hot expiry tick (0 = never), 4 = Recycler fragments paid
- *       this White-Hot window + the Dragon Breath charge (packed, see `REG_RECYCLED`), 5..7 = Wide Wings trail ring
+ *       this window + Dragon Breath charge + Solar Flare extension (see `REG_RECYCLED`), 5..7 = Wide Wings trail ring
  *       (packed px points, 0 = empty; slot `(tick / 30) % 3`).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
@@ -160,7 +160,9 @@ const REG_PREV_Y = 1;
 const REG_VEL = 2;
 const REG_WHITE_HOT_UNTIL = 3;
 /**
- * Reg 4 packs three small counters: `recycled + RECYCLED_SPAN × (breathBank + BREATH_SPAN × breathCharge)`.
+ * Reg 4 packs four counters, mirrored in the Flamer renderer:
+ * `recycled + RECYCLED_SPAN × (breathBank + BREATH_SPAN × (breathCharge + BREATH_SPAN × solarExtUsed))`.
+ *   solarExtUsed — extension ticks gained since the last bomb (≤ 240, so the packed value stays below 2^48);
  *   recycled     — Recycler fragments paid this White-Hot window (≤ `GAUGE_FULL` < `RECYCLED_SPAN`);
  *   breathCharge — Dragon Breath charge (focused ticks, cumulative) as of the pilot's last focused tick;
  *   breathBank   — the charge banked before the current Focus streak (folded from `breathCharge` on unfocused ticks).
@@ -170,6 +172,8 @@ const REG_WHITE_HOT_UNTIL = 3;
 const REG_RECYCLED = 4;
 const RECYCLED_SPAN = 1_048_576;
 const BREATH_SPAN = 1_024;
+const SOLAR_EXT_SPAN = RECYCLED_SPAN * BREATH_SPAN * BREATH_SPAN;
+const SOLAR_EXT_MAX_TICKS = 240; // 480 base + 240 extension = 720 ticks per bomb.
 
 function prm(tables: V07WeaponTables, family: number, rank: number): OverhaulParams {
   return tables.weaponUpgrades[CARD_IDS[family * 3 + rank - 1]!].params;
@@ -252,11 +256,15 @@ function breathBank(regs: readonly number[]): number {
 }
 
 function breathStored(regs: readonly number[]): number {
-  return divTrunc(regs[REG_RECYCLED]!, RECYCLED_SPAN * BREATH_SPAN);
+  return divTrunc(regs[REG_RECYCLED]!, RECYCLED_SPAN * BREATH_SPAN) % BREATH_SPAN;
 }
 
-function writeReg4(regs: number[], recycled: number, bank: number, charge: number): void {
-  regs[REG_RECYCLED] = recycled + RECYCLED_SPAN * (bank + BREATH_SPAN * charge);
+function solarExtUsed(regs: readonly number[]): number {
+  return divTrunc(regs[REG_RECYCLED]!, SOLAR_EXT_SPAN);
+}
+
+function writeReg4(regs: number[], recycled: number, bank: number, charge: number, extUsed: number): void {
+  regs[REG_RECYCLED] = recycled + RECYCLED_SPAN * (bank + BREATH_SPAN * (charge + BREATH_SPAN * extUsed));
 }
 
 /** Folds a Dragon Breath charge (focused ticks) into `[0, hold + period)`: past the hold only the cycle phase counts. */
@@ -283,9 +291,10 @@ function dragonBreathCharge(tables: V07WeaponTables, p: V07PilotWeaponView): num
 function stepBreathCharge(tables: V07WeaponTables, p: V07PilotWeaponView, fights: boolean): void {
   const regs = p.overhaulRegs;
   const recycled = recycledPaid(regs);
-  if (!fights) writeReg4(regs, recycled, 0, 0);
-  else if (p.focused) writeReg4(regs, recycled, breathBank(regs), dragonBreathCharge(tables, p));
-  else writeReg4(regs, recycled, breathStored(regs), breathStored(regs));
+  const used = solarExtUsed(regs);
+  if (!fights) writeReg4(regs, recycled, 0, 0, used);
+  else if (p.focused) writeReg4(regs, recycled, breathBank(regs), dragonBreathCharge(tables, p), used);
+  else writeReg4(regs, recycled, breathStored(regs), breathStored(regs), used);
 }
 
 /**
@@ -310,7 +319,15 @@ function whiteHotActive(p: V07PilotWeaponView, tick: number): boolean {
 export function extendSolarFlare(p: V07PilotWeaponView, tick: number, partBreak: boolean): void {
   if (p.weaponId !== 'wpn_flamer' || ownedRank(p.upgradeMask, FAMILY_ROLE) < 3 || !whiteHotActive(p, tick)) return;
   const regs = p.overhaulRegs;
-  regs[REG_WHITE_HOT_UNTIL] = minInt(tick + 720, regs[REG_WHITE_HOT_UNTIL]! + (partBreak ? 60 : 15));
+  const used = solarExtUsed(regs);
+  const add = minInt(partBreak ? 60 : 15, maxInt(0, SOLAR_EXT_MAX_TICKS - used));
+  if (add <= 0) return;
+  const cur = regs[REG_WHITE_HOT_UNTIL]!;
+  const next = minInt(tick + 720, cur + add);
+  const gained = next - cur;
+  if (gained <= 0) return;
+  regs[REG_WHITE_HOT_UNTIL] = next;
+  writeReg4(regs, recycledPaid(regs), breathBank(regs), breathStored(regs), used + gained);
 }
 
 /** Integer px segment (A→B) vs circle (C, r) test; every product stays far below 2^53 for on-screen px. */
@@ -759,7 +776,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     const paid = recycledPaid(regs);
     const frag = minInt(scaleBps(RECYCLER_KILL_FRAGMENTS, prm(ctx.tables, FAMILY_ROLE, 2).fragmentBps ?? RECYCLER_FRAGMENT_BPS), GAUGE_FULL - paid);
     if (frag <= 0) return;
-    writeReg4(regs, paid + frag, breathBank(regs), breathStored(regs));
+    writeReg4(regs, paid + frag, breathBank(regs), breathStored(regs), solarExtUsed(regs));
     addBombFragments(ctx.world, ctx.world.players[p.pilot], frag);
   },
 
@@ -831,7 +848,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (rankRole < 1) return;
     // White-Hot: a fresh window (and a fresh Recycler allowance) from every bomb; Solar Flare stretches it to 8 s.
     p.overhaulRegs[REG_WHITE_HOT_UNTIL] = ctx.world.tick + (prm(ctx.tables, FAMILY_ROLE, rankRole).durationTicks ?? WHITE_HOT_TICKS);
-    writeReg4(p.overhaulRegs, 0, breathBank(p.overhaulRegs), breathStored(p.overhaulRegs));
+    writeReg4(p.overhaulRegs, 0, breathBank(p.overhaulRegs), breathStored(p.overhaulRegs), 0);
     ctx.emitProc(p, 'crown_nova', p.x, p.y);
     if (rankRole < 3) return;
     const solar = prm(ctx.tables, FAMILY_ROLE, 3);

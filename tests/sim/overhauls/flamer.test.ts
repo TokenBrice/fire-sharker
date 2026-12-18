@@ -16,7 +16,7 @@ import { allocEnemy, allocEnemyBullet, allocPickup, allocPlayerShot, type EnemyB
 import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restoreWorldState, type WorldState } from '@sim/state/world';
 import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { SHOT_BEHAVIOR, cardBossFloorDeltaBps, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
-import { FLAMER_BEHAVIOR } from '@sim/systems/weapons/flamer';
+import { FLAMER_BEHAVIOR, extendSolarFlare } from '@sim/systems/weapons/flamer';
 import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
@@ -639,7 +639,9 @@ describe('NOVA — bombs stoke the flames', () => {
     return { world, p, q };
   }
 
-  it('Solar Flare extends White-Hot once per kill or part break, capped at 720 remaining without refreshing Recycler', () => {
+  const extSpan = 2 ** 40;
+
+  it('Solar Flare extends White-Hot once per credited kill or part break, up to 720 ticks from the bomb', () => {
     const { world, p } = solarWorld(fam(NOVA, 3));
     const ctx = getLiveOverhaulContext(world, REG);
     const kill = (part: boolean, pilot: 0 | 1 = 0) => {
@@ -649,6 +651,7 @@ describe('NOVA — bombs stoke the flames', () => {
       e.hpSub = 0;
       stepPlayerDamageAndKills(world, REG, ctx);
     };
+    const expiry = world.tick + 720;
     p.overhaulRegs[4] = GAUGE_FULL;
     kill(false);
     expect(p.overhaulRegs[3]).toBe(world.tick + 495);
@@ -656,15 +659,54 @@ describe('NOVA — bombs stoke the flames', () => {
     expect(p.overhaulRegs[3]).toBe(world.tick + 555);
     kill(false, 1);
     expect(p.overhaulRegs[3]).toBe(world.tick + 555);
-    world.tick += 30;
-    for (let i = 0; i < 5; i++) kill(true);
-    expect(p.overhaulRegs[3]).toBe(world.tick + 720);
+    for (let i = 0; i < 6; i++) {
+      world.tick += 30;
+      kill(true);
+    }
+    expect(p.overhaulRegs[3]).toBe(expiry);
+    expect(p.overhaulRegs[4]).toBe(GAUGE_FULL + 240 * extSpan);
+    world.tick = expiry;
     kill(false);
-    expect(p.overhaulRegs[3]).toBe(world.tick + 720);
-    expect(p.overhaulRegs[4]).toBe(GAUGE_FULL);
-    world.tick += 720;
-    kill(false);
-    expect(p.overhaulRegs[3]).toBe(world.tick);
+    expect(p.overhaulRegs[3]).toBe(expiry);
+  });
+
+  it('Solar Flare stops chaining kills after 240 extra ticks and a fresh bomb restores the full allowance', () => {
+    const { world, p } = solarWorld(fam(NOVA, 3));
+    for (let bomb = 0; bomb < 2; bomb++) {
+      const start = world.tick;
+      if (bomb > 0) FLAMER_BEHAVIOR.onBomb(getLiveOverhaulContext(world, REG), p, p.x, p.y);
+      expect(p.overhaulRegs[3]).toBe(start + 480);
+      expect(p.overhaulRegs[4]).toBe(0);
+      for (let i = 1; i <= 72; i++) {
+        world.tick += 10;
+        extendSolarFlare(p, world.tick, false);
+        expect(p.overhaulRegs[3]).toBe(start + 480 + Math.min(240, i * 15));
+      }
+      expect(p.overhaulRegs[4]).toBe(240 * extSpan);
+    }
+  });
+
+  it('Solar Flare, Recycler and Dragon Breath preserve each other’s packed counters', () => {
+    const { world, p } = solarWorld(fam(NOVA, 3) | fam(DRAGON, 3));
+    const shot = nextVolley(world, FIRE)[0]!;
+    const enemy = placeEnemy(world, 135, 100);
+    const ctx = getLiveOverhaulContext(world, REG);
+    const packed = (paid: number, bank: number, charge: number, used: number) =>
+      paid + bank * 2 ** 20 + charge * 2 ** 30 + used * extSpan;
+    expect(Number.isSafeInteger(packed(2 ** 20 - 1, 1023, 1023, 240))).toBe(true);
+    step(world, FOCUS, 0, 7);
+    step(world, 0);
+    step(world, FOCUS, 0, 3);
+    FLAMER_BEHAVIOR.onShotKill(ctx, p, shot, enemy, 0);
+    extendSolarFlare(p, world.tick, true);
+    expect(p.overhaulRegs[4]).toBe(packed(45_000, 7, 10, 60));
+    FLAMER_BEHAVIOR.onShotKill(ctx, p, shot, enemy, 0);
+    expect(p.overhaulRegs[4]).toBe(packed(90_000, 7, 10, 60));
+    step(world, FOCUS);
+    step(world, 0);
+    expect(p.overhaulRegs[4]).toBe(packed(90_000, 11, 11, 60));
+    FLAMER_BEHAVIOR.onBomb(ctx, p, p.x, p.y);
+    expect(p.overhaulRegs[4]).toBe(packed(0, 11, 11, 0));
   });
 
   it('Solar Flare: a bomb plants a 240-tick solar anchor at its centre that pulls pickups, and White-Hot lasts 480 ticks', () => {

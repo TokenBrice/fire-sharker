@@ -96,7 +96,7 @@ export interface V07ParBuild {
 export interface V07DraftScheduleTables {
   readonly core: readonly V07RefitScheduleEntry[];
   readonly classic: readonly V07RefitScheduleEntry[];
-  /** Core S1–S6 par builds entering each sector (index = sectorIndex). */
+  /** Core S1–S10 par builds entering each sector (index = sectorIndex). */
   readonly parBuildBySector: readonly V07ParBuild[];
 }
 
@@ -465,7 +465,7 @@ function openBay(
 /**
  * Open the post-boss / post-stage Refit Bay for `sectorIndex` (0-based within its campaign).
  * `slotQueue = postBossSlots + ('crate_module' when a crate was deferred into this bay)`. Returns `false`
- * without mutation in Arcade Pure or when the schedule has nothing to open (Core S6 / Classic C10).
+ * without mutation in Arcade Pure or when the schedule has nothing to open (Core S9/S10 or Classic C10).
  */
 export function openRefitOffer(
   world: RefitWorldView,
@@ -492,8 +492,8 @@ export function openRefitOffer(
 }
 
 /**
- * Open an immediate crate-only bay (`['crate_module']`) — Core S6 picks the Zeppelin crate up mid-stage
- * and opens it on the spot. Never defers; `false` without mutation in Arcade Pure.
+ * Open an immediate crate-only bay (`['crate_module']`) for schedules such as Core S9/S10.
+ * Core S6 defers its crate to the post-boss bay. Arcade Pure returns `false` without mutation.
  */
 export function openImmediateCrateOffer(
   world: RefitWorldView,

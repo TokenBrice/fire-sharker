@@ -72,7 +72,7 @@ const TROPHY_CHIP_SHORT: Readonly<Record<TrophyBoonId, string>> = {
   trophy_rail_feast: 'RAIL',
   trophy_kiln_heart: 'KILN',
   trophy_sky_reef: 'REEF',
-  trophy_gatekeeper: 'GATE',
+  trophy_gatekeeper: 'CTDL',
   trophy_sovereign: 'SOV',
 };
 

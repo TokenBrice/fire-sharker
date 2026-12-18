@@ -147,7 +147,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const bossDefeated = world.boss.defeated && !world.boss.timedOut;
   const stageClearedCleanly = prevSectorDef.bossId === null ? true : bossDefeated;
   const bossTimedOut = world.boss.timedOut && !world.boss.defeated;
-  // The last stage of the active campaign order is final (core S6 at index 5, Classic S10 at index 9).
+  // The last stage of the active campaign order is final (Core S10 and Classic C10 at index 9).
   const isFinalSector = world.timeline.sectorIndex >= maxSectorIndex || world.timeline.sectorIndex + 1 >= campaignOrder.length;
 
   if (world.timeline.sectorNoHitValid) {
@@ -166,7 +166,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   }
 
   if (isFinalSector) {
-    // D2: Timeout at the final boss (S6 or maxSectorIndex) ends the run with trueClear = false,
+    // D2: Timeout at the final boss (S10 or maxSectorIndex) ends the run with trueClear = false,
     // zero Victory/Full-Clear Bonus, and NEVER redeploys a sitting-out co-op pilot.
     if (bossTimedOut) {
       economy.trueClear = false;
@@ -229,9 +229,8 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
     }
   }
 
-  // Combined post-boss / post-stage Refit Bay for the cleared stage: `postBossSlots` + the deferred
-  // Zeppelin crate (kept even after an S1–S5 boss timeout). Empty schedules (Core S6 / Classic C10)
-  // and Arcade Pure stay out.
+  // The post-boss bay combines scheduled slots and the deferred Zeppelin crate, even after a timeout.
+  // Core S6 defers its crate. Core S9/S10, Classic C10 and Arcade Pure have no post-boss bay.
   openSectorRefitOffer(world, registry, prevSectorIndex);
 }
 
@@ -292,7 +291,7 @@ export function stepWorld(
   stepPlayerDamageAndKills(world, registry, ctx);
   settleBossOutcome(world, registry);
   // 10. Vortex fields pull & overcharge loose medals, then pickups & economy (a collected Zeppelin crate defers
-  //     into the post-boss bay or opens Core S6's bay).
+  //     into the post-boss bay or opens immediately in Core S9/S10).
   stepStagePickupFields(world);
   const econRes = stepPickupsAndEconomy(world, registry);
 
@@ -311,7 +310,7 @@ export function stepWorld(
   }
 
   // A crate picked up this tick resolves BEFORE the sector hand-off so its deferral joins this stage's
-  // post-boss Refit Bay (Core S6's immediate crate bay only opens outside the victory grace).
+  // post-boss Refit Bay (immediate bays in Core S9/S10 only open outside victory grace).
   if (econRes.cratePickup && world.phase === 'Playing') {
     resolveCratePickup(world, registry, econRes.crateInVictoryGrace);
   }
