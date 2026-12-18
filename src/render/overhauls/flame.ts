@@ -11,7 +11,7 @@
 //             units a White Heat pilot set burning flicker white-hot. Fireball bursts are the sim's `plasma_burst`
 //             proc (the VFX layer's flame-tinted fireball pop). Everything here is translucent L4d vector work, so the
 //             opaque player-fire core coverage never moves.
-//   BACKDRAFT Thermal Aegis Ring: a faint 40 px track of the cutter ring (owner- or midpoint-centred, wider while the
+//   BACKDRAFT A thermal pulse expands to 96 px. Thermal Aegis Ring: a faint 56 px track of the cutter ring (owner- or midpoint-centred, wider while the
 //             partner link holds); it flares, and the boss part it reaches gets a bite ring, while the ring is on a
 //             boss part (the boss condition). Cut-round bursts are the sim's `cinder_burst` proc.
 //
@@ -32,6 +32,8 @@ const LANCE_2 = WEAPON_UPGRADES.wu_flame_lance_2.params;
 const LANCE_3 = WEAPON_UPGRADES.wu_flame_lance_3.params;
 const NAPALM_2 = WEAPON_UPGRADES.wu_flame_napalm_2.params;
 const NAPALM_3 = WEAPON_UPGRADES.wu_flame_napalm_3.params;
+const BACKDRAFT_1 = WEAPON_UPGRADES.wu_flame_backdraft_1.params;
+const BACKDRAFT_2 = WEAPON_UPGRADES.wu_flame_backdraft_2.params;
 const AEGIS = WEAPON_UPGRADES.wu_flame_backdraft_3.params;
 const BIT = {
   lance1: 1 << WEAPON_UPGRADES.wu_flame_lance_1.bit,
@@ -40,6 +42,7 @@ const BIT = {
   napalm1: 1 << WEAPON_UPGRADES.wu_flame_napalm_1.bit,
   napalm2: 1 << WEAPON_UPGRADES.wu_flame_napalm_2.bit,
   napalm3: 1 << WEAPON_UPGRADES.wu_flame_napalm_3.bit,
+  backdraft1: 1 << WEAPON_UPGRADES.wu_flame_backdraft_1.bit,
   backdraft2: 1 << WEAPON_UPGRADES.wu_flame_backdraft_2.bit,
   backdraft3: 1 << WEAPON_UPGRADES.wu_flame_backdraft_3.bit,
 } as const;
@@ -47,10 +50,12 @@ const BIT = {
 const HEAT_STEP_DAMAGE_BPS = 2_500;
 const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 10_000) / HEAT_STEP_DAMAGE_BPS));
 const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 20_000) / HEAT_STEP_DAMAGE_BPS));
-const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 20;
-/** Sim flame registers (`p.overhaulRegs`): heat steps and plant-hold ticks (still or focused). */
+const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 12;
+/** Sim flame registers (`p.overhaulRegs`): heat steps, plant hold and next pulse tick. */
 const REG_HEAT_STEPS = 2;
 const REG_PLANT_HOLD = 4;
+const REG_PULSE_NEXT_TICK = 6;
+const PULSE_TICKS = 14;
 const LINK_HALF_WIDTH_PX = (NAPALM_3.linkWidthFx ?? 2_048) / FX_SCALE;
 /** Aegis cutter hit radius (the sim's shared orbiter radius, 3 px). */
 const AEGIS_CUTTER_RADIUS_PX = 3;
@@ -166,7 +171,7 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
 }
 
-/** Flame tip (sim px from the nose): the tier cap, LANCE-scaled while focused, Scorched-Earth-shortened (−15%). */
+/** Flame tip (sim px from the nose): the tier cap, LANCE-scaled while focused. */
 function tipReachPx(p: Readonly<PlayerState>): number {
   const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
   let reach = 10_000;
@@ -340,6 +345,22 @@ function drawAegisRing(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): vo
   g.circle(cx * scale, cy * scale, r * scale).stroke(GLOW);
 }
 
+/** One translucent edge per pulse. Reduced motion marks the full radius without sweeping the screen. */
+function drawThermalPulse(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  const next = p.overhaulRegs[REG_PULSE_NEXT_TICK] ?? 0;
+  if (next === 0) return;
+  const prm = (p.upgradeMask & BIT.backdraft2) !== 0 ? BACKDRAFT_2 : BACKDRAFT_1;
+  const age = frame.world.tick - (next - (prm.periodTicks ?? 60));
+  if (age < 0 || age >= PULSE_TICKS) return;
+  const { g, scale, alpha, colors } = frame;
+  const progress = (age + 1) / PULSE_TICKS;
+  const radius = px(prm.nearRangeFx ?? 24_576) * (frame.reducedMotion ? 1 : progress * (2 - progress));
+  CORE.width = scale;
+  CORE.color = colors.sparkTorchCrest!.color;
+  CORE.alpha = (frame.reducedFlash ? 0.24 : 0.48) * (1 - age / PULSE_TICKS);
+  g.circle(interpX(p, alpha) * scale, interpY(p, alpha) * scale, radius * scale).stroke(CORE);
+}
+
 export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
   const players = frame.world.players;
   for (let i = 0; i < players.length; i++) {
@@ -349,6 +370,7 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
     if ((mask & BIT.napalm1) !== 0) drawPatches(frame, p.pilot);
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
+    if ((mask & BIT.backdraft1) !== 0) drawThermalPulse(frame, p);
     if ((mask & BIT.backdraft2) !== 0) {
       for (const shot of frame.world.pools.playerShots) {
         if (shot.active && shot.pilot === p.pilot && shot.weaponId === WEAPON_ID && shot.genDepth > 0 &&

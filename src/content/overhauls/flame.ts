@@ -2,17 +2,16 @@
 // v3 cards of docs/plans/overhauls-v3.md §4). Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Boss deltas: [floor = condition unmet, peak = met].
 //
-//   LANCE     condition = heat (built by held Focus, cooled at the same rate unfocused). Heat 0 is the plain Torch
-//             plus Jet Lance's unconditional share; full heat is the peak.
+//   LANCE     condition = heat (built by held Focus, cooled at half rate unfocused). Each rank adds a floor bonus.
+//             Full heat earns the peak.
 //   NAPALM    condition = your slag on the boss part (a Firewall link 100%, an anchor 50%). Open sky is the floor.
 //   BACKDRAFT condition = the Aegis ring touching the boss part (point blank).
-// v4 (D-077): no card costs anything, so every floor delta is >= 0 and every legal Torch build floors at >= 1.00× of
-// the plain Torch (the v3 floors sat at 0.945× only because the TTK envelope forbade the 0.85× costs).
+// D-077: five picks floor at 1.25× or 1.30× with Thermal Aegis Ring.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
  * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
- * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). Overhauls v3: the highest legal peak (Jet Lance +
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). D-076: the highest legal peak (Jet Lance +
  * Heat Build + the Firewall Capstone at full heat with a link on the boss, 1.58×), so no legal peak is clipped.
  */
 export const FLAME_BOSS_TARGET_CEILING_BPS = 15_800;
@@ -26,18 +25,18 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Jet Lance',
         subtitle: 'Focus jet',
-        summary: 'Focus halves the cone, adds 40% reach and +1 pierce, melts 25% of stage armor within 96 px.',
+        summary: 'Focus halves the cone, adds 40% reach and +1 pierce, and melts 25% of stage armor at any range.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, armorPenBps: 2_500, closeRangeFx: 24_576 },
+        params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, armorPenBps: 2_500, convergeRefBps: 8_000 },
       },
       {
         title: 'Heat Build',
         subtitle: 'Hold Focus',
-        summary: 'Each 0.5 s of held Focus: +25% damage, max +100%. Heat cools as fast when you let go.',
+        summary: 'Each 0.5 s of Focus adds 25% damage up to +100%. Heat cools at half speed when you let go.',
         // Heat is the condition: heat 0 sits on the floor (no cost), 4 steps on the peak.
-        bossFloorDeltaBps: 0,
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_300,
         primitive: 'standard',
         params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, focusHoldTicks: 30, rampMaxBps: 10_000 },
@@ -45,10 +44,9 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'White Heat',
         subtitle: 'Max heat',
-        summary: 'Heat climbs to +200%. Full heat ignites; burning kills burst into fireballs.',
-        // Boss 1.05×–1.07× (no heat) → 1.53×–1.55× at full heat for every White Heat end build.
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 3_500,
+        summary: 'Heat climbs to +200%. Full heat ignites foes. Burning kills burst into fireballs.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 2_800,
         primitive: 'standard',
         params: {
           coneBps: 5_000,
@@ -67,23 +65,23 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'napalm',
     name: 'NAPALM',
-    summary: 'Burning ground and slag walls that silence guns.',
+    summary: 'Burn air and ground foes with fire trails and slag walls.',
     cards: [
       {
         title: 'Scorched Earth',
         subtitle: 'Burning ground',
-        summary: 'Flames leave 4 s of 28 px burning ground that jams ground units and turrets.',
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 0,
+        summary: 'Flames leave 28 px patches for 4 s that burn air and ground foes and jam ground guns.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { durationTicks: 240, splashRadiusFx: 7_168, periodTicks: 20, burnDpsSub: 2_400, jamTicks: 20, jamScaleBps: 0 },
       },
       {
         title: 'Slag Anchors',
         subtitle: 'Plant slag',
-        summary: 'Hold still or Focus 1/3 s to plant slag where your flame lands (max 4): burns ×2, jams ground.',
-        bossFloorDeltaBps: 200,
-        bossPeakDeltaBps: 200,
+        summary: 'Hold still or Focus for 0.2 s to plant slag at impact. Up to 4 anchors deal double pulse damage and jam guns.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'anchor',
         params: {
           durationTicks: 240,
@@ -97,16 +95,16 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           anchorRadiusFx: 5_120,
           anchorCap: 4,
           anchorPulseTicks: 15,
-          stillHoldTicks: 20,
+          stillHoldTicks: 12,
+          mergeRadiusFx: 3_072,
         },
       },
       {
         title: 'Firewall',
         subtitle: 'Slag walls',
-        summary: 'Slag links into walls: air that crosses ignites, bullets slow to 50%, a walled boss burns.',
-        // Boss 1.04×–1.07× (open sky) → 1.42×–1.58× with a link across the part (an anchor alone is half the swing).
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 3_800,
+        summary: 'Walls ignite air and ground foes, halve bullet speed and boost hits on boss parts touching the wall.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 3_000,
         primitive: 'anchor',
         params: {
           durationTicks: 240,
@@ -120,7 +118,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           anchorRadiusFx: 5_120,
           anchorCap: 4,
           anchorPulseTicks: 15,
-          stillHoldTicks: 20,
+          stillHoldTicks: 12,
+          mergeRadiusFx: 3_072,
           slowScaleBps: 5_000,
           linkWidthFx: 2_048,
         },
@@ -130,30 +129,30 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'backdraft',
     name: 'BACKDRAFT',
-    summary: 'Flames cut ordnance and send it back.',
+    summary: 'Thermal pulses hit nearby foes and cut incoming ordnance.',
     cards: [
       {
         title: 'Ordnance Cutter',
         subtitle: 'Cut and burst',
-        summary: 'Flames cut missiles, mines and rockets on touch; each cut round explodes 24 px against air.',
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 0,
+        summary: 'While firing, pulse 96 px every second for 60% volley damage. Flames and pulses cut and burst ordnance.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { cutsOrdnance: true, splashRadiusFx: 6_144 },
+        params: { cutsOrdnance: true, splashRadiusFx: 6_144, periodTicks: 60, nearRangeFx: 24_576, nearDamageBps: 6_000 },
       },
       {
         title: 'Return to Sender',
         subtitle: 'Reflect',
-        summary: 'Cut missiles and rockets fly back at their launcher for a full volley; cut mines burst.',
-        bossFloorDeltaBps: 200,
-        bossPeakDeltaBps: 200,
+        summary: 'Pulse every 0.75 s for 85% volley damage. Cut missiles and rockets fly back at their launcher. Mines burst.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { cutsOrdnance: true, reflectsOrdnance: true, splashRadiusFx: 6_144 },
+        params: { cutsOrdnance: true, reflectsOrdnance: true, splashRadiusFx: 6_144, periodTicks: 45, nearRangeFx: 24_576, nearDamageBps: 8_500 },
       },
       {
         title: 'Thermal Aegis Ring',
         subtitle: 'Cutter ring',
-        summary: '6 cutters orbit at 56 px, cut ordnance, burn foes and JAM even boss guns. Links both pilots.',
+        summary: '6 cutters orbit at 56 px, cut ordnance, burn foes and jam open boss guns. The ring covers nearby allies.',
         bossFloorDeltaBps: 1_000,
         bossPeakDeltaBps: 1_300,
         primitive: 'orbit',

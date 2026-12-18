@@ -3,13 +3,13 @@
  * docs/plans/overhauls-v3.md §4), driven through the real `stepWorld` on a quiet Core S1 (no stage events):
  *
  *   LANCE     Jet Lance (focused cone / reach / pierce; unfocused = bare) · Heat Build +25% ramp that cools one step per
- *             30 t unfocused (a short release costs nothing), kept through Afterburner dashes and Strafe Rails, no
+ *             60 t unfocused (a short release costs nothing), kept through Afterburner dashes and Strafe Rails, no
  *             unfocused cost · White Heat +200%, ignition, fireball bursts and their chain cap · heat is the boss
  *             condition (floor → peak).
  *   NAPALM    Scorched Earth 240 t / 28 px patches JAM ground (never air, never a boss core), full reach · Slag
- *             Anchors (20 t still or focused, sticks to the first unit in the jet, ×2 pulse; a slow focused strafe lays
- *             a trail) · Firewall links (50% slow field, air ignition) and the walled-boss condition.
- *   BACKDRAFT Ordnance Cutter (cut on touch + 24 px air burst) · Return to Sender (full-volley reflect + mine burst) ·
+ *             Anchors (12 t still or focused, sticks to the first unit in the jet, ×2 pulse; a slow focused strafe lays
+ *             a trail) · Firewall links (50% slow field, air and ground ignition) and the walled-boss condition.
+ *   BACKDRAFT Ordnance Cutter (thermal pulse, cut on touch + 24 px air burst) · Return to Sender (full-volley reflect + mine burst) ·
  *             Thermal Aegis Ring (56 px, JAM on touch, partner midpoint, ring-on-boss condition), full cone.
  *   Floor / peak boss band of every end build in both FOCUS states (floor ≥ 1.00×), `bossVolleyExpectation` (no cost
  *   left to model), condition blend, a downed pilot's heat / plant hold reset, two-run determinism.
@@ -45,7 +45,7 @@ import {
   type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from '@sim/systems/weapons/index';
-import { overhaulBossConditionDamageSub, overhaulBossFloorTargetBps, overhaulBossHitScaleBps, overhaulBossPeakTargetBps, overhaulBossTargetBps } from '@sim/systems/weapons/shared';
+import { overhaulBossConditionDamageSub, overhaulBossFloorTargetBps, overhaulBossHitScaleBps, overhaulBossPeakTargetBps, overhaulBossTargetBps, rangeFalloffDamageSub } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -198,7 +198,15 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     }
   });
 
-  it('Jet Lance melts 25% of ordinary stage armor only on focused hits through 96 px, never on guarded cores', () => {
+  it('Jet Lance and Sabot Core add one pierce each on focused primaries', () => {
+    const world = makeWorld(fam(LANCE, 1));
+    installPilotModules(world.players[0], ['sys_tac_sabot_core'], QUIET);
+    const bare = volleyAt(makeWorld(0), FIRE);
+    const jet = volleyAt(world, FOCUS);
+    expect(jet.map((s) => s.pierceRemaining)).toEqual(bare.map((s) => s.pierceRemaining + 2));
+  });
+
+  it('Jet Lance melts 25% of ordinary stage armor at any focused range, never on guarded cores', () => {
     const hit = (rank: number, input: number, distance: number, boss: 'part' | 'core' | null = null, armor = 4_000) => {
       const world = makeWorld(fam(LANCE, rank), 1);
       const shot = volleyAt(world, input)[0]!;
@@ -207,7 +215,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       target.x = shot.originX;
       target.y = shot.originY - distance - target.radiusFx;
       shot.damageSub = 10_000;
-      shot.y = shot.prevY = shot.originY - 96 * PX;
+      shot.y = shot.prevY = shot.originY - distance;
       if (boss === 'core') {
         world.boss.coreUids.push(target.uid);
         world.boss.coreUid = target.uid;
@@ -220,7 +228,9 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     };
     for (const rank of [1, 2, 3]) {
       expect(hit(rank, FOCUS, 96 * PX)).toBe(7_000);
-      expect(hit(rank, FOCUS, 96 * PX + 1)).toBe(6_000);
+      const far = hit(rank, FOCUS, 200 * PX, null, 0);
+      expect(far).toBeGreaterThan(0);
+      expect(hit(rank, FOCUS, 200 * PX)).toBeCloseTo(far * 0.7, -1);
       expect(hit(rank, FIRE, 96 * PX)).toBe(6_000);
     }
     expect(hit(0, FOCUS, 96 * PX)).toBe(6_000);
@@ -244,7 +254,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(sig(white)).toEqual(sig(jet));
   });
 
-  it('Heat Build: every 30 t of held Focus stamps one more heat step on the jet (max 4); each 30 t unfocused cools one', () => {
+  it('Heat Build: every 30 t of held Focus stamps one more heat step on the jet (max 4); each 60 t unfocused cools one', () => {
     const world = makeWorld(fam(LANCE, 2));
     const heat = (shots: PlayerShotSlot[]) => [...new Set(shots.map((s) => heatOf(s, 4)))];
     expect(heat(volleyAt(world, FOCUS))).toEqual([0]);
@@ -255,13 +265,14 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
     step(world, FOCUS, 0, 200);
     expect(heat(volleyAt(world, FOCUS))).toEqual([4]);
-    // Releasing FOCUS no longer dumps heat: unfocused jets carry it, and it cools one step per 30 t unfocused.
+    // Releasing FOCUS no longer dumps heat: unfocused jets carry it, and it cools one step per 60 t unfocused.
     expect(heat(volleyAt(world, FIRE))).toEqual([4]);
-    step(world, FIRE, 0, 28);
+    step(world, FIRE, 0, 58);
+    expect(world.players[0].overhaulRegs[REG_HEAT]).toBe(4);
     expect(heat(volleyAt(world, FIRE))).toEqual([3]);
-    step(world, 0, 0, 29);
+    step(world, 0, 0, 59);
     expect(heat(volleyAt(world, FIRE))).toEqual([2]);
-    // Focus again: the net counter (cooling progress −29 → 0 after the cool) climbs from where heat was.
+    // Focus again: the net counter (cooling progress −59 → 0 after the cool) climbs from where heat was.
     expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
     step(world, FOCUS, 0, 28);
     expect(heat(volleyAt(world, FOCUS))).toEqual([3]);
@@ -364,22 +375,20 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(run(FIRE)).toEqual({ dashed: true, heat: 8 });
   });
 
-  it('White Heat: a 1 s unfocused dodge costs 2 of 8 heat steps; the same time focused builds them back', () => {
+  it('White Heat: a 1 s unfocused dodge costs one step and 30 focused ticks rebuild it', () => {
     const world = makeWorld(fam(LANCE, 3));
     const p = world.players[0];
     step(world, FOCUS, 0, 260);
     expect(p.overhaulRegs[REG_HEAT]).toBe(8);
     step(world, FIRE | INPUT_BIT.LEFT, 0, 60);
-    expect(p.overhaulRegs[REG_HEAT]).toBe(6);
-    expect(heatOf(volleyAt(world, FIRE)[0]!, 8)).toBe(6);
-    // That volley's tick was one more unfocused tick (net −1), so 61 focused ticks build both steps back.
-    step(world, FOCUS, 0, 60);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(7);
+    step(world, FOCUS, 0, 29);
     expect(p.overhaulRegs[REG_HEAT]).toBe(7);
     step(world, FOCUS);
     expect(p.overhaulRegs[REG_HEAT]).toBe(8);
   });
 
-  it('a Focus tap every 30 t cannot stop the cooling: full White Heat still cools ~1 step per 32 t to 0 and stays there', () => {
+  it('a Focus tap every 30 t cannot stop the cooling: full White Heat still cools ~1 step per 67 t to 0 and stays there', () => {
     const world = makeWorld(fam(LANCE, 3));
     const regs = world.players[0].overhaulRegs;
     step(world, FOCUS, 0, 260);
@@ -392,28 +401,24 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       step(world, t % 30 === 29 ? FOCUS : FIRE);
       if (regs[REG_HEAT]! < before) drops.push(t + 1);
       min = Math.min(min, regs[REG_HEAT]!);
-      if (t >= 300) maxLate = Math.max(maxLate, regs[REG_HEAT]!);
+      if (t >= 550) maxLate = Math.max(maxLate, regs[REG_HEAT]!);
     }
-    // The restart counter held 8/8 forever here (min 8); the net counter loses 28 of every 30 ticks.
+    // The restart counter held 8/8 forever here (min 8); the net counter loses 27 half-ticks every 30 ticks.
     expect(min).toBe(0);
     expect(maxLate).toBe(0);
     expect(drops).toHaveLength(8);
-    for (let i = 1; i < drops.length; i++) {
-      expect(drops[i]! - drops[i - 1]!).toBeGreaterThanOrEqual(31);
-      expect(drops[i]! - drops[i - 1]!).toBeLessThanOrEqual(33);
-    }
-    expect(drops[7]).toBeLessThanOrEqual(8 * 33);
+    expect(drops).toEqual([66, 132, 198, 264, 333, 399, 465, 531]);
     // No banking: 0 heat unfocused never stores cooling credit, so one Focus tick is one tick toward the next step.
-    expect(Math.abs(regs[REG_HEAT_PHASE]!)).toBeLessThanOrEqual(1);
+    expect(regs[REG_HEAT_PHASE]).toBe(2);
   });
 
-  it('a 1-tick Focus release costs about 1 tick of build progress, not the whole phase', () => {
+  it('a single unfocused tick costs half a focused tick and carries the remainder across steps', () => {
     const world = makeWorld(fam(LANCE, 2));
     const regs = world.players[0].overhaulRegs;
     step(world, FOCUS, 0, 15);
-    expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([0, 15]);
+    expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([0, 30]);
     step(world, FIRE);
-    expect(regs[REG_HEAT_PHASE]).toBe(14);
+    expect(regs[REG_HEAT_PHASE]).toBe(29);
     let ticks = 0;
     while (regs[REG_HEAT] === 0) {
       step(world, FOCUS);
@@ -421,10 +426,13 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     }
     // 16 more focused ticks (2 ticks over an unbroken 30 t hold); the restart counter needed a fresh 30.
     expect(ticks).toBe(16);
+    expect(regs[REG_HEAT_PHASE]).toBe(1);
+    step(world, FIRE);
+    expect(regs[REG_HEAT_PHASE]).toBe(0);
     // No banking at full heat: held Focus past the cap stores nothing, so a release starts cooling at once.
     step(world, FOCUS, 0, 200);
     expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([4, 0]);
-    step(world, FIRE, 0, 30);
+    step(world, FIRE, 0, 60);
     expect(regs[REG_HEAT]).toBe(3);
   });
 
@@ -623,7 +631,7 @@ describe('wpn_flame LANCE III — White Heat', () => {
 /* ------------------------------------------------------------------ */
 
 describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => {
-  it('Scorched Earth: flames leave 240 t, 28 px burning-ground patches that JAM ground units inside, never air', () => {
+  it('Scorched Earth: flames leave 240 t, 28 px burning-ground patches that burn both layers and JAM only ground', () => {
     const world = makeWorld(fam(NAPALM, 1));
     const cap = getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
     step(world, FIRE);
@@ -642,7 +650,10 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(ground.jamScaleBps).toBe(0);
     expect(enemyJammedAt(air, world.tick)).toBe(false);
     expect(ground.burnTicks).toBeGreaterThan(0);
-    // Patches drop every 20 t while firing and expire after 180 t (cap 8 per pilot).
+    expect(air.burnTicks).toBe(ground.burnTicks);
+    expect(air.burnDpsSub).toBe(2_400);
+    expect(air.hpSub).toBeLessThan(air.maxHpSub);
+    // Patches drop every 20 t while firing and expire after 240 t (cap 8 per pilot).
     step(world, FIRE, 0, 200);
     expect(napalmPatches(world).length).toBeGreaterThan(0);
     expect(napalmPatches(world).length).toBeLessThanOrEqual(8);
@@ -683,7 +694,7 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(caps(volleyAt(makeWorld(fam(NAPALM, 1)), FIRE))).toEqual([cap]);
     expect(caps(volleyAt(makeWorld(fam(NAPALM, 3)), FOCUS))).toEqual([cap]);
     expect(caps(volleyAt(makeWorld(fam(LANCE, 1) | fam(NAPALM, 1)), FOCUS))).toEqual([Math.trunc((cap * 14_000) / BPS_ONE)]);
-    // A unit near the end of the plain reach burns under Scorched Earth exactly as under the plain Torch.
+    // A unit near the end of the plain reach takes the same jets plus patch damage.
     const reachTest = (mask: number): number => {
       const world = makeWorld(mask);
       const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 238, 'air', 2_000_000_000, 4);
@@ -694,14 +705,16 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
       return target.maxHpSub - target.hpSub;
     };
     expect(reachTest(0)).toBeGreaterThan(0);
-    expect(reachTest(fam(NAPALM, 1))).toBe(reachTest(0));
+    expect(reachTest(fam(NAPALM, 1))).toBeGreaterThan(reachTest(0));
   });
 
-  it('Slag Anchors: 20 t standing still plants one ×2-pulse anchor at the flame tip (refreshed while still); moving does not', () => {
+  it('Slag Anchors: 12 t standing still plants one ×2-pulse anchor at the flame tip (refreshed while still); moving does not', () => {
     const world = makeWorld(fam(NAPALM, 2));
-    step(world, FIRE, 0, 18);
+    world.players[0].y = fxFromInt(320); // Avoid a first-tick hull clamp counting as movement.
+    step(world, FIRE, 0, 11);
+    expect(world.players[0].stillTicks).toBe(11);
     expect(plantedAnchors(world)).toHaveLength(0);
-    step(world, FIRE, 0, 10);
+    volleyAt(world, FIRE);
     const anchors = plantedAnchors(world);
     expect(anchors).toHaveLength(1);
     // The slag pulse is ×2 the shared anchor pulse (15% → 30% of the tier volley).
@@ -721,18 +734,29 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(plantedAnchors(mover)).toHaveLength(0);
   });
 
+  it('refreshing slag every 12 ticks preserves the 15-tick pulse', () => {
+    const world = makeWorld(fam(NAPALM, 2));
+    step(world, FIRE, 0, 13);
+    const anchor = plantedAnchors(world)[0]!;
+    expect(anchor.anchorPulseTimer).toBe(14);
+    step(world, FIRE, 0, 12);
+    expect(anchor.anchorPulseTimer).toBe(2);
+    step(world, FIRE, 0, 2);
+    expect(anchor.anchorPulseTimer).toBe(15);
+  });
+
   it('Slag Anchors: holding Focus plants too, so a slow focused strafe lays a trail (cap 4); a moving release restarts the count', () => {
     const world = makeWorld(fam(NAPALM, 2));
     const p = world.players[0];
     // Start on the right so ~110 t of focused strafing left never reaches the wall.
     p.x = p.prevX = fxFromInt(250);
-    step(world, FOCUS | INPUT_BIT.LEFT, 0, 18);
+    step(world, FOCUS | INPUT_BIT.LEFT, 0, 11);
     expect(plantedAnchors(world)).toHaveLength(0);
     expect(p.stillTicks).toBe(0);
-    step(world, FOCUS | INPUT_BIT.LEFT, 0, 10);
+    volleyAt(world, FOCUS | INPUT_BIT.LEFT);
     expect(plantedAnchors(world)).toHaveLength(1);
-    // Keep strafing focused: a fresh anchor every 20 t, each where the jet lands at that moment.
-    step(world, FOCUS | INPUT_BIT.LEFT, 0, 40);
+    // Keep strafing focused: a fresh anchor every 12 t, each where the jet lands at that moment.
+    step(world, FOCUS | INPUT_BIT.LEFT, 0, 24);
     const trail = plantedAnchors(world).sort((a, b) => a.spawnedTick - b.spawnedTick);
     expect(trail).toHaveLength(3);
     for (let i = 1; i < trail.length; i++) expect(trail[i]!.x).toBeLessThan(trail[i - 1]!.x);
@@ -744,7 +768,7 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(p.overhaulRegs[REG_PLANT_HOLD]).toBe(0);
     // Firewall links the focused trail: one slow-field segment per pair of consecutive anchors.
     const wall = makeWorld(fam(NAPALM, 3));
-    step(wall, FOCUS | INPUT_BIT.RIGHT, 0, 70);
+    step(wall, FOCUS | INPUT_BIT.RIGHT, 0, 40);
     expect(plantedAnchors(wall)).toHaveLength(3);
     expect(wall.slowFields.filter((f) => f.active && f.ownerPilot === 0)).toHaveLength(2);
   });
@@ -772,17 +796,17 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(plantedAnchors(world)).toHaveLength(4);
   });
 
-  it('Slag Anchors: a hold broken without firing drops the old plant deadline (a fresh 20 t Focus strafe plants)', () => {
+  it('Slag Anchors: a hold broken without firing drops the old plant deadline (a fresh 12 t Focus strafe plants)', () => {
     const world = makeWorld(fam(NAPALM, 2));
     const p = world.players[0];
     p.x = p.prevX = fxFromInt(200);
-    // Plant while still: the next plant waits for the hold count to pass the old deadline (~80 t here).
+    // Plant while still: the next plant waits for the hold count to pass the old deadline.
     step(world, FIRE, 0, 60);
     expect(plantedAnchors(world)).toHaveLength(1);
-    // Move away without firing (no `fire` runs to see the hold break), then Focus-strafe 22 t and only then fire.
+    // Move away without firing (no `fire` runs to see the hold break), then Focus-strafe 11 t and only then fire.
     step(world, INPUT_BIT.LEFT, 0, 30);
     expect(p.overhaulRegs[REG_PLANT_HOLD]).toBe(0);
-    step(world, INPUT_BIT.FOCUS | INPUT_BIT.LEFT, 0, 22);
+    step(world, INPUT_BIT.FOCUS | INPUT_BIT.LEFT, 0, 11);
     p.fireCooldownTicks = 0;
     step(world, FOCUS | INPUT_BIT.LEFT);
     const anchors = plantedAnchors(world);
@@ -790,7 +814,7 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(anchors.some((a) => a.x === p.x)).toBe(true);
   });
 
-  it('Firewall: consecutive anchors link into 50% slow-field segments that ignite crossing air', () => {
+  it('Firewall: consecutive anchors link into 50% slow-field segments that ignite crossing air and ground foes', () => {
     const world = makeWorld(fam(NAPALM, 3));
     step(world, FIRE, 0, 40);
     step(world, FIRE | INPUT_BIT.RIGHT, 0, 12);
@@ -819,10 +843,20 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     step(world, 0);
     expect(bullet.active).toBe(true);
     expect(bullet.y - y0).toBe(500);
-    // Air crossing the wall ignites.
+    // Isolate link damage from the patch, anchor and primary effects.
+    for (const h of napalmPatches(world)) h.active = false;
+    world.tick += (15 - world.tick % 15) % 15;
     const air = spawnEnemy(world, midX / PX, a.y / PX, 'air');
-    step(world, 0);
-    expect(air.burnTicks).toBeGreaterThan(0);
+    const ground = spawnEnemy(world, midX / PX, a.y / PX, 'ground');
+    const part = bossPart(world, midX / PX, a.y / PX);
+    WEAPON_BEHAVIORS.wpn_flame.stepPilot(getLiveOverhaulContext(world, QUIET), world.players[0]);
+    for (const e of [air, ground]) {
+      expect(e.burnTicks).toBe(90);
+      expect(e.maxHpSub - e.hpSub).toBe(a.damageSub);
+      expect(e.lastHitSource).toBe('splash');
+    }
+    expect(part.hpSub).toBe(part.maxHpSub);
+    expect(part.burnTicks).toBe(0);
     // Napalm II alone never links.
     const two = makeWorld(fam(NAPALM, 2));
     step(two, FIRE, 0, 40);
@@ -900,8 +934,71 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
 /* ------------------------------------------------------------------ */
 
 describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal Aegis Ring', () => {
+  it.each([[1, 60, 6_000], [2, 45, 8_500], [3, 45, 8_500]] as const)(
+    'Backdraft %i pulses every %i ticks while firing with zero ordnance and never hurts boss parts',
+    (rank, period, damageBps) => {
+      const world = makeWorld(fam(BACKDRAFT, rank), 1);
+      const plane = world.players[0];
+      const air = spawnEnemy(world, PLAYER_X_PX + 90, PLAYER_Y_PX, 'air');
+      const ground = spawnEnemy(world, PLAYER_X_PX - 90, PLAYER_Y_PX, 'ground');
+      const outside = spawnEnemy(world, PLAYER_X_PX + 101, PLAYER_Y_PX, 'air');
+      const part = bossPart(world, PLAYER_X_PX - 90, PLAYER_Y_PX);
+      const damage = Math.trunc(tierTotal(1) * damageBps / BPS_ONE);
+      step(world, 0);
+      expect(plane.overhaulRegs[6]).toBe(0);
+      for (let t = 0; t <= period; t++) {
+        step(world, FIRE);
+        for (const e of [air, ground]) {
+          expect(e.maxHpSub - e.hpSub).toBe(t === period ? 2 * damage : damage);
+          expect(e.lastHitSource).toBe('shockwave');
+        }
+      }
+      expect(plane.overhaulRegs[6]).toBe(1 + 2 * period);
+      expect(outside.hpSub).toBe(outside.maxHpSub);
+      expect(part.hpSub).toBe(part.maxHpSub);
+      step(world, 0, 0, period);
+      expect(air.maxHpSub - air.hpSub).toBe(2 * damage);
+      plane.autofireEnabled = true;
+      step(world, 0);
+      expect(air.maxHpSub - air.hpSub).toBe(3 * damage);
+    },
+  );
+
+  it('suppresses a ready pulse while downed, taking off or clearing a sector', () => {
+    const world = makeWorld(fam(BACKDRAFT, 1));
+    const p = world.players[0];
+    p.autofireEnabled = true;
+    const ctx = getLiveOverhaulContext(world, QUIET);
+    const check = () => {
+      WEAPON_BEHAVIORS.wpn_flame.stepPilot(ctx, p);
+      expect(p.overhaulRegs[6]).toBe(0);
+    };
+    p.status = 'DownedBeacon';
+    check();
+    p.status = 'Alive';
+    world.timeline.takeoffTicksRemaining = 1;
+    check();
+    world.timeline.takeoffTicksRemaining = 0;
+    world.timeline.sectorClearInvuln = true;
+    check();
+  });
+
+  it.each([1, 2])('Backdraft %i cuts ordnance off-axis and only rank II reflects rockets and missiles', (rank) => {
+    const world = makeWorld(fam(BACKDRAFT, rank), 1);
+    const rounds = (['mine', 'missile', 'heavy_rocket', 'none'] as const).map((kind, i) =>
+      spawnOrdnance(world, PLAYER_X_PX + 80, PLAYER_Y_PX + i * 6, kind));
+    const outside = spawnOrdnance(world, PLAYER_X_PX - 110, PLAYER_Y_PX, 'missile');
+    step(world, FIRE);
+    expect(rounds.map((b) => b.active)).toEqual([false, false, false, true]);
+    expect(outside.active).toBe(true);
+    const returns = liveShots(world).filter((s) => s.genDepth > 0);
+    expect(returns).toHaveLength(rank === 2 ? 2 : 0);
+    for (const shot of returns) expect(shot).toMatchObject({ genDepth: 1, isShrapnel: true, damageSub: tierTotal(1) });
+  });
+
   it('Ordnance Cutter: flames destroy a missile; the plain Torch flames pass it; standard bullets are never cut', () => {
     const world = makeWorld(fam(BACKDRAFT, 1), 1);
+    world.players[0].overhaulRegs[6] = 60; // Isolate contact cuts between pulses.
     const missile = spawnOrdnance(world, PLAYER_X_PX, PLAYER_Y_PX - 40, 'missile');
     const bullet = spawnOrdnance(world, PLAYER_X_PX + 1, PLAYER_Y_PX - 60, 'none');
     step(world, FIRE, 0, 20);
@@ -916,6 +1013,7 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
 
   it('Ordnance Cutter: a touch cuts the round whatever its armor, and the cut round bursts 24 px against air (never ground)', () => {
     const world = makeWorld(fam(BACKDRAFT, 1), 1);
+    world.players[0].overhaulRegs[6] = 60; // Isolate contact cuts between pulses.
     const missile = spawnOrdnance(world, PLAYER_X_PX, PLAYER_Y_PX - 40, 'missile');
     missile.hpSub = missile.maxHpSub = 2_000_000_000;
     const air = spawnEnemy(world, PLAYER_X_PX - 20, PLAYER_Y_PX - 40, 'air');
@@ -935,6 +1033,7 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
 
   it('Return to Sender: a touched missile flies back at its launcher as a non-boss shot', () => {
     const world = makeWorld(fam(BACKDRAFT, 2), 1);
+    world.players[0].overhaulRegs[6] = 60; // Isolate contact cuts between pulses.
     const launcher = spawnEnemy(world, PLAYER_X_PX + 80, PLAYER_Y_PX - 160, 'air');
     const missile = spawnOrdnance(world, PLAYER_X_PX, PLAYER_Y_PX - 40, 'missile', launcher.uid);
     let reflected: PlayerShotSlot | undefined;
@@ -959,6 +1058,7 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
 
   it('Return to Sender: a cut mine bursts against air beside it, never ground', () => {
     const world = makeWorld(fam(BACKDRAFT, 2), 1);
+    world.players[0].overhaulRegs[6] = 60; // Isolate contact cuts between pulses.
     const mine = spawnOrdnance(world, PLAYER_X_PX, PLAYER_Y_PX - 40, 'mine');
     const air = spawnEnemy(world, PLAYER_X_PX - 18, PLAYER_Y_PX - 40, 'air');
     const ground = spawnEnemy(world, PLAYER_X_PX + 18, PLAYER_Y_PX - 40, 'ground');
@@ -1203,6 +1303,21 @@ describe('wpn_flame boss band and calibration model', () => {
   const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(206), tr: fxFromInt(20) };
   const handler = WEAPON_BEHAVIORS.wpn_flame;
 
+  it('uses the 80% convergence reference and the live focused falloff at long range', () => {
+    expect(WEAPON_UPGRADES.wu_flame_lance_1.params.convergeRefBps).toBe(8_000);
+    // One straight Lv 6 jet meets the 20 px turret after 21 ticks at 8 px/t (200 − 20 − 12).
+    const weapon = TABLES.weapons.wpn_flame;
+    const tier = getWeaponTier(weapon, 6);
+    const jet = tier.emitters[0]!;
+    const single = { ...tier, emitters: [jet] };
+    const target = { ...geo, ty: geo.cy - 200 * PX };
+    for (const focused of [false, true]) {
+      const range = focused ? Math.trunc(jet.rangeFx * 14_000 / BPS_ONE) : 0;
+      const damage = rangeFalloffDamageSub(weapon.falloff, jet.damageSub, 168 * PX, range);
+      expect(handler.bossVolleyExpectation(TABLES, single, 6, fam(LANCE, 1), target, focused)).toBe(damage * BPS_ONE);
+    }
+  });
+
   it('bossVolleyExpectation: mask 0 is the bare fan in both FOCUS states; only the focused jet is modeled (no costs left)', () => {
     // A wide part at 60 px that every lane of every tier reaches (so the model is the plain per-lane damage sum).
     const wide = { ...geo, ty: fxFromInt(286), tr: fxFromInt(120) };
@@ -1242,10 +1357,11 @@ describe('wpn_flame boss band and calibration model', () => {
     }
   });
 
-  it('every card floors at >= 0; every legal mask declares floor and peak in [1.00×, 1.58×] (v4: never under the plain Torch)', () => {
+  it('every card adds at least 500 bps and five picks floor at 1.25×–1.30× with a 1.58× maximum peak', () => {
     for (const card of Object.values(WEAPON_UPGRADES)) {
       if (card.weaponId !== 'wpn_flame') continue;
-      expect(card.bossFloorDeltaBps, card.id).toBeGreaterThanOrEqual(0);
+      expect(card.bossFloorDeltaBps, card.id).toBeGreaterThanOrEqual(500);
+      expect(card.summary.length).toBeLessThanOrEqual(110);
       expect(card.bossPeakDeltaBps, card.id).toBeGreaterThanOrEqual(card.bossFloorDeltaBps);
     }
     for (let mask = 1; mask <= UPGRADE_MASK_ALL; mask++) {
@@ -1262,11 +1378,10 @@ describe('wpn_flame boss band and calibration model', () => {
     const range = (masks: number[], f: (m: number) => number) => [Math.min(...masks.map(f)), Math.max(...masks.map(f))];
     const fl = (m: number) => BPS_ONE + declaredBossFloorDeltaBps('wpn_flame', m);
     const pk = (m: number) => BPS_ONE + declaredBossPeakDeltaBps('wpn_flame', m);
-    // v4 §3: White Heat 1.00× → 1.55×, Firewall 1.00× → 1.45×, Aegis 1.10× → 1.13× (each plus the other families'
-    // unconditional shares: Jet Lance +5%, Slag Anchors / Return to Sender +2%; Heat Build's peak tops the range).
-    expect([range(capstones(LANCE), fl), range(capstones(LANCE), pk)]).toEqual([[10_500, 10_700], [15_300, 15_500]]);
-    expect([range(capstones(NAPALM), fl), range(capstones(NAPALM), pk)]).toEqual([[10_400, 10_700], [14_200, 15_800]]);
-    expect([range(capstones(BACKDRAFT), fl), range(capstones(BACKDRAFT), pk)]).toEqual([[11_400, 11_700], [11_700, 13_300]]);
+    expect(range(endBuilds(), fl)).toEqual([12_500, 13_000]);
+    expect([range(capstones(LANCE), fl), range(capstones(LANCE), pk)]).toEqual([[12_500, 12_500], [15_600, 15_600]]);
+    expect([range(capstones(NAPALM), fl), range(capstones(NAPALM), pk)]).toEqual([[12_500, 12_500], [15_000, 15_800]]);
+    expect([range(capstones(BACKDRAFT), fl), range(capstones(BACKDRAFT), pk)]).toEqual([[13_000, 13_000], [13_300, 14_100]]);
   });
 
   it('LANCE condition: heat is stamped at fire time and the boss ramp runs floor → peak with it (no hit-time refinement)', () => {
@@ -1307,34 +1422,38 @@ describe('wpn_flame boss band and calibration model', () => {
     }
   });
 
-  it('NAPALM III condition: a Firewall link across the part is the peak, one anchor on it half, open sky the floor', () => {
-    const world = makeWorld(fam(NAPALM, 3) | fam(BACKDRAFT, 2));
-    const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
-    const p = world.players[0] as unknown as V07PilotWeaponView;
-    const shot = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
-    const part = bossPart(world, PLAYER_X_PX + 20, 120);
-    expect(handler.bossConditionBps!(ctx, p, shot, part)).toBe(0);
-    // Plant on the part: standing still under it sticks the slag to the part (one anchor = half the swing).
-    for (let t = 0; t < 30; t++) {
-      step(world, FIRE);
-      pin(part, PLAYER_X_PX + 20, 120);
-    }
-    expect(plantedAnchors(world)).toHaveLength(1);
-    expect(handler.bossConditionBps!(ctx, p, shot, part)).toBe(5_000);
-    // Shift right, plant again: the link between the two anchors crosses the part.
-    for (let t = 0; t < 14; t++) {
-      step(world, FIRE | INPUT_BIT.RIGHT);
-      pin(part, PLAYER_X_PX + 20, 120);
-    }
-    for (let t = 0; t < 30; t++) {
-      step(world, FIRE);
-      pin(part, PLAYER_X_PX + 20, 120);
-    }
-    expect(plantedAnchors(world)).toHaveLength(2);
-    expect(handler.bossConditionBps!(ctx, p, shot, part)).toBe(BPS_ONE);
-    // A part far from the wall stays on the floor.
-    expect(handler.bossConditionBps!(ctx, p, shot, bossPart(world, 30, 40))).toBe(0);
-  });
+  it.each(['boss_s6_otakebi_wing_fl', 'boss_s10_crimson_sovereign_wing_fl'] as const)(
+    'NAPALM III on airborne %s earns half the swing for an anchor and the full swing for a link', (partId) => {
+      const world = makeWorld(fam(NAPALM, 3) | fam(BACKDRAFT, 2));
+      const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
+      const p = world.players[0] as unknown as V07PilotWeaponView;
+      const shot = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
+      const part = bossPart(world, PLAYER_X_PX + 20, 120);
+      part.bossPartId = partId;
+      expect(part.layer).toBe('air');
+      expect(handler.bossConditionBps!(ctx, p, shot, part)).toBe(0);
+      // Plant on the part: standing still under it sticks the slag to the part (one anchor = half the swing).
+      for (let t = 0; t < 30; t++) {
+        step(world, FIRE);
+        pin(part, PLAYER_X_PX + 20, 120);
+      }
+      expect(plantedAnchors(world)).toHaveLength(1);
+      expect(handler.bossConditionBps!(ctx, p, shot, part)).toBe(5_000);
+      // Shift right, plant again: the link between the two anchors crosses the part.
+      for (let t = 0; t < 14; t++) {
+        step(world, FIRE | INPUT_BIT.RIGHT);
+        pin(part, PLAYER_X_PX + 20, 120);
+      }
+      for (let t = 0; t < 30; t++) {
+        step(world, FIRE);
+        pin(part, PLAYER_X_PX + 20, 120);
+      }
+      expect(plantedAnchors(world)).toHaveLength(2);
+      expect(handler.bossConditionBps!(ctx, p, shot, part)).toBe(BPS_ONE);
+      // A part far from the wall stays on the floor.
+      expect(handler.bossConditionBps!(ctx, p, shot, bossPart(world, 30, 40))).toBe(0);
+    },
+  );
 
   it('BACKDRAFT III condition: the Aegis ring reaching the part is the peak; a part out of the ring sits on the floor', () => {
     const world = makeWorld(fam(BACKDRAFT, 3) | fam(NAPALM, 2));
@@ -1353,8 +1472,8 @@ describe('wpn_flame boss band and calibration model', () => {
     const p = world.players[0] as unknown as V07PilotWeaponView;
     const shot = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
     const part = bossPart(world, 30, 40);
-    const swingLance = 1_300;
-    const swingNapalm = 3_800;
+    const swingLance = 800;
+    const swingNapalm = 2_500;
     for (const heat of [0, 2, 4]) {
       setHeat(shot, heat, 4);
       const c = handler.bossConditionBps!(ctx, p, shot, part);
@@ -1376,7 +1495,7 @@ describe('wpn_flame boss band and calibration model', () => {
     };
     const edge = scaleAt(312);
     expect(edge).toBeGreaterThan(0);
-    expect(edge).toBeLessThan(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', shot.upgradeMask));
+    expect(edge).toBeLessThanOrEqual(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', shot.upgradeMask));
     for (let dist = 330; dist >= 300; dist--) {
       const scale = scaleAt(dist);
       if (dist >= 310) expect(scale, String(dist)).toBe(edge);
@@ -1388,7 +1507,7 @@ describe('wpn_flame boss band and calibration model', () => {
   it('live boss ramp: never-focused (heat 0) LANCE II / III land their floor (>= 1.00×, no cost); held Focus climbs to the peak', () => {
     for (const mask of [fam(LANCE, 2), fam(LANCE, 3)]) {
       const free = bossDamage(mask, 140, false) / bossDamage(0, 140, false);
-      expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask)).toBe(10_500);
+      expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask)).toBe(mask === fam(LANCE, 2) ? 11_000 : 11_500);
       expect(free, `${mask}`).toBeCloseTo(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask) / BPS_ONE, 2);
     }
     const jet = bossDamage(fam(LANCE, 1), 140, true);
@@ -1407,7 +1526,7 @@ describe('wpn_flame boss band and calibration model', () => {
     expect(overhaulBossConditionDamageSub(ctx, handler, p, hot, part, 12_200)).toBe(12_200);
     step(world, FIRE, 0, 60);
     const cooler = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
-    expect(heatOf(cooler, 8)).toBe(6);
+    expect(heatOf(cooler, 8)).toBe(7);
     const level = overhaulBossTargetBps(TABLES, 'wpn_flame', mask, cooler.conditionBps);
     expect(level).toBeGreaterThan(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask));
     expect(overhaulBossConditionDamageSub(ctx, handler, p, cooler, part, 12_200)).toBe(Math.trunc((12_200 * level) / overhaulBossPeakTargetBps(TABLES, 'wpn_flame', mask)));
@@ -1421,7 +1540,7 @@ describe('wpn_flame boss band and calibration model', () => {
     ['Aegis + Heat Build', fam(BACKDRAFT, 3) | fam(LANCE, 2)],
     ['Aegis + Napalm II', fam(BACKDRAFT, 3) | fam(NAPALM, 2)],
     ['Scorched Earth + Ordnance Cutter', fam(NAPALM, 1) | fam(BACKDRAFT, 1)],
-  ])('%s realizes its declared floor and peak (±3%%, inside [1.00×, 1.60×]) in both FOCUS states', (_label, mask) => {
+  ])('%s realizes its declared floor and peak with the D-076 convergence reference in both FOCUS states', (_label, mask) => {
     for (const [state, condition] of [
       ['floor', 0],
       ['peak', BPS_ONE],
@@ -1429,17 +1548,21 @@ describe('wpn_flame boss band and calibration model', () => {
       const target = overhaulBossTargetBps(TABLES, 'wpn_flame', mask, condition) / BPS_ONE;
       for (const focused of [false, true]) {
         for (const dist of [60, 140]) {
-          const ratio = withCondition(condition, () => bossDamage(mask, dist, focused) / bossDamage(0, dist, focused));
+          const damage = withCondition(condition, () => bossDamage(mask, dist, focused));
+          const bare = bossDamage(0, dist, focused);
+          const converging = focused && (mask & 1) !== 0;
+          const close = converging ? bossDamage(0, 60, focused) : bare;
+          const reference = converging ? Math.max(bare, close * 0.8) : bare;
           const tag = `${state} focused=${focused} @${dist}px`;
-          expect(ratio, tag).toBeGreaterThanOrEqual(1);
-          expect(ratio, tag).toBeLessThanOrEqual(1.6);
-          expect(Math.abs(ratio - target), `${tag} ratio ${ratio.toFixed(3)} vs ${target}`).toBeLessThan(0.03);
+          expect(damage / bare, tag).toBeGreaterThanOrEqual(1);
+          expect(damage / close, tag).toBeLessThanOrEqual(1.6);
+          expect(Math.abs(damage / reference - target), tag).toBeLessThan(0.003);
         }
       }
     }
   }, 120_000);
 
-  it('Jet Lance off-axis (40 px part 140–240 px ahead, 40–60 px aside): every LANCE mask lands in [1.00×, 1.60×]', () => {
+  it('Jet Lance off-axis (40 px part 140–240 px ahead, 40–60 px aside) credits only the lanes that converge', () => {
     // `E` flies each lane as the sim does (vertical hard-cap pin, falloff at the hit): the plain analytic reach capped
     // angled bare lanes short, so the bare fringe out-hit its model and Jet Lance read 0.96–0.99× at Lv 3, 240 px.
     // Lv 1 at 170 px is the farthest cell where the bare 170 px torch still lands. Where the bare plane misses (Lv 1
@@ -1461,15 +1584,21 @@ describe('wpn_flame boss band and calibration model', () => {
         const input = () => (focused ? FOCUS : FIRE);
         const bare = bossDamageAt(0, { ...cell, radiusPx: 40, input });
         expect(bare, `bare ${JSON.stringify(cell)}`).toBeGreaterThan(0);
-        // Unfocused, every card fires the bare fan: one representative mask suffices there.
+        // The Torch hull clamps the 346 px launch position to 344 px before the first shot.
+        const part = { ...geo, cy: fxFromInt(344), tx: geo.cx + cell.offPx * PX, ty: geo.cy - cell.aheadPx * PX, tr: 40 * PX };
+        const tier = getWeaponTier(TABLES.weapons.wpn_flame, cell.level);
+        const plain = handler.bossVolleyExpectation(TABLES, tier, cell.level, 0, part, false);
+        const lance = handler.bossVolleyExpectation(TABLES, tier, cell.level, fam(LANCE, 1), part, focused);
+        const reference = focused ? Math.max(plain, Math.min(lance, tierTotal(cell.level) * 8_000)) : plain;
+        const close = bossDamageAt(0, { level: cell.level, aheadPx: 60, radiusPx: 40, input });
         for (const mask of focused ? masks : [fam(LANCE, 3)]) {
           for (const condition of [0, BPS_ONE]) {
             const ratio = withCondition(condition, () => bossDamageAt(mask, { ...cell, radiusPx: 40, input }) / bare);
             const target = overhaulBossTargetBps(TABLES, 'wpn_flame', mask, condition) / BPS_ONE;
             const tag = `${mask} Lv${cell.level} ${cell.aheadPx}/${cell.offPx} focused=${focused} c=${condition}: ${ratio.toFixed(4)}`;
             expect(ratio, tag).toBeGreaterThanOrEqual(1);
-            expect(ratio, tag).toBeLessThanOrEqual(1.6);
-            expect(Math.abs(ratio - target), tag).toBeLessThan(0.01);
+            expect(ratio * bare / close, tag).toBeLessThanOrEqual(1.6);
+            expect(Math.abs(ratio * plain / reference - target), tag).toBeLessThan(0.01);
           }
         }
       }
@@ -1478,9 +1607,9 @@ describe('wpn_flame boss band and calibration model', () => {
 
   it('boss: a Focus tap every 30 t no longer pins White Heat on the full unfocused cone (it cools to the floor)', () => {
     // 29 unfocused + 1 focused tick, repeated, after full heat. On the restart counter heat never left 8/8, so the
-    // ~97%-mobile pilot kept the 1.55× boss peak (and full-heat ignition) on the bare cone.
+    // ~97%-mobile pilot kept the full boss peak (and full-heat ignition) on the bare cone.
     const tap = (t: number) => (t < 260 ? FOCUS : (t - 260) % 30 === 29 ? FOCUS : FIRE);
-    const probe = { aheadPx: 60, input: tap, warmTicks: 560, measureTicks: 600 };
+    const probe = { aheadPx: 60, input: tap, warmTicks: 840, measureTicks: 600 };
     const mask = fam(LANCE, 3);
     const ratio = bossDamageAt(mask, probe) / bossDamageAt(0, probe);
     const floor = overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask) / BPS_ONE;
