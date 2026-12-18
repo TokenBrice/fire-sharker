@@ -1,12 +1,11 @@
 // Fire Sharker — System Modules (Refit v2 §5, D-067).
 //
-// 18 single-rank Modules in 5 categories (`active` / `focus` / `hull` / `warhead` / `tactical`), 6 Module Bays
+// 19 single-rank Modules in 5 categories (`active` / `focus` / `hull` / `warhead` / `tactical`), 6 Module Bays
 // max (a pick with every bay full opens the inline SWAP), at most 1 Active (bound to `INPUT_BIT.ACTIVE`).
 // Every module carries compile-time safety literals (`weaponDamageBps: 0`, never grants shield charges / lives,
 // never bypasses the Capacitor floor, never erases standard bullets). Heavy Plating's +1 max charge installs empty.
 // Ordinals are a persisted contract (`moduleMask` is serialized in checkpoints and hashed into replay state): a new
-// Module appends at the end of `SYSTEM_MODULE_ORDER` (Vector Thrusters is 17, balance-v5) and never renumbers an
-// existing one.
+// Module appends at the end of `SYSTEM_MODULE_ORDER` and never renumbers an existing one.
 // Stored per pilot as `PlayerState.modules` (`length ≤ 6`) + `PlayerState.moduleMask` (`u32`, `1 << ordinal`).
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
 import type { WeaponId } from './types';
@@ -30,7 +29,8 @@ export type SystemModuleId =
   | 'sys_warhead_demolition'
   | 'sys_tac_point_defense'
   | 'sys_tac_salvage_rig'
-  | 'sys_tac_gold_rush';
+  | 'sys_tac_gold_rush'
+  | 'sys_tac_sabot_core';
 
 export type SystemModuleCategory = 'active' | 'focus' | 'hull' | 'warhead' | 'tactical';
 
@@ -60,6 +60,7 @@ export const SYS_FLAG = {
   POINT_DEFENSE_DRONE: 1 << 13,
   SALVAGE_RIG: 1 << 14,
   GOLD_RUSH: 1 << 15,
+  SABOT_CORE: 1 << 16,
 } as const;
 export type SysFlag = (typeof SYS_FLAG)[keyof typeof SYS_FLAG];
 
@@ -166,7 +167,7 @@ export const SYSTEM_MODULE_PARAMS = {
 
 export interface SystemModuleDef {
   readonly id: SystemModuleId;
-  /** `0..17`; `moduleMask` bit index. */
+  /** `0..18`; `moduleMask` bit index. */
   readonly ordinal: number;
   readonly category: SystemModuleCategory;
   readonly name: string;
@@ -232,6 +233,7 @@ export const SYSTEM_MODULE_ORDER: readonly SystemModuleId[] = [
   'sys_tac_salvage_rig',
   'sys_tac_gold_rush',
   'sys_hull_vector_thrusters',
+  'sys_tac_sabot_core',
 ];
 
 export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> = {
@@ -399,6 +401,15 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     summary: '+10% move speed (Focus stays exactly half).',
     eligibility: 'any',
     moveSpeedBonusBps: 1_000,
+  }),
+  sys_tac_sabot_core: mod({
+    id: 'sys_tac_sabot_core',
+    ordinal: 18,
+    category: 'tactical',
+    name: 'Sabot Core',
+    summary: 'Primary shots gain +1 pierce against stage foes (boss parts still stop shots).',
+    eligibility: 'any',
+    flags: SYS_FLAG.SABOT_CORE,
   }),
 };
 

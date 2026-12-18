@@ -27,6 +27,7 @@ import {
 import { DOCTRINE_KIT_ORDER, DOCTRINE_KITS, resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
 import {
   MAX_SYSTEM_MODULES,
+  SYS_FLAG,
   SYSTEM_MODULE_ORDER,
   SYSTEM_MODULES,
   isModuleEligibleForPlane,
@@ -95,15 +96,14 @@ const SYSTEM_MODULE_ORDINALS: Readonly<Record<SystemModuleId, number>> = Object.
 
 /**
  * `buildModuleOffer(0x5eed, 1, 1, 0, 0, <plane>, 0, 3)` — pins the per-pilot sub-stream.
- * balance-v5: Vector Thrusters (ordinal 17) widened every eligible pool by one, which moves each uniform draw
- * (`nextInt(rng, pool.length)`); re-pinned from the 18-Module table. Ordinals 0..16 are unchanged.
+ * Sabot Core widens every eligible pool by one, changing the uniform draws without moving ordinals 0..17.
  */
 const GOLDEN_OFFERS: Readonly<Record<WeaponId, readonly SystemModuleId[]>> = {
-  wpn_seeker: ['sys_active_hijack', 'sys_hull_vector_thrusters', 'sys_tac_salvage_rig'],
-  wpn_beam: ['sys_active_hijack', 'sys_focus_strafe_rails', 'sys_tac_salvage_rig'],
-  wpn_spread: ['sys_active_hijack', 'sys_focus_strafe_rails', 'sys_tac_salvage_rig'],
-  wpn_flamer: ['sys_active_hijack', 'sys_focus_strafe_rails', 'sys_tac_salvage_rig'],
-  wpn_flame: ['sys_active_hijack', 'sys_tac_point_defense', 'sys_hull_ram_prow'],
+  wpn_seeker: ['sys_active_hijack', 'sys_focus_tractor', 'sys_hull_reactive_armor'],
+  wpn_beam: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_warhead_split_charges'],
+  wpn_spread: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_warhead_split_charges'],
+  wpn_flamer: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_warhead_split_charges'],
+  wpn_flame: ['sys_active_hijack', 'sys_focus_strafe_rails', 'sys_tac_gold_rush'],
 };
 
 /* ------------------------------------------------------------------ */
@@ -408,10 +408,10 @@ describe('Refit Bay — deterministic Module offers', () => {
       expect(bulwark.includes('sys_hull_heavy_plating')).toBe(false);
     }
     expect(eligibleModules('wpn_seeker').filter((id) => id.startsWith('sys_warhead_'))).toEqual([]);
-    expect(eligibleModules('wpn_seeker')).toHaveLength(15);
+    expect(eligibleModules('wpn_seeker')).toHaveLength(16);
     expect(eligibleModules('wpn_flame')).not.toContain('sys_hull_heavy_plating');
-    expect(eligibleModules('wpn_flame')).toHaveLength(17);
-    expect(eligibleModules('wpn_beam')).toHaveLength(18);
+    expect(eligibleModules('wpn_flame')).toHaveLength(18);
+    expect(eligibleModules('wpn_beam')).toHaveLength(19);
     // Vector Thrusters needs no bomb bay or shield room: every chassis sees it.
     for (const weaponId of WEAPON_PLANE_ORDER) expect(eligibleModules(weaponId)).toContain('sys_hull_vector_thrusters');
   });
@@ -444,20 +444,16 @@ describe('Refit Bay — deterministic Module offers', () => {
   it('caps the offer at the remaining pool size and at offerCount', () => {
     // Pure function: a mask may name more modules than 6 bays can hold.
     const beam = eligibleModules('wpn_beam');
-    const lastTwo = beam.slice(16);
-    const fromTwo = buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', moduleMaskOf(beam.slice(0, 16)), MODULE_OFFER_COUNT, TABLES);
+    const lastTwo = beam.slice(-2);
+    const fromTwo = buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', moduleMaskOf(beam.slice(0, -2)), MODULE_OFFER_COUNT, TABLES);
     expect(fromTwo).toHaveLength(2);
     expect([...fromTwo].sort()).toEqual([...lastTwo].sort());
     expect(buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', moduleMaskOf(beam), MODULE_OFFER_COUNT, TABLES)).toEqual([]);
     expect(buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', 0, 0, TABLES)).toEqual([]);
   });
 
-  it('pins golden offers per plane (sub-stream regression)', () => {
-    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_seeker', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_seeker);
-    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_beam);
-    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_spread', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_spread);
-    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_flamer', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_flamer);
-    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_flame', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_flame);
+  it.each(WEAPON_PLANE_ORDER)('%s: pins golden offers per plane (sub-stream regression)', (weaponId) => {
+    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, weaponId, 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS[weaponId]);
   });
 
   it('Threat 5 offers 2 cards inside the bay and rejects pick_2 without mutation', () => {
@@ -500,6 +496,15 @@ describe('Refit Bay — deterministic Module offers', () => {
       expect(world.refitOffer.active).toBe(false);
     }
     expect(p1.modules).toHaveLength(3);
+  });
+
+  it.each(WEAPON_PLANE_ORDER)('%s: offers Sabot Core and installs mask bit 18 beside Vector Thrusters', (weaponId) => {
+    const pilot = makePilot(0, weaponId);
+    const held = eligibleModules(weaponId).filter((id) => id !== 'sys_tac_sabot_core');
+    expect(buildModuleOffer(5, 1, 1, 0, 0, weaponId, moduleMaskOf(held), MODULE_OFFER_COUNT, TABLES)).toEqual(['sys_tac_sabot_core']);
+    installPilotModules(pilot, ['sys_hull_vector_thrusters', 'sys_tac_sabot_core'], TABLES);
+    expect(pilot.moduleMask).toBe((1 << 17) | (1 << 18));
+    expect(pilot.combatStats.systemFlags).toBe(SYS_FLAG.SABOT_CORE);
   });
 
   it('Vector Thrusters (ordinal 17) is offered on every chassis and installs as mask bit 17 with Focus at exactly 50%', () => {
@@ -1148,11 +1153,11 @@ describe('Refit Bay — co-op eligibility', () => {
 describe('Refit Bay — R3 survival sweep (every legal eligible module subset: ≤ 6 bays, ≤ 1 Active)', () => {
   /** Σ_{k≤6} C(m,k) + 4·Σ_{k≤5} C(m,k) with m = eligible non-Active modules (4 Actives on every plane). */
   const EXPECTED_SUBSETS: Readonly<Record<WeaponId, number>> = {
-    wpn_seeker: 5_582, // m = 11
-    wpn_beam: 20_368, // m = 14
-    wpn_spread: 20_368,
-    wpn_flamer: 20_368,
-    wpn_flame: 13_616, // m = 13
+    wpn_seeker: 8_854, // m = 12
+    wpn_beam: 29_725, // m = 15
+    wpn_spread: 29_725,
+    wpn_flamer: 29_725,
+    wpn_flame: 20_368, // m = 14
   };
 
   it.each(WEAPON_PLANE_ORDER)('%s: every legal eligible subset respects every survival cap', (weaponId) => {

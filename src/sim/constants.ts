@@ -183,6 +183,7 @@ export const SYS_FLAG = {
   POINT_DEFENSE_DRONE: 1 << 13,
   SALVAGE_RIG: 1 << 14,
   GOLD_RUSH: 1 << 15,
+  SABOT_CORE: 1 << 16,
 } as const;
 
 /** Flag-driven behavior tuning (twin of `@content/systemModules.SYSTEM_MODULE_PARAMS`). */

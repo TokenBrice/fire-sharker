@@ -2,8 +2,8 @@
 // Fire Sharker (Wave B2) — Deterministic System Module Icons (28x28) & Debrief Award Stamps (36x36) Builder.
 //
 // Builds:
-//   - 18 bespoke System Module icons (`assets/ui/refit/mod_<moduleId>.png`, 28x28 binary-alpha)
-//     by wrapping committed 24x24 borderless NB3 sources (`assets/ui/refit/sources/mod_<moduleId>.png`)
+//   - 19 bespoke System Module icons (`assets/ui/refit/mod_<moduleId>.png`, 28x28 binary-alpha)
+//     by wrapping committed 24x24 borderless sources (`assets/ui/refit/sources/mod_<moduleId>.png`)
 //     in category-themed Fire Sharker riveted bezels (`wrapRivetedBezel`, rank 1).
 //   - 4 bespoke Debrief Award stamps (`assets/ui/debrief/stamp_<kind>.png`, 36x36 transparent binary-alpha)
 //     from committed 36x36 NB3 sources (`assets/ui/debrief/sources/stamp_<kind>.png`) with crisp `#0b0d1a`
@@ -14,14 +14,14 @@
 //
 // Usage:
 //   node tools/uiart/build_module_icons.mjs               # deterministic rebuild from committed sources
-//   node tools/uiart/build_module_icons.mjs --check       # verify committed PNGs + manifests byte-for-byte
+//   node tools/uiart/build_module_icons.mjs --check       # verify PNG pixels + exact manifests (including disk SHA-256)
 //   node tools/uiart/build_module_icons.mjs --import-raw  # re-extract committed sources from gitignored raw NB3 sheets + build + contact sheet
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import {
   hexToRgb,
   loadPaletteFile,
@@ -78,7 +78,7 @@ export const EXTRA_PALETTE_COLORS = [
   '#fffaf0', // warm specular white
 ];
 
-// Curated cohesive 16-bit material ramps from assets/palettes/units.json so all 18 modules & 4 stamps
+// Curated cohesive 16-bit material ramps from assets/palettes/units.json so all 19 modules & 4 stamps
 // share unified steel, brass, crimson, flame, cyan, cryo, olive, emerald, and volt-lime shading without speckle.
 const COHESIVE_SUB_PALETTES = [
   'steel',
@@ -113,7 +113,7 @@ const FULL_PALETTE_ENTRIES = selectPaletteColors(UNITS, {
 });
 const ALLOWED_HEX = new Set(FULL_PALETTE_ENTRIES.map((e) => e.hex.toLowerCase()));
 
-// Exact 18 System Modules matching src/content/systemModules.ts (canonical ordinal order)
+// The 18 legacy art ids retain their original sheet order. Sabot Core has a standalone pixel source.
 export const MODULE_SPECS = [
   // Sheet 1 (3x2): Aegis (4) + Thrusters (2)
   { id: 'sys_aegis_cell',            ordinal: 0,  category: 'aegis',     name: 'Aegis Cell',            sheet: 'sheet_mod_1.jpg', col: 0, row: 0 },
@@ -136,6 +136,7 @@ export const MODULE_SPECS = [
   { id: 'sys_util_medal_tractor',    ordinal: 15, category: 'utility',   name: 'Tractor Array',         sheet: 'sheet_mod_3.jpg', col: 0, row: 1 },
   { id: 'sys_util_point_defense',    ordinal: 16, category: 'utility',   name: 'Point-Defense Drone',   sheet: 'sheet_mod_3.jpg', col: 1, row: 1 },
   { id: 'sys_util_ace_telemetry',    ordinal: 17, category: 'utility',   name: 'Ace Telemetry',         sheet: 'sheet_mod_3.jpg', col: 2, row: 1 },
+  { id: 'sys_tac_sabot_core',        ordinal: 18, category: 'utility',   name: 'Sabot Core' },
 ];
 
 export const STAMP_SPECS = [
@@ -281,6 +282,7 @@ function importRawSheets() {
   const bgRgb = hexToRgb('#120f0d');
 
   for (const spec of MODULE_SPECS) {
+    if (!spec.sheet) continue;
     const sheet = loadSheet(spec.sheet);
     const cellW = Math.floor(sheet.width / 3);
     const cellH = Math.floor(sheet.height / 2);
@@ -367,12 +369,12 @@ function verifyStrictAudit(label, img, expectedW, expectedH) {
   return st;
 }
 
-/** Build a 4x nearest-neighbor visual QA contact sheet of all 18 modules + 4 stamps in gitignored RAW_DIR. */
+/** Build a 4x nearest-neighbor visual QA contact sheet of all 19 modules + 4 stamps in gitignored RAW_DIR. */
 function writeContactSheet(moduleImgs, stampImgs) {
   mkdirSync(RAW_DIR, { recursive: true });
   const scale = 4;
   const cols = 6;
-  const modRows = 3;
+  const modRows = Math.ceil(moduleImgs.length / cols);
   const modTile = MODULE_FINAL_SIZE * scale; // 112
   const stampTile = STAMP_SIZE * scale;      // 144
   const gap = 16;
@@ -481,6 +483,22 @@ function buildMiniModuleIcon(srcImg, category) {
   return { width: w, height: h, data };
 }
 
+// Preserve the committed encoding across zlib versions. Manifests always pin the actual file's SHA.
+function buildOrCheckPng(rel, img, checkOnly) {
+  const path = join(ROOT, rel);
+  const built = encodePng(img);
+  if (existsSync(path)) {
+    const disk = readFileSync(path);
+    const pixels = pngPixelsEqual(disk, built);
+    if (pixels.equal) return sha256Buf(disk);
+    if (checkOnly) throw new Error(`${rel}: ${pixels.reason}`);
+  } else if (checkOnly) {
+    throw new Error(`Missing ${rel}`);
+  }
+  writeFileSync(path, built);
+  return sha256Buf(built);
+}
+
 function main() {
   const args = new Set(process.argv.slice(2));
   const checkOnly = args.has('--check');
@@ -492,13 +510,6 @@ function main() {
     console.log('Importing raw NB3 sheets into committed 1x sources...');
     importRawSheets();
   }
-
-  const existingModulesManifest = checkOnly && existsSync(MODULES_MANIFEST_PATH)
-    ? JSON.parse(readFileSync(MODULES_MANIFEST_PATH, 'utf8'))
-    : null;
-  const existingStampsManifest = checkOnly && existsSync(STAMPS_MANIFEST_PATH)
-    ? JSON.parse(readFileSync(STAMPS_MANIFEST_PATH, 'utf8'))
-    : null;
 
   const moduleEntries = [];
   const builtModuleImgs = [];
@@ -519,38 +530,12 @@ function main() {
     const miniAudit = verifyStrictAudit(`mod_mini_${spec.id}.png`, miniImg, MODULE_MINI_SIZE, MODULE_MINI_SIZE);
 
     const outRel = `assets/ui/refit/mod_${spec.id}.png`;
-    const outPath = join(ROOT, outRel);
-    const outBuf = encodePng(outImg);
-    const outSha = sha256Buf(outBuf);
+    const outSha = buildOrCheckPng(outRel, outImg, checkOnly);
     const miniRel = `assets/ui/refit/mod_mini_${spec.id}.png`;
-    const miniPath = join(ROOT, miniRel);
-    const miniBuf = encodePng(miniImg);
-    const miniSha = sha256Buf(miniBuf);
+    const miniSha = buildOrCheckPng(miniRel, miniImg, checkOnly);
     const srcSha = sha256Buf(srcBuf);
 
-    if (checkOnly) {
-      if (!existsSync(outPath)) throw new Error(`Missing ${outRel}`);
-      const diskSha = sha256Buf(readFileSync(outPath));
-      if (diskSha !== outSha) {
-        throw new Error(`SHA mismatch for ${outRel}: disk ${diskSha} vs built ${outSha}`);
-      }
-      if (!existsSync(miniPath)) throw new Error(`Missing ${miniRel}`);
-      const miniDiskSha = sha256Buf(readFileSync(miniPath));
-      if (miniDiskSha !== miniSha) {
-        throw new Error(`SHA mismatch for ${miniRel}: disk ${miniDiskSha} vs built ${miniSha}`);
-      }
-      const mEntry = existingModulesManifest?.modules?.find((m) => m.id === spec.id);
-      if (
-        !mEntry ||
-        mEntry.outputSha256 !== outSha ||
-        mEntry.miniSha256 !== miniSha ||
-        mEntry.sourceSha256 !== srcSha
-      ) {
-        throw new Error(`Manifest SHA mismatch for ${spec.id}`);
-      }
-    } else {
-      writePng(outPath, outImg);
-      writePng(miniPath, miniImg);
+    if (!checkOnly) {
       console.log(
         `  ${outRel} ${outAudit.width}x${outAudit.height} + mini ${miniAudit.width}x${miniAudit.height} ` +
         `[${spec.category}] (${outAudit.uniqueColors} cols, 0 magenta)`
@@ -622,23 +607,10 @@ function main() {
     }
 
     const outRel = `assets/ui/debrief/stamp_${spec.kind}.png`;
-    const outPath = join(ROOT, outRel);
-    const outBuf = encodePng(outImg);
-    const outSha = sha256Buf(outBuf);
+    const outSha = buildOrCheckPng(outRel, outImg, checkOnly);
     const srcSha = sha256Buf(srcBuf);
 
-    if (checkOnly) {
-      if (!existsSync(outPath)) throw new Error(`Missing ${outRel}`);
-      const diskSha = sha256Buf(readFileSync(outPath));
-      if (diskSha !== outSha) {
-        throw new Error(`SHA mismatch for ${outRel}: disk ${diskSha} vs built ${outSha}`);
-      }
-      const mEntry = existingStampsManifest?.stamps?.find((s) => s.kind === spec.kind);
-      if (!mEntry || mEntry.outputSha256 !== outSha || mEntry.sourceSha256 !== srcSha) {
-        throw new Error(`Manifest SHA mismatch for stamp_${spec.kind}`);
-      }
-    } else {
-      writePng(outPath, outImg);
+    if (!checkOnly) {
       console.log(
         `  ${outRel} ${outAudit.width}x${outAudit.height} ` +
         `(${outAudit.uniqueColors} cols, ${outAudit.opaquePixels}/${STAMP_SIZE * STAMP_SIZE} opaque, 0 magenta)`
@@ -702,9 +674,11 @@ function main() {
     );
   } else {
     writeFileSync(MODULES_MANIFEST_PATH, modulesManifestText, 'utf8');
-    writeFileSync(STAMPS_MANIFEST_PATH, stampsManifestText, 'utf8');
+    if (!existsSync(STAMPS_MANIFEST_PATH) || readFileSync(STAMPS_MANIFEST_PATH, 'utf8') !== stampsManifestText) {
+      writeFileSync(STAMPS_MANIFEST_PATH, stampsManifestText, 'utf8');
+      console.log(`Wrote ${STAMPS_MANIFEST_PATH}`);
+    }
     console.log(`Wrote ${MODULES_MANIFEST_PATH}`);
-    console.log(`Wrote ${STAMPS_MANIFEST_PATH}`);
     if (writeSheet) {
       writeContactSheet(builtModuleImgs, builtStampImgs);
     }
