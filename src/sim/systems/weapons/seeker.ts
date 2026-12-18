@@ -16,9 +16,9 @@
  *            boss parts by the JAM rule) → III Lightning Rod: every graze builds graze heat and fires a free non-boss
  *            micro at a stage shooter (one per 10 ticks).
  *   ESCORT (Role)     I Interceptor Micros: 2 extra micros on top of every salvo hunt ordnance within 160 px of either
- *            pilot and cut it → II Picket Line: idle interceptors hold a 180-tick screen 40 px ahead (max 10) that cuts
- *            ordnance and slows enemy bullets to 60% → III Escort Ring: 6 ordnance-cutting drones JAM the stage enemies
- *            they touch (40 ticks); 3 guard the partner within 96 px.
+ *            pilot, then nearby aircraft → II Picket Line: before hunting aircraft, fill a 180-tick screen 40 px ahead
+ *            (max 10) that cuts ordnance and slows enemy bullets to 60% → III Escort Ring: 6 ordnance-cutting drones
+ *            JAM the stage enemies they touch (40 ticks); 3 guard the partner within 96 px.
  *
  * Boss share (D-076). Stage bonuses live in `hitDamageSub` and never touch boss parts; bosses feel the cards
  * through the declared floor / peak. The condition is the swing-weighted share of the owned conditional cards that a
@@ -36,7 +36,7 @@
  *
  * Missile roles ride in `shot.tendrilIdx` (a Flamer-only field the Wasp never uses): −1 homing, 1 guided,
  * 2 interceptor (`homingTargetUid` = ordnance uid, steered here, not by the homing step), 3 homing on the beacon by
- * preference (released when the beacon leaves its reach), 10..14 picket lane.
+ * preference (released when the beacon leaves its reach), 4 aircraft pursuit, 10..14 picket lane.
  * A guided missile carries the age at which it reaches its aim point in `shot.fuseTicksRemaining` (a FUSE-only field;
  * Wasp missiles are `SHOT_BEHAVIOR.STANDARD`, so nothing else reads or counts it down).
  */
@@ -59,7 +59,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, enemyIntangible, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, enemyOnAirLayer, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -115,6 +115,8 @@ export const WASP_ROLE = {
   INTERCEPT: 2,
   /** A homing missile the Designator Beacon preference assigned to the beacon (released when it leaves its reach). */
   BEACON: 3,
+  /** Spare interceptor pursuing an aircraft until ordnance enters range. */
+  AIR: 4,
   /** Picket lanes `PICKET .. PICKET + 4` (lateral slot of the loiter screen). */
   PICKET: 10,
 } as const;
@@ -405,13 +407,17 @@ function findOrdnanceByUid(world: WorldState, uid: number): EnemyBulletSlot | nu
   return null;
 }
 
-/** Nearest acquirable target to (`x`, `y`), skipping uid `skipUid`; a non-boss shot (`noBoss`) skips boss parts. */
-function nearestWaspTarget(world: WorldState, x: number, y: number, skipUid = -1, noBoss = false): EnemySlot | null {
+/** A piercing missile can neither acquire nor prefer a target it has already struck. */
+function canLock(shot: V07ShotSlotView, e: EnemySlot): boolean {
+  return (!shot.isShrapnel || e.bossPartId === null) && !shot.hitUids.includes(e.uid);
+}
+
+function nearestWaspTarget(world: WorldState, shot: V07ShotSlotView, skipUid = -1): EnemySlot | null {
   let best: EnemySlot | null = null;
   let bestDistSq = 0;
   for (const e of world.pools.enemies) {
-    if (e.uid === skipUid || (noBoss && e.bossPartId !== null) || !isWaspTarget(world, e)) continue;
-    const d = fxDistSq(e.x - x, e.y - y);
+    if (e.uid === skipUid || !isWaspTarget(world, e) || !canLock(shot, e)) continue;
+    const d = fxDistSq(e.x - shot.x, e.y - shot.y);
     if (best === null || d < bestDistSq) {
       best = e;
       bestDistSq = d;
@@ -480,7 +486,7 @@ function beaconInReach(shot: V07ShotSlotView, beacon: EnemySlot, fallbackSpeedFx
 /** True while a `BEACON`-role missile's lock is still the live beacon and the beacon is still in its reach. */
 function keepsBeaconLock(shot: V07ShotSlotView): boolean {
   const beacon = PREF.beacon;
-  return beacon !== null && shot.homingTargetUid === beacon.uid && beaconInReach(shot, beacon, PREF.speedFx);
+  return beacon !== null && shot.homingTargetUid === beacon.uid && canLock(shot, beacon) && beaconInReach(shot, beacon, PREF.speedFx);
 }
 
 /** Per-tick homing preferences of one pilot (module-level scratch: zero allocation). */
@@ -495,9 +501,8 @@ const PREF = {
  * nearest target you marked. A non-boss shot (a Lightning Rod micro) never prefers a boss part.
  */
 function preferredTarget(shot: V07ShotSlotView): EnemySlot | null {
-  let pref = PREF.beacon !== null && beaconInReach(shot, PREF.beacon, PREF.speedFx) ? PREF.beacon : PREF.marked;
-  if (pref !== null && shot.isShrapnel && pref.bossPartId !== null) pref = null;
-  return pref;
+  if (PREF.beacon !== null && canLock(shot, PREF.beacon) && beaconInReach(shot, PREF.beacon, PREF.speedFx)) return PREF.beacon;
+  return PREF.marked !== null && canLock(shot, PREF.marked) ? PREF.marked : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -544,17 +549,31 @@ function releaseToHoming(shot: V07ShotSlotView, target: EnemySlot | null, speedF
  * instead of circling it ("if they miss, they home on").
  */
 function releaseOntoTarget(world: WorldState, shot: V07ShotSlotView, speedFx: number): void {
-  const target = preferredTarget(shot) ?? nearestWaspTarget(world, shot.x, shot.y, -1, shot.isShrapnel);
+  const target = preferredTarget(shot) ?? nearestWaspTarget(world, shot);
   releaseToHoming(shot, target, speedFx);
   if (target !== null) snapHeading(shot, target.x, target.y, speedFx);
 }
 
-function makeInterceptor(shot: V07ShotSlotView, b: EnemyBulletSlot, speedFx: number): void {
-  shot.tendrilIdx = WASP_ROLE.INTERCEPT;
+/** Spare micros defend the launching pilot's radius. Ordnance still takes priority near either pilot. */
+function nearestEscortAircraft(world: WorldState, p: V07PilotWeaponView, rangeFx: number, shot?: V07ShotSlotView): EnemySlot | null {
+  let best: EnemySlot | null = null;
+  let bestDistSq = rangeFx * rangeFx + 1;
+  for (const e of world.pools.enemies) {
+    if (!isWaspTarget(world, e) || e.bossPartId !== null || !enemyOnAirLayer(e) || shot?.hitUids.includes(e.uid)) continue;
+    const d = fxDistSq(e.x - p.x, e.y - p.y);
+    if (d >= bestDistSq) continue;
+    best = e;
+    bestDistSq = d;
+  }
+  return best;
+}
+
+function makeInterceptor(shot: V07ShotSlotView, target: EnemyBulletSlot | EnemySlot, speedFx: number): void {
+  shot.tendrilIdx = 'ordnanceKind' in target ? WASP_ROLE.INTERCEPT : WASP_ROLE.AIR;
   shot.turnRateAng = 0;
-  shot.homingTargetUid = b.uid;
+  shot.homingTargetUid = target.uid;
   shot.retargetTimerTicks = 0;
-  aimShot(shot, b.x, b.y, speedFx);
+  aimShot(shot, target.x, target.y, speedFx);
 }
 
 /** Cuts the first destructible ordnance the missile's swept segment touched this tick; the missile is spent. */
@@ -571,22 +590,33 @@ function cutTouchedOrdnance(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, s
   return false;
 }
 
-/** Interceptor pursuit: chase the tagged round (or the nearest one in range), else fall back to picket / homing. */
-function stepInterceptor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, rankEscort: number, picketTicks: number, nearestOrd: EnemyBulletSlot | null, speedFx: number): void {
+/** A tagged round wins, then any new threat to either pilot, then an open picket slot or nearby aircraft. */
+function stepInterceptor(
+  ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, rankEscort: number,
+  picketTicks: number, nearestOrd: EnemyBulletSlot | null, rangeFx: number, speedFx: number,
+): void {
   if (cutTouchedOrdnance(ctx, p, shot)) return;
-  let b = findOrdnanceByUid(ctx.world, shot.homingTargetUid);
-  if (b === null) b = nearestOrd;
-  if (b === null) {
-    if (rankEscort >= 2 && shot.ageTicks < picketTicks && countPickets(ctx.world, p.pilot) < PICKET_CAP) {
-      shot.tendrilIdx = WASP_ROLE.PICKET + (shot.uid % PICKET_LANE_COUNT);
-      shot.homingTargetUid = -1;
-    } else {
-      releaseToHoming(shot, null, speedFx);
-    }
+  const pursuingAir = shot.tendrilIdx === WASP_ROLE.AIR;
+  const round = pursuingAir ? nearestOrd : (findOrdnanceByUid(ctx.world, shot.homingTargetUid) ?? nearestOrd);
+  if (round === null && !pursuingAir && rankEscort >= 2 && shot.ageTicks < picketTicks && countPickets(ctx.world, p.pilot) < PICKET_CAP) {
+    shot.tendrilIdx = WASP_ROLE.PICKET + (shot.uid % PICKET_LANE_COUNT);
+    shot.homingTargetUid = -1;
     return;
   }
-  shot.homingTargetUid = b.uid;
-  const desired = fxAtan2(b.y - shot.y, b.x - shot.x) & ANGLE_MASK;
+  const target = round ?? nearestEscortAircraft(ctx.world, p, rangeFx, shot);
+  if (target === null) {
+    // A spare micro with no aircraft flies straight. Ordinary homing could acquire a ground unit.
+    if (pursuingAir) shot.homingTargetUid = -1;
+    else releaseToHoming(shot, null, speedFx);
+    return;
+  }
+  const nextRole = round === null ? WASP_ROLE.AIR : WASP_ROLE.INTERCEPT;
+  if (shot.tendrilIdx !== nextRole) {
+    makeInterceptor(shot, target, speedFx);
+    return;
+  }
+  shot.homingTargetUid = target.uid;
+  const desired = fxAtan2(target.y - shot.y, target.x - shot.x) & ANGLE_MASK;
   let diff = (desired - shot.angleAng) & ANGLE_MASK;
   if (diff >= 512) diff -= 1024;
   shot.angleAng = (shot.angleAng + clampInt(diff, -INTERCEPT_TURN_ANG, INTERCEPT_TURN_ANG)) & ANGLE_MASK;
@@ -614,7 +644,7 @@ function stepPicket(
     return false;
   }
   if (shot.ageTicks >= picketTicks) {
-    releaseToHoming(shot, preferredTarget(shot) ?? nearestWaspTarget(ctx.world, shot.x, shot.y, -1, shot.isShrapnel), speedFx);
+    releaseToHoming(shot, preferredTarget(shot) ?? nearestWaspTarget(ctx.world, shot), speedFx);
     return false;
   }
   const tx = p.x + PICKET_LANE_OFFSETS_FX[shot.tendrilIdx - WASP_ROLE.PICKET]!;
@@ -674,7 +704,8 @@ const FIRE = {
   escorts: 0,
   intercept0: null as EnemyBulletSlot | null,
   intercept1: null as EnemyBulletSlot | null,
-  picket: false,
+  pickets: 0,
+  aircraft: null as EnemySlot | null,
   lane: 0,
 };
 
@@ -700,24 +731,30 @@ function tagWaspMissile(
 
 /**
  * Interceptor Micros / Picket Line: escort micro `k` of this salvo, an extra micro on top of the full salvo. It hunts
- * its round (`FIRE.intercept0` / `intercept1`) or, with no ordnance near, holds a Picket Line lane. Non-boss
+ * its round, fills a Picket Line lane, or hunts a nearby aircraft, in that order. Non-boss
  * (`isShrapnel`): it never locks or damages a boss part, so the boss calibration never sees it.
  */
 function spawnEscortMicro(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, rankEscort: number, k: number): void {
+  const round = k === 0 ? FIRE.intercept0 : (FIRE.intercept1 ?? FIRE.intercept0);
+  const picket = k < FIRE.pickets;
+  const target = picket ? null : (round ?? FIRE.aircraft);
+  if (!picket && target === null) return;
   const micro = microEmitter(tierDef);
   const y0 = p.y - micro.muzzleOffsetFx;
   const x0 = p.x + (k === 0 ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX);
   let maxAgeTicks = maxInt(1, divTrunc(micro.rangeFx, maxInt(1, micro.speedFx)));
   // Picket Line: an escort micro may loiter (as a picket, or once its round is gone), so it gets the extra life.
-  if (rankEscort >= 2) maxAgeTicks += cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, rankEscort).durationTicks ?? PICKET_TICKS;
+  if (rankEscort >= 2 && (round !== null || picket)) {
+    maxAgeTicks += cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, rankEscort).durationTicks ?? PICKET_TICKS;
+  }
   const shot = spawnShotAt(ctx, p, x0, y0, ANGLE_UP, micro.speedFx, micro.hitboxRadiusFx, micro.damageSub, micro.pierce, maxAgeTicks, micro.rangeFx);
   if (shot === null) return;
   shot.shotClass = micro.shotClass ?? 0;
   shot.conditionBps = 0;
   shot.isShrapnel = true;
-  const round = k === 0 ? FIRE.intercept0 : (FIRE.intercept1 ?? FIRE.intercept0);
-  if (round !== null) {
-    makeInterceptor(shot, round, micro.speedFx);
+  shot.genDepth = 1;
+  if (target !== null) {
+    makeInterceptor(shot, target, micro.speedFx);
     return;
   }
   shot.tendrilIdx = WASP_ROLE.PICKET + ((FIRE.lane + k) % PICKET_LANE_COUNT);
@@ -828,17 +865,21 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     FIRE.escorts = interceptorsPerSalvo(ctx.tables, volley.rank2);
     FIRE.intercept0 = null;
     FIRE.intercept1 = null;
+    FIRE.pickets = 0;
+    FIRE.aircraft = null;
     if (FIRE.escorts > 0) {
       const range = cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, volley.rank2).interceptRangeFx ?? INTERCEPT_RANGE_FX;
       FIRE.intercept0 = ctx.nearestOrdnanceToAnyPilot(range);
       if (FIRE.intercept0 !== null && FIRE.escorts >= 2) FIRE.intercept1 = nearestOrdnanceExcept(ctx, range, FIRE.intercept0.uid);
+      if (FIRE.intercept0 === null) {
+        if (volley.rank2 >= 2) FIRE.pickets = PICKET_CAP - countPickets(ctx.world, p.pilot);
+        if (FIRE.pickets < FIRE.escorts) FIRE.aircraft = nearestEscortAircraft(ctx.world, p, range);
+      }
     }
-    FIRE.picket = volley.rank2 >= 2 && FIRE.intercept0 === null && countPickets(ctx.world, p.pilot) + FIRE.escorts <= PICKET_CAP;
     FIRE.lane = volley.volleyOrdinal % PICKET_LANE_COUNT;
     emitTierVolley(ctx, p, tierDef, params, volley, tagWaspMissile);
-    if (FIRE.intercept0 !== null || FIRE.picket) {
-      for (let k = 0; k < FIRE.escorts; k++) spawnEscortMicro(ctx, p, tierDef, volley.rank2, k);
-    }
+    for (let k = 0; k < FIRE.escorts; k++) spawnEscortMicro(ctx, p, tierDef, volley.rank2, k);
+    FIRE.aircraft = null;
     FIRE.intercept0 = null;
     FIRE.intercept1 = null;
   },
@@ -917,7 +958,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     const speedFx = microEmitter(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel)).speedFx;
     PREF.speedFx = speedFx;
     const escort = rankEscort >= 1 ? cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, rankEscort) : null;
-    const nearestOrd = escort !== null ? ctx.nearestOrdnanceToAnyPilot(escort.interceptRangeFx ?? INTERCEPT_RANGE_FX) : null;
+    const rangeFx = escort?.interceptRangeFx ?? INTERCEPT_RANGE_FX;
+    const nearestOrd = escort !== null ? ctx.nearestOrdnanceToAnyPilot(rangeFx) : null;
     const picketTicks = escort?.durationTicks ?? PICKET_TICKS;
     const loiterOffsetFx = escort?.loiterOffsetFx ?? PICKET_OFFSET_FX;
     let onStation = 0;
@@ -933,8 +975,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         continue;
       }
       const role = shot.tendrilIdx;
-      if (role === WASP_ROLE.INTERCEPT) {
-        stepInterceptor(ctx, p, shot, rankEscort, picketTicks, nearestOrd, speedFx);
+      if (role === WASP_ROLE.INTERCEPT || role === WASP_ROLE.AIR) {
+        stepInterceptor(ctx, p, shot, rankEscort, picketTicks, nearestOrd, rangeFx, speedFx);
       } else if (role >= WASP_ROLE.PICKET) {
         if (stepPicket(ctx, p, shot, picketTicks, loiterOffsetFx, nearestOrd, speedFx)) onStation += 1;
       } else if (role === WASP_ROLE.BEACON && shot.turnRateAng > 0 && !keepsBeaconLock(shot)) {
@@ -942,7 +984,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         // released and the missile reacquires at once (a marked target, else the nearest other target); a beacon that
         // expired or moved on leaves a plain lock.
         if (PREF.beacon !== null && shot.homingTargetUid === PREF.beacon.uid) {
-          lockOn(shot, preferredTarget(shot) ?? nearestWaspTarget(world, shot.x, shot.y, PREF.beacon.uid, shot.isShrapnel));
+          lockOn(shot, preferredTarget(shot) ?? nearestWaspTarget(world, shot, PREF.beacon.uid));
           shot.retargetTimerTicks = 0;
         } else {
           shot.tendrilIdx = WASP_ROLE.HOMING;
@@ -1010,7 +1052,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   onBomb() {},
 
   hitDamageSub(ctx, p, shot, e, dmgSub) {
-    // Lightning Rod micros (the Wasp's only shrapnel missiles) still take the stage cards.
+    // Lightning Rod and escort micros still take the stage cards.
     if (shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD) return dmgSub;
     const mask = shot.upgradeMask;
     const rankGuidance = ownedRank(mask, FAMILY_FOCUS);

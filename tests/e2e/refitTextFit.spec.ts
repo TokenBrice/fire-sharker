@@ -371,7 +371,7 @@ async function checkTouchFit(page: Page) {
 async function pickFirstOffer(page: Page, touch: boolean) {
   const bay = page.getByTestId('refit-bay');
   const card = page.getByTestId('refit-card-p1-0');
-  await expect(card).toContainText('Otherwise keep the full fan');
+  await expect(card).toContainText('Release for the full fan');
   const choose = async () => {
     await card.scrollIntoViewIfNeeded();
     expect(await card.evaluate((el) => {

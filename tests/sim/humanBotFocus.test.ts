@@ -72,20 +72,20 @@ describe('W8d human bot — FOCUS in boss fights', () => {
     }
   });
 
-  it('holds FOCUS only where the focused volley reaches the part (Buckshot fizzles past 120 px)', () => {
+  it('holds FOCUS for Choke at long range as well as point-blank', () => {
     const world = battleshipWorld('wpn_spread');
     const p = world.players[0];
     p.upgradeMask = 1 << upgradeBit(FAMILY_FOCUS, 1);
     const flak = part(world, 'flak_rl'); // stern pod
     p.x = flak.x;
-    expect(p.y - flak.y, 'the bot fights from far below the battleship').toBeGreaterThan(120 * PX);
-    expect(focusedVolleyReaches(p, flak, CONTENT_REGISTRY), 'Choke out of reach').toBe(false);
+    p.y = flak.y + 200 * PX;
+    expect(focusedVolleyReaches(p, flak, CONTENT_REGISTRY), 'Choke at 200 px').toBe(true);
     const bot = new HumanBotController(HUMAN_BOT_PRESETS.average, 1);
     const priv = bot as unknown as BotPrivate;
     priv.lockedTargetUid = flak.uid;
     priv.lockRemainingTicks = 60;
     priv.retargetWaitTicks = 0;
-    expect(bot.nextInput(world, 0, CONTENT_REGISTRY) & INPUT_BIT.FOCUS, 'no FOCUS out of reach').toBe(0);
+    expect(bot.nextInput(world, 0, CONTENT_REGISTRY) & INPUT_BIT.FOCUS, 'hold FOCUS at 200 px').toBe(INPUT_BIT.FOCUS);
     p.y = flak.y + 48 * PX;
     expect(focusedVolleyReaches(p, flak, CONTENT_REGISTRY), 'Choke point-blank').toBe(true);
     const flamer = battleshipWorld();

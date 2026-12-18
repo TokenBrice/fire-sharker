@@ -505,19 +505,10 @@ export function holdsFocusInBoss(world: WorldState, p: PlayerState): boolean {
 const FOCUS_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
 
 /**
- * W8d: the pilot's focused volley, fired lined up under boss part `target` from the pilot's height, lands on it
- * (the sim's own analytic boss expectation, `bossVolleyExpectation`, is > 0). Range-limited FOCUS cards (Buckshot's
- * 120 px fizzle, Guidance's reticle) fail it at long range, so a human holds FOCUS only where the card works.
+ * Would the focused volley reach this boss part if the pilot lined up below it at the current height?
+ * Choke narrows the fan at any range, so the weapon's own volley geometry determines reach.
  */
 export function focusedVolleyReaches(p: PlayerState, target: EnemySlot, registry: ContentRegistry): boolean {
-  if (p.weaponId === 'wpn_spread') {
-    // D-077: conditional Choke only activates within rangeFx (120 px) of a hull; past that, FOCUS emits the plain fan
-    // at half move speed, so only hold FOCUS where Choke actually engages (including rank0 === 3, avoiding a long-range
-    // Focus lock on slow builds; pinned by humanBotFocus.test.ts). Uses vertical `dy` as a fast approximation of the sim's Euclidean check.
-    const rangeFx = registry.weaponUpgrades.wu_spread_buckshot_1?.params.rangeFx ?? 30_720;
-    const dy = p.y >= target.y ? p.y - target.y : target.y - p.y;
-    if (dy > rangeFx + target.radiusFx) return false;
-  }
   const tierDef = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
   FOCUS_GEO.cx = target.x;
   FOCUS_GEO.cy = p.y;

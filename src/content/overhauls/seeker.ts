@@ -107,7 +107,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Interceptor Micros',
         subtitle: 'Shot hunters',
-        summary: '2 micros per salvo hunt ordnance in 160 px of you or your partner, on top of the full salvo.',
+        summary: '2 extra micros hunt ordnance within 160 px of either pilot, then nearby aircraft.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
