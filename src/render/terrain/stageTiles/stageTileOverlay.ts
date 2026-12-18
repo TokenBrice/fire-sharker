@@ -7,6 +7,8 @@
  */
 import { Assets, BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { RENDER_SCALE } from '@content/display';
+import type { ColorBlindMode } from '../../filters';
+import { remapRgbaForVision } from './visibility';
 import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
 import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
@@ -40,6 +42,43 @@ export function resolveLandmarkTexture(
   return t ? { texture: t, scale: RENDER_SCALE } : null;
 }
 
+// The hybrid atlas uses premultiplied RGBA pages. Assets.load supplies a browser image instead.
+function landmarkPixels(texture: Texture): Uint8ClampedArray | null {
+  const { source, frame: { x, y, width, height } } = texture;
+  const resource = source.resource;
+  if (resource instanceof Uint8Array || resource instanceof Uint8ClampedArray) {
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let row = 0; row < height; row++) {
+      const start = ((y + row) * source.pixelWidth + x) * 4;
+      pixels.set(resource.subarray(start, start + width * 4), row * width * 4);
+    }
+    if (source.alphaMode === 'premultiplied-alpha') convertLandmarkAlpha(pixels, false);
+    return pixels;
+  }
+  if (typeof document === 'undefined' || !resource) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(resource, x, y, width, height, 0, 0, width, height);
+    return ctx.getImageData(0, 0, width, height).data;
+  } catch {
+    // Canvas readback may be unavailable (headless or cross-origin image).
+    return null;
+  }
+}
+
+function convertLandmarkAlpha(pixels: Uint8ClampedArray, premultiply: boolean): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const a = pixels[i + 3]!;
+    if (a === 0 || a === 255) continue;
+    const factor = premultiply ? a / 255 : 255 / a;
+    for (let c = i; c < i + 3; c++) pixels[c] = pixels[c]! * factor;
+  }
+}
+
 export class StageTileOverlay {
   readonly container = new Container({ label: 'L0c_StageTileOverlay' });
   readonly field: StageTileTerrain;
@@ -53,6 +92,9 @@ export class StageTileOverlay {
   private readonly landmarkSprites: Sprite[] = [];
   private readonly landmarkScratch: StageLandmark[] = []; // b1: dynamic visible landmark query
   private packTextures: Map<string, Texture> | null = null;
+  private visionMode: ColorBlindMode = 'off';
+  // Null caches a failed readback or a frame with no relevant colours.
+  private readonly remapped = new Map<Texture, Texture<BufferImageSource> | null>();
   private packLoading = false;
   private destroyed = false;
   private paintedTop = Number.NaN;
@@ -189,6 +231,32 @@ export class StageTileOverlay {
     return this.packTextures.get(spriteId) ?? null;
   };
 
+  setVision(mode: ColorBlindMode): void {
+    if (this.visionMode === mode) return;
+    this.detachAtlasTextures();
+    this.visionMode = mode;
+  }
+
+  private landmarkTexture(original: Texture): Texture {
+    if (this.visionMode === 'off' || this.visionMode === 'high_contrast') return original;
+    const cached = this.remapped.get(original);
+    if (cached !== undefined) return cached ?? original;
+    const pixels = landmarkPixels(original);
+    if (!pixels || !remapRgbaForVision(pixels, this.visionMode)) {
+      this.remapped.set(original, null);
+      return original;
+    }
+    convertLandmarkAlpha(pixels, true);
+    const source = new BufferImageSource({
+      resource: pixels, width: original.frame.width, height: original.frame.height,
+      format: 'rgba8unorm', alphaMode: 'premultiplied-alpha', scaleMode: 'nearest',
+      antialias: false, autoGenerateMipmaps: false,
+    });
+    const texture = new Texture({ source });
+    this.remapped.set(original, texture);
+    return texture;
+  }
+
   /** `scrollPx` must be the same whole-logical-px scroll the strip uses. */
   update(scrollPx: number, tick: number, atlas: SpriteAtlas | null): void {
     const top = scrollPx - this.field.originLogicalPx; // stage-local worldY at the bottom edge of the screen
@@ -210,7 +278,7 @@ export class StageTileOverlay {
       const art = resolveLandmarkTexture(l.id, atlas, this.ownPack, this.kit.def.landmarks?.spritePrefix);
       if (!art) continue;
       const sp = this.landmarkSprites[used++]!;
-      sp.texture = art.texture;
+      sp.texture = this.landmarkTexture(art.texture);
       sp.anchor.set(0, 0);
       sp.scale.set(art.scale, art.scale);
       sp.position.set(l.x * RENDER_SCALE, y * RENDER_SCALE);
@@ -227,14 +295,19 @@ export class StageTileOverlay {
       sp.texture = Texture.EMPTY;
       sp.visible = false;
     }
+    for (const texture of this.remapped.values()) texture?.destroy(true);
+    this.remapped.clear();
   }
 
   getGpuSources(): BufferImageSource[] {
-    return [this.seaSource];
+    const sources = [this.seaSource];
+    for (const texture of this.remapped.values()) if (texture) sources.push(texture.source);
+    return sources;
   }
 
   destroy(): void {
     this.destroyed = true;
+    this.detachAtlasTextures();
     this.container.destroy({ children: true });
     if (this.packTextures) for (const t of this.packTextures.values()) t.destroy(false);
     this.seaSource.destroy();

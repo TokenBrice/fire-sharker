@@ -182,6 +182,24 @@ describe('drawSpreadOverhauls', () => {
     expect(strokes()).toBe(0);
   });
 
+  it.each([[972, -2088], [0, 0]])('trails the Breach slug by 22 px for velocity (%i, %i)', (vx, vy) => {
+    const world = makeWorld(fam(0, 3));
+    pellet(world, fam(0, 3), 0, BREACH_SLUG_CLASS);
+    Object.assign(world.pools.playerShots.find(s => s.active)!, { vx, vy });
+    const rec = recorder();
+    drawSpreadOverhauls(frame(world, rec, 0));
+    expect(rec.lineEnds).toHaveLength(1);
+    const [x, y] = rec.lineEnds[0]!;
+    const dx = x / 2 - 100;
+    const dy = y / 2 - 150;
+    expect(Math.hypot(dx, dy)).toBeCloseTo(22);
+    if (vx === 0 && vy === 0) expect([dx, dy]).toEqual([0, 22]);
+    else {
+      expect(dx * vy - dy * vx).toBeCloseTo(0);
+      expect(dx * vx + dy * vy).toBeLessThan(0);
+    }
+  });
+
   it('the Breach slug draws a streak and two rings; banked pellets draw one hot ring per bounce', () => {
     const world = makeWorld(fam(0, 3) | fam(1, 2));
     pellet(world, fam(0, 3), 0, BREACH_SLUG_CLASS);

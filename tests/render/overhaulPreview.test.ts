@@ -471,6 +471,36 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
     }
   });
 
+  it('draws one Fire-Ring guide at rest and tightens it behind the eased velocity', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      const world = makeWorld('wpn_flamer', null);
+      const pilot = world.players[0];
+      for (const offset of [-64, 32]) {
+        Object.assign(world.pools.playerShots[allocPlayerShot(world)]!, {
+          weaponId: 'wpn_flamer', pilot: 0, shotBehavior: SHOT_BEHAVIOR.ORBIT,
+          x: pilot.x + offset * FX_SCALE, y: pilot.y, orbitRadiusFx: 48 * FX_SCALE,
+        });
+      }
+      const priv = renderer as unknown as Priv;
+      const speed = WEAPON_PLANES.wpn_flamer.moveSpeedFx;
+      for (const [vx, center, radius] of [[0, 90, 48], [speed * 0.9, 61, 37.2], [speed, 58, 36]] as const) {
+        pilot.overhaulRegs[2] = vx === 0 ? 0 : vx + 4_096 + 4_096 * 8_192;
+        const spy = spyAll(priv.fxGraphics);
+        priv.drawOverhaulPrimitives(world, 1);
+        const arcs = spy.calls('arc');
+        spy.restore();
+        expect(arcs).toHaveLength(12);
+        for (const [x, y, r] of arcs) {
+          expect([x, y]).toEqual([center * RS, 300 * RS]);
+          expect((r as number) / RS).toBeCloseTo(radius, 2);
+        }
+      }
+    } finally {
+      renderer.dispose();
+    }
+  });
+
   it('N1 fuse primaries draw a diamond + fuse spark; N3 orbiters draw a dashed ring track at their orbit radius', () => {
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {

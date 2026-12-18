@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { BufferImageSource, ImageSource, Rectangle, Sprite, Texture } from 'pixi.js';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,15 +25,17 @@ import {
 } from '@render/renderer';
 import { biomeForSector } from '@render/biomes';
 import { rgbToHsv } from '@render/palette';
-import { createHybridSpriteAtlas, sliceManifestSprites, type AtlasBakedInput, type SpriteManifestV1 } from '@render/sprites/atlas';
+import { createHybridSpriteAtlas, sliceManifestSprites, type AtlasBakedInput, type SpriteAtlas, type SpriteManifestV1 } from '@render/sprites/atlas';
 import { bakeCoreAtlasSprites } from '@render/sprites/proceduralBakery';
 import {
+  corePackDirs,
   peekV8StagePackBundle,
   resetV8PackCacheForTest,
   setV8PackLoaderForTest,
   setV8PackRetryDelayMsForTest,
   stagePackDirsForSector,
   type V8LoadedPack,
+  type V8LoadedPackBundle,
 } from '@render/sprites/v8Packs';
 import {
   loadStageTiles,
@@ -45,7 +48,8 @@ import {
   type StageTileSources,
   type StageTilesetJson,
 } from '@render/terrain/stageTiles/registry';
-import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
+import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
+import { StageTileField, type StageTileTerrain } from '@render/terrain/stageTiles/stageTileField';
 import { paintNeutralGroundRows } from '@render/terrain/terrainRibbon';
 import { FX_SCALE } from '@sim/constants';
 import { createWorldState } from '@sim/state/world';
@@ -251,6 +255,120 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
     } finally {
       renderer.dispose();
       warn.mockRestore();
+    }
+  });
+
+  it('caches remapped landmark frames from both sources and releases only owned GPU copies', () => {
+    const field = {
+      originLogicalPx: 0,
+      data: { landmarks: [], sectorId: 'sec_3_foundry_rail', palette32: new Uint32Array(1) },
+      kit: { def: {}, options: { animateSea: false } },
+      queryVisibleLandmarks(_min: number, _max: number, out: unknown[]) {
+        out[0] = { id: 'v8_landmark_test', x: 0, y: 100, w: 1, h: 1 };
+        return 1;
+      },
+    } as unknown as StageTileTerrain;
+    const overlay = new StageTileOverlay(field);
+    const rgba = [0x26, 0x96, 0x96, 255];
+    const page = new Uint8ClampedArray([0, 0, 0, 0, ...rgba]);
+    const frame = new Rectangle(1, 0, 1, 1);
+    const packed = new Texture({ source: new BufferImageSource({ resource: page, width: 2, height: 1 }), frame });
+    const atlas = { has: () => true, get: () => packed, entry: () => ({ pixelScale: 2 }) } as unknown as SpriteAtlas;
+    const image = new Image(2, 1);
+    const sheet = new ImageSource({ resource: image });
+    const own = new Texture({ source: sheet, frame });
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
+      drawImage, getImageData: () => ({ data: new Uint8ClampedArray(rgba) }),
+    })) as unknown as HTMLCanvasElement['getContext']);
+    const priv = overlay as unknown as { packTextures: Map<string, Texture>; landmarkSprites: Sprite[] };
+    priv.packTextures = new Map([['v8p_lm_test', own]]);
+    const draw = (source: SpriteAtlas | null) => {
+      overlay.update(0, 0, source);
+      return priv.landmarkSprites[0]!.texture;
+    };
+    try {
+      overlay.setVision('deuteranopia');
+      const mapped = draw(atlas);
+      expect(mapped).not.toBe(packed);
+      expect(mapped.source.scaleMode).toBe('nearest');
+      expect(draw(atlas)).toBe(mapped);
+      expect([...page.subarray(4)]).toEqual(rgba);
+      const fallback = draw(null);
+      expect(fallback).not.toBe(own);
+      expect(fallback.source.resource).toEqual(mapped.source.resource);
+      expect(draw(null)).toBe(fallback);
+      expect(drawImage).toHaveBeenCalledExactlyOnceWith(image, 1, 0, 1, 1, 0, 0, 1, 1);
+      const sources = overlay.getGpuSources().slice(1);
+      expect(sources).toHaveLength(2);
+      overlay.setVision('off');
+      expect(sources.every(source => source.destroyed)).toBe(true);
+      expect(draw(atlas)).toBe(packed);
+      expect(draw(null)).toBe(own);
+      overlay.setVision('protanopia');
+      const remapped = draw(atlas).source;
+      overlay.detachAtlasTextures();
+      expect(remapped.destroyed).toBe(true);
+      expect(packed.source.destroyed).toBe(false);
+    } finally {
+      overlay.destroy();
+      packed.destroy(true);
+      sheet.destroy();
+    }
+  });
+
+  it('keeps a mounted boss and its load status when a same-sector retry returns a strict subset', async () => {
+    const missing = 'classic_s3-landmarks';
+    let retry = false;
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async dir => dir === missing || (retry && dir === 'c3-boss') ? null : makeSyntheticPack(dir));
+    overrideKit('classic_s3', async () => CLASSIC_S3_SOURCES);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      await renderer.prepareSector('classic_s3');
+      const atlas = renderer.getHybridAtlas()!;
+      const boss = atlas.get('v8_failtest_c3-boss');
+      const priv = renderer as unknown as { v8StageBundle: V8LoadedPackBundle; executeSectorSwap(): void };
+      const bundle = priv.v8StageBundle;
+      const swap = vi.spyOn(priv, 'executeSectorSwap');
+      retry = true;
+      await renderer.prepareSector('classic_s3');
+      expect(swap).not.toHaveBeenCalled();
+      expect(priv.v8StageBundle).toBe(bundle);
+      expect(renderer.getHybridAtlas()!.get('v8_failtest_c3-boss')).toBe(boss);
+      expect(renderer.getLastSectorLoadError()?.failedPacks).toEqual([missing]);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('unites alternating core successes in canonical order and refreshes overlapping packs', async () => {
+    const dirs = corePackDirs();
+    let missing = dirs[0];
+    const newest = makeSyntheticPack(dirs[2]!);
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async dir => {
+      if (dir === missing) return null;
+      return dir === newest.dir && missing === dirs[1] ? newest : makeSyntheticPack(dir);
+    });
+    overrideKit('classic_s3', async () => CLASSIC_S3_SOURCES);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      const priv = renderer as unknown as { v8CoreLoadAttempted: boolean; v8CoreBundle: V8LoadedPackBundle };
+      priv.v8CoreLoadAttempted = true;
+      await renderer.prepareSector('classic_s3');
+      expect(renderer.getLastSectorLoadError()?.failedPacks).toEqual([missing]);
+      missing = dirs[1];
+      await renderer.prepareSector('classic_s3');
+      expect(renderer.getLastSectorLoadError()).toBeNull();
+      expect(priv.v8CoreBundle.dirs).toEqual(dirs);
+      expect(priv.v8CoreBundle.packs[2]).toBe(newest);
+      for (const [id, sprite] of newest.sprites) expect(priv.v8CoreBundle.sprites.get(id)).toBe(sprite);
+      for (const dir of dirs) expect(renderer.getHybridAtlas()!.has(`v8_failtest_${dir}`)).toBe(true);
+    } finally {
+      renderer.dispose();
     }
   });
 

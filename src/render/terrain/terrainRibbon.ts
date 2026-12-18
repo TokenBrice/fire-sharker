@@ -7,6 +7,7 @@
  */
 import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
+import type { ColorBlindMode } from '../filters';
 import type { BiomeThemeDef } from '../biomes';
 import { PLAYFIELD_H, V03_LIVING } from '../palette';
 import type { SpriteAtlas } from '../sprites/atlas';
@@ -350,6 +351,7 @@ export class TerrainRibbon {
   private readonly bridgeScratch: TerrainBridgeAnchor[] = [];
 
   /** v0.8 stage tile kits: surf/glint/landmark layer above the tile strip. */
+  private visionMode: ColorBlindMode = 'off';
   private pilotOverlay: StageTileOverlay | null = null;
 
   private destroyed = false;
@@ -409,11 +411,17 @@ export class TerrainRibbon {
     this.syncPilotOverlay();
   }
 
+  setVision(mode: ColorBlindMode): void {
+    this.visionMode = mode;
+    this.pilotOverlay?.setVision(mode);
+  }
+
   private syncPilotOverlay(): void {
     const field = isStageTileTerrain(this.field) ? this.field : null;
     if (this.pilotOverlay && this.pilotOverlay.field === field) return;
     this.pilotOverlay?.destroy();
     this.pilotOverlay = field ? new StageTileOverlay(field) : null;
+    this.pilotOverlay?.setVision(this.visionMode);
     if (this.pilotOverlay) this.terraceContainer.addChild(this.pilotOverlay.container);
   }
 

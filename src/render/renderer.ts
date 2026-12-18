@@ -61,6 +61,7 @@ import {
   type PilotStatsView,
 } from '@sim/state/pilotStats';
 import { enemyJammedAt, enemyMarkedByAt, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type PickupKind, type PlayerShotSlot } from '@sim/state/pools';
+import { setFireRingTrack } from './overhauls/flamer';
 import { drawJamSparks, drawMarkReticle, drawSlowedBulletUnderlay, drawWeaponOverhauls, type OverhaulRenderFrame } from './overhauls/index';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
@@ -126,6 +127,7 @@ import {
   corePackDirs,
   hasV8PackLoaderAvailable,
   loadV8CorePacks,
+  mergeCorePacks,
   missingPackDirs,
   peekV8StagePackBundle,
   resolveMergedV8Mapping,
@@ -2475,6 +2477,7 @@ export class PixiRenderer {
         biomeForSector(sectorId),
         this.getTerrainContainers(),
       );
+      ribbon.setVision(this.settings.colorBlindMode);
       this.terrainRibbon = ribbon;
       this.usesDefaultTerrainHook = true;
       this.setTerrainHook({
@@ -2664,8 +2667,8 @@ export class PixiRenderer {
     if (coreLoad) {
       pending.push(
         coreLoad.then((b) => {
-          if (b && (!loadedCoreBundle || b.dirs.length > loadedCoreBundle.dirs.length)) {
-            loadedCoreBundle = b;
+          if (b && b.dirs.some(dir => !loadedCoreBundle?.dirs.includes(dir))) {
+            loadedCoreBundle = mergeCorePacks(loadedCoreBundle, b);
             coreUpdated = true;
           }
         }),
@@ -2691,6 +2694,12 @@ export class PixiRenderer {
       if (coreUpdated && loadedCoreBundle) {
         this.v8CoreBundle = loadedCoreBundle;
       }
+      // A transient retry can lose previously loaded packs, even while recovering core art.
+      const mounted = this.v8MountedStageSectorId === sectorId ? this.v8MountedStageBundle : null;
+      const covered = mounted !== null && (!loadedPackBundle || loadedPackBundle.dirs.every(dir => mounted.dirs.includes(dir)));
+      if (covered && (!loadedPackBundle || loadedPackBundle.dirs.length < mounted.dirs.length)) {
+        loadedPackBundle = mounted;
+      }
       if (loadedPackBundle) {
         this.v8StageBundle = loadedPackBundle;
         this.v8StageSectorId = sectorId;
@@ -2702,16 +2711,7 @@ export class PixiRenderer {
       this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
       if (!this.runtimeMounted || !this.atlas) return;
       const tileReady = loadedTileData === null || isStageTileTerrain(this.terrainField);
-      // For the same sector, equal loaded directories imply equal missing directories,
-      // even when a failed retry returned a new partial bundle.
-      const mounted = this.v8MountedStageBundle;
-      const packsReady =
-        this.customBaked !== null ||
-        loadedPackBundle === null ||
-        (this.v8MountedStageSectorId === sectorId &&
-          mounted !== null &&
-          mounted.dirs.length === loadedPackBundle.dirs.length &&
-          loadedPackBundle.dirs.every((dir) => mounted.dirs.includes(dir)));
+      const packsReady = this.customBaked !== null || loadedPackBundle === null || covered;
       if (!coreUpdated && this.activeSectorId === sectorId && tileReady && packsReady) return;
       this.executeSectorSwap(
         sectorId,
@@ -3422,6 +3422,7 @@ export class PixiRenderer {
 
   private applyAccessibility(): void {
     this.a11y.apply(this.settings);
+    this.terrainRibbon?.setVision(this.settings.colorBlindMode);
     this.layers.L0_Terrain.tint = this.a11y.getTerrainDimTint();
     this.syncLayerFilters();
     if (this.app) {
@@ -7000,6 +7001,14 @@ export class PixiRenderer {
         // Shrike already draws its live blade track in overhauls/spread.ts.
         const owner = world.players[s.pilot];
         if (!owner) continue;
+        if (s.weaponId === 'wpn_flamer') {
+          const track = this.orbitTracks[s.pilot * 3 + s.pilot]!;
+          if (track.radius === 0 && isDrawnPilot(owner)) {
+            setFireRingTrack(track, owner, alpha);
+            track.weapon = s.weaponId;
+          }
+          continue;
+        }
         const target = s.orbitCenterPilot;
         const partner = world.players[s.pilot === 0 ? 1 : 0];
         const partnerAlive = partner.active && partner.status === 'Alive';
