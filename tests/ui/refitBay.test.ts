@@ -343,7 +343,7 @@ describe('Refit Bay steps, cards & reroll', () => {
   it('explains how to use Choke and previews the next action until the last pick or Capstone', () => {
     const { c } = mount(offerOf(overhaulStep('wpn_spread')), [pilotInput('wpn_spread', []), null]);
     const card = q(c, 'refit-card-p1-0')!;
-    expect(card.textContent).toMatch(/Focus narrows the fan.*Pellets stop at 120 px.*Release Focus for full reach/);
+    expect(card.textContent).toMatch(/Focus narrows the fan.*within 120 px.*Otherwise keep the full fan/);
     expect(card.querySelector('.fs-rb-next')!.textContent).toContain('Jam foes up close');
     expect(c.textContent).not.toMatch(/TUNE|FUSE|\+1 RK|FAMILY/);
     for (const families of Object.values(WEAPON_FAMILIES_BY_WEAPON)) {

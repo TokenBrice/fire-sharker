@@ -198,8 +198,8 @@ const CLASSIC_GATES = {
    * almost every run for the corrected bot. Lower this cap back to 0.95 once Classic difficulty is retuned or real-player
    * data shows the bot over-performs.
    */
-  // 0.984 = 59/60 (f1); post-pixelLab W3 (2026-12-18, D-085/P1–P7, Classic intentionally untouched per owner):
-  // 48-seed 238/240 (FS 48 / Lancer 48 / Shrike 48 / Wasp 46 / Torch 48), first 12 seeds 60/60 (100.0%).
+  // 0.984 = 59/60 (f1); post-pixelLab W3–W5 (2026-12-18, D-085/P1–P7; Classic schedule untouched, shared card & Wasp targeting changes apply):
+  // 48-seed 235/240 (FS 48 / Lancer 48 / Shrike 45 / Wasp 46 / Torch 48), first 12 seeds 60/60 (100.0%).
   averageMeanBand: { min: 0.75, max: 1.0 },
   /** Max − min plane clear rate (`average`, 12 seeds), c1 corrected bot 8 pp (+2 seeds). */
   averageSpreadMax: 0.25,

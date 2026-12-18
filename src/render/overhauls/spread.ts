@@ -7,9 +7,10 @@
 //                   so no stall ring).
 //   Wall-Bank     — a hot ring per bounce on banked pellets (+50% each).
 //   Blades        — the ring track at the live (speed-scaled) orbit radius, brighter with speed.
-//   Flak Puffs    — 24 px smoke puffs fading over their 90 ticks; Flak Curtain — the 2 s flak band with burst pips
+//   Flak Puffs    — 30 px smoke puffs fading over their 90 ticks; Flak Curtain — the 2 s flak band with burst pips
 //                   (planted where pellets cross 192 px; the pellets fly on and draw as plain pellets).
-// Register layout mirrors `src/sim/systems/weapons/spread.ts` (`SPREAD_REG`, pixel-packed `ticks << 18 | y << 9 | x`).
+// Register layout mirrors `src/sim/systems/weapons/spread.ts` (`SPREAD_REG`, pixel-packed `ticks << 18 | y << 9 | x`;
+// puffs 5–6 occupy regs 6–7 without Curtain, or reg 0 above bit 0 and reg 1 with Curtain).
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { enemyIntangible, type PlayerShotSlot } from '@sim/state/pools';
@@ -30,7 +31,7 @@ const BIT_CURTAIN = overhaulBit('wu_spread_flak_3');
 const REG_CLIMBING = 0;
 const REG_BLADE_RADIUS = 1;
 const REG_PUFF0 = 2;
-const PUFF_COUNT = 4;
+const PUFF_COUNT = 6;
 const REG_CURTAIN = 6;
 const REG_CURTAIN_X1 = 7;
 const PUFF_LIFE_TICKS = WEAPON_UPGRADES.wu_spread_flak_2.params.anchorTicks!;
@@ -154,8 +155,11 @@ function drawPilot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   }
 
   if ((mask & BIT_PUFFS) !== 0) {
+    const curtain = (mask & BIT_CURTAIN) !== 0;
     for (let i = 0; i < PUFF_COUNT; i++) {
-      const v = regs[REG_PUFF0 + i] ?? 0;
+      const slot = curtain && i >= 4 ? i - 4 : REG_PUFF0 + i;
+      const raw = regs[slot] ?? 0;
+      const v = slot === REG_CLIMBING ? raw >>> 1 : raw;
       if (v === 0) continue;
       const life = Math.min(1, (v >> 18) / PUFF_LIFE_TICKS);
       const x = ((v & 511) + 0.5) * scale;

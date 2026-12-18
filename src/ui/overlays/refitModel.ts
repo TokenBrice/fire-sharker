@@ -340,13 +340,13 @@ export function statDeltas(from: Readonly<PilotStatBlock>, to: Readonly<PilotSta
 // Pilot instructions for cards whose catalog text leads with a stat, a technical term or an
 // ambiguous trigger. The simulation catalog and the other surfaces that use it stay unchanged.
 const OVERHAUL_ACTIONS: Partial<Record<WeaponUpgradeId, string>> = {
-  wu_spread_buckshot_1: 'Focus narrows the fan (+80% up close). Pellets stop at 120 px. Release Focus for full reach.',
+  wu_spread_buckshot_1: 'Focus narrows the fan (+80% up close) when a foe is within 120 px. Otherwise keep the full fan.',
   wu_spread_buckshot_2: 'Land focused hits within 96 px to jam foes for 1.5 s and shove air 12 px. Boss jams are shorter.',
-  wu_spread_buckshot_3: 'Focus on a foe straight ahead within 96 px to fuse the fan into one ×3 armor-breaking slug.',
+  wu_spread_buckshot_3: 'Focus on a foe within 96 px for a ×3 piercing slug. Every 8th volley fires a 360 px ×2.5–4 shell.',
   wu_spread_slipstream_1: 'Strafe without Focus to tilt the fan 35°. Fly forward for +60% pellet speed and reach.',
-  wu_spread_slipstream_3: 'Fly faster to widen the orbit of 6 blades (22–64 px). They cut ordnance and hit air for ×2 at top speed.',
+  wu_spread_slipstream_3: 'Fly faster to widen 6 blades ahead (48–96 px). Cut ordnance; hit air and ground for ×1.5–3.',
   wu_spread_flak_1: 'Fire past ordnance. Pellets burst once within 24 px, cut it, hit nearby aircraft and fly on.',
-  wu_flame_lance_1: 'Focus to halve the cone width, reach 40% farther and pierce one more foe.',
+  wu_flame_lance_1: 'Focus halves the cone, adds 40% reach, +1 pierce and melts 25% stage armor up close.',
   wu_flame_lance_2: 'Hold Focus for +25% damage every 0.5 s, up to +100%. Release to cool at the same rate.',
   wu_flame_lance_3: 'Hold Focus to reach +200% damage and ignite foes. Burning kills burst into fireballs.',
   wu_flame_napalm_1: 'Sweep the ground to leave 28 px fires for 4 s. They jam ground units and turrets.',

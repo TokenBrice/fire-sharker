@@ -41,10 +41,14 @@ const CORE_GATES = {
    * 24-seed `average` measured: FS 20/24 (83%), Lancer 20/24 (83%), Torch 17/24 (71%), Shrike 14/24 (58%),
    * Wasp 6/24 (25%, `no_bomb_bay` over 10 sectors; 6/6 = 100% on `skilled`); 12-seed measured: 10 / 9 / 8 / 6 / 1.
    * `skilled` 6 seeds per plane: 30/30 (100% across all 5 planes), 0 boss timeouts across all 150 campaigns.
+   * post-pixelLab W5 (2026-12-18, D-085 Schedule B + P1–P7 + W5 Shrike floors/stage polish + Solar Flare 720t cap):
+   * 48-seed `average` measured: 185/240 (77.1%, 0 timeouts) — FS 43/48, Lancer 42/48, Shrike 31/48, Wasp 26/48,
+   * Torch 43/48; 12-seed measured: FS 10 / Lancer 11 / Shrike 8 / Wasp 9 / Torch 10 (48/60 = 80.0%, spread 25.0 pp).
+   * Floors = measured −3 seeds; mean floor = 70% (−10 pp); spread cap = 42% (measured +2 seeds = 41.7 pp).
    */
-  averageFloor: { wpn_flamer: 6, wpn_beam: 6, wpn_spread: 4, wpn_seeker: 1, wpn_flame: 5 } as Record<string, number>,
-  averageMeanMin: 0.5,
-  averageSpreadMax: 0.78,
+  averageFloor: { wpn_flamer: 7, wpn_beam: 8, wpn_spread: 5, wpn_seeker: 6, wpn_flame: 7 } as Record<string, number>,
+  averageMeanMin: 0.7,
+  averageSpreadMax: 0.42,
   /** `skilled` 6 seeds per plane, measured 6/6 (100%) on every plane across all 10 Core sectors. */
   skilledSeeds: 6,
   skilledFloor: 5,

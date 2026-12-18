@@ -510,7 +510,8 @@ const FOCUS_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
 export function focusedVolleyReaches(p: PlayerState, target: EnemySlot, registry: ContentRegistry): boolean {
   if (p.weaponId === 'wpn_spread') {
     // D-077: conditional Choke only activates within rangeFx (120 px) of a hull; past that, FOCUS emits the plain fan
-    // at half move speed, so only hold FOCUS where Choke actually engages (also pinned by humanBotFocus.test.ts).
+    // at half move speed, so only hold FOCUS where Choke actually engages (including rank0 === 3, avoiding a long-range
+    // Focus lock on slow builds; pinned by humanBotFocus.test.ts). Uses vertical `dy` as a fast approximation of the sim's Euclidean check.
     const rangeFx = registry.weaponUpgrades.wu_spread_buckshot_1?.params.rangeFx ?? 30_720;
     const dy = p.y >= target.y ? p.y - target.y : target.y - p.y;
     if (dy > rangeFx + target.radiusFx) return false;

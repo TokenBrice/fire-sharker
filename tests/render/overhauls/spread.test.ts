@@ -277,4 +277,27 @@ describe('drawSpreadOverhauls', () => {
     drawSpreadOverhauls(frame(world, old));
     expect(Math.max(...old.strokeAlphas)).toBeLessThan(Math.max(...fresh.strokeAlphas));
   });
+
+  it('draws puffs 5 and 6 from regs 6-7 without Curtain, and regs 0-1 (keeping climb bit) with Curtain', () => {
+    const p5 = (60 << 18) | (100 << 9) | 50;
+    const p6 = (60 << 18) | (160 << 9) | 180;
+    const withoutCurtain = makeWorld(fam(2, 2));
+    withoutCurtain.players[0].overhaulRegs[6] = p5;
+    withoutCurtain.players[0].overhaulRegs[7] = p6;
+    const recA = recorder();
+    drawSpreadOverhauls(frame(withoutCurtain, recA));
+    // Each puff emits two circles (fill + stroke).
+    expect(recA.circles.length).toBe(4);
+    expect(recA.circles[0]![0]).toBe((50 + 0.5) * 2);
+    expect(recA.circles[2]![0]).toBe((180 + 0.5) * 2);
+
+    const withCurtain = makeWorld(fam(2, 3));
+    withCurtain.players[0].overhaulRegs[0] = (p5 << 1) | 1;
+    withCurtain.players[0].overhaulRegs[1] = p6;
+    const recB = recorder();
+    drawSpreadOverhauls(frame(withCurtain, recB));
+    expect(recB.circles.length).toBe(4);
+    expect(recB.circles[0]![0]).toBe((50 + 0.5) * 2);
+    expect(recB.circles[2]![0]).toBe((180 + 0.5) * 2);
+  });
 });
