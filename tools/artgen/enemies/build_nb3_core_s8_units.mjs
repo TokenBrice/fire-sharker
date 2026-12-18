@@ -8,12 +8,12 @@
 // Usage:
 //   node tools/artgen/enemies/build_nb3_core_s8_units.mjs --ingest   # raw NB3 plates -> committed 1x sources + sheet
 //   node tools/artgen/enemies/build_nb3_core_s8_units.mjs            # deterministic offline rebuild from committed sources
-//   node tools/artgen/enemies/build_nb3_core_s8_units.mjs --check    # verify committed sheet + manifest byte-for-byte
+//   node tools/artgen/enemies/build_nb3_core_s8_units.mjs --check    # verify committed sheet pixels and manifest
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import {
   buildPaletteEntries,
   countOrphanPixels,
@@ -1105,15 +1105,8 @@ function buildPack({ checkOnly = false } = {}) {
   const mappingPath = join(PACK_DIR, 'MAPPING.md');
 
   if (checkOnly) {
-    const curPng = readFileSync(sheetPath);
-    const curManifest = readFileSync(manifestPath, 'utf8');
-    if (Buffer.compare(curPng, Buffer.from(png)) !== 0) {
-      throw new Error(`core-s8-units/sheet.png drifted from deterministic rebuild (expected sha ${sha})`);
-    }
-    if (curManifest !== manifestJson) {
-      throw new Error('core-s8-units/manifest.json drifted from deterministic rebuild');
-    }
-    console.log(`[check] core-s8-units IDENTICAL (${sprites.length} sprites, ${sheetImg.width}x${sheetImg.height}, sha256=${sha})`);
+    checkSpriteSheet('core-s8-units', readFileSync(sheetPath), png, readFileSync(manifestPath, 'utf8'), manifestJson);
+    console.log(`[check] core-s8-units IDENTICAL (${sprites.length} sprites, ${sheetImg.width}x${sheetImg.height}, rebuilt sha256=${sha})`);
     return;
   }
 

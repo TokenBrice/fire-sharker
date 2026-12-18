@@ -24,7 +24,7 @@
 //                (+ Track L 3D-to-1x NB3-textured meshes), snaps/cleans/palette-locks to committed 1x PNGs
 //                under `assets/sprites/core-s9-units/sources/nb3_<id>.png`, packs `sheet.png` + `manifest.json`.
 //   (default)  : 100% OFFLINE deterministic rebuild from committed `sources/nb3_<id>.png` -> `sheet.png` + `manifest.json`.
-//   --check    : Verifies committed `sources/`, `sheet.png`, and `manifest.json` are byte-identical & pass all art-bible gates.
+//   --check    : Verifies sheet pixels and manifest against committed sources and checks all art-bible gates.
 //
 // Usage:
 //   node tools/artgen/enemies/build_nb3_core_s9_units.mjs --from-raw
@@ -35,7 +35,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest } from '../../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest } from '../../gfx/png.mjs';
 import { buildPaletteEntries, hexToRgb, loadPaletteFile, rgbToHex, rgbToOklab } from '../clean.mjs';
 import {
   auditAsset,
@@ -1220,12 +1220,11 @@ function main() {
   const manPath = join(PACK_DIR, 'manifest.json');
 
   if (args.includes('--check')) {
-    const samePng = existsSync(sheetPath) && Buffer.compare(readFileSync(sheetPath), png) === 0;
-    const sameMan = existsSync(manPath) && Buffer.compare(readFileSync(manPath), manifestBytes) === 0;
-    console.log(`${samePng ? 'identical' : 'DIFFERS  '} assets/sprites/${PACK_ID}/sheet.png`);
-    console.log(`${sameMan ? 'identical' : 'DIFFERS  '} assets/sprites/${PACK_ID}/manifest.json`);
+    checkSpriteSheet(PACK_ID, readFileSync(sheetPath), png, readFileSync(manPath, 'utf8'), manifestBytes);
+    console.log(`identical assets/sprites/${PACK_ID}/sheet.png`);
+    console.log(`identical assets/sprites/${PACK_ID}/manifest.json`);
     console.log('[audit]', JSON.stringify(summary));
-    process.exit(samePng && sameMan ? 0 : 1);
+    process.exit(0);
   }
 
   mkdirSync(PACK_DIR, { recursive: true });

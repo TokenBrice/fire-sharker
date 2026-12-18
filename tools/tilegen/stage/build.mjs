@@ -2,10 +2,11 @@
 // Stage tileset + visual map build (plan §5.3). Deterministic; see tools/tilegen/README.md.
 //   node tools/tilegen/stage/build.mjs <stage> [--check] [--preview <dir>] [--frame <n>] [--weave A|B|C]
 // Writes assets/tiles/<stage>/tileset.{png,json} and assets/maps/<stage>.json from configs/<stage>.mjs.
-// --check regenerates in memory and exits non-zero unless every output is byte-identical to the committed file.
+// --check regenerates in memory and exits non-zero unless PNG pixels and JSON bytes match the committed files.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pngPixelsEqual } from '../../gfx/png.mjs';
 import { assembleStage } from './assemble.mjs';
 import { assembleCoreStage, installTsHooks } from './core.mjs'; // b1: Core analytic-field stage front end
 
@@ -31,7 +32,8 @@ if (args.includes('--check')) {
   let bad = 0;
   for (const [rel, bytes] of Object.entries(files)) {
     const p = join(ROOT, rel);
-    const same = existsSync(p) && Buffer.compare(readFileSync(p), bytes) === 0;
+    const disk = existsSync(p) ? readFileSync(p) : null;
+    const same = disk && (rel.endsWith('.png') ? pngPixelsEqual(disk, bytes).equal : disk.equals(bytes));
     console.log(`${same ? 'identical' : 'DIFFERS  '} ${rel}`);
     if (!same) bad++;
   }

@@ -3,6 +3,8 @@
 import { deflateSync, inflateSync, crc32 } from 'node:zlib';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const CHANNELS = { 0: 1, 2: 3, 4: 2, 6: 4 };
@@ -42,6 +44,49 @@ export function decodePng(buf) {
     else { data[d] = data[d + 1] = data[d + 2] = px[s]; data[d + 3] = bpp === 2 ? px[s + 1] : 255; }
   }
   return { width, height, data };
+}
+
+/** Different zlib versions can encode the same RGBA pixels differently. */
+export function pngPixelsEqual(bufA, bufB) {
+  if (Buffer.compare(bufA, bufB) === 0) return { equal: true };
+  try {
+    const a = decodePng(bufA), b = decodePng(bufB);
+    if (a.width !== b.width || a.height !== b.height) {
+      return {
+        equal: false, reason: `dimensions differ (${a.width}x${a.height} vs ${b.width}x${b.height})`,
+        widthA: a.width, heightA: a.height, widthB: b.width, heightB: b.height,
+      };
+    }
+    let diffBytes = 0;
+    for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) diffBytes++;
+    return diffBytes ? { equal: false, reason: `${diffBytes} RGBA bytes differ`, diffBytes } : { equal: true };
+  } catch (err) {
+    return { equal: false, reason: err.message };
+  }
+}
+
+/** Check the committed file's digest, then ignore only its value (not a missing field). */
+export function manifestMatchesWithoutImageSha(diskJsonStr, rebuiltJsonStr, diskPngBuf) {
+  try {
+    const disk = JSON.parse(diskJsonStr);
+    const rebuilt = JSON.parse(rebuiltJsonStr);
+    if (Object.hasOwn(disk, 'imageSha256')) {
+      if (disk.imageSha256 !== createHash('sha256').update(diskPngBuf).digest('hex')) {
+        return { equal: false, reason: 'imageSha256 does not match the committed PNG' };
+      }
+      if (Object.hasOwn(rebuilt, 'imageSha256')) rebuilt.imageSha256 = disk.imageSha256;
+    }
+    return isDeepStrictEqual(disk, rebuilt) ? { equal: true } : { equal: false, reason: 'manifest fields differ' };
+  } catch (err) {
+    return { equal: false, reason: err.message };
+  }
+}
+
+export function checkSpriteSheet(pack, diskPng, rebuiltPng, diskManifest, rebuiltManifest) {
+  const pixels = pngPixelsEqual(diskPng, rebuiltPng);
+  if (!pixels.equal) throw new Error(`${pack}/sheet.png: ${pixels.reason}`);
+  const manifest = manifestMatchesWithoutImageSha(diskManifest, rebuiltManifest, diskPng);
+  if (!manifest.equal) throw new Error(`${pack}/manifest.json: ${manifest.reason}`);
 }
 
 function chunk(type, body) {

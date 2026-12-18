@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, readPng } from '../../gfx/png.mjs';
+import { checkSpriteSheet, decodePng, encodePng, readPng } from '../../gfx/png.mjs';
 import { rgbToHex } from '../clean.mjs';
 import { auditAsset, REPO_ROOT } from '../nb3.mjs';
 
@@ -221,16 +221,11 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   const nextSha = sha256(nextSheetBuf);
 
   if (checkOnly) {
-    const curSha = sha256(origSheetBuf);
-    if (curSha !== nextSha) {
-      throw new Error(`${packName}: sheet.png does not match deterministic NB3 rebuild (${curSha} vs ${nextSha})`);
-    }
-    if (manifest.imageSha256 !== nextSha) {
-      throw new Error(`${packName}: manifest.json imageSha256 mismatch (${manifest.imageSha256} vs ${nextSha})`);
-    }
+    const nextManifest = JSON.stringify({ ...manifest, imageSha256: nextSha });
+    checkSpriteSheet(packName, origSheetBuf, nextSheetBuf, manifestRaw, nextManifest);
     return {
       packName,
-      sha256: nextSha,
+      sha256: manifest.imageSha256,
       manifestSha256: sha256(Buffer.from(manifestRaw, 'utf8')),
       machineColors: reportedMachineColors,
       applied,
