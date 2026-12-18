@@ -91,11 +91,11 @@ export function define({ P, root }) {
     return S[tone];
   }
 
-  function turbines(x, y, dx, phaseShift = 0) {
+  function turbines(x, y, dx, phaseShift = 0, maxRadius = 17) {
     // Three inset compressor fans in a split crimson nacelle with gold hoops.
     const slot = mod(y + phaseShift, 192);
     if (slot < 28 || slot > 160) return null;
-    const radius = Math.min(17, 4 + Math.floor(Math.min(slot - 28, 160 - slot) / 2));
+    const radius = Math.min(maxRadius, 4 + Math.floor(Math.min(slot - 28, 160 - slot) / 2));
     const u = Math.abs(dx);
     if (u > radius) return null;
     if (u > radius - 3) return [H[12], H[10], K][u - radius + 2];
@@ -198,13 +198,13 @@ export function define({ P, root }) {
 
     // Starboard side (x > 135): staggered twin turbine nacelle deck + maintenance gangways
     if (x >= 166) {
-      const cowlingOuter = turbines(x, y, x - 210, 0);
-      if (cowlingOuter !== null) return cowlingOuter;
-      const cowlingInner = turbines(x, y, x - 178, 96);
-      if (cowlingInner !== null) return cowlingInner;
+      // Each 33 px cowling stays in its own lane (166..198, 201..233).
+      // Stagger within the bay so the transverse joint never cuts through a fan.
+      const cowling = x < 200 ? turbines(x, y, x - 182, 12, 16) : turbines(x, y, x - 217, -20, 16);
+      if (cowling !== null) return cowling;
       // Armored deck ribs & gilded cooling louvers between staggered nacelles
       if (y % 24 < 5) return [K, H[1], H[4], G[4], H[2]][y % 24];
-      if (x >= 190 && x <= 198 && y % 12 < 6) return G[9];
+      if (x >= 196 && x <= 203 && y % 12 < 6) return G[9];
       return steel.sampleAt(x, y);
     }
 
@@ -391,7 +391,7 @@ export function define({ P, root }) {
     { id: 'sunrise', rows: SKY_ROWS, loop: true, sample: openSky, landmarks: null },
     { id: 'prow', rows: S10_PROW_LENGTH / 16 + 1, sample: sampler(2), southSeam: openSky, northSeam: flight, landmarks: null },
     body('flight_line', ['catapult_tower', 'crimson_banner_bay', 'thruster_cowling', 'solar_vane', 'launch_deflector']),
-    body('aft_catapult_bay', ['launch_deflector', 'thruster_cowling', 'aegis_pylon', 'catapult_tower', 'reactor_skylight'], 74, 202),
+    body('aft_catapult_bay', ['launch_deflector', 'thruster_cowling', 'aegis_pylon', 'catapult_tower', 'reactor_skylight'], 74, 135),
     {
       id: 'golden_bridge', rows: 48, loop: true, sample: flight,
       landmarks: {

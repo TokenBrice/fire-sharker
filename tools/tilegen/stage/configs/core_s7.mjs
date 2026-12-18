@@ -434,7 +434,12 @@ export function define({ P, root }) {
       // basalt_lava_shore Wang set has lower=SHORE (0), upper=BASALT (1) -> invert mask!
       return wangTables.basalt_lava_shore[mask ^ 15][p];
     }
-    if (other === MAT_ASH) return wangTables.basalt_ash_field[mask][p];
+    if (other === MAT_ASH) {
+      // B[6] is the Wang set's flat ash fill. Continue the interior texture through
+      // that mask in world space, keeping the hand-painted rocky rim intact.
+      const code = wangTables.basalt_ash_field[mask][p];
+      return code === B[6] ? sample64(ash0, x, y) : code;
+    }
     if (other === MAT_SCORIA) return wangTables.basalt_scoria_ridge[mask][p];
     return wangTables.basalt_obsidian[mask][p];
   }

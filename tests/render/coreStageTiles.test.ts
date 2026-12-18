@@ -412,9 +412,9 @@ const S1_PREFIX = 'v8p_lm_cs1_';
 
 // Core 10-sector quality overhaul: re-pinned Core S1 after runway hash fix, touchdown streaks, stone-wall/outcrop gate & Quonset bay
 const S1_PINNED_HASHES = { // pixellab-w1a
-  tilesetPng: '1b823bd77242b47ca34d41ec3ba98fc47c23f937a51b5b6a55cafd51855bf695',
-  tilesetJson: 'b4569a2720cc659cc340c25177ea92155b0b65f3fdc4d1798fb50742601ca23f',
-  mapJson: '10201bebeaa513b1c7d7cf0f1b8884ca0c82edfe4e5daa8af048784024153b7e',
+  tilesetPng: '0140a5167ca3c2f373ba8ba3f21fed191273ed68c0f269282a88c95a3d48a1c5',
+  tilesetJson: 'f7b45d19f4216d047f72b68a93d3fb631a4541094e2d1e65c1ed94a9b7d0b130',
+  mapJson: 'e28b023cf22c3314f6bfc2d145f37afd6abd39f03caff927189d4414f0e951ed',
   lmPng: '3329b0ac6675fec01ef30cfe145a9b98feac1933c1b47911c9da2c9060e55a33',
   lmManifest: '25fc78dee267048bd1b27d529e866f204d7af4aad421350c4fc8d799fc9cfde1',
 };
@@ -2019,9 +2019,9 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sea', 'basalt', 'steel'] as const,
     makeField: () => new Sector7VolcanoField('sec_7_volcanic_caldera'),
     hashes: { // pixellab-w1d
-      tilesetPng: '8c7255b86d7065bc4ba4215c68d24396df844f1aa270701aafb84309ffffef5f',
-      tilesetJson: '91db53418bedb5a87fd0c195aa97412c0e7f5c68dd7fd390f9edbe821347cadc',
-      mapJson: '80ccda2fa3e067a3ce056ffee7f6f4fe07d7514be1b820112f88009ba220095a',
+      tilesetPng: 'fdb5a06a85ba95ad60f89addee73d4f4a7dbb018feb6c79a561bed9f77720935',
+      tilesetJson: '471f442a48a732d4f12f5f90423da617169444d5282f83b763653dbc40f9acad',
+      mapJson: '1a9b175d6d105be85d2c33c0c63959496f80e52a7b4fc77007e665f340c0b7a6',
       lmPng: 'de922693caa4f4766c64c0b456dbfb8271a2836a7a0dec27f03d75b4197153bf',
       lmManifest: '75106b652d263aac177547570f5e38f963bfc911eb16595fe20e9eba0dc352a2',
     },
@@ -2064,9 +2064,9 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sky', 'hull', 'brass'] as const,
     makeField: () => new Sector10ApexField('sec_10_apex_overlord'),
     hashes: {
-      tilesetPng: '4a01b606925e9e464d8533292b3517202ee01bbeb0b92477c36431482248b874',
-      tilesetJson: '41fca07857ea30ed846858ef5fe9ac98cd4cf364f4bc786f8ac8f9d68c522687',
-      mapJson: '1fdbad1bc31a5795af13b4fb9e06197dd13ad4d766dcc456d7c29b04b1a70759',
+      tilesetPng: '349edaeda751edd3adbf7c3c5136327ed1247d7a18b9854a1c02307a8b360e9c',
+      tilesetJson: '5952270d1a85fe3b15b60e73528293185f7e48c09365bdfb89f6663f0b0d6386',
+      mapJson: '795004f079b29c92cf8d1018fa38d1d176d3588c8d7a5f6a697075c848660be7',
       lmPng: '088705d8a00f1d91e36cd1124cc42a541a02de8b8b85f34bff322ed0de8917f2',
       lmManifest: 'd25f2ea33cb6a1c1ba000df7af6c8687858e5d109e520e5f9806c53f8eb21f9b',
     },
