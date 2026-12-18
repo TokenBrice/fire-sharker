@@ -8,26 +8,42 @@ import { isDeepStrictEqual } from 'node:util';
 
 const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const CHANNELS = { 0: 1, 2: 3, 4: 2, 6: 4 };
+const STRICT_ALLOWED_CHUNKS = new Set(['IHDR', 'IDAT', 'IEND']);
 
-export function decodePng(buf) {
-  if (!buf.subarray(0, 8).equals(SIG)) throw new Error('not a PNG');
-  let off = 8, width = 0, height = 0, ctype = 0;
+export function decodePng(buf, opts = {}) {
+  const strict = Boolean(opts.strict);
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(SIG)) throw new Error('not a PNG');
+  let off = 8, width = 0, height = 0, ctype = 0, sawIhdr = false, sawIend = false;
   const idat = [];
   while (off < buf.length) {
+    if (off + 12 > buf.length) throw new Error('truncated PNG chunk header');
     const len = buf.readUInt32BE(off), type = buf.toString('latin1', off + 4, off + 8);
+    if (off + 12 + len > buf.length) throw new Error(`truncated PNG chunk ${type}`);
     const body = buf.subarray(off + 8, off + 8 + len);
+    if (strict) {
+      const expectedCrc = buf.readUInt32BE(off + 8 + len);
+      const actualCrc = crc32(buf.subarray(off + 4, off + 8 + len)) >>> 0;
+      if (actualCrc !== expectedCrc) throw new Error(`PNG CRC mismatch in ${type}`);
+      if (!STRICT_ALLOWED_CHUNKS.has(type)) throw new Error(`unexpected PNG ancillary/extra chunk ${type}`);
+    }
     if (type === 'IHDR') {
+      if (len !== 13) throw new Error('invalid IHDR length');
       width = body.readUInt32BE(0); height = body.readUInt32BE(4); ctype = body[9];
       if (body[8] !== 8 || body[12] !== 0 || !(ctype in CHANNELS)) throw new Error('unsupported PNG (need 8-bit, non-interlaced, gray/RGB/RGBA)');
+      sawIhdr = true;
     } else if (type === 'IDAT') idat.push(body);
-    else if (type === 'IEND') break;
+    else if (type === 'IEND') { sawIend = true; off += 12 + len; break; }
     off += 12 + len;
   }
+  if (!sawIhdr || !sawIend) throw new Error('incomplete PNG (missing IHDR or IEND)');
+  if (strict && off !== buf.length) throw new Error('trailing bytes after IEND');
   const bpp = CHANNELS[ctype], stride = width * bpp;
   const raw = inflateSync(Buffer.concat(idat));
+  if (raw.length !== (stride + 1) * height) throw new Error(`invalid PNG scanline length (${raw.length} !== ${(stride + 1) * height})`);
   const px = new Uint8Array(stride * height);
   for (let y = 0; y < height; y++) {
     const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
+    if (f > 4) throw new Error(`invalid PNG filter byte ${f} at row ${y}`);
     for (let i = 0; i < stride; i++) {
       const a = i >= bpp ? px[dst + i - bpp] : 0, b = y ? px[dst - stride + i] : 0, c = y && i >= bpp ? px[dst - stride + i - bpp] : 0;
       let p = 0;
@@ -50,7 +66,7 @@ export function decodePng(buf) {
 export function pngPixelsEqual(bufA, bufB) {
   if (Buffer.compare(bufA, bufB) === 0) return { equal: true };
   try {
-    const a = decodePng(bufA), b = decodePng(bufB);
+    const a = decodePng(bufA, { strict: true }), b = decodePng(bufB, { strict: true });
     if (a.width !== b.width || a.height !== b.height) {
       return {
         equal: false, reason: `dimensions differ (${a.width}x${a.height} vs ${b.width}x${b.height})`,

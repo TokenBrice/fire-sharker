@@ -399,7 +399,16 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   for (let i = 0; i < 2; i++) {
     const h = V8_S4_HULLS[i]!;
     const [ox, oy] = hullOffsets[i]!;
-    if (i === 0 && hammerSubmerged) continue;
+    if (i === 0 && hammerSubmerged) {
+      // Draw Hammer's dorsal fin and bow spray on 'under' before Harpoon's hull so a weaving Harpoon stays above it.
+      const fx = h0x - 48 + Math.round(Math.sin(t * 0.21) * 3);
+      const fy = h0y + V8_S4_FIN_Y + ((tick >> 3) & 1);
+      // The hull plate is anchored 48 px right of its centre. Centre its half-size shadow on the fin.
+      pushSprite(out, 'v8b_s4_hull_l', fx + 24, fy, 'shadow', 0.62, false, 0xffffff, { scaleX: 0.5, scaleY: 0.44 });
+      pushSprite(out, 'v8b_s4_fin', fx, fy, 'under');
+      pushSprite(out, `v8b_s4_spray_${(tick >> 1) & 3}`, fx, fy - 2, 'under', 0.96, false, 0xf6e6cc);
+      continue;
+    }
     if (alive[i]) {
       const shudderY = i === 0 && hammerWarning ? ((tick & 2) ? 2 : -1) : 0;
       const hullAlpha = i === 0 && hammerWarning ? 0.74 : 1;
@@ -438,15 +447,6 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Hammer submerge / warning sand-vortex plumes at Hammer's live burrow coordinates
   if (hammerWarning || hammerSubmerged) {
     emitHammerSandVortex(out, h0x - 48, h0y, t, tick, hammerWarning);
-  }
-  if (hammerSubmerged) {
-    // only the Hammer's dorsal fin breaks the sand, weaving in the vortex with a bow wave of sand at its base
-    const fx = h0x - 48 + Math.round(Math.sin(t * 0.21) * 3);
-    const fy = h0y + V8_S4_FIN_Y + ((tick >> 3) & 1);
-    // The hull plate is anchored 48 px right of its centre. Centre its half-size shadow on the fin.
-    pushSprite(out, 'v8b_s4_hull_l', fx + 24, fy, 'shadow', 0.62, false, 0xffffff, { scaleX: 0.5, scaleY: 0.44 });
-    pushSprite(out, 'v8b_s4_fin', fx, fy, 'top');
-    pushSprite(out, `v8b_s4_spray_${(tick >> 1) & 3}`, fx, fy - 2, 'top', 0.96, false, 0xf6e6cc);
   }
 
   // ── Harpoon independent flanking dune wake & warm amber harpoon-tether glows

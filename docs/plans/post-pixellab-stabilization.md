@@ -31,10 +31,10 @@
 - `BossOverlayState.hullPresence?: number` — `0=live, 1=hidden, 2=warning, 3=submerged` (mirrors `resolveBossHullPresence`).
 
 ### 3.2 `V8HazardZoneRead` (W1B, read-only caller in `renderer.ts`)
-- Add `readonly pilot?: number;` and `readonly damageSub?: number;` to `V8HazardZoneRead` in `src/render/hazardCues.ts`. Treat stage columns/jets with `(h.pilot !== undefined && h.pilot >= 0) || h.damageSub === 0` (explicitly matching friendly slag valves & storm buoys) as friendly (`D-090`).
+- Add `readonly pilot?: number;` and `readonly damageSub?: number;` to `V8HazardZoneRead` in `src/render/hazardCues.ts`. Positive contact `damageSub` takes precedence (matching combat: lethal only when `damageSub > 0`); when `damageSub === 0` (or `damageSub` is absent and `pilot >= 0`), treat slag-valve jets & storm-buoy columns as friendly (`D-090`).
 
 ### 3.3 `BossHudSnapshot` (W1F)
-- Add `readonly presence: 0 | 1 | 2 | 3;` and `readonly presenceLabel: 'SUBMERGED' | 'UNDERPASS' | null;` to `BossHudSnapshot` in `src/app/hudStore.ts` (derived in `gameController.ts` from live core/part `bossPresence`, `UNDERPASS` for `spec.layer === 'air'` / `boss_s6_otakebi`, `SUBMERGED` for ground/sea bosses).
+- Add optional `readonly presence?: 0 | 1 | 2 | 3;` and `readonly presenceLabel?: 'SUBMERGED' | 'UNDERPASS' | null;` to `BossHudSnapshot` in `src/app/hudStore.ts` (always populated at runtime by `gameController.ts` via `resolveBossHullPresence`, optional for existing test fixture literals; `UNDERPASS` for airborne bosses, `SUBMERGED` for ground/sea bosses).
 
 ### 3.4 Decoded RGBA PNG `--check` helper (W1D)
 - Export a helper in `tools/gfx/png.mjs` that verifies identical `(width, height)` and identical inflated RGBA8 bytes. In `--check` mode, manifest verification confirms `diskManifest.imageSha256 === sha256(diskPng)` (so committed manifest still matches committed PNG) and compares all other manifest fields against the rebuilt manifest.
@@ -83,4 +83,5 @@ All concurrent implementation lanes run in isolated git worktrees (`isolation: "
 
 | Wave | Integration SHA | Notes / Conflicts |
 |---|---|---|
-| W0 | *(pending)* | Plan & decision ledger `D-085`–`D-091` |
+| W0 | `f392d4f8` | Plan & decision ledger `D-085`–`D-091` (reconciled `D-035`/`D-054`). |
+| W1 | `536d1c41` | Merged W1A/B/C/D/E/F (zero conflicts). `verify:fast` + 147 render/boss tests + 361 W1 Part 1 tests (incl. 12 former PNG `--check` failures) + 16 captures passed. Opus X-High approved (0 blockers, 0 majors, 8 minors). Remaining `core_s7.mjs` `MAT_SCORIA` seam queued into W4C. |

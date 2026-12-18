@@ -6986,12 +6986,13 @@ export class PixiRenderer {
       } else if (isOrbiter(s) && s.weaponId !== 'wpn_spread') {
         // Shrike already draws its live blade track in overhauls/spread.ts.
         const owner = world.players[s.pilot];
-        if (!owner || !isDrawnPilot(owner)) continue;
+        if (!owner) continue;
         const target = s.orbitCenterPilot;
         const partner = world.players[s.pilot === 0 ? 1 : 0];
         const partnerAlive = partner.active && partner.status === 'Alive';
         const midpoint = target === 2 && partnerAlive && owner.status === 'Alive';
         const center = midpoint ? 2 : partnerAlive && target === partner.pilot ? target : s.pilot;
+        if (center === 2 ? !isDrawnPilot(owner) || !isDrawnPilot(partner) : !isDrawnPilot(world.players[center]!)) continue;
         const track = this.orbitTracks[s.pilot * 3 + center]!;
         const p = center === 2 ? owner : world.players[center]!;
         let x = p.prevX + (p.x - p.prevX) * alpha;
