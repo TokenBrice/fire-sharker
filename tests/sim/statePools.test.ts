@@ -959,7 +959,7 @@ describe('replay codec (V4)', () => {
     }
   });
 
-  it('round-trips a live 5-command tick-0 co-op Drop-In Refit Bay (Overhaul → reroll → Crate) through JSON + FSHK and rejects invalid commands', () => {
+  it('round-trips a live 7-command tick-0 co-op Drop-In Refit Bay (Overhaul ×2 → reroll → Crate) through JSON + FSHK and rejects invalid commands', () => {
     const dropInSpec: LaunchRunSpecV4 = {
       ...LAUNCH_SPEC,
       runKind: 'drop_in',
@@ -975,8 +975,8 @@ describe('replay codec (V4)', () => {
       expect(openSectorRefitOffer(w, CONTENT_REGISTRY, 4)).toBe(true);
       expect(w.phase).toBe('RefitOffer');
       expect(w.refitOffer.pilots.map((st) => st.slotQueue)).toEqual([
-        ['overhaul', 'crate_module'],
-        ['overhaul', 'crate_module'],
+        ['overhaul', 'overhaul', 'crate_module'],
+        ['overhaul', 'overhaul', 'crate_module'],
       ]);
       // Only the active step holds cards: the Crate Module step is populated once the Overhaul pick advances.
       expect(w.refitOffer.pilots.map((st) => st.overhaulOptions.length)).toEqual([3, 3]);
@@ -993,6 +993,8 @@ describe('replay codec (V4)', () => {
     const tickZeroDrafts: readonly DraftCommand[] = [
       { atTick: 0, pilot: 0, action: 'pick_0' },
       { atTick: 0, pilot: 1, action: 'pick_0' },
+      { atTick: 0, pilot: 0, action: 'pick_0' },
+      { atTick: 0, pilot: 1, action: 'pick_0' },
       { atTick: 0, pilot: 0, action: 'reroll' },
       { atTick: 0, pilot: 0, action: 'pick_1' },
       { atTick: 0, pilot: 1, action: 'pick_2' },
@@ -1000,14 +1002,14 @@ describe('replay codec (V4)', () => {
     for (const [i, cmd] of tickZeroDrafts.entries()) {
       expect(applyDropInCmd(liveWorld, cmd), `cmd ${cmd.pilot}:${cmd.action}`).toBe(true);
       dropInRec.recordDraftCommand(cmd);
-      if (i === 1) {
+      if (i === 3) {
         // Both pilots advanced to their Crate Module step: 3 cards each (Threat 0) from the per-pilot sub-stream.
-        expect(liveWorld.refitOffer.pilots.map((st) => st.slotIndex)).toEqual([1, 1]);
+        expect(liveWorld.refitOffer.pilots.map((st) => st.slotIndex)).toEqual([2, 2]);
         expect(liveWorld.refitOffer.pilots.map((st) => st.moduleOptions.length)).toEqual([3, 3]);
         expect(liveWorld.players[0].upgradeMask).not.toBe(0);
         expect(liveWorld.players[1].upgradeMask).not.toBe(0);
       }
-      if (i === 2) {
+      if (i === 4) {
         // The reroll regenerates only P0's cards and consumes the single launch reroll.
         expect(liveWorld.players[0].moduleRerollsRemaining).toBe(0);
         expect(liveWorld.refitOffer.pilots.map((st) => st.moduleRerollCount)).toEqual([1, 0]);
@@ -1045,7 +1047,7 @@ describe('replay codec (V4)', () => {
       // Rejected command (a second P0 reroll after the single launch reroll is spent) MUST fail immediately!
       const badReroll: ReplayFileV4 = {
         ...decoded,
-        draftCommands: [...tickZeroDrafts.slice(0, 3), { atTick: 0, pilot: 0, action: 'reroll' }, ...tickZeroDrafts.slice(3)],
+        draftCommands: [...tickZeroDrafts.slice(0, 5), { atTick: 0, pilot: 0, action: 'reroll' }, ...tickZeroDrafts.slice(5)],
       };
       const rejectedReroll = verifyReplay(badReroll, step, openDropInBay, applyDropInCmd);
       expect(rejectedReroll.ok).toBe(false);
@@ -1088,12 +1090,14 @@ describe('replay codec (V4)', () => {
     const t5Spec: LaunchRunSpecV4 = { ...dropInSpec, threatRank: 5 };
     const t5World = openDropInBay(emptyReplay(t5Spec));
     expect(applyDropInCmd(t5World, { atTick: 0, pilot: 0, action: 'pick_0' })).toBe(true);
+    expect(applyDropInCmd(t5World, { atTick: 0, pilot: 0, action: 'pick_0' })).toBe(true);
     expect(t5World.refitOffer.pilots[0].moduleOptions).toHaveLength(2);
     const t5Hash = computeStateHash(t5World);
     expect(applyDropInCmd(t5World, { atTick: 0, pilot: 0, action: 'pick_2' })).toBe(false);
     expect(computeStateHash(t5World)).toBe(t5Hash);
     const t5Rec = new ReplayRecorder({ ...HEADER, launchSpec: t5Spec });
     const t5Cmds: readonly DraftCommand[] = [
+      { atTick: 0, pilot: 0, action: 'pick_0' },
       { atTick: 0, pilot: 0, action: 'pick_0' },
       { atTick: 0, pilot: 0, action: 'pick_2' },
     ];

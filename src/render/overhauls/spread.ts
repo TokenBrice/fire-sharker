@@ -10,10 +10,11 @@
 //   Flak Puffs    — 24 px smoke puffs fading over their 90 ticks; Flak Curtain — the 2 s flak band with burst pips
 //                   (planted where pellets cross 192 px; the pellets fly on and draw as plain pellets).
 // Register layout mirrors `src/sim/systems/weapons/spread.ts` (`SPREAD_REG`, pixel-packed `ticks << 18 | y << 9 | x`).
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
-import type { PlayerShotSlot } from '@sim/state/pools';
-import type { PlayerState } from '@sim/state/world';
-import { FX_SCALE } from '@sim/constants';
+import { enemyIntangible, type PlayerShotSlot } from '@sim/state/pools';
+import type { PlayerState, WorldState } from '@sim/state/world';
+import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import { overhaulBit } from '../overhaulVisuals';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
@@ -46,8 +47,26 @@ const CHOKE_NEAR_PX = CHOKE.nearRangeFx! / FX_SCALE;
 const CHOKE_FIZZLE_PX = CHOKE.rangeFx! / FX_SCALE;
 const OVERPRESSURE_RANGE_PX = WEAPON_UPGRADES.wu_spread_buckshot_2.params.closeRangeFx! / FX_SCALE;
 const BREACH_RANGE_PX = WEAPON_UPGRADES.wu_spread_buckshot_3.params.closeRangeFx! / FX_SCALE;
+const CHOKE_RANGE_FX = CHOKE.rangeFx ?? 30_720;
 const BLADE_MIN_PX = WEAPON_UPGRADES.wu_spread_slipstream_3.params.orbitRadiusFx! / FX_SCALE;
 const BLADE_MAX_PX = WEAPON_UPGRADES.wu_spread_slipstream_3.params.orbitRadiusMaxFx! / FX_SCALE;
+/** Mirrors `BLADE_LEAD_FX` (6_144 Fx = 24 px) in `src/sim/systems/weapons/spread.ts`. */
+const BLADE_LEAD_PX = 24;
+const SHRIKE_FULL_SPEED_FX = Math.max(1, WEAPON_PLANES.wpn_spread.moveSpeedFx);
+
+/** Allocation-free mirror of sim `focusedForm` proximity check (D-077 conditional Choke). */
+function hasChokeTarget(world: Readonly<WorldState>, p: Readonly<PlayerState>): boolean {
+  for (const e of world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks !== 0 || enemyIntangible(e)) continue;
+    if (e.bossPartId === null && !e.shutterOpen) continue;
+    if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) continue;
+    const dx = e.x - p.x;
+    const dy = e.y - p.y;
+    const lim = CHOKE_RANGE_FX + e.radiusFx;
+    if (dx * dx + dy * dy <= lim * lim) return true;
+  }
+  return false;
+}
 
 const LINE = { width: 1, color: 0, alpha: 1 };
 const FILL = { color: 0, alpha: 1 };
@@ -105,9 +124,9 @@ function drawPilot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   const py = lerp(p.prevY, p.y, alpha) / FX_SCALE;
   const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
 
-  if ((mask & BIT_CHOKE) !== 0 && p.focused && local) drawChoke(frame, px, py, mask);
+  if ((mask & BIT_CHOKE) !== 0 && p.focused && local && hasChokeTarget(frame.world, p)) drawChoke(frame, px, py, mask);
 
-  if ((mask & BIT_KINETIC) !== 0 && regs[REG_CLIMBING] === 1 && !p.focused) {
+  if ((mask & BIT_KINETIC) !== 0 && ((regs[REG_CLIMBING] ?? 0) & 1) === 1 && !p.focused) {
     for (let side = -1; side <= 1; side += 2) {
       const wx = px + side * 7;
       g.moveTo(wx * scale, (py + 4) * scale).lineTo(wx * scale, (py + 18) * scale);
@@ -118,7 +137,14 @@ function drawPilot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   if ((mask & BIT_BLADES) !== 0 && (regs[REG_BLADE_RADIUS] ?? 0) > 0) {
     const r = regs[REG_BLADE_RADIUS]! / FX_SCALE;
     const speed = Math.min(1, Math.max(0, (r - BLADE_MIN_PX) / (BLADE_MAX_PX - BLADE_MIN_PX)));
-    g.circle(px * scale, py * scale, r * scale).stroke(strokeStyle(colors.empRing!.color, scale, 0.16 + 0.24 * speed));
+    const vx = p.x - p.prevX;
+    const vy = p.y - p.prevY;
+    const len = Math.hypot(vx, vy);
+    const moveFrac = Math.min(1, len / SHRIKE_FULL_SPEED_FX);
+    const lead = len > 0 ? (BLADE_LEAD_PX * moveFrac) / len : 0;
+    const cx = px + vx * lead;
+    const cy = py + vy * lead;
+    g.circle(cx * scale, cy * scale, r * scale).stroke(strokeStyle(colors.empRing!.color, scale, 0.16 + 0.24 * speed));
   }
 
   if ((mask & BIT_PUFFS) !== 0) {

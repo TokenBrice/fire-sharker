@@ -63,7 +63,7 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * Council 1 Wave 1f (`3_538_495_490`: `trophy_kiln_heart` base 4_000 -> 5_000 / overclock 4_000 — all six Trophy Boons now have distinct base vs Synergy Overclock values; the goldens move through `world.contentHash`).
  * Prior pins: Overhauls v4 W10d `2_538_005_392`, Overhauls v4 W10 `1_489_497_796`, Overhauls v3 W8d `1_260_309_262`, Overhauls v3 W8b `4_071_789_685`, Refit v2 W9 `2_831_321_808`, Overhauls v3 W8a `1_958_042_726`, Refit v2 W6 `378_988_144`, Refit v2 W5 `844_924_643`, Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 1_058_663_475;
+const CONTENT_HASH_V07_REFREEZE_2 = 1_313_612_691;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

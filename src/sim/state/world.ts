@@ -1471,7 +1471,15 @@ function injectLaunchBuilds(
   const parBuilds = tables.draftSchedule.parBuildBySector;
   const sectorIndex = clampInt(init.sectorIndex, 0, maxInt0(parBuilds.length - 1));
   const par = parBuilds[sectorIndex];
-  const parOverhauls = par?.parOverhaulCount ?? 0;
+  let parOverhauls = par?.parOverhaulCount ?? 0;
+  if (isClassicSectorId(init.sectorId)) {
+    // D-085: Core uses Schedule B (S5×2, S9 empty); Classic Practice/replays keep its C1–C9 cadence.
+    parOverhauls = 0;
+    for (const entry of tables.draftSchedule.classic) {
+      if (entry.sectorIndex >= sectorIndex) continue;
+      for (const slot of entry.postBossSlots) if (slot === 'overhaul') parOverhauls += 1;
+    }
+  }
   const parModules = effectiveParModuleCountForThreat(sectorIndex, world.rules.threatRank, tables);
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];

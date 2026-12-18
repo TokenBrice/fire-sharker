@@ -272,8 +272,9 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_053],
+  // W3 P1–P7 orbit/rearm/choke rework: Shrike 15,083 -> 15,079, Bulwark 16,053 -> 15,802, Wasp 8,843 -> 8,993, Bulwark+Fire Shark 23,430 -> 23,428.
+  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 15_802],
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_279],
   // Overhauls v4: worst build (Escort Ring + GUIDANCE I–II) 8,971 → 8,826 px. Guided missiles now home on past the
@@ -282,10 +283,10 @@ const COVERAGE_ROWS: readonly (readonly [
   // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
   // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
   // Core S1 seg0 opener shifted to atTick=48 post-takeoff breather: Wasp worst build 8,882 → 8,843 px.
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_766, 8_843],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_766, 8_993],
   // Taper the baked Fire Shark ribbon at ignition, keeping the nozzle clearance and damage width.
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 31_951],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_428, 23_430],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_428, 23_428],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();

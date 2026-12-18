@@ -136,6 +136,12 @@ it('plays each incoming Core accompaniment, reserving the lead and full kit for 
     'bgm_sector10',
   ] as const) {
     advance();
+    if (id === 'bgm_sector10') {
+      // D-085 Schedule B: S9 has no post-boss Refit Bay; S10 enters full flight immediately.
+      expect(world.phase).toBe('Playing');
+      expect(seq.matches(id, 'full')).toBe(true);
+      continue;
+    }
     expect(world.phase).toBe('RefitOffer');
     expect(seq.matches(id, 'refit')).toBe(true);
     const original = seq.getTrack(id)!;

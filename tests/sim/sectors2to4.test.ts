@@ -151,7 +151,7 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
 
     expect(bossPartSum('boss_s4_twin_leviathan')).toBe(1_620_000);
     expect(BOSSES.boss_s4_twin_leviathan.timeoutTicks).toBe(7_200);
-    expect(BOSSES.boss_s4_twin_leviathan.extendOnDefeat).toBe(true);
+    expect(BOSSES.boss_s4_twin_leviathan.extendOnDefeat).toBe(false);
     expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
     const s4Cores = BOSSES.boss_s4_twin_leviathan.parts.filter((p) => p.role === 'core');
     expect(s4Cores.map((c) => [c.id, c.armorGroup, c.offsetXFx / FX_SCALE, c.maxHpSub])).toEqual([
@@ -390,7 +390,7 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
       expect(s.bossTimedOut, `${s.sectorId} zero timeout`).toBe(false);
     }
 
-    // D1: S2 & S4 extendOnDefeat all funnel through shared MAX_EXTENDS_PER_SORTIE = 2 cap.
+    // D-007 (2026-12-18): S2 & S6 extendOnDefeat (plus score Extends) funnel through MAX_EXTENDS_PER_SORTIE = 2.
     expect(res.world.economy.extendsAwarded).toBe(MAX_EXTENDS_PER_SORTIE);
     expect(res.world.economy.extendsAwarded).toBeLessThanOrEqual(2);
 

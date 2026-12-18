@@ -563,6 +563,20 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
       const foreignWorld = liveWorld({ sectorId: 'sec_4_scorched_dune', weapons: [weaponId, null], runKind: 'drop_in', doctrineKits: [foreign, null] });
       expect([foreignWorld.players[0].upgradeMask, foreignWorld.players[0].modules.length]).toEqual([0, 0]);
     }
+    // D-085: Core uses Schedule B (S6..S10 = 4,4,5,5,5 Overhauls); Classic Practice keeps C1–C9 (3,3,4,4,5).
+    const popcount = (m: number): number => {
+      let c = 0;
+      for (let x = m; x !== 0; x &= x - 1) c += 1;
+      return c;
+    };
+    const coreCounts = CORE_REFIT_SCHEDULE.map((e) =>
+      popcount(liveWorld({ sectorId: e.sectorId, weapons: ['wpn_spread', null], runKind: 'boss_practice', doctrineKits: ['kit_spread_flak', null] }).players[0].upgradeMask),
+    );
+    const classicCounts = CLASSIC_REFIT_SCHEDULE.map((e) =>
+      popcount(liveWorld({ sectorId: e.sectorId, weapons: ['wpn_spread', null], runKind: 'boss_practice', doctrineKits: ['kit_spread_flak', null] }).players[0].upgradeMask),
+    );
+    expect(coreCounts).toEqual([0, 1, 1, 2, 2, 4, 4, 5, 5, 5]);
+    expect(classicCounts).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
   });
 
   it('Boss Practice "My Last Build" wins over the kit, clamps the level to maxWeaponLevel and never opens a bay', () => {
