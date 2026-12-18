@@ -20,7 +20,7 @@ import {
 } from '@content/weaponUpgrades';
 import { getWeaponTier } from '@content/types';
 import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
-import { ANGLE_UP, fxFromInt } from '@sim/math/fixed';
+import { ANGLE_UP, fxAtan2, fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import {
   allocEnemy,
@@ -386,7 +386,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(volley(FOCUS)).toHaveLength(LV6_PELLETS);
     const ctx = getOverhaulContext(world, TABLES);
     const target = spawnEnemy(world, 135, 100);
-    for (const [distance, multiple] of [[64, 4], [96, 3], [360, 2]] as const) {
+    for (const [distance, multiple] of [[64, 4], [96, 3], [360, 2.5]] as const) {
       target.y = shell.originY - target.radiusFx - distance * PX;
       const afterFalloff = distance === 360 ? Math.trunc(shell.damageSub * 0.9) : shell.damageSub;
       expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shell, target, afterFalloff)).toBe(multiple * LV6_VOLLEY_SUB);
@@ -399,6 +399,47 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(p.overhaulRegs[0]).toBe(1 << 8);
     resetPilotOverhaulSectorState(p);
     expect(p.overhaulRegs[0]).toBe(0);
+  });
+
+  it('charged Breach targets a hull grazed by either outer pellet and prefers the innermost eligible hull', () => {
+    // At 160 px forward the Lv 6 edge (81 Ang) runs about 87 px aside. A 10 px hull at 102 px
+    // needs the outer pellet radius too. At 107 px even the pellet misses.
+    const aim = (...offsets: number[]) => {
+      const world = makeWorld(fam(0, 3));
+      world.players[0].overhaulRegs[SPREAD_REG.CLIMBING] = 7 << 8;
+      for (const dx of offsets) spawnEnemy(world, 135 + dx, 170, { layer: 'ground' });
+      const [shell] = firstVolley(world, FOCUS);
+      expect(shell!.shotClass).toBe(BREACH_SLUG_CLASS);
+      return shell!.angleAng;
+    };
+    for (const sign of [-1, 1]) {
+      expect(aim(sign * 102)).toBe(fxAtan2(-160 * PX, sign * 102 * PX));
+      expect(aim(sign * 107)).toBe(ANGLE_UP);
+    }
+    expect(aim(-102, 98)).toBe(fxAtan2(-160 * PX, 98 * PX));
+    expect(aim(40, -102)).toBe(fxAtan2(-160 * PX, 40 * PX));
+    expect(aim(102, 0)).toBe(ANGLE_UP);
+  });
+
+  it('clamps a synthetic 12-volley Breach charge to the eight states of its counter', () => {
+    const card = WEAPON_UPGRADES.wu_spread_buckshot_3;
+    const registry = createTestRegistry({
+      sectors: QUIET.sectors,
+      weaponUpgrades: {
+        ...WEAPON_UPGRADES,
+        wu_spread_buckshot_3: { ...card, params: { ...card.params, everyNth: 12 } },
+      },
+    });
+    const world = makeWorld(fam(0, 3));
+    for (let i = 1; i <= 8; i++) {
+      world.players[0].fireCooldownTicks = 0;
+      const tick = world.tick;
+      stepWorld(world, FOCUS, 0, registry);
+      const shots = ownPellets(world).filter(s => s.spawnedTick === tick);
+      expect(shots).toHaveLength(i === 8 ? 1 : LV6_PELLETS);
+      if (i === 8) expect(shots[0]!.shotClass).toBe(BREACH_SLUG_CLASS);
+    }
+    expect(world.players[0].overhaulRegs[SPREAD_REG.CLIMBING]).toBe(0);
   });
 
   it('Breach Cannon keeps the fan when only hidden or submerged targets line up', () => {
@@ -618,7 +659,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(r).toBeGreaterThan(24_000);
     expect(r).toBeLessThanOrEqual(24_576);
     const p = world.players[0];
-    expect(blades.every(b => b.radiusFx === 6 * PX)).toBe(true);
+    expect(blades.every(b => b.radiusFx === 8 * PX)).toBe(true);
     expect(blades.reduce((sum, b) => sum + b.x - p.x, 0) / (6 * PX)).toBeCloseTo(24, 0);
     const d = Math.hypot(blades[0]!.x - p.x - 24 * PX, blades[0]!.y - p.y);
     expect(Math.abs(d - r)).toBeLessThan(800);
@@ -638,7 +679,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(bullet.active, 'standard bullets are never erased (D-070)').toBe(true);
   });
 
-  it('Slipstream Blades: blades hit air and ground for one volley still and two at full speed, never boss parts', () => {
+  it('Slipstream Blades: blades hit air and ground for ×1.5 still and ×3 at full speed, never boss parts', () => {
     const bladeDamage = (speedPx: number, layer: 'air' | 'ground', bossPart = false): number => {
       const world = makeWorld(fam(1, 3), { xPx: 135, yPx: 250 });
       for (let t = 0; t < 2; t++) stepWorld(world, 0, 0, QUIET);
@@ -651,7 +692,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
       return hp - e.hpSub;
     };
     const still = bladeDamage(0, 'air');
-    expect(still).toBe(6 * LV6_VOLLEY_SUB);
+    expect(still).toBe(9 * LV6_VOLLEY_SUB);
     expect(bladeDamage(100, 'air')).toBe(2 * still);
     expect(bladeDamage(100, 'ground')).toBe(2 * still);
     expect(bladeDamage(100, 'air', true)).toBe(0);
@@ -664,9 +705,9 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     const foe = spawnEnemy(world, 135, 330, { layer: 'ground', radiusPx: 50 });
     SPREAD_BEHAVIOR.stepPilot(ctx, p);
     for (let i = 0; i < 12; i++) SPREAD_BEHAVIOR.stepOrbiters(ctx, p);
-    expect(foe.maxHpSub - foe.hpSub).toBe(6 * LV6_VOLLEY_SUB);
+    expect(foe.maxHpSub - foe.hpSub).toBe(9 * LV6_VOLLEY_SUB);
     SPREAD_BEHAVIOR.stepOrbiters(ctx, p);
-    expect(foe.maxHpSub - foe.hpSub).toBe(12 * LV6_VOLLEY_SUB);
+    expect(foe.maxHpSub - foe.hpSub).toBe(18 * LV6_VOLLEY_SUB);
   });
 
   it('Slipstream Blades (v4): the main fan keeps full damage on stage targets and bosses; blades stay stage-only', () => {
@@ -714,7 +755,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     expect(flakRun(0).missile.active).toBe(true);
   });
 
-  it('Flak Screen: the airburst blasts stage air within 24 px for 30% of a volley (never ground units)', () => {
+  it('Flak Screen: the airburst blasts stage air within 24 px for 60% of a volley (never ground units)', () => {
     const world = makeWorld(bit('wu_spread_flak_1'));
     const ctx = getOverhaulContext(world, TABLES);
     const missile = spawnOrdnance(world, 135, 200);
@@ -725,7 +766,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     const hp = air.hpSub;
     SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
     expect(missile.active).toBe(false);
-    expect(hp - air.hpSub).toBe(Math.trunc((LV6_VOLLEY_SUB * 3_000) / BPS_ONE));
+    expect(hp - air.hpSub).toBe(Math.trunc((LV6_VOLLEY_SUB * 6_000) / BPS_ONE));
     expect(ground.hpSub).toBe(hp);
     expect(far.hpSub).toBe(hp);
   });
@@ -779,6 +820,38 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     for (let t = 0; t < 95; t++) stepWorld(world, 0, 0, QUIET);
     expect(regs.slice(SPREAD_REG.PUFF0, SPREAD_REG.PUFF0 + SPREAD_REG.PUFF_COUNT).every((v) => v === 0)).toBe(true);
   });
+
+  it.each([fam(0, 3) | fam(2, 2), fam(1, 3) | fam(2, 2), fam(1, 2) | fam(2, 3)])(
+    'keeps six 30 px puffs alongside the capstone for mask %i without extra registers', mask => {
+      const world = makeWorld(mask);
+      const ctx = getOverhaulContext(world, TABLES);
+      const p = world.players[0];
+      const regs = p.overhaulRegs;
+      const curtain = (mask & bit('wu_spread_flak_3')) !== 0;
+      if (curtain) {
+        regs[SPREAD_REG.CURTAIN] = (100 << 18) | (150 << 9) | 100;
+        regs[SPREAD_REG.CURTAIN_X1] = 170;
+      }
+      if (mask & bit('wu_spread_buckshot_3')) regs[SPREAD_REG.CLIMBING] = 5 << 8;
+      p.prevY = p.y + PX;
+      for (let x = 30; x <= 230; x += 40) {
+        spawnOrdnance(world, x, 200);
+        makePellet(world, x, 200);
+      }
+      const air = spawnEnemy(world, 230, 230, { radiusPx: 1 });
+      SPREAD_BEHAVIOR.stepPilot(ctx, p);
+      expect(regs).toHaveLength(8);
+      expect(world.slowFields.filter(f => f.active && f.radiusFx === 30 * PX)).toHaveLength(6);
+      expect(air.burnDpsSub).toBe(Math.trunc(LV6_VOLLEY_SUB * 1.4));
+      if (curtain) {
+        expect(regs[SPREAD_REG.CURTAIN]! >> 18).toBe(99);
+        expect(regs[SPREAD_REG.CURTAIN_X1]).toBe(170);
+        expect(regs[SPREAD_REG.CLIMBING]! & 1).toBe(1);
+      }
+      if (mask & bit('wu_spread_buckshot_3')) expect(regs[SPREAD_REG.CLIMBING]).toBe(5 << 8);
+      if (mask & bit('wu_spread_slipstream_3')) expect(regs[SPREAD_REG.BLADE_RADIUS]).toBeGreaterThan(0);
+    },
+  );
 
   it('Flak Screen (v4): a pellet airbursts once and flies on; a second round in reach is left for the next pellet', () => {
     const world = makeWorld(bit('wu_spread_flak_1'));
@@ -1024,7 +1097,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
 /* ------------------------------------------------------------------ */
 
 describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => {
-  it('BUCKSHOT + SLIPSTREAM weigh their conditions by declared swing (1_400 point-blank focus, 400 moving)', () => {
+  it('BUCKSHOT + SLIPSTREAM weigh their conditions by declared swing (1_100 point-blank focus, 400 moving)', () => {
     const world = makeWorld(fam(0, 1) | fam(1, 1));
     const ctx = getOverhaulContext(world, TABLES);
     const p = world.players[0];
@@ -1033,9 +1106,9 @@ describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => 
     const cond = (focused: boolean, moving: boolean, e: EnemySlot): number =>
       SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused, moving }), e);
     expect(cond(true, true, near)).toBe(10_000);
-    expect(cond(true, false, near)).toBe(7_777);
-    expect(cond(false, true, near)).toBe(2_222);
-    expect(cond(true, true, far)).toBe(2_222);
+    expect(cond(true, false, near)).toBe(7_333);
+    expect(cond(false, true, near)).toBe(2_666);
+    expect(cond(true, true, far)).toBe(2_666);
     expect(cond(false, false, far)).toBe(0);
   });
 
@@ -1101,15 +1174,15 @@ describe('declared boss floor → peak of every legal end build', () => {
     }
   });
 
-  it('Capstone targets: Breach 1.05× → 1.59×, Blades 1.14× → 1.21×, Curtain 1.05× → 1.15×', () => {
+  it('Capstone targets: Breach 1.19× → 1.59×, Blades 1.14× → 1.21×, Curtain 1.12× → 1.15×', () => {
     const target = (mask: number): [number, number] => [
       overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask),
       overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask),
     ];
-    expect(target(fam(0, 3) | fam(1, 2))).toEqual([10_500, 15_900]);
-    expect(target(fam(0, 3) | fam(1, 1) | fam(2, 1))).toEqual([10_500, 15_900]);
+    expect(target(fam(0, 3) | fam(1, 2))).toEqual([11_900, 15_900]);
+    expect(target(fam(0, 3) | fam(1, 1) | fam(2, 1))).toEqual([11_900, 15_900]);
     expect(target(fam(1, 3))).toEqual([11_400, 12_100]);
-    expect(target(fam(2, 3))).toEqual([10_500, 11_500]);
+    expect(target(fam(2, 3))).toEqual([11_200, 11_500]);
   });
 });
 
@@ -1220,15 +1293,15 @@ describe('realized boss band (D-076) and determinism', () => {
     }
   }, 90_000);
 
-  it('Breach + Wall-Bank at 60 px, held still: focused point-blank realizes 1.55× (floor + BUCKSHOT swing), unfocused the 1.05× floor', () => {
+  it('Breach + Wall-Bank at 60 px, held still: focused point-blank realizes 1.55× (floor + BUCKSHOT swing), unfocused the 1.19× floor', () => {
     const mask = fam(0, 3) | fam(1, 2);
     const focused = bossDamage(mask, 60, true) / bossDamage(0, 60, true);
     const free = bossDamage(mask, 60, false) / bossDamage(0, 60, false);
-    const sw0 = 1_400 + 1_000 + 2_600;
+    const sw0 = 1_100 + 600 + 1_900;
     const total = sw0 + 400;
     expect(focused).toBeCloseTo(overhaulBossTargetBps(QUIET, 'wpn_spread', mask, Math.trunc((sw0 * BPS_ONE) / total)) / BPS_ONE, 1);
     expect(focused).toBeGreaterThan(1.5);
-    expect(free).toBeCloseTo(1.05, 1);
+    expect(free).toBeCloseTo(1.19, 1);
     expect(free, 'the free fan is never under the plain weapon (no −30% cost)').toBeGreaterThanOrEqual(1);
   }, 30_000);
 

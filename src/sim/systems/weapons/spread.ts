@@ -11,10 +11,10 @@
  *                       graded out to 35° on the outermost pellet; the spears, the inner pellets and the trailing wing
  *                       stay on the plain fan's lanes; climbing volleys fly +60% faster and farther) → II Wall-Bank (two side-wall bounces, +50% per bounce) → III Slipstream
  *                       Blades (6 orbiting blades, 48 px still → 96 px at full speed, cut ordnance and hit air and ground
- *                       for 100% → 200% of a volley, on top of the full fan).
+ *                       for 150% → 300% of a volley, on top of the full fan).
  *   FLAK       (ROLE)   I Flak Screen (a pellet airbursts once within 24 px of enemy ordnance: the round is cut, air
- *                       within 24 px takes 30% of a volley and the pellet flies on) → II Flak Puffs (airbursts leave
- *                       90 t, 24 px puffs that slow enemy bullets to 50% and burn air) → III Flak Curtain (pellets keep
+ *                       within 24 px takes 60% of a volley and the pellet flies on) → II Flak Puffs (airbursts leave
+ *                       90 t, 30 px puffs that slow enemy bullets to 50% and burn air) → III Flak Curtain (pellets keep
  *                       their full reach; where they cross 192 px of flight they plant a 120 t flak line across the
  *                       fire width that cuts ordnance, slows bullets to 40%, burns air and marks partner shots
  *                       crossing it: +30% on stage foes at hit time, while the Shrike is Alive).
@@ -32,6 +32,7 @@
  *
  * regs: 0 = climbing (bit 0) and banked focused Breach volleys (bits 8..10), 1 = blade orbit radius (Fx),
  *       2..5 = Flak Puffs `ticks << 18 | yPx << 9 | xPx` (0 = empty),
+ *       Puffs 5–6 use 6–7 without Curtain, or 0 (above the climb bit) and 1 with Curtain.
  *       6 = Flak Curtain `ticks << 18 | yPx << 9 | x0Px`, 7 = curtain x1 (px).
  *
  * Per-shot marks: a pellet that has airbursted carries `fuseTicksRemaining = FLAK_BURST_SPENT` (see below); every
@@ -100,7 +101,7 @@ export const SPREAD_REG = {
   CLIMBING: 0,
   BLADE_RADIUS: 1,
   PUFF0: 2,
-  PUFF_COUNT: 4,
+  PUFF_COUNT: 6,
   CURTAIN: 6,
   CURTAIN_X1: 7,
 } as const;
@@ -258,16 +259,32 @@ function eligibleHull(e: EnemySlot): boolean {
  * so replacing the eighth volley does not cost the pilot off-axis reach (D-077). */
 function chargedAngle(ctx: V07ShotEmitterContext, x: number, y: number, tier: WeaponTierDef, range: number): number {
   let half = 0;
-  for (const em of tier.emitters) half = maxInt(half, em.spreadAng >> 1);
+  let outerRadius = 0;
+  for (const em of tier.emitters) {
+    const edge = em.spreadAng >> 1;
+    if (edge < half) continue;
+    outerRadius = edge > half ? em.hitboxRadiusFx : maxInt(outerRadius, em.hitboxRadiusFx);
+    half = edge;
+  }
+  let bestOffset = 257;
   let aim = ANGLE_UP;
   for (const e of ctx.world.pools.enemies) {
     if (!eligibleHull(e) || e.y >= y || !fxWithinRadius(x, y, e.x, e.y, range + e.radiusFx)) continue;
     if (absInt(e.x - x) <= e.radiusFx + BREACH_SLUG_RADIUS_FX) return ANGLE_UP;
     const angle = fxAtan2(e.y - y, e.x - x);
-    const offset = absInt(angle - ANGLE_UP);
-    if (offset > half) continue;
+    // A nearly horizontal rightward ray can round to 0 in Angle1024.
+    const offset = absInt(((angle - ANGLE_UP + 512) & ANGLE_MASK) - 512);
+    if (offset >= bestOffset) continue;
+    if (offset > half) {
+      // Outside the cone, only the nearer outer pellet can graze the hull.
+      BREACH_GEO.tx = e.x;
+      BREACH_GEO.ty = e.y;
+      BREACH_GEO.tr = e.radiusFx;
+      const edge = e.x < x ? ANGLE_UP - half : ANGLE_UP + half;
+      if (!laneHitsTarget(x, y, edge, outerRadius, range, BREACH_GEO)) continue;
+    }
     aim = angle;
-    half = offset - 1;
+    bestOffset = offset;
   }
   return aim;
 }
@@ -444,23 +461,43 @@ function stepBlades(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: bo
   }
 }
 
-/** Flak Puffs: plant (or refresh within the puff radius) a puff; a 5th puff replaces the one closest to expiry. */
+// Curtain excludes both other capstones, freeing the Breach counter and Blade radius for the last two puffs.
+function puffRegister(i: number, curtain: boolean): number {
+  return curtain && i >= 4 ? i - 4 : SPREAD_REG.PUFF0 + i;
+}
+
+export function packedPuff(regs: readonly number[], i: number, curtain: boolean): number {
+  const slot = puffRegister(i, curtain);
+  return slot === SPREAD_REG.CLIMBING ? regs[slot]! >>> 1 : regs[slot]!;
+}
+
+function setPuff(regs: number[], i: number, curtain: boolean, value: number): void {
+  const slot = puffRegister(i, curtain);
+  regs[slot] = slot === SPREAD_REG.CLIMBING ? (value << 1) | (regs[slot]! & 1) : value;
+}
+
+/** Refresh a nearby puff or replace the one closest to expiry when all six slots are full. */
 function plantPuff(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x: number, y: number): void {
   const regs = p.overhaulRegs;
   const prm = spreadParams(ctx.tables, FAMILY_ROLE, 2);
   const ticks = prm.anchorTicks ?? 90;
-  const mergeR = prm.anchorRadiusFx ?? 6_144;
+  const mergeR = prm.anchorRadiusFx ?? 7_680;
   const cap = clampInt(prm.anchorCap ?? SPREAD_REG.PUFF_COUNT, 1, SPREAD_REG.PUFF_COUNT);
+  const curtain = ownedRank(p.upgradeMask, FAMILY_ROLE) >= 3;
   let slot = -1;
+  let earliest = 0;
   for (let i = 0; i < cap; i++) {
-    const v = regs[SPREAD_REG.PUFF0 + i]!;
+    const v = packedPuff(regs, i, curtain);
     if (v !== 0 && fxWithinRadius(packedXFx(v), packedYFx(v), x, y, mergeR)) {
       slot = i;
       break;
     }
-    if (slot < 0 || packedTicks(v) < packedTicks(regs[SPREAD_REG.PUFF0 + slot]!)) slot = i;
+    if (slot < 0 || packedTicks(v) < earliest) {
+      slot = i;
+      earliest = packedTicks(v);
+    }
   }
-  regs[SPREAD_REG.PUFF0 + slot] = packPos(ticks, x, y);
+  setPuff(regs, slot, curtain, packPos(ticks, x, y));
 }
 
 /**
@@ -510,13 +547,14 @@ function burnAirInSpan(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x0: nu
 function stepPuffs(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySub: number): void {
   const regs = p.overhaulRegs;
   const prm = spreadParams(ctx.tables, FAMILY_ROLE, 2);
-  const radius = prm.anchorRadiusFx ?? 6_144;
+  const radius = prm.anchorRadiusFx ?? 7_680;
   const dps = scaleBps(volleySub, prm.nearDamageBps ?? 0);
   const burnTicks = prm.burnTicks ?? 60;
+  const curtain = ownedRank(p.upgradeMask, FAMILY_ROLE) >= 3;
   for (let i = 0; i < SPREAD_REG.PUFF_COUNT; i++) {
-    const v = regs[SPREAD_REG.PUFF0 + i]!;
+    const v = packedPuff(regs, i, curtain);
     if (v === 0) continue;
-    regs[SPREAD_REG.PUFF0 + i] = withTicks(v, packedTicks(v) - 1);
+    setPuff(regs, i, curtain, withTicks(v, packedTicks(v) - 1));
     const x = packedXFx(v);
     const y = packedYFx(v);
     pushSlowField(ctx.world, SLOW_FIELD_KIND.CIRCLE, x, y, x, y, radius, prm.slowScaleBps ?? BPS_ONE, p.pilot);
@@ -717,7 +755,8 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const breach = p.focused && volley.rank0 >= 3;
     const reg = p.overhaulRegs[SPREAD_REG.CLIMBING]!;
     const count = (reg >> 8) & 7;
-    const charged = breach && count + 1 >= (spreadParams(ctx.tables, FAMILY_FOCUS, 3).everyNth ?? 8);
+    const everyNth = clampInt(spreadParams(ctx.tables, FAMILY_FOCUS, 3).everyNth ?? 8, 1, 8);
+    const charged = breach && count + 1 >= everyNth;
     const form = charged ? 'slug'
       : p.focused && volley.rank0 >= 1 ? focusedForm(ctx, p, tierDef, breach) : 'fan';
     if (form === 'slug') {
@@ -808,8 +847,11 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     // A downed pilot's planted Flak (puffs, curtain) stops like its orbiters and anchors (W8d).
     const fights = plane.active && (plane.status === 'Alive' || plane.status === 'PendingDeathbomb');
     if (!fights) {
-      for (let i = 0; i < SPREAD_REG.PUFF_COUNT; i++) p.overhaulRegs[SPREAD_REG.PUFF0 + i] = 0;
-      p.overhaulRegs[SPREAD_REG.CURTAIN] = 0;
+      for (let i = 0; i < SPREAD_REG.PUFF_COUNT; i++) setPuff(p.overhaulRegs, i, rankRole >= 3, 0);
+      if (rankRole >= 3) {
+        p.overhaulRegs[SPREAD_REG.CURTAIN] = 0;
+        p.overhaulRegs[SPREAD_REG.CURTAIN_X1] = 0;
+      }
     }
     const volleySub = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     // The curtain claims its slow field before the puffs (8 shared slots).
@@ -841,6 +883,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const r0 = ownedRank(mask, FAMILY_FOCUS);
     const r1 = ownedRank(mask, FAMILY_FLIGHT);
     let dmg = dmgSub;
+    // D-077 rewards every focused pellet hitting within 120 px, including pellets from an unchoked fan.
     if (shot.firedFocused && r0 >= 1) {
       dmg = scaleBps(dmg, closeRampDamageBps(hullDistFx(shot, e), spreadParams(tables, FAMILY_FOCUS, 1)));
     }

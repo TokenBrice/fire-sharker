@@ -780,7 +780,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     if (syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius, ring) === 0) return;
     // Only live cutter contacts JAM hardpoints. The shared JAM rule protects cores and enforces immunity.
     for (const e of ctx.world.pools.enemies) {
-      if (!e.active || e.bossPartId === null || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
+      if (!e.active || e.bossPartId === null || e.hpSub <= 0 || e.leadInTicks > 0 || !e.shutterOpen || enemyIntangible(e)) continue;
       for (const o of ctx.world.pools.playerShots) {
         if (!o.active || o.pilot !== p.pilot || o.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
         if (!fxWithinRadius(o.x, o.y, e.x, e.y, o.radiusFx + e.radiusFx)) continue;

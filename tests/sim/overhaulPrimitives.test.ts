@@ -47,6 +47,8 @@ import {
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocBossEnemy, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { getEvents } from '@sim/state/events';
+import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import {
   ANCHOR_SCREEN_MARGIN_FX,
@@ -896,6 +898,37 @@ describe('1B N3 ORBIT — cap 6, LUT orbit, ordnance + non-boss hits, 0 standard
     // Same ring pass: the foe is already in hitUids → no double dip.
     syncOrStepPilotOrbiters(ctx, p, null);
     expect(foe.hpSub).toBe(10_000 - DMG);
+  });
+
+  it('hitsGround false skips ground without spending a hit and defaults to true on the next step', () => {
+    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const orb = spawnOrbiter(ctx, p, RADIUS, 0, DMG, 600, false, 0)!;
+    const ground = spawnNonBoss(world, orb.x, orb.y, 10_000, 'ground');
+    const air = spawnNonBoss(world, orb.x, orb.y, 10_000, 'air');
+    syncOrStepPilotOrbiters(ctx, p, null, 0, { hitsGround: false });
+    expect(ground.hpSub).toBe(10_000);
+    expect(air.hpSub).toBe(10_000 - DMG);
+    expect(orb.hitUids).toEqual([air.uid]);
+    syncOrStepPilotOrbiters(ctx, p, null);
+    expect(ground.hpSub).toBe(10_000 - DMG);
+  });
+
+  it('D-086 reports guarded core armor on a cut mine even with zero ordinary armor', () => {
+    const { world, p } = makeWorld('wpn_spread', 3, 0);
+    const ctx = getLiveOverhaulContext(world, CONTENT_REGISTRY);
+    const core = spawnBossPart(world, p.x, p.y + PROBE_DY_FX);
+    world.boss.coreUid = core.uid;
+    world.boss.coreUids.push(core.uid);
+    core.coreArmoredAtTickStart = true;
+    const mine = spawnBullet(world, core.x, core.y, 'mine');
+    mine.heldByEnemyUid = core.uid;
+    mine.grabDamageSub = 1_000;
+    core.grabHeldBulletUid = mine.uid;
+    expect(ctx.cutOrdnance(p, mine)).toBe(true);
+    expect(core.hpSub).toBe(PROBE_HP_SUB - 250);
+    expect(getEvents(world.events).find(e => e.type === 'enemy_hit')).toMatchObject({
+      armored: true, value: core.uid, chain: 1,
+    });
   });
 
   it('optional hit radius reaches a hull at 6 px and rearms on the next 12-tick cycle', () => {

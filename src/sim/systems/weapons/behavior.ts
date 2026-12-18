@@ -339,9 +339,9 @@ export interface V07ShotEmitterContext {
   shredArmor(e: EnemySlot, bps: number): void;
   /**
    * Single-target secondary damage honoring `armorBps`; boss-part damage is routed through the
-   * `OVERHAUL_BOSS_BUDGET_BPS` 60-tick rail. Returns the applied SubHp.
+   * `OVERHAUL_BOSS_BUDGET_BPS` 60-tick rail. Returns the applied SubHp. On a hit, optional `result` records whether armor applied.
    */
-  damageEnemy(p: V07PilotWeaponView, e: EnemySlot, damageSub: number, source: HitSource): number;
+  damageEnemy(p: V07PilotWeaponView, e: EnemySlot, damageSub: number, source: HitSource, result?: { armored: boolean }): number;
   /** Destroys destructible ordnance (never standard bullets). Returns true when the bullet was destroyed. */
   cutOrdnance(p: V07PilotWeaponView, b: EnemyBulletSlot): boolean;
   /** Nearest live non-boss enemy inside `radiusFx` of (`xFx`, `yFx`), skipping `excludeUids` and closed shutters. */
