@@ -771,7 +771,8 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
       if (e.hpSub <= 0 || bps <= 0 || e.armorBps <= 0) return;
       e.armorBps = scaleBps(e.armorBps, maxInt(0, BPS_ONE - minInt(BPS_ONE, bps)));
     },
-    damageEnemy(p, e, damageSub, source) {
+    damageEnemy(p, e, damageSub, source, result) {
+      if (result) result.armored = e.armorBps > 0;
       if (damageSub <= 0 || !e.active || e.hpSub <= 0) return 0;
       let dmg = damageSub;
       if (e.armorBps > 0) dmg = scaleBps(dmg, BPS_ONE - minInt(BPS_ONE, e.armorBps));
@@ -954,14 +955,16 @@ export function emitOrdnanceExplosion(world: WorldState, x: number, y: number): 
   ev.kind = 'ordnance';
 }
 
+const HOLDER_HIT = { armored: false };
+
 /** D-086: cuts detonate only on the holder, at ×1 through the usual player damage rail. */
 export function cutOrdnanceWith(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, b: EnemyBulletSlot): boolean {
   if (!b.active || b.ordnanceKind === 'none') return false;
   b.active = false;
   const holder = staggerOrdnanceHolder(ctx.world, b);
   if (holder !== null) {
-    if (ctx.damageEnemy(p, holder, b.grabDamageSub, 'shot') > 0) {
-      emitOrdnanceHolderHit(ctx.world, holder, p.pilot, holder.armorBps > 0, 1);
+    if (ctx.damageEnemy(p, holder, b.grabDamageSub, 'shot', HOLDER_HIT) > 0) {
+      emitOrdnanceHolderHit(ctx.world, holder, p.pilot, HOLDER_HIT.armored, 1);
     }
     emitOrdnanceExplosion(ctx.world, b.x, b.y);
   }
@@ -1737,6 +1740,7 @@ export function syncOrStepPilotOrbiters(
   damageOverrideSub = 0,
 ): number {
   const rearm = params?.orbitRearmTicks ?? 0;
+  const hitsGround = params?.hitsGround ?? true;
   let count = 0;
   for (const s of ctx.world.pools.playerShots) {
     const orbiter = s as V07ShotSlotView;
@@ -1763,7 +1767,7 @@ export function syncOrStepPilotOrbiters(
     orbiter.y = ORBIT_CENTRE.y + offsetYFx + fxMul(fxSin(orbiter.orbitAngleAng), radiusFx);
     orbiter.angleAng = orbiter.orbitAngleAng;
     for (const e of ctx.world.pools.enemies) {
-      if (!isNonBossTarget(e) || orbiter.hitUids.includes(e.uid)) continue;
+      if (!isNonBossTarget(e) || (!hitsGround && e.layer === 'ground') || orbiter.hitUids.includes(e.uid)) continue;
       if (!fxWithinRadius(orbiter.x, orbiter.y, e.x, e.y, orbiter.radiusFx + e.radiusFx)) continue;
       if (ctx.damageEnemy(p, e, orbiter.damageSub, 'shot') <= 0) continue;
       pushHitUidRing(orbiter, e.uid);

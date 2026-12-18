@@ -477,8 +477,9 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
       if (e.hpSub <= 0 || bps <= 0 || e.armorBps <= 0) return;
       e.armorBps = scaleBps(e.armorBps, maxInt(0, BPS_ONE - minInt(BPS_ONE, bps)));
     },
-    damageEnemy(p, e, damageSub, source) {
+    damageEnemy(p, e, damageSub, source, result) {
       const res = secondaryDamage(world, e, damageSub, source, registry, at(world.players, p.pilot), p.weaponLevel);
+      if (result) result.armored = res.armored;
       return res.applied ? res.dealt : 0;
     },
     cutOrdnance(p, b) {

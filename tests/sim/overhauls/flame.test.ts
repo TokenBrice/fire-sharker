@@ -1032,6 +1032,25 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
     expect(hp - gun.hpSub).toBe(cutter.damageSub);
   });
 
+  it('Thermal Aegis spends no JAM immunity until a touching hardpoint opens its shutter', () => {
+    const world = makeWorld(fam(BACKDRAFT, 3));
+    step(world, FIRE);
+    const ctx = getLiveOverhaulContext(world, QUIET);
+    const cutter = orbiters(world)[0]!;
+    cutter.orbitAngVelAng = 0;
+    cutter.orbitAngleAng = 0;
+    const gun = bossPart(world, PLAYER_X_PX + 56, PLAYER_Y_PX);
+    gun.shutterOpen = false;
+    WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, world.players[0]);
+    expect(gun.jamUntilTick).toBe(0);
+    expect(gun.jamImmuneUntilTick).toBe(0);
+    world.tick += 1;
+    gun.shutterOpen = true;
+    WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, world.players[0]);
+    expect(gun.jamUntilTick).toBe(world.tick + 15);
+    expect(gun.jamImmuneUntilTick).toBe(world.tick + 135);
+  });
+
   it('Thermal Aegis only JAMs touching hardpoints, respects immunity and never burns or damages a boss', () => {
     const world = makeWorld(fam(BACKDRAFT, 3));
     step(world, FIRE);
