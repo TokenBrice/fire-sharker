@@ -1448,7 +1448,8 @@ export function resolveBossWindDirection(
 const windCue = { forceFx: 0, active: false };
 
 /** Signed crosswind for both the streaks and regional rain. A queued gust is still a preview
- * on the last warning tick, when the sim has decremented the timer but applies zero force. */
+ * on the last warning tick, when the sim has decremented the timer but applies zero force.
+ * Returns a shared borrowed scratch object overwritten on the next call; do not retain references across calls. */
 export function resolveWindCue(world: Readonly<WorldState>, lastWindCueSign: -1 | 0 | 1) {
   const { boss, stageMech, stageWindForceFx } = world;
   if (boss.active && (boss.windTelegraphTicks > 0 || boss.windActiveTicks > 0 || boss.windForceFx !== 0)) {

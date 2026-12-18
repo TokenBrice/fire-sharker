@@ -126,7 +126,11 @@ function drawPilot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   const py = lerp(p.prevY, p.y, alpha) / FX_SCALE;
   const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
 
-  if ((mask & BIT_CHOKE) !== 0 && p.focused && local && hasChokeTarget(frame.world, p)) drawChoke(frame, px, py, mask);
+  if ((mask & BIT_CHOKE) !== 0 && p.focused && local && hasChokeTarget(frame.world, p)) {
+    const cx = p.echoTicks > 0 ? p.echoX / FX_SCALE : px;
+    const cy = p.echoTicks > 0 ? p.echoY / FX_SCALE : py;
+    drawChoke(frame, cx, cy, mask);
+  }
 
   if ((mask & BIT_KINETIC) !== 0 && ((regs[REG_CLIMBING] ?? 0) & 1) === 1 && !p.focused) {
     for (let side = -1; side <= 1; side += 2) {

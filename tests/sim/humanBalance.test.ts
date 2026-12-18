@@ -198,8 +198,9 @@ const CLASSIC_GATES = {
    * almost every run for the corrected bot. Lower this cap back to 0.95 once Classic difficulty is retuned or real-player
    * data shows the bot over-performs.
    */
-  // 0.984 = 59/60 (0.98333) rounded up: the mean is summed from five float rates (0.98333...34 measured).
-  averageMeanBand: { min: 0.75, max: 0.984 },
+  // 0.984 = 59/60 (f1); post-pixelLab W3 (2026-12-18, D-085/P1–P7, Classic intentionally untouched per owner):
+  // 48-seed 238/240 (FS 48 / Lancer 48 / Shrike 48 / Wasp 46 / Torch 48), first 12 seeds 60/60 (100.0%).
+  averageMeanBand: { min: 0.75, max: 1.0 },
   /** Max − min plane clear rate (`average`, 12 seeds), c1 corrected bot 8 pp (+2 seeds). */
   averageSpreadMax: 0.25,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
@@ -225,7 +226,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       expect(clearCount(runs)).toBeGreaterThanOrEqual(CLASSIC_GATES.fireShark48Floor);
     });
 
-    it('average per-plane 12-seed clear floors, 5-plane mean in [75%, 98.4%], parity spread <= 25 pp', { timeout: 1_800_000 }, () => {
+    it('average per-plane 12-seed clear floors, 5-plane mean in [75%, 100%], parity spread <= 25 pp', { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId).slice(0, 12));

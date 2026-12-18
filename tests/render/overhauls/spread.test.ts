@@ -167,12 +167,17 @@ describe('drawSpreadOverhauls', () => {
     p.echoY = 180 * FX_SCALE;
     p.echoTicks = 1;
     enemy(world, 20, 80);
+    const echoRec = recorder();
+    drawSpreadOverhauls(frame(world, echoRec));
+    expect(echoRec.strokes).toBeGreaterThan(0);
+    // Markers originate at echoY (180 px), not the pilot's body (300 px).
+    expect(echoRec.lineEnds[0]![1] / 2).toBeLessThan(180);
+    expect(echoRec.lineEnds[0]![0] / 2).toBeLessThan(20);
     const strokes = () => {
       const rec = recorder();
       drawSpreadOverhauls(frame(world, rec));
       return rec.strokes;
     };
-    expect(strokes()).toBeGreaterThan(0);
     p.echoTicks = 0;
     expect(strokes()).toBe(0);
   });
