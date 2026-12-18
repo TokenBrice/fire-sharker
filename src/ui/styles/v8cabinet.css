@@ -918,6 +918,11 @@ html.fs-v8ui body,
   padding: 0 calc(2 * var(--px));
   border-width: var(--px);
 }
+.fs-v8ui .fs-boss-strip .fs-boss-presence {
+  color: #b6f6ff;
+  background: #13283b;
+  box-shadow: inset var(--px) var(--px) 0 #4389a5;
+}
 /* Leave room for dormant phase tags and optional hardpoints on narrow playfields. */
 @container (max-width: 380px) {
   .fs-v8ui .fs-boss-row { --f-sm: clamp(12px, 5.2cqi, 16px); gap: 3px; }

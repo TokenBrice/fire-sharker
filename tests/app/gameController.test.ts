@@ -997,6 +997,48 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* Boss reach + replay                                                   */
   /* ──────────────────────────────────────────────────────────────────────── */
 
+  it.each([
+    ['boss_s6_otakebi', 3, 'UNDERPASS'],
+    ['boss_s7_magma_behemoth', 1, 'SUBMERGED'],
+    ['boss_s8_storm_kraken', 1, 'SUBMERGED'],
+    ['boss_s10_crimson_sovereign', 1, 'UNDERPASS'],
+  ] as const)('D-091: labels only the submerged hull of %s', async (practiceBossId, practicePhase, presenceLabel) => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const ctrl = internalsOf(c);
+    expect(ctrl.bossHud(null)).toMatchObject({ presence: 0, presenceLabel: null });
+    await dbg().setProfileV4({ reachedBossIds: [practiceBossId] });
+    const world = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId, practicePhase, seed: 91 });
+    ctrl.stepWorldOnce(world, 0, 0);
+    const parts = world.pools.enemies.filter(slot => slot.active && slot.bossPartId !== null);
+    expect(parts.some(slot => slot.uid === world.boss.coreUid)).toBe(true);
+    for (const slot of parts) slot.bossPresence = 3;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 3, presenceLabel });
+    for (const slot of parts) slot.bossPresence = 0;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 0, presenceLabel: null });
+  });
+
+  it('D-091: prioritizes live cores and falls back to surviving parts when both S4 cores are gone', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const ctrl = internalsOf(c);
+    dbg().startDirectCombat({ sectorId: 'sec_4_scorched_dune', segmentIndex: 7 });
+    const world = dbg().getWorldState()!;
+    const parts = world.pools.enemies.filter(slot => slot.active && slot.bossPartId !== null);
+    const left = parts.find(slot => slot.bossPartId === 'boss_s4_twin_leviathan_core_l')!;
+    const right = parts.find(slot => slot.bossPartId === 'boss_s4_twin_leviathan_core_r')!;
+    left.bossPresence = 3;
+    right.bossPresence = 0;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 0, presenceLabel: null });
+    right.bossPresence = 2;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 2, presenceLabel: null });
+    right.bossPresence = 1;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 3, presenceLabel: 'SUBMERGED' });
+    left.bossPresence = 1;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 1, presenceLabel: null });
+    left.hpSub = right.hpSub = 0;
+    for (const slot of parts) if (slot.hpSub > 0) slot.bossPresence = 3;
+    expect(ctrl.bossHud(world)).toMatchObject({ presence: 3, presenceLabel: 'SUBMERGED' });
+  });
+
   it('keeps an optional C3 hatch visible without reporting core armor', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ weapon: 'wpn_spread', sectorId: 'classic_s3', segmentIndex: 1 });

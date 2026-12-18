@@ -752,7 +752,9 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
             );
           })}
         </span>
-        {split ? (
+        {boss.presenceLabel ? (
+          <Badge tone="cyan" testId="boss-presence" className="fs-boss-presence">{boss.presenceLabel}</Badge>
+        ) : split ? (
           <span className="fs-core-states" data-testid="boss-armor">
             {cores.map((core, index) => (
               <Badge key={core.id} tone={core.destroyed ? 'off' : core.armored ? 'amber' : 'emerald'}>
