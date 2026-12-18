@@ -1,0 +1,86 @@
+# Post-PixelLab Stabilization, Capstone Rework & Core S6–S10 Plan
+
+> **Base SHA:** `38d144fb030f6c6da2b0e209a9f2c6e5e57dc7d3` (`main`, 2026-12-18)  
+> **Schema:** `SIM_SCHEMA_VERSION = 8` (no save, checkpoint, or replay format bump).  
+> **Protocol:** Follows [wave-protocol.md](../wave-protocol.md) and [verification.md](../verification.md).  
+> **Decisions:** Locks `D-085`–`D-091`; amends `D-007`, `D-050`, `D-075`, `D-077`, `D-078`, `D-080`, `D-083`; reconciles stale `D-035` and `D-054` in [decisions.md](../decisions.md).
+
+## 1. Goals
+
+1. **Boss visibility & dive readability (`D-091`, `D-080`):** Fix the same-sector retry stale-atlas mount in `PixiRenderer`; stop Core S6 Otakebi Phase 3 from blinking invisibly with flying shadows/flames and a water ripple; improve S4/S7/S8 submerged cues; display a `SUBMERGED`/`UNDERPASS` tag inside the slim `D-045` boss strip during presence `3`.
+2. **Weapon bugfixes & Overhaul/Capstone rework (`P1`–`P7`, `D-077`, `D-078`, `D-086`, `D-087`):** Fix Wasp Long Lock off-screen culling, Flak Curtain expiry register clear, stale orbit ring, intangible target filtering, Torch calibration-fringe cliff, and `cutOrdnance` swallowing S8 held mines. Elevate weak capstones toward the Prism Lancer Tesla bar without nerfing Lancer. Restore `25%` close-range (`≤96 px`) ordinary-armor melt on Torch Lance (Focus) only and align base Torch copy.
+3. **Core S6–S10 pacing & difficulty (`D-085`, `D-007`, `D-083`, `D-088`):** Adopt Schedule B (`S1, S3, S5×2, S7`, 8 modals, Core only; Classic unchanged). Fix linked-fence telegraph double-counting and duplicate mutual beams, S9 bullet-unsafe wall push, S9 tick-450 portcullis silent skip, and S8 wind truncation. Trim S6 breather leak, lengthen S6 dive warning (`40 → 54t`), raise S7 boss timeout (`6,600 → 7,200t`), trim S9/S10 Act 2 concurrent enemy density toward S8 (`~5.5` mean on screen), restore S7–S10 fuel depots (`1 → ~4` each), move the S4 Extend to S6, and move the Sovereign Trophy from S10 to S9. Re-probe Volt Wasp S9–S10 after the Long Lock fix and apply a targeted targeting/Capacitor pass if still lagging.
+4. **Visual, readability, art & tooling polish (`D-089`, `D-090`):** Draw S8/S10 stage crosswinds when `!boss.active` (and sync rain drift); wire committed `_open`/`_reflect`/`_vent` enemy sprites; give friendly slag/lightning columns a cyan-teal palette with a distinct edge cue; render S8 lightning at full `24 px` live width with clamped splash Y; tighten Wave 3 scorch spacing (`≤70%` combined opacity); fix S10 turbine overlap, S7 ASH/Wang seam, and S1 river seam; lower S10 NL/NR summoners below the `28 px` boss bar and keep sliding turrets with moving sleds and repainted hull rail grooves; set `silhouette: true` on `v8b_s5_shadow`; rim-lift S7/S9 dark-grey fighters; run 5-mode bullet-contrast captures and adjust failing art; switch PNG `--check` scripts to decoded RGBA equality (fixing 12 Node 26.15 / zlib 1.4 failures) and mask `upgradeMask & 0x1ff` in `balanceHarness.ts`.
+
+## 2. Port Allocation
+
+| Usage | `PLAYWRIGHT_PORT` | Capture `--port` |
+|---|---:|---:|
+| W1 integration / `verify:fast` | `4861` | `4862` |
+| W2 integration / `verify:fast` | `4863` | `4864` |
+| W3 integration / `verify:fast` | `4865` | `4866` |
+| W4 / final `verify:v1` & `gfx:capture` | `4867` | `4868` |
+
+## 3. Locked Cross-Lane Contracts
+
+### 3.1 `BossVisualSpec` & `BossOverlayState` (W1A → W1C)
+- `BossVisualSpec.subsurfaceCue?: boolean` — default `true`; set `false` to skip generic `drawSubmergedRippleCue` across part, core, and fallback paths (used by airborne S6).
+- `BossVisualSpec.submergedHullAlpha?: number` — when `> 0`, draw hull/scars/animated layers/cores dimmed at this alpha during `bossPresence === 3` instead of skipping them.
+- `BossVisualSpec.submergedHullTint?: number` — optional tint applied alongside `submergedHullAlpha` (e.g. cool cloud-underpass blue `0x8ea8c8` for S6).
+- `BossVisualSpec.submergedHullScale?: number` — optional scale multiplier applied alongside `submergedHullAlpha` (e.g. `0.88` for S6).
+- `BossOverlayState.hullPresence?: number` — `0=live, 1=hidden, 2=warning, 3=submerged` (mirrors `resolveBossHullPresence`).
+
+### 3.2 `V8HazardZoneRead` (W1B, read-only caller in `renderer.ts`)
+- Add `readonly pilot?: number;` and `readonly damageSub?: number;` to `V8HazardZoneRead` in `src/render/hazardCues.ts`. Treat stage columns/jets with `(h.pilot !== undefined && h.pilot >= 0) || h.damageSub === 0` (explicitly matching friendly slag valves & storm buoys) as friendly (`D-090`).
+
+### 3.3 `BossHudSnapshot` (W1F)
+- Add `readonly presence: 0 | 1 | 2 | 3;` and `readonly presenceLabel: 'SUBMERGED' | 'UNDERPASS' | null;` to `BossHudSnapshot` in `src/app/hudStore.ts` (derived in `gameController.ts` from live core/part `bossPresence`, `UNDERPASS` for `spec.layer === 'air'` / `boss_s6_otakebi`, `SUBMERGED` for ground/sea bosses).
+
+### 3.4 Decoded RGBA PNG `--check` helper (W1D)
+- Export a helper in `tools/gfx/png.mjs` that verifies identical `(width, height)` and identical inflated RGBA8 bytes. In `--check` mode, manifest verification confirms `diskManifest.imageSha256 === sha256(diskPng)` (so committed manifest still matches committed PNG) and compares all other manifest fields against the rebuilt manifest.
+
+## 4. Wave Roster & Ownership
+
+All concurrent implementation lanes run in isolated git worktrees (`isolation: "worktree"`) on `gpt-6.3-astra` (`reasoningEffort: "high"`). Every major wave ends with an independent `claude-opus-5-5` (`effort: "xhigh"`) verification pass. After W4, run the full 8-agent final verification council (`2× claude-opus-5-5 xhigh` + `4× glm-5.4 high` + `2× gpt-6.3-astra high`).
+
+### W0 — Plan & Ledger (Coordinator, committed before W1)
+- `docs/plans/post-pixellab-stabilization.md`, `docs/decisions.md`.
+
+### W1 — Render, UI, Tooling & Tilegen (`CONTENT_HASH` unchanged)
+- **W1A (Core renderer):** `src/render/renderer.ts`, `src/render/bossVisuals.ts`, `src/render/regionalAir.ts`, `src/render/livingWorld.ts`, `tests/render/assetFailurePaths.test.ts`, `tests/render/stagePackRace.test.ts`, `tests/render/readability.test.ts` (and new `tests/render/stageWindAndStates.test.ts` if cleaner).
+- **W1B (Hazard cues):** `src/render/hazardCues.ts`, `tests/render/hazardCues.test.ts` (or existing owning test).
+- **W1D (Tooling & harness):** `tools/gfx/png.mjs`, `tools/tilegen/stage/build.mjs`, `tools/artgen/bosses/apply_nb3_boss.mjs`, `tools/artgen/apply_nb3_pack.mjs`, `tools/artgen/enemies/build_nb3_core_s{7,8,9,10}_units.mjs`, `tools/gfx/README.md`, `tools/gfx/capture.mjs`, `tests/sim/bots/balanceHarness.ts`, `tests/tools/gfxMetrics.test.ts` (or new `pngCheck` test).
+- **W1E (Tilegen seams):** `tools/tilegen/stage/configs/{core_s1,core_s7,core_s10}.mjs`, `assets/tiles/core_s{1,7,10}/tileset.{png,json}`, `assets/maps/core_s{1,7,10}.json`, `tests/render/coreStageTiles.test.ts`.
+- **W1F (Boss HUD strip):** `src/app/hudStore.ts`, `src/app/gameController.ts`, `src/ui/hud/CombatFrame.tsx`, `src/ui/styles/v8cabinet.css`, `tests/ui/arcadeUi.test.ts`, `tests/app/gameController.test.ts`.
+- **W1C (Boss visuals — runs after W1A merges):** `src/render/bossVisualsCore/{s4Leviathan,s6Otakebi,s7MagmaBehemoth,s8StormKraken,s10CrimsonSovereign}.ts`, `tests/render/bossRigCompositor.test.ts`, `tests/render/coreS6BossArtBible.test.ts` (if assertions change).
+- **W1 Gate:** `assetFailurePaths`, `stagePackRace`, `bossRigCompositor`, `readability`, `bulletContrast`, `coreStageTiles`, `coreS7toS10UnitsArtBible`, `nb3Bridge`, `tilegenClassicS3/S5/S7/S8`, `arcadeUi`, `gameController`, `v07Freeze` (hash unchanged), `pnpm verify:fast`, `gfx:capture` S1/S6/S7/S10, plus `Opus X-High` review.
+
+### W2 — Sim & Weapon Bugfixes (`CONTENT_HASH` unchanged unless strings/params)
+- **W2A (Weapons & combat):** `src/sim/systems/weapons/{seeker,spread,shared}.ts`, `src/sim/systems/combat.ts`, `src/content/weapons.ts` (stale comment only), `src/content/strings.en.ts` (Torch base copy only), owning `tests/sim/overhauls/*.test.ts`, `tests/sim/bossRigV2.test.ts` (if held-mine test belongs there).
+- **W2B (Enemies & stage mechanics):** `src/sim/systems/enemies.ts`, `src/sim/systems/stageMechanics.ts`, `tests/sim/stageMechanics.test.ts`.
+- **W2 Gate:** `v07Balance`, `tests/sim/overhauls/`, `stageMechanics`, `replay.test.ts`, `determinism.test.ts -t golden`, `pnpm verify:fast`, single `pnpm freeze:sim -- --write --reason "W2 sim and weapon bugfixes"`, plus quick Volt Wasp S9–S10 re-probe (for W3) and `Opus X-High` review.
+
+### W3 — Refit Cadence, Overhauls P1–P7 & Core S6–S10 Tuning (single `CONTENT_HASH` re-freeze)
+- **W3A (Schedule B & UI/docs):** `src/content/draftSchedule.ts`, `CORE_DESIGN.md` (and `ARCHITECTURE.md` refit note), `tests/content/v07Catalog.test.ts`, `tests/sim/refitOffer.test.ts`, `tests/sim/refitBuildcraft.test.ts`, `tests/sim/toaplanEngine.test.ts`, `tests/sim/sectors2to4.test.ts`, `tests/ui/refitBay.test.ts`, `tests/ui/refitBayIcons.test.ts`.
+- **W3B (Overhauls P1–P7 + Torch Lance melt + Wasp pass if probe warrants):** `src/content/overhauls/{spread,flame,flamer,seeker}.ts`, `src/content/weaponUpgrades.ts` (if schema/param type), `src/sim/systems/weapons/{shared,spread,flame,flamer,seeker}.ts`, `src/sim/systems/combat.ts` (Lance `≤96 px` `25%` ordinary-armor melt), `src/content/strings.en.ts`, `tests/sim/overhauls/*.test.ts`, `tests/sim/v07Balance.test.ts`, `tests/content/v07TtkEnvelope.test.ts`.
+- **W3C (Core S6–S10 bosses & sectors):** `src/content/types.ts`, `src/sim/systems/boss.ts` (opt-in phase-relative presence clock, `D-083` Sovereign Trophy S9→S10 check), `src/content/bosses/{coreS4,coreS6,coreS7,coreS9,coreS10}.ts`, `src/content/sectors/{sector6,sector7,sector8,sector9,sector10}.ts`, owning stage/boss/pacing/trophy tests (`pacingInvariants`, `bossDismantle`, `trophyBoons`, `campaignClear`, `bossBudgets`).
+- **W3 Gate:** `contentHashCoverage`, `v07Freeze`, `v07TtkEnvelope`, `budgets`, `v07Balance`, `campaignClear`, `pacingInvariants`, `trophyBoons`, `refitOffer`, `refitBuildcraft`, `determinism -t golden`, `pnpm balance:probe` (Shrike/Torch/Flamer/Wasp Flight & Role masks), `pnpm balance:sweep` (48 seeds, `D-078`), `HUMAN_BALANCE_GATES=1 pnpm exec vitest run tests/sim/humanBalance.test.ts tests/sim/humanBalanceCore.test.ts`, `pnpm freeze:sim -- --write --reason "W3 schedule B, overhauls P1-P7, Torch Lance melt, Core S6-S10 tuning"`, `pnpm verify:fast`, plus `Opus X-High` review.
+
+### W4 — Art, Contrast & Fighter Readability
+- **W4A (S10 hull rail grooves + S5 shadow silhouette):** `tools/spritegen/buildCoreS5Boss.ts` (and `assets/sprites/core-s5-boss/manifest.json`), S10 boss hull source/builder + `assets/sprites/core-s10-boss/`, `tests/render/coreS5BossArtBible.test.ts`, `tests/render/coreS7toS10BossArtBible.test.ts` (via `pnpm freeze:art`).
+- **W4B (S7/S9 dark-grey fighter rim-lift):** `tools/artgen/enemies/build_nb3_core_s{7,9}_units.mjs` (or source plates), `assets/sprites/core-s{7,9}-units/`, `tests/render/coreS7toS10UnitsArtBible.test.ts`, `node tools/simsize/enemyHitGeometry.mjs --check`.
+- **W4C (5-mode bullet-contrast audit & targeted recolors):** Run paired 5-mode (`raw`, `deuteranopia`, `protanopia`, `tritanopia`, `high_contrast`) captures on Core S6–S10; adjust only measured failing tile/landmark pixels and re-pin hashes.
+- **W4 Gate:** `enemyHitGeometry --check`, owning art-bible & `bulletContrast` & `readability` & `v07Baselines` tests, full `gfx:capture`, owning E2E specs (`refitTextFit`, `rendererRecovery`, `v08AssetLoadFailure`, `v08StagePackRace`, `mobileTouch`), **`pnpm verify:v1`** on exact integrated commit, plus `Opus X-High` review.
+
+### Final Verification Council (8 Agents, Read-Only)
+- `2× claude-opus-5-5` (`effort: "xhigh"`): architecture/invariants/sim-correctness + design/feel/plan-completeness.
+- `4× glm-5.4` (`thought_level: "high"`): render/boss-visibility diff review, weapon/overhaul diff review, S6–S10/schedule diff review, art/tooling/tests diff review.
+- `2× gpt-6.3-astra` (`reasoningEffort: "high"`): runtime/probe verification (re-running targeted checks & invariants) + adversarial edge-case/regression hunt (replay, co-op, Threat 0–5, Classic isolation).
+
+## 5. Integration Log
+
+*(Updated after each wave merges.)*
+
+| Wave | Integration SHA | Notes / Conflicts |
+|---|---|---|
+| W0 | *(pending)* | Plan & decision ledger `D-085`–`D-091` |
