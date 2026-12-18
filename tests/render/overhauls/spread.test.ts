@@ -1,7 +1,7 @@
 /**
  * Overhauls v3 W8b — `wpn_spread` Overhaul render hook (`drawSpreadOverhauls`): nothing for a bare Shrike; the local
  * focused Choke cone with the shared Overpressure / Breach arc; the Breach slug; one hot ring per Wall-Bank bounce; the
- * speed-scaled blade track; 24 px puffs and the 2 s flak band. Every mark is translucent and drawn only from
+ * speed-scaled blade track; 30 px puffs and the 150-tick flak band. Every mark is translucent and drawn only from
  * `RUNTIME_COLORS` Shrike / ring entries.
  */
 import type { Graphics } from 'pixi.js';
@@ -131,7 +131,7 @@ describe('drawSpreadOverhauls', () => {
     }
   });
 
-  it('measures the local Choke markers from the pilot only with a hull within 120 px and draws a single shared Overpressure / Breach arc', () => {
+  it('shows local Choke at every range without fizzle ticks and draws a single shared Overpressure / Breach arc', () => {
     const draw = (rank: number, local = 0b11, focused = true, targetYPx: number | null = 240): Recorder => {
       const world = makeWorld(fam(0, rank));
       world.players[0].focused = focused;
@@ -146,7 +146,7 @@ describe('drawSpreadOverhauls', () => {
     const params = WEAPON_UPGRADES.wu_spread_buckshot_1.params;
     const halfAngle = (params.coneAng! * Math.PI) / 1024;
     expect(choke.lineEnds[0]![1] / 2).toBeCloseTo(300 - Math.cos(halfAngle) * params.nearRangeFx! / FX_SCALE);
-    expect(choke.lineEnds.at(-1)![1] / 2).toBeCloseTo(300 - Math.cos(halfAngle) * params.rangeFx! / FX_SCALE);
+    expect(choke.lineEnds).toHaveLength(3);
     const pressure = draw(2);
     const breach = draw(3);
     expect(pressure.arcs).toEqual([[270, 600, 2 * WEAPON_UPGRADES.wu_spread_buckshot_2.params.closeRangeFx! / FX_SCALE]]);
@@ -155,11 +155,11 @@ describe('drawSpreadOverhauls', () => {
     expect(breach.colors.at(-1)).toBe(RUNTIME_COLORS.empRingCore.color);
     expect(draw(3, 0b10).strokes).toBe(0);
     expect(draw(3, 0b11, false).strokes).toBe(0);
-    expect(draw(3, 0b11, true, null).strokes).toBe(0);
-    expect(draw(3, 0b11, true, 120).strokes).toBe(0);
+    expect(draw(3, 0b11, true, null).lineEnds).toEqual(breach.lineEnds);
+    expect(draw(3, 0b11, true, 100).lineEnds).toEqual(breach.lineEnds);
   });
 
-  it('checks Choke range from Phantom Echo until it expires', () => {
+  it('moves Choke markers back to the pilot when Phantom Echo expires', () => {
     const world = makeWorld(bit('wu_spread_buckshot_1'));
     const p = world.players[0];
     p.focused = true;
@@ -173,13 +173,22 @@ describe('drawSpreadOverhauls', () => {
     // Markers originate at echoY (180 px), not the pilot's body (300 px).
     expect(echoRec.lineEnds[0]![1] / 2).toBeLessThan(180);
     expect(echoRec.lineEnds[0]![0] / 2).toBeLessThan(20);
-    const strokes = () => {
-      const rec = recorder();
-      drawSpreadOverhauls(frame(world, rec));
-      return rec.strokes;
-    };
     p.echoTicks = 0;
-    expect(strokes()).toBe(0);
+    const pilot = recorder();
+    drawSpreadOverhauls(frame(world, pilot));
+    expect(pilot.lineEnds[0]![1] - echoRec.lineEnds[0]![1]).toBeCloseTo(240);
+    expect(pilot.lineEnds[0]![0] - echoRec.lineEnds[0]![0]).toBeCloseTo(230);
+  });
+
+  it('draws a crescent on a moving blade child without Wall-Bank rings', () => {
+    const world = makeWorld(fam(1, 3));
+    pellet(world, fam(1, 3), 0);
+    Object.assign(world.pools.playerShots.find(s => s.active)!, { genDepth: 1, isShrapnel: true, vy: -3072 });
+    const rec = recorder();
+    drawSpreadOverhauls(frame(world, rec));
+    expect(rec.arcs).toEqual([[200, 300, 16]]);
+    expect(rec.circles).toHaveLength(0);
+    expectTranslucent(rec);
   });
 
   it.each([[972, -2088], [0, 0]])('trails the Breach slug by 22 px for velocity (%i, %i)', (vx, vy) => {
@@ -261,11 +270,11 @@ describe('drawSpreadOverhauls', () => {
     expect(rec.circles[0]![0]).toBeGreaterThan(135 * 2);
   });
 
-  it('Flak Puffs and the Flak Curtain band fade with their remaining life', () => {
+  it('Flak Puffs and the Flak Storm band fade with their remaining life', () => {
     const world = makeWorld(fam(2, 3));
     const regs = world.players[0].overhaulRegs;
     regs[SPREAD_REG.PUFF0] = (90 << 18) | (120 << 9) | 100;
-    regs[SPREAD_REG.CURTAIN] = (120 << 18) | (140 << 9) | 60;
+    regs[SPREAD_REG.CURTAIN] = (150 << 18) | (140 << 9) | 60;
     regs[SPREAD_REG.CURTAIN_X1] = 200;
     const fresh = recorder();
     drawSpreadOverhauls(frame(world, fresh));
@@ -276,6 +285,22 @@ describe('drawSpreadOverhauls', () => {
     const old = recorder();
     drawSpreadOverhauls(frame(world, old));
     expect(Math.max(...old.strokeAlphas)).toBeLessThan(Math.max(...fresh.strokeAlphas));
+  });
+
+  it('Flak Storm pulses its row pips every 30 ticks except in reduced flash mode', () => {
+    const world = makeWorld(fam(2, 3));
+    world.players[0].overhaulRegs[6] = (75 << 18) | (140 << 9) | 60;
+    world.players[0].overhaulRegs[7] = 200;
+    function pip(tick: number, reducedFlash = false) {
+      world.tick = tick;
+      const rec = recorder();
+      drawSpreadOverhauls({ ...frame(world, rec), reducedFlash });
+      expect(rec.strokeAlphas[0]).toBeCloseTo(0.4);
+      return rec.circles[0]![2];
+    }
+    expect(pip(31)).toBeGreaterThan(pip(30));
+    expect(pip(61)).toBe(pip(31));
+    expect(pip(31, true)).toBe(pip(30));
   });
 
   it('draws puffs 5 and 6 from regs 6-7 without Curtain, and regs 0-1 (keeping climb bit) with Curtain', () => {

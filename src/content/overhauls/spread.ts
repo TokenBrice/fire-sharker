@@ -3,8 +3,7 @@
 // Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Card bonuses scale stage damage only; boss damage is the
 // declared floor → peak (D-076, every floor ≥ 0 under D-077). Conditions (`SPREAD_BEHAVIOR.bossConditionBps`): BUCKSHOT = a focused hit within
-// point-blank range (full within 64 px, tapering to 0 at 120 px; the Breach slug 96 px), SLIPSTREAM = the plane was moving when it fired, FLAK = the part
-// sits within 128 px of the muzzle.
+// point-blank range (full within 64 px, tapering to 0 at 120 px; the Breach slug 96 px), SLIPSTREAM III = moving at fire time, FLAK = fixed bonus.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
@@ -18,49 +17,48 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'buckshot',
     name: 'BUCKSHOT',
-    summary: 'Focus chokes the fan near enemies.',
+    summary: 'Focus tightens the fan at any range.',
     cards: [
       {
         title: 'Choke',
         subtitle: '10° slug cluster',
-        summary: 'Hull within 120 px? Focus fires a 10° blast up to +80%. Otherwise keep the full fan.',
-        // Boss: +4% at range → +15% on focused hits within 64 px, tapering back to the floor at 120 px.
-        bossFloorDeltaBps: 400,
+        summary: 'Focus narrows the fan to 10° for its full reach. Close hits deal up to +80% damage.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_500,
         primitive: 'standard',
-        // `rangeFx`: focused pellet reach (the fizzle). Stage ramp (balance-v5): +80% within 32 px of the hull, +60% at
+        // Stage ramp independent of pellet reach: +80% within 32 px of the hull, +60% at
         // 64 px, ×1.00 at 120 px (never below the v4 +60% step inside 64 px).
         params: {
           coneAng: 28,
+          convergeRefBps: 7_000,
           nearInnerFx: 8_192,
           nearPeakBps: 18_000,
           nearRangeFx: 16_384,
           nearDamageBps: 16_000,
           nearOuterFx: 30_720,
-          rangeFx: 30_720,
+          rangeFx: 92_160,
         },
       },
       {
         title: 'Overpressure',
-        subtitle: 'Point-blank JAM',
-        summary: 'Focused hits within 96 px JAM foes for 90 ticks and shove air back 12 px (boss parts: JAM rule).',
-        bossFloorDeltaBps: 400,
+        subtitle: 'Piercing JAM',
+        summary: 'Focused pellets gain +2 pierce. Focused hits JAM for 90 ticks, shred 25% armor and shove air within 96 px.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_000,
         primitive: 'standard',
-        params: { closeRangeFx: 24_576, jamTicks: 90, jamScaleBps: 0 },
+        params: { closeRangeFx: 24_576, jamTicks: 90, jamScaleBps: 0, armorPenBps: 2_500, pierceBonus: 2 },
       },
       {
         title: 'Breach Cannon',
         subtitle: 'Charged shell',
-        summary: 'Focus fires a ×3 slug in line within 96 px. Every 8th focused volley fires a 360 px ×2.5–4 shell.',
-        // Boss 1.19× (free fan, or the part out of reach) → 1.59× point-blank (BUCKSHOT I–III + Kinetic Fan + Wall-Bank).
-        bossFloorDeltaBps: 700,
-        bossPeakDeltaBps: 2_600,
+        summary: 'Focus fires a ×3 slug in line within 96 px. Every 4th focused volley fires a 360 px ×2.5–4 shell.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 2_400,
         primitive: 'standard',
         // `nearDamageBps`: slug damage (× the whole tier volley).
         params: {
           closeRangeFx: 24_576, armorPenBps: 10_000, pierceBonus: 2, rangeFx: 30_720,
-          everyNth: 8, nearInnerFx: 16_384, nearPeakBps: 40_000, nearRangeFx: 24_576,
+          everyNth: 4, nearInnerFx: 16_384, nearPeakBps: 40_000, nearRangeFx: 24_576,
           nearDamageBps: 30_000, farRangeFx: 92_160, farDamageBps: 25_000,
         },
       },
@@ -74,19 +72,18 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Kinetic Fan',
         subtitle: 'Strafe lean',
-        summary: 'Free fan leans 35° into strafes; flying forward: +60% speed and reach.',
-        // Boss: +1% standing still (lifts the 0.998× measured floor), +5% while moving.
-        bossFloorDeltaBps: 100,
+        summary: 'Spears and inner chevrons gain +1 pierce. Strafe to lean 35° or climb for +60% speed and reach in free fire.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { steerMaxAng: 100, reachBps: 16_000 },
+        params: { steerMaxAng: 100, pierceBonus: 1, reachBps: 16_000 },
       },
       {
         title: 'Wall-Bank',
         subtitle: 'Double bounce',
-        summary: 'Pellets bounce off the side walls twice and deal +50% per bounce.',
-        bossFloorDeltaBps: 300,
-        bossPeakDeltaBps: 300,
+        summary: 'Pellets bounce twice off side walls, gaining +1 pierce and +50% damage per bounce.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         // `bounceDamageBps`: damage after one bounce (each further bounce adds the same +50%).
         params: { wallBounces: 2, bounceDamageBps: 15_000 },
@@ -94,13 +91,13 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Slipstream Blades',
         subtitle: 'Speed blades',
-        summary: '6 blades sweep ahead at 48–96 px, cut ordnance and hit air and ground for ×1.5–3 with speed.',
-        // Blades never touch bosses (stage-only); the full fan does. Boss 1.14× still → 1.21× moving (SLIPSTREAM I–III).
+        summary: '6 blades sweep 48–96 px, cut ordnance and hit air and ground for ×1.5–3. Move to fire piercing crescents.',
         bossFloorDeltaBps: 1_000,
         bossPeakDeltaBps: 1_300,
         primitive: 'orbit',
         // `wallBounces` / `bounceDamageBps` mirror Wall-Bank for the preview.
         params: {
+          periodTicks: 18, projectileSpeedFx: 3_072, rangeFx: 61_440, fragmentBps: 8_000,
           orbitRadiusFx: 12_288,
           orbitRadiusMaxFx: 24_576,
           orbitRearmTicks: 12,
@@ -119,45 +116,48 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'flak',
     name: 'FLAK',
-    summary: 'Pellets burst into anti-ordnance flak.',
+    summary: 'Pellets burst near foes or ordnance.',
     cards: [
       {
         title: 'Flak Screen',
-        subtitle: 'Ordnance airburst',
-        summary: 'Pellets airburst once within 24 px of enemy ordnance, cut it, blast air around it and fly on.',
-        bossFloorDeltaBps: 300,
-        bossPeakDeltaBps: 300,
+        subtitle: 'Proximity burst',
+        summary: 'Pellets burst once within 24 px of foes or ordnance, blast air and ground, cut ordnance and fly on.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'fuse',
-        // `nearDamageBps`: the air blast (× the tier volley) inside `splashRadiusFx`.
+        // `nearDamageBps`: the blast (× the tier volley) inside `splashRadiusFx`.
         params: { fuseTriggerRadiusFx: 6_144, cutsOrdnance: true, splashRadiusFx: 6_144, nearDamageBps: 6_000 },
       },
       {
         title: 'Flak Puffs',
         subtitle: 'Slowing puffs',
-        summary: 'Airbursts leave 90-tick puffs that slow enemy bullets to 50% and burn air.',
-        bossFloorDeltaBps: 200,
-        bossPeakDeltaBps: 200,
+        summary: 'Up to 6 puffs burn air and ground, shred armor and slow bullets to 50% within 30 px for 90 ticks.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'anchor',
-        // `nearDamageBps`: burn DPS (× the tier volley per second) on air inside a puff.
-        params: { anchorTicks: 90, anchorRadiusFx: 7_680, anchorCap: 6, slowScaleBps: 5_000, nearDamageBps: 14_000, burnTicks: 60 },
+        // `nearDamageBps`: burn DPS (× the tier volley per second) inside a puff.
+        params: {
+          anchorTicks: 90, anchorRadiusFx: 7_680, anchorCap: 6, anchorPulseTicks: 30, armorPenBps: 2_500,
+          slowScaleBps: 5_000, nearDamageBps: 14_000, burnTicks: 60,
+        },
       },
       {
-        title: 'Flak Curtain',
+        title: 'Flak Storm',
         subtitle: 'Flak line',
-        summary: 'Pellets lay a 2 s line at 192 px: cuts ordnance, slows bullets 40%. Partner +30% vs stage foes.',
-        // Pellets keep their full reach: boss 1.12× on far parts → 1.15× on parts within 128 px (FLAK I–III).
-        bossFloorDeltaBps: 700,
+        summary: '150-tick storm pulses shrapnel, cuts ordnance and slows bullets to 40%. Partner shots gain +30% vs stage foes.',
+        bossFloorDeltaBps: 1_000,
         bossPeakDeltaBps: 1_000,
         primitive: 'anchor',
         // `rangeFx`: travel distance at which a pellet plants the line (it flies on). `linkWidthFx`: line half-width.
-        // `nearDamageBps`: partner bonus (stage foes only, while the Shrike is Alive; applied at hit time). `nearRangeFx`: the boss condition distance (muzzle → part hull).
+        // `nearDamageBps`: partner bonus on stage foes. `fragmentBps`: shrapnel pulse per volley.
         params: {
           rangeFx: 49_152,
-          durationTicks: 120,
+          durationTicks: 150,
+          anchorPulseTicks: 30,
+          fragmentBps: 6_000,
           slowScaleBps: 4_000,
           linkWidthFx: 4_096,
           nearDamageBps: 13_000,
-          nearRangeFx: 32_768,
           burnTicks: 60,
         },
       },
