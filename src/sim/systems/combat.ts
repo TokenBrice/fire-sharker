@@ -2171,7 +2171,7 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
     const grazeR = knifeEdge ? prm.knifeEdgeGrazeRadiusFx : effectiveGrazeRadiusFx(p);
     const payMult = knifeEdge ? prm.knifeEdgeGrazeMult : 1;
     const capMult = payMult * (hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY) ? prm.grazeBatteryMult : 1);
-    // Gatekeeper Trophy (D-083): beam grazes pay its magnitude of the Capacitor credit.
+    // Citadel Trophy (`trophy_gatekeeper`, D-083): beam grazes pay its magnitude of the Capacitor credit.
     const gatekeeper = registry.trophyBoons.trophy_gatekeeper;
     const beamCapBps = trophyBoonMagnitude(p, gatekeeper.bit, gatekeeper);
     const capTarget = grazeCreditTarget(world, p);

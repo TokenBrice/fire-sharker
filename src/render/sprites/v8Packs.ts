@@ -297,11 +297,11 @@ function packBundleFrom(loaded: readonly V8LoadedPack[]): V8LoadedPackBundle | n
   return bundleInOrder(ordered);
 }
 
-/** Keep earlier successes across retries, with the newest copy of each recovered core pack. */
-export function mergeCorePacks(previous: V8LoadedPackBundle | null, retry: V8LoadedPackBundle): V8LoadedPackBundle {
+/** Keep earlier successes across retries in canonical `PACK_ORDER`, with the newest copy of each recovered pack. */
+export function mergePackBundles(previous: V8LoadedPackBundle | null, retry: V8LoadedPackBundle): V8LoadedPackBundle {
   const byDir = new Map(previous?.packs.map(pack => [pack.dir, pack]));
   for (const pack of retry.packs) byDir.set(pack.dir, pack);
-  return bundleInOrder(corePackDirs().map(dir => byDir.get(dir)).filter(pack => pack !== undefined));
+  return packBundleFrom([...byDir.values()])!;
 }
 
 function bundleInOrder(ordered: readonly V8LoadedPack[]): V8LoadedPackBundle {

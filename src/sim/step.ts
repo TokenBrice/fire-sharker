@@ -291,7 +291,7 @@ export function stepWorld(
   stepPlayerDamageAndKills(world, registry, ctx);
   settleBossOutcome(world, registry);
   // 10. Vortex fields pull & overcharge loose medals, then pickups & economy (a collected Zeppelin crate defers
-  //     into the post-boss bay or opens immediately in Core S9/S10).
+  //     into the post-boss bay or opens immediately on stages with `deferCrateToPostBoss: false` (none currently drop a crate)).
   stepStagePickupFields(world);
   const econRes = stepPickupsAndEconomy(world, registry);
 
@@ -310,7 +310,7 @@ export function stepWorld(
   }
 
   // A crate picked up this tick resolves BEFORE the sector hand-off so its deferral joins this stage's
-  // post-boss Refit Bay (immediate bays in Core S9/S10 only open outside victory grace).
+  // post-boss Refit Bay (immediate crate bays on stages with `deferCrateToPostBoss: false` only open outside victory grace).
   if (econRes.cratePickup && world.phase === 'Playing') {
     resolveCratePickup(world, registry, econRes.crateInVictoryGrace);
   }

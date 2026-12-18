@@ -363,10 +363,35 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
       missing = dirs[1];
       await renderer.prepareSector('classic_s3');
       expect(renderer.getLastSectorLoadError()).toBeNull();
-      expect(priv.v8CoreBundle.dirs).toEqual(dirs);
-      expect(priv.v8CoreBundle.packs[2]).toBe(newest);
+      expect(new Set(priv.v8CoreBundle.dirs)).toEqual(new Set(dirs));
+      expect(priv.v8CoreBundle.dirs).toHaveLength(dirs.length);
+      expect(priv.v8CoreBundle.packs.find(p => p.dir === newest.dir)).toBe(newest);
       for (const [id, sprite] of newest.sprites) expect(priv.v8CoreBundle.sprites.get(id)).toBe(sprite);
       for (const dir of dirs) expect(renderer.getHybridAtlas()!.has(`v8_failtest_${dir}`)).toBe(true);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('unites alternating same-sector stage pack successes instead of dropping a mounted pack', async () => {
+    const sector = 'sec_6_sky_citadel';
+    const [first, second] = stagePackDirsForSector(sector);
+    expect(first && second).toBeTruthy();
+    let missing = first!;
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async (dir) => (dir === missing ? null : makeSyntheticPack(dir)));
+    overrideKit(sector, async () => CLASSIC_S3_SOURCES);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      await renderer.prepareSector(sector);
+      expect(renderer.getLastSectorLoadError()?.failedPacks).toEqual([first]);
+      expect(renderer.getHybridAtlas()!.has(`v8_failtest_${second}`)).toBe(true);
+      missing = second!;
+      await renderer.prepareSector(sector);
+      expect(renderer.getLastSectorLoadError()).toBeNull();
+      expect(renderer.getHybridAtlas()!.has(`v8_failtest_${first}`)).toBe(true);
+      expect(renderer.getHybridAtlas()!.has(`v8_failtest_${second}`)).toBe(true);
     } finally {
       renderer.dispose();
     }

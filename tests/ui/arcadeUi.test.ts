@@ -1717,7 +1717,7 @@ describe('Core V2 boss form pips & Refit Bay trophy strip (Council 1 P1)', () =>
     const strip = byId(two, 'refit-trophies-p1');
     expect(strip.closest('.fs-rb-pane-head')).toBe(head);
     expect(strip.textContent).not.toContain('TROPHIES');
-    expect([...head!.querySelectorAll('[data-trophy-bit]')].map((el) => el.textContent)).toEqual(['GRIT', 'RAIL', 'KILN', 'REEF', 'GATE', 'SOV']);
+    expect([...head!.querySelectorAll('[data-trophy-bit]')].map((el) => el.textContent)).toEqual(['GRIT', 'RAIL', 'KILN', 'REEF', 'CTDL', 'SOV']);
     expect(byId(two, 'refit-trophy-oc-p1').closest('.fs-rb-pane-head')).toBe(head);
     expect(head?.querySelectorAll('button')).toHaveLength(0); // the strip is read-only: no extra buttons / modals
     expect(two.querySelectorAll('[role="dialog"]')).toHaveLength(1);

@@ -127,7 +127,7 @@ import {
   corePackDirs,
   hasV8PackLoaderAvailable,
   loadV8CorePacks,
-  mergeCorePacks,
+  mergePackBundles,
   missingPackDirs,
   peekV8StagePackBundle,
   resolveMergedV8Mapping,
@@ -2668,7 +2668,7 @@ export class PixiRenderer {
       pending.push(
         coreLoad.then((b) => {
           if (b && b.dirs.some(dir => !loadedCoreBundle?.dirs.includes(dir))) {
-            loadedCoreBundle = mergeCorePacks(loadedCoreBundle, b);
+            loadedCoreBundle = mergePackBundles(loadedCoreBundle, b);
             coreUpdated = true;
           }
         }),
@@ -2694,11 +2694,11 @@ export class PixiRenderer {
       if (coreUpdated && loadedCoreBundle) {
         this.v8CoreBundle = loadedCoreBundle;
       }
-      // A transient retry can lose previously loaded packs, even while recovering core art.
+      // Union earlier same-sector successes so a transient retry never drops a mounted pack.
       const mounted = this.v8MountedStageSectorId === sectorId ? this.v8MountedStageBundle : null;
       const covered = mounted !== null && (!loadedPackBundle || loadedPackBundle.dirs.every(dir => mounted.dirs.includes(dir)));
-      if (covered && (!loadedPackBundle || loadedPackBundle.dirs.length < mounted.dirs.length)) {
-        loadedPackBundle = mounted;
+      if (mounted !== null) {
+        loadedPackBundle = covered || !loadedPackBundle ? mounted : mergePackBundles(mounted, loadedPackBundle);
       }
       if (loadedPackBundle) {
         this.v8StageBundle = loadedPackBundle;

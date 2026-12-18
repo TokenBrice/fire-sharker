@@ -342,7 +342,7 @@ export function statDeltas(from: Readonly<PilotStatBlock>, to: Readonly<PilotSta
 const OVERHAUL_ACTIONS: Partial<Record<WeaponUpgradeId, string>> = {
   wu_spread_buckshot_1: 'Focus narrows the fan (+80% up close) when a foe is within 120 px. Otherwise keep the full fan.',
   wu_spread_buckshot_2: 'Land focused hits within 96 px to jam foes for 1.5 s and shove air 12 px. Boss jams are shorter.',
-  wu_spread_buckshot_3: 'Focus on a foe within 96 px for a ×3 piercing slug. Every 8th volley fires a 360 px ×2.5–4 shell.',
+  wu_spread_buckshot_3: 'Focus on a foe within 96 px for a ×3 piercing slug. Every 8th focused volley fires a 360 px ×2.5–4 shell.',
   wu_spread_slipstream_1: 'Strafe without Focus to tilt the fan 35°. Fly forward for +60% pellet speed and reach.',
   wu_spread_slipstream_3: 'Fly faster to widen 6 blades ahead (48–96 px). Cut ordnance; hit air and ground for ×1.5–3.',
   wu_spread_flak_1: 'Fire past ordnance. Pellets burst once within 24 px, cut it, hit nearby aircraft and fly on.',
