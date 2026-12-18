@@ -508,6 +508,13 @@ const FOCUS_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
  * 120 px fizzle, Guidance's reticle) fail it at long range, so a human holds FOCUS only where the card works.
  */
 export function focusedVolleyReaches(p: PlayerState, target: EnemySlot, registry: ContentRegistry): boolean {
+  if (p.weaponId === 'wpn_spread') {
+    // D-077: conditional Choke only activates within rangeFx (120 px) of a hull; past that, FOCUS emits the plain fan
+    // at half move speed, so only hold FOCUS where Choke actually engages (also pinned by humanBotFocus.test.ts).
+    const rangeFx = registry.weaponUpgrades.wu_spread_buckshot_1?.params.rangeFx ?? 30_720;
+    const dy = p.y >= target.y ? p.y - target.y : target.y - p.y;
+    if (dy > rangeFx + target.radiusFx) return false;
+  }
   const tierDef = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
   FOCUS_GEO.cx = target.x;
   FOCUS_GEO.cy = p.y;

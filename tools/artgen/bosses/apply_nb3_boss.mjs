@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { checkSpriteSheet, decodePng, encodePng, readPng } from '../../gfx/png.mjs';
 import { rgbToHex } from '../clean.mjs';
 import { auditAsset, REPO_ROOT } from '../nb3.mjs';
+import { paintBroadsideRails } from '../../spritegen/units/bossS10/sovereignV2.ts';
 
 const UNITS = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
 const ALLOWED_HEX = new Set([UNITS.shared.outline.toLowerCase()]);
@@ -64,7 +65,10 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
     if (!entry) {
       throw new Error(`${packName}: nb3_sources/${file} has no matching sprite id '${id}' in manifest.json`);
     }
-    const overlay = readPng(join(srcDir, file));
+    let overlay = readPng(join(srcDir, file));
+    if (packName === 'core-s10-boss' && id === 'dread_mid') {
+      overlay = paintBroadsideRails(overlay);
+    }
     if (overlay.width !== entry.w || overlay.height !== entry.h) {
       throw new Error(
         `${packName}/${id}: size mismatch (${overlay.width}x${overlay.height} vs manifest ${entry.w}x${entry.h})`,

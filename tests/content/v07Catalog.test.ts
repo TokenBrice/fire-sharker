@@ -565,6 +565,10 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
       expect(Number.isInteger(WEAPON_UPGRADES[id].bossPeakDeltaBps)).toBe(true);
       expect(Number.isInteger(WEAPON_UPGRADES[id].bossTargetCeilingBps)).toBe(true);
     }
+    // Breach Cannon stores its banked focused-volley counter in bits 8..10 of overhaulRegs[0] (3 bits -> max everyNth 8).
+    const breachEveryNth = WEAPON_UPGRADES.wu_spread_buckshot_3.params.everyNth ?? 8;
+    expect(breachEveryNth).toBeGreaterThanOrEqual(1);
+    expect(breachEveryNth).toBeLessThanOrEqual(8);
   });
 
   it('upgradeBit / hasUpgradeBit / nextRankInFamily walk ranks I → II → III then exhaust', () => {
