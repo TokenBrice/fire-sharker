@@ -898,6 +898,19 @@ describe('1B N3 ORBIT — cap 6, LUT orbit, ordnance + non-boss hits, 0 standard
     expect(foe.hpSub).toBe(10_000 - DMG);
   });
 
+  it('optional hit radius reaches a hull at 6 px and rearms on the next 12-tick cycle', () => {
+    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const params = { orbitHitRadiusFx: 1_536, orbitRearmTicks: 12 };
+    const orb = spawnOrbiter(ctx, p, RADIUS, 0, DMG, 600, false, 0, params)!;
+    const foe = spawnNonBoss(world, orb.x + 1_536 + 256, orb.y, 10_000, 'ground', 256);
+    const outside = spawnNonBoss(world, orb.x + 1_536 + 257, orb.y, 10_000, 'air', 256);
+    for (let i = 0; i < 12; i++) syncOrStepPilotOrbiters(ctx, p, null, 0, params);
+    expect(foe.hpSub).toBe(10_000 - DMG);
+    syncOrStepPilotOrbiters(ctx, p, null, 0, params);
+    expect(foe.hpSub).toBe(10_000 - 2 * DMG);
+    expect(outside.hpSub).toBe(10_000);
+  });
+
   it('ring-overwrites hitUids strictly ≤ 8 on persistent orbiters', () => {
     const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
     for (let i = 0; i < 6; i++) spawnOrbiter(ctx, p, RADIUS, ANG_VEL, DMG, 600, false, 0);

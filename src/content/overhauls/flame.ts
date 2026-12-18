@@ -26,11 +26,11 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Jet Lance',
         subtitle: 'Focus jet',
-        summary: 'Focus narrows the cone to 50%: +40% reach and +1 pierce.',
+        summary: 'Focus halves the cone, adds 40% reach and +1 pierce, melts 25% of stage armor within 96 px.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1 },
+        params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, armorPenBps: 2_500, closeRangeFx: 24_576 },
       },
       {
         title: 'Heat Build',
@@ -153,17 +153,18 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Thermal Aegis Ring',
         subtitle: 'Cutter ring',
-        summary: '6 cutters orbit at 40 px: they cut ordnance and jam foes. Co-op: rings both pilots.',
-        // The ring on the part is the bonus (the v3 −25% cone is gone, so the peak rises by its −750). Boss 1.04×–1.07×
-        // → 1.105×–1.265× with the ring on the part (the top end is Heat Build's own peak).
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 650,
+        summary: '6 cutters orbit at 56 px, cut ordnance, burn foes and JAM even boss guns. Links both pilots.',
+        bossFloorDeltaBps: 1_000,
+        bossPeakDeltaBps: 1_300,
         primitive: 'orbit',
         params: {
           cutsOrdnance: true,
           reflectsOrdnance: true,
           splashRadiusFx: 6_144,
-          orbitRadiusFx: 10_240,
+          orbitRadiusFx: 14_336,
+          orbitRearmTicks: 20,
+          burnDpsSub: 6_000,
+          burnTicks: 90,
           orbitRadiusMaxFx: 22_528,
           orbitCap: 6,
           orbitAngVelAng: 10,

@@ -1653,10 +1653,11 @@ export function spawnOrbiter(
   maxAgeTicks: number,
   ordnanceBreaker: boolean,
   kind: number,
+  params?: OverhaulParams,
 ): V07ShotSlotView | null {
   const count = countPilotOrbiters(ctx, p.pilot);
   if (count >= MAX_ORBITERS_PER_PILOT) return null;
-  const orbiter = spawnShotAt(ctx, p, p.x + radiusFx, p.y, ANGLE_UP, 0, 768, damageSub, 0, maxAgeTicks, 0);
+  const orbiter = spawnShotAt(ctx, p, p.x + radiusFx, p.y, ANGLE_UP, 0, params?.orbitHitRadiusFx ?? 768, damageSub, 0, maxAgeTicks, 0);
   if (orbiter === null) return null;
   orbiter.shotBehavior = SHOT_BEHAVIOR.ORBIT;
   orbiter.orbitRadiusFx = radiusFx;
@@ -1680,10 +1681,11 @@ export function ensureOrbiters(
   maxAgeTicks: number,
   ordnanceBreaker: boolean,
   kind: number,
+  params?: OverhaulParams,
 ): number {
   let spawned = 0;
   for (let i = countPilotOrbiters(ctx, p.pilot); i < minInt(target, MAX_ORBITERS_PER_PILOT); i++) {
-    if (spawnOrbiter(ctx, p, radiusFx, angVelAng, damageSub, maxAgeTicks, ordnanceBreaker, kind) === null) break;
+    if (spawnOrbiter(ctx, p, radiusFx, angVelAng, damageSub, maxAgeTicks, ordnanceBreaker, kind, params) === null) break;
     spawned += 1;
   }
   return spawned;
@@ -1729,7 +1731,12 @@ export function syncOrStepPilotOrbiters(
   p: V07PilotWeaponView,
   onHit: V07OrbiterHitFn | null,
   radiusOverrideFx = 0,
+  params?: OverhaulParams,
+  offsetXFx = 0,
+  offsetYFx = 0,
+  damageOverrideSub = 0,
 ): number {
+  const rearm = params?.orbitRearmTicks ?? 0;
   let count = 0;
   for (const s of ctx.world.pools.playerShots) {
     const orbiter = s as V07ShotSlotView;
@@ -1745,13 +1752,15 @@ export function syncOrStepPilotOrbiters(
       orbiter.active = false;
       continue;
     }
+    if (rearm > 0 && (orbiter.ageTicks - 1) % rearm === 0) orbiter.hitUids.length = 0;
+    if (damageOverrideSub > 0) orbiter.damageSub = damageOverrideSub;
     orbiter.prevX = orbiter.x;
     orbiter.prevY = orbiter.y;
     orbiter.orbitAngleAng = (orbiter.orbitAngleAng + orbiter.orbitAngVelAng) & ANGLE_MASK;
     resolveOrbitCentre(ctx.world, p, orbiter.orbitCenterPilot);
     const radiusFx = radiusOverrideFx > 0 ? radiusOverrideFx : orbiter.orbitRadiusFx;
-    orbiter.x = ORBIT_CENTRE.x + fxMul(fxCos(orbiter.orbitAngleAng), radiusFx);
-    orbiter.y = ORBIT_CENTRE.y + fxMul(fxSin(orbiter.orbitAngleAng), radiusFx);
+    orbiter.x = ORBIT_CENTRE.x + offsetXFx + fxMul(fxCos(orbiter.orbitAngleAng), radiusFx);
+    orbiter.y = ORBIT_CENTRE.y + offsetYFx + fxMul(fxSin(orbiter.orbitAngleAng), radiusFx);
     orbiter.angleAng = orbiter.orbitAngleAng;
     for (const e of ctx.world.pools.enemies) {
       if (!isNonBossTarget(e) || orbiter.hitUids.includes(e.uid)) continue;

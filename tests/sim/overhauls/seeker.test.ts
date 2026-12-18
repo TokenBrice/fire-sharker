@@ -14,6 +14,7 @@ import { fxAtan2, fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { SLOW_FIELD_KIND, allocEnemy, allocEnemyBullet, enemyJammedAt, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { SEEKER_BEHAVIOR, SHOT_BEHAVIOR, WASP_REG, WASP_ROLE, type V07ShotSlotView, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
 import { SEEKER_BASE_TURN_ANG, overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, spawnShotAt } from '@sim/systems/weapons/shared';
@@ -625,6 +626,31 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     expect(marked.lockedOther).toBe(0);
   });
 
+  it('homing priority rotates over exposed targets, falls back to defended waves and preserves mixed boss order', () => {
+    for (const mode of ['mixed', 'defended', 'plain', 'boss'] as const) {
+      const rig = makeRig(0);
+      rig.step(FIRE);
+      const targets = [50, 90, 130, 170, 210].map(x => spawnEnemy(rig.world, x, 90));
+      if (mode !== 'plain') {
+        targets[0]!.shieldedByUid = targets[1]!.uid;
+        targets[2]!.stanceTicks = 20;
+        targets[4]!.armorBps = 5_000;
+      }
+      if (mode === 'defended') {
+        targets[1]!.stanceTicks = 10;
+        targets[3]!.armorBps = 8_000;
+      }
+      if (mode === 'boss') targets[3]!.bossPartId = 'boss_s1_colossus_turret_fl';
+      const shots = waspShots(rig.world);
+      expect(shots.length).toBeGreaterThan(5);
+      rig.p.seekerRrIndex = 3;
+      for (const s of shots) s.retargetTimerTicks = 1;
+      stepMotionAndEnemyAI(rig.world, REG, getLiveOverhaulContext(rig.world, REG));
+      const expected = mode === 'mixed' ? [targets[1]!, targets[3]!] : targets;
+      expect(shots.map(s => s.homingTargetUid), mode).toEqual(shots.map((_, i) => expected[(3 + i) % expected.length]!.uid));
+    }
+  });
+
   it('homing eligibility applies at acquisition: no missile ever steers toward a foe the cards forbid (W8d finding 4)', () => {
     // Graze Lock (with Lightning Rod): a fresh missile's first turn is toward the marked foe, never the nearer unmarked one.
     {
@@ -807,12 +833,13 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     const drones = () => escortDrones(rig.world);
     expect(drones()).toHaveLength(6);
     for (const d of drones()) {
+      expect(d.orbitRadiusFx).toBe(40 * PX);
       expect(d.ordnanceBreaker).toBe(true);
       expect(d.isShrapnel).toBe(true);
     }
     expect(drones().filter((d) => d.orbitCenterPilot === 1)).toHaveLength(3);
     // A foe parked on the ring gets jammed.
-    const foe = rig.pin(spawnEnemy(rig.world, 120, PLANE_Y - 24, { radiusPx: 12 }));
+    const foe = rig.pin(spawnEnemy(rig.world, 120, PLANE_Y - 40, { radiusPx: 12 }));
     let jammed = false;
     for (let t = 0; t < 30 && !jammed; t++) {
       rig.step(0);

@@ -14,7 +14,7 @@ import { fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { allocEnemy, allocEnemyBullet, allocPickup, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PickupSlot } from '@sim/state/pools';
 import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restoreWorldState, type WorldState } from '@sim/state/world';
-import { getLiveOverhaulContext } from '@sim/systems/combat';
+import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { SHOT_BEHAVIOR, cardBossFloorDeltaBps, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
 import { FLAMER_BEHAVIOR } from '@sim/systems/weapons/flamer';
 import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
@@ -461,17 +461,21 @@ describe('HYDRA — the flanks fly against your movement', () => {
     const orbiters = (): V07ShotSlotView[] =>
       (world.pools.playerShots as V07ShotSlotView[]).filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
     expect(orbiters()).toHaveLength(6);
+    expect(orbiters().every(s => s.orbitRadiusFx === 48 * PX)).toBe(true);
     expect(orbiters().every((s) => s.ordnanceBreaker && s.isShrapnel)).toBe(true);
     expect(orbiters().every((s) => s.damageSub === Math.trunc((TIER6_VOLLEY * 4_000) / 10_000))).toBe(true);
     const meanX = (): number => orbiters().reduce((sum, s) => sum + s.x, 0) / orbiters().length;
     expect(Math.abs(meanX() - p.x)).toBeLessThan(3 * PX);
     step(world, FIRE | RIGHT, 0, 20);
     expect(p.x - meanX(), 'the ring trails the plane').toBeGreaterThan(20 * PX);
-    const spread = Math.max(...orbiters().map((s) => s.x)) - Math.min(...orbiters().map((s) => s.x));
-    expect(spread, 'the ring tightens at speed').toBeLessThan(2 * 7_168);
+    p.overhaulRegs[2] = packVel(MOVE_SPEED_FX, 0);
+    FLAMER_BEHAVIOR.stepOrbiters(getLiveOverhaulContext(world, REG), p);
+    for (const s of orbiters()) {
+      expect(Math.round(Math.hypot(s.x - p.x + 32 * PX, s.y - p.y) / PX)).toBe(36);
+    }
     // A missile in the ring's path is cut.
     step(world, FIRE, 0, 40);
-    const m = placeMissile(world, (p.x >> 8) + 28, p.y >> 8);
+    const m = placeMissile(world, (p.x >> 8) + 48, p.y >> 8);
     step(world, FIRE, 0, 40);
     expect(m.active).toBe(false);
   });
@@ -481,7 +485,7 @@ describe('HYDRA — the flanks fly against your movement', () => {
       const world = makeWorld(fam(HYDRA, 3));
       const p = world.players[0];
       step(world, FIRE, 0, 70);
-      const big = placeEnemy(world, 135, 300, 'air', 50_000_000, 60);
+      const big = placeEnemy(world, 135, 300, 'air', 50_000_000, 75);
       p.overhaulRegs[2] = moving ? packVel(MOVE_SPEED_FX, 0) : 0;
       FLAMER_BEHAVIOR.stepOrbiters(getLiveOverhaulContext(world, REG), p);
       return big.maxHpSub - big.hpSub;
@@ -496,9 +500,22 @@ describe('HYDRA — the flanks fly against your movement', () => {
       { stage: 1_000, boss: 1_000 },
       { stage: 1_000, boss: 1_000 },
     ]);
-    // Peak rose by the removed core cost (−150 → +100): Steering 200 → 400, Wings 0 → 300, Whirls 0 → 100.
+    // Steering 200 → 400, Wings 0 → 300, Whirls 1,000 → 1,200.
     const mask = fam(HYDRA, 3);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([10_200, 10_800]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([11_200, 11_900]);
+  });
+
+  it('Fire-Ring Whirls rearm after 15 ticks', () => {
+    const world = makeWorld(fam(HYDRA, 3));
+    step(world, 0);
+    const ctx = getLiveOverhaulContext(world, REG);
+    const orb = world.pools.playerShots.find(s => s.active && s.shotBehavior === SHOT_BEHAVIOR.ORBIT)!;
+    const enemy = placeEnemy(world, 135, 300, 'air', 1_000_000, 50);
+    orb.ageTicks = 0;
+    for (let i = 0; i < 15; i++) FLAMER_BEHAVIOR.stepOrbiters(ctx, world.players[0]);
+    expect(enemy.maxHpSub - enemy.hpSub).toBe(orb.damageSub);
+    FLAMER_BEHAVIOR.stepOrbiters(ctx, world.players[0]);
+    expect(enemy.maxHpSub - enemy.hpSub).toBe(2 * orb.damageSub);
   });
 
   it('Fire-Ring Whirls: flanks a focused Dragon Core fuses forward keep their full +40% (v4: no −30% on fused lanes)', () => {
@@ -621,6 +638,34 @@ describe('NOVA — bombs stoke the flames', () => {
     if (mask !== 0) FLAMER_BEHAVIOR.onBomb(getLiveOverhaulContext(world, REG), p, fxFromInt(60), fxFromInt(200));
     return { world, p, q };
   }
+
+  it('Solar Flare extends White-Hot once per kill or part break, capped at 720 remaining without refreshing Recycler', () => {
+    const { world, p } = solarWorld(fam(NOVA, 3));
+    const ctx = getLiveOverhaulContext(world, REG);
+    const kill = (part: boolean, pilot: 0 | 1 = 0) => {
+      const e = part ? placeBossPart(world, 120, 100) : placeEnemy(world, 120, 100);
+      e.lastHitPilot = pilot;
+      e.lastHitSource = 'shot';
+      e.hpSub = 0;
+      stepPlayerDamageAndKills(world, REG, ctx);
+    };
+    p.overhaulRegs[4] = GAUGE_FULL;
+    kill(false);
+    expect(p.overhaulRegs[3]).toBe(world.tick + 495);
+    kill(true);
+    expect(p.overhaulRegs[3]).toBe(world.tick + 555);
+    kill(false, 1);
+    expect(p.overhaulRegs[3]).toBe(world.tick + 555);
+    world.tick += 30;
+    for (let i = 0; i < 5; i++) kill(true);
+    expect(p.overhaulRegs[3]).toBe(world.tick + 720);
+    kill(false);
+    expect(p.overhaulRegs[3]).toBe(world.tick + 720);
+    expect(p.overhaulRegs[4]).toBe(GAUGE_FULL);
+    world.tick += 720;
+    kill(false);
+    expect(p.overhaulRegs[3]).toBe(world.tick);
+  });
 
   it('Solar Flare: a bomb plants a 240-tick solar anchor at its centre that pulls pickups, and White-Hot lasts 480 ticks', () => {
     const { world, p } = solarWorld(fam(NOVA, 3));
@@ -804,11 +849,11 @@ describe('Fire Shark boss band (D-076) and determinism', () => {
     }
     expect(Math.min(...floors)).toBe(10_250);
     expect(Math.max(...peaks)).toBe(15_700);
-    // Capstone peaks: Dragon Breath builds 1.55–1.57×, Solar Flare 1.49–1.57×, Fire-Ring Whirls 1.16–1.23×.
+    // Capstone peaks: Dragon Breath builds 1.55–1.57×, Solar Flare 1.49–1.57×, Fire-Ring Whirls 1.27–1.34×.
     const capPeaks = (family: number): number[] => builds.filter((m) => (m & (1 << (family * 3 + 2))) !== 0).map(peakOf);
     expect([Math.min(...capPeaks(DRAGON)), Math.max(...capPeaks(DRAGON))]).toEqual([15_500, 15_700]);
     expect([Math.min(...capPeaks(NOVA)), Math.max(...capPeaks(NOVA))]).toEqual([14_900, 15_700]);
-    expect([Math.min(...capPeaks(HYDRA)), Math.max(...capPeaks(HYDRA))]).toEqual([11_600, 12_300]);
+    expect([Math.min(...capPeaks(HYDRA)), Math.max(...capPeaks(HYDRA))]).toEqual([12_700, 13_400]);
   });
 
   it('no card lowers the plain weapon on stage enemies: every primary of every legal end build hits ≥ 1.00×, still or moving, focused or not', () => {

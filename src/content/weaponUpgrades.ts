@@ -180,6 +180,9 @@ export interface OverhaulParams {
   readonly orbitRadiusFx?: number;
   readonly orbitCap?: number;
   readonly orbitAngVelAng?: number;
+  /** Optional contact reset interval (omitted keeps the hit list) and collision radius (default 3 px). */
+  readonly orbitRearmTicks?: number;
+  readonly orbitHitRadiusFx?: number;
   /** Destroys destructible enemy ordnance (missiles/mines/rockets); never standard bullets. */
   readonly cutsOrdnance?: boolean;
   /** Per-tick, per-pilot proc limit. */

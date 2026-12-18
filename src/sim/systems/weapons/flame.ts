@@ -15,7 +15,7 @@
  *                      trail) → III Firewall (consecutive anchors link: air crossing ignites, enemy bullets slow to 50%).
  *   BACKDRAFT (ROLE)   I Ordnance Cutter (a touch cuts ordnance; every cut round bursts 24 px against air) → II Return
  *                      to Sender (cut missiles / rockets reflect at their launcher for a full volley, cut mines burst)
- *                      → III Thermal Aegis Ring (6 cutters at 40 px that JAM stage enemies 40 t; partner within 96 px:
+ *                      → III Thermal Aegis Ring (6 cutters at 56 px that JAM foes and boss guns; partner within 96 px:
  *                      the ring circles the pilots' midpoint, wider).
  *
  * Boss share: only the primary fan reaches boss parts. Patches, anchors, links, cut bursts, reflected rounds,
@@ -37,7 +37,7 @@
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponLevel, type WeaponTierDef } from '@content/types';
 import { BPS_ONE } from '@sim/constants';
 import { absInt, divTrunc, fanOffset, fxCos, fxMul, fxSegmentHitsCircle, fxSin, fxWithinRadius, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
-import { allocHazard, freeSlot, SLOW_FIELD_KIND, type EnemySlot, type HazardSlot } from '@sim/state/pools';
+import { allocHazard, enemyIntangible, freeSlot, SLOW_FIELD_KIND, type EnemySlot, type HazardSlot } from '@sim/state/pools';
 import { pushSlowField } from '../overhaulCore';
 import {
   ANCHOR_MERGE_RADIUS_FX,
@@ -112,9 +112,6 @@ const CUT_BURST_DAMAGE_BPS = 5_000;
 /** Thermal Aegis cutters persist 10 s and are topped up every volley. */
 const AEGIS_ORBIT_LIFETIME_TICKS = 600;
 const AEGIS_ORBITER_KIND = 1;
-/** Thermal Aegis cutter burn on non-boss contacts. */
-const AEGIS_BURN_DPS_SUB = 2_400;
-const AEGIS_BURN_TICKS = 90;
 
 function flameParams(tables: V07WeaponTables, family: number, rank: number) {
   return cardParams(tables, 'wpn_flame', family, rank);
@@ -203,6 +200,16 @@ function shotHeatSteps(tables: V07WeaponTables, shot: V07ShotSlotView): number {
 /** True when `shot` is a LANCE primary (the only shots that carry heat). */
 function isLancePrimary(shot: V07ShotSlotView): boolean {
   return shot.genDepth === 0 && shot.shotBehavior === SHOT_BEHAVIOR.STANDARD;
+}
+
+/** Hit-local Jet Lance melt. A piercing jet keeps its original penetration for the next target. */
+export function lanceArmorPenBps(tables: V07WeaponTables, shot: V07ShotSlotView, e: EnemySlot): number {
+  if (e.bossPartId !== null || !shot.firedFocused || !isLancePrimary(shot) || shot.moduleShot || shot.isShrapnel ||
+      ownedRank(shot.upgradeMask, FAMILY_LANCE) < 1) return shot.armorPenBps;
+  const lance = flameParams(tables, FAMILY_LANCE, 1);
+  return fxWithinRadius(shot.originX, shot.originY, e.x, e.y, (lance.closeRangeFx ?? 0) + e.radiusFx)
+    ? maxInt(shot.armorPenBps, lance.armorPenBps ?? 0)
+    : shot.armorPenBps;
 }
 
 /** True when `shot` is a White Heat LANCE jet fired at full heat (its hits ignite). */
@@ -514,7 +521,7 @@ function aegisConditionBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, e:
   const linkRadius = aegisLinkRadiusFx(ctx.tables, ctx.world, p);
   let cx = p.x;
   let cy = p.y;
-  let r = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3).orbitRadiusFx ?? 10_240;
+  let r = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3).orbitRadiusFx ?? 14_336;
   if (linkRadius > 0) {
     const partner = ctx.world.players[p.pilot === 0 ? 1 : 0];
     cx = divTrunc(p.x + partner.x, 2);
@@ -537,9 +544,8 @@ function familySwingBps(tables: V07WeaponTables, family: number, rank: number): 
 
 /** Thermal Aegis cutter contact (non-boss only: cutters are shrapnel): burn, and a full JAM of the stage enemy. */
 function onAegisCutterHit(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, _shot: V07ShotSlotView, e: EnemySlot): void {
-  ctx.applyBurn(e, p.pilot, AEGIS_BURN_DPS_SUB, AEGIS_BURN_TICKS);
-  if (e.bossPartId !== null) return;
   const prm = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3);
+  ctx.applyBurn(e, p.pilot, prm.burnDpsSub ?? 6_000, prm.burnTicks ?? 90);
   ctx.jamEnemy(p, e, prm.jamTicks ?? 40, prm.jamScaleBps ?? 0);
 }
 
@@ -556,7 +562,7 @@ function aegisLinkRadiusFx(tables: V07WeaponTables, world: V07ShotEmitterContext
   const dx = partner.x - p.x;
   const dy = partner.y - p.y;
   if (!fxWithinRadius(p.x, p.y, partner.x, partner.y, prm.partnerRangeFx ?? 24_576)) return 0;
-  const base = prm.orbitRadiusFx ?? 10_240;
+  const base = prm.orbitRadiusFx ?? 14_336;
   return minInt(prm.orbitRadiusMaxFx ?? 22_528, base + (intSqrt(dx * dx + dy * dy) >> 1));
 }
 
@@ -710,12 +716,13 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
         ctx,
         p,
         prm.orbitCap ?? 6,
-        prm.orbitRadiusFx ?? 10_240,
+        prm.orbitRadiusFx ?? 14_336,
         prm.orbitAngVelAng ?? 10,
         normalizedBonusDamageSub(volley, ANCHOR_PULSE_DAMAGE_BPS),
         AEGIS_ORBIT_LIFETIME_TICKS,
         true,
         AEGIS_ORBITER_KIND,
+        prm,
       );
     }
   },
@@ -760,15 +767,27 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   stepOrbiters(ctx, p) {
+    if (ownedRank(p.upgradeMask, FAMILY_BACKDRAFT) < 3) {
+      syncOrStepPilotOrbiters(ctx, p, null);
+      return;
+    }
     const linkRadius = aegisLinkRadiusFx(ctx.tables, ctx.world, p);
-    if (ownedRank(p.upgradeMask, FAMILY_BACKDRAFT) >= 3) {
-      const centre = linkRadius > 0 ? ORBIT_CENTER.MIDPOINT : ORBIT_CENTER.OWNER;
-      for (const s of ctx.world.pools.playerShots) {
-        const o = s as V07ShotSlotView;
-        if (o.active && o.pilot === p.pilot && o.shotBehavior === SHOT_BEHAVIOR.ORBIT) o.orbitCenterPilot = centre;
+    const centre = linkRadius > 0 ? ORBIT_CENTER.MIDPOINT : ORBIT_CENTER.OWNER;
+    for (const o of ctx.world.pools.playerShots) {
+      if (o.active && o.pilot === p.pilot && o.shotBehavior === SHOT_BEHAVIOR.ORBIT) o.orbitCenterPilot = centre;
+    }
+    const ring = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3);
+    if (syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius, ring) === 0) return;
+    // Only live cutter contacts JAM hardpoints. The shared JAM rule protects cores and enforces immunity.
+    for (const e of ctx.world.pools.enemies) {
+      if (!e.active || e.bossPartId === null || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
+      for (const o of ctx.world.pools.playerShots) {
+        if (!o.active || o.pilot !== p.pilot || o.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
+        if (!fxWithinRadius(o.x, o.y, e.x, e.y, o.radiusFx + e.radiusFx)) continue;
+        ctx.jamEnemy(p, e, ring.jamTicks ?? 40, ring.jamScaleBps ?? 0);
+        break;
       }
     }
-    syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius);
   },
 
   stepPilot(ctx, p) {

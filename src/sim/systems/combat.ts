@@ -139,6 +139,8 @@ import {
   type V07ShotSlotView,
   type V07WeaponTables,
 } from './weapons/index';
+import { lanceArmorPenBps } from './weapons/flame';
+import { extendSolarFlare } from './weapons/flamer';
 import { cutOrdnanceWith, emitOrdnanceExplosion, emitOrdnanceHolderHit, staggerOrdnanceHolder } from './weapons/shared';
 
 /* ------------------------------------------------------------------ */
@@ -2464,7 +2466,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         armored = true;
         shot.pierceRemaining = 0;
       } else if (e.armorBps > 0) {
-        const effectiveArmor = effectiveEnemyArmorBps(e, shot.armorPenBps);
+        const pen = shot.weaponId === 'wpn_flame' ? lanceArmorPenBps(ctx.tables, shot, e) : shot.armorPenBps;
+        const effectiveArmor = effectiveEnemyArmorBps(e, pen);
         dmg = scaleBps(dmg, BPS_ONE - effectiveArmor);
       }
       // Stop pierce on any boss part so innate pierce shreds waves without double-hitting stacked turrets.
@@ -2804,7 +2807,10 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       const e = at(enemies, i);
       if (!e.active || e.hpSub > 0) continue;
 
-      if (e.bossPartId !== null && isBossCoreUid(boss, e.uid)) {
+      // Each settled kill pays the credited pilot once. The final core remains in the pool until boss outcome.
+      const core = e.bossPartId !== null && isBossCoreUid(boss, e.uid);
+      if (!core && e.lastHitPilot >= 0) extendSolarFlare(at(world.players, e.lastHitPilot), world.tick, e.bossPartId !== null);
+      if (core) {
         // Leave the final core to `settleBossOutcome`; retire non-final cores in multi-core bosses
         // without ever counting a core as a dismantled hardpoint.
         if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) {
@@ -2815,6 +2821,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         cancelBeamsForSource(world, e.uid);
         retireHeldOrdnanceOf(world, e.uid);
         // v0.8 D6: a non-final core breaking off is a boss part break.
+        if (e.lastHitPilot >= 0) extendSolarFlare(at(world.players, e.lastHitPilot), world.tick, true);
         world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
           creditKillCapacitor(world, e.capacitorValue);

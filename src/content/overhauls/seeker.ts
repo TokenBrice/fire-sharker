@@ -143,7 +143,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           durationTicks: 180,
           loiterOffsetFx: 10_240,
           slowScaleBps: 6_000,
-          orbitRadiusFx: 6_144,
+          orbitRadiusFx: 10_240,
           orbitCap: 6,
           orbitAngVelAng: 12,
           partnerRangeFx: 24_576,

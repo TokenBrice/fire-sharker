@@ -10,7 +10,7 @@
  *             Anchors (20 t still or focused, sticks to the first unit in the jet, ×2 pulse; a slow focused strafe lays
  *             a trail) · Firewall links (50% slow field, air ignition) and the walled-boss condition.
  *   BACKDRAFT Ordnance Cutter (cut on touch + 24 px air burst) · Return to Sender (full-volley reflect + mine burst) ·
- *             Thermal Aegis Ring (40 px, JAM on touch, partner midpoint, ring-on-boss condition), full cone.
+ *             Thermal Aegis Ring (56 px, JAM on touch, partner midpoint, ring-on-boss condition), full cone.
  *   Floor / peak boss band of every end build in both FOCUS states (floor ≥ 1.00×), `bossVolleyExpectation` (no cost
  *   left to model), condition blend, a downed pilot's heat / plant hold reset, two-run determinism.
  */
@@ -32,6 +32,7 @@ import {
   type PlayerShotSlot,
 } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
+import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import {
   ANCHOR_STATE,
@@ -195,6 +196,38 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       expect(s.pierceRemaining).toBe(bare[0]!.pierceRemaining + 1);
       expect(s.maxAgeTicks * 2_048).toBeGreaterThanOrEqual(s.hardRangeCapFx - 2_048);
     }
+  });
+
+  it('Jet Lance melts 25% of ordinary stage armor only on focused hits through 96 px, never on guarded cores', () => {
+    const hit = (rank: number, input: number, distance: number, boss: 'part' | 'core' | null = null, armor = 4_000) => {
+      const world = makeWorld(fam(LANCE, rank), 1);
+      const shot = volleyAt(world, input)[0]!;
+      const target = boss ? bossPart(world, PLAYER_X_PX, 200) : spawnEnemy(world, PLAYER_X_PX, 200, 'air');
+      target.armorBps = armor;
+      target.x = shot.originX;
+      target.y = shot.originY - distance - target.radiusFx;
+      shot.damageSub = 10_000;
+      shot.y = shot.prevY = shot.originY - 96 * PX;
+      if (boss === 'core') {
+        world.boss.coreUids.push(target.uid);
+        world.boss.coreUid = target.uid;
+        target.coreArmoredAtTickStart = true;
+      }
+      stepPlayerDamageAndKills(world, QUIET, getLiveOverhaulContext(world, QUIET));
+      expect(shot.armorPenBps).toBe(0);
+      expect(shot.coreArmorBypass).toBe(false);
+      return target.maxHpSub - target.hpSub;
+    };
+    for (const rank of [1, 2, 3]) {
+      expect(hit(rank, FOCUS, 96 * PX)).toBe(7_000);
+      expect(hit(rank, FOCUS, 96 * PX + 1)).toBe(6_000);
+      expect(hit(rank, FIRE, 96 * PX)).toBe(6_000);
+    }
+    expect(hit(0, FOCUS, 96 * PX)).toBe(6_000);
+    const unarmored = hit(1, FOCUS, 96 * PX, 'part', 0);
+    expect(unarmored).toBeGreaterThan(0);
+    expect(hit(1, FOCUS, 96 * PX, 'part')).toBeCloseTo(unarmored * 0.6, -1);
+    expect(hit(1, FOCUS, 96 * PX, 'core')).toBeCloseTo(unarmored * 0.25, -1);
   });
 
   it('Heat Build keeps the Jet Lance geometry (no Pressure reach or pierce): the cone, reach and pierce never grow with heat', () => {
@@ -935,7 +968,7 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
     expect(ground.hpSub).toBe(ground.maxHpSub);
   });
 
-  it('Thermal Aegis Ring: 6 cutters at 40 px around the pilot; with the partner within 96 px they circle the midpoint, wider', () => {
+  it('Thermal Aegis Ring: 6 cutters at 56 px around the pilot; with the partner within 96 px they circle the midpoint, wider', () => {
     const world = makeWorld(fam(BACKDRAFT, 3), 6, 'wpn_spread');
     const p2 = world.players[1];
     const parkPartner = (dxPx: number) => {
@@ -949,7 +982,7 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
     const p = world.players[0];
     const dist = (s: PlayerShotSlot, cx: number, cy: number) => Math.round(Math.hypot(s.x - cx, s.y - cy) / PX);
     expect(ring.every((s) => s.orbitCenterPilot === ORBIT_CENTER.OWNER)).toBe(true);
-    for (const s of ring) expect(dist(s, p.x, p.y)).toBe(40);
+    for (const s of ring) expect(dist(s, p.x, p.y)).toBe(56);
 
     parkPartner(60);
     step(world, FIRE);
@@ -957,28 +990,77 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
     expect(ring.every((s) => s.orbitCenterPilot === ORBIT_CENTER.MIDPOINT)).toBe(true);
     const mx = (p.x + p2.x) / 2;
     const my = (p.y + p2.y) / 2;
-    for (const s of ring) expect(dist(s, mx, my)).toBe(40 + 30);
+    for (const s of ring) expect(dist(s, mx, my)).toBe(56 + 30);
     // A downed partner drops the link.
     p2.status = 'DownedBeacon';
     step(world, FIRE);
     expect(orbiters(world).every((s) => s.orbitCenterPilot === ORBIT_CENTER.OWNER)).toBe(true);
   });
 
-  it('Thermal Aegis Ring: a cutter touching a stage enemy JAMs it fully for 40 t; boss parts are never touched', () => {
+  it('Thermal Aegis Ring: a cutter touching a stage enemy burns it and JAMs it fully for 40 t', () => {
     const world = makeWorld(fam(BACKDRAFT, 3));
     step(world, FIRE, 0, 2);
-    // A stage gunship parked on the ring path behind the pilot (the forward cone never reaches it).
-    const gun = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX + 40, 'air', 2_000_000_000, 6);
+    // Park beside the pilot, out of the forward cone and inside the playfield.
+    const gun = spawnEnemy(world, PLAYER_X_PX + 56, PLAYER_Y_PX, 'air', 2_000_000_000, 6);
     let jammedAt = -1;
     for (let t = 0; t < 80 && jammedAt < 0; t++) {
       step(world, FIRE);
-      pin(gun, PLAYER_X_PX, PLAYER_Y_PX + 40);
+      pin(gun, PLAYER_X_PX + 56, PLAYER_Y_PX);
       if (enemyJammedAt(gun, world.tick)) jammedAt = world.tick;
     }
     expect(jammedAt).toBeGreaterThan(0);
+    expect(gun.burnDpsSub).toBe(6_000);
     expect(gun.jamScaleBps).toBe(0);
     expect(gun.jamUntilTick - jammedAt).toBeGreaterThan(30);
     expect(gun.jamUntilTick - jammedAt).toBeLessThanOrEqual(40);
+  });
+
+  it('Thermal Aegis rearms a cutter after 20 ticks', () => {
+    const world = makeWorld(fam(BACKDRAFT, 3));
+    step(world, FIRE);
+    const ctx = getLiveOverhaulContext(world, QUIET);
+    const cutter = orbiters(world)[0]!;
+    cutter.ageTicks = 0;
+    for (const orb of orbiters(world)) orb.orbitAngVelAng = 0;
+    const gun = spawnEnemy(world, cutter.x / PX, cutter.y / PX, 'air');
+    const stepRing = () => WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, world.players[0]);
+    for (let i = 0; i < 20; i++) stepRing();
+    expect(cutter.hitUids).toContain(gun.uid);
+    expect(gun.maxHpSub - gun.hpSub).toBe(cutter.damageSub);
+    const hp = gun.hpSub;
+    stepRing();
+    expect(hp - gun.hpSub).toBe(cutter.damageSub);
+  });
+
+  it('Thermal Aegis only JAMs touching hardpoints, respects immunity and never burns or damages a boss', () => {
+    const world = makeWorld(fam(BACKDRAFT, 3));
+    step(world, FIRE);
+    const ctx = getLiveOverhaulContext(world, QUIET);
+    const cutter = orbiters(world)[0]!;
+    cutter.orbitAngVelAng = 0;
+    cutter.orbitAngleAng = 0;
+    const gun = bossPart(world, PLAYER_X_PX + 56, PLAYER_Y_PX);
+    const core = bossPart(world, PLAYER_X_PX + 56, PLAYER_Y_PX);
+    world.boss.coreUids.push(core.uid);
+    world.boss.coreUid = core.uid;
+    const outside = bossPart(world, PLAYER_X_PX + 80, PLAYER_Y_PX);
+    const tick = world.tick;
+    const stepRing = () => WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, world.players[0]);
+    stepRing();
+    expect(gun.jamUntilTick).toBe(tick + 15);
+    expect(gun.jamImmuneUntilTick).toBe(tick + 135);
+    world.tick += 20;
+    stepRing();
+    expect(enemyJammedAt(gun, world.tick)).toBe(false);
+    world.tick = tick + 135;
+    stepRing();
+    expect(enemyJammedAt(gun, world.tick)).toBe(true);
+    for (const e of [gun, core, outside]) {
+      expect(e.hpSub).toBe(e.maxHpSub);
+      expect(e.burnTicks).toBe(0);
+    }
+    expect(enemyJammedAt(core, world.tick)).toBe(false);
+    expect(enemyJammedAt(outside, world.tick)).toBe(false);
   });
 
   it('Thermal Aegis keeps the full forward cone: every jet deals the bare damage, focused and unfocused', () => {
@@ -1161,11 +1243,11 @@ describe('wpn_flame boss band and calibration model', () => {
     const range = (masks: number[], f: (m: number) => number) => [Math.min(...masks.map(f)), Math.max(...masks.map(f))];
     const fl = (m: number) => BPS_ONE + declaredBossFloorDeltaBps('wpn_flame', m);
     const pk = (m: number) => BPS_ONE + declaredBossPeakDeltaBps('wpn_flame', m);
-    // v4 §3: White Heat 1.00× → 1.55×, Firewall 1.00× → 1.45×, Aegis 1.00× → ~1.05× (each plus the other families'
+    // v4 §3: White Heat 1.00× → 1.55×, Firewall 1.00× → 1.45×, Aegis 1.10× → 1.13× (each plus the other families'
     // unconditional shares: Jet Lance +5%, Slag Anchors / Return to Sender +2%; Heat Build's peak tops the range).
     expect([range(capstones(LANCE), fl), range(capstones(LANCE), pk)]).toEqual([[10_500, 10_700], [15_300, 15_500]]);
     expect([range(capstones(NAPALM), fl), range(capstones(NAPALM), pk)]).toEqual([[10_400, 10_700], [14_200, 15_800]]);
-    expect([range(capstones(BACKDRAFT), fl), range(capstones(BACKDRAFT), pk)]).toEqual([[10_400, 10_700], [11_050, 12_650]]);
+    expect([range(capstones(BACKDRAFT), fl), range(capstones(BACKDRAFT), pk)]).toEqual([[11_400, 11_700], [11_700, 13_300]]);
   });
 
   it('LANCE condition: heat is stamped at fire time and the boss ramp runs floor → peak with it (no hit-time refinement)', () => {
@@ -1240,9 +1322,9 @@ describe('wpn_flame boss band and calibration model', () => {
     const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
     const p = world.players[0] as unknown as V07PilotWeaponView;
     const shot = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
-    // Ring 40 px + part 20 px + cutter 3 px.
-    expect(handler.bossConditionBps!(ctx, p, shot, bossPart(world, PLAYER_X_PX, PLAYER_Y_PX - 62))).toBe(BPS_ONE);
-    expect(handler.bossConditionBps!(ctx, p, shot, bossPart(world, PLAYER_X_PX, PLAYER_Y_PX - 66))).toBe(0);
+    // Ring 56 px + part 20 px + cutter 3 px.
+    expect(handler.bossConditionBps!(ctx, p, shot, bossPart(world, p.x / PX, p.y / PX - 79))).toBe(BPS_ONE);
+    expect(handler.bossConditionBps!(ctx, p, shot, bossPart(world, p.x / PX, p.y / PX - 80))).toBe(0);
   });
 
   it('two conditional families blend by their declared swings (Heat Build + Firewall), so the target stays additive', () => {

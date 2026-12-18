@@ -767,8 +767,8 @@ function stepEscortRing(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void
   let tierTotal = 0;
   for (const em of getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel).emitters) tierTotal += em.damageSub * em.count;
   const drone = spawnOrbiter(
-    ctx, p, prm.orbitRadiusFx ?? 6_144, prm.orbitAngVelAng ?? 12,
-    scaleBps(tierTotal, ORBIT_HIT_DAMAGE_BPS), ESCORT_DRONE_LIFETIME_TICKS, true, slot,
+    ctx, p, prm.orbitRadiusFx ?? 10_240, prm.orbitAngVelAng ?? 12,
+    scaleBps(tierTotal, ORBIT_HIT_DAMAGE_BPS), ESCORT_DRONE_LIFETIME_TICKS, true, slot, prm,
   );
   if (drone === null) return;
   drone.orbitAngleAng = (phase + divTrunc(1024 * slot, cap)) & ANGLE_MASK;
@@ -862,7 +862,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   onAnchorPulse() {},
 
   stepOrbiters(ctx, p) {
-    syncOrStepPilotOrbiters(ctx, p, ringJam);
+    const ring = ownedRank(p.upgradeMask, FAMILY_ROLE) >= 3 ? cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, 3) : undefined;
+    syncOrStepPilotOrbiters(ctx, p, ringJam, 0, ring);
   },
 
   stepPilot(ctx, p) {
