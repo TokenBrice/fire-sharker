@@ -5,12 +5,12 @@ Reference frames (`agents/graphics-review/ref-original/`) are read in place, nev
 
 ## Capture — `pnpm build` first, then:
 ```
-pnpm gfx:capture -- --label after-0.4                          # 16 stages x start/mid/late/boss, 1920x1080, ~1 min
+pnpm gfx:capture -- --label after-0.4                          # 20 stages x start/mid/late/boss, 1920x1080, ~1 min
 pnpm gfx:capture -- --stages classic-s6,core-s5 --checkpoints mid --viewport 1280x720
 pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 4   # 12 frames, 4 sim ticks apart
 ```
 Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--fast-forward`
-(legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s6`.
+(legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s10`.
 With `--terrain-only`, capture also writes `<stage>-<cp>-terrain.png` and `-film-NN-terrain.png` beside the usual images.
 The renderer hides combat and redraws at the same frozen tick, then restores combat before the page screenshot or next step.
 The manifest records `terrainOnlyCompanions` and `holdFire`. A missing bridge method, changed tick or missing companion fails capture.
@@ -26,6 +26,20 @@ It exits 1 if any checkpoint fails, any requested canvas, page, or filmstrip PNG
 The page clock is frozen and stepped by hand (Playwright fake timers). CSS animations in the cabinet can still vary in full-page screenshots outside the arena sequence.
 Mid/late on Classic stages teleport the scroll cursor instead of fast-forwarding (no wave pile-up; waves in the skipped span do not spawn).
 The pilot is invulnerable and auto-picks the first card of any Refit Bay draft. Driven through the v0.7 debug bridge `window.__FIRE_SHARKER__` (`src/app/debugBridge.ts`).
+
+### Core segments and mechanics
+
+```
+PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label mechanics --stages core-s8,core-s9 --checkpoints mech --hold-fire
+PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label storm --stages core-s8 --checkpoints seg2,seg2@290 --filmstrip-at seg2@290 --filmstrip 8 --step 3
+```
+
+`seg0` through `seg7` launch the zero-based Core segment directly through the debug bridge. They default to segment tick 150.
+Use `seg<N>@<tick>` to select a positive segment tick. The harness records `segmentTick` in the manifest and fails if it misses that tick.
+The segment clock pauses during hit-stop and resets between elastic transit subwaves. Direct launches start with fresh world scroll.
+`mech` selects the S8 Storm Wall lightning at `seg2@295` and the S9 blast doors at `seg2@510`, skipping other stages.
+Use `--hold-fire` to keep the doors intact. These checkpoints use the segment clock and ignore `--wait`.
+Classic stages skip Core segment checkpoints.
 
 ### Classic boss arrival
 

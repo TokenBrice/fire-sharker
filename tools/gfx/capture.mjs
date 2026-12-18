@@ -4,6 +4,7 @@
 // Prerequisite: `pnpm build` (this script only serves dist/ with its own `vite preview`; it never builds).
 //   pnpm gfx:capture -- [--label baseline] [--out dir] [--stages classic-s2,core-s1|all|classic|core]
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
+//     --checkpoints seg2,seg4@300,mech   Core: segment index and optional segment tick, or S8/S9 mechanic
 //     --checkpoints arena   Classic 2–10: scroll through approach, arrival, 5s, 20s and defeat in one run
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
@@ -46,6 +47,19 @@ export function recipe(short, cp) {
     // Classic visual maps include one extra tile row at j = -1 (tilegen/stage/assemble.mjs).
     const { rows, tileSize } = JSON.parse(readFileSync(join(ROOT, 'assets/maps', sectorOf(short) + '.json'), 'utf8'));
     return { seg: 0, endPx: (rows - 1) * tileSize };
+  }
+  if (cp === 'mech') {
+    // Live lightning in the Storm Wall, or the blast-door pair after its entrance at tick 388.
+    if (short === 'core-s8') return { seg: 2, segmentTick: 295 };
+    if (short === 'core-s9') return { seg: 2, segmentTick: 510 };
+    return null;
+  }
+  const segment = /^seg([0-7])(?:@(\d+))?$/.exec(cp);
+  if (segment) {
+    if (!CORE_SHORT.includes(short)) return null;
+    const segmentTick = Number(segment[2] ?? 150);
+    if (!Number.isSafeInteger(segmentTick) || segmentTick < 1) throw new Error(`invalid segment tick: ${cp}`);
+    return { seg: Number(segment[1]), segmentTick };
   }
   const customScroll = short.startsWith('classic') && /^at\d+(\.\d+)?$/.test(cp);
   if (!customScroll && !['start', 'mid', 'late', 'boss'].includes(cp)) throw new Error(`unknown checkpoint: ${cp}`);
@@ -233,10 +247,31 @@ async function capture(browser, o, manifest, fail) {
   }
   const worldTick = () => page.evaluate(() => window.__FIRE_SHARKER__.getWorldState()?.tick ?? 0);
   await until(() => Boolean(window.__FIRE_SHARKER__));
-  async function launch(sectorId, segmentIndex) {
-    await page.evaluate((a) => window.__FIRE_SHARKER__.startDirectCombat({ mode: a.p2 ? 'coop' : 'solo', weapon: a.weapon, p2Weapon: a.p2 ?? null, startWeaponLevel: a.level, // x2: --level / --p2-weapon
-      sectorId: a.sectorId, segmentIndex: a.segmentIndex, maxSectorIndex: a.sectorId.startsWith('classic') ? 9 : 5, seed: a.seed }), { sectorId, segmentIndex, seed: o.seed, weapon: o.weapon, level: Number(o.level ?? 4), p2: o['p2-weapon'] });
-    await until((id) => { const s = window.__FIRE_SHARKER__.getSnapshot(); return s && s.screen === 'combat' && s.sectorId === id && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas')); }, sectorId);
+  async function launch(sectorId, segmentIndex, minTick = 6) {
+    await page.evaluate((opts) => window.__FIRE_SHARKER__.startDirectCombat(opts), {
+      sectorId, segmentIndex, seed: o.seed,
+      maxSectorIndex: (sectorId.startsWith('classic') ? CLASSIC : CORE).length - 1,
+      mode: o['p2-weapon'] ? 'coop' : 'solo',
+      weapon: o.weapon, p2Weapon: o['p2-weapon'] ?? null, startWeaponLevel: Number(o.level ?? 4),
+    });
+    await until(({ id, minTick }) => {
+      const s = window.__FIRE_SHARKER__.getSnapshot();
+      return s && s.screen === 'combat' && s.sectorId === id && s.tick >= minTick && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas'));
+    }, { id: sectorId, minTick });
+  }
+  // Hit-stop and takeoff can pause the segment clock. Never save a later segment under the requested name.
+  async function reachSegmentTick(seg, target) {
+    for (;;) {
+      const state = await page.evaluate(() => {
+        const { tick, timeline: t } = window.__FIRE_SHARKER__.getWorldState();
+        return { tick, seg: t.segmentIndex, segmentTick: t.segmentTick };
+      });
+      if (state.seg !== seg || state.segmentTick > target) {
+        throw new Error(`missed seg${seg}@${target} at seg${state.seg}@${state.segmentTick}`);
+      }
+      if (state.segmentTick === target) return state;
+      await tickTo(state.tick + Math.min(300, target - state.segmentTick));
+    }
   }
   /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up). */
   const teleport = (px) => page.evaluate((px) => { const t = window.__FIRE_SHARKER__.getWorldState().timeline; t.segmentScrollPxFx += px * 256; t.totalScrollPxFx += px * 256; }, px);
@@ -271,7 +306,7 @@ async function capture(browser, o, manifest, fail) {
     }
     if (await worldTick() !== tick) throw new Error(`tick changed during terrain capture for ${file}`);
   }
-  async function shot(name, filmstripAt, arenaFrame) {
+  async function shot(name, filmstripAt, targetFrame) {
     const filmstrip = [];
     if (filmstripAt === o['filmstrip-at']) {
       for (let f = 0; f < o.filmstrip; f++) filmstrip.push(`${name}-film-${String(f).padStart(2, '0')}-canvas.png`);
@@ -281,8 +316,8 @@ async function capture(browser, o, manifest, fail) {
     await captureCanvas(`${name}-canvas.png`);
     await page.screenshot({ path: join(o.out, `${name}-page.png`) });
     const current = await info();
-    if (arenaFrame && current?.tick !== arenaFrame.tick) throw new Error(`tick changed during ${name}`);
-    const i = { ...arenaFrame, ...current };
+    if (targetFrame && current?.tick !== targetFrame.tick) throw new Error(`tick changed during ${name}`);
+    const i = { ...targetFrame, ...current };
     manifest.frames.push({ name, ...i });
     console.log(name, JSON.stringify(i));
     if (filmstrip.length) {
@@ -313,6 +348,12 @@ async function capture(browser, o, manifest, fail) {
           } finally {
             await style.evaluate((node) => node.remove());
           }
+          continue;
+        }
+        if (r.segmentTick !== undefined) {
+          await launch(sectorOf(short), r.seg, 0);
+          const frame = await reachSegmentTick(r.seg, r.segmentTick);
+          await shot(`${short}-${cp}`, cp, frame);
           continue;
         }
         if (r.corePreScrollPx) {

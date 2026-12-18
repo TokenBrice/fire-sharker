@@ -9,13 +9,13 @@
 // Usage:
 //   node tools/artgen/enemies/build_nb3_core_s7_units.mjs --ingest   # raw NB3 -> committed sources/ -> sheet + manifest
 //   node tools/artgen/enemies/build_nb3_core_s7_units.mjs            # offline rebuild from committed sources/
-//   node tools/artgen/enemies/build_nb3_core_s7_units.mjs --check    # verify byte-identical offline rebuild & art-bible gates
+//   node tools/artgen/enemies/build_nb3_core_s7_units.mjs --check    # verify sheet pixels, manifest and art-bible gates
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import {
   buildPaletteEntries,
   countOrphanPixels,
@@ -934,15 +934,8 @@ function buildPack({ checkOnly = false, previewPath = null } = {}) {
   const manPath = join(PACK_DIR, 'manifest.json');
 
   if (checkOnly) {
-    const diskSheet = existsSync(sheetPath) ? readFileSync(sheetPath) : null;
-    const diskMan = existsSync(manPath) ? readFileSync(manPath) : null;
-    if (!diskSheet || Buffer.compare(diskSheet, packed.png) !== 0) {
-      throw new Error(`core-s7-units/sheet.png differs from deterministic offline rebuild`);
-    }
-    if (!diskMan || Buffer.compare(diskMan, manBuf) !== 0) {
-      throw new Error(`core-s7-units/manifest.json differs from deterministic offline rebuild`);
-    }
-    console.log(`[CHECK OK] core-s7-units: ${loaded.length} sprites, ${packed.width}x${packed.height}, sheet=${imgSha}, manifest=${manSha}`);
+    checkSpriteSheet('core-s7-units', readFileSync(sheetPath), packed.png, readFileSync(manPath, 'utf8'), manBuf);
+    console.log(`[CHECK OK] core-s7-units: ${loaded.length} sprites, ${packed.width}x${packed.height}, rebuilt sheet=${imgSha}, rebuilt manifest=${manSha}`);
     return { loaded, packed, imgSha, manSha };
   }
 

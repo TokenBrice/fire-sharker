@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng } from '../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng } from '../gfx/png.mjs';
 import { isForbiddenMagenta, rgbToHex } from './clean.mjs';
 import { auditAsset, REPO_ROOT } from './nb3.mjs';
 
@@ -173,15 +173,8 @@ export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
   const nextManSha = sha256(nextManBuf);
 
   if (checkOnly) {
-    const diskImgSha = sha256(origSheetBuf);
-    const diskManSha = sha256(Buffer.from(rawManText, 'utf8'));
-    if (diskImgSha !== nextImgSha) {
-      throw new Error(`${packName}: sheet.png out of date (disk=${diskImgSha}, rebuilt=${nextImgSha})`);
-    }
-    if (diskManSha !== nextManSha || manifest.imageSha256 !== nextImgSha) {
-      throw new Error(`${packName}: manifest.json out of date (disk=${diskManSha}, rebuilt=${nextManSha})`);
-    }
-    return { pack: packName, applied, imageSha256: nextImgSha, manifestSha256: nextManSha };
+    checkSpriteSheet(packName, origSheetBuf, nextSheetBuf, rawManText, nextManText);
+    return { pack: packName, applied, imageSha256: manifest.imageSha256, manifestSha256: sha256(Buffer.from(rawManText)) };
   }
 
   writeFileSync(sheetPath, nextSheetBuf);

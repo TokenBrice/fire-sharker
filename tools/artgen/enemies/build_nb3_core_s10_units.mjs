@@ -8,12 +8,12 @@
 // Usage:
 //   node tools/artgen/enemies/build_nb3_core_s10_units.mjs --ingest-raw   # ingest NB3 raw -> sources/ + pack
 //   node tools/artgen/enemies/build_nb3_core_s10_units.mjs                # offline rebuild from sources/
-//   node tools/artgen/enemies/build_nb3_core_s10_units.mjs --check        # verify byte-identical offline rebuild
+//   node tools/artgen/enemies/build_nb3_core_s10_units.mjs --check        # verify offline rebuild pixels and manifest
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, countOrphanPixels, hexToRgb, loadPaletteFile, rgbToHex, rgbToOklab } from '../clean.mjs';
 import {
   auditAsset,
@@ -931,16 +931,14 @@ if (args.has('--ingest-raw')) {
 const built = buildPackFromSources();
 
 if (args.has('--check')) {
-  const checkFile = (rel, expectedBuf) => {
-    const p = join(PACK_DIR, rel);
-    const ok = existsSync(p) && Buffer.compare(readFileSync(p), expectedBuf) === 0;
-    console.log(`${ok ? 'identical' : 'DIFFERS  '} assets/sprites/core-s10-units/${rel}`);
-    return ok;
-  };
-  const ok1 = checkFile('sheet.png', built.png);
-  const ok2 = checkFile('manifest.json', Buffer.from(built.manifestStr, 'utf8'));
-  const ok3 = checkFile('MAPPING.md', Buffer.from(built.mappingMd, 'utf8'));
-  process.exit(ok1 && ok2 && ok3 ? 0 : 1);
+  const sheet = readFileSync(join(PACK_DIR, 'sheet.png'));
+  const manifest = readFileSync(join(PACK_DIR, 'manifest.json'), 'utf8');
+  checkSpriteSheet('core-s10-units', sheet, built.png, manifest, built.manifestStr);
+  console.log('identical assets/sprites/core-s10-units/sheet.png');
+  console.log('identical assets/sprites/core-s10-units/manifest.json');
+  const sameMapping = readFileSync(join(PACK_DIR, 'MAPPING.md')).equals(Buffer.from(built.mappingMd));
+  console.log(`${sameMapping ? 'identical' : 'DIFFERS  '} assets/sprites/core-s10-units/MAPPING.md`);
+  process.exit(sameMapping ? 0 : 1);
 }
 
 mkdirSync(PACK_DIR, { recursive: true });

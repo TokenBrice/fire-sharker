@@ -30,6 +30,7 @@ import {
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import { stepWorld, type StepOptions } from '@sim/step';
+import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { campaignSectorIndexOf, INPUT_BIT, type WorldState } from '@sim/state/world';
 import { createV07WorldInit, createWorldFromV07Init } from './campaignBots';
 import {
@@ -310,12 +311,12 @@ export function runHumanTelemetry(
       diedInBoss: false,
       deathStageFraction: 1,
       arrivalWeaponLevel: p.weaponLevel,
-      arrivalOverhauls: popcount(p.upgradeMask),
+      arrivalOverhauls: popcount(p.upgradeMask & OVERHAUL_MASK),
       arrivalModules: p.modules.length,
       arrivalLives: p.lives,
       arrivalBombs: p.bombs,
       exitWeaponLevel: p.weaponLevel,
-      exitOverhauls: popcount(p.upgradeMask),
+      exitOverhauls: popcount(p.upgradeMask & OVERHAUL_MASK),
       exitModules: p.modules.length,
       exitLives: p.lives,
       exitBombs: p.bombs,
@@ -339,7 +340,7 @@ export function runHumanTelemetry(
       bossDefeated: false,
       bossTimedOut: false,
       bossArrivalWeaponLevel: p.weaponLevel,
-      bossArrivalOverhauls: popcount(p.upgradeMask),
+      bossArrivalOverhauls: popcount(p.upgradeMask & OVERHAUL_MASK),
       bossArrivalModules: p.modules.length,
       bossFightTicks: 0,
       bossEncounterTicks: 0,
@@ -374,7 +375,7 @@ export function runHumanTelemetry(
     curStage.diedHere = died;
     curStage.diedInBoss = died && bossSpawnTick >= 0;
     curStage.exitWeaponLevel = p.weaponLevel;
-    curStage.exitOverhauls = popcount(p.upgradeMask);
+    curStage.exitOverhauls = popcount(p.upgradeMask & OVERHAUL_MASK);
     curStage.exitModules = p.modules.length;
     curStage.exitLives = p.lives;
     curStage.exitBombs = p.bombs;
@@ -471,7 +472,7 @@ export function runHumanTelemetry(
       activeStage.bossSpawned = true;
       activeStage.bossId = world.boss.bossId;
       activeStage.bossArrivalWeaponLevel = p.weaponLevel;
-      activeStage.bossArrivalOverhauls = popcount(p.upgradeMask);
+      activeStage.bossArrivalOverhauls = popcount(p.upgradeMask & OVERHAUL_MASK);
       activeStage.bossArrivalModules = p.modules.length;
     }
 
@@ -579,7 +580,7 @@ export function runHumanTelemetry(
     totalShatters: p.stats.shatters,
     totalBombsUsed: p.stats.bombsUsed,
     finalWeaponLevel: p.weaponLevel,
-    finalOverhauls: popcount(p.upgradeMask),
+    finalOverhauls: popcount(p.upgradeMask & OVERHAUL_MASK),
     finalModules: p.modules.length,
     livesLeft: p.lives,
     bombsLeft: p.bombs,
