@@ -93,7 +93,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
   });
 
-  it('Overhauls v3 VX-5: only the Escort Ring previews (6 drones orbiting 24 px out); every other Wasp card previews the bare salvo', () => {
+  it('Overhauls v3 VX-5: only the Escort Ring previews (6 drones orbiting 40 px out); every other Wasp card previews the bare salvo', () => {
     const ring = cardBit('wu_seeker_escort_3');
     const bare = patternFrameAt({ weaponId: 'wpn_seeker', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
@@ -104,7 +104,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
         10_000, 10_000, null, null, null, null, null,
       ]);
       expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
-        orbit ? ['escort', 2, 24, 6] : null,
+        orbit ? ['escort', 2, 40, 6] : null,
       );
       expect(overhaulSignatures('wpn_seeker', mask).map((sig) => sig.variant), `${mask}`).toEqual(orbit ? ['escort'] : []);
       expect(previewBehaviorsForMask('wpn_seeker', mask), `${mask}`).toEqual([]);
@@ -491,11 +491,14 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
       });
       const orbIdx = allocPlayerShot(world);
       const orb = world.pools.playerShots[orbIdx]!;
+      // Shrike draws its own dedicated live blade track in overhauls/spread.ts; use wpn_flame for the generic N3 ring.
       Object.assign(orb, {
-        weaponId: 'wpn_spread',
+        weaponId: 'wpn_flame',
         pilot: 0,
         x: pilot.x + 5_632,
         y: pilot.y,
+        prevX: pilot.x + 5_632,
+        prevY: pilot.y,
         shotBehavior: SHOT_BEHAVIOR.ORBIT,
         anchorState: ANCHOR_STATE.FLYING,
         orbitRadiusFx: 5_632,
@@ -510,7 +513,14 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
       expect((polys[0]![0] as number[]).length).toBe(8); // 4-vertex diamond
       expect(arcs).toHaveLength(12);
       for (const [x, y, r] of arcs) expect([x, y, r]).toEqual([90 * RS, 300 * RS, (5_632 / FX_SCALE) * RS]);
+      // Shrike orbiters skip the generic dashed track (dedicated track lives in overhauls/spread.ts).
+      orb.weaponId = 'wpn_spread';
+      const sSpread = spyAll(priv.fxGraphics);
+      priv.drawOverhaulPrimitives(world, 1);
+      expect(sSpread.calls('arc')).toHaveLength(0);
+      sSpread.restore();
       // The per-frame orbit accumulator resets: no orbiters → no track next frame.
+      orb.weaponId = 'wpn_flame';
       orb.active = false;
       const s2 = spyAll(priv.fxGraphics);
       priv.drawOverhaulPrimitives(world, 1);
