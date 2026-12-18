@@ -575,7 +575,35 @@ export function overhaulBossHitScaleBps(
     e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
     e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
   }
-  // Still a miss for either volley (far outside the bare tier's analytic reach): the honest multiplier applies as-is.
+  if (e0 <= 0) {
+    // D-087: beyond the padded hull, clamp both expectations to the same last reachable point.
+    // Parameterize by the longer axis in Fx so the search resolves even a one-unit tangent.
+    const dx = e.x - cx;
+    const dy = e.y - cy;
+    let lo = 0;
+    const length = maxInt(absInt(dx), absInt(dy));
+    let hi = length;
+    BOSS_GEO.tx = cx;
+    BOSS_GEO.ty = cy;
+    e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+    if (e0 > 0 && length > 0) {
+      while (hi - lo > 1) {
+        const mid = divTrunc(lo + hi, 2);
+        BOSS_GEO.tx = cx + divTrunc(dx * mid, length);
+        BOSS_GEO.ty = cy + divTrunc(dy * mid, length);
+        const bare = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+        if (bare > 0) {
+          lo = mid;
+          e0 = bare;
+        } else {
+          hi = mid;
+        }
+      }
+      BOSS_GEO.tx = cx + divTrunc(dx * lo, length);
+      BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
+      e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+    }
+  }
   const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
   entry.valid = true;
   entry.tables = tables;
@@ -753,10 +781,7 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
       return dmg;
     },
     cutOrdnance(p, b) {
-      if (!b.active || b.ordnanceKind === 'none') return false;
-      b.active = false;
-      ctx.emitProc(p, 'ordnance_cut', b.x, b.y);
-      return true;
+      return cutOrdnanceWith(ctx, p, b);
     },
     findNonBossEnemy(xFx, yFx, radiusFx, excludeUids) {
       let best: EnemySlot | null = null;
@@ -892,6 +917,52 @@ function findLiveEnemyByUid(world: WorldState, uid: number): EnemySlot | null {
   if (uid < 0) return null;
   for (const e of world.pools.enemies) if (e.active && e.uid === uid && e.hpSub > 0) return e;
   return null;
+}
+
+/** Mine-feed stagger freezes the claw's attack clock for both direct detonations and cuts. */
+const HELD_ORDNANCE_DETONATE_JAM_TICKS = 45;
+
+export function staggerOrdnanceHolder(world: WorldState, b: EnemyBulletSlot): EnemySlot | null {
+  const holder = findLiveEnemyByUid(world, b.heldByEnemyUid);
+  if (holder === null || holder.grabHeldBulletUid !== b.uid) return null;
+  holder.grabHeldBulletUid = -1;
+  holder.jamUntilTick = maxInt(holder.jamUntilTick, world.tick + HELD_ORDNANCE_DETONATE_JAM_TICKS);
+  holder.jamScaleBps = 0;
+  return holder;
+}
+
+export function emitOrdnanceHolderHit(world: WorldState, holder: EnemySlot, pilot: 0 | 1, armored: boolean, mult: number): void {
+  const hit = pushEvent(world.events, 'enemy_hit', world.tick, pilot);
+  if (hit === null) return;
+  hit.armored = armored;
+  hit.xFx = holder.x;
+  hit.yFx = holder.y;
+  hit.value = holder.uid;
+  hit.chain = mult;
+}
+
+export function emitOrdnanceExplosion(world: WorldState, x: number, y: number): void {
+  const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
+  if (ev === null) return;
+  ev.xFx = x;
+  ev.yFx = y;
+  ev.size = 'medium';
+  ev.kind = 'ordnance';
+}
+
+/** D-086: cuts detonate only on the holder, at ×1 through the usual player damage rail. */
+export function cutOrdnanceWith(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, b: EnemyBulletSlot): boolean {
+  if (!b.active || b.ordnanceKind === 'none') return false;
+  b.active = false;
+  const holder = staggerOrdnanceHolder(ctx.world, b);
+  if (holder !== null) {
+    if (ctx.damageEnemy(p, holder, b.grabDamageSub, 'shot') > 0) {
+      emitOrdnanceHolderHit(ctx.world, holder, p.pilot, holder.armorBps > 0, 1);
+    }
+    emitOrdnanceExplosion(ctx.world, b.x, b.y);
+  }
+  ctx.emitProc(p, 'ordnance_cut', b.x, b.y);
+  return true;
 }
 
 /**

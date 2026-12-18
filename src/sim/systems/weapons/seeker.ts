@@ -59,7 +59,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -330,7 +330,7 @@ function waspVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, 
       let hits: boolean;
       if (guided) {
         const ax = aimAtTarget ? geo.tx : geo.cx;
-        const ay = aimAtTarget ? geo.ty : geo.cy - aimDist;
+        const ay = aimAtTarget ? geo.ty : maxInt(0, geo.cy - aimDist);
         const arrival = guidedArrivalAgeTicks(x0, y0, ax, ay, em.speedFx);
         hits = seekerGhostHits(x0, y0, fxAtan2(ay - y0, ax - x0) & ANGLE_MASK, em.speedFx, em.hitboxRadiusFx, maxAgeTicks, lockable, geo, arrival + 1, arrival);
       } else {
@@ -384,7 +384,7 @@ export function waspConditionBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponVi
 
 /** Mirror of the live seeker acquisition rule (`enemies.ts` `isEligibleSeekerTarget`): on-screen, no armored core. */
 function isWaspTarget(world: WorldState, e: EnemySlot): boolean {
-  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) return false;
+  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return false;
   if (e.y < SEEKER_MIN_ACQUIRE_Y_FX || e.x < SEEKER_ACQUIRE_MARGIN_FX || e.x > PLAYFIELD_W_FX - SEEKER_ACQUIRE_MARGIN_FX || e.y > PLAYFIELD_H_FX - SEEKER_ACQUIRE_MARGIN_FX) {
     return false;
   }
@@ -463,7 +463,7 @@ function liveBeacon(world: WorldState, p: V07PilotWeaponView): EnemySlot | null 
     regs[WASP_REG.BEACON_UID] = 0;
     regs[WASP_REG.BEACON_UNTIL] = 0;
   }
-  return e;
+  return e !== null && !enemyIntangible(e) ? e : null;
 }
 
 /**
@@ -820,7 +820,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         FIRE.aimY = beacon.y;
       } else {
         FIRE.aimX = p.x;
-        FIRE.aimY = p.y - (regs[WASP_REG.RETICLE_DIST]! > 0 ? regs[WASP_REG.RETICLE_DIST]! : steadyReticleFx(ctx.tables, 1));
+        // Hand off at the top edge before the off-screen cull can discard a guided salvo.
+        const dist = regs[WASP_REG.RETICLE_DIST]! > 0 ? regs[WASP_REG.RETICLE_DIST]! : steadyReticleFx(ctx.tables, 1);
+        FIRE.aimY = maxInt(0, p.y - dist);
       }
     }
     FIRE.escorts = interceptorsPerSalvo(ctx.tables, volley.rank2);
@@ -879,6 +881,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       const hold = maxInt(1, prm.focusHoldTicks ?? RETICLE_HOLD_TICKS);
       let dist = base;
       if (rankGuidance >= 2) dist = base + divTrunc(((prm.reticleMaxRangeFx ?? RETICLE_MAX_RANGE_FX) - base) * minInt(p.focusHeldTicks, hold), hold);
+      // Keep the visible reticle and sight line at the same top edge as the missile hand-off.
+      dist = minInt(dist, p.y);
       regs[WASP_REG.RETICLE_DIST] = dist;
       if (rankGuidance >= 3) {
         // Designator Beacon: the same target under the focused reticle for 45 ticks; holding it keeps the beacon fresh.

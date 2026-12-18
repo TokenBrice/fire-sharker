@@ -10,6 +10,7 @@
  * S1–S10 bosses stay byte-identical.
  */
 import { describe, expect, it } from 'vitest';
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type {
   BossDef,
@@ -44,12 +45,14 @@ import {
   TICK_NEVER,
 } from '@sim/constants';
 import { clampInt, divTrunc, fxAimVelocity, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
+import { getEvents } from '@sim/state/events';
 import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { spawnBoss } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnSolidWall, WALL_SPAWN_TELEGRAPH_TICKS } from '@sim/systems/stageMechanics';
+import { WEAPON_BEHAVIORS, getOverhaulContext } from '@sim/systems/weapons/index';
 import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
@@ -1356,6 +1359,44 @@ describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth
     spawnBeam(world, l.x - 4_096, l.y, 0, 4_096, 1_000, l.uid, false);
     tick(world, REG, 1);
     expect(l.hpSub).toBe(100_000);
+  });
+
+  it.each(['live', 'standalone', 'direct'])('S8 held mine: Tesla cuts deal ×1 and direct shots ×3 (%s)', (mode) => {
+    const reg = registryWith([]);
+    const world = makeWorld(reg, 'boss_s8_storm_kraken', { weapon: 'wpn_beam' });
+    settleEntry(world, reg);
+    tick(world, reg, 1);
+    const claw = slotOf(world, 'boss_s8_arm_grappler_l');
+    const mine = world.pools.enemyBullets.find((b) => b.active && b.uid === claw.grabHeldBulletUid)!;
+    expect(mine.grabDamageSub).toBe(30_000);
+    const hp = claw.hpSub;
+    const [p, partner] = world.players;
+    p.weaponLevel = 6;
+    const ctx = mode === 'standalone' ? getOverhaulContext(world, reg) : getLiveOverhaulContext(world, reg);
+    if (mode === 'direct') {
+      spawnShot(world, mine.x, mine.y, 0, 0, mine.hpSub, { pierce: 0 });
+      stepPlayerDamageAndKills(world, reg, ctx);
+    } else {
+      p.upgradeMask = 1 << WEAPON_UPGRADES.wu_beam_arc_1.bit;
+      partner.active = true;
+      partner.status = 'Alive';
+      p.y = partner.y = mine.y;
+      p.x = mine.x - 8_192;
+      partner.x = mine.x + 8_192;
+      WEAPON_BEHAVIORS.wpn_beam.stepPilot(ctx, p);
+    }
+    const damage = mode === 'direct' ? 90_000 : 30_000;
+    expect(mine.active).toBe(false);
+    expect(claw.grabHeldBulletUid).toBe(-1);
+    expect(hp - claw.hpSub).toBe(damage);
+    expect(claw.jamUntilTick).toBe(world.tick + 45);
+    expect(claw.jamScaleBps).toBe(0);
+    expect(p.bossDpsWindowDmgSub).toBe(damage);
+    const events = getEvents(world.events);
+    expect(events.some((ev) => ev.type === 'enemy_hit' && ev.value === claw.uid && ev.chain === (mode === 'direct' ? 3 : 1))).toBe(true);
+    expect(events.some((ev) => ev.type === 'enemy_destroyed' && ev.kind === 'ordnance')).toBe(true);
+    if (mode !== 'direct') expect(events.some((ev) => ev.type === 'evolution_proc' && ev.kind === 'ordnance_cut')).toBe(true);
+    expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
   });
 
   it('grab_ordnance: the claw carries its mine; shooting it deals 3× damage to the holder outside the bomb cap, a fuse detonation deals 1×', () => {

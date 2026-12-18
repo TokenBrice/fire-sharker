@@ -58,7 +58,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
 import { pushSlowField } from '../overhaulCore';
 import {
   FAMILY_FLIGHT,
@@ -254,7 +254,7 @@ function hasBreachTarget(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tier
   BREACH_GEO.cx = p.x;
   BREACH_GEO.cy = p.y;
   for (const e of ctx.world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
     if (e.bossPartId === null && !e.shutterOpen) continue;
     if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
     BREACH_GEO.tx = e.x;
@@ -556,10 +556,10 @@ function stepCurtain(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySu
   const regs = p.overhaulRegs;
   const v = regs[SPREAD_REG.CURTAIN]!;
   if (v === 0) return;
-  regs[SPREAD_REG.CURTAIN] = withTicks(v, packedTicks(v) - 1);
   const prm = spreadParams(ctx.tables, FAMILY_ROLE, 3);
   const half = prm.linkWidthFx ?? 4_096;
   curtainSpan(regs);
+  regs[SPREAD_REG.CURTAIN] = withTicks(v, packedTicks(v) - 1);
   const { x0, x1, y } = CURTAIN_SPAN;
   ctx.damageSegment(p, x0, y, x1, y, half, 0, SEGMENT_FLAG.ORDNANCE);
   pushSlowField(ctx.world, SLOW_FIELD_KIND.SEGMENT, x0, y, x1, y, half, prm.slowScaleBps ?? BPS_ONE, p.pilot);

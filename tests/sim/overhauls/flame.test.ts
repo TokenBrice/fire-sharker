@@ -44,7 +44,7 @@ import {
   type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from '@sim/systems/weapons/index';
-import { overhaulBossConditionDamageSub, overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, overhaulBossTargetBps } from '@sim/systems/weapons/shared';
+import { overhaulBossConditionDamageSub, overhaulBossFloorTargetBps, overhaulBossHitScaleBps, overhaulBossPeakTargetBps, overhaulBossTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -1261,6 +1261,26 @@ describe('wpn_flame boss band and calibration model', () => {
       // T(c) = floor + heat share of the Heat Build swing (no slag on the part).
       const t = overhaulBossTargetBps(TABLES, 'wpn_flame', mask, c);
       expect(Math.abs(t - (overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask) + Math.trunc((swingLance * heat) / 4))), `heat ${heat}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('White Heat holds the last calibrated boss scale beyond the 312 px padded edge', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    const shot = volleyAt(world, FOCUS)[0]! as V07ShotSlotView;
+    const part = spawnEnemy(world, PLAYER_X_PX, 20, 'air', 2_000_000, 20);
+    part.bossPartId = 'boss_s1_colossus_turret_fl';
+    const scaleAt = (dist: number): number => {
+      part.y = shot.originY - fxFromInt(dist);
+      return overhaulBossHitScaleBps(TABLES, WEAPON_BEHAVIORS.wpn_flame, world.players[0], shot, part, true);
+    };
+    const edge = scaleAt(312);
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', shot.upgradeMask));
+    for (let dist = 330; dist >= 300; dist--) {
+      const scale = scaleAt(dist);
+      if (dist >= 310) expect(scale, String(dist)).toBe(edge);
+      // Inside the fringe, discrete lanes and 4 px padding steps still vary the scale slightly.
+      else expect(Math.abs(scale - edge), String(dist)).toBeLessThan(edge * 0.2);
     }
   });
 

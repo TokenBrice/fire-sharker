@@ -349,6 +349,13 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(firstVolley(behind, FOCUS)).toHaveLength(LV6_PELLETS);
   });
 
+  it('Breach Cannon keeps the fan when only hidden or submerged targets line up', () => {
+    const world = makeWorld(fam(0, 3));
+    spawnEnemy(world, 135, 250, { bossPart: true }).bossPresence = 1;
+    spawnEnemy(world, 135, 270, { bossPart: true }).bossPresence = 3;
+    expect(firstVolley(world, FOCUS)).toHaveLength(LV6_PELLETS);
+  });
+
   it('Breach Cannon: the slug grazes a 12 px hull at 18 px offset and keeps the choked fan just outside that lane', () => {
     function volley(rank: number, dx: number) {
       const world = makeWorld(fam(0, rank));
@@ -832,6 +839,22 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     regs[SPREAD_REG.CURTAIN] = (100 << 18) | (150 << 9) | 100;
     regs[SPREAD_REG.CURTAIN_X1] = 170;
   };
+
+  it('Flak Curtain cuts, slows and burns at the planted row through its last tick', () => {
+    const world = makeWorld(fam(2, 3));
+    const regs = world.players[0].overhaulRegs;
+    regs[SPREAD_REG.CURTAIN] = (1 << 18) | (150 << 9) | 100;
+    regs[SPREAD_REG.CURTAIN_X1] = 170;
+    const missile = spawnOrdnance(world, 135, 150);
+    const top = spawnOrdnance(world, 135, 1);
+    const air = spawnEnemy(world, 140, 150);
+    stepWorld(world, 0, 0, QUIET);
+    expect(regs[SPREAD_REG.CURTAIN]).toBe(0);
+    expect(missile.active).toBe(false);
+    expect(top.active).toBe(true);
+    expect(slowFieldScaleAt(world.slowFields, 135 * PX, 150 * PX)).toBe(4_000);
+    expect(air.burnTicks).toBeGreaterThan(0);
+  });
 
   it('Flak Curtain: a partner shot crossing the line is marked once (never its damage); the mark pays +30% on stage foes only', () => {
     const world = makeWorld(fam(2, 3), { coop: true });

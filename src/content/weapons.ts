@@ -77,7 +77,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
 
   // Shark Plasma Torch — Cobalt blue-hot limited-reach brawler (cd 6->6->5->5->5->4, 10->15 Hz, 8 px/t).
   // Per-tier hard range cap grows 170 -> 190 -> 210 -> 228 -> 244 -> 260 px (0 DPS past cap).
-  // Close-sear falloff: 100% <= 96 px -> 65% at 260 px + 25% Close Armor-Melt (<= 96 px) on e.armorBps.
+  // Close-sear falloff: 100% <= 96 px -> 65% at 260 px.
   // Nozzles: 1 -> 3 -> 5 -> 7 -> 8 -> 9; innate pierce: 1 -> 2 -> 2 -> 3 -> 4 -> 5.
   // Close emitted DPS: 200 / 320 / 456 / 636 / 876 / 1,200.
   wpn_flame: {

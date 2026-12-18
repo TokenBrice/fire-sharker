@@ -30,7 +30,7 @@ export const STRINGS_EN = {
     },
     wpn_flame: {
       name: 'Shark Flame Torch',
-      desc: 'Gold-orange rolling flame waves growing 170–260 px (1–9 nozzles, 1–5 pierce, 25% close armor-melt, 200–1,200 close DPS). Precision Dodge (FOCUS) never compresses the cone.',
+      desc: 'Rolling flame waves reach 170–260 px (1–9 nozzles, 1–5 pierce, 200–1,200 close DPS). FOCUS keeps the base cone wide.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',

@@ -62,7 +62,7 @@ interface Rig {
   readonly stepDamage: (e: EnemySlot, p1: number) => number;
 }
 
-function makeRig(mask: number, opts: { coop?: boolean; level?: WeaponLevel; x?: number; partnerX?: number } = {}): Rig {
+function makeRig(mask: number, opts: { coop?: boolean; level?: WeaponLevel; x?: number; y?: number; partnerX?: number } = {}): Rig {
   const weapons: readonly [WeaponId, WeaponId | null] = opts.coop === true ? ['wpn_seeker', 'wpn_spread'] : ['wpn_seeker', null];
   const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons, startWeaponLevel: opts.level ?? 6, registry: REG });
   const world = createWorldState({ ...init, registry: REG });
@@ -71,7 +71,7 @@ function makeRig(mask: number, opts: { coop?: boolean; level?: WeaponLevel; x?: 
   const partner = world.players[1];
   p.upgradeMask = mask;
   const px = fxFromInt(opts.x ?? 135);
-  const py = fxFromInt(PLANE_Y);
+  const py = fxFromInt(opts.y ?? PLANE_Y);
   p.x = px;
   p.y = py;
   const partnerX = fxFromInt(opts.partnerX ?? 175);
@@ -269,6 +269,27 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     expect(struck.tendrilIdx).toBe(WASP_ROLE.GUIDED);
   });
 
+  it.each([
+    [G1, 140],
+    [G1 | G2, 140],
+    [G1 | G2 | G3, 140],
+    [G1, 80],
+  ])('held Focus hands off the salvo before the top cull (mask %i, y %i)', (mask, y) => {
+    const rig = makeRig(mask, { x: 135, y });
+    const side = rig.pin(spawnEnemy(rig.world, 180, 60));
+    for (let t = 0; t < 45; t++) rig.step(INPUT_BIT.FOCUS);
+    rig.step(FOCUS);
+    expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBeLessThanOrEqual(rig.p.y);
+    const salvo = firedThisTick(rig.world);
+    expect(salvo).toHaveLength(LV6_VOLLEY);
+    expect(salvo.every((s) => s.tendrilIdx === WASP_ROLE.GUIDED)).toBe(true);
+    const arrival = Math.max(...salvo.map((s) => s.fuseTicksRemaining));
+    for (let t = 0; t < arrival; t++) rig.step(INPUT_BIT.FOCUS);
+    expect(salvo.every((s) => s.active && s.tendrilIdx === WASP_ROLE.HOMING && s.homingTargetUid === side.uid)).toBe(true);
+    for (let t = 0; t < 30; t++) rig.step(INPUT_BIT.FOCUS);
+    expect(side.hpSub).toBeLessThan(side.maxHpSub);
+  });
+
   it('Laser Guidance: guided missiles strike what sits under the reticle for +30% (stage only); homing hits stay plain', () => {
     // A target 100 px straight ahead and a decoy off to the side: focused fire puts every hit on the target.
     const rig = makeRig(G1);
@@ -326,6 +347,15 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     const pierced = run(G1 | G2, FOCUS).late;
     const plain = run(G1, FOCUS).late;
     expect(pierced / plain).toBeCloseTo(1.75, 1);
+  });
+
+  it('Designator Beacon never locks hidden or submerged targets on the sight line', () => {
+    const rig = makeRig(G1 | G2 | G3);
+    rig.pin(spawnEnemy(rig.world, 135, 240, { bossPart: true })).bossPresence = 1;
+    rig.pin(spawnEnemy(rig.world, 135, 260, { bossPart: true })).bossPresence = 3;
+    for (let t = 0; t < 46; t++) rig.step(INPUT_BIT.FOCUS);
+    expect(rig.p.overhaulRegs[WASP_REG.LOCK_UID]).toBe(0);
+    expect(rig.p.overhaulRegs[WASP_REG.BEACON_UID]).toBe(0);
   });
 
   it('Designator Beacon: 45 ticks under the reticle plants a 360-tick beacon; every missile in reach locks it', () => {
