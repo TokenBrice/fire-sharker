@@ -764,12 +764,20 @@ function paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSeaCode, isGrass, min
 
 // Keep foam, shallows and bank gravel inside the requested cross-section.
 // Repeating the small foam pattern on tile boundaries saves decoded tiles.
-function shapeRiver(r, row, y, left, right, E, isSea, earth) {
-  for (let x = 0; x < 39; x++) {
+function shapeRiver(r, row, y, left, right, E, isSea, earth, coastMix = 0) {
+  for (let x = 0; x <= 40; x++) {
     const p = row + x;
     const bank = Math.floor(Math.min(x - left, right - x));
+    const keepCoast = coastMix > 0 && hash(x, y, 86) < coastMix;
     if (bank < 0) {
-      if (isSea(r[p])) r[p] = earth ? earth.sampleAt(x, y) : E[2 + Math.floor(hash(x, y % 16, 72) * 3)];
+      // Replace the old wet fringe too, or it outlines the former Wang bank.
+      if (keepCoast && bank >= -3) r[p] = bank === -1 ? E[0] : E[1];
+      else if (isSea(r[p]) || (earth && (r[p] === E[0] || r[p] === E[1]))) {
+        r[p] = earth ? earth.sampleAt(x, y) : E[2 + Math.floor(hash(x, y % 16, 72) * 3)];
+      }
+    } else if (keepCoast && isSea(r[p])) {
+      // Fade back to the valley's lap, shallows and cliff shadow on shared water.
+      continue;
     } else if (bank < 2) {
       r[p] = CODE.FOAM + bank + Math.floor(hash(x, (y % 16) >> 1, 85) * 3);
     } else if (bank < 4) {
@@ -1863,19 +1871,31 @@ export function define({ P, root }) {
       if (chunk.id === 'airbase_runway') {
         paintAirbase(r, W, padRows * T, E, K, isSea, plPlates, stageKit);
       } else {
-        // The old Wang bank could put a water pixel at x=38. Keep it inside
-        // the analytic gorge and taper the wide loop into the runway join.
+        // The Wang banks have different widths south and north of the runway.
+        // Match the painted edges at both ends of the taper in both world loops.
         const join = RUNWAY_ROWS * T;
+        const reach = 40;
+        const banksAt = (y) => {
+          const row = (padRows * T + y) * W - ORIGIN_X;
+          let left = 20;
+          let right = 20;
+          while (left > 0 && isSea(r[row + left - 1])) left--;
+          while (right < 37 && isSea(r[row + right + 1])) right++;
+          return { left, right };
+        };
+        const south = banksAt(join - reach);
+        const north = banksAt(join + reach);
         for (let y = 0; y < VALLEY_H; y++) {
           const row = (padRows * T + y) * W - ORIGIN_X;
           if (isSea(r[row + 38])) r[row + 38] = E[2];
           const distance = Math.abs(y - join);
-          if (hasRail || distance >= 40) continue;
+          if (distance >= reach) continue;
           const env = riverEnvelope(y);
-          const t = (distance / 40) ** 1.8;
-          const left = Math.round(env.leftEdge * (1 - t) + 7 * t);
-          const right = Math.floor(env.rightEdge * (1 - t) + 37 * t);
-          shapeRiver(r, row, y, left, right, E, isSea, nb3Earth);
+          const bank = y < join ? south : north;
+          const t = (distance / reach) ** 1.8;
+          const left = Math.ceil(env.leftEdge * (1 - t) + bank.left * t);
+          const right = Math.floor(env.rightEdge * (1 - t) + bank.right * t);
+          shapeRiver(r, row, y, left, right, E, isSea, nb3Earth, distance / reach);
         }
       }
       return { ...cm, hasRail };
