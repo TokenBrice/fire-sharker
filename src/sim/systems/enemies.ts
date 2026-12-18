@@ -791,10 +791,24 @@ function enemyAttackCooldownTicks(
   return maxInt(1, cd);
 }
 
-interface ReadyFence {
-  source: EnemySlot;
-  attack: EnemyAttackDef;
-  index: number;
+// Module-level zero-GC scratch buffers for link-fence firing (reset at the start of each stepEnemies call).
+const READY_FENCE_SOURCE: EnemySlot[] = [];
+const READY_FENCE_ATTACK: EnemyAttackDef[] = [];
+const READY_FENCE_INDEX: number[] = [];
+let readyFenceCount = 0;
+
+function pushReadyFence(source: EnemySlot, attack: EnemyAttackDef, index: number): void {
+  READY_FENCE_SOURCE[readyFenceCount] = source;
+  READY_FENCE_ATTACK[readyFenceCount] = attack;
+  READY_FENCE_INDEX[readyFenceCount] = index;
+  readyFenceCount += 1;
+}
+
+function hasReadyFenceSource(target: EnemySlot): boolean {
+  for (let i = 0; i < readyFenceCount; i++) {
+    if (READY_FENCE_SOURCE[i] === target) return true;
+  }
+  return false;
 }
 
 function stepEnemyAttacks(
@@ -803,7 +817,6 @@ function stepEnemyAttacks(
   attacks: readonly EnemyAttackDef[],
   registry: ContentRegistry,
   radarBoostActive: boolean,
-  readyFences: ReadyFence[],
 ): void {
   const onScreen = e.x >= 0 && e.x <= PLAYFIELD_W_FX && e.y >= 0 && e.y <= PLAYFIELD_H_FX;
   // Spline legs authored `fireActive: false` park every timer at 1 so the volley fires on the first live-leg tick.
@@ -824,7 +837,7 @@ function stepEnemyAttacks(
     // Resolve fences after both endpoints move and run their attack clocks, regardless of pool order.
     if (attack.linkFence === true) {
       e.attackTimers[i] = 1;
-      if (onScreen && !fireGated && e.linkPartnerEnemyUid >= 0) readyFences.push({ source: e, attack, index: i });
+      if (onScreen && !fireGated && e.linkPartnerEnemyUid >= 0) pushReadyFence(e, attack, i);
       continue;
     }
     // Origin-Readability Law: block ALL non-boss attacks outside [0, PLAYFIELD_W_FX] x [0, PLAYFIELD_H_FX].
@@ -905,7 +918,7 @@ function findLivingParent(world: WorldState, parentEnemyUid: number): EnemySlot 
 function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const radarBoostActive = hasActiveRadarSpire(world);
-  const readyFences: ReadyFence[] = [];
+  readyFenceCount = 0;
   // Pass 1 — free flyers: motion, off-screen culling (with formation-escape accounting) and attacks. Every hull
   // has moved (or left the field) before any of its mounts looks at it.
   for (let i = 0; i < enemies.length; i++) {
@@ -933,7 +946,7 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
       // A unit already killed this tick (Step-5 arcs, fields, puffs, orbiters) moves but never fires; Step 9 settles it.
       // Core V2: a submerged (breach-cycle) unit never fires while intangible.
       if (e.shutterOpen && e.hpSub > 0 && !enemyIntangible(e)) {
-        stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive, readyFences);
+        stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
       }
     }
   }
@@ -963,19 +976,23 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
       stepEnemyShutter(world, e, def);
       // A unit already killed this tick (Step-5 arcs, fields, puffs, orbiters) moves but never fires; Step 9 settles it.
       if (e.shutterOpen && e.hpSub > 0 && !enemyIntangible(e)) {
-        stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive, readyFences);
+        stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
       }
     }
   }
-  for (const { source, attack, index } of readyFences) {
+  for (let f = 0; f < readyFenceCount; f++) {
+    const source = READY_FENCE_SOURCE[f]!;
+    const attack = READY_FENCE_ATTACK[f]!;
+    const index = READY_FENCE_INDEX[f]!;
     const partner = findLivingParent(world, source.linkPartnerEnemyUid);
     if (partner === null || !liveFenceEndpoint(partner)) continue;
     source.attackTimers[index] = enemyAttackCooldownTicks(world, registry, source, attack.cooldownTicks, radarBoostActive);
     // Both clocks consume a mutual volley. Only defer to a lower uid that actually reached its firing tick.
     const reciprocal = partner.linkPartnerEnemyUid === source.uid;
-    if (reciprocal && partner.uid < source.uid && readyFences.some((f) => f.source === partner)) continue;
+    if (reciprocal && partner.uid < source.uid && hasReadyFenceSource(partner)) continue;
     spawnLinkFenceBeam(world, source, partner, attack);
   }
+  readyFenceCount = 0;
 }
 
 /**

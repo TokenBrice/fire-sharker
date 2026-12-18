@@ -84,4 +84,5 @@ All concurrent implementation lanes run in isolated git worktrees (`isolation: "
 | Wave | Integration SHA | Notes / Conflicts |
 |---|---|---|
 | W0 | `f392d4f8` | Plan & decision ledger `D-085`–`D-091` (reconciled `D-035`/`D-054`). |
-| W1 | `536d1c41` | Merged W1A/B/C/D/E/F (zero conflicts). `verify:fast` + 147 render/boss tests + 361 W1 Part 1 tests (incl. 12 former PNG `--check` failures) + 16 captures passed. Opus X-High approved (0 blockers, 0 majors, 8 minors). Remaining `core_s7.mjs` `MAT_SCORIA` seam queued into W4C. |
+| W1 | `a0550847` | Merged W1A/B/C/D/E/F at `536d1c41` + polish minors at `a0550847` (strict PNG decode, `png.d.mts`, S4 fin z-order, orbit center). `verify:fast` + 147 render/boss tests + 361 W1 Part 1 tests (incl. 12 former PNG `--check` failures) + 16 captures passed. Opus X-High approved. Remaining `core_s7.mjs` `MAT_SCORIA` seam queued into W4C. |
+| W2 | *(pending W2-F1 commit)* | Merged W2A/B at `48e7c0eb`, re-froze S8/S10 goldens at `ac9ff24e` (`CONTENT_HASH` unchanged `1_058_663_475`). Fixed Opus X-High `W2-F1` (wall-initiated D-088 safe-push, no i-frame farming) + zero-GC `readyFences`, `(e0>0 && e1>0)` fringe search, seeker beacon `enemyIntangible`, `D-088` wording. 316/316 + 3/3 goldens passed. |

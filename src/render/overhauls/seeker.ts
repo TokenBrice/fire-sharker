@@ -11,6 +11,7 @@
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
 import { FX_SCALE } from '@sim/constants';
+import { enemyIntangible } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { drawResponse } from './response';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
@@ -67,7 +68,7 @@ function planeY(p: Readonly<PlayerState>, alpha: number): number {
 }
 
 function findEnemy(world: Readonly<WorldState>, uid: number): Readonly<WorldState['pools']['enemies'][number]> | null {
-  for (const e of world.pools.enemies) if (e.active && e.uid === uid && e.hpSub > 0) return e;
+  for (const e of world.pools.enemies) if (e.active && e.uid === uid && e.hpSub > 0 && !enemyIntangible(e)) return e;
   return null;
 }
 

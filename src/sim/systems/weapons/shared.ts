@@ -586,22 +586,26 @@ export function overhaulBossHitScaleBps(
     BOSS_GEO.tx = cx;
     BOSS_GEO.ty = cy;
     e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-    if (e0 > 0 && length > 0) {
+    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+    if (e0 > 0 && e1 > 0 && length > 0) {
       while (hi - lo > 1) {
         const mid = divTrunc(lo + hi, 2);
         BOSS_GEO.tx = cx + divTrunc(dx * mid, length);
         BOSS_GEO.ty = cy + divTrunc(dy * mid, length);
         const bare = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-        if (bare > 0) {
+        const upg = bare > 0
+          ? handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant)
+          : 0;
+        if (bare > 0 && upg > 0) {
           lo = mid;
           e0 = bare;
+          e1 = upg;
         } else {
           hi = mid;
         }
       }
       BOSS_GEO.tx = cx + divTrunc(dx * lo, length);
       BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
-      e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
     }
   }
   const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));

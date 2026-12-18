@@ -1529,6 +1529,29 @@ describe('D-088 — bullet-aware blast-wall push', () => {
     expect(p.activeCooldownTicks).toBeGreaterThan(0);
     expect([p.x, p.dashTicksRemaining, p.iFrames]).toEqual([left, 0, 0]);
   });
+
+  it('does not grant i-frames or far-side phasing when walking into an already-materialized static wall (W2-F1)', () => {
+    const { world, p, right } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.vx = 0;
+    wall.remainingTicks = wall.maxTicks - 10;
+    const face = wall.x - wall.halfWFx;
+    const pad = p.combatStats.hitboxRadiusFx + 1_024;
+    const nearLeft = face - pad;
+    placePilot(world, nearLeft, y);
+    const shields = p.shieldCharges;
+    needle(world, nearLeft);
+    needle(world, right);
+    let maxGrantedIFrames = 0;
+    for (let t = 0; t < 20; t++) {
+      tick(world, REG, 1, INPUT_BIT.RIGHT);
+      // Should stay on the near (left) side, never phase through to right, and never farm i-frames before shatter.
+      expect(p.x).toBeLessThan(wall.x);
+      if (p.shieldCharges === shields) maxGrantedIFrames = Math.max(maxGrantedIFrames, p.iFrames);
+    }
+    expect(maxGrantedIFrames).toBe(0);
+    expect(p.shieldCharges).toBeLessThan(shields);
+  });
 });
 
 describe('Council 1 — blast-wall spacing, safe-push and trench geometry (P0-4, D-082)', () => {

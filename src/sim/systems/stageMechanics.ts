@@ -763,13 +763,16 @@ function wallExitThreatened(world: WorldState, x: number, y: number, hitR: numbe
   return false;
 }
 
-/** Prefer the nearest clear exit. Walls, lethal trenches and the pilot's own hull bounds are hard limits. */
+const SOLID_WALL_PRE_X: number[] = [];
+
+/** Prefer the nearest clear exit when wall-initiated; player-initiated overlaps use nearest valid exit with 0 i-frames (D-088). */
 function pushPilotOutOfWall(
   world: WorldState,
   p: PlayerState,
   walls: readonly HazardSlot[],
   struck: HazardSlot,
   hitR: number,
+  wallInitiated: boolean,
   planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
 ): void {
   const pad = hitR + WALL_PUSH_PAD_FX;
@@ -796,8 +799,8 @@ function pushPilotOutOfWall(
     if (pilotOverlapsAnyWall(walls, tx, ty, hitR)) continue;
     if (pilotOverlapsAnyTrench(world, tx, ty, hitR)) continue;
     const dist = absInt(tx - p.x) + absInt(ty - p.y);
-    const threatened = wallExitThreatened(world, tx, ty, hitR);
-    if (bestDist < 0 || (bestThreatened && !threatened) || (bestThreatened === threatened && dist < bestDist)) {
+    const threatened = wallInitiated ? wallExitThreatened(world, tx, ty, hitR) : false;
+    if (bestDist < 0 || (wallInitiated && bestThreatened && !threatened) || ((!wallInitiated || bestThreatened === threatened) && dist < bestDist)) {
       bestDist = dist;
       bestX = tx;
       bestY = ty;
@@ -805,7 +808,7 @@ function pushPilotOutOfWall(
     }
   }
   if (bestX < 0) return;
-  if (bestThreatened) p.iFrames = maxInt(p.iFrames, WALL_PUSH_IFRAMES_TICKS);
+  if (wallInitiated && bestThreatened && p.iFrames === 0) p.iFrames = WALL_PUSH_IFRAMES_TICKS;
   p.x = bestX;
   p.y = bestY;
   p.prevX = p.x;
@@ -825,8 +828,10 @@ function stepSolidWalls(world: WorldState, planes?: Readonly<Record<WeaponId, We
   const walls = materializedWalls(world.pools.hazards);
   const count = walls.length;
   if (count === 0) return;
+  SOLID_WALL_PRE_X.length = count;
   for (let i = 0; i < count; i++) {
     const h = walls[i] as HazardSlot;
+    SOLID_WALL_PRE_X[i] = h.x;
     h.x = clampInt(h.x + h.vx, h.halfWFx, PLAYFIELD_W_FX - h.halfWFx);
   }
   const corridor = SOLID_WALL_CORRIDOR_FX;
@@ -862,7 +867,10 @@ function stepSolidWalls(world: WorldState, planes?: Readonly<Record<WeaponId, We
       const h = walls[i] as HazardSlot;
       if (h.telegraphTicks > 0) continue;
       if (!circleHitsBox(p.x, p.y, h.x, h.y, h.halfWFx, h.halfHFx, hitR)) continue;
-      pushPilotOutOfWall(world, p, walls, h, hitR, planes);
+      const preX = SOLID_WALL_PRE_X[i] ?? h.x;
+      const justMaterialized = h.remainingTicks === h.maxTicks;
+      const wallInitiated = justMaterialized || !circleHitsBox(p.x, p.y, preX, h.y, h.halfWFx, h.halfHFx, hitR);
+      pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes);
     }
   }
 }
