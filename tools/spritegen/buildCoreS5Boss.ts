@@ -2,15 +2,16 @@
 // tools/spritegen/buildCoreS5Boss.ts — Core Sector 5 boss pack (`boss_s5_cryo_carrier`, v0.8 wave 4 task k5): the
 // Track L arctic crawler-carrier plus its code-painted boss-only FX. Writes assets/sprites/core-s5-boss/{sheet.png,manifest.json}.
 //   node tools/spritegen/buildCoreS5Boss.ts                    # build the pack
+//   node tools/spritegen/buildCoreS5Boss.ts --check            # compare the final pack including NB3 overlays
 //   node tools/spritegen/buildCoreS5Boss.ts --studies <dir>    # two full-size design studies A/B over the snowfield
 //   node tools/spritegen/buildCoreS5Boss.ts --sheet <dir>      # contact sheet of states over the snowfield
 // Deterministic: no randomness beyond a fixed integer hash.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, decodePng, encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import { render, silhouette, type Frame } from './render.ts';
 import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { DAMAGE, TANK_RUPTURES, WRECK_HULL_SPEC, paintDamage, renderWreck } from './units/bossS5/damage.ts';
@@ -90,7 +91,7 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   const hull = renderHull('A', 0);
   push('v8b_s5_hull', hull, HULL_SPEC.ax, HULL_SPEC.ay, ['hull'], { replaces: 'boss_s5_hull' });
   for (const t of [1, 2, 3] as const) push(`v8b_s5_dmg_${t}`, paintDamage(hull, t, HULL_SPEC.ax, HULL_SPEC.ay), HULL_SPEC.ax, HULL_SPEC.ay, ['scar'], { replaces: `boss_s5_hull_scar_${t}`, silhouette: false });
-  fx('v8b_s5_shadow', shadowFrom(hull), HULL_SPEC.ax + 3, HULL_SPEC.ay + 3, ['shadow']);
+  push('v8b_s5_shadow', shadowFrom(hull), HULL_SPEC.ax + 3, HULL_SPEC.ay + 3, ['fx', 'shadow']);
 
   // ── Track top runs: the hull re-rendered at each grouser phase and cut to each track (pixel-exact over the hull)
   for (let k = 0; k < FRAMES.track; k++) {
@@ -192,9 +193,26 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
 }
 
 const main = import.meta.url === `file://${process.argv[1]}`;
-/** The whole pack in memory (Track L + pl_sources, before the NB3 overlays): sheet PNG bytes and manifest text. */
-export function buildPack(): { png: Uint8Array; manifestText: string; count: number } {
+/** The PixelLab builder needs the pre-overlay frames. The CLI builds the final pack. */
+export function buildPack(withNb3 = false): { png: Uint8Array; manifestText: string; count: number } {
   const { items, dirSets } = buildItems();
+  if (withNb3) {
+    const dir = resolve(OUT_DIR, 'nb3_sources');
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.png'))) {
+      const index = items.findIndex((it) => it.id + '.png' === file);
+      const item = items[index];
+      const img = readPng(resolve(dir, file));
+      if (!item || item.frame.w !== img.width || item.frame.h !== img.height) throw new Error(`Invalid NB3 overlay: ${file}`);
+      // Preserve the Track L silhouette lock enforced by apply_nb3_boss.mjs.
+      if (!item.tags.includes('scar')) {
+        for (let i = 3; i < img.data.length; i += 4) {
+          if (img.data[i] !== item.frame.rgba[i]) throw new Error(`NB3 alpha drift: ${file}`);
+        }
+      }
+      // The two pylons share a Track L frame but have distinct NB3 paint.
+      items[index] = { ...item, frame: { ...item.frame, rgba: img.data } };
+    }
+  }
   const { png, placed } = packSheet(items);
   const manifest = {
     version: 1,
@@ -211,11 +229,21 @@ export function buildPack(): { png: Uint8Array; manifestText: string; count: num
 }
 
 if (main && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
-  const { png, manifestText, count } = buildPack();
-  mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), manifestText);
-  console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
+  const { png, manifestText, count } = buildPack(true);
+  const sheet = resolve(OUT_DIR, 'sheet.png');
+  const manifest = resolve(OUT_DIR, 'manifest.json');
+  if (process.argv.includes('--check')) {
+    checkSpriteSheet('core-s5-boss', readFileSync(sheet), png, readFileSync(manifest, 'utf8'), manifestText);
+    console.log(`${count} sprites verified`);
+  } else {
+    // Keep the committed encoding and its digest on metadata-only rebuilds.
+    const current = existsSync(sheet) && readFileSync(sheet);
+    const metadata = JSON.parse(manifestText);
+    if (current && pngPixelsEqual(current, png).equal) metadata.imageSha256 = createHash('sha256').update(current).digest('hex');
+    else writeFileSync(sheet, png);
+    writeFileSync(manifest, JSON.stringify(metadata, null, 1) + '\n');
+    console.log(`${count} sprites -> ${sheet}`);
+  }
 }
 
 // ── Evidence (own art only): studies and contact sheets over the arctic snowfield ─────────────────────────────────────

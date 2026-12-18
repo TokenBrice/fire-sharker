@@ -42,7 +42,7 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s5-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s5-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '7fda7deac9064f1eebd60ebc86d35e568b1bacaecb3f5ffe68819bf15ebdfe24',
+  manifest: '8eeb26305568c5bdb6110887162d67744402abd174b0df951ff44b20a559b5ee',
   image: '79b663d979b2c69489d107c678dda940c05d36bd6c5d69e901c432d2603ffbf0',
 } as const;
 
@@ -310,6 +310,7 @@ describe('boss_s5_cryo_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
       v8S5Overlay(st, out);
       for (const o of out) {
         expect(known.has(o.id), o.id).toBe(true);
+        if (o.layer === 'shadow') expect(byId.get(o.id)?.silhouette, o.id).toBe(true);
         expect(Number.isFinite(o.x) && Number.isFinite(o.y) && o.alpha >= 0 && o.alpha <= 1, o.id).toBe(true);
         seen.add(o.id.replace(/_(d)?\d+$/, ''));
       }

@@ -108,7 +108,7 @@
    "anchorY": 89,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_s5",

@@ -17,7 +17,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { encodePng, readPng, scaleNearest, writePng } from '../../../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, pngPixelsEqual, readPng, scaleNearest, writePng } from '../../../gfx/png.mjs';
+import { BOSS_PL_SRC_DIR, composePlDossierSource } from '../../../uiart/build_r2_presentation.mjs';
 import {
   buildPaletteEntries,
   countOrphanPixels,
@@ -1230,10 +1231,6 @@ function buildS10DossierFromRaw(): void {
   const srcImg = dossierColorsToImg(colors);
   mkdirSync(resolve(REPO_ROOT, 'assets/ui/bosses/sources'), { recursive: true });
   writePng(DOSSIER_SRC_PATH, srcImg);
-
-  // 3. Apply exact S1-S6 tactical frame (rim bevel + red corner L-brackets)
-  const finalImg = frameS10Dossier(srcImg);
-  writePng(DOSSIER_PATH, finalImg);
 }
 
 /** Connect 8-connected 1px #0b0d1a outline around boss & prisms and consolidate interior <=3px islands. */
@@ -1370,6 +1367,68 @@ export function frameS10Dossier(srcImg: RgbaImg): RgbaImg {
 // Deterministic Offline Pack Builder (reads strictly from committed `nb3_sources/`)
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Replace the four fixed barbettes on the mid deck. The moving sled carries its own collar. */
+export function paintBroadsideRails(mid: RgbaImg): RgbaImg {
+  const ink = hexToRgb(OUTLINE), recess = hexToRgb('#0a0d14'), iron = hexToRgb('#181d28');
+  const shade = hexToRgb('#2b3242'), steel = hexToRgb('#525d70'), glint = hexToRgb('#b4bfce');
+  const crimson = hexToRgb('#7a1420'), brass = hexToRgb('#c99c46');
+  // RGB only: the original plate still defines the shadow and silhouette.
+  function rect(x: number, y: number, w: number, h: number, rgb: number[]) {
+    for (let j = y; j < y + h; j++) {
+      for (let i = x; i < x + w; i++) mid.data.set(rgb, (j * mid.width + i) * 4);
+    }
+  }
+
+  // coreS10.ts track_path endpoints, plus the rig's drawY = py + 2. The
+  // shutter runners straddle each pivot at x ±14, even on a wrecked sled.
+  const originY = (mid.height >> 1) + 2;
+  for (const side of [-1, 1]) {
+    const x = (mid.width >> 1) + side * 54;
+    for (const [start, end] of [[-66, -12], [18, 66]] as const) {
+      const top = originY + start, bottom = originY + end;
+      const height = bottom - top + 1;
+      // Restore the strip of crimson decking exposed by the narrower inboard lip.
+      rect(x + (side < 0 ? 19 : -26), top - 2, 8, height + 4, crimson);
+      if (start > 0) rect(x + (side < 0 ? -3 : -16), top - 6, 20, 3, crimson);
+      rect(x - 19, top, 39, height, ink);
+      rect(x - 18, top, 37, height, shade);
+      rect(x - 17, top, 35, height, recess);
+      rect(x - 9, top, 19, height, iron);
+      rect(x - 2, top, 5, height, recess);
+
+      // Recessed sleepers, with paired fasteners catching the NW key light.
+      for (let y = top + 7; y < bottom - 4; y += 8) {
+        rect(x - 12, y, 25, 4, recess);
+        rect(x - 12, y, 25, 2, shade);
+        for (const bolt of [x - 9, x + 7]) rect(bolt, y, 2, 2, steel);
+      }
+      for (const rail of [x - 14, x + 14]) {
+        rect(rail - 2, top, 5, height, shade);
+        rect(rail - 2, top, 3, height, steel);
+        for (let y = top + 4; y < bottom - 5; y += 12) rect(rail - 2, y, 1, 6, glint);
+      }
+
+      // Chamfered stop blocks centred on the two limits of travel.
+      for (const stop of [top, bottom]) {
+        for (let dy = -4; dy <= 4; dy++) {
+          const w = 19 - Math.abs(dy);
+          rect(x - w, stop + dy, 2 * w + 1, 1, ink);
+          if (Math.abs(dy) < 4) rect(x - w + 1, stop + dy, 2 * w - 1, 1, dy < -2 ? steel : shade);
+        }
+        rect(x - 10, stop - 2, 21, 5, iron);
+        rect(x - 8, stop - 1, 17, 2, crimson);
+        for (const rail of [x - 14, x + 14]) {
+          rect(rail - 2, stop - 2, 5, 5, recess);
+          rect(rail - 2, stop - 2, 4, 3, steel);
+          rect(rail - 2, stop - 2, 3, 1, glint);
+          rect(rail - 1, stop, 2, 2, brass);
+        }
+      }
+    }
+  }
+  return cleanZeroOrphans(mid);
+}
+
 export function buildSovereignV2Pack() {
   const prefix = 'v8b_s10_';
   const items: BuildItem[] = [];
@@ -1410,7 +1469,7 @@ export function buildSovereignV2Pack() {
 
   // ── FORM 1: 600 px Scrolling Stratosphere Dreadnought (Ground Layer) ──────
   const bow = loadNb3('dread_bow');
-  const mid = loadNb3('dread_mid');
+  const mid = paintBroadsideRails(loadNb3('dread_mid'));
   const stern = loadNb3('dread_stern');
   const dreadWreck = loadNb3('dread_wreck');
   add('dread_bow', toFrame(bow), 'hull', { layer: 'L2_GroundUnits', silhouette: true });
@@ -1714,7 +1773,7 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
     ingestBossRawPlates();
   }
   const built = buildSovereignV2Pack();
-  // Offline deterministic dossier consolidation + framing from committed `sources/dossier_boss_s10_crimson_sovereign.png`
+  // Check the legacy NB3 source independently of the W3A PixelLab portrait.
   const dossierSrcRaw = readPng(DOSSIER_SRC_PATH);
   const dossierSrcColors = new Array<string>(DOSSIER_W * DOSSIER_H);
   for (let i = 0; i < dossierSrcColors.length; i++) {
@@ -1731,25 +1790,23 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
   cleanDossierOrphans(dossierSrcColors, bgProt);
   const dossierSrc = dossierColorsToImg(dossierSrcColors);
   const dossierSrcPng = encodePng(dossierSrc);
-  const dossierFinalPng = encodePng(frameS10Dossier(dossierSrc));
+  const portrait = readPng(join(BOSS_PL_SRC_DIR, 'boss_s10_crimson_sovereign.png'));
+  const dossierFinalPng = encodePng(frameS10Dossier(composePlDossierSource(portrait)));
 
+  const dossiers = [[DOSSIER_SRC_PATH, dossierSrcPng], [DOSSIER_PATH, dossierFinalPng]] as const;
   if (opts.check) {
-    const chk = (p: string, expected: Uint8Array | Buffer) => {
-      const ok = existsSync(p) && Buffer.compare(readFileSync(p), expected) === 0;
-      console.log(`${ok ? 'identical' : 'DIFFERS  '} ${p.replace(REPO_ROOT + '/', '')}`);
-      return ok;
-    };
-    const ok1 = chk(join(PACK_DIR, 'sheet.png'), built.png);
-    const ok2 = chk(join(PACK_DIR, 'manifest.json'), Buffer.from(built.manifestStr, 'utf8'));
-    const ok3 = chk(join(PACK_DIR, 'MAPPING.md'), Buffer.from(built.mappingMd, 'utf8'));
-    const ok4 = chk(DOSSIER_SRC_PATH, dossierSrcPng);
-    const ok5 = chk(DOSSIER_PATH, dossierFinalPng);
+    checkSpriteSheet('core-s10-boss', readFileSync(join(PACK_DIR, 'sheet.png')), built.png,
+      readFileSync(join(PACK_DIR, 'manifest.json'), 'utf8'), built.manifestStr);
+    if (readFileSync(join(PACK_DIR, 'MAPPING.md'), 'utf8') !== built.mappingMd) throw new Error('core-s10-boss/MAPPING.md differs');
+    for (const [path, png] of dossiers) {
+      const result = pngPixelsEqual(readFileSync(path), png);
+      if (!result.equal) throw new Error(`${path}: ${result.reason}`);
+    }
     const dAudit = verifyS10Dossier();
     console.log(
       `dossier audit: colors=${dAudit.uniqueColors}/16, orphans=${dAudit.orphans}, bossPx=${dAudit.bossPx}, ` +
       `goldBoss=${(dAudit.goldRatioBoss * 100).toFixed(1)}%`,
     );
-    if (!ok1 || !ok2 || !ok3 || !ok4 || !ok5) process.exit(1);
     return;
   }
 
@@ -1757,8 +1814,9 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
   writeFileSync(join(PACK_DIR, 'sheet.png'), built.png);
   writeFileSync(join(PACK_DIR, 'manifest.json'), built.manifestStr);
   writeFileSync(join(PACK_DIR, 'MAPPING.md'), built.mappingMd);
-  writeFileSync(DOSSIER_SRC_PATH, dossierSrcPng);
-  writeFileSync(DOSSIER_PATH, dossierFinalPng);
+  for (const [path, png] of dossiers) {
+    if (!existsSync(path) || !pngPixelsEqual(readFileSync(path), png).equal) writeFileSync(path, png);
+  }
   const dAudit = verifyS10Dossier();
 
   if (opts.preview) {
