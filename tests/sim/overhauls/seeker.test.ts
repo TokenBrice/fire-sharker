@@ -15,6 +15,8 @@ import { stepWorld } from '@sim/step';
 import { SLOW_FIELD_KIND, allocEnemy, allocEnemyBullet, enemyJammedAt, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
+import { installPilotModules } from '@sim/systems/refitOffer';
+import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { SEEKER_BEHAVIOR, SHOT_BEHAVIOR, WASP_REG, WASP_ROLE, type V07ShotSlotView, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
 import { SEEKER_BASE_TURN_ANG, overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, spawnShotAt } from '@sim/systems/weapons/shared';
@@ -626,6 +628,35 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     expect(marked.lockedOther).toBe(0);
   });
 
+  it('Sabot Core adds one primary pierce and homing skips a pierced target even with Graze Lock or a beacon', () => {
+    for (const mask of [0, S1, G1 | G2 | G3]) {
+      const rig = makeRig(mask);
+      installPilotModules(rig.p, ['sys_tac_sabot_core'], REG);
+      const first = rig.pin(spawnEnemy(rig.world, 135, 225));
+      const second = rig.pin(spawnEnemy(rig.world, 135, 125));
+      if (mask === S1) getLiveOverhaulContext(rig.world, REG).markEnemy(rig.p, first, 240);
+      if (mask & G3) {
+        rig.p.overhaulRegs[WASP_REG.BEACON_UID] = first.uid + 1;
+        rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 240;
+      }
+      rig.step(FIRE);
+      const salvo = firedThisTick(rig.world);
+      expect(salvo).toHaveLength(LV6_VOLLEY);
+      for (const shot of salvo) expect(shot.pierceRemaining).toBe(1);
+      const missile = salvo[0]!;
+      for (const shot of salvo) if (shot !== missile) shot.active = false;
+      for (let t = 0; t < 40 && !missile.hitUids.length; t++) rig.step(0);
+      expect(missile.hitUids).toEqual([first.uid]);
+      expect(missile.active).toBe(true);
+      expect(missile.pierceRemaining).toBe(0);
+      for (let t = 0; t < 5; t++) rig.step(0);
+      expect(missile.homingTargetUid).toBe(second.uid);
+      for (let t = 0; t < 30 && missile.active; t++) rig.step(0);
+      expect(second.hpSub).toBeLessThan(second.maxHpSub);
+      expect(missile.active).toBe(false);
+    }
+  });
+
   it('homing priority rotates over exposed targets, falls back to defended waves and preserves mixed boss order', () => {
     for (const mode of ['mixed', 'defended', 'plain', 'boss'] as const) {
       const rig = makeRig(0);
@@ -741,8 +772,85 @@ function ringGaps(drones: PlayerShotSlot[]): number[] {
 }
 
 describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring', () => {
+  it('spare micros strike the nearest aircraft through a boss part as secondary hits without Sabot pierce', () => {
+    const rig = makeRig(E1);
+    installPilotModules(rig.p, ['sys_tac_sabot_core'], REG);
+    const part = rig.pin(spawnEnemy(rig.world, 135, PLANE_Y - 52, { bossPart: true, radiusPx: 20 }));
+    const farther = rig.pin(spawnEnemy(rig.world, 180, PLANE_Y - 140));
+    const near = rig.pin(spawnEnemy(rig.world, 135, PLANE_Y - 110));
+    rig.step(FIRE);
+    const salvo = firedThisTick(rig.world);
+    expect(salvo).toHaveLength(LV6_VOLLEY + 2);
+    const micros = salvo.filter((s) => s.isShrapnel);
+    expect(micros).toHaveLength(2);
+    for (const s of micros) {
+      expect(s.homingTargetUid).toBe(near.uid);
+      expect(s.genDepth).toBe(1);
+      expect(s.pierceRemaining).toBe(0);
+    }
+    for (const s of salvo) if (!s.isShrapnel) s.active = false;
+    for (let t = 0; t < 24; t++) rig.step(0);
+    expect(near.hpSub).toBeLessThan(near.maxHpSub);
+    expect(near.lastHitSource).toBe('splash');
+    expect(part.hpSub).toBe(part.maxHpSub);
+    expect(farther.hpSub).toBe(farther.maxHpSub);
+  });
+
+  it('aircraft acquisition requires a live, visible air target in 160 px and skips prior hits', () => {
+    const rig = makeRig(E1);
+    const { world } = rig;
+    spawnEnemy(world, 135, PLANE_Y - 161);
+    spawnEnemy(world, 135, 260).layer = 'ground';
+    spawnEnemy(world, 148, 260).layerOverride = 'ground';
+    spawnEnemy(world, 165, 260).shutterOpen = false;
+    spawnEnemy(world, 180, 260).leadInTicks = 10;
+    spawnEnemy(world, 190, 260).submergedState = 1;
+    spawnEnemy(world, 200, 260).hpSub = 0;
+    spawnEnemy(world, -1, 260);
+    spawnEnemy(world, 210, 260, { bossPart: true });
+    // Fire directly because the stage's breach cycle resets the scout's submerged state before weapons run.
+    stepPlayerWeapons(world, [FIRE, 0], REG, getLiveOverhaulContext(world, REG));
+    expect(waspShots(world)).toHaveLength(LV6_VOLLEY);
+
+    const clear = makeRig(E1);
+    const edge = clear.pin(spawnEnemy(clear.world, 135, PLANE_Y - 160));
+    clear.step(FIRE);
+    const micro = firedThisTick(clear.world).find((s) => s.isShrapnel)!;
+    expect(micro.homingTargetUid).toBe(edge.uid);
+    micro.hitUids.push(edge.uid);
+    clear.step(0);
+    expect(micro.homingTargetUid).toBe(-1);
+  });
+
+  it('air hunters break off for new ordnance near the partner', () => {
+    const rig = makeRig(E1, { coop: true, x: 40, partnerX: 230 });
+    const foe = rig.pin(spawnEnemy(rig.world, 40, 200));
+    rig.step(FIRE);
+    const micro = firedThisTick(rig.world).find((s) => s.isShrapnel)!;
+    expect(micro.homingTargetUid).toBe(foe.uid);
+    const round = spawnBullet(rig.world, 230, 250, -1, 'missile');
+    rig.step(0);
+    expect(micro.tendrilIdx).toBe(WASP_ROLE.INTERCEPT);
+    expect(micro.homingTargetUid).toBe(round.uid);
+  });
+
+  it('Picket Line fills its ten slots first, then sends spare micros after aircraft', () => {
+    for (const mask of [E1 | E2, E1 | E2 | E3]) {
+      const rig = makeRig(mask);
+      const foe = rig.pin(spawnEnemy(rig.world, 215, 220));
+      rig.step(FIRE);
+      expect(firedThisTick(rig.world).filter((s) => s.tendrilIdx >= WASP_ROLE.PICKET)).toHaveLength(2);
+      for (let t = 0; t < 40; t++) rig.step(FIRE);
+      expect(waspShots(rig.world).filter((s) => s.tendrilIdx >= WASP_ROLE.PICKET)).toHaveLength(10);
+      const spare = firedThisTick(rig.world).filter((s) => s.isShrapnel);
+      expect(spare.map((s) => s.homingTargetUid)).toEqual([foe.uid, foe.uid]);
+      expect(slowFieldScaleAt(rig.world.slowFields, rig.p.x, rig.p.y - 40 * PX)).toBe(6_000);
+    }
+  });
+
   it('Interceptor Micros: 2 micros per salvo hunt and cut ordnance near the PARTNER (co-op), not just near you', () => {
     const rig = makeRig(E1, { coop: true, x: 40, partnerX: 230 });
+    rig.pin(spawnEnemy(rig.world, 40, 260));
     const roundA = spawnBullet(rig.world, 230, 236, -1, 'missile');
     const roundB = spawnBullet(rig.world, 210, 250, -1, 'missile');
     rig.step(FIRE);
