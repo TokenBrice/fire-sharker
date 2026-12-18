@@ -49,6 +49,7 @@ import {
 } from '../nb3.mjs';
 import { box, ngon, prism, rect } from '../../spritegen/mesh.ts';
 import { render } from '../../spritegen/render.ts';
+import { liftFighterArmor } from './build_nb3_core_s7_units.mjs';
 
 const PACK_ID = 'core-s9-units';
 const PACK_DIR = join(REPO_ROOT, 'assets/sprites', PACK_ID);
@@ -1118,6 +1119,10 @@ export function buildPackInMemory() {
     const img = readPng(srcPath);
     if (img.width !== spec.w || img.height !== spec.h) {
       throw new Error(`${spec.id}: size ${img.width}x${img.height} !== expected ${spec.w}x${spec.h}`);
+    }
+    // A narrow bevel keeps the mirror sheen and vent glow distinct from the base.
+    if (spec.layer === 'L3_AirUnits' && !spec.isWreck) {
+      liftFighterArmor(img, { clean: eliminateOrphansSequential });
     }
     const audit = auditAsset(img);
     const st = spriteStats(img);

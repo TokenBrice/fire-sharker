@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/artgen/enemies/build_nb3_core_s7_units.mjs v1 (Nano Banana 3)",
  "image": "sheet.png",
- "imageSha256": "fcf161d912de23baf7c0208c163a425707a68a80635a04a9fb3ea588803fd381",
+ "imageSha256": "a1060a7066a925d3c6bc271e846656faecf10e1faa749dff590165ea53fabe52",
  "dirSets": [
   {
    "base": "v8u_s7_cinder_kamikaze",

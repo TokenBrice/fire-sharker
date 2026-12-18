@@ -873,6 +873,33 @@ function ingestFromRaw() {
   console.log(`[INGEST] Wrote ${ALL_SPECS.length} committed 1x NB3 sources to ${SOURCES_DIR}`);
 }
 
+// Light the committed plates in screen space after banking/rotation. Only
+// clean up the gunmetal layer so isolated highlights cannot pull in outline,
+// exhaust, glass or other accent colors. Copy RGB back without touching alpha.
+export function liftFighterArmor(img, { fullPlate = false, liftObsidian = false, clean = eliminateAllOrphans } = {}) {
+  const { width: w, height: h, data } = img;
+  const steel = new Uint8Array(data.length);
+  const color = (i) => data[i + 3] ? rgbToHex(data[i], data[i + 1], data[i + 2]) : OUTLINE;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    const c = color(i);
+    if (liftObsidian && c === '#0e0f1c') data.set(hexToRgb('#262844'), i);
+    if (liftObsidian && c === '#262844') data.set(hexToRgb('#474b72'), i);
+    if (c !== '#414a5a' && c !== '#677284') continue;
+    const exposed = (d) => x < d || y < d || color(i - 4 * d) === OUTLINE || color(i - 4 * w * d) === OUTLINE;
+    let shade = c;
+    if (exposed(1)) shade = '#a2adbb';
+    else if (fullPlate) shade = c === '#414a5a' ? '#677284' : '#a2adbb';
+    else if (exposed(2) || exposed(3)) shade = '#677284';
+    steel.set(hexToRgb(shade), i);
+    steel[i + 3] = 255;
+  }
+  const cleaned = clean({ width: w, height: h, data: steel });
+  for (let i = 0; i < data.length; i += 4) {
+    if (steel[i + 3]) data.set(cleaned.data.subarray(i, i + 3), i);
+  }
+}
+
 function buildPack({ checkOnly = false, previewPath = null } = {}) {
   const loaded = [];
   for (const spec of ALL_SPECS) {
@@ -883,6 +910,10 @@ function buildPack({ checkOnly = false, previewPath = null } = {}) {
     const img = readPng(srcPath);
     if (img.width !== spec.w || img.height !== spec.h) {
       throw new Error(`${spec.id}: expected ${spec.w}x${spec.h}, got ${img.width}x${img.height}`);
+    }
+    if (spec.palette === 's7_cinder_dart') {
+      // The shaded left bank also needs one step on its obsidian wing.
+      liftFighterArmor(img, { fullPlate: true, liftObsidian: spec.extra?.bank === -1 });
     }
     const audit = auditAsset(img);
     const st = spriteStats(img);
