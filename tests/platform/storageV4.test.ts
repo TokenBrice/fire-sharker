@@ -24,6 +24,7 @@ import type {
   UserSettingsSave,
   V4UpgradeNoticeKind,
 } from '../../src/content/saveTypes';
+import { moduleMaskOf } from '../../src/content/systemModules';
 import { isThreatRankSelectionUnlocked } from '../../src/content/profileAccess';
 import { V07_SIM_SCHEMA_VERSION } from '../../src/content/v07SimTypes';
 import type { CampaignSectorId } from '../../src/content/types';
@@ -1462,18 +1463,19 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
 
   it('9d. My Last Build round-trips for a pilot holding every Trophy Boon (bits 9..14 stripped, Overhaul bits 0..8 preserved)', async () => {
     const ctx = await openBackend(backend);
-    // Live build: all six trophies (0x7e00) + Overhaul bits 0, 1, 4, 6, 8 + one module.
-    const live = { weaponId: 'wpn_beam' as const, weaponLevel: 6 as const, upgradeMask: 0x7e00 | 0b1_010_011, modules: ['sys_focus_knife_edge' as const] };
+    // Live build: all six trophies (0x7e00) + Overhaul bits 0, 1, 4, 6, 8 + Module bits 5 and 18.
+    const live = { weaponId: 'wpn_beam' as const, weaponLevel: 6 as const, upgradeMask: 0x7e00 | 0b1_010_011, modules: ['sys_focus_knife_edge', 'sys_tac_sabot_core'] as const };
     expect(migratePracticeSnapshotV4(live)).toBeNull(); // the save format rejects trophy bits: the build must be masked first
     const snapshot = practiceBuildSnapshotOf(live);
-    expect(snapshot).toEqual({ weaponId: 'wpn_beam', weaponLevel: 6, upgradeMask: 0b1_010_011, modules: ['sys_focus_knife_edge'] });
+    expect(snapshot).toEqual({ weaponId: 'wpn_beam', weaponLevel: 6, upgradeMask: 0b1_010_011, modules: ['sys_focus_knife_edge', 'sys_tac_sabot_core'] });
 
     const profile = recordPracticeBuildSnapshot({ ...createDefaultProfileV4('2026-12-08T00:00:00.000Z'), lastP1Weapon: 'wpn_beam' }, snapshot);
     expect(Object.keys(profile.practiceSnapshots)).toEqual(['wpn_beam']);
     await ctx.storage.saveProfile(profile);
 
     const reloaded = await ctx.storage.loadProfile();
-    expect(reloaded?.practiceSnapshots.wpn_beam).toEqual({ weaponId: 'wpn_beam', weaponLevel: 6, upgradeMask: 0b1_010_011, modules: ['sys_focus_knife_edge'] });
+    expect(reloaded?.practiceSnapshots.wpn_beam).toEqual({ weaponId: 'wpn_beam', weaponLevel: 6, upgradeMask: 0b1_010_011, modules: ['sys_focus_knife_edge', 'sys_tac_sabot_core'] });
+    expect(moduleMaskOf(reloaded!.practiceSnapshots.wpn_beam!.modules)).toBe((1 << 5) | (1 << 18));
     expect((await readPersisted(ctx))[PROFILE_V4_KEY]).toMatchObject({ practiceSnapshots: { wpn_beam: { upgradeMask: 0b1_010_011 } } });
     expect(importProfileJsonV4(exportProfileJsonV4(reloaded!))?.practiceSnapshots).toEqual(reloaded!.practiceSnapshots);
     // A trophy-only pilot (no Overhauls, no modules) records an empty Overhaul build, never a trophy leak.

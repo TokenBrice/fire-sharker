@@ -461,6 +461,30 @@
       "miniWidth": 16,
       "miniHeight": 16,
       "miniSha256": "4bffd67cc639a057c88b71d9d229a7632a9e3b486441237c9599021eed641c92"
+    },
+    {
+      "id": "sys_tac_sabot_core",
+      "ordinal": 18,
+      "category": "utility",
+      "name": "Sabot Core",
+      "bezelTheme": "utility",
+      "bezelRank": 1,
+      "source": "assets/ui/refit/sources/mod_sys_tac_sabot_core.png",
+      "sourceWidth": 24,
+      "sourceHeight": 24,
+      "sourceSha256": "d79c91dfdca4da9bf9299bff840f13465ba79c59c74bfb80adb8c2c13bf1d914",
+      "output": "assets/ui/refit/mod_sys_tac_sabot_core.png",
+      "width": 28,
+      "height": 28,
+      "uniqueColors": 17,
+      "orphans": 95,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "f05dd6f9095b0c845dc74ec68c1fb2d6f7bd3beb6869047486c3116480e6c75f",
+      "miniOutput": "assets/ui/refit/mod_mini_sys_tac_sabot_core.png",
+      "miniWidth": 16,
+      "miniHeight": 16,
+      "miniSha256": "842ccd69d5306146d625771fb747e9fb885fbda617d764c9d30acbb59c265acd"
     }
   ]
 }

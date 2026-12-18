@@ -5,9 +5,9 @@
  *   - 5 weapon-bound aircraft (exact §2.1 integers) + render hulls (size, span, `b0` mirror symmetry,
  *     pairwise aligned silhouette IoU ≤ 0.66, raw AABB IoU ≤ 0.70, muzzle/socket parity),
  *   - 45 Overhauls (bits 0..8, 12 reachable 5-pick end builds per plane = 60),
- *   - 18 System Modules (0 weapon DPS, compile-time safety literals, chassis eligibility),
+ *   - 19 System Modules (0 weapon DPS, compile-time safety literals, chassis eligibility),
  *   - Refit schedules / par builds, 15 Doctrine Kits, `v07SimTypes` code tables,
- *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 5 planes × all 2^18 module masks.
+ *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 5 planes × all 2^19 module masks.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -647,7 +647,7 @@ const MODULE_ID_PREFIX: Readonly<Record<string, string>> = {
 };
 
 describe('Refit v2 Catalog — §5 System Modules', () => {
-  it('defines 18 single-rank modules with ordinals 0..17 in 5 categories (Vector Thrusters appended last)', () => {
+  it('defines 19 single-rank modules with ordinals 0..18 in 5 categories (Sabot Core appended last)', () => {
     expect(SYSTEM_MODULE_ORDER).toEqual([
       'sys_active_afterburner',
       'sys_active_echo',
@@ -667,6 +667,7 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
       'sys_tac_salvage_rig',
       'sys_tac_gold_rush',
       'sys_hull_vector_thrusters',
+      'sys_tac_sabot_core',
     ]);
     expect(Object.keys(SYSTEM_MODULES).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
     SYSTEM_MODULE_ORDER.forEach((id, ord) => {
@@ -681,11 +682,11 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     });
     const counts: Record<string, number> = {};
     for (const id of SYSTEM_MODULE_ORDER) counts[SYSTEM_MODULES[id].category] = (counts[SYSTEM_MODULES[id].category] ?? 0) + 1;
-    expect(counts).toEqual({ active: 4, focus: 3, hull: 5, warhead: 3, tactical: 3 });
+    expect(counts).toEqual({ active: 4, focus: 3, hull: 5, warhead: 3, tactical: 4 });
     expect(SYSTEM_MODULE_CATEGORIES).toEqual(['active', 'focus', 'hull', 'warhead', 'tactical']);
     expect(MAX_SYSTEM_MODULES).toBe(6);
     expect(MAX_ACTIVE_MODULES).toBe(1);
-    expect(moduleMaskOf(SYSTEM_MODULE_ORDER)).toBe((1 << 18) - 1);
+    expect(moduleMaskOf(SYSTEM_MODULE_ORDER)).toBe((1 << 19) - 1);
   });
 
   it('every module carries the compile-time safety literals (0 weapon DPS) and integer effects', () => {
@@ -710,6 +711,8 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect([m.sys_hull_vector_thrusters.moveSpeedBonusBps, m.sys_hull_vector_thrusters.flags, m.sys_hull_vector_thrusters.eligibility]).toEqual([1_000, 0, 'any']);
     expect(m.sys_hull_vector_thrusters.name).toBe('Vector Thrusters');
     expect(m.sys_hull_vector_thrusters.ordinal).toBe(17);
+    expect(m.sys_tac_sabot_core).toMatchObject({ ordinal: 18, name: 'Sabot Core', eligibility: 'any', flags: SYS_FLAG.SABOT_CORE });
+    expect(SYS_FLAG.SABOT_CORE).toBe(1 << 16);
     expect([m.sys_hull_reactive_armor.shatterLockoutDeltaTicks, m.sys_hull_reactive_armor.flags]).toEqual([-60, SYS_FLAG.REACTIVE_ARMOR]);
     expect([m.sys_focus_tractor.tractorRadiusFx, m.sys_focus_tractor.flags]).toEqual([24_576, SYS_FLAG.TRACTOR_FOCUS]);
     expect(m.sys_tac_point_defense.flags).toBe(SYS_FLAG.POINT_DEFENSE_DRONE);
@@ -727,10 +730,10 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(SIM_SYSTEM_MODULE_PARAMS).toEqual(SYSTEM_MODULE_PARAMS);
   });
 
-  it('SYS_FLAG holds 16 distinct single bits, each owned by exactly one module (Heavy Plating and Vector Thrusters are stat-only)', () => {
+  it('SYS_FLAG holds 17 distinct single bits, each owned by exactly one module (Heavy Plating and Vector Thrusters are stat-only)', () => {
     const bits = Object.values(SYS_FLAG);
-    expect(bits).toHaveLength(16);
-    expect(new Set(bits).size).toBe(16);
+    expect(bits).toHaveLength(17);
+    expect(new Set(bits).size).toBe(17);
     for (const b of bits) {
       expect(b & (b - 1)).toBe(0);
       expect(SYSTEM_MODULE_ORDER.filter((id) => (SYSTEM_MODULES[id].flags & b) !== 0)).toHaveLength(1);
@@ -738,7 +741,7 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(SYSTEM_MODULE_ORDER.filter((id) => SYSTEM_MODULES[id].flags === 0)).toEqual(['sys_hull_heavy_plating', 'sys_hull_vector_thrusters']);
   });
 
-  it('chassis eligibility: Wasp hides the 3 Warheads (pool 15), Bulwark hides Heavy Plating (pool 17), others see all 18', () => {
+  it('chassis eligibility: Wasp hides the 3 Warheads (pool 16), Bulwark hides Heavy Plating (pool 18), others see all 19', () => {
     const hidden = (w: WeaponId): SystemModuleId[] => SYSTEM_MODULE_ORDER.filter((id) => !isModuleEligibleForPlane(id, w));
     expect(hidden('wpn_seeker')).toEqual(['sys_warhead_carpet_run', 'sys_warhead_split_charges', 'sys_warhead_demolition']);
     expect(hidden('wpn_flame')).toEqual(['sys_hull_heavy_plating']);
@@ -747,11 +750,11 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(hidden('wpn_flamer')).toEqual([]);
     const pool = (w: WeaponId): number => SYSTEM_MODULE_ORDER.length - hidden(w).length;
     expect(ALL_WEAPONS.map((w) => [w, pool(w)])).toEqual([
-      ['wpn_seeker', 15],
-      ['wpn_beam', 18],
-      ['wpn_spread', 18],
-      ['wpn_flamer', 18],
-      ['wpn_flame', 17],
+      ['wpn_seeker', 16],
+      ['wpn_beam', 19],
+      ['wpn_spread', 19],
+      ['wpn_flamer', 19],
+      ['wpn_flame', 18],
     ]);
   });
 
@@ -1008,11 +1011,11 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     expect(out.systemFlags).toBe(0);
   });
 
-  it('enforces every cap across all 5 planes × all 2^18 module masks (even move, exact 50% focus)', () => {
+  it('enforces every cap across all 5 planes × all 2^19 module masks (even move, exact 50% focus)', () => {
     const out = freshBlock();
     for (const id of ALL_WEAPONS) {
       const plane = WEAPON_PLANES[id];
-      for (let mask = 0; mask < 1 << 18; mask++) {
+      for (let mask = 0; mask < 1 << 19; mask++) {
         derive(out, id, mask);
         if (
           out.hitboxRadiusFx !== plane.hitboxRadiusFx ||

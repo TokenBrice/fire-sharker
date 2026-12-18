@@ -2,7 +2,7 @@
  * Refit v2 (docs/plans/refit-v2.md §5) — one focused deterministic sim test per live Module mechanic:
  * Afterburner dispatch, Strafe Rails, Knife-Edge, Tractor Focus, Heavy Plating, Vector Thrusters (balance-v5),
  * Reactive Armor, Ramming Prow (incl. the dash sweep), Graze Battery (incl. the co-op hand-off), Point-Defense
- * partner cover, Gold Rush and Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage
+ * partner cover, Sabot Core, Gold Rush and Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage
  * Rig (W2) live in `actives.test.ts` and `warheads.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
@@ -26,11 +26,12 @@ import { MAX_MOVE_SPEED_FX, MAX_SHIELD_CHARGES_V4, hasSystemFlag } from '@sim/st
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import { creditCapacitor } from '@sim/systems/capacitor';
-import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing } from '@sim/systems/combat';
+import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnPickup, stepPickupsAndEconomy } from '@sim/systems/economy';
 import { stepInputAndTimers } from '@sim/systems/input';
 import { isPilotFocused, stepPlayerMovement, tickDashCounters } from '@sim/systems/movement';
 import { installPilotModules } from '@sim/systems/refitOffer';
+import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { stepWorld } from '@sim/step';
 import { createV07WorldInit } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
@@ -531,6 +532,69 @@ describe('Refit v2 — Point-Defense', () => {
     }
     expect(missile.active).toBe(false);
     expect(a.droneCooldownTicks).toBeGreaterThan(0);
+  });
+});
+
+describe('Refit v2 — Sabot Core', () => {
+  it.each(WEAPON_PLANE_ORDER)('%s: adds one pierce to each primary shot without leaking into P2', (weaponId) => {
+    const world = makeWorld({ weaponId, mode: 'coop', modules: ['sys_tac_sabot_core'] });
+    stepPlayerWeapons(world, [INPUT_BIT.FIRE, INPUT_BIT.FIRE], REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    const base = REGISTRY.weapons[weaponId].tiers[0]!.emitters.flatMap((e) => Array<number>(e.count).fill(e.pierce));
+    const shots = world.pools.playerShots.filter((s) => s.active);
+    const p1Shots = shots.filter((s) => s.pilot === 0);
+    const p2Shots = shots.filter((s) => s.pilot === 1);
+    expect(p1Shots.map((s) => s.pierceRemaining)).toEqual(base.map((n) => n + 1));
+    expect(p2Shots.map((s) => s.pierceRemaining)).toEqual(base);
+    expect(p1Shots.map((s) => s.damageSub)).toEqual(p2Shots.map((s) => s.damageSub));
+  });
+
+  // Isolate the Shrike's center pellet so no second pellet can account for a second hit.
+  function fireCenterPellet(world: WorldState) {
+    stepPlayerWeapons(world, [INPUT_BIT.FIRE, 0], REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    const shots = world.pools.playerShots.filter((s) => s.active);
+    for (const shot of shots) if (shot.shotClass !== 1) shot.active = false;
+    return shots.find((s) => s.active)!;
+  }
+
+  it('a Shrike pellet goes from zero to one pierce and stops after the second stacked foe', () => {
+    const hitStack = (modules: readonly SystemModuleId[], expectedPierce: number) => {
+      const world = makeWorld({ modules });
+      const shot = fireCenterPellet(world);
+      expect(shot.pierceRemaining).toBe(expectedPierce);
+      const stack = Array.from({ length: 3 }, () => spawnEnemy(world, 0, 0, 'air', 10_000));
+      stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+      expect(shot.active).toBe(false);
+      return stack.map((e) => e.hpSub < e.maxHpSub);
+    };
+    expect(hitStack([], 0)).toEqual([true, false, false]);
+    expect(hitStack(['sys_tac_sabot_core'], 1)).toEqual([true, true, false]);
+  });
+
+  it('a boss part still stops the pellet and takes exactly the same damage', () => {
+    const hitParts = (modules: readonly SystemModuleId[]) => {
+      const world = makeWorld({ modules });
+      spawnBoss(world, 'boss_s2_dreadnought', REGISTRY);
+      world.boss.entryRemainingTicks = 0;
+      const shot = fireCenterPellet(world);
+      const parts = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null && e.uid !== world.boss.coreUid);
+      expect(parts.length).toBeGreaterThanOrEqual(2);
+      for (const part of parts) {
+        part.x = shot.x;
+        part.y = shot.y;
+        part.shutterOpen = true;
+        // Isolate the universal boss-part stop from the bow's separate shot-blocking armor.
+        part.blocksShots = false;
+      }
+      snapshotBossArmorAtTickStart(world);
+      const hp = parts.map((e) => e.hpSub);
+      stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+      expect(shot.active).toBe(false);
+      return parts.map((e, i) => hp[i]! - e.hpSub);
+    };
+    const plain = hitParts([]);
+    expect(plain[0]).toBeGreaterThan(0);
+    expect(plain.slice(1).every((damage) => damage === 0)).toBe(true);
+    expect(hitParts(['sys_tac_sabot_core'])).toEqual(plain);
   });
 });
 

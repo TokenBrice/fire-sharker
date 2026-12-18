@@ -297,6 +297,7 @@ const HUMAN_MODULE_SCORE: Readonly<Record<SystemModuleId, number>> = {
   sys_hull_ram_prow: 76,
   sys_warhead_demolition: 72,
   sys_tac_gold_rush: 68,
+  sys_tac_sabot_core: 66,
   sys_tac_salvage_rig: 62,
   sys_hull_vector_thrusters: 60,
   sys_warhead_split_charges: 58,
@@ -311,8 +312,9 @@ const HUMAN_MODULE_SCORE: Readonly<Record<SystemModuleId, number>> = {
   sys_active_hijack: 30,
 };
 
-function modulePriority(id: SystemModuleId, seed: number): number {
-  const base = HUMAN_MODULE_SCORE[id] ?? 40;
+function modulePriority(id: SystemModuleId, seed: number, weaponId: WeaponId): number {
+  const needsPierce = weaponId === 'wpn_spread' || weaponId === 'wpn_seeker';
+  const base = id === 'sys_tac_sabot_core' && needsPierce ? 88 : HUMAN_MODULE_SCORE[id];
   // Small deterministic seed preference (±3) so different runs pick realistic variety.
   const jitter = (hash32(seed >>> 0, base, id.length) % 7) - 3;
   return base + jitter;
@@ -338,11 +340,11 @@ export function humanRefitPickCommandFor(
   if (!p.active || st.slotIndex >= st.slotQueue.length) return null;
 
   if (st.pendingSwapModuleId !== null) {
-    const incomingScore = modulePriority(st.pendingSwapModuleId, seed);
+    const incomingScore = modulePriority(st.pendingSwapModuleId, seed, p.weaponId);
     let worstIdx = -1;
     let worstScore = Number.MAX_SAFE_INTEGER;
     for (let i = 0; i < p.modules.length; i++) {
-      const s = modulePriority(p.modules[i]!, seed);
+      const s = modulePriority(p.modules[i]!, seed, p.weaponId);
       if (s < worstScore) {
         worstScore = s;
         worstIdx = i;
@@ -382,7 +384,7 @@ export function humanRefitPickCommandFor(
     let bestScore = Number.MIN_SAFE_INTEGER;
     for (let i = 0; i < st.moduleOptions.length; i++) {
       const modId = st.moduleOptions[i]!;
-      const s = modulePriority(modId, seed);
+      const s = modulePriority(modId, seed, p.weaponId);
       if (s > bestScore) {
         bestScore = s;
         bestIdx = i;

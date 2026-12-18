@@ -76,6 +76,7 @@ function fireWeapon(
   const tierDef = tierOf(registry, p);
   const volley = VOLLEYS[p.pilot];
   volley.volleyOrdinal = p.volleyCounter + 1;
+  FIRE_PARAMS.extraPierce = hasSystemFlag(p, SYS_FLAG.SABOT_CORE) ? 1 : 0;
   FIRE_PARAMS.hardRangeCapFx = tierDef.hardRangeCapFx ?? registry.weapons[p.weaponId].hardRangeCapFx ?? 0;
   // Phantom Echo: while the hologram lives the volley leaves from it. `fire()` reads the origin from `p.x` / `p.y`,
   // so they hold the echo position for this one call only (orbiters, rings and links stay on the plane in `stepPilot`).

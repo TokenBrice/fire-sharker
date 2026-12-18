@@ -476,6 +476,18 @@ describe('Refit Bay steps, cards & reroll', () => {
     expect(bare.bays[unplated.indexOf('sys_tac_gold_rush')]!.stats[0]).toMatchObject({ key: 'speed', sign: 1, deltaText: '+10%' });
   });
 
+  it('Sabot Core previews +1 pierce and the boss exception on its Tactical card', () => {
+    const offer = offerOf(moduleStep(['sys_tac_sabot_core', 'sys_active_afterburner', 'sys_focus_knife_edge']));
+    const { c } = mount(offer, [pilotInput('wpn_spread', []), null]);
+    const cell = q(c, 'refit-card-p1-0')!;
+    expect(cell.querySelector('.fs-rb-badge.cat-tactical')!.textContent).toBe('TACTICAL');
+    expect(cell.querySelector('.fs-rb-card-title')!.textContent).toBe('Sabot Core');
+    expect(cell.querySelector('.fs-rb-card-sum')!.textContent).toBe('Primary shots gain +1 pierce against stage foes (boss parts still stop shots).');
+    const icon = cell.querySelector('.fs-v8-rb-icon > img')!;
+    expect(icon.getAttribute('data-icon-id')).toBe('sys_tac_sabot_core');
+    expect(icon.getAttribute('src')).toContain('mod_sys_tac_sabot_core.png');
+  });
+
   it('Threat 5 2-card Module offer renders exactly 2 cards with no dead 3rd slot', () => {
     const offer = offerOf(moduleStep(MODS3.slice(0, 2)), moduleStep(MODS3.slice(0, 2)));
     const { c } = mount(offer, [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'gamepad:0', p2Source: 'gamepad:1' });
