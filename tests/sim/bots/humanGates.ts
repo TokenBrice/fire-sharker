@@ -6,6 +6,7 @@
  */
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { CONTENT_REGISTRY } from '@content/registry';
+import type { ThreatRank } from '@content/threatRanks';
 import type { BossId, CampaignSectorId, WeaponId } from '@content/types';
 import { runHumanTelemetry, type RunTelemetry } from './balanceHarness';
 import type { HumanSkillPreset } from './humanBots';
@@ -26,10 +27,11 @@ export function runGateCampaign(
   preset: HumanSkillPreset,
   p1WeaponId: WeaponId,
   seeds: readonly number[],
+  threatRank: ThreatRank = 0,
 ): readonly RunTelemetry[] {
   const order = campaignOrder(campaign);
   return seeds.map((seed) =>
-    runHumanTelemetry({ preset, seed, startSectorId: order[0]!, maxSectorIndex: order.length - 1, p1WeaponId }),
+    runHumanTelemetry({ preset, seed, startSectorId: order[0]!, maxSectorIndex: order.length - 1, p1WeaponId, threatRank }),
   );
 }
 
