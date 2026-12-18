@@ -20,6 +20,7 @@ const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[i
 
 interface Recorder {
   readonly g: Graphics;
+  readonly radii: number[];
   readonly colors: number[];
   readonly alphas: number[];
   strokes: number;
@@ -27,9 +28,13 @@ interface Recorder {
 }
 
 function recorder(): Recorder {
-  const rec = { colors: [] as number[], alphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
+  const rec = { radii: [] as number[], colors: [] as number[], alphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
   const g: Record<string, unknown> = {};
-  for (const m of ['circle', 'moveTo', 'lineTo', 'arc', 'rect']) g[m] = () => g;
+  g.circle = (_x: number, _y: number, radius: number) => {
+    rec.radii.push(radius);
+    return g;
+  };
+  for (const m of ['moveTo', 'lineTo', 'arc', 'rect']) g[m] = () => g;
   g.stroke = (s: { color: number; alpha: number }) => {
     rec.strokes += 1;
     rec.colors.push(s.color);
@@ -115,8 +120,8 @@ describe('drawFlameOverhauls', () => {
 
     plantAnchor(world, 100, 60, 10);
     plantAnchor(world, 170, 60, 50);
-    // Sim flame register 4 (`R_PLANT_HOLD`): 12 t held still or focused, so the plant charge arc is mid-sweep.
-    world.players[0].overhaulRegs[4] = 12;
+    // Sim flame register 4 (`R_PLANT_HOLD`): 6 t held still or focused, so the plant charge arc is mid-sweep.
+    world.players[0].overhaulRegs[4] = 6;
     const all = recorder();
     drawFlameOverhauls(frame(world, all));
     expect(all.strokes).toBeGreaterThan(patchOnly.strokes + 2);
@@ -127,6 +132,28 @@ describe('drawFlameOverhauls', () => {
     drawFlameOverhauls(frame(world, remote, 0b10));
     expect(remote.strokes).toBe(all.strokes - 2);
     expect(all.colors.slice(-2)).toEqual([RUNTIME_COLORS.slagBase.color, RUNTIME_COLORS.sparkTorchCrest.color]);
+  });
+
+  it.each([60, 45])('draws one fading pulse edge for 14 ticks of the %i-tick cycle', (period) => {
+    const world = makeWorld(bit('wu_flame_backdraft_1') | (period === 45 ? bit('wu_flame_backdraft_2') : 0));
+    world.players[0].overhaulRegs[6] = 100 + period;
+    const at = (age: number, reduced = false) => {
+      world.tick = 100 + age;
+      const rec = recorder();
+      drawFlameOverhauls({ ...frame(world, rec), reducedMotion: reduced, reducedFlash: reduced });
+      return rec;
+    };
+    expect(at(-1).strokes).toBe(0);
+    const first = at(0);
+    const last = at(13);
+    expect(first.colors).toEqual([RUNTIME_COLORS.sparkTorchCrest.color]);
+    expect(first.fills).toBe(0);
+    expect(first.radii[0]).toBeLessThan(last.radii[0]!);
+    expect(last.radii).toEqual([96 * 2]);
+    expect(last.alphas[0]).toBeLessThan(first.alphas[0]!);
+    expect(at(14).strokes).toBe(0);
+    expect(at(0, true).radii).toEqual(last.radii);
+    expect(at(0, true).alphas[0]).toBeLessThan(first.alphas[0]!);
   });
 
   it('marks only a return in flight with an ember trail and a directional crest', () => {

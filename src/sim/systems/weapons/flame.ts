@@ -3,17 +3,17 @@
  * on the v3 cards of docs/plans/overhauls-v3.md §4). No card takes anything away from the plain Torch.
  *
  *   LANCE     (FOCUS)  I Jet Lance (focused: 50% cone, +40% reach, +1 pierce) → II Heat Build (each 30 t of held
- *                      Focus adds a heat step, max 4: +25% non-boss damage per step; each 30 t unfocused cools one step,
+ *                      Focus adds a heat step, max 4: +25% non-boss damage per step; each 60 t unfocused cools one step,
  *                      on one net counter, so a short release costs only its own ticks and a Focus tap barely slows the
  *                      cooling; Afterburner dashes and Strafe Rails keep Focus, so they keep
  *                      heat) → III White Heat (heat climbs to 8 steps, +200%; full-heat LANCE hits ignite non-boss
  *                      targets and burning units burst into 32 px fireballs against non-boss air on death, chaining up
  *                      to a per-pilot per-tick cap). Every jet carries the pilot's current heat, focused or not.
- *   NAPALM    (FLIGHT) I Scorched Earth (240 t, 28 px burning-ground patches: burn + JAM ground units inside) → II Slag
- *                      Anchors (20 t holding still or holding Focus plants an anchor where the centre jet lands — the
+ *   NAPALM    (FLIGHT) I Scorched Earth (240 t, 28 px burning-ground patches: burn both layers, JAM ground) → II Slag
+ *                      Anchors (12 t holding still or holding Focus plants an anchor where the centre jet lands — the
  *                      first unit in its path, else the flame tip — cap 4, pulses ×2; a slow focused strafe plants a
- *                      trail) → III Firewall (consecutive anchors link: air crossing ignites, enemy bullets slow to 50%).
- *   BACKDRAFT (ROLE)   I Ordnance Cutter (a touch cuts ordnance; every cut round bursts 24 px against air) → II Return
+ *                      trail) → III Firewall (consecutive anchors link: both layers ignite, enemy bullets slow to 50%).
+ *   BACKDRAFT (ROLE)   I Ordnance Cutter (96 px pulses while firing; pulses and flames cut ordnance for air bursts) → II Return
  *                      to Sender (cut missiles / rockets reflect at their launcher for a full volley, cut mines burst)
  *                      → III Thermal Aegis Ring (6 cutters at 56 px that JAM foes and boss guns; partner within 96 px:
  *                      the ring circles the pilots' midpoint, wider).
@@ -29,20 +29,21 @@
  * `bossConditionBps` resolves the blend; every non-primary shot sits at the peak.
  *
  * regs: 0 = next tick a Scorched Earth patch may drop at the flame tip, 1 = plant-hold count at which the next slag
- * anchor plants (or refreshes; 0 after a broken hold), 2 = heat steps, 3 = heat phase (net focused − unfocused
+ * anchor plants (or refreshes; 0 after a broken hold), 2 = heat steps, 3 = heat phase (twice focused minus unfocused
  * ticks toward the next step: > 0 building, < 0 cooling), 4 = plant-hold ticks (consecutive ticks still or focused), 5 = `tick + 1` of the
- * last per-tick heat / plant-hold advance (`syncPilotTick`, run by `fire` and `stepPilot`, at most once per tick).
+ * last per-tick heat / plant-hold advance (`syncPilotTick`, run by `fire` and `stepPilot`, at most once per tick),
+ * 6 = next Backdraft pulse tick (0 until first pulse).
  * A pilot that is not Alive or in the deathbomb window drops its heat and plant hold (the orbiter rule).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponLevel, type WeaponTierDef } from '@content/types';
 import { BPS_ONE } from '@sim/constants';
 import { absInt, divTrunc, fanOffset, fxCos, fxMul, fxSegmentHitsCircle, fxSin, fxWithinRadius, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
-import { allocHazard, enemyIntangible, freeSlot, SLOW_FIELD_KIND, type EnemySlot, type HazardSlot } from '@sim/state/pools';
+import { allocHazard, enemyIntangible, freeSlot, SLOW_FIELD_KIND, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '@sim/state/pools';
+import { INPUT_BIT } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
   ANCHOR_MERGE_RADIUS_FX,
   ANCHOR_STATE,
-  SEGMENT_FLAG,
   SHOT_BEHAVIOR,
   cardBossFloorDeltaBps,
   cardBossPeakDeltaBps,
@@ -61,11 +62,13 @@ import {
 import {
   ANCHOR_PULSE_DAMAGE_BPS,
   ORBIT_CENTER,
+  clampAnchorY,
   emitTierVolley,
   ensureOrbiters,
   normalizedBonusDamageSub,
   plantOrRefreshAnchor,
   pushHitUidRing,
+  rangeFalloffDamageSub,
   syncOrStepPilotOrbiters,
 } from './shared';
 
@@ -79,6 +82,7 @@ const R_HEAT_STEPS = 2;
 const R_HEAT_PHASE = 3;
 const R_PLANT_HOLD = 4;
 const R_SYNC_TICK = 5;
+const R_PULSE_NEXT_TICK = 6;
 
 const ANGLE_UP = 768;
 /** Heat Build / White Heat: +25% non-boss damage per heat step (`rampMaxBps / HEAT_STEP_DAMAGE_BPS` steps max). */
@@ -123,7 +127,7 @@ function heatMaxSteps(tables: V07WeaponTables, rank: number): number {
   return maxInt(1, divTrunc(flameParams(tables, FAMILY_LANCE, rank).rampMaxBps ?? HEAT_STEP_DAMAGE_BPS, HEAT_STEP_DAMAGE_BPS));
 }
 
-/** Ticks per heat step at LANCE rank `rank` (both ways: building while focused, cooling while not). */
+/** Focused ticks per heat step at LANCE rank `rank`. Cooling takes twice as long. */
 function heatHoldTicks(tables: V07WeaponTables, rank: number): number {
   return maxInt(1, flameParams(tables, FAMILY_LANCE, rank).focusHoldTicks ?? 30);
 }
@@ -136,10 +140,8 @@ function pilotFights(ctx: V07ShotEmitterContext, pilot: 0 | 1): boolean {
 
 /**
  * Advances the pilot's heat and plant hold by this tick, at most once per tick (`fire` runs it before reading them,
- * `stepPilot` on every tick the pilot does not fire). Heat: one net counter — a focused tick adds 1, an unfocused one
- * takes 1 (no restart on a direction change); at `+hold` heat steps up, at `−hold` it steps down (clamped to
- * `0..max`, with no progress banked past full heat while focused or past 0 heat while not), so heat builds and cools
- * at the same rate, a short release costs only its own ticks, and a Focus tap slows the cooling by just that tick.
+ * `stepPilot` on every tick the pilot does not fire). Heat uses half-ticks of Focus.
+ * Direction changes preserve progress, including an odd half-tick when crossing a step. No banking past either cap.
  * Plant hold counts consecutive ticks the pilot held still or held Focus (0 below NAPALM II); a broken hold also
  * clears the plant deadline. A pilot that does not fight drops both to 0.
  */
@@ -154,19 +156,16 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
     regs[R_HEAT_STEPS] = 0;
     regs[R_HEAT_PHASE] = 0;
   } else {
-    const hold = heatHoldTicks(ctx.tables, lance);
+    const hold = 2 * heatHoldTicks(ctx.tables, lance);
     const max = heatMaxSteps(ctx.tables, lance);
     let steps = minInt(regs[R_HEAT_STEPS]!, max);
-    // One net counter: a focused tick adds 1, an unfocused tick takes 1, and a direction change never restarts it, so
-    // a Focus tap can't stall the cooling and a short release costs only its own ticks. No banking: at full heat while
-    // focused (or at 0 heat while not) the progress never runs past 0.
-    let phase = regs[R_HEAT_PHASE]! + (p.focused ? 1 : -1);
+    let phase = regs[R_HEAT_PHASE]! + (p.focused ? 2 : -1);
     if (phase >= hold) {
       steps += 1;
-      phase = 0;
+      phase -= hold;
     } else if (phase <= -hold) {
       steps -= 1;
-      phase = 0;
+      phase += hold;
     }
     if (steps >= max) {
       steps = max;
@@ -206,10 +205,7 @@ function isLancePrimary(shot: V07ShotSlotView): boolean {
 export function lanceArmorPenBps(tables: V07WeaponTables, shot: V07ShotSlotView, e: EnemySlot): number {
   if (e.bossPartId !== null || !shot.firedFocused || !isLancePrimary(shot) || shot.moduleShot || shot.isShrapnel ||
       ownedRank(shot.upgradeMask, FAMILY_LANCE) < 1) return shot.armorPenBps;
-  const lance = flameParams(tables, FAMILY_LANCE, 1);
-  return fxWithinRadius(shot.originX, shot.originY, e.x, e.y, (lance.closeRangeFx ?? 0) + e.radiusFx)
-    ? maxInt(shot.armorPenBps, lance.armorPenBps ?? 0)
-    : shot.armorPenBps;
+  return maxInt(shot.armorPenBps, flameParams(tables, FAMILY_LANCE, 1).armorPenBps ?? 0);
 }
 
 /** True when `shot` is a White Heat LANCE jet fired at full heat (its hits ignite). */
@@ -255,11 +251,16 @@ function igniteNonBossInRadius(ctx: V07ShotEmitterContext, pilot: 0 | 1, xFx: nu
   }
 }
 
-/** JAMs every live ground unit inside the circle (boss turrets follow the boss-part rule; cores never jam). */
-function jamGroundInRadius(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, radiusFx: number, ticks: number, scale: number): void {
+/** Patches and anchors JAM ground guns. Patches also ignite aircraft for their remaining lifetime. */
+function stepSlagZone(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, radiusFx: number, ticks: number, scale: number, patch?: HazardSlot): void {
   for (const e of ctx.world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.layer !== 'ground' || e.leadInTicks > 0) continue;
-    if (fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) ctx.jamEnemy(p, e, ticks, scale);
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
+    if (e.layer === 'ground') {
+      ctx.jamEnemy(p, e, ticks, scale);
+    } else if (patch && patch.remainingTicks > 1 && isNonBossTarget(e)) {
+      // Hazards lose one tick later in the motion pass, before ground burn is applied.
+      ctx.applyBurn(e, p.pilot, patch.damageSub, patch.remainingTicks - 1);
+    }
   }
 }
 
@@ -274,7 +275,7 @@ function isPilotPatch(h: HazardSlot, pilot: 0 | 1): boolean {
 
 /**
  * Drops (or refreshes) a burning-ground patch at (`xFx`, `yFx`). Patches are `napalm` hazards owned by the pilot:
- * `stepHazardsAndBurn` scrolls them with the terrain and burns non-boss ground units inside; `stepPilot` adds the JAM.
+ * `stepHazardsAndBurn` scrolls them and burns ground units. The Torch hook adds ground JAM and airborne burn.
  * A patch inside an existing one refreshes it; past `PATCH_CAP` the oldest one is recycled.
  */
 function dropPatch(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number): void {
@@ -333,7 +334,7 @@ function collectAnchorsByAge(ctx: V07ShotEmitterContext, pilot: 0 | 1): number {
   return n;
 }
 
-/** Firewall: every link registers a slow-field segment, ignites air crossing it and pulses non-boss air damage. */
+/** Firewall: every link registers a slow-field segment, ignites both layers and pulses non-boss damage. */
 function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const prm = flameParams(ctx.tables, FAMILY_NAPALM, 3);
   const halfW = prm.linkWidthFx ?? 2_048;
@@ -348,12 +349,13 @@ function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
     const minY = minInt(a.y, b.y);
     const maxY = maxInt(a.y, b.y);
     for (const e of ctx.world.pools.enemies) {
-      if (!isNonBossTarget(e) || e.layer !== 'air') continue;
+      if (!isNonBossTarget(e)) continue;
       const r = halfW + e.radiusFx;
       if (e.x + r < minX || e.x - r > maxX || e.y + r < minY || e.y - r > maxY) continue;
-      if (fxSegmentHitsCircle(a.x, a.y, b.x, b.y, e.x, e.y, r)) ctx.applyBurn(e, p.pilot, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
+      if (!fxSegmentHitsCircle(a.x, a.y, b.x, b.y, e.x, e.y, r)) continue;
+      ctx.applyBurn(e, p.pilot, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
+      if (pulse) ctx.damageEnemy(p, e, a.damageSub, 'splash');
     }
-    if (pulse) ctx.damageSegment(p, a.x, a.y, b.x, b.y, halfW, a.damageSub, SEGMENT_FLAG.AIR);
   }
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
 }
@@ -379,36 +381,57 @@ function flameTouches(s: V07ShotSlotView, bx: number, by: number, br: number): b
   return fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, bx, by, r);
 }
 
+/** The first primary or cutter touching a destructible round between pulses. */
+function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletSlot): V07ShotSlotView | null {
+  for (const shot of ctx.world.pools.playerShots) {
+    if (!shot.active || shot.pilot !== pilot || !shot.ordnanceBreaker || shot.genDepth > 0 || shot.isInterceptor) continue;
+    if (shot.shotBehavior !== SHOT_BEHAVIOR.ANCHOR && flameTouches(shot, b.x, b.y, b.radiusFx)) return shot;
+  }
+  return null;
+}
+
 /**
- * BACKDRAFT (runs in `stepPilot`, before the generic ordnance intercept pass): every missile, mine or rocket a flame
- * or cutter of `p` touches is cut on contact, whatever its armor. Ordnance Cutter: the cut round bursts 24 px against
- * air. Return to Sender: cut missiles and rockets instead fly back at their launcher for a full volley (cut mines
- * still burst). A primary spends pierce on it exactly like the generic cutter; standard bullets are never touched.
+ * BACKDRAFT runs before generic ordnance interception. Pulses damage both layers while firing and share the
+ * contact cut with the jets and cutters. Rank II returns missiles and rockets to their launcher. Mines still burst.
  */
 function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: number): void {
-  let tierSub = -1;
-  const burstRadiusFx = flameParams(ctx.tables, FAMILY_BACKDRAFT, 1).splashRadiusFx ?? 6_144;
-  for (const b of ctx.world.pools.enemyBullets) {
+  const { world, tables } = ctx;
+  const plane = world.players[p.pilot];
+  const firing = (plane.prevInputMask & INPUT_BIT.FIRE) !== 0 || plane.autofireEnabled;
+  const prm = flameParams(tables, FAMILY_BACKDRAFT, minInt(rank, 2));
+  const burstRadiusFx = prm.splashRadiusFx ?? 6_144;
+  let pulseRadiusFx = 0;
+  let tierSub = 0;
+  if (plane.active && plane.status === 'Alive' && firing && !world.timeline.sectorClearInvuln &&
+      world.timeline.takeoffTicksRemaining === 0 && world.tick >= p.overhaulRegs[R_PULSE_NEXT_TICK]!) {
+    p.overhaulRegs[R_PULSE_NEXT_TICK] = world.tick + (prm.periodTicks ?? 60);
+    pulseRadiusFx = prm.nearRangeFx ?? 24_576;
+    tierSub = pilotTierTotal(tables, p.weaponLevel);
+    // damageSegment labels hits as arc. Keep thermal kills attributed to the shockwave.
+    const damage = scaleBps(tierSub, prm.nearDamageBps ?? 6_000);
+    for (const e of world.pools.enemies) {
+      if (!isNonBossTarget(e) || !fxWithinRadius(p.x, p.y, e.x, e.y, pulseRadiusFx + e.radiusFx)) continue;
+      ctx.damageEnemy(p, e, damage, 'shockwave');
+    }
+  }
+  for (const b of world.pools.enemyBullets) {
     if (!b.active || b.ordnanceKind === 'none') continue;
-    for (const s of ctx.world.pools.playerShots) {
-      const shot = s as V07ShotSlotView;
-      if (!shot.active || shot.pilot !== p.pilot || !shot.ordnanceBreaker || shot.genDepth > 0 || shot.isInterceptor) continue;
-      if (shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR) continue;
-      if (!flameTouches(shot, b.x, b.y, b.radiusFx)) continue;
-      if (tierSub < 0) tierSub = pilotTierTotal(ctx.tables, p.weaponLevel);
-      if (rank >= 2 && b.ordnanceKind !== 'mine') {
-        ctx.reflectOrdnance(p, b, scaleBps(tierSub, REFLECT_DAMAGE_BPS));
-      } else {
-        const x = b.x;
-        const y = b.y;
-        if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, burstRadiusFx, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS));
-      }
-      if (shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT) {
-        pushHitUidRing(shot, b.uid);
-        shot.pierceRemaining -= 1;
-        if (shot.pierceRemaining < 0) shot.active = false;
-      }
-      break;
+    // A pulse intercepts first, so a coincident primary keeps its pierce.
+    const pulsed = pulseRadiusFx > 0 && fxWithinRadius(p.x, p.y, b.x, b.y, pulseRadiusFx + b.radiusFx);
+    const shot = pulsed ? null : touchingFlame(ctx, p.pilot, b);
+    if (!pulsed && shot === null) continue;
+    if (tierSub === 0) tierSub = pilotTierTotal(tables, p.weaponLevel);
+    if (rank >= 2 && b.ordnanceKind !== 'mine') {
+      ctx.reflectOrdnance(p, b, scaleBps(tierSub, REFLECT_DAMAGE_BPS));
+    } else {
+      const x = b.x;
+      const y = b.y;
+      if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, burstRadiusFx, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS));
+    }
+    if (shot !== null && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT) {
+      pushHitUidRing(shot, b.uid);
+      shot.pierceRemaining -= 1;
+      if (shot.pierceRemaining < 0) shot.active = false;
     }
   }
 }
@@ -570,15 +593,6 @@ function aegisLinkRadiusFx(tables: V07WeaponTables, world: V07ShotEmitterContext
 /* Boss expectation                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Lane damage after the weapon's vertical range falloff at `dyFx` from the muzzle (mirrors `applyFalloff`). */
-function falloffDamageSub(tables: V07WeaponTables, damageSub: number, dyFx: number): number {
-  const falloff = tables.weapons.wpn_flame.falloff;
-  const span = falloff.farFx - falloff.nearFx;
-  if (dyFx <= falloff.nearFx || span <= 0) return damageSub;
-  const past = minInt(dyFx, falloff.farFx) - falloff.nearFx;
-  return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
-}
-
 /**
  * Falloff-weighted damage one straight jet lands on the static part `geo`, flown tick by tick exactly as the sim
  * flies it: LUT velocity, `maxAgeTicks` collision passes, the hard range cap pinning the plume's leading edge by
@@ -595,6 +609,7 @@ function laneFalloffDamageSub(
   radiusFx: number,
   maxAgeTicks: number,
   capFx: number,
+  lanceRangeFx: number,
   damageSub: number,
   geo: BossHitGeometry,
 ): number {
@@ -612,7 +627,9 @@ function laneFalloffDamageSub(
     const pinned = capFx > 0 && y <= minY;
     if (pinned) y = minY;
     const inBox = geo.tx + r >= minInt(px, x) && geo.tx - r <= maxInt(px, x) && geo.ty + r >= minInt(py, y) && geo.ty - r <= maxInt(py, y);
-    if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) return falloffDamageSub(tables, damageSub, absInt(y0 - y));
+    if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) {
+      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, absInt(y0 - y), lanceRangeFx);
+    }
     if (pinned) break;
   }
   return 0;
@@ -633,11 +650,13 @@ function flameFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, ma
   let e = 0;
   for (const em of tierDef.emitters) {
     const spreadAng = scaleBps(em.spreadAng, cone);
-    const maxAge = maxInt(1, divTrunc(scaledReach(em.rangeFx, reachBps), maxInt(1, em.speedFx)));
+    const rangeFx = scaledReach(em.rangeFx, reachBps);
+    const lanceRangeFx = focused && (mask & 1) !== 0 ? rangeFx : 0;
+    const maxAge = maxInt(1, divTrunc(rangeFx, maxInt(1, em.speedFx)));
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     for (let i = 0; i < em.count; i++) {
       const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & 1023;
-      e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, em.damageSub, geo) * BPS_ONE;
+      e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, lanceRangeFx, em.damageSub, geo) * BPS_ONE;
     }
   }
   return e;
@@ -679,7 +698,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       }
       if (volley.rank1 >= 2) {
         const prm = flameParams(tables, FAMILY_NAPALM, volley.rank1);
-        const hold = maxInt(1, prm.stillHoldTicks ?? 20);
+        const hold = maxInt(1, prm.stillHoldTicks ?? 12);
         const held = regs[R_PLANT_HOLD]!;
         if (held < hold) {
           regs[R_ANCHOR_NEXT_HOLD] = hold;
@@ -687,21 +706,34 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
           // Holding still or holding Focus plants a slag anchor where the centre jet lands (the first unit in its
           // path, boss parts included, else the flame tip); staying put keeps refreshing the same anchor, and a slow
           // focused strafe lays a fresh one every `hold` ticks.
+          // At 320 Fx per focused tick the jet moves 15 px per plant. A 12 px merge keeps the trail distinct.
+          const y = clampAnchorY(slagTipY(ctx, p.x, p.y, tipReach));
+          const merge = prm.mergeRadiusFx ?? ANCHOR_MERGE_RADIUS_FX;
+          // A refresh every 12 ticks would otherwise keep resetting the 15-tick pulse before it fires.
+          let pulseTimer = prm.anchorPulseTicks ?? 15;
+          for (const a of ctx.world.pools.playerShots) {
+            if (!a.active || a.pilot !== p.pilot || a.shotBehavior !== SHOT_BEHAVIOR.ANCHOR || a.anchorState !== ANCHOR_STATE.PLANTED) continue;
+            if (fxWithinRadius(p.x, y, a.x, a.y, merge)) {
+              pulseTimer = a.anchorPulseTimer;
+              break;
+            }
+          }
           const anchor = plantOrRefreshAnchor(
             ctx,
             p,
             p.x,
-            slagTipY(ctx, p.x, p.y, tipReach),
+            y,
             prm.anchorTicks ?? 300,
             prm.anchorRadiusFx ?? 5_120,
             prm.anchorPulseTicks ?? 15,
             normalizedBonusDamageSub(volley, SLAG_PULSE_DAMAGE_BPS),
             prm.anchorCap ?? 4,
-            ANCHOR_MERGE_RADIUS_FX,
+            merge,
           );
           if (anchor !== null) {
             // The generic shot-vs-enemy pass does not skip planted anchors: a point contact that never runs out of
             // pierce keeps the first unit touching the slag from consuming it (the pulse is the anchor's damage).
+            anchor.anchorPulseTimer = pulseTimer;
             anchor.radiusFx = 0;
             anchor.pierceRemaining = ANCHOR_CONTACT_PIERCE;
             ctx.emitProc(p, 'slag_anchor', anchor.x, anchor.y);
@@ -801,13 +833,13 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       const jamScale = prm.jamScaleBps ?? 0;
       // Ground units and turrets inside burning ground (and slag anchors) stay jammed while inside.
       for (const h of ctx.world.pools.hazards) {
-        if (isPilotPatch(h, p.pilot)) jamGroundInRadius(ctx, p, h.x, h.y, h.radiusFx, jamTicks, jamScale);
+        if (isPilotPatch(h, p.pilot)) stepSlagZone(ctx, p, h.x, h.y, h.radiusFx, jamTicks, jamScale, h);
       }
       if (rankNapalm >= 2) {
         for (const s of ctx.world.pools.playerShots) {
           const a = s as V07ShotSlotView;
           if (!a.active || a.pilot !== p.pilot || a.shotBehavior !== SHOT_BEHAVIOR.ANCHOR || a.anchorState !== ANCHOR_STATE.PLANTED) continue;
-          jamGroundInRadius(ctx, p, a.x, a.y, a.anchorRadiusFx, jamTicks, jamScale);
+          stepSlagZone(ctx, p, a.x, a.y, a.anchorRadiusFx, jamTicks, jamScale);
         }
       }
       if (rankNapalm >= 3) stepFirewall(ctx, p);
