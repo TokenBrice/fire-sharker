@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { encodePng } from '../../tools/gfx/png.mjs';
-
-const codec = new URL('../../tools/gfx/png.mjs', import.meta.url).href;
-const { pngPixelsEqual, manifestMatchesWithoutImageSha } = await import(/* @vite-ignore */ codec);
+import { encodePng, manifestMatchesWithoutImageSha, pngPixelsEqual } from '../../tools/gfx/png.mjs';
 
 // Recompress the single IDAT emitted by encodePng, keeping its chunk length and CRC valid.
 function recompress(png: Buffer, level: number): Buffer {

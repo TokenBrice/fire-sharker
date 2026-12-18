@@ -14,6 +14,7 @@
  */
 import { RENDER_W } from '@content/display';
 import type { BiomeSectorId } from '../../biomes';
+import type { ColorBlindMode } from '../../filters';
 import type {
   BiomeTerrainField,
   BridgeKind,
@@ -46,6 +47,7 @@ import type {
   StageTileKit,
 } from './registry';
 import type { StageTileTerrain } from './stageTileField';
+import { terrainPalette } from './visibility';
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per logical row (1 px cropped each side)
 const LINE_CACHE = 32;
@@ -86,6 +88,8 @@ export class CoreStageTileField implements StageTileTerrain {
   private readonly overlayScratch = new Uint8Array(ROW_W);
   private u32Out: Uint32Array | null = null;
 
+  private vision: ColorBlindMode = 'off';
+  displayPalette: Uint32Array;
   private syncedRevision = -1;
   private readonly baseSpans: PlacedSpan[] = [];
   private readonly overlaySpans: PlacedSpan[] = [];
@@ -95,9 +99,18 @@ export class CoreStageTileField implements StageTileTerrain {
     if (!data.core) throw new Error(`CoreStageTileField requires Core chunk map data (${data.sectorId})`);
     this.inner = inner;
     this.data = data;
+    this.displayPalette = data.palette32;
     this.core = data.core;
     this.kit = data.kit;
     for (let i = 0; i < LINE_CACHE; i++) this.lineBufs.push(new Uint8Array(ROW_W));
+  }
+
+  setVision(mode: ColorBlindMode): boolean {
+    if (mode === this.vision) return false;
+    this.vision = mode;
+    const previous = this.displayPalette;
+    this.displayPalette = terrainPalette(this.data.palette32, mode);
+    return previous !== this.displayPalette;
   }
 
   /** Core sectors address `worldY` directly (no Classic scroll origin subtraction). */
@@ -514,7 +527,7 @@ export class CoreStageTileField implements StageTileTerrain {
       this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
     }
     const u32 = this.u32Out;
-    const pal = this.data.palette32;
+    const pal = this.displayPalette;
     const sea = this.data.sea;
     for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
       const bufRow = toroidal

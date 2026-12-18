@@ -14,6 +14,7 @@
  * (plus the S5/S6 probe constants), not as captured frames; opaque player fire is task P0-C's
  * (its sprites are not final yet) and is left to the frame harness.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ALL_BIOME_IDS, BIOME_THEMES, type BiomePalette } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
@@ -24,10 +25,13 @@ import {
   ENEMY_BULLET_HUE_BAND,
   FORBIDDEN_BULLET_BAND,
   applyColorMatrix,
+  isInForbiddenBulletBand,
   rgbToHsv,
   type ColorBlindMode,
   type ColorMatrix,
 } from '@render/palette';
+import { terrainPalette } from '@render/terrain/stageTiles/visibility';
+import { decodePng } from '../../tools/gfx/png.mjs';
 import { bakeProceduralSprites, type RawBakedSprite } from '@render/sprites/proceduralBakery';
 
 /**
@@ -153,6 +157,34 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
       const body = bodyColours(b);
       expect(body.length, `${b.id} body colours`).toBeGreaterThan(0);
       for (const [r, g, bl] of body) expect(isBulletLike(r, g, bl), `${b.id} body #${r},${g},${bl}`).toBe(true);
+    }
+  });
+
+  it.each([6, 7, 8, 9, 10])('separates every opaque Core S%i tile colour from L6 in all five modes', (stage) => {
+    const url = new URL(`../../assets/tiles/core_s${stage}/tileset.png`, import.meta.url);
+    const { data } = decodePng(readFileSync(url));
+    // Match the blitter's RGBA bytes and reserve palette index zero for transparency.
+    const colours = new Set<number>();
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 255) colours.add(0xff000000 | (data[i + 2]! << 16) | (data[i + 1]! << 8) | data[i]!);
+    }
+    expect(colours.size).toBeGreaterThan(0);
+    const source = Uint32Array.from([0, ...colours]);
+    const bodies = bullets.flatMap(bodyColours);
+    for (const path of PATHS) {
+      const palette = terrainPalette(source, path === 'raw' ? 'off' : path);
+      expect(palette[0]).toBe(0);
+      if (path === 'raw' || path === 'high_contrast') expect(palette).toBe(source);
+      const matrix = displayMatrix(path);
+      const seen = bodies.map(body => perceive(body, path));
+      for (const c of palette.subarray(1)) {
+        const rgb: Rgb = [c & 255, (c >>> 8) & 255, (c >>> 16) & 255];
+        const shown = matrix ? applyColorMatrix(matrix, ...rgb) : rgb;
+        const terrain = perceive([shown[0], shown[1], shown[2]], path);
+        const label = `${path} rgb(${rgb.join(',')})`;
+        expect(isInForbiddenBulletBand(...rgb), label).toBe(false);
+        expect(Math.min(...seen.map(body => deltaE(body, terrain))), label).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+      }
     }
   });
 

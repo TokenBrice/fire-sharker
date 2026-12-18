@@ -1444,22 +1444,28 @@ export function resolveBossWindDirection(
   return 1;
 }
 
+// Borrowed by the draw pass until the next resolveWindCue call.
+const windCue = { forceFx: 0, active: false };
+
 /** Signed crosswind for both the streaks and regional rain. A queued gust is still a preview
  * on the last warning tick, when the sim has decremented the timer but applies zero force. */
 export function resolveWindCue(world: Readonly<WorldState>, lastWindCueSign: -1 | 0 | 1) {
   const { boss, stageMech, stageWindForceFx } = world;
   if (boss.active && (boss.windTelegraphTicks > 0 || boss.windActiveTicks > 0 || boss.windForceFx !== 0)) {
-    return {
-      forceFx: boss.windForceFx || resolveBossWindDirection(boss, lastWindCueSign) * 64,
-      active: boss.windActiveTicks > 0 || (boss.windTelegraphTicks === 0 && boss.windForceFx !== 0),
-    };
+    windCue.forceFx = boss.windForceFx || resolveBossWindDirection(boss, lastWindCueSign) * 64;
+    windCue.active = boss.windActiveTicks > 0 || (boss.windTelegraphTicks === 0 && boss.windForceFx !== 0);
+  } else if (world.timeline.sectorClearGraceTicks > 0) {
+    return null;
+  } else if (stageWindForceFx !== 0) {
+    windCue.forceFx = stageWindForceFx;
+    windCue.active = true;
+  } else if (stageMech.windTelegraphTicks > 0 || stageMech.windActiveTicks > 0) {
+    windCue.forceFx = stageMech.windPendingFx;
+    windCue.active = false;
+  } else {
+    return null;
   }
-  if (world.timeline.sectorClearGraceTicks > 0) return null;
-  if (stageWindForceFx !== 0) return { forceFx: stageWindForceFx, active: true };
-  if (stageMech.windTelegraphTicks > 0 || stageMech.windActiveTicks > 0) {
-    return { forceFx: stageMech.windPendingFx, active: false };
-  }
-  return null;
+  return windCue;
 }
 
 class SpritePool {
@@ -2542,7 +2548,7 @@ export class PixiRenderer {
         ? this.terrainField.getScrollOriginPx()
         : this.pendingSectorOriginScrollPx;
     const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : peekStageTileData(sectorId);
-    this.terrainField = createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId), tileData);
+    this.terrainField = this.buildTerrainField(sectorId, tileData);
     if (this.terrainField instanceof AuthoredTileTerrainField) {
       this.terrainField.setScrollOriginPx(prevOriginPx);
     }
@@ -2564,7 +2570,9 @@ export class PixiRenderer {
     sectorId: BiomeSectorId | (string & {}),
     tileData?: StageTileData | null,
   ): BiomeTerrainField {
-    return createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId), tileData);
+    const field = createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId), tileData);
+    if (field instanceof CoreStageTileField) field.setVision(this.settings.colorBlindMode);
+    return field;
   }
 
   /** Structured failure detail from the most recent stage preparation, or `null` if all assets loaded. */
@@ -2693,12 +2701,16 @@ export class PixiRenderer {
       this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
       if (!this.runtimeMounted || !this.atlas) return;
       const tileReady = loadedTileData === null || isStageTileTerrain(this.terrainField);
+      // For the same sector, equal loaded directories imply equal missing directories,
+      // even when a failed retry returned a new partial bundle.
+      const mounted = this.v8MountedStageBundle;
       const packsReady =
         this.customBaked !== null ||
         loadedPackBundle === null ||
         (this.v8MountedStageSectorId === sectorId &&
-          this.v8MountedStageBundle === loadedPackBundle &&
-          missingPackDirs(stagePackDirsForSector(sectorId), loadedPackBundle).length === 0);
+          mounted !== null &&
+          mounted.dirs.length === loadedPackBundle.dirs.length &&
+          loadedPackBundle.dirs.every((dir) => mounted.dirs.includes(dir)));
       if (!coreUpdated && this.activeSectorId === sectorId && tileReady && packsReady) return;
       this.executeSectorSwap(
         sectorId,
@@ -2779,12 +2791,12 @@ export class PixiRenderer {
   private syncAuthoredTerrainScrollOrigin(world: Readonly<WorldState>): void {
     const originPx = fx(world.timeline.sectorStartScrollPxFx);
     const chunkField = this.resolveChunkTerrainField();
-    if (chunkField) {
-      const changed = chunkField.getScrollOriginPx() !== originPx;
-      if (changed) {
-        chunkField.setScrollOriginPx(originPx);
-        this.terrainRibbon?.invalidate();
-      }
+    if (chunkField || this.terrainField instanceof CoreStageTileField) {
+      const recolored = this.terrainField instanceof CoreStageTileField &&
+        this.terrainField.setVision(this.settings.colorBlindMode);
+      const changed = chunkField !== null && chunkField.getScrollOriginPx() !== originPx;
+      if (changed) chunkField.setScrollOriginPx(originPx);
+      if (changed || recolored) this.terrainRibbon?.invalidate();
       return;
     }
     if (!(this.terrainField instanceof AuthoredTileTerrainField)) return;

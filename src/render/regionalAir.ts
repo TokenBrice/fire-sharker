@@ -27,7 +27,10 @@ function squall(stamp: AirStamp, drift: number, settings: AirSettings, maxAlpha 
   }
 }
 
-/** A frame is a function of the current pose, including during pause, seek and terrain-only redraw. */
+// The renderer owns a stable stamp callback. Keep rain displacement per renderer
+// so paused redraws advance by zero and a gust only affects subsequent motion.
+const rainDrift = new WeakMap<AirStamp, { tick: number; scroll: number; x: Float64Array }>();
+
 export function drawRegionalAir(
   stamp: AirStamp, biome: BiomeId, tick: number, scroll: number,
   settings: AirSettings, shaderClouds: boolean, bossActive: boolean, windForceFx = 0,
@@ -52,11 +55,24 @@ export function drawRegionalAir(
     squall(stamp, scroll * 0.22 + tick * 0.18, settings, 0.16);
     if (!settings.reducedFlash) {
       const drift = windForceFx === 0 ? -0.42 : Math.sign(windForceFx) * (0.32 + Math.min(0.4, Math.abs(windForceFx) / 256));
+      let rain = rainDrift.get(stamp);
+      if (!rain) {
+        rain = { tick: Infinity, scroll: 0, x: new Float64Array(10) };
+        rainDrift.set(stamp, rain);
+      }
+      const dt = tick - rain.tick;
+      const ds = scroll - rain.scroll;
+      rain.tick = tick;
+      rain.scroll = scroll;
       const count = quiet ? 5 : 10;
       for (let i = 0; i < count; i++) {
-        const phase = (tick * (3.1 + (i % 3) * 0.55) + scroll * 1.15 + i * 79) % (H + 96);
+        const speed = 3.1 + (i % 3) * 0.55;
+        const phase = (tick * speed + scroll * 1.15 + i * 79) % (H + 96);
+        const delta = dt * speed + ds * 1.15;
+        // Seed on entry, rewind or respawn above the screen. Otherwise integrate only this step.
+        rain.x[i] = dt < 0 || delta > phase ? phase * drift : rain.x[i]! + delta * drift;
         const y = phase - 48;
-        const x = ((i * 53 + 24 + phase * drift) % (W + 64) + (W + 64)) % (W + 64) - 32;
+        const x = ((i * 53 + 24 + rain.x[i]!) % (W + 64) + (W + 64)) % (W + 64) - 32;
         stamp('fx_l2c_mach_cirrus', x, y, 28, 3, 0.15, 0x8cb8cc);
       }
     }

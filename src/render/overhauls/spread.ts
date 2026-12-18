@@ -56,12 +56,14 @@ const SHRIKE_FULL_SPEED_FX = Math.max(1, WEAPON_PLANES.wpn_spread.moveSpeedFx);
 
 /** Allocation-free mirror of sim `focusedForm` proximity check (D-077 conditional Choke). */
 function hasChokeTarget(world: Readonly<WorldState>, p: Readonly<PlayerState>): boolean {
+  const originX = p.echoTicks > 0 ? p.echoX : p.x;
+  const originY = p.echoTicks > 0 ? p.echoY : p.y;
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.leadInTicks !== 0 || enemyIntangible(e)) continue;
     if (e.bossPartId === null && !e.shutterOpen) continue;
     if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) continue;
-    const dx = e.x - p.x;
-    const dy = e.y - p.y;
+    const dx = e.x - originX;
+    const dy = e.y - originY;
     const lim = CHOKE_RANGE_FX + e.radiusFx;
     if (dx * dx + dy * dy <= lim * lim) return true;
   }

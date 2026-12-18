@@ -159,6 +159,24 @@ describe('drawSpreadOverhauls', () => {
     expect(draw(3, 0b11, true, 120).strokes).toBe(0);
   });
 
+  it('checks Choke range from Phantom Echo until it expires', () => {
+    const world = makeWorld(bit('wu_spread_buckshot_1'));
+    const p = world.players[0];
+    p.focused = true;
+    p.echoX = 20 * FX_SCALE;
+    p.echoY = 180 * FX_SCALE;
+    p.echoTicks = 1;
+    enemy(world, 20, 80);
+    const strokes = () => {
+      const rec = recorder();
+      drawSpreadOverhauls(frame(world, rec));
+      return rec.strokes;
+    };
+    expect(strokes()).toBeGreaterThan(0);
+    p.echoTicks = 0;
+    expect(strokes()).toBe(0);
+  });
+
   it('the Breach slug draws a streak and two rings; banked pellets draw one hot ring per bounce', () => {
     const world = makeWorld(fam(0, 3) | fam(1, 2));
     pellet(world, fam(0, 3), 0, BREACH_SLUG_CLASS);
