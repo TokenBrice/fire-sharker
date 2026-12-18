@@ -24,13 +24,13 @@
 //     still wider than 220 px and tighten to [131, 139] px as the walls close, so nothing lures a pilot toward
 //     the lethal conduit walls and every unit clears the 120 px end corridor (x in [75, 195]). Rotating prism
 //     chords stay up at the 80..136 px line; no fence ever spans the pilot's hold lane inside the trench.
-//   - ~225 solo Threat-0 spawns (100% bespoke S10 combat ids): keeps the monotonic spawn-density chain
+//   - ~208 solo Threat-0 spawns (100% bespoke S10 combat ids): keeps the monotonic spawn-density chain
 //     S8 < S9 < S10 of the Wave 2 base while the long-lived deck emplacements carry the pacing.
 //   - 2 Elite Mini-Boss events on seg4: the Crimson Triarchy's flagged Lancer + Vesper aces (the Binder flies as
 //     their unflagged wingman: same hull, no 1.25x elite body).
 //   - Red Blimp P-carriers: seg0, the final sub-wave of each elastic transit and the seg6 breather (4 stage P drops).
 //   - Armored Zeppelin on seg 4 drops medal_cache (final stage: no Refit interruption; boss goes straight to Victory).
-//   - Bomb Depot on the seg 2 flagship deck (even sector); Fuel Depot on the seg 2 flagship deck.
+//   - Bomb Depot on the seg 2 flagship deck (even sector); two fuel depots on each Act 2 deck.
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type {
   ElasticTransitSegmentDef,
@@ -437,19 +437,17 @@ export const SECTOR_10: SectorDef = {
         // The first catapult silo clears the inset prow before its bay opens.
         silo(67, 3_200),
         relayTrail(104, 'custom:5', 64),
+        spawn(130, 'enemy_fuel_depot', 1, 0, 3_200, 'scroll_ground', { hpScaleBps: 10_000 }),
         supercannon(149, 6_800),
-        pods(190, 3, 'dive_hook_left'),
         // Bomb Depot on the flagship deck (even sector).
         spawn(232, 'enemy_bomb_depot', 1, 0, 7_400, 'scroll_ground', { hpScaleBps: 10_000 }),
         guards(267, 5, 'custom:1', { formationId: 2, formationBonusDrop: 'medal_cache' }),
         ...wardenWing(306, 5_000),
-        guards(345, 3, 'custom:3'),
         silo(368, 6_600),
         relayPair(399, 2_600, 4_800),
-        guards(436, 5, 'dive_hook_right'),
+        guards(436, 4, 'dive_hook_right'),
         spawn(474, 'enemy_fuel_depot', 1, 0, 2_400, 'scroll_ground', { hpScaleBps: 10_000 }),
         supercannon(509, 3_400),
-        ...wardenWing(591, 3_400),
         guards(628, 5, 's_curve_left', { formationId: 3, formationBonusDrop: 'medal_cache' }),
         silo(734, 5_000),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
@@ -486,7 +484,7 @@ export const SECTOR_10: SectorDef = {
       hazardEvents: DECK_GUSTS_SEG4,
       events: [
         guards(8, 3, 'custom:3'),
-        ...wardenWing(40, 6_200),
+        spawn(48, 'enemy_fuel_depot', 1, 0, 6_600, 'scroll_ground', { hpScaleBps: 10_000 }),
         guards(77, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         supercannon(113, 2_600),
         relayTrail(150, 'custom:6', 64),
@@ -494,23 +492,20 @@ export const SECTOR_10: SectorDef = {
         spawn(182, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
-        guards(200, 3, 'custom:3'),
         silo(212, 7_200),
-        supercannon(224, 7_400),
         // S10 Elite Mid-Boss: The Crimson Triarchy. The Lancer dives first, the Vesper spirals in 18t later,
         // and the Binder strafes the crossfire lane on their wing (one shared hull, three role splines).
         ace(224, 'custom:9', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
         ace(242, 'custom:10', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
         ace(260, 'custom:11', { guaranteedDrop: 'medal_cache' }),
-        pods(270, 3, 'dive_hook_right'),
-        relayTrail(290, 'custom:5', 64),
-        guards(320, 3, 's_curve_left'),
-        pods(370, 3, 'custom:2'),
+        relayTrail(320, 'custom:5', 64),
+        pods(395, 3, 'custom:2'),
         relayPair(410, 2_600, 4_800),
         guards(460, 3, 'dive_hook_right'),
         ...wardenWing(520, 3_800),
         // The flight departs into the reactor breach: a last prism fence, the aft dorsal turret and a final escort weave.
         relayTrail(580, 'custom:5', 64),
+        spawn(612, 'enemy_fuel_depot', 1, 0, 2_800, 'scroll_ground', { hpScaleBps: 10_000 }),
         supercannon(660, 5_000),
         guards(720, 3, 'custom:0'),
         supercannon(830, 6_600),

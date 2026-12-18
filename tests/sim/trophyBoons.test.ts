@@ -319,6 +319,11 @@ describe('Trophy Boon table', () => {
     }
   });
 
+  it('awards Gatekeeper from Otakebi and Sovereign before the finale and on its dismantle', () => {
+    expect(trophyBoonForBoss('boss_s6_otakebi')?.id).toBe('trophy_gatekeeper');
+    expect(TROPHY_BOONS.trophy_sovereign.sourceBossIds).toEqual(['boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign']);
+  });
+
   it('every Core boss maps to exactly one boon (all six used) and every Classic boss to none', () => {
     expect(CORE_BOSS_IDS).toHaveLength(10);
     const granted = new Set<TrophyBoonId>();
@@ -497,11 +502,13 @@ describe('Full Dismantle grant (upgradeMask bits 9..14)', () => {
     p.upgradeMask = 0x1ff;
     spawnBoss(world, 'boss_s9_aegis_monolith', REGISTRY);
     dismantleBoss(world);
-    expect(p.upgradeMask).toBe(0x1ff | (1 << 13));
+    expect(p.upgradeMask).toBe(0x1ff | (1 << 14));
     expect(p.upgradeMask & OVERHAUL_MASK).toBe(0x1ff);
-    expect(p.upgradeMask & TROPHY_MASK).toBe(1 << 13);
-    expect(grantFullDismantleTrophies(world, REGISTRY, 'boss_s9_aegis_monolith')).toBe(13);
-    expect(p.upgradeMask).toBe(0x1ff | (1 << 13));
+    expect(p.upgradeMask & TROPHY_MASK).toBe(1 << 14);
+    expect(grantFullDismantleTrophies(world, REGISTRY, 'boss_s9_aegis_monolith')).toBe(14);
+    expect(p.upgradeMask).toBe(0x1ff | (1 << 14));
+    spawnBoss(world, 'boss_s10_crimson_sovereign', REGISTRY);
+    expect(p.trophyGuardUses).toBe(2); // The held Rank-III upgrades overclock the S9 reward.
   });
 });
 

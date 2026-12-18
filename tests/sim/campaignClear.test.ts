@@ -311,7 +311,9 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     expect(s6.layer).toBe('air');
     expect(bossPartSum('boss_s6_otakebi')).toBe(2_480_000);
     expect(s6.timeoutTicks).toBe(7_200);
-    expect(s6.extendOnDefeat).toBe(false);
+    expect(BOSSES.boss_s2_dreadnought.extendOnDefeat).toBe(true);
+    expect(BOSSES.boss_s4_twin_leviathan.extendOnDefeat).toBe(false);
+    expect(s6.extendOnDefeat).toBe(true);
     expect(s6.motion.kind).toBe('swoop_figure8');
     expect(s6.phaseTrigger).toBe('parts_destroyed');
     expect(s6.pointBlankHazard).toBeNull();
@@ -1178,6 +1180,7 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
     expect(live.boss.defeated).toBe(true);
     expect(live.boss.fullDismantled).toBe(true);
     expect(live.economy.bankedRewards.clearedBossIds).toEqual(['boss_s6_otakebi']);
+    expect(live.economy.extendsAwarded).toBe(1);
     expect(live.economy.score).toBeGreaterThan(0);
 
     // 2. Boss Practice Phase 1, Phase 2, and Phase 3 parity + {} zero reward diff!

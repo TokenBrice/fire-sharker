@@ -239,7 +239,7 @@ export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
   maxHpSub: CORE_HP_SUB,
   coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
   coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
-  timeoutTicks: 6_600,
+  timeoutTicks: 7_200,
   bombDamageCapSub: 92_400, // 3.5% of 26,400 HP
   extendOnDefeat: false,
   // Phase 1: the head slithers across the caldera on a sweeping figure-8 while the chain ripples along its wake.

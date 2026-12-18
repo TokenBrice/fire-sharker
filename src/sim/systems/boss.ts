@@ -2328,10 +2328,9 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
       if (world.rules.runKind === 'campaign' && !world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
         world.economy.bankedRewards.clearedBossIds.push(bossId);
       }
+      // D1: the shared two-Extend cap applies to boss rewards. Practice pays none.
+      if (bossDef.extendOnDefeat) awardExtend(world, 0);
     }
-
-    // D1: Act-boss Extend funnels through the shared MAX_EXTENDS_PER_SORTIE = 2 gate.
-    if (bossDef.extendOnDefeat) awardExtend(world, 0);
 
     const bd = pushEvent(world.events, 'boss_defeated', world.tick);
     if (bd !== null) {
@@ -2896,11 +2895,11 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
   }
 }
 
-/** (d) Presence phase of a `presence` cycle at `elapsedTicks`: live, warning ripple / sonar, or submerged. */
-function partPresenceAt(elapsedTicks: number, cycle: BossPresenceCycleDef): { presence: 0 | 2 | 3; submerged: 0 | 1 | 2 } {
+/** (d) Presence phase of a `presence` cycle on the authored clock: live, warning ripple / sonar, or submerged. */
+function partPresenceAt(boss: BossRuntimeState, cycle: BossPresenceCycleDef): { presence: 0 | 2 | 3; submerged: 0 | 1 | 2 } {
   const warning = maxInt(0, cycle.warningTicks);
   const total = maxInt(1, cycle.surfaceTicks + warning + cycle.submergedTicks + warning);
-  let t = elapsedTicks % total;
+  let t = (cycle.phaseRelative === true ? boss.phaseTicks : boss.elapsedTicks) % total;
   if (t < 0) t += total;
   if (t < cycle.surfaceTicks) return { presence: 0, submerged: 0 };
   t -= cycle.surfaceTicks;
@@ -2919,7 +2918,7 @@ function stepBossPresence(world: WorldState, bossDef: BossDef): void {
     const part = findPart(bossDef, slot.bossPartId);
     const cycle = part?.presence;
     if (cycle === undefined) continue;
-    const presence = partPresenceAt(boss.elapsedTicks, cycle).presence;
+    const presence = partPresenceAt(boss, cycle).presence;
     if (presence !== slot.bossPresence) {
       // A diving part drops its beams; nothing stale re-appears when it surfaces.
       if (presence === 3 || slot.bossPresence === 3) cancelBeamsForSource(world, slot.uid);
@@ -3430,7 +3429,7 @@ function stepPartRegrowth(world: WorldState, registry: ContentRegistry, bossDef:
       // legacy spawn offset for a tick) and a regrown part that lands inside its submerged window is already intangible.
       solvePartPose(world, bossDef, i, part, slot);
       if (part.presence !== undefined) {
-        const state = partPresenceAt(boss.elapsedTicks, part.presence);
+        const state = partPresenceAt(boss, part.presence);
         slot.bossPresence = state.presence;
         slot.submergedState = state.submerged;
       }

@@ -182,10 +182,11 @@ function broadside(
 }
 
 /**
- * Nacelle socket (±76 px, -96 px): the stern pods ride the stern / mid-deck seam so both stay on screen through
- * the whole heave (y 14 px at the low pass) instead of hanging off the top edge.
+ * At the high pass the 72 px pods span y 32..104, clear of the 28 px boss bar. The 50 px
+ * lateral gap to each gun track clears the half-widths of the pod (22 px) and turret (26 px).
  */
-const NACELLE_SOCKET_Y_FX = -24_576;
+const NACELLE_SOCKET_X_FX = 26_624; // 104 px
+const NACELLE_SOCKET_Y_FX = 3_072; // 12 px
 
 /** Armored catapult nacelle: launches Royal Guards from the flight deck while it lives. */
 function nacelle(id: BossPartId, offsetXFx: number): BossPartDef {
@@ -445,8 +446,8 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
       attacks: [PROW_RAIL_LANCE, PROW_SNIPER_BOLT],
       onBreakRevenge: { minThreatRank: 3, attack: BREAK_SHRAPNEL_RING },
     },
-    nacelle(NACELLE_L_ID, -19_456),
-    nacelle(NACELLE_R_ID, 19_456),
+    nacelle(NACELLE_L_ID, -NACELLE_SOCKET_X_FX),
+    nacelle(NACELLE_R_ID, NACELLE_SOCKET_X_FX),
     /* ---- Form 1: Peeling Aegis Core + 6 Royal Prism satellites ---- */
     {
       // Peeling Aegis Core: x4 armored while any prism satellite stands (the shell peels as they break).
@@ -475,7 +476,7 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
   phases: [
     {
       // Form 0 (phaseStart 0): Scroll Pass — the flagship heaves between a low pass (bow lance at 258 px, in every
-      // pilot's reach) and a high pass (bow lance at 204 px; the stern nacelles sit at -40 px), at 1 px/t, so the
+      // pilot's reach) and a high pass (bow lance at 204 px; the nacelles sit at 68 px), at 1 px/t, so the
       // deck is stripped bow-to-stern. The root never comes down past 110 px: the 300 px bow section bottoms out
       // at 410 px instead of plunging to 466 px over the pilot's safe zone.
       hpThresholdBps: 10_000,

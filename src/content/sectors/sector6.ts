@@ -12,7 +12,7 @@
 //   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total).
 //
 // Wave 3B Toaplan Level Engine choreography:
-//   - Every air wave flies a built-in piecewise spline (`path: 'spline'`, `xFracBps: -1` -> authored entry).
+//   - Every air wave flies a piecewise spline (`path: 'spline'`, `xFracBps: -1` -> authored entry).
 //   - Squadron-Wipe Bonuses: per-segment formationId 1..3 (mirror pincers / loops share one id) -> medal_cache.
 //   - Heavy set pieces: 5 destructible hangars + 2 twin-turret landships (seg 2 / seg 4 deck), 2 super bombers
 //     (parting-clouds cruise sweep seg 0, pause broadside seg 6 final gauntlet), Sky Citadel frigate squadrons
@@ -43,6 +43,27 @@ export const SECTOR_6: SectorDef = {
   bossHpMultBps: 7_500,
   clearNoHitBonusScore: 10,
   clearXpReward: 300,
+  // Last approach only. The heavy ships leave under power after their opening volleys.
+  // The final ace flybys have cold guns and cross the field before the boss warning.
+  customFlightPaths: [
+    {
+      id: 'frigate_breakaway', startXFx: -4_096, startYFx: 15_360,
+      steps: [
+        { angle1024: 48, durationTicks: 180, speedBps: 15_000, fireActive: true },
+        { angle1024: 0, durationTicks: 160, speedBps: 20_000 },
+      ],
+    },
+    {
+      id: 'bomber_breakaway', startXFx: 34_560, startYFx: -3_072,
+      steps: [
+        { angle1024: 256, durationTicks: 90, speedBps: 15_000 },
+        { angle1024: 128, durationTicks: 120, pause: true, fireActive: true },
+        { angle1024: 0, durationTicks: 180, speedBps: 20_000 },
+      ],
+    },
+    { id: 'ace_flyby_right', startXFx: -3_072, startYFx: 20_480, steps: [{ angle1024: 32, durationTicks: 120, speedBps: 16_000 }] },
+    { id: 'ace_flyby_left', startXFx: 72_192, startYFx: 30_720, steps: [{ angle1024: 480, durationTicks: 90, speedBps: 23_000 }] },
+  ],
   segments: [
     /* ---- seg0: Parting Clouds Ascent (810t, 'cloud_abyss', ZERO ground spawns) ---- */
     {
@@ -460,47 +481,41 @@ export const SECTOR_6: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        // Rail drones open at tick 23 (<= 45t post-elastic gate) on a high hairpin, the lead frigate follows at 83.
+        // Rail drones open at tick 27 (<= 45t post-elastic gate) on a high hairpin, the lead frigate follows at 88.
         { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 35,
           xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
+        { atTick: 68, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 15,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
         { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:0' },
         // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
         { atTick: 110, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
         // Aerial Super Bomber gauntlet: top-entry cruise that parks for a 2 s broadside before Otakebi.
         { atTick: 153, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:1' },
         { atTick: 230, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:0' },
         // Left-edge sweep ace train in a 5-ship / 15t train, breaking after the first flock has left.
         { atTick: 310, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave' },
-        { atTick: 380, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 420, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+        { atTick: 330, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
-        { atTick: 450, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Squadron 2: dual mirror pincers (one formationId across both flanks -> medal cache).
-        { atTick: 500, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
+        { atTick: 410, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        { atTick: 500, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
+        { atTick: 410, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        { atTick: 560, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 50,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        // Squadron 3: mirror hairpin loops off both flanks (one formationId -> medal cache).
-        { atTick: 640, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 15,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left',
+        // Squadron 3: two staggered flybys peel away before Otakebi enters.
+        { atTick: 510, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 16,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:2',
           formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 640, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 15,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right',
+        { atTick: 596, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 16,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:3',
           formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 690, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 30,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
       ],
     },
 

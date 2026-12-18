@@ -56,15 +56,13 @@ const T5_TELEGRAPH = { bps: 6_000 } as const;
 const T5_TETHER_TIGHTEN = { deltaTicks: 20 } as const;
 
 /**
- * Core under-pass dip (`boss.elapsedTicks`, Phase 3 only — the core is dormant before it): 6.33 s live, a 40 t
- * dive telegraph, 1 s intangible beneath the pilot's altitude layer, a 40 t surfacing sonar. The interceptor
- * slips under the pilot untouchable and harmless for a beat, then climbs back onto the air layer. Wave 3F: the lap
- * is 480 t (was 580 t) so it matches the ~490 t Phase 3 waypoint circuit — the dip recurs at the same cadence as the
- * overtake loop instead of sliding through it, which keeps the under-pass readable.
+ * Start live when the interceptor unfolds, regardless of how long the clamps and wings survived.
+ * The 490 t cycle follows one waypoint circuit, including both 54 t warnings.
  */
 const UNDERPASS_DIP: BossPresenceCycleDef = {
-  surfaceTicks: 380,
-  warningTicks: 40,
+  phaseRelative: true,
+  surfaceTicks: 322,
+  warningTicks: 54,
   submergedTicks: 60,
 };
 
@@ -279,7 +277,7 @@ export const BOSS_S6_OTAKEBI: BossDef = {
   coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
   timeoutTicks: 7_200,
   bombDamageCapSub: 86_800, // 3.5% of 24,800 HP
-  extendOnDefeat: false,
+  extendOnDefeat: true,
   // Phase 1: the full wingspan sweeps the sky in one locked grand formation.
   motion: {
     kind: 'swoop_figure8',

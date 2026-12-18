@@ -255,6 +255,8 @@ export const SECTOR_8: SectorDef = {
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 344, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
           xFracBps: 3_800, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 375, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 1_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 455, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_left_wave' },
         { atTick: 464, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 14,
@@ -276,15 +278,15 @@ export const SECTOR_8: SectorDef = {
       ],
       hazardEvents: [
         // Squall band: port drift, then starboard, then a short port gust before the trench.
-        { atTick: 122, kind: 'wind', forceFx: -64, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
-        { atTick: 432, kind: 'wind', forceFx: 64, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
-        { atTick: 630, kind: 'wind', forceFx: -56, telegraphTicks: 48, durationTicks: 120, xFx: 0 },
+        { atTick: 24, kind: 'wind', forceFx: -64, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
+        { atTick: 330, kind: 'wind', forceFx: 64, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
+        { atTick: 636, kind: 'wind', forceFx: -56, telegraphTicks: 48, durationTicks: 120, xFx: 0 },
         // Lightning columns (24 px lanes, 1 s warning, 15 t live) walk the screen edge each gust shoves you toward.
         { atTick: 233, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
           xFx: 3_584, halfWFx: 3_072, damageSub: 150 },
-        { atTick: 522, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
+        { atTick: 466, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
           xFx: 65_536, halfWFx: 3_072, damageSub: 150 },
-        { atTick: 594, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
+        { atTick: 550, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
           xFx: 65_536, halfWFx: 3_072, damageSub: 150 },
         { atTick: 711, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
           xFx: 3_584, halfWFx: 3_072, damageSub: 150 },
@@ -398,6 +400,8 @@ export const SECTOR_8: SectorDef = {
         { atTick: 356, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 20,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 's_curve_right', formationId: 1, formationBonusDrop: 'medal_cache' },
+        { atTick: 406, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 8_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 444, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_dive_right' },
         // Second chain-lightning setup: a buoy pair stalking a sub pair. Pop them once the subs breach.
@@ -528,6 +532,8 @@ export const SECTOR_8: SectorDef = {
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 115, enemyId: 'enemy_abyssal_sub', count: 1, spacingTicks: 0,
           xFracBps: 3_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 140, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 8_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // S8 Elite Mini-Boss: the Hydro-Carrier breaches at t=158 (330,000 HP, ~2.9s analytic par TTK), brakes
         // mid-screen for 390t and dives at age 150 / re-surfaces at age 360 (60t ripple / 90t submerged / 60t sonar)
         // — sturdy enough for a mid-skill pilot to see that first full dive lap and the age-360 re-surface squadron.

@@ -13,13 +13,13 @@
 //   - Distinct rhythmic arc (D-082 tempo trim): 810 + 900 + 780 + 810 = 3_300t (55.0s).
 //     Act 1 seg0 Outer Searchlight Perimeter · Act 2 seg2 Blast-Door Conduit Trench + seg4 Trench Siege ·
 //     Act 3 seg6 Ironwake Convoy mid-boss -> breather -> Boss.
-//   - ~215 solo Threat-0 spawns (98% bespoke S9 ids — only the P-blimp and Zeppelin carriers are shared props): keeps
+//   - ~207 solo Threat-0 spawns (over 95% bespoke S9 ids): keeps
 //     the monotonic spawn-density chain S8 < S9 < S10 of the Wave 2 base while the long-lived deck structures carry
 //     the siege pacing.
 //   - 1 Elite Mini-Boss on seg6: the 5-car "Ironwake" siege train (loco `isMiniBoss`, 3 couplers, 3 cars).
 //   - Red Blimp P-carriers: seg0 + the final sub-wave of each elastic transit (4 stage P drops).
 //   - Armored Zeppelin on seg2 drops medal_cache (10-sector Core cadence: S1/S4/S6/S8 crates).
-//   - Fuel Depot on the seg4 trench-siege decking (moat-side strip; seg4 carries no solid-wall hazard).
+//   - Four fuel depots on the moat-side deck strips outside the seg2 laser gates.
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { ElasticTransitSegmentDef, ElasticVariantDef, SectorDef, SpawnEventDef, SplinePathDef, StageHazardEventDef } from '../types';
 
@@ -167,7 +167,7 @@ const LASER_GATES: readonly StageHazardEventDef[] = [
 ];
 // Portcullis: one 100 px slab sliding between x = 98 and 172 px — the flank lanes widen and narrow with it.
 const PORTCULLIS: StageHazardEventDef = {
-  atTick: 450, kind: 'solid_wall', forceFx: -140, telegraphTicks: 24, durationTicks: 420,
+  atTick: 624, kind: 'solid_wall', forceFx: -140, telegraphTicks: 24, durationTicks: 246,
   xFx: 34_560, yFx: GATE_Y_FX, radiusFx: 12_800, halfWFx: GATE_HALF_H_FX,
 };
 
@@ -200,6 +200,7 @@ export const SECTOR_9: SectorDef = {
         mortar(104, RAIL_LEFT_BPS),
         mortar(121, RAIL_RIGHT_BPS),
         droneWave(139, 1, 0, 's_curve_left'),
+        spawn(142, 'enemy_fuel_depot', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
         hounds(158, 2, 'custom:9'),
         tower(178, DECK_EDGE_L_BPS),
         // Red Blimp #1 -> guaranteed Power pickup.
@@ -216,6 +217,7 @@ export const SECTOR_9: SectorDef = {
         hounds(479, 2, 'custom:9'),
         tower(499, DECK_ML_BPS),
         droneWave(537, 2, 26, 's_curve_right'),
+        spawn(540, 'enemy_fuel_depot', 1, 0, DECK_EDGE_L_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
         mirrorWave(557, 3, 'pincer_left_to_right', 3),
         hounds(577, 2, 'custom:11'),
         mortar(617, RAIL_CENTER_BPS),
@@ -253,7 +255,7 @@ export const SECTOR_9: SectorDef = {
       index: 2,
       durationTicks: 900,
       scrollSpeedFx: SCROLL_BASE_FX,
-      // Laser gates at t=138 (shot cover + three lanes) and the sliding portcullis at t=450. Each carries a relay:
+      // Laser gates at t=138 (shot cover + three lanes) and the sliding portcullis at t=624, after both gates expire at t=612. Each carries a relay:
       // blow it to shatter the gates and scoop the hidden Medal Caches.
       hazardEvents: [...LASER_GATES, PORTCULLIS],
       events: [
@@ -268,9 +270,7 @@ export const SECTOR_9: SectorDef = {
         tower(144, DECK_MR_BPS),
         spawn(159, 'enemy_conduit_relay', 1, 0, RELAY_LANE_B_BPS, 'scroll_ground'),
         hounds(186, 3, 'custom:9'),
-        tower(210, DECK_EDGE_L_BPS),
         mirrorWave(234, 3, 'dive_hook_right', 1),
-        droneWave(282, 2, 28, 's_curve_left'),
         hounds(306, 2, 'custom:11'),
         // Blast doors: laser fences below each leaf, powered by the relay between them — snap it (both leaves
         // stagger and lose their relay plate) or brute-force a leaf; either trip also shatters the live gates.
@@ -278,17 +278,15 @@ export const SECTOR_9: SectorDef = {
         spawn(364, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
         mirrorWave(390, 2, 'flank_entry_right'),
         droneWave(438, 2, 30, 'uturn_left_high'),
-        // Portcullis relay: it sits in the starboard flank lane (x = 221 px), which the sliding slab narrows.
-        spawn(476, 'enemy_conduit_relay', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground'),
         // Armored Zeppelin -> medal cache (10-sector Core cadence: S1/S4/S6/S8 crates; exempt).
         spawn(486, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
-        tower(507, DECK_ML_BPS),
         mirrorWave(529, 3, 'pincer_left_to_right', 2),
         hounds(551, 2, 'custom:9'),
-        tower(596, DECK_MR_BPS),
         mirrorWave(639, 2, 'sweep_left_wave'),
+        // Portcullis relay: it sits in the starboard flank lane (x = 221 px), which the sliding slab narrows.
+        spawn(650, 'enemy_conduit_relay', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground'),
         hounds(661, 2, 'custom:8'),
         droneWave(683, 2, 26, 'pincer_dive_right'),
         mirrorWave(726, 3, 'uturn_center_left', 3),
@@ -334,22 +332,18 @@ export const SECTOR_9: SectorDef = {
         // Aegis projector: 65% DR on its 2 nearest defenders — break the dish first.
         spawn(60, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
         mirrorWave(85, 3, 's_curve_right'),
-        tower(108, DECK_MR_BPS),
         // Fortress fuel reserve on the moat-side deck strip: seg4 schedules no solid-wall hazard, so no laser gate
         // or sliding portcullis corridor ever crosses this band.
         spawn(130, 'enemy_fuel_depot', 1, 0, DECK_EDGE_L_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
         hounds(137, 2, 'custom:8'),
         droneWave(155, 2, 26, 'pincer_dive_left'),
-        mortar(178, RAIL_CENTER_BPS),
         mirrorWave(202, 3, 'dive_hook_left', 1),
         spawn(226, 'enemy_bastion_aegis_projector', 1, 0, PROJ_R_BPS, 'scroll_ground'),
         // Second blast-door pair, powered by the relay riding between the leaves.
         ...at(BLAST_DOOR_PAIR, 276),
         spawn(256, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
         mirrorWave(280, 2, 'uturn_right_high'),
-        droneWave(304, 2, 30, 's_curve_right'),
         hounds(327, 2, 'custom:8'),
-        mortar(351, RAIL_RIGHT_BPS),
         mirrorWave(374, 3, 'flank_entry_left', 2),
         tower(397, DECK_MR_BPS),
         spawn(420, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
@@ -411,6 +405,7 @@ export const SECTOR_9: SectorDef = {
         mirrorWave(156, 2, 's_curve_right'),
         droneWave(178, 2, 26, 'pincer_dive_left'),
         tower(222, DECK_EDGE_L_BPS),
+        spawn(236, 'enemy_fuel_depot', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
         mirrorWave(244, 2, 'dive_hook_right'),
         mirrorWave(272, 2, 'uturn_right_high'),
         mortar(333, RAIL_RIGHT_BPS),

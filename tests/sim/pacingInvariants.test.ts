@@ -24,6 +24,7 @@ import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
 import { CORE_S7_ENEMIES } from '@content/enemies/coreS7';
 import { CORE_S8_ENEMIES } from '@content/enemies/coreS8';
+import { CORE_S10_ENEMIES } from '@content/enemies/coreS10';
 import { CORE_S9_ENEMIES } from '@content/enemies/coreS9';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
@@ -41,7 +42,7 @@ import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
-import { spawnEnemyFromEvent } from '@sim/systems/timeline';
+import { initSectorTimeline, spawnEnemyFromEvent } from '@sim/systems/timeline';
 import {
   campaignBotInput,
   createCampaignWorld,
@@ -469,6 +470,63 @@ describe('Core V2 (D-079 / D-082) — S7–S9 bespoke stage identities', () => {
       expect(arc.reduce((sum, ticks) => sum + ticks, 0), `${CORE_V2_SECTOR_IDS[i]} fixed total`).toBe(3_300);
     });
     expect(new Set(arcs.map((arc) => arc.join('+'))).size, 'S7–S9 rhythmic arcs').toBe(CORE_V2_SECTOR_IDS.length);
+  });
+});
+
+describe('Core late-sector pacing', () => {
+  it('keeps four deck fuel depots and at least 65% bespoke fixed spawns in each of S7–S10', () => {
+    const rosters = { ...CORE_V2_BESPOKE_ROSTERS, sec_10_apex_overlord: Object.values(CORE_S10_ENEMIES).map((def) => def.id) };
+    for (const id of [...CORE_V2_SECTOR_IDS, 'sec_10_apex_overlord'] as const) {
+      const roster = new Set<EnemyId>(rosters[id]);
+      const fixed = CONTENT_REGISTRY.sectors[id].segments.flatMap((seg) => seg.kind === 'fixed_set_piece' ? seg.events.filter(isSoloT0) : []);
+      const count = (events: SpawnEventDef[]) => events.reduce((sum, ev) => sum + ev.count, 0);
+      expect(count(fixed.filter((ev) => ev.enemyId === 'enemy_fuel_depot')), id).toBe(4);
+      expect(count(fixed.filter((ev) => roster.has(ev.enemyId))) / count(fixed), id).toBeGreaterThanOrEqual(CORE_V2_MIN_EXCLUSIVE_SPAWN_SHARE);
+    }
+  });
+
+  // Leave every target intact so that neither kills nor relay shatters can hide a timing conflict.
+  function startSegment(sectorId: SectorId, segmentIndex: number) {
+    const world = createWorldFromV07Init(createV07WorldInit({ sectorId, seed: 1, weapons: ['wpn_beam', null] }));
+    initSectorTimeline(world, sectorId, CONTENT_REGISTRY.sectors[sectorId].index, CONTENT_REGISTRY, segmentIndex);
+    world.players[0].iFrames = 2_000;
+    return world;
+  }
+
+  it('clears the S6 approach enemies and their fire before Otakebi enters', () => {
+    const world = startSegment('sec_6_sky_citadel', 6);
+    for (let t = 0; t < 800 && !world.boss.active; t++) stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    expect(world.boss.bossId).toBe('boss_s6_otakebi');
+    expect(world.pools.enemies.filter((e) => e.active && !e.bossPartId)).toHaveLength(0);
+    expect(world.pools.enemyBullets.some((b) => b.active)).toBe(false);
+  });
+
+  it('plays the full 240-tick starboard gust in the S8 Storm Wall', () => {
+    const world = startSegment('sec_8_tempest_trench', 2);
+    let liveTicks = 0;
+    for (let t = 0; t < 810; t++) {
+      stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      if (world.stageWindForceFx === 64) liveTicks++;
+    }
+    expect(liveTicks).toBe(240);
+  });
+
+  it('spawns the sliding S9 portcullis after both unbroken gates expire', () => {
+    const world = startSegment('sec_9_iron_bastion', 2);
+    let sawPair = false;
+    let sawPortcullis = false;
+    for (let t = 0; t < 900; t++) {
+      stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      const walls = world.pools.hazards.filter((h) => h.active && h.kind === 'solid_wall');
+      if (walls.length === 2) sawPair = true;
+      if (walls.length === 1 && walls[0]!.halfWFx === 12_800 && walls[0]!.telegraphTicks === 0) {
+        expect(sawPair).toBe(true);
+        expect(walls[0]!.vx).not.toBe(0);
+        sawPortcullis = true;
+        break;
+      }
+    }
+    expect(sawPortcullis).toBe(true);
   });
 });
 
