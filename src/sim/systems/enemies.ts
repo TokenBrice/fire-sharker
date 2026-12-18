@@ -336,6 +336,11 @@ function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: bool
   return e.shutterOpen;
 }
 
+/** Active stances cover both directional armor and reflectors. A relay itself is fair game. */
+function preferredSeekerTarget(e: EnemySlot): boolean {
+  return e.shieldedByUid < 0 && e.stanceTicks <= 0 && e.armorBps < 5_000;
+}
+
 /**
  * Selects a deterministic homing target for `wpn_seeker` without allocating a candidate array:
  *  - Skips boss cores with `coreArmoredAtTickStart === true` while group hardpoints live.
@@ -345,6 +350,8 @@ function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: bool
 function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number, allowBoss: boolean): EnemySlot | null {
   const enemies = world.pools.enemies;
   let eligibleCount = 0;
+  let preferredCount = 0;
+  let hasBoss = false;
   let unarmoredCoreCount = 0;
   let lowestCore: EnemySlot | null = null;
   // Pass 1: size the eligible pool and resolve the Twin-Hull smart pick.
@@ -352,6 +359,8 @@ function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number
     const e = enemies[i]!;
     if (e.uid === excludeUid || !isEligibleSeekerTarget(world, e, allowBoss)) continue;
     eligibleCount += 1;
+    if (e.bossPartId !== null) hasBoss = true;
+    else if (preferredSeekerTarget(e)) preferredCount += 1;
     if (e.bossPartId !== null && world.boss.coreUids.includes(e.uid)) {
       unarmoredCoreCount += 1;
       if (lowestCore === null || e.hpSub < lowestCore.hpSub || (e.hpSub === lowestCore.hpSub && e.uid < lowestCore.uid)) {
@@ -362,11 +371,15 @@ function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number
   if (eligibleCount === 0) return null;
   if (unarmoredCoreCount >= 2 && lowestCore !== null) return lowestCore;
   // Pass 2: walk the pool again to the round-robin ordinal (no allocation, identical pick).
-  const pick = ((rrIndex % eligibleCount) + eligibleCount) % eligibleCount;
+  // Preserve the entire pool for boss fights and for waves with no exposed target.
+  const prefer = !hasBoss && preferredCount > 0 && preferredCount < eligibleCount;
+  const count = prefer ? preferredCount : eligibleCount;
+  const pick = ((rrIndex % count) + count) % count;
   let ordinal = 0;
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i]!;
     if (e.uid === excludeUid || !isEligibleSeekerTarget(world, e, allowBoss)) continue;
+    if (prefer && !preferredSeekerTarget(e)) continue;
     if (ordinal === pick) return e;
     ordinal += 1;
   }

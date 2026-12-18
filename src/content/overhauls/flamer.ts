@@ -10,7 +10,7 @@
 //   NOVA   — fired inside the White-Hot window.
 // v4 removed every cost (Breath's idle core, Steering's still flanks, the Whirls' forward core, NOVA's cold flames), so
 // no floor delta is negative: a build whose conditions are unmet plays at least the plain weapon on bosses (≥ 1.00×).
-// Fire-Ring Whirls' peak rose by the removed core cost (−150 → +100). Each family's rank I floor carries the measured
+// Each family's rank I floor carries the measured
 // geometry / rounding shortfall of the calibration (v07Balance, every legal mask at 60 / 140 px): Hydra's wider arc
 // realizes 0.983× of a 1.00× target at 60 px (Hydra Steering +200), the fused Dragon lanes 0.989× focused at 60 px
 // (Dragon Core +150). White-Hot +100 (W10d): with its full sweep and wider flanks in the boss model, a live White-Hot
@@ -104,9 +104,9 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Fire-Ring Whirls',
         subtitle: 'Orbit fireballs',
-        summary: '6 fireballs orbit you and cut ordnance; moving drags them into a heavy burning wake.',
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 100,
+        summary: '6 fireballs orbit at 48 px and cut ordnance. At speed they trail you in a tighter 36 px ring.',
+        bossFloorDeltaBps: 1_000,
+        bossPeakDeltaBps: 1_200,
         primitive: 'orbit',
         params: {
           steerMaxAng: 57,
@@ -116,7 +116,8 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           burnDpsSub: 12_000,
           burnTicks: 90,
           hitsGround: true,
-          orbitRadiusFx: 7_168,
+          orbitRadiusFx: 12_288,
+          orbitRearmTicks: 15,
           orbitCap: 6,
           orbitAngVelAng: 10,
           cutsOrdnance: true,
@@ -150,7 +151,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Solar Flare',
         subtitle: 'Solar anchor',
-        summary: 'Bombs leave a 4 s sun: pulls pickups, partner shots through it +50% vs stage foes. White-Hot 8 s.',
+        summary: 'Bombs plant a 4 s sun. White-Hot lasts 8 s, +0.25 s per kill, +1 s per boss part, up to 12 s.',
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 3_400,
         primitive: 'anchor',

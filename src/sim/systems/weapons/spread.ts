@@ -6,12 +6,12 @@
  *                       choked pellets fizzle past 120 px) → II Overpressure (focused hits within 96 px, the Breach
  *                       slug included, JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon
  *                       (focused with an aligned target within 96 px: one ×3 armor-breaking slug whose overkill carries
- *                       into the next part; the unfocused fan is the plain fan).
+ *                       into the next part; every eighth focused volley fires a full-range shell).
  *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the outer half of the unfocused fan's strafe-side wing leans into the strafe,
  *                       graded out to 35° on the outermost pellet; the spears, the inner pellets and the trailing wing
  *                       stay on the plain fan's lanes; climbing volleys fly +60% faster and farther) → II Wall-Bank (two side-wall bounces, +50% per bounce) → III Slipstream
- *                       Blades (6 orbiting blades, 22 px still → 64 px at full speed, cut ordnance and hit stage air
- *                       for 50% → 100% of a volley, on top of the full fan).
+ *                       Blades (6 orbiting blades, 48 px still → 96 px at full speed, cut ordnance and hit air and ground
+ *                       for 100% → 200% of a volley, on top of the full fan).
  *   FLAK       (ROLE)   I Flak Screen (a pellet airbursts once within 24 px of enemy ordnance: the round is cut, air
  *                       within 24 px takes 30% of a volley and the pellet flies on) → II Flak Puffs (airbursts leave
  *                       90 t, 24 px puffs that slow enemy bullets to 50% and burn air) → III Flak Curtain (pellets keep
@@ -26,18 +26,18 @@
  *   SLIPSTREAM the plane was moving when the volley left (the fire-time stamp `conditionBps`, 0 / 10_000);
  *   FLAK       the part's hull within 128 px of the shot origin.
  * `bossVolleyExpectation` models the real volley geometry only: the choked cone, the Choke fizzle (the only reach cut),
- * the Kinetic Fan lean (the volley's lean stamp, below), the Breach slug (×3 of the tier volley on the centre lane) and
+ * the Kinetic Fan lean (the volley's lean stamp, below), the Breach slug (×3 of the tier volley) and
  * the Wall-Bank return lanes. Blades, airbursts, puffs and the curtain never touch boss parts, and an airburst no
  * longer spends its pellet.
  *
- * regs: 0 = climbing this tick (0/1, read by the next volley), 1 = blade orbit radius (Fx),
+ * regs: 0 = climbing (bit 0) and banked focused Breach volleys (bits 8..10), 1 = blade orbit radius (Fx),
  *       2..5 = Flak Puffs `ticks << 18 | yPx << 9 | xPx` (0 = empty),
  *       6 = Flak Curtain `ticks << 18 | yPx << 9 | x0Px`, 7 = curtain x1 (px).
  *
  * Per-shot marks: a pellet that has airbursted carries `fuseTicksRemaining = FLAK_BURST_SPENT` (see below); every
  * pellet of a Kinetic Fan volley carries the volley's signed lean (Ang, 0 = none) in `orbitAngleAng` (a field only ORBIT
  * shots read); `bossVolleyVariant` hands it to the boss calibration, which passes it back to `bossVolleyExpectation`
- * as its `variant` (read here as `leanAng`).
+ * as its `variant`. Focused fans pass their range instead, preserving the fire-time Choke decision.
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
@@ -47,6 +47,7 @@ import {
   clampInt,
   divTrunc,
   fanOffset,
+  fxAtan2,
   fxCos,
   fxHypot,
   fxDistSq,
@@ -89,7 +90,6 @@ import {
   fanVolleyExpectation,
   laneCenterReachFx,
   laneHitsTarget,
-  pushHitUidRing,
   spawnOrbiter,
   spawnShotAt,
   syncOrStepPilotOrbiters,
@@ -116,10 +116,10 @@ export const OVERPRESSURE_SHOVE_FX = 3_072;
 /** Shoves stop short of the top edge so a pushed unit never leaves the playfield. */
 const SHOVE_MIN_Y_FX = 4_096;
 
-/** Slipstream Blades: persistent ring (topped up every tick), blades re-arm against a unit every 16 ticks. */
+/** Slipstream Blades: persistent ring (topped up every tick), blades lead the plane by up to 24 px. */
 const BLADE_LIFETIME_TICKS = 36_000;
 const BLADE_ORBITER_KIND = 0;
-const BLADE_REARM_TICKS = 16;
+const BLADE_LEAD_FX = 6_144;
 
 /** Flak Curtain: 8-tick forming window; seeds within 24 px of the line's row widen it; 8 px padding past the seeds. */
 const CURTAIN_FORM_TICKS = 8;
@@ -249,20 +249,46 @@ function canBreach(tables: V07WeaponTables, tierDef: WeaponTierDef, geo: BossHit
 
 const BREACH_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
 
-/** Any eligible hull can trigger fusion. A nearer off-axis enemy must not hide an aligned one. */
-function hasBreachTarget(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef): boolean {
+function eligibleHull(e: EnemySlot): boolean {
+  return e.active && e.hpSub > 0 && e.leadInTicks === 0 && !enemyIntangible(e) &&
+    (e.bossPartId !== null || e.shutterOpen) && e.y >= 0 && e.y <= PLAYFIELD_H_FX && e.x >= 0 && e.x <= PLAYFIELD_W_FX;
+}
+
+/** A charged shell keeps the centre lane if it hits. Otherwise aim at the innermost hull in the plain fan
+ * so replacing the eighth volley does not cost the pilot off-axis reach (D-077). */
+function chargedAngle(ctx: V07ShotEmitterContext, x: number, y: number, tier: WeaponTierDef, range: number): number {
+  let half = 0;
+  for (const em of tier.emitters) half = maxInt(half, em.spreadAng >> 1);
+  let aim = ANGLE_UP;
+  for (const e of ctx.world.pools.enemies) {
+    if (!eligibleHull(e) || e.y >= y || !fxWithinRadius(x, y, e.x, e.y, range + e.radiusFx)) continue;
+    if (absInt(e.x - x) <= e.radiusFx + BREACH_SLUG_RADIUS_FX) return ANGLE_UP;
+    const angle = fxAtan2(e.y - y, e.x - x);
+    const offset = absInt(angle - ANGLE_UP);
+    if (offset > half) continue;
+    aim = angle;
+    half = offset - 1;
+  }
+  return aim;
+}
+
+/** Scan once. An off-axis hull can trigger Choke but must never hide a valid instant slug. */
+function focusedForm(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, breach: boolean): 'fan' | 'choke' | 'slug' {
+  const radius = spreadParams(ctx.tables, FAMILY_FOCUS, 1).rangeFx ?? 30_720;
+  let close = false;
   BREACH_GEO.cx = p.x;
   BREACH_GEO.cy = p.y;
   for (const e of ctx.world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
-    if (e.bossPartId === null && !e.shutterOpen) continue;
-    if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
+    if (!eligibleHull(e)) continue;
     BREACH_GEO.tx = e.x;
     BREACH_GEO.ty = e.y;
     BREACH_GEO.tr = e.radiusFx;
-    if (canBreach(ctx.tables, tierDef, BREACH_GEO)) return true;
+    if (!fxWithinRadius(p.x, p.y, e.x, e.y, radius + e.radiusFx)) continue;
+    if (!breach) return 'choke';
+    close = true;
+    if (canBreach(ctx.tables, tierDef, BREACH_GEO)) return 'slug';
   }
-  return false;
+  return close ? 'choke' : 'fan';
 }
 
 /** Σ `damageSub × count` of the tier volley (the Breach slug and the normalized side effects). */
@@ -296,7 +322,7 @@ const FIRE_MODS = {
   skewAng: 0,
   reachBps: BPS_ONE,
   moving: 0,
-  focused: false,
+  choked: false,
   mask: 0,
   tables: null as V07WeaponTables | null,
   tier: null as WeaponTierDef | null,
@@ -328,25 +354,25 @@ function tagPellet(
     }
   }
   const stretched = FIRE_MODS.reachBps === BPS_ONE ? shot.rangeFx : scaleBps(shot.rangeFx, FIRE_MODS.reachBps);
-  const range = cappedPelletRangeFx(FIRE_MODS.tables!, FIRE_MODS.mask, FIRE_MODS.focused, stretched);
+  const range = cappedPelletRangeFx(FIRE_MODS.tables!, FIRE_MODS.mask, FIRE_MODS.choked, stretched);
   if (range !== shot.rangeFx) {
     shot.rangeFx = range;
     shot.maxAgeTicks = maxInt(1, divTrunc(range, maxInt(1, speedFx)));
   }
 }
 
-/** Breach Cannon: one ×3 slug carrying the whole volley, straight ahead from the centre muzzle. */
-function fireBreachSlug(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, dmgBps: number, extraPierce: number, ordnanceBreaker: boolean): void {
+/** Breach Cannon: one ×3 slug carrying the whole volley from the centre muzzle. */
+function fireBreachSlug(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, dmgBps: number, extraPierce: number, ordnanceBreaker: boolean, charged: boolean): boolean {
   const centre = tierDef.emitters[0]!;
   const prm = spreadParams(ctx.tables, FAMILY_FOCUS, 3);
-  const range = breachSlugRangeFx(ctx.tables, centre);
+  const range = charged ? (prm.farRangeFx ?? centre.rangeFx) : breachSlugRangeFx(ctx.tables, centre);
   const maxAge = maxInt(1, divTrunc(range, maxInt(1, centre.speedFx)));
   const slug = spawnShotAt(
     ctx,
     p,
     p.x,
     p.y - centre.muzzleOffsetFx,
-    ANGLE_UP,
+    charged ? chargedAngle(ctx, p.x, p.y - centre.muzzleOffsetFx, tierDef, range) : ANGLE_UP,
     centre.speedFx,
     BREACH_SLUG_RADIUS_FX,
     scaleBps(scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(ctx.tables)), dmgBps),
@@ -354,12 +380,25 @@ function fireBreachSlug(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierD
     maxAge,
     range,
   );
-  if (slug === null) return;
+  if (slug === null) return false;
   slug.ordnanceBreaker = ordnanceBreaker;
   slug.armorPenBps = prm.armorPenBps ?? BPS_ONE;
   slug.bossPartPierce = BREACH_BOSS_PART_PIERCE;
   slug.shotClass = BREACH_SLUG_CLASS;
   slug.conditionBps = FIRE_MODS.moving;
+  return true;
+}
+
+/** The shell's own distance ramp replaces pellet falloff on stage hits. Boss calibration keeps the ×3 slug. */
+function chargedDamageSub(tables: V07WeaponTables, shot: V07ShotSlotView, e: EnemySlot): number {
+  const prm = spreadParams(tables, FAMILY_FOCUS, 3);
+  const d = hullDistFx(shot, e);
+  const mid = prm.nearRangeFx!;
+  const far = prm.farRangeFx!;
+  const base = prm.nearDamageBps!;
+  const bps = d <= mid ? closeRampDamageBps(d, prm)
+    : base - divTrunc((base - prm.farDamageBps!) * (minInt(d, far) - mid), far - mid);
+  return divTrunc(shot.damageSub * bps, base);
 }
 
 /* ------------------------------------------------------------------ */
@@ -375,11 +414,11 @@ function planeSpeedBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): numbe
   return divTrunc(minInt(speed, full) * BPS_ONE, full);
 }
 
-/** Slipstream Blades: ease the ring radius toward 22 px (still) → 64 px (full speed) and keep 6 blades up. */
+/** Slipstream Blades: ease the ring radius toward 48 px (still) → 96 px (full speed) and keep 6 blades up. */
 function stepBlades(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: boolean): void {
   const regs = p.overhaulRegs;
   const prm = spreadParams(ctx.tables, FAMILY_FLIGHT, 3);
-  const minR = prm.orbitRadiusFx ?? 5_632;
+  const minR = prm.orbitRadiusFx ?? 12_288;
   const maxR = prm.orbitRadiusMaxFx ?? minR;
   const target = minR + divTrunc((maxR - minR) * planeSpeedBps(ctx, p), BPS_ONE);
   const cur = regs[SPREAD_REG.BLADE_RADIUS]! > 0 ? regs[SPREAD_REG.BLADE_RADIUS]! : minR;
@@ -395,33 +434,13 @@ function stepBlades(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: bo
   }
   const cap = minInt(prm.orbitCap ?? 6, 6);
   for (let n = countPilotOrbiters(ctx, p.pilot); n < cap; n++) {
-    // Blades carry 0 shot damage: the shared orbit stepper only moves them and cuts ordnance; `hitBladeAir` hits air.
-    const blade = spawnOrbiter(ctx, p, regs[SPREAD_REG.BLADE_RADIUS]!, prm.orbitAngVelAng ?? 12, 0, BLADE_LIFETIME_TICKS, prm.cutsOrdnance === true, BLADE_ORBITER_KIND);
+    // The orbit step computes current speed damage for all blades, including these new slots.
+    const blade = spawnOrbiter(ctx, p, regs[SPREAD_REG.BLADE_RADIUS]!, prm.orbitAngVelAng ?? 12, 0, BLADE_LIFETIME_TICKS, prm.cutsOrdnance === true, BLADE_ORBITER_KIND, prm);
     if (blade === null) break;
     blade.x = p.x + fxMul(fxCos(blade.orbitAngleAng), regs[SPREAD_REG.BLADE_RADIUS]!);
     blade.y = p.y + fxMul(fxSin(blade.orbitAngleAng), regs[SPREAD_REG.BLADE_RADIUS]!);
     blade.prevX = blade.x;
     blade.prevY = blade.y;
-  }
-}
-
-/** Slipstream Blades: each blade hits stage air it touches for 50% (still) → 100% (full speed) of the tier volley. */
-function hitBladeAir(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
-  const prm = spreadParams(ctx.tables, FAMILY_FLIGHT, 3);
-  const tierDef = getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
-  const base = scaleBps(tierTotalSub(tierDef), prm.nearDamageBps ?? 5_000);
-  const dmg = scaleBps(base, BPS_ONE + planeSpeedBps(ctx, p));
-  const rearm = ctx.world.tick % BLADE_REARM_TICKS === 0;
-  for (const s of ctx.world.pools.playerShots) {
-    const blade = s as V07ShotSlotView;
-    if (!blade.active || blade.pilot !== p.pilot || blade.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
-    if (rearm) blade.hitUids.length = 0;
-    for (const e of ctx.world.pools.enemies) {
-      if (!isStageAir(e) || !e.shutterOpen || blade.hitUids.includes(e.uid)) continue;
-      if (!fxWithinRadius(blade.x, blade.y, e.x, e.y, blade.radiusFx + e.radiusFx)) continue;
-      if (ctx.damageEnemy(p, e, dmg, 'shot') <= 0) continue;
-      pushHitUidRing(blade, e.uid);
-    }
   }
 }
 
@@ -661,6 +680,9 @@ function hullDistFx(shot: V07ShotSlotView, e: EnemySlot): number {
 function buckshotConditionBps(tables: V07WeaponTables, shot: V07ShotSlotView, e: EnemySlot): number {
   if (!shot.firedFocused) return 0;
   if (shot.shotClass === BREACH_SLUG_CLASS) {
+    if (shot.rangeFx === spreadParams(tables, FAMILY_FOCUS, 3).farRangeFx) {
+      return closeRampConditionBps(hullDistFx(shot, e), spreadParams(tables, FAMILY_FOCUS, 1));
+    }
     return fxWithinRadius(shot.originX, shot.originY, e.x, e.y, breachRangeFx(tables) + e.radiusFx) ? BPS_ONE : 0;
   }
   return closeRampConditionBps(hullDistFx(shot, e), spreadParams(tables, FAMILY_FOCUS, 1));
@@ -682,7 +704,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     resolveVolleyRanks(volley, p.upgradeMask);
     if (p.focused && volley.rank0 >= 1) volley.coneBps = chokeConeBps(tables, tierDef);
     if (volley.rank1 >= 2) volley.wallBounces = spreadParams(tables, FAMILY_FLIGHT, 2).wallBounces ?? 0;
-    if (!p.focused && volley.rank1 >= 1 && p.overhaulRegs[SPREAD_REG.CLIMBING] === 1) {
+    if (!p.focused && volley.rank1 >= 1 && (p.overhaulRegs[SPREAD_REG.CLIMBING]! & 1) !== 0) {
       volley.speedBps = spreadParams(tables, FAMILY_FLIGHT, 1).reachBps ?? BPS_ONE;
     }
   },
@@ -692,20 +714,30 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     volley.volleyOrdinal = p.volleyCounter;
     SPREAD_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     FIRE_MODS.moving = p.stillTicks === 0 ? BPS_ONE : 0;
-    if (p.focused && volley.rank0 >= 3 && hasBreachTarget(ctx, p, tierDef)) {
-      fireBreachSlug(ctx, p, tierDef, params.dmgBps, params.extraPierce, params.ordnanceBreaker);
+    const breach = p.focused && volley.rank0 >= 3;
+    const reg = p.overhaulRegs[SPREAD_REG.CLIMBING]!;
+    const count = (reg >> 8) & 7;
+    const charged = breach && count + 1 >= (spreadParams(ctx.tables, FAMILY_FOCUS, 3).everyNth ?? 8);
+    const form = charged ? 'slug'
+      : p.focused && volley.rank0 >= 1 ? focusedForm(ctx, p, tierDef, breach) : 'fan';
+    if (form === 'slug') {
+      if (fireBreachSlug(ctx, p, tierDef, params.dmgBps, params.extraPierce, params.ordnanceBreaker, charged)) {
+        p.overhaulRegs[SPREAD_REG.CLIMBING] = (reg & 1) | ((charged ? 0 : count + 1) << 8);
+      }
       return;
     }
+    if (form === 'fan') volley.coneBps = BPS_ONE;
     FIRE_MODS.tables = ctx.tables;
     FIRE_MODS.tier = tierDef;
     FIRE_MODS.mask = p.upgradeMask;
-    FIRE_MODS.focused = p.focused;
+    FIRE_MODS.choked = form === 'choke';
     FIRE_MODS.skewAng = 0;
     FIRE_MODS.reachBps = volley.speedBps;
     if (!p.focused && volley.rank1 >= 1) {
       FIRE_MODS.skewAng = divTrunc(p.steerBps * (spreadParams(ctx.tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 0), BPS_ONE);
     }
-    emitTierVolley(ctx, p, tierDef, params, volley, tagPellet);
+    const spawned = emitTierVolley(ctx, p, tierDef, params, volley, tagPellet);
+    if (breach && spawned > 0) p.overhaulRegs[SPREAD_REG.CLIMBING] = (reg & 1) | ((count + 1) << 8);
     FIRE_MODS.skewAng = 0;
     FIRE_MODS.reachBps = BPS_ONE;
     FIRE_MODS.tables = null;
@@ -743,9 +775,21 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   stepOrbiters(ctx, p) {
-    const blades = ownedRank(p.upgradeMask, FAMILY_FLIGHT) >= 3;
-    syncOrStepPilotOrbiters(ctx, p, null, blades ? p.overhaulRegs[SPREAD_REG.BLADE_RADIUS]! : 0);
-    if (blades) hitBladeAir(ctx, p);
+    if (ownedRank(p.upgradeMask, FAMILY_FLIGHT) < 3) {
+      syncOrStepPilotOrbiters(ctx, p, null);
+      return;
+    }
+    const ring = spreadParams(ctx.tables, FAMILY_FLIGHT, 3);
+    const plane = ctx.world.players[p.pilot];
+    const vx = plane.x - plane.prevX;
+    const vy = plane.y - plane.prevY;
+    const speed = planeSpeedBps(ctx, p);
+    const lead = scaleBps(BLADE_LEAD_FX, speed);
+    const len = maxInt(1, fxHypot(vx, vy));
+    const volley = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
+    const damage = scaleBps(scaleBps(volley, ring.nearDamageBps ?? BPS_ONE), BPS_ONE + speed);
+    syncOrStepPilotOrbiters(ctx, p, null, p.overhaulRegs[SPREAD_REG.BLADE_RADIUS], ring,
+      divTrunc(vx * lead, len), divTrunc(vy * lead, len), damage);
   },
 
   stepPilot(ctx, p) {
@@ -755,7 +799,10 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const alive = plane.active && plane.status === 'Alive';
     const rankFlight = ownedRank(mask, FAMILY_FLIGHT);
     const rankRole = ownedRank(mask, FAMILY_ROLE);
-    if (rankFlight >= 1) p.overhaulRegs[SPREAD_REG.CLIMBING] = alive && plane.y < plane.prevY ? 1 : 0;
+    if (rankFlight >= 1) {
+      const reg = p.overhaulRegs[SPREAD_REG.CLIMBING]!;
+      p.overhaulRegs[SPREAD_REG.CLIMBING] = (reg & ~1) | (alive && plane.y < plane.prevY ? 1 : 0);
+    }
     if (rankFlight >= 3) stepBlades(ctx, p, alive);
     if (rankRole === 0) return;
     // A downed pilot's planted Flak (puffs, curtain) stops like its orbiters and anchors (W8d).
@@ -784,7 +831,11 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
 
   hitDamageSub(ctx, _p, shot, e, dmgSub) {
     // Stage enemies only: boss parts take the declared floor → peak target through the shared calibration.
-    if (e.bossPartId !== null || !isPrimary(shot) || shot.shotClass === BREACH_SLUG_CLASS) return dmgSub;
+    if (e.bossPartId !== null || !isPrimary(shot)) return dmgSub;
+    if (shot.shotClass === BREACH_SLUG_CLASS) {
+      return shot.rangeFx === spreadParams(ctx.tables, FAMILY_FOCUS, 3).farRangeFx
+        ? chargedDamageSub(ctx.tables, shot, e) : dmgSub;
+    }
     const mask = shot.upgradeMask;
     const tables = ctx.tables;
     const r0 = ownedRank(mask, FAMILY_FOCUS);
@@ -822,15 +873,19 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     let level = sw1 * clampInt(shot.conditionBps, 0, BPS_ONE);
     if (sw0 > 0) level += sw0 * buckshotConditionBps(tables, shot, e);
     if (sw2 > 0) level += sw2 * flakConditionBps(tables, shot, e);
-    return divTrunc(level, total);
+    // Apply the shell floor after weighting so a stationary mixed build cannot dilute it.
+    const condition = divTrunc(level, total);
+    return shot.shotClass === BREACH_SLUG_CLASS && shot.rangeFx === spreadParams(tables, FAMILY_FOCUS, 3).farRangeFx
+      ? maxInt(5_000, condition) : condition;
   },
 
   bossVolleyVariant(shot) {
-    // The Kinetic Fan lean stamp (signed Ang, 0 = none); ORBIT blades use `orbitAngleAng` for their orbit angle.
+    // Focused fans never lean. Their actual range distinguishes plain and choked volleys in the scale cache.
+    if (shot.firedFocused) return shot.rangeFx;
     return shot.shotBehavior === SHOT_BEHAVIOR.ORBIT ? 0 : shot.orbitAngleAng;
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, leanAng) {
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, variant) {
     if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
     if (focused && ownedRank(mask, FAMILY_FOCUS) >= 3) {
       // A real hit models the volley that flew, even when another enemy triggered the slug.
@@ -839,6 +894,10 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
         return breachSlugVolleySub(tables, tierDef);
       }
     }
-    return cardFanExpectation(tables, tierDef, mask, focused, geo, leanAng ?? 0);
+    const range = spreadParams(tables, FAMILY_FOCUS, 1).rangeFx ?? 30_720;
+    const choked = focused && (shotClass === undefined
+      ? fxWithinRadius(geo.cx, geo.cy, geo.tx, geo.ty, range + geo.tr)
+      : variant === range);
+    return cardFanExpectation(tables, tierDef, mask, choked, geo, focused ? 0 : variant ?? 0);
   },
 };

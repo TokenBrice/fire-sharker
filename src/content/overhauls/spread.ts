@@ -18,12 +18,12 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'buckshot',
     name: 'BUCKSHOT',
-    summary: 'Focus chokes the fan into a point-blank blast.',
+    summary: 'Focus chokes the fan near enemies.',
     cards: [
       {
         title: 'Choke',
         subtitle: '10° slug cluster',
-        summary: 'Focus chokes the fan to 10°: up to +80% point-blank, +60% at 64 px, fading out by the 120 px fizzle.',
+        summary: 'Hull within 120 px? Focus fires a 10° blast up to +80%. Otherwise keep the full fan.',
         // Boss: +1% until a focused hit lands within 64 px, then +15%, tapering to the floor at 120 px (balance-v5
         // ramp). The +1% floor lifts the measured floor of the BUCKSHOT builds (0.996–1.000× at a 0 floor: calibration
         // rounding) to at least the plain weapon.
@@ -53,14 +53,18 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Breach Cannon',
-        subtitle: '×3 armor-breaker',
-        summary: 'Focus on an aligned target within 96 px for a ×3 armor-breaking slug. Off-axis, keep the fan.',
+        subtitle: 'Charged shell',
+        summary: 'Focus fires a ×3 slug in line within 96 px. Every 8th focused volley fires a 360 px ×2–4 shell.',
         // Boss 1.05× (free fan, or the part out of reach) → 1.59× point-blank (BUCKSHOT I–III + Kinetic Fan + Wall-Bank).
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 2_600,
         primitive: 'standard',
         // `nearDamageBps`: slug damage (× the whole tier volley).
-        params: { closeRangeFx: 24_576, nearDamageBps: 30_000, armorPenBps: 10_000, pierceBonus: 2, rangeFx: 30_720 },
+        params: {
+          closeRangeFx: 24_576, armorPenBps: 10_000, pierceBonus: 2, rangeFx: 30_720,
+          everyNth: 8, nearInnerFx: 16_384, nearPeakBps: 40_000, nearRangeFx: 24_576,
+          nearDamageBps: 30_000, farRangeFx: 92_160, farDamageBps: 20_000,
+        },
       },
     ],
   },
@@ -92,19 +96,22 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Slipstream Blades',
         subtitle: 'Speed blades',
-        summary: '6 blades orbit 22–64 px with speed, cut ordnance and air, ×2 at full speed. The fan fires on.',
-        // Blades never touch bosses (stage-only); the full fan does. Boss 1.04× still → 1.10× moving (SLIPSTREAM I–III).
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 200,
+        summary: '6 blades sweep ahead at 48–96 px, cut ordnance and hit air and ground for ×1–2 with speed.',
+        // Blades never touch bosses (stage-only); the full fan does. Boss 1.14× still → 1.21× moving (SLIPSTREAM I–III).
+        bossFloorDeltaBps: 1_000,
+        bossPeakDeltaBps: 1_300,
         primitive: 'orbit',
         // `wallBounces` / `bounceDamageBps` mirror Wall-Bank for the preview.
         params: {
-          orbitRadiusFx: 5_632,
-          orbitRadiusMaxFx: 16_384,
+          orbitRadiusFx: 12_288,
+          orbitRadiusMaxFx: 24_576,
+          orbitRearmTicks: 12,
+          orbitHitRadiusFx: 1_536,
+          hitsGround: true,
           orbitCap: 6,
           orbitAngVelAng: 12,
           cutsOrdnance: true,
-          nearDamageBps: 5_000,
+          nearDamageBps: 10_000,
           wallBounces: 2,
           bounceDamageBps: 15_000,
         },

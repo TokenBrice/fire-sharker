@@ -306,6 +306,13 @@ function whiteHotActive(p: V07PilotWeaponView, tick: number): boolean {
   return p.overhaulRegs[REG_WHITE_HOT_UNTIL]! > tick;
 }
 
+/** Settle once per credited kill, including burn and bomb kills. Extending never resets Recycler. */
+export function extendSolarFlare(p: V07PilotWeaponView, tick: number, partBreak: boolean): void {
+  if (p.weaponId !== 'wpn_flamer' || ownedRank(p.upgradeMask, FAMILY_ROLE) < 3 || !whiteHotActive(p, tick)) return;
+  const regs = p.overhaulRegs;
+  regs[REG_WHITE_HOT_UNTIL] = minInt(tick + 720, regs[REG_WHITE_HOT_UNTIL]! + (partBreak ? 60 : 15));
+}
+
 /** Integer px segment (A→B) vs circle (C, r) test; every product stays far below 2^53 for on-screen px. */
 function segmentNearPx(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, r: number): boolean {
   const dx = bx - ax;
@@ -769,26 +776,19 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
       syncOrStepPilotOrbiters(ctx, p, null);
       return;
     }
+    const ring = prm(ctx.tables, FAMILY_FLIGHT, 3);
     const speedBps = planeSpeedBps(ctx.tables, p);
     if (speedBps < FIRE_RING_WAKE_MIN_BPS) {
-      syncOrStepPilotOrbiters(ctx, p, onFireRingHit);
+      syncOrStepPilotOrbiters(ctx, p, onFireRingHit, 0, ring);
       return;
     }
-    // Wake: the ring's centre trails behind the plane's motion and tightens with speed. The plane position is
-    // swapped for the wake centre only for this step (the orbit primitive centres on the owner).
+    // Wake: trail behind the plane and tighten by at most a quarter at full speed.
     const vx = unpackVelX(p.overhaulRegs[REG_VEL]!);
     const vy = unpackVelY(p.overhaulRegs[REG_VEL]!);
     const len = maxInt(1, intSqrt(vx * vx + vy * vy));
     const back = scaleBps(FIRE_RING_WAKE_FX, speedBps);
-    const plane = ctx.world.players[p.pilot];
-    const homeX = plane.x;
-    const homeY = plane.y;
-    const radius = scaleBps(prm(ctx.tables, FAMILY_FLIGHT, 3).orbitRadiusFx ?? 7_168, BPS_ONE - (speedBps >> 1));
-    plane.x = homeX - divTrunc(vx * back, len);
-    plane.y = homeY - divTrunc(vy * back, len);
-    syncOrStepPilotOrbiters(ctx, p, onFireRingHit, radius);
-    plane.x = homeX;
-    plane.y = homeY;
+    const radius = scaleBps(ring.orbitRadiusFx ?? 12_288, BPS_ONE - (speedBps >> 2));
+    syncOrStepPilotOrbiters(ctx, p, onFireRingHit, radius, ring, -divTrunc(vx * back, len), -divTrunc(vy * back, len));
   },
 
   stepPilot(ctx, p) {
@@ -805,7 +805,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
       if (countPilotOrbiters(ctx, p.pilot) < (ring.orbitCap ?? 6)) {
         const tierDef = getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
         const dmg = scaleBps(tierTotalDmgSub(tierDef), FIRE_RING_HIT_DAMAGE_BPS);
-        const orb = spawnOrbiter(ctx, p, ring.orbitRadiusFx ?? 7_168, ring.orbitAngVelAng ?? 10, dmg, FIRE_RING_LIFETIME_TICKS, ring.cutsOrdnance ?? true, FIRE_RING_ORBITER_KIND);
+        const orb = spawnOrbiter(ctx, p, ring.orbitRadiusFx ?? 12_288, ring.orbitAngVelAng ?? 10, dmg, FIRE_RING_LIFETIME_TICKS, ring.cutsOrdnance ?? true, FIRE_RING_ORBITER_KIND, ring);
         if (orb !== null) slotIntoRing(ctx, p, orb);
       }
     }

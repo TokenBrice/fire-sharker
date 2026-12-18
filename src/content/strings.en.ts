@@ -30,11 +30,11 @@ export const STRINGS_EN = {
     },
     wpn_flame: {
       name: 'Shark Flame Torch',
-      desc: 'Rolling flame waves reach 170–260 px (1–9 nozzles, 1–5 pierce, 200–1,200 close DPS). FOCUS keeps the base cone wide.',
+      desc: 'Rolling flame waves reach 170–260 px (1–9 nozzles, 1–5 pierce, 200–1,200 close DPS). Base FOCUS keeps the cone wide. Jet Lance melts 25% of stage armor within 96 px in FOCUS.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',
-      desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). Precision Dodge (FOCUS) never chokes the fan.',
+      desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). With Choke, FOCUS narrows the fan only within 120 px of a hull.',
     },
     wpn_seeker: {
       name: 'Volt-Seeker Swarm',

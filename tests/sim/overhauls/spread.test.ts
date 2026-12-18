@@ -32,7 +32,7 @@ import {
   type EnemySlot,
 } from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
-import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, computeStateHash, createWorldState, resetPilotOverhaulSectorState, type WorldState } from '@sim/state/world';
 import {
   BREACH_SLUG_CLASS,
   SHOT_BEHAVIOR,
@@ -195,7 +195,9 @@ function makePellet(world: WorldState, xPx: number, yPx: number, opts: { focused
 
 describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
   it('Choke: focus collapses the Lv 6 fan to 10° (28 Ang) and focused pellets fizzle at 120 px; unfocused keeps the full fan', () => {
-    const focused = firstVolley(makeWorld(bit('wu_spread_buckshot_1')), FOCUS);
+    const world = makeWorld(fam(0, 1));
+    spawnEnemy(world, 135, 200); // 130 px to centre, exactly 120 to hull.
+    const focused = firstVolley(world, FOCUS);
     const free = firstVolley(makeWorld(bit('wu_spread_buckshot_1')), FIRE);
     expect(focused).toHaveLength(LV6_PELLETS);
     expect(free).toHaveLength(LV6_PELLETS);
@@ -239,9 +241,22 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, part, 1_000), 'boss parts take the declared target instead').toBe(1_000);
   });
 
-  it('Choke focus form: focused pellets never reach a stage target 150 px out; the unfocused fan does', () => {
+  it('Choke keeps the plain full fan beyond 120 px or when only intangible hulls are close', () => {
+    const bare = firstVolley(makeWorld(0), FOCUS).map(offsetAng);
+    for (const bossPart of [true, false]) {
+      const world = makeWorld(fam(0, 1));
+      const far = spawnEnemy(world, 135, 200, { bossPart });
+      far.y -= 1;
+      spawnEnemy(world, 135, 280, { bossPart: true }).bossPresence = 1;
+      const volley = firstVolley(world, FOCUS);
+      expect(volley.map(offsetAng)).toEqual(bare);
+      expect(volley.every(s => s.rangeFx === 92_160)).toBe(true);
+    }
+  });
+
+  it('Both focused and free pellets reach a lone target 150 px out', () => {
     for (const [input, reaches] of [
-      [FOCUS, false],
+      [FOCUS, true],
       [FIRE, true],
     ] as const) {
       const world = makeWorld(bit('wu_spread_buckshot_1'));
@@ -347,6 +362,43 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     const behind = makeWorld(fam(0, 3));
     spawnEnemy(behind, 135, 350);
     expect(firstVolley(behind, FOCUS)).toHaveLength(LV6_PELLETS);
+  });
+
+  it('Breach banks eight focused volleys across release and climb, then resets and scales the shell by hull distance', () => {
+    const world = makeWorld(fam(0, 3) | fam(1, 2));
+    const p = world.players[0];
+    const volley = (input: number) => {
+      p.fireCooldownTicks = 0;
+      const tick = world.tick;
+      stepWorld(world, input, 0, QUIET);
+      return ownPellets(world).filter(s => s.spawnedTick === tick);
+    };
+    for (let i = 0; i < 4; i++) expect(volley(FOCUS)).toHaveLength(LV6_PELLETS);
+    for (let i = 0; i < 3; i++) expect(volley(FIRE | INPUT_BIT.UP)).toHaveLength(LV6_PELLETS);
+    expect(p.overhaulRegs[0]).toBe((4 << 8) | 1);
+    for (let i = 0; i < 3; i++) expect(volley(FOCUS)).toHaveLength(LV6_PELLETS);
+    const eighth = volley(FOCUS);
+    expect(eighth).toHaveLength(1);
+    const shell = eighth[0]!;
+    expect(shell.shotClass).toBe(BREACH_SLUG_CLASS);
+    expect(shell.rangeFx).toBe(360 * PX);
+    expect(p.overhaulRegs[0]).toBe(0);
+    expect(volley(FOCUS)).toHaveLength(LV6_PELLETS);
+    const ctx = getOverhaulContext(world, TABLES);
+    const target = spawnEnemy(world, 135, 100);
+    for (const [distance, multiple] of [[64, 4], [96, 3], [360, 2]] as const) {
+      target.y = shell.originY - target.radiusFx - distance * PX;
+      const afterFalloff = distance === 360 ? Math.trunc(shell.damageSub * 0.9) : shell.damageSub;
+      expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shell, target, afterFalloff)).toBe(multiple * LV6_VOLLEY_SUB);
+    }
+    target.bossPartId = 'boss_s1_colossus_turret_fl';
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, shell, target)).toBe(5_000);
+    shell.upgradeMask = fam(0, 3);
+    target.y = shell.originY - 64 * PX;
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, shell, target)).toBe(BPS_ONE);
+    expect(p.overhaulRegs[0]).toBe(1 << 8);
+    resetPilotOverhaulSectorState(p);
+    expect(p.overhaulRegs[0]).toBe(0);
   });
 
   it('Breach Cannon keeps the fan when only hidden or submerged targets line up', () => {
@@ -554,24 +606,26 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(ownPellets(fresh).every((s) => s.ricochetRemaining === 0)).toBe(true);
   });
 
-  it('Slipstream Blades: 6 ordnance-cutting blades; the ring is 22 px still and widens toward 64 px at speed', () => {
+  it('Slipstream Blades: 6 ordnance-cutting blades; the ring is 48 px still and widens toward 96 px with a 24 px lead', () => {
     const world = makeWorld(fam(1, 3), { xPx: 60 });
     for (let t = 0; t < 90; t++) stepWorld(world, 0, 0, QUIET);
     const blades = ownShots(world).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
     expect(blades).toHaveLength(6);
     expect(blades.every((b) => b.ordnanceBreaker && b.isShrapnel)).toBe(true);
-    expect(world.players[0].overhaulRegs[SPREAD_REG.BLADE_RADIUS]).toBe(5_632);
+    expect(world.players[0].overhaulRegs[SPREAD_REG.BLADE_RADIUS]).toBe(12_288);
     for (let t = 0; t < 30; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
     const r = world.players[0].overhaulRegs[SPREAD_REG.BLADE_RADIUS]!;
-    expect(r).toBeGreaterThan(15_500);
-    expect(r).toBeLessThanOrEqual(16_384);
+    expect(r).toBeGreaterThan(24_000);
+    expect(r).toBeLessThanOrEqual(24_576);
     const p = world.players[0];
-    const d = Math.hypot(blades[0]!.x - p.x, blades[0]!.y - p.y);
+    expect(blades.every(b => b.radiusFx === 6 * PX)).toBe(true);
+    expect(blades.reduce((sum, b) => sum + b.x - p.x, 0) / (6 * PX)).toBeCloseTo(24, 0);
+    const d = Math.hypot(blades[0]!.x - p.x - 24 * PX, blades[0]!.y - p.y);
     expect(Math.abs(d - r)).toBeLessThan(800);
     for (let t = 0; t < 45; t++) stepWorld(world, 0, 0, QUIET);
-    expect(p.overhaulRegs[SPREAD_REG.BLADE_RADIUS]).toBe(5_632);
-    const missile = spawnOrdnance(world, p.x / PX, p.y / PX - 22);
-    const bullet = spawnOrdnance(world, p.x / PX, p.y / PX + 22, 'none');
+    expect(p.overhaulRegs[SPREAD_REG.BLADE_RADIUS]).toBe(12_288);
+    const missile = spawnOrdnance(world, p.x / PX, p.y / PX - 48);
+    const bullet = spawnOrdnance(world, p.x / PX + 48, p.y / PX, 'none');
     const bx = bullet.x;
     const by = bullet.y;
     for (let t = 0; t < 90 && missile.active; t++) {
@@ -584,7 +638,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(bullet.active, 'standard bullets are never erased (D-070)').toBe(true);
   });
 
-  it('Slipstream Blades: blades hit air for 50% of a volley still and ×2 at full speed; never ground units or boss parts', () => {
+  it('Slipstream Blades: blades hit air and ground for one volley still and two at full speed, never boss parts', () => {
     const bladeDamage = (speedPx: number, layer: 'air' | 'ground', bossPart = false): number => {
       const world = makeWorld(fam(1, 3), { xPx: 135, yPx: 250 });
       for (let t = 0; t < 2; t++) stepWorld(world, 0, 0, QUIET);
@@ -593,15 +647,26 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
       const e = spawnEnemy(world, 135, 250, { radiusPx: 90, layer, bossPart });
       const hp = e.hpSub;
       p.prevX = p.x - Math.trunc((QUIET.weaponPlanes.wpn_spread.moveSpeedFx * speedPx) / 100);
-      world.tick += BLADE_REARM - (world.tick % BLADE_REARM);
       SPREAD_BEHAVIOR.stepOrbiters(getOverhaulContext(world, TABLES), p);
       return hp - e.hpSub;
     };
     const still = bladeDamage(0, 'air');
-    expect(still).toBe(6 * Math.trunc((LV6_VOLLEY_SUB * 5_000) / BPS_ONE));
+    expect(still).toBe(6 * LV6_VOLLEY_SUB);
     expect(bladeDamage(100, 'air')).toBe(2 * still);
-    expect(bladeDamage(100, 'ground')).toBe(0);
+    expect(bladeDamage(100, 'ground')).toBe(2 * still);
     expect(bladeDamage(100, 'air', true)).toBe(0);
+  });
+
+  it('Slipstream Blades rearm all six blades after 12 ticks', () => {
+    const world = makeWorld(fam(1, 3));
+    const ctx = getOverhaulContext(world, TABLES);
+    const p = world.players[0];
+    const foe = spawnEnemy(world, 135, 330, { layer: 'ground', radiusPx: 50 });
+    SPREAD_BEHAVIOR.stepPilot(ctx, p);
+    for (let i = 0; i < 12; i++) SPREAD_BEHAVIOR.stepOrbiters(ctx, p);
+    expect(foe.maxHpSub - foe.hpSub).toBe(6 * LV6_VOLLEY_SUB);
+    SPREAD_BEHAVIOR.stepOrbiters(ctx, p);
+    expect(foe.maxHpSub - foe.hpSub).toBe(12 * LV6_VOLLEY_SUB);
   });
 
   it('Slipstream Blades (v4): the main fan keeps full damage on stage targets and bosses; blades stay stage-only', () => {
@@ -617,8 +682,6 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(overhaulBossPeakTargetBps(TABLES, 'wpn_spread', fam(1, 3))).toBeGreaterThan(overhaulBossFloorTargetBps(TABLES, 'wpn_spread', fam(1, 3)));
   });
 });
-
-const BLADE_REARM = 16;
 
 /* ------------------------------------------------------------------ */
 /* FLAK (Role)                                                         */
@@ -942,6 +1005,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
 
   it('co-op: blades orbit their own pilot only, and each Shrike chokes on its own Focus', () => {
     const world = makeWorld(fam(1, 3) | fam(0, 1), { coop: true, partnerMask: fam(0, 1) });
+    spawnEnemy(world, 200, 245, { layer: 'ground' });
     for (let t = 0; t < 80; t++) stepWorld(world, FIRE, FOCUS, QUIET);
     expect(ownShots(world, 0).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT)).toHaveLength(6);
     expect(ownShots(world, 1).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT)).toHaveLength(0);
@@ -1037,14 +1101,14 @@ describe('declared boss floor → peak of every legal end build', () => {
     }
   });
 
-  it('Capstone builds land on the v4 §3 targets: Breach 1.05× → 1.59×, Blades 1.04× → 1.10×, Curtain 1.05× → 1.15×', () => {
+  it('Capstone targets: Breach 1.05× → 1.59×, Blades 1.14× → 1.21×, Curtain 1.05× → 1.15×', () => {
     const target = (mask: number): [number, number] => [
       overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask),
       overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask),
     ];
     expect(target(fam(0, 3) | fam(1, 2))).toEqual([10_500, 15_900]);
     expect(target(fam(0, 3) | fam(1, 1) | fam(2, 1))).toEqual([10_500, 15_900]);
-    expect(target(fam(1, 3))).toEqual([10_400, 11_000]);
+    expect(target(fam(1, 3))).toEqual([11_400, 12_100]);
     expect(target(fam(2, 3))).toEqual([10_500, 11_500]);
   });
 });
@@ -1150,11 +1214,6 @@ describe('realized boss band (D-076) and determinism', () => {
         const dmg = bossDamage(mask, dist, focused, dx);
         const ratio = dmg / bare;
         const label = `mask 0b${mask.toString(2)} @${dist}px dx${dx} ${focused ? 'FOCUS' : 'free'} ratio ${ratio.toFixed(3)}`;
-        // Only the 180 px fixture is beyond the focused fan's reach, including the part and pellet radii.
-        if (focused && dist === 180) {
-          expect(dmg, label).toBe(0);
-          continue;
-        }
         expect(ratio, label).toBeGreaterThanOrEqual(1);
         expect(ratio, label).toBeLessThanOrEqual(1.6);
       }
