@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/artgen/enemies/build_nb3_core_s9_units.mjs (NB3 + Track L)",
  "image": "sheet.png",
- "imageSha256": "4160c2ac1c2af9f5b562c3f519056ddd4f3b735dedbedb86dcc8e03dec55026c",
+ "imageSha256": "ba30bc851d333478c14c8a4a3f0f9e1d2ec775b9f19e0506ae44c282c04448b4",
  "sprites": [
   {
    "id": "v8u_s9_rail_mortar_wagon",
