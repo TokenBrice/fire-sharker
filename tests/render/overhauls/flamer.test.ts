@@ -28,13 +28,15 @@ interface Rec {
   radii: number[];
   /** Stroke widths (px × scale). */
   widths: number[];
+  rectCentersY: number[];
 }
 
 function recorder(): { g: Graphics; rec: Rec } {
-  const rec: Rec = { calls: {}, colors: new Set(), arcs: [], radii: [], widths: [] };
+  const rec: Rec = { calls: {}, colors: new Set(), arcs: [], radii: [], widths: [], rectCentersY: [] };
   const g: Record<string, unknown> = {};
   for (const name of ['moveTo', 'lineTo', 'circle', 'rect']) {
-    g[name] = () => {
+    g[name] = (_x: number, y: number, _w: number, h: number) => {
+      if (name === 'rect') rec.rectCentersY.push(y + h / 2);
       rec.calls[name] = (rec.calls[name] ?? 0) + 1;
       return g;
     };
@@ -94,7 +96,13 @@ describe('drawFlamerOverhauls (L4d)', () => {
     for (let t = 0; t < 70; t++) stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, CONTENT_REGISTRY);
     const wall = recorder();
     drawFlamerOverhauls(frameFor(world, wall.g));
-    expect(wall.rec.calls.rect).toBeGreaterThanOrEqual(2);
+    const p = world.players[0];
+    const y = (p.y / 256 - 112) * 2;
+    expect(wall.rec.rectCentersY).toEqual([y, y]);
+    p.prevY = p.y = fxFromInt(65);
+    const clamped = recorder();
+    drawFlamerOverhauls(frameFor(world, clamped.g));
+    expect(clamped.rec.rectCentersY).toEqual([16, 16]);
     expect([...wall.rec.colors].every((c) => PALETTE.has(c))).toBe(true);
   });
 

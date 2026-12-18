@@ -4,23 +4,16 @@
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Stage damage multipliers that have no params key live
 // next to the handler (`src/sim/systems/weapons/flamer.ts`).
 //
-// Boss declaration (D-076, amended by D-077): every card is two-state. The condition of each family is
-//   DRAGON — I: fired focused; II: fired focused and hitting close (full within 120 px, tapering to 0 at 176 px); III: fired inside a Dragon Breath surge,
-//   HYDRA  — the plane's speed (0 = still, 10_000 = full unfocused speed),
-//   NOVA   — fired inside the White-Hot window.
-// v4 removed every cost (Breath's idle core, Steering's still flanks, the Whirls' forward core, NOVA's cold flames), so
-// no floor delta is negative: a build whose conditions are unmet plays at least the plain weapon on bosses (≥ 1.00×).
-// Each family's rank I floor carries the measured
-// geometry / rounding shortfall of the calibration (v07Balance, every legal mask at 60 / 140 px): Hydra's wider arc
-// realizes 0.983× of a 1.00× target at 60 px (Hydra Steering +200), the fused Dragon lanes 0.989× focused at 60 px
-// (Dragon Core +150). White-Hot +100 (W10d): with its full sweep and wider flanks in the boss model, a live White-Hot
-// volley off-axis pays one more per-hit rounding step than the plain plane (0.995–0.999× of a +50 floor at Lv 1).
+// Boss conditions (D-076 and D-077). Hydra and Nova I–II have equal floor and peak bonuses.
+//   DRAGON — I: fired focused; II: fired focused and hitting close (full within 120 px, tapering to 0 at 260 px); III: fired inside a Dragon Breath surge,
+//   HYDRA  — III: the plane's speed (0 = still, 10_000 = full unfocused speed),
+//   NOVA   — III: fired inside the White-Hot window.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
  * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
  * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). Every legal Fire Shark peak sum stays below it
- * (max 15_700: Solar Flare + Dragon Core + Dragon Lance, or Dragon Breath + Hydra Steering + White-Hot).
+ * (max 15_900: Solar Flare + Dragon Core + Dragon Lance).
  */
 export const FLAMER_BOSS_TARGET_CEILING_BPS = 16_000;
 
@@ -33,21 +26,21 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Core',
         subtitle: 'Fused core',
-        summary: 'Focus fuses the flanks into the core: +40% damage, +1 pierce. Release Focus to sweep again.',
-        bossFloorDeltaBps: 150,
+        summary: 'Focus fuses flanks into the core for 360 px of reach, +40% damage and +1 pierce.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 900,
         primitive: 'standard',
-        params: { pierceBonus: 1 },
+        params: { pierceBonus: 1, convergeRefBps: 7_000 },
       },
       {
         title: 'Dragon Lance',
         subtitle: 'Close penetrator',
-        summary: 'The fused core pierces 40% of armor: up to +60% point-blank, +40% at 120 px, fading out by 176 px.',
-        bossFloorDeltaBps: 0,
+        summary: 'Fused flames pierce 40% of armor. Gain +60% damage up close and +40% at 120 px, fading out by 260 px.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 600,
         primitive: 'standard',
-        // Stage ramp (balance-v5): +60% within 48 px of flight, +40% at 120 px, ×1.00 at 176 px. Boss condition full
-        // within 120 px, tapering to 0 at 176 px.
+        // Stage ramp (balance-v5): +60% within 48 px of flight, +40% at 120 px, ×1.00 at 260 px. Boss condition full
+        // within 120 px, tapering to 0 at 260 px.
         params: {
           pierceBonus: 1,
           armorPenBps: 4_000,
@@ -55,14 +48,14 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           nearPeakBps: 16_000,
           nearRangeFx: 30_720,
           nearDamageBps: 14_000,
-          nearOuterFx: 45_056,
+          nearOuterFx: 66_560,
         },
       },
       {
         title: 'Dragon Breath',
         subtitle: 'Furnace wall',
-        summary: 'After 1 s of Focus, flames surge 1.5 s: ×3 damage, cut ordnance. Release pauses the charge.',
-        bossFloorDeltaBps: 0,
+        summary: 'Focus for 1 s to surge for 1.5 s. Flames hit ×3 and a wall 112 px ahead burns enemies and cuts ordnance.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 3_300,
         primitive: 'standard',
         params: {
@@ -86,25 +79,25 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Hydra Steering',
         subtitle: 'Counter-sweep',
-        summary: 'Flanks sweep against your strafe over a 50% wider arc.',
-        bossFloorDeltaBps: 200,
-        bossPeakDeltaBps: 400,
+        summary: 'Flanks reach 25% farther and sweep against your strafe over a 50% wider arc.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { steerMaxAng: 57, sweepArcBonusAng: 47 },
       },
       {
         title: 'Wide Wings',
         subtitle: 'Burning trail',
-        summary: 'Speed widens the sweep +20°. Flanks leave a 1.5 s fire trail that burns air and ground.',
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 300,
+        summary: 'Speed widens the sweep by up to 20°. Flanks leave a 1.5 s fire trail that burns air and ground.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { steerMaxAng: 57, sweepArcBonusAng: 47, flankAng: 57, durationTicks: 90, burnDpsSub: 12_000, burnTicks: 90, hitsGround: true },
       },
       {
         title: 'Fire-Ring Whirls',
         subtitle: 'Orbit fireballs',
-        summary: '6 fireballs orbit at 48 px and cut ordnance. At speed they trail you in a tighter 36 px ring.',
+        summary: '6 fireballs orbit and cut ordnance. Move to make them trail, hit twice and fire embers ahead every 0.4 s.',
         bossFloorDeltaBps: 1_000,
         bossPeakDeltaBps: 1_200,
         primitive: 'orbit',
@@ -133,8 +126,8 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'White-Hot',
         subtitle: 'Post-bomb surge',
-        summary: '6 s after a bomb: full sweep, +50% damage, +1 pierce, cut ordnance.',
-        bossFloorDeltaBps: 100,
+        summary: 'Bombs grant 6 s of White-Hot flames with a wider sweep, +50% damage, +1 pierce and ordnance cuts.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true, sweepArcBonusAng: 47 },
@@ -142,17 +135,17 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Recycler',
         subtitle: 'Bomb refund',
-        summary: 'White-Hot kills refill bomb fragments 3× as fast, up to one bomb back per window.',
-        bossFloorDeltaBps: 0,
-        bossPeakDeltaBps: 300,
+        summary: 'Boss hits earn bomb fragments. White-Hot kills refill at 3× speed, up to one bomb per window.',
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true, sweepArcBonusAng: 47, fragmentBps: 30_000 },
       },
       {
         title: 'Solar Flare',
         subtitle: 'Solar anchor',
-        summary: 'Bombs plant a 4 s sun. White-Hot lasts 8 s, +0.25 s per kill, +1 s per boss part, up to 12 s.',
-        bossFloorDeltaBps: 0,
+        summary: 'Bombs plant a 4 s sun. White-Hot lasts 8 s, +0.25 s per kill and +1 s per boss part, up to 12 s.',
+        bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 3_400,
         primitive: 'anchor',
         params: {
