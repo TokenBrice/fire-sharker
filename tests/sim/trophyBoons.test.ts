@@ -112,7 +112,7 @@ const ALL_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 /** Any Rank-III Overhaul capstone (here the Spread family's, bit 2) switches every held boon to Synergy Overclock. */
 const CAPSTONE_III = 1 << 2;
 
-/** `combat.ts`'s per-graze Score (module-local there): pinned here so Gatekeeper never moves it. */
+/** `combat.ts`'s per-graze Score (module-local there): pinned here so Citadel never moves it. */
 const GRAZE_SCORE = 25;
 
 interface WorldOpts {
@@ -319,8 +319,8 @@ describe('Trophy Boon table', () => {
     }
   });
 
-  it('awards Gatekeeper from Otakebi and Sovereign before the finale and on its dismantle', () => {
-    expect(trophyBoonForBoss('boss_s6_otakebi')?.id).toBe('trophy_gatekeeper');
+  it('awards Citadel from Otakebi and Sovereign before the finale and on its dismantle', () => {
+    expect(trophyBoonForBoss('boss_s6_otakebi')).toMatchObject({ id: 'trophy_gatekeeper', label: 'CITADEL' });
     expect(TROPHY_BOONS.trophy_sovereign.sourceBossIds).toEqual(['boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign']);
   });
 

@@ -103,7 +103,7 @@ export const TROPHY_BOONS: Readonly<Record<TrophyBoonId, TrophyBoonDef>> = {
   trophy_gatekeeper: {
     id: 'trophy_gatekeeper',
     bit: 13,
-    label: 'GATEKEEPER',
+    label: 'CITADEL',
     summary: 'Beam grazes pay 2x Capacitor',
     effect: 'beam_graze_capacitor',
     value: 20_000,

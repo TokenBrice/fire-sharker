@@ -28,6 +28,7 @@ import type {
 import { resolveSectorDef } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import {
+  BOSS_HULL_SOURCE_UID,
   BPS_ONE,
   MAX_STAGE_WIND_FORCE_FX,
   MAX_VORTEX_FORCE_FX,
@@ -65,6 +66,7 @@ import {
   enemyIntangible,
   enemyJammedAt,
   freeSlot,
+  type EnemyBulletSlot,
   type EnemySlot,
   type HazardSlot,
 } from '@sim/state/pools';
@@ -731,19 +733,66 @@ function pilotOverlapsAnyTrench(world: WorldState, x: number, y: number, hitR: n
   return false;
 }
 
+/** Bound beams snap to their emitters after motion. Allow for the larger displacement at either end. */
+function beamMotionPad(world: WorldState, b: EnemyBulletSlot): number {
+  if (!b.bindToSource) return 0;
+  // A bound beam stores its last muzzle displacement in vx/vy, including articulated boss motion.
+  let pad = fxHypot(b.vx, b.vy);
+  const source = b.sourceEnemyUid === BOSS_HULL_SOURCE_UID ? world.boss : findEnemyByUid(world, b.sourceEnemyUid);
+  if (source !== null) {
+    const dx = source.x + b.bindOffsetXFx - b.x;
+    const dy = source.y + b.bindOffsetYFx - b.y;
+    pad = maxInt(pad, fxHypot(dx, dy) + fxHypot(source.vx, source.vy));
+  }
+  const target = findEnemyByUid(world, b.secondarySourceEnemyUid);
+  if (target !== null) {
+    const dx = target.x - b.x - fxMul(fxCos(b.angleAng), b.lengthFx);
+    const dy = target.y - b.y - fxMul(fxSin(b.angleAng), b.lengthFx);
+    pad = maxInt(pad, fxHypot(dx, dy) + fxHypot(target.vx, target.vy));
+  }
+  return pad;
+}
+
+function beamHitsExit(b: EnemyBulletSlot, angle: number, x: number, y: number, radius: number): boolean {
+  const endX = b.x + fxMul(fxCos(angle), b.lengthFx);
+  const endY = b.y + fxMul(fxSin(angle), b.lengthFx);
+  return fxSegmentHitsCircle(b.x, b.y, endX, endY, x, y, radius);
+}
+
 /** Step 5 advances projectiles and warnings before Step 7 checks the pushed pilot's stationary hit circle. */
-function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number): boolean {
+function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number, ordnance?: ContentRegistry['ordnance']): boolean {
   for (const b of world.pools.enemyBullets) {
     if (!b.active || b.telegraphTicks > 1) continue;
     const radius = hitR + b.radiusFx;
     if (b.isBeam && b.lengthFx > 0) {
-      const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
-      const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
-      if (!fxSegmentHitsCircle(b.x, b.y, endX, endY, x, y, radius)) continue;
+      const padded = radius + beamMotionPad(world, b);
+      if (!beamHitsExit(b, b.angleAng, x, y, padded)) {
+        if (b.telegraphTicks !== 0 || b.beamAngVelAng === 0) continue;
+        if (!beamHitsExit(b, (b.angleAng + b.beamAngVelAng) & ANGLE_MASK, x, y, padded)) continue;
+      }
     } else {
       // Include the incoming step so a needle cannot fly onto an apparently clear exit before collision.
       const wind = b.ordnanceKind === 'none' ? 0 : world.stageWindForceFx;
-      if (!fxSegmentHitsCircle(b.x, b.y, b.x + b.vx + wind, b.y + b.vy, x, y, radius)) continue;
+      let nx = b.x + b.vx + wind;
+      let ny = b.y + b.vy;
+      let carryPad = 0;
+      if (b.heldByEnemyUid >= 0) {
+        // The fuse still ages, but boss motion snaps the mine back to its claw before collision.
+        const holder = findEnemyByUid(world, b.heldByEnemyUid);
+        if (holder === null || enemyIntangible(holder)) continue;
+        nx = holder.x;
+        ny = holder.y;
+        // Step 3 precedes the next rig pose. Allow for the boss's last step in any direction.
+        carryPad = fxHypot(world.boss.vx, world.boss.vy);
+      }
+      if (b.ordnanceKind !== 'none' && b.telegraphTicks === 0 && b.ageTicks + 1 >= b.maxAgeTicks) {
+        const blast = ordnance?.[b.ordnanceKind]?.blastRadiusFx ?? 0;
+        // Fuse blasts ignore cover, even though a loose round crossing the wall retires before detonation.
+        if (blast > 0 && fxWithinRadius(nx, ny, x, y, hitR + blast + carryPad)) {
+          if (b.heldByEnemyUid >= 0 || !segmentHitsSolidWall(world, b.x, b.y, nx, ny)) return true;
+        }
+      }
+      if (!fxSegmentHitsCircle(b.x, b.y, nx, ny, x, y, radius + carryPad)) continue;
     }
     if (!segmentHitsSolidWall(world, b.x, b.y, x, y)) return true;
   }
@@ -774,6 +823,7 @@ function pushPilotOutOfWall(
   hitR: number,
   wallInitiated: boolean,
   planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
+  ordnance?: ContentRegistry['ordnance'],
 ): void {
   const pad = hitR + WALL_PUSH_PAD_FX;
   // This pilot's own screen clamp (hull-aware per plane), both edges on both axes.
@@ -799,7 +849,7 @@ function pushPilotOutOfWall(
     if (pilotOverlapsAnyWall(walls, tx, ty, hitR)) continue;
     if (pilotOverlapsAnyTrench(world, tx, ty, hitR)) continue;
     const dist = absInt(tx - p.x) + absInt(ty - p.y);
-    const threatened = wallInitiated ? wallExitThreatened(world, tx, ty, hitR) : false;
+    const threatened = wallInitiated ? wallExitThreatened(world, tx, ty, hitR, ordnance) : false;
     if (bestDist < 0 || (wallInitiated && bestThreatened && !threatened) || ((!wallInitiated || bestThreatened === threatened) && dist < bestDist)) {
       bestDist = dist;
       bestX = tx;
@@ -824,7 +874,11 @@ function pushPilotOutOfWall(
  * (`spawnSolidWall` guarantees the whole set fits), then pushes any pilot overlapping a materialized wall into
  * the nearest safe lane.
  */
-function stepSolidWalls(world: WorldState, planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>): void {
+function stepSolidWalls(
+  world: WorldState,
+  planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
+  ordnance?: ContentRegistry['ordnance'],
+): void {
   const walls = materializedWalls(world.pools.hazards);
   const count = walls.length;
   if (count === 0) return;
@@ -870,7 +924,7 @@ function stepSolidWalls(world: WorldState, planes?: Readonly<Record<WeaponId, We
       const preX = SOLID_WALL_PRE_X[i] ?? h.x;
       const justMaterialized = h.remainingTicks === h.maxTicks;
       const wallInitiated = justMaterialized || !circleHitsBox(p.x, p.y, preX, h.y, h.halfWFx, h.halfHFx, hitR);
-      pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes);
+      pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes, ordnance);
     }
   }
 }
@@ -1359,7 +1413,7 @@ export function stepStageMechanics(world: WorldState, registry: ContentRegistry)
   }
   stepStageHazardEvents(world, registry);
   stepTrench(world, registry);
-  stepSolidWalls(world, registry.weaponPlanes);
+  stepSolidWalls(world, registry.weaponPlanes, registry.ordnance);
   // Breach / submerge state first: relays, fences, stances and searchlights all read it the same tick.
   stepBreachCycles(world, registry);
   stepShieldRelays(world, registry);

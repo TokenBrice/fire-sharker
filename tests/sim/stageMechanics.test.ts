@@ -1436,14 +1436,14 @@ describe('D-088 — bullet-aware blast-wall push', () => {
   const REG = registryWith([], sector([segment()]));
   const y = 46_080;
 
-  function slidingWall() {
+  function slidingWall(halfWFx = 2_048) {
     const world = makeWorld(REG);
     tick(world, REG, 1);
     const p = pilotOf(world);
     p.iFrames = 0;
     // Only the two horizontal exits fit. The wall slides left into the pilot this tick.
     const wall = spawnSolidWall(world, {
-      id: 0, xFx: 34_816, yFx: y, halfWFx: 2_048, halfHFx: 46_080, vxFx: -256,
+      id: 0, xFx: 34_816, yFx: y, halfWFx, halfHFx: 46_080, vxFx: -256,
     }, -1)!;
     wall.telegraphTicks = 0;
     const face = wall.x + wall.vx - wall.halfWFx;
@@ -1497,6 +1497,57 @@ describe('D-088 — bullet-aware blast-wall push', () => {
     beam.sourceEnemyUid = source.uid;
     tick(world, REG, 1);
     expect([p.x, p.iFrames]).toEqual([right, 0]);
+  });
+
+  it('avoids a bound beam sweeping onto the nearest exit on the push tick', () => {
+    const { world, p, left, right } = slidingWall();
+    const shields = p.shieldCharges;
+    const source = spawnUnit(world, REG, 'enemy_arc_link_pylon', left - 16_384, y);
+    const beam = spawnBeam(world, source.x, y, 992, 32_768, 100);
+    beam.sourceEnemyUid = source.uid;
+    beam.bindToSource = true;
+    beam.beamAngVelAng = 32;
+    tick(world, REG, 1);
+    expect([beam.active, beam.angleAng]).toEqual([true, 0]);
+    expect([p.x, p.iFrames, p.shieldCharges]).toEqual([right, 0, shields]);
+  });
+
+  it('allows for a moving fence endpoint on the last warning tick', () => {
+    const { world, p, left, right } = slidingWall();
+    const source = spawnUnit(world, REG, 'enemy_arc_link_pylon', left - 16_384, y - 1_536);
+    const target = spawnUnit(world, REG, 'enemy_arc_link_pylon', left + 16_384, source.y);
+    target.vy = 3_072;
+    const beam = spawnBeam(world, source.x, source.y, 0, target.x - source.x, 100);
+    beam.sourceEnemyUid = source.uid;
+    beam.secondarySourceEnemyUid = target.uid;
+    beam.bindToSource = true;
+    beam.telegraphTicks = 1;
+    tick(world, REG, 1);
+    expect([beam.active, beam.telegraphTicks, target.y]).toEqual([true, 0, y + 1_536]);
+    expect([p.x, p.iFrames]).toEqual([right, 0]);
+  });
+
+  it('avoids the blast of a mine whose fuse expires on the push tick outside contact range', () => {
+    const { world, p, left, right } = slidingWall();
+    const shields = p.shieldCharges;
+    const mine = needle(world, left - 12 * 256);
+    mine.ordnanceKind = 'mine';
+    mine.radiusFx = REG.ordnance.mine!.hitboxRadiusFx;
+    mine.ageTicks = mine.maxAgeTicks - 1;
+    expect(mine.radiusFx + p.combatStats.hitboxRadiusFx).toBeLessThan(12 * 256);
+    tick(world, REG, 1);
+    expect([mine.active, mine.ageTicks]).toEqual([false, 600]);
+    expect([p.x, p.iFrames, p.shieldCharges]).toEqual([right, 0, shields]);
+  });
+
+  it('grants protection when an expiring mine covers both exits through a thin wall', () => {
+    const { world, p, left, right } = slidingWall(1_024);
+    const mine = needle(world, right - 1_024);
+    mine.ordnanceKind = 'mine';
+    mine.ageTicks = mine.maxAgeTicks - 1;
+    tick(world, REG, 1);
+    expect(segmentHitsSolidWall(world, mine.x, mine.y, left, y)).toBe(true);
+    expect([mine.active, p.x, p.iFrames]).toEqual([false, left, 15]);
   });
 
   it('avoids a mortar that finishes its warning on the push tick', () => {
