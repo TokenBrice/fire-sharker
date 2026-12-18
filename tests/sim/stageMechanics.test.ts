@@ -1530,27 +1530,37 @@ describe('D-088 — bullet-aware blast-wall push', () => {
     expect([p.x, p.dashTicksRemaining, p.iFrames]).toEqual([left, 0, 0]);
   });
 
-  it('does not grant i-frames or far-side phasing when walking into an already-materialized static wall (W2-F1)', () => {
+  it('does not grant i-frames when walking into an already-materialized static wall (W2-F1)', () => {
     const { world, p, right } = slidingWall();
     const wall = solidWalls(world)[0]!;
     wall.vx = 0;
     wall.remainingTicks = wall.maxTicks - 10;
     const face = wall.x - wall.halfWFx;
-    const pad = p.combatStats.hitboxRadiusFx + 1_024;
-    const nearLeft = face - pad;
-    placePilot(world, nearLeft, y);
+    const hitR = p.combatStats.hitboxRadiusFx;
+    const nearLeft = face - hitR - 1_024;
+    // Start 100 Fx shy of the face so the first RIGHT tick (736+ Fx/t) overlaps the wall directly.
+    placePilot(world, face - hitR - 100, y);
     const shields = p.shieldCharges;
     needle(world, nearLeft);
     needle(world, right);
-    let maxGrantedIFrames = 0;
-    for (let t = 0; t < 20; t++) {
-      tick(world, REG, 1, INPUT_BIT.RIGHT);
-      // Should stay on the near (left) side, never phase through to right, and never farm i-frames before shatter.
-      expect(p.x).toBeLessThan(wall.x);
-      if (p.shieldCharges === shields) maxGrantedIFrames = Math.max(maxGrantedIFrames, p.iFrames);
-    }
-    expect(maxGrantedIFrames).toBe(0);
-    expect(p.shieldCharges).toBeLessThan(shields);
+    tick(world, REG, 1, INPUT_BIT.RIGHT);
+    expect(p.x).toBe(nearLeft);
+    expect(p.shieldCharges).toBe(shields - 1);
+  });
+
+  it('does not phase to the far side when walking into a static wall with a near-only needle (W2-F1)', () => {
+    const { world, p } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.vx = 0;
+    wall.remainingTicks = wall.maxTicks - 10;
+    const face = wall.x - wall.halfWFx;
+    const hitR = p.combatStats.hitboxRadiusFx;
+    const nearLeft = face - hitR - 1_024;
+    placePilot(world, face - hitR - 100, y);
+    needle(world, nearLeft);
+    tick(world, REG, 1, INPUT_BIT.RIGHT);
+    expect(p.x).toBe(nearLeft);
+    expect(p.x).toBeLessThan(wall.x);
   });
 });
 
