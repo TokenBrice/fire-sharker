@@ -151,6 +151,9 @@ export interface BossCoreHudEntry {
 export interface BossHudSnapshot {
   readonly active: boolean;
   readonly bossId: BossId | null;
+  /** Hull presence: live, hidden, warning or submerged, respectively. */
+  readonly presence?: 0 | 1 | 2 | 3;
+  readonly presenceLabel?: 'SUBMERGED' | 'UNDERPASS' | null;
   readonly coreHpSub: number;
   readonly coreMaxHpSub: number;
   readonly aliveHardpoints: number;

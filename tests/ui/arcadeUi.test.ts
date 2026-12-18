@@ -1761,6 +1761,8 @@ describe('Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips &
       ...createHudFixture().boss,
       active: true,
       bossId,
+      presence: 0,
+      presenceLabel: null,
       coreHpSub: 600,
       coreMaxHpSub: 1000,
       parts,
@@ -1879,6 +1881,24 @@ describe('Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips &
       expect(c.querySelectorAll('.fs-hardpoint.is-optional .fs-hardpoint-ph'), `${label}`).toHaveLength(0);
       expect(byId(c, 'boss-armor').textContent, `${label} armor badge`).toBe(armorText);
       expect(texts.some((text) => /^PH[23]$/.test(text)), `${label} dormant later-form tag`).toBe(false);
+    }
+  });
+
+  it('D-091: swaps the armor badge for the dive label inside the same two-row boss strip', () => {
+    for (const [boss, presenceLabel] of [
+      [bossFixture('boss_s7_magma_behemoth', S7_OUROBOROS), 'SUBMERGED'],
+      [bossFixture('boss_s6_otakebi', [corePart('boss_s6_otakebi_core', 0)]), 'UNDERPASS'],
+    ] as const) {
+      const diving = mountBoss({ ...boss, presence: 3, presenceLabel });
+      const badge = byId(diving, 'boss-presence');
+      expect(badge.textContent).toBe(presenceLabel);
+      expect(badge.closest('.fs-boss-row')).toBe(byId(diving, 'boss-hardpoints').closest('.fs-boss-row'));
+      expect(byId(diving, 'boss-bar').querySelectorAll('.fs-boss-row')).toHaveLength(2);
+      expect(diving.querySelector('[data-testid="boss-armor"]')).toBeNull();
+
+      const live = mountBoss(boss);
+      expect(live.querySelector('[data-testid="boss-presence"]')).toBeNull();
+      expect(byId(live, 'boss-armor').textContent).toBe('ARMOR BROKEN!');
     }
   });
 

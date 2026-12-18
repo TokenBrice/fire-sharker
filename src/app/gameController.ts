@@ -68,6 +68,7 @@ import { OnlineRoom, roomEndpoint } from '@platform/onlineRoom';
 import type { DoctrineKitId } from '@content/doctrineKits';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { miniBossBannerSubtitle } from '@render/arcadeBanners';
+import { getBossVisualSpec } from '@render/bossVisuals';
 import { locateArmorBreak } from '@render/combatReadability';
 import { updateTouchZones } from './touchZones';
 import {
@@ -101,6 +102,7 @@ import {
   SYSTEM_MODULE_PARAMS,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
+import type { EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import {
   INPUT_BIT,
@@ -145,7 +147,7 @@ import {
   type StorageV4Service,
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
-import { PixiRenderer, type CoverageReadout } from '@render/renderer';
+import { PixiRenderer, resolveBossHullPresence, type CoverageReadout } from '@render/renderer';
 import { AudioEngine, CLASSIC_MUSIC_CACHE } from '@audio/engine';
 import { trackForSector } from '@audio/tracks/registry';
 
@@ -395,6 +397,8 @@ function emptyBossHud(): BossHudSnapshot {
   return {
     active: false,
     bossId: null,
+    presence: 0,
+    presenceLabel: null,
     coreHpSub: 0,
     coreMaxHpSub: 0,
     aliveHardpoints: 0,
@@ -3122,11 +3126,14 @@ export class GameController implements GameActions {
     if (world === null) return emptyBossHud();
     const boss = world.boss;
     const bossDef = boss.bossId === null ? null : CONTENT_REGISTRY.bosses[boss.bossId];
-    const activeSlotsByPart = new Map<BossPartId, { hpSub: number; maxHpSub: number }>();
+    const activeSlotsByPart = new Map<BossPartId, Readonly<EnemySlot>>();
     for (const slot of world.pools.enemies) {
       if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
-      activeSlotsByPart.set(slot.bossPartId, { hpSub: slot.hpSub, maxHpSub: slot.maxHpSub });
+      activeSlotsByPart.set(slot.bossPartId, slot);
     }
+    const spec = boss.active ? getBossVisualSpec(boss.bossId) : null;
+    const hullPresence = spec === null ? 0 : resolveBossHullPresence(boss, spec, activeSlotsByPart);
+    const presence = hullPresence === 1 || hullPresence === 2 || hullPresence === 3 ? hullPresence : 0;
 
     const parts: BossPartHudEntry[] = [];
     const aliveNonCoreByGroup = new Set<number>();
@@ -3174,6 +3181,8 @@ export class GameController implements GameActions {
     return {
       active: boss.active,
       bossId: boss.bossId,
+      presence,
+      presenceLabel: presence !== 3 ? null : spec?.layer === 'air' ? 'UNDERPASS' : 'SUBMERGED',
       coreHpSub: boss.coreHpSub,
       coreMaxHpSub: boss.coreMaxHpSub,
       aliveHardpoints,
