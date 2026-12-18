@@ -9,7 +9,10 @@
 //     hull bounds, units.json palette, 0 semi-alpha, 0 magenta)
 // Enforces whole-pack machine colour cap (<= 32 colors across non-fx/hulk sprites), blits
 // deterministically into the exact manifest rectangles of `sheet.png`, updates `imageSha256`,
-// and supports `--check` verification.
+// and supports `--check` verification: the manifest digest must match the committed PNG, every
+// sprite rect must fit the decoded sheet, the re-blitted overlays must reproduce the sheet
+// pixel-for-pixel, and `core-s10-boss` is additionally compared against a side-effect-free
+// `buildSovereignV2Pack()` rebuild (ids, rects, anchors, aliases, dirSets).
 //
 // Usage:
 //   node tools/artgen/bosses/apply_nb3_boss.mjs <packName> [--check]
@@ -19,10 +22,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSpriteSheet, decodePng, encodePng, readPng } from '../../gfx/png.mjs';
+import { checkSpriteSheet, decodePng, encodePng, pngPixelsEqual, readPng } from '../../gfx/png.mjs';
 import { rgbToHex } from '../clean.mjs';
 import { auditAsset, REPO_ROOT } from '../nb3.mjs';
-import { paintBroadsideRails } from '../../spritegen/units/bossS10/sovereignV2.ts';
+import { buildSovereignV2Pack, paintBroadsideRails } from '../../spritegen/units/bossS10/sovereignV2.ts';
 
 const UNITS = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
 const ALLOWED_HEX = new Set([UNITS.shared.outline.toLowerCase()]);
@@ -49,6 +52,14 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   const origSheetBuf = readFileSync(sheetPath);
   const sheet = decodePng(origSheetBuf);
   const byId = new Map(manifest.sprites.map((s) => [s.id, s]));
+  for (const s of manifest.sprites) {
+    if (!Number.isInteger(s.x) || !Number.isInteger(s.y) || !Number.isInteger(s.w) || !Number.isInteger(s.h)
+      || s.w <= 0 || s.h <= 0 || s.x < 0 || s.y < 0 || s.x + s.w > sheet.width || s.y + s.h > sheet.height) {
+      throw new Error(
+        `${packName}/${s.id}: rect ${s.w}x${s.h}@${s.x},${s.y} lies outside the ${sheet.width}x${sheet.height} sheet`,
+      );
+    }
+  }
   const firstId = manifest.sprites[0]?.id ?? '';
   const prefixMatch = /^(v8b_[a-z0-9]+_)/.exec(firstId);
   const packPrefix = prefixMatch ? prefixMatch[1] : '';
@@ -225,8 +236,21 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   const nextSha = sha256(nextSheetBuf);
 
   if (checkOnly) {
-    const nextManifest = JSON.stringify({ ...manifest, imageSha256: nextSha });
-    checkSpriteSheet(packName, origSheetBuf, nextSheetBuf, manifestRaw, nextManifest);
+    // Independent of the on-disk manifest: the committed digest must describe the committed PNG,
+    // the re-blitted overlays must reproduce it pixel for pixel, and every sprite rect must fit
+    // the decoded sheet (validated above). Never derive the expected manifest from the disk one.
+    const diskSha = sha256(origSheetBuf);
+    if (manifest.imageSha256 !== diskSha) {
+      throw new Error(`${packName}: manifest imageSha256 ${manifest.imageSha256} != sheet.png ${diskSha}`);
+    }
+    const pixels = pngPixelsEqual(origSheetBuf, nextSheetBuf);
+    if (!pixels.equal) throw new Error(`${packName}/sheet.png: ${pixels.reason}`);
+    if (packName === 'core-s10-boss') {
+      // Side-effect-free rebuild from committed nb3_sources + Track L: also pins sprite ids,
+      // rects, anchors, aliases (`replaces`), dirSets and tags against the builder's own manifest.
+      const built = buildSovereignV2Pack();
+      checkSpriteSheet(packName, origSheetBuf, built.png, manifestRaw, built.manifestStr);
+    }
     return {
       packName,
       sha256: manifest.imageSha256,

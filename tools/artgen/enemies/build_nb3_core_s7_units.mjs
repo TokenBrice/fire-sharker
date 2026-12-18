@@ -69,7 +69,7 @@ const PALETTES = {
   s7_cinder_dart: [
     '#0b0d1a',
     '#0e0f1c', '#262844', '#474b72', '#7880a8', '#b8bede', // aegis_obsidian airframe
-    '#414a5a', '#677284', '#a2adbb',                       // crane_gunmetal spine/canopy
+    '#414a5a', '#677284', '#d0dce8',                       // crane_gunmetal spine/canopy + steel rim
     '#581d15', '#8c301e', '#bb5330', '#e5925e',            // crane_oxide ceramic heat-edges
     '#b84410', '#e0821c', '#fff0a8',                       // core_amber ceramic burners
   ],
@@ -873,6 +873,13 @@ function ingestFromRaw() {
   console.log(`[INGEST] Wrote ${ALL_SPECS.length} committed 1x NB3 sources to ${SOURCES_DIR}`);
 }
 
+// L3 is unfiltered, so every lift colour must stay OKLab ΔE >= 12 from the L6 bullet
+// bodies (#ff38d4 / #d41ae8) through raw, high_contrast and all three Machado paths
+// (tests/render/bulletContrast.test.ts math). #a2adbb collapses to ΔE 6.8 under
+// deuteranopia; #d0dce8 (steel) bottoms out at 19.6 and #677284 at 12.9 (protanopia).
+const FIGHTER_RIM = '#d0dce8';
+const FIGHTER_MID = '#677284';
+
 // Light the committed plates in screen space after banking/rotation. Only
 // clean up the gunmetal layer so isolated highlights cannot pull in outline,
 // exhaust, glass or other accent colors. Copy RGB back without touching alpha.
@@ -885,12 +892,12 @@ export function liftFighterArmor(img, { fullPlate = false, liftObsidian = false,
     const c = color(i);
     if (liftObsidian && c === '#0e0f1c') data.set(hexToRgb('#262844'), i);
     if (liftObsidian && c === '#262844') data.set(hexToRgb('#474b72'), i);
-    if (c !== '#414a5a' && c !== '#677284') continue;
+    if (c !== '#414a5a' && c !== FIGHTER_MID) continue;
     const exposed = (d) => x < d || y < d || color(i - 4 * d) === OUTLINE || color(i - 4 * w * d) === OUTLINE;
     let shade = c;
-    if (exposed(1)) shade = '#a2adbb';
-    else if (fullPlate) shade = c === '#414a5a' ? '#677284' : '#a2adbb';
-    else if (exposed(2) || exposed(3)) shade = '#677284';
+    if (exposed(1)) shade = FIGHTER_RIM;
+    else if (fullPlate) shade = c === '#414a5a' ? FIGHTER_MID : FIGHTER_RIM;
+    else if (exposed(2) || exposed(3)) shade = FIGHTER_MID;
     steel.set(hexToRgb(shade), i);
     steel[i + 3] = 255;
   }
