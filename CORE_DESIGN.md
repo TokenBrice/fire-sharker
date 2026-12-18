@@ -52,7 +52,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 * **Capacitor:** Charged by kills, medals, grazing and a small scrolling trickle (paused during bosses). Modifiers stack additively up to `MAX_CAPACITOR_BONUS_BPS = +50%`. One charge mints at a time. *Graze Battery* and *Salvage Rig* reroute where the Capacitor's charge comes from; neither lowers the recharge floor. Active overflow at full charge feeds the Bomb-Fragment gauge on bomb-capable planes. [systemModules.ts](src/content/systemModules.ts) defines the recharge limits.
 * **Shatter:** Absorbs one hit → `0.9 s` i-frames (`0.5 s` if chained within 5 s), **3.0 s Capacitor lockout** (shortened to the `2.0 s` shatter lockout floor by *Reactive Armor*, which also detonates a 72 px blast) and a small fixed zero-credit defensive pulse. Pulse-erased bullets pay 0 score, 0 graze, 0 Capacitor and deal 0 damage.
 * **Zero-credit i-frames:** No graze or Capacitor gain during any invulnerability window (shatter, respawn, bomb).
-* **Lives & extends:** 3 lives on every chassis. Up to **2 extends** per sortie, from fixed raw medal milestones (**30** and **75**) or designated boss defeats (Core S2 and S4). Both sources share the cap.
+* **Lives & extends:** 3 lives on every chassis. Up to **2 extends** per sortie, from fixed raw medal milestones (**30** and **75**) or designated boss defeats (Core S2 and S6). Both sources share the cap.
 * **Death:** Spend a life; in-place respawn with `2.0 s` i-frames and 0 shield charges. Weapon level, Overhauls, Modules and bombs are kept.
 
 ### 3.4 Score, Grazing & Anti-Stall
