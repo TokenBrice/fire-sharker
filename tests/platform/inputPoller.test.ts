@@ -323,8 +323,10 @@ describe('InputPoller — clearHeldUntilRelease', () => {
 
     win.dispatch('blur');
     expect(h.poller.consumeTickInput()).toBe(0);
-    keydown('ArrowLeft');
+    keydown('ArrowLeft', true);
     expect(h.poller.consumeTickInput()).toBe(0);
+    keydown('ArrowLeft'); // released off-window, then pressed again
+    expect(h.poller.consumeTickInput()).toBe(LEFT);
     keyup('ArrowLeft');
     keyup('KeyX');
     keydown('ArrowLeft');
@@ -391,6 +393,13 @@ describe('InputPoller — gamepad', () => {
     h.setPads([makePad(0, [], [0.7, -0.7])]);
     h.poller.update();
     expect(h.poller.consumeTickInput(1)).toBe(RIGHT | UP);
+
+    h.setPads([makePad(0, [], [0.2, -0.2])]);
+    expect(h.poller.consumeTickInput(1)).toBe(RIGHT | UP);
+    h.setPads([makePad(0, [], [-0.3, 0.9])]);
+    expect(h.poller.consumeTickInput(1)).toBe(DOWN);
+    h.setPads([makePad(0, [], [-0.4, 0.9])]);
+    expect(h.poller.consumeTickInput(1)).toBe(LEFT | DOWN);
 
     const custom = makeHarness({ deadzone: 0.1 });
     custom.setPads([makePad(0, [], [0.2, 0])]);
@@ -690,6 +699,20 @@ describe('InputPoller — validateCoopInputs', () => {
 });
 
 describe('InputPoller — combat source lock (hot-plug during live 2P combat)', () => {
+  it('swaps the missing slot and its reconnect owner without reassigning the remaining pad', () => {
+    const h = makeHarness();
+    h.setPads([makePad(0), makePad(1)]);
+    h.poller.update();
+    h.poller.setCombatSourceLock(true);
+    h.setPads([makePad(0)]);
+    h.poller.update();
+    h.poller.setSwapP1P2(true);
+    expect(h.poller.getInputSources()).toEqual({ p1: 'none', p2: 'gamepad:0' });
+    h.setPads([makePad(0), makePad(1)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:1', p2: 'gamepad:0' });
+  });
+
   it('disconnecting P2 pad keeps P1 on gamepad:0, reports an invalid pair, and restores P2 on re-plug', () => {
     const h = makeHarness();
     h.setPads([makePad(0), makePad(1)]);

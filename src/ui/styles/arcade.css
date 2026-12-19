@@ -494,7 +494,10 @@
 .fs-boss-hp { flex: 1; min-width: 48px; height: 8px; }
 .fs-boss-strip .fs-badge { min-height: 0; padding: 0 5px; font-size: 11px; line-height: 13px; }
 .fs-boss-timer.is-urgent { color: var(--crimson); animation: fs-blink 0.5s steps(1, end) infinite; }
-.fs-hardpoints { display: inline-flex; gap: 3px; }
+/* Reserve the full status width even when dormant hardpoint tags outgrow their track. */
+.fs-boss-parts { display: grid; grid-template-columns: minmax(0, 1fr) max-content; }
+.fs-hardpoints { display: inline-flex; gap: 3px; overflow: hidden; white-space: nowrap; }
+.fs-hardpoint { flex: none; }
 .fs-hardpoint.is-dormant {
   display: inline-flex;
   align-items: center;
@@ -773,8 +776,7 @@
   letter-spacing: 0.03em;
 }
 .fs-p-progress { display: inline-flex; align-items: center; gap: 4px; font: 700 11px var(--font-mono); color: var(--amber); }
-.fs-avionics { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font: 700 11px var(--font-mono); }
-.fs-avionics { grid-template-columns: 1fr auto; }
+.fs-avionics { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; font: 700 11px var(--font-mono); }
 .fs-pilot-stats { display: flex; justify-content: space-between; font: 700 11px var(--font-mono); color: var(--ink-dim); }
 
 .fs-dev { display: flex; flex-direction: column; gap: 3px; font: 400 11px/1.35 var(--font-mono); }

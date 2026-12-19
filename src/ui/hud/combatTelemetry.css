@@ -33,3 +33,25 @@
 .fs-touch-progress [data-focus='on'] {
   color: #5be7ff;
 }
+
+.fs-guard-pips {
+  display: inline-flex;
+  gap: 4px;
+  padding-inline: 2px;
+}
+.fs-guard-pips i {
+  width: .65em;
+  height: .65em;
+  transform: rotate(45deg);
+  background: #ffd45b;
+  box-shadow: inset 0 0 0 1px #fff3be, 0 0 0 1px #3f220a;
+}
+
+.fs-module-cues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 .5em;
+  color: #a1e6ff;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+}
+.fs-module-cues span { white-space: nowrap; }

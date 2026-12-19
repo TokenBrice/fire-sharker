@@ -19,7 +19,7 @@ export function updateTouchZones(zones: readonly TouchZone[], world: Readonly<Wo
       }
     }
     for (const h of world.pools.hazards) {
-      if (!h.active || (h.kind !== 'mortar_zone' && h.kind !== 'slag_pool' && h.kind !== 'cryo_zone')) continue;
+      if (!h.active || (h.kind !== 'mortar_zone' && h.kind !== 'slag_pool' && h.kind !== 'cryo_zone' && h.kind !== 'trench_wall')) continue;
       const x = h.x / FX_SCALE, y = h.y / FX_SCALE;
       const dx = (h.shape === 'rect' ? h.halfWFx : h.radiusFx) / FX_SCALE + 3;
       const dy = (h.shape === 'rect' ? h.halfHFx : h.radiusFx) / FX_SCALE + 3;

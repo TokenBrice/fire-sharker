@@ -653,12 +653,12 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
     expect(pIconsRemaining(5, 9)).toBe(0); // never negative
     for (const id of WEAPON_IDS) expect(WEAPON_BLURB[id].length).toBeGreaterThan(0);
 
-    // v0.7 COMBAT_CONTROLS bindings: PRECISION DODGE (LB / LT / RB) and the ACTIVE input = AFTERBURNER (Y / VIEW / L3)
+    // v0.7 COMBAT_CONTROLS bindings: PRECISION DODGE (LB / LT / RB) and the ACTIVE input (Y / VIEW / L3)
     const dodgeRow = COMBAT_CONTROLS.find((r) => r.action === COMBAT_CONTROL_LABELS.dodge);
-    const afterburnerRow = COMBAT_CONTROLS.find((r) => r.action === 'AFTERBURNER');
+    const activeRow = COMBAT_CONTROLS.find((r) => r.action === 'ACTIVE');
     expect(dodgeRow).toEqual({ action: 'PRECISION DODGE', keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] });
     expect(COMBAT_CONTROLS.find((r) => r.action === 'FOCUS')).toBeUndefined();
-    expect(afterburnerRow).toEqual({ action: 'AFTERBURNER', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] });
+    expect(activeRow).toEqual({ action: 'ACTIVE', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] });
     expect(COMBAT_CONTROLS.find((r) => r.action === 'AVIONICS')).toBeUndefined();
     expect(WEAPON_BLURB.wpn_seeker).toContain('8-tick outward launch arc');
     expect(WEAPON_BLURB.wpn_seeker).not.toContain('12-tick');

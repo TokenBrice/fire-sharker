@@ -6,6 +6,8 @@
 // 306 px inline 2×3 SWAP drawer). `REFIT_LAYOUT_PX` is the single source of truth: `refitBay.css` pins the
 // same pixel heights through `--rb-*` custom properties, and `tests/ui/refitBay.test.ts` proves parity plus
 // the 2P `≤ 512 px` standard / `≤ 572 px` hard budget at 1280×720.
+import { createDefaultPilotStatBlock } from '@sim/state/pilotStats';
+import { clampInt, scaleBps } from '@sim/math/fixed';
 import type { PilotStatus } from '@sim/state/world';
 import type { WeaponId } from '@content/types';
 import type { PilotStatBlock, RefitOfferState, RefitSlotKind, PilotRefitState } from '@content/v07SimTypes';
@@ -15,8 +17,6 @@ import {
   type OverhaulPrimitive, type UpgradeRank, type WeaponUpgradeFamilyId, type WeaponUpgradeId,
 } from '@content/weaponUpgrades';
 import {
-  BASE_PICKUP_COLLECT_RADIUS_FX,
-  BASE_SHATTER_LOCKOUT_TICKS,
   MAX_BOMBS_V4,
   MAX_CAPACITOR_BONUS_BPS,
   MAX_GRAZE_RADIUS_FX,
@@ -25,7 +25,6 @@ import {
   MAX_SYSTEM_MODULES,
   MAX_TRACTOR_RADIUS_FX,
   MIN_CAPACITOR_BONUS_BPS,
-  MIN_CHARGE_RECHARGE_TICKS_V4,
   MIN_SHATTER_LOCKOUT_TICKS,
   SYSTEM_MODULES,
   SYS_FLAG,
@@ -224,24 +223,15 @@ export function previewPilotStats(weaponId: WeaponId, modules: readonly SystemMo
     tractor = Math.max(tractor, d.tractorRadiusFx);
     flags |= d.flags;
   }
-  const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-  const moveFx = Math.min(plane.moveSpeedFx + Math.trunc((plane.moveSpeedFx * move) / 10_000), MAX_MOVE_SPEED_FX) & ~1;
+  const base = createDefaultPilotStatBlock(weaponId, { weaponPlanes: WEAPON_PLANES });
+  const moveFx = Math.min(plane.moveSpeedFx + scaleBps(plane.moveSpeedFx, move), MAX_MOVE_SPEED_FX) & ~1;
   return {
-    hitboxRadiusFx: plane.hitboxRadiusFx,
+    ...base,
     moveSpeedFx: moveFx,
     focusSpeedFx: moveFx >> 1,
-    grazeRadiusFx: Math.min(plane.grazeRadiusFx, MAX_GRAZE_RADIUS_FX),
-    maxShieldCharges: clamp(plane.maxShieldCharges + shield, 0, MAX_SHIELD_CHARGES_V4),
-    maxBombs: clamp(plane.maxBombs, 0, MAX_BOMBS_V4),
-    capacitorRateBonusBps: clamp(plane.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS),
-    grazeCapBonusBps: 0,
-    killCapBonusBps: 0,
-    emergencyCapBonusBps: 0,
-    bombFragRateBonusBps: 0,
-    shatterLockoutTicks: Math.max(BASE_SHATTER_LOCKOUT_TICKS + lockout, MIN_SHATTER_LOCKOUT_TICKS),
-    minRechargeTicks: MIN_CHARGE_RECHARGE_TICKS_V4,
+    maxShieldCharges: clampInt(base.maxShieldCharges + shield, 0, MAX_SHIELD_CHARGES_V4),
+    shatterLockoutTicks: Math.max(base.shatterLockoutTicks + lockout, MIN_SHATTER_LOCKOUT_TICKS),
     tractorRadiusFx: Math.min(tractor, MAX_TRACTOR_RADIUS_FX),
-    pickupCollectRadiusFx: BASE_PICKUP_COLLECT_RADIUS_FX,
     systemFlags: flags,
   };
 }

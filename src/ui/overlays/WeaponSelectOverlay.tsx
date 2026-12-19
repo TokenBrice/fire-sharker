@@ -138,6 +138,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const checkpoint = s.runCheckpoint;
   const hasCheckpoint = checkpoint !== null;
+  const resumeBlocked = checkpoint !== null && isCoopInputBlocked(checkpoint.mode, s.coopInputStatus);
   const campaignMode = s.campaignMode;
   const arcadePure = profile.arcadePureDefault;
 
@@ -154,7 +155,9 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   const [bossPick, setBossPick] = useState<BossId | null>(null);
   const practiceBoss: BossId | null =
     bossPick !== null && unlockedBosses.includes(bossPick) ? bossPick : (unlockedBosses[0] ?? null);
-  const [practicePhase, setPracticePhase] = useState<1 | 2 | 3>(1);
+  const phaseCount = practiceBoss === null ? 1 : Math.max(1, Math.min(3, CONTENT_REGISTRY.bosses[practiceBoss].phases.length));
+  const [phasePick, setPhasePick] = useState(1);
+  const practicePhase = Math.min(phasePick, phaseCount) as 1 | 2 | 3;
   const [useLastBuild, setUseLastBuild] = useState(false);
   const [kitSel, setKitSel] = useState<KitSel>({ p1: {}, p2: {} });
   const touch = useTouchLayout();
@@ -326,11 +329,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
     if (unlockedBosses.length === 0 || practiceBoss === null) return;
     const i = unlockedBosses.indexOf(practiceBoss);
     cue('ui_nav');
+    setPhasePick(1);
     setBossPick(unlockedBosses[(i + step + unlockedBosses.length) % unlockedBosses.length] ?? null);
   };
   const cyclePhase = (step: -1 | 1): void => {
     cue('ui_nav');
-    setPracticePhase((ph) => ((((ph - 1 + step) % 3) + 3) % 3 + 1) as 1 | 2 | 3);
+    setPhasePick((practicePhase - 1 + step + phaseCount) % phaseCount + 1);
   };
   const cycleP1Kit = (step: -1 | 1): void => {
     if (!kitsRelevant) return;
@@ -350,6 +354,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   const nav = useFocusNav({
     itemCount: keys.length,
     enabled: focusEnabled,
+    ...(coop ? { sources: bindings.p1.sources } : {}),
     initialIndex: Math.max(0, indexOfKey(initialKey)),
     zoneLinks: TITLE_ZONES,
     onConfirm,
@@ -360,18 +365,6 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
       else cycleP1Kit(step);
     },
     onAlt2: toggleMode,
-    onAdjust: (index, dir) => {
-      const key = keysRef.current[index] ?? '';
-      if (key === 'sub:boss') {
-        cycleBoss(dir);
-        return true;
-      }
-      if (key === 'sub:phase') {
-        cyclePhase(dir);
-        return true;
-      }
-      return false;
-    },
     onBlocked: () => cue('ui_error'),
     onFocusChange: () => cue('ui_nav'),
   });
@@ -716,8 +709,9 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                     </>
                   ) : (
                     <>
-                      <b>{activeThreat.label}</b> · {activeThreat.subtitle}
-                      {activeThreat.revengeBullets ? ' · REVENGE BULLETS' : ''}
+                      <b>{activeThreat.label}</b> · {activeThreat.zeppelinCratesEnabled ? activeThreat.subtitle : 'MEDALS REPLACE CRATES'}
+                      {activeThreat.revengeBullets && ' · REVENGE BULLETS'}
+                      {activeThreat.moduleOfferCount < 3 && ' · 2 MODULE CHOICES'}
                     </>
                   )}
                 </span>
@@ -762,7 +756,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                   nav={itemNav('sub:boss')}
                   className="fs-sub-pill fs-fd-stepper"
                   testId="practice-boss"
-                  ariaLabel={`Boss: ${bossName(practiceBoss)}. Left or right to change`}
+                  ariaLabel={`Boss: ${bossName(practiceBoss)}. Confirm to advance, Q/E or LB/RB to cycle`}
                   onActivate={() => cycleBoss(1)}
                 >
                   <Icon name="chevronLeft" size={11} />
@@ -775,7 +769,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                   nav={itemNav('sub:phase')}
                   className="fs-sub-pill fs-fd-stepper"
                   testId="practice-phase"
-                  ariaLabel={`Phase ${practicePhase}. Left or right to change`}
+                  ariaLabel={`Phase ${practicePhase}. Confirm to advance, Q/E or LB/RB to cycle`}
                   onActivate={() => cyclePhase(1)}
                 >
                   <Icon name="chevronLeft" size={11} />
@@ -956,11 +950,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
           {checkpoint !== null && (
             <span className="fs-fd-checkpoint" data-testid="checkpoint-row">
               <span className="fs-checkpoint-tag">
-                <Icon name="star" size={12} /> CHECKPOINT · {checkpoint.sectorName.toUpperCase()}
+                <Icon name="star" size={12} /> {checkpoint.mode === 'coop' ? '2P' : '1P'} CHECKPOINT · {checkpoint.sectorName.toUpperCase()}
+                {resumeBlocked && ' · CONNECT TWO INPUTS'}
               </span>
               <NavButton
-                nav={itemNav('launch:resume', coopBlocked && checkpoint.mode === 'coop')}
-                disabled={coopBlocked && checkpoint.mode === 'coop'}
+                nav={itemNav('launch:resume', resumeBlocked)}
+                disabled={resumeBlocked}
                 onDisabledActivate={() => cue('ui_error')}
                 onActivate={() => {
                   cue('ui_confirm');
@@ -1067,7 +1062,7 @@ function PlaneCard(p: {
       )}
       data-weapon={id}
       data-saved-build={p.hasSavedBuild ? 'true' : undefined}
-      id={p.touch ? 'touch-deck-detail' : undefined}
+      id={p.touch ? 'touch-deck-detail' : dual?.id}
       data-testid={p.touch ? 'touch-deck-detail' : `plane-card-${id}`}
       aria-label={plane.displayName}
       onPointerEnter={() => p.onHover(true)}

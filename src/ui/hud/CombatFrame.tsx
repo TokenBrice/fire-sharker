@@ -43,6 +43,7 @@ import { activeOverlay } from '../overlays/visibility';
 import '../styles/r2Presentation.css';
 import './combatTelemetry.css';
 import { TouchControls } from './TouchControls';
+import { GuardPips } from './GuardPips';
 import { SlimHud } from './SlimHud';
 import { useSlimFlight } from './useSlimFlight';
 import { fittedActiveModule, formatBombStock } from './activeModule';
@@ -316,6 +317,27 @@ export function showActiveRow(p: Pick<PilotHudSnapshot, 'modules' | 'activeCoold
 /** Stasis Field needs a quarter gauge (30 of 120 ticks) to open the bubble. */
 const STASIS_START_PERCENT = 25;
 
+function ModuleCues({ p, boss }: { p: PilotHudSnapshot; boss: boolean }) {
+  const cues = [];
+  if ((p.focusCoastTicks ?? 0) > 0) cues.push('COAST');
+  if (p.modules.includes('sys_hull_vector_thrusters')) cues.push('VEC +10%');
+  if (!boss && p.modules.includes('sys_tac_sabot_core')) cues.push('PIERCE +1');
+  if (p.focusHeld && p.modules.includes('sys_focus_dive_planes')) cues.push('DIVE');
+  if (p.modules.includes('sys_hull_breakaway')) {
+    cues.push('BREAKAWAY');
+    if ((p.iFrames ?? 0) > 0) cues.push('INVULN');
+  }
+  if (p.modules.includes('sys_warhead_reserve_pump') && p.shieldCharges === p.maxShieldCharges) {
+    cues.push(p.bombs === 0 ? 'PUMP 50%' : 'PUMP 12.5%');
+  }
+  if (cues.length === 0) return null;
+  return (
+    <div className="fs-module-cues" aria-label="Module effects">
+      {cues.map(cue => <span key={cue}>{cue}</span>)}
+    </div>
+  );
+}
+
 function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const status = pilotStatusLabel(p.status);
@@ -416,6 +438,7 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
               <Icon name="shield" size={11} />
             </span>
           ))}
+          <GuardPips pilot={p} />
           <span className="fs-sr">
             {p.shieldCharges} of {p.maxShieldCharges} shield charges
           </span>
@@ -515,6 +538,7 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
             </Badge>
           </div>
         )}
+        {showRefitBuild && <ModuleCues p={p} boss={s.boss.active} />}
         {hasDebuff && (
           <div className="fs-hud-debuffs" data-testid={`hud-debuffs-${slot}`} role="status">
             {p.chilled && (
@@ -698,7 +722,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
           )}
         </div>
       )}
-      <div className="fs-boss-row">
+      <div className="fs-boss-row fs-boss-summary">
         <span className="fs-boss-name">{(STRINGS_EN.bosses[boss.bossId]?.name ?? boss.bossId).toUpperCase()}</span>
         <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
         {boss.formCount > 1 && <BossFormPips formIndex={boss.formIndex} formCount={boss.formCount} />}
@@ -730,23 +754,25 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
           {formatCountdown(remaining)}
         </span>
       </div>
-      <div className="fs-boss-row">
+      <div className="fs-boss-row fs-boss-parts">
         <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
           {nonCoreParts.map(part => {
             const phTag = part.state === 'dormant' ? `PH${(part.activeFromPhase ?? 1) + 1}` : null;
             const guard = cores.findIndex(core => (core.armored || core.dormant) && core.group === part.armorGroup);
             const optional = part.state === 'alive' && guard < 0;
-            const status = part.state === 'destroyed' ? 'destroyed' : phTag ? `dormant until ${phTag}`
+            const escaped = part.state === 'escaped';
+            const status = escaped ? 'escaped' : part.state === 'destroyed' ? 'destroyed' : phTag ? `dormant until ${phTag}`
               : optional ? 'does not guard a core, destroy for Full Dismantle' : `guards core ${guard + 1}`;
             return (
               <span
                 key={part.id}
                 role="listitem"
-                className={cx('fs-hardpoint', part.state === 'alive' ? 'is-up' : phTag ? 'is-dormant' : 'is-down', optional && 'is-optional')}
+                className={cx('fs-hardpoint', escaped ? 'is-escaped' : part.state === 'alive' ? 'is-up' : phTag ? 'is-dormant' : 'is-down', optional && 'is-optional')}
                 data-state={part.state}
                 aria-label={`${part.label} ${status}`}
               >
-                {optional && !compactChips && 'OPT '}{part.label}
+                {optional && !compactChips && <span className="fs-hardpoint-opt">OPT </span>}{part.label}
+                {escaped && ' ESCAPED'}
                 {phTag !== null && <span className="fs-hardpoint-ph">{phTag}</span>}
               </span>
             );
@@ -862,16 +888,14 @@ function TouchHud({
           <span className="fs-touch-metric">
             <span className="fs-touch-k">LIVES</span> <b>{p1.lives}</b>
           </span>
-          <span
-            className="fs-touch-metric fs-touch-shields"
-            aria-label={`${p1.shieldCharges} of ${p1.maxShieldCharges} shield charges`}
-          >
+          <span className="fs-touch-metric fs-touch-shields">
             <span className="fs-touch-k">SH</span>
-            <span className="fs-touch-shield-pips" aria-hidden="true">
+            <span className="fs-touch-shield-pips" aria-label={`${p1.shieldCharges} of ${p1.maxShieldCharges} shield charges`}>
               {pipStates(p1.shieldCharges, p1.maxShieldCharges).map((on, i) => (
                 <span key={i} className={cx('fs-touch-pip', on && 'is-on')} />
               ))}
             </span>
+            <GuardPips pilot={p1} />
           </span>
           <span
             className={cx('fs-touch-cap', `tone-${capTone}`, lockout && 'is-locked')}
@@ -892,7 +916,7 @@ function TouchHud({
         </div>
         <div className="fs-touch-stat-row fs-touch-progress">
           <span>1UP · MEDALS {medalProgress(s.rawMedals, s.extendsAwarded)}</span>
-          <span data-focus={p1.focusHeld ? 'on' : 'off'}>{p1.focusHeld ? 'FOCUS ON' : 'TAP FOCUS'}</span>
+          <span data-focus={p1.focusHeld ? 'on' : 'off'}>{(p1.focusCoastTicks ?? 0) > 0 ? 'COAST' : p1.focusHeld ? 'FOCUS ON' : 'TAP FOCUS'}</span>
         </div>
       </section>
 

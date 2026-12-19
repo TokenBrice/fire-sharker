@@ -398,6 +398,13 @@ html.fs-v8ui body,
   background: color-mix(in srgb, var(--tone) 22%, var(--v8-gun-0));
   box-shadow: inset var(--px) var(--px) 0 color-mix(in srgb, var(--tone) 45%, transparent);
 }
+/* Keep danger text legible throughout the pulse, including over the bright P1 header. */
+.fs-v8ui .fs-badge.tone-crimson {
+  color: #ffb6b6;
+  background: #441522;
+}
+.fs-v8ui .fs-badge.tone-crimson.is-pulse { animation-name: fs-danger-border; }
+@keyframes fs-danger-border { 50% { border-color: #ff8383; } }
 .fs-v8ui .fs-badge.tone-off {
   color: var(--v8-cream);
   background: var(--v8-gun-1);
@@ -828,14 +835,27 @@ html.fs-v8ui body,
 .fs-v8ui .fs-alert { font: 400 var(--f-sm)/1.1 var(--font-compact); color: #f2c42c; }
 .fs-v8ui .fs-mini { font-size: var(--f-sm); }
 
-/* Compact 2P spacing at 720p/800p so both wings always fit inside 720px with zero scroll */
-@media (max-height: 820px) {
-  .fs-v8ui .fs-cabinet.is-coop .fs-wing { gap: calc(2 * var(--px)); padding: calc(1 * var(--px)) calc(2 * var(--px)); }
-  .fs-v8ui .fs-cabinet.is-coop .fs-score-block { gap: calc(2 * var(--px)); }
-  .fs-v8ui .fs-cabinet.is-coop .fs-pilot { gap: calc(2 * var(--px)); }
-  .fs-v8ui .fs-cabinet.is-coop .fs-pilot-grid { gap: calc(2 * var(--px)) calc(3 * var(--px)); }
-  .fs-v8ui .fs-cabinet.is-coop .fs-weapon { gap: calc(2 * var(--px)); padding: calc(2 * var(--px)) calc(3 * var(--px)); }
-  .fs-v8ui .fs-cabinet.is-coop .fs-readout.is-big .fs-readout-value { padding: calc(2 * var(--px)) calc(3 * var(--px)); }
+/* The 3× and 4× cabinets have the same logical height budget as 720p at 2×. */
+.fs-v8ui .fs-cabinet.is-coop .fs-wing { gap: calc(2 * var(--px)); padding: var(--px) calc(2 * var(--px)); }
+.fs-v8ui .is-coop .fs-score-block,
+.fs-v8ui .is-coop .fs-pilot,
+.fs-v8ui .is-coop .fs-pilot-grid,
+.fs-v8ui .is-coop .fs-cap { gap: var(--px); }
+.fs-v8ui .is-coop .fs-p-progress { display: flex; gap: calc(3 * var(--px)); }
+.fs-v8ui .is-coop .fs-p-progress::before { display: none; }
+.fs-v8ui .is-coop .fs-p-bar { flex: 1; }
+.fs-v8ui .is-coop .fs-weapon { gap: var(--px); padding: calc(2 * var(--px)) calc(3 * var(--px)); }
+.fs-v8ui .is-coop .fs-readout.is-big { flex-direction: row; }
+.fs-v8ui .is-coop .fs-readout.is-big::before { top: 0; }
+.fs-v8ui .is-coop .fs-readout.is-big .fs-readout-value { padding: var(--px); font-size: calc(14 * var(--px)); }
+.fs-v8ui .is-coop .fs-pilot .fs-badge { padding: 0 var(--px); }
+.fs-v8ui .is-coop .fs-hud-overhauls::before,
+.fs-v8ui .is-coop .fs-hud-modules::before { display: none; }
+.fs-v8ui .is-coop .fs-pilot-val .fs-pips { gap: var(--px); }
+.fs-v8ui .is-coop [data-testid^='hud-bombs-'].fs-pips:has(i:nth-child(5)) i {
+  width: calc(8 * var(--px));
+  height: calc(9 * var(--px));
+  background-size: contain;
 }
 
 /* In-playfield boss bar (<= 48px @ 2x). Fade the scrim independently of the readouts. */
@@ -859,6 +879,7 @@ html.fs-v8ui body,
 .fs-v8ui .fs-boss-strip.is-settled::before { opacity: 0.5; }
 .fs-v8ui .fs-boss-strip.is-settled .fs-boss-hp { opacity: 0.78; }
 .fs-v8ui .fs-boss-row { gap: calc(3 * var(--px)); }
+.fs-v8ui .fs-boss-summary { background: rgba(6, 9, 18, 0.72); }
 .fs-v8ui .fs-boss-name {
   font: 400 var(--f-sm)/1 var(--font-compact);
   letter-spacing: 0;
@@ -911,6 +932,7 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-hardpoint.is-up { color: var(--v8-brass-0); background: #f2c42c; box-shadow: inset var(--px) var(--px) 0 #fff0a0; }
 .fs-v8ui .fs-hardpoint.is-dormant { background: rgb(17 21 30 / 0.85); color: var(--v8-cream); }
+.fs-v8ui .fs-hardpoint.is-escaped { color: #ffd4a3; background: #422214; border-style: dashed; }
 .fs-v8ui .fs-hardpoint.is-down { background: rgb(17 21 30 / 0.85); color: var(--ink-1); text-decoration-color: var(--v8-red-3); }
 .fs-v8ui .fs-hardpoint-ph { font: 400 var(--f-sm)/1 var(--font-compact); color: var(--v8-brass-4); background: var(--v8-gun-1); }
 .fs-v8ui .fs-boss-strip .fs-badge {
@@ -923,10 +945,17 @@ html.fs-v8ui body,
   background: #13283b;
   box-shadow: inset var(--px) var(--px) 0 #4389a5;
 }
+/* Dense strips retain phase information in accessible labels. */
+.fs-v8ui .fs-hardpoints:where(:has(.fs-hardpoint:nth-child(7))) .fs-hardpoint { padding-inline: min(var(--px), 0.35cqi); }
+.fs-v8ui .fs-hardpoints:has(.fs-hardpoint:nth-child(7)) .fs-hardpoint-ph { display: none; }
 /* Leave room for dormant phase tags and optional hardpoints on narrow playfields. */
 @container (max-width: 380px) {
   .fs-v8ui .fs-boss-row { --f-sm: clamp(12px, 5.2cqi, 16px); gap: 3px; }
-  .fs-v8ui .fs-hardpoints { gap: 2px; }
+  .fs-v8ui .fs-boss-hp { min-width: 32px; }
+  .fs-v8ui .fs-hardpoints { gap: 1px; --f-sm: clamp(11px, 4cqi, 14px); }
+  .fs-v8ui .fs-hardpoint-ph,
+  .fs-v8ui .fs-hardpoint-opt { display: none; }
+  .fs-v8ui .fs-hardpoint { border-width: 1px; }
   .fs-v8ui .fs-hardpoint,
   .fs-v8ui .fs-boss-strip .fs-badge { padding-inline: 1px; }
 }
@@ -956,12 +985,12 @@ html.fs-v8ui body,
   box-shadow: none;
   animation: none;
 }
-/* While boss bar is mounted, tuck [KLAXON] caption cleanly below the timer so the boss bar never shifts down */
+/* While boss bar is mounted, tuck [KLAXON] caption cleanly below both telemetry rows so the boss bar never shifts down */
 .fs-v8ui .fs-boss-strip:not(.is-banner) .fs-boss-warning,
 .fs-v8ui .fs-boss-strip:not(.is-banner) .fs-boss-phase-banner {
   position: absolute;
   inset: auto calc(4 * var(--px)) auto auto;
-  top: calc(18 * var(--px));
+  top: 100%;
   z-index: 2;
 }
 .fs-v8ui .fs-hud-banner-body,
@@ -2597,10 +2626,7 @@ html.fs-v8ui body,
   .fs-v8ui .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
   .fs-v8ui .fs-v8-plaque-led { animation: none !important; opacity: 1 !important; }
 }
-/* Compact 720p/800p/900p: keep 2P co-op wings 100% scroll-free, and trim lower speaker on solo if tight */
-@media (max-height: 920px) {
-  .fs-v8ui .fs-cabinet.is-coop .fs-v8-wing-cab { display: none; }
-}
+/* Trim the lower speaker on short solo wings. */
 @media (max-height: 760px) {
   .fs-v8ui .fs-v8-wing-cab.is-left .fs-v8-cab-plate.is-speaker,
   .fs-v8ui .fs-v8-wing-cab.is-right .fs-v8-cab-plate.is-speaker { display: none; }
