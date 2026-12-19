@@ -235,6 +235,8 @@ export interface BossOverlayState {
   bossVx?: (() => number) | undefined;
   /** b8: whether a live boss part's sim shutter is open (false when shut or dead). Optional for older callers. */
   partShutterOpen?: (partId: string) => boolean;
+  /** Whether a live grappler/claw boss part currently holds an ordnance bullet (e.g. S8 Storm Kraken). */
+  partHoldingMine?: (partId: string) => boolean;
   // b9 (v0.8 C9 hovercraft trio): boss y and live part poses, for per-craft effects on independently gliding parts.
   /** Boss y in logical px (b9). */
   y?: number;

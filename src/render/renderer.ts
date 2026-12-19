@@ -4589,6 +4589,7 @@ export class PixiRenderer {
     partInfo: (id) => this.b7PartInfo(id), // b7
     bossVx: () => (this.b7Boss.live ? this.b7Boss.vx / FX_SCALE : 0), // b7
     partShutterOpen: (id) => this.bossPartsScratch.get(id)?.shutterOpen ?? false, // b8
+    partHoldingMine: (id) => (this.bossPartsScratch.get(id)?.grabHeldBulletUid ?? -1) >= 0,
     // b9: live part poses for per-craft overlays (C9 hovercraft trio); `bossOverlayOriginFx` is the boss origin (fx).
     y: 0,
     partPose: (id, out) => {

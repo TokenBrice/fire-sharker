@@ -25,6 +25,7 @@ import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import { MAX_REPLAY_TICKS, decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
+import { spawnBoss } from '@sim/systems/boss';
 import { openSectorRefitOffer } from '@sim/systems/progression';
 import { initSectorTimeline, spawnLeadIn } from '@sim/systems/timeline';
 import { INPUT_BIT, computeStateHash, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
@@ -2279,5 +2280,66 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('routes Phase 2 audio hooks: pause ducking, Module #20-23 install accent, and Trophy unlock/trigger cues', async () => {
+    const c = await bootFresh({ storage: memStorage() });
+    const internal = internalsOf(c);
+    const duckSpy = vi.spyOn(internal.audio, 'setPauseDucked');
+    const handleEventsSpy = vi.spyOn(internal.audio, 'handleEvents');
+
+    const world = await launch(c, { mode: 'solo', weapons: ['wpn_spread', null] });
+    duckSpy.mockClear();
+    c.setPaused(true);
+    expect(duckSpy).toHaveBeenLastCalledWith(true);
+    c.setPaused(false);
+    expect(duckSpy).toHaveBeenLastCalledWith(false);
+
+    // Module #20-23 install emits audio-only avionics_activated without mutating sim events.
+    expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 7)).toBe(true);
+    expect(world.refitOffer.pilots[0].slotQueue[world.refitOffer.pilots[0].slotIndex]).toBe('module');
+    world.refitOffer.pilots[0].moduleOptions = ['sys_focus_flywheel', 'sys_hull_heavy_plating', 'sys_tac_gold_rush'];
+    const beforeSimEvents = world.events.count;
+    handleEventsSpy.mockClear();
+    c.actions.submitDraftCommand(0, 'pick_0');
+    const draftAudioCalls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
+    expect(draftAudioCalls).toContainEqual({ type: 'avionics_activated', kind: 'sys_focus_flywheel', pilot: 0 });
+    expect(world.events.events.slice(beforeSimEvents, world.events.count).some((e) => e.type === 'avionics_activated')).toBe(false);
+
+    // Rail Feast phase shift emits audio-only trophy_trigger; full dismantle on trophy boss emits trophy_unlock.
+    world.players[0].upgradeMask |= 1 << CONTENT_REGISTRY.trophyBoons.trophy_rail_feast.bit;
+    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    let coreSlot = null;
+    for (const en of world.pools.enemies) {
+      if (!en.active || en.bossPartId === null) continue;
+      if (en.bossPartId === 'boss_s1_colossus_core') {
+        coreSlot = en;
+      } else {
+        en.hpSub = 0;
+      }
+    }
+    expect(coreSlot).not.toBeNull();
+    // Drop core below phase-2 threshold (and clear hardpoints) so stepping emits boss_phase_shift.
+    coreSlot!.hpSub = Math.floor(coreSlot!.maxHpSub * 0.4);
+    handleEventsSpy.mockClear();
+    internal.stepWorldOnce(world, 0, 0);
+    const phaseAudioCalls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
+    expect(phaseAudioCalls).toContainEqual({ type: 'boon_picked', kind: 'trophy_trigger' });
+    // Now clear hit-stop & finish the core (with all hardpoints already stripped) to trigger full_dismantle + trophy_unlock.
+    world.hitStopTicks = 0;
+    for (const en of world.pools.enemies) {
+      if (en.active && en.bossPartId !== null && en.bossPartId !== 'boss_s1_colossus_core') en.hpSub = 0;
+    }
+    coreSlot!.hpSub = 0;
+    handleEventsSpy.mockClear();
+    internal.stepWorldOnce(world, 0, 0);
+    const killAudioCalls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
+    expect(killAudioCalls).toContainEqual({ type: 'boon_picked', kind: 'trophy_unlock' });
+
+    c.setPaused(true);
+    c.actions.abortToFlightDeck();
+    await internal.settlePromise;
+    expect(duckSpy).toHaveBeenLastCalledWith(false);
   });
 });

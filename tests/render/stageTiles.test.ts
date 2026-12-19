@@ -205,11 +205,11 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s5.json',
     subPalettes: ['sea', 'olive', 'earth', 'base'],
     landmarkPack: 'assets/sprites/classic_s5-landmarks',
-    hashes: [ // q6: re-pinned classic_s5 tileset, map & landmarks
+    hashes: [ // q6: re-pinned classic_s5 tileset, map & landmarks (green medical cross on hospital_tents)
       'c0984c0d87619059a99d1882a2d9ce9c4ea614f5a2ca0b0283b6e2e9447efdb5',
       '26d8adb63434bff575cfa2892f2b847f99e95d8057017ee7187bb6da2e90484b',
       '0b86e4a5b4d0c0979c222e4a7b3d876fe925787911476d3dfea1dd3fc1051b4f',
-      'c9ff9d876f65f741bde76a66297d4bd6f29565e09a570216b8c240cf42aefc38',
+      'e0bbd1536d2996750f1c1ebdf3dfa28833d00e6c291d22d85036957af56efe7f',
       '6c3318cc0592290654d63dd3e671d5075d82a33dd8860bf25cf8558d68ddaab0',
     ], // end q6
     landmarks: { min: 10, max: 14, types: 6 },

@@ -89,6 +89,7 @@ import type {
   V07RunKind,
 } from '@content/v07SimTypes';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { trophyBoonForBoss } from '@content/trophyBoons';
 import { upgradeForBit } from '@content/weaponUpgrades';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import {
@@ -110,6 +111,7 @@ import {
   deserializeWorldState,
   serializeWorldState,
 } from '@sim/state/world';
+import { hasTrophyBoon } from '@sim/state/pilotStats';
 import { getEvents, type SimEvent } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
@@ -149,6 +151,7 @@ import {
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, resolveBossHullPresence, type CoverageReadout } from '@render/renderer';
+import type { AudioSimEvent } from '@audio/types';
 import { AudioEngine, CLASSIC_MUSIC_CACHE } from '@audio/engine';
 import { isTauriRuntime } from '@platform/tauriBridge';
 import { trackForBoss, trackForSector } from '@audio/tracks/registry';
@@ -592,6 +595,14 @@ const CLASSIC_SUPPRESSED_AUDIO_EVENTS: ReadonlySet<SimEvent['type']> = new Set([
   'boss_phase_shift',
   'boss_enrage',
   'sector_cleared',
+]);
+
+/** Modules #20–#23 whose installation plays a bespoke audio-only install accent via `avionics_activated`. */
+const MODULE_INSTALL_AUDIO_IDS: ReadonlySet<string> = new Set([
+  'sys_focus_dive_planes',
+  'sys_focus_flywheel',
+  'sys_hull_breakaway',
+  'sys_warhead_reserve_pump',
 ]);
 
 function resolvePublicAssetUrl(relativePath: string): string {
@@ -1058,6 +1069,7 @@ export class GameController implements GameActions {
   }
 
   private syncLoopRunState(): void {
+    this.audio.setPauseDucked(this.screen === 'combat' && this.paused && !this.settling);
     if (this.screen !== 'combat') {
       this.loop.setPaused(false);
       return;
@@ -1575,12 +1587,38 @@ export class GameController implements GameActions {
         }
       }
       this.audio.handleEvents(needsFilter ? evs.filter((ev) => !CLASSIC_SUPPRESSED_AUDIO_EVENTS.has(ev.type)) : evs, wreck);
-    } else if (world.boss.timedOut && evs.some((ev) => ev.type === 'sector_cleared')) {
-      // A retreat advances the timeline too. Keep replay events unchanged and resolve the
-      // outcome only in the audio copy, where a descending signal replaces the fanfare.
-      this.audio.handleEvents(evs.map((ev) => ev.type === 'sector_cleared' ? { ...ev, kind: 'timeout' } : ev));
     } else {
-      this.audio.handleEvents(evs, wreck);
+      let extraAudioEvents: AudioSimEvent[] | null = null;
+      const railFeastBit = registry.trophyBoons.trophy_rail_feast.bit;
+      for (const ev of evs) {
+        if (
+          ev.type === 'boss_defeated' &&
+          ev.kind === 'full_dismantle' &&
+          world.rules.rewardsEnabled &&
+          world.boss.bossId !== null &&
+          trophyBoonForBoss(world.boss.bossId) !== null
+        ) {
+          (extraAudioEvents ??= []).push({ type: 'boon_picked', kind: 'trophy_unlock' });
+        } else if (
+          ev.type === 'boss_phase_shift' &&
+          world.players.some(
+            (p) => p.active && p.status !== 'SittingOut' && p.status !== 'Eliminated' && hasTrophyBoon(p, railFeastBit),
+          )
+        ) {
+          (extraAudioEvents ??= []).push({ type: 'boon_picked', kind: 'trophy_trigger' });
+        }
+      }
+      const timeoutMapped =
+        world.boss.timedOut && evs.some((ev) => ev.type === 'sector_cleared')
+          ? evs.map((ev) => (ev.type === 'sector_cleared' ? { ...ev, kind: 'timeout' } : ev))
+          : null;
+      if (timeoutMapped !== null) {
+        this.audio.handleEvents(extraAudioEvents ? [...timeoutMapped, ...extraAudioEvents] : timeoutMapped);
+      } else if (extraAudioEvents !== null) {
+        this.audio.handleEvents([...evs, ...extraAudioEvents], wreck);
+      } else {
+        this.audio.handleEvents(evs, wreck);
+      }
     }
 
     const sectorChanged =
@@ -2741,6 +2779,7 @@ export class GameController implements GameActions {
     const world = this.world;
     if (world === null || world.phase !== 'RefitOffer' || !world.refitOffer.active) return;
     const beforeCount = world.events.count;
+    const beforeModules = world.players[pilot].modules.slice();
     const cmd: DraftCommand = { atTick: world.tick, pilot, action };
     const ok = applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY);
     if (!ok) {
@@ -2751,9 +2790,15 @@ export class GameController implements GameActions {
     this.recorder?.recordDraftCommand(cmd);
     this.draftCommands.push({ ...cmd });
     const appended = world.events.events.slice(beforeCount, world.events.count);
-    if (appended.length > 0) {
-      this.audio.handleEvents(appended);
-      if (this.isRendererReady() && this.renderer?.vfx !== undefined) {
+    let moduleInstallAudio: AudioSimEvent[] | null = null;
+    for (const modId of world.players[pilot].modules) {
+      if (!beforeModules.includes(modId) && MODULE_INSTALL_AUDIO_IDS.has(modId)) {
+        (moduleInstallAudio ??= []).push({ type: 'avionics_activated', kind: modId, pilot });
+      }
+    }
+    if (appended.length > 0 || moduleInstallAudio !== null) {
+      this.audio.handleEvents(moduleInstallAudio !== null ? [...appended, ...moduleInstallAudio] : appended);
+      if (appended.length > 0 && this.isRendererReady() && this.renderer?.vfx !== undefined) {
         this.renderer.vfx.ingestEvents({ events: appended, count: appended.length }, world);
       }
     } else {
