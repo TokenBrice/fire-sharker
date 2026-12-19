@@ -58,4 +58,7 @@ Existing ordinals `0..18` remain untouched and unrenumbered (`D-067`). All four 
 
 | Wave | Commit | Notes |
 |---|---|---|
-| W0 | *pending* | Plan, decisions (`D-067`, `D-080`, `D-092`), module catalog contract (ordinals 19–22), `SYS_FLAG`/`SYSTEM_MODULE_PARAMS` twins, compiling `refitIcons` stubs, and `humanBots` weights. |
+| W0 | `75c739c2` | Plan, decisions (`D-067`, `D-080`, `D-092`), module catalog contract (ordinals 19–22), `SYS_FLAG`/`SYSTEM_MODULE_PARAMS` twins, compiling `refitIcons` stubs, and `humanBots` weights. |
+| W1A (`M-Art`) | `44006c1f` | 4 bespoke `24×24` sources, `28×28` + `16×16` outputs (4 distinct bezels), `modules.manifest.json`, `build_module_icons.mjs`, `refitIcons.ts`, and `refitBayIcons`/`refitBay`/`v07Catalog`/`storageV4` tests. Zero byte drift on existing 19 icons & 4 stamps; all 8 outputs visually verified. |
+| W1B (`M-Sim`) | `48022df9` | `SIM_SCHEMA_VERSION` `8 → 9`, `focusPhysicalStreakTicks`/`focusCoastTicks`, all 4 mechanics (`Dive Planes`, `Flywheel`, `Breakaway Mounts`, `Reserve Pump`), death/redeploy `lastShatterTick` + Flywheel resets, recursive exhaustive sweep of all 442,725 legal module subsets (`refitOffer` 533 ms), and all schema-9 test pins. |
+| W2-int | *this commit* | Single `pnpm freeze:sim --write` (`CONTENT_HASH = 723_778_459`, 20 goldens re-pinned for schema 9 + 2 zero-valued Flywheel fields), `v07Freeze` comment, and `storageV4.ts:1140` schema comment update. |

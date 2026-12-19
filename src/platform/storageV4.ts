@@ -1137,7 +1137,7 @@ function decodeLaunchSpecV4(
 
 /**
  * Validates a raw `run_checkpoint`. A record is `valid` only when it is a `RunCheckpointV4`
- * (`schemaVersion === 4`), carries the live `simSchemaVersion` (8) and its durable owner is the
+ * (`schemaVersion === 4`), carries the live `simSchemaVersion` (`V07_SIM_SCHEMA_VERSION`) and its durable owner is the
  * run itself (`ownerRunId === runId`). V1/V2/V3 records are `legacy`; anything else unusable is
  * retired as `stale` or `corrupt` (a record of the previous sim schema is stale, retired with a notice).
  */
