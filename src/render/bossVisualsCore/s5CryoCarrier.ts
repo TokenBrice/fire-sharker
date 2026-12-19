@@ -1,3 +1,4 @@
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossAnimatedLayerSpec,
   BossOverlayLayer,
@@ -73,52 +74,9 @@ const MIRROR_KEYS: readonly string[] = FROST_MIRRORS.map((m) => m.key);
 
 // ── Overlay (render-only; pure stateless function of the frame's boss state) ─────────────────────────────────────────
 
-interface SpriteExtra {
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-function pushSprite(
-  out: BossOverlaySprite[],
-  id: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  alpha = 1,
-  additive = false,
-  tint = 0xffffff,
-  extra?: SpriteExtra,
-): void {
-  const sprite: BossOverlaySprite = {
-    id: sid(id),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(alpha),
-    additive,
-    tint,
-  };
-  if (extra !== undefined) {
-    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
-    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
-    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
-    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
-  }
-  out.push(sprite);
-}
-
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
+const pushSprite = spriteWriter('');
 
 /**
  * Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks. The carrier drives north (the scroll keeps
@@ -373,7 +331,8 @@ export function v8S5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         });
       } else if (i === 0 || s.phaseIndex >= 1) {
         // Blizzard Turbine (`pylon_r`, i === 1) is staged to Phase 2 (`activeFromPhase: 1`); never smoke while dormant!
-        puffs(out, 'v8b_s5_soot', x + 1, y - 2, t, 2, 7, 40 + i, 'top', 0.8, 0.3, 0.16);
+        const last = s.lastPartOffset?.(fullId);
+        puffs(out, 'v8b_s5_soot', (last?.[0] ?? px) + 1, (last?.[1] ?? py) - 2, t, 2, 7, 40 + i, 'top', 0.8, 0.3, 0.16);
       }
     }
     let armour = false;

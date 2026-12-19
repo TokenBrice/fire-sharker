@@ -27,6 +27,7 @@ import { allocBossEnemy, allocEnemy, freeSlot } from '@sim/state/pools';
 import { createWorldState } from '@sim/state/world';
 import { ArcadeBannerSystem, BOSS_BANNER_SUBTITLES, SECTOR_BANNER_META } from '@render/arcadeBanners';
 import {
+  type BossOverlaySprite,
   BOSS_C3_VISUAL_SPEC,
   BOSS_C8_VISUAL_SPEC,
   BOSS_C9_VISUAL_SPEC,
@@ -48,6 +49,43 @@ import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@rende
 import type { SpriteId } from '@render/sprites/proceduralBakery';
 import { VfxSystem } from '@render/vfx';
 import { VictoryDanceController, isInBossVictoryGrace } from '@render/victoryDance';
+
+it('uses scaled C9 escort health and preserves the 18-tick spin delay across consecutive wreck frames', () => {
+  const draw = (age: number) => {
+    const out: BossOverlaySprite[] = [];
+    BOSS_C9_VISUAL_SPEC.overlay!({
+      tick: 100 + age, time: 100.5 + age, phaseIndex: 0, scarTier: 0, entryTicksLeft: age < 0 ? 1 : 0,
+      wreckAge: age, x: 135, y: 100, partAlive: () => age < 0,
+      partInfo: () => ({ dx: -80, dy: 18, hpFrac: 0.25 }),
+      partPose: (_, pose) => { pose.hpSub = 168_000; return true; },
+    }, out);
+    return out.map((o) => String(o.id));
+  };
+  expect(draw(-1)).toContain('v8b_c9_edmg_a_2');
+  for (let age = 0; age < 58; age++) {
+    const ids = draw(age);
+    expect(ids.some((id) => id.startsWith('v8b_c9_spin_a_')), String(age)).toBe(age >= 18);
+  }
+  expect(draw(58)).toContain('v8b_c9_ewreck_a');
+});
+
+it.each(['boss_c3_battleship', 'boss_c7_bomber_trio', 'boss_c8_carrier', 'boss_c9_hovercraft_trio'] as const)(
+  'fades all %s wreck fires with the split hulk', (bossId) => {
+    for (const age of [120, 140, 155]) {
+      const out: BossOverlaySprite[] = [];
+      getBossVisualSpec(bossId)!.overlay!({
+        tick: 500 + age, time: 500.25 + age, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0,
+        wreckAge: age, x: 135, y: 100, partAlive: () => false,
+      }, out);
+      const fires = out.filter((o) => /_(big)?fire_/.test(o.id) && o.alpha > 0);
+      if (age === 155) expect(fires).toHaveLength(0);
+      else {
+        expect(fires.length).toBeGreaterThan(0);
+        expect(fires.every((o) => o.alpha === (age === 140 ? 0.5 : 1))).toBe(true);
+      }
+    }
+  },
+);
 
 const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
   'classic_s1',

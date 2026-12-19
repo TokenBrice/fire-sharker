@@ -1,3 +1,4 @@
+import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -96,15 +97,6 @@ function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha =
   target.push(o);
 }
 
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
 function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
@@ -116,10 +108,11 @@ function puffs(prefix: string, frames: number, x: number, y: number, time: numbe
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over'): void {
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+  if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c3_glow_amber', x, y - 4, layer, (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c3_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
+  emit('v8b_c3_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(`v8b_c3_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
 function lamp(id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
@@ -182,7 +175,7 @@ export function v8C3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     }
   }
   // progressive damage: fires stay lit at every spot of the current tier and below, steam / soot above them
-  for (let i = 0; i < V8_C3_DAMAGE_SPOTS.length; i++) {
+  for (let i = 0; age < 82 && i < V8_C3_DAMAGE_SPOTS.length; i++) {
     const [x, y, r, k] = V8_C3_DAMAGE_SPOTS[i]!;
     if (k > tier) continue;
     // tier-1 hits smoulder, tier-2 holes pour soot, tier-3 hits are open fires (a few big flames, not a rash of them)
@@ -236,14 +229,14 @@ export function v8C3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Defeat: fires all over the burning hull, a tall black column from the funnel, splashes from secondary blasts;
   //    once the hulk shows (age >= 82) the bow section keeps burning while the stern goes under.
   if (dead) {
-    const fade = age < 82 ? 1 : Math.max(0, 1 - (age - 82) / 70);
+    const fade = age < 82 ? 1 : computeSplitHulkAlpha(age);
     if (fade > 0) {
       const spots: readonly (readonly [number, number])[] = age < 82
         ? [[-30, -40], [28, -12], [0, 4], [-20, 30], [24, 60], [-8, 92], [40, -60], [-44, 60]]
         : [[-12, -6], [10, -4], [-34, -46], [26, -60], [-4, -86]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0, 'top');
+        fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
         if (i % 2 === 0) puffs('v8b_c3_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);

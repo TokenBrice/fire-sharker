@@ -14,6 +14,7 @@
 // `installCoreS3V8Art(spec)` turns the art fields of the legacy S3 spec into getters that return the legacy data with
 // this v0.8 rig's data directly. New fields are non-enumerable.
 
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -87,50 +88,7 @@ function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisual
 
 // ── Overlay (render-only; pure stateless function of the frame's boss state; zero module-level mutable state) ──────
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-interface SpriteOpts {
-  readonly alpha?: number;
-  readonly additive?: boolean;
-  readonly tint?: number;
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  id: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  opts?: SpriteOpts,
-): void {
-  const o: BossOverlaySprite = {
-    id: sid(P + id),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(opts?.alpha ?? 1),
-    additive: opts?.additive ?? false,
-    tint: opts?.tint ?? 0xffffff,
-  };
-  if (opts?.rotation !== undefined) o.rotation = opts.rotation;
-  if (opts?.scaleX !== undefined) o.scaleX = opts.scaleX;
-  if (opts?.scaleY !== undefined) o.scaleY = opts.scaleY;
-  if (opts?.flashPartId !== undefined) o.flashPartId = opts.flashPartId;
-  out.push(o);
-}
-
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
+const pushSprite = spriteWriter(P);
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks; `vy` px/tick (negative = up), `vx` drift. */
 function puffs(

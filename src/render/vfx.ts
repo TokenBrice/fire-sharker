@@ -14,12 +14,12 @@
 import { PLANE_HULLS, muzzleNoseDyPx } from '@content/planeHulls';
 import type { WeaponId } from '@content/types';
 import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
-import { FX_SCALE, INPUT_BIT, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX } from '@sim/constants';
+import { FX_SCALE, INPUT_BIT, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
 import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PilotStatus, PlayerState, WorldState } from '@sim/state/world';
-import { ArcadeBannerSystem } from './arcadeBanners';
+import { ArcadeBannerSystem, BOSS_WARNING_TICKS } from './arcadeBanners';
 import { locateArmorBreak } from './combatReadability';
 import { OVERHAUL_BITS, isCompactDroneShot, isOrbiter, isPlantedAnchor, isSupernovaCrownShot } from './overhaulVisuals';
 import { getBombFlashMaxAlpha, getShakeMultiplier, type ScreenShakeMode } from './filters';
@@ -103,6 +103,8 @@ import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane muzzle / n
 import {
   V8_BEAM_HIT_FRAMES,
   V8_SEEKER_HIT_FRAMES,
+  WASP_MUZZLE_DY,
+  waspLaunchLift,
   coalesceV8SeekerSamples, // p1
   isV8DirectionalSprite,
   v8BeamArcId,
@@ -375,6 +377,7 @@ export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 /** Minimal per-pilot render hint (weapon Focus, falling back to physical FOCUS) — Overhauls read from `shot.upgradeMask`. */
 export type PilotRenderHint = {
   readonly prevInputMask?: number;
+  readonly echoTicks?: number;
   /** Weapon Focus this tick (includes Flywheel coast); preferred over `prevInputMask` when present. */
   readonly focused?: boolean;
   // p1 / w11-f2: optional pilot coordinates for flamer ±80 px outer-arc attenuation & >= 8 px nose clearance
@@ -719,7 +722,7 @@ export function samplePlayerShots(
         ? ((v8PlaneRig(s.weaponId)?.nozzleDy ?? muzzleNoseDyPx(s.weaponId)) + V8_FLAMER_NOSE_CLEAR_EXTRA_PX)
         : (planeV8 ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId);
     const flamerClipAnchorY =
-      planeV8 && s.weaponId === 'wpn_flamer' && livePilotY !== null
+      planeV8 && s.weaponId === 'wpn_flamer' && livePilotY !== null && (phNose?.echoTicks ?? 0) <= 0
         ? Math.min(Math.floor(s.originY / FX_SCALE), Math.floor(livePilotY))
         : Math.floor(s.originY / FX_SCALE);
     const maxBottom =
@@ -770,6 +773,11 @@ export function samplePlayerShots(
     // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
     // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
     const v8Hull = planeV8 && v8PlaneRig(s.weaponId) !== undefined; // p2 / h1
+    if (v8Hull && isSeeker && !isShrapnel && s.ageTicks < 12 && s.vy < 0) {
+      const lift = waspLaunchLift(Math.hypot(xFx - s.originX, yFx - s.originY) / FX_SCALE);
+      sampleY -= lift;
+      sampleX += (s.vx / Math.hypot(s.vx, s.vy)) * lift * 0.35;
+    }
     if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 3) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
@@ -898,7 +906,7 @@ const v8StitchY = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
  */
 export function appendV8FlamerRibbonStitches(
   slots: readonly Readonly<PlayerShotSlot>[],
-  players: readonly Readonly<Pick<PlayerState, 'active' | 'status' | 'x' | 'y' | 'prevX' | 'prevY' | 'prevInputMask'>>[],
+  players: readonly Readonly<Pick<PlayerState, 'active' | 'status' | 'x' | 'y' | 'prevX' | 'prevY' | 'prevInputMask'> & Partial<Pick<PlayerState, 'echoTicks' | 'echoX' | 'echoY'>>>[],
   alpha: number,
   out: PlayerShotRenderSample[],
 ): PlayerShotRenderSample[] {
@@ -954,8 +962,9 @@ export function appendV8FlamerRibbonStitches(
     const isFlank = firstSlot.shotClass !== 1;
     const p = players[pilotIdx];
     const hasShip = Boolean(p && p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb'));
-    const shipX = hasShip ? (p!.prevX + (p!.x - p!.prevX) * a) / FX_SCALE : v8StitchX[base]!;
-    const shipY = hasShip ? (p!.prevY + (p!.y - p!.prevY) * a) / FX_SCALE : v8StitchY[base]!;
+    const echo = (p?.echoTicks ?? 0) > 0;
+    const shipX = echo ? (p?.echoX ?? firstSlot.originX) / FX_SCALE : hasShip ? (p!.prevX + (p!.x - p!.prevX) * a) / FX_SCALE : v8StitchX[base]!;
+    const shipY = echo ? (p?.echoY ?? firstSlot.originY) / FX_SCALE : hasShip ? (p!.prevY + (p!.y - p!.prevY) * a) / FX_SCALE : v8StitchY[base]!;
     const offX =
       firstSlot.shotClass === 1
         ? firstSlot.weaponLevel <= 1
@@ -1157,7 +1166,7 @@ export function appendMuzzleSamples(
         ? noseDyBase + 11 // bottom sits at shipY - 24 (>= 8 px above the -16 px nose in every bank frame)
         : muzzleRig && m.kind === 'flame'
           ? noseDyBase + 2
-          : noseDyBase;
+          : muzzleRig && m.kind === 'seeker' ? WASP_MUZZLE_DY : noseDyBase;
     const mScale = m.kind === 'spread' || m.kind === 'flame' || m.kind === 'flamer' ? 1 : pipSwell;
     writeSample(
       out,
@@ -2424,6 +2433,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.lastObservedTick = -1;
     this.hitBurstUids.clear();
     this.flamerBurnLastTick.clear();
+    this.x2ScorchTick.fill(-9999);
     this.tickHitTier = 0;
     this.vfxTick = 0;
     this.lastScrollPx = 0;
@@ -2460,6 +2470,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       for (const s of p) s.active = false;
     }
     this.flamerBurnLastTick.clear();
+    this.x2ScorchTick.fill(-9999);
     this.living.clearSectorAftermath();
     this.banners.clearSector();
     this.victoryDance.reset();
@@ -3033,8 +3044,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.spawnSparks(x, y, 6, 2.1, 11, false, hue, hot);
         break;
       // N2 ANCHOR plants (Napalm Slag pools, Solar Flare anchors, Tesla Pylons, Breach Beacons)
-      case 'slag_anchor':
-      case 'solar_flare':
+      case 'tesla_node':
       case 'tesla_pylon':
       case 'breach_beacon':
         this.spawnPowerRing('power_step', x, y, 18, 12, hue);
@@ -3044,6 +3054,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       case 'ordnance_cut':
         this.spawnSparks(x, y, 4, 1.8, 9, false, RUNTIME_COLORS.aegisCobaltHi.color, RUNTIME_COLORS.sparkHot.color);
         break;
+      case 'prism_refract':
       case 'rail_slug':
       case 'shock_wake':
       case 'harmonic_pulse':
@@ -3168,8 +3179,10 @@ export class VfxSystem implements LivingWorldVfxSink {
         const dirX = speed > 1 ? s.vx / speed : 0;
         const dirY = speed > 1 ? s.vy / speed : -1;
         const tailOffset = isCruise ? 6 : 4;
-        const sx = s.x / FX_SCALE - dirX * tailOffset;
-        const sy = s.y / FX_SCALE - dirY * tailOffset;
+        const lift = !s.isShrapnel && !s.genDepth && s.ageTicks < 12 && s.vy < 0
+          ? waspLaunchLift(Math.hypot(s.x - s.originX, s.y - s.originY) / FX_SCALE) : 0;
+        const sx = s.x / FX_SCALE + dirX * (lift * 0.35 - tailOffset);
+        const sy = s.y / FX_SCALE - lift - dirY * tailOffset;
         const lime = isCruise || ((this.vfxTick + s.uid) & 3) === 0;
         this.spawnSeekerTrail(
           sx,
@@ -3184,7 +3197,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
   }
 
-  spawnRing(kind: 'shatter' | 'bomb', x: number, y: number): void {
+  spawnRing(kind: 'shatter' | 'bomb', x: number, y: number, radiusPx?: number): void {
     const r = claimSlot(this.rings);
     r.active = true;
     r.kind = kind;
@@ -3193,7 +3206,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     r.ageTicks = 0;
     r.maxTicks = kind === 'shatter' ? SHATTER_RING_TICKS : BOMB_RING_TICKS;
     r.startRadius = 0;
-    r.maxRadius = kind === 'shatter' ? SHATTER_RING_RADIUS_PX : BOMB_RING_RADIUS_PX;
+    r.maxRadius = radiusPx ?? (kind === 'shatter' ? SHATTER_RING_RADIUS_PX : BOMB_RING_RADIUS_PX);
     r.delayTicks = 0;
     r.color = kind === 'shatter' ? RUNTIME_COLORS.shatterRing.color : RUNTIME_COLORS.bombRing.color;
     r.pilot = -1;
@@ -3563,10 +3576,14 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.living.handleBossWindCue(e);
         break;
       case 'boss_warning':
-        this.spawnCallout('BOSS WARNING', RUNTIME_COLORS.calloutWarning.color, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 20, true);
+        // Live entry timing is owned solely by ArcadeBannerSystem. Bound the event-only fallback too.
+        if (!world?.boss.active) {
+          this.spawnCallout('BOSS WARNING', RUNTIME_COLORS.calloutWarning.color, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 20, true, BOSS_WARNING_TICKS);
+        }
         break;
       case 'shield_shatter':
-        this.spawnRing('shatter', x, y);
+        this.spawnRing('shatter', x, y, ((world?.players[e.pilot]?.combatStats.systemFlags ?? 0) & SYS_FLAG.REACTIVE_ARMOR)
+          ? SYSTEM_MODULE_PARAMS.reactiveArmorRadiusFx / FX_SCALE : SHATTER_RING_RADIUS_PX);
         this.spawnSparks(x, y, 10, 2.4, 14, true);
         this.addShake(0.22);
         break;
@@ -3576,16 +3593,16 @@ export class VfxSystem implements LivingWorldVfxSink {
       case 'extend_awarded':
         this.spawnCallout('EXTEND!', RUNTIME_COLORS.calloutExtend.color, x || PLAYFIELD_W / 2, (y || PLAYFIELD_H / 2) - 20);
         break;
-      case 'bomb_detonated':
-      case 'deathbomb_save': {
+      // A deathbomb also emits bomb_detonated with the actual charge type and position.
+      case 'bomb_detonated': {
         // Legacy v0.7 bomb kinds (`score_emp` / `napalm_barrage`) retired in Refit v2; the sim emits `standard`, `split`
         // (a half-charge) or `carpet` (a Carpet Run, whose blasts arrive as `aoe_pulse` `carpet_blast`).
         const isEmp = e.kind === 'score_emp';
         const isNapalmBarrage = e.kind === 'napalm_barrage';
         if (isEmp) {
           this.spawnEmpRing(x, y);
-        } else {
-          this.spawnRing('bomb', x, y);
+        } else if (e.kind !== 'carpet') {
+          this.spawnRing('bomb', x, y, e.kind === 'split' ? SYSTEM_MODULE_PARAMS.splitBlastRadiusFx / FX_SCALE : BOMB_RING_RADIUS_PX);
         }
         if (isNapalmBarrage) {
           const offsets: readonly (readonly [number, number])[] = [
@@ -3660,7 +3677,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         }
         break;
       case 'aoe_pulse': {
-        const radiusPx = e.value > 0 ? e.value : 24;
+        const radiusPx = e.kind === 'carpet_blast' ? SYSTEM_MODULE_PARAMS.carpetRadiusFx / FX_SCALE : e.value > 0 ? e.value : 24;
         let ringColor: number = RUNTIME_COLORS.flamerRing.color;
         let sparkColor: number = RUNTIME_COLORS.sparkFlamer.color;
         let sparkHot: number = RUNTIME_COLORS.sparkFlamerHot.color;
@@ -3681,7 +3698,7 @@ export class VfxSystem implements LivingWorldVfxSink {
           sparkHot = RUNTIME_COLORS.spark.color;
           sparkCount = 4;
         } else if (e.kind === 'carpet_blast') {
-          // Carpet Run blast: one bomb-ring pop per step of the run (the run's first blast also rings the bomb).
+          // Carpet Run blast: one ring per step, including the first blast.
           ringColor = RUNTIME_COLORS.bombRing.color;
           sparkColor = RUNTIME_COLORS.bombRingWarm.color;
           sparkHot = RUNTIME_COLORS.sparkHot.color;
@@ -4053,6 +4070,8 @@ const OVERHAUL_PROC_WEAPON: Readonly<Record<string, string>> = {
   harmonic_pulse: 'wpn_beam',
   shock_wake: 'wpn_beam',
   tesla_pylon: 'wpn_beam',
+  tesla_node: 'wpn_beam',
+  prism_refract: 'wpn_beam',
   prism_nova: 'wpn_beam',
   crown_nova: 'wpn_flamer',
   supernova_split: 'wpn_flamer',

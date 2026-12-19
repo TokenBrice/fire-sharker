@@ -15,6 +15,7 @@
 // blinkers, headlights on entry, alarm beacons once the armour is broken), smoke / soot / fires by damage tier,
 // burning barbettes, and the defeat sequence (fires, sparks, debris, scorch under the hulk).
 
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -31,7 +32,6 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids (assets/sprites/core-s1-boss) are outside the legacy `SpriteId` union. */
-const sid = (id: string): SpriteId => id as SpriteId;
 
 // ── Rig geometry (mirrors tools/spritegen/units/bossS1/*.ts; tests pin them) ────────────────────────────────────────
 
@@ -93,50 +93,7 @@ function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisual
 
 // ── Overlay (pure stateless function of the frame's boss state; zero module-level mutable state) ──────────────────
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-interface SpriteOpts {
-  readonly alpha?: number;
-  readonly additive?: boolean;
-  readonly tint?: number;
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  id: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  opts?: SpriteOpts,
-): void {
-  const o: BossOverlaySprite = {
-    id: sid(id),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(opts?.alpha ?? 1),
-    additive: opts?.additive ?? false,
-    tint: opts?.tint ?? 0xffffff,
-  };
-  if (opts?.rotation !== undefined) o.rotation = opts.rotation;
-  if (opts?.scaleX !== undefined) o.scaleX = opts.scaleX;
-  if (opts?.scaleY !== undefined) o.scaleY = opts.scaleY;
-  if (opts?.flashPartId !== undefined) o.flashPartId = opts.flashPartId;
-  out.push(o);
-}
-
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
+const pushSprite = spriteWriter('');
 
 /** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising (-y) and drifting right. */
 function puffs(

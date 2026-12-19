@@ -347,9 +347,12 @@ export function drawBeamOverhauls(frame: OverhaulRenderFrame): void {
     if (!pilotFlies(p, 'wpn_beam') || p.upgradeMask === 0) continue;
     const px = lerpPx(p.prevX, p.x, frame.alpha);
     const py = lerpPx(p.prevY, p.y, frame.alpha);
+    // The rail fires from the Echo. Tesla links still originate on the physical plane.
+    const fireX = p.echoTicks > 0 ? p.echoX / FX : px;
+    const fireY = p.echoTicks > 0 ? p.echoY / FX : py;
     const rail = rankOf(p.upgradeMask, 0);
-    if (rail >= 1 && p.focused) drawRail(frame, p, rail, px, py);
-    if (rail >= 3) drawCharge(frame, p, px, py);
+    if (rail >= 1 && p.focused) drawRail(frame, p, rail, fireX, fireY);
+    if (rail >= 3) drawCharge(frame, p, fireX, fireY);
     const bank = rankOf(p.upgradeMask, 1) >= 3;
     if (bank) mirrors = true;
     if (bank || rail >= 3) drawContacts(frame, p, bank);

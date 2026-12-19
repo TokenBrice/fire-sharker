@@ -19,9 +19,11 @@ import {
   SECTOR_CLEAR_GRACE_TICKS,
 } from '@sim/constants';
 import type { SimEvent, SimEventSize } from '@sim/state/events';
+import type { EnemySlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { BIOME_THEMES, biomeForSector } from './biomes';
 import { BOSS_S1_CHAIN_BLAST_POINTS, getBossVisualSpec, type BossVisualSpec } from './bossVisuals';
+import { computeBossScarTier, computeSplitHulkAlpha } from './bossVisualsCore/overlay';
 import { FX, PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from './palette';
 import { bankSideScale, type BankIdx } from './sprites/bakery/weaponPlanes';
 import { v8JetAttachments } from './sprites/v8PlaneRigs';
@@ -69,6 +71,7 @@ export type ShutterPose = 'closed' | 'half' | 'open';
 export type PilotBankIndex = -2 | -1 | 0 | 1 | 2;
 
 export type BossScarTier = 0 | 1 | 2 | 3;
+export { computeBossScarTier, computeSplitHulkAlpha, SPLIT_HULK_FADE_START_AGE, SPLIT_HULK_FADE_END_AGE } from './bossVisualsCore/overlay';
 
 export type BossWreckPhase = 'inactive' | 'seizure' | 'chain_detonation' | 'implosion' | 'split_hulk';
 
@@ -404,8 +407,7 @@ export const BOSS_LUNGE_WARNING_TICKS = 66;
 export const BOSS_IMPLOSION_FLASH_CAP = 0.45;
 export const BOSS_IMPLOSION_RING_INNER_R = 72;
 export const BOSS_IMPLOSION_RING_OUTER_R = 110;
-export const SPLIT_HULK_FADE_START_AGE = 125;
-export const SPLIT_HULK_FADE_END_AGE = 155;
+
 export const TRAIN_TRACK_X = 220;
 export const TRAIN_CARS = 4;
 const TRAIN_CAR_SPACING_PX = 28;
@@ -545,30 +547,6 @@ export function shutterBunkerPose(
   return 'closed';
 }
 
-/** Compute structural hull scar tier `0..3` from live boss core HP ratio. */
-export function computeBossScarTier(coreHpSub: number, coreMaxHpSub: number): BossScarTier {
-  if (coreMaxHpSub <= 0) return 0;
-  const ratio = coreHpSub / coreMaxHpSub;
-  if (ratio < 0.25) return 3;
-  if (ratio < 0.45) return 2;
-  if (ratio < 0.7) return 1;
-  return 0;
-}
-
-/**
- * Compute smooth split-hulk alpha across the 180-tick Victory Dance grace window:
- *  - `age < 82`: `0` (pre-split phases)
- *  - `82 <= age <= 125`: `1` (full visibility during early drift & formation align)
- *  - `125 < age < 155`: smooth linear fade `1 → 0` so the plane fly-off (`140..175`) reads crystal-clear
- *  - `age >= 155`: `0`
- */
-export function computeSplitHulkAlpha(ageTicks: number): number {
-  if (ageTicks < 82) return 0;
-  if (ageTicks <= SPLIT_HULK_FADE_START_AGE) return 1;
-  if (ageTicks >= SPLIT_HULK_FADE_END_AGE) return 0;
-  return (SPLIT_HULK_FADE_END_AGE - ageTicks) / (SPLIT_HULK_FADE_END_AGE - SPLIT_HULK_FADE_START_AGE);
-}
-
 const BANK_T1 = 0.22;
 const BANK_T2 = 0.62;
 
@@ -643,6 +621,7 @@ export function wingtipContrails(
 
 /** Optional `BiomeTerrainField` / `Sector1TerrainField` extensions consumed cleanly. */
 interface TerrainFieldExt extends TerrainSurfaceSampler {
+  queryBridgesInWorldYRange?(min: number, max: number, out: TerrainBridgeAnchor[]): number;
   readonly hasDecorativeTrain?: boolean;
   setDestroyedBridges?(ids: ReadonlySet<number> | null): void;
   getRailStartWorldY?(): number | null;
@@ -828,9 +807,8 @@ export class LivingWorldSystem {
   private readonly bulletGroupPool: BulletGroupScratch[];
   private readonly bulletGroupByUid = new Map<number, BulletGroupScratch>();
   private readonly canopyScratch: TerrainCanopyStamp[] = [];
-  private readonly aliveBossPartUidScratch = new Map<string, number>();
+  private readonly liveBossParts = new Map<string, Readonly<EnemySlot>>();
   private readonly prevShutteredPartIds = new Set<string>();
-  private readonly aliveBossPartShutteredScratch = new Set<string>();
 
   private lastObservedTick = -1;
   private lastScrollPx = 0;
@@ -959,6 +937,7 @@ export class LivingWorldSystem {
     clearContrailRibbon(this.contrails[1][0]);
     clearContrailRibbon(this.contrails[1][1]);
 
+    this.liveBossParts.clear();
     this.boss.bossId = null;
     this.boss.layer = 'ground';
     this.boss.armorBroken = false;
@@ -1415,6 +1394,8 @@ export class LivingWorldSystem {
 
   // ── Bridges & Water Geysers ────────────────────────────────────────────────
 
+  private readonly visibleBridges: TerrainBridgeAnchor[] = [];
+
   private tryCollapseBridgeNear(
     x: number,
     y: number,
@@ -1424,11 +1405,23 @@ export class LivingWorldSystem {
     const bridge = this.sampler.findBridgeNear(x, y, scrollPx, BRIDGE_COLLAPSE_PAD_PX);
     if (!bridge || this.destroyedBridgeIds.has(bridge.id)) return null;
 
+    // The analytic field also reports trusses suppressed by the authored tile span.
+    // Only collapse bridges the terrain actually draws, once their centre is on screen.
+    const field = this.sampler as TerrainFieldExt;
+    const screenY = scrollPx + PLAYFIELD_H - bridge.worldY;
+    if (bridge.kind === 'ice_truss') {
+      if (screenY < 0 || screenY > PLAYFIELD_H) return null;
+      if (field.queryBridgesInWorldYRange) {
+        const count = field.queryBridgesInWorldYRange(bridge.worldY, bridge.worldY, this.visibleBridges);
+        let i = 0;
+        while (i < count && this.visibleBridges[i]!.id !== bridge.id) i++;
+        if (i === count) return null;
+      }
+    }
     this.destroyedBridgeIds.add(bridge.id);
     this.destroyedBridgeWorldY.set(bridge.id, bridge.worldY);
     this.syncDestroyedBridges();
 
-    const screenY = scrollPx + PLAYFIELD_H - bridge.worldY;
     const bx = bridge.centerX;
 
     // 4 spinning structural steel girders flying outward.
@@ -1779,18 +1772,14 @@ export class LivingWorldSystem {
 
       // Scan live boss part slots `0..BOSS_RESERVED_SLOTS-1` once (zero heap allocations).
       let jetCoreHidden = false;
-      this.aliveBossPartUidScratch.clear();
-      this.aliveBossPartShutteredScratch.clear();
+      this.liveBossParts.clear();
       const limit = Math.min(BOSS_RESERVED_SLOTS, world.pools.enemies.length);
       for (let i = 0; i < limit; i++) {
         const slot = world.pools.enemies[i]!;
         if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
-        this.aliveBossPartUidScratch.set(slot.bossPartId, slot.uid);
+        this.liveBossParts.set(slot.bossPartId, slot);
         if (spec?.jetOverdrive && slot.bossPartId === spec.cores[0]?.corePartId) {
           jetCoreHidden = slot.bossPresence === 1 || slot.bossPresence === 3;
-        }
-        if (!slot.shutterOpen) {
-          this.aliveBossPartShutteredScratch.add(slot.bossPartId);
         }
       }
 
@@ -1814,7 +1803,7 @@ export class LivingWorldSystem {
       if (spec) {
         for (let k = 0; k < spec.parts.length; k++) {
           const partSpec = spec.parts[k]!;
-          const isAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
+          const isAlive = this.liveBossParts.has(partSpec.partId);
           const isDormant = !isAlive && partActivationPhase(partSpec.partId, partSpec.activeFromPhase) > b.phaseIndex;
           if (isAlive) {
             aliveCount++;
@@ -1840,7 +1829,7 @@ export class LivingWorldSystem {
         for (let c = 0; c < this.boss.cores.length; c++) {
           const coreState = this.boss.cores[c]!;
           const coreSpec = spec.cores[c]!;
-          const liveUid = this.aliveBossPartUidScratch.get(coreSpec.corePartId);
+          const liveUid = this.liveBossParts.get(coreSpec.corePartId)?.uid;
           if (liveUid !== undefined) {
             coreState.alive = true;
             coreState.uid = liveUid;
@@ -1864,7 +1853,7 @@ export class LivingWorldSystem {
               otherGroupParts++;
               continue;
             }
-            const partAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
+            const partAlive = this.liveBossParts.has(partSpec.partId);
             if (!partAlive && partActivationPhase(partSpec.partId, partSpec.activeFromPhase) > b.phaseIndex) {
               dormantGroupParts++;
               continue;
@@ -1872,12 +1861,11 @@ export class LivingWorldSystem {
             groupParts++;
             if (partAlive) aliveGroupParts++;
           }
-          const coreBroken =
-            dormantGroupParts > 0
-              ? false
-              : otherGroupParts > 0 && groupParts > 0
-                ? aliveGroupParts === 0
-                : globalArmorBroken || (b.totalHardpoints === 0 && groupParts > 0 && aliveGroupParts === 0);
+          // Spawned cores are guarded only by their currently spawned group (sim tick-start rules).
+          // A dormant core such as Otakebi still waits for its staged guards.
+          const waitingForGuards = liveUid === undefined && dormantGroupParts > 0;
+          const useGroup = groupParts > 0 && (liveUid !== undefined || otherGroupParts > 0 || b.totalHardpoints === 0);
+          const coreBroken = !waitingForGuards && (useGroup ? aliveGroupParts === 0 : globalArmorBroken);
 
           const wasBroken = coreState.armorBroken;
           coreState.armorBroken = coreBroken;
@@ -1935,8 +1923,8 @@ export class LivingWorldSystem {
         const shutterCue = spec.turretShutterCue;
         for (let k = 0; k < spec.parts.length; k++) {
           const pSpec = spec.parts[k]!;
-          const isShuttered =
-            this.aliveBossPartUidScratch.has(pSpec.partId) && this.aliveBossPartShutteredScratch.has(pSpec.partId);
+          const slot = this.liveBossParts.get(pSpec.partId);
+          const isShuttered = slot?.shutterOpen === false;
           if (isShuttered) {
             this.boss.shutteredPartIds.add(pSpec.partId);
           }
@@ -1946,13 +1934,13 @@ export class LivingWorldSystem {
             !isFirstAttach &&
             tickAdvanced &&
             world.hitStopTicks === 0 &&
-            this.aliveBossPartUidScratch.has(pSpec.partId)
+            slot
           ) {
             const wasShuttered = this.prevShutteredPartIds.has(pSpec.partId);
             if (isShuttered !== wasShuttered) {
               const sideSign = pSpec.offsetX < 0 ? -1 : 1;
-              const sx = bxPx + pSpec.offsetX;
-              const sy = byPx + pSpec.offsetY;
+              const sx = slot.x / FX_SCALE;
+              const sy = slot.y / FX_SCALE;
               this.sink.spawnSteamArc(
                 'steam_jet',
                 sx,
@@ -2011,36 +1999,32 @@ export class LivingWorldSystem {
         if (cryoAura && tickAdvanced && world.hitStopTicks === 0 && world.tick % 6 === 0) {
           for (let eIdx = 0; eIdx < cryoAura.emitterPartIds.length; eIdx++) {
             const emitterPartId = cryoAura.emitterPartIds[eIdx]!;
-            if (!this.aliveBossPartUidScratch.has(emitterPartId)) continue;
-            for (let pIdx = 0; pIdx < spec.parts.length; pIdx++) {
-              const pSpec = spec.parts[pIdx]!;
-              if (pSpec.partId !== emitterPartId) continue;
-              const px = bxPx + pSpec.offsetX;
-              const py = byPx + pSpec.offsetY;
-              const sideSign = pSpec.offsetX < 0 ? -1 : 1;
-              this.sink.spawnSmokePuff(
-                px + this.srand() * 3,
-                py + this.srand() * 2,
-                sideSign * 0.35 + this.srand() * 0.15,
-                -0.45 - this.sink.rand() * 0.2,
-                6,
-                0.22,
-                cryoAura.mistColor,
-                18,
-                null,
-              );
-              this.sink.spawnSparks(
-                px,
-                py,
-                1,
-                0.7,
-                14,
-                false,
-                cryoAura.mistColor,
-                cryoAura.windStreakColor,
-              );
-              break;
-            }
+            const emitter = this.liveBossParts.get(emitterPartId);
+            if (!emitter) continue;
+            const px = emitter.x / FX_SCALE;
+            const py = emitter.y / FX_SCALE;
+            const sideSign = emitter.x < b.x ? -1 : 1;
+            this.sink.spawnSmokePuff(
+              px + this.srand() * 3,
+              py + this.srand() * 2,
+              sideSign * 0.35 + this.srand() * 0.15,
+              -0.45 - this.sink.rand() * 0.2,
+              6,
+              0.22,
+              cryoAura.mistColor,
+              18,
+              null,
+            );
+            this.sink.spawnSparks(
+              px,
+              py,
+              1,
+              0.7,
+              14,
+              false,
+              cryoAura.mistColor,
+              cryoAura.windStreakColor,
+            );
           }
         }
 

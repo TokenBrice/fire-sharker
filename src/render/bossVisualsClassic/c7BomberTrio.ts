@@ -1,3 +1,4 @@
+import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
 import type {
   BossCoreVisualSpec,
   BossOverlayLayer,
@@ -67,7 +68,6 @@ const BANK_IN = 0.2;
 const BANK_OUT = 0.11;
 /** Split-hulk fade (renderer: 125..155) and the defeat sequence age when wingmen still flying go down. */
 const HULK_AGE = 82;
-const FADE_START = 125;
 const FADE_END = 155;
 const WING_DIE_AGE = 18;
 /** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
@@ -138,15 +138,6 @@ function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha =
   target.push(o);
 }
 
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-
 /** Smoke trail streaming aft (up-screen) from (x, y): `n` puffs over `life` ticks, growing through 6 frames. */
 function trail(prefix: string, x: number, y: number, time: number, n: number, life: number, seed: number, layer: BossOverlayLayer, alpha: number, speed: number): void {
   for (let i = 0; i < n; i++) {
@@ -160,10 +151,11 @@ function trail(prefix: string, x: number, y: number, time: number, n: number, li
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer): void {
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
+  if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c7_glow_amber', x, y - 3, layer, (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c7_${big ? 'bigfire' : 'fire'}_${k}`, x, y + (big ? 4 : 3), layer);
+  emit('v8b_c7_glow_amber', x, y - 3, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(`v8b_c7_${big ? 'bigfire' : 'fire'}_${k}`, x, y + (big ? 4 : 3), layer, alpha);
 }
 
 function lamp(kind: 'red' | 'white' | 'green', x: number, y: number, on: boolean, layer: BossOverlayLayer, glow = 1): void {
@@ -256,7 +248,7 @@ function fallSequence(s: Ship, x0: number, y0: number, a: number, side: -1 | 1, 
       emit(`v8b_c7_${j < 3 ? 'bigsoot' : 'soot'}_${Math.min(5, j - 1)}`, Math.round(px - 2 * side), Math.round(py - 6 - j * 2), 'under', alphaK * 0.85 * (1 - j / 8));
     }
     emit(`v8b_c7_${s}_fall_s${si}_a${ang}`, x, y, 'under', alphaK);
-    fire(Math.round(x - 3 * side * k), Math.round(y - 2), a, seed, si === 0, 'under');
+    fire(Math.round(x - 3 * side * k), Math.round(y - 2), a, seed, si === 0, 'under', alphaK);
     // the snapped outer wing tumbles off the other way and is gone by two thirds of the fall
     if (a < 72) {
       const ps = 'l';
@@ -276,7 +268,7 @@ function fallSequence(s: Ship, x0: number, y0: number, a: number, side: -1 | 1, 
         const r = 4 + a * (1.2 + h01(seed + i * 3));
         emit(`v8b_c7_shard_${i % 3}_${(Math.floor(a / 2) + i) & 3}`, Math.round(x0 + Math.cos(ang2) * r), Math.round(y0 + Math.sin(ang2) * r), 'top', alphaK);
       }
-      if (a < 6) emit(`v8b_c7_spark_${a % 3}`, x0, y0, 'top', alphaK);
+      if (a < 6) emit(`v8b_c7_spark_${Math.floor(a) % 3}`, x0, y0, 'top', alphaK);
     }
   } else {
     // impact on the city far below: a fireball and a rising smoke column
@@ -295,6 +287,7 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
   const age = dead ? s.wreckAge : 0;
+  const fade = age < HULK_AGE ? 1 : computeSplitHulkAlpha(age);
   const entering = !dead && s.entryTicksLeft > 0;
   if (t < lastTime - 2 || (!dead && s.entryTicksLeft >= ENTRY_TICKS - 1)) resetMemos();
   lastTime = t;
@@ -314,12 +307,12 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       shipLife(key, m.dx, m.dy, m.bank, m.tier, t, tick, 'top', entering, key === 'wl' ? 3 : 5);
     } else if (!dead && !s.partAlive(partId)) {
       if (m.alive && m.seenTick >= 0) { m.alive = false; m.deathTime = t; m.deathX = m.dx; m.deathY = m.dy; }
-      if (!m.alive && m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY, t - m.deathTime, side, key === 'wl' ? 17 : 29, 1);
+      if (!m.alive && m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
     } else if (dead) {
       // the defeat sequence: a wingman still flying goes down at age 18 from its station; one already down finishes
       const drift = age > HULK_AGE ? (age - HULK_AGE) * 0.65 : 0;
-      if (m.alive) fallSequence(key, side * 76, -22 - drift, age - WING_DIE_AGE, side, key === 'wl' ? 17 : 29, 1);
-      else if (m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY - drift, t - m.deathTime, side, key === 'wl' ? 17 : 29, 1);
+      if (m.alive) fallSequence(key, side * 76, -22 - drift, age - WING_DIE_AGE, side, key === 'wl' ? 17 : 29, fade);
+      else if (m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY - drift, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
       if (m.alive && age < WING_DIE_AGE) emit(frameId(key, 3, 0), side * 76 + V8_C7_AIR_SHADOW[0], -22 + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
     }
   }
@@ -341,11 +334,13 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     }
     shipLife('lead', 0, 0, leadBank, tier, t, tick, 'over', entering, 0);
     // the bomb bay glows through its door seams while it is still sealed
-    if (s.partAlive(TURRET_L) || s.partAlive(TURRET_R)) emit('v8b_c7_glow_core', 0, 6, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+    if (s.partAlive(WING_L) || s.partAlive(WING_R) || s.partAlive(TURRET_L) || s.partAlive(TURRET_R)) {
+      const core = s.partInfo?.(V8_CORES[0]!.corePartId);
+      emit('v8b_c7_glow_core', core?.dx ?? 0, core?.dy ?? 6, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+    }
   } else {
     // ── Defeat: the lead burns in place under the chain blasts, then breaks in three (age 82): the fuselage spirals
     //    down, the outer wings tumble away left and right, shadows converging on the city as they fall.
-    const fade = age < FADE_START ? 1 : Math.max(0, 1 - (age - FADE_START) / (FADE_END - FADE_START));
     if (age < HULK_AGE) {
       const id = frameId('lead', 3, 0);
       emit(id, V8_C7_AIR_SHADOW[0], V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
@@ -364,8 +359,8 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const sh = 1 - u;
       emit(`v8b_c7_lead_fall_s${si}_a${ang}`, V8_C7_AIR_SHADOW[0] * sh, V8_C7_AIR_SHADOW[1] * sh, 'shadow', fade * 0.9);
       emit(`v8b_c7_lead_fall_s${si}_a${ang}`, 0, 0, 'over', fade);
-      fire(-3, -6, t, 120, true, 'top');
-      fire(5, 14, t, 121, si < 2, 'top');
+      fire(-3, -6, t, 120, true, 'top', fade);
+      fire(5, 14, t, 121, si < 2, 'top', fade);
       trail('v8b_c7_bigsoot', 0, -10, t, 5, 40, 122, 'top', 0.9 * fade, 1.2);
       for (const sd of [-1, 1] as const) {
         const pa = mod(Math.floor(a / 3) * -sd, V8_C7_FALL_ANGLES);

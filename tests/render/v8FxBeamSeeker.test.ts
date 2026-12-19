@@ -287,6 +287,22 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     expect(new Set([0, 1, 2, 3].map((a) => playerShotSpriteId(shot({ ageTicks: a }), undefined, true))).size).toBe(4);
   });
 
+  it('launches Wasp missiles and the flash clear of the nose, then rejoins the sim path', () => {
+    const p = { active: true, status: 'Alive', weaponId: 'wpn_seeker', x: 135 * 256, y: 300 * 256, prevX: 135 * 256, prevY: 300 * 256 };
+    const launch = shot({ weaponId: 'wpn_seeker', shotClass: 3, ageTicks: 0, y: p.y, vx: 512, vy: -1664 });
+    const [fresh] = samplePlayerShots([launch], 1);
+    expect(fresh!.x).toBeGreaterThan(135);
+    expect(fresh!.y + 15).toBeLessThan(300 - 13);
+    expect(launch.y).toBe(p.y);
+    const [flash] = appendMuzzleSamples({
+      muzzles: [{ active: true, pilot: 0, kind: 'seeker', weaponLevel: 6, ticks: 2, pProgress: 0 },
+        { active: false, pilot: 1, kind: 'seeker', weaponLevel: 1, ticks: 0, pProgress: 0 }],
+    }, { players: [p as never, p as never] }, 1, []);
+    expect(flash!.y).toBeLessThan(300 - 13);
+    const [distant] = samplePlayerShots([{ ...launch, y: 220 * 256, ageTicks: 12 }], 1);
+    expect(distant).toMatchObject({ x: 135, y: 220 });
+  });
+
   it('seekers use 16 baked headings (drawn unrotated), 2-frame thrusters and every v0.7 family', () => {
     const headings = new Set<string>();
     for (let d = 0; d < 16; d++) {

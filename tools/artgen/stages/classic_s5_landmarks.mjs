@@ -6,7 +6,7 @@
 // (#0b0d1a @ alpha 150) via tools/artgen/landmarkShadow.mjs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readPng, writePng, scaleNearest } from '../../gfx/png.mjs';
+import { readPng, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta, rgbToHsv } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
@@ -142,11 +142,14 @@ function selectiveOutlineNW(img, fallbackHex) {
 
 const built = [];
 for (const spec of PIECES) {
-  const paletteEntries = buildPaletteEntries(uniq(spec.colors));
-  if (paletteEntries.length > 16) throw new Error(`${spec.type}: palette has ${paletteEntries.length} > 16 colours`);
   const rawPath = join(spec.rawDir, spec.raw);
+  const hasRaw = existsSync(rawPath);
+  // Keep the raw quantizer unchanged. The committed fallback may already have green emblems.
+  const colors = !hasRaw && spec.type === 'hospital_tents' ? [...spec.colors, OLIVE[2]] : spec.colors;
+  const paletteEntries = buildPaletteEntries(uniq(colors));
+  if (paletteEntries.length > 16) throw new Error(`${spec.type}: palette has ${paletteEntries.length} > 16 colours`);
   let bodyImg;
-  if (existsSync(rawPath)) {
+  if (hasRaw) {
     const srcImg = readPng(rawPath);
     const cleaned = cleanImage(srcImg, {
       paletteEntries,
@@ -174,7 +177,18 @@ for (const spec of PIECES) {
     });
     bodyImg = cleaned.image;
   }
-  if (spec.selectiveFallback) bodyImg = selectiveOutlineNW(bodyImg, spec.selectiveFallback);
+  // Only the two tent emblems use the brick ramp. Keep canvas, outlines and shadow untouched.
+  if (spec.type === 'hospital_tents') {
+    const greens = hexToRgb(OLIVE[2]);
+    const reds = BRED.map((hex) => hexToRgb(hex));
+    const { data } = bodyImg;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 255 && reds.some(([r, g, b]) => data[i] === r && data[i + 1] === g && data[i + 2] === b)) {
+        data.set(greens, i);
+      }
+    }
+  }
+  if (hasRaw && spec.selectiveFallback) bodyImg = selectiveOutlineNW(bodyImg, spec.selectiveFallback);
   const shadowed = recastSilhouetteShadow(bodyImg, spec.shadow);
 
   // Verify art-bible invariants: <= 16 opaque colours, no forbidden magenta, no hazard yellow, unified shadow tint
@@ -250,19 +264,6 @@ const manifest = {
   })),
 };
 writeFileSync(join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-
-// Also write a 3x preview over dry grass into scratch for eye review
-const prev = { width: SHEET_W, height: SHEET_H, data: new Uint8Array(SHEET_W * SHEET_H * 4) };
-for (let i = 0; i < prev.data.length; i += 4) {
-  const a = sheet.data[i + 3] / 255;
-  prev.data[i] = Math.round(186 * (1 - a) + sheet.data[i] * a);
-  prev.data[i + 1] = Math.round(176 * (1 - a) + sheet.data[i + 1] * a);
-  prev.data[i + 2] = Math.round(84 * (1 - a) + sheet.data[i + 2] * a);
-  prev.data[i + 3] = 255;
-}
-const SCRATCH = '/home/ahirice/.local/share/hobotnica/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/59882ef3-d034-4a85-826a-dfc662c1d999/scratch/q6_sheets';
-mkdirSync(SCRATCH, { recursive: true });
-writePng(join(SCRATCH, 's5_landmarks_clean_3x.png'), scaleNearest(prev, 3));
 
 console.log(`Built classic_s5-landmarks (${SHEET_W}x${SHEET_H}, ${placements.length} sprites):`);
 for (const p of placements) console.log(`  v8p_lm_s5_${p.type.padEnd(16)} ${p.img.width}x${p.img.height} cols=${p.colorsCount} shadow=${p.shadowPx}`);
