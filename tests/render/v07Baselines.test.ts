@@ -276,7 +276,8 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 15_802],
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
-  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_279],
+  // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
+  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
   // Overhauls v4: worst build (Escort Ring + GUIDANCE I–II) 8,971 → 8,826 px. Guided missiles now home on past the
   // reticle and Lightning Rod's marked-only homing is gone, so more of the swarm converges instead of flying on.
   // Overhauls v4 W10d: 8,826 → 8,804 px. A missile released at the reticle turns straight onto its target instead of

@@ -134,6 +134,7 @@ function veteranProfile(patch: Partial<ProfileSaveV4> = {}): ProfileSaveV4 {
     reachedBossIds: [...ALL_BOSSES],
     clearedBossIds: [...ALL_BOSSES],
     maxThreatClearedByPlane: { wpn_seeker: 5, wpn_beam: 3, wpn_spread: 0, wpn_flamer: 1, wpn_flame: -1 },
+    clearedCampaignPlanes: ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer'],
     practiceSnapshots: {
       wpn_flamer: {
         weaponId: 'wpn_flamer',

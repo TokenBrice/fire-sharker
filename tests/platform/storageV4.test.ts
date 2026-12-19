@@ -1764,6 +1764,7 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     expect(profile.reachedBossIds).toEqual(['boss_s5_cryo_carrier', 'boss_s10_crimson_sovereign']);
     expect(profile.maxThreatClearedByPlane.wpn_flame).toBe(3); // attributed to the P1 plane only
     expect(profile.maxThreatClearedByPlane.wpn_seeker).toBe(0);
+    expect(profile.clearedCampaignPlanes).toEqual(['wpn_flame']);
     expect(profile.lastP1Weapon).toBe('wpn_flame');
     expect(profile.lastP2Weapon).toBe('wpn_seeker');
     expect(profile.bestCampaignTicks).toBe(60_000);

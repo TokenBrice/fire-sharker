@@ -1695,17 +1695,18 @@ describe('boss armor and destructible ordnance', () => {
     return { mine, claw };
   }
 
-  it.each([0, 2])('a held mine soaks multiple same-tick hits without piercing the claw (pierce %i)', (pierce) => {
+  it.each([0, 2])('an intact held mine soaks multiple same-tick hits without leaking to the claw (pierce %i)', (pierce) => {
     // At Lv 6 the Overhaul boss damage budget admits the full 90,000 SubHp burst.
     const world = makeWorld({ weaponId: 'wpn_beam', startWeaponLevel: 6 });
     const { mine, claw } = heldMine(world);
     const hp = claw.hpSub;
     const first = fireAt(world, mine, 1_000, pierce);
-    const last = fireAt(world, mine, 1_500, 2);
+    const last = fireAt(world, mine, 1_500, 0);
     stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
     expect(mine.active).toBe(false);
     expect(first.pierceRemaining).toBe(pierce - 1);
-    expect(last.pierceRemaining).toBe(1);
+    expect(last.active).toBe(false);
+    // Neither the surviving-mine hit (even with pierce 2) nor the non-piercing finisher bleeds direct damage into the claw.
     expect(hp - claw.hpSub).toBe(3 * mine.grabDamageSub);
     expect(claw.grabHeldBulletUid).toBe(-1);
     expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);

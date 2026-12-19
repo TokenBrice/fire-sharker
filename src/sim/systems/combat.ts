@@ -3027,8 +3027,6 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
       if (!shotHitsCircle(shot, b.x, b.y, HELD_ORDNANCE_SHOT_RADIUS_FX)) continue;
       b.hpSub -= shot.damageSub;
       pushHitUidRing(shot, b.uid);
-      // A piercing round can continue past the grip, but the mine already absorbed the claw hit.
-      pushHitUidRing(shot, b.heldByEnemyUid);
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
       if (hit !== null) {
         hit.xFx = b.x;
@@ -3036,7 +3034,8 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
         hit.value = b.uid;
       }
       if (b.hpSub > 0) {
-        // The mine soaks the shot like any ordnance: it never carries through into the claw on the same hit.
+        // The intact mine soaks the shot: it never carries through into the claw on the same hit.
+        pushHitUidRing(shot, b.heldByEnemyUid);
         spendPierce(shot);
         continue;
       }

@@ -52,6 +52,7 @@ import type {
   V07RunMode,
 } from '../content/v07SimTypes';
 import { UPGRADE_MASK_ALL } from '../content/weaponUpgrades';
+import { WEAPON_PLANE_ORDER } from '../content/weaponPlanes';
 import { WEAPONS } from '../content/weapons';
 import { getTauriBridge, TauriStoreCommands, type TauriCoreBridge } from './tauriBridge';
 
@@ -146,6 +147,7 @@ interface LegacySquadronSaveLike {
   readonly lastCampaignMode?: unknown;
   readonly arcadePureDefault?: unknown;
   readonly maxThreatClearedByPlane?: unknown;
+  readonly clearedCampaignPlanes?: unknown;
   readonly practiceSnapshots?: unknown;
   readonly highScores?: unknown;
   /** Persisted migration flag set when a pre-expansion legacy save had cleared Core S6 (`boss_s6_otakebi`). */
@@ -344,6 +346,23 @@ function unionBossIdsV4(...lists: readonly unknown[]): BossId[] {
     for (const id of list) if (typeof id === 'string') present.add(id);
   }
   return BOSS_IDS_V4.filter((id) => present.has(id));
+}
+
+function unionWeaponIdsV4(...lists: readonly unknown[]): WeaponId[] {
+  const present = new Set<WeaponId>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      const migrated = migrateWeaponIdV4(raw);
+      if (migrated !== null) present.add(migrated);
+    }
+  }
+  return WEAPON_PLANE_ORDER.filter((id) => present.has(id));
+}
+
+function migrateClearedCampaignPlanesV4(raw: unknown): readonly WeaponId[] | undefined {
+  if (raw === undefined) return undefined;
+  return Array.isArray(raw) ? unionWeaponIdsV4(raw) : [];
 }
 
 function isSystemModuleIdV4(raw: unknown): raw is SystemModuleId {
@@ -662,6 +681,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
   let reached: readonly BossId[];
   let cleared: readonly BossId[];
   let maxThreatClearedByPlane: MaxThreatClearedByPlane;
+  let clearedCampaignPlanes: readonly WeaponId[] | undefined;
   let practiceSnapshots: PracticeSnapshotsByPlane;
   let highScores: readonly HighScoreEntryV4[];
   let lastCampaignMode: V07CampaignMode = base.lastCampaignMode;
@@ -682,6 +702,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     reached = unionBossIdsV4(rec.reachedBossIds, rec.clearedBossIds);
     cleared = unionBossIdsV4(rec.clearedBossIds);
     maxThreatClearedByPlane = migrateThreatByPlane(rec.maxThreatClearedByPlane);
+    clearedCampaignPlanes = migrateClearedCampaignPlanesV4(rec.clearedCampaignPlanes);
     practiceSnapshots = migratePracticeSnapshotsV4(rec.practiceSnapshots);
     highScores = migrateHighScoresV4(rec.highScores, updatedAtIso);
     if (rec.lastCampaignMode !== undefined && rec.lastCampaignMode !== 'core' && rec.lastCampaignMode !== 'classic') {
@@ -764,11 +785,15 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     settings: migrateSettingsV4(rec.settings, issue),
     stats,
   };
-  const profile: ProfileSaveV4 = (
+  const profileWithLegacy: ProfileSaveV4 = (
     legacyThreatUnlocked
       ? { ...baseProfile, legacyThreatUnlocked: true }
       : baseProfile
   ) as ProfileSaveV4;
+  const profile: ProfileSaveV4 =
+    clearedCampaignPlanes !== undefined
+      ? { ...profileWithLegacy, clearedCampaignPlanes }
+      : profileWithLegacy;
   if (version === PROFILE_SAVE_SCHEMA_VERSION) {
     return { profile, sourceVersion: PROFILE_SAVE_SCHEMA_VERSION, warnings };
   }
@@ -904,6 +929,15 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
   const legacyThreatUnlocked =
     (stored as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true ||
     (caller as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true;
+  const mergedThreat = mergeThreatByPlane(stored.maxThreatClearedByPlane, caller.maxThreatClearedByPlane);
+  const mergedClearedPlanes =
+    stored.clearedCampaignPlanes !== undefined || caller.clearedCampaignPlanes !== undefined
+      ? unionWeaponIdsV4(
+          stored.clearedCampaignPlanes,
+          caller.clearedCampaignPlanes,
+          WEAPON_PLANE_ORDER.filter((id) => mergedThreat[id] > 0),
+        )
+      : undefined;
   const merged: ProfileSaveV4 = {
     ...stored,
     updatedAtIso: caller.updatedAtIso > stored.updatedAtIso ? caller.updatedAtIso : stored.updatedAtIso,
@@ -914,7 +948,8 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
     arcadePureDefault: caller.arcadePureDefault,
     reachedBossIds: unionBossIdsV4(stored.reachedBossIds, caller.reachedBossIds, stored.clearedBossIds, caller.clearedBossIds),
     clearedBossIds: unionBossIdsV4(stored.clearedBossIds, caller.clearedBossIds),
-    maxThreatClearedByPlane: mergeThreatByPlane(stored.maxThreatClearedByPlane, caller.maxThreatClearedByPlane),
+    maxThreatClearedByPlane: mergedThreat,
+    ...(mergedClearedPlanes !== undefined ? { clearedCampaignPlanes: mergedClearedPlanes } : {}),
     practiceSnapshots: { ...stored.practiceSnapshots, ...caller.practiceSnapshots },
     highScores: normalizeHighScoresV4([...highScores.values()]),
     bestSectorTicks: mergeBestSectorTicksV4(stored.bestSectorTicks, caller.bestSectorTicks),
@@ -953,12 +988,18 @@ export function settleRunIntoProfileV4(
   const cleared = unionBossIdsV4(profile.clearedBossIds, settlement.clearedBossIds);
   const reached = unionBossIdsV4(profile.reachedBossIds, settlement.reachedBossIds, settlement.clearedBossIds, cleared);
   let maxThreatClearedByPlane = profile.maxThreatClearedByPlane;
+  let clearedCampaignPlanes = profile.clearedCampaignPlanes;
   // Historical kills unlock access, but only this sortie can earn its plane a higher rank.
   if (settlement.clearedBossIds.includes(FINAL_BOSS_BY_CAMPAIGN[settlement.campaignMode])) {
     maxThreatClearedByPlane = {
       ...maxThreatClearedByPlane,
       [p1]: Math.max(maxThreatClearedByPlane[p1], clampInt(settlement.threatRank, 0, MAX_THREAT_RANK_V4, 0)),
     };
+    clearedCampaignPlanes = unionWeaponIdsV4(
+      clearedCampaignPlanes,
+      WEAPON_PLANE_ORDER.filter((id) => profile.maxThreatClearedByPlane[id] > 0),
+      [p1],
+    );
   }
   const score = nonNegInt(settlement.score, 0);
   const highScores =
@@ -987,6 +1028,7 @@ export function settleRunIntoProfileV4(
     reachedBossIds: reached,
     clearedBossIds: cleared,
     maxThreatClearedByPlane,
+    ...(clearedCampaignPlanes !== undefined ? { clearedCampaignPlanes } : {}),
     highScores,
     bestSectorTicks,
     bestCampaignTicks,

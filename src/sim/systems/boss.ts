@@ -39,7 +39,6 @@ import {
   DEFAULT_BOSS_HP_MULT_BPS,
   DUEL_LAG_MAX_TICKS,
   FX_SCALE,
-  GAUGE_FULL,
   MAX_WIND_FORCE_FX,
   MIN_TELEGRAPH_TICKS_T5,
   PLAYFIELD_H_FX,
@@ -75,9 +74,9 @@ import {
   type EnemySlot,
   type HazardSlot,
 } from '@sim/state/pools';
-import { trophyBoonMagnitude, usesHalfCharges } from '@sim/state/pilotStats';
+import { trophyBoonMagnitude } from '@sim/state/pilotStats';
 import { BOSS_DUEL_STATE, type BossRuntimeState, type PlayerState, type WorldState } from '@sim/state/world';
-import { addBombFragments } from './capacitor';
+import { grantFullBombFractionFragments } from './capacitor';
 import { addScore, awardExtend } from './economy';
 import { attackBaseTelegraphTicks, cancelBeamsForSource, computeBeamMaxAgeTicks, populateBeamFields, resolveAttackTelegraphTicks } from './enemies';
 import { jamTimerAdvances } from './overhaulCore';
@@ -3078,7 +3077,7 @@ function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: B
     for (const p of world.players) {
       const bps = trophyBoonMagnitude(p, feast.bit, feast);
       if (bps > 0 && p.active && p.status === 'Alive') {
-        addBombFragments(world, p, scaleBps(GAUGE_FULL, bps) * (usesHalfCharges(p) ? 2 : 1));
+        grantFullBombFractionFragments(world, p, bps);
       }
     }
   }
