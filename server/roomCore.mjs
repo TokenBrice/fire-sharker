@@ -55,9 +55,13 @@ export function createRoomHub(options = {}) {
     if (!room.start && room.slots.every((p) => p?.ws && p.choice)) {
       room.start = { seed: randomUint32() };
     }
+    const offline = room.slots.find((p) => p && !p.ws && !p.finished);
     const data = {
       type: 'state',
       connected: room.slots.map((p) => !!(p?.ws || p?.finished)),
+      finished: room.slots.map((p) => !!p?.finished),
+      // Send a duration so the client's clock need not match the relay's.
+      reconnectMs: offline ? Math.max(0, GRACE_MS - (now() - offline.lastSeen)) : null,
       ready: room.slots.map((p) => p?.choice ?? null),
       held: room.slots.map((p) => !!p?.held),
       campaign: room.campaign,
@@ -177,7 +181,23 @@ export function createRoomHub(options = {}) {
 
       if (seat.ws !== socket || !rooms.has(room.code)) return;
       if (m.type === 'finished' && room.start) {
-        seat.finished = true;
+        if (seat.finished) return;
+        if (
+          (m.tick !== undefined && !integer(m.tick, Number.MAX_SAFE_INTEGER)) ||
+          (m.finalStateHash !== undefined && !integer(m.finalStateHash, 0xffffffff))
+        ) {
+          return reject('Invalid game result.');
+        }
+        const other = room.slots[1 - pilot].finished;
+        const differs = (key) => other?.[key] !== undefined && m[key] !== undefined && m[key] !== other[key];
+        if (differs('tick') || differs('finalStateHash')) {
+          return end(room, 'The games fell out of sync. Create a new room.');
+        }
+        seat.finished = { tick: m.tick, finalStateHash: m.finalStateHash };
+        // Both final masks have already been relayed. Let the trailing pilot drain
+        // them even if a blur or reconnect raced the last tick.
+        for (const p of room.slots) p.held = false;
+        state(room);
         return;
       }
       if (m.type === 'leave' && seat.finished && !room.slots.every((p) => p?.finished)) {
@@ -185,14 +205,16 @@ export function createRoomHub(options = {}) {
         return;
       }
       if (m.type === 'leave') return end(room, 'Your wingmate left the room.');
-      if (m.type === 'ready' && !room.start && WEAPONS.has(m.weapon) && typeof m.autofire === 'boolean') {
+      if (m.type === 'ready' && (seat.choice || room.start)) return;
+      if (m.type === 'ready' && WEAPONS.has(m.weapon) && typeof m.autofire === 'boolean') {
         seat.choice = { weapon: m.weapon, autofire: m.autofire };
         state(room);
         return;
       }
       if (!room.start) return;
       if (m.type === 'hold' && typeof m.value === 'boolean') {
-        seat.held = !seat.finished && m.value;
+        if (room.slots.some((p) => p.finished)) return;
+        seat.held = m.value;
         state(room);
         return;
       }
@@ -246,7 +268,7 @@ export function createRoomHub(options = {}) {
       if (seat && seat.ws === socket && rooms.has(room.code)) {
         seat.ws = null;
         seat.lastSeen = now();
-        seat.held = !!room.start && !seat.finished;
+        seat.held = !!room.start && !room.slots.some((p) => p.finished);
         state(room);
       }
     }

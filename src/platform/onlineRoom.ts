@@ -7,6 +7,8 @@ type Choice = { weapon: WeaponId; autofire: boolean };
 type Campaign = 'core' | 'classic';
 type State = {
   type: 'state';
+  finished?: Pair<boolean>;
+  reconnectMs?: number | null;
   campaign: Campaign;
   connected: Pair<boolean>;
   held: Pair<boolean>;
@@ -24,6 +26,9 @@ type Packet =
   | { type: 'ack'; seq: number };
 export type OnlineView = {
   code: string;
+  finished: Pair<boolean>;
+  rttMs: number | null;
+  reconnectUntil: number | null;
   pilot: Pilot;
   campaign: Campaign;
   connected: Pair<boolean>;
@@ -59,6 +64,7 @@ export class OnlineRoom {
   private probe: { seq: number; at: number } | null = null;
   private draftPending = false;
   private launched = false;
+  private result: { type: 'finished'; tick: number | undefined; finalStateHash: number | undefined } | null = null;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private retryUntil = 0;
   private pending = new Map<number, string>();
@@ -79,6 +85,9 @@ export class OnlineRoom {
       ready: [null, null],
       connected: [false, false],
       held: [false, false],
+      finished: [false, false],
+      rttMs: null,
+      reconnectUntil: null,
       status: 'connecting',
       message: 'Connecting to room…',
     };
@@ -126,6 +135,8 @@ export class OnlineRoom {
           this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
           this.ack(packet.received);
           for (const raw of this.pending.values()) ws.send(raw);
+          // Completion is outside the sequenced input stream and may have been lost.
+          if (this.result) this.send(this.result);
           break;
         case 'ack':
           this.ack(packet.seq);
@@ -145,13 +156,15 @@ export class OnlineRoom {
           }
           break;
         case 'state': {
-          const { campaign, ready, connected, held, start } = packet;
+          const { campaign, ready, connected, held, start, finished = [false, false], reconnectMs } = packet;
           this.view = {
             ...this.view,
             campaign,
             ready,
             connected,
-            held,
+            held: finished.some(Boolean) ? [false, false] : held,
+            finished,
+            reconnectUntil: reconnectMs == null ? null : Date.now() + reconnectMs,
             status: start ? 'playing' : 'lobby',
             message: connected.every(Boolean)
               ? ''
@@ -181,7 +194,13 @@ export class OnlineRoom {
         this.end('Connection timed out. Create a new room.');
         return;
       }
-      this.view = { ...this.view, status: 'reconnecting', message: 'Reconnecting to your room…' };
+      this.probe = null;
+      this.view = {
+        ...this.view,
+        status: 'reconnecting',
+        reconnectUntil: this.retryUntil,
+        message: 'Reconnecting to your room…',
+      };
       this.callbacks.changed();
       this.timeout = setTimeout(() => this.connect(), 1000);
     };
@@ -191,6 +210,7 @@ export class OnlineRoom {
     if (this.probe && seq >= this.probe.seq) {
       const sample = performance.now() - this.probe.at;
       this.measuredRtt = this.measuredRtt * 0.75 + Math.min(sample, 250) * 0.25;
+      this.view = { ...this.view, rttMs: Math.round(this.measuredRtt) };
       this.probe = null;
     }
     for (const key of this.pending.keys()) if (key <= seq) this.pending.delete(key);
@@ -204,8 +224,9 @@ export class OnlineRoom {
     this.pending.set(seq, raw);
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(raw);
   }
-  finished() {
-    this.send({ type: 'finished' });
+  finished(tick?: number, finalStateHash?: number) {
+    this.result ??= { type: 'finished', tick, finalStateHash };
+    this.send(this.result);
   }
   ready(weapon: WeaponId, autofire: boolean) {
     this.send({ type: 'ready', weapon, autofire });
@@ -245,7 +266,7 @@ export class OnlineRoom {
   }
   private end(message: string) {
     this.close(false);
-    this.view = { ...this.view, status: 'ended', message };
+    this.view = { ...this.view, status: 'ended', reconnectUntil: null, message };
     this.callbacks.ended(message);
   }
   close(notify = true) {

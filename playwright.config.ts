@@ -4,6 +4,14 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
+const chromium = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1280, height: 800 },
+  launchOptions: {
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  },
+};
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 60_000,
@@ -15,15 +23,18 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
   },
   projects: [
+    // Run the unchanged latency gate before other SwiftShader workers start.
+    {
+      name: 'chromium-timing',
+      testMatch: /v01a\.spec\.ts$/,
+      workers: 1,
+      use: chromium,
+    },
     {
       name: 'chromium',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1280, height: 800 },
-        launchOptions: {
-          args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-        },
-      },
+      testIgnore: /v01a\.spec\.ts$/,
+      dependencies: ['chromium-timing'],
+      use: chromium,
     },
     {
       name: 'firefox',
