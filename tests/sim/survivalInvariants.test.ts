@@ -19,6 +19,7 @@ import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BOMB_POST_BLAST_IFRAMES_TICKS,
   BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
+  BOSS_CORE_ARMOR_MULT_BPS,
   BOMB_FRAG_GRAZE_DIRECT,
   CAPACITOR_GRAZE_BASE,
   CAPACITOR_LOCKOUT_TICKS,
@@ -68,6 +69,7 @@ import { stepInputAndTimers } from '@sim/systems/input';
 import { stepPlayerMovement } from '@sim/systems/movement';
 import { derivePilotStats } from '@sim/systems/pilotStatsMut';
 import { installPilotModules } from '@sim/systems/refitOffer';
+import { spawnSplitOnDeath } from '@sim/systems/stageMechanics';
 import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { stepWorld } from '@sim/step';
 import { createV07WorldInit } from './bots/campaignBots';
@@ -1606,5 +1608,191 @@ describe('v0.8 R2 sim invariants', () => {
       expect(sum.leadInTicks, `${sum.enemyId} top-edge summon gets lead-in`).toBeGreaterThan(0);
       expect(sum.y + (def.visHalfHFx ?? 0), `${sum.enemyId} top-edge summon starts off-screen`).toBeLessThan(0);
     }
+  });
+});
+
+describe('hit-stop dash continuity', () => {
+  it.each([
+    [INPUT_BIT.RIGHT, 0, 1],
+    [INPUT_BIT.RIGHT, INPUT_BIT.LEFT, 1],
+    [0, INPUT_BIT.LEFT, -1],
+  ])('uses direction at tap (%i) before held direction (%i)', (tap, held, sign) => {
+    const world = makeWorld({ modules: ['sys_active_afterburner'] });
+    const p = p1(world);
+    world.hitStopTicks = 2;
+    stepWorld(world, tap | INPUT_BIT.ACTIVE, 0, REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
+    stepWorld(world, held, 0, REGISTRY);
+    expect(p.dashVx * sign).toBeGreaterThan(0);
+    expect(p.dashVy).toBe(0);
+    expect(p.prevInputMask).toBe(held);
+  });
+
+  it('one Prow shatter pays for all four kills across heavy-kill freezes', () => {
+    const world = makeWorld({ modules: ['sys_active_afterburner', 'sys_hull_ram_prow'] });
+    const p = p1(world);
+    p.iFrames = 0;
+    p.autofireEnabled = false;
+    const speed = scaleBps(p.combatStats.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps);
+    const targets = [1, 4, 7, 10].map((tick) => {
+      const e = spawnDummy(world, 0, -tick * speed, 5_000);
+      e.layer = 'air';
+      e.explosionSize = 'large';
+      return e;
+    });
+    stepWorld(world, INPUT_BIT.ACTIVE, 0, REGISTRY);
+    expect(world.hitStopTicks).toBe(2);
+    for (let i = 0; i < 20; i++) stepWorld(world, 0, 0, REGISTRY);
+    expect(targets.map((e) => e.hpSub <= 0)).toEqual([true, true, true, true]);
+    expect([p.stats.shatters, p.stats.kills]).toEqual([1, 4]);
+  });
+});
+
+describe('pickup timing', () => {
+  it('a missed Gold Rush medal resets the chain even if the pilot deathbombs', () => {
+    const world = makeWorld({ modules: ['sys_tac_gold_rush'] });
+    armPendingDeathbomb(world);
+    world.economy.medalChainBps = 4_000;
+    spawnPickup(world, 'medal', p1(world).x, 377 * FX_SCALE, 1);
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(eventTypes(world)).toContain('medal_missed');
+    stepWorld(world, INPUT_BIT.BOMB, 0, REGISTRY);
+    expect(p1(world).status).toBe('Alive');
+    expect(world.economy.medalChainBps).toBe(0);
+  });
+
+  it.each([20, 70])('release immediately cancels Tractor Focus pull or snap at %i px', (distance) => {
+    const world = makeWorld({ modules: ['sys_focus_tractor'] });
+    const p = p1(world);
+    spawnPickup(world, 'medal', p.x + distance * FX_SCALE, p.y, 1);
+    const medal = world.pools.pickups[0]!;
+    stepWorld(world, INPUT_BIT.FOCUS, 0, REGISTRY);
+    expect(medal.magnetizedBy).toBe(0);
+    const x = medal.x;
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(medal).toMatchObject({ active: true, x, vx: 0, magnetizedBy: -1 });
+  });
+});
+
+describe('boss armor and destructible ordnance', () => {
+  function fireAt(world: WorldState, target: { x: number; y: number }, damageSub: number, pierceRemaining = 0) {
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    return Object.assign(shot, {
+      x: target.x, y: target.y, prevX: target.x, prevY: target.y, originY: target.y,
+      damageSub, pierceRemaining, ordnanceBreaker: true, maxAgeTicks: 30, rangeFx: 100_000,
+    });
+  }
+
+  function heldMine(world: WorldState) {
+    spawnBoss(world, 'boss_s8_storm_kraken', REGISTRY);
+    const claw = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s8_arm_grappler_l')!;
+    claw.x = p1(world).x;
+    claw.y = p1(world).y - 48 * FX_SCALE;
+    const mine = spawnBullet(world, claw.x, claw.y, {
+      ordnanceKind: 'mine', heldByEnemyUid: claw.uid, hpSub: 2_500, grabDamageSub: 30_000,
+    });
+    claw.grabHeldBulletUid = mine.uid;
+    return { mine, claw };
+  }
+
+  it.each([0, 2])('a held mine soaks multiple same-tick hits without piercing the claw (pierce %i)', (pierce) => {
+    // At Lv 6 the Overhaul boss damage budget admits the full 90,000 SubHp burst.
+    const world = makeWorld({ weaponId: 'wpn_beam', startWeaponLevel: 6 });
+    const { mine, claw } = heldMine(world);
+    const hp = claw.hpSub;
+    const first = fireAt(world, mine, 1_000, pierce);
+    const last = fireAt(world, mine, 1_500, 2);
+    stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    expect(mine.active).toBe(false);
+    expect(first.pierceRemaining).toBe(pierce - 1);
+    expect(last.pierceRemaining).toBe(1);
+    expect(hp - claw.hpSub).toBe(3 * mine.grabDamageSub);
+    expect(claw.grabHeldBulletUid).toBe(-1);
+    expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+  });
+
+  it.each([true, false])('Reactive Armor releases and jams the claw under D-073 cooldown=%s', (cooldown) => {
+    const world = makeWorld({ modules: ['sys_hull_reactive_armor'] });
+    const { mine, claw } = heldMine(world);
+    const hp = claw.hpSub;
+    world.tick = 500;
+    world.boss.bombDamageCapSub = 5_000;
+    world.boss.lastBombDamageTick = cooldown ? 499 : TICK_NEVER;
+    shatterHit(world);
+    expect(mine.active).toBe(false);
+    expect(claw).toMatchObject({ grabHeldBulletUid: -1, jamUntilTick: 545, jamScaleBps: 0 });
+    expect(hp - claw.hpSub).toBe(cooldown ? 0 : 5_000);
+    expect(world.boss.lastBombDamageTick).toBe(cooldown ? 499 : 500);
+    const hit = world.events.events.slice(0, world.events.count).find((e) => e.type === 'enemy_hit' && e.value === claw.uid);
+    expect(hit).toMatchObject({ armored: cooldown, chain: cooldown ? 0 : 1 });
+  });
+
+  it('shooting one settled Pyro pod mine detonates the adjacent cluster only', () => {
+    const world = makeWorld();
+    const pod = spawnDummy(world, 0, -120 * FX_SCALE);
+    pod.enemyId = 'enemy_pyro_cluster_pod';
+    spawnSplitOnDeath(world, REGISTRY, pod);
+    pod.active = false;
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    for (let i = 0; i < 80; i++) stepMotionAndEnemyAI(world, REGISTRY, ctx);
+    const cluster = world.pools.enemyBullets.filter((b) => b.active);
+    expect(cluster).toHaveLength(4);
+    expect(cluster.every((b) => b.vx === 0 && b.vy === 0)).toBe(true);
+    const distant = spawnMissile(world, pod.x, pod.y + 80 * FX_SCALE);
+    fireAt(world, cluster[0]!, cluster[0]!.hpSub);
+    stepPlayerDamageAndKills(world, REGISTRY, ctx);
+    expect(cluster.every((b) => !b.active)).toBe(true);
+    expect(distant.active).toBe(true);
+  });
+
+  it('a Hijack ram sees the new unguarded core when the last hardpoint died on the previous tick', () => {
+    const world = makeWorld();
+    const p = p1(world);
+    p.autofireEnabled = false;
+    spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+    world.boss.y = REGISTRY.bosses.boss_s1_colossus.hoverYFx;
+    world.boss.entryRemainingTicks = 2;
+    stepWorld(world, 0, 0, REGISTRY);
+    const core = world.pools.enemies.find((e) => e.active && e.uid === world.boss.coreUid)!;
+    expect(core.coreArmoredAtTickStart).toBe(true);
+    for (const e of world.pools.enemies) if (e !== core) e.active = false;
+    p.wingmanActive = true;
+    p.wingmanPhase = 1;
+    p.wingmanX = core.x;
+    p.wingmanY = core.y;
+    const hp = core.hpSub;
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(hp - core.hpSub).toBe(SYSTEM_MODULE_PARAMS.hijackRamDamageSub);
+  });
+
+  it.each(['beam', 'wingman'])('the last guard lost to a %s still armors the core for Step 9', (source) => {
+    const world = makeWorld();
+    const p = p1(world);
+    p.autofireEnabled = false;
+    spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+    world.boss.y = REGISTRY.bosses.boss_s1_colossus.hoverYFx;
+    world.boss.entryRemainingTicks = 2;
+    stepWorld(world, 0, 0, REGISTRY);
+    const core = world.pools.enemies.find((e) => e.active && e.uid === world.boss.coreUid)!;
+    const guards = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null && e !== core);
+    const guard = guards[0]!;
+    for (const other of guards.slice(1)) other.active = false;
+    guard.hpSub = 1;
+    if (source === 'wingman') {
+      p.wingmanActive = true;
+      p.wingmanPhase = 1;
+      p.wingmanX = guard.x;
+      p.wingmanY = guard.y;
+    } else {
+      spawnBullet(world, guard.x - 30 * FX_SCALE, guard.y, {
+        isBeam: true, friendlyFire: true, sourceEnemyUid: core.uid, lengthFx: 32 * FX_SCALE, damageSub: 100,
+      });
+    }
+    const hp = core.hpSub;
+    fireAt(world, core, 1_000);
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(guard.active).toBe(false);
+    expect(core.coreArmoredAtTickStart).toBe(true);
+    expect(hp - core.hpSub).toBe(scaleBps(1_000, BOSS_CORE_ARMOR_MULT_BPS));
   });
 });

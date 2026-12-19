@@ -5,12 +5,12 @@
  */
 import { resolveCampaignOrder, resolveSectorDef, type ContentRegistry } from '@content/types';
 import {
-  BPS_ONE, CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
+  CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
 import { divTrunc } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot } from '@sim/state/pools';
 import {
-  BOSS_DUEL_STATE, resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
+  createBossState, resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
 import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI, syncBoundBossBeams } from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import {
@@ -51,79 +51,6 @@ function isActiveOrFunded(p: PlayerState): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
 }
 
-function resetBossState(world: WorldState): void {
-  const boss = world.boss;
-  boss.active = false;
-  boss.bossId = null;
-  boss.x = 0;
-  boss.y = 0;
-  boss.vx = 0;
-  boss.vy = 0;
-  boss.entryRemainingTicks = 0;
-  boss.elapsedTicks = 0;
-  boss.phaseIndex = 0;
-  boss.aliveHardpointsAtTickStart = 0;
-  boss.totalHardpoints = 0;
-  boss.destroyedHardpoints = 0;
-  boss.coreUid = -1;
-  boss.coreUids = [];
-  boss.coreHpSub = 0;
-  boss.coreMaxHpSub = 0;
-  boss.defeated = false;
-  boss.timedOut = false;
-  boss.fullDismantled = false;
-  boss.phaseAddsPaid = false;
-  boss.hazardState = 'idle';
-  boss.hazardTicks = 0;
-  boss.hazardDwellTicks = 0;
-  boss.hazardOriginX = 0;
-  boss.hazardOriginY = 0;
-  boss.motionState = { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 };
-  boss.attackTimers = [];
-  boss.spawnCursor = 0;
-  boss.enrageVariant = 0;
-  boss.windForceFx = 0;
-  boss.windTelegraphTicks = 0;
-  boss.windActiveTicks = 0;
-  boss.windCycleTick = 0;
-  boss.coopSoloRescaled = false;
-  boss.summonTimers = [];
-  boss.summonPayoutCount = 0;
-  boss.shutterCycleTick = 0;
-  boss.lastBombDamageTick = TICK_NEVER;
-  boss.bombDamageCapSub = 0;
-  // Core V2 Boss Rig v2 (D-080).
-  boss.formIndex = 0;
-  boss.formCount = 1;
-  boss.phaseTicks = 0;
-  boss.bodyXFx = [0];
-  boss.bodyYFx = [0];
-  boss.bodyAng1024 = [0];
-  boss.bodyDetachedMask = 0;
-  for (let i = 0; i < boss.trailXFx.length; i++) {
-    boss.trailXFx[i] = 0;
-    boss.trailYFx[i] = 0;
-  }
-  boss.trailHead = 0;
-  boss.trailResidualFx = 0;
-  boss.poseXFx = [];
-  boss.poseYFx = [];
-  boss.poseAngle1024 = [];
-  boss.escaped = false;
-  boss.regrowTimers = [];
-  boss.duelState = BOSS_DUEL_STATE.IDLE;
-  boss.duelTimer = 0;
-  boss.duelCombo = 0;
-  boss.duelTargetPilot = -1;
-  boss.duelLockXFx = 0;
-  boss.duelLockYFx = 0;
-  boss.duelLockAng = 0;
-  boss.duelPunishTicks = 0;
-  boss.duelPunishMultBps = BPS_ONE;
-  boss.duelLagXFx = [];
-  boss.duelLagHead = 0;
-}
-
 /** Purges all surviving non-player sector entities cleanly before mounting the next sector. */
 function purgeSectorEntities(world: WorldState): void {
   const { enemies, enemyBullets, playerShots, pickups, hazards } = world.pools;
@@ -142,7 +69,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const economy = world.economy;
   const campaignOrder = resolveCampaignOrder(registry, world.timeline.sectorId);
   const prevSectorDef = resolveSectorDef(registry, world.timeline.sectorId);
-  // Captured before `resetBossState` clears them: a boss clear outranks a same-tick death.
+  // Captured before the boss reset clears them: a boss clear outranks a same-tick death.
   // No-end-boss stages (e.g. Classic Stage 1 with 2 mini-bosses) count as cleanly cleared upon completion.
   const bossDefeated = world.boss.defeated && !world.boss.timedOut;
   const stageClearedCleanly = prevSectorDef.bossId === null ? true : bossDefeated;
@@ -197,7 +124,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const nextSectorDef = resolveSectorDef(registry, nextSectorId);
 
   initSectorTimeline(world, nextSectorId, nextIdx, registry);
-  resetBossState(world);
+  Object.assign(world.boss, createBossState());
 
   const centerX = divTrunc(PLAYFIELD_W_FX, 2);
   const isCoop = world.mode === 'coop' && world.players[1].active;
@@ -275,12 +202,13 @@ export function stepWorld(
   stepMotionAndEnemyAI(world, registry, ctx);
   stepBossAI(world, registry);
   syncBoundBossBeams(world);
+  // Freeze guard groups before beams or wingmen can destroy a hardpoint.
+  snapshotBossArmorAtTickStart(world);
   // 5a. Core V2 friendly-fire beams: a live `friendlyFire` beam damages the boss parts it crosses.
   stepFriendlyFireBeams(world, registry);
   // 5b. Hijack Tether wingmen: escort volleys, then the ram (boss parts through the bomb cap).
   stepHijackWingmen(world, registry);
-  // 6. Boss armor snapshot, then bombs & deathbombs.
-  snapshotBossArmorAtTickStart(world);
+  // 6. Bombs & deathbombs.
   stepBombsAndDeathbombs(world, pressed, held, registry);
   // 7. Collisions, shatters & rescue beacons, then the dash counter ticks down so the
   //    swept segment test covered every one of the 10 dash ticks (no final-tick tunnelling).

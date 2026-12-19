@@ -340,6 +340,8 @@ describe('distance & radius', () => {
     expect(intSqrt(15)).toBe(3);
     expect(intSqrt(16)).toBe(4);
     expect(fxHypot(PLAYFIELD_W_FX, PLAYFIELD_H_FX)).toBe(115_200);
+    expect(fxHypot(2 ** 28, 0)).toBe(2 ** 28);
+    expect(fxHypot(-(2 ** 29) * 3, (2 ** 29) * 4)).toBe(5 * 2 ** 29);
     expect(fxHypot(0, 0)).toBe(0);
   });
 });

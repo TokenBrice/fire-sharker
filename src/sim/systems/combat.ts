@@ -86,7 +86,7 @@ import {
   trophyBoonMagnitude,
   usesHalfCharges,
 } from '@sim/state/pilotStats';
-import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { clearDash, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { stasisGrazeMultAt } from './actives';
 import { addBombFragments, addBombStockUnit, creditCapacitor } from './capacitor';
 import {
@@ -998,11 +998,13 @@ const WINGMAN_SHOT_PAIR_OFFSET_FX = 512;
 const WINGMAN_RAM_EXIT_MARGIN_FX = 4_096;
 
 /**
- * A Module ram hit (Hijack wingman) on `e`. Non-boss craft take `damageSub` flat. Boss parts take it through the bomb
+ * A Module hit (Hijack ram or Reactive Armor mine cut) on `e`. Non-boss craft take `damageSub` flat. Boss parts take it through the bomb
  * boss-damage cap and cooldown (D-073): nothing inside the 240t window after the last bomb-budget hit, else at most
  * `bombDamageCapSub`, core armor applied, and the hit restarts the window. Closed shutters ring off. Returns the damage.
  */
-function moduleRamHit(world: WorldState, registry: ContentRegistry, p: PlayerState, e: EnemySlot, damageSub: number): number {
+function moduleImpactHit(
+  world: WorldState, registry: ContentRegistry, p: PlayerState, e: EnemySlot, damageSub: number, heldMine = false,
+): number {
   const boss = world.boss;
   let dealt = damageSub;
   if (e.bossPartId !== null) {
@@ -1025,6 +1027,10 @@ function moduleRamHit(world: WorldState, registry: ContentRegistry, p: PlayerSta
   if (e.hpSub <= 0) {
     if (e.bossPartId === null || !isBossCoreUid(boss, e.uid)) recordPilotKill(p);
     setPendingKillWeaponLevel(world, e.uid, 0);
+  }
+  if (heldMine) {
+    emitOrdnanceHolderHit(world, e, p.pilot, isCoreArmoredAtTickStart(world, e), 1);
+    return dealt;
   }
   const hit = pushEvent(world.events, 'enemy_hit', world.tick, p.pilot);
   if (hit !== null) {
@@ -1112,7 +1118,7 @@ function endWingman(p: PlayerState): void {
  * Per-tick Hijack wingman (after enemy and boss motion, before bombs). Escort phase: swing into the wing slot at
  * 8 px/t, fire a volley every `hijackFirePeriodTicks` while a non-boss target exists, count down `wingmanTicks`.
  * Ram phase (also as soon as its pilot is no longer Alive): climb straight up and spend itself on the first craft or
- * boss part it touches (`moduleRamHit`), or leave the top edge. The wingman is never a target and ignores bullets.
+ * boss part it touches (`moduleImpactHit`), or leave the top edge. The wingman is never a target and ignores bullets.
  */
 export function stepHijackWingmen(world: WorldState, registry: ContentRegistry): void {
   const prm = SYSTEM_MODULE_PARAMS;
@@ -1147,7 +1153,7 @@ export function stepHijackWingmen(world: WorldState, registry: ContentRegistry):
     p.wingmanY -= prm.hijackRamSpeedFx;
     const hit = findRamContact(world, p.wingmanX, y0, p.wingmanX, p.wingmanY);
     if (hit !== null) {
-      moduleRamHit(world, registry, p, hit, prm.hijackRamDamageSub);
+      moduleImpactHit(world, registry, p, hit, prm.hijackRamDamageSub);
       endWingman(p);
     } else if (p.wingmanY < -WINGMAN_RAM_EXIT_MARGIN_FX) {
       endWingman(p);
@@ -1190,6 +1196,7 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   p.lives = maxInt(0, p.lives - 1);
   p.stats.deaths += 1;
   p.lastShatterTick = TICK_NEVER;
+  clearDash(p);
   p.focusPhysicalStreakTicks = 0;
   p.focusCoastTicks = 0;
   p.focused = false;
@@ -1245,11 +1252,18 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
  * `REACTIVE_ARMOR`: the shatter detonates a 72 px blast that cuts every ordnance round inside, deals 4_000 SubHp
  * to non-boss enemies and shoves non-boss air 24 px (linked mounts stay welded). Never touches standard bullets.
  */
-function detonateReactiveArmor(world: WorldState, p: PlayerState): void {
+function detonateReactiveArmor(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
   const prm = SYSTEM_MODULE_PARAMS;
   for (const b of world.pools.enemyBullets) {
     if (!b.active || b.isBeam || b.ordnanceKind === 'none') continue;
-    if (fxWithinRadius(b.x, b.y, p.x, p.y, prm.reactiveArmorRadiusFx)) b.active = false;
+    if (!fxWithinRadius(b.x, b.y, p.x, p.y, prm.reactiveArmorRadiusFx)) continue;
+    b.active = false;
+    // D-086 cuts release and stagger the claw. This ×1 hit comes from a Module, so D-073 caps it.
+    const holder = staggerOrdnanceHolder(world, b);
+    if (holder !== null) {
+      moduleImpactHit(world, registry, p, holder, b.grabDamageSub, true);
+      emitOrdnanceExplosion(world, b.x, b.y);
+    }
   }
   const enemies = world.pools.enemies;
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
@@ -1289,7 +1303,7 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
     if (!b.active || b.isBeam || b.ordnanceKind !== 'none') continue;
     if (fxWithinRadius(b.x, b.y, p.x, p.y, SHATTER_PULSE_R_FX)) b.active = false;
   }
-  if (hasSystemFlag(p, SYS_FLAG.REACTIVE_ARMOR)) detonateReactiveArmor(world, p);
+  if (hasSystemFlag(p, SYS_FLAG.REACTIVE_ARMOR)) detonateReactiveArmor(world, p, registry);
 
   const pulseIndex = allocHazard(world);
   if (pulseIndex !== -1) {
@@ -1391,6 +1405,7 @@ function stepRescueBeacons(world: WorldState, registry: ContentRegistry): void {
     p.prevY = p.y;
     p.status = 'Alive';
     p.lastShatterTick = TICK_NEVER;
+    clearDash(p);
     p.focusPhysicalStreakTicks = 0;
     p.focusCoastTicks = 0;
     beacon.active = false;
@@ -1425,14 +1440,6 @@ function stepRescueBeacons(world: WorldState, registry: ContentRegistry): void {
     // Unpaid surplus settles on the reviving pilot.
     for (let k = 0; k < unpaidSurplusCount; k++) awardPowerSurplus(world, p, registry);
 
-    if (p.weaponLevel < preDeathLevel) {
-      const down = pushEvent(world.events, 'weapon_level_down', world.tick, p.pilot);
-      if (down !== null) {
-        down.xFx = p.x;
-        down.yFx = p.y;
-        down.value = p.weaponLevel;
-      }
-    }
     if (p.weaponLevel > startLevel) {
       const reachedMax = p.weaponLevel >= maxLevel;
       const up = pushEvent(world.events, 'weapon_level_up', world.tick, p.pilot);
@@ -1864,15 +1871,12 @@ function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot 
   }
 }
 
-/**
- * True on a later tick of an Afterburner dash that already shattered (the dash started `afterburnerDashTicks -
- * dashTicksRemaining` ticks ago, since the counter ticks down after each collision pass): the pilot is in that
- * shatter's i-frames, so its Ramming Prow keeps ramming along the rest of the swept path.
- */
-function isProwDashPaid(world: WorldState, p: PlayerState): boolean {
-  if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW)) return false;
-  const dashStartTick = world.tick - (SYSTEM_MODULE_PARAMS.afterburnerDashTicks - p.dashTicksRemaining);
-  return p.lastShatterTick >= dashStartTick && p.lastShatterTick < world.tick;
+/** Lockout and dash both count live ticks, so hit-stop cannot move the shatter outside this dash. */
+function isProwDashPaid(p: PlayerState): boolean {
+  if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW) || p.lastShatterTick === TICK_NEVER) return false;
+  const dashAge = SYSTEM_MODULE_PARAMS.afterburnerDashTicks - p.dashTicksRemaining;
+  const shatterAge = effectiveShatterLockoutTicks(p) - p.capacitorLockoutTicks;
+  return shatterAge > 0 && shatterAge <= dashAge;
 }
 
 /**
@@ -2063,7 +2067,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
           hitResolved = true;
         }
       }
-    } else if (isProwDashPaid(world, p)) {
+    } else if (isProwDashPaid(p)) {
       // Ramming Prow: the rest of a dash that already shattered rams its swept path (no extra shield or i-frames).
       applyProwDashRams(world, p, null);
     }
@@ -2272,7 +2276,9 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
         b.hpSub -= s.damageSub;
       }
       pushHitUidRing(s as V07ShotSlotView, b.uid);
-      if (b.hpSub <= 0) {
+      if (b.hpSub <= 0 && b.chainRadiusFx > 0) {
+        detonateOrdnanceBlast(world, b, ord?.blastRadiusFx ?? 0, registry);
+      } else if (b.hpSub <= 0) {
         // Intercepted ordnance pays nothing.
         const bx = b.x;
         const by = b.y;
@@ -3021,6 +3027,8 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
       if (!shotHitsCircle(shot, b.x, b.y, HELD_ORDNANCE_SHOT_RADIUS_FX)) continue;
       b.hpSub -= shot.damageSub;
       pushHitUidRing(shot, b.uid);
+      // A piercing round can continue past the grip, but the mine already absorbed the claw hit.
+      pushHitUidRing(shot, b.heldByEnemyUid);
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
       if (hit !== null) {
         hit.xFx = b.x;
@@ -3029,7 +3037,7 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
       }
       if (b.hpSub > 0) {
         // The mine soaks the shot like any ordnance: it never carries through into the claw on the same hit.
-        if (spendPierce(shot)) break;
+        spendPierce(shot);
         continue;
       }
       detonateOrdnanceBlast(

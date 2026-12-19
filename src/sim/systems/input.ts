@@ -18,6 +18,7 @@ export interface InputFrame {
 }
 
 const INPUT_MASK = 0xffff;
+const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
 
 /**
  * v0.8 R2: latches rising-edge inputs pressed during a hit-stop freeze so a tap-and-release strictly
@@ -30,7 +31,11 @@ export function latchHitStopInputs(world: WorldState, p1Input: number, p2Input: 
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
     if (!takeoffLocked) {
       const newlyPressed = mask & (~p.prevInputMask & INPUT_MASK);
-      p.hitStopLatchedInputMask |= newlyPressed;
+      // Sample direction with the ACTIVE edge, including directions held before the freeze.
+      p.hitStopLatchedInputMask |= newlyPressed & ~DIR_MASK;
+      if ((newlyPressed & INPUT_BIT.ACTIVE) !== 0) {
+        p.hitStopLatchedInputMask = (p.hitStopLatchedInputMask & ~DIR_MASK) | (mask & DIR_MASK);
+      }
     }
     p.prevInputMask = mask;
   }
@@ -48,6 +53,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
+    const tapDir = p.hitStopLatchedInputMask & DIR_MASK;
     const rising = takeoffLocked ? 0 : (mask & (~p.prevInputMask & INPUT_MASK)) | (p.hitStopLatchedInputMask & INPUT_MASK);
     p.prevInputMask = mask;
     p.hitStopLatchedInputMask = 0;
@@ -84,8 +90,9 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
 
     // ACTIVE button: the held Active Module (taps: Afterburner / Phantom Echo / Hijack Tether; hold: Stasis Field).
     tickActiveTimers(p);
-    const canAct = !inBossVictoryGrace && p.status === 'Alive';
-    if (p.active) dispatchActiveModule(world, p, canAct ? rising : 0, canAct ? held[pilot] : 0);
+    const canAct = !takeoffLocked && !inBossVictoryGrace && p.status === 'Alive';
+    const activeMask = tapDir === 0 ? mask : (mask & ~DIR_MASK) | tapDir;
+    if (p.active) dispatchActiveModule(world, p, canAct ? rising : 0, canAct ? activeMask : 0);
   }
 
   return { pressed, held };

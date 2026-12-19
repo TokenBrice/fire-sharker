@@ -24,7 +24,7 @@ import {
 } from '@sim/constants';
 import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { allocPickup, freeSlot, type PickupKind } from '@sim/state/pools';
+import { allocPickup, freeSlot, type PickupKind, type PickupSlot } from '@sim/state/pools';
 import {
   effectiveBombStockCap,
   effectivePickupCollectRadiusFx,
@@ -262,10 +262,10 @@ function magnetRadiusForPickup(world: WorldState, p: PlayerState, kind: PickupKi
   return effectiveTractorRadiusFx(p);
 }
 
-/** Gold Rush is shared world state: live while any Alive pilot carries `GOLD_RUSH`. */
+/** Gold Rush is shared world state: live while any living or deathbomb-eligible pilot carries `GOLD_RUSH`. */
 export function isGoldRushActive(world: WorldState): boolean {
   for (const p of world.players) {
-    if (p.active && p.status === 'Alive' && hasSystemFlag(p, SYS_FLAG.GOLD_RUSH)) return true;
+    if (p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb') && hasSystemFlag(p, SYS_FLAG.GOLD_RUSH)) return true;
   }
   return false;
 }
@@ -417,6 +417,12 @@ export interface PickupEconomyStepResult {
   readonly crateInVictoryGrace: boolean;
 }
 
+function releaseMagnet(pk: PickupSlot): void {
+  pk.vx = 0;
+  pk.vy = PICKUP_DRIFT_VY;
+  pk.magnetizedBy = -1;
+}
+
 export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegistry): PickupEconomyStepResult {
   let cratePickup = false;
   let crateInVictoryGrace = false;
@@ -429,15 +435,13 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];
     if (pk === undefined || !pk.active) continue;
-    // Magnet clamp: a 25 px pull step must never overshoot the attracting pilot (12 px pickup
-    // radius), or the pickup would oscillate at +-12.5 px forever. Within one step, snap instead.
+    // Drop the previous tick's pull before either movement or snap on physical Focus release.
     const magnetPilot = pk.magnetizedBy === -1 ? undefined : world.players[pk.magnetizedBy];
-    if (
-      magnetPilot !== undefined &&
-      magnetPilot.active &&
-      magnetPilot.status === 'Alive' &&
-      fxWithinRadius(pk.x, pk.y, magnetPilot.x, magnetPilot.y, MAGNET_PULL_SPEED_FX)
-    ) {
+    const pulling = magnetPilot !== undefined && magnetPilot.active && magnetPilot.status === 'Alive' &&
+      (inBossVictoryGrace || magnetRadiusForPickup(world, magnetPilot, pk.kind) > 0);
+    if (pk.magnetizedBy !== -1 && !pulling) releaseMagnet(pk);
+    // Within one pull step, snap to avoid overshooting the 12 px collection radius.
+    if (pulling && fxWithinRadius(pk.x, pk.y, magnetPilot.x, magnetPilot.y, MAGNET_PULL_SPEED_FX)) {
       pk.x = magnetPilot.x;
       pk.y = magnetPilot.y;
     } else {
@@ -477,9 +481,7 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
       pk.magnetizedBy = magnet.pilot;
     } else if (pk.magnetizedBy !== -1 && magnet === null) {
       // Pilot left the tractor field: resume the gentle drift.
-      pk.vx = 0;
-      pk.vy = PICKUP_DRIFT_VY;
-      pk.magnetizedBy = -1;
+      releaseMagnet(pk);
     }
 
     if (collector !== null) {
@@ -490,6 +492,8 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
       continue;
     }
 
+    // Even with both pilots down, a clean clear banks all surviving crates in the hand-off sweep.
+    if (inBossVictoryGrace && pk.kind === 'retrofit_crate') continue;
     if (pk.y > PLAYFIELD_H_FX + PICKUP_OFFSCREEN_MARGIN_FX) {
       if (pk.kind === 'medal' && !inBossVictoryGrace) {
         // Gold Rush: a missed medal resets the chain to x1 instead of stepping it down.

@@ -21,7 +21,7 @@ import { effectiveBombStockCap } from '@sim/state/pilotStats';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { spawnBoss } from '@sim/systems/boss';
-import { addBombFragments } from '@sim/systems/capacitor';
+import { addBombFragments, grantFullBombFractionFragments } from '@sim/systems/capacitor';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { stepWorld } from '@sim/step';
 import { spawnPickup, stepPickupsAndEconomy } from '@sim/systems/economy';
@@ -318,6 +318,18 @@ describe('Carpet Run', () => {
 /* ------------------------------------------------------------------ */
 
 describe('Split Charges', () => {
+  it('two overclocked Rail Feast grants mint a full bomb or two Split Charges', () => {
+    for (const split of [false, true]) {
+      const world = makeWorld(split ? ['sys_warhead_split_charges'] : []);
+      const p = p1(world);
+      p.bombs = 0;
+      grantFullBombFractionFragments(world, p, 5_000);
+      expect(p.bombFragmentGauge).toBe(split ? 0 : GAUGE_FULL / 2);
+      grantFullBombFractionFragments(world, p, 5_000);
+      expect([p.bombs, p.bombFragmentGauge]).toEqual([split ? 2 : 1, 0]);
+    }
+  });
+
   it('stock math: install doubles the stock and ceiling, pickups add 2, a full fragment gauge mints 1 half', () => {
     const plain = makeWorld([]);
     const base = p1(plain);

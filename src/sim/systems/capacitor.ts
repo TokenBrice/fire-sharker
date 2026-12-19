@@ -10,7 +10,7 @@
 import { BOMB_OVERFLOW_RATE_BPS, GAUGE_FULL, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { effectiveBombStockCap, effectiveCapacitorRateBps, hasSystemFlag } from '@sim/state/pilotStats';
+import { effectiveBombStockCap, effectiveCapacitorRateBps, hasSystemFlag, usesHalfCharges } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 
 /** `cell`: a collected Salvage Rig shield cell. */
@@ -44,6 +44,11 @@ function routeBombFragments(world: WorldState, p: PlayerState, units: number): v
  */
 export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: number): void {
   routeBombFragments(world, p, rawUnits);
+}
+
+/** Full-bomb fractions (Rail Feast) buy twice as many stock units under Split Charges. */
+export function grantFullBombFractionFragments(world: WorldState, p: PlayerState, bps: number): void {
+  routeBombFragments(world, p, scaleBps(usesHalfCharges(p) ? 2 * GAUGE_FULL : GAUGE_FULL, bps));
 }
 
 /** Adds one stock unit (a Split Charges half-charge) up to the bay ceiling; false when the bay is full. */

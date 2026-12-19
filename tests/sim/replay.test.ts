@@ -153,6 +153,33 @@ function tickCountOffset(replay: ReplayFileV4): number {
 }
 
 describe('sim/replay V4 schema verification & codecs', () => {
+  it('rejects mismatched seeds, excessive lengths and co-op without P2 across replay codecs', () => {
+    const replay = recordShortReplay();
+    const wrongSeed = { ...replay, runSeed: replay.runSeed + 1 };
+    const oversized = { ...replay, inputs: new Array<number>(2 * (MAX_REPLAY_TICKS + 1)).fill(0) };
+    const noP2 = { ...replay, launchSpec: { ...replay.launchSpec, mode: 'coop' as const } };
+    for (const bad of [wrongSeed, oversized, noP2]) {
+      expect(() => decodeReplayJson(JSON.stringify(bad))).toThrow();
+      expect(() => encodeReplayJson(bad)).toThrow();
+      expect(() => encodeReplayBinary(bad)).toThrow();
+      expect(verifyRecorded(bad).ok).toBe(false);
+    }
+  });
+
+  it.each(['GameOver', 'Victory'] as const)('rejects surplus inputs after %s even with a matching final hash', (phase) => {
+    const { replay, world } = recordRun(coreSpec(), { ticks: 1 });
+    world.phase = phase;
+    const terminal = { ...replay, finalStateHash: computeStateHash(world) };
+    const verify = (file: ReplayFileV4) => verifyReplay(file, (w, a, b) => {
+      stepWorld(w, a, b, CONTENT_REGISTRY);
+      w.phase = phase;
+    }, (r) => buildWorldFromLaunchSpec(r.launchSpec, CONTENT_REGISTRY, r.contentHash));
+    expect(verify(terminal).ok).toBe(true);
+    expect(verify({ ...terminal, inputs: [...terminal.inputs, 0, 0] })).toMatchObject({
+      ok: false, mismatchTick: 1, reason: expect.stringContaining('surplus input'),
+    });
+  });
+
   it('pins formatVersion 4 + simSchemaVersion 9 on every recorded replay and rejects a stale simSchemaVersion before creating or stepping the world', () => {
     const valid = recordShortReplay(8);
     const formatType: 4 = valid.formatVersion;

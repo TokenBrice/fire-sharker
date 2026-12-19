@@ -606,9 +606,9 @@ export type SchemaNode =
       readonly c?: true;
     }
   | { readonly k: 'tuple'; readonly e: readonly SchemaNode[] }
-  | { readonly k: 'arr'; readonly e: SchemaNode }
+  | { readonly k: 'arr'; readonly e: SchemaNode; readonly length?: number; readonly optional?: boolean }
   | { readonly k: 'rec'; readonly e: SchemaNode }
-  | { readonly k: 'pool'; readonly f: Readonly<Record<string, SchemaNode>> };
+  | { readonly k: 'pool'; readonly f: Readonly<Record<string, SchemaNode>>; readonly legacyLength?: number };
 
 const NUM: SchemaNode = { k: 'num' };
 const BOOL: SchemaNode = { k: 'bool' };
@@ -689,6 +689,9 @@ const REFIT_OFFER: SchemaNode = schemaObj<RefitOfferState>({
   pickIndex: NUM,
   pilots: { k: 'tuple', e: [PILOT_REFIT, PILOT_REFIT] },
 });
+/** Weapon-owned per-pilot scratch registers (`PlayerState.overhaulRegs`). */
+export const OVERHAUL_REG_COUNT = 8;
+
 const PLAYER: SchemaNode = schemaObj<PlayerState>({
   pilot: NUM,
   active: BOOL,
@@ -737,8 +740,8 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   cadenceAccumBps: NUM,
   seekerRrIndex: NUM,
   waspCapOverflowAccum: NUM,
-  beamGrazeBeamIds: arr(NUM),
-  beamGrazeExpiresTicks: arr(NUM),
+  beamGrazeBeamIds: { k: 'arr', e: NUM, length: BEAM_GRAZE_RING_SLOTS },
+  beamGrazeExpiresTicks: { k: 'arr', e: NUM, length: BEAM_GRAZE_RING_SLOTS },
   beacon: schemaObj<RescueBeaconState>({
     active: BOOL,
     x: NUM,
@@ -766,7 +769,7 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   stillTicks: NUM,
   moveDirX: NUM,
   steerBps: NUM,
-  overhaulRegs: arr(NUM),
+  overhaulRegs: { k: 'arr', e: NUM, length: OVERHAUL_REG_COUNT },
   echoX: NUM,
   echoY: NUM,
   echoTicks: NUM,
@@ -797,7 +800,7 @@ const BOSS_MOTION_STATE: SchemaNode = schemaObj<BossMotionState>({
 });
 const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   active: BOOL,
-  bossId: STR,
+  bossId: { k: 'str', d: null },
   x: NUM,
   y: NUM,
   vx: NUM,
@@ -842,8 +845,8 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   bodyYFx: arr(NUM),
   bodyAng1024: arr(NUM),
   bodyDetachedMask: { k: 'num', d: 0 },
-  trailXFx: arr(NUM),
-  trailYFx: arr(NUM),
+  trailXFx: { k: 'arr', e: NUM, length: BOSS_TRAIL_SAMPLES },
+  trailYFx: { k: 'arr', e: NUM, length: BOSS_TRAIL_SAMPLES },
   trailHead: { k: 'num', d: 0 },
   trailResidualFx: { k: 'num', d: 0 },
   poseXFx: arr(NUM),
@@ -892,7 +895,7 @@ const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   sectorStartScrollPxFx: { k: 'num', d: 0 },
   segmentScrollPxFx: { k: 'num', d: 0 },
   scrollSpawnCursor: { k: 'num', d: 0 },
-  formations: arr(FORMATION_SLOT),
+  formations: { k: 'arr', e: FORMATION_SLOT, length: MAX_ACTIVE_FORMATIONS, optional: true },
   elasticVariantIndex: NUM,
   elasticSubWaveIndex: NUM,
   elasticSubWaveCleared: BOOL,
@@ -926,7 +929,8 @@ const ECONOMY: SchemaNode = schemaObj<EconomyState>({
 const POOLS: SchemaNode = schemaObj<SimPools>({
   enemyBullets: { k: 'pool', f: rowFields(ENEMY_BULLET_DEFAULTS) },
   playerShots: { k: 'pool', f: rowFields(PLAYER_SHOT_DEFAULTS) },
-  enemies: { k: 'pool', f: rowFields(ENEMY_DEFAULTS) },
+  // Pre-Wave 2A rows ended just before the spline fields. Only that legacy shape may omit the suffix.
+  enemies: { k: 'pool', f: rowFields(ENEMY_DEFAULTS), legacyLength: Object.keys(ENEMY_DEFAULTS).indexOf('splinePathKey') },
   pickups: { k: 'pool', f: rowFields(PICKUP_DEFAULTS) },
   hazards: { k: 'pool', f: rowFields(HAZARD_DEFAULTS) },
 });
@@ -1064,25 +1068,32 @@ function restoreFields(
 function restoreValue(node: SchemaNode, current: unknown, src: unknown): unknown {
   switch (node.k) {
     case 'num':
-      // A snapshot written before this field joined the schema carries no value: keep the declared default, never `undefined`.
-      return typeof src === 'number' ? src : (node.d ?? src);
+      if (src === undefined && node.d !== undefined) return node.d;
+      if (!Number.isSafeInteger(src)) throw new Error('WorldState restore: expected integer');
+      return src;
     case 'bool':
-      return typeof src === 'boolean' ? src : (node.d ?? src);
+      if (src === undefined && node.d !== undefined) return node.d;
+      if (typeof src !== 'boolean') throw new Error('WorldState restore: expected boolean');
+      return src;
     case 'str':
-      return src === undefined ? ('d' in node ? node.d : src) : src;
+      if (src === undefined && node.d !== undefined) return node.d;
+      if (src === null && node.d === null) return null;
+      if (typeof src !== 'string') throw new Error('WorldState restore: expected string');
+      return src;
     case 'obj': {
-      if (src === null || src === undefined) {
-        if (!node.n) throw new Error('WorldState restore: unexpected null for non-nullable object');
-        return null;
-      }
+      if (src === null && node.n) return null;
+      if (src === null || typeof src !== 'object' || Array.isArray(src)) throw new Error('WorldState restore: expected object');
       return restoreFields(node.f, current, src as Record<string, unknown>);
     }
     case 'tuple':
     case 'arr': {
-      const s = src as readonly unknown[];
-      const out: unknown[] = Array.isArray(current) ? (current as unknown[]) : [];
-      // A snapshot written before this field joined the schema carries nothing: keep the constructed default.
-      if (!Array.isArray(s)) return out;
+      if (src === undefined && node.k === 'arr' && node.optional) return current;
+      const length = node.k === 'tuple' ? node.e.length : node.length;
+      if (!Array.isArray(src) || (length !== undefined && src.length !== length)) {
+        throw new Error('WorldState restore: invalid array or tuple length');
+      }
+      const s: readonly unknown[] = src;
+      const out: unknown[] = Array.isArray(current) ? current : [];
       out.length = s.length;
       for (let i = 0; i < s.length; i++) out[i] = restoreValue(node.k === 'tuple' ? at(node.e, i) : node.e, out[i], s[i]);
       return out;
@@ -1095,18 +1106,31 @@ function restoreValue(node: SchemaNode, current: unknown, src: unknown): unknown
       return out;
     }
     case 'pool': {
-      const s = src as readonly unknown[];
+      if (!Array.isArray(src) || !Array.isArray(current) || src.length > current.length) {
+        throw new Error('WorldState restore: invalid pool');
+      }
+      const s: readonly unknown[] = src;
+      const out: { active: boolean }[] = current;
       const isSerialized = s.length === 0 || Array.isArray(s[0]);
-      const out: unknown[] = Array.isArray(current) ? (current as unknown[]) : [];
-      for (const slot of out as { active: boolean }[]) slot.active = false;
+      for (const slot of out) slot.active = false;
       if (!isSerialized) {
+        if (s.length !== out.length) throw new Error('WorldState restore: invalid pool length');
         for (let i = 0; i < s.length; i++) {
-          const from = at(s, i) as { active: boolean };
-          if (from.active) restoreFields(node.f, at(out, i), from as Record<string, unknown>);
+          const from = at(s, i) as Record<string, unknown>;
+          if (typeof from?.active !== 'boolean') throw new Error('WorldState restore: invalid slot');
+          if (from.active) restoreFields(node.f, at(out, i), from);
         }
       } else {
         const keys = Object.keys(node.f);
         for (const row of s as readonly (readonly [number, readonly unknown[]])[]) {
+          if (
+            !Array.isArray(row) || row.length !== 2 ||
+            !Number.isInteger(row[0]) || row[0] < 0 || row[0] >= out.length || at(out, row[0]).active ||
+            !Array.isArray(row[1]) || (row[1].length !== keys.length && row[1].length !== node.legacyLength) ||
+            row[1][0] !== true || !Number.isSafeInteger(row[1][1])
+          ) {
+            throw new Error('WorldState restore: invalid compact pool row');
+          }
           const slot = at(out, row[0]) as Record<string, unknown>;
           for (let j = 0; j < keys.length; j++) {
             const key = at(keys, j);
@@ -1172,7 +1196,8 @@ export function deserializeWorldState(data: unknown): WorldState {
 
 /** Restores `snapshot` into `target` in place (pools keep their identity). */
 export function restoreWorldState(target: WorldState, snapshot: WorldState): void {
-  restoreValue(STATE_SCHEMA, target, snapshot);
+  if (snapshot.schemaVersion !== SIM_SCHEMA_VERSION) throw new Error('WorldState restore: incompatible world snapshot');
+  if (target !== snapshot) restoreValue(STATE_SCHEMA, target, snapshot);
 }
 
 export function cloneWorldState(world: WorldState): WorldState {
@@ -1341,8 +1366,12 @@ function freshTrail(xFx: number, yFx: number): { readonly xs: number[]; readonly
   return { xs, ys };
 }
 
-/** Weapon-owned per-pilot scratch registers (`PlayerState.overhaulRegs`). */
-export const OVERHAUL_REG_COUNT = 8;
+/** Cancel movement without refunding the Active cooldown. */
+export function clearDash(p: PlayerState): void {
+  p.dashTicksRemaining = 0;
+  p.dashVx = 0;
+  p.dashVy = 0;
+}
 
 /**
  * Sector-start reset of the per-pilot Refit v2 transients (Overhaul registers, Focus / movement counters,
@@ -1350,6 +1379,7 @@ export const OVERHAUL_REG_COUNT = 8;
  * timers; a Stasis Field pilot starts every sector with a full gauge.
  */
 export function resetPilotOverhaulSectorState(p: PlayerState): void {
+  clearDash(p);
   for (let i = 0; i < p.overhaulRegs.length; i++) p.overhaulRegs[i] = 0;
   p.focused = false;
   p.focusHeldTicks = 0;
@@ -1382,7 +1412,8 @@ function createFormationSlots(): FormationSlot[] {
   return slots;
 }
 
-function createBossState(): BossRuntimeState {
+export function createBossState(): BossRuntimeState {
+  const trail = freshTrail(0, 0);
   return {
     active: false,
     bossId: null,
@@ -1430,8 +1461,8 @@ function createBossState(): BossRuntimeState {
     bodyYFx: [0],
     bodyAng1024: [0],
     bodyDetachedMask: 0,
-    trailXFx: freshTrail(0, 0).xs,
-    trailYFx: freshTrail(0, 0).ys,
+    trailXFx: trail.xs,
+    trailYFx: trail.ys,
     trailHead: 0,
     trailResidualFx: 0,
     poseXFx: [],

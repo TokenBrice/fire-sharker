@@ -138,6 +138,7 @@ export function intSqrt(n: number): number {
   if (n <= 0) return 0;
   // Smallest power of two >= sqrt(n): 2^ceil(bits/2) keeps the iteration monotone from above.
   let x = n < UINT32_RANGE ? 1 << Math.ceil((32 - Math.clz32(n)) / 2) : 1 << 27;
+  while (x * x < n) x *= 2;
   for (;;) {
     const y = Math.trunc((x + Math.trunc(n / x)) / 2);
     if (y >= x) return x;

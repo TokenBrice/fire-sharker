@@ -105,6 +105,30 @@ function poison(slot: object): void {
 }
 
 describe('sim pools', () => {
+  it('counts bullet occupancy through direct cuts, repeated frees, clone and restore without scanning idle slots', () => {
+    const world = makeWorld();
+    allocEnemyBullet(world);
+    allocEnemyBullet(world);
+    const pool = world.pools.enemyBullets;
+    pool[0]!.active = false;
+    freeSlot(pool, 0);
+    const snapshot = cloneWorldState(world);
+    allocEnemyBullet(world);
+    allocEnemyBullet(world);
+    expect(world.bulletHighWater).toBe(3);
+    restoreWorldState(world, snapshot);
+    for (const w of [world, snapshot, deserializeWorldState(serializeWorldState(snapshot))]) {
+      allocEnemyBullet(w);
+      expect(w.bulletHighWater).toBe(2);
+      allocEnemyBullet(w);
+      expect(w.bulletHighWater).toBe(3);
+    }
+    // An allocation at the free cursor must never read a distant, unrelated slot.
+    Object.defineProperty(pool, MAX_ENEMY_BULLETS - 1, { get() { throw new Error('scanned pool'); } });
+    allocEnemyBullet(world);
+    expect(world.bulletHighWater).toBe(4);
+  });
+
   it('pre-allocates fixed capacity and fully resets every field on reuse', () => {
     const world = makeWorld();
     const { pools } = world;
@@ -464,6 +488,29 @@ function populate(world: WorldState): void {
 }
 
 describe('WorldState schema', () => {
+  it('rejects corrupted tuple lengths, missing structure, invalid scalars and malformed pool rows', () => {
+    const world = makeWorld();
+    allocEnemyBullet(world);
+    const data = serializeWorldState(world);
+    expect(() => restoreWorldState(world, { ...world, schemaVersion: 8 })).toThrow(/incompatible/);
+    restoreWorldState(world, world);
+    expect(serializeWorldState(world)).toEqual(data);
+    const players = data.players as Record<string, unknown>[];
+    const pools = data.pools as Record<string, unknown>;
+    const rows = pools.enemyBullets as unknown[];
+    for (const patch of [
+      { players: [] }, { players: players.slice(0, 1) }, { players: [...players, players[0]] },
+      { players: [{ ...players[0], shatterWindowTicks: [0] }, players[1]] },
+      { players: [{ ...players[0], overhaulRegs: [] }, players[1]] },
+      { players: [{ ...players[0], combatStats: undefined }, players[1]] },
+      { refitOffer: { ...world.refitOffer, pilots: [] } },
+      { stageMech: { ...world.stageMech, searchlightSpotTicks: null } },
+      { tick: undefined }, { hitStopTicks: false }, { phase: null }, { boss: [] },
+      ...[null, [null], [rows[0], rows[0]], [[-1, []]], [[0, []]], [[0, [true, 1]]], [[MAX_ENEMY_BULLETS, [true, 1]]]]
+        .map((enemyBullets) => ({ pools: { ...pools, enemyBullets } })),
+    ]) expect(() => deserializeWorldState({ ...data, ...patch })).toThrow(/WorldState restore/);
+  });
+
   it('clone → mutate → restore is bit-identical by state hash', () => {
     const world = makeWorld();
     populate(world);
@@ -1192,7 +1239,8 @@ describe('replay codec (V4)', () => {
     const badPhase = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, practicePhase: 4 as unknown as 1 } });
     expect(() => decodeReplayBinary(badPhase)).toThrow(/practicePhase 4 out of range/);
 
-    const noP2 = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, weapons: ['wpn_spread', null] } });
+    const noP2 = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, mode: 'solo', weapons: ['wpn_spread', null] } });
+    noP2[16] = 1; // Corrupt a solo header into co-op without adding a second weapon.
     expect(() => decodeReplayBinary(noP2)).toThrow(/coop launch without a P2 weapon/);
     const badKind = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, runKind: 'patrol' as unknown as 'campaign' } });
     expect(() => decodeReplayBinary(badKind)).toThrow(/unknown launch mode/);

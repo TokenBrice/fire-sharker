@@ -192,7 +192,7 @@ function isValidDraftCommand(v: unknown): v is DraftCommand {
 
 /** Paired `u16` input stream: even length, every mask an integer in `0..65535`. */
 function isValidInputStream(inputs: readonly unknown[]): boolean {
-  if (inputs.length % 2 !== 0) return false;
+  if (inputs.length > MAX_REPLAY_TICKS * 2 || inputs.length % 2 !== 0) return false;
   for (const v of inputs) {
     if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 0xffff) return false;
   }
@@ -203,7 +203,7 @@ function isValidInputStream(inputs: readonly unknown[]): boolean {
 function isValidCheckpointStream(checkpoints: readonly ReplayCheckpointV4[], ticks: number): boolean {
   let prev = -1;
   for (const cp of checkpoints) {
-    if (!isNonNegativeInt(cp.tick) || !isNonNegativeInt(cp.hash)) return false;
+    if (cp === null || typeof cp !== 'object' || !isNonNegativeInt(cp.tick) || !isNonNegativeInt(cp.hash)) return false;
     if (cp.tick <= prev || cp.tick > ticks) return false;
     prev = cp.tick;
   }
@@ -241,7 +241,7 @@ function isLaunchRunSpecV4(v: unknown): v is LaunchRunSpecV4 {
     Array.isArray(s['weapons']) &&
     s['weapons'].length === 2 &&
     typeof s['weapons'][0] === 'string' &&
-    (s['weapons'][1] === null || typeof s['weapons'][1] === 'string') &&
+    ((s['mode'] === 'solo' && s['weapons'][1] === null) || typeof s['weapons'][1] === 'string') &&
     typeof s['startSectorId'] === 'string' &&
     isNonNegativeInt(s['startSegmentIndex']) &&
     isNonNegativeInt(s['maxSectorIndex']) &&
@@ -266,8 +266,9 @@ function isReplayFileV4(data: unknown): data is ReplayFileV4 {
     r['formatVersion'] === REPLAY_FORMAT_VERSION &&
     r['simSchemaVersion'] === SIM_SCHEMA_VERSION &&
     typeof r['contentHash'] === 'number' &&
-    typeof r['runSeed'] === 'number' &&
+    isNonNegativeInt(r['runSeed']) && r['runSeed'] <= 0xffff_ffff &&
     isLaunchRunSpecV4(r['launchSpec']) &&
+    r['launchSpec'].seed === r['runSeed'] &&
     isNonNegativeInt(r['finalSectorIndex']) &&
     Array.isArray(r['inputs']) &&
     isValidInputStream(r['inputs']) &&
@@ -284,6 +285,7 @@ function isReplayFileV4(data: unknown): data is ReplayFileV4 {
 /* ------------------------------------------------------------------ */
 
 export function encodeReplayJson(replay: ReplayFileV4): string {
+  if (!isReplayFileV4(replay)) throw new Error('encodeReplayJson: not a ReplayFileV4');
   return JSON.stringify(replay);
 }
 
@@ -583,6 +585,13 @@ function readLaunchSpec(r: ByteReader): LaunchRunSpecV4 {
 }
 
 export function encodeReplayBinary(replay: ReplayFileV4): Uint8Array {
+  // FSHK stores only runSeed. Reject disagreement before the launch seed would be lost.
+  if (replay.launchSpec.seed !== replay.runSeed || (replay.runSeed >>> 0) !== replay.runSeed) {
+    throw new Error('FSHK: launch seed must match the u32 runSeed');
+  }
+  if (replay.launchSpec.mode === 'coop' && replay.launchSpec.weapons[1] === null) {
+    throw new Error('FSHK: coop launch without a P2 weapon');
+  }
   if (!isValidInputStream(replay.inputs)) throw new Error('FSHK: replay inputs must be a paired u16 stream');
   for (const cmd of replay.draftCommands) {
     const action: unknown = cmd.action;
@@ -755,6 +764,10 @@ export function verifyReplay(
       `incompatible content hash (replay=${replay.contentHash >>> 0}, expected=${expectedContentHash >>> 0})`,
     );
   }
+  if (!isLaunchRunSpecV4(replay.launchSpec) || replay.runSeed !== replay.launchSpec.seed || (replay.runSeed >>> 0) !== replay.runSeed) {
+    const first = replay.checkpointHashes[0];
+    return fail(0, first?.tick === 0 ? first.hash : replay.finalStateHash, 0, 'invalid launch spec or mismatched runSeed');
+  }
   if (!isValidInputStream(replay.inputs)) {
     return fail(0, replay.finalStateHash, 0, 'input stream is not a paired u16 mask sequence');
   }
@@ -819,6 +832,9 @@ export function verifyReplay(
       if (actual !== cp.hash) return fail(cp.tick, cp.hash, actual);
     }
     if (tick >= ticks) break;
+    if (world.phase === 'GameOver' || world.phase === 'Victory') {
+      return fail(tick, replay.finalStateHash, computeStateHash(world), 'surplus input after terminal phase');
+    }
     stepFn(world, replay.inputs[2 * tick] ?? 0, replay.inputs[2 * tick + 1] ?? 0);
   }
   if (nextCommand < commands.length) {

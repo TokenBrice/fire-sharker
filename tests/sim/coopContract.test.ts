@@ -703,6 +703,56 @@ describe('v0.1b-G3 Co-op Gate — simultaneous double-down', () => {
     expect(world.phase).toBe('Playing');
   });
 
+  it('a beacon rescue cannot resume a dash interrupted by death', () => {
+    const world = makeWorld('coop', undefined, SEED, { p2Modules: ['sys_active_afterburner'] });
+    const p = world.players[1];
+    step(world, QUIET_REGISTRY, 0, INPUT_BIT.ACTIVE | INPUT_BIT.LEFT | INPUT_BIT.UP);
+    expect(p.dashTicksRemaining).toBeGreaterThan(0);
+    forceUnshieldedHit(world, QUIET_REGISTRY, 1);
+    expect(p.status).toBe('DownedBeacon');
+    expect([p.dashTicksRemaining, p.dashVx, p.dashVy]).toEqual([0, 0, 0]);
+    world.players[0].x = p.beacon.x;
+    world.players[0].y = p.beacon.y;
+    step(world, QUIET_REGISTRY);
+    expect(p.beacon.touchedByPartner).toBe(true);
+    stepN(world, QUIET_REGISTRY, p.beacon.remainingTicks);
+    expect(p.status).toBe('Alive');
+    const position = [p.x, p.y];
+    step(world, QUIET_REGISTRY);
+    expect([p.x, p.y]).toEqual(position);
+  });
+
+  it('sector hand-off cancels dash velocity and resets boss state while retaining the cooldown', () => {
+    const world = makeWorld('coop', undefined, SEED, { p1Modules: ['sys_active_afterburner'] });
+    const p = world.players[0];
+    step(world, QUIET_REGISTRY, INPUT_BIT.ACTIVE | INPUT_BIT.RIGHT | INPUT_BIT.UP);
+    expect(p.dashTicksRemaining).toBeGreaterThan(0);
+    const cooldown = p.activeCooldownTicks;
+    world.boss.trailXFx[0] = 5;
+    world.boss.attackTimers.push(32);
+    world.timeline.sectorClearInvuln = true;
+    world.timeline.sectorClearGraceTicks = 1;
+    step(world, QUIET_REGISTRY);
+    expect(world.timeline.sectorIndex).toBe(1);
+    expect(world.boss).toEqual(makeWorld('coop').boss);
+    expect([p.dashTicksRemaining, p.dashVx, p.dashVy, p.activeCooldownTicks]).toEqual([0, 0, 0, cooldown - 1]);
+  });
+
+  it('banks a drifting crate through victory grace while both pilots await rescue', () => {
+    const world = makeWorld('coop');
+    armBothUnshielded(world);
+    step(world, QUIET_REGISTRY);
+    expect(world.players.every((p) => p.status === 'DownedBeacon')).toBe(true);
+    spawnPickup(world, 'retrofit_crate', CENTER_X_FX, fxFromInt(376), 0);
+    world.boss.defeated = true;
+    world.boss.bossId = 'boss_s1_colossus';
+    world.timeline.sectorClearInvuln = true;
+    world.timeline.sectorClearGraceTicks = 2;
+    stepN(world, TEST_CONTENT_REGISTRY, 2);
+    expect(world.phase).toBe('RefitOffer');
+    for (const pilot of world.refitOffer.pilots) expect(pilot.slotQueue).toContain('crate_module');
+  });
+
   it('both pilots downed to beacons in the same tick is a funded redeploy, not a loss', () => {
     const world = makeWorld('coop');
     const p1 = world.players[0];

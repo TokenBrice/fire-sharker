@@ -705,9 +705,45 @@ function createSlots<S extends object>(capacity: number, table: KeyedDefaults<S>
   return slots;
 }
 
+// All bullet retirements, including direct `active = false` writes and snapshot restores,
+// go through this shared accessor. Derived bookkeeping stays outside the serialized slot keys.
+interface BulletCounter { count: number }
+interface CountedBullet extends EnemyBulletSlot {
+  live: boolean;
+  counter: BulletCounter;
+}
+
+const BULLET_ACTIVE = {
+  enumerable: true,
+  get(this: CountedBullet): boolean {
+    return this.live;
+  },
+  set(this: CountedBullet, active: boolean) {
+    if (this.live === active) return;
+    this.live = active;
+    this.counter.count += active ? 1 : -1;
+  },
+};
+
+function createEnemyBullets(): EnemyBulletSlot[] {
+  const pool: EnemyBulletSlot[] = [];
+  // Copy the complete data shape first. Adding dozens of fields one by one after the
+  // accessor makes V8 use dictionary properties, slowing every per-tick bullet scan.
+  const { active: _active, ...fields } = ENEMY_BULLET_DEFAULTS;
+  const descriptors = {
+    active: BULLET_ACTIVE,
+    live: { value: false, writable: true },
+    counter: { value: { count: 0 } },
+  };
+  for (let i = 0; i < MAX_ENEMY_BULLETS; i++) {
+    pool.push(Object.defineProperties({ ...fields }, descriptors) as EnemyBulletSlot);
+  }
+  return pool;
+}
+
 export function createPools(): SimPools {
   return {
-    enemyBullets: createSlots<EnemyBulletSlot>(MAX_ENEMY_BULLETS, ENEMY_BULLET_TABLE),
+    enemyBullets: createEnemyBullets(),
     playerShots: createSlots<PlayerShotSlot>(MAX_PLAYER_SHOTS, PLAYER_SHOT_TABLE),
     enemies: createSlots<EnemySlot>(MAX_ENEMIES, ENEMY_TABLE),
     pickups: createSlots<PickupSlot>(MAX_PICKUPS, PICKUP_TABLE),
@@ -846,9 +882,7 @@ export function allocEnemyBullet(host: PoolHost): number {
     }
   }
 
-  let wasFull = false;
   if (chosen === -1) {
-    wasFull = true;
     let oldest = -1;
     let oldestUid = 0;
     for (let i = 0; i < len; i++) {
@@ -865,13 +899,7 @@ export function allocEnemyBullet(host: PoolHost): number {
   const index = claim(host, pool, ENEMY_BULLET_TABLE, chosen);
   host.bulletAllocCursor = chosen + 1 < len ? chosen + 1 : 0;
 
-  let activeCount = len;
-  if (!wasFull) {
-    activeCount = 0;
-    for (let i = 0; i < len; i++) {
-      if (at(pool, i).active) activeCount += 1;
-    }
-  }
+  const activeCount = (at(pool, index) as CountedBullet).counter.count;
   if (activeCount > (host.bulletHighWater ?? 0)) host.bulletHighWater = activeCount;
   return index;
 }
