@@ -5,6 +5,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { normalizeNavGamepad } from '../nav/useFocusNav';
 import { cx } from '../kit';
 
 // Static string-literal `new URL(..., import.meta.url).href` calls so Vite bundles & hashes every PNG cleanly!
@@ -210,8 +211,12 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
         : [];
       for (let i = 0; i < pads.length; i++) {
         const pad = pads[i];
-        if (!pad || !pad.connected) continue;
-        const down = Boolean(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed || pad.buttons[9]?.pressed);
+        if (!pad?.connected) {
+          prevPressed.delete(i);
+          continue;
+        }
+        const { pressed } = normalizeNavGamepad(pad);
+        const down = pressed(0) || pressed(2) || pressed(9);
         const wasDown = prevPressed.get(i) ?? true; // ignore buttons held prior to mount
         prevPressed.set(i, down);
         if (down && !wasDown) {

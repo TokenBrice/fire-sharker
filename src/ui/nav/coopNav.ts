@@ -317,7 +317,10 @@ function usePilotPane(
   return {
     index: nav.focusedIndex,
     active,
-    getItemProps: (i: number) => nav.getItemProps(i, { disabled: pane.disabled[i] === true }),
+    getItemProps: (i: number) => ({
+      ...nav.getItemProps(i, { disabled: pane.disabled[i] === true }),
+      'data-confirm-focused': true,
+    }),
     activate,
   };
 }

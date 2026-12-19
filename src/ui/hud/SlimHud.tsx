@@ -3,6 +3,7 @@ import { pIconsRequiredForNextTier } from '@sim/constants';
 import { Icon } from '../kit';
 import { formatCount, medalProgress } from '../format';
 import { formatBombStock } from './activeModule';
+import { GuardPips } from './GuardPips';
 import { BezelBadges } from './BezelBadges';
 import life1 from '../../../assets/ui/life-p1.png';
 import life2 from '../../../assets/ui/life-p2.png';
@@ -38,6 +39,7 @@ export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
             {Array.from({ length: p.maxShieldCharges }, (_, i) =>
               <i key={i} className={'fs-touch-pip' + (i < p.shieldCharges ? ' is-on' : '')} />)}
           </span>
+          <GuardPips pilot={p} />
           <span className="fs-touch-cap-track" data-locked={p.capacitorLockoutTicks > 0}
             aria-label={'Capacitor ' + p.capacitorPercent + '%' + (p.capacitorLockoutTicks > 0 ? ' locked' : '')}>
             <span className="fs-touch-cap-fill" style={{ width: Math.min(100, p.capacitorPercent) + '%' }} />
@@ -45,7 +47,7 @@ export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
         </span>
         <span className="fs-slim-level" aria-label={'Level ' + p.weaponLevel + (max ? ' max' : ', ' + p.pIconsInTier + ' of ' + need + ' power icons')}>
           {max ? 'MAX' : 'LV ' + p.weaponLevel}
-          <span>{p.focusHeld ? 'FOCUS' : max ? '' : Math.min(p.pIconsInTier, need) + '/' + need + ' P'}</span>
+          <span>{(p.focusCoastTicks ?? 0) > 0 ? 'COAST' : p.focusHeld ? 'FOCUS' : max ? '' : Math.min(p.pIconsInTier, need) + '/' + need + ' P'}</span>
         </span>
         {p.maxBombs > 0 && <span className="fs-slim-stock" aria-label={stock + ' bombs'}><img src={bomb} alt="" />{stock}</span>}
         <span className="fs-slim-medals" aria-label={'1UP medals ' + progress}><img src={medal} alt="" />{progress}</span>

@@ -11,7 +11,10 @@ export function coopWarningText(status: CoopInputBannerState): string | null {
     case 'shared_keyboard_unsupported':
       return STRINGS_EN.warnings.sharedKeyboard2P;
     case 'missing_p2_source':
-      return '2P INPUT MISSING: CONNECT A GAMEPAD FOR PLAYER 2 (KEYBOARD + GAMEPAD OR 2 GAMEPADS).';
+      if (status.p1Source === 'none') {
+        return status.p2Source === null ? 'P1 AND P2 DISCONNECTED · RECONNECT BOTH GAMEPADS.' : 'P1 DISCONNECTED · RECONNECT PLAYER 1 GAMEPAD.';
+      }
+      return 'P2 INPUT MISSING · CONNECT A GAMEPAD FOR PLAYER 2.';
   }
 }
 

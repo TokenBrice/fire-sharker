@@ -332,8 +332,17 @@ export class InputPoller {
   }
 
   setSwapP1P2(swapped: boolean): void {
+    const changed = swapped !== this.swapP1P2;
     this.swapP1P2 = swapped;
-    this.reassignSources();
+    if (this.sourceLockActive()) {
+      if (!changed) return;
+      const p1 = this.p1Source;
+      this.p1Source = this.p2Source ?? 'none';
+      this.p2Source = p1 === 'none' ? null : p1;
+      for (const [index, owner] of this.lostPads) this.lostPads.set(index, owner === 0 ? 1 : 0);
+    } else {
+      this.reassignSources();
+    }
     this.emitValidation();
   }
 
@@ -399,6 +408,8 @@ export class InputPoller {
 
   private readonly handleKeyDownEvent = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    // A fresh DOM press proves the previous key was released, even if blur swallowed keyup.
+    this.suppressedCodes.delete(event.code);
     const actions = this.keyToActions.get(event.code);
     if (actions) {
       const isPauseOnly = actions.every((a) => a === 'pause');
@@ -581,11 +592,12 @@ export class InputPoller {
   private readAxes(axes: readonly number[]): number {
     const x = axes[0] ?? 0;
     const y = axes[1] ?? 0;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(x, y) <= this.deadzone) return 0;
+    // tan(22.5°) bounds each cardinal sector. The intervening 45° sectors use both bits.
+    const slope = Math.SQRT2 - 1;
     let bits = 0;
-    if (x < -this.deadzone) bits |= PLATFORM_INPUT_BIT.LEFT;
-    if (x > this.deadzone) bits |= PLATFORM_INPUT_BIT.RIGHT;
-    if (y < -this.deadzone) bits |= PLATFORM_INPUT_BIT.UP;
-    if (y > this.deadzone) bits |= PLATFORM_INPUT_BIT.DOWN;
+    if (Math.abs(x) > Math.abs(y) * slope) bits |= x < 0 ? PLATFORM_INPUT_BIT.LEFT : PLATFORM_INPUT_BIT.RIGHT;
+    if (Math.abs(y) > Math.abs(x) * slope) bits |= y < 0 ? PLATFORM_INPUT_BIT.UP : PLATFORM_INPUT_BIT.DOWN;
     return bits;
   }
 

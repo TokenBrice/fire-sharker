@@ -317,10 +317,6 @@
     align-content: center;
     gap: 8px;
   }
-  .fs-touch-actions[data-count='3'],
-  .fs-touch-actions[data-count='4'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .fs-touch-btn {
     min-width: 52px;
     min-height: 64px;
@@ -336,9 +332,6 @@
     gap: 4px;
     text-transform: uppercase;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 3px 8px rgb(0 0 0 / 0.45);
-  }
-  .fs-touch-actions[data-count='2'] .fs-touch-btn.is-bomb {
-    min-height: 76px;
   }
   .fs-touch-btn.is-bomb {
     border-color: #d96b52;
@@ -639,12 +632,6 @@
     padding-bottom: 10px;
     gap: 10px;
   }
-  .fs-touch-actions[data-count='2'] .fs-touch-btn {
-    min-height: 76px;
-  }
-  .fs-touch-actions[data-count='2'] .fs-touch-btn.is-bomb {
-    min-height: 92px;
-  }
 }
 
 /* Short landscape phones (e.g. 780x360): keep wing headers compact so controls retain full thumb room. */
@@ -674,14 +661,6 @@
     align-content: center;
     padding-bottom: 0;
     gap: 6px;
-  }
-  .fs-touch-actions[data-count='2'] .fs-touch-btn,
-  .fs-touch-actions[data-count='2'] .fs-touch-btn.is-bomb {
-    min-height: 62px;
-  }
-  .fs-touch-actions[data-count='3'],
-  .fs-touch-actions[data-count='4'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

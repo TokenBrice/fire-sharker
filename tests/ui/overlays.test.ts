@@ -17,6 +17,8 @@ import {
 } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { derivePilotStats } from '@sim/systems/pilotStatsMut';
+import { createDefaultPilotStatBlock } from '@sim/state/pilotStats';
 import type { PilotStatus } from '@sim/state/world';
 import { formatMultiplier, isPilotBenched, refitBenchedLabel } from '@ui/format';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
@@ -24,6 +26,7 @@ import { coopNavBindings } from '@ui/nav/coopNav';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
+import { V8AttractScreen } from '@ui/overlays/V8TitleStage';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
 import { TITLE_ZONES, WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
@@ -272,6 +275,23 @@ describe('held-button edge guard (useFocusNav / useDualCursorNav → Refit Bay)'
     expect(c.textContent).toContain('REFIT');
   });
 
+  it('dismisses Attract on Linux Xbox Start and ignores raw L3', async () => {
+    const onDismiss = vi.fn();
+    const raw = (b: number): Gamepad => {
+      const pad = fakePad(0, [b]);
+      return { ...pad, id: 'Xbox 360 Controller', mapping: '', buttons: pad.buttons.slice(0, 11), axes: Array(8).fill(0) };
+    };
+    pads[0] = raw(-1);
+    mount(createElement(V8AttractScreen, { onDismiss }));
+    await frames();
+    pads[0] = raw(9);
+    await frames();
+    expect(onDismiss).not.toHaveBeenCalled();
+    pads[0] = raw(7);
+    await frames();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
   it('heldGamepadNavButtons reports only nav buttons currently held', () => {
     expect([...heldGamepadNavButtons(0)]).toEqual([]);
     pads[0] = fakePad(0, [0, 3, 5]);
@@ -305,6 +325,25 @@ describe('held-button edge guard (useFocusNav / useDualCursorNav → Refit Bay)'
 /* ------------------------------------------------------------------ */
 
 describe('2P Refit Bay source ownership', () => {
+  it('routes Tab then Enter to the focused P2 card only', () => {
+    const { c, onDraftAction } = mountBay(offerOf(overhaulStep(), overhaulStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], VALID_KB_PAD);
+    for (let i = 0; i < 5; i++) tap('Tab');
+    expect(document.activeElement).toBe(c.querySelectorAll('button[data-nav-index]')[4]);
+    tap('Enter');
+    expect(onDraftAction.mock.calls).toEqual([[1, 'pick_1']]);
+  });
+
+  it('matches sim stats across all planes, individual modules and full builds', () => {
+    const tables = { weaponPlanes: WEAPON_PLANES, systemModules: SYSTEM_MODULES };
+    for (const id of WEAPON_PLANE_ORDER) {
+      const modules = eligibleModules(id);
+      for (const build of [[], ...modules.map(m => [m]), modules.slice(0, 6), modules.slice(-6)]) {
+        const out = createDefaultPilotStatBlock(id, tables);
+        expect(previewPilotStats(id, build)).toEqual(derivePilotStats(out, id, moduleMaskOf(build), tables));
+      }
+    }
+  });
+
   it('derives each pilot’s nav sources from coopInputStatus (P1 never steals P2’s pad)', () => {
     const bindings = coopNavBindingsOf(VALID_KB_PAD);
     expect(bindings.p1.sources).toEqual([KEYBOARD_PRIMARY]);
@@ -320,6 +359,15 @@ describe('2P Refit Bay source ownership', () => {
     // Headless / unassigned P2: secondary keyboard fallback, never a P1-owned device.
     expect(coopNavBindingsOf({ p1Source: 'keyboard', p2Source: null }).p2.sources).toEqual([KEYBOARD_SECONDARY]);
     expect(coopNavBindingsOf({ p1Source: 'gamepad:0', p2Source: null }).p2.sources).toEqual([KEYBOARD_PRIMARY]);
+  });
+
+  it('prompts a ready local pilot to wait for the online partner', () => {
+    const c = mount(createElement(DraftPickerOverlay, {
+      offer: offerOf(overhaulStep()), pilots: [pilotInput('wpn_spread', []), pilotInput('wpn_beam', [])],
+      localPilot: 1, onDraftAction: vi.fn(),
+    }));
+    expect(byId(c, 'refit-prompt').textContent).toContain('Waiting for partner');
+    expect(byId(c, 'refit-prompt').textContent).not.toContain('Choose');
   });
 
   it('per-column footer hints follow the live sources', () => {
@@ -426,8 +474,9 @@ describe('benched pilots, READY — WAITING and blocked dispatch', () => {
 describe('blocked 2P launches + Pause disconnect warning', () => {
   it('missing-P2 copy no longer suggests a shared keyboard', () => {
     const text = coopWarningText(MISSING_P2);
-    expect(text).toBe('2P INPUT MISSING: CONNECT A GAMEPAD FOR PLAYER 2 (KEYBOARD + GAMEPAD OR 2 GAMEPADS).');
+    expect(text).toBe('P2 INPUT MISSING · CONNECT A GAMEPAD FOR PLAYER 2.');
     expect(text).not.toContain('SECONDARY KEYBOARD');
+    expect(coopWarningText({ ...MISSING_P2, p1Source: 'none', p2Source: 'keyboard' })).toContain('P1 DISCONNECTED');
     expect(isCoopInputBlocked('coop', MISSING_P2)).toBe(true);
     expect(isCoopInputBlocked('solo', MISSING_P2)).toBe(false);
     expect(isCoopInputBlocked('coop', VALID_KB_PAD)).toBe(false);
@@ -497,6 +546,31 @@ function pausedSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
 }
 
 describe('Pause (2-column command modal)', () => {
+  it('does not resume when Enter activates the slim fullscreen toggle', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-aspect-ratio'), addEventListener: noop, removeEventListener: noop }));
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    try {
+      const actions = mockActions();
+      const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions }));
+      const fullscreen = c.querySelector<HTMLButtonElement>('header button')!;
+      act(() => fullscreen.focus());
+      tap('Enter');
+      expect(actions.toggleFullscreen).toHaveBeenCalledOnce();
+      expect(actions.setPaused).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenEnabled');
+    }
+  });
+
+  it('uses Classic stage terminology and explains practice aborts', () => {
+    const actions = mockActions();
+    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot({ campaignMode: 'classic' }), actions }));
+    expect(byId(c, 'abort-note').textContent).toContain('STAGE CHECKPOINT');
+    act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ runKind: 'boss_practice' }), actions })));
+    expect(byId(c, 'abort-note').textContent).toContain('PRACTICE ENDS');
+    expect(byId(c, 'abort-note').textContent).not.toContain('BANKED');
+  });
+
   it('←/→ on a focused settings row adjusts the value in place (no nav move)', () => {
     const actions = mockActions();
     const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions }));
@@ -786,6 +860,64 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     expect(actions.startSortie).toHaveBeenLastCalledWith(expect.objectContaining({ runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_flamer', null] }));
   });
 
+  const checkpoint: NonNullable<HudSnapshot['runCheckpoint']> = {
+    runId: 'two', nextSectorId: 'classic_s3', sectorName: 'AZURE ARCHIPELAGO', sectorIndex: 2,
+    campaignMode: 'classic', mode: 'coop', weapons: ['wpn_beam', 'wpn_flamer'], threatRank: 0,
+    arcadePure: false, savedAtIso: '2026-12-08T00:00:00.000Z',
+  };
+
+  it.each(['discard-checkpoint', 'p1-ready', 'launch-sortie'])('P2 A only readies P2 while %s has focus', async id => {
+    pads[0] = fakePad(0, []);
+    const actions = mockActions();
+    const snapshot = createHudFixture({ mode: 'coop', coopInputStatus: VALID_KB_PAD, hasCheckpoint: true, runCheckpoint: checkpoint });
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot, actions }));
+    act(() => byId(c, id).focus());
+    expect(document.activeElement).toBe(byId(c, id));
+    const deck = c.querySelector('[aria-activedescendant]')!;
+    expect(deck.contains(document.getElementById(deck.getAttribute('aria-activedescendant')!))).toBe(true);
+    await frames();
+    pads[0] = fakePad(0, [0]);
+    await frames(2);
+    expect([...byId(c, 'coop-ready-state').children].map(el => el.getAttribute('data-ready'))).toEqual(['false', 'true']);
+    expect(actions.discardCheckpoint).not.toHaveBeenCalled();
+    expect(actions.startSortie).not.toHaveBeenCalled();
+  });
+
+  it('checks co-op checkpoint input readiness on a solo deck', () => {
+    const actions = mockActions();
+    const snapshot = createHudFixture({ mode: 'solo', coopInputStatus: MISSING_P2, runCheckpoint: checkpoint });
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot, actions }));
+    expect(byId(c, 'checkpoint-row').textContent).toContain('2P CHECKPOINT');
+    click(c, 'resume-checkpoint');
+    expect(actions.resumeCheckpoint).not.toHaveBeenCalled();
+    act(() => root!.render(createElement(WeaponSelectOverlay, { snapshot: { ...snapshot, coopInputStatus: VALID_KB_PAD }, actions })));
+    click(c, 'resume-checkpoint');
+    expect(actions.resumeCheckpoint).toHaveBeenCalledOnce();
+  });
+
+  it('cycles only the two available S4 phases and leaves arrows free for navigation', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: unlockedProfile() }), actions }));
+    click(c, 'sortie-type-boss_practice');
+    click(c, 'practice-phase');
+    click(c, 'practice-phase');
+    click(c, 'practice-boss');
+    const boss = byId(c, 'practice-boss');
+    const phase = byId(c, 'practice-phase');
+    expect(phase.textContent).toContain('PH 1');
+    vi.spyOn(boss, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 60, 20));
+    vi.spyOn(phase, 'getBoundingClientRect').mockReturnValue(new DOMRect(180, 100, 60, 20));
+    act(() => boss.focus());
+    tap('ArrowRight');
+    expect(document.activeElement).toBe(phase);
+    tap('q');
+    expect(phase.textContent).toContain('PH 2');
+    tap('Enter');
+    expect(phase.textContent).toContain('PH 1');
+    tap('ArrowLeft');
+    expect(document.activeElement).toBe(boss);
+  });
+
   it('Boss Practice: zero rank gate — every reached boss, all Phases 1/2/3 immediately, ◂▸ steppers and MY LAST BUILD', () => {
     const actions = mockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: unlockedProfile() }), actions }));
@@ -795,7 +927,7 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     // Boss stepper starts on the first reached boss in canonical order and cycles through the roster.
     expect(bossOf()).toBe('boss_s1_colossus');
     expect(q(c, 'practice-boss')!.textContent).toContain('S-1 COLOSSUS');
-    expect(q(c, 'practice-boss')!.getAttribute('aria-label')).toContain('Left or right to change');
+    expect(q(c, 'practice-boss')!.getAttribute('aria-label')).toContain('Confirm to advance');
     // All phases are immediately available (zero Squadron Rank gate): 1 → 2 → 3 → 1.
     expect(byId(c, 'practice-phase').textContent).toContain('PH 1');
     click(c, 'practice-phase');
@@ -832,7 +964,10 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).not.toBeNull();
     for (let rank = 0; rank <= 5; rank++) expect(q(c, `threat-rank-${rank}`), `T${rank}`).not.toBeNull();
     for (let rank = 0; rank <= 5; rank++) expect(byId(c, `threat-rank-${rank}`).getAttribute('aria-disabled'), `T${rank}`).toBeNull();
+    click(c, 'threat-rank-4');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('MEDALS REPLACE CRATES');
     click(c, 'threat-rank-5');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('2 MODULE CHOICES');
     expect(byId(c, 'threat-rank-5').getAttribute('aria-pressed')).toBe('true');
     expect(byId(c, 'threat-rank-info').textContent).toContain('THREAT 5');
     click(c, 'sortie-type-drop_in');

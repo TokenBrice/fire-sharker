@@ -21,6 +21,44 @@ function frame(patch: Partial<HudSnapshot>) {
 }
 
 describe('Combat telemetry', () => {
+  it('shows Sovereign guards beside shields and compact module cues without claiming extra shields', () => {
+    const pilot = createPilotHudFixture(0, {
+      trophyGuardUses: 2, shieldCharges: 2, maxShieldCharges: 2, focusCoastTicks: 6, bombs: 0,
+      modules: ['sys_hull_vector_thrusters', 'sys_tac_sabot_core', 'sys_focus_dive_planes',
+        'sys_focus_flywheel', 'sys_hull_breakaway', 'sys_warhead_reserve_pump'],
+    });
+    const root = frame({ pilots: [pilot, createPilotHudFixture(1)] });
+    expect(root.querySelectorAll('.fs-shield-cells .fs-guard-pips i')).toHaveLength(2);
+    expect(root.querySelectorAll('.fs-shield-cells .fs-cell.on')).toHaveLength(2);
+    const cues = root.querySelector('.fs-module-cues')?.textContent;
+    for (const text of ['VEC +10%', 'PIERCE +1', 'COAST', 'BREAKAWAY', 'PUMP 50%']) expect(cues).toContain(text);
+    const focused = frame({ pilots: [{ ...pilot, trophyGuardUses: 0, focusHeld: true, focusCoastTicks: 0, iFrames: 10 }, createPilotHudFixture(1)] });
+    expect(focused.querySelector('.fs-guard-pips')).toBeNull();
+    expect(focused.querySelector('.fs-module-cues')?.textContent).toContain('DIVE');
+    expect(focused.querySelector('.fs-module-cues')?.textContent).toContain('INVULN');
+    expect(focused.querySelector('.fs-module-cues')?.textContent).not.toContain('COAST');
+  });
+
+  it('keeps escaped railcars distinct from destroyed or guarding hardpoints', () => {
+    const root = frame({ boss: {
+      ...createHudFixture().boss, active: true, bossId: 'boss_s3_rail_fortress',
+      parts: [{ id: 'boss_s3_rail_fortress_turret_rl', label: 'RAIL', role: 'turret', armorGroup: 0, state: 'escaped', hpPct: 0 }],
+    } });
+    const rail = root.querySelector('.fs-hardpoint.is-escaped');
+    expect(rail?.getAttribute('aria-label')).toBe('RAIL escaped');
+    expect(rail?.textContent).toBe('RAIL ESCAPED');
+    expect(root.querySelector('.is-down')).toBeNull();
+  });
+
+  it.each(['UNDERPASS', 'SUBMERGED'] as const)('reserves a separate status column for %s beside dormant chips', presenceLabel => {
+    const root = frame({ boss: {
+      ...createHudFixture().boss, active: true, bossId: 'boss_s6_otakebi', presenceLabel,
+      parts: [{ id: 'boss_s6_otakebi_pylon_l', label: 'PYL', role: 'hardpoint', armorGroup: 0, state: 'dormant', hpPct: 0, activeFromPhase: 2 }],
+    } });
+    expect(root.querySelector('.fs-boss-parts > .fs-hardpoints + .fs-boss-presence')?.textContent).toBe(presenceLabel);
+    expect(root.querySelector('.fs-hardpoint')?.getAttribute('aria-label')).toContain('dormant until PH3');
+  });
+
   it.each([
     [24, 0, '24/30'],
     [24, 1, '24/30'],
@@ -69,7 +107,7 @@ describe('Combat telemetry', () => {
       },
     });
     expect(root.querySelector('.is-optional')).toBeNull();
-    expect(root.querySelector('[data-testid="boss-armor"]')?.textContent).toBe('CORE SEALED');
+    expect(root.querySelector('.fs-boss-parts > .fs-hardpoints + [data-testid="boss-armor"]')?.textContent).toBe('CORE SEALED');
     expect(root.querySelector('[data-armor="sealed"]')?.getAttribute('aria-valuenow')).toBe('100');
   });
 

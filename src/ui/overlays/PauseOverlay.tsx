@@ -31,7 +31,7 @@ export function SlimFullscreen({ actions }: { actions: GameActions }) {
   const slim = useSlimFlight();
   if (!slim || !document.fullscreenEnabled) return null;
   return (
-    <button className="fs-btn" type="button" onClick={() => actions.toggleFullscreen()}>
+    <button className="fs-btn" data-confirm-focused type="button" onClick={() => actions.toggleFullscreen()}>
       <Icon name="fullscreen" size={16} /> Fullscreen
     </button>
   );
@@ -298,16 +298,19 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
 }
 
 function AbortNote({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
+  if (s.runKind === 'boss_practice' || s.sortieSelection.kind === 'boss_practice') {
+    return <p className="fs-abort-note" data-testid="abort-note">PRACTICE ENDS. NO SCORE OR CHECKPOINT IS SAVED.</p>;
+  }
   const banked = s.hasCheckpoint;
   return (
     <p className="fs-abort-note" data-testid="abort-note">
       <Badge tone="crimson">ABORT</Badge> THE RUN ENDS AND YOUR SCORE IS BANKED.{' '}
       {banked ? (
         <>
-          <Badge tone="emerald">CHECKPOINT</Badge> A SECTOR CHECKPOINT IS SAVED.
+          <Badge tone="emerald">CHECKPOINT</Badge> THIS RUN’S {stageWord(s.campaignMode)} CHECKPOINT IS CLEARED.
         </>
       ) : (
-        <>NO SECTOR CHECKPOINT SAVED YET.</>
+        <>NO {stageWord(s.campaignMode)} CHECKPOINT SAVED YET.</>
       )}
     </p>
   );

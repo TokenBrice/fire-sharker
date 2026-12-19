@@ -621,9 +621,9 @@ describe('SWAP bay tiles', () => {
 });
 
 describe('combat controls', () => {
-  it('the ACTIVE input is labelled AFTERBURNER (the only v0.7 active ability)', () => {
-    expect(COMBAT_CONTROL_LABELS.afterburner).toBe('AFTERBURNER');
-    expect(COMBAT_CONTROLS.map((r) => r.action)).toContain('AFTERBURNER');
+  it('the ACTIVE input covers all four Active modules', () => {
+    expect(COMBAT_CONTROL_LABELS.active).toBe('ACTIVE');
+    expect(COMBAT_CONTROLS.map((r) => r.action)).toContain('ACTIVE');
     expect(COMBAT_CONTROLS.map((r) => r.action)).not.toContain('AVIONICS');
   });
 });

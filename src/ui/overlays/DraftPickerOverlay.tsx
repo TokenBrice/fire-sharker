@@ -296,7 +296,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
           ))}
         </div>
         <footer className="fs-rb-prompt" data-testid="refit-prompt">
-          {props.localPilot !== undefined ? <span>Pilot {props.localPilot + 1} · Choose your refit</span> : coop ? (
+          {props.localPilot !== undefined ? <span>Pilot {props.localPilot + 1} · {view.pilots[props.localPilot]?.nav.kind === 'ready' ? 'Ready · Waiting for partner' : 'Choose your refit'}</span> : coop ? (
             <>
               <span className="fs-rb-hint is-p1">P1 · {bindings.p1.hint}</span>
               <span className="fs-rb-hint is-p2">P2 · {bindings.p2.hint}</span>

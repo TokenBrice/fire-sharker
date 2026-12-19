@@ -347,8 +347,7 @@ export const COMBAT_CONTROL_LABELS = {
   shot: 'SHOT',
   bomb: 'BOMB',
   dodge: PRECISION_DODGE_LABEL,
-  /** `ACTIVE` input — fires the Afterburner Thrusters dash when that System Module is fitted. */
-  afterburner: 'AFTERBURNER',
+  active: 'ACTIVE',
   autofire: 'AUTOFIRE',
   pause: 'PAUSE',
 } as const;

@@ -607,6 +607,11 @@ function readGamepad(
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
   const pad = navigator.getGamepads()[index];
   if (!pad || !pad.connected) return null;
+  return normalizeNavGamepad(pad, triggerCal);
+}
+
+export function normalizeNavGamepad(pad: Gamepad, triggerCal?: Map<number, number>) {
+  const index = pad.index;
   const rawPressed = (b: number): boolean => pad.buttons[b]?.pressed === true;
   const xboxRaw = isLinuxXboxRawPad(pad);
   let ltPressed = false;
@@ -1409,9 +1414,19 @@ export function useModalFocusTrap(containerRef: RefObject<HTMLElement | null>, e
     const prevFocus = active && !(containerRef.current?.contains(active) ?? false) ? active : null;
 
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const root = containerRef.current;
       if (!root) return;
+      // A Tab-focused button may belong to a different virtual cursor, or none at all.
+      const button = document.activeElement;
+      if ((e.key === 'Enter' || e.key === ' ') && button instanceof HTMLButtonElement &&
+          root.contains(button) && button.matches('[data-confirm-focused]:not([data-focused="false"])')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) button.click();
+        return;
+      }
+      if (e.key !== 'Tab') return;
       e.preventDefault();
       const focusables = collectModalFocusables(root);
       if (focusables.length === 0) {
