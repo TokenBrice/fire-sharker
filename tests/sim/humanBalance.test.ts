@@ -190,7 +190,8 @@ const CLASSIC_GATES = {
    * multiplier removed): FS 12 / Lancer 12 / Shrike 12 / Wasp 12 / Torch 11; the Wasp floor is re-set to 12 − 3 = 9.
    * balance-v5 (D-078): FS 12 / Lancer 12 / Shrike 10 / Wasp 12 / Torch 12 (48 seeds: 48 / 46 / 45 / 48 / 48).
    */
-  averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 7, wpn_seeker: 9, wpn_flame: 9 } as Record<string, number>,
+  // plane-parity W0–W3: Shrike restored 45 -> 48/48 (12/12 first-12), so floor returns 7 -> 9 (12 - 3).
+  averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 9, wpn_seeker: 9, wpn_flame: 9 } as Record<string, number>,
   /**
    * 5-plane `average` mean. The intended cap is 0.95 (inclusive; the r1 review put it back from c1's 0.98), but the
    * f1 tree measures 59/60 (98.3%), so the cap sits at the measured value with no margin (rounded up only past float error).
@@ -200,6 +201,7 @@ const CLASSIC_GATES = {
    */
   // 0.984 = 59/60 (f1); post-pixelLab W3–W5 (2026-12-18, D-085/P1–P7; Classic schedule untouched, shared card & Wasp targeting changes apply):
   // 48-seed 235/240 (FS 48 / Lancer 48 / Shrike 45 / Wasp 46 / Torch 48), first 12 seeds 60/60 (100.0%).
+  // plane-parity W0–W3 (2026-12-19): 48-seed 238/240 (FS 48 / Lancer 47 / Shrike 48 / Wasp 47 / Torch 48), 0 TO, first 12 seeds 60/60 (100.0%).
   averageMeanBand: { min: 0.75, max: 1.0 },
   /** Max − min plane clear rate (`average`, 12 seeds), c1 corrected bot 8 pp (+2 seeds). */
   averageSpreadMax: 0.25,

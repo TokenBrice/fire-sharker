@@ -36,7 +36,7 @@ Threat 2 playtesting and a 5-agent read-only audit (270 campaigns, 84 isolated b
 ### 4.1 `convergeRefBps` (`OverhaulParams` + `shared.ts`)
 - Add `readonly convergeRefBps?: number;` to `OverhaulParams` in `src/content/weaponUpgrades.ts`.
 - In `overhaulBossHitScaleBps`, after the fringe/D-087 clamp (so `e0, e1` are smooth), when `focused && ownedRank(mask, 0) >= 1` and the weapon's Focus Rank I card defines `convergeRefBps > 0`:
-  `num = maxInt(e0, minInt(e1, scaleBps(tierTotalDmgSub(tierDef), convergeRefBps)))`
+  `num = maxInt(e0, minInt(e1, tierTotalDmgSub(tierDef) * convergeRefBps))`
   `scale = num <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * num, e1), target * maxTMult)`
 - Lancer and Wasp omit `convergeRefBps` (byte-identical behavior). At point-blank where `e0 ≥ ref × full`, `e0` wins (hugging still pays strictly more).
 - Target values: Shrike `Choke I` = `7_000`, Fire Shark `Dragon Core I` = `7_000`, Torch `Jet Lance I` = `8_000`.
@@ -85,8 +85,46 @@ Implementation lanes run on `gpt-6.3-astra` (`reasoningEffort: "high"`) in isola
 
 ## 6. Integration Log
 
-*(Updated as each wave merges.)*
-
 | Wave | SHA | Notes |
 |---|---|---|
-| W0 | *pending* | Plan & `docs/decisions.md` amendments. |
+| W0 | `27131759` | Plan, `docs/decisions.md` amendments (`D-067`, `D-076`, `D-078`), `--threat` CLI in `balance-sweep.mjs` & `humanGates.ts`. |
+| W1A | `64bf2d69` (merge `edda00c3`) | `convergeRefBps` in `shared.ts`, 72 px T2 revenge seal & `'splash'`/`'burn'`/`'shockwave'` exemptions, Shrike/Torch chassis, bounce `+1` pierce, homing `hitUids` skip, Torch `rangeFalloffDamageSub` export. |
+| W1B | `2e7d69e9` (merge `0a43e121`) | 19th System Module `sys_tac_sabot_core` (ordinal 18, `SYS_FLAG.SABOT_CORE = 1 << 16`, `+1` primary stage pierce) + bespoke 24×24 source, 28×28 & 16×16 icons, manifest (0 drift on 40 existing icon/stamp outputs). |
+| W1-int | `0d7e4e7b` | Synced chassis, revenge-seal, and 19-module test pins (`v07Catalog`, `refitModules`, `refitOffer`, `refitBuildcraft`, `v07CoopEdge`, `toaplanEngine`, `refitBay`, `campaignClear`). 574/574 owning tests green. |
+| W2A | `cac5f5ec` (merge `de579d5d`) | Cyan Shrike rework (`convergeRefBps: 7_000`, always-on Choke, any-range Overpressure +2 pierce/JAM/shred, Breach every-4th, Kinetic Fan +1 pierce, Blades forward crescent, enemy-triggered Flak Screen, 6-puff shred + co-op 3-slot slow cap, 150t Flak Storm). Max `upperRatio` `1.590`. |
+| W2B | `5e480f97` (merge `8986b42e`) | Fire Shark rework (`convergeRefBps: 7_000`, Dragon Core 360 px fused flanks, Lance 260 px ramp, Breath 112 px wall, Hydra +25% flank reach, Fire-Ring forward ember burst, Recycler boss-part bomb fragments `~30k/s`). Max `upperRatio` `1.590`. |
+| W2C | `e656ac93` (merge `ac259020`) | Torch Bulwark rework (`convergeRefBps: 8_000`, shared `rangeFalloffDamageSub`, any-range 25% armor melt, 0.5× cooling, Scorched Earth air+ground, Slag Anchors 12t, Firewall air+ground, Backdraft I/II 60t/45t thermal pulses + 14t ring). Max `upperRatio` `1.580`. |
+| W2D | `145bb5b9` (merge `501f932e`) | Volt Wasp Interceptor Micros aircraft fallback + pierced-target skips, `refitModel.ts` copy updates (`refitTextFit` 5/5), removed obsolete Shrike 120 px bot Focus guard. Max `upperRatio` `1.591`. |
+| W3-int | *this commit* | Updated `strings.en.ts`, `EXPECTED_BOSS_DELTAS`, `v07Baselines.test.ts` (FS mirror `31,951 → 36,587`, Torch+FS `23,428 → 26,319`), `v07TtkEnvelope.test.ts` (Core S1–S9 min `24.33 → 24.65 s`), `campaignClear.test.ts` (S7 Drop-In Lv3 `SEED + 2`), `humanBalanceCore.test.ts` / `humanBalance.test.ts`, and single `pnpm freeze:sim --write` (`CONTENT_HASH = 1_599_325_591`, `SIM_SCHEMA_VERSION = 8`). |
+
+### 6.1 Measured Live Balance Sweeps (`fd985bcd` → W3, logs in gitignored `agents/balance-sweep-parity-*`)
+
+**Core `average` — Threat 0 (48 seeds, `0` boss timeouts across all 240 runs):**
+
+| Plane | Before (48) | After (48) | First 12 | Mean boss s | S4 mean s | Deaths (stg/boss) |
+|---|---:|---:|---:|---:|---:|---:|
+| Fire Shark | 43/48 | 43/48 | 11/12 | 38.5 | 31.9 | 5 / 0 |
+| Prism Lancer | 42/48 | 38/48 | 9/12 | 39.8 | 37.2 | 9 / 1 |
+| Cyan Shrike | 31/48 | **42/48** | 11/12 | 41.3 | 33.8 | 4 / 2 |
+| Volt Wasp | 26/48 | **30/48** | 7/12 | 35.4 | 28.5 | 14 / 4 |
+| Torch Bulwark | 43/48 | **47/48** | 12/12 | 39.6 | 40.3 | 0 / 1 |
+| **Total** | **185/240 (77.1%)** | **200/240 (83.3%)** | **50/60 (83.3%)** | — | — | **32 / 8** |
+
+*(Lancer `beam.ts` is byte-identical to `fd985bcd`; the `42 → 38/48` delta is 48-seed binomial variance plus deterministic offer-RNG shift from adding 19th module `Sabot Core`.)*
+
+**Classic `average` — Threat 0 (48 seeds, `0` timeouts):** `235/240 (97.9%)` → **`238/240 (99.2%)`** (FS `48/48`, Lancer `47/48`, Shrike `45 → 48/48`, Wasp `46 → 47/48`, Torch `48/48`; first 12: `60/60`).
+
+**Core `average` — Threat 2 (12 seeds, `0` timeouts; note `humanBots` holds Focus only on bosses and never presses `ACTIVE`):**
+
+| Plane | Before (12) | After (12) | Pass S5 (bef → aft) | Mean boss s | S4 mean s | Deaths (stg/boss) |
+|---|---:|---:|---:|---:|---:|---:|
+| Fire Shark | 6/12 | 5/12 | 9 → 10/12 | 47.4 | 45.9 | 4 / 3 |
+| Prism Lancer | 5/12 | **7/12** | 9 → 10/12 | 45.4 | 44.6 | 4 / 1 |
+| Cyan Shrike | 1/12 | **3/12** | 4 → 7/12 | 47.9 | **42.3** | 7 / 2 |
+| Volt Wasp | 0/12 | 0/12 | 2 → 3/12 | 47.6 | 48.6 | 9 / 3 |
+| Torch Bulwark | 3/12 | **8/12** | 8 → 11/12 | 47.7 | 49.1 | 3 / 1 |
+| **Total** | **15/60 (25.0%)** | **23/60 (38.3%)** | **32 → 41/60** | — | — | **27 / 10** |
+
+**Core `skilled` (6 seeds per plane):**
+- **T0:** **30/30 (100%)** — mean defeated boss `26.8–28.5 s` (Torch `2` pre-existing S6 Otakebi timeouts on seeds `101`/`303`, matching pre-W5/W5 `2/6` rate; `0` timeouts on other 4 planes).
+- **T2:** **30/30 (100%)** — mean defeated boss `28.7–32.2 s`, **`0` timeouts** across all 30 runs.

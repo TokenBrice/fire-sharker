@@ -284,9 +284,9 @@ const COVERAGE_ROWS: readonly (readonly [
   // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
   // Core S1 seg0 opener shifted to atTick=48 post-takeoff breather: Wasp worst build 8,882 → 8,843 px.
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_766, 8_993],
-  // Taper the baked Fire Shark ribbon at ignition, keeping the nozzle clearance and damage width.
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 31_951],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_428, 23_428],
+  // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_428, 26_319],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -341,11 +341,11 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
   );
 
   // v0.9 f1: was Lancer+Lancer at 27,239 px (28.02%) until the Fire Shark flanks were drawn at their hit diameter.
-  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 31,951 px (32.87%) — 17.13 pp of headroom', () => {
+  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 36,587 px (37.64%) — 12.36 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
     const headline = worstOf('wpn_flamer', 'wpn_flamer');
-    expect(headline).toBe(31_951);
-    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3287, 3);
+    expect(headline).toBe(36_587);
+    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3764, 3);
     // Every other mandatory row sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {
       if (p1Weapon === 'wpn_flamer' && p2Weapon === 'wpn_flamer') continue;

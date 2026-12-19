@@ -472,7 +472,7 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core S1–S9 24.33–67.00 s, Classic C2–C9 12.06–69.87 s, C10 finale max 105.68 s; Core S10 finale band-only)', () => {
+  it('pins the locked envelope extremes (Core S1–S9 24.65–67.00 s, Classic C2–C9 12.06–69.87 s, C10 finale max 105.68 s; Core S10 finale band-only)', () => {
     const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isFinale(c))): readonly [GateCell, GateCell] => {
       const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
@@ -483,7 +483,8 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     // balance-v5: Shrike ×1.15 makes its 2P peak at S5 faster (was 27.01).
     // Core V2 D-082: Core S10 moved to the finale band, so the S1–S9 max is the S9 Wasp Arcade Pure cell (was 68.61 at S10).
     // W3 D-085: Schedule B grants S5×2 Overhauls (4 arriving at S6), so Shrike 2P T0 peak K 1.56 at S6 becomes min (24.33 s, was 25.14 s at S5).
-    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(24.33, 2);
+    // Plane-parity W2A: Shrike Breach peak 2600 -> 2400 bps keeps 5-pick ceiling 1.59x with Slipstream II/Flak I-II at 500, so 4-pick S6 peak is K 1.54 (24.65 s, was 24.33 s).
+    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(24.65, 2);
     expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(67.0, 2);
     const [classicMin, classicMax] = extremes('classic');
     // Overhauls v3 W8b: Shrike 2P peak K 1.15 at C2 (was 15.05); the max stays the Wasp at C7 (its floors sit at K 1.15).
