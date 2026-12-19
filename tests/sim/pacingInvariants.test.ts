@@ -511,6 +511,24 @@ describe('Core late-sector pacing', () => {
     expect(liveTicks).toBe(240);
   });
 
+  it.each([4, 6])('plays each S8 segment %i gust for its full active window', (index) => {
+    const world = startSegment('sec_8_tempest_trench', index);
+    const seg = CONTENT_REGISTRY.sectors.sec_8_tempest_trench.segments[index]!;
+    if (seg.kind !== 'fixed_set_piece') throw new Error('Expected a fixed storm segment');
+    const expected = new Array<number>(seg.durationTicks).fill(0);
+    for (const gust of seg.hazardEvents ?? []) {
+      if (gust.kind !== 'wind') continue;
+      const start = gust.atTick + gust.telegraphTicks;
+      expect(start + gust.durationTicks).toBeLessThanOrEqual(seg.durationTicks);
+      expected.fill(gust.forceFx, start, start + gust.durationTicks);
+    }
+    const actual = expected.map(() => {
+      stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      return world.stageWindForceFx;
+    });
+    expect(actual).toEqual(expected);
+  });
+
   it('spawns the sliding S9 portcullis after both unbroken gates expire', () => {
     const world = startSegment('sec_9_iron_bastion', 2);
     let sawPair = false;

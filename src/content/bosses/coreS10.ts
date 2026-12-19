@@ -141,14 +141,14 @@ const BREAK_SHARD_STAR: EnemyAttackDef = {
 const GUN_TRACK_X_FX = 13_824;
 /**
  * Articulated deck gun-tracks (relative to the flagship root): each battery glides fore-and-aft along its own
- * 48 px rail and ping-pongs at 0.75 px/t. The rail centres are the locked barbette sockets — fore pair y +42 px
- * (FL / FR), aft pair y -39 px (RL / RR) — and `trackOffsetFx` parks each battery on that socket at phase start.
+ * rail at 0.75 px/t, starting at the midpoint. At the 56 px high pass the aft pair uses only the
+ * lower 16 px of its groove so even its highest gun centre clears the 28 px boss bar.
  */
 const FORE_RAIL: readonly BossTrackPointDef[] = [{ xFx: -GUN_TRACK_X_FX, yFx: 4_608 }, { xFx: -GUN_TRACK_X_FX, yFx: 16_896 }];
-const AFT_RAIL: readonly BossTrackPointDef[] = [{ xFx: -GUN_TRACK_X_FX, yFx: -16_896 }, { xFx: -GUN_TRACK_X_FX, yFx: -3_072 }];
+const AFT_RAIL: readonly BossTrackPointDef[] = [{ xFx: -GUN_TRACK_X_FX, yFx: -7_168 }, { xFx: -GUN_TRACK_X_FX, yFx: -3_072 }];
 const RAIL_SPEED_FX = 192;
 const FORE_SOCKET_OFFSET_FX = 6_144; // 18 -> 42 px
-const AFT_SOCKET_OFFSET_FX = 6_912; // -66 -> -39 px
+const AFT_SOCKET_OFFSET_FX = 2_048; // -28 -> -20 px
 
 /**
  * Broadside battery on an articulated deck rail (the port column glides fore, the starboard column aft, so the
@@ -436,8 +436,8 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
     },
     broadside(BROADSIDE_FL, -13_824, 10_752, 120, FORE_RAIL, FORE_SOCKET_OFFSET_FX, RAIL_SPEED_FX, FORE_BROADSIDE_HP_SUB, true),
     broadside(BROADSIDE_FR, 13_824, 10_752, 195, FORE_RAIL, FORE_SOCKET_OFFSET_FX, -RAIL_SPEED_FX, FORE_BROADSIDE_HP_SUB, true),
-    broadside(BROADSIDE_RL, -13_824, -9_984, 157, AFT_RAIL, AFT_SOCKET_OFFSET_FX, RAIL_SPEED_FX, AFT_BROADSIDE_HP_SUB, false),
-    broadside(BROADSIDE_RR, 13_824, -9_984, 232, AFT_RAIL, AFT_SOCKET_OFFSET_FX, -RAIL_SPEED_FX, AFT_BROADSIDE_HP_SUB, false),
+    broadside(BROADSIDE_RL, -13_824, -5_120, 157, AFT_RAIL, AFT_SOCKET_OFFSET_FX, RAIL_SPEED_FX, AFT_BROADSIDE_HP_SUB, false),
+    broadside(BROADSIDE_RR, 13_824, -5_120, 232, AFT_RAIL, AFT_SOCKET_OFFSET_FX, -RAIL_SPEED_FX, AFT_BROADSIDE_HP_SUB, false),
     {
       // Prow Siege Lance: the bow mount at +148 px, closest to the pilot.
       id: PROW_LANCE_ID, role: 'hardpoint', armorGroup: 0, activeFromPhase: 0, maxHpSub: LANCE_HP_SUB, armorBps: 0,

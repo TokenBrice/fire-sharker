@@ -613,8 +613,8 @@ function spawnLinkedTurrets(
     turret.mountOffsetYFx = mount.offsetYFx;
     turret.x = parent.x + mount.offsetXFx;
     turret.y = parent.y + mount.offsetYFx;
-    turret.spawnX = turret.x;
-    turret.spawnY = turret.y;
+    turret.spawnX = parent.spawnX + mount.offsetXFx;
+    turret.spawnY = parent.spawnY + mount.offsetYFx;
     turret.vx = parent.vx;
     turret.vy = parent.vy;
     // Welded through the hull's lead-in: the pod waits (no age, no fire) until the hull reaches its spawn point.
@@ -801,6 +801,11 @@ function stepBoss(world: WorldState, seg: Extract<SegmentDef, { kind: 'boss' }>,
 }
 
 export function stepTimeline(world: WorldState, registry: ContentRegistry): TimelineStepResult {
+  // The last slide reaches the spawn point one tick before entry. Arm hulls and mounts
+  // together before this tick's targeting, just like an event with no lead-in.
+  for (const e of world.pools.enemies) {
+    if (e.active && e.leadInTicks === 1 && e.x === e.spawnX && e.y === e.spawnY) e.leadInTicks = 0;
+  }
   const t = world.timeline;
   const sectorDef = resolveSectorDef(registry, t.sectorId);
   if (t.sectorClearGraceTicks > 0) {

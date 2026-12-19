@@ -1099,6 +1099,23 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     attacks: [atk({ pattern: 'beam', isBeam: true, bindToSource: true, telegraphTicks: 24, durationTicks: 18, beamLengthFx: 92_160, bulletRadiusFx: 256, firstShotDelayTicks: 9_999, cooldownTicks: 9_999 })],
   });
 
+  it('the S9 tower cues one lock, warns for 36 ticks and fires for 18', () => {
+    const REG = registryWith([], sector([segment()]));
+    const world = makeWorld(REG);
+    const tower = spawnUnit(world, REG, 'enemy_searchlight_tower', 34_560, 12_800);
+    placePilot(world, tower.x, 61_440);
+    pilotOf(world).iFrames = 500;
+    tickUntil(world, REG, () => activeBullets(world).some((b) => b.isBeam), 200);
+    const rail = activeBullets(world).find((b) => b.isBeam)!;
+    expect(getEvents(world.events).filter((e) => e.kind === 'sniper_lock')).toHaveLength(1);
+    const uid = rail.uid;
+    for (let t = 0; t < 54; t++) {
+      expect([rail.active, rail.uid, rail.telegraphTicks]).toEqual([true, uid, Math.max(0, 36 - t)]);
+      tick(world, REG, 1);
+    }
+    expect(rail.active).toBe(false);
+  });
+
   it('the searchlight sweeps a triangle wave around straight down, inside ± sweep half-angle', () => {
     expect(searchlightSweepAng(0, 4, 16)).toBe(256 - 16);
     expect(searchlightSweepAng(8, 4, 16)).toBe(256 + 16);
@@ -1135,7 +1152,7 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     tick(world, REG, 1);
     expect(at(world.stageMech.searchlightSpotTicks, 0)).toBe(0);
     expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(150);
-    expect(getEvents(world.events).some((e) => e.kind === 'sniper_lock')).toBe(true);
+    expect(getEvents(world.events).filter((e) => e.kind === 'sniper_lock')).toHaveLength(1);
     const rail = activeBullets(world)[0];
     expect(rail?.isBeam).toBe(true);
     expect(rail?.sourceEnemyUid).toBe(spotter.uid);
@@ -1405,8 +1422,8 @@ describe('Council 1 — blast walls are real enemy cover (P0-1)', () => {
     expect(rail.sourceEnemyUid).toBe(spotter.uid);
     expect(rail.friendlyFire).toBe(true);
     expect(rail.bindToSource).toBe(true);
-    // The spawn tick already spent one telegraph tick (3 authored), and the live window is exactly 3 ticks.
-    expect(rail.telegraphTicks).toBe(2);
+    // The acquisition tick starts the full three-frame warning.
+    expect(rail.telegraphTicks).toBe(3);
     expect(rail.maxAgeTicks).toBe(3);
     expect(core.hpSub).toBe(hp0);
     // Telegraph (3t), then live (3t): each live tick the rail crossing the core pays × 8 of its own damage as P1
@@ -1575,10 +1592,57 @@ describe('D-088 — bullet-aware blast-wall push', () => {
 
   it('cancels an Afterburner dash on a clear push with zero i-frames (D-051)', () => {
     const { world, p, left } = slidingWall();
+    solidWalls(world)[0]!.telegraphTicks = 1;
     p.combatStats.systemFlags |= SYS_FLAG.AFTERBURNER_DASH;
     tick(world, REG, 1, INPUT_BIT.ACTIVE | INPUT_BIT.RIGHT);
     expect(p.activeCooldownTicks).toBeGreaterThan(0);
     expect([p.x, p.dashTicksRemaining, p.iFrames]).toEqual([left, 0, 0]);
+  });
+
+  it.each([true, false])('protects only a materializing wall overlap (already inside = %s)', (inside) => {
+    const { world, p } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.vx = 0;
+    wall.telegraphTicks = 1;
+    const boundary = wall.x - wall.halfWFx - p.combatStats.hitboxRadiusFx;
+    placePilot(world, boundary + (inside ? 100 : -100), y);
+    const shields = p.shieldCharges;
+    needle(world, boundary - 1_024).telegraphTicks = inside ? 1 : 2;
+    needle(world, wall.x + wall.halfWFx + p.combatStats.hitboxRadiusFx + 1_024).telegraphTicks = inside ? 1 : 2;
+    tick(world, REG, 1);
+    expect([wall.telegraphTicks, wall.remainingTicks]).toEqual([0, wall.maxTicks]);
+    if (!inside) {
+      tick(world, REG, 1, INPUT_BIT.RIGHT);
+      expect(p.shieldCharges).toBe(shields - 1);
+    } else {
+      expect([p.x, p.iFrames, p.shieldCharges]).toEqual([boundary - 1_024, 15, shields]);
+    }
+  });
+
+  it('sweeps a player-initiated dash through a needle before stopping at the wall face', () => {
+    const { world, p } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.vx = 0;
+    wall.remainingTicks -= 10;
+    const boundary = wall.x - wall.halfWFx - p.combatStats.hitboxRadiusFx;
+    placePilot(world, boundary - 1_850, y);
+    p.combatStats.systemFlags |= SYS_FLAG.AFTERBURNER_DASH;
+    const bullet = needle(world, boundary - 925);
+    const shields = p.shieldCharges;
+    tick(world, REG, 1, INPUT_BIT.ACTIVE | INPUT_BIT.RIGHT);
+    expect(p.x).toBe(boundary - 1);
+    expect([p.dashTicksRemaining, bullet.active, p.shieldCharges]).toEqual([0, false, shields - 1]);
+  });
+
+  it('clips a diagonal dash on its original line instead of sliding along the face', () => {
+    const { world, p } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.vx = 0;
+    const boundary = wall.x - wall.halfWFx - p.combatStats.hitboxRadiusFx;
+    placePilot(world, boundary - 800, y);
+    p.combatStats.systemFlags |= SYS_FLAG.AFTERBURNER_DASH;
+    tick(world, REG, 1, INPUT_BIT.ACTIVE | INPUT_BIT.RIGHT | INPUT_BIT.DOWN);
+    expect([p.x, p.y, p.dashTicksRemaining]).toEqual([boundary - 1, y + 799, 0]);
   });
 
   it('does not grant i-frames when walking into an already-materialized static wall (W2-F1)', () => {
@@ -2153,5 +2217,54 @@ describe('Council 1 — submerged intangibility on every damage path, and breach
     expect(q.shieldCharges).toBe(qShields - 1);
     expect(q.status).toBe('Alive');
     expect(fxWithinRadius(q.x, q.y, part.x, part.y, q.combatStats.hitboxRadiusFx + part.bodyRadiusFx)).toBe(false);
+  });
+});
+
+describe('Enemy entry and linked hull settlement', () => {
+  const hull = {
+    atTick: 48, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
+    xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground',
+    linkedTurrets: [{ offsetXFx: -6_144, offsetYFx: 0 }, { offsetXFx: 6_144, offsetYFx: 0 }],
+  } as const;
+
+  it('a bomb released at tick 47 cannot kill the tick-48 hull or its mounts', () => {
+    const REG = registryWith([], sector([segment([], { scrollSpeedFx: 256, events: [hull] })]));
+    const world = makeWorld(REG);
+    tick(world, REG, 46);
+    tick(world, REG, 1, INPUT_BIT.BOMB);
+    const units = world.pools.enemies.filter((e) => e.active);
+    expect(units).toHaveLength(3);
+    for (const e of units) e.hpSub = 1;
+    tick(world, REG, 1);
+    expect(getEvents(world.events).some((e) => e.type === 'bomb_detonated')).toBe(true);
+    for (const e of units) expect([e.active, e.ageTicks, e.hpSub, e.leadInTicks]).toEqual([true, 0, 1, 1]);
+    tick(world, REG, world.hitStopTicks + 1);
+    for (const e of units) expect([e.active, e.ageTicks, e.leadInTicks]).toEqual([true, 1, 0]);
+  });
+
+  it('Backdraft pays the same hull and mount cascade as a primary shot, without a final turret volley', () => {
+    const REG = registryWith([], sector([segment()]));
+    function kill(backdraft: boolean) {
+      const world = createWorldFromV07Init(createV07WorldInit({ seed: 1, sectorId: SECTOR_ID, registry: REG, weapons: ['wpn_flame', null] }), REG);
+      spawnEnemyFromEvent(world, { ...hull, entryOffsetFx: -40_960 }, 0, REG);
+      const parent = world.pools.enemies.find((e) => e.active && e.enemyId === hull.enemyId)!;
+      parent.hpSub = 1;
+      placePilot(world, parent.x, parent.y + 16_384);
+      for (const e of world.pools.enemies) {
+        if (!e.active || e.parentEnemyUid !== parent.uid) continue;
+        e.guaranteedDrop = 'medal_cache';
+        if (backdraft) e.attackTimers.fill(1);
+      }
+      if (backdraft) pilotOf(world).upgradeMask |= 1 << 6;
+      else spawnShot(world, parent.x, parent.y, 10_000);
+      tick(world, REG, 1, backdraft ? INPUT_BIT.FIRE : 0);
+      expect(activeBullets(world)).toHaveLength(0);
+      const explosions = getEvents(world.events).filter((e) => e.type === 'enemy_destroyed').map((e) => [e.xFx, e.yFx, e.size]);
+      expect(explosions).toHaveLength(3);
+      const drops = world.pools.pickups.filter((pk) => pk.active).map((pk) => [pk.kind, pk.x, pk.y]);
+      expect(drops.length).toBeGreaterThan(1);
+      return { score: world.economy.score, drops, explosions };
+    }
+    expect(kill(true)).toEqual(kill(false));
   });
 });

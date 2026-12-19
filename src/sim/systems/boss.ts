@@ -75,7 +75,7 @@ import {
   type EnemySlot,
   type HazardSlot,
 } from '@sim/state/pools';
-import { trophyBoonMagnitude } from '@sim/state/pilotStats';
+import { trophyBoonMagnitude, usesHalfCharges } from '@sim/state/pilotStats';
 import { BOSS_DUEL_STATE, type BossRuntimeState, type PlayerState, type WorldState } from '@sim/state/world';
 import { addBombFragments } from './capacitor';
 import { addScore, awardExtend } from './economy';
@@ -295,8 +295,8 @@ export function rescaleCoopBossForSoloSurvivor(world: WorldState, registry: Cont
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = at(enemies, i);
     if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
-    slot.hpSub = maxInt(1, divTrunc(slot.hpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
     slot.maxHpSub = maxInt(1, divTrunc(slot.maxHpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
+    slot.hpSub = clampInt(divTrunc(slot.hpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS), 1, slot.maxHpSub);
   }
   boss.coopSoloRescaled = true;
   boss.coreMaxHpSub = maxInt(1, divTrunc(boss.coreMaxHpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
@@ -443,7 +443,8 @@ function computeTotalCoreHpSub(world: WorldState, bossDef: BossDef, hpScaleBps: 
       hp += scaleBps(part.maxHpSub, hpScaleBps);
     }
   }
-  return hp;
+  // Rounding future forms at solo scale can exceed the rescaled aggregate by a few units.
+  return minInt(hp, boss.coreMaxHpSub);
 }
 
 /** Spawns staged `activeFromPhase` parts strictly once across `(prevPhaseIndex, nextPhaseIndex]`. */
@@ -655,7 +656,7 @@ function cancelBeamSlot(world: WorldState, bullets: EnemyBulletSlot[], index: nu
  * and BEFORE collisions: snaps every bound beam to its live on-screen emitter, dynamically updates
  * dual-source tethers (`secondarySourceEnemyUid >= 0`), records per-tick source displacement in
  * `(b.vx, b.vy)` without integrating `b.x += b.vx`, advances sweeping beams (`beamAngVelAng`),
- * and instantly cancels any orphaned, off-screen, or shutter-closed non-core beam.
+ * and cancels orphaned or off-screen beams. Shutters cover guns, not boss tether anchors.
  */
 export function syncBoundBossBeams(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
@@ -664,11 +665,12 @@ export function syncBoundBossBeams(world: WorldState): void {
     const b = at(bullets, i);
     if (!b.active || !b.isBeam) continue;
 
+    const bossTether = b.isBoss && b.secondarySourceEnemyUid >= 0;
     let srcX = 0;
     let srcY = 0;
     let validPrimary = false;
     if (b.sourceEnemyUid === BOSS_HULL_SOURCE_UID) {
-      if (boss.active && !boss.defeated && !boss.timedOut && isOnScreenFx(boss.x, boss.y)) {
+      if (boss.active && !boss.defeated && !boss.timedOut && isOnScreenFx(boss.x, boss.y) && !allCoresIntangible(world)) {
         srcX = boss.x;
         srcY = boss.y;
         validPrimary = true;
@@ -678,7 +680,7 @@ export function syncBoundBossBeams(world: WorldState): void {
       if (
         src !== null &&
         isOnScreenFx(src.x, src.y) &&
-        (isBossCoreUid(boss, src.uid) || src.shutterOpen) &&
+        (bossTether || isBossCoreUid(boss, src.uid) || src.shutterOpen) &&
         !enemyIntangible(src)
       ) {
         srcX = src.x;
@@ -697,7 +699,7 @@ export function syncBoundBossBeams(world: WorldState): void {
       if (
         srcB === null ||
         !isOnScreenFx(srcB.x, srcB.y) ||
-        (!isBossCoreUid(boss, srcB.uid) && !srcB.shutterOpen) ||
+        (!bossTether && !isBossCoreUid(boss, srcB.uid) && !srcB.shutterOpen) ||
         enemyIntangible(srcB)
       ) {
         cancelBeamSlot(world, bullets, i, b);
@@ -718,9 +720,9 @@ export function syncBoundBossBeams(world: WorldState): void {
       b.y = targetY;
       b.vx = targetX - oldX;
       b.vy = targetY - oldY;
-      if (b.secondarySourceEnemyUid < 0 && b.telegraphTicks === 0 && b.beamAngVelAng !== 0 && b.ageTicks > 0) {
-        b.angleAng = (b.angleAng + b.beamAngVelAng) & (ANGLE_PERIOD - 1);
-      }
+    }
+    if (b.secondarySourceEnemyUid < 0 && b.telegraphTicks === 0 && b.beamAngVelAng !== 0 && b.ageTicks > 0) {
+      b.angleAng = (b.angleAng + b.beamAngVelAng) & (ANGLE_PERIOD - 1);
     }
   }
 }
@@ -1376,11 +1378,8 @@ function stepBossShutterCycle(world: WorldState, _bossDef: BossDef, phase: BossP
     if (cycle.groupA.includes(slot.bossPartId)) desiredOpen = groupAOpen;
     else if (cycle.groupB.includes(slot.bossPartId)) desiredOpen = groupBOpen;
     if (desiredOpen === null) continue;
-    const prevOpen = slot.shutterOpen;
+    // syncBoundBossBeams retires closed guns before collisions, keeping live tether anchors.
     slot.shutterOpen = desiredOpen;
-    if (prevOpen && !desiredOpen) {
-      cancelBeamsForSource(world, slot.uid);
-    }
   }
   boss.shutterCycleTick += 1;
 }
@@ -2278,7 +2277,7 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
       remainingHardpoints += 1;
     }
   }
-  boss.coreHpSub = liveCoreHpSub + dormantCoreHpSub + laterFormCoreHpSub;
+  boss.coreHpSub = minInt(boss.coreMaxHpSub, liveCoreHpSub + dormantCoreHpSub + laterFormCoreHpSub);
   if (firstAliveCoreUid >= 0) boss.coreUid = firstAliveCoreUid;
 
   const allCoresSpawned = totalCoreDefs > 0 && boss.coreUids.length >= totalCoreDefs && dormantCoreHpSub === 0;
@@ -3078,7 +3077,9 @@ function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: B
     const feast = registry.trophyBoons.trophy_rail_feast;
     for (const p of world.players) {
       const bps = trophyBoonMagnitude(p, feast.bit, feast);
-      if (bps > 0 && p.active && p.status === 'Alive') addBombFragments(world, p, scaleBps(GAUGE_FULL, bps));
+      if (bps > 0 && p.active && p.status === 'Alive') {
+        addBombFragments(world, p, scaleBps(GAUGE_FULL, bps) * (usesHalfCharges(p) ? 2 : 1));
+      }
     }
   }
 }
@@ -3179,7 +3180,7 @@ function fireDuelEchoes(world: WorldState, registry: ContentRegistry, bossDef: B
   }
 }
 
-/** Fires the 120° crescent sword-beam (a bound sweeping beam) and the `mirror_shot` keyed to the target's weapon. */
+/** Fires the 120° sweeping crescent sword-beam and the `mirror_shot` keyed to the target's weapon. */
 function fireDuelFinisher(world: WorldState, registry: ContentRegistry, bossDef: BossDef, duel: DuelAiDef, target: PlayerState): void {
   const boss = world.boss;
   const aim = fxAtan2(target.y - boss.y, target.x - boss.x);
@@ -3385,7 +3386,7 @@ function stepGrabOrdnance(world: WorldState, registry: ContentRegistry, bossDef:
     b.heldByEnemyUid = slot.uid;
     b.grabDamageSub = grab.damageSub;
     slot.grabHeldBulletUid = b.uid;
-    slot.grabCooldownTicks = maxInt(1, grab.holdTicks) + maxInt(0, grab.cooldownTicks);
+    slot.grabCooldownTicks = maxInt(0, grab.cooldownTicks);
     emitBossAttackCue(world, slot.x, slot.y, 'mine_grab');
   }
 }

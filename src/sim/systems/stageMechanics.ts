@@ -360,7 +360,12 @@ export function fireEnemyVolleyAt(
           ? attack.beamLengthFx
           : minInt(PLAYFIELD_H_FX, maxInt(MIN_RAIL_LENGTH_FX, attack.rangeFx));
       b.telegraphTicks = maxInt(0, opts.telegraphTicks ?? attack.telegraphTicks ?? SEARCHLIGHT_RAIL_TELEGRAPH_TICKS);
-      // A beam's `ageTicks` only advances once it is live, so the authored duration is the live window itself.
+      // Step 5 spends a warning tick immediately and freezes age through the transition.
+      // Count the first live frame as age 1 for both pilot collision and friendly fire.
+      if (b.telegraphTicks > 0) {
+        b.telegraphTicks += 1;
+        b.ageTicks = 1;
+      }
       b.maxAgeTicks = maxInt(1, opts.liveTicks ?? attack.durationTicks ?? SEARCHLIGHT_RAIL_LIVE_TICKS);
       b.bindToSource = attack.bindToSource === true;
       b.beamAngVelAng = attack.beamAngVelAng ?? 0;
@@ -370,9 +375,10 @@ export function fireEnemyVolleyAt(
       b.maxAgeTicks = speedFx > 0 ? maxInt(1, divTrunc(attack.rangeFx, speedFx)) : 600;
     }
   }
+  if (isBeam) return; // The searchlight already cued the locked pilot.
   const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
   if (cue !== null) {
-    cue.kind = isBeam ? 'sniper_lock' : 'reflector_counter';
+    cue.kind = 'reflector_counter';
     cue.xFx = x;
     cue.yFx = y;
   }
@@ -718,7 +724,7 @@ function materializedWalls(hazards: readonly HazardSlot[]): HazardSlot[] {
 
 function pilotOverlapsAnyWall(walls: readonly HazardSlot[], x: number, y: number, hitR: number): boolean {
   for (const w of walls) {
-    if (w.telegraphTicks > 0) continue;
+    if (w.telegraphTicks > 1) continue;
     if (circleHitsBox(x, y, w.x, w.y, w.halfWFx, w.halfHFx, hitR)) return true;
   }
   return false;
@@ -825,6 +831,30 @@ function pushPilotOutOfWall(
   planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
   ordnance?: ContentRegistry['ordnance'],
 ): void {
+  if (!wallInitiated && p.dashTicksRemaining > 0 &&
+      !circleHitsBox(p.prevX, p.prevY, struck.x, struck.y, struck.halfWFx, struck.halfHFx, hitR)) {
+    // Clip along the actual approach, including diagonal dashes into rounded corners.
+    // The start is clear and the endpoint overlaps, so bisect to the last clear Fx.
+    const dx = p.x - p.prevX;
+    const dy = p.y - p.prevY;
+    const length = maxInt(absInt(dx), absInt(dy));
+    let clear = 0;
+    let blocked = length;
+    while (blocked - clear > 1) {
+      const mid = (clear + blocked) >> 1;
+      const x = p.prevX + divTrunc(dx * mid, length);
+      const y = p.prevY + divTrunc(dy * mid, length);
+      if (circleHitsBox(x, y, struck.x, struck.y, struck.halfWFx, struck.halfHFx, hitR)) blocked = mid;
+      else clear = mid;
+    }
+    p.x = p.prevX + divTrunc(dx * clear, length);
+    p.y = p.prevY + divTrunc(dy * clear, length);
+    // Step 7 sweeps from the unchanged start and consumes this final dash tick.
+    p.dashTicksRemaining = 1;
+    p.dashVx = 0;
+    p.dashVy = 0;
+    return;
+  }
   const pad = hitR + WALL_PUSH_PAD_FX;
   // This pilot's own screen clamp (hull-aware per plane), both edges on both axes.
   resolvePlayerBounds(planes?.[p.weaponId]);
@@ -863,7 +893,6 @@ function pushPilotOutOfWall(
   p.y = bestY;
   p.prevX = p.x;
   p.prevY = p.y;
-  // A pushed pilot never tunnels through the wall on a dash.
   p.dashTicksRemaining = 0;
   p.dashVx = 0;
   p.dashVy = 0;
@@ -919,10 +948,11 @@ function stepSolidWalls(
     const hitR = pilotHitboxRadiusFx(p);
     for (let i = 0; i < count; i++) {
       const h = walls[i] as HazardSlot;
-      if (h.telegraphTicks > 0) continue;
+      // Step 5 materializes the wall before collisions on this very tick.
+      if (h.telegraphTicks > 1) continue;
       if (!circleHitsBox(p.x, p.y, h.x, h.y, h.halfWFx, h.halfHFx, hitR)) continue;
       const preX = SOLID_WALL_PRE_X[i] ?? h.x;
-      const justMaterialized = h.remainingTicks === h.maxTicks;
+      const justMaterialized = h.telegraphTicks === 1;
       const wallInitiated = justMaterialized || !circleHitsBox(p.x, p.y, preX, h.y, h.halfWFx, h.halfHFx, hitR);
       pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes, ordnance);
     }

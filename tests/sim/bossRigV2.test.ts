@@ -43,6 +43,7 @@ import {
   PLAYER_MIN_X_FX,
   PLAYFIELD_W_FX,
   SOLID_WALL_CORRIDOR_FX,
+  SYS_FLAG,
   TICK_NEVER,
 } from '@sim/constants';
 import { clampInt, divTrunc, fxAimVelocity, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
@@ -50,7 +51,7 @@ import { getEvents } from '@sim/state/events';
 import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { spawnBoss } from '@sim/systems/boss';
+import { rescaleCoopBossForSoloSurvivor, spawnBoss } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnSolidWall, WALL_SPAWN_TELEGRAPH_TICKS } from '@sim/systems/stageMechanics';
 import { WEAPON_BEHAVIORS, getOverhaulContext } from '@sim/systems/weapons/index';
@@ -1099,8 +1100,10 @@ describe('Boss Rig v2 — (d) bossPresence & layerOverride', () => {
         tick(world, CONTENT_REGISTRY, 1);
         expect(core.bossPresence).toBe(2);
       }
+      const beam = spawnBeam(world, world.boss.x, world.boss.y, 256, 16_384, 100, BOSS_HULL_SOURCE_UID, false);
       tick(world, CONTENT_REGISTRY, 1);
       expect(core.bossPresence).toBe(3);
+      expect(world.pools.enemyBullets.some((b) => b.active && b.uid === beam)).toBe(false);
       tick(world, CONTENT_REGISTRY, 60);
       expect(core.bossPresence).toBe(2);
       tick(world, CONTENT_REGISTRY, 54);
@@ -1131,6 +1134,9 @@ describe('Boss Rig v2 — (d) bossPresence & layerOverride', () => {
     let reachedLast = false;
     for (let t = 0; t < 1_200; t++) {
       tick(world, CONTENT_REGISTRY, 1);
+      for (const gun of guns) {
+        if (gun.shutterOpen) expect(gun.y).toBeGreaterThanOrEqual(28 * FX_SCALE);
+      }
       for (const pod of pods) {
         expect(pod.active).toBe(true);
         expect(pod.y - 36 * FX_SCALE).toBeGreaterThan(28 * FX_SCALE);
@@ -1491,7 +1497,7 @@ describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth
     expect(held()).toBeUndefined();
     expect(claw().grabHeldBulletUid).toBe(-1);
     // A fresh mine is left to its 120-tick fuse: that detonation costs the holder only 1×.
-    tick(world, REG, 200);
+    for (let t = 0; t < 100 && held() === undefined; t++) tick(world, REG, 1);
     expect(held()).toBeDefined();
     const fuseHp = claw().hpSub;
     for (let i = 0; i < 130 && held() !== undefined; i++) tick(world, REG, 1);
@@ -1664,14 +1670,14 @@ const PRACTICE_FORMS = boss(
 );
 const PRACTICE_SINGLE = boss('boss_rig_practice_single', [core('ps_core')], [phase(10_000), phase(5_000)]);
 
-function makePracticeWorld(registry: ContentRegistry, bossId: string, practicePhase: 1 | 2 | 3): WorldState {
+function makePracticeWorld(registry: ContentRegistry, bossId: string, practicePhase: 1 | 2 | 3, threatRank = 0): WorldState {
   const init = createV07WorldInit({
     seed: 1,
     sectorId: 'sec_1_emerald_foothills',
     registry,
     weapons: ['wpn_spread', null],
     runKind: 'boss_practice',
-    rules: { practicePhase },
+    rules: { practicePhase, threatRank },
   });
   const world = createWorldFromV07Init(init, registry);
   expect(world.rules.runKind).toBe('boss_practice');
@@ -2526,5 +2532,103 @@ describe('Boss Rig v2 — Council 3 P0/P1/P2 fixes', () => {
     expect(hasSlot(world, 'boss_s5_cryo_carrier_turret_fl')).toBe(true);
     expect(world.boss.totalHardpoints).toBe(5);
     expect(world.boss.destroyedHardpoints).toBe(0);
+  });
+});
+
+describe('Core boss attack and payout timing', () => {
+  const REG = registryWith([]);
+
+  it('S10 P3 sweeps all three unbound crescent blades and both T4 echoes after warning', () => {
+    const world = makePracticeWorld(REG, 'boss_s10_crimson_sovereign', 3, 4);
+    settleEntry(world, REG);
+    p1(world).iFrames = 1_000;
+    for (let t = 0; t < 600 && world.boss.duelState !== BOSS_DUEL_STATE.CRESCENT; t++) tick(world, REG, 1);
+    const blades = world.pools.enemyBullets.filter((b) => b.active && b.isBeam && b.beamAngVelAng !== 0);
+    expect(blades.map((b) => b.beamAngVelAng).sort()).toEqual([-2, -2, 3, 3, 3]);
+    const starts = blades.map((b) => [b.uid, b.x, b.y, b.angleAng, b.telegraphTicks] as const);
+    for (let t = 1; t <= 48; t++) {
+      tick(world, REG, 1);
+      blades.forEach((b, i) => {
+        const [uid, x, y, angle, warning] = at(starts, i);
+        expect([b.active, b.uid, b.bindToSource, b.x, b.y]).toEqual([true, uid, false, x, y]);
+        expect(b.angleAng).toBe((angle + Math.max(0, t - warning) * b.beamAngVelAng) & 1023);
+      });
+    }
+  });
+
+  it.each([
+    ['boss_s3_rail_fortress', 1],
+    ['boss_s3_rail_fortress', 2],
+    ['boss_s9_aegis_monolith', 1],
+    ['boss_s10_crimson_sovereign', 1],
+  ] as const)('%s P%i energizes every tether across alternating shutters', (id, phase) => {
+    const world = makePracticeWorld(REG, id, phase);
+    settleEntry(world, REG);
+    p1(world).iFrames = 2_000;
+    const edges = REG.bosses[id].phases[phase - 1]!.tethers!;
+    const pairs = edges.map((edge) => [slotOf(world, edge.partAId), slotOf(world, edge.partBId)] as const);
+    const live = new Set<number>();
+    for (let t = 0; t < 1_200 && live.size < pairs.length; t++) {
+      tick(world, REG, 1);
+      for (const b of world.pools.enemyBullets) {
+        if (!b.active || !b.isBeam || b.secondarySourceEnemyUid < 0 || b.telegraphTicks > 0) continue;
+        const index = pairs.findIndex(([a, c]) => a.uid === b.sourceEnemyUid && c.uid === b.secondarySourceEnemyUid);
+        if (index < 0) continue;
+        const [a, c] = at(pairs, index);
+        expect([b.x, b.y, b.lengthFx]).toEqual([a.x, a.y, fxHypot(c.x - a.x, c.y - a.y)]);
+        live.add(index);
+      }
+    }
+    expect(live).toEqual(new Set(edges.map((_, i) => i)));
+  });
+
+  it('S8 pauses the 150-tick cooldown through the 240-tick hold and cancels hull beams on dive', () => {
+    const world = makeWorld(REG, 'boss_s8_storm_kraken');
+    settleEntry(world, REG);
+    p1(world).iFrames = 1_000;
+    const claw = slotOf(world, 'boss_s8_arm_grappler_l');
+    tick(world, REG, 1);
+    const mine = claw.grabHeldBulletUid;
+    expect(mine).toBeGreaterThan(0);
+    tick(world, REG, 239);
+    expect([claw.grabHeldBulletUid, claw.grabCooldownTicks]).toEqual([mine, 150]);
+    tick(world, REG, 1);
+    expect(claw.grabHeldBulletUid).toBe(-1);
+    // The fuse staggers the claw before the cooldown can run.
+    expect(claw.grabCooldownTicks).toBe(150);
+    tick(world, REG, 150);
+    expect(claw.bossPresence).toBe(3);
+    const beam = spawnBeam(world, world.boss.x, world.boss.y, 256, 16_384, 100, BOSS_HULL_SOURCE_UID, false);
+    tick(world, REG, 1);
+    expect(world.pools.enemyBullets.some((b) => b.active && b.uid === beam)).toBe(false);
+    for (let t = 0; t < 90 && claw.grabHeldBulletUid < 0; t++) tick(world, REG, 1);
+    expect(claw.grabHeldBulletUid).toBeGreaterThan(mine);
+  });
+
+  it('two overclocked Rail Feast shifts mint two Split Charges', () => {
+    const world = makeWorld(REG, 'boss_s1_colossus');
+    settleEntry(world, REG);
+    const p = p1(world);
+    p.bombs = 0;
+    p.combatStats.systemFlags |= SYS_FLAG.SPLIT_CHARGES;
+    p.upgradeMask |= (1 << REG.trophyBoons.trophy_rail_feast.bit) | (1 << 2);
+    const core = bossSlots(world).find((e) => e.uid === world.boss.coreUid)!;
+    for (const [phase, bps] of [[1, 6_000], [2, 3_000]] as const) {
+      core.hpSub = scaleBps(core.maxHpSub, bps);
+      tick(world, REG, 1);
+      expect([world.boss.phaseIndex, p.bombs, p.bombFragmentGauge]).toEqual([phase, phase, 0]);
+    }
+  });
+
+  it('caps the current and aggregate S10 cores when co-op scales down to a solo survivor', () => {
+    const init = createV07WorldInit({ seed: 1, sectorId: 'sec_10_apex_overlord', registry: REG, weapons: ['wpn_spread', 'wpn_beam'], mode: 'coop' });
+    const world = createWorldFromV07Init(init, REG);
+    spawnBoss(world, 'boss_s10_crimson_sovereign', REG);
+    const core = bossSlots(world).find((e) => e.uid === world.boss.coreUid)!;
+    core.hpSub = core.maxHpSub + 2;
+    world.players[1].status = 'SittingOut';
+    expect(rescaleCoopBossForSoloSurvivor(world, REG)).toBe(true);
+    expect(core.hpSub).toBe(core.maxHpSub);
+    expect(world.boss.coreHpSub).toBeLessThanOrEqual(world.boss.coreMaxHpSub);
   });
 });

@@ -426,9 +426,9 @@ export const SECTOR_8: SectorDef = {
       ],
       hazardEvents: [
         // Storm Wall core: the widest swings of the sector, ending in a gust that runs straight off the segment.
-        { atTick: 54, kind: 'wind', forceFx: 80, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
-        { atTick: 344, kind: 'wind', forceFx: -80, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
-        { atTick: 620, kind: 'wind', forceFx: 72, telegraphTicks: 60, durationTicks: 180, xFx: 0 },
+        { atTick: 28, kind: 'wind', forceFx: 80, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
+        { atTick: 328, kind: 'wind', forceFx: -80, telegraphTicks: 60, durationTicks: 240, xFx: 0 },
+        { atTick: 628, kind: 'wind', forceFx: 72, telegraphTicks: 60, durationTicks: 180, xFx: 0 },
         // Lightning columns strike the edge each gust is shoving the lane toward (1 s warning, 15 t live).
         { atTick: 169, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
           xFx: 65_536, halfWFx: 3_072, damageSub: 150 },
@@ -576,9 +576,9 @@ export const SECTOR_8: SectorDef = {
           path: 'spline', splineId: 'dive_hook_left', formationId: 3, formationBonusDrop: 'medal_cache' },
       ],
       hazardEvents: [
-        // Dead calm until the eyewall returns: no wind for the first 497t, then two hard gusts — each answered by
+        // Dead calm until the eyewall returns: no wind for the first 487t, then two hard gusts — each answered by
         // a lightning strike on the edge it shoves the lane toward — roaring into the boss.
-        { atTick: 497, kind: 'wind', forceFx: -80, telegraphTicks: 48, durationTicks: 130, xFx: 0 },
+        { atTick: 487, kind: 'wind', forceFx: -80, telegraphTicks: 48, durationTicks: 130, xFx: 0 },
         { atTick: 557, kind: 'lightning_column', forceFx: 0, telegraphTicks: 60, durationTicks: 15,
           xFx: 3_584, halfWFx: 3_072, damageSub: 150 },
         { atTick: 665, kind: 'wind', forceFx: 80, telegraphTicks: 48, durationTicks: 65, xFx: 0 },
