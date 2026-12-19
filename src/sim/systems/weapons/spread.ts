@@ -75,6 +75,7 @@ import {
   spawnOrbiter,
   spawnShotAt,
   syncOrStepPilotOrbiters,
+  runwayLocked,
   tierTotalDmgSub,
 } from './shared';
 
@@ -402,7 +403,7 @@ function stepBlades(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: bo
   const plane = ctx.world.players[p.pilot];
   const dx = plane.x - plane.prevX;
   const dy = plane.y - plane.prevY;
-  if (!timeline.sectorClearInvuln && timeline.takeoffTicksRemaining === 0 && (dx !== 0 || dy !== 0) && ctx.world.tick % (prm.periodTicks ?? 18) === 0) {
+  if (!timeline.sectorClearInvuln && !runwayLocked(ctx.world, ctx.tables) && (dx !== 0 || dy !== 0) && ctx.world.tick % (prm.periodTicks ?? 18) === 0) {
     const angle = dy === 0 ? ANGLE_UP : fxAtan2(dy, dx);
     const speed = prm.projectileSpeedFx ?? 3_072;
     const range = prm.rangeFx ?? 61_440;

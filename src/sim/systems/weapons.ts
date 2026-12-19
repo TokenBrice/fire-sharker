@@ -6,7 +6,7 @@
  * volley origin to the hologram (the drone stays on the plane). Weapon swap and every v0.6 wingman / Swarm
  * module are retired in v0.7.
  */
-import { getWeaponTier, resolveSectorDef, type ContentRegistry } from '@content/types';
+import { getWeaponTier, type ContentRegistry } from '@content/types';
 import { BPS_ONE, CHILL_COOLDOWN_BPS, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { divTrunc, fxAimVelocity, fxAtan2, fxWithinRadius, maxInt, minInt, fxDistSq } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
@@ -19,6 +19,7 @@ import {
   type OverhaulVolleyState,
   type V07ShotEmitterContext,
 } from './weapons/index';
+import { runwayLocked } from './weapons/shared';
 import { syncSpreadClimb } from './weapons/spread';
 
 /** Point-Defense Drone interceptor dart (12 px/t, 4 px hitbox, 3,000 SubHp, 0.5 s life). */
@@ -159,17 +160,6 @@ function stepPointDefenseDrone(world: WorldState, p: PlayerState): void {
   ev.kind = 'point_defense';
   ev.xFx = p.x;
   ev.yFx = p.y;
-}
-
-/** Step 3 decrements the runway timer after input has already been masked. On its final tick,
- * fixed set pieces still wait at tick 0, while scroll maps have advanced since scrollStartTick. */
-function runwayLocked(world: WorldState, registry: ContentRegistry): boolean {
-  const t = world.timeline;
-  if (t.takeoffTicksRemaining > 0) return true;
-  if (t.takeoffTotalTicks === 0 || t.segmentIndex !== 0 || t.segmentTick > t.takeoffTotalTicks) return false;
-  if (t.segmentKind === 'fixed_set_piece') return t.segmentTick === 0;
-  const intro = resolveSectorDef(registry, t.sectorId).takeoffIntro;
-  return intro !== undefined && t.segmentTick === intro.totalTicks - intro.scrollStartTick;
 }
 
 export function stepPlayerWeapons(

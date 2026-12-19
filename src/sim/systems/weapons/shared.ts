@@ -187,6 +187,19 @@ export function applyOverhaulCadence(p: V07PilotWeaponView, baseCooldownTicks: n
   return maxInt(1, baseCooldownTicks - wholeSaved);
 }
 
+/**
+ * Step 3 decrements the runway timer after input has already been masked. On its final tick,
+ * fixed set pieces still wait at tick 0, while scroll maps have advanced since `scrollStartTick`.
+ */
+export function runwayLocked(world: WorldState, tables?: V07WeaponTables): boolean {
+  const t = world.timeline;
+  if (t.takeoffTicksRemaining > 0) return true;
+  if (t.takeoffTotalTicks === 0 || t.segmentIndex !== 0 || t.segmentTick > t.takeoffTotalTicks) return false;
+  if (t.segmentKind === 'fixed_set_piece') return t.segmentTick === 0;
+  const intro = tables?.sectors?.[t.sectorId]?.takeoffIntro ?? tables?.classicSectors?.[t.sectorId]?.takeoffIntro;
+  return intro !== undefined && t.segmentTick === intro.totalTicks - intro.scrollStartTick;
+}
+
 /** Half the shared pool per co-op pilot, counting earlier producers such as Stasis. */
 export function availablePilotSlowFields(world: WorldState, pilot: 0 | 1): number {
   let free = world.slowFields.length >> 1;

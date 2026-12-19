@@ -39,6 +39,7 @@ export default defineConfig({
     {
       name: 'firefox',
       testMatch: /(?:v01a|v10|v04|v06|v07)\.spec\.ts/,
+      dependencies: ['chromium-timing'],
       use: { ...devices['Desktop Firefox'] },
     },
     ...(process.env.PLAYWRIGHT_INCLUDE_WEBKIT === '1'
@@ -46,6 +47,7 @@ export default defineConfig({
           {
             name: 'webkit',
             testMatch: /(?:v01a|v10|v04|v06)\.spec\.ts/,
+            dependencies: ['chromium-timing'],
             use: { ...devices['Desktop Safari'] },
           },
         ]

@@ -1891,6 +1891,7 @@ function detonateOrdnanceBlast(
   registry: ContentRegistry,
   heldDamageMult = 1,
   credited: PlayerState | null = null,
+  harmPilots = true,
 ): void {
   const bx = b.x;
   const by = b.y;
@@ -1912,14 +1913,16 @@ function detonateOrdnanceBlast(
       const other = at(others, i);
       if (!other.active || other === b || other.ordnanceKind === 'none' || other.heldByEnemyUid >= 0) continue;
       if (!fxWithinRadius(bx, by, other.x, other.y, chainRadiusFx)) continue;
-      detonateOrdnanceBlast(world, other, registry.ordnance[other.ordnanceKind]?.blastRadiusFx ?? 0, registry);
+      detonateOrdnanceBlast(world, other, registry.ordnance[other.ordnanceKind]?.blastRadiusFx ?? 0, registry, 1, null, harmPilots);
     }
   }
   emitOrdnanceExplosion(world, bx, by);
-  for (const pl of world.players) {
-    if (!pl.active || pl.status !== 'Alive' || pl.iFrames !== 0) continue;
-    if (touchesPilot(pl, bx, by, pilotHitboxRadiusFx(pl) + blastRadiusFx)) {
-      resolveCoreHit(world, pl, registry);
+  if (harmPilots && !world.timeline.sectorClearInvuln && world.timeline.sectorClearGraceTicks <= 0) {
+    for (const pl of world.players) {
+      if (!pl.active || pl.status !== 'Alive' || pl.iFrames !== 0) continue;
+      if (touchesPilot(pl, bx, by, pilotHitboxRadiusFx(pl) + blastRadiusFx)) {
+        resolveCoreHit(world, pl, registry);
+      }
     }
   }
 }
@@ -2277,7 +2280,8 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
       }
       pushHitUidRing(s as V07ShotSlotView, b.uid);
       if (b.hpSub <= 0 && b.chainRadiusFx > 0) {
-        detonateOrdnanceBlast(world, b, ord?.blastRadiusFx ?? 0, registry);
+        // Intercepting a cluster bomblet safely chains and clears neighboring bomblets without harming pilots.
+        detonateOrdnanceBlast(world, b, ord?.blastRadiusFx ?? 0, registry, 1, null, false);
       } else if (b.hpSub <= 0) {
         // Intercepted ordnance pays nothing.
         const bx = b.x;

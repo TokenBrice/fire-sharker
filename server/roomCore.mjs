@@ -88,7 +88,7 @@ export function createRoomHub(options = {}) {
   function sweep() {
     const t = now();
     for (const room of rooms.values()) {
-      if (room.slots.some((p) => p && !p.ws && t - p.lastSeen > GRACE_MS)) {
+      if (room.slots.some((p) => p && !p.finished && !p.ws && t - p.lastSeen > GRACE_MS)) {
         end(room, 'Room expired after disconnection.');
       }
     }

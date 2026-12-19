@@ -70,6 +70,7 @@ import {
   pushHitUidRing,
   rangeFalloffDamageSub,
   syncOrStepPilotOrbiters,
+  runwayLocked,
   tierTotalDmgSub,
 } from './shared';
 
@@ -416,7 +417,7 @@ function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: 
   const prm = flameParams(tables, FAMILY_BACKDRAFT, minInt(rank, 2));
   let pulseRadiusFx = 0;
   if (plane.active && plane.status === 'Alive' && firing && !world.timeline.sectorClearInvuln &&
-      world.timeline.takeoffTicksRemaining === 0 && world.tick >= p.overhaulRegs[R_PULSE_NEXT_TICK]!) {
+      !runwayLocked(world, tables) && world.tick >= p.overhaulRegs[R_PULSE_NEXT_TICK]!) {
     p.overhaulRegs[R_PULSE_NEXT_TICK] = world.tick + (prm.periodTicks ?? 60);
     pulseRadiusFx = prm.nearRangeFx ?? 24_576;
     const tierSub = pilotTierTotal(tables, p.weaponLevel);

@@ -1796,4 +1796,26 @@ describe('boss armor and destructible ordnance', () => {
     expect(core.coreArmoredAtTickStart).toBe(true);
     expect(hp - core.hpSub).toBe(scaleBps(1_000, BOSS_CORE_ARMOR_MULT_BPS));
   });
+
+  it('shooting an S7 cluster bomblet point-blank chains the cluster without harming the shooter', () => {
+    const world = makeWorld({ weaponId: 'wpn_spread', startWeaponLevel: 1 });
+    const p = p1(world);
+    p.iFrames = 0;
+    const primary = spawnBullet(world, p.x, p.y - 14 * FX_SCALE, {
+      ordnanceKind: 'mine',
+      hpSub: 2_500,
+      chainRadiusFx: 11_264,
+    });
+    const neighbor = spawnBullet(world, p.x + 12 * FX_SCALE, p.y - 14 * FX_SCALE, {
+      ordnanceKind: 'mine',
+      hpSub: 2_500,
+      chainRadiusFx: 11_264,
+    });
+    fireAt(world, primary, 5_000);
+    stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    expect(primary.active).toBe(false);
+    expect(neighbor.active).toBe(false);
+    expect(p.shieldCharges).toBe(1);
+    expect(p.status).toBe('Alive');
+  });
 });

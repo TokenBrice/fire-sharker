@@ -183,6 +183,8 @@ export interface V07WeaponTables {
   readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
   readonly systemModules: Readonly<Record<SystemModuleId, SystemModuleDef>>;
   readonly draftSchedule: V07WeaponDraftScheduleTables;
+  readonly sectors?: Readonly<Record<string, { readonly takeoffIntro?: { readonly totalTicks: number; readonly scrollStartTick: number } }>>;
+  readonly classicSectors?: Readonly<Record<string, { readonly takeoffIntro?: { readonly totalTicks: number; readonly scrollStartTick: number } }>>;
 }
 
 /* ------------------------------------------------------------------ */

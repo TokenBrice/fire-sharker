@@ -8,7 +8,7 @@
   3. **Production debug bridge & sourcemaps:** Gate write/cheat methods on `window.__FIRE_SHARKER__` to `localhost`/`127.0.0.1`/`[::1]`/`DEV`/`?debug=1` (keeping E2E & `gfx:capture` 100% working while protecting remote public origins), and strip `*.map` from GitHub Pages deploy artifacts in `.github/workflows/pages.yml`.
 - **Execution & Validation Model:**
   - Workers: `gpt-6.3-astra` (`reasoningEffort: "high"` / `"medium"`) in isolated worktrees (`isolation: "worktree"`) with strictly disjoint owned paths.
-  - Phase-End Validation Committee (after EVERY major phase): **3× `claude-opus-5-5` (`effort: "xhigh"`) + 3× `gemini-helium` (`thought_level: "xhigh"`)**.
+  - Phase-End Validation Committee (after EVERY major phase): **2× `claude-opus-5-5` (`effort: "xhigh"`) + 2× `gemini-helium` (`thought_level: "xhigh"`)** (updated from 3×+3× per owner confirmation).
 
 ---
 
@@ -27,7 +27,7 @@
 1. Merge P1-A..P1-D into `main` cleanly; wire `clearedCampaignPlanes` persistence in `src/platform/storageV4.ts` + tests.
 2. Run `pnpm freeze:sim -- --write --reason "Pre-release Phase 1 sim bug fixes (S10 crescent sweep, S3/S9/S10 tethers, S9 D-088, dash/prow/overhaul/held-mine fixes)"`.
 3. Run `pnpm verify:v1` + `onlineCoop.spec.ts` + `v01a.spec.ts` + `v02.spec.ts` + `sim:probe` (Core + Classic).
-4. Convene **Committee #1** (`3× claude-opus-5-5 xhigh` + `3× gemini-helium xhigh`). Fix any P0/P1/P2 findings and re-verify before Phase 2.
+4. Convene **Committee #1** (`2× claude-opus-5-5 xhigh` + `2× gemini-helium xhigh`). Fix any P0/P1/P2 findings and re-verify before Phase 2.
 
 ---
 
@@ -46,7 +46,7 @@
 **Phase 2 Integration & Verification:**
 1. Merge P2-A..P2-E into `main`; run `pnpm freeze:art` for `classic_s5-landmarks` if its sheet hash updated; verify `renderer.ts` C9/C10 16-dir boss turret traverse & `bossHud` / `contextlost` wiring between P2-A & P2-D.
 2. Run `pnpm build`, fresh `gfx:capture` (Core, Classic, UI, Weapons), inspect rendered PNGs, run `pnpm verify:v1`, full Chromium E2E, and `CLASSIC_MIX_AUDIT=1`.
-3. Convene **Committee #2** (`3× claude-opus-5-5 xhigh` + `3× gemini-helium xhigh`). Fix any findings and re-verify before Phase 3.
+3. Convene **Committee #2** (`2× claude-opus-5-5 xhigh` + `2× gemini-helium xhigh`). Fix any findings and re-verify before Phase 3.
 
 ---
 
@@ -60,9 +60,29 @@
 **Phase 3 Integration & Final Sign-Off:**
 1. Merge P3-A & P3-B into `main`.
 2. Run full `pnpm verify:v1` + ALL 21 Chromium Playwright E2E specs + `CLASSIC_MIX_AUDIT=1` + 20-stage `tilegen --check` + `enemyHitGeometry --check` + `freeze:sim` + fresh visual capture verification.
-3. Convene **Committee #3** (`3× claude-opus-5-5 xhigh` + `3× gemini-helium xhigh`) for final release sign-off!
+3. Convene **Committee #3** (`2× claude-opus-5-5 xhigh` + `2× gemini-helium xhigh`) for final release sign-off!
 
 ---
 
 ## Integration Log
-*(Populated after each phase)*
+
+### Phase 1 (2026-12-19)
+- **Base SHA:** `dc7104301bb6388b12767d1681cc31cb14e11a19`
+- **Merged Workers (4/4 clean worktree merges, branches & worktrees cleaned):**
+  - `P1-A` (`a8c534e5684df5dd5172be8d0649a3f607631adb`) — Sim Core, Combat, Survival, Economy & Replay
+  - `P1-B` (`3a13763348252a1c0b15c4a54ad62e8855e49d72`) — Boss Rig v2, S10 Sweeps/Tethers & S9 Walls
+  - `P1-C` (`95a3195d889564469ab8384c29aa9626d609ae0f`) — Weapons, Overhauls, Per-Plane T0 Badges & Copy
+  - `P1-D` (`69a19affcdf3d171480050bd402fcd24da7d884b`) — Online Co-op P0 E2E, Netcode & Playwright Timing Isolation
+- **Phase 1 Integration & Freeze Commit:** `00169af81a0cb5ab389c64234214570836362e30`
+  - `CONTENT_HASH`: `723_778_459` -> `4_286_738_273` (`SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` preserved).
+  - Integration fixes: wired `grantFullBombFractionFragments` in `boss.ts`, `clearedCampaignPlanes` in `storageV4.ts`, preserved piercing-kill penetration on held mines in `combat.ts`, updated Lancer mirror worst-build pin `22_279 -> 22_321` in `v07Baselines.test.ts`.
+  - Verification on `00169af8`: `pnpm verify:v1` **EXIT 0** (194/194 Vitest files, 4,314/4,314 tests, build, `v01a` + `smoke`) and `onlineCoop` + `v01a` + `v02` + `v10` Playwright E2E **20/20 PASSED**.
+- **Committee #1 (`2× Opus xhigh + 2× Helium xhigh`):**
+  - Identified 2 P1 regressions + 4 P2/P3 follow-ups:
+    1. **P1 (Opus):** S7 cluster bomblet shot-chain (`stepOrdnanceIntercepts`) called full `detonateOrdnanceBlast` and harmed nearby pilots (bypassing `sectorClearInvuln`). Fixed with `harmPilots = false` on shot-intercept chains + `sectorClearInvuln` guard + point-blank regression test.
+    2. **P1 (Helium):** Legacy all-zero Threat-0 saves lost or shifted badges across losses, second-plane clears, merges, or corrupt non-array `clearedCampaignPlanes`. Fixed in `src/platform/storageV4.ts` via `legacyZeroThreatPlanesV4` + `issue(...)` validation + regression tests.
+    3. **P2 (Helium):** Final-takeoff-tick `runwayLocked()` was bypassed in `flame.ts:419`, `flamer.ts:851`, `spread.ts:405`. Fixed by sharing `runwayLocked(world, tables)` across `weapons.ts` and all 3 overhaul steppers.
+    4. **P2 (Opus):** `firefox`/`webkit` Playwright projects lacked `dependencies: ['chromium-timing']`. Fixed in `playwright.config.ts`.
+    5. **P3 (Helium):** Finished online seats could be swept as expired disconnects in `server/roomCore.mjs`; `v07Freeze.test.ts` needed Phase 1 provenance comment. Fixed both.
+    6. **P2/P3 routed to Phase 2 (`P2-D`, owning `src/app/gameController.ts`):** wire `this.online?.finished(world.tick, finalStateHash >>> 0)` at `gameController.ts:2032` and catch `encodeReplayJson` errors on >2h replays at `gameController.ts:2678`.
+  - Verification of Committee #1 fixes: `check:boundaries`, `typecheck`, 12 targeted suites (523/523 tests), and `pnpm freeze:sim` (0 drift) all **EXIT 0**.

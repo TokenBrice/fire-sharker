@@ -73,6 +73,7 @@ import {
   spawnShotAt,
   sweepLaneHitBps,
   syncOrStepPilotOrbiters,
+  runwayLocked,
   tierTotalDmgSub,
 } from './shared';
 
@@ -848,7 +849,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     const rankFlight = ownedRank(mask, FAMILY_FLIGHT);
     if (alive && rankFlight >= 2) stepHydraTrail(ctx, p);
     const timeline = ctx.world.timeline;
-    const combatOpen = alive && !timeline.sectorClearInvuln && timeline.takeoffTicksRemaining === 0;
+    const combatOpen = alive && !timeline.sectorClearInvuln && !runwayLocked(ctx.world, ctx.tables);
     if (combatOpen && rankFlight >= 3 && ctx.world.tick % EMBER_EVERY_TICKS === 0 && planeSpeedBps(ctx.tables, p) >= FIRE_RING_WAKE_MIN_BPS) {
       fireEmber(ctx, p);
     }

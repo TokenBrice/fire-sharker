@@ -360,9 +360,38 @@ function unionWeaponIdsV4(...lists: readonly unknown[]): WeaponId[] {
   return WEAPON_PLANE_ORDER.filter((id) => present.has(id));
 }
 
-function migrateClearedCampaignPlanesV4(raw: unknown): readonly WeaponId[] | undefined {
+function migrateClearedCampaignPlanesV4(raw: unknown, issue: (detail: string) => void): readonly WeaponId[] | undefined {
   if (raw === undefined) return undefined;
-  return Array.isArray(raw) ? unionWeaponIdsV4(raw) : [];
+  if (!Array.isArray(raw)) {
+    issue('clearedCampaignPlanes is not an array');
+    return undefined;
+  }
+  return unionWeaponIdsV4(raw);
+}
+
+function hasRecordedThreatClearV4(profile: ProfileSaveV4): boolean {
+  if (
+    profile.clearedBossIds.includes('boss_s10_crimson_sovereign') ||
+    profile.clearedBossIds.includes('boss_c10_mega_fortress')
+  ) {
+    return true;
+  }
+  return (
+    (profile as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true &&
+    profile.clearedBossIds.includes('boss_s6_otakebi')
+  );
+}
+
+/**
+ * Legacy pre-hardening saves with a recorded full clear, `clearedCampaignPlanes === undefined`,
+ * and all `maxThreatClearedByPlane` at 0 infer their Threat-0 badge from `lastP1Weapon`.
+ * Seed that plane before mutating `lastP1Weapon` or initializing `clearedCampaignPlanes`.
+ */
+function legacyZeroThreatPlanesV4(profile: ProfileSaveV4): WeaponId[] {
+  if (profile.clearedCampaignPlanes !== undefined) return [];
+  if (!hasRecordedThreatClearV4(profile)) return [];
+  if (WEAPON_PLANE_ORDER.some((id) => profile.maxThreatClearedByPlane[id] > 0)) return [];
+  return [profile.lastP1Weapon];
 }
 
 function isSystemModuleIdV4(raw: unknown): raw is SystemModuleId {
@@ -702,7 +731,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     reached = unionBossIdsV4(rec.reachedBossIds, rec.clearedBossIds);
     cleared = unionBossIdsV4(rec.clearedBossIds);
     maxThreatClearedByPlane = migrateThreatByPlane(rec.maxThreatClearedByPlane);
-    clearedCampaignPlanes = migrateClearedCampaignPlanesV4(rec.clearedCampaignPlanes);
+    clearedCampaignPlanes = migrateClearedCampaignPlanesV4(rec.clearedCampaignPlanes, issue);
     practiceSnapshots = migratePracticeSnapshotsV4(rec.practiceSnapshots);
     highScores = migrateHighScoresV4(rec.highScores, updatedAtIso);
     if (rec.lastCampaignMode !== undefined && rec.lastCampaignMode !== 'core' && rec.lastCampaignMode !== 'classic') {
@@ -930,11 +959,18 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
     (stored as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true ||
     (caller as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true;
   const mergedThreat = mergeThreatByPlane(stored.maxThreatClearedByPlane, caller.maxThreatClearedByPlane);
+  const storedLegacyZero = legacyZeroThreatPlanesV4(stored);
+  const callerLegacyZero = legacyZeroThreatPlanesV4(caller);
   const mergedClearedPlanes =
-    stored.clearedCampaignPlanes !== undefined || caller.clearedCampaignPlanes !== undefined
+    stored.clearedCampaignPlanes !== undefined ||
+    caller.clearedCampaignPlanes !== undefined ||
+    storedLegacyZero.length > 0 ||
+    callerLegacyZero.length > 0
       ? unionWeaponIdsV4(
           stored.clearedCampaignPlanes,
           caller.clearedCampaignPlanes,
+          storedLegacyZero,
+          callerLegacyZero,
           WEAPON_PLANE_ORDER.filter((id) => mergedThreat[id] > 0),
         )
       : undefined;
@@ -988,7 +1024,13 @@ export function settleRunIntoProfileV4(
   const cleared = unionBossIdsV4(profile.clearedBossIds, settlement.clearedBossIds);
   const reached = unionBossIdsV4(profile.reachedBossIds, settlement.reachedBossIds, settlement.clearedBossIds, cleared);
   let maxThreatClearedByPlane = profile.maxThreatClearedByPlane;
-  let clearedCampaignPlanes = profile.clearedCampaignPlanes;
+  const legacyZeroPlanes = legacyZeroThreatPlanesV4(profile);
+  let clearedCampaignPlanes: readonly WeaponId[] | undefined =
+    profile.clearedCampaignPlanes !== undefined
+      ? profile.clearedCampaignPlanes
+      : legacyZeroPlanes.length > 0
+        ? legacyZeroPlanes
+        : undefined;
   // Historical kills unlock access, but only this sortie can earn its plane a higher rank.
   if (settlement.clearedBossIds.includes(FINAL_BOSS_BY_CAMPAIGN[settlement.campaignMode])) {
     maxThreatClearedByPlane = {

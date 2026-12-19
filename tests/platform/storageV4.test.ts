@@ -48,6 +48,7 @@ import {
   exportProfileJsonV4,
   extractProfileV4FromLegacy,
   importProfileJsonV4,
+  mergeProfilesV4,
   newerBuildWarningV4,
   normalizeHighScoresV4,
   practiceBuildSnapshotOf,
@@ -1864,5 +1865,36 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     });
     expect(profile.practiceSnapshots.wpn_spread?.modules).toEqual(['sys_active_afterburner', 'sys_hull_graze_battery']);
     expect(profile.lastP1Weapon).toBe('wpn_beam'); // the snapshot helper never changes the last picked plane
+  });
+
+  it('preserves legacy all-zero Threat-0 badge across loss, second-plane clear, merge and corrupt non-array fields', () => {
+    const legacyZero: ProfileSaveV4 = {
+      ...createDefaultProfileV4(at),
+      lastP1Weapon: 'wpn_beam',
+      clearedBossIds: ['boss_s10_crimson_sovereign'],
+      reachedBossIds: ['boss_s10_crimson_sovereign'],
+    };
+    // 1. A non-clearing run on another plane materializes the legacy T0 plane instead of shifting it.
+    const afterLoss = settleRunIntoProfileV4(legacyZero, makeSettlement('loss_spread', { weapons: ['wpn_spread', null] }), at);
+    expect(afterLoss.lastP1Weapon).toBe('wpn_spread');
+    expect(afterLoss.clearedCampaignPlanes).toEqual(['wpn_beam']);
+
+    // 2. A Threat-0 clear on another plane keeps the legacy plane AND adds the new plane.
+    const afterSecondClear = settleRunIntoProfileV4(
+      legacyZero,
+      { ...makeSettlement('clear_spread', { threatRank: 0, weapons: ['wpn_spread', null] }), clearedBossIds: ['boss_s10_crimson_sovereign'] },
+      at,
+    );
+    expect(afterSecondClear.clearedCampaignPlanes).toEqual(['wpn_beam', 'wpn_spread']);
+
+    // 3. Merging a legacy all-zero profile with a newer profile carrying clearedCampaignPlanes preserves both.
+    const caller: ProfileSaveV4 = { ...createDefaultProfileV4(at), clearedCampaignPlanes: [] };
+    const merged = mergeProfilesV4(legacyZero, caller);
+    expect(merged.clearedCampaignPlanes).toEqual(['wpn_beam']);
+
+    // 4. Corrupt non-array clearedCampaignPlanes falls back to undefined with a warning instead of wiping badges to [].
+    const corrupt = extractProfileV4FromLegacy({ ...legacyZero, clearedCampaignPlanes: 'corrupt' });
+    expect(corrupt.profile.clearedCampaignPlanes).toBeUndefined();
+    expect(corrupt.warnings.some((w) => w.includes('clearedCampaignPlanes'))).toBe(true);
   });
 });
