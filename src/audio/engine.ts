@@ -147,6 +147,8 @@ export class AudioEngine {
   private streamPaused = false;
   private streamPausedOffset = 0;
   private userMusicPaused = false;
+  private pauseDucked = false;
+  private streamReady: Promise<void> | null = null;
   private readonly maxDecodedCache: number;
   private readonly maxDecodedBytes: number;
   private nextClassicTheme: TrackId | null = null;
@@ -165,12 +167,15 @@ export class AudioEngine {
         : Infinity;
     this.volumes = { ...DEFAULT_VOLUMES, ...options.volumes };
     const sink: SequencerSink = {
-      noteOn: (channel, patch, note, velocity, pan, time) => {
+      noteOn: (channel, patch, note, velocity, pan, time, generation) => {
         const gain = classicFallbackGain(this.sequencer.currentTrack);
-        this.outbox.push({ type: 'noteOn', time, channel, patch, note, velocity: velocity * gain, pan });
+        this.outbox.push({
+          type: 'noteOn', time, channel, patch, note, velocity: velocity * gain, pan,
+          ...(generation === undefined ? {} : { generation }),
+        });
       },
-      noteOff: (channel, time) => {
-        this.outbox.push({ type: 'noteOff', time, channel });
+      noteOff: (channel, time, generation) => {
+        this.outbox.push({ type: 'noteOff', time, channel, ...(generation === undefined ? {} : { generation }) });
       },
       pitch: (channel, note, time) => {
         this.outbox.push({ type: 'pitch', time, channel, note });
@@ -188,7 +193,7 @@ export class AudioEngine {
       },
       flush: () => this.flush(),
       playStream: (id, url, _when, override) => {
-        void this.startStream(id, (override as OggTrackOverride | undefined) ?? { url }, 0);
+        this.streamReady = this.startStream(id, (override as OggTrackOverride | undefined) ?? { url }, 0);
       },
       stopStream: () => {
         this.clearStreamState();
@@ -207,7 +212,7 @@ export class AudioEngine {
 
   // ----- Lifecycle ----------------------------------------------------------
 
-  /** True once the AudioContext has run after a user gesture (stays true across blur suspends). */
+  /** A running context has a ready synth or a playable Classic buffer. Blur suspends preserve readiness. */
   get isUnlocked(): boolean {
     return this.unlocked;
   }
@@ -298,11 +303,10 @@ export class AudioEngine {
         });
         node.connect(musicBus, 0);
         node.connect(sfxBus, 1);
-        this.node = node;
         node.port.postMessage({ type: 'registerPatches', patches: CLASSIC_FM_PATCHES } satisfies WorkletInMessage);
         node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
+        this.node = node;
         this.refreshUnlocked();
-        this.startDesiredMusic();
       } catch (err) {
         // Clear cached rejected initPromise so a subsequent init()/unlock() can retry cleanly.
         if (this.initPromise === run) this.initPromise = null;
@@ -357,16 +361,21 @@ export class AudioEngine {
 
   /** Resume the context from a user gesture. Resolves with the unlock state. */
   async unlock(): Promise<boolean> {
-    const pending = this.init();
+    // Observe rejection immediately, even if resume() remains pending until a later gesture.
+    const pending = this.init().catch(() => undefined);
     const ctx = this.ctx;
     if (ctx && ctx.state !== 'running' && !this.blurred) {
       // Call resume() synchronously inside the gesture's activation window.
       await ctx.resume().catch(() => undefined);
     }
-    await pending.catch(() => undefined);
+    await pending;
     if (this.ctx !== ctx) return false;
     this.refreshUnlocked();
-    return this.unlocked;
+    if (!this.node) {
+      this.startDesiredMusic();
+      await this.streamReady;
+    }
+    return this.ctx === ctx && this.unlocked;
   }
 
   /** Listen for the first pointer/key/touch gesture and unlock. Returns a detach function. */
@@ -381,7 +390,7 @@ export class AudioEngine {
       if (this.detachGestures === detach) this.detachGestures = null;
     };
     this.detachGestures = detach;
-    if (this.unlocked) detach();
+    if (this.unlocked && this.node) detach();
     return detach;
   }
 
@@ -448,6 +457,7 @@ export class AudioEngine {
     this.unlocked = false;
     this.blurred = false;
     this.userMusicPaused = false;
+    this.pauseDucked = false;
     this.duckDepthDb = 0;
     this.duckUntil = 0;
     for (const l of this.unlockListeners) l(false);
@@ -517,6 +527,7 @@ export class AudioEngine {
     this.userMusicPaused = false;
     this.clearStreamState();
     this.sequencer.stop();
+    this.refreshUnlocked();
   }
 
   /** Scale music playback tempo (clamped to `[0.75, 1.25]`) for boss phase escalation. Classic tracks stay locked at `1.0×`. */
@@ -572,17 +583,21 @@ export class AudioEngine {
     if (this.sequencer.isStreaming) {
       this.clearStreamState();
       this.sequencer.stop();
-      if (this.desiredTrack) {
-        this.startDesiredMusic();
-      }
+      this.refreshUnlocked();
+      if (this.desiredTrack) this.startDesiredMusic();
     }
   }
 
   private startDesiredMusic(): void {
     const id = this.desiredTrack;
     const ctx = this.ctx;
-    if (!id || !ctx || !this.node || !this.unlocked || this.blurred || this.userMusicPaused || ctx.state !== 'running') {
-      return;
+    if (!id || !ctx || this.blurred || this.userMusicPaused || ctx.state !== 'running') return;
+    // Only a registered Classic stream can produce audio without the worklet.
+    if (!this.node) {
+      const classicStream = isClassicTrackId(id) && this.desiredArrangement === 'full' && this.sequencer.getOggOverride(id);
+      if (!classicStream && this.sequencer.isStreaming) this.sequencer.stop();
+      this.refreshUnlocked();
+      if (!classicStream) return;
     }
     this.sequencer.play(id, this.desiredArrangement);
   }
@@ -609,6 +624,7 @@ export class AudioEngine {
   }
 
   private clearStreamState(): void {
+    this.streamReady = null;
     this.streamTrackId = null;
     this.streamOverride = null;
     this.streamBuffer = null;
@@ -822,6 +838,7 @@ export class AudioEngine {
     this.streamPaused = false;
     this.streamPausedOffset = startOffset;
     this.warmClassicTransition(id);
+    this.refreshUnlocked();
   }
 
   private async startStream(id: TrackId, override: OggTrackOverride, offsetSec = 0): Promise<void> {
@@ -835,26 +852,9 @@ export class AudioEngine {
     this.streamPausedOffset = offsetSec;
     const token = ++this.streamToken;
 
-    // Fast path: already-decoded buffer (e.g. Stage 6 reusing Stage 1, or instant resume from pause).
-    const cached = this.getCachedOverrideBuffer(override) ?? retained;
-    if (cached) {
-      if (
-        token !== this.streamToken ||
-        this.ctx !== ctx ||
-        this.blurred ||
-        this.streamPaused ||
-        this.userMusicPaused ||
-        this.desiredTrack !== id ||
-        ctx.state !== 'running'
-      ) {
-        return;
-      }
-      this.launchStreamBuffer(ctx, bus, id, override, cached, token, offsetSec);
-      return;
-    }
-
     try {
-      const buffer = await this.decodeWithFallbacks(ctx, override);
+      // Keep cache hits synchronous, including instant resume from pause.
+      const buffer = this.getCachedOverrideBuffer(override) ?? retained ?? await this.decodeWithFallbacks(ctx, override);
       if (
         token !== this.streamToken ||
         this.ctx !== ctx ||
@@ -965,6 +965,19 @@ export class AudioEngine {
     this.setVolumes({ muted });
   }
 
+  /** Game pause keeps the score running quietly. Transport pauseMusic() still freezes the playhead. */
+  setPauseDucked(paused: boolean): void {
+    if (this.pauseDucked === paused) return;
+    this.pauseDucked = paused;
+    if (this.ctx && this.musicBus) {
+      this.musicBus.gain.setTargetAtTime(this.musicLevel(), this.ctx.currentTime, paused ? 0.06 : 0.09);
+    }
+  }
+
+  private musicLevel(): number {
+    return this.volumes.music * (this.pauseDucked ? dbToGain(-8) : 1);
+  }
+
   private applyVolumes(immediate: boolean): void {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.musicBus || !this.sfxBus) return;
@@ -974,7 +987,7 @@ export class AudioEngine {
       else p.setTargetAtTime(v, now, 0.02);
     };
     set(this.master.gain, this.volumes.muted ? 0 : this.volumes.master);
-    set(this.musicBus.gain, this.volumes.music);
+    set(this.musicBus.gain, this.musicLevel());
     set(this.sfxBus.gain, this.volumes.sfx);
   }
 
@@ -998,11 +1011,15 @@ export class AudioEngine {
 
   private refreshUnlocked(): void {
     const ctx = this.ctx;
-    if (this.unlocked || !ctx || ctx.state !== 'running') return;
-    this.unlocked = true;
-    this.detachGestures?.();
-    for (const l of this.unlockListeners) l(true);
-    this.startDesiredMusic();
+    if (!ctx || ctx.state !== 'running') return;
+    // A decoded Classic source can play independently, but keep gestures for FM/SFX retries.
+    const ready = !!this.node || (!!this.streamBuffer && this.streamTrackId === this.desiredTrack &&
+      isClassicTrackId(this.streamTrackId) && (!!this.stream || this.streamPaused));
+    if (this.node) this.detachGestures?.();
+    if (ready === this.unlocked) return;
+    this.unlocked = ready;
+    for (const l of this.unlockListeners) l(ready);
+    if (ready && this.node) this.startDesiredMusic();
   }
 
   private flush(): void {

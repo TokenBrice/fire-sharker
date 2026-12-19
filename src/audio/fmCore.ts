@@ -239,6 +239,13 @@ export class Voice {
   priority = 0;
   /** Monotonic allocation order (lower = older). */
   startOrder = 0;
+  generation = 0;
+  // A stolen SFX voice starts at the previous stereo sample, even across render blocks.
+  lastL = 0;
+  lastR = 0;
+  fadeFromL = 0;
+  fadeFromR = 0;
+  fadeFrames = 0;
   /** Absolute frame at which to key-off automatically (-1 = none). */
   offFrame = -1;
 
@@ -316,6 +323,22 @@ export interface FmSynthCoreOptions {
 // Core
 // ---------------------------------------------------------------------------
 
+/** Subtract a 5 Hz one-pole running mean independently on each bus channel. */
+class DcBlocker {
+  private mean = 0;
+
+  process(sample: number, coefficient: number): number {
+    if (!Number.isFinite(sample)) return 0;
+    const high = sample - this.mean;
+    this.mean += coefficient * high;
+    return high;
+  }
+
+  reset(): void {
+    this.mean = 0;
+  }
+}
+
 export class FmSynthCore {
   readonly sampleRate: number;
   readonly voices: readonly Voice[];
@@ -330,6 +353,12 @@ export class FmSynthCore {
   private readonly patches: Record<string, SynthPatch>;
   private readonly sfxBank: Readonly<Record<string, SfxDef>>;
   private readonly queue: QueuedEvent[] = [];
+  private readonly dcCoefficient: number;
+  private readonly musicDcL = new DcBlocker();
+  private readonly musicDcR = new DcBlocker();
+  private readonly sfxDcL = new DcBlocker();
+  private readonly sfxDcR = new DcBlocker();
+  private readonly stealFrames: number;
   private seq = 0;
   private allocCounter = 0;
   private musicGain = 1;
@@ -339,6 +368,8 @@ export class FmSynthCore {
 
   constructor(sampleRate: number, options: FmSynthCoreOptions) {
     this.sampleRate = sampleRate;
+    this.dcCoefficient = 1 - Math.exp(-2 * Math.PI * 5 / sampleRate);
+    this.stealFrames = Math.max(1, Math.round(sampleRate * 0.002));
     this.patches = { ...options.patches };
     this.sfxBank = options.sfx;
     const voices: Voice[] = [];
@@ -425,12 +456,15 @@ export class FmSynthCore {
         if (!patch) return;
         const v = this.voices[msg.channel] as Voice;
         this.startVoice(v, patch, msg.note, msg.velocity, msg.pan ?? 0, 0, '');
+        v.generation = msg.generation ?? 0;
         v.offFrame = msg.duration !== undefined ? now + Math.max(1, Math.round(msg.duration * this.sampleRate)) : -1;
         return;
       }
       case 'noteOff': {
         const v = this.voices[msg.channel];
-        if (v && v.active && v.isMusic) this.keyOff(v);
+        if (v?.active && v.isMusic && (msg.generation === undefined || msg.generation === v.generation)) {
+          this.keyOff(v);
+        }
         return;
       }
       case 'pitch': {
@@ -566,6 +600,9 @@ export class FmSynthCore {
     const idx = this.allocateSfxVoice(def.priority);
     if (idx < 0) return -1;
     const v = this.voices[idx] as Voice;
+    v.fadeFromL = v.lastL;
+    v.fadeFromR = v.lastR;
+    v.fadeFrames = v.active ? this.stealFrames : 0;
     // Preserve authored stereo spreads (step.pan !== 0); apply positional event pan only when step.pan === 0.
     const p = Math.max(-1, Math.min(1, step.pan === 0 ? pan : step.pan));
     this.startVoice(v, patch, step.note + pitch, step.vel * gain, p, def.priority, def.id);
@@ -813,6 +850,8 @@ export class FmSynthCore {
     sL.fill(0, 0, n);
     sR.fill(0, 0, n);
 
+    let musicActive = false;
+    let sfxActive = false;
     const base = this.frame;
     let i = 0;
     while (i < n) {
@@ -831,14 +870,28 @@ export class FmSynthCore {
       if (end <= i) end = i + 1;
       for (const v of this.voices) {
         if (!v.active) continue;
-        if (v.isMusic) this.renderVoice(v, mL, mR, i, end, base);
-        else this.renderVoice(v, sL, sR, i, end, base);
+        if (v.isMusic) {
+          musicActive = true;
+          this.renderVoice(v, mL, mR, i, end, base);
+        } else {
+          sfxActive = true;
+          this.renderVoice(v, sL, sR, i, end, base);
+        }
       }
       i = end;
     }
     this.frame = base + n;
 
-    // Bus gain (smoothed per block) + tanh soft clip + NaN/Inf guard.
+    // A completely idle bus must be silent, including an explicit PSG mute.
+    if (!musicActive) {
+      this.musicDcL.reset();
+      this.musicDcR.reset();
+    }
+    if (!sfxActive) {
+      this.sfxDcL.reset();
+      this.sfxDcR.reset();
+    }
+    // Filter before the gain ramp so a muted bus cannot leak a filter tail.
     const mg0 = this.musicGainCur;
     const sg0 = this.sfxGainCur;
     const mgD = (this.musicGain - mg0) / n;
@@ -846,10 +899,10 @@ export class FmSynthCore {
     for (let j = 0; j < n; j++) {
       const mg = (mg0 + mgD * j) * MUSIC_HEADROOM;
       const sg = (sg0 + sgD * j) * SFX_HEADROOM;
-      mL[j] = softClip((mL[j] as number) * mg);
-      mR[j] = softClip((mR[j] as number) * mg);
-      sL[j] = softClip((sL[j] as number) * sg);
-      sR[j] = softClip((sR[j] as number) * sg);
+      mL[j] = softClip(this.musicDcL.process(mL[j] as number, this.dcCoefficient) * mg);
+      mR[j] = softClip(this.musicDcR.process(mR[j] as number, this.dcCoefficient) * mg);
+      sL[j] = softClip(this.sfxDcL.process(sL[j] as number, this.dcCoefficient) * sg);
+      sR[j] = softClip(this.sfxDcR.process(sR[j] as number, this.dcCoefficient) * sg);
     }
     this.musicGainCur = this.musicGain;
     this.sfxGainCur = this.sfxGain;
@@ -858,6 +911,23 @@ export class FmSynthCore {
   private renderVoice(v: Voice, outL: Float32Array, outR: Float32Array, from: number, to: number, base: number): void {
     if (v.kind === 'fm') this.renderFm(v, outL, outR, from, to, base);
     else this.renderPsg(v, outL, outR, from, to, base);
+  }
+
+  private mixSample(v: Voice, outL: Float32Array, outR: Float32Array, i: number, sample: number): void {
+    let left = sample * v.gainL;
+    let right = sample * v.gainR;
+    if (!v.isMusic) {
+      if (v.fadeFrames > 0) {
+        // Crossfade the held stereo sample into the new attack over 2 ms.
+        const old = --v.fadeFrames / this.stealFrames;
+        left += (v.fadeFromL - left) * old;
+        right += (v.fadeFromR - right) * old;
+      }
+      v.lastL = left;
+      v.lastR = right;
+    }
+    outL[i] = (outL[i] as number) + left;
+    outR[i] = (outR[i] as number) + right;
   }
 
   private renderFm(v: Voice, outL: Float32Array, outR: Float32Array, from: number, to: number, base: number): void {
@@ -951,8 +1021,7 @@ export class FmSynthCore {
           break;
         }
       }
-      outL[i] = (outL[i] as number) + out * v.gainL;
-      outR[i] = (outR[i] as number) + out * v.gainR;
+      this.mixSample(v, outL, outR, i, out);
     }
     v.fb1 = fb1;
     v.fb2 = fb2;
@@ -990,8 +1059,7 @@ export class FmSynthCore {
         s = periodic ? (v.noiseLevel - 0.0625) * 2 : v.noiseLevel * 2 - 1;
       }
       const out = s * v.psgAmp;
-      outL[i] = (outL[i] as number) + out * v.gainL;
-      outR[i] = (outR[i] as number) + out * v.gainR;
+      this.mixSample(v, outL, outR, i, out);
     }
   }
 }

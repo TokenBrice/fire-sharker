@@ -31,7 +31,8 @@ const scope = globalThis as unknown as WorkletScope;
 function copyInto(dst: Float32Array | undefined, src: Float32Array, n: number, add: boolean): void {
   if (!dst) return;
   if (add) for (let i = 0; i < n; i++) dst[i] = (dst[i] as number) + (src[i] as number);
-  else dst.set(src.subarray(0, n));
+  else if (src.length === n) dst.set(src);
+  else for (let i = 0; i < n; i++) dst[i] = src[i] as number;
 }
 
 if (scope.AudioWorkletProcessor && scope.registerProcessor) {

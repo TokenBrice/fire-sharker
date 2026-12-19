@@ -346,7 +346,8 @@ export const PAD_SHIMMER: FmPatch = {
     op(7, 44, 0.5, 1.0, 6, 0, 0.9, 2),
     op(1, 20, 0.35, 1.2, 5, 0, 0.8, 3),
   ],
-  gain: 0.5,
+  // Restore the pad's audible peak after removing the asymmetric FM offset.
+  gain: 0.6,
   vibrato: { rate: 4, cents: 8, delay: 0.4 },
 };
 
@@ -429,19 +430,6 @@ export const PSG_FLAME: PsgPatch = {
   sustain: 15,
   release: 0.06,
   gain: 0.2,
-};
-
-/** Lv 3–4 Shark Fire low layer: a darker, slower-clocked noise breath under `psg_flame`. */
-export const PSG_FLAME_LOW: PsgPatch = {
-  kind: 'psg',
-  name: 'psg_flame_low',
-  mode: 'white',
-  divider: 28,
-  attack: 0.004,
-  decay: 0.35,
-  sustain: 15,
-  release: 0.05,
-  gain: 0.16,
 };
 
 /** Emerald Beam pulse: shimmering triple carrier with fast vibrato. */
@@ -1315,7 +1303,6 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_ZAP,
   SFX_SPREAD,
   PSG_FLAME,
-  PSG_FLAME_LOW,
   SFX_BEAM,
   SFX_GLASS,
   SFX_PING,

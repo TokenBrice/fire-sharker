@@ -113,6 +113,9 @@ export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxId> = new Set<SfxId>([
   'weapon_level_up',
   'weapon_level_up_hi',
   'weapon_level_max',
+  'avio_stasis',
+  'trophy_unlock',
+  'trophy_trigger',
 ]);
 /** Level-up fanfare: brief −3 dB music duck for 0.45 s. */
 export const LEVEL_UP_DUCK: DuckSpec = { db: -3, hold: 0.45 };
@@ -318,6 +321,27 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     ],
   },
 
+  avio_stasis: {
+    priority: 6, category: 'system', cooldown: 0.3,
+    steps: [s('sfx_emp', 55, 0, 0.19, 0.58), s('sfx_chime', 79, 0.025, 0.13, 0.65)],
+  },
+  module_dive_planes: {
+    priority: 6, category: 'system',
+    steps: [s('psg_whoosh', 60, 0, 0.09, 0.45), s('sfx_chirp', 88, 0, 0.05), s('sfx_chirp', 76, 0.055, 0.08)],
+  },
+  module_flywheel: {
+    priority: 6, category: 'system',
+    steps: [s('sfx_sweep_up', 67, 0, 0.14, 0.7), s('psg_square', 79, 0.07, 0.025, 0.6), s('psg_square', 86, 0.11, 0.04, 0.6)],
+  },
+  module_breakaway: {
+    priority: 6, category: 'system',
+    steps: [s('sfx_clang', 62, 0, 0.08, 0.7), s('psg_metal', 72, 0.055, 0.05, 0.55), s('sfx_zap', 81, 0.09, 0.08)],
+  },
+  module_reserve_pump: {
+    priority: 6, category: 'system',
+    steps: [s('kick_fm', 42, 0, 0.06, 0.55), s('kick_fm', 49, 0.08, 0.06, 0.55), s('sfx_blip', 81, 0.13, 0.09)],
+  },
+
   // --- Bombs & survival (priority 10 = never stolen) ---
   bomb_launch: {
     priority: 10,
@@ -362,6 +386,13 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [s('sfx_bell', 88, 0, 0.12), s('sfx_bell', 95, 0.06, 0.12), s('sfx_bell', 100, 0.12, 0.3)],
   },
   /** Unmistakable dissonant tritone alarm (A5 + D#6, twice, then falling G#5 + D6) over a glass crash. */
+  sovereign_guard: {
+    priority: 10, category: 'alert', duck: { db: -4, hold: 0.6 },
+    steps: [
+      s('anvil_clang', 62, 0, 0.13, 0.8), s('psg_metal', 79, 0, 0.06, 0.55),
+      s('sfx_brass_stab', 69, 0.04, 0.18, 0.75), s('sfx_chime', 86, 0.08, 0.24),
+    ],
+  },
   shield_shatter: {
     priority: 10,
     category: 'alert',
@@ -653,6 +684,19 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_wind_whistle', 87, 0.06, 0.26, 0.5, 0.25),
     ],
   },
+  // Distinguish the low volcanic roar, two sonar echoes and clipped rail warning.
+  hazard_eruption: {
+    priority: 7, category: 'alert', cooldown: 0.16,
+    steps: [s('sfx_roar', 43, 0, 0.23, 0.75), s('psg_flame', 60, 0, 0.2, 0.6), s('sfx_alarm', 60, 0.08, 0.11, 0.65)],
+  },
+  hazard_sonar: {
+    priority: 7, category: 'alert', cooldown: 0.16,
+    steps: [s('sfx_ping', 86, 0, 0.13), s('sfx_ping', 86, 0.115, 0.11, 0.55), s('sfx_ping', 86, 0.23, 0.08, 0.3)],
+  },
+  hazard_laser: {
+    priority: 7, category: 'alert', cooldown: 0.16,
+    steps: [s('psg_square', 78, 0, 0.035, 0.7), s('psg_square', 84, 0.055, 0.035, 0.7), s('sfx_beam', 90, 0.105, 0.12, 0.85)],
+  },
   boss_attack_cue: {
     priority: 7,
     category: 'alert',
@@ -885,7 +929,25 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_bell', 93, 0.18, 0.3, 0.8),
     ],
   },
-  retrofit_select: { priority: 6, category: 'system', steps: [s('sfx_blip', 86, 0, 0.06), s('sfx_bell', 93, 0.06, 0.25)] },
+  retrofit_select: {
+    priority: 6, category: 'system',
+    steps: [s('psg_metal', 60, 0, 0.025, 0.45), s('sfx_blip', 86, 0, 0.05), s('sfx_bell', 93, 0.055, 0.18)],
+  },
+  retrofit_reroll: {
+    priority: 6, category: 'system',
+    steps: [s('psg_square', 88, 0, 0.03, 0.6), s('psg_square', 83, 0.04, 0.03, 0.6), s('sfx_blip', 76, 0.08, 0.07)],
+  },
+  trophy_unlock: {
+    priority: 8, category: 'system', cooldown: 0.35,
+    steps: [
+      s('sfx_brass_stab', 62, 0, 0.2, 0.7), s('sfx_bell', 81, 0.06, 0.14),
+      s('sfx_bell', 86, 0.13, 0.14), s('sfx_chime', 90, 0.2, 0.32),
+    ],
+  },
+  trophy_trigger: {
+    priority: 7, category: 'system', cooldown: 0.18,
+    steps: [s('psg_square', 81, 0, 0.035, 0.5), s('sfx_chime', 90, 0.035, 0.14, 0.8)],
+  },
   /** Draft pick: radiant harmonic swell resolving into a bright chime triad. */
   boon_picked: {
     priority: 7,
@@ -1131,6 +1193,9 @@ export function wingmanSfxForKind(kind: string | undefined): SfxId {
 /** `boss_attack_cue.kind` → boss combat cue (unknown / legacy kinds keep the generic cue). */
 export function bossCueSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
+  if (k === 'slag_jet') return 'hazard_eruption';
+  if (k === 'lightning_column' || k === 'vortex_field') return 'hazard_sonar';
+  if (k === 'solid_wall' || k === 'sniper_lock') return 'hazard_laser';
   if (k === 'charge_lunge') return 'boss_beam_fire';
   if (k.includes('charge')) return 'boss_beam_charge';
   if (k.includes('beam')) return 'boss_beam_fire';
@@ -1142,12 +1207,17 @@ export function bossCueSfxForKind(kind: string | undefined): SfxId {
 /** `avionics_activated.kind` (`loadout.activeKind`) → avionics cue. */
 export function avionicsSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
+  // Module install accents supplied by the controller, before the generic focus match.
+  if (k === 'sys_focus_dive_planes') return 'module_dive_planes';
+  if (k === 'sys_focus_flywheel') return 'module_flywheel';
+  if (k === 'sys_hull_breakaway') return 'module_breakaway';
+  if (k === 'sys_warhead_reserve_pump') return 'module_reserve_pump';
   if (k.includes('afterburner')) return 'avio_afterburner_dash';
   // Refit v2 Actives reuse existing cues: the Hijack ram rides the dash whoosh, the capture tether the PD zap,
-  // the Stasis bubble the drone-focus hum; Phantom Echo keeps the generic avionics chirp.
+  // and Phantom Echo keeps the generic avionics chirp.
   if (k.includes('hijack_ram')) return 'avio_afterburner_dash';
   if (k.includes('hijack')) return 'wingman_pd_zap';
-  if (k.includes('stasis')) return 'avio_drone_focus';
+  if (k.includes('stasis')) return 'avio_stasis';
   if (k.includes('drone') || k.includes('focus')) return 'avio_drone_focus';
   return 'avionics';
 }
@@ -1211,7 +1281,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'deathbomb_save':
       return { id: 'deathbomb_save', pitch: 0, gain: 1 };
     case 'shield_shatter':
-      return { id: 'shield_shatter', pitch: 0, gain: 1 };
+      return { id: e.kind === 'sovereign_guard' ? 'sovereign_guard' : 'shield_shatter', pitch: 0, gain: 1 };
     case 'shield_ready':
       return { id: 'shield_ready', pitch: 0, gain: 1 };
     case 'player_death':
@@ -1289,7 +1359,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'retrofit_offer_opened':
       return { id: 'retrofit_open', pitch: 0, gain: 1 };
     case 'retrofit_selected':
-      return { id: 'retrofit_select', pitch: 0, gain: 1 };
+      return { id: e.kind === 'reroll' ? 'retrofit_reroll' : 'retrofit_select', pitch: 0, gain: 1 };
     case 'sector_cleared':
       return { id: e.kind === 'timeout' ? 'sector_retreat' : 'sector_clear', pitch: 0, gain: 1 };
     case 'evolution_proc':
@@ -1301,6 +1371,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'boss_attack_cue':
       return { id: bossCueSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'boon_picked':
+      if (e.kind === 'trophy_unlock' || e.kind === 'trophy_trigger') return { id: e.kind, pitch: 0, gain: 1 };
       return { id: 'boon_picked', pitch: 0, gain: 1 };
     case 'hammer_picked':
       return { id: 'hammer_picked', pitch: 0, gain: 1 };
