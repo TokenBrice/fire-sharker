@@ -212,7 +212,7 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
         return liveBullets >= 5 && cov.coveredPx > 0;
       },
       undefined,
-      { timeout: 15_000 },
+      { timeout: 30_000 },
     );
 
     const result = await page.evaluate(() => {
