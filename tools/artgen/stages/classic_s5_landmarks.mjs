@@ -179,13 +179,13 @@ for (const spec of PIECES) {
   }
   // Only the two tent emblems use the brick ramp. Keep canvas, outlines and shadow untouched.
   if (spec.type === 'hospital_tents') {
-    const greens = hexToRgb(OLIVE[2]);
+    const greens = BRED.map((_, shade) => hexToRgb(OLIVE[shade]));
     const reds = BRED.map((hex) => hexToRgb(hex));
     const { data } = bodyImg;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] === 255 && reds.some(([r, g, b]) => data[i] === r && data[i + 1] === g && data[i + 2] === b)) {
-        data.set(greens, i);
-      }
+      if (data[i + 3] !== 255) continue;
+      const shade = reds.findIndex(([r, g, b]) => data[i] === r && data[i + 1] === g && data[i + 2] === b);
+      if (shade >= 0) data.set(greens[shade], i);
     }
   }
   if (hasRaw && spec.selectiveFallback) bodyImg = selectiveOutlineNW(bodyImg, spec.selectiveFallback);

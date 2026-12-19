@@ -445,7 +445,14 @@ export function enemyStateSprite(
       if (en.linkPartnerEnemyUid >= 0) variant = 'v8u_s8_arc_link_pylon_charged';
       break;
     case 'enemy_aegis_rig_projector':
-      if (enemies?.some(ally => ally.active && ally.shieldedByUid === en.uid)) variant = 'v8u_s8_aegis_rig_projector_active';
+      if (!enemies) break;
+      for (let i = 0; i < enemies.length; i++) {
+        const ally = enemies[i]!;
+        if (ally.active && ally.shieldedByUid === en.uid) {
+          variant = 'v8u_s8_aegis_rig_projector_active';
+          break;
+        }
+      }
       break;
     case 'enemy_abyssal_sub':
       if (en.submergedState === 2) variant = 'v8u_s8_abyssal_sub_surface';
@@ -2349,6 +2356,12 @@ export class PixiRenderer {
       this.executeSectorSwap(pendingSector, pendingScroll, false, pendingOrigin, stageBundle, tileData);
     }
 
+    // A loss during async loading still needs a mounted canvas for restoration.
+    // Pixi will upload the new sources on the first requested paint.
+    if (this.contextLost) {
+      this.mountCanvas(app.canvas);
+      return true;
+    }
     const atlas = this.atlas!;
     if (this.runtimeInitSourceHook) {
       for (const src of atlas.pageSources) {
@@ -2924,6 +2937,7 @@ export class PixiRenderer {
       this.terrainRibbon.setFieldAndTheme(this.terrainField, biome, initialScrollPx, atlas);
     }
 
+    if (this.contextLost) return;
     if (this.runtimeInitSourceHook) {
       if (this.hybridAtlas) {
         if (rebuildCoreAtlas) {
@@ -3675,7 +3689,7 @@ export class PixiRenderer {
     this.armorResponse.observe(world);
     this.vfx.ingestEvents(world.events, world);
     this.handleSquadronWipedEvents(world);
-    this.vfx.observeWorld(world);
+    this.vfx.observeWorld(world, this.isV8PlaneDrawn);
     this.vfx.step();
   }
 
@@ -4601,7 +4615,7 @@ export class PixiRenderer {
       return true;
     },
     lastPartOffset: (id) => {
-      const cached = this.lastBossPartOffsets.get(id);
+      const cached = this.bossPartOffset(id, this.v8BossOverlayRead?.bodyAng1024?.[0] ?? 0);
       return cached ? [cached.dx, cached.dy] : null;
     },
     partAngle1024: (id) =>
@@ -4655,7 +4669,21 @@ export class PixiRenderer {
     bodyYFx: [number];
     bodyAng1024: [number];
   } = { bodyXFx: [0], bodyYFx: [0], bodyAng1024: [0] };
-  private readonly lastBossPartOffsets = new Map<string, { dx: number; dy: number }>();
+  private readonly lastBossPartOffsets = new Map<string, { dx: number; dy: number; ang1024: number }>();
+  private readonly rotatedPartOffset = { dx: 0, dy: 0 };
+
+  // Freeze articulation at the last live pose, then follow only the hull's subsequent turn.
+  // Callers consume the scratch result before the next lookup.
+  private bossPartOffset(id: string, ang1024: number) {
+    const last = this.lastBossPartOffsets.get(id);
+    if (!last || last.ang1024 === ang1024) return last;
+    const turn = (ang1024 - last.ang1024) * (Math.PI / 512);
+    const cos = Math.cos(turn), sin = Math.sin(turn);
+    this.rotatedPartOffset.dx = last.dx * cos - last.dy * sin;
+    this.rotatedPartOffset.dy = last.dx * sin + last.dy * cos;
+    return this.rotatedPartOffset;
+  }
+
   private lastBossPartBossId: string | null = null;
   // b7: boss fixed-point position / velocity behind `BossOverlayState.partInfo` and `bossVx` (live overlay call only)
   private readonly b7Boss = { x: 0, y: 0, vx: 0, live: false };
@@ -4776,6 +4804,8 @@ export class PixiRenderer {
         const bx = interpBossCoord(boss.x, boss.vx, motion);
         const by = interpBossCoord(boss.y, boss.vy, motion);
 
+        const bossV8 = boss as Readonly<WorldState['boss']> & V8BossRuntimeRead;
+        const rootAng1024 = bossV8.bodyAng1024?.[0] ?? 0;
         // Index active boss parts up front so part-bound animated layers & shadows track live movement & hide on death.
         if (this.lastBossPartBossId !== boss.bossId) {
           this.lastBossPartOffsets.clear();
@@ -4786,10 +4816,14 @@ export class PixiRenderer {
         for (const en of world.pools.enemies) {
           if (en.active && en.bossPartId !== null) {
             parts.set(en.bossPartId, en);
-            this.lastBossPartOffsets.set(en.bossPartId, {
-              dx: (en.x - boss.x) / FX_SCALE,
-              dy: (en.y - boss.y) / FX_SCALE,
-            });
+            let pose = this.lastBossPartOffsets.get(en.bossPartId);
+            if (!pose) {
+              pose = { dx: 0, dy: 0, ang1024: 0 };
+              this.lastBossPartOffsets.set(en.bossPartId, pose);
+            }
+            pose.dx = (en.x - boss.x) / FX_SCALE;
+            pose.dy = (en.y - boss.y) / FX_SCALE;
+            pose.ang1024 = rootAng1024;
           }
         }
         // v0.8 b10: nearest-pilot offset for overlays that track the player (C10 searchlights); only overlay hooks read it
@@ -4800,7 +4834,6 @@ export class PixiRenderer {
           ost.targetDy = found ? this.aimY - by : undefined;
         }
         // v0.8 render-only overlay (machinery, smoke, fire, lamps, entrance cues); empty for specs without the hook
-        const bossV8 = boss as Readonly<WorldState['boss']> & V8BossRuntimeRead;
         const hullPresence = resolveBossHullPresence(bossV8, spec, parts);
         const dimHull = hullPresence === 3 && (spec.submergedHullAlpha ?? 0) > 0;
         const hideHull = hullPresence === 1 || (hullPresence === 3 && !dimHull);
@@ -4839,7 +4872,6 @@ export class PixiRenderer {
           if (dimHull && anim.partId === undefined) pool.dimSubmerged(pool.count - 1, spec, bx, by);
         }
 
-        const rootAng1024 = bossV8.bodyAng1024?.[0] ?? 0;
         const rootRot = rootAng1024 !== 0 ? (rootAng1024 / 1024) * Math.PI * 2 : 0;
         const cosRoot = rootRot !== 0 ? Math.cos(rootRot) : 1;
         const sinRoot = rootRot !== 0 ? Math.sin(rootRot) : 0;
@@ -5041,8 +5073,7 @@ export class PixiRenderer {
               }
             }
           } else {
-            const last = this.lastBossPartOffsets.get(partSpec.partId);
-            // Cached deltas already include hull rotation and articulated motion.
+            const last = this.bossPartOffset(partSpec.partId, rootAng1024);
             const wx = last?.dx ?? (partSpec.offsetX * cosRoot - partSpec.offsetY * sinRoot);
             const wy = last?.dy ?? (partSpec.offsetX * sinRoot + partSpec.offsetY * cosRoot);
             const tx = bx + wx;
@@ -5074,9 +5105,9 @@ export class PixiRenderer {
           const liveCore = c < livingBoss.cores.length ? livingBoss.cores[c] : undefined;
           const coreAlive = !liveCore || liveCore.alive;
           const coreSlot = parts.get(coreSpec.corePartId);
-          const pose = this.lastBossPartOffsets.get(coreSpec.corePartId);
-          const coreX = bx + (pose?.dx ?? coreSpec.offsetX);
-          const coreY = by + (pose?.dy ?? coreSpec.offsetY);
+          const pose = this.bossPartOffset(coreSpec.corePartId, rootAng1024);
+          const coreX = bx + (pose?.dx ?? (coreSpec.offsetX * cosRoot - coreSpec.offsetY * sinRoot));
+          const coreY = by + (pose?.dy ?? (coreSpec.offsetX * sinRoot + coreSpec.offsetY * cosRoot));
           const corePresence = (coreSlot as (Readonly<EnemySlot> & V8EnemyPartRead) | undefined)?.bossPresence ?? hullPresence;
           if (corePresence === 2 || corePresence === 3) {
             drewSubsurfaceCue = true;
@@ -5245,7 +5276,7 @@ export class PixiRenderer {
         const shadowDx = isAir ? AIR_SHADOW_OFFSET_X : CONTACT_SHADOW_OFFSET_X;
         const shadowDy = isAir ? AIR_SHADOW_OFFSET_Y : CONTACT_SHADOW_OFFSET_Y;
 
-        const poses = this.lastBossPartBossId === wreck.bossId ? this.lastBossPartOffsets : null;
+        const hasPoses = this.lastBossPartBossId === wreck.bossId;
         const wx = wreck.x;
         const wy = wreck.y;
         const wreckAng1024 = wreck.rootAng1024;
@@ -5342,7 +5373,7 @@ export class PixiRenderer {
             if (isWrecked && partSpec.hideWhenWrecked) continue;
             const partSpriteId = isWrecked ? partSpec.wreckedSpriteId : partSpec.liveSpriteId;
             if (!atlas.has(partSpriteId)) continue;
-            const pose = poses?.get(partSpec.partId);
+            const pose = hasPoses ? this.bossPartOffset(partSpec.partId, wreckAng1024) : undefined;
             const px = pose?.dx ?? (partSpec.offsetX * cosWreck - partSpec.offsetY * sinWreck);
             const py = pose?.dy ?? (partSpec.offsetX * sinWreck + partSpec.offsetY * cosWreck);
             const partSprite = this.place(pool, atlas, partSpriteId, wx + px, wy + py);
@@ -5352,7 +5383,7 @@ export class PixiRenderer {
           for (let c = 0; c < spec.cores.length; c++) {
             const coreSpec = spec.cores[c]!;
             if (!atlas.has(coreSpec.exposedSpriteId)) continue;
-            const pose = poses?.get(coreSpec.corePartId);
+            const pose = hasPoses ? this.bossPartOffset(coreSpec.corePartId, wreckAng1024) : undefined;
             const cx = pose?.dx ?? (coreSpec.offsetX * cosWreck - coreSpec.offsetY * sinWreck);
             const cy = pose?.dy ?? (coreSpec.offsetX * sinWreck + coreSpec.offsetY * cosWreck);
             const core = this.place(pool, atlas, coreSpec.exposedSpriteId, wx + cx, wy + cy);

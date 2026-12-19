@@ -668,6 +668,13 @@ function writeSample(
 /** Predicate matching `PixiRenderer`'s pack-alias check: true only when the v0.8 plane frame actually loaded. */
 export type V8PlaneDrawnCheck = (weaponId: WeaponId, pilot: 0 | 1) => boolean;
 
+// Use travelled distance for both the interpolated missile and its tick-aligned exhaust.
+function seekerLaunchLift(s: Readonly<PlayerShotSlot>, v8Hull: boolean, xFx: number, yFx: number): number {
+  return v8Hull && !s.isShrapnel && !s.genDepth && s.vy < 0
+    ? waspLaunchLift(Math.hypot(xFx - s.originX, yFx - s.originY) / FX_SCALE)
+    : 0;
+}
+
 /** Fill `out` with render samples for all active player shots + Flamer 3-orb boiling tip crowns (reuses `out`'s objects). */
 export function samplePlayerShots(
   slots: readonly Readonly<PlayerShotSlot>[],
@@ -773,8 +780,8 @@ export function samplePlayerShots(
     // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
     // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
     const v8Hull = planeV8 && v8PlaneRig(s.weaponId) !== undefined; // p2 / h1
-    if (v8Hull && isSeeker && !isShrapnel && s.ageTicks < 12 && s.vy < 0) {
-      const lift = waspLaunchLift(Math.hypot(xFx - s.originX, yFx - s.originY) / FX_SCALE);
+    const lift = isSeeker ? seekerLaunchLift(s, v8Hull, xFx, yFx) : 0;
+    if (lift > 0) {
       sampleY -= lift;
       sampleX += (s.vx / Math.hypot(s.vx, s.vy)) * lift * 0.35;
     }
@@ -3071,7 +3078,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    *  - Shark Plasma Torch plumes at their hard range wall shed cobalt+gold sparks every ~4 ticks.
    *  - Volt-Seeker missiles leave curved Macross vapor contrail pips on L5 (`0` L4 coverage cost).
    */
-  observeWorld(world: Readonly<WorldState>): void {
+  observeWorld(world: Readonly<WorldState>, v8PlaneDrawn?: V8PlaneDrawnCheck): void {
     this.checkTickRewind(world);
     this.lastScrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
     this.observePilotEdges(world);
@@ -3179,8 +3186,8 @@ export class VfxSystem implements LivingWorldVfxSink {
         const dirX = speed > 1 ? s.vx / speed : 0;
         const dirY = speed > 1 ? s.vy / speed : -1;
         const tailOffset = isCruise ? 6 : 4;
-        const lift = !s.isShrapnel && !s.genDepth && s.ageTicks < 12 && s.vy < 0
-          ? waspLaunchLift(Math.hypot(s.x - s.originX, s.y - s.originY) / FX_SCALE) : 0;
+        const v8Hull = (v8PlaneDrawn?.(s.weaponId, s.pilot) ?? true) && v8PlaneRig(s.weaponId) !== undefined;
+        const lift = seekerLaunchLift(s, v8Hull, s.x, s.y);
         const sx = s.x / FX_SCALE + dirX * (lift * 0.35 - tailOffset);
         const sy = s.y / FX_SCALE - lift - dirY * tailOffset;
         const lime = isCruise || ((this.vfxTick + s.uid) & 3) === 0;

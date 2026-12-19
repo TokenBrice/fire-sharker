@@ -1423,8 +1423,12 @@ describe('Core boss dive cues and sliding gun mounts (D-089, D-091)', () => {
       const turrets = out.filter((o) => o.dir16Base === 'v8b_s10_broadside_turret');
       expect(turrets).toHaveLength(3);
       expect(turrets.some((o) => o.flashPartId === 'boss_s10_broadside_fl')).toBe(false);
-      expect(out.filter((o) => o.flashPartId === 'boss_s10_broadside_fl').map((o) => o.id))
-        .toEqual(['v8b_s10_shutter_l', 'v8b_s10_shutter_r']);
+      const leaves = out.filter((o) => o.flashPartId === 'boss_s10_broadside_fl');
+      expect(leaves.map(o => o.id)).toEqual(['v8b_s10_shutter_l', 'v8b_s10_shutter_r']);
+      const bay = BOSS_S10_VISUAL_SPEC.parts.find(p => p.partId === 'boss_s10_broadside_fl')!;
+      // With 13 opaque columns per leaf and 12 px between anchors the centre seam is covered.
+      expect(leaves.map(o => [o.x - bay.offsetX, o.y - bay.offsetY, o.scaleX ?? 1]))
+        .toEqual([[-6, 2, 1], [6, 2, 1]]);
       expect(out.filter((o) => o.id.startsWith('v8b_s10_dmg_')).map((o) => o.id)).toEqual(tier ? [`v8b_s10_dmg_${tier}`] : []);
     }
   });

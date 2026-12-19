@@ -147,6 +147,26 @@ function makeFlamerShot(overrides: Partial<PlayerShotSlot> = {}): PlayerShotSlot
 describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions & Player Rings', () => {
   const v8Sprites = bakeV8FxSprites1x();
 
+  it('keeps Wasp exhaust aligned past tick 12 until launch lift fades at 64 px', () => {
+    const world = createWorldState(createV07WorldInit({
+      contentHash: 0, seed: 23, mode: 'solo', sectorId: 'classic_s2', weapons: ['wpn_seeker', null],
+    }));
+    const shot = world.pools.playerShots[0]!;
+    Object.assign(shot, {
+      active: true, weaponId: 'wpn_seeker', uid: 7, weaponLevel: 1, ageTicks: 12,
+      x: 135 * 256, originX: 135 * 256, originY: 300 * 256, vx: 0, vy: -4 * 256,
+    });
+    for (const [travel, loaded, depth, lift] of [[40, true, 0, 12], [64, true, 0, 0], [40, false, 0, 0], [40, true, 1, 0]] as const) {
+      const vfx = new VfxSystem(23);
+      shot.y = (300 - travel) * 256;
+      shot.genDepth = depth;
+      const [sample] = samplePlayerShots([shot], 1, [], world.players, true, () => loaded);
+      expect(sample!.y).toBe(300 - travel - lift);
+      vfx.observeWorld(world, () => loaded);
+      expect(vfx.seekerTrails.find(p => p.active)?.y).toBe(sample!.y + 4);
+    }
+  });
+
   it('clips and stitches Phantom Echo fire at the hologram while the plane climbs above it', () => {
     const players = [{
       active: true, status: 'Alive' as const, prevInputMask: 0, prevX: 80 * 256, x: 80 * 256,

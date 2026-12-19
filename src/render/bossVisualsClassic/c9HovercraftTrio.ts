@@ -195,6 +195,7 @@ function fan(prefix: 'fan' | 'efan', x: number, y: number, tick: number, mode: '
 interface EscortMemo { alive: boolean; dx: number; dy: number; deathT: number; wx: number; wy: number }
 const MEMO: EscortMemo[] = ESCORTS.map(() => ({ alive: false, dx: 0, dy: 0, deathT: Number.NaN, wx: 0, wy: 0 }));
 let lastTime = -Infinity;
+const ESCORT_INFO: BossOverlayPartInfo[] = ESCORTS.map(() => ({ dx: 0, dy: 0, hpFrac: 1 }));
 const POSE: BossPartPose = { dx: 0, dy: 0, hpSub: 0 };
 
 /** Test/QA hook: forget remembered escort poses and deaths. */
@@ -260,20 +261,19 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // A scheduled death can be in the future. Only the observed frame clock detects rewinds.
   if (s.entryTicksLeft > 0 || t < lastTime - 2) resetV8C9OverlayMemo();
   lastTime = t;
-  const pose: (BossOverlayPartInfo | null)[] = [];
   for (let i = 0; i < ESCORTS.length; i++) {
     const e = ESCORTS[i]!;
     const m = MEMO[i]!;
-    let live: BossOverlayPartInfo | null = null;
     if (!dead && s.partAlive(e.id)) {
       // The renderer reuses its partInfo scratch object. Snapshot the scaled HP before the next call.
+      const live = ESCORT_INFO[i]!;
       const info = s.partInfo?.(e.id);
       if (info) {
-        live = { ...info };
+        live.dx = info.dx; live.dy = info.dy; live.hpFrac = info.hpFrac;
       } else if (s.partPose?.(e.id, POSE)) {
-        live = { dx: POSE.dx, dy: POSE.dy, hpFrac: POSE.hpSub / e.maxHpSub };
+        live.dx = POSE.dx; live.dy = POSE.dy; live.hpFrac = POSE.hpSub / e.maxHpSub;
       } else {
-        live = { dx: e.nominal[0], dy: e.nominal[1], hpFrac: 1 };
+        live.dx = e.nominal[0]; live.dy = e.nominal[1]; live.hpFrac = 1;
       }
       m.alive = true; m.dx = live.dx; m.dy = live.dy; m.deathT = Number.NaN;
     } else if (m.alive) {
@@ -287,7 +287,6 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         m.wx = s.x + m.dx; m.wy = by + m.dy;
       }
     }
-    pose.push(live);
   }
 
   // ── Ground: crashed escorts first (they lie on the ice under everything else)
@@ -316,8 +315,8 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   // ── Live escorts: shadow, cushion and plume under; skirt ripple, damage, fans, turret and lamps on top of the part
   for (let i = 0; i < ESCORTS.length; i++) {
-    const p = pose[i];
-    if (!p) continue;
+    if (!MEMO[i]!.alive) continue;
+    const p = ESCORT_INFO[i]!;
     const x = Math.round(p.dx), y = Math.round(p.dy);
     const bob = Math.round(Math.sin(t / 17 + i * 2.1));
     emit('v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.5);
@@ -356,8 +355,8 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   for (let i = 0; i < ESCORTS.length; i++) {
     const e = ESCORTS[i]!;
-    const p = pose[i];
-    if (!p) continue;
+    if (!MEMO[i]!.alive) continue;
+    const p = ESCORT_INFO[i]!;
     const x = Math.round(p.dx), y = Math.round(p.dy);
     const et = v8C9EscortTier(p.hpFrac, 1);
     emit(`v8b_c9_ripple_esc_${((tick >> 1) + i) % V8_C9_FRAMES.ripple}`, x, y, 'top');

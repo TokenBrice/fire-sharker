@@ -2232,6 +2232,38 @@ describe('landmark visibility at stitched segment boundaries', () => {
     expect(yard(768 * 17)).toEqual(yard(0));
   });
 
+  it('keeps the casting pit clear of yard buildings at a non-periodic S3 entry', async () => {
+    const id = 'sec_3_foundry_rail';
+    const kit = (await loadStageTiles(id))!;
+    const field = new CoreStageTileField(new Sector3FoundryField(), kit);
+    const reference = new CoreStageTileField(new Sector3FoundryField(), kit);
+    field.observeTimeline(id, 0, 13_356); // phase 300, after variable S1 and S2 boss scroll
+    reference.observeTimeline(id, 0, 0);
+    const centre = 18 * 768 + 384;
+    for (const dy of [-76, 0, 76]) {
+      expect(field.rowCodesAt(centre + dy)).toEqual(reference.rowCodesAt(768 + 384 + dy));
+    }
+    const landmarks: StageLandmark[] = [];
+    field.queryVisibleLandmarks(centre - 384, centre + 383, landmarks);
+    // The overhead gantry spans the rim. Neither ground building may cover the pit.
+    const buildings = landmarks.filter(l => l.id.endsWith('_ore_hopper') || l.id.endsWith('_control_cabin'));
+    expect(buildings).toHaveLength(2);
+    const dir = 'assets/sprites/core_s3-landmarks';
+    const pack = json<PackFile>(dir + '/manifest.json');
+    const sheet = decodePng(read(dir + '/' + pack.image));
+    for (const building of buildings) {
+      const sprite = pack.sprites.find(s => s.id === building.id.replace('v8_landmark_', 'v8p_lm_cs3_'))!;
+      let overlap = 0;
+      for (let y = 0; y < sprite.h; y++) {
+        for (let x = 0; x < sprite.w; x++) {
+          const alpha = sheet.data[((sprite.y + y) * sheet.width + sprite.x + x) * 4 + 3];
+          if (alpha === 255 && Math.hypot(building.x + x - 135, building.y - y - centre) < 98) overlap++;
+        }
+      }
+      expect(overlap, building.id).toBe(0);
+    }
+  });
+
   it('clips unbuilt S8 derricks to the surviving deck while retaining the visible roof at the seam', async () => {
     const id = 'sec_8_tempest_trench';
     const field = new CoreStageTileField(new Sector8TempestField(), (await loadStageTiles(id))!);

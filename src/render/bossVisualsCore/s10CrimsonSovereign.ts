@@ -380,8 +380,8 @@ function renderForm0Dreadnought(
     pushSprite(out, 'shutter_r', px + 14, drawY, 'over', { tint: 0xb4bfcc, scaleX: 0.5 });
     if (live && s.partShutterOpen?.(b.partId) === false) {
       // Slide both leaves over the carriage. A sealed port has no exposed or aiming barrel.
-      pushSprite(out, 'shutter_l', px - 6, drawY, 'top', { scaleX: 0.5, flashPartId: b.partId });
-      pushSprite(out, 'shutter_r', px + 6, drawY, 'top', { scaleX: 0.5, flashPartId: b.partId });
+      pushSprite(out, 'shutter_l', px - 6, drawY, 'top', { scaleX: 1, flashPartId: b.partId });
+      pushSprite(out, 'shutter_r', px + 6, drawY, 'top', { scaleX: 1, flashPartId: b.partId });
     } else if (live) {
       const rawAng = s.partAngle1024?.(b.partId) ?? 0;
       let aimRot = rawAng !== 0 ? angle1024ToRad(rawAng) : 0;

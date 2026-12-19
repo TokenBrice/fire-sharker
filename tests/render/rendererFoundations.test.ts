@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SYS_FLAG } from '@content/systemModules';
 import { decodePng } from '../../tools/gfx/png.mjs';
 import { BOSSES } from '@content/bosses';
-import { RENDER_H, RENDER_W } from '@content/display';
+import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
@@ -567,6 +567,51 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+    }
+  });
+
+  it('keeps a destroyed Dreadnought bow turret on its socket through turns and hull defeat', async () => {
+    const sectorId = 'sec_2_azure_armada';
+    const restorePacks = installStubV8BossPacks([[sectorId, BOSS_S2_VISUAL_SPEC]]);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      await loadV8StagePacks(sectorId);
+      renderer.mountRuntimeResources({ initialSectorId: sectorId });
+      const atlas = renderer.getHybridAtlas()!;
+      const world = createWorldState(createV07WorldInit({
+        contentHash: 0, seed: 37, mode: 'solo', sectorId, weapons: ['wpn_spread', null],
+      }));
+      const boss = world.boss;
+      boss.active = true;
+      boss.bossId = 'boss_s2_dreadnought';
+      boss.x = 135 * FX_SCALE;
+      boss.y = 90 * FX_SCALE;
+      boss.bodyAng1024[0] = 0;
+      const fl = world.pools.enemies[allocBossEnemy(world)]!;
+      fl.bossPartId = 'boss_s2_dreadnought_turret_fl';
+      fl.x = boss.x - 36 * FX_SCALE;
+      fl.y = boss.y + 18 * FX_SCALE;
+      fl.hpSub = fl.maxHpSub = 100_000;
+      renderer['drawBoss'](world, 1, atlas);
+      fl.active = false;
+      const checkWreck = (dx: number, dy: number) => {
+        renderer['drawBoss'](world, 1, atlas);
+        const pool = renderer['bossPool'];
+        const turret = pool['sprites'].slice(0, pool.count).find(s => s.texture === atlas.get('boss_s2_turret_wreck'));
+        expect(turret?.x).toBe((135 + dx) * RENDER_SCALE);
+        expect(turret?.y).toBe((90 + dy) * RENDER_SCALE);
+      };
+      checkWreck(-36, 18);
+      boss.bodyAng1024[0] = 256;
+      checkWreck(-18, -36);
+      boss.active = false;
+      Object.assign(renderer.vfx.living.bossWreck, {
+        active: true, bossId: boss.bossId, x: 135, y: 90, rootAng1024: 768, ageTicks: 19,
+      });
+      checkWreck(18, 36);
+    } finally {
+      renderer.dispose();
+      restorePacks();
     }
   });
 
@@ -1761,6 +1806,32 @@ describe('presentation and context lifecycle', () => {
       expect(renderer['crtActive']).toBe(false);
     } finally {
       renderer.dispose();
+    }
+  });
+
+  it('completes a sector swap without GPU uploads or warm-up until context restoration', async () => {
+    const canvas = document.createElement('canvas');
+    const restorePacks = installStubV8BossPacks([
+      ['sec_1_emerald_foothills', BOSS_S1_VISUAL_SPEC], ['sec_2_azure_armada', BOSS_S2_VISUAL_SPEC],
+    ]);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    const initSource = vi.fn();
+    const onWarmupDraw = vi.fn();
+    try {
+      renderer.mountRuntimeResources({ initSource, onWarmupDraw });
+      renderer['attachContextListeners'](canvas);
+      canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+      await renderer.prepareSector('sec_2_azure_armada', 120);
+      expect(renderer.getHybridAtlas()!.activeSectorId).toBe('sec_2_azure_armada');
+      expect(initSource).not.toHaveBeenCalled();
+      expect(onWarmupDraw).not.toHaveBeenCalled();
+      canvas.dispatchEvent(new Event('webglcontextrestored'));
+      await renderer.prepareSector('sec_1_emerald_foothills', 0);
+      expect(initSource).toHaveBeenCalled();
+      expect(onWarmupDraw).toHaveBeenCalledOnce();
+    } finally {
+      renderer.dispose();
+      restorePacks();
     }
   });
 

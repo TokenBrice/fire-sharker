@@ -390,7 +390,10 @@ export class CoreStageTileField implements StageTileTerrain {
     if (!base) base = this.baseSpans[this.baseSpans.length - 1]!;
     this.fillChunkRow(base.chunk, wyi - base.anchorWy, out);
     if (this.data.sectorId === 'sec_3_foundry_rail' && base.chunk.id === 'act1_yard') {
-      paintFoundryYard(out, wyi - base.anchorWy, base.chunk.rows * TILE, this.foundryOrigin ?? 0);
+      // Rebase only the pass count. The wheel shares the tiles' and landmarks' world phase.
+      const height = base.chunk.rows * TILE;
+      const entry = (this.foundryOrigin ?? base.anchorWy) - base.anchorWy;
+      paintFoundryYard(out, wyi - base.anchorWy, height, entry - mod(entry, height));
     }
 
     // 2. Overlay spans (e.g. Core S2 segment-anchored islands over world-periodic ocean/piers):

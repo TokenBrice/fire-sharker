@@ -330,7 +330,7 @@ function emitTentacleChain(
  *    stumps (`v8b_s8_stump_wreck` + sparks + soot) at the shoulder sockets when an arm is severed
  *  - Defeat mantle breakup with tumbling `v8b_s8_piece_mantle_l/r` & `v8b_s8_piece_crown`, rising steam & fire
  */
-export function v8S8Overlay(s: Readonly<BossOverlayState & { partHoldingMine?: (id: string) => boolean }>, out: BossOverlaySprite[]): void {
+export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
