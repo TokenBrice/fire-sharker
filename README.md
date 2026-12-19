@@ -24,7 +24,7 @@ Beat the Core finale to unlock Threat Ranks 1–5. Each plane earns its own badg
 
 ## Run locally
 
-With Node.js 26 and pnpm 10 installed, run `pnpm install --frozen-lockfile` and `pnpm dev`. Use `pnpm build` to produce the static site in `dist/`.
+With Node.js (`^22.22.2 || ^24.15.0 || >=26.0.0`, CI pins Node 26) and pnpm (`>=9.0.0`, CI pins pnpm 10) installed, run `pnpm install --frozen-lockfile` and `pnpm dev`. Use `pnpm build` to produce the static site in `dist/`.
 
 ## Online co-op
 

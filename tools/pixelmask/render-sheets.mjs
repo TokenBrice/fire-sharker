@@ -158,7 +158,7 @@ function parseArgs(argv) {
     outDir: resolve(ROOT, 'agents/graphics-review/phase1/p1b'),
     family: 'all',
     compareOut: null,
-    refDir: '/home/ahirice/Documents/git/fire-sharker/agents/graphics-review/ref-original',
+    refDir: resolve(ROOT, 'agents/graphics-review/ref-original'),
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];

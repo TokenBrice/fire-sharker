@@ -1717,13 +1717,37 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   async loadCheckpoint(expected: CheckpointExpectationV4): Promise<RunCheckpointV4 | null> {
-    return this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => {
+    return this.enqueue(async () => {
+      const peek = await this.store.transaction('readonly', async (tx) => {
+        const raw = await tx.get(RUN_CHECKPOINT_KEY);
+        if (raw === undefined) return { action: 'none' as const };
+        const decoded = decodeCheckpointV4(raw);
+        if (decoded.kind === 'future') return { action: 'future' as const, decoded };
+        const stored = await this.readStoredProfile(tx);
+        if (stored.newer) return { action: 'none' as const };
+        if (
+          decoded.kind === 'valid' &&
+          !isSettled(stored.profile, decoded.checkpoint) &&
+          decoded.checkpoint.simSchemaVersion === expected.simSchemaVersion &&
+          decoded.checkpoint.contentHash === expected.contentHash
+        ) {
+          return { action: 'valid' as const, checkpoint: decoded.checkpoint };
+        }
+        const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
+        return { action: 'retire' as const, ownerRunId };
+      });
+      if (peek.action === 'none') return null;
+      if (peek.action === 'future') {
+        this.noteNewerBuild(futureCheckpointDetail(peek.decoded));
+        return null;
+      }
+      if (peek.action === 'valid') return peek.checkpoint;
+
+      const retireBody = async (tx: TxHandle): Promise<RunCheckpointV4 | null> => {
         const raw = await tx.get(RUN_CHECKPOINT_KEY);
         if (raw === undefined) return null;
         const decoded = decodeCheckpointV4(raw);
         if (decoded.kind === 'future') {
-          // Newer build's run: leave the slot exactly as found.
           this.noteNewerBuild(futureCheckpointDetail(decoded));
           return null;
         }
@@ -1753,8 +1777,11 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         }
         await tx.delete(RUN_CHECKPOINT_KEY);
         return null;
-      }),
-    );
+      };
+      return peek.ownerRunId
+        ? this.leaseTransaction(peek.ownerRunId, retireBody)
+        : this.store.transaction('readwrite', retireBody);
+    });
   }
 
   async commitSectorCheckpoint(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4> {
@@ -2187,8 +2214,17 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       typeof current.expiresAt === 'number' && current.expiresAt > Date.now();
     // Retirement only needs exclusive access for this transaction, never a heartbeat.
     if (retiringStale) {
-      if (unexpired) this.onTabLockConflict?.(runId);
-      return !unexpired;
+      const claim = this.pendingClaim;
+      if (claim?.runId === runId && claim.unlock === null) {
+        this.onTabLockConflict?.(runId);
+        return false;
+      }
+      const abandoned = unexpired && current.webLocked === true && !!claim?.unlock;
+      if (unexpired && !abandoned) {
+        this.onTabLockConflict?.(runId);
+        return false;
+      }
+      return true;
     }
     const claim = this.pendingClaim;
     if (!claim || claim.runId !== runId || this.closed) return false;

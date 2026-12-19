@@ -322,10 +322,10 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     await assertNoDocumentOverflow(page);
     await assertMinVisibleFontSize(page, 11);
 
-    // Drop-In (Act I / II / III all unlocked)
+    // Drop-In (Act I..V all unlocked with all 10 Core bosses cleared)
     await page.getByTestId('sortie-type-drop_in').click();
     await expect(page.getByTestId('sortie-sub-drop_in')).toBeVisible();
-    for (const act of [1, 2, 3]) {
+    for (const act of [1, 2, 3, 4, 5]) {
       await expect(page.getByTestId(`dropin-act-${act}`)).toBeVisible();
       await expect(page.getByTestId(`dropin-act-${act}`)).not.toHaveClass(/is-locked/);
     }

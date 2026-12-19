@@ -70,7 +70,8 @@ Omit `--wait` and `--fast-forward` for this sequence.
 ## Metrics
 ```
 pnpm gfx:metrics -- agents/graphics-review/captures/baseline --ref <ref-original dir> --summary --md out.md --json out.json
-pnpm gfx:metrics -- <dir> --assert        # plan §3.3 tests 1-4 per tagged frame; non-zero exit on failure
+pnpm gfx:metrics -- <dir> --assert        # plan §3.3 tests 1-4 per tagged frame (pre-light 512-colour cap); non-zero exit on failure
+pnpm gfx:metrics -- <dir> --assert --lit  # post-lighting captures (tests 1-3, omits pre-light T4 512-colour cap)
 ```
 Per frame on the playfield resampled to 270x360 (refs: 240x210 native crop): S mean/p90, V p05/p95, %V>0.6, colours for 95% (3-bit),
 unique colours, macro/micro σV and ratio, macro chroma σ. `--match` selects files (default `canvas`). Frame tags for `--assert`

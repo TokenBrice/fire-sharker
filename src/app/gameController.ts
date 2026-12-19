@@ -1252,7 +1252,8 @@ export class GameController implements GameActions {
     const onPrepared = this.pendingSectorRetry?.onPrepared;
     this.preparedSectorId = sectorId;
     this.preparingSector = false;
-    if (this.onlineContextHold && !this.webglContextLost) {
+    const docHidden = typeof document !== 'undefined' && document.hidden;
+    if (this.onlineContextHold && !this.webglContextLost && !docHidden) {
       this.onlineContextHold = false;
       this.online?.hold(false);
     }
@@ -1511,8 +1512,16 @@ export class GameController implements GameActions {
           }, 5_000);
         }
         if (this.online) {
-          this.onlineContextHold = lost;
-          this.online.hold(lost);
+          if (lost) {
+            if (!this.online.view.held[this.online.view.pilot]) {
+              this.onlineContextHold = true;
+              this.online.hold(true);
+            }
+          } else if (this.onlineContextHold) {
+            this.onlineContextHold = false;
+            const docHidden = typeof document !== 'undefined' && document.hidden;
+            if (!docHidden) this.online.hold(false);
+          }
         } else if (lost && this.screen === 'combat' && this.world?.phase === 'Playing') this.setPaused(true);
         this.pushSnapshot();
         this.syncLoopRunState();

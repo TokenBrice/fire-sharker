@@ -13,7 +13,6 @@ const API_BASE = `https://${API_HOST}/v2`;
 
 const ENV_CANDIDATES = [
   join(REPO_ROOT, '.env.local'),
-  '/home/ahirice/Documents/git/fire-sharker/.env.local',
 ];
 
 let cachedAuthHeader = null;

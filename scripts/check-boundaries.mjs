@@ -119,6 +119,7 @@ const AUDIO_TRACK_IMPORT_ALLOWLIST = new Set([
 
 const BANNED_WORKLET_GLOBALS = new Set([
   'window',
+  'self',
   'document',
   'navigator',
   'localStorage',
@@ -453,7 +454,10 @@ for (const filePath of collectFiles(srcDir)) {
           (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
           (ts.isPropertyAssignment(parent) && parent.name === node) ||
           (ts.isPropertySignature(parent) && parent.name === node) ||
-          (ts.isMethodDeclaration(parent) && parent.name === node);
+          (ts.isMethodDeclaration(parent) && parent.name === node) ||
+          (ts.isTypeReferenceNode(parent) && parent.typeName === node) ||
+          (ts.isEnumMember(parent) && parent.name === node) ||
+          (ts.isBindingElement(parent) && parent.propertyName === node);
         if (!isPropName) {
           report(sf, node, 'SIM_BANNED_GLOBAL', `Non-deterministic/DOM global '${node.text}' forbidden in ${layer}/`);
         }

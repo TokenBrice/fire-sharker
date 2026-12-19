@@ -668,9 +668,11 @@ function writeSample(
 /** Predicate matching `PixiRenderer`'s pack-alias check: true only when the v0.8 plane frame actually loaded. */
 export type V8PlaneDrawnCheck = (weaponId: WeaponId, pilot: 0 | 1) => boolean;
 
-// Use travelled distance for both the interpolated missile and its tick-aligned exhaust.
+// Use travelled distance for both the interpolated missile and its tick-aligned exhaust,
+// capped to launch ticks so a homing seeker doubling back near origin never regains lift mid-flight.
+const WASP_LAUNCH_LIFT_MAX_AGE_TICKS = 18;
 function seekerLaunchLift(s: Readonly<PlayerShotSlot>, v8Hull: boolean, xFx: number, yFx: number): number {
-  return v8Hull && !s.isShrapnel && !s.genDepth && s.vy < 0
+  return v8Hull && !s.isShrapnel && !s.genDepth && s.vy < 0 && s.ageTicks < WASP_LAUNCH_LIFT_MAX_AGE_TICKS
     ? waspLaunchLift(Math.hypot(xFx - s.originX, yFx - s.originY) / FX_SCALE)
     : 0;
 }

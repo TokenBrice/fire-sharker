@@ -2,8 +2,8 @@
 // IndexedDB record sets, Tauri file-store envelopes, damaged & future records).
 //
 // Every builder is deterministic and returns a fresh JSON-clean object. `tests/platform/v07LegacyFixtures.test.ts`
-// verifies each one against HEAD's `src/platform/storage.ts`; Phase 2A (`storageV4.test.ts`)
-// imports these exact builders as golden V1–V3 → V4 upgrade inputs.
+// checks these frozen V1–V3 shapes and `storageV4.test.ts` feeds them into `src/platform/storageV4.ts`
+// as golden V1–V3 → V4 upgrade inputs.
 export * from './checkpoints';
 export * from './common';
 export * from './corrupt';

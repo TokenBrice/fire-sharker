@@ -158,7 +158,7 @@ Each eligible stage opens a single modal with one or two steps and up to 3 cards
 | | 2. Azure Armada | S-2 Dreadnought | `0.94×` |
 | II — Iron Heartland | 3. Foundry Rail Corridor | S-3 Rail-Fortress | `0.91×` |
 | | 4. Scorched Dune Bastion | S-4 Twin-Hull Leviathan | `0.88×` |
-| III — Red Citadel | 5. Frostbound Perimeter | S-5 Cryo-Carrier Vanguard | `0.83×` |
+| III — Red Citadel | 5. Frostbound Perimeter | S-5 Cryo-Carrier | `0.83×` |
 | | 6. Sky Citadel | S-6 Airborne Otakebi | `0.75×` |
 | IV | 7. Volcanic Caldera | S-7 Obsidian Ouroboros | `0.74×` |
 | | 8. Tempest Trench | S-8 Tempest Maw | `0.72×` |

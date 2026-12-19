@@ -24,7 +24,8 @@ it('rejects dynamic code, unauditable imports and computed worklet globals', () 
         'import(`@ui/main`)', 'import(`./local`)', 'import(`./${name}`)', 'import(path)',
       ],
       'ui/test': ['import(`@audio/sfx`)', "import('@render/' + name)"],
-      'audio/fmWorklet': ["globalThis['fetch']", 'globalThis[key]', "window['anything']", 'scope[key]'],
+      'audio/fmWorklet': ["globalThis['fetch']", 'globalThis[key]', "window['anything']", 'scope[key]', 'globalThis.self[key]'],
+      'audio/fmCore': ['self[key]'],
     };
     for (const [file, lines] of Object.entries(fixtures)) {
       mkdirSync(join(root, 'src', file.split('/')[0]!), { recursive: true });
@@ -35,6 +36,15 @@ it('rejects dynamic code, unauditable imports and computed worklet globals', () 
     for (const [file, lines] of Object.entries(fixtures)) {
       lines.forEach((_, i) => expect(result.stderr).toContain(`src/${file}.ts:${i + 1}:`));
     }
+    // Type-only / enum-member / destructuring property-key usages of Function/eval must not false-positive.
+    writeFileSync(
+      join(root, 'src/sim/test.ts'),
+      'export type Fn = Function;\nexport enum E { Function }\nexport const pick = (o: { eval: number }) => { const { eval: e } = o; return e; };\n',
+    );
+    rmSync(join(root, 'src/ui'), { recursive: true, force: true });
+    rmSync(join(root, 'src/audio'), { recursive: true, force: true });
+    const clean = check(root);
+    expect(clean.status, clean.stderr).toBe(0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
