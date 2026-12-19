@@ -92,7 +92,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Mirror Walls',
         subtitle: 'Wall bounce',
-        summary: 'Bank beams off walls for +50% on stage foes. Co-op: your partner fans 5 rays. Boss only +5%.',
+        summary: 'Bank shots for +50% on stage foes. Boss +4.5% to +6.5%. Your partner fans 5 rays.',
         bossFloorDeltaBps: 450,
         bossPeakDeltaBps: 650,
         primitive: 'fuse',

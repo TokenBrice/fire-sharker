@@ -775,6 +775,17 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(wall.slowFields.filter((f) => f.active && f.ownerPilot === 0)).toHaveLength(2);
   });
 
+  it('Slag passes over submerged guns and never jams them inside the anchor radius', () => {
+    const world = makeWorld(fam(NAPALM, 2));
+    const submerged = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 80, 'ground');
+    submerged.bossPresence = 3;
+    const exposed = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 90, 'ground', 2_000_000_000);
+    step(world, FIRE, 0, 25);
+    expect(plantedAnchors(world).map(a => a.y)).toEqual([exposed.y]);
+    expect(enemyJammedAt(exposed, world.tick)).toBe(true);
+    expect(submerged.jamUntilTick).toBe(0);
+  });
+
   it('Slag Anchors: the slag sticks to the first unit in the centre jet (boss parts included), not past it', () => {
     const world = makeWorld(fam(NAPALM, 2));
     const near = spawnEnemy(world, PLAYER_X_PX + 3, PLAYER_Y_PX - 90, 'air', 2_000_000_000, 8);
@@ -1031,6 +1042,33 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
     expect(air.maxHpSub - air.hpSub).toBe(tierTotal(1) / 2);
     expect(farAir.hpSub).toBe(farAir.maxHpSub);
     expect(ground.hpSub).toBe(ground.maxHpSub);
+  });
+
+  it('White Heat bursts once when a Return to Sender pulse kills a burning enemy', () => {
+    const world = makeWorld(fam(LANCE, 3) | fam(BACKDRAFT, 2));
+    const burning = spawnEnemy(world, PLAYER_X_PX + 80, PLAYER_Y_PX, 'air', 1);
+    burning.burnTicks = 60;
+    spawnEnemy(world, PLAYER_X_PX - 80, PLAYER_Y_PX, 'air', 1);
+    step(world, FIRE);
+    expect(fireballs(world)).toEqual([{ x: (PLAYER_X_PX + 80) * PX, y: PLAYER_Y_PX * PX }]);
+  });
+
+  it('Thermal Aegis reflects a missile first touched after the cutter moves', () => {
+    const world = makeWorld(fam(BACKDRAFT, 3), 1);
+    step(world, FIRE);
+    const cutter = liveShots(world).find(s => s.shotBehavior === SHOT_BEHAVIOR.ORBIT)!;
+    cutter.orbitAngleAng = (1024 - cutter.orbitAngVelAng) & 1023;
+    cutter.x = world.players[0].x;
+    cutter.y = world.players[0].y;
+    const missile = spawnOrdnance(world, PLAYER_X_PX + 56, PLAYER_Y_PX, 'missile');
+    const ctx = getLiveOverhaulContext(world, QUIET);
+    WEAPON_BEHAVIORS.wpn_flame.stepPilot(ctx, world.players[0]);
+    expect(missile.active).toBe(true);
+    WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, world.players[0]);
+    expect(missile.active).toBe(false);
+    const reflected = liveShots(world).filter(s => s.genDepth === 1);
+    expect(reflected).toHaveLength(1);
+    expect(reflected[0]).toMatchObject({ damageSub: tierTotal(1), isShrapnel: true });
   });
 
   it('Return to Sender: a touched missile flies back at its launcher as a non-boss shot', () => {

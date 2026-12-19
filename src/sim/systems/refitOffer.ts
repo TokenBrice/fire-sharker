@@ -39,7 +39,7 @@ import { clampInt, minInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, createRng, hash32, nextInt } from '@sim/math/rng';
 import { MAX_SHIELD_CHARGES_V4 } from '@sim/state/pilotStats';
 import type { PilotStatus } from '@sim/state/world';
-import { clampPilotResourcesToStats, derivePilotStats, rebaseModuleResources } from '@sim/systems/pilotStatsMut';
+import { clampPilotResourcesToStats, derivePilotStats, modulesByOrdinal, rebaseModuleResources } from '@sim/systems/pilotStatsMut';
 
 /* ------------------------------------------------------------------ */
 /* Tuning constants (parity pinned against @content/* in refitOffer.test.ts) */
@@ -63,7 +63,6 @@ export const OVERHAUL_FAMILIES = 3;
 /** Ranks per Overhaul family. */
 export const OVERHAUL_RANKS = 3;
 
-const MAX_MODULE_ORDINALS = 32;
 const NOT_AN_INDEX = -1;
 
 const PICK_INDEX: Readonly<Record<string, number>> = { pick_0: 0, pick_1: 1, pick_2: 2 };
@@ -198,7 +197,6 @@ function isModuleEligible(def: SystemModuleDef, plane: WeaponPlaneDef): boolean 
 /* ------------------------------------------------------------------ */
 
 const upgradeBitIndexCache = new WeakMap<V07RefitTables['weaponUpgrades'], Readonly<Record<WeaponId, readonly WeaponUpgradeDef[]>>>();
-const moduleOrdinalCache = new WeakMap<V07RefitTables['systemModules'], readonly SystemModuleDef[]>();
 
 /** Per-weapon Overhaul defs ordered by bit (`index === bit`). */
 function upgradesByBit(tables: V07RefitTables): Readonly<Record<WeaponId, readonly WeaponUpgradeDef[]>> {
@@ -211,22 +209,6 @@ function upgradesByBit(tables: V07RefitTables): Readonly<Record<WeaponId, readon
     }
     index = byWeapon;
     upgradeBitIndexCache.set(tables.weaponUpgrades, index);
-  }
-  return index;
-}
-
-/** Module defs in ascending ordinal order (offer pool order; also `1 << ordinal` mask bit). */
-function modulesByOrdinal(tables: V07RefitTables): readonly SystemModuleDef[] {
-  let index = moduleOrdinalCache.get(tables.systemModules);
-  if (index === undefined) {
-    const dense: (SystemModuleDef | undefined)[] = [];
-    for (let ord = 0; ord < MAX_MODULE_ORDINALS; ord++) dense.push(undefined);
-    for (const key in tables.systemModules) {
-      const def = tables.systemModules[key as SystemModuleId];
-      dense[def.ordinal] = def;
-    }
-    index = dense.filter((def): def is SystemModuleDef => def !== undefined);
-    moduleOrdinalCache.set(tables.systemModules, index);
   }
   return index;
 }
@@ -294,7 +276,8 @@ export function buildModuleOffer(
 ): SystemModuleId[] {
   const plane = tables.weaponPlanes[weaponId];
   const pool: SystemModuleDef[] = [];
-  for (const def of modulesByOrdinal(tables)) {
+  for (const def of modulesByOrdinal(tables.systemModules)) {
+    if (def === undefined) continue;
     if ((equippedMask & (1 << def.ordinal)) !== 0) continue;
     if (!isModuleEligible(def, plane)) continue;
     pool.push(def);
@@ -336,6 +319,10 @@ export function buildModuleOffer(
 function deriveEquipped(pilot: RefitPilotView, tables: V07RefitTables): void {
   let mask = 0;
   for (const id of pilot.modules) mask |= 1 << tables.systemModules[id].ordinal;
+  applyModuleMask(pilot, mask, tables);
+}
+
+function applyModuleMask(pilot: RefitPilotView, mask: number, tables: V07RefitTables): void {
   pilot.moduleMask = mask >>> 0;
   const prevFlags = pilot.combatStats.systemFlags;
   derivePilotStats(pilot.combatStats, pilot.weaponId, pilot.moduleMask, tables);
@@ -363,11 +350,7 @@ export function installPilotModules(pilot: RefitPilotView, modules: readonly Sys
     mask |= bit;
     pilot.modules.push(id);
   }
-  pilot.moduleMask = mask >>> 0;
-  const prevFlags = pilot.combatStats.systemFlags;
-  derivePilotStats(pilot.combatStats, pilot.weaponId, pilot.moduleMask, tables);
-  rebaseModuleResources(pilot, prevFlags);
-  clampPilotResourcesToStats(pilot);
+  applyModuleMask(pilot, mask, tables);
 }
 
 /* ------------------------------------------------------------------ */

@@ -59,7 +59,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -84,7 +84,7 @@ import {
   type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from './behavior';
-import { emitTierVolley, laneCenterReachFx, laneHitsTarget, spawnShotAt, syncOrStepPilotOrbiters } from './shared';
+import { availablePilotSlowFields, emitTierVolley, laneCenterReachFx, laneHitsTarget, spawnShotAt, syncOrStepPilotOrbiters, tierTotalDmgSub } from './shared';
 
 const ANGLE_MASK = 1023;
 
@@ -157,12 +157,6 @@ function nodeYFx(node: number): number {
 
 function beamParams(tables: V07WeaponTables, family: number, rank: number) {
   return cardParams(tables, 'wpn_beam', family, rank);
-}
-
-function tierTotalSub(tierDef: WeaponTierDef): number {
-  let total = 0;
-  for (const em of tierDef.emitters) total += em.damageSub * em.count;
-  return total;
 }
 
 function railRadiusFx(tierDef: WeaponTierDef): number {
@@ -352,7 +346,7 @@ function fireCollimatorRail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, t
 function railTarget(world: WorldState, x0: number, y0: number, halfWidthFx: number, rangeFx: number): EnemySlot | null {
   let best: EnemySlot | null = null;
   for (const e of world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
     if (e.y > y0 + e.radiusFx || y0 - e.y > rangeFx + e.radiusFx || e.y < -e.radiusFx) continue;
     if (absInt(e.x - x0) > halfWidthFx + e.radiusFx) continue;
     if (best === null || e.y > best.y) best = e;
@@ -582,7 +576,7 @@ function stepTesla(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: numb
   const pulseTicks = maxInt(1, prm.anchorPulseTicks ?? 6);
   const pulseDmg =
     world.tick % pulseTicks === 0
-      ? scaleBps(divTrunc(tierTotalSub(tierDef) * pulseTicks, maxInt(1, tierDef.cooldownTicks)), prm.nearDamageBps ?? 10_000)
+      ? scaleBps(divTrunc(tierTotalDmgSub(tierDef) * pulseTicks, maxInt(1, tierDef.cooldownTicks)), prm.nearDamageBps ?? 10_000)
       : 0;
   const halfW = prm.linkWidthFx ?? 1_024;
   const segs = collectArcs(ctx, p, rank);
@@ -591,16 +585,17 @@ function stepTesla(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: numb
     teslaArc(ctx, p, ARC_SEGS[o]!, ARC_SEGS[o + 1]!, ARC_SEGS[o + 2]!, ARC_SEGS[o + 3]!, halfW, pulseDmg, rank);
   }
   if (rank < 2) return;
+  const cap = world.players[1].active ? availablePilotSlowFields(world, p.pilot) : PILOT_SLOW_FIELD_CAP;
   let fields = 0;
   if (rank >= 3) {
-    for (let s = 0; s < segs && fields < PILOT_SLOW_FIELD_CAP; s++) {
+    for (let s = 0; s < segs && fields < cap; s++) {
       const o = s * 4;
       if (!pushSlowField(world, SLOW_FIELD_KIND.SEGMENT, ARC_SEGS[o]!, ARC_SEGS[o + 1]!, ARC_SEGS[o + 2]!, ARC_SEGS[o + 3]!, LINK_SLOW_HALF_WIDTH_FX, prm.slowScaleBps ?? 5_000, p.pilot)) return;
       fields += 1;
     }
   }
   const nodePrm = beamParams(ctx.tables, FAMILY_ROLE, 2);
-  for (let i = 0; i < MAX_NODES && fields < PILOT_SLOW_FIELD_CAP; i++) {
+  for (let i = 0; i < MAX_NODES && fields < cap; i++) {
     const node = regs[REG_NODE0 + i]!;
     if (node === 0) continue;
     const nx = nodeXFx(node);
@@ -816,7 +811,7 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     if (!focused || rankRail === 0) return laneExpectation(tierDef, geo, BPS_ONE);
     const core = tierDef.emitters[0]!;
     const radius = railRadiusFx(tierDef);
-    const full = fullRailSub(tables, tierTotalSub(tierDef));
+    const full = fullRailSub(tables, tierTotalDmgSub(tierDef));
     let e = 0;
     if (laneHitsTarget(geo.cx, geo.cy - core.muzzleOffsetFx, ANGLE_UP, radius, laneCenterReachFx(core.rangeFx, core.speedFx, 0, radius), geo)) {
       e += full * BPS_ONE;

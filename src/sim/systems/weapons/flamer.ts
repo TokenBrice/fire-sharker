@@ -35,7 +35,7 @@
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import type { OverhaulParams, WeaponUpgradeId } from '@content/weaponUpgrades';
 import { BPS_ONE, GAUGE_FULL, PLAYFIELD_H_FX, TICK_HZ } from '@sim/constants';
-import { absInt, clampInt, divTrunc, fxCos, fxMul, fxSegmentHitsCircle, fxSin, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { absInt, clampInt, divTrunc, fxCos, fxMul, fxSin, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { effectiveBombStockCap } from '@sim/state/pilotStats';
 import type { EnemySlot } from '@sim/state/pools';
 import { addBombFragments } from '../capacitor';
@@ -73,6 +73,7 @@ import {
   spawnShotAt,
   sweepLaneHitBps,
   syncOrStepPilotOrbiters,
+  tierTotalDmgSub,
 } from './shared';
 
 const ANGLE_UP = 768;
@@ -442,12 +443,6 @@ function fusedOffsetFx(tierDef: WeaponTierDef, em: ProjectileEmitterDef): number
   return best;
 }
 
-function tierTotalDmgSub(tierDef: WeaponTierDef): number {
-  let total = 0;
-  for (const em of tierDef.emitters) total += em.damageSub * em.count;
-  return total;
-}
-
 /** Hydra Steering's wider sweep arc (Angle1024; 0 below HYDRA I). */
 function hydraArcBonusAng(tables: V07WeaponTables, rankHydra: number): number {
   return rankHydra >= 1 ? (prm(tables, FAMILY_FLIGHT, rankHydra).sweepArcBonusAng ?? HYDRA_ARC_BONUS_ANG) : 0;
@@ -610,21 +605,17 @@ function findSolarAnchor(shots: readonly V07ShotSlotView[], pilot: 0 | 1): V07Sh
 const SOLAR_PASSED_STAMP = 3;
 
 /**
- * True once a partner shot has flown through the anchor disc: this tick's real motion (prev → now) is tested every
+ * Track partner shots through the anchor disc: this tick's real motion (prev → now) is tested every
  * tick and the first crossing stamps the shot, so a bounced pellet or a homing missile whose origin → now chord
  * merely spans the disc never counts.
  */
-function shotPassedAnchor(s: V07ShotSlotView, anchor: V07ShotSlotView): boolean {
-  if (s.orbitCenterPilot === SOLAR_PASSED_STAMP) return true;
-  if (!segmentNearPx(s.prevX >> 8, s.prevY >> 8, s.x >> 8, s.y >> 8, anchor.x >> 8, anchor.y >> 8, (anchor.anchorRadiusFx + s.radiusFx) >> 8)) return false;
+function stampSolarPass(s: V07ShotSlotView, anchor: V07ShotSlotView): void {
+  if (s.orbitCenterPilot === SOLAR_PASSED_STAMP) return;
+  if (!segmentNearPx(s.prevX >> 8, s.prevY >> 8, s.x >> 8, s.y >> 8, anchor.x >> 8, anchor.y >> 8, (anchor.anchorRadiusFx + s.radiusFx) >> 8)) return;
   s.orbitCenterPilot = SOLAR_PASSED_STAMP;
-  return true;
 }
 
-/**
- * Solar Flare: pulls free pickups toward the anchor, and every partner shot that crossed it adds +50% of its damage to
- * the stage enemies it touches this tick (once per shot and target: targets the shot already hit are skipped).
- */
+/** Only stamp the crossing here. Combat resolves walls, shutters and pierce before applying the bonus. */
 function stepSolarAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, anchor: V07ShotSlotView): void {
   const world = ctx.world;
   const pullR = prm(ctx.tables, FAMILY_ROLE, 3).pullRadiusFx ?? 24_576;
@@ -644,15 +635,7 @@ function stepSolarAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, anch
   for (const raw of world.pools.playerShots) {
     const s = raw as V07ShotSlotView;
     if (!s.active || s.pilot !== partner.pilot || s.isInterceptor || s.isShrapnel || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
-    if (!shotPassedAnchor(s, anchor)) continue;
-    const bonus = scaleBps(s.damageSub, SOLAR_PARTNER_BONUS_BPS);
-    if (bonus <= 0) continue;
-    for (const e of world.pools.enemies) {
-      if (!e.active || e.hpSub <= 0 || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
-      if (s.hitUids.includes(e.uid)) continue;
-      // The same swept contact the shot-vs-enemy pass tests this tick.
-      if (fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, e.x, e.y, s.radiusFx + e.radiusFx)) ctx.damageEnemy(p, e, bonus, 'splash');
-    }
+    stampSolarPass(s, anchor);
   }
 }
 
@@ -922,6 +905,12 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (e.bossPartId !== null || shot.upgradeMask === 0 || !isPrimary(shot)) return dmgSub;
     const bps = stageDamageBps(ctx, p, shot);
     return bps === BPS_ONE ? dmgSub : scaleBps(dmgSub, bps);
+  },
+
+  partnerHitDamageSub(ctx, owner, shot, e, dmgSub) {
+    if (e.bossPartId !== null || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.orbitCenterPilot !== SOLAR_PASSED_STAMP) return dmgSub;
+    if (ownedRank(owner.upgradeMask, FAMILY_ROLE) < 3 || findSolarAnchor(ctx.world.pools.playerShots, owner.pilot) === null) return dmgSub;
+    return dmgSub + scaleBps(shot.damageSub, SOLAR_PARTNER_BONUS_BPS);
   },
 
   bossConditionBps(ctx, _p, shot) {

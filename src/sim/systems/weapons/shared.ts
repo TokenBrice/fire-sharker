@@ -114,10 +114,6 @@ export const SEEKER_BASE_TURN_ANG = 22;
 export const SEEKER_WING_POD_OFFSET_X_FX = 3_072;
 /** High-Agility Salvo staggered burst: odd missiles launch 4 px aft. */
 export const SALVO_STAGGER_Y_FX = 1_024;
-/** Sunspear full-screen piercing center jet: extra pierce on the special volley. */
-const SUNSPEAR_PIERCE = 99;
-/** Sunspear trades its outer nozzle pair only from Lv 4 (7+ nozzle lanes); Lv 1–3 keep every nozzle. */
-export const SUNSPEAR_DROP_MIN_LEVEL = 4;
 /** RICOCHET wall-bank margin (4 px) handled by the v0.6 ricochet reflection in `weapons.ts`. */
 export const WALL_BANK_MARGIN_FX = 1_024;
 /** Shard / spark lifetime (ticks). */
@@ -191,7 +187,14 @@ export function applyOverhaulCadence(p: V07PilotWeaponView, baseCooldownTicks: n
   return maxInt(1, baseCooldownTicks - wholeSaved);
 }
 
-function tierTotalDmgSub(tier: WeaponTierDef): number {
+/** Half the shared pool per co-op pilot, counting earlier producers such as Stasis. */
+export function availablePilotSlowFields(world: WorldState, pilot: 0 | 1): number {
+  let free = world.slowFields.length >> 1;
+  for (const field of world.slowFields) if (field.active && field.ownerPilot === pilot) free -= 1;
+  return free;
+}
+
+export function tierTotalDmgSub(tier: WeaponTierDef): number {
   let perVolley = 0;
   for (const em of tier.emitters) perVolley += em.damageSub * em.count;
   return perVolley;
@@ -1402,7 +1405,7 @@ export function createBaseWeaponBehavior(bareExpectation: BareVolleyExpectationF
 
 /**
  * Spawns every base tier emitter for `p` with the Overhaul plan applied (cone / speed / pierce / bounces /
- * nozzle-pair trade / flamer sweep / seeker coast) and tags each primary through `tag`. Returns the number
+ * flamer sweep / seeker coast) and tags each primary through `tag`. Returns the number
  * of primaries spawned.
  */
 export function emitTierVolley(
@@ -1416,52 +1419,24 @@ export function emitTierVolley(
   const weaponId = p.weaponId;
   const isSeeker = weaponId === 'wpn_seeker';
   const isFlamer = weaponId === 'wpn_flamer';
-  const sunspear = (volley.flags & VOLLEY_FLAG.SPECIAL) !== 0 && volley.nozzlePairDelta < 0;
-  // Sunspear only trades an outer pair once the tier fields 5+ nozzle lanes (Lv >= 4); Lv 1–3 keep every nozzle.
-  const sunspearDrop = sunspear && p.weaponLevel >= SUNSPEAR_DROP_MIN_LEVEL;
   const lockForward = (volley.flags & VOLLEY_FLAG.LOCK_FORWARD) !== 0;
-  const oversizedCore = (volley.flags & VOLLEY_FLAG.OVERSIZED_CORE) !== 0;
   const ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
   const pierceBonus = params.extraPierce + volley.extraPierce;
   const coastTicks = seekerCoastTicks(volley);
   const turnRateAng = isSeeker ? seekerTurnRateAng(volley) : 0;
   const salvoStagger = isSeeker && volley.turnRateBonusAng > 0;
 
-  // Sunspear: drop the |delta| outermost nozzle pairs on the special volley.
-  let skipMask = 0;
-  if (sunspearDrop) {
-    let dropped = 0;
-    for (let i = tierDef.emitters.length - 1; i >= 0 && dropped < -volley.nozzlePairDelta; i--) {
-      if ((tierDef.emitters[i]!.count) >= 2) {
-        skipMask |= 1 << i;
-        dropped += 1;
-      }
-    }
-  }
-
   let spawned = 0;
   for (let emIdx = 0; emIdx < tierDef.emitters.length; emIdx++) {
-    if ((skipMask & (1 << emIdx)) !== 0) continue;
     const emitter = tierDef.emitters[emIdx]!;
     const spreadAng = scaleBps(emitter.spreadAng, volley.coneBps);
     const speedFx = scaleBps(emitter.speedFx, volley.speedBps);
     const damageSub = scaleBps(emitter.damageSub, params.dmgBps);
     const flamerSide = emitter.sweepSide ?? 0;
-    const isCore = flamerSide === 0 && emitter.count === 1 && emitter.spreadAng === 0;
-    const isSpecialCore = sunspear && isCore && emIdx === 0;
-    const isOversized = oversizedCore && isFlamer && (emitter.shotClass === 1 || flamerSide === 0);
-    let rangeFx = emitter.rangeFx;
-    let hardRangeCapFx = params.hardRangeCapFx;
-    let pierce = emitter.pierce + pierceBonus;
-    if (isSpecialCore) {
-      rangeFx = PLAYFIELD_H_FX;
-      hardRangeCapFx = 0;
-      pierce += SUNSPEAR_PIERCE;
-    }
-    // Lane life follows the (Sunspear-extended) range so the full-screen jet really reaches the top edge.
+    const rangeFx = emitter.rangeFx;
+    const pierce = emitter.pierce + pierceBonus;
     const maxAgeTicks = maxInt(1, divTrunc(rangeFx, maxInt(1, speedFx)));
-    if (isOversized) pierce += 1;
-    const radiusFx = emitter.hitboxRadiusFx + (isOversized ? 512 : 0);
+    const radiusFx = emitter.hitboxRadiusFx;
     const halfCount = emitter.count >> 1;
     const shotClass = emitter.shotClass ?? 0;
     const tendrilIdx = emitter.tendrilIdx ?? -1;
@@ -1489,7 +1464,7 @@ export function emitTierVolley(
       spec.pierce = pierce;
       spec.maxAgeTicks = maxAgeTicks;
       spec.rangeFx = rangeFx;
-      spec.hardRangeCapFx = hardRangeCapFx;
+      spec.hardRangeCapFx = params.hardRangeCapFx;
       spec.ordnanceBreaker = ordnanceBreaker;
       spec.armorPenBps = volley.armorPenBps;
       spec.ricochetRemaining = ricochetRemaining;
@@ -1671,7 +1646,9 @@ export function stepPlantedAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponV
   if (shot.damageSub > 0) {
     for (const e of ctx.world.pools.enemies) {
       if (!isNonBossTarget(e) || !fxWithinRadius(shot.x, shot.y, e.x, e.y, shot.anchorRadiusFx + e.radiusFx)) continue;
-      if (ctx.damageEnemy(p, e, shot.damageSub, 'splash') > 0) pushHitUidRing(shot, e.uid);
+      if (ctx.damageEnemy(p, e, shot.damageSub, 'splash') <= 0) continue;
+      pushHitUidRing(shot, e.uid);
+      if (e.hpSub <= 0 && e.burnTicks > 0) handler.onBurnKill?.(ctx, p, e);
     }
   }
   handler.onAnchorPulse(ctx, p, shot);
@@ -1794,6 +1771,7 @@ export function syncOrStepPilotOrbiters(
   offsetXFx = 0,
   offsetYFx = 0,
   damageOverrideSub = 0,
+  onOrdnance?: (ctx: V07ShotEmitterContext, p: V07PilotWeaponView, b: EnemyBulletSlot) => void,
 ): number {
   const rearm = params?.orbitRearmTicks ?? 0;
   const hitsGround = params?.hitsGround ?? true;
@@ -1832,7 +1810,9 @@ export function syncOrStepPilotOrbiters(
     if (!orbiter.ordnanceBreaker) continue;
     for (const b of ctx.world.pools.enemyBullets) {
       if (!b.active || b.ordnanceKind === 'none') continue;
-      if (fxWithinRadius(orbiter.x, orbiter.y, b.x, b.y, orbiter.radiusFx + b.radiusFx)) ctx.cutOrdnance(p, b);
+      if (!fxWithinRadius(orbiter.x, orbiter.y, b.x, b.y, orbiter.radiusFx + b.radiusFx)) continue;
+      if (onOrdnance) onOrdnance(ctx, p, b);
+      else ctx.cutOrdnance(p, b);
     }
   }
   return count;

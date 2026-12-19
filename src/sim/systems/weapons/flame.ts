@@ -70,6 +70,7 @@ import {
   pushHitUidRing,
   rangeFalloffDamageSub,
   syncOrStepPilotOrbiters,
+  tierTotalDmgSub,
 } from './shared';
 
 const FAMILY_LANCE = 0;
@@ -228,15 +229,8 @@ function primaryReachBps(tables: V07WeaponTables, mask: number, focused: boolean
   return lance >= 1 && focused ? flameParams(tables, FAMILY_LANCE, lance).reachBps ?? BPS_ONE : BPS_ONE;
 }
 
-/** Σ `damageSub × count` of the pilot's current tier (normalization base outside `fire`). */
-function tierTotalSub(tierDef: WeaponTierDef): number {
-  let total = 0;
-  for (const em of tierDef.emitters) total += em.damageSub * em.count;
-  return total;
-}
-
 function pilotTierTotal(tables: V07WeaponTables, level: WeaponLevel): number {
-  return tierTotalSub(getWeaponTier(tables.weapons.wpn_flame, level));
+  return tierTotalDmgSub(getWeaponTier(tables.weapons.wpn_flame, level));
 }
 
 function isNonBossTarget(e: EnemySlot): boolean {
@@ -254,7 +248,7 @@ function igniteNonBossInRadius(ctx: V07ShotEmitterContext, pilot: 0 | 1, xFx: nu
 /** Patches and anchors JAM ground guns. Patches also ignite aircraft for their remaining lifetime. */
 function stepSlagZone(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, radiusFx: number, ticks: number, scale: number, patch?: HazardSlot): void {
   for (const e of ctx.world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
     if (e.layer === 'ground') {
       ctx.jamEnemy(p, e, ticks, scale);
     } else if (patch && patch.remainingTicks > 1 && isNonBossTarget(e)) {
@@ -354,7 +348,7 @@ function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
       if (e.x + r < minX || e.x - r > maxX || e.y + r < minY || e.y - r > maxY) continue;
       if (!fxSegmentHitsCircle(a.x, a.y, b.x, b.y, e.x, e.y, r)) continue;
       ctx.applyBurn(e, p.pilot, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
-      if (pulse) ctx.damageEnemy(p, e, a.damageSub, 'splash');
+      if (pulse) damageSecondary(ctx, p, e, a.damageSub, 'splash');
     }
   }
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
@@ -364,11 +358,18 @@ function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
 /* BACKDRAFT: Ordnance Cutter bursts + Return to Sender                */
 /* ------------------------------------------------------------------ */
 
+/** Secondary kills bypass the primary hit hooks. Fireball chains have their own capped FIFO. */
+function damageSecondary(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, e: EnemySlot, damage: number, source: 'shockwave' | 'splash'): void {
+  if (ctx.damageEnemy(p, e, damage, source) > 0 && e.hpSub <= 0 && e.burnTicks > 0) {
+    FLAME_BEHAVIOR.onBurnKill?.(ctx, p, e);
+  }
+}
+
 /** A cut round bursts in place against non-boss air only. */
 function burstCutRound(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, radiusFx: number, damageSub: number): void {
   for (const e of ctx.world.pools.enemies) {
     if (!isNonBossTarget(e) || e.layer !== 'air' || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
-    ctx.damageEnemy(p, e, damageSub, 'splash');
+    damageSecondary(ctx, p, e, damageSub, 'splash');
   }
   ctx.emitProc(p, 'cinder_burst', xFx, yFx);
 }
@@ -390,6 +391,20 @@ function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletS
   return null;
 }
 
+/** The pulse, jets and moving cutters all use the same Return to Sender rule. */
+function interceptBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, b: EnemyBulletSlot): void {
+  const rank = ownedRank(p.upgradeMask, FAMILY_BACKDRAFT);
+  const tierSub = pilotTierTotal(ctx.tables, p.weaponLevel);
+  if (rank >= 2 && b.ordnanceKind !== 'mine') {
+    ctx.reflectOrdnance(p, b, scaleBps(tierSub, REFLECT_DAMAGE_BPS));
+    return;
+  }
+  const radius = flameParams(ctx.tables, FAMILY_BACKDRAFT, minInt(rank, 2)).splashRadiusFx ?? 6_144;
+  const x = b.x;
+  const y = b.y;
+  if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, radius, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS));
+}
+
 /**
  * BACKDRAFT runs before generic ordnance interception. Pulses damage both layers while firing and share the
  * contact cut with the jets and cutters. Rank II returns missiles and rockets to their launcher. Mines still burst.
@@ -399,19 +414,17 @@ function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: 
   const plane = world.players[p.pilot];
   const firing = (plane.prevInputMask & INPUT_BIT.FIRE) !== 0 || plane.autofireEnabled;
   const prm = flameParams(tables, FAMILY_BACKDRAFT, minInt(rank, 2));
-  const burstRadiusFx = prm.splashRadiusFx ?? 6_144;
   let pulseRadiusFx = 0;
-  let tierSub = 0;
   if (plane.active && plane.status === 'Alive' && firing && !world.timeline.sectorClearInvuln &&
       world.timeline.takeoffTicksRemaining === 0 && world.tick >= p.overhaulRegs[R_PULSE_NEXT_TICK]!) {
     p.overhaulRegs[R_PULSE_NEXT_TICK] = world.tick + (prm.periodTicks ?? 60);
     pulseRadiusFx = prm.nearRangeFx ?? 24_576;
-    tierSub = pilotTierTotal(tables, p.weaponLevel);
+    const tierSub = pilotTierTotal(tables, p.weaponLevel);
     // damageSegment labels hits as arc. Keep thermal kills attributed to the shockwave.
     const damage = scaleBps(tierSub, prm.nearDamageBps ?? 6_000);
     for (const e of world.pools.enemies) {
       if (!isNonBossTarget(e) || !fxWithinRadius(p.x, p.y, e.x, e.y, pulseRadiusFx + e.radiusFx)) continue;
-      ctx.damageEnemy(p, e, damage, 'shockwave');
+      damageSecondary(ctx, p, e, damage, 'shockwave');
     }
   }
   for (const b of world.pools.enemyBullets) {
@@ -420,14 +433,7 @@ function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: 
     const pulsed = pulseRadiusFx > 0 && fxWithinRadius(p.x, p.y, b.x, b.y, pulseRadiusFx + b.radiusFx);
     const shot = pulsed ? null : touchingFlame(ctx, p.pilot, b);
     if (!pulsed && shot === null) continue;
-    if (tierSub === 0) tierSub = pilotTierTotal(tables, p.weaponLevel);
-    if (rank >= 2 && b.ordnanceKind !== 'mine') {
-      ctx.reflectOrdnance(p, b, scaleBps(tierSub, REFLECT_DAMAGE_BPS));
-    } else {
-      const x = b.x;
-      const y = b.y;
-      if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, burstRadiusFx, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS));
-    }
+    interceptBackdraft(ctx, p, b);
     if (shot !== null && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT) {
       pushHitUidRing(shot, b.uid);
       shot.pierceRemaining -= 1;
@@ -511,7 +517,7 @@ function tagPrimary(
 function slagTipY(ctx: V07ShotEmitterContext, xFx: number, yFx: number, reachFx: number): number {
   let tip = yFx - reachFx;
   for (const e of ctx.world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.y >= yFx || e.y <= tip) continue;
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || e.y >= yFx || e.y <= tip) continue;
     if (absInt(e.x - xFx) > e.radiusFx + SLAG_COLUMN_HALF_WIDTH_FX) continue;
     tip = e.y;
   }
@@ -567,6 +573,10 @@ function familySwingBps(tables: V07WeaponTables, family: number, rank: number): 
 
 /** Thermal Aegis cutter contact (non-boss only: cutters are shrapnel): burn, and a full JAM of the stage enemy. */
 function onAegisCutterHit(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, _shot: V07ShotSlotView, e: EnemySlot): void {
+  if (e.hpSub <= 0) {
+    if (e.burnTicks > 0) FLAME_BEHAVIOR.onBurnKill?.(ctx, p, e);
+    return;
+  }
   const prm = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3);
   ctx.applyBurn(e, p.pilot, prm.burnDpsSub ?? 6_000, prm.burnTicks ?? 90);
   ctx.jamEnemy(p, e, prm.jamTicks ?? 40, prm.jamScaleBps ?? 0);
@@ -809,7 +819,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       if (o.active && o.pilot === p.pilot && o.shotBehavior === SHOT_BEHAVIOR.ORBIT) o.orbitCenterPilot = centre;
     }
     const ring = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3);
-    if (syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius, ring) === 0) return;
+    if (syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius, ring, 0, 0, 0, interceptBackdraft) === 0) return;
     // Only live cutter contacts JAM hardpoints. The shared JAM rule protects cores and enforces immunity.
     for (const e of ctx.world.pools.enemies) {
       if (!e.active || e.bossPartId === null || e.hpSub <= 0 || e.leadInTicks > 0 || !e.shutterOpen || enemyIntangible(e)) continue;

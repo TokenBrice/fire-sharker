@@ -91,6 +91,7 @@ import {
   spawnOrbiter,
   spawnShotAt,
   syncOrStepPilotOrbiters,
+  tierTotalDmgSub,
 } from './shared';
 
 /* ------------------------------------------------------------------ */
@@ -167,7 +168,6 @@ const INTERCEPT_TURN_ANG = 48;
 const ROD_PROC_KEY = 3;
 /** Escort Ring drones persist 10 s; one is topped up per tick while the ring is short. */
 const ESCORT_DRONE_LIFETIME_TICKS = 600;
-const CRUISE_SHOT_CLASS = 3;
 const SHRED_STACK_MASK = 15;
 const SHRED_UID_SCALE = 16;
 
@@ -470,7 +470,7 @@ function liveBeacon(world: WorldState, p: V07PilotWeaponView): EnemySlot | null 
     regs[WASP_REG.BEACON_UID] = 0;
     regs[WASP_REG.BEACON_UNTIL] = 0;
   }
-  return e !== null && !enemyIntangible(e) ? e : null;
+  return e !== null && isWaspTarget(world, e) ? e : null;
 }
 
 /**
@@ -807,8 +807,7 @@ function stepEscortRing(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void
   if (owner.status !== 'Alive' || occupied === (1 << cap) - 1) return;
   let slot = 0;
   while ((occupied & (1 << slot)) !== 0) slot += 1;
-  let tierTotal = 0;
-  for (const em of getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel).emitters) tierTotal += em.damageSub * em.count;
+  const tierTotal = tierTotalDmgSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
   const drone = spawnOrbiter(
     ctx, p, prm.orbitRadiusFx ?? 10_240, prm.orbitAngVelAng ?? 12,
     scaleBps(tierTotal, ORBIT_HIT_DAMAGE_BPS), ESCORT_DRONE_LIFETIME_TICKS, true, slot, prm,
@@ -844,9 +843,6 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(_tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     resolveVolleyRanks(volley, p.upgradeMask);
-    let micros = 0;
-    for (const em of tierDef.emitters) if (em.shotClass !== CRUISE_SHOT_CLASS) micros += em.count;
-    volley.microsPerVolley = micros;
   },
 
   fire(ctx, p, tierDef, params, volley) {
@@ -957,8 +953,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
 
     // Homing preferences (v4: preferences, never exclusive): the beacon wins for every missile it is in reach of, then
     // (Graze Lock) the nearest target you marked; a missile with neither homes normally.
-    let beacon = rankGuidance >= 3 ? liveBeacon(world, p) : null;
-    if (beacon !== null && !isWaspTarget(world, beacon)) beacon = null;
+    const beacon = rankGuidance >= 3 ? liveBeacon(world, p) : null;
     PREF.beacon = beacon;
     PREF.marked = rankStatic >= 1 ? nearestMarkedTarget(ctx, p) : null;
     PREF.ctx = ctx;
@@ -1038,9 +1033,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     if (rankStatic >= 2 && wasMarked) ctx.jamEnemy(p, shooter, prm.jamTicks ?? 60, prm.jamScaleBps ?? 0);
     if (rankStatic < 3) return;
     // Lightning Rod: a free micro at the shooter, at most one per `periodTicks` (6/s).
-    if (ctx.world.tick < regs[WASP_REG.ROD_READY_TICK]! || !ctx.procAllowed(p, ROD_PROC_KEY, 1)) return;
     // Stage shooters only: a micro is free damage the boss calibration does not model (W8d), so boss parts get none.
     if (shooter.bossPartId !== null || !isWaspTarget(ctx.world, shooter)) return;
+    if (ctx.world.tick < regs[WASP_REG.ROD_READY_TICK]! || !ctx.procAllowed(p, ROD_PROC_KEY, 1)) return;
     const micro = microEmitter(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     const y0 = p.y - micro.muzzleOffsetFx;
     const ang = fxAtan2(shooter.y - y0, shooter.x - p.x) & ANGLE_MASK;

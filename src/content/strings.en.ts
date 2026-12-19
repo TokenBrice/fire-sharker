@@ -38,11 +38,11 @@ export const STRINGS_EN = {
     },
     wpn_seeker: {
       name: 'Volt-Seeker Swarm',
-      desc: '100% homing wing-pod swarm (2–16 missiles/salvo with Twin Heavy Cruise Seekers, 126–687 DPS, on-screen lock-on at y >= 36 px, 8t launch coast). NO BOMB BAY (0/0): bomb pickups convert to Score & Shield charge.',
+      desc: '100% homing wing-pod swarm (2–16 missiles/salvo with Twin Heavy Cruise Seekers, 126–687 DPS, on-screen lock-on at y >= 36 px, 8t launch coast). NO BOMB BAY (0/0): bomb pickups convert to Score & Capacitor.',
     },
     wpn_flamer: {
       name: 'Fire Shark Flamer',
-      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (1–6 streams, 219–1,366 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
+      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (3–6 streams, 219–1,366 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
     },
   } satisfies Record<WeaponId, Entry>,
 
