@@ -1,6 +1,6 @@
 // Fire Sharker — System Modules (Refit v2 §5, D-067).
 //
-// 19 single-rank Modules in 5 categories (`active` / `focus` / `hull` / `warhead` / `tactical`), 6 Module Bays
+// 23 single-rank Modules in 5 categories (`active` / `focus` / `hull` / `warhead` / `tactical`), 6 Module Bays
 // max (a pick with every bay full opens the inline SWAP), at most 1 Active (bound to `INPUT_BIT.ACTIVE`).
 // Every module carries compile-time safety literals (`weaponDamageBps: 0`, never grants shield charges / lives,
 // never bypasses the Capacitor floor, never erases standard bullets). Heavy Plating's +1 max charge installs empty.
@@ -30,7 +30,11 @@ export type SystemModuleId =
   | 'sys_tac_point_defense'
   | 'sys_tac_salvage_rig'
   | 'sys_tac_gold_rush'
-  | 'sys_tac_sabot_core';
+  | 'sys_tac_sabot_core'
+  | 'sys_focus_dive_planes'
+  | 'sys_focus_flywheel'
+  | 'sys_hull_breakaway'
+  | 'sys_warhead_reserve_pump';
 
 export type SystemModuleCategory = 'active' | 'focus' | 'hull' | 'warhead' | 'tactical';
 
@@ -61,6 +65,10 @@ export const SYS_FLAG = {
   SALVAGE_RIG: 1 << 14,
   GOLD_RUSH: 1 << 15,
   SABOT_CORE: 1 << 16,
+  DIVE_PLANES: 1 << 17,
+  FLYWHEEL: 1 << 18,
+  BREAKAWAY_MOUNTS: 1 << 19,
+  RESERVE_PUMP: 1 << 20,
 } as const;
 export type SysFlag = (typeof SYS_FLAG)[keyof typeof SYS_FLAG];
 
@@ -159,6 +167,17 @@ export const SYSTEM_MODULE_PARAMS = {
   /** `GOLD_RUSH`: medal chain cap ×2.5 → ×4.0; a miss resets it; top-third catches advance 2 steps. */
   goldRushChainMaxBps: 40_000,
   goldRushTopSteps: 2,
+  /** `DIVE_PLANES`: pure vertical focused input uses 87.5% of derived move speed (capped at `MAX_MOVE_SPEED_FX`). */
+  divePlanesSpeedBps: 8_750,
+  /** `FLYWHEEL`: after ≥ 48 consecutive physical Focus ticks, releasing retains weapon Focus for 10t at free move speed. */
+  flywheelQualifyTicks: 48,
+  flywheelCoastTicks: 10,
+  /** `BREAKAWAY_MOUNTS`: for 90t after a real shield shatter, +96 Fx move speed per empty shield socket (capped at 864 Fx). */
+  breakawayDurationTicks: 90,
+  breakawaySpeedPerEmptyFx: 96,
+  /** `RESERVE_PUMP`: full-shield non-trickle overflow routes 50% at 0 bomb stock and 12.5% otherwise (sampled once/credit). */
+  reservePumpEmptyBps: 5_000,
+  reservePumpLoadedBps: 1_250,
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -167,7 +186,7 @@ export const SYSTEM_MODULE_PARAMS = {
 
 export interface SystemModuleDef {
   readonly id: SystemModuleId;
-  /** `0..18`; `moduleMask` bit index. */
+  /** `0..22`; `moduleMask` bit index. */
   readonly ordinal: number;
   readonly category: SystemModuleCategory;
   readonly name: string;
@@ -234,6 +253,10 @@ export const SYSTEM_MODULE_ORDER: readonly SystemModuleId[] = [
   'sys_tac_gold_rush',
   'sys_hull_vector_thrusters',
   'sys_tac_sabot_core',
+  'sys_focus_dive_planes',
+  'sys_focus_flywheel',
+  'sys_hull_breakaway',
+  'sys_warhead_reserve_pump',
 ];
 
 export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> = {
@@ -411,6 +434,42 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     eligibility: 'any',
     flags: SYS_FLAG.SABOT_CORE,
   }),
+  sys_focus_dive_planes: mod({
+    id: 'sys_focus_dive_planes',
+    ordinal: 19,
+    category: 'focus',
+    name: 'Dive Planes',
+    summary: 'Pure vertical Focus moves at 87.5% speed. Diagonals stay half; Strafe Rails wins laterally.',
+    eligibility: 'any',
+    flags: SYS_FLAG.DIVE_PLANES,
+  }),
+  sys_focus_flywheel: mod({
+    id: 'sys_focus_flywheel',
+    ordinal: 20,
+    category: 'focus',
+    name: 'Flywheel',
+    summary: 'Hold Focus 0.8 s, then release to keep focused fire for 10 ticks at full move speed.',
+    eligibility: 'any',
+    flags: SYS_FLAG.FLYWHEEL,
+  }),
+  sys_hull_breakaway: mod({
+    id: 'sys_hull_breakaway',
+    ordinal: 21,
+    category: 'hull',
+    name: 'Breakaway Mounts',
+    summary: 'After a shield shatter, gain speed per empty shield slot for 1.5 s (capped at max speed).',
+    eligibility: 'any',
+    flags: SYS_FLAG.BREAKAWAY_MOUNTS,
+  }),
+  sys_warhead_reserve_pump: mod({
+    id: 'sys_warhead_reserve_pump',
+    ordinal: 22,
+    category: 'warhead',
+    name: 'Reserve Pump',
+    summary: 'Full-shield overflow refills bombs at 50% when empty, or 12.5% while holding any bomb.',
+    eligibility: 'requires_bomb_bay',
+    flags: SYS_FLAG.RESERVE_PUMP,
+  }),
 };
 
 export function getSystemModule(modId: SystemModuleId): SystemModuleDef {
@@ -426,7 +485,7 @@ export function isActiveModule(modId: SystemModuleId): boolean {
   return SYSTEM_MODULES[modId].category === 'active';
 }
 
-/** Chassis eligibility: Wasp hides the 3 Warheads; Bulwark hides Heavy Plating. */
+/** Chassis eligibility: Wasp hides the 4 Warheads; Bulwark hides Heavy Plating. */
 export function isModuleEligibleForPlane(modId: SystemModuleId, weaponId: WeaponId): boolean {
   const plane = WEAPON_PLANES[weaponId];
   switch (SYSTEM_MODULES[modId].eligibility) {

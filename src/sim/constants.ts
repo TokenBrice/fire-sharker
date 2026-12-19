@@ -184,6 +184,10 @@ export const SYS_FLAG = {
   SALVAGE_RIG: 1 << 14,
   GOLD_RUSH: 1 << 15,
   SABOT_CORE: 1 << 16,
+  DIVE_PLANES: 1 << 17,
+  FLYWHEEL: 1 << 18,
+  BREAKAWAY_MOUNTS: 1 << 19,
+  RESERVE_PUMP: 1 << 20,
 } as const;
 
 /** Flag-driven behavior tuning (twin of `@content/systemModules.SYSTEM_MODULE_PARAMS`). */
@@ -255,6 +259,17 @@ export const SYSTEM_MODULE_PARAMS = {
   /** `GOLD_RUSH`: medal chain cap x2.5 -> x4.0; a miss resets it; top-third catches advance 2 steps. */
   goldRushChainMaxBps: 40_000,
   goldRushTopSteps: 2,
+  /** `DIVE_PLANES`: pure vertical focused input uses 87.5% of derived move speed (capped at `MAX_MOVE_SPEED_FX`). */
+  divePlanesSpeedBps: 8_750,
+  /** `FLYWHEEL`: after >= 48 consecutive physical Focus ticks, releasing retains weapon Focus for 10t at free move speed. */
+  flywheelQualifyTicks: 48,
+  flywheelCoastTicks: 10,
+  /** `BREAKAWAY_MOUNTS`: for 90t after a real shield shatter, +96 Fx move speed per empty shield socket (capped at 864 Fx). */
+  breakawayDurationTicks: 90,
+  breakawaySpeedPerEmptyFx: 96,
+  /** `RESERVE_PUMP`: full-shield non-trickle overflow routes 50% at 0 bomb stock and 12.5% otherwise (sampled once/credit). */
+  reservePumpEmptyBps: 5_000,
+  reservePumpLoadedBps: 1_250,
 } as const;
 
 /** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only; twin of `@content/draftSchedule.ARCADE_PURE_BOSS_HP_BPS`). */

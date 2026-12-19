@@ -88,6 +88,11 @@ export const REFIT_MODULE_ICON_LEGACY_ID: Readonly<Record<SystemModuleId, string
   sys_tac_gold_rush: 'sys_util_ace_telemetry',
   sys_hull_vector_thrusters: 'sys_thruster_overdrive',
   sys_tac_sabot_core: 'sys_tac_sabot_core',
+  // W0 stubs replaced with bespoke PNGs by W1A (M-Art).
+  sys_focus_dive_planes: 'sys_tac_sabot_core',
+  sys_focus_flywheel: 'sys_tac_sabot_core',
+  sys_hull_breakaway: 'sys_tac_sabot_core',
+  sys_warhead_reserve_pump: 'sys_tac_sabot_core',
 };
 
 /** 19 System Module icons (28x28, 5 riveted category bezels). */
@@ -111,6 +116,10 @@ export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_sys_util_ace_telemetry.png', import.meta.url).href,
   sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_sys_thruster_overdrive.png', import.meta.url).href,
   sys_tac_sabot_core: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_focus_dive_planes: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_focus_flywheel: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_hull_breakaway: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_warhead_reserve_pump: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
 };
 
 /** 19 System Module mini icons (16x16) for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
@@ -134,6 +143,10 @@ export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> =
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_mini_sys_util_ace_telemetry.png', import.meta.url).href,
   sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
   sys_tac_sabot_core: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_focus_dive_planes: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_focus_flywheel: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_hull_breakaway: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_warhead_reserve_pump: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
 };
 
 /**
