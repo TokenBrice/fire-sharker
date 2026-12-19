@@ -82,7 +82,9 @@ describe('flight review build probe', () => {
       if (row.firePolicy === 'continuous') expect(row.fireTicks).toBe(row.activeTicks);
       else expect(row.fireTicks).toBeLessThan(row.activeTicks);
     }
-    expect(rows[2].focusTicks).toBe(0);
+    // Choke is always-on at full range, so continuous BUCKSHOT holds Focus at both y=272 and y=190.
+    expect(rows[2].focusTicks).toBeGreaterThan(0);
+    expect(rows[2].focusedHits).toBeGreaterThan(0);
     expect(rows[3].focusTicks).toBeGreaterThan(0);
     expect(rows[3].focusedHits).toBeGreaterThan(0);
     expect(result.stderr).toContain('caps 1');

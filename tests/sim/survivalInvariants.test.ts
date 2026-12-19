@@ -1353,8 +1353,8 @@ describe('Overhaul projectile travel', () => {
     expect(shot.homingTargetUid).toBe(next.uid);
   });
 
-  it('stretches only focused Torch falloff beyond native reach', () => {
-    function hit(weaponId: WeaponId, focused: boolean, range: number, distance: number): number {
+  it('stretches only focused Lance Torch falloff beyond native reach', () => {
+    function hit(weaponId: WeaponId, focused: boolean, range: number, distance: number, upgradeMask = 1): number {
       const world = makeWorld({ weaponId });
       const e = spawnDummy(world, 0, -distance * FX_SCALE);
       const shot = world.pools.playerShots[allocPlayerShot(world)]!;
@@ -1364,11 +1364,13 @@ describe('Overhaul projectile travel', () => {
       shot.originY = p1(world).y;
       shot.rangeFx = range * FX_SCALE;
       shot.firedFocused = focused;
+      shot.upgradeMask = upgradeMask;
       shot.damageSub = 10_000;
       stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
       return e.maxHpSub - e.hpSub;
     }
     expect(hit('wpn_flame', true, 364, 120)).toBe(10_000);
+    expect(hit('wpn_flame', true, 364, 120, 0)).toBe(9_488);
     expect(hit('wpn_flame', true, 364, 280)).toBeGreaterThan(6_500);
     expect(hit('wpn_flame', false, 364, 260)).toBe(6_500);
     expect(hit('wpn_spread', true, 360, 220)).toBe(9_000);

@@ -343,6 +343,7 @@ const OVERHAUL_ACTIONS: Partial<Record<WeaponUpgradeId, string>> = {
   wu_spread_buckshot_1: 'Focus narrows the fan at any range (+80% up close). Release for the full fan.',
   wu_spread_buckshot_2: 'Choked hits gain +2 pierce, jam foes for 1.5 s and shred 25% armor. Shoves air within 96 px.',
   wu_spread_buckshot_3: 'Focus within 96 px for a ×3 piercing slug. Every 4th focused volley fires a 360 px ×2.5–4 shell.',
+  wu_spread_slipstream_1: 'Free fire: strafe leans 35°, climb adds 60% speed and reach. Spears, inner chevrons +1 pierce.',
   wu_spread_slipstream_3: 'Fly faster to widen 6 blades ahead (48–96 px). Moving launches piercing crescents every 0.3 s.',
   wu_spread_flak_1: 'Pellets burst once within 24 px of stage foes or ordnance, hitting air and ground, then fly on.',
   wu_spread_flak_2: 'Bursts leave up to 6 smoke puffs (30 px) that burn, shred armor and slow bullets to 50% (3 slow in 2P).',

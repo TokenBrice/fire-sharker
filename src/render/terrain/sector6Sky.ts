@@ -240,8 +240,9 @@ export class Sector6SkyField implements BiomeTerrainField {
 
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
-    // Strictly ZERO L0d stamps on Seg 0..1 or Seg 6..7 open cloud_abyss!
-    if (this.deckStartWorldY === null) return 0;
+    // Strictly ZERO L0d stamps on Seg 0..1 or Seg 6..7 open cloud_abyss (even when a fast
+    // Seg 5 elastic clear scrolls < PLAYFIELD_H before Seg 6 frame 0).
+    if (this.deckStartWorldY === null || this.lastSegmentIndex > S6_DECK_END_SEG) return 0;
     const minDeckY = this.deckStartWorldY + 20;
     const maxDeckY = this.deckEndWorldY !== null ? this.deckEndWorldY - 12 : Number.POSITIVE_INFINITY;
     if (maxWorldY < minDeckY || minWorldY > maxDeckY) return 0;
