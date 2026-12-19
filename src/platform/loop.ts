@@ -131,9 +131,9 @@ export class FixedLoop {
     if (this.paused === paused) return;
     this.paused = paused;
     this.invalidateRender();
-    // Reset so resuming never produces a catch-up burst.
+    // Discard elapsed wall time and any whole-step backlog, retaining the last painted pose.
     this.lastTimestamp = null;
-    this.accumulator = 0;
+    if (paused) this.accumulator = this.alpha * STEP_MS;
   }
 
   /**
@@ -213,7 +213,7 @@ export class FixedLoop {
     this.accumulator += clamped;
 
     let steps = 0;
-    while (this.accumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
+    while (!this.paused && this.accumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
       // A step can open Refit Bay and synchronously reset the accumulator.
       this.accumulator -= STEP_MS;
       this.onStep(STEP_MS);
@@ -233,7 +233,7 @@ export class FixedLoop {
   }
 
   private render(nowMs: number): void {
-    this.alpha = Math.min(1, Math.max(0, this.accumulator / STEP_MS));
+    if (!this.paused) this.alpha = Math.min(1, Math.max(0, this.accumulator / STEP_MS));
     this.lastRenderTimestampMs = nowMs;
     this.needsPaint = false;
     this.onRender(this.alpha);

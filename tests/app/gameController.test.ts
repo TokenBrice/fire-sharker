@@ -12,6 +12,7 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isDebugWriteAllowed, mountDebugBridge, type DebugHost } from '@app/debugBridge';
 import { GameController, type GameControllerOptions } from '@app/gameController';
 import type { BossHudSnapshot } from '@app/hudStore';
 import type { HostWindowAdapter } from '@platform/hostWindow';
@@ -22,17 +23,21 @@ import { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from
 import type { DraftAction, LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
-import { decodeReplayJson } from '@sim/replay';
+import { MAX_REPLAY_TICKS, decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
 import { openSectorRefitOffer } from '@sim/systems/progression';
 import { initSectorTimeline, spawnLeadIn } from '@sim/systems/timeline';
-import { INPUT_BIT, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, computeStateHash, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
 import type { GamepadLike } from '@platform/inputPoller';
 import { IndexedDBStorageV4, MemoryStorageAdapterV4, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
 import type { AudioEngine } from '@audio/engine';
 import type { PixiRenderer } from '@render/renderer';
 
 interface ControllerInternals {
+  maxMedalChainBps: number;
+  sectorClears: { sectorId: CampaignSectorId; ticks: number }[];
+  lastReplay: { inputs: number[] } | null;
+  flushPendingStorage(): Promise<void>;
   readonly settlePromise: Promise<void> | null;
   readonly storageQueue: Promise<void>;
   readonly profileWriteQueue: Promise<void>;
@@ -41,7 +46,7 @@ interface ControllerInternals {
   readonly runId: string;
   readonly storage: MemoryStorageAdapterV4 | null;
   readonly audio: AudioEngine;
-  readonly loop: { isPaused(): boolean; setPaused(p: boolean): void };
+  readonly loop: { advanceFrame(ms: number): void; isPaused(): boolean; setPaused(p: boolean): void };
   readonly inputPoller: { update(): void; setDeadzone(v: number): void; setKeyBindings(b: unknown): void };
   renderer: PixiRenderer | null;
   readonly preparedSectorId: string | null;
@@ -427,6 +432,76 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal.runId).not.toBe(firstRunId);
   });
 
+  it('blocks failed restart until retry banks the run and an unmodified build together', async () => {
+    const { c, internal, world } = await bootWithBankedCheckpoint();
+    const storage = internal.storage!;
+    const runId = internal.runId;
+    const discard = vi.spyOn(storage, 'deleteCheckpoint');
+    const mutation = vi.spyOn(storage, 'commitProfileMutation');
+    vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk full'));
+    c.actions.restartSortie();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    expect(dbg().getWorldState()).toBe(world);
+    expect(dbg().getSnapshot().storageWarning).toContain('disk full');
+    expect(dbg().getSnapshot().debrief?.rewardsBanked).toBe(false);
+    expect((await storage.peekCheckpoint())?.runId).toBe(runId);
+    expect((await storage.loadProfile())?.settledRunIds).not.toContain(runId);
+    expect(discard).not.toHaveBeenCalled();
+
+    c.actions.restartSortie();
+    await internal.flushPendingStorage();
+    const saved = (await storage.loadProfile())!;
+    expect(internal.runId).not.toBe(runId);
+    expect(saved.settledRunIds).toEqual([runId]);
+    expect(saved.highScores[0]?.score).toBe(1000);
+    expect(saved.practiceSnapshots.wpn_spread).toMatchObject({ upgradeMask: 0, modules: [], weaponLevel: 1 });
+    expect(mutation).not.toHaveBeenCalled();
+    expect(await storage.peekCheckpoint()).toBeNull();
+  });
+
+  it('cancels a pending Resume when Discard wins before the claim returns', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint();
+    c.actions.openTitle();
+    const storage = internal.storage!;
+    const original = storage.consumeCheckpointForResume.bind(storage);
+    let resolve!: () => void;
+    const gate = new Promise<void>((done) => { resolve = done; });
+    const claim = vi.spyOn(storage, 'consumeCheckpointForResume').mockImplementationOnce(async (...args) => {
+      const cp = await original(...args);
+      await gate;
+      return cp;
+    });
+    c.actions.resumeCheckpoint();
+    await Promise.resolve();
+    expect(claim).toHaveBeenCalled();
+    c.actions.discardCheckpoint();
+    resolve();
+    await internal.storageQueue;
+    expect(dbg().getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: false });
+    expect(dbg().getWorldState()).toBeNull();
+    expect(await storage.peekCheckpoint()).toBeNull();
+    expect((await storage.loadProfile())?.settledRunIds).toContain(internal.runId);
+  });
+
+  it('retires an unreadable world and preserves the checkpoint on transient read errors', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint();
+    c.actions.openTitle();
+    const storage = internal.storage!;
+    vi.spyOn(storage, 'consumeCheckpointForResume')
+      .mockRejectedValueOnce(new Error('read failure'))
+      .mockResolvedValueOnce({ ...internal.checkpoint!, worldSnapshot: {} });
+    c.actions.resumeCheckpoint();
+    await internal.storageQueue;
+    expect(await storage.peekCheckpoint()).not.toBeNull();
+    expect(dbg().getSnapshot().hasCheckpoint).toBe(true);
+    c.actions.resumeCheckpoint();
+    await internal.storageQueue;
+    expect(await storage.peekCheckpoint()).toBeNull();
+    expect((await storage.loadProfile())?.settledRunIds).toContain(internal.runId);
+    expect(dbg().getSnapshot().hasCheckpoint).toBe(false);
+  });
+
   it('launching a new run tombstones the previous checkpoint so it can never be paid twice', async () => {
     const { c, internal } = await bootWithBankedCheckpoint({ seed: 53 });
     const oldRunId = internal.runId;
@@ -491,6 +566,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const world1 = await launch(c1, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_3_foundry_rail', doctrineKits: ['kit_flame_lance', null] });
     for (let t = 0; t < 20; t++) internal1.stepWorldOnce(world1, 0, 0);
     addScore(world1, 1_234, CONTENT_REGISTRY);
+    internal1.maxMedalChainBps = 7890;
+    internal1.sectorClears = [{ sectorId: 'sec_3_foundry_rail', ticks: 1234 }];
     initSectorTimeline(world1, 'sec_4_scorched_dune', 3, CONTENT_REGISTRY);
     internal1.stepWorldOnce(world1, 0, 0);
     await internal1.storageQueue;
@@ -510,6 +587,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal2.runId).toBe(runId);
     expect(internal2.checkpoint?.ownerRunId).toBe(runId);
     expect(world2.timeline.sectorId).toBe('sec_4_scorched_dune');
+    expect(internal2.sectorClears).toEqual(internal1.sectorClears);
+    expect(internal2.maxMedalChainBps).toBe(7890);
     expect(world2.tick).toBe(21);
     expect(world2.economy.score).toBe(1_234);
     expect(world2.players[0].weaponId).toBe('wpn_flamer');
@@ -689,6 +768,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       seed: 7,
     });
     expect(internalsOf(c).activeLaunchSpec?.startWeaponLevel).toBe(parOf(0).parWeaponLevel); // the spec floor stays at par (S1 par = 3)
+    expect(c.hudStore.getSnapshot().sortieSelection).toMatchObject({ weaponLevel: 6 });
     expect(world.players[0].weaponLevel).toBe(6); // the snapshot's own level wins over the kit AND the par floor
     expect(world.players[0].upgradeMask).toBe(0b001_010);
     expect(world.players[0].modules).toEqual(['sys_focus_knife_edge', 'sys_active_afterburner']);
@@ -1325,6 +1405,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const persisted = (await internal.storage!.loadProfile())!;
     expect(persisted.settledRunIds).toContain(firstRunId);
     expect(persisted.highScores.some((h) => h.score >= 2_500)).toBe(true);
+    expect(persisted.practiceSnapshots.wpn_spread).toMatchObject({ upgradeMask: 0, modules: [] });
     expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
 
     c.destroy();
@@ -2073,6 +2154,130 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const snap = c.hudStore.getSnapshot() as unknown as Record<string, unknown>;
     for (const gone of ['save', 'saveV3', 'hangarFocusTarget', 'draftOffer', 'retrofitOffer', 'mirrorNodes', 'hasResumableCheckpoint', 'checkpointSectorName']) {
       expect(snap[gone], gone).toBeUndefined();
+    }
+  });
+
+  it('reports the final tick and unsigned simulation hash to the relay', async () => {
+    const { internal, world } = await bootWithBankedCheckpoint();
+    const finished = vi.fn();
+    Object.assign(internal, { online: { finished, close: vi.fn(), view: { pilot: 1 } } });
+    const hash = computeStateHash(world);
+    await internal.handleSortieEnd('victory');
+    expect(finished).toHaveBeenCalledWith(world.tick, hash >>> 0);
+    expect(finished).toHaveBeenCalledOnce();
+  });
+
+  it('returns null and skips download for an over-limit marathon replay', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint();
+    await internal.handleSortieEnd('victory');
+    expect(c.exportReplayJson()).toBeTruthy();
+    internal.lastReplay!.inputs.length = (MAX_REPLAY_TICKS + 1) * 2;
+    expect(c.exportReplayJson()).toBeNull();
+    expect(() => c.downloadReplay()).not.toThrow();
+  });
+
+  it('keeps local co-op on the current screen when a second input source is missing', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ mode: 'coop', p2Weapon: 'wpn_beam' });
+    const internal = internalsOf(c);
+    internal.commitSectorCheckpoint(dbg().getWorldState()!);
+    await internal.storageQueue;
+    c.actions.restartSortie();
+    expect(internal.settlePromise).toBeNull();
+    c.actions.openTitle();
+    c.actions.resumeCheckpoint();
+    await internal.storageQueue;
+    expect(dbg().getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true, coopInputStatus: { valid: false } });
+  });
+
+  it('uses Classic practice par, S7 boss music, and live pilot and escaped railgun HUD fields', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    await dbg().setProfileV4({ reachedBossIds: ['boss_c2_gantry', 'boss_s7_magma_behemoth', 'boss_s3_rail_fortress'] });
+    const classic = await launch(c, { runKind: 'boss_practice', practiceBossId: 'boss_c2_gantry' });
+    expect(classic.players[0].weaponLevel).toBe(3);
+    internal.stepWorldOnce(classic, 0, 0);
+    const labels = internal.bossHud(classic).parts.map((part) => part.label);
+    expect(labels).toEqual(expect.arrayContaining(['TL', 'TR', 'DL', 'DR']));
+    c.actions.openTitle();
+    const music = vi.spyOn(internal.audio, 'playMusic');
+    const caldera = await launch(c, { runKind: 'boss_practice', practiceBossId: 'boss_s7_magma_behemoth' });
+    internal.stepWorldOnce(caldera, 0, 0);
+    internal.playScreenMusic();
+    expect(music).toHaveBeenCalledWith('bgm_boss_act');
+    c.actions.openTitle();
+    const rail = await launch(c, { runKind: 'boss_practice', practiceBossId: 'boss_s3_rail_fortress', practicePhase: 2 });
+    internal.stepWorldOnce(rail, 0, 0);
+    rail.boss.escaped = true;
+    const car = rail.pools.enemies.find((e) => e.bossPartId === 'boss_s3_rail_fortress_turret_rl')!;
+    car.active = false;
+    Object.assign(rail.players[0], { trophyGuardUses: 1, focusCoastTicks: 8, iFrames: 22 });
+    c.setPaused(true);
+    const snap = dbg().getSnapshot();
+    expect(snap.boss.parts.find((part) => part.label === 'RAIL')?.state).toBe('escaped');
+    expect(snap.pilots[0]).toMatchObject({ trophyGuardUses: 1, focusCoastTicks: 8, iFrames: 22 });
+  });
+
+  it('pauses on context loss, repaints on restore, and sends the online pilot mask', async () => {
+    let change!: (lost: boolean) => void;
+    const render = vi.fn();
+    const setContextLossListener = vi.fn((cb) => { change = cb; });
+    const c = await bootFresh({
+      storage: memStorage(),
+      createRenderer: () => ({
+        init: async () => true, prepareSector: vi.fn(), setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+        onSimTick: vi.fn(), render, dispose: vi.fn(), setContextLossListener, isContextLost: () => false,
+      }) as unknown as PixiRenderer,
+    });
+    const world = await launch(c, { mode: 'solo' });
+    c.mountCanvas(document.createElement('div'));
+    await new Promise<void>((done) => setTimeout(done, 0));
+    const internal = internalsOf(c);
+    const tick = world.tick;
+    render.mockClear();
+    change(true);
+    internal.loop.advanceFrame(0);
+    internal.loop.advanceFrame(500);
+    expect(world.tick).toBe(tick);
+    expect(dbg().getSnapshot().paused).toBe(true);
+    expect(render).not.toHaveBeenCalled();
+    change(false);
+    internal.loop.advanceFrame(600);
+    expect(render).toHaveBeenCalledOnce();
+    expect(internal.loop.isPaused()).toBe(true);
+    c.setPaused(false);
+    Object.assign(internal, { online: { close: vi.fn(), view: { pilot: 1 } } });
+    change(true);
+    expect(internal.loop.isPaused()).toBe(true);
+    expect(dbg().getSnapshot().paused).toBe(false);
+    change(false);
+    internal.loop.advanceFrame(700);
+    expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ localPilotMask: 2 }));
+    c.mountCanvas(null);
+    expect(setContextLossListener).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps diagnostics isolated on public builds and permits explicit debug or local hosts', () => {
+    vi.stubEnv('DEV', false);
+    try {
+      const target = { location: new URL('https://public.example/game') } as unknown as Window;
+      const startDirectCombat = vi.fn();
+      const world = { tick: 1 };
+      const host = { startDirectCombat, getWorld: () => world, getHud: () => world } as unknown as DebugHost;
+      const dispose = mountDebugBridge(host, target);
+      const api = target.__FIRE_SHARKER__!;
+      expect(api.getSnapshot().tick).toBe(1);
+      api.getWorld()!.tick = 42;
+      expect(world.tick).toBe(1);
+      expect(() => api.startDirectCombat()).toThrow(/Debug writes are disabled/);
+      expect(() => api.setProfileV4({})).toThrow(/Debug writes are disabled/);
+      expect(startDirectCombat).not.toHaveBeenCalled();
+      dispose();
+      for (const url of ['http://localhost', 'http://127.0.0.1', 'http://[::1]', 'https://public.example/?debug=1']) {
+        expect(isDebugWriteAllowed(new URL(url) as unknown as Location)).toBe(true);
+      }
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

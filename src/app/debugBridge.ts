@@ -151,33 +151,46 @@ export function emptyRenderDiagnostics(
   };
 }
 
+export function isDebugWriteAllowed(location = globalThis.location): boolean {
+  if (import.meta.env.DEV || !location) return true;
+  return ['', 'localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ||
+    new URLSearchParams(location.search).get('debug') === '1';
+}
+
 /** Mounts `window.__FIRE_SHARKER__`. Returns the unmount disposer. */
 export function mountDebugBridge(host: DebugHost, target: Window = window): () => void {
+  const writable = isDebugWriteAllowed(target.location);
+  const write = <T>(action: () => T): T => {
+    if (!writable) throw new Error('Debug writes are disabled. Reload with ?debug=1 to enable them.');
+    return action();
+  };
+  // Remote diagnostics must never hand out mutable references to live simulation or profile data.
+  const read = <T>(value: T): T => writable ? value : structuredClone(value);
   const api: FireSharkerDebugApi = {
-    getHud: () => host.getHud(),
-    getSnapshot: () => host.getHud(),
-    getWorld: () => host.getWorld(),
-    getWorldState: () => host.getWorld(),
-    startSortie: (opts) => host.startSortie(opts),
-    startDirectCombat: (opts) => host.startDirectCombat(opts),
-    selectWeapon: (pilot, weaponId) => host.selectWeapon(pilot, weaponId),
-    dispatchDraftAction: (pilot, action) => host.submitDraftCommand(pilot, action),
-    setProfileV4: (patch, opts) => host.setProfileV4(patch, opts),
-    getProfileV4: () => host.getProfileV4(),
-    getPersistedProfile: () => host.getPersistedProfile(),
+    getHud: () => read(host.getHud()),
+    getSnapshot: () => read(host.getHud()),
+    getWorld: () => read(host.getWorld()),
+    getWorldState: () => read(host.getWorld()),
+    startSortie: (opts) => write(() => host.startSortie(opts)),
+    startDirectCombat: (opts) => write(() => host.startDirectCombat(opts)),
+    selectWeapon: (pilot, weaponId) => write(() => host.selectWeapon(pilot, weaponId)),
+    dispatchDraftAction: (pilot, action) => write(() => host.submitDraftCommand(pilot, action)),
+    setProfileV4: (patch, opts) => write(() => host.setProfileV4(patch, opts)),
+    getProfileV4: () => read(host.getProfileV4()),
+    getPersistedProfile: () => host.getPersistedProfile().then(read),
     exportProfileJson: () => host.exportProfileJson(),
     importProfileJson: (raw) => host.importProfileJson(raw),
     runReplayJson: (json) => host.runReplayJson(json),
     exportReplayJson: () => host.exportReplayJson(),
-    forceSettleSector1ForTest: (opts) => host.forceSettleSector1ForTest(opts),
-    dispatchTestKey: (code, down) => host.dispatchTestKey(code, down),
-    getLatencyStats: () => host.getLatencyStats(),
-    getCoverageStats: () => host.getCoverageStats(),
-    getRenderDiagnostics: () => host.getRenderDiagnostics(),
-    setTerrainOnlyForCapture: (enabled) => host.setTerrainOnlyForCapture(enabled),
-    setLegacyLookupTracking: (enabled) => host.setLegacyLookupTracking(enabled),
-    getLegacyLookups: () => host.getLegacyLookups(),
-    resetLegacyLookups: () => host.resetLegacyLookups(),
+    forceSettleSector1ForTest: (opts) => write(() => host.forceSettleSector1ForTest(opts)),
+    dispatchTestKey: (code, down) => write(() => host.dispatchTestKey(code, down)),
+    getLatencyStats: () => read(host.getLatencyStats()),
+    getCoverageStats: () => read(host.getCoverageStats()),
+    getRenderDiagnostics: () => read(host.getRenderDiagnostics()),
+    setTerrainOnlyForCapture: (enabled) => write(() => host.setTerrainOnlyForCapture(enabled)),
+    setLegacyLookupTracking: (enabled) => write(() => host.setLegacyLookupTracking(enabled)),
+    getLegacyLookups: () => read(host.getLegacyLookups()),
+    resetLegacyLookups: () => write(() => host.resetLegacyLookups()),
   };
   target.__FIRE_SHARKER__ = api;
   return () => {

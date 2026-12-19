@@ -443,6 +443,9 @@ export function createEmptyPilotHud(pilot: 0 | 1, weaponId: WeaponId = 'wpn_flam
     windDir: 0,
     beaconRemainingTicks: 0,
     beaconTouched: false,
+    trophyGuardUses: 0,
+    focusCoastTicks: 0,
+    iFrames: 0,
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },
   };
 }
@@ -541,10 +544,21 @@ export class HudStore {
   };
 
   setSnapshot(next: HudSnapshot): void {
+    if (next === this.snapshot) return;
+    if (next.screen === 'title' && this.snapshot.screen === 'title' && this.unchanged(next)) return;
     this.snapshot = next;
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  private unchanged(next: HudSnapshot): boolean {
+    if (this.snapshot.online !== next.online) return false;
+    for (const key in next) {
+      const field = key as keyof HudSnapshot;
+      if (!Object.is(this.snapshot[field], next[field])) return false;
+    }
+    return true;
   }
 
   patch(partial: Partial<HudSnapshot>): void {

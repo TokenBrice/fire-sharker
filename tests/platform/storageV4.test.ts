@@ -5,10 +5,10 @@
  * (`tests/platform/fixtures/v07/*`): fresh install, V1/V2/V3 IndexedDB & Tauri envelope upgrades with
  * byte-identical archive preservation, legacy checkpoint retirement, `RunCheckpointV4` round-trips
  * for Core & Classic sectors, mid-upgrade abort rollback, future-build refusal, corrupt tolerance,
- * BroadcastChannel multi-tab lease, close-flush serialization and the pure settlement caps.
+ * transactional multi-tab lease, close-flush serialization and the pure settlement caps.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_HIGH_SCORES_V4,
   MAX_SETTLED_RUN_IDS_V4,
@@ -1282,6 +1282,29 @@ describe('TauriFileStorageV4 — format-2 / format-3 envelopes → format 4', ()
     expect(mockFmt.writeCount).toBe(0);
   });
 
+  it('rolls back a failed desktop payout and retries the build and score in one write', async () => {
+    const mock = new MockFileStore();
+    const storage = track(await TauriFileStorageV4.open(mock.bridge));
+    const profile = createDefaultProfileV4();
+    const checkpoint = makeCheckpointV4('atomic');
+    await storage.commitSectorCheckpoint({ profile, checkpoint });
+    const before = mock.primary;
+    const req = {
+      ...makeSettlement('atomic'), profile, deleteCheckpointRunId: 'atomic',
+      practiceBuilds: [practiceBuildSnapshotOf({ weaponId: 'wpn_spread', weaponLevel: 2, upgradeMask: 0, modules: [] })],
+    };
+    mock.failNextWrite = true;
+    await expect(storage.commitSortieSettlement(req)).rejects.toThrow(/disk full/);
+    expect(mock.primary).toBe(before);
+    expect(await storage.peekCheckpoint()).toEqual(checkpoint);
+    const after = await storage.commitSortieSettlement(req);
+    expect(mock.writeCount).toBe(2);
+    expect(after.stats.totalSorties).toBe(1);
+    expect(after.practiceSnapshots.wpn_spread).toEqual(req.practiceBuilds[0]);
+    expect(mock.envelope().checkpoint).toBeNull();
+    expect(mock.envelope().profile).toEqual(after);
+  });
+
   it('12. a truncated envelope is reported as corrupt without touching disk; a truncated legacy record inside an envelope resets cleanly', async () => {
     const mock = new MockFileStore();
     mock.primary = TRUNCATED_V3_ENVELOPE_JSON;
@@ -1429,6 +1452,18 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     if (!res.ok) expect(res.conflict).toBe('newer_build');
     expect(noticeKinds(ctx.storage)).toContain('newer_build_detected');
     expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toEqual(newerCp);
+  });
+
+  it('leaves newer checkpoint envelopes and unknown fields intact on unrelated profile writes', async () => {
+    const ctx = await openBackend(backend);
+    await ctx.storage.saveProfile(createDefaultProfileV4());
+    const future = { ...makeCheckpointV4('new-build'), schemaVersion: 5, extra: { future: [1, 2] } };
+    await seedRawCheckpoint(ctx, future);
+    expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
+    await ctx.storage.commitProfileMutation((p) => ({ ...p, coopModeEnabled: true }));
+    await ctx.storage.deleteCheckpoint('new-build');
+    expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toEqual(future);
+    expect((await ctx.storage.loadProfile())?.settledRunIds).toEqual([]);
   });
 
   it('9c. retiring a checkpoint while settledRunIds already holds 64 entries still persists the owner tombstone (append-and-truncate)', async () => {
@@ -1644,10 +1679,68 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
 });
 
 /* ================================================================== */
-/* 13 — BroadcastChannel multi-tab lease (IndexedDB)                   */
+/* 13 — transactional multi-tab lease (IndexedDB)                   */
 /* ================================================================== */
 
-describe('IndexedDBStorageV4 — BroadcastChannel multi-tab checkpoint lease', () => {
+describe('IndexedDBStorageV4 — transactional multi-tab checkpoint lease', () => {
+  it('fences late writes after takeover even if no BroadcastChannel messages arrive', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const a = track(await IndexedDBStorageV4.open());
+      const b = track(await IndexedDBStorageV4.open());
+      const checkpoint = makeCheckpointV4('lease');
+      const profile = createDefaultProfileV4();
+      const req = { ...makeSettlement('lease'), profile, deleteCheckpointRunId: 'lease' };
+      expect((await a.commitSectorCheckpoint({ checkpoint, profile })).ok).toBe(true);
+      expect(await b.consumeCheckpointForResume('lease')).toBeNull();
+      await expect(b.deleteCheckpoint('lease')).rejects.toMatchObject({ conflict: 'tab_lock' });
+      await expect(b.commitSortieSettlement(req)).rejects.toMatchObject({ conflict: 'tab_lock' });
+      // Tab A was suspended long enough for the durable lease to expire.
+      clock.mockReturnValue(120_000);
+      expect(await b.consumeCheckpointForResume('lease')).toEqual(checkpoint);
+      await expect(a.commitSortieSettlement(req)).rejects.toMatchObject({ conflict: 'tab_lock' });
+      await expect(a.deleteCheckpoint('lease')).rejects.toMatchObject({ conflict: 'tab_lock' });
+      expect(await a.saveCheckpointNow({ checkpoint, profile })).toMatchObject({ ok: false, conflict: 'tab_lock' });
+      expect(await b.peekCheckpoint()).toEqual(checkpoint);
+      expect((await b.loadProfile())?.settledRunIds).toEqual([]);
+      expect((await b.commitSortieSettlement(req)).stats.totalSorties).toBe(1);
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('preserves settings changed by another tab during a checkpoint and settlement', async () => {
+    const a = track(await IndexedDBStorageV4.open());
+    const b = track(await IndexedDBStorageV4.open());
+    const profile = createDefaultProfileV4('2020-01-01T00:00:00.000Z');
+    await a.saveProfile(profile);
+    await b.commitProfileMutation((p) => ({ ...p, settings: { ...p.settings, muted: true } }));
+    await a.commitSectorCheckpoint({ checkpoint: makeCheckpointV4('stale-settings'), profile });
+    const settled = await a.commitSortieSettlement({
+      ...makeSettlement('stale-settings'), profile, deleteCheckpointRunId: 'stale-settings',
+    });
+    expect(settled.settings.muted).toBe(true);
+  });
+
+  it('falls back to memory when IndexedDB opens but the first transaction is denied', async () => {
+    const db = track(await IndexedDBStorageV4.open());
+    db.close();
+    const denied = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(() => {
+      throw new DOMException('Private mode', 'InvalidStateError');
+    });
+    try {
+      const fallback = track(await createStorageAdapterV4({ tauriBridge: null }));
+      expect(fallback.isDurable).toBe(false);
+      expect(fallback.durabilityWarning).toBeTruthy();
+      await fallback.saveProfile(createDefaultProfileV4());
+      expect(await fallback.loadProfile()).not.toBeNull();
+    } finally {
+      denied.mockRestore();
+    }
+  });
+
   it('13. tab B cannot overwrite tab A\'s owned RunCheckpointV4 (ownerRunId guard), the lease handoff works after release and close', async () => {
     const tabA = track(await IndexedDBStorageV4.open({ arbitrationMs: 5 }));
     const profile = { ...createDefaultProfileV4('2026-12-08T00:00:00.000Z'), lastP1Weapon: 'wpn_beam' as const };

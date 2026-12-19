@@ -50,9 +50,29 @@ impl StoreLock {
     }
 }
 
-/// The on-disk store is always a JSON object (`{ "squadron_save": ..., ... }`).
+/// Mirror decodeFileStoreV4: raw saves and exports are valid migration inputs.
+/// A newer version must reach the TypeScript rollback guard intact.
 fn is_valid_store(raw: &str) -> bool {
-    matches!(serde_json::from_str::<Value>(raw), Ok(Value::Object(_)))
+    let Ok(Value::Object(doc)) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    let versioned = |record: &Value| {
+        record.get("schemaVersion").and_then(Value::as_u64).is_some_and(|v| v > 0)
+    };
+    if let Some(version) = doc.get("formatVersion") {
+        let Some(version) = version.as_u64() else { return false };
+        if version > 4 {
+            return true;
+        }
+        let keys = ["profile", "squadron", "checkpoint"];
+        return version >= 2
+            && keys.iter().any(|key| doc.contains_key(*key))
+            && keys.iter().filter_map(|key| doc.get(*key)).all(|v| v.is_null() || versioned(v));
+    }
+    if doc.get("format").and_then(Value::as_str) == Some("fire_sharker_save") {
+        return doc.get("save").is_some_and(versioned);
+    }
+    versioned(&Value::Object(doc))
 }
 
 /// `Ok(None)` only when `path` does not exist; any other read failure is surfaced.
@@ -105,7 +125,7 @@ fn read_store(dir: &Path) -> Result<Option<String>, String> {
 /// Temp file → fsync → back up the validated primary → atomic replace → dir sync.
 fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
     if !is_valid_store(payload) {
-        return Err("refusing to write a store payload that is not a JSON object".to_string());
+        return Err("refusing to write a store payload with an invalid envelope".to_string());
     }
     let target = dir.join(STORE_FILE_NAME);
     // Only a validated primary is promoted to `.bak`, so a corrupt primary never
@@ -228,6 +248,26 @@ mod tests {
         store.write_atomic(V2).unwrap();
         let backup = fs::read_to_string(store.dir.join(format!("{STORE_FILE_NAME}{BACKUP_SUFFIX}"))).unwrap();
         assert_eq!(backup, V1);
+    }
+
+    #[test]
+    fn invalid_envelopes_never_replace_the_backup() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        let valid = r#"{"formatVersion":4,"profile":{"schemaVersion":4},"checkpoint":null}"#;
+        store.write_atomic(valid).unwrap();
+        store.write_atomic(V2).unwrap();
+        for bad in [
+            "{}", r#"{"formatVersion":4}"#, r#"{"formatVersion":4,"profile":[]}"#,
+            r#"{"formatVersion":4,"profile":{}}"#, r#"{"formatVersion":4,"checkpoint":"bad"}"#,
+            r#"{"formatVersion":"4","squadron":null}"#,
+        ] {
+            fs::write(&primary, bad).unwrap();
+            assert_eq!(store.read(), Ok(Some(valid.to_string())));
+            assert!(store.write_atomic(bad).is_err());
+            store.write_atomic(V2).unwrap();
+            assert_eq!(fs::read_to_string(backup_path(&primary)).unwrap(), valid);
+        }
     }
 
     #[test]
