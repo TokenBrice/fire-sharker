@@ -3,7 +3,7 @@
 //   <CombatFrame snapshot={s} actions={a} canvasMountRef={mount}>
 //     <CombatOverlays snapshot={s} actions={a} />
 //   </CombatFrame>
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { activeOverlay } from './visibility';
 import { DebriefOverlay } from './DebriefOverlay';
@@ -46,6 +46,23 @@ function RefitBay({ snapshot, actions }: { readonly snapshot: HudSnapshot; reado
   );
 }
 
+function RoomStats({ room }: { room: NonNullable<HudSnapshot['online']> }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (room.reconnectUntil === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [room.reconnectUntil]);
+  const remaining = room.reconnectUntil === null ? null : Math.max(0, Math.ceil((room.reconnectUntil - now) / 1000));
+  return (
+    <p>
+      {room.rttMs === null ? 'RTT pending' : `RTT ~${room.rttMs} ms`}
+      {remaining !== null && ` · Reconnect window ${remaining}s`}
+    </p>
+  );
+}
+
 export function CombatOverlays({
   snapshot,
   actions,
@@ -55,6 +72,9 @@ export function CombatOverlays({
 }) {
   const room = snapshot.online;
   if (room && snapshot.paused && !snapshot.debrief) {
+    // A finished wingmate has already supplied the final input. Only a local
+    // reconnect can still block the trailing pilot.
+    if (room.status === 'playing' && room.finished[1 - room.pilot]) return null;
     const mine = room.held[room.pilot];
     return (
       <div className="fs-modal" role="dialog" aria-modal="true" aria-label="Room paused">
@@ -63,6 +83,7 @@ export function CombatOverlays({
           <p role="status">
             {room.message || (mine ? 'Resume when you are ready.' : 'Waiting for your wingmate to resume.')}
           </p>
+          <RoomStats room={room} />
           {mine && (
             <button
               className="fs-btn-cta"

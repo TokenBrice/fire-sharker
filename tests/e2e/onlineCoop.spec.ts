@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE } from '../../src/content/draftSchedule';
 
 async function installStageShortcut(page: Page, firstClear: number) {
   // Shorten flying time identically on both devices. Real sector handoffs, refits,
@@ -19,6 +20,35 @@ async function installStageShortcut(page: Page, firstClear: number) {
     });
   }, firstClear);
 }
+
+test('a gamepad can select the campaign, create a room, and return to the Flight Deck', async ({ page }) => {
+  await page.addInitScript(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+    const pad = { id: 'Virtual Pad', mapping: 'standard', index: 0, connected: true, axes: [0, 0, 0, 0], buttons };
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad, null, null, null] });
+  });
+  const press = (button: number) => page.evaluate(async (index) => {
+    const key = navigator.getGamepads()[0]!.buttons[index]! as { pressed: boolean };
+    const frame = () => new Promise(requestAnimationFrame);
+    await frame();
+    key.pressed = true;
+    await frame();
+    key.pressed = false;
+    await frame();
+  }, button);
+  await page.goto('/?attract=0');
+  await page.getByRole('button', { name: 'Play with a friend' }).click();
+  await expect(page.getByRole('button', { name: 'Create room' })).toBeFocused();
+  await press(12); // Up
+  await expect(page.getByLabel('Campaign')).toBeFocused();
+  await press(15); // Right
+  await expect(page.getByLabel('Campaign')).toHaveValue('classic');
+  await press(13); // Down
+  await press(0); // A
+  await expect(page.getByRole('button', { name: 'Ready to fly' })).toBeFocused();
+  await press(1); // B
+  await expect(page.getByTestId('flight-deck')).toBeVisible();
+});
 
 for (const campaign of ['core', 'classic'] as const) {
   test('two devices fly the ' + campaign + ' campaign through debrief', async ({ browser, baseURL }) => {
@@ -61,9 +91,19 @@ for (const campaign of ['core', 'classic'] as const) {
       await host.getByRole('button', { name: 'Create room' }).tap();
       const invite = await host.getByLabel('Invite link').inputValue();
       await guest.goto(invite);
-      await guest.getByRole('button', { name: 'Join room' }).tap();
+      await expect(guest.getByRole('button', { name: 'Join room' })).toBeFocused();
+      await guest.keyboard.press('Enter');
       await guest.getByLabel('Pilot 2 aircraft').selectOption('wpn_beam');
-      await Promise.all(pages.map((p) => p.getByRole('button', { name: 'Ready to fly' }).tap()));
+      const ready = { name: 'Ready to fly' };
+      await host.getByRole('button', ready).tap();
+      await expect(guest.getByText('Wingmate ready.')).toBeVisible();
+      // The second activation precedes even a localhost round trip.
+      const disabled = await guest.getByRole('button', ready).evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+        return button.disabled;
+      });
+      expect(disabled).toBe(true);
       await Promise.all(
         pages.map((p) => p.waitForFunction(() => (window.__FIRE_SHARKER__?.getWorld()?.tick ?? 0) > 10)),
       );
@@ -75,6 +115,7 @@ for (const campaign of ['core', 'classic'] as const) {
       await expect(guest.getByRole('dialog', { name: 'Room paused' })).toHaveCount(0);
       await guest.evaluate(() => window.dispatchEvent(new Event('drop-test-room')));
       await expect(host.getByRole('dialog', { name: 'Room paused' })).toBeVisible();
+      await expect(host.getByText(/RTT ~\d+ ms · Reconnect window \d+s/)).toBeVisible();
       await guest.getByRole('button', { name: 'Resume flight' }).tap();
       await expect(host.getByRole('dialog', { name: 'Room paused' })).toHaveCount(0);
       const next =
@@ -82,8 +123,13 @@ for (const campaign of ['core', 'classic'] as const) {
           ...(await Promise.all(pages.map((p) => p.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.tick)))),
         ) + 90;
       await Promise.all(pages.map((p) => installStageShortcut(p, next)));
-      const stages = 10;
-      for (let stage = 1; stage < stages; stage++) {
+      const schedule = campaign === 'core' ? CORE_REFIT_SCHEDULE : CLASSIC_REFIT_SCHEDULE;
+      const bays = schedule.filter((entry) => entry.postBossSlots.length > 0);
+      expect(bays).toHaveLength(campaign === 'core' ? 8 : 9);
+      for (const { sectorIndex, postBossSlots } of bays) {
+        // The timeline has advanced to the next sector when a post-boss bay opens.
+        const stage = sectorIndex + 1;
+        if (campaign === 'core' && stage === 5) expect(postBossSlots).toEqual(['overhaul', 'overhaul']);
         await Promise.all(
           pages.map(async (p, pilot) => {
             const pane = p.getByTestId('refit-pane-p' + (pilot + 1));
@@ -93,15 +139,27 @@ for (const campaign of ['core', 'classic'] as const) {
             }, stage);
             await expect(pane).toBeVisible();
             await expect(p.getByTestId('refit-pane-p' + (2 - pilot))).toHaveCount(0);
-            while (await pane.locator('.fs-rb-card').count()) {
-              const card = pane.locator('.fs-rb-card').first();
-              const label = await card.innerText();
-              await card.tap();
-              await expect.poll(() => card.allInnerTexts()).not.toEqual([label]);
-              if (!(await pane.count())) break;
+            const queue = await p.evaluate(
+              (pilot) => window.__FIRE_SHARKER__!.getWorld()!.refitOffer.pilots[pilot]!.slotQueue,
+              pilot,
+            );
+            expect(queue).toEqual(postBossSlots);
+            for (let pick = 0; pick < postBossSlots.length; pick++) {
+              await pane.locator('.fs-rb-card').first().tap();
+              await p.waitForFunction(({ pilot, pick }) => {
+                const offer = window.__FIRE_SHARKER__!.getWorld()!.refitOffer;
+                return !offer.active || offer.pilots[pilot]!.slotIndex > pick;
+              }, { pilot, pick });
             }
           }),
         );
+      }
+      if (campaign === 'core') {
+        // S9 goes straight to S10. An unexpected ninth modal must fail here.
+        for (const p of pages) {
+          await p.waitForFunction(() => window.__FIRE_SHARKER__?.getWorld()?.timeline.sectorIndex === 9);
+          expect(await p.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.refitOffer.active)).toBe(false);
+        }
       }
       await Promise.all(pages.map((p) => expect(p.getByTestId('debrief-flight-deck')).toBeVisible()));
       const results = await Promise.all(
@@ -114,7 +172,8 @@ for (const campaign of ['core', 'classic'] as const) {
       );
       expect(results[0]).toEqual(results[1]);
       expect(results[0]![0]).toBe('victory');
-      expect(results[0]![3]).toBe(stages - 1);
+      expect(results[0]![2]).toEqual(expect.any(Number));
+      expect(results[0]![3]).toBe(schedule.length - 1);
       await host.getByTestId('debrief-flight-deck').tap();
       await expect(host.getByTestId('flight-deck')).toBeVisible();
       await expect(guest.getByTestId('debrief-flight-deck')).toBeVisible();

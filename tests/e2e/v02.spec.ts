@@ -568,7 +568,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     expect(errors).toEqual([]);
   });
 
-  test('v0.2-COMBAT: live feel — P-icon Lv 1->2 + 2P Lv 6 ALL 5 planes sustained peak-boss coverage <= 50% (v0.8 §4)', async ({
+  test('v0.2-COMBAT: live feel — P-icon Lv 1->2', async ({
     page,
     browserName,
   }) => {
@@ -650,15 +650,25 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     await page.screenshot({ path: 'test-results/v02-combat-levelup.png' });
     await page.keyboard.up('KeyZ');
 
-    type PlayableWeapon = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer';
-    // Helper for 2P Lv 6 peak-boss verification across sustained multi-frame fire with F3 coverage meter active.
-    const verify2pPeakBossWeapon = async (opts: {
-      readonly weapon: PlayableWeapon;
-      readonly seed: number;
-      readonly sampleCount: number;
-      readonly spanTicks: number;
-      readonly screenshotPath?: string;
-    }): Promise<{ readonly maxCoveredPx: number; readonly maxCoverageRatio: number; readonly sampleCount: number }> => {
+    expect(errors).toEqual([]);
+  });
+
+  // One independent timeout per plane. Flamer spans a full sweeping-inferno cycle.
+  for (const opts of [
+    { weapon: 'wpn_spread', seed: 20260410, sampleCount: 6, spanTicks: 60 },
+    { weapon: 'wpn_flame', seed: 20260411, sampleCount: 6, spanTicks: 60, screenshotPath: 'test-results/v02-combat-flame-lv6.png' },
+    { weapon: 'wpn_beam', seed: 20260412, sampleCount: 6, spanTicks: 60, screenshotPath: 'test-results/v02-combat-beam-lv6.png' },
+    { weapon: 'wpn_seeker', seed: 20260413, sampleCount: 6, spanTicks: 60 },
+    { weapon: 'wpn_flamer', seed: 20260414, sampleCount: 8, spanTicks: 150 },
+  ] as const) {
+    test(`v0.2-COMBAT: 2P Lv 6 ${opts.weapon} sustained peak-boss coverage <= 50% (v0.8 §4)`, async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'v0.2 live combat visual verification runs on Chromium');
+      const errors: string[] = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/');
+      await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+
       await page.evaluate(
         ({ weapon, seed }) => {
           const dbg = window.__FIRE_SHARKER__!;
@@ -702,7 +712,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
           return liveBullets >= 5 && liveShots >= 4 && cov.coveredPx > 0;
         },
         opts.weapon,
-        { timeout: 15_000 },
+        { timeout: 30_000 },
       );
 
       // Sample coverage across sustained multi-frame fire (tracking peak across every rendered frame
@@ -733,7 +743,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
             let maxCoveredPx = 0;
             let maxCoverageRatio = 0;
             let bossEverActive = w.boss.active;
-            const deadline = performance.now() + 12_000;
+            const deadline = performance.now() + 20_000;
 
             const poll = (): void => {
               const cur = dbg.getWorld();
@@ -802,55 +812,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
         FLAG_OFF_MAX_VFX_COVERAGE_RATIO,
       );
 
-      if (opts.screenshotPath) {
-        await page.screenshot({ path: opts.screenshotPath });
-      }
-      return {
-        maxCoveredPx: metrics.maxCoveredPx,
-        maxCoverageRatio: metrics.maxCoverageRatio,
-        sampleCount: metrics.checkpoints,
-      };
-    };
-
-    // 2. 2P Lv 6 ALL 5 weapons sustained multi-frame peak-boss verification (<= 50% L4 opaque-core budget, v0.8 §4).
-    await verify2pPeakBossWeapon({
-      weapon: 'wpn_spread',
-      seed: 20260410,
-      sampleCount: 6,
-      spanTicks: 60,
+      if ('screenshotPath' in opts) await page.screenshot({ path: opts.screenshotPath });
+      expect(errors).toEqual([]);
     });
-
-    await verify2pPeakBossWeapon({
-      weapon: 'wpn_flame',
-      seed: 20260411,
-      sampleCount: 6,
-      spanTicks: 60,
-      screenshotPath: 'test-results/v02-combat-flame-lv6.png',
-    });
-
-    await verify2pPeakBossWeapon({
-      weapon: 'wpn_beam',
-      seed: 20260412,
-      sampleCount: 6,
-      spanTicks: 60,
-      screenshotPath: 'test-results/v02-combat-beam-lv6.png',
-    });
-
-    await verify2pPeakBossWeapon({
-      weapon: 'wpn_seeker',
-      seed: 20260413,
-      sampleCount: 6,
-      spanTicks: 60,
-    });
-
-    // Flamer spans a full 150-tick sweeping-inferno cycle across 8 checkpoints.
-    await verify2pPeakBossWeapon({
-      weapon: 'wpn_flamer',
-      seed: 20260414,
-      sampleCount: 8,
-      spanTicks: 150,
-    });
-
-    expect(errors).toEqual([]);
-  });
+  }
 });

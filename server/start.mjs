@@ -8,10 +8,7 @@ const server = createServer((req, res) => {
 server.on('upgrade', (req, socket) => {
   if (req.url?.split('?')[0] !== '/coop') socket.destroy();
 });
-attachRooms(
-  server,
-  process.env.COOP_ORIGINS?.split(',').map((s) => s.trim()),
-);
+attachRooms(server, process.env.COOP_ORIGINS);
 server.listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? '0.0.0.0', () => {
   console.info('Co-op relay listening on port', server.address().port);
 });
