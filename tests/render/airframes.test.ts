@@ -16,6 +16,7 @@ import type { SpriteId } from '@render/sprites/atlas';
 import { resolveV8Mapping, V8_UNIT_RIGS } from '@render/sprites/v8Packs';
 import { v8JetAttachments } from '@render/sprites/v8PlaneRigs';
 import { VfxSystem, appendMuzzleSamples, samplePlayerShots } from '@render/vfx';
+import { WASP_MUZZLE_DY } from '@render/v8BeamSeeker';
 import air from '../../assets/sprites/s2-air/manifest.json';
 import seaAir from '../../assets/sprites/c-seaair/manifest.json';
 import jets from '../../assets/sprites/v7-planes-jets/manifest.json';
@@ -162,7 +163,9 @@ describe('jet attachments', () => {
       if (bank === 0) {
         const flashes = appendMuzzleSamples(vfx, world, 1, [], true, () => true);
         expect(flashes).toHaveLength(2);
-        for (const flash of flashes) expect(flash.y).toBe(Math.round(world.players[flash.pilot].y / FX_SCALE) + nose[1]);
+        // Volt Wasp lifts its bottom-anchored muzzle flash to `-WASP_MUZZLE_DY` so missiles & glow clear the crimson hull.
+        const expectedDy = weapon === 'wpn_seeker' ? -WASP_MUZZLE_DY : nose[1];
+        for (const flash of flashes) expect(flash.y).toBe(Math.round(world.players[flash.pilot].y / FX_SCALE) + expectedDy);
       }
     }
   });

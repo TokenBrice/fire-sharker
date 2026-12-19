@@ -273,8 +273,10 @@ const COVERAGE_ROWS: readonly (readonly [
   rowMaxPx: number,
 ])[] = [
   // W3 P1–P7 orbit/rearm/choke rework: Shrike 15,083 -> 15,079, Bulwark 16,053 -> 15,802, Wasp 8,843 -> 8,993, Bulwark+Fire Shark 23,430 -> 23,428.
+  // Phase 2 visual polish: `torchGoutFrame` 3-frame animation fix (`(uid * 3) % 3` always-zero bug) updates Bulwark (14,605/15,802 -> 14,717/15,909)
+  // and Bulwark+Fire Shark (23,428/26,319 -> 23,481/26,360); Volt Wasp launch clearance (`WASP_MUZZLE_DY` / `waspLaunchLift`) updates Wasp (7,766/8,993 -> 7,852/8,878).
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 15_802],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_717, 15_909],
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
   // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
@@ -284,10 +286,10 @@ const COVERAGE_ROWS: readonly (readonly [
   // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
   // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
   // Core S1 seg0 opener shifted to atTick=48 post-takeoff breather: Wasp worst build 8,882 → 8,843 px.
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_766, 8_993],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_852, 8_878],
   // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_428, 26_319],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_481, 26_360],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
