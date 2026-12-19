@@ -128,6 +128,12 @@ export interface PilotHudSnapshot {
   readonly windDir: -1 | 0 | 1;
   readonly beaconRemainingTicks: number;
   readonly beaconTouched: boolean;
+  /** Sovereign Trophy: fatal-hit guards remaining in the current boss fight (`0` when absent/spent). */
+  readonly trophyGuardUses?: number;
+  /** Flywheel: remaining weapon-Focus coast ticks after releasing Focus (`0` when not coasting). */
+  readonly focusCoastTicks?: number;
+  /** Live invulnerability ticks (`0` when vulnerable; surfaces Breakaway extended invulnerability). */
+  readonly iFrames?: number;
   readonly stats: PilotStatsHud;
 }
 
@@ -137,7 +143,7 @@ export interface BossPartHudEntry {
   readonly role: 'core' | 'turret' | 'hardpoint';
   readonly armorGroup: number;
   readonly hpPct: number;
-  readonly state: 'alive' | 'destroyed' | 'dormant';
+  readonly state: 'alive' | 'destroyed' | 'dormant' | 'escaped';
   /** 0-based phase index when this part activates (e.g. `1` = Phase 2 staged pods). */
   readonly activeFromPhase?: number;
 }
