@@ -350,7 +350,8 @@ function drawThermalPulse(frame: OverhaulRenderFrame, p: Readonly<PlayerState>):
   const next = p.overhaulRegs[REG_PULSE_NEXT_TICK] ?? 0;
   if (next === 0) return;
   const prm = (p.upgradeMask & BIT.backdraft2) !== 0 ? BACKDRAFT_2 : BACKDRAFT_1;
-  const age = frame.world.tick - (next - (prm.periodTicks ?? 60));
+  // The sim writes tick + period before advancing world.tick at end of step, so the first rendered frame is tick - 1.
+  const age = frame.world.tick - 1 - (next - (prm.periodTicks ?? 60));
   if (age < 0 || age >= PULSE_TICKS) return;
   const { g, scale, alpha, colors } = frame;
   const progress = (age + 1) / PULSE_TICKS;

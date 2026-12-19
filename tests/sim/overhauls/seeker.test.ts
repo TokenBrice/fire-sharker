@@ -628,6 +628,29 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     expect(marked.lockedOther).toBe(0);
   });
 
+  it('Graze Lock switches to the next nearest marked target when the cached mark is already pierced (pool-order independent)', () => {
+    for (const cFirst of [true, false]) {
+      const rig = makeRig(S1);
+      installPilotModules(rig.p, ['sys_tac_sabot_core'], REG);
+      const a = rig.pin(spawnEnemy(rig.world, 135, 225));
+      const c = cFirst ? rig.pin(spawnEnemy(rig.world, 135, 100)) : null;
+      const b = rig.pin(spawnEnemy(rig.world, 160, 130));
+      if (!cFirst) rig.pin(spawnEnemy(rig.world, 135, 100));
+      void c;
+      const ctx = getLiveOverhaulContext(rig.world, REG);
+      ctx.markEnemy(rig.p, a, 240);
+      ctx.markEnemy(rig.p, b, 240);
+      rig.step(FIRE);
+      const salvo = firedThisTick(rig.world);
+      const missile = salvo[0]!;
+      for (const shot of salvo) if (shot !== missile) shot.active = false;
+      for (let t = 0; t < 40 && !missile.hitUids.length; t++) rig.step(0);
+      expect(missile.hitUids).toEqual([a.uid]);
+      for (let t = 0; t < 5; t++) rig.step(0);
+      expect(missile.homingTargetUid, `cFirst=${cFirst}`).toBe(b.uid);
+    }
+  });
+
   it('Sabot Core adds one primary pierce and homing skips a pierced target even with Graze Lock or a beacon', () => {
     for (const mask of [0, S1, G1 | G2 | G3]) {
       const rig = makeRig(mask);

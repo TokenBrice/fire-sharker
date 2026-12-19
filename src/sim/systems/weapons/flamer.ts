@@ -864,7 +864,9 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (ownedRank(mask, FAMILY_FOCUS) >= 3) stepBreathCharge(ctx.tables, p, alive || status === 'PendingDeathbomb');
     const rankFlight = ownedRank(mask, FAMILY_FLIGHT);
     if (alive && rankFlight >= 2) stepHydraTrail(ctx, p);
-    if (alive && rankFlight >= 3 && ctx.world.tick % EMBER_EVERY_TICKS === 0 && planeSpeedBps(ctx.tables, p) >= FIRE_RING_WAKE_MIN_BPS) {
+    const timeline = ctx.world.timeline;
+    const combatOpen = alive && !timeline.sectorClearInvuln && timeline.takeoffTicksRemaining === 0;
+    if (combatOpen && rankFlight >= 3 && ctx.world.tick % EMBER_EVERY_TICKS === 0 && planeSpeedBps(ctx.tables, p) >= FIRE_RING_WAKE_MIN_BPS) {
       fireEmber(ctx, p);
     }
     if (alive && rankFlight >= 3 && ctx.world.tick % FIRE_RING_SPAWN_EVERY === 0) {

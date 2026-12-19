@@ -450,11 +450,11 @@ function withForcedCondition<T>(weaponId: WeaponId, conditionBps: number, measur
  * Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE (plus FOCUS when `focused`) against a
  * pinned, armor-free boss turret, with every boss hit at Overhaul condition `conditionBps` (default: the peak).
  */
-function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false, conditionBps = 10_000, dxPx = 0): number {
-  return withForcedCondition(weaponId, conditionBps, () => measureBossPartDamageLive(weaponId, mask, distPx, focused, dxPx));
+function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false, conditionBps = 10_000, dxPx = 0, radiusPx = BOSS_PART_RADIUS_PX): number {
+  return withForcedCondition(weaponId, conditionBps, () => measureBossPartDamageLive(weaponId, mask, distPx, focused, dxPx, radiusPx));
 }
 
-function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: number, focused: boolean, dxPx = 0): number {
+function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: number, focused: boolean, dxPx = 0, radiusPx = BOSS_PART_RADIUS_PX): number {
   const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: [weaponId, null], startWeaponLevel: DPS_LEVEL, registry: QUIET_REGISTRY });
   const world = createWorldState({ ...init, registry: QUIET_REGISTRY });
   world.timeline.takeoffTicksRemaining = 0;
@@ -479,7 +479,7 @@ function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: num
   part.vy = 0;
   part.hpSub = 2_000_000_000;
   part.maxHpSub = part.hpSub;
-  part.radiusFx = fxFromInt(BOSS_PART_RADIUS_PX);
+  part.radiusFx = fxFromInt(radiusPx);
   part.attackTimers.length = 0;
   part.bossPartId = 'boss_s1_colossus_turret_fl';
   part.shutterOpen = true;
@@ -524,9 +524,9 @@ it('D-076 credits focused convergence at 200 px without inflating a clip or redu
   const handler: WeaponBehaviorHandler = {
     ...WEAPON_BEHAVIORS.wpn_spread,
     bossVolleyExpectation(_tables, _tier, _level, mask, geo) {
-      // A 40% bare hit becomes a full volley on axis, or a 50% clip off axis. Up close the bare fan lands 90%.
+      // A 40% bare hit becomes a full volley on axis, or a 50% clip off axis. Up close (<= 60 px) the bare fan lands 90%.
       if (mask !== 0) return full * (geo.tx === geo.cx ? 10_000 : 5_000);
-      return full * (geo.cy - geo.ty < fxFromInt(60) ? 9_000 : 4_000);
+      return full * (geo.cy - geo.ty <= fxFromInt(60) ? 9_000 : 4_000);
     },
   };
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, shot.upgradeMask);
@@ -583,6 +583,28 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (floor and peak)', 
       }
     }
   }, 240_000);
+
+  it('D-076 convergence stays <= 1.60× close bare across real small boss part radii {9, 12, 16, 20} px', () => {
+    const cases: readonly (readonly [WeaponId, number])[] = [
+      ['wpn_spread', 0b000011111],
+      ['wpn_flamer', 0b111000011],
+      ['wpn_flamer', 0b000011111],
+      ['wpn_flame', 0b000011111],
+    ];
+    for (const [weaponId, mask] of cases) {
+      for (const radiusPx of [9, 12, 16, 20] as const) {
+        const closeBare = measureBossPartDamage(weaponId, 0, 60, true, 10_000, 0, radiusPx);
+        expect(closeBare, `${weaponId} r=${radiusPx} closeBare`).toBeGreaterThan(0);
+        for (const distPx of [60, 140] as const) {
+          const bare = distPx === 60 ? closeBare : measureBossPartDamage(weaponId, 0, distPx, true, 10_000, 0, radiusPx);
+          const dmg = measureBossPartDamage(weaponId, mask, distPx, true, 10_000, 0, radiusPx);
+          const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} r=${radiusPx}px @${distPx}px FOCUS peak`;
+          expect(dmg / bare, `${label} ratio ${(dmg / bare).toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
+          expect(dmg / closeBare, `${label} upper ${(dmg / closeBare).toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+        }
+      }
+    }
+  }, 120_000);
 
   it('measured every legal mask at every canonical distance in both FOCUS states and both condition states', () => {
     expect(legalMasks().length).toBeGreaterThan(legalEndBuilds('wpn_spread').length);

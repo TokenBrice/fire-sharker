@@ -427,13 +427,14 @@ function nearestWaspTarget(world: WorldState, shot: V07ShotSlotView, skipUid = -
 }
 
 /** Nearest acquirable target `p` has marked (Graze Lock). */
-function nearestMarkedTarget(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): EnemySlot | null {
+function nearestMarkedTarget(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot?: V07ShotSlotView): EnemySlot | null {
   let best: EnemySlot | null = null;
   let bestDistSq = 0;
   for (const e of ctx.world.pools.enemies) {
     if (!isWaspTarget(ctx.world, e) || !ctx.isMarkedBy(p, e)) continue;
+    if (shot !== undefined && !canLock(shot, e)) continue;
     const d = fxDistSq(e.x - p.x, e.y - p.y);
-    if (best === null || d < bestDistSq) {
+    if (best === null || d < bestDistSq || (d === bestDistSq && e.uid < best.uid)) {
       best = e;
       bestDistSq = d;
     }
@@ -493,16 +494,21 @@ function keepsBeaconLock(shot: V07ShotSlotView): boolean {
 const PREF = {
   beacon: null as EnemySlot | null,
   marked: null as EnemySlot | null,
+  ctx: null as V07ShotEmitterContext | null,
+  pilot: null as V07PilotWeaponView | null,
   speedFx: 0,
 };
 
 /**
  * Target `shot` prefers this tick, or null (normal homing): the beacon when it is in reach, else (Graze Lock) the
- * nearest target you marked. A non-boss shot (a Lightning Rod micro) never prefers a boss part.
+ * nearest target you marked that `shot` can still lock (falls back to another marked target if the cached one was
+ * already pierced or is a boss part for a non-boss micro).
  */
 function preferredTarget(shot: V07ShotSlotView): EnemySlot | null {
   if (PREF.beacon !== null && canLock(shot, PREF.beacon) && beaconInReach(shot, PREF.beacon, PREF.speedFx)) return PREF.beacon;
-  return PREF.marked !== null && canLock(shot, PREF.marked) ? PREF.marked : null;
+  if (PREF.marked === null) return null;
+  if (canLock(shot, PREF.marked)) return PREF.marked;
+  return PREF.ctx !== null && PREF.pilot !== null ? nearestMarkedTarget(PREF.ctx, PREF.pilot, shot) : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -955,6 +961,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     if (beacon !== null && !isWaspTarget(world, beacon)) beacon = null;
     PREF.beacon = beacon;
     PREF.marked = rankStatic >= 1 ? nearestMarkedTarget(ctx, p) : null;
+    PREF.ctx = ctx;
+    PREF.pilot = p;
     const speedFx = microEmitter(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel)).speedFx;
     PREF.speedFx = speedFx;
     const escort = rankEscort >= 1 ? cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, rankEscort) : null;
@@ -1004,6 +1012,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     }
     PREF.beacon = null;
     PREF.marked = null;
+    PREF.ctx = null;
+    PREF.pilot = null;
     if (onStation > 0 && rankEscort >= 2) {
       // Picket Line: the screen slows enemy bullets that cross it (never below 40%, D-070).
       const y = p.y - loiterOffsetFx;

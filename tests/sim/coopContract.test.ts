@@ -279,7 +279,7 @@ describe('v0.7 Co-op Gate — weapon-bound launch, per-pilot combatStats, pure S
     // Installing a module on P1 (Heavy Plating: +1 empty shield slot, −10 % speed) re-derives only P1's stats.
     installPilotModules(p1, ['sys_hull_heavy_plating'], TEST_CONTENT_REGISTRY);
     expect(p1.combatStats.maxShieldCharges).toBe(2);
-    expect(p1.combatStats.moveSpeedFx).toBe(662);
+    expect(p1.combatStats.moveSpeedFx).toBe(706);
     expect(p2.combatStats.moveSpeedFx).toBe(WEAPON_PLANES.wpn_flame.moveSpeedFx & ~1);
     expect(p1.moduleMask).toBe(1 << SYSTEM_MODULES.sys_hull_heavy_plating.ordinal);
     expectPureScoreWorld(world);
@@ -835,9 +835,12 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       const startTick = world.tick;
       for (let t = 0; t < 10 && enemy.active; t++) step(world, QUIET_REGISTRY, INPUT_BIT.FIRE, 0);
       expect(enemy.active, 'P1 shot the dummy down').toBe(false);
-      const expected = killCapacitor + (world.tick - startTick) * CAPACITOR_TRICKLE_PER_TICK;
-      expect(credit(p1) - before[0]).toBe(expected);
-      expect(credit(p2) - before[1]).toBe(partnerEligible ? expected : 0);
+      const trickle = (world.tick - startTick) * CAPACITOR_TRICKLE_PER_TICK;
+      // P1 is Shrike (D-078 close_air_support: ×2 raw kill Cap within 64 px for the killer); P2 gets the plain team share.
+      const expectedP1 = killCapacitor * 2 + trickle;
+      const expectedP2 = killCapacitor + trickle;
+      expect(credit(p1) - before[0]).toBe(expectedP1);
+      expect(credit(p2) - before[1]).toBe(partnerEligible ? expectedP2 : 0);
     };
 
     // Both eligible: one ground kill each plus the trickle while waiting for the shot.
@@ -938,10 +941,10 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     [units] = grazeCredit('wpn_beam', ['sys_hull_graze_battery']);
     expect(units).toBe(scaleBps(11_250, BOMB_OVERFLOW_RATE_BPS));
     expect(units).toBe(2_812);
-    // Torch Bulwark (-1_500 bps) + Battery: 9_000 x 0.85 = 7_650 -> 25% = 1_912.
+    // Torch Bulwark (0 bps, D-078) + Battery: 9_000 x 1.00 = 9_000 -> 25% = 2_250.
     [units] = grazeCredit('wpn_flame', ['sys_hull_graze_battery']);
-    expect(units).toBe(scaleBps(7_650, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(1_912);
+    expect(units).toBe(scaleBps(9_000, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(2_250);
     // Out of shields a plain Shrike graze doubles (6_000, 1:1 into the gauge); P2 isolates the 20-unit trickle.
     [units, other] = grazeCredit('wpn_spread', [], true);
     expect(units).toBe(6_000);
@@ -950,11 +953,11 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     [units] = grazeCredit('wpn_beam', ['sys_hull_heavy_plating']);
     expect(units).toBe(scaleBps(3_750, BOMB_OVERFLOW_RATE_BPS));
     expect(units).toBe(937);
-    // Bulwark alone pays its -15% chassis tax: 2_550 -> 25% = 637 (shieldsEmpty: 5_100).
+    // Bulwark alone has neutral 10_000 bps rate: 3_000 -> 25% = 750 (shieldsEmpty: 6_000).
     [units] = grazeCredit('wpn_flame', []);
-    expect(units).toBe(637);
+    expect(units).toBe(750);
     [units] = grazeCredit('wpn_flame', [], true);
-    expect(units).toBe(5_100);
+    expect(units).toBe(6_000);
   });
 
   it('a rescued MAX-level pilot banks P icons on the beacon and pays the surplus exactly once on redeploy (Capacitor gated by respawn i-frames)', () => {

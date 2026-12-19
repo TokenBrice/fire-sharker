@@ -55,8 +55,6 @@ import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
 import {
   cardBossFloorDeltaBps,
   cardBossPeakDeltaBps,
-  cardParams,
-  FAMILY_FOCUS,
   weaponBossTargetCeilingBps,
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
@@ -527,6 +525,21 @@ function volleyCenterX(tierDef: WeaponTierDef, weaponId: WeaponId, shotOriginX: 
   return shotOriginX - best;
 }
 
+/** Canonical 60 px close-range bare reference distance for D-076 convergence capping. */
+const CONVERGE_CLOSE_REF_FX = 15_360;
+const CLOSE_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
+
+/** Zero-allocation Focus Rank I `convergeRefBps` lookup (avoids `upgradeId` string build on every cache miss). */
+function focusConvergeRefBps(tables: V07WeaponTables, weaponId: WeaponId): number {
+  switch (weaponId) {
+    case 'wpn_spread': return tables.weaponUpgrades.wu_spread_buckshot_1?.params.convergeRefBps ?? 0;
+    case 'wpn_flamer': return tables.weaponUpgrades.wu_flamer_dragon_1?.params.convergeRefBps ?? 0;
+    case 'wpn_flame': return tables.weaponUpgrades.wu_flame_lance_1?.params.convergeRefBps ?? 0;
+    case 'wpn_beam': return tables.weaponUpgrades.wu_beam_rail_1?.params.convergeRefBps ?? 0;
+    case 'wpn_seeker': return tables.weaponUpgrades.wu_seeker_guidance_1?.params.convergeRefBps ?? 0;
+  }
+}
+
 /** Volley-center Y of `shot` (muzzle row; High-Agility Salvo staggers odd missiles 4 px aft). */
 function volleyCenterY(weaponId: WeaponId, shotOriginY: number, ownerY: number): number {
   if (weaponId !== 'wpn_seeker') return shotOriginY;
@@ -630,11 +643,25 @@ export function overhaulBossHitScaleBps(
   }
   let num = e0;
   if (focused && (mask & 1) !== 0) {
-    const refBps = cardParams(tables, shot.weaponId, FAMILY_FOCUS, 1).convergeRefBps ?? 0;
+    const refBps = focusConvergeRefBps(tables, shot.weaponId);
     if (refBps > 0) {
-      // E is measured in SubHp × BPS_ONE, so multiplying by refBps retains the same units.
-      const refFloor = tierTotalDmgSub(tierDef) * refBps;
-      num = maxInt(e0, minInt(e1, refFloor));
+      // Cap the convergence reference by both tierTotalDmgSub * refBps (SubHp × BPS_ONE) and the bare volley
+      // at 60 px along the same ray (or at the clamped point when <= 60 px away), so realized focused damage
+      // stays <= 1.60x bare close DPS on small (9-12 px) boss parts as well as 20 px parts.
+      const rdx = BOSS_GEO.tx - cx;
+      const rdy = BOSS_GEO.ty - cy;
+      let e0Close = e0;
+      const rLen = maxInt(absInt(rdx), absInt(rdy));
+      if (rLen > CONVERGE_CLOSE_REF_FX) {
+        CLOSE_GEO.cx = cx;
+        CLOSE_GEO.cy = cy;
+        CLOSE_GEO.tx = cx + divTrunc(rdx * CONVERGE_CLOSE_REF_FX, rLen);
+        CLOSE_GEO.ty = cy + divTrunc(rdy * CONVERGE_CLOSE_REF_FX, rLen);
+        CLOSE_GEO.tr = BOSS_GEO.tr;
+        e0Close = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, CLOSE_GEO, false);
+      }
+      const refCap = minInt(tierTotalDmgSub(tierDef) * refBps, e0Close);
+      num = maxInt(e0, minInt(e1, refCap));
     }
   }
   const scale = num <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * num, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));

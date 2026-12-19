@@ -841,7 +841,8 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
     SPREAD_BEHAVIOR.stepPilot(ctx, p);
     expect(s.active).toBe(true);
     expect(s.fuseTicksRemaining).toBe(FLAK_BURST_SPENT);
-    expect(foe.maxHpSub - foe.hpSub).toBe(Math.trunc(LV6_VOLLEY_SUB * 0.6));
+    // Enemy-triggered proximity bursts scale by the pellet's own damage (ordnance cuts still pay the volley-sized blast).
+    expect(foe.maxHpSub - foe.hpSub).toBe(Math.trunc(s.damageSub * 0.6));
     expect(part.hpSub).toBe(part.maxHpSub);
   });
 
@@ -1501,6 +1502,57 @@ describe('realized boss band (D-076) and determinism', () => {
       }
     }
   }, 90_000);
+
+  it('Flak Screen enemy-proximity burst scales per pellet (no 17x full-volley blowup)', () => {
+    const measureStage = (mask: number, cluster: boolean): number => {
+      const world = makeWorld(mask);
+      const targets = cluster
+        ? [spawnEnemy(world, 135, 180), spawnEnemy(world, 120, 180), spawnEnemy(world, 150, 180)]
+        : [spawnEnemy(world, 135, 180)];
+      for (const e of targets) e.hpSub = e.maxHpSub = 2_000_000;
+      for (let t = 0; t < 180; t++) stepWorld(world, FIRE, 0, QUIET);
+      return targets.reduce((sum, e) => sum + (e.maxHpSub - e.hpSub), 0);
+    };
+    const bare1 = measureStage(0, false);
+    const flak1 = measureStage(bit('wu_spread_flak_1'), false);
+    expect(flak1 / bare1).toBeGreaterThan(1.0);
+    expect(flak1 / bare1).toBeLessThanOrEqual(3.0);
+    const bare3 = measureStage(0, true);
+    const flak3 = measureStage(bit('wu_spread_flak_1'), true);
+    expect(flak3 / bare3).toBeGreaterThan(1.0);
+    expect(flak3 / bare3).toBeLessThanOrEqual(4.5);
+  });
+
+  it('non-fighting co-op pilot Flak stops planting puffs, slow fields or burns after deathbomb closes', () => {
+    const world = makeWorld(fam(2, 2), { coop: true, partnerMask: 0 });
+    const p1 = world.players[0];
+    stepWorld(world, FIRE, 0, QUIET);
+    p1.status = 'SittingOut';
+    const foe = spawnEnemy(world, 135, 180);
+    foe.hpSub = foe.maxHpSub = 500_000;
+    for (let t = 0; t < 40; t++) {
+      stepWorld(world, 0, 0, QUIET);
+      expect(world.slowFields.filter((f) => f.active).length, `tick ${t}`).toBe(0);
+    }
+    expect(foe.burnTicks).toBe(0);
+  });
+
+  it('Overpressure shreds armor at most once per tick per target when multiple focused pellets land together', () => {
+    const world = makeWorld(fam(0, 2));
+    const p = world.players[0];
+    const shots = firstVolley(world, FIRE | FOCUS);
+    expect(shots.length).toBeGreaterThanOrEqual(3);
+    const e = spawnEnemy(world, 135, 130);
+    e.armorBps = 4_000;
+    const ctx = getOverhaulContext(world, TABLES);
+    SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[0]!, e, shots[0]!.damageSub);
+    SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[1]!, e, shots[1]!.damageSub);
+    SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[2]!, e, shots[2]!.damageSub);
+    expect(e.armorBps).toBe(3_000);
+    world.tick += 1;
+    SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[1]!, e, shots[1]!.damageSub);
+    expect(e.armorBps).toBe(2_250);
+  });
 
   it('two identical co-op runs with every family in play hash identically', () => {
     const run = (): number[] => {

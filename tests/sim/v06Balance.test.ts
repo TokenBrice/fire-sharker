@@ -202,13 +202,13 @@ describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon
     // Heavy Plating (−10 %): even-quantized speed so Focus stays an exact 50%.
     const wm = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_heavy_plating'] });
     const mp = wm.players[0];
-    expect([mp.combatStats.moveSpeedFx, mp.combatStats.focusSpeedFx]).toEqual([662, 331]);
+    expect([mp.combatStats.moveSpeedFx, mp.combatStats.focusSpeedFx]).toEqual([706, 353]);
     const mx0 = mp.x;
     stepWorld(wm, INPUT_BIT.RIGHT, 0, QUIET_REGISTRY);
-    expect(mp.x - mx0, 'plated normal speed').toBe(662);
+    expect(mp.x - mx0, 'plated normal speed').toBe(706);
     const mx1 = mp.x;
     stepWorld(wm, INPUT_BIT.RIGHT | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    expect(mp.x - mx1, 'plated Precision Dodge speed').toBe(331);
+    expect(mp.x - mx1, 'plated Precision Dodge speed').toBe(353);
     // Strafe Rails: while focused, horizontal-only movement at the unfocused speed.
     const wr = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_focus_strafe_rails'] });
     const rp = wr.players[0];

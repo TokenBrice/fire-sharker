@@ -258,8 +258,8 @@ function stepSlagZone(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: nu
     if (e.layer === 'ground') {
       ctx.jamEnemy(p, e, ticks, scale);
     } else if (patch && patch.remainingTicks > 1 && isNonBossTarget(e)) {
-      // Hazards lose one tick later in the motion pass, before ground burn is applied.
-      ctx.applyBurn(e, p.pilot, patch.damageSub, patch.remainingTicks - 1);
+      // Short refresh window (capped by patch remaining life) so brushing a patch never stretches a White Heat burn to 4 s.
+      ctx.applyBurn(e, p.pilot, patch.damageSub, minInt(ticks + 1, patch.remainingTicks - 1));
     }
   }
 }

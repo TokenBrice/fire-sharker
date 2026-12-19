@@ -2,7 +2,7 @@
  * Fire Sharker v0.7 — Per-Plane Pilot Hitbox Contract (Wave 3.2A; extends the Phase 0A uniform-radius oracle).
  *
  * Five weapon-bound aircraft carry distinct immutable hitboxes (`pilotHitboxRadiusFx(p)`, §2.1):
- * Wasp `384` (1.50 px), Lancer `448` (1.75 px), Shrike `512` (2.00 px), Fire Shark `512` (2.00 px),
+ * Wasp `384` (1.50 px), Lancer `448` (1.75 px), Shrike `448` (1.75 px), Fire Shark `512` (2.00 px),
  * Bulwark `576` (2.25 px). Every pilot-collision site in `combat.ts` (point bullets, capsule beams,
  * air-boss hull boxes / pods and the post-shatter `isClearOfAirBossObstacles` push-out) routes its
  * radius through the per-pilot `combatStats.hitboxRadiusFx`; no System Module ever changes it.
@@ -38,7 +38,7 @@ const PUSH_PAD_FX = 1_024;
 const PLANES: Readonly<Record<WeaponId, { readonly hitboxFx: number; readonly hitboxHundredthsPx: number }>> = {
   wpn_seeker: { hitboxFx: 384, hitboxHundredthsPx: 150 },
   wpn_beam: { hitboxFx: 448, hitboxHundredthsPx: 175 },
-  wpn_spread: { hitboxFx: 512, hitboxHundredthsPx: 200 },
+  wpn_spread: { hitboxFx: 448, hitboxHundredthsPx: 175 },
   wpn_flamer: { hitboxFx: 512, hitboxHundredthsPx: 200 },
   wpn_flame: { hitboxFx: 576, hitboxHundredthsPx: 225 },
 };
@@ -250,7 +250,7 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Wave 3.2A — five aircraft, five immutable hitboxes', () => {
-  it('pins pilotHitboxRadiusFx(p) to 384 / 448 / 512 / 512 / 576 Fx (1.50 / 1.75 / 2.00 / 2.00 / 2.25 px) and matches the content table', () => {
+  it('pins pilotHitboxRadiusFx(p) to 384 / 448 / 448 / 512 / 576 Fx (1.50 / 1.75 / 1.75 / 2.00 / 2.25 px) and matches the content table', () => {
     expect(WEAPON_PLANE_ORDER).toEqual(['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame']);
     for (const weaponId of WEAPON_PLANE_ORDER) {
       const spec = PLANES[weaponId];
@@ -319,7 +319,7 @@ describe('v0.7 Wave 3.2A — live per-plane hitbox against bullets', () => {
     }
   });
 
-  it('the planes are strictly ordered: a bullet 450 Fx out only shatters the two 2 px hulls and the Bulwark; 513 Fx out only the Bulwark', () => {
+  it('the planes are ordered: a bullet 450 Fx out only shatters the Fire Shark and Bulwark; 513 Fx out only the Bulwark', () => {
     expect(probe('wpn_seeker', 400, 0, { bulletRadiusFx: 0 }).hit).toBe(false);
     expect(probe('wpn_beam', 400, 0, { bulletRadiusFx: 0 }).hit).toBe(true); // 400 <= 448
     for (const weaponId of WEAPON_PLANE_ORDER) {

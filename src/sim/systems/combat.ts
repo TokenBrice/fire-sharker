@@ -2285,7 +2285,7 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
  * bands, post-bounce bonuses) happens after it in the handler's `hitDamageSub` (Refit v2).
  */
 function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry): number {
-  const lanceRange = s.weaponId === 'wpn_flame' && s.firedFocused ? s.rangeFx : 0;
+  const lanceRange = s.weaponId === 'wpn_flame' && s.firedFocused && (s.upgradeMask & 1) !== 0 ? s.rangeFx : 0;
   return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, absInt(s.originY - s.y), lanceRange);
 }
 

@@ -26,6 +26,7 @@ import {
   WASP_OVERFLOW_SCORE_STEP_CAP,
   WEAPON_PLANES,
   SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_BPS,
   SHRIKE_CLOSE_AIR_RADIUS_FX,
 } from '@content/weaponPlanes';
 import {
@@ -704,6 +705,7 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
   it("doubles the killing shooter's raw kill Capacitor within 64 px and pays ×1.5 within 144 px (air + ground)", () => {
     expect(WEAPON_PLANES.wpn_spread.chassisRule).toBe('close_air_support');
     expect(SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX).toBe(16_384); // 64 px
+    expect(SHRIKE_CLOSE_AIR_KILL_CAP_BPS).toBe(15_000); // ×1.5 outer band (must match combat.ts)
     expect(SHRIKE_CLOSE_AIR_RADIUS_FX).toBe(36_864); // 144 px
     expect(divTrunc(SHRIKE_CLOSE_AIR_RADIUS_FX, 256)).toBe(144);
     // The close-air multiplier applies to the RAW value at the generic rate (Refit v2 has no kill-rate Module).

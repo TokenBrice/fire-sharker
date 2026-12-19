@@ -402,10 +402,11 @@ function stepBlades(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: bo
     }
     return;
   }
+  const timeline = ctx.world.timeline;
   const plane = ctx.world.players[p.pilot];
   const dx = plane.x - plane.prevX;
   const dy = plane.y - plane.prevY;
-  if ((dx !== 0 || dy !== 0) && ctx.world.tick % (prm.periodTicks ?? 18) === 0) {
+  if (!timeline.sectorClearInvuln && timeline.takeoffTicksRemaining === 0 && (dx !== 0 || dy !== 0) && ctx.world.tick % (prm.periodTicks ?? 18) === 0) {
     const angle = dy === 0 ? ANGLE_UP : fxAtan2(dy, dx);
     const speed = prm.projectileSpeedFx ?? 3_072;
     const range = prm.rangeFx ?? 61_440;
@@ -504,7 +505,9 @@ function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankR
     const pellet = s as V07ShotSlotView;
     if (!canAirburst(pellet, p.pilot)) continue;
     if (ctx.findNonBossEnemy(pellet.x, pellet.y, triggerR) === null) continue;
-    airburst(ctx, p, pellet, pellet.x, pellet.y, blastR, blast, rankRole);
+    // Scale enemy-triggered bursts by the pellet's own share so a 17-pellet fan doesn't deal 17 full-volley blasts.
+    const pelletBlast = scaleBps(pellet.damageSub, prm.nearDamageBps ?? 0);
+    airburst(ctx, p, pellet, pellet.x, pellet.y, blastR, pelletBlast, rankRole);
   }
 }
 
@@ -555,6 +558,25 @@ function stepPuffs(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySub:
       break;
     }
   }
+}
+
+/** Same-tick dedupe for Overpressure armor shred so 17 pellets hitting in one tick shred once per target (zero-GC, clone-safe). */
+let shredScratchWorld: object | null = null;
+let shredScratchTick = -1;
+let shredScratchCount = 0;
+const SHRED_SCRATCH_KEYS = new Int32Array(64);
+function claimOverpressureShred(world: { readonly tick: number }, pilot: 0 | 1, enemyUid: number): boolean {
+  if (world !== shredScratchWorld || world.tick !== shredScratchTick) {
+    shredScratchWorld = world;
+    shredScratchTick = world.tick;
+    shredScratchCount = 0;
+  }
+  const key = (enemyUid << 1) | pilot;
+  for (let i = 0; i < shredScratchCount; i++) {
+    if (SHRED_SCRATCH_KEYS[i] === key) return false;
+  }
+  if (shredScratchCount < SHRED_SCRATCH_KEYS.length) SHRED_SCRATCH_KEYS[shredScratchCount++] = key;
+  return true;
 }
 
 /** Pellets keep flying after crossing the 192 px plant distance. */
@@ -773,7 +795,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const prm = spreadParams(ctx.tables, FAMILY_FOCUS, 2);
     ctx.jamEnemy(p, enemy, prm.jamTicks ?? 0, prm.jamScaleBps ?? 0);
     if (enemy.bossPartId !== null) return;
-    ctx.shredArmor(enemy, prm.armorPenBps ?? 0);
+    if (claimOverpressureShred(ctx.world, p.pilot, enemy.uid)) ctx.shredArmor(enemy, prm.armorPenBps ?? 0);
     if (enemy.layer !== 'air' || enemy.isMiniBoss || enemy.parentEnemyUid >= 0 || enemy.hpSub <= 0) return;
     if (!fxWithinRadius(shot.originX, shot.originY, enemy.x, enemy.y, (prm.closeRangeFx ?? 0) + enemy.radiusFx)) return;
     const volleySub = tierTotalSub(getWeaponTier(ctx.tables.weapons[shot.weaponId], shot.weaponLevel));
@@ -836,6 +858,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
         p.overhaulRegs[SPREAD_REG.CURTAIN] = 0;
         p.overhaulRegs[SPREAD_REG.CURTAIN_X1] = 0;
       }
+      return;
     }
     const volleySub = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     // The curtain claims its slow field before the puffs (8 shared slots).

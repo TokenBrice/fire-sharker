@@ -650,7 +650,9 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(ground.jamScaleBps).toBe(0);
     expect(enemyJammedAt(air, world.tick)).toBe(false);
     expect(ground.burnTicks).toBeGreaterThan(0);
-    expect(air.burnTicks).toBe(ground.burnTicks);
+    // Air burn uses a short refresh window (20 t after tick) so brushing a patch never stretches White Heat to 4 s.
+    expect(air.burnTicks).toBe(20);
+    expect(air.burnTicks).toBeLessThan(ground.burnTicks);
     expect(air.burnDpsSub).toBe(2_400);
     expect(air.hpSub).toBeLessThan(air.maxHpSub);
     // Patches drop every 20 t while firing and expire after 240 t (cap 8 per pilot).
@@ -1495,7 +1497,8 @@ describe('wpn_flame boss band and calibration model', () => {
     };
     const edge = scaleAt(312);
     expect(edge).toBeGreaterThan(0);
-    expect(edge).toBeLessThanOrEqual(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', shot.upgradeMask));
+    expect(edge).toBe(14_388);
+    expect(edge).toBeLessThan(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', shot.upgradeMask));
     for (let dist = 330; dist >= 300; dist--) {
       const scale = scaleAt(dist);
       if (dist >= 310) expect(scale, String(dist)).toBe(edge);

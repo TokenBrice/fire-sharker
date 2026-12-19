@@ -792,7 +792,7 @@ describe('Classic Stages 1–5 — live baseline playtest (FS-2 Cyan Shrike)', (
     // Pure Score: the stage banks Score only.
     expect(world.economy.score, summary).toBeGreaterThan(0);
     expect(world.players[0]!.weaponId, 'weapon-bound aircraft').toBe('wpn_spread');
-    expect(world.players[0]!.combatStats.hitboxRadiusFx, 'Shrike hitbox').toBe(512);
+    expect(world.players[0]!.combatStats.hitboxRadiusFx, 'Shrike hitbox').toBe(448);
   });
 
   for (const weaponId of ['wpn_spread', 'wpn_beam'] as const) {

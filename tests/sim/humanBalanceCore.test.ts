@@ -46,8 +46,8 @@ const CORE_GATES = {
    * Torch 43/48; 12-seed measured: FS 10 / Lancer 11 / Shrike 8 / Wasp 9 / Torch 10 (48/60 = 80.0%, spread 25.0 pp).
    * plane-parity W0–W3 (2026-12-19, convergeRefBps + >=500 bps floors + T2 72 px revenge seal & secondary exemption +
    * Sabot Core #19 + Shrike/Fire Shark/Torch/Wasp overhauls; zero Lancer/Tesla nerfs):
-   * 48-seed `average` measured: 200/240 (83.3%, 0 timeouts) — FS 43/48, Lancer 38/48, Shrike 42/48, Wasp 30/48,
-   * Torch 47/48; 12-seed measured: FS 11 / Lancer 9 / Shrike 11 / Wasp 7 / Torch 12 (50/60 = 83.3%, spread 41.7 pp).
+   * 48-seed `average` measured: 202/240 (84.2%, 0 timeouts) — FS 43/48, Lancer 38/48, Shrike 44/48, Wasp 30/48,
+   * Torch 47/48; 12-seed measured: FS 12 / Lancer 9 / Shrike 11 / Wasp 8 / Torch 11 (51/60 = 85.0%, spread 33.3 pp).
    * Raised Shrike/Torch/FS floors to measured −3 seeds (keeping Lancer 8, Wasp 6 non-lowered); mean floor 73% (−10 pp).
    * Core `skilled` 6 seeds: T0 30/30 (100%, 2 pre-existing Torch S6 timeouts: seeds 101/303), T2 30/30 (100%, 0 TO).
    */
@@ -71,7 +71,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       return runs;
     };
 
-    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 70%, parity spread <= 42 pp', { timeout: 1_800_000 }, () => {
+    it(`average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= ${Math.round(CORE_GATES.averageMeanMin * 100)}%, parity spread <= 42 pp`, { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId));

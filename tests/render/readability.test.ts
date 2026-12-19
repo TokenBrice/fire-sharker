@@ -2382,8 +2382,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         }
       }
 
+      const maxAllowedRatio = PLAYER_FIRE_MAX_COVERAGE_PX / (PLAYFIELD_W * PLAYFIELD_H);
       expect(maxRatio, `${c.label} emitted visible fire`).toBeGreaterThan(0.01);
-      expect(maxRatio, `${c.label} max coverage <= 35.0%`).toBeLessThanOrEqual(0.35);
+      expect(maxRatio, `${c.label} max coverage <= ${(maxAllowedRatio * 100).toFixed(1)}%`).toBeLessThanOrEqual(maxAllowedRatio);
       if (c.weaponId === 'wpn_flamer') {
         expect(sawFlamerCrown, `${c.label} renders 3-orb boiling crowns`).toBe(true);
         expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);

@@ -138,7 +138,8 @@ describe('drawFlameOverhauls', () => {
     const world = makeWorld(bit('wu_flame_backdraft_1') | (period === 45 ? bit('wu_flame_backdraft_2') : 0));
     world.players[0].overhaulRegs[6] = 100 + period;
     const at = (age: number, reduced = false) => {
-      world.tick = 100 + age;
+      // Sim advances world.tick after emitting the pulse at tick 100, so rendered frames are 101..114 (expires 115).
+      world.tick = 101 + age;
       const rec = recorder();
       drawFlameOverhauls({ ...frame(world, rec), reducedMotion: reduced, reducedFlash: reduced });
       return rec;

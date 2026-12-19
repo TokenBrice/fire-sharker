@@ -356,7 +356,7 @@ export const COMBAT_CONTROL_LABELS = {
 /** Plain-English archetype tagline per weapon (Flight Deck launch cards). */
 export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'EQUAL-POWER FULL-FAN STORM · POINT-BLANK BURST',
-  wpn_flame: 'SHORT-RANGE SOLAR TORCH · CLOSE ARMOR MELT',
+  wpn_flame: 'SHORT-RANGE SOLAR TORCH · INNATE PIERCE',
   wpn_beam: 'LONG-RANGE PIERCING RAIL-CANNON · ZERO FALLOFF',
   wpn_seeker: 'AUTO-SWARM HOMING BARRAGE · NO BOMB BAY',
   wpn_flamer: '1989 SWEEPING FLAME TENDRILS · TWIN STATIC CORES',
@@ -367,7 +367,7 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_spread:
     'Flattened full-fan ballistic storm (3–17 shots, Lv 1–6) with equal power across every lane. Point-blank bosses to land the full fan for devastating burst.',
   wpn_flame:
-    'Short-range gold-orange rolling flame torch growing 170–260 px (1–9 nozzles, innate pierce) with 25% close-range armor melt inside 96 px.',
+    'Short-range gold-orange rolling flame torch growing 170–260 px (1–9 nozzles, innate pierce). With Jet Lance, focused fire melts 25% of stage armor at any range.',
   wpn_beam:
     'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
   wpn_seeker:

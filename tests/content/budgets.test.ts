@@ -505,7 +505,7 @@ describe('v0.7 Budget Gate — five weapon-bound planes resolve cleanly', () => 
     const bulwark = makeSoloWorld({ weaponId: 'wpn_flame', level: 1 });
     const bp = bulwark.players[0];
     expect([bp.shieldCharges, effectiveMaxShieldCharges(bp)], 'Bulwark launches shield-full').toEqual([2, 2]);
-    expect(effectiveCapacitorRateBps(bp), 'Bulwark -15% Capacitor').toBe(8_500);
+    expect(effectiveCapacitorRateBps(bp), 'Bulwark neutral Capacitor').toBe(10_000);
     const lancer = makeSoloWorld({ weaponId: 'wpn_beam', level: 1 });
     expect(effectiveCapacitorRateBps(lancer.players[0]), 'Lancer +25% Capacitor').toBe(12_500);
     expect(effectiveCapacitorRateBps(wasp.players[0]), 'Wasp neutral Capacitor').toBe(10_000);
