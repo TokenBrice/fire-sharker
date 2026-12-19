@@ -23,7 +23,7 @@ function frame(patch: Partial<HudSnapshot>) {
 describe('Combat telemetry', () => {
   it('shows Sovereign guards beside shields and compact module cues without claiming extra shields', () => {
     const pilot = createPilotHudFixture(0, {
-      trophyGuardUses: 2, shieldCharges: 2, maxShieldCharges: 2, focusCoastTicks: 6, bombs: 0,
+      trophyGuardUses: 2, shieldCharges: 2, maxShieldCharges: 2, focusCoastTicks: 6, bombs: 0, maxBombs: 3,
       modules: ['sys_hull_vector_thrusters', 'sys_tac_sabot_core', 'sys_focus_dive_planes',
         'sys_focus_flywheel', 'sys_hull_breakaway', 'sys_warhead_reserve_pump'],
     });
@@ -32,11 +32,27 @@ describe('Combat telemetry', () => {
     expect(root.querySelectorAll('.fs-shield-cells .fs-cell.on')).toHaveLength(2);
     const cues = root.querySelector('.fs-module-cues')?.textContent;
     for (const text of ['VEC +10%', 'PIERCE +1', 'COAST', 'BREAKAWAY', 'PUMP 50%']) expect(cues).toContain(text);
-    const focused = frame({ pilots: [{ ...pilot, trophyGuardUses: 0, focusHeld: true, focusCoastTicks: 0, iFrames: 10 }, createPilotHudFixture(1)] });
+    const focused = frame({ pilots: [{ ...pilot, trophyGuardUses: 0, focusHeld: true, focusCoastTicks: 0, iFrames: 0, breakawayTicks: 10 }, createPilotHudFixture(1)] });
     expect(focused.querySelector('.fs-guard-pips')).toBeNull();
     expect(focused.querySelector('.fs-module-cues')?.textContent).toContain('DIVE');
-    expect(focused.querySelector('.fs-module-cues')?.textContent).toContain('INVULN');
+    expect(focused.querySelector('.fs-module-cues')?.textContent).toContain('BOOST');
+    expect(focused.querySelector('.fs-module-cues')?.textContent).not.toContain('INVULN');
     expect(focused.querySelector('.fs-module-cues')?.textContent).not.toContain('COAST');
+  });
+
+  it.each([false, true])('shows Pump only with room for more bombs (split charges %s)', halfCharges => {
+    const cues = (bombs: number) => frame({ pilots: [createPilotHudFixture(0, {
+      shieldCharges: 2, maxShieldCharges: 2, bombs, maxBombs: 3, halfCharges, iFrames: 10,
+      modules: ['sys_hull_breakaway', 'sys_warhead_reserve_pump'],
+    }), createPilotHudFixture(1)] }).querySelector('.fs-module-cues')?.textContent;
+    const full = halfCharges ? 6 : 3;
+    expect(cues(full - 1)).toContain('PUMP 12.5%');
+    expect(cues(full)).not.toMatch(/PUMP|BOOST|INVULN/);
+  });
+
+  it('announces display recovery even over the pause overlay', () => {
+    expect(frame({ paused: true, webglContextLost: true }).textContent).toContain('Restoring graphics');
+    expect(frame({ paused: true }).textContent).not.toContain('Restoring graphics');
   });
 
   it('keeps escaped railcars distinct from destroyed or guarding hardpoints', () => {

@@ -22,7 +22,7 @@ import { MIN_CHARGE_RECHARGE_TICKS_V4, SYSTEM_MODULE_ORDER, isModuleEligibleForP
 import { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '@content/saveTypes';
 import type { DraftAction, LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content/types';
-import { SIM_SCHEMA_VERSION } from '@sim/constants';
+import { SIM_SCHEMA_VERSION, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { MAX_REPLAY_TICKS, decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
 import { spawnBoss } from '@sim/systems/boss';
@@ -30,7 +30,7 @@ import { openSectorRefitOffer } from '@sim/systems/progression';
 import { initSectorTimeline, spawnLeadIn } from '@sim/systems/timeline';
 import { INPUT_BIT, computeStateHash, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
 import type { GamepadLike } from '@platform/inputPoller';
-import { IndexedDBStorageV4, MemoryStorageAdapterV4, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
+import { IndexedDBStorageV4, MemoryStorageAdapterV4, RunLeaseConflictError, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
 import type { AudioEngine } from '@audio/engine';
 import type { PixiRenderer } from '@render/renderer';
 
@@ -431,6 +431,38 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(snap.profileV4.highScores[0]?.score).toBe(1_000);
     expect(await internal.storage!.peekCheckpoint()).toBeNull();
     expect(internal.runId).not.toBe(firstRunId);
+  });
+
+  it.each([true, false])('refreshes Resume and allows Discard after a lease conflict (abort first %s)', async abortFirst => {
+    const { c, internal } = await bootWithBankedCheckpoint();
+    const storage = internal.storage!;
+    vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new RunLeaseConflictError(internal.runId));
+    if (!abortFirst) {
+      await internal.handleSortieEnd('game_over');
+      await internal.storageQueue;
+    }
+    c.abortToFlightDeck();
+    await internal.flushPendingStorage();
+    expect(c.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true });
+    c.discardCheckpoint();
+    await internal.storageQueue;
+    expect(await storage.peekCheckpoint()).toBeNull();
+    expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
+  });
+
+  it('recomputes debrief records and badges when a retry banks rewards', async () => {
+    const { c, internal, world } = await bootWithBankedCheckpoint();
+    world.economy.trueClear = true;
+    world.economy.bankedRewards.clearedBossIds.push('boss_s10_crimson_sovereign');
+    internal.sectorClears = [{ sectorId: 'sec_1_emerald_foothills', ticks: 123 }];
+    vi.spyOn(internal.storage!, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk full'));
+    await internal.handleSortieEnd('victory');
+    expect(c.hudStore.getSnapshot().debrief).toMatchObject({ rewardsBanked: false, highScores: [], newThreatBadge: false });
+    await internal.flushPendingStorage();
+    expect(c.hudStore.getSnapshot().debrief).toMatchObject({
+      rewardsBanked: true, highScoreRank: 1, highScores: [{ score: 1000 }],
+      bestSectorTicks: 123, bestCampaignTicks: world.tick, threatBadgesLit: 1, newThreatBadge: true,
+    });
   });
 
   it('blocks failed restart until retry banks the run and an unmodified build together', async () => {
@@ -2219,6 +2251,19 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(snap.pilots[0]).toMatchObject({ trophyGuardUses: 1, focusCoastTicks: 8, iFrames: 22 });
   });
 
+  it('reports only the remaining post-shatter Breakaway window independently of invulnerability', async () => {
+    const { c, world } = await bootWithBankedCheckpoint();
+    const pilot = world.players[0];
+    Object.assign(pilot, { lastShatterTick: world.tick, iFrames: 0 });
+    Object.assign(pilot.combatStats, { systemFlags: pilot.combatStats.systemFlags | SYS_FLAG.BREAKAWAY_MOUNTS });
+    c.setPaused(true);
+    expect(c.hudStore.getSnapshot().pilots[0].breakawayTicks).toBe(SYSTEM_MODULE_PARAMS.breakawayDurationTicks);
+    world.tick += SYSTEM_MODULE_PARAMS.breakawayDurationTicks;
+    pilot.iFrames = 30;
+    c.setPaused(false);
+    expect(c.hudStore.getSnapshot().pilots[0].breakawayTicks).toBe(0);
+  });
+
   it('pauses on context loss, repaints on restore, and sends the online pilot mask', async () => {
     let change!: (lost: boolean) => void;
     const render = vi.fn();
@@ -2240,6 +2285,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     internal.loop.advanceFrame(0);
     internal.loop.advanceFrame(500);
     expect(world.tick).toBe(tick);
+    expect(dbg().getSnapshot()).toMatchObject({ paused: true, webglContextLost: true });
+    c.setPaused(false);
     expect(dbg().getSnapshot().paused).toBe(true);
     expect(render).not.toHaveBeenCalled();
     change(false);
@@ -2247,15 +2294,91 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(render).toHaveBeenCalledOnce();
     expect(internal.loop.isPaused()).toBe(true);
     c.setPaused(false);
-    Object.assign(internal, { online: { close: vi.fn(), view: { pilot: 1 } } });
+    const hold = vi.fn();
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1 } } });
     change(true);
     expect(internal.loop.isPaused()).toBe(true);
     expect(dbg().getSnapshot().paused).toBe(false);
+    expect(hold).toHaveBeenLastCalledWith(true);
     change(false);
+    expect(hold).toHaveBeenLastCalledWith(false);
+    expect(dbg().getSnapshot().webglContextLost).toBe(false);
     internal.loop.advanceFrame(700);
     expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ localPilotMask: 2 }));
     c.mountCanvas(null);
     expect(setContextLossListener).toHaveBeenLastCalledWith(null);
+  });
+
+  it('remounts a lost display after five seconds and cancels recovery on restore or exit', async () => {
+    let change!: (lost: boolean) => void;
+    const dispose = vi.fn();
+    const prepareSector = vi.fn();
+    const createRenderer = vi.fn(() => ({
+      init: async () => true, prepareSector, setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+      onSimTick: vi.fn(), render: vi.fn(), dispose,
+      setContextLossListener: (cb: typeof change) => { change = cb; },
+    }) as unknown as PixiRenderer);
+    const c = await bootFresh({ storage: memStorage(), createRenderer });
+    const world = await launch(c, { mode: 'solo' });
+    c.mountCanvas(document.createElement('div'));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      change(true);
+      change(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(dispose).not.toHaveBeenCalled();
+      change(true);
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(dispose).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(createRenderer).toHaveBeenCalledTimes(2);
+      expect(prepareSector).toHaveBeenCalledTimes(2);
+      expect(internalsOf(c).preparedSectorId).toBe(world.timeline.sectorId);
+      expect(c.hudStore.getSnapshot()).toMatchObject({ paused: true, webglContextLost: false });
+      change(true);
+      c.openTitle();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(createRenderer).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps both desktop origins read-only unless debug writes are explicitly enabled', () => {
+    vi.stubEnv('DEV', false);
+    vi.stubGlobal('__TAURI__', {
+      core: { invoke: vi.fn() },
+      window: { getCurrentWindow: () => ({
+        setFullscreen: vi.fn(), isFullscreen: vi.fn(), destroy: vi.fn(), close: vi.fn(), onCloseRequested: vi.fn(),
+      }) },
+    });
+    try {
+      for (const origin of ['tauri://localhost', 'http://tauri.localhost', 'http://localhost']) {
+        expect(isDebugWriteAllowed(new URL(origin) as unknown as Location)).toBe(false);
+        expect(isDebugWriteAllowed(new URL(origin + '/?debug=1') as unknown as Location)).toBe(true);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([false, true])('gates the campaign weaponLevel query on public builds (debug %s)', async debug => {
+    const { jsdom } = globalThis as unknown as { jsdom: { reconfigure(opts: { url: string }): void } };
+    const url = window.location.href;
+    vi.stubEnv('DEV', false);
+    try {
+      jsdom.reconfigure({ url: 'https://public.example/?weaponLevel=6' + (debug ? '&debug=1' : '') });
+      const c = await bootFresh({ storage: memStorage(), disableRenderer: true });
+      const world = await launch(c, { mode: 'solo' });
+      expect(world.rules.rewardsEnabled).toBe(true);
+      expect(world.players[0].weaponLevel).toBe(debug ? 6 : 1);
+    } finally {
+      jsdom.reconfigure({ url });
+      vi.unstubAllEnvs();
+    }
   });
 
   it('keeps diagnostics isolated on public builds and permits explicit debug or local hosts', () => {

@@ -8,6 +8,7 @@ import type { DisplayScaleMode, GraphicsQuality, RenderDiagnostics } from '@cont
 import type { ProfileSaveV4 } from '@content/saveTypes';
 import type { CampaignSectorId, WeaponId, WeaponLevel } from '@content/types';
 import type { DraftAction, V07RunMode } from '@content/v07SimTypes';
+import { isTauriRuntime } from '@platform/tauriBridge';
 import type { WorldState } from '@sim/state/world';
 
 /** Direct combat launch for E2E / visual tests (skips the Flight Deck). */
@@ -152,9 +153,9 @@ export function emptyRenderDiagnostics(
 }
 
 export function isDebugWriteAllowed(location = globalThis.location): boolean {
-  if (import.meta.env.DEV || !location) return true;
-  return ['', 'localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ||
-    new URLSearchParams(location.search).get('debug') === '1';
+  if (import.meta.env.DEV || new URLSearchParams(location?.search).get('debug') === '1') return true;
+  return !isTauriRuntime() && !!location && ['http:', 'https:'].includes(location.protocol) &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 }
 
 /** Mounts `window.__FIRE_SHARKER__`. Returns the unmount disposer. */
