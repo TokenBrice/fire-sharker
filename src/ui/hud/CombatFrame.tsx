@@ -325,9 +325,10 @@ function ModuleCues({ p, boss }: { p: PilotHudSnapshot; boss: boolean }) {
   if (p.focusHeld && p.modules.includes('sys_focus_dive_planes')) cues.push('DIVE');
   if (p.modules.includes('sys_hull_breakaway')) {
     cues.push('BREAKAWAY');
-    if ((p.iFrames ?? 0) > 0) cues.push('INVULN');
+    if ((p.breakawayTicks ?? 0) > 0) cues.push('BOOST');
   }
-  if (p.modules.includes('sys_warhead_reserve_pump') && p.shieldCharges === p.maxShieldCharges) {
+  if (p.modules.includes('sys_warhead_reserve_pump') && p.shieldCharges === p.maxShieldCharges &&
+      p.bombs < (p.halfCharges ? p.maxBombs * 2 : p.maxBombs)) {
     cues.push(p.bombs === 0 ? 'PUMP 50%' : 'PUMP 12.5%');
   }
   if (cues.length === 0) return null;
@@ -1104,6 +1105,13 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       </aside>}
 
       <div className="fs-overlay-slot">{children}</div>
+      {s.webglContextLost && (
+        <div role="status" className="fs-alert tone-amber"
+          style={{ position: 'absolute', inset: '4% 0 auto', zIndex: 60, textAlign: 'center',
+            background: '#101621', padding: '8px', pointerEvents: 'none' }}>
+          Display interrupted. Restoring graphics…
+        </div>
+      )}
     </div>
   );
 }

@@ -132,8 +132,10 @@ export interface PilotHudSnapshot {
   readonly trophyGuardUses?: number;
   /** Flywheel: remaining weapon-Focus coast ticks after releasing Focus (`0` when not coasting). */
   readonly focusCoastTicks?: number;
-  /** Live invulnerability ticks (`0` when vulnerable; surfaces Breakaway extended invulnerability). */
+  /** Live invulnerability ticks (`0` when vulnerable). */
   readonly iFrames?: number;
+  /** Remaining post-shatter Breakaway speed boost. */
+  readonly breakawayTicks?: number;
   readonly stats: PilotStatsHud;
 }
 
@@ -295,6 +297,7 @@ export interface HudSnapshot {
   /** Alias of `phase` for the Refit Bay routing (`'RefitOffer'`). */
   readonly worldPhase: RunPhase;
   readonly paused: boolean;
+  readonly webglContextLost?: boolean;
   readonly mode: RunMode;
   readonly campaignMode: CampaignMode;
   readonly runKind: RunKind;
@@ -446,6 +449,7 @@ export function createEmptyPilotHud(pilot: 0 | 1, weaponId: WeaponId = 'wpn_flam
     trophyGuardUses: 0,
     focusCoastTicks: 0,
     iFrames: 0,
+    breakawayTicks: 0,
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },
   };
 }

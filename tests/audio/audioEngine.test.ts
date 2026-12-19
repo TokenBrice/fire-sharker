@@ -1822,6 +1822,34 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
     }
   });
 
+  it('caps permanent worklet failures while Classic audio keeps playing', async () => {
+    const addModule = vi.fn(async () => { throw new Error('worklet blocked'); });
+    const h = makeStreamHarness({ addModule, decodeAudioData: async () => ({ duration: 10 }) as AudioBuffer });
+    vi.stubGlobal('fetch', async () => new Response(new ArrayBuffer(2)));
+    const engine = new AudioEngine({
+      createContext: () => h.ctx, workletUrl: '/worklet.js', workletFallbackSource: '// fallback', sequencerTimers: null,
+    });
+    const gestures = new EventTarget();
+    const unlock = vi.spyOn(engine, 'unlock');
+    engine.attachUnlockListeners(gestures);
+    try {
+      engine.setTrackOverride('bgm_classic_s1', '/stage.ogg');
+      engine.playMusic('bgm_classic_s1');
+      for (let i = 0; i < 10; i++) {
+        gestures.dispatchEvent(new Event('keydown'));
+        await unlock.mock.results.at(-1)!.value;
+      }
+      expect(unlock).toHaveBeenCalledTimes(3);
+      expect(await engine.unlock()).toBe(true);
+      expect(addModule).toHaveBeenCalledTimes(6); // primary + Blob for each attempt
+      expect(engine.sequencer.isStreaming).toBe(true);
+      expect(h.sources.some(src => src.started)).toBe(true);
+    } finally {
+      await engine.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([true, false])('unlocks without a worklet only when Classic playback starts (decode succeeds = %s)', async success => {
     const h = makeStreamHarness({
       addModule: async () => { throw new Error('worklet unavailable'); },

@@ -1683,6 +1683,129 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
 /* ================================================================== */
 
 describe('IndexedDBStorageV4 — transactional multi-tab checkpoint lease', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('renews its own expired token on write and settles after another long sleep', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const a = track(await IndexedDBStorageV4.open());
+    const b = track(await IndexedDBStorageV4.open());
+    const profile = createDefaultProfileV4();
+    const checkpoint = makeCheckpointV4('sleep');
+    await a.commitSectorCheckpoint({ checkpoint, profile });
+    clock.mockReturnValue(62_000);
+    const next = makeCheckpointV4('sleep', 'sec_2_azure_armada', { paidThroughSector: 2 });
+    expect((await a.commitSectorCheckpoint({ checkpoint: next, profile })).ok).toBe(true);
+    expect(await b.consumeCheckpointForResume('sleep')).toBeNull();
+    clock.mockReturnValue(124_000);
+    const result = await a.commitSortieSettlement({ ...makeSettlement('sleep'), profile, deleteCheckpointRunId: 'sleep' });
+    expect(result.settledRunIds).toContain('sleep');
+    expect(await a.peekCheckpoint()).toBeNull();
+  });
+
+  it('reclaims on reload when pagehide cannot complete the IDB delete, then rotates the session token', async () => {
+    const tokens = new Map<string, string>();
+    const win = Object.assign(new EventTarget(), {
+      sessionStorage: { getItem: tokens.get.bind(tokens), setItem: tokens.set.bind(tokens), removeItem: tokens.delete.bind(tokens) },
+    });
+    vi.stubGlobal('window', win);
+    const a = track(await IndexedDBStorageV4.open());
+    const checkpoint = makeCheckpointV4('reload');
+    await a.commitSectorCheckpoint({ checkpoint, profile: createDefaultProfileV4() });
+    const prior = tokens.get('fire-sharker:run-lease:reload');
+    expect(prior).toBeTruthy();
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(() => { throw new Error('page closed'); });
+    win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }));
+    a.close();
+    const b = track(await IndexedDBStorageV4.open());
+    expect(await b.consumeCheckpointForResume('reload')).toEqual(checkpoint);
+    expect(tokens.get('fire-sharker:run-lease:reload')).not.toBe(prior);
+    b.releaseRunLock('reload');
+    expect(tokens.size).toBe(0);
+    expect(await track(await IndexedDBStorageV4.open()).consumeCheckpointForResume('reload')).toEqual(checkpoint);
+  });
+
+  it('keeps bfcache ownership and renews on pageshow and visibility restoration', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', doc);
+    const a = track(await IndexedDBStorageV4.open());
+    const b = track(await IndexedDBStorageV4.open());
+    await a.commitSectorCheckpoint({ checkpoint: makeCheckpointV4('cached'), profile: createDefaultProfileV4() });
+    win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    expect(await b.consumeCheckpointForResume('cached')).toBeNull();
+    clock.mockReturnValue(62_000);
+    win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    expect(await b.consumeCheckpointForResume('cached')).toBeNull();
+    clock.mockReturnValue(124_000);
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(await b.consumeCheckpointForResume('cached')).toBeNull();
+    const remove = vi.spyOn(doc, 'removeEventListener');
+    a.close();
+    expect(remove).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+  });
+
+  it('uses a non-blocking Web Lock for immediate crash takeover and still fences the old durable token', async () => {
+    let holder: object | null = null;
+    const request = vi.fn(async (_name: string, _options: LockOptions, callback: (lock: object | null) => Promise<void>) => {
+      if (holder) return callback(null);
+      const lock = holder = {};
+      await callback(lock);
+      if (holder === lock) holder = null;
+    });
+    const win = Object.assign(new EventTarget(), { navigator: { locks: { request } } });
+    Object.defineProperty(win, 'sessionStorage', { get() { throw new Error('denied'); } });
+    vi.stubGlobal('window', win);
+    const a = track(await IndexedDBStorageV4.open());
+    const b = track(await IndexedDBStorageV4.open());
+    const checkpoint = makeCheckpointV4('crash');
+    const profile = createDefaultProfileV4();
+    await a.commitSectorCheckpoint({ checkpoint, profile });
+    expect(request).toHaveBeenCalledWith('fire-sharker:run-lease:crash',
+      { mode: 'exclusive', ifAvailable: true }, expect.any(Function));
+    expect(await b.consumeCheckpointForResume('crash')).toBeNull();
+    holder = null; // browser dropped the old document without running pagehide
+    expect(await b.consumeCheckpointForResume('crash')).toEqual(checkpoint);
+    expect(await a.saveCheckpointNow({ checkpoint, profile })).toMatchObject({ ok: false, conflict: 'tab_lock' });
+    b.releaseRunLock('crash');
+    expect(await a.consumeCheckpointForResume('crash')).toEqual(checkpoint);
+  });
+
+  it('rolls back a pending lease when the checkpoint transaction aborts', async () => {
+    const a = track(await IndexedDBStorageV4.open());
+    const b = track(await IndexedDBStorageV4.open());
+    const req = { checkpoint: makeCheckpointV4('rollback'), profile: createDefaultProfileV4() };
+    const start = vi.spyOn(globalThis, 'setInterval');
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (key === RUN_CHECKPOINT_KEY) throw new Error('quota exceeded');
+      return put.call(this, value, key);
+    });
+    await expect(a.commitSectorCheckpoint(req)).rejects.toThrow('quota exceeded');
+    expect(start).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    expect((await b.commitSectorCheckpoint(req)).ok).toBe(true);
+    expect(await a.consumeCheckpointForResume('rollback')).toBeNull();
+  });
+
+  it('releases immediately after resume without resurrecting the heartbeat', async () => {
+    const a = track(await IndexedDBStorageV4.open());
+    const b = track(await IndexedDBStorageV4.open());
+    const checkpoint = makeCheckpointV4('handoff');
+    await a.commitSectorCheckpoint({ checkpoint, profile: createDefaultProfileV4() });
+    a.releaseRunLock('handoff');
+    const start = vi.spyOn(globalThis, 'setInterval');
+    const stop = vi.spyOn(globalThis, 'clearInterval');
+    expect(await b.consumeCheckpointForResume('handoff')).toEqual(checkpoint);
+    b.releaseRunLock('handoff');
+    expect(stop).toHaveBeenCalledWith(start.mock.results[0]!.value);
+    expect(await a.consumeCheckpointForResume('handoff')).toEqual(checkpoint);
+  });
+
   it('fences late writes after takeover even if no BroadcastChannel messages arrive', async () => {
     vi.stubGlobal('BroadcastChannel', undefined);
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);

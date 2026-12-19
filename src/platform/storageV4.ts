@@ -1340,7 +1340,6 @@ class DatabaseUpgradeError extends Error {
 type TxMode = 'readonly' | 'readwrite';
 
 interface TxHandle {
-  afterCommit?(fn: () => void): void;
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
@@ -1401,7 +1400,6 @@ class IndexedDbTxStore implements TxStore {
         reject(bodyFailed ? bodyError : (tx.error ?? new Error('IndexedDB transaction aborted')));
       };
       const handle: TxHandle = {
-        afterCommit: (fn) => tx.addEventListener('complete', fn, { once: true }),
         get: (key) => request(tx.objectStore(PROFILE_STORE_NAME).get(key)),
         put: async (key, val) => {
           await request(tx.objectStore(PROFILE_STORE_NAME).put(val, key));
@@ -1618,8 +1616,11 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   // Memory and the single-window desktop store have no competing tab.
-  protected async claimLease(_tx: TxHandle, _runId: string): Promise<boolean> { return true; }
-  protected async verifyLease(_tx: TxHandle, _runId: string, _retiringStale = false): Promise<boolean> { return true; }
+  protected leaseTransaction<T>(_runId: string, body: (tx: TxHandle) => Promise<T>): Promise<T> {
+    return this.store.transaction('readwrite', body);
+  }
+  protected async claimLease(_tx: TxHandle, _runId: string, _retiringStale = false): Promise<boolean> { return true; }
+  protected async verifyLease(_tx: TxHandle, _runId: string): Promise<boolean> { return true; }
   protected releaseTabLock(_runId: string): void {}
   protected abstract dispose(): void;
 
@@ -1743,7 +1744,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         }
         // Stale, incompatible, corrupt or already settled: retire it and tombstone its owner atomically.
         const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
-        if (ownerRunId && !(await this.verifyLease(tx, ownerRunId, true))) return null;
+        if (ownerRunId && !(await this.claimLease(tx, ownerRunId, true))) return null;
         if (stored.profile !== null) {
           const next = appendSettledRunIdV4(stored.profile.settledRunIds, ownerRunId);
           if (!sameRunIdList(next, stored.profile.settledRunIds)) {
@@ -1759,7 +1760,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   async commitSectorCheckpoint(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4> {
     const next = stampCheckpointV4(req.checkpoint);
     return this.enqueue(() =>
-      this.store.transaction('readwrite', (tx) => this.writeCheckpoint(tx, next, req.profile)),
+      this.leaseTransaction(next.runId, (tx) => this.writeCheckpoint(tx, next, req.profile)),
     );
   }
 
@@ -1871,7 +1872,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   async consumeCheckpointForResume(runId: string, expected?: CheckpointExpectationV4): Promise<RunCheckpointV4 | null> {
-    return this.enqueue(() => this.store.transaction('readwrite', async (tx) => {
+    return this.enqueue(() => this.leaseTransaction(runId, async (tx) => {
       const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
       const cp = decoded.kind === 'valid' ? decoded.checkpoint : null;
       const stored = await this.readStoredProfile(tx);
@@ -2064,6 +2065,40 @@ function openDatabaseV4(options?: StorageV4AdapterOptions): Promise<OpenDatabase
   });
 }
 
+interface RunLease {
+  runId: string;
+  token: string;
+  // undefined means Web Locks are unavailable. null means another tab holds the lock.
+  unlock?: (() => void) | null;
+}
+
+const leaseName = (runId: string): string => `fire-sharker:run-lease:${runId}`;
+// Two adapters in the same document are not a reload.
+const liveTokens = new Set<string>();
+
+function sessionToken(runId: string): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage.getItem(leaseName(runId));
+  } catch {
+    return null;
+  }
+}
+
+async function tryWebLock(runId: string): Promise<RunLease['unlock']> {
+  try {
+    const locks = typeof window !== 'undefined' && window.navigator?.locks;
+    if (!locks) return undefined;
+    return await new Promise<RunLease['unlock']>((resolve) => {
+      void locks.request(leaseName(runId), { mode: 'exclusive', ifAvailable: true }, (lock) => {
+        if (!lock) return resolve(null);
+        return new Promise<void>((release) => resolve(release));
+      }).catch(() => resolve(undefined));
+    });
+  } catch {
+    return undefined; // Private browsing can deny access to the Web Locks API.
+  }
+}
+
 export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
   static async open(options?: StorageV4AdapterOptions): Promise<IndexedDBStorageV4> {
     if (typeof indexedDB === 'undefined') throw new DOMException('IndexedDB is not available', 'InvalidStateError');
@@ -2081,10 +2116,17 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
   override readonly isDurable = true;
   override readonly durabilityWarning: string | null = null;
 
-  private lease: { runId: string; token: string } | null = null;
+  private lease: RunLease | null = null;
+  private pendingClaim: RunLease | null = null;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
-  private readonly onPageHide = (): void => {
-    if (this.lease) this.releaseTabLock(this.lease.runId);
+  private readonly onPageHide = (event: PageTransitionEvent): void => {
+    if (!event.persisted) this.releaseAll(true);
+  };
+  private readonly onPageShow = (event: PageTransitionEvent): void => {
+    if (event.persisted) this.renewLease();
+  };
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') this.renewLease();
   };
 
   private constructor(
@@ -2099,55 +2141,104 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       this.close();
     };
     requestPersistentStorage();
-    if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', this.onPageHide);
+      window.addEventListener('pageshow', this.onPageShow);
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibilityChange);
   }
 
-  /** Only a new checkpoint or explicit resume can take over an expired lease. */
-  protected override async claimLease(tx: TxHandle, runId: string): Promise<boolean> {
+  // Web Locks callbacks run in a later task. Await them BEFORE opening the IDB transaction.
+  protected override async leaseTransaction<T>(runId: string, body: (tx: TxHandle) => Promise<T>): Promise<T> {
+    if (this.lease?.runId === runId) return super.leaseTransaction(runId, body);
+    const claim: RunLease = { runId, token: newLeaseToken() };
+    this.pendingClaim = claim;
+    let committed = false;
+    try {
+      const unlock = await tryWebLock(runId);
+      if (unlock !== undefined) claim.unlock = unlock;
+      const result = await super.leaseTransaction(runId, body);
+      committed = true;
+      if (this.lease === claim) {
+        liveTokens.add(claim.token);
+        if (typeof window !== 'undefined') {
+          try { window.sessionStorage.setItem(leaseName(runId), claim.token); } catch { /* optional */ }
+        }
+        this.heartbeat = setInterval(this.renewLease, LEASE_MS / 3);
+      }
+      return result;
+    } finally {
+      this.pendingClaim = null;
+      if (!committed && this.lease === claim) this.lease = null;
+      if (this.lease !== claim) claim.unlock?.();
+    }
+  }
+
+  private async writeLease(tx: TxHandle, lease: RunLease): Promise<void> {
+    const { runId, token } = lease;
+    await tx.put(RUN_LEASE_KEY, { runId, token, webLocked: !!lease.unlock, expiresAt: Date.now() + LEASE_MS });
+  }
+
+  /** Only a new checkpoint or explicit resume can take over an abandoned lease. */
+  protected override async claimLease(tx: TxHandle, runId: string, retiringStale = false): Promise<boolean> {
+    if (this.lease?.runId === runId) return this.verifyLease(tx, runId);
     const current = await tx.get(RUN_LEASE_KEY);
-    if (isRecord(current) && current.runId === runId && current.token !== this.lease?.token &&
-        typeof current.expiresAt === 'number' && current.expiresAt > Date.now()) {
+    const unexpired = isRecord(current) && current.runId === runId &&
+      typeof current.expiresAt === 'number' && current.expiresAt > Date.now();
+    // Retirement only needs exclusive access for this transaction, never a heartbeat.
+    if (retiringStale) {
+      if (unexpired) this.onTabLockConflict?.(runId);
+      return !unexpired;
+    }
+    const claim = this.pendingClaim;
+    if (!claim || claim.runId !== runId || this.closed) return false;
+    // sessionStorage can be copied when opening a new tab. A live Web Lock takes precedence.
+    const sameSession = unexpired && typeof current.token === 'string' &&
+      current.token === sessionToken(runId) && !liveTokens.has(current.token);
+    const abandoned = unexpired && current.webLocked === true && !!claim.unlock;
+    if (claim.unlock === null || (unexpired && !sameSession && !abandoned)) {
       this.onTabLockConflict?.(runId);
       return false;
     }
-    const lease = { runId, token: newLeaseToken() };
-    await tx.put(RUN_LEASE_KEY, { ...lease, expiresAt: Date.now() + LEASE_MS });
-    // Do not start renewing until the checkpoint itself has committed.
-    tx.afterCommit!(() => this.startHeartbeat(lease));
-    return true;
+    if (this.lease) this.releaseTabLock(this.lease.runId);
+    // Publish before awaiting the write. Release can now cancel a claim even during commit.
+    this.lease = claim;
+    await this.writeLease(tx, claim);
+    return this.lease === claim;
   }
 
-  private startHeartbeat(lease: { runId: string; token: string }): void {
-    if (this.closed) return;
-    this.lease = lease;
-    clearInterval(this.heartbeat);
-    this.heartbeat = setInterval(() => {
-      void this.store.transaction('readwrite', async (renew) => {
-        if (this.lease !== lease || !(await this.verifyLease(renew, lease.runId))) return;
-        await renew.put(RUN_LEASE_KEY, { ...lease, expiresAt: Date.now() + LEASE_MS });
-      }).catch(() => { /* A failed heartbeat cannot authorize a later write. */ });
-    }, LEASE_MS / 3);
-  }
+  private readonly renewLease = (): void => {
+    const lease = this.lease;
+    if (!lease) return;
+    void this.store.transaction('readwrite', async (tx) => {
+      if (this.lease === lease) await this.verifyLease(tx, lease.runId);
+    }).catch(() => { /* A failed heartbeat cannot authorize a later write. */ });
+  };
 
-  protected override async verifyLease(tx: TxHandle, runId: string, retiringStale = false): Promise<boolean> {
+  protected override async verifyLease(tx: TxHandle, runId: string): Promise<boolean> {
     const current = await tx.get(RUN_LEASE_KEY);
-    if (isRecord(current) && current.runId === runId &&
-        typeof current.expiresAt === 'number' && current.expiresAt > Date.now()) {
-      if (this.lease?.runId === runId && this.lease.token === current.token) return true;
-    } else if (retiringStale) return true;
-    if (this.lease?.runId === runId) {
-      this.lease = null;
-      clearInterval(this.heartbeat);
+    const lease = this.lease;
+    if (isRecord(current) && current.runId === runId && lease?.runId === runId && lease.token === current.token) {
+      await this.writeLease(tx, lease);
+      return true;
     }
+    if (lease?.runId === runId) this.releaseTabLock(runId);
     this.onTabLockConflict?.(runId);
     return false;
   }
 
-  protected override releaseTabLock(runId: string): void {
+  protected override releaseTabLock(runId: string, unloading = false): void {
+    if (this.pendingClaim?.runId === runId) this.pendingClaim = null;
     const lease = this.lease;
     if (!lease || lease.runId !== runId) return;
     this.lease = null;
     clearInterval(this.heartbeat);
+    lease.unlock?.();
+    liveTokens.delete(lease.token);
+    // Keep the reload token if Chromium aborts the pagehide transaction.
+    if (!unloading && sessionToken(runId) === lease.token) {
+      try { window.sessionStorage.removeItem(leaseName(runId)); } catch { /* optional */ }
+    }
     // Start synchronously before db.close(). A delayed release must never erase a successor.
     void this.store.transaction('readwrite', async (tx) => {
       const current = await tx.get(RUN_LEASE_KEY);
@@ -2155,9 +2246,18 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     }).catch(() => { /* A crashed or closing tab's record expires automatically. */ });
   }
 
+  private releaseAll(unloading: boolean): void {
+    this.pendingClaim = null;
+    if (this.lease) this.releaseTabLock(this.lease.runId, unloading);
+  }
+
   protected override dispose(): void {
-    this.onPageHide();
-    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.onPageHide);
+    this.releaseAll(false);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.onPageHide);
+      window.removeEventListener('pageshow', this.onPageShow);
+    }
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.store.close();
   }
 }

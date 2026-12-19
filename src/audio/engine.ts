@@ -89,6 +89,7 @@ function matchesUrl(override: BaseOggTrackOverride | null, url: string): boolean
 /** Click-free fade-out duration when stopping an active streaming track (20 ms). */
 export const STREAM_FADE_S = 0.02;
 
+const MAX_WORKLET_FAILURES = 3;
 const UNLOCK_EVENTS = ['pointerdown', 'mousedown', 'keydown', 'touchend'] as const;
 
 export function dbToGain(db: number): number {
@@ -121,6 +122,7 @@ export class AudioEngine {
   private musicBus: GainNode | null = null;
   private duckGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  private workletFailures = 0;
   private initPromise: Promise<void> | null = null;
   private readonly outbox: WorkletInMessage[] = [];
   private unlocked = false;
@@ -306,10 +308,11 @@ export class AudioEngine {
         node.port.postMessage({ type: 'registerPatches', patches: CLASSIC_FM_PATCHES } satisfies WorkletInMessage);
         node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
         this.node = node;
+        this.workletFailures = 0;
         this.refreshUnlocked();
       } catch (err) {
-        // Clear cached rejected initPromise so a subsequent init()/unlock() can retry cleanly.
-        if (this.initPromise === run) this.initPromise = null;
+        // Cache the final rejection until dispose so a blocked worklet cannot reload on every keypress.
+        if (this.initPromise === run && ++this.workletFailures < MAX_WORKLET_FAILURES) this.initPromise = null;
         throw err;
       }
     })();
@@ -390,7 +393,7 @@ export class AudioEngine {
       if (this.detachGestures === detach) this.detachGestures = null;
     };
     this.detachGestures = detach;
-    if (this.unlocked && this.node) detach();
+    if (this.ctx?.state === 'running' && (this.node || this.workletFailures >= MAX_WORKLET_FAILURES)) detach();
     return detach;
   }
 
@@ -454,6 +457,7 @@ export class AudioEngine {
     this.musicBus = null;
     this.sfxBus = null;
     this.initPromise = null;
+    this.workletFailures = 0;
     this.unlocked = false;
     this.blurred = false;
     this.userMusicPaused = false;
@@ -1015,7 +1019,7 @@ export class AudioEngine {
     // A decoded Classic source can play independently, but keep gestures for FM/SFX retries.
     const ready = !!this.node || (!!this.streamBuffer && this.streamTrackId === this.desiredTrack &&
       isClassicTrackId(this.streamTrackId) && (!!this.stream || this.streamPaused));
-    if (this.node) this.detachGestures?.();
+    if (this.node || this.workletFailures >= MAX_WORKLET_FAILURES) this.detachGestures?.();
     if (ready === this.unlocked) return;
     this.unlocked = ready;
     for (const l of this.unlockListeners) l(ready);

@@ -38,6 +38,7 @@ import {
 } from '@app/hudStore';
 import {
   emptyRenderDiagnostics,
+  isDebugWriteAllowed,
   mountDebugBridge,
   type DebugHost,
   type DebugRenderDiagnostics,
@@ -753,6 +754,8 @@ export class GameController implements GameActions {
   private screen: HudSnapshot['screen'] = 'title';
   private paused = false;
   private webglContextLost = false;
+  private contextRestoreDeadline: ReturnType<typeof setTimeout> | undefined;
+  private onlineContextHold = false;
   private lostLeaseRunId: string | null = null;
   private showF3Overlay = false;
   private audioUnlocked = false;
@@ -959,6 +962,27 @@ export class GameController implements GameActions {
     return this.pendingSettingsWrites > 0 ? { ...incoming, settings: this.profile.settings } : incoming;
   }
 
+  private recoverLeaseConflict(runId: string): void {
+    if (this.screen === 'combat' && this.runId === runId) this.lostLeaseRunId = runId;
+    void this.refreshResumableCheckpoint().then(() => this.pushSnapshot());
+  }
+
+  private debriefRecords(profile: ProfileSaveV4, settlement: RunSettlementV4, badgesBefore: number) {
+    const badgesAfter = getAllThreatClearBadges(profile).totalCleared;
+    const rankIdx = profile.highScores.findIndex(
+      (e) => e.score === settlement.score && e.weaponId === settlement.weapons[0] && e.sector === settlement.sectorReached,
+    );
+    const lastClear = settlement.sectorClears.at(-1);
+    return {
+      highScoreRank: settlement.rewardsEnabled && rankIdx >= 0 && settlement.score > 0 ? rankIdx + 1 : null,
+      highScores: profile.highScores.slice(0, 5),
+      bestSectorTicks: lastClear ? (profile.bestSectorTicks[lastClear.sectorId] ?? null) : null,
+      bestCampaignTicks: profile.bestCampaignTicks,
+      threatBadgesLit: badgesAfter,
+      newThreatBadge: badgesAfter > badgesBefore,
+    };
+  }
+
   private async retryPendingFailedSettlements(): Promise<void> {
     const storage = this.storage;
     if (storage === null || this.pendingFailedSettlements.size === 0) return;
@@ -970,7 +994,13 @@ export class GameController implements GameActions {
           this.profile = this.mergeIncomingProfile(next);
           this.pendingFailedSettlements.delete(failedRunId);
           if (this.checkpoint?.runId === failedRunId) this.checkpoint = null;
-          if (this.runId === failedRunId && this.debrief) this.debrief = { ...this.debrief, rewardsBanked: true };
+          if (this.runId === failedRunId && this.debrief) {
+            this.debrief = {
+              ...this.debrief,
+              ...this.debriefRecords(next, req, getAllThreatClearBadges(req.profile).totalCleared),
+              rewardsBanked: true,
+            };
+          }
           return next;
         });
         if (this.unresolvedStorageErrors.size === 0) this.storageWarning = null;
@@ -979,7 +1009,7 @@ export class GameController implements GameActions {
         // Disk failures remain retryable. A superseded run can only continue from a fresh resume.
         if (err instanceof RunLeaseConflictError) {
           this.pendingFailedSettlements.delete(failedRunId);
-          this.lostLeaseRunId = failedRunId;
+          this.recoverLeaseConflict(failedRunId);
           this.storageWarning = err.message;
           this.pushSnapshot();
         }
@@ -1184,6 +1214,7 @@ export class GameController implements GameActions {
     this.rendererInitPending = false;
     this.preparedSectorId = null;
     (previous as ContextLossAwareRenderer | null)?.setContextLossListener?.(null);
+    clearTimeout(this.contextRestoreDeadline);
     this.webglContextLost = false;
     previous?.dispose();
   }
@@ -1221,6 +1252,10 @@ export class GameController implements GameActions {
     const onPrepared = this.pendingSectorRetry?.onPrepared;
     this.preparedSectorId = sectorId;
     this.preparingSector = false;
+    if (this.onlineContextHold && !this.webglContextLost) {
+      this.onlineContextHold = false;
+      this.online?.hold(false);
+    }
     this.sectorLoadErrorBanner = null;
     this.sectorLoadError = null;
     this.pendingSectorRetry = null;
@@ -1308,7 +1343,7 @@ export class GameController implements GameActions {
     const params = new URLSearchParams(window.location.search);
     this.latencyProbeEnabled = params.get('latencyProbe') === '1';
     this.latencyMarkerEnabled = params.get('latencyMarker') === '1';
-    const weaponLevel = Number(params.get('weaponLevel'));
+    const weaponLevel = isDebugWriteAllowed(window.location) ? Number(params.get('weaponLevel')) : 1;
     this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= MAX_WEAPON_LEVEL ? (weaponLevel as WeaponLevel) : 1;
 
     const blockedWarning = 'Database upgrade waiting on another open tab. Close other tabs to continue.';
@@ -1467,7 +1502,19 @@ export class GameController implements GameActions {
       const onContextChange = (lost: boolean): void => {
         if (generation !== this.rendererGeneration || lost === this.webglContextLost) return;
         this.webglContextLost = lost;
-        if (lost && !this.online && this.screen === 'combat' && this.world?.phase === 'Playing') this.setPaused(true);
+        clearTimeout(this.contextRestoreDeadline);
+        if (lost) {
+          this.contextRestoreDeadline = setTimeout(() => {
+            if (generation !== this.rendererGeneration || !this.webglContextLost || this.screen !== 'combat') return;
+            // Remount through normal init and sector prewarm. Keep the peer held until ready.
+            this.mountCanvas(this.canvasHost);
+          }, 5_000);
+        }
+        if (this.online) {
+          this.onlineContextHold = lost;
+          this.online.hold(lost);
+        } else if (lost && this.screen === 'combat' && this.world?.phase === 'Playing') this.setPaused(true);
+        this.pushSnapshot();
         this.syncLoopRunState();
         this.syncInputCapture();
         if (!lost) this.loop.invalidateRender();
@@ -2193,12 +2240,7 @@ export class GameController implements GameActions {
     const maxMedalChainBps = Math.max(this.maxMedalChainBps, world.economy.medalChainBps);
     const badgesBefore = getAllThreatClearBadges(this.profile).totalCleared;
     const sectorClearTicks = [...this.sectorClears];
-    const lastClear = sectorClearTicks[sectorClearTicks.length - 1] ?? null;
     const buildDebrief = (profile: ProfileSaveV4, rewardsBanked = rewardsEnabled): DebriefSummarySnapshot => {
-      const badgesAfter = getAllThreatClearBadges(profile).totalCleared;
-      const rankIdx = profile.highScores.findIndex(
-        (e) => e.score === settlement.score && e.weaponId === weapons[0] && e.sector === settlement.sectorReached,
-      );
       return {
         outcome,
         mode: world.mode,
@@ -2227,14 +2269,9 @@ export class GameController implements GameActions {
         bossesCleared: [...world.economy.bankedRewards.clearedBossIds],
         weapons,
         builds,
-        highScoreRank: rewardsEnabled && rankIdx >= 0 && settlement.score > 0 ? rankIdx + 1 : null,
-        highScores: profile.highScores.slice(0, 5),
         sectorClearTicks,
-        bestSectorTicks: lastClear !== null ? (profile.bestSectorTicks[lastClear.sectorId] ?? null) : null,
         campaignTicks,
-        bestCampaignTicks: profile.bestCampaignTicks,
-        threatBadgesLit: badgesAfter,
-        newThreatBadge: badgesAfter > badgesBefore,
+        ...this.debriefRecords(profile, settlement, badgesBefore),
         rewardsBanked,
       };
     };
@@ -2273,7 +2310,7 @@ export class GameController implements GameActions {
               this.profile = this.mergeIncomingProfile(next);
               this.pendingFailedSettlements.delete(runId);
             } catch (err) {
-              if (err instanceof RunLeaseConflictError) this.lostLeaseRunId = runId;
+              if (err instanceof RunLeaseConflictError) this.recoverLeaseConflict(runId);
               else this.pendingFailedSettlements.set(runId, settlementReq);
               throw err;
             }
@@ -2359,6 +2396,9 @@ export class GameController implements GameActions {
   }
 
   private leaveCombat(): void {
+    clearTimeout(this.contextRestoreDeadline);
+    this.onlineContextHold = false;
+    this.lostLeaseRunId = null;
     this.transitionSeq++;
     this.coreMusicPending = false;
     this.preparingSector = false;
@@ -2693,12 +2733,13 @@ export class GameController implements GameActions {
   }
 
   setPaused(paused: boolean): void {
+    if (!paused && (this.webglContextLost || this.onlineContextHold)) return;
     if (this.online) {
       this.online.hold(paused);
       return;
     }
     if (this.screen !== 'combat' || this.world === null || this.world.phase !== 'Playing') return;
-    if (!paused && (this.webglContextLost || this.lostLeaseRunId === this.runId)) return;
+    if (!paused && this.lostLeaseRunId === this.runId) return;
     if (!paused && this.world.mode === 'coop' && !this.coopInputStatus.valid) {
       this.audio.playUi('ui_error');
       this.pushSnapshot();
@@ -2752,7 +2793,7 @@ export class GameController implements GameActions {
   abortToFlightDeck(): void {
     this.closeRoom();
     const currentRunId = this.runId;
-    if (this.checkpoint !== null && (this.checkpoint.ownerRunId || this.checkpoint.runId) === currentRunId) {
+    if (this.lostLeaseRunId !== currentRunId && this.checkpoint !== null && (this.checkpoint.ownerRunId || this.checkpoint.runId) === currentRunId) {
       this.checkpoint = null;
     }
     if (this.world !== null && (this.world.phase === 'Playing' || this.world.phase === 'RefitOffer')) {
@@ -3281,6 +3322,9 @@ export class GameController implements GameActions {
       trophyGuardUses: p.trophyGuardUses,
       focusCoastTicks: p.focusCoastTicks,
       iFrames: p.iFrames,
+      breakawayTicks: (stats.systemFlags & SYS_FLAG.BREAKAWAY_MOUNTS) !== 0 && p.lastShatterTick >= 0
+        ? Math.max(0, SYSTEM_MODULE_PARAMS.breakawayDurationTicks - (world.tick - p.lastShatterTick))
+        : 0,
       stats: {
         grazes: p.stats.grazes,
         kills: p.stats.kills,
@@ -3438,6 +3482,7 @@ export class GameController implements GameActions {
       phase,
       worldPhase: phase,
       paused: this.paused,
+      webglContextLost: this.webglContextLost,
       mode: world?.mode ?? (profile.coopModeEnabled ? 'coop' : 'solo'),
       campaignMode: world?.rules.campaignMode ?? this.campaignMode,
       runKind: world?.rules.runKind ?? 'campaign',
