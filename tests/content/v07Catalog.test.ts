@@ -5,9 +5,9 @@
  *   - 5 weapon-bound aircraft (exact §2.1 integers) + render hulls (size, span, `b0` mirror symmetry,
  *     pairwise aligned silhouette IoU ≤ 0.66, raw AABB IoU ≤ 0.70, muzzle/socket parity),
  *   - 45 Overhauls (bits 0..8, 12 reachable 5-pick end builds per plane = 60),
- *   - 19 System Modules (0 weapon DPS, compile-time safety literals, chassis eligibility),
+ *   - 23 System Modules (0 weapon DPS, compile-time safety literals, chassis eligibility),
  *   - Refit schedules / par builds, 15 Doctrine Kits, `v07SimTypes` code tables,
- *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 5 planes × all 2^19 module masks.
+ *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 5 planes × all 2^23 module masks.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -647,7 +647,7 @@ const MODULE_ID_PREFIX: Readonly<Record<string, string>> = {
 };
 
 describe('Refit v2 Catalog — §5 System Modules', () => {
-  it('defines 19 single-rank modules with ordinals 0..18 in 5 categories (Sabot Core appended last)', () => {
+  it('defines 23 single-rank modules with ordinals 0..22 in 5 categories', () => {
     expect(SYSTEM_MODULE_ORDER).toEqual([
       'sys_active_afterburner',
       'sys_active_echo',
@@ -668,6 +668,10 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
       'sys_tac_gold_rush',
       'sys_hull_vector_thrusters',
       'sys_tac_sabot_core',
+      'sys_focus_dive_planes',
+      'sys_focus_flywheel',
+      'sys_hull_breakaway',
+      'sys_warhead_reserve_pump',
     ]);
     expect(Object.keys(SYSTEM_MODULES).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
     SYSTEM_MODULE_ORDER.forEach((id, ord) => {
@@ -682,11 +686,11 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     });
     const counts: Record<string, number> = {};
     for (const id of SYSTEM_MODULE_ORDER) counts[SYSTEM_MODULES[id].category] = (counts[SYSTEM_MODULES[id].category] ?? 0) + 1;
-    expect(counts).toEqual({ active: 4, focus: 3, hull: 5, warhead: 3, tactical: 4 });
+    expect(counts).toEqual({ active: 4, focus: 5, hull: 6, warhead: 4, tactical: 4 });
     expect(SYSTEM_MODULE_CATEGORIES).toEqual(['active', 'focus', 'hull', 'warhead', 'tactical']);
     expect(MAX_SYSTEM_MODULES).toBe(6);
     expect(MAX_ACTIVE_MODULES).toBe(1);
-    expect(moduleMaskOf(SYSTEM_MODULE_ORDER)).toBe((1 << 19) - 1);
+    expect(moduleMaskOf(SYSTEM_MODULE_ORDER)).toBe((1 << 23) - 1);
   });
 
   it('every module carries the compile-time safety literals (0 weapon DPS) and integer effects', () => {
@@ -713,6 +717,12 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(m.sys_hull_vector_thrusters.ordinal).toBe(17);
     expect(m.sys_tac_sabot_core).toMatchObject({ ordinal: 18, name: 'Sabot Core', eligibility: 'any', flags: SYS_FLAG.SABOT_CORE });
     expect(SYS_FLAG.SABOT_CORE).toBe(1 << 16);
+    expect(m.sys_focus_dive_planes).toMatchObject({ eligibility: 'any', flags: SYS_FLAG.DIVE_PLANES });
+    expect(m.sys_focus_flywheel).toMatchObject({ eligibility: 'any', flags: SYS_FLAG.FLYWHEEL });
+    expect(m.sys_hull_breakaway).toMatchObject({ eligibility: 'any', flags: SYS_FLAG.BREAKAWAY_MOUNTS });
+    expect(m.sys_warhead_reserve_pump).toMatchObject({ eligibility: 'requires_bomb_bay', flags: SYS_FLAG.RESERVE_PUMP });
+    expect([SYS_FLAG.DIVE_PLANES, SYS_FLAG.FLYWHEEL, SYS_FLAG.BREAKAWAY_MOUNTS, SYS_FLAG.RESERVE_PUMP])
+      .toEqual([1 << 17, 1 << 18, 1 << 19, 1 << 20]);
     expect([m.sys_hull_reactive_armor.shatterLockoutDeltaTicks, m.sys_hull_reactive_armor.flags]).toEqual([-60, SYS_FLAG.REACTIVE_ARMOR]);
     expect([m.sys_focus_tractor.tractorRadiusFx, m.sys_focus_tractor.flags]).toEqual([24_576, SYS_FLAG.TRACTOR_FOCUS]);
     expect(m.sys_tac_point_defense.flags).toBe(SYS_FLAG.POINT_DEFENSE_DRONE);
@@ -725,15 +735,19 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(prm.demolitionHardpointMult).toBe(3);
     expect([prm.pointDefenseCooldownTicks, prm.pointDefenseRangeFx]).toEqual([24, 24_576]);
     expect([prm.goldRushChainMaxBps, prm.goldRushTopSteps]).toEqual([40_000, 2]);
+    expect(prm.divePlanesSpeedBps).toBe(8_750);
+    expect([prm.flywheelQualifyTicks, prm.flywheelCoastTicks]).toEqual([48, 10]);
+    expect([prm.breakawayDurationTicks, prm.breakawaySpeedPerEmptyFx]).toEqual([90, 96]);
+    expect([prm.reservePumpEmptyBps, prm.reservePumpLoadedBps]).toEqual([5_000, 1_250]);
     // The sim twins mirror the content tables exactly.
     expect(SIM_SYS_FLAG).toEqual(SYS_FLAG);
     expect(SIM_SYSTEM_MODULE_PARAMS).toEqual(SYSTEM_MODULE_PARAMS);
   });
 
-  it('SYS_FLAG holds 17 distinct single bits, each owned by exactly one module (Heavy Plating and Vector Thrusters are stat-only)', () => {
+  it('SYS_FLAG holds 21 distinct single bits, each owned by exactly one module (Heavy Plating and Vector Thrusters are stat-only)', () => {
     const bits = Object.values(SYS_FLAG);
-    expect(bits).toHaveLength(17);
-    expect(new Set(bits).size).toBe(17);
+    expect(bits).toHaveLength(21);
+    expect(new Set(bits).size).toBe(21);
     for (const b of bits) {
       expect(b & (b - 1)).toBe(0);
       expect(SYSTEM_MODULE_ORDER.filter((id) => (SYSTEM_MODULES[id].flags & b) !== 0)).toHaveLength(1);
@@ -741,20 +755,20 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(SYSTEM_MODULE_ORDER.filter((id) => SYSTEM_MODULES[id].flags === 0)).toEqual(['sys_hull_heavy_plating', 'sys_hull_vector_thrusters']);
   });
 
-  it('chassis eligibility: Wasp hides the 3 Warheads (pool 16), Bulwark hides Heavy Plating (pool 18), others see all 19', () => {
+  it('chassis eligibility: Wasp hides the 4 Warheads (pool 19), Bulwark hides Heavy Plating (pool 22), others see all 23', () => {
     const hidden = (w: WeaponId): SystemModuleId[] => SYSTEM_MODULE_ORDER.filter((id) => !isModuleEligibleForPlane(id, w));
-    expect(hidden('wpn_seeker')).toEqual(['sys_warhead_carpet_run', 'sys_warhead_split_charges', 'sys_warhead_demolition']);
+    expect(hidden('wpn_seeker')).toEqual(['sys_warhead_carpet_run', 'sys_warhead_split_charges', 'sys_warhead_demolition', 'sys_warhead_reserve_pump']);
     expect(hidden('wpn_flame')).toEqual(['sys_hull_heavy_plating']);
     expect(hidden('wpn_beam')).toEqual([]);
     expect(hidden('wpn_spread')).toEqual([]);
     expect(hidden('wpn_flamer')).toEqual([]);
     const pool = (w: WeaponId): number => SYSTEM_MODULE_ORDER.length - hidden(w).length;
     expect(ALL_WEAPONS.map((w) => [w, pool(w)])).toEqual([
-      ['wpn_seeker', 16],
-      ['wpn_beam', 19],
-      ['wpn_spread', 19],
-      ['wpn_flamer', 19],
-      ['wpn_flame', 18],
+      ['wpn_seeker', 19],
+      ['wpn_beam', 23],
+      ['wpn_spread', 23],
+      ['wpn_flamer', 23],
+      ['wpn_flame', 22],
     ]);
   });
 
@@ -1011,33 +1025,31 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     expect(out.systemFlags).toBe(0);
   });
 
-  it('enforces every cap across all 5 planes × all 2^19 module masks (even move, exact 50% focus)', () => {
+  it.each(ALL_WEAPONS)('%s enforces every cap across all 2^23 module masks (even move, exact 50% focus)', (id) => {
     const out = freshBlock();
-    for (const id of ALL_WEAPONS) {
-      const plane = WEAPON_PLANES[id];
-      for (let mask = 0; mask < 1 << 19; mask++) {
-        derive(out, id, mask);
-        if (
-          out.hitboxRadiusFx !== plane.hitboxRadiusFx ||
-          (out.moveSpeedFx & 1) !== 0 ||
-          out.moveSpeedFx > MAX_MOVE_SPEED_FX ||
-          out.focusSpeedFx * 2 !== out.moveSpeedFx ||
-          out.grazeRadiusFx !== plane.grazeRadiusFx ||
-          out.maxShieldCharges > MAX_SHIELD_CHARGES_V4 ||
-          out.maxShieldCharges < plane.maxShieldCharges ||
-          out.maxBombs !== plane.maxBombs ||
-          out.capacitorRateBonusBps !== plane.capacitorRateBonusBps ||
-          out.grazeCapBonusBps !== 0 ||
-          out.killCapBonusBps !== 0 ||
-          out.emergencyCapBonusBps !== 0 ||
-          out.bombFragRateBonusBps !== 0 ||
-          out.shatterLockoutTicks < MIN_SHATTER_LOCKOUT_TICKS ||
-          out.minRechargeTicks !== MIN_CHARGE_RECHARGE_TICKS_V4 ||
-          out.tractorRadiusFx > MAX_TRACTOR_RADIUS_FX ||
-          out.pickupCollectRadiusFx !== PLAYER_PICKUP_R_FX
-        ) {
-          throw new Error(`${id} mask=${mask.toString(2)} violates caps: ${JSON.stringify(out)}`);
-        }
+    const plane = WEAPON_PLANES[id];
+    for (let mask = 0; mask < 1 << SYSTEM_MODULE_ORDER.length; mask++) {
+      derive(out, id, mask);
+      if (
+        out.hitboxRadiusFx !== plane.hitboxRadiusFx ||
+        (out.moveSpeedFx & 1) !== 0 ||
+        out.moveSpeedFx > MAX_MOVE_SPEED_FX ||
+        out.focusSpeedFx * 2 !== out.moveSpeedFx ||
+        out.grazeRadiusFx !== plane.grazeRadiusFx ||
+        out.maxShieldCharges > MAX_SHIELD_CHARGES_V4 ||
+        out.maxShieldCharges < plane.maxShieldCharges ||
+        out.maxBombs !== plane.maxBombs ||
+        out.capacitorRateBonusBps !== plane.capacitorRateBonusBps ||
+        out.grazeCapBonusBps !== 0 ||
+        out.killCapBonusBps !== 0 ||
+        out.emergencyCapBonusBps !== 0 ||
+        out.bombFragRateBonusBps !== 0 ||
+        out.shatterLockoutTicks < MIN_SHATTER_LOCKOUT_TICKS ||
+        out.minRechargeTicks !== MIN_CHARGE_RECHARGE_TICKS_V4 ||
+        out.tractorRadiusFx > MAX_TRACTOR_RADIUS_FX ||
+        out.pickupCollectRadiusFx !== PLAYER_PICKUP_R_FX
+      ) {
+        throw new Error(`${id} mask=${mask.toString(2)} violates caps: ${JSON.stringify(out)}`);
       }
     }
   });

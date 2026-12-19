@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Wave B verification: 45 bespoke Overhaul icons, 19 System Module icons, 4 Debrief Award Stamps
+// Wave B verification: 45 bespoke Overhaul icons, 23 System Module icons, 4 Debrief Award Stamps
 // (manifests, SHA-256 parity, binary alpha, 0 forbidden magenta, and React DOM wiring).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -219,24 +219,32 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
     expect(artIds.size).toBe(45);
   });
 
-  it('maps the 19 Refit v2 Modules onto 19 distinct 28x28 + 16x16 icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
+  it('maps the 23 Refit v2 Modules onto 23 distinct 28x28 + 16x16 icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
     const manifest = JSON.parse(readFileSync(resolve(ROOT, 'assets/ui/refit/modules.manifest.json'), 'utf8')) as {
       modules: Array<{ id: string; output: string; width: number; height: number; outputSha256: string; miniOutput: string; miniWidth: number; miniHeight: number; miniSha256: string }>;
     };
-    expect(manifest.modules.length).toBe(19);
-    expect(SYSTEM_MODULE_ORDER).toHaveLength(19);
+    expect(manifest.modules.length).toBe(23);
+    expect(SYSTEM_MODULE_ORDER).toHaveLength(23);
     expect(Object.keys(REFIT_MODULE_ICON_LEGACY_ID).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
-    expect(new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID)).size).toBe(19);
-    expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(19);
-    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(19);
+    expect(new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID)).size).toBe(23);
+    expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(23);
+    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(23);
     expect([...new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID))].sort()).toEqual(manifest.modules.map((x) => x.id).sort());
     // balance-v5: Vector Thrusters keeps its own v0.7 art on both the card and the SWAP drawer mini.
     expect(REFIT_MODULE_ICON_LEGACY_ID.sys_hull_vector_thrusters).toBe('sys_thruster_overdrive');
     expect(REFIT_MODULE_ICONS.sys_hull_vector_thrusters).toContain('mod_sys_thruster_overdrive.png');
     expect(REFIT_MODULE_MINI_ICONS.sys_hull_vector_thrusters).toContain('mod_mini_sys_thruster_overdrive.png');
 
-    expect(REFIT_MODULE_ICON_LEGACY_ID.sys_tac_sabot_core).toBe('sys_tac_sabot_core');
-    expect(manifest.modules[18]).toMatchObject({ id: 'sys_tac_sabot_core', ordinal: 18, bezelTheme: 'utility' });
+    for (const [ordinal, id, bezelTheme] of [
+      [18, 'sys_tac_sabot_core', 'utility'],
+      [19, 'sys_focus_dive_planes', 'thrusters'],
+      [20, 'sys_focus_flywheel', 'utility'],
+      [21, 'sys_hull_breakaway', 'aegis'],
+      [22, 'sys_warhead_reserve_pump', 'ordnance'],
+    ] as const) {
+      expect(REFIT_MODULE_ICON_LEGACY_ID[id]).toBe(id);
+      expect(manifest.modules[ordinal]).toMatchObject({ id, ordinal, bezelTheme });
+    }
 
     for (const id of SYSTEM_MODULE_ORDER) {
       const legacy = REFIT_MODULE_ICON_LEGACY_ID[id];
