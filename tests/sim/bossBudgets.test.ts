@@ -5,7 +5,7 @@
  * `spawnBoss` as `scaleBps(bossDef.bombDamageCapSub, stage × Arcade-Pure)` from the boss's canonical home
  * stage (`SectorDef.bossHpMultBps`, composed with `ARCADE_PURE_BOSS_HP_BPS`) and NEVER by Threat Rank or
  * 2P co-op scaling (unlike core HP). Every detonation consumes it hardpoints-first through the combat
- * bomb path (`detonateSmartBomb`), with the 240 t anti-cheese window in between. All 6 Core + 9 Classic
+ * bomb path (`detonateSmartBomb`), with the 240 t anti-cheese window in between. All 10 Core + 9 Classic
  * bosses are covered.
  *
  * (The v0.6 cluster delivered-DPS sweep that lived here relied on Evolutions / Mastery / Retrofits,
@@ -35,10 +35,14 @@ import { createV07WorldInit } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
-/* Boss / home-stage inventory (6 Core + 9 Classic)                    */
+/* Boss / home-stage inventory (10 Core + 9 Classic)                    */
 /* ------------------------------------------------------------------ */
 
-const CORE_BOSS_IDS: readonly BossId[] = ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s6_otakebi'];
+const CORE_BOSS_IDS = CONTENT_REGISTRY.sectorOrder.map((id) => {
+  const bossId = CONTENT_REGISTRY.sectors[id].bossId;
+  if (bossId === null) throw new Error(`missing Core boss for ${id}`);
+  return bossId;
+});
 
 /** Classic Stage 1 has no end boss; Stages 2–10 each own one. */
 const CLASSIC_BOSS_IDS: readonly BossId[] = CLASSIC_SECTOR_ORDER.flatMap((id) => {
@@ -130,11 +134,11 @@ function detonate(world: WorldState, registry: ContentRegistry = CONTENT_REGISTR
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 boss bomb budget — inventory', () => {
-  it('covers exactly the 6 Core and 9 Classic bosses (Classic Stage 1 has no end boss)', () => {
-    expect(CORE_BOSS_IDS).toHaveLength(6);
+  it('covers exactly the 10 Core and 9 Classic bosses (Classic Stage 1 has no end boss)', () => {
+    expect(CORE_BOSS_IDS).toHaveLength(10);
     expect(CLASSIC_BOSS_IDS).toHaveLength(9);
-    expect(ALL_BOSS_IDS).toHaveLength(15);
-    expect(new Set(ALL_BOSS_IDS).size).toBe(15);
+    expect(ALL_BOSS_IDS).toHaveLength(19);
+    expect(new Set(ALL_BOSS_IDS).size).toBe(19);
     expect(CLASSIC_SECTORS.classic_s1?.bossId).toBeNull();
     for (const bossId of CORE_BOSS_IDS) expect(BOSSES[bossId].id).toBe(bossId);
     for (const bossId of CLASSIC_BOSS_IDS) expect(CLASSIC_BOSSES[bossId as keyof typeof CLASSIC_BOSSES].id).toBe(bossId);
@@ -164,7 +168,7 @@ describe('v0.7 boss bomb budget — inventory', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
-  it('spawnBoss sets bombDamageCapSub = scaleBps(def.bombDamageCapSub, home-stage bossHpMultBps) for all 15 bosses', () => {
+  it('spawnBoss sets bombDamageCapSub = scaleBps(def.bombDamageCapSub, home-stage bossHpMultBps) for all 19 bosses', () => {
     for (const bossId of ALL_BOSS_IDS) {
       const def = CONTENT_REGISTRY.bosses[bossId];
       const world = bossWorld(bossId);
@@ -213,7 +217,7 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     }
   });
 
-  it('Threat Rank 5 scales core HP but never the bomb cap (all 15 bosses)', () => {
+  it('Threat Rank 5 scales core HP but never the bomb cap (all 19 bosses)', () => {
     const threat5 = THREAT_RANKS[5]!.bossHpBps;
     expect(threat5).toBeGreaterThan(10_000);
     for (const bossId of ALL_BOSS_IDS) {
@@ -225,7 +229,7 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     }
   });
 
-  it('2P co-op scales core HP 1.8x but never the bomb cap (all 15 bosses)', () => {
+  it('2P co-op scales core HP 1.8x but never the bomb cap (all 19 bosses)', () => {
     expect(COOP_BOSS_HP_SCALE_BPS).toBe(18_000);
     for (const bossId of ALL_BOSS_IDS) {
       const solo = bossWorld(bossId);
@@ -257,7 +261,7 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 boss bomb budget — enforced at the combat bomb cap', () => {
-  it('one Smart Bomb deals exactly bombDamageCapSub to boss parts on every one of the 15 bosses', () => {
+  it('one Smart Bomb deals exactly bombDamageCapSub to boss parts on every one of the 19 bosses', () => {
     for (const bossId of ALL_BOSS_IDS) {
       const world = bossWorld(bossId);
       const cap = world.boss.bombDamageCapSub;
@@ -272,7 +276,7 @@ describe('v0.7 boss bomb budget — enforced at the combat bomb cap', () => {
 
   it('the 240 t anti-cheese window zeroes later bombs on the boss (bullet wipe kept), then the budget refills to the cap', () => {
     expect(BOSS_BOMB_DAMAGE_COOLDOWN_TICKS).toBe(240);
-    for (const bossId of ['boss_s1_colossus', 'boss_s6_otakebi', 'boss_c5_hover_tank', 'boss_c10_mega_fortress'] as const) {
+    for (const bossId of ALL_BOSS_IDS) {
       const world = bossWorld(bossId);
       const cap = world.boss.bombDamageCapSub;
       snapshotBossArmorAtTickStart(world);

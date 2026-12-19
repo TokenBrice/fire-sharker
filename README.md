@@ -14,6 +14,14 @@ The floating stick stays active until you return to center or lift your finger. 
 
 Focus also changes your shot with some weapon upgrades. With Cyan Shrike’s Choke, release Focus for long-range fire. During boss fights, brass corners mark the parts guarding a core you just hit. Parts marked **OPT** count toward Full Dismantle even after the core opens.
 
+## Campaigns
+
+Choose from five planes and 20 playable stages. **Core** spans 10 sectors in five Acts, each sector with its own boss. Refit after S1–S8, with two Overhaul picks at S5. S9 leads straight to the finale. Destroy every hardpoint before defeating a Core boss to earn one of six Trophy Boons.
+
+**Classic** opens with a mini-boss stage and has nine end bosses from C2 through C10. Refit after each of the first nine stages. Both campaigns offer 23 System Modules with room for six per pilot. Arcade Pure skips refits.
+
+Beat the Core finale to unlock Threat Ranks 1–5. Each plane earns its own badges, starting at Threat 0. See the [design guide](CORE_DESIGN.md) for plane stats and boss rewards.
+
 ## Run locally
 
 With Node.js 26 and pnpm 10 installed, run `pnpm install --frozen-lockfile` and `pnpm dev`. Use `pnpm build` to produce the static site in `dist/`.
@@ -30,7 +38,7 @@ The static client stays on GitHub Pages. Clients on GitHub Pages show the room s
 
 #### Cloudflare Workers + Durable Objects (recommended, Free plan)
 
-`server/cloudflare/` wraps the shared room protocol in a SQLite-backed Durable Object compatible with the Cloudflare Workers Free plan (zero cold starts, ~4.5+ hours/day of 2P combat on the free tier):
+`server/cloudflare/` wraps the shared room protocol in a SQLite-backed Durable Object compatible with the Cloudflare Workers Free plan:
 
 1. Authenticate and deploy the Worker:
    ```bash

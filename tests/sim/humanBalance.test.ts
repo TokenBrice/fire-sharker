@@ -195,17 +195,9 @@ const CLASSIC_GATES = {
    */
   // plane-parity W0–W3: Shrike restored 45 -> 48/48 (12/12 first-12), so floor returns 7 -> 9 (12 - 3).
   averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 9, wpn_seeker: 9, wpn_flame: 9 } as Record<string, number>,
-  /**
-   * 5-plane `average` mean. The intended cap is 0.95 (inclusive; the r1 review put it back from c1's 0.98), but the
-   * f1 tree measures 59/60 (98.3%), so the cap sits at the measured value with no margin (rounded up only past float error).
-   * TODO(v0.9 flag "Classic average 5-plane clear is ~95-98%", c1 §11.2 / r1 §3.3 / f1 §7): Classic `average` clears
-   * almost every run for the corrected bot. Lower this cap back to 0.95 once Classic difficulty is retuned or real-player
-   * data shows the bot over-performs.
-   */
-  // 0.984 = 59/60 (f1); post-pixelLab W3–W5 (2026-12-18, D-085/P1–P7; Classic schedule untouched, shared card & Wasp targeting changes apply):
-  // 48-seed 235/240 (FS 48 / Lancer 48 / Shrike 45 / Wasp 46 / Torch 48), first 12 seeds 60/60 (100.0%).
-  // plane-parity W0–W3 (2026-12-19): 48-seed 238/240 (FS 48 / Lancer 47 / Shrike 48 / Wasp 47 / Torch 48), 0 TO, first 12 seeds 60/60 (100.0%).
-  averageMeanBand: { min: 0.75, max: 1.0 },
+  // 2026-12-19, Threat 0, ordinary fire, seeds 101 × 1..12: all five planes cleared 12/12.
+  // Allow three lost runs across the fleet (5 pp), even if each plane still passes its own floor.
+  averageFleetFloor: 57,
   /** Max − min plane clear rate (`average`, 12 seeds), c1 corrected bot 8 pp (+2 seeds). */
   averageSpreadMax: 0.25,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
@@ -231,16 +223,16 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       expect(clearCount(runs)).toBeGreaterThanOrEqual(CLASSIC_GATES.fireShark48Floor);
     });
 
-    it('average per-plane 12-seed clear floors, 5-plane mean in [75%, 100%], parity spread <= 25 pp', { timeout: 1_800_000 }, () => {
+    it('average per-plane 12-seed clear floors, at least 57/60 fleet clears, parity spread <= 25 pp', { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
+      let totalClears = 0;
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId).slice(0, 12));
         expect(clears, weaponId).toBeGreaterThanOrEqual(CLASSIC_GATES.averageFloor[weaponId]!);
+        totalClears += clears;
         rates.push(clears / 12);
       }
-      const mean = rates.reduce((a, r) => a + r, 0) / rates.length;
-      expect(mean).toBeGreaterThanOrEqual(CLASSIC_GATES.averageMeanBand.min);
-      expect(mean).toBeLessThanOrEqual(CLASSIC_GATES.averageMeanBand.max);
+      expect(totalClears).toBeGreaterThanOrEqual(CLASSIC_GATES.averageFleetFloor);
       expect(Math.max(...rates) - Math.min(...rates)).toBeLessThanOrEqual(CLASSIC_GATES.averageSpreadMax);
     });
 
