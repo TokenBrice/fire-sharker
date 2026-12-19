@@ -88,7 +88,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Wide Wings',
         subtitle: 'Burning trail',
-        summary: 'Speed widens the sweep by up to 20°. Flanks leave a 1.5 s fire trail that burns air and ground.',
+        summary: 'Speed widens the sweep by up to 20°. Your plane leaves a 1.5 s trail that burns air and ground.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',

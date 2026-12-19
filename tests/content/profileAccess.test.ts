@@ -325,7 +325,27 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s10_crimson_soverei
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)', () => {
-  it('S10 clear (or grandfathered legacy S6 clear) with every plane at the 0 floor lights exactly the five Threat 0 badges', () => {
+  it.each([S10, C10])('credits only the recorded plane for a Threat 0 clear of %s', (boss) => {
+    const profile = makeProfile({ clearedBossIds: [boss], clearedCampaignPlanes: ['wpn_beam'], lastP1Weapon: 'wpn_flame' });
+    const grid = getAllThreatClearBadges(profile);
+    expect(grid.totalCleared).toBe(1);
+    expect(grid.cleared.wpn_beam).toEqual([true, false, false, false, false, false]);
+    expect(getAllThreatClearBadges({ ...profile, clearedCampaignPlanes: [] }).totalCleared).toBe(0);
+    expect(getAllThreatClearBadges({ ...profile, clearedBossIds: [] }).totalCleared).toBe(0);
+    expect(getAllThreatClearBadges({ ...profile, maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 2 }) }).totalCleared).toBe(4);
+  });
+
+  it('credits the last P1 plane for legacy all-zero clears, unless a positive rank identifies the clearing plane', () => {
+    const profile = makeProfile({ clearedBossIds: [S6], legacyThreatUnlocked: true, lastP1Weapon: 'wpn_seeker' });
+    const grid = getAllThreatClearBadges(profile);
+    expect(grid.totalCleared).toBe(1);
+    expect(grid.cleared.wpn_seeker[0]).toBe(true);
+    const positive = getAllThreatClearBadges({ ...profile, maxThreatClearedByPlane: threatByPlane({ wpn_beam: 1 }) });
+    expect(positive.totalCleared).toBe(2);
+    expect(positive.cleared.wpn_seeker[0]).toBe(false);
+  });
+
+  it('preserves the five legacy zero badges only for partial profiles without any plane history', () => {
     for (const profile of [
       makeProfile({ clearedBossIds: [S10] }),
       makeProfile({ clearedBossIds: [S6], legacyThreatUnlocked: true }),
@@ -346,12 +366,11 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     const rows = getPlaneThreatBadges(profile);
     expect(rows.wpn_seeker).toEqual([true, true, true, true, false, false]);
     expect(rows.wpn_beam).toEqual([true, true, true, true, true, true]);
-    expect(rows.wpn_spread).toEqual([true, false, false, false, false, false]);
-    expect(rows.wpn_flamer).toEqual([true, false, false, false, false, false]);
-    expect(rows.wpn_flame).toEqual([true, false, false, false, false, false]);
+    expect(rows.wpn_spread).toEqual(SIX_CELLS);
+    expect(rows.wpn_flamer).toEqual(SIX_CELLS);
+    expect(rows.wpn_flame).toEqual(SIX_CELLS);
     const grid = getAllThreatClearBadges(profile);
-    expect(grid.totalCleared).toBe(4 + 6 + 1 + 1 + 1);
-    expect(grid.totalCleared).toBe(13);
+    expect(grid.totalCleared).toBe(4 + 6);
     expect(grid.highestRankByPlane).toEqual(threatByPlane({ wpn_seeker: 3, wpn_beam: 5 }));
   });
 
@@ -365,7 +384,7 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
   it('a Classic full-campaign clear (C10) also puts the grid on record', () => {
     const grid = getAllThreatClearBadges(makeProfile({ clearedBossIds: [C10], maxThreatClearedByPlane: threatByPlane({ wpn_flamer: 2 }) }));
     expect(grid.cleared.wpn_flamer).toEqual([true, true, true, false, false, false]);
-    expect(grid.totalCleared).toBe(3 + 4);
+    expect(grid.totalCleared).toBe(3);
     expect(CAMPAIGN_FINAL_BOSS_ORDER).toEqual([S10, C10]);
   });
 

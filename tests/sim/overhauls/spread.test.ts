@@ -21,6 +21,7 @@ import {
 import { getWeaponTier } from '@content/types';
 import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
 import { ANGLE_UP, fxAtan2, fxFromInt } from '@sim/math/fixed';
+import { pushActiveSlowFields } from '@sim/systems/actives';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { stepWorld } from '@sim/step';
 import {
@@ -605,9 +606,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
   it('Kinetic Fan: climbing volleys fly 60% faster and reach 60% farther; level flight and focus do not', () => {
     const centreOf = (input: number, mask: number): V07ShotSlotView => {
       const world = makeWorld(mask);
-      stepWorld(world, input, 0, QUIET);
-      for (const s of world.pools.playerShots) s.active = false;
-      world.players[0].fireCooldownTicks = 0;
+      // UP and FIRE start together, with no warm-up movement tick.
       stepWorld(world, input, 0, QUIET);
       return ownPellets(world).find((s) => s.shotClass === 1)!;
     };
@@ -944,6 +943,25 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
       if (mask & bit('wu_spread_slipstream_3')) expect(regs[SPREAD_REG.BLADE_RADIUS]).toBeGreaterThan(0);
     },
   );
+
+  it('splits slow fields equally between two Stasis bubbles, two Flak curtains and both pilots’ puffs', () => {
+    const world = makeWorld(fam(2, 3), { coop: true, partnerMask: fam(2, 3) });
+    const ctx = getOverhaulContext(world, TABLES);
+    for (const p of world.players) p.stasisActive = true;
+    pushActiveSlowFields(world);
+    for (const p of world.players) {
+      const regs = p.overhaulRegs;
+      regs[SPREAD_REG.CURTAIN] = (90 << 18) | (150 << 9) | 100;
+      regs[SPREAD_REG.CURTAIN_X1] = 170;
+      for (let i = 0; i < 3; i++) regs[SPREAD_REG.PUFF0 + i] = (90 << 18) | (200 << 9) | (30 + i * 40);
+      SPREAD_BEHAVIOR.stepPilot(ctx, p);
+    }
+    for (const p of world.players) {
+      const fields = world.slowFields.filter(f => f.active && f.ownerPilot === p.pilot);
+      expect(fields).toHaveLength(4);
+      expect(fields.filter(f => f.radiusFx === 30 * PX)).toHaveLength(2);
+    }
+  });
 
   it('co-op caps puff slows at three per pilot and overlapping puffs shred once per pulse', () => {
     const world = makeWorld(fam(2, 3), { coop: true, partnerMask: fam(2, 3) });

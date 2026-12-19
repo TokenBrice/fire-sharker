@@ -111,6 +111,8 @@ export interface ProfileSaveV4 {
   readonly reachedBossIds: readonly BossId[];
   /** Drop-In and Threat Ranks are derived from this list. */
   readonly clearedBossIds: readonly BossId[];
+  /** Planes with full campaign clears, including Threat 0. Absent on older V4 saves. */
+  readonly clearedCampaignPlanes?: readonly WeaponId[];
   readonly maxThreatClearedByPlane: MaxThreatClearedByPlane;
   readonly practiceSnapshots: PracticeSnapshotsByPlane;
   readonly highScores: readonly HighScoreEntryV4[];

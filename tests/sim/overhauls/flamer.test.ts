@@ -912,6 +912,30 @@ describe('NOVA — bombs stoke the flames', () => {
     expect(run(fam(NOVA, 3), true)).toBe(run(0, true));
   });
 
+  it.each([
+    { shutterOpen: false, pierce: 1, front: 0, rear: 0 },
+    { shutterOpen: true, pierce: 0, front: 1_500, rear: 0 },
+    { shutterOpen: true, pierce: 1, front: 1_500, rear: 1_500 },
+  ])('Solar Flare resolves the partner bonus through combat (shutterOpen=$shutterOpen, pierce=$pierce)', ({ shutterOpen, pierce, front, rear }) => {
+    const { world, p } = solarWorld(fam(NOVA, 3));
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    shot.pilot = 1;
+    shot.weaponId = 'wpn_spread';
+    shot.prevX = shot.x = 60 * PX;
+    shot.originY = shot.prevY = 215 * PX;
+    shot.y = 185 * PX;
+    shot.damageSub = 1_000;
+    shot.pierceRemaining = pierce;
+    const first = placeEnemy(world, 60, 210);
+    first.shutterOpen = shutterOpen;
+    const second = placeEnemy(world, 60, 190);
+    const ctx = getLiveOverhaulContext(world, REG);
+    FLAMER_BEHAVIOR.stepPilot(ctx, p);
+    stepPlayerDamageAndKills(world, REG, ctx);
+    expect(first.maxHpSub - first.hpSub).toBe(front);
+    expect(second.maxHpSub - second.hpSub).toBe(rear);
+  });
+
   it('Solar Flare: a partner shot counts as through the sun only once its real per-tick motion entered it (not its origin chord)', () => {
     // Sun at (60, 200), 40 px. Each case hand-moves one partner pellet a tick and lets it touch a stage enemy there.
     const touch = (moves: readonly (readonly [number, number, number, number])[], originPx: readonly [number, number]): number => {
@@ -934,8 +958,9 @@ describe('NOVA — bombs stoke the flames', () => {
         shot.x = fxFromInt(x1);
         shot.y = fxFromInt(y1);
         const e = placeEnemy(world, x1, y1, 'air', 50_000_000, 10);
-        FLAMER_BEHAVIOR.stepPilot(getLiveOverhaulContext(world, REG), p);
-        dealt += e.maxHpSub - e.hpSub;
+        const ctx = getLiveOverhaulContext(world, REG);
+        FLAMER_BEHAVIOR.stepPilot(ctx, p);
+        dealt += FLAMER_BEHAVIOR.partnerHitDamageSub!(ctx, p, shot, e, shot.damageSub) - shot.damageSub;
         e.active = false;
       }
       return dealt;

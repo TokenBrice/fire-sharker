@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { STRINGS_EN } from '@content/strings.en';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { WeaponId } from '@content/types';
 import {
@@ -519,6 +520,14 @@ function reachableEndBuilds(weaponId: WeaponId, picks: number): Set<number> {
   recurse(0, picks);
   return out;
 }
+
+it('describes Mirror Walls boss scaling, the plane trail, Capacitor and Flamer stream counts', () => {
+  const mirror = WEAPON_UPGRADES.wu_beam_refr_3;
+  for (const bps of [mirror.bossFloorDeltaBps, mirror.bossPeakDeltaBps]) expect(mirror.summary).toContain(`+${bps / 100}%`);
+  expect(WEAPON_UPGRADES.wu_flamer_hydra_2.summary).toContain('plane leaves a 1.5 s trail');
+  expect(STRINGS_EN.weapons.wpn_seeker.desc).toContain('Score & Capacitor');
+  expect(STRINGS_EN.weapons.wpn_flamer.desc).toContain('3–6 streams');
+});
 
 describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
   const ids = Object.keys(WEAPON_UPGRADES) as WeaponUpgradeId[];

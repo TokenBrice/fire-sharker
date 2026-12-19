@@ -40,6 +40,7 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import type { PlayerState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
   FAMILY_FLIGHT,
@@ -63,6 +64,7 @@ import {
 } from './behavior';
 import {
   WALL_BANK_MARGIN_FX,
+  availablePilotSlowFields,
   closeRampConditionBps,
   closeRampDamageBps,
   countPilotOrbiters,
@@ -73,6 +75,7 @@ import {
   spawnOrbiter,
   spawnShotAt,
   syncOrStepPilotOrbiters,
+  tierTotalDmgSub,
 } from './shared';
 
 /** Register slots (see the file header). */
@@ -269,13 +272,6 @@ function hasBreachTarget(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tier
   return false;
 }
 
-/** Σ `damageSub × count` of the tier volley (the Breach slug and the normalized side effects). */
-function tierTotalSub(tierDef: WeaponTierDef): number {
-  let total = 0;
-  for (const em of tierDef.emitters) total += em.damageSub * em.count;
-  return total;
-}
-
 /** True for a fan pellet or the Breach slug (the only spread shots that can reach boss parts). */
 function isPrimary(s: V07ShotSlotView): boolean {
   return s.genDepth === 0 && s.shotBehavior === SHOT_BEHAVIOR.STANDARD && !s.isShrapnel && !s.isInterceptor && !s.moduleShot;
@@ -345,7 +341,7 @@ function fireBreachSlug(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierD
     charged ? chargedAngle(ctx, p.x, p.y - centre.muzzleOffsetFx, tierDef, range) : ANGLE_UP,
     centre.speedFx,
     BREACH_SLUG_RADIUS_FX,
-    scaleBps(scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(ctx.tables)), dmgBps),
+    scaleBps(scaleBps(tierTotalDmgSub(tierDef), breachSlugDamageBps(ctx.tables)), dmgBps),
     (prm.pierceBonus ?? 1) + extraPierce,
     maxAge,
     range,
@@ -410,7 +406,7 @@ function stepBlades(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: bo
     const angle = dy === 0 ? ANGLE_UP : fxAtan2(dy, dx);
     const speed = prm.projectileSpeedFx ?? 3_072;
     const range = prm.rangeFx ?? 61_440;
-    const volley = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
+    const volley = tierTotalDmgSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     const crescent = spawnShotAt(ctx, p, p.x, p.y, angle, speed, prm.orbitHitRadiusFx ?? 2_048,
       scaleBps(volley, prm.fragmentBps ?? 8_000), 2, divTrunc(range, speed), range);
     if (crescent !== null) {
@@ -532,7 +528,8 @@ function stepPuffs(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySub:
   const dps = scaleBps(volleySub, prm.nearDamageBps ?? 0);
   const burnTicks = prm.burnTicks ?? 60;
   const shred = ctx.world.tick % (prm.anchorPulseTicks ?? 30) === 0 ? prm.armorPenBps ?? 0 : 0;
-  const slots = ctx.world.players[1].active ? 3 : SPREAD_REG.PUFF_COUNT;
+  // Stasis and the curtain register first. Leave the other pilot their half of the pool.
+  const slots = ctx.world.players[1].active ? minInt(3, availablePilotSlowFields(ctx.world, p.pilot)) : SPREAD_REG.PUFF_COUNT;
   let count = 0;
   const curtain = ownedRank(p.upgradeMask, FAMILY_ROLE) >= 3;
   for (let i = 0; i < SPREAD_REG.PUFF_COUNT; i++) {
@@ -712,7 +709,7 @@ function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mas
 
 /** The Breach slug's whole per-volley damage (`× BPS_ONE`): ×3 of the tier volley. */
 function breachSlugVolleySub(tables: V07WeaponTables, tierDef: WeaponTierDef): number {
-  return scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
+  return scaleBps(tierTotalDmgSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
 }
 
 /** Declared condition swing (`Σ peak − Σ floor`, bps) of the owned ranks of `family`. */
@@ -747,6 +744,14 @@ function buckshotConditionBps(tables: V07WeaponTables, shot: V07ShotSlotView, e:
 /* ------------------------------------------------------------------ */
 /* Handler                                                             */
 /* ------------------------------------------------------------------ */
+
+/** Read actual movement before Phantom Echo substitutes the firing origin. Preserve packed Flak/Breach bits. */
+export function syncSpreadClimb(plane: PlayerState): void {
+  if (ownedRank(plane.upgradeMask, FAMILY_FLIGHT) < 1) return;
+  const regs = plane.overhaulRegs;
+  const climbing = plane.status === 'Alive' && plane.y < plane.prevY;
+  regs[SPREAD_REG.CLIMBING] = (regs[SPREAD_REG.CLIMBING]! & ~1) | (climbing ? 1 : 0);
+}
 
 export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(tables, p, tierDef, volley) {
@@ -798,7 +803,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     if (claimOverpressureShred(ctx.world, p.pilot, enemy.uid)) ctx.shredArmor(enemy, prm.armorPenBps ?? 0);
     if (enemy.layer !== 'air' || enemy.isMiniBoss || enemy.parentEnemyUid >= 0 || enemy.hpSub <= 0) return;
     if (!fxWithinRadius(shot.originX, shot.originY, enemy.x, enemy.y, (prm.closeRangeFx ?? 0) + enemy.radiusFx)) return;
-    const volleySub = tierTotalSub(getWeaponTier(ctx.tables.weapons[shot.weaponId], shot.weaponLevel));
+    const volleySub = tierTotalDmgSub(getWeaponTier(ctx.tables.weapons[shot.weaponId], shot.weaponLevel));
     const shove = divTrunc(OVERPRESSURE_SHOVE_FX * minInt(shot.damageSub, volleySub), maxInt(1, volleySub));
     const dy = fxMul(fxSin(shot.angleAng), shove);
     if (enemy.y + dy < SHOVE_MIN_Y_FX) return;
@@ -831,7 +836,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const speed = planeSpeedBps(ctx, p);
     const lead = scaleBps(BLADE_LEAD_FX, speed);
     const len = maxInt(1, fxHypot(vx, vy));
-    const volley = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
+    const volley = tierTotalDmgSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     const damage = scaleBps(scaleBps(volley, ring.nearDamageBps ?? BPS_ONE), BPS_ONE + speed);
     syncOrStepPilotOrbiters(ctx, p, null, p.overhaulRegs[SPREAD_REG.BLADE_RADIUS], ring,
       divTrunc(vx * lead, len), divTrunc(vy * lead, len), damage);
@@ -844,10 +849,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const alive = plane.active && plane.status === 'Alive';
     const rankFlight = ownedRank(mask, FAMILY_FLIGHT);
     const rankRole = ownedRank(mask, FAMILY_ROLE);
-    if (rankFlight >= 1) {
-      const reg = p.overhaulRegs[SPREAD_REG.CLIMBING]!;
-      p.overhaulRegs[SPREAD_REG.CLIMBING] = (reg & ~1) | (alive && plane.y < plane.prevY ? 1 : 0);
-    }
+    syncSpreadClimb(plane);
     if (rankFlight >= 3) stepBlades(ctx, p, alive);
     if (rankRole === 0) return;
     // A downed pilot's planted Flak (puffs, curtain) stops like its orbiters and anchors (W8d).
@@ -860,7 +862,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
       }
       return;
     }
-    const volleySub = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
+    const volleySub = tierTotalDmgSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     // The curtain claims its slow field before the puffs (8 shared slots).
     if (rankRole >= 3) {
       if (fights) seedCurtain(ctx, p);

@@ -38,7 +38,7 @@ import { stepFocusBookkeeping } from '@sim/systems/overhaulCore';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { stepWorld } from '@sim/step';
-import { createV07WorldInit } from './bots/campaignBots';
+import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
@@ -764,7 +764,30 @@ describe('Refit v2 — Graze Battery', () => {
 /* Tactical                                                            */
 /* ------------------------------------------------------------------ */
 
+it.each(['sec_1_emerald_foothills', 'classic_s1'] as const)('keeps autofire and manual fire locked through the last runway tick in %s', (sectorId) => {
+  const world = createWorldFromV07Init(createV07WorldInit({
+    seed: 7, sectorId, weapons: ['wpn_spread', 'wpn_spread'], initialAutofire: [true, false],
+  }));
+  expect(world.timeline.takeoffTicksRemaining).toBeGreaterThan(0);
+  while (world.timeline.takeoffTicksRemaining > 0) stepWorld(world, 0, INPUT_BIT.FIRE, CONTENT_REGISTRY);
+  expect(world.players.map(p => p.volleyCounter)).toEqual([0, 0]);
+  stepWorld(world, 0, INPUT_BIT.FIRE, CONTENT_REGISTRY);
+  expect(world.players.map(p => p.volleyCounter)).toEqual([1, 1]);
+});
+
 describe('Refit v2 — Point-Defense', () => {
+  it('saves the drone cooldown while a mine is held and fires once it is released', () => {
+    const world = makeWorld({ modules: ['sys_tac_point_defense'] });
+    const p = p1(world);
+    const mine = spawnBullet(world, p.x, p.y - 24 * PX, { ordnanceKind: 'mine', heldByEnemyUid: 17 });
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    stepPlayerWeapons(world, [0, 0], REGISTRY, ctx);
+    expect(p.droneCooldownTicks).toBe(0);
+    mine.heldByEnemyUid = -1;
+    stepPlayerWeapons(world, [0, 0], REGISTRY, ctx);
+    expect(p.droneCooldownTicks).toBe(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks);
+  });
+
   it('intercepts ordnance within 96 px of the partner even when it is far from the drone pilot', () => {
     const world = makeWorld({ mode: 'coop', modules: ['sys_tac_point_defense'] });
     const [a, b] = world.players;

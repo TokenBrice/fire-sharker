@@ -19,8 +19,8 @@
 // default (`createDefaultThreatByPlane`) is `0` — there is NO `-1` / `null` "never cleared" sentinel.
 // `storageV4` only bumps the table when a full-campaign boss (`boss_s10_crimson_sovereign` /
 // `boss_c10_mega_fortress`) is cleared and guards its legacy grandfather on `legacyThreatUnlocked`,
-// so the badge grid is derived only once such a clear is on record; a plane at the `0` floor then
-// holds the Threat 0 badge.
+// so the grid also needs a campaign clear on record. clearedCampaignPlanes distinguishes
+// a Threat 0 clear from a plane that has never cleared a campaign.
 //
 // Pure deterministic TypeScript: zero `Math.*`, zero float literals, zero raw `/`, zero DOM/PixiJS,
 // zero imports of retired V1–V3 modules.
@@ -38,6 +38,8 @@ export type ProfileAccessProfile = Readonly<
 > & {
   /** Persisted migration flag stamped by `storageV4` when a pre-expansion legacy save had cleared S6. */
   readonly legacyThreatUnlocked?: boolean;
+  readonly clearedCampaignPlanes?: readonly WeaponId[];
+  readonly lastP1Weapon?: WeaponId;
 };
 
 /* ------------------------------------------------------------------ */
@@ -228,15 +230,19 @@ function hasThreatClearOnRecord(profile: ProfileAccessProfile): boolean {
 }
 
 /**
- * Per-plane badge rows. Cell `rank` is lit iff a full-campaign clear is on record AND
- * `rank <= maxThreatClearedByPlane[plane]` (clearing rank `k` means ranks `0..k` cleared).
+ * A positive rank proves a clear. For legacy all-zero saves, credit the last P1 plane.
+ * Only old partial profiles lacking even that hint retain the original five lit cells.
  */
 export function getPlaneThreatBadges(profile: ProfileAccessProfile): ThreatBadgeRows {
   const onRecord = hasThreatClearOnRecord(profile);
+  const planes = profile.clearedCampaignPlanes;
+  const legacyZero = planes === undefined && !WEAPON_PLANE_ORDER.some(id => profile.maxThreatClearedByPlane[id] > 0);
   return perPlane((weaponId) => {
     const highest = profile.maxThreatClearedByPlane[weaponId];
+    const cleared = highest > 0 || planes?.includes(weaponId) ||
+      (legacyZero && (profile.lastP1Weapon === undefined || profile.lastP1Weapon === weaponId));
     const row: boolean[] = [];
-    for (let rank = 0; rank <= MAX_THREAT_RANK_V4; rank += 1) row.push(onRecord && rank <= highest);
+    for (let rank = 0; rank <= MAX_THREAT_RANK_V4; rank += 1) row.push(onRecord && cleared && rank <= highest);
     return row;
   });
 }

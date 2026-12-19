@@ -212,6 +212,16 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(condition(r, freshPrimary(r.world), part)).toBe(0);
   });
 
+  it('Harmonic Lock skips a submerged part and jams the exposed target behind it', () => {
+    const r = rig(RAIL_2);
+    const submerged = foe(r.world, { xPx: 135, yPx: 200, bossPart: true });
+    submerged.bossPresence = 3;
+    const visible = foe(r.world, { xPx: 135, yPx: 130 });
+    run(r, 50, FOCUS_FIRE, 0, [submerged, visible]);
+    expect(submerged.jamUntilTick).toBe(0);
+    expect(enemyJammedAt(visible, r.world.tick)).toBe(true);
+  });
+
   it('Harmonic Lock: a target held 45 ticks under the focused rail is fully jammed while held and recovers on release', () => {
     const r = rig(RAIL_2);
     const target = foe(r.world, { xPx: 135, yPx: 150 });

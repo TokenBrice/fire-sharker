@@ -38,7 +38,7 @@ const MAX_MODULE_ORDINALS = 32;
 const ordinalIndexCache = new WeakMap<object, readonly (SystemModuleDef | undefined)[]>();
 
 /** One-time ordinal → def index per (immutable) module table; later lookups allocate nothing. */
-function modulesByOrdinal(systemModules: V07PilotStatTables['systemModules']): readonly (SystemModuleDef | undefined)[] {
+export function modulesByOrdinal(systemModules: V07PilotStatTables['systemModules']): readonly (SystemModuleDef | undefined)[] {
   let index = ordinalIndexCache.get(systemModules);
   if (index === undefined) {
     const built: (SystemModuleDef | undefined)[] = [];

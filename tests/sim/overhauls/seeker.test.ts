@@ -352,6 +352,24 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     expect(pierced / plain).toBeCloseTo(1.75, 1);
   });
 
+  it('aims at the normal reticle when the beacon shutter closes and resumes aiming at it when open', () => {
+    const volley = (shutter: boolean | null) => {
+      const rig = makeRig(G1 | G2 | G3);
+      if (shutter !== null) {
+        const part = rig.pin(spawnEnemy(rig.world, 210, 150, { bossPart: true }));
+        part.shutterOpen = shutter;
+        rig.p.overhaulRegs[WASP_REG.BEACON_UID] = part.uid + 1;
+        rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 360;
+      }
+      rig.step(FOCUS);
+      return firedThisTick(rig.world).map(s => s.vx);
+    };
+    const plain = volley(null);
+    expect(plain.length).toBeGreaterThan(0);
+    expect(volley(false)).toEqual(plain);
+    expect(volley(true)).not.toEqual(plain);
+  });
+
   it('Designator Beacon never locks hidden or submerged targets on the sight line', () => {
     const rig = makeRig(G1 | G2 | G3);
     rig.pin(spawnEnemy(rig.world, 135, 240, { bossPart: true })).bossPresence = 1;
@@ -563,6 +581,16 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     graze(lctx, lock, 140, e.uid);
     graze(lctx, lock, 130, e.uid);
     expect(enemyJammedAt(e, lock.world.tick)).toBe(false);
+  });
+
+  it('a boss graze leaves the same tick Lightning Rod micro available for a stage shooter', () => {
+    const rig = makeRig(S1 | S2 | S3);
+    const ctx = getLiveOverhaulContext(rig.world, REG);
+    const boss = spawnEnemy(rig.world, 110, 120, { bossPart: true });
+    const stage = spawnEnemy(rig.world, 200, 150);
+    graze(ctx, rig, 140, boss.uid);
+    graze(ctx, rig, 130, stage.uid);
+    expect(waspShots(rig.world).map(s => s.homingTargetUid)).toEqual([stage.uid]);
   });
 
   it('Lightning Rod: every graze fires a FREE micro at the shooter (one per 10 ticks) and builds graze heat', () => {

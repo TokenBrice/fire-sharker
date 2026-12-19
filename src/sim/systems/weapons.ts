@@ -6,7 +6,7 @@
  * volley origin to the hologram (the drone stays on the plane). Weapon swap and every v0.6 wingman / Swarm
  * module are retired in v0.7.
  */
-import type { ContentRegistry } from '@content/types';
+import { getWeaponTier, resolveSectorDef, type ContentRegistry } from '@content/types';
 import { BPS_ONE, CHILL_COOLDOWN_BPS, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { divTrunc, fxAimVelocity, fxAtan2, fxWithinRadius, maxInt, minInt, fxDistSq } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
@@ -19,6 +19,7 @@ import {
   type OverhaulVolleyState,
   type V07ShotEmitterContext,
 } from './weapons/index';
+import { syncSpreadClimb } from './weapons/spread';
 
 /** Point-Defense Drone interceptor dart (12 px/t, 4 px hitbox, 3,000 SubHp, 0.5 s life). */
 const DRONE_SPEED_FX = 3_072;
@@ -62,18 +63,14 @@ function applyChillCooldown(p: PlayerState, cooldownTicks: number): number {
   return maxInt(1, cd);
 }
 
-function tierOf(registry: ContentRegistry, p: PlayerState) {
-  const tiers = registry.weapons[p.weaponId].tiers;
-  return tiers[p.weaponLevel - 1] ?? tiers[tiers.length - 1]!;
-}
-
 function fireWeapon(
   world: WorldState,
   p: PlayerState,
   registry: ContentRegistry,
   ctx: V07ShotEmitterContext,
 ): void {
-  const tierDef = tierOf(registry, p);
+  if (p.weaponId === 'wpn_spread') syncSpreadClimb(p);
+  const tierDef = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
   const volley = VOLLEYS[p.pilot];
   volley.volleyOrdinal = p.volleyCounter + 1;
   FIRE_PARAMS.extraPierce = hasSystemFlag(p, SYS_FLAG.SABOT_CORE) ? 1 : 0;
@@ -114,7 +111,7 @@ function findInterceptTarget(world: WorldState, p: PlayerState, rangeFx: number)
   let best: EnemyBulletSlot | null = null;
   let bestDistSq = rangeFx * rangeFx + 1;
   for (const b of world.pools.enemyBullets) {
-    if (!b.active || b.ordnanceKind === 'none') continue;
+    if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0) continue;
     const own = guardDistSq(p, b, rangeFx);
     const other = guardDistSq(partner, b, rangeFx);
     const distSq = own < 0 ? other : other < 0 ? own : minInt(own, other);
@@ -164,6 +161,17 @@ function stepPointDefenseDrone(world: WorldState, p: PlayerState): void {
   ev.yFx = p.y;
 }
 
+/** Step 3 decrements the runway timer after input has already been masked. On its final tick,
+ * fixed set pieces still wait at tick 0, while scroll maps have advanced since scrollStartTick. */
+function runwayLocked(world: WorldState, registry: ContentRegistry): boolean {
+  const t = world.timeline;
+  if (t.takeoffTicksRemaining > 0) return true;
+  if (t.takeoffTotalTicks === 0 || t.segmentIndex !== 0 || t.segmentTick > t.takeoffTotalTicks) return false;
+  if (t.segmentKind === 'fixed_set_piece') return t.segmentTick === 0;
+  const intro = resolveSectorDef(registry, t.sectorId).takeoffIntro;
+  return intro !== undefined && t.segmentTick === intro.totalTicks - intro.scrollStartTick;
+}
+
 export function stepPlayerWeapons(
   world: WorldState,
   held: readonly [number, number],
@@ -175,7 +183,7 @@ export function stepPlayerWeapons(
     world.timeline.sectorClearInvuln &&
     !world.boss.timedOut &&
     (world.boss.defeated || world.boss.bossId === null);
-  const ceasefire = inBossVictoryGrace || world.timeline.takeoffTicksRemaining > 0;
+  const ceasefire = inBossVictoryGrace || runwayLocked(world, registry);
 
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive') continue;
