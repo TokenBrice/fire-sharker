@@ -2,7 +2,7 @@
 // Fire Sharker (Wave B2) — Deterministic System Module Icons (28x28) & Debrief Award Stamps (36x36) Builder.
 //
 // Builds:
-//   - 19 bespoke System Module icons (`assets/ui/refit/mod_<moduleId>.png`, 28x28 binary-alpha)
+//   - 23 bespoke System Module icons (`assets/ui/refit/mod_<moduleId>.png`, 28x28 binary-alpha)
 //     by wrapping committed 24x24 borderless sources (`assets/ui/refit/sources/mod_<moduleId>.png`)
 //     in category-themed Fire Sharker riveted bezels (`wrapRivetedBezel`, rank 1).
 //   - 4 bespoke Debrief Award stamps (`assets/ui/debrief/stamp_<kind>.png`, 36x36 transparent binary-alpha)
@@ -78,7 +78,7 @@ export const EXTRA_PALETTE_COLORS = [
   '#fffaf0', // warm specular white
 ];
 
-// Curated cohesive 16-bit material ramps from assets/palettes/units.json so all 19 modules & 4 stamps
+// Curated cohesive 16-bit material ramps from assets/palettes/units.json so all 23 modules & 4 stamps
 // share unified steel, brass, crimson, flame, cyan, cryo, olive, emerald, and volt-lime shading without speckle.
 const COHESIVE_SUB_PALETTES = [
   'steel',
@@ -113,7 +113,7 @@ const FULL_PALETTE_ENTRIES = selectPaletteColors(UNITS, {
 });
 const ALLOWED_HEX = new Set(FULL_PALETTE_ENTRIES.map((e) => e.hex.toLowerCase()));
 
-// The 18 legacy art ids retain their original sheet order. Sabot Core has a standalone pixel source.
+// The 18 legacy art ids retain their original sheet order. Later modules use standalone pixel sources.
 export const MODULE_SPECS = [
   // Sheet 1 (3x2): Aegis (4) + Thrusters (2)
   { id: 'sys_aegis_cell',            ordinal: 0,  category: 'aegis',     name: 'Aegis Cell',            sheet: 'sheet_mod_1.jpg', col: 0, row: 0 },
@@ -137,6 +137,10 @@ export const MODULE_SPECS = [
   { id: 'sys_util_point_defense',    ordinal: 16, category: 'utility',   name: 'Point-Defense Drone',   sheet: 'sheet_mod_3.jpg', col: 1, row: 1 },
   { id: 'sys_util_ace_telemetry',    ordinal: 17, category: 'utility',   name: 'Ace Telemetry',         sheet: 'sheet_mod_3.jpg', col: 2, row: 1 },
   { id: 'sys_tac_sabot_core',        ordinal: 18, category: 'utility',   name: 'Sabot Core' },
+  { id: 'sys_focus_dive_planes',     ordinal: 19, category: 'thrusters', name: 'Dive Planes' },
+  { id: 'sys_focus_flywheel',        ordinal: 20, category: 'utility',   name: 'Flywheel' },
+  { id: 'sys_hull_breakaway',        ordinal: 21, category: 'aegis',     name: 'Breakaway Mounts' },
+  { id: 'sys_warhead_reserve_pump',  ordinal: 22, category: 'ordnance',  name: 'Reserve Pump' },
 ];
 
 export const STAMP_SPECS = [
@@ -369,7 +373,7 @@ function verifyStrictAudit(label, img, expectedW, expectedH) {
   return st;
 }
 
-/** Build a 4x nearest-neighbor visual QA contact sheet of all 19 modules + 4 stamps in gitignored RAW_DIR. */
+/** Build a 4x nearest-neighbor visual QA contact sheet of all 23 modules + 4 stamps in gitignored RAW_DIR. */
 function writeContactSheet(moduleImgs, stampImgs) {
   mkdirSync(RAW_DIR, { recursive: true });
   const scale = 4;

@@ -92,7 +92,7 @@ import {
 /* Shared constants & helpers                                          */
 /* ------------------------------------------------------------------ */
 
-/** v0.7 live checkpoint expectation (`RunCheckpointV4.simSchemaVersion === 8`, Core V2). */
+/** Live checkpoint expectation follows the current simulation schema. */
 const LIVE = { simSchemaVersion: V07_SIM_SCHEMA_VERSION, contentHash: FIXTURE_CONTENT_HASH } as const;
 /** Legacy checkpoints are built with the v0.4 seed so they are stale on every HEAD-era decoder too. */
 const STALE = { simSchemaVersion: LEGACY_SIM_SCHEMA_V04, contentHash: FIXTURE_CONTENT_HASH } as const;
@@ -1389,7 +1389,7 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toBeUndefined();
     expect(noticeKinds(ctx.storage)).not.toContain('retired_legacy_checkpoint');
 
-    // (a′) Core V2 (schema 8): a Refit v2 mid-run checkpoint (simSchemaVersion 7) is retired and tombstoned
+    // (a′) A mid-run checkpoint from the previous simulation schema is retired and tombstoned
     // with an upgrade notice — profiles, scores and settings are untouched, the run must be restarted.
     await seedRawCheckpoint(ctx, { ...makeCheckpointV4('refit_v2_run'), simSchemaVersion: V07_SIM_SCHEMA_VERSION - 1 });
     expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
@@ -1480,6 +1480,17 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     expect(importProfileJsonV4(exportProfileJsonV4(reloaded!))?.practiceSnapshots).toEqual(reloaded!.practiceSnapshots);
     // A trophy-only pilot (no Overhauls, no modules) records an empty Overhaul build, never a trophy leak.
     expect(practiceBuildSnapshotOf({ ...live, upgradeMask: 0x7e00, modules: [] }).upgradeMask).toBe(0);
+  });
+
+  it('My Last Build preserves module bits 19..22 across a practice snapshot round-trip', async () => {
+    const ctx = await openBackend(backend);
+    const modules = ['sys_focus_dive_planes', 'sys_focus_flywheel', 'sys_hull_breakaway', 'sys_warhead_reserve_pump'] as const;
+    const snapshot = practiceBuildSnapshotOf({ weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0, modules });
+    await ctx.storage.saveProfile(recordPracticeBuildSnapshot(createDefaultProfileV4('2026-12-08T00:00:00.000Z'), snapshot));
+
+    const saved = (await ctx.storage.loadProfile())?.practiceSnapshots.wpn_spread;
+    expect(saved?.modules).toEqual(modules);
+    expect(moduleMaskOf(saved!.modules)).toBe((1 << 19) | (1 << 20) | (1 << 21) | (1 << 22));
   });
 
   it('ownerRunId arbitration: a foreign run is rejected without touching the owner checkpoint; settled runs never re-commit', async () => {

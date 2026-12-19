@@ -1,4 +1,4 @@
-// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 19 Modules)
+// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 23 Modules)
 // and Debrief Award Stamps (4 commendation seals), built deterministically via
 // tools/uiart/build_overhaul_icons.mjs and tools/uiart/build_module_icons.mjs.
 import type { DebriefSummarySnapshot } from '@app/hudStore';
@@ -65,7 +65,7 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
 };
 
 /**
- * The first 18 Modules reuse v0.7 icons. Sabot Core uses its own id for both sizes.
+ * The first 18 Modules reuse v0.7 icons. Later Modules use their own ids for both sizes.
  * Keep the URL tables below as static literals for Vite.
  */
 export const REFIT_MODULE_ICON_LEGACY_ID: Readonly<Record<SystemModuleId, string>> = {
@@ -88,14 +88,13 @@ export const REFIT_MODULE_ICON_LEGACY_ID: Readonly<Record<SystemModuleId, string
   sys_tac_gold_rush: 'sys_util_ace_telemetry',
   sys_hull_vector_thrusters: 'sys_thruster_overdrive',
   sys_tac_sabot_core: 'sys_tac_sabot_core',
-  // W0 stubs replaced with bespoke PNGs by W1A (M-Art).
-  sys_focus_dive_planes: 'sys_tac_sabot_core',
-  sys_focus_flywheel: 'sys_tac_sabot_core',
-  sys_hull_breakaway: 'sys_tac_sabot_core',
-  sys_warhead_reserve_pump: 'sys_tac_sabot_core',
+  sys_focus_dive_planes: 'sys_focus_dive_planes',
+  sys_focus_flywheel: 'sys_focus_flywheel',
+  sys_hull_breakaway: 'sys_hull_breakaway',
+  sys_warhead_reserve_pump: 'sys_warhead_reserve_pump',
 };
 
-/** 19 System Module icons (28x28, 5 riveted category bezels). */
+/** 23 System Module icons (28x28, 5 riveted category bezels). */
 export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_active_afterburner: new URL('../../../assets/ui/refit/mod_sys_thruster_afterburner.png', import.meta.url).href,
   sys_active_echo: new URL('../../../assets/ui/refit/mod_sys_ord_score_emp.png', import.meta.url).href,
@@ -116,13 +115,13 @@ export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_sys_util_ace_telemetry.png', import.meta.url).href,
   sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_sys_thruster_overdrive.png', import.meta.url).href,
   sys_tac_sabot_core: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_focus_dive_planes: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_focus_flywheel: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_hull_breakaway: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_warhead_reserve_pump: new URL('../../../assets/ui/refit/mod_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_focus_dive_planes: new URL('../../../assets/ui/refit/mod_sys_focus_dive_planes.png', import.meta.url).href,
+  sys_focus_flywheel: new URL('../../../assets/ui/refit/mod_sys_focus_flywheel.png', import.meta.url).href,
+  sys_hull_breakaway: new URL('../../../assets/ui/refit/mod_sys_hull_breakaway.png', import.meta.url).href,
+  sys_warhead_reserve_pump: new URL('../../../assets/ui/refit/mod_sys_warhead_reserve_pump.png', import.meta.url).href,
 };
 
-/** 19 System Module mini icons (16x16) for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
+/** 23 System Module mini icons (16x16) for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
 export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_active_afterburner: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_afterburner.png', import.meta.url).href,
   sys_active_echo: new URL('../../../assets/ui/refit/mod_mini_sys_ord_score_emp.png', import.meta.url).href,
@@ -143,10 +142,10 @@ export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> =
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_mini_sys_util_ace_telemetry.png', import.meta.url).href,
   sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
   sys_tac_sabot_core: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_focus_dive_planes: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_focus_flywheel: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_hull_breakaway: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
-  sys_warhead_reserve_pump: new URL('../../../assets/ui/refit/mod_mini_sys_tac_sabot_core.png', import.meta.url).href,
+  sys_focus_dive_planes: new URL('../../../assets/ui/refit/mod_mini_sys_focus_dive_planes.png', import.meta.url).href,
+  sys_focus_flywheel: new URL('../../../assets/ui/refit/mod_mini_sys_focus_flywheel.png', import.meta.url).href,
+  sys_hull_breakaway: new URL('../../../assets/ui/refit/mod_mini_sys_hull_breakaway.png', import.meta.url).href,
+  sys_warhead_reserve_pump: new URL('../../../assets/ui/refit/mod_mini_sys_warhead_reserve_pump.png', import.meta.url).href,
 };
 
 /**
