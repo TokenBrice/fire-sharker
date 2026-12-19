@@ -8,10 +8,18 @@ Run the owning checks while editing. Run `pnpm verify:fast` per wave (fast contr
 - **Pre-push gate (mandatory locally):** Never push changes touching `src/`, `assets/`, `tools/`, `scripts/`, `tests/`, `package.json`, or build/test configs to `main` without running `pnpm verify:v1` locally (with a free `PLAYWRIGHT_PORT`) on the exact commit being pushed and confirming exit status `0`. For player-visible changes beyond boot-to-gameplay, also run the owning `tests/e2e/` Playwright spec locally. If a follow-up commit lands after running `verify:v1`, re-run the required gate on the new `HEAD` before pushing.
 - **Docs-only or workflow-only commits:** Commits touching only Markdown docs or `.github/workflows/` may skip full Vitest and Playwright; run `pnpm exec vitest run tests/sim/v07Freeze.test.ts && pnpm build` when anything build-adjacent changes and record what was skipped and why.
 
+## Release and browser checks
+
+Use a free port for every run. The Phase 3 release command is `PLAYWRIGHT_PORT=4195 pnpm verify:release`. For a checkout without the wrapper, run `PLAYWRIGHT_PORT=4195 pnpm verify:v1` followed by `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium`. The second command runs the full Chromium suite. Keep the timing dependency enabled.
+
+[Playwright](../playwright.config.ts) runs `v01a.spec.ts` first in `chromium-timing` with one worker. Chromium excludes that spec from its regular workers. The input latency limit remains p95 ≤ 2.0 frames (D-066). Diagnose timing alone with `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium-timing`.
+
+For release, check that the Pages upload excludes `*.map`. Test production debug writes on a remote origin without the query flag and with `?debug=1`. Loopback preview allows writes by default, so a successful local E2E run alone cannot establish remote gating.
+
 ## Core gates
 
 - `pnpm check:boundaries && pnpm typecheck` checks the import law and strict types, including the sim-only `tsconfig.sim.json`.
-- `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins the sim schema, replay format and `CONTENT_HASH`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.
+- `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` and `CONTENT_HASH = 4_286_738_273`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.
 - Keep retired mechanics out of live code. For cleanup touching legacy symbols, search `src/` for the specific identifiers and inspect the storage migration references. The registry freeze and UI polish suites guard the retired tables and rendered vocabulary.
 - Full Vitest takes about four minutes, with `classicCampaignLive` usually the longest suite. For assets, select tests explicitly. `vitest related` and `--changed` miss asset-only changes because tests read the files at runtime.
 - Preserve the gate's exit code. Set `set -o pipefail` before piping output or save the log and capture the gate's exit status before printing it.
@@ -22,21 +30,25 @@ Use the paths below with `pnpm exec vitest run`.
 
 | Changed | Targeted checks |
 | --- | --- |
-| `src/sim` | Owning `tests/sim/` suite (survival, hit-stop, boss dismantle, co-op, refits or Overhaul primitives). For step or state changes, run `tests/sim/replay.test.ts` and the golden cases. For cross-stage timing, cover `campaignClear`, `pacingInvariants`, and `classicCampaignLive` as relevant. Use `v07Balance` for end-build balance. |
+| `src/sim` | Owning `tests/sim/` suite (survival, hit-stop, boss dismantle, co-op, refits or Overhaul primitives). For step or state changes, run `tests/sim/replay.test.ts` and the golden cases. For cross-stage timing, cover `campaignClear`, `pacingInvariants`, and `classicCampaignLive` as relevant. Use `v07Balance` for end-build balance. Check ten Core sectors with `v06Balance` and all 19 end bosses with `bossBudgets`. |
 | `src/content` | `tests/content/contentHashCoverage.test.ts`, `tests/sim/v07Freeze.test.ts` and affected goldens. Use `v07Catalog` for the Overhaul, Module, kit and hull contracts, `budgets` / `v07TtkEnvelope` for balance, and `classicStages1to5` / `classicStages6to10` for affected Classic stages. |
 | `src/render` | Owning `tests/render/` suite. Use `shaders` / `crtPresent` for filters, `readability` / `v07Baselines` for opaque-core coverage, `bulletContrast` for OKLab separation and clutter, `stagePackRace` / `assetFailurePaths` for loading, and `v8Fx` / `v8FxBeamSeeker` / `v8TorchFx` for effects. |
 | `src/ui`, `src/app` | Owning `tests/ui/` suite for overlays, navigation or layout. Use `crtSettingRow`, `titleArtManifest` or `v8PolishP6` for presentation. Run `tests/app/gameController.test.ts` for launch, checkpoint and controller flows. |
 | `src/audio` | `tests/audio/audioEngine.test.ts`, plus `tests/audio/classicOst.test.ts` for track changes. |
 | `src/platform` | `tests/platform/` suites for input, loop, Storage V4 (including display-scale migration, opacity and CRT settings), legacy fixtures and Tauri. |
+| Online co-op | `tests/platform/{onlineRoom,onlineRelay,cloudflareRelay}.test.ts` cover client and relay behavior. Run `tests/e2e/onlineCoop.spec.ts` in Chromium. |
+| Recovery | Check durable lease fencing in `tests/platform/storageV4.test.ts`, controller recovery in `tests/app/gameController.test.ts` and WebGL context loss in `tests/e2e/rendererRecovery.spec.ts`. |
 | `assets/sprites` | Owning `*Pack` / `*ArtBible` suite and `v8PackMapping`. Check atlas and VRAM limits with `v07Baselines` and the matching pack budgets. For enemy art, run `tests/content/enemyHitGeometry.test.ts` for sprite-to-sim geometry, socket parity and lead-ins, plus `node tools/simsize/enemyHitGeometry.mjs --check`. |
 | `assets/tiles`, `assets/maps` | Matching `stageTiles` / `coreStageTiles` and stage-specific tests for RAM budgets, hashes and water/solid agreement. Run `node tools/tilegen/stage/build.mjs <stage> --check`. |
 | `tools`, `scripts` | Owning `tests/tools/` suite (for example `gfxMetrics` or `tilegen*`) and the touched generator's `--check` where supported. |
 | Player-visible changes | `pnpm test:smoke` for Chromium boot-to-gameplay. Use the owning `tests/e2e/` Playwright spec for layout at `1280×720` and other supported viewports. Use the assigned `PLAYWRIGHT_PORT` and `--project=chromium` for direct Playwright runs. |
 
+For campaign changes, build and run `PLAYWRIGHT_PORT=4195 pnpm exec playwright test tests/e2e/v10.spec.ts --project=chromium`. It compares all ten Core replay hashes, walks the ten-boss Practice roster and checks each biome in WebGL. C1 has no end boss. Classic C2–C10 supply the other nine boss budgets.
+
 ## Probes, visuals and freezes
 
 - Use `pnpm sim:probe -- <args>` for headless stage metrics.
-- **Balance changes (D-078):** any change to weapon tables, chassis speed or shields, Overhaul or Module values, enemy HP, or waves must run `pnpm balance:sweep` (both campaigns, `average` bot, 48 seeds; about 15 minutes on 16 cores) and the opt-in human gates (`HUMAN_BALANCE_GATES=1 pnpm exec vitest run tests/sim/humanBalance.test.ts tests/sim/humanBalanceCore.test.ts`). Record the parity table in the plan or handoff. The analytic gates (`v07Balance`, `v07TtkEnvelope`) assume idealized aim and cannot see standoff geometry, so they never sign off a balance change alone.
+- **Balance changes (D-078):** any change to weapon tables, chassis speed or shields, Overhaul or Module values, enemy HP, or waves must run `pnpm balance:sweep` (both campaigns, `average` bot, 48 seeds; about 15 minutes on 16 cores) and the opt-in human gates (`HUMAN_BALANCE_GATES=1 pnpm exec vitest run tests/sim/humanBalance.test.ts tests/sim/humanBalanceCore.test.ts`). Add the Core T2 boss sweep with `pnpm balance:sweep -- --campaign core --threat 2 --seeds 12`. Record clears, boss times and timeouts alongside T0 in the plan or handoff. The analytic gates (`v07Balance`, `v07TtkEnvelope`) assume idealized aim and cannot see standoff geometry, so they never sign off a balance change alone.
 - Run `pnpm build` then `pnpm gfx:capture` for player-visible evidence. The visual harness also has `pnpm gfx:metrics`, `pnpm gfx:sheet` and `pnpm gfx:compare`. See the [gfx README](../tools/gfx/README.md).
 - For intentional changes to frozen values, inspect `pnpm freeze:sim` or `pnpm freeze:art -- --pack <id>` before applying `--write`. Re-run owning guards after applying the freeze. For wave integration, follow the [wave protocol](wave-protocol.md).
 

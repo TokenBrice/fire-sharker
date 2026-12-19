@@ -50,6 +50,10 @@ const ALL_SECTORS: readonly SectorId[] = [
   'sec_4_scorched_dune',
   'sec_5_frostbound_perimeter',
   'sec_6_sky_citadel',
+  'sec_7_volcanic_caldera',
+  'sec_8_tempest_trench',
+  'sec_9_iron_bastion',
+  'sec_10_apex_overlord',
 ];
 
 interface StrictCollectors {
@@ -226,13 +230,13 @@ async function auditWebglCanvas(page: Page, label: string): Promise<CanvasPixelA
   return audit;
 }
 
-test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite', () => {
+test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
   });
-  test('v10-G1: Cross-engine 6-sector bit-identical determinism (Node vs Chromium & Firefox)', async ({ page }) => {
+  test('v10-G1: Cross-engine 10-sector bit-identical determinism (Node vs Chromium & Firefox)', async ({ page }) => {
     const collectors = attachStrictCollectors(page);
     const sectorReplays = buildSectorReplays();
 
@@ -263,7 +267,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
   // Frozen-golden half of the old v10-G1, isolated so the cross-engine gate above stays green on its own.
   // Expected values are read live from `GOLDEN_SECTOR_HASHES`, so Golden Re-Freeze #1 (Wave 3.3) only has
   // to update `tests/sim/bots/campaignBots.ts` — nothing in this spec.
-  test('v10-G1-Frozen: All 6 sectors match the frozen GOLDEN_SECTOR_HASHES in Node, Chromium & Firefox', async ({ page }) => {
+  test('v10-G1-Frozen: All 10 sectors match the frozen GOLDEN_SECTOR_HASHES in Node, Chromium & Firefox', async ({ page }) => {
     const collectors = attachStrictCollectors(page);
     const sectorReplays = buildSectorReplays();
 
@@ -298,7 +302,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
-    // Seed a fully cleared Core profile (S6 clear unlocks Threat Ranks; every boss reached for Practice).
+    // Seed a fully cleared Core profile (S10 clear unlocks Threat Ranks; every boss reached for Practice).
     await page.evaluate(async (bosses) => {
       await window.__FIRE_SHARKER__!.setProfileV4({ reachedBossIds: [...bosses], clearedBossIds: [...bosses] });
     }, CORE_BOSS_IDS);
@@ -306,7 +310,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     await waitForLayoutFrames(page, 2);
 
     // ── 1. Flight Deck SORTIE TYPE cycling at 1280x720 ──
-    // Campaign + Threat 0..5 picker (all unlocked by the S6 clear).
+    // Campaign + Threat 0..5 picker (all unlocked by the S10 clear).
     await expect(page.getByTestId('sortie-sub-campaign')).toBeVisible();
     for (let r = 0; r <= 5; r++) {
       await expect(page.getByTestId(`threat-rank-${r}`)).toBeVisible();
@@ -314,7 +318,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     }
     await page.getByTestId('threat-rank-3').click();
     await expect(page.getByTestId('threat-rank-3')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('threat-rank-info')).not.toContainText(/CLEAR SECTOR 6/i);
+    await expect(page.getByTestId('threat-rank-info')).not.toContainText(/CLEAR SECTOR 10/i);
     await assertNoDocumentOverflow(page);
     await assertMinVisibleFontSize(page, 11);
 
@@ -333,10 +337,10 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     await page.getByTestId('sortie-type-boss_practice').click();
     await expect(page.getByTestId('sortie-sub-boss_practice')).toBeVisible();
     const bossStepper = page.locator('[data-testid="practice-boss"] .fs-fd-stepper-value');
-    for (let i = 0; i < 12 && (await bossStepper.getAttribute('data-boss')) !== 'boss_s6_otakebi'; i++) {
-      await page.getByTestId('practice-boss').click();
+    for (const [index, bossId] of CORE_BOSS_IDS.entries()) {
+      if (index > 0) await page.getByTestId('practice-boss').click();
+      await expect(bossStepper).toHaveAttribute('data-boss', bossId);
     }
-    await expect(bossStepper).toHaveAttribute('data-boss', 'boss_s6_otakebi');
     await page.getByTestId('practice-phase').click();
     await expect(page.getByTestId('practice-phase')).toContainText('PH 2');
     await expect(page.getByTestId('practice-last-build')).toBeVisible();
@@ -629,7 +633,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     collectors.assertClean();
   });
 
-  test('v10-G2: All 6 biomes live WebGL2 smoke, VRAM <= 40/56 MB (v0.8 sentinel), S4 Dual-Core Boss & S6 Airborne Otakebi', async ({
+  test('v10-G2: All 10 biomes live WebGL2 smoke, VRAM <= 40/56 MB (v0.8 sentinel), S4 Dual-Core Boss & S6 Airborne Otakebi', async ({
     page,
     browserName,
   }) => {
@@ -841,6 +845,15 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     await expect(dormantPills.nth(1)).toContainText('PH2');
 
     await page.screenshot({ path: 'test-results/v10-s6-otakebi.png' });
+
+    // Jump directly to the boss segment for the remaining biomes.
+    for (const [index, sectorId] of ALL_SECTORS.entries()) {
+      if (index >= 1 && index <= 5) continue;
+      const label = `S${index + 1}`;
+      await mountSector({ sectorId, segmentIndex: 7, seed: 0x1001 + index, waitForBoss: true, label });
+      expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getWorld()?.boss.bossId), label).toBe(CORE_BOSS_IDS[index]);
+      await assertBossBarInField(label);
+    }
 
     await page.evaluate(() => window.__FIRE_SHARKER__?.dispatchTestKey('KeyZ', false));
     collectors.assertClean();

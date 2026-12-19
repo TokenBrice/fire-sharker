@@ -35,7 +35,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 * **Bosses:** Multi-part war machines whose phases escalate into readable geometric bullet patterns.
 * **Altitude Rule:** Ground and sea units never collide with the aircraft. Only airborne craft, airborne boss hulls and enemy projectiles threaten you.
 * **Split hit radii:** Enemy **shot-hit radii** grow with drawn sprite size (42% of the smaller opaque dimension, never below the authored body radius) so player fire connects across the visible hull, while **body-contact radii** stay compact and player core hitboxes stay `1.50–2.25 px`.
-* **Off-screen entry & turret-origin fire:** Large enemies and non-catapult boss adds slide smoothly into view from fully off-screen (intangible until reaching their authored entry point) instead of popping in at the playfield edge. Multi-turret ships and heavy units fire from their drawn turret and muzzle positions rather than mid-deck (falling back to hull centre only if a muzzle is still off-screen).
+* **Off-screen entry & turret-origin fire:** Large enemies and non-catapult boss adds normally enter from off-screen and stay intangible during the lead-in. The third S8 flank bomber starts inside the left edge (see [entry coverage](tests/sim/v06Balance.test.ts)). Multi-turret ships and heavy units fire from their drawn turret and muzzle positions rather than mid-deck (falling back to hull centre only if a muzzle is still off-screen).
 * **Combat hit-stop:** Brief whole-world impact freezes land on heavy kills (`2` ticks), boss part breaks (`4` ticks), Smart Bombs (`4` ticks), and boss death (`8` ticks), with tap-and-release inputs latched across frozen ticks so no press is eaten; visuals soften under reduced-motion.
 * **No hidden rank:** Difficulty changes only through stage progression and the player-chosen Threat Rank (§5.4).
 
@@ -56,12 +56,13 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 * **Death:** Spend a life; in-place respawn with `2.0 s` i-frames and 0 shield charges. Weapon level, Overhauls, Modules and bombs are kept.
 
 ### 3.4 Score, Grazing & Anti-Stall
-* **Co-op kill credit.** Each eligible pilot receives one Capacitor payout per ordinary kill. Cyan Shrike doubles only its own qualifying close-air kills. Ram kills give no credit. Salvage Rig redirects the equipped pilot's kill credit into collectible cells on qualifying kills.
+* **Co-op kill credit.** Each eligible pilot receives one Capacitor payout per ordinary kill. Cyan Shrike earns its proximity bonus only on its own qualifying kills. Ram kills give no credit. Salvage Rig redirects the equipped pilot's kill credit into collectible cells on qualifying kills.
 * **Grazing:** Each enemy bullet can be grazed once per pilot inside the plane's graze ring (16–20 px; *Knife-Edge* shrinks it to 8 px while focused and pays those grazes 3×). Continuous beams graze at most once per 30 ticks per logical beam (16-slot zero-GC ring; overflow suppresses credit instead of evicting). Grazing feeds Capacitor, Bomb Fragments and the Sortie Multiplier.
 * **Medal chain:** Consecutive medal pickups step the chain by `×0.25` up to `×2.5`; a miss decays it one step (*Gold Rush* raises the cap to `×4.0` and lifts the sortie-multiplier cap by the same `+1.5`, but a miss resets the chain to `×1`).
 * **Sortie Multiplier:** Medal chain + graze/no-hit momentum, capped at `×3.0` at Threat 0 (the cap rises with Threat Rank).
 * **Surplus `P` at Lv 6:** pays `1,000` Score + `+5%` Capacitor to the collecting pilot (routed through the normal i-frame/lockout gates). There is no hidden sub-tier and no random overcharge.
 * **Boss dismantle:** A live hardpoint protects cores in its own armor group. Those cores take **75% reduced damage** except from Rail Cannon's armor-bypassing slug. Optional parts in other groups still count toward Full Dismantle. Every hardpoint pays score; destroying all of them before the core is a **Full Dismantle**, which also pays **+1 Module reroll** to every eligible pilot (cap 3).
+* **Six Trophy Boons (D-083)** reward eligible Core Full Dismantles automatically. S1–S2 grant Iron Grit, S3–S5 Rail Feast, S6 Citadel, S7 Kiln-Heart, S8 Sky-Reef and S9–S10 Sovereign. They use no Module Bay. Split Charges doubles Rail Feast fragment credit.
 * **Anti-stall:** Every boss has an authored timeout, after which it retreats and forfeits its remaining dismantle payouts. In S1–S8 a timeout still opens the post-boss Refit Bay (keeping any crate already collected).
 
 ---
@@ -75,9 +76,9 @@ Picking a weapon **is** picking a plane: the five aircraft are keyed 1:1 by `Wea
 |---|---|---|---|---:|---:|---:|---|---:|---:|---|
 | **VX-5 Volt Wasp** | `wpn_seeker` Volt-Seeker Swarm | Graze / Dodger | `16×16` | **1.50 px** | `704 / 352` | 20 px | **0 / 0** | 1 | 0 | `no_bomb_bay` — bomb pickups pay +1,500 Score and +20% Capacitor (+3,000 Score if shield-full); every full gauge of shield-full overflow pays a +5,000 Score burst |
 | **PL-7 Prism Lancer** | `wpn_beam` Emerald Prism Laser | Capacitor / Sniper | `16×28` | 1.75 px | `736 / 368` | 16 px | 1 / 2 | 1 | **+25%** | `overclocked_capacitor` |
-| **FS-2 Cyan Shrike** | `wpn_spread` Cyan Storm Fan | Mobility / Skirmisher | `26×16` | 2.00 px | **`736 / 368`** | 16 px | 1 / 2 | 1 | 0 | `close_air_support` — the shooter's non-boss air kills within 64 px pay double kill Capacitor |
+| **FS-2 Cyan Shrike** | `wpn_spread` Cyan Storm Fan | Mobility / Skirmisher | `26×16` | 1.75 px | **`784 / 392`** | 16 px | 1 / 2 | 1 | 0 | `close_air_support` — the shooter's qualifying air and ground kills pay 1.5× kill Capacitor within 144 px and 2× within 64 px |
 | **MK-I Fire Shark** | `wpn_flamer` Fire Shark Flamer | Ordnance / Classic | `20×22` | 2.00 px | `640 / 320` | 16 px | **2 / 3** | 1 | 0 | `heavy_ordnance_bay` — the only native 3-bomb chassis |
-| **HG-9 Torch Bulwark** | `wpn_flame` Shark Plasma Torch | Armor / Brawler | `28×26` | **2.25 px** | **`608 / 304`** | 18 px | 1 / 2 | **2** (full) | **−15%** | `dual_aegis_hull` — the only native 2-shield chassis |
+| **HG-9 Torch Bulwark** | `wpn_flame` Shark Plasma Torch | Armor / Brawler | `28×26` | **2.25 px** | **`640 / 320`** | 18 px | 1 / 2 | **2** (full) | 0 | `dual_aegis_hull` — the only native 2-shield chassis |
 
 The table lists the baseline hull class sizes; in v0.8 all five aircraft are drawn at 1 art px = 1 logical px (`24–42 px` hulls: Wasp `29×29`, Lancer `23×38`, Shrike `37×26`, Fire Shark `34×32`, Bulwark `42×37`) with per-plane edge clamps so wings overhang the playfield edge by at most `2 px`. Hitboxes are drawn true-scale on the dynamic L7 layer with a 45-tick calibration pulse when a pilot (re)enters play and wingtip-arc shield rings sized to the drawn hull. Legacy schematic silhouettes remain verified distinct (aligned silhouette IoU `≤ 0.66`, AABB IoU `≤ 0.70`).
 
@@ -85,13 +86,13 @@ The table lists the baseline hull class sizes; in v0.8 all five aircraft are dra
 * `P` icons come from Red Carrier Blimps and elites. The ramp `P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5]` reaches **Lv 6 (MAX) after 15 `P`**.
 * In 2P co-op, every `P` pickup advances both pilots.
 * The current Lv 1–6 damage tables live in [weapons.ts](src/content/weapons.ts). [budgets.test.ts](tests/content/budgets.test.ts) pins emitted DPS and [v07Freeze.test.ts](tests/sim/v07Freeze.test.ts) pins the content hash.
-* **Plane parity and stage HP (D-078):** Threat 0 stage enemies carry 0.50–1.25× HP in Core (S1→S6) and 0.50–1.55× in Classic (C1→C10); bosses keep their own tuning. The planes are balanced for parity with the Torch Bulwark by a live sweep (`pnpm balance:sweep`, [verification](docs/verification.md)); the Volt Wasp may lead and the Prism Lancer may beat the others on bosses.
+* **Plane parity and stage HP (D-078):** Threat 0 stage enemies carry 0.50–1.38× HP in Core (S1→S10) and 0.50–1.55× in Classic (C1→C10); bosses keep their own tuning. The planes are balanced for parity with the Torch Bulwark by a live sweep (`pnpm balance:sweep`, [verification](docs/verification.md)); the Volt Wasp may lead and the Prism Lancer may beat the others on bosses.
 
 ### 4.3 Weapon Overhauls (45 cards — "Form")
 * **5 weapons × 3 firing families × 3 ranks** (`I → II → III Capstone`) = 45 cards, stored per pilot as a 9-bit mask (`bit = family × 3 + rank − 1`).
 * **Family grammar (D-069):** family 0 is **FOCUS** (what your focused fire becomes), family 1 is **FLIGHT** (how your unfocused fire answers your movement) and family 2 is **ROLE** (a side system with a co-op angle: ordnance defence, marks, partner links). Rank I is the family's identity card; every later rank builds on it. No family adds a new button.
 * **Deterministic offers, 0 RNG, 0 rerolls:** each Overhaul step shows the next available rank of every unfinished family. Once one family reaches Rank III only the other two are offered, so a legal run holds **at most one Capstone**.
-* Core grants **5 Overhaul picks** after S1, S3, S5 (twice) and S7. Classic grants one after each odd stage (C1, C3, C5, C7, C9). That yields **12 distinct end builds per plane, 60 in total**, each verified inside **`[1.00×, 1.60×]`** of the plain weapon's boss DPS (Lv 6 at 60 and 140 px in `v07Balance`; off-axis parts, strafing, Lv 1–6 and live White-Hot cells in each plane's `tests/sim/overhauls/` suite), **in both focus states**, at the **floor** (the card's condition unmet) and the **peak** (condition fully met), plus the runtime safety rail `OVERHAUL_BOSS_BUDGET_BPS = 17,500` (1.75×). The analytic TTK envelope uses the floor and the slower focus state, and its 70 s ceiling is hard, so on slow planes (Lancer, Wasp) floors sit well above the 1.00× band edge (D-076, D-077). Non-boss stage procs are uncapped.
+* Core grants **5 Overhaul picks** after S1, S3, S5 (twice) and S7. Classic grants one after each odd stage (C1, C3, C5, C7, C9). That yields **12 distinct end builds per plane, 60 in total**, each verified inside **`[1.00×, 1.60×]`** of the plain weapon's boss DPS (Lv 6 at 60 and 140 px in `v07Balance`; off-axis parts, strafing, Lv 1–6 and live White-Hot cells in each plane's `tests/sim/overhauls/` suite), **in both focus states**, at the **floor** (the card's condition unmet) and the **peak** (condition fully met), plus the runtime safety rail `OVERHAUL_BOSS_BUDGET_BPS = 17,500` (1.75×). The analytic TTK envelope uses the floor and the slower focus state, and its ordinary ceiling is 70 s (110 s for both finales), so on slow planes (Lancer, Wasp) floors sit well above the 1.00× band edge (D-076, D-077). Non-boss stage procs are uncapped.
 * **Bonus without lock-in (Overhauls v4, D-077):** bonuses are big enough to change how the plane is flown (held-focus heat, ×3 point-blank slugs, beacons, slag walls), and no card costs anything: the other fire mode, the main weapon, reach and boss damage stay at least the plain weapon's. Conditions raise the ceiling, never lower the floor. Focus-charged effects cool or pause when Focus is released instead of resetting, and targeting effects prefer rather than exclude. A few Focus verbs reshape only the focused shot (Choke, Collimator, Dragon Core, Laser Guidance); releasing Focus gives the plain weapon back. A shot carries its condition level (`conditionBps`, 0–10,000) from fire time, and the boss calibration interpolates the declared floor → peak.
 * Every card works at every weapon level (Lv 1–6), including Classic's early levels and Boss Practice.
 * Three shared zero-GC shot primitives power the behaviors:
@@ -149,42 +150,49 @@ Each eligible stage opens a single modal with one or two steps and up to 3 cards
 
 ## 5. Campaigns, Sortie Types & Persistence
 
-### 5.1 Core Campaign (6 Sectors, 3 Acts)
+### 5.1 Core Campaign (10 Sectors, 5 Acts)
 
 | Act | Sector | Boss | Stage boss-HP multiplier |
 |---|---|---|---:|
-| I — Coastal Breakout | 1. Emerald Foothills | S-1 Colossus | `1.00×` |
+| I — Coastal Breakout | 1. Emerald Foothills | S-1 Colossus | `0.92×` |
 | | 2. Azure Armada | S-2 Dreadnought | `0.94×` |
 | II — Iron Heartland | 3. Foundry Rail Corridor | S-3 Rail-Fortress | `0.91×` |
 | | 4. Scorched Dune Bastion | S-4 Twin-Hull Leviathan | `0.88×` |
-| III — Red Citadel | 5. Frostbound Perimeter | S-5 Cryo-Carrier | `0.88×` |
-| | 6. Sky Citadel | S-6 Airborne Otakebi | `0.85×` |
+| III — Red Citadel | 5. Frostbound Perimeter | S-5 Cryo-Carrier Vanguard | `0.83×` |
+| | 6. Sky Citadel | S-6 Airborne Otakebi | `0.75×` |
+| IV | 7. Volcanic Caldera | S-7 Obsidian Ouroboros | `0.74×` |
+| | 8. Tempest Trench | S-8 Tempest Maw | `0.72×` |
+| V | 9. Iron Bastion | S-9 The Gatekeeper | `0.70×` |
+| | 10. Apex Overlord | S-10 Crimson Sovereign | `0.68×` |
 
-The stage multipliers offset the growing build. [v07TtkEnvelope.test.ts](tests/content/v07TtkEnvelope.test.ts) checks the **15–70 s** boss time-to-kill envelope across legal builds in solo and 2P. Each sector alternates fixed set-pieces (locked scroll) with elastic air-transit segments that speed up once their wave is cleared.
+The stage multipliers offset the growing build. [v07TtkEnvelope.test.ts](tests/content/v07TtkEnvelope.test.ts) checks the **(12, 70) s** (up to 110 s for S10 and C10) boss time-to-kill envelope across legal builds in solo and 2P. Each sector alternates fixed set-pieces (locked scroll) with elastic air-transit segments that speed up once their wave is cleared.
 
 ### 5.2 Classic 10-Stage Campaign
-An authentic 1:1 recreation of the 1990 stage flow: Stage 1 is a takeoff stage with 2 mini-bosses and **no end boss**; Stages 2–10 each end with one of **9 unique Classic bosses** (Harbor Gantry Crawler, Emerald Dreadnought, Rail Siege Dome, Vanguard Hover-Tank, Dune Camo Super-Bomber, Silver Heavy Bomber Wing, Reef Supercarrier, Glacier Hovercraft Trio, Citadel Mega Fortress). Classic uses its own par P-levels (`2, 3, 4, 5, 5, 6, 6, 6, 6, 6`), its own per-stage boss-HP multipliers and the 9-pause Refit cadence (§4.5). The UI labels Classic progress as **STAGE n/10** (HUD *CLASSIC* badge, Pause and Debrief), never *SECTOR*.
+C1 features mini-boss combat with **no end boss**. Stages 2–10 each end with one of **9 unique Classic bosses** (Harbor Gantry Crawler, Emerald Dreadnought, Rail Siege Dome, Vanguard Hover-Tank, Dune Camo Super-Bomber, Silver Heavy Bomber Wing, Reef Supercarrier, Glacier Hovercraft Trio, Citadel Mega Fortress). Classic uses its own par P-levels (`2, 3, 4, 5, 5, 6, 6, 6, 6, 6`), its own per-stage boss-HP multipliers and the 9-pause Refit cadence (§4.5). The UI labels Classic progress as **STAGE n/10** (HUD *CLASSIC* badge, Pause and Debrief), never *SECTOR*.
 
 ### 5.3 Sortie Types (Flight Deck)
 * **Campaign** (Core or Classic): full run from the first stage at the selected Threat Rank.
-* **Drop-In** (Core, derived): beating the S2 boss opens **Act II**, beating the S4 boss opens **Act III**. You launch with that act's par build (Lv / Overhauls / Modules from `PAR_BUILD_BY_SECTOR` in [draftSchedule.ts](src/content/draftSchedule.ts)) shaped by a **Doctrine Kit**.
+* **Drop-In** (Core, derived): beating S2, S4, S6 and S8 unlocks Acts II, III, IV and V respectively. You launch with that act's par build (Lv / Overhauls / Modules from `PAR_BUILD_BY_SECTOR` in [draftSchedule.ts](src/content/draftSchedule.ts)) shaped by a **Doctrine Kit**.
 * **Boss Practice** (derived): every boss you have *reached* is practicable, at a chosen phase and weapon level, with either a Doctrine Kit or **My Last Build** — the weapon level, Overhauls and Modules your most recent real (Campaign or Drop-In, non-Arcade-Pure) run ended with on that plane, saved per plane at settlement. Its HP uses the boss's home-sector multiplier.
 * **Doctrine Kits:** 15 curated presets (5 planes × 3 families, e.g. *Designator*, *Pin & Pierce*, *Flak Wing*, *Missile Eater*, *Dragon Rider*), each with an ordered Overhaul path and 6 chassis-legal Modules led by one Active. Kits and My Last Build are injected at tick 0 — no modal.
 * **Arcade Pure** (toggle, any sortie type): no Refit Bay, P-levels only, 0 rerolls, Zeppelins drop medal caches; bosses take `ARCADE_PURE_BOSS_HP_BPS = 0.85×` HP to compensate.
 
 ### 5.4 Threat Ranks 0–5
-* Unlocked by the **first Core S6 clear**; afterwards any rank 0–5 can be selected for any plane.
+* Unlocked by the **first Core S10 clear** or a grandfathered **legacy unlock**; afterwards any rank 0–5 can be selected for any plane.
 * Threat is mostly **pattern pressure and build scarcity**, not a sponge: boss HP `1.00 / 1.03 / 1.06 / 1.09 / 1.12 / 1.15×` (≤ 1.15×), attack cooldowns down to `0.78×`, standard bullet speed up to `1.15×` (destructible ordnance and revenge bullets exempt), revenge bullets from Threat 2, no Zeppelin crates from Threat 4, 2 Module cards at Threat 5. The Sortie Multiplier cap rises with rank.
-* **30-badge Threat grid:** clearing rank *k* with a plane lights badges 0..*k* for that plane (5 planes × 6 ranks). The Flight Deck shows the total and a 6-cell row per plane.
+* From Threat 2, revenge shots have a 72 px safety radius and exclude secondary splash, burn and shockwave kills. T3 adds part-break retaliation, T4 adds phase-specific attacks and T5 tightens telegraphs. The [D-078 balance sweep](docs/verification.md) tracks boss fights at both T0 and T2.
+* **30-badge Threat grid:** `clearedCampaignPlanes` records which planes earned Threat 0. Clearing rank *k* with a plane lights badges 0..*k* for that plane (5 planes × 6 ranks). The Flight Deck shows the total and a 6-cell row per plane.
 
 ### 5.5 What Persists (and What Does Not)
-The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaign-mode / Arcade Pure defaults, reached and cleared bosses (which derive Boss Practice and Drop-In access), highest Threat cleared per plane, per-plane practice snapshots (My Last Build), the top-20 high scores, best sector and campaign times, settled run ids, settings and lifetime stats. A **mid-campaign checkpoint** (`RunCheckpointV4`) is written at every stage boundary so a closed tab can resume the run (Core and Classic), guarded by a multi-tab lease.
+The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaign-mode / Arcade Pure defaults, reached and cleared bosses (which derive Boss Practice and Drop-In access), campaign clears and highest Threat per plane, per-plane practice snapshots (My Last Build), the top-20 high scores, best sector and campaign times, settled run ids, settings and lifetime stats. A **mid-campaign checkpoint** (`RunCheckpointV4`) is written at eligible stage boundaries so a closed tab can resume the run (Core and Classic), guarded by a multi-tab lease.
 
 **Retired in v0.7 (must not return):** the Squadron Hangar and every persistent currency or meta layer from v0.1–v0.6 — the former in-run currency (now Score), the permanent-upgrade shop, challenge contracts, cosmetic livery shop, weapon mastery / evolutions, separate airframes and secondary weapons, the 21 field perks, 12 hangar modules, 30 schematics, named presets, squadron XP/rank, invisible P sub-steps and random overcharges. Arcade Pure is the only surviving challenge toggle. The live combat enemy `enemy_destructible_hangar` is unrelated and stays.
 
 ---
 
-## 6. Local 2-Player Simultaneous Co-op
+## 6. Two-player co-op
+
+Online pilots use separate devices, choose their own refits and share pauses. See [online setup and reconnection](README.md#online-co-op). Local play uses the following controls and shared rules.
 * **Inputs:** 2 gamepads, or keyboard + gamepad (two players on one keyboard is unsupported and warned). `SWAP P1/P2 INPUTS` is available on the Flight Deck launch strip, in Controls and in Pause.
 * **Flight Deck:** dual cursors on the plane grid (P1 / P2 tags in each card's visual well, *✓* when READY-locked); both pilots may pick the same plane (P1 Crimson vs P2 White/Steel + Cyan).
 * **No friendly fire, no player collision.**
@@ -220,14 +228,14 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 * Destructible ordnance renders as 1× light gunmetal with a charcoal shadow side, a 1 px dark outline and an ice-white warhead — never magenta, never amber. It must contrast with every stage palette, the S2 sea included (`tests/render/ordnanceContrast.test.ts`).
 
 ### 8.2 Audio
-* **YM2612 + PSG-style FM OST.** The [track registry](src/audio/tracks/registry.ts) lists 13 Core and 8 Classic tracks, including the Classic stage-clear cue. The former menu theme plays on the Debrief.
+* **YM2612 + PSG-style FM OST.** The [track registry](src/audio/tracks/registry.ts) lists 18 Core and 8 Classic tracks, including the Classic stage-clear cue. The former menu theme plays on the Debrief.
 * SFX: metallic armor pings vs core crunches, boss chain detonations, shield shatter alarm, shield-ready chime, graze ticks, Refit Bay cues.
 
 ---
 
 ## 9. Release Invariants
-* Deterministic replays: `SIM_SCHEMA_VERSION = 7`, `ReplayFileV4`; `CONTENT_HASH` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
-* 60 legal end builds in `[1.00×, 1.60×]` at floor and peak, every card's floor delta ≥ 0 (`tests/sim/v07Balance.test.ts`, `tests/content/v07Catalog.test.ts`); all analytic boss TTK cells inside `(12, 70) s`, except the owner-approved Classic S10 finale at `(12, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
+* Deterministic replays: `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 4_286_738_273` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
+* 60 legal end builds in `[1.00×, 1.60×]` at floor and peak, every card's floor delta ≥ 0 (`tests/sim/v07Balance.test.ts`, `tests/content/v07Catalog.test.ts`); all analytic boss TTK cells inside `(12, 70) s`, except the Core S10 and Classic C10 finales at `(12, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
 * Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage, `≤ 6` Modules with `≤ 1` Active, bullet slowing floored at 40% speed, no JAM on boss cores.
 * Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).
 * UI: `1280×720` zero scroll, fonts `≥ 11 px`, unified `--px` cabinet pixel scale, 0 retired meta vocabulary in rendered UI.
