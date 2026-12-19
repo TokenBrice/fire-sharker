@@ -31,15 +31,14 @@
 //   - Red Blimp P-carriers: seg0, the final sub-wave of each elastic transit and the seg6 breather (4 stage P drops).
 //   - Armored Zeppelin on seg 4 drops medal_cache (final stage: no Refit interruption; boss goes straight to Victory).
 //   - Bomb Depot on the seg 2 flagship deck (even sector); two fuel depots on each Act 2 deck.
-import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
+import { SCROLL_BASE_FX } from '../../sim/constants';
 import type {
-  ElasticTransitSegmentDef,
-  ElasticVariantDef,
   SectorDef,
   SpawnEventDef,
   SplinePathDef,
   StageHazardEventDef,
 } from '../types';
+import { either, elasticTransit } from './sector9';
 
 const S10_HP = 13_800; // 1.38x combat HP (plateau-aware Act V finale; exempt: supply/P/Zeppelin)
 
@@ -296,24 +295,6 @@ const wardenWing = (atTick: number, xFracBps: number, extra: SpawnExtra = {}): r
     xStepBps: 2_200, entryOffsetFx: 6_144, ...extra,
   }),
 ];
-
-/** One equal-weight elastic variant from its spawn list. */
-const either = (...events: SpawnEventDef[]): ElasticVariantDef => ({ weight: 1, events });
-/** Elastic transit: exactly 1 optional filler sub-wave + 1 required final (D-082), every member air-only. */
-const elasticTransit = (
-  index: number,
-  fillers: readonly (readonly ElasticVariantDef[])[],
-  final: readonly ElasticVariantDef[],
-): ElasticTransitSegmentDef => ({
-  kind: 'elastic_transit',
-  index,
-  baseScrollSpeedFx: SCROLL_BASE_FX,
-  maxScrollSpeedFx: SCROLL_ELASTIC_MAX_FX,
-  scrollRampFxPerTick: 16,
-  seamTileHeightFx: TERRAIN_TILE_FX,
-  fillerSubWaves: fillers.map((variants) => ({ required: false, variants })),
-  finalSubWave: { required: true, variants: final },
-});
 
 /** Red Blimp P-carrier (strict 10_000 exemption): drops a guaranteed Power pickup. */
 const blimp = (atTick: number, xFracBps: number): SpawnEventDef => ({

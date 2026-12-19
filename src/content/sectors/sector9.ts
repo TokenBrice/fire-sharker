@@ -117,10 +117,10 @@ const droneWave = (atTick: number, count: number, spacingTicks: number, splineId
 const coopMirrors = (atTick: number, splineId: string): SpawnEventDef =>
   spawn(atTick, 'enemy_mirror_escort', 2, 24, -1, 'spline', { splineId, coopOnly: true });
 
-/** One equal-weight elastic variant from its spawn list. */
-const either = (...events: SpawnEventDef[]): ElasticVariantDef => ({ weight: 1, events });
+/** Act V (S9–10) shares the same equal-weight variants and transit pacing. */
+export const either = (...events: SpawnEventDef[]): ElasticVariantDef => ({ weight: 1, events });
 /** Elastic transit: exactly 1 optional filler sub-wave + 1 required final (D-082), every member air-only. */
-const elasticTransit = (
+export const elasticTransit = (
   index: number,
   fillers: readonly (readonly ElasticVariantDef[])[],
   final: readonly ElasticVariantDef[],
@@ -134,6 +134,7 @@ const elasticTransit = (
   fillerSubWaves: fillers.map((variants) => ({ required: false, variants })),
   finalSubWave: { required: true, variants: final },
 });
+
 /** Elastic mirror pack: opens at tick 16 (>= its 15t spawn lead-in), 12t spacing so the gate opens once it is down. */
 const escortPack = (atTick: number, count: number, splineId: string): SpawnEventDef =>
   mirrorWave(atTick, count, splineId, undefined, 12);

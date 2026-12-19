@@ -915,13 +915,13 @@ function stepEnemyAttacks(
   }
 }
 
-/** Living parent hull of a linked-turret mount, or null once the hull is destroyed or gone. */
-function findLivingParent(world: WorldState, parentEnemyUid: number): EnemySlot | null {
-  if (parentEnemyUid < 0) return null;
+/** An active hull at zero HP still owns its mounts until Step 9 settles the kill cascade. */
+function findActiveEnemy(world: WorldState, uid: number): EnemySlot | null {
+  if (uid < 0) return null;
   const enemies = world.pools.enemies;
   for (let i = 0; i < enemies.length; i++) {
     const slot = enemies[i] as EnemySlot;
-    if (slot.active && slot.uid === parentEnemyUid && slot.hpSub > 0) return slot;
+    if (slot.active && slot.uid === uid) return slot;
   }
   return null;
 }
@@ -937,7 +937,8 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     if (!e.active || e.bossPartId !== null || e.parentEnemyUid >= 0) continue;
     if (e.leadInTicks > 0) {
       // v0.8 R1 spawn lead-in: slide in from off-screen; everything else waits for the authored spawn tick.
-      e.leadInTicks -= 1;
+      // Keep the final slide intangible through Steps 6–9. Step 3 clears it on entry.
+      if (e.leadInTicks > 1) e.leadInTicks -= 1;
       e.x += e.leadInDxFx;
       e.y += e.leadInDyFx;
       continue;
@@ -945,7 +946,7 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     e.ageTicks += 1;
     stepEnemyPath(world, registry, e, def);
-    if (isEnemyOffscreen(e, def)) {
+    if (e.hpSub > 0 && isEnemyOffscreen(e, def)) {
       cancelBeamsForSource(world, e.uid);
       // A formation member that escapes alive resolves without a kill, disqualifying its Squadron-Wipe Bonus.
       if (e.formationId > 0) recordFormationEscape(world.timeline, e.formationId);
@@ -967,7 +968,7 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     const e = enemies[i] as EnemySlot;
     if (!e.active || e.bossPartId !== null || e.parentEnemyUid < 0) continue;
     // Orphaned mount: it leaves the field with its hull, without payout (the kill cascade paid any destroy).
-    const parent = findLivingParent(world, e.parentEnemyUid);
+    const parent = findActiveEnemy(world, e.parentEnemyUid);
     if (parent === null) {
       cancelBeamsForSource(world, e.uid);
       freeSlot(enemies, i);
@@ -977,10 +978,8 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     e.y = parent.y + e.mountOffsetYFx;
     e.vx = parent.vx;
     e.vy = parent.vy;
-    if (e.leadInTicks > 0) {
-      e.leadInTicks -= 1;
-      continue;
-    }
+    e.leadInTicks = parent.leadInTicks;
+    if (e.leadInTicks > 0 || parent.hpSub <= 0) continue;
     e.ageTicks += 1;
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     if (def !== undefined) {
@@ -995,7 +994,7 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     const source = READY_FENCE_SOURCE[f]!;
     const attack = READY_FENCE_ATTACK[f]!;
     const index = READY_FENCE_INDEX[f]!;
-    const partner = findLivingParent(world, source.linkPartnerEnemyUid);
+    const partner = findActiveEnemy(world, source.linkPartnerEnemyUid);
     if (partner === null || !liveFenceEndpoint(partner)) continue;
     source.attackTimers[index] = enemyAttackCooldownTicks(world, registry, source, attack.cooldownTicks, radarBoostActive);
     // Both clocks consume a mutual volley. Only defer to a lower uid that actually reached its firing tick.
