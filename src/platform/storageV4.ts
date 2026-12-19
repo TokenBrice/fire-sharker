@@ -47,7 +47,7 @@ import type {
   DraftCommand,
   LaunchRunSpecV4,
   PracticeBuildSnapshot,
-  RunCheckpointV4,
+  RunCheckpointV4 as SimCheckpointV4,
   V07CampaignMode,
   V07RunMode,
 } from '../content/v07SimTypes';
@@ -94,7 +94,8 @@ export const FILE_STORE_FORMAT_VERSIONS_LEGACY: readonly number[] = [2, 3];
 export const TAB_LOCK_CHANNEL_V4 = 'fire_sharker_tab_lock';
 export const WRITER_BUILD_V4: typeof PROFILE_WRITER_BUILD = PROFILE_WRITER_BUILD;
 const SAVE_EXPORT_FORMAT_V4 = 'fire_sharker_save';
-const DEFAULT_ARBITRATION_MS = 40;
+const RUN_LEASE_KEY = 'run_checkpoint_lease';
+const LEASE_MS = 60_000;
 const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
 
 export const MEMORY_DURABILITY_WARNING_V4 =
@@ -309,10 +310,6 @@ function nowIso(): string {
 
 function errorDetail(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function uniqueStrings(items: readonly unknown[]): string[] {
@@ -948,8 +945,8 @@ function mergeThreatByPlane(a: MaxThreatClearedByPlane, b: MaxThreatClearedByPla
 
 /**
  * Monotonic union of a caller's (possibly stale) in-memory profile with the durable one, so a
- * snapshot taken before another tab's write can never lose durable progress. Settings and the
- * "last picked" flags come from the caller (they reflect the player's latest choice); every
+ * snapshot taken before another tab's write can never lose durable progress. Settings are patched transactionally and only
+ * a newer snapshot may replace them. The last picked flags come from the caller. Every
  * counter, list and best time is merged without loss.
  */
 export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): ProfileSaveV4 {
@@ -986,12 +983,12 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
     clearedBossIds: unionBossIdsV4(stored.clearedBossIds, caller.clearedBossIds),
     maxThreatClearedByPlane: mergedThreat,
     ...(mergedClearedPlanes !== undefined ? { clearedCampaignPlanes: mergedClearedPlanes } : {}),
-    practiceSnapshots: { ...stored.practiceSnapshots, ...caller.practiceSnapshots },
+    practiceSnapshots: { ...caller.practiceSnapshots, ...stored.practiceSnapshots },
     highScores: normalizeHighScoresV4([...highScores.values()]),
     bestSectorTicks: mergeBestSectorTicksV4(stored.bestSectorTicks, caller.bestSectorTicks),
     bestCampaignTicks: minOrNull(stored.bestCampaignTicks, caller.bestCampaignTicks),
     settledRunIds: appendSettledRunIdsV4(stored.settledRunIds, caller.settledRunIds),
-    settings: caller.settings,
+    settings: caller.updatedAtIso > stored.updatedAtIso ? caller.settings : stored.settings,
     stats: mergeStatsV4(stored.stats, caller.stats),
   };
   return (legacyThreatUnlocked ? { ...merged, legacyThreatUnlocked: true } : merged) as ProfileSaveV4;
@@ -1137,12 +1134,25 @@ export function importProfileJsonV4(raw: string): ProfileSaveV4 | null {
 /* RunCheckpointV4 codec                                               */
 /* ------------------------------------------------------------------ */
 
+/** Optional controller statistics, separate from the frozen sim snapshot. */
+export interface RunCheckpointV4 extends SimCheckpointV4 {
+  readonly sectorClears?: readonly SectorClearV4[];
+  readonly maxMedalChainBps?: number;
+}
+
 export type DecodedCheckpointV4 =
   | { readonly kind: 'valid'; readonly checkpoint: RunCheckpointV4 }
-  /** Written by a newer build under the v0.7 checkpoint schema: must be left untouched. */
+  /** The envelope or simulation schema belongs to a newer build. */
   | { readonly kind: 'future'; readonly simSchemaVersion: number }
+  | { readonly kind: 'future'; readonly schemaVersion: number }
   /** `legacy` = V1/V2/V3 record (retired with a notice); `stale`/`corrupt` = unusable V4 record (retired silently, owner tombstoned). */
   | { readonly kind: 'retire'; readonly reason: 'legacy' | 'stale' | 'corrupt'; readonly schemaVersion: unknown; readonly ownerRunId: string | null };
+
+function futureCheckpointDetail(decoded: Extract<DecodedCheckpointV4, { kind: 'future' }>): string {
+  return 'schemaVersion' in decoded
+    ? `run_checkpoint schemaVersion ${decoded.schemaVersion}`
+    : `run_checkpoint simSchemaVersion ${decoded.simSchemaVersion}`;
+}
 
 function extractOwnerRunId(raw: Record<string, unknown>): string | null {
   if (typeof raw.ownerRunId === 'string' && raw.ownerRunId.length > 0) return raw.ownerRunId;
@@ -1229,6 +1239,9 @@ export function decodeCheckpointV4(raw: unknown): DecodedCheckpointV4 {
   if (!isRecord(raw)) return { kind: 'retire', reason: 'corrupt', schemaVersion: undefined, ownerRunId: null };
   const legacy = raw as LegacyRunCheckpointLike;
   const ownerRunId = extractOwnerRunId(raw);
+  if (typeof raw.schemaVersion === 'number' && raw.schemaVersion > V07_RUN_CHECKPOINT_SCHEMA_VERSION) {
+    return { kind: 'future', schemaVersion: raw.schemaVersion };
+  }
   if (legacy.schemaVersion !== V07_RUN_CHECKPOINT_SCHEMA_VERSION) {
     const isLegacy = legacy.schemaVersion === 1 || legacy.schemaVersion === 2 || legacy.schemaVersion === 3;
     return { kind: 'retire', reason: isLegacy ? 'legacy' : 'corrupt', schemaVersion: legacy.schemaVersion, ownerRunId };
@@ -1270,6 +1283,12 @@ export function decodeCheckpointV4(raw: unknown): DecodedCheckpointV4 {
     seed,
     launchSpec,
     worldSnapshot: raw.worldSnapshot,
+    ...(Array.isArray(raw.sectorClears) ? {
+      sectorClears: raw.sectorClears.flatMap((entry: unknown) =>
+        isRecord(entry) && isCampaignSectorIdV4(entry.sectorId) && isIntIn(entry.ticks, 0, MAX_SAFE_INT)
+          ? [{ sectorId: entry.sectorId, ticks: entry.ticks }] : []),
+    } : {}),
+    ...(isIntIn(raw.maxMedalChainBps, 0, MAX_SAFE_INT) ? { maxMedalChainBps: raw.maxMedalChainBps } : {}),
     inputLog: migrateInputLogV4(raw.inputLog),
     draftCommands: migrateDraftCommandsV4(raw.draftCommands),
     reachedBossIds: unionBossIdsV4(raw.reachedBossIds),
@@ -1321,6 +1340,7 @@ class DatabaseUpgradeError extends Error {
 type TxMode = 'readonly' | 'readwrite';
 
 interface TxHandle {
+  afterCommit?(fn: () => void): void;
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
@@ -1381,6 +1401,7 @@ class IndexedDbTxStore implements TxStore {
         reject(bodyFailed ? bodyError : (tx.error ?? new Error('IndexedDB transaction aborted')));
       };
       const handle: TxHandle = {
+        afterCommit: (fn) => tx.addEventListener('complete', fn, { once: true }),
         get: (key) => request(tx.objectStore(PROFILE_STORE_NAME).get(key)),
         put: async (key, val) => {
           await request(tx.objectStore(PROFILE_STORE_NAME).put(val, key));
@@ -1488,6 +1509,15 @@ export interface SettlementCommitRequestV4 extends RunSettlementV4 {
   /** Caller's in-memory profile (merged monotonically into the durable record). */
   readonly profile: ProfileSaveV4;
   readonly deleteCheckpointRunId: string | null;
+  readonly practiceBuilds?: readonly PracticeBuildSnapshot[];
+}
+
+/** A lost lease is a terminal conflict, distinct from a retryable disk error. */
+export class RunLeaseConflictError extends Error {
+  readonly conflict = 'tab_lock';
+  constructor(readonly runId: string) {
+    super('Checkpoint ownership changed. Resume from the current save before continuing.');
+  }
 }
 
 export interface CheckpointExpectationV4 {
@@ -1526,7 +1556,7 @@ export interface StorageV4Service {
   loadCheckpoint(expected: CheckpointExpectationV4): Promise<RunCheckpointV4 | null>;
   /** Claims the tab lease and stores profile + checkpoint in ONE transaction; foreign owners are rejected. */
   commitSectorCheckpoint(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4>;
-  /** Close-flush variant: when this tab already holds the lease the write is issued immediately, skipping arbitration. */
+  /** Close-flush variant, with the same atomic lease check as a sector checkpoint. */
   saveCheckpointNow(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4>;
   /** Settles a run (profile update + `settledRunIds` + optional checkpoint delete) in ONE transaction (idempotent). */
   commitSortieSettlement(req: SettlementCommitRequestV4): Promise<ProfileSaveV4>;
@@ -1544,7 +1574,7 @@ export interface StorageV4Service {
 }
 
 export interface StorageV4AdapterOptions {
-  /** BroadcastChannel arbitration window in ms (lower = faster resume; used by tests). */
+  /** Deprecated. IndexedDB now arbitrates claims transactionally without a timeout. */
   readonly arbitrationMs?: number;
   /** Invoked before `open` resolves if another open connection blocks the DB upgrade. */
   readonly onBlocked?: () => void;
@@ -1571,7 +1601,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   abstract readonly durabilityWarning: string | null;
   readonly upgradeNotices: V4UpgradeNotice[] = [];
   private retiredLegacyCheckpoint: boolean;
-  private closed = false;
+  protected closed = false;
   private pending: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -1587,10 +1617,10 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     return this.retiredLegacyCheckpoint ? RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 : null;
   }
 
-  protected abstract acquireTabLock(runId: string): Promise<boolean>;
-  protected abstract releaseTabLock(runId: string): void;
-  /** Whether this tab already holds the lease (lets `saveCheckpointNow` skip arbitration). */
-  protected abstract holdsTabLock(runId: string): boolean;
+  // Memory and the single-window desktop store have no competing tab.
+  protected async claimLease(_tx: TxHandle, _runId: string): Promise<boolean> { return true; }
+  protected async verifyLease(_tx: TxHandle, _runId: string, _retiringStale = false): Promise<boolean> { return true; }
+  protected releaseTabLock(_runId: string): void {}
   protected abstract dispose(): void;
 
   /** Serializes every public operation so `flush()` can await all queued writes. */
@@ -1693,7 +1723,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         const decoded = decodeCheckpointV4(raw);
         if (decoded.kind === 'future') {
           // Newer build's run: leave the slot exactly as found.
-          this.noteNewerBuild(`run_checkpoint simSchemaVersion ${decoded.simSchemaVersion}`);
+          this.noteNewerBuild(futureCheckpointDetail(decoded));
           return null;
         }
         const stored = await this.readStoredProfile(tx);
@@ -1712,8 +1742,9 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           this.noteRetiredPriorSimCheckpoint(raw);
         }
         // Stale, incompatible, corrupt or already settled: retire it and tombstone its owner atomically.
+        const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
+        if (ownerRunId && !(await this.verifyLease(tx, ownerRunId, true))) return null;
         if (stored.profile !== null) {
-          const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
           const next = appendSettledRunIdV4(stored.profile.settledRunIds, ownerRunId);
           if (!sameRunIdList(next, stored.profile.settledRunIds)) {
             await tx.put(PROFILE_V4_KEY, { ...stored.profile, settledRunIds: next });
@@ -1726,29 +1757,20 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   async commitSectorCheckpoint(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4> {
-    return this.enqueue(async () => {
-      const next = stampCheckpointV4(req.checkpoint);
-      // Claim the lease BEFORE opening the transaction: an IndexedDB transaction must not be
-      // held open across the async BroadcastChannel arbitration window.
-      const ownsRun = await this.acquireTabLock(next.runId);
-      return this.store.transaction('readwrite', async (tx) => this.writeCheckpoint(tx, next, req.profile, ownsRun));
-    });
-  }
-
-  async saveCheckpointNow(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4> {
     const next = stampCheckpointV4(req.checkpoint);
-    if (!this.holdsTabLock(next.runId)) return this.commitSectorCheckpoint(req);
     return this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => this.writeCheckpoint(tx, next, req.profile, true)),
+      this.store.transaction('readwrite', (tx) => this.writeCheckpoint(tx, next, req.profile)),
     );
   }
 
-  /** Must run inside a readwrite transaction with the lease already arbitrated. */
+  async saveCheckpointNow(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4> {
+    return this.commitSectorCheckpoint(req);
+  }
+
   private async writeCheckpoint(
     tx: TxHandle,
     next: RunCheckpointV4,
     callerProfile: ProfileSaveV4,
-    ownsRun: boolean,
   ): Promise<CheckpointCommitResultV4> {
     const stored = await this.readStoredProfile(tx);
     const base = stored.profile ?? callerProfile;
@@ -1757,7 +1779,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     const raw = await tx.get(RUN_CHECKPOINT_KEY);
     const decoded = raw === undefined ? null : decodeCheckpointV4(raw);
     if (decoded !== null && decoded.kind === 'future') {
-      this.noteNewerBuild(`run_checkpoint simSchemaVersion ${decoded.simSchemaVersion}`);
+      this.noteNewerBuild(futureCheckpointDetail(decoded));
       return { ok: false, conflict: 'newer_build', profile: base };
     }
     if (decoded !== null && decoded.kind === 'retire' && decoded.reason === 'legacy') {
@@ -1774,15 +1796,14 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     if (decoded !== null && decoded.kind === 'valid' && decoded.checkpoint.ownerRunId !== next.runId) {
       return { ok: false, conflict: 'foreign_checkpoint_owner', ownerRunId: decoded.checkpoint.ownerRunId, profile: base };
     }
+    const ownsRun = decoded?.kind === 'valid'
+      ? await this.verifyLease(tx, next.runId)
+      : await this.claimLease(tx, next.runId);
+    if (!ownsRun) return { ok: false, conflict: 'tab_lock', profile: base };
     // Idempotent retry of the same (or an older) boundary by the same owner.
     if (decoded !== null && decoded.kind === 'valid' && decoded.checkpoint.paidThroughSector >= next.paidThroughSector) {
       return { ok: true, profile: base };
     }
-    // Another tab owns this run's lease: do not overwrite its checkpoint.
-    if (!ownsRun) return { ok: false, conflict: 'tab_lock', profile: base };
-
-    // Durable progress read inside the transaction wins over the caller's snapshot; the caller's
-    // latest settings / picks / practice builds are merged in without losing anything.
     const merged = stored.profile === null ? callerProfile : mergeProfilesV4(stored.profile, callerProfile);
     const persisted: ProfileSaveV4 = { ...normalizeProfileV4(merged), updatedAtIso: nowIso() };
     await tx.put(PROFILE_V4_KEY, persisted);
@@ -1803,13 +1824,16 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           // (not even a misdirected `deleteCheckpointRunId` aimed at a live campaign run).
           return stored.profile ?? req.profile;
         }
-        const deleteOwn =
-          req.deleteCheckpointRunId !== null &&
-          decoded !== null &&
-          decoded.kind === 'valid' &&
-          decoded.checkpoint.ownerRunId === req.deleteCheckpointRunId;
+        const matching = decoded?.kind === 'valid' && decoded.checkpoint.ownerRunId === req.runId;
+        if (req.deleteCheckpointRunId !== null && req.deleteCheckpointRunId !== req.runId) {
+          throw new RunLeaseConflictError(req.deleteCheckpointRunId);
+        }
+        if (matching && !(await this.verifyLease(tx, req.runId))) throw new RunLeaseConflictError(req.runId);
+        const deleteOwn = matching && req.deleteCheckpointRunId === req.runId;
         const base = stored.profile === null ? req.profile : mergeProfilesV4(stored.profile, req.profile);
-        const settledProfile = settleRunIntoProfileV4(base, req);
+        const settledProfile = (req.practiceBuilds ?? []).reduce(
+          recordPracticeBuildSnapshot, settleRunIntoProfileV4(base, req),
+        );
         await tx.put(PROFILE_V4_KEY, settledProfile);
         if (deleteOwn) await tx.delete(RUN_CHECKPOINT_KEY);
         return settledProfile;
@@ -1828,13 +1852,14 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (decoded.kind === 'future') return;
         const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
         if (ownerRunId !== runId) return;
+        if (!(await this.verifyLease(tx, runId))) throw new RunLeaseConflictError(runId);
         const stored = await this.readStoredProfile(tx);
-        if (stored.profile !== null) {
-          await tx.put(PROFILE_V4_KEY, {
-            ...stored.profile,
-            settledRunIds: appendSettledRunIdV4(stored.profile.settledRunIds, ownerRunId),
-          });
-        }
+        if (stored.newer) return;
+        const profile = stored.profile ?? createDefaultProfileV4();
+        await tx.put(PROFILE_V4_KEY, {
+          ...profile,
+          settledRunIds: appendSettledRunIdV4(profile.settledRunIds, ownerRunId),
+        });
         await tx.delete(RUN_CHECKPOINT_KEY);
       }),
     );
@@ -1846,45 +1871,22 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   async consumeCheckpointForResume(runId: string, expected?: CheckpointExpectationV4): Promise<RunCheckpointV4 | null> {
-    const readLive = (): Promise<{ readonly cp: RunCheckpointV4 | null; readonly settled: boolean }> =>
-      this.store.transaction('readonly', async (tx) => {
-        const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
-        if (decoded.kind !== 'valid') return { cp: null, settled: false };
-        const stored = await this.readStoredProfile(tx);
-        return { cp: decoded.checkpoint, settled: isSettled(stored.profile, decoded.checkpoint) };
-      });
-    const peeked = await readLive();
-    if (peeked.cp === null || peeked.cp.ownerRunId !== runId) {
-      this.lastResumeRejection = 'missing';
-      return null;
-    }
-    if (!(await this.acquireTabLock(runId))) {
-      this.lastResumeRejection = 'tab_lock';
-      return null;
-    }
-    // The lease arbitration takes time: the run may have settled, been replaced, or failed the
-    // caller's registry check meanwhile, so the record is re-read before the lease is honoured.
-    let fresh: { readonly cp: RunCheckpointV4 | null; readonly settled: boolean };
-    try {
-      fresh = await readLive();
-    } catch (err: unknown) {
-      this.releaseTabLock(runId);
-      throw err;
-    }
-    const cp = fresh.cp;
-    if (
-      cp === null ||
-      cp.ownerRunId !== runId ||
-      fresh.settled ||
-      (expected !== undefined && expected.simSchemaVersion !== cp.simSchemaVersion) ||
-      (expected !== undefined && expected.contentHash !== cp.contentHash)
-    ) {
-      this.releaseTabLock(runId);
-      this.lastResumeRejection = 'missing';
-      return null;
-    }
-    this.lastResumeRejection = 'none';
-    return cp;
+    return this.enqueue(() => this.store.transaction('readwrite', async (tx) => {
+      const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
+      const cp = decoded.kind === 'valid' ? decoded.checkpoint : null;
+      const stored = await this.readStoredProfile(tx);
+      if (!cp || cp.ownerRunId !== runId || stored.newer || isSettled(stored.profile, cp) ||
+          (expected && (expected.simSchemaVersion !== cp.simSchemaVersion || expected.contentHash !== cp.contentHash))) {
+        this.lastResumeRejection = 'missing';
+        return null;
+      }
+      if (!(await this.claimLease(tx, runId))) {
+        this.lastResumeRejection = 'tab_lock';
+        return null;
+      }
+      this.lastResumeRejection = 'none';
+      return cp;
+    }));
   }
 
   flush(): Promise<void> {
@@ -1917,32 +1919,10 @@ function stampCheckpointV4(checkpoint: RunCheckpointV4): RunCheckpointV4 {
 }
 
 /* ------------------------------------------------------------------ */
-/* BroadcastChannel multi-tab lease (IndexedDB only; mirrors storage.ts) */
+/* Durable multi-tab lease (IndexedDB only)                            */
 /* ------------------------------------------------------------------ */
 
-type TabLockMessage =
-  | { readonly type: 'probe'; readonly tabId: string }
-  | { readonly type: 'claim' | 'presence'; readonly tabId: string; readonly runId: string; readonly at: number }
-  | { readonly type: 'release'; readonly tabId: string; readonly runId: string };
-
-function decodeLockMessage(raw: unknown): TabLockMessage | null {
-  if (!isRecord(raw) || typeof raw.tabId !== 'string' || typeof raw.type !== 'string') return null;
-  switch (raw.type) {
-    case 'probe':
-      return { type: 'probe', tabId: raw.tabId };
-    case 'release':
-      return typeof raw.runId === 'string' ? { type: 'release', tabId: raw.tabId, runId: raw.runId } : null;
-    case 'claim':
-    case 'presence':
-      return typeof raw.runId === 'string' && typeof raw.at === 'number'
-        ? { type: raw.type, tabId: raw.tabId, runId: raw.runId, at: raw.at }
-        : null;
-    default:
-      return null;
-  }
-}
-
-function newTabId(): string {
+function newLeaseToken(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
@@ -2088,20 +2068,23 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
   static async open(options?: StorageV4AdapterOptions): Promise<IndexedDBStorageV4> {
     if (typeof indexedDB === 'undefined') throw new DOMException('IndexedDB is not available', 'InvalidStateError');
     const { db, notices, retiredLegacyCheckpoint } = await openDatabaseV4(options);
-    return new IndexedDBStorageV4(db, options, notices, retiredLegacyCheckpoint);
+    try {
+      // Private browsing can allow open() but reject the first real transaction.
+      await new IndexedDbTxStore(db).transaction('readwrite', (tx) => tx.get(PROFILE_V4_KEY));
+      return new IndexedDBStorageV4(db, options, notices, retiredLegacyCheckpoint);
+    } catch (error) {
+      db.close();
+      throw error;
+    }
   }
 
   override readonly isDurable = true;
   override readonly durabilityWarning: string | null = null;
 
-  private readonly tabId = newTabId();
-  private readonly arbitrationMs: number;
-  private readonly channel: BroadcastChannel | null;
-  private readonly peers = new Map<string, { runId: string; at: number }>();
-  private claimedRunId: string | null = null;
-  private claimedAt = 0;
+  private lease: { runId: string; token: string } | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
   private readonly onPageHide = (): void => {
-    if (this.claimedRunId !== null) this.releaseTabLock(this.claimedRunId);
+    if (this.lease) this.releaseTabLock(this.lease.runId);
   };
 
   private constructor(
@@ -2111,112 +2094,71 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     retiredLegacyCheckpoint: boolean,
   ) {
     super(new IndexedDbTxStore(db), notices, retiredLegacyCheckpoint);
-    this.arbitrationMs = options?.arbitrationMs ?? DEFAULT_ARBITRATION_MS;
     db.onversionchange = () => {
       options?.onVersionChange?.();
       this.close();
     };
     requestPersistentStorage();
-    if (typeof BroadcastChannel !== 'undefined') {
-      this.channel = new BroadcastChannel(TAB_LOCK_CHANNEL_V4);
-      this.channel.onmessage = (ev: MessageEvent) => this.onLockMessage(ev.data);
-      if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
-    } else {
-      this.channel = null;
-    }
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
   }
 
-  /**
-   * Two-phase lease: a probe round drops dead tabs and reveals current holders; the claim
-   * round resolves simultaneous claims by earliest `at`, then by tab id.
-   */
-  protected override async acquireTabLock(runId: string): Promise<boolean> {
-    if (this.channel === null) return true;
-    if (this.claimedRunId === runId) return true;
-    this.peers.clear();
-    this.post({ type: 'probe', tabId: this.tabId });
-    await sleep(this.arbitrationMs);
-    if (this.heldByPeer(runId)) {
-      this.rejectLock(runId);
+  /** Only a new checkpoint or explicit resume can take over an expired lease. */
+  protected override async claimLease(tx: TxHandle, runId: string): Promise<boolean> {
+    const current = await tx.get(RUN_LEASE_KEY);
+    if (isRecord(current) && current.runId === runId && current.token !== this.lease?.token &&
+        typeof current.expiresAt === 'number' && current.expiresAt > Date.now()) {
+      this.onTabLockConflict?.(runId);
       return false;
     }
-    this.claimedRunId = runId;
-    this.claimedAt = Date.now();
-    this.post({ type: 'claim', tabId: this.tabId, runId, at: this.claimedAt });
-    await sleep(this.arbitrationMs);
-    return this.claimedRunId === runId;
+    const lease = { runId, token: newLeaseToken() };
+    await tx.put(RUN_LEASE_KEY, { ...lease, expiresAt: Date.now() + LEASE_MS });
+    // Do not start renewing until the checkpoint itself has committed.
+    tx.afterCommit!(() => this.startHeartbeat(lease));
+    return true;
   }
 
-  protected override releaseTabLock(runId: string): void {
-    if (this.claimedRunId !== runId) return;
-    this.claimedRunId = null;
-    this.post({ type: 'release', tabId: this.tabId, runId });
+  private startHeartbeat(lease: { runId: string; token: string }): void {
+    if (this.closed) return;
+    this.lease = lease;
+    clearInterval(this.heartbeat);
+    this.heartbeat = setInterval(() => {
+      void this.store.transaction('readwrite', async (renew) => {
+        if (this.lease !== lease || !(await this.verifyLease(renew, lease.runId))) return;
+        await renew.put(RUN_LEASE_KEY, { ...lease, expiresAt: Date.now() + LEASE_MS });
+      }).catch(() => { /* A failed heartbeat cannot authorize a later write. */ });
+    }, LEASE_MS / 3);
   }
 
-  protected override holdsTabLock(runId: string): boolean {
-    return this.claimedRunId === runId;
-  }
-
-  protected override dispose(): void {
-    if (this.claimedRunId !== null) this.releaseTabLock(this.claimedRunId);
-    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.onPageHide);
-    this.channel?.close();
-    this.peers.clear();
-    this.store.close();
-  }
-
-  private heldByPeer(runId: string): boolean {
-    for (const peer of this.peers.values()) if (peer.runId === runId) return true;
+  protected override async verifyLease(tx: TxHandle, runId: string, retiringStale = false): Promise<boolean> {
+    const current = await tx.get(RUN_LEASE_KEY);
+    if (isRecord(current) && current.runId === runId &&
+        typeof current.expiresAt === 'number' && current.expiresAt > Date.now()) {
+      if (this.lease?.runId === runId && this.lease.token === current.token) return true;
+    } else if (retiringStale) return true;
+    if (this.lease?.runId === runId) {
+      this.lease = null;
+      clearInterval(this.heartbeat);
+    }
+    this.onTabLockConflict?.(runId);
     return false;
   }
 
-  private peerWins(peer: { tabId: string; at: number }): boolean {
-    return peer.at < this.claimedAt || (peer.at === this.claimedAt && peer.tabId < this.tabId);
+  protected override releaseTabLock(runId: string): void {
+    const lease = this.lease;
+    if (!lease || lease.runId !== runId) return;
+    this.lease = null;
+    clearInterval(this.heartbeat);
+    // Start synchronously before db.close(). A delayed release must never erase a successor.
+    void this.store.transaction('readwrite', async (tx) => {
+      const current = await tx.get(RUN_LEASE_KEY);
+      if (isRecord(current) && current.token === lease.token) await tx.delete(RUN_LEASE_KEY);
+    }).catch(() => { /* A crashed or closing tab's record expires automatically. */ });
   }
 
-  private onLockMessage(raw: unknown): void {
-    const msg = decodeLockMessage(raw);
-    if (msg === null || msg.tabId === this.tabId) return;
-    switch (msg.type) {
-      case 'probe':
-        if (this.claimedRunId !== null) {
-          this.post({ type: 'presence', tabId: this.tabId, runId: this.claimedRunId, at: this.claimedAt });
-        }
-        return;
-      case 'release':
-        this.peers.delete(msg.tabId);
-        return;
-      case 'claim':
-      case 'presence': {
-        this.peers.set(msg.tabId, { runId: msg.runId, at: msg.at });
-        if (this.claimedRunId === msg.runId) {
-          if (this.peerWins(msg)) {
-            this.loseLock(msg.runId);
-          } else if (msg.type === 'claim') {
-            // Tell the challenger we hold it (and since when), so it backs off.
-            this.post({ type: 'presence', tabId: this.tabId, runId: this.claimedRunId, at: this.claimedAt });
-          }
-        }
-        return;
-      }
-    }
-  }
-
-  private loseLock(runId: string): void {
-    this.releaseTabLock(runId);
-    this.rejectLock(runId);
-  }
-
-  private rejectLock(runId: string): void {
-    this.onTabLockConflict?.(runId);
-  }
-
-  private post(msg: TabLockMessage): void {
-    try {
-      this.channel?.postMessage(msg);
-    } catch {
-      // channel already closed
-    }
+  protected override dispose(): void {
+    this.onPageHide();
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.onPageHide);
+    this.store.close();
   }
 }
 
@@ -2231,18 +2173,6 @@ export class MemoryStorageAdapterV4 extends BaseStorageAdapterV4 {
   constructor(durabilityWarning: string = MEMORY_DURABILITY_WARNING_V4, notices: readonly V4UpgradeNotice[] = []) {
     super(new MemoryTxStore(), notices);
     this.durabilityWarning = durabilityWarning;
-  }
-
-  protected override async acquireTabLock(): Promise<boolean> {
-    return true;
-  }
-
-  protected override releaseTabLock(): void {
-    // single-tab by nature
-  }
-
-  protected override holdsTabLock(): boolean {
-    return true;
   }
 
   protected override dispose(): void {
@@ -2510,19 +2440,6 @@ export class TauriFileStorageV4 extends BaseStorageAdapterV4 {
 
   private constructor(store: FileTxStoreV4, notices: readonly V4UpgradeNotice[], retiredLegacyCheckpoint: boolean) {
     super(store, notices, retiredLegacyCheckpoint);
-  }
-
-  /** The desktop app is single-window; the native store lock serializes disk writes. */
-  protected override async acquireTabLock(): Promise<boolean> {
-    return true;
-  }
-
-  protected override releaseTabLock(): void {
-    // single-tab by nature
-  }
-
-  protected override holdsTabLock(): boolean {
-    return true;
   }
 
   protected override dispose(): void {

@@ -151,6 +151,20 @@ describe('FixedLoop', () => {
     loop.stop();
   });
 
+  it('keeps the interpolated pose during paused repaints and the first resumed frame', () => {
+    const { loop, onStep, onRender } = createLoop(createHarness());
+    loop.advanceFrame(0);
+    loop.advanceFrame(STEP_MS / 2);
+    loop.setPaused(true);
+    loop.advanceFrame(100);
+    loop.invalidateRender();
+    loop.advanceFrame(500);
+    loop.setPaused(false);
+    loop.advanceFrame(1000);
+    expect(onRender.mock.calls.map(([alpha]) => alpha)).toEqual([0, 0.5, 0.5, 0.5, 0.5]);
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
   it('pause renders once and coalesces invalidations, resume has no catch-up burst', () => {
     const harness = createHarness();
     const { loop, onStep, onRender } = createLoop(harness);
