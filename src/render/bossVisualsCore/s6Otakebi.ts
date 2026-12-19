@@ -1,3 +1,4 @@
+import { h01, mod, spriteWriter, type SpriteExtra } from './overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -118,53 +119,10 @@ function v8Jet(legacy: BossJetOverdriveSpec | undefined): BossJetOverdriveSpec |
 
 // ── Overlay (render-only; pure stateless function of the frame's boss state) ───────────────────────────────────
 
-interface SpriteExtra {
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const a01 = (v: number): number => Math.round(clamp01(v) * 1000) / 1000;
 
-function pushSprite(
-  out: BossOverlaySprite[],
-  id: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  alpha = 1,
-  additive = false,
-  tint = 0xffffff,
-  extra?: SpriteExtra,
-): void {
-  const sprite: BossOverlaySprite = {
-    id: sid(id),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: a01(alpha),
-    additive,
-    tint,
-  };
-  if (extra !== undefined) {
-    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
-    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
-    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
-    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
-  }
-  out.push(sprite);
-}
-
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
+const pushSprite = spriteWriter('', a01);
 
 /** Smoke trail: `n` puffs streaming aft (up-screen) on the slipstream from (x, y), growing through `frames` frames. */
 function trail(

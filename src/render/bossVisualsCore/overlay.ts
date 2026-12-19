@@ -1,0 +1,66 @@
+import type { BossOverlayLayer, BossOverlaySprite } from '../bossVisuals';
+import type { SpriteId } from '../sprites/proceduralBakery';
+
+export const mod = (a: number, n: number): number => ((a % n) + n) % n;
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+/** Deterministic per-particle variation in [0, 1). */
+export function h01(n: number): number {
+  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
+  v ^= v >>> 15;
+  v = Math.imul(v, 0x165667b1);
+  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
+}
+
+export type SpriteExtra = Pick<BossOverlaySprite, 'rotation' | 'scaleX' | 'scaleY' | 'dir16Base' | 'dir8Base' | 'flashPartId'>;
+export type SpriteOpts = SpriteExtra & Partial<Pick<BossOverlaySprite, 'alpha' | 'additive' | 'tint'>>;
+
+/** Bind the pack prefix once. Support both the positional and object styles used by the rigs. */
+export function spriteWriter(prefix: string, opacity = clamp01) {
+  return function pushSprite(
+    out: BossOverlaySprite[], name: string, x: number, y: number, layer: BossOverlayLayer,
+    options: SpriteOpts | number = 1, additive = false, tint = 0xffffff, extra?: SpriteExtra,
+  ): void {
+    const opts = typeof options === 'number' ? extra : options;
+    const sprite: BossOverlaySprite = {
+      id: (prefix + name) as SpriteId, x: Math.round(x), y: Math.round(y), layer,
+      alpha: opacity(typeof options === 'number' ? options : options.alpha ?? 1),
+      additive: typeof options === 'number' ? additive : options.additive ?? false,
+      tint: typeof options === 'number' ? tint : options.tint ?? 0xffffff,
+    };
+    if (opts?.rotation !== undefined) sprite.rotation = opts.rotation;
+    if (opts?.scaleX !== undefined) sprite.scaleX = opts.scaleX;
+    if (opts?.scaleY !== undefined) sprite.scaleY = opts.scaleY;
+    if (opts?.dir16Base !== undefined) sprite.dir16Base = opts.dir16Base;
+    if (opts?.dir8Base !== undefined) sprite.dir8Base = opts.dir8Base;
+    if (opts?.flashPartId !== undefined) sprite.flashPartId = opts.flashPartId;
+    out.push(sprite);
+  };
+}
+
+export const SPLIT_HULK_FADE_START_AGE = 125;
+export const SPLIT_HULK_FADE_END_AGE = 155;
+
+/** Compute structural hull scar tier `0..3` from live boss core HP ratio. */
+export function computeBossScarTier(coreHpSub: number, coreMaxHpSub: number): 0 | 1 | 2 | 3 {
+  if (coreMaxHpSub <= 0) return 0;
+  const ratio = coreHpSub / coreMaxHpSub;
+  if (ratio < 0.25) return 3;
+  if (ratio < 0.45) return 2;
+  if (ratio < 0.7) return 1;
+  return 0;
+}
+
+/**
+ * Compute smooth split-hulk alpha across the 180-tick Victory Dance grace window:
+ *  - `age < 82`: `0` (pre-split phases)
+ *  - `82 <= age <= 125`: `1` (full visibility during early drift & formation align)
+ *  - `125 < age < 155`: smooth linear fade `1 → 0` so the plane fly-off (`140..175`) reads crystal-clear
+ *  - `age >= 155`: `0`
+ */
+export function computeSplitHulkAlpha(ageTicks: number): number {
+  if (ageTicks < 82) return 0;
+  if (ageTicks <= SPLIT_HULK_FADE_START_AGE) return 1;
+  if (ageTicks >= SPLIT_HULK_FADE_END_AGE) return 0;
+  return (SPLIT_HULK_FADE_END_AGE - ageTicks) / (SPLIT_HULK_FADE_END_AGE - SPLIT_HULK_FADE_START_AGE);
+}

@@ -81,7 +81,7 @@ export function torchGoutFrame(shot: Readonly<Pick<PlayerShotSlot, 'ageTicks' | 
   const travel = range > 0 ? Math.hypot(shot.x - shot.originX, shot.y - shot.originY) / range : 0;
   const life = shot.maxAgeTicks > 0 ? shot.ageTicks / shot.maxAgeTicks : 0;
   const t = Math.max(travel, life);
-  const jitter = (((shot.uid * 3) % 3) + 3) % 3 * 0.2 - 0.2;
+  const jitter = ((shot.uid % 3) + 3) % 3 * 0.2 - 0.2;
   return Math.max(0, Math.min(5, Math.floor(t * 6 + (shot.ageTicks > 0 ? jitter : 0))));
 }
 

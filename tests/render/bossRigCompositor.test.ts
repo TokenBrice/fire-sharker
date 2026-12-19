@@ -1397,6 +1397,38 @@ describe('Core boss dive cues and sliding gun mounts (D-089, D-091)', () => {
     }
   });
 
+  it('S8 holds its jaws closed only while carrying a mine and lights the live eye', () => {
+    const draw = overlayFrames(8, BOSS_S8_VISUAL_SPEC);
+    for (const holding of [true, false]) {
+      const state = {
+        partHoldingMine: () => holding,
+        partInfo: (id: string) => id.endsWith('_core') ? { dx: 3, dy: 0, hpFrac: 1 } : null,
+      };
+      const out = draw(100, state);
+      const claws = out.filter((o) => o.layer === 'over' && o.id.startsWith('v8b_s8_claw_grappler'));
+      expect(claws.length).toBeGreaterThan(0);
+      expect(claws.every((o) => String(o.id) === 'v8b_s8_claw_grappler_' + (holding ? 'closed' : 'open'))).toBe(true);
+      expect(out).toContainEqual(expect.objectContaining({ id: 'v8b_s8_glow_cyan', x: 3, y: 0, additive: true }));
+    }
+  });
+
+  it('S10 seals closed ports and scars the deck according to the current bridge HP', () => {
+    const draw = overlayFrames(10, BOSS_S10_VISUAL_SPEC);
+    for (const [hpFrac, tier] of [[1, 0], [0.69, 1], [0.44, 2], [0.24, 3]] as const) {
+      const out = draw(55, {
+        phaseIndex: 0, formIndex: 0, scarTier: 0, targetDx: 40, targetDy: 180,
+        partInfo: (id) => id === 'boss_s10_crimson_sovereign_core' ? { dx: 0, dy: 0, hpFrac } : null,
+        partShutterOpen: (id) => id !== 'boss_s10_broadside_fl',
+      });
+      const turrets = out.filter((o) => o.dir16Base === 'v8b_s10_broadside_turret');
+      expect(turrets).toHaveLength(3);
+      expect(turrets.some((o) => o.flashPartId === 'boss_s10_broadside_fl')).toBe(false);
+      expect(out.filter((o) => o.flashPartId === 'boss_s10_broadside_fl').map((o) => o.id))
+        .toEqual(['v8b_s10_shutter_l', 'v8b_s10_shutter_r']);
+      expect(out.filter((o) => o.id.startsWith('v8b_s10_dmg_')).map((o) => o.id)).toEqual(tier ? [`v8b_s10_dmg_${tier}`] : []);
+    }
+  });
+
   it('S10 keeps a deck plate and contact shadow beneath each sliding gun and its wreck', () => {
     const spec = BOSS_S10_VISUAL_SPEC;
     const draw = overlayFrames(10, spec);

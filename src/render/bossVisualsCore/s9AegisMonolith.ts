@@ -1,3 +1,4 @@
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossOverlayLayer,
   BossOverlaySprite,
@@ -101,49 +102,9 @@ const cores: BossVisualSpec['cores'] = [
   },
 ];
 
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-interface SpriteOpts {
-  readonly alpha?: number;
-  readonly additive?: boolean;
-  readonly tint?: number;
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  name: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  opts?: SpriteOpts,
-): void {
-  const sprite: BossOverlaySprite = {
-    id: sid(`v8b_s9_${name}`),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(opts?.alpha ?? 1),
-    additive: opts?.additive ?? false,
-    tint: opts?.tint ?? 0xffffff,
-  };
-  if (opts?.rotation !== undefined) sprite.rotation = opts.rotation;
-  if (opts?.scaleX !== undefined) sprite.scaleX = opts.scaleX;
-  if (opts?.scaleY !== undefined) sprite.scaleY = opts.scaleY;
-  if (opts?.flashPartId !== undefined) sprite.flashPartId = opts.flashPartId;
-  out.push(sprite);
-}
+const pushSprite = spriteWriter('v8b_s9_');
 
 function emitPuffs(
   out: BossOverlaySprite[],

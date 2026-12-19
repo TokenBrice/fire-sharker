@@ -99,6 +99,10 @@ import {
 import { getWeaponTier, type WeaponLevel } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
+import { moduleMaskBit } from '@content/systemModules';
+import { drawModuleFx, type ModuleFxFrame } from '@render/moduleFx';
+import { SYS_FLAG } from '@sim/constants';
+import { pushEvent } from '@sim/state/events';
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import type { PlayerShotSlot } from '@sim/state/pools';
@@ -142,6 +146,75 @@ function makeFlamerShot(overrides: Partial<PlayerShotSlot> = {}): PlayerShotSlot
 
 describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions & Player Rings', () => {
   const v8Sprites = bakeV8FxSprites1x();
+
+  it('clips and stitches Phantom Echo fire at the hologram while the plane climbs above it', () => {
+    const players = [{
+      active: true, status: 'Alive' as const, prevInputMask: 0, prevX: 80 * 256, x: 80 * 256,
+      prevY: 180 * 256, y: 175 * 256, echoTicks: 60, echoX: 135 * 256, echoY: 300 * 256,
+    }];
+    const shots = [makeFlamerShot({ ageTicks: 3, weaponLevel: 1, y: 250 * 256 })];
+    const samples = samplePlayerShots(shots, 1, [], players);
+    expect(samples[0]!.maxBottom).toBe(276);
+    expect(samples[0]!.y).toBeLessThan(samples[0]!.maxBottom!);
+    appendV8FlamerRibbonStitches(shots, players, 1, samples);
+    expect(samples[1]).toMatchObject({ x: 135, y: 263, maxBottom: 276 });
+  });
+
+  it('renders one ring per real blast and leaves the live boss warning to the arcade banner', () => {
+    const world = createWorldState(createV07WorldInit({
+      contentHash: 0, seed: 23, mode: 'solo', sectorId: 'classic_s2', weapons: ['wpn_spread', null],
+    }));
+    const vfx = new VfxSystem(23);
+    world.players[0].combatStats.systemFlags |= SYS_FLAG.REACTIVE_ARMOR;
+    world.boss.active = true;
+    world.boss.entryRemainingTicks = 12;
+    pushEvent(world.events, 'boss_warning', 1, 0);
+    pushEvent(world.events, 'deathbomb_save', 1, 0);
+    pushEvent(world.events, 'bomb_detonated', 1, 0)!.kind = 'split';
+    pushEvent(world.events, 'bomb_detonated', 1, 0)!.kind = 'carpet';
+    pushEvent(world.events, 'aoe_pulse', 1, 0)!.kind = 'carpet_blast';
+    pushEvent(world.events, 'shield_shatter', 1, 0);
+    vfx.ingestEvents(world.events, world);
+    expect(vfx.rings.filter((r) => r.active).map((r) => r.maxRadius)).toEqual([90, 28, 72]);
+    expect(vfx.banners.isBossWarningActive()).toBe(true);
+    expect(vfx.callouts.some((c) => c.active && c.banner)).toBe(false);
+  });
+
+  it('keeps the Trophy ward and module strokes faint and steady under reduced flash', () => {
+    const world = createWorldState(createV07WorldInit({
+      contentHash: 0, seed: 24, mode: 'solo', sectorId: 'classic_s2', weapons: ['wpn_spread', null],
+    }));
+    const p = world.players[0];
+    p.moduleMask |= moduleMaskBit('sys_hull_vector_thrusters');
+    p.combatStats.systemFlags |= SYS_FLAG.SABOT_CORE | SYS_FLAG.DIVE_PLANES | SYS_FLAG.BREAKAWAY_MOUNTS | SYS_FLAG.RESERVE_PUMP;
+    p.trophyGuardUses = 1;
+    p.focusCoastTicks = 5;
+    p.fireCooldownTicks = 2;
+    p.prevInputMask = INPUT_BIT.FOCUS | INPUT_BIT.UP;
+    p.prevX = p.x;
+    p.prevY = p.y + 256;
+    p.lastShatterTick = world.tick;
+    p.shieldCharges = 0;
+    p.iFrames = 10;
+    const draw = (vfxTick: number) => {
+      const strokes: number[] = [];
+      const g = {
+        moveTo() { return this; }, lineTo() { return this; }, circle() { return this; }, arc() { return this; },
+        stroke(style: { alpha: number }) { strokes.push(style.alpha); return this; },
+      };
+      drawModuleFx({
+        world, alpha: 1, vfxTick, g: g as unknown as ModuleFxFrame['g'], scale: 2, reducedFlash: true, reducedMotion: true,
+        placePlane: () => null, placeEnemy: () => null,
+      });
+      return strokes;
+    };
+    const active = draw(0);
+    expect(active).toHaveLength(9);
+    expect(active.every((a) => a > 0 && a <= 0.35)).toBe(true);
+    expect(draw(17)).toEqual(active);
+    p.shieldCharges = p.combatStats.maxShieldCharges;
+    expect(draw(17).at(-1)).not.toBe(active.at(-1));
+  });
 
   it('tapers every ribbon to a compact ignition point without a flat cutoff', () => {
     for (const id of [...V8_FLAMER_MED_IDS, ...V8_FLAMER_WIDE_IDS, ...V8_FLAMER_MAX_IDS]) {

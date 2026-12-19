@@ -1,3 +1,4 @@
+import { h01 } from '../bossVisualsCore/overlay';
 import type { BossOverlayLayer, BossOverlaySprite } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
 import { v8DirIndex, v8Frame } from '../sprites/v8Packs';
@@ -73,12 +74,6 @@ function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha =
   target.push(o);
 }
 
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
 const wrap = (a: number): number => {
   let r = a % (Math.PI * 2);
   if (r > Math.PI) r -= Math.PI * 2;
@@ -191,7 +186,7 @@ export function v8C1Overlay(s: Readonly<V8C1Input>, out: V8C1Sprite[]): void {
   // ── muzzle: main-gun blast (3 frames) at the barrel tip, coaxial flicker beside the mantlet
   if (mainAge >= 0 && mainAge < 9) {
     const k = Math.min(2, Math.floor(mainAge / 3));
-    const mx = Math.round(dx * (MUZZLE + 3) + gx), my = Math.round(dy * (MUZZLE + 3) + gy);
+    const mx = Math.round(dx * MUZZLE + gx), my = Math.round(dy * MUZZLE + gy);
     emit(`v8b_c1_muzzle_${k}`, mx, my, 'top');
     emit('v8b_c1_glow_amber', mx, my, 'top', 0.55 - k * 0.15, true);
     if (mainAge < 6) emit('v8b_c1_glow_amber', 0, 0, 'top', 0.25, true);

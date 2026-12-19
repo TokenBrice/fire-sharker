@@ -138,11 +138,21 @@ function drawPilot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
       const v = slot === REG_CLIMBING ? raw >>> 1 : raw;
       if (v === 0) continue;
       const life = Math.min(1, (v >> 18) / PUFF_LIFE_TICKS);
-      const x = ((v & 511) + 0.5) * scale;
-      const y = (((v >> 9) & 511) + 0.5) * scale;
-      const r = PUFF_RADIUS_PX * (1.05 - 0.2 * life) * scale;
+      const cx = (v & 511) + 0.5;
+      const cy = ((v >> 9) & 511) + 0.5;
+      // Only registered slow circles get a bright perimeter. Burn-only puffs have a diffuse centre.
+      let slow = false;
+      for (const field of frame.world.slowFields) {
+        if (field.active && field.ownerPilot === p.pilot && field.kind === 0 && field.radiusFx === PUFF_RADIUS_PX * FX_SCALE &&
+            field.x0 === cx * FX_SCALE && field.y0 === cy * FX_SCALE) {
+          slow = true;
+          break;
+        }
+      }
+      const x = cx * scale, y = cy * scale, r = PUFF_RADIUS_PX * scale;
       g.circle(x, y, r).fill(fillStyle(colors.sparkSpread!.color, 0.06 + 0.12 * life));
-      g.circle(x, y, r).stroke(strokeStyle(colors.empRing!.color, scale, 0.18 + 0.32 * life));
+      if (slow) g.circle(x, y, r).stroke(strokeStyle(colors.empRing!.color, scale, 0.22 + 0.32 * life));
+      else g.circle(x, y, r * 0.6).fill(fillStyle(colors.empRingCore!.color, 0.04 + 0.06 * life));
     }
   }
 

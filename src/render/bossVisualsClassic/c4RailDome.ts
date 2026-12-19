@@ -1,3 +1,4 @@
+import { h01, mod } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -162,15 +163,6 @@ function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha =
   target.push(o);
 }
 
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising (north) and drifting east. */
 function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
@@ -248,7 +240,8 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // destroyed hardpoints burn in their sockets; the derailed gun car burns in its cradle
   if (!dead) {
     for (let i = 0; i < PART_SOCKETS.length; i++) {
-      const [id, x, y] = PART_SOCKETS[i]!;
+      const [id, ox, oy] = PART_SOCKETS[i]!;
+      const [x, y] = s.lastPartOffset?.(id) ?? [ox, oy];
       if (s.partAlive(id)) continue;
       // the cannon magazines burn in their open barbettes; the torn radiator banks vent steam and soot
       if (i >= 2) fire(x - 1, y + 1, t, 60 + i, false, 'top');
@@ -256,9 +249,10 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       puffs('v8b_c4_bigsoot', 6, x + 3, y - 6, t, 2, 8, 70 + i, 'top', 0.85, 0.34, 0.16);
     }
     if (!s.partAlive(GUN_CAR)) {
-      fire(70, 10, t, 80, true, 'top');
-      fire(76, -4, t, 81, false, 'top');
-      puffs('v8b_c4_bigsoot', 6, 74, -6, t, 4, 7, 82, 'top', 0.9, 0.34, 0.18);
+      const [x, y] = s.lastPartOffset?.(GUN_CAR) ?? [72, 8];
+      fire(x - 2, y + 2, t, 80, true, 'top');
+      fire(x + 4, y - 12, t, 81, false, 'top');
+      puffs('v8b_c4_bigsoot', 6, x + 2, y - 14, t, 4, 7, 82, 'top', 0.9, 0.34, 0.18);
     }
   }
 

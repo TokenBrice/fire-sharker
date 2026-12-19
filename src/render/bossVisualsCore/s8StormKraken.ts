@@ -1,3 +1,4 @@
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossOverlayLayer,
   BossOverlaySprite,
@@ -114,53 +115,9 @@ const parts: readonly BossPartVisualSpec[] = S8_TENTACLE_ARMS.map((arm): BossPar
 
 // ── Deterministic stateless overlay helpers (zero module-level mutable state) ──
 
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-interface SpriteExtra {
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly dir16Base?: string;
-  readonly flashPartId?: string;
-}
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  name: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  alpha = 1,
-  additive = false,
-  tint = 0xffffff,
-  extra?: SpriteExtra,
-): void {
-  const sprite: BossOverlaySprite = {
-    id: sid(`v8b_s8_${name}`),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(alpha),
-    additive,
-    tint,
-  };
-  if (extra !== undefined) {
-    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
-    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
-    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
-    if (extra.dir16Base !== undefined) sprite.dir16Base = extra.dir16Base;
-    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
-  }
-  out.push(sprite);
-}
+const pushSprite = spriteWriter('v8b_s8_');
 
 function emitPuffs(
   out: BossOverlaySprite[],
@@ -276,7 +233,7 @@ function emitTentacleChain(
   time: number,
   tick: number,
   phase: number,
-  shutterOpen: boolean,
+  holdingMine: boolean,
   fade: number,
 ): void {
   const sx = arm.shoulderX;
@@ -338,8 +295,7 @@ function emitTentacleChain(
   if (arm.kind === 'lasher') {
     clawName = 'claw_lasher';
   } else if (arm.kind === 'grappler') {
-    const gripped = !shutterOpen || mod(tick + armIdx * 28, 96) < 34;
-    clawName = gripped ? 'claw_grappler_closed' : 'claw_grappler_open';
+    clawName = holdingMine ? 'claw_grappler_closed' : 'claw_grappler_open';
   } else {
     clawName = 'claw_siphon';
   }
@@ -374,7 +330,7 @@ function emitTentacleChain(
  *    stumps (`v8b_s8_stump_wreck` + sparks + soot) at the shoulder sockets when an arm is severed
  *  - Defeat mantle breakup with tumbling `v8b_s8_piece_mantle_l/r` & `v8b_s8_piece_crown`, rising steam & fire
  */
-export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
+export function v8S8Overlay(s: Readonly<BossOverlayState & { partHoldingMine?: (id: string) => boolean }>, out: BossOverlaySprite[]): void {
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -472,8 +428,9 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       }
       if (armPresence === 1) continue;
 
-      const shutterOpen = s.partShutterOpen?.(arm.partId) ?? true;
-      emitTentacleChain(out, arm, i, tx, ty, t, tick, phase, shutterOpen, fade);
+      // Older overlay callers expose only the mechanical shutter pose.
+      const holdingMine = s.partHoldingMine?.(arm.partId) ?? (s.partShutterOpen?.(arm.partId) === false);
+      emitTentacleChain(out, arm, i, tx, ty, t, tick, phase, holdingMine, fade);
     }
 
     // 4. Mantle atmospheric FX (when surfaced / live).
@@ -502,7 +459,8 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
       // Eye-lens abyssal core glow (brightens when arms are severed or in P3 Maelstrom).
       const eyeIntensity = (liveArms === 0 || phase >= 2 ? 0.58 : 0.28) + 0.16 * Math.sin(t * 0.22);
-      pushSprite(out, 'glow_cyan', EYE_OFFSET_X, EYE_OFFSET_Y, 'top', eyeIntensity * fade, true, 0xffffff, {
+      const eye = s.partInfo?.(CORE_ID);
+      pushSprite(out, 'glow_cyan', eye?.dx ?? 0, eye?.dy ?? 0, 'top', eyeIntensity * fade, true, 0xffffff, {
         scaleX: liveArms === 0 || phase >= 2 ? 1.45 : 1.1,
         scaleY: liveArms === 0 || phase >= 2 ? 1.45 : 1.1,
       });

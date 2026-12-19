@@ -1,3 +1,4 @@
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -91,50 +92,7 @@ function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisual
 
 // ── Overlay (render-only; pure stateless function of the frame's boss state; zero module-level mutable state) ─────
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-interface SpriteOpts {
-  readonly alpha?: number;
-  readonly additive?: boolean;
-  readonly tint?: number;
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  id: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  opts?: SpriteOpts,
-): void {
-  const o: BossOverlaySprite = {
-    id: sid(P + id),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(opts?.alpha ?? 1),
-    additive: opts?.additive ?? false,
-    tint: opts?.tint ?? 0xffffff,
-  };
-  if (opts?.rotation !== undefined) o.rotation = opts.rotation;
-  if (opts?.scaleX !== undefined) o.scaleX = opts.scaleX;
-  if (opts?.scaleY !== undefined) o.scaleY = opts.scaleY;
-  if (opts?.flashPartId !== undefined) o.flashPartId = opts.flashPartId;
-  out.push(o);
-}
-
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
+const pushSprite = spriteWriter(P);
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
 function puffs(
@@ -465,7 +423,7 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
         puffs(out, 'bigsoot', 6, px + 3, py - 6, t, 2, 8, 70 + i, 'top', 0.9, 0.3, 0.18);
         continue;
       }
-      if (isTurned && broadsideAmt > 0.25) {
+      if (isTurned && broadsideAmt > 0.25 && s.partShutterOpen?.(id) !== false) {
         const info = s.partInfo?.(id);
         const tx = info ? info.dx : rx(x, y);
         const ty = info ? info.dy : ry(x, y);

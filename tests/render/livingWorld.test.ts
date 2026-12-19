@@ -19,6 +19,7 @@ import { CONTENT_REGISTRY } from '@content/registry';
 import { BIOME_THEMES } from '@render/biomes';
 import {
   BOSS_S1_VISUAL_SPEC,
+  BOSS_S2_VISUAL_SPEC,
   BOSS_S3_VISUAL_SPEC,
   BOSS_S4_VISUAL_SPEC,
   BOSS_S5_VISUAL_SPEC,
@@ -802,6 +803,32 @@ describe('shutterBunkerPose', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('Destructible bridges, charred canopies, off-screen pruning & freight train', () => {
+  it('emits girder debris once for a visible S5 truss, never for an offscreen or suppressed anchor', () => {
+    const world = makeWorld(203, 'sec_5_frostbound_perimeter');
+    const bridge: TerrainBridgeAnchor = { id: 1, worldY: PLAYFIELD_H + 12, centerX: 135, spanW: 40, spanH: 20, kind: 'ice_truss' };
+    let visible = true;
+    const field = {
+      ...createMockSampler({ bridges: [bridge] }),
+      queryBridgesInWorldYRange(_min: number, _max: number, out: TerrainBridgeAnchor[]) {
+        out.length = 0;
+        if (visible) out.push(bridge);
+        return out.length;
+      },
+    };
+    const vfx = new VfxSystem(world.runSeed, {}, field);
+    const bomb = (scroll: number) => vfx.living.handleBombBlast(135, 10, scroll, world);
+    bomb(0);
+    visible = false;
+    bomb(22);
+    expect(vfx.living.destroyedBridgeIds.size).toBe(0);
+    visible = true;
+    bomb(22);
+    bomb(22);
+    const debris = vfx.debris.filter((d) => d.active && d.kind === 'girder');
+    expect(debris).toHaveLength(4);
+    expect(debris.every((d) => d.y >= 6 && d.y <= 14)).toBe(true);
+  });
+
   it('collapses intact bridges (4 girders + twin water geysers & ripples), chars canopies within 24px, and prunes off-screen', () => {
     const scroll0 = 400;
     const bridgeWorldY = scroll0 + PLAYFIELD_H - 180; // screenY = 180
@@ -1071,6 +1098,31 @@ describe('Pilot banking smoother & wingtip contrail ring buffers', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('Boss Colossus living progression & 0–119 tick chain-detonation', () => {
+  it.each([BOSS_S1_VISUAL_SPEC, BOSS_S2_VISUAL_SPEC, BOSS_S3_VISUAL_SPEC, BOSS_S4_VISUAL_SPEC])(
+    'opens each spawned $bossId core when only future guards remain', (spec) => {
+      const world = makeWorld(49, spec.sectorId);
+      world.tick = 1;
+      Object.assign(world.boss, {
+        active: true, bossId: spec.bossId, phaseIndex: 0, totalHardpoints: spec.parts.length,
+        destroyedHardpoints: spec.parts.filter((part) => !part.activeFromPhase).length,
+      });
+      for (const core of spec.cores) {
+        const slot = world.pools.enemies[allocBossEnemy(world)]!;
+        Object.assign(slot, { bossPartId: core.corePartId, hpSub: 100, maxHpSub: 100 });
+      }
+      const vfx = new VfxSystem(world.runSeed);
+      vfx.observeWorld(world);
+      expect(vfx.living.boss.cores.map((c) => c.shutterOpenT)).toEqual(spec.cores.map(() => 1));
+      expect(vfx.living.boss.wreckedPartIds.size).toBe(world.boss.destroyedHardpoints);
+      const next = spec.parts.find((part) => part.activeFromPhase === 1)!;
+      Object.assign(world.pools.enemies[allocBossEnemy(world)]!, { bossPartId: next.partId, hpSub: 100 });
+      world.boss.phaseIndex = 1;
+      world.tick++;
+      vfx.observeWorld(world);
+      expect(vfx.living.boss.cores[spec.cores.findIndex((c) => c.armorGroup === next.armorGroup)]!.armorBroken).toBe(false);
+    },
+  );
+
   it('derives wrecked sockets, scar tier & steady shutter state from live world.boss, and animates shutter + twin steam jets on boss_armor_broken', () => {
     const world = makeWorld(50);
     world.tick = 1;
@@ -1706,10 +1758,12 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     expect(vfxS3.living.boss.shutteredPartIds.has('boss_s3_rail_fortress_turret_fl')).toBe(false);
     // Close shutter on tick 2 -> tracks shutteredPartIds & emits directional steam_jet!
     wS3.tick = 2;
+    tSlot.x = 78 * FX_SCALE;
+    tSlot.y = 127 * FX_SCALE;
     tSlot.shutterOpen = false;
     vfxS3.observeWorld(wS3);
     expect(vfxS3.living.boss.shutteredPartIds.has('boss_s3_rail_fortress_turret_fl')).toBe(true);
-    expect(vfxS3.steamArcs.some((a) => a.active && a.kind === 'steam_jet')).toBe(true);
+    expect(vfxS3.steamArcs.some((a) => a.active && a.kind === 'steam_jet' && a.x === 78 && a.y === 127)).toBe(true);
 
     // 4. S4 enrage light override & S6 Jet-Mode / Core Overdrive metadata + afterburner sparks
     expect(resolveBossCoreLightOverride(BOSS_S4_VISUAL_SPEC, 0, 1, 1).rgb).toEqual(
@@ -1811,6 +1865,8 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     const pLIdx = allocBossEnemy(wS5);
     const pL = wS5.pools.enemies[pLIdx]!;
     pL.bossPartId = 'boss_s5_cryo_carrier_pylon_l' as unknown as typeof pL.bossPartId;
+    pL.x = 64 * FX_SCALE;
+    pL.y = 127 * FX_SCALE;
     pL.hpSub = 50_000;
     pL.maxHpSub = 50_000;
     const pRIdx = allocBossEnemy(wS5);
@@ -1824,6 +1880,7 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     const cryoMistColor = BOSS_S5_VISUAL_SPEC.cryoAura!.mistColor;
     const mistPuffs = vfxS5.smokePuffs.filter((p) => p.active && p.color === cryoMistColor);
     expect(mistPuffs).toHaveLength(2);
+    expect(mistPuffs.some((p) => Math.abs(p.x - 64) <= 3 && Math.abs(p.y - 127) <= 2)).toBe(true);
     expect(vfxS5.sparks.filter((s) => s.active && (s.color === cryoMistColor || s.color === BOSS_S5_VISUAL_SPEC.cryoAura!.windStreakColor)).length).toBe(2);
 
     // Destroy both cryo pylons -> zero new cryo mist puffs emitted

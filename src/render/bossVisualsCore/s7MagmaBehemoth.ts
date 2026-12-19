@@ -1,3 +1,4 @@
+import { h01, mod, spriteWriter } from './overlay';
 import type {
   BossOverlayLayer,
   BossOverlaySprite,
@@ -98,14 +99,6 @@ const parts: readonly BossPartVisualSpec[] = [
 
 // ── Deterministic stateless overlay helpers (zero module-level mutable state) ──
 
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
@@ -116,43 +109,7 @@ function ang1024ToPixiRot(ang1024: number): number {
   return (ang1024 / 1024) * Math.PI * 2 - Math.PI / 2;
 }
 
-interface SpriteExtra {
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly dir16Base?: string;
-  readonly flashPartId?: string;
-}
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  name: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  alpha = 1,
-  additive = false,
-  tint = 0xffffff,
-  extra?: SpriteExtra,
-): void {
-  const sprite: BossOverlaySprite = {
-    id: sid(`v8b_s7_${name}`),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(alpha),
-    additive,
-    tint,
-  };
-  if (extra !== undefined) {
-    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
-    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
-    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
-    if (extra.dir16Base !== undefined) sprite.dir16Base = extra.dir16Base;
-    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
-  }
-  out.push(sprite);
-}
+const pushSprite = spriteWriter('v8b_s7_');
 
 function emitPuffs(
   out: BossOverlaySprite[],

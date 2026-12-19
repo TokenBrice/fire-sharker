@@ -93,8 +93,8 @@ function drawGuidance(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): voi
   const designator = (p.upgradeMask & DESIGNATOR_BIT) !== 0;
   const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
   if (local && p.focused && regs[REG_RETICLE_DIST]! > 0) {
-    const x = planeX(p, frame.alpha) * scale;
-    const y0 = planeY(p, frame.alpha) * scale;
+    const x = (p.echoTicks > 0 ? px(p.echoX) : planeX(p, frame.alpha)) * scale;
+    const y0 = (p.echoTicks > 0 ? px(p.echoY) : planeY(p, frame.alpha)) * scale;
     const y = y0 - px(regs[REG_RETICLE_DIST]!) * scale;
     SIGHT_STROKE.color = colors.lockBracket!.color;
     SIGHT_STROKE.width = scale;

@@ -1,8 +1,10 @@
+import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
 import { BOSS_C9_HOVERCRAFT_TRIO } from '@content/classic/bosses/c9HovercraftTrio';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
   BossOverlayLayer,
+  BossOverlayPartInfo,
   BossOverlaySprite,
   BossOverlayState,
   BossPartPose,
@@ -127,14 +129,6 @@ function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha =
   target.push(o);
 }
 
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** Smoke column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising and blown aft (down-right). */
@@ -148,10 +142,11 @@ function puffs(prefix: string, x: number, y: number, time: number, n: number, ti
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer): void {
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
+  if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c9_glow_amber', x, y - 4, layer, (big ? 0.42 : 0.3) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c9_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
+  emit('v8b_c9_glow_amber', x, y - 4, layer, ((big ? 0.42 : 0.3) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(`v8b_c9_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
 function lamp(color: 'red' | 'white' | 'amber' | 'green', x: number, y: number, on: boolean, glow = 1): void {
@@ -199,10 +194,12 @@ function fan(prefix: 'fan' | 'efan', x: number, y: number, tick: number, mode: '
 // Per-escort memory of the last live pose and the moment it went down (render-only; reset on a new fight).
 interface EscortMemo { alive: boolean; dx: number; dy: number; deathT: number; wx: number; wy: number }
 const MEMO: EscortMemo[] = ESCORTS.map(() => ({ alive: false, dx: 0, dy: 0, deathT: Number.NaN, wx: 0, wy: 0 }));
+let lastTime = -Infinity;
 const POSE: BossPartPose = { dx: 0, dy: 0, hpSub: 0 };
 
 /** Test/QA hook: forget remembered escort poses and deaths. */
 export function resetV8C9OverlayMemo(): void {
+  lastTime = -Infinity;
   for (const m of MEMO) { m.alive = false; m.deathT = Number.NaN; m.dx = 0; m.dy = 0; m.wx = 0; m.wy = 0; }
 }
 
@@ -236,13 +233,15 @@ function downedEscort(e: Escort, m: EscortMemo, s: Readonly<BossOverlayState>, t
   }
   // crashed: scorched crater, the wreck, a fire that dies down, a soot column, the impact burst
   const w = u - T;
-  emit('v8b_c9_scar_esc', x, y, 'under', 0.9);
-  emit(`v8b_c9_ewreck_${e.key}`, x, y, 'under');
+  const fade = s.wreckAge < 82 ? 1 : computeSplitHulkAlpha(s.wreckAge);
+  if (fade <= 0) return;
+  emit('v8b_c9_scar_esc', x, y, 'under', 0.9 * fade);
+  emit(`v8b_c9_ewreck_${e.key}`, x, y, 'under', fade);
   if (w < 240) {
-    fire(x - 4, y + 2, t, 160 + e.side, w < 120, 'over');
-    fire(x + 8, y - 6, t, 170 + e.side, false, 'over');
+    fire(x - 4, y + 2, t, 160 + e.side, w < 120, 'over', fade);
+    fire(x + 8, y - 6, t, 170 + e.side, false, 'over', fade);
   }
-  puffs(w < 160 ? 'v8b_c9_bigsoot' : 'v8b_c9_soot', x + 2, y - 10, t, 4, 7, 180 + e.side, 'top', w < 300 ? 0.9 : 0.6);
+  puffs(w < 160 ? 'v8b_c9_bigsoot' : 'v8b_c9_soot', x + 2, y - 10, t, 4, 7, 180 + e.side, 'top', (w < 300 ? 0.9 : 0.6) * fade);
   if (w < V8_C9_FRAMES.crash * 3) emit(`v8b_c9_crash_${Math.floor(w / 3)}`, x, y, 'top');
 }
 
@@ -258,21 +257,30 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const by = s.y ?? 0;
 
   // ── Escort bookkeeping: live poses, the moment each one goes down (memory resets with a new fight)
-  const pose: (BossPartPose | null)[] = [];
+  // A scheduled death can be in the future. Only the observed frame clock detects rewinds.
+  if (s.entryTicksLeft > 0 || t < lastTime - 2) resetV8C9OverlayMemo();
+  lastTime = t;
+  const pose: (BossOverlayPartInfo | null)[] = [];
   for (let i = 0; i < ESCORTS.length; i++) {
     const e = ESCORTS[i]!;
     const m = MEMO[i]!;
-    if (s.entryTicksLeft > 0 || t < m.deathT - 2) { m.alive = false; m.deathT = Number.NaN; }
-    let live: BossPartPose | null = null;
+    let live: BossOverlayPartInfo | null = null;
     if (!dead && s.partAlive(e.id)) {
-      live = { dx: e.nominal[0], dy: e.nominal[1], hpSub: e.maxHpSub };
-      if (s.partPose && s.partPose(e.id, POSE)) { live.dx = POSE.dx; live.dy = POSE.dy; live.hpSub = POSE.hpSub; }
+      // The renderer reuses its partInfo scratch object. Snapshot the scaled HP before the next call.
+      const info = s.partInfo?.(e.id);
+      if (info) {
+        live = { ...info };
+      } else if (s.partPose?.(e.id, POSE)) {
+        live = { dx: POSE.dx, dy: POSE.dy, hpFrac: POSE.hpSub / e.maxHpSub };
+      } else {
+        live = { dx: e.nominal[0], dy: e.nominal[1], hpFrac: 1 };
+      }
       m.alive = true; m.dx = live.dx; m.dy = live.dy; m.deathT = Number.NaN;
     } else if (m.alive) {
       m.alive = false;
       if (dead) {
         // alive at the core's death: the renderer holds it at its socket until `WRECK_PART_HIDE_AGE`, then it spins out
-        m.deathT = t - (age - WRECK_PART_HIDE_AGE);
+        m.deathT = tick - age + WRECK_PART_HIDE_AGE;
         m.wx = s.x + e.nominal[0]; m.wy = by + e.nominal[1];
       } else {
         m.deathT = t;
@@ -351,7 +359,7 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const p = pose[i];
     if (!p) continue;
     const x = Math.round(p.dx), y = Math.round(p.dy);
-    const et = v8C9EscortTier(p.hpSub, e.maxHpSub);
+    const et = v8C9EscortTier(p.hpFrac, 1);
     emit(`v8b_c9_ripple_esc_${((tick >> 1) + i) % V8_C9_FRAMES.ripple}`, x, y, 'top');
     if (et > 0) emit(`v8b_c9_edmg_${e.key}_${et}`, x, y, 'top');
     for (let k = 0; k < V8_C9_ESC_FANS.length; k++) {
@@ -403,13 +411,13 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   // ── Defeat: fires over the settling hull, then the crash (impact burst as the wreck appears) and a burning hulk
   if (dead) {
-    const fade = age < 82 ? 1 : Math.max(0, 1 - (age - 82) / 70);
+    const fade = age < 82 ? 1 : computeSplitHulkAlpha(age);
     const spots: readonly (readonly [number, number])[] = age < 82
       ? [[-24, -30], [20, -10], [-6, 14], [24, 30], [-30, 20], [10, -40], [-20, 40]]
       : [[-10, -6], [18, 14], [-22, 30], [4, -30]];
     for (let i = 0; i < spots.length; i++) {
       const [x, y] = spots[i]!;
-      fire(x, y, t, 200 + i, i % 2 === 0, 'top');
+      fire(x, y, t, 200 + i, i % 2 === 0, 'top', fade);
       if (i % 2 === 0) puffs('v8b_c9_bigsoot', x + 4, y - 10, t, 2, 7, 210 + i, 'top', 0.9 * fade);
     }
     if (age >= 82 && age < 82 + V8_C9_FRAMES.crash * 3) emit(`v8b_c9_crash_${Math.floor((age - 82) / 3)}`, 0, 8, 'top');

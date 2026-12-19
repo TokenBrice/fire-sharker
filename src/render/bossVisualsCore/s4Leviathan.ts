@@ -11,6 +11,7 @@
 //
 // Flag off: `withV8CoreS4(legacy)` returns the legacy data unchanged (every getter falls through to the legacy spec).
 
+import { h01, mod, spriteWriter, type SpriteExtra } from './overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -95,52 +96,7 @@ function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisual
 
 // ── Overlay (render-only; pure stateless function of the frame's boss state) ─────────────────────────────────────────
 
-interface SpriteExtra {
-  readonly rotation?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly flashPartId?: string;
-}
-
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-function pushSprite(
-  out: BossOverlaySprite[],
-  id: string,
-  x: number,
-  y: number,
-  layer: BossOverlayLayer,
-  alpha = 1,
-  additive = false,
-  tint = 0xffffff,
-  extra?: SpriteExtra,
-): void {
-  const sprite: BossOverlaySprite = {
-    id: sid(id),
-    x: Math.round(x),
-    y: Math.round(y),
-    layer,
-    alpha: clamp01(alpha),
-    additive,
-    tint,
-  };
-  if (extra !== undefined) {
-    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
-    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
-    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
-    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
-  }
-  out.push(sprite);
-}
-
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
+const pushSprite = spriteWriter('');
 
 /** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising north and drifting east. */
 function puffs(
@@ -466,12 +422,9 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       scaleY: 1.3,
       flashPartId: `${P}core_r`,
     });
-    if (alive[0]) {
+    if (alive[0] && !hammerWarning && !hammerSubmerged) {
       emitHarpoonTetherGlow(out, h0x - CORE_X, h0y, h1x + 20, h1y, t, tick);
     }
-  } else if ((hammerWarning || hammerSubmerged) && alive[1]) {
-    // Even if Harpoon holds station while Hammer burrows, show the active amber tether linking Harpoon to the burrow
-    emitHarpoonTetherGlow(out, h0x - 48, h0y, h1x + CORE_X, h1y, t, tick);
   }
 
   // ── Over the hulls (under the live turrets): burnt-out turret sockets on a hull that still fights

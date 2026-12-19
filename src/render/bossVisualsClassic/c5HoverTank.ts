@@ -1,3 +1,4 @@
+import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -121,15 +122,6 @@ function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha =
   target.push(o);
 }
 
-/** Small deterministic integer hash in [0, 1). */
-function h01(n: number): number {
-  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x165667b1);
-  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
-}
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-
 /** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising and drifting down-right. */
 function puffs(prefix: string, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const frames = 6;
@@ -142,10 +134,11 @@ function puffs(prefix: string, x: number, y: number, time: number, n: number, ti
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'top'): void {
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'top', alpha = 1): void {
+  if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c5_glow_amber', x, y - 4, layer, (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c5_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
+  emit('v8b_c5_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(`v8b_c5_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
 function lamp(id: 'red' | 'white' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
@@ -253,11 +246,12 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (k >= 2) puffs('v8b_c5_soot', x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
       else puffs('v8b_c5_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
     }
-    const podX = [-34, 34];
     for (let i = 0; i < PODS.length; i++) {
       if (s.partAlive(PODS[i]!)) continue;
-      fire(podX[i]! - 1, 6, t, 60 + i, false);
-      puffs('v8b_c5_bigsoot', podX[i]! + 3, -2, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.18);
+      const pod = V8_PARTS[i]!;
+      const [x, y] = s.lastPartOffset?.(pod.partId) ?? [pod.offsetX, pod.offsetY];
+      fire(x - 1, y + 2, t, 60 + i, false);
+      puffs('v8b_c5_bigsoot', x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.18);
     }
     // the sealed reactor hatch glows through its slits while both shield pods stand
     let armour = false;
@@ -277,14 +271,14 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   // ── Defeat: fires all over the hull as the cushion dies, sparks; once the hulk shows it keeps burning in the crack
   if (dead) {
-    const fade = age < HULK_AGE ? 1 : Math.max(0, 1 - (age - HULK_AGE) / 70);
+    const fade = age < 82 ? 1 : computeSplitHulkAlpha(age);
     if (fade > 0) {
       const spots: readonly (readonly [number, number])[] = !hulk
         ? [[-50, -38], [30, -20], [0, 30], [-40, 40], [54, 44], [-20, -54], [62, -20]]
         : [[-6, 10], [24, -2], [-40, 20], [46, -12], [-62, 30]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0);
+        fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
         if (i % 2 === 0) puffs('v8b_c5_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);

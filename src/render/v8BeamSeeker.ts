@@ -64,6 +64,13 @@ type ShotView = Readonly<
   >
 >;
 
+/** The bottom-anchored flash clears the highest banked nose (-13 px).
+ * Leave another 15 px for the longest cruise motor, then ease back to the sim as it travels. */
+export const WASP_MUZZLE_DY = 17;
+export function waspLaunchLift(travelPx: number): number {
+  return Math.max(0, WASP_MUZZLE_DY + 15 - travelPx * 0.5);
+}
+
 function tierOf(level: number): Tier {
   return Math.max(1, Math.min(6, Math.trunc(level) || 1)) as Tier;
 }
