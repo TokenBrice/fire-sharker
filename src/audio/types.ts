@@ -217,6 +217,18 @@ export type SfxId =
   | 'avionics'
   | 'avio_afterburner_dash'
   | 'avio_drone_focus'
+  | 'avio_stasis'
+  | 'module_dive_planes'
+  | 'module_flywheel'
+  | 'module_breakaway'
+  | 'module_reserve_pump'
+  | 'sovereign_guard'
+  | 'trophy_unlock'
+  | 'trophy_trigger'
+  | 'retrofit_reroll'
+  | 'hazard_eruption'
+  | 'hazard_sonar'
+  | 'hazard_laser'
   | 'bomb_launch'
   | 'bomb_detonate'
   | 'bomb_score_emp'
@@ -480,11 +492,13 @@ export type WorkletInMessage =
       readonly patch: string;
       readonly note: number;
       readonly velocity: number;
+      /** Core pattern notes pair their scheduled key-off with this attack. */
+      readonly generation?: number;
       readonly pan?: number;
       /** Optional auto key-off after this many seconds. */
       readonly duration?: number;
     }
-  | { readonly type: 'noteOff'; readonly time: number; readonly channel: number }
+  | { readonly type: 'noteOff'; readonly time: number; readonly channel: number; readonly generation?: number }
   | {
       readonly type: 'pitch';
       readonly time: number;

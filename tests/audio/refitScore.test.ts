@@ -117,7 +117,7 @@ it.each([0.02, 8, 30])('loops until a %s s choice, then cancels the bay queue an
   expect(messages).toContainEqual(expect.objectContaining({ type: 'sfxTrigger', sfx: 'retrofit_select' }));
   expect(messages.filter(m => m.type === 'allNotesOff')).toEqual([{ type: 'allNotesOff', scope: 'music', clearQueue: true }]);
   expect(notes()).toEqual(original.byStep[0]!.map(({ channel, patch, note, vel, pan }) =>
-    ({ type: 'noteOn', time: seconds + 0.05, channel, patch, note, velocity: vel, pan }),
+    ({ type: 'noteOn', time: seconds + 0.05, channel, patch, note, velocity: vel, pan, generation: expect.any(Number) }),
   ));
   expect(seq.getTrack('bgm_sector2')).toBe(original);
 });

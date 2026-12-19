@@ -138,14 +138,14 @@ export const BGM_CLASSIC_CLEAR: FmStreamTrackDef = {
   ],
 };
 
-/** Low Expectations and Little Effort (ROM Track 0x1f, Classic Continue / Game Over) — 200 FM notes, 44 PSG3 hits, loop 0..864 (14.65s). */
+/** Low Expectations and Little Effort (ROM Track 0x1f, Classic Continue / Game Over) — 200 FM notes, 44 PSG3 hits, one-shot 0..864 (14.65s). */
 export const BGM_CLASSIC_GAMEOVER: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_gameover',
   title: 'Low Expectations and Little Effort (Classic Continue / Game Over)',
   key: 'A minor',
   tickRateHz: FIRE_SHARK_TICK_RATE_HZ,
-  loopMode: 'loop',
+  loopMode: 'once',
   loopStartTick: 0,
   loopEndTick: 864,
   patchTable: ['classic_fm_24', 'classic_fm_25', 'classic_fm_26', 'classic_fm_02'],

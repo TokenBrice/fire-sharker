@@ -244,12 +244,29 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
     expect(BGM_CLASSIC_VICTORY.loopMode).toBe('once');
     expect(BGM_CLASSIC_VICTORY.thenTrack).toBe('bgm_debrief');
     expect(BGM_CLASSIC_VICTORY.fmNotes.length).toBeGreaterThan(600);
-    expect(BGM_CLASSIC_GAMEOVER.loopMode).toBe('loop');
+    expect(BGM_CLASSIC_GAMEOVER.loopMode).toBe('once');
     expect(BGM_CLASSIC_GAMEOVER.loopStartTick).toBeLessThan(BGM_CLASSIC_GAMEOVER.loopEndTick);
     expect(BGM_CLASSIC_GAMEOVER.fmNotes.length).toBeGreaterThan(300);
     expect(BGM_CLASSIC_VICTORY.fmNotes.slice(0, 60)).not.toEqual(BGM_CLASSIC_CLEAR.fmNotes.slice(0, 60));
     expect(BGM_CLASSIC_VICTORY.fmNotes.slice(0, 60)).not.toEqual(BGM_CLASSIC_GAMEOVER.fmNotes.slice(0, 60));
     expect(BGM_CLASSIC_CLEAR.fmNotes.slice(0, 60)).not.toEqual(BGM_CLASSIC_GAMEOVER.fmNotes.slice(0, 60));
+  });
+
+  it('ends the Classic Game Over FM cue once, with no wrap or follow-up', () => {
+    let now = 0;
+    const ended: string[] = [];
+    let attacks = 0;
+    const seq = new Sequencer({
+      noteOn: () => { attacks++; },
+      noteOff() {},
+      cancelAll() {},
+    }, () => now, { timers: null, onTrackEnd: id => ended.push(id) });
+    seq.register(BGM_CLASSIC_GAMEOVER);
+    seq.play('bgm_classic_gameover');
+    for (; now < 32; now += 0.025) seq.tick();
+    expect(attacks).toBe(BGM_CLASSIC_GAMEOVER.fmNotes.length / 6);
+    expect(ended).toEqual(['bgm_classic_gameover']);
+    expect(seq.state).toBe('stopped');
   });
 
   it('renders 2 seconds of clean, audible stereo audio through headless FmSynthCore + Sequencer for every Classic track', () => {

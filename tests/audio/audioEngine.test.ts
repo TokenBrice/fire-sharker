@@ -91,6 +91,7 @@ import {
   type TrackData,
   type TrackId,
   type UiCueType,
+  type WorkletInMessage,
   type YmAlgorithm,
 } from '@audio/types';
 
@@ -217,6 +218,18 @@ describe('FmSynthCore — 4-op YM2612 FM', () => {
     expect(first).toBeLessThanOrEqual(at + 1);
   });
 
+  it('rejects a sustained DC input across blocks without bleeding into the other bus', () => {
+    const core = makeCore({
+      constant: { kind: 'psg', name: 'constant', mode: 'square', attack: 0, decay: 0, sustain: 0, release: 0.01, gain: 1 },
+    });
+    // Sub-Hz square stays on its positive plateau throughout this render.
+    core.noteOn(6, 'constant', -120);
+    const signal = renderFrames(core, SR / 2);
+    expect(signal[0]).toBeGreaterThan(0.3);
+    expect(stats(signal.subarray(-128)).peak).toBeLessThan(1e-6);
+    expect(stats(core.sfxL).peak).toBe(0);
+  });
+
   it('tanh soft clip guard: never NaN/Infinity, always within [-1, 1]', () => {
     expect(softClip(Number.NaN)).toBe(0);
     expect(softClip(Number.POSITIVE_INFINITY)).toBe(0);
@@ -246,6 +259,51 @@ describe('FmSynthCore — 4-op YM2612 FM', () => {
     const s = stats(renderFrames(core, 9600));
     expect(s.peak).toBe(0);
   });
+});
+
+it('copies worklet outputs without subarray views, including shorter blocks and a shared stereo bus', async () => {
+  type Processor = {
+    port: { onmessage(event: { data: WorkletInMessage }): void };
+    process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
+  };
+  const register = vi.fn<(_name: string, _ctor: new () => Processor) => void>();
+  vi.stubGlobal('AudioWorkletProcessor', class { port = {}; });
+  vi.stubGlobal('sampleRate', SR);
+  vi.stubGlobal('currentFrame', 0);
+  vi.stubGlobal('registerProcessor', register);
+  try {
+    await import('@audio/fmWorklet');
+    const Processor = register.mock.calls[0]![1];
+    const processor = new Processor();
+    const reference = makeCore();
+    const data: WorkletInMessage = { type: 'batch', messages: [
+      { type: 'noteOn', time: 0, channel: 0, patch: 'bass_slap', note: 45, velocity: 1 },
+      { type: 'sfxTrigger', time: 0, sfx: 'ui_nav', gain: 1, pitch: 0, pan: 0 },
+    ] };
+    processor.port.onmessage({ data });
+    reference.handleMessage(data);
+    for (const n of [128, 256, 64]) {
+      vi.stubGlobal('currentFrame', reference.frame);
+      const stereo = () => [new Float32Array(n), new Float32Array(n)];
+      const outputs = n === 64 ? [stereo()] : [stereo(), stereo()];
+      const views = vi.spyOn(Float32Array.prototype, 'subarray');
+      try {
+        expect(processor.process([], outputs)).toBe(true);
+        expect(views).not.toHaveBeenCalled();
+      } finally {
+        views.mockRestore();
+      }
+      reference.render(n);
+      for (const [channel, music, sfx] of [[0, reference.musicL, reference.sfxL], [1, reference.musicR, reference.sfxR]] as const) {
+        const expected = music.slice(0, n);
+        if (outputs[1]) expect(outputs[1][channel]).toEqual(sfx.slice(0, n));
+        else for (let i = 0; i < n; i++) expected[i] = expected[i]! + sfx[i]!;
+        expect(outputs[0]![channel]).toEqual(expected);
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -347,6 +405,22 @@ describe('32-voice pool — priority stealing', () => {
     // Next graze steals the (new) oldest graze, never the newer hit.
     core.triggerSfx('graze');
     expect(oldest.sfxId).toBe('hit_core');
+  });
+
+  it('ramps a stolen voice across block boundaries without a sharp stereo jump', () => {
+    const core = makeCore();
+    core.triggerSfx('ui_nav', 1, 0, -1);
+    for (let i = 1; i < SFX_VOICE_COUNT; i++) core.triggerSfx('ui_nav', 0);
+    core.render(32);
+    const left = core.sfxL[31]!;
+    expect(Math.abs(left)).toBeGreaterThan(0.05);
+    core.triggerSfx('ui_nav', 1, 0, 1);
+    core.render(1);
+    expect(Math.abs(core.sfxL[0]! - left)).toBeLessThan(0.005);
+    expect(Math.abs(core.sfxR[0]!)).toBeLessThan(0.005);
+    core.render(96);
+    expect(Math.abs(core.sfxR[95]!)).toBeGreaterThan(0.05);
+    expect(Math.abs(core.sfxL[95]!)).toBeLessThan(0.01);
   });
 
   it('NEVER steals priority-10 shield_shatter voices', () => {
@@ -460,6 +534,45 @@ describe('SfxRouter', () => {
     expect(r.route([shot(0)], 0.1).triggers).toHaveLength(1);
   });
 
+  it('coalesces continuous Stasis retriggers across both pilots without blocking other avionics', () => {
+    const router = new SfxRouter();
+    const events = [0, 1].map(pilot => ev('avionics_activated', { kind: 'stasis', pilot }));
+    let count = 0;
+    for (let i = 0; i < 60; i++) count += router.route(events, i / 60).triggers.length;
+    expect(count).toBe(4);
+    expect(router.route([ev('avionics_activated', { kind: 'drone_focus' })], 1).triggers).toHaveLength(1);
+  });
+
+  it('routes distinct audible warnings, survival, Trophy, Refit and module accents', () => {
+    const cases: [AudioSimEvent['type'], string, SfxId][] = [
+      ['boss_attack_cue', 'slag_jet', 'hazard_eruption'],
+      ['boss_attack_cue', 'lightning_column', 'hazard_sonar'],
+      ['boss_attack_cue', 'solid_wall', 'hazard_laser'],
+      ['shield_shatter', 'sovereign_guard', 'sovereign_guard'],
+      ['boon_picked', 'trophy_unlock', 'trophy_unlock'],
+      ['boon_picked', 'trophy_trigger', 'trophy_trigger'],
+      ['retrofit_selected', 'pick_1', 'retrofit_select'],
+      ['retrofit_selected', 'reroll', 'retrofit_reroll'],
+      ['avionics_activated', 'sys_focus_dive_planes', 'module_dive_planes'],
+      ['avionics_activated', 'sys_focus_flywheel', 'module_flywheel'],
+      ['avionics_activated', 'sys_hull_breakaway', 'module_breakaway'],
+      ['avionics_activated', 'sys_warhead_reserve_pump', 'module_reserve_pump'],
+      ['avionics_activated', 'stasis', 'avio_stasis'],
+    ];
+    const signatures = new Set<string>();
+    for (const [type, kind, id] of cases) {
+      const result = new SfxRouter().route([ev(type, { kind })], 0);
+      expect(result.triggers.map(t => t.sfx), kind).toEqual([id]);
+      const core = makeCore();
+      core.triggerSfx(id);
+      const sound = stats(renderFrames(core, SR / 2, 'sfx'));
+      expect(sound.finite, id).toBe(true);
+      expect(sound.peak, id).toBeGreaterThan(0.01);
+      signatures.add(sound.zeroCrossings + '/' + sound.rms.toFixed(4));
+    }
+    expect(signatures.size).toBe(cases.length);
+  });
+
   it('every SFX step references an existing patch; priority-10 set is the critical cues', () => {
     for (const def of Object.values(SFX_BANK)) {
       for (const st of def.steps) expect(PATCH_BANK[st.patch], `${def.id} → ${st.patch}`).toBeDefined();
@@ -483,6 +596,7 @@ describe('SfxRouter', () => {
       'boss_reactor',
       'deathbomb_save',
       'shield_shatter',
+      'sovereign_guard',
     ]);
     // The isolated preview includes the entire sequence. Every live hit is immediate.
     const booms = SFX_BANK.boss_defeat_chain.steps.filter((s) => s.patch === 'sfx_boom');
@@ -781,7 +895,34 @@ describe('Sequencer — lookahead scheduler', () => {
     expect(resumed.length).toBeLessThanOrEqual(windowSteps * 7);
   });
 
-  it('skips missed steps (no burst) when the timer starves without a blur', () => {
+  it('reschedules the first unheard Core step after pause and preserves the next step across starvation', () => {
+    let now = 0;
+    const notes: number[] = [];
+    const seq = new Sequencer({
+      noteOn: (_channel, _patch, note) => notes.push(note),
+      noteOff() {},
+      cancelAll: () => { notes.length = 0; },
+    }, () => now, { timers: null });
+    seq.register({
+      ...BGM_SECTOR1, bpm: 120, channels: [BGM_SECTOR1.channels[0]!], intro: [],
+      loop: [{ name: 'scale', bars: 1, patterns: { 0: 'C4 D4 E4 F4 G4 A4 B4 C5 C4 D4 E4 F4 G4 A4 B4 C5' } }],
+    });
+    seq.play('bgm_sector1');
+    now = 0.1;
+    seq.tick();
+    expect(notes).toEqual([60, 62]); // D4 is queued at 0.175, still unheard.
+    seq.pause();
+    expect(seq.position).toBe(1);
+    now += 20;
+    seq.resume();
+    expect(notes).toEqual([62]);
+    now += 7;
+    seq.tick();
+    expect(notes).toEqual([62, 64]);
+    expect(seq.position).toBe(3);
+  });
+
+  it('limits scheduling to one lookahead when the timer starves without a blur', () => {
     let now = 0;
     const { sink, rec } = fakeSink();
     const seq = new Sequencer(sink, () => now, { timers: null });
@@ -1620,6 +1761,127 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
     } finally {
       globalThis.AudioWorkletNode = origNode;
       globalThis.fetch = origFetch;
+    }
+  });
+
+  it('keeps gesture listeners after both worklet URLs fail, then starts pending music on the next gesture', async () => {
+    const calls: string[] = [];
+    const h = makeStreamHarness({
+      addModule: async url => {
+        calls.push(String(url));
+        if (calls.length <= 2) throw new Error('transient module failure');
+      },
+    });
+    // Browsers can fire statechange before either addModule promise settles.
+    const events = new EventTarget();
+    h.ctx.addEventListener = events.addEventListener.bind(events);
+    h.rawCtx.resume = async () => {
+      h.rawCtx.state = 'running';
+      events.dispatchEvent(new Event('statechange'));
+    };
+    const posted: WorkletInMessage[] = [];
+    vi.stubGlobal('AudioWorkletNode', class {
+      port = { postMessage: (msg: WorkletInMessage) => posted.push(msg) };
+      connect() {}
+      disconnect() {}
+    });
+    const engine = new AudioEngine({
+      createContext: () => h.ctx, workletUrl: '/worklet.js', workletFallbackSource: '// fallback', sequencerTimers: null,
+    });
+    const gestures = new EventTarget();
+    const detach = vi.spyOn(gestures, 'removeEventListener');
+    const unlock = vi.spyOn(engine, 'unlock');
+    const changes: boolean[] = [];
+    engine.onUnlockChange(state => changes.push(state));
+    engine.attachUnlockListeners(gestures);
+    engine.playMusic('bgm_sector1');
+    try {
+      gestures.dispatchEvent(new Event('pointerdown'));
+      expect(await unlock.mock.results[0]!.value).toBe(false);
+      expect(h.ctx.state).toBe('running');
+      expect(calls).toEqual(['/worklet.js', expect.stringMatching(/^blob:/)]);
+      expect(engine.isUnlocked).toBe(false);
+      expect(changes).toEqual([false]);
+      expect(detach).not.toHaveBeenCalled();
+      expect(engine.sequencer.state).toBe('stopped');
+      expect(posted).toEqual([]);
+
+      gestures.dispatchEvent(new Event('keydown'));
+      expect(await unlock.mock.results[1]!.value).toBe(true);
+      expect(changes).toEqual([false, true]);
+      expect(detach).toHaveBeenCalledTimes(4);
+      expect(engine.sequencer.state).toBe('playing');
+      expect(engine.sequencer.currentTrack).toBe('bgm_sector1');
+      expect(posted.some(m => m.type === 'batch' && m.messages.some(n => n.type === 'noteOn'))).toBe(true);
+      gestures.dispatchEvent(new Event('touchend'));
+      expect(unlock).toHaveBeenCalledTimes(2);
+      expect(calls).toHaveLength(3);
+    } finally {
+      await engine.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([true, false])('unlocks without a worklet only when Classic playback starts (decode succeeds = %s)', async success => {
+    const h = makeStreamHarness({
+      addModule: async () => { throw new Error('worklet unavailable'); },
+      decodeAudioData: async () => {
+        if (!success) throw new Error('codec unavailable');
+        return { duration: 10 } as AudioBuffer;
+      },
+    });
+    vi.stubGlobal('fetch', async () => new Response(new ArrayBuffer(2)));
+    const engine = new AudioEngine({
+      createContext: () => h.ctx, workletUrl: 'data:text/javascript,', sequencerTimers: null,
+    });
+    try {
+      engine.setTrackOverride('bgm_classic_s1', '/stage.ogg');
+      engine.playMusic('bgm_classic_s1');
+      expect(await engine.unlock()).toBe(success);
+      expect(h.sources.some(src => src.started)).toBe(success);
+      expect(engine.sequencer.isStreaming).toBe(success);
+      engine.playMusic('bgm_sector1');
+      expect(engine.isUnlocked).toBe(false);
+      expect(engine.sequencer.state).toBe('stopped');
+    } finally {
+      await engine.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores the previous boss note key-off after acceleration but releases its successor on time', async () => {
+    const h = makeStreamHarness();
+    h.rawCtx.currentTime = 0;
+    const core = makeCore();
+    vi.stubGlobal('AudioWorkletNode', class {
+      port = { postMessage: (msg: WorkletInMessage) => core.handleMessage(msg) };
+      connect() {}
+      disconnect() {}
+    });
+    const engine = new AudioEngine({ createContext: () => h.ctx, workletUrl: 'stub', sequencerTimers: null });
+    try {
+      await engine.unlock();
+      engine.sequencer.register({
+        ...BGM_BOSS_ACT, bpm: 120, intro: [], stepsPerBar: 16,
+        channels: [{ channel: 0, patch: 'brass_harmony', volume: 1, pan: 0 }],
+        loop: [{ name: 'hold', bars: 1, patterns: { 0: 'C4 - - - D4 - - - . . . . . . . .' } }],
+      });
+      engine.playMusic('bgm_boss_act');
+      engine.setTempoScale(1.25);
+      const advance = (ticks: number) => {
+        for (let i = 0; i < ticks; i++) {
+          core.render(SR / 40);
+          h.rawCtx.currentTime = core.frame / SR;
+          engine.sequencer.tick();
+        }
+      };
+      advance(22); // D4 at 475 ms, stale C4 key-off at 538 ms
+      expect(core.voices[0]).toMatchObject({ active: true, note: 62, generation: 2, released: false });
+      advance(13); // D4 key-off at 863 ms
+      expect(core.voices[0]!.released).toBe(true);
+    } finally {
+      await engine.dispose();
+      vi.unstubAllGlobals();
     }
   });
 
@@ -3730,6 +3992,22 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       globalThis.AudioWorkletNode = origNode;
     }
   }
+
+  it('ducks only the music during game pause, preserving transport, mute and live volume changes', async () => {
+    await withWorklet(async (engine, _posted, _ctx, gains) => {
+      const [master, , music, sfx] = gains;
+      engine.playMusic('bgm_sector1');
+      engine.setPauseDucked(true);
+      expect(engine.sequencer.state).toBe('playing');
+      expect(music!.value).toBeCloseTo(0.7 * 10 ** (-8 / 20));
+      expect(sfx!.value).toBe(0.9);
+      engine.setVolumes({ muted: true, music: 0.5 });
+      expect(music!.value).toBeCloseTo(0.5 * 10 ** (-8 / 20));
+      engine.setPauseDucked(false);
+      expect(master!.value).toBe(0);
+      expect(music!.value).toBe(0.5);
+    });
+  });
 
   it('keeps proc variants on the normal muted and reduced SFX path and ignores blurred events', async () => {
     await withWorklet(async (engine, posted, _ctx, gains) => {
