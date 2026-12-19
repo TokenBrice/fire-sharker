@@ -37,10 +37,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
-    // Only the whole-`pixi` vendor (~540 kB raw, ~155 kB gzip) sits above the 500 kB
-    // default; splitting inside pixi would cut across class-heritage cycles (TDZ at
-    // runtime), so the limit is tuned to that one vendor while every app chunk stays
-    // well below it.
+    // Keep Pixi intact to avoid initialization cycles across its class hierarchy.
     chunkSizeWarningLimit: 600,
     rolldownOptions: {
       output: {
@@ -62,9 +59,12 @@ export default defineConfig({
               name: (id) => 'pack-' + id.split(/[\\/]/).at(-2),
             },
             { name: 'content-sectors', test: /[\\/]src[\\/]content[\\/]sectors[\\/]/ },
-            { name: 'sim-content', test: /[\\/]src[\\/](sim|content)[\\/]/ },
+            { name: 'content-catalog', test: /[\\/]src[\\/]content[\\/]/ },
+            { name: 'sim-core', test: /[\\/]src[\\/]sim[\\/]/ },
             { name: 'audio-tracks', test: /[\\/]src[\\/]audio[\\/]tracks[\\/]/ },
             { name: 'render-bakery', test: /[\\/]src[\\/]render[\\/]sprites[\\/]/ },
+            { name: 'render-terrain', test: /[\\/]src[\\/]render[\\/]terrain[\\/]/ },
+            { name: 'render-core', test: /[\\/]src[\\/]render[\\/]/ },
             { name: 'ui', test: /[\\/]src[\\/]ui[\\/]/ },
           ],
         },

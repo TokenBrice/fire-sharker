@@ -9,10 +9,8 @@
  * conditionHitTicks counts ticks with any positive contribution. Flat builds have a null meanConditionBps.
  */
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
 import { createServer } from 'vite';
-
-class UsageError extends Error {}
 
 function readOptions(args) {
   const string = { type: 'string' };
@@ -20,54 +18,29 @@ function readOptions(args) {
     stage: string, start: string, preset: string, planes: string, masks: string, y: string,
     fire: string, seeds: string, ticks: string, list: { type: 'boolean' },
   };
-  let parsed;
-  try {
-    parsed = parseArgs({ args: args[0] === '--' ? args.slice(1) : args, options, tokens: true });
-  } catch (err) {
-    throw new UsageError(err.message);
-  }
-  const { values, tokens } = parsed;
-  const seen = new Set();
-  for (const token of tokens) {
-    if (token.kind !== 'option') continue;
-    if (seen.has(token.name)) throw new UsageError(`Use --${token.name} once.`);
-    seen.add(token.name);
-  }
-  if (values.list && seen.size > 1) throw new UsageError('Use --list alone.');
-  return values;
+  return parseOptions(args, options);
 }
 
 function schedule(flags, catalog, defaults) {
-  function choice(key, value, choices) {
-    if (!choices.includes(value)) throw new UsageError(`Invalid --${key} ${JSON.stringify(value)}. Choose from ${choices.join(', ')}.`);
-    return value;
-  }
-  function integer(key, value, min, max) {
-    const n = Number(value);
-    if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < min || n > max) {
-      throw new UsageError(`Use --${key} with integers from ${min} to ${max}.`);
-    }
-    return n;
-  }
   function list(key, parse) {
     if (flags[key] === undefined) return defaults[key];
     const items = flags[key].split(',').map(parse);
     if (new Set(items).size !== items.length) throw new UsageError(`Duplicate value in --${key}.`);
     return items;
   }
-  const stage = choice('stage', flags.stage ?? defaults.stage, catalog.stages.map(s => s.stage));
-  const start = choice('start', flags.start ?? defaults.start, catalog.starts);
+  const stage = choice('--stage', flags.stage ?? defaults.stage, catalog.stages.map(s => s.stage));
+  const start = choice('--start', flags.start ?? defaults.start, catalog.starts);
   if (start === 'boss' && catalog.stages.find(s => s.stage === stage).bossSegment < 0) {
     throw new UsageError(`${stage} has no boss. Use --start stage.`);
   }
   return {
-    stage, start, preset: choice('preset', flags.preset ?? defaults.preset, catalog.presets),
-    planes: list('planes', v => choice('planes', v, catalog.planes)),
-    masks: list('masks', v => choice('masks', integer('masks', v, 0, Number.MAX_SAFE_INTEGER), catalog.masks)),
-    y: list('y', v => integer('y', v, catalog.minY, catalog.maxY)),
-    seeds: list('seeds', v => integer('seeds', v, 0, 0xffffffff)),
-    fire: list('fire', v => choice('fire', v, catalog.fire)),
-    ticks: integer('ticks', flags.ticks ?? defaults.ticks, 1, Number.MAX_SAFE_INTEGER),
+    stage, start, preset: choice('--preset', flags.preset ?? defaults.preset, catalog.presets),
+    planes: list('planes', v => choice('--planes', v, catalog.planes)),
+    masks: list('masks', v => choice('--masks', integer('--masks', v, 0, Number.MAX_SAFE_INTEGER), catalog.masks)),
+    y: list('y', v => integer('--y', v, catalog.minY, catalog.maxY)),
+    seeds: list('seeds', v => integer('--seeds', v, 0, 0xffffffff)),
+    fire: list('fire', v => choice('--fire', v, catalog.fire)),
+    ticks: integer('--ticks', flags.ticks ?? defaults.ticks, 1, Number.MAX_SAFE_INTEGER),
   };
 }
 

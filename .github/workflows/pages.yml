@@ -12,7 +12,8 @@ concurrency:
   group: github-pages
   cancel-in-progress: false
 
-# Full Vitest and Playwright suites run locally (`pnpm verify:v1`) before pushing to `main`.
+# Before pushing to main, pnpm verify:v1 runs full Vitest, the checked build and Chromium smoke.
+# pnpm verify:release adds the full Chromium Playwright suite.
 # CI stays intentionally minimal: contract freeze check + production build (boundaries, typecheck, Vite, bundle check).
 jobs:
   build:
@@ -31,6 +32,8 @@ jobs:
       - run: pnpm build
         env:
           VITE_COOP_URL: ${{ vars.VITE_COOP_URL }}
+      - name: Strip source maps from the Pages artifact
+        run: find dist -type f -name '*.map' -delete
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist

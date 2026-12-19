@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.0.0",
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0",
     "pnpm": ">=9.0.0"
   },
   "scripts": {
@@ -32,6 +32,7 @@
     "verify:v01a": "pnpm check:boundaries && pnpm typecheck && pnpm test:unit && pnpm test:determinism && pnpm test:survival && pnpm test:boss && pnpm test:readability -- -t \"v01a\" && pnpm build",
     "verify:v01b": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build",
     "verify:v1": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build && pnpm test:smoke",
+    "verify:release": "pnpm verify:v1 && pnpm exec playwright test --project=chromium",
     "gfx:capture": "node tools/gfx/capture.mjs",
     "gfx:metrics": "node tools/gfx/metrics.mjs",
     "gfx:sheet": "node tools/gfx/sheet.mjs",

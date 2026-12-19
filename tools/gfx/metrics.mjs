@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Per-frame colour/value metrics (plan §3.3), pure JS. Port of agents/graphics-review/tmp/metrics.py.
-//   node tools/gfx/metrics.mjs <dir|png>... [--ref <dir> [--ref-match demo]] [--match canvas] [--summary] [--md out.md] [--json out.json] [--assert] [--paired|--terrain-only]
+//   node tools/gfx/metrics.mjs <dir|png>... [--ref <dir> [--ref-match demo]] [--match canvas] [--summary] [--md out.md] [--json out.json] [--assert [--lit]] [--paired|--terrain-only]
 // Ours: canvas PNGs are resampled (nearest) to the logical 270x360 playfield, macro block 18 px (1/15 width).
 // --ref frames are original Mega Drive captures: 4x-scaled 320x224, playfield = left 240 native cols, bottom caption
 // rows dropped -> 240x210 native, macro block 16 px (also 1/15 width), so "macro" means the same world size.
@@ -126,20 +126,22 @@ export function frameTag(name) {
 }
 
 /** Plan §3.3 tests 1-4 (frame-measurable parts) -> list of failure strings. */
-export function checkFrame(m, tag) {
+// Default to strict pre-light palette checks for existing fixtures. Use --lit for
+// post-lighting captures (including lit terrain), where shading adds RGB triples.
+export function checkFrame(m, tag, lit = false) {
   const f = [];
   if (tag.type === 'skip') return f;
-  if (m.uniqueColors > 512) f.push(`T4 unique colours ${m.uniqueColors} > 512`);
+  if (!lit && m.uniqueColors > 512) f.push(`T4 unique colours ${m.uniqueColors} > 512`);
   if (tag.type === 'open-sea') {
-    if (m.meanS < 0.65) f.push(`T1 sea S ${m.meanS.toFixed(2)} < 0.65`);
+    if (m.meanS < 0.65) f.push(`T1 sea S ${m.meanS.toFixed(4)} < 0.65`);
     return f;
   }
-  if (m.p05V > 0.15) f.push(`T1 V p05 ${m.p05V.toFixed(2)} > 0.15`);
-  if (m.p95V < 0.75) f.push(`T1 V p95 ${m.p95V.toFixed(2)} < 0.75`);
-  if (tag.bright && m.fracV60 < 0.2) f.push(`T1 V>0.6 ${(m.fracV60 * 100).toFixed(0)}% < 20%`);
-  if (!tag.industrial && m.meanS < 0.45) f.push(`T2 mean S ${m.meanS.toFixed(2)} < 0.45`);
-  if (m.macroV < 0.18) f.push(`T3 macro σV ${m.macroV.toFixed(3)} < 0.18`);
-  if (m.ratio < 1.5) f.push(`T3 macro/micro ${m.ratio.toFixed(2)} < 1.5`);
+  if (m.p05V > 0.15) f.push(`T1 V p05 ${m.p05V.toFixed(4)} > 0.15`);
+  if (m.p95V < 0.75) f.push(`T1 V p95 ${m.p95V.toFixed(4)} < 0.75`);
+  if (tag.bright && m.fracV60 < 0.2) f.push(`T1 V>0.6 ${(m.fracV60 * 100).toFixed(4)}% < 20%`);
+  if (!tag.industrial && m.meanS < 0.45) f.push(`T2 mean S ${m.meanS.toFixed(4)} < 0.45`);
+  if (m.macroV < 0.18) f.push(`T3 macro σV ${m.macroV.toFixed(4)} < 0.18`);
+  if (m.ratio < 1.5) f.push(`T3 macro/micro ${m.ratio.toFixed(4)} < 1.5`);
   return f;
 }
 
@@ -219,7 +221,7 @@ function report(rows, summary) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2).filter((a) => a !== '--'), opt = {}, inputs = [];
   for (let i = 0; i < args.length; i++) {
-    if (['--assert', '--summary', '--paired', '--terrain-only'].includes(args[i])) opt[args[i].slice(2)] = true;
+    if (['--assert', '--lit', '--summary', '--paired', '--terrain-only'].includes(args[i])) opt[args[i].slice(2)] = true;
     else if (args[i].startsWith('--')) {
       const value = args[i + 1];
       if (value === undefined || value.startsWith('--')) { console.error(`missing value for ${args[i]}`); process.exit(2); }
@@ -245,14 +247,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       const tag = frameTag(r.name);
       if (tag.type === 'skip') continue;
       checked++;
-      const fails = checkFrame(r.metrics, tag);
+      const fails = checkFrame(r.metrics, tag, opt.lit);
       if (fails.length) { bad++; console.error(`FAIL ${r.name} [${r.scope}, ${tag.type}]: ${fails.join('; ')}`); }
     }
     if (checked === 0) {
       console.error('no applicable tagged frames found');
       process.exit(1);
     }
-    console.error(bad ? `${bad} frame(s) failed plan §3.3 tests 1-4` : 'all tagged frames pass plan §3.3 tests 1-4');
+    const tests = opt.lit ? '1-3 (lit)' : '1-4 (pre-light)';
+    console.error(bad ? `${bad} frame(s) failed plan §3.3 tests ${tests}` : `all tagged frames pass plan §3.3 tests ${tests}`);
     process.exit(bad ? 1 : 0);
   }
 }

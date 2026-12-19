@@ -66,18 +66,36 @@ export function readSimPins(contentText, goldenText) {
   return { content, sectors: goldens[0], classicStages: goldens[1] };
 }
 
+function coreTable(pack) {
+  if (!/^core-s(?:[789]|10)-(boss|units)$/.test(pack)) return null;
+  return pack.endsWith('-units')
+    ? { file: 'coreS7toS10UnitsArtBible', table: 'UNIT_PACKS', fields: { image: 'expectedImageSha' } }
+    : { file: 'coreS7toS10BossArtBible', table: 'CASES', fields: { manifest: 'manifestSha', image: 'imageSha' } };
+}
+
 export function readArtPins(sourceText, pack) {
   const source = parse(sourceText);
   let block;
-  if (pack === 'v7-planes-jets') block = initializer(source, 'PIN');
+  const table = coreTable(pack);
+  if (table) {
+    const rows = initializer(source, table.table);
+    if (!ts.isArrayLiteralExpression(rows)) throw new Error('Expected a pack table');
+    const matches = rows.elements.filter(row => {
+      const dir = properties(row).get('dir');
+      return dir && ts.isStringLiteral(dir) && dir.text === pack;
+    });
+    if (matches.length !== 1) throw new Error(`Expected one row for ${pack}`);
+    block = matches[0];
+  } else if (pack === 'v7-planes-jets') block = initializer(source, 'PIN');
   else if (pack === 'v7-planes-props') block = initializer(source, 'P2_PINNED');
   else {
     block = initializer(source, 'PINNED');
     if (pack === 's2-small' || pack === 'c-small') block = properties(block).get(pack);
   }
   const entries = properties(block);
-  return ['manifest', 'image'].map((name) => {
-    const node = entries.get(name);
+  const fields = table?.fields ?? { manifest: 'manifest', image: 'image' };
+  return Object.entries(fields).map(([name, key]) => {
+    const node = entries.get(key);
     if (!node || !ts.isStringLiteral(node) || !/^[0-9a-f]{64}$/.test(node.getText().slice(1, -1))) {
       throw new Error(`Expected a SHA-256 literal for ${pack}/${name}`);
     }
@@ -226,6 +244,8 @@ function ownsPack(text, pack) {
 }
 
 function findArtTest(pack) {
+  const table = coreTable(pack);
+  if (table) return `${RENDER_TESTS}/${table.file}.test.ts`;
   if (ART_BIBLE_PACKS.includes(pack)) return `${RENDER_TESTS}/artBible.test.ts`;
   const matches = readdirSync(resolve(ROOT, RENDER_TESTS))
     .filter((name) => name.endsWith('.test.ts'))

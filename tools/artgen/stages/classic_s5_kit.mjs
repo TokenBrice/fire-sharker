@@ -341,7 +341,7 @@ const kitJson = {
 };
 writeFileSync(join(OUT_DIR, 'kit.json'), `${JSON.stringify(kitJson, null, 2)}\n`);
 
-const SCRATCH = '/home/ahirice/.local/share/hobotnica/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/59882ef3-d034-4a85-826a-dfc662c1d999/scratch/q6_sheets';
+const SCRATCH = join(REPO_ROOT, 'agents', 'q6_sheets');
 mkdirSync(SCRATCH, { recursive: true });
 writePng(join(SCRATCH, 'kit_clean_3x.png'), scaleNearest(sheet, 3));
 console.log(`Built assets/tiles/classic_s5/kit.{png,json}: ${indexTiles.length} tiles (${sheet.width}x${sheet.height})`);

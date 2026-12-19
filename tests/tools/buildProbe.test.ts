@@ -104,3 +104,22 @@ describe('flight review build probe', () => {
     });
   });
 });
+
+it.each([
+  ['--typo', '1'], ['--planes', 'wpn_missing'], ['--campaign', 'cor'],
+  ['--preset', 'expert'], ['--seeds', '0'], ['--seeds', '1.2'], ['--jobs', '0'],
+  ['--threat', '1,'], ['--fire', 'hold'], ['--planes', 'toString'],
+])('rejects invalid sweep input %s %s before launching workers', (flag, value) => {
+  const run = spawnSync(process.execPath, ['scripts/balance-sweep.mjs', '--', flag, value], { encoding: 'utf8' });
+  expect(run.status).toBe(2);
+  expect(run.stderr).toContain(flag);
+  expect(run.stdout).toBe('');
+});
+
+it.each([['--planes', 'wpn_missing'], ['--preset', 'expert'], ['--seeds', '7,-1']])(
+  'rejects invalid build probe input %s %s', (flag, value) => {
+    const run = probe(flag, value);
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain(flag);
+  },
+);

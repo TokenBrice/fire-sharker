@@ -17,6 +17,8 @@ const ALIAS_MAP = {
 };
 
 const BANNED_SIM_IDENTIFIERS = new Set([
+  'Function',
+  'eval',
   'Date',
   'performance',
   'crypto',
@@ -371,13 +373,18 @@ for (const filePath of collectFiles(srcDir)) {
           node.exportClause.elements.length > 0 &&
           node.exportClause.elements.every((el) => el.isTypeOnly));
       checkImport(node, node.moduleSpecifier.text, isExportTypeOnly);
-    } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length > 0 &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      checkImport(node, node.arguments[0].text, false);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const spec = node.arguments[0];
+      if (spec && ts.isNoSubstitutionTemplateLiteral(spec) && isSimOrContent) {
+        report(sf, node, 'COMPUTED_IMPORT', 'Use a quoted module specifier in deterministic code');
+      } else if (spec && ts.isStringLiteralLike(spec)) {
+        checkImport(node, spec.text, false);
+      } else if (!(rel === 'src/render/terrain/stageTiles/registry.ts' &&
+          spec && ts.isIdentifier(spec) && spec.text === 'url' &&
+          ts.findAncestor(node, n => ts.isFunctionDeclaration(n) && n.name?.text === 'fetchJsonAsset'))) {
+        // The stage registry imports file: JSON URLs in Node tests. All other imports must be auditable.
+        report(sf, node, 'COMPUTED_IMPORT', 'Use a literal module specifier for dynamic imports');
+      }
     }
 
     // 1b. TAURI_LAYER_LEAK: ban __TAURI__ / __TAURI_INTERNALS__ identifiers, property accesses, and string subscripts outside src/platform/
@@ -403,7 +410,10 @@ for (const filePath of collectFiles(srcDir)) {
     // 1c. AUDIO_WORKLET_PURE: ban DOM & WebAudio-host globals (including globalThis.<banned> and
     // globalThis['<banned>']) in worklet DSP and track data modules; only exempt object/type keys.
     if (isAudioWorkletPure) {
-      if (ts.isIdentifier(node) && BANNED_WORKLET_GLOBALS.has(node.text)) {
+      if (isFmWorklet && ts.isElementAccessExpression(node) &&
+          ['globalThis', 'scope', 'self', 'window'].includes(ts.skipOuterExpressions(node.expression).getText(sf))) {
+        report(sf, node, 'AUDIO_WORKLET_PURE', 'Computed worklet global access is forbidden');
+      } else if (ts.isIdentifier(node) && BANNED_WORKLET_GLOBALS.has(node.text)) {
         const parent = node.parent;
         const isObjectOrTypeKey =
           (ts.isPropertyAssignment(parent) && parent.name === node) ||

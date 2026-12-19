@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
 import { cpus } from 'node:os';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -25,7 +25,8 @@ if (argv[0] === '--worker') {
     const { runHumanTelemetry } = await server.ssrLoadModule('/tests/sim/bots/balanceHarness.ts');
     const order = campaignOrder(campaign);
     const continuous = firePolicy === 'continuous';
-    for (const seed of seedsArg.split(',').map(Number)) {
+    for (let i = 1; i <= Number(seedsArg); i++) {
+      const seed = 101 * i;
       const r = continuous
         ? runHumanTelemetry({ preset, seed, startSectorId: order[0], maxSectorIndex: order.length - 1, p1WeaponId: weapon, firePolicy, threatRank })
         : runGateCampaign(campaign, preset, weapon, [seed], threatRank)[0];
@@ -39,30 +40,46 @@ if (argv[0] === '--worker') {
   process.exit(0);
 }
 
-const { values } = parseArgs({
-  args: argv[0] === '--' ? argv.slice(1) : argv,
-  options: { campaign: { type: 'string' }, preset: { type: 'string' }, planes: { type: 'string' }, seeds: { type: 'string' }, jobs: { type: 'string' }, out: { type: 'string' }, fire: { type: 'string' }, threat: { type: 'string' } },
-});
-const fire = values.fire ?? 'ordinary';
-if (!['ordinary', 'continuous', 'both'].includes(fire)) throw new Error('Use --fire ordinary, continuous or both');
-const policies = fire === 'both' ? ['ordinary', 'continuous'] : [fire];
-const campaigns = (values.campaign ?? 'core,classic').split(',');
-const threats = (values.threat ?? '0').split(',').map(Number);
-for (const t of threats) if (!Number.isInteger(t) || t < 0 || t > 5) throw new Error(`Invalid threat ${t}. Use 0..5`);
-const preset = values.preset ?? 'average';
-const planes = (values.planes ?? Object.keys(PLANES).join(',')).split(',');
-const nSeeds = Number(values.seeds ?? 48);
-const jobs = Number(values.jobs ?? Math.max(1, cpus().length - 1));
-const out = values.out ?? `${ROOT}agents/balance-sweep`;
-for (const p of planes) if (!(p in PLANES)) throw new Error(`Unknown plane ${p}. Valid: ${Object.keys(PLANES).join(', ')}`);
+function readOptions(args) {
+  const string = { type: 'string' };
+  const values = parseOptions(args, {
+    campaign: string, preset: string, planes: string, seeds: string,
+    jobs: string, out: string, fire: string, threat: string,
+  });
+  function list(key, fallback, parse) {
+    const items = (values[key] ?? fallback).split(',').map(parse);
+    if (new Set(items).size !== items.length) throw new UsageError(`Duplicate value in --${key}.`);
+    return items;
+  }
+  const fire = choice('--fire', values.fire ?? 'ordinary', ['ordinary', 'continuous', 'both']);
+  return {
+    policies: fire === 'both' ? ['ordinary', 'continuous'] : [fire],
+    campaigns: list('campaign', 'core,classic', v => choice('--campaign', v, ['core', 'classic'])),
+    threats: list('threat', '0', v => integer('--threat', v, 0, 5)),
+    preset: choice('--preset', values.preset ?? 'average', ['novice', 'average', 'skilled']),
+    planes: list('planes', Object.keys(PLANES).join(','), v => choice('--planes', v, Object.keys(PLANES))),
+    nSeeds: integer('--seeds', values.seeds ?? 48, 1, Math.floor(0xffffffff / 101)),
+    jobs: integer('--jobs', values.jobs ?? Math.max(1, cpus().length - 1), 1, Number.MAX_SAFE_INTEGER),
+    out: values.out ?? `${ROOT}agents/balance-sweep`,
+  };
+}
+
+let options;
+try {
+  options = readOptions(argv);
+} catch (err) {
+  if (!(err instanceof UsageError)) throw err;
+  console.error(err.message);
+  process.exit(2);
+}
+const { policies, campaigns, threats, preset, planes, nSeeds, jobs, out } = options;
 mkdirSync(out, { recursive: true });
-const seeds = Array.from({ length: nSeeds }, (_, i) => 101 * (i + 1)).join(',');
 
 const cells = threats.flatMap((threat) => policies.flatMap((policy) => campaigns.flatMap((campaign) =>
   planes.map((weapon) => ({ campaign, weapon, policy, threat })))));
 const rows = new Map();
 async function runCell({ campaign, weapon, policy, threat }) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', campaign, preset, weapon, seeds, policy, String(threat)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', campaign, preset, weapon, String(nSeeds), policy, String(threat)], { stdio: ['ignore', 'pipe', 'inherit'] });
   let text = '';
   child.stdout.on('data', (d) => (text += d));
   const code = await new Promise((res) => child.on('close', res));

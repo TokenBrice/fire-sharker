@@ -50,3 +50,12 @@ describe('sim probe CLI', () => {
     expect(run.stderr).toContain('classic_s10');
   });
 });
+
+it.each([['--typo', '1'], ['--weapon', 'wpn_missing'], ['--bot', 'expert'], ['--seeds', '7,4294967296']])(
+  'rejects invalid sim probe input %s %s', (flag, value) => {
+    const run = probe('--stage', 'classic_s1', flag, value);
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain(flag);
+    expect(run.stdout).toBe('');
+  },
+);

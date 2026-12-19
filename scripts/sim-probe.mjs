@@ -6,10 +6,8 @@
  * Each stage starts at its arrival par (level 1 for stage one).
  */
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
 import { createServer } from 'vite';
-
-class UsageError extends Error {}
 
 function readOptions(args) {
   const string = { type: 'string' };
@@ -17,40 +15,12 @@ function readOptions(args) {
     stage: string, campaign: string, seed: string, seeds: string,
     bot: string, weapon: string, ticks: string, list: { type: 'boolean' },
   };
-  let parsed;
-  try {
-    // pnpm forwards the separator to package scripts.
-    parsed = parseArgs({ args: args[0] === '--' ? args.slice(1) : args, options, tokens: true });
-  } catch (err) {
-    throw new UsageError(`${err.message}\nValid flags: ${Object.keys(options).map(key => '--' + key).join(', ')}`);
-  }
-  const seen = new Set();
-  for (const token of parsed.tokens) {
-    if (token.kind !== 'option') continue;
-    if (seen.has(token.name)) throw new UsageError(`Use --${token.name} once.`);
-    seen.add(token.name);
-  }
-  const { values } = parsed;
-  if (values.list) {
-    if (seen.size !== 1) throw new UsageError('Use --list alone.');
-  } else if ((values.stage === undefined) === (values.campaign === undefined)) {
+  const values = parseOptions(args, options);
+  if (!values.list && (values.stage === undefined) === (values.campaign === undefined)) {
     throw new UsageError('Choose either --stage ID[,ID...] or --campaign core|classic.');
   }
   if (values.seed !== undefined && values.seeds !== undefined) throw new UsageError('Choose either --seed or --seeds.');
   return values;
-}
-
-function choice(flag, value, choices) {
-  if (!choices.includes(value)) throw new UsageError(`Invalid ${flag} ${JSON.stringify(value)}. Valid values: ${choices.join(', ')}.`);
-  return value;
-}
-
-function integer(flag, value, min, max) {
-  const n = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < min || n > max) {
-    throw new UsageError(`Invalid ${flag} ${JSON.stringify(value)}. Use a decimal integer from ${min} to ${max}.`);
-  }
-  return n;
 }
 
 function outcome(phase, bossTimedOut) {

@@ -66,3 +66,22 @@ const PINNED: Record<string, { manifest: string; image: string }> = {
     expect(() => readArtPins(source.replace(next, '123'), 'core-s1-boss')).toThrow(/SHA-256/);
   });
 });
+
+it('rewrites only the selected Core table row and respects image-only unit pins', () => {
+  const old = 'a'.repeat(64);
+  const current = 'b'.repeat(64);
+  const source = `
+const CASES = [
+  { dir: 'core-s7-boss', manifestSha: '${old}', imageSha: '${old}' },
+  { dir: 'core-s10-boss', manifestSha: '${old}', imageSha: '${old}' },
+];
+const UNIT_PACKS = [{ dir: 'core-s8-units', expectedImageSha: '${old}' }];
+`;
+  const boss = readArtPins(source, 'core-s10-boss');
+  expect(boss.map(p => p.name)).toEqual(['manifest', 'image']);
+  expect(rewritePins(source, [{ pin: boss[0]!, current }])).toBe(
+    source.replace(`'core-s10-boss', manifestSha: '${old}'`, `'core-s10-boss', manifestSha: '${current}'`),
+  );
+  expect(readArtPins(source, 'core-s8-units').map(p => p.name)).toEqual(['image']);
+  expect(() => readArtPins(source, 'core-s9-units')).toThrow(/one row/);
+});

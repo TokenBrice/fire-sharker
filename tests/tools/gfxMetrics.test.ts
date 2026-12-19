@@ -112,6 +112,7 @@ describe('gfx --assert checks (plan §3.3 tests 1-4)', () => {
   });
 
   it('passes a Fire-Shark-like land frame and fails the grey-clamped baseline look', () => {
+    expect(checkFrame({ ...good, meanS: 0.6499 }, { type: 'open-sea' })).toEqual(['T1 sea S 0.6499 < 0.65']);
     expect(checkFrame(good, { type: 'mixed-land', bright: true })).toEqual([]);
     const dull = { ...good, meanS: 0.33, p05V: 0.18, p95V: 0.47, fracV60: 0.03, macroV: 0.07, ratio: 0.76, uniqueColors: 10000 };
     expect(checkFrame(dull, { type: 'mixed-land', bright: true }).map((f) => f.slice(0, 2))).toEqual(['T4', 'T1', 'T1', 'T1', 'T2', 'T3', 'T3']);
@@ -176,6 +177,7 @@ describe('terrain and combat measurement', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('[composite, open-sea]: T4 unique colours 1024 > 512');
     expect(result.stderr).not.toContain('[terrain,');
+    expect(run('--paired', '--lit').status).toBe(0);
   });
 
   it('reports changed-pixel value contrast and skips even partially occluded texture blocks', () => {
