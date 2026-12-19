@@ -86,3 +86,19 @@
     5. **P3 (Helium):** Finished online seats could be swept as expired disconnects in `server/roomCore.mjs`; `v07Freeze.test.ts` needed Phase 1 provenance comment. Fixed both.
     6. **P2/P3 routed to Phase 2 (`P2-D`, owning `src/app/gameController.ts`):** wire `this.online?.finished(world.tick, finalStateHash >>> 0)` at `gameController.ts:2032` and catch `encodeReplayJson` errors on >2h replays at `gameController.ts:2678`.
   - Verification of Committee #1 fixes: `check:boundaries`, `typecheck`, 12 targeted suites (523/523 tests), and `pnpm freeze:sim` (0 drift) all **EXIT 0**.
+
+### Phase 2 (2026-12-19)
+- **Base SHA:** `e3a6e4b2d2bab43dc2cdf6cf2f6637bae2270b29` (after Phase 1 Committee #1 commit `2f203a3c` + optional HUD contracts `e3a6e4b2`)
+- **Merged Workers (5/5 zero-conflict merges, worktrees & branches cleaned):**
+  - `P2-A` (`666194c6`) — Renderer Core, Portrait Resize, WebGL Context Loss, Classic 5-Mode CVD (37 swatch-mode pairs fixed, all Classic & Core sheets pass OKLab ΔE >= 12), Terrain & Boss Poses
+  - `P2-B` (`4725b492`) — Core & Classic Boss Visuals (S10 shutter covers, C9 escort death rewind), VFX, Echo origin, Volt Wasp launch clearance, Sovereign/Module #18–#23 cues, Classic S5 hospital tents olive-green medical cross (`e0bbd1536d2996750f1c1ebdf3dfa28833d00e6c291d22d85036957af56efe7f`)
+  - `P2-C` (`bc5c5815`) — Cabinet HUD, Mobile BossStrip status priority, Desktop co-op wing compactness, Co-op P1-only action strip, Refit Tab+Enter fix, Input/Touch & Accessibility
+  - `P2-D` (`1d9c40b6`) — App Controller, Settlement/Resume/Discard Integrity, Durable Multi-Tab Fencing, Debug Write Gating (Owner Decision #3), Loop Pause Alpha, Rust `is_valid_store`
+  - `P2-E` (`c6bf4af4`) — Audio Worklet Unlock Retry & Classic Fallback, Sequencer Blur Rebase & Note Generations, Stasis Throttle, Voice-Steal Crossfade, 5 Hz DC-Blocker, Zero-Alloc Worklet, Distinct Cues & Pause Ducking
+- **Phase 2 Integration & Pin Commits:** `6ce23052` (S8 `partHoldingMine`, Classic S5 `stageTiles.test.ts` pin, Phase 2 audio hooks), `e81ffc10` (`airframes.test.ts` & `v07Baselines.test.ts` exact pins for Volt Wasp clearance & `torchGoutFrame`).
+  - Verification on `e81ffc10`: 4,418/4,418 Vitest, `CLASSIC_MIX_AUDIT=1` 17/17, `pnpm build`, `test:smoke` 3/3, 13 Chromium E2E specs 52/52, Rust `cargo test` 9/9, `pnpm freeze:sim` 0 drift. Visually verified green hospital crosses, Volt Wasp fuselage clearance, S10 shutter covers, and dark-backed BossStrip.
+- **Committee #2 (`2× Opus xhigh + 2× Helium xhigh` — 2 APPROVE, 2 REQUEST_CHANGES):**
+  - Surfaced 1 blocker (`verifyLease` locking out healthy single tab after >60s sleep/background), 3 majors (Chromium aborting async `pagehide` lease release on reload/bfcache; rotating-hull S2 dead-part wrecks drifting ~57 px; S3 Foundry yard vista phase misalignment on non-768-multiple origins), plus 14 surgical minors.
+- **Phase 2 Committee #2 Remediation (2/2 zero-conflict merges -> `172ef41c`):**
+  - `P2-Rem-A` (`e046e6f6`) — Rotated boss-part wreck poses with captured `ang1024`, snapped S3 Foundry yard origin to global 768 px phase, skipped lost-context GPU warm-up hooks, removed projector closure alloc, closed S10 shutter 6 px gap, unified Volt Wasp launch lift helper, simplified Kraken typing & C9 scratch allocs, Classic S5 olive ramp, and added real Chromium `WEBGL_lose_context` E2E test in `tests/e2e/rendererRecovery.spec.ts`.
+  - `P2-Rem-B` (`a0ae9cff`) — Fixed `verifyLease` same-tab sleep/visibility renewal, `sessionStorage` + `navigator.locks` reload/bfcache recovery, synchronous pending lease rollback, lease-conflict Resume/Discard refresh, full debrief rebuild on settlement retry, WebGL context-loss HUD notice + `online.hold(lost)` + 5s auto-recreate fallback, consistent packaged Tauri debug-write policy + `?weaponLevel=` gating, accurate `sys_hull_breakaway` (`breakawayTicks`) & `sys_warhead_reserve_pump` HUD gating, and 3-attempt AudioWorklet retry backoff cap.
