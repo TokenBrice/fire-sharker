@@ -7,7 +7,7 @@
  *     unexhausted family; a family holding its Rank III Capstone is omitted (2-card offer, `pick_2` rejected).
  *   - Module offers draw from an independent per-pilot PRNG sub-stream keyed by
  *     `(runSeed, pickIndex, slotIndex, pilot, moduleRerollCount)` through `@sim/math/rng`, excluding equipped
- *     and chassis-ineligible modules (Wasp hides the 3 Warheads, Bulwark hides Heavy Plating). Cards come from
+ *     and chassis-ineligible modules (Wasp hides all Warheads, Bulwark hides Heavy Plating). Cards come from
  *     distinct categories, an empty build's first offer leads with an Active, and an offer never shows 2 Actives.
  *   - A Refit Bay is a per-pilot stepper (`[overhaul] → [module] → [crate_module]`). Picking an Active while one is
  *     held replaces it in place; any other pick with all 6 bays full enters an inline SWAP. Both atomically clamp
@@ -181,7 +181,7 @@ export function moduleOfferCountForThreat(threatRank: number): number {
   return threatRank >= THREAT_RANK_5 ? MODULE_OFFER_COUNT_THREAT_5 : MODULE_OFFER_COUNT;
 }
 
-/** Chassis eligibility: Wasp (`maxBombs === 0`) hides the 3 Warheads; Bulwark (`maxShieldCharges === 2`) hides Heavy Plating. */
+/** Chassis eligibility: Wasp (`maxBombs === 0`) hides all Warheads; Bulwark (`maxShieldCharges === 2`) hides Heavy Plating. */
 function isModuleEligible(def: SystemModuleDef, plane: WeaponPlaneDef): boolean {
   switch (def.eligibility) {
     case 'requires_bomb_bay':

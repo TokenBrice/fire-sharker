@@ -265,7 +265,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Core V2 (D-080): a `RunCheckpointV4` stamped by the previous sim schema (the retired Refit v2 state, 7). */
+/** A `RunCheckpointV4` stamped by the previous sim schema (`V07_SIM_SCHEMA_VERSION - 1`). */
 function isPriorSimCheckpoint(raw: unknown): raw is Record<string, unknown> {
   return isRecord(raw) && raw.schemaVersion === V07_RUN_CHECKPOINT_SCHEMA_VERSION && raw.simSchemaVersion === V07_SIM_SCHEMA_VERSION - 1;
 }

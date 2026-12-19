@@ -39,6 +39,8 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
+  TICK_NEVER,
 } from '@sim/constants';
 import {
   FX_INV_SQRT2,
@@ -54,7 +56,7 @@ import {
 } from '@sim/math/fixed';
 import { createRng, hash32, nextInt, type RngState } from '@sim/math/rng';
 import type { EnemySlot, PickupSlot } from '@sim/state/pools';
-import { effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
+import { MAX_MOVE_SPEED_FX, effectiveMoveSpeedFx, hasSystemFlag, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { isBossCoreUid } from '@sim/systems/boss';
 import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
@@ -901,11 +903,25 @@ export class HumanBotController {
       this.threatBuf.length = this.params.maxTrackedBullets;
     }
 
-    // Mirrors `stepPlayerMovement`: FOCUS halves speed; Strafe Rails keeps full speed but drops vertical input.
+    // Mirrors `stepPlayerMovement`: Breakaway Mounts adds +96 Fx/empty socket for 90t; FOCUS halves speed;
+    // Dive Planes overrides Strafe Rails on pure vertical input at 87.5% speed; Rails wins laterally/diagonally.
+    let baseMoveFx = effectiveMoveSpeedFx(p);
+    if (
+      hasSystemFlag(p, SYS_FLAG.BREAKAWAY_MOUNTS) &&
+      p.lastShatterTick !== TICK_NEVER &&
+      world.tick >= p.lastShatterTick &&
+      world.tick - p.lastShatterTick < SYSTEM_MODULE_PARAMS.breakawayDurationTicks
+    ) {
+      const empty = maxInt(0, p.combatStats.maxShieldCharges - p.shieldCharges);
+      baseMoveFx = minInt(MAX_MOVE_SPEED_FX, baseMoveFx + empty * SYSTEM_MODULE_PARAMS.breakawaySpeedPerEmptyFx) & ~1;
+    }
     const rails = focused && hasSystemFlag(p, SYS_FLAG.STRAFE_RAILS);
-    const moveSpeedFx = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
-    const speed = p.chillTicks > 0 ? scaleBps(moveSpeedFx, CHILL_SPEED_BPS) : moveSpeedFx;
-    const diag = rails ? speed : fxMul(FX_INV_SQRT2, speed);
+    const divePlanes = focused && hasSystemFlag(p, SYS_FLAG.DIVE_PLANES);
+    const diveMoveFx = minInt(MAX_MOVE_SPEED_FX, scaleBps(baseMoveFx, SYSTEM_MODULE_PARAMS.divePlanesSpeedBps));
+    const chill = (spd: number): number => (p.chillTicks > 0 ? scaleBps(spd, CHILL_SPEED_BPS) : spd);
+    const baseSpeed = chill(baseMoveFx);
+    const focusSpeed = chill(baseMoveFx >> 1);
+    const diveSpeed = chill(diveMoveFx);
     const windX = boss.active && !boss.defeated && !boss.timedOut && boss.windActiveTicks > 0 ? boss.windForceFx : 0;
 
     const desiredDx = (desiredMask & INPUT_BIT.LEFT) !== 0 ? -1 : (desiredMask & INPUT_BIT.RIGHT) !== 0 ? 1 : 0;
@@ -924,14 +940,25 @@ export class HumanBotController {
     let desiredSoftSq = Number.MAX_SAFE_INTEGER;
 
     for (const [dx, dy] of EVADE_CANDIDATES) {
-      const moveVx = dx * (dy === 0 ? speed : diag);
+      const pureVert = dy !== 0 && dx === 0;
+      const effDy = rails && (!pureVert || !divePlanes) ? 0 : dy;
+      const candSpeed =
+        rails && (!pureVert || !divePlanes)
+          ? baseSpeed
+          : divePlanes && pureVert
+            ? diveSpeed
+            : focused
+              ? focusSpeed
+              : baseSpeed;
+      const candDiag = fxMul(FX_INV_SQRT2, candSpeed);
+      const moveVx = dx * (effDy === 0 ? candSpeed : candDiag);
       let appliedWind = windX;
       if ((moveVx > 0 && appliedWind < 0) || (moveVx < 0 && appliedWind > 0)) {
         const maxOpp = divTrunc(absInt(moveVx), 2);
         appliedWind = clampInt(appliedWind, -maxOpp, maxOpp);
       }
       const vx = moveVx + appliedWind;
-      const vy = rails ? 0 : dy * (dx === 0 ? speed : diag);
+      const vy = effDy * (dx === 0 ? candSpeed : candDiag);
 
       let minSafeSq = Number.MAX_SAFE_INTEGER;
       let minSlack = Number.MAX_SAFE_INTEGER;

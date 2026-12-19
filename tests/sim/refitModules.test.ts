@@ -513,6 +513,20 @@ describe('Breakaway Mounts', () => {
     expect(move(world, RIGHT)).toEqual([784, 0]);
   });
 
+  it('clears lastShatterTick, focused and focusHeldTicks unconditionally on solo death without modules', () => {
+    const world = makeWorld({ modules: [] });
+    const p = p1(world);
+    p.lives = 2;
+    p.shieldCharges = 0;
+    p.bombs = 0;
+    p.lastShatterTick = world.tick;
+    holdFocus(world, 30);
+    expect([p.focused, p.focusHeldTicks]).toEqual([true, 30]);
+    hitPilot(world);
+    expect([p.status, p.lives, p.lastShatterTick]).toEqual(['Alive', 1, TICK_NEVER]);
+    expect([p.focused, p.focusHeldTicks]).toEqual([false, 0]);
+  });
+
   it('clears stored shatter and Flywheel state on co-op beacon redeploy', () => {
     const world = makeWorld({ mode: 'coop', modules: ['sys_hull_breakaway', 'sys_focus_flywheel'] });
     const p = p1(world);

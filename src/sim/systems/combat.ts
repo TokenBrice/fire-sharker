@@ -1192,10 +1192,8 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   p.lastShatterTick = TICK_NEVER;
   p.focusPhysicalStreakTicks = 0;
   p.focusCoastTicks = 0;
-  if (hasSystemFlag(p, SYS_FLAG.FLYWHEEL)) {
-    p.focused = false;
-    p.focusHeldTicks = 0;
-  }
+  p.focused = false;
+  p.focusHeldTicks = 0;
   p.shieldCharges = 0;
   p.bombHolding = false;
   p.bombHoldTicks = 0;

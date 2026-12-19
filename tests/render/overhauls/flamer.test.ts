@@ -14,7 +14,7 @@ import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { FLAMER_BEHAVIOR } from '@sim/systems/weapons/flamer';
 import { drawFlamerOverhauls } from '@render/overhauls/flamer';
 import type { OverhaulRenderFrame } from '@render/overhauls/types';
-import { RUNTIME_COLORS } from '@render/vfx';
+import { RUNTIME_COLORS, playerShotSpriteId } from '@render/vfx';
 import { createV07WorldInit } from '../../sim/bots/campaignBots';
 
 const fam = (family: number, rank: number): number => ((1 << rank) - 1) << (family * 3);
@@ -215,5 +215,27 @@ describe('drawFlamerOverhauls (L4d)', () => {
     };
     expect(arcAfterBomb(fam(2, 1))).toBeCloseTo(240 / 360, 2);
     expect(arcAfterBomb(fam(2, 3))).toBeCloseTo(360 / 480, 2);
+  });
+
+  it('Dragon Core ribbon keeps its focused max-width sprite during Flywheel coast at Lv 1–5 and reverts on expiry', () => {
+    const world = world2p(fam(0, 1), 'wpn_spread', 0);
+    const slot = world.pools.playerShots[0]!;
+    slot.weaponId = 'wpn_flamer';
+    slot.pilot = 0;
+    slot.shotClass = 1;
+    slot.upgradeMask = fam(0, 1);
+    slot.uid = 1;
+    slot.ageTicks = 0;
+    slot.tendrilIdx = 0;
+    for (const lv of [1, 2, 3, 4, 5] as const) {
+      slot.weaponLevel = lv;
+      const held = playerShotSpriteId(slot, [{ prevInputMask: INPUT_BIT.FOCUS, focused: true }]);
+      const coasting = playerShotSpriteId(slot, [{ prevInputMask: 0, focused: true }]);
+      const expired = playerShotSpriteId(slot, [{ prevInputMask: 0, focused: false }]);
+      const fallbackHeld = playerShotSpriteId(slot, [{ prevInputMask: INPUT_BIT.FOCUS }]);
+      expect(coasting).toBe(held);
+      expect(fallbackHeld).toBe(held);
+      expect(expired).not.toBe(held);
+    }
   });
 });

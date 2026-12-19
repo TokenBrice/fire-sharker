@@ -372,9 +372,11 @@ export const BEAM_WING_MAX_RADIUS_FX = 768;
 /** Lv 4–6 core lane threshold (`radiusFx >= 1024`; legacy fallback when `shotClass === 0`). */
 export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 
-/** Minimal per-pilot render hint (FOCUS held) — every Overhaul read comes from the shot's own `upgradeMask`. */
+/** Minimal per-pilot render hint (weapon Focus, falling back to physical FOCUS) — Overhauls read from `shot.upgradeMask`. */
 export type PilotRenderHint = {
   readonly prevInputMask?: number;
+  /** Weapon Focus this tick (includes Flywheel coast); preferred over `prevInputMask` when present. */
+  readonly focused?: boolean;
   // p1 / w11-f2: optional pilot coordinates for flamer ±80 px outer-arc attenuation & >= 8 px nose clearance
   readonly x?: number;
   readonly prevX?: number;
@@ -385,7 +387,9 @@ export type PilotRenderHint = {
 };
 
 function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0 | 1): boolean {
-  return ((pilots?.[pilot]?.prevInputMask ?? 0) & INPUT_BIT.FOCUS) !== 0;
+  const hint = pilots?.[pilot];
+  if (hint?.focused !== undefined) return hint.focused;
+  return ((hint?.prevInputMask ?? 0) & INPUT_BIT.FOCUS) !== 0;
 }
 
 /**

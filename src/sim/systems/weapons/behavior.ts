@@ -153,9 +153,9 @@ export interface V07PilotWeaponView {
   bossDpsWindowStartTick: number;
   bossDpsWindowDmgSub: number;
   /* ---- Refit v2 Focus / movement plumbing (`stepFocusBookkeeping`, once per tick after movement) ---- */
-  /** FOCUS held this tick while Alive. */
+  /** Weapon Focus this tick while Alive (includes Flywheel coast). */
   readonly focused: boolean;
-  /** Consecutive focused ticks (0 once released). */
+  /** Consecutive weapon Focus ticks (0 once released and any Flywheel coast expires). */
   readonly focusHeldTicks: number;
   /** Consecutive ticks without positional change. */
   readonly stillTicks: number;
