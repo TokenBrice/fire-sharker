@@ -100,7 +100,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   }
 
   setVision(mode: ColorBlindMode): boolean {
-    if (mode === this.vision || !this.arena) return false;
+    if (mode === this.vision) return false;
     this.vision = mode;
     const previous = this.displayPalette;
     this.displayPalette = terrainPalette(this.data.palette32, mode);

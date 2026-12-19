@@ -91,6 +91,8 @@ export class CoreStageTileField implements StageTileTerrain {
   private vision: ColorBlindMode = 'off';
   displayPalette: Uint32Array;
   private syncedRevision = -1;
+  private foundryOrigin: number | null = null;
+
   private readonly baseSpans: PlacedSpan[] = [];
   private readonly overlaySpans: PlacedSpan[] = [];
   private readonly fallbackTransitions: TerrainTransitionRecord[] = [];
@@ -103,6 +105,15 @@ export class CoreStageTileField implements StageTileTerrain {
     this.core = data.core;
     this.kit = data.kit;
     for (let i = 0; i < LINE_CACHE; i++) this.lineBufs.push(new Uint8Array(ROW_W));
+  }
+
+  setFoundryOrigin(scrollPx: number): boolean {
+    if (this.data.sectorId !== 'sec_3_foundry_rail') return false;
+    const origin = Math.round(scrollPx);
+    if (this.foundryOrigin === origin) return false;
+    this.foundryOrigin = origin;
+    this.lineKeys.fill(EMPTY_LINE);
+    return true;
   }
 
   setVision(mode: ColorBlindMode): boolean {
@@ -154,11 +165,13 @@ export class CoreStageTileField implements StageTileTerrain {
 
   reset(sectorId?: BiomeSectorId | (string & {})): void {
     this.inner.reset(sectorId);
+    this.foundryOrigin = null;
     this.fallbackTransitions.length = 0;
     this.syncedRevision = -1;
   }
 
   observeTimeline(sectorId: BiomeSectorId | (string & {}), segmentIndex: number, scrollPx: number): void {
+    if (this.foundryOrigin === null && segmentIndex === 0) this.setFoundryOrigin(scrollPx);
     this.inner.observeTimeline(sectorId, segmentIndex, scrollPx);
     if (!this.inner.getTransitions) {
       const last = this.fallbackTransitions[this.fallbackTransitions.length - 1];
@@ -377,7 +390,7 @@ export class CoreStageTileField implements StageTileTerrain {
     if (!base) base = this.baseSpans[this.baseSpans.length - 1]!;
     this.fillChunkRow(base.chunk, wyi - base.anchorWy, out);
     if (this.data.sectorId === 'sec_3_foundry_rail' && base.chunk.id === 'act1_yard') {
-      paintFoundryYard(out, wyi - base.anchorWy, base.chunk.rows * TILE);
+      paintFoundryYard(out, wyi - base.anchorWy, base.chunk.rows * TILE, this.foundryOrigin ?? 0);
     }
 
     // 2. Overlay spans (e.g. Core S2 segment-anchored islands over world-periodic ocean/piers):
@@ -459,11 +472,11 @@ export class CoreStageTileField implements StageTileTerrain {
       }
     }
 
-    // 2. Base chunk landmarks (deduplicated for world-anchored periodic filler copies)
-    const seenWorldFiller = new Set<string>();
+    // 2. Half-open spans own individual landmark feet.
+    // A single copy can straddle several consecutive world-filler segments.
     for (let i = 0; i < this.baseSpans.length; i++) {
       const sp = this.baseSpans[i]!;
-      if (sp.endWy < minWy || sp.startWy > maxWy) continue;
+      if (sp.startWy > maxWy || sp.endWy <= sp.startWy) continue;
       const ch = sp.chunk;
       if (ch.landmarks.length === 0) continue;
       const chH = ch.rows * TILE;
@@ -472,11 +485,6 @@ export class CoreStageTileField implements StageTileTerrain {
         const lastK = Math.floor((Math.min(maxWy, sp.endWy) - sp.anchorWy) / chH) + 1;
         for (let k = firstK; k <= lastK; k++) {
           const baseY = sp.anchorWy + k * chH;
-          if (sp.worldAnchored) {
-            const key = `${ch.id}:${baseY}`;
-            if (seenWorldFiller.has(key)) continue;
-            seenWorldFiller.add(key);
-          }
           for (let j = 0; j < ch.landmarks.length; j++) {
             const l = ch.landmarks[j]!;
             const wyTop = baseY + l.y;
@@ -511,7 +519,10 @@ export class CoreStageTileField implements StageTileTerrain {
         for (let j = 0; j < ch.landmarks.length; j++) {
           const l = ch.landmarks[j]!;
           const wyTop = sp.anchorWy + l.y;
-          if (wyTop < minWy || wyTop - l.h > maxWy) continue;
+          // A clipped rig supports only buildings whose foot is on its surviving deck.
+          // Keep a roof visible after its foot scrolls offscreen.
+          const foot = wyTop - l.h + 1;
+          if (wyTop < minWy || foot > maxWy || foot < sp.startWy || foot >= sp.endWy) continue;
           out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
         }
       }

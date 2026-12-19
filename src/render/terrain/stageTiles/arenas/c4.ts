@@ -6,7 +6,7 @@ const DEEP = SPECIAL_BASE + SEA_ZONE.DEEP;
 const SHADE = SPECIAL_BASE + SEA_ZONE.DEEP_SH;
 const RAIL = 45;
 const SLEEPER = [36, 37, 38, 39];
-const SILL = [36, 40, 41, 41, 42, 40, 44, 43];
+const SILL = [43, 43, 43, 42, 42, 41, 42, 42];
 const CURB = [40, 42, 43, 41, 40, 43, 42, 42, 42, 41, 40, 38];
 const RIB = [40, 41, 43, 42, 41, 40];
 

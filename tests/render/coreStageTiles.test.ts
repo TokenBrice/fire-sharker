@@ -43,6 +43,7 @@ import {
   stageTileRamBytes,
   type CoreStageMapJson,
   type StageTilesetJson,
+  type StageLandmark,
 } from '@render/terrain/stageTiles/registry';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
 import { landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
@@ -2201,5 +2202,49 @@ describe('Core Sectors 7–10 stage tile kits (Volcanic Caldera, Tempest Trench,
         }
       }
     }
+  });
+});
+
+describe('landmark visibility at stitched segment boundaries', () => {
+  it('keeps both halves of one world-anchored yard visible across the transit seam', async () => {
+    const id = 'sec_3_foundry_rail';
+    const field = new CoreStageTileField(new Sector3FoundryField(), (await loadStageTiles(id))!);
+    field.observeTimeline(id, 0, 0);
+    const landmarks: StageLandmark[] = [];
+    field.queryVisibleLandmarks(300, 740, landmarks);
+    const before = landmarks.slice();
+    expect(before.map(l => l.y)).toEqual([341, 498, 722]);
+    field.observeTimeline(id, 1, 40); // split the 768 px loop at y=400
+    field.queryVisibleLandmarks(300, 740, landmarks);
+    expect(landmarks).toEqual(before);
+    field.queryVisibleLandmarks(401, 740, landmarks);
+    expect(landmarks).toEqual(before.slice(1));
+  });
+
+  it('shows the second-pass casting wheel after a continuous campaign entry', async () => {
+    const id = 'sec_3_foundry_rail';
+    const kit = (await loadStageTiles(id))!;
+    const yard = (origin: number) => {
+      const field = new CoreStageTileField(new Sector3FoundryField(), kit);
+      field.observeTimeline(id, 0, origin);
+      return field.rowCodesAt(origin + 768 + 384).slice(50, 220);
+    };
+    expect(yard(768 * 17)).toEqual(yard(0));
+  });
+
+  it('clips unbuilt S8 derricks to the surviving deck while retaining the visible roof at the seam', async () => {
+    const id = 'sec_8_tempest_trench';
+    const field = new CoreStageTileField(new Sector8TempestField(), (await loadStageTiles(id))!);
+    field.observeTimeline(id, 0, 0);
+    field.observeTimeline(id, 1, 220); // next span starts at 580, just above the lighthouse foot
+    const landmarks: StageLandmark[] = [];
+    field.queryVisibleLandmarks(560, 1200, landmarks);
+    expect(landmarks.some(l => l.id === 'v8_landmark_storm_lighthouse')).toBe(true);
+    for (const l of landmarks) {
+      if (l.id.includes('sinking_hulk') || l.id.includes('buoy')) continue;
+      expect(field.isDrawnWaterAt(l.x + (l.w >> 1), l.y - l.h)).toBe(false);
+    }
+    field.queryVisibleLandmarks(581, 720, landmarks);
+    expect(landmarks.some(l => l.id === 'v8_landmark_storm_lighthouse')).toBe(true);
   });
 });

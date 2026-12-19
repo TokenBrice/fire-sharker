@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  loadV8StagePacks,
   resolveV8Mapping,
   stagePackDirsForSector,
   v8DirIndex,
@@ -429,4 +430,9 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
     expect(stagePacks.sec_synthetic).toContain('core-a');
     expect(stagePacks.sec_synthetic).toContain('c-rail');
   });
+});
+
+it.each(['unmapped', 'constructor', '__proto__'])('ignores unknown sector %s without decoding packs', async id => {
+  expect(stagePackDirsForSector(id)).toEqual([]);
+  await expect(loadV8StagePacks(id)).resolves.toBeNull();
 });

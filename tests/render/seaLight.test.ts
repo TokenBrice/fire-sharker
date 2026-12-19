@@ -6,11 +6,12 @@ import {
 } from '@render/palette';
 import { Sector2OceanField } from '@render/terrain/sector2Ocean';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
-import { MAP_COLS, SEA_FRAMES, SEA_ZONE, SPECIAL_BASE, TILE, resolveSea } from '@render/terrain/stageTiles/geometry';
-import { loadStageTiles, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
+import { MAP_COLS, SEA_FRAMES, SEA_ZONE, SPECIAL_BASE, TILE, rowSouthWorldY, resolveSea } from '@render/terrain/stageTiles/geometry';
+import { loadStageTiles, registeredStageTileKits, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
 import { AZURE_LIGHT, SeaLight, stageSeaLight } from '@render/terrain/stageTiles/seaLight';
 import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
-import { CLASSIC_ARENAS } from '@render/terrain/stageTiles/arenas';
+import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
 import { terrainPalette } from '@render/terrain/stageTiles/visibility';
 
 const id = 'sec_2_azure_armada';
@@ -159,7 +160,33 @@ describe('open water palette', () => {
 });
 
 describe('Classic maritime lighting', () => {
-  it.each(Object.keys(CLASSIC_ARENAS))('separates bullets from every %s terrain swatch in all five modes', async sector => {
+  it('updates the C1 field without an arena and restores its unmodified palette', async () => {
+    const id = 'classic_s1';
+    const kit = (await loadStageTiles(id))!;
+    const field = new StageTileField(id, CLASSIC_TILEMAPS[id], kit);
+    expect(field.setVision('tritanopia')).toBe(true);
+    expect(field.displayPalette).not.toEqual(kit.palette32);
+    expect(field.setVision('off')).toBe(true);
+    expect(field.displayPalette).toBe(kit.palette32);
+  });
+
+  it.each(['classic_s4', 'classic_s5', 'classic_s7'] as const)('grades the %s arena approach without a full-width flash', async id => {
+    const kit = (await loadStageTiles(id))!;
+    const field = new StageTileField(id, CLASSIC_TILEMAPS[id], kit);
+    const start = rowSouthWorldY(kit.rows);
+    let previous = 0;
+    for (let y = -1; y <= 32; y++) {
+      const wy = start + y;
+      const luma = field.rowCodesAt(wy).reduce((sum, code, x) => {
+        const c = kit.palette32[code >= SPECIAL_BASE ? resolveSea(kit.sea, code, x, wy, 0) : code]!;
+        return sum + 0.2126 * (c & 255) + 0.7152 * ((c >>> 8) & 255) + 0.0722 * ((c >>> 16) & 255);
+      }, 0) / width;
+      if (y >= 0) expect(Math.abs(luma - previous), `row ${y}`).toBeLessThan(25);
+      previous = luma;
+    }
+  });
+
+  it.each(registeredStageTileKits())('separates bullets from every %s terrain swatch in all five modes', async sector => {
     const { palette32 } = (await loadStageTiles(sector))!;
     const source = palette32.slice();
     for (const path of ['raw', ...COLOR_BLIND_MODES, 'high_contrast'] as const) {

@@ -114,7 +114,7 @@ export function forEachGlint(fx: SeaFx, pxMin: number, pxMax: number, wyMin: num
   for (let cy = Math.floor(wyMin / cell) - 1; cy <= Math.floor(wyMax / cell) + 1; cy++) {
     for (let cx = Math.floor(pxMin / cell) - 1; cx <= Math.floor(pxMax / cell) + 1; cx++) {
       const h = seaVariant(cx * 7 + 3, cy * 13 + 5);
-      if ((h & 255) > chance) continue;
+      if ((h & 255) >= chance) continue;
       const stage = (step + ((h >>> 8) & 7)) & 7;
       if (stage >= 4) continue;
       const gx = cx * cell + 4 + ((h >>> 11) % (cell - 8));

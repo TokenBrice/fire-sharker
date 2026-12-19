@@ -10,7 +10,7 @@ export interface LegacyLookupRecord {
 }
 
 export const LEGACY_AUDIT_LAYERS: ReadonlySet<string> = new Set([
-  'L1_GroundDecals',
+  'L1_GroundFX',
   'L2_GroundUnits',
   'L3_AirUnits',
   'L4_PlayerFire',

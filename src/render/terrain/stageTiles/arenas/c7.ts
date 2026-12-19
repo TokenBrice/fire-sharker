@@ -106,6 +106,8 @@ export function paintC7(row: Uint8Array, y: number): void {
   if (y < 8) {
     // Start the night weave in the same channels as the authored daylight sea.
     for (let x = 0; x < row.length; x++) {
+      // Replace the last planks with stone in staggered blocks along the quay.
+      if (row[x]! < SPECIAL_BASE && ((x >> 2) & 7) < y) row[x] = 23;
       if (row[x] === SPECIAL_BASE) row[x] = CANAL;
       else if (row[x]! >= SPECIAL_BASE && row[x] !== SHADE) row[x] = RIPPLE;
     }

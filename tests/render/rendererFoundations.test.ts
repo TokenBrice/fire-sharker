@@ -5,8 +5,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { TexturePool, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
+import { Texture, RenderTexture, TexturePool, type Application, type Container, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
+import { SYS_FLAG } from '@content/systemModules';
+import { decodePng } from '../../tools/gfx/png.mjs';
 import { BOSSES } from '@content/bosses';
 import { RENDER_H, RENDER_W } from '@content/display';
 import { PLANE_HULLS } from '@content/planeHulls';
@@ -35,7 +37,7 @@ import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
 import { RENDER_LAYERS } from '@render/palette';
-import { PixiRenderer, computeCapsuleBeamEndpoints, resolveBossWindDirection } from '@render/renderer';
+import { PixiRenderer, computeCapsuleBeamEndpoints, enemyStateSprite, resolveBossWindDirection, turretBarrelRotation, wingtipPips } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
   ATLAS_VRAM_BUDGET_BYTES,
@@ -45,6 +47,7 @@ import {
   needsSilhouetteSprite,
   type AtlasBakedInput,
   type SpriteManifestV1,
+  type SpriteAtlas,
 } from '@render/sprites/atlas';
 import {
   loadV8StagePacks,
@@ -1410,6 +1413,48 @@ describe('v0.7 — Dynamic L7 hitboxGraphics (true-scale core, calibration pulse
     }
   });
 
+  it('turns the Cinder Kamikaze toward its velocity and switches S8 stance frames', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      const world = makeL7World('wpn_beam', null);
+      const en = world.pools.enemies[0]!;
+      Object.assign(en, { active: true, enemyId: 'enemy_cinder_kamikaze', vx: FX_SCALE, vy: 0 });
+      const atlas = { has: () => true, entry: () => ({ texture: Texture.WHITE, anchorX: 0.5, anchorY: 0.5 }) } as unknown as SpriteAtlas;
+      const pool = renderer['airUnitPool'];
+      renderer['drawEnemy'](world, en, 1, 0, atlas, false, pool, renderer['airFlashPool']);
+      expect(pool['sprites'][0]!.rotation).toBeCloseTo(-Math.PI / 2);
+      Object.assign(en, { enemyId: 'enemy_arc_link_pylon', linkPartnerEnemyUid: 8 });
+      expect(enemyStateSprite(atlas, en, 0)).toBe('v8u_s8_arc_link_pylon_charged');
+      Object.assign(en, { enemyId: 'enemy_abyssal_sub', submergedState: 2 });
+      expect(enemyStateSprite(atlas, en, 0)).toBe('v8u_s8_abyssal_sub_surface');
+      Object.assign(en, { enemyId: 'enemy_aegis_rig_projector', uid: 12 });
+      expect(enemyStateSprite(atlas, en, 0, world.pools.enemies)).toBe('v8u_s8_aegis_rig_projector');
+      Object.assign(world.pools.enemies[1]!, { active: true, shieldedByUid: 12 });
+      expect(enemyStateSprite(atlas, en, 0, world.pools.enemies)).toBe('v8u_s8_aegis_rig_projector_active');
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('interpolates Kiln-Heart projectiles at half speed with a matching cool underlay', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      const world = makeL7World('wpn_beam', null);
+      world.players[0].upgradeMask |= 1 << 11;
+      const bullet = world.pools.enemyBullets[allocEnemyBullet(world)]!;
+      Object.assign(bullet, { x: 80 * FX_SCALE, y: 60 * FX_SCALE, vy: 4 * FX_SCALE, radiusFx: 2 * FX_SCALE });
+      Object.assign(world.pools.hazards[0]!, { active: true, kind: 'napalm', pilot: 0, shape: 'circle',
+        x: bullet.x, y: bullet.y, radiusFx: 16 * FX_SCALE });
+      const circle = vi.spyOn(renderer['fxGraphics'], 'circle');
+      const atlas = { has: () => true, entry: () => ({ texture: Texture.WHITE, anchorX: 0.5, anchorY: 0.5 }) } as unknown as SpriteAtlas;
+      renderer['drawEnemyBullets'](world, 0.5, atlas);
+      expect(circle).toHaveBeenCalledWith(160, 118, 8);
+      expect(renderer['bulletPool'].parent.children.at(-1)!.y).toBe(118);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
   it('Bulwark (wpn_flame, 2 shield charges) draws a DOUBLE shield ring at max(13, halfSpan + 3) and +2; 1 charge draws one; 0 draws none', () => {
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
@@ -1460,6 +1505,9 @@ describe('v0.7 — Dynamic L7 hitboxGraphics (true-scale core, calibration pulse
         expect(focused.circles).toContainEqual({ x: rx, y: ry, r: rPx });
       }
       expect(focused.fills).toBe(2);
+      world.players[0].combatStats.systemFlags |= SYS_FLAG.KNIFE_EDGE;
+      expect(drawL7(renderer, world).arcs.slice(0, 16).every(a => a.r === 8 * RS)).toBe(true);
+      world.players[0].combatStats.systemFlags &= ~SYS_FLAG.KNIFE_EDGE;
 
       // Runway takeoff rollout hides every L7 ring
       world.timeline.takeoffTicksRemaining = 30;
@@ -1682,4 +1730,91 @@ describe('P1-3 restored: drawEnemies pass ordering on the v0.8 path', () => {
       resetV8PackCacheForTest();
     }
   });
+});
+describe('presentation and context lifecycle', () => {
+  it('refreshes the matrix cached by Pixi across portrait resizes and integer snap', () => {
+    const host = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    const renderer = new PixiRenderer({ host, latencyMarker: false });
+    const scales: number[] = [];
+    const app = { renderer: {
+      render(opts: { container: Container; transform?: Container['localTransform'] }) {
+        if (opts.container !== renderer['root']) return;
+        if (!opts.transform) {
+          opts.container.updateLocalTransform();
+          opts.transform = opts.container.localTransform;
+        }
+        scales.push(opts.transform.d);
+      },
+    } } as unknown as Application;
+    try {
+      renderer['sceneRT'] = RenderTexture.create({ width: RENDER_W, height: RENDER_H });
+      renderer['sharpBilinearFilter'] = { setSizes: vi.fn(), setSourceTexture: vi.fn(), destroy: vi.fn() } as unknown as NonNullable<PixiRenderer['sharpBilinearFilter']>;
+      for (const [w, h] of [[675, 900], [540, 1080], [540, 1260], [675, 900]] as const) {
+        host.dataset.slim = String(w === 540);
+        renderer['applyCanvasPresentation'](canvas, w, h, 1);
+        renderer['presentScene'](app);
+      }
+      expect(scales).toEqual([1, 1.5, 1.75, 1]);
+      renderer['crtActive'] = true;
+      renderer['applyCanvasPresentation'](canvas, RENDER_W, RENDER_H, 1);
+      expect(renderer['crtActive']).toBe(false);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('prevents context loss, suspends drawing, refreshes on restoration and detaches on disposal', () => {
+    const canvas = document.createElement('canvas');
+    const paint = vi.fn();
+    const listener = vi.fn();
+    const renderer = new PixiRenderer({ requestPaint: paint });
+    renderer['attachContextListeners'](canvas);
+    renderer.setContextLossListener(listener);
+    const lost = () => canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    try {
+      expect(lost()).toBe(false);
+      expect(renderer.isContextLost()).toBe(true);
+      const draw = vi.fn();
+      // Neither the frame nor the capture path may access the lost renderer.
+      renderer['app'] = { render: draw } as unknown as Application;
+      renderer['atlas'] = {} as SpriteAtlas;
+      try {
+        renderer.render({ get world(): never { throw new Error('read frame while lost'); }, alpha: 1 });
+      } finally {
+        renderer['app'] = null;
+        renderer['atlas'] = null;
+      }
+      renderer['presentScene']({ render: draw } as unknown as Application);
+      expect(draw).not.toHaveBeenCalled();
+      canvas.dispatchEvent(new Event('webglcontextrestored'));
+      expect(renderer.isContextLost()).toBe(false);
+      expect(paint).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls).toEqual([[true], [false]]);
+    } finally {
+      renderer.dispose();
+    }
+    expect(lost()).toBe(true);
+    expect(renderer.isContextLost()).toBe(false);
+  });
+});
+
+it('uses all sixteen bearings for full-circle boss turrets', () => {
+  const bearings = Array.from({ length: 16 }, (_, i) => i * Math.PI / 8);
+  expect(new Set(bearings.map(a => turretBarrelRotation(Math.cos(a), Math.sin(a), true))).size).toBe(16);
+});
+
+it('keeps hard-right Prism Lancer pips on the actual P1 and P2 wing pixels', () => {
+  const pack = resolve('assets/sprites/v7-planes-jets');
+  const manifest = JSON.parse(readFileSync(resolve(pack, 'manifest.json'), 'utf8')) as SpriteManifestV1;
+  const { data, width } = decodePng(readFileSync(resolve(pack, manifest.image)));
+  for (const pilot of [1, 2]) {
+    const frame = manifest.sprites.find(s => s.id === `v8s_jet_lancer_p${pilot}_bp2`)!;
+    for (const level of [2, 3, 4, 5, 6]) {
+      for (const pip of wingtipPips(level, 2, 'wpn_beam')) {
+        const i = (frame.y + frame.anchorY + pip.dy) * width + frame.x + frame.anchorX + pip.dx;
+        for (let x = 0; x < pip.w; x++) expect(data[(i + x) * 4 + 3]).toBe(255);
+      }
+    }
+  }
 });

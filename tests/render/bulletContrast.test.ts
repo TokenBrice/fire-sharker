@@ -181,30 +181,34 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
       const terrain = perceive([shown[0], shown[1], shown[2]], path);
       const label = `${path} rgb(${rgb.join(',')})`;
       expect(isInForbiddenBulletBand(...rgb), label).toBe(false);
-      expect(Math.min(...seen.map(body => deltaE(body, terrain))), label).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+      const dist = Math.min(...seen.map(body => deltaE(body, terrain)));
+      expect(dist, label).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
     }
   }
 
-  it.each(stages)('separates every opaque Core S%i tile colour from L6 in all five modes', (stage) => {
-    const url = new URL(`../../assets/tiles/core_s${stage}/tileset.png`, import.meta.url);
-    const source = opaquePalette(decodePng(readFileSync(url)).data);
-    for (const path of PATHS) {
-      const palette = terrainPalette(source, path === 'raw' ? 'off' : path);
-      expect(palette[0]).toBe(0);
-      if (path === 'raw' || path === 'high_contrast') expect(palette).toBe(source);
-      expectSeparated(palette, path);
-    }
-  });
+  for (const campaign of ['core', 'classic']) {
+    it.each(stages)(`separates every opaque ${campaign} S%i tile colour from L6 in all five modes`, (stage) => {
+      const url = new URL(`../../assets/tiles/${campaign}_s${stage}/tileset.png`, import.meta.url);
+      const source = opaquePalette(decodePng(readFileSync(url)).data);
+      for (const path of PATHS) {
+        const palette = terrainPalette(source, path === 'raw' ? 'off' : path);
+        expect(palette[0]).toBe(0);
+        if (path === 'raw' || path === 'high_contrast') expect(palette).toBe(source);
+        expectSeparated(palette, path);
+      }
+    });
 
-  it.each(stages)('separates every opaque Core S%i landmark colour from L6 in all five modes', (stage) => {
-    const url = new URL(`../../assets/sprites/core_s${stage}-landmarks/landmarks.png`, import.meta.url);
-    const { data } = decodePng(readFileSync(url));
-    for (const path of PATHS) {
-      const pixels = new Uint8ClampedArray(data);
-      remapRgbaForVision(pixels, path === 'raw' ? 'off' : path);
-      expectSeparated(opaquePalette(pixels), path);
-    }
-  });
+    it.each(stages)(`separates every opaque ${campaign} S%i landmark colour from L6 in all five modes`, (stage) => {
+      const pack = campaign === 'classic' && stage === 2 ? 'pilot' : `${campaign}_s${stage}`;
+      const url = new URL(`../../assets/sprites/${pack}-landmarks/landmarks.png`, import.meta.url);
+      const { data } = decodePng(readFileSync(url));
+      for (const path of PATHS) {
+        const pixels = new Uint8ClampedArray(data);
+        remapRgbaForVision(pixels, path === 'raw' ? 'off' : path);
+        expectSeparated(opaquePalette(pixels), path);
+      }
+    });
+  }
 
   it('only remaps visible RGBA pixels in the affected modes and keeps alpha intact', () => {
     const pixels = new Uint8Array([0x26, 0x96, 0x96, 0, 0x26, 0x96, 0x96, 120]);

@@ -122,11 +122,14 @@ void main(void) {
     float dimRows = uCrtParams.z;
     float dimLevel = uCrtParams.w;
     float litRows = max(k - dimRows, 1.0);
-    float phase = fract(srcPx.y * (uLogicalSize.y / uSourceSize.y));
-    bool dimRow = phase > 1.0 - dimRows / k;
+    // Integrate the dim interval across the destination pixel. A pixel straddling
+    // a logical boundary receives the tail of the preceding row, even at fractional k.
+    float phase = mod(floor(destPx.y), k);
+    float coverage = clamp(phase + 1.0 - (k - dimRows), 0.0, 1.0) - max(phase + 1.0 - k, 0.0);
     vec3 lit = c * ((k - dimRows * dimLevel) / litRows);
     vec3 overflow = max(lit - vec3(1.0), vec3(0.0));
-    vec3 outc = dimRow ? min(c * dimLevel + overflow * (litRows / dimRows), vec3(1.0)) : min(lit, vec3(1.0));
+    vec3 dim = min(c * dimLevel + overflow * (litRows / dimRows), vec3(1.0));
+    vec3 outc = mix(min(lit, vec3(1.0)), dim, coverage);
 
     if (mode > 1.5) {
         vec2 p = destPx / uDestSize * 2.0 - 1.0;
@@ -175,13 +178,14 @@ export function evalCrtPixel(
   }
   const { k, dimRows, dimLevel } = params;
   const litRows = Math.max(k - dimRows, 1);
-  const phase = (cy / k) % 1;
-  const dimRow = phase > 1 - dimRows / k;
+  const phase = destY % k;
+  const coverage = Math.min(1, Math.max(0, phase + 1 - (k - dimRows))) - Math.max(phase + 1 - k, 0);
   const g = (k - dimRows * dimLevel) / litRows;
   let out = col.map((v) => {
     const lit = v * g;
     const overflow = Math.max(lit - 1, 0);
-    return dimRow ? Math.min(1, v * dimLevel + overflow * (litRows / dimRows)) : Math.min(1, lit);
+    const dim = Math.min(1, v * dimLevel + overflow * (litRows / dimRows));
+    return (1 - coverage) * Math.min(1, lit) + coverage * dim;
   }) as [number, number, number];
   if (params.mode === 2) {
     const px = (cx / destW) * 2 - 1;

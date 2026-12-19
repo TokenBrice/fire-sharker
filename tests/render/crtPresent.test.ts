@@ -65,6 +65,20 @@ describe('c1 — CRT / scanline present pass', () => {
     expect(dimCount).toBe(360);
   });
 
+  it('splits dim-row coverage across fractional pixel boundaries without changing mean light', () => {
+    for (const height of [1079, 1260, 1367, 1656]) {
+      const params = crtPresentParams('scanlines', height);
+      const rows = Array.from({ length: height }, (_, y) => evalCrtPixel(params, [0.4, 0.95, 1], 0, y, 960, height));
+      if (height === 1260) {
+        expect(rows[2]![0]).toBeCloseTo((rows[0]![0] + 0.2) / 2, 10);
+        expect(rows[3]).toEqual(rows[2]);
+      }
+      for (const [i, c] of [0.4, 0.95, 1].entries()) {
+        expect(rows.reduce((sum, row) => sum + row[i]!, 0) / height).toBeCloseTo(c, 9);
+      }
+    }
+  });
+
   it("'scanlines' preserves mean light per channel for every value (spill-over keeps whites flat)", () => {
     for (const k of [3, 4, 6]) {
       for (const c of [[0.1, 0.1, 0.1], [0.5, 0.5, 0.5], [0.85, 0.3, 0.6], [1, 1, 1], [1, 0, 1]] as Rgb[]) {

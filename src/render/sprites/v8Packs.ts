@@ -312,10 +312,7 @@ function bundleInOrder(ordered: readonly V8LoadedPack[]): V8LoadedPackBundle {
 
 /** Pack directories required for `sectorId` (excluding core packs already resident in the Core atlas). */
 export function stagePackDirsForSector(sectorId: string): readonly string[] {
-  const mapped = STAGE_PACKS_MAP[sectorId];
-  if (mapped) return mapped;
-  const coreSet = new Set(CORE_PACK_DIRS);
-  return PACK_LIST.packs.filter((d) => !coreSet.has(d));
+  return Object.hasOwn(STAGE_PACKS_MAP, sectorId) ? STAGE_PACKS_MAP[sectorId]! : [];
 }
 
 /** Load the session-resident core packs (player planes + pickups/small scouts), cached once per session. */
@@ -349,13 +346,14 @@ export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | nu
 /** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
 export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle | null> {
   const epoch = packCacheEpoch;
+  const dirs = stagePackDirsForSector(sectorId);
+  if (!dirs.length) return Promise.resolve(null);
   const reqSeq = ++latestStageRequestSeq;
   stageLatestReqSeq.set(sectorId, reqSeq);
   const hit = peekV8StagePackBundle(sectorId);
   if (hit) return Promise.resolve(hit);
   let p = stageBundleLoading.get(sectorId);
   if (!p) {
-    const dirs = stagePackDirsForSector(sectorId);
     const req = Promise.all(dirs.map(loadPack)).then((list) => {
       if (epoch === packCacheEpoch && stageBundleLoading.get(sectorId) === req) {
         stageBundleLoading.delete(sectorId);

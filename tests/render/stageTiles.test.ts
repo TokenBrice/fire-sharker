@@ -13,7 +13,7 @@ import { biomeForSector } from '@render/biomes';
 import { isInForbiddenBulletBand } from '@render/palette';
 import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
 import { AuthoredTileTerrainField } from '@render/terrain/authoredTileField';
-import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, locatePixel, resolveSea } from '@render/terrain/stageTiles/geometry';
+import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, forEachGlint, locatePixel, resolveSea } from '@render/terrain/stageTiles/geometry';
 import {
   STAGE_TILE_RAM_CAP, decodeStageTiles, decodedStageTileSector, loadStageTiles, peekStageTileData, registerStageTileKit, registeredStageTileKits,
   stageTileKit, stageTileKitPending, stageTileRamBytes, unregisterStageTileKit, type StageMapJson, type StageTilesetJson,
@@ -547,4 +547,12 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       expect(colours.size).toBeGreaterThan(8);
     });
   });
+});
+
+it('paints no glints at zero chance, including hash byte zero', async () => {
+  const data = (await loadStageTiles('classic_s2'))!;
+  const sea = { ...data.sea, glintChance: 0 };
+  const put = vi.fn();
+  for (let step = 0; step < 8; step++) forEachGlint(sea, 0, 2048, 0, 2048, step, put);
+  expect(put).not.toHaveBeenCalled();
 });

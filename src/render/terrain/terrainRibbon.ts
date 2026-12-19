@@ -433,7 +433,7 @@ export class TerrainRibbon {
     return this.theme;
   }
 
-  setFieldAndTheme(field: BiomeTerrainField, theme: BiomeThemeDef, initialScrollPx = 0): void {
+  setFieldAndTheme(field: BiomeTerrainField, theme: BiomeThemeDef, initialScrollPx = 0, atlas: SpriteAtlas | null = null): void {
     if (this.destroyed) return;
     this.field = field;
     this.theme = theme;
@@ -447,7 +447,7 @@ export class TerrainRibbon {
     this.lastLedgerRevision = -1;
     this.lastResetGeneration = -1;
     this.invalidate();
-    this.update({ scrollPx: initialScrollPx });
+    this.update({ scrollPx: initialScrollPx, atlas });
   }
 
   setTheme(theme: BiomeThemeDef): void {
@@ -607,7 +607,7 @@ export class TerrainRibbon {
       sp.texture = isBroken ? texPair.destroyed.texture : texPair.intact.texture;
       sp.position.set(
         Math.round(anchor.centerX * RENDER_SCALE),
-        Math.round(worldYToScreenY(anchor.worldY, scrollPx) * RENDER_SCALE),
+        Math.round(worldYToScreenY(anchor.worldY, scroll2x / RENDER_SCALE) * RENDER_SCALE),
       );
       sp.visible = true;
     }

@@ -165,7 +165,7 @@ export function bakeCoreSprites(opts?: {
       out.set(id as SpriteId, { ...raw, id: id as SpriteId });
     }
   }
-  recordCoreMetadata(out);
+  recordCoreMetadata(out, includeV8Fx);
   return out;
 }
 
@@ -211,8 +211,8 @@ function cachedV8FxMeta(): Map<
   return cachedV8FxMetaMap;
 }
 
-function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>): void {
-  if (cachedCoreMetaMap !== null) return;
+function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>, hasFx: boolean): void {
+  if (cachedCoreMetaMap !== null && (!hasFx || cachedV8FxMetaMap !== null)) return;
   const meta = new Map<
     SpriteId,
     { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
@@ -233,6 +233,7 @@ function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>): voi
     }
   }
   cachedCoreMetaMap = meta;
+  if (hasFx) cachedV8FxMetaMap = meta;
 }
 
 function cachedCoreMeta(): Map<

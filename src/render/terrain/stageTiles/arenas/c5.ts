@@ -43,7 +43,13 @@ export function paintC5(row: Uint8Array, y: number): void {
     const grain = seaVariant(x, t);
     const joint = (x & 31) === 0 || (t & 31) === 31;
     row[x] = joint || (grain & 255) === 0 ? SEAM : SLAB;
-    if (y < 32) continue;
+    if (y < 32) {
+      // Stagger the change from concrete to asphalt across paving blocks.
+      const block = seaVariant(x >> 3, 0) & 15;
+      row[x] = block > y || (x & 31) === 0 ? SEAM : SLAB;
+      if (y >= 16 && d >= 68 && block <= y - 16) row[x] = TAR;
+      continue;
+    }
 
     // Opposite turnoffs. Carry the worn runway stripe around both flared corners.
     const spur = Math.abs(t - (right ? 256 : 596));

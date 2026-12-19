@@ -116,10 +116,12 @@ function castingWheel(row: Uint8Array, dy: number): void {
 }
 
 /** The entry and elastic transit share a world-anchored 768 px yard. */
-export function paintFoundryYard(row: Uint8Array, yardY: number, height: number): void {
-  if (yardY < 0) return;
-  const pass = Math.floor(yardY / height);
-  const y = yardY % height;
+export function paintFoundryYard(row: Uint8Array, yardY: number, height: number, origin = 0): void {
+  // Continuous campaigns enter with the accumulated scroll of S1 and S2.
+  const localY = yardY - origin;
+  if (localY < 0) return;
+  const pass = Math.floor(localY / height);
+  const y = localY % height;
   if (pass === 1) {
     gantryShadow(row, y - 112, 1, 93);
     castingWheel(row, y - 384);
