@@ -1513,7 +1513,7 @@ export class GameController implements GameActions {
         }
         if (this.online) {
           if (lost) {
-            if (!this.online.view.held[this.online.view.pilot]) {
+            if (!this.online.view.held?.[this.online.view.pilot]) {
               this.onlineContextHold = true;
               this.online.hold(true);
             }

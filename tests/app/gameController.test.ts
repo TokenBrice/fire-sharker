@@ -2295,7 +2295,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal.loop.isPaused()).toBe(true);
     c.setPaused(false);
     const hold = vi.fn();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1 } } });
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, false] } } });
     change(true);
     expect(internal.loop.isPaused()).toBe(true);
     expect(dbg().getSnapshot().paused).toBe(false);
@@ -2303,6 +2303,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     change(false);
     expect(hold).toHaveBeenLastCalledWith(false);
     expect(dbg().getSnapshot().webglContextLost).toBe(false);
+    // A pre-existing hold (e.g. pause/blur before GPU loss) must not be lifted by context restore.
+    hold.mockClear();
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, true] } } });
+    change(true);
+    change(false);
+    expect(hold).not.toHaveBeenCalled();
     internal.loop.advanceFrame(700);
     expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ localPilotMask: 2 }));
     c.mountCanvas(null);
