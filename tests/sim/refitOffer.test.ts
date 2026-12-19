@@ -96,14 +96,14 @@ const SYSTEM_MODULE_ORDINALS: Readonly<Record<SystemModuleId, number>> = Object.
 
 /**
  * `buildModuleOffer(0x5eed, 1, 1, 0, 0, <plane>, 0, 3)` — pins the per-pilot sub-stream.
- * Sabot Core widens every eligible pool by one, changing the uniform draws without moving ordinals 0..17.
+ * Modules 20–23 widen each eligible pool without moving ordinals 0..18.
  */
 const GOLDEN_OFFERS: Readonly<Record<WeaponId, readonly SystemModuleId[]>> = {
-  wpn_seeker: ['sys_active_hijack', 'sys_focus_tractor', 'sys_hull_reactive_armor'],
-  wpn_beam: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_warhead_split_charges'],
-  wpn_spread: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_warhead_split_charges'],
-  wpn_flamer: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_warhead_split_charges'],
-  wpn_flame: ['sys_active_hijack', 'sys_focus_strafe_rails', 'sys_tac_gold_rush'],
+  wpn_seeker: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_focus_knife_edge'],
+  wpn_beam: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_tac_sabot_core'],
+  wpn_spread: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_tac_sabot_core'],
+  wpn_flamer: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_tac_sabot_core'],
+  wpn_flame: ['sys_active_hijack', 'sys_warhead_demolition', 'sys_tac_sabot_core'],
 };
 
 /* ------------------------------------------------------------------ */
@@ -400,7 +400,7 @@ describe('Refit Bay — deterministic Module offers', () => {
     }
   });
 
-  it('Wasp never offers the 3 sys_warhead_* modules; Bulwark never offers sys_hull_heavy_plating', () => {
+  it('Wasp never offers the 4 sys_warhead_* modules; Bulwark never offers sys_hull_heavy_plating', () => {
     for (let seed = 0; seed < 300; seed++) {
       const wasp = buildModuleOffer(seed, seed, 1, (seed & 1) as 0 | 1, seed % 3, 'wpn_seeker', 0, MODULE_OFFER_COUNT, TABLES);
       expect(wasp.some((id) => id.startsWith('sys_warhead_'))).toBe(false);
@@ -408,10 +408,15 @@ describe('Refit Bay — deterministic Module offers', () => {
       expect(bulwark.includes('sys_hull_heavy_plating')).toBe(false);
     }
     expect(eligibleModules('wpn_seeker').filter((id) => id.startsWith('sys_warhead_'))).toEqual([]);
-    expect(eligibleModules('wpn_seeker')).toHaveLength(16);
+    expect(eligibleModules('wpn_seeker')).toHaveLength(19);
+    const allButPump = moduleMaskOf(SYSTEM_MODULE_ORDER.filter((id) => id !== 'sys_warhead_reserve_pump'));
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const offer = buildModuleOffer(5, 1, 1, 0, 0, weaponId, allButPump, MODULE_OFFER_COUNT, TABLES);
+      expect(offer).toEqual(weaponId === 'wpn_seeker' ? [] : ['sys_warhead_reserve_pump']);
+    }
     expect(eligibleModules('wpn_flame')).not.toContain('sys_hull_heavy_plating');
-    expect(eligibleModules('wpn_flame')).toHaveLength(18);
-    expect(eligibleModules('wpn_beam')).toHaveLength(19);
+    expect(eligibleModules('wpn_flame')).toHaveLength(22);
+    expect(eligibleModules('wpn_beam')).toHaveLength(23);
     // Vector Thrusters needs no bomb bay or shield room: every chassis sees it.
     for (const weaponId of WEAPON_PLANE_ORDER) expect(eligibleModules(weaponId)).toContain('sys_hull_vector_thrusters');
   });
@@ -1153,39 +1158,45 @@ describe('Refit Bay — co-op eligibility', () => {
 describe('Refit Bay — R3 survival sweep (every legal eligible module subset: ≤ 6 bays, ≤ 1 Active)', () => {
   /** Σ_{k≤6} C(m,k) + 4·Σ_{k≤5} C(m,k) with m = eligible non-Active modules (4 Actives on every plane). */
   const EXPECTED_SUBSETS: Readonly<Record<WeaponId, number>> = {
-    wpn_seeker: 8_854, // m = 12
-    wpn_beam: 29_725, // m = 15
-    wpn_spread: 29_725,
-    wpn_flamer: 29_725,
-    wpn_flame: 20_368, // m = 14
+    wpn_seeker: 29_725, // m = 15
+    wpn_beam: 110_452, // m = 19
+    wpn_spread: 110_452,
+    wpn_flamer: 110_452,
+    wpn_flame: 81_644, // m = 18
   };
 
   it.each(WEAPON_PLANE_ORDER)('%s: every legal eligible subset respects every survival cap', (weaponId) => {
     const eligible = eligibleModules(weaponId);
-    const n = eligible.length;
     const pilot = makePilot(0, weaponId);
+    const modules: SystemModuleId[] = [];
     let subsets = 0;
     let fullBays = 0;
-    for (let subset = 0; subset < 1 << n; subset++) {
-      let pop = 0;
-      let actives = 0;
-      for (let b = 0; b < n; b++) {
-        if ((subset & (1 << b)) === 0) continue;
-        pop++;
-        if (isActive(eligible[b] as SystemModuleId)) actives++;
-      }
-      if (pop > MAX_MODULE_BAYS || actives > MAX_ACTIVE_MODULES) continue;
-      const modules: SystemModuleId[] = [];
-      for (let b = 0; b < n; b++) if ((subset & (1 << b)) !== 0) modules.push(eligible[b] as SystemModuleId);
+
+    // Each ascending prefix is a legal subset, including the empty loadout.
+    function visit(start: number, actives: number): void {
       pilot.bombs = 5;
       pilot.shieldCharges = 2;
       installPilotModules(pilot, modules, TABLES);
       const violation = capViolation(pilot, weaponId);
       if (violation !== null) throw new Error(`${weaponId} [${modules.join(', ')}] → ${violation}`);
-      expect(pilot.modules).toEqual(modules);
-      if (pop === MAX_MODULE_BAYS) fullBays++;
+      if (pilot.modules.length !== modules.length || modules.some((id, i) => pilot.modules[i] !== id)) {
+        throw new Error(`${weaponId} [${modules.join(', ')}] installed as [${pilot.modules.join(', ')}]`);
+      }
       subsets++;
+      if (modules.length === MAX_MODULE_BAYS) {
+        fullBays++;
+        return;
+      }
+      for (let i = start; i < eligible.length; i++) {
+        const id = eligible[i]!;
+        const nextActives = actives + (isActive(id) ? 1 : 0);
+        if (nextActives > MAX_ACTIVE_MODULES) continue;
+        modules.push(id);
+        visit(i + 1, nextActives);
+        modules.pop();
+      }
     }
+    visit(0, 0);
     expect(subsets).toBe(EXPECTED_SUBSETS[weaponId]);
     expect(fullBays).toBeGreaterThan(0);
   });

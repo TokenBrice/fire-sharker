@@ -1612,8 +1612,8 @@ function populatedWorld(): WorldState {
 }
 
 describe('Toaplan Level Engine — schema round-trip', () => {
-  it('keeps SIM_SCHEMA_VERSION at 8 (Core V2) with every Wave 2A field defaulted and registered in the schema', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(8);
+  it('keeps SIM_SCHEMA_VERSION at 9 (Flywheel) with every Wave 2A field defaulted and registered in the schema', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(9);
     for (const field of NEW_ENEMY_FIELDS) {
       expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     }
@@ -1621,7 +1621,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     for (const field of CORE_V2_ENEMY_FIELDS) expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     expect(Object.keys(ENEMY_DEFAULTS).slice(-APPENDED_ENEMY_FIELDS.length)).toEqual(APPENDED_ENEMY_FIELDS);
     const world = makeWorld(ROUNDTRIP_REGISTRY, T_ROUNDTRIP);
-    expect(world.schemaVersion).toBe(8);
+    expect(world.schemaVersion).toBe(9);
     expect([world.timeline.segmentScrollPxFx, world.timeline.scrollSpawnCursor]).toEqual([0, 0]);
     expect(world.timeline.formations).toHaveLength(MAX_ACTIVE_FORMATIONS);
     expect(world.timeline.formations.every((slot) => slot.id === 0)).toBe(true);
@@ -1964,10 +1964,10 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     // Every synthetic stage fields the S1 boss, so its Full Dismantle also auto-grants the IRON GRIT Trophy (bit 9).
     expect(world.players[0].upgradeMask & OVERHAUL_MASK).toBe(0b11111);
     expect(world.players[0].upgradeMask & TROPHY_MASK).toBe(1 << 9);
-    // 4 Module picks (even stages): the first offer leads with an Active, and later card-0 Active picks replace the
-    // held Active in place (Refit v2 §5). With the 19-Module pool (Sabot Core added at ordinal 18) two picks are Actives,
-    // so the bot ends with 3 distinct Modules and 1 Active.
-    expect(world.players[0].modules).toEqual(['sys_active_stasis', 'sys_hull_reactive_armor', 'sys_hull_ram_prow']);
+    // With the 23-module pool the four seeded card-0 picks are one Active followed by three passives.
+    expect(world.players[0].modules).toEqual([
+      'sys_active_hijack', 'sys_focus_strafe_rails', 'sys_focus_knife_edge', 'sys_hull_vector_thrusters',
+    ]);
     expect(world.players[0].modules.filter((id) => id.startsWith('sys_active_'))).toHaveLength(1);
     expect(world.timeline.sectorIndex).toBe(9);
     expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);

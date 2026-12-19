@@ -213,6 +213,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
     resetPilotOverhaulSectorState(p);
     if (p.status === 'SittingOut' || (stageClearedCleanly && p.status === 'Eliminated')) {
       p.status = 'Alive';
+      p.lastShatterTick = TICK_NEVER;
       p.lives = 1;
       p.shieldCharges = 0;
       p.iFrames = RESPAWN_IFRAMES_TICKS;

@@ -1,7 +1,7 @@
 /**
- * Player movement: 8-way fixed-point steering at the resolved chassis speed, exact 50%
- * Precision Dodge on FOCUS (`focusSpeedFx = moveSpeedFx >> 1`; Strafe Rails instead locks the
- * altitude and strafes at full speed), Cryo chill 70% slow, capped S5 boss crosswind (never <50%
+ * Player movement: 8-way fixed-point steering with Breakaway speed applied before physical
+ * Focus (50% Precision Dodge, 87.5% vertical Dive Planes or full-speed lateral Strafe Rails),
+ * Cryo chill 70% slow, capped S5 boss crosswind (never <50%
  * upwind speed, Alive pilots only) or the Core V2 stage crosswind, vortex-field pulls, the
  * Sky-Reef Trophy wind-riding speed, victory autopilot lock, or afterburner dash velocity, clamped
  * to the playfield. Only `Alive` pilots move.
@@ -16,10 +16,12 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
+  TICK_NEVER,
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
 import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxAimVelocity, fxHypot, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
-import { MAX_MOVE_SPEED_FX, effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag, trophyBoonMagnitude } from '@sim/state/pilotStats';
+import { MAX_MOVE_SPEED_FX, effectiveMoveSpeedFx, hasSystemFlag, trophyBoonMagnitude } from '@sim/state/pilotStats';
 import type { TrophyBoonDef, TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponId } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
@@ -111,10 +113,34 @@ export function stepPlayerMovement(
     } else {
       const input = held[p.pilot];
       const focused = (input & INPUT_BIT.FOCUS) !== 0;
-      // Strafe Rails: focused flight ignores vertical input and strafes at the unfocused speed.
+      let baseMove = effectiveMoveSpeedFx(p);
+      if (
+        hasSystemFlag(p, SYS_FLAG.BREAKAWAY_MOUNTS) &&
+        p.lastShatterTick !== TICK_NEVER &&
+        world.tick >= p.lastShatterTick &&
+        world.tick - p.lastShatterTick < SYSTEM_MODULE_PARAMS.breakawayDurationTicks
+      ) {
+        const empty = maxInt(0, p.combatStats.maxShieldCharges - p.shieldCharges);
+        baseMove = minInt(MAX_MOVE_SPEED_FX, baseMove + empty * SYSTEM_MODULE_PARAMS.breakawaySpeedPerEmptyFx) & ~1;
+      }
+
+      // Cancel opposing inputs before deciding whether Dive Planes overrides Strafe Rails.
+      const rawDir = input & DIR_MASK;
+      const netHoriz = ((rawDir & INPUT_BIT.LEFT) !== 0) !== ((rawDir & INPUT_BIT.RIGHT) !== 0);
+      const netVert = ((rawDir & INPUT_BIT.UP) !== 0) !== ((rawDir & INPUT_BIT.DOWN) !== 0);
+      const pureVert = netVert && !netHoriz;
       const rails = focused && hasSystemFlag(p, SYS_FLAG.STRAFE_RAILS);
-      const dir = input & (rails ? STRAFE_MASK : DIR_MASK);
-      let speed = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
+      const divePlanes = focused && hasSystemFlag(p, SYS_FLAG.DIVE_PLANES);
+      let dir = rawDir;
+      let speed: number;
+      if (rails && (!pureVert || !divePlanes)) {
+        dir &= STRAFE_MASK;
+        speed = baseMove;
+      } else if (divePlanes && pureVert) {
+        speed = minInt(MAX_MOVE_SPEED_FX, scaleBps(baseMove, SYSTEM_MODULE_PARAMS.divePlanesSpeedBps));
+      } else {
+        speed = focused ? (baseMove >> 1) : baseMove;
+      }
       // Sky-Reef Trophy: the pilot rides any live crosswind (boss or stage) at a higher chassis speed, never past
       // the chassis ceiling (`MAX_MOVE_SPEED_FX`).
       if (cappedWind !== 0 && skyReef !== undefined) {

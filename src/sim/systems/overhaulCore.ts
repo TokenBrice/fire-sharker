@@ -13,8 +13,9 @@
  *
  * Pure integer sim code: zero allocation on the hot path, fixed-point helpers only.
  */
-import { BPS_ONE } from '@sim/constants';
+import { BPS_ONE, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { hasSystemFlag } from '@sim/state/pilotStats';
 import {
   SLOW_FIELD_MIN_SCALE_BPS,
   claimSlowField,
@@ -44,7 +45,7 @@ function easeToward(value: number, target: number, step: number): number {
 }
 
 /**
- * Once per tick after movement (`step.ts`): a pilot is `focused` while Alive with FOCUS held; `focusHeldTicks`
+ * Once per tick after movement (`step.ts`): weapon Focus includes any Flywheel coast; `focusHeldTicks`
  * counts consecutive focused ticks; `stillTicks` counts consecutive Alive ticks without positional change;
  * `moveDirX` follows horizontal input; `steerBps` eases toward `±10_000` by 800/tick while unfocused and
  * steering horizontally, and back toward 0 at the same rate otherwise.
@@ -56,7 +57,25 @@ export function stepFocusBookkeeping(world: WorldState, held: readonly [number, 
     const left = (input & INPUT_BIT.LEFT) !== 0;
     const right = (input & INPUT_BIT.RIGHT) !== 0;
     p.moveDirX = left === right ? 0 : left ? -1 : 1;
-    p.focused = alive && (input & INPUT_BIT.FOCUS) !== 0;
+    const physicalFocus = alive && (input & INPUT_BIT.FOCUS) !== 0;
+    const hasFlywheel = alive && hasSystemFlag(p, SYS_FLAG.FLYWHEEL);
+    if (!hasFlywheel) {
+      p.focusPhysicalStreakTicks = 0;
+      p.focusCoastTicks = 0;
+      p.focused = physicalFocus;
+    } else if (physicalFocus) {
+      p.focusPhysicalStreakTicks += 1;
+      p.focusCoastTicks = 0;
+      p.focused = true;
+    } else {
+      // The release tick consumes the first coast tick. Repressing must qualify anew.
+      if (p.focusPhysicalStreakTicks >= SYSTEM_MODULE_PARAMS.flywheelQualifyTicks) {
+        p.focusCoastTicks = SYSTEM_MODULE_PARAMS.flywheelCoastTicks;
+      }
+      p.focusPhysicalStreakTicks = 0;
+      p.focused = p.focusCoastTicks > 0;
+      if (p.focused) p.focusCoastTicks -= 1;
+    }
     p.focusHeldTicks = p.focused ? p.focusHeldTicks + 1 : 0;
     p.stillTicks = alive && p.x === p.prevX && p.y === p.prevY ? p.stillTicks + 1 : 0;
     const target = !p.focused && p.moveDirX !== 0 ? p.moveDirX * STEER_MAX_BPS : 0;

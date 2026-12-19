@@ -45,6 +45,7 @@ import {
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
   TICK_HZ,
+  TICK_NEVER,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import {
@@ -1188,6 +1189,13 @@ function emitDeathClearShockwave(world: WorldState, p: PlayerState): void {
 function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
   p.lives = maxInt(0, p.lives - 1);
   p.stats.deaths += 1;
+  p.lastShatterTick = TICK_NEVER;
+  p.focusPhysicalStreakTicks = 0;
+  p.focusCoastTicks = 0;
+  if (hasSystemFlag(p, SYS_FLAG.FLYWHEEL)) {
+    p.focused = false;
+    p.focusHeldTicks = 0;
+  }
   p.shieldCharges = 0;
   p.bombHolding = false;
   p.bombHoldTicks = 0;
@@ -1384,6 +1392,9 @@ function stepRescueBeacons(world: WorldState, registry: ContentRegistry): void {
     p.prevX = p.x;
     p.prevY = p.y;
     p.status = 'Alive';
+    p.lastShatterTick = TICK_NEVER;
+    p.focusPhysicalStreakTicks = 0;
+    p.focusCoastTicks = 0;
     beacon.active = false;
     p.iFrames = RESPAWN_IFRAMES_TICKS;
     p.shieldCharges = 0;
