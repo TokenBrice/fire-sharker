@@ -2,12 +2,12 @@
  * Capacitor economy: every credit source funnels through `creditCapacitor`, which
  * applies the pilot's resolved chassis rate modifier (under the +50% ceiling; Graze Battery
  * pilots accept graze credit only) and routes units either into the shield-charge gauge
- * (clamped at 100%) or, when all charges are held, `BOMB_OVERFLOW_RATE_BPS` (25%) of the
- * scaled units into bomb fragments.
+ * (clamped at 100%) or, when all charges are held, into bomb fragments at 25% by default.
+ * Reserve Pump routes 50% with an empty bay and 12.5% with any stock.
  * Passive `trickle` never feeds bomb fragments. Volt Wasp (no bomb bay) banks every
  * `600_000` full-shield overflow into a flat `+5,000` Score burst instead.
  */
-import { BOMB_OVERFLOW_RATE_BPS, GAUGE_FULL, SYS_FLAG } from '@sim/constants';
+import { BOMB_OVERFLOW_RATE_BPS, GAUGE_FULL, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { effectiveBombStockCap, effectiveCapacitorRateBps, hasSystemFlag } from '@sim/state/pilotStats';
@@ -56,7 +56,7 @@ export function addBombStockUnit(p: PlayerState): boolean {
 /**
  * Credits `rawUnits` to pilot `p`. Returns the units actually added (0 when gated).
  * While charges remain the capacitor gauge fills up to `GAUGE_FULL`; with a full
- * shield `BOMB_OVERFLOW_RATE_BPS` (25%) of the scaled units flow into bomb fragments
+ * shield a fraction of the scaled units flows into bomb fragments
  * (never from passive `trickle`). Graze Battery (`GRAZE_BATTERY`) pilots take credit from grazes only.
  */
 export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: number, source: CapSource): number {
@@ -80,7 +80,11 @@ export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: num
       }
       return scaled;
     }
-    const overflowUnits = scaleBps(scaled, BOMB_OVERFLOW_RATE_BPS);
+    // Sample stock once, even if this credit mints the first bomb or half-charge.
+    const overflowBps = hasSystemFlag(p, SYS_FLAG.RESERVE_PUMP)
+      ? (p.bombs <= 0 ? SYSTEM_MODULE_PARAMS.reservePumpEmptyBps : SYSTEM_MODULE_PARAMS.reservePumpLoadedBps)
+      : BOMB_OVERFLOW_RATE_BPS;
+    const overflowUnits = scaleBps(scaled, overflowBps);
     routeBombFragments(world, p, overflowUnits);
     return overflowUnits;
   }

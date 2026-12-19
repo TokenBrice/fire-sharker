@@ -898,7 +898,11 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     expect(p.modules).toHaveLength(MAX_MODULE_BAYS);
     expect(new Set(p.modules).size).toBe(MAX_MODULE_BAYS);
     expect([p.combatStats.maxShieldCharges, p.shieldCharges]).toEqual([plane.maxShieldCharges, plane.maxShieldCharges]);
-    expect([p.combatStats.capacitorRateBonusBps, p.combatStats.maxBombs, p.combatStats.moveSpeedFx]).toEqual([plane.capacitorRateBonusBps, plane.maxBombs, plane.moveSpeedFx]);
+    // The seeded 23-module offer swaps Heavy Plating for Vector Thrusters.
+    expect(pending).toBe('sys_hull_vector_thrusters');
+    expect([p.combatStats.capacitorRateBonusBps, p.combatStats.maxBombs, p.combatStats.moveSpeedFx]).toEqual([
+      plane.capacitorRateBonusBps, plane.maxBombs, scaleBps(plane.moveSpeedFx, 11_000) & ~1,
+    ]);
     expect([world.refitOffer.active, world.phase]).toEqual([false, 'Playing']);
     // swap_skip forfeits the crate pick and advances cleanly.
     expect(openCrateBay(world, 0, 0, false)).toBe(true);
@@ -913,7 +917,7 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
       expect(buildModuleOffer(world.runSeed, i, 0, 0, 0, 'wpn_seeker', 0, 3, REG).some((id) => id.startsWith('sys_warhead_'))).toBe(false);
       expect(buildModuleOffer(world.runSeed, i, 0, 0, 0, 'wpn_flame', 0, 3, REG).includes('sys_hull_heavy_plating')).toBe(false);
     }
-    expect(SYSTEM_MODULE_ORDER).toHaveLength(19);
+    expect(SYSTEM_MODULE_ORDER).toHaveLength(23);
   });
 
   it('per-pilot Module reroll isolation (E1) and the Full Dismantle +1 team credit capped at 3 (0 in Arcade Pure)', () => {

@@ -1,6 +1,7 @@
 /**
  * Refit v2 (docs/plans/refit-v2.md §5) — one focused deterministic sim test per live Module mechanic:
- * Afterburner dispatch, Strafe Rails, Knife-Edge, Tractor Focus, Heavy Plating, Vector Thrusters (balance-v5),
+ * Afterburner dispatch, Strafe Rails, Dive Planes, Flywheel, Knife-Edge, Tractor Focus, Heavy Plating,
+ * Vector Thrusters, Breakaway Mounts, Reserve Pump,
  * Reactive Armor, Ramming Prow (incl. the dash sweep), Graze Battery (incl. the co-op hand-off), Point-Defense
  * partner cover, Sabot Core, Gold Rush and Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage
  * Rig (W2) live in `actives.test.ts` and `warheads.test.ts`.
@@ -19,17 +20,21 @@ import {
   PLAYFIELD_H_FX,
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
+  TICK_NEVER,
 } from '@sim/constants';
 import { scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { MAX_MOVE_SPEED_FX, MAX_SHIELD_CHARGES_V4, hasSystemFlag } from '@sim/state/pilotStats';
-import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import {
+  INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restoreWorldState, type PlayerState, type WorldState,
+} from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import { creditCapacitor } from '@sim/systems/capacitor';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnPickup, stepPickupsAndEconomy } from '@sim/systems/economy';
 import { stepInputAndTimers } from '@sim/systems/input';
 import { isPilotFocused, stepPlayerMovement, tickDashCounters } from '@sim/systems/movement';
+import { stepFocusBookkeeping } from '@sim/systems/overhaulCore';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { stepWorld } from '@sim/step';
@@ -177,6 +182,143 @@ describe('Refit v2 — Strafe Rails', () => {
   });
 });
 
+function move(world: WorldState, input: number): [number, number] {
+  const p = p1(world);
+  stepPlayerMovement(world, [input, 0]);
+  return [p.x - p.prevX, p.y - p.prevY];
+}
+
+describe('Dive Planes', () => {
+  const { FOCUS, LEFT, RIGHT, UP, DOWN } = INPUT_BIT;
+
+  it('uses 87.5% only on pure net vertical Focus and cancels opposing inputs', () => {
+    const world = makeWorld({ weaponId: 'wpn_flame', modules: ['sys_focus_dive_planes'] });
+    expect(move(world, UP)).toEqual([0, -640]);
+    expect(move(world, FOCUS | UP)).toEqual([0, -560]);
+    expect(move(world, FOCUS | DOWN)).toEqual([0, 560]);
+    expect(move(world, FOCUS | LEFT | RIGHT | UP)).toEqual([0, -560]);
+    expect(move(world, FOCUS | UP | DOWN)).toEqual([0, 0]);
+    expect(move(world, FOCUS | LEFT)).toEqual([-320, 0]);
+    const plain = makeWorld({ weaponId: 'wpn_flame' });
+    expect(move(world, FOCUS | UP | RIGHT)).toEqual(move(plain, FOCUS | UP | RIGHT));
+  });
+
+  it('wins on pure vertical input while Strafe Rails wins laterally and diagonally', () => {
+    const world = makeWorld({ weaponId: 'wpn_flame', modules: ['sys_focus_dive_planes', 'sys_focus_strafe_rails'] });
+    expect(move(world, FOCUS | UP)).toEqual([0, -560]);
+    expect(move(world, FOCUS | LEFT | RIGHT | DOWN)).toEqual([0, 560]);
+    expect(move(world, FOCUS | RIGHT)).toEqual([640, 0]);
+    expect(move(world, FOCUS | UP | LEFT)).toEqual([-640, 0]);
+  });
+});
+
+function holdFocus(world: WorldState, ticks: number): void {
+  for (let i = 0; i < ticks; i++) stepFocusBookkeeping(world, [INPUT_BIT.FOCUS, 0]);
+}
+
+describe('Flywheel', () => {
+  it('requires 48 consecutive ticks and includes the release tick in the ten ticks of coast', () => {
+    const world = makeWorld({ modules: ['sys_focus_flywheel'] });
+    const p = p1(world);
+    holdFocus(world, 47);
+    stepFocusBookkeeping(world, [0, 0]);
+    expect([p.focused, p.focusHeldTicks, p.focusCoastTicks]).toEqual([false, 0, 0]);
+    holdFocus(world, 48);
+    for (let tick = 49; tick <= 58; tick++) {
+      stepFocusBookkeeping(world, [0, 0]);
+      expect([p.focused, p.focusHeldTicks, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([true, tick, 0, 58 - tick]);
+    }
+    stepFocusBookkeeping(world, [0, 0]);
+    expect([p.focused, p.focusHeldTicks, p.focusCoastTicks]).toEqual([false, 0, 0]);
+  });
+
+  it.each([3, 48])('repressing keeps weapon Focus continuous but qualifies anew (%i physical ticks)', (ticks) => {
+    const world = makeWorld({ modules: ['sys_focus_flywheel'] });
+    const p = p1(world);
+    holdFocus(world, 48);
+    for (let i = 0; i < 4; i++) stepFocusBookkeeping(world, [0, 0]);
+    holdFocus(world, 1);
+    expect([p.focused, p.focusHeldTicks, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([true, 53, 1, 0]);
+    holdFocus(world, ticks - 1);
+    stepFocusBookkeeping(world, [0, 0]);
+    expect([p.focused, p.focusHeldTicks, p.focusCoastTicks]).toEqual(ticks === 48 ? [true, 101, 9] : [false, 0, 0]);
+  });
+
+  it('leaves movement, Strafe Rails, Dive Planes, Knife-Edge and Tractor Focus on physical input', () => {
+    const world = makeWorld({ modules: [
+      'sys_focus_flywheel', 'sys_focus_strafe_rails', 'sys_focus_dive_planes', 'sys_focus_knife_edge', 'sys_focus_tractor',
+    ] });
+    const p = p1(world);
+    primeGraze(p, true);
+    holdFocus(world, 48);
+    const { held } = stepInputAndTimers(world, INPUT_BIT.UP, 0);
+    stepPlayerMovement(world, held);
+    stepFocusBookkeeping(world, held);
+    expect(p.focused).toBe(true);
+    expect(isPilotFocused(world, p)).toBe(false);
+    expect(p.prevY - p.y).toBe(p.combatStats.moveSpeedFx);
+    spawnBullet(world, p.x + 12 * PX, p.y);
+    stepGrazeRing(world, REGISTRY);
+    expect([p.stats.grazes, p.bombFragmentGauge]).toEqual([1, BOMB_FRAG_GRAZE_DIRECT]);
+    spawnPickup(world, 'medal', p.x + 80 * PX, p.y, 0);
+    stepPickupsAndEconomy(world, REGISTRY);
+    expect(world.pools.pickups.find((pk) => pk.active && pk.kind === 'medal')!.magnetizedBy).not.toBe(0);
+  });
+
+  it.each(WEAPON_PLANE_ORDER)('%s: coast matches held Focus shots and Overhaul registers through tick 58', (weaponId) => {
+    const world = makeWorld({ weaponId, modules: ['sys_focus_flywheel'] });
+    const p = p1(world);
+    p.upgradeMask = 0b111; // Guidance, Rail, Choke, Dragon Breath or Lance
+    p.autofireEnabled = false;
+    for (let i = 0; i < 48; i++) stepWorld(world, INPUT_BIT.FOCUS, 0, REGISTRY);
+    const held = cloneWorldState(world);
+    for (let i = 0; i < 10; i++) {
+      stepWorld(world, INPUT_BIT.FIRE, 0, REGISTRY);
+      stepWorld(held, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, REGISTRY);
+      expect(p.overhaulRegs).toEqual(p1(held).overhaulRegs);
+    }
+    const shots = world.pools.playerShots.filter((shot) => shot.active);
+    expect(shots.some((shot) => shot.firedFocused)).toBe(true);
+    expect(shots).toEqual(held.pools.playerShots.filter((shot) => shot.active));
+  });
+
+  it('preserves the exact remaining coast and hashes across mid-coast clone and restore', () => {
+    const world = makeWorld({ modules: ['sys_focus_flywheel'] });
+    holdFocus(world, 48);
+    for (let i = 0; i < 4; i++) stepWorld(world, 0, 0, REGISTRY);
+    const snapshot = cloneWorldState(world);
+    expect(p1(snapshot).focusCoastTicks).toBe(6);
+    expect(computeStateHash(snapshot)).toBe(computeStateHash(world));
+    holdFocus(world, 2);
+    restoreWorldState(world, snapshot);
+    for (let i = 0; i < 7; i++) {
+      stepWorld(world, 0, 0, REGISTRY);
+      stepWorld(snapshot, 0, 0, REGISTRY);
+      expect(p1(world).focused).toBe(i < 6);
+      expect(computeStateHash(world)).toBe(computeStateHash(snapshot));
+    }
+  });
+
+  it('ignores takeoff, inactive pilots and pilots without Flywheel', () => {
+    const world = makeWorld({ modules: ['sys_focus_flywheel'] });
+    const p = p1(world);
+    world.timeline.takeoffTicksRemaining = 1;
+    stepFocusBookkeeping(world, stepInputAndTimers(world, INPUT_BIT.FOCUS, 0).held);
+    expect([p.focused, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([false, 0, 0]);
+    world.timeline.takeoffTicksRemaining = 0;
+    holdFocus(world, 48);
+    p.status = 'PendingDeathbomb';
+    stepFocusBookkeeping(world, [0, 0]);
+    expect([p.focused, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([false, 0, 0]);
+    p.status = 'Alive';
+    installPilotModules(p, [], REGISTRY);
+    holdFocus(world, 48);
+    expect([p.focused, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([true, 0, 0]);
+    stepFocusBookkeeping(world, [0, 0]);
+    expect(p.focused).toBe(false);
+  });
+});
+
 describe('Refit v2 — Knife-Edge', () => {
   it('focused: 8 px graze ring paying 3× Capacitor, Score and bomb fragments; unfocused: the plain ring at 1×', () => {
     const graze = (modules: readonly SystemModuleId[], focused: boolean, dxPx: number): { cap: number; frag: number; score: number; grazes: number } => {
@@ -303,6 +445,100 @@ describe('Refit v2 — Vector Thrusters', () => {
     ]);
     expect(q.combatStats.moveSpeedFx).toBe(862);
     expect(q.dashVy).toBe(-2_241);
+  });
+});
+
+function hitPilot(world: WorldState): void {
+  const p = p1(world);
+  p.iFrames = 0;
+  spawnBullet(world, p.x, p.y);
+  stepCollisionsShatterAndBeacons(world, REGISTRY);
+}
+
+describe('Breakaway Mounts', () => {
+  const { FOCUS, RIGHT, UP } = INPUT_BIT;
+
+  it('refreshes on real shatters, scales with current empty sockets and expires exactly at +90', () => {
+    const world = makeWorld({ weaponId: 'wpn_flame', modules: ['sys_hull_breakaway'] });
+    const p = p1(world);
+    const speeds = () => [move(world, RIGHT)[0], move(world, RIGHT | FOCUS)[0]];
+    p.shieldCharges = 0;
+    expect(p.lastShatterTick).toBe(TICK_NEVER);
+    expect(speeds()).toEqual([640, 320]);
+    p.shieldCharges = 2;
+    world.tick = 100;
+    hitPilot(world);
+    expect([p.shieldCharges, p.lastShatterTick, p.iFrames, p.capacitorLockoutTicks]).toEqual([1, 100, 54, 180]);
+    expect(speeds()).toEqual([736, 368]);
+    world.tick = 160;
+    hitPilot(world);
+    expect([p.shieldCharges, p.lastShatterTick, p.iFrames, p.capacitorLockoutTicks]).toEqual([0, 160, 30, 180]);
+    expect(speeds()).toEqual([832, 416]);
+    world.tick = 249;
+    expect(speeds()).toEqual([832, 416]);
+    p.shieldCharges = 1;
+    expect(speeds()).toEqual([736, 368]);
+    p.shieldCharges = 2;
+    expect(speeds()).toEqual([640, 320]);
+    p.shieldCharges = 0;
+    world.tick = 250;
+    expect(speeds()).toEqual([640, 320]);
+  });
+
+  it('caps before halving or applying Dive Planes and ignores future shatters', () => {
+    const world = makeWorld({ modules: ['sys_hull_breakaway', 'sys_hull_heavy_plating', 'sys_focus_dive_planes'] });
+    const p = p1(world);
+    p.shieldCharges = 0;
+    p.lastShatterTick = world.tick + 1;
+    expect(move(world, RIGHT)).toEqual([706, 0]);
+    world.tick++;
+    expect(move(world, RIGHT)).toEqual([864, 0]);
+    expect(move(world, RIGHT | FOCUS)).toEqual([432, 0]);
+    expect(move(world, UP | FOCUS)).toEqual([0, -756]);
+  });
+
+  it.each([0, 1, 10])('clears the burst and Flywheel on solo death after %i release ticks', (released) => {
+    const world = makeWorld({ modules: ['sys_hull_breakaway', 'sys_focus_flywheel'] });
+    const p = p1(world);
+    p.lives = 2;
+    p.shieldCharges = 0;
+    p.bombs = 0;
+    p.lastShatterTick = world.tick;
+    holdFocus(world, 48);
+    for (let i = 0; i < released; i++) stepFocusBookkeeping(world, [0, 0]);
+    expect(p.focused).toBe(true);
+    hitPilot(world);
+    expect([p.status, p.lives, p.lastShatterTick]).toEqual(['Alive', 1, TICK_NEVER]);
+    expect([p.focused, p.focusHeldTicks, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([false, 0, 0, 0]);
+    expect(move(world, RIGHT)).toEqual([784, 0]);
+  });
+
+  it('clears stored shatter and Flywheel state on co-op beacon redeploy', () => {
+    const world = makeWorld({ mode: 'coop', modules: ['sys_hull_breakaway', 'sys_focus_flywheel'] });
+    const p = p1(world);
+    p.lives = 2;
+    p.shieldCharges = 0;
+    p.bombs = 0;
+    hitPilot(world);
+    expect(p.status).toBe('DownedBeacon');
+    p.lastShatterTick = world.tick;
+    p.focusPhysicalStreakTicks = 48;
+    p.focusCoastTicks = 4;
+    p.beacon.remainingTicks = 1;
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
+    expect([p.status, p.lastShatterTick, p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual(['Alive', TICK_NEVER, 0, 0]);
+  });
+
+  it.each(['SittingOut', 'Eliminated'] as const)('clears the burst on %s sector redeploy', (status) => {
+    const world = makeWorld({ mode: 'coop', modules: ['sys_hull_breakaway'] });
+    const p = p1(world);
+    p.status = status;
+    p.lives = 0;
+    p.lastShatterTick = world.tick;
+    world.timeline.sectorClearInvuln = true;
+    world.timeline.sectorClearGraceTicks = 1;
+    stepWorld(world, 0, 0, REGISTRY);
+    expect([world.timeline.sectorIndex, p.status, p.lastShatterTick]).toEqual([1, 'Alive', TICK_NEVER]);
   });
 });
 
@@ -637,6 +873,54 @@ describe('Refit v2 — Gold Rush', () => {
 /* ------------------------------------------------------------------ */
 /* Warhead                                                             */
 /* ------------------------------------------------------------------ */
+
+describe('Reserve Pump', () => {
+  function fullShield(modules: SystemModuleId[], weaponId: WeaponId = 'wpn_spread'): WorldState {
+    const world = makeWorld({ modules, weaponId });
+    const p = p1(world);
+    p.shieldCharges = p.combatStats.maxShieldCharges;
+    p.iFrames = 0;
+    p.bombs = 0;
+    return world;
+  }
+
+  it.each([false, true])('samples empty stock once per credit and respects the bay cap (Split Charges %s)', (split) => {
+    const modules: SystemModuleId[] = ['sys_warhead_reserve_pump'];
+    if (split) modules.push('sys_warhead_split_charges');
+    const world = fullShield(modules);
+    const p = p1(world);
+    expect(creditCapacitor(world, p, 10_000, 'trickle')).toBe(0);
+    expect(p.bombFragmentGauge).toBe(0);
+    expect(creditCapacitor(world, p, 2 * GAUGE_FULL + 10_000, 'kill')).toBe(GAUGE_FULL + 5_000);
+    expect([p.bombs, p.bombFragmentGauge]).toEqual([1, 5_000]);
+    expect(creditCapacitor(world, p, 10_000, 'graze')).toBe(1_250);
+    expect(p.bombFragmentGauge).toBe(6_250);
+    creditCapacitor(world, p, 40 * GAUGE_FULL, 'kill');
+    expect([p.bombs, p.bombFragmentGauge]).toEqual([split ? 4 : 2, GAUGE_FULL]);
+  });
+
+  it('scales after chassis modifiers, leaves shield refill intact and keeps the default 25% rate', () => {
+    const world = fullShield(['sys_warhead_reserve_pump'], 'wpn_beam');
+    const p = p1(world);
+    expect(creditCapacitor(world, p, 10_000, 'kill')).toBe(6_250);
+    p.shieldCharges = 0;
+    expect(creditCapacitor(world, p, 10_000, 'kill')).toBe(12_500);
+    expect([p.capacitorGauge, p.bombFragmentGauge]).toEqual([12_500, 6_250]);
+    const plain = fullShield([]);
+    for (const stock of [0, 1]) {
+      p1(plain).bombs = stock;
+      expect(creditCapacitor(plain, p1(plain), 10_000, 'kill')).toBe(2_500);
+    }
+  });
+
+  it('keeps Volt Wasp overflow on the score path even if the ineligible module is forced', () => {
+    const world = fullShield(['sys_warhead_reserve_pump'], 'wpn_seeker');
+    const p = p1(world);
+    const before = world.economy.score;
+    expect(creditCapacitor(world, p, 600_001, 'kill')).toBe(600_001);
+    expect([world.economy.score - before, p.waspCapOverflowAccum, p.bombs, p.bombFragmentGauge]).toEqual([5_000, 1, 0, 0]);
+  });
+});
 
 describe('Refit v2 — Demolition Charges', () => {
   it('3× bomb damage on hardpoints inside the shared budget; a broken hardpoint refunds half a bomb', () => {

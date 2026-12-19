@@ -5,7 +5,7 @@
  *   Focus / stillness / steer bookkeeping; JAM (non-boss freeze + half rate, boss-part reduced duration +
  *   immunity, cores immune, beams already firing finish); MARK expiry; per-tick slow fields (integration + floor);
  *   the inert decoy aim seam; every new context helper in BOTH the live (`combat.ts`) and standalone contexts;
- *   the orbit-centre / radius override; v7 schema round-trip + sector reset.
+ *   the orbit-centre / radius override; v9 schema round-trip + sector reset.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
@@ -516,16 +516,17 @@ describe.each(CONTEXTS)('Refit v2 context helpers (%s context)', (_label, makeCt
 });
 
 /* ------------------------------------------------------------------ */
-/* Schema v7                                                           */
+/* Schema v9                                                           */
 /* ------------------------------------------------------------------ */
 
-describe('Refit v2 sim schema v8 (Core V2)', () => {
-  it('bumps both schema versions to 8 with inert defaults', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(8);
-    expect(V07_SIM_SCHEMA_VERSION).toBe(8);
+describe('Refit v2 sim schema v9 (Flywheel)', () => {
+  it('bumps both schema versions to 9 with inert defaults', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(9);
+    expect(V07_SIM_SCHEMA_VERSION).toBe(9);
     const world = makeWorld();
-    expect(world.schemaVersion).toBe(8);
+    expect(world.schemaVersion).toBe(9);
     const p = world.players[0];
+    expect([p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([0, 0]);
     expect(p.overhaulRegs).toEqual(new Array(OVERHAUL_REG_COUNT).fill(0));
     expect([p.echoTicks, p.stasisGauge, p.stasisActive, p.wingmanActive, p.wingmanEnemyId, p.hijackCooldownTicks]).toEqual([0, 0, false, false, '', 0]);
     const e = world.pools.enemies[0]!;
@@ -538,6 +539,8 @@ describe('Refit v2 sim schema v8 (Core V2)', () => {
     const p = world.players[1];
     p.focused = true;
     p.focusHeldTicks = 12;
+    p.focusPhysicalStreakTicks = 12;
+    world.players[0].focusCoastTicks = 5;
     p.stillTicks = 4;
     p.moveDirX = -1;
     p.steerBps = -2_400;
@@ -572,6 +575,8 @@ describe('Refit v2 sim schema v8 (Core V2)', () => {
     expect(copy.pools.playerShots[shotIdx]!.firedFocused).toBe(true);
     expect(copy.pools.playerShots[shotIdx]!.orbitCenterPilot).toBe(2);
     for (const mutate of [
+      (w: WorldState) => (w.players[1].focusPhysicalStreakTicks += 1),
+      (w: WorldState) => (w.players[0].focusCoastTicks += 1),
       (w: WorldState) => (w.players[1].overhaulRegs[3] = 78),
       (w: WorldState) => (w.players[1].steerBps += 1),
       (w: WorldState) => (w.players[1].wingmanEnemyId = 'enemy_light_tank'),
@@ -592,6 +597,8 @@ describe('Refit v2 sim schema v8 (Core V2)', () => {
     p.upgradeMask = 0b11;
     p.overhaulRegs[0] = 5;
     p.focusHeldTicks = 9;
+    p.focusPhysicalStreakTicks = 9;
+    p.focusCoastTicks = 5;
     p.stillTicks = 9;
     p.steerBps = 4_000;
     p.echoTicks = 30;
@@ -599,6 +606,7 @@ describe('Refit v2 sim schema v8 (Core V2)', () => {
     p.wingmanEnemyId = 'enemy_infantry_squad';
     p.stasisActive = true;
     resetPilotOverhaulSectorState(p);
+    expect([p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([0, 0]);
     expect(p.overhaulRegs).toEqual(new Array(OVERHAUL_REG_COUNT).fill(0));
     expect([p.focusHeldTicks, p.stillTicks, p.steerBps, p.echoTicks, p.wingmanActive, p.wingmanEnemyId, p.stasisActive]).toEqual([
       0, 0, 0, 0, false, '', false,

@@ -4,7 +4,7 @@
  *
  * Pins the exact contracted v0.7 invariants so every later wave changes them deliberately:
  *   - `CONTENT_HASH` literal (re-derived from the live contracted `BASE_CONTENT` tables at the re-freeze commit),
- *   - `SIM_SCHEMA_VERSION === 8` (Core V2 Boss Rig v2 / stage mechanics / Trophy Boons, D-080; 7 = Refit v2 state), `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
+ *   - `SIM_SCHEMA_VERSION === 9` (Flywheel Focus counters, D-092), `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
  *     (type literal + recorder + runtime codecs),
  *   - every skip / todo / fixme in `tests/` is title-keyed in `tests/QUARANTINE.md`, zero `.only` modifiers,
  *     and the ledger holds ZERO rows from Golden Re-Freeze #1 onward.
@@ -83,11 +83,11 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     }
   });
 
-  it('pins SIM_SCHEMA_VERSION === 8 at the type level and on a freshly created world', () => {
-    const schemaType: 8 = SIM_SCHEMA_VERSION;
-    expect(schemaType).toBe(8);
+  it('pins SIM_SCHEMA_VERSION === 9 at the type level and on a freshly created world', () => {
+    const schemaType: 9 = SIM_SCHEMA_VERSION;
+    expect(schemaType).toBe(9);
     const world = createWorldState(createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills' }));
-    expect(world.schemaVersion).toBe(8);
+    expect(world.schemaVersion).toBe(9);
   });
 
   it('pins ReplayFileV4.formatVersion === 4 (type literal, recorder, binary + JSON codecs reject everything else)', () => {
@@ -97,7 +97,7 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     expect(constType).toBe(4);
     const replay = recordReplay();
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(8);
+    expect(replay.simSchemaVersion).toBe(9);
     expect(replay.contentHash).toBe(CONTENT_HASH);
 
     const bytes = encodeReplayBinary(replay);
