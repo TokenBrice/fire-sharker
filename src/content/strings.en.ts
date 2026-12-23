@@ -358,7 +358,6 @@ export const STRINGS_EN = {
     highestRank: 'HIGHEST CLEARED',
     threatSelect: 'SELECT THREAT RANK',
     threatSelectHint: 'Higher ranks add boss HP, bullet speed and shorter attack cooldowns.',
-    cratesDisabled: 'Zeppelin module crates disabled',
     narrowOffers: '2-card module offers',
     revenge: 'Revenge bullets',
   } satisfies Record<string, string>,

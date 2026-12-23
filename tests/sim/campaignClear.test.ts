@@ -945,8 +945,7 @@ describe('WT4A Threat Ranks 0..5 Scaling & Close-Range-Safe Revenge Bullets (All
     expect(ranks[1]!.revengeBullets).toBe(false);
     expect(ranks[2]!.revengeBullets).toBe(true);
     expect(t5.revengeBullets).toBe(true);
-    expect(t5.zeppelinCratesEnabled).toBe(false);
-    expect(ranks[3]!.zeppelinCratesEnabled).toBe(true);
+    for (const r of ranks) expect(r.zeppelinCratesEnabled, `T${r.rank} crates enabled`).toBe(true);
     expect(t5.moduleOfferCount).toBe(2);
     // Threat scaling is monotonic: HP up, cooldowns down, sortie cap up.
     for (let i = 1; i < ranks.length; i++) {
@@ -1371,7 +1370,7 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
     expect(res.sectors[0]!.bossTimedOut).toBe(false);
   });
 
-  it('Threat 5 S6 Airborne Otakebi clears cleanly with 0 timeouts using the PAR_BUILD_BY_SECTOR[5] kit (T4-T5 clamps the injected Modules)', { timeout: 120_000 }, () => {
+  it('Threat 5 S6 Airborne Otakebi clears cleanly with 0 timeouts using the PAR_BUILD_BY_SECTOR[5] kit (full par Modules, D-096)', { timeout: 120_000 }, () => {
     const parS6 = CONTENT_REGISTRY.draftSchedule.parBuildBySector[5]!;
     for (const weaponId of ['wpn_spread', 'wpn_beam'] as const) {
       const res = runCampaignBot({
@@ -1390,7 +1389,7 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
       expect(res.world.phase, `Threat 5 S6 ${weaponId} Victory`).toBe('Victory');
       expect(res.sectors[0]!.bossDefeated, `Threat 5 S6 ${weaponId} defeated`).toBe(true);
       expect(res.sectors[0]!.bossTimedOut, `Threat 5 S6 ${weaponId} 0 timeouts`).toBe(false);
-      expect(res.world.players[0].modules.length, `Threat 5 S6 ${weaponId} clamped par modules`).toBe(Math.min(parS6.parModuleCount, 5 >> 1));
+      expect(res.world.players[0].modules.length, `Threat 5 S6 ${weaponId} par modules`).toBe(parS6.parModuleCount);
     }
   });
 

@@ -56,8 +56,6 @@ export const MODULE_OFFER_COUNT_THREAT_5 = 2;
 export const THREAT_RANK_5 = 5;
 /** Per-pilot Module reroll ceiling (`1` at launch + `+1` per Boss Full Dismantle). */
 export const MAX_MODULE_REROLLS = 3;
-/** Threat rank from which Zeppelin crates stop dropping (par-module clamp for Drop-In / Practice). */
-export const PAR_MODULE_CLAMP_THREAT_RANK = 4;
 /** Overhaul families per weapon. */
 export const OVERHAUL_FAMILIES = 3;
 /** Ranks per Overhaul family. */
@@ -103,6 +101,7 @@ export interface V07RefitTables extends V07PilotStatTables {
   readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
   readonly draftSchedule: V07DraftScheduleTables;
   readonly doctrineKits: Readonly<Record<DoctrineKitId, DoctrineKitDef>>;
+  readonly threatRanks?: readonly { readonly zeppelinCratesEnabled: boolean }[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -616,16 +615,24 @@ export function grantFullDismantleReroll(world: RefitWorldView): void {
 /* ------------------------------------------------------------------ */
 
 /**
- * Par Module count for a Drop-In / Practice launch entering `sectorIndex` (0-based Core). On Threat 4–5
- * (no Zeppelin crates) clamp to completed even-sector post-boss Module offers (`sectorIndex >> 1`) so
- * disabled crate modules are never injected.
+ * Par Module count for a Drop-In / Practice launch entering `sectorIndex` (0-based Core).
+ * Zeppelin crates remain enabled across Threat 0–5 (D-096), so every shipped rank injects the full
+ * par count (capped at `MAX_MODULE_BAYS`); if a Threat table disables crates at `threatRank`, clamp
+ * to completed even-sector post-boss Module offers (`sectorIndex >> 1`).
  */
 export function effectiveParModuleCountForThreat(sectorIndex: number, threatRank: number, tables: V07RefitTables): number {
   const list = tables.draftSchedule.parBuildBySector;
   if (list.length === 0) return 0;
   const idx = clampInt(sectorIndex, 0, list.length - 1);
-  const par = list[idx]?.parModuleCount ?? 0;
-  return threatRank >= PAR_MODULE_CLAMP_THREAT_RANK ? minInt(par, idx >> 1) : par;
+  const par = minInt(list[idx]?.parModuleCount ?? 0, MAX_MODULE_BAYS);
+  const ranks = tables.threatRanks;
+  if (ranks !== undefined && ranks.length > 0) {
+    const rankDef = ranks[clampInt(threatRank, 0, ranks.length - 1)];
+    if (rankDef !== undefined && !rankDef.zeppelinCratesEnabled) {
+      return minInt(par, idx >> 1);
+    }
+  }
+  return par;
 }
 
 /**

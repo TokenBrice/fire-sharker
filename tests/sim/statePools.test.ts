@@ -978,8 +978,7 @@ describe('replay codec (V4)', () => {
     expect([practice.rules.runKind, practice.rules.rewardsEnabled, practice.rules.threatRank, practice.rules.practicePhase]).toEqual(['boss_practice', false, 5, 3]);
     expect([practice.timeline.segmentIndex, practice.mode, practice.contentHash]).toEqual([7, 'solo', CONTENT_HASH]);
 
-    // A kit-only Drop-In into S4 injects the par build (3 Overhauls of the kit's bit order + 4 modules since v0.9 g1);
-    // Threat 4–5 clamps the injected Module count to the sector index (3), never minting disabled crate modules.
+    // A kit-only Drop-In into S4 injects the par build (2 Overhauls + 2 modules) across all Threat Ranks 0–5 (D-096).
     const kit = DOCTRINE_KITS.kit_beam_arc;
     const kitSpec = (threatRank: number): LaunchRunSpecV4 => ({
       ...LAUNCH_SPEC,
@@ -999,10 +998,10 @@ describe('replay codec (V4)', () => {
     expect(t0.players[0].modules).toEqual(kit.moduleOrder.slice(0, 2));
     expect(t0.players[0].moduleRerollsRemaining).toBe(1);
     for (const threatRank of [4, 5]) {
-      const clamped = kitWorld(threatRank);
-      expect([clamped.phase, clamped.refitOffer.active, clamped.players[0].upgradeMask]).toEqual(['Playing', false, expectedMask]);
-      expect(clamped.players[0].modules).toEqual(kit.moduleOrder.slice(0, 1));
-      expect(clamped.rules.threatRank).toBe(threatRank);
+      const highThreat = kitWorld(threatRank);
+      expect([highThreat.phase, highThreat.refitOffer.active, highThreat.players[0].upgradeMask]).toEqual(['Playing', false, expectedMask]);
+      expect(highThreat.players[0].modules).toEqual(kit.moduleOrder.slice(0, 2));
+      expect(highThreat.rules.threatRank).toBe(threatRank);
     }
   });
 

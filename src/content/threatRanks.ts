@@ -25,7 +25,7 @@ export interface ThreatRankDef {
   readonly revengeBullets: boolean;
   /** v0.7 standard enemy bullet speed scale (10_000 = 1.00x -> 11_500 = 1.15x); gated on plain bullets only (§2.4). */
   readonly bulletSpeedBps: number;
-  /** v0.7 Armored Zeppelin module crates drop at this rank (Threat 4-5 drop `medal_cache` instead). */
+  /** Armored Zeppelin module crates drop at this rank (enabled across Threat 0–5; Arcade Pure still converts crates to `medal_cache`). */
   readonly zeppelinCratesEnabled: boolean;
   /** v0.7 Module cards offered per Refit Bay slot (Threat 5 narrows the offer to 2). */
   readonly moduleOfferCount: 2 | 3;
@@ -101,7 +101,7 @@ export const THREAT_RANKS: readonly [
     grazeMomentumMaxBps: 19_000,
     revengeBullets: true,
     bulletSpeedBps: 11_200,
-    zeppelinCratesEnabled: false,
+    zeppelinCratesEnabled: true,
     moduleOfferCount: 3,
   },
   {
@@ -114,7 +114,7 @@ export const THREAT_RANKS: readonly [
     grazeMomentumMaxBps: 20_000,
     revengeBullets: true,
     bulletSpeedBps: 11_500,
-    zeppelinCratesEnabled: false,
+    zeppelinCratesEnabled: true,
     moduleOfferCount: 2,
   },
 ];

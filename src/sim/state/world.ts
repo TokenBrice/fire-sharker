@@ -1500,7 +1500,7 @@ function createStageMechanicsState(): StageMechanicsState {
 /**
  * Tick-0 Doctrine Kit / Boss Practice snapshot injection (zero modals). Kits inject the first
  * `parOverhaulCount` Overhaul bits and `effectiveParModuleCount` chassis-legal modules of the
- * sector's par build (T4–T5 clamps the module count to the sector index); a snapshot wins over a kit.
+ * sector's par build; a snapshot wins over a kit.
  */
 function injectLaunchBuilds(
   world: WorldState,

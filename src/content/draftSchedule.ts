@@ -3,11 +3,13 @@
 // Core Schedule B (D-085): eight post-boss bays, S1–S8. S1, S3, S5 (twice) and S7 grant five Overhauls.
 // S2, S4, S6 and S8 grant Modules. Collected Zeppelin crates in S1, S4, S6 and S8 append a Module to
 // that bay, for up to eight Module offers. S9 advances directly to S10, whose boss ends the run.
-// Threat 4–5 disables crates, leaving four guaranteed Modules in each campaign.
+// Zeppelin crates remain enabled across all Threat Ranks (0–5, D-096); Threat 5 narrows Module offers
+// to 2 cards and Arcade Pure converts crates to medal caches.
 // Classic 10-Stage cadence: post-stage Refit after C1–C9 (odd stages Overhaul, even stages Module; C1 has no
 // end boss and opens on `stageClearedCleanly`) → 9 short pauses.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
 import { MAX_SYSTEM_MODULES } from './systemModules';
+import { getThreatRankDef } from './threatRanks';
 import type { CampaignSectorId, ClassicSectorId, SectorId, WeaponLevel } from './types';
 import type { RefitSlotKind } from './v07SimTypes';
 
@@ -229,19 +231,16 @@ export const PAR_BUILD_BY_SECTOR: readonly ParBuild[] = [
 ];
 
 
-/** Threat rank at which Zeppelin crates stop dropping (T4–T5). */
-export const CRATE_DISABLED_THREAT_RANK = 4;
-
 /**
- * Par Module count for Drop-In / Practice at `sectorIndex` (0-based). On Threat 4–5 (no Zeppelin crates)
- * clamp to completed even-sector post-boss Module offers (`sectorIndex >> 1`: 0, 0, 1, 1, 2, 2, 3, 3, 4, 4),
- * never injecting disabled crate modules.
+ * Par Module count for Drop-In / Practice at `sectorIndex` (0-based). Zeppelin crates remain enabled across
+ * all shipped Threat Ranks (0–5, D-096), so every rank injects the full par count (capped at 6 bays); if a
+ * Threat Rank disables crates, clamp to completed even-sector post-boss offers (`sectorIndex >> 1`).
  */
 export function effectiveParModuleCount(sectorIndex: number, threatRank: number): number {
   const idx = sectorIndex < 0 ? 0 : sectorIndex >= PAR_BUILD_BY_SECTOR.length ? PAR_BUILD_BY_SECTOR.length - 1 : sectorIndex;
   const raw = (PAR_BUILD_BY_SECTOR[idx] as ParBuild).parModuleCount;
   const par = raw < MAX_SYSTEM_MODULES ? raw : MAX_SYSTEM_MODULES;
-  if (threatRank >= CRATE_DISABLED_THREAT_RANK) {
+  if (!getThreatRankDef(threatRank).zeppelinCratesEnabled) {
     const postBossModules = idx >> 1;
     return par < postBossModules ? par : postBossModules;
   }

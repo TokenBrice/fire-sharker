@@ -276,8 +276,6 @@ export const SYSTEM_MODULE_PARAMS = {
 export const ARCADE_PURE_BOSS_HP_BPS = 8_500;
 /** Default `SectorDef.bossHpMultBps` when a stage authors none. */
 export const DEFAULT_BOSS_HP_MULT_BPS = 10_000;
-/** Zeppelin crates stop dropping at this Threat Rank (twin of `@content/draftSchedule.CRATE_DISABLED_THREAT_RANK`). */
-export const CRATE_DISABLED_THREAT_RANK = 4;
 
 /** Number of P icons needed to advance from `level` to `level + 1` (0 when already at `maxLevel`). */
 export function pIconsRequiredForNextTier(

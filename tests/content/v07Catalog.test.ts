@@ -872,7 +872,7 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
     expect(refitScheduleFor('sec_10_apex_overlord')).toBe(CORE_REFIT_SCHEDULE[9]);
   });
 
-  it('PAR_BUILD_BY_SECTOR, Threat 4–5 module clamp and Arcade Pure multiplier', () => {
+  it('PAR_BUILD_BY_SECTOR, Threat 0–5 par modules (D-096) and Arcade Pure multiplier', () => {
     expect(PAR_BUILD_BY_SECTOR.map((p) => [p.parWeaponLevel, p.parOverhaulCount, p.parModuleCount])).toEqual([
       [3, 0, 0],
       [4, 1, 1],
@@ -887,10 +887,9 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
     ]);
     for (const par of PAR_BUILD_BY_SECTOR) expect(par.parModuleCount).toBeLessThanOrEqual(MAX_SYSTEM_MODULES);
     for (let s = 0; s < 10; s++) {
-      for (const t of [0, 1, 2, 3]) expect(effectiveParModuleCount(s, t)).toBe(PAR_BUILD_BY_SECTOR[s]?.parModuleCount);
-      for (const t of [4, 5]) expect(effectiveParModuleCount(s, t)).toBe(Math.min(PAR_BUILD_BY_SECTOR[s]?.parModuleCount ?? 0, s >> 1));
+      for (const t of [0, 1, 2, 3, 4, 5]) expect(effectiveParModuleCount(s, t)).toBe(PAR_BUILD_BY_SECTOR[s]?.parModuleCount);
     }
-    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => effectiveParModuleCount(s, 5))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => effectiveParModuleCount(s, 5))).toEqual([0, 1, 2, 2, 4, 4, 6, 6, 6, 6]);
     expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
   });
 });

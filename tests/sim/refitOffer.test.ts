@@ -20,10 +20,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CLASSIC_REFIT_SCHEDULE,
   CORE_REFIT_SCHEDULE,
-  CRATE_DISABLED_THREAT_RANK,
   PAR_BUILD_BY_SECTOR,
   effectiveParModuleCount,
 } from '@content/draftSchedule';
+import { THREAT_RANKS } from '@content/threatRanks';
 import { DOCTRINE_KIT_ORDER, DOCTRINE_KITS, resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
 import {
   MAX_SYSTEM_MODULES,
@@ -69,7 +69,6 @@ import {
   MAX_MODULE_REROLLS,
   MODULE_OFFER_COUNT,
   MODULE_OFFER_COUNT_THREAT_5,
-  PAR_MODULE_CLAMP_THREAT_RANK,
   applyDoctrineKitToPilot,
   applyDraftCommand,
   applyPracticeSnapshotToPilot,
@@ -116,6 +115,7 @@ const TABLES: V07RefitTables = {
   systemModules: SYSTEM_MODULES,
   draftSchedule: { core: CORE_REFIT_SCHEDULE, classic: CLASSIC_REFIT_SCHEDULE, parBuildBySector: PAR_BUILD_BY_SECTOR },
   doctrineKits: DOCTRINE_KITS,
+  threatRanks: THREAT_RANKS,
 };
 
 /* ------------------------------------------------------------------ */
@@ -1244,8 +1244,7 @@ describe('Refit Bay — R3 survival sweep (every legal eligible module subset: �
 /* ------------------------------------------------------------------ */
 
 describe('Refit Bay — tick-0 injection', () => {
-  it('effectiveParModuleCountForThreat mirrors the content helper incl. the Threat 4–5 clamp', () => {
-    expect(PAR_MODULE_CLAMP_THREAT_RANK).toBe(CRATE_DISABLED_THREAT_RANK);
+  it('effectiveParModuleCountForThreat mirrors the content helper across Threat 0–5 (D-096) and clamps if a custom rank disables crates', () => {
     expect(MAX_MODULE_BAYS).toBe(MAX_SYSTEM_MODULES);
     for (let sector = -1; sector <= 11; sector++) {
       for (let threat = 0; threat <= 6; threat++) {
@@ -1253,12 +1252,19 @@ describe('Refit Bay — tick-0 injection', () => {
       }
     }
     expect(PAR_BUILD_BY_SECTOR.map((p) => p.parModuleCount)).toEqual([0, 1, 2, 2, 4, 4, 6, 6, 6, 6]); // Refit v2: capped at 6 bays
-    expect(effectiveParModuleCountForThreat(3, 5, TABLES)).toBe(1);
-    expect(effectiveParModuleCountForThreat(5, 4, TABLES)).toBe(2);
-    expect(effectiveParModuleCountForThreat(5, 3, TABLES)).toBe(4);
-    expect(effectiveParModuleCountForThreat(9, 5, TABLES)).toBe(4);
-    expect(effectiveParModuleCountForThreat(9, 3, TABLES)).toBe(6);
-    expect(effectiveParModuleCountForThreat(0, 5, TABLES)).toBe(0);
+    for (const threat of [0, 3, 4, 5]) {
+      expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => effectiveParModuleCountForThreat(s, threat, TABLES)), `T${threat}`).toEqual([
+        0, 1, 2, 2, 4, 4, 6, 6, 6, 6,
+      ]);
+    }
+    // Custom Threat table with crates disabled still clamps to completed even-sector post-boss offers (idx >> 1).
+    const disabledTables: V07RefitTables = {
+      ...TABLES,
+      threatRanks: THREAT_RANKS.map((r) => ({ ...r, zeppelinCratesEnabled: r.rank < 4 })),
+    };
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => effectiveParModuleCountForThreat(s, 5, disabledTables))).toEqual([
+      0, 0, 1, 1, 2, 2, 3, 3, 4, 4,
+    ]);
   });
 
   it.each(DOCTRINE_KIT_ORDER)('%s: injects the par build (mask, modules, derived stats) with 0 modals', (kitId) => {

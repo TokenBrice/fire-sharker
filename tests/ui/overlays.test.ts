@@ -965,9 +965,12 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     for (let rank = 0; rank <= 5; rank++) expect(q(c, `threat-rank-${rank}`), `T${rank}`).not.toBeNull();
     for (let rank = 0; rank <= 5; rank++) expect(byId(c, `threat-rank-${rank}`).getAttribute('aria-disabled'), `T${rank}`).toBeNull();
     click(c, 'threat-rank-4');
-    expect(byId(c, 'threat-rank-info').textContent).toContain('MEDALS REPLACE CRATES');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('SCORCHED SKY');
+    expect(byId(c, 'threat-rank-info').textContent).not.toContain('MEDALS REPLACE CRATES');
     click(c, 'threat-rank-5');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('ACE OVERDRIVE');
     expect(byId(c, 'threat-rank-info').textContent).toContain('2 MODULE CHOICES');
+    expect(byId(c, 'threat-rank-info').textContent).not.toContain('MEDALS REPLACE CRATES');
     expect(byId(c, 'threat-rank-5').getAttribute('aria-pressed')).toBe('true');
     expect(byId(c, 'threat-rank-info').textContent).toContain('THREAT 5');
     click(c, 'sortie-type-drop_in');

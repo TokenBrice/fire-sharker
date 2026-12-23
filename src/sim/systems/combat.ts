@@ -2718,7 +2718,7 @@ function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
 
 /**
  * Resolves a `GuaranteedDropKind` under the active Threat Rank / Arcade Pure rules
- * (Zeppelin crates downgrade to `medal_cache` on Threat 4–5 and in Arcade Pure).
+ * (Zeppelin crates downgrade to `medal_cache` in Arcade Pure or if a Threat Rank disables crates).
  */
 function resolveGuaranteedDropKind(world: WorldState, drop: GuaranteedDropKind, registry: ContentRegistry): GuaranteedDropKind {
   if (drop === 'retrofit_crate' && (world.rules.arcadePure || !threatRankDef(registry, world.rules.threatRank).zeppelinCratesEnabled)) {

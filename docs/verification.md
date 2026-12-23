@@ -19,7 +19,7 @@ For release, check that the Pages upload excludes `*.map`. Test production debug
 ## Core gates
 
 - `pnpm check:boundaries && pnpm typecheck` checks the import law and strict types, including the sim-only `tsconfig.sim.json`.
-- `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` and `CONTENT_HASH = 4_286_738_273`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.
+- `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` and `CONTENT_HASH = 3_458_662_157`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.
 - Keep retired mechanics out of live code. For cleanup touching legacy symbols, search `src/` for the specific identifiers and inspect the storage migration references. The registry freeze and UI polish suites guard the retired tables and rendered vocabulary.
 - Full Vitest takes about four minutes, with `classicCampaignLive` usually the longest suite. For assets, select tests explicitly. `vitest related` and `--changed` miss asset-only changes because tests read the files at runtime.
 - Preserve the gate's exit code. Set `set -o pipefail` before piping output or save the log and capture the gate's exit status before printing it.

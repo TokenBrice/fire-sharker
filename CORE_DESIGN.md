@@ -140,7 +140,7 @@ Each eligible stage opens a single modal with one or two steps and up to 3 cards
 * S2, S4, S6 and S8 each guarantee one Module. Collecting a Zeppelin crate in S1, S4, S6 or S8 adds a Module to that sector’s post-boss bay. All other Core Zeppelins drop medal caches.
 * Escaped Zeppelins and off-screen crates are lost. A boss defeat collects any crate still on the field. A timeout preserves a crate already collected.
 * S9 advances straight to S10. Defeating the S10 boss ends the run in Victory.
-* Threat 4–5 replaces crates with medal caches, leaving eight pauses and four guaranteed Modules. Threat 5 offers 2 Module cards instead of 3. Arcade Pure replaces crates with medal caches and skips all bays.
+* Zeppelin crates remain enabled across all Threat Ranks (0–5, D-096), leaving up to eight Module offers across eight pauses. Threat 5 offers 2 Module cards instead of 3. Arcade Pure replaces crates with medal caches and skips all bays.
 
 **Classic 10-stage cadence — 9 short pauses:**
 * After Stages 1–9 (including the no-boss Stage 1 clear): odd stages (1, 3, 5, 7, 9) → 1 Overhaul; even stages (2, 4, 6, 8) → 1 Module.
@@ -179,7 +179,7 @@ C1 features mini-boss combat with **no end boss**. Stages 2–10 each end with o
 
 ### 5.4 Threat Ranks 0–5
 * Unlocked by the **first Core S10 clear** or a grandfathered **legacy unlock**; afterwards any rank 0–5 can be selected for any plane.
-* Threat is mostly **pattern pressure and build scarcity**, not a sponge: boss HP `1.00 / 1.03 / 1.06 / 1.09 / 1.12 / 1.15×` (≤ 1.15×), attack cooldowns down to `0.78×`, standard bullet speed up to `1.15×` (destructible ordnance and revenge bullets exempt), revenge bullets from Threat 2, no Zeppelin crates from Threat 4, 2 Module cards at Threat 5. The Sortie Multiplier cap rises with rank.
+* Threat is mostly **pattern pressure and tighter drafts**, not a sponge: boss HP `1.00 / 1.03 / 1.06 / 1.09 / 1.12 / 1.15×` (≤ 1.15×), attack cooldowns down to `0.78×`, standard bullet speed up to `1.15×` (destructible ordnance and revenge bullets exempt), revenge bullets from Threat 2, and 2 Module cards at Threat 5 (Zeppelin crates remain enabled across all Threat Ranks, D-096). The Sortie Multiplier cap rises with rank.
 * From Threat 2, revenge shots have a 72 px safety radius and exclude secondary splash, burn and shockwave kills. T3 adds part-break retaliation, T4 adds phase-specific attacks and T5 tightens telegraphs. The [D-078 balance sweep](docs/verification.md) tracks boss fights at both T0 and T2.
 * **30-badge Threat grid:** `clearedCampaignPlanes` records which planes earned Threat 0. Clearing rank *k* with a plane lights badges 0..*k* for that plane (5 planes × 6 ranks). The Flight Deck shows the total and a 6-cell row per plane.
 
@@ -234,7 +234,7 @@ Online pilots use separate devices, choose their own refits and share pauses. Se
 ---
 
 ## 9. Release Invariants
-* Deterministic replays: `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 4_286_738_273` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
+* Deterministic replays: `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 3_458_662_157` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
 * 60 legal end builds in `[1.00×, 1.60×]` at floor and peak, every card's floor delta ≥ 0 (`tests/sim/v07Balance.test.ts`, `tests/content/v07Catalog.test.ts`); all analytic boss TTK cells inside `(12, 70) s`, except the Core S10 and Classic C10 finales at `(12, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
 * Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage, `≤ 6` Modules with `≤ 1` Active, bullet slowing floored at 40% speed, no JAM on boss cores.
 * Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).

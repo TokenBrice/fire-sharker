@@ -11,9 +11,9 @@
  *   - Classic 10-stage cadence (9 pauses: odd stages incl. the no-boss Stage 1 → Overhaul, even → Module, C10 none)
  *   - Missable Zeppelin crate: an escaped Zeppelin or an off-screen crate is lost forever (ZERO queue-on-escape),
  *     a crate still on the field at the boss defeat is auto-vacuumed, an S1–S8 boss timeout keeps a collected crate
- *   - Threat 4 disables Zeppelin crates (`medal_cache`), Threat 5 offers 2 Module cards (`pick_2` rejected),
- *     Arcade Pure opens 0 Refit modals
- *   - Doctrine Kits & Boss Practice "My Last Build" inject at tick 0 (0 modals, Threat 4–5 par-module clamp)
+ *   - Zeppelin crates stay enabled on Threat 4–5 (D-096), Threat 5 offers 2 Module cards (`pick_2` rejected),
+ *     Arcade Pure converts crates to medal caches and opens 0 Refit modals
+ *   - Doctrine Kits & Boss Practice "My Last Build" inject at tick 0 (0 modals, full par Modules across Threat 0–5)
  *   - Live Overhaul firing (N1 / N2 / N3) and System Module activation across all 5 planes, incl. the 6-bay
  *     inline SWAP, per-pilot rerolls and the Full Dismantle `+1` reroll capped at 3
  */
@@ -458,18 +458,19 @@ describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
     expect(world.players.map((pl) => pl.modules.length)).toEqual([1, 1]);
   });
 
-  it('Threat 4 disables Zeppelin crates: the Zeppelin drops a 5-medal cache instead and the bay has no crate slot', () => {
+  it('Threat 4–5 keeps Zeppelin crates enabled (D-096): the Zeppelin drops a crate and appends crate_module (3 cards on T4, 2 on T5)', () => {
     for (const threatRank of [4, 5]) {
       const world = liveWorld({ maxSectorIndex: 1, threatRank });
-      expect(REG.threatRanks[threatRank]!.zeppelinCratesEnabled).toBe(false);
+      expect(REG.threatRanks[threatRank]!.zeppelinCratesEnabled).toBe(true);
       const zeppelin = spawnZeppelin(world);
-      zeppelin.hpSub = 0;
-      stepWorld(world, 0, 0, REG, { maxSectorIndex: 1 });
-      expect(crateOnField(world)).toBeNull();
-      expect(world.pools.pickups.filter((pk) => pk.active && pk.kind === 'medal_cache')).toHaveLength(0);
-      expect(world.pools.pickups.filter((pk) => pk.active && pk.kind === 'medal')).toHaveLength(5);
+      dropZeppelinCrate(world, zeppelin);
+      expect(crateOnField(world)).not.toBeNull();
+      collectCrate(world);
+      expect(world.refitOffer.deferredCrateCount).toBe(1);
       forceStageEnd(world);
-      expect(queues(world)).toEqual([['overhaul'], []]);
+      expect(queues(world)).toEqual([['overhaul', 'crate_module'], []]);
+      expect(pick(world, 0, 'pick_0')).toBe(true);
+      expect(world.refitOffer.pilots[0].moduleOptions).toHaveLength(threatRank === 5 ? 2 : 3);
     }
   });
 });
@@ -521,7 +522,7 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
     wpn_flame: 'kit_flame_napalm',
   };
 
-  it('a Drop-In Doctrine Kit injects the par build at tick 0 with 0 modals; Threat 4–5 clamps the injected Module count to the sector index', () => {
+  it('a Drop-In Doctrine Kit injects the par build at tick 0 with 0 modals across all Threat Ranks 0–5 (D-096)', () => {
     for (const weaponId of ALL_WEAPONS) {
       const kitId = KIT_FOR[weaponId];
       const kit = DOCTRINE_KITS[kitId];
@@ -546,17 +547,16 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
       expect(p.moduleRerollsRemaining).toBe(1);
       expect(p.weaponLevel).toBe(6);
       for (const threatRank of [4, 5]) {
-        const clamped = liveWorld({
+        const highThreat = liveWorld({
           sectorId: 'sec_4_scorched_dune',
           weapons: [weaponId, null],
           runKind: 'drop_in',
           threatRank,
           doctrineKits: [kitId, null],
         });
-        const cp = clamped.players[0];
-        expect([clamped.phase, clamped.refitOffer.active, cp.upgradeMask]).toEqual(['Playing', false, expectedMask]);
-        expect(cp.modules).toEqual(eligible.slice(0, Math.min(par.parModuleCount, sectorIndex >> 1)));
-        expect(cp.modules.length).toBeLessThan(par.parModuleCount);
+        const hp = highThreat.players[0];
+        expect([highThreat.phase, highThreat.refitOffer.active, hp.upgradeMask]).toEqual(['Playing', false, expectedMask]);
+        expect(hp.modules).toEqual(eligible.slice(0, par.parModuleCount));
       }
       // A kit for another plane is ignored at injection: never a modal, never a crash.
       const foreign = DOCTRINE_KIT_ORDER.find((id) => DOCTRINE_KITS[id].weaponId !== weaponId)!;
