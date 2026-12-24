@@ -348,7 +348,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       const hasBeacons = (mask & (beaconBit | curtainBit)) !== 0;
       const hasAegis = (mask & aegisBit) !== 0;
       expect([spec.coneBps, spec.speedBps, spec.fuse, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
-        breach ? 5_000 : 10_000, 10_000, null, null, null, null,
+        breach ? 13_500 : 10_000, 10_000, null, null, null, null,
       ]);
       expect(spec.reshapeFamily).toBe(breach ? 0 : -1);
       expect(spec.anchor === null ? null : [spec.anchor.variant, spec.anchor.familyIndex, spec.anchor.cap], `${mask}`).toEqual(
@@ -369,7 +369,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       expect(kinds.includes('splash'), `${mask}`).toBe(splashes);
     }
 
-    // 3. BREACH compresses cone; BARRAGE I Recoil Drive adds cadence + crater splash flourish.
+    // 3. FLAK WALL widens focused cone; BARRAGE I Recoil Strafe adds cadence + crater splash flourish.
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 1) }, 90)).not.toEqual(bare);
 

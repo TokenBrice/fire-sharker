@@ -51,7 +51,7 @@ export const PLAYER_PICKUP_R_FX = 3_072; // 12 px
 export const MEDAL_TRACTOR_R_FX = 9_216; // 36 px
 export const SHATTER_PULSE_R_FX = 9_216; // 36 px
 export const RESCUE_BEACON_TOUCH_R_FX = 5_120; // 20 px
-export const SHARK_FIRE_MAX_EDGE_FX = 46_080; // 180 px (exact 50% of 360 px screen; Lv 1-6 grows 115->180 px)
+export const SHARK_FIRE_MAX_EDGE_FX = 46_080; // 180 px (exact 50% of 360 px screen; Lv 1-6 grows 150->180 px)
 
 // Gauges & basis-point modifiers
 export const GAUGE_FULL = 600_000;

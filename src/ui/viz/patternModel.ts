@@ -3,7 +3,7 @@
 // Reads the REAL `WEAPONS` table (+ the run's Overhaul `upgradeMask`, via `WEAPON_UPGRADES` params) and reuses the sim's integer angle LUTs + `fanOffset`,
 // so the preview geometry matches the shipped emitters (authentic full-fan patterns, zero FOCUS narrowing):
 //   - wpn_spread  : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
-//   - wpn_flame   : Gunmetal-Brass Breach Flak Cannon with strict per-tier hard flak wall (115 -> 180 px, 32%–50% cap)
+//   - wpn_flame   : Gunmetal-Brass Breach Flak Cannon with strict per-tier hard flak wall (150 -> 180 px, 42%–50% cap)
 //   - wpn_beam    : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
 //   - wpn_seeker  : Volt Wing-Pods — weaving plane + hull twin cannon + 1..4 trailing counter-swiveling wing-pods (zero homing)
 //   - wpn_flamer  : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
@@ -579,8 +579,8 @@ export const CHAKRAM_RETURN_TURN_RAD = 0;
 const CHAKRAM_CURVE_TURN_BONUS_RAD = (4 / 1024) * Math.PI * 2;
 const CHAKRAM_RETURN_COMMIT_DY_PX = 52;
 const CHAKRAM_BASE_RETURN_SPEED_PX = 8.5;
-const CHAKRAM_DRAVEN_OFFSET_PX = 28;
-const CHAKRAM_CATCH_RADIUS_PX = 12;
+const CHAKRAM_DRAVEN_OFFSET_PX = 24;
+const CHAKRAM_CATCH_RADIUS_PX = 18;
 const CHAKRAM_TRAIL_MAX = 7;
 const ANGLE_MASK = 1023;
 
@@ -627,7 +627,7 @@ export interface WeaponReach {
 /**
  * Effective reach: the longest emitter range, clipped by per-tier `hardRangeCapFx`
  * (or weapon-level max reach when `level` is omitted).
- * For `wpn_flame`, stepping Lv 1..6 extends the hard flak wall from `115 px → 180 px` (32%–50%, never stretched by Focus).
+ * For `wpn_flame`, stepping Lv 1..6 extends the hard flak wall from `150 px → 180 px` (42%–50%, never stretched by Focus).
  */
 export function weaponReach(id: WeaponId, level?: number): WeaponReach {
   const def = WEAPONS[id];
@@ -896,7 +896,7 @@ export type PreviewSparkKind =
   | 'arc'
   | 'burn'
   | 'flamer_boil'
-  /** Iron Bastion (`wpn_flame`) hard-wall flak airburst detonation ring at 115–180 px. */
+  /** Iron Bastion (`wpn_flame`) hard-wall flak airburst detonation ring at 150–180 px. */
   | 'flak_wall'
   /** Kinetic Chakram catch glint at the ship. */
   | 'catch_glint'
@@ -1031,16 +1031,16 @@ const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 const CHAKRAM_SAW_HOVER_TICKS = 21;
 /** Earliest return tick eligible for a pilot catch (matches sim `CHAKRAM_MIN_RETURN_CATCH_TICKS = 3`). */
 const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
-/** Base `kinetic_catch` Kinetic Tempo hold (`75t` base / `120t` with Catch Chain, up to 5 stacks). */
-const CHAKRAM_CATCH_SURGE_TICKS = 75;
+/** Base `kinetic_catch` Kinetic Tempo hold (`120t` base / `180t` with Catch Chain, up to 5 stacks). */
+const CHAKRAM_CATCH_SURGE_TICKS = 120;
 const CHAKRAM_TEMPO_MAX_STACKS = 5;
 const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 200;
 const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
 const CHAKRAM_TEMPO_GAIN_COOLDOWN_TICKS = 10;
 const CHAKRAM_TEMPO_MISS_COOLDOWN_TICKS = 10;
 const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 24;
-const CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS = 0;
-const CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS = 14;
+const CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS = 18;
+const CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS = 30;
 const CHAKRAM_GUILLOTINE_RANGE_PX = 310;
 const CHAKRAM_GUILLOTINE_RADIUS_PX = 12;
 /** Alternating focused/unfocused showcase window when a build owns both FOCUS and FLIGHT families. */
@@ -1050,7 +1050,7 @@ export class PatternSim {
   readonly weaponId: WeaponId;
   readonly level: PreviewLevel;
   readonly reach: WeaponReach;
-  /** Per-tier hard range wall in px (`0` = no hard wall; `wpn_flame` grows 115 -> 180 px, 32%–50% max). */
+  /** Per-tier hard range wall in px (`0` = no hard wall; `wpn_flame` grows 150 -> 180 px, 42%–50% max). */
   readonly hardRangeCapPx: number;
   /** Resolved Overhaul preview geometry (identity for `upgradeMask = 0`). */
   readonly spec: OverhaulPreviewSpec;
@@ -1387,8 +1387,12 @@ export class PatternSim {
         s.bounces--;
       }
       const exempt = s.kind === 'fuse_orb' || s.kind === 'rail_slug' || s.kind === 'fuse_child';
-      const rangeEnd =
-        s.age > s.maxAge || (!exempt && this.hardRangeCapPx > 0 && PREVIEW_PLAYER_Y - s.y > this.hardRangeCapPx);
+      let pinnedAtCap = false;
+      if (!exempt && this.hardRangeCapPx > 0 && PREVIEW_PLAYER_Y - s.y >= this.hardRangeCapPx) {
+        s.y = PREVIEW_PLAYER_Y - this.hardRangeCapPx;
+        pinnedAtCap = true;
+      }
+      const rangeEnd = pinnedAtCap || s.age > s.maxAge;
       let dead =
         rangeEnd ||
         s.y < -OFFSCREEN_PAD ||
@@ -1507,7 +1511,7 @@ export class PatternSim {
         const lanceBonus = s.firedFocused && this.chakramRanks[0] >= 1 ? 1.15 : 1;
         // Return speed scales from the base 8.5 px/t return speed (matching sim `computeReturnSpeedFx`), aiming at the Draven rebound offset.
         const retSpeed = CHAKRAM_BASE_RETURN_SPEED_PX * lanceBonus * bankBonus;
-        let dir = this.weaveSteer > 0.05 ? 1 : this.weaveSteer < -0.05 ? -1 : ((this.tick >> 5) & 1) === 0 ? 1 : -1;
+        let dir = this.weaveSteer > 0.05 ? 1 : this.weaveSteer < -0.05 ? -1 : (Math.trunc(this.tick / 60) & 1) === 0 ? 1 : -1;
         let reboundX = this.playerX + dir * CHAKRAM_DRAVEN_OFFSET_PX;
         if (reboundX < 20 || reboundX > PLAYFIELD_W_PX - 20) {
           dir = -dir;
@@ -1562,7 +1566,7 @@ export class PatternSim {
           feature: OVERHAUL_FEATURE.lanes,
         });
         if (s.shotClass <= 1 || s.shotClass === 4) {
-          const holdTicks = this.chakramRanks[1] >= 2 ? 120 : CHAKRAM_CATCH_SURGE_TICKS;
+          const holdTicks = this.chakramRanks[1] >= 2 ? 180 : CHAKRAM_CATCH_SURGE_TICKS;
           this.catchSurgeTicks = holdTicks;
           this.catchChainTicks = holdTicks;
           this.lastCatchAnyPlusOne = this.tick + 1;
@@ -1637,7 +1641,12 @@ export class PatternSim {
         this.weaponId === 'wpn_chakram' ? (focusedNow && this.chakramRanks[0] >= 1 ? spec.coneBps : BPS) : spec.coneBps;
       const spreadAng = effectiveConeBps === BPS ? e.spreadAng : divTrunc(e.spreadAng * effectiveConeBps, BPS);
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
-      const maxAge = Math.max(1, Math.trunc(effectiveRangeFx / Math.max(1, speedFx)));
+      const maxAge = Math.max(
+        1,
+        capFx > 0
+          ? Math.ceil(effectiveRangeFx / Math.max(1, speedFx))
+          : Math.trunc(effectiveRangeFx / Math.max(1, speedFx)),
+      );
       const speedPx = speedFx / FX_SCALE;
       const baseSpeedPx = e.speedFx / FX_SCALE;
       const halfCount = e.count >> 1;

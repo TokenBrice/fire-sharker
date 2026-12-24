@@ -370,7 +370,7 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_spread:
     'Flattened full-fan ballistic storm (3–17 shots, Lv 1–6) with equal power across every lane. Point-blank bosses to land the full fan for devastating burst.',
   wpn_flame:
-    'Heavy gunmetal-brass breach flak cannon hard-capped at 115–180 px (3–9 shells, Lv 1–6, innate pierce). Punches #1 close-quarters DPS inside 50% screen; Shaped Charge halves the cone and strips 35% armor without extending range.',
+    'Heavy gunmetal-brass breach flak cannon hard-capped at 150–180 px (3–9 shells, Lv 1–6, innate pierce). Punches #1 close-quarters DPS inside 50% screen; Airburst Wall widens the focused arc 35% and strips 35% armor without extending range.',
   wpn_beam:
     'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
   wpn_seeker:
@@ -378,7 +378,7 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_flamer:
     'Authentic 1989 sweeping flame tendrils with twin static cores (1–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
   wpn_chakram:
-    'Two-phase piercing boomerang discs (1–6 blades, 210–1,224 DPS, 45% outbound / 55% return). Catch returning blades for +1% Capacitor, +250 Score and +20% throw speed for 1 s.',
+    'One-pass piercing boomerang discs (1–6 blades, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Returning blades rebound ±24 px leading your strafe; catch core blades within 18 px to stack Kinetic Tempo (2 s hold) + Capacitor & Score.',
 };
 
 /** Hard-tradeoff weapon badge surfaced on Flight Deck plane cards. */

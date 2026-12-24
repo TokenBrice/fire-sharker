@@ -1,7 +1,7 @@
 // Fire Sharker — Refit Bay Iron Bastion (`wpn_flame`) card copy & slot fit regression tests.
 import { describe, expect, it } from 'vitest';
 import { WEAPON_UPGRADES_BY_WEAPON } from '@content/weaponUpgrades';
-import { overhaulCardView } from '@ui/overlays/refitModel';
+import { moduleCardView, overhaulCardView, previewPilotStats } from '@ui/overlays/refitModel';
 import {
   FIT_MARGIN_PX,
   REFIT_TEXT_SLOTS as SLOTS,
@@ -72,5 +72,22 @@ describe('Refit Bay Iron Bastion (wpn_flame) card copy & 4-line solo budget', ()
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  it('presents Stasis Field as tap-once fixed duration (never Hold Active) and fits solo/2P Refit slots', () => {
+    const pilot = {
+      weaponId: 'wpn_flame' as const,
+      modules: [] as const,
+      moduleMask: 0,
+      moduleRerollsRemaining: 1,
+      status: 'Alive' as const,
+      upgradeMask: 0,
+      combatStats: previewPilotStats('wpn_flame', []),
+    };
+    const card = moduleCardView('sys_active_stasis', pilot);
+    expect(card.summary).toContain('Press Active');
+    expect(card.summary).not.toMatch(/\bHold Active\b/i);
+    expect(fitsLines(card.summary, SLOTS.solo.summary.px, SLOTS.solo.summary.lines)).toBe(true);
+    expect(fitsLines(card.summary, SLOTS.coop.summary.px, SLOTS.coop.summary.lines)).toBe(true);
   });
 });

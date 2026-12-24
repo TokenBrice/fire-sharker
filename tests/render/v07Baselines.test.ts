@@ -277,8 +277,8 @@ const COVERAGE_ROWS: readonly (readonly [
   // Phase 2 visual polish: `torchGoutFrame` 3-frame animation fix (`(uid * 3) % 3` always-zero bug) updates Bulwark (14,605/15,802 -> 14,717/15,909)
   // and Bulwark+Fire Shark (23,428/26,319 -> 23,481/26,360); Volt Wasp launch clearance (`WASP_MUZZLE_DY` / `waspLaunchLift`) updates Wasp (7,766/8,993 -> 7,852/8,878).
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
-  // D-098 HG-9 Iron Bastion revamp: compact 1x metallic sabot shells & flak bursts inside 180 px cap (visually verified via gfx:capture; 0 visibility loss).
-  ['Iron Bastion+Iron Bastion (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 3_783, 4_711],
+  // D-098 HG-9 Iron Bastion revamp + Playtest v2 mobile Flak Wall / Barrage rework: compact 1x metallic sabot shells & flak bursts inside 150–180 px cap (4,715 px worst = 4.85% of playfield).
+  ['Iron Bastion+Iron Bastion (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 3_783, 4_715],
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
   // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],

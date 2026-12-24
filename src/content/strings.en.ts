@@ -30,7 +30,7 @@ export const STRINGS_EN = {
     },
     wpn_flame: {
       name: 'Breach Flak Cannon',
-      desc: 'Heavy close-quarters flak howitzer hard-capped at 115–180 px (3–9 shells, 1–4 pierce, 300–1,755 close DPS, 80% edge falloff). Base FOCUS keeps the cone wide; Shaped Charge tightens the cone and strips 35% stage armor without extending range.',
+      desc: 'Heavy close-quarters flak howitzer hard-capped at 150–180 px (3–9 shells, 1–4 pierce, 264–1,545 close DPS, 80% edge falloff). Airburst Wall widens the focused arc 35% and strips 35% stage armor without extending range.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',
@@ -46,7 +46,7 @@ export const STRINGS_EN = {
     },
     wpn_chakram: {
       name: 'Kinetic Chakram',
-      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Returning blades rebound ±28 px off-axis leading your strafe; catch core blades to stack Kinetic Tempo (up to +25% dmg, +10% rate, +20% speed) + Capacitor & Score; dropped cores lose Tempo.',
+      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Returning blades rebound ±24 px off-axis leading your strafe; catch core blades within 18 px to stack Kinetic Tempo (up to +25% dmg, +10% rate, +20% speed for 2 s) + Capacitor & Score; dropped cores lose Tempo.',
     },
   } satisfies Record<WeaponId, Entry>,
 

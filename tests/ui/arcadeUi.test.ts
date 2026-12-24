@@ -520,15 +520,15 @@ describe('patternModel (6-weapon, 6-level shot pattern preview)', () => {
     expect(PREVIEW_LEVELS).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it('reach parity with the sim tables across all 6 weapons, including wpn_flame 115→180 px and wpn_chakram 230→290 px reach', () => {
+  it('reach parity with the sim tables across all 6 weapons, including wpn_flame 150→180 px and wpn_chakram 230→290 px reach', () => {
     expect(weaponReach('wpn_spread').pct).toBe(100);
     expect(weaponReach('wpn_beam').pct).toBe(100);
     expect(weaponReach('wpn_flame').pct).toBe(50); // 180 / 360
     expect(weaponReach('wpn_seeker').pct).toBe(100);
     expect(weaponReach('wpn_flamer').pct).toBe(100);
     expect(weaponReach('wpn_chakram').pct).toBe(80); // 290 / 360
-    // HG-9 Iron Bastion Breach Flak grows 115 -> 128 -> 141 -> 154 -> 167 -> 180 px across Lv 1..6 (strictly <= 50% cap)!
-    expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_flame', lv).px)).toEqual([115, 128, 141, 154, 167, 180]);
+    // HG-9 Iron Bastion Breach Flak grows 150 -> 156 -> 162 -> 168 -> 174 -> 180 px across Lv 1..6 (strictly <= 50% cap)!
+    expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_flame', lv).px)).toEqual([150, 156, 162, 168, 174, 180]);
     // Kinetic Chakram grows 230 -> 245 -> 260 -> 270 -> 280 -> 290 px across Lv 1..6!
     expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_chakram', lv).px)).toEqual([230, 245, 260, 270, 280, 290]);
     let prevSimReach = 0;

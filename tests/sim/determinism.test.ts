@@ -358,7 +358,7 @@ describe('v0.7 Sector 1 timing gate', () => {
     }
   });
 
-  it('low-hold human parity bot (y >= 280 px) survives and stays within +-30% stage kill-rate parity across Spread/Beam/Flamer, Beam stays the fastest low-hold boss killer, while wpn_flame enforces its Lv 1 115 px hard range cap', { timeout: 180_000 }, () => {
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-30% stage kill-rate parity across Spread/Beam/Flamer, Beam stays the fastest low-hold boss killer, while wpn_flame enforces its Lv 1 150 px hard range cap', { timeout: 180_000 }, () => {
     const FULL_SCREEN_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_beam', 'wpn_flamer'];
     for (const seed of TIMING_GATE_SEEDS) {
       const stageKillRates: number[] = [];
@@ -469,10 +469,10 @@ describe('v0.7 Sector 1 timing gate', () => {
     expect(maxSpread, `lowHold spread 16-seed max ${maxSpread}t <= 3900t`).toBeLessThanOrEqual(3_900);
     expect(over3600, `lowHold spread 16-seed count > 3600t (${over3600}) <= 1`).toBeLessThanOrEqual(1);
 
-    // D-098 wpn_flame close-quarters flak design: Lv 1 hard cap (115 px) intentionally prevents bottom-camping at y >= 280 px from damaging Colossus.
+    // D-098 wpn_flame close-quarters flak design: Lv 1 hard cap (150 px) intentionally prevents bottom-camping at y >= 280 px from damaging Colossus.
     const flameLow = new Sector1BotDriver('lowHold', GOLDEN_REPLAY_SEED, 'wpn_flame').run();
-    expect(flameLow.world.phase, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 115 px cap').toBe('GameOver');
-    expect(flameLow.world.boss.timedOut, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 115 px cap').toBe(true);
+    expect(flameLow.world.phase, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 150 px cap').toBe('GameOver');
+    expect(flameLow.world.boss.timedOut, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 150 px cap').toBe(true);
     expect(flameLow.world.boss.defeated).toBe(false);
     expect(flameLow.world.economy.bankedRewards.clearedBossIds).toEqual([]);
   });
