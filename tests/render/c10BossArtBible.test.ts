@@ -33,7 +33,8 @@ import {
   isInForbiddenBulletBand,
   type ColorMatrix,
 } from '@render/palette';
-import { resolveV8Mapping } from '@render/sprites/v8Packs';
+import { turretBarrelRotation } from '@render/renderer';
+import { resolveV8Mapping, v8DirIndex } from '@render/sprites/v8Packs';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -41,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'c986b60e4263394fb7cbfa8677e0bf0422f5f99486f090693cc99b65f98dee8d',
-  image: '057e0314a17ac5467d201465d22af74b11e1a425304fac7274c83dd0ee0aa2f8',
+  manifest: 'e53a8d08649e4af8c7266b370cae08916ed8ef87463129b00771732466266b43',
+  image: '64444e9986b15e5edb785fe67e3b5fe63c51ca2c1a1b4ae1b1c647ce96518c75',
 } as const;
 
 interface Entry {
@@ -184,27 +185,66 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
     expect(byId.has(`v8b_c10_beam_${V8_C10_BEAM.frames}`)).toBe(false);
   });
 
-  it('compacted QUAD turret at (30, -36) clears the RR bastion well & south-aimed turret at (58, -54) across all 16 directions and wreck', () => {
-    const rrGun = byId.get('v8b_c10_gun_d08')!;
-    const checkIds = [
-      ...Array.from({ length: 16 }, (_, d) => `v8b_c10_main_d${String(d).padStart(2, '0')}`),
-      'v8b_c10_main_wreck',
-    ];
-    for (const id of checkIds) {
+  it('QUAD siege cannon at (30, -36) clears the RR bastion well & turret at (58, -54) with 0 px overlap across all player-reachable (dQuad, dRR) aim pairs and wreck', () => {
+    const pad = (d: number) => String(d).padStart(2, '0');
+    const aimDir = (sx: number, sy: number, pxRel: number, pyRel: number) =>
+      v8DirIndex(16, turretBarrelRotation(pxRel - sx, pyRel - sy, true));
+
+    // Regression case: player at (-80, +100) relative to boss aims both QUAD and RR at d10
+    expect([aimDir(30, -36, -80, 100), aimDir(58, -54, -80, 100)]).toEqual([10, 10]);
+
+    const reachablePairs = new Map<string, readonly [number, number, number, number]>();
+    const reachableRR = new Set<number>();
+    for (let pxRel = -200; pxRel <= 200; pxRel += 2) {
+      for (let pyRel = -40; pyRel <= 360; pyRel += 2) {
+        const dQuad = aimDir(30, -36, pxRel, pyRel);
+        const dRR = aimDir(58, -54, pxRel, pyRel);
+        reachableRR.add(dRR);
+        const key = `${dQuad},${dRR}`;
+        if (!reachablePairs.has(key)) reachablePairs.set(key, [dQuad, dRR, pxRel, pyRel]);
+      }
+    }
+    expect(reachablePairs.has('10,10')).toBe(true);
+    expect(reachablePairs.size).toBeGreaterThanOrEqual(40);
+
+    // 1. Zero overlap with the RR bastion gun-well across all 16 QUAD aim directions + wreck
+    const quadIds = [...Array.from({ length: 16 }, (_, d) => `v8b_c10_main_d${pad(d)}`), 'v8b_c10_main_wreck'];
+    for (const id of quadIds) {
       const e = byId.get(id)!;
       let wellOverlap = 0;
-      let gunOverlap = 0;
       for (let y = 0; y < e.h; y++) {
         for (let x = 0; x < e.w; x++) {
           if (!px(e, x, y)[3]) continue;
           const sx = 30 + x - e.anchorX;
           const sy = -36 + y - e.anchorY;
           if (Math.hypot(sx - 58, sy - (-54)) <= 14) wellOverlap++;
-          if (px(rrGun, sx - 58 + rrGun.anchorX, sy - (-54) + rrGun.anchorY)[3]) gunOverlap++;
         }
       }
       expect(wellOverlap, `${id} overlaps RR gun-well`).toBe(0);
-      expect(gunOverlap, `${id} overlaps RR south turret`).toBe(0);
+    }
+
+    // 2. Zero alpha overlap between QUAD and RR across every player-reachable (dQuad, dRR) aim pair
+    const pairOverlap = (q: Entry, r: Entry) => {
+      let ov = 0;
+      for (let y = 0; y < q.h; y++) {
+        for (let x = 0; x < q.w; x++) {
+          if (!px(q, x, y)[3]) continue;
+          const sx = 30 + x - q.anchorX;
+          const sy = -36 + y - q.anchorY;
+          if (px(r, sx - 58 + r.anchorX, sy - (-54) + r.anchorY)[3]) ov++;
+        }
+      }
+      return ov;
+    };
+    for (const [dQuad, dRR, pxRel, pyRel] of reachablePairs.values()) {
+      const q = byId.get(`v8b_c10_main_d${pad(dQuad)}`)!;
+      const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
+      expect(pairOverlap(q, r), `QUAD d${pad(dQuad)} vs RR d${pad(dRR)} (player ${pxRel},${pyRel})`).toBe(0);
+    }
+    const mainWreck = byId.get('v8b_c10_main_wreck')!;
+    for (const dRR of reachableRR) {
+      const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
+      expect(pairOverlap(mainWreck, r), `QUAD wreck vs RR d${pad(dRR)}`).toBe(0);
     }
   });
 

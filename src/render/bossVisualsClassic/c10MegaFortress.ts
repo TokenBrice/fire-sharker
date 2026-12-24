@@ -18,7 +18,8 @@ import { makeChainBlastPoints } from './shared';
 //
 // v0.8 b10 (assets/sprites/c10-boss, tools/spritegen/buildC10Boss.ts): the same sim parts carry a citadel
 // that fills the top of the screen edge to edge — terracotta brick ramparts and near-black riveted gunmetal, a keep
-// stepping up in tiers to a colossal siege cannon on its crown (the sim quad, now aimed through 16 direction frames),
+// stepping up in tiers to an armoured command crown with a heavy siege cannon on its starboard barbette (the sim quad,
+// now aimed through 16 direction frames),
 // four drum bastions with triple-barrel casemate guns, star-point outworks with gun galleries and searchlight towers,
 // tall smoke stacks, a slag trench, and a furnace core behind an armoured iris and blast leaves. A render-only overlay
 // adds the searchlights (they find the player during the entrance), gallery shutters grinding open, furnace glow,
