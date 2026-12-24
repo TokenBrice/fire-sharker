@@ -1,5 +1,5 @@
-// Parts of `boss_c10_mega_fortress` (v0.8 b10): the bastion triple guns, the quad-barrel main gun on the keep crown,
-// the furnace core states and shutter leaves, part wrecks, and the render-only searchlight heads.
+// Parts of `boss_c10_mega_fortress` (v0.8 b10): the bastion triple guns, the heavy siege cannon on the starboard keep
+// barbette, the furnace core states and shutter leaves, part wrecks, and the render-only searchlight heads.
 // Every part is authored facing SOUTH (toward the player) and re-rendered per direction, so the light stays top-left.
 
 import { lathe, rotZ, translate, type Mesh, type P2 } from '../../mesh.ts';
@@ -23,55 +23,75 @@ function barrel(x: number, y0: number, len: number, r: number, z: number, m = IR
   return [...b, ...lathe([[y0 + len - 4, r * 1.3], [y0 + len, r * 1.3]], 8, { ...IRON_DK, cx: x, cz: z })];
 }
 
-/** Bastion gun: a squat casemate with a rounded back and a brass mantlet, three long parallel barrels (a rake). */
+/** Rotate a 2D screen point around the origin before oblique lift so a turret stays centred on its drum in all 16 dirs. */
+function rot2(p: P2, rot: number): P2 {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+}
+const rotPoly = (poly: readonly P2[], rot: number): P2[] => poly.map((p) => rot2(p, rot));
+
+/** Bastion gun: oblique-centred squat casemate with a rounded back, brass mantlet and three compact parallel barrels. */
 export function turretMesh(rot: number): Mesh {
   const m: Mesh = [];
-  const body: P2[] = [[-12, -12], [-6, -15], [6, -15], [12, -12], [14, -4], [13, 6], [-13, 6], [-14, -4]];
-  m.push(...disc(0, -3, 14, 0, 2.5, BRASS_DK, {}, 20));
-  m.push(...block(body, 2.5, 10.5, IRON, IRON, IRON_LT, 3));
-  m.push(...block([[-11, 4], [11, 4], [10, 9], [-10, 9]], 2.5, 8.5, BRASS, BRASS, BRASS_LT, 1.5));
-  for (const x of [-6, 0, 6]) m.push(...barrel(x, 7, 19, 2.1, 5.5, IRON_LT));
+  const body: P2[] = [[-11, -11], [-5.5, -13.4], [5.5, -13.4], [11, -11], [12.2, -4], [11.4, 3.8], [-11.4, 3.8], [-12.2, -4]];
+  const [dcx, dcy] = rot2([0, -2.6], rot);
+  m.push(...disc(dcx, dcy, 12.6, 0, 2.5, BRASS_DK, {}, 20));
+  m.push(...block(rotPoly(body, rot), 2.5, 10.5, IRON, IRON, IRON_LT, 2.6));
+  m.push(...block(rotPoly([[-9.8, 2.0], [9.8, 2.0], [9.0, 6.0], [-9.0, 6.0]], rot), 2.5, 8.5, BRASS, BRASS, BRASS_LT, 1.4));
+  const bz = 5.5;
+  const barrels: Mesh = [];
+  for (const x of [-5.0, 0, 5.0]) barrels.push(...barrel(x, 2.0, 11.0, 2.0, bz, IRON_LT));
+  m.push(...translate(rotZ(barrels, rot), [0, bz * O, 0]));
   // commander's hatch (off-centre: gives the facing away at a glance)
-  m.push(...block(ring(-5, -8, 3.2, 10), 10.5, 12, BRASS, BRASS, BRASS_LT, 1));
-  return rotZ(m, rot);
+  const [hcx, hcy] = rot2([-4.8, -7.2], rot);
+  m.push(...block(ring(hcx, hcy, 3.0, 10), 10.5, 12, BRASS, BRASS, BRASS_LT, 1));
+  return m;
 }
 export function turretDecals(rot: number): Decal[] {
   // red-oxide band across the casemate's back
-  const c = Math.cos(rot), s = Math.sin(rot);
   const out: Decal[] = [];
   for (let t = -7; t <= 7; t++) {
-    const x = t * c + 11 * s, y = t * s - 11 * c;
+    const [x, y] = rot2([t, -9.5], rot);
     out.push({ at: at(x, y, 10.5), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] });
   }
   return out;
 }
 
-// ── Main gun on the keep crown (sim quad): one colossal siege cannon in a round armoured gunhouse ─────────────────
+// ── Main gun on the starboard keep barbette (sim quad at (30, -36)): bold heavy siege cannon in an armoured drum ───
 
-export const QUAD_SPEC: RenderSpec = { ...PART_SPEC, w: 96, h: 96, ax: 48, ay: 48, shadowReach: 90, maxColours: 16 };
+export const QUAD_SPEC: RenderSpec = { ...PART_SPEC, w: 60, h: 60, ax: 30, ay: 30, shadowReach: 60, maxColours: 16 };
 
 export function quadMesh(rot: number): Mesh {
   const m: Mesh = [];
-  m.push(...disc(0, -2, 21, 0, 3, BRASS, { ts: 0.96 }, 24));
-  // gunhouse: a broad rounded drum with a flattened front and a heavy bevelled roof
-  m.push(...block([[-12, -19], [12, -19], [19, -12], [21, -1], [16, 10], [-16, 10], [-21, -1], [-19, -12]], 3, 13, IRON, IRON, IRON_LT, 4));
-  // brass mantlet carrying the barrel, a commander's cupola and a vent block on the roof
-  m.push(...block([[-9, 5], [9, 5], [8, 15], [-8, 15]], 4, 12, BRASS, BRASS, BRASS_LT, 2));
-  m.push(...block(ring(-11, 0, 3.6, 10), 13, 15.5, BRASS, BRASS, BRASS_LT, 1));
-  m.push(...block([[-12, -17], [12, -17], [11, -12], [-11, -12]], 13, 14.5, IRON, IRON_DK, IRON_LT, 1));
-  // the colossal barrel: stepped jacket, two dark reinforcing hoops, a big muzzle brake
-  m.push(...lathe([[13, 5.2], [23, 5.2], [23, 4.4], [37, 4.4], [37, 3.9], [40, 3.9]], 10, { ...IRON_LT, cx: 0, cz: 8.5, smooth: true }));
-  for (const [y0, y1, r] of [[21, 23, 5.9], [30, 31.5, 5.0]] as const) m.push(...lathe([[y0, r], [y1, r]], 10, { ...IRON_DK, cx: 0, cz: 8.5 }));
-  m.push(...lathe([[38, 6.2], [43, 6.2]], 10, { ...IRON, cx: 0, cz: 8.5 }));
-  return rotZ(m, rot);
+  // Oblique-centred heavy siege cannon clearing the RR bastion drum/turret at (58, -54) (dist = 33.3 px) across every
+  // player-reachable aim pair: tucked rear drum leaves room for a prominent bright brass mantlet + long dual-band barrel.
+  const [bcx, bcy] = rot2([0, -2.6], rot);
+  m.push(...disc(bcx, bcy, 11.2, 0, 2.2, BRASS, { ts: 0.96 }, 20));
+  // gunhouse: heavy bevelled octagonal drum shifted slightly aft so the siege barrel reads long and bold
+  m.push(...block(rotPoly([[-7.5, -11.5], [7.5, -11.5], [11.0, -7.2], [11.2, -1.8], [9.0, 4.0], [-9.0, 4.0], [-11.2, -1.8], [-11.0, -7.2]], rot), 2.2, 9.6, IRON, IRON, IRON_LT, 2.6));
+  // prominent bright brass mantlet collar + cheek plates framing the heavy siege barrel
+  m.push(...block(rotPoly([[-7.2, 1.0], [7.2, 1.0], [6.4, 5.6], [-6.4, 5.6]], rot), 2.8, 9.4, BRASS, BRASS_LT, BRASS_LT, 1.6));
+  // commander's brass cupola and rear furnace exhaust block
+  const [ccx, ccy] = rot2([-5.6, -2.8], rot);
+  m.push(...block(ring(ccx, ccy, 2.4, 10), 9.6, 11.6, BRASS, BRASS_LT, BRASS_LT, 0.8));
+  m.push(...block(rotPoly([[-6.8, -10.6], [6.8, -10.6], [6.2, -7.4], [-6.2, -7.4]], rot), 9.6, 10.8, IRON, IRON_DK, IRON_LT, 0.8));
+  // heavy wide-bore siege cannon: long stepped steel chase, gleaming mid-barrel brass band, dark flute & dual-band muzzle brake
+  const cz = 5.8;
+  const gun: Mesh = [
+    ...lathe([[3.6, 3.6], [7.6, 3.6], [7.6, 3.0], [11.6, 3.0]], 10, { ...IRON_LT, cx: 0, cz, smooth: true }),
+    ...lathe([[7.2, 4.1], [9.0, 4.1]], 10, { ...BRASS_LT, cx: 0, cz }),
+    ...lathe([[10.3, 3.5], [11.4, 3.5]], 10, { ...IRON_DK, cx: 0, cz }),
+    ...lathe([[11.3, 4.2], [12.6, 4.2]], 10, { ...IRON_LT, cx: 0, cz }),
+    ...lathe([[12.5, 4.3], [13.7, 4.3]], 10, { ...BRASS_LT, cx: 0, cz }),
+  ];
+  m.push(...translate(rotZ(gun, rot), [0, cz * O, 0]));
+  return m;
 }
 export function quadDecals(rot: number): Decal[] {
-  const c = Math.cos(rot), s = Math.sin(rot);
-  const p = (x: number, y: number): [number, number] => [x * c - y * s, x * s + y * c];
   const out: Decal[] = [];
-  // red-oxide spine along the roof (front to back) and the furnace-lit exhaust louvres at the rear (rotate with the turret)
-  for (let t = -10; t <= 4; t++) { const [x, y] = p(4, t); out.push({ at: at(x, y, 13), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] }); }
-  for (const t of [-8, -5, -2, 1, 4, 7]) { const [x, y] = p(t, -14.5); out.push({ at: at(x, y, 14.5), px: [[0, 0, 'core_amber', 3]] }); }
+  // red-oxide spine along the roof (front to back) and furnace-lit exhaust louvres at the rear
+  for (let t = -6; t <= 1; t++) { const [x, y] = rot2([2.4, t], rot); out.push({ at: at(x, y, 9.6), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] }); }
+  for (const t of [-5, -3, -1, 1, 3, 5]) { const [x, y] = rot2([t, -9.0], rot); out.push({ at: at(x, y, 10.8), px: [[0, 0, 'core_amber', 3]] }); }
   return out;
 }
 
@@ -182,15 +202,15 @@ export function turretWreckMesh(k: 0 | 1): Mesh {
   return m;
 }
 
-export const QUAD_WRECK_SPEC: RenderSpec = { ...PART_SPEC, w: 76, h: 70, ax: 38, ay: 36, shadowReach: 60, maxColours: 16 };
-/** The crown with its main gun shattered: a slumped gunhouse, one barrel snapped and lying askew, a burning breach. */
+export const QUAD_WRECK_SPEC: RenderSpec = { ...PART_SPEC, w: 52, h: 52, ax: 26, ay: 26, shadowReach: 44, maxColours: 16 };
+/** The starboard barbette with its siege gun shattered: slumped gunhouse, snapped barrel stub, burning breach. */
 export function quadWreckMesh(): Mesh {
   const m: Mesh = [];
-  m.push(...disc(0, 0, 19, -1, 1.5, IRON_DK, {}, 20));
-  m.push(...disc(2, 2, 10, -5, -1, FURN, {}, 14));
-  m.push(...rotZ(slab([[-17, -18], [12, -18], [15, -8], [6, 2], [-14, 6], [-19, -6]], 1, 9, IRON, { ts: 0.82 }), -0.3, -4, -6));
-  m.push(...rotZ(sbox(6, -6, 18, 4, 1, 5, IRON_LT, { ts: 0.8 }), 0.7, 12, 0));
-  m.push(...rotZ(translate(lathe([[0, 3.2], [24, 2.8], [24, 3.8], [28, 3.8]], 8, { ...IRON_LT, cz: 0, smooth: true }), [-8, 8, 3]), 0.42, -8, 8));
-  m.push(...rotZ(translate(lathe([[0, 3.2], [8, 2.9]], 8, { ...IRON, cz: 0, smooth: true }), [7, 10, 3]), -0.5, 7, 10));
+  m.push(...disc(0, 0, 12.2, -1, 1.5, IRON_DK, {}, 20));
+  m.push(...disc(1, 1, 6.8, -4, -1, FURN, {}, 14));
+  m.push(...rotZ(slab([[-11, -11], [8, -11], [10, -4], [4, 2], [-9, 4], [-12, -3]], 1, 6.8, IRON, { ts: 0.82 }), -0.3, -2, -4));
+  m.push(...rotZ(sbox(3, -4, 11.5, 3, 1, 4.2, IRON_LT, { ts: 0.8 }), 0.7, 7, 0));
+  m.push(...rotZ(translate(lathe([[0, 2.4], [12, 2.1], [12, 2.9], [14.5, 2.9]], 8, { ...IRON_LT, cz: 0, smooth: true }), [-5, 5, 2.5]), 0.42, -5, 5));
+  m.push(...rotZ(translate(lathe([[0, 2.4], [5.5, 2.2]], 8, { ...IRON, cz: 0, smooth: true }), [4, 6, 2.5]), -0.5, 4, 6));
   return m;
 }

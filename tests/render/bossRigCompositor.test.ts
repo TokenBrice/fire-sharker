@@ -73,6 +73,7 @@ import type { RawBakedSprite, SpriteId } from '@render/sprites/proceduralBakery'
 import { v8DirIndex, v8Frame } from '@render/sprites/v8Packs';
 import { DraftPickerOverlay, decodeBossTrophies } from '@ui/overlays/DraftPickerOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
+import { decodePng } from '../../tools/gfx/png.mjs';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 
 const ALL_VISION_MODES: readonly ColorBlindMode[] = [
@@ -1695,7 +1696,125 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     expect(p3Out.some((o) => (o.id as string).startsWith('v8b_s6_wing_'))).toBe(false);
   });
 
-  it('S2 overlay: renders burning detached stern pontoon at bodyPose(1), turned shadow alpha 0.92 & downstream oil drift', () => {
+  it('S6 overlay shadows: emits ONE unified hull+wing shadow covering ±127 outer wings with zero overlap when docked, and independent P2 detached drone shadows', () => {
+    const ID = 'boss_s6_otakebi';
+    const shadowsOf = (st: BossOverlayState) => {
+      const out: BossOverlaySprite[] = [];
+      v8S6Overlay(st, out);
+      return out.filter((o) => o.layer === 'shadow');
+    };
+
+    // Verify committed v8b_s6_shadow_0 mask reaches both outer wingtips (±127 px from hull origin)
+    const packDir = resolve(__dirname, '../../assets/sprites/core-s6-boss');
+    const manifest = JSON.parse(readFileSync(resolve(packDir, 'manifest.json'), 'utf8')) as {
+      image: string;
+      sprites: { id: string; x: number; y: number; w: number; h: number; anchorX: number; anchorY: number; silhouette: boolean }[];
+    };
+    const sheet = decodePng(readFileSync(resolve(packDir, manifest.image)));
+    const sh0 = manifest.sprites.find((s) => s.id === 'v8b_s6_shadow_0')!;
+    expect(sh0.silhouette).toBe(true);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let y = 0; y < sh0.h; y++) {
+      for (let x = 0; x < sh0.w; x++) {
+        if (sheet.data[((sh0.y + y) * sheet.width + sh0.x + x) * 4 + 3]! > 0) {
+          minX = Math.min(minX, x - sh0.anchorX);
+          maxX = Math.max(maxX, x - sh0.anchorX);
+        }
+      }
+    }
+    expect(minX).toBeLessThanOrEqual(-127);
+    expect(maxX).toBeGreaterThanOrEqual(127);
+
+    // P1 docked: ONE unified shadow sprite covering hull + both outer wings at sweep 0 (zero overlapping shadow sprites)
+    const p1Shadows = shadowsOf({
+      time: 20.5,
+      tick: 20,
+      phaseIndex: 0,
+      scarTier: 0,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      partAlive: (id) => id === `${ID}_pylon_l` || id === `${ID}_pylon_r`,
+    });
+    expect(p1Shadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_0']);
+
+    // Docked P2 (before detachment): ONE unified shadow sprite at matching sweep frame
+    const p2DockedShadows = shadowsOf({
+      time: 40.5,
+      tick: 40,
+      phaseIndex: 1,
+      scarTier: 0,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 30,
+      partAlive: () => true,
+      bodyPose: () => [0, 0, 0],
+    });
+    expect(p2DockedShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
+
+    // P3 folded with both wings intact: ONE unified shadow sprite with overdrive fold scale
+    const p3DockedShadows = shadowsOf({
+      time: 80.5,
+      tick: 80,
+      phaseIndex: 2,
+      scarTier: 2,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 24,
+      partAlive: () => true,
+    });
+    expect(p3DockedShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
+    expect(p3DockedShadows[0]!.scaleX).toBeCloseTo(0.78, 5);
+
+    // P3 with wings destroyed: bare hull shadow only
+    const p3BareShadows = shadowsOf({
+      time: 80.5,
+      tick: 80,
+      phaseIndex: 2,
+      scarTier: 2,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 24,
+      partAlive: (id) => id === `${ID}_core`,
+    });
+    expect(p3BareShadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+
+    // Pre-split wreck: ONE unified shadow sprite (wings remain docked on burning hull until split)
+    const wreckShadows = shadowsOf({
+      time: 100.5,
+      tick: 100,
+      phaseIndex: 2,
+      scarTier: 3,
+      entryTicksLeft: 0,
+      wreckAge: 20,
+      x: 135,
+      partAlive: () => false,
+    });
+    expect(wreckShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
+
+    // P2 detached wing-drones: bare hull shadow PLUS independent shadow for each live detached wing-drone
+    const p2DetachedShadows = shadowsOf({
+      time: 40.5,
+      tick: 40,
+      phaseIndex: 1,
+      scarTier: 1,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 40,
+      partAlive: (id) => id === `${ID}_wing_fl` || id === `${ID}_wing_fr`,
+      bodyPose: (idx) => (idx === 1 ? [-68, 24, 768] : idx === 2 ? [68, -24, 256] : null),
+    });
+    expect(p2DetachedShadows.some((o) => o.id === 'v8b_s6_hull')).toBe(true);
+    expect(p2DetachedShadows.some((o) => (o.id as string).startsWith('v8b_s6_wing_l_'))).toBe(true);
+    expect(p2DetachedShadows.some((o) => (o.id as string).startsWith('v8b_s6_wing_r_'))).toBe(true);
+  });
+
+  it('S2 overlay: renders burning detached stern pontoon at bodyPose(1), turned shadow alpha 0.58 & downstream oil drift', () => {
     const out: BossOverlaySprite[] = [];
     v8CoreS2Overlay(
       {
@@ -1713,7 +1832,7 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     );
     const turnedShadow = out.find((o) => o.id === 'v8b_cs2_hull' && o.layer === 'shadow');
     expect(turnedShadow).toBeDefined();
-    expect(turnedShadow!.alpha).toBeCloseTo(0.92, 5);
+    expect(turnedShadow!.alpha).toBeCloseTo(0.58, 5);
 
     const sternHull = out.find((o) => o.id === 'v8b_cs2_stern' && o.layer === 'under' && o.x === 54 && o.y === -20);
     const sternShadow = out.find((o) => o.id === 'v8b_cs2_stern' && o.layer === 'shadow');

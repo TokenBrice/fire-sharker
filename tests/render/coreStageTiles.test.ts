@@ -1393,11 +1393,11 @@ const S5_STAGE = 'core_s5';
 const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
-// w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
+// R1-B2: re-pinned Core S5 hashes (scroll-invariant full-Y X-corridor landmark clearance across seg0/seg2/seg4/seg6)
 const S5_PINNED_HASHES = { // pixellab-w1c
-  tilesetPng: 'f095e85a0519a984a6220d81b30ed67a87ff4e7d6ccb7004ec48050ca1b40d20',
-  tilesetJson: '77565f7f371aef62fb725c2081d716cf06a5c0490562ebe7fd2d0c7f89f60e9d',
-  mapJson: '838cd50159253922ab79fa3becbf9388c9bde9fd57dc32879ee33cd7c19848c9',
+  tilesetPng: '0c2af3e92d77797a14f8e5a07882f023e248e42fae1de92857c86cb88a716987',
+  tilesetJson: 'c646dfcbb418811136093e847cf321c1863126ad12f4506b4b58cdb791011dd8',
+  mapJson: '3ea24fec6929419bb1c6f4afa609f55b92a5bf9b0a9f3c0958afcc8e42585a64',
   lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
   lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',
 };
@@ -1514,6 +1514,102 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
           expect(sp, l.id).toBeDefined();
           expect([l.w, l.h]).toEqual([sp!.w, sp!.h]);
           expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+        }
+      }
+
+      // G1-D + R1-B + R1-B2: scroll-invariant ground-structure landmark clearance across pack_sea_loop,
+      // gauntlet_loop, and citadel_loop. Segments 2/4/6 enter at arbitrary world scroll after elastic segments,
+      // so every landmark in their chunks must clear the opaque hull X-span of every ground spawn across ALL Y.
+      const BODY_HALF_W: Record<string, number> = {
+        enemy_radar_spire: 19,
+        enemy_destructible_hangar: 28,
+        enemy_fuel_depot: 21,
+        enemy_aa_turret: 18,
+        enemy_heavy_landship: 28,
+      };
+      const segChunks: readonly (readonly [number, keyof typeof coreMap.chunks, boolean])[] = [
+        [0, 'pack_sea_loop', false],
+        [2, 'pack_sea_loop', true],
+        [4, 'gauntlet_loop', true],
+        [6, 'citadel_loop', true],
+      ];
+      let verifiedSeg4Hangar = false;
+      for (const [segIdx, chunkKey, anyScroll] of segChunks) {
+        const seg = CONTENT_REGISTRY.sectors[S5_SECTOR_ID].segments[segIdx]!;
+        expect(seg.kind, `seg${segIdx}`).toBe('fixed_set_piece');
+        if (seg.kind !== 'fixed_set_piece') continue;
+        const ch = coreMap.chunks[chunkKey]!;
+        expect(ch.landmarks.length, `${chunkKey} keeps landmarks`).toBeGreaterThan(0);
+        const loopH = ch.rows * 16;
+        const scrollPxPerTick = seg.scrollSpeedFx / FX_SCALE;
+        for (const ev of seg.events) {
+          const def = CONTENT_REGISTRY.enemies[ev.enemyId];
+          if (def.layer !== 'ground') continue;
+          const bodyHalfW = BODY_HALF_W[ev.enemyId] ?? Math.ceil((def.visHalfWFx ?? def.hitboxRadiusFx) / FX_SCALE);
+          const halfH = (def.visHalfHFx ?? def.hitboxRadiusFx) / FX_SCALE;
+          const spawnX = (ev.xFracBps * PLAYFIELD_W) / 10_000;
+          const spawnWy = (PLAYFIELD_H + ev.atTick * scrollPxPerTick) % loopH;
+          if (segIdx === 4 && ev.atTick === 47 && ev.enemyId === 'enemy_destructible_hangar') {
+            verifiedSeg4Hangar = true;
+          }
+          for (const l of ch.landmarks) {
+            if (anyScroll) {
+              // Scroll-invariant: zero X overlap at any world scroll offset
+              const xOverlaps = spawnX + bodyHalfW > l.x && spawnX - bodyHalfW < l.x + l.w;
+              expect(
+                xOverlaps,
+                `seg${segIdx} ${ev.enemyId} (x=${spawnX.toFixed(1)}±${bodyHalfW}) X-overlaps ${chunkKey}:${l.id} (x=${l.x}..${l.x + l.w})`,
+              ).toBe(false);
+            } else {
+              for (const shift of [-loopH, 0, loopH] as const) {
+                const wyS = spawnWy + shift;
+                const overlaps =
+                  spawnX + bodyHalfW > l.x && spawnX - bodyHalfW < l.x + l.w &&
+                  wyS + halfH > l.y - l.h && wyS - halfH < l.y;
+                expect(
+                  overlaps,
+                  `seg${segIdx} ${ev.enemyId} (atTick=${ev.atTick} x=${spawnX.toFixed(1)}±${bodyHalfW} wy=${spawnWy.toFixed(1)}±${halfH}) overlaps ${chunkKey}:${l.id} (x=${l.x}..${l.x + l.w} wy=${l.y - l.h}..${l.y})`,
+                ).toBe(false);
+              }
+            }
+          }
+        }
+      }
+      expect(verifiedSeg4Hangar).toBe(true);
+
+      const seg0 = CONTENT_REGISTRY.sectors[S5_SECTOR_ID].segments[0]!;
+      expect(seg0.kind).toBe('fixed_set_piece');
+      const packChunk = coreMap.chunks.pack_sea_loop!;
+      const packH = packChunk.rows * 16;
+      const packCells = new Uint16Array(b64(packChunk.cells).buffer);
+      const packCodeAt = (x: number, wy: number): number => {
+        const wyi = ((Math.floor(wy) % packH) + packH) % packH;
+        const row = Math.floor(wyi / 16);
+        const col = Math.max(0, Math.min(16, Math.floor((Math.floor(x) + 1) / 16)));
+        const lx = Math.max(0, Math.min(15, Math.floor(x) + 1 - col * 16));
+        const ly = Math.max(0, Math.min(15, 15 - (wyi - row * 16)));
+        return tiles[packCells[row * 17 + col]! * 256 + ly * 16 + lx]!;
+      };
+      // Palette order: black(1), sea(2..13), ice(14..28), fort(29..43) -> DK0..DK4 are 29..33
+      const isDarkBlackIce = (c: number): boolean => c === 1 || (c >= 29 && c <= 33) || (c >= W0 && c <= W1) || c >= SPECIAL_BASE;
+      if (seg0.kind === 'fixed_set_piece') {
+        const scrollPxPerTick = seg0.scrollSpeedFx / FX_SCALE;
+        for (const ev of seg0.events) {
+          const def = CONTENT_REGISTRY.enemies[ev.enemyId];
+          if (def.layer !== 'ground') continue;
+          const spawnX = (ev.xFracBps * PLAYFIELD_W) / 10_000;
+          const spawnWy = (PLAYFIELD_H + ev.atTick * scrollPxPerTick) % packH;
+          // Every seg0 ground enemy core footprint rests on solid snow/ice floe, never water-like black ice DK0..DK4
+          const padR = Math.round(def.hitboxRadiusFx / FX_SCALE);
+          for (let dy = -padR; dy <= padR; dy += 2) {
+            for (let dx = -padR; dx <= padR; dx += 2) {
+              const c = packCodeAt(spawnX + dx, spawnWy + dy);
+              expect(
+                isDarkBlackIce(c),
+                `seg0 ${ev.enemyId} at (${(spawnX + dx).toFixed(1)},${(spawnWy + dy).toFixed(1)}) sits on dark black-ice/sea code ${c}`,
+              ).toBe(false);
+            }
+          }
         }
       }
     });
@@ -1685,6 +1781,63 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
       });
     }
 
+    it('keeps live ground enemy bodies clear of visible landmarks across variable entry scroll (mastered seed 8, wpn_flamer)', async () => {
+      const data = (await loadStageTiles(S5_SECTOR_ID))!;
+      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S5_SECTOR_ID);
+      const world = createCampaignWorld({
+        style: 'mastered',
+        seed: 8,
+        startSectorId: S5_SECTOR_ID,
+        maxSectorIndex: startSectorIndex,
+        p1WeaponId: 'wpn_flamer',
+      });
+      const field = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+      const BODY_HALF: Record<string, readonly [number, number]> = {
+        enemy_radar_spire: [19, 27],
+        enemy_destructible_hangar: [28, 23],
+        enemy_fuel_depot: [21, 18],
+        enemy_aa_turret: [18, 18],
+        enemy_heavy_landship: [28, 32],
+      };
+      const overlaps: string[] = [];
+      let sawSeg4Hangar = false;
+      const visible: StageLandmark[] = [];
+      for (let t = 0; t < 4_500 && world.phase !== 'Victory' && world.phase !== 'GameOver'; t++) {
+        if (world.phase === 'RefitOffer') {
+          if (pickRefitOfferForBot(world).length === 0) throw new Error(`Refit Bay stuck at tick ${world.tick}`);
+          continue;
+        }
+        const p1Input = campaignBotInput('mastered', world, 0);
+        stepWorld(world, p1Input, 0, CONTENT_REGISTRY, { maxSectorIndex: startSectorIndex });
+        const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
+        field.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+        field.queryVisibleLandmarks(scrollPx, scrollPx + PLAYFIELD_H, visible);
+        for (let i = 0; i < world.pools.enemies.length; i++) {
+          const e = world.pools.enemies[i]!;
+          if (!e.active || e.bossPartId !== null || e.enemyId === null) continue;
+          const def = CONTENT_REGISTRY.enemies[e.enemyId];
+          if (def.layer !== 'ground') continue;
+          const sx = e.x / FX_SCALE;
+          const sy = e.y / FX_SCALE;
+          if (sy < 0 || sy > PLAYFIELD_H) continue;
+          if (world.timeline.segmentIndex === 4 && e.enemyId === 'enemy_destructible_hangar') sawSeg4Hangar = true;
+          const [hw, hh] = BODY_HALF[e.enemyId] ?? [18, 18];
+          const wy = screenYToWorldY(sy, scrollPx);
+          for (const l of visible) {
+            if (sx + hw > l.x && sx - hw < l.x + l.w && wy + hh > l.y - l.h && wy - hh < l.y) {
+              if (overlaps.length < 8) {
+                overlaps.push(
+                  `tick=${world.tick} seg=${world.timeline.segmentIndex} scroll=${scrollPx.toFixed(1)} ${e.enemyId}@(${sx.toFixed(1)},${wy.toFixed(1)}) vs ${l.id}@(${l.x}..${l.x + l.w},${l.y - l.h}..${l.y})`,
+                );
+              }
+            }
+          }
+        }
+      }
+      expect(sawSeg4Hangar, 'expected live mastered seed-8 run to reach seg4 hangar').toBe(true);
+      expect(overlaps).toEqual([]);
+    });
+
     it('agrees 100% across synthetic segment-length combinations on central sea spine & ground spawn corridors', async () => {
       const data = (await loadStageTiles(S5_SECTOR_ID))!;
       const profiles: readonly (readonly number[])[] = [
@@ -1728,8 +1881,8 @@ const S6_PINNED_HASHES = {
   tilesetPng: 'acacd6259adc295381233703bf0beb5761c76e669176bb7e94d737439e21d3df',
   tilesetJson: '4dc79b880fbe45e3f9ffcc85a852761ef71e4cd6f4f4da8d42e2762cfe00fe7a',
   mapJson: 'e1d42317a3bc6d9a3df2afab2ccf658c86823f82b02ef57b1c211bec6179dbd2',
-  lmPng: '89d01a95c556b0fc7b74f7a74be36f5a454876b49dff9be39782d2103aca94a4',
-  lmManifest: 'aebb29d6ed42caf199ac7ef8907b63b91817ae25fd3f22fefd0ad87b1f33dc0b',
+  lmPng: '7cd433ed2a273300bb773740e9343514f2b8444eb7bd9994e677140aab930d10',
+  lmManifest: '67139349d41085c0087055307ec958372c9d467c73940d9ee5afd847990b618b',
 };
 // end q4
 

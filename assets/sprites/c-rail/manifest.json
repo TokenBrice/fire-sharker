@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen c-rail v1",
  "image": "sheet.png",
- "imageSha256": "28f85fbbfa041a1be91cf3cce71ebf4afb2778f84c92c055743017bb5c0efd8e",
+ "imageSha256": "764ef0255357562113205a4f24921a5d182a4d980ac66f87c58e2325e7cf8dc1",
  "dirSets": [
   {
    "base": "v8l_rail_flak_mount",

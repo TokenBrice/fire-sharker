@@ -299,18 +299,18 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const hulk = dead && age >= 82;
   if (!dead) {
     const bob = Math.round(Math.sin(t / 19));
-    emit('v8b_c9_shadow_cmd', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'under', 0.5);
+    emit('v8b_c9_shadow_cmd', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'under', 0.38);
     plume(0, 0, 1, t, 1, 1);
     emit(`v8b_c9_cushion_cmd_${(tick >> 2) % V8_C9_FRAMES.cushion}`, 0, 0, 'under');
     emit(`v8b_c9_ripple_cmd_${(tick >> 1) % V8_C9_FRAMES.ripple}`, 0, 0, 'over');
   } else if (!hulk) {
     // settling: the cushion dies and the shadow closes in as the hull drops onto the ice
     const p = Math.min(1, age / 70);
-    emit('v8b_c9_shadow_cmd', Math.round(V8_C9_CMD_SHADOW[0] - 7 * p), Math.round(V8_C9_CMD_SHADOW[1] - 9 * p), 'under', 0.5);
+    emit('v8b_c9_shadow_cmd', Math.round(V8_C9_CMD_SHADOW[0] - 7 * p), Math.round(V8_C9_CMD_SHADOW[1] - 9 * p), 'under', 0.38);
     if (age < 30) plume(0, 0, 1, t, 1, 1 - age / 30);
   } else {
     emit('v8b_c9_scar_cmd', 0, 4, 'under', 0.9);
-    emit('v8b_c9_shadow_cmd', 3, 4, 'under', 0.45);
+    emit('v8b_c9_shadow_cmd', 3, 4, 'under', 0.34);
   }
 
   // ── Live escorts: shadow, cushion and plume under; skirt ripple, damage, fans, turret and lamps on top of the part
@@ -319,7 +319,7 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const p = ESCORT_INFO[i]!;
     const x = Math.round(p.dx), y = Math.round(p.dy);
     const bob = Math.round(Math.sin(t / 17 + i * 2.1));
-    emit('v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.5);
+    emit('v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.38);
     plume(x, y, 0.68, t, 3 + i, 0.85);
     emit(`v8b_c9_cushion_esc_${((tick >> 2) + i * 2) % V8_C9_FRAMES.cushion}`, x, y, 'under');
   }

@@ -40,17 +40,20 @@ export function paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWat
   const isConcreteCode = (c) => c === C0 || c === C1 || c === A2;
   const isRedEarthCode = (c) => c === E0 || c === E1 || c === E2 || c === E3;
 
-  // Unified shadow darkening map for every terrain code
+  // Unified crisp 1x shadow darkening map for every terrain code (applied strictly once via `shadowed` mask)
   const SHADE = new Map([
-    [G3, G1], [G2, G0], [G1, O1], [G0, O0],
+    [G3, G0], [G2, G0], [G1, L0], [G0, E0],
     [O4, O2], [O3, O1], [O2, O0], [O1, O0], [O0, K],
-    [E3, E1], [E2, E0], [E1, E0], [E0, K],
-    [L3, L1], [L2, L0], [L1, A2], [L0, RF1],
-    [SB3, SB1], [SB2, SB0], [SB1, L0], [SB0, RF1],
-    [C1, A2], [C0, A2], [A2, A1], [A1, A0], [A0, RF0],
-    [RF3, RF1], [RF2, RF0], [RF1, RF0], [RF0, K],
-    [N1, N0], [N0, O0],
+    [E3, E0], [E2, E0], [E1, E0], [E0, K],
+    [L3, L0], [L2, L0], [L1, RF2], [L0, RF1],
+    [SB3, SB0], [SB2, L0], [SB1, RF2], [SB0, RF1],
+    [C1, A1], [C0, A1], [A2, A0], [A1, A0], [A0, RF0],
+    [RF3, RF1], [RF2, RF0], [RF1, K], [RF0, K],
+    [N1, O1], [N0, O0],
   ]);
+
+  // Deduplication mask so overlapping shadow sweeps (k = 1..shadowLen) never compound SHADE multiple times!
+  const shadowed = new Uint8Array(W * H);
 
   const inB = (x, R) => x >= 0 && x < W && R >= 0 && R < H;
   const get = (x, R) => (inB(x, R) ? r[R * W + x] : 0);
@@ -59,17 +62,23 @@ export function paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWat
     const p = R * W + x;
     if (isWaterCode(r[p])) return; // NEVER flip water -> land
     r[p] = c;
+    shadowed[p] = 0; // Freshly painted architecture/terrain starts lit and can receive one clean cast shadow
   };
   const putShadow = (x, R) => {
     if (!inB(x, R)) return;
     const p = R * W + x;
+    if (shadowed[p]) return;
     const cur = r[p];
     if (isWaterCode(cur)) {
       if (cur < CODE.FOAM) r[p] = CODE.DEEP_SH;
+      shadowed[p] = 1;
       return;
     }
     const s = SHADE.get(cur);
-    if (s !== undefined) r[p] = s;
+    if (s !== undefined) {
+      r[p] = s;
+      shadowed[p] = 1;
+    }
   };
 
   const lmBoxes = landmarks.map((l) => ({

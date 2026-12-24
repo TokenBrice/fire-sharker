@@ -4,7 +4,7 @@
 // massive boss in the game.
 //
 // Sim sockets (screen px from the boss origin; READ-ONLY sim data in src/content/classic/bosses/c10MegaFortress.ts):
-//   core (0,36) r17 · quad main gun (0,-36) r14 · bastions (±58,62) and (±58,-54) r12. Core attacks leave the origin.
+//   core (0,36) r17 · quad main gun (30,-36) r14 · bastions (±58,62) and (±58,-54) r12. Core attacks leave the origin.
 // Asymmetric corner bastion details break 4-way mirror symmetry: FL carries a heavy flank blast-shield parapet & ammo
 // chute, RR carries a brass rangefinder/comms antenna tower, FR carries a radiator grille, RL carries a deck hoist.
 
@@ -18,7 +18,7 @@ import {
 /** Sim sockets (screen px). Tests pin these against the sim definition. */
 export const SOCKETS = {
   core: [0, 36],
-  // v0.9 g1: the sim quad moved to x +30; the keep crown barbette below is still drawn at (0, -36).
+  // Starboard keep siege barbette offset off the core's column (matches src/content/classic/bosses/c10MegaFortress.ts).
   quad: [30, -36],
   bastions: [[-58, 62], [58, 62], [-58, -54], [58, -54]],
 } as const;
@@ -148,20 +148,33 @@ export function hullMesh(st: Stage = 0): Mesh {
   m.push(...sbox(-80, -56, -72, -52, Z.bastR - 6, Z.bastR + 1, BRASS));
 
   // 4. Keep: a stepped pyramid facing the player: dark iron tier walls, lit paved terraces; each tier throws a long
-  //    hard shadow onto the terrace below. The crown is the main gun's barbette (quad socket).
+  //    hard shadow onto the terrace below. The central crown at (0, -36) is an armored command penthouse with furnace
+  //    exhaust vents, while the elevated starboard siege barbette sits cleanly on the quad socket at (30, -36).
   m.push(...block(octo(-46, -66, 46, 16, 9), Z.t1, Z.t2, IRON, PAVE, IRON, 4));
   if (L < 3) {
     m.push(...block(octo(-31, -63, 31, -6, 8), Z.t2, Z.t3, IRON, PAVE_LT, IRON, 4));
   } else {
     m.push(...block(octo(-22, -60, 22, -10, 5), Z.t2, L < 4 ? Z.t3 : Z.t2 + 6, IRON, PAVE, IRON, 2));
-    m.push(...rubble(-26, -18, 12, 16, Z.t2, 9, 61), ...rubble(27, -22, 12, 14, Z.t2, 8, 62));
+    m.push(...rubble(-26, -18, 12, 16, Z.t2, 9, 61), ...rubble(24, -14, 11, 11, Z.t2, 8, 62));
   }
   if (L < 4) {
-    m.push(...block(octo(-19, -54, 19, -22, 6), Z.t3, Z.crown, IRON, IRON_DK, IRON, 4));
-    m.push(...slab(octo(-20, -55, 20, -21, 6), Z.crown - 7, Z.crown - 5, BRASS));
-    m.push(...disc(0, -36, 14, Z.crown, Z.crown + 0.3, IRON_DK, {}, 20));
+    // Central armored keep crown over (0, -36): stepped command roof plating, flanked vent cowls & brass cupola
+    m.push(...block(octo(-18, -54, 14, -22, 5), Z.t3, Z.crown, IRON, IRON_DK, IRON, 3.5));
+    m.push(...slab(octo(-19, -55, 15, -21, 5), Z.crown - 7, Z.crown - 5, BRASS));
+    // Armored roof plating spine + twin recessed furnace-vent housings covering (0, -36)
+    m.push(...block([[-13, -47], [9, -47], [9, -27], [-13, -27]], Z.crown, Z.crown + 2.4, IRON, IRON_DK, IRON_LT, 1.4));
+    m.push(...block([[-11, -45], [-4, -45], [-4, -29], [-11, -29]], Z.crown + 2.4, Z.crown + 4.0, IRON, IRON_DK, IRON_LT, 0.9));
+    m.push(...block([[0, -45], [7, -45], [7, -29], [0, -29]], Z.crown + 2.4, Z.crown + 4.0, IRON, IRON_DK, IRON_LT, 0.9));
+    m.push(...block(ring(-2, -37, 3.8, 12), Z.crown + 2.4, Z.crown + 5.6, BRASS, BRASS_LT, BRASS_LT, 0.9));
+    // Elevated starboard siege barbette at SOCKETS.quad = (30, -36), braced into the keep east terrace (clears RR drum)
+    const [qx, qy] = SOCKETS.quad;
+    m.push(...block([[14, qy - 10], [qx, qy - 10], [qx, qy + 10], [14, qy + 10]], Z.t2, Z.t3, IRON, PAVE_LT, IRON, 2.2));
+    m.push(...block(ring(qx, qy, 12.8, 20), Z.t2, Z.t3 + 6, IRON, IRON_DK, IRON_LT, 2.2));
+    m.push(...slab(ring(qx, qy, 13.4, 20), Z.t3 + 0.5, Z.t3 + 2.5, BRASS));
+    m.push(...disc(qx, qy, 9.8, Z.t3 + 6, Z.t3 + 6.3, IRON_DK, {}, 20));
   } else {
-    m.push(...rubble(0, -30, 26, 24, Z.t2 + 4, 16, 70, 46));
+    m.push(...rubble(0, -30, 24, 22, Z.t2 + 4, 15, 70, 42));
+    m.push(...rubble(SOCKETS.quad[0], SOCKETS.quad[1], 13, 12, Z.t2 + 2, 10, 71, 18));
   }
 
   // 5. Spiral battery at the origin (core attacks leave here).
@@ -205,6 +218,14 @@ export function hullDecals(st: Stage = 0): Decal[] {
   for (let x = -54; x <= 54; x += 9) if (Math.abs(x) > 26) d.push({ at: [x, 63 + Z.t1 * O, Z.t1 + 0.02], on: 'citadel_iron', px: [[0, 0, 'citadel_iron', 3]] });
   // spiral battery furnace vent
   if (L < 4) for (const x of [-7, -3, 1, 5]) d.push(patch(x, 2, 2, 4, Z.t2 + 3, 'core_amber', 3));
+  // armored central keep roof exhaust louver slats (dresses the crown over (0, -36))
+  if (L < 4) {
+    for (const y of [-43, -39, -35, -31]) {
+      d.push(patch(-10, y, 5, 1, Z.crown + 4.0, 'citadel_iron', 0));
+      d.push(patch(1, y, 5, 1, Z.crown + 4.0, 'citadel_iron', 0));
+    }
+    d.push(patch(-9, -39, 3, 1, Z.crown + 4.0, 'core_amber', 2), patch(2, -39, 3, 1, Z.crown + 4.0, 'core_amber', 2));
+  }
   // FR radiator grille slots + left gallery roof vent louvers (asymmetric detailing)
   for (let y = 55; y <= 69; y += 3) d.push(patch(77, y, 5, 1, Z.bastF - 4, 'citadel_iron', 0));
   if (L < 3) for (let y = -20; y <= -14; y += 3) d.push(patch(-83, y, 10, 1, Z.gallery + 2.5, 'citadel_iron', 0));

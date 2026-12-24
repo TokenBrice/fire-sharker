@@ -9,25 +9,15 @@ import { alphaAt, blank, cleanOrphans, hash, rampAt, setPx } from './lib.ts';
 const ICE = 'cryo_ice'; // #25365a #5a7ca6 #a9c8e0 #eef6fc
 const IVORY = 'livery_ivory';
 
-/** Detached ground shadow from a craft frame: solid core, a dithered 2 px soft edge (pixel-crisp). */
-export function shadowFrom(f: Frame, grow = 2): Frame {
-  const P = grow + 1;
+/** Detached ground shadow from a craft frame: clean, solid dark-navy silhouette (no checkerboard stipple). */
+export function shadowFrom(f: Frame, pad = 2): Frame {
+  const P = pad + 1;
   const out = blank(f.w + P * 2, f.h + P * 2);
   const inside = (x: number, y: number) => alphaAt(f, x - P, y - P);
   for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) {
-    let d = 99;
-    if (inside(x, y)) {
-      // distance to the outside (0 = edge pixel)
-      d = 0;
-      for (let r = 1; r <= 2; r++) if (inside(x - r, y) && inside(x + r, y) && inside(x, y - r) && inside(x, y + r)) d = r;
-      if (d >= 2) setPx(out, x, y, 'navy_hull', 0);
-      else if (d === 1 || (x + y) % 2 === 0) setPx(out, x, y, 'navy_hull', 0);
-      continue;
-    }
-    let near = false;
-    for (let oy = -grow; oy <= grow && !near; oy++) for (let ox = -grow; ox <= grow; ox++) if (Math.abs(ox) + Math.abs(oy) <= grow && inside(x + ox, y + oy)) { near = true; break; }
-    if (near && (x + y) % 2 === 0 && (x % 2 === 0 || inside(x - 1, y) || inside(x, y - 1))) setPx(out, x, y, 'navy_hull', 0);
+    if (inside(x, y)) setPx(out, x, y, 'navy_hull', 0);
   }
+  cleanOrphans(out);
   return out;
 }
 

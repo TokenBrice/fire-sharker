@@ -67,3 +67,16 @@ Offsets are in logical px, hull facing down, relative to the hull anchor.
 - Stern wakes: gunboat and destroyer `wakeY` moved 3 px aft so the wake starts behind the transom.
 - Desert shutter bunker, AA pit and rocket battery: dark earth footing under a darker sandbag / berm ring, so they
   keep their edge on the bright desert sand of Classic Stages 1 and 6 (and on Stage 9 snow).
+
+## Visual Polish Wave 2 (G2-A)
+
+- `v8l_light_tank_hull` / `v8l_light_tank_turret` (`tools/spritegen/units/s2/lightTank.ts`): decoupled from the Phase 1
+  pilot `tools/spritegen/units/tank.ts` (`armor_khaki`) and repainted in mature `gantry_olive` drab with
+  `crane_gunmetal` barrel/mantlet, `crane_oxide` trim, `brass_bronze` cupola/optics, and `dark_metal` treads.
+- `v8l_heavy_tank_hull` / `v8l_heavy_tank_turret` (`tools/spritegen/units/s2/heavyTank.ts`): replaced pale `heavy_slate`
+  and `desert_tan` camo blotches with cohesive `crane_gunmetal` / `steel` armor plating and `crane_oxide` /
+  `brass_bronze` trim.
+- `v8l_aa_mount` (`tools/spritegen/units/s2/aaTurret.ts`): replaced bright `naval_steel` (`bias: 1`) cradle with shaded
+  `crane_gunmetal`, `crane_oxide` / `brass_bronze` breech trim, `dark_metal` twin barrels, and `steel` flash-hiders.
+- All 22 NB3 hero/wreck overlays in `nb3_sources/` remain re-applied via `apply_nb3_pack.mjs --pack s2-ground` with 0 px
+  hit-geometry drift (`node tools/simsize/enemyHitGeometry.mjs --check`).

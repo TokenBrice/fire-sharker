@@ -18,13 +18,14 @@ import { makeChainBlastPoints } from './shared';
 //
 // v0.8 b10 (assets/sprites/c10-boss, tools/spritegen/buildC10Boss.ts): the same sim parts carry a citadel
 // that fills the top of the screen edge to edge — terracotta brick ramparts and near-black riveted gunmetal, a keep
-// stepping up in tiers to a colossal siege cannon on its crown (the sim quad, now aimed through 16 direction frames),
+// stepping up in tiers to an armoured command crown with a heavy siege cannon on its starboard barbette (the sim quad,
+// now aimed through 16 direction frames),
 // four drum bastions with triple-barrel casemate guns, star-point outworks with gun galleries and searchlight towers,
 // tall smoke stacks, a slag trench, and a furnace core behind an armoured iris and blast leaves. A render-only overlay
 // adds the searchlights (they find the player during the entrance), gallery shutters grinding open, furnace glow,
 // stack smoke, alarm beacons, and falling masonry and fires by damage tier; the wreck is drawn whole. Sim offsets are
-// unchanged, except v0.9 g1: the quad (siege cannon) moved (0, -36) → (+30, -36) off the core's column; the baked hull
-// still paints its empty crown barbette at (0, -36) (art not regenerated).
+// preserved verbatim: the armored keep penthouse crowns (0, -36) while the starboard siege barbette mounts the
+// compacted quad siege cannon at (+30, -36), clearing the RR bastion at (+58, -54) across all 16 aim directions.
 
 /** v0.8 pack sprite ids (assets/sprites/c10-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;

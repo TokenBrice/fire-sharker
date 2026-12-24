@@ -169,8 +169,8 @@
         "helipad",
         "pixellab"
       ],
-      "rawSource": "pixellab:g5_lm_helipad/raw_2.png",
-      "colors": 10
+      "rawSource": "coded:v8p_lm_s5_helipad (weathered military concrete helipad + windsock)",
+      "colors": 13
     }
   ]
 }

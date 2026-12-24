@@ -64,13 +64,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s1.json',
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
-    hashes: [ // w11-f2: re-pinned classic_s1 (smoothed mesa/basalt rims)
+    hashes: [ // w11-f2 + G4-C: re-pinned classic_s1-landmarks (CVD-safe control tower + corrugated vault_sheds)
       '72b2db378fcb41da2a31329cf905346ee97da0b604aba6efda51ea98163f6477',
       'a879ee6916b668ea9e473cd6c7c93c2a8f88ca28ee7b593fd09b53777bc7fc6d',
       '8dc645cccf242220615d8a81b8488d001879f76cc75a5bb2dd9af31784e00e52',
-      '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
-      '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
-    ], // end w11-f2
+      'a64034e51cbc49d87c975419e57a4befa8dfeb38fc170c9dc79c4841aa0125bb',
+      '1a7acdee4e2aa35d3fa33e986d559569195e4e932cad13a1528664f0a80ca3d4',
+    ], // end G4-C
     landmarks: { min: 8, max: 14, types: 6 },
     blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
     // f3: no exemptions any more (hangar row renamed vault_sheds with muted brick bands; the transport's chocks recoloured)
@@ -81,12 +81,12 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s3.json',
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
-    hashes: [ // w11-f2: re-pinned classic_s3 (lit jungle canopy clusters + softer shoal ripple)
+    hashes: [ // w11-f2 + G4-B: re-pinned classic_s3-landmarks (organic coastal surf edges replacing white sticker rings)
       '754082c1c2df8e4cac4bbbe2913e8d8e84f3f79d4a383f937f9999f3cc91eed4',
       '83b6e59003360eaf8ad8fc1fe7a80ef618b533ca0025999036cb65e1114b75a1',
       '37f4fdda9eb8ae0a098b1eba9898dc06534153633bf2bbf5b44d25a25f5c935d',
-      'e93e07273bfc4d6941a1cb63a58e3ebb17fbcdcf63ce0c940e6a2d563068aa07',
-      '3bf495fc84ec242d0464c51b7b11298a1523709013f5252deff3c4482b26bfbd',
+      'e8f63abb030fdcee50550453495f33aa7eff56d81d4bcc22c92317047a5d55b7',
+      'b85f6ae4e2355c5cb9b62994013637f18d940b72957927920e4b7f7d8068b948',
     ],
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 4060, // crosses the first island's south coast (lagoon, surf, beach, jungle)
@@ -120,10 +120,10 @@ const STAGES: readonly StageExpect[] = [
       'ceb41c47329810e046c7a6a23f0cd41de8a0fcaa9daf4e51301e0e4e7696c2cf',
       '84fa116378059127e1164af72802e6fb09523070b49446188ae8888e717fda44',
       '0f40e9c0f935580b8ab11a4db06a6ffcd5d939638e9ad493172397cfb8e98c39',
-      // wave-d3: re-pinned classic_s9-landmarks (v8p_lm_s9_mast true 45° SE height-projected shadow)
-      'd308ad3f55449c8a0d37516b59247199624956a1cef93a5d7dd12c281037b411',
-      'e580dd82dbfeff635ae00dee9d32b426c26a1752374fa2d29137fed50d8a59f1',
-      // end wave-d3
+      // G4-C: re-pinned classic_s9-landmarks (upgraded supply_huts, snowcat_wreck & mast shed/tank)
+      '6abc0b4455700f12badcacd7edf7c3e8d01180ccbefa6a8f66968825c95df316',
+      'd6c463cd0be7996905e3e7ec88f32dec810a780c99ba265ff056368dbc77c82e',
+      // end G4-C
     ], // end w11-f2
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
@@ -153,10 +153,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s7.json',
     subPalettes: ['sea', 'city', 'accents'],
     landmarkPack: 'assets/sprites/classic_s7-landmarks',
-    hashes: [ // w11-f2: re-pinned classic_s7 (3-tile streets/plazas under all ground spawns/paths)
-      '742295ec22747f031a30c6fafdbaa278c0ae3ea5d083dc86f925ceb99cdb572f',
-      '067066ab22d274e0f0986f2a9e3872e5e5e351dd94fd6d50240510aa00dc1e12',
-      '4b7399922ce456a07a5378d8cfd144db6b4c0e1a42e1644eb34cbd7f18f66504',
+    hashes: [ // G4-A: re-pinned classic_s7 (clean urban asphalt, 0-clip 1x rooftop modules, deduplicated shadows, limestone plazas)
+      '67782430dcd63175857c0cc91c47b23b4aa099d9ffb03e7ba5e473f97e841f45',
+      '35d53f1b248654b689d4e839cb51713df5af2339213e9a0fca82da9c532508a9',
+      'd06a7eb351cd76f6f38cbe141b0dbff23671ebedd8a4a1ad6e1669b0f3948ae0',
       '96c80ed14f6303170d3ddb5bb5d3058ef251a1af7acbd31e16b66a4518bd8729',
       'f5f809079c9ace9141a0b477de8ccea961f2450ec6f8acbd7747df114b3bc96d',
     ],
@@ -188,13 +188,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s4.json',
     subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
     landmarkPack: 'assets/sprites/classic_s4-landmarks',
-    hashes: [ // w11-f2: re-pinned classic_s4 (wider SDF smoothing on canyon rims)
-      'e34b3b047a00d9746e8c23e054fb1f6a92dd4d31da46b19748b54eb7c8d1193e',
-      '460c26425f7479ca84c33a91d80fad47911459cd93d45338f28bdc91188f1b3a',
-      'fe438f0c4d3b8c4826dcedc4da76991fcc48b5c169e3439a1da13a86f34f4601',
+    hashes: [ // G1-D: re-pinned classic_s4 (terraced canyon rock plinths/rim outcrops under r26/r32/r104 chasm-edge ground spawns)
+      'bc90ad99533f1fcb1d63932e8e7a868a0d1a2bd81deeca8c78c3939db4bb328e',
+      '51910f10e01b5d23bd94aaea2e5b0043bc51689f7dcb30ec7cfe02d1b1d44b67',
+      'cf744f3d2e56f12481e6e2cc5440f08592e65b00f2917627650a8fb2c4cae8cc',
       '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
       '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
-    ], // end w11-f2
+    ], // end G1-D
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4200, // crosses the dual-chasm viaducts, bastions, steel trusses, and canyon plateau
   },
@@ -205,13 +205,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s5.json',
     subPalettes: ['sea', 'olive', 'earth', 'base'],
     landmarkPack: 'assets/sprites/classic_s5-landmarks',
-    hashes: [ // q6: re-pinned classic_s5 tileset, map & landmarks (green medical cross on hospital_tents)
-      'c0984c0d87619059a99d1882a2d9ce9c4ea614f5a2ca0b0283b6e2e9447efdb5',
-      '26d8adb63434bff575cfa2892f2b847f99e95d8057017ee7187bb6da2e90484b',
-      '0b86e4a5b4d0c0979c222e4a7b3d876fe925787911476d3dfea1dd3fc1051b4f',
-      'e0bbd1536d2996750f1c1ebdf3dfa28833d00e6c291d22d85036957af56efe7f',
-      '6c3318cc0592290654d63dd3e671d5075d82a33dd8860bf25cf8558d68ddaab0',
-    ], // end q6
+    hashes: [ // G4-B: re-pinned classic_s5 (crisp 1x warm shadows, warm Mediterranean palette, CVD-safe weathered helipad)
+      '27621315bbc0e77ebd2f3b7fa815c7bf3594f356d083448490bd880b89b789a7',
+      '03f795ad7f172c43a86fbe58ebe43ef2b312eb0f7ff9afb95c13a60ff1e3c46f',
+      '8d8b0a66441511c569e209fe5243da36eee7a4836fc6b069ed6c0feebf06dfa1',
+      'a543a62c3ecaafb9a07d0b6b326fd7e7e056596fb44220dd41c73bb2da884300',
+      '58678e899e9e0869baf3e9e913c6b34521cad8f8f10a48b6295d2dc1ca9fb35d',
+    ], // end G4-B
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 2400, // crosses Moat Crossing #1, bridge, concrete quays, olive groves and dry grass
   },
@@ -555,4 +555,30 @@ it('paints no glints at zero chance, including hash byte zero', async () => {
   const put = vi.fn();
   for (let step = 0; step < 8; step++) forEachGlint(sea, 0, 2048, 0, 2048, step, put);
   expect(put).not.toHaveBeenCalled();
+});
+
+it('grounds Classic S4 chasm-edge ground spawns (r26 c5, r32 c14, r104 c15) solidly on canyon plateau rock', () => {
+  const tileset = json<TilesetFile>('assets/tiles/classic_s4/tileset.json');
+  const visualMap = json<MapFile>('assets/maps/classic_s4.json');
+  const tiles = b64(tileset.tiles);
+  const cells = new Uint16Array(b64(visualMap.cells).buffer);
+  const codeAt = (x: number, worldY: number): number => {
+    const { row, col, lx, ly } = locatePixel(x, worldY);
+    return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
+  };
+  // Palette order: black(1), sea(2..13), chasm V0..V7(14..21), canyon P0..P5(22..27), R0..R3(28..31)
+  const isPlateauRock = (c: number): boolean => c >= 22 && c <= 27;
+  const targets: readonly { readonly label: string; readonly x: number; readonly wy: number; readonly r: number }[] = [
+    { label: 'r26 c5 enemy_aa_turret', x: 5.5 * COL_W, wy: 26 * 16 + 8, r: 12 },
+    { label: 'r32 c14 enemy_light_tank', x: 14.5 * COL_W, wy: 32 * 16 + 8, r: 12 },
+    { label: 'r104 c15 enemy_fuel_depot', x: 15.5 * COL_W, wy: 104 * 16 + 8, r: 14 },
+  ];
+  for (const t of targets) {
+    for (let dy = -t.r; dy <= t.r; dy += 2) {
+      for (let dx = -t.r; dx <= t.r; dx += 2) {
+        const c = codeAt(t.x + dx, t.wy + dy);
+        expect(isPlateauRock(c), `${t.label} at (${(t.x + dx).toFixed(1)},${t.wy + dy}) had non-plateau code ${c}`).toBe(true);
+      }
+    }
+  }
 });

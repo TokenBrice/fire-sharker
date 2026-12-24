@@ -3521,6 +3521,10 @@ export class GameController implements GameActions {
       extendsAwarded: world?.economy.extendsAwarded ?? 0,
       pilots,
       boss: this.bossHud(world),
+      eliteActive:
+        this.screen === 'combat' &&
+        world !== null &&
+        world.pools.enemies.some((e) => e.active && e.isMiniBoss && e.hpSub > 0),
       refitOffer: this.refitHud(world),
       banner: this.activeBanner !== null ? { ...this.activeBanner } : null,
       debrief: this.debrief,

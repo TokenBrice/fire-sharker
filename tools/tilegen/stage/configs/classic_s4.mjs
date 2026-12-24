@@ -224,6 +224,51 @@ export function define({ P }) {
     const c = Math.max(0, Math.min(19, Math.floor(Math.max(0, Math.min(269, x - 1)) / COL_W)));
     return bastionSem[r * 20 + c] === 1;
   };
+  // G1-D: Three chasm-edge ground spawns (r26 c5 AA turret, r32 c14 light tank column, r104 c15 fuel depot)
+  // sit on semantic CHASM (kind 20). Ground them on cohesive 1x terraced canyon rock plinths / rim outcrops:
+  //   1. (r26, c5): rugged canyon rim spur / mesa gun-platform plinth jutting SE from the NW rim around x=75, R=432
+  //   2. (r32, c14): extended NE canyon rim rock shelf covering spawn (x=197, R=528) & eastward rolling path
+  //   3. (r104, c15): terraced canyon rock land-bridge / rim outcrop spanning the J-slot trench at x=210, R=1680
+  const inChasmGroundOutcropVertex = (i, j) => {
+    const px = i * 16;
+    const py = j * 16;
+    // 1. r26 c5 mesa gun-platform spur jutting south from NW rim (r=25..30, x=44..106)
+    if (py >= 400 && py <= 488 && px >= 42 && px <= 108) return true;
+    // 2. r32 c14 extended NE canyon rim outcrop (r=30..34, x=160..272)
+    if (py >= 492 && py <= 560 && px >= 160) return true;
+    // 3. r104 c15 canyon rim rock outcrop at fuel depot (r=103..106, x=184..232)
+    if (py >= 1644 && py <= 1708 && px >= 180 && px <= 236) return true;
+    return false;
+  };
+  const inR26SpurPx = (x, R) => {
+    // Rugged mesa gun-platform spur jutting SE from the NW canyon rim (x=46..106, R=412..488),
+    // stopping cleanly north of the r24 chasm truss bridge (R <= 409) with natural diagonal taper & chamfered faces.
+    if (R < 412 || R > 488 || x < 40 || x > 108) return false;
+    const wave = Math.sin(R * 0.11 + 0.5) * 2.8 + Math.cos(R * 0.21) * 1.2;
+    const waveS = Math.sin(x * 0.13 + 0.8) * 2.0;
+    const taper = Math.max(0, 472 - R) * 0.14;
+    const xL = (R >= 460 ? 35 : 44 + taper) + wave;
+    const xR = (R >= 464 ? 105 : 107 - taper) - Math.max(0, 424 - R) * 0.75 + wave;
+    const rS = 413 + Math.max(0, 56 - x) * 0.55 + Math.max(0, x - 90) * 0.65 + waveS;
+    return x >= xL && x <= xR && R >= rS;
+  };
+  const inR32RimPx = (x, R) => {
+    // Extended NE canyon rim shelf grounding (r32, c14) tank spawn (x=197, R=528) and eastward roll to x=270.
+    if (x < 164 || R < 494 || R > 560) return false;
+    const ridgeWave = Math.sin(x * 0.08 + 1.1) * 3.0 + Math.cos(x * 0.17) * 1.5;
+    const southRim = 498 + Math.max(0, 182 - x) * 0.65 + ridgeWave;
+    return R >= southRim;
+  };
+  const samplePlateauTex = (x, R) => {
+    const ti = Math.floor(x / 16);
+    const tj = Math.floor(R / 16) - 1;
+    const idIdx = pickNb3Base48([0, 1, 2, 3, 4, 5, 6, 7, 8], ti, tj);
+    const tile = nb3Plateau.tiles[idIdx][1];
+    const lx = ((x % 16) + 16) % 16;
+    const ly = 15 - (((R % 16) + 16) % 16);
+    return tile[(ly << 4) | lx];
+  };
+
   const isPlateauCode = (c) => c >= PL[0] && c <= PL[5];
 
   return {
@@ -239,6 +284,7 @@ export function define({ P }) {
     material(ctx) {
       const { i, j, k, wd } = ctx;
       if (wd === 1) return PLATEAU;
+      if (inChasmGroundOutcropVertex(i, j)) return PLATEAU;
       if (k === K_CHASM) return hasRealChasmNear(i, j) ? CHASM : SCREE;
       if (k === K_BASTION || nearBastion(i, j)) return PLATEAU;
       if (k === K_RAIL || nearTrack(i, j)) return PLATEAU;
@@ -336,6 +382,23 @@ export function define({ P }) {
       }
       for (let p = 0; p < N; p++) if (bastionMask[p]) { chasmMask[p] = 0; rockMask[p] = 0; }
 
+      // G1-D: Carve the cohesive (r26, c5) rocky mesa spur & (r32, c14) NE canyon rim extension BEFORE
+      // paintStage4Architecture runs so its exact two-pass SDF chamfer, stratified PixelLab cliff faces,
+      // sunlit NW ochre rims, and crisp 45° SE cliff shadows wrap both outcrops automatically!
+      for (let R = 410; R <= 562; R++) {
+        for (let x = 40; x < W; x++) {
+          const p = R * W + x;
+          if (sea.isSeaCode(r[p]) || bastionMask[p]) continue;
+          if (inR26SpurPx(x, R) || inR32RimPx(x, R)) {
+            if (chasmMask[p]) {
+              chasmMask[p] = 0;
+              r[p] = samplePlateauTex(x, R);
+            }
+            rockMask[p] = 0;
+          }
+        }
+      }
+
       // NB3 48x48 seamless gorge rock already provides organic canyon plateau strata (no flat reripple overwrite!)
       const strata = 0;
 
@@ -350,6 +413,99 @@ export function define({ P }) {
         landmarks,
         textures: { CLIFF_TEX, ROCK_TEX, TRENCH_TEX },
       });
+
+      // G1-D: Paint a cohesive 1x terraced canyon rock land-bridge / rim outcrop spanning the J-slot rail
+      // cutting under (r104, col 15) enemy_fuel_depot (x=210, R=1680), using the exact classic_s4 NB3 canyon
+      // plateau, sunlit ochre rim lip (P5/P4), stratified cliff face (CLIFF_TEX), and crisp 45° SE shadow!
+      {
+        const shade = new Map([
+          [PL[5], PL[1]], [PL[4], PL[0]], [PL[3], PL[0]], [PL[2], Rc[0]], [PL[1], Rc[0]], [PL[0], Rc[0]],
+          [Rc[3], Rc[0]], [Rc[2], Rc[0]], [Rc[1], V[6]], [Rc[0], K],
+          [B[3], B[1]], [B[2], B[0]], [B[1], B[0]], [B[0], K],
+          [G[5], G[2]], [G[4], G[1]], [G[3], G[1]], [G[2], G[0]], [G[1], G[0]], [G[0], K],
+          [M[2], M[0]], [M[1], G[1]], [M[0], G[0]],
+          [V[7], V[6]], [V[6], K], [V[5], V[2]], [V[4], V[1]], [V[3], V[0]], [V[2], V[0]], [V[1], V[0]], [V[0], V[0]],
+        ]);
+        const rBotOf = (x) => {
+          // Slightly arched organic canyon rim edge across the trench (x=184..220)
+          const t = (x - 201) / 18;
+          return Math.round(1656 - 2.0 * Math.cos(t * 2.2) + 1.5 * Math.sin(x * 0.23));
+        };
+        const rTopOf = (x) => {
+          const t = (x - 201) / 18;
+          return Math.round(1704 + 2.0 * Math.cos(t * 2.0) + 1.5 * Math.sin(x * 0.19 + 0.7));
+        };
+        const inR104Plinth = (x, R) => x >= 184 && x <= 220 && R >= rBotOf(x) && R <= rTopOf(x);
+
+        // 1. Cast 45° SE cliff shadow onto the recessed rail trench south of the rock plinth
+        const plShadow = new Uint8Array(W * 80);
+        const R_BASE = 1630;
+        for (let R = 1646; R <= 1708; R++) {
+          for (let x = 184; x <= 220; x++) {
+            if (!inR104Plinth(x, R)) continue;
+            if (inR104Plinth(x, R - 1)) continue;
+            for (let k = 1; k <= 10; k++) {
+              const sx = x + Math.min(k, 5);
+              const sR = R - k;
+              if (sx >= 185 && sx <= 217 && sR >= R_BASE && sR < R_BASE + 80 && !inR104Plinth(sx, sR)) {
+                plShadow[(sR - R_BASE) * W + sx] = 1;
+              }
+            }
+          }
+        }
+        for (let R = R_BASE; R < R_BASE + 80; R++) {
+          for (let x = 185; x <= 217; x++) {
+            if (!plShadow[(R - R_BASE) * W + x]) continue;
+            const p = R * W + x;
+            if (!sea.isSeaCode(r[p])) r[p] = shade.get(r[p]) ?? r[p];
+          }
+        }
+
+        // 2. Stratified PixelLab cliff face dropping off the south edge into the recessed rail cutting
+        for (let x = 185; x <= 217; x++) {
+          const rb = rBotOf(x);
+          for (let d = 1; d <= 6; d++) {
+            const R = rb - d;
+            if (R < 0 || R >= H) continue;
+            const p = R * W + x;
+            if (sea.isSeaCode(r[p])) continue;
+            const x64 = x & 63, y64 = (H - 1 - R) & 63;
+            const cliffCode = CLIFF_TEX[(y64 << 6) | x64];
+            if (d === 1) r[p] = PL[3];
+            else if (d <= 4) r[p] = cliffCode;
+            else if (d === 5) r[p] = shade.get(cliffCode) ?? Rc[0];
+            else r[p] = V[6];
+          }
+          // North-facing recessed rim shadow lip into the upper trench
+          const rt = rTopOf(x);
+          for (let d = 1; d <= 3; d++) {
+            const R = rt + d;
+            if (R < 0 || R >= H) continue;
+            const p = R * W + x;
+            if (sea.isSeaCode(r[p])) continue;
+            const x64 = x & 63, y64 = (H - 1 - R) & 63;
+            const cliffCode = CLIFF_TEX[(y64 << 6) | x64];
+            r[p] = d === 1 ? PL[1] : d === 2 ? (shade.get(cliffCode) ?? Rc[0]) : K;
+          }
+        }
+
+        // 3. Seamless NB3 canyon plateau top + sunlit NW/SE ochre rim lips joining east & west canyon rims
+        for (let R = 1650; R <= 1710; R++) {
+          for (let x = 184; x <= 220; x++) {
+            if (!inR104Plinth(x, R)) continue;
+            const p = R * W + x;
+            if (sea.isSeaCode(r[p])) continue;
+            const dS = R - rBotOf(x);
+            const dN = rTopOf(x) - R;
+            if (dS === 0) r[p] = PL[5];
+            else if (dS === 1) r[p] = PL[4];
+            else if (dN === 0) r[p] = PL[1];
+            else if (dN === 1) r[p] = PL[2];
+            else r[p] = samplePlateauTex(x, R);
+          }
+        }
+      }
+
       return { strata, ...arch };
     },
     landmarks: {

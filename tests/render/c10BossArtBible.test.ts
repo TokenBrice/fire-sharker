@@ -33,7 +33,8 @@ import {
   isInForbiddenBulletBand,
   type ColorMatrix,
 } from '@render/palette';
-import { resolveV8Mapping } from '@render/sprites/v8Packs';
+import { turretBarrelRotation } from '@render/renderer';
+import { resolveV8Mapping, v8DirIndex } from '@render/sprites/v8Packs';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -41,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'c701a68b8a1b5c1cd8451cbf2154a0ffab95d86ca02c9f92a5b34619c8aa9b51',
-  image: 'ef869623117c9f2066a61a2696518ffc74cb1b6ef4a20a50517e61aa3e472047',
+  manifest: 'ee7c1f33d47399c4782212ee7c2327ba6bfb120da5fe26607b941132e26fbefa',
+  image: 'dc5fcc3096b1e6c651a72e8cc79efd0cdb6823f5c51419725094c17122f89762',
 } as const;
 
 interface Entry {
@@ -182,6 +183,58 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
     }
     for (let k = 0; k < V8_C10_BEAM.frames; k++) expect(byId.has(`v8b_c10_beam_${String(k).padStart(2, '0')}`), `beam ${k}`).toBe(true);
     expect(byId.has(`v8b_c10_beam_${V8_C10_BEAM.frames}`)).toBe(false);
+  });
+
+  it('QUAD siege cannon at (30, -36) clears the RR bastion well & turret at (58, -54) with 0 px overlap across all 16x16 (dQuad, dRR) aim pairs and wreck', () => {
+    const pad = (d: number) => String(d).padStart(2, '0');
+    const aimDir = (sx: number, sy: number, pxRel: number, pyRel: number) =>
+      v8DirIndex(16, turretBarrelRotation(pxRel - sx, pyRel - sy, true));
+
+    // Regressions: player below-left (-80, +100) aims both at d10; player above ground-layer C10 (+76, -48) aims QUAD d03 / RR d05
+    expect([aimDir(30, -36, -80, 100), aimDir(58, -54, -80, 100)]).toEqual([10, 10]);
+    expect([aimDir(30, -36, 76, -48), aimDir(58, -54, 76, -48)]).toEqual([3, 5]);
+
+    // 1. Zero overlap with the RR bastion gun-well across all 16 QUAD aim directions + wreck
+    const quadIds = [...Array.from({ length: 16 }, (_, d) => `v8b_c10_main_d${pad(d)}`), 'v8b_c10_main_wreck'];
+    for (const id of quadIds) {
+      const e = byId.get(id)!;
+      let wellOverlap = 0;
+      for (let y = 0; y < e.h; y++) {
+        for (let x = 0; x < e.w; x++) {
+          if (!px(e, x, y)[3]) continue;
+          const sx = 30 + x - e.anchorX;
+          const sy = -36 + y - e.anchorY;
+          if (Math.hypot(sx - 58, sy - (-54)) <= 14) wellOverlap++;
+        }
+      }
+      expect(wellOverlap, `${id} overlaps RR gun-well`).toBe(0);
+    }
+
+    // 2. Zero alpha overlap between QUAD and RR across ALL 16x16 = 256 aim direction pairs (covering full player bounds including above C10)
+    const pairOverlap = (q: Entry, r: Entry) => {
+      let ov = 0;
+      for (let y = 0; y < q.h; y++) {
+        for (let x = 0; x < q.w; x++) {
+          if (!px(q, x, y)[3]) continue;
+          const sx = 30 + x - q.anchorX;
+          const sy = -36 + y - q.anchorY;
+          if (px(r, sx - 58 + r.anchorX, sy - (-54) + r.anchorY)[3]) ov++;
+        }
+      }
+      return ov;
+    };
+    for (let dQuad = 0; dQuad < 16; dQuad++) {
+      const q = byId.get(`v8b_c10_main_d${pad(dQuad)}`)!;
+      for (let dRR = 0; dRR < 16; dRR++) {
+        const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
+        expect(pairOverlap(q, r), `QUAD d${pad(dQuad)} vs RR d${pad(dRR)}`).toBe(0);
+      }
+    }
+    const mainWreck = byId.get('v8b_c10_main_wreck')!;
+    for (let dRR = 0; dRR < 16; dRR++) {
+      const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
+      expect(pairOverlap(mainWreck, r), `QUAD wreck vs RR d${pad(dRR)}`).toBe(0);
+    }
   });
 
   it('fills the upper screen without Phase 1 sway clipping: hull 196..210 px wide and >= 200 px tall, damage overlays share its frame', () => {

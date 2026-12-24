@@ -112,8 +112,53 @@ function shelfCheckPoints(rows, hasConcrete) {
   return pts;
 }
 
-/** Keep landmarks strictly clear of central sea lead, bridge spans, and S5 ground enemy spawn columns. */
-function landmarkExclusions(rows, extra = []) {
+/** Exact fixed-segment scroll_ground spawns from src/content/sectors/sector5.ts (bodyHalfW = ceil(opaqueW/2)). */
+const S5_SEG0_GROUND_SPAWNS = [
+  { id: 'seg0_radar_w1', x: 62.1, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg0_hangar_e1', x: 207.9, wy: 406, halfW: 36, bodyHalfW: 28, halfH: 33 },
+  { id: 'seg0_depot_w1', x: 59.4, wy: 495, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg0_turret_e1', x: 199.8, wy: 615, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg0_radar_e2', x: 205.2, wy: 769, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg0_turret_w2', x: 67.5, wy: 875, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg0_turret_e3', x: 199.8, wy: 987, halfW: 28, bodyHalfW: 18, halfH: 27 },
+];
+
+const S5_SEG2_GROUND_SPAWNS = [
+  { id: 'seg2_radar_e1', x: 205.2, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg2_landship_w1', x: 64.8, wy: 406, halfW: 36, bodyHalfW: 28, halfH: 41 },
+  { id: 'seg2_depot_e1', x: 210.6, wy: 490, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg2_turret_e1', x: 194.4, wy: 620, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg2_depot_w1', x: 59.4, wy: 657, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg2_depot_w2', x: 75.6, wy: 690, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg2_radar_w2', x: 67.5, wy: 810, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg2_turret_e2', x: 202.5, wy: 917, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg2_turret_w3', x: 64.8, wy: 1089, halfW: 28, bodyHalfW: 18, halfH: 27 },
+];
+
+const S5_SEG4_GROUND_SPAWNS = [
+  { id: 'seg4_radar_w1', x: 64.8, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg4_hangar_e1', x: 205.2, wy: 407, halfW: 36, bodyHalfW: 28, halfH: 33 },
+  { id: 'seg4_depot_e1', x: 199.8, wy: 453, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg4_depot_w1', x: 62.1, wy: 565, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg4_turret_e1', x: 202.5, wy: 603, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg4_radar_w2', x: 70.2, wy: 719, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg4_turret_e2', x: 199.8, wy: 953, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg4_radar_w3', x: 67.5, wy: 999, halfW: 26, bodyHalfW: 19, halfH: 36 },
+];
+
+const S5_SEG6_GROUND_SPAWNS = [
+  { id: 'seg6_radar_w1', x: 64.8, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg6_landship_e1', x: 205.2, wy: 402, halfW: 36, bodyHalfW: 28, halfH: 41 },
+  { id: 'seg6_turret_w1', x: 75.6, wy: 448, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg6_depot_e1', x: 210.6, wy: 480, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg6_turret_e1', x: 194.4, wy: 572, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg6_radar_w2', x: 64.8, wy: 738, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg6_turret_e2', x: 199.8, wy: 905, halfW: 28, bodyHalfW: 18, halfH: 27 },
+];
+
+/** Keep landmarks strictly clear of central sea lead, bridge spans, and EVERY S5 ground enemy spawn footprint. */
+function landmarkExclusions(rows, extra = [], opts = {}) {
+  const { extraSpawns = [], laneX = [58, 76, 194, 212] } = opts;
   const out = [...extra];
   const H = rows * T;
   for (const by of BRIDGE_SLOTS_Y) {
@@ -122,12 +167,57 @@ function landmarkExclusions(rows, extra = []) {
       out.push({ id: 'bridge_e', x: 168, y: by });
     }
   }
-  for (let y = 16; y < H; y += 36) {
-    out.push({ id: 'spawn_lane_w', x: 67, y });
-    out.push({ id: 'spawn_lane_e', x: 203, y });
+  for (let y = 12; y < H; y += 24) {
+    for (let idx = 0; idx < laneX.length; idx++) {
+      out.push({ id: `spawn_lane_${idx}`, x: laneX[idx], y });
+    }
+  }
+  for (const sp of extraSpawns) {
+    out.push({ id: sp.id, x: sp.x, y: ((sp.wy % H) + H) % H });
   }
   return out;
 }
+
+/** Rectangular avoid-bands around ground-structure visual boxes modulo the loop height (wrap-safe). */
+function buildGroundAvoidBands(spawns, loopH, pad = 4) {
+  const bands = [];
+  for (const sp of spawns) {
+    const x0 = Math.max(0, Math.floor(sp.x - sp.halfW - pad));
+    const x1 = Math.min(270, Math.ceil(sp.x + sp.halfW + pad));
+    const wyMod = ((sp.wy % loopH) + loopH) % loopH;
+    const rawY0 = Math.floor(wyMod - sp.halfH - pad);
+    const rawY1 = Math.ceil(wyMod + sp.halfH + pad);
+    if (rawY0 < 0) {
+      bands.push({ x0, x1, y0: 0, y1: rawY1 });
+      bands.push({ x0, x1, y0: loopH + rawY0, y1: loopH });
+    } else if (rawY1 > loopH) {
+      bands.push({ x0, x1, y0: rawY0, y1: loopH });
+      bands.push({ x0, x1, y0: 0, y1: rawY1 - loopH });
+    } else {
+      bands.push({ x0, x1, y0: rawY0, y1: rawY1 });
+    }
+  }
+  return bands;
+}
+
+/** Full-height X-corridor avoid-bands for segments entered at arbitrary world scroll (seg2, seg4, seg6).
+ * Uses exact opaque body half-width (`bodyHalfW`) so landmarks stay 100% clear of enemy hulls at every scroll offset
+ * while outer-flank landmarks (x <= 36..41 / x >= 234..268) still populate cleanly. */
+function buildGroundColumnAvoidBands(spawns, loopH, pad = 1) {
+  return spawns.map((sp) => ({
+    x0: Math.max(0, Math.floor(sp.x - sp.bodyHalfW - pad)),
+    x1: Math.min(270, Math.ceil(sp.x + sp.bodyHalfW + pad)),
+    y0: 0,
+    y1: loopH,
+  }));
+}
+
+const S5_PACK_AVOID_BANDS = [
+  ...buildGroundAvoidBands(S5_SEG0_GROUND_SPAWNS, 105 * T, 10),
+  ...buildGroundColumnAvoidBands(S5_SEG2_GROUND_SPAWNS, 105 * T, 1),
+];
+const S5_GAUNTLET_AVOID_BANDS = buildGroundColumnAvoidBands(S5_SEG4_GROUND_SPAWNS, 35 * T, 1);
+const S5_CITADEL_AVOID_BANDS = buildGroundColumnAvoidBands(S5_SEG6_GROUND_SPAWNS, 35 * T, 1);
 
 function edgeDist(fn, mask, x, y, max) {
   let best = 99, sx = 0, sy = 0;
@@ -374,7 +464,7 @@ export function define({ P }) {
 
       // 1. Frozen Sea pack-ice field across ALL flanking regions (560-px periodic base floe/lead/ridge field = 1.56 screens,
       //    matching central sea lead period so 1680-px bridge-cycle pack_sea_loop deduplicates cleanly under the 2 MB RAM cap!)
-      stats.packIce = frozenSeaPackIcePass(r, W, H, sea, worldYOfR, chunk.id, 560);
+      stats.packIce = frozenSeaPackIcePass(r, W, H, sea, worldYOfR, chunk.id, 560, ctx.landmarks ?? []);
 
       // 2. Central animated arctic woven sea lead (x in [112..158], strictly sea codes for 100% water agreement!)
       //    with smooth chamfered pack-ice shore rims, dark SH under-lines, and angular drifting floes!
@@ -437,13 +527,14 @@ export function define({ P }) {
           landmarks: {
             window: 220,
             start: 40,
-            clear: [12, 16],
+            clear: [14, 16],
+            avoidBands: S5_PACK_AVOID_BANDS,
             spawns: landmarkExclusions(105, [
               // Keep landmarks clear of sculpted outer flank icebergs
               { id: 'berg0', x: 18, y: 125 }, { id: 'berg1', x: 250, y: 485 },
               { id: 'berg2', x: 18, y: 645 }, { id: 'berg3', x: 250, y: 1030 },
               { id: 'berg4', x: 18, y: 1170 }, { id: 'berg5', x: 250, y: 1490 },
-            ]),
+            ], { extraSpawns: [...S5_SEG0_GROUND_SPAWNS, ...S5_SEG2_GROUND_SPAWNS] }),
             // Pure Frozen Sea landmarks on Seg 0-2: icebergs, arctic geology, wrecks & buried ruin (no base huts!)
             rules: {
               iceberg_tabular: { on: [FLOE] },
@@ -453,6 +544,7 @@ export function define({ P }) {
               glacial_arch: { on: [FLOE] },
               ridge_spire: { on: [FLOE] },
               buried_ruin: { on: [FLOE] },
+              supply_sledge: { on: [FLOE] },
             },
           },
         },
@@ -469,9 +561,10 @@ export function define({ P }) {
             window: 170,
             start: 30,
             clear: [12, 16],
+            avoidBands: S5_GAUNTLET_AVOID_BANDS,
             spawns: landmarkExclusions(35, [
               { id: 'gberg0', x: 18, y: 110 }, { id: 'gberg1', x: 250, y: 330 },
-            ]),
+            ], { extraSpawns: S5_SEG4_GROUND_SPAWNS }),
             rules: {
               glacial_arch: { on: [FLOE] },
               ridge_spire: { on: [FLOE] },
@@ -508,14 +601,13 @@ export function define({ P }) {
             window: 165,
             start: 30,
             clear: [10, 12],
+            avoidBands: S5_CITADEL_AVOID_BANDS,
             spawns: [
               ...landmarkExclusions(35, [
                 // Keep citadel landmarks off the E-W cross-gantries (wy ~ 152 & 432)
                 { id: 'gan_w1', x: 24, y: 152 }, { id: 'gan_e1', x: 246, y: 152 },
                 { id: 'gan_w2', x: 24, y: 432 }, { id: 'gan_e2', x: 246, y: 432 },
-              ]),
-              ...Array.from({ length: 16 }, (_, k) => ({ id: 'pad_w', x: 64, y: k * 36 })),
-              ...Array.from({ length: 16 }, (_, k) => ({ id: 'pad_e', x: 206, y: k * 36 })),
+              ], { laneX: [64, 206], extraSpawns: S5_SEG6_GROUND_SPAWNS }),
             ],
             xScore: (cx, type, w0) => {
               if (cx > 94 && cx < 176) return 9999;
@@ -531,6 +623,9 @@ export function define({ P }) {
               snowcat_shed: { on: [FLOE, BUNKER] },
               beacon_mast: { on: [FLOE, BUNKER] },
               radar_hut: { on: [FLOE, BUNKER] },
+              supply_sledge: { on: [FLOE, BUNKER] },
+              iceberg_spire: { on: [FLOE, BUNKER] },
+              buried_ruin: { on: [FLOE, BUNKER] },
             },
           },
         },
@@ -602,15 +697,17 @@ export function define({ P }) {
           const x = largeCols[ci] + (h0 - 0.5) * 26;
           const y = yBase + (row + 0.5) * 70 + (h1 - 0.5) * 30;
           // Macro jam wave: alternate dense jammed pack-ice belts (big colliding floes) & open dark-sea stretches!
+          // Keep the two ground-enemy spawn lanes (ci === 1 west ~64, ci === 4 east ~214) 100% solid jammed pack-ice floes
+          // so ground enemies never sit on water-like dark black-ice leads!
           const jamWave = Math.sin(((y / 560) * Math.PI * 2) + (x < 135 ? 0.3 : 1.5));
-          const onSpawnFlank = (x >= 40 && x <= 96) || (x >= 174 && x <= 232);
-          const openChance = jamWave > 0.25 ? (onSpawnFlank ? 0.14 : 0.24) : (onSpawnFlank ? 0.38 : 0.56);
-          const kind = h2 < openChance ? 0 : (jamWave > 0.2 ? 2 : 1); // 0=open dark sea, 1=drifting floe, 2=jammed big floe
-          const shrink = kind === 2 ? (1.4 + h3 * 1.4) : (4.2 + h3 * 5.0);
+          const isSpawnCol = ci === 1 || ci === 4;
+          const openChance = isSpawnCol ? 0 : (jamWave > 0.25 ? 0.24 : 0.56);
+          const kind = isSpawnCol ? 2 : (h2 < openChance ? 0 : (jamWave > 0.2 ? 2 : 1)); // 0=open dark sea, 1=drifting floe, 2=jammed big floe
+          const shrink = isSpawnCol ? (1.0 + h3 * 0.8) : kind === 2 ? (1.4 + h3 * 1.4) : (4.2 + h3 * 5.0);
           seeds.push({ x, y: ((y % periodY) + periodY) % periodY, kind, shrink, weight: 0.85 + h3 * 0.35, id: seeds.length });
         }
       }
-      // 2. Medium & small drifting angular floes in open-water leads (never punch pinholes into jammed pack-ice!)
+      // 2. Medium & small drifting angular floes in open-water leads (never punch pinholes into jammed pack-ice or spawn shelves!)
       for (let k = 0; k < 22; k++) {
         const hx = hash(k, b + salt, 911);
         const hy = hash(k, b + salt, 912);
@@ -618,6 +715,7 @@ export function define({ P }) {
         const x = 10 + hx * 250;
         const y = yBase + hy * 560;
         if (x > 104 && x < 166) continue;
+        if ((x >= 34 && x <= 96) || (x >= 174 && x <= 238)) continue;
         const jamWave = Math.sin(((y / 560) * Math.PI * 2) + (x < 135 ? 0.3 : 1.5));
         if (jamWave > 0.15) continue; // keep jammed belts crisp without pinhole cutouts
         seeds.push({
@@ -633,7 +731,7 @@ export function define({ P }) {
     return seeds;
   }
 
-  function frozenSeaPackIcePass(r, W, H, sea, worldYOfR, chunkId, periodY) {
+  function frozenSeaPackIcePass(r, W, H, sea, worldYOfR, chunkId, periodY, landmarks = []) {
     const N = W * H;
     const isCitadel = chunkId === 'citadel_loop' || chunkId === 'boss_arena_loop';
     const isGauntlet = chunkId === 'gauntlet_loop';
@@ -641,7 +739,7 @@ export function define({ P }) {
     const seeds = buildFloeSeeds(periodY, salt);
 
     // E-W Cross Features every ~1.5 screens (560 px = 1.56 screens):
-    // - Wide diagonal/E-W open black-water lead cutting completely across 0..270
+    // - Wide diagonal/E-W open black-water coves indenting from the central lead & outer edges (never severing spawn shelves!)
     // - Jammed pack-ice collision belt with upturned pressure ridge along the collision seam
     const ewLeads = chunkId === 'pack_sea_loop'
       ? [{ cy: 255, hw: 28, tilt: 0.13, amp: 8 }]
@@ -650,16 +748,16 @@ export function define({ P }) {
         : [];
 
     const ewRidges = chunkId === 'pack_sea_loop'
-      ? [{ cy: 495, beltHw: 42, ridgeHw: 9, tilt: -0.09, amp: 6 }]
+      ? [{ cy: 530, beltHw: 38, ridgeHw: 8, tilt: -0.09, amp: 5 }]
       : isGauntlet
-        ? [{ cy: 425, beltHw: 40, ridgeHw: 9, tilt: 0.09, amp: 5 }]
+        ? [{ cy: 425, beltHw: 40, ridgeHw: 8, tilt: 0.09, amp: 5 }]
         : [];
 
     // Asymmetric sculpted glacier icebergs with bright NW snow plateaus & deep sapphire SE vertical cliff faces
     const bergs = chunkId === 'pack_sea_loop'
       ? [
           { cx: 14, cy: 118, rx: 22, ry: 34, seed: 1 },
-          { cx: 256, cy: 382, rx: 24, ry: 38, seed: 2 },
+          { cx: 264, cy: 368, rx: 18, ry: 30, seed: 2 },
         ]
       : isGauntlet
         ? [
@@ -676,6 +774,7 @@ export function define({ P }) {
     };
 
     const floeMask = new Uint8Array(N);
+    const weldSeamMask = new Uint8Array(N);
     const ridgeMask = new Uint8Array(N);
     const bergMask = new Uint8Array(N);
 
@@ -763,7 +862,32 @@ export function define({ P }) {
           ? (15 - distLead) * 0.58
           : 0;
 
-        if (inCollisionBelt) {
+        // Continuous organic faceted pack-ice shelf across both S5 ground-enemy spawn corridors
+        // (west x in [59..76], east x in [194..211] with generous snowpack under hangars & landships,
+        // so NO ground spawn at any seg0 or elastic-transit wy ever sits on water-like dark black ice!).
+        const wyA = (wy / 560) * Math.PI * 2;
+        const wShelfL = 33 + 6.5 * Math.sin(wyA * 3 + 0.4) + 3.5 * Math.cos(wyA * 7 + 1.1);
+        const wShelfR = 96 + 7.5 * Math.sin(wyA * 3 + 2.1) + 4.0 * Math.cos(wyA * 7 + 0.3);
+        const eShelfL = 172 + 7.5 * Math.sin(wyA * 3 + 1.2) + 4.0 * Math.cos(wyA * 7 + 2.4);
+        const eShelfR = 236 + 6.5 * Math.sin(wyA * 3 + 3.0) + 3.5 * Math.cos(wyA * 7 + 0.7);
+        let inSpawnShelf = !isCitadel && ((lx >= wShelfL && lx <= wShelfR) || (lx >= eShelfL && lx <= eShelfR));
+        // Broad chamfered polygonal pack-ice foundation specifically framing the opening tick-46 hangar (x=208, wy=406)
+        // and every seg0/seg4 heavy east/west structure footprint (560-px periodic, so tile count stays compact!).
+        if (!isCitadel) {
+          const hdx = Math.abs(lx - 208);
+          const hdy = Math.abs(wrapDy(wy, 406));
+          if (hdx <= 40 && hdy <= 36 && hdx * 0.72 + hdy * 0.78 <= 48) inSpawnShelf = true;
+        }
+        // Keep E-W open-water coves off the ground-enemy spawn shelves so elastic-transit spawns never land in dark water
+        if (inSpawnShelf) inEwLead = false;
+
+        if (inSpawnShelf) {
+          floeMask[p] = 1;
+          // Preserve subtle frozen-over pressure-weld fracture seams between jammed Voronoi plates
+          // (rendered in pale frost/blue-ice, never open dark water!) so the shelf reads as jammed pack ice.
+          if (seam < 1.35 && Math.abs(lx - 208) + Math.abs(wrapDy(wy, 406)) > 32) weldSeamMask[p] = 1;
+          if (inEwRidge && distLead > 3) ridgeMask[p] = 1;
+        } else if (inCollisionBelt) {
           if (seam > 1.5 + leadChamfer * 0.5 || (inEwRidge && distLead > 3)) floeMask[p] = 1;
           if (inEwRidge && distLead > 3) ridgeMask[p] = 1;
         } else if (bridgePad) {
@@ -780,6 +904,36 @@ export function define({ P }) {
             const isEwSeam = second && Math.abs(best.y - second.y) > Math.abs(best.x - second.x) * 0.65;
             if (best.kind === 2 && second && second.kind === 2 && isEwSeam && seam < gap + 5.2 && distLead > 6) {
               ridgeMask[p] = 1;
+            }
+          }
+        }
+      }
+    }
+
+    // Ground every non-citadel decorative landmark on a solid chamfered pack-ice floe (never floating in dark water!)
+    if (!isCitadel && landmarks.length > 0) {
+      const chunkH = chunkId === 'pack_sea_loop' ? 1680 : 560;
+      for (const lm of landmarks) {
+        const cx = lm.x + lm.w * 0.5;
+        const cy = lm.y - lm.h * 0.5;
+        const rx = lm.w * 0.5 + 8;
+        const ry = lm.h * 0.5 + 8;
+        for (let R = 0; R < H; R++) {
+          const wyC = ((worldYOfR(R) % chunkH) + chunkH) % chunkH;
+          let dy = wyC - cy;
+          if (dy > chunkH * 0.5) dy -= chunkH;
+          if (dy < -chunkH * 0.5) dy += chunkH;
+          if (Math.abs(dy) > ry) continue;
+          const [wL, wR] = leadBoundsX(wyC);
+          for (let px = 0; px < W; px++) {
+            const lx = px + ORIGIN_X;
+            if (lx >= wL - 4 && lx <= wR + 4) continue;
+            const dx = Math.abs(lx - cx);
+            if (dx > rx) continue;
+            const u = dx / rx, v = Math.abs(dy) / ry;
+            if (Math.max(u, v, (u + v) * 0.72) <= 0.98) {
+              const p = R * W + px;
+              if (!sea.isSeaCode(r[p])) floeMask[p] = 1;
             }
           }
         }
@@ -865,6 +1019,7 @@ export function define({ P }) {
           else if (outW || outN) r[p] = SN[6]; // solid continuous 2 px frost rim!
           else if (outW2 || outN2) r[p] = SN[5];
           else if (inCastShadow) r[p] = inCastShadow <= 4 ? SN[0] : SN[1];
+          else if (weldSeamMask[p]) r[p] = SN[2];
           else r[p] = sampleCalmSnow(px, wy);
           continue;
         }

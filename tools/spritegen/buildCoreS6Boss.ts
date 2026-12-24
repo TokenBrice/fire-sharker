@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng, writePng } from '../gfx/png.mjs';
-import { render, silhouette, type Frame } from './render.ts';
+import { OUTLINE_HEX, render, silhouette, type Frame } from './render.ts';
 import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import {
   BOOM_PIECE_SPEC, CROWN_PIECE_SPEC, PIECE_CENTRE, PIECE_FRAMES, WRECK_SPEC, paintDamage, renderCentre, renderPiece,
@@ -96,6 +96,37 @@ function foldColours(f: Frame): void {
   }
 }
 
+/** Exact pixel union of hull + docked outer wings at ±PIVOT, anchored at the hull origin (zero shadow overlap). */
+function buildDockedShadow(hullItem: BuildItem, wingLItem: BuildItem, wingRItem: BuildItem): Frame {
+  const w = FULL_SPEC.w, h = FULL_SPEC.h, ax = FULL_SPEC.ax, ay = FULL_SPEC.ay;
+  const rgba = new Uint8Array(w * h * 4);
+  const mat = new Int16Array(w * h).fill(-1);
+  const tone = new Int8Array(w * h);
+  const n = parseInt(OUTLINE_HEX.slice(1), 16);
+  const rgb: readonly [number, number, number] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const parts: readonly (readonly [BuildItem, number, number])[] = [
+    [hullItem, 0, 0],
+    [wingLItem, -PIVOT[0], PIVOT[1]],
+    [wingRItem, PIVOT[0], PIVOT[1]],
+  ];
+  for (const [it, ox, oy] of parts) {
+    const f = it.frame;
+    for (let y = 0; y < f.h; y++) {
+      for (let x = 0; x < f.w; x++) {
+        if (!f.rgba[(y * f.w + x) * 4 + 3]) continue;
+        const sx = ax + ox + x - it.anchorX;
+        const sy = ay + oy + y - it.anchorY;
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+        const i = sy * w + sx;
+        mat[i] = 0;
+        tone[i] = 0;
+        rgba.set([rgb[0], rgb[1], rgb[2], 255], i * 4);
+      }
+    }
+  }
+  return { w, h, rgba, mat, tone };
+}
+
 export function buildItems(): { items: BuildItem[]; dirSets: { base: string; count: 9 | 16; replaces: string }[] } {
   const items: BuildItem[] = [];
   const push = (id: string, frame: Frame, ax: number, ay: number, tags: string[], o: Partial<BuildItem> = {}) =>
@@ -148,6 +179,15 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
 
   // Machine palette budget (<= 32 colours across structure + damage): fold rare shading steps into neighbours.
   for (const it of items) { foldColours(it.frame); if (!it.tags.includes('scar')) { dropSpecks(it.frame); cleanOrphans(it.frame); } }
+
+  // Unified docked shadow silhouettes (exact pixel union of hull + both docked outer wings per sweep frame):
+  // covers full ±127 px wingspan in a single shadow sprite with zero translucent double-darkening over the nacelles.
+  const byName = new Map(items.map((it) => [it.id, it]));
+  const hullItem = byName.get(`${P}_hull`)!;
+  for (let k = 0; k < SWEEP_FRAMES; k++) {
+    const shFrame = buildDockedShadow(hullItem, byName.get(`${P}_wing_l_${k}`)!, byName.get(`${P}_wing_r_${k}`)!);
+    push(`${P}_shadow_${k}`, shFrame, FULL_SPEC.ax, FULL_SPEC.ay, ['shadow'], { silhouette: true });
+  }
 
   for (const [id, f, ax, ay] of fxFrames(P)) {
     const m = /_flame_cruise_(\d)$/.exec(id);
@@ -275,8 +315,7 @@ function sceneOf(state: State, k: number, byId: Map<string, BuildItem>): Img {
   const jet = state !== 'cruise';
   const sweep = jet ? SWEEP_FRAMES - 1 : 0;
   const tier = state === 'overdrive' ? 2 : state === 'near' ? 3 : 0;
-  sh(`${P}_hull`, sdx, sdy, 0.55);
-  for (const side of ['l', 'r']) sh(`${P}_wing_${side}_${sweep}`, (side === 'l' ? -1 : 1) * PIVOT[0] + sdx, PIVOT[1] + sdy, 0.55);
+  sh(`${P}_shadow_${sweep}`, sdx, sdy, 0.55);
   // flames under everything (booms; pods in jet mode)
   for (const [x, y] of MACHINE.booms) {
     if (jet) { put(`${P}_flame_jet_${k & 3}`, x, y, 0.95); add(`${P}_glow_amber`, x, y - 4, 0.5); }

@@ -114,8 +114,15 @@ describe('v0.8 a1 — #1 Elite / mini-boss banner names, deduplication & vertica
 
     const headBottom = head.y + head.h / 2;
     const subTop = sub.y - sub.h / 2;
-    const tapeTop = Math.min(...rects.map((r) => r.y));
-    const tapeBottom = Math.max(...rects.map((r) => r.y + r.h));
+    // Separate the compact dark snow-contrast backing plate (taller than the 3x2 px hazard tape) from the tape rects.
+    const backing = rects.filter((r) => r.h >= 24);
+    const tapeRects = rects.filter((r) => r.h < 24);
+    expect(backing.length).toBe(1);
+    expect(backing[0]!.y).toBeLessThanOrEqual(head.y - head.h / 2);
+    expect(backing[0]!.y + backing[0]!.h).toBeGreaterThanOrEqual(sub.y + sub.h / 2);
+
+    const tapeTop = Math.min(...tapeRects.map((r) => r.y));
+    const tapeBottom = Math.max(...tapeRects.map((r) => r.y + r.h));
 
     expect(tapeTop).toBeGreaterThanOrEqual(headBottom);
     expect(subTop).toBeGreaterThan(tapeBottom);
@@ -123,7 +130,7 @@ describe('v0.8 a1 — #1 Elite / mini-boss banner names, deduplication & vertica
 });
 
 describe('v0.8 a1 — #7 Warm-ivory hit-flash tint (reducedFlash aware)', () => {
-  it('caps hit-flash to ~55% warm-ivory tint outside the bullet band and keeps reducedFlash gentler', () => {
+  it('caps hit-flash to ~36% warm-ivory tint outside the bullet band and keeps reducedFlash gentler', () => {
     expect(
       isInForbiddenBulletBand(
         (V8_HIT_FLASH_TINT >>> 16) & 255,
@@ -131,6 +138,10 @@ describe('v0.8 a1 — #7 Warm-ivory hit-flash tint (reducedFlash aware)', () => 
         V8_HIT_FLASH_TINT & 255,
       ),
     ).toBe(false);
+    expect(V8_HIT_FLASH_PEAK_ALPHA).toBeGreaterThanOrEqual(0.30);
+    expect(V8_HIT_FLASH_PEAK_ALPHA).toBeLessThanOrEqual(0.42);
+    expect(V8_HIT_FLASH_REDUCED_PEAK_ALPHA).toBeGreaterThanOrEqual(0.16);
+    expect(V8_HIT_FLASH_REDUCED_PEAK_ALPHA).toBeLessThan(V8_HIT_FLASH_PEAK_ALPHA);
     const normalPeak = resolveHitFlashStyle(0.9, true, false);
     const reducedPeak = resolveHitFlashStyle(0.4, true, true);
     expect(normalPeak.tint).toBe(V8_HIT_FLASH_TINT);

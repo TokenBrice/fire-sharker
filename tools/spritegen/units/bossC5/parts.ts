@@ -3,9 +3,9 @@
 // launchers (9 direction frames each, d04 = south), burnt-out pod wrecks and the small render-only secondary mounts.
 // Every part mesh is built around its own socket: screen (0,0) = sprite anchor = the sim part position.
 
-import { box, ngon, prism, rotZ, type Mesh, type P2 } from '../../mesh.ts';
+import { box, ngon, prism, rect, rotZ, type Mesh, type P2 } from '../../mesh.ts';
 import type { RenderSpec } from '../../render.ts';
-import { AM, BN_DK, O, OR, OR_LT, RB, RB_DK, RB_LT, ST, ST_DK, ST_LT, disc, sbox, slab } from './lib.ts';
+import { AM, BN, BN_DK, O, OR, OR_LT, RB, RB_DK, RB_LT, ST, ST_DK, ST_LT, disc, sbox, slab } from './lib.ts';
 
 /** Turret house roof height; the hatch (weak point) sits on the roof centred on the sprite anchor. */
 export const CORE_ROOF_Z = 8;
@@ -60,34 +60,52 @@ export function shutterMesh(side: -1 | 1): Mesh {
 export const SHUTTER_SPEC: RenderSpec = { w: 12, h: 20, ax: 6, ay: 10, coverage: 6, edgeStep: 0.8, oblique: 0, contrast: 'punchy' };
 
 /**
- * Shield pod: a bone-white armoured shell riding a dark sled in the slide channel, carrying a squat 5-tube fan
- * launcher that traverses toward the player (`rot`, d04 = south = 0). `side` -1 = port pod, 1 = starboard.
+ * Shield pod: a bright riveted bone-white armoured shell framed by a crisp dark-steel outer rim riding a dark sled in
+ * the slide channel, carrying a high-contrast signal-orange target collar and a sunlit steel 5-tube fan launcher that
+ * traverses toward the player (`rot`, d04 = south = 0). `side` -1 = port pod, 1 = starboard.
  */
 export function podMesh(side: -1 | 1, rot: number, recoil = 0): Mesh {
   const m: Mesh = [];
   const s = side;
   // sled shoes in the channel rails (dark, below the shell)
-  m.push(...sbox(-12, -12, 12, -8, -2, 1, RB_LT));
-  m.push(...sbox(-12, 9, 12, 13, -2, 1, RB_LT));
-  // armour shell: stepped warm-tan shield (1 step darker than bright cream) + dark recessed launcher apron
-  const shell = ngon(0, 0, 14, 17.5, 20, Math.PI / 20).map(([x, y]) => [x + (x * s > 0 ? 1.5 * s : 0), y] as P2);
-  m.push(...slab(shell, 0, 6.5, BN_DK, { ts: [0.9, 0.93], side: ST_DK }));
-  const stripe: P2[] = [[s * 9, -13], [s * 13.5, -6], [s * 14, 6], [s * 9, 13], [s * 10.5, 6], [s * 10.5, -6]];
-  m.push(...slab(s > 0 ? stripe : [...stripe].reverse(), 6.5, 6.9, OR));
-  // dark recessed barbette collar + launcher ring well, then the rotating launcher
-  m.push(...disc(0, 0, 9.6, 6.5, 7.0, ST_DK, {}, 18));
-  m.push(...disc(0, 0, 8.2, 7.0, 7.2, RB_DK, {}, 16));
+  m.push(...sbox(-12, -12, 12, -8, -2, 1, RB_DK));
+  m.push(...sbox(-12, 9, 12, 13, -2, 1, RB_DK));
+  // crisp dark-steel outer rim flange framing the bright bone carapace so the pod pops over the slide channel
+  const outerRim = ngon(0, 0, 15.0, 18.4, 20, Math.PI / 20).map(([x, y]) => [x + (x * s > 0 ? 1.5 * s : 0), y] as P2);
+  m.push(...slab(outerRim, 0, 3.4, ST_DK, { ts: [0.94, 0.95], side: RB_DK }));
+  // bright riveted bone-armour carapace shell sitting inside the dark outer rim
+  const shell = ngon(0, 0, 13.4, 16.6, 20, Math.PI / 20).map(([x, y]) => [x + (x * s > 0 ? 1.3 * s : 0), y] as P2);
+  m.push(...slab(shell, 3.4, 7.0, BN, { ts: [0.89, 0.92], side: ST_DK }));
+  // armoured tie-down rivet bosses fore/aft on the bone carapace (2px connected blocks for crisp pixel-art riveting)
+  for (const ry of [-13.2, 12.6]) {
+    for (const rx of [-5.2, 5.2]) {
+      m.push(...sbox(rx - 1.1, ry - 1.0, rx + 1.1, ry + 1.0, 7.0, 7.7, ST_DK, { side: RB_DK }));
+    }
+  }
+  // bold outboard signal-orange recognition stripe marking L/R handedness
+  const stripe: P2[] = [[s * 9.6, -12.4], [s * 13.4, -5.8], [s * 13.8, 5.8], [s * 9.6, 12.4], [s * 11.1, 5.8], [s * 11.1, -5.8]];
+  m.push(...slab(s > 0 ? stripe : [...stripe].reverse(), 7.0, 7.5, OR_LT));
+  // high-contrast signal-orange target collar framed by dark steel outer bezel & deep recessed launcher well
+  m.push(...disc(0, 0, 11.4, 7.0, 7.3, ST_DK, {}, 20));
+  m.push(...disc(0, 0, 10.4, 7.3, 8.0, OR_LT, {}, 20));
+  m.push(...disc(0, 0, 8.3, 8.0, 8.2, RB_DK, {}, 18));
   const L: Mesh = [];
   const r = Math.max(0, recoil);
-  L.push(...prism([[-6.5, -6], [6.5, -6], [7.5, -1], [6, 5], [-6, 5], [-7.5, -1]], 6.8, 10.4, { ...ST_DK, topScale: [0.86, 0.8], sideMat: RB_LT }));
-  // tube block: five tubes fanning forward (the 5-way fan), dark muzzles proud of its front face
-  L.push(...box(-8, 2 - r, 8, 9 - r, 7, 10.2, { ...ST, topScale: [0.92, 0.86] }));
-  for (let i = -2; i <= 2; i++) L.push(...box(i * 3.1 - 1.1, 8 - r, i * 3.1 + 1.1, 11.5 - r, 7.4, 9.6, RB_DK));
-  L.push(...box(-2.5, -5, 2.5, -1.5, 10.4, 11.4, OR_LT)); // orange sight hood
+  // sunlit steel launcher turret house with crisp dark sides & bright NW top bevel
+  L.push(...prism([[-6.6, -6.2], [6.6, -6.2], [7.6, -1.0], [6.2, 5.0], [-6.2, 5.0], [-7.6, -1.0]], 7.8, 11.4, { ...ST, topScale: [0.84, 0.78], sideMat: ST_DK }));
+  // bright sunlit steel 5-tube launcher shroud block
+  L.push(...prism(rect(-8.2, 1.4 - r, 8.2, 8.8 - r), 8.0, 11.3, { ...ST_LT, topScale: [0.9, 0.84], sideMat: ST_DK }));
+  // five distinct launcher barrels: sunlit steel upper barrel sleeves + recessed dark bores proud of the front face
+  for (let i = -2; i <= 2; i++) {
+    const bx = i * 3.15;
+    L.push(...prism(rect(bx - 1.15, 8.2 - r, bx + 1.15, 11.0 - r), 8.6, 10.8, { ...ST_LT, topScale: [0.85, 0.85], sideMat: ST_DK }));
+    L.push(...box(bx - 0.95, 10.4 - r, bx + 0.95, 12.2 - r, 8.0, 10.0, RB_DK));
+  }
+  L.push(...box(-2.8, -5.2, 2.8, -1.5, 11.4, 12.6, OR_LT)); // high-contrast orange target sight hood
   m.push(...rotZ(L, rot));
   return m;
 }
-export const POD_SPEC: RenderSpec = { w: 42, h: 46, ax: 21, ay: 24, coverage: 6, edgeStep: 0.8, oblique: O, contrast: 'punchy', shadowReach: 60, maxColours: 16 };
+export const POD_SPEC: RenderSpec = { w: 42, h: 46, ax: 21, ay: 24, coverage: 6, edgeStep: 0.8, oblique: O, contrast: 'punchy', shadowReach: 60, noCrease: ['livery_orange'], maxColours: 16 };
 
 /** Burnt-out pod: shell torn open, glowing interior, launcher blown off, sled stuck in the rails. */
 export function podWreckMesh(v: 0 | 1): Mesh {

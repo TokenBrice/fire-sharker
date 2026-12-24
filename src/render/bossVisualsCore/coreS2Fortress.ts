@@ -69,7 +69,7 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
   { tierSprites: [sid(`${P}dmg_1`), sid(`${P}dmg_2`), sid(`${P}dmg_3`)], offsetX: 0, offsetY: 0 },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
-  { spriteId: 'boss_s2_hull', offsetX: 0, offsetY: 0, alphaScale: 1.45, shadowDx: V8_CS2_HULL_SHADOW[0], shadowDy: V8_CS2_HULL_SHADOW[1] },
+  { spriteId: 'boss_s2_hull', offsetX: 0, offsetY: 0, alphaScale: 0.68, shadowDx: V8_CS2_HULL_SHADOW[0], shadowDy: V8_CS2_HULL_SHADOW[1] },
 ];
 const V8_BLASTS = makeChainBlastPoints(90, 100);
 
@@ -197,7 +197,7 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   // ── Rotated water shadow when turning toward broadside (keeps NW light shadow vector while rotating hull silhouette)
   if (!dead && isTurned) {
     pushSprite(out, 'hull', V8_CS2_HULL_SHADOW[0], V8_CS2_HULL_SHADOW[1], 'shadow', {
-      alpha: 0.92,
+      alpha: 0.58,
       rotation: rotRad,
     });
   }
@@ -231,7 +231,7 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
       b1x + Math.round(V8_CS2_HULL_SHADOW[0] * 0.65),
       b1y + Math.round(V8_CS2_HULL_SHADOW[1] * 0.65),
       'shadow',
-      { alpha: 0.85, rotation: b1Rot },
+      { alpha: 0.55, rotation: b1Rot },
     );
     // Oil slick & foaming turquoise wake under the detached stern assembly
     pushSprite(out, 'oil_1', b1x, b1y + 10, 'under', {

@@ -77,6 +77,7 @@ export interface V8WingCabinetProps {
   readonly side: 'left' | 'right';
   readonly coop: boolean;
   readonly bossActive: boolean;
+  readonly eliteAlert?: boolean;
   readonly weaponId?: WeaponId;
   readonly capacitorPct?: number;
   readonly capacitorLockout?: boolean;
@@ -91,6 +92,7 @@ export function V8WingCabinet({
   side,
   coop,
   bossActive,
+  eliteAlert = false,
   weaponId = 'wpn_flamer',
   capacitorPct = 0,
   capacitorLockout = false,
@@ -143,11 +145,11 @@ export function V8WingCabinet({
                 </div>
               </div>
             ) : (
-              <div className="fs-v8-radar-panel">
+              <div className={cx('fs-v8-radar-panel', eliteAlert && !bossActive && 'is-caution')}>
                 <div className="fs-v8-radar-head">
                   <span className="fs-v8-radar-title">TACTICAL SCOPE</span>
-                  <span className={cx('fs-v8-radar-led', bossActive && 'is-alert')}>
-                    {bossActive ? 'CONTACT' : 'SCAN'}
+                  <span className={cx('fs-v8-radar-led', (bossActive || eliteAlert) && 'is-alert', eliteAlert && !bossActive && 'is-caution')}>
+                    {bossActive || eliteAlert ? 'CONTACT' : 'SCAN'}
                   </span>
                 </div>
                 <div className="fs-v8-radar-body">
@@ -155,13 +157,15 @@ export function V8WingCabinet({
                     <span className="fs-v8-radar-sweep" />
                     <span className="fs-v8-radar-blip is-b1" />
                     <span className="fs-v8-radar-blip is-b2" />
-                    {bossActive && <span className="fs-v8-radar-blip is-boss-blip" />}
+                    {(bossActive || eliteAlert) && (
+                      <span className={cx('fs-v8-radar-blip is-boss-blip', eliteAlert && !bossActive && 'is-caution')} />
+                    )}
                   </div>
                   <div className="fs-v8-radar-meta">
                     <span>UNIT FS-08</span>
                     <span>GRID 270×360</span>
-                    <span className={cx('fs-v8-radar-status', bossActive && 'is-alert')}>
-                      {bossActive ? 'ALERT // BOSS' : 'AIRSPACE CLR'}
+                    <span className={cx('fs-v8-radar-status', (bossActive || eliteAlert) && 'is-alert', eliteAlert && !bossActive && 'is-caution')}>
+                      {bossActive ? 'ALERT // BOSS' : eliteAlert ? 'CAUTION // ELITE' : 'AIRSPACE CLR'}
                     </span>
                   </div>
                 </div>

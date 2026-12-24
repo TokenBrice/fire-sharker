@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/artgen/stages/classic_s3_landmarks.mjs + classic_s3_f3.mjs + classic_s3_p3.mjs (varied sea islets + fort rubble)",
  "image": "landmarks.png",
- "note": "Decorative Classic Stage 3 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150) toward the lower-right; sea pieces carry a baked foam ring. Not wired yet: map anchors v8_landmark_s3_<type> are expected to resolve to v8p_lm_s3_<type>.",
+ "note": "Decorative Classic Stage 3 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150) toward the lower-right; sea pieces carry a grounded dark/submerged-teal waterline rim with sparse organic windward surf flecks. Not wired yet: map anchors v8_landmark_s3_<type> are expected to resolve to v8p_lm_s3_<type>.",
  "sprites": [
   {
    "id": "v8p_lm_s3_stilt_huts",
@@ -122,7 +122,7 @@
     "lighthouse_rock"
    ],
    "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
-   "colors": 15
+   "colors": 16
   },
   {
    "id": "v8p_lm_s3_rock_stacks",
@@ -242,7 +242,7 @@
     "watchtower_cay"
    ],
    "rawSource": "coded:tools/artgen/stages/classic_s3_p3.mjs",
-   "colors": 13
+   "colors": 14
   },
   {
    "id": "v8p_lm_s3_coral_arch_islet",

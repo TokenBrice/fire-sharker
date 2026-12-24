@@ -48,7 +48,7 @@ The test pins all of these against the sim and the generator.
 
 These are drawn by `v8C9Overlay` in `src/render/bossVisualsClassic/c9HovercraftTrio.ts`:
 - **Hover:**
-  - `v8b_c9_shadow_cmd` and `shadow_esc`: detached shadows with a dithered soft edge, bobbing ±1 px.
+  - `v8b_c9_shadow_cmd` and `shadow_esc`: clean solid dark-navy silhouettes (no checkerboard stipple) drawn with smooth runtime alpha (`0.38` live, `0.34` wreck), bobbing ±1 px.
   - `cushion_esc_0..3`
   - `ripple_cmd_0..3` and `ripple_esc_0..3`: skirt ripple.
   - `snow_0..5`: blown-snow plume puffs.

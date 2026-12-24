@@ -48,6 +48,8 @@ import {
   weaponPatternLabel,
 } from '@ui/format';
 import { CombatFrame, LEVEL_UP_FLASH_TICKS, levelUpReducer } from '@ui/hud/CombatFrame';
+import { V8WingCabinet } from '@ui/hud/V8WingCabinet';
+import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { promptGlyphs } from '@ui/kit';
 import { SETTING_ROWS, activateSetting, activeSettingRows, adjustSetting, stepFireOpacity, stepVolume } from '@ui/settings/SettingsPanel';
 import { ShipSchematic, SCHEMATIC_VIEWBOX, fxToSchematicUnits } from '@ui/viz/ShipSchematic';
@@ -2044,5 +2046,201 @@ describe('Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips &
     expect(chips(c)).toEqual(['GL', 'SL', 'GC', 'SR', 'CL']);
     expect(c.querySelectorAll('.fs-hardpoint.is-optional')).toHaveLength(3);
     expect(byId(c, 'boss-armor').textContent).toBe('ARMOR ACTIVE');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Wave 1 G1-UI — HUD, Boss Bar, Dossier & Debrief Surgical Fixes     */
+/* ------------------------------------------------------------------ */
+
+describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO slot, Debrief rows & dossier framing)', () => {
+  it('renders sealed/dormant boss core HP gauge with a filled sealed tone (never tone-off) while keeping is-dormant and CORE SEALED', () => {
+    const base = createHudFixture({ screen: 'combat' });
+    const c = mount(
+      createElement(CombatFrame, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          boss: {
+            ...base.boss,
+            active: true,
+            bossId: 'boss_s6_otakebi',
+            coreHpSub: 1000,
+            coreMaxHpSub: 1000,
+            cores: [{ id: 'boss_s6_otakebi_core', hpPct: 0, armorActive: false }],
+            parts: [
+              { id: 'boss_s6_otakebi_core', role: 'core', label: 'CORE', armorGroup: 0, state: 'dormant', hpPct: 0, activeFromPhase: 2 },
+              { id: 'boss_s6_otakebi_wing_fl', role: 'turret', label: 'FL', armorGroup: 0, state: 'alive', hpPct: 100 },
+            ],
+            aliveHardpoints: 1,
+            totalHardpoints: 1,
+            armorActive: false,
+          },
+        }),
+        actions: mockActions(),
+        canvasMountRef: { current: null },
+      }),
+    );
+
+    const gauge = byId(c, 'boss-core-hp');
+    expect(gauge.getAttribute('data-armor')).toBe('sealed');
+    expect(gauge.getAttribute('aria-valuenow')).toBe('100');
+    expect(gauge.classList.contains('is-dormant')).toBe(true);
+    expect(gauge.classList.contains('tone-off')).toBe(false);
+    expect(gauge.classList.contains('tone-amber')).toBe(true);
+    expect(byId(c, 'boss-armor').textContent).toBe('CORE SEALED');
+
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    expect(v8Css).toContain('.fs-v8ui .fs-boss-hp.is-dormant');
+  });
+
+  it('suppresses green AIRSPACE CLR on V8WingCabinet during elite/caution alerts and provides dark banner backing plates', () => {
+    // CombatFrame with Classic S9 miniboss_caution banner passes eliteAlert to V8WingCabinet.
+    const c = mount(
+      createElement(CombatFrame, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          campaignMode: 'classic',
+          sectorId: 'classic_s9',
+          banner: { kind: 'miniboss_caution', headline: 'CAUTION // ELITE UNIT', ticksRemaining: 90, totalTicks: 120 },
+        }),
+        actions: mockActions(),
+        canvasMountRef: { current: null },
+      }),
+    );
+    const leftWing = byId(c, 'v8-wing-cabinet-left');
+    expect(leftWing.textContent).not.toContain('AIRSPACE CLR');
+    expect(leftWing.querySelector('.fs-v8-radar-panel.is-caution')).not.toBeNull();
+    expect(leftWing.querySelector('.fs-v8-radar-led.is-alert.is-caution')?.textContent).toBe('CONTACT');
+    expect(leftWing.querySelector('.fs-v8-radar-status.is-alert.is-caution')?.textContent).toBe('CAUTION // ELITE');
+
+    // Live mini-boss presence keeps V8WingCabinet in CAUTION // ELITE after the 90-tick caution banner expires (`banner === null`).
+    act(() => {
+      root!.render(
+        createElement(CombatFrame, {
+          snapshot: createHudFixture({
+            screen: 'combat',
+            campaignMode: 'classic',
+            sectorId: 'classic_s9',
+            banner: null,
+            eliteActive: true,
+          }),
+          actions: mockActions(),
+          canvasMountRef: { current: null },
+        }),
+      );
+    });
+    expect(leftWing.textContent).not.toContain('AIRSPACE CLR');
+    expect(leftWing.querySelector('.fs-v8-radar-panel.is-caution')).not.toBeNull();
+    expect(leftWing.querySelector('.fs-v8-radar-status.is-alert.is-caution')?.textContent).toBe('CAUTION // ELITE');
+
+    // Once the mini-boss is destroyed (`eliteActive === false`, `banner === null`), radar returns to AIRSPACE CLR.
+    act(() => {
+      root!.render(
+        createElement(CombatFrame, {
+          snapshot: createHudFixture({
+            screen: 'combat',
+            campaignMode: 'classic',
+            sectorId: 'classic_s9',
+            banner: null,
+            eliteActive: false,
+          }),
+          actions: mockActions(),
+          canvasMountRef: { current: null },
+        }),
+      );
+    });
+    expect(leftWing.textContent).toContain('AIRSPACE CLR');
+    expect(leftWing.textContent).not.toContain('CAUTION // ELITE');
+
+    // Direct V8WingCabinet check: idle shows AIRSPACE CLR, eliteAlert switches to CAUTION // ELITE.
+    const idleMarkup = renderToStaticMarkup(createElement(V8WingCabinet, { side: 'left', coop: false, bossActive: false, eliteAlert: false }));
+    expect(idleMarkup).toContain('AIRSPACE CLR');
+    expect(idleMarkup).not.toContain('CAUTION // ELITE');
+    const alertMarkup = renderToStaticMarkup(createElement(V8WingCabinet, { side: 'left', coop: false, bossActive: false, eliteAlert: true }));
+    expect(alertMarkup).not.toContain('AIRSPACE CLR');
+    expect(alertMarkup).toContain('CAUTION // ELITE');
+    expect(alertMarkup).toContain('is-alert');
+
+    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    expect(arcadeCss).toMatch(/\.fs-boss-phase-banner\s*\{[^}]*background:\s*rgb\(/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-boss-phase-banner\s*\{[^}]*background:\s*rgb\(/);
+  });
+
+  it('keeps the AUTO stance slot mounted when autofire is off so toggling autofire causes zero vertical HUD jump', () => {
+    const base = createHudFixture({ screen: 'combat' });
+    const p1Off = { ...base.pilots[0], autofireEnabled: false, focusHeld: false };
+    const p1Auto = { ...base.pilots[0], autofireEnabled: true, focusHeld: false };
+    const p1Dodge = { ...base.pilots[0], autofireEnabled: false, focusHeld: true };
+    const actions = mockActions();
+
+    const c = mount(createElement(CombatFrame, { snapshot: { ...base, pilots: [p1Off, base.pilots[1]] }, actions, canvasMountRef: { current: null } }));
+    const stanceRow = byId(c, 'hud-stance-p1');
+    expect(stanceRow.classList.contains('fs-stance-row')).toBe(true);
+    expect(q(c, 'hud-focus-p1')).toBeNull();
+    expect(q(c, 'hud-auto-p1')).toBeNull();
+    const inactiveSlot = stanceRow.querySelector<HTMLElement>('.fs-auto-slot');
+    expect(inactiveSlot).not.toBeNull();
+    expect(inactiveSlot?.classList.contains('is-inactive')).toBe(true);
+    expect(inactiveSlot?.getAttribute('data-active')).toBe('false');
+
+    act(() => root!.render(createElement(CombatFrame, { snapshot: { ...base, pilots: [p1Auto, base.pilots[1]] }, actions, canvasMountRef: { current: null } })));
+    expect(byId(c, 'hud-stance-p1')).toBe(stanceRow);
+    const activeSlot = stanceRow.querySelector<HTMLElement>('.fs-auto-slot');
+    expect(activeSlot?.classList.contains('is-inactive')).toBe(false);
+    expect(activeSlot?.getAttribute('data-active')).toBe('true');
+    expect(byId(c, 'hud-auto-p1').textContent).toContain('AUTO');
+
+    act(() => root!.render(createElement(CombatFrame, { snapshot: { ...base, pilots: [p1Dodge, base.pilots[1]] }, actions, canvasMountRef: { current: null } })));
+    expect(byId(c, 'hud-focus-p1').textContent).toContain('DODGE');
+    expect(byId(c, 'hud-focus-p1').closest('.fs-stance-row')).toBe(stanceRow);
+  });
+
+  it('prevents Debrief BEST CAMPAIGN / BEST SECTOR ledger rows from wrapping and frames boss dossiers with object-fit contain', () => {
+    const c = mount(
+      createElement(DebriefOverlay, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          debrief: debriefFixture({
+            trueClear: true,
+            campaignTicks: 52_092,
+            bestCampaignTicks: 52_092,
+            bestSectorTicks: 3_600,
+          }),
+        }),
+        actions: mockActions(),
+      }),
+    );
+
+    const bestSector = byId(c, 'debrief-best-sector');
+    const bestCampaign = byId(c, 'debrief-best-campaign');
+    for (const row of [bestSector, bestCampaign]) {
+      expect(row.classList.contains('fs-ledger-row')).toBe(true);
+      expect(row.classList.contains('is-clock-row')).toBe(true);
+      expect(row.querySelector('.fs-ledger-label')).not.toBeNull();
+      expect(row.querySelector('.fs-ledger-value')).not.toBeNull();
+    }
+    expect(bestCampaign.textContent).toContain('BEST CAMPAIGN');
+    expect(bestCampaign.textContent).toContain('/ BEST 14:28.2');
+
+    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    const r2Css = readFileSync(resolve(__dirname, '../../src/ui/styles/r2Presentation.css'), 'utf8');
+    expect(arcadeCss).toMatch(/\.fs-ledger-row > span\s*\{[^}]*white-space:\s*nowrap/);
+    expect(arcadeCss).toMatch(/\.fs-ledger-row > span\s*\{[^}]*flex-shrink:\s*0/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row > span\s*\{[^}]*white-space:\s*nowrap/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row\.is-clock-row > b\s*\{/);
+    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-fit:\s*contain/);
+    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-position:\s*center/);
+    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*filter:\s*brightness\(/);
+    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*background:\s*#0c101b;/);
+    expect(r2Css).not.toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*radial-gradient/);
+    for (const darkBoss of ['boss_s7_magma_behemoth', 'boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign', 'boss_c10_mega_fortress'] as const) {
+      expect(r2Css).toContain(`[data-boss-id='${darkBoss}']`);
+      const markup = renderToStaticMarkup(
+        createElement(V8WingCabinet, { side: 'left', coop: false, bossActive: true, bossDossierId: darkBoss }),
+      );
+      expect(markup).toContain(`data-boss-id="${darkBoss}"`);
+    }
   });
 });

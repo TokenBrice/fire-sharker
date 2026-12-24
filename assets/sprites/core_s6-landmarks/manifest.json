@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/artgen/stages/core_s6_landmarks.mjs v2 (wave8 q4 PixelLab + clean.mjs + landmarkShadow.mjs)",
  "image": "landmarks.png",
- "imageSha256": "89d01a95c556b0fc7b74f7a74be36f5a454876b49dff9be39782d2103aca94a4",
+ "imageSha256": "7cd433ed2a273300bb773740e9343514f2b8444eb7bd9994e677140aab930d10",
  "note": "Decorative Core Sector 6 (Sky Citadel Otakebi) set-pieces, top-left anchored, unified hard shadow (#0b0d1a @ 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs6_<type>.",
  "sprites": [
   {
@@ -60,7 +60,7 @@
     "core_s6",
     "mooring_mast"
    ],
-   "colors": 9
+   "colors": 12
   },
   {
    "id": "v8p_lm_cs6_floating_ruin",

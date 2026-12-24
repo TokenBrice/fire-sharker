@@ -77,18 +77,39 @@ export function drawV8FloatBanner(view: ActiveBannerView, g: Graphics, pool: Flo
     g.rect(ruleX + S, ruleY + 3 * S, ruleW, S).fill({ color: OUTLINE, alpha: 0.8 * a });
   }
 
+  let kickerSprite: Sprite | null = null;
+  let kickerY = 0;
   if (view.kicker) {
     const k = pool.next(tex(view.kicker, view.kickerColor, 1));
+    kickerY = Math.round(headY - headH / 2 - 7 * S);
     k.anchor.set(0.5, 0.5);
-    k.position.set(midX + kSlide, Math.round(headY - headH / 2 - 7 * S));
+    k.position.set(midX + kSlide, kickerY);
     k.alpha = a;
+    kickerSprite = k;
   }
+  let subSprite: Sprite | null = null;
+  let subY = 0;
   if (view.subtitle) {
     const sub = pool.next(tex(view.subtitle, view.subtitleColor, 1));
+    subY = Math.round(ruleY + (isCautionTape ? 12 : 10) * S);
     sub.anchor.set(0.5, 0.5);
     // Keep clean breathing room below the caution chevron tape so the subtitle never overlaps it.
-    sub.position.set(midX + slide, Math.round(ruleY + (isCautionTape ? 12 : 10) * S));
+    sub.position.set(midX + slide, subY);
     sub.alpha = a;
+    subSprite = sub;
+  }
+
+  // Compact dark backing plate behind caution/elite banners so cream stencil text stays readable over bright snow (Classic S9).
+  if (isCautionTape) {
+    const contentW = Math.max(headW, subSprite ? subSprite.width : 0, kickerSprite ? kickerSprite.width : 0, 80 * S);
+    const padX = 8 * S;
+    const padY = 4 * S;
+    const plateW = Math.min(PLAYFIELD_W * S - 8 * S, contentW + padX * 2);
+    const plateTop = (kickerSprite ? kickerY - Math.round(kickerSprite.height / 2) : headY - Math.round(headH / 2)) - padY;
+    const plateBot = (subSprite ? subY + Math.round(subSprite.height / 2) : ruleY + 5 * S) + padY;
+    const plateX = Math.round(midX + slide - plateW / 2);
+    const plateH = Math.max(12 * S, plateBot - plateTop);
+    g.rect(plateX, plateTop, plateW, plateH).fill({ color: OUTLINE, alpha: 0.62 * a });
   }
 
   if (view.hasChevrons && view.kind === 'boss_warning') {

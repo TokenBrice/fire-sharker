@@ -17,18 +17,18 @@ import { decodePng } from '../../tools/gfx/png.mjs';
 const ROOT = resolve(__dirname, '../..');
 const sha = (p: string) => createHash('sha256').update(readFileSync(resolve(ROOT, p))).digest('hex');
 
-// q6: re-pinned classic_s5 palette, kit, tileset, map & landmarks
+// G4-B: re-pinned classic_s5 palette, kit, tileset, map & landmarks (crisp 1x warm shadows, warm Mediterranean palette, CVD-safe weathered helipad)
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s5.json': 'ca4057a7472f3322eee6911749c94b50b3d399ed5ff10c5590739ad129514c32',
-  'assets/tiles/classic_s5/kit.png': '3e246f5df4e15c9e8100ca5988c95a87b09fd4194b1f9713a1b43f7adc1bef32',
+  'assets/palettes/classic_s5.json': '75316ac9159bfaa21365517f75541241ebc0ab9464e9d3d2952e9ce85cfa29ee',
+  'assets/tiles/classic_s5/kit.png': 'dd68ae6a77d854210c9e25b618687172a4f92f38ef6c6b4152da529ca28d9fda',
   'assets/tiles/classic_s5/kit.json': 'fbd703af373f37eb2a94059918cc9cd343edaa4b04ba1e1942e621aca549f1e7',
-  'assets/tiles/classic_s5/tileset.png': 'c0984c0d87619059a99d1882a2d9ce9c4ea614f5a2ca0b0283b6e2e9447efdb5',
-  'assets/tiles/classic_s5/tileset.json': '26d8adb63434bff575cfa2892f2b847f99e95d8057017ee7187bb6da2e90484b',
-  'assets/maps/classic_s5.json': '0b86e4a5b4d0c0979c222e4a7b3d876fe925787911476d3dfea1dd3fc1051b4f',
-  'assets/sprites/classic_s5-landmarks/landmarks.png': 'e0bbd1536d2996750f1c1ebdf3dfa28833d00e6c291d22d85036957af56efe7f',
-  'assets/sprites/classic_s5-landmarks/manifest.json': '6c3318cc0592290654d63dd3e671d5075d82a33dd8860bf25cf8558d68ddaab0',
+  'assets/tiles/classic_s5/tileset.png': '27621315bbc0e77ebd2f3b7fa815c7bf3594f356d083448490bd880b89b789a7',
+  'assets/tiles/classic_s5/tileset.json': '03f795ad7f172c43a86fbe58ebe43ef2b312eb0f7ff9afb95c13a60ff1e3c46f',
+  'assets/maps/classic_s5.json': '8d8b0a66441511c569e209fe5243da36eee7a4836fc6b069ed6c0feebf06dfa1',
+  'assets/sprites/classic_s5-landmarks/landmarks.png': 'a543a62c3ecaafb9a07d0b6b326fd7e7e056596fb44220dd41c73bb2da884300',
+  'assets/sprites/classic_s5-landmarks/manifest.json': '58678e899e9e0869baf3e9e913c6b34521cad8f8f10a48b6295d2dc1ca9fb35d',
 };
-// end q6
+// end G4-B
 
 interface Pal {
   shared: { black: string };

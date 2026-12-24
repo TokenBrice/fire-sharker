@@ -826,6 +826,9 @@ html.fs-v8ui body,
   font: 400 var(--f-sm)/1.1 var(--font-compact);
 }
 .fs-v8ui .fs-weapon.is-focused { box-shadow: inset 0 0 0 var(--px) var(--v8-brass-4); }
+.fs-v8ui .fs-stance-row { min-height: calc(11 * var(--px)); align-items: center; }
+.fs-v8ui .fs-auto-slot { display: inline-flex; align-items: center; }
+.fs-v8ui .fs-auto-slot.is-inactive { visibility: hidden; pointer-events: none; }
 .fs-v8ui .fs-focus-pill { background: color-mix(in srgb, var(--v8-brass-4) 24%, var(--v8-screen)); box-shadow: none; }
 .fs-v8ui .fs-levelup {
   font: 400 var(--f-sm)/1.1 var(--font-compact);
@@ -858,6 +861,7 @@ html.fs-v8ui body,
 .fs-v8ui .is-coop .fs-readout.is-big::before { top: 0; }
 .fs-v8ui .is-coop .fs-readout.is-big .fs-readout-value { padding: var(--px); font-size: calc(14 * var(--px)); }
 .fs-v8ui .is-coop .fs-pilot .fs-badge { padding: 0 var(--px); }
+.fs-v8ui .is-coop .fs-stance-row { min-height: calc(10 * var(--px)); }
 .fs-v8ui .is-coop .fs-hud-overhauls::before,
 .fs-v8ui .is-coop .fs-hud-modules::before { display: none; }
 .fs-v8ui .is-coop .fs-pilot-val .fs-pips { gap: var(--px); }
@@ -918,6 +922,24 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-boss-hp.tone-crimson { --tone: var(--v8-red-3); }
 .fs-v8ui .fs-boss-hp.tone-amber { --tone: #f2c42c; }
+.fs-v8ui .fs-boss-hp.is-dormant {
+  --tone: var(--v8-brass-3);
+  box-shadow: 0 0 0 var(--px) var(--v8-brass-2);
+}
+.fs-v8ui .fs-boss-hp.is-dormant .fs-gauge-fill {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgb(255 240 160 / 0.28) 0 calc(2 * var(--px)),
+      transparent calc(2 * var(--px)) calc(4 * var(--px))
+    ),
+    linear-gradient(
+      180deg,
+      var(--v8-brass-4) 0 var(--px),
+      var(--v8-brass-3) var(--px) calc(100% - var(--px)),
+      var(--v8-brass-2) calc(100% - var(--px)) 100%
+    );
+}
 .fs-v8ui .fs-boss-hp::after {
   background: repeating-linear-gradient(
     90deg,
@@ -982,8 +1004,7 @@ html.fs-v8ui body,
   box-shadow: none;
   animation: none;
 }
-.fs-v8ui .fs-boss-warning,
-.fs-v8ui .fs-boss-phase-banner {
+.fs-v8ui .fs-boss-warning {
   position: static;
   display: flex;
   justify-content: flex-end;
@@ -993,6 +1014,24 @@ html.fs-v8ui body,
   border: 0;
   box-shadow: none;
   animation: none;
+}
+.fs-v8ui .fs-boss-phase-banner {
+  position: static;
+  display: inline-flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: calc(3 * var(--px));
+  padding: var(--px) calc(3 * var(--px));
+  background: rgb(11 13 26 / 0.86);
+  border: var(--px) solid rgb(242 196 44 / 0.65);
+  box-shadow: var(--px) var(--px) 0 rgb(11 13 26 / 0.82);
+  animation: none;
+}
+.fs-v8ui .fs-boss-phase-banner:not(:has(.fs-audio-caption)) {
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
 }
 /* While boss bar is mounted, tuck [KLAXON] caption cleanly below both telemetry rows so the boss bar never shifts down */
 .fs-v8ui .fs-boss-strip:not(.is-banner) .fs-boss-warning,
@@ -1281,9 +1320,11 @@ html.fs-v8ui body,
   border: var(--px) solid var(--v8-outline);
   box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
 }
-.fs-v8ui .fs-ledger-row { font: 400 var(--f-sm)/1.2 var(--font-compact); }
-.fs-v8ui .fs-ledger-row > span { color: var(--ink-1); }
-.fs-v8ui .fs-ledger-row > b { font: 400 var(--f-md)/1 var(--font-pixel); color: var(--v8-cream-hi); }
+.fs-v8ui .fs-ledger-row { font: 400 var(--f-sm)/1.2 var(--font-compact); gap: calc(3 * var(--px)); }
+.fs-v8ui .fs-ledger-row > span { gap: calc(2 * var(--px)); flex-shrink: 0; white-space: nowrap; color: var(--ink-1); }
+.fs-v8ui .fs-ledger-row > b { font: 400 var(--f-md)/1 var(--font-pixel); color: var(--v8-cream-hi); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fs-v8ui .fs-ledger-row.is-clock-row > b { font: 400 var(--f-sm)/1.1 var(--font-compact); }
+.fs-v8ui .fs-ledger-row.is-clock-row > b > small { font: inherit; white-space: nowrap; }
 .fs-v8ui .fs-debrief-highscores { font: 400 var(--f-sm)/1.3 var(--font-compact); color: var(--ink-1); }
 .fs-v8ui .fs-debrief-highscores li small { font-size: var(--f-sm); }
 .fs-v8ui .fs-debrief-highscores li em { color: var(--v8-brass-4); }
@@ -2569,6 +2610,11 @@ html.fs-v8ui body,
   background: #521018;
   box-shadow: inset var(--px) var(--px) 0 var(--v8-red-3);
 }
+.fs-v8ui .fs-v8-radar-led.is-alert.is-caution {
+  color: #fff0a0;
+  background: #3a290c;
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-brass-3);
+}
 .fs-v8ui .fs-v8-radar-body {
   display: flex;
   align-items: center;
@@ -2594,6 +2640,9 @@ html.fs-v8ui body,
 .fs-v8ui .fs-v8-wing-cab.is-boss .fs-v8-radar-scope {
   border-color: var(--v8-red-3);
 }
+.fs-v8ui .fs-v8-radar-panel.is-caution .fs-v8-radar-scope {
+  border-color: #f2c42c;
+}
 .fs-v8ui .fs-v8-radar-sweep {
   position: absolute;
   inset: 0;
@@ -2615,6 +2664,15 @@ html.fs-v8ui body,
     transparent 360deg
   );
 }
+.fs-v8ui .fs-v8-radar-panel.is-caution .fs-v8-radar-sweep {
+  background: conic-gradient(
+    from 0deg,
+    rgb(242 196 44 / 0.50) 0deg,
+    rgb(242 196 44 / 0.16) 36deg,
+    transparent 64deg,
+    transparent 360deg
+  );
+}
 .fs-v8ui .fs-v8-radar-blip {
   position: absolute;
   width: calc(2 * var(--px));
@@ -2632,6 +2690,10 @@ html.fs-v8ui body,
   background: var(--v8-red-4);
   box-shadow: 0 0 0 var(--px) var(--v8-red-2);
 }
+.fs-v8ui .fs-v8-radar-blip.is-boss-blip.is-caution {
+  background: #f2c42c;
+  box-shadow: 0 0 0 var(--px) var(--v8-brass-2);
+}
 .fs-v8ui .fs-v8-radar-meta {
   display: flex;
   flex-direction: column;
@@ -2643,6 +2705,7 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-v8-radar-status { color: #a8f494; }
 .fs-v8ui .fs-v8-radar-status.is-alert { color: var(--v8-red-4); }
+.fs-v8ui .fs-v8-radar-status.is-alert.is-caution { color: #f2c42c; }
 
 @keyframes fs-v8-radar-spin {
   from { transform: rotate(0deg); }
@@ -2854,7 +2917,7 @@ html.fs-v8ui body,
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-debrief-body {
-  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
   grid-template-areas: 'stats side' 'build side';
   align-items: stretch;
   gap: calc(3 * var(--px)) calc(5 * var(--px));

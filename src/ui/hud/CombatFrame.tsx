@@ -554,20 +554,26 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
             )}
           </div>
         )}
-        {(focusHeld || p.autofireEnabled) && (
-          <div className="fs-weapon-sub fs-stance-row">
-            {focusHeld && (
-              <Badge tone="cyan" className="fs-focus-pill" testId={`hud-focus-${slot}`}>
-                <Icon name="target" size={10} /> DODGE
-              </Badge>
-            )}
-            {p.autofireEnabled && (
+        <div className={cx('fs-weapon-sub fs-stance-row', !(focusHeld || p.autofireEnabled) && 'is-idle')} data-testid={`hud-stance-${slot}`}>
+          {focusHeld && (
+            <Badge tone="cyan" className="fs-focus-pill" testId={`hud-focus-${slot}`}>
+              <Icon name="target" size={10} /> DODGE
+            </Badge>
+          )}
+          <span
+            className={cx('fs-auto-slot', !p.autofireEnabled && 'is-inactive')}
+            data-active={p.autofireEnabled ? 'true' : 'false'}
+            aria-hidden={!p.autofireEnabled || undefined}
+          >
+            {p.autofireEnabled ? (
               <Badge tone="emerald" testId={`hud-auto-${slot}`}>
                 AUTO
               </Badge>
+            ) : (
+              <Badge tone="off">AUTO</Badge>
             )}
-          </div>
-        )}
+          </span>
+        </div>
         {showActiveRow(p) && (
           <div className="fs-avionics" data-testid={`hud-active-${slot}`}>
             <span className="fs-readout-label">
@@ -743,7 +749,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
         ) : (
           <Gauge
             percent={dormant ? hpPct : (cores[0]?.hpPct ?? hpPct)}
-            tone={dormant ? 'off' : armored ? 'amber' : 'crimson'}
+            tone={dormant || armored ? 'amber' : 'crimson'}
             segments={30}
             label={`Boss core HP (${dormant ? 'sealed' : armored ? 'armored' : 'exposed'})`}
             className={cx('fs-boss-hp', dormant ? 'is-dormant' : armored ? 'is-armored' : 'is-exposed')}
@@ -975,6 +981,11 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const showWingAlert = !fieldShowsBanner && s.alertBanner !== null;
   const wingCaption = showWingAlert && settings.audioAlertBanners ? s.alertBanner : null;
   const bossDossier = resolveActiveBossDossier(s);
+  const eliteAlert =
+    Boolean(s.eliteActive) ||
+    s.banner?.kind === 'miniboss_caution' ||
+    s.banner?.kind === 'boss_warning' ||
+    s.boss.warningBannerTicks > 0;
 
   return (
     <div
@@ -1014,6 +1025,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             side="left"
             coop={coop}
             bossActive={s.boss.active}
+            eliteAlert={eliteAlert}
             weaponId={p1.weaponId}
             capacitorPct={p1.capacitorPercent}
             capacitorLockout={p1.capacitorLockoutTicks > 0}
