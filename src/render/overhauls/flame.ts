@@ -1,19 +1,20 @@
-// Overhauls v4 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul visuals (docs/plans/overhauls-v4.md §3). D-041 flame ramps only.
+// Overhauls v4 — `wpn_flame` (HG-9 Iron Bastion) Breach Flak Cannon Overhaul visuals
+// (docs/plans/bulwark-iron-bastion-revamp.md §4). Gunmetal Steel + Solar Brass / Tungsten White-Gold theme.
 //
-//   NAPALM    Scorched Earth patches: ember rim over the (terrain-gated) scorch decal, glued to the scroll.
-//             Slag Anchors: a charge arc at the flame tip while the local pilot holds still or holds Focus (the anchor
+//   BARRAGE   Recoil Drive: subtle brass recoil-drive thruster flare while pushing forward (`UP`);
+//             Shrapnel Craters: brass-rimmed impact craters glued to the scroll.
+//             Flak Beacons: a charge arc at the flak wall while the local pilot holds still or holds Focus (the beacon
 //             sprite is L5).
-//             Firewall: a flickering fire line along every link between consecutive anchors; a boss part the wall
-//             crosses (the boss condition) glows with a molten bite ring, a part with only slag on it a dimmer one.
-//   LANCE     Heat Build / White Heat: every heated jet carries a core that whitens step by step with its stamped heat
-//             (4 / 8 readable steps); a nose heat gauge (local pilots) fills with held Focus and stays up while the heat
-//             cools off unfocused (dimmer), full White Heat = hot ring;
-//             units a White Heat pilot set burning flicker white-hot. Fireball bursts are the sim's `plasma_burst`
-//             proc (the VFX layer's flame-tinted fireball pop). Everything here is translucent L4d vector work, so the
-//             opaque player-fire core coverage never moves.
-//   BACKDRAFT A thermal pulse expands to 96 px. Thermal Aegis Ring: a faint 56 px track of the cutter ring (owner- or midpoint-centred, wider while the
-//             partner link holds); it flares, and the boss part it reaches gets a bite ring, while the ring is on a
-//             boss part (the boss condition). Cut-round bursts are the sim's `cinder_burst` proc.
+//             Iron Curtain: a taut steel-brass concussion barrier along every link between consecutive beacons; a boss
+//             part the barrier crosses glows with a tungsten-brass lock ring, a part with only a beacon a dimmer one.
+//   BREACH    Overpressure / Bunker Buster: every pressure-charged shell carries a core that brightens step by step
+//             with its stamped pressure (4 / 8 readable steps); a nose pressure gauge (local pilots) fills with held
+//             Focus and stays up while cooling unfocused (dimmer), full Bunker Buster = tungsten ring;
+//             fractured units flicker tungsten-gold. Shrapnel bursts are the sim's `plasma_burst` proc. Everything here
+//             is translucent L4d vector work, so opaque player-fire core coverage never moves.
+//   BASTION   Flak Screen / Counter-Battery: a concussive flak pulse expands to 96 px. Aegis Flak Ring: a faint 56 px
+//             steel-brass track of the shield ring (owner- or midpoint-centred, wider while the partner link holds); it
+//             flares, and the boss part it reaches gets a lock ring, while the ring touches a boss part.
 //
 // Allocation-free per frame: hoisted style objects and a fixed 4-slot anchor scratch.
 import { getWeaponTier } from '@content/types';
@@ -27,7 +28,6 @@ import { drawResponse } from './response';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 const WEAPON_ID = 'wpn_flame' as const;
-const LANCE_1 = WEAPON_UPGRADES.wu_flame_lance_1.params;
 const LANCE_2 = WEAPON_UPGRADES.wu_flame_lance_2.params;
 const LANCE_3 = WEAPON_UPGRADES.wu_flame_lance_3.params;
 const NAPALM_2 = WEAPON_UPGRADES.wu_flame_napalm_2.params;
@@ -46,18 +46,19 @@ const BIT = {
   backdraft2: 1 << WEAPON_UPGRADES.wu_flame_backdraft_2.bit,
   backdraft3: 1 << WEAPON_UPGRADES.wu_flame_backdraft_3.bit,
 } as const;
-// Mirrors of the sim heat model (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
+// Mirrors of the sim Overpressure model (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
 const HEAT_STEP_DAMAGE_BPS = 2_500;
 const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 10_000) / HEAT_STEP_DAMAGE_BPS));
 const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 20_000) / HEAT_STEP_DAMAGE_BPS));
 const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 12;
-/** Sim flame registers (`p.overhaulRegs`): heat steps, plant hold and next pulse tick. */
+/** Sim flame registers (`p.overhaulRegs`): pressure steps, beacon hold, next flak pulse tick, forward push. */
 const REG_HEAT_STEPS = 2;
 const REG_PLANT_HOLD = 4;
 const REG_PULSE_NEXT_TICK = 6;
+const REG_FORWARD_PUSH = 7;
 const PULSE_TICKS = 14;
 const LINK_HALF_WIDTH_PX = (NAPALM_3.linkWidthFx ?? 2_048) / FX_SCALE;
-/** Aegis cutter hit radius (the sim's shared orbiter radius, 3 px). */
+/** Aegis shield hit radius (the sim's shared orbiter radius, 3 px). */
 const AEGIS_CUTTER_RADIUS_PX = 3;
 const TWO_PI = Math.PI * 2;
 
@@ -76,7 +77,7 @@ function interpY(p: Readonly<PlayerState>, alpha: number): number {
   return px(p.prevY + (p.y - p.prevY) * alpha);
 }
 
-/** The pilot's planted anchors oldest → newest into `LINK_ANCHORS` (mirrors the sim's Firewall link order). */
+/** The pilot's planted beacons oldest → newest into `LINK_ANCHORS` (mirrors the sim's Iron Curtain link order). */
 function collectAnchors(world: Readonly<WorldState>, pilot: number): number {
   let n = 0;
   for (const s of world.pools.playerShots) {
@@ -116,6 +117,24 @@ function drawPatches(frame: OverhaulRenderFrame, pilot: number): void {
   }
 }
 
+/** Recoil Drive (`wu_flame_napalm_1`): subtle crisp brass thruster flare when pushing forward (`UP`). */
+function drawRecoilDrive(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  if (p.status !== 'Alive' || (p.overhaulRegs[REG_FORWARD_PUSH] ?? 0) === 0) return;
+  const { g, scale, colors, alpha } = frame;
+  const rx = interpX(p, alpha) * scale;
+  const ry = (interpY(p, alpha) + 12) * scale;
+  const pulse = frame.reducedFlash ? 0 : (frame.vfxTick & 3) * 0.05;
+  const len = (frame.reducedMotion ? 5 : 5 + ((frame.vfxTick >> 1) & 3)) * scale;
+  GLOW.width = 3 * scale;
+  GLOW.color = colors.torchRing!.color;
+  GLOW.alpha = 0.34 + pulse;
+  g.moveTo(rx - 5 * scale, ry).lineTo(rx - 5 * scale, ry + len).moveTo(rx + 5 * scale, ry).lineTo(rx + 5 * scale, ry + len).stroke(GLOW);
+  CORE.width = scale;
+  CORE.color = colors.sparkTorchCrest!.color;
+  CORE.alpha = 0.65;
+  g.moveTo(rx - 5 * scale, ry).lineTo(rx - 5 * scale, ry + len * 0.65).moveTo(rx + 5 * scale, ry).lineTo(rx + 5 * scale, ry + len * 0.65).stroke(CORE);
+}
+
 function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
   const { g, scale, colors, world } = frame;
   const n = collectAnchors(world, pilot);
@@ -133,9 +152,9 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
     g.moveTo(ax, ay).lineTo(bx, by).stroke(GLOW);
     CORE.width = 1.5 * scale;
     CORE.color = colors.sparkTorchCrest!.color;
-    CORE.alpha = 0.6;
+    CORE.alpha = 0.62;
     g.moveTo(ax, ay).lineTo(bx, by).stroke(CORE);
-    // Flame tongues licking up along the link.
+    // Concussive flak-barrier ticks pulsing along the Iron Curtain link.
     if (frame.reducedMotion) continue;
     const segs = 6;
     for (let k = 1; k < segs; k++) {
@@ -147,7 +166,7 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
     }
     g.stroke(CORE);
   }
-  // Walled boss parts (the Firewall boss condition): a link across the part = full bite, slag on it = half.
+  // Walled boss parts (the Iron Curtain boss condition): a barrier across the part = full lock, beacon on it = half.
   if (n > 0) {
     for (const e of world.pools.enemies) {
       if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
@@ -171,12 +190,10 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
 }
 
-/** Flame tip (sim px from the nose): the tier cap, LANCE-scaled while focused. */
+/** Exact tier flak-wall reach (`115–180 px` from the nose): strictly unchanged under Focus (zero Focus range crutch). */
 function tipReachPx(p: Readonly<PlayerState>): number {
   const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
-  let reach = 10_000;
-  if (p.focused && (p.upgradeMask & BIT.lance1) !== 0) reach = LANCE_1.reachBps ?? 10_000;
-  return px(Math.trunc((cap * reach) / 10_000));
+  return px(cap);
 }
 
 /** Squared distance (px²) from (`x`, `y`) to the segment `a`–`b` (float mirror of the sim's segment test). */
@@ -190,7 +207,7 @@ function segDistSq(ax: number, ay: number, bx: number, by: number, x: number, y:
   return ex * ex + ey * ey;
 }
 
-/** A pulsing molten ring around boss part `e`: the Torch's boss condition is met on it (`strength` 0.5 or 1). */
+/** A pulsing steel-brass lock ring around boss part `e`: the Iron Bastion boss condition is met (`strength` 0.5 or 1). */
 function drawBossBite(frame: OverhaulRenderFrame, e: Readonly<{ x: number; y: number; radiusFx: number; uid: number }>, strength: number): void {
   const { g, scale, colors } = frame;
   const pulse = frame.reducedFlash ? 0 : ((frame.vfxTick + e.uid) >> 2) & 1;
@@ -211,7 +228,7 @@ function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): 
   const { g, scale, colors, alpha } = frame;
   const rx = interpX(p, alpha) * scale;
   const ry = (interpY(p, alpha) - tipReachPx(p)) * scale;
-  // A dark socket preserves the gold planting sweep on snow and on the hot jet itself.
+  // A dark socket preserves the brass planting sweep on snow and over active flak bursts.
   GLOW.width = 4 * scale;
   GLOW.color = colors.slagBase!.color;
   GLOW.alpha = 0.8;
@@ -223,21 +240,21 @@ function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): 
   g.moveTo(rx, ry - 7 * scale).arc(rx, ry, 7 * scale, -Math.PI / 2, -Math.PI / 2 + sweep).stroke(CORE);
 }
 
-/** Heat-step ceiling of the pilot's LANCE build (0 below Heat Build). */
+/** Overpressure ceiling of the pilot's BREACH build (0 below Overpressure). */
 function heatMax(mask: number): number {
   if ((mask & BIT.lance3) !== 0) return HEAT_MAX_3;
   return (mask & BIT.lance2) !== 0 ? HEAT_MAX_2 : 0;
 }
 
-/** Live heat of the pilot (the sim's heat register, which the next volley stamps). */
+/** Live Overpressure of the pilot (the sim's pressure register, which the next volley stamps). */
 function pilotHeat(p: Readonly<PlayerState>, max: number): number {
   if (max === 0) return 0;
   return Math.max(0, Math.min(max, p.overhaulRegs[REG_HEAT_STEPS] ?? 0));
 }
 
 /**
- * Nose heat gauge (local pilots): one pip per heat step, ember → white-hot; full White Heat adds a hot ring. It shows
- * while Focus is held and, dimmer, while unfocused heat is cooling off (one step per `focusHoldTicks`).
+ * Nose Overpressure gauge (local pilots): one brass pip per pressure step, brightening to tungsten white at cap;
+ * full Bunker Buster adds a hot tungsten ring. Shows while Focus is held and, dimmer, while pressure cools unfocused.
  */
 function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max: number): void {
   const heat = pilotHeat(p, max);
@@ -263,13 +280,13 @@ function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max
 }
 
 /**
- * Heated jets: a translucent core over every heated primary that whitens one readable step per heat step (ember-gold
- * at heat 1, cream-white at the build's full heat), growing slightly with it.
+ * Overpressure shells: a translucent tungsten core over every charged primary that brightens step by step with its
+ * stamped pressure (solar brass at step 1, tungsten white at full pressure).
  */
 function drawHeatedJets(frame: OverhaulRenderFrame, pilot: number): void {
   const { g, scale, colors, alpha } = frame;
   for (const s of frame.world.pools.playerShots) {
-    // The sim stamps LANCE heat as the shot's Overhaul condition level (`heat × 10_000 / maxHeat`).
+    // The sim stamps BREACH pressure as the shot's Overhaul condition level (`steps × 10_000 / maxSteps`).
     if (!s.active || s.pilot !== pilot || s.conditionBps <= 0 || s.genDepth !== 0 || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
     const t = Math.min(1, s.conditionBps / 10_000);
     const x = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
@@ -284,7 +301,7 @@ function drawHeatedJets(frame: OverhaulRenderFrame, pilot: number): void {
   }
 }
 
-/** White Heat: units this pilot set burning flicker white-hot (the generic L5 burn embers sit underneath). */
+/** Bunker Buster: fractured units this pilot tagged flicker tungsten-gold (the generic L5 fracture embers sit underneath). */
 function drawWhiteHeatBurns(frame: OverhaulRenderFrame, pilot: number): void {
   const { g, scale, colors } = frame;
   for (const e of frame.world.pools.enemies) {
@@ -306,15 +323,15 @@ function drawWhiteHeatBurns(frame: OverhaulRenderFrame, pilot: number): void {
 }
 
 /**
- * Thermal Aegis: a faint track of the cutter ring (owner-centred at 40 px, or midpoint-centred and wider while the
- * partner is within 96 px); while the ring reaches a boss part (the boss condition) it flares and the part gets a bite.
+ * Aegis Flak Ring: a faint steel-brass track of the shield ring (owner-centred at 56 px, or midpoint-centred and wider
+ * while the partner is within 96 px); while the ring reaches a boss part it flares and the part gets a lock ring.
  */
 function drawAegisRing(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   if (p.status !== 'Alive') return;
   const world = frame.world;
   const { g, scale, colors, alpha } = frame;
   const partner = world.players[p.pilot === 0 ? 1 : 0];
-  const base = AEGIS.orbitRadiusFx ?? 10_240;
+  const base = AEGIS.orbitRadiusFx ?? 14_336;
   let rFx = base;
   let cx = interpX(p, alpha);
   let cy = interpY(p, alpha);
@@ -345,7 +362,7 @@ function drawAegisRing(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): vo
   g.circle(cx * scale, cy * scale, r * scale).stroke(GLOW);
 }
 
-/** One translucent edge per pulse. Reduced motion marks the full radius without sweeping the screen. */
+/** One translucent brass-tungsten edge per Flak Screen pulse. Reduced motion marks the full radius without sweeping. */
 function drawThermalPulse(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   const next = p.overhaulRegs[REG_PULSE_NEXT_TICK] ?? 0;
   if (next === 0) return;
@@ -369,7 +386,10 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     if (!pilotFlies(p, WEAPON_ID) || p.upgradeMask === 0) continue;
     const mask = p.upgradeMask;
     const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
-    if ((mask & BIT.napalm1) !== 0) drawPatches(frame, p.pilot);
+    if ((mask & BIT.napalm1) !== 0) {
+      drawPatches(frame, p.pilot);
+      drawRecoilDrive(frame, p);
+    }
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
     if ((mask & BIT.backdraft1) !== 0) drawThermalPulse(frame, p);
     if ((mask & BIT.backdraft2) !== 0) {

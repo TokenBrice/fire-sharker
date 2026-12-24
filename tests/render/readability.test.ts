@@ -591,10 +591,10 @@ const GATE_CASES: readonly (readonly [string, WeaponId, number])[] = [
 ];
 
 describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () => {
-  it('Shark Plasma Torch hard cap grows 170→260 px; beam is 14 px/t at a 3-tick cadence (42 px pitch)', () => {
+  it('HG-9 Iron Bastion hard flak cap grows 115→180 px; beam is 14 px/t at a 3-tick cadence (42 px pitch)', () => {
     expect(WEAPONS.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
-    expect(SHARK_FIRE_MAX_EDGE_FX / FX_SCALE).toBe(260);
-    expect(WEAPONS.wpn_flame.tiers.map((t) => (t.hardRangeCapFx ?? 0) / FX_SCALE)).toEqual([170, 190, 210, 228, 244, 260]);
+    expect(SHARK_FIRE_MAX_EDGE_FX / FX_SCALE).toBe(180);
+    expect(WEAPONS.wpn_flame.tiers.map((t) => (t.hardRangeCapFx ?? 0) / FX_SCALE)).toEqual([115, 128, 141, 154, 167, 180]);
     for (const tier of WEAPONS.wpn_beam.tiers) {
       expect(tier.cooldownTicks).toBe(3);
       for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(42);
@@ -1277,25 +1277,25 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     expect(V8_FLAMER_BULB_IDS).toContain(flamerOut[2]!.spriteId);
   });
 
-  it('Shark Plasma Torch plumes at their hard range wall shed L5 fire embers (~every 4 ticks), vfxRng only', () => {
+  it('HG-9 Iron Bastion flak shells at their hard range wall emit L5 brass-tungsten flak airburst sparks (~every 4 ticks), vfxRng only', () => {
     const sim = createFireSim(70);
     const cooldown = [0, 0];
     const p = sim.world.players[0]!;
     p.x = p.prevX = 135 * FX_SCALE;
     p.y = p.prevY = 330 * FX_SCALE;
     const simBefore = sim.world.simRng.state;
-    let embers = 0;
+    let airbursts = 0;
     for (let t = 0; t < 120; t++) {
       fireTick(sim, 'wpn_flame', 0, 4, cooldown, [0]);
-      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.flameEmber.color).length;
-      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.flameEmberHot.color).length;
+      airbursts += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.sparkTorch.color).length;
+      airbursts += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.sparkTorchCrest.color).length;
     }
-    expect(embers).toBeGreaterThan(5);
+    expect(airbursts).toBeGreaterThan(5);
     const lv4CapPx = (WEAPONS.wpn_flame.tiers[3]!.hardRangeCapFx ?? SHARK_FIRE_MAX_EDGE_FX) / FX_SCALE;
     const wallY = 330 - lv4CapPx;
     for (const sp of sim.vfx.sparks) {
-      if (sp.active && (sp.color === RUNTIME_COLORS.flameEmber.color || sp.color === RUNTIME_COLORS.flameEmberHot.color)) {
-        expect(sp.y).toBeLessThanOrEqual(wallY + 1);
+      if (sp.active && (sp.color === RUNTIME_COLORS.sparkTorch.color || sp.color === RUNTIME_COLORS.sparkTorchCrest.color)) {
+        expect(Math.abs(sp.y - wallY)).toBeLessThanOrEqual(24);
       }
     }
     expect(sim.world.simRng.state).toBe(simBefore);
@@ -1671,12 +1671,12 @@ describe('v01a boss turret barrel traverse', () => {
   });
 });
 
-describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier hard cap (170→260 px)', () => {
+describe('v05 HG-9 Iron Bastion Breach Flak: drawn leading edge never passes per-tier hard cap (115→180 px)', () => {
   const capPxMax = SHARK_FIRE_MAX_EDGE_FX / FX_SCALE;
   const flameSprites: SpriteId[] = [...V8_TORCH_GOUT_IDS.flat(), ...V8_TORCH_BACKDRAFT_IDS.flat()];
 
-  it('every level / evolution, every travel distance, every interpolation alpha stays within its tier hard cap (170→260 px)', () => {
-    expect(capPxMax).toBe(260);
+  it('every level / evolution, every travel distance, every interpolation alpha stays within its tier hard cap (115→180 px)', () => {
+    expect(capPxMax).toBe(180);
     const flame = WEAPONS.wpn_flame;
     const world = coopWorld(11);
     const shots = world.pools.playerShots;

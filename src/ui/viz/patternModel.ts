@@ -3,7 +3,7 @@
 // Reads the REAL `WEAPONS` table (+ the run's Overhaul `upgradeMask`, via `WEAPON_UPGRADES` params) and reuses the sim's integer angle LUTs + `fanOffset`,
 // so the preview geometry matches the shipped emitters (authentic full-fan patterns, zero FOCUS narrowing):
 //   - wpn_spread  : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
-//   - wpn_flame   : Solar Gold-Orange Shark Torch with per-tier growing hard range wall (170 -> 260 px)
+//   - wpn_flame   : Gunmetal-Brass Breach Flak Cannon with strict per-tier hard flak wall (115 -> 180 px, 32%–50% cap)
 //   - wpn_beam    : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
 //   - wpn_seeker  : Volt Wing-Pods — weaving plane + hull twin cannon + 1..4 trailing counter-swiveling wing-pods (zero homing)
 //   - wpn_flamer  : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
@@ -614,7 +614,7 @@ export interface WeaponReach {
 /**
  * Effective reach: the longest emitter range, clipped by per-tier `hardRangeCapFx`
  * (or weapon-level max reach when `level` is omitted).
- * For `wpn_flame`, stepping Lv 1..6 extends the hard wall from `170 px → 260 px`.
+ * For `wpn_flame`, stepping Lv 1..6 extends the hard flak wall from `115 px → 180 px` (32%–50%, never stretched by Focus).
  */
 export function weaponReach(id: WeaponId, level?: number): WeaponReach {
   const def = WEAPONS[id];
@@ -883,6 +883,8 @@ export type PreviewSparkKind =
   | 'arc'
   | 'burn'
   | 'flamer_boil'
+  /** Iron Bastion (`wpn_flame`) hard-wall flak airburst detonation ring at 115–180 px. */
+  | 'flak_wall'
   /** Kinetic Chakram catch glint at the ship. */
   | 'catch_glint'
   /** Apex Saw grinding sparks at chakram apex. */
@@ -1028,7 +1030,7 @@ export class PatternSim {
   readonly weaponId: WeaponId;
   readonly level: PreviewLevel;
   readonly reach: WeaponReach;
-  /** Per-tier hard range wall in px (`0` = no hard wall; `wpn_flame` grows 170 -> 260 px). */
+  /** Per-tier hard range wall in px (`0` = no hard wall; `wpn_flame` grows 115 -> 180 px, 32%–50% max). */
   readonly hardRangeCapPx: number;
   /** Resolved Overhaul preview geometry (identity for `upgradeMask = 0`). */
   readonly spec: OverhaulPreviewSpec;
@@ -1843,11 +1845,15 @@ export class PatternSim {
     return false;
   }
 
-  /** Range-end triggers: fuse orbs burst into plume rings; Anchored Slag plants at the flame's range end. */
+  /** Range-end triggers: fuse orbs burst into plume rings; Iron Bastion shells detonate into flak airbursts at the 115–180 px wall. */
   private onRangeEnd(s: PreviewShot): void {
     if (s.kind === 'fuse_orb') {
       this.detonateOrb(s);
       return;
+    }
+    if (s.kind === 'flame') {
+      const wallY = this.hardRangeCapPx > 0 ? Math.max(s.y, PREVIEW_PLAYER_Y - this.hardRangeCapPx) : s.y;
+      this.sparks.push({ x: s.x, y: wallY, x2: s.x, y2: wallY, age: 0, kind: 'flak_wall', family: s.family, feature: s.feature, r: 10 });
     }
     const an = this.spec.anchor;
     if (an?.variant === 'slag' && s.kind === 'flame') this.plantAnchor(s.x, s.y);

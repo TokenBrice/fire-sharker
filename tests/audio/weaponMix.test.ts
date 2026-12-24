@@ -49,7 +49,7 @@ function held(level: number, ...weapons: WeaponId[]) {
 describe('48 kHz weapon mix', () => {
   it('builds through all six levels at actual volley rates and keeps Seeker within 3 dB RMS of Torch', () => {
     expect(SFX_BANK.shot_flame_max.steps).toMatchObject([
-      { patch: 'sfx_blowtorch_core' }, { patch: 'psg_flame', vel: 0.65, dur: 0.054 }, { patch: 'sfx_beam' },
+      { patch: 'kick_fm' }, { patch: 'sfx_flak_pop' }, { patch: 'psg_metal' },
     ]);
     const previous = new Map<WeaponId, number>();
     for (let level = 1; level <= 6; level++) {

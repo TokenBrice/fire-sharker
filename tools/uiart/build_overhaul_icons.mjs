@@ -110,32 +110,49 @@ const WEAPON_PROFILES = {
   },
   wpn_flame: {
     sheet: 'sheet_flame.jpg',
-    // ZERO blue/cobalt ramps: neutral foundry iron + carrier deck grey + white-hot solar gold/orange!
-    subPalettes: ['dark_metal', 'foundry_iron', 'carrier_deck', 'rust', 'livery_orange', 'core_amber', 'livery_amber', 'pickup_gold', 'marking_yellow'],
+    // HG-9 Iron Bastion (wpn_flame): cold gunmetal steel + solar brass-gold + tungsten white (ZERO orange/crimson/rust/blue).
+    subPalettes: ['dark_metal', 'foundry_iron', 'carrier_deck', 'pickup_gold', 'marking_yellow'],
     extraColors: ['#fffaf0'],
-    r2Rim: '#5c431e',
-    r2Aura: '#441418',
-    r3AuraOuter: '#380e08',
-    r3AuraInner: '#882a16',
-    r3CoreMap: {
-      '#57231a': '#882a16',
-      '#73200c': '#cc581a',
-      '#882a16': '#cc581a',
-      '#8a3a22': '#cc581a',
-      '#b84410': '#f89828',
-      '#b8602c': '#f89828',
-      '#cc581a': '#f89828',
-      '#e0821c': '#f2c42c',
-      '#e09048': '#ffd46a',
-      '#f89828': '#ffd46a',
-      '#eba021': '#ffd46a',
-      '#f2c42c': '#fff0a0',
-      '#f0c020': '#fff0a0',
-      '#ffd46a': '#fff0a8',
-      '#fff0a0': '#fffaf0',
-      '#fff0a8': '#fffaf0',
+    // Deterministically remap legacy warm flame tones in committed 24x24 sources into gunmetal steel + brass-gold.
+    sourceColorMap: {
+      '#2a1210': '#22262e',
+      '#380e08': '#22262e',
+      '#3a1e06': '#22262e',
+      '#441418': '#22262e',
+      '#57231a': '#3c424e',
+      '#73200c': '#464c54',
+      '#882a16': '#464c54',
+      '#8a3a22': '#5a6270',
+      '#7a4a0c': '#845014',
+      '#b84410': '#737a80',
+      '#b8602c': '#845014',
+      '#bf7a14': '#c48c1a',
+      '#cc581a': '#845014',
+      '#e0821c': '#c48c1a',
+      '#e09048': '#c48c1a',
+      '#eba021': '#f0c020',
+      '#f89828': '#f2c42c',
+      '#ffd46a': '#fff0a0',
+      '#fff0a8': '#fff0a0',
     },
-    r3CornerAccent: '#f89828',
+    r2Rim: '#5c431e',
+    r2Aura: '#22262c',
+    r3AuraOuter: '#22262c',
+    r3AuraInner: '#845014',
+    r3CoreMap: {
+      '#464c54': '#737a80',
+      '#5a6270': '#a7aaa6',
+      '#737a80': '#a7aaa6',
+      '#a7aaa6': '#d8d6cc',
+      '#44260e': '#845014',
+      '#845014': '#c48c1a',
+      '#b8860b': '#f2c42c',
+      '#c48c1a': '#f2c42c',
+      '#f0c020': '#fff0a0',
+      '#f2c42c': '#fff0a0',
+      '#fff0a0': '#fffaf0',
+    },
+    r3CornerAccent: '#f2c42c',
   },
   wpn_beam: {
     sheet: 'sheet_beam.jpg',
@@ -459,8 +476,22 @@ function buildRankedIcon(srcImg, spec, rank) {
   const W = SOURCE_SIZE;
   const H = SOURCE_SIZE;
 
+  // Apply deterministic profile sourceColorMap (e.g. wpn_flame gunmetal-steel + brass-gold remap) before aura & rank boost.
+  let mappedSrc = srcImg;
+  if (prof.sourceColorMap) {
+    mappedSrc = { width: W, height: H, data: srcImg.data.slice() };
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const hx = getPxHex(srcImg, x, y);
+        if (hx && prof.sourceColorMap[hx]) {
+          setPx(mappedSrc, x, y, prof.sourceColorMap[hx]);
+        }
+      }
+    }
+  }
+
   const isSrcOpaque = (x, y) =>
-    x >= 0 && y >= 0 && x < W && y < H && srcImg.data[(y * W + x) * 4 + 3] >= 128;
+    x >= 0 && y >= 0 && x < W && y < H && mappedSrc.data[(y * W + x) * 4 + 3] >= 128;
 
   // Build 24x24 interior composite (opaque with #120f0d well + rank-specific backdrop + boosted emblem)
   const inner = { width: W, height: H, data: new Uint8Array(W * H * 4) };
@@ -475,9 +506,9 @@ function buildRankedIcon(srcImg, spec, rank) {
   const isSrcEmissive = (x, y) => {
     if (!isSrcOpaque(x, y)) return false;
     const o = (y * W + x) * 4;
-    const r = srcImg.data[o];
-    const g = srcImg.data[o + 1];
-    const b = srcImg.data[o + 2];
+    const r = mappedSrc.data[o];
+    const g = mappedSrc.data[o + 1];
+    const b = mappedSrc.data[o + 2];
     const chroma = Math.max(r, g, b) - Math.min(r, g, b);
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
     return chroma >= 58 || lum >= 220;
@@ -566,7 +597,7 @@ function buildRankedIcon(srcImg, spec, rank) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (!isSrcOpaque(x, y)) continue;
-      let hx = getPxHex(srcImg, x, y);
+      let hx = getPxHex(mappedSrc, x, y);
       if (rank === 2) {
         // Gentle Rank 2 energy polish: promote mid-bright highlights only when surrounded by interior pixels
         if (
@@ -772,16 +803,17 @@ function main() {
     }
     if (spec.weaponId === 'wpn_flame') {
       const profile = WEAPON_PROFILES.wpn_flame;
-      const flameAllowed = new Set(
-        selectPaletteColors(UNITS, {
+      const flameAllowed = new Set([
+        ...selectPaletteColors(UNITS, {
           subPalettes: profile.subPalettes,
           includeShared: true,
           extraColors: [DARK_WELL, ...profile.extraColors],
         }).map((e) => e.hex.toLowerCase()),
-      );
+        ...Object.keys(profile.sourceColorMap ?? {}).map((c) => c.toLowerCase()),
+      ]);
       const badFlame = srcAudit.colors.filter((c) => !flameAllowed.has(c.toLowerCase()));
       if (badFlame.length > 0) {
-        throw new Error(`${srcRel}: wpn_flame source violates zero-blue flame palette: ${badFlame.join(', ')}`);
+        throw new Error(`${srcRel}: wpn_flame source violates zero-blue iron-bastion palette: ${badFlame.join(', ')}`);
       }
     }
     return { srcRel, srcImg, srcAudit, srcHash: sha256Buf(srcBuf) };

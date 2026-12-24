@@ -419,10 +419,24 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
       expect(h).toBeGreaterThanOrEqual(69);
       expect(h).toBeLessThanOrEqual(88);
     }
-    for (const hex of [WEAPON.flame.deep, WEAPON.flame.outer, WEAPON.flame.mid, WEAPON.flame.bright, WEAPON.flame.core, WEAPON.flame.ring]) {
+    // HG-9 Iron Bastion (`wpn_flame`): Gunmetal Steel (`deep`/`outer`/`mid`) + Solar Brass / Tungsten Gold (`bright`/`core`/`crest`/`ring`).
+    for (const hex of [WEAPON.flame.deep, WEAPON.flame.outer, WEAPON.flame.mid]) {
+      const { h, s } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(200);
+      expect(h).toBeLessThanOrEqual(225);
+      expect(s).toBeLessThanOrEqual(0.4);
+    }
+    const [dr, dg, db] = applyColorMatrix(
+      HIGH_CONTRAST_MATRIX,
+      (WEAPON.flame.deep >>> 16) & 0xff,
+      (WEAPON.flame.deep >>> 8) & 0xff,
+      WEAPON.flame.deep & 0xff,
+    );
+    expect(rgbToHsv(dr, dg, db).v).toBeLessThanOrEqual(0.27);
+    for (const hex of [WEAPON.flame.bright, WEAPON.flame.core, WEAPON.flame.crest, WEAPON.flame.ring]) {
       const { h } = hexToHsv(hex);
-      expect(h).toBeGreaterThanOrEqual(4);
-      expect(h).toBeLessThanOrEqual(52);
+      expect(h).toBeGreaterThanOrEqual(40);
+      expect(h).toBeLessThanOrEqual(55);
     }
     for (const hex of Object.values(WEAPON.flamer)) {
       const { h } = hexToHsv(hex);

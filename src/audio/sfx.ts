@@ -133,12 +133,12 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: 0.09,
     steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45)],
   },
-  /** Torch (Lv 1–2): lighter roar at 10 audible volleys/s, versus 6/s after the Lv 3 cooldown. */
+  /** HG-9 Iron Bastion Breach Flak Cannon (Lv 1–2, 5.0 Hz): deep breaching cannon thump + crisp metallic flak pop. */
   shot_flame: {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
-    steps: [s('psg_flame', 60, 0, 0.048, 0.52), s('sfx_blowtorch_core', 62, 0, 0.048, 0.65)],
+    steps: [s('kick_fm', 38, 0, 0.024, 0.16), s('sfx_flak_pop', 70, 0.004, 0.034, 0.64)],
   },
   shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.036)] },
   /** VX-5 Volt Wing-Pods (Lv 1–2): crisp twin-cannon FM pulse + snappy electric wing-pod PSG pulse. */
@@ -169,15 +169,15 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: 0.09,
     steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45), s('sfx_spread', 76, 0, 0.06, 0.57)],
   },
-  /** Cobalt Blowtorch (Lv 3–4): furnace bed + pressurized sub-jet (G3) + faster div-3 LFSR hiss. */
+  /** HG-9 Iron Bastion Breach Flak Cannon (Lv 3–4, 6.0 Hz): deeper cannon thump + metallic flak crack-pop + breech ring. */
   shot_flame_hi: {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
     steps: [
-      s('psg_flame', 60, 0, 0.048, 0.7),
-      s('sfx_blowtorch_core', 55, 0, 0.05, 0.78),
-      s('psg_flamer_boil', 67, 0, 0.042, 0.35),
+      s('kick_fm', 35, 0, 0.026, 0.18),
+      s('sfx_flak_pop', 72, 0.003, 0.036, 0.68),
+      s('psg_metal', 79, 0.005, 0.028, 0.34),
     ],
   },
   /** Prism Beam (Lv 3–4): fundamental + sub-octave + subtle detuned chorus thickness. */
@@ -233,15 +233,15 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('psg_snare_snap', 60, 0.004, 0.028, 0.26),
     ],
   },
-  /** Plasma Wall (Lv 5–6): keep the low-clocked roar under the G3 jet and turbine. */
+  /** HG-9 Iron Bastion Breach Flak Cannon (Lv 5–6, 6.0–7.5 Hz): heavy breaching thump + tungsten flak crack-pop + metallic snap. */
   shot_flame_max: {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
     steps: [
-      s('sfx_blowtorch_core', 55, 0, 0.05, 0.85),
-      s('psg_flame', 60, 0, 0.054, 0.65),
-      s('sfx_beam', 79, 0.004, 0.032, 0.4),
+      s('kick_fm', 33, 0, 0.028, 0.21),
+      s('sfx_flak_pop', 74, 0.003, 0.038, 0.72),
+      s('psg_metal', 84, 0.005, 0.03, 0.38),
     ],
   },
   /** Emerald Hyper-Prism (Lv 5–6): core + sub-octave + Alg 6 crystal fifth+octave chorus shimmer. */

@@ -1,7 +1,7 @@
 /**
- * Fire Sharker v0.8 wave 4 (x2) — sprite routing for the HG-9 Torch Bulwark (`wpn_flame`) and the
- * v0.7 Overhaul variants of `wpn_flame`, `wpn_flamer` and `wpn_spread` (FUSE shells, ANCHOR hazards, ORBIT
- * satellites, shrapnel children) that would otherwise fall back to legacy 2× art.
+ * Fire Sharker v0.8 wave 4 (x2) — sprite routing for the HG-9 Iron Bastion (`wpn_flame`) Breach Flak Cannon
+ * and the v0.7 Overhaul variants of `wpn_flame`, `wpn_flamer` and `wpn_spread` (FUSE shells, ANCHOR beacons/hazards,
+ * ORBIT satellites, shrapnel children) that would otherwise fall back to legacy 2× art.
  *
  * Pure, zero PixiJS imports: every function reads a shot slot and returns a v0.8 sprite id, or `null` to let the
  * caller keep its existing routing. `wpn_beam` / `wpn_seeker` always return `null` (owned by another task).
@@ -70,10 +70,10 @@ type ShotView = Readonly<
     Partial<Pick<PlayerShotSlot, 'returnPhase'>>
 >;
 
-/** Torch gout size class from the plume's hit radius (px): `< 8` → 0 (11 px), `< 9.5` → 1 (13), `< 11` → 2 (15), else 3 (17). */
+/** Iron Bastion flak shell size class from hit radius (px): `< 8` → 0 (12×16), `< 9.5` → 1 (15×19), `< 10.5` → 2 (18×22), else 3 (21×25). */
 export function torchGoutClass(radiusFx: number): 0 | 1 | 2 | 3 {
   const r = radiusFx / 256;
-  if (r >= 11) return 3;
+  if (r >= 10.5) return 3;
   if (r >= 9.5) return 2;
   if (r >= 8) return 1;
   return 0;

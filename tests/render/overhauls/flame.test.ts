@@ -316,4 +316,17 @@ describe('drawFlameOverhauls', () => {
     drawFlameOverhauls({ ...frame(world, calm, 0), reducedMotion: true });
     expect([calm.strokes, calm.fills]).toEqual([1, 0]);
   });
+
+  it('Recoil Drive draws a subtle translucent brass thruster flare only when pushing forward (reg 7)', () => {
+    const world = makeWorld(bit('wu_flame_napalm_1'));
+    const idle = recorder();
+    drawFlameOverhauls(frame(world, idle));
+    expect(idle.strokes + idle.fills).toBe(0);
+    world.players[0].overhaulRegs[7] = 1;
+    const pushing = recorder();
+    drawFlameOverhauls(frame(world, pushing));
+    expect(pushing.strokes).toBe(2);
+    expect(pushing.colors).toEqual([RUNTIME_COLORS.torchRing.color, RUNTIME_COLORS.sparkTorchCrest.color]);
+    for (const a of pushing.alphas) expect(a).toBeLessThan(1);
+  });
 });

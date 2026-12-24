@@ -273,6 +273,36 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
       }
     });
 
+    it(`WEAPON.flame & WEAPON.backdraft gunmetal-brass palette and all baked wpn_flame sprites differ from enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} with 0 forbidden magenta (${path})`, () => {
+      const m = displayMatrix(path);
+      const bulletSeen = bullets.flatMap(bodyColours).map((b) => perceive(b, path));
+      for (const [group, ramp] of [
+        ['WEAPON.flame', WEAPON.flame],
+        ['WEAPON.backdraft', WEAPON.backdraft],
+      ] as const) {
+        for (const [token, hex] of Object.entries(ramp)) {
+          if (token === 'cobalt' || token === 'cobaltHi') continue;
+          const rgb = unpack(hex);
+          const shown = m ? applyColorMatrix(m, rgb[0], rgb[1], rgb[2], 255) : rgb;
+          expect(isInForbiddenBulletBand(shown[0], shown[1], shown[2]), `${group}.${token} (${path})`).toBe(false);
+          const seen = perceive([shown[0], shown[1], shown[2]], path);
+          const dist = Math.min(...bulletSeen.map((b) => deltaE(b, seen)));
+          expect(dist, `${group}.${token} #${hex.toString(16)} (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+        }
+      }
+      const flakSprites = sprites.filter((s) => /^v8_(?:shot_torch_|fx_muzzle_torch_|fx_torch_)/.test(s.id));
+      expect(flakSprites.length).toBeGreaterThan(60);
+      for (const sp of flakSprites) {
+        for (const rgb of bodyColours(sp)) {
+          const shown = m ? applyColorMatrix(m, rgb[0], rgb[1], rgb[2], 255) : rgb;
+          expect(isInForbiddenBulletBand(shown[0], shown[1], shown[2]), `${sp.id} rgb(${rgb.join(',')}) (${path})`).toBe(false);
+          const seen = perceive([shown[0], shown[1], shown[2]], path);
+          const dist = Math.min(...bulletSeen.map((b) => deltaE(b, seen)));
+          expect(dist, `${sp.id} rgb(${rgb.join(',')}) (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+        }
+      }
+    });
+
     it(`baked VX-5 Volt Wing-Pod sprites (trailing & orbiting) differ from all enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} (${path})`, () => {
       const m = displayMatrix(path);
       const bulletSeen = bullets.flatMap(bodyColours).map((b) => perceive(b, path));

@@ -336,32 +336,33 @@ export const WEAPON = {
   /** Cyan Storm Fan; `deep` is the heavy-tier chevron outline. */
   spread: { deep: 0x0b5a73, dark: 0x15a6cc, bright: 0x6ef2ff, core: 0xe4fdff },
   /**
-   * Shark Plasma Torch (v0.8 D10): White-hot gold/orange ramp (crimson → orange → yellow → white core,
-   * 5-path CVD & High-Contrast audited; `deep` stays `0x520b05` V <= 0.27 under HIGH_CONTRAST_MATRIX).
+   * HG-9 Iron Bastion Breach Flak Cannon (`wpn_flame`): Gunmetal Steel + Solar Brass / Tungsten White-Gold ramp
+   * (ZERO crimson-orange Fire Shark overlap, ZERO forbidden magenta `280°–340°`, OKLab ΔE >= 12 vs enemy bullets
+   * across all 5 vision modes; `deep` stays `0x222933` with V = 0.110 <= 0.27 under `HIGH_CONTRAST_MATRIX`).
    * `cobalt` / `cobaltHi` aliases are retained for the `bakery/weaponPlanes.ts` afterburners (`fx_afterburner_0..2`).
    */
   flame: {
-    deep: 0x520b05,
-    outer: 0xc4280c,
-    mid: 0xf25c19,
-    bright: 0xff9a1f,
-    core: 0xffe066,
+    deep: 0x222933,
+    outer: 0x566272,
+    mid: 0xc8d2dc,
+    bright: 0xf2ca38,
+    core: 0xfff099,
     hot: 0xffffff,
-    crest: 0xfff4c8,
-    ring: 0xff8c1c,
+    crest: 0xfff8dc,
+    ring: 0xe6c840,
     cobalt: 0x3088ff,
     cobaltHi: 0x6cb8ff,
   },
   /**
-   * Backdraft Hammer sear: blazing solar-gold rim (`0xffd652`, `0xfff2a6`)
-   * framing the white-hot crimson-orange plasma core.
+   * Bastion Counter-Battery / Aegis Flak rim: solar-brass rim (`0xffe478`, `0x806a18`)
+   * framing gunmetal armor steel (`0x45505e`, `0xc8d2dc`) and tungsten white-gold detonation cores.
    */
   backdraft: {
-    rim: 0xffd652,
-    rimDark: 0xc96c0e,
-    outer: 0xc4280c,
-    mid: 0xf25c19,
-    core: 0xfff2a6,
+    rim: 0xffe478,
+    rimDark: 0x806a18,
+    outer: 0x45505e,
+    mid: 0xc8d2dc,
+    core: 0xfff4b8,
     white: 0xffffff,
   },
   /**

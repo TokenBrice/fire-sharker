@@ -236,14 +236,14 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
     };
     const snapshot = createHudFixture({ screen: 'combat', pilots: [live, base.pilots[1]], profileV4: { ...base.profileV4, lastP1Weapon: 'wpn_beam' } });
     const c = mount(createElement(CombatFrame, { snapshot, actions: mockActions(), canvasMountRef: { current: null } }));
-    expect(q(c, 'hud-plane-p1')?.textContent).toBe('TORCH BULWARK');
-    expect(q(c, 'hud-plane-p1')?.getAttribute('title')).toBe('HG-9 Torch Bulwark');
+    expect(q(c, 'hud-plane-p1')?.textContent).toBe('IRON BASTION');
+    expect(q(c, 'hud-plane-p1')?.getAttribute('title')).toBe('HG-9 Iron Bastion');
     const panel = q(c, 'hud-loadout-p1');
     expect(panel?.dataset['weapon']).toBe('wpn_flame');
     expect(panel?.dataset['upgradeMask']).toBe(String(0b011));
     expect(q(c, 'hud-weapon-p1')?.textContent).toBe('ARMOR / BRAWLER');
     expect(c.textContent).not.toContain('PRISM LANCER'); // the profile's last plane never leaks in
-    expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('LANCE II'); // Refit v2: family 0 of the Torch is Lance
+    expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('BREACH II'); // Iron Bastion family 0 is BREACH
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/6');
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('REROLL 2');
   });

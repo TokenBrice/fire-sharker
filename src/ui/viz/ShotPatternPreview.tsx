@@ -2,7 +2,7 @@
 //
 // Draws the weapon-bound plane's `PLANE_HULLS` scanline mini-silhouette (true scale), live projectiles from the real 6-tier emitter tables:
 //   - wpn_spread  : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
-//   - wpn_flame   : Solar Gold-Orange Shark Torch (rolling chevron waves + growing dashed hard-cap range wall 170 -> 260 px)
+//   - wpn_flame   : Gunmetal-Brass Breach Flak Cannon (metallic sabot shells + brass-white flak bursts at the 115 -> 180 px hard wall)
 //   - wpn_beam    : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
 //   - wpn_seeker  : Volt Wing-Pods — weaving plane + hull twin cannon + 1..4 trailing counter-swiveling volt-lime wing-pods (zero homing)
 //   - wpn_flamer  : 1989 Fire Shark Flamer — billowing scarlet-orange-gold tendrils + wingtip ignition bulbs (Lv 4-6)
@@ -96,7 +96,7 @@ const PREWARM_TICKS = 72;
 
 const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: '#20e6dc',
-  wpn_flame: '#ffa824',
+  wpn_flame: '#f2ca38',
   wpn_beam: '#2ee58d',
   wpn_seeker: '#a8f000',
   wpn_flamer: '#f25c19',
@@ -142,7 +142,7 @@ const shows = (feature: number | undefined, st: DrawStyle): boolean =>
 /** Per-weapon accent (fuse children, orbiter cores, fuse-orb nuclei). */
 const ACCENT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: '#e6fbff',
-  wpn_flame: '#fff4c8',
+  wpn_flame: '#fff8dc',
   wpn_beam: '#b8ffd4',
   wpn_seeker: '#eeff96',
   wpn_flamer: '#ffd652',
@@ -202,12 +202,12 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   for (let x = 5; x < PREVIEW_W; x += 10) ctx.fillRect(x, 0, 1, PREVIEW_H);
   for (let y = 0; y < PREVIEW_H; y += 10) ctx.fillRect(0, y, PREVIEW_W, 1);
 
-  // Out-of-reach dead zone (Shark Flame Torch hard wall & sub-100% reach): crisp hatch above the cap line.
+  // Out-of-reach dead zone (Iron Bastion 115–180 px hard flak wall & sub-100% reach): crisp hatch above the cap line.
   const reachTop = L(PREVIEW_PLAYER_Y - sim.reach.px);
   if (reachTop > 0) {
-    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(255, 168, 36, 0.08)' : 'rgba(224, 60, 60, 0.06)';
+    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(242, 202, 56, 0.08)' : 'rgba(224, 60, 60, 0.06)';
     ctx.fillRect(0, 0, PREVIEW_W - 5, reachTop);
-    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(255, 196, 64, 0.16)' : 'rgba(224, 60, 60, 0.14)';
+    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(255, 240, 153, 0.16)' : 'rgba(224, 60, 60, 0.14)';
     for (let y = 0; y < reachTop; y++) {
       for (let x = (6 - (y % 6)) % 6; x < PREVIEW_W - 5; x += 6) ctx.fillRect(x, y, 1, 1);
     }
@@ -482,26 +482,34 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
         break;
       }
       case 'flame': {
-        // D10 Gold-Orange Shark Torch: directional rolling chevron flame wave (distinct from Flamer's ribbon)
+        // HG-9 Iron Bastion Breach Flak: metallic steel-brass sabot shell (t < 0.65) detonating into brass-white flak burst near the 115–180 px wall
         const t = s.age / Math.max(1, s.maxAge);
-        const w = Math.max(3, Math.round(L(s.radius) * 1.4 + t * 2.4));
-        const half = w >> 1;
-        // Dark crimson shadow rim & trailing ember tail
-        ctx.fillStyle = '#520b05';
-        ctx.fillRect(x - half, y, w, 2);
-        ctx.fillStyle = '#c4280c';
-        ctx.fillRect(x - half, y - 1, w, 2);
-        ctx.fillRect(x - Math.max(0, half - 1), y + 1, Math.max(1, w - 2), 1);
-        // Vivid gold-orange chevron shoulders
-        ctx.fillStyle = t < 0.55 ? '#ff9a1f' : '#f25c19';
-        ctx.fillRect(x - Math.max(1, half - 1), y - 2, Math.max(2, w - 2), 2);
-        // Leading solar-gold wave crest
-        ctx.fillStyle = '#ffe066';
-        ctx.fillRect(x - Math.max(0, half - 1), y - 2, Math.max(1, w - 2), 1);
-        // White-hot leading core
-        if (t < 0.7) {
-          ctx.fillStyle = t < 0.35 ? '#ffffff' : '#fff4c8';
+        if (t < 0.65) {
+          // Compact gunmetal-steel sabot canister with solar-brass driving band & tungsten nose/tracer
+          ctx.fillStyle = '#222933';
+          ctx.fillRect(x - 1, y - 2, 3, 5);
+          ctx.fillStyle = '#566272';
+          ctx.fillRect(x - 1, y - 1, 3, 3);
+          ctx.fillStyle = '#c8d2dc';
           ctx.fillRect(x, y - 2, 1, 1);
+          ctx.fillStyle = '#f2ca38';
+          ctx.fillRect(x - 1, y, 3, 1);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y + 1, 1, 1);
+        } else {
+          // Jagged tungsten-brass flak airburst detonation right at the hard cap
+          const w = Math.max(3, Math.round(L(s.radius) * 1.45 + (t - 0.65) * 4));
+          const half = w >> 1;
+          ctx.fillStyle = '#222933';
+          ctx.fillRect(x - half, y - 1, w, 3);
+          ctx.fillStyle = '#566272';
+          ctx.fillRect(x - half, y, w, 1);
+          ctx.fillStyle = '#f2ca38';
+          ctx.fillRect(x - Math.max(1, half - 1), y - 2, Math.max(2, w - 1), 3);
+          ctx.fillStyle = '#fff099';
+          ctx.fillRect(x - 1, y - 1, 3, 2);
+          ctx.fillStyle = t < 0.88 ? '#ffffff' : '#fff8dc';
+          ctx.fillRect(x, y - 1, 1, 1);
         }
         break;
       }
@@ -661,7 +669,7 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
 
 const ANCHOR_TINT: Readonly<Record<PreviewAnchor['variant'], readonly [string, string, string]>> = {
   // [zone fill, rim / pulse, hot core]
-  slag: ['#9e240e', '#ff9a1f', '#ffe066'],
+  slag: ['#45505e', '#f2ca38', '#fff099'],
   flare: ['#ff8c1c', '#ffd652', '#fff6d4'],
   tesla: ['#0f8c44', '#2ee58d', '#e8fff0'],
   beacon: ['#73a612', '#b8ef3a', '#f7ffd6'],
@@ -907,9 +915,11 @@ function drawOrbit(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle
         ctx.fillRect(x, y, 1, 1);
         break;
       case 'aegis':
-        ctx.fillStyle = '#ff9a1f';
-        ctx.fillRect(x - 1, y - 1, 2, 2);
-        ctx.fillStyle = '#fff4c8';
+        ctx.fillStyle = '#566272';
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        ctx.fillStyle = '#f2ca38';
+        ctx.fillRect(x - 1, y, 3, 1);
+        ctx.fillStyle = '#fff8dc';
         ctx.fillRect(x, y - 1, 1, 1);
         break;
       case 'escort':
@@ -962,6 +972,17 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
         break;
       case 'flamer_boil': {
         drawBoilingCrown(ctx, x, y, sim.tick, sp.age, k > 0.45);
+        break;
+      }
+      case 'flak_wall': {
+        // Iron Bastion hard-wall flak airburst: crisp brass-white shock ring + tungsten flash right at the 115–180 px cap
+        const rMax = Math.max(2, L(sp.r ?? 10));
+        const r = Math.max(1, Math.round(rMax * (0.35 + 0.65 * (1 - k))));
+        drawPixelRing(ctx, x, y, r, k > 0.55 ? '#fff8dc' : '#f2ca38');
+        if (sp.age < 3) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, 1, 1);
+        }
         break;
       }
       case 'splash': {
@@ -1176,11 +1197,11 @@ function drawRuler(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
     if (ty > top && ty < bottom) ctx.fillRect(x, ty, 2, 1);
   }
   // Reach cap bracket + dashed hard-cap range line across the field
-  ctx.fillStyle = sim.weaponId === 'wpn_flame' ? '#ffc933' : '#ffffff';
+  ctx.fillStyle = sim.weaponId === 'wpn_flame' ? '#fff099' : '#ffffff';
   ctx.fillRect(x - 2, top, 5, 1);
   if (top > 0) {
     for (let px = 0; px < PREVIEW_W - 5; px += 4) {
-      ctx.fillStyle = sim.weaponId === 'wpn_flame' && ((px >> 2) & 1) === 1 ? '#ffc933' : hue;
+      ctx.fillStyle = sim.weaponId === 'wpn_flame' && ((px >> 2) & 1) === 1 ? '#fff099' : hue;
       ctx.fillRect(px, top, 2, 1);
     }
   }
