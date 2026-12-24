@@ -288,22 +288,12 @@ describe('v0.7 W1 Exit Gate — 6 Weapons Lv 1->6, Tier Jumps & Emitted DPS', ()
         // Analytic emitted DPS from content equals the frozen table exactly.
         expect(dps(analyticDirectSub(weaponId, level, BPS_ONE)), `${weaponId} Lv${level} analytic emitted`).toBe(EXPECTED_V06_DPS[weaponId][level - 1]);
         // Sim-delivered: every lane lands on the convergence target (Wing-Pods fly ~110 px before contact).
-        // For Kinetic Chakram (`wpn_chakram`), stationary sustained catching ramps Kinetic Tempo to 5/5 (+35% dmg, +15% rate)
-        // so sustained catch DPS outperforms every other plane, while cold 0-Tempo equals EXPECTED_V06_DPS (verified in chakram.test.ts).
+        // Stationary Cobalt Glaive (`wpn_chakram`) rebounds ±28 px off-axis and drops cores (0/5 Tempo), so
+        // stationary fire delivers exact cold EXPECTED_V06_DPS.wpn_chakram (active Draven weaving is tested in chakram.test.ts).
         const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
         const removedSub = baseSample(weaponId, level, distPx, CONVERGENCE_RADIUS_PX[weaponId]);
         const expectedSub = EXPECTED_V06_DPS[weaponId][level - 1]! * 1_000;
-        if (weaponId === 'wpn_chakram') {
-          const maxFullScreenDps = Math.max(
-            ...ALL_6_WEAPON_IDS.filter((id) => id !== 'wpn_chakram' && id !== 'wpn_flame').map((id) => EXPECTED_V06_DPS[id][level - 1]!),
-          );
-          expect(dps(removedSub), `wpn_chakram Lv${level} sustained-catch outperforms full-screen roster`).toBeGreaterThan(maxFullScreenDps);
-          expect(dps(removedSub), `wpn_chakram Lv${level} sustained-catch <= 1.60x cold`).toBeLessThanOrEqual(
-            EXPECTED_V06_DPS.wpn_chakram[level - 1]! * 1.6,
-          );
-        } else {
-          expect(removedSub, `${weaponId} Lv${level} emitted`).toBe(expectedSub);
-        }
+        expect(removedSub, `${weaponId} Lv${level} emitted`).toBe(expectedSub);
       }
     }
   });

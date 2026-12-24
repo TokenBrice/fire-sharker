@@ -4,7 +4,7 @@
 // Pure integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024, Bps = 10_000).
 //
 // Boss declaration (D-076, D-077): every Chakram card declares `bossFloorDeltaBps = 500` so every 5-pick end build
-// floors at 1.25x and peaks inside 1.40x–1.57x (below the 16_000 bps ceiling with 300 bps quantization headroom).
+// floors at 1.25x and peaks inside 1.28x–1.51x (strictly below the 16_000 bps ceiling).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 export const CHAKRAM_BOSS_TARGET_CEILING_BPS = 16_000;
@@ -20,7 +20,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         subtitle: 'Tight return',
         summary: 'Focus halves the throw fan and speeds returning blades +15% along your axis.',
         bossFloorDeltaBps: 500,
-        bossPeakDeltaBps: 1_500,
+        bossPeakDeltaBps: 1_200,
         primitive: 'standard',
         params: { convergeRefBps: 7_500, coneBps: 5_000, speedBps: 11_500 },
       },
@@ -29,7 +29,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         subtitle: 'Hover grind',
         summary: 'Focused discs hover 0.35 s at apex, sawing targets and stripping 40% stage armor.',
         bossFloorDeltaBps: 500,
-        bossPeakDeltaBps: 1_000,
+        bossPeakDeltaBps: 900,
         primitive: 'standard',
         params: { durationTicks: 21, periodTicks: 5, armorPenBps: 4_000 },
       },
@@ -38,7 +38,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         subtitle: 'Heavy glaive',
         summary: 'Every 3rd focused throw hurls a piercing grand glaive with heavy return bite.',
         bossFloorDeltaBps: 500,
-        bossPeakDeltaBps: 1_900,
+        bossPeakDeltaBps: 1_600,
         primitive: 'standard',
         params: { focusHoldTicks: 45, everyNth: 3, rangeFx: 79_360 },
       },
@@ -52,20 +52,20 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Curve Pull',
         subtitle: 'Wide curve',
-        summary: 'Strafing bends outbound throws and curves early return arcs; lower approach stays committed.',
+        summary: 'Strafing bends outbound throws and adds gentle upper-half return curve; lower approach stays committed.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { steerMaxAng: 128, turnRateBonusAng: 5 },
+        params: { steerMaxAng: 128, turnRateBonusAng: 4 },
       },
       {
         title: 'Catch Chain',
         subtitle: 'Tempo surge',
-        summary: 'Holds Kinetic Tempo for 3.5 s, buffers stray drops, and adds up to +12% fire rate and +30% speed.',
+        summary: 'Holds Kinetic Tempo for 2.0 s, adds a 14t drop buffer, and grants up to +12% fire rate and +30% speed.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 800,
         primitive: 'standard',
-        params: { durationTicks: 210, speedBps: 13_000, cadenceBonusBps: 1_200 },
+        params: { durationTicks: 120, speedBps: 13_000, cadenceBonusBps: 1_200 },
       },
       {
         title: 'Ricochet Slingshot',
