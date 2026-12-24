@@ -24,22 +24,24 @@ Capture continues after a checkpoint error and records errors in the manifest's 
 It exits 1 if any checkpoint fails, any requested canvas, page, or filmstrip PNG is missing, or the selection has no applicable checkpoints (Classic S1 has no boss capture).
 
 The page clock is frozen and stepped by hand (Playwright fake timers). CSS animations in the cabinet can still vary in full-page screenshots outside the arena sequence.
-Mid/late on Classic stages teleport the scroll cursor instead of fast-forwarding (no wave pile-up; waves in the skipped span do not spawn).
+Mid/late and `arena` approach on Classic stages purge active transient entities (non-boss enemies, enemy bullets, player shots, pickups, and non-permanent hazards) before teleporting the scroll cursor instead of fast-forwarding (no wave pile-up and no opening-wave ground units ghosting onto destination terrain; waves in the skipped span do not spawn).
 The pilot is invulnerable and auto-picks the first card of any Refit Bay draft. Driven through the v0.7 debug bridge `window.__FIRE_SHARKER__` (`src/app/debugBridge.ts`).
 
 ### Core segments and mechanics
 
 ```
 PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label mechanics --stages core-s8,core-s9 --checkpoints mech --hold-fire
+PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label setpieces --stages core --checkpoints start,mid,late,boss,setpieces
 PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label storm --stages core-s8 --checkpoints seg2,seg2@290 --filmstrip-at seg2@290 --filmstrip 8 --step 3
 ```
 
 `seg0` through `seg7` launch the zero-based Core segment directly through the debug bridge. They default to segment tick 150.
 Use `seg<N>@<tick>` to select a positive segment tick. The harness records `segmentTick` in the manifest and fails if it misses that tick.
 The segment clock pauses during hit-stop and resets between elastic transit subwaves. Direct launches start with fresh world scroll.
+`setpieces` expands per Core stage to its ground set-piece checkpoints (`seg2@300`, `seg4@300`, `seg6@300`; `seg1@300`, `seg3@300`, `seg5@300` on Core S2 and `seg2@300`, `seg4@300`, `seg5@300` on Core S10) so they can be captured in one command alongside `start,mid,late,boss`.
 `mech` selects the S8 Storm Wall lightning at `seg2@295` and the S9 blast doors at `seg2@510`, skipping other stages.
 Use `--hold-fire` to keep the doors intact. These checkpoints use the segment clock and ignore `--wait`.
-Classic stages skip Core segment checkpoints.
+Classic stages skip Core segment, `setpieces`, and `mech` checkpoints.
 
 ### Classic boss arrival
 

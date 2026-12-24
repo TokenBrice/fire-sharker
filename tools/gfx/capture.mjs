@@ -4,7 +4,7 @@
 // Prerequisite: `pnpm build` (this script only serves dist/ with its own `vite preview`; it never builds).
 //   pnpm gfx:capture -- [--label baseline] [--out dir] [--stages classic-s2,core-s1|all|classic|core]
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
-//     --checkpoints seg2,seg4@300,mech   Core: segment index and optional segment tick, or S8/S9 mechanic
+//     --checkpoints seg2,seg4@300,mech,setpieces   Core: segment index/tick, S8/S9 mechanic, or ground set-pieces
 //     --checkpoints arena   Classic 2–10: scroll through approach, arrival, 5s, 20s and defeat in one run
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
@@ -38,6 +38,98 @@ const CORE = [
 ];
 const CORE_SHORT = CORE.map((_, i) => `core-s${i + 1}`);
 const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in flight, not freshly spawned
+const DEFAULT_CORE_SETPIECES = Object.freeze(['seg2@300', 'seg4@300', 'seg6@300']);
+const CORE_SETPIECE_OVERRIDES = Object.freeze({
+  // Core S2 puts its fixed set-pieces on segments 1, 3, 5 (segments 2, 4, 6 are elastic ocean transits).
+  'core-s2': Object.freeze(['seg1@300', 'seg3@300', 'seg5@300']),
+  // Core S10 puts Act 3's Inner Reactor Trench on seg5; seg6 is a 210-tick cloud breather (< 300 ticks).
+  'core-s10': Object.freeze(['seg2@300', 'seg4@300', 'seg5@300']),
+});
+
+/**
+ * Deactivate active transient entities before jumping the scroll cursor so opening-wave enemies,
+ * projectiles, pickups and temporary hazards never ghost onto destination terrain.
+ * Boss parts (`bossPartId !== null`), permanent wall hazards (`solid_wall`, `trench_wall`), and
+ * player state are preserved. Self-contained so Playwright can run it directly via `page.evaluate`.
+ */
+export function purgeTransientEntitiesForTeleport(world) {
+  const target = world === undefined
+    ? (typeof window !== 'undefined' ? window.__FIRE_SHARKER__?.getWorldState?.() : null)
+    : world;
+  const counts = { enemies: 0, enemyBullets: 0, playerShots: 0, pickups: 0, hazards: 0 };
+  if (!target?.pools) return counts;
+  const { enemies, enemyBullets, playerShots, pickups, hazards } = target.pools;
+  if (Array.isArray(enemies)) {
+    for (const e of enemies) {
+      if (e.active && e.bossPartId === null) {
+        e.active = false;
+        counts.enemies += 1;
+      }
+    }
+  }
+  if (Array.isArray(enemyBullets)) {
+    for (const b of enemyBullets) {
+      if (b.active) {
+        b.active = false;
+        counts.enemyBullets += 1;
+      }
+    }
+  }
+  if (Array.isArray(playerShots)) {
+    for (const s of playerShots) {
+      if (s.active) {
+        s.active = false;
+        counts.playerShots += 1;
+      }
+    }
+  }
+  if (Array.isArray(pickups)) {
+    for (const p of pickups) {
+      if (p.active) {
+        p.active = false;
+        counts.pickups += 1;
+      }
+    }
+  }
+  if (Array.isArray(hazards)) {
+    for (const h of hazards) {
+      if (!h.active) continue;
+      if (h.kind === 'solid_wall' || h.kind === 'trench_wall') continue;
+      h.active = false;
+      counts.hazards += 1;
+    }
+  }
+  if (Array.isArray(target.timeline?.formations)) {
+    for (const slot of target.timeline.formations) {
+      slot.id = 0;
+      slot.spawned = 0;
+      slot.remaining = 0;
+      slot.killedByPlayer = 0;
+      slot.totalExpected = 0;
+    }
+  }
+  return counts;
+}
+
+/** Expand checkpoint list for a stage (expanding `setpieces` for Core stages and skipping it on Classic). */
+export function expandCheckpoints(short, checkpoints) {
+  if (!CLASSIC.includes(short) && !CORE_SHORT.includes(short)) throw new Error(`unknown stage: ${short}`);
+  const raw = typeof checkpoints === 'string' ? checkpoints.split(',') : [...checkpoints];
+  const out = [];
+  for (const token of raw) {
+    const cp = token.trim();
+    if (!cp) continue;
+    if (cp === 'setpieces') {
+      if (!CORE_SHORT.includes(short)) continue;
+      for (const sp of CORE_SETPIECE_OVERRIDES[short] ?? DEFAULT_CORE_SETPIECES) {
+        if (!out.includes(sp)) out.push(sp);
+      }
+      continue;
+    }
+    if (!out.includes(cp)) out.push(cp);
+  }
+  return out;
+}
 
 /** Checkpoint -> launch recipe. Classic stages are one long scroll_map (segment 0, then boss = segment 1); Core stages are 8 segments (boss = 7). */
 export function recipe(short, cp) {
@@ -47,6 +139,14 @@ export function recipe(short, cp) {
     // Classic visual maps include one extra tile row at j = -1 (tilegen/stage/assemble.mjs).
     const { rows, tileSize } = JSON.parse(readFileSync(join(ROOT, 'assets/maps', sectorOf(short) + '.json'), 'utf8'));
     return { seg: 0, endPx: (rows - 1) * tileSize };
+  }
+  if (cp === 'setpieces') {
+    if (!CORE_SHORT.includes(short)) return null;
+    const checkpoints = CORE_SETPIECE_OVERRIDES[short] ?? DEFAULT_CORE_SETPIECES;
+    return {
+      checkpoints: [...checkpoints],
+      recipes: checkpoints.map((name) => ({ cp: name, ...recipe(short, name) })),
+    };
   }
   if (cp === 'mech') {
     // Live lightning in the Storm Wall, or the blast-door pair after its entrance at tick 388.
@@ -78,7 +178,7 @@ export function recipe(short, cp) {
 }
 const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '', weapon: 'wpn_flamer' };
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) continue;
@@ -86,12 +186,17 @@ function parseArgs(argv) {
     o[k] = ['fast-forward', 'hold-fire', 'allow-stale', 'terrain-only'].includes(k) ? true : argv[++i];
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
+  o.stageList = o.stages === 'all' ? [...CLASSIC, ...CORE_SHORT] : o.stages === 'classic' ? CLASSIC : o.stages === 'core' ? CORE_SHORT : o.stages.split(',');
+  const rawCheckpoints = o.checkpoints.split(',').map((cp) => cp.trim()).filter(Boolean);
+  const expandedCheckpoints = new Set(o.stageList.flatMap((short) =>
+    CLASSIC.includes(short) || CORE_SHORT.includes(short) ? expandCheckpoints(short, rawCheckpoints) : rawCheckpoints,
+  ));
   if (!Number.isInteger(o.filmstrip) || o.filmstrip < 0) throw new Error('--filmstrip must be a non-negative integer');
   if (!Number.isInteger(o.step) || o.step < 1) throw new Error('--step must be a positive integer');
-  if (o.filmstrip > 0 && !o.checkpoints.split(',').includes(o['filmstrip-at'])) {
+  if (o.filmstrip > 0 && !rawCheckpoints.includes(o['filmstrip-at']) && !expandedCheckpoints.has(o['filmstrip-at'])) {
     throw new Error(`--filmstrip-at ${o['filmstrip-at']} is not in --checkpoints ${o.checkpoints}`);
   }
-  if (o.checkpoints.split(',').includes('arena') && (o['fast-forward'] || o.wait !== undefined)) {
+  if (rawCheckpoints.includes('arena') && (o['fast-forward'] || o.wait !== undefined)) {
     throw new Error('arena uses fixed checkpoints at normal scroll speed; omit --fast-forward and --wait');
   }
   if (o['filmstrip-at'] === 'arena' && o.filmstrip * o.step > 360) {
@@ -101,7 +206,6 @@ function parseArgs(argv) {
   o.out = resolve(ROOT, o.out ?? `agents/graphics-review/captures/${o.label}`);
   const [vw, vh] = o.viewport.split('x').map(Number);
   o.vw = vw; o.vh = vh;
-  o.stageList = o.stages === 'all' ? [...CLASSIC, ...CORE_SHORT] : o.stages === 'classic' ? CLASSIC : o.stages === 'core' ? CORE_SHORT : o.stages.split(',');
   return o;
 }
 
@@ -131,6 +235,7 @@ export async function captureArena(page, endPx, tickTo, shot) {
     };
   });
   await tickTo((await state()).tick + 140); // let the sector banner expire
+  await page.evaluate(purgeTransientEntitiesForTeleport);
   await page.evaluate((px) => {
     const t = window.__FIRE_SHARKER__.getWorldState().timeline;
     t.segmentScrollPxFx = px * 256;
@@ -273,8 +378,15 @@ async function capture(browser, o, manifest, fail) {
       await tickTo(state.tick + Math.min(300, target - state.segmentTick));
     }
   }
-  /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up). */
-  const teleport = (px) => page.evaluate((px) => { const t = window.__FIRE_SHARKER__.getWorldState().timeline; t.segmentScrollPxFx += px * 256; t.totalScrollPxFx += px * 256; }, px);
+  /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up), and opening-wave transient entities are purged so they never ghost onto destination terrain. */
+  const teleport = async (px) => {
+    await page.evaluate(purgeTransientEntitiesForTeleport);
+    await page.evaluate((px) => {
+      const t = window.__FIRE_SHARKER__.getWorldState().timeline;
+      t.segmentScrollPxFx += px * 256;
+      t.totalScrollPxFx += px * 256;
+    }, px);
+  };
   async function fastForward(px) { // legacy path: 10x scroll speed, every wave spawns at once
     const t0 = await page.evaluate(() => window.__FIRE_SHARKER__.getWorldState().timeline.segmentScrollPxFx);
     await until(({ t0, px }) => { const w = window.__FIRE_SHARKER__.getWorldState(); if (!w) return true; w.timeline.scrollSpeedFx = 2560;
@@ -306,9 +418,15 @@ async function capture(browser, o, manifest, fail) {
     }
     if (await worldTick() !== tick) throw new Error(`tick changed during terrain capture for ${file}`);
   }
-  async function shot(name, filmstripAt, targetFrame) {
+  async function shot(name, filmstripAt, targetFrame, short) {
     const filmstrip = [];
-    if (filmstripAt === o['filmstrip-at']) {
+    const matchesFilmstrip = filmstripAt === o['filmstrip-at'] || (
+      o['filmstrip-at'] === 'setpieces' &&
+      short !== undefined &&
+      CORE_SHORT.includes(short) &&
+      (CORE_SETPIECE_OVERRIDES[short] ?? DEFAULT_CORE_SETPIECES).includes(filmstripAt)
+    );
+    if (matchesFilmstrip) {
       for (let f = 0; f < o.filmstrip; f++) filmstrip.push(`${name}-film-${String(f).padStart(2, '0')}-canvas.png`);
     }
     expectedFiles.push(`${name}-canvas.png`, `${name}-page.png`, ...filmstrip);
@@ -330,7 +448,7 @@ async function capture(browser, o, manifest, fail) {
   }
 
   for (const short of o.stageList) {
-    for (const cp of o.checkpoints.split(',')) {
+    for (const cp of expandCheckpoints(short, o.checkpoints)) {
       try {
         const r = recipe(short, cp);
         if (!r) continue;
@@ -344,7 +462,7 @@ async function capture(browser, o, manifest, fail) {
           try {
             await launch(sectorOf(short), r.seg);
             await captureArena(page, r.endPx, tickTo, (label, details) =>
-              shot(`${short}-boss-${label}`, label === 'approach' ? cp : null, details));
+              shot(`${short}-boss-${label}`, label === 'approach' ? cp : null, details, short));
           } finally {
             await style.evaluate((node) => node.remove());
           }
@@ -353,7 +471,7 @@ async function capture(browser, o, manifest, fail) {
         if (r.segmentTick !== undefined) {
           await launch(sectorOf(short), r.seg, 0);
           const frame = await reachSegmentTick(r.seg, r.segmentTick);
-          await shot(`${short}-${cp}`, cp, frame);
+          await shot(`${short}-${cp}`, cp, frame, short);
           continue;
         }
         if (r.corePreScrollPx) {
@@ -379,7 +497,7 @@ async function capture(browser, o, manifest, fail) {
         }
         await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         await page.clock.runFor(16); // let the last render land
-        await shot(`${short}-${cp}`, cp);
+        await shot(`${short}-${cp}`, cp, undefined, short);
       } catch (e) { fail(`${short} ${cp}: ${e.message}`); }
     }
   }
