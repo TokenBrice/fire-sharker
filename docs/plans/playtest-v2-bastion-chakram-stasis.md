@@ -1,6 +1,6 @@
 # Playtest v2 Tuning Plan — HG-9 Iron Bastion Mobile Rework, KX-6 Cobalt Glaive Draven Catch Polish & Stasis Field Tap-Once
 
-**Status:** Approved by owner (2026-12-24, following T2/T5 live playtest)  
+**Status:** Completed (2026-12-24; reviewed by Astra + Opus dual council, re-frozen at `CONTENT_HASH = 4_157_904_827`, balanced across Core & Classic T0/T2)  
 **Base Commit:** `57a1345907ba67daffeac1053552b6b30d7b001f` (`main`)  
 **Schema Impact:** Zero `SIM_SCHEMA_VERSION` bump (stays `10`), lossless `ProfileSaveV4`, zero forbidden paths (`src/content/sectors/**`, `src/content/classic/**`, tiles/landmarks untouched).
 
@@ -59,3 +59,14 @@ Replaces the stationary "hold still to plant" Flak Beacons / Firewall:
 | **Wave 1** | Parallel zero-overlap sim/content/HUD seats: **W1A** (Iron Bastion range + `FLAK WALL` + mobile `BARRAGE`) and **W1B** (Chakram coherent Draven catch + Stasis tap-once) | 2× Neon High (isolated worktrees) | `check:boundaries`, `typecheck`, owning sim/render/UI suites |
 | **Wave 2** | Shared UI/preview sync (`refitModel.ts`, `patternModel.ts`, `viz/overhauls/flame.ts`, `overhaulPreview.test.ts`, `refitCardText.test.ts`, `determinism.test.ts`, `v07Baselines.test.ts`) | Integration | All UI/preview/refit/baseline tests |
 | **Review + Wave 3** | Dual-reviewer audit (`gpt-6.3-astra` high + `claude-opus-5-6` high), fix findings, live `pnpm balance:sweep` (T0 & T2), `pnpm freeze:sim -- --write`, `docs/decisions.md` + `CORE_DESIGN.md`, full `PLAYWRIGHT_PORT=<free> pnpm verify:v1`, `gfx:capture` visual check | Dual Council + Integration | Full `verify:v1` exit 0 |
+
+---
+
+## 5. Live Balance Sweep Telemetry (`average` bot, 12 seeds × T0 & T2)
+
+| Plane | Core T0 (clears / boss s) | Classic T0 (clears / boss s) | Core T2 (clears / boss s) | Classic T2 (clears / boss s) |
+| --- | --- | --- | --- | --- |
+| **HG-9 Iron Bastion** | `12/12` · `30.2 s` | `12/12` · `29.8 s` | `9/12` · `35.4 s` | `12/12` · `33.0 s` |
+| **KX-6 Cobalt Glaive** | `12/12` · `33.1 s` | `12/12` · `28.3 s` | `9/12` · `37.5 s` | `12/12` · `31.0 s` |
+
+- `CONTENT_HASH = 4_157_904_827` (`SIM_SCHEMA_VERSION = 10` preserved, all 20 Core & Classic golden windows `contentHash only`).
