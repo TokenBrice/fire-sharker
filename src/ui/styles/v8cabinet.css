@@ -63,7 +63,9 @@
   --ok: #50c862;
   --info: #f2d482;
   --lime: #a8f000;
-  --cobalt: #8cb8d8;
+  --cobalt: #4294ff;
+  --cobalt-bright: #8cc4ff;
+  --cobalt-dim: #1c4ba8;
   --frag: #e09048;
   --p1-c: #e2483a;
   /* p6 (#13): P2 cool cyan-steel accent matching White / Pale Steel + Cyan livery */
@@ -142,13 +144,15 @@ html.fs-v8ui body,
   line-height: 1.25;
   text-rendering: geometricPrecision;
 }
-/* Five-weapon identity accents matching live v0.8 L4 shot palettes (distinct from --info cream). */
+/* Six-weapon identity accents matching live v0.8 L4 shot palettes (distinct from --info cream). */
 .fs-v8ui .hue-cyan { --hue: #20e6dc; }
 .fs-v8ui .tone-cyan { --tone: #20e6dc; color: #20e6dc; }
 .fs-v8ui .hue-emerald { --hue: #2ee58d; }
 .fs-v8ui .hue-lime { --hue: #a8f000; }
 .fs-v8ui .hue-amber { --hue: #ffaa24; }
 .fs-v8ui .hue-crimson { --hue: #f25c19; }
+.fs-v8ui .hue-cobalt { --hue: #4294ff; --hue-bright: #8cc4ff; --hue-dim: #1c4ba8; }
+.fs-v8ui .tone-cobalt { --tone: #4294ff; color: #4294ff; }
 .fs-v8ui .fs-root img,
 .fs-v8ui .fs-root canvas { image-rendering: pixelated; }
 
@@ -435,6 +439,11 @@ html.fs-v8ui body,
   color: var(--v8-brass-4);
   background: #2b2416;
   box-shadow: inset var(--px) var(--px) 0 var(--v8-brass-2);
+}
+.fs-v8ui .fs-badge.tone-cobalt {
+  color: #eaf6ff;
+  background: #142a52;
+  box-shadow: inset var(--px) var(--px) 0 #4294ff;
 }
 
 /* Segmented gauges: clearly visible recessed channel + chunky lit segments (zero 1px hairlines!) */
@@ -2162,13 +2171,14 @@ html.fs-v8ui body,
   padding: calc(0.5 * var(--px)) calc(5 * var(--px));
 }
 
-/* ── Plane-Select Cards: Compact crisp arcade cards (ZERO internal scroll!) leaving >=45% for the key-art banner ── */
+/* ── Plane-Select Cards: 6-card row at 1280×720 (~206 px each, ZERO internal scroll!) leaving >=45% for the key-art banner ── */
 .fs-v8ui .fs-fd-deck {
-  gap: calc(3 * var(--px));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: calc(2 * var(--px));
 }
 .fs-v8ui .fs-plane-card {
   gap: calc(0.5 * var(--px));
-  padding: calc(1 * var(--px)) calc(2.5 * var(--px)) calc(1 * var(--px));
+  padding: calc(1 * var(--px)) calc(2 * var(--px)) calc(1 * var(--px));
   overflow: hidden;
   background: linear-gradient(180deg, rgb(32 39 52 / 0.94) 0, rgb(16 20 30 / 0.96) 82%);
 }
@@ -2192,15 +2202,25 @@ html.fs-v8ui body,
   gap: calc(0.5 * var(--px));
 }
 .fs-v8ui .fs-plane-stats > div {
-  padding: 0 calc(2 * var(--px));
+  padding: 0 var(--px);
   line-height: 1;
 }
+.fs-v8ui .fs-plane-stats dt,
 .fs-v8ui .fs-plane-stats dd {
+  font-size: max(11px, calc(7 * var(--px)));
   line-height: 1;
 }
-.fs-v8ui .fs-plane-rule {
-  padding: calc(0.5 * var(--px)) calc(2 * var(--px));
+.fs-v8ui .fs-root .fs-plane-rule {
+  padding: calc(0.5 * var(--px)) var(--px);
+  font-size: max(11px, calc(7 * var(--px)));
   line-height: 1;
+}
+.fs-v8ui .fs-plane-card .fs-wcard-full {
+  font-size: max(11px, calc(7 * var(--px)));
+}
+.fs-v8ui .fs-plane-preview .fs-spp-lv {
+  font-size: max(11px, calc(6.5 * var(--px)));
+  padding: calc(0.5 * var(--px)) var(--px);
 }
 .fs-v8ui .fs-plane-visual {
   flex: none;
@@ -2227,8 +2247,8 @@ html.fs-v8ui body,
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: calc(40 * var(--px));
-  min-height: calc(40 * var(--px));
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   background:
     radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--hue, #f2c42c) 20%, transparent) 0, transparent 70%),
@@ -2276,7 +2296,7 @@ html.fs-v8ui body,
   user-select: none;
   filter: drop-shadow(var(--px) calc(2 * var(--px)) 0 rgb(6 8 16 / 0.75));
 }
-/* In 2P co-op when both pilots highlight the same card, keep total spread <= 7 art px so both 56x38 portraits fit unclipped inside the 64x40 bay on exact integer --px coordinates */
+/* In 2P co-op when both pilots highlight the same card, keep total spread <= 6 art px (±3 art px) so both 56x38 portraits fit unclipped inside the 62-art-px bay on exact integer --px coordinates */
 .fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-primary {
   position: relative;
   z-index: 2;
@@ -2285,7 +2305,7 @@ html.fs-v8ui body,
 .fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-wingman-p2 {
   position: absolute;
   z-index: 1;
-  transform: translate(calc(4 * var(--px)), 0);
+  transform: translate(calc(3 * var(--px)), 0);
   opacity: 0.92;
 }
 
@@ -2379,7 +2399,8 @@ html.fs-v8ui body,
   margin-top: 0;
   height: calc(39 * var(--px));
   min-height: calc(39 * var(--px));
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  grid-template-columns: minmax(calc(58 * var(--px)), 1fr) calc(33 * var(--px));
+  gap: calc(2 * var(--px));
 }
 /* #13 Flight Deck 2P cyan-steel cursors & ready pills */
 .fs-v8ui .fs-plane-cursor.is-p2 {
@@ -2481,6 +2502,7 @@ html.fs-v8ui body,
 .fs-v8ui .fs-v8-plaque-wrap.is-wpn_beam .fs-v8-plaque-led.is-cap.is-on { background: #50c862; }
 .fs-v8ui .fs-v8-plaque-wrap.is-wpn_seeker .fs-v8-plaque-led.is-cap.is-on { background: #a8f000; }
 .fs-v8ui .fs-v8-plaque-wrap.is-wpn_flame .fs-v8-plaque-led.is-cap.is-on { background: #ffaa24; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_chakram .fs-v8-plaque-led.is-cap.is-on { background: #4294ff; }
 .fs-v8ui .fs-v8-plaque-led.is-shield.is-on {
   background: #50c862;
   box-shadow: inset 0 0 0 var(--px) rgb(168 244 148 / 0.45);

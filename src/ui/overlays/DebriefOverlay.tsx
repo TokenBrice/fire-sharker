@@ -1,7 +1,7 @@
 // Fire Sharker v0.7 — pure-arcade Debrief "Sortie Report" (debrief !== null).
 //
 // Score, High Scores (top 5 + this run's rank), Best Sector / Campaign ticks, Bosses Cleared, Threat
-// Clear badge progress (x/30), the per-pilot Build Summary (Overhauls + System Modules), Retry and
+// Clear badge progress (x/36), the per-pilot Build Summary (Overhauls + System Modules), Retry and
 // Return to Flight Deck. Pure Score, zero meta-currency.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DebriefSummarySnapshot, GameActions, HudSnapshot, PilotBuildSummary } from '@app/hudStore';
@@ -31,8 +31,8 @@ export interface DebriefOverlayProps {
   readonly actions: GameActions;
 }
 
-/** 5 planes × Threat 0–5. */
-export const THREAT_BADGE_TOTAL = 30;
+/** 6 planes × Threat 0–5. */
+export const THREAT_BADGE_TOTAL = 36;
 
 function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; readonly sub: string; readonly tone: 'emerald' | 'crimson' | 'amber' } {
   const sel = d.sortieSelection;

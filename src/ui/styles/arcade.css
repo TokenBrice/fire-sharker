@@ -81,7 +81,7 @@
 .hue-scarlet { --hue: var(--scarlet); }
 .hue-emerald { --hue: var(--emerald); }
 .hue-lime { --hue: var(--lime); }
-.hue-cobalt { --hue: var(--cobalt); }
+.hue-cobalt { --hue: var(--cobalt); --hue-bright: var(--cobalt-bright, #8cc4ff); --hue-dim: var(--cobalt-dim, #1c4ba8); }
 .hue-violet { --hue: var(--violet); }
 
 .fs-dim { color: var(--ink-dim); }
@@ -1232,8 +1232,8 @@
 }
 .fs-deck {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: calc(10 * var(--u));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
   min-height: 0;
 }
 .fs-wcard {
@@ -1692,7 +1692,7 @@
 .fs-fd-strip [data-focused='true'] { outline: 2px solid var(--focus, var(--cursor)); outline-offset: 1px; }
 
 /* ---- deck ---- */
-.fs-fd-deck { gap: 8px; align-items: stretch; }
+.fs-fd-deck { gap: 4px; align-items: stretch; }
 .fs-fd-deck.is-dual:focus { outline: none; }
 /* Header: [idx | callsign] over a full-width `CODE · PILLAR` line, so no card truncates at 1280×720
    (solo or 2P). The P1/P2 cursor tags live in the visual well, never in the title row. */

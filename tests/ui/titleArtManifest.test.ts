@@ -255,7 +255,7 @@ afterEach(() => {
 });
 
 describe('v0.8 title screen & attract flow (tasks g9 + q1)', () => {
-  it('default lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 5 plane sprite bays while preserving testids and focus indices', () => {
+  it('default lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 6 plane sprite bays while preserving testids and focus indices', () => {
     window.history.replaceState({}, '', '/');
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
     expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();

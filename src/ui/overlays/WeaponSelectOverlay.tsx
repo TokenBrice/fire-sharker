@@ -1,11 +1,11 @@
 // Fire Sharker v0.7 — the FLIGHT DECK (screen === 'title'). Picking a weapon IS picking the plane.
 //
-//   top      : FIRE SHARKER marquee · 30-badge Threat counter · [notice ✕] [OPTIONS] [CONTROLS]
+//   top      : FIRE SHARKER marquee · 36-badge Threat counter · [notice ✕] [OPTIONS] [CONTROLS]
 //   mode     : [ 1P SOLO | 2P CO-OP ] · [ CAMPAIGN | DROP-IN | BOSS PRACTICE ]
 //   campaign : [ FIRE SHARKER 10 SECTORS | CLASSIC 10-STAGE ]
 //   submode  : [ARCADE PURE] + Threat 0–5 (gated) | Drop-In Acts (clearedBossIds) |
 //              Boss Practice ◂boss▸ ◂phase▸ [MY LAST BUILD] — plus the Doctrine Kit selector (3 per plane)
-//   deck     : 5 aircraft cards (socket-less ShipSchematic + live pattern + hitbox/speed/shield/bombs +
+//   deck     : 6 aircraft cards (socket-less ShipSchematic + live pattern + hitbox/speed/shield/bombs +
 //              chassis rule + 6 Threat Clear badges)
 //   launch   : [READY] [SWAP P1/P2 INPUTS] (2P) · [LAUNCH] · optional [RESUME] [DISCARD] checkpoint
 //

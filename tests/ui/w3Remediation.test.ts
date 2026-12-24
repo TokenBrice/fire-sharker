@@ -22,7 +22,7 @@ import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
-import { PREVIEW_PLAYER_X, PatternSim, SEEKER_LAUNCH_COAST_TICKS, SEEKER_MAX_TURN_RAD, falloffAt, powerScore } from '@ui/viz/patternModel';
+import { PREVIEW_PLAYER_X, PatternSim, WASP_BASE_SWIVEL_ANG, WASP_WHIP_SWIVEL_ANG, falloffAt, powerScore } from '@ui/viz/patternModel';
 import { ShipSchematic } from '@ui/viz/ShipSchematic';
 import { ShotPatternPreview, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
@@ -438,7 +438,7 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
       act(() => root?.render(createElement(ShotPatternPreview, { weaponId: 'wpn_spread', level: 3, reducedFlash: false, testId: 'direct-spp' })));
       expect(rafSpy).toHaveBeenCalled();
 
-      // fillRect-only mount safety across ALL 5 weapons (zero arc/stroke/beginPath calls on a minimal Canvas2D stub).
+      // fillRect-only mount safety across ALL 6 weapons + Wasp/Chakram Overhauls (zero arc/stroke/beginPath calls on a minimal Canvas2D stub).
       for (const weaponId of Object.keys(WEAPON_PLANES) as (keyof typeof WEAPON_PLANES)[]) {
         for (const lv of [1, 6] as const) {
           (fakeCtx.fillRect as ReturnType<typeof vi.fn>).mockClear();
@@ -446,6 +446,15 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
             act(() => root?.render(createElement(ShotPatternPreview, { weaponId, level: lv, reducedFlash: true, testId: `fillrect-${weaponId}-${lv}` })));
           }, `fillRect-only mount ${weaponId} Lv${lv}`).not.toThrow();
           expect(fakeCtx.fillRect, `fillRect called for ${weaponId} Lv${lv}`).toHaveBeenCalled();
+        }
+      }
+      for (const weaponId of ['wpn_seeker', 'wpn_chakram'] as const) {
+        for (const mask of [0b000_000_111, 0b000_111_000, 0b111_000_000]) {
+          (fakeCtx.fillRect as ReturnType<typeof vi.fn>).mockClear();
+          expect(() => {
+            act(() => root?.render(createElement(ShotPatternPreview, { weaponId, level: 6, baseUpgradeMask: 0, previewUpgradeMask: mask, reducedFlash: true })));
+          }, `fillRect-only overhaul ${weaponId} mask ${mask}`).not.toThrow();
+          expect(fakeCtx.fillRect).toHaveBeenCalled();
         }
       }
     } finally {
@@ -593,41 +602,43 @@ describe('P1-4 + P1-6: CombatFrame single captions and the afterburner row', () 
 });
 
 describe('P1-7 + P1-8: Seeker/Flamer preview parity & socket-less schematic', () => {
-  it('wpn_seeker preview matches the v0.6 sim turn rate (22 Ang/t) with an 8-tick straight wing-pod launch coast before homing engages', () => {
-    expect(SEEKER_MAX_TURN_RAD).toBeCloseTo((22 / 1024) * Math.PI * 2, 6);
-    expect(SEEKER_LAUNCH_COAST_TICKS).toBe(8);
-    const sim = new PatternSim({ weaponId: 'wpn_seeker', level: 2 });
-    sim.step(); // fires on tick 0: wing-pod fan launch at age 0, zero steering on the launch step
-    const homing = sim.shots.find((s) => s.kind === 'seeker_homing');
-    expect(homing).toBeDefined();
-    if (homing) {
-      // Macross bloom: launched outward along the wing-pod fan angle (never straight up the centre lane).
-      const launchVx = homing.vx;
-      const launchVy = homing.vy;
-      expect(launchVx).not.toBe(0);
-      expect(Math.sign(launchVx)).toBe(Math.sign(homing.x - PREVIEW_PLAYER_X));
-      let prevAng = Math.atan2(launchVy, launchVx);
-
-      // Launch coast (age 0..7): velocity untouched, so every step flies dead straight along the fan angle (diff === 0).
-      for (let step = 2; step <= SEEKER_LAUNCH_COAST_TICKS; step++) {
-        sim.step();
-        const ang = Math.atan2(homing.vy, homing.vx);
-        expect(Math.abs(ang - prevAng)).toBe(0);
-        expect(homing.vx).toBe(launchVx);
-        expect(homing.vy).toBe(launchVy);
-        prevAng = ang;
-      }
-      expect(homing.age).toBe(SEEKER_LAUNCH_COAST_TICKS);
-      expect(homing.hit.size).toBe(0);
-
-      // Coast complete (age >= 8): homing engages on this very step, clamped to the sim's 22 Ang/t turn rate.
+  it('wpn_seeker preview emits non-homing Volt Wing-Pods bolts that weave and counter-swivel; wpn_chakram boomerangs back to the plane', () => {
+    expect(WASP_BASE_SWIVEL_ANG).toBe(46);
+    expect(WASP_WHIP_SWIVEL_ANG).toBe(102);
+    const sim = new PatternSim({ weaponId: 'wpn_seeker', level: 4 });
+    sim.step();
+    expect(sim.pods).toHaveLength(4);
+    const hull = sim.shots.find((s) => s.kind === 'seeker_hull');
+    const pod = sim.shots.find((s) => s.kind === 'seeker_pod');
+    expect(hull).toBeDefined();
+    expect(pod).toBeDefined();
+    expect(hull!.vx).toBe(0);
+    expect(pod!.homingTargetIdx).toBe(-1);
+    // Pod bolts fly straight along their launch swivel heading (zero enemy-homing turn).
+    const launchVx = pod!.vx;
+    const launchVy = pod!.vy;
+    expect(launchVx).not.toBe(0);
+    for (let i = 0; i < 12; i++) {
       sim.step();
-      const ang2 = Math.atan2(homing.vy, homing.vx);
-      const diff = Math.abs(ang2 - prevAng);
-      expect(diff).toBeGreaterThan(0);
-      expect(diff).toBeLessThanOrEqual(SEEKER_MAX_TURN_RAD + 1e-6);
-      expect(Math.hypot(homing.vx, homing.vy)).toBeCloseTo(homing.speed, 9);
+      if (sim.shots.includes(pod!)) {
+        expect(pod!.vx).toBe(launchVx);
+        expect(pod!.vy).toBe(launchVy);
+      }
     }
+    // Plane weaves away from centre while trailing pods follow behind it.
+    expect(sim.playerX).not.toBe(PREVIEW_PLAYER_X);
+
+    // Kinetic Chakram launches outbound, hovers at apex, returns toward the plane, and emits a catch glint.
+    const chk = new PatternSim({ weaponId: 'wpn_chakram', level: 3 });
+    let sawReturn = false;
+    let sawCatch = false;
+    for (let i = 0; i < 100; i++) {
+      chk.step();
+      if (chk.shots.some((s) => s.kind === 'chakram_disc' && s.returnPhase === 2)) sawReturn = true;
+      if (chk.sparks.some((sp) => sp.kind === 'catch_glint')) sawCatch = true;
+    }
+    expect(sawReturn).toBe(true);
+    expect(sawCatch).toBe(true);
   });
 
   it('wpn_flamer powerScore accounts for the full static center core + 0.28× duty cycle on the sweeping flank emitters', () => {

@@ -1,12 +1,13 @@
-// Fire Sharker v0.7 — live 5-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
+// Fire Sharker v0.9 — live 6-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
 //
 // Draws the weapon-bound plane's `PLANE_HULLS` scanline mini-silhouette (true scale), live projectiles from the real 6-tier emitter tables:
-//   - wpn_spread : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
-//   - wpn_flame  : Solar Gold-Orange Shark Torch (rolling chevron waves + growing dashed hard-cap range wall 170 -> 260 px)
-//   - wpn_beam   : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
-//   - wpn_seeker : 100% homing volt-lime wing-pod swarm + Twin Heavy Cruise Seekers + curved vapor contrails
-//   - wpn_flamer : 1989 Fire Shark Flamer — billowing scarlet-orange-gold tendrils + wingtip ignition bulbs (Lv 4-6)
-//                  + boiling 3-sphere fireball tip crowns (static 0° center + continuous back-and-forth side sweeps)
+//   - wpn_spread  : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
+//   - wpn_flame   : Solar Gold-Orange Shark Torch (rolling chevron waves + growing dashed hard-cap range wall 170 -> 260 px)
+//   - wpn_beam    : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
+//   - wpn_seeker  : Volt Wing-Pods — weaving plane + hull twin cannon + 1..4 trailing counter-swiveling volt-lime wing-pods (zero homing)
+//   - wpn_flamer  : 1989 Fire Shark Flamer — billowing scarlet-orange-gold tendrils + wingtip ignition bulbs (Lv 4-6)
+//                   + boiling 3-sphere fireball tip crowns (static 0° center + continuous back-and-forth side sweeps)
+//   - wpn_chakram : Kinetic Chakram — spinning Electric Cobalt-Steel piercing boomerang discs with apex hover & catch return glint
 //
 // • Auto-pauses while `document.hidden` · static long-exposure still under `prefers-reduced-motion` or `reducedFlash`.
 // • `autoMorph` + `ambientCycle`: smoothly climbs Lv 1 -> Lv 6 MAX (with subtle tier-up ring flash on Lv N -> N+1).
@@ -99,7 +100,7 @@ const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_beam: '#2ee58d',
   wpn_seeker: '#a8f000',
   wpn_flamer: '#f25c19',
-  wpn_chakram: '#5ca4ff',
+  wpn_chakram: '#4294ff',
 };
 
 const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/jsdom/i.test(navigator.userAgent);
@@ -407,24 +408,6 @@ const SPREAD_CRESCENT_CORE: readonly (readonly [number, number])[] = [
   [1, -2],
   [0, -1],
 ];
-const SEEKER_CRUISE_FINS: readonly (readonly [number, number])[] = [
-  [-2, 1],
-  [2, 1],
-  [-1, 2],
-  [1, 2],
-];
-const SEEKER_CRUISE_BODY: readonly (readonly [number, number])[] = [
-  [-1, 0],
-  [0, 0],
-  [1, 0],
-  [-1, 1],
-  [0, 1],
-  [1, 1],
-];
-const SEEKER_CRUISE_NOSE: readonly (readonly [number, number])[] = [
-  [0, -2],
-  [0, -1],
-];
 const SEEKER_MICRO_BODY: readonly (readonly [number, number])[] = [
   [-1, 1],
   [0, 0],
@@ -547,31 +530,79 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
         }
         break;
       }
-      case 'seeker_homing':
-      case 'seeker_cruise': {
-        const isCruise = s.kind === 'seeker_cruise';
-        // Curved vapor contrail along recent trail history
+      case 'seeker_hull': {
+        // Volt Wing-Pods hull twin cannon: crisp straight volt-lime bolt
+        ctx.fillStyle = '#0b0d1a';
+        ctx.fillRect(x - 1, y - 1, 3, 5);
+        ctx.fillStyle = '#529206';
+        ctx.fillRect(x, y + 1, 1, 2);
+        ctx.fillStyle = hue;
+        ctx.fillRect(x, y - 1, 1, 3);
+        ctx.fillStyle = '#eeff96';
+        ctx.fillRect(x, y - 1, 1, 1);
+        break;
+      }
+      case 'seeker_pod': {
+        // Trailing wing-pod volt bolt rotated cleanly along pod swivel heading (zero homing)
+        ctx.fillStyle = '#0b0d1a';
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_MICRO_BODY);
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#eeff96', SEEKER_MICRO_NOSE);
+        break;
+      }
+      case 'chakram_disc':
+      case 'chakram_glaive': {
+        const isGlaive = s.kind === 'chakram_glaive';
+        const returning = s.returnPhase === 2;
+        const hovering = s.returnPhase === 1;
+        // Curved Electric Cobalt-Steel slipstream trail
         for (let ti = 0; ti < s.trail.length; ti++) {
           const pt = s.trail[ti]!;
           const frac = (ti + 1) / (s.trail.length + 1);
-          ctx.fillStyle = isCruise
-            ? `rgba(226, 255, 107, ${(0.22 + frac * 0.52).toFixed(2)})`
-            : `rgba(184, 239, 58, ${(0.18 + frac * 0.48).toFixed(2)})`;
-          ctx.fillRect(L(pt.x), L(pt.y), isCruise && frac > 0.6 ? 2 : 1, 1);
+          ctx.fillStyle = returning
+            ? `rgba(140, 196, 255, ${(0.22 + frac * 0.56).toFixed(2)})`
+            : `rgba(66, 148, 255, ${(0.16 + frac * 0.42).toFixed(2)})`;
+          ctx.fillRect(L(pt.x), L(pt.y), isGlaive && frac > 0.5 ? 2 : 1, 1);
         }
-        if (isCruise) {
-          // Heavy Cruise Seeker warhead rotated along flight vector (crisp dark rim + saturated volt-lime body)
-          ctx.fillStyle = '#0b0d1a';
+        const spin = ((sim.tick + s.lane) >> 1) & 1;
+        if (isGlaive) {
+          // Grand Glaive (SAWLANCE III): wide spinning Cobalt-Steel guillotine ring
+          ctx.fillStyle = '#1c4ba8';
+          ctx.fillRect(x - 3, y - 2, 7, 5);
+          ctx.fillRect(x - 2, y - 3, 5, 7);
+          ctx.fillStyle = hue;
           ctx.fillRect(x - 2, y - 2, 5, 5);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#529206', SEEKER_CRUISE_FINS);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_CRUISE_BODY);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#eeff96', SEEKER_CRUISE_NOSE);
-        } else {
-          // Agile Micro-Seeker dart rotated along flight vector (crisp dark rim + saturated volt-lime body)
           ctx.fillStyle = '#0b0d1a';
           ctx.fillRect(x - 1, y - 1, 3, 3);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_MICRO_BODY);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#eeff96', SEEKER_MICRO_NOSE);
+          ctx.fillStyle = '#eaf6ff';
+          if (spin === 0) {
+            ctx.fillRect(x - 3, y, 1, 1);
+            ctx.fillRect(x + 3, y, 1, 1);
+            ctx.fillRect(x, y - 3, 1, 1);
+            ctx.fillRect(x, y + 3, 1, 1);
+          } else {
+            ctx.fillRect(x - 2, y - 2, 1, 1);
+            ctx.fillRect(x + 2, y - 2, 1, 1);
+            ctx.fillRect(x - 2, y + 2, 1, 1);
+            ctx.fillRect(x + 2, y + 2, 1, 1);
+          }
+        } else {
+          // Spinning Kinetic Chakram disc (dark cobalt rim, electric cobalt ring, white-cobalt spinning notches)
+          ctx.fillStyle = returning && sim.chakramRanks[2] >= 1 ? '#8cc4ff' : '#1c4ba8';
+          ctx.fillRect(x - 2, y - 1, 5, 3);
+          ctx.fillRect(x - 1, y - 2, 3, 5);
+          ctx.fillStyle = returning || hovering ? '#8cc4ff' : hue;
+          ctx.fillRect(x - 1, y - 1, 3, 3);
+          ctx.fillStyle = '#0b0d1a';
+          ctx.fillRect(x, y, 1, 1);
+          ctx.fillStyle = '#eaf6ff';
+          if (spin === 0) {
+            ctx.fillRect(x - 2, y, 1, 1);
+            ctx.fillRect(x + 2, y, 1, 1);
+          } else {
+            ctx.fillRect(x, y - 2, 1, 1);
+            ctx.fillRect(x, y + 2, 1, 1);
+          }
         }
         break;
       }
@@ -634,6 +665,7 @@ const ANCHOR_TINT: Readonly<Record<PreviewAnchor['variant'], readonly [string, s
   flare: ['#ff8c1c', '#ffd652', '#fff6d4'],
   tesla: ['#0f8c44', '#2ee58d', '#e8fff0'],
   beacon: ['#73a612', '#b8ef3a', '#f7ffd6'],
+  vortex: ['#1c4ba8', '#4294ff', '#eaf6ff'],
 };
 
 /** N2 `ANCHOR` zones: filled hazard disc, rim and an expanding pulse ring timed to `anchorPulseTicks`. */
@@ -704,6 +736,25 @@ function drawAnchors(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawSty
           ctx.fillRect(x - 1, y - 1, 3, 3);
           break;
         }
+        case 'vortex': {
+          // Slipstream Wake slow vortex: spinning cobalt swirl arms + pale core
+          withAlpha(ctx, 0.25, () => {
+            ctx.fillStyle = zone;
+            fillPixelDisc(ctx, x, y, Math.max(2, r - 1));
+          });
+          ctx.fillStyle = hot;
+          const rot = sim.tick * 0.12;
+          for (let k = 0; k < 3; k++) {
+            const ang = rot + (k * Math.PI * 2) / 3;
+            for (let d = 2; d <= r; d++) {
+              const swirl = ang + d * 0.14;
+              ctx.fillRect(Math.round(x + Math.cos(swirl) * d), Math.round(y + Math.sin(swirl) * d), 1, 1);
+            }
+          }
+          ctx.fillStyle = '#eaf6ff';
+          ctx.fillRect(x, y, 1, 1);
+          break;
+        }
       }
     });
   }
@@ -755,12 +806,82 @@ function drawSurgeOverlay(ctx: CanvasRenderingContext2D, sim: PatternSim, st: Dr
   }
 }
 
+/** Stepped 1 px line using pure `fillRect` (Focus Array links & Static Screen pod tethers). */
+function drawPixelLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, step = 1): void {
+  const n = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
+  for (let i = 0; i <= n; i += step) {
+    const t = i / n;
+    ctx.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), 1, 1);
+  }
+}
+
+/** Trailing Volt Wing-Pods + Wasp VECTOR (reticle / array) & ESCORT (Static Screen tethers) overlays. */
+function drawWingPodsAndLinks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
+  if (sim.weaponId !== 'wpn_seeker' || sim.pods.length === 0) return;
+  const ghost = st.mode === 'ghost';
+  const sx = L(sim.playerX);
+  const sy = L(sim.playerY);
+
+  // ESCORT II Static Screen: static slow tethers bridging plane -> pod 0 -> pod 1 -> ...
+  if (sim.staticScreenActive && shows(OVERHAUL_FEATURE.surge, st)) {
+    ctx.fillStyle = ghost ? GHOST_FAINT : 'rgba(168, 240, 0, 0.72)';
+    let px = sx;
+    let py = sy;
+    for (const pod of sim.pods) {
+      const nx = L(pod.x);
+      const ny = L(pod.y);
+      drawPixelLine(ctx, px, py, nx, ny, 2);
+      px = nx;
+      py = ny;
+    }
+  }
+
+  // VECTOR I+ Pincer Lock focal reticle & VECTOR III Focus Array forward links
+  if (sim.pincerReticleY !== null && !ghost) {
+    const rx = sx;
+    const ry = L(sim.pincerReticleY);
+    if (shows(OVERHAUL_FEATURE.lanes, st) || shows(OVERHAUL_FEATURE.surge, st)) {
+      ctx.fillStyle = 'rgba(168, 240, 0, 0.65)';
+      ctx.fillRect(rx - 3, ry, 2, 1);
+      ctx.fillRect(rx + 2, ry, 2, 1);
+      ctx.fillRect(rx, ry - 3, 1, 2);
+      ctx.fillRect(rx, ry + 2, 1, 2);
+    }
+    if (sim.focusArrayActive && shows(OVERHAUL_FEATURE.surge, st)) {
+      ctx.fillStyle = 'rgba(238, 255, 150, 0.55)';
+      for (const pod of sim.pods) {
+        drawPixelLine(ctx, L(pod.x), L(pod.y), rx, ry, 2);
+      }
+    }
+  }
+
+  // Trailing Volt-Lime Wing-Pods (`1..4`)
+  if (st.mode === 'focus' && !shows(OVERHAUL_FEATURE.lanes, st) && !shows(OVERHAUL_FEATURE.behavior, st)) return;
+  for (const pod of sim.pods) {
+    const x = L(pod.x);
+    const y = L(pod.y);
+    if (ghost) {
+      ctx.fillStyle = GHOST_FILL;
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+      continue;
+    }
+    ctx.fillStyle = '#0b0d1a';
+    ctx.fillRect(x - 2, y - 1, 5, 3);
+    ctx.fillStyle = '#529206';
+    ctx.fillRect(x - 1, y, 3, 1);
+    ctx.fillStyle = pod.snapped ? '#eeff96' : '#a8f000';
+    ctx.fillRect(x - 1, y - 1, 3, 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, y - 1, 1, 1);
+  }
+}
+
 /** N3 `ORBIT`: dotted ring track around the ship + per-variant orbiter pips. */
 function drawOrbit(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
   const o = sim.spec.orbit;
   if (o === null || !shows(OVERHAUL_FEATURE.orbit, st)) return;
-  const cx = L(PREVIEW_PLAYER_X);
-  const cy = L(PREVIEW_PLAYER_Y);
+  const cx = L(sim.playerX);
+  const cy = L(sim.playerY);
   const r = Math.max(4, L(o.radiusPx));
   const ghost = st.mode === 'ghost';
   ctx.fillStyle = ghost ? GHOST_FAINT : 'rgba(234, 246, 255, 0.3)';
@@ -796,6 +917,15 @@ function drawOrbit(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle
         ctx.fillRect(x - 1, y, 3, 1);
         ctx.fillStyle = '#f7ffd6';
         ctx.fillRect(x, y - 1, 1, 1);
+        break;
+      case 'relay':
+        ctx.fillStyle = '#1c4ba8';
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        ctx.fillStyle = '#4294ff';
+        ctx.fillRect(x - 1, y, 3, 1);
+        ctx.fillRect(x, y - 1, 1, 3);
+        ctx.fillStyle = '#eaf6ff';
+        ctx.fillRect(x, y, 1, 1);
         break;
       case 'whirls':
         ctx.fillStyle = '#c4280c';
@@ -844,11 +974,43 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
         break;
       }
       case 'arc': {
-        const x2 = L(sp.x2);
-        ctx.fillStyle = '#b8ffd4';
-        const lo = Math.min(x, x2);
-        const hi = Math.max(x, x2);
-        for (let px = lo; px <= hi; px++) ctx.fillRect(px, y + ((px & 2) === 0 ? 0 : -1), 1, 1);
+        ctx.fillStyle = sim.weaponId === 'wpn_seeker' ? '#eeff96' : '#b8ffd4';
+        drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age + sim.tick, true);
+        break;
+      }
+      case 'catch_glint': {
+        // Kinetic Chakram bright Cobalt-White catch glint around the plane
+        const r = 2 + Math.round((1 - k) * 5);
+        drawPixelRing(ctx, x, y, r, k > 0.5 ? '#eaf6ff' : '#8cc4ff');
+        if (sp.age < 4) {
+          ctx.fillStyle = '#eaf6ff';
+          ctx.fillRect(x - 3, y, 7, 1);
+          ctx.fillRect(x, y - 3, 1, 7);
+        }
+        break;
+      }
+      case 'saw_spark': {
+        // Apex Saw grinding sparks around hovering chakram
+        const r = 2 + (sp.age >> 2);
+        ctx.fillStyle = k > 0.5 ? '#eaf6ff' : '#8cc4ff';
+        for (const [dx, dy] of STAR8) ctx.fillRect(x + dx * r, y + dy * r, 1, 1);
+        break;
+      }
+      case 'snap_burst': {
+        // Brake Snap volt shockwave ring on pod snap
+        const rMax = Math.max(3, L(sp.r ?? 15));
+        drawPixelRing(ctx, x, y, Math.max(1, Math.round(rMax * (1 - k * 0.6))), k > 0.5 ? '#eeff96' : '#a8f000');
+        break;
+      }
+      case 'cutter_zap': {
+        ctx.fillStyle = k > 0.5 ? '#eeff96' : '#a8f000';
+        drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age + sim.tick, true);
+        break;
+      }
+      case 'parry_flash': {
+        ctx.fillStyle = k > 0.5 ? '#eaf6ff' : '#4294ff';
+        ctx.fillRect(x - 2, y, 5, 1);
+        ctx.fillRect(x, y - 2, 1, 5);
         break;
       }
       case 'burn':
@@ -957,8 +1119,8 @@ export function planeMiniSilhouette(weaponId: WeaponId): MiniSilhouette {
 }
 
 function drawShip(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
-  const x = L(PREVIEW_PLAYER_X);
-  const y = L(PREVIEW_PLAYER_Y);
+  const x = L(sim.playerX);
+  const y = L(sim.playerY);
   const mini = planeMiniSilhouette(sim.weaponId);
   const left = x - (mini.w >> 1);
   const top = y - (mini.h >> 1);
@@ -985,8 +1147,8 @@ function drawShip(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
 
 function drawTierFlash(ctx: CanvasRenderingContext2D, sim: PatternSim, flashTicks: number): void {
   if (flashTicks <= 0) return;
-  const x = L(PREVIEW_PLAYER_X);
-  const y = L(PREVIEW_PLAYER_Y);
+  const x = L(sim.playerX);
+  const y = L(sim.playerY);
   const progress = 1 - flashTicks / TIER_FLASH_TICKS;
   const r = 4 + Math.round(progress * 11);
   const prevAlpha = ctx.globalAlpha;
@@ -1048,6 +1210,8 @@ function drawFrame(
   drawShots(ctx, sim, st);
   drawSparks(ctx, sim, st);
   drawSurgeOverlay(ctx, sim, st);
+  if (ghost) drawWingPodsAndLinks(ctx, ghost, GHOST);
+  drawWingPodsAndLinks(ctx, sim, st);
   drawShip(ctx, sim);
   if (ghost) drawOrbit(ctx, ghost, GHOST);
   drawOrbit(ctx, sim, st);
@@ -1085,6 +1249,8 @@ function drawLongExposure(
   drawTargets(ctx, sim, suppressFlash);
   if (!suppressFlash) drawSparks(ctx, sim, st);
   drawSurgeOverlay(ctx, sim, st);
+  if (ghost) drawWingPodsAndLinks(ctx, ghost, GHOST);
+  drawWingPodsAndLinks(ctx, sim, st);
   drawShip(ctx, sim);
   if (ghost) drawOrbit(ctx, ghost, GHOST);
   drawOrbit(ctx, sim, st);

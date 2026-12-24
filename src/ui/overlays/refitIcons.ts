@@ -1,4 +1,4 @@
-// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 23 Modules)
+// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (54 Overhauls + 23 Modules)
 // and Debrief Award Stamps (4 commendation seals), built deterministically via
 // tools/uiart/build_overhaul_icons.mjs and tools/uiart/build_module_icons.mjs.
 import type { DebriefSummarySnapshot } from '@app/hudStore';
@@ -7,7 +7,7 @@ import type { TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import { stageWord } from '../format';
 
-/** All 45 28x28 Weapon Overhaul icons (5 planes x 3 families x 3 ranks; Refit v2 IDs mapped onto the closest existing art). */
+/** All 54 28x28 Weapon Overhaul icons (6 planes x 3 families x 3 ranks). */
 export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   // Cyan Shrike (wpn_spread). Refit v2: Slipstream reuses the Ricochet art (Wall-Bank bounce); Buckshot / Flak keep theirs.
   wu_spread_flak_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_1.png', import.meta.url).href,
@@ -39,7 +39,8 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_beam_refr_1: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_1.png', import.meta.url).href,
   wu_beam_refr_2: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_2.png', import.meta.url).href,
   wu_beam_refr_3: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_3.png', import.meta.url).href,
-  // Volt Wasp (wpn_seeker). Roster v2 closest-art remap until Wave 3A builds bespoke icons.
+  // Volt Wasp (wpn_seeker)
+  // WAVE3A_WIRE: assets/ui/refit/overhaul_wu_seeker_{vector,whip,escort}_{1,2,3}.png
   wu_seeker_vector_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_1.png', import.meta.url).href,
   wu_seeker_vector_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_2.png', import.meta.url).href,
   wu_seeker_vector_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_3.png', import.meta.url).href,
@@ -59,7 +60,8 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_flamer_dragon_1: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_1.png', import.meta.url).href,
   wu_flamer_dragon_2: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_2.png', import.meta.url).href,
   wu_flamer_dragon_3: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_3.png', import.meta.url).href,
-  // Cobalt Glaive (wpn_chakram). Temporary art remap until Wave 3A builds bespoke icons.
+  // Cobalt Glaive (wpn_chakram)
+  // WAVE3A_WIRE: assets/ui/refit/overhaul_wu_chakram_{sawlance,slingshot,aegis}_{1,2,3}.png
   wu_chakram_sawlance_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_1.png', import.meta.url).href,
   wu_chakram_sawlance_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_2.png', import.meta.url).href,
   wu_chakram_sawlance_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_3.png', import.meta.url).href,

@@ -1,14 +1,15 @@
-// Fire Sharker v0.7 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
+// Fire Sharker v0.9 — pure, deterministic 6-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
 //
 // Reads the REAL `WEAPONS` table (+ the run's Overhaul `upgradeMask`, via `WEAPON_UPGRADES` params) and reuses the sim's integer angle LUTs + `fanOffset`,
-// so the preview geometry matches the shipped v0.6 emitters (authentic full-fan patterns, zero FOCUS narrowing):
-//   - wpn_spread : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
-//   - wpn_flame  : Solar Gold-Orange Shark Torch with per-tier growing hard range wall (170 -> 260 px)
-//   - wpn_beam   : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
-//   - wpn_seeker : Auto-swarm Volt-Seeker barrage (8-tick outward Macross wing-pod launch bloom + Cruise Seekers + curved contrails)
-//   - wpn_flamer : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
+// so the preview geometry matches the shipped emitters (authentic full-fan patterns, zero FOCUS narrowing):
+//   - wpn_spread  : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
+//   - wpn_flame   : Solar Gold-Orange Shark Torch with per-tier growing hard range wall (170 -> 260 px)
+//   - wpn_beam    : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
+//   - wpn_seeker  : Volt Wing-Pods — weaving plane + hull twin cannon + 1..4 trailing counter-swiveling wing-pods (zero homing)
+//   - wpn_flamer  : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
+//   - wpn_chakram : Kinetic Chakram — spinning Electric Cobalt-Steel piercing boomerang discs with apex hover & catch return
 //
-// Zero DOM, zero React — unit-tested for reach & kinematic parity across all 5 weapons & 6 levels.
+// Zero DOM, zero React — unit-tested for reach & kinematic parity across all 6 weapons & 6 levels.
 import {
   getWeaponTier,
   type ProjectileEmitterDef,
@@ -55,9 +56,9 @@ export type OverhaulTag = 'N1_FUSE' | 'N2_ANCHOR' | 'N3_ORBIT' | 'CAPSTONE';
 /** N1 `FUSE` visual variants (burst / airburst / cluster nodes, plume & split fans, MIRV, supernova). */
 export type FuseVariant = 'flak_burst' | 'airburst' | 'cluster' | 'plasma_bolt' | 'prism_split' | 'mirv' | 'supernova';
 /** N2 `ANCHOR` visual variants (pulsing hazard zones). */
-export type AnchorVariant = 'slag' | 'tesla' | 'beacon' | 'flare';
+export type AnchorVariant = 'slag' | 'tesla' | 'beacon' | 'flare' | 'vortex';
 /** N3 `ORBIT` visual variants (ring track + orbiter pips). */
-export type OrbitVariant = 'blades' | 'aegis' | 'escort' | 'whirls';
+export type OrbitVariant = 'blades' | 'aegis' | 'escort' | 'whirls' | 'relay';
 /** Capstone surges with a dedicated full-field signature. */
 export type CapstoneSurge = 'rail_cannon' | 'dragon_breath' | 'breach_cannon' | 'mirv_circus';
 
@@ -74,9 +75,10 @@ interface CardVisual {
  * a dedicated surge (Rail Cannon slug, Dragon Breath wall, Breach Cannon cone, MIRV circus).
  */
 export const OVERHAUL_CARD_VISUALS: Readonly<Partial<Record<WeaponUpgradeId, CardVisual>>> = {
-  // Refit v2 Wave 1: empty — the pre-v2 signatures belonged to retired cards. Each weapon seat adds its cards'
-  // signatures here together with its `src/ui/viz/overhauls/<weapon>.ts` preview hook.
+  // Covers every `primitive: 'fuse' | 'anchor' | 'orbit'` card modeled by its weapon preview hook.
   wu_seeker_escort_3: { orbit: 'escort' },
+  wu_chakram_aegis_2: { anchor: 'vortex' },
+  wu_chakram_aegis_3: { orbit: 'relay' },
 };
 
 /** The 3 bits (`ranks I..III`) of Overhaul family `familyIndex` inside a `u16` `upgradeMask`. */
@@ -198,8 +200,9 @@ const pxOfFx = (v: number): number => v / FX_SCALE;
 /** Resolve the preview-only Overhaul geometry for `weaponId` + `upgradeMask` (mask `0` = identity). */
 export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): OverhaulPreviewSpec {
   const picks = overhaulFamilyPicks(weaponId, upgradeMask);
-  // Refit v2: geometry comes from the cards the weapon's preview hook models (Wave 1: none → the bare tier).
-  const modeledPicks = overhaulFamilyPicks(weaponId, previewModeledMask(weaponId, upgradeMask));
+  // Refit v2: geometry comes from the cards the weapon's preview hook models.
+  const modeledMask = previewModeledMask(weaponId, upgradeMask);
+  const modeledPicks = overhaulFamilyPicks(weaponId, modeledMask);
   let coneBps = BPS;
   let speedBps = BPS;
   let reshapeFamily = -1;
@@ -212,7 +215,6 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
   let surge: SurgeSpec | null = null;
   for (const { familyIndex, card } of modeledPicks) {
     const prm = card.params;
-    const vis = OVERHAUL_CARD_VISUALS[card.id];
     if (prm.coneBps !== undefined && prm.coneBps !== BPS) {
       coneBps = prm.coneBps;
       reshapeFamily = familyIndex;
@@ -226,31 +228,42 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
     }
     if ((prm.wallBounces ?? 0) > 0) wallBounces = { familyIndex, count: prm.wallBounces ?? 0 };
     sweepArcBonusAng += prm.sweepArcBonusAng ?? 0;
-    if (vis?.fuse !== undefined) fuse = { variant: vis.fuse, familyIndex, card };
-    if (vis?.anchor !== undefined) {
-      anchor = {
-        variant: vis.anchor,
-        familyIndex,
-        card,
-        radiusPx: pxOfFx(prm.anchorRadiusFx ?? 5_120),
-        lifeTicks: prm.anchorTicks ?? 60,
-        cap: prm.anchorCap ?? 4,
-        pulseTicks: Math.max(1, prm.anchorPulseTicks ?? 15),
-        mergePx: pxOfFx(prm.mergeRadiusFx ?? 4_096),
-        leapPx: vis.anchor === 'slag' ? pxOfFx(prm.secondaryRadiusFx ?? 0) : 0,
-      };
+  }
+  // Collect primitive visuals across all owned modeled ranks (e.g. Chakram AEGIS II vortex anchor + AEGIS III relay orbit).
+  for (let fi = 0; fi < 3; fi++) {
+    for (let rank = 1; rank <= 3; rank++) {
+      const bit = fi * 3 + rank - 1;
+      if ((modeledMask & (1 << bit)) === 0) continue;
+      const card = upgradeForBit(weaponId, bit);
+      if (card === null) continue;
+      const prm = card.params;
+      const vis = OVERHAUL_CARD_VISUALS[card.id];
+      if (vis?.fuse !== undefined) fuse = { variant: vis.fuse, familyIndex: fi, card };
+      if (vis?.anchor !== undefined) {
+        anchor = {
+          variant: vis.anchor,
+          familyIndex: fi,
+          card,
+          radiusPx: pxOfFx(prm.anchorRadiusFx ?? 5_120),
+          lifeTicks: prm.anchorTicks ?? 60,
+          cap: prm.anchorCap ?? 4,
+          pulseTicks: Math.max(1, prm.anchorPulseTicks ?? 15),
+          mergePx: pxOfFx(prm.mergeRadiusFx ?? 4_096),
+          leapPx: vis.anchor === 'slag' ? pxOfFx(prm.secondaryRadiusFx ?? 0) : 0,
+        };
+      }
+      if (vis?.orbit !== undefined) {
+        orbit = {
+          variant: vis.orbit,
+          familyIndex: fi,
+          card,
+          radiusPx: pxOfFx(prm.orbitRadiusFx ?? 6_144),
+          cap: prm.orbitCap ?? 6,
+          angVelAng: prm.orbitAngVelAng ?? 12,
+        };
+      }
+      if (vis?.surge !== undefined) surge = { surge: vis.surge, familyIndex: fi, card };
     }
-    if (vis?.orbit !== undefined) {
-      orbit = {
-        variant: vis.orbit,
-        familyIndex,
-        card,
-        radiusPx: pxOfFx(prm.orbitRadiusFx ?? 6_144),
-        cap: prm.orbitCap ?? 6,
-        angVelAng: prm.orbitAngVelAng ?? 12,
-      };
-    }
-    if (vis?.surge !== undefined) surge = { surge: vis.surge, familyIndex, card };
   }
   return {
     weaponId,
@@ -302,10 +315,12 @@ const VARIANT_LABEL: Readonly<Record<OverhaulSignature['variant'], string>> = {
   tesla: 'TESLA',
   beacon: 'BEACON',
   flare: 'FLARE',
+  vortex: 'VORTEX',
   blades: 'BLADES',
   aegis: 'AEGIS RING',
   escort: 'ESCORT',
   whirls: 'WHIRLS',
+  relay: 'RELAY',
   rail_cannon: 'RAIL CANNON',
   dragon_breath: 'DRAGON BREATH',
   breach_cannon: 'BREACH CANNON',
@@ -357,6 +372,9 @@ export const OVERHAUL_FEATURE = {
 
 const behaviorKey = (weaponId: WeaponId, mask: number): string => JSON.stringify(previewBehaviorsForMask(weaponId, mask));
 
+const rankOfFamily = (picks: readonly OverhaulFamilyPick[], fi: number): number =>
+  picks.find((p) => p.familyIndex === fi)?.card.rank ?? 0;
+
 /** Feature bits whose preview geometry differs between two specs of the same weapon. */
 export function overhaulFeatureDiff(base: OverhaulPreviewSpec, prev: OverhaulPreviewSpec): number {
   const F = OVERHAUL_FEATURE;
@@ -385,6 +403,40 @@ export function overhaulFeatureDiff(base: OverhaulPreviewSpec, prev: OverhaulPre
   if (base.orbit?.variant !== prev.orbit?.variant) out |= F.orbit;
   if (base.surge?.surge !== prev.surge?.surge) out |= F.surge;
   if (behaviorKey(base.weaponId, base.mask) !== behaviorKey(prev.weaponId, prev.mask)) out |= F.behavior;
+  if (base.weaponId === 'wpn_seeker') {
+    const b0 = rankOfFamily(base.picks, 0);
+    const p0 = rankOfFamily(prev.picks, 0);
+    const b1 = rankOfFamily(base.picks, 1);
+    const p1 = rankOfFamily(prev.picks, 1);
+    const b2 = rankOfFamily(base.picks, 2);
+    const p2 = rankOfFamily(prev.picks, 2);
+    if (b0 !== p0) {
+      if (p0 >= 3 && b0 < 3) out |= F.surge;
+      else out |= F.lanes;
+    }
+    if (b1 !== p1) {
+      if (p1 === 1 || b1 === 0) out |= F.lanes;
+      if (p1 >= 2) out |= F.behavior;
+    }
+    if (b2 !== p2) {
+      if (p2 === 1 && b2 === 0) out |= F.behavior;
+      if (p2 === 2 && b2 < 2) out |= F.surge;
+    }
+  } else if (base.weaponId === 'wpn_chakram') {
+    const b0 = rankOfFamily(base.picks, 0);
+    const p0 = rankOfFamily(prev.picks, 0);
+    const b1 = rankOfFamily(base.picks, 1);
+    const p1 = rankOfFamily(prev.picks, 1);
+    const b2 = rankOfFamily(base.picks, 2);
+    const p2 = rankOfFamily(prev.picks, 2);
+    if (b0 !== p0) {
+      if (p0 >= 3 && b0 < 3) out |= F.surge;
+      else if (p0 >= 2 && b0 < 2) out |= F.behavior;
+      else out |= F.lanes;
+    }
+    if (b1 !== p1) out |= F.lanes;
+    if (b2 !== p2 && p2 >= 1 && b2 === 0) out |= F.behavior;
+  }
   return out;
 }
 
@@ -451,16 +503,16 @@ export const PREVIEW_TARGET_Y = 108;
 export const PREVIEW_TARGET_XS: readonly number[] = [51, 93, 135, 177, 219];
 export const PREVIEW_TARGET_R = 9;
 
-/** Matches sim `SEEKER_WING_POD_OFFSET_X_FX = 3_072` (±12 px lateral wing-pod launch). */
-const SEEKER_WING_POD_OFFSET_PX = 12;
-/** Matches sim `SEEKER_LAUNCH_COAST_TICKS = 8` (0.13 s free outward Macross bloom arc before homing engages). */
-export const SEEKER_LAUNCH_COAST_TICKS = 8;
-/** Matches sim `SEEKER_BASE_TURN_ANG = 22` (Angle1024/tick). */
-export const SEEKER_MAX_TURN_RAD = (22 / 1024) * Math.PI * 2;
-/** Matches sim terminal snap `+12 Ang/t` at `age >= 16`. */
-const SEEKER_TERMINAL_SNAP_AGE = 16;
-const SEEKER_TERMINAL_SNAP_RAD = (12 / 1024) * Math.PI * 2;
-const SEEKER_TRAIL_MAX = 8;
+/** Hull twin cannon horizontal offset for Volt Wing-Pods (±6 px, matching sim `HULL_TWIN_OFFSET_X_FX`). */
+export const WASP_HULL_TWIN_OFFSET_PX = 6;
+/** Base Volt Wing-Pods unfocused counter-swivel ceiling (±16° = ±46 Angle1024; ±36° = ±102 with Pendulum Whip). */
+export const WASP_BASE_SWIVEL_ANG = 46;
+export const WASP_WHIP_SWIVEL_ANG = 102;
+/** Kinetic Chakram return steering limit (36 Ang/t base, +20 Ang/t with Curve Pull). */
+export const CHAKRAM_RETURN_TURN_RAD = (36 / 1024) * Math.PI * 2;
+const CHAKRAM_CURVE_TURN_BONUS_RAD = (20 / 1024) * Math.PI * 2;
+const CHAKRAM_CATCH_RADIUS_PX = 18;
+const CHAKRAM_TRAIL_MAX = 7;
 const ANGLE_MASK = 1023;
 
 const clampLevel = (level: number): PreviewLevel =>
@@ -544,15 +596,17 @@ interface ShotRay {
   readonly radiusPx: number;
   readonly damageSub: number;
   readonly pierce: number;
-  readonly homing: boolean;
+  readonly isWingPod: boolean;
   readonly isFlamerSweep: boolean;
 }
+
+const WASP_POD_RAY_OFFSETS: readonly number[] = [-10, 10, -20, 20];
 
 function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
   const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   const out: ShotRay[] = [];
   tier.emitters.forEach((e) => {
-    const homing = id === 'wpn_seeker';
+    const isWingPod = id === 'wpn_seeker' && (e.shotClass ?? 0) === 2;
     const sweepSide = e.sweepSide ?? 0;
     const isFlamerSweep = id === 'wpn_flamer' && sweepSide !== 0;
     for (let i = 0; i < e.count; i++) {
@@ -561,13 +615,24 @@ function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
         : (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
       const vx = fxMul(fxCos(ang), e.speedFx);
       const vy = fxMul(fxSin(ang), e.speedFx);
+      let offsetPx = (e.offsetXFx ?? 0) / FX_SCALE;
+      let slope = vy === 0 ? 0 : vx / -vy;
+      if (id === 'wpn_seeker') {
+        if ((e.shotClass ?? 0) === 1 && e.count === 2) {
+          offsetPx = i === 0 ? -WASP_HULL_TWIN_OFFSET_PX : WASP_HULL_TWIN_OFFSET_PX;
+        } else if (isWingPod) {
+          const podIdx = Math.max(0, Math.min(3, e.tendrilIdx ?? 0));
+          offsetPx = WASP_POD_RAY_OFFSETS[podIdx]! + (e.count === 2 ? (i === 0 ? -3 : 3) : 0);
+          slope = (podIdx & 1) === 0 ? -0.14 : 0.14;
+        }
+      }
       out.push({
-        offsetPx: (e.offsetXFx ?? 0) / FX_SCALE,
-        slope: vy === 0 ? 0 : vx / -vy,
+        offsetPx,
+        slope,
         radiusPx: e.hitboxRadiusFx / FX_SCALE,
         damageSub: e.damageSub,
         pierce: e.pierce,
-        homing,
+        isWingPod,
         isFlamerSweep,
       });
     }
@@ -595,15 +660,23 @@ export function powerScore(id: WeaponId, level: number): number {
       sub += r.damageSub * 0.28;
       continue;
     }
+    if (r.isWingPod) {
+      // Trailing wing-pods can be locked onto the boss lane during Focus.
+      sub += r.damageSub * 0.85;
+      continue;
+    }
     const lateral = r.offsetPx + r.slope * probePx;
-    if (r.homing || Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) {
+    if (Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) {
       sub += r.damageSub;
+    } else if (id === 'wpn_chakram') {
+      // Flank chakrams curve back toward the pilot through the central boss corridor (55% return slice).
+      sub += r.damageSub * 0.55;
     }
   }
   return (sub * falloffAt(id, probePx) * 60) / Math.max(1, tier.cooldownTicks) / 100;
 }
 
-/** Crowd control: swath width at mid-screen × reach share × pierce/homing bonus (dimensionless). */
+/** Crowd control: swath width at mid-screen × reach share × pierce/swivel bonus (dimensionless). */
 export function controlScore(id: WeaponId, level: number): number {
   const lv = clampLevel(level);
   const rays = raysOf(id, lv);
@@ -613,17 +686,17 @@ export function controlScore(id: WeaponId, level: number): number {
   let lo = Infinity;
   let hi = -Infinity;
   let pierce = 0;
-  let homingCount = 0;
+  let podCount = 0;
   for (const r of rays) {
     const x = r.offsetPx + r.slope * d;
     lo = Math.min(lo, x - r.radiusPx);
     hi = Math.max(hi, x + r.radiusPx);
-    pierce += r.pierce;
-    if (r.homing) homingCount += 1;
+    pierce += Math.min(4, r.pierce);
+    if (r.isWingPod) podCount += 1;
   }
   const width = Math.min(PLAYFIELD_W_PX, hi - lo);
-  const homingBoost = homingCount > 0 ? 1.15 : 1;
-  return width * (reach.pct / 100) * (1 + (0.6 * pierce) / rays.length) * homingBoost;
+  const swivelBoost = podCount > 0 ? 1.15 : 1;
+  return width * (reach.pct / 100) * (1 + (0.6 * pierce) / rays.length) * swivelBoost;
 }
 
 const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
@@ -677,10 +750,12 @@ export type PreviewShotKind =
   | 'spread_crescent'
   | 'flame'
   | 'beam'
-  | 'seeker_homing'
-  | 'seeker_cruise'
+  | 'seeker_hull'
+  | 'seeker_pod'
   | 'flamer_core'
   | 'flamer_sweep'
+  | 'chakram_disc'
+  | 'chakram_glaive'
   | 'shrapnel'
   /** N1 `FUSE` child (flak shard / split ray / plume / MIRV / supernova fragment; `genDepth = 1`, never re-fuses). */
   | 'fuse_child'
@@ -690,6 +765,13 @@ export type PreviewShotKind =
   | 'rail_slug'
   /** Extra Overhaul lane dart (Wide Sweep outer darts / Hydra ember darts). */
   | 'overhaul_dart';
+
+export interface PreviewPod {
+  readonly x: number;
+  readonly y: number;
+  readonly aimAng: number;
+  readonly snapped: boolean;
+}
 
 export interface TrailPoint {
   readonly x: number;
@@ -725,9 +807,13 @@ export interface PreviewShot {
   readonly feature: number;
   /** N1 fuse already triggered (airburst primaries keep flying; children never re-fuse). */
   fused: boolean;
-  /** Remaining side-wall bounces (Ricochet family). */
+  /** Remaining side-wall bounces (Ricochet / Ricochet Slingshot). */
   bounces: number;
-  /** Seeker Cruise / breach warhead carrier (MIRV split & Breach Beacon source). */
+  /** Boomerang phase for `wpn_chakram` (`0` outbound → `1` apex hover → `2` return). */
+  returnPhase: 0 | 1 | 2;
+  /** Phase timer for `wpn_chakram` (outbound apex ticks → hover ticks → return ticks). */
+  apexTicks: number;
+  /** Carrier flag for N1 fuse / breach warheads. */
   readonly carrier: boolean;
 }
 
@@ -737,6 +823,16 @@ export type PreviewSparkKind =
   | 'arc'
   | 'burn'
   | 'flamer_boil'
+  /** Kinetic Chakram catch glint at the ship. */
+  | 'catch_glint'
+  /** Apex Saw grinding sparks at chakram apex. */
+  | 'saw_spark'
+  /** Brake Snap volt shockwave ring on pod snap. */
+  | 'snap_burst'
+  /** Pod Cutters ordnance-cutting spark around pods. */
+  | 'cutter_zap'
+  /** Blade Parry / Ricochet Slingshot gleam on returning/bouncing discs. */
+  | 'parry_flash'
   /** N1 fuse detonation node (burst star). */
   | 'fuse_pop'
   /** N1 timed cluster blast ring. */
@@ -838,6 +934,23 @@ function normalizeAngleDiff(diff: number): number {
 const headingAng = (vx: number, vy: number): number =>
   Math.round((Math.atan2(vy, vx) * 1024) / (Math.PI * 2)) & ANGLE_MASK;
 
+const WASP_SNAP_OFFSETS: readonly (readonly [number, number])[] = [
+  [-10, -10],
+  [10, -10],
+  [-20, -4],
+  [20, -4],
+];
+const WASP_LATTICE_CROSS_PX = 10;
+const WASP_RETICLE_RANGE_PX = 160;
+const WASP_WEAVE_AMP_PX = 28;
+const CHAKRAM_WEAVE_AMP_PX = 16;
+const CHAKRAM_CURVE_WEAVE_AMP_PX = 24;
+const CHAKRAM_APEX_TOP_Y_PX = 14;
+const CHAKRAM_DEFAULT_HOVER_TICKS = 4;
+const CHAKRAM_SAW_HOVER_TICKS = 21;
+const CHAKRAM_GUILLOTINE_RANGE_PX = 310;
+const CHAKRAM_GUILLOTINE_RADIUS_PX = 12;
+
 export class PatternSim {
   readonly weaponId: WeaponId;
   readonly level: PreviewLevel;
@@ -851,22 +964,32 @@ export class PatternSim {
   readonly targets: PreviewTarget[];
   /** Live N2 anchors (≤ `spec.anchor.cap`). */
   readonly anchors: PreviewAnchor[] = [];
+  /** Active Volt Wing-Pods (`1..4`, populated for `wpn_seeker`). */
+  readonly pods: PreviewPod[] = [];
+  /** Current preview plane position (weaves for `wpn_seeker` & `wpn_chakram`, stationary for others). */
+  playerX = PREVIEW_PLAYER_X;
+  readonly playerY = PREVIEW_PLAYER_Y;
+  /** Owned family ranks for `wpn_seeker` `[VECTOR, WHIP, ESCORT]` (0..3). */
+  readonly seekerRanks: readonly [number, number, number];
+  /** Owned family ranks for `wpn_chakram` `[SAWLANCE, SLINGSHOT, AEGIS]` (0..3). */
+  readonly chakramRanks: readonly [number, number, number];
+  /** Live Catch Chain tempo stacks (`0..3`, `wpn_chakram` SLINGSHOT II+). */
+  catchChainStacks = 0;
   /** Spun-up N3 orbiter count (ramps to `spec.orbit.cap`). */
   orbitCount = 0;
   tick = 0;
   private _flamerTick = 0;
-  private seekerTargetCursor = 0;
   private volleyCount = 0;
-  private seekerLaunches = 0;
   private beamHits = 0;
-  private carrierHits = 0;
+  private fireTimer = 0;
+  private brakeSnapTicks = 0;
+  private catchChainTicks = 0;
+  private weaveSteer = 0;
   private readonly tier: WeaponTierDef;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
   private readonly behaviors: readonly PreviewBehavior[];
   private readonly extraPierce: number;
-  /** Tier has a dedicated Cruise emitter (`shotClass 3`); otherwise every 4th micro is the carrier. */
-  private readonly hasCruiseLane: boolean;
 
   /** Current monotonic Fire Shark Flamer sweep tick (advances by `cooldown` per volley). */
   get flamerTick(): number {
@@ -890,7 +1013,12 @@ export class PatternSim {
     this.hardRangeCapPx = tierCapFx > 0 ? Math.round(tierCapFx / FX_SCALE) : 0;
     this.reach = weaponReach(cfg.weaponId, this.level);
     this.targets = PREVIEW_TARGET_XS.map((x) => ({ x, y: PREVIEW_TARGET_Y, flash: 0, burn: 0 }));
-    this.hasCruiseLane = this.emitters.some((e) => (e.shotClass ?? 0) === 3);
+    const r0 = rankOfFamily(this.spec.picks, 0);
+    const r1 = rankOfFamily(this.spec.picks, 1);
+    const r2 = rankOfFamily(this.spec.picks, 2);
+    this.seekerRanks = cfg.weaponId === 'wpn_seeker' ? [r0, r1, r2] : [0, 0, 0];
+    this.chakramRanks = cfg.weaponId === 'wpn_chakram' ? [r0, r1, r2] : [0, 0, 0];
+    this.syncPlaneAndPods(0);
   }
 
   /** Dragon Breath Capstone: every `periodTicks` all tendrils lock forward for `durationTicks`. */
@@ -899,6 +1027,26 @@ export class PatternSim {
     if (sg?.surge !== 'dragon_breath' || this.tick < DRAGON_BREATH_FIRST_TICK) return false;
     const period = Math.max(1, sg.card.params.periodTicks ?? 300);
     return (this.tick - DRAGON_BREATH_FIRST_TICK) % period < (sg.card.params.durationTicks ?? 72);
+  }
+
+  /** Focus Array (`wpn_seeker` VECTOR III): periodic forward volt array links from pods to focal reticle. */
+  get focusArrayActive(): boolean {
+    return this.weaponId === 'wpn_seeker' && this.seekerRanks[0] >= 3 && (this.tick % 96) >= 20 && (this.tick % 96) < 78;
+  }
+
+  /** Volt Overdrive (`wpn_seeker` WHIP III): periodic graze-overdrive surge window. */
+  get overdriveActive(): boolean {
+    return this.weaponId === 'wpn_seeker' && this.seekerRanks[1] >= 3 && (this.tick % 72) >= 16 && (this.tick % 72) < 62;
+  }
+
+  /** Static Screen (`wpn_seeker` ESCORT II+): static slow-tether links bridging consecutive pods. */
+  get staticScreenActive(): boolean {
+    return this.weaponId === 'wpn_seeker' && this.seekerRanks[2] >= 2;
+  }
+
+  /** Pincer Lock (`wpn_seeker` VECTOR I+): focal reticle Y coordinate in playfield px, else `null`. */
+  get pincerReticleY(): number | null {
+    return this.weaponId === 'wpn_seeker' && this.seekerRanks[0] >= 1 ? PREVIEW_PLAYER_Y - WASP_RETICLE_RANGE_PX : null;
   }
 
   /** Rail Cannon charge glint `0..1` over the 18 ticks before each slug (0 when idle / not owned). */
@@ -910,7 +1058,7 @@ export class PatternSim {
     return until > 0 && until <= 18 ? 1 - until / 18 : 0;
   }
 
-  /** N3 orbiter positions around the muzzle-row ship (playfield px). */
+  /** N3 orbiter positions around the ship (playfield px). */
   orbiters(): readonly PreviewOrbiter[] {
     const o = this.spec.orbit;
     if (o === null || this.orbitCount <= 0) return [];
@@ -919,19 +1067,97 @@ export class PatternSim {
     for (let k = 0; k < this.orbitCount; k++) {
       const ang = (this.tick * o.angVelAng + k * step) & ANGLE_MASK;
       out.push({
-        x: PREVIEW_PLAYER_X + (fxCos(ang) * o.radiusPx) / FX_SCALE,
-        y: PREVIEW_PLAYER_Y + (fxSin(ang) * o.radiusPx) / FX_SCALE,
+        x: this.playerX + (fxCos(ang) * o.radiusPx) / FX_SCALE,
+        y: this.playerY + (fxSin(ang) * o.radiusPx) / FX_SCALE,
         ang,
       });
     }
     return out;
   }
 
+  /** Update weaving plane position and `1..4` trailing Volt Wing-Pods for `t`. */
+  private syncPlaneAndPods(t: number): void {
+    if (this.weaponId === 'wpn_seeker') {
+      const weaveAng = (t * 8) & ANGLE_MASK;
+      this.playerX = PREVIEW_PLAYER_X + (fxSin(weaveAng) * WASP_WEAVE_AMP_PX) / FX_SCALE;
+      const steer = fxCos(weaveAng) / FX_SCALE;
+      this.weaveSteer = steer;
+      const podCount = Math.min(this.level, 4);
+      const snapped = this.brakeSnapTicks > 0;
+      const maxSwivel = this.seekerRanks[1] >= 1 ? WASP_WHIP_SWIVEL_ANG : WASP_BASE_SWIVEL_ANG;
+      const focusY = PREVIEW_PLAYER_Y - WASP_RETICLE_RANGE_PX;
+      this.pods.length = 0;
+      for (let k = 0; k < podCount; k++) {
+        let px: number;
+        let py: number;
+        if (snapped) {
+          const [ox, oy] = podCount === 1 ? [0, -12] : WASP_SNAP_OFFSETS[k]!;
+          px = this.playerX + ox;
+          py = PREVIEW_PLAYER_Y + oy;
+        } else {
+          const tLag = Math.max(0, t - (k + 1) * 7);
+          const lagAng = (tLag * 8) & ANGLE_MASK;
+          px = PREVIEW_PLAYER_X + (fxSin(lagAng) * WASP_WEAVE_AMP_PX) / FX_SCALE;
+          py = PREVIEW_PLAYER_Y + (k + 1) * 6;
+        }
+        let aimAng: number;
+        if (snapped) {
+          aimAng = ANGLE_UP;
+        } else if (this.seekerRanks[0] >= 1) {
+          let tx = this.playerX;
+          if (this.seekerRanks[0] >= 2) {
+            if (podCount >= 4) tx += k === 2 ? -WASP_LATTICE_CROSS_PX : k === 3 ? WASP_LATTICE_CROSS_PX : 0;
+            else if (podCount === 3) tx += k === 1 ? -WASP_LATTICE_CROSS_PX : k === 2 ? WASP_LATTICE_CROSS_PX : 0;
+            else if (podCount === 2) tx += k === 0 ? -WASP_LATTICE_CROSS_PX / 2 : WASP_LATTICE_CROSS_PX / 2;
+          }
+          aimAng = headingAng(tx - px, focusY - py);
+        } else {
+          aimAng = (ANGLE_UP - Math.round(steer * maxSwivel)) & ANGLE_MASK;
+        }
+        this.pods.push({ x: px, y: py, aimAng, snapped });
+      }
+      return;
+    }
+    if (this.weaponId === 'wpn_chakram') {
+      const amp = this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_WEAVE_AMP_PX : CHAKRAM_WEAVE_AMP_PX;
+      const weaveAng = (t * 8) & ANGLE_MASK;
+      this.playerX = PREVIEW_PLAYER_X + (fxSin(weaveAng) * amp) / FX_SCALE;
+      this.weaveSteer = fxCos(weaveAng) / FX_SCALE;
+      this.pods.length = 0;
+      return;
+    }
+    this.playerX = PREVIEW_PLAYER_X;
+    this.weaveSteer = 0;
+    this.pods.length = 0;
+  }
+
+  private effectiveCooldown(): number {
+    if (this.weaponId === 'wpn_seeker' && this.overdriveActive) {
+      return Math.max(2, this.cooldown - 1);
+    }
+    if (this.weaponId === 'wpn_chakram' && this.chakramRanks[1] >= 2 && this.catchChainStacks > 0) {
+      return Math.max(6, this.cooldown - this.catchChainStacks);
+    }
+    return this.cooldown;
+  }
+
   /** Advance one 60 Hz tick. */
   step(): void {
-    if (this.tick % this.cooldown === 0) this.fire();
+    this.syncPlaneAndPods(this.tick);
+    if (this.fireTimer <= 0) {
+      this.fire();
+      this.fireTimer = this.effectiveCooldown();
+    }
+    this.fireTimer--;
     this.fireRailCannon();
+    this.stepWeaponOverhauls();
     this.tick++;
+
+    if (this.brakeSnapTicks > 0) this.brakeSnapTicks--;
+    if (this.catchChainTicks > 0) {
+      this.catchChainTicks--;
+      if (this.catchChainTicks === 0) this.catchChainStacks = 0;
+    }
 
     const orbit = this.spec.orbit;
     if (orbit !== null && this.orbitCount < orbit.cap && this.tick % ORBIT_SPAWN_TICKS === 0) this.orbitCount++;
@@ -949,26 +1175,12 @@ export class PatternSim {
 
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]!;
-      const isSeeker = s.kind === 'seeker_homing' || s.kind === 'seeker_cruise';
-      if (isSeeker) {
-        s.trail.push({ x: s.x, y: s.y });
-        if (s.trail.length > SEEKER_TRAIL_MAX) s.trail.shift();
-        // v0.6 Macross launch bloom: coast freely along wing-pod launch angle for 8t before homing engages.
-        if (s.age >= SEEKER_LAUNCH_COAST_TICKS && s.homingTargetIdx >= 0) {
-          const target = this.targets[s.homingTargetIdx];
-          if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {
-            const curAng = Math.atan2(s.vy, s.vx);
-            const wantAng = Math.atan2(target.y - s.y, target.x - s.x);
-            const delta = normalizeAngleDiff(wantAng - curAng);
-            const turnLimit =
-              SEEKER_MAX_TURN_RAD + (s.age >= SEEKER_TERMINAL_SNAP_AGE ? SEEKER_TERMINAL_SNAP_RAD : 0);
-            const stepAng = Math.max(-turnLimit, Math.min(turnLimit, delta));
-            const nextAng = curAng + stepAng;
-            s.vx = Math.cos(nextAng) * s.speed;
-            s.vy = Math.sin(nextAng) * s.speed;
-          }
-        }
-      } else if (s.kind === 'rail_slug') {
+      if (s.kind === 'chakram_disc' || s.kind === 'chakram_glaive') {
+        const dead = this.stepChakramShot(s);
+        if (dead) this.shots.splice(i, 1);
+        continue;
+      }
+      if (s.kind === 'rail_slug') {
         s.trail.push({ x: s.x, y: s.y });
         if (s.trail.length > 3) s.trail.shift();
       }
@@ -996,6 +1208,143 @@ export class PatternSim {
     }
   }
 
+  /** Periodic preview procs for Wasp WHIP II/III and ESCORT I. */
+  private stepWeaponOverhauls(): void {
+    if (this.weaponId !== 'wpn_seeker' || this.pods.length === 0) return;
+    // WHIP II Brake Snap: at each weave reversal apex, snap trailing pods forward with a volt burst.
+    if (this.seekerRanks[1] >= 2 && this.tick > 0 && (this.tick & 63) === 32) {
+      this.brakeSnapTicks = 12;
+      this.syncPlaneAndPods(this.tick);
+      for (const pod of this.pods) {
+        this.sparks.push({ x: pod.x, y: pod.y, x2: pod.x, y2: pod.y, age: 0, kind: 'snap_burst', family: 1, feature: OVERHAUL_FEATURE.behavior, r: 16 });
+      }
+    }
+    // WHIP III Volt Overdrive: discharge jagged volt arcs from pods toward targets during overdrive window.
+    if (this.overdriveActive && this.tick % 12 === 0) {
+      const pod = this.pods[(this.tick / 12) % this.pods.length]!;
+      let nearest = this.targets[0]!;
+      let bestD2 = Infinity;
+      for (const t of this.targets) {
+        const dx = t.x - pod.x;
+        const dy = t.y - pod.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          nearest = t;
+        }
+      }
+      nearest.flash = Math.max(nearest.flash, 3);
+      this.sparks.push({ x: pod.x, y: pod.y, x2: nearest.x, y2: nearest.y, age: 0, kind: 'arc', family: 1, feature: OVERHAUL_FEATURE.behavior });
+    }
+    // ESCORT I Pod Cutters: periodic ordnance-cutting zaps around trailing pods.
+    if (this.seekerRanks[2] >= 1 && this.tick % 14 === 6) {
+      const pod = this.pods[Math.floor(this.tick / 14) % this.pods.length]!;
+      const side = ((this.tick / 14) & 1) === 0 ? -1 : 1;
+      this.sparks.push({
+        x: pod.x,
+        y: pod.y,
+        x2: pod.x + side * 16,
+        y2: pod.y - 12,
+        age: 0,
+        kind: 'cutter_zap',
+        family: 2,
+        feature: OVERHAUL_FEATURE.behavior,
+      });
+    }
+  }
+
+  /** Two-phase Kinetic Chakram boomerang kinematics (`0` outbound → `1` apex hover → `2` return & catch). */
+  private stepChakramShot(s: PreviewShot): boolean {
+    s.trail.push({ x: s.x, y: s.y });
+    if (s.trail.length > CHAKRAM_TRAIL_MAX) s.trail.shift();
+
+    if (s.returnPhase === 0) {
+      s.x += s.vx;
+      s.y += s.vy;
+      s.age++;
+      if (s.bounces > 0 && (s.x < 4 || s.x > PLAYFIELD_W_PX - 4)) {
+        s.x = s.x < 4 ? 8 - s.x : 2 * (PLAYFIELD_W_PX - 4) - s.x;
+        s.vx = -s.vx;
+        s.bounces--;
+        this.sparks.push({ x: s.x, y: s.y, x2: s.x, y2: s.y, age: 0, kind: 'parry_flash', family: 1, feature: OVERHAUL_FEATURE.lanes });
+      }
+      this.collide(s);
+      if (s.age >= s.apexTicks || s.y <= CHAKRAM_APEX_TOP_Y_PX) {
+        s.returnPhase = 1;
+        s.vx = 0;
+        s.vy = 0;
+        s.apexTicks = this.chakramRanks[0] >= 2 ? CHAKRAM_SAW_HOVER_TICKS : CHAKRAM_DEFAULT_HOVER_TICKS;
+        if (this.spec.anchor?.variant === 'vortex') {
+          this.plantAnchor(s.x, s.y);
+        }
+      }
+      return false;
+    }
+
+    if (s.returnPhase === 1) {
+      s.age++;
+      s.apexTicks--;
+      if (this.chakramRanks[0] >= 2 && s.apexTicks % 5 === 0) {
+        this.sparks.push({ x: s.x, y: s.y, x2: s.x, y2: s.y, age: 0, kind: 'saw_spark', family: 0, feature: OVERHAUL_FEATURE.behavior });
+      }
+      if (s.apexTicks <= 0) {
+        s.returnPhase = 2;
+        s.apexTicks = 0;
+        s.hit.clear();
+        const bankBonus = this.chakramRanks[1] >= 3 && s.bounces < (this.spec.wallBounces?.count ?? 0) ? 1.2 : 1;
+        const lanceBonus = this.chakramRanks[0] >= 1 ? 1.15 : 1;
+        const retSpeed = s.speed * lanceBonus * bankBonus;
+        const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
+        const curveBias = this.chakramRanks[1] >= 1 ? this.weaveSteer * 0.42 : 0;
+        s.vx = Math.cos(wantAng + curveBias) * retSpeed;
+        s.vy = Math.sin(wantAng + curveBias) * retSpeed;
+      }
+      return false;
+    }
+
+    // Phase 2: smooth boomerang return curve toward the plane's current position.
+    s.age++;
+    s.apexTicks++;
+    const curSpeed = Math.hypot(s.vx, s.vy) || s.speed;
+    const curAng = Math.atan2(s.vy, s.vx);
+    const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
+    const delta = normalizeAngleDiff(wantAng - curAng);
+    const turnLimit = CHAKRAM_RETURN_TURN_RAD + (this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_TURN_BONUS_RAD : 0);
+    const nextAng = curAng + Math.max(-turnLimit, Math.min(turnLimit, delta));
+    s.vx = Math.cos(nextAng) * curSpeed;
+    s.vy = Math.sin(nextAng) * curSpeed;
+    s.x += s.vx;
+    s.y += s.vy;
+    this.collide(s);
+
+    if (this.chakramRanks[2] >= 1 && s.apexTicks % 8 === 4) {
+      this.sparks.push({ x: s.x, y: s.y, x2: s.x, y2: s.y, age: 0, kind: 'parry_flash', family: 2, feature: OVERHAUL_FEATURE.behavior });
+    }
+
+    if (s.apexTicks >= 6) {
+      const dx = s.x - this.playerX;
+      const dy = s.y - this.playerY;
+      if (dx * dx + dy * dy <= CHAKRAM_CATCH_RADIUS_PX * CHAKRAM_CATCH_RADIUS_PX) {
+        this.sparks.push({
+          x: this.playerX,
+          y: this.playerY,
+          x2: this.playerX,
+          y2: this.playerY,
+          age: 0,
+          kind: 'catch_glint',
+          feature: this.chakramRanks[1] >= 2 ? OVERHAUL_FEATURE.lanes : OVERHAUL_FEATURE.lanes,
+        });
+        if (this.chakramRanks[1] >= 2) {
+          this.catchChainStacks = Math.min(3, this.catchChainStacks + 1);
+          this.catchChainTicks = 90;
+        }
+        return true;
+      }
+    }
+
+    return s.age > s.maxAge || s.y > PLAYFIELD_H_PX + OFFSCREEN_PAD || s.x < -OFFSCREEN_PAD || s.x > PLAYFIELD_W_PX + OFFSCREEN_PAD;
+  }
+
   /** Run `n` ticks. */
   advance(n: number): this {
     for (let i = 0; i < n; i++) this.step();
@@ -1011,8 +1360,16 @@ export class PatternSim {
     const bounces = spec.wallBounces?.count ?? 0;
     const bounceFamily = spec.wallBounces?.familyIndex ?? -1;
 
+    // Kinetic Chakram SAWLANCE III: every 3rd throw fuses core emitters into a Grand Glaive.
+    const isGuillotineVolley = this.weaponId === 'wpn_chakram' && this.chakramRanks[0] >= 3 && volley % 3 === 2;
+    let emittedGuillotineCore = false;
+
     this.emitters.forEach((e, lane) => {
-      const speedFx = spec.speedBps === BPS ? e.speedFx : divTrunc(e.speedFx * spec.speedBps, BPS);
+      let speedBps = spec.speedBps;
+      if (this.weaponId === 'wpn_chakram' && this.chakramRanks[1] >= 2 && this.catchChainStacks > 0) {
+        speedBps = Math.max(speedBps, BPS + Math.round((2_500 * this.catchChainStacks) / 3));
+      }
+      const speedFx = speedBps === BPS ? e.speedFx : divTrunc(e.speedFx * speedBps, BPS);
       const spreadAng = spec.coneBps === BPS ? e.spreadAng : divTrunc(e.spreadAng * spec.coneBps, BPS);
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
       const maxAge = Math.max(1, Math.trunc(effectiveRangeFx / Math.max(1, speedFx)));
@@ -1020,14 +1377,43 @@ export class PatternSim {
       const halfCount = e.count >> 1;
       const sweepSide: -1 | 0 | 1 = e.sweepSide ?? 0;
       const radiusPx = e.hitboxRadiusFx / FX_SCALE;
+      const shotClass = e.shotClass ?? 0;
+
+      if (this.weaponId === 'wpn_chakram' && isGuillotineVolley && shotClass <= 1) {
+        if (emittedGuillotineCore) return;
+        emittedGuillotineCore = true;
+        const gApexTicks = Math.max(1, Math.trunc((CHAKRAM_GUILLOTINE_RANGE_PX * FX_SCALE) / Math.max(1, speedFx)));
+        this.shots.push(
+          this.baseShot({
+            x: this.playerX,
+            y: this.playerY - e.muzzleOffsetFx / FX_SCALE,
+            vx: 0,
+            vy: -speedPx,
+            speed: speedPx,
+            maxAge: gApexTicks + 140,
+            radius: CHAKRAM_GUILLOTINE_RADIUS_PX,
+            kind: 'chakram_glaive',
+            family: 0,
+            feature: OVERHAUL_FEATURE.surge,
+            shotClass: 4,
+            pierce: 99,
+            bounces,
+            returnPhase: 0,
+            apexTicks: gApexTicks,
+          }),
+        );
+        return;
+      }
 
       for (let i = 0; i < e.count; i++) {
         let ang: number;
         let kind: PreviewShotKind;
-        let homingTargetIdx = -1;
         let tendrilIdx = -1;
-        let carrier = false;
-        const shotClass = e.shotClass ?? 0;
+        let x = this.playerX + (e.offsetXFx ?? 0) / FX_SCALE;
+        let y = this.playerY - e.muzzleOffsetFx / FX_SCALE;
+        let pierce = e.pierce + this.extraPierce;
+        let shotMaxAge = maxAge;
+        let apexTicks = 0;
 
         if (this.weaponId === 'wpn_spread') {
           ang = (ANGLE_UP + fanOffset(spreadAng, e.count, i)) & ANGLE_MASK;
@@ -1045,12 +1431,39 @@ export class PatternSim {
           ang = (ANGLE_UP + fanOffset(spreadAng, e.count, i)) & ANGLE_MASK;
           kind = 'beam';
         } else if (this.weaponId === 'wpn_seeker') {
-          ang = (ANGLE_UP + fanOffset(spreadAng, e.count, i)) & ANGLE_MASK;
-          kind = shotClass === 3 ? 'seeker_cruise' : 'seeker_homing';
-          homingTargetIdx = this.seekerTargetCursor % this.targets.length;
-          this.seekerTargetCursor++;
-          carrier = shotClass === 3 || (!this.hasCruiseLane && this.seekerLaunches % 4 === 3);
-          this.seekerLaunches++;
+          if (shotClass === 1) {
+            ang = ANGLE_UP;
+            kind = 'seeker_hull';
+            x = this.playerX + (e.count === 2 ? (i < halfCount ? -WASP_HULL_TWIN_OFFSET_PX : WASP_HULL_TWIN_OFFSET_PX) : (e.offsetXFx ?? 0) / FX_SCALE);
+          } else {
+            const podIdx = e.tendrilIdx ?? 0;
+            const pod = this.pods[podIdx];
+            if (pod === undefined) continue;
+            tendrilIdx = podIdx;
+            ang = pod.aimAng;
+            kind = 'seeker_pod';
+            x = pod.x;
+            y = pod.y;
+            if (e.count === 2) {
+              const sign = i === 0 ? -1 : 1;
+              x += (-fxSin(ang) * sign * 3) / FX_SCALE;
+              y += (fxCos(ang) * sign * 3) / FX_SCALE;
+            }
+          }
+        } else if (this.weaponId === 'wpn_chakram') {
+          let offsetAng = fanOffset(spreadAng, e.count, i);
+          if (this.chakramRanks[1] >= 1) {
+            const skew = Math.round(this.weaveSteer * 128);
+            if (shotClass <= 1 && this.level <= 2) offsetAng += Math.trunc(skew / 4);
+            else if (shotClass > 1 && offsetAng !== 0 && (offsetAng > 0) === (skew > 0)) {
+              offsetAng += shotClass === 2 && this.level >= 5 ? Math.trunc(skew / 2) : skew;
+            }
+          }
+          ang = (ANGLE_UP + offsetAng) & ANGLE_MASK;
+          kind = 'chakram_disc';
+          apexTicks = maxAge;
+          shotMaxAge = apexTicks + 140;
+          pierce = 99;
         } else {
           // 1989 Fire Shark Flamer: static 0° center core + continuous back-and-forth side sweeps (zero resets!)
           tendrilIdx = e.tendrilIdx ?? lane;
@@ -1065,19 +1478,10 @@ export class PatternSim {
           }
         }
 
-        const launchOffsetPx =
-          this.weaponId === 'wpn_seeker' && e.count >= 2
-            ? i < halfCount
-              ? -SEEKER_WING_POD_OFFSET_PX
-              : SEEKER_WING_POD_OFFSET_PX
-            : (e.offsetXFx ?? 0) / FX_SCALE;
-
-        const x = PREVIEW_PLAYER_X + launchOffsetPx;
-        const y = PREVIEW_PLAYER_Y - e.muzzleOffsetFx / FX_SCALE;
         const family =
           dragonLock && kind === 'flamer_sweep'
             ? (spec.surge?.familyIndex ?? -1)
-            : bounces > 0 && this.weaponId === 'wpn_spread'
+            : bounces > 0 && (this.weaponId === 'wpn_spread' || this.weaponId === 'wpn_chakram')
               ? bounceFamily
               : spec.reshapeFamily;
 
@@ -1088,22 +1492,24 @@ export class PatternSim {
           vy: fxMul(fxSin(ang), speedFx) / FX_SCALE,
           speed: speedPx,
           age: 0,
-          maxAge,
+          maxAge: shotMaxAge,
           radius: radiusPx,
           kind,
           lane,
           shotClass,
           tendrilIdx,
           sweepSide,
-          pierce: e.pierce + this.extraPierce,
-          homingTargetIdx,
+          pierce,
+          homingTargetIdx: -1,
           trail: [],
           hit: new Set<number>(),
           family,
           feature: dragonLock && kind === 'flamer_sweep' ? OVERHAUL_FEATURE.surge : OVERHAUL_FEATURE.lanes,
           fused: false,
-          bounces: this.weaponId === 'wpn_spread' ? bounces : 0,
-          carrier,
+          bounces: this.weaponId === 'wpn_spread' || this.weaponId === 'wpn_chakram' ? bounces : 0,
+          returnPhase: 0,
+          apexTicks,
+          carrier: false,
         });
       }
     });
@@ -1117,7 +1523,7 @@ export class PatternSim {
 
   private baseShot(
     over: Pick<PreviewShot, 'x' | 'y' | 'vx' | 'vy' | 'speed' | 'maxAge' | 'radius' | 'kind' | 'family' | 'feature'> &
-      Partial<Pick<PreviewShot, 'pierce' | 'homingTargetIdx' | 'shotClass' | 'carrier' | 'hit' | 'fused'>>,
+      Partial<Pick<PreviewShot, 'pierce' | 'homingTargetIdx' | 'shotClass' | 'carrier' | 'hit' | 'fused' | 'bounces' | 'returnPhase' | 'apexTicks'>>,
   ): PreviewShot {
     return {
       age: 0,
@@ -1131,12 +1537,14 @@ export class PatternSim {
       hit: new Set<number>(),
       fused: false,
       bounces: 0,
+      returnPhase: 0,
+      apexTicks: 0,
       carrier: false,
       ...over,
     };
   }
 
-  /** Extra Overhaul lanes: Wide Sweep outer darts, Refraction flank beams, Overlock micros, Hydra ember darts. */
+  /** Extra Overhaul lanes: Wide Sweep outer darts, Refraction flank beams, Hydra ember darts. */
   private fireExtraLanes(): void {
     const ex = this.spec.extraLanes;
     if (ex === null) return;
@@ -1151,19 +1559,11 @@ export class PatternSim {
       let off: number;
       let kind: PreviewShotKind = 'overhaul_dart';
       let shotClass = 0;
-      let homingTargetIdx = -1;
-      let x = PREVIEW_PLAYER_X;
+      const x = this.playerX;
       if (this.weaponId === 'wpn_beam') {
         off = ex.flankAng > 0 ? ex.flankAng : 20;
         kind = 'beam';
         shotClass = 2;
-      } else if (this.weaponId === 'wpn_seeker') {
-        off = 40;
-        kind = 'seeker_homing';
-        homingTargetIdx = this.seekerTargetCursor % this.targets.length;
-        this.seekerTargetCursor++;
-        this.seekerLaunches++;
-        x += side * SEEKER_WING_POD_OFFSET_PX;
       } else if (this.weaponId === 'wpn_flamer') {
         off = 48;
       } else {
@@ -1174,7 +1574,7 @@ export class PatternSim {
       this.shots.push(
         this.baseShot({
           x,
-          y: PREVIEW_PLAYER_Y - e0.muzzleOffsetFx / FX_SCALE,
+          y: this.playerY - e0.muzzleOffsetFx / FX_SCALE,
           vx: fxMul(fxCos(ang), speedFx) / FX_SCALE,
           vy: fxMul(fxSin(ang), speedFx) / FX_SCALE,
           speed: speedPx,
@@ -1184,7 +1584,6 @@ export class PatternSim {
           family: ex.familyIndex,
           feature: OVERHAUL_FEATURE.extra,
           shotClass,
-          homingTargetIdx,
           pierce: e0.pierce,
         }),
       );
@@ -1454,9 +1853,6 @@ export class PatternSim {
     if (an.variant === 'tesla' && s.kind === 'beam') {
       this.beamHits++;
       if (this.beamHits % Math.max(1, an.card.params.everyNth ?? 10) === 0) this.plantAnchor(t.x, t.y);
-    } else if (an.variant === 'beacon' && (s.kind === 'seeker_homing' || s.kind === 'seeker_cruise')) {
-      this.carrierHits++;
-      if (s.carrier || this.carrierHits % Math.max(1, an.card.params.everyNth ?? 4) === 0) this.plantAnchor(t.x, t.y);
     }
   }
 
@@ -1501,6 +1897,8 @@ export class PatternSim {
               feature: OVERHAUL_FEATURE.behavior,
               fused: true,
               bounces: 0,
+              returnPhase: 0,
+              apexTicks: 0,
               carrier: false,
             });
           }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Fire Sharker v0.7 — Flight Deck, HUD frame, overlay routing & shared UI helpers (pure-arcade).
 //
-// Covers the weapon-bound Flight Deck (`WeaponSelectOverlay`: 6 `TITLE_ZONES`, 5 planes, hybrid 2P nav,
+// Covers the weapon-bound Flight Deck (`WeaponSelectOverlay`: 6 `TITLE_ZONES`, 6 planes, hybrid 2P nav,
 // Doctrine Kits, Arcade Pure, Threat / Drop-In / Boss Practice gates), `CombatFrame` pilot telemetry,
 // the pure viz / settings / format helpers and the shot-pattern preview model. Zero Hangar, zero
 // Salvage, zero Retrofit / CostTag / progressModel imports.
@@ -23,6 +23,7 @@ import { PLANE_HULLS, SCHEMATIC_UNITS_PER_LOGICAL_PX } from '@content/planeHulls
 import { getWeaponTier } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { moduleBayLabel, overhaulFamilyPills, overhaulPillLabel } from '@ui/buildModel';
 import {
   COMBAT_CONTROL_LABELS,
@@ -53,10 +54,12 @@ import { ShipSchematic, SCHEMATIC_VIEWBOX, fxToSchematicUnits } from '@ui/viz/Sh
 import { planeMiniSilhouette, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
 import { statSegments } from '@ui/viz/StatBar';
 import {
+  OVERHAUL_CARD_VISUALS,
   PREVIEW_LEVELS,
   PatternSim,
   computeFlamerSweepOffsetAng,
   flamerInitialTickForPrewarm,
+  overhaulPreviewSpec,
   patternFrameAt,
   remapFlamerSweepTick,
   simulatedReachPx,
@@ -502,37 +505,43 @@ describe('co-op input warning', () => {
 
 const WEAPON_IDS = WEAPON_ORDER;
 
-describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
-  it('5-weapon CVD-safe hues: zero forbidden magenta/purple on weapons (v0.5 Cobalt Torch + Scarlet Flamer)', () => {
-    expect(WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
+describe('patternModel (6-weapon, 6-level shot pattern preview)', () => {
+  it('6-weapon CVD-safe hues: cobalt for Chakram, zero forbidden magenta/violet on weapons', () => {
+    expect(WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram']);
     expect(WEAPON_HUE.wpn_spread).toBe('cyan');
     expect(WEAPON_HUE.wpn_flame).toBe('amber');
     expect(WEAPON_HUE.wpn_beam).toBe('emerald');
     expect(WEAPON_HUE.wpn_seeker).toBe('lime');
     expect(WEAPON_HUE.wpn_flamer).toBe('crimson');
+    expect(WEAPON_HUE.wpn_chakram).toBe('cobalt');
     expect(Object.values(WEAPON_HUE)).not.toContain('violet');
-    expect(Object.values(WEAPON_HUE)).not.toContain('cobalt');
     expect(PREVIEW_LEVELS).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it('reach parity with the sim tables across all 5 weapons, including wpn_flame per-tier 170→260 px reach', () => {
+  it('reach parity with the sim tables across all 6 weapons, including wpn_flame 170→260 px and wpn_chakram 230→290 px reach', () => {
     expect(weaponReach('wpn_spread').pct).toBe(100);
     expect(weaponReach('wpn_beam').pct).toBe(100);
     expect(weaponReach('wpn_flame').pct).toBe(72); // 260 / 360
     expect(weaponReach('wpn_seeker').pct).toBe(100);
     expect(weaponReach('wpn_flamer').pct).toBe(100);
+    expect(weaponReach('wpn_chakram').pct).toBe(80); // 290 / 360
     // Shark Plasma Torch grows 170 -> 190 -> 210 -> 228 -> 244 -> 260 px across Lv 1..6!
     expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_flame', lv).px)).toEqual([170, 190, 210, 228, 244, 260]);
+    // Kinetic Chakram grows 230 -> 245 -> 260 -> 270 -> 280 -> 290 px across Lv 1..6!
+    expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_chakram', lv).px)).toEqual([230, 245, 260, 270, 280, 290]);
     let prevSimReach = 0;
     for (const lv of PREVIEW_LEVELS) {
       const r = simulatedReachPx({ weaponId: 'wpn_flame', level: lv });
       expect(r, `wpn_flame Lv${lv} sim reach <= cap`).toBeLessThanOrEqual(weaponReach('wpn_flame', lv).px + 2);
       expect(r, `wpn_flame Lv${lv} sim reach monotone`).toBeGreaterThan(prevSimReach);
       prevSimReach = r;
+      const cr = simulatedReachPx({ weaponId: 'wpn_chakram', level: lv });
+      expect(cr, `wpn_chakram Lv${lv} sim reach <= cap`).toBeLessThanOrEqual(weaponReach('wpn_chakram', lv).px + 2);
+      expect(cr, `wpn_chakram Lv${lv} sim reach positive`).toBeGreaterThan(180);
     }
   });
 
-  it('weapon profiles are 1..5 bars, monotone in level 1..6, and differentiate the 5 weapons', () => {
+  it('weapon profiles are 1..5 bars, monotone in level 1..6, and differentiate all 6 weapons', () => {
     for (const id of WEAPON_IDS) {
       let prev = 0;
       for (const lv of PREVIEW_LEVELS) {
@@ -546,10 +555,11 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
       }
     }
     expect(weaponProfile('wpn_flame', 6).reachBars).toBeLessThan(weaponProfile('wpn_spread', 6).reachBars);
+    expect(weaponProfile('wpn_chakram', 6).reachBars).toBe(4);
     expect(weaponProfile('wpn_flamer', 6).streams).toBe(6);
   });
 
-  it('the deterministic mini-sim emits shots for all 5 weapons, including 100% homing seekers + cruise seekers and static-core + sweeping Flamer', () => {
+  it('the deterministic mini-sim emits shots for all 6 weapons: Volt Wing-Pods (zero homing), two-phase Kinetic Chakram & sweeping Flamer', () => {
     for (const id of WEAPON_IDS) {
       expect(patternFrameAt({ weaponId: id, level: 6 }, 40).length).toBeGreaterThan(0);
       expect(simulatedReachPx({ weaponId: id, level: 6 })).toBeLessThanOrEqual(weaponReach(id, 6).px + 2);
@@ -558,10 +568,79 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
     // Pure: same config + tick → identical frame.
     expect(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40)).toEqual(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40));
 
-    // Seeker is 100% homing (Micro-Seekers + Heavy Cruise Seekers, zero filler needles).
-    const seekerShots = Array.from({ length: 60 }, (_, t) => patternFrameAt({ weaponId: 'wpn_seeker', level: 4 }, t)).flat();
-    expect(seekerShots.some((s) => s.kind === 'seeker_homing')).toBe(true);
-    expect(seekerShots.some((s) => s.kind === 'seeker_cruise')).toBe(true);
+    // Volt Wing-Pods (`wpn_seeker`): hull twin cannon + 1..4 trailing pods with ZERO enemy-homing across Lv 1..6.
+    for (const lv of PREVIEW_LEVELS) {
+      const sim = new PatternSim({ weaponId: 'wpn_seeker', level: lv }).advance(40);
+      expect(sim.pods).toHaveLength(Math.min(lv, 4));
+      expect(sim.shots.some((s) => s.kind === 'seeker_hull')).toBe(true);
+      expect(sim.shots.some((s) => s.kind === 'seeker_pod')).toBe(true);
+      expect(sim.shots.every((s) => s.homingTargetIdx === -1)).toBe(true);
+    }
+
+    // Kinetic Chakram (`wpn_chakram`): outbound (0) -> apex hover (1) -> return curve (2) -> catch_glint across Lv 1..6.
+    for (const lv of PREVIEW_LEVELS) {
+      const sim = new PatternSim({ weaponId: 'wpn_chakram', level: lv });
+      let sawOut = false;
+      let sawApex = false;
+      let sawReturn = false;
+      let sawCatch = false;
+      for (let t = 0; t < 110; t++) {
+        sim.step();
+        for (const s of sim.shots) {
+          if (s.kind !== 'chakram_disc') continue;
+          if (s.returnPhase === 0) sawOut = true;
+          if (s.returnPhase === 1) sawApex = true;
+          if (s.returnPhase === 2) sawReturn = true;
+        }
+        if (sim.sparks.some((sp) => sp.kind === 'catch_glint')) sawCatch = true;
+      }
+      expect([sawOut, sawApex, sawReturn, sawCatch], `wpn_chakram Lv${lv} phases`).toEqual([true, true, true, true]);
+    }
+
+    // Overhaul preview layer covers all 54 cards, all primitive cards (`wu_seeker_escort_3`, `wu_chakram_aegis_2`, `wu_chakram_aegis_3`),
+    // and produces distinct visual preview effects across Wasp VECTOR/WHIP/ESCORT and Chakram SAWLANCE/SLINGSHOT/AEGIS.
+    expect(Object.keys(WEAPON_UPGRADES)).toHaveLength(54);
+    for (const id of Object.keys(WEAPON_UPGRADES) as WeaponUpgradeId[]) {
+      const def = WEAPON_UPGRADES[id];
+      if (def.primitive !== 'standard' && (def.weaponId === 'wpn_seeker' || def.weaponId === 'wpn_chakram')) {
+        expect(OVERHAUL_CARD_VISUALS[id], `${id} primitive visual`).toBeDefined();
+      }
+    }
+    expect(Object.keys(OVERHAUL_CARD_VISUALS).sort()).toEqual(['wu_chakram_aegis_2', 'wu_chakram_aegis_3', 'wu_seeker_escort_3']);
+
+    // Wasp Overhaul preview checks: VECTOR focus array + pincer reticle, WHIP snap burst + overdrive arcs, ESCORT static screen + 4 orbiters.
+    const waspVec = new PatternSim({ weaponId: 'wpn_seeker', level: 4, upgradeMask: 0b000_000_111 }).advance(40);
+    expect(waspVec.pincerReticleY).toBe(170);
+    expect(waspVec.focusArrayActive).toBe(true);
+    const waspWhip = new PatternSim({ weaponId: 'wpn_seeker', level: 4, upgradeMask: 0b000_111_000 });
+    let sawSnap = false;
+    let sawArc = false;
+    for (let t = 0; t < 80; t++) {
+      waspWhip.step();
+      if (waspWhip.sparks.some((sp) => sp.kind === 'snap_burst')) sawSnap = true;
+      if (waspWhip.sparks.some((sp) => sp.kind === 'arc')) sawArc = true;
+    }
+    expect([sawSnap, sawArc]).toEqual([true, true]);
+    const waspEscort = new PatternSim({ weaponId: 'wpn_seeker', level: 4, upgradeMask: 0b111_000_000 }).advance(90);
+    expect(waspEscort.staticScreenActive).toBe(true);
+    expect(waspEscort.orbiters()).toHaveLength(4);
+
+    // Chakram Overhaul preview checks: SAWLANCE apex saw + grand glaive, SLINGSHOT catch chain + wall bounces, AEGIS vortex anchors + 4 relay blades.
+    const chkSaw = new PatternSim({ weaponId: 'wpn_chakram', level: 4, upgradeMask: 0b000_000_111 });
+    let sawGlaive = false;
+    let sawSawSpark = false;
+    for (let t = 0; t < 110; t++) {
+      chkSaw.step();
+      if (chkSaw.shots.some((s) => s.kind === 'chakram_glaive')) sawGlaive = true;
+      if (chkSaw.sparks.some((sp) => sp.kind === 'saw_spark')) sawSawSpark = true;
+    }
+    expect([sawGlaive, sawSawSpark]).toEqual([true, true]);
+    expect(overhaulPreviewSpec('wpn_chakram', 0b000_111_000).wallBounces).toEqual({ familyIndex: 1, count: 2 });
+    const chkSling = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: 0b000_111_000 }).advance(110);
+    expect(chkSling.catchChainStacks).toBeGreaterThan(0);
+    const chkAegis = new PatternSim({ weaponId: 'wpn_chakram', level: 4, upgradeMask: 0b111_000_000 }).advance(110);
+    expect(chkAegis.anchors.some((a) => a.variant === 'vortex')).toBe(true);
+    expect(chkAegis.orbiters()).toHaveLength(4);
 
     // Flamer emits static 0° center cores + continuous back-and-forth sweeping flanks + boiling sparks.
     const flamerSim = new PatternSim({ weaponId: 'wpn_flamer', level: 6 });
@@ -643,6 +722,8 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
     expect(weaponLevelDelta('wpn_beam', 5, 6)).toMatchObject({ to: 6, isMax: true, pattern: '5-LANE' });
     expect(weaponPatternLabel('wpn_flame', 1)).toBe('1-NOZZLE');
     expect(weaponPatternLabel('wpn_flamer', 6)).toBe('6-STREAM');
+    expect(weaponPatternLabel('wpn_seeker', 4)).toBe('6-POD');
+    expect(weaponPatternLabel('wpn_chakram', 1)).toBe('1-DISC');
   });
 
   it('next-level hint, P icons remaining, and v0.6 COMBAT_CONTROLS bindings', () => {
@@ -660,8 +741,9 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
     expect(COMBAT_CONTROLS.find((r) => r.action === 'FOCUS')).toBeUndefined();
     expect(activeRow).toEqual({ action: 'ACTIVE', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] });
     expect(COMBAT_CONTROLS.find((r) => r.action === 'AVIONICS')).toBeUndefined();
-    expect(WEAPON_BLURB.wpn_seeker).toContain('8-tick outward launch arc');
-    expect(WEAPON_BLURB.wpn_seeker).not.toContain('12-tick');
+    expect(WEAPON_BLURB.wpn_seeker).toContain('trailing swivel wing-pods');
+    expect(WEAPON_BLURB.wpn_seeker).toContain('NO BOMB BAY');
+    expect(WEAPON_BLURB.wpn_chakram).toContain('boomerang discs');
   });
 
   it('Spread patternModel matches sim shotClass & hitboxRadiusFx (no visualWeight), and the Wasp NO BAY cell stays compact', () => {
@@ -738,6 +820,8 @@ describe('build readouts (Overhaul pills & Module bays)', () => {
     expect(pills.map((p) => p.familyIndex)).toEqual([0, 1, 2]);
     // Every plane exposes its own 3 family names.
     expect(overhaulFamilyPills('wpn_flamer', 1 << 6).map((p) => p.name)).toEqual(['DRAGON', 'HYDRA', 'NOVA']);
+    expect(overhaulFamilyPills('wpn_seeker', 0).map((p) => p.name)).toEqual(['VECTOR', 'WHIP', 'ESCORT']);
+    expect(overhaulFamilyPills('wpn_chakram', 0).map((p) => p.name)).toEqual(['SAWLANCE', 'SLINGSHOT', 'AEGIS']);
   });
 
   it('module bay label counts equipped modules against the 6-bay cap', () => {
@@ -800,6 +884,7 @@ describe('viz + settings helpers', () => {
       ['wpn_beam', 'PRISM LANCER', 'CAPACITOR / SNIPER'],
       ['wpn_flamer', 'FIRE SHARK', 'ORDNANCE / CLASSIC'],
       ['wpn_flame', 'TORCH BULWARK', 'ARMOR / BRAWLER'],
+      ['wpn_chakram', 'COBALT GLAIVE', 'TEMPO / CATCHER'],
     ];
     for (const [weaponId, callsign, pillar] of cases) {
       const base = createHudFixture({ screen: 'combat' });
@@ -933,7 +1018,7 @@ describe('ShipSchematic (socket-less blueprint keyed by WeaponId)', () => {
 /* Flight Deck (WeaponSelectOverlay)                                   */
 /* ------------------------------------------------------------------ */
 
-describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
+describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   it('keeps all six live TITLE_ZONES (top → mode → campaign → submode → deck → launch) with clean UP/DOWN hand-offs', () => {
     expect(Object.keys(TITLE_ZONES).sort()).toEqual(['campaign', 'deck', 'launch', 'mode', 'submode', 'top']);
     expect(TITLE_ZONES.top).toEqual({ down: 'mode' });
@@ -944,14 +1029,15 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
     expect(TITLE_ZONES.launch).toEqual({ up: 'deck' });
   });
 
-  it('renders 5 weapon-bound plane cards (schematic + preview + hitbox/speed/shield/bombs + chassis rule + 6 Threat badges) and launches solo with weapons', () => {
+  it('renders 6 weapon-bound plane cards (schematic + preview + hitbox/speed/shield/bombs + chassis rule + 6 Threat badges) and launches solo with weapons', () => {
     const actions = mockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
 
     expect(byId(c, 'flight-deck')).not.toBeNull();
     expect(byId(c, 'threat-badge-total').getAttribute('data-value')).toBe('0');
     expect(byId(c, 'threat-badge-total').textContent).toContain(`0/${THREAT_BADGE_TOTAL}`);
-    expect(THREAT_BADGE_TOTAL).toBe(30);
+    expect(THREAT_BADGE_TOTAL).toBe(36);
+    expect(WEAPON_PLANE_ORDER).toHaveLength(6);
     for (const id of WEAPON_PLANE_ORDER) {
       const plane = WEAPON_PLANES[id];
       const card = byId(c, `plane-card-${id}`);
@@ -973,12 +1059,12 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
     expect(formatHitbox(384)).toBe('1.50');
     expect(formatPlaneSpeed(736)).toBe('2.88');
 
-    // Deck cards are indices 0..4 and LAUNCH follows at 5; every nav index is contiguous with zero holes.
+    // Deck cards are indices 0..5 and LAUNCH follows at 6; every nav index is contiguous with zero holes.
     const navIndices = [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
       .map((n) => Number(n.getAttribute('data-nav-index')))
       .sort((a, b) => a - b);
     expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
-    expect(Number(byId(c, 'launch-sortie').getAttribute('data-nav-index'))).toBe(5);
+    expect(Number(byId(c, 'launch-sortie').getAttribute('data-nav-index'))).toBe(6);
     expect(byId(c, 'launch-sortie').textContent).toContain('LAUNCH CYAN SHRIKE'); // profile.lastP1Weapon default
 
     // Launching the Fire Shark card deploys with `weapons: ['wpn_flamer', null]` (the weapon IS the plane).
@@ -1052,6 +1138,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
       'plane-card-wpn_spread': rect(560, 320),
       'plane-card-wpn_flamer': rect(780, 320),
       'plane-card-wpn_flame': rect(1000, 320),
+      'plane-card-wpn_chakram': rect(1160, 320),
       'launch-sortie': rect(640, 440),
     };
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -1176,7 +1263,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
       expect(cycleKit(id, own[0], -1)).toBe(own[2]);
       expect(cycleKit(id, own[0], 1)).toBe(own[1]);
     }
-    expect(DOCTRINE_KIT_ORDER).toHaveLength(15);
+    expect(DOCTRINE_KIT_ORDER).toHaveLength(18);
   });
 
   it('Boss Practice: locked until a boss is reached, then boss ◂▸ / phase ◂▸ steppers, MY LAST BUILD and kit-aware launch', () => {
@@ -1273,8 +1360,8 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
     expect(byId(c, 'checkpoint-row').textContent).toContain('CHECKPOINT · JUNGLE RIVERFRONT');
     expect(byId(c, 'resume-checkpoint').textContent).toContain('RESUME');
-    expect(Number(byId(c, 'resume-checkpoint').getAttribute('data-nav-index'))).toBe(6);
-    expect(Number(byId(c, 'discard-checkpoint').getAttribute('data-nav-index'))).toBe(7);
+    expect(Number(byId(c, 'resume-checkpoint').getAttribute('data-nav-index'))).toBe(7);
+    expect(Number(byId(c, 'discard-checkpoint').getAttribute('data-nav-index'))).toBe(8);
     expect(byId(c, 'resume-checkpoint').getAttribute('data-nav-zone')).toBe('launch');
     const navIndices = [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
       .map((n) => Number(n.getAttribute('data-nav-index')))
