@@ -244,6 +244,48 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
   const isRoadZone = (z) => z === 1 || z === 2 || z === 3;
   const zoneAt = (x, y) => (inb(x, y) ? zone[y * W + x] : 0);
 
+  // Calm, clean 32x32 weathered urban asphalt (ST0/ST1 only: subtle longitudinal tire wear + sparse 2x1 aggregate flecks,
+  // ZERO repeating 16x16 zig-zag crack stamp and ZERO checkerboard dither).
+  const asphaltPatina = (x, y, vertical) => {
+    const u = (vertical ? y : x) & 31;
+    const v = (vertical ? x : y) & 31;
+    // Faint broken longitudinal tire-wear streaks along the two lane tracks
+    if (v === 3 && ((u >= 2 && u <= 5) || (u >= 19 && u <= 22))) return T.ST0;
+    if (v === 12 && ((u >= 10 && u <= 13) || (u >= 25 && u <= 28))) return T.ST0;
+    if (v === 19 && ((u >= 5 && u <= 8) || (u >= 22 && u <= 25))) return T.ST0;
+    if (v === 28 && ((u >= 13 && u <= 16) || (u >= 28 && u <= 30))) return T.ST0;
+    // Sparse 2x1 restrained dark tar/aggregate flecks (32x32 non-16-periodic)
+    if (v === 6 && (u === 12 || u === 13)) return T.ST0;
+    if (v === 15 && (u === 3 || u === 4)) return T.ST0;
+    if (v === 23 && (u === 27 || u === 28)) return T.ST0;
+    if (v === 30 && (u === 8 || u === 9)) return T.ST0;
+    return T.ST1;
+  };
+
+  // Precompute Chebyshev (90-deg architectural) distance from plaza boundary (capped at 5) for crisp courtyard borders
+  const dPlazaEdge = new Uint8Array(N).fill(5);
+  for (let p = 0; p < N; p++) if (zone[p] !== 4) dPlazaEdge[p] = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = y * W + x;
+    if (dPlazaEdge[p] === 0) continue;
+    let mn = dPlazaEdge[p];
+    if (x > 0 && dPlazaEdge[p - 1] + 1 < mn) mn = dPlazaEdge[p - 1] + 1;
+    if (y > 0 && dPlazaEdge[p - W] + 1 < mn) mn = dPlazaEdge[p - W] + 1;
+    if (x > 0 && y > 0 && dPlazaEdge[p - W - 1] + 1 < mn) mn = dPlazaEdge[p - W - 1] + 1;
+    if (x + 1 < W && y > 0 && dPlazaEdge[p - W + 1] + 1 < mn) mn = dPlazaEdge[p - W + 1] + 1;
+    dPlazaEdge[p] = mn;
+  }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+    const p = y * W + x;
+    if (dPlazaEdge[p] === 0) continue;
+    let mn = dPlazaEdge[p];
+    if (x + 1 < W && dPlazaEdge[p + 1] + 1 < mn) mn = dPlazaEdge[p + 1] + 1;
+    if (y + 1 < H && dPlazaEdge[p + W] + 1 < mn) mn = dPlazaEdge[p + W] + 1;
+    if (x + 1 < W && y + 1 < H && dPlazaEdge[p + W + 1] + 1 < mn) mn = dPlazaEdge[p + W + 1] + 1;
+    if (x > 0 && y + 1 < H && dPlazaEdge[p + W - 1] + 1 < mn) mn = dPlazaEdge[p + W - 1] + 1;
+    dPlazaEdge[p] = mn;
+  }
+
   for (let y = 0; y < H; y++) {
     const ly = y & 15;
     const wy = wyOf(y);
@@ -271,26 +313,56 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
           else if (ad <= 1.0) col = T.CN2;
           else if (d < -1.0 && d >= -2.4) col = T.ST0;
           else if (hw >= 38 && Math.abs(ad - 20) <= 0.7 && along >= 4 && along <= 10) col = T.CN1;
-          else col = T.ST1;
+          else {
+            // Subtle 45-degree longitudinal tire wear along diagonal expressway lanes (zero repeating cracks)
+            const laneBand = Math.round(ad);
+            const wear =
+              ((laneBand === 9 || laneBand === 26) && ((along >= 3 && along <= 6) || (along >= 19 && along <= 22))) ||
+              ((laneBand === 15 || laneBand === 32) && ((along >= 11 && along <= 14) || (along >= 26 && along <= 29)));
+            col = wear ? T.ST0 : T.ST1;
+          }
         } else if (!nRoad || !wRoad) {
           col = T.ST0;
         } else if (!sRoad || !eRoad) {
           col = T.CN0;
         } else if (z === 2) {
+          // Crisp intersection zebra crosswalk bars only at genuine major boulevard crossings
+          const wideH = zoneAt(x, y - 6) === 2 && zoneAt(x, y + 6) === 2;
+          const nearCrossW = wideH && lx >= 2 && lx <= 4 && zoneAt(x - 6, y) === 1 && zoneAt(x - 14, y) === 1 && zoneAt(x - 6, y - 8) === 1 && zoneAt(x - 6, y + 8) === 1;
+          const nearCrossE = wideH && lx >= 11 && lx <= 13 && zoneAt(x + 6, y) === 1 && zoneAt(x + 14, y) === 1 && zoneAt(x + 6, y - 8) === 1 && zoneAt(x + 6, y + 8) === 1;
           const midY = (zoneAt(x, y - 4) === 2 && zoneAt(x, y + 4) === 2) && (ly === 7);
-          col = (midY && lx >= 4 && lx <= 9) ? T.CN2 : T.ST1;
+          if ((nearCrossW || nearCrossE) && ((ly & 3) === 1 || (ly & 3) === 2)) {
+            col = T.CN1;
+          } else if (midY && lx >= 4 && lx <= 9) {
+            col = T.CN2;
+          } else {
+            col = T.ST1;
+          }
         } else {
+          const wideV = zoneAt(x - 6, y) === 1 && zoneAt(x + 6, y) === 1;
+          const nearCrossN = wideV && ly >= 2 && ly <= 4 && zoneAt(x, y - 6) === 2 && zoneAt(x, y - 14) === 2 && zoneAt(x - 8, y - 6) === 2 && zoneAt(x + 8, y - 6) === 2;
+          const nearCrossS = wideV && ly >= 11 && ly <= 13 && zoneAt(x, y + 6) === 2 && zoneAt(x, y + 14) === 2 && zoneAt(x - 8, y + 6) === 2 && zoneAt(x + 8, y + 6) === 2;
           const midX = (zoneAt(x - 4, y) === 1 && zoneAt(x + 4, y) === 1) && (lx === 7);
-          col = (midX && ly >= 4 && ly <= 9) ? T.CN2 : T.ST1;
+          if ((nearCrossN || nearCrossS) && ((lx & 3) === 1 || (lx & 3) === 2)) {
+            col = T.CN1;
+          } else if (midX && ly >= 4 && ly <= 9) {
+            col = T.CN2;
+          } else {
+            col = T.ST1;
+          }
         }
         c[p] = col;
       } else if (z === 4) {
-        // Grand Sunlit Civic Plaza (PL1 = #cdc1a4, V=0.80 <= 0.88! Silky calm limestone mass with crisp kerb lighting!)
-        const nearRoad = isRoadZone(zoneAt(x - 1, y)) || isRoadZone(zoneAt(x, y - 1));
-        const edgeSE = isRoadZone(zoneAt(x + 1, y)) || isRoadZone(zoneAt(x, y + 1));
-        if (nearRoad) c[p] = T.PL2;
-        else if (edgeSE) c[p] = T.PL0;
-        else c[p] = T.PL1;
+        // Grand Sunlit Civic Plaza: framed limestone courtyard border (interior flagstones painted in pass 3f
+        // only on unshadowed plaza pixels so building drop shadows stay smooth and tile dedupe stays tight!)
+        const dE = dPlazaEdge[p];
+        const edgeNW = zoneAt(x - 1, y) !== 4 || zoneAt(x, y - 1) !== 4;
+        const edgeSE = zoneAt(x + 1, y) !== 4 || zoneAt(x, y + 1) !== 4;
+        if (dE === 1) {
+          c[p] = edgeNW ? T.PL2 : edgeSE ? T.PL0 : T.PL1;
+        } else {
+          c[p] = T.PL1;
+        }
       } else if (z === 5) {
         // Varied Grand Canal Waterfront Quays (distinct bright/timber/granite harbour zones break the comb completely!)
         const wN = y > 0 && water[p - W], wW = x > 0 && water[p - 1];
@@ -662,37 +734,143 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
-  // ── 3c. Paint Buildings (tile-aligned crowns/courtyards -> crisp architecture, LOW micro σV, TIGHT tile count!)
+  // ── 3c. Paint Buildings (1x Toaplan recessed parapet decks, facade bays & tile-aligned rooftop architecture) ──
   const sorted = buildings.slice().sort((a, b) => a.tier - b.tier || a.y0 - b.y0 || a.x0 - b.x0);
-  const drawRoofBox = (x0, y0, w, h, wallH, [hi, lit, body, shade, wall, wallDk]) => {
+  const drawRoofBox = (x0, y0, w, h, wallH, [hi, lit, body, shade, wall, wallDk], drawSeams = true) => {
     const roofH = Math.max(5, h - wallH);
     const ry1 = y0 + roofH - 1;
     const x1 = x0 + w - 1;
+    // South elevation wall with crisp 4px-periodic architectural window bays on mid/high-rise blocks
     for (let dy = 0; dy < wallH; dy++) {
       const y = y0 + roofH + dy;
       const bot = dy === wallH - 1;
+      const winRow = (wallH >= 4 && dy === 1) || (wallH >= 5 && dy === 3);
       for (let x = x0; x <= x1; x++) {
         const left = x === x0, right = x === x1;
-        // Clean solid horizontal shadow cornice band (zero dotted window noise -> saves ~180 tiles!)
-        const band = wallH >= 4 && dy === 2 && !left && !right;
-        putLand(x, y, bot || right ? T.K : left ? shade : band ? wallDk : wall);
+        const winBay = winRow && x > x0 + 1 && x < x1 - 1 && ((x & 3) === 1 || (x & 3) === 2);
+        putLand(x, y, bot || right ? T.K : left ? shade : winBay ? wallDk : wall);
       }
     }
+    // Roof deck: outer parapet coping + 2px recessed inner parapet shadow trench & SE inner catch-light
+    const hasRecess = w >= 10 && roofH >= 8;
+    const hasSeams = drawSeams && (w >= 32 && roofH >= 24);
     for (let y = y0; y <= ry1; y++) {
+      const dy = y - y0;
+      const fromS = ry1 - y;
+      const ly = y & 15;
       for (let x = x0; x <= x1; x++) {
-        const n = y === y0, s = y === ry1, we = x === x0, ea = x === x1;
-        putLand(x, y, (n && we) ? hi : (n || we) ? lit : (s || ea) ? shade : body);
+        const dx = x - x0;
+        const fromE = x1 - x;
+        let col = body;
+        if (dx === 0 && dy === 0) col = hi;
+        else if (dx === 0 || dy === 0) col = lit;
+        else if (fromE === 0 || fromS === 0) col = shade;
+        else if (hasRecess && dx >= 2 && fromE >= 2 && dy >= 2 && fromS >= 2) {
+          if (dx === 2 || dy === 2) col = shade; // Recessed NW inner parapet shadow trench
+          else if (fromE === 2 || fromS === 2) col = lit; // Inner SE parapet catch-light
+          else if (hasSeams && dx >= 4 && fromE >= 4 && dy >= 4 && fromS >= 4 && ly === 0) {
+            col = shade; // Subtle 16px tile-aligned precast roof panel seam on wide superblocks
+          }
+        }
+        putLand(x, y, col);
       }
     }
     return { x0, y0, x1, ry1, roofH };
   };
 
+  // Clamped pixel writer inside a roof's recessed interior deck (never breaks the 2px parapet frame!)
+  const makeDeckPut = (base) => {
+    const ix0 = base.x0 + 3, iy0 = base.y0 + 3, ix1 = base.x1 - 3, iy1 = base.ry1 - 3;
+    return (x, y, col) => {
+      if (x >= ix0 && x <= ix1 && y >= iy0 && y <= iy1) putLand(x, y, col);
+    };
+  };
+
+  // Tile-aligned 1x Toaplan rooftop mechanical modules (each fits cleanly within a 16x16 tile for tight dedupe!)
+  // Module A: Twin HVAC chiller units with horizontal dark vent louvers + 2px hard SE shadow
+  const paintHvacTile = (gx, gy, ramp, shadowed, put) => {
+    const [hi, lit, body, shade, wall, wallDk] = ramp;
+    const ox = gx * 16 + 3, oy = gy * 16 + 3;
+    const sh = shadowed ? T.K : shade;
+    const boxHi = shadowed ? T.ST3 : hi;
+    const boxBody = shadowed ? T.ST2 : body;
+    const boxDk = shadowed ? T.ST0 : wall;
+    const louver = shadowed ? T.K : wallDk;
+    // Two 4x7 chillers at ox+0..3 and ox+6..9, oy+0..6 with 2px SE shadow
+    for (const bx of [ox, ox + 6]) {
+      for (let dy = 1; dy <= 8; dy++) for (let dx = 1; dx <= 5; dx++) {
+        if (dx >= 4 || dy >= 7) put(bx + dx, oy + dy, sh);
+      }
+      for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 4; dx++) {
+        const isLouver = (dx === 1 || dx === 2) && (dy === 2 || dy === 4);
+        const col = (dx === 0 || dy === 0) ? boxHi : (dx === 3 || dy === 6) ? boxDk : isLouver ? louver : boxBody;
+        put(bx + dx, oy + dy, col);
+      }
+    }
+  };
+
+  // Module B: Stairwell bulkhead / elevator machine penthouse + 3px hard SE shadow
+  const paintBulkheadTile = (gx, gy, ramp, shadowed, put) => {
+    const [hi, lit, body, shade, wall, wallDk] = ramp;
+    const ox = gx * 16 + 3, oy = gy * 16 + 3;
+    const sh = shadowed ? T.K : shade;
+    // 3px hard SE cast shadow
+    for (let dy = 2; dy <= 10; dy++) for (let dx = 2; dx <= 10; dx++) {
+      if (dx >= 8 || dy >= 8) put(ox + dx, oy + dy, sh);
+    }
+    // 8x6 penthouse cap + 2px south wall with recessed dark access door
+    for (let dy = 0; dy < 6; dy++) for (let dx = 0; dx < 8; dx++) {
+      const col = (dx === 0 && dy === 0) ? hi : (dx === 0 || dy === 0) ? lit : (dx === 7 || dy === 5) ? shade : body;
+      put(ox + dx, oy + dy, col);
+    }
+    for (let dy = 6; dy < 8; dy++) for (let dx = 0; dx < 8; dx++) {
+      const door = dx === 3 || dx === 4;
+      put(ox + dx, oy + dy, (dy === 7 || dx === 7) ? T.K : door ? wallDk : wall);
+    }
+  };
+
+  // Module C: Recessed architectural skylight strip (SK0 glass framed by lit/shade with crisp mullions)
+  const paintSkylightTile = (gx, gy, ramp, shadowed, put) => {
+    const [, lit, , shade, ,] = ramp;
+    const ox = gx * 16 + 2, oy = gy * 16 + 4;
+    const frameNW = shadowed ? shade : shade;
+    const frameSE = lit;
+    for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 12; dx++) {
+      let col;
+      if (dy === 0 || dx === 0) col = frameNW;
+      else if (dy === 7 || dx === 11) col = frameSE;
+      else if (dy === 1 || dx === 1) col = T.ST0; // NW glass recess shadow
+      else if (dx === 4 || dx === 8) col = shade; // vertical skylight mullions
+      else col = T.SK0;
+      put(ox + dx, oy + dy, col);
+    }
+  };
+
+  // Module D: Dual octagonal exhaust vent cowlings + 2px SE shadow
+  const paintDualVentsTile = (gx, gy, ramp, shadowed, put) => {
+    const [, lit, body, shade, wall, wallDk] = ramp;
+    const ox = gx * 16 + 3, oy = gy * 16 + 4;
+    const sh = shadowed ? T.K : shade;
+    for (const bx of [ox, ox + 6]) {
+      for (let dy = 1; dy <= 5; dy++) for (let dx = 1; dx <= 5; dx++) {
+        if (dx >= 4 || dy >= 4) put(bx + dx, oy + dy, sh);
+      }
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
+        const core = (dx === 1 || dx === 2) && (dy === 1 || dy === 2);
+        const col = core ? (shadowed ? T.K : wallDk) : (dx === 0 || dy === 0) ? lit : (dx === 3 || dy === 3) ? wall : body;
+        put(bx + dx, oy + dy, col);
+      }
+    }
+  };
+
   for (const b of sorted) {
     const ramp = MATS[b.mat];
     const [hi, lit, body, shade, wall, wallDk] = ramp;
-    const base = drawRoofBox(b.x0, b.y0, b.w, b.h, b.wallH, ramp);
+    const base = drawRoofBox(b.x0, b.y0, b.w, b.h, b.wallH, ramp, true);
+    const putDeck = makeDeckPut(base);
+    const shadowed = !b.sunlit;
 
-    // Tile-aligned architectural setbacks & courtyards (only on >= 3x2 / 2x3 superblocks so interior tiles dedupe!)
+    // Tile-aligned architectural setbacks, courtyards & rooftop mechanical units across sunlit AND shadowed blocks
     if (b.tier >= 3 && b.gw >= 3 && b.gh >= 2) {
       // Exact 16px-snapped inner skyscraper tower crown!
       const tx0 = (b.gx + 1) * 16;
@@ -704,10 +882,27 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
           for (let x = tx0 + 4; x < Math.min(base.x1, tx0 + tw + 4); x++) putLand(x, y, shade);
         }
         const topRamp = b.tier >= 4 ? [T.CN4, T.CN4, T.CN4, T.CN2, T.CN0, T.ST0] : [hi, hi, lit, shade, wall, wallDk];
-        drawRoofBox(tx0, ty0, tw, th, 3, topRamp);
+        const crown = drawRoofBox(tx0, ty0, tw, th, 3, topRamp, false);
+        // Crown rooftop elevator penthouse (tier 4) or recessed skylight (tier 3) snapped inside 1 tile for tight dedupe
+        const putCrown = makeDeckPut(crown);
+        const cx = tx0 + 5;
+        const cy = ty0 + 3;
+        if (b.tier >= 4) {
+          for (let dy = 1; dy <= 6; dy++) for (let dx = 1; dx <= 7; dx++) {
+            if (dx >= 6 || dy >= 5) putCrown(cx + dx, cy + dy, T.CN2);
+          }
+          for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 6; dx++) {
+            putCrown(cx + dx, cy + dy, (dx === 0 || dy === 0) ? T.CN4 : (dx === 5 || dy === 4) ? T.CN1 : T.CN3);
+          }
+        } else {
+          for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 8; dx++) {
+            const col = (dy === 0 || dx === 0) ? T.CN2 : (dy === 3 || dx === 7) ? T.CN4 : (dx === 4 ? T.CN2 : T.SK0);
+            putCrown(cx - 1 + dx, cy + dy, col);
+          }
+        }
       }
     } else if (b.gw >= 3 && b.gh >= 2 && b.sunlit && b.style === 0) {
-      // Exact 16px-aligned recessed sunlit/shadowed courtyard lightwell!
+      // Exact 16px-aligned recessed sunlit courtyard lightwell + mechanical unit on west wing
       const cx0 = (b.gx + 1) * 16 + 2;
       const cy0 = b.gy * 16 + 8;
       const cw = (b.gw - 2) * 16 - 4;
@@ -719,8 +914,9 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
           putLand(x, y, litSE ? lit : shNW ? T.ST0 : T.SK0);
         }
       }
+      paintHvacTile(b.gx, b.gy, ramp, false, putDeck);
     } else if (b.gw >= 2 && b.gh >= 2 && b.sunlit && b.style === 1) {
-      // Exact 16px-aligned crisp helipad inside 1 tile!
+      // Exact 16px-aligned crisp helipad + service bulkhead in NE corner if >= 3 wide
       const hcx = b.gx * 16 + 16, hcy = b.gy * 16 + 14;
       if (hcx - 6 > b.x0 + 2 && hcx + 6 < base.x1 - 2 && hcy - 6 > b.y0 + 2 && hcy + 6 < base.ry1 - 2) {
         for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
@@ -729,6 +925,65 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         }
         for (let dy = -2; dy <= 2; dy++) { putLand(hcx - 2, hcy + dy, T.PL2); putLand(hcx + 2, hcy + dy, T.PL2); }
         for (let dx = -1; dx <= 1; dx++) putLand(hcx + dx, hcy, T.PL2);
+      }
+      if (b.gw >= 3) paintBulkheadTile(b.gx + b.gw - 1, b.gy, ramp, false, putDeck);
+    } else if (b.gw >= 2 && b.gh >= 2) {
+      // Medium & large sunlit (style 2) AND all shadowed superblocks: material-keyed tile-dedupe-friendly archetypes!
+      if (b.mat === 1 || b.mat === 5) {
+        paintBulkheadTile(b.gx, b.gy, ramp, shadowed, putDeck);
+        paintHvacTile(b.gx + b.gw - 1, b.gy, ramp, shadowed, putDeck);
+        if (b.gh >= 3) paintSkylightTile(b.gx + 1, b.gy + 1, ramp, shadowed, putDeck);
+      } else {
+        paintSkylightTile(b.gx, b.gy, ramp, shadowed, putDeck);
+        paintDualVentsTile(b.gx + b.gw - 1, b.gy, ramp, shadowed, putDeck);
+        if (b.gw >= 3) paintHvacTile(b.gx + 1, b.gy, ramp, shadowed, putDeck);
+      }
+    } else if (b.gw >= 2 && b.gh === 1) {
+      // Compact horizontal strip block (2x1 or 3x1): material-keyed skylight or compact HVAC vents (1 tile/material!)
+      const my = b.y0 + 3;
+      if (b.mat === 0 || b.mat === 3 || b.mat === 6) {
+        for (let t = 0; t < b.gw; t++) {
+          const sx = (b.gx + t) * 16 + 4;
+          for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 8; dx++) {
+            const col = (dy === 0 || dx === 0) ? shade : (dy === 3 || dx === 7) ? lit : (dx === 4 ? shade : T.SK0);
+            putDeck(sx + dx, my + dy, col);
+          }
+        }
+      } else {
+        for (let t = 0; t < b.gw; t++) {
+          const sx = (b.gx + t) * 16 + 5;
+          const sh = shadowed ? T.K : shade;
+          for (let dy = 1; dy <= 3; dy++) for (let dx = 1; dx <= 6; dx++) {
+            if (dx >= 5 || dy >= 3) putDeck(sx + dx, my + dy, sh);
+          }
+          for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 5; dx++) {
+            putDeck(sx + dx, my + dy, (dx === 0 || dy === 0) ? lit : (dx === 2 && dy === 1) ? wallDk : (dx === 4 || dy === 2) ? wall : body);
+          }
+        }
+      }
+    } else if (b.gw === 1 && b.gh >= 2) {
+      // Compact vertical block (1x2): material-keyed rooftop bulkhead or skylight (1 tile/material!)
+      if (b.mat === 0 || b.mat === 3 || b.mat === 6) {
+        paintSkylightTile(b.gx, b.gy, ramp, shadowed, putDeck);
+      } else {
+        paintBulkheadTile(b.gx, b.gy, ramp, shadowed, putDeck);
+      }
+    } else if (b.gw === 1 && b.gh === 1) {
+      // Compact 1x1 block: material-keyed centered rooftop HVAC or skylight inside recessed parapet deck (1 tile/material!)
+      const sx = b.gx * 16 + 5;
+      const sy = b.gy * 16 + 4;
+      if (b.mat === 0 || b.mat === 3 || b.mat === 6) {
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 6; dx++) {
+          putDeck(sx + dx, sy + dy, (dy === 0 || dx === 0) ? shade : (dy === 2 || dx === 5) ? lit : T.SK0);
+        }
+      } else {
+        const sh = shadowed ? T.K : shade;
+        for (let dy = 1; dy <= 3; dy++) for (let dx = 1; dx <= 6; dx++) {
+          if (dx >= 5 || dy >= 3) putDeck(sx + dx, sy + dy, sh);
+        }
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 5; dx++) {
+          putDeck(sx + dx, sy + dy, (dx === 0 || dy === 0) ? lit : (dx === 2 && dy === 1) ? wallDk : (dx === 4 || dy === 2) ? wall : body);
+        }
       }
     }
   }
@@ -788,11 +1043,139 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
+  // ── 3f. Tile-Phase-Smart Asphalt Patina, Courtyard Limestone Flagstones & Raised Emerald Planter Islands ──────
+  // Apply 32x32 longitudinal asphalt wear ONLY on pure unshadowed road tiles (4 phases -> tight tile dedupe!),
+  // and framed courtyard borders + 32x16 running-bond limestone flagstones onto unshadowed plaza surfaces
+  // so cast building shadows stay smooth and cohesive while plazas read as richly paved civic concourses.
+  for (let ty = 0; ty < GH; ty++) {
+    const y0 = ty * 16;
+    for (let tx = 0; tx < GW; tx++) {
+      const x0 = tx * 16;
+      let pureRoadV = true, pureRoadH = true, purePlaza = true, anyUnshadowedPlaza = false;
+      for (let ly = 0; ly < 16; ly++) {
+        const off = (y0 + ly) * W + x0;
+        for (let lx = 0; lx < 16; lx++) {
+          const p = off + lx;
+          const z = zone[p];
+          const v = c[p];
+          if (z !== 1 || (v !== T.ST1 && v !== T.CN2)) pureRoadV = false;
+          if (z !== 2 || (v !== T.ST1 && v !== T.CN2)) pureRoadH = false;
+          if (z !== 4 || dPlazaEdge[p] < 4 || v !== T.PL1) purePlaza = false;
+          if (z === 4 && v === T.PL1) anyUnshadowedPlaza = true;
+        }
+      }
+      if (pureRoadV || pureRoadH) {
+        const vert = pureRoadV;
+        for (let ly = 0; ly < 16; ly++) {
+          const y = y0 + ly;
+          for (let lx = 0; lx < 16; lx++) {
+            const x = x0 + lx;
+            const p = y * W + x;
+            if (c[p] === T.ST1) c[p] = asphaltPatina(x, y, vert);
+          }
+        }
+      } else if (purePlaza) {
+        // Pure unshadowed interior plaza tile: 32x16 staggered running-bond limestone flagstones (only 2 tiles!)
+        const hasVJoint = ((tx + ty) & 1) === 0;
+        for (let ly = 0; ly < 16; ly++) {
+          const y = y0 + ly;
+          for (let lx = 0; lx < 16; lx++) {
+            const p = y * W + x0 + lx;
+            if (ly === 0 || (hasVJoint && lx === 0)) c[p] = T.PL0;
+            else if (ly === 1 || (hasVJoint && lx === 1)) c[p] = T.PL2;
+          }
+        }
+      } else if (anyUnshadowedPlaza) {
+        // Edge or partially shadowed plaza tile: crisp framed courtyard border groove + horizontal flagstone course
+        // only on unshadowed PL1 pixels (keeps cast shadows smooth and saves ~50 edge-shadow tiles!)
+        for (let ly = 0; ly < 16; ly++) {
+          const y = y0 + ly;
+          for (let lx = 0; lx < 16; lx++) {
+            const x = x0 + lx;
+            const p = y * W + x;
+            if (zone[p] !== 4 || c[p] !== T.PL1) continue;
+            const dE = dPlazaEdge[p];
+            if (dE === 3) c[p] = T.PL0;
+            else if (dE >= 4) {
+              if (ly === 0) c[p] = T.PL0;
+              else if (ly === 1) c[p] = T.PL2;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Strictly 16px tile-aligned raised emerald planter islands (1 unique tile!) cleanly clear of spawns, paths, landmarks & roads.
+  const planterUsed = new Uint8Array(GW * GH);
+  const canPlacePlanter = (gx, gy) => {
+    if (gx < 1 || gy < 1 || gx >= GW - 1 || gy >= GH - 1) return false;
+    // Keep spacious spacing (>= 2 tiles apart) so civic plazas remain grand and calm
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const nx = gx + dx, ny = gy + dy;
+      if (nx >= 0 && ny >= 0 && nx < GW && ny < GH && planterUsed[ny * GW + nx]) return false;
+    }
+    const x0 = gx * 16, y0 = gy * 16, x1 = x0 + 15, y1 = y0 + 15;
+    // Entire tile + 6px surrounding apron must be pure open plaza (no road, building, water, or building shadow edge)
+    for (let y = y0 - 6; y <= y1 + 6; y += 2) for (let x = x0 - 6; x <= x1 + 6; x += 2) {
+      if (!inb(x, y) || water[y * W + x] || zone[y * W + x] !== 4 || bHeight[y * W + x] > 0) return false;
+    }
+    // Cleanly clear of every landmark footprint (including SE landmark shadow)
+    for (const lm of lmRects) {
+      if (x1 >= lm.x0 - 12 && x0 <= lm.x1 + 18 && y1 >= lm.y0 - 12 && y0 <= lm.y1 + 18) return false;
+    }
+    // Cleanly clear of every ground spawn & moving eastward ground travel corridor
+    for (const sp of spawnPts) {
+      const sx0 = sp.x - 24;
+      const sx1 = sp.x + sp.driftPx + 24;
+      const sy0 = sp.y - 24;
+      const sy1 = sp.y + 24;
+      if (x1 >= sx0 && x0 <= sx1 && y1 >= sy0 && y0 <= sy1) return false;
+    }
+    return true;
+  };
+
+  // Sculpted 12x12 raised limestone/emerald planter (lx=2..13, ly=2..13) + 2px SE shadow (lx/ly=14..15)
+  const PLANTER_FOLIAGE = [
+    [T.GR3, T.GR3, T.GR2, T.GR2, T.GR3, T.GR2, T.GR1, T.GR0],
+    [T.GR3, T.GR2, T.GR2, T.GR3, T.GR2, T.GR2, T.GR1, T.GR0],
+    [T.GR2, T.GR2, T.GR3, T.GR2, T.GR2, T.GR1, T.GR1, T.GR0],
+    [T.GR2, T.GR3, T.GR2, T.GR2, T.GR1, T.GR2, T.GR1, T.GR0],
+    [T.GR3, T.GR2, T.GR2, T.GR1, T.GR1, T.GR1, T.GR0, T.GR0],
+    [T.GR2, T.GR2, T.GR1, T.GR1, T.GR2, T.GR1, T.GR0, T.GR0],
+    [T.GR1, T.GR1, T.GR1, T.GR0, T.GR1, T.GR0, T.GR0, T.GR0],
+    [T.GR0, T.GR0, T.GR0, T.GR0, T.GR0, T.GR0, T.GR0, T.GR0],
+  ];
+  let plazaPlanters = 0;
+  for (let gy = 2; gy < GH - 2; gy++) {
+    for (let gx = 1; gx < GW - 1; gx++) {
+      if (!canPlacePlanter(gx, gy)) continue;
+      // Verify the tile isn't already covered by a dark cast shadow from a tall neighbor
+      const ox = gx * 16, oy = gy * 16;
+      if (c[(oy + 4) * W + (ox + 4)] !== T.PL1 && c[(oy + 4) * W + (ox + 4)] !== T.PL2) continue;
+      planterUsed[gy * GW + gx] = 1;
+      plazaPlanters++;
+      // 2px hard SE cast shadow strictly inside tile bounds [ox..ox+15, oy..oy+15]
+      for (let dy = 4; dy <= 15; dy++) for (let dx = 4; dx <= 15; dx++) {
+        if (dx >= 14 || dy >= 14) putLand(ox + dx, oy + dy, T.PL0);
+      }
+      // Raised limestone kerb frame (2..13) + recessed sculpted emerald foliage (4..11)
+      for (let dy = 2; dy <= 13; dy++) for (let dx = 2; dx <= 13; dx++) {
+        let col;
+        if (dx === 2 || dy === 2) col = T.PL2; // NW sunlit kerb rim
+        else if (dx === 13 || dy === 13) col = T.PL0; // SE shadowed kerb face
+        else if (dx === 3 || dy === 3 || dx === 12 || dy === 12) col = (dx === 3 || dy === 3) ? T.PL1 : T.PL2;
+        else col = PLANTER_FOLIAGE[dy - 4][dx - 4];
+        putLand(ox + dx, oy + dy, col);
+      }
+    }
+  }
+
   // ── 4. Bridge cast shadow onto the canal water ────────────────────────────────────────────────────────────────
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (zone[y * W + x] !== 7) continue;
     for (let k = 1; k <= 8; k++) putWater(x + k, y + k, CODE.DEEP_SH);
   }
 
-  return { buildings: buildings.length, parkTrees: 0, parkedCars };
+  return { buildings: buildings.length, parkTrees: 0, parkedCars, plazaPlanters };
 }
