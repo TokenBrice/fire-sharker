@@ -7,8 +7,11 @@ import { M, burnt, cylinder, fire, ringWall, scorch } from './parts.ts';
 
 const CON = M('concrete');
 const SAND = M('desert_tan');
-const STEEL = M('naval_steel');
+const GUNMETAL = M('crane_gunmetal');
+const STEEL = M('steel');
 const DARK = M('dark_metal');
+const BRASS = M('brass_bronze');
+const OXIDE = M('crane_oxide');
 
 const PIT = ngon(0, 0, 16, 16, 8, Math.PI / 8);
 
@@ -33,18 +36,22 @@ export function aaBase(): Mesh {
 
 export function aaMount(): Mesh {
   const m: Mesh = [];
-  // turntable and gun cradle
-  m.push(...cylinder(0, 0, 6.5, 1, 3, STEEL, 16));
-  m.push(...box(-4.5, -4, 4.5, 3, 3, 6.5, { ...STEEL, bias: 1, topScale: [0.85, 0.85] }));
-  // twin barrels with flash hiders, 1 px apart from each other in the forward frame
+  // armored turntable ring and shaded gunmetal gun cradle (strong NW bevel without blinding white)
+  m.push(...cylinder(0, 0, 6.5, 1, 3, { ...GUNMETAL, bias: -1 }, 16));
+  m.push(...box(-4.5, -4, 4.5, 3, 3, 6.5, { ...GUNMETAL, bias: 0, topScale: [0.82, 0.82] }));
+  // breech housing trim (oxide rear cowling + bronze twin ammo-feed blocks)
+  m.push(...box(-3.4, -3.2, 3.4, -1.2, 6.5, 7.1, { ...OXIDE, bias: 0 }));
+  m.push(...box(-3.4, -0.6, -1.4, 2.2, 6.5, 7.2, { ...BRASS, bias: 0 }));
+  m.push(...box(1.4, -0.6, 3.4, 2.2, 6.5, 7.2, { ...BRASS, bias: 0 }));
+  // twin dark barrels with crisp steel flash hiders, 1 px apart from each other in the forward frame
   for (const x of [-2.5, 2.5]) {
     m.push(...lathe([[2, 1.1], [13, 1.1]], 10, { ...DARK, cx: x, cz: 5.2 }));
-    m.push(...lathe([[13, 1.5], [15, 1.5]], 10, { ...STEEL, cx: x, cz: 5.2 }));
+    m.push(...lathe([[13, 1.5], [15, 1.5]], 10, { ...STEEL, bias: 0, cx: x, cz: 5.2 }));
   }
-  // gunner seat and shield plates
-  m.push(...box(-1.5, -7, 1.5, -4, 3, 5.5, M('olive')));
-  m.push(...box(-7, 0, -5, 4, 3, 7, { ...STEEL, bias: -1 }));
-  m.push(...box(5, 0, 7, 4, 3, 7, { ...STEEL, bias: -1 }));
+  // armored gunner seat/counterweight and beveled side gun shields
+  m.push(...box(-1.5, -7, 1.5, -4, 3, 5.5, { ...OXIDE, bias: -1 }));
+  m.push(...box(-7, 0, -5, 4, 3, 7, { ...GUNMETAL, bias: 0, topScale: [0.82, 0.86] }));
+  m.push(...box(5, 0, 7, 4, 3, 7, { ...GUNMETAL, bias: 0, topScale: [0.82, 0.86] }));
   return m;
 }
 

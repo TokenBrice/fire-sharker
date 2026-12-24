@@ -1,7 +1,7 @@
 // Fire Sharker v0.8 (task a1) — warm-ivory translucent hit-flash style.
 //
 // Full-white (0xffffff @ 0.90 alpha) silhouettes wipe out internal shading and outlines on large
-// warships, elevator hazard pits, and boss cores. On v0.8 we replace it with a ~55%
+// warships, elevator hazard pits, and boss cores. On v0.8 we replace it with a ~36%
 // warm-ivory tint so the hit still reads clearly while keeping sprite shading and dark outlines
 // visible, and keep the `reducedFlash` accessibility path strictly gentler.
 
@@ -9,8 +9,8 @@
 export const V8_HIT_FLASH_TINT = 0xfff0c8;
 
 /** Peak overlay alpha (normal vs reduced-flash accessibility). */
-export const V8_HIT_FLASH_PEAK_ALPHA = 0.55;
-export const V8_HIT_FLASH_REDUCED_PEAK_ALPHA = 0.28;
+export const V8_HIT_FLASH_PEAK_ALPHA = 0.36;
+export const V8_HIT_FLASH_REDUCED_PEAK_ALPHA = 0.20;
 
 /** Legacy normal/reduced peak alphas in `VfxSystem.hitFlashAlpha` (kept in sync for exact scaling). */
 const LEGACY_PEAK_ALPHA = 0.9;

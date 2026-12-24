@@ -130,7 +130,7 @@ describe('v0.8 a1 — #1 Elite / mini-boss banner names, deduplication & vertica
 });
 
 describe('v0.8 a1 — #7 Warm-ivory hit-flash tint (reducedFlash aware)', () => {
-  it('caps hit-flash to ~55% warm-ivory tint outside the bullet band and keeps reducedFlash gentler', () => {
+  it('caps hit-flash to ~36% warm-ivory tint outside the bullet band and keeps reducedFlash gentler', () => {
     expect(
       isInForbiddenBulletBand(
         (V8_HIT_FLASH_TINT >>> 16) & 255,
@@ -138,6 +138,10 @@ describe('v0.8 a1 — #7 Warm-ivory hit-flash tint (reducedFlash aware)', () => 
         V8_HIT_FLASH_TINT & 255,
       ),
     ).toBe(false);
+    expect(V8_HIT_FLASH_PEAK_ALPHA).toBeGreaterThanOrEqual(0.30);
+    expect(V8_HIT_FLASH_PEAK_ALPHA).toBeLessThanOrEqual(0.42);
+    expect(V8_HIT_FLASH_REDUCED_PEAK_ALPHA).toBeGreaterThanOrEqual(0.16);
+    expect(V8_HIT_FLASH_REDUCED_PEAK_ALPHA).toBeLessThan(V8_HIT_FLASH_PEAK_ALPHA);
     const normalPeak = resolveHitFlashStyle(0.9, true, false);
     const reducedPeak = resolveHitFlashStyle(0.4, true, true);
     expect(normalPeak.tint).toBe(V8_HIT_FLASH_TINT);
