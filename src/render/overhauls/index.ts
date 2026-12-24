@@ -1,6 +1,7 @@
 // Refit v2 — Overhaul render hook registry + the shared JAM / MARK / slow-field cues.
 import type { WeaponId } from '@content/types';
 import { drawBeamOverhauls } from './beam';
+import { drawChakramOverhauls } from './chakram';
 import { drawFlameOverhauls } from './flame';
 import { drawFlamerOverhauls } from './flamer';
 import { drawSeekerOverhauls } from './seeker';
@@ -17,7 +18,7 @@ export const OVERHAUL_DRAWERS: Readonly<Record<WeaponId, OverhaulDrawFn>> = {
   wpn_beam: drawBeamOverhauls,
   wpn_seeker: drawSeekerOverhauls,
   wpn_flamer: drawFlamerOverhauls,
-  wpn_chakram: () => {},
+  wpn_chakram: drawChakramOverhauls,
 };
 
 const DRAW_ORDER: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];

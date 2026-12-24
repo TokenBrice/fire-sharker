@@ -1,0 +1,207 @@
+/**
+ * Roster v2 — `wpn_chakram` (KX-6 Cobalt Glaive — Kinetic Chakram) Overhaul render hook (`drawChakramOverhauls`):
+ *  - Register parity (`CHAKRAM_RENDER_REG === CHAKRAM_REG`)
+ *  - SAWLANCE: Return Lance focus axis guide (local), Apex Saw hover grind rings (`returnPhase === 1`),
+ *    Glaive Guillotine charge pips (`GUILLOTINE_COUNTER`, local)
+ *  - SLINGSHOT: Catch Surge / Catch Chain tempo charge arc around plane (local)
+ *  - AEGIS: Blade Parry return rim glow (`returnPhase === 2`), Slipstream Wake slow vortex rings (planted `ANCHOR`),
+ *    Wingmate Relay partner tether / solo guard-blade track
+ *  - Nothing for bare Glaive, translucent strokes only (`fills === 0`, `alpha < 1`), `RUNTIME_COLORS` only.
+ */
+import type { Graphics } from 'pixi.js';
+import { describe, expect, it } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { ANCHOR_STATE, SHOT_BEHAVIOR } from '@content/v07SimTypes';
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { FX_SCALE } from '@sim/constants';
+import { allocPlayerShot } from '@sim/state/pools';
+import { createWorldState, type WorldState } from '@sim/state/world';
+import { CHAKRAM_REG } from '@sim/systems/weapons/chakram';
+import { CHAKRAM_RENDER_REG, drawChakramOverhauls } from '@render/overhauls/chakram';
+import type { OverhaulRenderFrame } from '@render/overhauls/types';
+import { RUNTIME_COLORS } from '@render/vfx';
+
+const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[id].bit;
+const S1 = bit('wu_chakram_sawlance_1');
+const S12 = S1 | bit('wu_chakram_sawlance_2');
+const S123 = S12 | bit('wu_chakram_sawlance_3');
+const SL12 = bit('wu_chakram_slingshot_1') | bit('wu_chakram_slingshot_2');
+const A1 = bit('wu_chakram_aegis_1');
+const A12 = A1 | bit('wu_chakram_aegis_2');
+const A123 = A12 | bit('wu_chakram_aegis_3');
+
+interface Recorder {
+  readonly g: Graphics;
+  readonly colors: number[];
+  readonly alphas: number[];
+  strokes: number;
+  fills: number;
+}
+
+function recorder(): Recorder {
+  const rec = { colors: [] as number[], alphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
+  const g: Record<string, unknown> = {};
+  for (const m of ['circle', 'moveTo', 'lineTo', 'arc', 'rect']) g[m] = () => g;
+  g.stroke = (s: { color: number; alpha: number }) => {
+    rec.strokes += 1;
+    rec.colors.push(s.color);
+    rec.alphas.push(s.alpha);
+    return g;
+  };
+  g.fill = (s: { color: number; alpha: number }) => {
+    rec.fills += 1;
+    rec.colors.push(s.color);
+    rec.alphas.push(s.alpha);
+    return g;
+  };
+  (rec as { g: unknown }).g = g;
+  return rec;
+}
+
+function makeWorld(mask: number, mode: 'solo' | 'coop' = 'solo'): WorldState {
+  const world = createWorldState({
+    contentHash: CONTENT_REGISTRY.contentHash,
+    runSeed: 1,
+    mode,
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    registry: CONTENT_REGISTRY,
+    weapons: ['wpn_chakram', mode === 'coop' ? 'wpn_spread' : null],
+    startWeaponLevel: 6,
+    initialAutofire: [false, false],
+  });
+  const p = world.players[0];
+  p.upgradeMask = mask;
+  p.x = p.prevX = 135 * FX_SCALE;
+  p.y = p.prevY = 300 * FX_SCALE;
+  return world;
+}
+
+function draw(world: WorldState, localPilotMask = 0b11): Recorder {
+  const rec = recorder();
+  const f: OverhaulRenderFrame = {
+    world,
+    alpha: 1,
+    vfxTick: 9,
+    g: rec.g,
+    scale: 2,
+    colors: RUNTIME_COLORS,
+    reducedFlash: false,
+    reducedMotion: false,
+    localPilotMask,
+  };
+  drawChakramOverhauls(f);
+  return rec;
+}
+
+const CHAKRAM_COLORS: ReadonlySet<number> = new Set<number>(
+  (['sparkChakram', 'sparkChakramHot', 'slowedBulletUnderlay'] as const).map((k) => RUNTIME_COLORS[k].color),
+);
+
+function expectChakramStyle(rec: Recorder): void {
+  expect(rec.fills).toBe(0);
+  for (const c of rec.colors) expect(CHAKRAM_COLORS.has(c), c.toString(16)).toBe(true);
+  for (const a of rec.alphas) expect(a).toBeLessThan(1);
+}
+
+describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
+  it('mirrors CHAKRAM_REG register indices 1:1 without value-importing sim systems', () => {
+    expect(CHAKRAM_RENDER_REG).toEqual(CHAKRAM_REG);
+  });
+
+  it('draws nothing for a bare Glaive or an idle card set with nothing live', () => {
+    for (const mask of [0, S1, SL12, A12]) expect(draw(makeWorld(mask)).strokes, `${mask}`).toBe(0);
+  });
+
+  it('SAWLANCE I–III: Return Lance guide, Guillotine charge pips (local only), and Apex Saw hover grind rings', () => {
+    const world = makeWorld(S123);
+    const p = world.players[0];
+    p.focused = true;
+    p.overhaulRegs[CHAKRAM_REG.GUILLOTINE_COUNTER] = 2;
+    const local = draw(world);
+    // 1 lance guide + 2 pip passes (dim + lit)
+    expect(local.strokes).toBe(3);
+    expectWaspOrChakramPalette(local);
+    expect(draw(world, 0b10).strokes).toBe(0);
+
+    // Add a hovering disc (`returnPhase === 1`) -> Apex Saw grind ring visible to both pilots
+    const s = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(s, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      returnPhase: 1,
+      x: 135 * FX_SCALE,
+      y: 180 * FX_SCALE,
+      radiusFx: 2_304,
+    });
+    const remoteSaw = draw(world, 0b10);
+    expect(remoteSaw.strokes).toBe(1);
+    expect(remoteSaw.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color]);
+    expectChakramStyle(remoteSaw);
+  });
+
+  it('SLINGSHOT II: Catch Chain / Catch Surge tempo charge arc around plane (local only)', () => {
+    const world = makeWorld(SL12);
+    const regs = world.players[0].overhaulRegs;
+    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 40;
+    const surge = draw(world);
+    expect(surge.strokes).toBe(2);
+    expectChakramStyle(surge);
+
+    regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = 3;
+    regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = 60;
+    const chain = draw(world);
+    expect(chain.strokes).toBe(2);
+    expect(chain.colors).toContain(RUNTIME_COLORS.sparkChakramHot.color);
+    expectChakramStyle(chain);
+    expect(draw(world, 0b10).strokes).toBe(0);
+  });
+
+  it('AEGIS I–III: Blade Parry return rim glow, Slipstream Wake vortex rings, and Wingmate Relay partner tether / solo track', () => {
+    const world = makeWorld(A123, 'coop');
+    world.players[1].x = world.players[1].prevX = 180 * FX_SCALE;
+    world.players[1].y = world.players[1].prevY = 300 * FX_SCALE;
+
+    // Returning disc (`returnPhase === 2`)
+    const ret = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(ret, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      returnPhase: 2,
+      x: 135 * FX_SCALE,
+      y: 220 * FX_SCALE,
+      vx: 0,
+      vy: 2_816,
+      radiusFx: 2_048,
+    });
+    // Planted Slipstream Wake anchor
+    const wake = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(wake, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.ANCHOR,
+      anchorState: ANCHOR_STATE.PLANTED,
+      x: 135 * FX_SCALE,
+      y: 160 * FX_SCALE,
+      anchorRadiusFx: 7_168,
+    });
+
+    const coopRec = draw(world);
+    // 2 (partner tether + partner orbit ring) + 1 (Blade Parry rim) + 2 (Wake outer + swirl)
+    expect(coopRec.strokes).toBe(5);
+    expect(coopRec.colors).toContain(RUNTIME_COLORS.slowedBulletUnderlay.color);
+    expect(coopRec.colors).toContain(RUNTIME_COLORS.sparkChakramHot.color);
+    expectChakramStyle(coopRec);
+
+    const solo = makeWorld(A123, 'solo');
+    const soloRec = draw(solo);
+    expect(soloRec.strokes).toBe(1);
+    expectChakramStyle(soloRec);
+  });
+});
+
+function expectWaspOrChakramPalette(rec: Recorder): void {
+  expectChakramStyle(rec);
+}

@@ -69,6 +69,7 @@ describe('48 kHz weapon mix', () => {
     const teams = [
       ['wpn_flame', 'wpn_flame'], ['wpn_flame', 'wpn_seeker'],
       ['wpn_seeker', 'wpn_seeker'], ['wpn_spread', 'wpn_spread'],
+      ['wpn_chakram', 'wpn_chakram'],
     ] as const;
     for (const team of teams) {
       for (const level of [5, 6]) {

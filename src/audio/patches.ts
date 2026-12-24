@@ -1074,23 +1074,37 @@ export const SFX_CLUNK: FmPatch = {
 // v0.4 SFX patches — Seeker weapon, Pom sparkle, radar, Mach & cryo
 // ---------------------------------------------------------------------------
 
-/** Volt-Seeker: let the rising FM chirp carry through the launch noise, especially at low tiers. */
+/** VX-5 Volt Wing-Pods: crisp twin-cannon + snappy electric wing-pod pulse (low fatigue). */
 export const SFX_SEEKER: FmPatch = {
   kind: 'fm',
   name: 'sfx_seeker',
   alg: 4,
-  fb: 3,
+  fb: 4,
   ops: [
-    op(2, 30, 0, 0.045, 15, 0, 0.018),
-    op(1, 6, 0, 0.095, 15, 0, 0.02),
-    op(5, 38, 0, 0.035, 15, 0, 0.015, 2),
-    op(3, 14, 0, 0.07, 15, 0, 0.018, -1),
+    op(2, 26, 0, 0.044, 15, 0, 0.016),
+    op(1, 5, 0, 0.088, 15, 0, 0.018),
+    op(6, 34, 0, 0.034, 15, 0, 0.015, 2),
+    op(3, 12, 0, 0.066, 15, 0, 0.016, -2),
   ],
-  gain: 0.52,
-  pitchSweep: { semitones: -9, time: 0.018 },
+  gain: 0.56,
+  pitchSweep: { semitones: 11, time: 0.016 },
 };
 
-/** Subtle homing-thruster air whisper layered quietly under `sfx_seeker`. */
+/** Snappy electric wing-pod PSG pulse layered cleanly with `sfx_seeker`. */
+export const PSG_WASP_PULSE: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_wasp_pulse',
+  mode: 'white',
+  divider: 2,
+  attack: 0,
+  decay: 0.056,
+  sustain: 15,
+  release: 0.012,
+  gain: 0.21,
+  pitchSweep: { semitones: 9, time: 0.016 },
+};
+
+/** Legacy subtle homing-thruster whisper retained in `PATCH_BANK` for compatibility. */
 export const PSG_SEEKER_WHOOSH: PsgPatch = {
   kind: 'psg',
   name: 'psg_seeker_whoosh',
@@ -1101,6 +1115,52 @@ export const PSG_SEEKER_WHOOSH: PsgPatch = {
   sustain: 15,
   release: 0.02,
   gain: 0.11,
+};
+
+/** KX-6 Kinetic Chakram: metallic resonant spinning disc-whir (inharmonic ×3/×7 sheen + fast spin wobble). */
+export const SFX_CHAKRAM: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_chakram',
+  alg: 4,
+  fb: 3,
+  ops: [
+    op(3, 24, 0, 0.085, 15, 0, 0.024, 1),
+    op(1, 4, 0.002, 0.11, 15, 0, 0.028, -1),
+    op(7, 30, 0, 0.06, 15, 0, 0.02, 2),
+    op(2, 10, 0.002, 0.095, 15, 0, 0.024, -2),
+  ],
+  gain: 0.56,
+  pitchSweep: { semitones: -6, time: 0.026 },
+  vibrato: { rate: 24, cents: 26, delay: 0 },
+};
+
+/** KX-6 Kinetic Chakram air-slice PSG burst layered cleanly over the metallic disc-whir. */
+export const PSG_CHAKRAM_SLICE: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_chakram_slice',
+  mode: 'white',
+  divider: 2,
+  attack: 0.002,
+  decay: 0.075,
+  sustain: 15,
+  release: 0.016,
+  gain: 0.24,
+  pitchSweep: { semitones: -8, time: 0.022 },
+};
+
+/** KX-6 Kinetic Catch crisp ascending metallic chime (additive ×1/×3/×5/×7 bell harmonics). */
+export const SFX_CHAKRAM_CHIME: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_chakram_chime',
+  alg: 7,
+  fb: 0,
+  ops: [
+    op(1, 10, 0, 0.22, 15, 0, 0.09),
+    op(3, 18, 0, 0.18, 15, 0, 0.08, 2),
+    op(5, 24, 0, 0.14, 15, 0, 0.07, -2),
+    op(7, 30, 0, 0.1, 15, 0, 0.06, 1),
+  ],
+  gain: 0.42,
 };
 
 /** Clean arcade radar ping for sector start & mini-boss caution alerts. */
@@ -1346,7 +1406,11 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_CLANG,
   SFX_CLUNK,
   SFX_SEEKER,
+  PSG_WASP_PULSE,
   PSG_SEEKER_WHOOSH,
+  SFX_CHAKRAM,
+  PSG_CHAKRAM_SLICE,
+  SFX_CHAKRAM_CHIME,
   SFX_RADAR_PING,
   SFX_MACH_CLIMB,
   SFX_WIND_WHISTLE,

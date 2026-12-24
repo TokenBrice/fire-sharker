@@ -93,7 +93,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
   });
 
-  it('Overhauls v3 VX-5: only the Escort Ring previews (6 drones orbiting 40 px out); every other Wasp card previews the bare salvo', () => {
+  it('Overhauls v3 VX-5: only the Escort capstone previews (4 drones orbiting 40 px out); every other Wasp card previews the bare salvo', () => {
     const ring = cardBit('wu_seeker_escort_3');
     const bare = patternFrameAt({ weaponId: 'wpn_seeker', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
@@ -104,7 +104,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
         10_000, 10_000, null, null, null, null, null,
       ]);
       expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
-        orbit ? ['escort', 2, 40, 6] : null,
+        orbit ? ['escort', 2, 40, 4] : null,
       );
       expect(overhaulSignatures('wpn_seeker', mask).map((sig) => sig.variant), `${mask}`).toEqual(orbit ? ['escort'] : []);
       expect(previewBehaviorsForMask('wpn_seeker', mask), `${mask}`).toEqual([]);
@@ -112,9 +112,9 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 2), fam(2, 2) | fam(0, 2)]) {
       expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: mask }, 90), `${mask}`).toEqual(bare);
     }
-    // The Escort Ring keeps the bare salvo lanes and adds its 6 drones around the plane.
+    // The Escort capstone keeps the bare salvo lanes and adds its 4 drones around the plane.
     expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }, 90)).toEqual(bare);
-    expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(6);
+    expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(4);
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
   });
 

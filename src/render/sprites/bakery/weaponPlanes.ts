@@ -70,9 +70,14 @@ export function planeSpriteId(weaponId: WeaponId, pilot: PilotIndex, bankIdx: Ba
   return `plane_${shortKey}_p${pNum}_${BANK_SUFFIX[bankIdx]}`;
 }
 
-/** All 50 plane sprite alias ids (`WEAPON_PLANE_ORDER` × P1/P2 × `bm2..bp2`). */
+/** All 60 plane sprite alias ids (`WEAPON_PLANE_ORDER` × P1/P2 × `bm2..bp2`). */
 export const PLANE_SPRITE_IDS: readonly PlaneSpriteId[] = WEAPON_PLANE_ORDER.flatMap((weaponId) =>
   ([0, 1] as const).flatMap((pilot) => BANK_INDICES.map((bank) => planeSpriteId(weaponId, pilot, bank))),
+);
+
+/** Procedural fallback 2× plane bank ids for `wpn_chakram` (replaced by `v7-planes-jets` manifest when present). */
+export const CHAKRAM_PLANE_SPRITE_IDS: readonly PlaneSpriteId[] = ([0, 1] as const).flatMap((pilot) =>
+  BANK_INDICES.map((bank) => planeSpriteId('wpn_chakram', pilot, bank)),
 );
 
 /** The 3 code-painted wingman drone sprite ids. */
@@ -241,5 +246,102 @@ export function bakeDroneSprites2x(opts?: BakeOptions): Map<DroneSpriteId, Baked
   put('drone_flank', () => bakeDroneFlank(includeNormals));
   put('drone_micro_missile', () => bakeDroneMicroMissile(includeNormals));
   put('drone_point_defense', () => bakeDronePointDefense(includeNormals));
+  return out;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Procedural 2× Fallback — KX-6 Cobalt Glaive (`plane_chakram_p{1,2}_{bm2..bp2}`, 56×22 = 28×11 logical)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function bakeChakramPlaneBank2x(pilot: PilotIndex, bankIdx: BankIdx, includeNormals: boolean): BakedSprite2x {
+  const hull = PLANE_HULLS.wpn_chakram;
+  const bank = BANK_TRANSFORMS[bankIdx];
+  const w = hull.size2x[0]; // 56
+  const h = hull.size2x[1]; // 22
+  const id = planeSpriteId('wpn_chakram', pilot, bankIdx);
+  const px = new Px2x(w, h, includeNormals);
+  const mask = planeBankMask('wpn_chakram', bankIdx);
+  const isP2 = pilot === 1;
+
+  // D-059: P2 livery uses cool white / pale-steel + cyan-teal trim with exact 0-px alpha parity vs P1.
+  const bodyDeep = isP2 ? ENEMY.steel : WEAPON.chakram.deep;
+  const bodyMid = isP2 ? ENEMY.steelLight : WEAPON.chakram.dark;
+  const bodyHi = isP2 ? ENEMY.steelHi : ENEMY.steelLight;
+  const trimMain = isP2 ? WEAPON.spread.dark : PLAYER.p1.main;
+  const trimHi = isP2 ? WEAPON.spread.bright : PLAYER.p1.light;
+  const edgeGlow = WEAPON.chakram.bright;
+  const edgeHot = WEAPON.chakram.hot;
+
+  for (let j = 0; j < h; j++) {
+    const uy = 2 * j + 1 - h;
+    for (let i = 0; i < w; i++) {
+      if (mask.data[j * w + i] === 0) continue;
+      const uxSigned = 2 * i + 1 - w;
+      const ax = unprojectX(i, w, bank);
+
+      // Determine hull part membership: 0 = central disc hub, 1 = crescent wing, 2 = rear nacelle.
+      const inCanopy = pointInHullPolygon(hull.canopy, ax, uy);
+      const inHub = pointInHullPolygon(hull.parts[0]!, ax, uy);
+      const inNacelle = pointInHullPolygon(hull.parts[2]!, ax, uy);
+
+      // Top-left directional key light shifted subtly by bank roll tilt.
+      const light = (-uxSigned / w) * 0.55 + (-uy / h) * 0.55 - bank.rollTilt * 0.18;
+
+      let col: number;
+      if (inCanopy) {
+        col = light > 0.25 ? AIRFRAME.glint : light > 0.0 ? AIRFRAME.canopyHi : AIRFRAME.canopy;
+      } else if (inNacelle) {
+        col = uy > 14 ? ENEMY.steelDeep : light > 0.1 ? ENEMY.steelLight : ENEMY.steelDark;
+      } else if (inHub) {
+        // Central hub with pilot recognition stripe along nose & spine.
+        if (ax <= 3 && uy <= -12) {
+          col = trimHi;
+        } else if (ax >= 4 && ax <= 8 && uy >= 4 && uy <= 14) {
+          col = trimMain;
+        } else {
+          col = light > 0.16 ? bodyHi : light > -0.14 ? bodyMid : bodyDeep;
+        }
+      } else {
+        // Razor crescent boomerang wings: bright electric-cobalt leading edge + pilot trim chevron.
+        const isLeadingEdge = j === 0 || mask.data[(j - 1) * w + i] === 0 || (j > 1 && mask.data[(j - 2) * w + i] === 0 && uy < -8);
+        const isTrimBand = ax >= 22 && ax <= 36 && Math.abs(uy + ax * 0.26) < 4.5;
+        if (isLeadingEdge && ax >= 18) {
+          col = ax >= 44 ? edgeHot : edgeGlow;
+        } else if (isTrimBand) {
+          col = light > 0.05 ? trimHi : trimMain;
+        } else {
+          col = light > 0.18 ? bodyHi : light > -0.15 ? bodyMid : bodyDeep;
+        }
+      }
+      px.set(i, j, col, 255, inHub ? 0.82 : 0.65);
+    }
+  }
+
+  // Inner selective dark outline (strictly INSIDE `mask.data` so P1/P2 keep exact 0-px alpha parity).
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      if (mask.data[j * w + i] === 0) continue;
+      const nUp = j > 0 && mask.data[(j - 1) * w + i] === 1;
+      const nDn = j + 1 < h && mask.data[(j + 1) * w + i] === 1;
+      const nLt = i > 0 && mask.data[j * w + (i - 1)] === 1;
+      const nRt = i + 1 < w && mask.data[j * w + (i + 1)] === 1;
+      if (nUp && nDn && nLt && nRt) continue;
+      px.set(i, j, !nDn || !nRt ? ENEMY.outline : bodyDeep, 255, 0.35);
+    }
+  }
+
+  return px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
+}
+
+/** Bake procedural 2× fallback sprites for `wpn_chakram` (`plane_chakram_p{1,2}_{bm2..bp2}`, 56×22 = 28×11 logical). */
+export function bakeChakramPlaneSprites2x(opts?: BakeOptions): Map<PlaneSpriteId, BakedSprite2x> {
+  const includeNormals = opts?.includeNormals !== false;
+  const out = new Map<PlaneSpriteId, BakedSprite2x>();
+  for (const pilot of [0, 1] as const) {
+    for (const bank of BANK_INDICES) {
+      const id = planeSpriteId('wpn_chakram', pilot, bank);
+      if (wants(id, opts)) out.set(id, bakeChakramPlaneBank2x(pilot, bank, includeNormals));
+    }
+  }
   return out;
 }

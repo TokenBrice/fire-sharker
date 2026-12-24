@@ -445,6 +445,28 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
     }
   }
 
+  // 4. Electric Cobalt Kinetic Catch bounce flash (`wpn_chakram`, reg 0 `CATCH_SURGE_TICKS` > 45 = first 15t after catch)
+  for (let pilot = 0; pilot < 2 && buffer.count < cap; pilot++) {
+    const p = world.players[pilot];
+    if (!p || !p.active || p.status !== 'Alive' || p.weaponId !== 'wpn_chakram') continue;
+    const surgeTicks = p.overhaulRegs[0] ?? 0;
+    if (surgeTicks <= 45) continue;
+    const catchFlash = (surgeTicks - 45) / 15; // 1.0 on catch tick -> 0.0 after 15t
+    const px = (p.prevX + (p.x - p.prevX) * alpha) / FX_SCALE;
+    const py = (p.prevY + (p.y - p.prevY) * alpha) / FX_SCALE;
+    buffer.push(
+      px * RENDER_SCALE + shakeXPx,
+      py * RENDER_SCALE + shakeYPx,
+      (64 + 22 * catchFlash) * (reducedFlash ? 1.0 : 1.0),
+      0.0,
+      CHAKRAM_R,
+      CHAKRAM_G,
+      CHAKRAM_B,
+      0.34 * catchFlash * flashScale,
+      cap,
+    );
+  }
+
   return buffer.count;
 }
 

@@ -65,10 +65,11 @@ import { stepWorld } from '@sim/step';
 import { FX_SCALE } from '@sim/constants';
 import { PLANE_SPRITE_IDS } from '@render/sprites/bakery/weaponPlanes';
 
-// Full runtime code-painted Core sprite set (55 Core 2× + 671 v8Fx 1× = 726 sprites)
+// Full runtime code-painted Core sprite set (65 Core 2× + 704 v8Fx 1× = 769 sprites; Roster v2 adds
+// 10 procedural plane_chakram_* fallback banks + 33 Wing-Pod & Kinetic Chakram 1× FX sprites).
 const baked = bakeProceduralSprites();
 
-const CORE_SPRITE_COUNT_V08 = 726;
+const CORE_SPRITE_COUNT_V08 = 769;
 /** Sprites retired from the procedural Core bakery — none may survive in any Core manifest. */
 const RETIRED_CORE_SPRITE = (id: string): boolean =>
   id.startsWith('airframe_') ||
@@ -85,7 +86,7 @@ function shelfCursorY(frames: Iterable<Rectangle>): number {
 }
 
 describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy enemies/planes/2× shots)', () => {
-  it('packs all 726 runtime code-painted Core sprites into <= 8.00 MB (1 Albedo + 1 Silhouette + 2 Emissive, 0 Normals)', () => {
+  it('packs all 769 runtime code-painted Core sprites into <= 8.00 MB (1 Albedo + 1 Silhouette + 2 Emissive, 0 Normals)', () => {
     const core = bakeCoreAtlasSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -120,7 +121,7 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
     }
   });
 
-  it('maps all 50 weapon-bound plane sprites via committed v7-planes-{jets,props} packs and keeps zero retired Core ids', () => {
+  it('maps all 60 weapon-bound plane sprites via committed v7-planes-{jets,props} packs or procedural fallback and keeps zero retired Core ids', () => {
     const root = resolve(__dirname, '../..');
     const replaced = new Set<string>();
     for (const dir of ['v7-planes-jets', 'v7-planes-props'] as const) {
@@ -129,12 +130,12 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
       };
       for (const s of m.sprites) if (s.replaces) replaced.add(s.replaces);
     }
-    expect(PLANE_SPRITE_IDS).toHaveLength(50);
-    for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id), id).toBe(true);
-
     const core = bakeCoreSprites({ includeNormals: false });
+    expect(PLANE_SPRITE_IDS).toHaveLength(60);
+    for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id) || core.has(id as SpriteId), id).toBe(true);
+
     expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
-    expect(CORE_SPRITE_IDS).toHaveLength(55);
+    expect(CORE_SPRITE_IDS).toHaveLength(65);
     expect(CORE_SPRITE_IDS.filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...bakeCoreAtlasSprites({ includeNormals: false }).keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...baked.keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
@@ -280,13 +281,8 @@ const COVERAGE_ROWS: readonly (readonly [
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
   // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
-  // Overhauls v4: worst build (Escort Ring + GUIDANCE I–II) 8,971 → 8,826 px. Guided missiles now home on past the
-  // reticle and Lightning Rod's marked-only homing is gone, so more of the swarm converges instead of flying on.
-  // Overhauls v4 W10d: 8,826 → 8,804 px. A missile released at the reticle turns straight onto its target instead of
-  // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
-  // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
-  // Core S1 seg0 opener shifted to atTick=48 post-takeoff breather: Wasp worst build 8,882 → 8,843 px.
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_852, 8_878],
+  // Roster v2: VX-5 Volt Wasp reworked from large rockets to crisp Volt Wing-Pod bolts (3,554 base / 3,930 worst).
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_554, 3_930],
   // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
   ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_481, 26_360],

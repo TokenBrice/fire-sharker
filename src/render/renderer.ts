@@ -193,6 +193,8 @@ import {
   V8_WATER_RIPPLE_IDS,
   V8_WATER_SPLASH_LG_IDS,
   V8_WATER_SPLASH_SM_IDS,
+  V8_WASP_POD_IDS,
+  V8_WASP_POD_MUZZLE_IDS,
 } from './sprites/bakery/v8Fx';
 import {
   ORDNANCE_OUTLINE_ALPHA,
@@ -1896,6 +1898,8 @@ export class PixiRenderer {
   private readonly airUnitPool: SpritePool;
   private readonly airFlashPool: SpritePool;
   private readonly playerPool: SpritePool;
+  /** Translucent trailing pod links & Focus Lock chevron highlights for VX-5 Volt Wing-Pods (L3d, under pods/ships). */
+  private readonly podLinkGraphics = new Graphics({ label: 'L3d_WaspPodLinks' });
   /** Cached procedural 2× foreground hangar blast wall overpass (L3, above players, 0 extra texture VRAM). */
   private readonly takeoffOverpassGraphics = new Graphics({ label: 'L3d_TakeoffOverpass' });
   private takeoffOverpassBuilt = false;
@@ -2114,6 +2118,8 @@ export class PixiRenderer {
     this.airUnitPool = new SpritePool(l3AirUnits);
     this.airFlashPool = new SpritePool(l3AirFlash);
     this.playerPool = new SpritePool(l3Players);
+    this.podLinkGraphics.zIndex = -1;
+    l3Players.addChild(this.podLinkGraphics);
     this.takeoffOverpassGraphics.zIndex = 100;
     this.takeoffOverpassGraphics.visible = false;
     l3Players.addChild(this.takeoffOverpassGraphics);
@@ -6171,6 +6177,7 @@ export class PixiRenderer {
   private drawPlayers(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.playerPool;
     pool.begin();
+    this.podLinkGraphics.clear();
     this.shipDrawn[0] = false;
     this.shipDrawn[1] = false;
     const propFrame = (this.vfx.vfxTick >> 1) % 3;
@@ -6354,8 +6361,9 @@ export class PixiRenderer {
         sh.alpha = AIR_SHADOW_ALPHA * unitAlpha * pose.shadowAlpha;
       }
 
-      // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale)
-      const podId = wingPodSpriteId(p.weaponLevel);
+      // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale).
+      // VX-5 Volt Wasp (`wpn_seeker`) deploys 1..4 active trailing Wing-Pods below instead of static wing pods.
+      const podId = weaponId === 'wpn_seeker' ? null : wingPodSpriteId(p.weaponLevel);
       if (podId !== null) {
         const sockets = PLANE_WING_POD_SOCKETS[weaponId];
         for (const [ox, oy] of sockets) {
@@ -6363,6 +6371,68 @@ export class PixiRenderer {
           const pod = this.place(pool, atlas, podId, x + sx, y + oy * unitScale);
           pod.scale.set(pod.scale.x * pose.scaleX * unitScale, pod.scale.y * unitScale);
           if (unitAlpha < 1) pod.alpha = unitAlpha;
+        }
+      }
+
+      // Roster v2 VX-5 Volt Wasp: 1..4 active trailing Wing-Pods (`min(weaponLevel, 4)`) on L3d_Players
+      if (weaponId === 'wpn_seeker' && p.status === 'Alive' && !pose.overrideActive && !inTakeoff && atlas.has(V8_WASP_POD_IDS[0])) {
+        const podCount = Math.min(4, Math.max(1, p.weaponLevel));
+        const podSpriteId = V8_WASP_POD_IDS[(this.vfx.vfxTick >> 2) & 3]!;
+        const podMuzzle = this.vfx.muzzles[p.pilot];
+        const podMuzzleId = podMuzzle.active && podMuzzle.kind === 'seeker' ? V8_WASP_POD_MUZZLE_IDS[(this.vfx.vfxTick >> 1) % 3]! : null;
+        const gLinks = this.podLinkGraphics;
+        let prevLinkX = x;
+        let prevLinkY = y;
+        for (let k = 0; k < podCount; k++) {
+          const rawX = p.podPosX[k] ?? 0;
+          const rawY = p.podPosY[k] ?? 0;
+          const podX = rawX === 0 && rawY === 0 ? x : fx(rawX);
+          const podY = rawX === 0 && rawY === 0 ? y + (k + 1) * 12 : fx(rawY);
+          const aimRad = ((p.podAimAng[k] ?? 768) / 1024) * TWO_PI + QUARTER_TURN;
+          // Subtle translucent pod-trail link (`ship -> pod 0 -> ...`)
+          gLinks
+            .moveTo(prevLinkX * RENDER_SCALE, prevLinkY * RENDER_SCALE)
+            .lineTo(podX * RENDER_SCALE, podY * RENDER_SCALE)
+            .stroke({
+              width: RENDER_SCALE,
+              color: p.focused ? RUNTIME_COLORS.sparkSeekerHot.color : RUNTIME_COLORS.sparkSeeker.color,
+              alpha: (p.focused ? 0.36 : 0.2) * unitAlpha,
+            });
+          prevLinkX = podX;
+          prevLinkY = podY;
+          // Focus Lock lock-in chevron highlight when `p.focused`
+          if (p.focused) {
+            const cx = podX * RENDER_SCALE;
+            const cy = podY * RENDER_SCALE;
+            const cr = 7 * RENDER_SCALE;
+            gLinks
+              .moveTo(cx - cr, cy - cr * 0.35)
+              .lineTo(cx, cy - cr)
+              .lineTo(cx + cr, cy - cr * 0.35)
+              .stroke({
+                width: 1.5 * RENDER_SCALE,
+                color: RUNTIME_COLORS.sparkSeekerHot.color,
+                alpha: 0.68 * unitAlpha,
+              });
+          }
+          const podSp = this.place(pool, atlas, podSpriteId, podX, podY);
+          podSp.rotation = aimRad;
+          if (unitAlpha < 1) podSp.alpha = unitAlpha;
+          this.placeShadow(
+            this.airShadowPool,
+            podSpriteId,
+            podSp,
+            AIR_SHADOW_OFFSET_X,
+            AIR_SHADOW_OFFSET_Y,
+            unitAlpha * pose.shadowAlpha,
+          );
+          if (podMuzzleId !== null && atlas.has(podMuzzleId)) {
+            const mx = podX + Math.sin(aimRad) * 5;
+            const my = podY - Math.cos(aimRad) * 5;
+            const mp = this.place(pool, atlas, podMuzzleId, mx, my);
+            mp.rotation = aimRad;
+            mp.alpha = 0.9 * unitAlpha;
+          }
         }
       }
 
@@ -6769,14 +6839,21 @@ export class PixiRenderer {
       s.scale.set(s.scale.x * np.scale * grow, s.scale.y * np.scale * grow);
       s.alpha = fade * 0.92;
     }
-    // Curved Macross vapor contrail pips for Volt-Seeker missiles on L5
-    // (zero-GC batched SpritePool BEFORE pickups/callouts so contrails draw cleanly underneath pickups).
+    // L5 trail pips (returning Kinetic Chakram cyan-white trails & any legacy seeker ion/vapor pips).
     for (const st of this.vfx.seekerTrails) {
       if (!st.active) continue;
       const v8TrailId = v8SeekerTrailSpriteId(st.color, st.ageTicks, st.maxTicks);
       if (v8TrailId !== null && atlas.has(v8TrailId)) {
         const ts = this.place(pool, atlas, v8TrailId, st.x, st.y);
         ts.alpha = Math.min(0.56, 0.72 * (1 - st.ageTicks / Math.max(1, st.maxTicks)));
+      } else if (st.color === RUNTIME_COLORS.sparkChakramHot.color) {
+        const life = 1 - st.ageTicks / Math.max(1, st.maxTicks);
+        const rx = st.x * RENDER_SCALE;
+        const ry = st.y * RENDER_SCALE;
+        g.circle(rx, ry, Math.max(1, st.radius * life) * RENDER_SCALE).fill({
+          color: st.color,
+          alpha: (this.settings.reducedFlash ? 0.35 : 0.62) * life,
+        });
       }
     }
     // Enemy Inferno burn embers (`e.burnTicks > 0`), <25% HP flames, Beam Resonance halos, and Seeker lock brackets on L5.
@@ -7072,6 +7149,18 @@ export class PixiRenderer {
               .stroke({ width: RENDER_SCALE, color: base, alpha: ANCHOR_MAX_ALPHA * fade });
             const blink = reduced || ((tick >> 3) & 1) === 0;
             g.circle(ax, ay, 2 * RENDER_SCALE).fill({ color: hot, alpha: (blink ? ANCHOR_MAX_ALPHA : 0.18) * fade });
+            break;
+          }
+          case 'wpn_chakram': {
+            // AEGIS II Slipstream Wake: spinning electric-cobalt slow vortex rings (<= 40% alpha)
+            g.circle(ax, ay, r * 0.85).stroke({ width: RENDER_SCALE, color: base, alpha: ANCHOR_MAX_ALPHA * 0.85 * fade });
+            const rot = reduced ? 0 : (tick * 0.14) % TWO_PI;
+            for (let k = 0; k < 3; k++) {
+              const a0 = rot + k * (TWO_PI / 3);
+              const sr = r * 0.56;
+              g.moveTo(ax + Math.cos(a0) * sr, ay + Math.sin(a0) * sr).arc(ax, ay, sr, a0, a0 + 1.15);
+            }
+            g.stroke({ width: 1.5 * RENDER_SCALE, color: hot, alpha: ANCHOR_MAX_ALPHA * fade });
             break;
           }
           default: {
@@ -7386,34 +7475,6 @@ export class PixiRenderer {
                 .stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.resonanceGold.color, alpha: ringAlpha });
             }
           }
-        }
-      }
-
-      // 2b. High-Agility Salvo telemetry (`wu_seeker_salvo_1+`, passive, zero FOCUS gate):
-      //     pulsing lime-gold lock-reticle brackets on the nearest eligible target (`y >= 36 px`).
-      if (activeWeaponId === 'wpn_seeker' && (p.upgradeMask & OVERHAUL_BITS.seekerSalvo) !== 0) {
-        const best = resolveSeekerFocusLockTarget(world, p);
-        if (best !== null) {
-          const motion = this.enemyMotion.sample(best, world.tick);
-          const ex = interpEnemyX(best, alpha, motion);
-          const ey = interpEnemyY(best, scrollSpeedFx, alpha, motion);
-          const rx = Math.round(ex * RENDER_SCALE);
-          const ry = Math.round(ey * RENDER_SCALE);
-          const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin((tick * 2 * Math.PI) / 14);
-          const rad = Math.round((Math.max(8, Math.min(26, fx(best.radiusFx))) + 3 + (reduced ? 0 : 1.5 * pulse)) * RENDER_SCALE);
-          const arm = 5 * RENDER_SCALE;
-          const lAlpha = reduced ? 0.6 : 0.6 + 0.35 * pulse;
-          g.moveTo(rx - rad, ry - rad + arm).lineTo(rx - rad, ry - rad).lineTo(rx - rad + arm, ry - rad)
-            .moveTo(rx + rad - arm, ry - rad).lineTo(rx + rad, ry - rad).lineTo(rx + rad, ry - rad + arm)
-            .moveTo(rx - rad, ry + rad - arm).lineTo(rx - rad, ry + rad).lineTo(rx - rad + arm, ry + rad)
-            .moveTo(rx + rad - arm, ry + rad).lineTo(rx + rad, ry + rad).lineTo(rx + rad, ry + rad - arm)
-            .stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.lockBracket.color, alpha: lAlpha });
-          const pip = RENDER_SCALE;
-          g.rect(rx - rad - 1, ry - rad - 1, pip, pip)
-            .rect(rx + rad - 1, ry - rad - 1, pip, pip)
-            .rect(rx - rad - 1, ry + rad - 1, pip, pip)
-            .rect(rx + rad - 1, ry + rad - 1, pip, pip)
-            .fill({ color: RUNTIME_COLORS.lockBracketGold.color, alpha: lAlpha });
         }
       }
     }

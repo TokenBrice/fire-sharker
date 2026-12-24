@@ -37,6 +37,10 @@ import {
   V8_SEEKER_MUZZLE_T2_IDS,
   V8_SEEKER_MUZZLE_T3_IDS,
   V8_SEEKER_PUFF_IDS,
+  V8_WASP_BOLT_HULL_ID,
+  V8_WASP_BOLT_LATTICE_ID,
+  V8_WASP_BOLT_POD_ID,
+  V8_WASP_POD_IDS,
   type V8FxSpriteId,
   type V8SeekerKind,
 } from './sprites/bakery/v8Fx';
@@ -61,7 +65,8 @@ type ShotView = Readonly<
     | 'active'
     | 'anchorState'
     | 'isInterceptor'
-  >
+  > &
+    Partial<Pick<PlayerShotSlot, 'firedFocused'>>
 >;
 
 /** The bottom-anchored flash clears the highest banked nose (-13 px).
@@ -114,27 +119,34 @@ export function v8Dir16FromVelocity(vx: number, vy: number): number {
   return v8Dir16FromRotation(Math.atan2(vy, vx) + Math.PI / 2);
 }
 
-/** Seeker missile family for a `wpn_seeker` shot. */
+/** Legacy missile family helper retained for test coverage; live Volt Wing-Pods route through `v8SeekerShotSpriteId`. */
 export function v8SeekerKind(shot: ShotView): V8SeekerKind {
   const tier = tierOf(shot.weaponLevel);
-  if ((shot.upgradeMask & OVERHAUL_BITS.seekerBreach) !== 0 && shot.armorPenBps > 0) return 'breach';
+  if ((shot.upgradeMask & OVERHAUL_BITS.seekerVectorLattice) !== 0 && shot.armorPenBps > 0) return 'breach';
   if (shot.shotClass === 3) return tier >= 5 ? 'cruise_hi' : 'cruise_lo';
   if (shot.genDepth > 0) return 'micro_s';
-  // MIRV Circus carriers (every 4th micro at Lv 1–2) fly as Cruise-class warheads.
   if (isLiveFuse(shot)) return 'cruise_lo';
   return tier >= 5 ? 'micro_l' : tier >= 3 ? 'micro_m' : 'micro_s';
 }
 
-/** v0.8 seeker sprite: pre-baked heading (16 directions) + 2-frame thruster flicker (draw with rotation 0). */
+/**
+ * Roster v2 Volt Wing-Pod (`wpn_seeker`) shot sprite:
+ *  - `shotClass === 1`: forward hull twin cannon bolt (`v8_fx_wasp_bolt_hull`)
+ *  - `shotClass === 2` with Crossfire Lattice armor pen / focused shred: supercharged lattice bolt (`v8_fx_wasp_bolt_lattice`)
+ *  - other pod bolts: crisp volt-lance pod bolt (`v8_fx_wasp_bolt_pod`)
+ * Oriented nose-up so `samplePlayerShots` rotates cleanly along `(vx, vy)` with zero missile clustering or smoke trails.
+ */
 export function v8SeekerShotSpriteId(shot: ShotView): V8FxSpriteId {
-  const dir = v8Dir16FromVelocity(shot.vx, shot.vy);
-  return V8_SEEKER_DIR_IDS[v8SeekerKind(shot)][dir]![(shot.uid + (shot.ageTicks >> 1)) & 1]!;
+  if (shot.shotClass === 1) return V8_WASP_BOLT_HULL_ID;
+  if (shot.armorPenBps > 0 || ((shot.upgradeMask & OVERHAUL_BITS.seekerVectorLattice) !== 0 && shot.firedFocused === true)) {
+    return V8_WASP_BOLT_LATTICE_ID;
+  }
+  return V8_WASP_BOLT_POD_ID;
 }
 
-/** Wasp Escort Ring orbit drone, nose along the orbit tangent (same heading rule as the legacy rotation). */
+/** Wingmate Link N3 orbit escort pod (`v8_fx_wasp_pod_0..3`, rotated along orbit tangent by `samplePlayerShots`). */
 export function v8SeekerWaspSpriteId(shot: ShotView & Readonly<Pick<PlayerShotSlot, 'orbitAngleAng' | 'orbitAngVelAng'>>): V8FxSpriteId {
-  const r = (shot.orbitAngleAng / 1024) * Math.PI * 2 + (shot.orbitAngVelAng >= 0 ? Math.PI : 0);
-  return V8_SEEKER_DIR_IDS.wasp[v8Dir16FromRotation(r)]![(shot.uid + (shot.ageTicks >> 2)) & 1]!;
+  return V8_WASP_POD_IDS[(shot.uid + (shot.ageTicks >> 2)) & 3]!;
 }
 
 /** True for sprites whose heading is baked in (the renderer must not rotate them again). */

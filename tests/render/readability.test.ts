@@ -95,10 +95,12 @@ import {
   V8_FLAMER_MUZZLE_T3_IDS,
   V8_FLAMER_THIN_IDS,
   V8_ORDNANCE_IDS,
-  V8_SEEKER_DIR_ID_SET,
   V8_SEEKER_MUZZLE_T1_IDS,
   V8_SEEKER_MUZZLE_T2_IDS,
   V8_SEEKER_MUZZLE_T3_IDS,
+  V8_WASP_BOLT_HULL_ID,
+  V8_WASP_BOLT_LATTICE_ID,
+  V8_WASP_BOLT_POD_ID,
   V8_SPREAD_CENTER_IDS,
   V8_SPREAD_CRESCENT_HI_IDS,
   V8_SPREAD_MUZZLE_T1_IDS,
@@ -1932,7 +1934,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     p0.combatStats.systemFlags &= ~SYS_FLAG.POINT_DEFENSE_DRONE;
     expect(resolvePilotWingmanPods(p0)).toEqual([]);
 
-    // Pre-baked 16-direction sprites for wpn_seeker (rotation 0) & velocity rotation for homing interceptor missiles
+    // Roster v2: velocity-rotated Volt Wing-Pod bolts for wpn_seeker & homing interceptor missiles
     const rotWorld = coopWorld(2099);
     const seekerIdx = allocPlayerShot(rotWorld);
     const seekerShot = rotWorld.pools.playerShots[seekerIdx]!;
@@ -1940,7 +1942,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     seekerShot.pilot = 0;
     seekerShot.weaponId = 'wpn_seeker';
     seekerShot.weaponLevel = 6;
-    seekerShot.turnRateAng = 16;
+    seekerShot.shotClass = 1;
     seekerShot.vx = 1024;
     seekerShot.vy = -1024;
     const missileIdx = allocPlayerShot(rotWorld);
@@ -1952,8 +1954,8 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     missileShot.vx = -1024;
     missileShot.vy = -1024;
     const rotSamples = samplePlayerShots(rotWorld.pools.playerShots, 1, [], rotWorld.players);
-    expect(V8_SEEKER_DIR_ID_SET.has(rotSamples[0]!.spriteId)).toBe(true);
-    expect(rotSamples[0]!.rotation ?? 0).toBe(0);
+    expect([V8_WASP_BOLT_HULL_ID, V8_WASP_BOLT_POD_ID, V8_WASP_BOLT_LATTICE_ID]).toContain(rotSamples[0]!.spriteId);
+    expect(rotSamples[0]!.rotation).toBeCloseTo(Math.atan2(-1024, 1024) + Math.PI / 2, 5);
     expect(rotSamples[1]!.spriteId).toBe(V8_WINGMAN_SHOT_IDS[1]);
     expect(rotSamples[1]!.rotation).toBeCloseTo(Math.atan2(-1024, -1024) + Math.PI / 2, 5);
   });
@@ -2458,6 +2460,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     ['Shrike+Shrike', 'wpn_spread', 'wpn_spread'],
     ['Lancer+Lancer', 'wpn_beam', 'wpn_beam'],
     ['Wasp+Wasp', 'wpn_seeker', 'wpn_seeker'],
+    ['Glaive+Glaive', 'wpn_chakram', 'wpn_chakram'],
     ['Fire Shark+Fire Shark', 'wpn_flamer', 'wpn_flamer'],
     ['Bulwark+Fire Shark', 'wpn_flame', 'wpn_flamer'],
   ] as const)(
@@ -2471,10 +2474,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         expect(px, `${label} ranks ${ranks.join('/')}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
         rowWorst = Math.max(rowWorst, px);
       }
-      // Sanity floor verifying the 2P Lv 6 scenario exercises heavy fire (lowered 10,000 -> 9,000 after
-      // Wave 12 Core S1 seg0 softening on 2026-12-09, where faster kills put Wasp+Wasp worst at 9,467 px; lowered
-      // 9,000 -> 8,000 at Refit v2, whose Wasp Capstones put Wasp+Wasp worst at 8,458 px).
-      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(8_000);
+      // Sanity floor verifying the 2P Lv 6 scenario exercises heavy fire (Roster v2 reworked Wasp from
+      // large rockets to crisp Volt Wing-Pod bolts, placing Wasp+Wasp worst around ~3,930 px).
+      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(3_000);
       expect(rowWorst / (PLAYFIELD_W * PLAYFIELD_H), `${label} <= 50.0%`).toBeLessThanOrEqual(0.5);
     },
     60_000,
