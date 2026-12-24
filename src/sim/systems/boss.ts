@@ -1641,10 +1641,29 @@ function stepBossSummons(
       const slot = at(world.pools.enemies, idx);
       const hp = scaleBps(def.maxHpSub, summon.hpScaleBps);
       const partSlot = summon.spawnFromPart === true ? reqSlot : null;
-      const spawnX =
-        partSlot !== null
-          ? clampInt(partSlot.x + (k - divTrunc(toSpawn - 1, 2)) * 2_048, 2_048, PLAYFIELD_W_FX - 2_048)
-          : clampInt(divTrunc(PLAYFIELD_W_FX * (k + 1), toSpawn + 1), 2_048, PLAYFIELD_W_FX - 2_048);
+      let spawnX: number;
+      if (partSlot !== null) {
+        if (toSpawn > 1) {
+          const margin = 2_048;
+          const spanStepFx = maxInt(4_096, (def.visHalfWFx ?? def.hitboxRadiusFx) * 2 + 1_024);
+          const halfTotalSpan = divTrunc((toSpawn - 1) * spanStepFx, 2);
+          const minAnchor = margin + halfTotalSpan;
+          const maxAnchor = PLAYFIELD_W_FX - margin - halfTotalSpan;
+          const anchorX =
+            minAnchor <= maxAnchor
+              ? clampInt(partSlot.x, minAnchor, maxAnchor)
+              : divTrunc(PLAYFIELD_W_FX, 2);
+          spawnX = clampInt(
+            anchorX + divTrunc((2 * k - (toSpawn - 1)) * spanStepFx, 2),
+            margin,
+            PLAYFIELD_W_FX - margin,
+          );
+        } else {
+          spawnX = clampInt(partSlot.x, 2_048, PLAYFIELD_W_FX - 2_048);
+        }
+      } else {
+        spawnX = clampInt(divTrunc(PLAYFIELD_W_FX * (k + 1), toSpawn + 1), 2_048, PLAYFIELD_W_FX - 2_048);
+      }
       const spawnY = partSlot !== null ? clampInt(partSlot.y, 2_048, PLAYFIELD_H_FX - 8_192) : 0;
       slot.enemyId = summon.enemyId;
       slot.layer = def.layer;

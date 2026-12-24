@@ -204,7 +204,7 @@ export const SECTOR_4: SectorDef = {
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'uturn_right_high',
           formationId: 3, formationBonusDrop: 'medal_cache' },
         { atTick: 528, enemyId: 'enemy_dune_skimmer', count: 6, spacingTicks: 12,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 's_curve_right' },
+          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 's_curve_left' },
         { atTick: 560, enemyId: 'enemy_rocket_battery', count: 1, spacingTicks: 0,
           xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground' },
         // Mirror dive-hook aces breaking off both bottom corners.
@@ -307,7 +307,7 @@ export const SECTOR_4: SectorDef = {
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
         // Armored Zeppelin -> guaranteed module crate (exempt).
         { atTick: 144, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
+          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 172, enemyId: 'enemy_dune_skimmer', count: 6, spacingTicks: 12,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_right_low' },
         { atTick: 200, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
@@ -439,7 +439,7 @@ export const SECTOR_4: SectorDef = {
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'figure8_patrol_right',
           formationId: 1, formationBonusDrop: 'medal_cache' },
         { atTick: 194, enemyId: 'enemy_dune_skimmer', count: 6, spacingTicks: 12,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 's_curve_left' },
+          xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 's_curve_left' },
         // Dune Bastion heavy landship (twin linked turrets on the painted sockets, east bank).
         { atTick: 222, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground',
