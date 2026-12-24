@@ -16,8 +16,8 @@ const DIR = resolve(ROOT, 'assets/sprites/c-rail');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCRail.ts`). */
 const PINNED = {
-  manifest: '69e2f48b1cf98aa918516579940acf73edd91a25a23aedc4cedef22d0f06492b',
-  image: '28f85fbbfa041a1be91cf3cce71ebf4afb2778f84c92c055743017bb5c0efd8e',
+  manifest: 'f1b7caa61bc5f605dc73ed9e683b94a1dd72d9a87d25a829c11ac42a070c4974',
+  image: '764ef0255357562113205a4f24921a5d182a4d980ac66f87c58e2325e7cf8dc1',
 };
 
 interface Entry {
