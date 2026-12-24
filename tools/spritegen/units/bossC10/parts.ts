@@ -1,5 +1,5 @@
-// Parts of `boss_c10_mega_fortress` (v0.8 b10): the bastion triple guns, the quad-barrel main gun on the keep crown,
-// the furnace core states and shutter leaves, part wrecks, and the render-only searchlight heads.
+// Parts of `boss_c10_mega_fortress` (v0.8 b10): the bastion triple guns, the heavy siege cannon on the starboard keep
+// barbette, the furnace core states and shutter leaves, part wrecks, and the render-only searchlight heads.
 // Every part is authored facing SOUTH (toward the player) and re-rendered per direction, so the light stays top-left.
 
 import { lathe, rotZ, translate, type Mesh, type P2 } from '../../mesh.ts';
@@ -23,58 +23,66 @@ function barrel(x: number, y0: number, len: number, r: number, z: number, m = IR
   return [...b, ...lathe([[y0 + len - 4, r * 1.3], [y0 + len, r * 1.3]], 8, { ...IRON_DK, cx: x, cz: z })];
 }
 
-/** Bastion gun: a squat casemate with a rounded back and a brass mantlet, three long parallel barrels (a rake). */
-export function turretMesh(rot: number): Mesh {
-  const m: Mesh = [];
-  const body: P2[] = [[-12, -12], [-6, -15], [6, -15], [12, -12], [14, -4], [13, 6], [-13, 6], [-14, -4]];
-  m.push(...disc(0, -3, 14, 0, 2.5, BRASS_DK, {}, 20));
-  m.push(...block(body, 2.5, 10.5, IRON, IRON, IRON_LT, 3));
-  m.push(...block([[-11, 4], [11, 4], [10, 9], [-10, 9]], 2.5, 8.5, BRASS, BRASS, BRASS_LT, 1.5));
-  for (const x of [-6, 0, 6]) m.push(...barrel(x, 7, 19, 2.1, 5.5, IRON_LT));
-  // commander's hatch (off-centre: gives the facing away at a glance)
-  m.push(...block(ring(-5, -8, 3.2, 10), 10.5, 12, BRASS, BRASS, BRASS_LT, 1));
-  return rotZ(m, rot);
-}
-export function turretDecals(rot: number): Decal[] {
-  // red-oxide band across the casemate's back
-  const c = Math.cos(rot), s = Math.sin(rot);
-  const out: Decal[] = [];
-  for (let t = -7; t <= 7; t++) {
-    const x = t * c + 11 * s, y = t * s - 11 * c;
-    out.push({ at: at(x, y, 10.5), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] });
-  }
-  return out;
-}
-
-// ── Main gun on the starboard keep barbette (sim quad at (30, -36)): compact heavy siege cannon in an armoured drum ─
-
-export const QUAD_SPEC: RenderSpec = { ...PART_SPEC, w: 60, h: 60, ax: 30, ay: 30, shadowReach: 60, maxColours: 16 };
-
-/** Rotate a 2D screen point around the origin before oblique lift so the turret stays centred on its barbette in all 16 dirs. */
+/** Rotate a 2D screen point around the origin before oblique lift so a turret stays centred on its drum in all 16 dirs. */
 function rot2(p: P2, rot: number): P2 {
   const c = Math.cos(rot), s = Math.sin(rot);
   return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
 }
 const rotPoly = (poly: readonly P2[], rot: number): P2[] => poly.map((p) => rot2(p, rot));
 
+/** Bastion gun: oblique-centred squat casemate with a rounded back, brass mantlet and three compact parallel barrels. */
+export function turretMesh(rot: number): Mesh {
+  const m: Mesh = [];
+  const body: P2[] = [[-11, -11], [-5.5, -13.4], [5.5, -13.4], [11, -11], [12.2, -4], [11.4, 3.8], [-11.4, 3.8], [-12.2, -4]];
+  const [dcx, dcy] = rot2([0, -2.6], rot);
+  m.push(...disc(dcx, dcy, 12.6, 0, 2.5, BRASS_DK, {}, 20));
+  m.push(...block(rotPoly(body, rot), 2.5, 10.5, IRON, IRON, IRON_LT, 2.6));
+  m.push(...block(rotPoly([[-9.8, 2.0], [9.8, 2.0], [9.0, 6.0], [-9.0, 6.0]], rot), 2.5, 8.5, BRASS, BRASS, BRASS_LT, 1.4));
+  const bz = 5.5;
+  const barrels: Mesh = [];
+  for (const x of [-5.0, 0, 5.0]) barrels.push(...barrel(x, 2.0, 12.2, 2.0, bz, IRON_LT));
+  m.push(...translate(rotZ(barrels, rot), [0, bz * O, 0]));
+  // commander's hatch (off-centre: gives the facing away at a glance)
+  const [hcx, hcy] = rot2([-4.8, -7.2], rot);
+  m.push(...block(ring(hcx, hcy, 3.0, 10), 10.5, 12, BRASS, BRASS, BRASS_LT, 1));
+  return m;
+}
+export function turretDecals(rot: number): Decal[] {
+  // red-oxide band across the casemate's back
+  const out: Decal[] = [];
+  for (let t = -7; t <= 7; t++) {
+    const [x, y] = rot2([t, -9.5], rot);
+    out.push({ at: at(x, y, 10.5), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] });
+  }
+  return out;
+}
+
+// ── Main gun on the starboard keep barbette (sim quad at (30, -36)): bold heavy siege cannon in an armoured drum ───
+
+export const QUAD_SPEC: RenderSpec = { ...PART_SPEC, w: 60, h: 60, ax: 30, ay: 30, shadowReach: 60, maxColours: 16 };
+
 export function quadMesh(rot: number): Mesh {
   const m: Mesh = [];
-  // Compacted and oblique-centred to clear the RR bastion drum/turret at (58, -54) (dist = 33.3 px) across all 16 aim dirs.
-  const [bcx, bcy] = rot2([0, -1], rot);
-  m.push(...disc(bcx, bcy, 12.2, 0, 2.2, BRASS, { ts: 0.96 }, 20));
-  // gunhouse: compact heavy bevelled octagonal drum with a broad brass mantlet
-  m.push(...block(rotPoly([[-7.5, -11], [7.5, -11], [11.5, -6.5], [12, 0], [9.5, 6.5], [-9.5, 6.5], [-12, 0], [-11.5, -6.5]], rot), 2.2, 9.6, IRON, IRON, IRON_LT, 2.8));
-  // brass mantlet carrying the heavy siege barrel, commander's cupola and rear furnace exhaust block
-  m.push(...block(rotPoly([[-6, 3], [6, 3], [5.5, 9], [-5.5, 9]], rot), 3, 8.6, BRASS, BRASS, BRASS_LT, 1.4));
-  const [ccx, ccy] = rot2([-6, -1], rot);
-  m.push(...block(ring(ccx, ccy, 2.4, 10), 9.6, 11.6, BRASS, BRASS, BRASS_LT, 0.8));
-  m.push(...block(rotPoly([[-7, -10], [7, -10], [6.5, -6.8], [-6.5, -6.8]], rot), 9.6, 10.8, IRON, IRON_DK, IRON_LT, 0.8));
-  // compact heavy wide-bore siege cannon: stepped jacket, dark hoop, chunky muzzle brake (clears RR turret in all 16 dirs)
+  // Oblique-centred heavy siege cannon clearing the RR bastion drum/turret at (58, -54) (dist = 33.3 px) across every
+  // player-reachable aim pair: tucked rear drum leaves room for a prominent bright brass mantlet + long dual-band barrel.
+  const [bcx, bcy] = rot2([0, -2.6], rot);
+  m.push(...disc(bcx, bcy, 11.2, 0, 2.2, BRASS, { ts: 0.96 }, 20));
+  // gunhouse: heavy bevelled octagonal drum shifted slightly aft so the siege barrel reads long and bold
+  m.push(...block(rotPoly([[-7.5, -11.5], [7.5, -11.5], [11.0, -7.2], [11.2, -1.8], [9.0, 4.0], [-9.0, 4.0], [-11.2, -1.8], [-11.0, -7.2]], rot), 2.2, 9.6, IRON, IRON, IRON_LT, 2.6));
+  // prominent bright brass mantlet collar + cheek plates framing the heavy siege barrel
+  m.push(...block(rotPoly([[-7.2, 1.0], [7.2, 1.0], [6.4, 5.6], [-6.4, 5.6]], rot), 2.8, 9.4, BRASS, BRASS_LT, BRASS_LT, 1.6));
+  // commander's brass cupola and rear furnace exhaust block
+  const [ccx, ccy] = rot2([-5.6, -2.8], rot);
+  m.push(...block(ring(ccx, ccy, 2.4, 10), 9.6, 11.6, BRASS, BRASS_LT, BRASS_LT, 0.8));
+  m.push(...block(rotPoly([[-6.8, -10.6], [6.8, -10.6], [6.2, -7.4], [-6.2, -7.4]], rot), 9.6, 10.8, IRON, IRON_DK, IRON_LT, 0.8));
+  // heavy wide-bore siege cannon: long stepped steel chase, gleaming mid-barrel brass band, dark flute & dual-band muzzle brake
   const cz = 5.8;
   const gun: Mesh = [
-    ...lathe([[7.0, 3.6], [11.4, 3.6], [11.4, 3.1], [14.2, 3.1]], 10, { ...IRON_LT, cx: 0, cz, smooth: true }),
-    ...lathe([[10.0, 4.1], [11.3, 4.1]], 10, { ...IRON_DK, cx: 0, cz }),
-    ...lathe([[13.0, 4.4], [15.2, 4.4]], 10, { ...IRON, cx: 0, cz }),
+    ...lathe([[3.6, 3.6], [8.0, 3.6], [8.0, 3.0], [12.4, 3.0]], 10, { ...IRON_LT, cx: 0, cz, smooth: true }),
+    ...lathe([[7.6, 4.1], [9.4, 4.1]], 10, { ...BRASS_LT, cx: 0, cz }),
+    ...lathe([[11.0, 3.5], [12.1, 3.5]], 10, { ...IRON_DK, cx: 0, cz }),
+    ...lathe([[12.0, 4.2], [13.4, 4.2]], 10, { ...IRON_LT, cx: 0, cz }),
+    ...lathe([[13.3, 4.3], [14.6, 4.3]], 10, { ...BRASS_LT, cx: 0, cz }),
   ];
   m.push(...translate(rotZ(gun, rot), [0, cz * O, 0]));
   return m;
@@ -82,8 +90,8 @@ export function quadMesh(rot: number): Mesh {
 export function quadDecals(rot: number): Decal[] {
   const out: Decal[] = [];
   // red-oxide spine along the roof (front to back) and furnace-lit exhaust louvres at the rear
-  for (let t = -5; t <= 2; t++) { const [x, y] = rot2([2.5, t], rot); out.push({ at: at(x, y, 9.6), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] }); }
-  for (const t of [-5, -3, -1, 1, 3, 5]) { const [x, y] = rot2([t, -8.4], rot); out.push({ at: at(x, y, 10.8), px: [[0, 0, 'core_amber', 3]] }); }
+  for (let t = -6; t <= 1; t++) { const [x, y] = rot2([2.4, t], rot); out.push({ at: at(x, y, 9.6), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] }); }
+  for (const t of [-5, -3, -1, 1, 3, 5]) { const [x, y] = rot2([t, -9.0], rot); out.push({ at: at(x, y, 10.8), px: [[0, 0, 'core_amber', 3]] }); }
   return out;
 }
 

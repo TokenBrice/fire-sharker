@@ -119,7 +119,7 @@
   width: calc(64 * var(--px));
   height: calc(40 * var(--px));
   flex: none;
-  background: radial-gradient(ellipse 76% 72% at 50% 50%, #242d40 0%, #151b29 66%, #0c101b 100%);
+  background: #0c101b;
   box-shadow:
     inset 0 0 0 var(--px) rgb(242 212 130 / 0.16),
     0 0 0 var(--px) var(--v8-brass-2),
@@ -143,6 +143,14 @@
   object-position: center;
   filter: brightness(1.16) contrast(1.08);
   image-rendering: pixelated;
+}
+
+/* Stronger midtone/brightness lift for dark-hull boss dossier portraits (opaque 64x40 art). */
+.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_s7_magma_behemoth'] .fs-r2-dossier-img,
+.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_s9_aegis_monolith'] .fs-r2-dossier-img,
+.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_s10_crimson_sovereign'] .fs-r2-dossier-img,
+.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_c10_mega_fortress'] .fs-r2-dossier-img {
+  filter: brightness(1.42) contrast(1.12) saturate(1.15);
 }
 
 .fs-v8ui .fs-r2-dossier-name {

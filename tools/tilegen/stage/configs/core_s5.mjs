@@ -112,7 +112,7 @@ function shelfCheckPoints(rows, hasConcrete) {
   return pts;
 }
 
-/** Exact seg0 scroll_ground spawns from src/content/sectors/sector5.ts (fixed scrollPx=0, wy = 360 + atTick). */
+/** Exact fixed-segment scroll_ground spawns from src/content/sectors/sector5.ts (direct launch wy = 360 + atTick). */
 const S5_SEG0_GROUND_SPAWNS = [
   { id: 'seg0_radar_w1', x: 62.1, wy: 397, halfW: 26, halfH: 36 },
   { id: 'seg0_hangar_e1', x: 207.9, wy: 406, halfW: 36, halfH: 33 },
@@ -123,9 +123,42 @@ const S5_SEG0_GROUND_SPAWNS = [
   { id: 'seg0_turret_e3', x: 199.8, wy: 987, halfW: 28, halfH: 27 },
 ];
 
+const S5_SEG2_GROUND_SPAWNS = [
+  { id: 'seg2_radar_e1', x: 205.2, wy: 397, halfW: 26, halfH: 36 },
+  { id: 'seg2_landship_w1', x: 64.8, wy: 406, halfW: 36, halfH: 41 },
+  { id: 'seg2_depot_e1', x: 210.6, wy: 490, halfW: 29, halfH: 27 },
+  { id: 'seg2_turret_e1', x: 194.4, wy: 620, halfW: 28, halfH: 27 },
+  { id: 'seg2_depot_w1', x: 59.4, wy: 657, halfW: 29, halfH: 27 },
+  { id: 'seg2_depot_w2', x: 75.6, wy: 690, halfW: 29, halfH: 27 },
+  { id: 'seg2_radar_w2', x: 67.5, wy: 810, halfW: 26, halfH: 36 },
+  { id: 'seg2_turret_e2', x: 202.5, wy: 917, halfW: 28, halfH: 27 },
+  { id: 'seg2_turret_w3', x: 64.8, wy: 1089, halfW: 28, halfH: 27 },
+];
+
+const S5_SEG4_GROUND_SPAWNS = [
+  { id: 'seg4_radar_w1', x: 64.8, wy: 397, halfW: 26, halfH: 36 },
+  { id: 'seg4_hangar_e1', x: 205.2, wy: 407, halfW: 36, halfH: 33 },
+  { id: 'seg4_depot_e1', x: 199.8, wy: 453, halfW: 29, halfH: 27 },
+  { id: 'seg4_depot_w1', x: 62.1, wy: 565, halfW: 29, halfH: 27 },
+  { id: 'seg4_turret_e1', x: 202.5, wy: 603, halfW: 28, halfH: 27 },
+  { id: 'seg4_radar_w2', x: 70.2, wy: 719, halfW: 26, halfH: 36 },
+  { id: 'seg4_turret_e2', x: 199.8, wy: 953, halfW: 28, halfH: 27 },
+  { id: 'seg4_radar_w3', x: 67.5, wy: 999, halfW: 26, halfH: 36 },
+];
+
+const S5_SEG6_GROUND_SPAWNS = [
+  { id: 'seg6_radar_w1', x: 64.8, wy: 397, halfW: 26, halfH: 36 },
+  { id: 'seg6_landship_e1', x: 205.2, wy: 402, halfW: 36, halfH: 41 },
+  { id: 'seg6_turret_w1', x: 75.6, wy: 448, halfW: 28, halfH: 27 },
+  { id: 'seg6_depot_e1', x: 210.6, wy: 480, halfW: 29, halfH: 27 },
+  { id: 'seg6_turret_e1', x: 194.4, wy: 572, halfW: 28, halfH: 27 },
+  { id: 'seg6_radar_w2', x: 64.8, wy: 738, halfW: 26, halfH: 36 },
+  { id: 'seg6_turret_e2', x: 199.8, wy: 905, halfW: 28, halfH: 27 },
+];
+
 /** Keep landmarks strictly clear of central sea lead, bridge spans, and EVERY S5 ground enemy spawn footprint. */
 function landmarkExclusions(rows, extra = [], opts = {}) {
-  const { includeSeg0 = false, laneX = [58, 76, 194, 212] } = opts;
+  const { extraSpawns = [], laneX = [58, 76, 194, 212] } = opts;
   const out = [...extra];
   const H = rows * T;
   for (const by of BRIDGE_SLOTS_Y) {
@@ -139,21 +172,40 @@ function landmarkExclusions(rows, extra = [], opts = {}) {
       out.push({ id: `spawn_lane_${idx}`, x: laneX[idx], y });
     }
   }
-  if (includeSeg0) {
-    for (const sp of S5_SEG0_GROUND_SPAWNS) {
-      out.push({ id: sp.id, x: sp.x, y: sp.wy });
-    }
+  for (const sp of extraSpawns) {
+    out.push({ id: sp.id, x: sp.x, y: ((sp.wy % H) + H) % H });
   }
   return out;
 }
 
-/** Explicit rectangular avoid-bands around every seg0 ground enemy's full visual box (incl. tick-46 hangar!). */
-const S5_SEG0_AVOID_BANDS = S5_SEG0_GROUND_SPAWNS.map((sp) => ({
-  x0: Math.max(0, Math.floor(sp.x - sp.halfW - 10)),
-  x1: Math.min(270, Math.ceil(sp.x + sp.halfW + 10)),
-  y0: Math.max(0, Math.floor(sp.wy - sp.halfH - 10)),
-  y1: Math.ceil(sp.wy + sp.halfH + 10),
-}));
+/** Rectangular avoid-bands around ground-structure visual boxes modulo the loop height (wrap-safe). */
+function buildGroundAvoidBands(spawns, loopH, pad = 4) {
+  const bands = [];
+  for (const sp of spawns) {
+    const x0 = Math.max(0, Math.floor(sp.x - sp.halfW - pad));
+    const x1 = Math.min(270, Math.ceil(sp.x + sp.halfW + pad));
+    const wyMod = ((sp.wy % loopH) + loopH) % loopH;
+    const rawY0 = Math.floor(wyMod - sp.halfH - pad);
+    const rawY1 = Math.ceil(wyMod + sp.halfH + pad);
+    if (rawY0 < 0) {
+      bands.push({ x0, x1, y0: 0, y1: rawY1 });
+      bands.push({ x0, x1, y0: loopH + rawY0, y1: loopH });
+    } else if (rawY1 > loopH) {
+      bands.push({ x0, x1, y0: rawY0, y1: loopH });
+      bands.push({ x0, x1, y0: 0, y1: rawY1 - loopH });
+    } else {
+      bands.push({ x0, x1, y0: rawY0, y1: rawY1 });
+    }
+  }
+  return bands;
+}
+
+const S5_PACK_AVOID_BANDS = [
+  ...buildGroundAvoidBands(S5_SEG0_GROUND_SPAWNS, 105 * T, 10),
+  ...buildGroundAvoidBands(S5_SEG2_GROUND_SPAWNS, 105 * T, 4),
+];
+const S5_GAUNTLET_AVOID_BANDS = buildGroundAvoidBands(S5_SEG4_GROUND_SPAWNS, 35 * T, 4);
+const S5_CITADEL_AVOID_BANDS = buildGroundAvoidBands(S5_SEG6_GROUND_SPAWNS, 35 * T, 4);
 
 function edgeDist(fn, mask, x, y, max) {
   let best = 99, sx = 0, sy = 0;
@@ -464,13 +516,13 @@ export function define({ P }) {
             window: 220,
             start: 40,
             clear: [14, 16],
-            avoidBands: S5_SEG0_AVOID_BANDS,
+            avoidBands: S5_PACK_AVOID_BANDS,
             spawns: landmarkExclusions(105, [
               // Keep landmarks clear of sculpted outer flank icebergs
               { id: 'berg0', x: 18, y: 125 }, { id: 'berg1', x: 250, y: 485 },
               { id: 'berg2', x: 18, y: 645 }, { id: 'berg3', x: 250, y: 1030 },
               { id: 'berg4', x: 18, y: 1170 }, { id: 'berg5', x: 250, y: 1490 },
-            ], { includeSeg0: true }),
+            ], { extraSpawns: [...S5_SEG0_GROUND_SPAWNS, ...S5_SEG2_GROUND_SPAWNS] }),
             // Pure Frozen Sea landmarks on Seg 0-2: icebergs, arctic geology, wrecks & buried ruin (no base huts!)
             rules: {
               iceberg_tabular: { on: [FLOE] },
@@ -496,9 +548,10 @@ export function define({ P }) {
             window: 170,
             start: 30,
             clear: [12, 16],
+            avoidBands: S5_GAUNTLET_AVOID_BANDS,
             spawns: landmarkExclusions(35, [
               { id: 'gberg0', x: 18, y: 110 }, { id: 'gberg1', x: 250, y: 330 },
-            ]),
+            ], { extraSpawns: S5_SEG4_GROUND_SPAWNS }),
             rules: {
               glacial_arch: { on: [FLOE] },
               ridge_spire: { on: [FLOE] },
@@ -535,12 +588,13 @@ export function define({ P }) {
             window: 165,
             start: 30,
             clear: [10, 12],
+            avoidBands: S5_CITADEL_AVOID_BANDS,
             spawns: [
               ...landmarkExclusions(35, [
                 // Keep citadel landmarks off the E-W cross-gantries (wy ~ 152 & 432)
                 { id: 'gan_w1', x: 24, y: 152 }, { id: 'gan_e1', x: 246, y: 152 },
                 { id: 'gan_w2', x: 24, y: 432 }, { id: 'gan_e2', x: 246, y: 432 },
-              ], { laneX: [64, 206] }),
+              ], { laneX: [64, 206], extraSpawns: S5_SEG6_GROUND_SPAWNS }),
             ],
             xScore: (cx, type, w0) => {
               if (cx > 94 && cx < 176) return 9999;

@@ -159,6 +159,13 @@ import { trackForBoss, trackForSector } from '@audio/tracks/registry';
 
 export type { DirectCombatOptions, ReplayVerifyReport } from '@app/debugBridge';
 
+declare module '@app/hudStore' {
+  interface HudSnapshot {
+    /** True while any mini-boss is alive in combat (keeps tactical radar in CAUTION // ELITE after banner expiry). */
+    readonly eliteActive?: boolean;
+  }
+}
+
 // Allow all three six-second asset attempts plus backoff and GPU setup before retiring a renderer.
 const RENDERER_TIMEOUT_MS = 25_000;
 const CANVAS_MOUNT_TIMEOUT_MS = 5_000;
@@ -3521,6 +3528,10 @@ export class GameController implements GameActions {
       extendsAwarded: world?.economy.extendsAwarded ?? 0,
       pilots,
       boss: this.bossHud(world),
+      eliteActive:
+        this.screen === 'combat' &&
+        world !== null &&
+        world.pools.enemies.some((e) => e.active && e.isMiniBoss && e.hpSub > 0),
       refitOffer: this.refitHud(world),
       banner: this.activeBanner !== null ? { ...this.activeBanner } : null,
       debrief: this.debrief,

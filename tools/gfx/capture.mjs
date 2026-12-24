@@ -38,6 +38,7 @@ const CORE = [
 ];
 const CORE_SHORT = CORE.map((_, i) => `core-s${i + 1}`);
 const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in flight, not freshly spawned
+const BANNER_CLEAR_TICKS = 140; // let the 135-tick sector banner clear before a long scroll jump
 const DEFAULT_CORE_SETPIECES = Object.freeze(['seg2@300', 'seg4@300', 'seg6@300']);
 const CORE_SETPIECE_OVERRIDES = Object.freeze({
   // Core S2 puts its fixed set-pieces on segments 1, 3, 5 (segments 2, 4, 6 are elastic ocean transits).
@@ -224,6 +225,65 @@ function checkBuild(allowStale) {
   }
 }
 
+/**
+ * Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped
+ * distance never spawn (no pile-up), and opening-wave transient entities are purged so they never
+ * ghost onto destination terrain. Strictly a no-op when `px <= 0`.
+ */
+export async function teleportScroll(page, px) {
+  if (!(px > 0)) return false;
+  await page.evaluate(purgeTransientEntitiesForTeleport);
+  await page.evaluate((px) => {
+    const t = window.__FIRE_SHARKER__.getWorldState().timeline;
+    t.segmentScrollPxFx += px * 256;
+    t.totalScrollPxFx += px * 256;
+  }, px);
+  return true;
+}
+
+/**
+ * Advance a Classic scroll_map stage to `scrollPx`.
+ * - Long offsets (`jumpPx = scrollPx - RUNUP_TICKS - 140 > 0`): wait 140 ticks for the sector
+ *   banner to clear, teleport `jumpPx` (purging opening-wave transients), then run `wait` ticks.
+ * - Short offsets (`jumpPx <= 0`, e.g. `at260`): advance naturally via `tickTo` to reach `scrollPx`
+ *   without purging or rewinding opening-wave units.
+ * Returns whether a teleport jump occurred.
+ */
+export async function advanceClassicScroll(page, scrollPx, { tickTo, teleport = (px) => teleportScroll(page, px), wait = RUNUP_TICKS, explicitWait = false }) {
+  const worldTick = () => page.evaluate(() => window.__FIRE_SHARKER__.getWorldState()?.tick ?? 0);
+  const jumpPx = scrollPx - RUNUP_TICKS - BANNER_CLEAR_TICKS;
+  if (jumpPx > 0) {
+    await tickTo((await worldTick()) + BANNER_CLEAR_TICKS);
+    await teleport(jumpPx);
+    await tickTo((await worldTick()) + wait);
+    return true;
+  }
+  for (;;) {
+    const s = await page.evaluate(() => {
+      const w = window.__FIRE_SHARKER__.getWorldState();
+      if (!w) return null;
+      return {
+        tick: w.tick,
+        scrollPx: w.timeline.segmentScrollPxFx / 256,
+        hitStopTicks: w.hitStopTicks,
+        isBoss: w.timeline.isBossSegment,
+      };
+    });
+    if (!s || s.isBoss || s.scrollPx >= scrollPx) break;
+    const step = Math.max(1, Math.ceil(scrollPx - s.scrollPx)) + s.hitStopTicks;
+    await tickTo(s.tick + step);
+    const next = await page.evaluate(() => {
+      const w = window.__FIRE_SHARKER__.getWorldState();
+      return w ? w.timeline.segmentScrollPxFx / 256 : scrollPx;
+    });
+    if (next <= s.scrollPx) throw new Error(`scroll stalled at ${s.scrollPx}px targeting ${scrollPx}px`);
+  }
+  if (explicitWait && wait > 0) {
+    await tickTo((await worldTick()) + wait);
+  }
+  return false;
+}
+
 /** Drive the actual scroll_map -> boss transition. Hit-stop advances the world tick but freezes scroll. */
 export async function captureArena(page, endPx, tickTo, shot) {
   const state = () => page.evaluate(() => {
@@ -378,15 +438,8 @@ async function capture(browser, o, manifest, fail) {
       await tickTo(state.tick + Math.min(300, target - state.segmentTick));
     }
   }
-  /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up), and opening-wave transient entities are purged so they never ghost onto destination terrain. */
-  const teleport = async (px) => {
-    await page.evaluate(purgeTransientEntitiesForTeleport);
-    await page.evaluate((px) => {
-      const t = window.__FIRE_SHARKER__.getWorldState().timeline;
-      t.segmentScrollPxFx += px * 256;
-      t.totalScrollPxFx += px * 256;
-    }, px);
-  };
+  /** Move the scroll cursor forward by `px` instead of simulating it (no-op when `px <= 0`). */
+  const teleport = (px) => teleportScroll(page, px);
   async function fastForward(px) { // legacy path: 10x scroll speed, every wave spawns at once
     const t0 = await page.evaluate(() => window.__FIRE_SHARKER__.getWorldState().timeline.segmentScrollPxFx);
     await until(({ t0, px }) => { const w = window.__FIRE_SHARKER__.getWorldState(); if (!w) return true; w.timeline.scrollSpeedFx = 2560;
@@ -492,10 +545,20 @@ async function capture(browser, o, manifest, fail) {
           await launch(sectorOf(short), r.seg);
         }
         if (r.scrollPx) {
-          if (o['fast-forward']) await fastForward(r.scrollPx);
-          else { await tickTo((await worldTick()) + 140); await teleport(r.scrollPx - RUNUP_TICKS - 140); } // 140: let the 135-tick sector banner clear first
+          if (o['fast-forward']) {
+            await fastForward(r.scrollPx);
+            await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait));
+          } else {
+            await advanceClassicScroll(page, r.scrollPx, {
+              tickTo,
+              teleport,
+              wait: o.wait ? Number(o.wait) : r.wait,
+              explicitWait: o.wait !== undefined,
+            });
+          }
+        } else {
+          await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         }
-        await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         await page.clock.runFor(16); // let the last render land
         await shot(`${short}-${cp}`, cp, undefined, short);
       } catch (e) { fail(`${short} ${cp}: ${e.message}`); }

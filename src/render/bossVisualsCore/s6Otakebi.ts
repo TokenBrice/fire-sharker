@@ -465,7 +465,19 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const hullShadowExtra: SpriteExtra | undefined = overdrive
       ? { scaleX: 1 - 0.22 * foldT, scaleY: 1 + 0.12 * foldT }
       : undefined;
-    pushSprite(out, 'v8b_s6_hull', sdx, sdy, 'shadow', presence === 2 ? 0.76 : 0.95, false, 0xffffff, hullShadowExtra);
+    // Emit ONE unified shadow silhouette (`v8b_s6_shadow_${sweep}` = exact hull + docked-wings union) whenever both
+    // outer wings are docked (P1, docked P2, pre-split wreck, or P3 with both wings intact) so the full ±127 px
+    // wingspan casts a shadow with zero double-darkening. When wings detach (P2 drones emit their own shadows in
+    // `emitDetachedWingDrone`) or are destroyed (P3), emit only the bare `v8b_s6_hull` shadow.
+    const wingDocked = (i: 0 | 1): boolean => {
+      if (dead) return true;
+      const w = wingDrones[i]!;
+      if (s.phaseIndex === 1 && (Math.abs(w.bx) > 4 || Math.abs(w.by) > 4)) return false;
+      if (s.phaseIndex >= 2 && !(s.partAlive(FRONT[i]!) || s.partAlive(REAR[i]!))) return false;
+      return true;
+    };
+    const shadowId = wingDocked(0) && wingDocked(1) ? `v8b_s6_shadow_${sweep}` : 'v8b_s6_hull';
+    pushSprite(out, shadowId, sdx, sdy, 'shadow', presence === 2 ? 0.76 : 0.95, false, 0xffffff, hullShadowExtra);
 
     // ── Outer wings: P1 docked intact wings, P2 detached LIVE wing-drones only, P3 folded bare interceptor!
     for (let i = 0; i < wingDrones.length; i++) {
@@ -493,9 +505,8 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
             scaleY: 1 + 0.14 * foldT,
           }
         : undefined;
-      // Docked wings share the unified `v8b_s6_hull` shadow pass above: drawing separate docked wing shadows
-      // compounds translucent alpha where the wing roots overlap the hull nacelles (~289–753 px per wing).
-      // Detached P2 wing-drones emit their own independent shadows in `emitDetachedWingDrone`.
+      // Docked wings are baked into the unified `v8b_s6_shadow_${sweep}` silhouette emitted above (zero overlap);
+      // detached P2 wing-drones emit their own independent shadows in `emitDetachedWingDrone`.
       // ── Under the hull: contrails off the wingtip pods, booster flames, the outer wings
       const px = side * (podX - inward);
       const py = podY - (overdrive ? Math.round(6 * foldT) : 0);

@@ -4,7 +4,7 @@ import { stepWorld } from '@sim/step';
 import { createV07WorldInit, createWorldFromV07Init } from '../sim/bots/campaignBots';
 
 const cli = new URL('../../tools/gfx/capture.mjs', import.meta.url).href;
-const { captureArena, expandCheckpoints, parseArgs, purgeTransientEntitiesForTeleport, recipe } = await import(/* @vite-ignore */ cli);
+const { advanceClassicScroll, captureArena, expandCheckpoints, parseArgs, purgeTransientEntitiesForTeleport, recipe, teleportScroll } = await import(/* @vite-ignore */ cli);
 
 describe('purgeTransientEntitiesForTeleport', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -131,6 +131,75 @@ describe('purgeTransientEntitiesForTeleport', () => {
     });
     expect(openingUids.size).toBeGreaterThan(0);
     expect(approachSurvivingOpening).toBe(0);
+  });
+
+  it('keeps teleportScroll a strict no-op when px <= 0 and preserves opening-wave units on short Classic atN offsets vs long jumps', async () => {
+    // 1. teleportScroll(page, px <= 0) is a no-op: neither purges entities nor moves scroll cursor.
+    {
+      const world = createWorldFromV07Init(createV07WorldInit({ sectorId: 'classic_s4', seed: 7 }));
+      world.players[0].iFrames = 100_000;
+      for (let i = 0; i < 140; i++) stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      vi.stubGlobal('window', { __FIRE_SHARKER__: { getWorldState: () => world } });
+      const page = { evaluate: (fn: (arg?: number) => unknown, arg?: number) => fn(arg) };
+      const beforeScroll = world.timeline.segmentScrollPxFx;
+      const beforeActive = world.pools.enemies.filter((e) => e.active && e.bossPartId === null).length;
+      expect(beforeActive).toBeGreaterThan(0);
+
+      expect(await teleportScroll(page, 0)).toBe(false);
+      expect(await teleportScroll(page, -40)).toBe(false);
+      expect(world.timeline.segmentScrollPxFx).toBe(beforeScroll);
+      expect(world.pools.enemies.filter((e) => e.active && e.bossPartId === null).length).toBe(beforeActive);
+    }
+
+    // 2. Short Classic offsets (at260 with jumpPx === 0, and at200 with jumpPx < 0) advance naturally
+    //    without purging opening-wave units — preserving Classic S4's row-26 AA turret!
+    for (const cp of ['at200', 'at260'] as const) {
+      const world = createWorldFromV07Init(createV07WorldInit({ sectorId: 'classic_s4', seed: 7 }));
+      world.players[0].iFrames = 100_000;
+      for (let i = 0; i < 6; i++) stepWorld(world, 0, 0, CONTENT_REGISTRY); // match launch minTick=6
+      vi.stubGlobal('window', { __FIRE_SHARKER__: { getWorldState: () => world } });
+      const page = { evaluate: (fn: (arg?: number) => unknown, arg?: number) => fn(arg) };
+      const tickTo = (tick: number) => {
+        while (world.tick < tick && world.phase === 'Playing') stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      };
+      const teleportSpy = vi.fn((px: number) => teleportScroll(page, px));
+      const r = recipe('classic-s4', cp);
+      const jumped = await advanceClassicScroll(page, r.scrollPx, { tickTo, teleport: teleportSpy, wait: r.wait });
+
+      expect(jumped, cp).toBe(false);
+      expect(teleportSpy, cp).not.toHaveBeenCalled();
+      expect(world.timeline.segmentScrollPxFx / 256, cp).toBe(r.scrollPx);
+      const liveTurrets = world.pools.enemies.filter((e) => e.active && e.enemyId === 'enemy_aa_turret');
+      expect(liveTurrets.length, `${cp} keeps S4 row-26 AA turret alive`).toBeGreaterThan(0);
+    }
+
+    // 3. Long Classic offset (at1600, jumpPx = 1340 > 0) purges opening-wave units and jumps cleanly.
+    {
+      const world = createWorldFromV07Init(createV07WorldInit({ sectorId: 'classic_s4', seed: 7 }));
+      world.players[0].iFrames = 100_000;
+      for (let i = 0; i < 6; i++) stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      vi.stubGlobal('window', { __FIRE_SHARKER__: { getWorldState: () => world } });
+      const page = { evaluate: (fn: (arg?: number) => unknown, arg?: number) => fn(arg) };
+      let openingUids = new Set<number>();
+      const tickTo = (tick: number) => {
+        while (world.tick < tick && world.phase === 'Playing') {
+          stepWorld(world, 0, 0, CONTENT_REGISTRY);
+          if (world.tick === 146) {
+            openingUids = new Set(world.pools.enemies.filter((e) => e.active && e.bossPartId === null).map((e) => e.uid));
+          }
+        }
+      };
+      const teleportSpy = vi.fn((px: number) => teleportScroll(page, px));
+      const r = recipe('classic-s4', 'at1600');
+      const jumped = await advanceClassicScroll(page, r.scrollPx, { tickTo, teleport: teleportSpy, wait: r.wait });
+
+      expect(jumped).toBe(true);
+      expect(teleportSpy).toHaveBeenCalledTimes(1);
+      expect(teleportSpy).toHaveBeenCalledWith(1340);
+      expect(openingUids.size).toBeGreaterThan(0);
+      expect(world.pools.enemies.filter((e) => e.active && openingUids.has(e.uid))).toHaveLength(0);
+      expect(world.timeline.segmentScrollPxFx / 256).toBeGreaterThanOrEqual(1600);
+    }
   });
 });
 

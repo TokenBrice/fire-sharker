@@ -73,6 +73,7 @@ import type { RawBakedSprite, SpriteId } from '@render/sprites/proceduralBakery'
 import { v8DirIndex, v8Frame } from '@render/sprites/v8Packs';
 import { DraftPickerOverlay, decodeBossTrophies } from '@ui/overlays/DraftPickerOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
+import { decodePng } from '../../tools/gfx/png.mjs';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 
 const ALL_VISION_MODES: readonly ColorBlindMode[] = [
@@ -1695,7 +1696,7 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     expect(p3Out.some((o) => (o.id as string).startsWith('v8b_s6_wing_'))).toBe(false);
   });
 
-  it('S6 overlay shadows: never double-darkens docked wings over hull in P1/P3/wreck, while preserving independent P2 detached wing-drone shadows', () => {
+  it('S6 overlay shadows: emits ONE unified hull+wing shadow covering ±127 outer wings with zero overlap when docked, and independent P2 detached drone shadows', () => {
     const ID = 'boss_s6_otakebi';
     const shadowsOf = (st: BossOverlayState) => {
       const out: BossOverlaySprite[] = [];
@@ -1703,7 +1704,29 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
       return out.filter((o) => o.layer === 'shadow');
     };
 
-    // P1 docked: single unified hull shadow only (no overlapping wing shadow pass)
+    // Verify committed v8b_s6_shadow_0 mask reaches both outer wingtips (±127 px from hull origin)
+    const packDir = resolve(__dirname, '../../assets/sprites/core-s6-boss');
+    const manifest = JSON.parse(readFileSync(resolve(packDir, 'manifest.json'), 'utf8')) as {
+      image: string;
+      sprites: { id: string; x: number; y: number; w: number; h: number; anchorX: number; anchorY: number; silhouette: boolean }[];
+    };
+    const sheet = decodePng(readFileSync(resolve(packDir, manifest.image)));
+    const sh0 = manifest.sprites.find((s) => s.id === 'v8b_s6_shadow_0')!;
+    expect(sh0.silhouette).toBe(true);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let y = 0; y < sh0.h; y++) {
+      for (let x = 0; x < sh0.w; x++) {
+        if (sheet.data[((sh0.y + y) * sheet.width + sh0.x + x) * 4 + 3]! > 0) {
+          minX = Math.min(minX, x - sh0.anchorX);
+          maxX = Math.max(maxX, x - sh0.anchorX);
+        }
+      }
+    }
+    expect(minX).toBeLessThanOrEqual(-127);
+    expect(maxX).toBeGreaterThanOrEqual(127);
+
+    // P1 docked: ONE unified shadow sprite covering hull + both outer wings at sweep 0 (zero overlapping shadow sprites)
     const p1Shadows = shadowsOf({
       time: 20.5,
       tick: 20,
@@ -1714,10 +1737,25 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
       x: 135,
       partAlive: (id) => id === `${ID}_pylon_l` || id === `${ID}_pylon_r`,
     });
-    expect(p1Shadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+    expect(p1Shadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_0']);
 
-    // P3 folded (even if wing parts remain alive): still single unified hull shadow only
-    const p3Shadows = shadowsOf({
+    // Docked P2 (before detachment): ONE unified shadow sprite at matching sweep frame
+    const p2DockedShadows = shadowsOf({
+      time: 40.5,
+      tick: 40,
+      phaseIndex: 1,
+      scarTier: 0,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 30,
+      partAlive: () => true,
+      bodyPose: () => [0, 0, 0],
+    });
+    expect(p2DockedShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
+
+    // P3 folded with both wings intact: ONE unified shadow sprite with overdrive fold scale
+    const p3DockedShadows = shadowsOf({
       time: 80.5,
       tick: 80,
       phaseIndex: 2,
@@ -1728,9 +1766,24 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
       phaseTicks: 24,
       partAlive: () => true,
     });
-    expect(p3Shadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+    expect(p3DockedShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
+    expect(p3DockedShadows[0]!.scaleX).toBeCloseTo(0.78, 5);
 
-    // Pre-split wreck: single unified hull shadow only
+    // P3 with wings destroyed: bare hull shadow only
+    const p3BareShadows = shadowsOf({
+      time: 80.5,
+      tick: 80,
+      phaseIndex: 2,
+      scarTier: 2,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 24,
+      partAlive: (id) => id === `${ID}_core`,
+    });
+    expect(p3BareShadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+
+    // Pre-split wreck: ONE unified shadow sprite (wings remain docked on burning hull until split)
     const wreckShadows = shadowsOf({
       time: 100.5,
       tick: 100,
@@ -1741,9 +1794,9 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
       x: 135,
       partAlive: () => false,
     });
-    expect(wreckShadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+    expect(wreckShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
 
-    // P2 detached wing-drones: hull shadow PLUS independent shadow for each live detached wing-drone
+    // P2 detached wing-drones: bare hull shadow PLUS independent shadow for each live detached wing-drone
     const p2DetachedShadows = shadowsOf({
       time: 40.5,
       tick: 40,

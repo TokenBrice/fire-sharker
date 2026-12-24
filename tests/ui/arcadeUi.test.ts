@@ -2026,6 +2026,45 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(leftWing.querySelector('.fs-v8-radar-led.is-alert.is-caution')?.textContent).toBe('CONTACT');
     expect(leftWing.querySelector('.fs-v8-radar-status.is-alert.is-caution')?.textContent).toBe('CAUTION // ELITE');
 
+    // Live mini-boss presence keeps V8WingCabinet in CAUTION // ELITE after the 90-tick caution banner expires (`banner === null`).
+    act(() => {
+      root!.render(
+        createElement(CombatFrame, {
+          snapshot: createHudFixture({
+            screen: 'combat',
+            campaignMode: 'classic',
+            sectorId: 'classic_s9',
+            banner: null,
+            eliteActive: true,
+          }),
+          actions: mockActions(),
+          canvasMountRef: { current: null },
+        }),
+      );
+    });
+    expect(leftWing.textContent).not.toContain('AIRSPACE CLR');
+    expect(leftWing.querySelector('.fs-v8-radar-panel.is-caution')).not.toBeNull();
+    expect(leftWing.querySelector('.fs-v8-radar-status.is-alert.is-caution')?.textContent).toBe('CAUTION // ELITE');
+
+    // Once the mini-boss is destroyed (`eliteActive === false`, `banner === null`), radar returns to AIRSPACE CLR.
+    act(() => {
+      root!.render(
+        createElement(CombatFrame, {
+          snapshot: createHudFixture({
+            screen: 'combat',
+            campaignMode: 'classic',
+            sectorId: 'classic_s9',
+            banner: null,
+            eliteActive: false,
+          }),
+          actions: mockActions(),
+          canvasMountRef: { current: null },
+        }),
+      );
+    });
+    expect(leftWing.textContent).toContain('AIRSPACE CLR');
+    expect(leftWing.textContent).not.toContain('CAUTION // ELITE');
+
     // Direct V8WingCabinet check: idle shows AIRSPACE CLR, eliteAlert switches to CAUTION // ELITE.
     const idleMarkup = renderToStaticMarkup(createElement(V8WingCabinet, { side: 'left', coop: false, bossActive: false, eliteAlert: false }));
     expect(idleMarkup).toContain('AIRSPACE CLR');
@@ -2107,5 +2146,14 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-fit:\s*contain/);
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-position:\s*center/);
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*filter:\s*brightness\(/);
+    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*background:\s*#0c101b;/);
+    expect(r2Css).not.toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*radial-gradient/);
+    for (const darkBoss of ['boss_s7_magma_behemoth', 'boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign', 'boss_c10_mega_fortress'] as const) {
+      expect(r2Css).toContain(`[data-boss='${darkBoss}']`);
+      const markup = renderToStaticMarkup(
+        createElement(V8WingCabinet, { side: 'left', coop: false, bossActive: true, bossDossierId: darkBoss }),
+      );
+      expect(markup).toContain(`data-boss="${darkBoss}"`);
+    }
   });
 });

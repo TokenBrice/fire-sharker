@@ -982,6 +982,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const wingCaption = showWingAlert && settings.audioAlertBanners ? s.alertBanner : null;
   const bossDossier = resolveActiveBossDossier(s);
   const eliteAlert =
+    Boolean(s.eliteActive) ||
     s.banner?.kind === 'miniboss_caution' ||
     s.banner?.kind === 'boss_warning' ||
     s.boss.warningBannerTicks > 0;

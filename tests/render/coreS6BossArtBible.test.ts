@@ -41,8 +41,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s6-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s6-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '6f8c816f1769c180d4ed757167acfba6c8da9115e3b36b9b4fb964ef8b66bdc0',
-  image: '1a1d32927106717a9e9dbb82cbe405f49fcc77c319cb82a44f74b6a456147e71',
+  manifest: 'cfb50f4fc1e85193d0055d156f9a7756f7f052195fc072e624c34df1090f9704',
+  image: 'db331812b11ef52b042237233b125fc3b24323389111426be0bb99abecb0a9e8',
 } as const;
 
 /** Every legacy Core S6 boss sprite id (src/render/sprites/bakery/bossS6.ts + the S6 spec in bossVisuals.ts). */
@@ -206,6 +206,35 @@ describe('v0.8 art bible: Core Stage 6 final boss pack (assets/sprites/core-s6-b
     expect(span(V8_S6_SWEEP_FRAMES - 1)).toBeLessThan(span(0) - 16);
   });
 
+  it('unified docked shadows v8b_s6_shadow_0..3 equal the exact pixel union of hull + ±PIVOT wings and reach ±127 at sweep 0', () => {
+    const hullE = byId.get('v8b_s6_hull')!;
+    for (let k = 0; k < V8_S6_SWEEP_FRAMES; k++) {
+      const shE = byId.get(`v8b_s6_shadow_${k}`)!;
+      const wingL = byId.get(`v8b_s6_wing_l_${k}`)!;
+      const wingR = byId.get(`v8b_s6_wing_r_${k}`)!;
+      expect(shE.silhouette, shE.id).toBe(true);
+      expect(shE.tags, shE.id).toContain('shadow');
+      let minX = Infinity, maxX = -Infinity, mismatch = 0;
+      for (let y = 0; y < shE.h; y++) {
+        for (let x = 0; x < shE.w; x++) {
+          const bx = x - shE.anchorX;
+          const by = y - shE.anchorY;
+          const shOn = px(shE, x, y)[3] > 0;
+          const hullOn = px(hullE, bx + hullE.anchorX, by + hullE.anchorY)[3] > 0;
+          const wlOn = px(wingL, bx + V8_S6_PIVOT[0] + wingL.anchorX, by - V8_S6_PIVOT[1] + wingL.anchorY)[3] > 0;
+          const wrOn = px(wingR, bx - V8_S6_PIVOT[0] + wingR.anchorX, by - V8_S6_PIVOT[1] + wingR.anchorY)[3] > 0;
+          if (shOn !== (hullOn || wlOn || wrOn)) mismatch++;
+          if (shOn) { minX = Math.min(minX, bx); maxX = Math.max(maxX, bx); }
+        }
+      }
+      expect(mismatch, `${shE.id} exact union mismatch`).toBe(0);
+      if (k === 0) {
+        expect(minX, 'sweep 0 left wing shadow reach').toBeLessThanOrEqual(-127);
+        expect(maxX, 'sweep 0 right wing shadow reach').toBeGreaterThanOrEqual(127);
+      }
+    }
+  });
+
   it('palette: units.json ramps only, <= 32 colours per big sprite, parts <= 16, machine <= 32, opaque pixels only', () => {
     const machine = new Set<string>();
     const big = (e: Entry) => ['v8b_s6_hull', 'v8b_s6_wreck', 'v8b_s6_wreck_sh'].includes(e.id) || e.tags.includes('scar') || e.tags.includes('piece');
@@ -366,7 +395,7 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
     run(2, 3, 0, -1, [], 7000);
     for (const age of [10, 50, 75, 90, 110, 130, 150]) run(0, 3, 0, age, [], 8000 + age * 10);
     for (const fam of [
-      'v8b_s6_hull', 'v8b_s6_wing_l', 'v8b_s6_wing_r', 'v8b_s6_trail', 'v8b_s6_flame_cruise', 'v8b_s6_flame_jet', 'v8b_s6_flame_pod',
+      'v8b_s6_hull', 'v8b_s6_shadow', 'v8b_s6_wing_l', 'v8b_s6_wing_r', 'v8b_s6_trail', 'v8b_s6_flame_cruise', 'v8b_s6_flame_jet', 'v8b_s6_flame_pod',
       'v8b_s6_flame_sick', 'v8b_s6_glow_blue', 'v8b_s6_glow_amber', 'v8b_s6_glow_core', 'v8b_s6_hatch_l', 'v8b_s6_hatch_r', 'v8b_s6_smoke',
       'v8b_s6_soot', 'v8b_s6_bigsoot', 'v8b_s6_fire', 'v8b_s6_bigfire', 'v8b_s6_lamp_red_on', 'v8b_s6_lamp_green_on', 'v8b_s6_cloud',
       'v8b_s6_wreck_sh', 'v8b_s6_piece_booml', 'v8b_s6_piece_boomr', 'v8b_s6_piece_crown', 'v8b_s6_spark', 'v8b_s6_debris',
