@@ -603,7 +603,7 @@ describe('P1-4 + P1-6: CombatFrame single captions and the afterburner row', () 
 
 describe('P1-7 + P1-8: Seeker/Flamer preview parity & socket-less schematic', () => {
   it('wpn_seeker preview emits non-homing Volt Wing-Pods bolts that weave and counter-swivel; wpn_chakram boomerangs back to the plane', () => {
-    expect(WASP_BASE_SWIVEL_ANG).toBe(46);
+    expect(WASP_BASE_SWIVEL_ANG).toBe(72);
     expect(WASP_WHIP_SWIVEL_ANG).toBe(102);
     const sim = new PatternSim({ weaponId: 'wpn_seeker', level: 4 });
     sim.step();

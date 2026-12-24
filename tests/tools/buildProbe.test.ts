@@ -13,11 +13,11 @@ function probe(...args: string[]) {
 }
 
 describe('flight review build probe', () => {
-  it('schedules all 60 legal builds over the same 24 Otakebi cases without running the matrix', () => {
+  it('schedules all 72 legal builds over the same 24 Otakebi cases without running the matrix', () => {
     const cases = [...buildSchedule()];
-    expect(cases).toHaveLength(1_440);
-    expect(new Set(cases.map(c => JSON.stringify(c))).size).toBe(1_440);
-    expect(new Set(cases.map(c => [c.weapon, c.mask].join('/'))).size).toBe(60);
+    expect(cases).toHaveLength(1_728);
+    expect(new Set(cases.map(c => JSON.stringify(c))).size).toBe(1_728);
+    expect(new Set(cases.map(c => [c.weapon, c.mask].join('/'))).size).toBe(72);
     expect(cases.every(c => c.stage === 'sec_6_sky_citadel' && c.segment === 7 && c.start === 'boss' && c.preset === 'average')).toBe(true);
     expect(defaults.masks.every(m => isLegalUpgradeMask(m) && upgradeCount(m) === 5)).toBe(true);
     expect(defaults.seeds).toEqual([101, 202, 303, 404, 505, 606]);

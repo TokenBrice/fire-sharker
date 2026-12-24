@@ -109,7 +109,7 @@ import {
 } from '@sim/systems/weapons/index';
 
 const PX = 256;
-const WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 const LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 const BOSS_PART_ID = 'boss_s1_colossus_core' as const;
 /** Single-target boss probe: 32 px radius, 120 px ahead of the pilot (outside every seeker turning circle). */
@@ -471,7 +471,7 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
     }
   });
 
-  it('registry exposes exactly the 5 weapon handlers with the full hook surface', () => {
+  it('registry exposes exactly the 6 weapon handlers with the full hook surface', () => {
     expect(Object.keys(WEAPON_BEHAVIORS).sort()).toEqual([...WEAPON_IDS].sort());
     for (const weaponId of WEAPON_IDS) {
       const h = WEAPON_BEHAVIORS[weaponId];
@@ -1061,7 +1061,7 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 /* ------------------------------------------------------------------ */
 
 /** Weapons whose W2 seat has landed its cards (covered by `tests/sim/overhauls/<weapon>.test.ts` instead of this gate). */
-const W2_LANDED: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const W2_LANDED: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 const GATED_WEAPON_IDS: readonly WeaponId[] = WEAPON_IDS.filter((w) => !W2_LANDED.includes(w));
 
 describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for any mask', () => {
@@ -1108,7 +1108,7 @@ describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for an
   });
 });
 
-describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', () => {
+describe('1B smoke — 54 Overhauls across Lv 1..6 emit finite integer shots', () => {
   it('every single card fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', { timeout: 120_000 }, () => {
     for (const weaponId of WEAPON_IDS) {
       for (let bit = 0; bit < 9; bit++) {

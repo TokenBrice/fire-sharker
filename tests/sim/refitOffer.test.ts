@@ -361,7 +361,7 @@ describe('Refit Bay — deterministic Overhaul offers (0 RNG)', () => {
     expect(b.refitOffer.pilots[0].moduleOptions).toEqual(buildModuleOffer(2, 10, 1, 0, 0, 'wpn_flamer', 0, MODULE_OFFER_COUNT, TABLES));
   });
 
-  it('reaches exactly 12 distinct legal 5-pick end builds per plane (60 total) through applyDraftCommand', () => {
+  it('reaches exactly 12 distinct legal 5-pick end builds per plane (72 total) through applyDraftCommand', () => {
     let total = 0;
     for (const weaponId of WEAPON_PLANE_ORDER) {
       const engine = engineReachableBuilds(weaponId);
@@ -375,7 +375,7 @@ describe('Refit Bay — deterministic Overhaul offers (0 RNG)', () => {
       }
       total += engine.size;
     }
-    expect(total).toBe(60);
+    expect(total).toBe(72);
   });
 });
 

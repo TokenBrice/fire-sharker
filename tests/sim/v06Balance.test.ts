@@ -622,72 +622,50 @@ describe('v0.7 Volt Wasp — no_bomb_bay: bomb pickups pay Score + Capacitor, on
     expect(p2.bombFragmentGauge).toBe(0);
   });
 
-  it('on-screen acquisition: a target at y = 20 px is NOT acquired (y >= 36 px required), becomes eligible at exactly 36 px, and missiles coast for 8t before turning', () => {
+  it('Roster v2 (D-097): Volt Wing-Pods launch strictly ballistic bolts (turnRateAng === 0, zero passive enemy acquisition)', () => {
     expect([SEEKER_MIN_ACQUIRE_Y_FX, SEEKER_ACQUIRE_MARGIN_FX]).toEqual([36 * 256, 8 * 256]);
     const w = makeWorld({ weaponId: 'wpn_seeker', level: 1 });
     const p = w.players[0];
     p.x = fxFromInt(135);
     p.y = fxFromInt(300);
-    const target = spawnDummy(w, 200, 20); // still above the 36 px on-screen lock-on line
+    const flankTarget = spawnDummy(w, 210, 120);
     stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const missiles = w.pools.playerShots.filter((s) => s.active && s.turnRateAng > 0);
-    expect(missiles).toHaveLength(2);
-    const launch = missiles.map((s) => [s.angleAng, s.vx, s.vy] as const);
+    const bolts = w.pools.playerShots.filter((s) => s.active && s.weaponId === 'wpn_seeker');
+    expect(bolts.length).toBe(3); // Lv 1: 2 hull cannon bolts + 1 trailing wing-pod bolt
+    const launch = bolts.map((s) => [s.angleAng, s.vx, s.vy] as const);
 
-    // Launch coast: 7 ticks of straight flight along the wing-pod fan angle, no target acquired.
-    for (let t = 0; t < 7; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
-    for (const [i, s] of missiles.entries()) {
-      expect(s.active).toBe(true);
-      expect([s.angleAng, s.vx, s.vy], `missile ${i} coasts straight`).toEqual(launch[i]);
-      expect(s.homingTargetUid, `missile ${i} has no target during the coast`).toBe(-1);
-    }
-    // Tick 8: homing engages, but the off-screen target is still rejected -> straight flight continues.
-    stepWorld(w, 0, 0, QUIET_REGISTRY);
-    for (const [i, s] of missiles.entries()) {
-      expect(s.homingTargetUid, `missile ${i} ignores y = 20 px`).not.toBe(target.uid);
-      expect([s.angleAng, s.vx, s.vy], `missile ${i} keeps coasting with nothing eligible`).toEqual(launch[i]);
-    }
-    // The instant the target crosses y = 36 px it is acquired on the next 4t retarget scan and the missiles turn toward it.
-    target.y = fxFromInt(36);
-    let steered: typeof missiles = [];
-    for (let t = 0; t < 5 && steered.length === 0; t++) {
+    for (let t = 0; t < 15; t++) {
       stepWorld(w, 0, 0, QUIET_REGISTRY);
-      steered = missiles.filter((s) => s.active && s.homingTargetUid === target.uid);
+      for (const [i, s] of bolts.entries()) {
+        if (!s.active) continue;
+        expect(s.turnRateAng, `bolt ${i} never homes`).toBe(0);
+        expect(s.homingTargetUid, `bolt ${i} never locks onto off-axis targets`).toBe(-1);
+        expect([s.angleAng, s.vx, s.vy], `bolt ${i} holds exact launch velocity`).toEqual(launch[i]);
+      }
     }
-    expect(steered.length, 'target at exactly 36 px is acquired').toBeGreaterThan(0);
-    expect(steered.length).toBe(2);
-    for (const s of steered) {
-      const idx = missiles.indexOf(s);
-      expect(s.angleAng, 'steering engages right after the coast').not.toBe(launch[idx]![0]);
-      expect(s.ageTicks).toBeGreaterThanOrEqual(8);
-    }
+    expect(flankTarget.hpSub, 'off-axis flank enemy takes 0 passive homing damage').toBe(flankTarget.maxHpSub);
   });
 
-  it('bare tier (mask 0): a missile steering onto a diagonal bearing keeps its launch speed and lands (v0.9 fix of the max(|vx|, |vy|) stall)', () => {
+  it('bare tier (mask 0): diagonal swiveled Volt Wing-Pod bolts keep their exact launch speed across flight', () => {
     const w = makeWorld({ weaponId: 'wpn_seeker', level: 1 });
     const p = w.players[0];
     expect(p.upgradeMask).toBe(0);
-    p.x = fxFromInt(135);
+    p.x = fxFromInt(100);
     p.y = fxFromInt(300);
-    const target = spawnDummy(w, 235, 200, { radiusPx: 4 }); // 45 deg up-right of the pilot
-    stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const missiles = w.pools.playerShots.filter((s) => s.active && s.turnRateAng > 0);
-    expect(missiles).toHaveLength(2);
-    const launchSpeed = missiles.map((s) => Math.hypot(s.vx, s.vy));
-    const hp0 = target.hpSub;
+    // Strafe right so the trailing wing-pod counter-swivels onto a diagonal heading.
+    for (let t = 0; t < 20; t++) stepWorld(w, INPUT_BIT.RIGHT, 0, QUIET_REGISTRY);
+    stepWorld(w, INPUT_BIT.FIRE | INPUT_BIT.RIGHT, 0, QUIET_REGISTRY);
+    const podBolts = w.pools.playerShots.filter((s) => s.active && s.weaponId === 'wpn_seeker' && s.shotClass === 2);
+    expect(podBolts).toHaveLength(1);
+    const s = podBolts[0]!;
+    const launchSpeed = Math.hypot(s.vx, s.vy);
+    expect(Math.abs(s.vx)).toBeGreaterThan(0.3 * launchSpeed);
     let minRatio = 1;
-    let diagonalTicks = 0;
-    for (let t = 0; t < 60 && missiles.some((s) => s.active); t++) {
+    for (let t = 0; t < 20 && s.active; t++) {
       stepWorld(w, 0, 0, QUIET_REGISTRY);
-      for (const [i, s] of missiles.entries()) {
-        if (!s.active) continue;
-        if (Math.abs(s.vx) > 0.4 * launchSpeed[i]! && Math.abs(s.vy) > 0.4 * launchSpeed[i]!) diagonalTicks += 1;
-        minRatio = Math.min(minRatio, Math.hypot(s.vx, s.vy) / launchSpeed[i]!);
-      }
+      if (s.active) minRatio = Math.min(minRatio, Math.hypot(s.vx, s.vy) / launchSpeed);
     }
-    expect(diagonalTicks, 'missiles flew diagonal headings').toBeGreaterThan(0);
-    expect(minRatio, 'steering never bleeds speed').toBeGreaterThanOrEqual(0.98);
-    expect(target.hpSub, 'both missiles land').toBe(hp0 - missiles.reduce((a, s) => a + s.damageSub, 0));
+    expect(minRatio, 'diagonal pod bolt never bleeds speed').toBeGreaterThanOrEqual(0.99);
   });
 });
 

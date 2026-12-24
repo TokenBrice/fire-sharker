@@ -251,9 +251,9 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
 /* Resolved radii                                                      */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Wave 3.2A — five aircraft, five immutable hitboxes', () => {
-  it('pins pilotHitboxRadiusFx(p) to 384 / 448 / 448 / 512 / 576 Fx (1.50 / 1.75 / 1.75 / 2.00 / 2.25 px) and matches the content table', () => {
-    expect(WEAPON_PLANE_ORDER).toEqual(['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame']);
+describe('v0.7 Wave 3.2A — six aircraft, six immutable hitboxes', () => {
+  it('pins pilotHitboxRadiusFx(p) to 384 / 448 / 448 / 512 / 576 / 448 Fx (1.50 / 1.75 / 1.75 / 2.00 / 2.25 / 1.75 px) and matches the content table', () => {
+    expect(WEAPON_PLANE_ORDER).toEqual(['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame', 'wpn_chakram']);
     for (const weaponId of WEAPON_PLANE_ORDER) {
       const spec = PLANES[weaponId];
       const p = quietWorld(weaponId).players[0];
