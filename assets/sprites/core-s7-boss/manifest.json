@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v2 (boss_s7_magma_behemoth / Obsidian Ouroboros NB3)",
  "image": "sheet.png",
- "imageSha256": "a13539233d87b316c06ab5427fc1d1550008312af4eb400bb84202fa320bd3ee",
+ "imageSha256": "49605006a133601fdeaeb43d2d61bf4ab0b1ee47a88d1169dc11cd6e5352ebd3",
  "dirSets": [
   {
    "base": "v8b_s7_tfl",
