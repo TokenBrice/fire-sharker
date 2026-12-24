@@ -13,6 +13,10 @@ import type { MuzzleKind } from './vfx';
 import { OVERHAUL_BITS, isLiveFuse, isOrbiter } from './overhaulVisuals';
 import type { SpriteId } from './sprites/proceduralBakery';
 import {
+  V8_CHAKRAM_DISC_IDS,
+  V8_CHAKRAM_GRAND_IDS,
+  V8_CHAKRAM_MUZZLE_IDS,
+  V8_CHAKRAM_RET_IDS,
   V8_FLAMER_DART_IDS,
   V8_FLAMER_NOVA_FRAG_IDS,
   V8_FLAMER_ORBIT_IDS,
@@ -34,6 +38,9 @@ import {
   V8_TORCH_SLAG_IDS,
   V8_TORCH_SLAG_LG_IDS,
 } from './sprites/bakery/v8Fx';
+
+/** Mirrors `CHAKRAM_GUILLOTINE_CLASS` in `src/sim/systems/weapons/chakram.ts` (render cannot value-import sim systems). */
+const CHAKRAM_GUILLOTINE_CLASS = 4;
 
 type ShotView = Readonly<
   Pick<
@@ -59,7 +66,8 @@ type ShotView = Readonly<
     | 'hardRangeCapFx'
     | 'rangeFx'
     | 'fusePayloadKind'
-  >
+  > &
+    Partial<Pick<PlayerShotSlot, 'returnPhase'>>
 >;
 
 /** Torch gout size class from the plume's hit radius (px): `< 8` → 0 (11 px), `< 9.5` → 1 (13), `< 11` → 2 (15), else 3 (17). */
@@ -100,11 +108,15 @@ export function x2V8ShotSpriteId(shot: ShotView): SpriteId | null {
         return V8_TORCH_AEGIS_IDS[p4]!;
       case 'wpn_flamer':
         return V8_FLAMER_ORBIT_IDS[p4]!;
+      case 'wpn_chakram':
+        return V8_CHAKRAM_RET_IDS[p4]!;
       default:
         return null;
     }
   }
   switch (shot.weaponId) {
+    case 'wpn_chakram':
+      return v8ChakramShotSpriteId(shot);
     case 'wpn_flame': {
       if (shot.isShrapnel || shot.genDepth > 0) return V8_TORCH_CINDER_IDS[p3]!;
       // Plasma Bolt orb = shard-payload fuse; Anchored Slag plumes are anchor-payload fuses and stay napalm gouts.
@@ -136,10 +148,20 @@ export function x2V8RotatesAlongVelocity(spriteId: SpriteId): boolean {
   );
 }
 
-/** v0.8 nozzle blast for the Torch (`wpn_flame`), or `null` for every other muzzle kind. */
+/** Kinetic Chakram (`wpn_chakram`) spinning disc sprite: outbound (`0`), high-RPM apex hover (`1`), bright return (`2`), or Grand Glaive (`shotClass === 4`). */
+export function v8ChakramShotSpriteId(shot: ShotView): SpriteId {
+  const phase = shot.returnPhase ?? 0;
+  const f4 = phase === 1 ? (shot.uid + shot.ageTicks) & 3 : (shot.uid + (shot.ageTicks >> 1)) & 3;
+  if (shot.shotClass === CHAKRAM_GUILLOTINE_CLASS) return V8_CHAKRAM_GRAND_IDS[f4]!;
+  if (phase >= 1) return V8_CHAKRAM_RET_IDS[f4]!;
+  return V8_CHAKRAM_DISC_IDS[f4]!;
+}
+
+/** v0.8 nozzle blast for the Torch (`wpn_flame`) and Cobalt Glaive (`wpn_chakram`), or `null` for every other muzzle kind. */
 export function x2V8MuzzleSpriteId(kind: MuzzleKind, weaponLevel: number, tick: number): SpriteId | null {
-  if (kind !== 'flame') return null;
   const f3 = (tick >> 1) % 3;
+  if (kind === 'chakram') return V8_CHAKRAM_MUZZLE_IDS[f3]!;
+  if (kind !== 'flame') return null;
   return weaponLevel >= 5 ? V8_TORCH_MUZZLE_T3_IDS[f3]! : weaponLevel >= 3 ? V8_TORCH_MUZZLE_T2_IDS[f3]! : V8_TORCH_MUZZLE_T1_IDS[f3]!;
 }
 

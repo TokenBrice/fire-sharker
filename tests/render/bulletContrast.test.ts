@@ -24,6 +24,7 @@ import {
   CVD_SIMULATION,
   ENEMY_BULLET_HUE_BAND,
   FORBIDDEN_BULLET_BAND,
+  WEAPON,
   applyColorMatrix,
   isInForbiddenBulletBand,
   rgbToHsv,
@@ -255,6 +256,21 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
         }
       }
       expect(worst, `closest pair (${path}): ${worstDesc}`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+    });
+  }
+
+  for (const path of PATHS) {
+    it(`WEAPON.chakram Electric Cobalt-Steel palette differs from all enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} with 0 forbidden magenta (${path})`, () => {
+      const m = displayMatrix(path);
+      const bulletSeen = bullets.flatMap(bodyColours).map((b) => perceive(b, path));
+      for (const [token, hex] of Object.entries(WEAPON.chakram)) {
+        const rgb = unpack(hex);
+        const shown = m ? applyColorMatrix(m, rgb[0], rgb[1], rgb[2], 255) : rgb;
+        expect(isInForbiddenBulletBand(shown[0], shown[1], shown[2]), `WEAPON.chakram.${token} (${path})`).toBe(false);
+        const seen = perceive([shown[0], shown[1], shown[2]], path);
+        const dist = Math.min(...bulletSeen.map((b) => deltaE(b, seen)));
+        expect(dist, `WEAPON.chakram.${token} #${hex.toString(16)} (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+      }
     });
   }
 });

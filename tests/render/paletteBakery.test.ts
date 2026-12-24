@@ -106,8 +106,8 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('code-painted Core bakery & geometry contracts', () => {
-  it('bakes all 55 surviving Core 2× sprites + 671 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
-    expect(CORE_SPRITE_IDS).toHaveLength(55);
+  it('bakes all 65 surviving Core 2× sprites + v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
+    expect(CORE_SPRITE_IDS).toHaveLength(65);
     expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 
     const coreOnly = bakeCoreSprites({ includeNormals: false, includeV8Fx: false });
@@ -183,11 +183,22 @@ describe('code-painted Core bakery & geometry contracts', () => {
 
   it('preserves plane bank, propulsion, and wing-pod socket geometry derived from PLANE_HULLS', () => {
     const banks: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-    expect(PLANE_SPRITE_IDS).toHaveLength(50);
+    expect(PLANE_SPRITE_IDS).toHaveLength(60);
     expect(BANK_SUFFIX[0]).toBe('b0');
     expect(BANK_TRANSFORMS[0]).toEqual({ leftScale: 1, rightScale: 1, rollTilt: 0 });
     expect(bankSideScale(-1, -2)).toBeLessThan(bankSideScale(1, -2));
     expect(bankSideScale(1, 2)).toBeLessThan(bankSideScale(-1, 2));
+
+    // Procedural KX-6 Cobalt Glaive fallback banks (56×22 native 2× = 28×11 logical) with exact 0-px P1/P2 alpha parity (D-059).
+    for (const bank of banks) {
+      const p1 = baked.get(planeSpriteId('wpn_chakram', 0, bank))!;
+      const p2 = baked.get(planeSpriteId('wpn_chakram', 1, bank))!;
+      expect([p1.width, p1.height, p1.pixelScale, p1.layer]).toEqual([56, 22, 2, 'L3_AirUnits']);
+      expect([p2.width, p2.height, p2.pixelScale, p2.layer]).toEqual([56, 22, 2, 'L3_AirUnits']);
+      let alphaDiffs = 0;
+      for (let i = 3; i < p1.rgba.length; i += 4) if (p1.rgba[i] !== p2.rgba[i]) alphaDiffs++;
+      expect(alphaDiffs, `plane_chakram bank ${bank} P1/P2 alpha parity`).toBe(0);
+    }
 
     for (const weaponId of WEAPON_PLANE_ORDER) {
       expect(PLANE_PROPULSION[weaponId].kind).toBe(PLANE_HULLS[weaponId].propulsion.kind);
@@ -227,6 +238,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
       ...Object.entries(WEAPON.beam).map(([k, v]) => [`WEAPON.beam.${k}`, v] as const),
       ...Object.entries(WEAPON.seeker).map(([k, v]) => [`WEAPON.seeker.${k}`, v] as const),
       ...Object.entries(WEAPON.flamer).map(([k, v]) => [`WEAPON.flamer.${k}`, v] as const),
+      ...Object.entries(WEAPON.chakram).map(([k, v]) => [`WEAPON.chakram.${k}`, v] as const),
       ...Object.entries(POWER).map(([k, v]) => [`POWER.${k}`, v] as const),
     ];
     const extraTokens: readonly (readonly [string, number])[] = [
@@ -260,7 +272,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
       checkRgb(`${name} #${hex.toString(16)}`, (hex >>> 16) & 0xff, (hex >>> 8) & 0xff, hex & 0xff, false);
     }
 
-    const V8_L5_WEAPON_FX_RE = /^v8_fx_(?:spread|seeker|beam|flamer|torch)_/;
+    const V8_L5_WEAPON_FX_RE = /^v8_fx_(?:spread|seeker|beam|flamer|torch|wasp|chakram)_/;
     const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire' || V8_L5_WEAPON_FX_RE.test(s.id));
     expect(v8WeaponSprites.length).toBeGreaterThan(50);
     expect(v8WeaponSprites.some((s) => s.layer === 'L5_ExplosionsPickups' && V8_L5_WEAPON_FX_RE.test(s.id))).toBe(true);

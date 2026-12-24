@@ -50,6 +50,18 @@ export const V7_JET_EXHAUST: Readonly<Partial<Record<WeaponId, V7JetExhaust>>> =
       [2]: [[-3, 14], [4, 14]],
     },
   },
+  // KX-6 Cobalt Glaive: twin plumes under the rear crescent nacelles (exact rows snapped from attach.mjs after W3A).
+  wpn_chakram: {
+    base: 'v8s_jet_chakram_exhaust_',
+    frames: 4,
+    nozzles: {
+      [-2]: [[-9, 9], [9, 9]],
+      [-1]: [[-9, 9], [9, 9]],
+      [0]: [[-9, 9], [9, 9]],
+      [1]: [[-9, 9], [9, 9]],
+      [2]: [[-9, 9], [9, 9]],
+    },
+  },
 };
 
 /** Exhaust frame id for a render tick (a new frame every 2 ticks, staggered per pilot). */

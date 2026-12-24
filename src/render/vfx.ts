@@ -93,6 +93,8 @@ import {
   V8_WATER_SLICK_IDS,
   V8_BEAM_SHARD_IDS, // p1
   V8_WINGMAN_SHOT_IDS, // p1
+  V8_CHAKRAM_CATCH_IDS,
+  V8_CHAKRAM_SAW_IDS,
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
 import { isNonSolidSurface } from './terrain/types'; // x2
@@ -104,8 +106,6 @@ import {
   V8_BEAM_HIT_FRAMES,
   V8_SEEKER_HIT_FRAMES,
   WASP_MUZZLE_DY,
-  waspLaunchLift,
-  coalesceV8SeekerSamples, // p1
   isV8DirectionalSprite,
   v8BeamArcId,
   v8BeamSeekerMuzzleId,
@@ -113,7 +113,7 @@ import {
   v8SeekerShotSpriteId,
   v8SeekerWaspSpriteId,
 } from './v8BeamSeeker'; // end x1
-import { X2_V8_SPREAD_BURST_FRAMES, x2V8MuzzleSpriteId, x2V8RotatesAlongVelocity, x2V8ShotSpriteId, x2V8TorchScorchId } from './v8OverhaulFx'; // x2
+import { X2_V8_SPREAD_BURST_FRAMES, v8ChakramShotSpriteId, x2V8MuzzleSpriteId, x2V8RotatesAlongVelocity, x2V8ShotSpriteId, x2V8TorchScorchId } from './v8OverhaulFx'; // x2
 
 export type {
   CasingFx,
@@ -232,6 +232,9 @@ export const RUNTIME_COLORS = {
   // v0.4/v0.5 5-weapon hit sparks, Flamer & Seeker trails, Wildfire/Burn/Resonance/Lock FX, arcade banners & victory choreography
   sparkSeeker: { color: WEAPON.seeker.bright, layer: 'L5_ExplosionsPickups' },
   sparkSeekerHot: { color: WEAPON.seeker.hot, layer: 'L5_ExplosionsPickups' },
+  sparkChakram: { color: WEAPON.chakram.bright, layer: 'L5_ExplosionsPickups' },
+  sparkChakramHot: { color: WEAPON.chakram.hot, layer: 'L5_ExplosionsPickups' },
+  chakramDeep: { color: WEAPON.chakram.dark, layer: 'L5_ExplosionsPickups' },
   sparkFlamer: { color: WEAPON.flamer.mid, layer: 'L5_ExplosionsPickups' },
   sparkFlamerHot: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
   flamerRing: { color: WEAPON.flamer.ring, layer: 'L5_ExplosionsPickups' },
@@ -438,7 +441,7 @@ export function playerShotSpriteId(
     case 'wpn_seeker':
       return v8SeekerShotSpriteId(shot);
     case 'wpn_chakram':
-      return V8_SPREAD_CRESCENT_HI_IDS[(shot.uid + (shot.ageTicks >> 1)) % 3]!;
+      return v8ChakramShotSpriteId(shot);
     case 'wpn_flamer': {
       const isCore = shot.shotClass === 1;
       const dragonFocus = isCore && (mask & OVERHAUL_BITS.flamerDragonCore) !== 0 && pilotFocusHeld(pilots, shot.pilot);
@@ -460,8 +463,6 @@ export function playerShotSpriteId(
 const flamerTipAge = new Int32Array(12);
 const flamerTipSlotIdx = new Int32Array(12);
 const flamerTipSampleIdx = new Int32Array(12);
-// p1: zero-GC sample remap & slot-to-sample map (keeps flamer stitches aligned after seeker swarm clustering)
-const p1SeekerRemap = new Int32Array(512);
 const p1SlotToSample = new Int32Array(512);
 /** Extra vertical nose clearance (px) added above `v8PlaneRig('wpn_flamer').nozzleDy` (12) so flames start >= 8 px above the -16 px nose in every bank frame. */
 export const V8_FLAMER_NOSE_CLEAR_EXTRA_PX = 12;
@@ -670,15 +671,6 @@ function writeSample(
 /** Predicate matching `PixiRenderer`'s pack-alias check: true only when the v0.8 plane frame actually loaded. */
 export type V8PlaneDrawnCheck = (weaponId: WeaponId, pilot: 0 | 1) => boolean;
 
-// Use travelled distance for both the interpolated missile and its tick-aligned exhaust,
-// capped to launch ticks so a homing seeker doubling back near origin never regains lift mid-flight.
-const WASP_LAUNCH_LIFT_MAX_AGE_TICKS = 18;
-function seekerLaunchLift(s: Readonly<PlayerShotSlot>, v8Hull: boolean, xFx: number, yFx: number): number {
-  return v8Hull && !s.isShrapnel && !s.genDepth && s.vy < 0 && s.ageTicks < WASP_LAUNCH_LIFT_MAX_AGE_TICKS
-    ? waspLaunchLift(Math.hypot(xFx - s.originX, yFx - s.originY) / FX_SCALE)
-    : 0;
-}
-
 /** Fill `out` with render samples for all active player shots + Flamer 3-orb boiling tip crowns (reuses `out`'s objects). */
 export function samplePlayerShots(
   slots: readonly Readonly<PlayerShotSlot>[],
@@ -784,11 +776,6 @@ export function samplePlayerShots(
     // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
     // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
     const v8Hull = planeV8 && v8PlaneRig(s.weaponId) !== undefined; // p2 / h1
-    const lift = isSeeker ? seekerLaunchLift(s, v8Hull, xFx, yFx) : 0;
-    if (lift > 0) {
-      sampleY -= lift;
-      sampleX += (s.vx / Math.hypot(s.vx, s.vy)) * lift * 0.35;
-    }
     if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 3) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
@@ -846,21 +833,6 @@ export function samplePlayerShots(
       }
     }
     n++;
-  }
-  // Coalesce tightly clustered `wpn_seeker` swarm samples into fewer, larger, bold outlined missiles
-  if (n > 1) {
-    const newN = coalesceV8SeekerSamples(slots, out as MutableSample[], n, p1SeekerRemap);
-    if (newN !== n) {
-      for (let i = 0; i < slots.length && i < p1SlotToSample.length; i++) {
-        const oldIdx = p1SlotToSample[i]!;
-        if (oldIdx >= 0 && oldIdx < p1SeekerRemap.length) p1SlotToSample[i] = p1SeekerRemap[oldIdx]!;
-      }
-      for (let k = 0; k < 12; k++) {
-        const oldIdx = flamerTipSampleIdx[k]!;
-        if (oldIdx >= 0 && oldIdx < p1SeekerRemap.length) flamerTipSampleIdx[k] = p1SeekerRemap[oldIdx]!;
-      }
-      n = newN;
-    }
   }
   // Emit 3-sphere boiling fireball tip crowns on each active Fire Shark Flamer tendril.
   for (let k = 0; k < 12; k++) {
@@ -1092,10 +1064,10 @@ export function appendV8FlamerRibbonStitches(
 }
 
 /** Weapon family tag for pooled muzzle flares. */
-export type MuzzleKind = 'spread' | 'flame' | 'beam' | 'seeker' | 'flamer';
+export type MuzzleKind = 'spread' | 'flame' | 'beam' | 'seeker' | 'flamer' | 'chakram';
 
-/** Flare lifetime (ticks): Spread/Seeker 2, Shark Torch / Beam / Fire Shark Flamer 3. */
-export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3, seeker: 2, flamer: 3 };
+/** Flare lifetime (ticks): Spread/Seeker/Chakram 2, Shark Torch / Beam / Fire Shark Flamer 3. */
+export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3, seeker: 2, flamer: 3, chakram: 2 };
 /**
  * Legacy fixed v0.6 nose lift (px). v0.7 flares & beam nose-clips use the per-plane muzzle socket
  * `muzzleNoseDyPx(weaponId)` from `@content/planeHulls` instead.
@@ -1178,7 +1150,7 @@ export function appendMuzzleSamples(
         : muzzleRig && m.kind === 'flame'
           ? noseDyBase + 2
           : muzzleRig && m.kind === 'seeker' ? WASP_MUZZLE_DY : noseDyBase;
-    const mScale = m.kind === 'spread' || m.kind === 'flame' || m.kind === 'flamer' ? 1 : pipSwell;
+    const mScale = m.kind === 'spread' || m.kind === 'flame' || m.kind === 'flamer' || m.kind === 'chakram' ? 1 : pipSwell;
     writeSample(
       out,
       n,
@@ -3070,7 +3042,39 @@ export class VfxSystem implements LivingWorldVfxSink {
       case 'shock_wake':
       case 'harmonic_pulse':
       case 'overhaul_splash':
+      case 'pod_cutter':
         this.spawnSparks(x, y, 3, 1.5, 9, false, hue, hot);
+        break;
+      // Roster v2 VX-5 Volt Wasp (Volt Wing-Pods) procs
+      case 'focus_array':
+        this.spawnPowerRing('power_step', x, y, 20, 12, hue, 0, e.pilot);
+        this.spawnSparks(x, y, 6, 1.9, 11, false, hue, hot);
+        break;
+      case 'brake_snap':
+        this.spawnAoePulseRing(x, y, 22, hue);
+        this.spawnSparks(x, y, 7, 2.2, 11, false, hue, hot);
+        break;
+      case 'volt_overdrive':
+        this.spawnPowerRing('power_step', x, y, 18, 12, hue, 0, e.pilot);
+        this.spawnSparks(x, y, 5, 1.8, 10, false, hue, hot);
+        break;
+      // Roster v2 KX-6 Cobalt Glaive (Kinetic Chakram) procs
+      case 'glaive_guillotine':
+        this.spawnPowerRing('power_step', x, y, 18, 10, hue);
+        this.spawnSparks(x, y, 6, 2.1, 11, false, hue, hot);
+        break;
+      case 'apex_saw':
+        this.spawnFrames(V8_CHAKRAM_SAW_IDS, x, y, 2, 1);
+        this.spawnSparks(x, y, 4, 1.9, 9, false, hue, hot);
+        break;
+      case 'chakram_catch':
+        this.spawnFrames(V8_CHAKRAM_CATCH_IDS, x, y, 2, 1);
+        this.spawnSparks(x, y, 5, 1.7, 9, false, hue, hot);
+        break;
+      case 'chakram_relay':
+        this.spawnFrames(V8_CHAKRAM_CATCH_IDS, x, y, 2, 1);
+        this.spawnPowerRing('power_step', x, y, 16, 10, hue);
+        this.spawnSparks(x, y, 6, 1.9, 10, false, hue, hot);
         break;
       default:
         break;
@@ -3082,7 +3086,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    *  - Shark Plasma Torch plumes at their hard range wall shed cobalt+gold sparks every ~4 ticks.
    *  - Volt-Seeker missiles leave curved Macross vapor contrail pips on L5 (`0` L4 coverage cost).
    */
-  observeWorld(world: Readonly<WorldState>, v8PlaneDrawn?: V8PlaneDrawnCheck): void {
+  observeWorld(world: Readonly<WorldState>, _v8PlaneDrawn?: V8PlaneDrawnCheck): void {
     this.checkTickRewind(world);
     this.lastScrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
     this.observePilotEdges(world);
@@ -3180,30 +3184,32 @@ export class VfxSystem implements LivingWorldVfxSink {
           this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, false);
           this.x2TorchWallScorch(s);
         }
-      } else if (s.weaponId === 'wpn_seeker') {
-        // Curved Macross vapor contrail pips on L5 (strictly pooled / zero GC).
-        const isCruise = s.shotClass === 3;
-        if (!isCruise && s.weaponLevel >= 4 && (s.uid & 1) === 1) continue;
-        const period = isCruise ? 6 : s.weaponLevel >= 4 ? 10 : 7;
-        if ((this.vfxTick + s.uid) % period !== 0) continue;
-        const speed = Math.hypot(s.vx, s.vy);
-        const dirX = speed > 1 ? s.vx / speed : 0;
-        const dirY = speed > 1 ? s.vy / speed : -1;
-        const tailOffset = isCruise ? 6 : 4;
-        const v8Hull = (v8PlaneDrawn?.(s.weaponId, s.pilot) ?? true) && v8PlaneRig(s.weaponId) !== undefined;
-        const lift = seekerLaunchLift(s, v8Hull, s.x, s.y);
-        const sx = s.x / FX_SCALE + dirX * (lift * 0.35 - tailOffset);
-        const sy = s.y / FX_SCALE - lift - dirY * tailOffset;
-        const lime = isCruise || ((this.vfxTick + s.uid) & 3) === 0;
-        this.spawnSeekerTrail(
-          sx,
-          sy,
-          -dirX * 0.14,
-          -dirY * 0.14 + 0.1,
-          isCruise ? 1.5 : 1.0,
-          lime ? RUNTIME_COLORS.seekerVaporLime.color : RUNTIME_COLORS.seekerVapor.color,
-          isCruise ? 5 : 4,
-        );
+      } else if (s.weaponId === 'wpn_chakram') {
+        const sx = s.x / FX_SCALE;
+        const sy = s.y / FX_SCALE;
+        if (s.returnPhase === 1) {
+          // High-RPM apex hover grind sparks on L5 (zero L4 coverage cost).
+          if ((this.vfxTick + s.uid) % 3 === 0) {
+            this.spawnSparks(sx, sy, 2, 1.7, 7, false, RUNTIME_COLORS.sparkChakram.color, RUNTIME_COLORS.sparkChakramHot.color);
+          }
+          if ((this.vfxTick + s.uid) % 6 === 0) {
+            this.spawnFrames(V8_CHAKRAM_SAW_IDS, sx, sy, 1, 1);
+          }
+        } else if (s.returnPhase === 2 && (this.vfxTick + s.uid) % 2 === 0) {
+          // Bright returning cyan-white trail pips on L5 (zero L4 coverage cost).
+          const speed = Math.hypot(s.vx, s.vy);
+          const dirX = speed > 1 ? s.vx / speed : 0;
+          const dirY = speed > 1 ? s.vy / speed : 1;
+          this.spawnSeekerTrail(
+            sx - dirX * 4,
+            sy - dirY * 4,
+            -dirX * 0.2,
+            -dirY * 0.2,
+            1.6,
+            RUNTIME_COLORS.sparkChakramHot.color,
+            6,
+          );
+        }
       }
     }
   }
@@ -3408,6 +3414,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         const isBeam = !isFlamer && e.weapon.includes('beam');
         const isFlame = !isFlamer && e.weapon.includes('flame');
         const isSeeker = e.weapon.includes('seeker');
+        const isChakram = e.weapon.includes('chakram');
         const isSpread = e.weapon.includes('spread');
         const [color, hot] = isFlamer
           ? [RUNTIME_COLORS.sparkFlamer.color, RUNTIME_COLORS.sparkFlamerHot.color]
@@ -3417,9 +3424,11 @@ export class VfxSystem implements LivingWorldVfxSink {
               ? [RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color]
               : isSeeker
                 ? [RUNTIME_COLORS.sparkSeeker.color, RUNTIME_COLORS.sparkSeekerHot.color]
-                : isSpread
-                  ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
-                  : [-1, -1];
+                : isChakram
+                  ? [RUNTIME_COLORS.sparkChakram.color, RUNTIME_COLORS.sparkChakramHot.color]
+                  : isSpread
+                    ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
+                    : [-1, -1];
         const hitSparkCount = V8_HIT_SPARKS_BY_TIER[tier - 1] ?? 3;
         this.spawnSparks(x, y, hitSparkCount, 1.6 + 0.2 * tier, 8, false, color, hot);
         if (e.kind === 'ground' && this.living.sampleSurface(x, y, scrollPx) === 'water' && (e.tick + Math.round(x)) % 3 === 0) {
@@ -3444,6 +3453,8 @@ export class VfxSystem implements LivingWorldVfxSink {
           this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1);
         } else if (isSeeker) {
           this.spawnFrames(V8_SEEKER_HIT_FRAMES, x, y, 2, 1);
+        } else if (isChakram) {
+          this.spawnFrames(V8_CHAKRAM_SAW_IDS, x, y, 2, 1);
         }
         break;
       }
@@ -4068,10 +4079,11 @@ function weaponToMuzzleKind(weapon: string): MuzzleKind {
   if (weapon.includes('beam')) return 'beam';
   if (weapon.includes('flame')) return 'flame';
   if (weapon.includes('seeker')) return 'seeker';
+  if (weapon.includes('chakram')) return 'chakram';
   return 'spread';
 }
 
-/** Owning weapon of each v0.7 `evolution_proc` kind (tints the burst when `e.weapon` is empty). */
+/** Owning weapon of each v0.7/Roster v2 `evolution_proc` kind (tints the burst when `e.weapon` is empty). */
 const OVERHAUL_PROC_WEAPON: Readonly<Record<string, string>> = {
   flak_burst: 'wpn_spread',
   cinder_burst: 'wpn_flame',
@@ -4090,6 +4102,14 @@ const OVERHAUL_PROC_WEAPON: Readonly<Record<string, string>> = {
   swarm_echo: 'wpn_seeker',
   breach_beacon: 'wpn_seeker',
   mirv_split: 'wpn_seeker',
+  focus_array: 'wpn_seeker',
+  brake_snap: 'wpn_seeker',
+  volt_overdrive: 'wpn_seeker',
+  pod_cutter: 'wpn_seeker',
+  glaive_guillotine: 'wpn_chakram',
+  apex_saw: 'wpn_chakram',
+  chakram_catch: 'wpn_chakram',
+  chakram_relay: 'wpn_chakram',
 };
 
 function weaponAccentColors(weapon: string): readonly [number, number] {
@@ -4097,6 +4117,7 @@ function weaponAccentColors(weapon: string): readonly [number, number] {
   if (weapon.includes('beam')) return [RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color];
   if (weapon.includes('flame')) return [RUNTIME_COLORS.torchRing.color, RUNTIME_COLORS.sparkTorchCrest.color];
   if (weapon.includes('seeker')) return [RUNTIME_COLORS.sparkSeeker.color, RUNTIME_COLORS.sparkSeekerHot.color];
+  if (weapon.includes('chakram')) return [RUNTIME_COLORS.sparkChakram.color, RUNTIME_COLORS.sparkChakramHot.color];
   if (weapon.includes('spread')) return [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color];
   return [RUNTIME_COLORS.levelRingEmerald.color, RUNTIME_COLORS.powerSpark.color];
 }

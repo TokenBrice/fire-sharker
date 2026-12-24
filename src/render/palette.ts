@@ -395,13 +395,14 @@ export const WEAPON = {
     ring: 0xf25c19,
   },
   /**
-   * Kinetic Chakram (Roster v2): Electric Cobalt-Steel ramp (H ~215°, zero forbidden magenta overlap).
+   * Kinetic Chakram (Roster v2): Electric Cobalt-Steel ramp (H ~203°–221°, zero forbidden magenta overlap,
+   * OKLab ΔE >= 13.6 against all enemy bullets across all 5 colour-vision modes).
    */
   chakram: {
     deep: 0x0e2a66,
-    dark: 0x2664d8,
-    bright: 0x5ca4ff,
-    core: 0xb8dcff,
+    dark: 0x1a4ca8,
+    bright: 0x9ad8ff,
+    core: 0xc4e4ff,
     hot: 0xeaf6ff,
   },
 } as const;

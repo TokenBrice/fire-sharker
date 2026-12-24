@@ -10,14 +10,21 @@ const effects = {
   rail_slug: 'evol_rail_pierce',
   prism_refract: 'shot_beam_max',
   tesla_node: 'proc_arc_chain',
-  breach_beacon: 'sector_start',
-  swarm_echo: 'shot_seeker_max',
   cinder_burst: 'proc_wildfire_arc',
   plasma_burst: 'shot_flame_max',
   slag_anchor: 'proc_napalm_ignite',
   supernova_split: 'shot_flamer_max',
   crown_nova: 'evol_backdraft_burst',
   solar_flare: 'aoe_inferno_blast',
+  // Roster v2 Volt Wing-Pods & Kinetic Chakram
+  focus_array: 'sector_start',
+  brake_snap: 'aoe_volt_blast',
+  volt_overdrive: 'shot_seeker_max',
+  pod_cutter: 'wingman_shot',
+  glaive_guillotine: 'shot_chakram_max',
+  apex_saw: 'wingman_flank_dart',
+  chakram_catch: 'chakram_catch',
+  chakram_relay: 'chakram_catch',
 } satisfies Record<string, SfxId>;
 
 function proc(kind: string, pilot: 0 | 1 = 0): AudioSimEvent {
@@ -42,7 +49,7 @@ describe('Refit effect routing', () => {
   });
 
   it('gives each effect its own positional cue without ducks or long tails', () => {
-    const ids = new Set<SfxId>();
+    const cues = new Set<string>();
     for (const [kind, id] of Object.entries(effects)) {
       const { triggers, ducks } = new SfxRouter().route([proc(kind)], 0);
       expect(triggers, kind).toMatchObject([{ sfx: id, pan: 0.45 }]);
@@ -50,23 +57,23 @@ describe('Refit effect routing', () => {
       const steps = SFX_BANK[id].steps;
       expect(steps.length).toBeLessThanOrEqual(4);
       expect(Math.max(...steps.map(s => s.at + s.dur))).toBeLessThanOrEqual(0.2);
-      ids.add(id);
+      cues.add(`${id}:${triggers[0]!.pitch}`);
     }
-    expect(ids.size).toBe(Object.keys(effects).length);
+    expect(cues.size).toBe(Object.keys(effects).length);
   });
 
   it('shares the two-proc budget across pilots without suppressing normal shots or radar cues', () => {
     const router = new SfxRouter();
     const burst = router.route([
-      proc('swarm_echo'), proc('breach_beacon', 1), proc('tesla_node'),
+      proc('volt_overdrive'), proc('focus_array', 1), proc('tesla_node'),
       { type: 'player_shot_fired', weapon: 'wpn_seeker', value: 6 },
       { type: 'sector_start', pilot: 1 },
     ], 0);
     expect(burst.triggers.map(t => [t.sfx, t.pitch])).toEqual([
-      ['shot_seeker_max', -7], ['sector_start', -5], ['shot_seeker_max', 0], ['sector_start', 0],
+      ['shot_seeker_max', 5], ['sector_start', 2], ['shot_seeker_max', 0], ['sector_start', 0],
     ]);
     expect(router.route([proc('plasma_burst')], 0.099).triggers).toHaveLength(0);
-    expect(router.route([proc('breach_beacon', 1), proc('tesla_node')], 0.1).triggers).toHaveLength(2);
+    expect(router.route([proc('focus_array', 1), proc('tesla_node')], 0.1).triggers).toHaveLength(2);
   });
 
   it('discharges on Colossus contact even within the warning cooldown', () => {

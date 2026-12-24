@@ -1,58 +1,58 @@
-// Overhauls v3 — `wpn_seeker` (Volt Wasp) Overhaul visuals (docs/plans/overhauls-v3.md §4).
-//   GUIDANCE: focused reticle + sight line (local pilots), Long Lock armor-shred pips on the target the guided swarm is
-//             stripping, Designator lock-on arc, and the beacon (hot brackets + a slow breathing ring, seen by both pilots:
-//             the partner's shots profit from it too).
-//   STATIC:   Lightning Rod graze heat as a charge arc around the plane (local pilots). Marks and jams use the shared MARK
-//             reticle / JAM sparks.
-//   ESCORT:   picket brackets under loitering micros, the slowing screen line while a picket holds station, interceptor
-//             tethers to the round they hunt. Escort Ring drones use the generic orbiter track; their jams the JAM sparks.
-// Strokes only, all translucent (player-fire opaque coverage untouched). Allocation-free per frame: hoisted style
-// objects, pool scans only.
+// Roster v2 — `wpn_seeker` (VX-5 Volt Wasp — Volt Wing-Pods) Overhaul visuals (L4d, allocation-free).
+//   VECTOR: Pincer Lock focal reticle + sight line (local, focused), Crossfire Lattice pod-to-focus guide lines
+//           (local, focused), Focus Array charge arc & active pod-to-focus volt array links (visible to both pilots).
+//   WHIP:   Brake Snap armed ready indicator ahead of the plane (local), Volt Overdrive graze aura arc around the
+//           plane (local).
+//   ESCORT: Static Screen translucent slow tethers bridging ship → pod 0 → … → pod N-1, Wingmate Link partner
+//           tether (co-op within partnerRangeFx) or solo cage slow ring around the plane.
+// Strokes only, all translucent (`alpha < 1`, zero opaque L4 inflation). Allocation-free per frame: hoisted style
+// objects, zero temporary arrays or closures.
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
-import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
-import { FX_SCALE } from '@sim/constants';
-import { enemyIntangible } from '@sim/state/pools';
-import type { PlayerState, WorldState } from '@sim/state/world';
-import { drawResponse } from './response';
+import { FX_SCALE, MAX_WING_PODS } from '@sim/constants';
+import type { PlayerState } from '@sim/state/world';
+import { OVERHAUL_BITS } from '../overhaulVisuals';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
-/** Mirrors `WASP_REG` / `WASP_ROLE` in `src/sim/systems/weapons/seeker.ts` (render may not value-import sim systems). */
-const REG_RETICLE_DIST = 0;
-const REG_LOCK_UID = 1;
-const REG_LOCK_TICKS = 2;
-const REG_BEACON_UID = 3;
-const REG_BEACON_UNTIL = 4;
-const REG_GRAZE_HEAT = 5;
-const REG_ROD_READY = 6;
-const REG_SHRED = 7;
-const ROD_PERIOD = WEAPON_UPGRADES.wu_seeker_whip_3.params.periodTicks ?? 12;
-const ROLE_HOMING = -1;
-const SHRED_UID_SCALE = 16;
-const SHRED_STACK_MASK = 15;
-const ROLE_INTERCEPT = 2;
-const ROLE_PICKET = 10;
-/** Guidance family bits (ranks I..III), Long Lock, the Designator hold (`focusHoldTicks`), Lightning Rod. */
-const GUIDANCE_BITS = 0b111;
-const LONG_LOCK_BIT = 0b10;
-const DESIGNATOR_BIT = 0b100;
-const DESIGNATOR_HOLD_TICKS = 45;
-const LIGHTNING_ROD_BIT = 1 << 5;
-const ESCORT_BITS = 0b111 << 6;
-const PICKET_LINE_BIT = 1 << 7;
-/** Picket screen half-width (px): the slow segment spans the plane ±40 px. */
-const SCREEN_HALF_PX = 40;
+/** Mirrors `SEEKER_REG` in `src/sim/systems/weapons/seeker.ts` (render may not value-import sim systems; pinned in tests). */
+export const SEEKER_RENDER_REG = {
+  ARRAY_TICKS: 0,
+  OVERDRIVE_TICKS: 1,
+  BRAKE_ARMED: 2,
+  LAST_REAL_X: 3,
+  LAST_REAL_Y: 4,
+  LAST_SYNC_TICK: 5,
+  OVERDRIVE_ARC_TIMER: 6,
+  ARRAY_PULSE_TIMER: 7,
+} as const;
+
+const BIT_VECTOR_LOCK = OVERHAUL_BITS.seekerVectorLock;
+const BIT_VECTOR_LATTICE = OVERHAUL_BITS.seekerVectorLattice;
+const BIT_VECTOR_ARRAY = OVERHAUL_BITS.seekerVectorArray;
+const BIT_WHIP_BRAKE = OVERHAUL_BITS.seekerWhipBrake;
+const BIT_WHIP_OVERDRIVE = OVERHAUL_BITS.seekerWhipOverdrive;
+const BIT_ESCORT_SCREEN = OVERHAUL_BITS.seekerEscortScreen;
+const BIT_ESCORT_LINK = OVERHAUL_BITS.seekerEscortLink;
+
+const RETICLE_RANGE_PX = (WEAPON_UPGRADES.wu_seeker_vector_1.params.reticleRangeFx ?? 40_960) / FX_SCALE;
+const ARRAY_HOLD_TICKS = WEAPON_UPGRADES.wu_seeker_vector_3.params.focusHoldTicks ?? 45;
+const ARRAY_DURATION_TICKS = WEAPON_UPGRADES.wu_seeker_vector_3.params.durationTicks ?? 180;
+const OVERDRIVE_DURATION_TICKS = WEAPON_UPGRADES.wu_seeker_whip_3.params.durationTicks ?? 120;
+const PARTNER_RANGE_FX = WEAPON_UPGRADES.wu_seeker_escort_3.params.partnerRangeFx ?? 28_672;
+const ORBIT_RADIUS_PX = (WEAPON_UPGRADES.wu_seeker_escort_3.params.orbitRadiusFx ?? 10_240) / FX_SCALE;
+/** Mirrors `LATTICE_CROSS_OFFSET_FX` (2_048 Fx = 8 px) in `src/sim/systems/weapons/seeker.ts`. */
+const LATTICE_CROSS_OFFSET_PX = 8;
 
 const RETICLE_STROKE = { width: 1, color: 0, alpha: 0.9 };
 const SIGHT_STROKE = { width: 1, color: 0, alpha: 0.22 };
-const LOCK_STROKE = { width: 1, color: 0, alpha: 0.9 };
-const BEACON_STROKE = { width: 1, color: 0, alpha: 0.95 };
-const BEACON_RING_STROKE = { width: 1, color: 0, alpha: 0.35 };
-const SHRED_STROKE = { width: 1, color: 0, alpha: 0.8 };
-const HEAT_STROKE = { width: 1, color: 0, alpha: 0.55 };
-const HEAT_TRACK_STROKE = { width: 1, color: 0, alpha: 0.15 };
-const SCREEN_STROKE = { width: 1, color: 0, alpha: 0.6 };
-const SLOW_LINE_STROKE = { width: 1, color: 0, alpha: 0.35 };
-const TETHER_STROKE = { width: 1, color: 0, alpha: 0.45 };
+const LATTICE_STROKE = { width: 1, color: 0, alpha: 0.26 };
+const ARRAY_CHARGE_STROKE = { width: 1, color: 0, alpha: 0.85 };
+const ARRAY_LINK_STROKE = { width: 1, color: 0, alpha: 0.56 };
+const ARRAY_RING_STROKE = { width: 1, color: 0, alpha: 0.38 };
+const BRAKE_STROKE = { width: 1, color: 0, alpha: 0.52 };
+const OVERDRIVE_TRACK_STROKE = { width: 1, color: 0, alpha: 0.16 };
+const OVERDRIVE_ARC_STROKE = { width: 1, color: 0, alpha: 0.65 };
+const SCREEN_STROKE = { width: 1, color: 0, alpha: 0.42 };
+const LINK_STROKE = { width: 1, color: 0, alpha: 0.34 };
 const TAU = Math.PI * 2;
 
 function px(fx: number): number {
@@ -67,180 +67,211 @@ function planeY(p: Readonly<PlayerState>, alpha: number): number {
   return px(p.prevY + (p.y - p.prevY) * alpha);
 }
 
-function findEnemy(world: Readonly<WorldState>, uid: number): Readonly<WorldState['pools']['enemies'][number]> | null {
-  for (const e of world.pools.enemies) if (e.active && e.uid === uid && e.hpSub > 0 && !enemyIntangible(e)) return e;
-  return null;
+function activePodCount(p: Readonly<PlayerState>): number {
+  return Math.min(MAX_WING_PODS, Math.max(1, p.weaponLevel));
 }
 
-function markerRadiusPx(radiusFx: number): number {
-  return Math.max(7, Math.min(26, px(radiusFx)));
+function podX(p: Readonly<PlayerState>, k: number, shipX: number): number {
+  const rx = p.podPosX[k] ?? 0;
+  const ry = p.podPosY[k] ?? 0;
+  return rx === 0 && ry === 0 ? shipX : px(rx);
 }
 
-/** Four corner brackets around (`cx`, `cy`) at radius `r` (native px). */
-function brackets(g: OverhaulRenderFrame['g'], cx: number, cy: number, r: number, len: number): void {
-  for (let k = 0; k < 4; k++) {
-    const sx = (k & 1) === 0 ? -1 : 1;
-    const sy = (k & 2) === 0 ? -1 : 1;
-    g.moveTo(cx + sx * r, cy + sy * (r - len))
-      .lineTo(cx + sx * r, cy + sy * r)
-      .lineTo(cx + sx * (r - len), cy + sy * r);
+function podY(p: Readonly<PlayerState>, k: number, shipY: number): number {
+  const rx = p.podPosX[k] ?? 0;
+  const ry = p.podPosY[k] ?? 0;
+  return rx === 0 && ry === 0 ? shipY + (k + 1) * 12 : px(ry);
+}
+
+function latticeTargetX(focusX: number, podIdx: number, podCount: number): number {
+  if (podCount >= 4) {
+    if (podIdx === 2) return focusX - LATTICE_CROSS_OFFSET_PX;
+    if (podIdx === 3) return focusX + LATTICE_CROSS_OFFSET_PX;
+    return focusX;
   }
+  if (podCount === 3) {
+    if (podIdx === 1) return focusX - LATTICE_CROSS_OFFSET_PX;
+    if (podIdx === 2) return focusX + LATTICE_CROSS_OFFSET_PX;
+    return focusX;
+  }
+  if (podCount === 2) {
+    const half = LATTICE_CROSS_OFFSET_PX * 0.5;
+    return podIdx === 0 ? focusX - half : focusX + half;
+  }
+  return focusX;
 }
 
-function drawGuidance(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
-  const { g, scale, world, colors } = frame;
+function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: number, sy: number, local: boolean): void {
+  const { g, scale, colors } = frame;
+  const mask = p.upgradeMask;
   const regs = p.overhaulRegs;
-  const designator = (p.upgradeMask & DESIGNATOR_BIT) !== 0;
-  const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
-  if (local && p.focused && regs[REG_RETICLE_DIST]! > 0) {
-    const x = (p.echoTicks > 0 ? px(p.echoX) : planeX(p, frame.alpha)) * scale;
-    const y0 = (p.echoTicks > 0 ? px(p.echoY) : planeY(p, frame.alpha)) * scale;
-    const y = y0 - px(regs[REG_RETICLE_DIST]!) * scale;
+  const cx = p.echoTicks > 0 ? px(p.echoX) : sx;
+  const cy = p.echoTicks > 0 ? px(p.echoY) : sy;
+  const focusX = cx;
+  const focusY = cy - RETICLE_RANGE_PX;
+  const fxScreen = focusX * scale;
+  const fyScreen = focusY * scale;
+  const podCount = activePodCount(p);
+
+  if (local && p.focused) {
+    // Pincer Lock focal reticle + sight line
     SIGHT_STROKE.color = colors.lockBracket!.color;
     SIGHT_STROKE.width = scale;
-    g.moveTo(x, y0 - 10 * scale).lineTo(x, y + 7 * scale).stroke(SIGHT_STROKE);
+    g.moveTo(cx * scale, (cy - 10) * scale).lineTo(fxScreen, fyScreen + 7 * scale).stroke(SIGHT_STROKE);
+
     const r = 6 * scale;
     for (let pass = 0; pass < 2; pass++) {
       RETICLE_STROKE.color = pass === 0 ? colors.ordnanceOutline!.color : colors.lockBracket!.color;
       RETICLE_STROKE.width = (pass === 0 ? 3 : 1.5) * scale;
-      g.circle(x, y, r)
-        .moveTo(x - r - 3 * scale, y).lineTo(x - r + 2 * scale, y)
-        .moveTo(x + r - 2 * scale, y).lineTo(x + r + 3 * scale, y)
-        .moveTo(x, y - r - 3 * scale).lineTo(x, y - r + 2 * scale)
-        .moveTo(x, y + r - 2 * scale).lineTo(x, y + r + 3 * scale)
+      g.circle(fxScreen, fyScreen, r)
+        .moveTo(fxScreen - r - 3 * scale, fyScreen).lineTo(fxScreen - r + 2 * scale, fyScreen)
+        .moveTo(fxScreen + r - 2 * scale, fyScreen).lineTo(fxScreen + r + 3 * scale, fyScreen)
+        .moveTo(fxScreen, fyScreen - r - 3 * scale).lineTo(fxScreen, fyScreen - r + 2 * scale)
+        .moveTo(fxScreen, fyScreen + r - 2 * scale).lineTo(fxScreen, fyScreen + r + 3 * scale)
         .stroke(RETICLE_STROKE);
     }
-    // Designator lock-on: a filling arc around the target under the reticle.
-    const lock = designator && regs[REG_LOCK_UID]! > 0 ? findEnemy(world, regs[REG_LOCK_UID]! - 1) : null;
-    if (lock !== null && regs[REG_BEACON_UID] !== regs[REG_LOCK_UID]) {
-      const t = Math.min(1, regs[REG_LOCK_TICKS]! / DESIGNATOR_HOLD_TICKS);
-      const ex = px(lock.x) * scale;
-      const ey = px(lock.y) * scale;
-      const lr = (markerRadiusPx(lock.radiusFx) + 7) * scale;
-      LOCK_STROKE.color = colors.sparkSeekerHot!.color;
-      LOCK_STROKE.width = 2 * scale;
-      g.moveTo(ex, ey - lr).arc(ex, ey, lr, -Math.PI / 2, -Math.PI / 2 + TAU * t).stroke(LOCK_STROKE);
+
+    // Crossfire Lattice: translucent guide lines from each pod to its crossfire focal target
+    if ((mask & BIT_VECTOR_LATTICE) !== 0) {
+      LATTICE_STROKE.color = colors.seekerVaporLime!.color;
+      LATTICE_STROKE.width = scale;
+      for (let k = 0; k < podCount; k++) {
+        const tx = latticeTargetX(focusX, k, podCount) * scale;
+        g.moveTo(podX(p, k, sx) * scale, podY(p, k, sy) * scale).lineTo(tx, fyScreen);
+      }
+      g.stroke(LATTICE_STROKE);
+    }
+
+    // Focus Array hold charge arc around focal reticle before activation
+    if ((mask & BIT_VECTOR_ARRAY) !== 0 && regs[SEEKER_RENDER_REG.ARRAY_TICKS]! <= 0 && p.focusHeldTicks > 0) {
+      const charge = Math.min(1, p.focusHeldTicks / ARRAY_HOLD_TICKS);
+      const cr = 10 * scale;
+      ARRAY_CHARGE_STROKE.color = colors.sparkSeekerHot!.color;
+      ARRAY_CHARGE_STROKE.width = 1.5 * scale;
+      g.moveTo(fxScreen, fyScreen - cr).arc(fxScreen, fyScreen, cr, -Math.PI / 2, -Math.PI / 2 + TAU * charge).stroke(ARRAY_CHARGE_STROKE);
     }
   }
-  if ((p.upgradeMask & LONG_LOCK_BIT) !== 0 && regs[REG_SHRED]! > 0) drawShred(frame, regs[REG_SHRED]!);
-  if (!designator || regs[REG_BEACON_UID]! === 0 || world.tick > regs[REG_BEACON_UNTIL]!) return;
-  const beacon = findEnemy(world, regs[REG_BEACON_UID]! - 1);
-  if (beacon === null) return;
-  // Beacon: hot corner brackets that breathe unless motion is reduced (no flicker), plus a faint ring that shrinks as
-  // the beacon runs out.
-  const bx = px(beacon.x) * scale;
-  const by = px(beacon.y) * scale;
-  const breathe = frame.reducedMotion ? 0 : 1.5 * Math.sin(frame.vfxTick * 0.15);
-  const base = markerRadiusPx(beacon.radiusFx);
-  const br = (base + 8 + breathe) * scale;
-  BEACON_STROKE.color = colors.sparkSeekerHot!.color;
-  BEACON_STROKE.width = 2 * scale;
-  brackets(g, bx, by, br, 5 * scale);
-  g.stroke(BEACON_STROKE);
-  const left = Math.max(0, Math.min(1, (regs[REG_BEACON_UNTIL]! - world.tick) / 360));
-  BEACON_RING_STROKE.color = colors.sparkSeekerHot!.color;
-  BEACON_RING_STROKE.width = scale;
-  g.moveTo(bx, by - (base + 13) * scale).arc(bx, by, (base + 13) * scale, -Math.PI / 2, -Math.PI / 2 + TAU * left).stroke(BEACON_RING_STROKE);
-}
 
-/** Long Lock: one short tick per stacked 10% of armor penetration, fanned over the stripped target. */
-function drawShred(frame: OverhaulRenderFrame, packed: number): void {
-  const { g, scale, world, colors } = frame;
-  const stacks = packed & SHRED_STACK_MASK;
-  const target = stacks > 0 ? findEnemy(world, Math.floor(packed / SHRED_UID_SCALE) - 1) : null;
-  if (target === null || target.armorBps <= 0) return;
-  const cx = px(target.x) * scale;
-  const cy = px(target.y) * scale;
-  const r = (markerRadiusPx(target.radiusFx) + 3) * scale;
-  for (let k = 0; k < stacks; k++) {
-    const a = -Math.PI / 2 + (k - (stacks - 1) / 2) * 0.32;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    g.moveTo(cx + c * r, cy + s * r).lineTo(cx + c * (r + 4 * scale), cy + s * (r + 4 * scale));
-  }
-  SHRED_STROKE.color = colors.sparkSeekerHot!.color;
-  SHRED_STROKE.width = scale;
-  g.stroke(SHRED_STROKE);
-}
-
-/** Lightning Rod: graze heat as a charge arc around the plane (local pilots; the track shows from the first graze). */
-function drawGrazeHeat(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
-  // The ready tick identifies the latest graze launch. Escort micros also carry isShrapnel.
-  const ready = p.overhaulRegs[REG_ROD_READY]!;
-  if (ready > frame.world.tick) {
-    for (const shot of frame.world.pools.playerShots) {
-      if (!shot.active || shot.pilot !== p.pilot || shot.weaponId !== 'wpn_seeker' || shot.spawnedTick !== ready - ROD_PERIOD) continue;
-      if (shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.tendrilIdx !== ROLE_HOMING || !shot.isShrapnel || shot.moduleShot || shot.isBombShrapnel) continue;
-      drawResponse(frame, shot, true);
-      break;
+  // Focus Array active volt links (visible to both pilots for the full 3 s window)
+  const arrayTicks = regs[SEEKER_RENDER_REG.ARRAY_TICKS]!;
+  if ((mask & BIT_VECTOR_ARRAY) !== 0 && arrayTicks > 0) {
+    const pulse = frame.reducedFlash ? 0.52 : 0.44 + 0.16 * Math.sin(frame.vfxTick * 0.4);
+    ARRAY_LINK_STROKE.color = colors.sparkSeekerHot!.color;
+    ARRAY_LINK_STROKE.width = 1.5 * scale;
+    ARRAY_LINK_STROKE.alpha = pulse;
+    let prevX = sx * scale;
+    let prevY = sy * scale;
+    for (let k = 0; k < podCount; k++) {
+      const kx = podX(p, k, sx) * scale;
+      const ky = podY(p, k, sy) * scale;
+      g.moveTo(prevX, prevY).lineTo(kx, ky);
+      g.moveTo(kx, ky).lineTo(fxScreen, fyScreen);
+      prevX = kx;
+      prevY = ky;
     }
+    g.stroke(ARRAY_LINK_STROKE);
+
+    const frac = Math.min(1, arrayTicks / ARRAY_DURATION_TICKS);
+    const rr = 11 * scale;
+    ARRAY_RING_STROKE.color = colors.lockBracket!.color;
+    ARRAY_RING_STROKE.width = scale;
+    g.moveTo(fxScreen, fyScreen - rr).arc(fxScreen, fyScreen, rr, -Math.PI / 2, -Math.PI / 2 + TAU * frac).stroke(ARRAY_RING_STROKE);
   }
-  const heat = p.overhaulRegs[REG_GRAZE_HEAT]!;
-  if (heat <= 0 || (frame.localPilotMask & (1 << p.pilot)) === 0) return;
+}
+
+function drawWhip(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: number, sy: number, local: boolean): void {
+  if (!local) return;
   const { g, scale, colors } = frame;
-  const x = planeX(p, frame.alpha) * scale;
-  const y = planeY(p, frame.alpha) * scale;
-  const r = 18 * scale;
-  HEAT_TRACK_STROKE.color = colors.grazeSpark!.color;
-  HEAT_TRACK_STROKE.width = scale;
-  g.circle(x, y, r).stroke(HEAT_TRACK_STROKE);
-  HEAT_STROKE.color = colors.grazeSpark!.color;
-  HEAT_STROKE.width = 2 * scale;
-  g.moveTo(x, y - r).arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, heat / 10_000)).stroke(HEAT_STROKE);
+  const mask = p.upgradeMask;
+  const regs = p.overhaulRegs;
+  const x = sx * scale;
+  const y = sy * scale;
+
+  // Brake Snap ready indicator: forward vanguard chevron ticks ahead of the plane while armed
+  if ((mask & BIT_WHIP_BRAKE) !== 0 && regs[SEEKER_RENDER_REG.BRAKE_ARMED] === 1) {
+    BRAKE_STROKE.color = colors.lockBracket!.color;
+    BRAKE_STROKE.width = 1.5 * scale;
+    const cy = y - 16 * scale;
+    const span = 10 * scale;
+    g.moveTo(x - span, cy + 3 * scale).lineTo(x - span + 3 * scale, cy)
+      .moveTo(x + span, cy + 3 * scale).lineTo(x + span - 3 * scale, cy)
+      .stroke(BRAKE_STROKE);
+  }
+
+  // Volt Overdrive graze aura arc around the plane
+  const odTicks = regs[SEEKER_RENDER_REG.OVERDRIVE_TICKS]!;
+  if ((mask & BIT_WHIP_OVERDRIVE) !== 0 && odTicks > 0) {
+    const r = 18 * scale;
+    OVERDRIVE_TRACK_STROKE.color = colors.grazeSpark!.color;
+    OVERDRIVE_TRACK_STROKE.width = scale;
+    g.circle(x, y, r).stroke(OVERDRIVE_TRACK_STROKE);
+
+    const frac = Math.min(1, odTicks / OVERDRIVE_DURATION_TICKS);
+    OVERDRIVE_ARC_STROKE.color = colors.sparkSeekerHot!.color;
+    OVERDRIVE_ARC_STROKE.width = 2 * scale;
+    g.moveTo(x, y - r).arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * frac).stroke(OVERDRIVE_ARC_STROKE);
+  }
 }
 
-function drawEscortMissiles(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+function drawEscort(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: number, sy: number): void {
   const { g, scale, world, colors } = frame;
-  // Pickets: a small open bracket under each loitering micro (the screen reads as a dotted line of them).
-  let screens = 0;
-  let onStation = false;
-  let stationY = 0;
-  for (const s of world.pools.playerShots) {
-    if (!s.active || s.pilot !== p.pilot || s.weaponId !== 'wpn_seeker' || s.tendrilIdx < ROLE_PICKET) continue;
-    const x = px(s.x) * scale;
-    const y = px(s.y) * scale;
-    g.moveTo(x - 5 * scale, y + 2 * scale).lineTo(x - 5 * scale, y + 5 * scale).lineTo(x + 5 * scale, y + 5 * scale).lineTo(x + 5 * scale, y + 2 * scale);
-    screens += 1;
-    if (s.vx === 0 && s.vy === 0) {
-      onStation = true;
-      stationY = y;
+  const mask = p.upgradeMask;
+  const regs = p.overhaulRegs;
+
+  // Static Screen: translucent slow tethers bridging consecutive trailing pods (`ship -> pod 0 -> ...`)
+  if ((mask & BIT_ESCORT_SCREEN) !== 0 && regs[SEEKER_RENDER_REG.LAST_SYNC_TICK]! > 0) {
+    const podCount = activePodCount(p);
+    SCREEN_STROKE.color = colors.slowedBulletUnderlay!.color;
+    SCREEN_STROKE.width = 2 * scale;
+    let prevX = sx * scale;
+    let prevY = sy * scale;
+    for (let k = 0; k < podCount; k++) {
+      const kx = podX(p, k, sx) * scale;
+      const ky = podY(p, k, sy) * scale;
+      g.moveTo(prevX, prevY).lineTo(kx, ky);
+      prevX = kx;
+      prevY = ky;
     }
-  }
-  if (screens > 0) {
-    SCREEN_STROKE.color = colors.lockBracket!.color;
-    SCREEN_STROKE.width = scale;
     g.stroke(SCREEN_STROKE);
   }
-  // Picket Line: the slowing screen, a cool line across ±40 px while a picket holds station.
-  if (onStation && (p.upgradeMask & PICKET_LINE_BIT) !== 0) {
-    const x = planeX(p, frame.alpha) * scale;
-    SLOW_LINE_STROKE.color = colors.slowedBulletUnderlay!.color;
-    SLOW_LINE_STROKE.width = 2 * scale;
-    g.moveTo(x - SCREEN_HALF_PX * scale, stationY).lineTo(x + SCREEN_HALF_PX * scale, stationY).stroke(SLOW_LINE_STROKE);
-  }
-  // Interceptors: a faint tether to the round each one hunts.
-  let tethers = 0;
-  for (const s of world.pools.playerShots) {
-    if (!s.active || s.pilot !== p.pilot || s.weaponId !== 'wpn_seeker' || s.tendrilIdx !== ROLE_INTERCEPT) continue;
-    for (const b of world.pools.enemyBullets) {
-      if (!b.active || b.uid !== s.homingTargetUid || b.ordnanceKind === 'none') continue;
-      g.moveTo(px(s.x) * scale, px(s.y) * scale).lineTo(px(b.x) * scale, px(b.y) * scale);
-      tethers += 1;
-      break;
+
+  // Wingmate Link: partner tether when Alive partner is within range, otherwise solo cage slow ring
+  if ((mask & BIT_ESCORT_LINK) !== 0) {
+    const partner = world.players[p.pilot === 0 ? 1 : 0];
+    const partnerLinked =
+      partner !== undefined &&
+      partner.active &&
+      partner.status === 'Alive' &&
+      Math.hypot(p.x - partner.x, p.y - partner.y) <= PARTNER_RANGE_FX;
+    LINK_STROKE.color = colors.slowedBulletUnderlay!.color;
+    if (partnerLinked) {
+      LINK_STROKE.width = 1.5 * scale;
+      LINK_STROKE.alpha = 0.36;
+      const px2 = planeX(partner, frame.alpha) * scale;
+      const py2 = planeY(partner, frame.alpha) * scale;
+      g.moveTo(sx * scale, sy * scale).lineTo(px2, py2).stroke(LINK_STROKE);
+    } else {
+      LINK_STROKE.width = scale;
+      LINK_STROKE.alpha = 0.28;
+      g.circle(sx * scale, sy * scale, ORBIT_RADIUS_PX * scale).stroke(LINK_STROKE);
     }
-  }
-  if (tethers > 0) {
-    TETHER_STROKE.color = colors.seekerVaporLime!.color;
-    TETHER_STROKE.width = scale;
-    g.stroke(TETHER_STROKE);
   }
 }
 
 export function drawSeekerOverhauls(frame: OverhaulRenderFrame): void {
   for (const p of frame.world.players) {
     if (!pilotFlies(p, 'wpn_seeker') || p.upgradeMask === 0) continue;
-    if ((p.upgradeMask & GUIDANCE_BITS) !== 0) drawGuidance(frame, p);
-    if ((p.upgradeMask & LIGHTNING_ROD_BIT) !== 0) drawGrazeHeat(frame, p);
-    if ((p.upgradeMask & ESCORT_BITS) !== 0) drawEscortMissiles(frame, p);
+    const sx = planeX(p, frame.alpha);
+    const sy = planeY(p, frame.alpha);
+    const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
+    if ((p.upgradeMask & (BIT_VECTOR_LOCK | BIT_VECTOR_LATTICE | BIT_VECTOR_ARRAY)) !== 0) {
+      drawVector(frame, p, sx, sy, local);
+    }
+    if ((p.upgradeMask & (BIT_WHIP_BRAKE | BIT_WHIP_OVERDRIVE)) !== 0) {
+      drawWhip(frame, p, sx, sy, local);
+    }
+    if ((p.upgradeMask & (BIT_ESCORT_SCREEN | BIT_ESCORT_LINK)) !== 0) {
+      drawEscort(frame, p, sx, sy);
+    }
   }
 }

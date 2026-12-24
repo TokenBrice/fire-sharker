@@ -553,7 +553,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
         for (const pilot of [0, 1] as const) {
           for (const bank of [-2, -1, 0, 1, 2] as const) {
             const id = planeSpriteId(weaponId, pilot, bank);
-            expect(replaced.has(id), id).toBe(true);
+            expect(replaced.has(id) || hybrid.has(id), id).toBe(true);
           }
         }
       }

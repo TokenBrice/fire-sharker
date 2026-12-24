@@ -16,10 +16,12 @@ import { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpri
 import {
   BANK_SUFFIX,
   BANK_TRANSFORMS,
+  CHAKRAM_PLANE_SPRITE_IDS,
   DRONE_SPRITE_IDS,
   PLANE_PROPULSION,
   PLANE_SPRITE_IDS,
   PLANE_WING_POD_SOCKETS,
+  bakeChakramPlaneSprites2x,
   bakeDroneSprites2x,
   bankSideScale,
   planeSpriteId,
@@ -37,10 +39,12 @@ export { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpri
 export {
   BANK_SUFFIX,
   BANK_TRANSFORMS,
+  CHAKRAM_PLANE_SPRITE_IDS,
   DRONE_SPRITE_IDS,
   PLANE_PROPULSION,
   PLANE_SPRITE_IDS,
   PLANE_WING_POD_SOCKETS,
+  bakeChakramPlaneSprites2x,
   bankSideScale,
   planeSpriteId,
   type BakeOptions,
@@ -53,10 +57,11 @@ export {
   type PlaneSpriteId,
 };
 
-/** Code-painted 2× Core Atlas sprites still drawn at runtime (55 sprites; W3C clouds & scorches are PixelLab decals). */
+/** Code-painted 2× Core Atlas sprites still drawn at runtime (65 sprites: 55 Core + 10 Chakram fallback banks). */
 export const CORE_SPRITE_IDS = [
-  // L3 — Wingman Drones (3)
+  // L3 — Wingman Drones (3) & KX-6 Cobalt Glaive Procedural Fallback Banks (10)
   ...DRONE_SPRITE_IDS,
+  ...CHAKRAM_PLANE_SPRITE_IDS,
   // L2 — Always-present hazard-striped placeholder for unresolved sprite ids (1)
   'sprite_missing_placeholder',
   // L0 — Clouds & Biome L2c Ambient Particles (12)
@@ -150,6 +155,7 @@ export function bakeCoreSprites(opts?: {
   const merged = new Map<string, BakedSprite2x>();
   for (const map of [
     bakeDroneSprites2x({ includeNormals }),
+    bakeChakramPlaneSprites2x({ includeNormals }),
     bakeTerrainAndFxSprites2x({ includeNormals }),
   ]) {
     for (const [k, v] of map) merged.set(k, v);

@@ -26,8 +26,26 @@ export const OVERHAUL_BITS = {
   beamShockRail: overhaulBit('wu_beam_rail_1'),
   beamRailCannon: overhaulBit('wu_beam_rail_3'),
   spreadOverpressure: overhaulBit('wu_spread_buckshot_2'),
-  seekerBreach: overhaulBit('wu_seeker_vector_3'), // Focus Array
-  seekerSalvo: overhaulBit('wu_seeker_vector_1'), // Pincer Lock
+  // VX-5 Volt Wasp (Volt Wing-Pods: VECTOR / WHIP / ESCORT)
+  seekerVectorLock: overhaulBit('wu_seeker_vector_1'),
+  seekerVectorLattice: overhaulBit('wu_seeker_vector_2'),
+  seekerVectorArray: overhaulBit('wu_seeker_vector_3'),
+  seekerWhipPendulum: overhaulBit('wu_seeker_whip_1'),
+  seekerWhipBrake: overhaulBit('wu_seeker_whip_2'),
+  seekerWhipOverdrive: overhaulBit('wu_seeker_whip_3'),
+  seekerEscortCutters: overhaulBit('wu_seeker_escort_1'),
+  seekerEscortScreen: overhaulBit('wu_seeker_escort_2'),
+  seekerEscortLink: overhaulBit('wu_seeker_escort_3'),
+  // KX-6 Cobalt Glaive (Kinetic Chakram: SAWLANCE / SLINGSHOT / AEGIS)
+  chakramSawlanceLance: overhaulBit('wu_chakram_sawlance_1'),
+  chakramSawlanceSaw: overhaulBit('wu_chakram_sawlance_2'),
+  chakramSawlanceGuillotine: overhaulBit('wu_chakram_sawlance_3'),
+  chakramSlingshotCurve: overhaulBit('wu_chakram_slingshot_1'),
+  chakramSlingshotChain: overhaulBit('wu_chakram_slingshot_2'),
+  chakramSlingshotRicochet: overhaulBit('wu_chakram_slingshot_3'),
+  chakramAegisParry: overhaulBit('wu_chakram_aegis_1'),
+  chakramAegisWake: overhaulBit('wu_chakram_aegis_2'),
+  chakramAegisRelay: overhaulBit('wu_chakram_aegis_3'),
   flamerDragonCore: overhaulBit('wu_flamer_dragon_1'),
   flamerSupernova: overhaulBit('wu_flamer_nova_2'),
 } as const;

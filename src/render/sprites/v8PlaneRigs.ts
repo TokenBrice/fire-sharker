@@ -98,6 +98,17 @@ const JET_PLANE_RIGS: Partial<Record<WeaponId, JetPlaneRig>> = {
       [2]: { nose: [2, -13], left: [-16.5, 9], right: [12.5, 10] },
     },
   },
+  // KX-6 Cobalt Glaive: razor-wide crescent boomerang flying-wing (~38×22 logical).
+  wpn_chakram: {
+    muzzleDy: 11, nozzleDy: 11,
+    banks: {
+      [-2]: { nose: [-1, -11], left: [-14, -4], right: [18, -4] },
+      [-1]: { nose: [-0.5, -11], left: [-16, -4], right: [18.5, -4] },
+      [0]: { nose: [0, -11], left: [-18.5, -4], right: [18.5, -4] },
+      [1]: { nose: [0.5, -11], left: [-18.5, -4], right: [16, -4] },
+      [2]: { nose: [1, -11], left: [-18, -4], right: [14, -4] },
+    },
+  },
 };
 
 export function v8JetAttachments(weaponId: WeaponId, bank: BankIdx): JetAttachments | undefined {

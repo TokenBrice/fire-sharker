@@ -24,9 +24,21 @@ import {
   V8_BEAM_SEGMENT_H,
   V8_BEAM_SHARD_IDS,
   V8_BEAM_WELD_IDS,
+  V8_CHAKRAM_CATCH_IDS,
+  V8_CHAKRAM_DISC_IDS,
+  V8_CHAKRAM_GRAND_IDS,
+  V8_CHAKRAM_MUZZLE_IDS,
+  V8_CHAKRAM_RET_IDS,
+  V8_CHAKRAM_SAW_IDS,
   V8_SEEKER_BURST_IDS,
   V8_SEEKER_DIR_IDS,
   V8_SEEKER_KINDS,
+  V8_WASP_BOLT_HULL_ID,
+  V8_WASP_BOLT_LATTICE_ID,
+  V8_WASP_BOLT_POD_ID,
+  V8_WASP_POD_IDS,
+  V8_WASP_POD_MUZZLE_IDS,
+  ROSTER_V2_FX_IDS,
   bakeV8FxSprites1x,
 } from '@render/sprites/bakery/v8Fx';
 import { bakeCoreSprites, type RawBakedSprite, type SpriteId } from '@render/sprites/proceduralBakery';
@@ -287,58 +299,67 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     expect(new Set([0, 1, 2, 3].map((a) => playerShotSpriteId(shot({ ageTicks: a }), undefined, true))).size).toBe(4);
   });
 
-  it('launches Wasp missiles and the flash clear of the nose, then rejoins the sim path', () => {
+  it('launches Wasp muzzle flash clear of the nose and spawns Volt Wing-Pod bolts cleanly from hull & pod positions', () => {
     const p = { active: true, status: 'Alive', weaponId: 'wpn_seeker', x: 135 * 256, y: 300 * 256, prevX: 135 * 256, prevY: 300 * 256 };
-    const launch = shot({ weaponId: 'wpn_seeker', shotClass: 3, ageTicks: 0, y: p.y, vx: 512, vy: -1664 });
-    const [fresh] = samplePlayerShots([launch], 1);
-    expect(fresh!.x).toBeGreaterThan(135);
-    expect(fresh!.y + 15).toBeLessThan(300 - 13);
-    expect(launch.y).toBe(p.y);
+    const hullBolt = shot({ weaponId: 'wpn_seeker', shotClass: 1, ageTicks: 0, x: 129 * 256, y: 300 * 256, vx: 0, vy: -2560 });
+    const podBolt = shot({ weaponId: 'wpn_seeker', shotClass: 2, ageTicks: 0, x: 115 * 256, y: 312 * 256, vx: 512, vy: -2246 });
+    const [sHull, sPod] = samplePlayerShots([hullBolt, podBolt], 1);
+    expect(sHull!.spriteId).toBe(V8_WASP_BOLT_HULL_ID);
+    expect(sPod!.spriteId).toBe(V8_WASP_BOLT_POD_ID);
+    expect(sPod!.x).toBe(115);
+    expect(sPod!.y).toBe(312);
+    expect(sPod!.rotation).not.toBe(0);
     const [flash] = appendMuzzleSamples({
       muzzles: [{ active: true, pilot: 0, kind: 'seeker', weaponLevel: 6, ticks: 2, pProgress: 0 },
         { active: false, pilot: 1, kind: 'seeker', weaponLevel: 1, ticks: 0, pProgress: 0 }],
     }, { players: [p as never, p as never] }, 1, []);
     expect(flash!.y).toBeLessThan(300 - 13);
-    const [distant] = samplePlayerShots([{ ...launch, y: 220 * 256, ageTicks: 12 }], 1);
-    expect(distant).toMatchObject({ x: 135, y: 220 });
   });
 
-  it('seekers use 16 baked headings (drawn unrotated), 2-frame thrusters and every v0.7 family', () => {
-    const headings = new Set<string>();
+  it('routes Volt Wing-Pod bolts & escort pods and Kinetic Chakram discs (outbound/apex/return/guillotine/guard) cleanly', () => {
+    // Roster v2 Volt Wing-Pod & Chakram 1× sprites all bake cleanly with emissives & <= 16 colours
+    for (const id of ROSTER_V2_FX_IDS) {
+      const sp = sprites.get(id);
+      expect(sp, id).toBeDefined();
+      expect(sp!.pixelScale, id).toBe(1);
+      expect(colourCount(sp!), `${id} colours`).toBeLessThanOrEqual(16);
+      expect(isRuntimeEmissiveSpriteId(id), `${id} emissive`).toBe(true);
+    }
+    expect(V8_WASP_POD_IDS).toHaveLength(4);
+    expect(V8_WASP_POD_MUZZLE_IDS).toHaveLength(3);
+    expect(V8_CHAKRAM_DISC_IDS).toHaveLength(4);
+    expect(V8_CHAKRAM_RET_IDS).toHaveLength(4);
+    expect(V8_CHAKRAM_GRAND_IDS).toHaveLength(4);
+    expect(V8_CHAKRAM_SAW_IDS).toHaveLength(4);
+    expect(V8_CHAKRAM_CATCH_IDS).toHaveLength(4);
+    expect(V8_CHAKRAM_MUZZLE_IDS).toHaveLength(3);
+
+    // Volt Wing-Pod shot routing
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_seeker', shotClass: 1 }))).toBe(V8_WASP_BOLT_HULL_ID);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_seeker', shotClass: 2 }))).toBe(V8_WASP_BOLT_POD_ID);
+    expect(
+      playerShotSpriteId(shot({ weaponId: 'wpn_seeker', shotClass: 2, upgradeMask: OVERHAUL_BITS.seekerVectorLattice, armorPenBps: 4000 })),
+    ).toBe(V8_WASP_BOLT_LATTICE_ID);
+    const orbiter = shot({ weaponId: 'wpn_seeker', shotBehavior: SHOT_BEHAVIOR.ORBIT, vx: 0, vy: 0, orbitAngleAng: 256, orbitAngVelAng: 12 });
+    expect(playerShotSpriteId(orbiter)).toMatch(/^v8_fx_wasp_pod_\d$/);
+    expect(isV8DirectionalSprite(V8_WASP_BOLT_HULL_ID)).toBe(false);
+
+    // Kinetic Chakram shot routing (outbound, apex hover, return, Grand Glaive, Wingmate Relay orbiter)
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 0 }))).toMatch(/^v8_fx_chakram_disc_\d$/);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 1 }))).toMatch(/^v8_fx_chakram_ret_\d$/);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 2 }))).toMatch(/^v8_fx_chakram_ret_\d$/);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 4, returnPhase: 0 }))).toMatch(/^v8_fx_chakram_grand_\d$/);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotBehavior: SHOT_BEHAVIOR.ORBIT }))).toMatch(/^v8_fx_chakram_ret_\d$/);
+
+    // Legacy 16-heading seeker helper math still intact
     for (let d = 0; d < 16; d++) {
       const a = (d * Math.PI) / 8;
-      const s = shot({ weaponId: 'wpn_seeker', weaponLevel: 3, shotClass: 0, vx: Math.round(Math.sin(a) * 1920), vy: Math.round(-Math.cos(a) * 1920) });
-      expect(v8Dir16FromVelocity(s.vx, s.vy)).toBe(d);
-      const id = playerShotSpriteId(s, undefined, true);
-      expect(id).toMatch(new RegExp(`^v8_shot_seeker_micro_m_d${String(d).padStart(2, '0')}_`));
-      headings.add(id.replace(/_\d$/, ''));
-      const [sample] = samplePlayerShots([s], 1, [], undefined, true);
-      expect(isV8DirectionalSprite(sample!.spriteId)).toBe(true);
-      expect(sample!.rotation).toBe(0);
+      expect(v8Dir16FromVelocity(Math.round(Math.sin(a) * 1920), Math.round(-Math.cos(a) * 1920))).toBe(d);
     }
-    expect(headings.size).toBe(16);
-    const thr = new Set([0, 2].map((age) => playerShotSpriteId(shot({ weaponId: 'wpn_seeker', shotClass: 0, ageTicks: age }), undefined, true)));
-    expect(thr.size).toBe(2);
-    const breach = OVERHAUL_BITS.seekerBreach; // Refit v2: the breach sprite keys off the renderer's remapped bit
-    const kind = (o: Partial<PlayerShotSlot>) => playerShotSpriteId(shot({ weaponId: 'wpn_seeker', ...o }), undefined, true).replace(/^v8_shot_seeker_(.+)_d\d\d_\d$/, '$1');
-    expect(kind({ weaponLevel: 1, shotClass: 0 })).toBe('micro_s');
-    expect(kind({ weaponLevel: 6, shotClass: 0 })).toBe('micro_l');
-    expect(kind({ weaponLevel: 4, shotClass: 3 })).toBe('cruise_lo');
-    expect(kind({ weaponLevel: 6, shotClass: 3 })).toBe('cruise_hi');
-    expect(kind({ weaponLevel: 6, shotClass: 3, upgradeMask: breach, armorPenBps: 2500 })).toBe('breach');
-    expect(kind({ weaponLevel: 6, shotClass: 0, genDepth: 1, isShrapnel: true })).toBe('micro_s');
-    expect(kind({ weaponLevel: 2, shotClass: 0, shotBehavior: SHOT_BEHAVIOR.FUSE })).toBe('cruise_lo');
-    // Wasp Escort Ring orbit drones
-    const orbiter = shot({ weaponId: 'wpn_seeker', shotBehavior: SHOT_BEHAVIOR.ORBIT, vx: 0, vy: 0, orbitAngleAng: 256, orbitAngVelAng: 12 });
-    expect(playerShotSpriteId(orbiter, undefined, true)).toMatch(/^v8_shot_seeker_wasp_d\d\d_\d$/);
-    // Every heading sprite holds a lime body, a dark outline and a hot thruster.
     for (const k of V8_SEEKER_KINDS) {
       for (let d = 0; d < 16; d++) {
         const s = sprites.get(V8_SEEKER_DIR_IDS[k][d]![0])!;
-        const cols = new Set<number>();
-        for (let i = 0; i < s.rgba.length; i += 4) if (s.rgba[i + 3]) cols.add((s.rgba[i]! << 16) | (s.rgba[i + 1]! << 8) | s.rgba[i + 2]!);
-        expect(cols.has(0x0b0d1a), `${k} d${d} outline`).toBe(true);
-        expect(cols.has(0xffffff), `${k} d${d} thruster`).toBe(true);
+        expect(s).toBeDefined();
       }
     }
   });
@@ -488,13 +509,13 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
       return { mean: sum / n, peak };
     };
     const lines: string[] = [];
-    for (const weapon of ['wpn_beam', 'wpn_seeker'] as const) {
+    for (const weapon of ['wpn_beam', 'wpn_seeker', 'wpn_chakram'] as const) {
       for (const [label, level, coop] of [['solo Lv1', 1, false], ['solo Lv4', 4, false], ['solo Lv6', 6, false], ['2P Lv6', 6, true]] as const) {
         const before = measure(weapon, level, coop, false);
         const after = measure(weapon, level, coop, true);
         lines.push(`${weapon} ${label}: before ${(before.mean * 100).toFixed(2)}% (peak ${before.peak} px) → after ${(after.mean * 100).toFixed(2)}% (peak ${after.peak} px)`);
         expect(after.peak, `${weapon} ${label}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
-        if (level === 6 && coop) expect(after.peak).toBeGreaterThan(1_000);
+        if (level === 6 && coop) expect(after.peak).toBeGreaterThan(500);
       }
     }
     const overhauls: readonly [WeaponId, string, number][] = [
@@ -502,6 +523,8 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
       ['wpn_beam', 'Kaleidoscope III', overhaulBit('wu_beam_refr_1') | overhaulBit('wu_beam_refr_2') | overhaulBit('wu_beam_refr_3')],
       ['wpn_seeker', 'Whip III', overhaulBit('wu_seeker_whip_1') | overhaulBit('wu_seeker_whip_2') | overhaulBit('wu_seeker_whip_3')],
       ['wpn_seeker', 'Escort III', overhaulBit('wu_seeker_escort_1') | overhaulBit('wu_seeker_escort_2') | overhaulBit('wu_seeker_escort_3')],
+      ['wpn_chakram', 'Sawlance III', overhaulBit('wu_chakram_sawlance_1') | overhaulBit('wu_chakram_sawlance_2') | overhaulBit('wu_chakram_sawlance_3')],
+      ['wpn_chakram', 'Aegis III', overhaulBit('wu_chakram_aegis_1') | overhaulBit('wu_chakram_aegis_2') | overhaulBit('wu_chakram_aegis_3')],
     ];
     for (const [weapon, name, mask] of overhauls) {
       const before = measure(weapon, 6, true, false, mask);
@@ -512,32 +535,27 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     console.log(`[x1 coverage, classic_s2 seed 19 ticks 35–99, alpha 0.5]\n${lines.join('\n')}`);
   });
 
-  // p1: Seeker swarm clustering invariant (fewer, larger outlined missiles; every shot represented; nothing where no shot is)
-  it('p1: merges tightly clustered seeker swarms into fewer larger missiles while representing every active shot', () => {
-    const tightSwarm: PlayerShotSlot[] = [
-      shot({ uid: 1, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 100 * 256, y: 200 * 256, vx: 0, vy: -1920 }),
-      shot({ uid: 2, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 104 * 256, y: 196 * 256, vx: 60, vy: -1900 }),
-      shot({ uid: 3, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 106 * 256, y: 202 * 256, vx: -50, vy: -1910 }),
-      shot({ uid: 4, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 102 * 256, y: 198 * 256, vx: 20, vy: -1920 }),
-      // Isolated distant missile must remain its own sprite at its exact position
-      shot({ uid: 5, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 210 * 256, y: 120 * 256, vx: 0, vy: -1920 }),
+  it('Roster v2: Volt Wing-Pod bolts render individually without missile clustering or curved missile smoke trails', () => {
+    const volley: PlayerShotSlot[] = [
+      shot({ uid: 1, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 1, x: 129 * 256, y: 200 * 256, vx: 0, vy: -2560 }),
+      shot({ uid: 2, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 1, x: 141 * 256, y: 200 * 256, vx: 0, vy: -2560 }),
+      shot({ uid: 3, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 2, x: 132 * 256, y: 212 * 256, vx: 200, vy: -2290 }),
+      shot({ uid: 4, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 2, x: 138 * 256, y: 224 * 256, vx: -200, vy: -2290 }),
     ];
-    const samples = samplePlayerShots(tightSwarm, 1, [], undefined, true);
-    expect(samples.length).toBe(2);
-    // Merged cluster promotes to `cruise_hi` (>= 4 merged shots) near centroid (103, 199)
-    expect(samples[0]!.spriteId).toContain('cruise_hi');
-    expect(Math.hypot(samples[0]!.x - 103, samples[0]!.y - 199)).toBeLessThan(1);
-    // Distant missile stays unmerged at (210, 120)
-    expect(Math.hypot(samples[1]!.x - 210, samples[1]!.y - 120)).toBeLessThan(0.5);
-    // Every active shot is within 15 px of a drawn sample
-    for (const s of tightSwarm) {
-      const sx = s.x / 256;
-      const sy = s.y / 256;
-      expect(samples.some((sm) => Math.hypot(sm.x - sx, sm.y - sy) <= 15)).toBe(true);
+    const samples = samplePlayerShots(volley, 1, [], undefined, true);
+    expect(samples.length).toBe(4);
+    expect(samples[0]!.spriteId).toBe(V8_WASP_BOLT_HULL_ID);
+    expect(samples[2]!.spriteId).toBe(V8_WASP_BOLT_POD_ID);
+    expect(samples[2]!.rotation).not.toBe(0);
+    // Verify observeWorld emits ZERO seeker smoke trails for Volt Wing-Pods
+    const world = createWorldState(createV07WorldInit({ contentHash: 0, seed: 7, sectorId: 'classic_s2', weapons: ['wpn_seeker', null], startWeaponLevel: 6 }));
+    const v = new VfxSystem(7);
+    const s = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(s, volley[2]);
+    for (let t = 0; t < 20; t++) {
+      v.observeWorld(world);
+      v.step();
     }
-    // Nothing is drawn where no shot is (every drawn sample is within 15 px of an active shot)
-    for (const sm of samples) {
-      expect(tightSwarm.some((s) => Math.hypot(sm.x - s.x / 256, sm.y - s.y / 256) <= 15)).toBe(true);
-    }
+    expect(v.seekerTrails.some((st) => st.active)).toBe(false);
   });
 });

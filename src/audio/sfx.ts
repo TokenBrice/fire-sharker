@@ -100,6 +100,7 @@ export const BEAM_SHOT_COOLDOWN_S = 0.095;
 export const FLAME_SHOT_COOLDOWN_S = 0.095;
 export const SEEKER_SHOT_COOLDOWN_S = 0.09;
 export const FLAMER_SHOT_COOLDOWN_S = 0.09;
+export const CHAKRAM_SHOT_COOLDOWN_S = 0.095;
 /** Low-priority AoE Overhaul blast pop throttle window (75 ms). */
 export const AOE_PULSE_COOLDOWN_S = 0.075;
 /**
@@ -140,12 +141,12 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [s('psg_flame', 60, 0, 0.048, 0.52), s('sfx_blowtorch_core', 62, 0, 0.048, 0.65)],
   },
   shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.036)] },
-  /** Volt-Seeker Swarm (Lv 1–2): crisp FM chirp + subtle homing thruster whoosh (low fatigue). */
+  /** VX-5 Volt Wing-Pods (Lv 1–2): crisp twin-cannon FM pulse + snappy electric wing-pod PSG pulse. */
   shot_seeker: {
     priority: 1,
     category: 'shot',
     cooldown: SEEKER_SHOT_COOLDOWN_S,
-    steps: [s('sfx_seeker', 84, 0, 0.045, 0.96), s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55)],
+    steps: [s('sfx_seeker', 84, 0, 0.045, 0.96), s('psg_wasp_pulse', 88, 0.005, 0.04, 0.64)],
   },
   /** 1989 Fire Shark Flamer (Lv 1–2): Alg 1 FB-7 furnace growl (F2) + 16-bit LFSR ember crackle. */
   shot_flamer: {
@@ -153,6 +154,13 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: FLAMER_SHOT_COOLDOWN_S,
     steps: [s('sfx_flamer_roar', 41, 0, 0.055, 0.85), s('psg_flamer_crackle', 60, 0.004, 0.045, 0.55)],
+  },
+  /** KX-6 Kinetic Chakram (Lv 1–2): metallic resonant disc-whir + crisp air-slice. */
+  shot_chakram: {
+    priority: 1,
+    category: 'shot',
+    cooldown: CHAKRAM_SHOT_COOLDOWN_S,
+    steps: [s('sfx_chakram', 74, 0, 0.062, 0.92), s('psg_chakram_slice', 81, 0.004, 0.046, 0.58)],
   },
   // Band 2 (_mid / _hi, Lv 3–4): harmonic weight & staggered secondary layers (<= 3 voices/shot)
   shot_spread_hi: {
@@ -179,15 +187,15 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: BEAM_SHOT_COOLDOWN_S,
     steps: [s('sfx_beam', 81, 0, 0.036, 0.85), s('sfx_beam', 69, 0, 0.036, 0.45), s('sfx_beam', 81.14, 0, 0.035, 0.4)],
   },
-  /** Volt-Seeker (Lv 3–4): chirp + thruster whoosh + twin launch stagger (Cruise sub-octave). */
+  /** VX-5 Volt Wing-Pods (Lv 3–4): twin cannon + snappy electric pod pulse + staggered fifth pod harmonic. */
   shot_seeker_hi: {
     priority: 1,
     category: 'shot',
     cooldown: SEEKER_SHOT_COOLDOWN_S,
     steps: [
       s('sfx_seeker', 84, 0, 0.045, 0.96),
-      s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55),
-      s('sfx_seeker', 72, 0.018, 0.05, 0.55),
+      s('psg_wasp_pulse', 88, 0.005, 0.04, 0.68),
+      s('sfx_seeker', 91, 0.014, 0.042, 0.6),
     ],
   },
   /** 1989 Fire Shark Flamer (Lv 3–4): F2 furnace body + C3 (+10 ms) fifth body + richer crackle. */
@@ -199,6 +207,17 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_flamer_roar', 41, 0, 0.058, 0.88),
       s('sfx_flamer_roar', 48, 0.01, 0.052, 0.65),
       s('psg_flamer_crackle', 65, 0.004, 0.055, 0.72),
+    ],
+  },
+  /** KX-6 Kinetic Chakram (Lv 3–4): resonant disc-whir + air-slice + staggered fifth harmonic blade ring. */
+  shot_chakram_hi: {
+    priority: 1,
+    category: 'shot',
+    cooldown: CHAKRAM_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_chakram', 74, 0, 0.062, 0.92),
+      s('psg_chakram_slice', 81, 0.004, 0.048, 0.62),
+      s('sfx_chakram', 81, 0.014, 0.05, 0.52),
     ],
   },
   // Band 3 (_max, Lv 5–6): signature apex overtones (strictly <= 3 simultaneous active voices/shot)
@@ -237,18 +256,17 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     ],
   },
   /**
-   * Volt-Seeker Macross Swarm (Lv 5–6): 35 ms filtered LFSR ignition whoosh (frees by ~36 ms)
-   * + a tapering 3-note burst staggered so peak active voices stay <= 3.
+   * VX-5 Volt Wing-Pods (Lv 5–6): crisp twin-cannon + snappy electric wing-pod lattice pulse
+   * (strictly <= 3 simultaneous active voices/shot).
    */
   shot_seeker_max: {
     priority: 1,
     category: 'shot',
     cooldown: SEEKER_SHOT_COOLDOWN_S,
     steps: [
-      s('psg_missile_whoosh', 84, 0, 0.035, 0.65),
-      s('sfx_seeker', 72, 0, 0.026, 0.63),
-      s('sfx_seeker', 84, 0.02, 0.026, 0.56, -0.18),
-      s('sfx_seeker', 91, 0.042, 0.026, 0.5, 0.18),
+      s('psg_wasp_pulse', 88, 0, 0.038, 0.68),
+      s('sfx_seeker', 79, 0, 0.04, 0.84),
+      s('sfx_seeker', 86, 0.014, 0.038, 0.7, -0.15),
     ],
   },
   /** 1989 Fire Shark Inferno (Lv 5–6): F2 + C3 twin furnace growl + div-3 LFSR boiling fireball crowns. */
@@ -260,6 +278,17 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_flamer_roar', 41, 0, 0.06, 0.92),
       s('sfx_flamer_roar', 48, 0.01, 0.055, 0.72),
       s('psg_flamer_boil', 72, 0.006, 0.052, 0.75),
+    ],
+  },
+  /** KX-6 Kinetic Chakram (Lv 5–6): full resonant grand disc-whir + octave ring + crisp air-slice (<= 3 voices). */
+  shot_chakram_max: {
+    priority: 1,
+    category: 'shot',
+    cooldown: CHAKRAM_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_chakram', 74, 0, 0.062, 0.95),
+      s('sfx_chakram', 86, 0.01, 0.052, 0.65),
+      s('psg_chakram_slice', 84, 0.004, 0.05, 0.66),
     ],
   },
   wingman_shot: {
@@ -568,6 +597,16 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('psg_flamer_crackle', 72, 0, 0.055, 0.85),
       s('sfx_flamer_roar', 53, 0, 0.065, 0.65, -0.2),
       s('psg_flamer_boil', 84, 0.016, 0.048, 0.62, 0.2),
+    ],
+  },
+  /** KX-6 Kinetic Catch / Wingmate Relay: crisp ascending metallic chime (C6 → E6 → G6). */
+  chakram_catch: {
+    priority: 4,
+    category: 'proc',
+    steps: [
+      s('sfx_chakram_chime', 84, 0, 0.055, 0.82),
+      s('sfx_chakram_chime', 88, 0.035, 0.055, 0.88),
+      s('sfx_chakram_chime', 91, 0.075, 0.095, 0.95),
     ],
   },
   /** Point-Blank Buckshot: heavy double-barrel scatter thump (second barrel 75 ms later). */
@@ -1138,22 +1177,32 @@ const PROC_CUES = new Map<string, SfxResolve>([
   ['rail_slug', { id: 'evol_rail_pierce', pitch: 0, gain: 1 }],
   ['prism_refract', { id: 'shot_beam_max', pitch: 12, gain: 0.65 }],
   ['tesla_node', { id: 'proc_arc_chain', pitch: 0, gain: 1 }],
-  ['breach_beacon', { id: 'sector_start', pitch: -5, gain: 1 }],
-  ['swarm_echo', { id: 'shot_seeker_max', pitch: -7, gain: 0.68 }],
   ['cinder_burst', { id: 'proc_wildfire_arc', pitch: 5, gain: 1 }],
   ['plasma_burst', { id: 'shot_flame_max', pitch: 7, gain: 0.54 }],
   ['slag_anchor', { id: 'proc_napalm_ignite', pitch: -3, gain: 1 }],
   ['supernova_split', { id: 'shot_flamer_max', pitch: 12, gain: 0.9 }],
   ['crown_nova', { id: 'evol_backdraft_burst', pitch: 0, gain: 1 }],
   ['solar_flare', { id: 'aoe_inferno_blast', pitch: 7, gain: 1 }],
+  // Roster v2 VX-5 Volt Wing-Pods procs
+  ['focus_array', { id: 'sector_start', pitch: 2, gain: 0.95 }],
+  ['brake_snap', { id: 'aoe_volt_blast', pitch: 3, gain: 0.95 }],
+  ['volt_overdrive', { id: 'shot_seeker_max', pitch: 5, gain: 0.72 }],
+  ['pod_cutter', { id: 'wingman_shot', pitch: 5, gain: 0.75 }],
+  // Roster v2 KX-6 Kinetic Chakram procs
+  ['glaive_guillotine', { id: 'shot_chakram_max', pitch: -5, gain: 0.92 }],
+  ['apex_saw', { id: 'wingman_flank_dart', pitch: 7, gain: 0.78 }],
+  ['chakram_catch', { id: 'chakram_catch', pitch: 0, gain: 1 }],
+  ['chakram_relay', { id: 'chakram_catch', pitch: 5, gain: 1 }],
 ]);
 
 function resolveProc(kind: string | undefined): SfxResolve {
   const cue = PROC_CUES.get(kind ?? '');
   if (cue) return cue;
-  // Pre-Refit names and unknown events.
+  // Pre-Refit / retired names and unknown events.
   let id: SfxId = 'proc_flak_burst';
   switch (kind) {
+    case 'breach_beacon': return { id: 'sector_start', pitch: -5, gain: 1 };
+    case 'swarm_echo': return { id: 'shot_seeker_max', pitch: -7, gain: 0.54 };
     case 'wildfire_arc': id = 'proc_wildfire_arc'; break;
     case 'arc_chain': id = 'proc_arc_chain'; break;
     case 'napalm_ignite': id = 'proc_napalm_ignite'; break;
@@ -1267,7 +1316,13 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
                   : band === 1
                     ? 'shot_seeker_hi'
                     : 'shot_seeker'
-                : 'shot_shark';
+                : w.includes('chakram')
+                  ? band === 2
+                    ? 'shot_chakram_max'
+                    : band === 1
+                      ? 'shot_chakram_hi'
+                      : 'shot_chakram'
+                  : 'shot_shark';
       return { id, pitch: e.pilot === 1 ? 2 : 0, gain: shotTierGain(level) };
     }
     case 'weapon_swapped':
