@@ -163,7 +163,7 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     // Base chassis (mask = 0) with live Kinetic Tempo stacks shows the Tempo arc & stack ticks locally.
     const wBase = makeWorld(0);
     wBase.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 2;
-    wBase.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 80;
+    wBase.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 70;
     const baseTempo = draw(wBase);
     expect(baseTempo.strokes).toBe(2);
     expectChakramStyle(baseTempo);
@@ -173,7 +173,7 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     const world = makeWorld(SL12);
     const regs = world.players[0].overhaulRegs;
     regs[CHAKRAM_REG.TEMPO_STACKS] = 5;
-    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 160;
+    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 110;
     const chain = draw(world);
     expect(chain.strokes).toBe(2);
     expect(chain.colors).toContain(RUNTIME_COLORS.sparkChakramHot.color);
@@ -212,11 +212,13 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     });
 
     const coopRec = draw(world);
-    // 2 (partner tether + partner orbit ring) + 1 (Blade Parry rim) + 2 (Wake outer + swirl)
-    expect(coopRec.strokes).toBe(5);
+    // 2 (partner tether + partner orbit ring) + 1 (local Draven catch-pocket diamond) + 1 (Blade Parry rim) + 2 (Wake outer + swirl)
+    expect(coopRec.strokes).toBe(6);
     expect(coopRec.colors).toContain(RUNTIME_COLORS.slowedBulletUnderlay.color);
     expect(coopRec.colors).toContain(RUNTIME_COLORS.sparkChakramHot.color);
     expectChakramStyle(coopRec);
+    // Remote pilot sees the 5 shared strokes without P1's local catch-pocket diamond.
+    expect(draw(world, 0b10).strokes).toBe(5);
 
     const solo = makeWorld(A123, 'solo');
     const soloRec = draw(solo);
@@ -271,12 +273,35 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expect(circles).toEqual([[135, 40]]);
   });
 
-  it('keeps Kinetic Catch dynamic light brief & bounded even with Catch Chain 210t hold', () => {
+  it('draws subtle Draven catch-pocket diamond at pilot altitude for returning core blades (local only, bare or upgraded)', () => {
+    const world = makeWorld(0);
+    const core = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(core, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      shotClass: 1,
+      returnPhase: 2,
+      prevX: 135 * FX_SCALE,
+      prevY: 200 * FX_SCALE,
+      x: 135 * FX_SCALE,
+      y: 200 * FX_SCALE,
+      vx: 256,
+      vy: 2_176,
+      radiusFx: 1_792,
+    });
+    const local = draw(world, 0b01);
+    expect(local.strokes).toBe(1);
+    expectChakramStyle(local);
+    expect(draw(world, 0b10).strokes).toBe(0);
+  });
+
+  it('keeps Kinetic Catch dynamic light brief & bounded even with Catch Chain 120t hold', () => {
     const world = makeWorld(SL12);
     const p = world.players[0];
     world.tick = 100;
-    // Simulate a Catch Chain catch at tick 100 (`CATCH_SURGE_TICKS = 210`, `LAST_CATCH_ANY_TICK = 101`).
-    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 210;
+    // Simulate a Catch Chain catch at tick 100 (`CATCH_SURGE_TICKS = 120`, `LAST_CATCH_ANY_TICK = 101`).
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 120;
     p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 5;
     p.overhaulRegs[CHAKRAM_REG.LAST_CATCH_ANY_TICK] = 101;
     const buf = new SharedLightBuffer();
@@ -298,9 +323,9 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expect(buf.colorInt[3]).toBeGreaterThan(0);
     expect(buf.colorInt[3]).toBeLessThanOrEqual(0.25);
 
-    // 15 ticks later, Catch Chain hold is still 195t, yet the brief 12t catch flash has faded out completely!
+    // 15 ticks later, Catch Chain hold is still 105t, yet the brief 12t catch flash has faded out completely!
     world.tick = 115;
-    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 195;
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 105;
     const countAfter = packDynamicLights(buf, {
       world,
       explosions: [],

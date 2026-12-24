@@ -561,13 +561,13 @@ export const WASP_HULL_TWIN_OFFSET_PX = 6;
 /** Base Volt Wing-Pods unfocused counter-swivel ceiling (±25° = ±72 Angle1024; ±36° = ±102 with Pendulum Whip). */
 export const WASP_BASE_SWIVEL_ANG = 72;
 export const WASP_WHIP_SWIVEL_ANG = 102;
-/** Kinetic Chakram return steering limit (36 Ang/t base, +20 Ang/t with Curve Pull). */
-/** Base return steering in rad/tick (matches sim `CHAKRAM_BASE_RETURN_TURN_ANG = 2` above `plane.y - 52 px`, zero U-turns). */
-export const CHAKRAM_RETURN_TURN_RAD = (2 / 1024) * Math.PI * 2;
-const CHAKRAM_CURVE_TURN_BONUS_RAD = (5 / 1024) * Math.PI * 2;
+/** Base return steering in rad/tick (matches sim `CHAKRAM_BASE_RETURN_TURN_ANG = 0` pure ballistic Draven rebound; Curve Pull adds 4 Ang/t above `plane.y - 52 px`). */
+export const CHAKRAM_RETURN_TURN_RAD = 0;
+const CHAKRAM_CURVE_TURN_BONUS_RAD = (4 / 1024) * Math.PI * 2;
 const CHAKRAM_RETURN_COMMIT_DY_PX = 52;
 const CHAKRAM_BASE_RETURN_SPEED_PX = 8.5;
-const CHAKRAM_CATCH_RADIUS_PX = 16;
+const CHAKRAM_DRAVEN_OFFSET_PX = 28;
+const CHAKRAM_CATCH_RADIUS_PX = 12;
 const CHAKRAM_TRAIL_MAX = 7;
 const ANGLE_MASK = 1023;
 
@@ -1017,8 +1017,8 @@ const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 const CHAKRAM_SAW_HOVER_TICKS = 21;
 /** Earliest return tick eligible for a pilot catch (matches sim `CHAKRAM_MIN_RETURN_CATCH_TICKS = 3`). */
 const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
-/** Base `kinetic_catch` Kinetic Tempo hold (`120t` base / `210t` with Catch Chain, up to 5 stacks). */
-const CHAKRAM_CATCH_SURGE_TICKS = 120;
+/** Base `kinetic_catch` Kinetic Tempo hold (`75t` base / `120t` with Catch Chain, up to 5 stacks). */
+const CHAKRAM_CATCH_SURGE_TICKS = 75;
 const CHAKRAM_TEMPO_MAX_STACKS = 5;
 const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
 const CHAKRAM_GUILLOTINE_RANGE_PX = 310;
@@ -1238,7 +1238,7 @@ export class PatternSim {
       return Math.max(2, this.cooldown - 1);
     }
     if (this.weaponId === 'wpn_chakram' && this.catchChainStacks > 0) {
-      const baseRed = Math.trunc((this.catchChainStacks * 300 * this.cooldown) / (BPS + this.catchChainStacks * 300));
+      const baseRed = Math.trunc((this.catchChainStacks * 200 * this.cooldown) / (BPS + this.catchChainStacks * 200));
       const chainRed = this.chakramRanks[1] >= 2 ? Math.max(1, Math.trunc(this.catchChainStacks / 2)) : 0;
       return Math.max(6, this.cooldown - baseRed - chainRed);
     }
@@ -1398,25 +1398,35 @@ export class PatternSim {
         s.hit.clear();
         const bankBonus = this.chakramRanks[1] >= 3 && s.bounces < (this.spec.wallBounces?.count ?? 0) ? 1.2 : 1;
         const lanceBonus = s.firedFocused && this.chakramRanks[0] >= 1 ? 1.15 : 1;
-        // Return speed scales from the base 8.5 px/t return speed (matching sim `computeReturnSpeedFx`), never outbound surge.
+        // Return speed scales from the base 8.5 px/t return speed (matching sim `computeReturnSpeedFx`), aiming at the Draven rebound offset.
         const retSpeed = CHAKRAM_BASE_RETURN_SPEED_PX * lanceBonus * bankBonus;
-        const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
-        const curveBias = !s.firedFocused && this.chakramRanks[1] >= 1 ? this.weaveSteer * 0.25 : 0;
-        s.vx = Math.cos(wantAng + curveBias) * retSpeed;
-        s.vy = Math.sin(wantAng + curveBias) * retSpeed;
+        let dir = this.weaveSteer > 0.05 ? 1 : this.weaveSteer < -0.05 ? -1 : ((this.tick >> 5) & 1) === 0 ? 1 : -1;
+        let reboundX = this.playerX + dir * CHAKRAM_DRAVEN_OFFSET_PX;
+        if (reboundX < 20 || reboundX > PLAYFIELD_W_PX - 20) {
+          dir = -dir;
+          reboundX = Math.max(20, Math.min(PLAYFIELD_W_PX - 20, this.playerX + dir * CHAKRAM_DRAVEN_OFFSET_PX));
+        }
+        const wantAng = Math.atan2(this.playerY - s.y, reboundX - s.x);
+        s.vx = Math.cos(wantAng) * retSpeed;
+        s.vy = Math.sin(wantAng) * retSpeed;
       }
       return false;
     }
 
-    // Phase 2: committed one-pass boomerang return (gentle arc only above `playerY - 52 px`, zero U-turns).
+    // Phase 2: pure ballistic Draven rebound (Curve Pull adds gentle 4 Ang/t upper-half arc above `playerY - 52 px`, zero U-turns).
     s.age++;
     s.apexTicks++;
-    if (s.vy > 0 && s.y < this.playerY - CHAKRAM_RETURN_COMMIT_DY_PX) {
+    const turnLimit = CHAKRAM_RETURN_TURN_RAD + (this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_TURN_BONUS_RAD : 0);
+    if (turnLimit > 0 && s.vy > 0 && s.y < this.playerY - CHAKRAM_RETURN_COMMIT_DY_PX) {
       const curSpeed = Math.hypot(s.vx, s.vy) || CHAKRAM_BASE_RETURN_SPEED_PX;
       const curAng = Math.atan2(s.vy, s.vx);
-      const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
+      const cDir = this.weaveSteer > 0.05 ? 1 : this.weaveSteer < -0.05 ? -1 : 0;
+      let targetX = this.playerX + cDir * CHAKRAM_DRAVEN_OFFSET_PX;
+      if (targetX < 20 || targetX > PLAYFIELD_W_PX - 20) {
+        targetX = Math.max(20, Math.min(PLAYFIELD_W_PX - 20, this.playerX - cDir * CHAKRAM_DRAVEN_OFFSET_PX));
+      }
+      const wantAng = Math.atan2(this.playerY - s.y, targetX - s.x);
       const delta = normalizeAngleDiff(wantAng - curAng);
-      const turnLimit = CHAKRAM_RETURN_TURN_RAD + (this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_TURN_BONUS_RAD : 0);
       const nextAng = curAng + Math.max(-turnLimit, Math.min(turnLimit, delta));
       if (Math.sin(nextAng) > 0) {
         s.vx = Math.cos(nextAng) * curSpeed;
@@ -1444,10 +1454,12 @@ export class PatternSim {
           kind: 'catch_glint',
           feature: OVERHAUL_FEATURE.lanes,
         });
-        const holdTicks = this.chakramRanks[1] >= 2 ? 210 : CHAKRAM_CATCH_SURGE_TICKS;
-        this.catchSurgeTicks = holdTicks;
-        this.catchChainStacks = Math.min(CHAKRAM_TEMPO_MAX_STACKS, this.catchChainStacks + 1);
-        this.catchChainTicks = holdTicks;
+        if (s.shotClass <= 1 || s.shotClass === 4) {
+          const holdTicks = this.chakramRanks[1] >= 2 ? 120 : CHAKRAM_CATCH_SURGE_TICKS;
+          this.catchSurgeTicks = holdTicks;
+          this.catchChainStacks = Math.min(CHAKRAM_TEMPO_MAX_STACKS, this.catchChainStacks + 1);
+          this.catchChainTicks = holdTicks;
+        }
         return true;
       }
     }
