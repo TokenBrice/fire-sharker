@@ -1,6 +1,6 @@
 # HG-9 Iron Bastion (`wpn_flame`) Revamp Plan — Short-Range Breach Flak Cannon
 
-**Status:** Approved by owner (2026-12-24; close-quarters damage boosted to `300 → 1,755 HP/s` for strict `≤ 180 px` exposure)  
+**Status:** Completed (2026-12-24; final tuned bare close DPS `264 → 1,545 HP/s` preserving the `≥ 15 s` boss TTK floor on Lv 1 Colossus & Peak Lv 6 Otakebi while staying #1 raw close-range weapon; shipped alongside KX-6 Cobalt Glaive Draven rebound & strict core Kinetic Tempo polish)  
 **Base Commit:** `f35d1a3701845bc662bed04684a7876ebbc85de5` (`main`)  
 **Internal Weapon Key Preserved:** `'wpn_flame'` (zero `ProfileSaveV4` migration, zero Threat badge / high score loss, zero `SIM_SCHEMA_VERSION` bump — stays `10`)  
 **Airframe Art:** Keep existing chunky twin-boom `v7-planes-props` heavy gunship (`42×37`, `planeHulls.ts` unchanged; P1 Crimson / P2 White-Steel + Cyan trim per D-059).
@@ -44,14 +44,14 @@ Current `HG-9 Torch Bulwark` (`wpn_flame`) fails its core close-quarters brawler
 
 | Level | `cd` | Shells | Cap (px) | Emitters (`damageSub × count @ spreadAng`) | Close DPS (HP/s) | vs Roster Max (`Wasp`/`Shrike`) |
 | --- | ---: | ---: | ---: | --- | ---: | --- |
-| **Lv 1** | 12 | 3 | 115 | `2_800 × 1` (0°) + `1_600 × 2` (±7°, 20 Ang) | **300** | +25.0% over Wasp (`240`) |
-| **Lv 2** | 12 | 5 | 128 | `2_800 × 1` + `2_000 × 2` (24 Ang) + `1_400 × 2` (48 Ang) | **480** | +25.0% over Wasp (`384`) |
-| **Lv 3** | 10 | 6 | 141 | `2_600 × 2` (±6 px) + `1_850 × 2` (28 Ang) + `1_450 × 2` (56 Ang) | **708** | +25.1% over Shrike (`566`) |
-| **Lv 4** | 10 | 7 | 154 | `3_300 × 1` + `2_450 × 2` (26 Ang) + `2_100 × 2` (52 Ang) + `1_900 × 2` (78 Ang) | **972** | +26.0% over Shrike (`772`) |
-| **Lv 5** | 10 | 8 | 167 | `3_600 × 2` (±6 px) + `2_850 × 2` (26 Ang) + `2_500 × 2` (54 Ang) + `2_150 × 2` (84 Ang) | **1,332** | +22.8% over Shrike (`1,085`) |
-| **Lv 6** | 8 | 9 | 180 | `3_600 × 1` + `2_850 × 2` (26 Ang) + `2_600 × 2` (50 Ang) + `2_300 × 2` (74 Ang) + `2_150 × 2` (96 Ang) | **1,755** | +23.4% over Shrike (`1,423`) |
+| **Lv 1** | 12 | 3 | 115 | `2_480 × 1` (0°) + `1_400 × 2` (±7°, 20 Ang) | **264** | +10.0% over Wasp (`240`) |
+| **Lv 2** | 12 | 5 | 128 | `2_460 × 1` + `1_760 × 2` (24 Ang) + `1_260 × 2` (48 Ang) | **425** | +10.7% over Wasp (`384`) |
+| **Lv 3** | 10 | 6 | 141 | `2_300 × 2` (±6 px) + `1_640 × 2` (28 Ang) + `1_260 × 2` (56 Ang) | **624** | +10.3% over Shrike (`566`) |
+| **Lv 4** | 10 | 7 | 154 | `2_900 × 1` + `2_160 × 2` (26 Ang) + `1_860 × 2` (52 Ang) + `1_680 × 2` (78 Ang) | **858** | +11.2% over Shrike (`772`) |
+| **Lv 5** | 10 | 8 | 167 | `3_180 × 2` (±6 px) + `2_520 × 2` (26 Ang) + `2_200 × 2` (54 Ang) + `1_900 × 2` (84 Ang) | **1,176** | +8.4% over Shrike (`1,085`) |
+| **Lv 6** | 8 | 9 | 180 | `3_160 × 1` + `2_520 × 2` (26 Ang) + `2_300 × 2` (50 Ang) + `2_020 × 2` (74 Ang) + `1_880 × 2` (96 Ang) | **1,545** | +8.6% over Shrike (`1,423`) |
 
-- **Analytic TTK Calibration (`WEAPON_UPTIME_FACTOR.wpn_flame = 0.25`):** Reflects genuine close-range boss uptime under a `≤ 180 px` hard wall (`75.0 → 438.75` effective analytic DPS, right alongside Cyan Shrike's `71.3 → 441.0`, keeping all 1,248 analytic TTK cells strictly inside `(12, 70) s` / `(12, 110) s` finales without inflating boss HP!).
+- **Analytic TTK Calibration (`WEAPON_UPTIME_FACTOR.wpn_flame = 0.25`):** Reflects genuine close-range boss uptime under a `≤ 180 px` hard wall, keeping all 1,248 analytic TTK cells inside `(12, 70) s` / `(12, 110) s` finales and keeping both Peak Lv 6 Otakebi and mastered S1 Colossus cleanly `≥ 15 s` (`900t`).
 
 ---
 
@@ -111,3 +111,18 @@ Zero crimson/orange fire overlap with `MK-I Fire Shark`; zero forbidden magenta 
 | **Wave 1** | Content tables (`weapons.ts`, `weaponPlanes.ts`, `overhauls/flame.ts`, `doctrineKits.ts`, `strings.en.ts`), sim (`flame.ts`, `combat.ts`, `constants.ts`), bots (`campaignBots.ts`, `humanBots.ts`), and `tests/sim/overhauls/flame.test.ts` + `budgets.test.ts` + `v07TtkEnvelope.test.ts` + `v07Catalog.test.ts` | Neon High (isolated worktree) | `check:boundaries`, `typecheck`, `overhauls/flame`, `v07Balance`, `budgets`, `v07TtkEnvelope` |
 | **Wave 2** | Palette (`palette.ts`), 1× flak sprites (`v8Fx.ts`, `v8OverhaulFx.ts`), overlays (`render/overhauls/flame.ts`, `vfx.ts`, `atmosphereLightFilter.ts`), SFX (`sfx.ts`), UI previews/copy (`patternModel.ts`, `ShotPatternPreview.tsx`, `format.ts`, CSS hue), and Overhaul icon rebuild | Neon High (isolated worktree) | `v8TorchFx`, `bulletContrast`, `readability`, `paletteBakery`, `overhaulPreview`, `tests/audio/`, `tests/ui/` |
 | **Review + Wave 3** | Dual-reviewer audit (`gpt-6.3-astra` high + `claude-opus-5-6` high), live `pnpm balance:sweep` (T0 & T2 vs all 5 planes), `pnpm freeze:sim -- --write`, `docs/decisions.md` (`D-098`) + `CORE_DESIGN.md`, `PLAYWRIGHT_PORT=<free> pnpm verify:v1`, and `pnpm gfx:capture` visual verification (Flight Deck + in-flight close-range Iron Bastion combat) | Dual Council + Integration | Full `verify:v1` exit 0 + rendered visual sign-off |
+
+---
+
+## 6. Live Balance Sweep Telemetry (`average` bot, 12 seeds × T0 & T2)
+
+| Plane | Core T0 (clears / boss s) | Classic T0 (clears / boss s) | Core T2 (clears / boss s) | Classic T2 (clears / boss s) |
+| --- | --- | --- | --- | --- |
+| **HG-9 Iron Bastion** | `12/12` · `27.8 s` | `12/12` · `26.6 s` | `10/12` · `33.7 s` | `12/12` · `32.3 s` |
+| **KX-6 Cobalt Glaive** | `11/12` · `38.3 s` | `12/12` · `31.8 s` | `8/12` · `44.0 s` | `12/12` · `35.6 s` |
+| **FS-2 Cyan Shrike** | `12/12` · `42.2 s` | `12/12` · `33.9 s` | `7/12` · `46.7 s` | `11/12` · `37.5 s` |
+| **PL-7 Prism Lancer** | `9/12` · `39.7 s` | `12/12` · `33.0 s` | `7/12` · `44.9 s` | `10/12` · `37.1 s` |
+| **MK-I Fire Shark** | `10/12` · `39.7 s` | `12/12` · `31.3 s` | `3/12` · `48.7 s` | `10/12` · `37.3 s` |
+| **VX-5 Volt Wasp** | `8/12` · `35.1 s` | `12/12` · `26.2 s` | `3/12` · `40.4 s` | `9/12` · `29.3 s` |
+
+- `CONTENT_HASH = 3_542_277_873` (`SIM_SCHEMA_VERSION = 10` preserved, all 20 Core & Classic golden windows `contentHash only`).

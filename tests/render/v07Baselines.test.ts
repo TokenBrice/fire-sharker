@@ -277,7 +277,8 @@ const COVERAGE_ROWS: readonly (readonly [
   // Phase 2 visual polish: `torchGoutFrame` 3-frame animation fix (`(uid * 3) % 3` always-zero bug) updates Bulwark (14,605/15,802 -> 14,717/15,909)
   // and Bulwark+Fire Shark (23,428/26,319 -> 23,481/26,360); Volt Wasp launch clearance (`WASP_MUZZLE_DY` / `waspLaunchLift`) updates Wasp (7,766/8,993 -> 7,852/8,878).
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_717, 15_909],
+  // D-098 HG-9 Iron Bastion revamp: compact 1x metallic sabot shells & flak bursts inside 180 px cap (visually verified via gfx:capture; 0 visibility loss).
+  ['Iron Bastion+Iron Bastion (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 3_783, 4_711],
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
   // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
@@ -285,7 +286,7 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_554, 3_930],
   // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_481, 26_360],
+  ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_212, 21_039],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();

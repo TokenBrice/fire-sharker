@@ -608,7 +608,14 @@ describe('patternModel (6-weapon, 6-level shot pattern preview)', () => {
         expect(OVERHAUL_CARD_VISUALS[id], `${id} primitive visual`).toBeDefined();
       }
     }
-    expect(Object.keys(OVERHAUL_CARD_VISUALS).sort()).toEqual(['wu_chakram_aegis_2', 'wu_chakram_aegis_3', 'wu_seeker_escort_3']);
+    expect(Object.keys(OVERHAUL_CARD_VISUALS).sort()).toEqual([
+      'wu_chakram_aegis_2',
+      'wu_chakram_aegis_3',
+      'wu_flame_backdraft_3',
+      'wu_flame_napalm_2',
+      'wu_flame_napalm_3',
+      'wu_seeker_escort_3',
+    ]);
 
     // Wasp Overhaul preview checks: VECTOR focus array + pincer reticle, WHIP snap burst + overdrive arcs, ESCORT static screen + 4 orbiters.
     const waspVec = new PatternSim({ weaponId: 'wpn_seeker', level: 4, upgradeMask: 0b000_000_111 }).advance(40);
