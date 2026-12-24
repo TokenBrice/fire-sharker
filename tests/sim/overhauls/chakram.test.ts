@@ -1,0 +1,942 @@
+/**
+ * Roster v2 Seat W2B — KX-6 Cobalt Glaive (`wpn_chakram`) comprehensive simulation & Overhaul suite:
+ *   1. Value-level twin parity with `@content/weaponPlanes` (`CHAKRAM_CATCH_*`).
+ *   2. Base weapon: two-phase boomerang flight (`0 → 1 → 2`), exact 45% / 55% split, bare Lv 1–6 delivered
+ *      DPS (`210 / 330 / 480 / 660 / 900 / 1_224 HP/s`), D-023 focus invariance, zero enemy-homing, and
+ *      `kinetic_catch` (Capacitor + Score + 12t cooldown + 60t +20% throw-speed surge + D-049 i-frame gate).
+ *   3. All 9 Overhaul cards across `SAWLANCE` (FOCUS), `SLINGSHOT` (FLIGHT) and `AEGIS` (ROLE).
+ *   4. Boss calibration: declared floor / peak & live `stepWorld` realized boss DPS in `[1.00×, 1.60×]` for
+ *      all 12 legal 5-pick end builds in both unfocused and focused states (floor & peak) plus strafing motion.
+ *   5. Two-run co-op determinism check across every family.
+ */
+import { describe, expect, it } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponLevel } from '@content/types';
+import {
+  CHAKRAM_CATCH_CAP_RAW as CONTENT_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_COOLDOWN_TICKS as CONTENT_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_RADIUS_FX as CONTENT_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_SCORE as CONTENT_CATCH_SCORE,
+  CHAKRAM_CATCH_SPEED_BPS as CONTENT_CATCH_SPEED_BPS,
+  CHAKRAM_CATCH_SURGE_TICKS as CONTENT_CATCH_SURGE_TICKS,
+} from '@content/weaponPlanes';
+import {
+  capstoneCount,
+  declaredBossFloorDeltaBps,
+  declaredBossPeakDeltaBps,
+  isLegalUpgradeMask,
+  nextUpgradeInFamily,
+} from '@content/weaponUpgrades';
+import { BPS_ONE } from '@sim/constants';
+import { ANGLE_DOWN, ANGLE_UP, fxFromInt } from '@sim/math/fixed';
+import { getEvents } from '@sim/state/events';
+import {
+  allocEnemy,
+  allocEnemyBullet,
+  allocPlayerShot,
+  slowFieldScaleAt,
+  type EnemyBulletSlot,
+  type EnemySlot,
+} from '@sim/state/pools';
+import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
+import {
+  ANCHOR_STATE,
+  SHOT_BEHAVIOR,
+  fanVolleyExpectation,
+  getOverhaulContext,
+  overhaulBossFloorTargetBps,
+  overhaulBossPeakTargetBps,
+  type V07ShotSlotView,
+  type V07WeaponTables,
+} from '@sim/systems/weapons/index';
+import {
+  CHAKRAM_BEHAVIOR,
+  CHAKRAM_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_SCORE,
+  CHAKRAM_CATCH_SPEED_BPS,
+  CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_GUILLOTINE_CLASS,
+  CHAKRAM_OUTBOUND_DMG_BPS,
+  CHAKRAM_REG,
+  CHAKRAM_RETURN_DMG_BPS,
+} from '@sim/systems/weapons/chakram';
+import { createV07WorldInit } from '../bots/campaignBots';
+import { createTestRegistry } from '../helpers/testRegistry';
+
+const PX = 256;
+
+const QUIET_SECTOR_1: SectorDef = {
+  id: 'sec_1_emerald_foothills',
+  index: 0,
+  actIndex: 1,
+  trackId: 'bgm_sector1',
+  bossTrackId: 'bgm_boss1',
+  techTier: 1,
+  bossId: 'boss_s1_colossus',
+  clearNoHitBonusScore: 100,
+  clearXpReward: 50,
+  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
+};
+const QUIET: ContentRegistry = createTestRegistry({
+  sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
+});
+const TABLES = QUIET as unknown as V07WeaponTables;
+
+/** Ranks I..`rank` of family `f` (`0` sawlance, `1` slingshot, `2` aegis). */
+const fam = (f: number, rank: number): number => ((1 << rank) - 1) << (f * 3);
+
+const FIRE = INPUT_BIT.FIRE;
+const FOCUS = INPUT_BIT.FIRE | INPUT_BIT.FOCUS;
+
+function makeWorld(
+  mask: number,
+  opts: {
+    coop?: boolean;
+    partnerMask?: number;
+    level?: WeaponLevel;
+    xPx?: number;
+    yPx?: number;
+    partnerXPx?: number;
+    partnerYPx?: number;
+    iFrames?: number;
+    shieldCharges?: number;
+  } = {},
+): WorldState {
+  const coop = opts.coop === true;
+  const init = createV07WorldInit({
+    seed: 19,
+    sectorId: 'sec_1_emerald_foothills',
+    mode: coop ? 'coop' : 'solo',
+    weapons: coop ? ['wpn_chakram', 'wpn_chakram'] : ['wpn_chakram', null],
+    startWeaponLevel: opts.level ?? 6,
+    registry: QUIET,
+  });
+  const world = createWorldState({ ...init, registry: QUIET });
+  world.timeline.takeoffTicksRemaining = 0;
+  const p = world.players[0];
+  p.upgradeMask = mask;
+  p.x = p.prevX = fxFromInt(opts.xPx ?? 135);
+  p.y = p.prevY = fxFromInt(opts.yPx ?? 330);
+  p.iFrames = opts.iFrames ?? 100_000;
+  if (opts.shieldCharges !== undefined) p.shieldCharges = opts.shieldCharges;
+  if (coop) {
+    const q = world.players[1];
+    q.upgradeMask = opts.partnerMask ?? 0;
+    q.x = q.prevX = fxFromInt(opts.partnerXPx ?? 200);
+    q.y = q.prevY = fxFromInt(opts.partnerYPx ?? 330);
+    q.iFrames = opts.iFrames ?? 100_000;
+    if (opts.shieldCharges !== undefined) q.shieldCharges = opts.shieldCharges;
+  }
+  return world;
+}
+
+function spawnEnemy(
+  world: WorldState,
+  xPx: number,
+  yPx: number,
+  opts: { layer?: 'air' | 'ground'; radiusPx?: number; bossPart?: boolean; armorBps?: number; hpSub?: number } = {},
+): EnemySlot {
+  const e = world.pools.enemies[allocEnemy(world)]! as EnemySlot;
+  e.enemyId = 'enemy_scout_fighter';
+  e.layer = opts.layer ?? 'air';
+  e.path = 'straight';
+  e.x = e.spawnX = fxFromInt(xPx);
+  e.y = e.spawnY = fxFromInt(yPx);
+  e.vx = 0;
+  e.vy = 0;
+  e.hpSub = e.maxHpSub = opts.hpSub ?? 2_000_000_000;
+  e.radiusFx = fxFromInt(opts.radiusPx ?? 10);
+  e.attackTimers.length = 0;
+  e.shutterOpen = true;
+  e.armorBps = opts.armorBps ?? 0;
+  if (opts.bossPart === true) e.bossPartId = 'boss_s1_colossus_turret_fl';
+  return e;
+}
+
+function spawnBullet(
+  world: WorldState,
+  xPx: number,
+  yPx: number,
+  opts: { kind?: 'missile' | 'none'; sourceEnemyUid?: number; vy?: number } = {},
+): EnemyBulletSlot {
+  const b = world.pools.enemyBullets[allocEnemyBullet(world)]!;
+  b.x = fxFromInt(xPx);
+  b.y = fxFromInt(yPx);
+  b.vx = 0;
+  b.vy = opts.vy ?? 0;
+  b.radiusFx = 768;
+  b.maxAgeTicks = 100_000;
+  b.ordnanceKind = opts.kind ?? 'missile';
+  b.sourceEnemyUid = opts.sourceEnemyUid ?? -1;
+  b.hpSub = b.maxHpSub = 1_000_000;
+  return b;
+}
+
+function ownShots(world: WorldState, pilot: 0 | 1 = 0): V07ShotSlotView[] {
+  return (world.pools.playerShots as unknown as V07ShotSlotView[]).filter((s) => s.active && s.pilot === pilot);
+}
+
+function ownDiscs(world: WorldState, pilot: 0 | 1 = 0): V07ShotSlotView[] {
+  return ownShots(world, pilot).filter(
+    (s) => s.shotBehavior === SHOT_BEHAVIOR.STANDARD && s.genDepth === 0 && !s.isShrapnel && !s.isInterceptor,
+  );
+}
+
+function ownAnchors(world: WorldState, pilot: 0 | 1 = 0): V07ShotSlotView[] {
+  return ownShots(world, pilot).filter(
+    (s) => s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED,
+  );
+}
+
+function ownOrbiters(world: WorldState, pilot: 0 | 1 = 0): V07ShotSlotView[] {
+  return ownShots(world, pilot).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
+}
+
+function offsetAng(s: V07ShotSlotView): number {
+  let d = (s.angleAng - ANGLE_UP) & 1023;
+  if (d >= 512) d -= 1024;
+  return d;
+}
+
+function makeReturningDisc(
+  world: WorldState,
+  xPx: number,
+  yPx: number,
+  opts: { pilot?: 0 | 1; mask?: number; damageSub?: number; radiusFx?: number; ricochetRemaining?: number } = {},
+): V07ShotSlotView {
+  const pilot = opts.pilot ?? 0;
+  const p = world.players[pilot];
+  const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
+  shot.active = true;
+  shot.pilot = pilot;
+  shot.weaponId = 'wpn_chakram';
+  shot.weaponLevel = p.weaponLevel;
+  shot.upgradeMask = opts.mask ?? p.upgradeMask;
+  shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
+  shot.genDepth = 0;
+  shot.x = shot.prevX = shot.originX = fxFromInt(xPx);
+  shot.y = shot.prevY = shot.originY = fxFromInt(yPx);
+  shot.angleAng = ANGLE_DOWN;
+  shot.vx = 0;
+  shot.vy = 2_816;
+  shot.radiusFx = opts.radiusFx ?? 1_792;
+  shot.damageSub = opts.damageSub ?? 4_200;
+  shot.pierceRemaining = 99;
+  shot.maxAgeTicks = 200;
+  shot.returnPhase = 2;
+  shot.apexTicks = 0;
+  shot.ricochetRemaining = opts.ricochetRemaining ?? 0;
+  return shot;
+}
+
+function legalEndBuilds(): number[] {
+  const out = new Set<number>();
+  const recurse = (mask: number, left: number): void => {
+    if (left === 0) {
+      out.add(mask);
+      return;
+    }
+    for (let f = 0; f < 3; f++) {
+      const card = nextUpgradeInFamily('wpn_chakram', f, mask);
+      if (card === null || (card.isCapstone && capstoneCount(mask) >= 1)) continue;
+      recurse(mask | (1 << card.bit), left - 1);
+    }
+  };
+  recurse(0, 5);
+  return [...out];
+}
+
+/** Realized boss-part damage over 300 measured ticks (after 120 warmup ticks so hover & catches reach steady state). */
+function bossDamage(
+  mask: number,
+  distPx: number,
+  focused: boolean,
+  opts: { dxPx?: number; level?: WeaponLevel; extraInput?: number; warmupTicks?: number; measureTicks?: number } = {},
+): number {
+  const dxPx = opts.dxPx ?? 0;
+  const warmup = opts.warmupTicks ?? 120;
+  const measure = opts.measureTicks ?? 300;
+  const world = makeWorld(mask, { level: opts.level ?? 6, yPx: 346 });
+  const p = world.players[0];
+  const px = p.x;
+  const py = p.y;
+  const part = spawnEnemy(world, 135 + dxPx, 346 - distPx, { radiusPx: 20, bossPart: true });
+  const ex = part.x;
+  const ey = part.y;
+  let measured = 0;
+  const input = (focused ? FOCUS : FIRE) | (opts.extraInput ?? 0);
+  for (let t = 0; t < warmup + measure; t++) {
+    const before = part.hpSub;
+    stepWorld(world, input, 0, QUIET);
+    if (t >= warmup) measured += before - part.hpSub;
+    part.x = ex;
+    part.y = ey;
+    part.vx = 0;
+    part.vy = 0;
+    part.active = true;
+    part.hpSub = 2_000_000_000;
+    p.x = px;
+    p.y = py;
+  }
+  return measured;
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. Content & Value-Twin Parity                                      */
+/* ------------------------------------------------------------------ */
+
+describe('value-level twin parity with @content/weaponPlanes', () => {
+  it('matches every CHAKRAM_CATCH_* tuning constant exactly', () => {
+    expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONTENT_CATCH_RADIUS_FX);
+    expect(CHAKRAM_CATCH_CAP_RAW).toBe(CONTENT_CATCH_CAP_RAW);
+    expect(CHAKRAM_CATCH_SCORE).toBe(CONTENT_CATCH_SCORE);
+    expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONTENT_CATCH_COOLDOWN_TICKS);
+    expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONTENT_CATCH_SURGE_TICKS);
+    expect(CHAKRAM_CATCH_SPEED_BPS).toBe(CONTENT_CATCH_SPEED_BPS);
+    expect(CHAKRAM_OUTBOUND_DMG_BPS + CHAKRAM_RETURN_DMG_BPS).toBe(BPS_ONE);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 2. Base Weapon: Two-Phase Boomerang, 45/55 Split & Kinetic Catch    */
+/* ------------------------------------------------------------------ */
+
+describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kinetic_catch', () => {
+  it('D-023: base focused and unfocused volleys are identical and mask=0 bossVolleyExpectation ignores focused', () => {
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
+      const wFree = makeWorld(0, { level });
+      const wFocus = makeWorld(0, { level });
+      stepWorld(wFree, FIRE, 0, QUIET);
+      stepWorld(wFocus, FOCUS, 0, QUIET);
+      const free = ownDiscs(wFree);
+      const foc = ownDiscs(wFocus);
+      expect(foc.length).toBe(free.length);
+      for (let i = 0; i < free.length; i++) {
+        expect(foc[i]!.angleAng).toBe(free[i]!.angleAng);
+        expect(foc[i]!.vx).toBe(free[i]!.vx);
+        expect(foc[i]!.vy).toBe(free[i]!.vy);
+        expect(foc[i]!.damageSub).toBe(free[i]!.damageSub);
+      }
+      const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, level);
+      const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(346 - 80), tr: fxFromInt(20) };
+      const bare = fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
+      expect(CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, false)).toBe(bare);
+      expect(CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, true)).toBe(bare);
+    }
+  });
+
+  it('45% outbound + 55% return = exact 210 / 330 / 480 / 660 / 900 / 1,224 HP/s bare delivered DPS across Lv 1–6', () => {
+    const expectedHpPerSec: Record<WeaponLevel, number> = {
+      1: 210,
+      2: 330,
+      3: 480,
+      4: 660,
+      5: 900,
+      6: 1_224,
+    };
+
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
+      const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, level);
+      // Verify exact integer 45% + 55% = 100% per emitter via hitDamageSub.
+      const wUnit = makeWorld(0, { level });
+      const ctx = getOverhaulContext(wUnit, TABLES);
+      const p = wUnit.players[0];
+      const dummy = spawnEnemy(wUnit, 135, 250);
+      let volleyDeliveredSub = 0;
+      for (const em of tierDef.emitters) {
+        const disc = makeReturningDisc(wUnit, 135, 250, { damageSub: em.damageSub });
+        disc.returnPhase = 0;
+        const outDmg = CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, disc, dummy, em.damageSub);
+        disc.returnPhase = 2;
+        const retDmg = CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, disc, dummy, em.damageSub);
+        expect(outDmg + retDmg, `Lv${level} emitter exact sum`).toBe(em.damageSub);
+        volleyDeliveredSub += (outDmg + retDmg) * em.count;
+      }
+      const dpsHp = (volleyDeliveredSub * 60) / (tierDef.cooldownTicks * 100);
+      expect(dpsHp, `Lv${level} analytical DPS`).toBe(expectedHpPerSec[level]);
+
+      // Live stepWorld steady-state delivered DPS against a close stationary boss part (all lanes hit, out + back).
+      // 300 ticks = 5 seconds -> exact HP/s * 500 SubHp!
+      const dealt5s = bossDamage(0, 45, false, { level, warmupTicks: 120, measureTicks: 300 });
+      expect(dealt5s / 500, `Lv${level} live delivered HP/s`).toBe(expectedHpPerSec[level]);
+    }
+  });
+
+  it('flies outbound (0) → apex hover (1) → return (2) → caught by pilot, with ZERO enemy-homing', () => {
+    const world = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
+    // Place an enemy 60 px to the right; disc must NEVER steer toward it on outbound OR return!
+    const flankEnemy = spawnEnemy(world, 195, 220, { radiusPx: 10 });
+    stepWorld(world, FIRE, 0, QUIET);
+    const disc = ownDiscs(world)[0]!;
+    expect(disc.returnPhase).toBe(0);
+    expect(disc.vx).toBe(0);
+    expect(disc.vy).toBe(-2_816);
+
+    let sawApex = false;
+    let sawReturn = false;
+    let caught = false;
+    for (let t = 0; t < 100; t++) {
+      // Hold enemy pinned on the right flank.
+      flankEnemy.x = fxFromInt(195);
+      flankEnemy.y = fxFromInt(220);
+      stepWorld(world, 0, 0, QUIET);
+      if (disc.active) {
+        // Disc stays strictly along x = 135 (pilot axis), never pulled toward flankEnemy at x = 195!
+        expect(Math.abs(disc.x - fxFromInt(135))).toBeLessThanOrEqual(PX);
+        if (disc.returnPhase === 1) sawApex = true;
+        if (disc.returnPhase === 2) sawReturn = true;
+      } else {
+        caught = true;
+        break;
+      }
+    }
+    expect(sawApex).toBe(true);
+    expect(sawReturn).toBe(true);
+    expect(caught).toBe(true);
+    expect(flankEnemy.hpSub).toBe(flankEnemy.maxHpSub);
+    expect(world.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
+  });
+
+  it('kinetic_catch: pays Capacitor + Score, respects 12t cooldown & i-frame gate, and surges outbound throw speed +20%', () => {
+    const world = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
+    const p = world.players[0];
+    p.capacitorGauge = 0;
+    const scoreBefore = world.economy.score;
+
+    // 1st catch: pays Capacitor (+6_000, plus 1 tick of trickle = 150) and Score (+250), sets 60t surge.
+    makeReturningDisc(world, 135, 320);
+    stepWorld(world, 0, 0, QUIET);
+    expect(ownDiscs(world)).toHaveLength(0);
+    expect(world.economy.score - scoreBefore).toBe(CHAKRAM_CATCH_SCORE);
+    expect(p.capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
+    expect(getEvents(world.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')).toBe(true);
+
+    // Next throw while surged launches at 120% speed (scaleBps(2_816, 12_000) = 3_379).
+    stepWorld(world, FIRE, 0, QUIET);
+    const surgedDisc = ownDiscs(world)[0]!;
+    expect(surgedDisc.vy).toBe(-3_379);
+
+    // 2nd catch inside 12t cooldown: refreshes surge timer, does NOT double-pay Score or Capacitor!
+    const scoreMid = world.economy.score;
+    const capMid = p.capacitorGauge;
+    makeReturningDisc(world, 135, 325);
+    stepWorld(world, 0, 0, QUIET);
+    expect(world.economy.score).toBe(scoreMid);
+    expect(p.capacitorGauge - capMid).toBeLessThan(CHAKRAM_CATCH_CAP_RAW);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
+
+    // Advance past 12t cooldown, then catch again -> pays Score + Capacitor again!
+    for (let t = 0; t < CHAKRAM_CATCH_COOLDOWN_TICKS; t++) stepWorld(world, 0, 0, QUIET);
+    const scoreBefore3 = world.economy.score;
+    const capBefore3 = p.capacitorGauge;
+    makeReturningDisc(world, 135, 325);
+    stepWorld(world, 0, 0, QUIET);
+    expect(world.economy.score - scoreBefore3).toBe(CHAKRAM_CATCH_SCORE);
+    expect(p.capacitorGauge - capBefore3).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+
+    // D-049: iFrames > 0 blocks Capacitor credit while still catching the disc.
+    const wIFrame = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 30, shieldCharges: 0 });
+    wIFrame.players[0].capacitorGauge = 0;
+    makeReturningDisc(wIFrame, 135, 325);
+    stepWorld(wIFrame, 0, 0, QUIET);
+    expect(wIFrame.players[0].capacitorGauge).toBe(0);
+  });
+
+  it('returning disc flies straight without curving when pilot is not Alive', () => {
+    const world = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const disc = makeReturningDisc(world, 180, 200);
+    disc.angleAng = 0; // flying straight right
+    disc.vx = 2_816;
+    disc.vy = 0;
+    world.players[0].status = 'DownedBeacon';
+    stepWorld(world, 0, 0, QUIET);
+    expect(disc.active).toBe(true);
+    expect(disc.angleAng).toBe(0);
+    expect(disc.vx).toBe(2_816);
+    expect(disc.vy).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 3. SAWLANCE (0 FOCUS)                                               */
+/* ------------------------------------------------------------------ */
+
+describe('SAWLANCE (0 FOCUS) — Return Lance / Apex Saw / Glaive Guillotine', () => {
+  it('Return Lance (R1): focus halves fan cone and boosts return speed +15%; unfocused keeps wide fan', () => {
+    const wFoc = makeWorld(fam(0, 1), { level: 6 });
+    const wFree = makeWorld(fam(0, 1), { level: 6 });
+    stepWorld(wFoc, FOCUS, 0, QUIET);
+    stepWorld(wFree, FIRE, 0, QUIET);
+    const focSpan = Math.max(...ownDiscs(wFoc).map(offsetAng)) - Math.min(...ownDiscs(wFoc).map(offsetAng));
+    const freeSpan = Math.max(...ownDiscs(wFree).map(offsetAng)) - Math.min(...ownDiscs(wFree).map(offsetAng));
+    expect(freeSpan).toBe(136);
+    expect(focSpan).toBe(68);
+
+    // Return speed comparison: focused Return Lance returns at scaleBps(2_816, 11_500) = 3_238 Fx/t vs 2_816.
+    const wRet = makeWorld(fam(0, 1), { level: 1, xPx: 135, yPx: 330 });
+    const dFoc = makeReturningDisc(wRet, 135, 180, { mask: fam(0, 1) });
+    dFoc.firedFocused = true;
+    const dFree = makeReturningDisc(wRet, 135, 150, { mask: fam(0, 1) });
+    dFree.firedFocused = false;
+    stepWorld(wRet, 0, 0, QUIET);
+    expect(dFoc.vy).toBe(3_238);
+    expect(dFree.vy).toBe(2_816);
+  });
+
+  it('Apex Saw (R2): focused discs hover 21t at apex, saw non-bosses & shred 40% armor, never saw boss parts', () => {
+    const world = makeWorld(fam(0, 2), { level: 1, xPx: 135, yPx: 330 });
+    // Place an armored non-boss enemy right at the Lv 1 apex (~110 px) so the disc hovers on top of it.
+    const foe = spawnEnemy(world, 135, 110, { radiusPx: 12, armorBps: 5_000, hpSub: 5_000_000 });
+    stepWorld(world, FOCUS, 0, QUIET);
+    const disc = ownDiscs(world)[0]!;
+
+    let hoverTicksObserved = 0;
+    let sawTicksObserved = 0;
+    for (let t = 0; t < 60; t++) {
+      foe.x = fxFromInt(135);
+      foe.y = fxFromInt(110);
+      stepWorld(world, 0, 0, QUIET);
+      if (disc.returnPhase === 1) hoverTicksObserved += 1;
+      if (getEvents(world.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'apex_saw')) {
+        sawTicksObserved += 1;
+      }
+      if (disc.returnPhase === 2) break;
+    }
+    expect(hoverTicksObserved).toBeGreaterThanOrEqual(20);
+    expect(sawTicksObserved).toBeGreaterThanOrEqual(3);
+    // Armor was shredded from 5_000 down by repeated 40% shreds!
+    expect(foe.armorBps).toBeLessThan(2_000);
+
+    // Boss part: outbound turnaround sets 21t hover, but apex saw ticks NEVER deal secondary saw damage to boss parts.
+    const wBoss = makeWorld(fam(0, 2), { level: 1, xPx: 135, yPx: 330 });
+    const part = spawnEnemy(wBoss, 135, 250, { radiusPx: 16, bossPart: true, hpSub: 5_000_000 });
+    stepWorld(wBoss, FOCUS, 0, QUIET);
+    const bDisc = ownDiscs(wBoss)[0]!;
+    // Advance until outbound hit triggers Phase 1.
+    for (let t = 0; t < 20 && bDisc.returnPhase === 0; t++) {
+      part.x = fxFromInt(135);
+      part.y = fxFromInt(250);
+      stepWorld(wBoss, 0, 0, QUIET);
+    }
+    expect(bDisc.returnPhase).toBe(1);
+    expect(bDisc.apexTicks).toBe(21);
+    const hpAfterOutbound = part.hpSub;
+    // During hover (before returnPhase === 2), boss HP stays untouched (no saw ticks on boss parts).
+    for (let t = 0; t < 18; t++) {
+      part.x = fxFromInt(135);
+      part.y = fxFromInt(250);
+      stepWorld(wBoss, 0, 0, QUIET);
+    }
+    expect(bDisc.returnPhase).toBe(1);
+    expect(part.hpSub).toBe(hpAfterOutbound);
+  });
+
+  it('Glaive Guillotine (R3): every 3rd focused throw hurls a 12 px Grand Glaive (310 px reach, 85% return bite) at peak SAWLANCE condition', () => {
+    const world = makeWorld(fam(0, 3), { level: 6, xPx: 135, yPx: 330 });
+    const p = world.players[0];
+    const seenClasses: number[][] = [];
+    for (let t = 0; t < 35; t++) {
+      const beforeCount = p.volleyCounter;
+      stepWorld(world, FOCUS, 0, QUIET);
+      if (p.volleyCounter > beforeCount) {
+        const fresh = ownDiscs(world).filter((s) => s.spawnedTick === world.tick - 1);
+        seenClasses.push(fresh.map((s) => s.shotClass));
+      }
+    }
+    // Throws 1 & 2 have normal core classes (1, 1, 2, 2, 3, 3); throw 3 has Grand Glaive (4) + flanks (2, 2, 3, 3)!
+    expect(seenClasses.length).toBeGreaterThanOrEqual(3);
+    expect(seenClasses[0]).not.toContain(CHAKRAM_GUILLOTINE_CLASS);
+    expect(seenClasses[1]).not.toContain(CHAKRAM_GUILLOTINE_CLASS);
+    expect(seenClasses[2]).toContain(CHAKRAM_GUILLOTINE_CLASS);
+
+    const glaive = ownDiscs(world).find((s) => s.shotClass === CHAKRAM_GUILLOTINE_CLASS)!;
+    expect(glaive.radiusFx).toBe(3_072);
+    expect(glaive.rangeFx).toBe(79_360);
+    expect(glaive.pierceRemaining).toBe(100);
+    // Heavy return bite: 45% outbound vs 85% return!
+    const ctx = getOverhaulContext(world, TABLES);
+    const foe = spawnEnemy(world, 135, 200);
+    glaive.returnPhase = 0;
+    expect(CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, glaive, foe, 9_000)).toBe(4_050);
+    glaive.returnPhase = 2;
+    expect(CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, glaive, foe, 9_000)).toBe(7_650);
+    // Full SAWLANCE boss condition!
+    const part = spawnEnemy(world, 135, 200, { bossPart: true });
+    expect(CHAKRAM_BEHAVIOR.bossConditionBps!(ctx, p, glaive, part)).toBe(BPS_ONE);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 4. SLINGSHOT (1 FLIGHT)                                             */
+/* ------------------------------------------------------------------ */
+
+describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot', () => {
+  it('Curve Pull (R1): unfocused strafe bends flank throws (cores stay on-axis), focus ignores lean, and return turn rate gains +20 Ang/t', () => {
+    const world = makeWorld(fam(1, 1), { level: 6, xPx: 135, yPx: 330 });
+    // Build full rightward steerBps without firing.
+    for (let t = 0; t < 15; t++) {
+      world.players[0].x = fxFromInt(135);
+      stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+    }
+    expect(world.players[0].steerBps).toBe(BPS_ONE);
+    stepWorld(world, FIRE | INPUT_BIT.RIGHT, 0, QUIET);
+    const discs = ownDiscs(world);
+    const cores = discs.filter((d) => d.shotClass === 1);
+    const outerRight = Math.max(...discs.map(offsetAng));
+    // Core blades stay dead straight (0 offset), while strafe-side outer blade bends +128 Ang past base +68 = +196!
+    for (const c of cores) expect(offsetAng(c)).toBe(0);
+    expect(outerRight).toBe(68 + 128);
+
+    // Return steering comparison: Curve Pull turns 56 Ang/t vs base 36 Ang/t.
+    const wBase = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const wCurve = makeWorld(fam(1, 1), { level: 1, xPx: 135, yPx: 330 });
+    const bDisc = makeReturningDisc(wBase, 135, 180, { mask: 0 });
+    const cDisc = makeReturningDisc(wCurve, 135, 180, { mask: fam(1, 1) });
+    bDisc.angleAng = ANGLE_UP; // 768 -> needs to turn toward 256 (DOWN)
+    cDisc.angleAng = ANGLE_UP;
+    stepWorld(wBase, 0, 0, QUIET);
+    stepWorld(wCurve, 0, 0, QUIET);
+    expect(bDisc.angleAng).toBe(ANGLE_UP - 36);
+    expect(cDisc.angleAng).toBe(ANGLE_UP - 56);
+  });
+
+  it('Catch Chain (R2): stacks up to 3 for 90t, boosts speed to 12,500 bps & cadence to +1,200 bps, resets on expiry', () => {
+    const world = makeWorld(fam(1, 2), { level: 6, xPx: 135, yPx: 330 });
+    const p = world.players[0];
+    // Catch 3 returning discs -> stacks 3, 90t window.
+    for (let i = 0; i < 3; i++) {
+      makeReturningDisc(world, 135, 325);
+      stepWorld(world, 0, 0, QUIET);
+    }
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_CHAIN_STACKS]).toBe(3);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_CHAIN_TICKS]).toBe(90);
+
+    // Throw speed reaches 12_500 bps (scaleBps(2_816, 12_500) = 3_520) and cooldown drops below 10t!
+    stepWorld(world, FIRE, 0, QUIET);
+    const core = ownDiscs(world).find((d) => d.shotClass === 1)!;
+    expect(core.vy).toBe(-3_520);
+    expect(p.fireCooldownTicks).toBe(9);
+
+    // Boss expectation models active Catch Chain cadence (+12% when variant carries 3 stacks).
+    const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, 6);
+    const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(346 - 60), tr: fxFromInt(20) };
+    const e0 = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, fam(1, 2), geo, false, 1, 0);
+    const e3 = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, fam(1, 2), geo, false, 1, CHAKRAM_BEHAVIOR.bossVolleyVariant!(core));
+    expect(e3).toBe(Math.trunc((e0 * 11_200) / BPS_ONE));
+
+    // Retire in-flight discs so they don't re-catch, then expire the 90t window -> stacks zero out cleanly.
+    for (const d of ownDiscs(world)) d.active = false;
+    for (let t = 0; t < 95; t++) stepWorld(world, 0, 0, QUIET);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_CHAIN_TICKS]).toBe(0);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_CHAIN_STACKS]).toBe(0);
+  });
+
+  it('Ricochet Slingshot (R3): banks off side walls for +35% stage damage, +20% return speed, and peak SLINGSHOT boss condition', () => {
+    // Fire near the left wall so the left outer disc bounces immediately!
+    const world = makeWorld(fam(1, 3), { level: 6, xPx: 20, yPx: 330 });
+    stepWorld(world, FIRE, 0, QUIET);
+    const leftOuter = ownDiscs(world).reduce((a, b) => (a.vx < b.vx ? a : b));
+    expect(leftOuter.ricochetRemaining).toBe(2);
+    expect(leftOuter.vx).toBeLessThan(0);
+
+    for (let t = 0; t < 15 && leftOuter.ricochetRemaining === 2; t++) {
+      stepWorld(world, 0, 0, QUIET);
+    }
+    expect(leftOuter.ricochetRemaining).toBe(1);
+    expect(leftOuter.vx).toBeGreaterThan(0);
+
+    // +35% stage damage on non-boss enemies, untouched on boss parts; boss condition peaks at 10_000.
+    const ctx = getOverhaulContext(world, TABLES);
+    const p = world.players[0];
+    const stageFoe = spawnEnemy(world, 100, 200);
+    const bossPart = spawnEnemy(world, 100, 200, { bossPart: true });
+    leftOuter.returnPhase = 0;
+    const baseOut = Math.trunc((2_500 * 4_500) / BPS_ONE); // 1_125
+    expect(CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, leftOuter, stageFoe, 2_500)).toBe(Math.trunc((baseOut * 13_500) / BPS_ONE));
+    expect(CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, leftOuter, bossPart, 2_500)).toBe(baseOut);
+    expect(CHAKRAM_BEHAVIOR.bossConditionBps!(ctx, p, leftOuter, bossPart)).toBe(BPS_ONE);
+
+    // Return speed bonus (+20% = 3_379 Fx/t) on a banked returning disc.
+    const wRet = makeWorld(fam(1, 3), { level: 1, xPx: 135, yPx: 330 });
+    const bankedRet = makeReturningDisc(wRet, 135, 180, { mask: fam(1, 3), ricochetRemaining: 1 });
+    stepWorld(wRet, 0, 0, QUIET);
+    expect(bankedRet.vy).toBe(3_379);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 5. AEGIS (2 ROLE)                                                   */
+/* ------------------------------------------------------------------ */
+
+describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', () => {
+  it('Blade Parry (R1): returning discs reflect destructible ordnance at launchers and never erase standard bullets', () => {
+    const world = makeWorld(fam(2, 1), { level: 1, xPx: 135, yPx: 330 });
+    const launcher = spawnEnemy(world, 135, 80);
+    const missile = spawnBullet(world, 135, 220, { kind: 'missile', sourceEnemyUid: launcher.uid });
+    const stdBullet = spawnBullet(world, 135, 220, { kind: 'none', sourceEnemyUid: launcher.uid });
+    makeReturningDisc(world, 135, 210, { mask: fam(2, 1), damageSub: 4_200 });
+
+    stepWorld(world, 0, 0, QUIET);
+    expect(missile.active).toBe(false);
+    expect(stdBullet.active).toBe(true);
+    // Reflected child shot spawned flying upward toward launcher!
+    const reflected = ownShots(world).find((s) => s.genDepth === 1 && s.isShrapnel);
+    expect(reflected).toBeDefined();
+    expect(reflected!.vy).toBeLessThan(0);
+    expect(reflected!.damageSub).toBe(2_100);
+  });
+
+  it('Slipstream Wake (R2): apex turns plant N2 vortices that cut ordnance, deal non-boss pulse damage, and slow bullets to 50%', () => {
+    const world = makeWorld(fam(2, 2), { level: 1, xPx: 135, yPx: 330 });
+    stepWorld(world, FIRE, 0, QUIET);
+    // Wait until disc hits apex and plants an N2 anchor.
+    for (let t = 0; t < 25 && ownAnchors(world).length === 0; t++) {
+      stepWorld(world, 0, 0, QUIET);
+    }
+    const anchors = ownAnchors(world);
+    expect(anchors.length).toBe(1);
+    const anchor = anchors[0]!;
+    expect(anchor.anchorRadiusFx).toBe(7_168);
+
+    // Slow field active at 5_000 bps (50% speed, D-070 >= 4_000 bps).
+    expect(slowFieldScaleAt(world.slowFields, anchor.x, anchor.y)).toBe(5_000);
+
+    // Retire the hovering disc so only the planted anchor pulse interacts with enemies below.
+    for (const d of ownDiscs(world)) d.active = false;
+
+    // Place a non-boss enemy, a boss part, and a missile inside the vortex and step 20t for a pulse!
+    const foe = spawnEnemy(world, anchor.x >> 8, anchor.y >> 8, { hpSub: 100_000 });
+    const boss = spawnEnemy(world, anchor.x >> 8, anchor.y >> 8, { bossPart: true, hpSub: 100_000 });
+    const rocket = spawnBullet(world, anchor.x >> 8, anchor.y >> 8, { kind: 'missile' });
+    for (let t = 0; t < 22; t++) {
+      foe.x = anchor.x;
+      foe.y = anchor.y;
+      boss.x = anchor.x;
+      boss.y = anchor.y;
+      rocket.x = anchor.x;
+      rocket.y = anchor.y;
+      stepWorld(world, 0, 0, QUIET);
+    }
+    expect(rocket.active).toBe(false);
+    expect(foe.hpSub).toBeLessThan(100_000);
+    expect(boss.hpSub).toBe(100_000);
+
+    // Boss-part outbound turnaround also plants a Slipstream Wake anchor at the impact point.
+    const wBossTurn = makeWorld(fam(2, 2), { level: 1, xPx: 135, yPx: 330 });
+    const bossPart = spawnEnemy(wBossTurn, 135, 240, { radiusPx: 16, bossPart: true });
+    stepWorld(wBossTurn, FIRE, 0, QUIET);
+    for (let t = 0; t < 15 && ownAnchors(wBossTurn).length === 0; t++) {
+      bossPart.x = fxFromInt(135);
+      bossPart.y = fxFromInt(240);
+      stepWorld(wBossTurn, 0, 0, QUIET);
+    }
+    expect(ownAnchors(wBossTurn)).toHaveLength(1);
+
+    // Co-op: respects availablePilotSlowFields (<= half of pool) and stops pushing slow fields when downed.
+    const wCoop = makeWorld(fam(2, 2), { coop: true, level: 1, xPx: 100, yPx: 330, partnerXPx: 180, partnerYPx: 330 });
+    stepWorld(wCoop, FIRE, 0, QUIET);
+    for (let t = 0; t < 25 && ownAnchors(wCoop, 0).length === 0; t++) stepWorld(wCoop, 0, 0, QUIET);
+    expect(ownAnchors(wCoop, 0).length).toBeGreaterThanOrEqual(1);
+    expect(wCoop.slowFields.filter((f) => f.active && f.ownerPilot === 0).length).toBeLessThanOrEqual(wCoop.slowFields.length >> 1);
+    wCoop.players[0].status = 'SittingOut';
+    stepWorld(wCoop, 0, 0, QUIET);
+    expect(ownAnchors(wCoop, 0)).toHaveLength(0);
+    expect(wCoop.slowFields.filter((f) => f.active && f.ownerPilot === 0)).toHaveLength(0);
+  });
+
+  it('Wingmate Relay (R3): co-op relay catch credits both pilots, and guard blades split 2+2 in range / 4 solo', () => {
+    // Solo: 4 guard blades orbiting self (orbitCenterPilot === -1), cutting ordnance and hitting non-bosses.
+    const wSolo = makeWorld(fam(2, 3), { level: 3, xPx: 135, yPx: 330 });
+    stepWorld(wSolo, 0, 0, QUIET);
+    const soloBlades = ownOrbiters(wSolo);
+    expect(soloBlades).toHaveLength(4);
+    for (const b of soloBlades) {
+      expect(b.orbitCenterPilot).toBe(-1);
+      expect(b.orbitRadiusFx).toBe(11_264);
+      expect(b.ordnanceBreaker).toBe(true);
+    }
+
+    // Co-op within 128 px: 2 guard blades orbit partner (pilot 1) + 2 orbit self (-1).
+    const wCoop = makeWorld(fam(2, 3), {
+      coop: true,
+      level: 3,
+      xPx: 110,
+      yPx: 330,
+      partnerXPx: 180,
+      partnerYPx: 330,
+      iFrames: 0,
+      shieldCharges: 0,
+    });
+    wCoop.players[0].capacitorGauge = 0;
+    wCoop.players[1].capacitorGauge = 0;
+    stepWorld(wCoop, 0, 0, QUIET);
+    const coopBlades = ownOrbiters(wCoop, 0);
+    expect(coopBlades).toHaveLength(4);
+    expect(coopBlades.filter((b) => b.orbitCenterPilot === 1)).toHaveLength(2);
+    expect(coopBlades.filter((b) => b.orbitCenterPilot === -1)).toHaveLength(2);
+
+    // Move partner beyond 128 px -> all 4 blades return to self!
+    wCoop.players[1].x = fxFromInt(260);
+    wCoop.players[1].y = fxFromInt(100);
+    stepWorld(wCoop, 0, 0, QUIET);
+    expect(ownOrbiters(wCoop, 0).every((b) => b.orbitCenterPilot === -1)).toBe(true);
+
+    // Returning disc passes within 18 px of Alive partner -> triggers Wingmate Relay Catch!
+    wCoop.players[0].capacitorGauge = 0;
+    wCoop.players[1].capacitorGauge = 0;
+    const scoreBefore = wCoop.economy.score;
+    makeReturningDisc(wCoop, 260, 95, { pilot: 0, mask: fam(2, 3) });
+    stepWorld(wCoop, 0, 0, QUIET);
+    expect(ownDiscs(wCoop, 0)).toHaveLength(0);
+    expect(wCoop.players[0].capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+    expect(wCoop.players[1].capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+    expect(wCoop.economy.score - scoreBefore).toBe(CHAKRAM_CATCH_SCORE);
+    expect(wCoop.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
+    expect(getEvents(wCoop.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_relay')).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 6. Boss Calibration: All 12 Legal End Builds & Determinism          */
+/* ------------------------------------------------------------------ */
+
+describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-pick end builds', () => {
+  it('all 12 legal end builds floor at 1.25× and peak inside [1.28×, 1.59×] (never clipped)', () => {
+    const builds = legalEndBuilds();
+    expect(builds).toHaveLength(12);
+    for (const mask of builds) {
+      expect(isLegalUpgradeMask(mask)).toBe(true);
+      const floor = BPS_ONE + declaredBossFloorDeltaBps('wpn_chakram', mask);
+      const peak = BPS_ONE + declaredBossPeakDeltaBps('wpn_chakram', mask);
+      expect(floor, `0b${mask.toString(2)} floor`).toBe(12_500);
+      expect(peak, `0b${mask.toString(2)} peak`).toBeGreaterThanOrEqual(12_800);
+      expect(peak, `0b${mask.toString(2)} peak`).toBeLessThanOrEqual(15_900);
+      expect(overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_chakram', mask)).toBe(floor);
+      expect(overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_chakram', mask)).toBe(peak);
+    }
+  });
+
+  it('all 12 legal end builds realize live boss DPS in [1.00×, 1.60×] bare in BOTH unfocused and focused states (60 px & 140 px)', () => {
+    const builds = legalEndBuilds();
+    const closeBareFree = bossDamage(0, 60, false);
+    const closeBareFocus = bossDamage(0, 60, true);
+    const midBareFree = bossDamage(0, 140, false);
+    const midBareFocus = bossDamage(0, 140, true);
+    expect(closeBareFocus).toBe(closeBareFree);
+    expect(midBareFocus).toBe(midBareFree);
+
+    const outside: string[] = [];
+    for (const mask of builds) {
+      for (const focused of [false, true]) {
+        const closeBare = focused ? closeBareFocus : closeBareFree;
+        for (const [dist, bare] of [
+          [60, closeBare],
+          [140, focused ? midBareFocus : midBareFree],
+        ] as const) {
+          const dmg = bossDamage(mask, dist, focused);
+          const ratio = dmg / bare;
+          const capRatio = focused ? dmg / closeBare : ratio;
+          if (ratio < 1.0 || capRatio > 1.601) {
+            outside.push(`mask 0b${mask.toString(2)} @${dist}px ${focused ? 'FOCUS' : 'free'} ratio=${ratio.toFixed(3)} cap=${capRatio.toFixed(3)}`);
+          }
+        }
+      }
+    }
+    expect(outside).toEqual([]);
+  }, 90_000);
+
+  it('every legal partial mask (1..4 picks) and off-axis / Lv 1 & Lv 3 targets stay inside [1.00×, 1.60×]', () => {
+    const partialMasks = Array.from({ length: 512 }, (_, m) => m).filter(
+      (m) => m !== 0 && isLegalUpgradeMask(m) && (m.toString(2).match(/1/g)?.length ?? 0) <= 4,
+    );
+    expect(partialMasks.length).toBeGreaterThan(20);
+    const bare60 = bossDamage(0, 60, false);
+    const bareOffAxis = bossDamage(0, 100, false, { dxPx: 25 });
+    const bareLv1 = bossDamage(0, 60, false, { level: 1 });
+    const bareLv3 = bossDamage(0, 60, false, { level: 3 });
+
+    const outside: string[] = [];
+    for (const mask of partialMasks) {
+      const floor = overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_chakram', mask);
+      const peak = overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_chakram', mask);
+      if (floor < 10_000 || peak > 16_000 || floor > peak) {
+        outside.push(`declared 0b${mask.toString(2)} floor=${floor} peak=${peak}`);
+      }
+      for (const focused of [false, true]) {
+        const r = bossDamage(mask, 60, focused) / bare60;
+        if (r < 1.0 || r > 1.601) outside.push(`partial 0b${mask.toString(2)} @60 ${focused ? 'F' : 'U'} r=${r.toFixed(3)}`);
+      }
+    }
+    // Off-axis and Lv 1 / Lv 3 spot checks across all 3 capstones.
+    for (const mask of [fam(0, 3) | fam(1, 2), fam(1, 3) | fam(0, 2), fam(2, 3) | fam(0, 2)]) {
+      for (const focused of [false, true]) {
+        const rOff = bossDamage(mask, 100, focused, { dxPx: 25 }) / bareOffAxis;
+        const rOffCap = focused ? bossDamage(mask, 100, focused, { dxPx: 25 }) / bare60 : rOff;
+        if (rOff < 1.0 || rOffCap > 1.601) outside.push(`offAxis 0b${mask.toString(2)} ${focused ? 'F' : 'U'} r=${rOff.toFixed(3)} cap=${rOffCap.toFixed(3)}`);
+        const r1 = bossDamage(mask, 60, focused, { level: 1 }) / bareLv1;
+        const r3 = bossDamage(mask, 60, focused, { level: 3 }) / bareLv3;
+        if (r1 < 1.0 || r1 > 1.601) outside.push(`Lv1 0b${mask.toString(2)} ${focused ? 'F' : 'U'} r=${r1.toFixed(3)}`);
+        if (r3 < 1.0 || r3 > 1.601) outside.push(`Lv3 0b${mask.toString(2)} ${focused ? 'F' : 'U'} r=${r3.toFixed(3)}`);
+      }
+    }
+    expect(outside).toEqual([]);
+  }, 120_000);
+
+  it('SAWLANCE III + SLINGSHOT II at 60 px realizes near-floor unfocused (1.28× w/ catch chain) and exact peak focused (1.59×)', () => {
+    const mask = fam(0, 3) | fam(1, 2);
+    const bare = bossDamage(0, 60, false);
+    const freeRatio = bossDamage(mask, 60, false) / bare;
+    const focusRatio = bossDamage(mask, 60, true) / bare;
+    // Unfocused: SAWLANCE unmet (0), SLINGSHOT Catch Chain active from catches -> ~1.28×.
+    expect(freeRatio).toBeGreaterThanOrEqual(1.24);
+    expect(freeRatio).toBeLessThanOrEqual(1.31);
+    // Focused: SAWLANCE peak + SLINGSHOT Catch Chain peak -> ~1.59×.
+    expect(focusRatio).toBeGreaterThanOrEqual(1.56);
+    expect(focusRatio).toBeLessThanOrEqual(1.60);
+  });
+
+  it('Curve Pull strafing while unfocused stays inside [1.00×, 1.60×] bare', () => {
+    const bareStrafe60 = bossDamage(0, 60, false, { extraInput: INPUT_BIT.RIGHT });
+    const bareStrafe140 = bossDamage(0, 140, false, { extraInput: INPUT_BIT.RIGHT });
+    for (const mask of [fam(1, 1), fam(1, 3), fam(1, 3) | fam(0, 2), fam(1, 3) | fam(2, 2)]) {
+      const r60 = bossDamage(mask, 60, false, { extraInput: INPUT_BIT.RIGHT }) / bareStrafe60;
+      const r140 = bossDamage(mask, 140, false, { extraInput: INPUT_BIT.RIGHT }) / bareStrafe140;
+      expect(r60, `0b${mask.toString(2)} @60 strafe`).toBeGreaterThanOrEqual(1.0);
+      expect(r60, `0b${mask.toString(2)} @60 strafe`).toBeLessThanOrEqual(1.601);
+      expect(r140, `0b${mask.toString(2)} @140 strafe`).toBeGreaterThanOrEqual(1.0);
+      expect(r140, `0b${mask.toString(2)} @140 strafe`).toBeLessThanOrEqual(1.601);
+    }
+  });
+
+  it('two identical co-op runs exercising all 3 families hash identically across every tick sample', () => {
+    const run = (): number[] => {
+      const world = makeWorld(fam(0, 3) | fam(1, 2), {
+        coop: true,
+        partnerMask: fam(2, 3) | fam(1, 1),
+        xPx: 110,
+        yPx: 330,
+        partnerXPx: 170,
+        partnerYPx: 330,
+        iFrames: 0,
+        shieldCharges: 0,
+      });
+      spawnEnemy(world, 120, 190, { armorBps: 4_000, hpSub: 500_000 });
+      spawnEnemy(world, 175, 140, { layer: 'ground', hpSub: 500_000 });
+      spawnEnemy(world, 135, 90, { radiusPx: 20, bossPart: true, hpSub: 5_000_000 });
+      spawnBullet(world, 140, 210, { kind: 'missile' });
+      const hashes: number[] = [];
+      for (let t = 0; t < 240; t++) {
+        const a = t % 60 < 30 ? FOCUS | INPUT_BIT.LEFT : FIRE | INPUT_BIT.RIGHT;
+        const b = t % 50 < 25 ? FIRE | INPUT_BIT.RIGHT : FIRE | INPUT_BIT.LEFT;
+        stepWorld(world, a, b, QUIET);
+        if (t % 20 === 19) hashes.push(computeStateHash(world));
+      }
+      return hashes;
+    };
+    expect(run()).toEqual(run());
+  });
+});
