@@ -1393,11 +1393,11 @@ const S5_STAGE = 'core_s5';
 const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
-// G1-D: re-pinned Core S5 hashes (solid snowpack floe foundations under all S5 ground spawns & landmark exclusions)
+// R1-B: re-pinned Core S5 hashes (seg0/seg2/seg4/seg6 ground-structure landmark clearance, incl. seg4 tick-47 hangar)
 const S5_PINNED_HASHES = { // pixellab-w1c
-  tilesetPng: '876f073cbc673b6368a5e4a2e8fa79e4d84f3c72c4258bc14c7afe16545eb408',
-  tilesetJson: 'bfe127687215b0f55ec226db0e4cf2b86c409357a7b0531d7711a47f0148f33a',
-  mapJson: 'cbf537f32d3180c03da296fea1ea5ed1d8384f92d739af5c87cc57d9925132ba',
+  tilesetPng: '2a89374786fd5e82617b6028a698caf4ed221b9010f1abab062a99cf4b22439c',
+  tilesetJson: '3d98b78089dcbbaa6a54025cc8902b54dc4189b90d6c8088e72279eb3676fb60',
+  mapJson: '4b9c2ebdefe3ffb2292b2494698542b6f29734ba79e9851124176d86a975832b',
   lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
   lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',
 };
@@ -1517,9 +1517,49 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
         }
       }
 
-      // G1-D: no decorative landmark in pack_sea_loop may overlap ANY seg0 ground enemy visual footprint
-      // (especially the tick-46 enemy_destructible_hangar at x≈208 and ice_wreck), and every seg0 ground
-      // spawn plus all west/east pack-ice spawn lanes must sit on snow-topped FLOE (never dark black-ice DK0..DK4).
+      // G1-D + R1-B: no decorative landmark in pack_sea_loop / gauntlet_loop / citadel_loop may overlap
+      // ANY seg0/seg2/seg4/seg6 ground enemy visual footprint (especially seg0 tick-46 & seg4 tick-47
+      // enemy_destructible_hangar), and every seg0 ground spawn must sit on snow-topped FLOE (never DK0..DK4).
+      const segChunks: readonly (readonly [number, keyof typeof coreMap.chunks])[] = [
+        [0, 'pack_sea_loop'],
+        [2, 'pack_sea_loop'],
+        [4, 'gauntlet_loop'],
+        [6, 'citadel_loop'],
+      ];
+      let verifiedSeg4Hangar = false;
+      for (const [segIdx, chunkKey] of segChunks) {
+        const seg = CONTENT_REGISTRY.sectors[S5_SECTOR_ID].segments[segIdx]!;
+        expect(seg.kind, `seg${segIdx}`).toBe('fixed_set_piece');
+        if (seg.kind !== 'fixed_set_piece') continue;
+        const ch = coreMap.chunks[chunkKey]!;
+        const loopH = ch.rows * 16;
+        const scrollPxPerTick = seg.scrollSpeedFx / FX_SCALE;
+        for (const ev of seg.events) {
+          const def = CONTENT_REGISTRY.enemies[ev.enemyId];
+          if (def.layer !== 'ground') continue;
+          const halfW = (def.visHalfWFx ?? def.hitboxRadiusFx) / FX_SCALE;
+          const halfH = (def.visHalfHFx ?? def.hitboxRadiusFx) / FX_SCALE;
+          const spawnX = (ev.xFracBps * PLAYFIELD_W) / 10_000;
+          const spawnWy = (PLAYFIELD_H + ev.atTick * scrollPxPerTick) % loopH;
+          if (segIdx === 4 && ev.atTick === 47 && ev.enemyId === 'enemy_destructible_hangar') {
+            verifiedSeg4Hangar = true;
+          }
+          for (const l of ch.landmarks) {
+            for (const shift of [-loopH, 0, loopH] as const) {
+              const wyS = spawnWy + shift;
+              const overlaps =
+                spawnX + halfW > l.x && spawnX - halfW < l.x + l.w &&
+                wyS + halfH > l.y - l.h && wyS - halfH < l.y;
+              expect(
+                overlaps,
+                `seg${segIdx} ${ev.enemyId} (atTick=${ev.atTick} x=${spawnX.toFixed(1)}±${halfW} wy=${spawnWy.toFixed(1)}±${halfH}) overlaps ${chunkKey}:${l.id} (x=${l.x}..${l.x + l.w} wy=${l.y - l.h}..${l.y})`,
+              ).toBe(false);
+            }
+          }
+        }
+      }
+      expect(verifiedSeg4Hangar).toBe(true);
+
       const seg0 = CONTENT_REGISTRY.sectors[S5_SECTOR_ID].segments[0]!;
       expect(seg0.kind).toBe('fixed_set_piece');
       const packChunk = coreMap.chunks.pack_sea_loop!;
@@ -1540,19 +1580,8 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
         for (const ev of seg0.events) {
           const def = CONTENT_REGISTRY.enemies[ev.enemyId];
           if (def.layer !== 'ground') continue;
-          const halfW = (def.visHalfWFx ?? def.hitboxRadiusFx) / FX_SCALE;
-          const halfH = (def.visHalfHFx ?? def.hitboxRadiusFx) / FX_SCALE;
           const spawnX = (ev.xFracBps * PLAYFIELD_W) / 10_000;
           const spawnWy = (PLAYFIELD_H + ev.atTick * scrollPxPerTick) % packH;
-          for (const l of packChunk.landmarks) {
-            const overlaps =
-              spawnX + halfW > l.x && spawnX - halfW < l.x + l.w &&
-              spawnWy + halfH > l.y - l.h && spawnWy - halfH < l.y;
-            expect(
-              overlaps,
-              `seg0 ${ev.enemyId} (atTick=${ev.atTick} x=${spawnX.toFixed(1)}±${halfW} wy=${spawnWy.toFixed(1)}±${halfH}) overlaps ${l.id} (x=${l.x}..${l.x + l.w} wy=${l.y - l.h}..${l.y})`,
-            ).toBe(false);
-          }
           // Every seg0 ground enemy core footprint rests on solid snow/ice floe, never water-like black ice DK0..DK4
           const padR = Math.round(def.hitboxRadiusFx / FX_SCALE);
           for (let dy = -padR; dy <= padR; dy += 2) {
