@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen/buildCoreS9Boss.ts v2 (boss_s9_aegis_monolith — The Gatekeeper NB3)",
  "image": "sheet.png",
- "imageSha256": "994c7f6bcad295a2290aca5b1b29ecd0700d0bdcb90781767218f260dbe05a2e",
+ "imageSha256": "fa394608c20b84af9fe6a561c4287beabbfb10b02a1ec019d020c68deac61122",
  "dirSets": [],
  "sprites": [
   {

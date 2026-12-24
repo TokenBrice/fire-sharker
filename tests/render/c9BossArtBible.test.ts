@@ -38,8 +38,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c9-boss');
 
 /** Pinned SHA-256 hashes of the committed c9-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'ef33f91cbbbac284040522bb5ca4eb9fe7f8ddc5fcae5753b7c7f2a6a741078c',
-  image: '4851d6ad9a01192b0a100152ba7b2c92e0e5a0e0fa3ecbcad00abfab231f54e0',
+  manifest: '770831727d79470fc2d6d95ec8d8d77b9f35cd6b8201a171a71cfd7c5d368fa2',
+  image: '9e46922e59e0791f88fa18ef0c42ff3e281e56ba5611a4a551454f64b5ec632c',
 } as const;
 
 interface Entry {
