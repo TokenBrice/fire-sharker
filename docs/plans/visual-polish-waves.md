@@ -36,12 +36,24 @@
 
 ---
 
+## Wave 3 — `G3` Boss Figure-Ground, Framing & Shadows
+
+3 disjoint parallel Gemini Neon worktree lanes branched from `feat/visual-polish` (after Wave 2):
+
+| Lane | Owned Paths | Scope & Acceptance |
+| --- | --- | --- |
+| **G3-A (`core-s7-boss` + `core-s9-boss`)** | `assets/sprites/core-s7-boss/**`, `assets/sprites/core-s9-boss/**`, `tests/render/coreS7toS10BossArtBible.test.ts` | 1) **S-7 Obsidian Ouroboros:** Lift armored vertebra segments (`seg_armor_d00..15`, `seg_vent_warn_d00..15`, `seg_vent_open_d00..15`), drill head (`wyrm_head_closed`, `wyrm_head_maw`), and `tail_stinger` figure-ground contrast off the dark basalt deck (crisp NW steel/bronze bevels + glowing seam highlights within existing `units.json` ramps, 0 alpha drift, 0 orphans, `<= 24` sprite / `<= 32` pack machine colors, wrecks strictly darker). 2) **S-9 The Gatekeeper:** Lift `v8b_s9_blast_wall_slab` / `_dmg` and `portcullis_leaf_{closed,open}` off the dark slate rail deck with crisp steel bevels + warm brass trim; strengthen `v8b_s9_piston_core_0..2` dark outline & structural contrast so it stays crisp during `0.36` hit-flash. Apply via `apply_nb3_boss.mjs` + `--check`, re-pin hashes. |
+| **G3-B (`c5-boss` + `c9-boss`)** | `assets/sprites/c5-boss/**`, `tools/spritegen/units/bossC5/parts.ts`, `tests/render/c5BossArtBible.test.ts`, `tools/spritegen/units/bossC9/fx.ts`, `assets/sprites/c9-boss/**`, `src/render/bossVisualsClassic/c9HovercraftTrio.ts`, `tests/render/c9BossArtBible.test.ts` | 1) **C5 Vanguard Hover-Tank:** Harmonize the hard vertical blue-grey vs bone-tan quadrant seam on `v8b_c5_hull.png` (0 alpha drift, 0 orphans) and sharpen `L`/`R` pod launcher bevels & signal-orange target rings in `bossC5/parts.ts`; rebuild `buildC5Boss.ts` + re-apply `apply_nb3_boss.mjs c5-boss` + `--check`. 2) **C9 Glacier Hovercraft Trio:** Replace checkerboard-dithered `(x+y)%2` pixels in `shadowFrom()` (`bossC9/fx.ts`) with clean solid dark-navy silhouette shadows rendered at smooth translucent alpha (`0.38`) in `c9HovercraftTrio.ts`; rebuild `buildC9Boss.ts` + re-apply `apply_nb3_boss.mjs c9-boss` + `--check`. Re-pin both packs. |
+| **G3-C (`core-s2-boss` + `core-s3-boss`)** | `src/render/bossVisualsCore/coreS2Fortress.ts`, `assets/sprites/core-s2-boss/**`, `tests/render/coreS2BossArtBible.test.ts`, `assets/sprites/core-s3-boss/**`, `tests/render/coreS3BossArtBible.test.ts` | 1) **S-2 Dreadnought:** Soften pitch-black water cast shadow (`alphaScale: 1.45 -> 0.68`, rotated/stern shadows `0.92/0.85 -> 0.58/0.55`) in `coreS2Fortress.ts`; remove stray diagonal yellow bar artifact on lower-left pontoon in `v8b_cs2_hull.png` (0 alpha drift, 0 orphans). 2) **S-3 Rail-Fortress:** Reduce speckled noise chatter on `v8b_cs3_hull.png` upper furnace/boiler armor into crisp riveted iron & rust plates (0 alpha drift, 0 orphans, `<= 24` sprite / `<= 32` pack colors). Apply both via `apply_nb3_boss.mjs` + `--check`, re-pin hashes. |
+
+---
+
 ## Planned Subsequent Waves (Refined After Each Wave Review)
 
-- **Wave 3 (`G3` — Boss Figure-Ground, Framing & Shadows):** S9 Gatekeeper sliding-gate contrast, S7 Ouroboros coil figure-ground contrast, C5 Hover-Tank deck seam & `L/R` target clarity, C7/C9 viewport edge framing & non-checkerboard shadows, S3 Rail-Fortress hull noise & `CAB` polish, S2 Dreadnought water shadow tint & stray pontoon bar.
 - **Wave 4 (`G4` — Legacy Terrain & Landmarks + Core S6):** Classic S7 Night Metropolis terrain upgrade, `classic_s9`/`s1`/`pilot` landmarks, Classic S5 khaki re-grade & crisp 1× hangar shadow, Classic S3 inland surf-foam ring cleanup, Core S6 Sky Citadel landmark shadow cleanup.
 
 ---
 
 ## Integration Record
-- **Wave 1 (`G0 + G1`):** Merged `4ac9efe3`, `824f49cd`, `1b434783`, `7b6181d6`, plus final scroll-invariant S5 landmark clearance & 256/256 C10 aim-pair clearance fixes. Verified `nb3Bridge.test.ts` (20/20 boss packs), `v07Freeze.test.ts` (`CONTENT_HASH = 1_095_623_512` intact), `core_s5` live mastered seed-8 `queryVisibleLandmarks`, `pnpm build`, and rendered captures. Opus 5.6 `APPROVE`; Astra 6.3 final sign-off dispatched on final Wave 1 commit.
+- **Wave 1 (`G0 + G1`):** Merged `4ac9efe3`, `824f49cd`, `1b434783`, `7b6181d6`, `2608fe48`. **Unanimously APPROVED** by `claude-opus-5-6` (high) & `gpt-6.3-astra` (high) with 0 blockers / 0 majors / 0 minors; `CONTENT_HASH = 1_095_623_512` unchanged.
+- **Wave 2 (`G2`):** Merged `1e2d1070` (`s2-ground` tank/AA repaints, `c-rail` drone repaint, `v8HitFlash` `0.36/0.20`). **Unanimously APPROVED** by `gpt-6.3-astra` (high) & `claude-opus-5-6` (high) with 0 blockers / 0 majors; `enemyHitGeometry --check` 0 drift, `nb3Bridge` 20/20 bosses & 9/9 unit packs passing.
