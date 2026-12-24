@@ -1179,7 +1179,7 @@ const PROC_CUES = new Map<string, SfxResolve>([
   ['tesla_node', { id: 'proc_arc_chain', pitch: 0, gain: 1 }],
   ['cinder_burst', { id: 'proc_wildfire_arc', pitch: 5, gain: 1 }],
   ['plasma_burst', { id: 'shot_flame_max', pitch: 7, gain: 0.54 }],
-  ['slag_anchor', { id: 'proc_napalm_ignite', pitch: -3, gain: 1 }],
+  ['slag_anchor', { id: 'proc_flak_burst', pitch: -3, gain: 1 }],
   ['supernova_split', { id: 'shot_flamer_max', pitch: 12, gain: 0.9 }],
   ['crown_nova', { id: 'evol_backdraft_burst', pitch: 0, gain: 1 }],
   ['solar_flare', { id: 'aoe_inferno_blast', pitch: 7, gain: 1 }],

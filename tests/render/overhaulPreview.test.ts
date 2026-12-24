@@ -65,8 +65,16 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
   // Overhauls v3 Cyan Shrike: the preview models Wall-Bank's two side-wall bounces (Slipstream II / III, bits 4–5) and nothing else.
   const spreadWallBank = (w: WeaponId, mask: number): boolean => w === 'wpn_spread' && (mask & (1 << 4)) !== 0;
   it('Refit v2: bare-tier previews hold for unmodeled cards while modeled signatures match OVERHAUL_CARD_VISUALS', () => {
-    // Modeled primitive visuals: Wasp Wingmate Link (N3 orbit) + Chakram Slipstream Wake (N2 anchor) & Wingmate Relay (N3 orbit).
-    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual(['wu_seeker_escort_3', 'wu_chakram_aegis_2', 'wu_chakram_aegis_3']);
+    // Modeled primitive visuals: Iron Bastion Flak Beacons / Iron Curtain (N2 anchor) & Aegis Flak Ring (N3 orbit),
+    // Wasp Wingmate Link (N3 orbit), and Chakram Slipstream Wake (N2 anchor) & Wingmate Relay (N3 orbit).
+    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([
+      'wu_flame_napalm_2',
+      'wu_flame_napalm_3',
+      'wu_flame_backdraft_3',
+      'wu_seeker_escort_3',
+      'wu_chakram_aegis_2',
+      'wu_chakram_aegis_3',
+    ]);
     for (const w of WEAPONS.filter((id) => id !== 'wpn_flame' && id !== 'wpn_flamer' && id !== 'wpn_seeker' && id !== 'wpn_chakram')) {
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
@@ -194,6 +202,115 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
   });
 
+  it('Kinetic Chakram PatternSim parity: fractional Tempo cadence at Lv 6, 10t catch cooldown, core-drop -1 penalty, and 24t stepped decay', () => {
+    // 0. Natural preview weave catches returning core discs at Lv 1..6 and holds live Tempo stacks for Lv 6 SLINGSHOT I–III by tick 110.
+    for (const lv of [1, 2, 3, 4, 5, 6] as const) {
+      const sim = new PatternSim({ weaponId: 'wpn_chakram', level: lv });
+      let sawCatch = false;
+      for (let t = 0; t < 120; t++) {
+        sim.step();
+        if (sim.sparks.some((sp) => sp.kind === 'catch_glint')) sawCatch = true;
+      }
+      expect(sawCatch, `wpn_chakram Lv ${lv} catch_glint`).toBe(true);
+    }
+    expect(new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(1, 3) }).advance(110).catchChainStacks).toBeGreaterThan(0);
+
+    // 1. Fractional base Tempo cadence (+2% per stack): at Lv 6 (base cd 8), 1 stack must shorten some volleys (never truncate to 0).
+    const baseCdSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6 });
+    const tempoCdSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6 });
+    let baseVolleys = 0;
+    let tempoVolleys = 0;
+    for (let t = 0; t < 80; t++) {
+      // Keep tempoCdSim at 1 stack without letting discs interfere with the cadence check.
+      tempoCdSim.shots.length = 0;
+      baseCdSim.shots.length = 0;
+      tempoCdSim.catchChainStacks = 1;
+      (tempoCdSim as unknown as { catchChainTicks: number }).catchChainTicks = 75;
+      baseCdSim.step();
+      tempoCdSim.step();
+      if (baseCdSim.shots.length > 0) baseVolleys++;
+      if (tempoCdSim.shots.length > 0) tempoVolleys++;
+    }
+    expect(tempoVolleys).toBeGreaterThan(baseVolleys);
+
+    // 2. Twin returning core discs caught on the same tick respect the 10t gain cooldown (+1 stack, not +2).
+    const twinSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6 });
+    twinSim.shots.length = 0;
+    const makeReturningCore = (x: number, y: number, vx: number, vy: number) => ({
+      x,
+      y,
+      vx,
+      vy,
+      speed: 8.5,
+      baseSpeed: 11,
+      firedFocused: false,
+      age: 30,
+      maxAge: 200,
+      radius: 5,
+      kind: 'chakram_disc' as const,
+      lane: 0,
+      shotClass: 1,
+      tendrilIdx: -1,
+      sweepSide: 0 as const,
+      pierce: 99,
+      homingTargetIdx: -1,
+      trail: [],
+      hit: new Set<number>(),
+      family: -1,
+      feature: OVERHAUL_FEATURE.lanes,
+      fused: false,
+      bounces: 0,
+      returnPhase: 2 as const,
+      apexTicks: 10,
+      carrier: false,
+    });
+    twinSim.shots.push(
+      makeReturningCore(twinSim.playerX, twinSim.playerY - 4, 0, 4),
+      makeReturningCore(twinSim.playerX, twinSim.playerY - 4, 0, 4),
+    );
+    twinSim.step();
+    expect(twinSim.catchChainStacks).toBe(1);
+
+    // 3. Dropped core disc sailing past the bottom border deducts -1 Tempo stack (with 10t miss rate limit).
+    const dropSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6 });
+    dropSim.shots.length = 0;
+    dropSim.catchChainStacks = 3;
+    (dropSim as unknown as { catchChainTicks: number }).catchChainTicks = 75;
+    dropSim.shots.push(
+      makeReturningCore(10, 366, 0, 8),
+      makeReturningCore(20, 366, 0, 8),
+    );
+    dropSim.step();
+    // Rate-limited to -1 per 10t (so twin dropped cores deduct 1, not 2).
+    expect(dropSim.catchChainStacks).toBe(2);
+
+    // 4. Stepped decay: after hold expires (75t base), stacks step down -1 every 24t instead of clearing all at once.
+    const decaySim = new PatternSim({ weaponId: 'wpn_chakram', level: 6 });
+    decaySim.catchChainStacks = 3;
+    (decaySim as unknown as { catchChainTicks: number }).catchChainTicks = 75;
+    for (let t = 0; t < 74; t++) {
+      decaySim.shots.length = 0;
+      decaySim.step();
+    }
+    expect(decaySim.catchChainStacks).toBe(3);
+    decaySim.shots.length = 0;
+    decaySim.step(); // tick 75: 3 -> 2, decay timer resets to 24t
+    expect(decaySim.catchChainStacks).toBe(2);
+    for (let t = 0; t < 23; t++) {
+      decaySim.shots.length = 0;
+      decaySim.step();
+    }
+    expect(decaySim.catchChainStacks).toBe(2);
+    decaySim.shots.length = 0;
+    decaySim.step(); // +24t: 2 -> 1
+    expect(decaySim.catchChainStacks).toBe(1);
+    for (let t = 0; t < 24; t++) {
+      decaySim.shots.length = 0;
+      decaySim.step();
+    }
+    expect(decaySim.catchChainStacks).toBe(0);
+  });
+
   it('Shrike preview: Choke, Breach, Kinetic Fan and Flak preview the bare tier; Wall-Bank previews two bounces from Slipstream II on', () => {
     expect(overhaulPreviewSpec('wpn_spread', fam(1, 1)).wallBounces).toBeNull();
     for (const mask of [fam(1, 2), fam(1, 3), fam(1, 2) | fam(0, 3), fam(1, 2) | fam(2, 2)]) {
@@ -204,27 +321,77 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_slipstream_2']);
   });
 
-  it('Overhauls v3 wpn_flame: LANCE previews the 50% focused jet (+pierce; White Heat burns + bursts), NAPALM a burning-ground flourish, BACKDRAFT the bare tier', () => {
+  it('Overhauls v4 HG-9 Iron Bastion (wpn_flame): targets flash Lv 1–6 inside hard cap, BREACH compresses cone, BARRAGE plants & links Flak Beacons, BASTION orbits 6 Aegis Flak shields', () => {
+    // 1. Dedicated target row sits inside every tier's hard flak wall (115–180 px) so shells flash targets at Lv 1–6.
+    for (const lv of [1, 2, 3, 4, 5, 6] as const) {
+      const sim = new PatternSim({ weaponId: 'wpn_flame', level: lv });
+      let sawFlash = false;
+      for (let t = 0; t < 40; t++) {
+        sim.step();
+        if (sim.targets.some((tgt) => tgt.flash > 0)) {
+          sawFlash = true;
+          break;
+        }
+      }
+      expect(sawFlash, `wpn_flame Lv ${lv} target flash inside ${sim.hardRangeCapPx} px cap`).toBe(true);
+    }
+
+    // 2. Spec & primitive signatures across all legal Iron Bastion masks.
+    const beaconBit = cardBit('wu_flame_napalm_2');
+    const curtainBit = cardBit('wu_flame_napalm_3');
+    const aegisBit = cardBit('wu_flame_backdraft_3');
     const bare = patternFrameAt({ weaponId: 'wpn_flame', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
       const spec = overhaulPreviewSpec('wpn_flame', mask);
-      const lance = (mask & fam(0, 3)) !== 0;
-      expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
-        lance ? 5_000 : 10_000, 10_000, null, null, null, null, null, null,
+      const breach = (mask & fam(0, 3)) !== 0;
+      const hasBeacons = (mask & (beaconBit | curtainBit)) !== 0;
+      const hasAegis = (mask & aegisBit) !== 0;
+      expect([spec.coneBps, spec.speedBps, spec.fuse, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
+        breach ? 5_000 : 10_000, 10_000, null, null, null, null,
       ]);
-      expect(spec.reshapeFamily).toBe(lance ? 0 : -1);
-      expect(overhaulSignatures('wpn_flame', mask)).toEqual([]);
+      expect(spec.reshapeFamily).toBe(breach ? 0 : -1);
+      expect(spec.anchor === null ? null : [spec.anchor.variant, spec.anchor.familyIndex, spec.anchor.cap], `${mask}`).toEqual(
+        hasBeacons ? ['slag', 1, 4] : null,
+      );
+      expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
+        hasAegis ? ['aegis', 2, 56, 6] : null,
+      );
+      const expectedSigs: string[] = [];
+      if (hasBeacons) expectedSigs.push('slag');
+      if (hasAegis) expectedSigs.push('aegis');
+      expect(overhaulSignatures('wpn_flame', mask).map((s) => s.variant), `${mask}`).toEqual(expectedSigs);
       const kinds = previewBehaviorsForMask('wpn_flame', mask).map((b) => b.kind);
-      expect(kinds.includes('pierce'), `${mask}`).toBe(lance);
-      // Scorched Earth's patch radius previews as the ground splash under the burn; White Heat (LANCE III) previews its
-      // ignition and fireball burst the same way.
-      const burns = (mask & fam(1, 3)) !== 0 || (mask & cardBit('wu_flame_lance_3')) !== 0;
+      expect(kinds.includes('pierce'), `${mask}`).toBe(breach);
+      const burns = (mask & fam(1, 3)) !== 0 || (mask & cardBit('wu_flame_lance_3')) !== 0 || hasAegis;
       expect(kinds.includes('burn'), `${mask}`).toBe(burns);
-      expect(kinds.includes('splash'), `${mask}`).toBe(burns);
+      const splashes = burns || (mask & fam(2, 3)) !== 0;
+      expect(kinds.includes('splash'), `${mask}`).toBe(splashes);
     }
-    expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 3) }, 90)).toEqual(bare);
+
+    // 3. BREACH compresses cone; BARRAGE I Recoil Drive adds cadence + crater splash flourish.
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
+    expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 1) }, 90)).not.toEqual(bare);
+
+    // 4. Flak Beacons (BARRAGE II) plants anchors at the flak wall; Iron Curtain (BARRAGE III) renders barrier links.
+    const beaconsSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 2) }).advance(80);
+    expect(beaconsSim.anchors.length).toBeGreaterThanOrEqual(2);
+    expect(beaconsSim.ironCurtainLinks).toEqual([]);
+
+    const curtainSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 3) });
+    let sawCurtainLinkSpark = false;
+    for (let t = 0; t < 100; t++) {
+      curtainSim.step();
+      if (curtainSim.sparks.some((sp) => sp.kind === 'leap' && sp.family === 1)) sawCurtainLinkSpark = true;
+    }
+    expect(curtainSim.anchors.length).toBeGreaterThanOrEqual(2);
+    expect(curtainSim.ironCurtainLinks.length).toBe(curtainSim.anchors.length - 1);
+    expect(sawCurtainLinkSpark).toBe(true);
+
+    // 5. Aegis Flak Ring (BASTION III) spawns 6 orbiting flak shields.
+    const aegisSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 3) }).advance(90);
+    expect(aegisSim.orbiters()).toHaveLength(6);
+    expect(new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 2) }).advance(90).orbiters()).toEqual([]);
   });
 
   it('Overhauls v3 PL-7: Prism Split previews its two ±25° rays and Mirror Walls two wall bounces; rail and arc cards stay bare', () => {
