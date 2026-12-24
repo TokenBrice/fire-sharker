@@ -530,16 +530,14 @@ function snapLaneOffset(shotOrigin: number, owner: number, best: number, off: nu
 }
 
 /**
- * Volley-center X of `shot`: its origin minus the tier lane offset (or Seeker wing pod) that best matches the
- * owner's current X (exact for a stationary pilot, a close estimate while moving).
+ * Volley-center X of `shot`: its origin minus the tier lane offset that best matches the owner's current X
+ * (exact for a stationary pilot, a close estimate while moving). Wing-Pod (`wpn_seeker`) shots leave from
+ * dynamic trailing pod coordinates, so they calibrate around the pilot's fire-time center (`ownerX`).
  */
 function volleyCenterX(tierDef: WeaponTierDef, weaponId: WeaponId, shotOriginX: number, ownerX: number): number {
+  if (weaponId === 'wpn_seeker') return ownerX;
   let best = tierDef.emitters[0]?.offsetXFx ?? 0;
   for (const em of tierDef.emitters) best = snapLaneOffset(shotOriginX, ownerX, best, em.offsetXFx ?? 0);
-  if (weaponId === 'wpn_seeker') {
-    best = snapLaneOffset(shotOriginX, ownerX, best, -SEEKER_WING_POD_OFFSET_X_FX);
-    best = snapLaneOffset(shotOriginX, ownerX, best, SEEKER_WING_POD_OFFSET_X_FX);
-  }
   return shotOriginX - best;
 }
 
@@ -559,10 +557,10 @@ function focusConvergeRefBps(tables: V07WeaponTables, weaponId: WeaponId): numbe
   }
 }
 
-/** Volley-center Y of `shot` (muzzle row; High-Agility Salvo staggers odd missiles 4 px aft). */
+/** Volley-center Y of `shot` (muzzle row; trailing Wing-Pod shots calibrate around `ownerY`). */
 function volleyCenterY(weaponId: WeaponId, shotOriginY: number, ownerY: number): number {
-  if (weaponId !== 'wpn_seeker') return shotOriginY;
-  return shotOriginY - snapLaneOffset(shotOriginY, ownerY, 0, -SALVO_STAGGER_Y_FX);
+  if (weaponId === 'wpn_seeker') return ownerY;
+  return shotOriginY;
 }
 
 /**
