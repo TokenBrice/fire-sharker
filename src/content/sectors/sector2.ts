@@ -72,7 +72,7 @@ export const SECTOR_2: SectorDef = {
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,
           path: 'spline', splineId: 'pincer_dive_right', coopOnly: true },
         { atTick: 125, enemyId: 'enemy_destroyer', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
+          xFracBps: 3_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         // Ace Pincer: port-to-starboard shallow dive in a 14t train (Squadron-Wipe #2).
         { atTick: 153, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP,
@@ -87,10 +87,10 @@ export const SECTOR_2: SectorDef = {
         { atTick: 268, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 40,
           xFracBps: 3_800, xStepBps: 1_200, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         // Split mirror pincer: port & starboard dive hooks share one squadron (Squadron-Wipe #3).
-        { atTick: 329, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
+        { atTick: 312, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP,
           path: 'spline', splineId: 'dive_hook_left', formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 329, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
+        { atTick: 356, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP,
           path: 'spline', splineId: 'dive_hook_right', formationId: 3, formationBonusDrop: 'medal_cache' },
         // Port flankers: torpedo bombers climb in from the channel edge.
@@ -270,9 +270,11 @@ export const SECTOR_2: SectorDef = {
         { atTick: 464, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_left' },
         { atTick: 520, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 45,
-          xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
-        { atTick: 585, enemyId: 'enemy_gunboat', count: 3, spacingTicks: 40,
-          xFracBps: 3_800, xStepBps: 1_200, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
+          xFracBps: 3_400, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
+        { atTick: 585, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 40,
+          xFracBps: 3_400, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
+        { atTick: 665, enemyId: 'enemy_gunboat', count: 1, spacingTicks: 0,
+          xFracBps: 3_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         // Convoy rearguard: Deck Launch torpedo bombers peel off into a starboard-to-port breakaway pincer
         // (short exit, so the flat 10s carrier patrol never bleeds into the Dreadnought Approach transit).
         { atTick: 697, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,

@@ -355,7 +355,7 @@ export const BOSS_S6_OTAKEBI: BossDef = {
       tethers: [WING_PINCER],
       spawnEvents: [
         { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
           path: 'hover_then_leave', guaranteedDrop: 'power' },
         // 2 armored Aegis Ace Commanders escort the separating wing-drones.
         { atTick: 120, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 60,

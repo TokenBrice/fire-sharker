@@ -103,8 +103,8 @@ const HOVER_LEAVE_MAX_SPEED_FX = 1_536;
 function isSupplyBalloon(id: string | null): boolean {
   return id === 'enemy_red_blimp' || id === 'enemy_retrofit_zeppelin';
 }
-/** `strafe_h`: descend to 96 px, sweep horizontally for 4 s, then depart. */
-const STRAFE_Y_FX = 24_576;
+/** `strafe_h`: descend to 96 px (or per-slot `stateParam` lane), sweep horizontally for 4 s, then depart. */
+export const STRAFE_Y_FX = 24_576;
 const STRAFE_MARGIN_FX = 4_096;
 const STRAFE_DURATION_TICKS = 240;
 const STRAFE_EXIT_SPEED_FX = 512;
@@ -530,8 +530,9 @@ function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlo
         e.y -= STRAFE_EXIT_SPEED_FX;
         break;
       }
-      if (e.y < STRAFE_Y_FX) {
-        e.y = minInt(e.y + maxInt(1, absInt(e.vy)), STRAFE_Y_FX);
+      const strafeTargetY = e.stateParam > 0 ? e.stateParam : STRAFE_Y_FX;
+      if (e.y < strafeTargetY) {
+        e.y = minInt(e.y + maxInt(1, absInt(e.vy)), strafeTargetY);
       } else {
         const cruiseSpeed = maxInt(256, absInt(e.vy));
         const stepX =

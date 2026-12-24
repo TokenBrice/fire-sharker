@@ -90,8 +90,8 @@ export const SECTOR_8: SectorDef = {
         // pings (phase-offset submerged, breaching at ~t168), bracketed by a Storm-Buoy pair — pop one to arc the pack.
         { atTick: 27, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 20,
           xFracBps: 3_600, xStepBps: 1_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        { atTick: 31, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
-          xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 65, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
+          xFracBps: 4_200, xStepBps: 1_600, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         // Port rig: two Aegis projectors cover each other and the Arc-Link fence spanning their deck (65% DR).
         // Break a projector to stagger its relay partners 45t; snap the fence by killing either pylon.
         { atTick: 38, enemyId: 'enemy_aegis_rig_projector', count: 1, spacingTicks: 0,
@@ -236,9 +236,9 @@ export const SECTOR_8: SectorDef = {
         // Storm Wall Abyssal Sub breach pack: wakes and sonar pings on arrival, then a triple breach.
         { atTick: 43, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 26,
           xFracBps: 3_600, xStepBps: 1_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        // Storm-Buoy pair adrift in the channel.
-        { atTick: 68, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 30,
-          xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        // Storm-Buoy pair adrift in the channel behind the sub breach pack.
+        { atTick: 84, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 32,
+          xFracBps: 4_200, xStepBps: 1_600, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 122, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
           xFracBps: 8_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 153, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
@@ -250,11 +250,11 @@ export const SECTOR_8: SectorDef = {
         // Red Blimp #2 -> guaranteed Power pickup.
         { atTick: 301, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        // Chain-lightning setup: a buoy pair inside the Abyssal Sub pack. Pop one to arc the whole cluster.
-        { atTick: 331, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
-          xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        { atTick: 344, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
-          xFracBps: 3_800, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        // Chain-lightning setup: a buoy pair trailing the Abyssal Sub pack so slower buoys never get overtaken.
+        { atTick: 331, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
+          xFracBps: 3_600, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 356, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
+          xFracBps: 4_400, xStepBps: 1_200, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 375, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 1_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 455, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
@@ -267,11 +267,11 @@ export const SECTOR_8: SectorDef = {
         { atTick: 589, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 'dive_hook_right', formationId: 1, formationBonusDrop: 'medal_cache' },
-        // Second chain-lightning setup: buoys bracketing a surfaced sub pair.
-        { atTick: 638, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 0,
-          xFracBps: 3_800, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        { atTick: 651, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
-          xFracBps: 4_000, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        // Second chain-lightning setup: buoys trailing a sub pair so slower buoys stay clear while in hop range.
+        { atTick: 638, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
+          xFracBps: 3_600, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 663, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
+          xFracBps: 4_400, xStepBps: 1_200, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         // Final skiff climb rides the short port gust into the trench.
         { atTick: 699, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: 1_024, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_left' },
@@ -404,11 +404,11 @@ export const SECTOR_8: SectorDef = {
           xFracBps: 8_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 444, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_dive_right' },
-        // Second chain-lightning setup: a buoy pair stalking a sub pair. Pop them once the subs breach.
-        { atTick: 501, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 0,
-          xFracBps: 3_800, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        { atTick: 514, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
-          xFracBps: 4_000, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        // Second chain-lightning setup: a buoy pair trailing a sub pair so slower buoys stay clear while in hop range.
+        { atTick: 501, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
+          xFracBps: 3_600, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 526, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
+          xFracBps: 4_400, xStepBps: 1_200, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 568, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_right_wave' },
         { atTick: 577, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
@@ -551,7 +551,7 @@ export const SECTOR_8: SectorDef = {
         { atTick: 308, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 0,
           xFracBps: 3_800, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 378, enemyId: 'enemy_abyssal_sub', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+          xFracBps: 6_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 448, enemyId: 'enemy_storm_buoy', count: 1, spacingTicks: 0,
           xFracBps: 3_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         // Squadron 2 launches on the re-surface (carrier age 360 / 374) as the eyewall starts to telegraph.

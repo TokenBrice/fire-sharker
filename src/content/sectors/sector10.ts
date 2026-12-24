@@ -20,10 +20,12 @@
 //     The seg 3 deck is the aft catapult bay and seg 5 the reactor trench: both air-only.
 //   - seg 6..7 = 'cloud_abyss': ZERO ground spawns!
 //   - Elastic transit segments (1, 3) are strictly air-only (1 filler + 1 final each).
-//   - Trench flyers stream down the conduit centre: packs span x in [111, 159] px only while the conduit is
-//     still wider than 220 px and tighten to [131, 139] px as the walls close, so nothing lures a pilot toward
-//     the lethal conduit walls and every unit clears the 120 px end corridor (x in [75, 195]). Rotating prism
-//     chords stay up at the 80..136 px line; no fence ever spans the pilot's hold lane inside the trench.
+//   - Trench flyers stream down the conduit centre across separated authored lanes (`TRENCH_L/C/R` and late
+//     `TRENCH_LATE_L/R`; including stagger and sway/orbit sweeps, flight stays inside x in [98, 173] px) so
+//     nothing lures a pilot toward the lethal conduit walls and every unit keeps >= 8 px shot-hull clearance
+//     (measured >= 12.8 px in `tests/sim/spawnSeparation.test.ts`) from the narrowing 120 px end corridor
+//     (x in [75, 195]). Rotating prism chords stay up at the 80..136 px line; no fence ever spans the pilot's
+//     hold lane inside the trench.
 //   - ~208 solo Threat-0 spawns (100% bespoke S10 combat ids): keeps the monotonic spawn-density chain
 //     S8 < S9 < S10 of the Wave 2 base while the long-lived deck emplacements carry the pacing.
 //   - 2 Elite Mini-Boss events on seg4: the Crimson Triarchy's flagged Lancer + Vesper aces (the Binder flies as
@@ -84,6 +86,17 @@ const GUARD_TRENCH_WEAVE: readonly SplineStep[] = [
   { angle1024: 307, durationTicks: 24, speedBps: 12_500, fireActive: true },
   { angle1024: 256, durationTicks: 60, speedBps: 25_000, fireActive: true },
 ];
+/** Cold trench weave: the weave geometry with guns cold — keeps the closing trench exit & breather shot-free. */
+const GUARD_TRENCH_WEAVE_COLD: readonly SplineStep[] = [
+  { angle1024: 256, durationTicks: 9, speedBps: 30_000 },
+  { angle1024: 205, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 307, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 205, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 307, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 205, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 307, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 256, durationTicks: 60, speedBps: 25_000 },
+];
 /** Trench sway: a slow +-8 px zigzag down the conduit centre (x in [127, 142] px) for the centre columns. */
 const GUARD_TRENCH_SWAY: readonly SplineStep[] = [
   { angle1024: 256, durationTicks: 10, speedBps: 25_000 },
@@ -132,20 +145,20 @@ const crystalOrbit = (
   legTicks: number,
   legBps: number,
   tail: readonly SplineStep[],
+  revolutions = 1,
+  ccw = false,
 ): SplinePathDef => {
   const steps: SplineStep[] = [{ angle1024: 256, durationTicks: entryTicks, speedBps: 12_500 }];
-  for (let i = 0; i < 16; i += 1) {
-    steps.push({ angle1024: (32 + 64 * i) & 1_023, durationTicks: legTicks, speedBps: legBps, fireActive: true });
+  for (let i = 0; i < 16 * revolutions; i += 1) {
+    const angle1024 = ccw ? (480 - 64 * i) & 1_023 : (32 + 64 * i) & 1_023;
+    steps.push({ angle1024, durationTicks: legTicks, speedBps: legBps, fireActive: true });
   }
   return { id, startXFx: centerXPx * 256, startYFx: RELAY_SPAWN_Y_FX, steps: [...steps, ...tail] };
 };
 /** Open-sky orbits dive back down the loop axis once the revolution ends. */
 const ORBIT_DIVE_EXIT: readonly SplineStep[] = [{ angle1024: 256, durationTicks: 60, speedBps: 25_000, fireActive: true }];
-/** Trench orbit: hold 150 t at the loop top, then climb out the top — it never drifts down through the pilot's lane. */
-const ORBIT_HOLD_EXIT: readonly SplineStep[] = [
-  { angle1024: 256, durationTicks: 150, pause: true, fireActive: true },
-  { angle1024: 768, durationTicks: 80, speedBps: 25_000 },
-];
+/** Trench orbit: climb straight back out the top after two revolutions — never pauses in place or drifts into the pilot's lane. */
+const ORBIT_CLIMB_EXIT: readonly SplineStep[] = [{ angle1024: 768, durationTicks: 80, speedBps: 25_000 }];
 
 /**
  * Fence drop: a straight 1.75 px/t descent of the whole 360 px field in 213t. Pairs on this column drop as a linked
@@ -214,7 +227,7 @@ const S10_FLIGHT_PATHS: readonly SplinePathDef[] = [
   crystalOrbit('relay_orbit_port', 96, 69, 8, 25_000, ORBIT_DIVE_EXIT),                                  // custom:4
   crystalOrbit('relay_orbit_center', 135, 69, 8, 25_000, ORBIT_DIVE_EXIT),                               // custom:5
   crystalOrbit('relay_orbit_starboard', 174, 69, 8, 25_000, ORBIT_DIVE_EXIT),                            // custom:6
-  crystalOrbit('relay_orbit_trench', 135, 85, 10, 12_500, ORBIT_HOLD_EXIT),                              // custom:7
+  crystalOrbit('relay_orbit_trench', 126, 85, 10, 12_500, ORBIT_CLIMB_EXIT, 2),                          // custom:7
   { id: 'relay_trench_weave', startXFx: 31_744, startYFx: RELAY_SPAWN_Y_FX, steps: RELAY_TRENCH_WEAVE },  // custom:8
   acePath('triarchy_lancer', 165, TRIARCHY_LANCER_PATH),                                                   // custom:9
   acePath('triarchy_vesper', 138, TRIARCHY_VESPER_PATH),                                                   // custom:10
@@ -222,6 +235,8 @@ const S10_FLIGHT_PATHS: readonly SplinePathDef[] = [
   { id: 'guard_trench_sway', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_SWAY },    // custom:12
   { id: 'guard_trench_drift', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_DRIFT },  // custom:13
   { id: 'relay_fence_drop', startXFx: 34_560, startYFx: RELAY_SPAWN_Y_FX, steps: RELAY_FENCE_DROP },      // custom:14
+  crystalOrbit('relay_orbit_trench_ccw', 150, 85, 8, 12_500, ORBIT_CLIMB_EXIT, 1, true),                // custom:15
+  { id: 'guard_trench_weave_cold', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_WEAVE_COLD }, // custom:16
 ];
 
 /** Optional spawn overrides (`formationId`, `splineId`, `isMiniBoss`, an exempt `hpScaleBps`, ...). */
@@ -255,7 +270,18 @@ const relayPair = (atTick: number, xFracBps: number, xStepBps: number, extra: Sp
 const relayGate = (atTick: number, xFracBps: number, xStepBps: number, extra: SpawnExtra = {}): SpawnEventDef =>
   spawn(atTick, 'enemy_sovereign_prism_relay', 2, 0, xFracBps, 'spline', { splineId: 'custom:14', xStepBps, entryOffsetFx: 3_072, ...extra });
 /**
- * Trench pack: `count` flyers in trail on a conduit-centre spline, mirrored `staggerBps` apart around x = 135 px.
+ * Authored trench corridor centers (`centerBps` before pack stagger and +12..15 px rightward spline sway).
+ * Full flight bounds across early/late packs and relay orbits remain inside x in [98, 173] px, enforcing
+ * >= 8 px shot-hull clearance (measured >= 12.8 px) from the narrowing 120 px end walls (x in [75, 195]).
+ */
+const TRENCH_L_BPS = 4_000;      // authored center ~108 px (early port lane)
+const TRENCH_LATE_L_BPS = 4_100; // authored center ~111 px (late port lane)
+const TRENCH_C_BPS = 4_750;      // authored center ~128 px (centre lane)
+const TRENCH_LATE_R_BPS = 5_100; // authored center ~138 px (late starboard lane)
+const TRENCH_R_BPS = 5_350;      // authored center ~144 px (early starboard lane)
+
+/**
+ * Trench pack: `count` flyers in trail on a conduit-centre spline, mirrored `staggerBps` apart around `centerBps`.
  * A positive `xFracBps` hands the pack its own column, so the spline's start row is re-authored here (entry row).
  */
 const trenchPack = (
@@ -266,14 +292,29 @@ const trenchPack = (
   splineId: string,
   staggerBps: number,
   extra: SpawnExtra = {},
+  centerBps = TRENCH_C_BPS,
 ): SpawnEventDef =>
-  spawn(atTick, enemyId, count, spacingTicks, 5_000 - ((count - 1) * staggerBps >> 1), 'spline', {
+  spawn(atTick, enemyId, count, spacingTicks, centerBps - ((count - 1) * staggerBps >> 1), 'spline', {
     splineId, xStepBps: staggerBps, entryOffsetFx: 3_072, ...extra,
   });
-const trenchGuards = (atTick: number, count: number, splineId: string, staggerBps: number, extra: SpawnExtra = {}): SpawnEventDef =>
-  trenchPack(atTick, 'enemy_sovereign_royal_guard', count, 12, splineId, staggerBps, extra);
-const trenchPods = (atTick: number, count: number, splineId: string, staggerBps: number, extra: SpawnExtra = {}): SpawnEventDef =>
-  trenchPack(atTick, 'enemy_sovereign_warden_shield', count, 12, splineId, staggerBps, extra);
+const trenchGuards = (
+  atTick: number,
+  count: number,
+  splineId: string,
+  staggerBps: number,
+  extra: SpawnExtra = {},
+  centerBps = TRENCH_C_BPS,
+): SpawnEventDef =>
+  trenchPack(atTick, 'enemy_sovereign_royal_guard', count, 12, splineId, staggerBps, extra, centerBps);
+const trenchPods = (
+  atTick: number,
+  count: number,
+  splineId: string,
+  staggerBps: number,
+  extra: SpawnExtra = {},
+  centerBps = TRENCH_C_BPS,
+): SpawnEventDef =>
+  trenchPack(atTick, 'enemy_sovereign_warden_shield', count, 20, splineId, staggerBps, extra, centerBps);
 /** Prism relays in trail on one spline (`spacingTicks` apart): on an orbit the fence is a rotating chord. */
 const relayTrail = (atTick: number, splineId: string, spacingTicks: number, extra: SpawnExtra = {}): SpawnEventDef =>
   spawn(atTick, 'enemy_sovereign_prism_relay', 2, spacingTicks, -1, 'spline', { splineId, ...extra });
@@ -376,17 +417,17 @@ export const SECTOR_10: SectorDef = {
         pods(349, 3, 'dive_hook_left'),
         guards(377, 5, 's_curve_left', { formationId: 3, formationBonusDrop: 'medal_cache' }),
         relayTrail(434, 'custom:6', 64),
-        pods(480, 3, 's_curve_right'),
+        pods(480, 3, 's_curve_left'),
         guards(513, 5, 'custom:0'),
-        guards(596, 5, 'dive_hook_left'),
+        guards(596, 5, 'custom:1'),
         relayTrail(620, 'custom:5', 64),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
         guards(92, 2, 'dive_hook_left', { coopOnly: true }),
         relayPair(277, 2_600, 4_800, { minThreatRank: 2 }),
-        guards(388, 2, 'dive_hook_right', { coopOnly: true }),
+        guards(388, 2, 'uturn_right_high', { coopOnly: true }),
         pods(554, 2, 'pincer_dive_right', { minThreatRank: 2 }),
-        guards(600, 2, 'pincer_dive_right', { coopOnly: true }),
-        ...wardenWing(563, 5_000, { minThreatRank: 4 }),
+        guards(600, 2, 'pincer_dive_left', { coopOnly: true }),
+        ...wardenWing(563, 2_400, { minThreatRank: 4 }),
       ],
     },
 
@@ -433,7 +474,7 @@ export const SECTOR_10: SectorDef = {
         silo(734, 5_000),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
         guards(130, 2, 'dive_hook_right', { coopOnly: true }),
-        pods(390, 2, 'pincer_dive_left', { minThreatRank: 2 }),
+        pods(390, 2, 'flank_entry_left', { minThreatRank: 2 }),
         guards(501, 2, 'dive_hook_left', { coopOnly: true }),
         // T4 second dorsal turret: staggered past the 636t Aegis Warden wing so the two never stack one shutter window.
         supercannon(706, 6_600, { minThreatRank: 4 }),
@@ -468,9 +509,9 @@ export const SECTOR_10: SectorDef = {
         spawn(48, 'enemy_fuel_depot', 1, 0, 6_600, 'scroll_ground', { hpScaleBps: 10_000 }),
         guards(77, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         supercannon(113, 2_600),
-        relayTrail(150, 'custom:6', 64),
-        // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt).
-        spawn(182, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
+        relayTrail(150, 'custom:4', 64),
+        // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt; atTick>=82 clears lead-in, x=213 px keeps 52 px hull on-screen).
+        spawn(84, 'enemy_retrofit_zeppelin', 1, 0, 7_900, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
         silo(212, 7_200),
@@ -480,9 +521,9 @@ export const SECTOR_10: SectorDef = {
         ace(242, 'custom:10', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
         ace(260, 'custom:11', { guaranteedDrop: 'medal_cache' }),
         relayTrail(320, 'custom:5', 64),
-        pods(395, 3, 'custom:2'),
-        relayPair(410, 2_600, 4_800),
-        guards(460, 3, 'dive_hook_right'),
+        pods(395, 3, 'flank_entry_right'),
+        relayPair(410, 3_600, 2_400),
+        guards(460, 3, 'sweep_right_wave'),
         ...wardenWing(520, 3_800),
         // The flight departs into the reactor breach: a last prism fence, the aft dorsal turret and a final escort weave.
         relayTrail(580, 'custom:5', 64),
@@ -492,7 +533,7 @@ export const SECTOR_10: SectorDef = {
         supercannon(830, 6_600),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
         guards(137, 2, 'dive_hook_right', { coopOnly: true }),
-        relayPair(429, 3_400, 4_200, { minThreatRank: 2 }),
+        relayPair(429, 3_700, 2_600, { minThreatRank: 2 }),
         pods(638, 2, 'pincer_dive_left', { coopOnly: true }),
         silo(766, 3_400, { minThreatRank: 4 }),
       ],
@@ -514,25 +555,25 @@ export const SECTOR_10: SectorDef = {
       // T5 fairness: no Threat-gated reinforcement inside the lethal 240 -> 120 px conduit (D-082) and the exhaust
       // vents flush on a 360 t clock, so a Spread or Seeker pilot at Threat 5 keeps a real lane through the trench.
       events: [
-        trenchGuards(8, 5, 'custom:12', 444),
+        trenchGuards(8, 5, 'custom:12', 444, {}, TRENCH_C_BPS),
         relayTrail(56, 'custom:7', 40),
-        trenchGuards(104, 4, 'custom:2', 296),
-        trenchPods(152, 3, 'custom:12', 296),
-        trenchGuards(201, 4, 'custom:12', 148),
-        relayTrail(249, 'custom:7', 30),
-        relaySolo(293, 'custom:8'),
-        trenchPods(331, 3, 'custom:2', 148),
-        trenchGuards(371, 4, 'custom:12', 148),
-        trenchGuards(420, 4, 'custom:2', 74),
-        relaySolo(464, 'custom:8'),
-        trenchGuards(509, 4, 'custom:13', 74),
-        relayTrail(553, 'custom:7', 30),
-        trenchPods(598, 3, 'custom:13', 74),
-        relaySolo(643, 'custom:8'),
-        trenchGuards(683, 3, 'custom:13', 74),
-        trenchPods(724, 2, 'custom:13', 74),
+        trenchGuards(104, 4, 'custom:2', 296, {}, TRENCH_R_BPS),
+        trenchPods(152, 3, 'custom:12', 296, {}, TRENCH_L_BPS),
+        trenchGuards(201, 4, 'custom:12', 148, {}, TRENCH_R_BPS),
+        relayTrail(249, 'custom:15', 64),
+        relaySolo(293, 'custom:8', { xFracBps: TRENCH_L_BPS, entryOffsetFx: 3_072 }),
+        trenchPods(331, 3, 'custom:2', 148, {}, TRENCH_L_BPS),
+        trenchGuards(371, 4, 'custom:12', 148, {}, TRENCH_R_BPS),
+        trenchGuards(420, 4, 'custom:12', 74, {}, TRENCH_LATE_R_BPS),
+        relaySolo(464, 'custom:8', { xFracBps: TRENCH_LATE_L_BPS, entryOffsetFx: 3_072 }),
+        trenchGuards(509, 4, 'custom:13', 74, {}, TRENCH_LATE_R_BPS),
+        relayTrail(535, 'custom:15', 48),
+        trenchPods(598, 3, 'custom:13', 74, {}, TRENCH_LATE_L_BPS),
+        relaySolo(655, 'custom:8', { xFracBps: 5_450, entryOffsetFx: 3_072 }),
+        trenchGuards(700, 3, 'custom:13', 74, {}, 4_850),
+        trenchPods(724, 2, 'custom:16', 74, {}, TRENCH_LATE_L_BPS),
         // Pressure-only escort (co-op): no Threat-gated reinforcement inside the lethal conduit.
-        trenchPods(279, 2, 'custom:13', 74, { coopOnly: true }),
+        trenchPods(45, 2, 'custom:13', 74, { coopOnly: true }, TRENCH_L_BPS),
       ],
     },
 
@@ -545,12 +586,12 @@ export const SECTOR_10: SectorDef = {
       isBreatherTail: true,
       events: [
         guards(8, 4, 'custom:0', { xStepBps: 2_048 }),
-        relayTrail(30, 'custom:5', 64),
+        relayTrail(48, 'custom:6', 64),
         // Red Blimp #4 -> guaranteed Power pickup before the Crimson Sovereign.
-        blimp(56, 5_000),
+        blimp(56, 2_600),
         // The last escorts clear the field before the boss warning ends, so no stray lance or shard rain falls
         // through the Sovereign's entry (a last-life pilot at Threat 5 gets a clean board for the finale).
-        pods(78, 3, 'custom:2'),
+        pods(78, 3, 'custom:2', { xFracBps: 1_200, entryOffsetFx: 3_072 }),
         guards(96, 4, 'custom:1', { xStepBps: -2_048 }),
       ],
     },

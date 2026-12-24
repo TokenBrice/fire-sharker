@@ -292,9 +292,14 @@ export const SECTOR_1: SectorDef = {
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Depot approach: a missile corvette pair holding the road in.
         { atTick: 80, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 70,
-          xFracBps: 7_000, xStepBps: -4_500, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+          xFracBps: 7_200, xStepBps: -3_600, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         { atTick: 97, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 60,
           xFracBps: 6_500, xStepBps: -3_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+        // Armored Zeppelin -> Module crate (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale;
+        // atTick >= 82 clears lead-in and exits before the center-lane mini-boss arrives).
+        { atTick: 100, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          guaranteedDrop: 'retrofit_crate' },
         // Depot escort gunship holding over the armored column.
         { atTick: 120, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
           xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S1_HP, path: 'hover_then_leave' },
@@ -303,15 +308,11 @@ export const SECTOR_1: SectorDef = {
         { atTick: 162, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
-        // Armored Zeppelin -> Module crate (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale).
-        { atTick: 185, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
-          guaranteedDrop: 'retrofit_crate' },
         // Depot escort: top-entry dive hooks in a 14t train.
         { atTick: 212, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_left' },
         { atTick: 242, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-          xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+          xFracBps: 1_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         // Depot-screen escort: a co-op pincer screen ahead of the gunship.
         { atTick: 323, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
@@ -319,7 +320,7 @@ export const SECTOR_1: SectorDef = {
         { atTick: 346, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // S1 Elite Mini-Boss: Iron Vanguard Gunship (800 HP, <= 12s par TTK, overlapping escorts).
-        { atTick: 369, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+        { atTick: 510, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 25_000,
           path: 'hover_then_leave', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
         // Mini-boss escort: right-to-left pincer in a 16t train (Squadron-Wipe Bonus #4).
@@ -412,22 +413,22 @@ export const SECTOR_1: SectorDef = {
         { atTick: 41, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         { atTick: 64, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
-          xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Fortress forward airfield: destructible hangar on the west bank (hull centre x = 64.8 px, dry turf).
         { atTick: 77, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         { atTick: 118, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 21,
           xFracBps: 1_000, xStepBps: 7_500, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 136, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
-          xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+          xFracBps: 3_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Fortress Fly-off: right-edge wave sweep in a 12t train (Squadron-Wipe Bonus #6).
         { atTick: 177, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'sweep_left_wave', formationId: 6, formationBonusDrop: 'medal_cache' },
         { atTick: 232, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
-          xFracBps: 8_500, xStepBps: -5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+          xFracBps: 8_500, xStepBps: -3_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         { atTick: 273, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
-          xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+          xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Aerial Super Bomber: left-edge cruise sweep across the fortress skyline (authored off-screen entry).
         { atTick: 282, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
@@ -437,7 +438,7 @@ export const SECTOR_1: SectorDef = {
         { atTick: 345, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         { atTick: 382, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 30,
-          xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+          xFracBps: 8_000, xStepBps: -2_800, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         { atTick: 432, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_right' },
         { atTick: 464, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,

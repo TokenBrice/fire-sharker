@@ -314,7 +314,7 @@ export const SECTOR_5: SectorDef = {
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
         // Armored Zeppelin -> medal cache (v0.9 g1: Module crates fly in S2 / S4 / S6 only; exempt from HP scale).
         { atTick: 145, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
           guaranteedDrop: 'medal_cache' },
         // Aerial Super Bomber gauntlet: left-edge five-leg cruise sweep (launched early so its long arc clears
         // before the Frozen Approach transit).

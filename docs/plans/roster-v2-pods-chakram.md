@@ -113,5 +113,5 @@ All 18 cards declare `bossFloorDeltaBps = 500` (all 24 new/reworked end builds f
     - **Classic T0:** Torch/Shark/Lancer/Shrike `12/12` (`31.1–35.5 s`), **Glaive `12/12` (`30.7 s`)**, **Wasp `12/12` (`26.5 s`)**.
     - **Core T2:** Torch `11/12` (`45.5 s`), **Glaive `7/12` (`43.8 s`)**, Fire Shark/Lancer/Shrike `5/12` (`44.8–48.9 s`), **Wasp `2/12` (`40.3 s`)**.
     - **Classic T2:** Torch/Shark/Lancer `12/12` (`35.3–40.0 s`), **Glaive `12/12` (`34.4 s`)**, Shrike `11/12` (`38.1 s`), **Wasp `11/12` (`30.0 s`)**.
-  - Re-froze `v7-planes-jets` (`pnpm freeze:art -- --pack v7-planes-jets --write`; `manifest.json` `d24b4034...`, `sheet.png` `8c8c96c7...`) and sim pins (`pnpm freeze:sim -- --write`; `CONTENT_HASH = 192_819_051` + all 20 golden hashes).
+  - Re-froze `v7-planes-jets` (`pnpm freeze:art -- --pack v7-planes-jets --write`; `manifest.json` `d24b4034...`, `sheet.png` `8c8c96c7...`) and sim pins (`pnpm freeze:sim -- --write`; reconciled with `main` Spawn Separation `1ee7193f` at `CONTENT_HASH = 429_718_376` + all 20 golden hashes).
   - Updated `docs/decisions.md` (amended D-018, D-023, D-030, D-057, D-077, D-093; added `D-097`) and `CORE_DESIGN.md`.

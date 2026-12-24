@@ -182,7 +182,7 @@ export const SECTOR_7: SectorDef = {
         { atTick: 636, enemyId: 'enemy_slag_burrower', count: 2, spacingTicks: 50,
           xFracBps: X_L1, xStepBps: 1_500, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 566, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
-          xFracBps: X_MID, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
+          xFracBps: X_R2, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
         { atTick: 657, enemyId: 'enemy_slag_valve', count: 1, spacingTicks: 0,
           xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 676, enemyId: 'enemy_caldera_phalanx', count: 2, spacingTicks: 50,
@@ -312,16 +312,16 @@ export const SECTOR_7: SectorDef = {
         // From here every target sits in the left lanes until the central crack has closed (the inner columns,
         // clear of the live left margin).
         { atTick: 326, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
-          xFracBps: X_L2, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
+          xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
         // Armored Zeppelin -> medal cache (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt).
         { atTick: 351, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: X_L2, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
           guaranteedDrop: 'medal_cache' },
         // Attrition stagger: this phalanx's ram fans land only after the crack has closed.
         { atTick: 372, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
           xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 423, enemyId: 'enemy_slag_burrower', count: 1, spacingTicks: 0,
-          xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 426, enemyId: 'enemy_slag_valve', count: 1, spacingTicks: 0,
           xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         // Destructible gantry span over the left slag channel (clear of both left-margin eruptions).
@@ -352,7 +352,7 @@ export const SECTOR_7: SectorDef = {
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'dive_hook_right',
           minThreatRank: 4 },
         { atTick: 834, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
-          xFracBps: X_R4, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+          xFracBps: X_R1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
       ],
     },
 
@@ -465,15 +465,16 @@ export const SECTOR_7: SectorDef = {
         { atTick: 248, enemyId: 'enemy_ignis_drill_seg', count: 3, spacingTicks: 88,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:0' },
         // Flanking valves: burst one while the convoy bores through its lane to slag the drill. Attrition stagger:
-        // the pair (and the burrower it chain-kills) arrives 16t+ after the first left eruption has closed.
+        // the pair (and the burrower it chain-kills) arrives 16t+ after the first left eruption has closed, offset
+        // to X_L3 so they clear the drill's x=84 px bore line while staying inside its Slag Surge reach.
         { atTick: 262, enemyId: 'enemy_slag_burrower', count: 1, spacingTicks: 0,
-          xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
-        { atTick: 268, enemyId: 'enemy_slag_valve', count: 2, spacingTicks: 40,
-          xFracBps: X_L1, xStepBps: 4_400, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+        { atTick: 290, enemyId: 'enemy_slag_valve', count: 2, spacingTicks: 40,
+          xFracBps: X_L3, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 286, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'dive_hook_right' },
-        { atTick: 357, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
-          xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+        { atTick: 340, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         // An inner-column pod holds the left lanes through the central crack.
         { atTick: 418, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
           xFracBps: X_L2, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
@@ -490,7 +491,7 @@ export const SECTOR_7: SectorDef = {
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'dive_hook_right',
           formationId: 1, formationBonusDrop: 'medal_cache' },
         { atTick: 644, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
-          xFracBps: X_R1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+          xFracBps: X_R4, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 656, enemyId: 'enemy_slag_burrower', count: 2, spacingTicks: 40,
           xFracBps: X_L3, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 775, enemyId: 'enemy_slag_burrower', count: 1, spacingTicks: 0,
@@ -507,7 +508,7 @@ export const SECTOR_7: SectorDef = {
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'pincer_dive_left',
           minThreatRank: 4 },
         { atTick: 894, enemyId: 'enemy_slag_valve', count: 1, spacingTicks: 0,
-          xFracBps: X_R1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+          xFracBps: X_R4, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
       ],
     },
 
@@ -598,10 +599,10 @@ export const SECTOR_7: SectorDef = {
         { atTick: 100, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
           xFracBps: X_MID, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
         { atTick: 210, enemyId: 'enemy_slag_burrower', count: 1, spacingTicks: 0,
-          xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 222, enemyId: 'enemy_slag_burrower', count: 2, spacingTicks: 40,
           xFracBps: X_L1, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
-        { atTick: 240, enemyId: 'enemy_slag_valve', count: 1, spacingTicks: 0,
+        { atTick: 244, enemyId: 'enemy_slag_valve', count: 1, spacingTicks: 0,
           xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         // Squadron 1: rear-climb flare ambush (Squadron-Wipe -> medal cache).
         { atTick: 300, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 14,

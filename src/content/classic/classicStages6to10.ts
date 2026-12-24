@@ -219,7 +219,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     k.bombDepot(R(79), C(6)),
     k.air(976, 'enemy_mirage_ace', 3, 18, 'uturn_left_high', -2_048),
     k.ground(R(87), 'enemy_rocket_battery', C(16)),
-    k.air(1_104, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(1_104, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(95), 'enemy_desert_shutter_bunker', C(5)),
     k.air(1_232, 'enemy_heavy_gunship', 1, 0, 'bomber_pause_broadside', 0),
     k.desertConvoy(R(101), C(10)),
@@ -239,7 +239,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     // Squadron 3: figure-8 patrol weaving over the trench ramparts.
     k.air(1_872, 'enemy_mirage_ace', 3, 14, 'figure8_patrol_right', -2_048, { formationId: 3 }),
     k.ground(R(143), 'enemy_desert_shutter_bunker', C(3)),
-    k.air(2_000, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(2_000, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     k.ground(R(151), 'enemy_rail_cannon_car', C(14)),
     // Desert Heavy #2: trench siege landship (twin welded barbette pods).
     k.landship(R(155), C(6)),
@@ -271,7 +271,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     k.ground(3_264, 'enemy_light_tank', C(15)),
     // Desert Hangar #3 exiting the trench maze onto the boss flats (r228..287).
     k.hangar(R(231), C(14)),
-    k.air(3_408, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(3_408, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     // Red Blimp #3 -> guaranteed Power pickup before the Super-Bomber.
     k.redBlimp(3_472, 4_500),
     k.ground(R(239), 'enemy_heavy_tank', C(5)),
@@ -279,7 +279,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     k.air(3_536, 'enemy_dune_skimmer', 3, 18, 'pincer_left_to_right', -2_560, { formationId: 6 }),
     k.air(3_536, 'enemy_dune_skimmer', 3, 18, 'pincer_right_to_left', 2_560, { formationId: 6 }),
     k.fuelDepot(R(247), C(6)),
-    k.air(3_664, 'enemy_scout_fighter', 4, 10, 'sweep_left_low', -2_560),
+    k.air(3_664, 'enemy_scout_fighter', 4, 16, 'sweep_left_low', 0),
     k.ground(R(255), 'enemy_desert_shutter_bunker', C(14)),
     k.air(3_792, 'enemy_mirage_ace', 3, 16, 'pincer_dive_right', 2_560),
     k.ground(R(263), 'enemy_rocket_battery', C(5)),
@@ -316,10 +316,10 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
     k.air(80, 'enemy_scout_fighter', 3, TIGHT, 'sweep_right_wave', -2_560, { formationId: 1 }),
     k.air(80, 'enemy_scout_fighter', 3, TIGHT, 'sweep_left_wave', 2_560, { formationId: 1 }),
     k.ground(R(31), 'enemy_light_tank', C(14)),
-    k.air(208, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(208, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     // r39: east city blocks c12..18 are solid land (avoid west water pocket c0..6).
     k.ground(R(39), 'enemy_aa_turret', C(14)),
-    k.air(336, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(336, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // r47: central city blocks c4..14 are solid land.
     k.fuelDepot(R(47), C(6)),
     k.air(464, 'enemy_scout_fighter', 4, 12, 's_curve_right', -2_048),
@@ -339,7 +339,7 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
     k.ground(R(79), 'enemy_light_tank', C(14), { count: 2, spacingTicks: LOOSE }),
     k.air(976, 'enemy_scout_fighter', 4, 12, 'uturn_left_high', -2_048),
     k.ground(R(87), 'enemy_heavy_tank', C(6)),
-    k.air(1_104, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(1_104, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(95), 'enemy_aa_turret', C(15)),
     k.air(1_232, 'enemy_scout_fighter', 4, 12, 'sweep_right_low', 2_048),
     k.truckConvoy(R(103), C(10)),
@@ -361,10 +361,10 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
     k.air(1_872, 'enemy_carrier_ace', 3, 18, 'ace_loop_ccw', -2_560, { formationId: 3 }),
     k.ground(R(143), 'enemy_aa_turret', C(16)),
     k.sea(R(152), 'enemy_gunboat', C(4)),
-    k.air(2_000, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(2_000, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // Inner Metropolis avenues (r154..214, solid land c5..19 every row).
     k.ground(R(159), 'enemy_heavy_tank', C(14)),
-    k.air(2_128, 'enemy_scout_fighter', 4, 12, 's_curve_right', -2_048),
+    k.air(2_128, 'enemy_scout_fighter', 4, 14, 'sweep_left_wave', 2_560),
     // City Apron Hangar #2 (r167 c13..15 solid land).
     k.hangar(R(167), C(14)),
     // Red Blimp #2 -> guaranteed Power pickup.
@@ -376,7 +376,7 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
     k.fuelDepot(R(183), C(14)),
     k.air(2_512, 'enemy_scout_fighter', 4, 12, 'sweep_right_wave', -2_560),
     k.ground(R(191), 'enemy_shutter_bunker', C(10)),
-    k.air(2_640, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(2_640, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(199), 'enemy_heavy_tank', C(13)),
     // Squadron 5: mirror cross-screen pincers approaching the canal basin.
     k.air(2_768, 'enemy_carrier_ace', 3, 18, 'pincer_left_to_right', -2_560, { formationId: 5 }),
@@ -394,7 +394,7 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
     k.air(3_280, 'enemy_carrier_ace', 4, 14, 'figure8_patrol_left', 2_048, { formationId: 6 }),
     // Metropolis Heavy #2: canal armored cruiser strictly in c4..10 deep water (twin welded barbette pods).
     k.cruiser(R(234), C(7)),
-    k.air(3_408, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(3_408, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     k.ground(R(239), 'enemy_shutter_bunker', C(13)),
     k.air(3_536, 'enemy_flank_interceptor', 2, 35, 'flank_entry_right', 3_072, { minThreatRank: 1 }),
     k.air(3_536, 'enemy_carrier_ace', 3, 14, 'pincer_dive_left', -2_560),
@@ -402,9 +402,9 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
     k.air(3_664, 'enemy_scout_fighter', 4, 12, 's_curve_right', -2_048),
     // East Pier Hangar #3 (r255 c12..14 solid concrete quay).
     k.hangar(R(255), C(13)),
-    k.air(3_792, 'enemy_super_bomber', 1, 0, 'bomber_cruise_sweep', 0),
+    k.air(3_792, 'enemy_super_bomber', 1, 0, 'bomber_pause_broadside', 0),
     k.seaConvoy(R(263), C(7)),
-    k.air(3_920, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(3_920, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.fuelDepot(R(267), C(13)),
     k.sea(R(271), 'enemy_gunboat', C(6), { count: 2, spacingTicks: LOOSE, xStepBps: 1_000 }),
     k.air(4_048, 'enemy_carrier_ace', 4, 14, 'uturn_right_high', 2_048),
@@ -460,7 +460,7 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.seaConvoy(R(81), C(6)),
     k.air(976, 'enemy_carrier_ace', 4, 14, 'pincer_left_to_right', -2_560),
     k.sea(R(89), 'enemy_gunboat', C(12), { count: 2, spacingTicks: LOOSE, xStepBps: -1_500 }),
-    k.air(1_104, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(1_104, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     // Reef Heavy #1: heavy fleet cruiser on open reef water (r98 c0..19 water, twin welded barbette pods).
     k.cruiser(R(98), C(10)),
     k.air(1_232, 'enemy_carrier_ace', 4, 12, 'sweep_right_low', 2_048),
@@ -474,13 +474,13 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.air(1_616, 'enemy_carrier_ace', 4, 14, 'uturn_left_high', -2_048),
     k.sea(R(129), 'enemy_gunboat', C(4), { count: 2, spacingTicks: LOOSE, xStepBps: 1_500 }),
     k.air(1_744, 'enemy_carrier_ace', 3, 18, 'pincer_dive_left', -2_560, { minThreatRank: 1 }),
-    k.air(1_744, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(1_744, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     k.sea(R(137), 'enemy_destroyer', C(13)),
     // Squadron 4: mirror dive hooks approaching the mid-sea gun platforms.
     k.air(1_872, 'enemy_flank_interceptor', 2, 18, 'dive_hook_left', -2_048, { formationId: 4 }),
     k.air(1_872, 'enemy_flank_interceptor', 2, 18, 'dive_hook_right', 2_048, { formationId: 4 }),
     k.sea(R(145), 'enemy_gunboat', C(12), { count: 2, spacingTicks: LOOSE }),
-    k.air(2_000, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(2_000, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // Mid-Sea Armored Gun Platforms (r153..161, solid steel c5..9): hangar + flak + fuel depot strictly on solid steel!
     k.hangar(R(154), C(7)),
     // Squadron 5: mirror barrel loops over the mid-sea platform.
@@ -488,10 +488,10 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.air(2_128, 'enemy_carrier_ace', 4, 18, 'ace_loop_ccw', -2_560, { formationId: 5 }),
     k.ground(R(159), 'enemy_heavy_turret', C(7)),
     k.fuelDepot(R(160), C(6)),
-    k.air(2_256, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(2_256, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     // South Shoal Reef channel (r167..195, open deep water east c11..19 & full water r171..195).
     k.sea(R(167), 'enemy_gunboat', C(14)),
-    k.air(2_384, 'enemy_scout_fighter', 5, 12, 's_curve_right', -2_048),
+    k.air(2_384, 'enemy_scout_fighter', 5, 14, 'sweep_left_wave', 2_560),
     k.sea(R(173), 'enemy_gunboat', C(6), { count: 2, spacingTicks: LOOSE }),
     // Stage 8 Armored Zeppelin -> guaranteed `retrofit_crate` (~52.1% scroll).
     k.zeppelin(2_400, 5_000),
@@ -506,7 +506,7 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.ground(R(198), 'enemy_coastal_battery', C(4)),
     k.air(2_768, 'enemy_scout_fighter', 4, 12, 'sweep_right_wave', -2_560),
     k.ground(R(203), 'enemy_aa_turret', C(4)),
-    k.air(2_896, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(2_896, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // Platform Hangar #2 (r208 c2..6 solid steel; 848 px from Hangar #1).
     k.hangar(R(208), C(4)),
     k.air(3_024, 'enemy_flank_interceptor', 2, 35, 'flank_entry_right', 3_072, { minThreatRank: 1 }),
@@ -517,7 +517,7 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.fuelDepot(R(218), C(4)),
     // Open Deep Ocean Boss Approach (r221..287, 100% deep water c0..19).
     k.sea(R(223), 'enemy_gunboat', C(10)),
-    k.air(3_280, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(3_280, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.sea(R(231), 'enemy_destroyer', C(14)),
     k.air(3_408, 'enemy_heavy_gunship', 1, 0, 'bomber_pause_broadside', 0),
     // Squadron 7: mirror cross-screen pincers into the carrier battle group.
@@ -525,11 +525,11 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.air(3_536, 'enemy_carrier_ace', 3, 18, 'pincer_right_to_left', 2_560, { formationId: 7 }),
     k.seaConvoy(R(239), C(8)),
     // Red Blimp #2 -> guaranteed Power pickup before `boss_c8_carrier`.
-    k.redBlimp(3_664, 6_800),
+    k.redBlimp(3_664, 2_800),
     k.sea(R(247), 'enemy_gunboat', C(5), { count: 2, spacingTicks: LOOSE, xStepBps: 2_000 }),
     k.air(3_792, 'enemy_carrier_ace', 4, 14, 'uturn_center_left', -2_048),
     k.sea(R(255), 'enemy_destroyer', C(12)),
-    k.air(3_920, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(3_920, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.sea(R(263), 'enemy_gunboat', C(7), { count: 2, spacingTicks: LOOSE }),
     k.air(4_048, 'enemy_heavy_gunship', 1, 0, 'bomber_pause_broadside', 0),
     k.sea(R(271), 'enemy_destroyer', C(10)),
@@ -562,7 +562,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.air(80, 'enemy_cryo_interceptor', 3, TIGHT, 'sweep_right_wave', -2_560, { formationId: 1 }),
     k.air(80, 'enemy_cryo_interceptor', 3, TIGHT, 'sweep_left_wave', 2_560, { formationId: 1 }),
     k.ground(R(31), 'enemy_shutter_bunker', C(14)),
-    k.air(208, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(208, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(39), 'enemy_heavy_tank', C(6)),
     k.air(336, 'enemy_cryo_interceptor', 4, 14, 'pincer_right_to_left', 3_072),
     k.fuelDepot(R(47), C(5)),
@@ -581,7 +581,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.ground(R(79), 'enemy_heavy_crawler', C(6)),
     k.air(976, 'enemy_cryo_interceptor', 4, 14, 'uturn_left_high', -2_048),
     k.ground(R(87), 'enemy_radar_spire', C(15)),
-    k.air(1_104, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(1_104, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(95), 'enemy_shutter_bunker', C(5)),
     k.air(1_232, 'enemy_glacier_gunship', 1, 0, 'bomber_pause_broadside', 0),
     // Wide Ice Plains & Pipeline Complex (r105..188): radar nodes, crawlers, landship #1, bomb depot.
@@ -593,7 +593,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.air(1_488, 'enemy_cryo_interceptor', 4, 14, 'figure8_patrol_right', -2_048, { formationId: 3 }),
     // Glacier Heavy #1: armored arctic landship on the wide ice plain (twin welded barbette pods).
     k.landship(R(119), C(8)),
-    k.air(1_616, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(1_616, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     k.ground(R(127), 'enemy_heavy_crawler', C(14)),
     k.air(1_744, 'enemy_cryo_interceptor', 3, 18, 'pincer_dive_right', 2_560, { minThreatRank: 1 }),
     k.air(1_744, 'enemy_cryo_mine_drone', 2, 36, 'sweep_right_low', 2_048),
@@ -603,7 +603,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.air(1_872, 'enemy_cryo_interceptor', 3, 18, 'ace_loop_ccw', -2_560, { formationId: 4 }),
     // Glacier Bomb Depot on the rust pipeline depot pad (r143).
     k.bombDepot(R(143), C(8)),
-    k.air(2_000, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(2_000, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // Glacier Hangar #2 beside the pumping station (r151, 1_408 px from Hangar #1).
     k.hangar(R(151), C(6)),
     k.air(2_128, 'enemy_cryo_interceptor', 4, 12, 'uturn_center_right', 2_048),
@@ -632,7 +632,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.hover(3_216, 'enemy_glacier_gunship', C(10), { hpScaleBps: 56_000, isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
     k.ground(R(227), 'enemy_light_tank', C(15), { count: 2, spacingTicks: LOOSE }),
     k.ground(R(233), 'enemy_radar_spire', C(4)),
-    k.air(3_408, 'enemy_scout_fighter', 4, 12, 'sweep_left_low', -2_560),
+    k.air(3_408, 'enemy_scout_fighter', 4, 16, 'sweep_left_low', 0),
     // Glacier Heavy #2: armored snow landship rolling down the twin pipeline corridor (twin welded barbette pods).
     k.landship(R(239), C(9)),
     k.air(3_536, 'enemy_flank_interceptor', 2, 35, 'flank_entry_right', 3_072, { minThreatRank: 1 }),
@@ -642,7 +642,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.redBlimp(3_664, 6_500),
     // Glacier Hangar #3 on the north pipeline terminus (r255, 1_728 px from Hangar #2).
     k.hangar(R(255), C(8)),
-    k.air(3_792, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(3_792, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(263), 'enemy_heavy_crawler', C(14)),
     // Broad Open Glacial Plain (r266..299): final snow armor & cryo wings into `boss_c9_hovercraft_trio`.
     k.air(3_920, 'enemy_cryo_interceptor', 4, 16, 'ace_loop_cw', 2_560),
@@ -658,7 +658,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
     k.air(4_432, 'enemy_cryo_interceptor', 3, 18, 'pincer_left_to_right', -2_560, { formationId: 7 }),
     k.air(4_432, 'enemy_cryo_interceptor', 3, 18, 'pincer_right_to_left', 2_560, { formationId: 7 }),
     k.ground(4_496, 'enemy_shutter_bunker', C(5)),
-    k.air(4_560, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(4_560, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     k.ground(4_624, 'enemy_heavy_crawler', C(12)),
     k.air(4_696, 'enemy_cryo_interceptor', 4, 12, 's_curve_right', -2_048),
   ];
@@ -699,7 +699,7 @@ function buildStage10Events(): ScrollSpawnEventDef[] {
     k.ground(R(71), 'enemy_heavy_turret', C(4)),
     // Citadel Heavy #1: fortress siege landship on the armor deck (r79 is 100% solid, twin welded barbette pods).
     k.landship(R(79), C(12)),
-    k.air(976, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(976, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     k.ground(R(87), 'enemy_shutter_bunker', C(5)),
     // Red Blimp #1 -> guaranteed Power pickup.
     k.redBlimp(1_104, 3_200),
@@ -717,20 +717,20 @@ function buildStage10Events(): ScrollSpawnEventDef[] {
     k.fuelDepot(R(127), C(10)),
     // East interior canal gunboat patrol strictly on water (`c17`, r128)!
     k.sea(R(128), 'enemy_gunboat', C(17)),
-    k.air(1_744, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(1_744, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.ground(R(135), 'enemy_heavy_turret', C(12)),
     // Squadron 3: mirror barrel loops over the canal locks.
     k.air(1_872, 'enemy_aegis_ace', 4, 18, 'ace_loop_cw', 2_560, { formationId: 3 }),
     k.air(1_872, 'enemy_aegis_ace', 4, 18, 'ace_loop_ccw', -2_560, { formationId: 3 }),
     k.ground(R(143), 'enemy_citadel_flak_turret', C(10)),
-    k.air(2_000, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(2_000, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // Citadel Hangar #2 on the central lock island (r151 c7..9 solid deck; 1_408 px from Hangar #1).
     k.hangar(R(151), C(8)),
     // East interior canal gunboat patrol strictly on water (`c18`, r152 & r160)!
     k.sea(R(152), 'enemy_gunboat', C(18)),
-    k.air(2_128, 'enemy_aegis_ace', 4, 12, 's_curve_right', -2_048),
+    k.air(2_128, 'enemy_aegis_ace', 4, 14, 'pincer_right_to_left', 2_560),
     k.sea(R(160), 'enemy_gunboat', C(17)),
-    k.air(2_176, 'enemy_super_bomber', 1, 0, 'bomber_pause_broadside', 0),
+    k.air(2_176, 'enemy_super_bomber', 1, 0, 'bomber_cruise_sweep', 0),
     k.ground(R(167), 'enemy_shutter_bunker', C(6)),
     k.air(2_256, 'enemy_sky_frigate', 1, 0, 'bomber_pause_broadside', 0),
     k.air(2_256, 'enemy_flank_interceptor', 2, 35, 'rear_climb_right', -2_048, { coopOnly: true }),
@@ -759,7 +759,7 @@ function buildStage10Events(): ScrollSpawnEventDef[] {
     // Citadel Hangar #3 on the inner armor bay (r231; 1_280 px from Hangar #2).
     k.hangar(R(231), C(14)),
     k.air(3_408, 'enemy_aegis_ace', 4, 12, 's_curve_right', -2_048),
-    k.air(3_408, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_left', 0),
+    k.air(3_408, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_left', 0),
     k.fuelDepot(R(239), C(5)),
     k.air(3_536, 'enemy_citadel_rail_drone', 2, 36, 'sweep_left_low', -2_560),
     k.ground(R(247), 'enemy_heavy_turret', C(6)),
@@ -768,9 +768,9 @@ function buildStage10Events(): ScrollSpawnEventDef[] {
     k.air(3_664, 'enemy_aegis_ace', 4, 18, 'ace_loop_cw', 2_560, { formationId: 6 }),
     k.air(3_664, 'enemy_aegis_ace', 4, 18, 'ace_loop_ccw', -2_560, { formationId: 6 }),
     k.ground(R(255), 'enemy_citadel_flak_turret', C(14)),
-    k.air(3_792, 'enemy_sky_frigate', 1, 0, 'bomber_cruise_sweep', 0),
+    k.air(3_792, 'enemy_sky_frigate', 1, 0, 'bomber_pause_broadside', 0),
     k.ground(R(263), 'enemy_shutter_bunker', C(9)),
-    k.air(3_920, 'enemy_torpedo_bomber', 2, 20, 'carrier_launch_right', 0),
+    k.air(3_920, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
     // Final Fortress Courtyard (r266..299, 100% solid brick & steel decks): elite escort into `boss_c10_mega_fortress`.
     k.ground(R(271), 'enemy_heavy_crawler', C(5)),
     k.air(4_048, 'enemy_citadel_rail_drone', 2, 36, 'rear_climb_left', 2_048),
