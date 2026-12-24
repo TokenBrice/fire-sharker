@@ -1,62 +1,61 @@
-// Fire Sharker Overhauls v4 — HG-9 Torch Bulwark (`wpn_flame`) Overhaul seeds (docs/plans/overhauls-v4.md §3, on the
-// v3 cards of docs/plans/overhauls-v3.md §4). Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
+// Fire Sharker Overhauls v4 — HG-9 Iron Bastion (`wpn_flame`) Breach Flak Cannon Overhaul seeds
+// (docs/plans/bulwark-iron-bastion-revamp.md §3). Internal keys `lance` / `napalm` / `backdraft` are preserved for
+// lossless `wu_flame_*` card IDs and bitmasks. Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Boss deltas: [floor = condition unmet, peak = met].
 //
-//   LANCE     condition = heat (built by held Focus, cooled at half rate unfocused). Each rank adds a floor bonus.
-//             Full heat earns the peak.
-//   NAPALM    condition = your slag on the boss part (a Firewall link 100%, an anchor 50%). Open sky is the floor.
-//   BACKDRAFT condition = the Aegis ring touching the boss part (point blank).
-// D-077: five picks floor at 1.25× or 1.30× with Thermal Aegis Ring.
+//   BREACH   (lance)     condition = overpressure (built by held Focus, cooled at half rate unfocused). Strictly <= 180 px.
+//   BARRAGE  (napalm)    condition = flak barrier / beacon on the boss part (link 100%, beacon 50%). Open sky is the floor.
+//   BASTION  (backdraft) condition = Aegis flak ring touching the boss part (point blank).
+// D-077: five picks floor at 1.25× or 1.30× with Aegis Flak Ring.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
  * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
- * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). D-076: the highest legal peak (Jet Lance +
- * Heat Build + the Firewall Capstone at full heat with a link on the boss, 1.58×), so no legal peak is clipped.
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). D-076: the highest legal peak (Shaped Charge +
+ * Overpressure + Iron Curtain Capstone at full pressure with a link on the boss, 1.58×), so no legal peak is clipped.
  */
 export const FLAME_BOSS_TARGET_CEILING_BPS = 15_800;
 
 export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'lance',
-    name: 'LANCE',
-    summary: 'Focus narrows the torch into a jet that heats up while held.',
+    name: 'BREACH',
+    summary: 'Focus narrows the flak cone into a short-range armor-cracking breach cannon.',
     cards: [
       {
-        title: 'Jet Lance',
-        subtitle: 'Focus jet',
-        summary: 'Focus halves the cone, adds 40% reach and +1 pierce, and melts 25% of stage armor at any range.',
+        title: 'Shaped Charge',
+        subtitle: 'Breach cone',
+        summary: 'Focus halves the flak cone, adds +1 pierce and strips 35% of stage armor inside the 115–180 px cap.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, armorPenBps: 2_500, convergeRefBps: 8_000 },
+        params: { coneBps: 5_000, pierceBonus: 1, armorPenBps: 3_500, convergeRefBps: 8_000 },
       },
       {
-        title: 'Heat Build',
+        title: 'Overpressure',
         subtitle: 'Hold Focus',
-        summary: 'Each 0.5 s of Focus adds 25% damage up to +100%. Heat cools at half speed when you let go.',
-        // Heat is the condition: heat 0 sits on the floor (no cost), 4 steps on the peak.
+        summary: 'Each 0.5 s of Focus adds +25% stage damage up to +100%. Pressure cools at half speed unfocused.',
+        // Overpressure is the condition: pressure 0 sits on the floor (no cost), 4 steps on the peak.
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_300,
         primitive: 'standard',
-        params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, focusHoldTicks: 30, rampMaxBps: 10_000 },
+        params: { coneBps: 5_000, pierceBonus: 1, focusHoldTicks: 30, rampMaxBps: 10_000 },
       },
       {
-        title: 'White Heat',
-        subtitle: 'Max heat',
-        summary: 'Heat climbs to +200%. Full heat ignites foes. Burning kills burst into fireballs.',
+        title: 'Bunker Buster',
+        subtitle: 'Max pressure',
+        summary: 'Pressure climbs to +200%. Full pressure fractures foes; fractured kills blast 34 px tungsten shrapnel.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 2_800,
         primitive: 'standard',
         params: {
           coneBps: 5_000,
-          reachBps: 14_000,
           pierceBonus: 1,
           focusHoldTicks: 30,
           rampMaxBps: 20_000,
           burnDpsSub: 4_800,
           burnTicks: 120,
-          splashRadiusFx: 8_192,
+          splashRadiusFx: 8_704,
           procsPerTick: 6,
         },
       },
@@ -64,26 +63,35 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   },
   {
     key: 'napalm',
-    name: 'NAPALM',
-    summary: 'Burn air and ground foes with fire trails and slag walls.',
+    name: 'BARRAGE',
+    summary: 'Push forward for faster flak volleys and wall off the front with flak beacons.',
     cards: [
       {
-        title: 'Scorched Earth',
-        subtitle: 'Burning ground',
-        summary: 'Flames leave 28 px patches for 4 s that burn air and ground foes and jam ground guns.',
+        title: 'Recoil Drive',
+        subtitle: 'Forward push',
+        summary: 'Pushing forward adds +15% fire rate. End-cap flak leaves 28 px craters (4 s) that shred foes and jam guns.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { durationTicks: 240, splashRadiusFx: 7_168, periodTicks: 20, burnDpsSub: 2_400, jamTicks: 20, jamScaleBps: 0 },
+        params: {
+          cadenceBonusBps: 1_500,
+          durationTicks: 240,
+          splashRadiusFx: 7_168,
+          periodTicks: 20,
+          burnDpsSub: 2_400,
+          jamTicks: 20,
+          jamScaleBps: 0,
+        },
       },
       {
-        title: 'Slag Anchors',
-        subtitle: 'Plant slag',
-        summary: 'Hold still or Focus for 0.2 s to plant slag at impact. Up to 4 anchors deal double pulse damage and jam guns.',
+        title: 'Flak Beacons',
+        subtitle: 'Plant beacon',
+        summary: 'Hold still or Focus 0.2 s to plant a flak beacon (cap 4) that pulses ×2 concussive shrapnel and jams guns.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'anchor',
         params: {
+          cadenceBonusBps: 1_500,
           durationTicks: 240,
           splashRadiusFx: 7_168,
           periodTicks: 20,
@@ -100,13 +108,14 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         },
       },
       {
-        title: 'Firewall',
-        subtitle: 'Slag walls',
-        summary: 'Walls ignite air and ground foes, halve bullet speed and boost hits on boss parts touching the wall.',
+        title: 'Iron Curtain',
+        subtitle: 'Flak barrier',
+        summary: 'Beacons link into a flak barrier that slows enemy bullets to 50%, shreds foes and boosts boss hits.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 3_000,
         primitive: 'anchor',
         params: {
+          cadenceBonusBps: 1_500,
           durationTicks: 240,
           splashRadiusFx: 7_168,
           periodTicks: 20,
@@ -128,31 +137,31 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   },
   {
     key: 'backdraft',
-    name: 'BACKDRAFT',
-    summary: 'Thermal pulses hit nearby foes and cut incoming ordnance.',
+    name: 'BASTION',
+    summary: 'Concussive flak pulses intercept close threats and reflect incoming ordnance.',
     cards: [
       {
-        title: 'Ordnance Cutter',
+        title: 'Flak Screen',
         subtitle: 'Cut and burst',
-        summary: 'While firing, pulse 96 px every second for 60% volley damage. Flames and pulses cut and burst ordnance.',
+        summary: 'While firing, emit a 96 px flak pulse every 1.0 s (60% volley dmg). Shells and pulses cut ordnance.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { cutsOrdnance: true, splashRadiusFx: 6_144, periodTicks: 60, nearRangeFx: 24_576, nearDamageBps: 6_000 },
       },
       {
-        title: 'Return to Sender',
+        title: 'Counter-Battery',
         subtitle: 'Reflect',
-        summary: 'Pulse every 0.75 s for 85% volley damage. Cut missiles and rockets fly back at their launcher. Mines burst.',
+        summary: 'Pulses fire every 0.75 s (85% volley dmg). Cut rockets and missiles ricochet back at their launcher.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { cutsOrdnance: true, reflectsOrdnance: true, splashRadiusFx: 6_144, periodTicks: 45, nearRangeFx: 24_576, nearDamageBps: 8_500 },
       },
       {
-        title: 'Thermal Aegis Ring',
-        subtitle: 'Cutter ring',
-        summary: '6 cutters orbit at 56 px, cut ordnance, burn foes and jam open boss guns. The ring covers nearby allies.',
+        title: 'Aegis Flak Ring',
+        subtitle: 'Shield ring',
+        summary: '6 flak shields orbit at 56 px, reflect ordnance, shred close foes and jam open boss guns. Covers allies.',
         bossFloorDeltaBps: 1_000,
         bossPeakDeltaBps: 1_300,
         primitive: 'orbit',

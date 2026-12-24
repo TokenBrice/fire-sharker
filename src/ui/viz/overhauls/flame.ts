@@ -1,13 +1,15 @@
-// Overhauls v3 — `wpn_flame` (Torch Bulwark) Overhaul preview hook. The Shot Pattern Preview models the LANCE family (the
-// focused jet's 50% cone and extra pierce; White Heat's ignition and fireball burst as burn + splash; heat and its
-// unfocused −20% cost are damage, with no geometry) and the NAPALM family's burning-ground flourish (burn + splash). The
-// preview has no reach channel, so Scorched Earth's −15% reach is not drawn. NAPALM anchors / links and every BACKDRAFT
-// card (ordnance cutting and bursts, reflection, the Aegis ring and its −25% damage cost) have no preview geometry and
-// draw the bare tier.
+// Overhauls v4 — `wpn_flame` (HG-9 Iron Bastion) Breach Flak Cannon Overhaul preview hook.
+// Models all 9 Iron Bastion cards in `ShotPatternPreview`:
+//   - BREACH  (`lance`, bits 0..2): Shaped Charge 50% focused cone + pierce without stretching the 115–180 px hard flak
+//     wall, Overpressure ramp, Bunker Buster fracture/shrapnel burst.
+//   - BARRAGE (`napalm`, bits 3..5): Recoil Drive +15% fire rate + end-cap crater flourish, Flak Beacons N2 anchors
+//     (`OVERHAUL_CARD_VISUALS.wu_flame_napalm_2`), Iron Curtain linked shock barrier (`OVERHAUL_CARD_VISUALS.wu_flame_napalm_3`).
+//   - BASTION (`backdraft`, bits 6..8): Flak Screen 1.0 s & Counter-Battery 0.75 s 96 px flak shockwaves, Aegis Flak Ring
+//     6 orbiting flak shields (`OVERHAUL_CARD_VISUALS.wu_flame_backdraft_3`).
 import type { OverhaulPreviewHook } from './types';
 
-/** LANCE (bits 0..2) and NAPALM (bits 3..5). */
-const MODELED_BITS = 0b000_111_111;
+/** All 9 Iron Bastion Overhaul bits (BREACH 0..2, BARRAGE 3..5, BASTION 6..8). */
+const MODELED_BITS = 0b111_111_111;
 
 export const FLAME_PREVIEW_HOOK: OverhaulPreviewHook = {
   modeledMask(mask) {

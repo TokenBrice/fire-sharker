@@ -62,9 +62,9 @@ export type LightLayerMode = 0 | 1 | 2;
 const MAX_EXPLOSION_LIGHTS = 5;
 const REDUCED_FLASH_LIGHT_SCALE = 0.35;
 
-const FLAME_R = ((WEAPON.flame.mid >>> 16) & 255) / 255;
-const FLAME_G = ((WEAPON.flame.mid >>> 8) & 255) / 255;
-const FLAME_B = (WEAPON.flame.mid & 255) / 255;
+const FLAME_R = ((WEAPON.flame.bright >>> 16) & 255) / 255;
+const FLAME_G = ((WEAPON.flame.bright >>> 8) & 255) / 255;
+const FLAME_B = (WEAPON.flame.bright & 255) / 255;
 
 const BEAM_R = ((WEAPON.beam.mid >>> 16) & 255) / 255;
 const BEAM_G = ((WEAPON.beam.mid >>> 8) & 255) / 255;

@@ -12,7 +12,7 @@ const effects = {
   tesla_node: 'proc_arc_chain',
   cinder_burst: 'proc_wildfire_arc',
   plasma_burst: 'shot_flame_max',
-  slag_anchor: 'proc_napalm_ignite',
+  slag_anchor: 'proc_flak_burst',
   supernova_split: 'shot_flamer_max',
   crown_nova: 'evol_backdraft_burst',
   solar_flare: 'aoe_inferno_blast',

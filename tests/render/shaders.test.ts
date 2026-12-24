@@ -548,10 +548,10 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     // First two explosion lights must be the two 'large' explosions at x=40 and x=50
     expect(buf.posRad[0]).toBe(40 * RENDER_SCALE);
     expect(buf.posRad[4]).toBe(50 * RENDER_SCALE);
-    // P1 flame light color matches WEAPON.flame.mid
+    // P1 flame light color matches WEAPON.flame.bright
     const flameIdx = 5 * 4;
-    expect(buf.colorInt[flameIdx]).toBeCloseTo(((WEAPON.flame.mid >>> 16) & 255) / 255, 3);
-    expect(buf.colorInt[flameIdx + 1]).toBeCloseTo(((WEAPON.flame.mid >>> 8) & 255) / 255, 3);
+    expect(buf.colorInt[flameIdx]).toBeCloseTo(((WEAPON.flame.bright >>> 16) & 255) / 255, 3);
+    expect(buf.colorInt[flameIdx + 1]).toBeCloseTo(((WEAPON.flame.bright >>> 8) & 255) / 255, 3);
     // P2 beam light color matches WEAPON.beam.mid
     const beamIdx = 7 * 4;
     expect(buf.colorInt[beamIdx + 1]).toBeCloseTo(((WEAPON.beam.mid >>> 8) & 255) / 255, 3);
@@ -670,7 +670,7 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
   it('v0.5 tier-scales weapon dynamic light radius & intensity Lv 1 -> 6 and clamps radius <= 1.0× under reducedFlash', () => {
     const weapons = [
       ['wpn_spread', WEAPON.spread.bright],
-      ['wpn_flame', WEAPON.flame.mid],
+      ['wpn_flame', WEAPON.flame.bright],
       ['wpn_beam', WEAPON.beam.mid],
       ['wpn_seeker', WEAPON.seeker.bright],
       ['wpn_flamer', WEAPON.flamer.mid],

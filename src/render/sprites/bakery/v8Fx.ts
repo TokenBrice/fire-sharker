@@ -49,7 +49,6 @@ const EXP_DARK = 0x1a1319; // deepest charcoal shadow / shadow-side rim
 // Stage 2 opaque ground crater palette (3 dark colours, ΔV >= 0.25 vs grass/sand/dirt/tarmac).
 const CRATER_PIT = 0x0b090e; // V = 0.055 — deep black-charcoal blast pit
 const CRATER_SOOT = 0x1c1416; // V = 0.110 — scorched soot basin & ragged rim
-const CRATER_EMBER = 0x3b1812; // V = 0.231 — Fire Shark scorched crimson-rust lip (never magenta)
 
 // Stage 2 water aftermath & splash palette (matches assets/palettes/classic_s2.json sea + steel debris).
 const OUTLINE_DARK = 0x0b0d1a; // shared selective shadow outline
@@ -1107,35 +1106,37 @@ function paintV8FlamerBulb1x(px: Px2x, frame: number): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// x2 BEGIN: HG-9 Torch Bulwark (`wpn_flame`) napalm gouts + Overhaul variants (wave4 x2)
+// x2 BEGIN: HG-9 Iron Bastion (`wpn_flame`) Breach Flak Cannon sprites + Overhaul variants (wave4 x2 / revamp)
 // ─────────────────────────────────────────────────────────────────────────────
-// Torch palette (D10 white-hot gold/orange, golder than the Flamer ribbon): dark crimson edge -> orange body
-// -> gold -> cream -> white-hot core. All tones from the audited `WEAPON.flame` / `WEAPON.backdraft` ramps.
-const TCH_RIM = WEAPON.flame.deep; // 0x520b05 dark crimson shadow-side edge
-const TCH_DEEP = FM.deep; // 0x9e240e dark crimson body shade / lit-side edge
-const TCH_RED = WEAPON.flame.outer; // 0xc4280c
-const TCH_VERM = WEAPON.flame.mid; // 0xf25c19
-const TCH_ORANGE = WEAPON.flame.bright; // 0xff9a1f
-const TCH_GOLD = WEAPON.flame.core; // 0xffe066
-const TCH_CREAM = WEAPON.flame.crest; // 0xfff4c8
-const TCH_WHITE = FX.flashWhite; // 0xffffff
-const TCH_SEAR = WEAPON.backdraft.rim; // 0xffd652 Backdraft gold sear rim
+// Iron Bastion palette (Gunmetal Steel + Solar Brass / Tungsten White-Gold): zero crimson-orange overlap with
+// MK-I Fire Shark; every tone comes from audited `WEAPON.flame` / `WEAPON.backdraft` (OKLab ΔE >= 12 across all 5 vision modes).
+const TCH_RIM = WEAPON.flame.deep; // 0x222933 dark gunmetal steel outline
+const TCH_STEEL_DARK = WEAPON.backdraft.outer; // 0x45505e heavy armor steel shadow
+const TCH_STEEL = WEAPON.flame.outer; // 0x566272 gunmetal armor casing
+const TCH_TITANIUM = WEAPON.flame.mid; // 0xc8d2dc bright titanium bevel / shrapnel edge
+const TCH_BRASS_DARK = WEAPON.backdraft.rimDark; // 0x806a18 burnished brass collar shadow
+const TCH_BRASS = WEAPON.flame.bright; // 0xf2ca38 vivid solar brass
+const TCH_RING = WEAPON.flame.ring; // 0xe6c840 brass concussive pulse
+const TCH_GOLD = WEAPON.flame.core; // 0xfff099 tungsten pale-gold core
+const TCH_CREAM = WEAPON.flame.crest; // 0xfff8dc champagne shock core
+const TCH_WHITE = WEAPON.flame.hot; // 0xffffff blinding tungsten flash
+const TCH_SEAR = WEAPON.backdraft.rim; // 0xffe478 Bastion reactive brass rim
 
-/** True when `(x, y)` and its 4 neighbours are transparent (so a detached ember never touches the mass). */
+/** True when `(x, y)` and its 4 neighbours are transparent (so a detached shrapnel fleck never touches the mass). */
 function x2IsClear(px: Px2x, x: number, y: number): boolean {
   if (x < 1 || y < 1 || x >= px.w - 1 || y >= px.h - 1) return false;
   return px.alphaAt(x, y) === 0 && px.alphaAt(x - 1, y) === 0 && px.alphaAt(x + 1, y) === 0 && px.alphaAt(x, y - 1) === 0 && px.alphaAt(x, y + 1) === 0;
 }
 
-/** 2-px vertical burning ember (hot top, cooler bottom) shed beside a dying gout. */
+/** 2-px vertical tungsten/brass shrapnel fleck shed beside a detonating flak cloud. */
 function x2Ember(px: Px2x, x: number, y: number, hot: number, cool: number): void {
   if (!x2IsClear(px, x, y) || !x2IsClear(px, x, y + 1)) return;
   px.set(x, y, hot, 255);
-  px.setEmissive(x, y, hot, 90);
+  px.setEmissive(x, y, hot, 95);
   px.set(x, y + 1, cool, 255);
 }
 
-/** Fill any enclosed transparent pixel (unreachable from the border) with `hex`, so spread billows never leave alpha holes. */
+/** Fill any enclosed transparent pixel (unreachable from the border) with `hex`, so flak bursts never leave alpha holes. */
 function x2FillHoles(px: Px2x, hex: number): void {
   const w = px.w;
   const h = px.h;
@@ -1168,135 +1169,214 @@ function x2FillHoles(px: Px2x, hex: number): void {
 }
 
 /**
- * p1 (Round 2): One of 6 directional teardrop / swept-crescent flame gouts (`12×16` / `15×19` / `18×22` / `21×25`).
- * NEVER circular, NEVER bullet-sized, NEVER white-mushroom-capped:
- *  - Tight, razor-bright curved leading crescent arc (white-hot / cream / solar gold rim right at the front edge)
- *  - Rich blazing orange / vermilion / crimson flame body sweeping back into swept crescent shoulders
- *  - Dramatic tapering pointed trailing flame tail with organic lick asymmetry
- *  - Crisp `#520b05` dark-red rim on shadow/tail sides (`backdraft` adds forward cutter horns & gold sear rim).
+ * HG-9 Iron Bastion Breach Flak shells (`12×16` / `15×19` / `18×22` / `21×25`, 6 frames):
+ *  - Frames 0..2: compact chunky metallic steel-brass sabot canisters accelerating toward the 115–180 px cap
+ *    (titanium nose cone, gunmetal steel body, solar-brass driving band, tungsten-white breach tracer tail).
+ *  - Frames 3..5: jagged tungsten-brass flak detonation bursts erupting at the wall (solid core, >= 2× frame-0 mass,
+ *    bright solar-brass shrapnel spikes, blinding tungsten-white flash on frames 3–4, cooling steel-brass burst on frame 5).
+ *  - `backdraft` (Bastion): adds swept reactive brass cutter fins (frames 0..2) and bright brass sear rim.
  */
 function paintX2TorchGout1x(px: Px2x, frame: number, cls: number, backdraft = false): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
-  const widthScale = [0.54, 0.74, 0.9, 0.98, 1.0, 0.94][frame]!;
-  const yTop = h * [0.13, 0.08, 0.05, 0.04, 0.04, 0.06][frame]!;
-  const yBot = h * [0.87, 0.92, 0.95, 0.96, 0.96, 0.95][frame]!;
-  const heat = [1.0, 1.0, 0.94, 0.85, 0.72, 0.56][frame]!;
-  const ph = frame * 1.15 + cls * 0.8;
-  const maxHW = (w * 0.5 - 0.5) * widthScale;
-  const spanY = Math.max(4, yBot - yTop);
+  const ph = frame * 1.15 + cls * 0.85;
 
-  // Crescent bow curvature: outer flanks sweep backward so the leading edge forms a sleek flame-wave arc!
-  const bowSweep = frame === 0 ? 0.16 : [0.16, 0.24, 0.3, 0.34, 0.36, 0.34][frame]!;
+  if (frame <= 2) {
+    // ── Frames 0..2: Metallic Steel-Brass Sabot Canister ──
+    const widthScale = [0.42, 0.58, 0.72][frame]!;
+    const yTop = h * [0.18, 0.11, 0.07][frame]!;
+    const yBot = h * [0.82, 0.89, 0.93][frame]!;
+    const maxHW = Math.max(1.85, (w * 0.5 - 1.0) * widthScale);
+    const spanY = Math.max(6, yBot - yTop);
 
-  for (let y = 0; y < h; y++) {
-    const yc = y + 0.5;
-    if (yc < yTop || yc > yBot) continue;
-    const u = (yc - yTop) / spanY; // 0 = apex of leading crescent, 1 = tip of pointed trailing tail
+    for (let y = 0; y < h; y++) {
+      const yc = y + 0.5;
+      if (yc < yTop || yc > yBot) continue;
+      const u = (yc - yTop) / spanY; // 0 = penetrator tip, 1 = tail propellant flash
 
-    // Teardrop-crescent width envelope
-    let env: number;
-    if (u < 0.24) {
-      env = Math.pow(Math.max(0.06, u / 0.24), 0.48);
-    } else if (u < 0.42) {
-      const s = (u - 0.24) / 0.18;
-      env = 1.0 - 0.06 * s + 0.04 * Math.sin(ph + u * 9);
-    } else {
-      // p1 R3: smooth organic flame-point taper (power 1.25 -> crisp 2 px -> 1 px tip with zero thin stem)
-      const s = (u - 0.42) / 0.58;
-      const lick = 0.06 * Math.sin(ph + s * 11) * (1 - s);
-      env = Math.max(0.05, 0.94 * Math.pow(Math.max(0, 1 - s), 1.25) + lick);
-    }
-
-    const hw = Math.max(0.55, maxHW * Math.min(1.02, env));
-    const tailSway = u > 0.46 ? Math.sin(ph + u * 8.5) * (0.48 + cls * 0.16) * ((u - 0.46) / 0.54) : 0;
-
-    for (let x = 0; x < w; x++) {
-      const dx = x + 0.5 - cx - tailSway;
-      const adx = Math.abs(dx);
-      if (adx > hw) continue;
-
-      const nx = adx / Math.max(0.8, hw);
-      // Curved leading crescent edge: outer shoulders sit slightly behind the apex (`yArc = u - bowSweep * nx^2`)
-      const yArc = u - bowSweep * nx * nx;
-      if (yArc < -0.02) continue;
-
-      // Carve subtle concave crescent underside behind the outer shoulders (`u` in 0.36..0.64, outer flanks)
-      // so the gout reads as a swept crescent crest feeding into a sharp central pointed tail!
-      if (frame >= 1 && !backdraft && u > 0.36 && u < 0.64 && nx > 0.56) {
-        const notch = Math.sin(((u - 0.36) / 0.28) * Math.PI) * (frame >= 2 ? 0.36 : 0.22);
-        if (nx > 1 - notch && yArc > 0.22) continue;
-      }
-
-      // Tight razor-bright leading edge (first ~14% of axial depth) -> rich gold -> orange -> vermilion -> crimson tail
-      const leadDepth = Math.max(0, yArc);
-      const lightShift = dx > 0 ? 0.07 : -0.05;
-      const cool = leadDepth * (1.58 - 0.22 * heat) + nx * 0.24 + lightShift;
-
-      let col: number;
-      let em = 0;
-      let emCol = 0;
-      if (heat > 0.75 && leadDepth < 0.13 && nx < 0.72) {
-        col = TCH_WHITE;
-        em = 235;
-        emCol = TCH_WHITE;
-      } else if (heat > 0.68 && leadDepth < 0.22 && nx < 0.88) {
-        col = TCH_CREAM;
-        em = 155;
-        emCol = TCH_CREAM;
-      } else if (cool < 0.36 * heat + 0.08) {
-        col = TCH_GOLD;
-        em = 85;
-        emCol = TCH_GOLD;
-      } else if (cool < 0.58) {
-        col = TCH_ORANGE;
-      } else if (cool < 0.82) {
-        col = TCH_VERM;
-      } else if (cool < 1.08) {
-        col = TCH_RED;
+      let env: number;
+      if (u < 0.28) {
+        // Pointed ballistic sabot ogive nose
+        env = 0.28 + 0.72 * Math.pow(u / 0.28, 0.65);
+      } else if (u < 0.74) {
+        // Heavy cylindrical steel canister body (frame 2 widens slightly as sabot petals crack open)
+        env = frame === 2 && u > 0.34 && u < 0.58 ? 1.04 : 0.96;
       } else {
-        col = TCH_DEEP;
+        // Tapered propellant tracer tail
+        const s = (u - 0.74) / 0.26;
+        env = Math.max(0.24, 0.82 * (1 - s * 0.68));
       }
+      const hw = Math.max(0.85, maxHW * env);
 
-      px.set(x, y, col, 255);
-      if (em > 0) px.setEmissive(x, y, emCol, em);
+      for (let x = 0; x < w; x++) {
+        const dx = x + 0.5 - cx;
+        const adx = Math.abs(dx);
+        if (adx > hw) continue;
+        const nx = adx / Math.max(0.8, hw);
+
+        let col: number;
+        let em = 0;
+        let emCol = 0;
+
+        if (u < 0.24) {
+          // Tungsten/titanium armor-piercing tip
+          if (nx < 0.42 && u < 0.14) {
+            col = TCH_WHITE;
+            em = 225;
+            emCol = TCH_WHITE;
+          } else if (dx <= 0 || nx < 0.65) {
+            col = TCH_TITANIUM;
+            em = 70;
+            emCol = TCH_TITANIUM;
+          } else {
+            col = TCH_STEEL;
+          }
+        } else if ((u >= 0.32 && u <= 0.48) || (frame === 2 && u >= 0.54 && u <= 0.64)) {
+          // Solar-brass driving band / arming charge ring
+          if (nx < 0.38) {
+            col = frame === 2 ? TCH_CREAM : TCH_GOLD;
+            em = frame === 2 ? 170 : 115;
+            emCol = col;
+          } else if (dx <= 0.5) {
+            col = TCH_BRASS;
+            em = 75;
+            emCol = TCH_BRASS;
+          } else {
+            col = TCH_BRASS_DARK;
+          }
+        } else if (u >= 0.74) {
+          // Tungsten-white & brass cannon tracer exhaust
+          if (nx < 0.48 && u < 0.88) {
+            col = TCH_WHITE;
+            em = 235;
+            emCol = TCH_WHITE;
+          } else if (nx < 0.78) {
+            col = TCH_GOLD;
+            em = 135;
+            emCol = TCH_GOLD;
+          } else {
+            col = TCH_BRASS;
+            em = 70;
+            emCol = TCH_BRASS;
+          }
+        } else {
+          // Riveted gunmetal steel jacket with top-left titanium highlight
+          if (dx < -hw * 0.25) col = TCH_TITANIUM;
+          else if (dx < hw * 0.35) col = TCH_STEEL;
+          else col = TCH_STEEL_DARK;
+        }
+
+        px.set(x, y, col, 255);
+        if (em > 0) px.setEmissive(x, y, emCol, em);
+      }
+    }
+
+    // Frame 1–2 sabot stabilizer fins (and Bastion forward brass cutter vanes)
+    if (frame >= 1) {
+      const finY = yTop + spanY * (backdraft ? 0.34 : 0.64);
+      const finLen = 2.0 + cls * 0.45 + (backdraft ? 1.1 : 0);
+      const finR = 0.95 + cls * 0.16;
+      const angL = backdraft ? -Math.PI * 0.72 : Math.PI * 0.68;
+      const angR = backdraft ? -Math.PI * 0.28 : Math.PI * 0.32;
+      fillFlameTongue(px, cx - maxHW * 0.82, finY, angL, finLen, finR, backdraft ? TCH_BRASS : TCH_STEEL);
+      fillFlameTongue(px, cx + maxHW * 0.82, finY, angR, finLen, finR, backdraft ? TCH_BRASS_DARK : TCH_STEEL_DARK);
+      if (backdraft) {
+        fillFlameTongue(px, cx - maxHW * 0.78, finY - 0.3, angL, finLen * 0.6, finR * 0.55, TCH_GOLD, 95);
+        fillFlameTongue(px, cx + maxHW * 0.78, finY - 0.3, angR, finLen * 0.6, finR * 0.55, TCH_GOLD, 95);
+      }
+    }
+  } else {
+    // ── Frames 3..5: Jagged Tungsten-Brass Flak Detonation Burst ──
+    const cy = h * [0.46, 0.48, 0.5][frame - 3]!;
+    const rx = (w * 0.5 - 1.1) * [0.96, 1.0, 0.94][frame - 3]!;
+    const ry = (h * 0.5 - 1.1) * [0.92, 0.96, 0.9][frame - 3]!;
+    const isPeak = frame === 3;
+    const isCool = frame === 5;
+
+    // 1. Solid faceted gunmetal/brass detonation core envelope
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (x + 0.5 - cx) / rx;
+        const dy = (y + 0.5 - cy) / ry;
+        const r2 = dx * dx + dy * dy;
+        const ang = Math.atan2(dy, dx);
+        // Jagged flak blast polygon (7-8 angular lobes)
+        const jag = 0.82 + 0.18 * Math.cos(ang * 7 + ph) + 0.08 * Math.sin(ang * 5 - ph);
+        if (r2 > jag * jag) continue;
+
+        const norm = Math.sqrt(r2) / Math.max(0.25, jag);
+        const lightShift = dx > 0 ? 0.08 : -0.06;
+        const d = norm + lightShift;
+
+        let col: number;
+        let em = 0;
+        let emCol = 0;
+
+        if (!isCool && d < (isPeak ? 0.34 : 0.22)) {
+          col = TCH_WHITE;
+          em = 240;
+          emCol = TCH_WHITE;
+        } else if (d < (isPeak ? 0.56 : isCool ? 0.28 : 0.45)) {
+          col = TCH_CREAM;
+          em = isCool ? 95 : 175;
+          emCol = TCH_CREAM;
+        } else if (d < (isPeak ? 0.74 : isCool ? 0.54 : 0.66)) {
+          col = TCH_GOLD;
+          em = isCool ? 65 : 120;
+          emCol = TCH_GOLD;
+        } else if (d < (isCool ? 0.74 : 0.86)) {
+          col = TCH_BRASS;
+          em = isCool ? 40 : 75;
+          emCol = TCH_BRASS;
+        } else if (dx < 0) {
+          col = isCool ? TCH_STEEL : TCH_TITANIUM;
+        } else {
+          col = isCool ? TCH_STEEL_DARK : TCH_STEEL;
+        }
+
+        px.set(x, y, col, 255);
+        if (em > 0) px.setEmissive(x, y, emCol, em);
+      }
+    }
+
+    // 2. Jagged radial solar-brass & titanium shrapnel spikes bursting outward
+    const spikes = backdraft ? 8 : 6;
+    const spikeLen = (2.8 + cls * 0.65) * (isCool ? 0.85 : 1.0);
+    const spikeR = 1.05 + cls * 0.16;
+    for (let k = 0; k < spikes; k++) {
+      const a = (k / spikes) * Math.PI * 2 - Math.PI * 0.5 + (frame - 3) * 0.22;
+      const sx0 = cx + Math.cos(a) * rx * 0.52;
+      const sy0 = cy + Math.sin(a) * ry * 0.52;
+      const outerCol = k % 2 === 0 ? TCH_BRASS : TCH_STEEL;
+      const innerCol = isCool ? TCH_RING : k % 2 === 0 ? TCH_GOLD : TCH_TITANIUM;
+      fillFlameTongue(px, sx0, sy0, a, spikeLen, spikeR, outerCol, k % 2 === 0 ? 55 : 0);
+      fillFlameTongue(px, sx0, sy0, a, spikeLen * 0.58, spikeR * 0.58, innerCol, 90);
+    }
+
+    // Frame 3–4 hot flash center ensures bright starburst punch; frame 5 stays strictly cream/brass/steel (no white).
+    if (!isCool) {
+      fillEllipse(px, cx - 0.3, cy - 0.3, rx * (isPeak ? 0.3 : 0.2), ry * (isPeak ? 0.28 : 0.18), TCH_WHITE, 240);
     }
   }
 
-  // Swept crescent wing tips (frames 1..5) and Backdraft twin forward cutter horns
-  if (frame >= 1) {
-    const shY = yTop + spanY * 0.36;
-    const shW = maxHW * 0.82;
-    const tipLen = 2.6 + cls * 0.6 + (backdraft ? 1.5 : 0);
-    const tipR = 1.15 + cls * 0.2;
-    const angL = backdraft ? -Math.PI * 0.72 : Math.PI * 0.62;
-    const angR = backdraft ? -Math.PI * 0.28 : Math.PI * 0.38;
-    fillFlameTongue(px, cx - shW, shY, angL, tipLen, tipR, TCH_ORANGE);
-    fillFlameTongue(px, cx + shW, shY, angR, tipLen, tipR, TCH_VERM);
-    if (backdraft) {
-      fillFlameTongue(px, cx - shW * 0.9, shY - 0.5, angL, tipLen * 0.65, tipR * 0.6, TCH_GOLD, 95);
-      fillFlameTongue(px, cx + shW * 0.9, shY - 0.5, angR, tipLen * 0.65, tipR * 0.6, TCH_GOLD, 95);
-    }
-  }
-
-  x2FillHoles(px, TCH_DEEP);
-  applySelectiveRim(px, TCH_RIM, backdraft ? TCH_SEAR : TCH_DEEP);
+  x2FillHoles(px, TCH_STEEL_DARK);
+  applySelectiveRim(px, TCH_RIM, backdraft ? TCH_SEAR : TCH_STEEL_DARK);
   pruneOrphans(px);
 
-  // Brief trailing embers shed beside the cooling pointed tail (never circular, never touching mass)
+  // Brief tungsten-brass shrapnel flecks shed beside the expanding flak burst (never touching main mass)
   if (frame >= 4) {
-    const hot = frame === 5 ? TCH_ORANGE : TCH_GOLD;
-    const cool = frame === 5 ? TCH_DEEP : TCH_RED;
-    const ex1 = Math.max(1, Math.min(w - 2, Math.round(cx - maxHW * 0.78)));
-    const ex2 = Math.max(1, Math.min(w - 2, Math.round(cx + maxHW * 0.78)));
-    const ey = Math.max(2, Math.min(h - 3, Math.round(yTop + spanY * 0.74)));
+    const hot = frame === 5 ? TCH_BRASS : TCH_GOLD;
+    const cool = frame === 5 ? TCH_STEEL : TCH_BRASS_DARK;
+    const ex1 = Math.max(1, Math.min(w - 2, Math.round(cx - w * 0.38)));
+    const ex2 = Math.max(1, Math.min(w - 2, Math.round(cx + w * 0.38)));
+    const ey = Math.max(2, Math.min(h - 3, Math.round(h * 0.72)));
     x2Ember(px, ex1, ey, hot, cool);
     if (frame === 5) x2Ember(px, ex2, Math.min(h - 3, ey + 2), hot, cool);
   }
 }
 
-/** 3-frame focused Jet Lance gout (`8×18`): needle nose, white-hot spine, scalloped licking tail. */
+/** 3-frame Shaped-Charge Sabot Penetrator (`8×18`): armor-piercing titanium spike, gunmetal jacket, solar-brass charge rings. */
 function paintX2TorchLance1x(px: Px2x, frame: number): void {
   const w = px.w;
   const h = px.h;
@@ -1305,33 +1385,45 @@ function paintX2TorchLance1x(px: Px2x, frame: number): void {
   for (let y = 0; y < h; y++) {
     const t = (y + 0.5) / h;
     let env: number;
-    if (t < 0.2) env = Math.sqrt(t / 0.2);
-    else if (t < 0.55) env = 1;
-    else env = Math.max(0.28, 1 - ((t - 0.55) / 0.45) * 0.72 + 0.12 * Math.sin(t * 14 + ph));
-    const hw = Math.max(0.7, (w * 0.5 - 0.3) * Math.min(1, env));
-    const sway = t > 0.5 ? Math.sin(t * 9 + ph) * 0.5 : 0;
+    if (t < 0.26) env = 0.22 + 0.78 * Math.pow(t / 0.26, 0.72);
+    else if (t < 0.68) env = 0.94;
+    else env = Math.max(0.24, 0.88 * (1 - ((t - 0.68) / 0.32) * 0.72) + 0.08 * Math.sin(t * 14 + ph));
+    const hw = Math.max(0.7, (w * 0.5 - 0.4) * Math.min(1, env));
     for (let x = 0; x < w; x++) {
-      const dx = x + 0.5 - cx - sway;
+      const dx = x + 0.5 - cx;
       if (Math.abs(dx) > hw) continue;
-      const u = Math.abs(dx) / hw + (dx > 0 ? 0.12 : -0.08) + Math.max(0, t - 0.5) * 0.9;
-      const col = u > 0.86 ? TCH_RED : u > 0.66 ? TCH_VERM : u > 0.46 ? TCH_ORANGE : u > 0.26 ? TCH_GOLD : t < 0.62 ? TCH_CREAM : TCH_GOLD;
+      const nx = Math.abs(dx) / Math.max(0.7, hw);
+      let col: number;
+      let em = 0;
+      if (t < 0.24) {
+        col = nx < 0.45 ? TCH_WHITE : TCH_TITANIUM;
+        em = nx < 0.45 ? 235 : 95;
+      } else if ((t >= 0.3 && t <= 0.42) || (t >= 0.54 && t <= 0.64)) {
+        col = nx < 0.4 ? TCH_CREAM : dx <= 0 ? TCH_BRASS : TCH_BRASS_DARK;
+        em = nx < 0.4 ? 175 : 85;
+      } else if (t > 0.68) {
+        col = nx < 0.45 ? TCH_GOLD : TCH_BRASS;
+        em = nx < 0.45 ? 160 : 80;
+      } else {
+        col = dx < -0.5 ? TCH_TITANIUM : dx < 1.0 ? TCH_STEEL : TCH_STEEL_DARK;
+      }
       px.set(x, y, col, 255);
-      if (col === TCH_CREAM) px.setEmissive(x, y, TCH_CREAM, 170);
-      else if (col === TCH_GOLD) px.setEmissive(x, y, TCH_GOLD, 70);
+      if (em > 0) px.setEmissive(x, y, col, em);
     }
   }
-  for (let y = 2; y < Math.floor(h * (0.42 + 0.04 * frame)); y++) {
+  for (let y = 2; y < Math.floor(h * (0.44 + 0.04 * frame)); y++) {
     const x = Math.floor(cx - 0.5);
     if (px.alphaAt(x, y) > 0) {
       px.set(x, y, TCH_WHITE, 255);
       px.setEmissive(x, y, TCH_WHITE, 235);
     }
   }
-  applySelectiveRim(px, TCH_RIM, TCH_DEEP);
+  x2FillHoles(px, TCH_STEEL_DARK);
+  applySelectiveRim(px, TCH_RIM, TCH_STEEL_DARK);
   pruneOrphans(px);
 }
 
-/** 4-frame Plasma Bolt orb (`13×13`): pulsing white-hot sphere in a dark crimson casing with 4 churning flare spikes. */
+/** 4-frame Tungsten Flak Burst Orb (`13×13`): riveted steel core erupting with 4 brass-gold shrapnel spikes. */
 function paintX2TorchOrb1x(px: Px2x, frame: number): void {
   const cx = px.w * 0.5;
   const cy = px.h * 0.5;
@@ -1340,15 +1432,60 @@ function paintX2TorchOrb1x(px: Px2x, frame: number): void {
   const rot = frame * (Math.PI / 8);
   for (let k = 0; k < 4; k++) {
     const a = rot + k * (Math.PI / 2) + Math.PI / 4;
-    fillFlameTongue(px, cx + Math.cos(a) * R * 0.6, cy + Math.sin(a) * R * 0.6, a, 2.4, 1.3, TCH_RED);
+    fillFlameTongue(px, cx + Math.cos(a) * R * 0.58, cy + Math.sin(a) * R * 0.58, a, 2.4, 1.3, TCH_STEEL);
+    fillFlameTongue(px, cx + Math.cos(a) * R * 0.58, cy + Math.sin(a) * R * 0.58, a, 1.7, 0.85, TCH_BRASS, 70);
   }
-  fillEllipse(px, cx, cy, R, R, TCH_RED);
-  fillEllipse(px, cx + 0.6, cy + 0.6, R * 0.86, R * 0.86, TCH_DEEP);
-  fillEllipse(px, cx - 0.4, cy - 0.4, R * 0.8, R * 0.8, TCH_ORANGE);
-  fillEllipse(px, cx - 0.6, cy - 0.6, R * 0.62 * pulse, R * 0.62 * pulse, TCH_GOLD, 90);
+  fillEllipse(px, cx, cy, R, R, TCH_STEEL);
+  fillEllipse(px, cx + 0.6, cy + 0.6, R * 0.86, R * 0.86, TCH_STEEL_DARK);
+  fillEllipse(px, cx - 0.4, cy - 0.4, R * 0.8, R * 0.8, TCH_BRASS);
+  fillEllipse(px, cx - 0.6, cy - 0.6, R * 0.62 * pulse, R * 0.62 * pulse, TCH_GOLD, 100);
   fillEllipse(px, cx - 0.7, cy - 0.7, R * 0.44 * pulse, R * 0.44 * pulse, TCH_CREAM, 180);
   fillEllipse(px, cx - 0.9, cy - 0.9, Math.max(0.9, R * 0.24 * pulse), Math.max(0.9, R * 0.24 * pulse), TCH_WHITE, 245);
-  applySelectiveRim(px, TCH_RIM, TCH_DEEP);
+  x2FillHoles(px, TCH_STEEL_DARK);
+  applySelectiveRim(px, TCH_RIM, TCH_STEEL_DARK);
+  pruneOrphans(px);
+}
+
+/** 4-frame Reactive Steel-Brass Aegis Shield (`11×13`): chunky armored shield plate with brass reactive chevron & tungsten glint. */
+function paintX2TorchAegis1x(px: Px2x, frame: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  for (let y = 1; y < h - 1; y++) {
+    const u = (y + 0.5 - 1) / (h - 2);
+    // Shield silhouette: wide armored brow tapering cleanly to a reinforced keel
+    const env = u < 0.22 ? 0.55 + 0.45 * (u / 0.22) : u < 0.62 ? 1.0 : Math.max(0.25, 1.0 - ((u - 0.62) / 0.38) * 0.75);
+    const hw = (w * 0.5 - 1.0) * env;
+    for (let x = 1; x < w - 1; x++) {
+      const dx = x + 0.5 - cx;
+      const adx = Math.abs(dx);
+      if (adx > hw) continue;
+      // Reactive brass chevron embedded across the steel face
+      const chev = Math.abs(u - 0.42 - (adx / Math.max(1, hw)) * 0.16);
+      let col: number;
+      let em = 0;
+      if (chev < 0.13) {
+        const hot = frame === 1 || (frame === 2 && adx < 1.8);
+        col = hot ? TCH_GOLD : TCH_BRASS;
+        em = hot ? 165 : 95;
+      } else if (u < 0.28 && adx < hw * 0.75) {
+        col = TCH_TITANIUM;
+      } else if (dx < 0) {
+        col = TCH_STEEL;
+      } else {
+        col = TCH_STEEL_DARK;
+      }
+      px.set(x, y, col, 255);
+      if (em > 0) px.setEmissive(x, y, col, em);
+    }
+  }
+  // Pulsing tungsten core rivet on the shield brow
+  const glintY = Math.round(cy - 1.5 + (frame === 3 ? 1 : 0));
+  px.set(Math.floor(cx - 0.5), glintY, frame === 1 ? TCH_WHITE : TCH_CREAM, 255);
+  px.setEmissive(Math.floor(cx - 0.5), glintY, TCH_WHITE, frame === 1 ? 235 : 155);
+  x2FillHoles(px, TCH_STEEL_DARK);
+  applySelectiveRim(px, TCH_RIM, TCH_SEAR);
   pruneOrphans(px);
 }
 
@@ -1360,10 +1497,10 @@ interface X2EmberPalette {
   readonly gold: number;
   readonly white: number;
 }
-const X2_TORCH_EMBER: X2EmberPalette = { rim: TCH_RIM, deep: TCH_DEEP, red: TCH_RED, verm: TCH_VERM, gold: TCH_GOLD, white: TCH_WHITE };
+const X2_TORCH_EMBER: X2EmberPalette = { rim: TCH_RIM, deep: TCH_STEEL_DARK, red: TCH_STEEL, verm: TCH_BRASS, gold: TCH_GOLD, white: TCH_WHITE };
 const X2_FLAMER_EMBER: X2EmberPalette = { rim: FLAME_RIM, deep: FLAME_DEEP, red: FLAME_RED, verm: FLAME_VERMILION, gold: FLAME_YELLOW, white: FLAME_WHITE };
 
-/** 3-frame ember dart (`5×9`, nose up, rotated along velocity): hot head + flickering licking tail. */
+/** 3-frame shrapnel / ember dart (`5×9`, nose up, rotated along velocity): hot head + sharp trailing streak. */
 function paintX2EmberDart1x(px: Px2x, frame: number, pal: X2EmberPalette): void {
   const cx = px.w * 0.5;
   const tail = [4.2, 5.0, 3.6][frame]!;
@@ -1377,46 +1514,51 @@ function paintX2EmberDart1x(px: Px2x, frame: number, pal: X2EmberPalette): void 
   pruneOrphans(px);
 }
 
-/** 3-frame nozzle blast (`t1` 12×8, `t2` 14×9, `t3` 16×10, anchor `[0.5, 1]`): a stubby triple-puff eruption, not a jet. */
+/** 3-frame cannon muzzle shock-cone (`t1` 10×6, `t2` 12×6, `t3` 14×6, anchor `[0.5, 1]`): wide brass-white artillery muzzle-brake blast. */
 function paintX2TorchMuzzle1x(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
-  const baseY = h - 1.6;
-  const k = [0.86, 1.0, 0.8][frame]!;
-  const side = w * (0.26 + 0.03 * tier) * (frame === 2 ? 1.12 : 1);
-  const puffs = [
-    { x: cx, y: baseY - h * 0.34 * k, r: h * 0.42 * k },
-    { x: cx - side, y: baseY - h * 0.2 * k, r: h * 0.3 * k },
-    { x: cx + side, y: baseY - h * 0.22 * k, r: h * 0.3 * k },
-  ];
-  for (const p of puffs) fillPuff(px, p.x, p.y, p.r, TCH_RED, frame + p.x);
-  for (const p of puffs) fillPuff(px, p.x - 0.4, p.y - 0.4, p.r * 0.76, TCH_ORANGE, frame + p.x + 1);
-  for (const p of puffs) fillEllipse(px, p.x - 0.5, p.y - 0.5, p.r * 0.5, p.r * 0.5, TCH_GOLD, 110);
-  fillEllipse(px, cx - 0.3, baseY - h * 0.3 * k, h * 0.24 * k, h * 0.22 * k, TCH_CREAM, 190);
-  fillEllipse(px, cx - 0.3, baseY - h * 0.28 * k, Math.max(0.9, h * 0.13 * k), Math.max(0.8, h * 0.12 * k), TCH_WHITE, 245);
-  applySelectiveRim(px, TCH_RIM, TCH_DEEP);
+  const baseY = h - 1.2;
+  const k = [0.88, 1.0, 0.82][frame]!;
+  const side = w * (0.28 + 0.03 * tier) * (frame === 2 ? 1.12 : 1);
+  // Wide lateral artillery muzzle-brake blast lobes + forward shock cone
+  fillEllipse(px, cx, baseY - h * 0.36 * k, w * 0.34 * k, h * 0.44 * k, TCH_STEEL);
+  fillEllipse(px, cx - side * 0.72, baseY - h * 0.24 * k, w * 0.22 * k, h * 0.32 * k, TCH_BRASS_DARK);
+  fillEllipse(px, cx + side * 0.72, baseY - h * 0.24 * k, w * 0.22 * k, h * 0.32 * k, TCH_BRASS_DARK);
+  fillEllipse(px, cx, baseY - h * 0.34 * k, w * 0.28 * k, h * 0.36 * k, TCH_BRASS, 95);
+  fillEllipse(px, cx - side * 0.52, baseY - h * 0.22 * k, w * 0.16 * k, h * 0.24 * k, TCH_GOLD, 120);
+  fillEllipse(px, cx + side * 0.52, baseY - h * 0.22 * k, w * 0.16 * k, h * 0.24 * k, TCH_GOLD, 120);
+  fillEllipse(px, cx, baseY - h * 0.28 * k, w * 0.18 * k, h * 0.26 * k, TCH_CREAM, 195);
+  fillEllipse(px, cx, baseY - h * 0.24 * k, Math.max(1.0, w * 0.1 * k), Math.max(0.9, h * 0.15 * k), TCH_WHITE, 245);
+  x2FillHoles(px, TCH_STEEL_DARK);
+  applySelectiveRim(px, TCH_RIM, TCH_STEEL_DARK);
   pruneOrphans(px);
 }
 
-/** Opaque range-wall napalm scorch decal (`14×10`, L1): crater-style soot splash, rust lip, charred pit, 2–3 glowing cinders. */
+/** Dark shrapnel crater decal (`14×10`, L1, `alpha <= 0.70`): dark blast pit, gunmetal steel-soot rim, 2–3 brass shrapnel flecks. */
 function paintX2TorchScorch1x(px: Px2x, variant: number): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
   const cy = h * 0.5;
   const seed = 1.3 + variant * 2.17;
+  const MAX_ALPHA = 175; // 68.6% <= 70% (`NAPALM_MAX_ALPHA = 0.70`)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const dx = (x + 0.5 - cx) / (w * 0.47);
       const dy = (y + 0.5 - cy) / (h * 0.46);
       const a = Math.atan2(dy, dx);
       const jag = 1 + 0.12 * Math.sin(a * 5 + seed) + 0.08 * Math.cos(a * 9 - seed);
-      if (dx * dx + dy * dy <= jag * jag * 0.92) px.set(x, y, CRATER_SOOT, 255);
+      const r2 = dx * dx + dy * dy;
+      if (r2 > jag * jag * 0.92) continue;
+      let col: number = TCH_RIM;
+      if (r2 < 0.22) col = CRATER_PIT;
+      else if (r2 < 0.48) col = CRATER_SOOT;
+      else if (dx < 0 && r2 > 0.62) col = TCH_STEEL_DARK;
+      px.set(x, y, col, MAX_ALPHA);
     }
   }
-  fillEllipse(px, cx + 0.6, cy + 0.5, w * 0.3, h * 0.28, CRATER_EMBER);
-  fillEllipse(px, cx - 0.4, cy - 0.3, w * 0.22, h * 0.22, CRATER_PIT);
   const glints: readonly (readonly [number, number])[] = [
     [cx + 2.2 + (variant % 2), cy + 1.4],
     [cx - 3.0, cy + 1.0 - (variant % 2)],
@@ -1427,61 +1569,68 @@ function paintX2TorchScorch1x(px: Px2x, variant: number): void {
     const ix = Math.floor(gx);
     const iy = Math.floor(gy);
     if (px.alphaAt(ix, iy) === 0) continue;
-    px.set(ix, iy, i === 0 ? TCH_ORANGE : TCH_RED, 255);
+    px.set(ix, iy, i === 0 ? TCH_BRASS : TCH_BRASS_DARK, MAX_ALPHA);
   }
 }
 
 /**
- * 4-frame Anchored Slag pool (`40×40` / `48×48`, L5, drawn at <= 40% alpha): a flat, jagged crater-style puddle —
- * charred soot crust, rust lip, molten lava pools that bubble between frames, and short flames licking straight up
- * (never radial spikes: it must not read as a mine or an enemy bullet).
+ * 4-frame Riveted Steel-Brass Flak Beacon (`40×40` / `48×48`, L5, drawn at <= 40% alpha):
+ * octagonal gunmetal armor housing, titanium bevels, 8 brass corner rivets, and a pulsing solar-brass + tungsten
+ * concussive emitter ring (never radial mine spikes so it never reads as enemy ordnance or bullets).
  */
 function paintX2TorchSlag1x(px: Px2x, frame: number): void {
   const w = px.w;
   const cx = w * 0.5;
-  const cy = w * 0.52;
-  const R = w * 0.44;
-  const ph = (frame / 4) * Math.PI * 2;
+  const cy = w * 0.5;
+  const R = w * 0.42;
+  const pulse = 1 + 0.08 * Math.sin((frame / 4) * Math.PI * 2);
+
+  // 1. Octagonal riveted gunmetal steel baseplate
   for (let y = 0; y < w; y++) {
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - cx;
-      const dy = (y + 0.5 - cy) * 1.12;
-      const a = Math.atan2(dy, dx);
-      const jag = 1 + 0.1 * Math.sin(a * 5 + 0.8) + 0.06 * Math.cos(a * 9 - 1.3);
-      if (dx * dx + dy * dy <= (R * jag) ** 2) px.set(x, y, CRATER_SOOT, 255);
+      const dy = y + 0.5 - cy;
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+      const oct = Math.max(adx, ady, (adx + ady) * 0.72);
+      if (oct > R) continue;
+      let col: number;
+      if (oct > R * 0.88) {
+        col = dx + dy < 0 ? TCH_TITANIUM : TCH_STEEL_DARK;
+      } else if (oct > R * 0.66) {
+        col = dx < 0 ? TCH_STEEL : TCH_STEEL_DARK;
+      } else {
+        col = TCH_RIM;
+      }
+      px.set(x, y, col, 255);
     }
   }
-  fillPuff(px, cx + R * 0.06, cy + R * 0.08, R * 0.74, CRATER_EMBER, 1.1);
-  // Molten lava pools (bubbling: each pool breathes on its own phase)
-  const pools: readonly (readonly [number, number, number])[] = [
-    [-0.18, -0.12, 0.42],
-    [0.26, 0.04, 0.32],
-    [-0.04, 0.3, 0.3],
-    [0.12, -0.34, 0.22],
-  ];
-  pools.forEach(([px0, py0, pr], i) => {
-    const b = 1 + 0.1 * Math.sin(ph + i * 1.7);
-    const x0 = cx + px0 * R;
-    const y0 = cy + py0 * R;
-    fillPuff(px, x0, y0, pr * R * b, TCH_DEEP, i + 0.5);
-    fillPuff(px, x0 - 0.5, y0 - 0.5, pr * R * 0.78 * b, TCH_RED, i + 1.2);
-    fillEllipse(px, x0 - 1, y0 - 1, pr * R * 0.5 * b, pr * R * 0.44 * b, TCH_ORANGE, 60);
-    if (i === 0) fillEllipse(px, x0 - 1.5, y0 - 1.5, pr * R * 0.26 * b, pr * R * 0.22 * b, TCH_GOLD, 120);
-  });
-  fillEllipse(px, cx - R * 0.22, cy - R * 0.17, R * 0.07, R * 0.06, TCH_WHITE, 220);
-  // Short flames licking straight up from the lava
-  const flames: readonly (readonly [number, number])[] = [
-    [-0.3, -0.18],
-    [0.22, -0.02],
-    [-0.06, 0.24],
-  ];
-  flames.forEach(([fx0, fy0], i) => {
-    const len = R * (0.26 + 0.1 * Math.sin(ph * 2 + i * 2.1));
-    const sway = 0.18 * Math.sin(ph + i);
-    fillFlameTongue(px, cx + fx0 * R, cy + fy0 * R, -Math.PI * 0.5 + sway, len, R * 0.09, TCH_VERM);
-    fillFlameTongue(px, cx + fx0 * R - 0.3, cy + fy0 * R, -Math.PI * 0.5 + sway, len * 0.6, R * 0.05, TCH_GOLD, 80);
-  });
-  applySelectiveRim(px, TCH_RIM, CRATER_EMBER);
+
+  // 2. 8 riveted brass mounting studs around the steel collar
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+    const rx = cx + Math.cos(a) * R * 0.77;
+    const ry = cy + Math.sin(a) * R * 0.77;
+    fillEllipse(px, rx, ry, R * 0.09, R * 0.09, TCH_BRASS_DARK);
+    fillEllipse(px, rx - 0.4, ry - 0.4, R * 0.055, R * 0.055, TCH_BRASS, 70);
+  }
+
+  // 3. Recessed brass-gold concussive flak emitter core + 4 rotating tungsten pulse bars
+  fillEllipse(px, cx, cy, R * 0.52 * pulse, R * 0.52 * pulse, TCH_BRASS_DARK);
+  fillEllipse(px, cx, cy, R * 0.4 * pulse, R * 0.4 * pulse, TCH_BRASS, 95);
+  fillEllipse(px, cx - 0.6, cy - 0.6, R * 0.26 * pulse, R * 0.26 * pulse, TCH_GOLD, 160);
+  fillEllipse(px, cx - 0.8, cy - 0.8, R * 0.13 * pulse, R * 0.13 * pulse, TCH_WHITE, 230);
+
+  const rot = frame * (Math.PI / 8);
+  for (let k = 0; k < 4; k++) {
+    const a = rot + k * (Math.PI / 2);
+    const bx = cx + Math.cos(a) * R * 0.46;
+    const by = cy + Math.sin(a) * R * 0.46;
+    fillEllipse(px, bx, by, R * 0.08, R * 0.08, TCH_CREAM, 145);
+  }
+
+  x2FillHoles(px, TCH_RIM);
+  applySelectiveRim(px, TCH_RIM, TCH_STEEL_DARK);
   pruneOrphans(px);
 }
 
@@ -1582,7 +1731,7 @@ function bakeX2V8FxSprites1x(out: Map<string, BakedSprite2x>): void {
   }
   for (let f = 0; f < 4; f++) {
     bake1x(out, V8_TORCH_ORB_IDS[f]!, 13, 13, 'L4_PlayerFire', (px) => paintX2TorchOrb1x(px, f));
-    bake1x(out, V8_TORCH_AEGIS_IDS[f]!, 11, 13, 'L4_PlayerFire', (px) => paintX2TorchGout1x(px, [1, 2, 3, 2][f]!, f, true));
+    bake1x(out, V8_TORCH_AEGIS_IDS[f]!, 11, 13, 'L4_PlayerFire', (px) => paintX2TorchAegis1x(px, f));
     bake1x(out, V8_TORCH_SLAG_IDS[f]!, 40, 40, 'L5_ExplosionsPickups', (px) => paintX2TorchSlag1x(px, f));
     bake1x(out, V8_TORCH_SLAG_LG_IDS[f]!, 48, 48, 'L5_ExplosionsPickups', (px) => paintX2TorchSlag1x(px, f));
     bake1x(out, V8_FLAMER_SOLAR_IDS[f]!, 52, 52, 'L5_ExplosionsPickups', (px) => paintX2FlamerSolar1x(px, f));

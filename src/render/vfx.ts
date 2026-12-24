@@ -170,10 +170,10 @@ export const RUNTIME_COLORS = {
   calloutOutline: { color: HUD.pipOutline, layer: 'L8_InWorldHUD' },
   latencyMarker: { color: 0xffffff, layer: 'L8_InWorldHUD' },
   debugReadout: { color: HUD.graze, layer: 'L8_InWorldHUD' },
-  // v0.2/v0.5 weapon-tinted hit sparks, warm fire/napalm embers, Cobalt Shark Torch & power escalation payoff
+  // v0.2/v0.5 weapon-tinted hit sparks, fire embers, Iron Bastion brass-tungsten flak & power escalation payoff
   sparkSpread: { color: WEAPON.spread.bright, layer: 'L5_ExplosionsPickups' },
   sparkFlame: { color: WEAPON.flamer.core, layer: 'L5_ExplosionsPickups' },
-  sparkTorch: { color: WEAPON.flame.mid, layer: 'L5_ExplosionsPickups' },
+  sparkTorch: { color: WEAPON.flame.bright, layer: 'L5_ExplosionsPickups' },
   sparkTorchCrest: { color: WEAPON.flame.crest, layer: 'L5_ExplosionsPickups' },
   torchRing: { color: WEAPON.flame.ring, layer: 'L5_ExplosionsPickups' },
   sparkBeam: { color: WEAPON.beam.core, layer: 'L5_ExplosionsPickups' },
@@ -2630,8 +2630,14 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
   }
 
-  /** One rising ember at the range wall (`cobalt = true` for Shark Plasma Torch cobalt+gold crest sparks; default warm fire). */
-  spawnEmber(x: number, y: number, cobalt = false): void {
+  /** Crisp brass-white flak airburst sparks & mini shock puff at the 115–180 px hard flak wall. */
+  spawnFlakAirburst(x: number, y: number): void {
+    this.spawnSparks(x, y, 3, 1.8, 8, false, RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color);
+    this.spawnPowerRing('power_step', x, y, 7, 6, RUNTIME_COLORS.torchRing.color, 0, -1, 2);
+  }
+
+  /** One rising ember at the range wall (`brass = true` for Iron Bastion brass-tungsten sparks; default warm fire). */
+  spawnEmber(x: number, y: number, brass = false): void {
     const s = claimSlot(this.sparks);
     const roll = this.rand();
     s.active = true;
@@ -2642,7 +2648,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     s.vy = -0.6 - this.rand() * 0.8;
     s.maxLife = 10 + Math.round(this.rand() * 6);
     s.life = s.maxLife;
-    s.color = cobalt
+    s.color = brass
       ? roll < 0.4
         ? RUNTIME_COLORS.torchEmberHot.color
         : RUNTIME_COLORS.torchEmber.color
@@ -3186,7 +3192,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         const reachFx = s.originY - s.y + s.radiusFx;
         const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
         if (reachFx >= s.hardRangeCapFx - speedFx * 2 && (this.vfxTick + s.uid) % FLAME_EMBER_PERIOD === 0) {
-          this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, false);
+          this.spawnFlakAirburst(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE);
           this.x2TorchWallScorch(s);
         }
       } else if (s.weaponId === 'wpn_chakram') {

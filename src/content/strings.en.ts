@@ -29,8 +29,8 @@ export const STRINGS_EN = {
       desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 194–1,078 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
     },
     wpn_flame: {
-      name: 'Shark Flame Torch',
-      desc: 'Rolling flame waves reach 170–260 px (1–9 nozzles, 1–5 pierce, 200–1,200 close DPS). Base FOCUS keeps the cone wide. Jet Lance melts 25% of stage armor at any range in FOCUS.',
+      name: 'Breach Flak Cannon',
+      desc: 'Heavy close-quarters flak howitzer hard-capped at 115–180 px (3–9 shells, 1–4 pierce, 300–1,755 close DPS, 80% edge falloff). Base FOCUS keeps the cone wide; Shaped Charge tightens the cone and strips 35% stage armor without extending range.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',
@@ -46,7 +46,7 @@ export const STRINGS_EN = {
     },
     wpn_chakram: {
       name: 'Kinetic Chakram',
-      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 279–1,639 max Tempo DPS, 45% outbound / 55% return). Catch returning blades to stack Kinetic Tempo (up to +35% dmg, +15% rate, +20% speed) + Capacitor & Score; missed blades drop Tempo.',
+      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Returning blades rebound ±28 px off-axis leading your strafe; catch core blades to stack Kinetic Tempo (up to +25% dmg, +10% rate, +20% speed) + Capacitor & Score; dropped cores lose Tempo.',
     },
   } satisfies Record<WeaponId, Entry>,
 

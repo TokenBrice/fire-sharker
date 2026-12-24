@@ -51,7 +51,7 @@ export const PLAYER_PICKUP_R_FX = 3_072; // 12 px
 export const MEDAL_TRACTOR_R_FX = 9_216; // 36 px
 export const SHATTER_PULSE_R_FX = 9_216; // 36 px
 export const RESCUE_BEACON_TOUCH_R_FX = 5_120; // 20 px
-export const SHARK_FIRE_MAX_EDGE_FX = 66_560; // 260 px (Lv 6 hard reach cap; Lv 1-6 grows 170->260 px)
+export const SHARK_FIRE_MAX_EDGE_FX = 46_080; // 180 px (exact 50% of 360 px screen; Lv 1-6 grows 115->180 px)
 
 // Gauges & basis-point modifiers
 export const GAUGE_FULL = 600_000;
@@ -113,17 +113,17 @@ export const POD_TRAIL_SAMPLES = 16;
 export const POD_TRAIL_STEP_FX = 1_024;
 export const MAX_WING_PODS = 4;
 /** KX-6 Cobalt Glaive `kinetic_catch` value-level twins (parity-pinned against `@content/weaponPlanes`). */
-export const CHAKRAM_CATCH_RADIUS_FX = 4_096;
+export const CHAKRAM_CATCH_RADIUS_FX = 3_072;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;
 export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 120;
+export const CHAKRAM_CATCH_SURGE_TICKS = 75;
 export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
 export const CHAKRAM_TEMPO_MAX_STACKS = 5;
-export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 700;
-export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 300;
+export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 500;
+export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 200;
 export const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
-export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 30;
+export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 24;
 /** `overhaulRegs` index holding Kinetic Tempo stacks (`0..5`) on `wpn_chakram`. */
 export const CHAKRAM_TEMPO_STACKS_REG = 2;
 /** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3, Lv4→5 = 4, Lv5→6 = 5; 15 total to MAX). */

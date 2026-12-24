@@ -13,7 +13,7 @@ import { cpus } from 'node:os';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PLANES = {
-  wpn_flame: 'Torch',
+  wpn_flame: 'Bastion',
   wpn_flamer: 'Fire Shark',
   wpn_beam: 'Lancer',
   wpn_spread: 'Shrike',

@@ -520,15 +520,15 @@ describe('patternModel (6-weapon, 6-level shot pattern preview)', () => {
     expect(PREVIEW_LEVELS).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it('reach parity with the sim tables across all 6 weapons, including wpn_flame 170→260 px and wpn_chakram 230→290 px reach', () => {
+  it('reach parity with the sim tables across all 6 weapons, including wpn_flame 115→180 px and wpn_chakram 230→290 px reach', () => {
     expect(weaponReach('wpn_spread').pct).toBe(100);
     expect(weaponReach('wpn_beam').pct).toBe(100);
-    expect(weaponReach('wpn_flame').pct).toBe(72); // 260 / 360
+    expect(weaponReach('wpn_flame').pct).toBe(50); // 180 / 360
     expect(weaponReach('wpn_seeker').pct).toBe(100);
     expect(weaponReach('wpn_flamer').pct).toBe(100);
     expect(weaponReach('wpn_chakram').pct).toBe(80); // 290 / 360
-    // Shark Plasma Torch grows 170 -> 190 -> 210 -> 228 -> 244 -> 260 px across Lv 1..6!
-    expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_flame', lv).px)).toEqual([170, 190, 210, 228, 244, 260]);
+    // HG-9 Iron Bastion Breach Flak grows 115 -> 128 -> 141 -> 154 -> 167 -> 180 px across Lv 1..6 (strictly <= 50% cap)!
+    expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_flame', lv).px)).toEqual([115, 128, 141, 154, 167, 180]);
     // Kinetic Chakram grows 230 -> 245 -> 260 -> 270 -> 280 -> 290 px across Lv 1..6!
     expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_chakram', lv).px)).toEqual([230, 245, 260, 270, 280, 290]);
     let prevSimReach = 0;
@@ -608,7 +608,14 @@ describe('patternModel (6-weapon, 6-level shot pattern preview)', () => {
         expect(OVERHAUL_CARD_VISUALS[id], `${id} primitive visual`).toBeDefined();
       }
     }
-    expect(Object.keys(OVERHAUL_CARD_VISUALS).sort()).toEqual(['wu_chakram_aegis_2', 'wu_chakram_aegis_3', 'wu_seeker_escort_3']);
+    expect(Object.keys(OVERHAUL_CARD_VISUALS).sort()).toEqual([
+      'wu_chakram_aegis_2',
+      'wu_chakram_aegis_3',
+      'wu_flame_backdraft_3',
+      'wu_flame_napalm_2',
+      'wu_flame_napalm_3',
+      'wu_seeker_escort_3',
+    ]);
 
     // Wasp Overhaul preview checks: VECTOR focus array + pincer reticle, WHIP snap burst + overdrive arcs, ESCORT static screen + 4 orbiters.
     const waspVec = new PatternSim({ weaponId: 'wpn_seeker', level: 4, upgradeMask: 0b000_000_111 }).advance(40);
@@ -722,7 +729,7 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
     expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +63%');
     expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: false, pattern: '3-LANE' });
     expect(weaponLevelDelta('wpn_beam', 5, 6)).toMatchObject({ to: 6, isMax: true, pattern: '5-LANE' });
-    expect(weaponPatternLabel('wpn_flame', 1)).toBe('1-NOZZLE');
+    expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-SHELL');
     expect(weaponPatternLabel('wpn_flamer', 6)).toBe('6-STREAM');
     expect(weaponPatternLabel('wpn_seeker', 4)).toBe('6-POD');
     expect(weaponPatternLabel('wpn_chakram', 1)).toBe('1-DISC');
@@ -885,7 +892,7 @@ describe('viz + settings helpers', () => {
     const cases: readonly (readonly [keyof typeof WEAPON_PLANES, string, string])[] = [
       ['wpn_beam', 'PRISM LANCER', 'CAPACITOR / SNIPER'],
       ['wpn_flamer', 'FIRE SHARK', 'ORDNANCE / CLASSIC'],
-      ['wpn_flame', 'TORCH BULWARK', 'ARMOR / BRAWLER'],
+      ['wpn_flame', 'IRON BASTION', 'ARMOR / BRAWLER'],
       ['wpn_chakram', 'COBALT GLAIVE', 'TEMPO / CATCHER'],
     ];
     for (const [weaponId, callsign, pillar] of cases) {

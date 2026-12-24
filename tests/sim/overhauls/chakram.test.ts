@@ -32,7 +32,21 @@ import {
   isLegalUpgradeMask,
   nextUpgradeInFamily,
 } from '@content/weaponUpgrades';
-import { BPS_ONE } from '@sim/constants';
+import {
+  BPS_ONE,
+  CHAKRAM_CATCH_CAP_RAW as CONST_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_COOLDOWN_TICKS as CONST_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_RADIUS_FX as CONST_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_SCORE as CONST_CATCH_SCORE,
+  CHAKRAM_CATCH_SPEED_BPS as CONST_CATCH_SPEED_BPS,
+  CHAKRAM_CATCH_SURGE_TICKS as CONST_CATCH_SURGE_TICKS,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS as CONST_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DECAY_STEP_TICKS as CONST_TEMPO_DECAY_STEP_TICKS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS as CONST_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS as CONST_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS as CONST_TEMPO_SPEED_PER_STACK_BPS,
+  PLAYFIELD_W_FX,
+} from '@sim/constants';
 import { ANGLE_DOWN, ANGLE_UP, fxFromInt } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import {
@@ -49,7 +63,6 @@ import { stepWorld } from '@sim/step';
 import {
   ANCHOR_STATE,
   SHOT_BEHAVIOR,
-  fanVolleyExpectation,
   getOverhaulContext,
   overhaulBossFloorTargetBps,
   overhaulBossPeakTargetBps,
@@ -66,6 +79,7 @@ import {
   CHAKRAM_CATCH_SCORE,
   CHAKRAM_CATCH_SPEED_BPS,
   CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_DRAVEN_OFFSET_FX,
   CHAKRAM_GUILLOTINE_CLASS,
   CHAKRAM_MIN_RETURN_CATCH_TICKS,
   CHAKRAM_OUTBOUND_DMG_BPS,
@@ -79,6 +93,8 @@ import {
   CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
   chakramTempoCadenceBps,
   chakramTempoDamageBps,
+  dravenReboundX,
+  isCoreDisc,
 } from '@sim/systems/weapons/chakram';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
@@ -230,6 +246,7 @@ function makeReturningDisc(
     ricochetRemaining?: number;
     returnTicks?: number;
     madeContact?: boolean;
+    shotClass?: number;
   } = {},
 ): V07ShotSlotView {
   const pilot = opts.pilot ?? 0;
@@ -242,6 +259,7 @@ function makeReturningDisc(
   shot.upgradeMask = opts.mask ?? p.upgradeMask;
   shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
   shot.genDepth = 0;
+  shot.shotClass = opts.shotClass ?? 1;
   shot.x = shot.prevX = shot.originX = fxFromInt(xPx);
   shot.y = shot.prevY = shot.originY = fxFromInt(yPx);
   shot.angleAng = ANGLE_DOWN;
@@ -279,7 +297,14 @@ function bossDamage(
   mask: number,
   distPx: number,
   focused: boolean,
-  opts: { dxPx?: number; level?: WeaponLevel; extraInput?: number; warmupTicks?: number; measureTicks?: number } = {},
+  opts: {
+    dxPx?: number;
+    level?: WeaponLevel;
+    extraInput?: number;
+    warmupTicks?: number;
+    measureTicks?: number;
+    maintainTempoStacks?: number;
+  } = {},
 ): number {
   const dxPx = opts.dxPx ?? 0;
   const warmup = opts.warmupTicks ?? 120;
@@ -294,6 +319,10 @@ function bossDamage(
   let measured = 0;
   const input = (focused ? FOCUS : FIRE) | (opts.extraInput ?? 0);
   for (let t = 0; t < warmup + measure; t++) {
+    if (opts.maintainTempoStacks !== undefined) {
+      p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = opts.maintainTempoStacks;
+      p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+    }
     const before = part.hpSub;
     stepWorld(world, input, 0, QUIET);
     if (t >= warmup) measured += before - part.hpSub;
@@ -313,28 +342,46 @@ function bossDamage(
 /* 1. Content & Value-Twin Parity                                      */
 /* ------------------------------------------------------------------ */
 
-describe('value-level twin parity with @content/weaponPlanes', () => {
-  it('matches every CHAKRAM_CATCH_* and CHAKRAM_TEMPO_* tuning constant exactly', () => {
+describe('value-level twin parity with @content/weaponPlanes and @sim/constants', () => {
+  it('matches every CHAKRAM_CATCH_* and CHAKRAM_TEMPO_* tuning constant across all three value-level twins', () => {
+    expect(CHAKRAM_CATCH_RADIUS_FX).toBe(3_072);
     expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONTENT_CATCH_RADIUS_FX);
+    expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONST_CATCH_RADIUS_FX);
     expect(CHAKRAM_CATCH_CAP_RAW).toBe(CONTENT_CATCH_CAP_RAW);
+    expect(CHAKRAM_CATCH_CAP_RAW).toBe(CONST_CATCH_CAP_RAW);
     expect(CHAKRAM_CATCH_SCORE).toBe(CONTENT_CATCH_SCORE);
+    expect(CHAKRAM_CATCH_SCORE).toBe(CONST_CATCH_SCORE);
     expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONTENT_CATCH_COOLDOWN_TICKS);
+    expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONST_CATCH_COOLDOWN_TICKS);
+    expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(75);
     expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONTENT_CATCH_SURGE_TICKS);
+    expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONST_CATCH_SURGE_TICKS);
     expect(CHAKRAM_CATCH_SPEED_BPS).toBe(CONTENT_CATCH_SPEED_BPS);
+    expect(CHAKRAM_CATCH_SPEED_BPS).toBe(CONST_CATCH_SPEED_BPS);
     expect(CHAKRAM_TEMPO_MAX_STACKS).toBe(CONTENT_TEMPO_MAX_STACKS);
+    expect(CHAKRAM_TEMPO_MAX_STACKS).toBe(CONST_TEMPO_MAX_STACKS);
+    expect(CHAKRAM_TEMPO_DMG_PER_STACK_BPS).toBe(500);
     expect(CHAKRAM_TEMPO_DMG_PER_STACK_BPS).toBe(CONTENT_TEMPO_DMG_PER_STACK_BPS);
+    expect(CHAKRAM_TEMPO_DMG_PER_STACK_BPS).toBe(CONST_TEMPO_DMG_PER_STACK_BPS);
+    expect(CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS).toBe(200);
     expect(CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS).toBe(CONTENT_TEMPO_CADENCE_PER_STACK_BPS);
+    expect(CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS).toBe(CONST_TEMPO_CADENCE_PER_STACK_BPS);
     expect(CHAKRAM_TEMPO_SPEED_PER_STACK_BPS).toBe(CONTENT_TEMPO_SPEED_PER_STACK_BPS);
+    expect(CHAKRAM_TEMPO_SPEED_PER_STACK_BPS).toBe(CONST_TEMPO_SPEED_PER_STACK_BPS);
+    expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(24);
     expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(CONTENT_TEMPO_DECAY_STEP_TICKS);
+    expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(CONST_TEMPO_DECAY_STEP_TICKS);
+    expect(CHAKRAM_BASE_RETURN_TURN_ANG).toBe(0);
+    expect(CHAKRAM_DRAVEN_OFFSET_FX).toBe(7_168);
     expect(CHAKRAM_OUTBOUND_DMG_BPS + CHAKRAM_RETURN_DMG_BPS).toBe(BPS_ONE);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 2. Base Weapon: Two-Phase Boomerang, 45/55 Split & Kinetic Catch    */
+/* 2. Base Weapon: Draven Rebound, 45/55 DPS & Strict Kinetic Tempo    */
 /* ------------------------------------------------------------------ */
 
-describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kinetic_catch', () => {
+describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only Kinetic Tempo', () => {
   it('D-023: base focused and unfocused volleys are identical and mask=0 bossVolleyExpectation ignores focused', () => {
     for (const level of [1, 2, 3, 4, 5, 6] as const) {
       const wFree = makeWorld(0, { level });
@@ -352,13 +399,14 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
       }
       const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, level);
       const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(346 - 80), tr: fxFromInt(20) };
-      const bare = fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
-      expect(CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, false)).toBe(bare);
-      expect(CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, true)).toBe(bare);
+      const eFree = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, false);
+      const eFocus = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, true);
+      expect(eFree).toBeGreaterThan(0);
+      expect(eFocus).toBe(eFree);
     }
   });
 
-  it('45% outbound + 55% return = exact cold 180..1,056 HP/s (behind roster) and 5/5 Tempo ~279..1,639 HP/s (#1 in roster) across Lv 1–6', () => {
+  it('stationary turret drops core blades (0 catches, 0/5 Tempo, exact cold 180..1,056 HP/s); active Draven weaving climbs to 5/5 Tempo (1.375× = 248..1,452 HP/s)', () => {
     const expectedColdHpPerSec: Record<WeaponLevel, number> = {
       1: 180,
       2: 280,
@@ -367,25 +415,17 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
       5: 780,
       6: 1_056,
     };
-    const rosterMaxOtherHpPerSec: Record<WeaponLevel, number> = {
-      1: 240,
-      2: 384,
-      3: 566,
-      4: 772,
-      5: 1_085,
-      6: 1_423,
-    };
 
     for (const level of [1, 2, 3, 4, 5, 6] as const) {
       const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, level);
-      // Verify exact integer 45% + 55% = 100% per emitter at 0/5 cold Tempo via hitDamageSub.
+      // 1. Verify exact integer 45% + 55% = 100% per emitter at 0/5 cold Tempo via hitDamageSub.
       const wUnit = makeWorld(0, { level });
       const ctx = getOverhaulContext(wUnit, TABLES);
       const p = wUnit.players[0];
       const dummy = spawnEnemy(wUnit, 135, 250);
       let volleyDeliveredSub = 0;
       for (const em of tierDef.emitters) {
-        const disc = makeReturningDisc(wUnit, 135, 250, { damageSub: em.damageSub });
+        const disc = makeReturningDisc(wUnit, 135, 250, { damageSub: em.damageSub, shotClass: em.shotClass ?? 1 });
         disc.returnPhase = 0;
         const outDmg = CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, disc, dummy, em.damageSub);
         disc.returnPhase = 2;
@@ -396,70 +436,180 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
       const coldDpsHp = (volleyDeliveredSub * 60) / (tierDef.cooldownTicks * 100);
       expect(coldDpsHp, `Lv${level} cold analytical DPS`).toBe(expectedColdHpPerSec[level]);
 
-      // Live stepWorld steady-state delivered DPS when catching every returning disc (5/5 Kinetic Tempo = 1.35× dmg × 1.15× cadence = 1.5525×).
-      const dealt5s = bossDamage(0, 45, false, { level, warmupTicks: 180, measureTicks: 300 });
+      // 2. Stationary turret test: pilot fires parked for 300t -> 0 catches, 0/5 Tempo, exact cold DPS!
+      const wStat = makeWorld(0, { level, xPx: 135, yPx: 330 });
+      const target = spawnEnemy(wStat, 135, 294, { radiusPx: 80 });
+      const hp0 = target.hpSub;
+      let catches = 0;
+      for (let t = 0; t < 300; t++) {
+        stepWorld(wStat, FIRE, 0, QUIET);
+        if (getEvents(wStat.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')) {
+          catches += 1;
+        }
+        expect(wStat.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], `Lv${level} parked Tempo stays 0`).toBe(0);
+      }
+      for (let t = 0; t < 300 && ownDiscs(wStat).length > 0; t++) {
+        stepWorld(wStat, 0, 0, QUIET);
+        if (getEvents(wStat.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')) {
+          catches += 1;
+        }
+      }
+      expect(catches, `Lv${level} stationary turret 0 catches`).toBe(0);
+      expect(wStat.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(0);
+      expect((hp0 - target.hpSub) / 500, `Lv${level} stationary exact cold DPS`).toBe(expectedColdHpPerSec[level]);
+
+      // 3. Active Draven weaving: pilot weaves onto returning core rebound lines (pure LEFT/RIGHT inputs, zero cheats),
+      //    climbs cleanly from 0/5 to 5/5 Tempo, and sustains significantly higher DPS than stationary cold fire!
+      const wWeave = makeWorld(0, { level, xPx: 135, yPx: 330 });
+      const wp = wWeave.players[0];
+      const wTarget = spawnEnemy(wWeave, 135, 100, { radiusPx: 120, bossPart: true });
+      const wEx = wTarget.x;
+      const wEy = wTarget.y;
+      let weaveMeasured = 0;
+      let maxTempoSeen = 0;
+      let weaveCatches = 0;
+      for (let t = 0; t < 480; t++) {
+        const returningCores = ownDiscs(wWeave)
+          .filter((d) => d.returnPhase === 2 && isCoreDisc(d) && d.vy > 0 && d.y <= wp.y)
+          .sort((a, b) => b.y - a.y);
+        const leadCore = returningCores[0];
+        let moveInput = FIRE;
+        if (leadCore !== undefined) {
+          const wave = returningCores.filter((d) => leadCore.y - d.y <= 10 * PX);
+          let sumLandingX = 0;
+          for (const d of wave) {
+            const dy = Math.max(0, wp.y - d.y);
+            sumLandingX += d.x + Math.round((d.vx * dy) / Math.max(1, d.vy));
+          }
+          const landingX = Math.round(sumLandingX / wave.length);
+          const bias = wp.x > fxFromInt(170) ? -9 * PX : wp.x < fxFromInt(100) ? 9 * PX : 0;
+          const aimX = landingX + bias;
+          if (aimX > wp.x + PX) moveInput |= INPUT_BIT.RIGHT;
+          else if (aimX < wp.x - PX) moveInput |= INPUT_BIT.LEFT;
+        }
+        const before = wTarget.hpSub;
+        stepWorld(wWeave, moveInput, 0, QUIET);
+        if (getEvents(wWeave.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')) {
+          weaveCatches += 1;
+        }
+        maxTempoSeen = Math.max(maxTempoSeen, wp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]!);
+        if (t >= 180) weaveMeasured += before - wTarget.hpSub;
+        wTarget.x = wEx;
+        wTarget.y = wEy;
+        wTarget.vx = 0;
+        wTarget.vy = 0;
+        wTarget.active = true;
+        wTarget.hpSub = 2_000_000_000;
+      }
+      expect(weaveCatches, `Lv${level} active weaving catches core blades`).toBeGreaterThanOrEqual(20);
+      expect(maxTempoSeen, `Lv${level} active Draven weaving climbs to 5/5 Tempo`).toBe(5);
+      expect(weaveMeasured / 500, `Lv${level} active weaving DPS beats cold by >= +10%`).toBeGreaterThan(expectedColdHpPerSec[level] * 1.1);
+
+      // 4. Steady-state 5/5 Tempo ceiling = 1.25× dmg × 1.10× cadence = 1.375× (248..1,452 HP/s; #1 full-screen at Lv 6).
+      const dealt5s = bossDamage(0, 45, false, { level, warmupTicks: 180, measureTicks: 300, maintainTempoStacks: 5 });
       const hotDpsHp = dealt5s / 500;
       const expectedHot = (expectedColdHpPerSec[level] * chakramTempoDamageBps(5) * (BPS_ONE + chakramTempoCadenceBps(5))) / (BPS_ONE * BPS_ONE);
-      expect(hotDpsHp, `Lv${level} 5/5 Tempo outperforms roster`).toBeGreaterThan(rosterMaxOtherHpPerSec[level]);
-      expect(Math.abs(hotDpsHp - expectedHot) / expectedHot, `Lv${level} 5/5 Tempo near analytic`).toBeLessThan(0.05);
+      expect(Math.abs(hotDpsHp - expectedHot) / expectedHot, `Lv${level} 5/5 Tempo near 1.375× (${hotDpsHp.toFixed(1)} vs ${expectedHot.toFixed(1)})`).toBeLessThan(0.05);
+      if (level === 6) {
+        // Lv 6 5/5 Tempo (~1,452 HP/s) outperforms every other full-screen plane (Spread 1,422.6).
+        expect(hotDpsHp).toBeGreaterThan(1_423);
+      }
     }
   });
 
-  it('one-pass missable return: dodging sideways drops the returning disc offscreen (zero U-turns) and penalizes Kinetic Tempo', () => {
+  it('Draven rebound leads strafe direction (steerBps > 0 → right, steerBps < 0 → left), alternates every 32t when parked, and flips inward near walls', () => {
+    // 1. Wall-clamp helper verification across playfield interior and both borders.
+    expect(dravenReboundX(fxFromInt(135), 1)).toBe(fxFromInt(135 + 28));
+    expect(dravenReboundX(fxFromInt(135), -1)).toBe(fxFromInt(135 - 28));
+    // Near left wall (x = 30 px, 30 - 28 = 2 < 20 px): flips inward to 30 + 28 = 58 px!
+    expect(dravenReboundX(fxFromInt(30), -1)).toBe(fxFromInt(58));
+    // Near right wall (x = 240 px, 240 + 28 = 268 > 250 px): flips inward to 240 - 28 = 212 px!
+    expect(dravenReboundX(fxFromInt(240), 1)).toBe(fxFromInt(212));
+    expect(dravenReboundX(fxFromInt(10), -1)).toBeGreaterThanOrEqual(5_120);
+    expect(dravenReboundX(fxFromInt(260), 1)).toBeLessThanOrEqual(PLAYFIELD_W_FX - 5_120);
+
+    // 2. Live strafe-leading: rightward strafe (steerBps > 0) rebounds right; leftward (steerBps < 0) rebounds left!
+    const launchAndMeasureReboundX = (xPx: number, steerInput: number, preTick = 0): { reboundTargetX: number; planeXAtTurn: number } => {
+      const w = makeWorld(0, { level: 1, xPx, yPx: 330 });
+      const p = w.players[0];
+      for (let t = 0; t < preTick; t++) stepWorld(w, 0, 0, QUIET);
+      stepWorld(w, FIRE | steerInput, 0, QUIET);
+      const disc = ownDiscs(w)[0]!;
+      let planeXAtTurn = p.x;
+      for (let t = 0; t < 40 && disc.returnPhase < 2; t++) {
+        p.x = fxFromInt(xPx); // hold plane X pinned while building steerBps
+        stepWorld(w, steerInput, 0, QUIET);
+        if (disc.returnPhase === 2) planeXAtTurn = p.x;
+      }
+      expect(disc.returnPhase).toBe(2);
+      // Project ballistic return line down to plane.y (base has 0 Ang/t homing).
+      const dy = p.y - disc.y;
+      const projectedX = disc.x + Math.round((disc.vx * dy) / Math.max(1, disc.vy));
+      return { reboundTargetX: projectedX, planeXAtTurn };
+    };
+
+    const rightLead = launchAndMeasureReboundX(135, INPUT_BIT.RIGHT);
+    expect(Math.abs(rightLead.reboundTargetX - (rightLead.planeXAtTurn + CHAKRAM_DRAVEN_OFFSET_FX))).toBeLessThanOrEqual(2 * PX);
+
+    const leftLead = launchAndMeasureReboundX(135, INPUT_BIT.LEFT);
+    expect(Math.abs(leftLead.reboundTargetX - (leftLead.planeXAtTurn - CHAKRAM_DRAVEN_OFFSET_FX))).toBeLessThanOrEqual(2 * PX);
+
+    // 3. Wall safety live: strafing left near left wall (x = 30 px) flips rebound cleanly inward (+28 px = 58 px)!
+    const wallLeft = launchAndMeasureReboundX(30, INPUT_BIT.LEFT);
+    expect(wallLeft.reboundTargetX).toBeGreaterThan(fxFromInt(50));
+    expect(wallLeft.reboundTargetX).toBeLessThan(fxFromInt(66));
+
+    // 4. Wall safety live: strafing right near right wall (x = 240 px) flips rebound cleanly inward (-28 px = 212 px)!
+    const wallRight = launchAndMeasureReboundX(240, INPUT_BIT.RIGHT);
+    expect(wallRight.reboundTargetX).toBeGreaterThan(fxFromInt(204));
+    expect(wallRight.reboundTargetX).toBeLessThan(fxFromInt(220));
+
+    // 5. Stationary parked alternation every 32t: phase 0 rebounds right (+28 px), +32t rebounds left (-28 px)!
+    const parkedA = launchAndMeasureReboundX(135, 0, 0);
+    const parkedB = launchAndMeasureReboundX(135, 0, 32);
+    expect((parkedA.reboundTargetX - parkedA.planeXAtTurn) * (parkedB.reboundTargetX - parkedB.planeXAtTurn)).toBeLessThan(0);
+  });
+
+  it('one-pass pure ballistic return (0 Ang/t base homing, zero U-turns) drops missed core blades and immediately penalizes -1 Tempo', () => {
     const world = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
     const p = world.players[0];
-    // Pre-seed 3/5 Kinetic Tempo stacks so a drop visibly deducts -1 stack.
     p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
     p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
 
-    // Throw straight up at x = 135.
     stepWorld(world, FIRE, 0, QUIET);
     const disc = ownDiscs(world)[0]!;
 
-    // Wait until the disc enters Phase 2 (locks return vector at x = 135, y = 330).
     for (let t = 0; t < 40 && disc.returnPhase < 2; t++) {
       stepWorld(world, 0, 0, QUIET);
     }
     expect(disc.returnPhase).toBe(2);
 
-    // Dodge sharply to the right while the disc returns -> disc must NEVER U-turn and must sail offscreen uncaught!
+    const lockedVx = disc.vx;
+    const lockedVy = disc.vy;
     let sawMissProc = false;
-    let passedPilotAltitude = false;
-    let lockedVy = 0;
-    let lockedVx = 0;
-    for (let t = 0; t < 80 && disc.active; t++) {
-      stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+    // Dodge left while disc returns -> base has 0 Ang/t homing, so vx/vy stay 100% locked across the entire return!
+    for (let t = 0; t < 120 && disc.active; t++) {
+      stepWorld(world, INPUT_BIT.LEFT, 0, QUIET);
       if (disc.active) {
-        // Never turns upward (zero U-turns)!
         expect(disc.vy).toBeGreaterThan(0);
-        if (disc.y >= p.y - CHAKRAM_RETURN_COMMIT_DY_FX) {
-          if (!passedPilotAltitude) {
-            passedPilotAltitude = true;
-            lockedVx = disc.vx;
-            lockedVy = disc.vy;
-          } else {
-            // Once past the commit line, trajectory stays strictly ballistic!
-            expect(disc.vx).toBe(lockedVx);
-            expect(disc.vy).toBe(lockedVy);
-          }
-        }
+        expect(disc.vx).toBe(lockedVx);
+        expect(disc.vy).toBe(lockedVy);
       }
       if (getEvents(world.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_miss')) {
         sawMissProc = true;
       }
     }
     expect(disc.active).toBe(false);
-    expect(passedPilotAltitude).toBe(true);
     expect(sawMissProc).toBe(true);
-    // Missed disc dropped Kinetic Tempo 3 -> 2!
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(2);
   });
 
-  it('flies outbound (0) → apex hover (1) → return (2) → caught by pilot, with ZERO enemy-homing', () => {
+  it('flies outbound (0) → apex hover (1) → Draven return (2) → caught by weaving pilot, with ZERO enemy-homing', () => {
     const world = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
-    // Place an enemy 60 px to the right; disc must NEVER steer toward it on outbound OR return!
-    const flankEnemy = spawnEnemy(world, 195, 220, { radiusPx: 10 });
-    stepWorld(world, FIRE, 0, QUIET);
+    const p = world.players[0];
+    // Place an enemy 75 px to the right; disc must NEVER steer toward it on outbound OR return!
+    const flankEnemy = spawnEnemy(world, 210, 220, { radiusPx: 10 });
+    stepWorld(world, FIRE | INPUT_BIT.LEFT, 0, QUIET);
     const disc = ownDiscs(world)[0]!;
     expect(disc.returnPhase).toBe(0);
     expect(disc.vx).toBe(0);
@@ -468,14 +618,22 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
     let sawApex = false;
     let sawReturn = false;
     let caught = false;
-    for (let t = 0; t < 100; t++) {
-      // Hold enemy pinned on the right flank.
-      flankEnemy.x = fxFromInt(195);
+    for (let t = 0; t < 120; t++) {
+      flankEnemy.x = fxFromInt(210);
       flankEnemy.y = fxFromInt(220);
-      stepWorld(world, 0, 0, QUIET);
+      // Weave left to meet the leftward Draven rebound cleanly (away from the right-flank enemy!).
+      let input = 0;
+      if (disc.returnPhase < 2) {
+        input = INPUT_BIT.LEFT;
+      } else {
+        const ticksToY = Math.max(0, Math.trunc((p.y - disc.y) / Math.max(1, disc.vy)));
+        const targetX = disc.x + disc.vx * ticksToY;
+        if (targetX < p.x - PX) input = INPUT_BIT.LEFT;
+        else if (targetX > p.x + PX) input = INPUT_BIT.RIGHT;
+      }
+      stepWorld(world, input, 0, QUIET);
       if (disc.active) {
-        // Disc stays strictly along x = 135 (pilot axis), never pulled toward flankEnemy at x = 195!
-        expect(Math.abs(disc.x - fxFromInt(135))).toBeLessThanOrEqual(PX);
+        expect(disc.x).toBeLessThan(fxFromInt(150));
         if (disc.returnPhase === 1) sawApex = true;
         if (disc.returnPhase === 2) sawReturn = true;
       } else {
@@ -487,7 +645,74 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
     expect(sawReturn).toBe(true);
     expect(caught).toBe(true);
     expect(flankEnemy.hpSub).toBe(flankEnemy.maxHpSub);
-    expect(world.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(1);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
+  });
+
+  it('core-only Tempo discipline: flank catches pay Cap/Score without granting/refreshing Tempo, flank drops never penalize Tempo, base core drop grace is 0t (10t rate limit), Catch Chain grace is 14t', () => {
+    const world = makeWorld(0, { level: 6, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
+    const p = world.players[0];
+    p.capacitorGauge = 0;
+    const score0 = world.economy.score;
+
+    // 1. Flank catch (shotClass = 2) within 12 px: deactivates, pays Cap + Score, but Tempo stays 0!
+    const flank = makeReturningDisc(world, 135, 322, { shotClass: 2, madeContact: true });
+    expect(isCoreDisc(flank)).toBe(false);
+    stepWorld(world, 0, 0, QUIET);
+    expect(flank.active).toBe(false);
+    expect(world.economy.score - score0).toBe(CHAKRAM_CATCH_SCORE);
+    expect(p.capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(0);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(0);
+
+    // 2. Flank catch does NOT refresh an existing Tempo hold timer either!
+    p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 40;
+    const flank3 = makeReturningDisc(world, 135, 322, { shotClass: 3, madeContact: false });
+    stepWorld(world, 0, 0, QUIET);
+    expect(flank3.active).toBe(false);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(3);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(39);
+
+    // 3. Dropped flank disc (shotClass = 2) offscreen does NOT deduct Tempo!
+    const droppedFlank = makeReturningDisc(world, 135, 370, { shotClass: 2 });
+    stepWorld(world, 0, 0, QUIET);
+    expect(droppedFlank.active).toBe(false);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(3);
+
+    // 4. Tighter 12 px catch ring: a core blade 14 px away (3_584 Fx > 3_072 Fx) is NOT caught!
+    const outsideRing = makeReturningDisc(world, 135 + 14, 330, { shotClass: 1 });
+    stepWorld(world, 0, 0, QUIET);
+    expect(outsideRing.active).toBe(true);
+    outsideRing.active = false;
+
+    // 5. Base drop grace is 0t: catching a core blade on tick T and dropping another core on tick T+1 immediately loses -1 Tempo!
+    const caughtCore = makeReturningDisc(world, 135, 322, { shotClass: 1 });
+    expect(isCoreDisc(caughtCore)).toBe(true);
+    stepWorld(world, 0, 0, QUIET);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(4);
+    // Drop Twin Core (2 core blades on the same tick): loses -1 immediately, rate-limited to 10t (NOT -2)!
+    makeReturningDisc(world, 130, 370, { shotClass: 1 });
+    makeReturningDisc(world, 140, 370, { shotClass: 1 });
+    stepWorld(world, 0, 0, QUIET);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(3);
+
+    // 6. Catch Chain (SLINGSHOT II) grants 14t drop grace: core drop at +10t is buffered, drop at +15t costs -1!
+    const wChain = makeWorld(fam(1, 2), { level: 6, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
+    const cp = wChain.players[0];
+    cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+    cp.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 120;
+    makeReturningDisc(wChain, 135, 322, { shotClass: 1, mask: fam(1, 2) });
+    stepWorld(wChain, 0, 0, QUIET);
+    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(4);
+    for (let t = 0; t < 10; t++) stepWorld(wChain, 0, 0, QUIET);
+    makeReturningDisc(wChain, 135, 370, { shotClass: 1, mask: fam(1, 2) });
+    stepWorld(wChain, 0, 0, QUIET);
+    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Catch Chain 14t grace buffers drop at +11t').toBe(4);
+    for (let t = 0; t < 4; t++) stepWorld(wChain, 0, 0, QUIET);
+    makeReturningDisc(wChain, 135, 370, { shotClass: 1, mask: fam(1, 2) });
+    stepWorld(wChain, 0, 0, QUIET);
+    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Catch Chain grace expires past 14t').toBe(3);
   });
 
   it('kinetic_catch: stacks Kinetic Tempo (0..5), pays Capacitor + Score on hit-discs, respects cooldowns & i-frame gate, and boosts throw speed/dmg', () => {
@@ -685,7 +910,7 @@ describe('SAWLANCE (0 FOCUS) — Return Lance / Apex Saw / Glaive Guillotine', (
 /* ------------------------------------------------------------------ */
 
 describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot', () => {
-  it('Curve Pull (R1): unfocused strafe bends flank throws (cores stay on-axis), focus ignores lean, and upper-half return turn rate gains +5 Ang/t (zero U-turns)', () => {
+  it('Curve Pull (R1): unfocused strafe bends flank throws (cores stay on-axis), focus ignores lean, and upper-half return turn rate gains +4 Ang/t (base 0 Ang/t, zero U-turns)', () => {
     const world = makeWorld(fam(1, 1), { level: 6, xPx: 135, yPx: 330 });
     // Build full rightward steerBps without firing.
     for (let t = 0; t < 15; t++) {
@@ -701,7 +926,7 @@ describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot
     for (const c of cores) expect(offsetAng(c)).toBe(0);
     expect(outerRight).toBe(68 + 128);
 
-    // Upper-half return steering comparison: Curve Pull turns 7 Ang/t vs base 2 Ang/t (strictly above commit line, downward only).
+    // Upper-half return steering comparison: Curve Pull turns 4 Ang/t vs base 0 Ang/t (strictly above commit line, downward only).
     const wBase = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
     const wCurve = makeWorld(fam(1, 1), { level: 1, xPx: 135, yPx: 330 });
     const bDisc = makeReturningDisc(wBase, 180, 140, { mask: 0 });
@@ -710,40 +935,46 @@ describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot
     cDisc.angleAng = ANGLE_DOWN;
     stepWorld(wBase, 0, 0, QUIET);
     stepWorld(wCurve, 0, 0, QUIET);
-    expect(bDisc.angleAng).toBe(ANGLE_DOWN + CHAKRAM_BASE_RETURN_TURN_ANG);
-    expect(cDisc.angleAng).toBe(ANGLE_DOWN + CHAKRAM_BASE_RETURN_TURN_ANG + 5);
+    expect(bDisc.angleAng).toBe(ANGLE_DOWN);
+    expect(cDisc.angleAng).toBe(ANGLE_DOWN + 4);
+
+    // Below commit line (`plane.y - CHAKRAM_RETURN_COMMIT_DY_FX`), even Curve Pull stops curving (zero U-turns).
+    const cCommitted = makeReturningDisc(wCurve, 180, 330 - (CHAKRAM_RETURN_COMMIT_DY_FX >> 8) + 4, { mask: fam(1, 1) });
+    cCommitted.angleAng = ANGLE_DOWN;
+    stepWorld(wCurve, 0, 0, QUIET);
+    expect(cCommitted.angleAng).toBe(ANGLE_DOWN);
   });
 
-  it('Catch Chain (R2): holds Kinetic Tempo for 210t (3.5 s), boosts speed to 13,000 bps & adds +1,200 bps extra cadence, decays smoothly after expiry', () => {
+  it('Catch Chain (R2): holds Kinetic Tempo for 120t (2.0 s), boosts speed to 13,000 bps & adds +1,200 bps extra cadence, decays smoothly every 24t after expiry', () => {
     const world = makeWorld(fam(1, 2), { level: 6, xPx: 135, yPx: 330 });
     const p = world.players[0];
-    // Catch 5 returning discs spaced 10t apart -> reaches 5/5 Tempo with 210t Catch Chain hold window.
+    // Catch 5 returning core discs spaced 10t apart -> reaches 5/5 Tempo with 120t Catch Chain hold window.
     for (let i = 0; i < 5; i++) {
       if (i > 0) for (let t = 0; t < 10; t++) stepWorld(world, 0, 0, QUIET);
-      makeReturningDisc(world, 135, 325);
+      makeReturningDisc(world, 135, 325, { shotClass: 1 });
       stepWorld(world, 0, 0, QUIET);
     }
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(5);
-    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(210);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(120);
 
-    // Throw speed reaches 13_000 bps (scaleBps(2_816, 13_000) = 3_660) and cooldown drops sharply below 10t!
+    // Throw speed reaches 13_000 bps (scaleBps(2_816, 13_000) = 3_660) and cooldown drops below 10t!
     stepWorld(world, FIRE, 0, QUIET);
     const core = ownDiscs(world).find((d) => d.shotClass === 1)!;
     expect(core.vy).toBe(-3_660);
-    expect(p.fireCooldownTicks).toBeLessThanOrEqual(8);
+    expect(p.fireCooldownTicks).toBeLessThanOrEqual(9);
 
-    // Boss expectation models Catch Chain's relative cadence gain OVER base Kinetic Tempo: (11_500 + 1_200) / 11_500!
+    // Boss expectation models Catch Chain's relative cadence gain OVER base Kinetic Tempo: (11_000 + 1_200) / 11_000!
     const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, 6);
     const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(346 - 60), tr: fxFromInt(20) };
     const e0 = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, fam(1, 2), geo, false, 1, 0);
     const e5 = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, fam(1, 2), geo, false, 1, CHAKRAM_BEHAVIOR.bossVolleyVariant!(core));
-    expect(e5).toBe(Math.trunc((e0 * (11_500 + 1_200)) / 11_500));
+    expect(e5).toBe(Math.trunc((e0 * (11_000 + 1_200)) / 11_000));
 
-    // Retire in-flight discs, then advance past 210t hold + 4 × 30t decay steps -> stacks bleed cleanly to 0.
+    // Retire in-flight discs, then advance past 120t hold + 4 × 24t decay steps -> stacks bleed cleanly to 0.
     for (const d of ownDiscs(world)) d.active = false;
-    for (let t = 0; t < 211; t++) stepWorld(world, 0, 0, QUIET);
+    for (let t = 0; t < 121; t++) stepWorld(world, 0, 0, QUIET);
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(4);
-    for (let t = 0; t < 130; t++) stepWorld(world, 0, 0, QUIET);
+    for (let t = 0; t < 100; t++) stepWorld(world, 0, 0, QUIET);
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(0);
     expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(0);
   });
@@ -1063,6 +1294,72 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
     const mask59Wall = runAt(59, 35, 210, 20, 180, 1_500);
     expect(mask59Wall / bareWall, 'mask 59 @x35/210px wall bank').toBeGreaterThanOrEqual(1.0);
     expect(mask59Wall / bareWall, 'mask 59 @x35/210px wall bank').toBeLessThanOrEqual(1.6);
+
+    // 6. R-Astra cover deflection: Lv 1 bare holding FIRE at (135, 330) vs closed r9 shutter at (135, 240)
+    //    deflects along wall-safe Draven off-axis rebound (never straight at pilot) and stays at 0 Tempo without moving.
+    const wCover = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const closedShutter = spawnEnemy(wCover, 135, 240, { radiusPx: 9, hpSub: 100_000 });
+    closedShutter.shutterOpen = false;
+    for (let t = 0; t < 180; t++) {
+      closedShutter.x = fxFromInt(135);
+      closedShutter.y = fxFromInt(240);
+      stepWorld(wCover, FIRE, 0, QUIET);
+      expect(wCover.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], `tick ${t} cover deflection Tempo=0`).toBe(0);
+    }
+
+    // 7. R-Astra Catch Chain reach: Lv 6 mask 59 at Tempo 1 stationary FIRE vs r9 boss 300 px ahead from (135, 346)
+    //    preserves exact 290 px outbound reach (never floored short) and deals >= bare (never zero).
+    const runAtTempo = (mask: number, tempoStacks: number): number => {
+      const w = makeWorld(mask, { level: 6, xPx: 135, yPx: 346 });
+      const p = w.players[0];
+      const part = spawnEnemy(w, 135, 346 - 300, { radiusPx: 9, bossPart: true });
+      const px = fxFromInt(135);
+      const py = fxFromInt(346);
+      const ex = px;
+      const ey = fxFromInt(346 - 300);
+      let dmg = 0;
+      for (let t = 0; t < 120 + 300; t++) {
+        p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = tempoStacks;
+        p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+        const before = part.hpSub;
+        stepWorld(w, FIRE, 0, QUIET);
+        if (t >= 120) dmg += before - part.hpSub;
+        part.x = ex;
+        part.y = ey;
+        part.vx = 0;
+        part.vy = 0;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        p.x = px;
+        p.y = py;
+      }
+      return dmg;
+    };
+    const bare300 = runAtTempo(0, 0);
+    const mask59T1_300 = runAtTempo(59, 1);
+    expect(bare300, 'bare Lv 6 @300px hits').toBeGreaterThan(0);
+    expect(mask59T1_300, 'mask 59 Tempo 1 @300px deals >= bare (never 0)').toBeGreaterThanOrEqual(bare300);
+
+    // 8. R-Astra top-border miss penalty: Lv 1 mask 3, Tempo 3 at (135, 90), r9 boss at (135, 40),
+    //    fire focused once then hold UP -> core exits top border and drops Tempo 3 -> 2.
+    const wTop = makeWorld(3, { level: 1, xPx: 135, yPx: 90 });
+    const tp = wTop.players[0];
+    tp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+    tp.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+    const topBoss = spawnEnemy(wTop, 135, 40, { radiusPx: 9, bossPart: true, hpSub: 2_000_000 });
+    stepWorld(wTop, FOCUS, 0, QUIET);
+    let sawTopMiss = false;
+    for (let t = 0; t < 60; t++) {
+      topBoss.x = fxFromInt(135);
+      topBoss.y = fxFromInt(40);
+      stepWorld(wTop, INPUT_BIT.UP, 0, QUIET);
+      if (getEvents(wTop.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_miss')) {
+        sawTopMiss = true;
+        break;
+      }
+    }
+    expect(sawTopMiss, 'top border exit emits chakram_miss').toBe(true);
+    expect(tp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'top border exit drops Tempo 3 -> 2').toBe(2);
   });
 });
 
@@ -1071,7 +1368,7 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
 /* ------------------------------------------------------------------ */
 
 describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-pick end builds', () => {
-  it('all 12 legal end builds floor at 1.25× and peak inside [1.28×, 1.59×] (never clipped)', () => {
+  it('all 12 legal end builds floor at 1.25× and peak inside [1.28×, 1.51×] (SAWLANCE III + SLINGSHOT II = 1.50×, never clipped)', () => {
     const builds = legalEndBuilds();
     expect(builds).toHaveLength(12);
     for (const mask of builds) {
@@ -1080,40 +1377,44 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
       const peak = BPS_ONE + declaredBossPeakDeltaBps('wpn_chakram', mask);
       expect(floor, `0b${mask.toString(2)} floor`).toBe(12_500);
       expect(peak, `0b${mask.toString(2)} peak`).toBeGreaterThanOrEqual(12_800);
-      expect(peak, `0b${mask.toString(2)} peak`).toBeLessThanOrEqual(15_900);
+      expect(peak, `0b${mask.toString(2)} peak`).toBeLessThanOrEqual(15_100);
       expect(overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_chakram', mask)).toBe(floor);
       expect(overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_chakram', mask)).toBe(peak);
     }
+    expect(overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_chakram', fam(0, 3) | fam(1, 2))).toBe(15_000);
   });
 
-  it('all 12 legal end builds realize live boss DPS in [1.00×, 1.60×] bare in BOTH unfocused and focused states (60 px & 140 px)', () => {
+  it('all 12 legal end builds realize live boss DPS in [1.00×, 1.60×] bare in BOTH unfocused and focused states at BOTH 0/5 cold and 5/5 active Tempo (60 px & 140 px)', () => {
     const builds = legalEndBuilds();
-    const closeBareFree = bossDamage(0, 60, false);
-    const closeBareFocus = bossDamage(0, 60, true);
-    const midBareFree = bossDamage(0, 140, false);
-    const midBareFocus = bossDamage(0, 140, true);
-    expect(closeBareFocus).toBe(closeBareFree);
-    expect(midBareFocus).toBe(midBareFree);
-
     const outside: string[] = [];
-    for (const mask of builds) {
-      for (const focused of [false, true]) {
-        const closeBare = focused ? closeBareFocus : closeBareFree;
-        for (const [dist, bare] of [
-          [60, closeBare],
-          [140, focused ? midBareFocus : midBareFree],
-        ] as const) {
-          const dmg = bossDamage(mask, dist, focused);
-          const ratio = dmg / bare;
-          const capRatio = focused ? dmg / closeBare : ratio;
-          if (ratio < 1.0 || capRatio > 1.601) {
-            outside.push(`mask 0b${mask.toString(2)} @${dist}px ${focused ? 'FOCUS' : 'free'} ratio=${ratio.toFixed(3)} cap=${capRatio.toFixed(3)}`);
+    for (const tempoStacks of [0, 5] as const) {
+      const tempoOpts = tempoStacks > 0 ? { maintainTempoStacks: tempoStacks } : {};
+      const closeBareFree = bossDamage(0, 60, false, tempoOpts);
+      const closeBareFocus = bossDamage(0, 60, true, tempoOpts);
+      const midBareFree = bossDamage(0, 140, false, tempoOpts);
+      const midBareFocus = bossDamage(0, 140, true, tempoOpts);
+      expect(closeBareFocus).toBe(closeBareFree);
+      expect(midBareFocus).toBe(midBareFree);
+
+      for (const mask of builds) {
+        for (const focused of [false, true]) {
+          const closeBare = focused ? closeBareFocus : closeBareFree;
+          for (const [dist, bare] of [
+            [60, closeBare],
+            [140, focused ? midBareFocus : midBareFree],
+          ] as const) {
+            const dmg = bossDamage(mask, dist, focused, tempoOpts);
+            const ratio = dmg / bare;
+            const capRatio = focused ? dmg / closeBare : ratio;
+            if (ratio < 1.0 || capRatio > 1.601) {
+              outside.push(`T${tempoStacks} mask 0b${mask.toString(2)} @${dist}px ${focused ? 'FOCUS' : 'free'} ratio=${ratio.toFixed(3)} cap=${capRatio.toFixed(3)}`);
+            }
           }
         }
       }
     }
     expect(outside).toEqual([]);
-  }, 90_000);
+  }, 120_000);
 
   it('every legal partial mask (1..4 picks) and off-axis / Lv 1 & Lv 3 targets stay inside [1.00×, 1.60×]', () => {
     const partialMasks = Array.from({ length: 512 }, (_, m) => m).filter(
@@ -1152,17 +1453,20 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
     expect(outside).toEqual([]);
   }, 120_000);
 
-  it('SAWLANCE III + SLINGSHOT II at 60 px realizes near-floor unfocused (1.28× w/ catch chain) and exact peak focused (1.57×)', () => {
+  it('SAWLANCE III + SLINGSHOT II at 60 px realizes floor unfocused (1.25× cold / 1.28× w/ 5/5 Tempo) and exact peak focused (1.50×)', () => {
     const mask = fam(0, 3) | fam(1, 2);
-    const bare = bossDamage(0, 60, false);
-    const freeRatio = bossDamage(mask, 60, false) / bare;
-    const focusRatio = bossDamage(mask, 60, true) / bare;
-    // Unfocused: SAWLANCE unmet (0), SLINGSHOT Catch Chain active from catches -> ~1.28×.
-    expect(freeRatio).toBeGreaterThanOrEqual(1.24);
-    expect(freeRatio).toBeLessThanOrEqual(1.31);
-    // Focused: SAWLANCE peak + SLINGSHOT Catch Chain peak -> ~1.57×.
-    expect(focusRatio).toBeGreaterThanOrEqual(1.54);
-    expect(focusRatio).toBeLessThanOrEqual(1.60);
+    const bareCold = bossDamage(0, 60, false);
+    const freeColdRatio = bossDamage(mask, 60, false) / bareCold;
+    expect(freeColdRatio).toBeGreaterThanOrEqual(1.23);
+    expect(freeColdRatio).toBeLessThanOrEqual(1.27);
+
+    const bareHot = bossDamage(0, 60, false, { maintainTempoStacks: 5 });
+    const freeHotRatio = bossDamage(mask, 60, false, { maintainTempoStacks: 5 }) / bareHot;
+    const focusHotRatio = bossDamage(mask, 60, true, { maintainTempoStacks: 5 }) / bareHot;
+    expect(freeHotRatio).toBeGreaterThanOrEqual(1.25);
+    expect(freeHotRatio).toBeLessThanOrEqual(1.31);
+    expect(focusHotRatio).toBeGreaterThanOrEqual(1.47);
+    expect(focusHotRatio).toBeLessThanOrEqual(1.53);
   });
 
   it('Curve Pull strafing while unfocused stays inside [1.00×, 1.60×] bare', () => {
@@ -1177,6 +1481,55 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
       expect(r140, `0b${mask.toString(2)} @140 strafe`).toBeLessThanOrEqual(1.601);
     }
   });
+
+  it('R-Astra wall boss calibration: all 12 legal Chakram builds at (35, 346) vs r9 boss 60 px ahead stay in [1.00×, 1.60×] stationary & weaving, cold & Tempo 5', () => {
+    const builds = legalEndBuilds();
+    const runWallProbe = (mask: number, weaving: boolean, tempoStacks: number): number => {
+      const w = makeWorld(mask, { level: 6, xPx: 35, yPx: 346 });
+      const p = w.players[0];
+      const part = spawnEnemy(w, 35, 346 - 60, { radiusPx: 9, bossPart: true });
+      const ex = fxFromInt(35);
+      const ey = fxFromInt(346 - 60);
+      let measured = 0;
+      for (let t = 0; t < 240 + 1_800; t++) {
+        if (tempoStacks > 0) {
+          p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = tempoStacks;
+          p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+        }
+        const moveBit = weaving ? ((t + 6) % 24 < 12 ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT) : 0;
+        const before = part.hpSub;
+        stepWorld(w, FOCUS | moveBit, 0, QUIET);
+        if (t >= 240) measured += before - part.hpSub;
+        part.x = ex;
+        part.y = ey;
+        part.vx = 0;
+        part.vy = 0;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        if (!weaving) {
+          p.x = fxFromInt(35);
+          p.y = fxFromInt(346);
+        }
+      }
+      return measured;
+    };
+
+    const outside: string[] = [];
+    for (const weaving of [false, true]) {
+      for (const tempoStacks of [0, 5]) {
+        const bare = runWallProbe(0, weaving, tempoStacks);
+        expect(bare, `bare weaving=${weaving} T${tempoStacks}`).toBeGreaterThan(0);
+        for (const mask of builds) {
+          const dmg = runWallProbe(mask, weaving, tempoStacks);
+          const ratio = dmg / bare;
+          if (ratio < 1.0 || ratio > 1.601) {
+            outside.push(`mask=${mask} weaving=${weaving} T${tempoStacks} ratio=${ratio.toFixed(4)}`);
+          }
+        }
+      }
+    }
+    expect(outside).toEqual([]);
+  }, 180_000);
 
   it('two identical co-op runs exercising all 3 families hash identically across every tick sample', () => {
     const run = (): number[] => {

@@ -335,7 +335,7 @@ const MIRROR_SPREAD: EnemyAttackDef = {
   bulletCount: 5, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true,
 };
 
-/** Torch Bulwark (`wpn_flame`): a hard-hitting short-range torch cone (the orbs burn out after 135 px). */
+/** Iron Bastion (`wpn_flame`): a hard-hitting short-range breach flak cone (the shells burst out after 135 px). */
 const MIRROR_FLAME: EnemyAttackDef = {
   pattern: 'aimed', cooldownTicks: 0, firstShotDelayTicks: 0, rangeFx: 34_560,
   bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,

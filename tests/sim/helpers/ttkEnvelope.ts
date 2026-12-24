@@ -47,7 +47,7 @@ export const V07_TTK_BAND_SEC = { min: 12, max: 70 } as const;
 export const WEAPON_UPTIME_FACTOR: Readonly<Record<WeaponId, number>> = {
   wpn_seeker: 0.31,
   wpn_spread: 0.31,
-  wpn_flame: 0.31,
+  wpn_flame: 0.25,
   wpn_beam: 0.31,
   wpn_flamer: 0.31,
   wpn_chakram: 0.31,
@@ -77,7 +77,7 @@ export const PEAK_BOMB_CEILING_FRACTION = (PEAK_BOMB_COUNT * BOSS_BOMB_CAP_BPS) 
 export const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
   // balance-v5: Lancer ×1.10 (176 / 280 / 400 / 550 / 750 / 980 before).
   wpn_beam: [193.6, 308, 440, 605, 825, 1_078.2],
-  wpn_flame: [200, 320, 456, 636, 876, 1_200],
+  wpn_flame: [264, 425, 624, 858, 1_176, 1_545],
   // v0.9 f1: Shrike Lv 2 centre 680 -> 700 so Lv 2 never lands less than Lv 1 on one target; outer pair 620 -> 630
   // keeps the >= 0.90 outer/centre ratio (322 -> 326).
   // balance-v5: Shrike ×1.15 (200 / 326 / 492 / 670.8 / 942.75 / 1_236.75 before).

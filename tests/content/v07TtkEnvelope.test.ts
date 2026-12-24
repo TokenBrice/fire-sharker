@@ -124,11 +124,11 @@ describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)',
     expect([...ALL_V07_BOSS_IDS].sort()).toEqual(Object.keys(BOSSES).sort());
   });
 
-  it('freezes the §2.4 constants: u_w 0.31 across all 6 ballistic planes, C_coop 1.0 / 0.9, K band [1.00, 1.60], 4 × 3.5 % bomb ceiling, band [12, 70] s', () => {
+  it('freezes the §2.4 constants: u_w 0.31 (0.25 short-range wpn_flame), C_coop 1.0 / 0.9, K band [1.00, 1.60], 4 × 3.5 % bomb ceiling, band [12, 70] s', () => {
     expect(WEAPON_UPTIME_FACTOR).toEqual({
       wpn_seeker: 0.31,
       wpn_spread: 0.31,
-      wpn_flame: 0.31,
+      wpn_flame: 0.25,
       wpn_beam: 0.31,
       wpn_flamer: 0.31,
       wpn_chakram: 0.31,

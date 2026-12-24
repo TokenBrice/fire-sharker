@@ -48,7 +48,7 @@ const PLANE_LABEL: Readonly<Record<WeaponId, string>> = {
   wpn_beam: 'Prism Lancer',
   wpn_spread: 'Cyan Shrike',
   wpn_flamer: 'Fire Shark',
-  wpn_flame: 'Torch Bulwark',
+  wpn_flame: 'Iron Bastion',
   wpn_chakram: 'Cobalt Glaive',
 };
 

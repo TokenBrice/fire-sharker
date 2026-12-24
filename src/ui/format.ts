@@ -14,7 +14,7 @@ export { pIconsRequiredForNextTier };
 /** Short cabinet labels (the string table carries the long marketing names). */
 export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'SPREAD',
-  wpn_flame: 'SHARK TORCH',
+  wpn_flame: 'FLAK CANNON',
   wpn_beam: 'BEAM',
   wpn_seeker: 'WING-PODS',
   wpn_flamer: 'FLAMER',
@@ -358,7 +358,7 @@ export const COMBAT_CONTROL_LABELS = {
 /** Plain-English archetype tagline per weapon (Flight Deck launch cards). */
 export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'EQUAL-POWER FULL-FAN STORM · POINT-BLANK BURST',
-  wpn_flame: 'SHORT-RANGE SOLAR TORCH · INNATE PIERCE',
+  wpn_flame: 'SHORT-RANGE BREACH FLAK · 50% MAX CAP',
   wpn_beam: 'LONG-RANGE PIERCING RAIL-CANNON · ZERO FALLOFF',
   wpn_seeker: 'TRAILING SWIVEL WING-PODS · NO BOMB BAY',
   wpn_flamer: '1989 SWEEPING FLAME TENDRILS · TWIN STATIC CORES',
@@ -370,7 +370,7 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_spread:
     'Flattened full-fan ballistic storm (3–17 shots, Lv 1–6) with equal power across every lane. Point-blank bosses to land the full fan for devastating burst.',
   wpn_flame:
-    'Short-range gold-orange rolling flame torch growing 170–260 px (1–9 nozzles, innate pierce). With Jet Lance, focused fire melts 25% of stage armor at any range.',
+    'Heavy gunmetal-brass breach flak cannon hard-capped at 115–180 px (3–9 shells, Lv 1–6, innate pierce). Punches #1 close-quarters DPS inside 50% screen; Shaped Charge halves the cone and strips 35% armor without extending range.',
   wpn_beam:
     'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
   wpn_seeker:
@@ -388,7 +388,7 @@ export const WEAPON_TRADEOFF_BADGE: Partial<Readonly<Record<WeaponId, string>>> 
 
 const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'WAY',
-  wpn_flame: 'NOZZLE',
+  wpn_flame: 'SHELL',
   wpn_beam: 'LANE',
   wpn_seeker: 'POD',
   wpn_flamer: 'STREAM',

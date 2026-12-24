@@ -34,9 +34,9 @@ const BIT_AEGIS_WAKE = OVERHAUL_BITS.chakramAegisWake;
 const BIT_AEGIS_RELAY = OVERHAUL_BITS.chakramAegisRelay;
 
 const GUILLOTINE_EVERY_NTH = WEAPON_UPGRADES.wu_chakram_sawlance_3.params.everyNth ?? 3;
-const CHAIN_DURATION_TICKS = WEAPON_UPGRADES.wu_chakram_slingshot_2.params.durationTicks ?? 210;
-/** Mirrors `CHAKRAM_CATCH_SURGE_TICKS` (120t) and `CHAKRAM_TEMPO_MAX_STACKS` (5) in `src/sim/systems/weapons/chakram.ts`. */
-const CATCH_SURGE_DURATION_TICKS = 120;
+const CHAIN_DURATION_TICKS = WEAPON_UPGRADES.wu_chakram_slingshot_2.params.durationTicks ?? 120;
+/** Mirrors `CHAKRAM_CATCH_SURGE_TICKS` (75t) and `CHAKRAM_TEMPO_MAX_STACKS` (5) in `src/sim/systems/weapons/chakram.ts`. */
+const CATCH_SURGE_DURATION_TICKS = 75;
 const TEMPO_MAX_STACKS = 5;
 const PARTNER_RANGE_FX = WEAPON_UPGRADES.wu_chakram_aegis_3.params.partnerRangeFx ?? 32_768;
 const ORBIT_RADIUS_PX = (WEAPON_UPGRADES.wu_chakram_aegis_3.params.orbitRadiusFx ?? 11_264) / FX_SCALE;
@@ -48,6 +48,7 @@ const PIP_LIT_STROKE = { width: 1, color: 0, alpha: 0.85 };
 const SAW_STROKE = { width: 1, color: 0, alpha: 0.68 };
 const TEMPO_TRACK_STROKE = { width: 1, color: 0, alpha: 0.14 };
 const TEMPO_ARC_STROKE = { width: 1, color: 0, alpha: 0.44 };
+const CATCH_POCKET_STROKE = { width: 1, color: 0, alpha: 0.36 };
 const PARRY_STROKE = { width: 1, color: 0, alpha: 0.56 };
 const WAKE_STROKE = { width: 1, color: 0, alpha: 0.42 };
 const WAKE_SWIRL_STROKE = { width: 1, color: 0, alpha: 0.36 };
@@ -142,6 +143,32 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
     g.stroke(TEMPO_ARC_STROKE);
   }
 
+  // Base Draven Catch-Pocket marker: subtle diamond at pilot altitude where the nearest returning core blade will cross (local only)
+  if (local) {
+    let bestDy = 1e9;
+    let pocketX = -1;
+    for (const s of world.pools.playerShots) {
+      if (!s.active || s.pilot !== p.pilot || s.weaponId !== 'wpn_chakram') continue;
+      if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.returnPhase !== 2 || s.vy <= 0) continue;
+      if (s.shotClass > 1 && s.shotClass !== 4) continue;
+      const sPy = px(s.prevY + (s.y - s.prevY) * frame.alpha);
+      const dy = sy - sPy;
+      if (dy <= 6 || dy >= bestDy) continue;
+      const sPx = px(s.prevX + (s.x - s.prevX) * frame.alpha);
+      const landX = sPx + (s.vx / s.vy) * dy;
+      if (landX < 8 || landX > 262) continue;
+      bestDy = dy;
+      pocketX = landX;
+    }
+    if (pocketX >= 0) {
+      const lx = pocketX * scale;
+      const d = 5 * scale;
+      CATCH_POCKET_STROKE.color = colors.sparkChakram!.color;
+      CATCH_POCKET_STROKE.width = scale;
+      g.moveTo(lx, y - d).lineTo(lx + d, y).lineTo(lx, y + d).lineTo(lx - d, y).lineTo(lx, y - d).stroke(CATCH_POCKET_STROKE);
+    }
+  }
+
   // AEGIS III — Wingmate Relay partner tether & guard-blade orbit track
   if ((mask & BIT_AEGIS_RELAY) !== 0) {
     const partner = world.players[p.pilot === 0 ? 1 : 0];
@@ -177,8 +204,6 @@ export function drawChakramOverhauls(frame: OverhaulRenderFrame): void {
 
   for (const p of world.players) {
     if (!pilotFlies(p, 'wpn_chakram')) continue;
-    const hasTempo = p.overhaulRegs[CHAKRAM_RENDER_REG.TEMPO_STACKS]! > 0 && p.overhaulRegs[CHAKRAM_RENDER_REG.CATCH_SURGE_TICKS]! > 0;
-    if (p.upgradeMask === 0 && !hasTempo) continue;
     const bit = 1 << p.pilot;
     activePilotMask |= bit;
     if ((p.upgradeMask & BIT_SAWLANCE_SAW) !== 0) sawMask |= bit;

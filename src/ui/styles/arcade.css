@@ -76,7 +76,7 @@
 .tone-off { --tone: var(--off); color: var(--ink-faint); }
 
 .hue-cyan { --hue: var(--cyan); }
-.hue-amber { --hue: var(--amber); }
+.hue-amber { --hue: #f2ca38; --hue-bright: #fff099; --hue-dim: #566272; }
 .hue-crimson { --hue: var(--scarlet); }
 .hue-scarlet { --hue: var(--scarlet); }
 .hue-emerald { --hue: var(--emerald); }
