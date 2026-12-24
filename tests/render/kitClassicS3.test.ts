@@ -21,8 +21,8 @@ const PINNED: Record<string, string> = {
   'assets/tiles/classic_s3/kit.json': '06484812b9934de79839a3b22213ada1c89867891699bb8821e9a034500e4461',
   'assets/tiles/classic_s3/water.png': '02dad84d1fab027c9a1d95221b1b335363ad47a694e36d9a187bc8dbfaa80f1a',
   'assets/tiles/classic_s3/water.json': 'd3ab6bc3af80e9702b72a6b26538e93cfc3ba6a7b4a9453b0452b4828643270d',
-  'assets/sprites/classic_s3-landmarks/landmarks.png': 'e93e07273bfc4d6941a1cb63a58e3ebb17fbcdcf63ce0c940e6a2d563068aa07',
-  'assets/sprites/classic_s3-landmarks/manifest.json': '3bf495fc84ec242d0464c51b7b11298a1523709013f5252deff3c4482b26bfbd',
+  'assets/sprites/classic_s3-landmarks/landmarks.png': 'e8f63abb030fdcee50550453495f33aa7eff56d81d4bcc22c92317047a5d55b7',
+  'assets/sprites/classic_s3-landmarks/manifest.json': 'b85f6ae4e2355c5cb9b62994013637f18d940b72957927920e4b7f7d8068b948',
 };
 
 interface Pal { shared: { black: string }; sea: string[]; vegetation: string[]; ground: string[]; structures: Record<string, string[]> }

@@ -16,10 +16,10 @@ const PINNED = {
   palette: '2e1c2ef4b8c3d2f02259df0e588e6fd431edbc792989231d4f6a6a5332e751d1', // p3: dark blue-black basalt rock ramp
   kitImage: '249264b1be67eb953714a3211db85bc44a524137b9bba1e20a9b9ac0316cfbf6',
   kitIndex: 'cb20fc40d0b2769f584dd4a00e32dfe3ea230ac37d30df42cbcf2695397f6834',
-  // wave-d3: re-pinned classic_s9-landmarks (v8p_lm_s9_mast true 45° SE height-projected shadow)
-  lmImage: 'd308ad3f55449c8a0d37516b59247199624956a1cef93a5d7dd12c281037b411',
-  lmManifest: 'e580dd82dbfeff635ae00dee9d32b426c26a1752374fa2d29137fed50d8a59f1',
-  // end wave-d3
+  // g4-c: re-pinned classic_s9-landmarks (supply_huts, snowcat_wreck, mast shed+tank polish)
+  lmImage: '6abc0b4455700f12badcacd7edf7c3e8d01180ccbefa6a8f66968825c95df316',
+  lmManifest: 'd6c463cd0be7996905e3e7ec88f32dec810a780c99ba265ff056368dbc77c82e',
+  // end g4-c
 };
 /** Translucent cast shadow tint baked into overlay pipe tiles; landmarks use unified #0b0d1a @ 150 (a5 #18). */
 const SHADOW_SNOW = '#0b4378';
