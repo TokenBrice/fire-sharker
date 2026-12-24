@@ -500,7 +500,7 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     const overhauls: readonly [WeaponId, string, number][] = [
       ['wpn_beam', 'Rail III', overhaulBit('wu_beam_rail_1') | overhaulBit('wu_beam_rail_2') | overhaulBit('wu_beam_rail_3')],
       ['wpn_beam', 'Kaleidoscope III', overhaulBit('wu_beam_refr_1') | overhaulBit('wu_beam_refr_2') | overhaulBit('wu_beam_refr_3')],
-      ['wpn_seeker', 'Static III', overhaulBit('wu_seeker_static_1') | overhaulBit('wu_seeker_static_2') | overhaulBit('wu_seeker_static_3')],
+      ['wpn_seeker', 'Whip III', overhaulBit('wu_seeker_whip_1') | overhaulBit('wu_seeker_whip_2') | overhaulBit('wu_seeker_whip_3')],
       ['wpn_seeker', 'Escort III', overhaulBit('wu_seeker_escort_1') | overhaulBit('wu_seeker_escort_2') | overhaulBit('wu_seeker_escort_3')],
     ];
     for (const [weapon, name, mask] of overhauls) {

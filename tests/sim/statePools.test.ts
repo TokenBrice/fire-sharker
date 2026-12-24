@@ -281,7 +281,7 @@ describe('sim pools', () => {
 
   it('gives every pilot an independent resolved combatStats block and a fixed 16-slot live-safe beam graze ring', () => {
     expect(BEAM_GRAZE_RING_SLOTS).toBe(16);
-    expect(SIM_SCHEMA_VERSION).toBe(9);
+    expect(SIM_SCHEMA_VERSION).toBe(10);
     const world = makeWorld();
     const [p1, p2] = world.players;
     for (const p of [p1, p2]) {
@@ -836,7 +836,7 @@ describe('replay codec (V4)', () => {
     const replay = buildReplay();
     expect(REPLAY_FORMAT_VERSION).toBe(4);
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(9);
+    expect(replay.simSchemaVersion).toBe(10);
     expect(replay.inputs).toHaveLength(2 * INPUTS.length);
     expect(replay.inputs.slice(0, 2)).toEqual([INPUTS[0]![0], INPUTS[0]![1]]);
     expect(replay.draftCommands).toEqual([DRAFT_CMD]);
@@ -1309,7 +1309,7 @@ describe('replay codec (V4)', () => {
     expect(wrongContent.ok).toBe(false);
     expect(wrongContent.mismatchTick).toBe(0);
 
-    const wrongSchema = verifyReplay({ ...replay, simSchemaVersion: 5 as unknown as 9 }, step, createWorldFromReplay, applyDraft);
+    const wrongSchema = verifyReplay({ ...replay, simSchemaVersion: 5 as unknown as 10 }, step, createWorldFromReplay, applyDraft);
     expect(wrongSchema.ok).toBe(false);
     expect(wrongSchema.mismatchTick).toBe(0);
 

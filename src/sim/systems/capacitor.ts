@@ -13,8 +13,8 @@ import { pushEvent } from '@sim/state/events';
 import { effectiveBombStockCap, effectiveCapacitorRateBps, hasSystemFlag, usesHalfCharges } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 
-/** `cell`: a collected Salvage Rig shield cell. */
-export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill' | 'cell';
+/** `cell`: a collected Salvage Rig shield cell; `catch`: KX-6 Cobalt Glaive Kinetic Catch. */
+export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill' | 'cell' | 'catch';
 
 /** Volt Wasp `no_bomb_bay`: raw Capacitor per full-shield overflow step that pays one Score burst. */
 export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;

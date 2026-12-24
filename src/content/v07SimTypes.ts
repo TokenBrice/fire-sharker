@@ -30,7 +30,7 @@ export interface V07PilotStatTables {
 /* until Wave 3.1A / Golden Re-Freeze #1 flips them)                   */
 /* ------------------------------------------------------------------ */
 
-export const V07_SIM_SCHEMA_VERSION = 9 as const;
+export const V07_SIM_SCHEMA_VERSION = 10 as const;
 export const V07_REPLAY_FORMAT_VERSION = 4 as const;
 export const V07_RUN_CHECKPOINT_SCHEMA_VERSION = 4 as const;
 
@@ -285,7 +285,7 @@ export interface RunCheckpointV4 {
   readonly ownerRunId: string;
   readonly runId: string;
   readonly savedAtIso: string;
-  readonly simSchemaVersion: 9;
+  readonly simSchemaVersion: 10;
   readonly contentHash: number;
   readonly paidThroughSector: number;
   readonly mode: V07RunMode;
@@ -303,7 +303,7 @@ export interface RunCheckpointV4 {
 
 export interface ReplayFileV4 {
   readonly formatVersion: 4;
-  readonly simSchemaVersion: 9;
+  readonly simSchemaVersion: 10;
   readonly contentHash: number;
   /** uint32 (normalized with `>>> 0` by the recorder). */
   readonly runSeed: number;

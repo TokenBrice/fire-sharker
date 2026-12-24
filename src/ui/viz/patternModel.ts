@@ -626,7 +626,7 @@ export function controlScore(id: WeaponId, level: number): number {
   return width * (reach.pct / 100) * (1 + (0.6 * pierce) / rays.length) * homingBoost;
 }
 
-const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 
 function maxOver(fn: (id: WeaponId, level: number) => number): number {
   let m = 0;

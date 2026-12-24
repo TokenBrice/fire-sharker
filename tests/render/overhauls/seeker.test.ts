@@ -11,15 +11,28 @@ import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { FX_SCALE } from '@sim/constants';
 import { allocEnemy, allocPlayerShot } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
-import { SHOT_BEHAVIOR, WASP_REG, WASP_ROLE } from '@sim/systems/weapons/index';
+import { SHOT_BEHAVIOR } from '@sim/systems/weapons/index';
 import { drawSeekerOverhauls } from '@render/overhauls/seeker';
 import type { OverhaulRenderFrame } from '@render/overhauls/types';
 import { RUNTIME_COLORS } from '@render/vfx';
 
+/** Temporary legacy register indices until Wave 3B rewrites `drawSeekerOverhauls` and this suite for Volt Wing-Pods. */
+const WASP_REG = {
+  RETICLE_DIST: 0,
+  LOCK_UID: 1,
+  LOCK_TICKS: 2,
+  BEACON_UID: 3,
+  BEACON_UNTIL: 4,
+  GRAZE_HEAT: 5,
+  ROD_READY_TICK: 6,
+  SHRED: 7,
+} as const;
+const WASP_ROLE = { HOMING: -1, GUIDED: 1, INTERCEPT: 2, BEACON: 3, AIR: 4, PICKET: 10 } as const;
+
 const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[id].bit;
-const G12 = bit('wu_seeker_guidance_1') | bit('wu_seeker_guidance_2');
-const G123 = G12 | bit('wu_seeker_guidance_3');
-const S123 = bit('wu_seeker_static_1') | bit('wu_seeker_static_2') | bit('wu_seeker_static_3');
+const G12 = bit('wu_seeker_vector_1') | bit('wu_seeker_vector_2');
+const G123 = G12 | bit('wu_seeker_vector_3');
+const S123 = bit('wu_seeker_whip_1') | bit('wu_seeker_whip_2') | bit('wu_seeker_whip_3');
 const E12 = bit('wu_seeker_escort_1') | bit('wu_seeker_escort_2');
 
 interface Recorder {
@@ -101,7 +114,7 @@ function expectWaspStyle(rec: Recorder): void {
 
 describe('drawSeekerOverhauls', () => {
   it('draws nothing for a bare Wasp, or a card set with nothing live on the field', () => {
-    for (const mask of [0, bit('wu_seeker_guidance_1'), S123, E12]) expect(draw(makeWorld(mask)).strokes, `${mask}`).toBe(0);
+    for (const mask of [0, bit('wu_seeker_vector_1'), S123, E12]) expect(draw(makeWorld(mask)).strokes, `${mask}`).toBe(0);
   });
 
   it('draws the focused reticle and sight line for local pilots only', () => {

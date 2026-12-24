@@ -213,6 +213,11 @@ export interface PlayerShotSlot {
    * here (`heat / maxHeat`). `0` = unstamped.
    */
   conditionBps: number;
+  /* ---- Roster v2 Kinetic Chakram (schema 10) ---- */
+  /** Boomerang flight phase: 0 = outbound, 1 = apex hover, 2 = return. */
+  returnPhase: number;
+  /** Remaining apex hover ticks during `returnPhase === 1`. */
+  apexTicks: number;
 }
 
 export interface EnemySlot {
@@ -509,6 +514,8 @@ export const PLAYER_SHOT_DEFAULTS = {
   fireOwnerX: -1,
   fireOwnerY: -1,
   conditionBps: 0,
+  returnPhase: 0,
+  apexTicks: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {

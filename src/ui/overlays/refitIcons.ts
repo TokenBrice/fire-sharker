@@ -39,16 +39,13 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_beam_refr_1: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_1.png', import.meta.url).href,
   wu_beam_refr_2: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_2.png', import.meta.url).href,
   wu_beam_refr_3: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_3.png', import.meta.url).href,
-  // Volt Wasp (wpn_seeker). Refit v2 closest-art remap until bespoke icons land:
-  //   Guidance (Laser Guidance / Long Lock / Designator Beacon) -> old Breach art (beacon at rank 3);
-  //   Static (Graze Lock / Counter-Battery / Lightning Rod) -> old Macross art (lock-on volley);
-  //   Escort (Interceptor Micros / Picket Line / Escort Ring) -> old Salvo art (micro swarm).
-  wu_seeker_guidance_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_1.png', import.meta.url).href,
-  wu_seeker_guidance_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_2.png', import.meta.url).href,
-  wu_seeker_guidance_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_3.png', import.meta.url).href,
-  wu_seeker_static_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_1.png', import.meta.url).href,
-  wu_seeker_static_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_2.png', import.meta.url).href,
-  wu_seeker_static_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_3.png', import.meta.url).href,
+  // Volt Wasp (wpn_seeker). Roster v2 closest-art remap until Wave 3A builds bespoke icons.
+  wu_seeker_vector_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_1.png', import.meta.url).href,
+  wu_seeker_vector_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_2.png', import.meta.url).href,
+  wu_seeker_vector_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_3.png', import.meta.url).href,
+  wu_seeker_whip_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_1.png', import.meta.url).href,
+  wu_seeker_whip_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_2.png', import.meta.url).href,
+  wu_seeker_whip_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_3.png', import.meta.url).href,
   wu_seeker_escort_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_1.png', import.meta.url).href,
   wu_seeker_escort_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_2.png', import.meta.url).href,
   wu_seeker_escort_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_3.png', import.meta.url).href,
@@ -62,6 +59,16 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_flamer_dragon_1: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_1.png', import.meta.url).href,
   wu_flamer_dragon_2: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_2.png', import.meta.url).href,
   wu_flamer_dragon_3: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_3.png', import.meta.url).href,
+  // Cobalt Glaive (wpn_chakram). Temporary art remap until Wave 3A builds bespoke icons.
+  wu_chakram_sawlance_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_1.png', import.meta.url).href,
+  wu_chakram_sawlance_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_2.png', import.meta.url).href,
+  wu_chakram_sawlance_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_3.png', import.meta.url).href,
+  wu_chakram_slingshot_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_1.png', import.meta.url).href,
+  wu_chakram_slingshot_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_2.png', import.meta.url).href,
+  wu_chakram_slingshot_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_3.png', import.meta.url).href,
+  wu_chakram_aegis_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_1.png', import.meta.url).href,
+  wu_chakram_aegis_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_2.png', import.meta.url).href,
+  wu_chakram_aegis_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_3.png', import.meta.url).href,
 };
 
 /**

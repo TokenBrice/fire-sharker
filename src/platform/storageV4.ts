@@ -544,7 +544,7 @@ function migrateStatsV4(raw: unknown): ProfileStatsV4 {
 }
 
 export function createDefaultThreatByPlane(): MaxThreatClearedByPlane {
-  return { wpn_seeker: 0, wpn_beam: 0, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 0 };
+  return { wpn_seeker: 0, wpn_beam: 0, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 0, wpn_chakram: 0 };
 }
 
 function migrateThreatByPlane(raw: unknown): MaxThreatClearedByPlane {
@@ -940,6 +940,7 @@ function mergeThreatByPlane(a: MaxThreatClearedByPlane, b: MaxThreatClearedByPla
     wpn_spread: Math.max(a.wpn_spread, b.wpn_spread),
     wpn_flamer: Math.max(a.wpn_flamer, b.wpn_flamer),
     wpn_flame: Math.max(a.wpn_flame, b.wpn_flame),
+    wpn_chakram: Math.max(a.wpn_chakram, b.wpn_chakram),
   };
 }
 

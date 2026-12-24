@@ -64,8 +64,9 @@ export const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
   wpn_spread: 'kit_spread_buckshot',
   wpn_flame: 'kit_flame_lance',
   wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_guidance',
+  wpn_seeker: 'kit_seeker_vector',
   wpn_flamer: 'kit_flamer_dragon',
+  wpn_chakram: 'kit_chakram_sawlance',
 };
 
 export function popcount(mask: number): number {

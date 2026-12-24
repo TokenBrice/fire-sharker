@@ -11,7 +11,7 @@
 
 import type { WeaponLevel } from '@content/types';
 
-export const SIM_SCHEMA_VERSION = 9 as const;
+export const SIM_SCHEMA_VERSION = 10 as const;
 export const REPLAY_FORMAT_VERSION = 4 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;
@@ -108,6 +108,17 @@ export const BOSS_BOMB_DAMAGE_COOLDOWN_TICKS = 240;
 export const SEEKER_MIN_ACQUIRE_Y_FX = 9_216;
 /** Seeker acquisition playfield side/bottom margin (8 px); never spawn-camp foes hugging the border. */
 export const SEEKER_ACQUIRE_MARGIN_FX = 2_048;
+/** VX-5 Volt Wasp wing-pod trail ring capacity (16 samples spaced 4 px apart = 64 px trail). */
+export const POD_TRAIL_SAMPLES = 16;
+export const POD_TRAIL_STEP_FX = 1_024;
+export const MAX_WING_PODS = 4;
+/** KX-6 Cobalt Glaive `kinetic_catch` value-level twins (parity-pinned against `@content/weaponPlanes`). */
+export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
+export const CHAKRAM_CATCH_CAP_RAW = 6_000;
+export const CHAKRAM_CATCH_SCORE = 250;
+export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
+export const CHAKRAM_CATCH_SURGE_TICKS = 60;
+export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
 /** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3, Lv4→5 = 4, Lv5→6 = 5; 15 total to MAX). */
 export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5] as const;
 export const MAX_WEAPON_LEVEL = 6 as const;

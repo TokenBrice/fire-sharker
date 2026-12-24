@@ -14,6 +14,7 @@
 // tuning value the weapon behaviors consume.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
 import { BEAM_BOSS_TARGET_CEILING_BPS, BEAM_OVERHAUL_SEEDS } from './overhauls/beam';
+import { CHAKRAM_BOSS_TARGET_CEILING_BPS, CHAKRAM_OVERHAUL_SEEDS } from './overhauls/chakram';
 import { FLAME_BOSS_TARGET_CEILING_BPS, FLAME_OVERHAUL_SEEDS } from './overhauls/flame';
 import { FLAMER_BOSS_TARGET_CEILING_BPS, FLAMER_OVERHAUL_SEEDS } from './overhauls/flamer';
 import { SEEKER_BOSS_TARGET_CEILING_BPS, SEEKER_OVERHAUL_SEEDS } from './overhauls/seeker';
@@ -35,12 +36,15 @@ export type WeaponUpgradeFamilyId =
   | 'beam_rail'
   | 'beam_refr'
   | 'beam_arc'
-  | 'seeker_guidance'
-  | 'seeker_static'
+  | 'seeker_vector'
+  | 'seeker_whip'
   | 'seeker_escort'
   | 'flamer_dragon'
   | 'flamer_hydra'
-  | 'flamer_nova';;
+  | 'flamer_nova'
+  | 'chakram_sawlance'
+  | 'chakram_slingshot'
+  | 'chakram_aegis';
 
 export type WeaponUpgradeId =
   | 'wu_spread_buckshot_1'
@@ -70,12 +74,12 @@ export type WeaponUpgradeId =
   | 'wu_beam_arc_1'
   | 'wu_beam_arc_2'
   | 'wu_beam_arc_3'
-  | 'wu_seeker_guidance_1'
-  | 'wu_seeker_guidance_2'
-  | 'wu_seeker_guidance_3'
-  | 'wu_seeker_static_1'
-  | 'wu_seeker_static_2'
-  | 'wu_seeker_static_3'
+  | 'wu_seeker_vector_1'
+  | 'wu_seeker_vector_2'
+  | 'wu_seeker_vector_3'
+  | 'wu_seeker_whip_1'
+  | 'wu_seeker_whip_2'
+  | 'wu_seeker_whip_3'
   | 'wu_seeker_escort_1'
   | 'wu_seeker_escort_2'
   | 'wu_seeker_escort_3'
@@ -87,7 +91,16 @@ export type WeaponUpgradeId =
   | 'wu_flamer_hydra_3'
   | 'wu_flamer_nova_1'
   | 'wu_flamer_nova_2'
-  | 'wu_flamer_nova_3';;
+  | 'wu_flamer_nova_3'
+  | 'wu_chakram_sawlance_1'
+  | 'wu_chakram_sawlance_2'
+  | 'wu_chakram_sawlance_3'
+  | 'wu_chakram_slingshot_1'
+  | 'wu_chakram_slingshot_2'
+  | 'wu_chakram_slingshot_3'
+  | 'wu_chakram_aegis_1'
+  | 'wu_chakram_aegis_2'
+  | 'wu_chakram_aegis_3';
 
 /** Shot primitive a card introduces (mirrors `SHOT_BEHAVIOR` in `v07SimTypes.ts`: 0/1/2/3). */
 export type OverhaulPrimitive = 'standard' | 'fuse' | 'anchor' | 'orbit';
@@ -342,6 +355,7 @@ const FAMILY_SEEDS: Readonly<Record<WeaponId, OverhaulFamilySeeds>> = {
   wpn_beam: BEAM_OVERHAUL_SEEDS,
   wpn_seeker: SEEKER_OVERHAUL_SEEDS,
   wpn_flamer: FLAMER_OVERHAUL_SEEDS,
+  wpn_chakram: CHAKRAM_OVERHAUL_SEEDS,
 };
 
 /** Per-weapon ceiling on the build's boss calibration target (seat-owned, `./overhauls/<weapon>.ts`). */
@@ -351,6 +365,7 @@ export const OVERHAUL_BOSS_TARGET_CEILING_BPS: Readonly<Record<WeaponId, number>
   wpn_beam: BEAM_BOSS_TARGET_CEILING_BPS,
   wpn_seeker: SEEKER_BOSS_TARGET_CEILING_BPS,
   wpn_flamer: FLAMER_BOSS_TARGET_CEILING_BPS,
+  wpn_chakram: CHAKRAM_BOSS_TARGET_CEILING_BPS,
 };
 
 /** Family grammar by index. */
@@ -362,10 +377,18 @@ const WEAPON_KEY: Readonly<Record<WeaponId, string>> = {
   wpn_beam: 'beam',
   wpn_seeker: 'seeker',
   wpn_flamer: 'flamer',
+  wpn_chakram: 'chakram',
 };
 
-/** Weapon order used when flattening the 45-card catalog. */
-export const WEAPON_UPGRADE_WEAPON_ORDER: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+/** Weapon order used when flattening the 54-card catalog. */
+export const WEAPON_UPGRADE_WEAPON_ORDER: readonly WeaponId[] = [
+  'wpn_spread',
+  'wpn_flame',
+  'wpn_beam',
+  'wpn_seeker',
+  'wpn_flamer',
+  'wpn_chakram',
+];
 
 const RANKS: readonly UpgradeRank[] = [1, 2, 3];
 const FAMILY_INDICES: readonly UpgradeFamilyIndex[] = [0, 1, 2];

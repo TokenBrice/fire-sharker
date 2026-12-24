@@ -78,13 +78,14 @@ const SORTIE_KINDS: readonly { readonly kind: FlightDeckKind; readonly label: st
   { kind: 'boss_practice', label: 'BOSS PRACTICE' },
 ];
 
-export const THREAT_BADGE_TOTAL = 30;
+export const THREAT_BADGE_TOTAL = 36;
 const TOUCH_FLIGHT_GUIDE: Record<WeaponId, { name: string; tip: string }> = {
-  wpn_seeker: { name: 'WASP', tip: 'Stay back. Let seekers track targets.' },
+  wpn_seeker: { name: 'WASP', tip: 'Sweep trailing pods and Focus to lock.' },
   wpn_beam: { name: 'LANCER', tip: 'Line up and hold the beam on target.' },
   wpn_spread: { name: 'SHRIKE', tip: 'Dive close to land the whole spread.' },
   wpn_flamer: { name: 'SHARK', tip: 'Sweep flames across the formation.' },
   wpn_flame: { name: 'TORCH', tip: 'Get close and keep the heat on.' },
+  wpn_chakram: { name: 'GLAIVE', tip: 'Catch returning discs to build tempo.' },
 };
 
 const DECK_COUNT = WEAPON_PLANE_ORDER.length;

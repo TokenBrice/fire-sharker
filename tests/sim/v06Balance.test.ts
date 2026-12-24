@@ -304,6 +304,7 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
       wpn_spread: [1, 2],
       wpn_flamer: [2, 3],
       wpn_flame: [1, 2],
+      wpn_chakram: [1, 2],
     };
     for (const weaponId of ALL_5_WEAPONS) {
       const plane = WEAPON_PLANES[weaponId];

@@ -71,6 +71,7 @@ const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
   wpn_beam: familyZeroKit('wpn_beam'),
   wpn_seeker: familyZeroKit('wpn_seeker'),
   wpn_flamer: familyZeroKit('wpn_flamer'),
+  wpn_chakram: familyZeroKit('wpn_chakram'),
 };
 
 /**

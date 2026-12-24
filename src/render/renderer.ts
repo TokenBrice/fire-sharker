@@ -555,6 +555,7 @@ const ANCHOR_COLORS: Readonly<Record<WeaponId, readonly [number, number]>> = {
   wpn_beam: [WEAPON.beam.mid, WEAPON.beam.core],
   wpn_seeker: [WEAPON.seeker.bright, WEAPON.seeker.core],
   wpn_spread: [WEAPON.spread.bright, WEAPON.spread.core],
+  wpn_chakram: [WEAPON.chakram.bright, WEAPON.chakram.hot],
 };
 
 /** Dash count of the L7 focus graze ring. */

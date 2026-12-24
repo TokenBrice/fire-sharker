@@ -103,6 +103,7 @@ const GOLDEN_OFFERS: Readonly<Record<WeaponId, readonly SystemModuleId[]>> = {
   wpn_spread: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_tac_sabot_core'],
   wpn_flamer: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_tac_sabot_core'],
   wpn_flame: ['sys_active_hijack', 'sys_warhead_demolition', 'sys_tac_sabot_core'],
+  wpn_chakram: ['sys_active_hijack', 'sys_hull_ram_prow', 'sys_tac_sabot_core'],
 };
 
 /* ------------------------------------------------------------------ */
@@ -1163,6 +1164,7 @@ describe('Refit Bay â€” R3 survival sweep (every legal eligible module subset: â
     wpn_spread: 110_452,
     wpn_flamer: 110_452,
     wpn_flame: 81_644, // m = 18
+    wpn_chakram: 110_452, // m = 19
   };
 
   it.each(WEAPON_PLANE_ORDER)('%s: every legal eligible subset respects every survival cap', (weaponId) => {

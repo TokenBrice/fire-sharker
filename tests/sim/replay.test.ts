@@ -180,14 +180,14 @@ describe('sim/replay V4 schema verification & codecs', () => {
     });
   });
 
-  it('pins formatVersion 4 + simSchemaVersion 9 on every recorded replay and rejects a stale simSchemaVersion before creating or stepping the world', () => {
+  it('pins formatVersion 4 + simSchemaVersion 10 on every recorded replay and rejects a stale simSchemaVersion before creating or stepping the world', () => {
     const valid = recordShortReplay(8);
     const formatType: 4 = valid.formatVersion;
-    const schemaType: 9 = valid.simSchemaVersion;
+    const schemaType: 10 = valid.simSchemaVersion;
     expect(formatType).toBe(REPLAY_FORMAT_VERSION);
     expect(schemaType).toBe(SIM_SCHEMA_VERSION);
 
-    const staleSchema: ReplayFileV4 = { ...valid, simSchemaVersion: (SIM_SCHEMA_VERSION - 1) as 9 };
+    const staleSchema: ReplayFileV4 = { ...valid, simSchemaVersion: (SIM_SCHEMA_VERSION - 1) as 10 };
     const createWorldFn = vi.fn(() => {
       throw new Error('createWorldFn must not be called on schema mismatch');
     });

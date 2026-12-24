@@ -21,7 +21,7 @@ import type { WeaponUpgradeDef, WeaponUpgradeId } from './weaponUpgrades';
 /* Identity unions                                                     */
 /* ------------------------------------------------------------------ */
 
-export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer';
+export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer' | 'wpn_chakram';
 
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
 

@@ -16,13 +16,20 @@ export type ChassisRuleKind =
   | 'overclocked_capacitor'
   | 'close_air_support'
   | 'heavy_ordnance_bay'
-  | 'dual_aegis_hull';
+  | 'dual_aegis_hull'
+  | 'kinetic_catch';
 
 /** Short key used by render atlas IDs (`plane_<shortKey>_p{1|2}_<bank>`). */
-export type WeaponPlaneShortKey = 'seeker' | 'beam' | 'spread' | 'flamer' | 'flame';
+export type WeaponPlaneShortKey = 'seeker' | 'beam' | 'spread' | 'flamer' | 'flame' | 'chakram';
 
 /** Design pillar each aircraft embodies (UI copy keys off this). */
-export type WeaponPlanePillar = 'graze_dodger' | 'capacitor_sniper' | 'mobility_skirmisher' | 'ordnance_classic' | 'armor_brawler';
+export type WeaponPlanePillar =
+  | 'graze_dodger'
+  | 'capacitor_sniper'
+  | 'mobility_skirmisher'
+  | 'ordnance_classic'
+  | 'armor_brawler'
+  | 'tempo_catcher';
 
 export interface WeaponPlaneDef {
   readonly weaponId: WeaponId;
@@ -90,13 +97,27 @@ export const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
 export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
+/** `kinetic_catch` (Cobalt Glaive): catching a returning chakram within 18 px pays Capacitor, Score and a throw-speed surge. */
+export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
+export const CHAKRAM_CATCH_CAP_RAW = 6_000;
+export const CHAKRAM_CATCH_SCORE = 250;
+export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
+export const CHAKRAM_CATCH_SURGE_TICKS = 60;
+export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
 
 /* ------------------------------------------------------------------ */
 /* Catalog                                                             */
 /* ------------------------------------------------------------------ */
 
 /** Canonical Flight Deck order (left → right). */
-export const WEAPON_PLANE_ORDER: readonly WeaponId[] = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame'];
+export const WEAPON_PLANE_ORDER: readonly WeaponId[] = [
+  'wpn_seeker',
+  'wpn_beam',
+  'wpn_spread',
+  'wpn_flamer',
+  'wpn_flame',
+  'wpn_chakram',
+];
 
 export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
   wpn_seeker: {
@@ -249,6 +270,35 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     chassisRule: 'dual_aegis_hull',
     ruleTitle: 'Dual Aegis Hull',
     ruleSummary: 'The only native 2-shield chassis (launches full).',
+  },
+  wpn_chakram: {
+    weaponId: 'wpn_chakram',
+    shortKey: 'chakram',
+    code: 'KX-6',
+    callsign: 'Cobalt Glaive',
+    displayName: 'KX-6 Cobalt Glaive',
+    pillar: 'tempo_catcher',
+    pillarLabel: 'Tempo / Catcher',
+    logicalW: 22,
+    logicalH: 20,
+    halfSpanPx: 11,
+    noseOffsetFx: 2_304,
+    hullHalfWFx: 4_096,
+    hullNoseFx: 3_840,
+    hullTailFx: 3_840,
+    hitboxRadiusFx: 448,
+    moveSpeedFx: 752,
+    focusSpeedFx: 376,
+    grazeRadiusFx: 4_608,
+    startBombs: 1,
+    maxBombs: 2,
+    maxShieldCharges: 1,
+    startShieldCharges: 1,
+    capacitorRateBonusBps: 0,
+    lives: 3,
+    chassisRule: 'kinetic_catch',
+    ruleTitle: 'Kinetic Catch',
+    ruleSummary: 'Catching a returning chakram pays +1% Capacitor, +250 Score and +20% throw speed for 1 s.',
   },
 };
 

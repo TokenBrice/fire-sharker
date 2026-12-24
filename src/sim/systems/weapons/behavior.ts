@@ -169,6 +169,14 @@ export interface V07PilotWeaponView {
   readonly echoTicks: number;
   readonly echoX: number;
   readonly echoY: number;
+  /* ---- Roster v2 Wing-Pods (schema 10) ---- */
+  readonly podTrailX: number[];
+  readonly podTrailY: number[];
+  podTrailHead: number;
+  podTrailResidualFx: number;
+  readonly podPosX: number[];
+  readonly podPosY: number[];
+  readonly podAimAng: number[];
 }
 
 /** Structural subset of the registry's `draftSchedule` the behaviors are typed against (nothing reads it yet; `ContentRegistry` satisfies it directly). */
@@ -576,8 +584,9 @@ const FAMILY_KEYS: Readonly<Record<WeaponId, readonly [string, string, string]>>
   wpn_spread: ['buckshot', 'slipstream', 'flak'],
   wpn_flame: ['lance', 'napalm', 'backdraft'],
   wpn_beam: ['rail', 'refr', 'arc'],
-  wpn_seeker: ['guidance', 'static', 'escort'],
+  wpn_seeker: ['vector', 'whip', 'escort'],
   wpn_flamer: ['dragon', 'hydra', 'nova'],
+  wpn_chakram: ['sawlance', 'slingshot', 'aegis'],
 };
 
 /** Refit v2 family indices (grammar order). */

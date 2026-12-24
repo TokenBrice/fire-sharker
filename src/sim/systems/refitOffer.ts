@@ -201,7 +201,14 @@ const upgradeBitIndexCache = new WeakMap<V07RefitTables['weaponUpgrades'], Reado
 function upgradesByBit(tables: V07RefitTables): Readonly<Record<WeaponId, readonly WeaponUpgradeDef[]>> {
   let index = upgradeBitIndexCache.get(tables.weaponUpgrades);
   if (index === undefined) {
-    const byWeapon: Record<WeaponId, WeaponUpgradeDef[]> = { wpn_seeker: [], wpn_beam: [], wpn_spread: [], wpn_flamer: [], wpn_flame: [] };
+    const byWeapon: Record<WeaponId, WeaponUpgradeDef[]> = {
+      wpn_seeker: [],
+      wpn_beam: [],
+      wpn_spread: [],
+      wpn_flamer: [],
+      wpn_flame: [],
+      wpn_chakram: [],
+    };
     for (const key in tables.weaponUpgrades) {
       const def = tables.weaponUpgrades[key as WeaponUpgradeId];
       byWeapon[def.weaponId][def.bit] = def;

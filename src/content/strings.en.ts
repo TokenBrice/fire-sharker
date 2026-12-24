@@ -37,12 +37,16 @@ export const STRINGS_EN = {
       desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). With Choke, FOCUS narrows the fan at any range.',
     },
     wpn_seeker: {
-      name: 'Volt-Seeker Swarm',
-      desc: '100% homing wing-pod swarm (2–16 missiles/salvo with Twin Heavy Cruise Seekers, 126–687 DPS, on-screen lock-on at y >= 36 px, 8t launch coast). NO BOMB BAY (0/0): bomb pickups convert to Score & Capacitor.',
+      name: 'Volt Wing-Pods',
+      desc: 'Hull twin cannon plus 1–4 trailing swivel wing-pods (204–1,170 DPS, 0% falloff, 360 px reach). Focus locks pod formation for micro-dodging. NO BOMB BAY (0/0): bomb pickups convert to Score & Capacitor.',
     },
     wpn_flamer: {
       name: 'Fire Shark Flamer',
       desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (3–6 streams, 219–1,366 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
+    },
+    wpn_chakram: {
+      name: 'Kinetic Chakram',
+      desc: 'Two-phase piercing boomerang blades (1–6 discs, 210–1,224 DPS, 45% outbound / 55% return, 0% falloff). Catching returning discs pays +1% Capacitor, +250 Score and +20% throw speed for 1 s.',
     },
   } satisfies Record<WeaponId, Entry>,
 
@@ -343,13 +347,13 @@ export const STRINGS_EN = {
     sec_10_apex_overlord: 'ACT V // SECTOR 10',
   } satisfies Record<SectorId, string>,
 
-  // v0.7 Threat 30-badge grid (5 aircraft x Threat Ranks 0..5 = 30 cells; one full-campaign clear per cell).
+  // Roster v2 Threat 36-badge grid (6 aircraft x Threat Ranks 0..5 = 36 cells; one full-campaign clear per cell).
   threatBadges: {
     title: 'THREAT CLEAR BADGES',
     subtitle: 'FULL-CAMPAIGN CLEARS PER AIRCRAFT',
-    grid: '5 AIRCRAFT x 6 THREAT RANKS',
+    grid: '6 AIRCRAFT x 6 THREAT RANKS',
     badgeCount: 'BADGES',
-    badgeCountOf: '/30',
+    badgeCountOf: '/36',
     empty: 'NO THREAT CLEARS ON RECORD',
     emptyHint: 'Beat the final boss on any Threat Rank to light your first badge.',
     locked: 'THREAT RANKS LOCKED',

@@ -14,8 +14,6 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_H_PX,
   PLAYFIELD_W_FX,
-  SEEKER_ACQUIRE_MARGIN_FX,
-  SEEKER_MIN_ACQUIRE_Y_FX,
 } from '@sim/constants';
 import {
   ANGLE_DOWN,
@@ -49,9 +47,6 @@ import {
   ownedRank,
   SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
-  seekerInstantRelock,
-  seekerSteerSpeedFx,
-  seekerTerminalSnapAng,
   stepPilotOverhaulShots,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
@@ -314,146 +309,26 @@ function resolveAimPoint(world: WorldState, originX: number, originY: number, ta
   }
 }
 
-/** Player pilot steering a seeker: on-screen acquisition + Angle1024 homing with launch coast, terminal snap and MACROSS instant relock. */
-function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
-  return e.bossPartId !== null && world.boss.coreUids.includes(e.uid) && e.coreArmoredAtTickStart;
-}
-
-/** On-screen acquisition only: never spawn-camp foes still above the top edge or hugging the playfield border. */
-function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, shot: V07ShotSlotView): boolean {
-  // A piercing missile must drop a held lock and skip that foe on every subsequent acquisition.
-  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || shot.hitUids.includes(e.uid)) return false;
-  if (
-    e.y < SEEKER_MIN_ACQUIRE_Y_FX ||
-    e.x < SEEKER_ACQUIRE_MARGIN_FX ||
-    e.x > PLAYFIELD_W_FX - SEEKER_ACQUIRE_MARGIN_FX ||
-    e.y > PLAYFIELD_H_FX - SEEKER_ACQUIRE_MARGIN_FX
-  ) {
-    return false;
-  }
-  if (e.bossPartId === null) return e.shutterOpen;
-  if (shot.isShrapnel) return false;
-  // Smart boss targeting: skip cores armored by surviving hardpoints in their armorGroup.
-  if (world.boss.coreUids.includes(e.uid)) return !isCoreArmoredForSeeker(world, e);
-  return e.shutterOpen;
-}
-
-/** Active stances cover both directional armor and reflectors. A relay itself is fair game. */
-function preferredSeekerTarget(e: EnemySlot): boolean {
-  return e.shieldedByUid < 0 && e.stanceTicks <= 0 && e.armorBps < 5_000;
-}
-
-/**
- * Selects a deterministic homing target for `wpn_seeker` without allocating a candidate array:
- *  - Skips boss cores with `coreArmoredAtTickStart === true` while group hardpoints live.
- *  - When multiple unarmored boss cores live (S4 Twin-Hull), prefers the lowest-HP unarmored core.
- *  - Round-robins deterministically across on-screen eligible foes (zero FOCUS nose-axis override).
- */
-function findSeekerTarget(world: WorldState, rrIndex: number, shot: V07ShotSlotView): EnemySlot | null {
-  const enemies = world.pools.enemies;
-  let eligibleCount = 0;
-  let preferredCount = 0;
-  let hasBoss = false;
-  let unarmoredCoreCount = 0;
-  let lowestCore: EnemySlot | null = null;
-  // Pass 1: size the eligible pool and resolve the Twin-Hull smart pick.
-  for (let i = 0; i < enemies.length; i++) {
-    const e = enemies[i]!;
-    if (!isEligibleSeekerTarget(world, e, shot)) continue;
-    eligibleCount += 1;
-    if (e.bossPartId !== null) hasBoss = true;
-    else if (preferredSeekerTarget(e)) preferredCount += 1;
-    if (e.bossPartId !== null && world.boss.coreUids.includes(e.uid)) {
-      unarmoredCoreCount += 1;
-      if (lowestCore === null || e.hpSub < lowestCore.hpSub || (e.hpSub === lowestCore.hpSub && e.uid < lowestCore.uid)) {
-        lowestCore = e;
-      }
-    }
-  }
-  if (eligibleCount === 0) return null;
-  if (unarmoredCoreCount >= 2 && lowestCore !== null) return lowestCore;
-  // Pass 2: walk the pool again to the round-robin ordinal (no allocation, identical pick).
-  // Preserve the entire pool for boss fights and for waves with no exposed target.
-  const prefer = !hasBoss && preferredCount > 0 && preferredCount < eligibleCount;
-  const count = prefer ? preferredCount : eligibleCount;
-  const pick = ((rrIndex % count) + count) % count;
-  let ordinal = 0;
-  for (let i = 0; i < enemies.length; i++) {
-    const e = enemies[i]!;
-    if (!isEligibleSeekerTarget(world, e, shot)) continue;
-    if (prefer && !preferredSeekerTarget(e)) continue;
-    if (ordinal === pick) return e;
-    ordinal += 1;
-  }
-  return null;
-}
-
-function findEligibleSeekerByUid(world: WorldState, shot: V07ShotSlotView): EnemySlot | null {
-  const uid = shot.homingTargetUid;
-  if (uid < 0) return null;
-  for (const e of world.pools.enemies) {
-    if (e.uid === uid) return isEligibleSeekerTarget(world, e, shot) ? e : null;
-  }
-  return null;
-}
-
-const SEEKER_RETARGET_TICKS = 4;
 /** Wall-bank margin for RICOCHET wall reflection (4 px). */
 const WALL_BANK_MARGIN_FX = 1_024;
 
 /**
- * Deterministic Angle1024 angular steering for homing shots + wall-bank reflection (`ricochetRemaining > 0`).
- * Freshly launched primaries fly straight along their fan angle for the launch coast (`retargetTimerTicks`
- * counts it down: 8t, 5t with High-Agility Salvo); retargeting and steering only engage once it elapses.
- * Missile speed is preserved (the current velocity magnitude).
+ * Wall-bank reflection (`ricochetRemaining > 0`) for Shrike Wall-Bank and Chakram Ricochet Slingshot.
+ * Roster v2 removes passive full-screen enemy-homing across the entire roster.
  */
 function stepHomingAndRicochetShots(world: WorldState): void {
   for (const shot of world.pools.playerShots) {
-    if (!shot.active) continue;
+    if (!shot.active || shot.ricochetRemaining <= 0) continue;
 
-    if (shot.ricochetRemaining > 0) {
-      const left = shot.x <= WALL_BANK_MARGIN_FX && shot.vx < 0;
-      const right = shot.x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && shot.vx > 0;
-      if (left || right) {
-        shot.x = left ? WALL_BANK_MARGIN_FX : PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
-        if (shot.weaponId === 'wpn_spread' && ownedRank(shot.upgradeMask, FAMILY_FLIGHT) >= 2) shot.pierceRemaining += 1;
-        shot.vx = -shot.vx;
-        shot.ricochetRemaining -= 1;
-        shot.angleAng = fxAtan2(shot.vy, shot.vx) & ANGLE_MASK;
-      }
+    const left = shot.x <= WALL_BANK_MARGIN_FX && shot.vx < 0;
+    const right = shot.x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && shot.vx > 0;
+    if (left || right) {
+      shot.x = left ? WALL_BANK_MARGIN_FX : PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
+      if (shot.weaponId === 'wpn_spread' && ownedRank(shot.upgradeMask, FAMILY_FLIGHT) >= 2) shot.pierceRemaining += 1;
+      shot.vx = -shot.vx;
+      shot.ricochetRemaining -= 1;
+      shot.angleAng = fxAtan2(shot.vy, shot.vx) & ANGLE_MASK;
     }
-
-    if (shot.turnRateAng <= 0) continue;
-    if (shot.retargetTimerTicks > 0) shot.retargetTimerTicks -= 1;
-
-    const owner = world.players[shot.pilot];
-    const instantRelock = seekerInstantRelock(shot.upgradeMask);
-    let target = findEligibleSeekerByUid(world, shot);
-    // MACROSS instant relock fires only when a held lock is lost (target killed / left the field); a missile that
-    // never locked still flies its launch coast, so stationary boss parts see the bare-tier arc.
-    const needRetarget = shot.retargetTimerTicks <= 0 || (instantRelock && target === null && shot.homingTargetUid >= 0);
-    if (needRetarget) {
-      shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
-      if (target === null) {
-        const rr = owner.seekerRrIndex;
-        target = findSeekerTarget(world, rr, shot);
-        owner.seekerRrIndex = rr + 1;
-        shot.homingTargetUid = target !== null ? target.uid : -1;
-      }
-    }
-
-    if (target === null) continue;
-    const desiredAng = fxAtan2(target.y - shot.y, target.x - shot.x) & ANGLE_MASK;
-    let diff = (desiredAng - shot.angleAng) & ANGLE_MASK;
-    if (diff >= 512) diff -= 1024;
-    // Bare tier: flat +12 from age 16; Overhaul tier missiles escalate it (no endless orbits) — see `seekerTerminalSnapAng`.
-    const terminalSnap = seekerTerminalSnapAng(shot.genDepth === 0 && !shot.isShrapnel ? shot.upgradeMask : 0, shot.ageTicks);
-    const effectiveTurnRate = shot.turnRateAng + terminalSnap;
-    const step = clampInt(diff, -effectiveTurnRate, effectiveTurnRate);
-    shot.angleAng = (shot.angleAng + step) & ANGLE_MASK;
-    const speedFx = seekerSteerSpeedFx(shot.upgradeMask, shot.vx, shot.vy);
-    shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
-    shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
   }
 }
 
@@ -491,7 +366,10 @@ function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
         shot.ageTicks = maxInt(shot.ageTicks, shot.maxAgeTicks);
       }
     }
-    const cullMargin = shot.turnRateAng > 0 ? HOMING_SHOT_OFFSCREEN_MARGIN_FX : SHOT_OFFSCREEN_MARGIN_FX;
+    const cullMargin =
+      shot.turnRateAng > 0 || (shot.weaponId === 'wpn_chakram' && shot.returnPhase > 0)
+        ? HOMING_SHOT_OFFSCREEN_MARGIN_FX
+        : SHOT_OFFSCREEN_MARGIN_FX;
     if (
       shot.ageTicks > shot.maxAgeTicks ||
       shot.x < -cullMargin ||

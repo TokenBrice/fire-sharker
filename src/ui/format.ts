@@ -18,15 +18,17 @@ export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
   wpn_beam: 'BEAM',
   wpn_seeker: 'SEEKER',
   wpn_flamer: 'FLAMER',
+  wpn_chakram: 'CHAKRAM',
 };
 
 /** Weapon identity colour token (matches the 5-path CVD-verified in-playfield shot hue families). */
-export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald' | 'lime' | 'crimson'>> = {
+export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald' | 'lime' | 'crimson' | 'cobalt'>> = {
   wpn_spread: 'cyan',
   wpn_flame: 'amber',
   wpn_beam: 'emerald',
   wpn_seeker: 'lime',
   wpn_flamer: 'crimson',
+  wpn_chakram: 'cobalt',
 };
 
 export const WEAPON_ORDER: readonly WeaponId[] = [
@@ -35,6 +37,7 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'wpn_beam',
   'wpn_seeker',
   'wpn_flamer',
+  'wpn_chakram',
 ];
 
 /** Bonus caps of the Vertical Power Budget (CORE_DESIGN §6.2). */
@@ -357,8 +360,9 @@ export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'EQUAL-POWER FULL-FAN STORM · POINT-BLANK BURST',
   wpn_flame: 'SHORT-RANGE SOLAR TORCH · INNATE PIERCE',
   wpn_beam: 'LONG-RANGE PIERCING RAIL-CANNON · ZERO FALLOFF',
-  wpn_seeker: 'AUTO-SWARM HOMING BARRAGE · NO BOMB BAY',
+  wpn_seeker: 'TRAILING SWIVEL WING-PODS · NO BOMB BAY',
   wpn_flamer: '1989 SWEEPING FLAME TENDRILS · TWIN STATIC CORES',
+  wpn_chakram: 'PIERCING BOOMERANG BLADES · KINETIC CATCH',
 };
 
 /** Detailed tactical weapon blurbs (Flight Deck plane inspector — zero FOCUS weapon-narrowing copy). */
@@ -370,14 +374,16 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_beam:
     'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
   wpn_seeker:
-    'Auto-swarm homing barrage (2–16 missiles/salvo with Twin Heavy Cruise Seekers and 8-tick outward launch arc). Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score & Shield charge).',
+    'Hull twin cannon plus 1–4 trailing swivel wing-pods (204–1,170 DPS). Hold Focus to lock pod formation while micro-dodging. Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score & Shield charge).',
   wpn_flamer:
     'Authentic 1989 sweeping flame tendrils with twin static cores (1–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
+  wpn_chakram:
+    'Two-phase piercing boomerang discs (1–6 blades, 210–1,224 DPS, 45% outbound / 55% return). Catch returning blades for +1% Capacitor, +250 Score and +20% throw speed for 1 s.',
 };
 
 /** Hard-tradeoff weapon badge surfaced on Flight Deck plane cards. */
 export const WEAPON_TRADEOFF_BADGE: Partial<Readonly<Record<WeaponId, string>>> = {
-  wpn_seeker: 'NO BOMBS · AUTO-SWARM',
+  wpn_seeker: 'NO BOMBS · WING-PODS',
 };
 
 const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {
@@ -386,6 +392,7 @@ const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {
   wpn_beam: 'LANE',
   wpn_seeker: 'POD',
   wpn_flamer: 'STREAM',
+  wpn_chakram: 'DISC',
 };
 
 const clampLevel = (level: number): WeaponLevel =>

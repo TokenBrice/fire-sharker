@@ -421,6 +421,72 @@ export const PLANE_HULLS: Readonly<Record<WeaponId, PlaneHullSpec>> = {
     ],
     muzzle: [0, -40],
   },
+  // KX-6 Cobalt Glaive (22×20) — forked twin-prong catamaran crescent wing: slim central chakram rail,
+  // deep U-shaped forward bay, twin outer catamaran prongs, swept crescent mid-wings and notched tail.
+  wpn_chakram: {
+    weaponId: 'wpn_chakram',
+    shortKey: 'chakram',
+    size2x: [44, 40],
+    halfSpanPx: 11,
+    parts: [
+      [
+        [0, -38],
+        [3, -38],
+        [3, -16],
+        [9, -12],
+        [10, 6],
+        [8, 22],
+        [4, 24],
+        [0, 18],
+      ],
+      [
+        [13, -40],
+        [19, -36],
+        [21, -20],
+        [21, 24],
+        [17, 38],
+        [13, 40],
+        [11, 32],
+        [11, -24],
+      ],
+      [
+        [20, -10],
+        [38, -2],
+        [44, 8],
+        [44, 15],
+        [34, 12],
+        [20, 14],
+      ],
+    ],
+    canopy: [
+      [0, -12],
+      [4, -8],
+      [4, 2],
+      [0, 4],
+    ],
+    spars: [
+      [
+        [16, -34],
+        [16, 32],
+      ],
+      [
+        [21, 0],
+        [40, 10],
+      ],
+    ],
+    propulsion: {
+      kind: 'jet',
+      offsets: [
+        [-16, 30],
+        [16, 30],
+      ],
+    },
+    wingPods: [
+      [-30, 6],
+      [30, 6],
+    ],
+    muzzle: [0, -36],
+  },
 };
 
 export function getPlaneHull(weaponId: WeaponId): PlaneHullSpec {

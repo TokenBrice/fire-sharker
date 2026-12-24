@@ -394,6 +394,16 @@ export const WEAPON = {
     white: 0xfff6d4,
     ring: 0xf25c19,
   },
+  /**
+   * Kinetic Chakram (Roster v2): Electric Cobalt-Steel ramp (H ~215°, zero forbidden magenta overlap).
+   */
+  chakram: {
+    deep: 0x0e2a66,
+    dark: 0x2664d8,
+    bright: 0x5ca4ff,
+    core: 0xb8dcff,
+    hot: 0xeaf6ff,
+  },
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────

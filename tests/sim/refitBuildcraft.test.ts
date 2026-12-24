@@ -515,11 +515,12 @@ describe('Refit Bay — Threat 5 scarcity & Arcade Pure', () => {
 describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
   /** One authentic kit per plane (mixed family keys across the 15 Refit v2 kits). */
   const KIT_FOR: Readonly<Record<WeaponId, DoctrineKitId>> = {
-    wpn_seeker: 'kit_seeker_guidance',
+    wpn_seeker: 'kit_seeker_vector',
     wpn_beam: 'kit_beam_arc',
     wpn_spread: 'kit_spread_flak',
     wpn_flamer: 'kit_flamer_hydra',
     wpn_flame: 'kit_flame_napalm',
+    wpn_chakram: 'kit_chakram_sawlance',
   };
 
   it('a Drop-In Doctrine Kit injects the par build at tick 0 with 0 modals across all Threat Ranks 0–5 (D-096)', () => {

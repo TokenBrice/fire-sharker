@@ -3192,7 +3192,14 @@ function fireDuelFinisher(world: WorldState, registry: ContentRegistry, bossDef:
   // MIRROR-SHOT: the rival answers with the LOCKED target pilot's own plane pattern (5 variants keyed by
   // weaponId). The volley aims at that pilot explicitly, never at whichever co-op partner happens to be nearer.
   const shots = duel.mirrorShots;
-  const mirror = shots[target.weaponId] ?? shots.wpn_spread ?? shots.wpn_beam ?? shots.wpn_flame ?? shots.wpn_flamer ?? shots.wpn_seeker;
+  const mirror =
+    shots[target.weaponId] ??
+    shots.wpn_spread ??
+    shots.wpn_beam ??
+    shots.wpn_flame ??
+    shots.wpn_flamer ??
+    shots.wpn_seeker ??
+    shots.wpn_chakram;
   if (mirror !== undefined) {
     fireAttack(world, registry, bossDef, boss.x, boss.y, mirror, BOSS_HULL_SOURCE_UID, target);
     const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);

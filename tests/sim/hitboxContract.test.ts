@@ -41,6 +41,7 @@ const PLANES: Readonly<Record<WeaponId, { readonly hitboxFx: number; readonly hi
   wpn_spread: { hitboxFx: 448, hitboxHundredthsPx: 175 },
   wpn_flamer: { hitboxFx: 512, hitboxHundredthsPx: 200 },
   wpn_flame: { hitboxFx: 576, hitboxHundredthsPx: 225 },
+  wpn_chakram: { hitboxFx: 448, hitboxHundredthsPx: 175 },
 };
 const PLANE_LABEL: Readonly<Record<WeaponId, string>> = {
   wpn_seeker: 'Volt Wasp',
@@ -48,6 +49,7 @@ const PLANE_LABEL: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'Cyan Shrike',
   wpn_flamer: 'Fire Shark',
   wpn_flame: 'Torch Bulwark',
+  wpn_chakram: 'Cobalt Glaive',
 };
 
 /** Sector 1 with every scripted spawn removed so only the probe bullet exists. */

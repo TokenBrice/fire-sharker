@@ -77,8 +77,9 @@ const KIT_BY_WEAPON: Readonly<Record<WeaponId, keyof typeof DOCTRINE_KITS>> = {
   wpn_spread: 'kit_spread_buckshot',
   wpn_flame: 'kit_flame_lance',
   wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_guidance',
+  wpn_seeker: 'kit_seeker_vector',
   wpn_flamer: 'kit_flamer_dragon',
+  wpn_chakram: 'kit_chakram_sawlance',
 };
 /** Boss TTK floor: even the peak Lv 6 build must keep Otakebi above 15 s (900t). */
 const MIN_PEAK_BOSS_TTK_TICKS = 900;

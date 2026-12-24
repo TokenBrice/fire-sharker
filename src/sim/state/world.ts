@@ -37,8 +37,11 @@ import {
   GRAZE_MOMENTUM_MAX_BPS,
   MAX_ACTIVE_FORMATIONS,
   MAX_WEAPON_LEVEL,
+  MAX_WING_PODS,
   PLAYFIELD_W_FX,
   PLAYER_MAX_Y_FX,
+  POD_TRAIL_SAMPLES,
+  POD_TRAIL_STEP_FX,
   SCROLL_BASE_FX,
   SIM_SCHEMA_VERSION,
   SORTIE_MULT_MAX_BPS,
@@ -46,7 +49,7 @@ import {
   SYSTEM_MODULE_PARAMS,
   TICK_NEVER,
 } from '@sim/constants';
-import { clampInt, divFloor, divTrunc, fxFromInt } from '@sim/math/fixed';
+import { ANGLE_UP, clampInt, divFloor, divTrunc, fxFromInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, createRng, type RngState } from '@sim/math/rng';
 import { createEventRing, type SimEventRing } from './events';
 import {
@@ -230,6 +233,14 @@ export interface PlayerState {
   demolitionRefunded: boolean;
   /** Sovereign Trophy: fatal hits still negated in the current boss fight (refilled at `spawnBoss`). */
   trophyGuardUses: number;
+  /* ---- Roster v2 Wing-Pods (schema 10) ---- */
+  podTrailX: number[];
+  podTrailY: number[];
+  podTrailHead: number;
+  podTrailResidualFx: number;
+  podPosX: number[];
+  podPosY: number[];
+  podAimAng: number[];
 }
 
 export interface BossMotionState {
@@ -792,6 +803,13 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   carpetBudgetSub: NUM,
   demolitionRefunded: { k: 'bool', d: false },
   trophyGuardUses: { k: 'num', d: 0 },
+  podTrailX: { k: 'arr', e: NUM, length: POD_TRAIL_SAMPLES },
+  podTrailY: { k: 'arr', e: NUM, length: POD_TRAIL_SAMPLES },
+  podTrailHead: NUM,
+  podTrailResidualFx: NUM,
+  podPosX: { k: 'arr', e: NUM, length: MAX_WING_PODS },
+  podPosY: { k: 'arr', e: NUM, length: MAX_WING_PODS },
+  podAimAng: { k: 'arr', e: NUM, length: MAX_WING_PODS },
 });
 const BOSS_MOTION_STATE: SchemaNode = schemaObj<BossMotionState>({
   waypointIndex: NUM,
@@ -1352,7 +1370,34 @@ function createPlayer(
     carpetBudgetSub: 0,
     demolitionRefunded: false,
     trophyGuardUses: 0,
+    podTrailX: [],
+    podTrailY: [],
+    podTrailHead: 0,
+    podTrailResidualFx: 0,
+    podPosX: [],
+    podPosY: [],
+    podAimAng: [],
   };
+}
+
+/** Populates the pilot's wing-pod trail straight aft behind `(p.x, p.y)` spaced by `POD_TRAIL_STEP_FX`. */
+export function initPilotPodTrail(p: PlayerState): void {
+  p.podTrailHead = 0;
+  p.podTrailResidualFx = 0;
+  p.podTrailX.length = POD_TRAIL_SAMPLES;
+  p.podTrailY.length = POD_TRAIL_SAMPLES;
+  for (let i = 0; i < POD_TRAIL_SAMPLES; i++) {
+    p.podTrailX[i] = p.x;
+    p.podTrailY[i] = p.y + i * POD_TRAIL_STEP_FX;
+  }
+  p.podPosX.length = MAX_WING_PODS;
+  p.podPosY.length = MAX_WING_PODS;
+  p.podAimAng.length = MAX_WING_PODS;
+  for (let k = 0; k < MAX_WING_PODS; k++) {
+    p.podPosX[k] = p.x;
+    p.podPosY[k] = p.y + (k + 1) * 3_072;
+    p.podAimAng[k] = ANGLE_UP;
+  }
 }
 
 /** Fresh trail ring: every sample at (`xFx`, `yFx`). */
@@ -1400,6 +1445,7 @@ export function resetPilotOverhaulSectorState(p: PlayerState): void {
   p.carpetTimer = 0;
   p.carpetBudgetSub = 0;
   p.demolitionRefunded = false;
+  initPilotPodTrail(p);
 }
 
 function idleFormationSlot(): FormationSlot {
@@ -1625,6 +1671,8 @@ export function createWorldState(init: WorldInitOptions): WorldState {
     events: createEventRing(),
   };
   injectLaunchBuilds(world, init, tables);
+  initPilotPodTrail(world.players[0]);
+  initPilotPodTrail(world.players[1]);
   return world;
 }
 
@@ -1667,6 +1715,7 @@ const EMPTY_TABLES: WorldInitTables = {
     wpn_spread: BLANK_PLANE,
     wpn_flamer: BLANK_PLANE,
     wpn_flame: BLANK_PLANE,
+    wpn_chakram: BLANK_PLANE,
   },
   systemModules: {} as Readonly<Record<SystemModuleId, SystemModuleDef>>,
   weaponUpgrades: {} as Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>,

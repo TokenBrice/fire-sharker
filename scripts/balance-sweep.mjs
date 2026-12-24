@@ -12,7 +12,14 @@ import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
 import { cpus } from 'node:os';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PLANES = { wpn_flame: 'Torch', wpn_flamer: 'Fire Shark', wpn_beam: 'Lancer', wpn_spread: 'Shrike', wpn_seeker: 'Wasp' };
+const PLANES = {
+  wpn_flame: 'Torch',
+  wpn_flamer: 'Fire Shark',
+  wpn_beam: 'Lancer',
+  wpn_spread: 'Shrike',
+  wpn_seeker: 'Wasp',
+  wpn_chakram: 'Glaive',
+};
 const argv = process.argv.slice(2);
 
 if (argv[0] === '--worker') {

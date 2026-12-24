@@ -128,7 +128,7 @@ const CORE_BOSSES = [
   'boss_s6_otakebi',
 ] as const;
 
-const PLANE_IDS = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame'] as const;
+const PLANE_IDS = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame', 'wpn_chakram'] as const;
 
 const PROFILE_KEYS = [
   'schemaVersion',
@@ -517,7 +517,7 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     expect(p.settings).toEqual(buildDecodedCustomSettings());
     expect(p.reachedBossIds).toEqual([...CORE_BOSSES]);
     expect(p.clearedBossIds).toEqual([...CORE_BOSSES]);
-    expect(p.maxThreatClearedByPlane).toEqual({ wpn_seeker: 0, wpn_beam: 0, wpn_spread: 0, wpn_flamer: 5, wpn_flame: 0 });
+    expect(p.maxThreatClearedByPlane).toEqual({ wpn_seeker: 0, wpn_beam: 0, wpn_spread: 0, wpn_flamer: 5, wpn_flame: 0, wpn_chakram: 0 });
     expect(p.highScores).toEqual([]); // legacy records carry no high-score table
     expect(p.bestSectorTicks).toEqual(v3.bestSectorTicks);
     expect(p.bestCampaignTicks).toBe(88_500);
@@ -600,7 +600,7 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
       arcadePureDefault: true,
       reachedBossIds: ['boss_s1_colossus', 'boss_c2_gantry'],
       clearedBossIds: ['boss_s1_colossus'],
-      maxThreatClearedByPlane: { wpn_seeker: 0, wpn_beam: 4, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 1 },
+      maxThreatClearedByPlane: { wpn_seeker: 0, wpn_beam: 4, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 1, wpn_chakram: 0 },
       practiceSnapshots: { wpn_beam: { weaponId: 'wpn_beam', weaponLevel: 5, upgradeMask: 0b001_010_001, modules: ['sys_focus_knife_edge', 'sys_tac_salvage_rig'] } },
       highScores: [
         { score: 500_000, sector: 6, weaponId: 'wpn_beam', atIso: '2026-06-01T00:00:00.000Z' },
@@ -636,7 +636,14 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     expect(capped.profile.highScores[0]?.score).toBe(124);
     expect(capped.profile.settledRunIds).toHaveLength(MAX_SETTLED_RUN_IDS_V4);
     expect(capped.profile.settledRunIds[MAX_SETTLED_RUN_IDS_V4 - 1]).toBe('run_69');
-    expect(capped.profile.maxThreatClearedByPlane).toEqual({ wpn_seeker: 0, wpn_beam: MAX_THREAT_RANK_V4, wpn_spread: 0, wpn_flamer: 2, wpn_flame: 0 });
+    expect(capped.profile.maxThreatClearedByPlane).toEqual({
+      wpn_seeker: 0,
+      wpn_beam: MAX_THREAT_RANK_V4,
+      wpn_spread: 0,
+      wpn_flamer: 2,
+      wpn_flame: 0,
+      wpn_chakram: 0,
+    });
     expect(capped.profile.lastP1Weapon).toBe('wpn_flamer');
     expect(capped.profile.lastP2Weapon).toBeNull();
     expect(capped.profile.practiceSnapshots).toEqual({
@@ -2112,5 +2119,56 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     const corrupt = extractProfileV4FromLegacy({ ...legacyZero, clearedCampaignPlanes: 'corrupt' });
     expect(corrupt.profile.clearedCampaignPlanes).toBeUndefined();
     expect(corrupt.warnings.some((w) => w.includes('clearedCampaignPlanes'))).toBe(true);
+  });
+
+  it('Roster v2: migrates legacy 5-plane ProfileSaveV4 losslessly with wpn_chakram defaulting to 0 and retires v9 checkpoints cleanly', async () => {
+    const legacyFivePlane = {
+      ...createDefaultProfileV4(at),
+      lastP1Weapon: 'wpn_seeker' as const,
+      reachedBossIds: ['boss_s1_colossus', 'boss_s10_crimson_sovereign'] as const,
+      clearedBossIds: ['boss_s1_colossus', 'boss_s10_crimson_sovereign'] as const,
+      clearedCampaignPlanes: ['wpn_seeker', 'wpn_beam'] as const,
+      maxThreatClearedByPlane: { wpn_seeker: 4, wpn_beam: 2, wpn_spread: 0, wpn_flamer: 5, wpn_flame: 1 },
+      highScores: [{ score: 420_000, sector: 10, weaponId: 'wpn_seeker' as const, atIso: at }],
+      settings: buildDecodedCustomSettings(),
+    };
+
+    // Pure extractor preserves all 5 planes and initializes wpn_chakram to 0 with 0 warnings.
+    const extracted = extractProfileV4FromLegacy(legacyFivePlane, at);
+    expect(extracted.sourceVersion).toBe(4);
+    expect(extracted.warnings).toEqual([]);
+    expect(extracted.profile.maxThreatClearedByPlane).toEqual({
+      wpn_seeker: 4,
+      wpn_beam: 2,
+      wpn_spread: 0,
+      wpn_flamer: 5,
+      wpn_flame: 1,
+      wpn_chakram: 0,
+    });
+    expect(extracted.profile.highScores).toEqual(legacyFivePlane.highScores);
+    expect(extracted.profile.clearedCampaignPlanes).toEqual(['wpn_seeker', 'wpn_beam']);
+
+    // IndexedDB open with a 5-plane profile + a simSchemaVersion 9 checkpoint retires the v9 checkpoint cleanly.
+    const v9Checkpoint = { ...makeCheckpointV4('v9_midrun'), simSchemaVersion: 9 };
+    await seedIndexedDb(4, { [PROFILE_V4_KEY]: legacyFivePlane, [RUN_CHECKPOINT_KEY]: v9Checkpoint });
+    const storage = await IndexedDBStorageV4.open();
+    try {
+      const loaded = await storage.loadProfile();
+      expect(loaded?.maxThreatClearedByPlane).toEqual({
+        wpn_seeker: 4,
+        wpn_beam: 2,
+        wpn_spread: 0,
+        wpn_flamer: 5,
+        wpn_flame: 1,
+        wpn_chakram: 0,
+      });
+      expect(loaded?.settings).toEqual(legacyFivePlane.settings);
+      expect(await storage.loadCheckpoint(LIVE)).toBeNull();
+      expect(noticeKinds(storage)).toContain('retired_legacy_checkpoint');
+      expect(storage.upgradeNotices.some((n) => n.detail.includes('simSchemaVersion 9 retired'))).toBe(true);
+    } finally {
+      storage.close();
+      await deleteDb();
+    }
   });
 });

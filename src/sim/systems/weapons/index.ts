@@ -8,6 +8,7 @@
 import type { WeaponId } from '@content/types';
 import type { WeaponBehaviorHandler } from './behavior';
 import { BEAM_BEHAVIOR } from './beam';
+import { CHAKRAM_BEHAVIOR } from './chakram';
 import { FLAME_BEHAVIOR } from './flame';
 import { FLAMER_BEHAVIOR } from './flamer';
 import { SEEKER_BEHAVIOR } from './seeker';
@@ -19,6 +20,7 @@ export const WEAPON_BEHAVIORS: Readonly<Record<WeaponId, WeaponBehaviorHandler>>
   wpn_beam: BEAM_BEHAVIOR,
   wpn_seeker: SEEKER_BEHAVIOR,
   wpn_flamer: FLAMER_BEHAVIOR,
+  wpn_chakram: CHAKRAM_BEHAVIOR,
 };
 
 export {
@@ -134,7 +136,8 @@ export {
   triggerFusePayload,
 } from './shared';
 export { BEAM_BEHAVIOR } from './beam';
+export { CHAKRAM_BEHAVIOR } from './chakram';
 export { FLAME_BEHAVIOR } from './flame';
 export { FLAMER_BEHAVIOR } from './flamer';
-export { SEEKER_BEHAVIOR, WASP_REG, WASP_ROLE, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';
+export { SEEKER_BEHAVIOR } from './seeker';
 export { BREACH_SLUG_CLASS, SPREAD_BEHAVIOR, SPREAD_REG } from './spread';

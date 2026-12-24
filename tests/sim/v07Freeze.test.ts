@@ -83,11 +83,11 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     }
   });
 
-  it('pins SIM_SCHEMA_VERSION === 9 at the type level and on a freshly created world', () => {
-    const schemaType: 9 = SIM_SCHEMA_VERSION;
-    expect(schemaType).toBe(9);
+  it('pins SIM_SCHEMA_VERSION === 10 at the type level and on a freshly created world', () => {
+    const schemaType: 10 = SIM_SCHEMA_VERSION;
+    expect(schemaType).toBe(10);
     const world = createWorldState(createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills' }));
-    expect(world.schemaVersion).toBe(9);
+    expect(world.schemaVersion).toBe(10);
   });
 
   it('pins ReplayFileV4.formatVersion === 4 (type literal, recorder, binary + JSON codecs reject everything else)', () => {
@@ -97,7 +97,7 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     expect(constType).toBe(4);
     const replay = recordReplay();
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(9);
+    expect(replay.simSchemaVersion).toBe(10);
     expect(replay.contentHash).toBe(CONTENT_HASH);
 
     const bytes = encodeReplayBinary(replay);

@@ -11,8 +11,8 @@ import type {
 import type { WeaponId } from '../../../../src/content/types';
 import type { AirframeId, EvolutionId, MirrorNodeId, ModuleSlot } from './legacySchema';
 
-/** `WeaponId` as persisted by v0.1–v0.4 builds, before `'wpn_rail'` was renamed `'wpn_flamer'`. */
-export type LegacyWeaponId = WeaponId | 'wpn_rail';
+/** `WeaponId` as persisted by v0.1–v0.4 builds, before `'wpn_rail'` was renamed `'wpn_flamer'` and before `'wpn_chakram'` existed. */
+export type LegacyWeaponId = Exclude<WeaponId, 'wpn_chakram'> | 'wpn_rail';
 
 /** `PilotLoadout` (V1/V2) allowing the legacy `'wpn_rail'` reference. */
 export interface LegacyPilotLoadout {

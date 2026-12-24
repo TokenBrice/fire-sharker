@@ -69,7 +69,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 function threatByPlane(overrides: Partial<Record<WeaponId, number>> = {}): ProfileSaveV4['maxThreatClearedByPlane'] {
-  return { wpn_seeker: 0, wpn_beam: 0, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 0, ...overrides };
+  return { wpn_seeker: 0, wpn_beam: 0, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 0, wpn_chakram: 0, ...overrides };
 }
 
 /** Minimal `ProfileSaveV4` surface, deep-frozen so any in-place mutation by the rules throws. */
@@ -345,14 +345,14 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     expect(positive.cleared.wpn_seeker[0]).toBe(false);
   });
 
-  it('preserves the five legacy zero badges only for partial profiles without any plane history', () => {
+  it('preserves the six legacy zero badges only for partial profiles without any plane history', () => {
     for (const profile of [
       makeProfile({ clearedBossIds: [S10] }),
       makeProfile({ clearedBossIds: [S6], legacyThreatUnlocked: true }),
     ]) {
       const grid = getAllThreatClearBadges(profile);
       for (const weaponId of PLANES) expect(grid.cleared[weaponId], weaponId).toEqual([true, false, false, false, false, false]);
-      expect(grid.totalCleared).toBe(5);
+      expect(grid.totalCleared).toBe(6);
     }
     // Fresh S6 clear without legacy flag lights 0 badges.
     expect(getAllThreatClearBadges(makeProfile({ clearedBossIds: [S6] })).totalCleared).toBe(0);
@@ -374,11 +374,11 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     expect(grid.highestRankByPlane).toEqual(threatByPlane({ wpn_seeker: 3, wpn_beam: 5 }));
   });
 
-  it('every plane at Threat 5 fills the grid to 30', () => {
-    const full = threatByPlane({ wpn_seeker: 5, wpn_beam: 5, wpn_spread: 5, wpn_flamer: 5, wpn_flame: 5 });
+  it('every plane at Threat 5 fills the grid to 36', () => {
+    const full = threatByPlane({ wpn_seeker: 5, wpn_beam: 5, wpn_spread: 5, wpn_flamer: 5, wpn_flame: 5, wpn_chakram: 5 });
     const grid = getAllThreatClearBadges(makeProfile({ clearedBossIds: [S10], maxThreatClearedByPlane: full }));
     for (const weaponId of PLANES) expect(grid.cleared[weaponId]).toEqual([true, true, true, true, true, true]);
-    expect(grid.totalCleared).toBe(30);
+    expect(grid.totalCleared).toBe(36);
   });
 
   it('a Classic full-campaign clear (C10) also puts the grid on record', () => {
@@ -397,7 +397,7 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     expect(grid.highestRankByPlane.wpn_seeker).toBe(5);
   });
 
-  it('every row has exactly 6 cells over the 5 planes in WEAPON_PLANE_ORDER and the total is the lit-cell sum within 0..30', () => {
+  it('every row has exactly 6 cells over the 6 planes in WEAPON_PLANE_ORDER and the total is the lit-cell sum within 0..36', () => {
     const profile = makeProfile({
       clearedBossIds: [S10, C10],
       maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 1, wpn_beam: 2, wpn_spread: 3, wpn_flamer: 4, wpn_flame: 5 }),
@@ -413,7 +413,7 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     expect(grid.totalCleared).toBe(2 + 3 + 4 + 5 + 6);
     expect(grid.totalCleared).toBeGreaterThanOrEqual(0);
     expect(grid.totalCleared).toBeLessThanOrEqual(PLANES.length * (MAX_THREAT_RANK_V4 + 1));
-    expect(PLANES.length * (MAX_THREAT_RANK_V4 + 1)).toBe(30);
+    expect(PLANES.length * (MAX_THREAT_RANK_V4 + 1)).toBe(36);
   });
 });
 

@@ -350,12 +350,20 @@ const MIRROR_BEAM: EnemyAttackDef = {
   isBeam: true, bindToSource: true, beamLengthFx: FULL_COLUMN_FX, telegraphTicks: 30, durationTicks: 18,
 };
 
-/** Volt Wasp (`wpn_seeker`): a diverging pair of shootable missiles (cruise at the `missile` ordnance speed). */
+/** Volt Wasp (`wpn_seeker`): a flanked non-homing wing-pod needle volley. */
 const MIRROR_SEEKER: EnemyAttackDef = {
   pattern: 'aimed', cooldownTicks: 0, firstShotDelayTicks: 0, rangeFx: FULL_FIELD_FX,
-  bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: 480,
-  bulletCount: 2, spreadAng: 36, bulletRadiusFx: 640, grazeEligible: true,
+  bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+  bulletCount: 4, spreadAng: 64, bulletRadiusFx: 384, grazeEligible: true,
+};
+
+/** Cobalt Glaive (`wpn_chakram`): a diverging pair of returning boomerang blades. */
+const MIRROR_CHAKRAM: EnemyAttackDef = {
+  pattern: 'aimed', cooldownTicks: 0, firstShotDelayTicks: 0, rangeFx: FULL_FIELD_FX,
+  bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: 480,
+  bulletCount: 2, spreadAng: 48, bulletRadiusFx: 640, grazeEligible: true,
   ordnanceKind: 'missile',
+  returnAfterTicks: 28,
 };
 
 /** Dragon's Breath (`wpn_flamer`): a slow sweeping stream of fire orbs. */
@@ -560,6 +568,7 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
           wpn_beam: MIRROR_BEAM,
           wpn_seeker: MIRROR_SEEKER,
           wpn_flamer: MIRROR_FLAMER,
+          wpn_chakram: MIRROR_CHAKRAM,
         },
         threatTelegraph: { deltaTicks: 18 }, // D-084 T5: dash telegraph 42 t -> 24 t
       },

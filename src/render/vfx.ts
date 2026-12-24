@@ -437,6 +437,8 @@ export function playerShotSpriteId(
     }
     case 'wpn_seeker':
       return v8SeekerShotSpriteId(shot);
+    case 'wpn_chakram':
+      return V8_SPREAD_CRESCENT_HI_IDS[(shot.uid + (shot.ageTicks >> 1)) % 3]!;
     case 'wpn_flamer': {
       const isCore = shot.shotClass === 1;
       const dragonFocus = isCore && (mask & OVERHAUL_BITS.flamerDragonCore) !== 0 && pilotFocusHeld(pilots, shot.pilot);

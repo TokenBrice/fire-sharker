@@ -226,6 +226,7 @@ describe('zero-credit capacitor gates', () => {
     medal: CAPACITOR_MEDAL_BASE,
     close_kill: 60_000,
     cell: 45_000,
+    catch: 6_000,
   };
 
   for (const gate of GATES) {

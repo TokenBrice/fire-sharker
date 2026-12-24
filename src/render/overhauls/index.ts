@@ -17,9 +17,10 @@ export const OVERHAUL_DRAWERS: Readonly<Record<WeaponId, OverhaulDrawFn>> = {
   wpn_beam: drawBeamOverhauls,
   wpn_seeker: drawSeekerOverhauls,
   wpn_flamer: drawFlamerOverhauls,
+  wpn_chakram: () => {},
 };
 
-const DRAW_ORDER: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const DRAW_ORDER: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 
 /** Runs every weapon seat's draw hook once (fixed order; each hook filters its own pilots). */
 export function drawWeaponOverhauls(frame: OverhaulRenderFrame): void {

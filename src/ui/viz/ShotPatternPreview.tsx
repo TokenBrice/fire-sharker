@@ -99,6 +99,7 @@ const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_beam: '#2ee58d',
   wpn_seeker: '#a8f000',
   wpn_flamer: '#f25c19',
+  wpn_chakram: '#5ca4ff',
 };
 
 const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/jsdom/i.test(navigator.userAgent);
@@ -144,6 +145,7 @@ const ACCENT: Readonly<Record<WeaponId, string>> = {
   wpn_beam: '#b8ffd4',
   wpn_seeker: '#eeff96',
   wpn_flamer: '#ffd652',
+  wpn_chakram: '#eaf6ff',
 };
 
 /** Crisp filled pixel disc (horizontal `fillRect` spans). */

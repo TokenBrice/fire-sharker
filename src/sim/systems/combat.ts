@@ -86,7 +86,7 @@ import {
   trophyBoonMagnitude,
   usesHalfCharges,
 } from '@sim/state/pilotStats';
-import { clearDash, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { clearDash, initPilotPodTrail, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { stasisGrazeMultAt } from './actives';
 import { addBombFragments, addBombStockUnit, creditCapacitor } from './capacitor';
 import {
@@ -1228,6 +1228,7 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   if (world.mode === 'solo') {
     p.status = 'Alive';
     p.iFrames = RESPAWN_IFRAMES_TICKS;
+    initPilotPodTrail(p);
     emitDeathClearShockwave(world, p);
     emitAt(world, 'player_respawn', p);
     return;
@@ -1406,6 +1407,7 @@ function stepRescueBeacons(world: WorldState, registry: ContentRegistry): void {
     p.status = 'Alive';
     p.lastShatterTick = TICK_NEVER;
     clearDash(p);
+    initPilotPodTrail(p);
     p.focusPhysicalStreakTicks = 0;
     p.focusCoastTicks = 0;
     beacon.active = false;
@@ -2358,16 +2360,26 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
     const shooter = at(world.players, shot.pilot);
     const handler = WEAPON_BEHAVIORS[shooter.weaponId];
     const weaponDef = registry.weapons[shooter.weaponId];
-    // Core V2 (e): a materialized solid blast wall stops every shot except the Rail Cannon slug (D-083).
+    const isChakramDisc = shot.weaponId === 'wpn_chakram' && !shot.isShrapnel && !shot.moduleShot;
+    // Core V2 (e): a materialized solid blast wall stops every shot except the Rail Cannon slug (D-083);
+    // an outbound Kinetic Chakram deflects cleanly into its return sweep instead of despawning.
     if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
-      shot.active = false;
+      if (isChakramDisc && shot.returnPhase === 0) {
+        shot.x = shot.prevX;
+        shot.y = shot.prevY;
+        shot.returnPhase = 2;
+        shot.apexTicks = 0;
+        shot.hitUids.length = 0;
+      } else if (!isChakramDisc) {
+        shot.active = false;
+      }
       const block = pushEvent(world.events, 'boss_attack_cue', world.tick, shot.pilot);
       if (block !== null) {
         block.kind = 'wall_block';
         block.xFx = shot.x;
         block.yFx = shot.y;
       }
-      continue;
+      if (!shot.active || (isChakramDisc && shot.returnPhase === 2)) continue;
     }
 
     for (let i = 0; i < enemies.length; i++) {
@@ -2381,8 +2393,6 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
 
       // Closed shutter bunkers/boss turret shutters deflect shots with 0 damage and metallic armor clink.
       if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) {
-        shot.pierceRemaining = 0;
-        pushHitUidRing(shot, e.uid);
         const deflect = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
         if (deflect !== null) {
           deflect.armored = true;
@@ -2398,6 +2408,19 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           clang.xFx = shot.x;
           clang.yFx = shot.y;
         }
+        if (isChakramDisc) {
+          if (shot.returnPhase === 0) {
+            shot.returnPhase = 2;
+            shot.apexTicks = 0;
+            shot.hitUids.length = 0;
+            pushHitUidRing(shot, e.uid);
+            break;
+          }
+          pushHitUidRing(shot, e.uid);
+          continue;
+        }
+        shot.pierceRemaining = 0;
+        pushHitUidRing(shot, e.uid);
         if (spendPierce(shot)) break;
         continue;
       }
@@ -2418,7 +2441,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       }
 
       // Core V2 (e): a shot-blocking part stops even a `bossPartPierce` slug; the Rail Cannon slug walks through it.
-      if (e.blocksShots && !shot.coreArmorBypass && !shot.moduleShot) shot.pierceRemaining = 0;
+      // Kinetic Chakram discs deflect / rebound instead of despawning.
+      if (e.blocksShots && !shot.coreArmorBypass && !shot.moduleShot && !isChakramDisc) shot.pierceRemaining = 0;
       // Core V2 (e): directional frontal guard arc. `absorb` eats the hit; `reflect` also answers with a
       // rate-limited counter shot. Rail Cannon slugs ignore guards and keep their full damage.
       if (e.bossPartId !== null && !shot.coreArmorBypass && !shot.moduleShot) {
@@ -2440,8 +2464,6 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
               }
             }
           }
-          shot.pierceRemaining = 0;
-          pushHitUidRing(shot, e.uid);
           const clink = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
           if (clink !== null) {
             clink.armored = true;
@@ -2451,6 +2473,19 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
             clink.chain = shot.weaponLevel;
             clink.value = e.uid;
           }
+          if (isChakramDisc) {
+            if (shot.returnPhase === 0) {
+              shot.returnPhase = 2;
+              shot.apexTicks = 0;
+              shot.hitUids.length = 0;
+              pushHitUidRing(shot, e.uid);
+              break;
+            }
+            pushHitUidRing(shot, e.uid);
+            continue;
+          }
+          shot.pierceRemaining = 0;
+          pushHitUidRing(shot, e.uid);
           if (spendPierce(shot)) break;
           continue;
         }
@@ -2482,7 +2517,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         // Armored core: `coreArmorMultBps` damage (NEVER bypassed by armorPenBps!) and pierce stops here.
         dmg = coreDmg;
         armored = true;
-        shot.pierceRemaining = 0;
+        if (!isChakramDisc) shot.pierceRemaining = 0;
       } else if (e.armorBps > 0) {
         const pen = shot.weaponId === 'wpn_flame' ? lanceArmorPenBps(ctx.tables, shot, e) : shot.armorPenBps;
         const effectiveArmor = effectiveEnemyArmorBps(e, pen);
@@ -2491,8 +2526,10 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       // Stop pierce on any boss part so innate pierce shreds waves without double-hitting stacked turrets.
       if (e.bossPartId !== null) {
         // Breach / Rail Cannon slugs pass through `bossPartPierce` boss parts before a part stops them.
-        if (shot.bossPartPierce > 0) shot.bossPartPierce -= 1;
-        else shot.pierceRemaining = 0;
+        if (!isChakramDisc) {
+          if (shot.bossPartPierce > 0) shot.bossPartPierce -= 1;
+          else shot.pierceRemaining = 0;
+        }
         // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
         if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e, shot.firedFocused));
         // One boss budget per slug: after its first part, a slug only carries the overkill that part could not absorb.
@@ -2501,7 +2538,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         if (dmg <= 0) {
           // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks. A slug
           // with no overkill left clinks each part it passes once.
-          if (shot.bossCarrySub === 0) pushHitUidRing(shot, e.uid);
+          if (shot.bossCarrySub === 0 || isChakramDisc) pushHitUidRing(shot, e.uid);
           const clink = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
           if (clink !== null) {
             clink.armored = true;
@@ -2509,15 +2546,26 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
             clink.yFx = shot.y;
             clink.value = e.uid;
           }
+          if (isChakramDisc) {
+            if (shot.returnPhase === 0) {
+              shot.returnPhase = e.blocksShots ? 2 : 1;
+              shot.apexTicks = e.blocksShots ? 0 : 3;
+              if (e.blocksShots) {
+                shot.hitUids.length = 0;
+                pushHitUidRing(shot, e.uid);
+              }
+              break;
+            }
+            continue;
+          }
           if (spendPierce(shot)) break;
           continue;
         }
       }
 
       // One boss budget per slug: after its first part, a slug only carries the overkill that part could not absorb
-      // (D-032) — except a Rail Cannon slug (D-072 / D-083), which walks through a surviving shot-blocking part with
-      // its budget intact, so the core behind the plow / mirror / blast wall is hit without the blocker dying first.
-      if (e.bossPartId !== null && !(shot.coreArmorBypass && e.blocksShots && dmg < e.hpSub)) {
+      // (D-032) — except a Rail Cannon slug (D-072 / D-083) and a Kinetic Chakram disc (45% outbound + 55% return).
+      if (e.bossPartId !== null && !isChakramDisc && !(shot.coreArmorBypass && e.blocksShots && dmg < e.hpSub)) {
         shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
       }
       e.hpSub -= dmg;
@@ -2548,6 +2596,22 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       if (!shot.active) break;
       // First-lethal-hit kill attribution (non-boss targets only, exactly once).
       if (killed && e.bossPartId === null) handler.onShotKill(ctx, shooter, shot, e, dmg);
+      // Kinetic Chakram boomerang turnaround on boss parts / shot-blocking walls instead of despawning.
+      if (isChakramDisc && (e.bossPartId !== null || e.blocksShots)) {
+        if (shot.returnPhase === 0) {
+          if (e.bossPartId !== null) {
+            shot.returnPhase = 1;
+            shot.apexTicks = maxInt(shot.apexTicks, 3);
+          } else {
+            shot.returnPhase = 2;
+            shot.apexTicks = 0;
+            shot.hitUids.length = 0;
+            pushHitUidRing(shot, e.uid);
+          }
+          break;
+        }
+        continue;
+      }
       if (spendPierce(shot)) break;
     }
   }

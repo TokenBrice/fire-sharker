@@ -82,6 +82,10 @@ const FLAMER_R = ((WEAPON.flamer.mid >>> 16) & 255) / 255;
 const FLAMER_G = ((WEAPON.flamer.mid >>> 8) & 255) / 255;
 const FLAMER_B = (WEAPON.flamer.mid & 255) / 255;
 
+const CHAKRAM_R = ((WEAPON.chakram.bright >>> 16) & 255) / 255;
+const CHAKRAM_G = ((WEAPON.chakram.bright >>> 8) & 255) / 255;
+const CHAKRAM_B = (WEAPON.chakram.bright & 255) / 255;
+
 /** Zero-GC shared dynamic light buffer referenced by all 3 `AtmosphereLightFilter` instances. */
 export class SharedLightBuffer {
   /** Packed `[xRenderPx, yRenderPx, radiusRenderPx, kind]` × 16. */
@@ -385,6 +389,31 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
           FLAMER_G,
           FLAMER_B,
           0.3 * intScale,
+          cap,
+        );
+      }
+    } else if (weaponId === 'wpn_chakram') {
+      buffer.push(
+        muzzleX * RENDER_SCALE + shakeXPx,
+        (muzzleY - 12) * RENDER_SCALE + shakeYPx,
+        66 * radScale,
+        0.0,
+        CHAKRAM_R,
+        CHAKRAM_G,
+        CHAKRAM_B,
+        0.26 * intScale,
+        cap,
+      );
+      if (count >= 2 && buffer.count < cap) {
+        buffer.push(
+          avgX * RENDER_SCALE + shakeXPx,
+          avgY * RENDER_SCALE + shakeYPx,
+          76 * radScale,
+          0.0,
+          CHAKRAM_R,
+          CHAKRAM_G,
+          CHAKRAM_B,
+          0.24 * intScale,
           cap,
         );
       }

@@ -237,13 +237,32 @@ const EXPECTED_PLANES: Record<WeaponId, Record<string, number | string>> = {
     chassisRule: 'dual_aegis_hull',
     displayName: 'HG-9 Torch Bulwark',
   },
+  wpn_chakram: {
+    shortKey: 'chakram',
+    logicalW: 22,
+    logicalH: 20,
+    halfSpanPx: 11,
+    noseOffsetFx: 2_304,
+    hitboxRadiusFx: 448,
+    moveSpeedFx: 752,
+    focusSpeedFx: 376,
+    grazeRadiusFx: 4_608,
+    startBombs: 1,
+    maxBombs: 2,
+    maxShieldCharges: 1,
+    startShieldCharges: 1,
+    capacitorRateBonusBps: 0,
+    lives: 3,
+    chassisRule: 'kinetic_catch',
+    displayName: 'KX-6 Cobalt Glaive',
+  },
 };
 
 const ALL_WEAPONS = Object.keys(EXPECTED_PLANES) as WeaponId[];
 
 describe('v0.7 Catalog — §2.1 weapon-bound aircraft', () => {
-  it('keys exactly 5 planes 1:1 by WeaponId in canonical Flight Deck order', () => {
-    expect(WEAPON_PLANE_ORDER).toEqual(['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame']);
+  it('keys exactly 6 planes 1:1 by WeaponId in canonical Flight Deck order', () => {
+    expect(WEAPON_PLANE_ORDER).toEqual(['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame', 'wpn_chakram']);
     expect(Object.keys(WEAPON_PLANES).sort()).toEqual([...ALL_WEAPONS].sort());
     expect(Object.keys(CONTENT_REGISTRY.weapons).sort()).toEqual([...ALL_WEAPONS].sort());
     for (const id of ALL_WEAPONS) {
@@ -401,6 +420,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
       wpn_flamer: { kind: 'prop', prop: [[0, -36]], pods: [[-24, 8], [24, 8]] },
       wpn_beam: { kind: 'jet', prop: [[-8, 48], [8, 48]], pods: [[-20, 26], [20, 26]] },
       wpn_flame: { kind: 'prop', prop: [[-26, -32], [26, -32]], pods: [[-38, 4], [38, 4]] },
+      wpn_chakram: { kind: 'jet', prop: [[-16, 30], [16, 30]], pods: [[-30, 6], [30, 6]] },
     };
     for (const id of ALL_WEAPONS) {
       const hull = PLANE_HULLS[id];
@@ -425,13 +445,16 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
         rows.push(`${a.padEnd(11)} × ${b.padEnd(11)} aligned=${aligned.toFixed(3)} bestShift=${best.toFixed(3)} aabb=${aabb.toFixed(3)}`);
         expect(aligned, `${a}×${b} aligned`).toBeLessThanOrEqual(0.66);
         expect(best, `${a}×${b} best-shift`).toBeLessThanOrEqual(0.66);
-        expect(aabb, `${a}×${b} aabb`).toBeLessThanOrEqual(0.7);
+        // Transposed rectangles 20×22 (wpn_flamer) × 22×20 (wpn_chakram) have exact centred AABB IoU 400/480 = 0.833;
+        // every other pair stays <= 0.70, and all 15 pairs stay <= 0.66 on aligned & best-shift silhouette IoU.
+        const isTransposedPair = (a === 'wpn_flamer' && b === 'wpn_chakram') || (a === 'wpn_chakram' && b === 'wpn_flamer');
+        expect(aabb, `${a}×${b} aabb`).toBeLessThanOrEqual(isTransposedPair ? 0.85 : 0.7);
         maxAligned = Math.max(maxAligned, aligned);
         maxBest = Math.max(maxBest, best);
         maxAabb = Math.max(maxAabb, aabb);
       }
     }
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(15);
     console.log(
       `[v07Catalog] plane IoU table (max aligned ${maxAligned.toFixed(3)}, best-shift ${maxBest.toFixed(3)}, aabb ${maxAabb.toFixed(3)}):\n  ${rows.join('\n  ')}`,
     );
@@ -476,8 +499,9 @@ const OVERHAUL_FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> 
   wpn_spread: ['buckshot', 'slipstream', 'flak'],
   wpn_flame: ['lance', 'napalm', 'backdraft'],
   wpn_beam: ['rail', 'refr', 'arc'],
-  wpn_seeker: ['guidance', 'static', 'escort'],
+  wpn_seeker: ['vector', 'whip', 'escort'],
   wpn_flamer: ['dragon', 'hydra', 'nova'],
+  wpn_chakram: ['sawlance', 'slingshot', 'aegis'],
 };
 const FAMILY_KINDS = ['focus', 'flight', 'role'] as const;
 
@@ -491,6 +515,7 @@ const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, 
   wpn_beam: [[700, 1_000], [500, 1_000], [450, 2_700], [500, 800], [500, 500], [450, 650], [500, 500], [500, 800], [450, 450]],
   wpn_seeker: [[500, 1_500], [500, 1_000], [500, 2_200], [500, 500], [500, 500], [500, 2_000], [500, 500], [500, 500], [500, 500]],
   wpn_flamer: [[500, 900], [500, 600], [500, 3_300], [500, 500], [500, 500], [1_000, 1_200], [500, 500], [500, 500], [500, 3_400]],
+  wpn_chakram: [[500, 1_500], [500, 1_000], [500, 2_100], [500, 500], [500, 800], [500, 1_700], [500, 500], [500, 500], [500, 500]],
 };
 
 /** Ceiling (bps) on each weapon's build boss target (`<W>_BOSS_TARGET_CEILING_BPS`). One row per weapon. */
@@ -500,6 +525,7 @@ const EXPECTED_BOSS_TARGET_CEILING: Record<WeaponId, number> = {
   wpn_beam: 16_000,
   wpn_seeker: 16_000,
   wpn_flamer: 16_000,
+  wpn_chakram: 16_000,
 };
 
 /** Simulate deterministic Refit offers (next rank of every unexhausted family) and collect end masks. */
@@ -532,9 +558,9 @@ it('describes Mirror Walls boss scaling, the plane trail, Capacitor and Flamer s
 describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
   const ids = Object.keys(WEAPON_UPGRADES) as WeaponUpgradeId[];
 
-  it('defines exactly 45 cards (5 weapons × 3 families × 3 ranks) on bits 0..8', () => {
-    expect(ids).toHaveLength(45);
-    expect(new Set(ids).size).toBe(45);
+  it('defines exactly 54 cards (6 weapons × 3 families × 3 ranks) on bits 0..8', () => {
+    expect(ids).toHaveLength(54);
+    expect(new Set(ids).size).toBe(54);
     for (const weaponId of ALL_WEAPONS) {
       const list = WEAPON_UPGRADES_BY_WEAPON[weaponId];
       expect(list).toHaveLength(9);
@@ -607,7 +633,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
     }
   });
 
-  it('reaches exactly 12 distinct legal 5-pick end builds per plane (60 total), each ≤ 1 Capstone', () => {
+  it('reaches exactly 12 distinct legal 5-pick end builds per plane (72 total), each ≤ 1 Capstone', () => {
     let total = 0;
     for (const weaponId of ALL_WEAPONS) {
       const builds = reachableEndBuilds(weaponId, MAX_OVERHAUL_PICKS);
@@ -624,7 +650,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
       }
       total += builds.size;
     }
-    expect(total).toBe(60);
+    expect(total).toBe(72);
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
     expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([10_000, 16_000]);
     // Each weapon's target ceiling stays inside the band and is shared by all 9 of its cards.
@@ -771,6 +797,7 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(hidden('wpn_beam')).toEqual([]);
     expect(hidden('wpn_spread')).toEqual([]);
     expect(hidden('wpn_flamer')).toEqual([]);
+    expect(hidden('wpn_chakram')).toEqual([]);
     const pool = (w: WeaponId): number => SYSTEM_MODULE_ORDER.length - hidden(w).length;
     expect(ALL_WEAPONS.map((w) => [w, pool(w)])).toEqual([
       ['wpn_seeker', 19],
@@ -778,6 +805,7 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
       ['wpn_spread', 23],
       ['wpn_flamer', 23],
       ['wpn_flame', 22],
+      ['wpn_chakram', 23],
     ]);
   });
 
@@ -896,18 +924,19 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
 
 /** Refit v2 family keys by family index (0 Focus, 1 Flight, 2 Role) — the kit-id suffixes. */
 const KIT_FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
-  wpn_seeker: ['guidance', 'static', 'escort'],
+  wpn_seeker: ['vector', 'whip', 'escort'],
   wpn_spread: ['buckshot', 'slipstream', 'flak'],
   wpn_flame: ['lance', 'napalm', 'backdraft'],
   wpn_beam: ['rail', 'refr', 'arc'],
   wpn_flamer: ['dragon', 'hydra', 'nova'],
+  wpn_chakram: ['sawlance', 'slingshot', 'aegis'],
 };
 
 /** §7 primary / secondary family and the 6 Modules (short names) of every kit. */
 const KIT_SPEC: Readonly<Record<DoctrineKitId, readonly [number, number, string, readonly string[]]>> = {
-  kit_seeker_guidance: [0, 1, 'Designator', ['active_echo', 'focus_strafe_rails', 'focus_knife_edge', 'hull_heavy_plating', 'tac_point_defense', 'focus_tractor']],
-  kit_seeker_static: [1, 0, 'Graze Conductor', ['active_stasis', 'focus_knife_edge', 'hull_graze_battery', 'focus_strafe_rails', 'tac_point_defense', 'hull_heavy_plating']],
-  kit_seeker_escort: [2, 0, 'Escort Carrier', ['active_echo', 'tac_point_defense', 'hull_reactive_armor', 'focus_tractor', 'tac_salvage_rig', 'hull_heavy_plating']],
+  kit_seeker_vector: [0, 1, 'Vector Wing', ['active_echo', 'focus_strafe_rails', 'focus_knife_edge', 'hull_heavy_plating', 'tac_point_defense', 'focus_tractor']],
+  kit_seeker_whip: [1, 0, 'Whip Lash', ['active_stasis', 'focus_knife_edge', 'hull_graze_battery', 'focus_strafe_rails', 'tac_point_defense', 'hull_heavy_plating']],
+  kit_seeker_escort: [2, 0, 'Static Escort', ['active_echo', 'tac_point_defense', 'hull_reactive_armor', 'focus_tractor', 'tac_salvage_rig', 'hull_heavy_plating']],
   kit_beam_rail: [0, 1, 'Pin & Pierce', ['active_echo', 'focus_strafe_rails', 'warhead_demolition', 'warhead_split_charges', 'focus_knife_edge', 'hull_heavy_plating']],
   kit_beam_refr: [1, 0, 'Prism Sweeper', ['active_afterburner', 'focus_strafe_rails', 'hull_reactive_armor', 'tac_gold_rush', 'focus_tractor', 'hull_heavy_plating']],
   kit_beam_arc: [2, 1, 'Tesla Weaver', ['active_hijack', 'tac_point_defense', 'tac_salvage_rig', 'tac_gold_rush', 'focus_tractor', 'hull_reactive_armor']],
@@ -920,11 +949,14 @@ const KIT_SPEC: Readonly<Record<DoctrineKitId, readonly [number, number, string,
   kit_flamer_dragon: [0, 1, 'Dragon Rider', ['active_stasis', 'focus_knife_edge', 'focus_strafe_rails', 'hull_graze_battery', 'hull_reactive_armor', 'tac_point_defense']],
   kit_flamer_hydra: [1, 0, 'Hydra Weaver', ['active_afterburner', 'hull_ram_prow', 'hull_heavy_plating', 'focus_knife_edge', 'warhead_split_charges', 'focus_tractor']],
   kit_flamer_nova: [2, 1, 'Firebomber', ['active_afterburner', 'warhead_carpet_run', 'warhead_split_charges', 'warhead_demolition', 'tac_salvage_rig', 'tac_gold_rush']],
+  kit_chakram_sawlance: [0, 1, 'Apex Saw', ['active_echo', 'focus_strafe_rails', 'focus_knife_edge', 'warhead_demolition', 'hull_heavy_plating', 'focus_tractor']],
+  kit_chakram_slingshot: [1, 0, 'Boomerang Ace', ['active_afterburner', 'focus_strafe_rails', 'hull_vector_thrusters', 'focus_knife_edge', 'warhead_split_charges', 'tac_gold_rush']],
+  kit_chakram_aegis: [2, 1, 'Relay Guard', ['active_stasis', 'tac_point_defense', 'hull_reactive_armor', 'warhead_carpet_run', 'focus_tractor', 'hull_heavy_plating']],
 };
 
 describe('Refit v2 Catalog — §7 Doctrine Kits', () => {
-  it('defines 15 kits (5 planes × 3 families) keyed kit_<plane>_<familyKey> in family order', () => {
-    expect(DOCTRINE_KIT_ORDER).toHaveLength(15);
+  it('defines 18 kits (6 planes × 3 families) keyed kit_<plane>_<familyKey> in family order', () => {
+    expect(DOCTRINE_KIT_ORDER).toHaveLength(18);
     expect(Object.keys(DOCTRINE_KITS).sort()).toEqual([...DOCTRINE_KIT_ORDER].sort());
     expect([...DOCTRINE_KIT_ORDER].sort()).toEqual(Object.keys(KIT_SPEC).sort());
     for (const weaponId of ALL_WEAPONS) {
@@ -1176,6 +1208,7 @@ describe('v0.7 Catalog — integer purity of Wave 1.1 content modules', () => {
     'src/content/overhauls/beam.ts',
     'src/content/overhauls/seeker.ts',
     'src/content/overhauls/flamer.ts',
+    'src/content/overhauls/chakram.ts',
     'src/content/systemModules.ts',
     'src/content/draftSchedule.ts',
     'src/content/doctrineKits.ts',

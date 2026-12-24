@@ -150,6 +150,8 @@ export function initV07ShotFields(shot: V07ShotSlotView, tick: number, upgradeMa
   shot.orbitCenterPilot = -1;
   shot.coreArmorBypass = false;
   shot.bossPartPierce = 0;
+  shot.returnPhase = 0;
+  shot.apexTicks = 0;
 }
 
 /** Ring-capacity `hitUids` push: evicts the oldest uid once `MAX_SHOT_HIT_UIDS` are present (never grows past 8). */
@@ -552,7 +554,8 @@ function focusConvergeRefBps(tables: V07WeaponTables, weaponId: WeaponId): numbe
     case 'wpn_flamer': return tables.weaponUpgrades.wu_flamer_dragon_1?.params.convergeRefBps ?? 0;
     case 'wpn_flame': return tables.weaponUpgrades.wu_flame_lance_1?.params.convergeRefBps ?? 0;
     case 'wpn_beam': return tables.weaponUpgrades.wu_beam_rail_1?.params.convergeRefBps ?? 0;
-    case 'wpn_seeker': return tables.weaponUpgrades.wu_seeker_guidance_1?.params.convergeRefBps ?? 0;
+    case 'wpn_seeker': return tables.weaponUpgrades.wu_seeker_vector_1?.params.convergeRefBps ?? 0;
+    case 'wpn_chakram': return tables.weaponUpgrades.wu_chakram_sawlance_1?.params.convergeRefBps ?? 0;
   }
 }
 
@@ -1435,9 +1438,6 @@ export function emitTierVolley(
   const lockForward = (volley.flags & VOLLEY_FLAG.LOCK_FORWARD) !== 0;
   const ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
   const pierceBonus = params.extraPierce + volley.extraPierce;
-  const coastTicks = seekerCoastTicks(volley);
-  const turnRateAng = isSeeker ? seekerTurnRateAng(volley) : 0;
-  const salvoStagger = isSeeker && volley.turnRateBonusAng > 0;
 
   let spawned = 0;
   for (let emIdx = 0; emIdx < tierDef.emitters.length; emIdx++) {
@@ -1464,8 +1464,10 @@ export function emitTierVolley(
         ang = (ANGLE_UP + fanOffset(spreadAng, emitter.count, i)) & ANGLE_MASK;
       }
       const launchX =
-        isSeeker && emitter.count >= 2 ? p.x + (i < halfCount ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX) : p.x + (emitter.offsetXFx ?? 0);
-      const launchY = p.y - emitter.muzzleOffsetFx + (salvoStagger && (i & 1) === 1 ? -SALVO_STAGGER_Y_FX : 0);
+        isSeeker && shotClass === 1 && emitter.count === 2
+          ? p.x + (i < halfCount ? -1_536 : 1_536)
+          : p.x + (emitter.offsetXFx ?? 0);
+      const launchY = p.y - emitter.muzzleOffsetFx;
 
       const spec = resetSpawnSpec(p);
       spec.x = launchX;
@@ -1481,15 +1483,11 @@ export function emitTierVolley(
       spec.ordnanceBreaker = ordnanceBreaker;
       spec.armorPenBps = volley.armorPenBps;
       spec.ricochetRemaining = ricochetRemaining;
-      spec.turnRateAng = turnRateAng;
+      spec.turnRateAng = 0;
       spec.shotClass = shotClass;
       spec.tendrilIdx = tendrilIdx;
       const shot = stampFireOwner(ctx.spawnShot(p, spec), p);
       if (shot === null) continue;
-      if (isSeeker) {
-        shot.homingTargetUid = -1;
-        shot.retargetTimerTicks = coastTicks;
-      }
       tag(ctx, p, shot, emIdx, emitter, volley);
       spawned += 1;
     }

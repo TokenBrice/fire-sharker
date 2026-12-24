@@ -10,7 +10,7 @@ import { divTrunc } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot } from '@sim/state/pools';
 import {
-  createBossState, resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
+  createBossState, initPilotPodTrail, resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
 import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI, syncBoundBossBeams } from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import {
@@ -148,12 +148,14 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
       p.y = redeployYFx;
       p.prevX = p.x;
       p.prevY = p.y;
+      initPilotPodTrail(p);
     } else if (stageClearedCleanly && p.status === 'Alive') {
       // Canonical bottom launch redeploy `(135, 300)` 1P / `(111/159, 300)` 2P after Victory Dance fly-off.
       p.x = canonicalX(p.pilot);
       p.y = redeployYFx;
       p.prevX = p.x;
       p.prevY = p.y;
+      initPilotPodTrail(p);
     }
   }
 

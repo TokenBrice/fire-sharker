@@ -11,8 +11,8 @@ import { moduleMaskBit, type SystemModuleId } from './systemModules';
 import type { UpgradeFamilyIndex } from './weaponUpgrades';
 
 export type DoctrineKitId =
-  | 'kit_seeker_guidance'
-  | 'kit_seeker_static'
+  | 'kit_seeker_vector'
+  | 'kit_seeker_whip'
   | 'kit_seeker_escort'
   | 'kit_beam_rail'
   | 'kit_beam_refr'
@@ -25,7 +25,10 @@ export type DoctrineKitId =
   | 'kit_flame_backdraft'
   | 'kit_flamer_dragon'
   | 'kit_flamer_hydra'
-  | 'kit_flamer_nova';
+  | 'kit_flamer_nova'
+  | 'kit_chakram_sawlance'
+  | 'kit_chakram_slingshot'
+  | 'kit_chakram_aegis';
 
 export interface DoctrineKitDef {
   readonly id: DoctrineKitId;
@@ -52,8 +55,8 @@ const F2R2 = 7;
 const F2R3 = 8;
 
 export const DOCTRINE_KIT_ORDER: readonly DoctrineKitId[] = [
-  'kit_seeker_guidance',
-  'kit_seeker_static',
+  'kit_seeker_vector',
+  'kit_seeker_whip',
   'kit_seeker_escort',
   'kit_beam_rail',
   'kit_beam_refr',
@@ -67,16 +70,19 @@ export const DOCTRINE_KIT_ORDER: readonly DoctrineKitId[] = [
   'kit_flamer_dragon',
   'kit_flamer_hydra',
   'kit_flamer_nova',
+  'kit_chakram_sawlance',
+  'kit_chakram_slingshot',
+  'kit_chakram_aegis',
 ];
 
 export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
   /* ---- VX-5 Volt Wasp (no bomb bay: zero sys_warhead_*) ---- */
-  kit_seeker_guidance: {
-    id: 'kit_seeker_guidance',
+  kit_seeker_vector: {
+    id: 'kit_seeker_vector',
     weaponId: 'wpn_seeker',
     familyIndex: 0,
-    name: 'Designator',
-    tagline: 'Steer the swarm onto the part you choose.',
+    name: 'Vector Wing',
+    tagline: 'Focus trailing pods into a converging pincer lattice.',
     overhaulBitOrder: [F0R1, F0R2, F1R1, F0R3, F1R2],
     moduleOrder: [
       'sys_active_echo',
@@ -87,12 +93,12 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
       'sys_focus_tractor',
     ],
   },
-  kit_seeker_static: {
-    id: 'kit_seeker_static',
+  kit_seeker_whip: {
+    id: 'kit_seeker_whip',
     weaponId: 'wpn_seeker',
     familyIndex: 1,
-    name: 'Graze Conductor',
-    tagline: 'Graze to mark targets and charge the battery.',
+    name: 'Whip Lash',
+    tagline: 'Swing trailing pods wide and snap them on brakes.',
     overhaulBitOrder: [F1R1, F1R2, F0R1, F1R3, F0R2],
     moduleOrder: [
       'sys_active_stasis',
@@ -107,8 +113,8 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     id: 'kit_seeker_escort',
     weaponId: 'wpn_seeker',
     familyIndex: 2,
-    name: 'Escort Carrier',
-    tagline: 'Interceptor micros screen you and your wingmate.',
+    name: 'Static Escort',
+    tagline: 'Link wing-pods to cut ordnance and shield your wingmate.',
     overhaulBitOrder: [F2R1, F2R2, F0R1, F2R3, F0R2],
     moduleOrder: [
       'sys_active_echo',
@@ -313,6 +319,55 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
       'sys_warhead_demolition',
       'sys_tac_salvage_rig',
       'sys_tac_gold_rush',
+    ],
+  },
+  /* ---- KX-6 Cobalt Glaive ---- */
+  kit_chakram_sawlance: {
+    id: 'kit_chakram_sawlance',
+    weaponId: 'wpn_chakram',
+    familyIndex: 0,
+    name: 'Apex Saw',
+    tagline: 'Hold Focus to saw targets and cleave boss armor.',
+    overhaulBitOrder: [F0R1, F0R2, F1R1, F0R3, F1R2],
+    moduleOrder: [
+      'sys_active_echo',
+      'sys_focus_strafe_rails',
+      'sys_focus_knife_edge',
+      'sys_warhead_demolition',
+      'sys_hull_heavy_plating',
+      'sys_focus_tractor',
+    ],
+  },
+  kit_chakram_slingshot: {
+    id: 'kit_chakram_slingshot',
+    weaponId: 'wpn_chakram',
+    familyIndex: 1,
+    name: 'Boomerang Ace',
+    tagline: 'Curve throws, chain catches and bank off side walls.',
+    overhaulBitOrder: [F1R1, F1R2, F0R1, F1R3, F0R2],
+    moduleOrder: [
+      'sys_active_afterburner',
+      'sys_focus_strafe_rails',
+      'sys_hull_vector_thrusters',
+      'sys_focus_knife_edge',
+      'sys_warhead_split_charges',
+      'sys_tac_gold_rush',
+    ],
+  },
+  kit_chakram_aegis: {
+    id: 'kit_chakram_aegis',
+    weaponId: 'wpn_chakram',
+    familyIndex: 2,
+    name: 'Relay Guard',
+    tagline: 'Parry ordnance, drop wake vortices and relay blades.',
+    overhaulBitOrder: [F2R1, F2R2, F1R1, F2R3, F1R2],
+    moduleOrder: [
+      'sys_active_stasis',
+      'sys_tac_point_defense',
+      'sys_hull_reactive_armor',
+      'sys_warhead_carpet_run',
+      'sys_focus_tractor',
+      'sys_hull_heavy_plating',
     ],
   },
 };
