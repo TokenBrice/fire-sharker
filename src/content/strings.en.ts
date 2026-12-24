@@ -29,8 +29,8 @@ export const STRINGS_EN = {
       desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 194–1,078 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
     },
     wpn_flame: {
-      name: 'Shark Flame Torch',
-      desc: 'Rolling flame waves reach 170–260 px (1–9 nozzles, 1–5 pierce, 200–1,200 close DPS). Base FOCUS keeps the cone wide. Jet Lance melts 25% of stage armor at any range in FOCUS.',
+      name: 'Breach Flak Cannon',
+      desc: 'Heavy close-quarters flak howitzer hard-capped at 115–180 px (3–9 shells, 1–4 pierce, 300–1,755 close DPS, 80% edge falloff). Base FOCUS keeps the cone wide; Shaped Charge tightens the cone and strips 35% stage armor without extending range.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',

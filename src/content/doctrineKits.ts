@@ -223,13 +223,13 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
       'sys_tac_salvage_rig',
     ],
   },
-  /* ---- HG-9 Torch Bulwark (2 native shields: no Heavy Plating) ---- */
+  /* ---- HG-9 Iron Bastion (2 native shields: no Heavy Plating) ---- */
   kit_flame_lance: {
     id: 'kit_flame_lance',
     weaponId: 'wpn_flame',
     familyIndex: 0,
-    name: 'Siege Lance',
-    tagline: 'Hold Focus to drive a piercing jet lance.',
+    name: 'Bunker Buster',
+    tagline: 'Focus into a short-range shaped-charge cannon that cracks armor.',
     overhaulBitOrder: [F0R1, F0R2, F1R1, F0R3, F1R2],
     moduleOrder: [
       'sys_active_echo',
@@ -244,8 +244,8 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     id: 'kit_flame_napalm',
     weaponId: 'wpn_flame',
     familyIndex: 1,
-    name: 'Scorched Earth',
-    tagline: 'Burn the ground and wall it off with slag anchors.',
+    name: 'Iron Curtain',
+    tagline: 'Push forward to fire faster and wall off the front with flak beacons.',
     overhaulBitOrder: [F1R1, F1R2, F0R1, F1R3, F0R2],
     moduleOrder: [
       'sys_active_stasis',
@@ -260,8 +260,8 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     id: 'kit_flame_backdraft',
     weaponId: 'wpn_flame',
     familyIndex: 2,
-    name: 'Missile Eater',
-    tagline: 'Cut enemy rockets and send them home.',
+    name: 'Flak Bastion',
+    tagline: 'Intercept enemy rockets at close range and send them home.',
     overhaulBitOrder: [F2R1, F2R2, F0R1, F2R3, F0R2],
     moduleOrder: [
       'sys_active_hijack',

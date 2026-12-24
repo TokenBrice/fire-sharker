@@ -638,9 +638,9 @@ describe('Overhaul boss calibration at the fringe of reach (D-076: E(0) = 0 must
   // The analytic lane test calls the bare volley a miss while the real volley grazes the part at the edge of its reach:
   // the build must still realize [1.00×, 1.60×] of the bare plane there, floor and peak.
   const FRINGE_CELLS: readonly { readonly label: string; readonly weaponId: WeaponId; readonly mask: number; readonly distPx: number; readonly dxPx: number }[] = [
-    { label: 'Torch LANCE I–III', weaponId: 'wpn_flame', mask: 0b000_000_111, distPx: 260, dxPx: 100 },
-    { label: 'Torch LANCE I–III + BACKDRAFT I–II', weaponId: 'wpn_flame', mask: 0b011_000_111, distPx: 260, dxPx: 100 },
-    { label: 'Torch LANCE I–II + BACKDRAFT I–III', weaponId: 'wpn_flame', mask: 0b111_000_011, distPx: 260, dxPx: 100 },
+    { label: 'Bastion BREACH I–III', weaponId: 'wpn_flame', mask: 0b000_000_111, distPx: 180, dxPx: 72 },
+    { label: 'Bastion BREACH I–III + BASTION I–II', weaponId: 'wpn_flame', mask: 0b011_000_111, distPx: 180, dxPx: 72 },
+    { label: 'Bastion BREACH I–II + BASTION I–III', weaponId: 'wpn_flame', mask: 0b111_000_011, distPx: 180, dxPx: 72 },
   ];
 
   it.each(FRINGE_CELLS)('$label unfocused, part @$distPx px / $dxPx px off-axis: floor and peak inside the band', ({ weaponId, mask, distPx, dxPx }) => {

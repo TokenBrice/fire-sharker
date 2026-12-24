@@ -1358,7 +1358,7 @@ describe('Overhaul projectile travel', () => {
     expect(shot.vx).toBe(0);
   });
 
-  it('stretches only focused Lance Torch falloff beyond native reach', () => {
+  it('never stretches focused Iron Bastion falloff beyond native 96–180 px reach', () => {
     function hit(weaponId: WeaponId, focused: boolean, range: number, distance: number, upgradeMask = 1): number {
       const world = makeWorld({ weaponId });
       const e = spawnDummy(world, 0, -distance * FX_SCALE);
@@ -1374,19 +1374,19 @@ describe('Overhaul projectile travel', () => {
       stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
       return e.maxHpSub - e.hpSub;
     }
-    expect(hit('wpn_flame', true, 364, 120)).toBe(10_000);
-    expect(hit('wpn_flame', true, 364, 120, 0)).toBe(9_488);
-    expect(hit('wpn_flame', true, 364, 280)).toBeGreaterThan(6_500);
-    expect(hit('wpn_flame', false, 364, 260)).toBe(6_500);
+    expect(hit('wpn_flame', true, 180, 96)).toBe(10_000);
+    expect(hit('wpn_flame', true, 180, 120)).toBe(hit('wpn_flame', true, 180, 120, 0));
+    expect(hit('wpn_flame', true, 180, 180)).toBe(8_000);
+    expect(hit('wpn_flame', false, 180, 180)).toBe(8_000);
     expect(hit('wpn_spread', true, 360, 220)).toBe(9_000);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Torch Bulwark hard leading-edge cap (250 px) & swept shot collision */
+/* Iron Bastion hard leading-edge cap (180 px) & swept shot collision  */
 /* ------------------------------------------------------------------ */
 
-describe('Shark Fire leading-edge cap', () => {
+describe('Iron Bastion leading-edge cap', () => {
   function spawnAirDummy(world: WorldState, y: number): EnemySlot {
     const e = spawnDummy(world, 0, 0, 1_000_000);
     e.layer = 'air';
@@ -1406,7 +1406,7 @@ describe('Shark Fire leading-edge cap', () => {
     stepPlayerWeapons(world, [INPUT_BIT.FIRE, 0], REGISTRY, ctx);
     const shot = world.pools.playerShots.find((s) => s.active);
     expect(shot?.hardRangeCapFx).toBe(expectedCapFx);
-    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(260 * FX_SCALE);
+    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(180 * FX_SCALE);
     for (let i = 0; i < 60; i++) {
       stepMotionAndEnemyAI(world, REGISTRY, ctx);
       stepPlayerDamageAndKills(world, REGISTRY, ctx);
@@ -1414,17 +1414,17 @@ describe('Shark Fire leading-edge cap', () => {
     }
   }
 
-  it('the plume hits a target whose centre sits right at the tier leading edge (Lv1 170 px & Lv6 260 px) with close-sear falloff', () => {
-    // Lv 1: hard cap 170 px (43_520 Fx)
-    const lv1CapFx = 170 * FX_SCALE;
+  it('the flak burst hits a target whose centre sits right at the tier leading edge (Lv1 115 px & Lv6 180 px) with edge falloff', () => {
+    // Lv 1: hard cap 115 px (29_440 Fx)
+    const lv1CapFx = 115 * FX_SCALE;
     const w1 = makeWorld({ weaponId: 'wpn_flame' });
     const originY = 80_000;
     const target1 = spawnAirDummy(w1, originY - lv1CapFx);
     fireAndFly(w1, lv1CapFx);
     expect(target1.hpSub).toBeLessThan(1_000_000);
-    expect(1_000_000 - target1.hpSub).toBeLessThan(2_000); // seared below point-blank 2_000 SubHp
+    expect(1_000_000 - target1.hpSub).toBeLessThan(6_000); // edge falloff below point-blank 6_000 SubHp volley
 
-    // Lv 6: hard cap 260 px (SHARK_FIRE_MAX_EDGE_FX = 66_560 Fx)
+    // Lv 6: hard cap 180 px (SHARK_FIRE_MAX_EDGE_FX = 46_080 Fx)
     const w6 = makeWorld({ weaponId: 'wpn_flame', startWeaponLevel: 6 });
     expect(p1(w6).weaponLevel).toBe(6);
     const target6 = spawnAirDummy(w6, originY - SHARK_FIRE_MAX_EDGE_FX);
@@ -1432,8 +1432,8 @@ describe('Shark Fire leading-edge cap', () => {
     expect(target6.hpSub).toBeLessThan(1_000_000);
   });
 
-  it('the plume never reaches a target beyond its tier leading edge (Lv1 > 170 px & Lv6 > 260 px)', () => {
-    const lv1CapFx = 170 * FX_SCALE;
+  it('the flak burst never reaches a target beyond its tier leading edge (Lv1 > 115 px & Lv6 > 180 px)', () => {
+    const lv1CapFx = 115 * FX_SCALE;
     const originY = 80_000;
     const w1 = makeWorld({ weaponId: 'wpn_flame' });
     const target1 = spawnAirDummy(w1, originY - lv1CapFx - 257);

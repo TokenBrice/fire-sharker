@@ -85,6 +85,7 @@ const R_HEAT_PHASE = 3;
 const R_PLANT_HOLD = 4;
 const R_SYNC_TICK = 5;
 const R_PULSE_NEXT_TICK = 6;
+const R_FORWARD_PUSH = 7;
 
 const ANGLE_UP = 768;
 /** Heat Build / White Heat: +25% non-boss damage per heat step (`rampMaxBps / HEAT_STEP_DAMAGE_BPS` steps max). */
@@ -183,6 +184,7 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
   regs[R_PLANT_HOLD] = holding ? regs[R_PLANT_HOLD]! + 1 : 0;
   // A broken hold also drops the previous hold's plant deadline (fire may not have run on the tick it broke).
   if (!holding) regs[R_ANCHOR_NEXT_HOLD] = 0;
+  regs[R_FORWARD_PUSH] = fights && (ctx.world.players[p.pilot].prevInputMask & INPUT_BIT.UP) !== 0 ? 1 : 0;
 }
 
 /** Heat condition stamp (bps) of `steps` heat at LANCE rank `rank`: `steps × 10_000 / maxSteps` (0 below rank II). */
@@ -210,24 +212,10 @@ export function lanceArmorPenBps(tables: V07WeaponTables, shot: V07ShotSlotView,
   return maxInt(shot.armorPenBps, flameParams(tables, FAMILY_LANCE, 1).armorPenBps ?? 0);
 }
 
-/** True when `shot` is a White Heat LANCE jet fired at full heat (its hits ignite). */
+/** True when `shot` is a Bunker Buster BREACH shell fired at full pressure (its hits fracture/ignite). */
 function isFullHeatShot(shot: V07ShotSlotView): boolean {
   if (shot.conditionBps < BPS_ONE || !isLancePrimary(shot)) return false;
   return ownedRank(shot.upgradeMask, FAMILY_LANCE) >= 3;
-}
-
-/** Reach of a lane or cap under the volley's `reachBps` (Jet Lance ×1.4 focused). */
-function scaledReach(baseFx: number, reachBps: number): number {
-  return reachBps === BPS_ONE ? baseFx : scaleBps(baseFx, reachBps);
-}
-
-/**
- * Reach scale (bps) of every primary jet `mask` fires in FOCUS state `focused`: Jet Lance +40% focused, else the
- * plain reach. The fire path and `bossVolleyExpectation` both read it, so `E` models exactly the volley the sim fires.
- */
-function primaryReachBps(tables: V07WeaponTables, mask: number, focused: boolean): number {
-  const lance = ownedRank(mask, FAMILY_LANCE);
-  return lance >= 1 && focused ? flameParams(tables, FAMILY_LANCE, lance).reachBps ?? BPS_ONE : BPS_ONE;
 }
 
 function pilotTierTotal(tables: V07WeaponTables, level: WeaponLevel): number {
@@ -460,14 +448,14 @@ function queueFireball(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, cap: n
 }
 
 /**
- * White Heat: a burning unit died at (`xFx`, `yFx`) and bursts into a fireball that damages every non-boss air unit
- * inside `splashRadiusFx` (never boss parts). Burning units the fireball kills burst in turn, FIFO in enemy pool
- * order, until the per-pilot per-tick cap (`procsPerTick`, shared by every White Heat burst of that tick) runs out.
+ * Bunker Buster: a fractured (burning) unit died at (`xFx`, `yFx`) and detonates into tungsten shrapnel that damages
+ * every non-boss air and ground unit inside `splashRadiusFx` (34 px; never boss parts). Fractured units killed by the
+ * detonation chain in turn, FIFO in enemy pool order, up to the per-pilot per-tick cap (`procsPerTick`).
  */
 function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number): void {
   const prm = flameParams(ctx.tables, FAMILY_LANCE, 3);
   const cap = minInt(FIREBALL_QUEUE_CAP, prm.procsPerTick ?? 6);
-  const radiusFx = prm.splashRadiusFx ?? 8_192;
+  const radiusFx = prm.splashRadiusFx ?? 8_704;
   const damageSub = scaleBps(pilotTierTotal(ctx.tables, p.weaponLevel), FIREBALL_DAMAGE_BPS);
   let tail = queueFireball(ctx, p, cap, 0, xFx, yFx);
   for (let head = 0; head < tail; head++) {
@@ -475,7 +463,7 @@ function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: 
     const fy = FIREBALL_Y[head]!;
     ctx.emitProc(p, FIREBALL_PROC_KIND, fx, fy);
     for (const e of ctx.world.pools.enemies) {
-      if (!isNonBossTarget(e) || e.layer !== 'air' || !fxWithinRadius(fx, fy, e.x, e.y, radiusFx + e.radiusFx)) continue;
+      if (!isNonBossTarget(e) || !fxWithinRadius(fx, fy, e.x, e.y, radiusFx + e.radiusFx)) continue;
       const burning = e.burnTicks > 0;
       ctx.damageEnemy(p, e, damageSub, 'splash');
       if (burning && e.hpSub <= 0) tail = queueFireball(ctx, p, cap, tail, e.x, e.y);
@@ -484,27 +472,25 @@ function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: 
 }
 
 /* ------------------------------------------------------------------ */
-/* Primary tagging (reach, heat stamp)                                 */
+/* Primary tagging (overpressure stamp, recoil drive variant)          */
 /* ------------------------------------------------------------------ */
 
 /** Per-volley plan read by `tagPrimary` (module scratch; set by `fire` right before the emit). `heat` is bps. */
-const FIRE_PLAN = { reachBps: BPS_ONE, heat: 0 };
+const FIRE_PLAN = { heat: 0, recoilDrive: 0 };
 
 function tagPrimary(
   _ctx: V07ShotEmitterContext,
   _p: V07PilotWeaponView,
   shot: V07ShotSlotView,
   _emitterIndex: number,
-  emitter: ProjectileEmitterDef,
-  volley: OverhaulVolleyState,
+  _emitter: ProjectileEmitterDef,
+  _volley: OverhaulVolleyState,
 ): void {
-  // Heat is stamped at fire time as the LANCE condition level: a jet in flight keeps the heat it left with (0 below
-  // rank II), focused or not.
+  // Overpressure is stamped at fire time as the BREACH condition level (0 below rank II); Recoil Drive forward-push
+  // cadence variant is stamped in `orbitAngleAng` (only ORBIT shots read it) for `bossVolleyVariant`.
+  // Hard range caps are NEVER stretched under Focus.
   shot.conditionBps = FIRE_PLAN.heat;
-  if (FIRE_PLAN.reachBps === BPS_ONE) return;
-  shot.rangeFx = scaledReach(shot.rangeFx, FIRE_PLAN.reachBps);
-  if (shot.hardRangeCapFx > 0) shot.hardRangeCapFx = scaledReach(shot.hardRangeCapFx, FIRE_PLAN.reachBps);
-  shot.maxAgeTicks = maxInt(1, divTrunc(shot.rangeFx, maxInt(1, scaleBps(emitter.speedFx, volley.speedBps))));
+  shot.orbitAngleAng = FIRE_PLAN.recoilDrive;
 }
 
 /* ------------------------------------------------------------------ */
@@ -620,7 +606,6 @@ function laneFalloffDamageSub(
   radiusFx: number,
   maxAgeTicks: number,
   capFx: number,
-  lanceRangeFx: number,
   damageSub: number,
   geo: BossHitGeometry,
 ): number {
@@ -639,7 +624,7 @@ function laneFalloffDamageSub(
     if (pinned) y = minY;
     const inBox = geo.tx + r >= minInt(px, x) && geo.tx - r <= maxInt(px, x) && geo.ty + r >= minInt(py, y) && geo.ty - r <= maxInt(py, y);
     if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) {
-      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, absInt(y0 - y), lanceRangeFx);
+      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, absInt(y0 - y), 0);
     }
     if (pinned) break;
   }
@@ -647,27 +632,23 @@ function laneFalloffDamageSub(
 }
 
 /**
- * Expected boss-part SubHp × bps per volley: the nozzle fan straight up under `mask` in that FOCUS state — the focused
- * LANCE cone and lane reach (`primaryReachBps`), each lane flown and fallen off as the sim does it
- * (`laneFalloffDamageSub`). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is the shot's
- * condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this model.
+ * Expected boss-part SubHp × bps per volley: the flak fan straight up under `mask` in that FOCUS state — only the
+ * focused Shaped Charge cone compression (`coneBps`), never extending the tier's `115–180 px` hard range cap. Each
+ * shell is flown and fallen off as the sim does it (`laneFalloffDamageSub`). `mask = 0` is the bare tier.
  */
 function flameFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry): number {
-  const cap = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
+  const capFx = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
   const lanceRank = focused ? ownedRank(mask, FAMILY_LANCE) : 0;
   const cone = lanceRank >= 1 ? flameParams(tables, FAMILY_LANCE, lanceRank).coneBps ?? BPS_ONE : BPS_ONE;
-  const reachBps = mask === 0 ? BPS_ONE : primaryReachBps(tables, mask, focused);
-  const capFx = cap > 0 ? scaledReach(cap, reachBps) : 0;
   let e = 0;
   for (const em of tierDef.emitters) {
     const spreadAng = scaleBps(em.spreadAng, cone);
-    const rangeFx = scaledReach(em.rangeFx, reachBps);
-    const lanceRangeFx = focused && (mask & 1) !== 0 ? rangeFx : 0;
+    const rangeFx = em.rangeFx;
     const maxAge = maxInt(1, divTrunc(rangeFx, maxInt(1, em.speedFx)));
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     for (let i = 0; i < em.count; i++) {
       const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & 1023;
-      e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, lanceRangeFx, em.damageSub, geo) * BPS_ONE;
+      e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, em.damageSub, geo) * BPS_ONE;
     }
   }
   return e;
@@ -687,21 +668,26 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       volley.coneBps = prm.coneBps ?? BPS_ONE;
       volley.extraPierce += prm.pierceBonus ?? 0;
     }
+    const rawInput = (p as { readonly prevInputMask?: number }).prevInputMask;
+    const pushingForward = rawInput !== undefined ? (rawInput & INPUT_BIT.UP) !== 0 : p.overhaulRegs[R_FORWARD_PUSH] !== 0;
+    if (volley.rank1 >= 1 && pushingForward) {
+      volley.cadenceBonusBps += flameParams(tables, FAMILY_NAPALM, 1).cadenceBonusBps ?? 1_500;
+    }
   },
 
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    FLAME_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     const tables = ctx.tables;
     const regs = p.overhaulRegs;
     syncPilotTick(ctx, p);
-    FIRE_PLAN.reachBps = primaryReachBps(tables, p.upgradeMask, p.focused);
+    FLAME_BEHAVIOR.planVolley(tables, p, tierDef, volley);
     FIRE_PLAN.heat = volley.rank0 >= 2 ? heatConditionBps(tables, volley.rank0, regs[R_HEAT_STEPS]!) : 0;
+    FIRE_PLAN.recoilDrive = volley.rank1 >= 1 && volley.cadenceBonusBps > 0 ? 1 : 0;
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     if (volley.rank1 >= 1) {
-      // The flame tip: where the center jet's range ends (from the fire origin, so Phantom Echo patches follow the echo).
-      const tipReach = scaledReach(params.hardRangeCapFx, FIRE_PLAN.reachBps);
+      // End-cap flak wall: where the center shell detonates (from the fire origin, so Phantom Echo craters follow the echo).
+      const tipReach = params.hardRangeCapFx;
       const tipY = p.y - tipReach;
       if (ctx.world.tick >= regs[R_PATCH_NEXT_TICK]!) {
         dropPatch(ctx, p, p.x, tipY);
@@ -889,7 +875,16 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     return divTrunc(acc, total);
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
-    return flameFanExpectation(tables, tierDef, mask, focused, geo);
+  bossVolleyVariant(shot) {
+    return shot.shotBehavior === SHOT_BEHAVIOR.ORBIT ? 0 : shot.orbitAngleAng;
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, _shotClass, variant) {
+    let e = flameFanExpectation(tables, tierDef, mask, focused, geo);
+    if (mask !== 0 && ownedRank(mask, FAMILY_NAPALM) >= 1 && variant !== undefined && (variant & 1) !== 0) {
+      const cadenceBonusBps = flameParams(tables, FAMILY_NAPALM, 1).cadenceBonusBps ?? 1_500;
+      e = divTrunc(e * (BPS_ONE + cadenceBonusBps), BPS_ONE);
+    }
+    return e;
   },
 };

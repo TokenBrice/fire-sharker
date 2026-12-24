@@ -55,12 +55,12 @@ const WINDOW_TICKS = 600; // 10 s @ 60 Hz
 const PB_PX = 36;
 /** Long-range distance (260 px): catches all Beam lanes and Spread center + inner pair. */
 const LONG_PX = 260;
-/** Shark Fire Lv 6 near-edge (216 px): inside the 260 px Lv 6 hard cap (65% close-sear falloff). */
-const FLAME_NEAR_EDGE_PX = 216;
-/** Strictly beyond Shark Fire's 260 px Lv 6 hard cap + 16 px target radius (292 - 16 = 276 > 260 px). */
-const FLAME_BEYOND_CAP_PX = 292;
-/** v0.5 per-tier Shark Fire hard range caps (px): grows 170 -> 190 -> 210 -> 228 -> 244 -> 260 px. */
-const FLAME_TIER_CAPS_PX: readonly [number, number, number, number, number, number] = [170, 190, 210, 228, 244, 260];
+/** Breach Flak Lv 4 near-edge (142 px): inside the 154 px Lv 4 hard cap (80% edge falloff). */
+const FLAME_NEAR_EDGE_PX = 142;
+/** Strictly beyond Breach Flak's 180 px Lv 6 hard cap + 16 px target radius (212 - 16 = 196 > 180 px). */
+const FLAME_BEYOND_CAP_PX = 212;
+/** HG-9 Iron Bastion per-tier hard range caps (px): grows 115 -> 128 -> 141 -> 154 -> 167 -> 180 px (exact 50% screen). */
+const FLAME_TIER_CAPS_PX: readonly [number, number, number, number, number, number] = [115, 128, 141, 154, 167, 180];
 /** 16 px target radius: catches all emitters at PB_PX (36 px), center + inner pair for Spread at LONG_PX (260 px). */
 const TARGET_R_PX = 16;
 const TARGET_HP_SUB = 2_000_000_000;
@@ -202,12 +202,12 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_flame Lv 4 delivers 636.00 close DPS, positive seared DPS near its 228 px cap, and 0 DPS beyond cap (Lv 6 cap = 260 px)', () => {
+  it('wpn_flame Lv 4 delivers 972.00 close DPS, positive falloff DPS near its 154 px cap, and 0 DPS beyond cap (Lv 6 cap = 180 px)', () => {
     expect(CONTENT_REGISTRY.weapons.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
-    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(260 * 256);
+    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(180 * 256);
     const inRange = measureDps({ weaponId: 'wpn_flame', level: 4, distancePx: PB_PX });
-    expect(inRange).toBe(636_000);
-    expect(dps(inRange)).toBe(636);
+    expect(inRange).toBe(972_000);
+    expect(dps(inRange)).toBe(972);
     const nearEdge = measureDps({ weaponId: 'wpn_flame', level: 4, distancePx: FLAME_NEAR_EDGE_PX });
     expect(nearEdge).toBeGreaterThan(100_000);
     expect(nearEdge).toBeLessThan(inRange);
@@ -216,8 +216,8 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     expect(dps(beyond)).toBe(0);
   });
 
-  it('wpn_flame: 200 / 320 / 456 / 636 / 876 / 1,200 close DPS at Lv 1..6 with tier-growing hard caps 170 -> 260 px (0 DPS past every cap)', () => {
-    const expected = [200_000, 320_000, 456_000, 636_000, 876_000, 1_200_000] as const;
+  it('wpn_flame: 300 / 480 / 708 / 972 / 1,332 / 1,755 close DPS at Lv 1..6 with tier-growing hard caps 115 -> 180 px (0 DPS past every cap)', () => {
+    const expected = [300_000, 480_000, 708_000, 972_000, 1_332_000, 1_755_000] as const;
     for (const level of ALL_6_LEVELS) {
       const capPx = FLAME_TIER_CAPS_PX[level - 1]!;
       expect(CONTENT_REGISTRY.weapons.wpn_flame.tiers[level - 1]!.hardRangeCapFx).toBe(capPx * 256);
@@ -261,7 +261,7 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
 const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
   // balance-v5: Lancer ×1.10 (176 / 280 / 400 / 550 / 750 / 980 before).
   wpn_beam: [193.6, 308, 440, 605, 825, 1_078.2],
-  wpn_flame: [200, 320, 456, 636, 876, 1_200],
+  wpn_flame: [300, 480, 708, 972, 1_332, 1_755],
   // v0.9 f1: Shrike Lv 2 centre 680 -> 700 so Lv 2 never lands less than Lv 1 on one target; outer pair 620 -> 630
   // keeps the >= 0.90 outer/centre ratio (322 -> 326).
   // balance-v5: Shrike ×1.15 (200 / 326 / 492 / 670.8 / 942.75 / 1_236.75 before).
@@ -294,10 +294,10 @@ describe('v0.7 W1 Exit Gate — 6 Weapons Lv 1->6, Tier Jumps & Emitted DPS', ()
         const removedSub = baseSample(weaponId, level, distPx, CONVERGENCE_RADIUS_PX[weaponId]);
         const expectedSub = EXPECTED_V06_DPS[weaponId][level - 1]! * 1_000;
         if (weaponId === 'wpn_chakram') {
-          const maxOtherDps = Math.max(
-            ...ALL_6_WEAPON_IDS.filter((id) => id !== 'wpn_chakram').map((id) => EXPECTED_V06_DPS[id][level - 1]!),
+          const maxFullScreenDps = Math.max(
+            ...ALL_6_WEAPON_IDS.filter((id) => id !== 'wpn_chakram' && id !== 'wpn_flame').map((id) => EXPECTED_V06_DPS[id][level - 1]!),
           );
-          expect(dps(removedSub), `wpn_chakram Lv${level} sustained-catch outperforms roster`).toBeGreaterThan(maxOtherDps);
+          expect(dps(removedSub), `wpn_chakram Lv${level} sustained-catch outperforms full-screen roster`).toBeGreaterThan(maxFullScreenDps);
           expect(dps(removedSub), `wpn_chakram Lv${level} sustained-catch <= 1.60x cold`).toBeLessThanOrEqual(
             EXPECTED_V06_DPS.wpn_chakram[level - 1]! * 1.6,
           );

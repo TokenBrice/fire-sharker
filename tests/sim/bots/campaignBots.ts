@@ -896,7 +896,11 @@ function baselineAim(world: WorldState, p: PlayerState, pilot: 0 | 1, carrier: E
     const weavePhase = hash32(world.runSeed >>> 0, pilot, 0x626f_7433) & 1023;
     aimX += fxMul(fxSin((world.tick * 24 + weavePhase) & 1023), BASELINE_WEAVE_AMPLITUDE_FX);
   }
-  const flameCapY = p.weaponId === 'wpn_flame' ? target.y + 42_000 : PLAYER_MAX_Y_FX;
+  let flameCapY = PLAYER_MAX_Y_FX;
+  if (p.weaponId === 'wpn_flame') {
+    const tierCap = getWeaponTier(registry.weapons.wpn_flame, p.weaponLevel).hardRangeCapFx ?? 29_440;
+    flameCapY = target.y + minInt(tierCap - 6_144, 34_000);
+  }
   const holdY =
     target.bossPartId !== null
       ? minInt(flameCapY, maxInt(world.boss.y + BASELINE_BOSS_STANDOFF_FX, target.y + BASELINE_BOSS_STANDOFF_FX))

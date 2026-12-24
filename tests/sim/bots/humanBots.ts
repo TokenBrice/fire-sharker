@@ -1182,11 +1182,11 @@ export class HumanBotController {
         const driftX = fxMul(fxSin(driftAng), this.params.aimErrorFx);
         desiredX = clampInt(lagX + driftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
 
-        // Preferred Y: Torch Bulwark (`wpn_flame`) must push closer to keep targets inside its hard range cap
+        // Preferred Y: HG-9 Iron Bastion (`wpn_flame`) must push closer to keep targets inside its 115–180 px hard range cap
         if (p.weaponId === 'wpn_flame') {
           const tier = getWeaponTier(registry.weapons.wpn_flame, p.weaponLevel);
-          const cap = tier.hardRangeCapFx ?? 43_520;
-          const idealDist = scaleBps(cap, this.params.flameRangeFracBps);
+          const cap = tier.hardRangeCapFx ?? 29_440;
+          const idealDist = minInt(cap - 4_096, scaleBps(cap, this.params.flameRangeFracBps));
           const flameY = lagY + idealDist;
           desiredY = clampInt(minInt(this.params.holdYFx, maxInt(lagY + 12_288, flameY)), PLAYER_MIN_Y_FX + 18_432, PLAYER_MAX_Y_FX);
         } else if (inBoss) {
