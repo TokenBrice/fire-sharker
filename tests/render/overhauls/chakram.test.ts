@@ -18,6 +18,7 @@ import { allocPlayerShot } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { CHAKRAM_REG } from '@sim/systems/weapons/chakram';
 import { CHAKRAM_RENDER_REG, drawChakramOverhauls } from '@render/overhauls/chakram';
+import { SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import type { OverhaulRenderFrame } from '@render/overhauls/types';
 import { RUNTIME_COLORS, samplePlayerShots } from '@render/vfx';
 
@@ -268,6 +269,51 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
       localPilotMask: 0b11,
     });
     expect(circles).toEqual([[135, 40]]);
+  });
+
+  it('keeps Kinetic Catch dynamic light brief & bounded even with Catch Chain 210t hold', () => {
+    const world = makeWorld(SL12);
+    const p = world.players[0];
+    world.tick = 100;
+    // Simulate a Catch Chain catch at tick 100 (`CATCH_SURGE_TICKS = 210`, `LAST_CATCH_ANY_TICK = 101`).
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 210;
+    p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 5;
+    p.overhaulRegs[CHAKRAM_REG.LAST_CATCH_ANY_TICK] = 101;
+    const buf = new SharedLightBuffer();
+    const count = packDynamicLights(buf, {
+      world,
+      explosions: [],
+      scrollPx: 0,
+      vfxTick: 100,
+      bossShutterOpenT: 0,
+      alpha: 0,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: 16,
+      reducedFlash: false,
+    });
+    expect(count).toBe(1);
+    // Radius stays <= 64 render px and intensity <= 0.25 (never 11x Catch Chain blowout).
+    expect(buf.posRad[2]).toBeLessThanOrEqual(64);
+    expect(buf.colorInt[3]).toBeGreaterThan(0);
+    expect(buf.colorInt[3]).toBeLessThanOrEqual(0.25);
+
+    // 15 ticks later, Catch Chain hold is still 195t, yet the brief 12t catch flash has faded out completely!
+    world.tick = 115;
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 195;
+    const countAfter = packDynamicLights(buf, {
+      world,
+      explosions: [],
+      scrollPx: 0,
+      vfxTick: 115,
+      bossShutterOpenT: 0,
+      alpha: 0,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: 16,
+      reducedFlash: false,
+    });
+    expect(countAfter).toBe(0);
   });
 });
 
