@@ -153,9 +153,9 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s7.json',
     subPalettes: ['sea', 'city', 'accents'],
     landmarkPack: 'assets/sprites/classic_s7-landmarks',
-    hashes: [ // G4-A: re-pinned classic_s7 (clean urban asphalt, unclipped 1x rooftop modules, deduplicated shadows, limestone plazas)
-      '2b30870d78bf5cbed09e6ceb0f11a7b7219e737baf9bdc4df61a28fa11ae3039',
-      '4a98616181cfbe29423f17b5231021379d1c96aae1fd640915983a8af95dea34',
+    hashes: [ // G4-A: re-pinned classic_s7 (clean urban asphalt, 0-clip 1x rooftop modules, deduplicated shadows, limestone plazas)
+      '67782430dcd63175857c0cc91c47b23b4aa099d9ffb03e7ba5e473f97e841f45',
+      '35d53f1b248654b689d4e839cb51713df5af2339213e9a0fca82da9c532508a9',
       'd06a7eb351cd76f6f38cbe141b0dbff23671ebedd8a4a1ad6e1669b0f3948ae0',
       '96c80ed14f6303170d3ddb5bb5d3058ef251a1af7acbd31e16b66a4518bd8729',
       'f5f809079c9ace9141a0b477de8ccea961f2450ec6f8acbd7747df114b3bc96d',

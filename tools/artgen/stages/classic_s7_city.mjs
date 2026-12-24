@@ -789,20 +789,22 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     };
   };
 
-  // Tile-aligned 1x Toaplan rooftop mechanical modules (each starts at +4 inside its 16x16 tile so even north/west
-  // perimeter tiles fit cleanly inside the writable recessed deck [tile+4..tile+14] without clipping highlights/frames!)
-  // Module A: Twin HVAC chiller units with horizontal dark vent louvers + 2px hard SE shadow
-  const paintHvacTile = (gx, gy, ramp, shadowed, put) => {
+  // Tile-aligned 1x Toaplan rooftop mechanical modules (fit 100% inside writable recessed deck with 0 clipped writes:
+  // west/interior tiles start at +4 [4..13], east-most tiles start at +2 [2..11], all <= 10px wide including shadow!)
+  const tileOx = (gx, b) => gx * 16 + (gx === b.gx + b.gw - 1 ? 2 : 4);
+
+  // Module A: Twin HVAC chiller units with horizontal dark vent louvers + 1px hard SE shadow (10x7 footprint)
+  const paintHvacTile = (gx, gy, b, ramp, shadowed, put) => {
     const [hi, lit, body, shade, wall, wallDk] = ramp;
-    const ox = gx * 16 + 4, oy = gy * 16 + 4;
+    const ox = tileOx(gx, b), oy = gy * 16 + 4;
     const sh = shadowed ? T.K : shade;
     const boxHi = shadowed ? T.ST3 : hi;
     const boxBody = shadowed ? T.ST2 : body;
     const boxDk = shadowed ? T.ST0 : wall;
     const louver = shadowed ? T.K : wallDk;
-    // Two 4x6 chillers at ox+0..3 and ox+5..8, oy+0..5 with 2px SE shadow (fits inside +4..+14)
+    // Two 4x6 chillers at ox+0..3 and ox+5..8, oy+0..5 with 1px SE shadow (total x: ox..ox+9, y: oy..oy+6)
     for (const bx of [ox, ox + 5]) {
-      for (let dy = 1; dy <= 7; dy++) for (let dx = 1; dx <= 5; dx++) {
+      for (let dy = 1; dy <= 6; dy++) for (let dx = 1; dx <= 4; dx++) {
         if (dx >= 4 || dy >= 6) put(bx + dx, oy + dy, sh);
       }
       for (let dy = 0; dy < 6; dy++) for (let dx = 0; dx < 4; dx++) {
@@ -813,12 +815,12 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   };
 
-  // Module B: Stairwell bulkhead / elevator machine penthouse + 2px hard SE shadow
-  const paintBulkheadTile = (gx, gy, ramp, shadowed, put) => {
+  // Module B: Stairwell bulkhead / elevator machine penthouse + 2px hard SE shadow (9x9 footprint)
+  const paintBulkheadTile = (gx, gy, b, ramp, shadowed, put) => {
     const [hi, lit, body, shade, wall, wallDk] = ramp;
-    const ox = gx * 16 + 4, oy = gy * 16 + 4;
+    const ox = tileOx(gx, b), oy = gy * 16 + 4;
     const sh = shadowed ? T.K : shade;
-    // 2px hard SE cast shadow
+    // 2px hard SE cast shadow (total x: ox..ox+8, y: oy..oy+8)
     for (let dy = 2; dy <= 8; dy++) for (let dx = 2; dx <= 8; dx++) {
       if (dx >= 7 || dy >= 7) put(ox + dx, oy + dy, sh);
     }
@@ -833,10 +835,10 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   };
 
-  // Module C: Recessed architectural skylight strip (SK0 glass framed by lit/shade with crisp mullions)
-  const paintSkylightTile = (gx, gy, ramp, shadowed, put) => {
+  // Module C: Recessed architectural skylight strip (SK0 glass framed by lit/shade with crisp mullions; 10x7 footprint)
+  const paintSkylightTile = (gx, gy, b, ramp, shadowed, put) => {
     const [, lit, , shade, ,] = ramp;
-    const ox = gx * 16 + 4, oy = gy * 16 + 4;
+    const ox = tileOx(gx, b), oy = gy * 16 + 4;
     const frameNW = shadowed ? shade : shade;
     const frameSE = lit;
     for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 10; dx++) {
@@ -850,13 +852,13 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   };
 
-  // Module D: Dual octagonal exhaust vent cowlings + 2px SE shadow
-  const paintDualVentsTile = (gx, gy, ramp, shadowed, put) => {
+  // Module D: Dual octagonal exhaust vent cowlings + 1px SE shadow (10x5 footprint)
+  const paintDualVentsTile = (gx, gy, b, ramp, shadowed, put) => {
     const [, lit, body, shade, wall, wallDk] = ramp;
-    const ox = gx * 16 + 4, oy = gy * 16 + 4;
+    const ox = tileOx(gx, b), oy = gy * 16 + 4;
     const sh = shadowed ? T.K : shade;
     for (const bx of [ox, ox + 5]) {
-      for (let dy = 1; dy <= 5; dy++) for (let dx = 1; dx <= 5; dx++) {
+      for (let dy = 1; dy <= 4; dy++) for (let dx = 1; dx <= 4; dx++) {
         if (dx >= 4 || dy >= 4) put(bx + dx, oy + dy, sh);
       }
       for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
@@ -918,7 +920,7 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
           putLand(x, y, litSE ? lit : shNW ? T.ST0 : T.SK0);
         }
       }
-      paintHvacTile(b.gx, b.gy, ramp, false, putDeck);
+      paintHvacTile(b.gx, b.gy, b, ramp, false, putDeck);
     } else if (b.gw >= 2 && b.gh >= 2 && b.sunlit && b.style === 1) {
       // Exact 16px-aligned crisp helipad + service bulkhead in NE corner if >= 3 wide
       const hcx = b.gx * 16 + 16, hcy = b.gy * 16 + 14;
@@ -930,17 +932,17 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         for (let dy = -2; dy <= 2; dy++) { putLand(hcx - 2, hcy + dy, T.PL2); putLand(hcx + 2, hcy + dy, T.PL2); }
         for (let dx = -1; dx <= 1; dx++) putLand(hcx + dx, hcy, T.PL2);
       }
-      if (b.gw >= 3) paintBulkheadTile(b.gx + b.gw - 1, b.gy, ramp, false, putDeck);
+      if (b.gw >= 3) paintBulkheadTile(b.gx + b.gw - 1, b.gy, b, ramp, false, putDeck);
     } else if (b.gw >= 2 && b.gh >= 2) {
       // Medium & large sunlit (style 2) AND all shadowed superblocks: material-keyed tile-dedupe-friendly archetypes!
       if (b.mat === 1 || b.mat === 5) {
-        paintBulkheadTile(b.gx, b.gy, ramp, shadowed, putDeck);
-        paintHvacTile(b.gx + b.gw - 1, b.gy, ramp, shadowed, putDeck);
-        if (b.gh >= 3) paintSkylightTile(b.gx + 1, b.gy + 1, ramp, shadowed, putDeck);
+        paintBulkheadTile(b.gx, b.gy, b, ramp, shadowed, putDeck);
+        paintHvacTile(b.gx + b.gw - 1, b.gy, b, ramp, shadowed, putDeck);
+        if (b.gh >= 3) paintSkylightTile(b.gx + 1, b.gy + 1, b, ramp, shadowed, putDeck);
       } else {
-        paintSkylightTile(b.gx, b.gy, ramp, shadowed, putDeck);
-        paintDualVentsTile(b.gx + b.gw - 1, b.gy, ramp, shadowed, putDeck);
-        if (b.gw >= 3) paintHvacTile(b.gx + 1, b.gy, ramp, shadowed, putDeck);
+        paintSkylightTile(b.gx, b.gy, b, ramp, shadowed, putDeck);
+        paintDualVentsTile(b.gx + b.gw - 1, b.gy, b, ramp, shadowed, putDeck);
+        if (b.gw >= 3) paintHvacTile(b.gx + 1, b.gy, b, ramp, shadowed, putDeck);
       }
     } else if (b.gw >= 2 && b.gh === 1) {
       // Compact horizontal strip block (2x1 or 3x1): material-keyed skylight or compact HVAC vents (1 tile/material!)
@@ -966,11 +968,33 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         }
       }
     } else if (b.gw === 1 && b.gh >= 2) {
-      // Compact vertical block (1x2): material-keyed rooftop bulkhead or skylight (1 tile/material!)
+      // Compact vertical block (1x2+): full writable deck X is [tile+4..tile+11] (8 px wide), 0 clipped writes!
+      const ox = b.gx * 16 + 4, oy = b.gy * 16 + 4;
       if (b.mat === 0 || b.mat === 3 || b.mat === 6) {
-        paintSkylightTile(b.gx, b.gy, ramp, shadowed, putDeck);
+        // 8x7 framed recessed skylight with center mullion (x: ox..ox+7, y: oy..oy+6)
+        for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 8; dx++) {
+          let col;
+          if (dy === 0 || dx === 0) col = shade;
+          else if (dy === 6 || dx === 7) col = lit;
+          else if (dy === 1 || dx === 1) col = T.ST0;
+          else if (dx === 4) col = shade;
+          else col = T.SK0;
+          putDeck(ox + dx, oy + dy, col);
+        }
       } else {
-        paintBulkheadTile(b.gx, b.gy, ramp, shadowed, putDeck);
+        // 6x5 penthouse cap + 2px south wall + 2px SE shadow (total 8x9: x: ox..ox+7, y: oy..oy+8)
+        const sh = shadowed ? T.K : shade;
+        for (let dy = 2; dy <= 8; dy++) for (let dx = 2; dx <= 7; dx++) {
+          if (dx >= 6 || dy >= 7) putDeck(ox + dx, oy + dy, sh);
+        }
+        for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 6; dx++) {
+          const col = (dx === 0 && dy === 0) ? hi : (dx === 0 || dy === 0) ? lit : (dx === 5 || dy === 4) ? shade : body;
+          putDeck(ox + dx, oy + dy, col);
+        }
+        for (let dy = 5; dy < 7; dy++) for (let dx = 0; dx < 6; dx++) {
+          const door = dx === 2 || dx === 3;
+          putDeck(ox + dx, oy + dy, (dy === 6 || dx === 5) ? T.K : door ? wallDk : wall);
+        }
       }
     } else if (b.gw === 1 && b.gh === 1) {
       // Compact 1x1 block: material-keyed centered rooftop HVAC or skylight inside recessed parapet deck (1 tile/material!)
