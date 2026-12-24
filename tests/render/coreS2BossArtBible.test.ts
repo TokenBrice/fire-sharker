@@ -37,8 +37,8 @@ const P = 'v8b_cs2_';
 
 /** Pinned SHA-256 hashes of the committed core-s2-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'df7815d285e0f5e0430f9f49e58e95e56800237c0fd7e3285161ea216c671b19',
-  image: 'bbe965b59647d9238e6e82e748acf4c4f57c3508a47ca6696d977677f0e231d2',
+  manifest: '1b8f7ad549ab91eac77bcf45b88ec9a0b8899916f1dabda23212eceb69e9b436',
+  image: 'ff061ca33615c0bcbea8e77b50c9f8528a63d04acb3fbb58b5a023bd569f2abd',
 } as const;
 
 interface Entry {
