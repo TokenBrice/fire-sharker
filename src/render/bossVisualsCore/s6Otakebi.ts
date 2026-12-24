@@ -493,7 +493,9 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
             scaleY: 1 + 0.14 * foldT,
           }
         : undefined;
-      pushSprite(out, `v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, wingX + sdx, wingY + sdy, 'shadow', 0.95, false, 0xffffff, foldExtra);
+      // Docked wings share the unified `v8b_s6_hull` shadow pass above: drawing separate docked wing shadows
+      // compounds translucent alpha where the wing roots overlap the hull nacelles (~289–753 px per wing).
+      // Detached P2 wing-drones emit their own independent shadows in `emitDetachedWingDrone`.
       // ── Under the hull: contrails off the wingtip pods, booster flames, the outer wings
       const px = side * (podX - inward);
       const py = podY - (overdrive ? Math.round(6 * foldT) : 0);

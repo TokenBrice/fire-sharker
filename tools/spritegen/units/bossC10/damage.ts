@@ -105,7 +105,7 @@ export function stageFrame(st: Stage, spec: RenderSpec = HULL_SPEC): Frame {
       const x = Math.round((hash(i, 1, 77) - 0.5) * 194), y = Math.round((hash(i, 2, 77) - 0.5) * 210) - 10;
       scorch(f, x, y, 9 + hash(i, 3, 77) * 10, 1, 200 + i);
     }
-    for (const [x, y, r] of [[-58, 62, 9], [58, 62, 9], [-58, -54, 9], [58, -54, 9], [0, -30, 11], [0, 36, 10], [-78, -20, 7], [80, -18, 7]] as const) {
+    for (const [x, y, r] of [[-58, 62, 9], [58, 62, 9], [-58, -54, 9], [58, -54, 9], [0, -30, 10], [30, -36, 7], [0, 36, 10], [-78, -20, 7], [80, -18, 7]] as const) {
       hole(f, x, y, r, true, 90 + x + y);
     }
     fissure(f, [[-30, -10], [-20, 4], [-26, 20], [-16, 34]], true);
