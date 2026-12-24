@@ -64,11 +64,11 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s1.json',
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
-    hashes: [ // w11-f2 + G4-C: re-pinned classic_s1-landmarks (control tower + corrugated vault_sheds)
+    hashes: [ // w11-f2 + G4-C: re-pinned classic_s1-landmarks (CVD-safe control tower + corrugated vault_sheds)
       '72b2db378fcb41da2a31329cf905346ee97da0b604aba6efda51ea98163f6477',
       'a879ee6916b668ea9e473cd6c7c93c2a8f88ca28ee7b593fd09b53777bc7fc6d',
       '8dc645cccf242220615d8a81b8488d001879f76cc75a5bb2dd9af31784e00e52',
-      'b9ba980e89d740e9d22a6335a8c48a6cda38426b3cd3e274552842a385c3b12b',
+      'a64034e51cbc49d87c975419e57a4befa8dfeb38fc170c9dc79c4841aa0125bb',
       '1a7acdee4e2aa35d3fa33e986d559569195e4e932cad13a1528664f0a80ca3d4',
     ], // end G4-C
     landmarks: { min: 8, max: 14, types: 6 },
@@ -153,10 +153,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s7.json',
     subPalettes: ['sea', 'city', 'accents'],
     landmarkPack: 'assets/sprites/classic_s7-landmarks',
-    hashes: [ // G4-A: re-pinned classic_s7 (clean urban asphalt, 1x rooftop modules, articulated limestone plazas)
-      '3cede14d4c2d6b28c7b47c6a625c204ab5c9e4ca22a6e2dd4a5a3f11d38647e9',
-      '55680a8979fc2c1efa53de7755e4d75da5f8108947231402fef48e5cafa953f4',
-      '582a86c5600451bcd99d9929fff15f2660a1a10a4874bed516424bcacd465e06',
+    hashes: [ // G4-A: re-pinned classic_s7 (clean urban asphalt, unclipped 1x rooftop modules, deduplicated shadows, limestone plazas)
+      '2b30870d78bf5cbed09e6ceb0f11a7b7219e737baf9bdc4df61a28fa11ae3039',
+      '4a98616181cfbe29423f17b5231021379d1c96aae1fd640915983a8af95dea34',
+      'd06a7eb351cd76f6f38cbe141b0dbff23671ebedd8a4a1ad6e1669b0f3948ae0',
       '96c80ed14f6303170d3ddb5bb5d3058ef251a1af7acbd31e16b66a4518bd8729',
       'f5f809079c9ace9141a0b477de8ccea961f2450ec6f8acbd7747df114b3bc96d',
     ],
@@ -205,12 +205,12 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s5.json',
     subPalettes: ['sea', 'olive', 'earth', 'base'],
     landmarkPack: 'assets/sprites/classic_s5-landmarks',
-    hashes: [ // G4-B: re-pinned classic_s5 (crisp 1x shadows, warm Mediterranean palette, weathered helipad)
-      'ada020010709dc80fa236082a32b9007930d05858253cc0dc278a81fca5e9daf',
-      '1ce49e6011a32f1ad0b2c41882d8d4189b72502f2e3eeb32e0fb0491c0ea9d3e',
-      'b04ec6ee4744b4a4bb1dec3d5c5af58d5e1dcc55a034ecb33e17b282ed0f2dda',
-      '1acd2282674cabaaef097611058248617e1dc25d20816530c75a6d327c4529de',
-      '1572c4eb4258a3e5ff28111f5f05b9c79872e1af35f313a009be866cb43fbb11',
+    hashes: [ // G4-B: re-pinned classic_s5 (crisp 1x warm shadows, warm Mediterranean palette, CVD-safe weathered helipad)
+      '27621315bbc0e77ebd2f3b7fa815c7bf3594f356d083448490bd880b89b789a7',
+      '03f795ad7f172c43a86fbe58ebe43ef2b312eb0f7ff9afb95c13a60ff1e3c46f',
+      '8d8b0a66441511c569e209fe5243da36eee7a4836fc6b069ed6c0feebf06dfa1',
+      'a543a62c3ecaafb9a07d0b6b326fd7e7e056596fb44220dd41c73bb2da884300',
+      '58678e899e9e0869baf3e9e913c6b34521cad8f8f10a48b6295d2dc1ca9fb35d',
     ], // end G4-B
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 2400, // crosses Moat Crossing #1, bridge, concrete quays, olive groves and dry grass

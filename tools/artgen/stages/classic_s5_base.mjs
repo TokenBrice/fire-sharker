@@ -42,7 +42,7 @@ export function paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWat
 
   // Unified crisp 1x shadow darkening map for every terrain code (applied strictly once via `shadowed` mask)
   const SHADE = new Map([
-    [G3, N0], [G2, N0], [G1, O1], [G0, O0],
+    [G3, G0], [G2, G0], [G1, L0], [G0, E0],
     [O4, O2], [O3, O1], [O2, O0], [O1, O0], [O0, K],
     [E3, E0], [E2, E0], [E1, E0], [E0, K],
     [L3, L0], [L2, L0], [L1, RF2], [L0, RF1],

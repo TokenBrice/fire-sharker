@@ -706,7 +706,8 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
-  // ── 3b. Cast ALL building drop shadows FIRST onto ground ──────────────────────────────────────────────────────
+  // ── 3b. Cast ALL building drop shadows FIRST onto ground (deduplicated so east/south corners never double-darken!) ──
+  const bShadowed = new Uint8Array(N);
   for (const b of buildings) {
     const len = b.shadowLen;
     const x0 = b.x0, y0 = b.y0, x1 = b.x0 + b.w - 1, y1 = b.y0 + b.h - 1;
@@ -716,7 +717,8 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         const sy0 = Math.max(0, y0 + k), sy1 = Math.min(H - 1, y1 + k);
         for (let sy = sy0; sy <= sy1; sy++) {
           const p = sy * W + sx;
-          if (bHeight[p] >= b.tier + 1) continue;
+          if (bShadowed[p] || bHeight[p] >= b.tier + 1) continue;
+          bShadowed[p] = 1;
           if (water[p]) c[p] = CODE.DEEP_SH;
           else if (bHeight[p] === 0) c[p] = shadowRemap.get(c[p]) ?? T.K;
         }
@@ -726,7 +728,8 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         const sx0 = Math.max(0, x0 + k), sx1 = Math.min(W - 1, x1 + k);
         for (let sx2 = sx0; sx2 <= sx1; sx2++) {
           const p = sy * W + sx2;
-          if (bHeight[p] >= b.tier + 1) continue;
+          if (bShadowed[p] || bHeight[p] >= b.tier + 1) continue;
+          bShadowed[p] = 1;
           if (water[p]) c[p] = CODE.DEEP_SH;
           else if (bHeight[p] === 0) c[p] = shadowRemap.get(c[p]) ?? T.K;
         }
@@ -786,61 +789,62 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     };
   };
 
-  // Tile-aligned 1x Toaplan rooftop mechanical modules (each fits cleanly within a 16x16 tile for tight dedupe!)
+  // Tile-aligned 1x Toaplan rooftop mechanical modules (each starts at +4 inside its 16x16 tile so even north/west
+  // perimeter tiles fit cleanly inside the writable recessed deck [tile+4..tile+14] without clipping highlights/frames!)
   // Module A: Twin HVAC chiller units with horizontal dark vent louvers + 2px hard SE shadow
   const paintHvacTile = (gx, gy, ramp, shadowed, put) => {
     const [hi, lit, body, shade, wall, wallDk] = ramp;
-    const ox = gx * 16 + 3, oy = gy * 16 + 3;
+    const ox = gx * 16 + 4, oy = gy * 16 + 4;
     const sh = shadowed ? T.K : shade;
     const boxHi = shadowed ? T.ST3 : hi;
     const boxBody = shadowed ? T.ST2 : body;
     const boxDk = shadowed ? T.ST0 : wall;
     const louver = shadowed ? T.K : wallDk;
-    // Two 4x7 chillers at ox+0..3 and ox+6..9, oy+0..6 with 2px SE shadow
-    for (const bx of [ox, ox + 6]) {
-      for (let dy = 1; dy <= 8; dy++) for (let dx = 1; dx <= 5; dx++) {
-        if (dx >= 4 || dy >= 7) put(bx + dx, oy + dy, sh);
+    // Two 4x6 chillers at ox+0..3 and ox+5..8, oy+0..5 with 2px SE shadow (fits inside +4..+14)
+    for (const bx of [ox, ox + 5]) {
+      for (let dy = 1; dy <= 7; dy++) for (let dx = 1; dx <= 5; dx++) {
+        if (dx >= 4 || dy >= 6) put(bx + dx, oy + dy, sh);
       }
-      for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 4; dx++) {
+      for (let dy = 0; dy < 6; dy++) for (let dx = 0; dx < 4; dx++) {
         const isLouver = (dx === 1 || dx === 2) && (dy === 2 || dy === 4);
-        const col = (dx === 0 || dy === 0) ? boxHi : (dx === 3 || dy === 6) ? boxDk : isLouver ? louver : boxBody;
+        const col = (dx === 0 || dy === 0) ? boxHi : (dx === 3 || dy === 5) ? boxDk : isLouver ? louver : boxBody;
         put(bx + dx, oy + dy, col);
       }
     }
   };
 
-  // Module B: Stairwell bulkhead / elevator machine penthouse + 3px hard SE shadow
+  // Module B: Stairwell bulkhead / elevator machine penthouse + 2px hard SE shadow
   const paintBulkheadTile = (gx, gy, ramp, shadowed, put) => {
     const [hi, lit, body, shade, wall, wallDk] = ramp;
-    const ox = gx * 16 + 3, oy = gy * 16 + 3;
+    const ox = gx * 16 + 4, oy = gy * 16 + 4;
     const sh = shadowed ? T.K : shade;
-    // 3px hard SE cast shadow
-    for (let dy = 2; dy <= 10; dy++) for (let dx = 2; dx <= 10; dx++) {
-      if (dx >= 8 || dy >= 8) put(ox + dx, oy + dy, sh);
+    // 2px hard SE cast shadow
+    for (let dy = 2; dy <= 8; dy++) for (let dx = 2; dx <= 8; dx++) {
+      if (dx >= 7 || dy >= 7) put(ox + dx, oy + dy, sh);
     }
-    // 8x6 penthouse cap + 2px south wall with recessed dark access door
-    for (let dy = 0; dy < 6; dy++) for (let dx = 0; dx < 8; dx++) {
-      const col = (dx === 0 && dy === 0) ? hi : (dx === 0 || dy === 0) ? lit : (dx === 7 || dy === 5) ? shade : body;
+    // 7x5 penthouse cap + 2px south wall with recessed dark access door
+    for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 7; dx++) {
+      const col = (dx === 0 && dy === 0) ? hi : (dx === 0 || dy === 0) ? lit : (dx === 6 || dy === 4) ? shade : body;
       put(ox + dx, oy + dy, col);
     }
-    for (let dy = 6; dy < 8; dy++) for (let dx = 0; dx < 8; dx++) {
-      const door = dx === 3 || dx === 4;
-      put(ox + dx, oy + dy, (dy === 7 || dx === 7) ? T.K : door ? wallDk : wall);
+    for (let dy = 5; dy < 7; dy++) for (let dx = 0; dx < 7; dx++) {
+      const door = dx === 3;
+      put(ox + dx, oy + dy, (dy === 6 || dx === 6) ? T.K : door ? wallDk : wall);
     }
   };
 
   // Module C: Recessed architectural skylight strip (SK0 glass framed by lit/shade with crisp mullions)
   const paintSkylightTile = (gx, gy, ramp, shadowed, put) => {
     const [, lit, , shade, ,] = ramp;
-    const ox = gx * 16 + 2, oy = gy * 16 + 4;
+    const ox = gx * 16 + 4, oy = gy * 16 + 4;
     const frameNW = shadowed ? shade : shade;
     const frameSE = lit;
-    for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 12; dx++) {
+    for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 10; dx++) {
       let col;
       if (dy === 0 || dx === 0) col = frameNW;
-      else if (dy === 7 || dx === 11) col = frameSE;
+      else if (dy === 6 || dx === 9) col = frameSE;
       else if (dy === 1 || dx === 1) col = T.ST0; // NW glass recess shadow
-      else if (dx === 4 || dx === 8) col = shade; // vertical skylight mullions
+      else if (dx === 4 || dx === 7) col = shade; // vertical skylight mullions
       else col = T.SK0;
       put(ox + dx, oy + dy, col);
     }
@@ -849,9 +853,9 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
   // Module D: Dual octagonal exhaust vent cowlings + 2px SE shadow
   const paintDualVentsTile = (gx, gy, ramp, shadowed, put) => {
     const [, lit, body, shade, wall, wallDk] = ramp;
-    const ox = gx * 16 + 3, oy = gy * 16 + 4;
+    const ox = gx * 16 + 4, oy = gy * 16 + 4;
     const sh = shadowed ? T.K : shade;
-    for (const bx of [ox, ox + 6]) {
+    for (const bx of [ox, ox + 5]) {
       for (let dy = 1; dy <= 5; dy++) for (let dx = 1; dx <= 5; dx++) {
         if (dx >= 4 || dy >= 4) put(bx + dx, oy + dy, sh);
       }

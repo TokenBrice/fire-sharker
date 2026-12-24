@@ -19,7 +19,7 @@ const PINNED = {
   kitJson: 'a4a7bf1f0e393401fe3e7eeda99d47a2d1fbcf5817d62079b3ee5f9678029f58',
   kitPng: 'b8191bd09bf0bf14ff34d6adeb0a48a96410a372239ce92fe34a40fbed83a1c4',
   lmManifest: '1a7acdee4e2aa35d3fa33e986d559569195e4e932cad13a1528664f0a80ca3d4',
-  lmPng: 'b9ba980e89d740e9d22a6335a8c48a6cda38426b3cd3e274552842a385c3b12b',
+  lmPng: 'a64034e51cbc49d87c975419e57a4befa8dfeb38fc170c9dc79c4841aa0125bb',
 };
 
 interface Palette { stage: string; order: string[]; shared: { black: string }; [k: string]: unknown }

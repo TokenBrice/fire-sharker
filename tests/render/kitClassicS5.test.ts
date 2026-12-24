@@ -17,16 +17,16 @@ import { decodePng } from '../../tools/gfx/png.mjs';
 const ROOT = resolve(__dirname, '../..');
 const sha = (p: string) => createHash('sha256').update(readFileSync(resolve(ROOT, p))).digest('hex');
 
-// G4-B: re-pinned classic_s5 palette, kit, tileset, map & landmarks (crisp 1x shadows, warm Mediterranean palette, weathered helipad)
+// G4-B: re-pinned classic_s5 palette, kit, tileset, map & landmarks (crisp 1x warm shadows, warm Mediterranean palette, CVD-safe weathered helipad)
 const PINNED: Record<string, string> = {
   'assets/palettes/classic_s5.json': '75316ac9159bfaa21365517f75541241ebc0ab9464e9d3d2952e9ce85cfa29ee',
   'assets/tiles/classic_s5/kit.png': 'dd68ae6a77d854210c9e25b618687172a4f92f38ef6c6b4152da529ca28d9fda',
   'assets/tiles/classic_s5/kit.json': 'fbd703af373f37eb2a94059918cc9cd343edaa4b04ba1e1942e621aca549f1e7',
-  'assets/tiles/classic_s5/tileset.png': 'ada020010709dc80fa236082a32b9007930d05858253cc0dc278a81fca5e9daf',
-  'assets/tiles/classic_s5/tileset.json': '1ce49e6011a32f1ad0b2c41882d8d4189b72502f2e3eeb32e0fb0491c0ea9d3e',
-  'assets/maps/classic_s5.json': 'b04ec6ee4744b4a4bb1dec3d5c5af58d5e1dcc55a034ecb33e17b282ed0f2dda',
-  'assets/sprites/classic_s5-landmarks/landmarks.png': '1acd2282674cabaaef097611058248617e1dc25d20816530c75a6d327c4529de',
-  'assets/sprites/classic_s5-landmarks/manifest.json': '1572c4eb4258a3e5ff28111f5f05b9c79872e1af35f313a009be866cb43fbb11',
+  'assets/tiles/classic_s5/tileset.png': '27621315bbc0e77ebd2f3b7fa815c7bf3594f356d083448490bd880b89b789a7',
+  'assets/tiles/classic_s5/tileset.json': '03f795ad7f172c43a86fbe58ebe43ef2b312eb0f7ff9afb95c13a60ff1e3c46f',
+  'assets/maps/classic_s5.json': '8d8b0a66441511c569e209fe5243da36eee7a4836fc6b069ed6c0feebf06dfa1',
+  'assets/sprites/classic_s5-landmarks/landmarks.png': 'a543a62c3ecaafb9a07d0b6b326fd7e7e056596fb44220dd41c73bb2da884300',
+  'assets/sprites/classic_s5-landmarks/manifest.json': '58678e899e9e0869baf3e9e913c6b34521cad8f8f10a48b6295d2dc1ca9fb35d',
 };
 // end G4-B
 
