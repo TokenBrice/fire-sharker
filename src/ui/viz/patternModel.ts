@@ -367,7 +367,7 @@ const VARIANT_LABEL: Readonly<Record<OverhaulSignature['variant'], string>> = {
   prism_split: 'SPLIT',
   mirv: 'MIRV',
   supernova: 'SUPERNOVA',
-  slag: 'FLAK BEACON',
+  slag: 'DROP MINE',
   tesla: 'TESLA',
   beacon: 'BEACON',
   flare: 'FLARE',
@@ -479,10 +479,13 @@ export function overhaulFeatureDiff(base: OverhaulPreviewSpec, prev: OverhaulPre
       if (p2 === 2 && b2 < 2) out |= F.surge;
     }
   } else if (base.weaponId === 'wpn_flame') {
+    const b0 = rankOfFamily(base.picks, 0);
+    const p0 = rankOfFamily(prev.picks, 0);
     const b1 = rankOfFamily(base.picks, 1);
     const p1 = rankOfFamily(prev.picks, 1);
     const b2 = rankOfFamily(base.picks, 2);
     const p2 = rankOfFamily(prev.picks, 2);
+    if (b0 !== p0 && p0 >= 2) out |= F.behavior;
     if (b1 !== p1) {
       if (p1 >= 1 && b1 === 0) out |= F.lanes | F.behavior;
       if (p1 >= 3 && b1 < 3) out |= F.anchor;
@@ -1021,6 +1024,10 @@ const WASP_LATTICE_CROSS_PX = 8;
 const WASP_PREVIEW_POD_LAG_PX = 6;
 const WASP_RETICLE_RANGE_PX = 160;
 const WASP_WEAVE_AMP_PX = 28;
+const FLAME_WEAVE_AMP_PX = 52;
+const FLAME_WEAVE_ANG_STEP = 6;
+const FLAME_STRAFE_LEAN_MAX_ANG = 51;
+const FLAME_SMOKE_RADIUS_PX = 30;
 const CHAKRAM_WEAVE_AMP_PX = 20;
 const CHAKRAM_CURVE_WEAVE_AMP_PX = 26;
 const CHAKRAM_WEAVE_ANG_STEP = 10;
@@ -1061,10 +1068,10 @@ export class PatternSim {
   readonly anchors: PreviewAnchor[] = [];
   /** Active Volt Wing-Pods (`1..4`, populated for `wpn_seeker`). */
   readonly pods: PreviewPod[] = [];
-  /** Current preview plane position (weaves for `wpn_seeker` & `wpn_chakram`, stationary for others). */
+  /** Current preview plane position (weaves for `wpn_seeker`, `wpn_chakram` & `wpn_flame` BARRAGE, stationary for others). */
   playerX = PREVIEW_PLAYER_X;
   readonly playerY = PREVIEW_PLAYER_Y;
-  /** Owned family ranks for `wpn_flame` `[BREACH, BARRAGE, BASTION]` (0..3). */
+  /** Owned family ranks for `wpn_flame` `[FLAK WALL, BARRAGE, BASTION]` (0..3). */
   readonly flameRanks: readonly [number, number, number];
   /** Owned family ranks for `wpn_seeker` `[VECTOR, WHIP, ESCORT]` (0..3). */
   readonly seekerRanks: readonly [number, number, number];
@@ -1087,6 +1094,8 @@ export class PatternSim {
   private lastTempoMissPlusOne = 0;
   private lastCatchAnyPlusOne = 0;
   private weaveSteer = 0;
+  private flameWeaveTicks = 0;
+  private flameMineCharge = 0;
   private readonly tier: WeaponTierDef;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
@@ -1128,7 +1137,7 @@ export class PatternSim {
     this.syncPlaneAndPods(0);
   }
 
-  /** Iron Curtain (`wpn_flame` BARRAGE III): consecutive shock-wall links bridging planted Flak Beacons. */
+  /** Rolling Barrage (`wpn_flame` BARRAGE III): consecutive flak-curtain links bridging planted Drop Mines. */
   get ironCurtainLinks(): readonly { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number }[] {
     if (this.weaponId !== 'wpn_flame' || this.flameRanks[1] < 3 || this.anchors.length < 2) return [];
     const out: { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number }[] = [];
@@ -1149,11 +1158,18 @@ export class PatternSim {
   }
 
   /**
-   * Whether the preview is currently in its focused showcase window (for `wpn_seeker` / `wpn_chakram`).
+   * Whether the preview is currently in its focused showcase window (for `wpn_flame` / `wpn_seeker` / `wpn_chakram`).
    * Pure FOCUS builds stay focused; pure FLIGHT builds stay unfocused; mixed FOCUS+FLIGHT builds alternate
    * 60-tick focused and 60-tick unfocused windows so mutually exclusive sim behaviors never overlap.
    */
   isFocusedPreview(t: number = this.tick): boolean {
+    if (this.weaponId === 'wpn_flame') {
+      const r0 = this.flameRanks[0];
+      const r1 = this.flameRanks[1];
+      if (r0 <= 0) return false;
+      if (r1 <= 0) return true;
+      return (t % (MIXED_FOCUS_WINDOW_TICKS * 2)) < MIXED_FOCUS_WINDOW_TICKS;
+    }
     if (this.weaponId === 'wpn_seeker') {
       const r0 = this.seekerRanks[0];
       const r1 = this.seekerRanks[1];
@@ -1291,6 +1307,17 @@ export class PatternSim {
       this.pods.length = 0;
       return;
     }
+    if (this.weaponId === 'wpn_flame' && this.flameRanks[1] >= 1) {
+      if (!this.isFocusedPreview(t)) {
+        const weaveAng = (this.flameWeaveTicks * FLAME_WEAVE_ANG_STEP) & ANGLE_MASK;
+        this.playerX = PREVIEW_PLAYER_X + (fxSin(weaveAng) * FLAME_WEAVE_AMP_PX) / FX_SCALE;
+        this.weaveSteer = fxCos(weaveAng) / FX_SCALE;
+      } else {
+        this.weaveSteer = 0;
+      }
+      this.pods.length = 0;
+      return;
+    }
     this.playerX = PREVIEW_PLAYER_X;
     this.weaveSteer = 0;
     this.pods.length = 0;
@@ -1335,6 +1362,9 @@ export class PatternSim {
     this.fireTimer--;
     this.fireRailCannon();
     this.stepWeaponOverhauls();
+    if (this.weaponId === 'wpn_flame' && this.flameRanks[1] >= 1 && !this.isFocusedPreview(this.tick)) {
+      this.flameWeaveTicks++;
+    }
     this.tick++;
 
     if (this.brakeSnapTicks > 0) this.brakeSnapTicks--;
@@ -1405,9 +1435,19 @@ export class PatternSim {
     }
   }
 
-  /** Periodic preview procs for Iron Bastion BASTION I–II and Wasp WHIP II/III & ESCORT I. */
+  /** Periodic preview procs for Iron Bastion BARRAGE II/III & BASTION I–II and Wasp WHIP II/III & ESCORT I. */
   private stepWeaponOverhauls(): void {
     if (this.weaponId === 'wpn_flame') {
+      if (this.flameRanks[1] >= 2 && !this.isFocusedPreview(this.tick)) {
+        this.flameMineCharge++;
+        const minePeriod = Math.max(1, this.spec.anchor?.card.params.periodTicks ?? 60);
+        if (this.flameMineCharge >= minePeriod) {
+          this.flameMineCharge = 0;
+          const wallY = this.hardRangeCapPx > 0 ? PREVIEW_PLAYER_Y - this.hardRangeCapPx : PREVIEW_TARGET_Y;
+          const mineR = this.spec.anchor?.radiusPx ?? 24;
+          this.plantAnchor(this.playerX, wallY + mineR, true);
+        }
+      }
       if (this.flameRanks[2] >= 1) {
         const period = this.flameRanks[2] >= 2 ? 45 : 60;
         if (this.tick > 0 && this.tick % period === 0) {
@@ -1590,7 +1630,7 @@ export class PatternSim {
     return s.age > s.maxAge;
   }
 
-  /** Missed returning core disc drops `-1` Kinetic Tempo stack (10t miss rate limit; 14t Catch Chain grace). */
+  /** Missed returning core disc drops `-1` Kinetic Tempo stack (10t miss rate limit; 30t Catch Chain grace). */
   private handleChakramCoreMiss(s: PreviewShot): void {
     if (s.shotClass > 1 && s.shotClass !== 4) return;
     if (this.catchChainStacks <= 0) return;
@@ -1638,7 +1678,15 @@ export class PatternSim {
       }
       const speedFx = speedBps === BPS ? e.speedFx : divTrunc(e.speedFx * speedBps, BPS);
       const effectiveConeBps =
-        this.weaponId === 'wpn_chakram' ? (focusedNow && this.chakramRanks[0] >= 1 ? spec.coneBps : BPS) : spec.coneBps;
+        this.weaponId === 'wpn_chakram'
+          ? focusedNow && this.chakramRanks[0] >= 1
+            ? spec.coneBps
+            : BPS
+          : this.weaponId === 'wpn_flame'
+            ? focusedNow && this.flameRanks[0] >= 1
+              ? spec.coneBps
+              : BPS
+            : spec.coneBps;
       const spreadAng = effectiveConeBps === BPS ? e.spreadAng : divTrunc(e.spreadAng * effectiveConeBps, BPS);
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
       const maxAge = Math.max(
@@ -1702,7 +1750,11 @@ export class PatternSim {
                 ? 'spread_crescent'
                 : 'spread_chevron';
         } else if (this.weaponId === 'wpn_flame') {
-          ang = (ANGLE_UP + fanOffset(spreadAng, e.count, i)) & ANGLE_MASK;
+          let offsetAng = fanOffset(spreadAng, e.count, i);
+          if (!focusedNow && this.flameRanks[1] >= 1 && e.spreadAng !== 0) {
+            offsetAng += Math.round(this.weaveSteer * FLAME_STRAFE_LEAN_MAX_ANG);
+          }
+          ang = (ANGLE_UP + offsetAng) & ANGLE_MASK;
           kind = 'flame';
         } else if (this.weaponId === 'wpn_beam') {
           ang = (ANGLE_UP + fanOffset(spreadAng, e.count, i)) & ANGLE_MASK;
@@ -1795,6 +1847,20 @@ export class PatternSim {
 
     this.fireExtraLanes();
     this.fireFuseOrb(volley);
+    if (this.weaponId === 'wpn_flame' && focusedNow && this.flameRanks[0] >= 3) {
+      const wallY = this.hardRangeCapPx > 0 ? PREVIEW_PLAYER_Y - this.hardRangeCapPx : PREVIEW_TARGET_Y;
+      this.sparks.push({
+        x: this.playerX,
+        y: wallY + FLAME_SMOKE_RADIUS_PX,
+        x2: this.playerX,
+        y2: wallY + FLAME_SMOKE_RADIUS_PX,
+        age: 0,
+        kind: 'plume',
+        family: 0,
+        feature: OVERHAUL_FEATURE.behavior,
+        r: FLAME_SMOKE_RADIUS_PX,
+      });
+    }
     if (this.weaponId === 'wpn_flamer') {
       this._flamerTick += this.cooldown;
     }
@@ -2000,7 +2066,7 @@ export class PatternSim {
     return false;
   }
 
-  /** Range-end triggers: fuse orbs burst into plume rings; Iron Bastion shells detonate into flak airbursts at the 115–180 px wall. */
+  /** Range-end triggers: fuse orbs burst into plume rings; Iron Bastion shells detonate into flak airbursts at the 150–180 px wall. */
   private onRangeEnd(s: PreviewShot): void {
     if (s.kind === 'fuse_orb') {
       this.detonateOrb(s);
@@ -2013,7 +2079,6 @@ export class PatternSim {
       if (this.flameRanks[1] >= 1) {
         this.sparks.push({ x: s.x, y: wallY, x2: s.x, y2: wallY, age: 0, kind: 'splash', family: 1, feature: OVERHAUL_FEATURE.behavior });
       }
-      if (this.spec.anchor?.variant === 'slag') this.plantAnchor(s.x, wallY);
       return;
     }
   }
@@ -2035,8 +2100,8 @@ export class PatternSim {
     }
   }
 
-  /** N2 plant with 16 px merge-refresh and per-pilot cap (overflow is dropped deterministically). */
-  private plantAnchor(x: number, y: number): void {
+  /** N2 plant with merge-refresh and per-pilot cap (optionally recycling the oldest anchor on overflow). */
+  private plantAnchor(x: number, y: number, recycleOldest = false): void {
     const an = this.spec.anchor;
     if (an === null) return;
     for (const a of this.anchors) {
@@ -2047,7 +2112,10 @@ export class PatternSim {
         return;
       }
     }
-    if (this.anchors.length >= an.cap) return;
+    if (this.anchors.length >= an.cap) {
+      if (!recycleOldest) return;
+      this.anchors.shift();
+    }
     this.anchors.push({ x, y, r: an.radiusPx, age: 0, life: an.lifeTicks, variant: an.variant, family: an.familyIndex });
     this.sparks.push({ x, y, x2: x, y2: y, age: 0, kind: 'anchor_plant', family: an.familyIndex, feature: OVERHAUL_FEATURE.anchor, r: an.radiusPx });
   }
@@ -2084,7 +2152,7 @@ export class PatternSim {
         }
       }
     }
-    // Iron Curtain (`wpn_flame` BARRAGE III): render shock-wall links bridging consecutive Flak Beacons.
+    // Rolling Barrage (`wpn_flame` BARRAGE III): render flak-curtain links bridging consecutive Drop Mines.
     if (this.weaponId === 'wpn_flame' && this.flameRanks[1] >= 3 && this.anchors.length >= 2 && this.tick % 4 === 0) {
       for (let i = 1; i < this.anchors.length; i++) {
         const a = this.anchors[i - 1]!;
@@ -2129,9 +2197,22 @@ export class PatternSim {
     return false;
   }
 
-  /** On-hit N1 / N2 hooks (flak shards, prism split, Tesla pylon every 10th hit, Breach Beacon impacts). */
+  /** On-hit N1 / N2 / weapon hooks (flak shards, prism split, Tesla pylon every 10th hit, Concussion shove wave). */
   private onHitOverhaul(s: PreviewShot, ti: number): void {
     const t = this.targets[ti]!;
+    if (this.weaponId === 'wpn_flame' && s.firedFocused && this.flameRanks[0] >= 2) {
+      this.sparks.push({
+        x: t.x,
+        y: t.y,
+        x2: t.x,
+        y2: t.y - 24,
+        age: 0,
+        kind: 'flak_wall',
+        family: 0,
+        feature: OVERHAUL_FEATURE.behavior,
+        r: 14,
+      });
+    }
     const fz = this.spec.fuse;
     if (fz !== null && !s.fused) {
       const prm = fz.card.params;

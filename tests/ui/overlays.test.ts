@@ -26,11 +26,15 @@ import { coopNavBindings } from '@ui/nav/coopNav';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
+import { ControlsLegend } from '@ui/overlays/OptionsOverlay';
 import { V8AttractScreen } from '@ui/overlays/V8TitleStage';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
 import { TITLE_ZONES, WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
+import { useTouchLayout } from '@ui/useTouchLayout';
 import { createHudFixture } from './hudFixture';
+
+vi.mock('@ui/useTouchLayout', () => ({ useTouchLayout: vi.fn(() => false), prefersTouchLayout: vi.fn(() => false) }));
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1120,5 +1124,17 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     expect(c.querySelectorAll('.fs-plane-schematic')).toHaveLength(6);
     expect(c.querySelector('[data-testid="chassis-rule-wpn_seeker"]')?.textContent).toContain('NO BOMB BAY');
     expect(c.querySelector('[data-testid="chassis-rule-wpn_chakram"]')?.textContent).toContain('KINETIC CATCH');
+  });
+
+  it('touch controls guide tells pilots to tap Active when ready (zero "hold Stasis" copy)', () => {
+    vi.mocked(useTouchLayout).mockReturnValue(true);
+    try {
+      const c = mount(createElement(ControlsLegend));
+      const guide = c.querySelector('.fs-touch-guide')?.textContent ?? '';
+      expect(guide).toContain('Tap your Active when it is ready.');
+      expect(guide).not.toMatch(/hold Stasis/i);
+    } finally {
+      vi.mocked(useTouchLayout).mockReturnValue(false);
+    }
   });
 });

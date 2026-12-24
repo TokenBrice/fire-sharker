@@ -111,7 +111,7 @@ export function ControlsLegend(p: { readonly rows?: readonly ControlRow[]; reado
       : 'Drag and hold to steer. Start anywhere on the flight screen in portrait or on the left pad in wide layouts. Lift to stop.';
     return <p className="fs-touch-guide">{rows === MENU_CONTROLS
       ? 'Tap a plane to inspect it, then tap Launch. Swipe to scroll.'
-      : `${steer} Tap Focus to toggle precision movement. Some refits change your focused shots. Tap Bomb to clear bullets. Hold Fire if autofire is off. Tap your Active or hold Stasis.`}</p>;
+      : `${steer} Tap Focus to toggle precision movement. Some refits change your focused shots. Tap Bomb to clear bullets. Hold Fire if autofire is off. Tap your Active when it is ready.`}</p>;
   }
   return (
     <div className={p.compact === true ? 'fs-controls is-compact' : 'fs-controls'} role="table" aria-label="Controls">

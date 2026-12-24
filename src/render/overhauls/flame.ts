@@ -46,6 +46,7 @@ const BIT = {
 
 // Mirrors of the sim registers (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
 const MINE_PERIOD_TICKS = NAPALM_2.periodTicks ?? 60;
+const MINE_RADIUS_PX = (NAPALM_2.anchorRadiusFx ?? 6_144) / FX_SCALE;
 const REG_MINE_CHARGE = 4;
 const REG_PULSE_NEXT_TICK = 6;
 const REG_MOVING = 7;
@@ -310,13 +311,13 @@ function drawBossBite(frame: OverhaulRenderFrame, e: Readonly<{ x: number; y: nu
   g.circle(px(e.x) * scale, px(e.y) * scale, r).stroke(CORE);
 }
 
-/** Drop Mines (`wu_flame_napalm_2`): local mobile deployment gauge/arc at the flak wall while moving & firing. */
+/** Drop Mines (`wu_flame_napalm_2`): local mobile deployment gauge/arc at `wallY + 24 px` (mine landing center) while moving & firing. */
 function drawMineCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
   const charge = p.overhaulRegs[REG_MINE_CHARGE] ?? 0;
   if (charge <= 0 || charge >= MINE_PERIOD_TICKS) return;
   const { g, scale, colors, alpha } = frame;
   const rx = (p.echoTicks > 0 ? px(p.echoX) : interpX(p, alpha)) * scale;
-  const ry = ((p.echoTicks > 0 ? px(p.echoY) : interpY(p, alpha)) - tipReachPx(p)) * scale;
+  const ry = ((p.echoTicks > 0 ? px(p.echoY) : interpY(p, alpha)) - tipReachPx(p) + MINE_RADIUS_PX) * scale;
   GLOW.width = 4 * scale;
   GLOW.color = colors.slagBase!.color;
   GLOW.alpha = 0.8;
