@@ -46,8 +46,8 @@ const LANCE_STROKE = { width: 1, color: 0, alpha: 0.34 };
 const PIP_DIM_STROKE = { width: 1, color: 0, alpha: 0.28 };
 const PIP_LIT_STROKE = { width: 1, color: 0, alpha: 0.85 };
 const SAW_STROKE = { width: 1, color: 0, alpha: 0.68 };
-const TEMPO_TRACK_STROKE = { width: 1, color: 0, alpha: 0.16 };
-const TEMPO_ARC_STROKE = { width: 1, color: 0, alpha: 0.68 };
+const TEMPO_TRACK_STROKE = { width: 1, color: 0, alpha: 0.14 };
+const TEMPO_ARC_STROKE = { width: 1, color: 0, alpha: 0.44 };
 const PARRY_STROKE = { width: 1, color: 0, alpha: 0.56 };
 const WAKE_STROKE = { width: 1, color: 0, alpha: 0.42 };
 const WAKE_SWIRL_STROKE = { width: 1, color: 0, alpha: 0.36 };
@@ -132,7 +132,7 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
     g.circle(x, y, r).stroke(TEMPO_TRACK_STROKE);
 
     TEMPO_ARC_STROKE.color = tempoStacks >= 4 ? colors.sparkChakramHot!.color : colors.sparkChakram!.color;
-    TEMPO_ARC_STROKE.width = (tempoStacks >= 5 ? 2.5 : tempoStacks >= 3 ? 2 : 1.5) * scale;
+    TEMPO_ARC_STROKE.width = (tempoStacks >= 5 ? 2 : tempoStacks >= 3 ? 1.5 : 1) * scale;
     g.moveTo(x, y - r).arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
     for (let s = 0; s < tempoStacks; s++) {
       const a = Math.PI / 2 + (s - (tempoStacks - 1) * 0.5) * 0.28;
