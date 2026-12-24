@@ -239,7 +239,7 @@ export function sceneOf(state: 'full' | 'one' | 'near' | 'wreck', k: number, byI
   const add = (id: string, x: number, y: number, alpha: number) => { const it = byId.get(id)!; blitAdd(img, it.frame, BX + x, BY + y, it.anchorX, it.anchorY, alpha); };
   if (state === 'wreck') {
     put('v8b_c9_scar_cmd', 0, 4, 0.9);
-    put('v8b_c9_shadow_cmd', 3, 4, 0.45);
+    put('v8b_c9_shadow_cmd', 3, 4, 0.34);
     put('v8b_c9_wreck', 0, 0);
     for (const [i, [x, y]] of ([[-10, -6], [18, 14], [-22, 30]] as const).entries()) { put(`v8b_c9_bigfire_${(k + i) & 3}`, x, y); put(`v8b_c9_bigsoot_${(k + i * 2) % 6}`, x + 6, y - 18, 0.9); }
     return img;
@@ -267,8 +267,8 @@ export function sceneOf(state: 'full' | 'one' | 'near' | 'wreck', k: number, byI
       put(`v8b_c9_snow_${Math.min(5, Math.floor(u / 5))}`, Math.round(cx + side * (10 + u * 0.9) * sz), Math.round(cy + (54 + u * 1.6) * sz), 0.9);
     }
   }
-  put('v8b_c9_shadow_cmd', 10, 13, 0.5);
-  escAlive.forEach((a, i) => { if (a) put('v8b_c9_shadow_esc', escPos[i]![0] + 8, escPos[i]![1] + 11, 0.5); });
+  put('v8b_c9_shadow_cmd', 10, 13, 0.38);
+  escAlive.forEach((a, i) => { if (a) put('v8b_c9_shadow_esc', escPos[i]![0] + 8, escPos[i]![1] + 11, 0.38); });
   put(`v8b_c9_cushion_cmd_${k % 4}`, 0, 0);
   escAlive.forEach((a, i) => { if (a) put(`v8b_c9_cushion_esc_${k % 4}`, escPos[i]![0], escPos[i]![1]); });
   put('v8b_c9_hull', 0, 0);

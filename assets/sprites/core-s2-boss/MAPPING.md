@@ -29,7 +29,7 @@ missile batteries aa_l/aa_r (±18,-22). The test pins them against both the sim 
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|
-| `boss_s2_hull` | `v8b_cs2_hull` | 212×128. Also the water-shadow silhouette (the rig sets shadow 9,11 at alpha 0.95). |
+| `boss_s2_hull` | `v8b_cs2_hull` | 212×128. Also the water-shadow silhouette (rig `V8_CS2_HULL_SHADOW = (13, 14)` with `alphaScale: 0.68`; rotated broadside `0.58` and detached stern `0.55`). |
 | `boss_s2_hull_scar_1..3` | `v8b_cs2_dmg_1..3` | Full-size, changed pixels only, cumulative. 1: shell holes. 2: burnt plating and soot. 3: glowing pits, the stern quarterdeck and port pontoon awash (flooding). |
 | `boss_s2_wake_0..3` | `v8b_cs2_wash_0..3` | 250×330 wash; the overlay animates `wash_0..7` on the `under` layer and the rig drops the legacy wake strips. |
 | `boss_s2_turret_fl/fr/rl/rr` | `v8b_cs2_turret_d00..d08` | One 9-direction twin-gun turret set for all four sockets (`dirSets`: d00 west, d04 south, d08 east). The renderer adds recoil. |

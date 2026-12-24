@@ -10,8 +10,8 @@ const ICE = 'cryo_ice'; // #25365a #5a7ca6 #a9c8e0 #eef6fc
 const IVORY = 'livery_ivory';
 
 /** Detached ground shadow from a craft frame: clean, solid dark-navy silhouette (no checkerboard stipple). */
-export function shadowFrom(f: Frame, grow = 2): Frame {
-  const P = grow + 1;
+export function shadowFrom(f: Frame, pad = 2): Frame {
+  const P = pad + 1;
   const out = blank(f.w + P * 2, f.h + P * 2);
   const inside = (x: number, y: number) => alphaAt(f, x - P, y - P);
   for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) {
