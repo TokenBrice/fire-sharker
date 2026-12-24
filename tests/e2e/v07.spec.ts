@@ -605,7 +605,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
       'PL-7 Prism Lancer',
       'FS-2 Cyan Shrike',
       'MK-I Fire Shark',
-      'HG-9 Torch Bulwark',
+      'HG-9 Iron Bastion',
       'KX-6 Cobalt Glaive',
     ];
     expect(WEAPON_PLANE_ORDER.map((id) => `${WEAPON_PLANES[id].code} ${WEAPON_PLANES[id].callsign}`).sort()).toEqual(

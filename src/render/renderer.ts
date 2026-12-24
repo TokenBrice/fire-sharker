@@ -7404,14 +7404,18 @@ export class PixiRenderer {
       }
     }
 
-    // 1. Flickering amber-orange burn embers over any active burning enemy (`e.burnTicks > 0`),
+    // 1. Flickering burn / fracture embers over any active burning enemy (`e.burnTicks > 0`),
     //    batched via `fxPool.next(Texture.WHITE)` BEFORE pickups/callouts (zero style objects, zero circle tessellation).
+    //    Brass fracture sparks when `burnPilot` flies HG-9 Iron Bastion (`wpn_flame`); amber-orange embers for Fire Shark.
     for (const en of world.pools.enemies) {
       if (!en.active || en.hpSub <= 0 || enemyIntangible(en) || en.burnTicks <= 0) continue;
       const motion = this.enemyMotion.sample(en, world.tick);
       const ex = interpEnemyX(en, alpha, motion);
       const ey = interpEnemyY(en, scrollSpeedFx, alpha, motion);
       if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
+      const isFlakFracture = world.players[en.burnPilot]?.weaponId === 'wpn_flame';
+      const emberTint = isFlakFracture ? WEAPON.flame.bright : RUNTIME_COLORS.burnEmber.color;
+      const emberHotTint = isFlakFracture ? WEAPON.flame.core : RUNTIME_COLORS.burnEmberHot.color;
       const r = Math.max(6, Math.min(20, fx(en.radiusFx)));
       for (let k = 0; k < 4; k++) {
         const phase = (tick + en.uid * 7 + k * 4) % 14;
@@ -7425,7 +7429,7 @@ export class PixiRenderer {
         em.position.set(Math.round((ex + ox) * RENDER_SCALE), Math.round((ey + oy) * RENDER_SCALE));
         em.width = emSize;
         em.height = emSize;
-        em.tint = hot ? RUNTIME_COLORS.burnEmberHot.color : RUNTIME_COLORS.burnEmber.color;
+        em.tint = hot ? emberHotTint : emberTint;
         em.alpha = (1 - t) * (reduced ? 0.55 : 0.88);
       }
     }

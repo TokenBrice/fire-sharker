@@ -84,7 +84,7 @@ const TOUCH_FLIGHT_GUIDE: Record<WeaponId, { name: string; tip: string }> = {
   wpn_beam: { name: 'LANCER', tip: 'Line up and hold the beam on target.' },
   wpn_spread: { name: 'SHRIKE', tip: 'Dive close to land the whole spread.' },
   wpn_flamer: { name: 'SHARK', tip: 'Sweep flames across the formation.' },
-  wpn_flame: { name: 'TORCH', tip: 'Get close and keep the heat on.' },
+  wpn_flame: { name: 'BASTION', tip: 'Get close. Shells burst at half screen.' },
   wpn_chakram: { name: 'GLAIVE', tip: 'Catch returning discs to build tempo.' },
 };
 
