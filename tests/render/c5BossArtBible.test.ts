@@ -36,8 +36,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c5-boss');
 
 /** Pinned SHA-256 hashes of the committed c5-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '19847a7aaa74968acd363b59ee64abb538103d5e540c80af2aadb914647d0836',
-  image: '88e1c677f51668bc71f551197d050c44d69fb3b27ffe9406b2fd743c98ac3e78',
+  manifest: 'ec8b30e2225534a2c14966d1df9f75a04d4c8bc8e34cd2532dbabfc5cc291fb9',
+  image: '331ec0d52be427484f4ffa407a7447c9dd4bc3373bd9d47302ba19413b538d15',
 } as const;
 
 interface Entry {
