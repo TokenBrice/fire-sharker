@@ -558,8 +558,8 @@ export const PREVIEW_TARGET_R = 9;
 
 /** Hull twin cannon horizontal offset for Volt Wing-Pods (±6 px, matching sim `HULL_TWIN_OFFSET_X_FX`). */
 export const WASP_HULL_TWIN_OFFSET_PX = 6;
-/** Base Volt Wing-Pods unfocused counter-swivel ceiling (±16° = ±46 Angle1024; ±36° = ±102 with Pendulum Whip). */
-export const WASP_BASE_SWIVEL_ANG = 46;
+/** Base Volt Wing-Pods unfocused counter-swivel ceiling (±25° = ±72 Angle1024; ±36° = ±102 with Pendulum Whip). */
+export const WASP_BASE_SWIVEL_ANG = 72;
 export const WASP_WHIP_SWIVEL_ANG = 102;
 /** Kinetic Chakram return steering limit (36 Ang/t base, +20 Ang/t with Curve Pull). */
 export const CHAKRAM_RETURN_TURN_RAD = (36 / 1024) * Math.PI * 2;

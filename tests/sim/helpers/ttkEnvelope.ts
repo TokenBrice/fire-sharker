@@ -82,12 +82,12 @@ export const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, numbe
   // keeps the >= 0.90 outer/centre ratio (322 -> 326).
   // balance-v5: Shrike ×1.15 (200 / 326 / 492 / 670.8 / 942.75 / 1_236.75 before).
   wpn_spread: [230.1, 375.1, 565.92, 771.6, 1_084.5, 1_422.6],
-  wpn_seeker: [204, 324, 468, 636, 870, 1_170],
+  wpn_seeker: [240, 384, 540, 720, 930, 1_200],
   // v0.9 c1: Fire Shark Lv 3–6 +10% (440 / 600 / 804 / 1_080 -> 484 / 660 / 884 / 1_188) pays for the centre the
   // wide flames took (agents/graphics-review/v09/c1/REPORT.md); Lv 1–2 and the other four planes are unchanged.
   // balance-v5: Fire Shark ×1.15 (190 / 300 / 484 / 660 / 884 / 1_188 before).
   wpn_flamer: [218.8, 345.2, 556.8, 758.8, 1_016.8, 1_366],
-  wpn_chakram: [210, 330, 480, 660, 900, 1_224],
+  wpn_chakram: [180, 280, 414, 576, 780, 1_056],
 };
 
 export const ALL_6_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];

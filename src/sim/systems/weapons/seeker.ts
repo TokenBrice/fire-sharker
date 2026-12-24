@@ -106,8 +106,8 @@ const POD_TRAIL_MASK = POD_TRAIL_SAMPLES - 1;
 /** Trail sample lag stride per pod: pods 0..3 sample lags 3, 6, 9, 12 (12, 24, 36, 48 px). */
 const POD_LAG_STEP = 3;
 const POD_STATIONARY_STEP_FX = POD_LAG_STEP * POD_TRAIL_STEP_FX;
-/** Base unfocused pod counter-swivel ceiling (±16° = ±46 Angle1024). */
-const BASE_SWIVEL_MAX_ANG = 46;
+/** Base unfocused pod counter-swivel ceiling (±25° = ±72 Angle1024). */
+const BASE_SWIVEL_MAX_ANG = 72;
 /** Hull twin cannon horizontal muzzle offset (±6 px). */
 const HULL_TWIN_OFFSET_X_FX = 1_536;
 /** Lv 5–6 twin pod bolt lateral offset perpendicular to aim (±3 px). */

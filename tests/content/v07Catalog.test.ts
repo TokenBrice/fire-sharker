@@ -946,7 +946,7 @@ const KIT_SPEC: Readonly<Record<DoctrineKitId, readonly [number, number, string,
   kit_flamer_dragon: [0, 1, 'Dragon Rider', ['active_stasis', 'focus_knife_edge', 'focus_strafe_rails', 'hull_graze_battery', 'hull_reactive_armor', 'tac_point_defense']],
   kit_flamer_hydra: [1, 0, 'Hydra Weaver', ['active_afterburner', 'hull_ram_prow', 'hull_heavy_plating', 'focus_knife_edge', 'warhead_split_charges', 'focus_tractor']],
   kit_flamer_nova: [2, 1, 'Firebomber', ['active_afterburner', 'warhead_carpet_run', 'warhead_split_charges', 'warhead_demolition', 'tac_salvage_rig', 'tac_gold_rush']],
-  kit_chakram_sawlance: [0, 1, 'Apex Saw', ['active_echo', 'focus_strafe_rails', 'focus_knife_edge', 'warhead_demolition', 'hull_heavy_plating', 'focus_tractor']],
+  kit_chakram_sawlance: [0, 1, 'Saw Lance', ['active_echo', 'focus_strafe_rails', 'focus_knife_edge', 'warhead_demolition', 'hull_heavy_plating', 'focus_tractor']],
   kit_chakram_slingshot: [1, 0, 'Boomerang Ace', ['active_afterburner', 'focus_strafe_rails', 'hull_vector_thrusters', 'focus_knife_edge', 'warhead_split_charges', 'tac_gold_rush']],
   kit_chakram_aegis: [2, 1, 'Relay Guard', ['active_stasis', 'tac_point_defense', 'hull_reactive_armor', 'warhead_carpet_run', 'focus_tractor', 'hull_heavy_plating']],
 };

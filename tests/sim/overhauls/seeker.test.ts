@@ -270,8 +270,8 @@ describe('VX-5 Volt Wasp base weapon — Volt Wing-Pods', () => {
     expect(([1, 2, 3, 4, 5, 6] as const).map(activeWaspPodCount)).toEqual([1, 2, 3, 4, 4, 4]);
   });
 
-  it('stationary Lv 1–6 delivers exact emitted DPS (204/324/468/636/870/1170 HP/s) and 100% identical Focused vs Unfocused volleys (D-023)', () => {
-    const expectedDps = [204, 324, 468, 636, 870, 1_170] as const;
+  it('stationary Lv 1–6 delivers exact emitted DPS (240/384/540/720/930/1200 HP/s) and 100% identical Focused vs Unfocused volleys (D-023)', () => {
+    const expectedDps = [240, 384, 540, 720, 930, 1_200] as const;
     for (let lv = 1; lv <= 6; lv++) {
       const level = lv as WeaponLevel;
       const tier = getWeaponTier(QUIET.weapons.wpn_seeker, level);
@@ -335,11 +335,11 @@ describe('VX-5 Volt Wasp base weapon — Volt Wing-Pods', () => {
       foe.vx = 0;
       foe.vy = 0;
     }
-    const tier6Volley = 2 * 1_000 + 8 * 725;
+    const tier6Volley = 2 * 1_000 + 8 * 750;
     expect(startHp - foe.hpSub).toBe(tier6Volley);
   });
 
-  it('unfocused movement populates trail ring buffer with 12/24/36/48 px pod lag and counter-swivels up to ±16° (±46 Ang)', () => {
+  it('unfocused movement populates trail ring buffer with 12/24/36/48 px pod lag and counter-swivels up to ±25° (±72 Ang)', () => {
     const world = makeWorld(0, { level: 6, xPx: 60, yPx: 260 });
     const p = world.players[0];
     // Move right for 25 ticks (~68.75 px > 48 px full trail length, steerBps reaches +10_000).
@@ -352,15 +352,15 @@ describe('VX-5 Volt Wasp base weapon — Volt Wing-Pods', () => {
       expect(p.podPosY[k]).toBe(fxFromInt(260));
       expect(actualLagFx).toBeGreaterThanOrEqual(expectedLagFx);
       expect(actualLagFx).toBeLessThan(expectedLagFx + POD_TRAIL_STEP_FX);
-      // Strafing right counter-swivels left (-46 Ang from ANGLE_UP).
-      expect(signedAngleDelta(p.podAimAng[k]!)).toBe(-46);
+      // Strafing right counter-swivels left (-72 Ang from ANGLE_UP).
+      expect(signedAngleDelta(p.podAimAng[k]!)).toBe(-72);
     }
 
-    // Reversing left steers back to -10_000 and counter-swivels right (+46 Ang).
+    // Reversing left steers back to -10_000 and counter-swivels right (+72 Ang).
     for (let t = 0; t < 30; t++) stepWorld(world, INPUT_BIT.LEFT, 0, QUIET);
     expect(p.steerBps).toBe(-10_000);
     for (let k = 0; k < MAX_WING_PODS; k++) {
-      expect(signedAngleDelta(p.podAimAng[k]!)).toBe(46);
+      expect(signedAngleDelta(p.podAimAng[k]!)).toBe(72);
     }
 
     // Huge single-tick teleport caps trail advance cleanly at POD_TRAIL_SAMPLES (16) steps.
@@ -386,7 +386,7 @@ describe('VX-5 Volt Wasp base weapon — Volt Wing-Pods', () => {
     const headBefore = p.podTrailHead;
     const resBefore = p.podTrailResidualFx;
     expect(lockedRelX[3]).toBeLessThan(-10_000);
-    expect(signedAngleDelta(lockedAim[0]!)).toBe(-46);
+    expect(signedAngleDelta(lockedAim[0]!)).toBe(-72);
 
     // Hold Focus and micro-dodge up-left for 15 ticks: formation translates rigidly, trail does NOT advance.
     for (let t = 0; t < 15; t++) {
@@ -467,7 +467,7 @@ describe('VECTOR (0 FOCUS) — Pincer Lock / Crossfire Lattice / Focus Array', (
     const shots = ownPrimaries(world);
     const hull = shots.filter((s) => s.shotClass === 1);
     const pods = shots.filter((s) => s.shotClass === 2);
-    expect(hull.every((s) => s.pierceRemaining === 0)).toBe(true);
+    expect(hull.every((s) => s.pierceRemaining === 1)).toBe(true);
     expect(pods).toHaveLength(4);
     for (const s of pods) {
       const k = s.tendrilIdx;
@@ -475,13 +475,13 @@ describe('VECTOR (0 FOCUS) — Pincer Lock / Crossfire Lattice / Focus Array', (
       expect(p.podAimAng[k]).toBe(expectedAng);
       expect(s.angleAng).toBe(expectedAng);
       expect(signedAngleDelta(s.angleAng)).toBeGreaterThan(0); // angled right toward focal point ahead of plane
-      expect(s.pierceRemaining).toBe(1);
+      expect(s.pierceRemaining).toBe(2);
     }
 
-    // Unfocused: no +1 pierce bonus on Lv 4 pod bolts.
+    // Unfocused: no +1 pierce bonus on Lv 4 pod bolts (stays at base Lv 4 pierce = 1).
     const freeWorld = makeWorld(fam(0, 1), { level: 4, xPx: 135, yPx: 280 });
     stepWorld(freeWorld, FIRE, 0, QUIET);
-    expect(ownPrimaries(freeWorld).filter((s) => s.shotClass === 2).every((s) => s.pierceRemaining === 0)).toBe(true);
+    expect(ownPrimaries(freeWorld).filter((s) => s.shotClass === 2).every((s) => s.pierceRemaining === 1)).toBe(true);
   });
 
   it('Crossfire Lattice: focused outer pods cross-aim symmetrically across the focal zone, carry 40% armor pen, and shred stage armor once per tick per target (deterministic across in-place restoreWorldState)', () => {

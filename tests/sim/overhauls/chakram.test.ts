@@ -207,7 +207,15 @@ function makeReturningDisc(
   world: WorldState,
   xPx: number,
   yPx: number,
-  opts: { pilot?: 0 | 1; mask?: number; damageSub?: number; radiusFx?: number; ricochetRemaining?: number; returnTicks?: number } = {},
+  opts: {
+    pilot?: 0 | 1;
+    mask?: number;
+    damageSub?: number;
+    radiusFx?: number;
+    ricochetRemaining?: number;
+    returnTicks?: number;
+    madeContact?: boolean;
+  } = {},
 ): V07ShotSlotView {
   const pilot = opts.pilot ?? 0;
   const p = world.players[pilot];
@@ -225,8 +233,8 @@ function makeReturningDisc(
   shot.vx = 0;
   shot.vy = 2_816;
   shot.radiusFx = opts.radiusFx ?? 1_792;
-  shot.damageSub = opts.damageSub ?? 4_200;
-  shot.pierceRemaining = 99;
+  shot.damageSub = opts.damageSub ?? 3_600;
+  shot.pierceRemaining = opts.madeContact === false ? 99 : 98;
   shot.maxAgeTicks = 200;
   shot.returnPhase = 2;
   shot.apexTicks = opts.returnTicks ?? CHAKRAM_MIN_RETURN_CATCH_TICKS;
@@ -330,14 +338,14 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
     }
   });
 
-  it('45% outbound + 55% return = exact 210 / 330 / 480 / 660 / 900 / 1,224 HP/s bare delivered DPS across Lv 1–6', () => {
+  it('45% outbound + 55% return = exact 180 / 280 / 414 / 576 / 780 / 1,056 HP/s bare delivered DPS across Lv 1–6', () => {
     const expectedHpPerSec: Record<WeaponLevel, number> = {
-      1: 210,
-      2: 330,
-      3: 480,
-      4: 660,
-      5: 900,
-      6: 1_224,
+      1: 180,
+      2: 280,
+      3: 414,
+      4: 576,
+      5: 780,
+      6: 1_056,
     };
 
     for (const level of [1, 2, 3, 4, 5, 6] as const) {
@@ -446,6 +454,16 @@ describe('base wpn_chakram — two-phase boomerang, 45/55 DPS, zero homing, kine
     makeReturningDisc(wIFrame, 135, 325);
     stepWorld(wIFrame, 0, 0, QUIET);
     expect(wIFrame.players[0].capacitorGauge).toBe(0);
+
+    // Empty-air catches (madeContact === false) grant the throw-speed surge without farming Score or Capacitor!
+    const wEmpty = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
+    wEmpty.players[0].capacitorGauge = 0;
+    const emptyScore0 = wEmpty.economy.score;
+    makeReturningDisc(wEmpty, 135, 325, { madeContact: false });
+    stepWorld(wEmpty, 0, 0, QUIET);
+    expect(wEmpty.economy.score).toBe(emptyScore0);
+    expect(wEmpty.players[0].capacitorGauge).toBeLessThan(CHAKRAM_CATCH_CAP_RAW);
+    expect(wEmpty.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
   });
 
   it('returning disc flies straight without curving when pilot is not Alive', () => {
@@ -915,7 +933,7 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
       tipBoss.y = fxFromInt(100);
       stepWorld(wTip, 0, 0, QUIET);
     }
-    expect(100_000 - tipBoss.hpSub, 'Lv 1 disc at exact 230 px apex pays full 45% + 55% = 4_200').toBe(4_200);
+    expect(100_000 - tipBoss.hpSub, 'Lv 1 disc at exact 230 px apex pays full 45% + 55% = 3_600').toBe(3_600);
 
     // 4. Astra #5: Lv 6 mask 59 (SAWLANCE I-II + SLINGSHOT I-III) at 285 px / r9 stays inside [1.00×, 1.60×].
     const runAt = (mask: number, xPx: number, distPx: number, radiusPx: number, warmup: number, measure: number): number => {

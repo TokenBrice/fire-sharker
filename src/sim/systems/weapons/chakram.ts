@@ -362,6 +362,7 @@ function triggerKineticCatch(
   p: V07PilotWeaponView,
   plane: PlayerState,
   relayPartner: PlayerState | null,
+  madeContact: boolean,
 ): void {
   const regs = p.overhaulRegs;
   const tick = ctx.world.tick;
@@ -374,7 +375,7 @@ function triggerKineticCatch(
       regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = minInt(CATCH_CHAIN_MAX_STACKS, regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! + 1);
       regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = chainPrm.durationTicks ?? 90;
     }
-    if (canReceiveCatchPay(regs, plane, tick)) {
+    if (madeContact && canReceiveCatchPay(regs, plane, tick)) {
       markRecipientCatchPay(regs, plane, tick);
       creditCapacitor(ctx.world, plane, CHAKRAM_CATCH_CAP_RAW, 'catch');
       ctx.world.economy.score += CHAKRAM_CATCH_SCORE;
@@ -383,7 +384,7 @@ function triggerKineticCatch(
   }
 
   if (relayPartner !== null && relayPartner.active && relayPartner.status === 'Alive') {
-    if (canReceiveCatchPay(regs, relayPartner, tick)) {
+    if (madeContact && canReceiveCatchPay(regs, relayPartner, tick)) {
       markRecipientCatchPay(regs, relayPartner, tick);
       creditCapacitor(ctx.world, relayPartner, CHAKRAM_CATCH_CAP_RAW, 'catch');
     }
@@ -816,7 +817,10 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
                 sawHits += 1;
               }
             }
-            if (sawHits > 0) ctx.emitProc(p, 'apex_saw', shot.x, shot.y);
+            if (sawHits > 0) {
+              shot.pierceRemaining = minInt(shot.pierceRemaining, 98);
+              ctx.emitProc(p, 'apex_saw', shot.x, shot.y);
+            }
           }
         }
         shot.apexTicks -= 1;
@@ -843,10 +847,12 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
             if (!fxWithinRadius(shot.x, shot.y, b.x, b.y, shot.radiusFx + b.radiusFx + BLADE_PARRY_PAD_FX)) continue;
             const reflected = ctx.reflectOrdnance(p, b, reflectDmg);
             if (reflected === null && b.active) ctx.cutOrdnance(p, b);
+            shot.pierceRemaining = minInt(shot.pierceRemaining, 98);
           }
         }
 
         const catchEligible = shot.apexTicks >= CHAKRAM_MIN_RETURN_CATCH_TICKS;
+        const madeContact = shot.pierceRemaining < 99;
 
         // AEGIS Rank III Wingmate Relay: pay once per disc as it passes an Alive partner, and let the
         // disc keep flying home to its owner so co-op positioning never loses return damage (D-077).
@@ -858,12 +864,12 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           fxWithinRadius(shot.x, shot.y, partner.x, partner.y, CHAKRAM_CATCH_RADIUS_FX)
         ) {
           shot.orbitCenterPilot = CHAKRAM_RELAYED_MARK;
-          triggerKineticCatch(ctx, p, plane, partner);
+          triggerKineticCatch(ctx, p, plane, partner, madeContact);
         }
 
         // Base Kinetic Catch by own Alive pilot.
         if (catchEligible && alive && fxWithinRadius(shot.x, shot.y, plane.x, plane.y, CHAKRAM_CATCH_RADIUS_FX)) {
-          triggerKineticCatch(ctx, p, plane, null);
+          triggerKineticCatch(ctx, p, plane, null, madeContact);
           shot.active = false;
           continue;
         }

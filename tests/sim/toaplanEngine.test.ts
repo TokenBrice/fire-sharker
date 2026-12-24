@@ -1612,8 +1612,8 @@ function populatedWorld(): WorldState {
 }
 
 describe('Toaplan Level Engine — schema round-trip', () => {
-  it('keeps SIM_SCHEMA_VERSION at 9 (Flywheel) with every Wave 2A field defaulted and registered in the schema', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(9);
+  it('keeps SIM_SCHEMA_VERSION at 10 (Roster v2) with every Wave 2A field defaulted and registered in the schema', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(10);
     for (const field of NEW_ENEMY_FIELDS) {
       expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     }
@@ -1621,7 +1621,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     for (const field of CORE_V2_ENEMY_FIELDS) expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     expect(Object.keys(ENEMY_DEFAULTS).slice(-APPENDED_ENEMY_FIELDS.length)).toEqual(APPENDED_ENEMY_FIELDS);
     const world = makeWorld(ROUNDTRIP_REGISTRY, T_ROUNDTRIP);
-    expect(world.schemaVersion).toBe(9);
+    expect(world.schemaVersion).toBe(10);
     expect([world.timeline.segmentScrollPxFx, world.timeline.scrollSpawnCursor]).toEqual([0, 0]);
     expect(world.timeline.formations).toHaveLength(MAX_ACTIVE_FORMATIONS);
     expect(world.timeline.formations.every((slot) => slot.id === 0)).toBe(true);

@@ -590,24 +590,31 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
   });
 
   /* ------------------------------------------------------------------ */
-  /* v07-E3 — 5 weapon-bound aircraft                                    */
+  /* v07-E3 — 6 weapon-bound aircraft                                    */
   /* ------------------------------------------------------------------ */
 
-  test('v07-E3: 5 weapon-bound aircraft — distinct hitbox (1.50..2.25 px) + chassis rule on the deck, and each launches live combat cleanly', async ({
+  test('v07-E3: 6 weapon-bound aircraft — distinct hitbox (1.50..2.25 px) + chassis rule on the deck, and each launches live combat cleanly', async ({
     page,
   }) => {
     test.setTimeout(150_000);
     const collectors = attachStrictCollectors(page);
     await bootFlightDeck(page);
 
-    const expectedCallsigns = ['VX-5 Volt Wasp', 'PL-7 Prism Lancer', 'FS-2 Cyan Shrike', 'MK-I Fire Shark', 'HG-9 Torch Bulwark'];
+    const expectedCallsigns = [
+      'VX-5 Volt Wasp',
+      'PL-7 Prism Lancer',
+      'FS-2 Cyan Shrike',
+      'MK-I Fire Shark',
+      'HG-9 Torch Bulwark',
+      'KX-6 Cobalt Glaive',
+    ];
     expect(WEAPON_PLANE_ORDER.map((id) => `${WEAPON_PLANES[id].code} ${WEAPON_PLANES[id].callsign}`).sort()).toEqual(
       [...expectedCallsigns].sort(),
     );
     const rules = new Set(WEAPON_PLANE_ORDER.map((id) => WEAPON_PLANES[id].chassisRule));
-    expect(rules.size, '5 distinct chassis rules').toBe(5);
+    expect(rules.size, '6 distinct chassis rules').toBe(6);
     const identities = new Set(WEAPON_PLANE_ORDER.map((id) => `${WEAPON_PLANES[id].hitboxRadiusFx}:${WEAPON_PLANES[id].chassisRule}`));
-    expect(identities.size, '5 distinct (hitbox, chassis rule) identities').toBe(5);
+    expect(identities.size, '6 distinct (hitbox, chassis rule) identities').toBe(6);
 
     for (const id of WEAPON_PLANE_ORDER) {
       const plane = WEAPON_PLANES[id];

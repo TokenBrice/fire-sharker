@@ -299,7 +299,7 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     lives: 3,
     chassisRule: 'kinetic_catch',
     ruleTitle: 'Kinetic Catch',
-    ruleSummary: 'Catching a returning chakram pays +1% Capacitor, +250 Score and +20% throw speed for 1 s.',
+    ruleSummary: 'Catching a returning chakram grants +20% throw speed (1 s); hit-discs also pay +1% Capacitor & +250 Score.',
   },
 };
 

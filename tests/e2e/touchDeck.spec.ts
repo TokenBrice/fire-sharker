@@ -4,14 +4,14 @@ import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '../../src/content/weaponPlane
 test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 344, height: 720 } });
 
 for (const [width, height] of [[344, 720], [390, 844], [430, 932], [780, 360], [840, 740]] as const) {
-  test(`touch deck keeps five targets and a single flight tip at ${width}×${height}`, async ({ page }) => {
+  test(`touch deck keeps six targets and a single flight tip at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('/');
     const deck = page.getByTestId('flight-deck');
     const strip = page.getByTestId('touch-deck-strip');
     const detail = page.getByTestId('touch-deck-detail');
     const launch = page.getByTestId('launch-sortie');
-    await expect(strip.getByRole('button')).toHaveCount(5);
+    await expect(strip.getByRole('button')).toHaveCount(6);
     await page.evaluate(() => document.fonts.ready);
     const tips = new Set<string>();
     let stripTop: number | undefined;
@@ -40,10 +40,10 @@ for (const [width, height] of [[344, 720], [390, 844], [430, 932], [780, 360], [
         };
       }));
       stripTop ??= positions[0]!.y;
-      expect(positions).toEqual(Array(5).fill({ y: stripTop, fits: true, loaded: true, tappable: true }));
+      expect(positions).toEqual(Array(6).fill({ y: stripTop, fits: true, loaded: true, tappable: true }));
       expect(await deck.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
-    expect(tips.size).toBe(5);
+    expect(tips.size).toBe(6);
   });
 }
 

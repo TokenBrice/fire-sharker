@@ -283,8 +283,8 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
   const dir = 'v7-planes-jets';
   const PIN = {
     // r2-w1a: re-pinned v7-planes-jets after NB3 metallic banking repaint (30 frames)
-    manifest: '263e0f6e6274d891504f5dbb0c423f35b7bb80d98476c01b8b9dd24bbc7a8dbe',
-    image: '681929d827b2190e84f453b881a091f10cc26f389970606251f81eb1e43c9cbe',
+    manifest: 'd24b40343c243364ccba02415b5f83fe4f980eb8cb70e3ba34335d1be270e1db',
+    image: '8c8c96c735412a178b62540ff5f884f99a96209070e6613b1d81dc44e2d52fd3',
     // end r2-w1a
   };
   const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread', chakram: 'chakram' } as const;

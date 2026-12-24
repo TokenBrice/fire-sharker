@@ -89,7 +89,7 @@ function expectRegularCheckpoints(result: Sector1BotResult): void {
   expect(result.replay.finalStateHash).toBe(result.stateHash);
   expect(result.stateHash).toBe(computeStateHash(result.world));
   expect(result.replay.formatVersion).toBe(4);
-  expect(result.replay.simSchemaVersion).toBe(9);
+  expect(result.replay.simSchemaVersion).toBe(10);
   expect(result.replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
   expect(result.replay.launchSpec.campaignMode).toBe('core');
 }
@@ -263,7 +263,7 @@ describe('v0.7 determinism gate', () => {
     expect(json.length).toBeLessThan(120_000);
     const replay = decodeReplayJson(json);
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(9);
+    expect(replay.simSchemaVersion).toBe(10);
     expect(replay.runSeed).toBe(GOLDEN_REPLAY_SEED);
     expect(replay.launchSpec.mode).toBe('solo');
     expect(replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');

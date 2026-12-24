@@ -99,8 +99,8 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
     expect(restored.topScoreWeapon).toBe('wpn_flame');
     expect(restored.settledRuns).toBeGreaterThanOrEqual(1);
 
-    // Flight Deck: all 5 weapon-bound planes are always flyable (no unlock economy).
-    for (const wpn of ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame']) {
+    // Flight Deck: all 6 weapon-bound planes are always flyable (no unlock economy).
+    for (const wpn of ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame', 'wpn_chakram']) {
       await expect(page.getByTestId(`weapon-${wpn}`)).toBeEnabled();
     }
     await expect(page.getByTestId('launch-sortie')).toBeEnabled();
