@@ -41,9 +41,11 @@ import {
 } from '@sim/state/pools';
 import {
   INPUT_BIT,
+  cloneWorldState,
   computeStateHash,
   createWorldState,
   initPilotPodTrail,
+  restoreWorldState,
   type WorldState,
 } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
@@ -482,19 +484,19 @@ describe('VECTOR (0 FOCUS) — Pincer Lock / Crossfire Lattice / Focus Array', (
     expect(ownPrimaries(freeWorld).filter((s) => s.shotClass === 2).every((s) => s.pierceRemaining === 0)).toBe(true);
   });
 
-  it('Crossfire Lattice: focused outer pods cross-fan ±34 Ang, carry 40% armor pen, and shred stage armor once per tick per target (never boss parts)', () => {
+  it('Crossfire Lattice: focused outer pods cross-aim symmetrically across the focal zone, carry 40% armor pen, and shred stage armor once per tick per target (deterministic across in-place restoreWorldState)', () => {
     const world = makeWorld(fam(0, 2), { level: 6, xPx: 135, yPx: 300 });
     stepWorld(world, FOCUS, 0, QUIET);
     const podShots = ownPrimaries(world).filter((s) => s.shotClass === 2);
     expect(podShots).toHaveLength(8);
     expect(podShots.every((s) => s.armorPenBps === 4_000)).toBe(true);
 
-    // Pods 0 & 1 converge dead center (0°), pod 2 flanks -34 Ang, pod 3 flanks +34 Ang.
+    // Pods 0 & 1 converge dead center (0°), pod 2 aims slightly left, pod 3 mirrors symmetrically right.
     const angFor = (k: number): number => signedAngleDelta(podShots.find((s) => s.tendrilIdx === k)!.angleAng);
     expect(angFor(0)).toBe(0);
     expect(angFor(1)).toBe(0);
-    expect(angFor(2)).toBe(-34);
-    expect(angFor(3)).toBe(34);
+    expect(angFor(2)).toBeLessThan(0);
+    expect(angFor(3)).toBe(-angFor(2));
 
     // Same-tick dedupe on stage armor shred; boss parts never shredded.
     const ctx = getOverhaulContext(world, TABLES);
@@ -509,6 +511,25 @@ describe('VECTOR (0 FOCUS) — Pincer Lock / Crossfire Lattice / Focus Array', (
     expect(stageFoe.armorBps).toBe(1_800); // next tick shreds again
     SEEKER_BEHAVIOR.onShotHit(ctx, p, podShots[0]!, bossPart, podShots[0]!.damageSub);
     expect(bossPart.armorBps).toBe(5_000);
+
+    // Regression (Review 1 Astra #1): in-place restoreWorldState into the SAME world immediately before shred
+    // must replay with identical armor and identical state hash.
+    const replayWorld = makeWorld(fam(0, 2), { level: 6, xPx: 135, yPx: 300 });
+    const foe = spawnEnemy(replayWorld, 135, 240, { radiusPx: 14, armorBps: 5_000 });
+    for (let t = 0; t < 5; t++) {
+      foe.x = fxFromInt(135);
+      foe.y = fxFromInt(240);
+      stepWorld(replayWorld, FOCUS, 0, QUIET);
+    }
+    const snap = cloneWorldState(replayWorld);
+    stepWorld(replayWorld, FOCUS, 0, QUIET);
+    const firstHash = computeStateHash(replayWorld);
+    const firstArmor = replayWorld.pools.enemies[0]!.armorBps;
+    expect(firstArmor).toBeLessThan(5_000);
+    restoreWorldState(replayWorld, snap);
+    stepWorld(replayWorld, FOCUS, 0, QUIET);
+    expect(replayWorld.pools.enemies[0]!.armorBps).toBe(firstArmor);
+    expect(computeStateHash(replayWorld)).toBe(firstHash);
 
     // Unfocused: zero armorPenBps.
     const freeWorld = makeWorld(fam(0, 2), { level: 6 });
@@ -578,18 +599,20 @@ describe('WHIP (1 FLIGHT) — Pendulum Whip / Brake Snap / Volt Overdrive', () =
     expect(whipFreeHullVy).toBe(whipFocusHullVy);
   });
 
-  it('Brake Snap: move then stop 8t triggers one burst (re-arms on move), splashes non-boss only, and jams foes/turrets while respecting D-071 boss-core immunity', () => {
+  it('Brake Snap: move then stop 8t snaps pods forward, splashes non-boss only, and jams foes/turrets while respecting D-071 boss-core immunity', () => {
     const world = makeWorld(fam(1, 2), { level: 4, xPx: 100, yPx: 260 });
     const p = world.players[0];
     // Move for 5 ticks to arm Brake Snap.
     for (let t = 0; t < 5; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
     expect(p.overhaulRegs[SEEKER_REG.BRAKE_ARMED]).toBe(1);
+    const podYBeforeSnap = p.podPosY[0]!;
 
-    const podX = Math.trunc(p.podPosX[0]! / PX);
-    const podY = Math.trunc(p.podPosY[0]! / PX);
-    const stageFoe = spawnEnemy(world, podX, podY, { radiusPx: 8 });
-    const bossTurret = spawnEnemy(world, podX + 10, podY, { radiusPx: 8, bossPart: true });
-    const bossCore = spawnEnemy(world, podX - 10, podY, { radiusPx: 8, bossCore: true });
+    // Place targets ahead of the plane where the vanguard snap lands.
+    const snapX = Math.trunc(p.x / PX) - 10;
+    const snapY = Math.trunc(p.y / PX) - 10;
+    const stageFoe = spawnEnemy(world, snapX, snapY, { radiusPx: 8 });
+    const bossTurret = spawnEnemy(world, snapX + 10, snapY, { radiusPx: 8, bossPart: true });
+    const bossCore = spawnEnemy(world, snapX - 10, snapY, { radiusPx: 8, bossCore: true });
     const stageHp0 = stageFoe.hpSub;
     const turretHp0 = bossTurret.hpSub;
     const coreHp0 = bossCore.hpSub;
@@ -599,9 +622,11 @@ describe('WHIP (1 FLIGHT) — Pendulum Whip / Brake Snap / Volt Overdrive', () =
     expect(p.overhaulRegs[SEEKER_REG.BRAKE_ARMED]).toBe(1);
     expect(stageFoe.hpSub).toBe(stageHp0);
 
-    // 8th tick still: triggers once!
+    // 8th tick still: triggers once and physically snaps trailing pods forward ahead of plane!
     stepWorld(world, 0, 0, QUIET);
     expect(p.overhaulRegs[SEEKER_REG.BRAKE_ARMED]).toBe(0);
+    expect(p.podPosY[0]!).toBeLessThan(podYBeforeSnap);
+    expect(p.podPosY[0]!).toBeLessThan(p.y);
     expect(getEvents(world.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'brake_snap')).toBe(true);
     expect(stageFoe.hpSub).toBeLessThan(stageHp0);
     expect(bossTurret.hpSub).toBe(turretHp0);
@@ -843,6 +868,43 @@ describe('boss condition, 12 legal end builds & 2-run determinism', () => {
       }
     }
   }, 120_000);
+
+  it('Review 1 Astra #2 regression: locked off-axis pod formations never exceed 1.60× bare (mask 248 after move left 21t / idle 15t / right 6t)', () => {
+    const runLocked = (mask: number): number => {
+      const world = makeWorld(mask, { level: 6, xPx: 135, yPx: 300 });
+      const p = world.players[0];
+      for (let t = 0; t < 21; t++) stepWorld(world, INPUT_BIT.LEFT, 0, QUIET);
+      for (let t = 0; t < 15; t++) stepWorld(world, 0, 0, QUIET);
+      for (let t = 0; t < 6; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+      const px = p.x;
+      const py = p.y;
+      const part = spawnEnemy(world, Math.trunc(px / PX), Math.trunc(py / PX) - 60, { radiusPx: 20, bossPart: true });
+      const ex = px;
+      const ey = py - fxFromInt(60);
+      part.x = ex;
+      part.y = ey;
+      let total = 0;
+      for (let t = 0; t < 360; t++) {
+        const before = part.hpSub;
+        stepWorld(world, FOCUS, 0, QUIET);
+        if (t >= 60) total += before - part.hpSub;
+        part.x = ex;
+        part.y = ey;
+        part.vx = 0;
+        part.vy = 0;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        p.x = px;
+        p.y = py;
+      }
+      return total;
+    };
+    const bareLocked = runLocked(0);
+    const straightBare = measureBossDamage(0, 60, true, BPS_ONE);
+    const mask248 = runLocked(0b011_111_000);
+    expect(mask248 / bareLocked).toBeLessThanOrEqual(1.6);
+    expect(mask248 / straightBare).toBeLessThanOrEqual(1.6);
+  });
 
   it('two identical co-op runs exercising all 3 families hash identically across 240 ticks', () => {
     const run = (): number[] => {

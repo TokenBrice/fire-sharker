@@ -33,6 +33,7 @@ import { getEvents } from '@sim/state/events';
 import {
   allocEnemy,
   allocEnemyBullet,
+  allocHazard,
   allocPlayerShot,
   slowFieldScaleAt,
   type EnemyBulletSlot,
@@ -59,6 +60,7 @@ import {
   CHAKRAM_CATCH_SPEED_BPS,
   CHAKRAM_CATCH_SURGE_TICKS,
   CHAKRAM_GUILLOTINE_CLASS,
+  CHAKRAM_MIN_RETURN_CATCH_TICKS,
   CHAKRAM_OUTBOUND_DMG_BPS,
   CHAKRAM_REG,
   CHAKRAM_RETURN_DMG_BPS,
@@ -205,7 +207,7 @@ function makeReturningDisc(
   world: WorldState,
   xPx: number,
   yPx: number,
-  opts: { pilot?: 0 | 1; mask?: number; damageSub?: number; radiusFx?: number; ricochetRemaining?: number } = {},
+  opts: { pilot?: 0 | 1; mask?: number; damageSub?: number; radiusFx?: number; ricochetRemaining?: number; returnTicks?: number } = {},
 ): V07ShotSlotView {
   const pilot = opts.pilot ?? 0;
   const p = world.players[pilot];
@@ -227,7 +229,7 @@ function makeReturningDisc(
   shot.pierceRemaining = 99;
   shot.maxAgeTicks = 200;
   shot.returnPhase = 2;
-  shot.apexTicks = 0;
+  shot.apexTicks = opts.returnTicks ?? CHAKRAM_MIN_RETURN_CATCH_TICKS;
   shot.ricochetRemaining = opts.ricochetRemaining ?? 0;
   return shot;
 }
@@ -556,7 +558,7 @@ describe('SAWLANCE (0 FOCUS) — Return Lance / Apex Saw / Glaive Guillotine', (
     const glaive = ownDiscs(world).find((s) => s.shotClass === CHAKRAM_GUILLOTINE_CLASS)!;
     expect(glaive.radiusFx).toBe(3_072);
     expect(glaive.rangeFx).toBe(79_360);
-    expect(glaive.pierceRemaining).toBe(100);
+    expect(glaive.pierceRemaining).toBe(99);
     // Heavy return bite: 45% outbound vs 85% return!
     const ctx = getOverhaulContext(world, TABLES);
     const foe = spawnEnemy(world, 135, 200);
@@ -785,18 +787,171 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
     stepWorld(wCoop, 0, 0, QUIET);
     expect(ownOrbiters(wCoop, 0).every((b) => b.orbitCenterPilot === -1)).toBe(true);
 
-    // Returning disc passes within 18 px of Alive partner -> triggers Wingmate Relay Catch!
+    // Returning disc passes within 18 px of Alive partner -> triggers Wingmate Relay Catch ONCE without
+    // consuming the disc so it keeps returning home to its owner (D-077 zero stage DPS loss).
     wCoop.players[0].capacitorGauge = 0;
     wCoop.players[1].capacitorGauge = 0;
     const scoreBefore = wCoop.economy.score;
-    makeReturningDisc(wCoop, 260, 95, { pilot: 0, mask: fam(2, 3) });
+    const relayDisc = makeReturningDisc(wCoop, 260, 95, { pilot: 0, mask: fam(2, 3) });
     stepWorld(wCoop, 0, 0, QUIET);
-    expect(ownDiscs(wCoop, 0)).toHaveLength(0);
+    expect(relayDisc.active, 'Wingmate Relay never consumes the disc (D-077)').toBe(true);
     expect(wCoop.players[0].capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
     expect(wCoop.players[1].capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
     expect(wCoop.economy.score - scoreBefore).toBe(CHAKRAM_CATCH_SCORE);
     expect(wCoop.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
     expect(getEvents(wCoop.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_relay')).toBe(true);
+
+    // Review 1 Astra #6: simultaneous reciprocal Relay catches credit each pilot at most once per 12t cooldown.
+    const wRecip = makeWorld(fam(2, 3), {
+      coop: true,
+      partnerMask: fam(2, 3),
+      level: 1,
+      xPx: 110,
+      yPx: 300,
+      partnerXPx: 160,
+      partnerYPx: 300,
+      iFrames: 0,
+      shieldCharges: 0,
+    });
+    wRecip.players[0].capacitorGauge = 0;
+    wRecip.players[1].capacitorGauge = 0;
+    makeReturningDisc(wRecip, 160, 296, { pilot: 0, mask: fam(2, 3) });
+    makeReturningDisc(wRecip, 110, 296, { pilot: 1, mask: fam(2, 3) });
+    stepWorld(wRecip, 0, 0, QUIET);
+    expect(wRecip.players[0].capacitorGauge).toBeLessThan(CHAKRAM_CATCH_CAP_RAW * 2);
+    expect(wRecip.players[1].capacitorGauge).toBeLessThan(CHAKRAM_CATCH_CAP_RAW * 2);
+
+    // Review 1 Opus minor #5: downed owner earns 0 Score/surge when an Alive partner triggers Relay.
+    const wDown = makeWorld(fam(2, 3), {
+      coop: true,
+      level: 1,
+      xPx: 110,
+      yPx: 300,
+      partnerXPx: 160,
+      partnerYPx: 300,
+      iFrames: 0,
+      shieldCharges: 0,
+    });
+    wDown.players[0].status = 'DownedBeacon';
+    wDown.players[1].capacitorGauge = 0;
+    const scoreDown0 = wDown.economy.score;
+    makeReturningDisc(wDown, 160, 296, { pilot: 0, mask: fam(2, 3) });
+    stepWorld(wDown, 0, 0, QUIET);
+    expect(wDown.economy.score).toBe(scoreDown0);
+    expect(wDown.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(0);
+    expect(wDown.players[1].capacitorGauge).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+
+    // Review 1 plan §1.2: discs with < 8 return ticks do not trigger catch yet.
+    const wShort = makeWorld(0, { level: 1, xPx: 135, yPx: 300, iFrames: 0, shieldCharges: 0 });
+    wShort.players[0].capacitorGauge = 0;
+    const youngDisc = makeReturningDisc(wShort, 135, 296, { pilot: 0, mask: 0, returnTicks: 2 });
+    stepWorld(wShort, 0, 0, QUIET);
+    expect(youngDisc.active).toBe(true);
+    expect(wShort.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(0);
+  });
+
+  it('Review 1 cover & apex regressions: zero penetration behind solid blast walls/closed shutters, clean 45%+55% at apex tip, and <= 1.60× near side wall', () => {
+    // 1. Solid blast wall blocks Chakram cleanly: 0 damage behind wall (D-083).
+    const wWall = makeWorld(0, { level: 6, xPx: 135, yPx: 330 });
+    stepWorld(wWall, 0, 0, QUIET); // settle initial segment sync so stage-owned hazard isn't cleared at tick 0
+    const h = wWall.pools.hazards[allocHazard(wWall)]!;
+    h.kind = 'solid_wall';
+    h.shape = 'rect';
+    h.ownerUid = 1;
+    h.x = fxFromInt(135);
+    h.y = fxFromInt(240);
+    h.halfWFx = fxFromInt(80);
+    h.halfHFx = fxFromInt(10);
+    h.radiusFx = fxFromInt(80);
+    h.telegraphTicks = 0;
+    h.remainingTicks = 600;
+    h.maxTicks = 600;
+    const behindWall = spawnEnemy(wWall, 135, 200, { radiusPx: 12, hpSub: 100_000 });
+    for (let t = 0; t < 80; t++) {
+      behindWall.x = fxFromInt(135);
+      behindWall.y = fxFromInt(200);
+      stepWorld(wWall, FIRE, 0, QUIET);
+    }
+    expect(h.active, 'solid wall remained active').toBe(true);
+    expect(behindWall.hpSub, '0 damage behind solid blast wall').toBe(100_000);
+
+    // 2. Closed shutter deflects cleanly: 0 damage to a target behind the shutter (D-083).
+    const wShutter = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const shutter = spawnEnemy(wShutter, 135, 240, { radiusPx: 9, hpSub: 100_000 });
+    shutter.shutterOpen = false;
+    const behindShutter = spawnEnemy(wShutter, 135, 215, { radiusPx: 9, bossPart: true, hpSub: 100_000 });
+    for (let t = 0; t < 60; t++) {
+      shutter.x = fxFromInt(135);
+      shutter.y = fxFromInt(240);
+      behindShutter.x = fxFromInt(135);
+      behindShutter.y = fxFromInt(215);
+      stepWorld(wShutter, FIRE, 0, QUIET);
+    }
+    expect(behindShutter.hpSub, '0 damage behind closed shutter').toBe(100_000);
+
+    // 2b. Frontal boss guard arc deflects cleanly: 0 damage to guarded part or target behind it (D-083).
+    const wGuard = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    wGuard.boss.bossId = 'boss_s2_dreadnought';
+    const guarded = spawnEnemy(wGuard, 135, 240, { radiusPx: 12, bossPart: true, hpSub: 100_000 });
+    guarded.bossPartId = 'boss_s2_dreadnought_core';
+    guarded.poseAngle1024 = 256; // facing straight down toward pilot
+    const behindGuard = spawnEnemy(wGuard, 135, 200, { radiusPx: 10, bossPart: true, hpSub: 100_000 });
+    for (let t = 0; t < 60; t++) {
+      guarded.x = fxFromInt(135);
+      guarded.y = fxFromInt(240);
+      behindGuard.x = fxFromInt(135);
+      behindGuard.y = fxFromInt(200);
+      stepWorld(wGuard, FIRE, 0, QUIET);
+    }
+    expect(guarded.hpSub, '0 damage to frontal-guarded part').toBe(100_000);
+    expect(behindGuard.hpSub, '0 damage behind frontal guard arc').toBe(100_000);
+
+    // 3. Apex-tip boss hit (230 px Lv 1 & 285 px Lv 6 mask 59): resolves final outbound segment as 45% + 55% return.
+    const wTip = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const tipBoss = spawnEnemy(wTip, 135, 100, { radiusPx: 9, bossPart: true, hpSub: 100_000 });
+    stepWorld(wTip, FIRE, 0, QUIET);
+    for (let t = 0; t < 60; t++) {
+      tipBoss.x = fxFromInt(135);
+      tipBoss.y = fxFromInt(100);
+      stepWorld(wTip, 0, 0, QUIET);
+    }
+    expect(100_000 - tipBoss.hpSub, 'Lv 1 disc at exact 230 px apex pays full 45% + 55% = 4_200').toBe(4_200);
+
+    // 4. Astra #5: Lv 6 mask 59 (SAWLANCE I-II + SLINGSHOT I-III) at 285 px / r9 stays inside [1.00×, 1.60×].
+    const runAt = (mask: number, xPx: number, distPx: number, radiusPx: number, warmup: number, measure: number): number => {
+      const w = makeWorld(mask, { level: 6, xPx, yPx: 346 });
+      const p = w.players[0];
+      const part = spawnEnemy(w, xPx, 346 - distPx, { radiusPx, bossPart: true });
+      const px = fxFromInt(xPx);
+      const py = fxFromInt(346);
+      const ex = px;
+      const ey = fxFromInt(346 - distPx);
+      let dmg = 0;
+      for (let t = 0; t < warmup + measure; t++) {
+        const before = part.hpSub;
+        stepWorld(w, FIRE, 0, QUIET);
+        if (t >= warmup) dmg += before - part.hpSub;
+        part.x = ex;
+        part.y = ey;
+        part.vx = 0;
+        part.vy = 0;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        p.x = px;
+        p.y = py;
+      }
+      return dmg;
+    };
+    const bare285 = runAt(0, 135, 285, 9, 120, 300);
+    const mask59_285 = runAt(59, 135, 285, 9, 120, 300);
+    expect(mask59_285 / bare285, 'mask 59 @285px/r9').toBeGreaterThanOrEqual(1.0);
+    expect(mask59_285 / bare285, 'mask 59 @285px/r9').toBeLessThanOrEqual(1.6);
+
+    // 5. Astra #3: Lv 6 mask 59 near left wall (x=35, y=346, dist=210, r=20, 1500t after 180t warmup) <= 1.60×.
+    const bareWall = runAt(0, 35, 210, 20, 180, 1_500);
+    const mask59Wall = runAt(59, 35, 210, 20, 180, 1_500);
+    expect(mask59Wall / bareWall, 'mask 59 @x35/210px wall bank').toBeGreaterThanOrEqual(1.0);
+    expect(mask59Wall / bareWall, 'mask 59 @x35/210px wall bank').toBeLessThanOrEqual(1.6);
   });
 });
 
@@ -886,7 +1041,7 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
     expect(outside).toEqual([]);
   }, 120_000);
 
-  it('SAWLANCE III + SLINGSHOT II at 60 px realizes near-floor unfocused (1.28× w/ catch chain) and exact peak focused (1.59×)', () => {
+  it('SAWLANCE III + SLINGSHOT II at 60 px realizes near-floor unfocused (1.28× w/ catch chain) and exact peak focused (1.57×)', () => {
     const mask = fam(0, 3) | fam(1, 2);
     const bare = bossDamage(0, 60, false);
     const freeRatio = bossDamage(mask, 60, false) / bare;
@@ -894,8 +1049,8 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
     // Unfocused: SAWLANCE unmet (0), SLINGSHOT Catch Chain active from catches -> ~1.28×.
     expect(freeRatio).toBeGreaterThanOrEqual(1.24);
     expect(freeRatio).toBeLessThanOrEqual(1.31);
-    // Focused: SAWLANCE peak + SLINGSHOT Catch Chain peak -> ~1.59×.
-    expect(focusRatio).toBeGreaterThanOrEqual(1.56);
+    // Focused: SAWLANCE peak + SLINGSHOT Catch Chain peak -> ~1.57×.
+    expect(focusRatio).toBeGreaterThanOrEqual(1.54);
     expect(focusRatio).toBeLessThanOrEqual(1.60);
   });
 

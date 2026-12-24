@@ -326,8 +326,8 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     id: 'kit_chakram_sawlance',
     weaponId: 'wpn_chakram',
     familyIndex: 0,
-    name: 'Apex Saw',
-    tagline: 'Hold Focus to saw targets and cleave boss armor.',
+    name: 'Saw Lance',
+    tagline: 'Hold Focus to saw targets and strip stage armor.',
     overhaulBitOrder: [F0R1, F0R2, F1R1, F0R3, F1R2],
     moduleOrder: [
       'sys_active_echo',

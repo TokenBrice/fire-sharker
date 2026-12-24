@@ -42,7 +42,6 @@ import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
 import {
   ANGLE_DOWN,
   ANGLE_UP,
-  absInt,
   clampInt,
   divTrunc,
   fanOffset,
@@ -91,8 +90,6 @@ import {
   availablePilotSlowFields,
   countPilotOrbiters,
   emitTierVolley,
-  fanVolleyExpectation,
-  laneHitsTarget,
   plantOrRefreshAnchor,
   spawnOrbiter,
   spawnShotAt,
@@ -107,6 +104,7 @@ export const CHAKRAM_REG = {
   CATCH_CHAIN_STACKS: 2,
   CATCH_CHAIN_TICKS: 3,
   GUILLOTINE_COUNTER: 4,
+  LAST_PARTNER_PAY_TICK: 5,
 } as const;
 
 /** Grand Glaive (`Glaive Guillotine`, SAWLANCE Rank III) `shotClass` tag. */
@@ -138,6 +136,10 @@ const CHAKRAM_BASE_RETURN_TURN_ANG = 36;
 const CHAKRAM_APEX_TOP_Y_FX = 3_072;
 const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 const CHAKRAM_RETURN_LIFE_SLACK_TICKS = 160;
+/** Minimum ticks spent in Phase 2 (Return) before Kinetic Catch or Wingmate Relay triggers (plan §1.2). */
+export const CHAKRAM_MIN_RETURN_CATCH_TICKS = 8;
+/** Hashed per-shot mark (`shot.orbitCenterPilot`) preventing one disc from paying Wingmate Relay twice. */
+const CHAKRAM_RELAYED_MARK = -3;
 
 /** Overhaul secondary tuning. */
 const CATCH_CHAIN_MAX_STACKS = 3;
@@ -186,8 +188,8 @@ function pilotFights(plane: Readonly<PlayerState>): boolean {
 }
 
 /** Lossless signed variant packing (`0` when all components are `0`). */
-function encodeVariant(skewAng: number, guillotineBit: number, chainStacks: number): number {
-  return (skewAng << 3) | ((guillotineBit & 1) << 2) | (chainStacks & 3);
+function encodeVariant(skewAng: number, surgeBit: number, guillotineBit: number, chainStacks: number): number {
+  return (skewAng << 4) | ((surgeBit & 1) << 3) | ((guillotineBit & 1) << 2) | (chainStacks & 3);
 }
 
 function decodeChainStacks(variant: number): number {
@@ -198,8 +200,12 @@ function decodeGuillotineBit(variant: number): boolean {
   return ((variant >> 2) & 1) !== 0;
 }
 
+function decodeSurgeBit(variant: number): boolean {
+  return ((variant >> 3) & 1) !== 0;
+}
+
 function decodeSkewAng(variant: number): number {
-  return variant >> 3;
+  return variant >> 4;
 }
 
 /** Bounded shortest-arc angular turn in Angle1024. */
@@ -319,9 +325,10 @@ function plantWakeAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot
 }
 
 /** Transitions a primary disc into Phase 1 (Apex Hover) and plants a Slipstream Wake anchor if owned. */
-function enterApexHover(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): void {
+function enterApexHover(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, fromApexStop = false): void {
+  const hover = apexHoverTicksFor(ctx.tables, shot);
   shot.returnPhase = 1;
-  shot.apexTicks = apexHoverTicksFor(ctx.tables, shot);
+  shot.apexTicks = fromApexStop ? maxInt(1, hover - 1) : hover;
   shot.vx = 0;
   shot.vy = 0;
   if (ownedRank(shot.upgradeMask, FAMILY_ROLE) >= 2) {
@@ -329,10 +336,26 @@ function enterApexHover(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   }
 }
 
+/** Per-recipient catch payout cooldown check (prevents double-credit on simultaneous reciprocal relays). */
+function canReceiveCatchPay(ownerRegs: readonly number[], recipient: Readonly<PlayerState>, tick: number): boolean {
+  const lastPlusOne =
+    recipient.weaponId === 'wpn_chakram'
+      ? recipient.overhaulRegs[CHAKRAM_REG.LAST_CATCH_PAY_TICK]!
+      : ownerRegs[CHAKRAM_REG.LAST_PARTNER_PAY_TICK]!;
+  return lastPlusOne === 0 || tick - (lastPlusOne - 1) >= CHAKRAM_CATCH_COOLDOWN_TICKS;
+}
+
+function markRecipientCatchPay(ownerRegs: number[], recipient: PlayerState, tick: number): void {
+  if (recipient.weaponId === 'wpn_chakram') {
+    recipient.overhaulRegs[CHAKRAM_REG.LAST_CATCH_PAY_TICK] = tick + 1;
+  } else {
+    ownerRegs[CHAKRAM_REG.LAST_PARTNER_PAY_TICK] = tick + 1;
+  }
+}
+
 /**
- * Credits `kinetic_catch` to pilot `p` (and optional co-op relay partner `relayPartner`).
- * Surge & Catch Chain refresh on every catch; Capacitor + Score + proc event are rate-limited by
- * `CHAKRAM_CATCH_COOLDOWN_TICKS` (12t).
+ * Credits `kinetic_catch` to pilot `p` (gated strictly on `plane.status === 'Alive'`) and optional Alive co-op
+ * relay partner `relayPartner`. Each recipient enforces its own `CHAKRAM_CATCH_COOLDOWN_TICKS` (12t) window.
  */
 function triggerKineticCatch(
   ctx: V07ShotEmitterContext,
@@ -341,25 +364,29 @@ function triggerKineticCatch(
   relayPartner: PlayerState | null,
 ): void {
   const regs = p.overhaulRegs;
-  regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
-  if (ownedRank(p.upgradeMask, FAMILY_FLIGHT) >= 2) {
-    const chainPrm = chakramParams(ctx.tables, FAMILY_FLIGHT, 2);
-    regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = minInt(CATCH_CHAIN_MAX_STACKS, regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! + 1);
-    regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = chainPrm.durationTicks ?? 90;
-  }
-  const lastPayPlusOne = regs[CHAKRAM_REG.LAST_CATCH_PAY_TICK]!;
-  const canPay = lastPayPlusOne === 0 || ctx.world.tick - (lastPayPlusOne - 1) >= CHAKRAM_CATCH_COOLDOWN_TICKS;
-  if (canPay) {
-    regs[CHAKRAM_REG.LAST_CATCH_PAY_TICK] = ctx.world.tick + 1;
-    creditCapacitor(ctx.world, plane, CHAKRAM_CATCH_CAP_RAW, 'catch');
-    ctx.world.economy.score += CHAKRAM_CATCH_SCORE;
-    if (relayPartner !== null) {
-      creditCapacitor(ctx.world, relayPartner, CHAKRAM_CATCH_CAP_RAW, 'catch');
-      ctx.emitProc(p, 'chakram_relay', relayPartner.x, relayPartner.y);
-    } else {
-      ctx.emitProc(p, 'chakram_catch', plane.x, plane.y);
+  const tick = ctx.world.tick;
+  const ownerAlive = plane.active && plane.status === 'Alive';
+
+  if (ownerAlive) {
+    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+    if (ownedRank(p.upgradeMask, FAMILY_FLIGHT) >= 2) {
+      const chainPrm = chakramParams(ctx.tables, FAMILY_FLIGHT, 2);
+      regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = minInt(CATCH_CHAIN_MAX_STACKS, regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! + 1);
+      regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = chainPrm.durationTicks ?? 90;
     }
-  } else if (relayPartner !== null) {
+    if (canReceiveCatchPay(regs, plane, tick)) {
+      markRecipientCatchPay(regs, plane, tick);
+      creditCapacitor(ctx.world, plane, CHAKRAM_CATCH_CAP_RAW, 'catch');
+      ctx.world.economy.score += CHAKRAM_CATCH_SCORE;
+      if (relayPartner === null) ctx.emitProc(p, 'chakram_catch', plane.x, plane.y);
+    }
+  }
+
+  if (relayPartner !== null && relayPartner.active && relayPartner.status === 'Alive') {
+    if (canReceiveCatchPay(regs, relayPartner, tick)) {
+      markRecipientCatchPay(regs, relayPartner, tick);
+      creditCapacitor(ctx.world, relayPartner, CHAKRAM_CATCH_CAP_RAW, 'catch');
+    }
     ctx.emitProc(p, 'chakram_relay', relayPartner.x, relayPartner.y);
   }
 }
@@ -433,7 +460,7 @@ function fireGuillotineVolley(
     glaiveSpeedFx,
     CHAKRAM_GUILLOTINE_RADIUS_FX,
     scaleBps(coreDmgSub, params.dmgBps),
-    centre.pierce + (prm3.pierceBonus ?? 1) + params.extraPierce + volley.extraPierce,
+    centre.pierce + params.extraPierce + volley.extraPierce,
     glaiveApexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS,
     glaiveRangeFx,
   );
@@ -570,67 +597,49 @@ function stepRelayOrbitersSetup(ctx: V07ShotEmitterContext, p: V07PilotWeaponVie
 /* Boss expectation (analytic, mirrors `fire` & wall-bank geometry)    */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Exact discrete-tick outbound + wall-bank + return expectation (bps) of one Chakram lane.
+ * Steps the exact same integer sequence as `stepHomingAndRicochetShots` + `stepPlayerShots` at the
+ * volley's actual launch speed so wall bounces, apex timing and return paths match live physics 1:1.
+ */
 function laneExpectationBps(
   x0: number,
   y0: number,
   angleAng: number,
   speedFx: number,
   radiusFx: number,
-  lifeTicks: number,
+  rangeFx: number,
   bounces: number,
   geo: BossHitGeometry,
 ): number {
-  const reach = lifeTicks * speedFx;
-  if (laneHitsTarget(x0, y0, angleAng, radiusFx, reach, geo)) return BPS_ONE;
-  if (bounces <= 0) return 0;
-
+  const actualSpeed = maxInt(1, speedFx);
+  const lifeTicks = maxInt(1, divTrunc(rangeFx, actualSpeed));
+  const hitR = radiusFx + geo.tr;
   let x = x0;
   let y = y0;
-  let ang = angleAng;
-  let life = lifeTicks;
-  let bounced = false;
+  let vx = fxMul(fxCos(angleAng), actualSpeed);
+  let vy = fxMul(fxSin(angleAng), actualSpeed);
+  let remBounces = bounces;
 
-  for (let b = 0; b < bounces && life > 0; b++) {
-    const vx = fxMul(fxCos(ang), speedFx);
-    const vy = fxMul(fxSin(ang), speedFx);
-    if (vx === 0) break;
-    const wall = vx > 0 ? PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX : WALL_BANK_MARGIN_FX;
-    const gap = vx > 0 ? wall - x : x - wall;
-    if (gap <= 0) break;
-    const speedX = absInt(vx);
-    const crossTicks = divTrunc(gap + speedX - 1, speedX);
-    if (crossTicks >= life) break;
-    const ny = y + crossTicks * vy;
-    if (ny <= CHAKRAM_APEX_TOP_Y_FX) {
-      if (vy < 0) {
-        const topTicks = maxInt(0, divTrunc(y - CHAKRAM_APEX_TOP_Y_FX, absInt(vy)));
-        x += topTicks * vx;
-        y = CHAKRAM_APEX_TOP_Y_FX;
+  for (let t = 0; t < lifeTicks; t++) {
+    if (remBounces > 0) {
+      const left = x <= WALL_BANK_MARGIN_FX && vx < 0;
+      const right = x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && vx > 0;
+      if (left || right) {
+        x = left ? WALL_BANK_MARGIN_FX : PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
+        vx = -vx;
+        remBounces -= 1;
       }
-      life = 0;
-      break;
     }
-    x = wall;
+    const nx = x + vx;
+    const ny = y + vy;
+    if (fxSegmentHitsCircle(x, y, nx, ny, geo.tx, geo.ty, hitR)) return BPS_ONE;
+    x = nx;
     y = ny;
-    ang = (512 - ang) & ANGLE_MASK;
-    life -= crossTicks;
-    bounced = true;
-    if (laneHitsTarget(x, y, ang, radiusFx, life * speedFx, geo)) return BPS_ONE;
+    if (y <= CHAKRAM_APEX_TOP_Y_FX) break;
   }
 
-  if (!bounced) return 0;
-
-  if (life > 0) {
-    const vx = fxMul(fxCos(ang), speedFx);
-    const vy = fxMul(fxSin(ang), speedFx);
-    let steps = life;
-    if (vy < 0 && y + steps * vy < CHAKRAM_APEX_TOP_Y_FX) {
-      steps = maxInt(0, divTrunc(y - CHAKRAM_APEX_TOP_Y_FX, absInt(vy)));
-    }
-    x = clampInt(x + steps * vx, WALL_BANK_MARGIN_FX, PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX);
-    y = maxInt(CHAKRAM_APEX_TOP_Y_FX, y + steps * vy);
-  }
-  return fxSegmentHitsCircle(x, y, geo.cx, geo.cy, geo.tx, geo.ty, radiusFx + geo.tr) ? CHAKRAM_RETURN_DMG_BPS : 0;
+  return fxSegmentHitsCircle(x, y, geo.cx, geo.cy, geo.tx, geo.ty, hitR) ? CHAKRAM_RETURN_DMG_BPS : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -690,9 +699,10 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
         ? divTrunc(p.steerBps * (chakramParams(ctx.tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 128), BPS_ONE)
         : 0;
 
+    const surgeBit = regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0 ? 1 : 0;
     FIRE_MODS.tier = tierDef;
     FIRE_MODS.skewAng = skewAng;
-    FIRE_MODS.variant = encodeVariant(skewAng, isGuillotine ? 1 : 0, chainStacks);
+    FIRE_MODS.variant = encodeVariant(skewAng, surgeBit, isGuillotine ? 1 : 0, chainStacks);
     FIRE_MODS.sawlanceCond = fireSawlanceConditionBps(ctx.tables, p, rank0, isGuillotine);
 
     if (isGuillotine) {
@@ -774,9 +784,18 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
       const shotRank2 = ownedRank(shot.upgradeMask, FAMILY_ROLE);
 
       if (shot.returnPhase === 0) {
-        shot.apexTicks -= 1;
-        if (shot.apexTicks <= 0 || shot.y <= CHAKRAM_APEX_TOP_Y_FX) {
-          enterApexHover(ctx, p, shot);
+        if (shot.vx === 0 && shot.vy === 0) {
+          // Final outbound segment already cleared Step 7 collision on the prior tick; enter apex hover now.
+          enterApexHover(ctx, p, shot, true);
+        } else {
+          shot.apexTicks -= 1;
+          if (shot.apexTicks <= 0 || shot.y <= CHAKRAM_APEX_TOP_Y_FX) {
+            // Stop at apex while keeping returnPhase === 0 through this tick's Step 7 collision pass so
+            // targets at the exact apex tip receive 45% outbound + preserved return budget.
+            shot.apexTicks = 0;
+            shot.vx = 0;
+            shot.vy = 0;
+          }
         }
       } else if (shot.returnPhase === 1) {
         shot.vx = 0;
@@ -803,6 +822,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
         shot.apexTicks -= 1;
         if (shot.apexTicks <= 0) {
           shot.returnPhase = 2;
+          shot.apexTicks = 0;
           shot.hitUids.length = 0;
           const returnSpeed = computeReturnSpeedFx(tables, shot);
           const initAng =
@@ -814,7 +834,8 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           shot.vy = fxMul(fxSin(initAng), returnSpeed);
         }
       } else {
-        // Phase 2: Return sweep (NEVER steers toward enemies).
+        // Phase 2: Return sweep (NEVER steers toward enemies). `apexTicks` counts return ticks elapsed.
+        shot.apexTicks += 1;
         if (shotRank2 >= 1) {
           const reflectDmg = scaleBps(shot.damageSub, BLADE_PARRY_REFLECT_DMG_BPS);
           for (const b of ctx.world.pools.enemyBullets) {
@@ -825,15 +846,23 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           }
         }
 
-        // AEGIS Rank III Wingmate Relay (co-op returning-disc relay catch).
-        if (shotRank2 >= 3 && partnerAlive && fxWithinRadius(shot.x, shot.y, partner.x, partner.y, CHAKRAM_CATCH_RADIUS_FX)) {
+        const catchEligible = shot.apexTicks >= CHAKRAM_MIN_RETURN_CATCH_TICKS;
+
+        // AEGIS Rank III Wingmate Relay: pay once per disc as it passes an Alive partner, and let the
+        // disc keep flying home to its owner so co-op positioning never loses return damage (D-077).
+        if (
+          catchEligible &&
+          shotRank2 >= 3 &&
+          partnerAlive &&
+          shot.orbitCenterPilot !== CHAKRAM_RELAYED_MARK &&
+          fxWithinRadius(shot.x, shot.y, partner.x, partner.y, CHAKRAM_CATCH_RADIUS_FX)
+        ) {
+          shot.orbitCenterPilot = CHAKRAM_RELAYED_MARK;
           triggerKineticCatch(ctx, p, plane, partner);
-          shot.active = false;
-          continue;
         }
 
         // Base Kinetic Catch by own Alive pilot.
-        if (alive && fxWithinRadius(shot.x, shot.y, plane.x, plane.y, CHAKRAM_CATCH_RADIUS_FX)) {
+        if (catchEligible && alive && fxWithinRadius(shot.x, shot.y, plane.x, plane.y, CHAKRAM_CATCH_RADIUS_FX)) {
           triggerKineticCatch(ctx, p, plane, null);
           shot.active = false;
           continue;
@@ -934,12 +963,15 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, variant) {
-    if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
-
-    const v = variant ?? 0;
-    const rank0 = ownedRank(mask, FAMILY_FOCUS);
-    const rank1 = ownedRank(mask, FAMILY_FLIGHT);
+    const v = mask === 0 ? 0 : (variant ?? 0);
+    const rank0 = mask === 0 ? 0 : ownedRank(mask, FAMILY_FOCUS);
+    const rank1 = mask === 0 ? 0 : ownedRank(mask, FAMILY_FLIGHT);
     const chainStacks = rank1 >= 2 ? decodeChainStacks(v) : 0;
+    const surgeBit = mask !== 0 && decodeSurgeBit(v);
+    const speedBps = maxInt(
+      surgeBit ? CHAKRAM_CATCH_SPEED_BPS : BPS_ONE,
+      chainStacks > 0 ? catchChainSpeedBps(tables, chainStacks) : BPS_ONE,
+    );
     const isGuillotine = focused && rank0 >= 3 && (shotClass === CHAKRAM_GUILLOTINE_CLASS || decodeGuillotineBit(v));
     const skewAng = !focused && rank1 >= 1 ? decodeSkewAng(v) : 0;
     const coneBps = focused && rank0 >= 1 ? (chakramParams(tables, FAMILY_FOCUS, 1).coneBps ?? 5_000) : BPS_ONE;
@@ -954,10 +986,10 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
         if ((em.shotClass ?? 1) <= 1) coreDmgSub += em.damageSub * em.count;
       }
       const glaiveRange = prm3.rangeFx ?? 79_360;
-      const glaiveLife = maxInt(1, divTrunc(glaiveRange, maxInt(1, centre.speedFx)));
+      const glaiveSpeed = maxInt(1, scaleBps(centre.speedFx, speedBps));
       const gx0 = geo.cx;
       const gy0 = geo.cy - centre.muzzleOffsetFx;
-      const gHitBps = laneExpectationBps(gx0, gy0, ANGLE_UP, centre.speedFx, CHAKRAM_GUILLOTINE_RADIUS_FX, glaiveLife, bounces, geo);
+      const gHitBps = laneExpectationBps(gx0, gy0, ANGLE_UP, glaiveSpeed, CHAKRAM_GUILLOTINE_RADIUS_FX, glaiveRange, bounces, geo);
       if (gHitBps === BPS_ONE) {
         e += scaleBps(coreDmgSub, CHAKRAM_OUTBOUND_DMG_BPS + CHAKRAM_GUILLOTINE_RETURN_DMG_BPS) * BPS_ONE;
       } else if (gHitBps > 0) {
@@ -967,26 +999,26 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
       for (const em of tierDef.emitters) {
         if ((em.shotClass ?? 1) <= 1) continue;
         const spreadAng = scaleBps(em.spreadAng, coneBps);
-        const lifeTicks = maxInt(1, divTrunc(em.rangeFx, maxInt(1, em.speedFx)));
+        const speedFx = maxInt(1, scaleBps(em.speedFx, speedBps));
         const x0 = geo.cx + (em.offsetXFx ?? 0);
         const y0 = geo.cy - em.muzzleOffsetFx;
         for (let i = 0; i < em.count; i++) {
           const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
-          const hitBps = laneExpectationBps(x0, y0, ang, em.speedFx, em.hitboxRadiusFx, lifeTicks, bounces, geo);
+          const hitBps = laneExpectationBps(x0, y0, ang, speedFx, em.hitboxRadiusFx, em.rangeFx, bounces, geo);
           if (hitBps > 0) e += em.damageSub * hitBps;
         }
       }
     } else {
       for (const em of tierDef.emitters) {
         const spreadAng = scaleBps(em.spreadAng, coneBps);
-        const lifeTicks = maxInt(1, divTrunc(em.rangeFx, maxInt(1, em.speedFx)));
+        const speedFx = maxInt(1, scaleBps(em.speedFx, speedBps));
         const x0 = geo.cx + (em.offsetXFx ?? 0);
         const y0 = geo.cy - em.muzzleOffsetFx;
         for (let i = 0; i < em.count; i++) {
           const offset = fanOffset(spreadAng, em.count, i);
           const lean = skewAng !== 0 ? curvePullLeanAng(tierDef, em, offset, skewAng) : 0;
           const ang = (ANGLE_UP + offset + lean) & ANGLE_MASK;
-          const hitBps = laneExpectationBps(x0, y0, ang, em.speedFx, em.hitboxRadiusFx, lifeTicks, bounces, geo);
+          const hitBps = laneExpectationBps(x0, y0, ang, speedFx, em.hitboxRadiusFx, em.rangeFx, bounces, geo);
           if (hitBps > 0) e += em.damageSub * hitBps;
         }
       }

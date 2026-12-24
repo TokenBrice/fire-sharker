@@ -35,6 +35,8 @@ import { getWeaponTier, type WeaponLevel } from '@content/types';
 import {
   BPS_ONE,
   MAX_WING_PODS,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
   POD_TRAIL_SAMPLES,
   POD_TRAIL_STEP_FX,
 } from '@sim/constants';
@@ -150,22 +152,32 @@ function isPrimary(s: V07ShotSlotView): boolean {
 }
 
 /** Same-tick dedupe for Crossfire Lattice stage armor shred so simultaneous pod bolts shred once per target. */
-let latticeShredWorld: object | null = null;
-let latticeShredTick = -1;
-let latticeShredCount = 0;
-const LATTICE_SHRED_KEYS = new Int32Array(64);
+const LATTICE_SHRED_KEYS_P0 = new Int32Array(32);
+const LATTICE_SHRED_KEYS_P1 = new Int32Array(32);
+const latticeShredWorld: [object | null, object | null] = [null, null];
+const latticeShredTick: [number, number] = [-1, -1];
+const latticeShredCount: [number, number] = [0, 0];
+
+/** Unconditionally resets `pilot`'s shred dedupe before collisions (keeps in-place `restoreWorldState` replays deterministic). */
+function resetLatticeShredForPilot(world: { readonly tick: number }, pilot: 0 | 1): void {
+  latticeShredWorld[pilot] = world;
+  latticeShredTick[pilot] = world.tick;
+  latticeShredCount[pilot] = 0;
+}
 
 function claimLatticeShred(world: { readonly tick: number }, pilot: 0 | 1, enemyUid: number): boolean {
-  if (world !== latticeShredWorld || world.tick !== latticeShredTick) {
-    latticeShredWorld = world;
-    latticeShredTick = world.tick;
-    latticeShredCount = 0;
+  if (world !== latticeShredWorld[pilot] || world.tick !== latticeShredTick[pilot]) {
+    resetLatticeShredForPilot(world, pilot);
   }
-  const key = (enemyUid << 1) | pilot;
-  for (let i = 0; i < latticeShredCount; i++) {
-    if (LATTICE_SHRED_KEYS[i] === key) return false;
+  const keys = pilot === 0 ? LATTICE_SHRED_KEYS_P0 : LATTICE_SHRED_KEYS_P1;
+  const count = latticeShredCount[pilot];
+  for (let i = 0; i < count; i++) {
+    if (keys[i] === enemyUid) return false;
   }
-  if (latticeShredCount < LATTICE_SHRED_KEYS.length) LATTICE_SHRED_KEYS[latticeShredCount++] = key;
+  if (count < keys.length) {
+    keys[count] = enemyUid;
+    latticeShredCount[pilot] = count + 1;
+  }
   return true;
 }
 
@@ -190,27 +202,33 @@ function seedPodTrailAt(p: V07PilotWeaponView, x: number, y: number): void {
 }
 
 /**
- * Crossfire Lattice focused pod angle offset around the focal-point ray.
- * Inner pods converge directly through the focal point; outer pods cross-fan symmetrically by ±flankAng.
- * Shared by `syncPodState` and `bossVolleyExpectation` so analytic calibration matches live geometry identically.
+ * Crossfire Lattice focused focal X offset (8 px = 2_048 Fx): inner pods aim dead center through
+ * `(focusX, focusY)`, while outer pods cross symmetrically across the focal zone (`±8 px` at `160 px`)
+ * so their crossing rays land on `r >= 9 px` boss parts at both 60 px and 140 px without calibration inflation.
  */
-function focusedPodLatticeOffsetAng(podIdx: number, podCount: number, rankFocus: number, flankAng: number): number {
-  if (rankFocus < 2 || flankAng === 0) return 0;
+const LATTICE_CROSS_OFFSET_FX = 2_048;
+/** Brake Snap vanguard snap offsets (Fx) relative to pilot center when pods snap forward. */
+const BRAKE_SNAP_X_FX: readonly [number, number, number, number] = [-2_560, 2_560, -5_120, 5_120];
+const BRAKE_SNAP_Y_FX: readonly [number, number, number, number] = [-2_560, -2_560, -1_024, -1_024];
+const BRAKE_SNAP_CLAMP_MARGIN_FX = 2_048;
+
+function focusedPodTargetX(focusX: number, podIdx: number, podCount: number, rankFocus: number, flankAng: number): number {
+  if (rankFocus < 2 || flankAng === 0) return focusX;
   if (podCount >= 4) {
-    if (podIdx === 2) return -flankAng;
-    if (podIdx === 3) return flankAng;
-    return 0;
+    if (podIdx === 2) return focusX - LATTICE_CROSS_OFFSET_FX;
+    if (podIdx === 3) return focusX + LATTICE_CROSS_OFFSET_FX;
+    return focusX;
   }
   if (podCount === 3) {
-    if (podIdx === 1) return -flankAng;
-    if (podIdx === 2) return flankAng;
-    return 0;
+    if (podIdx === 1) return focusX - LATTICE_CROSS_OFFSET_FX;
+    if (podIdx === 2) return focusX + LATTICE_CROSS_OFFSET_FX;
+    return focusX;
   }
   if (podCount === 2) {
-    const half = flankAng >> 1;
-    return podIdx === 0 ? -half : podIdx === 1 ? half : 0;
+    const half = LATTICE_CROSS_OFFSET_FX >> 1;
+    return podIdx === 0 ? focusX - half : podIdx === 1 ? focusX + half : focusX;
   }
-  return 0;
+  return focusX;
 }
 
 /**
@@ -295,8 +313,8 @@ function syncPodState(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
       const focusY = plane.y - reticleRangeFx;
       const podCount = activeWaspPodCount(p.weaponLevel);
       for (let k = 0; k < MAX_WING_PODS; k++) {
-        const baseAng = fxAtan2(focusY - p.podPosY[k]!, focusX - p.podPosX[k]!) & ANGLE_MASK;
-        p.podAimAng[k] = (baseAng + focusedPodLatticeOffsetAng(k, podCount, rankFocus, flankAng)) & ANGLE_MASK;
+        const tx = focusedPodTargetX(focusX, k, podCount, rankFocus, flankAng);
+        p.podAimAng[k] = fxAtan2(focusY - p.podPosY[k]!, tx - p.podPosX[k]!) & ANGLE_MASK;
       }
     }
   }
@@ -430,15 +448,27 @@ function stepBrakeSnap(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive:
   const jamScaleBps = prm.jamScaleBps ?? 0;
   const podCount = activeWaspPodCount(p.weaponLevel);
   const perPodDmg = maxInt(1, divTrunc(scaleBps(volleySub, BRAKE_SNAP_SPLASH_BPS), podCount));
+  const head = p.podTrailHead;
 
+  // Physically snap trailing pods forward into a vanguard arc ahead of the pilot and sync their trail slots
+  // so they hold the snapped-forward formation cleanly until the pilot flies again.
   for (let k = 0; k < podCount; k++) {
-    const px = p.podPosX[k]!;
-    const py = p.podPosY[k]!;
-    ctx.nonBossSplash(p, px, py, splashRadiusFx, perPodDmg, 'splash');
+    const offX = podCount === 1 ? 0 : BRAKE_SNAP_X_FX[k]!;
+    const offY = podCount === 1 ? -3_072 : BRAKE_SNAP_Y_FX[k]!;
+    const snapX = clampInt(plane.x + offX, BRAKE_SNAP_CLAMP_MARGIN_FX, PLAYFIELD_W_FX - BRAKE_SNAP_CLAMP_MARGIN_FX);
+    const snapY = clampInt(plane.y + offY, BRAKE_SNAP_CLAMP_MARGIN_FX, PLAYFIELD_H_FX - BRAKE_SNAP_CLAMP_MARGIN_FX);
+    p.podPosX[k] = snapX;
+    p.podPosY[k] = snapY;
+    p.podAimAng[k] = ANGLE_UP;
+    const sampleIdx = (head - (k + 1) * POD_LAG_STEP) & POD_TRAIL_MASK;
+    p.podTrailX[sampleIdx] = snapX;
+    p.podTrailY[sampleIdx] = snapY;
+
+    ctx.nonBossSplash(p, snapX, snapY, splashRadiusFx, perPodDmg, 'splash');
     for (const e of ctx.world.pools.enemies) {
       if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
       if (e.bossPartId === null && !e.shutterOpen) continue;
-      if (!fxWithinRadius(px, py, e.x, e.y, splashRadiusFx + e.radiusFx)) continue;
+      if (!fxWithinRadius(snapX, snapY, e.x, e.y, splashRadiusFx + e.radiusFx)) continue;
       ctx.jamEnemy(p, e, jamTicks, jamScaleBps);
     }
   }
@@ -642,14 +672,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     const overdriveActive = volley.rank1 >= 3 && regs[SEEKER_REG.OVERDRIVE_TICKS]! > 0;
     const arrayActive = volley.rank0 >= 3 && regs[SEEKER_REG.ARRAY_TICKS]! > 0;
     const condBps = computeSeekerConditionBps(ctx.tables, p.upgradeMask, p.focused, arrayActive, overdriveActive);
-
-    let swivelOffsetAng = 0;
-    if (!(p.focused && volley.rank0 >= 1)) {
-      let delta = ((p.podAimAng[0] ?? ANGLE_UP) - ANGLE_UP) & ANGLE_MASK;
-      if (delta >= 512) delta -= 1024;
-      swivelOffsetAng = delta;
-    }
-    const volleyVariant = (swivelOffsetAng << 1) | (overdriveActive ? 1 : 0);
+    // Variant tracks only Volt Overdrive cadence (never unfocused swivel, so dynamic pod positions cannot inflate E(0)/E(mask)).
+    const volleyVariant = overdriveActive ? 1 : 0;
 
     const podFocusPierce = p.focused && volley.rank0 >= 1 ? (seekerParams(ctx.tables, FAMILY_FOCUS, 1).pierceBonus ?? 1) : 0;
     const podFocusArmorPen = p.focused && volley.rank0 >= 2 ? (seekerParams(ctx.tables, FAMILY_FOCUS, 2).armorPenBps ?? 4_000) : 0;
@@ -751,6 +775,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   stepPilot(ctx, p) {
+    resetLatticeShredForPilot(ctx.world, p.pilot);
     syncPodState(ctx, p);
     const mask = p.upgradeMask;
     if (mask === 0) return;
@@ -826,7 +851,6 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     const speedBps =
       rankFlight >= 1 ? (seekerParams(tables, FAMILY_FLIGHT, 1).speedBps ?? BPS_ONE) : BPS_ONE;
     const overdriveActive = mask !== 0 && rankFlight >= 3 && variant !== undefined && (variant & 1) !== 0;
-    const swivelOffsetAng = mask === 0 || (focused && rankFocus >= 1) || variant === undefined ? 0 : variant >> 1;
     const reticleRangeFx =
       focused && rankFocus >= 1
         ? (seekerParams(tables, FAMILY_FOCUS, 1).reticleRangeFx ?? DEFAULT_RETICLE_RANGE_FX)
@@ -859,10 +883,10 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         const podY = geo.cy + (podIdx + 1) * POD_STATIONARY_STEP_FX;
         let aimAng: number;
         if (focused && rankFocus >= 1) {
-          const baseAng = fxAtan2(focusY - podY, focusX - podX) & ANGLE_MASK;
-          aimAng = (baseAng + focusedPodLatticeOffsetAng(podIdx, podCount, rankFocus, flankAng)) & ANGLE_MASK;
+          const tx = focusedPodTargetX(focusX, podIdx, podCount, rankFocus, flankAng);
+          aimAng = fxAtan2(focusY - podY, tx - podX) & ANGLE_MASK;
         } else {
-          aimAng = (ANGLE_UP + swivelOffsetAng) & ANGLE_MASK;
+          aimAng = ANGLE_UP;
         }
         for (let i = 0; i < em.count; i++) {
           let x0 = podX;

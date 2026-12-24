@@ -516,15 +516,15 @@ describe.each(CONTEXTS)('Refit v2 context helpers (%s context)', (_label, makeCt
 });
 
 /* ------------------------------------------------------------------ */
-/* Schema v9                                                           */
+/* Schema v10                                                          */
 /* ------------------------------------------------------------------ */
 
-describe('Refit v2 sim schema v9 (Flywheel)', () => {
-  it('bumps both schema versions to 9 with inert defaults', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(9);
-    expect(V07_SIM_SCHEMA_VERSION).toBe(9);
+describe('Roster v2 sim schema v10 (Wing-Pods & Chakram)', () => {
+  it('bumps both schema versions to 10 with inert defaults', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(10);
+    expect(V07_SIM_SCHEMA_VERSION).toBe(10);
     const world = makeWorld();
-    expect(world.schemaVersion).toBe(9);
+    expect(world.schemaVersion).toBe(10);
     const p = world.players[0];
     expect([p.focusPhysicalStreakTicks, p.focusCoastTicks]).toEqual([0, 0]);
     expect(p.overhaulRegs).toEqual(new Array(OVERHAUL_REG_COUNT).fill(0));

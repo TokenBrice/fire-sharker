@@ -52,6 +52,7 @@ export const ALL_WEAPONS: readonly WeaponId[] = [
   'wpn_spread',
   'wpn_seeker',
   'wpn_flame',
+  'wpn_chakram',
 ];
 
 export const ALL_PRESETS: readonly HumanSkillPreset[] = ['novice', 'average', 'skilled'];

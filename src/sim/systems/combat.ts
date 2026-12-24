@@ -49,12 +49,14 @@ import {
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import {
+  ANGLE_DOWN,
   absInt,
   clampInt,
   divTrunc,
   fxAimVelocity,
   fxAtan2,
   fxCos,
+  fxHypot,
   fxMul,
   fxSegmentHitsCircle,
   fxSin,
@@ -2310,6 +2312,28 @@ function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentReg
   return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, absInt(s.originY - s.y), lanceRange);
 }
 
+/**
+ * Deflects an outbound Kinetic Chakram disc off solid cover (blast wall, closed shutter, frontal guard arc,
+ * or shot-blocking enemy) directly into its return sweep aimed back at `shooter` (`ANGLE_DOWN` when not Alive),
+ * rewinding to `(prevX, prevY)` so the disc never penetrates behind cover (D-083).
+ */
+function deflectOutboundChakram(shot: V07ShotSlotView, shooter: Readonly<PlayerState>, excludeUid: number): void {
+  shot.x = shot.prevX;
+  shot.y = shot.prevY;
+  shot.returnPhase = 2;
+  shot.apexTicks = 0;
+  shot.hitUids.length = 0;
+  if (excludeUid >= 0) pushHitUidRing(shot, excludeUid);
+  const speedFx = maxInt(2_816, fxHypot(shot.vx, shot.vy));
+  const retAng =
+    shooter.active && shooter.status === 'Alive' && (shooter.x !== shot.x || shooter.y !== shot.y)
+      ? (fxAtan2(shooter.y - shot.y, shooter.x - shot.x) & 1023)
+      : ANGLE_DOWN;
+  shot.angleAng = retAng;
+  shot.vx = fxMul(fxCos(retAng), speedFx);
+  shot.vy = fxMul(fxSin(retAng), speedFx);
+}
+
 /** Core V2 (e): the frontal guard arc of live boss part `partId`, when it owns one. */
 function bossPartGuard(world: WorldState, registry: ContentRegistry, partId: string): BossGuardDef | null {
   const bossId = world.boss.bossId;
@@ -2362,15 +2386,12 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
     const weaponDef = registry.weapons[shooter.weaponId];
     const isChakramDisc = shot.weaponId === 'wpn_chakram' && !shot.isShrapnel && !shot.moduleShot;
     // Core V2 (e): a materialized solid blast wall stops every shot except the Rail Cannon slug (D-083);
-    // an outbound Kinetic Chakram deflects cleanly into its return sweep instead of despawning.
+    // an outbound Kinetic Chakram deflects cleanly into its return sweep (rewound & re-aimed so it never
+    // penetrates behind the wall), while a returning disc hitting a solid wall stops on the wall.
     if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
       if (isChakramDisc && shot.returnPhase === 0) {
-        shot.x = shot.prevX;
-        shot.y = shot.prevY;
-        shot.returnPhase = 2;
-        shot.apexTicks = 0;
-        shot.hitUids.length = 0;
-      } else if (!isChakramDisc) {
+        deflectOutboundChakram(shot, shooter, -1);
+      } else {
         shot.active = false;
       }
       const block = pushEvent(world.events, 'boss_attack_cue', world.tick, shot.pilot);
@@ -2379,7 +2400,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         block.xFx = shot.x;
         block.yFx = shot.y;
       }
-      if (!shot.active || (isChakramDisc && shot.returnPhase === 2)) continue;
+      continue;
     }
 
     for (let i = 0; i < enemies.length; i++) {
@@ -2410,10 +2431,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
         if (isChakramDisc) {
           if (shot.returnPhase === 0) {
-            shot.returnPhase = 2;
-            shot.apexTicks = 0;
-            shot.hitUids.length = 0;
-            pushHitUidRing(shot, e.uid);
+            deflectOutboundChakram(shot, shooter, e.uid);
             break;
           }
           pushHitUidRing(shot, e.uid);
@@ -2475,10 +2493,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           }
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
-              shot.returnPhase = 2;
-              shot.apexTicks = 0;
-              shot.hitUids.length = 0;
-              pushHitUidRing(shot, e.uid);
+              deflectOutboundChakram(shot, shooter, e.uid);
               break;
             }
             pushHitUidRing(shot, e.uid);
@@ -2548,11 +2563,13 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           }
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
-              shot.returnPhase = e.blocksShots ? 2 : 1;
-              shot.apexTicks = e.blocksShots ? 0 : 3;
               if (e.blocksShots) {
-                shot.hitUids.length = 0;
-                pushHitUidRing(shot, e.uid);
+                deflectOutboundChakram(shot, shooter, e.uid);
+              } else {
+                shot.returnPhase = 1;
+                shot.apexTicks = 3;
+                shot.vx = 0;
+                shot.vy = 0;
               }
               break;
             }
@@ -2601,14 +2618,13 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       if (isChakramDisc && (e.bossPartId !== null || e.blocksShots)) {
         if (wasOutboundChakram) {
           if (shot.returnPhase === 0) {
-            if (e.bossPartId !== null) {
+            if (e.bossPartId !== null && !e.blocksShots) {
               shot.returnPhase = 1;
               shot.apexTicks = 3;
+              shot.vx = 0;
+              shot.vy = 0;
             } else {
-              shot.returnPhase = 2;
-              shot.apexTicks = 0;
-              shot.hitUids.length = 0;
-              pushHitUidRing(shot, e.uid);
+              deflectOutboundChakram(shot, shooter, e.uid);
             }
           }
           break;

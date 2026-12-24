@@ -1333,27 +1333,29 @@ describe('Overhaul projectile travel', () => {
     }
   });
 
-  it('a missile drops a surviving pierced target and acquires the next foe even after spending its last pierce', () => {
+  it('a pierced Volt Wing-Pod bolt stays strictly ballistic and never acquires a homing target', () => {
     const world = makeWorld({ weaponId: 'wpn_seeker' });
     const first = spawnDummy(world, 0, -80 * FX_SCALE);
-    const next = spawnDummy(world, 0, -160 * FX_SCALE);
+    spawnDummy(world, 40 * FX_SCALE, -160 * FX_SCALE);
     const shot = world.pools.playerShots[allocPlayerShot(world)]!;
     shot.weaponId = 'wpn_seeker';
     shot.x = shot.prevX = first.x;
     shot.y = shot.prevY = first.y;
-    shot.vy = -FX_SCALE;
+    shot.vx = 0;
+    shot.vy = -2_304;
     shot.maxAgeTicks = 20;
     shot.damageSub = 100;
     shot.pierceRemaining = 1;
-    shot.homingTargetUid = first.uid;
-    shot.turnRateAng = 12;
+    shot.homingTargetUid = -1;
+    shot.turnRateAng = 0;
     const ctx = getLiveOverhaulContext(world, REGISTRY);
     stepPlayerDamageAndKills(world, REGISTRY, ctx);
     expect(first.hpSub).toBeGreaterThan(0);
     expect(shot.hitUids).toContain(first.uid);
     expect(shot.pierceRemaining).toBe(0);
     stepMotionAndEnemyAI(world, REGISTRY, ctx);
-    expect(shot.homingTargetUid).toBe(next.uid);
+    expect(shot.homingTargetUid).toBe(-1);
+    expect(shot.vx).toBe(0);
   });
 
   it('stretches only focused Lance Torch falloff beyond native reach', () => {

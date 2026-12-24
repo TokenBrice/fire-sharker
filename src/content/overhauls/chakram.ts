@@ -40,7 +40,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_900,
         primitive: 'standard',
-        params: { focusHoldTicks: 45, everyNth: 3, rangeFx: 79_360, pierceBonus: 1 },
+        params: { focusHoldTicks: 45, everyNth: 3, rangeFx: 79_360 },
       },
     ],
   },
