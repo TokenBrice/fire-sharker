@@ -562,9 +562,12 @@ export const WASP_HULL_TWIN_OFFSET_PX = 6;
 export const WASP_BASE_SWIVEL_ANG = 72;
 export const WASP_WHIP_SWIVEL_ANG = 102;
 /** Kinetic Chakram return steering limit (36 Ang/t base, +20 Ang/t with Curve Pull). */
-export const CHAKRAM_RETURN_TURN_RAD = (36 / 1024) * Math.PI * 2;
-const CHAKRAM_CURVE_TURN_BONUS_RAD = (20 / 1024) * Math.PI * 2;
-const CHAKRAM_CATCH_RADIUS_PX = 18;
+/** Base return steering in rad/tick (matches sim `CHAKRAM_BASE_RETURN_TURN_ANG = 2` above `plane.y - 52 px`, zero U-turns). */
+export const CHAKRAM_RETURN_TURN_RAD = (2 / 1024) * Math.PI * 2;
+const CHAKRAM_CURVE_TURN_BONUS_RAD = (5 / 1024) * Math.PI * 2;
+const CHAKRAM_RETURN_COMMIT_DY_PX = 52;
+const CHAKRAM_BASE_RETURN_SPEED_PX = 8.5;
+const CHAKRAM_CATCH_RADIUS_PX = 16;
 const CHAKRAM_TRAIL_MAX = 7;
 const ANGLE_MASK = 1023;
 
@@ -1010,11 +1013,12 @@ const CHAKRAM_APEX_TOP_Y_PX = 14;
 const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 /** Apex Saw focused hover duration (matches sim `SAWLANCE II` = 21 ticks). */
 const CHAKRAM_SAW_HOVER_TICKS = 21;
-/** Earliest return tick eligible for a pilot catch (matches sim `CHAKRAM_MIN_RETURN_CATCH_TICKS = 8`). */
-const CHAKRAM_MIN_RETURN_CATCH_TICKS = 8;
-/** Base `kinetic_catch` outbound throw-speed surge (matches sim: 60 ticks at +20%). */
-const CHAKRAM_CATCH_SURGE_TICKS = 60;
-const CHAKRAM_CATCH_SURGE_BPS = 12_000;
+/** Earliest return tick eligible for a pilot catch (matches sim `CHAKRAM_MIN_RETURN_CATCH_TICKS = 3`). */
+const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
+/** Base `kinetic_catch` Kinetic Tempo hold (`120t` base / `210t` with Catch Chain, up to 5 stacks). */
+const CHAKRAM_CATCH_SURGE_TICKS = 120;
+const CHAKRAM_TEMPO_MAX_STACKS = 5;
+const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
 const CHAKRAM_GUILLOTINE_RANGE_PX = 310;
 const CHAKRAM_GUILLOTINE_RADIUS_PX = 12;
 /** Alternating focused/unfocused showcase window when a build owns both FOCUS and FLIGHT families. */
@@ -1231,8 +1235,10 @@ export class PatternSim {
     if (this.weaponId === 'wpn_seeker' && this.overdriveActive) {
       return Math.max(2, this.cooldown - 1);
     }
-    if (this.weaponId === 'wpn_chakram' && this.chakramRanks[1] >= 2 && this.catchChainStacks > 0) {
-      return Math.max(6, this.cooldown - this.catchChainStacks);
+    if (this.weaponId === 'wpn_chakram' && this.catchChainStacks > 0) {
+      const baseRed = Math.trunc((this.catchChainStacks * 300 * this.cooldown) / (BPS + this.catchChainStacks * 300));
+      const chainRed = this.chakramRanks[1] >= 2 ? Math.max(1, Math.trunc(this.catchChainStacks / 2)) : 0;
+      return Math.max(6, this.cooldown - baseRed - chainRed);
     }
     return this.cooldown;
   }
@@ -1390,27 +1396,31 @@ export class PatternSim {
         s.hit.clear();
         const bankBonus = this.chakramRanks[1] >= 3 && s.bounces < (this.spec.wallBounces?.count ?? 0) ? 1.2 : 1;
         const lanceBonus = s.firedFocused && this.chakramRanks[0] >= 1 ? 1.15 : 1;
-        // Return speed scales from the base 11 px/t emitter speed (matching sim `computeReturnSpeedFx`), never outbound surge.
-        const retSpeed = s.baseSpeed * lanceBonus * bankBonus;
+        // Return speed scales from the base 8.5 px/t return speed (matching sim `computeReturnSpeedFx`), never outbound surge.
+        const retSpeed = CHAKRAM_BASE_RETURN_SPEED_PX * lanceBonus * bankBonus;
         const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
-        const curveBias = !s.firedFocused && this.chakramRanks[1] >= 1 ? this.weaveSteer * 0.42 : 0;
+        const curveBias = !s.firedFocused && this.chakramRanks[1] >= 1 ? this.weaveSteer * 0.25 : 0;
         s.vx = Math.cos(wantAng + curveBias) * retSpeed;
         s.vy = Math.sin(wantAng + curveBias) * retSpeed;
       }
       return false;
     }
 
-    // Phase 2: smooth boomerang return curve toward the plane's current position.
+    // Phase 2: committed one-pass boomerang return (gentle arc only above `playerY - 52 px`, zero U-turns).
     s.age++;
     s.apexTicks++;
-    const curSpeed = Math.hypot(s.vx, s.vy) || s.baseSpeed;
-    const curAng = Math.atan2(s.vy, s.vx);
-    const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
-    const delta = normalizeAngleDiff(wantAng - curAng);
-    const turnLimit = CHAKRAM_RETURN_TURN_RAD + (this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_TURN_BONUS_RAD : 0);
-    const nextAng = curAng + Math.max(-turnLimit, Math.min(turnLimit, delta));
-    s.vx = Math.cos(nextAng) * curSpeed;
-    s.vy = Math.sin(nextAng) * curSpeed;
+    if (s.vy > 0 && s.y < this.playerY - CHAKRAM_RETURN_COMMIT_DY_PX) {
+      const curSpeed = Math.hypot(s.vx, s.vy) || CHAKRAM_BASE_RETURN_SPEED_PX;
+      const curAng = Math.atan2(s.vy, s.vx);
+      const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
+      const delta = normalizeAngleDiff(wantAng - curAng);
+      const turnLimit = CHAKRAM_RETURN_TURN_RAD + (this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_TURN_BONUS_RAD : 0);
+      const nextAng = curAng + Math.max(-turnLimit, Math.min(turnLimit, delta));
+      if (Math.sin(nextAng) > 0) {
+        s.vx = Math.cos(nextAng) * curSpeed;
+        s.vy = Math.sin(nextAng) * curSpeed;
+      }
+    }
     s.x += s.vx;
     s.y += s.vy;
     this.collide(s);
@@ -1432,16 +1442,15 @@ export class PatternSim {
           kind: 'catch_glint',
           feature: OVERHAUL_FEATURE.lanes,
         });
-        this.catchSurgeTicks = CHAKRAM_CATCH_SURGE_TICKS;
-        if (this.chakramRanks[1] >= 2) {
-          this.catchChainStacks = Math.min(3, this.catchChainStacks + 1);
-          this.catchChainTicks = 90;
-        }
+        const holdTicks = this.chakramRanks[1] >= 2 ? 210 : CHAKRAM_CATCH_SURGE_TICKS;
+        this.catchSurgeTicks = holdTicks;
+        this.catchChainStacks = Math.min(CHAKRAM_TEMPO_MAX_STACKS, this.catchChainStacks + 1);
+        this.catchChainTicks = holdTicks;
         return true;
       }
     }
 
-    return s.age > s.maxAge || s.y > PLAYFIELD_H_PX + OFFSCREEN_PAD || s.x < -OFFSCREEN_PAD || s.x > PLAYFIELD_W_PX + OFFSCREEN_PAD;
+    return s.age > s.maxAge || s.y > PLAYFIELD_H_PX + 8 || s.x < -8 || s.x > PLAYFIELD_W_PX + 8;
   }
 
   /** Run `n` ticks. */
@@ -1467,10 +1476,10 @@ export class PatternSim {
     this.emitters.forEach((e, lane) => {
       let speedBps: number;
       if (this.weaponId === 'wpn_chakram') {
-        // Outbound Chakram throws start at 10_000 bps (11 px/t) and only accelerate from live catch surge / Catch Chain stacks.
-        speedBps = this.catchSurgeTicks > 0 ? CHAKRAM_CATCH_SURGE_BPS : BPS;
+        // Outbound Chakram throws start at 10_000 bps (11 px/t) and accelerate with live Kinetic Tempo / Catch Chain stacks.
+        speedBps = BPS + this.catchChainStacks * CHAKRAM_TEMPO_SPEED_PER_STACK_BPS;
         if (this.chakramRanks[1] >= 2 && this.catchChainStacks > 0) {
-          speedBps = Math.max(speedBps, BPS + divTrunc(2_500 * this.catchChainStacks, 3));
+          speedBps = Math.max(speedBps, BPS + divTrunc(3_000 * this.catchChainStacks, CHAKRAM_TEMPO_MAX_STACKS));
         }
       } else {
         speedBps = spec.speedBps;

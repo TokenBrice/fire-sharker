@@ -25,6 +25,7 @@ const effects = {
   apex_saw: 'wingman_flank_dart',
   chakram_catch: 'chakram_catch',
   chakram_relay: 'chakram_catch',
+  chakram_miss: 'chakram_catch',
 } satisfies Record<string, SfxId>;
 
 function proc(kind: string, pilot: 0 | 1 = 0): AudioSimEvent {

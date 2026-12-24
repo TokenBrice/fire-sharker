@@ -151,7 +151,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       if (hasRelay) expectedSigs.push('relay');
       expect(overhaulSignatures('wpn_chakram', mask).map((sig) => sig.variant), `${mask}`).toEqual(expectedSigs);
     }
-    // Verify exact Chakram speeds: SAWLANCE I throws at 11 px/t (0 catches) and returns at 12.65 px/t (11 * 1.15);
+    // Verify exact Chakram speeds: SAWLANCE I throws at 11 px/t (0 catches) and returns at 8.5 * 1.15 = 9.775 px/t;
     // SAWLANCE II/III keep the halved focused fan; SLINGSHOT II/III throw at 11 px/t with 0 catches.
     const lanceSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(0, 1) }).advance(1);
     expect(lanceSim.shots.length).toBeGreaterThan(0);
@@ -163,7 +163,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       const returning = lanceRet.shots.find((s) => s.returnPhase === 2);
       if (returning) measuredReturnSpeed = Math.hypot(returning.vx, returning.vy);
     }
-    expect(measuredReturnSpeed).toBeCloseTo(11 * 1.15, 2);
+    expect(measuredReturnSpeed).toBeCloseTo(8.5 * 1.15, 2);
 
     const chainSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(1, 2) }).advance(1);
     expect(chainSim.shots[0]!.speed).toBeCloseTo(11, 5);

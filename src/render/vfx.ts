@@ -3078,6 +3078,9 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.spawnPowerRing('power_step', x, y, 16, 10, hue);
         this.spawnSparks(x, y, 6, 1.9, 10, false, hue, hot);
         break;
+      case 'chakram_miss':
+        this.spawnSparks(x, y, 3, 1.2, 8, false, hue, hue);
+        break;
       default:
         break;
     }
@@ -4112,6 +4115,7 @@ const OVERHAUL_PROC_WEAPON: Readonly<Record<string, string>> = {
   apex_saw: 'wpn_chakram',
   chakram_catch: 'wpn_chakram',
   chakram_relay: 'wpn_chakram',
+  chakram_miss: 'wpn_chakram',
 };
 
 function weaponAccentColors(weapon: string): readonly [number, number] {

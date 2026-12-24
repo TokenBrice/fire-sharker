@@ -366,10 +366,7 @@ function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
         shot.ageTicks = maxInt(shot.ageTicks, shot.maxAgeTicks);
       }
     }
-    const cullMargin =
-      shot.turnRateAng > 0 || (shot.weaponId === 'wpn_chakram' && shot.returnPhase > 0)
-        ? HOMING_SHOT_OFFSCREEN_MARGIN_FX
-        : SHOT_OFFSCREEN_MARGIN_FX;
+    const cullMargin = shot.turnRateAng > 0 ? HOMING_SHOT_OFFSCREEN_MARGIN_FX : SHOT_OFFSCREEN_MARGIN_FX;
     if (
       shot.ageTicks > shot.maxAgeTicks ||
       shot.x < -cullMargin ||

@@ -1193,6 +1193,7 @@ const PROC_CUES = new Map<string, SfxResolve>([
   ['apex_saw', { id: 'wingman_flank_dart', pitch: 7, gain: 0.78 }],
   ['chakram_catch', { id: 'chakram_catch', pitch: 0, gain: 1 }],
   ['chakram_relay', { id: 'chakram_catch', pitch: 5, gain: 1 }],
+  ['chakram_miss', { id: 'chakram_catch', pitch: -10, gain: 0.55 }],
 ]);
 
 function resolveProc(kind: string | undefined): SfxResolve {

@@ -97,13 +97,18 @@ export const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
 export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
-/** `kinetic_catch` (Cobalt Glaive): catching a returning chakram within 18 px pays Capacitor, Score and a throw-speed surge. */
-export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
+/** `kinetic_catch` (Cobalt Glaive): catching returning blades stacks Kinetic Tempo (0..5: +35% dmg, +15% rate, +20% speed) + Cap/Score. */
+export const CHAKRAM_CATCH_RADIUS_FX = 4_096;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;
 export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 60;
+export const CHAKRAM_CATCH_SURGE_TICKS = 120;
 export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
+export const CHAKRAM_TEMPO_MAX_STACKS = 5;
+export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 700;
+export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 300;
+export const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
+export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 30;
 
 /* ------------------------------------------------------------------ */
 /* Catalog                                                             */
@@ -299,7 +304,7 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     lives: 3,
     chassisRule: 'kinetic_catch',
     ruleTitle: 'Kinetic Catch',
-    ruleSummary: 'Catching a returning chakram grants +20% throw speed (1 s); hit-discs also pay +1% Capacitor & +250 Score.',
+    ruleSummary: 'Catching returning blades stacks Tempo (up to 5×: +35% dmg, +15% rate, +20% speed) + Cap/Score; drops lose Tempo.',
   },
 };
 

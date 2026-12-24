@@ -29,7 +29,16 @@ import {
   type WeaponTierDef,
 } from '@content/types';
 import type { OverhaulParams } from '@content/weaponUpgrades';
-import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
+import {
+  BPS_ONE,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_STACKS_REG,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
+  TICK_HZ,
+} from '@sim/constants';
 import {
   ANGLE_UP,
   absInt,
@@ -221,9 +230,23 @@ export function baseWeaponDpsSub(weaponDef: WeaponDef, level: WeaponLevel): numb
   return divTrunc(tierTotalDmgSub(tier) * TICK_HZ, maxInt(1, tier.cooldownTicks));
 }
 
-/** Per-window boss damage budget for `p` (base emitted DPS × `OVERHAUL_BOSS_BUDGET_BPS`). */
+/**
+ * Per-window boss damage budget for `p` (live bare emitted DPS × `OVERHAUL_BOSS_BUDGET_BPS`).
+ * For `wpn_chakram`, base Kinetic Tempo (`0..5` stacks) scales bare live DPS itself, so the 1.75× Overhaul rail
+ * tracks bare live Tempo DPS identically at every stack level.
+ */
 export function bossBudgetSubPerWindow(tables: V07WeaponTables, p: V07PilotWeaponView): number {
-  return scaleBps(baseWeaponDpsSub(tables.weapons[p.weaponId], p.weaponLevel), OVERHAUL_BOSS_BUDGET_BPS);
+  let base = baseWeaponDpsSub(tables.weapons[p.weaponId], p.weaponLevel);
+  if (p.weaponId === 'wpn_chakram') {
+    const stacks = clampInt(p.overhaulRegs[CHAKRAM_TEMPO_STACKS_REG] ?? 0, 0, CHAKRAM_TEMPO_MAX_STACKS);
+    if (stacks > 0) {
+      base = scaleBps(
+        scaleBps(base, BPS_ONE + stacks * CHAKRAM_TEMPO_DMG_PER_STACK_BPS),
+        BPS_ONE + stacks * CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+      );
+    }
+  }
+  return scaleBps(base, OVERHAUL_BOSS_BUDGET_BPS);
 }
 
 /**

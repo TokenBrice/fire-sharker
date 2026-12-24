@@ -2324,7 +2324,7 @@ function deflectOutboundChakram(shot: V07ShotSlotView, shooter: Readonly<PlayerS
   shot.apexTicks = 0;
   shot.hitUids.length = 0;
   if (excludeUid >= 0) pushHitUidRing(shot, excludeUid);
-  const speedFx = maxInt(2_816, fxHypot(shot.vx, shot.vy));
+  const speedFx = maxInt(2_176, fxHypot(shot.vx, shot.vy));
   const retAng =
     shooter.active && shooter.status === 'Alive' && (shooter.x !== shot.x || shooter.y !== shot.y)
       ? (fxAtan2(shooter.y - shot.y, shooter.x - shot.x) & 1023)

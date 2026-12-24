@@ -158,16 +158,21 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expectChakramStyle(remoteSaw);
   });
 
-  it('SLINGSHOT II: Catch Chain / Catch Surge tempo charge arc around plane (local only)', () => {
+  it('SLINGSHOT II & Base Kinetic Tempo: draws Tempo charge arc around plane (local only, active even at mask 0)', () => {
+    // Base chassis (mask = 0) with live Kinetic Tempo stacks shows the Tempo arc & stack ticks locally.
+    const wBase = makeWorld(0);
+    wBase.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 2;
+    wBase.players[0].overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 80;
+    const baseTempo = draw(wBase);
+    expect(baseTempo.strokes).toBe(2);
+    expectChakramStyle(baseTempo);
+    expect(draw(wBase, 0b10).strokes).toBe(0);
+
+    // High Tempo (4–5/5) + Catch Chain upgrades arc to hot cobalt-white (`sparkChakramHot`).
     const world = makeWorld(SL12);
     const regs = world.players[0].overhaulRegs;
-    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 40;
-    const surge = draw(world);
-    expect(surge.strokes).toBe(2);
-    expectChakramStyle(surge);
-
-    regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = 3;
-    regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = 60;
+    regs[CHAKRAM_REG.TEMPO_STACKS] = 5;
+    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 160;
     const chain = draw(world);
     expect(chain.strokes).toBe(2);
     expect(chain.colors).toContain(RUNTIME_COLORS.sparkChakramHot.color);

@@ -2,21 +2,31 @@
  * Fire Sharker Roster v2 — `wpn_chakram` (KX-6 Cobalt Glaive — Kinetic Chakram) base & Overhaul behaviors
  * (docs/plans/roster-v2-pods-chakram.md §1–§2).
  *
- * Base weapon: piercing two-phase boomerang discs (`returnPhase: 0 outbound → 1 apex hover → 2 return`) with
- * `45%` outbound + `55%` return damage split (`100%` of `emitter.damageSub` on an out-and-back slice) and ZERO
- * enemy-homing. Returning discs steer smoothly back toward the pilot's `(x, y)` and trigger `kinetic_catch`
- * within `18 px` (`+1%` Capacitor, `+250` Score rate-limited to `12t`, and `+20%` outbound throw speed for `60t`).
+ * Base weapon: piercing one-pass boomerang discs (`returnPhase: 0 outbound → 1 apex hover → 2 committed return`)
+ * with `45%` outbound + `55%` return damage split (`100%` of `emitter.damageSub` on an out-and-back slice) and
+ * ZERO enemy-homing. At apex end the disc locks onto the pilot's position and flies back at `8.5 px/t` with
+ * minimal upper-half steering (`2 Ang/t` strictly while `shot.y < plane.y - 52 px`, zero U-turns — dodging away
+ * genuinely drops the disc offscreen).
+ *
+ * `kinetic_catch` (Kinetic Tempo): catching a returning disc within `16 px` stacks Kinetic Tempo (`0..5`, max +1
+ * stack per `10t`, held `120t` / `2.0 s` before decaying `-1` every `30t`). Each stack grants `+7%` damage,
+ * `+3%` fire rate and `+4%` outbound throw speed (up to `+35%` dmg, `+15%` cadence, `+20%` speed = `1.55×` DPS at
+ * 5/5 Tempo — #1 in the roster; cold 0/5 sits at `180..1,056 HP/s`, behind every other plane). Combat-contact
+ * catches also pay `+1%` Capacitor and `+250` Score (`12t` cooldown). Dropping returning discs offscreen subtracts
+ * `-1` Tempo stack (`12t` cooldown, buffered for `20t` after any catch so wide outer flanks never punish a caught
+ * core wave).
  *
  * Overhaul families (grammar order `0 FOCUS` / `1 FLIGHT` / `2 ROLE`):
  *   SAWLANCE  (0 FOCUS)  I Return Lance (focused: 50% fan cone, +15% return speed)
  *                       → II Apex Saw (focused: 21t apex hover sawing non-bosses every 5t + 40% stage armor shred)
  *                       → III Glaive Guillotine (every 3rd focused throw fuses cores into a 12 px Grand Glaive
- *                         with 310 px reach, +1 pierce, heavy 85% return bite and full SAWLANCE boss peak)
- *   SLINGSHOT (1 FLIGHT) I Curve Pull (unfocused strafe bends flank throws + +20 Ang/t return steering)
- *                       → II Catch Chain (catches stack up to 3× throw speed to 12_500 bps & cadence to +1_200 bps
- *                         for 90t, modeled via `bossVolleyVariant`)
+ *                         with 310 px reach, heavy 85% return bite and full SAWLANCE boss peak)
+ *   SLINGSHOT (1 FLIGHT) I Curve Pull (unfocused strafe bends flank throws + +5 Ang/t upper-half return curve,
+ *                         still committed below `plane.y - 52 px` with zero U-turns)
+ *                       → II Catch Chain (extends Tempo hold to `210t` / `3.5 s`, widens drop-buffer to `36t`,
+ *                         and adds up to `+12%` extra fire rate & `+30%` total speed across 1..5 Tempo stacks)
  *                       → III Ricochet Slingshot (2 side-wall bounces for +35% stage damage, +20% return speed,
- *                         and full SLINGSHOT boss peak when banked or chained)
+ *                         and full SLINGSHOT boss peak when banked or at full Tempo)
  *   AEGIS     (2 ROLE)   I Blade Parry (returning discs cut and reflect destructible ordnance at launchers)
  *                       → II Slipstream Wake (apex turns plant N2 vortices that cut ordnance on pulse, deal
  *                         non-boss pulse damage and project 50% bullet slow fields)
@@ -24,21 +34,23 @@
  *                         partner within 128 px + 2 on self in co-op, or 4 solo)
  *
  * `overhaulRegs` layout (`CHAKRAM_REG`, 8 slots, reset on sector start & death):
- *   0 = `CATCH_SURGE_TICKS`   remaining ticks of Kinetic Catch +20% outbound throw-speed surge (`0..60`)
- *   1 = `LAST_CATCH_PAY_TICK` `world.tick + 1` of last Capacitor/Score catch payout (`0` = never paid yet)
- *   2 = `CATCH_CHAIN_STACKS`  SLINGSHOT II Catch Chain stack count (`0..3`)
- *   3 = `CATCH_CHAIN_TICKS`   remaining ticks of Catch Chain window (`0..90`; zeroes stacks on expiry)
- *   4 = `GUILLOTINE_COUNTER`  focused throws since last Glaive Guillotine (`0..everyNth - 1`)
- *   5..7 = reserved (`0`)
+ *   0 = `CATCH_SURGE_TICKS`    remaining Tempo hold/decay timer (`0..120` base, `0..210` with Catch Chain)
+ *   1 = `LAST_CATCH_PAY_TICK`  `world.tick + 1` of last Capacitor/Score catch payout (`0` = never paid yet)
+ *   2 = `TEMPO_STACKS`         Kinetic Tempo stacks (`0..5`, shared by base chassis & SLINGSHOT II Catch Chain)
+ *   3 = `LAST_TEMPO_GAIN_TICK` `world.tick + 1` of last `+1` Tempo stack gain (`10t` per-volley rate limit)
+ *   4 = `GUILLOTINE_COUNTER`   focused throws since last Glaive Guillotine (`0..everyNth - 1`)
+ *   5 = `LAST_PARTNER_PAY_TICK``world.tick + 1` of last non-Chakram relay partner payout
+ *   6 = `LAST_TEMPO_MISS_TICK` `world.tick + 1` of last `-1` missed-disc Tempo penalty (`12t` rate limit)
+ *   7 = `LAST_CATCH_ANY_TICK`  `world.tick + 1` of most recent disc catch (buffers stray flank drops)
  *
  * Per-shot marks on primary `STANDARD` Chakram discs:
- *   `orbitAngleAng` = packed `bossVolleyVariant`: `(skewAng << 3) | (isGuillotineVolley << 2) | (chainStacks & 3)`
- *                     (`0` for plain straight unchained volleys; `STANDARD` shots never run the `ORBIT` stepper).
+ *   `orbitAngleAng` = packed `bossVolleyVariant`: `(skewAng << 4) | (isGuillotineVolley << 3) | (tempoStacks & 7)`
+ *                     (`0` for plain straight cold volleys; `STANDARD` shots never run the `ORBIT` stepper).
  *   `conditionBps`  = fire-time `SAWLANCE` condition level (`0..10_000`), refined with `SLINGSHOT` state in
  *                     `bossConditionBps`.
  */
 import type { ProjectileEmitterDef, WeaponDef, WeaponLevel, WeaponTierDef } from '@content/types';
-import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
+import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import {
   ANGLE_DOWN,
   ANGLE_UP,
@@ -101,10 +113,12 @@ import {
 export const CHAKRAM_REG = {
   CATCH_SURGE_TICKS: 0,
   LAST_CATCH_PAY_TICK: 1,
-  CATCH_CHAIN_STACKS: 2,
-  CATCH_CHAIN_TICKS: 3,
+  TEMPO_STACKS: 2,
+  LAST_TEMPO_GAIN_TICK: 3,
   GUILLOTINE_COUNTER: 4,
   LAST_PARTNER_PAY_TICK: 5,
+  LAST_TEMPO_MISS_TICK: 6,
+  LAST_CATCH_ANY_TICK: 7,
 } as const;
 
 /** Grand Glaive (`Glaive Guillotine`, SAWLANCE Rank III) `shotClass` tag. */
@@ -115,12 +129,17 @@ export const CHAKRAM_GUILLOTINE_CLASS = 4;
 /* (parity asserted in tests/sim/overhauls/chakram.test.ts)            */
 /* ------------------------------------------------------------------ */
 
-export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
+export const CHAKRAM_CATCH_RADIUS_FX = 4_096;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;
 export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 60;
+export const CHAKRAM_CATCH_SURGE_TICKS = 120;
 export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
+export const CHAKRAM_TEMPO_MAX_STACKS = 5;
+export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 700;
+export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 300;
+export const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
+export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 30;
 
 /** 45% outbound + 55% return = 100% of `emitter.damageSub` on an out-and-back slice. */
 export const CHAKRAM_OUTBOUND_DMG_BPS = 4_500;
@@ -130,19 +149,29 @@ export const CHAKRAM_RETURN_DMG_BPS = 5_500;
 const CHAKRAM_GUILLOTINE_RETURN_DMG_BPS = 8_500;
 const CHAKRAM_GUILLOTINE_RADIUS_FX = 3_072;
 
-/** Base boomerang flight tuning. */
-const CHAKRAM_BASE_RETURN_SPEED_FX = 2_816;
-const CHAKRAM_BASE_RETURN_TURN_ANG = 36;
+/** Base one-pass boomerang flight tuning (missable committed return, zero U-turns). */
+export const CHAKRAM_BASE_RETURN_SPEED_FX = 2_176;
+export const CHAKRAM_BASE_RETURN_TURN_ANG = 2;
+/** Vertical commit line above pilot (52 px): below this altitude returning discs fly straight (zero U-turns). */
+export const CHAKRAM_RETURN_COMMIT_DY_FX = 13_312;
 const CHAKRAM_APEX_TOP_Y_FX = 3_072;
 const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 const CHAKRAM_RETURN_LIFE_SLACK_TICKS = 160;
-/** Minimum ticks spent in Phase 2 (Return) before Kinetic Catch or Wingmate Relay triggers (plan §1.2). */
-export const CHAKRAM_MIN_RETURN_CATCH_TICKS = 8;
+/** Playfield overflow margin (8 px) past which a Phase 2 returning disc is declared dropped/missed. */
+const CHAKRAM_MISS_EDGE_FX = 2_048;
+/** Minimum ticks spent in Phase 2 (Return) before Kinetic Catch or Wingmate Relay triggers. */
+export const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
+/** Per-volley rate limit (ticks) on gaining +1 Kinetic Tempo stack so multi-disc volleys stack cleanly. */
+const CHAKRAM_TEMPO_GAIN_COOLDOWN_TICKS = 10;
+/** Rate limit (ticks) on losing -1 Kinetic Tempo stack from missed discs. */
+const CHAKRAM_TEMPO_MISS_COOLDOWN_TICKS = 12;
+/** Grace window (ticks) after catching a disc during which stray outer flank drops do not penalize Tempo. */
+const CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS = 20;
+const CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS = 36;
 /** Hashed per-shot mark (`shot.orbitCenterPilot`) preventing one disc from paying Wingmate Relay twice. */
 const CHAKRAM_RELAYED_MARK = -3;
 
 /** Overhaul secondary tuning. */
-const CATCH_CHAIN_MAX_STACKS = 3;
 const APEX_SAW_EXTRA_RADIUS_FX = 1_024;
 const APEX_SAW_TICK_DMG_BPS = 1_500;
 const BLADE_PARRY_PAD_FX = 512;
@@ -188,19 +217,15 @@ function pilotFights(plane: Readonly<PlayerState>): boolean {
 }
 
 /** Lossless signed variant packing (`0` when all components are `0`). */
-function encodeVariant(skewAng: number, surgeBit: number, guillotineBit: number, chainStacks: number): number {
-  return (skewAng << 4) | ((surgeBit & 1) << 3) | ((guillotineBit & 1) << 2) | (chainStacks & 3);
+function encodeVariant(skewAng: number, guillotineBit: number, tempoStacks: number): number {
+  return (skewAng << 4) | ((guillotineBit & 1) << 3) | (tempoStacks & 7);
 }
 
-function decodeChainStacks(variant: number): number {
-  return variant & 3;
+function decodeTempoStacks(variant: number): number {
+  return clampInt(variant & 7, 0, CHAKRAM_TEMPO_MAX_STACKS);
 }
 
 function decodeGuillotineBit(variant: number): boolean {
-  return ((variant >> 2) & 1) !== 0;
-}
-
-function decodeSurgeBit(variant: number): boolean {
   return ((variant >> 3) & 1) !== 0;
 }
 
@@ -217,18 +242,41 @@ function stepAngleToward(currentAng: number, targetAng: number, maxStepAng: numb
   return targetAng & ANGLE_MASK;
 }
 
-/** Catch Chain cadence bonus (bps) for `stacks` (`0..3`). */
+/** Base Kinetic Tempo damage multiplier (bps) for `stacks` (`0..5`: `10_000..13_500`). */
+export function chakramTempoDamageBps(stacks: number): number {
+  return BPS_ONE + clampInt(stacks, 0, CHAKRAM_TEMPO_MAX_STACKS) * CHAKRAM_TEMPO_DMG_PER_STACK_BPS;
+}
+
+/** Base Kinetic Tempo cadence bonus (bps) for `stacks` (`0..5`: `0..1_500`). */
+export function chakramTempoCadenceBps(stacks: number): number {
+  return clampInt(stacks, 0, CHAKRAM_TEMPO_MAX_STACKS) * CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS;
+}
+
+/** Base Kinetic Tempo outbound throw-speed multiplier (bps) for `stacks` (`0..5`: `10_000..12_000`). */
+export function chakramTempoSpeedBps(stacks: number): number {
+  return BPS_ONE + clampInt(stacks, 0, CHAKRAM_TEMPO_MAX_STACKS) * CHAKRAM_TEMPO_SPEED_PER_STACK_BPS;
+}
+
+/** Catch Chain (SLINGSHOT II) extra cadence bonus (bps) on top of base Tempo for `stacks` (`0..5`). */
 function catchChainCadenceBps(tables: V07WeaponTables, stacks: number): number {
   if (stacks <= 0) return 0;
   const maxBonus = chakramParams(tables, FAMILY_FLIGHT, 2).cadenceBonusBps ?? 1_200;
-  return divTrunc(maxBonus * minInt(stacks, CATCH_CHAIN_MAX_STACKS), CATCH_CHAIN_MAX_STACKS);
+  return divTrunc(maxBonus * minInt(stacks, CHAKRAM_TEMPO_MAX_STACKS), CHAKRAM_TEMPO_MAX_STACKS);
 }
 
-/** Catch Chain outbound speed multiplier (bps) for `stacks` (`0..3`). */
+/** Catch Chain (SLINGSHOT II) outbound speed multiplier (bps) for `stacks` (`0..5`: up to `13_000`). */
 function catchChainSpeedBps(tables: V07WeaponTables, stacks: number): number {
   if (stacks <= 0) return BPS_ONE;
-  const maxSpeed = chakramParams(tables, FAMILY_FLIGHT, 2).speedBps ?? 12_500;
-  return BPS_ONE + divTrunc((maxSpeed - BPS_ONE) * minInt(stacks, CATCH_CHAIN_MAX_STACKS), CATCH_CHAIN_MAX_STACKS);
+  const maxSpeed = chakramParams(tables, FAMILY_FLIGHT, 2).speedBps ?? 13_000;
+  return BPS_ONE + divTrunc((maxSpeed - BPS_ONE) * minInt(stacks, CHAKRAM_TEMPO_MAX_STACKS), CHAKRAM_TEMPO_MAX_STACKS);
+}
+
+/** Kinetic Tempo hold window (ticks): `120t` (`2.0 s`) base, extended to `210t` (`3.5 s`) by Catch Chain. */
+function tempoHoldTicksFor(tables: V07WeaponTables, mask: number): number {
+  if (ownedRank(mask, FAMILY_FLIGHT) >= 2) {
+    return chakramParams(tables, FAMILY_FLIGHT, 2).durationTicks ?? 210;
+  }
+  return CHAKRAM_CATCH_SURGE_TICKS;
 }
 
 function hasFlankEmitters(tierDef: WeaponTierDef): boolean {
@@ -355,7 +403,9 @@ function markRecipientCatchPay(ownerRegs: number[], recipient: PlayerState, tick
 
 /**
  * Credits `kinetic_catch` to pilot `p` (gated strictly on `plane.status === 'Alive'`) and optional Alive co-op
- * relay partner `relayPartner`. Each recipient enforces its own `CHAKRAM_CATCH_COOLDOWN_TICKS` (12t) window.
+ * relay partner `relayPartner`.
+ * - Any catch refreshes the Kinetic Tempo hold timer and adds `+1` Tempo stack (rate-limited to `10t`, cap `5`).
+ * - Combat-contact catches additionally pay `+1%` Capacitor & `+250` Score per recipient (`12t` cooldown).
  */
 function triggerKineticCatch(
   ctx: V07ShotEmitterContext,
@@ -369,17 +419,22 @@ function triggerKineticCatch(
   const ownerAlive = plane.active && plane.status === 'Alive';
 
   if (ownerAlive) {
-    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
-    if (ownedRank(p.upgradeMask, FAMILY_FLIGHT) >= 2) {
-      const chainPrm = chakramParams(ctx.tables, FAMILY_FLIGHT, 2);
-      regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = minInt(CATCH_CHAIN_MAX_STACKS, regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! + 1);
-      regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = chainPrm.durationTicks ?? 90;
+    regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = tempoHoldTicksFor(ctx.tables, p.upgradeMask);
+    regs[CHAKRAM_REG.LAST_CATCH_ANY_TICK] = tick + 1;
+    const lastGainPlusOne = regs[CHAKRAM_REG.LAST_TEMPO_GAIN_TICK]!;
+    const gainedTempo = lastGainPlusOne === 0 || tick - (lastGainPlusOne - 1) >= CHAKRAM_TEMPO_GAIN_COOLDOWN_TICKS;
+    if (gainedTempo) {
+      regs[CHAKRAM_REG.LAST_TEMPO_GAIN_TICK] = tick + 1;
+      regs[CHAKRAM_REG.TEMPO_STACKS] = minInt(CHAKRAM_TEMPO_MAX_STACKS, regs[CHAKRAM_REG.TEMPO_STACKS]! + 1);
     }
-    if (madeContact && canReceiveCatchPay(regs, plane, tick)) {
+    const paidCatch = madeContact && canReceiveCatchPay(regs, plane, tick);
+    if (paidCatch) {
       markRecipientCatchPay(regs, plane, tick);
       creditCapacitor(ctx.world, plane, CHAKRAM_CATCH_CAP_RAW, 'catch');
       ctx.world.economy.score += CHAKRAM_CATCH_SCORE;
-      if (relayPartner === null) ctx.emitProc(p, 'chakram_catch', plane.x, plane.y);
+    }
+    if (relayPartner === null && (paidCatch || gainedTempo)) {
+      ctx.emitProc(p, 'chakram_catch', plane.x, plane.y);
     }
   }
 
@@ -390,6 +445,36 @@ function triggerKineticCatch(
     }
     ctx.emitProc(p, 'chakram_relay', relayPartner.x, relayPartner.y);
   }
+}
+
+/**
+ * Penalizes `-1` Kinetic Tempo stack when a Phase 2 returning disc sails offscreen uncaught.
+ * Rate-limited to `12t` and buffered after a recent catch (`20t` base / `36t` with Catch Chain) so catching the
+ * main wave never loses Tempo if a single wide Lv 5–6 flank glances past the border.
+ */
+function handleMissedDisc(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  plane: Readonly<PlayerState>,
+  shot: V07ShotSlotView,
+): void {
+  if (!plane.active || plane.status !== 'Alive') return;
+  const regs = p.overhaulRegs;
+  const stacks = regs[CHAKRAM_REG.TEMPO_STACKS]!;
+  if (stacks <= 0) return;
+  const tick = ctx.world.tick;
+  const grace = ownedRank(p.upgradeMask, FAMILY_FLIGHT) >= 2
+    ? CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS
+    : CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS;
+  const lastCatchPlusOne = regs[CHAKRAM_REG.LAST_CATCH_ANY_TICK]!;
+  if (lastCatchPlusOne > 0 && tick - (lastCatchPlusOne - 1) < grace) return;
+  const lastMissPlusOne = regs[CHAKRAM_REG.LAST_TEMPO_MISS_TICK]!;
+  if (lastMissPlusOne > 0 && tick - (lastMissPlusOne - 1) < CHAKRAM_TEMPO_MISS_COOLDOWN_TICKS) return;
+  regs[CHAKRAM_REG.LAST_TEMPO_MISS_TICK] = tick + 1;
+  const nextStacks = maxInt(0, stacks - 1);
+  regs[CHAKRAM_REG.TEMPO_STACKS] = nextStacks;
+  if (nextStacks === 0) regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 0;
+  ctx.emitProc(p, 'chakram_miss', clampInt(shot.x, 0, PLAYFIELD_W_FX), clampInt(shot.y, 0, PLAYFIELD_H_FX));
 }
 
 /* ------------------------------------------------------------------ */
@@ -652,17 +737,18 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     resolveVolleyRanks(volley, p.upgradeMask);
     const regs = p.overhaulRegs;
+    const tempoStacks = clampInt(regs[CHAKRAM_REG.TEMPO_STACKS]!, 0, CHAKRAM_TEMPO_MAX_STACKS);
 
-    if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0) {
-      volley.speedBps = maxInt(volley.speedBps, CHAKRAM_CATCH_SPEED_BPS);
+    if (tempoStacks > 0) {
+      volley.speedBps = maxInt(volley.speedBps, chakramTempoSpeedBps(tempoStacks));
+      volley.cadenceBonusBps += chakramTempoCadenceBps(tempoStacks);
     }
     if (p.focused && volley.rank0 >= 1) {
       volley.coneBps = chakramParams(tables, FAMILY_FOCUS, 1).coneBps ?? 5_000;
     }
-    if (volley.rank1 >= 2 && regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! > 0 && regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! > 0) {
-      const stacks = clampInt(regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]!, 0, CATCH_CHAIN_MAX_STACKS);
-      volley.speedBps = maxInt(volley.speedBps, catchChainSpeedBps(tables, stacks));
-      volley.cadenceBonusBps += catchChainCadenceBps(tables, stacks);
+    if (volley.rank1 >= 2 && tempoStacks > 0) {
+      volley.speedBps = maxInt(volley.speedBps, catchChainSpeedBps(tables, tempoStacks));
+      volley.cadenceBonusBps += catchChainCadenceBps(tables, tempoStacks);
     }
     if (volley.rank1 >= 3) {
       volley.wallBounces = chakramParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 2;
@@ -677,10 +763,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
     const regs = p.overhaulRegs;
     const rank0 = volley.rank0;
     const rank1 = volley.rank1;
-    const chainStacks =
-      rank1 >= 2 && regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! > 0
-        ? clampInt(regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]!, 0, CATCH_CHAIN_MAX_STACKS)
-        : 0;
+    const tempoStacks = clampInt(regs[CHAKRAM_REG.TEMPO_STACKS]!, 0, CHAKRAM_TEMPO_MAX_STACKS);
 
     let isGuillotine = false;
     if (p.focused && rank0 >= 3) {
@@ -700,10 +783,9 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
         ? divTrunc(p.steerBps * (chakramParams(ctx.tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 128), BPS_ONE)
         : 0;
 
-    const surgeBit = regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0 ? 1 : 0;
     FIRE_MODS.tier = tierDef;
     FIRE_MODS.skewAng = skewAng;
-    FIRE_MODS.variant = encodeVariant(skewAng, surgeBit, isGuillotine ? 1 : 0, chainStacks);
+    FIRE_MODS.variant = encodeVariant(skewAng, isGuillotine ? 1 : 0, tempoStacks);
     FIRE_MODS.sawlanceCond = fireSawlanceConditionBps(ctx.tables, p, rank0, isGuillotine);
 
     if (isGuillotine) {
@@ -760,13 +842,18 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepPilot(ctx, p) {
     const regs = p.overhaulRegs;
-    if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0) {
-      regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! - 1;
-    }
-    if (regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! > 0) {
-      const nextTicks = regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! - 1;
-      regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = nextTicks;
-      if (nextTicks === 0) regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = 0;
+    const curStacks = clampInt(regs[CHAKRAM_REG.TEMPO_STACKS]!, 0, CHAKRAM_TEMPO_MAX_STACKS);
+    if (curStacks > 0) {
+      if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0) {
+        regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! - 1;
+      }
+      if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! <= 0) {
+        const nextStacks = curStacks - 1;
+        regs[CHAKRAM_REG.TEMPO_STACKS] = nextStacks;
+        regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = nextStacks > 0 ? CHAKRAM_TEMPO_DECAY_STEP_TICKS : 0;
+      }
+    } else if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0) {
+      regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 0;
     }
 
     const plane = ctx.world.players[p.pilot];
@@ -874,17 +961,33 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           continue;
         }
 
-        if (alive) {
+        // Missed disc: sailing past the playfield border uncaught drops Kinetic Tempo (-1 stack).
+        if (
+          shot.y > PLAYFIELD_H_FX + CHAKRAM_MISS_EDGE_FX ||
+          shot.x < -CHAKRAM_MISS_EDGE_FX ||
+          shot.x > PLAYFIELD_W_FX + CHAKRAM_MISS_EDGE_FX
+        ) {
+          handleMissedDisc(ctx, p, plane, shot);
+          shot.active = false;
+          continue;
+        }
+
+        // One-pass return steering: gentle upper-half arc ONLY while strictly above the commit line (`plane.y - 52 px`)
+        // and flying downward (`shot.vy > 0`). Below that line the disc commits straight — ZERO U-turns ever.
+        if (alive && shot.vy > 0 && shot.y < plane.y - CHAKRAM_RETURN_COMMIT_DY_FX) {
           const desiredAng =
             plane.x !== shot.x || plane.y !== shot.y
               ? fxAtan2(plane.y - shot.y, plane.x - shot.x) & ANGLE_MASK
               : shot.angleAng;
-          const turnBonus = shotRank1 >= 1 ? (chakramParams(tables, FAMILY_FLIGHT, 1).turnRateBonusAng ?? 20) : 0;
+          const turnBonus = shotRank1 >= 1 ? (chakramParams(tables, FAMILY_FLIGHT, 1).turnRateBonusAng ?? 5) : 0;
           const turnRate = CHAKRAM_BASE_RETURN_TURN_ANG + turnBonus;
-          shot.angleAng = stepAngleToward(shot.angleAng, desiredAng, turnRate);
-          const returnSpeed = computeReturnSpeedFx(tables, shot);
-          shot.vx = fxMul(fxCos(shot.angleAng), returnSpeed);
-          shot.vy = fxMul(fxSin(shot.angleAng), returnSpeed);
+          const steppedAng = stepAngleToward(shot.angleAng, desiredAng, turnRate);
+          if (fxSin(steppedAng) > 0) {
+            shot.angleAng = steppedAng;
+            const returnSpeed = computeReturnSpeedFx(tables, shot);
+            shot.vx = fxMul(fxCos(shot.angleAng), returnSpeed);
+            shot.vy = fxMul(fxSin(shot.angleAng), returnSpeed);
+          }
         }
       }
     }
@@ -916,6 +1019,12 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
       dmg = scaleBps(dmgSub, CHAKRAM_GUILLOTINE_RETURN_DMG_BPS);
     } else {
       dmg = scaleBps(dmgSub, CHAKRAM_RETURN_DMG_BPS);
+    }
+
+    // Base Kinetic Tempo damage bonus (`1.00×..1.35×` across 0..5 stacks, stamped at fire time for bare & Overhauls alike).
+    const tempoStacks = decodeTempoStacks(shot.orbitAngleAng);
+    if (tempoStacks > 0) {
+      dmg = scaleBps(dmg, chakramTempoDamageBps(tempoStacks));
     }
 
     if (e.bossPartId === null && ownedRank(shot.upgradeMask, FAMILY_FLIGHT) >= 3) {
@@ -951,8 +1060,8 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
     let slingshotCond = 0;
     if (sw1 > 0) {
       const rank1 = ownedRank(mask, FAMILY_FLIGHT);
-      const chainStacks = rank1 >= 2 ? decodeChainStacks(variant) : 0;
-      const chainCond = chainStacks > 0 ? divTrunc(chainStacks * BPS_ONE, CATCH_CHAIN_MAX_STACKS) : 0;
+      const tempoStacks = rank1 >= 2 ? decodeTempoStacks(variant) : 0;
+      const chainCond = tempoStacks > 0 ? divTrunc(tempoStacks * BPS_ONE, CHAKRAM_TEMPO_MAX_STACKS) : 0;
       let bounced = false;
       if (rank1 >= 3) {
         const wallBounces = chakramParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 2;
@@ -972,12 +1081,14 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
     const v = mask === 0 ? 0 : (variant ?? 0);
     const rank0 = mask === 0 ? 0 : ownedRank(mask, FAMILY_FOCUS);
     const rank1 = mask === 0 ? 0 : ownedRank(mask, FAMILY_FLIGHT);
-    const chainStacks = rank1 >= 2 ? decodeChainStacks(v) : 0;
-    const surgeBit = mask !== 0 && decodeSurgeBit(v);
-    const speedBps = maxInt(
-      surgeBit ? CHAKRAM_CATCH_SPEED_BPS : BPS_ONE,
-      chainStacks > 0 ? catchChainSpeedBps(tables, chainStacks) : BPS_ONE,
-    );
+    const tempoStacks = mask === 0 ? 0 : decodeTempoStacks(v);
+    const speedBps =
+      mask === 0
+        ? BPS_ONE
+        : maxInt(
+            chakramTempoSpeedBps(tempoStacks),
+            rank1 >= 2 ? catchChainSpeedBps(tables, tempoStacks) : BPS_ONE,
+          );
     const isGuillotine = focused && rank0 >= 3 && (shotClass === CHAKRAM_GUILLOTINE_CLASS || decodeGuillotineBit(v));
     const skewAng = !focused && rank1 >= 1 ? decodeSkewAng(v) : 0;
     const coneBps = focused && rank0 >= 1 ? (chakramParams(tables, FAMILY_FOCUS, 1).coneBps ?? 5_000) : BPS_ONE;
@@ -1030,8 +1141,11 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
       }
     }
 
-    if (chainStacks > 0) {
-      e = scaleBps(e, BPS_ONE + catchChainCadenceBps(tables, chainStacks));
+    // Account for Catch Chain's relative cadence gain OVER base Kinetic Tempo so boss calibration stays exact at every stack level.
+    if (rank1 >= 2 && tempoStacks > 0) {
+      const baseCad = BPS_ONE + chakramTempoCadenceBps(tempoStacks);
+      const chainCad = catchChainCadenceBps(tables, tempoStacks);
+      e = divTrunc(e * (baseCad + chainCad), baseCad);
     }
     return e;
   },
