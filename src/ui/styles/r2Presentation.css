@@ -146,10 +146,10 @@
 }
 
 /* Stronger midtone/brightness lift for dark-hull boss dossier portraits (opaque 64x40 art). */
-.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_s7_magma_behemoth'] .fs-r2-dossier-img,
-.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_s9_aegis_monolith'] .fs-r2-dossier-img,
-.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_s10_crimson_sovereign'] .fs-r2-dossier-img,
-.fs-v8ui .fs-r2-boss-dossier[data-boss='boss_c10_mega_fortress'] .fs-r2-dossier-img {
+.fs-v8ui .fs-r2-boss-dossier[data-boss-id='boss_s7_magma_behemoth'] .fs-r2-dossier-img,
+.fs-v8ui .fs-r2-boss-dossier[data-boss-id='boss_s9_aegis_monolith'] .fs-r2-dossier-img,
+.fs-v8ui .fs-r2-boss-dossier[data-boss-id='boss_s10_crimson_sovereign'] .fs-r2-dossier-img,
+.fs-v8ui .fs-r2-boss-dossier[data-boss-id='boss_c10_mega_fortress'] .fs-r2-dossier-img {
   filter: brightness(1.42) contrast(1.12) saturate(1.15);
 }
 

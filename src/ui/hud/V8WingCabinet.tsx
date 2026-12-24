@@ -118,7 +118,6 @@ export function V8WingCabinet({
               <div
                 className={cx('fs-v8-radar-panel fs-r2-boss-dossier', bossWarning && 'is-warning')}
                 data-testid="v8-boss-dossier"
-                data-boss={bossDossierId}
                 data-boss-id={bossDossierId}
                 data-warning={bossWarning ? 'true' : 'false'}
               >

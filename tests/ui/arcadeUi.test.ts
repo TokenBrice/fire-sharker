@@ -2149,11 +2149,11 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*background:\s*#0c101b;/);
     expect(r2Css).not.toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*radial-gradient/);
     for (const darkBoss of ['boss_s7_magma_behemoth', 'boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign', 'boss_c10_mega_fortress'] as const) {
-      expect(r2Css).toContain(`[data-boss='${darkBoss}']`);
+      expect(r2Css).toContain(`[data-boss-id='${darkBoss}']`);
       const markup = renderToStaticMarkup(
         createElement(V8WingCabinet, { side: 'left', coop: false, bossActive: true, bossDossierId: darkBoss }),
       );
-      expect(markup).toContain(`data-boss="${darkBoss}"`);
+      expect(markup).toContain(`data-boss-id="${darkBoss}"`);
     }
   });
 });

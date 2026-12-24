@@ -112,48 +112,48 @@ function shelfCheckPoints(rows, hasConcrete) {
   return pts;
 }
 
-/** Exact fixed-segment scroll_ground spawns from src/content/sectors/sector5.ts (direct launch wy = 360 + atTick). */
+/** Exact fixed-segment scroll_ground spawns from src/content/sectors/sector5.ts (bodyHalfW = ceil(opaqueW/2)). */
 const S5_SEG0_GROUND_SPAWNS = [
-  { id: 'seg0_radar_w1', x: 62.1, wy: 397, halfW: 26, halfH: 36 },
-  { id: 'seg0_hangar_e1', x: 207.9, wy: 406, halfW: 36, halfH: 33 },
-  { id: 'seg0_depot_w1', x: 59.4, wy: 495, halfW: 29, halfH: 27 },
-  { id: 'seg0_turret_e1', x: 199.8, wy: 615, halfW: 28, halfH: 27 },
-  { id: 'seg0_radar_e2', x: 205.2, wy: 769, halfW: 26, halfH: 36 },
-  { id: 'seg0_turret_w2', x: 67.5, wy: 875, halfW: 28, halfH: 27 },
-  { id: 'seg0_turret_e3', x: 199.8, wy: 987, halfW: 28, halfH: 27 },
+  { id: 'seg0_radar_w1', x: 62.1, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg0_hangar_e1', x: 207.9, wy: 406, halfW: 36, bodyHalfW: 28, halfH: 33 },
+  { id: 'seg0_depot_w1', x: 59.4, wy: 495, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg0_turret_e1', x: 199.8, wy: 615, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg0_radar_e2', x: 205.2, wy: 769, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg0_turret_w2', x: 67.5, wy: 875, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg0_turret_e3', x: 199.8, wy: 987, halfW: 28, bodyHalfW: 18, halfH: 27 },
 ];
 
 const S5_SEG2_GROUND_SPAWNS = [
-  { id: 'seg2_radar_e1', x: 205.2, wy: 397, halfW: 26, halfH: 36 },
-  { id: 'seg2_landship_w1', x: 64.8, wy: 406, halfW: 36, halfH: 41 },
-  { id: 'seg2_depot_e1', x: 210.6, wy: 490, halfW: 29, halfH: 27 },
-  { id: 'seg2_turret_e1', x: 194.4, wy: 620, halfW: 28, halfH: 27 },
-  { id: 'seg2_depot_w1', x: 59.4, wy: 657, halfW: 29, halfH: 27 },
-  { id: 'seg2_depot_w2', x: 75.6, wy: 690, halfW: 29, halfH: 27 },
-  { id: 'seg2_radar_w2', x: 67.5, wy: 810, halfW: 26, halfH: 36 },
-  { id: 'seg2_turret_e2', x: 202.5, wy: 917, halfW: 28, halfH: 27 },
-  { id: 'seg2_turret_w3', x: 64.8, wy: 1089, halfW: 28, halfH: 27 },
+  { id: 'seg2_radar_e1', x: 205.2, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg2_landship_w1', x: 64.8, wy: 406, halfW: 36, bodyHalfW: 28, halfH: 41 },
+  { id: 'seg2_depot_e1', x: 210.6, wy: 490, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg2_turret_e1', x: 194.4, wy: 620, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg2_depot_w1', x: 59.4, wy: 657, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg2_depot_w2', x: 75.6, wy: 690, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg2_radar_w2', x: 67.5, wy: 810, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg2_turret_e2', x: 202.5, wy: 917, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg2_turret_w3', x: 64.8, wy: 1089, halfW: 28, bodyHalfW: 18, halfH: 27 },
 ];
 
 const S5_SEG4_GROUND_SPAWNS = [
-  { id: 'seg4_radar_w1', x: 64.8, wy: 397, halfW: 26, halfH: 36 },
-  { id: 'seg4_hangar_e1', x: 205.2, wy: 407, halfW: 36, halfH: 33 },
-  { id: 'seg4_depot_e1', x: 199.8, wy: 453, halfW: 29, halfH: 27 },
-  { id: 'seg4_depot_w1', x: 62.1, wy: 565, halfW: 29, halfH: 27 },
-  { id: 'seg4_turret_e1', x: 202.5, wy: 603, halfW: 28, halfH: 27 },
-  { id: 'seg4_radar_w2', x: 70.2, wy: 719, halfW: 26, halfH: 36 },
-  { id: 'seg4_turret_e2', x: 199.8, wy: 953, halfW: 28, halfH: 27 },
-  { id: 'seg4_radar_w3', x: 67.5, wy: 999, halfW: 26, halfH: 36 },
+  { id: 'seg4_radar_w1', x: 64.8, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg4_hangar_e1', x: 205.2, wy: 407, halfW: 36, bodyHalfW: 28, halfH: 33 },
+  { id: 'seg4_depot_e1', x: 199.8, wy: 453, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg4_depot_w1', x: 62.1, wy: 565, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg4_turret_e1', x: 202.5, wy: 603, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg4_radar_w2', x: 70.2, wy: 719, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg4_turret_e2', x: 199.8, wy: 953, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg4_radar_w3', x: 67.5, wy: 999, halfW: 26, bodyHalfW: 19, halfH: 36 },
 ];
 
 const S5_SEG6_GROUND_SPAWNS = [
-  { id: 'seg6_radar_w1', x: 64.8, wy: 397, halfW: 26, halfH: 36 },
-  { id: 'seg6_landship_e1', x: 205.2, wy: 402, halfW: 36, halfH: 41 },
-  { id: 'seg6_turret_w1', x: 75.6, wy: 448, halfW: 28, halfH: 27 },
-  { id: 'seg6_depot_e1', x: 210.6, wy: 480, halfW: 29, halfH: 27 },
-  { id: 'seg6_turret_e1', x: 194.4, wy: 572, halfW: 28, halfH: 27 },
-  { id: 'seg6_radar_w2', x: 64.8, wy: 738, halfW: 26, halfH: 36 },
-  { id: 'seg6_turret_e2', x: 199.8, wy: 905, halfW: 28, halfH: 27 },
+  { id: 'seg6_radar_w1', x: 64.8, wy: 397, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg6_landship_e1', x: 205.2, wy: 402, halfW: 36, bodyHalfW: 28, halfH: 41 },
+  { id: 'seg6_turret_w1', x: 75.6, wy: 448, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg6_depot_e1', x: 210.6, wy: 480, halfW: 29, bodyHalfW: 21, halfH: 27 },
+  { id: 'seg6_turret_e1', x: 194.4, wy: 572, halfW: 28, bodyHalfW: 18, halfH: 27 },
+  { id: 'seg6_radar_w2', x: 64.8, wy: 738, halfW: 26, bodyHalfW: 19, halfH: 36 },
+  { id: 'seg6_turret_e2', x: 199.8, wy: 905, halfW: 28, bodyHalfW: 18, halfH: 27 },
 ];
 
 /** Keep landmarks strictly clear of central sea lead, bridge spans, and EVERY S5 ground enemy spawn footprint. */
@@ -200,12 +200,24 @@ function buildGroundAvoidBands(spawns, loopH, pad = 4) {
   return bands;
 }
 
+/** Full-height X-corridor avoid-bands for segments entered at arbitrary world scroll (seg2, seg4, seg6).
+ * Uses exact opaque body half-width (`bodyHalfW`) so landmarks stay 100% clear of enemy hulls at every scroll offset
+ * while outer-flank landmarks (x <= 36..41 / x >= 234..268) still populate cleanly. */
+function buildGroundColumnAvoidBands(spawns, loopH, pad = 1) {
+  return spawns.map((sp) => ({
+    x0: Math.max(0, Math.floor(sp.x - sp.bodyHalfW - pad)),
+    x1: Math.min(270, Math.ceil(sp.x + sp.bodyHalfW + pad)),
+    y0: 0,
+    y1: loopH,
+  }));
+}
+
 const S5_PACK_AVOID_BANDS = [
   ...buildGroundAvoidBands(S5_SEG0_GROUND_SPAWNS, 105 * T, 10),
-  ...buildGroundAvoidBands(S5_SEG2_GROUND_SPAWNS, 105 * T, 4),
+  ...buildGroundColumnAvoidBands(S5_SEG2_GROUND_SPAWNS, 105 * T, 1),
 ];
-const S5_GAUNTLET_AVOID_BANDS = buildGroundAvoidBands(S5_SEG4_GROUND_SPAWNS, 35 * T, 4);
-const S5_CITADEL_AVOID_BANDS = buildGroundAvoidBands(S5_SEG6_GROUND_SPAWNS, 35 * T, 4);
+const S5_GAUNTLET_AVOID_BANDS = buildGroundColumnAvoidBands(S5_SEG4_GROUND_SPAWNS, 35 * T, 1);
+const S5_CITADEL_AVOID_BANDS = buildGroundColumnAvoidBands(S5_SEG6_GROUND_SPAWNS, 35 * T, 1);
 
 function edgeDist(fn, mask, x, y, max) {
   let best = 99, sx = 0, sy = 0;
@@ -532,6 +544,7 @@ export function define({ P }) {
               glacial_arch: { on: [FLOE] },
               ridge_spire: { on: [FLOE] },
               buried_ruin: { on: [FLOE] },
+              supply_sledge: { on: [FLOE] },
             },
           },
         },
@@ -610,6 +623,9 @@ export function define({ P }) {
               snowcat_shed: { on: [FLOE, BUNKER] },
               beacon_mast: { on: [FLOE, BUNKER] },
               radar_hut: { on: [FLOE, BUNKER] },
+              supply_sledge: { on: [FLOE, BUNKER] },
+              iceberg_spire: { on: [FLOE, BUNKER] },
+              buried_ruin: { on: [FLOE, BUNKER] },
             },
           },
         },

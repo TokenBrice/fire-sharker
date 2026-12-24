@@ -40,7 +40,7 @@ export function turretMesh(rot: number): Mesh {
   m.push(...block(rotPoly([[-9.8, 2.0], [9.8, 2.0], [9.0, 6.0], [-9.0, 6.0]], rot), 2.5, 8.5, BRASS, BRASS, BRASS_LT, 1.4));
   const bz = 5.5;
   const barrels: Mesh = [];
-  for (const x of [-5.0, 0, 5.0]) barrels.push(...barrel(x, 2.0, 12.2, 2.0, bz, IRON_LT));
+  for (const x of [-5.0, 0, 5.0]) barrels.push(...barrel(x, 2.0, 11.0, 2.0, bz, IRON_LT));
   m.push(...translate(rotZ(barrels, rot), [0, bz * O, 0]));
   // commander's hatch (off-centre: gives the facing away at a glance)
   const [hcx, hcy] = rot2([-4.8, -7.2], rot);
@@ -78,11 +78,11 @@ export function quadMesh(rot: number): Mesh {
   // heavy wide-bore siege cannon: long stepped steel chase, gleaming mid-barrel brass band, dark flute & dual-band muzzle brake
   const cz = 5.8;
   const gun: Mesh = [
-    ...lathe([[3.6, 3.6], [8.0, 3.6], [8.0, 3.0], [12.4, 3.0]], 10, { ...IRON_LT, cx: 0, cz, smooth: true }),
-    ...lathe([[7.6, 4.1], [9.4, 4.1]], 10, { ...BRASS_LT, cx: 0, cz }),
-    ...lathe([[11.0, 3.5], [12.1, 3.5]], 10, { ...IRON_DK, cx: 0, cz }),
-    ...lathe([[12.0, 4.2], [13.4, 4.2]], 10, { ...IRON_LT, cx: 0, cz }),
-    ...lathe([[13.3, 4.3], [14.6, 4.3]], 10, { ...BRASS_LT, cx: 0, cz }),
+    ...lathe([[3.6, 3.6], [7.6, 3.6], [7.6, 3.0], [11.6, 3.0]], 10, { ...IRON_LT, cx: 0, cz, smooth: true }),
+    ...lathe([[7.2, 4.1], [9.0, 4.1]], 10, { ...BRASS_LT, cx: 0, cz }),
+    ...lathe([[10.3, 3.5], [11.4, 3.5]], 10, { ...IRON_DK, cx: 0, cz }),
+    ...lathe([[11.3, 4.2], [12.6, 4.2]], 10, { ...IRON_LT, cx: 0, cz }),
+    ...lathe([[12.5, 4.3], [13.7, 4.3]], 10, { ...BRASS_LT, cx: 0, cz }),
   ];
   m.push(...translate(rotZ(gun, rot), [0, cz * O, 0]));
   return m;

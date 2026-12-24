@@ -24,13 +24,24 @@
 
 ---
 
+## Wave 2 — `G2` Everyday Recurring Units & Hit-Flash Polish
+
+3 disjoint parallel Gemini Neon worktree lanes branched from `feat/visual-polish` (after Wave 1):
+
+| Lane | Owned Paths | Scope & Acceptance |
+| --- | --- | --- |
+| **G2-A (`s2-ground` Track L repaints)** | `tools/spritegen/units/s2/lightTank.ts`, `tools/spritegen/units/s2/heavyTank.ts`, `tools/spritegen/units/s2/aaTurret.ts`, `assets/sprites/s2-ground/sheet.png`, `assets/sprites/s2-ground/manifest.json`, `tests/render/s2GroundPack.test.ts` | Upgrade the 3 jarring recurring Track L unit sets (`v8l_light_tank_*`, `v8l_heavy_tank_*`, `v8l_aa_mount_*`) to cohesive Toaplan military armor (`gantry_olive` / `crane_gunmetal` / `brass_bronze` / `crane_oxide` from `assets/palettes/units.json`, eliminating toy lime-green, pale-blue/cream polka-dot camo, and blinding stark-white AA cradle). Keep `tools/spritegen/units/tank.ts` untouched (preserves Phase 1 pilot pack), preserve exact opaque bounding dimensions so `node tools/simsize/enemyHitGeometry.mjs --check` passes with 0 drift (`CONTENT_HASH` untouched!), re-apply all 22 NB3 hero sprites via `node tools/artgen/apply_nb3_pack.mjs --pack s2-ground` + `--check`, and update pins via `pnpm freeze:art -- --pack s2-ground --write`. |
+| **G2-B (`c-rail` `citadel_rail_drone` repaint)** | `assets/sprites/c-rail/nb3_sources/v8l_citadel_rail_drone.png`, `assets/sprites/c-rail/nb3_sources/v8l_citadel_rail_drone_r0.png`, `assets/sprites/c-rail/nb3_sources/v8l_citadel_rail_drone_r1.png`, `assets/sprites/c-rail/nb3_sources/v8l_citadel_rail_drone_r2.png`, `assets/sprites/c-rail/sheet.png`, `assets/sprites/c-rail/manifest.json`, `tests/render/cRailPack.test.ts` | Repaint all 4 frames (`v8l_citadel_rail_drone`, `r0..r2`) from the flat `#FAFAF4` white rectangle back into crisp 1× beveled steel-ivory armor (`#383e54/#687088/#9ca4b8/#cad0de/#fafaf4`) with a riveted red-oxide dorsal spine (`#581d15/#bb5330/#e5925e`), shaded steel ducted lift fans, and glowing cyan rail coil (`#0e2a4a/#58a8d8/#d8f4ff`) strictly locked to `alphaLock: true` (0 alpha drift, 0 orphans, <= 16 colors, identical outside the 4 rotor duct interiors across `r0..r2`, `enemyHitGeometry.mjs --check` 0 drift). Apply via `node tools/artgen/apply_nb3_pack.mjs --pack c-rail`, verify both `apply_nb3_pack.mjs --pack c-rail --check` and `node tools/artgen/enemies/build_nb3_fort_rail.mjs --check`, and update pins via `pnpm freeze:art -- --pack c-rail --write`. |
+| **G2-C (`v8HitFlash` tuning)** | `src/render/v8HitFlash.ts`, `tests/render/v8MiscA1.test.ts` | Tune `V8_HIT_FLASH_PEAK_ALPHA` from `0.55` down to `0.36` and `V8_HIT_FLASH_REDUCED_PEAK_ALPHA` from `0.28` down to `0.20` (keeping warm-ivory `V8_HIT_FLASH_TINT = 0xfff0c8` outside the forbidden magenta bullet band) so sustained flamer/stream fire visibly registers every hit while preserving boss/enemy silhouettes, rivets, and dark outlines instead of washing parts flat beige. Update `tests/render/v8MiscA1.test.ts` and verify `tests/render/readability.test.ts`. |
+
+---
+
 ## Planned Subsequent Waves (Refined After Each Wave Review)
 
-- **Wave 2 (`G2` — Everyday Units & Hit-Flash):** Repaint the 4 jarring recurring enemy units (`s2-ground` lime tank, pale-blue/cream heavy tank, stark-white AA turret dome; `c-rail` flat `#FAFAF4` `enemy_citadel_rail_drone` all 4 frames) to `core-s10-units` parity (checking `node tools/simsize/enemyHitGeometry.mjs --check` so geometry stays invariant), and tune `src/render/v8HitFlash.ts` so sustained fire accents form instead of washing sprites flat beige.
 - **Wave 3 (`G3` — Boss Figure-Ground, Framing & Shadows):** S9 Gatekeeper sliding-gate contrast, S7 Ouroboros coil figure-ground contrast, C5 Hover-Tank deck seam & `L/R` target clarity, C7/C9 viewport edge framing & non-checkerboard shadows, S3 Rail-Fortress hull noise & `CAB` polish, S2 Dreadnought water shadow tint & stray pontoon bar.
 - **Wave 4 (`G4` — Legacy Terrain & Landmarks + Core S6):** Classic S7 Night Metropolis terrain upgrade, `classic_s9`/`s1`/`pilot` landmarks, Classic S5 khaki re-grade & crisp 1× hangar shadow, Classic S3 inland surf-foam ring cleanup, Core S6 Sky Citadel landmark shadow cleanup.
 
 ---
 
 ## Integration Record
-*(Updated after each wave merges into `feat/visual-polish`.)*
+- **Wave 1 (`G0 + G1`):** Merged `4ac9efe3`, `824f49cd`, `1b434783`, `7b6181d6`, plus final scroll-invariant S5 landmark clearance & 256/256 C10 aim-pair clearance fixes. Verified `nb3Bridge.test.ts` (20/20 boss packs), `v07Freeze.test.ts` (`CONTENT_HASH = 1_095_623_512` intact), `core_s5` live mastered seed-8 `queryVisibleLandmarks`, `pnpm build`, and rendered captures. Opus 5.6 `APPROVE`; Astra 6.3 final sign-off dispatched on final Wave 1 commit.

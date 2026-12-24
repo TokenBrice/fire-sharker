@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '208b992d999acec87e8f6fe5eec93bd32132d30532e851bd64df351929207d68',
-  image: '28236ace556e7413af1d952f39fadffe2c1c224e0f55d5693387c549e85ac149',
+  manifest: 'ee7c1f33d47399c4782212ee7c2327ba6bfb120da5fe26607b941132e26fbefa',
+  image: 'dc5fcc3096b1e6c651a72e8cc79efd0cdb6823f5c51419725094c17122f89762',
 } as const;
 
 interface Entry {
@@ -185,27 +185,14 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
     expect(byId.has(`v8b_c10_beam_${V8_C10_BEAM.frames}`)).toBe(false);
   });
 
-  it('QUAD siege cannon at (30, -36) clears the RR bastion well & turret at (58, -54) with 0 px overlap across all player-reachable (dQuad, dRR) aim pairs and wreck', () => {
+  it('QUAD siege cannon at (30, -36) clears the RR bastion well & turret at (58, -54) with 0 px overlap across all 16x16 (dQuad, dRR) aim pairs and wreck', () => {
     const pad = (d: number) => String(d).padStart(2, '0');
     const aimDir = (sx: number, sy: number, pxRel: number, pyRel: number) =>
       v8DirIndex(16, turretBarrelRotation(pxRel - sx, pyRel - sy, true));
 
-    // Regression case: player at (-80, +100) relative to boss aims both QUAD and RR at d10
+    // Regressions: player below-left (-80, +100) aims both at d10; player above ground-layer C10 (+76, -48) aims QUAD d03 / RR d05
     expect([aimDir(30, -36, -80, 100), aimDir(58, -54, -80, 100)]).toEqual([10, 10]);
-
-    const reachablePairs = new Map<string, readonly [number, number, number, number]>();
-    const reachableRR = new Set<number>();
-    for (let pxRel = -200; pxRel <= 200; pxRel += 2) {
-      for (let pyRel = -40; pyRel <= 360; pyRel += 2) {
-        const dQuad = aimDir(30, -36, pxRel, pyRel);
-        const dRR = aimDir(58, -54, pxRel, pyRel);
-        reachableRR.add(dRR);
-        const key = `${dQuad},${dRR}`;
-        if (!reachablePairs.has(key)) reachablePairs.set(key, [dQuad, dRR, pxRel, pyRel]);
-      }
-    }
-    expect(reachablePairs.has('10,10')).toBe(true);
-    expect(reachablePairs.size).toBeGreaterThanOrEqual(40);
+    expect([aimDir(30, -36, 76, -48), aimDir(58, -54, 76, -48)]).toEqual([3, 5]);
 
     // 1. Zero overlap with the RR bastion gun-well across all 16 QUAD aim directions + wreck
     const quadIds = [...Array.from({ length: 16 }, (_, d) => `v8b_c10_main_d${pad(d)}`), 'v8b_c10_main_wreck'];
@@ -223,7 +210,7 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
       expect(wellOverlap, `${id} overlaps RR gun-well`).toBe(0);
     }
 
-    // 2. Zero alpha overlap between QUAD and RR across every player-reachable (dQuad, dRR) aim pair
+    // 2. Zero alpha overlap between QUAD and RR across ALL 16x16 = 256 aim direction pairs (covering full player bounds including above C10)
     const pairOverlap = (q: Entry, r: Entry) => {
       let ov = 0;
       for (let y = 0; y < q.h; y++) {
@@ -236,13 +223,15 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
       }
       return ov;
     };
-    for (const [dQuad, dRR, pxRel, pyRel] of reachablePairs.values()) {
+    for (let dQuad = 0; dQuad < 16; dQuad++) {
       const q = byId.get(`v8b_c10_main_d${pad(dQuad)}`)!;
-      const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
-      expect(pairOverlap(q, r), `QUAD d${pad(dQuad)} vs RR d${pad(dRR)} (player ${pxRel},${pyRel})`).toBe(0);
+      for (let dRR = 0; dRR < 16; dRR++) {
+        const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
+        expect(pairOverlap(q, r), `QUAD d${pad(dQuad)} vs RR d${pad(dRR)}`).toBe(0);
+      }
     }
     const mainWreck = byId.get('v8b_c10_main_wreck')!;
-    for (const dRR of reachableRR) {
+    for (let dRR = 0; dRR < 16; dRR++) {
       const r = byId.get(`v8b_c10_gun_d${pad(dRR)}`)!;
       expect(pairOverlap(mainWreck, r), `QUAD wreck vs RR d${pad(dRR)}`).toBe(0);
     }
