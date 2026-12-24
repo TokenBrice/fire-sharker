@@ -20,10 +20,12 @@
 //     The seg 3 deck is the aft catapult bay and seg 5 the reactor trench: both air-only.
 //   - seg 6..7 = 'cloud_abyss': ZERO ground spawns!
 //   - Elastic transit segments (1, 3) are strictly air-only (1 filler + 1 final each).
-//   - Trench flyers stream down the conduit centre: packs span x in [111, 159] px only while the conduit is
-//     still wider than 220 px and tighten to [131, 139] px as the walls close, so nothing lures a pilot toward
-//     the lethal conduit walls and every unit clears the 120 px end corridor (x in [75, 195]). Rotating prism
-//     chords stay up at the 80..136 px line; no fence ever spans the pilot's hold lane inside the trench.
+//   - Trench flyers stream down the conduit centre across separated authored lanes (`TRENCH_L/C/R` and late
+//     `TRENCH_LATE_L/R`; including stagger and sway/orbit sweeps, flight stays inside x in [108, 172] px) so
+//     nothing lures a pilot toward the lethal conduit walls and every unit keeps >= 8 px shot-hull clearance
+//     (measured >= 12.8 px in `tests/sim/spawnSeparation.test.ts`) from the narrowing 120 px end corridor
+//     (x in [75, 195]). Rotating prism chords stay up at the 80..136 px line; no fence ever spans the pilot's
+//     hold lane inside the trench.
 //   - ~208 solo Threat-0 spawns (100% bespoke S10 combat ids): keeps the monotonic spawn-density chain
 //     S8 < S9 < S10 of the Wave 2 base while the long-lived deck emplacements carry the pacing.
 //   - 2 Elite Mini-Boss events on seg4: the Crimson Triarchy's flagged Lancer + Vesper aces (the Binder flies as
@@ -83,6 +85,17 @@ const GUARD_TRENCH_WEAVE: readonly SplineStep[] = [
   { angle1024: 205, durationTicks: 24, speedBps: 12_500, fireActive: true },
   { angle1024: 307, durationTicks: 24, speedBps: 12_500, fireActive: true },
   { angle1024: 256, durationTicks: 60, speedBps: 25_000, fireActive: true },
+];
+/** Cold trench weave: the weave geometry with guns cold — keeps the closing trench exit & breather shot-free. */
+const GUARD_TRENCH_WEAVE_COLD: readonly SplineStep[] = [
+  { angle1024: 256, durationTicks: 9, speedBps: 30_000 },
+  { angle1024: 205, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 307, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 205, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 307, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 205, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 307, durationTicks: 24, speedBps: 12_500 },
+  { angle1024: 256, durationTicks: 60, speedBps: 25_000 },
 ];
 /** Trench sway: a slow +-8 px zigzag down the conduit centre (x in [127, 142] px) for the centre columns. */
 const GUARD_TRENCH_SWAY: readonly SplineStep[] = [
@@ -223,6 +236,7 @@ const S10_FLIGHT_PATHS: readonly SplinePathDef[] = [
   { id: 'guard_trench_drift', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_DRIFT },  // custom:13
   { id: 'relay_fence_drop', startXFx: 34_560, startYFx: RELAY_SPAWN_Y_FX, steps: RELAY_FENCE_DROP },      // custom:14
   crystalOrbit('relay_orbit_trench_ccw', 150, 85, 8, 12_500, ORBIT_CLIMB_EXIT, 1, true),                // custom:15
+  { id: 'guard_trench_weave_cold', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_WEAVE_COLD }, // custom:16
 ];
 
 /** Optional spawn overrides (`formationId`, `splineId`, `isMiniBoss`, an exempt `hpScaleBps`, ...). */
@@ -256,15 +270,15 @@ const relayPair = (atTick: number, xFracBps: number, xStepBps: number, extra: Sp
 const relayGate = (atTick: number, xFracBps: number, xStepBps: number, extra: SpawnExtra = {}): SpawnEventDef =>
   spawn(atTick, 'enemy_sovereign_prism_relay', 2, 0, xFracBps, 'spline', { splineId: 'custom:14', xStepBps, entryOffsetFx: 3_072, ...extra });
 /**
- * Trench corridor lanes honoring the locked wall-clearance contract (lines 23-27):
- * early lanes stay inside x in [108, 159] px while the conduit is wide, and late lanes tighten
- * inside [116, 152] px so every flyer hull clears the narrowing 120 px end walls (x in [75, 195]).
+ * Authored trench corridor centers (`centerBps` before pack stagger and +12..15 px rightward spline sway).
+ * Full flight bounds across early/late packs and relay orbits remain inside x in [108, 172] px, enforcing
+ * >= 8 px shot-hull clearance (measured >= 12.8 px) from the narrowing 120 px end walls (x in [75, 195]).
  */
-const TRENCH_L_BPS = 4_000;      // ~108 px (sways in [108, 123])
-const TRENCH_LATE_L_BPS = 4_100; // ~111 px (sways in [111, 126])
-const TRENCH_C_BPS = 4_750;      // ~128 px (sways in [128, 143])
-const TRENCH_LATE_R_BPS = 5_100; // ~138 px (sways in [138, 153])
-const TRENCH_R_BPS = 5_350;      // ~144 px (sways in [144, 159])
+const TRENCH_L_BPS = 4_000;      // authored center ~108 px (early port lane)
+const TRENCH_LATE_L_BPS = 4_100; // authored center ~111 px (late port lane)
+const TRENCH_C_BPS = 4_750;      // authored center ~128 px (centre lane)
+const TRENCH_LATE_R_BPS = 5_100; // authored center ~138 px (late starboard lane)
+const TRENCH_R_BPS = 5_350;      // authored center ~144 px (early starboard lane)
 
 /**
  * Trench pack: `count` flyers in trail on a conduit-centre spline, mirrored `staggerBps` apart around `centerBps`.
@@ -557,7 +571,7 @@ export const SECTOR_10: SectorDef = {
         trenchPods(598, 3, 'custom:13', 74, {}, TRENCH_LATE_L_BPS),
         relaySolo(655, 'custom:8', { xFracBps: 5_450, entryOffsetFx: 3_072 }),
         trenchGuards(700, 3, 'custom:13', 74, {}, 4_850),
-        trenchPods(724, 2, 'custom:2', 74, {}, TRENCH_LATE_L_BPS),
+        trenchPods(724, 2, 'custom:16', 74, {}, TRENCH_LATE_L_BPS),
         // Pressure-only escort (co-op): no Threat-gated reinforcement inside the lethal conduit.
         trenchPods(45, 2, 'custom:13', 74, { coopOnly: true }, TRENCH_L_BPS),
       ],

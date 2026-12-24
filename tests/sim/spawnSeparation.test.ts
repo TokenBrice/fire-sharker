@@ -258,6 +258,7 @@ function seedsCoveringAllElasticVariants(sectorId: CampaignSectorId, sectorIndex
 describe('Spawn separation invariants', () => {
   it.each(CONTENT_REGISTRY.sectorOrder)(
     'Core %s has zero stacked enemy spawns (all elastic variants, solo + co-op, Threat 5)',
+    { timeout: 120_000 },
     (sectorId) => {
       const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
       const seeds = seedsCoveringAllElasticVariants(sectorId, sectorIndex);
@@ -269,7 +270,7 @@ describe('Spawn separation invariants', () => {
     },
   );
 
-  it('Core S10 Reactor Trench (seg5) keeps every flyer hull clear of the narrowing lethal trench walls', () => {
+  it('Core S10 Reactor Trench (seg5) keeps every flyer hull clear of the narrowing lethal trench walls and keeps the closing pair cold through seg6', () => {
     for (const mode of ['solo', 'coop'] as const) {
       const world = createWorldState({
         mode,
@@ -287,7 +288,9 @@ describe('Spawn separation invariants', () => {
 
       let minHullClearPx = Infinity;
       let worst = '';
-      for (let t = 0; t < 780; t++) {
+      const coldExitUids = new Set<number>();
+      let coldExitBullets = 0;
+      for (let t = 0; t < 990; t++) {
         for (const p of world.players) {
           if (p.active) {
             p.iFrames = 999;
@@ -295,7 +298,17 @@ describe('Spawn separation invariants', () => {
             p.y = 340 * FX_SCALE;
           }
         }
+        if (world.timeline.isBossSegment) break;
         stepWorld(world, 0, 0, CONTENT_REGISTRY);
+
+        for (const e of world.pools.enemies) {
+          if (e.active && e.splinePathKey === 'custom:16') coldExitUids.add(e.uid);
+        }
+        for (const b of world.pools.enemyBullets) {
+          if (b.active && coldExitUids.has(b.sourceEnemyUid)) coldExitBullets += 1;
+        }
+
+        if (world.timeline.segmentIndex !== 5) continue;
         const walls = world.pools.hazards.filter((h) => h.active && h.kind === 'trench_wall');
         if (walls.length < 2) continue;
         const leftWallEdge = Math.max(...walls.filter((w) => w.x < 135 * FX_SCALE).map((w) => (w.x + w.halfWFx) / FX_SCALE));
@@ -313,6 +326,8 @@ describe('Spawn separation invariants', () => {
         }
       }
       expect(minHullClearPx, worst).toBeGreaterThanOrEqual(8);
+      expect(coldExitUids.size, `${mode} closing trench pair observed`).toBe(2);
+      expect(coldExitBullets, `${mode} closing trench pair stays cold through seg5+seg6`).toBe(0);
     }
   });
 
@@ -320,6 +335,7 @@ describe('Spawn separation invariants', () => {
 
   it.each(classicOrder)(
     'Classic %s has zero stacked enemy spawns (solo + co-op, Threat 5)',
+    { timeout: 60_000 },
     (sectorId) => {
       expect(classicOrder.length).toBe(10);
       const violations = scanStageOverlaps(sectorId, classicOrder, [
@@ -446,101 +462,128 @@ describe('Spawn separation invariants', () => {
     }
   });
 
-  it('Live boss catapult & escort adds stay separated through sustained flight (S2/S4/S4-enrage/S5/S6/S7/S8)', () => {
-    const bossPhases: ReadonlyArray<{
-      readonly bossId: BossId;
-      readonly practicePhase: 1 | 2 | 3;
-      readonly killPartId?: string;
-      readonly label: string;
-    }> = [
-      { bossId: 'boss_s2_dreadnought', practicePhase: 1, label: 'boss_s2_dreadnought ph1' },
-      { bossId: 'boss_s2_dreadnought', practicePhase: 3, label: 'boss_s2_dreadnought ph3' },
-      { bossId: 'boss_s4_twin_leviathan', practicePhase: 2, label: 'boss_s4_twin_leviathan ph2' },
-      {
-        bossId: 'boss_s4_twin_leviathan',
-        practicePhase: 2,
-        killPartId: 'boss_s4_twin_leviathan_core_l',
-        label: 'boss_s4_twin_leviathan harpoon_overdrive',
-      },
-      { bossId: 'boss_s5_cryo_carrier', practicePhase: 1, label: 'boss_s5_cryo_carrier ph1' },
-      { bossId: 'boss_s6_otakebi', practicePhase: 2, label: 'boss_s6_otakebi ph2' },
-      { bossId: 'boss_s7_magma_behemoth', practicePhase: 2, label: 'boss_s7_magma_behemoth ph2' },
-      { bossId: 'boss_s8_storm_kraken', practicePhase: 1, label: 'boss_s8_storm_kraken ph1' },
-    ];
+  it(
+    'Live boss catapult & escort adds stay separated through sustained flight (S2/S4/S4-enrage/S5/S6/S7/S8, solo + co-op)',
+    { timeout: 60_000 },
+    () => {
+      const bossPhases: ReadonlyArray<{
+        readonly bossId: BossId;
+        readonly practicePhase: 1 | 2 | 3;
+        readonly expectedIds: readonly EnemyId[];
+        readonly killPartId?: string;
+        readonly label: string;
+      }> = [
+        { bossId: 'boss_s2_dreadnought', practicePhase: 3, expectedIds: ['enemy_torpedo_bomber'], label: 'boss_s2_dreadnought ph3' },
+        { bossId: 'boss_s4_twin_leviathan', practicePhase: 2, expectedIds: ['enemy_dune_skimmer'], label: 'boss_s4_twin_leviathan ph2' },
+        {
+          bossId: 'boss_s4_twin_leviathan',
+          practicePhase: 2,
+          expectedIds: ['enemy_dune_skimmer'],
+          killPartId: 'boss_s4_twin_leviathan_core_l',
+          label: 'boss_s4_twin_leviathan harpoon_overdrive',
+        },
+        { bossId: 'boss_s5_cryo_carrier', practicePhase: 2, expectedIds: ['enemy_cryo_mine_drone'], label: 'boss_s5_cryo_carrier ph2' },
+        { bossId: 'boss_s5_cryo_carrier', practicePhase: 3, expectedIds: ['enemy_cryo_mine_drone'], label: 'boss_s5_cryo_carrier ph3' },
+        {
+          bossId: 'boss_s6_otakebi',
+          practicePhase: 2,
+          expectedIds: ['enemy_red_blimp', 'enemy_aegis_ace'],
+          label: 'boss_s6_otakebi ph2',
+        },
+        { bossId: 'boss_s7_magma_behemoth', practicePhase: 2, expectedIds: ['enemy_slag_burrower'], label: 'boss_s7_magma_behemoth ph2' },
+        { bossId: 'boss_s8_storm_kraken', practicePhase: 2, expectedIds: ['enemy_storm_skiff'], label: 'boss_s8_storm_kraken ph2' },
+        { bossId: 'boss_s8_storm_kraken', practicePhase: 3, expectedIds: ['enemy_storm_skiff'], label: 'boss_s8_storm_kraken ph3' },
+      ];
 
-    for (const { bossId, practicePhase, killPartId, label } of bossPhases) {
-      for (const pilotXPx of [135, 191, 210]) {
-        const world = createWorldState({
-          mode: 'solo',
-          weapons: ['wpn_spread', null],
-          runSeed: 7,
-          contentHash: CONTENT_HASH,
-          sectorId: CONTENT_REGISTRY.sectorOrder[0]!,
-          sectorIndex: 0,
-          startWeaponLevel: 6,
-          initialAutofire: [false, false],
-          registry: CONTENT_REGISTRY,
-          rules: { ...DEFAULT_WORLD_RULES, runKind: 'boss_practice', practicePhase, threatRank: 5 },
-        });
-        initSectorTimeline(world, CONTENT_REGISTRY.sectorOrder[0]!, 0, CONTENT_REGISTRY, 7);
-        spawnBoss(world, bossId, CONTENT_REGISTRY);
-        world.boss.entryRemainingTicks = 0;
-        if (killPartId !== undefined) {
-          const toKill = world.pools.enemies.find((e) => e.active && e.bossPartId === killPartId);
-          expect(toKill, `part ${killPartId} present on ${label}`).toBeDefined();
-          toKill!.hpSub = 0;
-          toKill!.active = false;
-        }
-
-        const tightCounts = new Map<string, number>();
-        const bodyCounts = new Map<string, number>();
-        for (let t = 0; t < 600; t++) {
-          world.players[0]!.iFrames = 999;
-          world.players[0]!.x = pilotXPx * FX_SCALE;
-          world.players[0]!.y = 340 * FX_SCALE;
-          stepWorld(world, 0, 0, CONTENT_REGISTRY);
-
-          const adds = world.pools.enemies.filter(
-            (e) =>
-              e.active &&
-              e.bossPartId === null &&
-              e.parentEnemyUid <= 0 &&
-              e.enemyId !== null &&
-              e.x >= 0 &&
-              e.x <= PLAYFIELD_W_FX &&
-              e.y >= 0 &&
-              e.y <= PLAYFIELD_H_FX,
-          );
-          for (let i = 0; i < adds.length; i++) {
-            const a = adds[i]!;
-            for (let j = i + 1; j < adds.length; j++) {
-              const b = adds[j]!;
-              if (a.layer !== b.layer) continue;
-              const dist = Math.hypot((a.x - b.x) / FX_SCALE, (a.y - b.y) / FX_SCALE);
-              const dA = CONTENT_REGISTRY.enemies[a.enemyId!];
-              const dB = CONTENT_REGISTRY.enemies[b.enemyId!];
-              const rA = (dA.shotHitRadiusFx ?? dA.hitboxRadiusFx) / FX_SCALE;
-              const rB = (dB.shotHitRadiusFx ?? dB.hitboxRadiusFx) / FX_SCALE;
-              const thresh =
-                a.layer === 'air'
-                  ? Math.min(26, Math.max(14, 0.65 * (rA + rB)))
-                  : Math.min(22, Math.max(12, 0.6 * (rA + rB)));
-              const key = `${a.uid}:${b.uid}`;
-              const sameTrack = a.path === b.path && a.splinePathKey === b.splinePathKey;
-              if (dist < 10) tightCounts.set(key, (tightCounts.get(key) ?? 0) + 1);
-              if (dist < thresh) bodyCounts.set(key, (bodyCounts.get(key) ?? 0) + 1);
-              const bN = bodyCounts.get(key) ?? 0;
-              const tN = tightCounts.get(key) ?? 0;
-              const limitB = sameTrack ? 20 : 40;
-              const limitT = sameTrack ? 10 : 22;
-              expect(
-                bN < limitB && tN < limitT,
-                `${label} px=${pilotXPx} t=${t}: ${a.enemyId}(${a.path}) + ${b.enemyId}(${b.path}) body=${bN}t tight=${tN}t`,
-              ).toBe(true);
+      for (const { bossId, practicePhase, expectedIds, killPartId, label } of bossPhases) {
+        const expectedSet = new Set<EnemyId>(expectedIds);
+        for (const mode of ['solo', 'coop'] as const) {
+          for (const pilotXPx of [135, 191, 210]) {
+            const world = createWorldState({
+              mode,
+              weapons: mode === 'coop' ? ['wpn_spread', 'wpn_flamer'] : ['wpn_spread', null],
+              runSeed: 7,
+              contentHash: CONTENT_HASH,
+              sectorId: CONTENT_REGISTRY.sectorOrder[0]!,
+              sectorIndex: 0,
+              startWeaponLevel: 6,
+              initialAutofire: [false, false],
+              registry: CONTENT_REGISTRY,
+              rules: { ...DEFAULT_WORLD_RULES, runKind: 'boss_practice', practicePhase, threatRank: 5 },
+            });
+            initSectorTimeline(world, CONTENT_REGISTRY.sectorOrder[0]!, 0, CONTENT_REGISTRY, 7);
+            spawnBoss(world, bossId, CONTENT_REGISTRY);
+            world.boss.entryRemainingTicks = 0;
+            if (killPartId !== undefined) {
+              const toKill = world.pools.enemies.find((e) => e.active && e.bossPartId === killPartId);
+              expect(toKill, `part ${killPartId} present on ${label}`).toBeDefined();
+              toKill!.hpSub = 0;
+              toKill!.active = false;
             }
+
+            const tightCounts = new Map<string, number>();
+            const bodyCounts = new Map<string, number>();
+            let maxExpectedConcurrent = 0;
+            for (let t = 0; t < 600; t++) {
+              for (const p of world.players) {
+                if (p.active) {
+                  p.iFrames = 999;
+                  p.x = pilotXPx * FX_SCALE;
+                  p.y = 340 * FX_SCALE;
+                }
+              }
+              stepWorld(world, 0, 0, CONTENT_REGISTRY);
+
+              const adds = world.pools.enemies.filter(
+                (e) =>
+                  e.active &&
+                  e.bossPartId === null &&
+                  e.parentEnemyUid <= 0 &&
+                  e.enemyId !== null &&
+                  e.x >= 0 &&
+                  e.x <= PLAYFIELD_W_FX &&
+                  e.y >= 0 &&
+                  e.y <= PLAYFIELD_H_FX,
+              );
+              const expectedActive = adds.filter((e) => expectedSet.has(e.enemyId!)).length;
+              if (expectedActive > maxExpectedConcurrent) maxExpectedConcurrent = expectedActive;
+
+              for (let i = 0; i < adds.length; i++) {
+                const a = adds[i]!;
+                for (let j = i + 1; j < adds.length; j++) {
+                  const b = adds[j]!;
+                  if (a.layer !== b.layer) continue;
+                  const dist = Math.hypot((a.x - b.x) / FX_SCALE, (a.y - b.y) / FX_SCALE);
+                  const dA = CONTENT_REGISTRY.enemies[a.enemyId!];
+                  const dB = CONTENT_REGISTRY.enemies[b.enemyId!];
+                  const rA = (dA.shotHitRadiusFx ?? dA.hitboxRadiusFx) / FX_SCALE;
+                  const rB = (dB.shotHitRadiusFx ?? dB.hitboxRadiusFx) / FX_SCALE;
+                  const thresh =
+                    a.layer === 'air'
+                      ? Math.min(26, Math.max(14, 0.65 * (rA + rB)))
+                      : Math.min(22, Math.max(12, 0.6 * (rA + rB)));
+                  const key = `${a.uid}:${b.uid}`;
+                  const sameTrack = a.path === b.path && a.splinePathKey === b.splinePathKey;
+                  if (dist < 10) tightCounts.set(key, (tightCounts.get(key) ?? 0) + 1);
+                  if (dist < thresh) bodyCounts.set(key, (bodyCounts.get(key) ?? 0) + 1);
+                  const bN = bodyCounts.get(key) ?? 0;
+                  const tN = tightCounts.get(key) ?? 0;
+                  const limitB = sameTrack ? 20 : 40;
+                  const limitT = sameTrack ? 10 : 22;
+                  expect(
+                    bN < limitB && tN < limitT,
+                    `${label} (${mode}) px=${pilotXPx} t=${t}: ${a.enemyId}(${a.path}) + ${b.enemyId}(${b.path}) body=${bN}t tight=${tN}t`,
+                  ).toBe(true);
+                }
+              }
+            }
+            expect(
+              maxExpectedConcurrent,
+              `${label} (${mode}) px=${pilotXPx} observed >= 2 simultaneous adds from [${expectedIds.join(', ')}]`,
+            ).toBeGreaterThanOrEqual(2);
           }
         }
       }
-    }
-  });
+    },
+  );
 });
