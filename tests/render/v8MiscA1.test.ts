@@ -114,8 +114,15 @@ describe('v0.8 a1 — #1 Elite / mini-boss banner names, deduplication & vertica
 
     const headBottom = head.y + head.h / 2;
     const subTop = sub.y - sub.h / 2;
-    const tapeTop = Math.min(...rects.map((r) => r.y));
-    const tapeBottom = Math.max(...rects.map((r) => r.y + r.h));
+    // Separate the compact dark snow-contrast backing plate (taller than the 3x2 px hazard tape) from the tape rects.
+    const backing = rects.filter((r) => r.h >= 24);
+    const tapeRects = rects.filter((r) => r.h < 24);
+    expect(backing.length).toBe(1);
+    expect(backing[0]!.y).toBeLessThanOrEqual(head.y - head.h / 2);
+    expect(backing[0]!.y + backing[0]!.h).toBeGreaterThanOrEqual(sub.y + sub.h / 2);
+
+    const tapeTop = Math.min(...tapeRects.map((r) => r.y));
+    const tapeBottom = Math.max(...tapeRects.map((r) => r.y + r.h));
 
     expect(tapeTop).toBeGreaterThanOrEqual(headBottom);
     expect(subTop).toBeGreaterThan(tapeBottom);
