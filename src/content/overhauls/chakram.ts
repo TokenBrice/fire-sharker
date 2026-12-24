@@ -61,11 +61,11 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Catch Chain',
         subtitle: 'Tempo surge',
-        summary: 'Catches extend Tempo hold to 2.0 s, add cadence and speed, and forgive drops for 0.2 s after a catch.',
+        summary: 'Catches extend Tempo hold to 3.0 s, add cadence and speed, and forgive drops for 0.5 s after a catch.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 800,
         primitive: 'standard',
-        params: { durationTicks: 120, speedBps: 13_000, cadenceBonusBps: 1_200 },
+        params: { durationTicks: 180, speedBps: 13_000, cadenceBonusBps: 1_200 },
       },
       {
         title: 'Ricochet Slingshot',

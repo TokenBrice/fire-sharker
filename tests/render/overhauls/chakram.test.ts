@@ -273,35 +273,56 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expect(circles).toEqual([[135, 40]]);
   });
 
-  it('draws subtle Draven catch-pocket diamond at pilot altitude for returning core blades (local only, bare or upgraded)', () => {
+  it('draws 7 px cobalt-white Draven catch-pocket reticles for up to 2 nearest returning core blades (local only, pulsing when dy < 70 px)', () => {
     const world = makeWorld(0);
-    const core = world.pools.playerShots[allocPlayerShot(world)]!;
-    Object.assign(core, {
-      pilot: 0,
-      weaponId: 'wpn_chakram',
-      shotBehavior: SHOT_BEHAVIOR.STANDARD,
-      shotClass: 1,
-      returnPhase: 2,
-      prevX: 135 * FX_SCALE,
-      prevY: 200 * FX_SCALE,
-      x: 135 * FX_SCALE,
-      y: 200 * FX_SCALE,
-      vx: 256,
-      vy: 2_176,
-      radiusFx: 1_792,
-    });
-    const local = draw(world, 0b01);
-    expect(local.strokes).toBe(1);
-    expectChakramStyle(local);
+    const addDisc = (yPx: number, shotClass: number, vx = 256): void => {
+      const s = world.pools.playerShots[allocPlayerShot(world)]!;
+      Object.assign(s, {
+        pilot: 0,
+        weaponId: 'wpn_chakram',
+        shotBehavior: SHOT_BEHAVIOR.STANDARD,
+        shotClass,
+        returnPhase: 2,
+        prevX: 135 * FX_SCALE,
+        prevY: yPx * FX_SCALE,
+        x: 135 * FX_SCALE,
+        y: yPx * FX_SCALE,
+        vx,
+        vy: 2_176,
+        radiusFx: 1_792,
+      });
+    };
+
+    // Single far returning core blade (dy = 100 >= 70 px): 1 cobalt-white stroke at calm alpha 0.65.
+    addDisc(200, 1);
+    const single = draw(world, 0b01);
+    expect(single.strokes).toBe(1);
+    expect(single.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color]);
+    expect(single.alphas[0]).toBeCloseTo(0.65, 5);
+    expectChakramStyle(single);
+    expect(draw(world, 0b10).strokes).toBe(0);
+
+    // Add a close core blade (dy = 40 < 70 px), a 3rd distant core blade (dy = 150), and a close flank (shotClass = 2):
+    // capped at 2 nearest incoming core blades; flank is ignored; close blade pulses in (0.65, 0.78].
+    addDisc(260, 4, -256);
+    addDisc(150, 1, 0);
+    addDisc(270, 2, 0);
+    const multi = draw(world, 0b01);
+    expect(multi.strokes).toBe(2);
+    expect(multi.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color, RUNTIME_COLORS.sparkChakramHot.color]);
+    expect(multi.alphas[0]).toBeGreaterThan(0.65);
+    expect(multi.alphas[0]).toBeLessThanOrEqual(0.78);
+    expect(multi.alphas[1]).toBeCloseTo(0.65, 5);
+    expectChakramStyle(multi);
     expect(draw(world, 0b10).strokes).toBe(0);
   });
 
-  it('keeps Kinetic Catch dynamic light brief & bounded even with Catch Chain 120t hold', () => {
+  it('keeps Kinetic Catch dynamic light brief & bounded even with Catch Chain 180t hold', () => {
     const world = makeWorld(SL12);
     const p = world.players[0];
     world.tick = 100;
-    // Simulate a Catch Chain catch at tick 100 (`CATCH_SURGE_TICKS = 120`, `LAST_CATCH_ANY_TICK = 101`).
-    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 120;
+    // Simulate a Catch Chain catch at tick 100 (`CATCH_SURGE_TICKS = 180`, `LAST_CATCH_ANY_TICK = 101`).
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 180;
     p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 5;
     p.overhaulRegs[CHAKRAM_REG.LAST_CATCH_ANY_TICK] = 101;
     const buf = new SharedLightBuffer();
@@ -323,9 +344,9 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expect(buf.colorInt[3]).toBeGreaterThan(0);
     expect(buf.colorInt[3]).toBeLessThanOrEqual(0.25);
 
-    // 15 ticks later, Catch Chain hold is still 105t, yet the brief 12t catch flash has faded out completely!
+    // 15 ticks later, Catch Chain hold is still 165t, yet the brief 12t catch flash has faded out completely!
     world.tick = 115;
-    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 105;
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 165;
     const countAfter = packDynamicLights(buf, {
       world,
       explosions: [],

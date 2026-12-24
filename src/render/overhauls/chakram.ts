@@ -34,9 +34,9 @@ const BIT_AEGIS_WAKE = OVERHAUL_BITS.chakramAegisWake;
 const BIT_AEGIS_RELAY = OVERHAUL_BITS.chakramAegisRelay;
 
 const GUILLOTINE_EVERY_NTH = WEAPON_UPGRADES.wu_chakram_sawlance_3.params.everyNth ?? 3;
-const CHAIN_DURATION_TICKS = WEAPON_UPGRADES.wu_chakram_slingshot_2.params.durationTicks ?? 120;
-/** Mirrors `CHAKRAM_CATCH_SURGE_TICKS` (75t) and `CHAKRAM_TEMPO_MAX_STACKS` (5) in `src/sim/systems/weapons/chakram.ts`. */
-const CATCH_SURGE_DURATION_TICKS = 75;
+const CHAIN_DURATION_TICKS = WEAPON_UPGRADES.wu_chakram_slingshot_2.params.durationTicks ?? 180;
+/** Mirrors `CHAKRAM_CATCH_SURGE_TICKS` (120t) and `CHAKRAM_TEMPO_MAX_STACKS` (5) in `src/sim/systems/weapons/chakram.ts`. */
+const CATCH_SURGE_DURATION_TICKS = 120;
 const TEMPO_MAX_STACKS = 5;
 const PARTNER_RANGE_FX = WEAPON_UPGRADES.wu_chakram_aegis_3.params.partnerRangeFx ?? 32_768;
 const ORBIT_RADIUS_PX = (WEAPON_UPGRADES.wu_chakram_aegis_3.params.orbitRadiusFx ?? 11_264) / FX_SCALE;
@@ -48,7 +48,12 @@ const PIP_LIT_STROKE = { width: 1, color: 0, alpha: 0.85 };
 const SAW_STROKE = { width: 1, color: 0, alpha: 0.68 };
 const TEMPO_TRACK_STROKE = { width: 1, color: 0, alpha: 0.14 };
 const TEMPO_ARC_STROKE = { width: 1, color: 0, alpha: 0.44 };
-const CATCH_POCKET_STROKE = { width: 1, color: 0, alpha: 0.36 };
+const CATCH_POCKET_STROKE = { width: 1.5, color: 0, alpha: 0.65 };
+const CATCH_POCKET_X = [0, 0];
+const CATCH_POCKET_DY = [0, 0];
+const CATCH_POCKET_DIAMOND_PX = 7;
+const CATCH_POCKET_TICK_PX = 3;
+const CATCH_POCKET_PULSE_DY_PX = 70;
 const PARRY_STROKE = { width: 1, color: 0, alpha: 0.56 };
 const WAKE_STROKE = { width: 1, color: 0, alpha: 0.42 };
 const WAKE_SWIRL_STROKE = { width: 1, color: 0, alpha: 0.36 };
@@ -143,29 +148,60 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
     g.stroke(TEMPO_ARC_STROKE);
   }
 
-  // Base Draven Catch-Pocket marker: subtle diamond at pilot altitude where the nearest returning core blade will cross (local only)
+  // Base Draven Catch-Pocket reticle: crisp cobalt-white 7 px landing diamond + inner horizontal tick at pilot
+  // altitude for up to 2 nearest incoming core blades (local only, allocation-free).
   if (local) {
-    let bestDy = 1e9;
-    let pocketX = -1;
+    let pocketCount = 0;
+    CATCH_POCKET_DY[0] = 1e9;
+    CATCH_POCKET_DY[1] = 1e9;
     for (const s of world.pools.playerShots) {
       if (!s.active || s.pilot !== p.pilot || s.weaponId !== 'wpn_chakram') continue;
       if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.returnPhase !== 2 || s.vy <= 0) continue;
       if (s.shotClass > 1 && s.shotClass !== 4) continue;
       const sPy = px(s.prevY + (s.y - s.prevY) * frame.alpha);
       const dy = sy - sPy;
-      if (dy <= 6 || dy >= bestDy) continue;
+      if (dy <= 6) continue;
       const sPx = px(s.prevX + (s.x - s.prevX) * frame.alpha);
       const landX = sPx + (s.vx / s.vy) * dy;
       if (landX < 8 || landX > 262) continue;
-      bestDy = dy;
-      pocketX = landX;
+      if (dy < CATCH_POCKET_DY[0]!) {
+        if (pocketCount > 0) {
+          CATCH_POCKET_DY[1] = CATCH_POCKET_DY[0]!;
+          CATCH_POCKET_X[1] = CATCH_POCKET_X[0]!;
+          pocketCount = 2;
+        } else {
+          pocketCount = 1;
+        }
+        CATCH_POCKET_DY[0] = dy;
+        CATCH_POCKET_X[0] = landX;
+      } else if (dy < CATCH_POCKET_DY[1]!) {
+        CATCH_POCKET_DY[1] = dy;
+        CATCH_POCKET_X[1] = landX;
+        pocketCount = 2;
+      }
     }
-    if (pocketX >= 0) {
-      const lx = pocketX * scale;
-      const d = 5 * scale;
-      CATCH_POCKET_STROKE.color = colors.sparkChakram!.color;
-      CATCH_POCKET_STROKE.width = scale;
-      g.moveTo(lx, y - d).lineTo(lx + d, y).lineTo(lx, y + d).lineTo(lx - d, y).lineTo(lx, y - d).stroke(CATCH_POCKET_STROKE);
+    if (pocketCount > 0) {
+      const d = CATCH_POCKET_DIAMOND_PX * scale;
+      const tickHalf = CATCH_POCKET_TICK_PX * scale;
+      const pulseWave = frame.reducedMotion || frame.reducedFlash ? 1 : 0.5 + 0.5 * Math.sin(frame.vfxTick * 0.35);
+      CATCH_POCKET_STROKE.color = colors.sparkChakramHot!.color;
+      CATCH_POCKET_STROKE.width = 1.5 * scale;
+      for (let i = 0; i < pocketCount; i++) {
+        const lx = CATCH_POCKET_X[i]! * scale;
+        const dy = CATCH_POCKET_DY[i]!;
+        CATCH_POCKET_STROKE.alpha =
+          dy < CATCH_POCKET_PULSE_DY_PX
+            ? 0.65 + 0.13 * (1 - dy / CATCH_POCKET_PULSE_DY_PX) * (0.5 + 0.5 * pulseWave)
+            : 0.65;
+        g.moveTo(lx, y - d)
+          .lineTo(lx + d, y)
+          .lineTo(lx, y + d)
+          .lineTo(lx - d, y)
+          .lineTo(lx, y - d)
+          .moveTo(lx - tickHalf, y)
+          .lineTo(lx + tickHalf, y)
+          .stroke(CATCH_POCKET_STROKE);
+      }
     }
   }
 

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
-import { SYSTEM_MODULE_PARAMS } from '@content/systemModules';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import { formatSeconds } from '../format';
 import { fittedActiveModule, formatBombStock } from './activeModule';
@@ -22,7 +21,6 @@ type Props = {
   watch?: GameActions['watchTouchZones'];
 };
 
-const STASIS_START = Math.ceil(100 * SYSTEM_MODULE_PARAMS.stasisGaugeStart / SYSTEM_MODULE_PARAMS.stasisGaugeMax);
 const COMPASS_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
 export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
@@ -220,7 +218,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
           if (fingers.current.delete(-bit)) publish();
         }}
         onClick={(e) => {
-          // Real pointer presses already published on down. Fire and Stasis require a hold.
+          // Real pointer presses already published on down. Hold controls (Fire) require a hold.
           if (e.detail === 0 && !opts.hold && !blocked) publish(bit);
         }}
         onPointerDown={(e) => {
@@ -239,9 +237,6 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
           {bit === BIT.ACTIVE && active && <img src={active.icon} alt="" width={16} height={16} />}
           {sublabel}
         </span>
-        {opts.hold && bit === BIT.ACTIVE && (
-          <span className="fs-touch-btn-sub" aria-hidden="true">{pilot.stasisActive ? 'ON' : opts.cooldown && pressed ? 'LIFT' : 'HOLD'}</span>
-        )}
       </button>
     );
   }
@@ -250,7 +245,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   const showFire = !pilot.autofireEnabled || (heldButtons & BIT.FIRE) !== 0;
   const stock = formatBombStock(pilot);
   const active = fittedActiveModule(pilot.modules);
-  const recharging = !pilot.stasisActive && pilot.stasisPercent < STASIS_START;
+  const recharging = !pilot.stasisActive && pilot.stasisPercent < 100;
   const cooldown = pilot.activeCooldownTicks > 0 ? formatSeconds(pilot.activeCooldownTicks) : null;
   useTouchZones(padRef, controlsRef, slim ? watch : undefined,
     [showFire, active?.id, pilot.maxBombs > 0].join('/'));
@@ -313,11 +308,12 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
           { empty: pilot.bombs <= 0 },
         )}
         {showFire && actionButton('Fire', BIT.FIRE, 'fire', 'HOLD', 'Hold to fire.', { hold: true })}
-        {active && (active.hold
+        {active && (active.gauge
           ? actionButton(
-              active.button, BIT.ACTIVE, 'boost', `${pilot.stasisPercent}%`,
-              `${pilot.stasisPercent}% charge. ${pilot.stasisActive ? 'Field active.' : recharging ? 'Recharging.' : 'Ready.'} Hold to use.`,
-              { hold: true, cooldown: recharging },
+              active.button, BIT.ACTIVE, 'boost',
+              pilot.stasisActive ? 'ON' : pilot.stasisPercent >= 100 ? 'RDY' : `${pilot.stasisPercent}%`,
+              `${pilot.stasisPercent}% charge. ${pilot.stasisActive ? 'Field active.' : recharging ? 'Recharging.' : 'Ready.'} Tap to use.`,
+              { cooldown: recharging },
             )
           : actionButton(
               active.button, BIT.ACTIVE, 'boost', cooldown ?? 'RDY',

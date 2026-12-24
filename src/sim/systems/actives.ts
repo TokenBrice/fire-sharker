@@ -6,9 +6,10 @@
  *   Phantom Echo  — tap: a 180t hologram at the tap point. `weapons.ts` fires the weapon from it and the decoy seam
  *                   in `enemies.ts` aims non-boss `'aimed'` volleys at the nearer echo. It cannot be hit. 480t
  *                   cooldown from the tap.
- *   Stasis Field  — hold: the gauge (thirds of a tick, 360 = 120t) drains 3 per held tick and refills 1 per released
- *                   tick; a hold needs 90 (30t) to start. While live a 56 px circle slow field (40% speed) rides on
- *                   the pilot (`pushActiveSlowFields`); grazes inside it pay 2×, the partner's too (`stasisGrazeMultAt`).
+ *   Stasis Field  — tap: when full (900), activates a fixed 180t (3.0 s) 56 px circle slow field (40% speed)
+ *                   riding on the pilot (`pushActiveSlowFields`), draining 5/tick to 0 even after releasing ACTIVE;
+ *                   after expiry it refills 3/tick over 300t (5.0 s). Grazes inside pay 2×, the partner's too
+ *                   (`stasisGrazeMultAt`). Drops cleanly on death.
  *   Hijack Tether — tap: captures the nearest light non-boss air craft within 80 px as an ordinary kill and flies it
  *                   as a wingman (`stepHijackWingmen` in `combat.ts`: 360t escort fire at non-boss targets, then a
  *                   straight-up ram whose boss-part hit goes through the bomb cap, D-073). 420t cooldown from the
@@ -62,20 +63,38 @@ function startPhantomEcho(world: WorldState, p: PlayerState): void {
 }
 
 /**
- * Stasis Field gauge for one tick: a hold drains it (a fresh hold needs `stasisGaugeStart`), a release refills it.
- * `holding` is false for a pilot who cannot act this tick, which drops the bubble.
+ * Stasis Field gauge for one tick (tap-once fixed duration):
+ * - When not Alive: drops cleanly (`stasisActive = false; stasisGauge = 0`) and returns.
+ * - While active: drains `stasisDrainPerTick` (5) per tick for 180 active ticks (900→895 .. 5→0) regardless of
+ *   button state; when already 0 at the start of tick 181, turns off and begins refilling `+stasisRefillPerTick`.
+ * - While inactive: a rising ACTIVE press at full gauge (`>= stasisGaugeStart`) activates and drains the first tick;
+ *   otherwise refills `+stasisRefillPerTick` (3/tick = 300t / 5.0 s).
  */
-function stepStasisGauge(world: WorldState, p: PlayerState, holding: boolean): void {
+function stepStasisGauge(world: WorldState, p: PlayerState, risingActive: boolean): void {
   const prm = SYSTEM_MODULE_PARAMS;
-  const wasActive = p.stasisActive;
-  if (holding && p.stasisGauge >= (wasActive ? prm.stasisDrainPerTick : prm.stasisGaugeStart)) {
-    p.stasisActive = true;
-    p.stasisGauge -= prm.stasisDrainPerTick;
-    if (!wasActive) emitActive(world, p, 'stasis', p.x, p.y);
+  if (p.status !== 'Alive') {
+    if (p.stasisActive) {
+      p.stasisActive = false;
+      p.stasisGauge = 0;
+    }
     return;
   }
-  p.stasisActive = false;
-  if (!holding) p.stasisGauge = minInt(prm.stasisGaugeMax, p.stasisGauge + 1);
+  if (p.stasisActive) {
+    if (p.stasisGauge > 0) {
+      p.stasisGauge = maxInt(0, p.stasisGauge - prm.stasisDrainPerTick);
+      return;
+    }
+    p.stasisActive = false;
+    p.stasisGauge = minInt(prm.stasisGaugeMax, p.stasisGauge + prm.stasisRefillPerTick);
+    return;
+  }
+  if (risingActive && p.stasisGauge >= prm.stasisGaugeStart) {
+    p.stasisActive = true;
+    p.stasisGauge = maxInt(0, p.stasisGauge - prm.stasisDrainPerTick);
+    emitActive(world, p, 'stasis', p.x, p.y);
+    return;
+  }
+  p.stasisGauge = minInt(prm.stasisGaugeMax, p.stasisGauge + prm.stasisRefillPerTick);
 }
 
 /**
@@ -156,11 +175,11 @@ function startHijack(world: WorldState, p: PlayerState): void {
 /**
  * Single ACTIVE-button dispatch point, run every tick for every active pilot after its timers tick down. `rising` /
  * `mask` are this tick's edge and held inputs, already zeroed by the caller for a pilot who cannot act (not Alive,
- * boss victory grace, takeoff roll). Taps start Afterburner / Phantom Echo / Hijack Tether; a hold drives Stasis Field.
+ * boss victory grace, takeoff roll). All Actives (Afterburner / Phantom Echo / Stasis Field / Hijack Tether) are tap-once.
  */
 export function dispatchActiveModule(world: WorldState, p: PlayerState, rising: number, mask: number): void {
   if (hasSystemFlag(p, SYS_FLAG.STASIS_FIELD)) {
-    stepStasisGauge(world, p, (mask & INPUT_BIT.ACTIVE) !== 0);
+    stepStasisGauge(world, p, (rising & INPUT_BIT.ACTIVE) !== 0);
     return;
   }
   p.stasisActive = false;

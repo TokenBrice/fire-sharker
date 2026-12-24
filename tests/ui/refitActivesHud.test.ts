@@ -83,9 +83,9 @@ function frameWith(patch: Partial<PilotHudSnapshot>): HTMLDivElement {
 describe('Refit v2 W2 HUD helpers', () => {
   it('names the fitted Active and formats a half-charge stock', () => {
     expect(fittedActiveModule([])).toBeNull();
-    expect(fittedActiveModule(['sys_focus_tractor', 'sys_active_echo'])).toMatchObject({ label: 'PHANTOM ECHO', hold: false });
-    expect(fittedActiveModule(['sys_active_stasis'])).toMatchObject({ label: 'STASIS', button: 'Stasis', hold: true });
-    expect(fittedActiveModule(['sys_active_hijack'])).toMatchObject({ label: 'HIJACK', hold: false });
+    expect(fittedActiveModule(['sys_focus_tractor', 'sys_active_echo'])).toMatchObject({ label: 'PHANTOM ECHO', hold: false, gauge: false });
+    expect(fittedActiveModule(['sys_active_stasis'])).toMatchObject({ label: 'STASIS', button: 'Stasis', hold: false, gauge: true });
+    expect(fittedActiveModule(['sys_active_hijack'])).toMatchObject({ label: 'HIJACK', hold: false, gauge: false });
     expect(showActiveRow({ modules: ['sys_active_hijack'], activeCooldownTicks: 0 })).toBe(true);
     expect([0, 1, 2, 3, 4].map((bombs) => formatBombStock({ bombs, halfCharges: true }))).toEqual(['0', '½', '1', '1½', '2']);
     expect(formatBombStock({ bombs: 3, halfCharges: false })).toBe('3');
@@ -129,14 +129,18 @@ describe('Refit v2 W2 combat HUD', () => {
 });
 
 describe('Refit v2 W2 touch ACTIVE button', () => {
-  it('follows the fitted Active and keeps ACTIVE set for as long as it is held', () => {
+  it('renders Stasis as a tap-once button (RDY / ON / % without HOLD/LIFT) and publishes ACTIVE when ready', () => {
     const base = createHudFixture({ screen: 'combat' }).pilots[0];
     const setMask = vi.fn<(mask: number | null) => void>();
-    const pilot: PilotHudSnapshot = { ...base, modules: ['sys_active_stasis'], stasisPercent: 75, maxBombs: 2, bombs: 3, halfCharges: true };
-    const c = mount(createElement(TouchControls, { pilot, setMask }));
+    const readyPilot: PilotHudSnapshot = { ...base, modules: ['sys_active_stasis'], stasisPercent: 100, stasisActive: false, maxBombs: 2, bombs: 3, halfCharges: true };
+    const c = mount(createElement(TouchControls, { pilot: readyPilot, setMask }));
     const btn = c.querySelector<HTMLButtonElement>('button[aria-label="Stasis"]');
     expect(btn).not.toBeNull();
-    expect(btn!.textContent).toContain('75%');
+    expect(btn!.textContent).toContain('RDY');
+    expect(btn!.textContent).not.toContain('HOLD');
+    expect(btn!.textContent).not.toContain('LIFT');
+    expect(btn!.getAttribute('aria-pressed')).toBeNull();
+    expect(btn!.getAttribute('aria-description')).toBe('100% charge. Ready. Tap to use.');
     expect(c.querySelector('button[aria-label="Bomb"]')!.textContent).toContain('×1½');
     act(() => {
       btn!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
@@ -146,6 +150,23 @@ describe('Refit v2 W2 touch ACTIVE button', () => {
       btn!.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
     });
     expect((setMask.mock.lastCall?.[0] ?? 0) & INPUT_BIT.ACTIVE).toBe(0);
+
+    // Active state shows ON sublabel and Field active description.
+    act(() => {
+      root!.render(createElement(TouchControls, { pilot: { ...readyPilot, stasisPercent: 60, stasisActive: true }, setMask }));
+    });
+    expect(btn!.textContent).toContain('ON');
+    expect(btn!.getAttribute('data-cooldown')).toBeNull();
+    expect(btn!.getAttribute('aria-description')).toBe('60% charge. Field active. Tap to use.');
+
+    // Recharging state shows percent sublabel and cooldown state.
+    act(() => {
+      root!.render(createElement(TouchControls, { pilot: { ...readyPilot, stasisPercent: 75, stasisActive: false }, setMask }));
+    });
+    expect(btn!.textContent).toContain('75%');
+    expect(btn!.getAttribute('data-cooldown')).toBe('true');
+    expect(btn!.getAttribute('aria-disabled')).toBe('true');
+    expect(btn!.getAttribute('aria-description')).toBe('75% charge. Recharging. Tap to use.');
   });
 });
 

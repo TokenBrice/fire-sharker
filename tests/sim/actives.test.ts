@@ -227,37 +227,61 @@ describe('Phantom Echo', () => {
 /* ------------------------------------------------------------------ */
 
 describe('Stasis Field', () => {
-  it('120t gauge: full on install, drains while held, refills at a third of the rate and needs 30t to restart', () => {
+  it('tap-once 180t (3.0 s) fixed duration + 300t (5.0 s) recharge: stays active after release, holding never cancels or blocks recharge, drops cleanly on death', () => {
     const world = makeWorld(['sys_active_stasis']);
     const p = p1(world);
     expect(p.stasisGauge).toBe(PRM.stasisGaugeMax);
-    let live = 0;
-    for (let t = 0; t < 200; t++) {
-      input(world, INPUT_BIT.ACTIVE);
+    expect(PRM.stasisGaugeMax).toBe(900);
+    expect(PRM.stasisGaugeStart).toBe(900);
+    expect(PRM.stasisDrainPerTick).toBe(5);
+    expect(PRM.stasisRefillPerTick).toBe(3);
+
+    // Single tap on tick 1, then release ACTIVE: runs for EXACTLY 180 active ticks (900->895 .. 5->0)!
+    input(world, INPUT_BIT.ACTIVE);
+    expect([p.stasisActive, p.stasisGauge, p.iFrames]).toEqual([true, 895, 0]);
+    let live = 1;
+    for (let t = 2; t <= 180; t++) {
+      // Mid-run extra tap/hold must NOT cancel or restart the active bubble.
+      const mask = t === 50 || t === 51 ? INPUT_BIT.ACTIVE : 0;
+      input(world, mask);
       if (p.stasisActive) live += 1;
     }
-    expect(live).toBe(120); // a full gauge holds the bubble exactly 120 ticks
-    expect([p.stasisActive, p.stasisGauge]).toEqual([false, 0]);
-    // Released: +1 third per tick, so 30t of bubble needs 90 released ticks.
-    for (let t = 0; t < PRM.stasisGaugeStart - 1; t++) input(world, 0);
+    expect(live).toBe(180);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([true, 0]);
+
+    // Tick 181: drops cleanly and begins refilling +3/tick even if ACTIVE is held!
     input(world, INPUT_BIT.ACTIVE);
-    expect(p.stasisActive).toBe(false);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([false, PRM.stasisRefillPerTick]);
+
+    // Hold ACTIVE during recharge ticks 2..298 -> does NOT block recharge!
+    for (let t = 2; t <= 298; t++) input(world, INPUT_BIT.ACTIVE);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([false, 298 * PRM.stasisRefillPerTick]);
+    // Release on tick 299 -> 897 (< 900); tapping on tick 300 while still 897 at tick start fails and finishes recharge to 900.
     input(world, 0);
-    expect(p.stasisGauge).toBe(PRM.stasisGaugeStart);
+    expect(p.stasisGauge).toBe(897);
     input(world, INPUT_BIT.ACTIVE);
-    expect(p.stasisActive).toBe(true);
-    expect(p.iFrames).toBe(0); // D-049: no i-frames
-    // Full refill takes 360 released ticks and caps there.
-    for (let t = 0; t < 400; t++) input(world, 0);
-    expect(p.stasisGauge).toBe(PRM.stasisGaugeMax);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([false, PRM.stasisGaugeMax]);
+    // Release then tap at full 900 -> activates cleanly!
+    input(world, 0);
+    input(world, INPUT_BIT.ACTIVE);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([true, PRM.stasisGaugeMax - PRM.stasisDrainPerTick]);
+
+    // Pilot no longer Alive while active -> drops cleanly to inactive & 0 gauge and does not refill while dead.
+    p.status = 'DownedBeacon';
+    input(world, 0);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([false, 0]);
+    input(world, 0);
+    expect([p.stasisActive, p.stasisGauge]).toEqual([false, 0]);
   });
 
-  it('slows enemy bullets inside the 56 px bubble to 40% and shelters a partner standing inside it', () => {
+  it('slows enemy bullets inside the 56 px bubble to 40% even after releasing ACTIVE, and shelters a partner standing inside it', () => {
     const world = makeWorld(['sys_active_stasis'], { mode: 'coop' });
     const [a, b] = world.players;
     b.x = a.x + 30 * PX;
     b.y = a.y;
+    // Tap once, then release on the next tick: bubble remains active for the full 180t!
     input(world, INPUT_BIT.ACTIVE);
+    input(world, 0);
     expect(a.stasisActive).toBe(true);
     const vx = 512;
     const inside = spawnBullet(world, a.x + 20 * PX, a.y - 20 * PX, { vx, vy: 0 });
@@ -268,8 +292,9 @@ describe('Stasis Field', () => {
     const slowed = Math.trunc((vx * PRM.stasisScaleBps) / 10_000);
     expect([inside.x - x0[0]!, byPartner.x - x0[1]!, outside.x - x0[2]!]).toEqual([slowed, slowed, vx]);
     expect(PRM.stasisScaleBps).toBeLessThanOrEqual(6_000); // D-070: at least a 40% slow
-    // Released: no field, full speed, and nothing was erased.
-    input(world, 0);
+    // Advance until fixed 180t window expires (178 remaining active ticks + 1 expiry tick): full speed, nothing erased.
+    for (let t = 0; t < 179; t++) input(world, 0);
+    expect(a.stasisActive).toBe(false);
     const x1 = inside.x;
     stepMotionAndEnemyAI(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
     expect([inside.x - x1, inside.active, byPartner.active, outside.active]).toEqual([vx, true, true, true]);

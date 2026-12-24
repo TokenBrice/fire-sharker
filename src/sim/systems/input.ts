@@ -1,7 +1,7 @@
 /**
  * Edge-latched input + per-tick pilot timers: autofire toggle, shield-charge mint
  * (`effectiveMinRechargeTicks` floor), chill decay, and the ACTIVE module dispatch
- * (`dispatchActiveModule` in `actives.ts`: the held Active decides what an ACTIVE tap or hold does; the
+ * (`dispatchActiveModule` in `actives.ts`: the held Active decides what an ACTIVE tap does; the
  * Point-Defense drone fires from the weapon step). Weapon swap is retired with secondary weapons;
  * `INPUT_BIT.SWAP` keeps its bit position unused.
  */
@@ -88,7 +88,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
       }
     }
 
-    // ACTIVE button: the held Active Module (taps: Afterburner / Phantom Echo / Hijack Tether; hold: Stasis Field).
+    // ACTIVE button: the fitted Active Module (all tap-once: Afterburner / Phantom Echo / Stasis Field / Hijack Tether).
     tickActiveTimers(p);
     const canAct = !takeoffLocked && !inBossVictoryGrace && p.status === 'Alive';
     const activeMask = tapDir === 0 ? mask : (mask & ~DIR_MASK) | tapDir;

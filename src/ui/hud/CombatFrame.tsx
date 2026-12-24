@@ -314,9 +314,6 @@ export function showActiveRow(p: Pick<PilotHudSnapshot, 'modules' | 'activeCoold
   return fittedActiveModule(p.modules) !== null || p.activeCooldownTicks > 0;
 }
 
-/** Stasis Field needs a quarter gauge (30 of 120 ticks) to open the bubble. */
-const STASIS_START_PERCENT = 25;
-
 function ModuleCues({ p, boss }: { p: PilotHudSnapshot; boss: boolean }) {
   const cues = [];
   if ((p.focusCoastTicks ?? 0) > 0) cues.push('COAST');
@@ -580,10 +577,10 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
               {activeModule && <img src={activeModule.icon} alt="" width={16} height={16} />}
               {activeModule?.label ?? 'ACTIVE'}
             </span>
-            {activeModule?.hold ? (
+            {activeModule?.gauge ? (
               <Gauge
                 percent={p.stasisPercent}
-                tone={p.stasisActive ? 'cyan' : p.stasisPercent >= STASIS_START_PERCENT ? 'emerald' : 'amber'}
+                tone={p.stasisActive ? 'cyan' : p.stasisPercent >= 100 ? 'emerald' : 'amber'}
                 segments={6}
                 label="Stasis gauge"
                 className="is-mini"

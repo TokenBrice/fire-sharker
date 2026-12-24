@@ -82,6 +82,8 @@ import {
   CHAKRAM_DRAVEN_OFFSET_FX,
   CHAKRAM_GUILLOTINE_CLASS,
   CHAKRAM_MIN_RETURN_CATCH_TICKS,
+  CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS,
+  CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS,
   CHAKRAM_OUTBOUND_DMG_BPS,
   CHAKRAM_REG,
   CHAKRAM_RETURN_COMMIT_DY_FX,
@@ -344,7 +346,7 @@ function bossDamage(
 
 describe('value-level twin parity with @content/weaponPlanes and @sim/constants', () => {
   it('matches every CHAKRAM_CATCH_* and CHAKRAM_TEMPO_* tuning constant across all three value-level twins', () => {
-    expect(CHAKRAM_CATCH_RADIUS_FX).toBe(3_072);
+    expect(CHAKRAM_CATCH_RADIUS_FX).toBe(4_608);
     expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONTENT_CATCH_RADIUS_FX);
     expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONST_CATCH_RADIUS_FX);
     expect(CHAKRAM_CATCH_CAP_RAW).toBe(CONTENT_CATCH_CAP_RAW);
@@ -353,7 +355,7 @@ describe('value-level twin parity with @content/weaponPlanes and @sim/constants'
     expect(CHAKRAM_CATCH_SCORE).toBe(CONST_CATCH_SCORE);
     expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONTENT_CATCH_COOLDOWN_TICKS);
     expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONST_CATCH_COOLDOWN_TICKS);
-    expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(75);
+    expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(120);
     expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONTENT_CATCH_SURGE_TICKS);
     expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONST_CATCH_SURGE_TICKS);
     expect(CHAKRAM_CATCH_SPEED_BPS).toBe(CONTENT_CATCH_SPEED_BPS);
@@ -372,7 +374,9 @@ describe('value-level twin parity with @content/weaponPlanes and @sim/constants'
     expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(CONTENT_TEMPO_DECAY_STEP_TICKS);
     expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(CONST_TEMPO_DECAY_STEP_TICKS);
     expect(CHAKRAM_BASE_RETURN_TURN_ANG).toBe(0);
-    expect(CHAKRAM_DRAVEN_OFFSET_FX).toBe(7_168);
+    expect(CHAKRAM_DRAVEN_OFFSET_FX).toBe(6_144);
+    expect(CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS).toBe(18);
+    expect(CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS).toBe(30);
     expect(CHAKRAM_OUTBOUND_DMG_BPS + CHAKRAM_RETURN_DMG_BPS).toBe(BPS_ONE);
   });
 });
@@ -517,14 +521,14 @@ describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only
     }
   });
 
-  it('Draven rebound leads strafe direction (steerBps > 0 → right, steerBps < 0 → left), alternates every 32t when parked, and flips inward near walls', () => {
-    // 1. Wall-clamp helper verification across playfield interior and both borders.
-    expect(dravenReboundX(fxFromInt(135), 1)).toBe(fxFromInt(135 + 28));
-    expect(dravenReboundX(fxFromInt(135), -1)).toBe(fxFromInt(135 - 28));
-    // Near left wall (x = 30 px, 30 - 28 = 2 < 20 px): flips inward to 30 + 28 = 58 px!
-    expect(dravenReboundX(fxFromInt(30), -1)).toBe(fxFromInt(58));
-    // Near right wall (x = 240 px, 240 + 28 = 268 > 250 px): flips inward to 240 - 28 = 212 px!
-    expect(dravenReboundX(fxFromInt(240), 1)).toBe(fxFromInt(212));
+  it('Draven rebound leads strafe direction, holds remembered strafe across <= 18t pauses / vertical dodges, alternates every 60t when parked, and flips inward near walls', () => {
+    // 1. Wall-clamp helper verification across playfield interior and both borders (±24 px).
+    expect(dravenReboundX(fxFromInt(135), 1)).toBe(fxFromInt(135 + 24));
+    expect(dravenReboundX(fxFromInt(135), -1)).toBe(fxFromInt(135 - 24));
+    // Near left wall (x = 30 px, 30 - 24 = 6 < 20 px): flips inward to 30 + 24 = 54 px!
+    expect(dravenReboundX(fxFromInt(30), -1)).toBe(fxFromInt(54));
+    // Near right wall (x = 240 px, 240 + 24 = 264 > 250 px): flips inward to 240 - 24 = 216 px!
+    expect(dravenReboundX(fxFromInt(240), 1)).toBe(fxFromInt(216));
     expect(dravenReboundX(fxFromInt(10), -1)).toBeGreaterThanOrEqual(5_120);
     expect(dravenReboundX(fxFromInt(260), 1)).toBeLessThanOrEqual(PLAYFIELD_W_FX - 5_120);
 
@@ -532,6 +536,7 @@ describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only
     const launchAndMeasureReboundX = (xPx: number, steerInput: number, preTick = 0): { reboundTargetX: number; planeXAtTurn: number } => {
       const w = makeWorld(0, { level: 1, xPx, yPx: 330 });
       const p = w.players[0];
+      expect(p.podAimAng[0]).toBe(ANGLE_UP);
       for (let t = 0; t < preTick; t++) stepWorld(w, 0, 0, QUIET);
       stepWorld(w, FIRE | steerInput, 0, QUIET);
       const disc = ownDiscs(w)[0]!;
@@ -554,20 +559,52 @@ describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only
     const leftLead = launchAndMeasureReboundX(135, INPUT_BIT.LEFT);
     expect(Math.abs(leftLead.reboundTargetX - (leftLead.planeXAtTurn - CHAKRAM_DRAVEN_OFFSET_FX))).toBeLessThanOrEqual(2 * PX);
 
-    // 3. Wall safety live: strafing left near left wall (x = 30 px) flips rebound cleanly inward (+28 px = 58 px)!
+    // 3. Wall safety live: strafing left near left wall (x = 30 px) flips rebound cleanly inward (+24 px = 54 px)!
     const wallLeft = launchAndMeasureReboundX(30, INPUT_BIT.LEFT);
-    expect(wallLeft.reboundTargetX).toBeGreaterThan(fxFromInt(50));
-    expect(wallLeft.reboundTargetX).toBeLessThan(fxFromInt(66));
+    expect(wallLeft.reboundTargetX).toBeGreaterThan(fxFromInt(46));
+    expect(wallLeft.reboundTargetX).toBeLessThan(fxFromInt(62));
 
-    // 4. Wall safety live: strafing right near right wall (x = 240 px) flips rebound cleanly inward (-28 px = 212 px)!
+    // 4. Wall safety live: strafing right near right wall (x = 240 px) flips rebound cleanly inward (-24 px = 216 px)!
     const wallRight = launchAndMeasureReboundX(240, INPUT_BIT.RIGHT);
-    expect(wallRight.reboundTargetX).toBeGreaterThan(fxFromInt(204));
-    expect(wallRight.reboundTargetX).toBeLessThan(fxFromInt(220));
+    expect(wallRight.reboundTargetX).toBeGreaterThan(fxFromInt(208));
+    expect(wallRight.reboundTargetX).toBeLessThan(fxFromInt(224));
 
-    // 5. Stationary parked alternation every 32t: phase 0 rebounds right (+28 px), +32t rebounds left (-28 px)!
+    // 5. Stationary parked alternation every 60t: phase 0 rebounds right (+24 px), +60t rebounds left (-24 px)!
     const parkedA = launchAndMeasureReboundX(135, 0, 0);
-    const parkedB = launchAndMeasureReboundX(135, 0, 32);
+    const parkedB = launchAndMeasureReboundX(135, 0, 60);
     expect((parkedA.reboundTargetX - parkedA.planeXAtTurn) * (parkedB.reboundTargetX - parkedB.planeXAtTurn)).toBeLessThan(0);
+
+    // 6. Coherent strafe memory: after strafing RIGHT, a brief <= 18t pause or vertical dodge holds +24 px lead
+    //    even during a parked-left 60t window (tick 60..119), while parking > 18t falls back to 60t alternation!
+    const wMem = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const mp = wMem.players[0];
+    // Advance into the parked-left window (tick 60..119) while strafing RIGHT to seed podAimAng[0] = 1.
+    for (let t = 0; t < 55; t++) stepWorld(wMem, 0, 0, QUIET);
+    stepWorld(wMem, INPUT_BIT.RIGHT, 0, QUIET);
+    expect(mp.podAimAng[0]).toBe(1);
+    // Pause briefly (steerBps decays to 0 in 1t, stillTicks stays <= 18) while disc turns at apex inside ticks 60..119.
+    stepWorld(wMem, FIRE, 0, QUIET);
+    const pauseDisc = ownDiscs(wMem)[0]!;
+    // Dodge vertically (UP/DOWN) so stillTicks === 0 and steerBps === 0 throughout apex turnaround.
+    for (let t = 0; t < 40 && pauseDisc.returnPhase < 2; t++) {
+      stepWorld(wMem, (t & 1) === 0 ? INPUT_BIT.UP : INPUT_BIT.DOWN, 0, QUIET);
+    }
+    expect(pauseDisc.returnPhase).toBe(2);
+    expect(mp.steerBps).toBe(0);
+    expect(mp.stillTicks).toBe(0);
+    expect(pauseDisc.orbitAngVelAng, 'vertical dodge holds remembered RIGHT lead even in parked-left tick window').toBe(1);
+    pauseDisc.active = false;
+
+    // Now park completely stationary for > 18t inside the same parked-left window (ticks 60..119): falls back to -1!
+    for (let t = 0; t < 20; t++) stepWorld(wMem, 0, 0, QUIET);
+    expect(mp.stillTicks).toBeGreaterThan(18);
+    expect(Math.trunc(wMem.tick / 60) & 1).toBe(1);
+    const parkedDisc = makeReturningDisc(wMem, 135, 180);
+    parkedDisc.returnPhase = 1;
+    parkedDisc.apexTicks = 1;
+    stepWorld(wMem, 0, 0, QUIET);
+    expect(parkedDisc.returnPhase).toBe(2);
+    expect(parkedDisc.orbitAngVelAng, 'parked > 18t falls back to 60t alternation (-1)').toBe(-1);
   });
 
   it('one-pass pure ballistic return (0 Ang/t base homing, zero U-turns) drops missed core blades and immediately penalizes -1 Tempo', () => {
@@ -649,13 +686,13 @@ describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only
     expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(CHAKRAM_CATCH_SURGE_TICKS);
   });
 
-  it('core-only Tempo discipline: flank catches pay Cap/Score without granting/refreshing Tempo, flank drops never penalize Tempo, base core drop grace is 0t (10t rate limit), Catch Chain grace is 14t', () => {
+  it('core-only Tempo discipline: flank catches pay Cap/Score without granting/refreshing Tempo, flank drops never penalize Tempo, 18 px wingspan ring, 18t base grace & 30t Catch Chain grace', () => {
     const world = makeWorld(0, { level: 6, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
     const p = world.players[0];
     p.capacitorGauge = 0;
     const score0 = world.economy.score;
 
-    // 1. Flank catch (shotClass = 2) within 12 px: deactivates, pays Cap + Score, but Tempo stays 0!
+    // 1. Flank catch (shotClass = 2) within 18 px: deactivates, pays Cap + Score, but Tempo stays 0!
     const flank = makeReturningDisc(world, 135, 322, { shotClass: 2, madeContact: true });
     expect(isCoreDisc(flank)).toBe(false);
     stepWorld(world, 0, 0, QUIET);
@@ -680,39 +717,46 @@ describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only
     expect(droppedFlank.active).toBe(false);
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(3);
 
-    // 4. Tighter 12 px catch ring: a core blade 14 px away (3_584 Fx > 3_072 Fx) is NOT caught!
-    const outsideRing = makeReturningDisc(world, 135 + 14, 330, { shotClass: 1 });
+    // 4. Wingspan-honest 18 px catch ring (4_608 Fx): 20 px away is NOT caught; 16 px away IS caught!
+    const outsideRing = makeReturningDisc(world, 135 + 20, 322, { shotClass: 1 });
     stepWorld(world, 0, 0, QUIET);
     expect(outsideRing.active).toBe(true);
     outsideRing.active = false;
 
-    // 5. Base drop grace is 0t: catching a core blade on tick T and dropping another core on tick T+1 immediately loses -1 Tempo!
-    const caughtCore = makeReturningDisc(world, 135, 322, { shotClass: 1 });
-    expect(isCoreDisc(caughtCore)).toBe(true);
+    const insideWing = makeReturningDisc(world, 135 + 16, 322, { shotClass: 1 });
+    expect(isCoreDisc(insideWing)).toBe(true);
     stepWorld(world, 0, 0, QUIET);
+    expect(insideWing.active).toBe(false);
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(4);
-    // Drop Twin Core (2 core blades on the same tick): loses -1 immediately, rate-limited to 10t (NOT -2)!
+
+    // 5. Base drop grace is 18t (0.3 s): drop at +10t is buffered; drop past 18t loses -1 (Twin Core rate-limited to 10t)!
+    for (let t = 0; t < 10; t++) stepWorld(world, 0, 0, QUIET);
+    makeReturningDisc(world, 135, 370, { shotClass: 1 });
+    stepWorld(world, 0, 0, QUIET);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Base 18t grace buffers drop at +11t').toBe(4);
+    for (let t = 0; t < 7; t++) stepWorld(world, 0, 0, QUIET);
+    // Drop Twin Core (2 core blades on the same tick at +19t): loses -1, rate-limited to 10t (NOT -2)!
     makeReturningDisc(world, 130, 370, { shotClass: 1 });
     makeReturningDisc(world, 140, 370, { shotClass: 1 });
     stepWorld(world, 0, 0, QUIET);
-    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(3);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Base grace expires at >= 18t and rate-limits Twin Core to -1').toBe(3);
 
-    // 6. Catch Chain (SLINGSHOT II) grants 14t drop grace: core drop at +10t is buffered, drop at +15t costs -1!
+    // 6. Catch Chain (SLINGSHOT II) grants 30t (0.5 s) drop grace: core drop at +25t is buffered, drop past 30t costs -1!
     const wChain = makeWorld(fam(1, 2), { level: 6, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
     const cp = wChain.players[0];
     cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
-    cp.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 120;
+    cp.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 180;
     makeReturningDisc(wChain, 135, 322, { shotClass: 1, mask: fam(1, 2) });
     stepWorld(wChain, 0, 0, QUIET);
     expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(4);
-    for (let t = 0; t < 10; t++) stepWorld(wChain, 0, 0, QUIET);
+    for (let t = 0; t < 24; t++) stepWorld(wChain, 0, 0, QUIET);
     makeReturningDisc(wChain, 135, 370, { shotClass: 1, mask: fam(1, 2) });
     stepWorld(wChain, 0, 0, QUIET);
-    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Catch Chain 14t grace buffers drop at +11t').toBe(4);
-    for (let t = 0; t < 4; t++) stepWorld(wChain, 0, 0, QUIET);
+    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Catch Chain 30t grace buffers drop at +25t').toBe(4);
+    for (let t = 0; t < 5; t++) stepWorld(wChain, 0, 0, QUIET);
     makeReturningDisc(wChain, 135, 370, { shotClass: 1, mask: fam(1, 2) });
     stepWorld(wChain, 0, 0, QUIET);
-    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Catch Chain grace expires past 14t').toBe(3);
+    expect(cp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'Catch Chain grace expires past 30t').toBe(3);
   });
 
   it('kinetic_catch: stacks Kinetic Tempo (0..5), pays Capacitor + Score on hit-discs, respects cooldowns & i-frame gate, and boosts throw speed/dmg', () => {
@@ -945,17 +989,17 @@ describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot
     expect(cCommitted.angleAng).toBe(ANGLE_DOWN);
   });
 
-  it('Catch Chain (R2): holds Kinetic Tempo for 120t (2.0 s), boosts speed to 13,000 bps & adds +1,200 bps extra cadence, decays smoothly every 24t after expiry', () => {
+  it('Catch Chain (R2): holds Kinetic Tempo for 180t (3.0 s), boosts speed to 13,000 bps & adds +1,200 bps extra cadence, decays smoothly every 24t after expiry', () => {
     const world = makeWorld(fam(1, 2), { level: 6, xPx: 135, yPx: 330 });
     const p = world.players[0];
-    // Catch 5 returning core discs spaced 10t apart -> reaches 5/5 Tempo with 120t Catch Chain hold window.
+    // Catch 5 returning core discs spaced 10t apart -> reaches 5/5 Tempo with 180t Catch Chain hold window.
     for (let i = 0; i < 5; i++) {
       if (i > 0) for (let t = 0; t < 10; t++) stepWorld(world, 0, 0, QUIET);
       makeReturningDisc(world, 135, 325, { shotClass: 1 });
       stepWorld(world, 0, 0, QUIET);
     }
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(5);
-    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(120);
+    expect(p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS]).toBe(180);
 
     // Throw speed reaches 13_000 bps (scaleBps(2_816, 13_000) = 3_660) and cooldown drops below 10t!
     stepWorld(world, FIRE, 0, QUIET);
@@ -970,9 +1014,9 @@ describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot
     const e5 = CHAKRAM_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, fam(1, 2), geo, false, 1, CHAKRAM_BEHAVIOR.bossVolleyVariant!(core));
     expect(e5).toBe(Math.trunc((e0 * (11_000 + 1_200)) / 11_000));
 
-    // Retire in-flight discs, then advance past 120t hold + 4 × 24t decay steps -> stacks bleed cleanly to 0.
+    // Retire in-flight discs, then advance past 180t hold + 4 × 24t decay steps -> stacks bleed cleanly to 0.
     for (const d of ownDiscs(world)) d.active = false;
-    for (let t = 0; t < 121; t++) stepWorld(world, 0, 0, QUIET);
+    for (let t = 0; t < 181; t++) stepWorld(world, 0, 0, QUIET);
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(4);
     for (let t = 0; t < 100; t++) stepWorld(world, 0, 0, QUIET);
     expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(0);
