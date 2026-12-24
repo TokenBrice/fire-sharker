@@ -113,11 +113,11 @@ export const POD_TRAIL_SAMPLES = 16;
 export const POD_TRAIL_STEP_FX = 1_024;
 export const MAX_WING_PODS = 4;
 /** KX-6 Cobalt Glaive `kinetic_catch` value-level twins (parity-pinned against `@content/weaponPlanes`). */
-export const CHAKRAM_CATCH_RADIUS_FX = 3_072;
+export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;
 export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 75;
+export const CHAKRAM_CATCH_SURGE_TICKS = 120;
 export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
 export const CHAKRAM_TEMPO_MAX_STACKS = 5;
 export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 500;
@@ -218,13 +218,15 @@ export const SYSTEM_MODULE_PARAMS = {
   echoTicks: 180,
   echoCooldownTicks: 480,
   /**
-   * `STASIS_FIELD` (hold): 56 px bubble slowing enemy bullets to 40%. Gauge 120t full (stored in thirds: drain 3 per
-   * held tick, refill 1 per released tick = 1 tick per 3), starts full every sector, needs 30t to start; grazes of
-   * bullets inside your bubble pay 2x (multiplies with Knife-Edge).
+   * `STASIS_FIELD` (tap): 56 px bubble slowing enemy bullets to 40% for a fixed 180t (3.0 s) active window, then
+   * 300t (5.0 s) recharge. Gauge 900 full: drains 5 per active tick and refills 3 per inactive tick, starts full
+   * every sector, needs full gauge (900) to activate; grazes of bullets inside your bubble pay 2x (multiplies with
+   * Knife-Edge).
    */
-  stasisGaugeMax: 360,
-  stasisGaugeStart: 90,
-  stasisDrainPerTick: 3,
+  stasisGaugeMax: 900,
+  stasisGaugeStart: 900,
+  stasisDrainPerTick: 5,
+  stasisRefillPerTick: 3,
   stasisRadiusFx: 14_336,
   stasisScaleBps: 4_000,
   stasisGrazeMult: 2,

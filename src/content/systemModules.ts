@@ -108,13 +108,15 @@ export const SYSTEM_MODULE_PARAMS = {
   echoTicks: 180,
   echoCooldownTicks: 480,
   /**
-   * `STASIS_FIELD` (hold): 56 px bubble slowing enemy bullets to 40%. Gauge 120t full (stored in thirds: drain 3 per
-   * held tick, refill 1 per released tick = 1 tick per 3), starts full every sector, needs 30t to start; grazes of
-   * bullets inside your bubble pay 2x (multiplies with Knife-Edge).
+   * `STASIS_FIELD` (tap): 56 px bubble slowing enemy bullets to 40% for a fixed 180t (3.0 s) active window, then
+   * 300t (5.0 s) recharge. Gauge 900 full: drains 5 per active tick and refills 3 per inactive tick, starts full
+   * every sector, needs full gauge (900) to activate; grazes of bullets inside your bubble pay 2x (multiplies with
+   * Knife-Edge).
    */
-  stasisGaugeMax: 360,
-  stasisGaugeStart: 90,
-  stasisDrainPerTick: 3,
+  stasisGaugeMax: 900,
+  stasisGaugeStart: 900,
+  stasisDrainPerTick: 5,
+  stasisRefillPerTick: 3,
   stasisRadiusFx: 14_336,
   stasisScaleBps: 4_000,
   stasisGrazeMult: 2,
@@ -283,7 +285,7 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 2,
     category: 'active',
     name: 'Stasis Field',
-    summary: 'ACTIVE (hold): a 56 px bubble slows enemy bullets to 40%. Grazes inside pay 2×.',
+    summary: 'ACTIVE: 3 s 56 px bubble slows enemy bullets to 40%; grazes inside pay 2× (5 s recharge).',
     eligibility: 'any',
     flags: SYS_FLAG.STASIS_FIELD,
   }),

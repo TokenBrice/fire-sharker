@@ -5,18 +5,19 @@
  * Base weapon: piercing one-pass boomerang discs (`returnPhase: 0 outbound → 1 apex hover → 2 committed return`)
  * with `45%` outbound + `55%` return damage split (`100%` of `emitter.damageSub` on an out-and-back slice) and
  * ZERO enemy-homing. At apex end the disc locks onto a wall-safe Draven rebound point `(reboundX, plane.y)`
- * offset `±28 px` (`CHAKRAM_DRAVEN_OFFSET_FX`) leading the pilot's strafe direction (or alternating sides every
- * `32t` when parked stationary) and flies back at `8.5 px/t` along a 100% ballistic line (`0 Ang/t` base homing,
- * zero U-turns — standing still drops every core blade).
+ * offset `±24 px` (`CHAKRAM_DRAVEN_OFFSET_FX`) leading the pilot's strafe direction (holding the remembered
+ * strafe direction in `plane.podAimAng[0]` through brief `<= 18t` pauses / vertical dodges, or alternating
+ * sides every `60t` when parked stationary) and flies back at `8.5 px/t` along a 100% ballistic line (`0 Ang/t`
+ * base homing, zero U-turns — standing still drops every core blade).
  *
  * `kinetic_catch` (Kinetic Tempo): catching a returning core blade (`shotClass <= 1` or Grand Glaive) within
- * `12 px` stacks Kinetic Tempo (`0..5`, max +1 stack per `10t`, held `75t` / `1.25 s` before decaying `-1` every
+ * `18 px` stacks Kinetic Tempo (`0..5`, max +1 stack per `10t`, held `120t` / `2.0 s` before decaying `-1` every
  * `24t`). Each stack grants `+5%` damage, `+2%` fire rate and `+4%` outbound throw speed (up to `+25%` dmg,
  * `+10%` cadence, `+20%` speed = `1.375×` DPS at 5/5 Tempo — #1 over the full-screen roster; cold 0/5 sits at
  * `180..1,056 HP/s`, behind every other plane). Flank discs (`shotClass >= 2`) still deactivate cleanly within
- * `12 px`, pay `+1%` Capacitor & `+250` Score on hit-discs (`12t` cooldown), parry ordnance and trigger Wingmate
- * Relay, but never grant/refresh or penalize Kinetic Tempo. Dropping a returning core blade offscreen immediately
- * deducts `-1` Tempo stack (`0t` base grace, `10t` rate limit; `14t` grace with `SLINGSHOT II Catch Chain`).
+ * `18 px`, pay `+1%` Capacitor & `+250` Score on hit-discs (`12t` cooldown), parry ordnance and trigger Wingmate
+ * Relay, but never grant/refresh or penalize Kinetic Tempo. Dropping a returning core blade offscreen deducts
+ * `-1` Tempo stack (`18t` base post-catch grace, `10t` rate limit; `30t` grace with `SLINGSHOT II Catch Chain`).
  *
  * Overhaul families (grammar order `0 FOCUS` / `1 FLIGHT` / `2 ROLE`):
  *   SAWLANCE  (0 FOCUS)  I Return Lance (focused: 50% fan cone, +15% return speed)
@@ -25,7 +26,7 @@
  *                         with 310 px reach, heavy 85% return bite and full SAWLANCE boss peak)
  *   SLINGSHOT (1 FLIGHT) I Curve Pull (unfocused strafe bends flank throws + +4 Ang/t upper-half return curve,
  *                         still committed below `plane.y - 52 px` with zero U-turns)
- *                       → II Catch Chain (extends Tempo hold to `120t` / `2.0 s`, adds a `14t` drop buffer,
+ *                       → II Catch Chain (extends Tempo hold to `180t` / `3.0 s`, adds a `30t` drop buffer,
  *                         and adds up to `+12%` extra fire rate & `+30%` total speed across 1..5 Tempo stacks)
  *                       → III Ricochet Slingshot (2 side-wall bounces for +35% stage damage, +20% return speed,
  *                         and full SLINGSHOT boss peak when banked or at full Tempo)
@@ -36,14 +37,14 @@
  *                         partner within 128 px + 2 on self in co-op, or 4 solo)
  *
  * `overhaulRegs` layout (`CHAKRAM_REG`, 8 slots, reset on sector start & death):
- *   0 = `CATCH_SURGE_TICKS`    remaining Tempo hold/decay timer (`0..75` base, `0..120` with Catch Chain)
+ *   0 = `CATCH_SURGE_TICKS`    remaining Tempo hold/decay timer (`0..120` base, `0..180` with Catch Chain)
  *   1 = `LAST_CATCH_PAY_TICK`  `world.tick + 1` of last Capacitor/Score catch payout (`0` = never paid yet)
  *   2 = `TEMPO_STACKS`         Kinetic Tempo stacks (`0..5`, shared by base chassis & SLINGSHOT II Catch Chain)
  *   3 = `LAST_TEMPO_GAIN_TICK` `world.tick + 1` of last `+1` Tempo stack gain (`10t` per-volley rate limit)
  *   4 = `GUILLOTINE_COUNTER`   focused throws since last Glaive Guillotine (`0..everyNth - 1`)
  *   5 = `LAST_PARTNER_PAY_TICK``world.tick + 1` of last non-Chakram relay partner payout
  *   6 = `LAST_TEMPO_MISS_TICK` `world.tick + 1` of last `-1` missed-core Tempo penalty (`10t` rate limit)
- *   7 = `LAST_CATCH_ANY_TICK`  `world.tick + 1` of most recent core catch (Catch Chain `14t` drop buffer)
+ *   7 = `LAST_CATCH_ANY_TICK`  `world.tick + 1` of most recent core catch (`18t` base / `30t` Catch Chain drop buffer)
  *
  * Per-shot marks on primary `STANDARD` Chakram discs:
  *   `orbitAngleAng` = packed `bossVolleyVariant`: `(skewAng << 4) | (isGuillotineVolley << 3) | (tempoStacks & 7)`
@@ -131,11 +132,11 @@ export const CHAKRAM_GUILLOTINE_CLASS = 4;
 /* (parity asserted in tests/sim/overhauls/chakram.test.ts)            */
 /* ------------------------------------------------------------------ */
 
-export const CHAKRAM_CATCH_RADIUS_FX = 3_072;
+export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;
 export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 75;
+export const CHAKRAM_CATCH_SURGE_TICKS = 120;
 export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
 export const CHAKRAM_TEMPO_MAX_STACKS = 5;
 export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 500;
@@ -151,9 +152,12 @@ export const CHAKRAM_RETURN_DMG_BPS = 5_500;
 const CHAKRAM_GUILLOTINE_RETURN_DMG_BPS = 8_500;
 const CHAKRAM_GUILLOTINE_RADIUS_FX = 3_072;
 
-/** Draven off-axis rebound tuning: `28 px` offset, clamped safely inside `[20 px, 250 px]`. */
-export const CHAKRAM_DRAVEN_OFFSET_FX = 7_168;
+/** Draven off-axis rebound tuning: `24 px` offset, clamped safely inside `[20 px, 250 px]`. */
+export const CHAKRAM_DRAVEN_OFFSET_FX = 6_144;
 const CHAKRAM_DRAVEN_MARGIN_FX = 5_120;
+/** Coherent strafe-memory hold window (`0.3 s` pauses / vertical dodges) and parked alternation period (`1.0 s`). */
+const CHAKRAM_STRAFE_MEMORY_MAX_STILL_TICKS = 18;
+const CHAKRAM_PARKED_ALT_PERIOD_TICKS = 60;
 
 /** Base one-pass boomerang flight tuning (pure ballistic committed rebound, zero base homing, zero U-turns). */
 export const CHAKRAM_BASE_RETURN_SPEED_FX = 2_176;
@@ -174,8 +178,8 @@ const CHAKRAM_TEMPO_GAIN_COOLDOWN_TICKS = 10;
 /** Rate limit (ticks) on losing -1 Kinetic Tempo stack from missed core discs (prevents Twin Core double-penalty). */
 const CHAKRAM_TEMPO_MISS_COOLDOWN_TICKS = 10;
 /** Grace window (ticks) after catching a core disc during which a dropped core does not penalize Tempo. */
-const CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS = 0;
-const CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS = 14;
+export const CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS = 18;
+export const CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS = 30;
 /** Hashed per-shot mark (`shot.orbitCenterPilot`) preventing one disc from paying Wingmate Relay twice. */
 const CHAKRAM_RELAYED_MARK = -3;
 
@@ -221,7 +225,7 @@ export function isCoreDisc(shot: V07ShotSlotView): boolean {
   return shot.shotClass <= 1 || shot.shotClass === CHAKRAM_GUILLOTINE_CLASS;
 }
 
-/** Wall-safe Draven rebound X coordinate: offsets `±28 px`, flipping inward if outside `[20 px, 250 px]`. */
+/** Wall-safe Draven rebound X coordinate: offsets `±24 px`, flipping inward if outside `[20 px, 250 px]`. */
 export function dravenReboundX(planeX: number, dir: -1 | 1): number {
   const minX = CHAKRAM_DRAVEN_MARGIN_FX;
   const maxX = PLAYFIELD_W_FX - CHAKRAM_DRAVEN_MARGIN_FX;
@@ -236,6 +240,10 @@ export function dravenReboundX(planeX: number, dir: -1 | 1): number {
 /**
  * Aims a returning Kinetic Chakram disc at `plane`'s wall-safe Draven rebound pocket (`ANGLE_DOWN` when `plane`
  * is not Alive). Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
+ *
+ * Coherent lead order: active `steerBps` → remembered horizontal strafe in `plane.podAimAng[0]` (only `1` or `-1`;
+ * `resetPlayerTransient` initializes it to `768` = `ANGLE_UP`) while `stillTicks <= 18` → alternating every `60t`
+ * when parked stationary.
  */
 export function aimDravenRebound(
   shot: V07ShotSlotView,
@@ -246,16 +254,44 @@ export function aimDravenRebound(
   let initAng = ANGLE_DOWN;
   let reboundDir = 0;
   if (plane.active && plane.status === 'Alive') {
+    const savedDir = plane.podAimAng[0];
     const dir: -1 | 1 =
       plane.steerBps > 0
         ? 1
         : plane.steerBps < 0
           ? -1
-          : ((tick >> 5) & 1) === 0
-            ? 1
-            : -1;
-    reboundDir = dir;
-    const reboundX = dravenReboundX(plane.x, dir);
+          : plane.stillTicks <= CHAKRAM_STRAFE_MEMORY_MAX_STILL_TICKS && (savedDir === 1 || savedDir === -1)
+            ? savedDir
+            : (divTrunc(tick, CHAKRAM_PARKED_ALT_PERIOD_TICKS) & 1) === 0
+              ? 1
+              : -1;
+    let actualDir: -1 | 1 = dir;
+    const minX = CHAKRAM_DRAVEN_MARGIN_FX;
+    const maxX = PLAYFIELD_W_FX - CHAKRAM_DRAVEN_MARGIN_FX;
+    const candidate = plane.x + actualDir * CHAKRAM_DRAVEN_OFFSET_FX;
+    if (candidate < minX || candidate > maxX) {
+      actualDir = actualDir === 1 ? -1 : 1;
+    }
+    let reboundX = clampInt(plane.x + actualDir * CHAKRAM_DRAVEN_OFFSET_FX, minX, maxX);
+    // Point-blank cross-side turnarounds (e.g. Twin Core bouncing off a boss 60 px ahead) can slice across
+    // the stationary pilot's 18 px wingspan ring if aimed straight to ±24 px; nudge outward until clear.
+    const clearR = CHAKRAM_CATCH_RADIUS_FX + 512;
+    if (shot.y < plane.y && fxSegmentHitsCircle(shot.x, shot.y, reboundX, plane.y, plane.x, plane.y, clearR)) {
+      for (let step = 1; step <= 3; step++) {
+        const nudged = clampInt(plane.x + actualDir * (CHAKRAM_DRAVEN_OFFSET_FX + step * 2_048), minX, maxX);
+        reboundX = nudged;
+        if (!fxSegmentHitsCircle(shot.x, shot.y, nudged, plane.y, plane.x, plane.y, clearR)) break;
+      }
+      if (fxSegmentHitsCircle(shot.x, shot.y, reboundX, plane.y, plane.x, plane.y, clearR)) {
+        const oppDir: -1 | 1 = actualDir === 1 ? -1 : 1;
+        const oppX = clampInt(plane.x + oppDir * CHAKRAM_DRAVEN_OFFSET_FX, minX, maxX);
+        if (!fxSegmentHitsCircle(shot.x, shot.y, oppX, plane.y, plane.x, plane.y, clearR)) {
+          actualDir = oppDir;
+          reboundX = oppX;
+        }
+      }
+    }
+    reboundDir = actualDir;
     if (reboundX !== shot.x || plane.y !== shot.y) {
       initAng = fxAtan2(plane.y - shot.y, reboundX - shot.x) & ANGLE_MASK;
     }
@@ -355,10 +391,10 @@ function catchChainSpeedBps(tables: V07WeaponTables, stacks: number): number {
   return BPS_ONE + divTrunc((maxSpeed - BPS_ONE) * minInt(stacks, CHAKRAM_TEMPO_MAX_STACKS), CHAKRAM_TEMPO_MAX_STACKS);
 }
 
-/** Kinetic Tempo hold window (ticks): `75t` (`1.25 s`) base, extended to `120t` (`2.0 s`) by Catch Chain. */
+/** Kinetic Tempo hold window (ticks): `120t` (`2.0 s`) base, extended to `180t` (`3.0 s`) by Catch Chain. */
 function tempoHoldTicksFor(tables: V07WeaponTables, mask: number): number {
   if (ownedRank(mask, FAMILY_FLIGHT) >= 2) {
-    return chakramParams(tables, FAMILY_FLIGHT, 2).durationTicks ?? 120;
+    return chakramParams(tables, FAMILY_FLIGHT, 2).durationTicks ?? 180;
   }
   return CHAKRAM_CATCH_SURGE_TICKS;
 }
@@ -538,9 +574,9 @@ function triggerKineticCatch(
 
 /**
  * Penalizes `-1` Kinetic Tempo stack when a Phase 2 returning core disc sails offscreen uncaught.
- * Flank discs (`shotClass >= 2`) never penalize Tempo. Base grace is `0t` (every dropped core immediately
- * costs `-1` Tempo, rate-limited to `10t` so Twin Core doesn't double-penalize one volley); `SLINGSHOT II
- * Catch Chain` grants a `14t` post-catch grace buffer.
+ * Flank discs (`shotClass >= 2`) never penalize Tempo. Base grace is `18t` (`0.3 s`) after any core catch
+ * (rate-limited to `10t` so Twin Core doesn't double-penalize one volley); `SLINGSHOT II Catch Chain` grants
+ * a `30t` (`0.5 s`) post-catch grace buffer.
  */
 function handleMissedDisc(
   ctx: V07ShotEmitterContext,
@@ -969,6 +1005,8 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
     const plane = ctx.world.players[p.pilot];
     const alive = plane.active && plane.status === 'Alive';
+    if (plane.steerBps > 0) plane.podAimAng[0] = 1;
+    else if (plane.steerBps < 0) plane.podAimAng[0] = -1;
     const partner = ctx.world.players[p.pilot === 0 ? 1 : 0];
     const partnerAlive = partner.active && partner.status === 'Alive';
     const tables = ctx.tables;

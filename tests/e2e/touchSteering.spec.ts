@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { INPUT_BIT as BIT, SYS_FLAG } from '../../src/sim/constants';
+import { INPUT_BIT as BIT, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '../../src/sim/constants';
 import { MAX_TRAVEL_TICKS } from '../../src/ui/hud/touchStickMath';
 
 test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 344, height: 720 } });
@@ -148,18 +148,18 @@ test('click-only actions report stock and cooldown, pointer activations do not d
   await mask(page, 0);
 });
 
-test('Wasp leaves the bomb slot inert while steering, manual Fire and Stasis can be held together', async ({ page }) => {
+test('Wasp leaves the bomb slot inert while steering, manual Fire and tap-once Stasis work together', async ({ page }) => {
   const pad = await launch(page, '', 'wpn_seeker');
-  await page.evaluate(flag => {
+  await page.evaluate(({ flag, maxGauge }) => {
     const p = window.__FIRE_SHARKER__!.getWorld()!.players[0];
     p.autofireEnabled = false;
     p.modules = ['sys_active_stasis'];
     p.combatStats.systemFlags |= flag;
-    p.stasisGauge = 360;
-  }, SYS_FLAG.STASIS_FIELD);
+    p.stasisGauge = maxGauge;
+  }, { flag: SYS_FLAG.STASIS_FIELD, maxGauge: SYSTEM_MODULE_PARAMS.stasisGaugeMax });
   await expect(button(page, 'Bomb')).toHaveCount(0);
   const stasis = button(page, 'Stasis');
-  await expect(stasis).toHaveAccessibleDescription(/100% charge.*Hold/);
+  await expect(stasis).toHaveAccessibleDescription(/100% charge.*Ready\. Tap to use\./);
   const focus = await box(button(page, 'Focus'));
   const fire = await box(button(page, 'Fire'));
   const active = await box(stasis);
@@ -181,5 +181,7 @@ test('Wasp leaves the bomb slot inert while steering, manual Fire and Stasis can
   await expect(stasis).toHaveAccessibleDescription(/Field active/);
   await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await mask(page, 0);
-  await expect(stasis).toHaveAttribute('aria-pressed', 'false');
+  await afterTicks(page, 5);
+  await expect(stasis).toHaveAccessibleDescription(/Field active/);
+  expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.players[0].stasisActive)).toBe(true);
 });

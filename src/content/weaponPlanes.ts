@@ -98,11 +98,11 @@ export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
 export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
 /** `kinetic_catch` (Cobalt Glaive): catching returning core blades stacks Kinetic Tempo (0..5: +25% dmg, +10% rate, +20% speed) + Cap/Score. */
-export const CHAKRAM_CATCH_RADIUS_FX = 3_072;
+export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;
 export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 75;
+export const CHAKRAM_CATCH_SURGE_TICKS = 120;
 export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
 export const CHAKRAM_TEMPO_MAX_STACKS = 5;
 export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 500;
@@ -304,7 +304,7 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     lives: 3,
     chassisRule: 'kinetic_catch',
     ruleTitle: 'Kinetic Catch',
-    ruleSummary: 'Blades rebound ±28 px off-axis (leading your strafe); catching core blades stacks Tempo (up to 5×: +25% dmg, +10% rate, +20% speed) + Cap/Score; dropped cores lose Tempo.',
+    ruleSummary: 'Blades rebound ±24 px off-axis (leading your strafe); catching core blades stacks Tempo (up to 5×: +25% dmg, +10% rate, +20% speed) + Cap/Score; dropped cores lose Tempo.',
   },
 };
 
