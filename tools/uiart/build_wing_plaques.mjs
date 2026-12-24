@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import { hexToRgb, loadPaletteFile, rgbToHex } from '../artgen/clean.mjs';
 import { auditAsset, eliminateAllOrphans } from '../artgen/nb3.mjs';
 
@@ -112,6 +112,19 @@ export const PLAQUE_SPECS = [
     angleL: 0.1,
     angleR: 0.8,
     crestStyle: 'flame',
+  },
+  {
+    weaponId: 'wpn_chakram',
+    callsign: 'KX-6 Cobalt Glaive',
+    accentDark: UNITS.ace_navy[1],
+    accentMid: UNITS.ace_cobalt[2],
+    accentHi: UNITS.ace_cobalt[3],
+    accentCore: UNITS.ace_cobalt[4],
+    needleL: UNITS.ace_cobalt[3],
+    needleR: UNITS.marking_yellow[1],
+    angleL: -0.55,
+    angleR: 0.65,
+    crestStyle: 'chakram',
   },
 ];
 
@@ -263,6 +276,26 @@ function drawWeaponAura(im, spec) {
       im.rect(sx - 2, sy - 1, 5, 3, spec.accentMid);
       im.rect(sx - 1, sy - 2, 3, 2, spec.accentHi);
       im.set(sx, sy - 2, spec.accentCore);
+    }
+  } else if (spec.crestStyle === 'chakram') {
+    // KX-6 Cobalt Glaive: spinning electric-cobalt chakram ring crest + 4 swept outer blade arcs
+    for (let dy = -17; dy <= 17; dy++) {
+      for (let dx = -19; dx <= 19; dx++) {
+        const d = Math.hypot(dx * 0.92, dy);
+        if (d >= 12.2 && d <= 16.4) {
+          const col = d > 15.1 ? spec.accentDark : d > 13.7 ? spec.accentMid : spec.accentHi;
+          im.set(cx + dx, cy + dy, col);
+        }
+      }
+    }
+    for (const ang of [-2.35, -0.78, 0.78, 2.35]) {
+      for (let t = 0; t < 6; t++) {
+        const a = ang + t * 0.11;
+        const r = 15.5 + (t < 3 ? t * 0.7 : (5 - t) * 0.7);
+        const bx = Math.round(cx + Math.cos(a) * r * 1.08);
+        const by = Math.round(cy + Math.sin(a) * r);
+        im.rect(bx - 1, by - 1, 2, 2, t < 2 ? spec.accentCore : spec.accentHi);
+      }
     }
   } else {
     // HG-9 Torch Bulwark: twin heavy solar plasma plumes + shield arcs
@@ -434,22 +467,30 @@ function main() {
     if (offPal.length > 0) throw new Error(`${spec.weaponId}: off-palette colours ${offPal.join(', ')}`);
 
     const buf = encodePng(outImg);
-    const hash = sha256Buf(buf);
     const rel = `wing-plaque-${spec.weaponId}.png`;
     const outPath = join(UI_DIR, rel);
+    let finalBuf = buf;
 
     if (checkOnly) {
       if (!existsSync(outPath)) throw new Error(`Missing ${outPath}`);
-      const diskHash = sha256Buf(readFileSync(outPath));
-      if (diskHash !== hash) throw new Error(`Mismatch ${rel}: disk ${diskHash} vs built ${hash}`);
+      const diskBuf = readFileSync(outPath);
+      const eq = pngPixelsEqual(diskBuf, buf);
+      if (!eq.equal) throw new Error(`Pixel mismatch ${rel}: ${eq.reason}`);
+      finalBuf = diskBuf;
+      const diskHash = sha256Buf(diskBuf);
       const mEntry = existingManifest?.plaques?.find((p) => p.weaponId === spec.weaponId);
-      if (mEntry?.outputSha256 !== hash) {
+      if (mEntry?.outputSha256 !== diskHash) {
         throw new Error(`Manifest SHA mismatch for ${rel}`);
       }
     } else {
-      writePng(outPath, outImg);
+      if (existsSync(outPath) && pngPixelsEqual(readFileSync(outPath), buf).equal) {
+        finalBuf = readFileSync(outPath);
+      } else {
+        writeFileSync(outPath, buf);
+      }
       console.log(`  assets/ui/${rel} ${PLAQUE_W}x${PLAQUE_H} (${st.uniqueColors} cols, ${st.orphans} orphans, 0 magenta)`);
     }
+    const hash = sha256Buf(finalBuf);
 
     plaques.push({
       weaponId: spec.weaponId,

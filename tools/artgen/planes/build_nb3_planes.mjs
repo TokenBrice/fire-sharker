@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Fire Sharker — Round 2 Shard R2-1A: Nano Banana 3 Player Aircraft In-Game Banking Sheets Builder.
 //
-// Upgrades all 50 player aircraft sprites across:
-//   - assets/sprites/v7-planes-jets/  (wasp, lancer, shrike x 5 banks x P1/P2 = 30 sprites)
+// Upgrades all 60 player aircraft sprites across:
+//   - assets/sprites/v7-planes-jets/  (wasp, lancer, shrike, chakram x 5 banks x P1/P2 = 40 sprites)
 //   - assets/sprites/v7-planes-props/ (flamer, flame x 5 banks x P1/P2 = 20 sprites)
 //
 // Pipeline:
@@ -147,6 +147,22 @@ export const PLANE_SPECS = [
     p2Map: P2_RECOLOR_JETS,
     promptCore:
       'wide swept-wing crimson tactical strike fighter jet FS-2 Cyan Shrike with glowing electric-cyan leading wing edges, twin angled vertical tailfins, deep recessed metallic engine intakes, riveted crimson armor panels, bevel highlights on wings, and specular glossy glass cockpit canopy',
+  },
+  {
+    key: 'chakram',
+    pack: 'v7-planes-jets',
+    prefix: 'v8s_jet_chakram',
+    name: 'KX-6 Cobalt Glaive',
+    palette: [
+      '#0b0d1a',
+      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
+      '#22262e', '#38445a', '#62728a', '#d0dce8',            // dark_metal/steel
+      '#0e2a4a', '#58a8d8', '#d8f4ff',                       // glass
+      '#2a5cc4', '#4383e2', '#78acf2',                       // ace_cobalt
+    ],
+    p2Map: P2_RECOLOR_JETS,
+    promptCore:
+      'razor-wide crimson crescent boomerang flying-wing jet KX-6 Cobalt Glaive with twin forward-curving crescent wing prongs, glowing electric cobalt-blue blade leading edges, open circular central dorsal chakram energy bay, twin rear gunmetal jet nacelles with low canted fins, riveted metallic crimson wing plates, and specular glossy glass canopy',
   },
   {
     key: 'flamer',
@@ -430,6 +446,7 @@ function nearestInPalette(r, g, b, entries, lWeight = 1.05, cWeight = 1.55) {
 const ACCENT_BOOST_HEX = new Set([
   '#0e2a4a', '#1f5a8a', '#58a8d8', '#d8f4ff', // glass canopy
   '#0c6890', '#22b4e0', '#b8f6ff',            // jets_cyan
+  '#2a5cc4', '#4383e2', '#78acf2', '#c2dcfa', // ace_cobalt
   '#0e7a3c', '#1fd068', '#b8ffd4',            // jets_emerald
   '#5a8410', '#a0d620', '#e8ff80',            // jets_volt
 ]);

@@ -144,6 +144,20 @@
       "uniqueColors": 15,
       "forbiddenMagenta": 0,
       "sha256": "f4379230b7e5ed3c0f0d4e7cee6241ce8bbcfda21f40164312809c2c71e61d49"
+    },
+    "planes/wpn_chakram_p1.png": {
+      "width": 46,
+      "height": 48,
+      "uniqueColors": 14,
+      "forbiddenMagenta": 0,
+      "sha256": "633e5e9cbaeeddb7740733980e7eabf49fc4eb6e8768c7303ed11d60efe537d2"
+    },
+    "planes/wpn_chakram_p2.png": {
+      "width": 46,
+      "height": 48,
+      "uniqueColors": 14,
+      "forbiddenMagenta": 0,
+      "sha256": "7bb3e3541f35bc0a6b457742a11c183a6facbff5253f25b5765ddd211ea1123d"
     }
   }
 }

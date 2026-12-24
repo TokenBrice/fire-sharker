@@ -17,8 +17,8 @@ const OUT_DIR = resolve(ROOT, 'assets/sprites/v7-planes-jets');
 const palette = loadUnitsPalette(resolve(ROOT, 'assets/palettes/units.json'));
 const sprites = withVariants(compileAllSprites(resolve(HERE, 'sprites'), palette), palette);
 
-// Completeness: 3 planes x P1/P2 x 5 banks, all replacing the 30 legacy ids, one canvas/anchor per plane.
-const KEYS = { wasp: 'seeker', lancer: 'beam', shrike: 'spread' };
+// Completeness: 4 planes x P1/P2 x 5 banks, all replacing the 40 legacy ids, one canvas/anchor per plane.
+const KEYS = { wasp: 'seeker', lancer: 'beam', shrike: 'spread', chakram: 'chakram' };
 const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'];
 const byId = new Map(sprites.map((s) => [s.id, s]));
 for (const [key, legacy] of Object.entries(KEYS)) {

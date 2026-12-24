@@ -288,6 +288,98 @@ export const PLANES = {
       [4.2, 12.6],
     ],
   },
+
+  // KX-6 Cobalt Glaive (wpn_chakram): razor-wide crescent boomerang flying wing. Compact central disc hub with
+  // open glowing electric-cobalt chakram bay, forward-curving crescent blade wings ending in twin razor prongs,
+  // twin rear intake nacelles at ±8 px with small canted fins, and twin aft exhaust nozzles.
+  chakram: {
+    key: 'chakram',
+    legacy: 'chakram',
+    accent: 'ace_cobalt',
+    parts: [
+      {
+        // compact central disc hub with forward glass canopy & dorsal glowing chakram bay
+        kind: 'body',
+        prof: [
+          [-8.0, 0.3, 0.3, 2.0],
+          [-7.0, 1.5, 1.1, 2.2],
+          [-5.0, 2.5, 1.8, 2.5],
+          [-2.0, 3.1, 2.1, 2.6],
+          [1.5, 3.2, 2.0, 2.5],
+          [4.8, 2.6, 1.6, 2.2],
+          [6.8, 1.6, 1.1, 1.9],
+          [7.6, 0.7, 0.6, 1.7],
+        ],
+        mat(y, phi) {
+          if (inRange(y, -6.4, -2.0) && Math.abs(phi) < 1.05) return 'glass';
+          if (inRange(y, -0.6, 4.8) && Math.abs(phi) < 0.82) {
+            return inRange(y, 0.6, 3.4) && Math.abs(phi) < 0.42 ? 'hot' : 'accent';
+          }
+          if (y > 6.4) return 'metal';
+          return 'body';
+        },
+      },
+      {
+        // twin rear intake nacelles tucked under the crescent trailing edge
+        kind: 'body',
+        x0: 7.8,
+        prof: [
+          [-2.2, 0.9, 0.7, 0.9],
+          [-0.8, 1.5, 1.1, 1.0],
+          [4.5, 1.6, 1.1, 1.0],
+          [7.8, 1.5, 1.0, 0.95],
+          [9.2, 1.1, 0.8, 0.9],
+        ],
+        mat(y) {
+          if (y < -1.2) return 'steel';
+          if (y > 8.0) return 'metal';
+          return 'body';
+        },
+      },
+      {
+        // razor-wide forward-curving crescent boomerang flying wing
+        kind: 'wing',
+        poly: [
+          [2.4, -4.4],
+          [6.8, -5.4],
+          [11.4, -7.6],
+          [14.8, -9.8],
+          [15.2, -7.2],
+          [13.4, -2.6],
+          [9.8, 1.6],
+          [5.4, 3.8],
+          [2.4, 4.4],
+        ],
+        z0: 1.7,
+        dihedral: 0.02,
+        mat(x, y, edge) {
+          if (x > 13.0 && y < -5.8) return 'hot';
+          if (edge.lead < 1.6 && x > 4.4) return 'accent';
+          if (inRange(x, 6.4, 9.2) && inRange(y, -2.0, 2.2) && edge.trail < 1.4) return 'steel';
+          return 'body';
+        },
+      },
+      {
+        // twin low-profile canted stabilizer fins on the rear nacelles
+        kind: 'fin',
+        x0: 8.0,
+        cant: 0.45,
+        poly: [
+          [3.2, 2.2],
+          [7.0, 5.2],
+          [8.6, 5.2],
+          [8.5, 2.0],
+        ],
+        mat(y, z) {
+          return z > 4.2 ? 'accent' : 'body';
+        },
+      },
+    ],
+    nozzles: [
+      [-7.8, 9.2],
+      [7.8, 9.2],
+    ],
+  },
 };
 
 /** Bank roll angles in degrees (positive = roll right, right wing down). */

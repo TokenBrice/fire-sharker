@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
   hexToRgb,
@@ -723,6 +723,14 @@ const PLANE_CARDS = [
     fx: 'v8s_plane_flame_prop_0',
     fxOffsets: [[-13, -14], [13, -14]],
   },
+  {
+    weaponId: 'wpn_chakram',
+    pack: 'v7-planes-jets',
+    p1: 'v8s_jet_chakram_p1_b0',
+    p2: 'v8s_jet_chakram_p2_b0',
+    fx: 'v8s_jet_chakram_exhaust_0',
+    fxOffsets: [[-8, 10], [7, 10]],
+  },
 ];
 
 function extractPlaneCardSprite(packName, hullId, fxId, fxOffsets) {
@@ -864,7 +872,20 @@ if (checkMode) {
   const existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
   let mismatches = 0;
   for (const [rel, im] of Object.entries(built)) {
-    const got = createHash('sha256').update(encodePng(im)).digest('hex');
+    const fullPath = join(OUT_DIR, rel);
+    if (!existsSync(fullPath)) {
+      console.error(`MISSING ${rel}`);
+      mismatches++;
+      continue;
+    }
+    const diskBuf = readFileSync(fullPath);
+    const eq = pngPixelsEqual(diskBuf, encodePng(im));
+    if (!eq.equal) {
+      console.error(`PIXEL MISMATCH ${rel}: ${eq.reason}`);
+      mismatches++;
+      continue;
+    }
+    const got = createHash('sha256').update(diskBuf).digest('hex');
     const expected = existing.assets[rel]?.sha256;
     if (got !== expected) {
       console.error(`MISMATCH ${rel}: got ${got}, expected ${expected}`);
@@ -879,7 +900,10 @@ if (checkMode) {
 const manifestAssets = {};
 for (const [rel, im] of Object.entries(built)) {
   const fullPath = join(OUT_DIR, rel);
-  writePng(fullPath, im);
+  const nextBuf = encodePng(im);
+  if (!(existsSync(fullPath) && pngPixelsEqual(readFileSync(fullPath), nextBuf).equal)) {
+    writeFileSync(fullPath, nextBuf);
+  }
   const st = analyzeImage(im);
   manifestAssets[rel] = {
     width: im.width,

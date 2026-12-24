@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fire Sharker (Wave B1) — 45 Bespoke Weapon Overhaul Icons Builder (15 families x 3 ranks = 45 28x28 PNGs).
+// Fire Sharker (Wave B1 + Roster v2) — 54 Bespoke Weapon Overhaul Icons Builder (18 families x 3 ranks = 54 28x28 PNGs).
 //
 // Pipeline:
 //   1. (--extract) Extracts 15 borderless 24x24 1x family sources (`assets/ui/refit/sources/family_<familyId>.png`)
@@ -161,7 +161,7 @@ const WEAPON_PROFILES = {
     r3CornerAccent: '#28f078',
   },
   wpn_seeker: {
-    sheet: 'sheet_seeker.jpg',
+    sheet: 'sheet_seeker_pods.jpg',
     subPalettes: ['steel', 'dark_metal', 'crane_gunmetal', 'olive', 'armor_khaki', 'jets_volt', 'marking_yellow'],
     extraColors: ['#a8e030', '#fffaf0'],
     r2Rim: '#5c431e',
@@ -209,29 +209,55 @@ const WEAPON_PROFILES = {
     },
     r3CornerAccent: '#f89828',
   },
+  wpn_chakram: {
+    sheet: 'sheet_chakram.jpg',
+    subPalettes: ['steel', 'dark_metal', 'crane_gunmetal', 'ace_navy', 'ace_cobalt', 'glass'],
+    extraColors: ['#d8f4ff', '#fffaf0'],
+    r2Rim: '#5c431e',
+    r2Aura: '#0a1230',
+    r3AuraOuter: '#0a1230',
+    r3AuraInner: '#1f45a0',
+    r3CoreMap: {
+      '#0e1e52': '#1f45a0',
+      '#142a66': '#2a5cc4',
+      '#1f45a0': '#4383e2',
+      '#2a5cc4': '#4383e2',
+      '#3570d0': '#78acf2',
+      '#4383e2': '#78acf2',
+      '#78acf2': '#c2dcfa',
+      '#82b0f4': '#c2dcfa',
+      '#c2dcfa': '#d8f4ff',
+      '#d8f4ff': '#fffaf0',
+    },
+    r3CornerAccent: '#78acf2',
+  },
 };
 
 export const FAMILY_SPECS = [
   // Cyan Shrike (wpn_spread)
-  { familyId: 'spread_flak',     weaponId: 'wpn_spread', col: 0, label: 'Flak',       yShift: 0, padFrac: 0.05 },
-  { familyId: 'spread_buckshot', weaponId: 'wpn_spread', col: 1, label: 'Buckshot',   yShift: 0, padFrac: 0.05 },
-  { familyId: 'spread_ricochet', weaponId: 'wpn_spread', col: 2, label: 'Ricochet',   yShift: 0, padFrac: 0.05 },
+  { familyId: 'spread_flak',       weaponId: 'wpn_spread',  col: 0, label: 'Flak',       yShift: 0, padFrac: 0.05 },
+  { familyId: 'spread_buckshot',   weaponId: 'wpn_spread',  col: 1, label: 'Buckshot',   yShift: 0, padFrac: 0.05 },
+  { familyId: 'spread_ricochet',   weaponId: 'wpn_spread',  col: 2, label: 'Ricochet',   yShift: 0, padFrac: 0.05 },
   // Torch Bulwark (wpn_flame)
-  { familyId: 'flame_napalm',    weaponId: 'wpn_flame',  col: 0, label: 'Napalm',     yShift: 0, padFrac: 0.05 },
-  { familyId: 'flame_backdraft', weaponId: 'wpn_flame',  col: 1, label: 'Backdraft',  yShift: 0, padFrac: 0.05 },
-  { familyId: 'flame_lance',     weaponId: 'wpn_flame',  col: 2, label: 'Lance',      yShift: 0, padFrac: 0.05 },
+  { familyId: 'flame_napalm',      weaponId: 'wpn_flame',   col: 0, label: 'Napalm',     yShift: 0, padFrac: 0.05 },
+  { familyId: 'flame_backdraft',   weaponId: 'wpn_flame',   col: 1, label: 'Backdraft',  yShift: 0, padFrac: 0.05 },
+  { familyId: 'flame_lance',       weaponId: 'wpn_flame',   col: 2, label: 'Lance',      yShift: 0, padFrac: 0.05 },
   // Prism Lancer (wpn_beam)
-  { familyId: 'beam_rail',       weaponId: 'wpn_beam',   col: 0, label: 'Rail',       yShift: 0, padFrac: 0.05 },
-  { familyId: 'beam_arc',        weaponId: 'wpn_beam',   col: 1, label: 'Arc',        yShift: 0, padFrac: 0.05 },
-  { familyId: 'beam_refr',       weaponId: 'wpn_beam',   col: 2, label: 'Refraction', yShift: 0, padFrac: 0.05 },
-  // Volt Wasp (wpn_seeker)
-  { familyId: 'seeker_macross',  weaponId: 'wpn_seeker', col: 0, label: 'Macross',    yShift: 0, padFrac: 0.05 },
-  { familyId: 'seeker_breach',   weaponId: 'wpn_seeker', col: 1, label: 'Breach',     yShift: 0, padFrac: 0.05 },
-  { familyId: 'seeker_salvo',    weaponId: 'wpn_seeker', col: 2, label: 'Salvo',      yShift: 0, padFrac: 0.05 },
+  { familyId: 'beam_rail',         weaponId: 'wpn_beam',    col: 0, label: 'Rail',       yShift: 0, padFrac: 0.05 },
+  { familyId: 'beam_arc',          weaponId: 'wpn_beam',    col: 1, label: 'Arc',        yShift: 0, padFrac: 0.05 },
+  { familyId: 'beam_refr',         weaponId: 'wpn_beam',    col: 2, label: 'Refraction', yShift: 0, padFrac: 0.05 },
+  // Volt Wasp (wpn_seeker — Roster v2 Wing-Pods families)
+  { familyId: 'seeker_vector',     weaponId: 'wpn_seeker',  col: 0, label: 'Vector',     yShift: 0, padFrac: 0.05 },
+  { familyId: 'seeker_whip',       weaponId: 'wpn_seeker',  col: 1, label: 'Whip',       yShift: 0, padFrac: 0.05 },
+  { familyId: 'seeker_escort',     weaponId: 'wpn_seeker',  col: 2, label: 'Escort',     yShift: 0, padFrac: 0.05 },
   // MK-I Fire Shark (wpn_flamer)
-  { familyId: 'flamer_hydra',    weaponId: 'wpn_flamer', col: 0, label: 'Hydra',      yShift: 0, padFrac: 0.05 },
-  { familyId: 'flamer_nova',     weaponId: 'wpn_flamer', col: 1, label: 'Nova',       yShift: 0, padFrac: 0.04 },
-  { familyId: 'flamer_dragon',   weaponId: 'wpn_flamer', col: 2, label: 'Dragon',     yShift: -1, padFrac: 0.02, trimRightFrac: 0.14 },
+  { familyId: 'flamer_hydra',      weaponId: 'wpn_flamer',  col: 0, label: 'Hydra',      yShift: 0, padFrac: 0.05 },
+  { familyId: 'flamer_nova',       weaponId: 'wpn_flamer',  col: 1, label: 'Nova',       yShift: 0, padFrac: 0.04 },
+  { familyId: 'flamer_dragon',     weaponId: 'wpn_flamer',  col: 2, label: 'Dragon',     yShift: -1, padFrac: 0.02, trimRightFrac: 0.14 },
+  // KX-6 Cobalt Glaive (wpn_chakram)
+  { familyId: 'chakram_sawlance',  weaponId: 'wpn_chakram', col: 0, label: 'Sawlance',   yShift: 0, padFrac: 0.05 },
+  { familyId: 'chakram_slingshot', weaponId: 'wpn_chakram', col: 1, label: 'Slingshot',  yShift: 0, padFrac: 0.05 },
+  { familyId: 'chakram_aegis',     weaponId: 'wpn_chakram', col: 2, label: 'Aegis',      yShift: 0, padFrac: 0.05 },
 ];
 
 function sha256Buf(buf) {
@@ -302,11 +328,12 @@ function removeIsolatedSpecks(img) {
 /**
  * Extract all 15 borderless 24x24 1x family sources from the 5 raw NB3 3x1 sheets.
  */
-function extractAllSources() {
+function extractAllSources(onlyWeapons = null) {
   mkdirSync(SRC_DIR, { recursive: true });
   const sheetCache = new Map();
 
   for (const spec of FAMILY_SPECS) {
+    if (onlyWeapons && !onlyWeapons.has(spec.weaponId)) continue;
     const prof = WEAPON_PROFILES[spec.weaponId];
     const rawPath = join(RAW_DIR, prof.sheet);
     if (!existsSync(rawPath)) {
@@ -649,7 +676,8 @@ function writeContactSheets(builtIcons, loadedSources) {
 
   const famW = cell * 3 + rankGap * 2;
   const sheetW = pad * 2 + famW * 3 + famGap * 2;
-  const sheetH = pad * 2 + cell * 5 + rowGap * 4;
+  const weaponOrder = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
+  const sheetH = pad * 2 + cell * weaponOrder.length + rowGap * (weaponOrder.length - 1);
   const sheet = { width: sheetW, height: sheetH, data: new Uint8Array(sheetW * sheetH * 4) };
   for (let y = 0; y < sheetH; y++) {
     for (let x = 0; x < sheetW; x++) {
@@ -657,7 +685,6 @@ function writeContactSheets(builtIcons, loadedSources) {
     }
   }
 
-  const weaponOrder = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
   for (let r = 0; r < weaponOrder.length; r++) {
     const fams = FAMILY_SPECS.filter((f) => f.weaponId === weaponOrder[r]);
     const y0 = pad + r * (cell + rowGap);
@@ -674,12 +701,12 @@ function writeContactSheets(builtIcons, loadedSources) {
   writePng(contactPath, sheet);
   console.log(`Wrote 4x contact sheet: ${contactPath} (${sheetW}x${sheetH})`);
 
-  // Also write 6x borderless sources inspection sheet (5 planes x 3 families)
+  // Also write 6x borderless sources inspection sheet (6 planes x 3 families)
   const sScale = 6;
   const sCell = SOURCE_SIZE * sScale; // 144px
   const sGap = 14;
   const sW = pad * 2 + sCell * 3 + sGap * 2;
-  const sH = pad * 2 + sCell * 5 + sGap * 4;
+  const sH = pad * 2 + sCell * weaponOrder.length + sGap * (weaponOrder.length - 1);
   const sSheet = { width: sW, height: sH, data: new Uint8Array(sW * sH * 4) };
   for (let y = 0; y < sH; y++) {
     for (let x = 0; x < sW; x++) {
@@ -700,14 +727,17 @@ function writeContactSheets(builtIcons, loadedSources) {
 }
 
 function main() {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
   const checkOnly = args.has('--check');
   const doExtract = args.has('--extract');
   const doContact = args.has('--contact');
+  const onlyIdx = argv.indexOf('--only');
+  const onlyWeapons = onlyIdx >= 0 && argv[onlyIdx + 1] ? new Set(argv[onlyIdx + 1].split(',')) : null;
 
   if (doExtract) {
     if (checkOnly) throw new Error('--extract and --check are mutually exclusive');
-    extractAllSources();
+    extractAllSources(onlyWeapons);
   }
 
   mkdirSync(REFIT_DIR, { recursive: true });

@@ -1,7 +1,7 @@
-# v7-planes-jets — v0.8 Track S art for the three v0.7 jets (task p1, wave 4)
+# v7-planes-jets — v0.8 Track S + NB3 art for the four jet aircraft (wasp, lancer, shrike, chakram)
 
-Loaded only with `?v8art=1` (listed in `assets/sprites/packs.json`). `sheet.png` + `manifest.json` (schema v1,
-`generator: pixelmask/v1`, `pixelScale: 1`, 1 art px = 1 logical px). 42 sprites: 30 bank frames + 12 exhaust frames.
+Loaded with `?v8art=1` (listed in `assets/sprites/packs.json`). `sheet.png` + `manifest.json` (schema v1,
+`generator: pixelmask/v1`, `pixelScale: 1`, 1 art px = 1 logical px). 56 sprites: 40 bank frames + 16 exhaust frames.
 
 ## Sources and rebuild
 
@@ -27,6 +27,7 @@ added `jets_amber` (P2 livery), `jets_volt`, `jets_emerald`, `jets_cyan` (weapon
 | VX-5 Volt Wasp (`wpn_seeker`) | `v8s_jet_wasp_p{1,2}_{bm2,bm1,b0,bp1,bp2}` | `plane_seeker_p{1,2}_<bank>` | 29×30 @ (14, 13) | 29×29 |
 | PL-7 Prism Lancer (`wpn_beam`) | `v8s_jet_lancer_p{1,2}_<bank>` | `plane_beam_p{1,2}_<bank>` | 23×38 @ (11, 17) | 23×38 |
 | FS-2 Cyan Shrike (`wpn_spread`) | `v8s_jet_shrike_p{1,2}_<bank>` | `plane_spread_p{1,2}_<bank>` | 37×27 @ (18, 13) | 37×26 |
+| KX-6 Cobalt Glaive (`wpn_chakram`) | `v8s_jet_chakram_p{1,2}_<bank>` | `plane_chakram_p{1,2}_<bank>` | 33×20 @ (16, 10) | 31×20 |
 
 All bank frames: `layer: L3_AirUnits`, `silhouette: true` (the renderer's solid air shadow and hit-flash come from
 the manifest silhouette), same canvas and anchor within a plane, so the shield/focus arcs (sized from the b0 entry)
@@ -45,6 +46,7 @@ the nozzle), stepped every 2 render ticks, staggered per pilot, drawn before the
 | Wasp | 4×8, one | (−1, 17) | (−1, 17) | (0, 17) | (1, 17) | (1, 17) |
 | Lancer | 3×7, two | (−3, 21) (0, 21) | (−2, 21) (0, 21) | (−2, 21) (1, 21) | (−1, 21) (1, 21) | (−1, 21) (2, 21) |
 | Shrike | 3×8, two | (−5, 14) (2, 14) | (−5, 14) (3, 14) | (−5, 14) (4, 14) | (−4, 14) (4, 14) | (−3, 14) (4, 14) |
+| Chakram | 3×8, two | (−7, 10) (5, 10) | (−8, 10) (7, 10) | (−8, 10) (7, 10) | (−8, 10) (7, 10) | (−6, 10) (6, 10) |
 
 Logical px from the hull anchor. Takeoff and the dash afterburner stretch the plume vertically, as for the v0.7 plume,
 which is not drawn for these three planes under the flag.

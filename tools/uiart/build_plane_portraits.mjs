@@ -28,7 +28,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { buildPaletteEntries, hexToRgb, loadPaletteFile, rgbToHex, rgbToOklab } from '../artgen/clean.mjs';
 import {
   auditAsset,
@@ -193,6 +193,27 @@ export const HANGAR_SPECS = [
       'Design: massive wide heavy armored crimson twin-boom assault prop gunship with two thick armored dark-gunmetal outboard engine pods and twin propellers, cream-gold pressurized fuel canisters mounted along the wings, thick riveted crimson armor plates, warm amber-gold armored cockpit visor glass, twin tail booms joined by heavy stabilizer bar. ' +
       'CRITICAL COLOR CONSTRAINT: Strictly crimson red, dark charcoal gunmetal steel, warm brass-gold, and cream-white ONLY — ABSOLUTELY ZERO blue, ZERO cobalt, ZERO cyan, ZERO teal anywhere on the plane! ' +
       'Lighting: warm crisp sunlight from top-left highlighting beveled crimson armor and brass fuel canisters, deep dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
+      'Composition: fills ~85% of the 4:3 frame cleanly with no cropped wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
+  },
+  {
+    weaponId: 'wpn_chakram',
+    callsign: 'KX-6 Cobalt Glaive',
+    fileBase: 'portrait_wpn_chakram',
+    p2Map: P2_HANGAR_MAP,
+    palette: [
+      '#0b0d1a',
+      ...UNITS.livery_red,
+      ...UNITS.blimp_oxide.slice(1, 4),
+      ...UNITS.steel,
+      ...UNITS.dark_metal.slice(0, 3),
+      ...UNITS.glass,
+      ...UNITS.ace_cobalt,
+      '#fafaf4', '#fff0a0',
+    ],
+    prompt:
+      'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the KX-6 Cobalt Glaive crescent flying-wing interceptor jet seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
+      'Design: razor-wide crimson crescent boomerang flying wing with forward-curving crescent blade prongs, glowing electric-cobalt leading wing edges, open circular electric-cobalt chakram launcher bay in the central hub, twin angled gunmetal rear nacelles with small canted tailfins, riveted crimson armor panels, and glossy cyan-blue glass bubble canopy. ' +
+      'Lighting: warm crisp sunlight from top-left highlighting beveled crimson wings and canopy glint, deep dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
       'Composition: fills ~85% of the 4:3 frame cleanly with no cropped wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
   },
 ];
@@ -556,9 +577,12 @@ async function generateRawPortraits(onlyWeapons) {
   );
 }
 
-function snapRawToSources() {
+function snapRawToSources(onlyWeapons = []) {
   mkdirSync(SOURCES_DIR, { recursive: true });
-  for (const spec of HANGAR_SPECS) {
+  const targets = onlyWeapons.length
+    ? HANGAR_SPECS.filter((s) => onlyWeapons.includes(s.weaponId))
+    : HANGAR_SPECS;
+  for (const spec of targets) {
     const rawPath = join(HANGAR_RAW_DIR, `${spec.fileBase}.png`);
     if (!existsSync(rawPath)) {
       throw new Error(`Missing raw hangar portrait ${rawPath}. Run with --generate first.`);
@@ -654,16 +678,31 @@ export function buildFromSources({ checkOnly = false } = {}) {
     const p1Path = join(PORTRAITS_DIR, `${spec.fileBase}.png`);
     const p2Path = join(PORTRAITS_DIR, `${spec.fileBase}_p2.png`);
 
+    let finalP1Buf = p1Buf;
+    let finalP2Buf = p2Buf;
     if (checkOnly) {
-      if (!existsSync(p1Path) || Buffer.compare(readFileSync(p1Path), p1Buf) !== 0) {
-        throw new Error(`Hangar portrait out of date: ${p1Path}`);
-      }
-      if (!existsSync(p2Path) || Buffer.compare(readFileSync(p2Path), p2Buf) !== 0) {
-        throw new Error(`Hangar P2 portrait out of date: ${p2Path}`);
-      }
+      if (!existsSync(p1Path)) throw new Error(`Hangar portrait missing: ${p1Path}`);
+      const diskP1 = readFileSync(p1Path);
+      const eq1 = pngPixelsEqual(diskP1, p1Buf);
+      if (!eq1.equal) throw new Error(`Hangar portrait out of date: ${p1Path} (${eq1.reason})`);
+      finalP1Buf = diskP1;
+
+      if (!existsSync(p2Path)) throw new Error(`Hangar P2 portrait missing: ${p2Path}`);
+      const diskP2 = readFileSync(p2Path);
+      const eq2 = pngPixelsEqual(diskP2, p2Buf);
+      if (!eq2.equal) throw new Error(`Hangar P2 portrait out of date: ${p2Path} (${eq2.reason})`);
+      finalP2Buf = diskP2;
     } else {
-      writeFileSync(p1Path, p1Buf);
-      writeFileSync(p2Path, p2Buf);
+      if (existsSync(p1Path) && pngPixelsEqual(readFileSync(p1Path), p1Buf).equal) {
+        finalP1Buf = readFileSync(p1Path);
+      } else {
+        writeFileSync(p1Path, p1Buf);
+      }
+      if (existsSync(p2Path) && pngPixelsEqual(readFileSync(p2Path), p2Buf).equal) {
+        finalP2Buf = readFileSync(p2Path);
+      } else {
+        writeFileSync(p2Path, p2Buf);
+      }
     }
 
     qaEntries.push({ spec, p1, p2 });
@@ -673,10 +712,10 @@ export function buildFromSources({ checkOnly = false } = {}) {
       source: `sources/${spec.fileBase}.png`,
       sourceSha256: sha256(srcBuf),
       p1: `${spec.fileBase}.png`,
-      p1Sha256: sha256(p1Buf),
+      p1Sha256: sha256(finalP1Buf),
       p1Colors: a1.uniqueColors,
       p2: `${spec.fileBase}_p2.png`,
-      p2Sha256: sha256(p2Buf),
+      p2Sha256: sha256(finalP2Buf),
       p2Colors: a2.uniqueColors,
       width: PORTRAIT_W,
       height: PORTRAIT_H,
@@ -727,7 +766,7 @@ async function main() {
     await generateRawPortraits(onlyWeapons);
   }
   if (doSnap) {
-    snapRawToSources();
+    snapRawToSources(onlyWeapons);
   }
   buildFromSources({ checkOnly: false });
 }

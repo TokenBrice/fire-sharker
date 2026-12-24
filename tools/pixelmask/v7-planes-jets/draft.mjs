@@ -305,7 +305,12 @@ function writePm(path, id, plane, bank, grid, anchor) {
   writeFileSync(path, text);
 }
 
-const TITLES = { wasp: 'VX-5 Volt Wasp (wpn_seeker)', lancer: 'PL-7 Prism Lancer (wpn_beam)', shrike: 'FS-2 Cyan Shrike (wpn_spread)' };
+const TITLES = {
+  wasp: 'VX-5 Volt Wasp (wpn_seeker)',
+  lancer: 'PL-7 Prism Lancer (wpn_beam)',
+  shrike: 'FS-2 Cyan Shrike (wpn_spread)',
+  chakram: 'KX-6 Cobalt Glaive (wpn_chakram)',
+};
 const only = new Set(process.argv.slice(2));
 const OUT = resolve(HERE, 'sprites');
 mkdirSync(OUT, { recursive: true });

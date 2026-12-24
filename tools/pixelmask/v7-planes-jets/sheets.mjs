@@ -129,7 +129,7 @@ function contactSheet(items, scale, cellW = 46, cellH = 46, shadow = true) {
 }
 const out = (name, c) => { writePng(resolve(args.out, `${args.prefix}${name}`), c); console.log(`wrote ${args.prefix}${name} ${c.width}x${c.height}`); };
 
-const KEYS = ['wasp', 'lancer', 'shrike'].filter((k) => byId.has(`v8s_jet_${k}_p1_b0`));
+const KEYS = ['wasp', 'lancer', 'shrike', 'chakram'].filter((k) => byId.has(`v8s_jet_${k}_p1_b0`));
 const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'];
 const jet = (k, p, b) => img(`v8s_jet_${k}_p${p}_${b}`);
 

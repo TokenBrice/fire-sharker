@@ -67,6 +67,18 @@
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
       "outputSha256": "ac5b13067f911e46723a47ea4c7eb227fa69ff95ec7b46109a0ca6e6b02f0dcc"
+    },
+    {
+      "weaponId": "wpn_chakram",
+      "callsign": "KX-6 Cobalt Glaive",
+      "output": "assets/ui/wing-plaque-wpn_chakram.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 28,
+      "orphans": 41,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "ad28342258216a41f5b45d43860c93a74c71d80245382ac630a537e87aa7e9da"
     }
   ]
 }

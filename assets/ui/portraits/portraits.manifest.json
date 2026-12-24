@@ -91,6 +91,23 @@
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
       "orphans": 0
+    },
+    {
+      "weaponId": "wpn_chakram",
+      "callsign": "KX-6 Cobalt Glaive",
+      "source": "sources/portrait_wpn_chakram.png",
+      "sourceSha256": "b0b36098fc4fded4f875e364f014df096f83aafe1d75e67ce6778e61c697f5c5",
+      "p1": "portrait_wpn_chakram.png",
+      "p1Sha256": "b0b36098fc4fded4f875e364f014df096f83aafe1d75e67ce6778e61c697f5c5",
+      "p1Colors": 22,
+      "p2": "portrait_wpn_chakram_p2.png",
+      "p2Sha256": "ea819a10e4180bc61310d8e5c9f8e1fc13e13a5c07cb7598ca4e35fbfb01cfe9",
+      "p2Colors": 21,
+      "width": 56,
+      "height": 38,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 0
     }
   ]
 }
