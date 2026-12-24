@@ -212,12 +212,11 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     });
 
     const coopRec = draw(world);
-    // 2 (partner tether + partner orbit ring) + 1 (local Draven catch-pocket diamond) + 1 (Blade Parry rim) + 2 (Wake outer + swirl)
-    expect(coopRec.strokes).toBe(6);
+    // 2 (partner tether + partner orbit ring) + 1 (Blade Parry rim) + 2 (Wake outer + swirl); ret is on-lane (|landX-sx|=0<=10) so no off-lane diamond.
+    expect(coopRec.strokes).toBe(5);
     expect(coopRec.colors).toContain(RUNTIME_COLORS.slowedBulletUnderlay.color);
     expect(coopRec.colors).toContain(RUNTIME_COLORS.sparkChakramHot.color);
     expectChakramStyle(coopRec);
-    // Remote pilot sees the 5 shared strokes without P1's local catch-pocket diamond.
     expect(draw(world, 0b10).strokes).toBe(5);
 
     const solo = makeWorld(A123, 'solo');
@@ -273,7 +272,7 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expect(circles).toEqual([[135, 40]]);
   });
 
-  it('draws 7 px cobalt-white Draven catch-pocket reticles for up to 2 nearest returning core blades (local only, pulsing when dy < 70 px)', () => {
+  it('draws 7 px cobalt-white return catch-pocket reticles for up to 2 nearest off-lane core blades (local only, hidden on-lane <= 10 px, pulsing when dy < 70 px)', () => {
     const world = makeWorld(0);
     const addDisc = (yPx: number, shotClass: number, vx = 256): void => {
       const s = world.pools.playerShots[allocPlayerShot(world)]!;
@@ -293,8 +292,12 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
       });
     };
 
-    // Single far returning core blade (dy = 100 >= 70 px): 1 cobalt-white stroke at calm alpha 0.65.
-    addDisc(200, 1);
+    // On-lane returning core blade (|landX - sx| <= 10 px) stays quietly hidden so it never clutters the hitbox.
+    addDisc(200, 1, 0);
+    expect(draw(world, 0b01).strokes).toBe(0);
+
+    // Single far off-lane returning core blade (dy = 100 >= 70 px, landX = 135 + 11.8 px): 1 cobalt-white stroke at calm alpha 0.65.
+    addDisc(200, 1, 256);
     const single = draw(world, 0b01);
     expect(single.strokes).toBe(1);
     expect(single.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color]);
@@ -302,11 +305,11 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expectChakramStyle(single);
     expect(draw(world, 0b10).strokes).toBe(0);
 
-    // Add a close core blade (dy = 40 < 70 px), a 3rd distant core blade (dy = 150), and a close flank (shotClass = 2):
-    // capped at 2 nearest incoming core blades; flank is ignored; close blade pulses in (0.65, 0.78].
-    addDisc(260, 4, -256);
-    addDisc(150, 1, 0);
-    addDisc(270, 2, 0);
+    // Add a close off-lane core blade (dy = 40 < 70 px, vx = -768 -> landX = 135 - 14.1 px), a 3rd distant off-lane core blade,
+    // and a close off-lane flank (shotClass = 2): capped at 2 nearest incoming core blades; flank ignored; close pulses in (0.65, 0.78].
+    addDisc(260, 4, -768);
+    addDisc(150, 1, 256);
+    addDisc(270, 2, -768);
     const multi = draw(world, 0b01);
     expect(multi.strokes).toBe(2);
     expect(multi.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color, RUNTIME_COLORS.sparkChakramHot.color]);

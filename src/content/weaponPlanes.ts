@@ -304,7 +304,7 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     lives: 3,
     chassisRule: 'kinetic_catch',
     ruleTitle: 'Kinetic Catch',
-    ruleSummary: 'Blades rebound ±24 px off-axis (leading your strafe); catching core blades stacks Tempo (up to 5×: +25% dmg, +10% rate, +20% speed) + Cap/Score; dropped cores lose Tempo.',
+    ruleSummary: 'Blades return straight to your apex spot; catching core blades within 18 px stacks Tempo (up to 5×: +25% dmg, +10% rate, +20% speed) + Cap/Score; dropped cores lose Tempo.',
   },
 };
 

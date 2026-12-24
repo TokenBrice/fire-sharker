@@ -288,12 +288,18 @@ describe('v0.7 W1 Exit Gate — 6 Weapons Lv 1->6, Tier Jumps & Emitted DPS', ()
         // Analytic emitted DPS from content equals the frozen table exactly.
         expect(dps(analyticDirectSub(weaponId, level, BPS_ONE)), `${weaponId} Lv${level} analytic emitted`).toBe(EXPECTED_V06_DPS[weaponId][level - 1]);
         // Sim-delivered: every lane lands on the convergence target (Wing-Pods fly ~110 px before contact).
-        // Stationary Cobalt Glaive (`wpn_chakram`) rebounds ±28 px off-axis and drops cores (0/5 Tempo), so
-        // stationary fire delivers exact cold EXPECTED_V06_DPS.wpn_chakram (active Draven weaving is tested in chakram.test.ts).
+        // Stationary Cobalt Glaive (`wpn_chakram`) catches straight returning core blades on-lane and climbs from
+        // cold `EXPECTED_V06_DPS` (0/5 Tempo) up to 1.375× (5/5 Tempo) over the 600t window; cold 0/5 exact DPS
+        // and active-catch Tempo curves are pinned in `tests/sim/overhauls/chakram.test.ts`.
         const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
         const removedSub = baseSample(weaponId, level, distPx, CONVERGENCE_RADIUS_PX[weaponId]);
         const expectedSub = EXPECTED_V06_DPS[weaponId][level - 1]! * 1_000;
-        expect(removedSub, `${weaponId} Lv${level} emitted`).toBe(expectedSub);
+        if (weaponId === 'wpn_chakram') {
+          expect(removedSub, `${weaponId} Lv${level} stationary catch ramps above cold`).toBeGreaterThanOrEqual(Math.round(expectedSub * 1.25));
+          expect(removedSub, `${weaponId} Lv${level} stationary catch <= 1.375× Tempo cap`).toBeLessThanOrEqual(Math.round(expectedSub * 1.375));
+        } else {
+          expect(removedSub, `${weaponId} Lv${level} emitted`).toBe(expectedSub);
+        }
       }
     }
   });

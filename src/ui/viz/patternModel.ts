@@ -577,12 +577,11 @@ export const WASP_HULL_TWIN_OFFSET_PX = 6;
 /** Base Volt Wing-Pods unfocused counter-swivel ceiling (±25° = ±72 Angle1024; ±36° = ±102 with Pendulum Whip). */
 export const WASP_BASE_SWIVEL_ANG = 72;
 export const WASP_WHIP_SWIVEL_ANG = 102;
-/** Base return steering in rad/tick (matches sim `CHAKRAM_BASE_RETURN_TURN_ANG = 0` pure ballistic Draven rebound; Curve Pull adds 4 Ang/t above `plane.y - 52 px`). */
+/** Base return steering in rad/tick (matches sim `CHAKRAM_BASE_RETURN_TURN_ANG = 0` pure ballistic return to apex spot; Curve Pull adds 4 Ang/t above `plane.y - 52 px`). */
 export const CHAKRAM_RETURN_TURN_RAD = 0;
 const CHAKRAM_CURVE_TURN_BONUS_RAD = (4 / 1024) * Math.PI * 2;
 const CHAKRAM_RETURN_COMMIT_DY_PX = 52;
 const CHAKRAM_BASE_RETURN_SPEED_PX = 8.5;
-const CHAKRAM_DRAVEN_OFFSET_PX = 24;
 const CHAKRAM_CATCH_RADIUS_PX = 18;
 const CHAKRAM_TRAIL_MAX = 7;
 const ANGLE_MASK = 1023;
@@ -1286,7 +1285,7 @@ export class PatternSim {
       const weaveAng = (t * CHAKRAM_WEAVE_ANG_STEP) & ANGLE_MASK;
       let wantX = PREVIEW_PLAYER_X + (fxSin(weaveAng) * amp) / FX_SCALE;
       // Smoothly glide at capped ship speed toward the nearest descending returning core disc's projected catch X
-      // so the preview demonstrates catching Draven rebound pockets without altering disc ballistics.
+      // so the preview demonstrates catching returning discs cleanly without altering disc ballistics.
       let bestDistY = Infinity;
       for (const s of this.shots) {
         if (s.kind !== 'chakram_disc' && s.kind !== 'chakram_glaive') continue;
@@ -1549,34 +1548,23 @@ export class PatternSim {
         s.hit.clear();
         const bankBonus = this.chakramRanks[1] >= 3 && s.bounces < (this.spec.wallBounces?.count ?? 0) ? 1.2 : 1;
         const lanceBonus = s.firedFocused && this.chakramRanks[0] >= 1 ? 1.15 : 1;
-        // Return speed scales from the base 8.5 px/t return speed (matching sim `computeReturnSpeedFx`), aiming at the Draven rebound offset.
+        // Return speed scales from the base 8.5 px/t return speed (matching sim `computeReturnSpeedFx`), aimed straight at the pilot's apex spot.
         const retSpeed = CHAKRAM_BASE_RETURN_SPEED_PX * lanceBonus * bankBonus;
-        let dir = this.weaveSteer > 0.05 ? 1 : this.weaveSteer < -0.05 ? -1 : (Math.trunc(this.tick / 60) & 1) === 0 ? 1 : -1;
-        let reboundX = this.playerX + dir * CHAKRAM_DRAVEN_OFFSET_PX;
-        if (reboundX < 20 || reboundX > PLAYFIELD_W_PX - 20) {
-          dir = -dir;
-          reboundX = Math.max(20, Math.min(PLAYFIELD_W_PX - 20, this.playerX + dir * CHAKRAM_DRAVEN_OFFSET_PX));
-        }
-        const wantAng = Math.atan2(this.playerY - s.y, reboundX - s.x);
+        const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
         s.vx = Math.cos(wantAng) * retSpeed;
         s.vy = Math.sin(wantAng) * retSpeed;
       }
       return false;
     }
 
-    // Phase 2: pure ballistic Draven rebound (Curve Pull adds gentle 4 Ang/t upper-half arc above `playerY - 52 px`, zero U-turns).
+    // Phase 2: pure ballistic return to apex spot (Curve Pull adds gentle 4 Ang/t upper-half arc above `playerY - 52 px`, zero U-turns).
     s.age++;
     s.apexTicks++;
     const turnLimit = CHAKRAM_RETURN_TURN_RAD + (this.chakramRanks[1] >= 1 ? CHAKRAM_CURVE_TURN_BONUS_RAD : 0);
     if (turnLimit > 0 && s.vy > 0 && s.y < this.playerY - CHAKRAM_RETURN_COMMIT_DY_PX) {
       const curSpeed = Math.hypot(s.vx, s.vy) || CHAKRAM_BASE_RETURN_SPEED_PX;
       const curAng = Math.atan2(s.vy, s.vx);
-      const cDir = this.weaveSteer > 0.05 ? 1 : this.weaveSteer < -0.05 ? -1 : 0;
-      let targetX = this.playerX + cDir * CHAKRAM_DRAVEN_OFFSET_PX;
-      if (targetX < 20 || targetX > PLAYFIELD_W_PX - 20) {
-        targetX = Math.max(20, Math.min(PLAYFIELD_W_PX - 20, this.playerX - cDir * CHAKRAM_DRAVEN_OFFSET_PX));
-      }
-      const wantAng = Math.atan2(this.playerY - s.y, targetX - s.x);
+      const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
       const delta = normalizeAngleDiff(wantAng - curAng);
       const nextAng = curAng + Math.max(-turnLimit, Math.min(turnLimit, delta));
       if (Math.sin(nextAng) > 0) {

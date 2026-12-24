@@ -148,8 +148,8 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
     g.stroke(TEMPO_ARC_STROKE);
   }
 
-  // Base Draven Catch-Pocket reticle: crisp cobalt-white 7 px landing diamond + inner horizontal tick at pilot
-  // altitude for up to 2 nearest incoming core blades (local only, allocation-free).
+  // Base Return Catch-Pocket reticle: crisp cobalt-white 7 px landing diamond + inner horizontal tick at pilot
+  // altitude for up to 2 nearest off-lane incoming core blades (|landX - sx| > 10 px, local only, allocation-free).
   if (local) {
     let pocketCount = 0;
     CATCH_POCKET_DY[0] = 1e9;
@@ -163,7 +163,7 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
       if (dy <= 6) continue;
       const sPx = px(s.prevX + (s.x - s.prevX) * frame.alpha);
       const landX = sPx + (s.vx / s.vy) * dy;
-      if (landX < 8 || landX > 262) continue;
+      if (landX < 8 || landX > 262 || Math.abs(landX - sx) <= 10) continue;
       if (dy < CATCH_POCKET_DY[0]!) {
         if (pocketCount > 0) {
           CATCH_POCKET_DY[1] = CATCH_POCKET_DY[0]!;

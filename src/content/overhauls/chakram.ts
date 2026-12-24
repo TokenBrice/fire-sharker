@@ -52,7 +52,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Curve Pull',
         subtitle: 'Wide curve',
-        summary: 'Strafing bends throws and arcs high returns toward your catch pocket. Low returns fly straight.',
+        summary: 'Strafing bends throws and curves high returns toward you. Low returns fly straight.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',

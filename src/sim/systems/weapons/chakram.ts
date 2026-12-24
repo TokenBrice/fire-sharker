@@ -4,11 +4,11 @@
  *
  * Base weapon: piercing one-pass boomerang discs (`returnPhase: 0 outbound → 1 apex hover → 2 committed return`)
  * with `45%` outbound + `55%` return damage split (`100%` of `emitter.damageSub` on an out-and-back slice) and
- * ZERO enemy-homing. At apex end the disc locks onto a wall-safe Draven rebound point `(reboundX, plane.y)`
- * offset `±24 px` (`CHAKRAM_DRAVEN_OFFSET_FX`) leading the pilot's strafe direction (holding the remembered
- * strafe direction in `plane.podAimAng[0]` through brief `<= 18t` pauses / vertical dodges, or alternating
- * sides every `60t` when parked stationary) and flies back at `8.5 px/t` along a 100% ballistic line (`0 Ang/t`
- * base homing, zero U-turns — standing still drops every core blade).
+ * ZERO enemy-homing. At apex end (and on solid-cover deflections) the disc locks onto the pilot's current
+ * position `(plane.x, plane.y)` and flies straight back at `8.5 px/t` along a 100% pure ballistic line
+ * (`0 Ang/t` base homing, zero U-turns). Holding a tight lane catches cleanly; big lateral dodges or dashes
+ * let returning blades sail past the old spot (enabling backward slicing and requiring lane recovery to keep
+ * full Tempo).
  *
  * `kinetic_catch` (Kinetic Tempo): catching a returning core blade (`shotClass <= 1` or Grand Glaive) within
  * `18 px` stacks Kinetic Tempo (`0..5`, max +1 stack per `10t`, held `120t` / `2.0 s` before decaying `-1` every
@@ -152,22 +152,7 @@ export const CHAKRAM_RETURN_DMG_BPS = 5_500;
 const CHAKRAM_GUILLOTINE_RETURN_DMG_BPS = 8_500;
 const CHAKRAM_GUILLOTINE_RADIUS_FX = 3_072;
 
-/** Draven off-axis rebound tuning: `24 px` offset, clamped safely inside `[20 px, 250 px]`. */
-export const CHAKRAM_DRAVEN_OFFSET_FX = 6_144;
-const CHAKRAM_DRAVEN_MARGIN_FX = 5_120;
-/** Close-range turnaround (`< 60 px` ahead): uses `32 px` clearance and at least `32 px` vertical drop. */
-const CHAKRAM_CLOSE_REBOUND_DY_FX = 15_360;
-const CHAKRAM_CLOSE_REBOUND_OFFSET_FX = 8_192;
-const CHAKRAM_MIN_REBOUND_DROP_FX = 8_192;
-/** Maximum return-angle deviation (`±45°` = `±128 Ang`) from `ANGLE_DOWN` (`256`), blocking horizontal wall-bounces. */
-const CHAKRAM_MAX_RETURN_DEV_ANG = 128;
-/** Ray probe length (`256 px`) used to verify the straight return ray misses a parked pilot's catch ring. */
-const CHAKRAM_CLEAR_RAY_FX = 65_536;
-/** Coherent strafe-memory hold window (`0.3 s` pauses / vertical dodges) and parked alternation period (`1.0 s`). */
-const CHAKRAM_STRAFE_MEMORY_MAX_STILL_TICKS = 18;
-const CHAKRAM_PARKED_ALT_PERIOD_TICKS = 60;
-
-/** Base one-pass boomerang flight tuning (pure ballistic committed rebound, zero base homing, zero U-turns). */
+/** Base one-pass boomerang flight tuning (pure ballistic committed return to apex spot, zero base homing, zero U-turns). */
 export const CHAKRAM_BASE_RETURN_SPEED_FX = 2_176;
 export const CHAKRAM_BASE_RETURN_TURN_ANG = 0;
 /** Vertical commit line above pilot (52 px): below this altitude returning discs fly straight (zero U-turns). */
@@ -233,125 +218,21 @@ export function isCoreDisc(shot: V07ShotSlotView): boolean {
   return shot.shotClass <= 1 || shot.shotClass === CHAKRAM_GUILLOTINE_CLASS;
 }
 
-/** Wall-safe Draven rebound X coordinate: offsets `±24 px`, flipping inward if outside `[20 px, 250 px]`. */
-export function dravenReboundX(planeX: number, dir: -1 | 1): number {
-  const minX = CHAKRAM_DRAVEN_MARGIN_FX;
-  const maxX = PLAYFIELD_W_FX - CHAKRAM_DRAVEN_MARGIN_FX;
-  let actualDir = dir;
-  const candidate = planeX + actualDir * CHAKRAM_DRAVEN_OFFSET_FX;
-  if (candidate < minX || candidate > maxX) {
-    actualDir = actualDir === 1 ? -1 : 1;
-  }
-  return clampInt(planeX + actualDir * CHAKRAM_DRAVEN_OFFSET_FX, minX, maxX);
-}
-
-/** Clamps a returning disc's angle strictly within `±45°` of `ANGLE_DOWN` so it never flies horizontally. */
-function clampReturnAngleDown(ang: number): number {
-  let diff = (ang - ANGLE_DOWN) & ANGLE_MASK;
-  if (diff >= 512) diff -= 1024;
-  return (ANGLE_DOWN + clampInt(diff, -CHAKRAM_MAX_RETURN_DEV_ANG, CHAKRAM_MAX_RETURN_DEV_ANG)) & ANGLE_MASK;
-}
-
-/** True when the straight return ray leaving (`sx`, `sy`) along `ang` passes within `clearR` of (`px`, `py`). */
-function returnRayHitsPilot(sx: number, sy: number, ang: number, px: number, py: number, clearR: number): boolean {
-  const ex = sx + fxMul(fxCos(ang), CHAKRAM_CLEAR_RAY_FX);
-  const ey = sy + fxMul(fxSin(ang), CHAKRAM_CLEAR_RAY_FX);
-  return fxSegmentHitsCircle(sx, sy, ex, ey, px, py, clearR);
-}
-
 /**
- * Aims a returning Kinetic Chakram disc at `plane`'s wall-safe Draven rebound pocket (`ANGLE_DOWN` when `plane`
- * is not Alive). Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
- *
- * Coherent lead order: active horizontal motion (`dx = plane.x - plane.prevX`, works Focused & Unfocused and
- * ignores blocked wall pushes) → remembered horizontal strafe in `plane.podAimAng[0]` (`1 | -1`) while its
- * horizontal-only stamp `plane.podAimAng[1] - 1` is `<= 18t` old → alternating every `60t` when parked.
- * Return angles stay strictly within `±45°` of `ANGLE_DOWN` and clear a parked pilot's catch ring; discs that
- * turn around already inside `CHAKRAM_CATCH_RADIUS_FX` set `fuseTriggerRadiusFx = 1` until they exit the ring.
+ * Aims a returning Kinetic Chakram disc straight at `plane`'s current position at turnaround (`ANGLE_DOWN` when
+ * `plane` is not Alive). Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
  */
-export function aimDravenRebound(
+export function aimCommittedReturn(
   shot: V07ShotSlotView,
   plane: Readonly<PlayerState>,
-  tick: number,
   returnSpeedFx: number,
 ): void {
   let initAng = ANGLE_DOWN;
-  let reboundDir = 0;
-  let startedInsideRing = false;
-  if (plane.active && plane.status === 'Alive') {
-    const dx = plane.x - plane.prevX;
-    const savedDir = plane.podAimAng[0];
-    const savedTickPlusOne = plane.podAimAng[1] ?? 0;
-    const hasFreshSavedDir =
-      (savedDir === 1 || savedDir === -1) &&
-      savedTickPlusOne > 0 &&
-      tick >= savedTickPlusOne - 1 &&
-      tick - (savedTickPlusOne - 1) <= CHAKRAM_STRAFE_MEMORY_MAX_STILL_TICKS;
-    const dir: -1 | 1 =
-      dx > 0
-        ? 1
-        : dx < 0
-          ? -1
-          : hasFreshSavedDir
-            ? savedDir
-            : (divTrunc(tick, CHAKRAM_PARKED_ALT_PERIOD_TICKS) & 1) === 0
-              ? 1
-              : -1;
-    let actualDir: -1 | 1 = dir;
-    const minX = CHAKRAM_DRAVEN_MARGIN_FX;
-    const maxX = PLAYFIELD_W_FX - CHAKRAM_DRAVEN_MARGIN_FX;
-    const dy = plane.y - shot.y;
-    const baseOffset = dy < CHAKRAM_CLOSE_REBOUND_DY_FX ? CHAKRAM_CLOSE_REBOUND_OFFSET_FX : CHAKRAM_DRAVEN_OFFSET_FX;
-    const candidate = plane.x + actualDir * baseOffset;
-    if (candidate < minX || candidate > maxX) {
-      actualDir = actualDir === 1 ? -1 : 1;
-    }
-    const clearR = CHAKRAM_CATCH_RADIUS_FX + 768;
-    startedInsideRing = fxWithinRadius(shot.x, shot.y, plane.x, plane.y, CHAKRAM_CATCH_RADIUS_FX);
-    const targetY = maxInt(plane.y, shot.y + CHAKRAM_MIN_REBOUND_DROP_FX);
-
-    if (fxWithinRadius(shot.x, shot.y, plane.x, plane.y, clearR)) {
-      // Point-blank turnaround / shutter rewind already inside or grazing the wingspan ring:
-      // send the disc steeply downward and outward away from the pilot so a parked pilot never catches it.
-      let awayDir: -1 | 1 = shot.x < plane.x ? -1 : shot.x > plane.x ? 1 : actualDir;
-      const awayCandidate = plane.x + awayDir * CHAKRAM_CLOSE_REBOUND_OFFSET_FX;
-      if (awayCandidate < minX || awayCandidate > maxX) {
-        awayDir = awayDir === 1 ? -1 : 1;
-      }
-      actualDir = awayDir;
-      initAng = (ANGLE_DOWN - actualDir * CHAKRAM_MAX_RETURN_DEV_ANG) & ANGLE_MASK;
-    } else {
-      let reboundX = clampInt(plane.x + actualDir * baseOffset, minX, maxX);
-      initAng = clampReturnAngleDown(fxAtan2(targetY - shot.y, reboundX - shot.x) & ANGLE_MASK);
-      // Point-blank cross-side turnarounds can slice across the stationary pilot's 18 px wingspan ring:
-      // nudge outward or flip side so the straight clamped return ray strictly misses the ring.
-      if (returnRayHitsPilot(shot.x, shot.y, initAng, plane.x, plane.y, clearR)) {
-        for (let step = 1; step <= 4; step++) {
-          const nudged = clampInt(plane.x + actualDir * (baseOffset + step * 2_048), minX, maxX);
-          const testAng = clampReturnAngleDown(fxAtan2(targetY - shot.y, nudged - shot.x) & ANGLE_MASK);
-          reboundX = nudged;
-          initAng = testAng;
-          if (!returnRayHitsPilot(shot.x, shot.y, testAng, plane.x, plane.y, clearR)) break;
-        }
-        if (returnRayHitsPilot(shot.x, shot.y, initAng, plane.x, plane.y, clearR)) {
-          const oppDir: -1 | 1 = actualDir === 1 ? -1 : 1;
-          const oppX = clampInt(plane.x + oppDir * baseOffset, minX, maxX);
-          const oppAng = clampReturnAngleDown(fxAtan2(targetY - shot.y, oppX - shot.x) & ANGLE_MASK);
-          if (!returnRayHitsPilot(shot.x, shot.y, oppAng, plane.x, plane.y, clearR)) {
-            actualDir = oppDir;
-            initAng = oppAng;
-          } else {
-            const awayDir: -1 | 1 = shot.x < plane.x ? -1 : shot.x > plane.x ? 1 : oppDir;
-            actualDir = awayDir;
-            initAng = (ANGLE_DOWN - awayDir * CHAKRAM_MAX_RETURN_DEV_ANG) & ANGLE_MASK;
-          }
-        }
-      }
-    }
-    reboundDir = actualDir;
+  if (plane.active && plane.status === 'Alive' && (plane.x !== shot.x || plane.y !== shot.y)) {
+    initAng = fxAtan2(plane.y - shot.y, plane.x - shot.x) & ANGLE_MASK;
   }
-  shot.fuseTriggerRadiusFx = startedInsideRing ? 1 : 0;
-  shot.orbitAngVelAng = reboundDir;
+  shot.fuseTriggerRadiusFx = 0;
+  shot.orbitAngVelAng = 0;
   shot.angleAng = initAng;
   shot.vx = fxMul(fxCos(initAng), returnSpeedFx);
   shot.vy = fxMul(fxSin(initAng), returnSpeedFx);
@@ -870,7 +751,6 @@ function laneExpectationBps(
   rangeFx: number,
   bounces: number,
   geo: BossHitGeometry,
-  reboundDir: -1 | 0 | 1 = 0,
 ): number {
   const actualSpeed = maxInt(1, speedFx);
   const fullTicks = divTrunc(rangeFx, actualSpeed);
@@ -918,16 +798,7 @@ function laneExpectationBps(
     }
   }
 
-  if (reboundDir !== 0) {
-    const rx = dravenReboundX(geo.cx, reboundDir);
-    return fxSegmentHitsCircle(x, y, rx, geo.cy, geo.tx, geo.ty, hitR) ? CHAKRAM_RETURN_DMG_BPS : 0;
-  }
-  const rxPlus = dravenReboundX(geo.cx, 1);
-  const rxMinus = dravenReboundX(geo.cx, -1);
-  let hits = 0;
-  if (fxSegmentHitsCircle(x, y, rxPlus, geo.cy, geo.tx, geo.ty, hitR)) hits += 1;
-  if (fxSegmentHitsCircle(x, y, rxMinus, geo.cy, geo.tx, geo.ty, hitR)) hits += 1;
-  return hits === 0 ? 0 : divTrunc(CHAKRAM_RETURN_DMG_BPS * hits, 2);
+  return fxSegmentHitsCircle(x, y, geo.cx, geo.cy, geo.tx, geo.ty, hitR) ? CHAKRAM_RETURN_DMG_BPS : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1060,16 +931,6 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
     const plane = ctx.world.players[p.pilot];
     const alive = plane.active && plane.status === 'Alive';
-    if (alive) {
-      const dx = plane.x - plane.prevX;
-      if (dx > 0) {
-        plane.podAimAng[0] = 1;
-        plane.podAimAng[1] = ctx.world.tick + 1;
-      } else if (dx < 0) {
-        plane.podAimAng[0] = -1;
-        plane.podAimAng[1] = ctx.world.tick + 1;
-      }
-    }
     const partner = ctx.world.players[p.pilot === 0 ? 1 : 0];
     const partnerAlive = partner.active && partner.status === 'Alive';
     const tables = ctx.tables;
@@ -1135,7 +996,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           shot.returnPhase = 2;
           shot.apexTicks = 0;
           shot.hitUids.length = 0;
-          aimDravenRebound(shot, plane, ctx.world.tick, computeReturnSpeedFx(tables, shot));
+          aimCommittedReturn(shot, plane, computeReturnSpeedFx(tables, shot));
         }
       } else {
         // Phase 2: Return sweep (NEVER steers toward enemies). `apexTicks` counts return ticks elapsed.
@@ -1194,25 +1055,14 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
         // One-pass return steering: base weapon is 100% pure ballistic (0 Ang/t); Curve Pull (SLINGSHOT I) adds
         // gentle upper-half arc ONLY while strictly above the commit line (`plane.y - 52 px`) and flying downward,
-        // curving toward the pilot's wall-safe Draven rebound pocket (preserving zero-turret discipline).
+        // curving smoothly toward the pilot without U-turns.
         if (alive && shot.vy > 0 && shot.y < plane.y - CHAKRAM_RETURN_COMMIT_DY_FX) {
           const turnBonus = shotRank1 >= 1 ? (chakramParams(tables, FAMILY_FLIGHT, 1).turnRateBonusAng ?? 4) : 0;
           const turnRate = CHAKRAM_BASE_RETURN_TURN_ANG + turnBonus;
           if (turnRate > 0) {
-            const curveDir: -1 | 0 | 1 =
-              p.steerBps > 0
-                ? 1
-                : p.steerBps < 0
-                  ? -1
-                  : shot.orbitAngVelAng > 0
-                    ? 1
-                    : shot.orbitAngVelAng < 0
-                      ? -1
-                      : 0;
-            const targetX = curveDir !== 0 ? dravenReboundX(plane.x, curveDir) : plane.x;
             const desiredAng =
-              targetX !== shot.x || plane.y !== shot.y
-                ? fxAtan2(plane.y - shot.y, targetX - shot.x) & ANGLE_MASK
+              plane.x !== shot.x || plane.y !== shot.y
+                ? fxAtan2(plane.y - shot.y, plane.x - shot.x) & ANGLE_MASK
                 : shot.angleAng;
             const steppedAng = stepAngleToward(shot.angleAng, desiredAng, turnRate);
             if (fxSin(steppedAng) > 0) {
@@ -1328,8 +1178,6 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
     const coneBps = focused && rank0 >= 1 ? (chakramParams(tables, FAMILY_FOCUS, 1).coneBps ?? 5_000) : BPS_ONE;
     const bounces = rank1 >= 3 ? (chakramParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 2) : 0;
 
-    const reboundDir: -1 | 0 | 1 = skewAng > 0 ? 1 : skewAng < 0 ? -1 : 0;
-
     let e = 0;
     if (isGuillotine) {
       const prm3 = chakramParams(tables, FAMILY_FOCUS, 3);
@@ -1342,7 +1190,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
       const glaiveSpeed = maxInt(1, scaleBps(centre.speedFx, speedBps));
       const gx0 = geo.cx;
       const gy0 = geo.cy - centre.muzzleOffsetFx;
-      const gHitBps = laneExpectationBps(gx0, gy0, ANGLE_UP, glaiveSpeed, CHAKRAM_GUILLOTINE_RADIUS_FX, glaiveRange, bounces, geo, reboundDir);
+      const gHitBps = laneExpectationBps(gx0, gy0, ANGLE_UP, glaiveSpeed, CHAKRAM_GUILLOTINE_RADIUS_FX, glaiveRange, bounces, geo);
       if (gHitBps === BPS_ONE) {
         e += scaleBps(coreDmgSub, CHAKRAM_OUTBOUND_DMG_BPS + CHAKRAM_GUILLOTINE_RETURN_DMG_BPS) * BPS_ONE;
       } else if (gHitBps > 0) {
@@ -1357,7 +1205,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
         const y0 = geo.cy - em.muzzleOffsetFx;
         for (let i = 0; i < em.count; i++) {
           const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
-          const hitBps = laneExpectationBps(x0, y0, ang, speedFx, em.hitboxRadiusFx, em.rangeFx, bounces, geo, reboundDir);
+          const hitBps = laneExpectationBps(x0, y0, ang, speedFx, em.hitboxRadiusFx, em.rangeFx, bounces, geo);
           if (hitBps > 0) e += em.damageSub * hitBps;
         }
       }
@@ -1371,7 +1219,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           const offset = fanOffset(spreadAng, em.count, i);
           const lean = skewAng !== 0 ? curvePullLeanAng(tierDef, em, offset, skewAng) : 0;
           const ang = (ANGLE_UP + offset + lean) & ANGLE_MASK;
-          const hitBps = laneExpectationBps(x0, y0, ang, speedFx, em.hitboxRadiusFx, em.rangeFx, bounces, geo, reboundDir);
+          const hitBps = laneExpectationBps(x0, y0, ang, speedFx, em.hitboxRadiusFx, em.rangeFx, bounces, geo);
           if (hitBps > 0) e += em.damageSub * hitBps;
         }
       }

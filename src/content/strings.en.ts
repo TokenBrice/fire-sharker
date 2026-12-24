@@ -46,7 +46,7 @@ export const STRINGS_EN = {
     },
     wpn_chakram: {
       name: 'Kinetic Chakram',
-      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Returning blades rebound ±24 px off-axis leading your strafe; catch core blades within 18 px to stack Kinetic Tempo (up to +25% dmg, +10% rate, +20% speed for 2 s) + Capacitor & Score; dropped cores lose Tempo.',
+      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Blades return straight to your apex position; catch core blades within 18 px to stack Kinetic Tempo (up to +25% dmg, +10% rate, +20% speed for 2 s) + Capacitor & Score; dropped cores lose Tempo.',
     },
   } satisfies Record<WeaponId, Entry>,
 

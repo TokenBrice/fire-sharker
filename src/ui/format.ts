@@ -378,7 +378,7 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_flamer:
     'Authentic 1989 sweeping flame tendrils with twin static cores (1–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
   wpn_chakram:
-    'One-pass piercing boomerang discs (1–6 blades, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Returning blades rebound ±24 px leading your strafe; catch core blades within 18 px to stack Kinetic Tempo (2 s hold) + Capacitor & Score.',
+    'One-pass piercing boomerang discs (1–6 blades, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Blades return straight to your apex spot; catch core blades within 18 px to stack Kinetic Tempo (2 s hold) + Capacitor & Score.',
 };
 
 /** Hard-tradeoff weapon badge surfaced on Flight Deck plane cards. */
