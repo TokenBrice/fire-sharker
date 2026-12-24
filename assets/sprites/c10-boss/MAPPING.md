@@ -24,7 +24,7 @@ Pack-wide properties:
 
 Sim sockets (read-only, `src/content/classic/bosses/c10MegaFortress.ts`):
 - core: (0,36)
-- quad (the main gun): (0,-36)
+- quad (the main gun): (30,-36)
 - bastions: (±58,62) and (±58,-54)
 
 Core attacks leave the origin, which is where the furnace grate sits, at the foot of the keep's front wall. The test checks these sockets against both the sim definition and the generator's `SOCKETS`.

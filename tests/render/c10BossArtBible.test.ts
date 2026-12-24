@@ -41,8 +41,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'c701a68b8a1b5c1cd8451cbf2154a0ffab95d86ca02c9f92a5b34619c8aa9b51',
-  image: 'ef869623117c9f2066a61a2696518ffc74cb1b6ef4a20a50517e61aa3e472047',
+  manifest: 'c986b60e4263394fb7cbfa8677e0bf0422f5f99486f090693cc99b65f98dee8d',
+  image: '057e0314a17ac5467d201465d22af74b11e1a425304fac7274c83dd0ee0aa2f8',
 } as const;
 
 interface Entry {
@@ -182,6 +182,30 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
     }
     for (let k = 0; k < V8_C10_BEAM.frames; k++) expect(byId.has(`v8b_c10_beam_${String(k).padStart(2, '0')}`), `beam ${k}`).toBe(true);
     expect(byId.has(`v8b_c10_beam_${V8_C10_BEAM.frames}`)).toBe(false);
+  });
+
+  it('compacted QUAD turret at (30, -36) clears the RR bastion well & south-aimed turret at (58, -54) across all 16 directions and wreck', () => {
+    const rrGun = byId.get('v8b_c10_gun_d08')!;
+    const checkIds = [
+      ...Array.from({ length: 16 }, (_, d) => `v8b_c10_main_d${String(d).padStart(2, '0')}`),
+      'v8b_c10_main_wreck',
+    ];
+    for (const id of checkIds) {
+      const e = byId.get(id)!;
+      let wellOverlap = 0;
+      let gunOverlap = 0;
+      for (let y = 0; y < e.h; y++) {
+        for (let x = 0; x < e.w; x++) {
+          if (!px(e, x, y)[3]) continue;
+          const sx = 30 + x - e.anchorX;
+          const sy = -36 + y - e.anchorY;
+          if (Math.hypot(sx - 58, sy - (-54)) <= 14) wellOverlap++;
+          if (px(rrGun, sx - 58 + rrGun.anchorX, sy - (-54) + rrGun.anchorY)[3]) gunOverlap++;
+        }
+      }
+      expect(wellOverlap, `${id} overlaps RR gun-well`).toBe(0);
+      expect(gunOverlap, `${id} overlaps RR south turret`).toBe(0);
+    }
   });
 
   it('fills the upper screen without Phase 1 sway clipping: hull 196..210 px wide and >= 200 px tall, damage overlays share its frame', () => {

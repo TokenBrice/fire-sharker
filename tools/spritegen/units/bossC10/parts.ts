@@ -46,32 +46,44 @@ export function turretDecals(rot: number): Decal[] {
   return out;
 }
 
-// ── Main gun on the keep crown (sim quad): one colossal siege cannon in a round armoured gunhouse ─────────────────
+// ── Main gun on the starboard keep barbette (sim quad at (30, -36)): compact heavy siege cannon in an armoured drum ─
 
-export const QUAD_SPEC: RenderSpec = { ...PART_SPEC, w: 96, h: 96, ax: 48, ay: 48, shadowReach: 90, maxColours: 16 };
+export const QUAD_SPEC: RenderSpec = { ...PART_SPEC, w: 60, h: 60, ax: 30, ay: 30, shadowReach: 60, maxColours: 16 };
+
+/** Rotate a 2D screen point around the origin before oblique lift so the turret stays centred on its barbette in all 16 dirs. */
+function rot2(p: P2, rot: number): P2 {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+}
+const rotPoly = (poly: readonly P2[], rot: number): P2[] => poly.map((p) => rot2(p, rot));
 
 export function quadMesh(rot: number): Mesh {
   const m: Mesh = [];
-  m.push(...disc(0, -2, 21, 0, 3, BRASS, { ts: 0.96 }, 24));
-  // gunhouse: a broad rounded drum with a flattened front and a heavy bevelled roof
-  m.push(...block([[-12, -19], [12, -19], [19, -12], [21, -1], [16, 10], [-16, 10], [-21, -1], [-19, -12]], 3, 13, IRON, IRON, IRON_LT, 4));
-  // brass mantlet carrying the barrel, a commander's cupola and a vent block on the roof
-  m.push(...block([[-9, 5], [9, 5], [8, 15], [-8, 15]], 4, 12, BRASS, BRASS, BRASS_LT, 2));
-  m.push(...block(ring(-11, 0, 3.6, 10), 13, 15.5, BRASS, BRASS, BRASS_LT, 1));
-  m.push(...block([[-12, -17], [12, -17], [11, -12], [-11, -12]], 13, 14.5, IRON, IRON_DK, IRON_LT, 1));
-  // the colossal barrel: stepped jacket, two dark reinforcing hoops, a big muzzle brake
-  m.push(...lathe([[13, 5.2], [23, 5.2], [23, 4.4], [37, 4.4], [37, 3.9], [40, 3.9]], 10, { ...IRON_LT, cx: 0, cz: 8.5, smooth: true }));
-  for (const [y0, y1, r] of [[21, 23, 5.9], [30, 31.5, 5.0]] as const) m.push(...lathe([[y0, r], [y1, r]], 10, { ...IRON_DK, cx: 0, cz: 8.5 }));
-  m.push(...lathe([[38, 6.2], [43, 6.2]], 10, { ...IRON, cx: 0, cz: 8.5 }));
-  return rotZ(m, rot);
+  // Compacted and oblique-centred to clear the RR bastion drum/turret at (58, -54) (dist = 33.3 px) across all 16 aim dirs.
+  const [bcx, bcy] = rot2([0, -1], rot);
+  m.push(...disc(bcx, bcy, 12.2, 0, 2.2, BRASS, { ts: 0.96 }, 20));
+  // gunhouse: compact heavy bevelled octagonal drum with a broad brass mantlet
+  m.push(...block(rotPoly([[-7.5, -11], [7.5, -11], [11.5, -6.5], [12, 0], [9.5, 6.5], [-9.5, 6.5], [-12, 0], [-11.5, -6.5]], rot), 2.2, 9.6, IRON, IRON, IRON_LT, 2.8));
+  // brass mantlet carrying the heavy siege barrel, commander's cupola and rear furnace exhaust block
+  m.push(...block(rotPoly([[-6, 3], [6, 3], [5.5, 9], [-5.5, 9]], rot), 3, 8.6, BRASS, BRASS, BRASS_LT, 1.4));
+  const [ccx, ccy] = rot2([-6, -1], rot);
+  m.push(...block(ring(ccx, ccy, 2.4, 10), 9.6, 11.6, BRASS, BRASS, BRASS_LT, 0.8));
+  m.push(...block(rotPoly([[-7, -10], [7, -10], [6.5, -6.8], [-6.5, -6.8]], rot), 9.6, 10.8, IRON, IRON_DK, IRON_LT, 0.8));
+  // compact heavy wide-bore siege cannon: stepped jacket, dark hoop, chunky muzzle brake (clears RR turret in all 16 dirs)
+  const cz = 5.8;
+  const gun: Mesh = [
+    ...lathe([[7.0, 3.6], [11.4, 3.6], [11.4, 3.1], [14.2, 3.1]], 10, { ...IRON_LT, cx: 0, cz, smooth: true }),
+    ...lathe([[10.0, 4.1], [11.3, 4.1]], 10, { ...IRON_DK, cx: 0, cz }),
+    ...lathe([[13.0, 4.4], [15.2, 4.4]], 10, { ...IRON, cx: 0, cz }),
+  ];
+  m.push(...translate(rotZ(gun, rot), [0, cz * O, 0]));
+  return m;
 }
 export function quadDecals(rot: number): Decal[] {
-  const c = Math.cos(rot), s = Math.sin(rot);
-  const p = (x: number, y: number): [number, number] => [x * c - y * s, x * s + y * c];
   const out: Decal[] = [];
-  // red-oxide spine along the roof (front to back) and the furnace-lit exhaust louvres at the rear (rotate with the turret)
-  for (let t = -10; t <= 4; t++) { const [x, y] = p(4, t); out.push({ at: at(x, y, 13), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] }); }
-  for (const t of [-8, -5, -2, 1, 4, 7]) { const [x, y] = p(t, -14.5); out.push({ at: at(x, y, 14.5), px: [[0, 0, 'core_amber', 3]] }); }
+  // red-oxide spine along the roof (front to back) and furnace-lit exhaust louvres at the rear
+  for (let t = -5; t <= 2; t++) { const [x, y] = rot2([2.5, t], rot); out.push({ at: at(x, y, 9.6), on: 'citadel_iron', px: [[0, 0, 'citadel_brick', 3]] }); }
+  for (const t of [-5, -3, -1, 1, 3, 5]) { const [x, y] = rot2([t, -8.4], rot); out.push({ at: at(x, y, 10.8), px: [[0, 0, 'core_amber', 3]] }); }
   return out;
 }
 
@@ -182,15 +194,15 @@ export function turretWreckMesh(k: 0 | 1): Mesh {
   return m;
 }
 
-export const QUAD_WRECK_SPEC: RenderSpec = { ...PART_SPEC, w: 76, h: 70, ax: 38, ay: 36, shadowReach: 60, maxColours: 16 };
-/** The crown with its main gun shattered: a slumped gunhouse, one barrel snapped and lying askew, a burning breach. */
+export const QUAD_WRECK_SPEC: RenderSpec = { ...PART_SPEC, w: 52, h: 52, ax: 26, ay: 26, shadowReach: 44, maxColours: 16 };
+/** The starboard barbette with its siege gun shattered: slumped gunhouse, snapped barrel stub, burning breach. */
 export function quadWreckMesh(): Mesh {
   const m: Mesh = [];
-  m.push(...disc(0, 0, 19, -1, 1.5, IRON_DK, {}, 20));
-  m.push(...disc(2, 2, 10, -5, -1, FURN, {}, 14));
-  m.push(...rotZ(slab([[-17, -18], [12, -18], [15, -8], [6, 2], [-14, 6], [-19, -6]], 1, 9, IRON, { ts: 0.82 }), -0.3, -4, -6));
-  m.push(...rotZ(sbox(6, -6, 18, 4, 1, 5, IRON_LT, { ts: 0.8 }), 0.7, 12, 0));
-  m.push(...rotZ(translate(lathe([[0, 3.2], [24, 2.8], [24, 3.8], [28, 3.8]], 8, { ...IRON_LT, cz: 0, smooth: true }), [-8, 8, 3]), 0.42, -8, 8));
-  m.push(...rotZ(translate(lathe([[0, 3.2], [8, 2.9]], 8, { ...IRON, cz: 0, smooth: true }), [7, 10, 3]), -0.5, 7, 10));
+  m.push(...disc(0, 0, 12.2, -1, 1.5, IRON_DK, {}, 20));
+  m.push(...disc(1, 1, 6.8, -4, -1, FURN, {}, 14));
+  m.push(...rotZ(slab([[-11, -11], [8, -11], [10, -4], [4, 2], [-9, 4], [-12, -3]], 1, 6.8, IRON, { ts: 0.82 }), -0.3, -2, -4));
+  m.push(...rotZ(sbox(3, -4, 11.5, 3, 1, 4.2, IRON_LT, { ts: 0.8 }), 0.7, 7, 0));
+  m.push(...rotZ(translate(lathe([[0, 2.4], [12, 2.1], [12, 2.9], [14.5, 2.9]], 8, { ...IRON_LT, cz: 0, smooth: true }), [-5, 5, 2.5]), 0.42, -5, 5));
+  m.push(...rotZ(translate(lathe([[0, 2.4], [5.5, 2.2]], 8, { ...IRON, cz: 0, smooth: true }), [4, 6, 2.5]), -0.5, 4, 6));
   return m;
 }

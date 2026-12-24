@@ -188,13 +188,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s4.json',
     subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
     landmarkPack: 'assets/sprites/classic_s4-landmarks',
-    hashes: [ // w11-f2: re-pinned classic_s4 (wider SDF smoothing on canyon rims)
-      'e34b3b047a00d9746e8c23e054fb1f6a92dd4d31da46b19748b54eb7c8d1193e',
-      '460c26425f7479ca84c33a91d80fad47911459cd93d45338f28bdc91188f1b3a',
-      'fe438f0c4d3b8c4826dcedc4da76991fcc48b5c169e3439a1da13a86f34f4601',
+    hashes: [ // G1-D: re-pinned classic_s4 (terraced canyon rock plinths/rim outcrops under r26/r32/r104 chasm-edge ground spawns)
+      'bc90ad99533f1fcb1d63932e8e7a868a0d1a2bd81deeca8c78c3939db4bb328e',
+      '51910f10e01b5d23bd94aaea2e5b0043bc51689f7dcb30ec7cfe02d1b1d44b67',
+      'cf744f3d2e56f12481e6e2cc5440f08592e65b00f2917627650a8fb2c4cae8cc',
       '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
       '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
-    ], // end w11-f2
+    ], // end G1-D
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4200, // crosses the dual-chasm viaducts, bastions, steel trusses, and canyon plateau
   },
@@ -555,4 +555,30 @@ it('paints no glints at zero chance, including hash byte zero', async () => {
   const put = vi.fn();
   for (let step = 0; step < 8; step++) forEachGlint(sea, 0, 2048, 0, 2048, step, put);
   expect(put).not.toHaveBeenCalled();
+});
+
+it('grounds Classic S4 chasm-edge ground spawns (r26 c5, r32 c14, r104 c15) solidly on canyon plateau rock', () => {
+  const tileset = json<TilesetFile>('assets/tiles/classic_s4/tileset.json');
+  const visualMap = json<MapFile>('assets/maps/classic_s4.json');
+  const tiles = b64(tileset.tiles);
+  const cells = new Uint16Array(b64(visualMap.cells).buffer);
+  const codeAt = (x: number, worldY: number): number => {
+    const { row, col, lx, ly } = locatePixel(x, worldY);
+    return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
+  };
+  // Palette order: black(1), sea(2..13), chasm V0..V7(14..21), canyon P0..P5(22..27), R0..R3(28..31)
+  const isPlateauRock = (c: number): boolean => c >= 22 && c <= 27;
+  const targets: readonly { readonly label: string; readonly x: number; readonly wy: number; readonly r: number }[] = [
+    { label: 'r26 c5 enemy_aa_turret', x: 5.5 * COL_W, wy: 26 * 16 + 8, r: 12 },
+    { label: 'r32 c14 enemy_light_tank', x: 14.5 * COL_W, wy: 32 * 16 + 8, r: 12 },
+    { label: 'r104 c15 enemy_fuel_depot', x: 15.5 * COL_W, wy: 104 * 16 + 8, r: 14 },
+  ];
+  for (const t of targets) {
+    for (let dy = -t.r; dy <= t.r; dy += 2) {
+      for (let dx = -t.r; dx <= t.r; dx += 2) {
+        const c = codeAt(t.x + dx, t.wy + dy);
+        expect(isPlateauRock(c), `${t.label} at (${(t.x + dx).toFixed(1)},${t.wy + dy}) had non-plateau code ${c}`).toBe(true);
+      }
+    }
+  }
 });

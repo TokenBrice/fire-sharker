@@ -1695,6 +1695,72 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     expect(p3Out.some((o) => (o.id as string).startsWith('v8b_s6_wing_'))).toBe(false);
   });
 
+  it('S6 overlay shadows: never double-darkens docked wings over hull in P1/P3/wreck, while preserving independent P2 detached wing-drone shadows', () => {
+    const ID = 'boss_s6_otakebi';
+    const shadowsOf = (st: BossOverlayState) => {
+      const out: BossOverlaySprite[] = [];
+      v8S6Overlay(st, out);
+      return out.filter((o) => o.layer === 'shadow');
+    };
+
+    // P1 docked: single unified hull shadow only (no overlapping wing shadow pass)
+    const p1Shadows = shadowsOf({
+      time: 20.5,
+      tick: 20,
+      phaseIndex: 0,
+      scarTier: 0,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      partAlive: (id) => id === `${ID}_pylon_l` || id === `${ID}_pylon_r`,
+    });
+    expect(p1Shadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+
+    // P3 folded (even if wing parts remain alive): still single unified hull shadow only
+    const p3Shadows = shadowsOf({
+      time: 80.5,
+      tick: 80,
+      phaseIndex: 2,
+      scarTier: 2,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 24,
+      partAlive: () => true,
+    });
+    expect(p3Shadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+
+    // Pre-split wreck: single unified hull shadow only
+    const wreckShadows = shadowsOf({
+      time: 100.5,
+      tick: 100,
+      phaseIndex: 2,
+      scarTier: 3,
+      entryTicksLeft: 0,
+      wreckAge: 20,
+      x: 135,
+      partAlive: () => false,
+    });
+    expect(wreckShadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+
+    // P2 detached wing-drones: hull shadow PLUS independent shadow for each live detached wing-drone
+    const p2DetachedShadows = shadowsOf({
+      time: 40.5,
+      tick: 40,
+      phaseIndex: 1,
+      scarTier: 1,
+      entryTicksLeft: 0,
+      wreckAge: -1,
+      x: 135,
+      phaseTicks: 40,
+      partAlive: (id) => id === `${ID}_wing_fl` || id === `${ID}_wing_fr`,
+      bodyPose: (idx) => (idx === 1 ? [-68, 24, 768] : idx === 2 ? [68, -24, 256] : null),
+    });
+    expect(p2DetachedShadows.some((o) => o.id === 'v8b_s6_hull')).toBe(true);
+    expect(p2DetachedShadows.some((o) => (o.id as string).startsWith('v8b_s6_wing_l_'))).toBe(true);
+    expect(p2DetachedShadows.some((o) => (o.id as string).startsWith('v8b_s6_wing_r_'))).toBe(true);
+  });
+
   it('S2 overlay: renders burning detached stern pontoon at bodyPose(1), turned shadow alpha 0.92 & downstream oil drift', () => {
     const out: BossOverlaySprite[] = [];
     v8CoreS2Overlay(

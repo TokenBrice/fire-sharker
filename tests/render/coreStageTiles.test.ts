@@ -1393,11 +1393,11 @@ const S5_STAGE = 'core_s5';
 const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
-// w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
+// G1-D: re-pinned Core S5 hashes (solid snowpack floe foundations under all S5 ground spawns & landmark exclusions)
 const S5_PINNED_HASHES = { // pixellab-w1c
-  tilesetPng: 'f095e85a0519a984a6220d81b30ed67a87ff4e7d6ccb7004ec48050ca1b40d20',
-  tilesetJson: '77565f7f371aef62fb725c2081d716cf06a5c0490562ebe7fd2d0c7f89f60e9d',
-  mapJson: '838cd50159253922ab79fa3becbf9388c9bde9fd57dc32879ee33cd7c19848c9',
+  tilesetPng: '876f073cbc673b6368a5e4a2e8fa79e4d84f3c72c4258bc14c7afe16545eb408',
+  tilesetJson: 'bfe127687215b0f55ec226db0e4cf2b86c409357a7b0531d7711a47f0148f33a',
+  mapJson: 'cbf537f32d3180c03da296fea1ea5ed1d8384f92d739af5c87cc57d9925132ba',
   lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
   lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',
 };
@@ -1514,6 +1514,56 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
           expect(sp, l.id).toBeDefined();
           expect([l.w, l.h]).toEqual([sp!.w, sp!.h]);
           expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+        }
+      }
+
+      // G1-D: no decorative landmark in pack_sea_loop may overlap ANY seg0 ground enemy visual footprint
+      // (especially the tick-46 enemy_destructible_hangar at x≈208 and ice_wreck), and every seg0 ground
+      // spawn plus all west/east pack-ice spawn lanes must sit on snow-topped FLOE (never dark black-ice DK0..DK4).
+      const seg0 = CONTENT_REGISTRY.sectors[S5_SECTOR_ID].segments[0]!;
+      expect(seg0.kind).toBe('fixed_set_piece');
+      const packChunk = coreMap.chunks.pack_sea_loop!;
+      const packH = packChunk.rows * 16;
+      const packCells = new Uint16Array(b64(packChunk.cells).buffer);
+      const packCodeAt = (x: number, wy: number): number => {
+        const wyi = ((Math.floor(wy) % packH) + packH) % packH;
+        const row = Math.floor(wyi / 16);
+        const col = Math.max(0, Math.min(16, Math.floor((Math.floor(x) + 1) / 16)));
+        const lx = Math.max(0, Math.min(15, Math.floor(x) + 1 - col * 16));
+        const ly = Math.max(0, Math.min(15, 15 - (wyi - row * 16)));
+        return tiles[packCells[row * 17 + col]! * 256 + ly * 16 + lx]!;
+      };
+      // Palette order: black(1), sea(2..13), ice(14..28), fort(29..43) -> DK0..DK4 are 29..33
+      const isDarkBlackIce = (c: number): boolean => c === 1 || (c >= 29 && c <= 33) || (c >= W0 && c <= W1) || c >= SPECIAL_BASE;
+      if (seg0.kind === 'fixed_set_piece') {
+        const scrollPxPerTick = seg0.scrollSpeedFx / FX_SCALE;
+        for (const ev of seg0.events) {
+          const def = CONTENT_REGISTRY.enemies[ev.enemyId];
+          if (def.layer !== 'ground') continue;
+          const halfW = (def.visHalfWFx ?? def.hitboxRadiusFx) / FX_SCALE;
+          const halfH = (def.visHalfHFx ?? def.hitboxRadiusFx) / FX_SCALE;
+          const spawnX = (ev.xFracBps * PLAYFIELD_W) / 10_000;
+          const spawnWy = (PLAYFIELD_H + ev.atTick * scrollPxPerTick) % packH;
+          for (const l of packChunk.landmarks) {
+            const overlaps =
+              spawnX + halfW > l.x && spawnX - halfW < l.x + l.w &&
+              spawnWy + halfH > l.y - l.h && spawnWy - halfH < l.y;
+            expect(
+              overlaps,
+              `seg0 ${ev.enemyId} (atTick=${ev.atTick} x=${spawnX.toFixed(1)}±${halfW} wy=${spawnWy.toFixed(1)}±${halfH}) overlaps ${l.id} (x=${l.x}..${l.x + l.w} wy=${l.y - l.h}..${l.y})`,
+            ).toBe(false);
+          }
+          // Every seg0 ground enemy core footprint rests on solid snow/ice floe, never water-like black ice DK0..DK4
+          const padR = Math.round(def.hitboxRadiusFx / FX_SCALE);
+          for (let dy = -padR; dy <= padR; dy += 2) {
+            for (let dx = -padR; dx <= padR; dx += 2) {
+              const c = packCodeAt(spawnX + dx, spawnWy + dy);
+              expect(
+                isDarkBlackIce(c),
+                `seg0 ${ev.enemyId} at (${(spawnX + dx).toFixed(1)},${(spawnWy + dy).toFixed(1)}) sits on dark black-ice/sea code ${c}`,
+              ).toBe(false);
+            }
+          }
         }
       }
     });

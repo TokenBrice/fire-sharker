@@ -158,7 +158,8 @@ function studyScene(v: Variant, floor: Img): Img {
   shadow(scene, hull, BX + 10, BY + 12, HULL_SPEC.ax, HULL_SPEC.ay, 0.55);
   blit(scene, hull, BX, BY, HULL_SPEC.ax, HULL_SPEC.ay);
   for (const [sx, sy] of SOCKETS.bastions) blit(scene, render(turretMesh(aimRot(sx, sy)), TURRET_SPEC, turretDecals(aimRot(sx, sy))), BX + sx, BY + sy, TURRET_SPEC.ax, TURRET_SPEC.ay);
-  blit(scene, render(quadMesh(aimRot(0, -36)), QUAD_SPEC, quadDecals(aimRot(0, -36))), BX, BY - 36, QUAD_SPEC.ax, QUAD_SPEC.ay);
+  const [qx, qy] = SOCKETS.quad;
+  blit(scene, render(quadMesh(aimRot(qx, qy)), QUAD_SPEC, quadDecals(aimRot(qx, qy))), BX + qx, BY + qy, QUAD_SPEC.ax, QUAD_SPEC.ay);
   blit(scene, render(coreMesh('locked'), CORE_SPEC, coreDecals('locked')), BX, BY + 36, CORE_SPEC.ax, CORE_SPEC.ay);
   return scene;
 }
@@ -227,7 +228,8 @@ export function sceneOf(state: State, floor: Img, byId: Map<string, BuildItem>, 
     if (dead.includes(i)) { put(`v8b_c10_gun_wreck_${i & 1}`, sx, sy); put(`v8b_c10_fire_${(k + i) & 3}`, sx - 2, sy + 2); put(`v8b_c10_soot_${(k + i) % 6}`, sx + 4, sy - 12); }
     else put(`v8b_c10_gun_d${pad(dir16(aimRot(sx, sy)))}`, sx, sy);
   });
-  if (tier >= 3) put('v8b_c10_main_wreck', 0, -36); else put(`v8b_c10_main_d${pad(dir16(aimRot(0, -36)))}`, 0, -36);
+  const [qx, qy] = SOCKETS.quad;
+  if (tier >= 3) put('v8b_c10_main_wreck', qx, qy); else put(`v8b_c10_main_d${pad(dir16(aimRot(qx, qy)))}`, qx, qy);
   put(tier >= 1 ? 'v8b_c10_core_exposed' : 'v8b_c10_core_locked', 0, 36);
   if (tier >= 1) add('v8b_c10_glow_core', 0, 36, 0.4);
   for (const [x] of MACHINE.grates) add('v8b_c10_glow_slot', x, 73, 0.5);

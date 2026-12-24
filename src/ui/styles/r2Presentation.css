@@ -113,11 +113,15 @@
 
 .fs-v8ui .fs-r2-dossier-frame {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: calc(64 * var(--px));
   height: calc(40 * var(--px));
   flex: none;
-  background: #0b0d1a;
+  background: radial-gradient(ellipse 76% 72% at 50% 50%, #242d40 0%, #151b29 66%, #0c101b 100%);
   box-shadow:
+    inset 0 0 0 var(--px) rgb(242 212 130 / 0.16),
     0 0 0 var(--px) var(--v8-brass-2),
     0 0 0 calc(2 * var(--px)) var(--v8-outline);
   image-rendering: pixelated;
@@ -126,6 +130,7 @@
 
 .fs-v8ui .fs-r2-boss-dossier.is-warning .fs-r2-dossier-frame {
   box-shadow:
+    inset 0 0 0 var(--px) rgb(255 138 90 / 0.22),
     0 0 0 var(--px) var(--v8-red-3),
     0 0 0 calc(2 * var(--px)) var(--v8-outline);
 }
@@ -134,6 +139,9 @@
   display: block;
   width: calc(64 * var(--px));
   height: calc(40 * var(--px));
+  object-fit: contain;
+  object-position: center;
+  filter: brightness(1.16) contrast(1.08);
   image-rendering: pixelated;
 }
 

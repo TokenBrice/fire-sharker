@@ -341,20 +341,20 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                 ))}
                 {d.highScores.length === 0 && <li className="fs-dim">NO SCORES YET</li>}
               </ol>
-              <div className="fs-ledger-row" data-testid="debrief-best-sector">
-                <span>
+              <div className="fs-ledger-row is-clock-row" data-testid="debrief-best-sector">
+                <span className="fs-ledger-label">
                   <Icon name="clock" size={14} /> BEST {stageWord(d.campaignMode)}
                 </span>
-                <b>
+                <b className="fs-ledger-value">
                   {bestClear !== null ? formatClock(bestClear.ticks) : '—'}
                   {d.bestSectorTicks !== null && <small className="fs-dim"> / BEST {formatClock(d.bestSectorTicks)}</small>}
                 </b>
               </div>
-              <div className="fs-ledger-row" data-testid="debrief-best-campaign">
-                <span>
+              <div className="fs-ledger-row is-clock-row" data-testid="debrief-best-campaign">
+                <span className="fs-ledger-label">
                   <Icon name="clock" size={14} /> BEST CAMPAIGN
                 </span>
-                <b>
+                <b className="fs-ledger-value">
                   {d.campaignTicks !== null ? formatClock(d.campaignTicks) : '—'}
                   {d.bestCampaignTicks !== null && <small className="fs-dim"> / BEST {formatClock(d.bestCampaignTicks)}</small>}
                 </b>
