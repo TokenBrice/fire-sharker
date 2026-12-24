@@ -919,6 +919,14 @@ function baselinePilotInput(world: WorldState, pilot: 0 | 1, registry: ContentRe
   const desired = baselineAim(world, p, pilot, carrier, registry);
   const danger = evaluateDanger(world, p, desired, registry);
   if (danger.doomed && canBomb(p)) return INPUT_BIT.BOMB;
+  if (
+    danger.doomed &&
+    p.weaponId === 'wpn_seeker' &&
+    p.activeCooldownTicks === 0 &&
+    (p.modules.includes('sys_active_afterburner') || p.modules.includes('sys_active_stasis'))
+  ) {
+    return INPUT_BIT.ACTIVE | danger.dirMask;
+  }
   if (danger.needEvade) return (firing && !danger.doomed ? INPUT_BIT.FIRE : 0) | danger.dirMask;
   return (firing ? INPUT_BIT.FIRE : 0) | desired;
 }
