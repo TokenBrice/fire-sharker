@@ -271,7 +271,7 @@ const S1_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(174), 'enemy_aa_turret', colX(4), H_S1),
   flock(2_480, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S1, { formationId: 5, ...SQUADRON }),
   ground(rowPx(181), 'enemy_desert_shutter_bunker', colX(14), H_S1),
-  groundColumn(rowPx(186), 'enemy_light_tank', 2, 24, colX(5), 2_000, H_S1),
+  groundColumn(rowPx(186), 'enemy_light_tank', 2, 24, colX(4), 1_000, H_S1),
   // Desert outpost hangar #2 on fortress pad (r192, cols 2..4 all pad 16; 1_472 px after hangar #1).
   ground(rowPx(192), 'enemy_destructible_hangar', colX(3), H_S1),
   flock(2_768, 'enemy_flank_interceptor', 'pincer_dive_right', 2, 40, X_STEP_RIGHT, H_S1, { coopOnly: true }),
@@ -367,7 +367,7 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(131), 'enemy_destroyer', colX(6), H_S2),
   // Twin-turret Heavy Cruiser patrolling the ocean lane (r136, cols 8..10 all deep water).
   ground(rowPx(136), 'enemy_heavy_cruiser', colX(9), H_S2, { linkedTurrets: CRUISER_TURRETS }),
-  hover(1_888, 'enemy_red_blimp', colX(11), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
+  hover(1_888, 'enemy_red_blimp', colX(14), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(1_920, 'enemy_flank_interceptor', 'pincer_dive_left', 2, 16, X_STEP_LEFT, H_S2),
   groundColumn(rowPx(145), 'enemy_gunboat', 2, 24, colX(14), -1_000, H_S2),
   ground(rowPx(151), 'enemy_destroyer', colX(5), H_S2),
