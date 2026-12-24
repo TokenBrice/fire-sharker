@@ -21,6 +21,7 @@ const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[i
 
 interface Recorder {
   readonly g: Graphics;
+  readonly circles: { readonly x: number; readonly y: number; readonly r: number }[];
   readonly radii: number[];
   readonly colors: number[];
   readonly alphas: number[];
@@ -29,9 +30,10 @@ interface Recorder {
 }
 
 function recorder(): Recorder {
-  const rec = { radii: [] as number[], colors: [] as number[], alphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
+  const rec = { circles: [] as { x: number; y: number; r: number }[], radii: [] as number[], colors: [] as number[], alphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
   const g: Record<string, unknown> = {};
-  g.circle = (_x: number, _y: number, radius: number) => {
+  g.circle = (x: number, y: number, radius: number) => {
+    rec.circles.push({ x, y, r: radius });
     rec.radii.push(radius);
     return g;
   };
@@ -211,11 +213,15 @@ describe('drawFlameOverhauls', () => {
     expect(all.strokes).toBeGreaterThan(patchOnly.strokes + 2);
     for (const c of all.colors) expect(FLAME_COLORS.has(c), c.toString(16)).toBe(true);
 
-    // The Drop Mine charge arc is local-only.
+    // The Drop Mine charge arc is local-only and centred at the mine landing point (`planeY - capPx + 24 px`).
     const remote = recorder();
     drawFlameOverhauls(frame(world, remote, 0b10));
     expect(remote.strokes).toBe(all.strokes - 2);
     expect(all.colors.slice(-2)).toEqual([RUNTIME_COLORS.slagBase.color, RUNTIME_COLORS.sparkTorchCrest.color]);
+    const chargeRing = all.circles.at(-1)!;
+    expect(chargeRing.x).toBe(135 * 2);
+    expect(chargeRing.y).toBe((300 - 180 + 24) * 2);
+    expect(chargeRing.r).toBe(7 * 2);
   });
 
   it.each([60, 45])('draws one fading BASTION pulse edge for 14 ticks of the %i-tick cycle', (period) => {

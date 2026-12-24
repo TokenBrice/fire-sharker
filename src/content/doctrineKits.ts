@@ -244,7 +244,7 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     id: 'kit_flame_napalm',
     weaponId: 'wpn_flame',
     familyIndex: 1,
-    name: 'Iron Curtain',
+    name: 'Rolling Barrage',
     tagline: 'Keep moving for faster strafed flak, trailing Drop Mines and a Rolling Barrage curtain.',
     overhaulBitOrder: [F1R1, F1R2, F0R1, F1R3, F0R2],
     moduleOrder: [

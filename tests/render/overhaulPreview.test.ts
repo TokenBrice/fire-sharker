@@ -37,6 +37,8 @@ import { dashTrailNozzles } from '@render/vfx';
 import {
   OVERHAUL_CARD_VISUALS,
   OVERHAUL_FEATURE,
+  PREVIEW_PLAYER_X,
+  PREVIEW_PLAYER_Y,
   PatternSim,
   overhaulDelta,
   overhaulFamilyPicks,
@@ -65,7 +67,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
   // Overhauls v3 Cyan Shrike: the preview models Wall-Bank's two side-wall bounces (Slipstream II / III, bits 4–5) and nothing else.
   const spreadWallBank = (w: WeaponId, mask: number): boolean => w === 'wpn_spread' && (mask & (1 << 4)) !== 0;
   it('Refit v2: bare-tier previews hold for unmodeled cards while modeled signatures match OVERHAUL_CARD_VISUALS', () => {
-    // Modeled primitive visuals: Iron Bastion Flak Beacons / Iron Curtain (N2 anchor) & Aegis Flak Ring (N3 orbit),
+    // Modeled primitive visuals: Iron Bastion Drop Mines / Rolling Barrage (N2 anchor) & Aegis Flak Ring (N3 orbit),
     // Wasp Wingmate Link (N3 orbit), and Chakram Slipstream Wake (N2 anchor) & Wingmate Relay (N3 orbit).
     expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([
       'wu_flame_napalm_2',
@@ -321,8 +323,8 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_slipstream_2']);
   });
 
-  it('Overhauls v4 HG-9 Iron Bastion (wpn_flame): targets flash Lv 1–6 inside hard cap, BREACH compresses cone, BARRAGE plants & links Flak Beacons, BASTION orbits 6 Aegis Flak shields', () => {
-    // 1. Dedicated target row sits inside every tier's hard flak wall (115–180 px) so shells flash targets at Lv 1–6.
+  it('Overhauls v4 HG-9 Iron Bastion (wpn_flame): targets flash Lv 1–6 inside hard cap, FLAK WALL widens/shoves/smokes, BARRAGE weaves/leans/drops 60t mines & links curtain, BASTION orbits 6 Aegis shields', () => {
+    // 1. Dedicated target row sits inside every tier's hard flak wall (150–180 px) so shells flash targets at Lv 1–6.
     for (const lv of [1, 2, 3, 4, 5, 6] as const) {
       const sim = new PatternSim({ weaponId: 'wpn_flame', level: lv });
       let sawFlash = false;
@@ -336,51 +338,109 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       expect(sawFlash, `wpn_flame Lv ${lv} target flash inside ${sim.hardRangeCapPx} px cap`).toBe(true);
     }
 
-    // 2. Spec & primitive signatures across all legal Iron Bastion masks.
-    const beaconBit = cardBit('wu_flame_napalm_2');
+    // 2. Spec & primitive signatures across all legal Iron Bastion masks (slag signature reads DROP MINE).
+    const dropMineBit = cardBit('wu_flame_napalm_2');
     const curtainBit = cardBit('wu_flame_napalm_3');
     const aegisBit = cardBit('wu_flame_backdraft_3');
     const bare = patternFrameAt({ weaponId: 'wpn_flame', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
       const spec = overhaulPreviewSpec('wpn_flame', mask);
-      const breach = (mask & fam(0, 3)) !== 0;
-      const hasBeacons = (mask & (beaconBit | curtainBit)) !== 0;
+      const flakWall = (mask & fam(0, 3)) !== 0;
+      const hasMines = (mask & (dropMineBit | curtainBit)) !== 0;
       const hasAegis = (mask & aegisBit) !== 0;
       expect([spec.coneBps, spec.speedBps, spec.fuse, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
-        breach ? 13_500 : 10_000, 10_000, null, null, null, null,
+        flakWall ? 13_500 : 10_000, 10_000, null, null, null, null,
       ]);
-      expect(spec.reshapeFamily).toBe(breach ? 0 : -1);
+      expect(spec.reshapeFamily).toBe(flakWall ? 0 : -1);
       expect(spec.anchor === null ? null : [spec.anchor.variant, spec.anchor.familyIndex, spec.anchor.cap], `${mask}`).toEqual(
-        hasBeacons ? ['slag', 1, 4] : null,
+        hasMines ? ['slag', 1, 4] : null,
       );
       expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
         hasAegis ? ['aegis', 2, 56, 6] : null,
       );
+      const sigs = overhaulSignatures('wpn_flame', mask);
       const expectedSigs: string[] = [];
-      if (hasBeacons) expectedSigs.push('slag');
+      if (hasMines) expectedSigs.push('slag');
       if (hasAegis) expectedSigs.push('aegis');
-      expect(overhaulSignatures('wpn_flame', mask).map((s) => s.variant), `${mask}`).toEqual(expectedSigs);
+      expect(sigs.map((s) => s.variant), `${mask}`).toEqual(expectedSigs);
+      if (hasMines) {
+        const mineSig = sigs.find((s) => s.variant === 'slag')!;
+        expect(mineSig.label).toBe('N2 ANCHOR · DROP MINE');
+        expect(mineSig.short).toBe('N2 DROP MINE');
+      }
       const kinds = previewBehaviorsForMask('wpn_flame', mask).map((b) => b.kind);
-      expect(kinds.includes('pierce'), `${mask}`).toBe(breach);
+      expect(kinds.includes('pierce'), `${mask}`).toBe(flakWall);
       const burns = (mask & fam(1, 3)) !== 0 || (mask & cardBit('wu_flame_lance_3')) !== 0 || hasAegis;
       expect(kinds.includes('burn'), `${mask}`).toBe(burns);
       const splashes = burns || (mask & fam(2, 3)) !== 0;
       expect(kinds.includes('splash'), `${mask}`).toBe(splashes);
     }
 
-    // 3. FLAK WALL widens focused cone; BARRAGE I Recoil Strafe adds cadence + crater splash flourish.
+    // 3. FLAK WALL I widens focused cone; FLAK WALL II emits focused shove wave cue; FLAK WALL III emits 30 px smoke puff at wallY + 30 px.
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
+    const shoveSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 2) });
+    let sawShoveCue = false;
+    for (let t = 0; t < 40; t++) {
+      shoveSim.step();
+      if (shoveSim.sparks.some((sp) => sp.kind === 'flak_wall' && sp.family === 0 && sp.r === 14)) sawShoveCue = true;
+    }
+    expect(sawShoveCue).toBe(true);
+
+    const smokeSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 3) });
+    const smokeWallY = PREVIEW_PLAYER_Y - smokeSim.hardRangeCapPx;
+    let smokeSparkY: number | null = null;
+    for (let t = 0; t < 30; t++) {
+      smokeSim.step();
+      const smoke = smokeSim.sparks.find((sp) => sp.kind === 'plume' && sp.family === 0 && sp.r === 30);
+      if (smoke) smokeSparkY = smoke.y;
+    }
+    expect(smokeSparkY).toBe(smokeWallY + 30);
+
+    // 4. BARRAGE I Recoil Strafe weaves playerX during unfocused flight and leans flank shells while keeping center 0° shells straight forward.
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 1) }, 90)).not.toEqual(bare);
+    const strafeSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 1) });
+    let minX = strafeSim.playerX;
+    let maxX = strafeSim.playerX;
+    let sawStraightCenter = false;
+    let sawLeanedFlanks = false;
+    for (let t = 0; t < 160; t++) {
+      strafeSim.step();
+      minX = Math.min(minX, strafeSim.playerX);
+      maxX = Math.max(maxX, strafeSim.playerX);
+      const fresh = strafeSim.shots.filter((s) => s.kind === 'flame' && s.age === 1);
+      if (fresh.length >= 3) {
+        const center = fresh.find((s) => s.lane === 0);
+        if (center && Math.abs(center.vx) < 1e-6) sawStraightCenter = true;
+        const flanks = fresh.filter((s) => s.lane > 0);
+        const meanFlankVx = flanks.reduce((sum, s) => sum + s.vx, 0) / Math.max(1, flanks.length);
+        if (Math.abs(meanFlankVx) > 1) sawLeanedFlanks = true;
+      }
+    }
+    expect(minX).toBeLessThan(PREVIEW_PLAYER_X - 20);
+    expect(maxX).toBeGreaterThan(PREVIEW_PLAYER_X + 20);
+    expect(sawStraightCenter).toBe(true);
+    expect(sawLeanedFlanks).toBe(true);
 
-    // 4. Flak Beacons (BARRAGE II) plants anchors at the flak wall; Iron Curtain (BARRAGE III) renders barrier links.
-    const beaconsSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 2) }).advance(80);
-    expect(beaconsSim.anchors.length).toBeGreaterThanOrEqual(2);
-    expect(beaconsSim.ironCurtainLinks).toEqual([]);
+    // 5. Drop Mines (BARRAGE II) deploys mines at a 60t cadence along the weaving path at wallY + 24 px (never 4 stacked by tick 18!).
+    const minesSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 2) });
+    const mineWallY = PREVIEW_PLAYER_Y - minesSim.hardRangeCapPx;
+    minesSim.advance(18);
+    expect(minesSim.anchors).toHaveLength(0);
+    minesSim.advance(122); // tick 140
+    expect(minesSim.anchors.length).toBeGreaterThanOrEqual(2);
+    for (const a of minesSim.anchors) expect(a.y).toBe(mineWallY + 24);
+    const xs = minesSim.anchors.map((a) => a.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(24);
+    expect(minesSim.ironCurtainLinks).toEqual([]);
+    // Advancing past 5×60t recycles oldest mines cleanly while staying within cap 4.
+    minesSim.advance(220);
+    expect(minesSim.anchors.length).toBeLessThanOrEqual(4);
 
+    // 6. Rolling Barrage (BARRAGE III) links deployed Drop Mines into a flak curtain.
     const curtainSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 3) });
     let sawCurtainLinkSpark = false;
-    for (let t = 0; t < 100; t++) {
+    for (let t = 0; t < 150; t++) {
       curtainSim.step();
       if (curtainSim.sparks.some((sp) => sp.kind === 'leap' && sp.family === 1)) sawCurtainLinkSpark = true;
     }
@@ -388,7 +448,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(curtainSim.ironCurtainLinks.length).toBe(curtainSim.anchors.length - 1);
     expect(sawCurtainLinkSpark).toBe(true);
 
-    // 5. Aegis Flak Ring (BASTION III) spawns 6 orbiting flak shields.
+    // 7. Aegis Flak Ring (BASTION III) spawns 6 orbiting flak shields.
     const aegisSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 3) }).advance(90);
     expect(aegisSim.orbiters()).toHaveLength(6);
     expect(new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 2) }).advance(90).orbiters()).toEqual([]);

@@ -243,7 +243,7 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
     expect(panel?.dataset['upgradeMask']).toBe(String(0b011));
     expect(q(c, 'hud-weapon-p1')?.textContent).toBe('ARMOR / BRAWLER');
     expect(c.textContent).not.toContain('PRISM LANCER'); // the profile's last plane never leaks in
-    expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('BREACH II'); // Iron Bastion family 0 is BREACH
+    expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('FLAK WALL II'); // Iron Bastion family 0 is FLAK WALL
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/6');
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('REROLL 2');
   });

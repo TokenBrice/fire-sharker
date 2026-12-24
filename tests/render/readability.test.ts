@@ -591,10 +591,10 @@ const GATE_CASES: readonly (readonly [string, WeaponId, number])[] = [
 ];
 
 describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () => {
-  it('HG-9 Iron Bastion hard flak cap grows 115→180 px; beam is 14 px/t at a 3-tick cadence (42 px pitch)', () => {
+  it('HG-9 Iron Bastion hard flak cap grows 150→180 px; beam is 14 px/t at a 3-tick cadence (42 px pitch)', () => {
     expect(WEAPONS.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
     expect(SHARK_FIRE_MAX_EDGE_FX / FX_SCALE).toBe(180);
-    expect(WEAPONS.wpn_flame.tiers.map((t) => (t.hardRangeCapFx ?? 0) / FX_SCALE)).toEqual([115, 128, 141, 154, 167, 180]);
+    expect(WEAPONS.wpn_flame.tiers.map((t) => (t.hardRangeCapFx ?? 0) / FX_SCALE)).toEqual([150, 156, 162, 168, 174, 180]);
     for (const tier of WEAPONS.wpn_beam.tiers) {
       expect(tier.cooldownTicks).toBe(3);
       for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(42);
@@ -1671,11 +1671,11 @@ describe('v01a boss turret barrel traverse', () => {
   });
 });
 
-describe('v05 HG-9 Iron Bastion Breach Flak: drawn leading edge never passes per-tier hard cap (115→180 px)', () => {
+describe('v05 HG-9 Iron Bastion Breach Flak: drawn leading edge never passes per-tier hard cap (150→180 px)', () => {
   const capPxMax = SHARK_FIRE_MAX_EDGE_FX / FX_SCALE;
   const flameSprites: SpriteId[] = [...V8_TORCH_GOUT_IDS.flat(), ...V8_TORCH_BACKDRAFT_IDS.flat()];
 
-  it('every level / evolution, every travel distance, every interpolation alpha stays within its tier hard cap (115→180 px)', () => {
+  it('every level / evolution, every travel distance, every interpolation alpha stays within its tier hard cap (150→180 px)', () => {
     expect(capPxMax).toBe(180);
     const flame = WEAPONS.wpn_flame;
     const world = coopWorld(11);
