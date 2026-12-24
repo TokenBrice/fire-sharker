@@ -229,7 +229,7 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     weaponId: 'wpn_flame',
     familyIndex: 0,
     name: 'Bunker Buster',
-    tagline: 'Focus into a short-range shaped-charge cannon that cracks armor.',
+    tagline: 'Widen the Flak Wall under Focus to shove, jam and drop bullet-slowing smoke.',
     overhaulBitOrder: [F0R1, F0R2, F1R1, F0R3, F1R2],
     moduleOrder: [
       'sys_active_echo',
@@ -245,7 +245,7 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
     weaponId: 'wpn_flame',
     familyIndex: 1,
     name: 'Iron Curtain',
-    tagline: 'Push forward to fire faster and wall off the front with flak beacons.',
+    tagline: 'Keep moving for faster strafed flak, trailing Drop Mines and a Rolling Barrage curtain.',
     overhaulBitOrder: [F1R1, F1R2, F0R1, F1R3, F0R2],
     moduleOrder: [
       'sys_active_stasis',

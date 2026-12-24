@@ -1,62 +1,66 @@
 // Fire Sharker Overhauls v4 — HG-9 Iron Bastion (`wpn_flame`) Breach Flak Cannon Overhaul seeds
-// (docs/plans/bulwark-iron-bastion-revamp.md §3). Internal keys `lance` / `napalm` / `backdraft` are preserved for
+// (docs/plans/playtest-v2-bastion-chakram-stasis.md §1). Internal keys `lance` / `napalm` / `backdraft` are preserved for
 // lossless `wu_flame_*` card IDs and bitmasks. Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Boss deltas: [floor = condition unmet, peak = met].
 //
-//   BREACH   (lance)     condition = overpressure (built by held Focus, cooled at half rate unfocused). Strictly <= 180 px.
-//   BARRAGE  (napalm)    condition = flak barrier / beacon on the boss part (link 100%, beacon 50%). Open sky is the floor.
-//   BASTION  (backdraft) condition = Aegis flak ring touching the boss part (point blank).
+//   FLAK WALL (lance)     condition = firing Focused (`shot.firedFocused ? 10_000 : 0`). Strictly <= 150–180 px.
+//   BARRAGE   (napalm)    condition = flak curtain / mine on the boss part (link 100%, mine 50%). Open sky is the floor.
+//   BASTION   (backdraft) condition = Aegis flak ring touching the boss part (point blank).
 // D-077: five picks floor at 1.25× or 1.30× with Aegis Flak Ring.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
  * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
- * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). D-076: the highest legal peak (Shaped Charge +
- * Overpressure + Iron Curtain Capstone at full pressure with a link on the boss, 1.58×), so no legal peak is clipped.
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). D-076: the highest legal peak (Airburst Wall +
+ * Concussion Shells + Rolling Barrage Capstone focused with a curtain link on the boss, 1.58×), so no legal peak is clipped.
  */
 export const FLAME_BOSS_TARGET_CEILING_BPS = 15_800;
 
 export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'lance',
-    name: 'BREACH',
-    summary: 'Focus narrows the flak cone into a short-range armor-cracking breach cannon.',
+    name: 'FLAK WALL',
+    summary: 'Focus widens the flak arc into a concussive armor-breaking wall.',
     cards: [
       {
-        title: 'Shaped Charge',
-        subtitle: 'Breach cone',
-        summary: 'Focus halves the flak cone, adds +1 pierce and strips 35% of stage armor inside the 115–180 px cap.',
+        title: 'Airburst Wall',
+        subtitle: 'Wide Focus',
+        summary: 'Focus widens the flak arc +35%, adds +1 pierce and strips 35% stage armor inside the 150–180 px cap.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        params: { coneBps: 5_000, pierceBonus: 1, armorPenBps: 3_500, convergeRefBps: 8_000 },
+        params: { coneBps: 13_500, pierceBonus: 1, armorPenBps: 3_500 },
       },
       {
-        title: 'Overpressure',
-        subtitle: 'Hold Focus',
-        summary: 'Each 0.5 s of Focus adds +25% stage damage up to +100%. Pressure cools at half speed unfocused.',
-        // Overpressure is the condition: pressure 0 sits on the floor (no cost), 4 steps on the peak.
+        title: 'Concussion Shells',
+        subtitle: 'Focus blast',
+        summary: 'Focused shells deal instant +35% stage dmg, shove air foes back 24 px and JAM targets for 0.6 s.',
+        // Focused fire is the instant condition: unfocused sits on the floor, focused hits peak immediately.
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_300,
         primitive: 'standard',
-        params: { coneBps: 5_000, pierceBonus: 1, focusHoldTicks: 30, rampMaxBps: 10_000 },
+        params: { coneBps: 13_500, pierceBonus: 1, rampMaxBps: 3_500, jamTicks: 36, jamScaleBps: 0 },
       },
       {
         title: 'Bunker Buster',
-        subtitle: 'Max pressure',
-        summary: 'Pressure climbs to +200%. Full pressure fractures foes; fractured kills blast 34 px tungsten shrapnel.',
+        subtitle: 'Smoke & shatter',
+        summary: 'Focused shells deal +75% stage dmg, fracture kills burst 38 px shrapnel and drop 0.8 s slow smoke.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 2_800,
         primitive: 'standard',
         params: {
-          coneBps: 5_000,
+          coneBps: 13_500,
           pierceBonus: 1,
-          focusHoldTicks: 30,
-          rampMaxBps: 20_000,
+          rampMaxBps: 7_500,
+          jamTicks: 36,
+          jamScaleBps: 0,
           burnDpsSub: 4_800,
           burnTicks: 120,
-          splashRadiusFx: 8_704,
+          splashRadiusFx: 9_728,
           procsPerTick: 6,
+          durationTicks: 48,
+          secondaryRadiusFx: 7_680,
+          slowScaleBps: 5_000,
         },
       },
     ],
@@ -64,18 +68,19 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'napalm',
     name: 'BARRAGE',
-    summary: 'Push forward for faster flak volleys and wall off the front with flak beacons.',
+    summary: 'Keep moving to fire faster, lean unfocused flak and trail pulsing mines.',
     cards: [
       {
-        title: 'Recoil Drive',
-        subtitle: 'Forward push',
-        summary: 'Pushing forward adds +15% fire rate. End-cap flak leaves 28 px craters (4 s) that shred foes and jam guns.',
+        title: 'Recoil Strafe',
+        subtitle: 'Mobile fire',
+        summary: 'Moving adds +15% fire rate; unfocused strafing leans flak +/-18 deg. Bursts leave 28 px craters (3 s).',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: {
           cadenceBonusBps: 1_500,
-          durationTicks: 240,
+          steerMaxAng: 51,
+          durationTicks: 180,
           splashRadiusFx: 7_168,
           periodTicks: 20,
           burnDpsSub: 2_400,
@@ -84,50 +89,50 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         },
       },
       {
-        title: 'Flak Beacons',
-        subtitle: 'Plant beacon',
-        summary: 'Hold still or Focus 0.2 s to plant a flak beacon (cap 4) that pulses ×2 concussive shrapnel and jams guns.',
+        title: 'Drop Mines',
+        subtitle: 'Move & mine',
+        summary: 'While moving and firing, drops a 24 px flak mine (cap 4) every 1.0 s that pulses ×2 shrapnel and jams.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'anchor',
         params: {
           cadenceBonusBps: 1_500,
-          durationTicks: 240,
+          steerMaxAng: 51,
+          durationTicks: 180,
           splashRadiusFx: 7_168,
-          periodTicks: 20,
+          periodTicks: 60,
           burnDpsSub: 2_400,
           burnTicks: 90,
           jamTicks: 20,
           jamScaleBps: 0,
           anchorTicks: 300,
-          anchorRadiusFx: 5_120,
+          anchorRadiusFx: 6_144,
           anchorCap: 4,
           anchorPulseTicks: 15,
-          stillHoldTicks: 12,
           mergeRadiusFx: 3_072,
         },
       },
       {
-        title: 'Iron Curtain',
-        subtitle: 'Flak barrier',
-        summary: 'Beacons link into a flak barrier that slows enemy bullets to 50%, shreds foes and boosts boss hits.',
+        title: 'Rolling Barrage',
+        subtitle: 'Flak curtain',
+        summary: 'Drop Mines link into a 50%-slow flak curtain along your path, shredding foes and boosting boss hits.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 3_000,
         primitive: 'anchor',
         params: {
           cadenceBonusBps: 1_500,
-          durationTicks: 240,
+          steerMaxAng: 51,
+          durationTicks: 180,
           splashRadiusFx: 7_168,
-          periodTicks: 20,
+          periodTicks: 60,
           burnDpsSub: 2_400,
           burnTicks: 90,
           jamTicks: 20,
           jamScaleBps: 0,
           anchorTicks: 300,
-          anchorRadiusFx: 5_120,
+          anchorRadiusFx: 6_144,
           anchorCap: 4,
           anchorPulseTicks: 15,
-          stillHoldTicks: 12,
           mergeRadiusFx: 3_072,
           slowScaleBps: 5_000,
           linkWidthFx: 2_048,

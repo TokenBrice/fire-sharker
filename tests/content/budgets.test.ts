@@ -55,12 +55,12 @@ const WINDOW_TICKS = 600; // 10 s @ 60 Hz
 const PB_PX = 36;
 /** Long-range distance (260 px): catches all Beam lanes and Spread center + inner pair. */
 const LONG_PX = 260;
-/** Breach Flak Lv 4 near-edge (142 px): inside the 154 px Lv 4 hard cap (80% edge falloff). */
-const FLAME_NEAR_EDGE_PX = 142;
+/** Breach Flak Lv 4 near-edge (156 px): inside the 168 px Lv 4 hard cap (80% edge falloff). */
+const FLAME_NEAR_EDGE_PX = 156;
 /** Strictly beyond Breach Flak's 180 px Lv 6 hard cap + 16 px target radius (212 - 16 = 196 > 180 px). */
 const FLAME_BEYOND_CAP_PX = 212;
-/** HG-9 Iron Bastion per-tier hard range caps (px): grows 115 -> 128 -> 141 -> 154 -> 167 -> 180 px (exact 50% screen). */
-const FLAME_TIER_CAPS_PX: readonly [number, number, number, number, number, number] = [115, 128, 141, 154, 167, 180];
+/** HG-9 Iron Bastion per-tier hard range caps (px): grows 150 -> 156 -> 162 -> 168 -> 174 -> 180 px (exact 50% screen). */
+const FLAME_TIER_CAPS_PX: readonly [number, number, number, number, number, number] = [150, 156, 162, 168, 174, 180];
 /** 16 px target radius: catches all emitters at PB_PX (36 px), center + inner pair for Spread at LONG_PX (260 px). */
 const TARGET_R_PX = 16;
 const TARGET_HP_SUB = 2_000_000_000;
@@ -202,7 +202,7 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_flame Lv 4 delivers 858.00 close DPS, positive falloff DPS near its 154 px cap, and 0 DPS beyond cap (Lv 6 cap = 180 px)', () => {
+  it('wpn_flame Lv 4 delivers 858.00 close DPS, positive falloff DPS near its 168 px cap, and 0 DPS beyond cap (Lv 6 cap = 180 px)', () => {
     expect(CONTENT_REGISTRY.weapons.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
     expect(SHARK_FIRE_MAX_EDGE_FX).toBe(180 * 256);
     const inRange = measureDps({ weaponId: 'wpn_flame', level: 4, distancePx: PB_PX });
@@ -216,7 +216,7 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     expect(dps(beyond)).toBe(0);
   });
 
-  it('wpn_flame: 264 / 425 / 624 / 858 / 1,176 / 1,545 close DPS at Lv 1..6 with tier-growing hard caps 115 -> 180 px (0 DPS past every cap)', () => {
+  it('wpn_flame: 264 / 425 / 624 / 858 / 1,176 / 1,545 close DPS at Lv 1..6 with tier-growing hard caps 150 -> 180 px (0 DPS past every cap)', () => {
     const expected = [264_000, 425_000, 624_000, 858_000, 1_176_000, 1_545_000] as const;
     for (const level of ALL_6_LEVELS) {
       const capPx = FLAME_TIER_CAPS_PX[level - 1]!;

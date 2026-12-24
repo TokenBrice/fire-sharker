@@ -1,18 +1,16 @@
 // Overhauls v4 — `wpn_flame` (HG-9 Iron Bastion) Breach Flak Cannon Overhaul visuals
-// (docs/plans/bulwark-iron-bastion-revamp.md §4). Gunmetal Steel + Solar Brass / Tungsten White-Gold theme.
+// (docs/plans/playtest-v2-bastion-chakram-stasis.md §1). Gunmetal Steel + Solar Brass / Tungsten White-Gold theme.
 //
-//   BARRAGE   Recoil Drive: subtle brass recoil-drive thruster flare while pushing forward (`UP`);
-//             Shrapnel Craters: brass-rimmed impact craters glued to the scroll.
-//             Flak Beacons: a charge arc at the flak wall while the local pilot holds still or holds Focus (the beacon
-//             sprite is L5).
-//             Iron Curtain: a taut steel-brass concussion barrier along every link between consecutive beacons; a boss
-//             part the barrier crosses glows with a tungsten-brass lock ring, a part with only a beacon a dimmer one.
-//   BREACH    Overpressure / Bunker Buster: every pressure-charged shell carries a core that brightens step by step
-//             with its stamped pressure (4 / 8 readable steps); a nose pressure gauge (local pilots) fills with held
-//             Focus and stays up while cooling unfocused (dimmer), full Bunker Buster = tungsten ring;
-//             fractured units flicker tungsten-gold. Shrapnel bursts are the sim's `plasma_burst` proc. Everything here
-//             is translucent L4d vector work, so opaque player-fire core coverage never moves.
-//   BASTION   Flak Screen / Counter-Battery: a concussive flak pulse expands to 96 px. Aegis Flak Ring: a faint 56 px
+//   FLAK WALL Airburst Wall: local wide-arc focus bracket at the flak wall showing the +35% widened arc.
+//             Concussion Shells / Bunker Buster: focused shells carry a bright translucent tungsten concussion core;
+//             fractured units flicker tungsten-gold; Bunker Buster Flak Smoke clouds (`swap_shockwave` hazards) render
+//             as translucent 30 px 50%-slow smoke circles at the flak wall (bright rim while projecting a slow field).
+//   BARRAGE   Recoil Strafe: crisp brass thruster flare while moving in any direction (`REG_MOVING`), angled subtly with
+//             unfocused strafe lean; Shrapnel Craters: brass-rimmed impact craters glued to the scroll.
+//             Drop Mines: local mobile deployment progress arc at the flak wall as the 60 t timer charges while moving.
+//             Rolling Barrage: taut steel-brass concussion curtain along consecutive Drop Mines; a boss part the curtain
+//             crosses glows with a tungsten-brass lock ring, a part with only a mine a dimmer one.
+//   BASTION   Flak Screen / Counter-Battery: concussive flak pulse expands to 96 px. Aegis Flak Ring: faint 56 px
 //             steel-brass track of the shield ring (owner- or midpoint-centred, wider while the partner link holds); it
 //             flares, and the boss part it reaches gets a lock ring, while the ring touches a boss part.
 //
@@ -28,8 +26,7 @@ import { drawResponse } from './response';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 const WEAPON_ID = 'wpn_flame' as const;
-const LANCE_2 = WEAPON_UPGRADES.wu_flame_lance_2.params;
-const LANCE_3 = WEAPON_UPGRADES.wu_flame_lance_3.params;
+const LANCE_1 = WEAPON_UPGRADES.wu_flame_lance_1.params;
 const NAPALM_2 = WEAPON_UPGRADES.wu_flame_napalm_2.params;
 const NAPALM_3 = WEAPON_UPGRADES.wu_flame_napalm_3.params;
 const BACKDRAFT_1 = WEAPON_UPGRADES.wu_flame_backdraft_1.params;
@@ -46,21 +43,20 @@ const BIT = {
   backdraft2: 1 << WEAPON_UPGRADES.wu_flame_backdraft_2.bit,
   backdraft3: 1 << WEAPON_UPGRADES.wu_flame_backdraft_3.bit,
 } as const;
-// Mirrors of the sim Overpressure model (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
-const HEAT_STEP_DAMAGE_BPS = 2_500;
-const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 10_000) / HEAT_STEP_DAMAGE_BPS));
-const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 20_000) / HEAT_STEP_DAMAGE_BPS));
-const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 12;
-/** Sim flame registers (`p.overhaulRegs`): pressure steps, beacon hold, next flak pulse tick, forward push. */
-const REG_HEAT_STEPS = 2;
-const REG_PLANT_HOLD = 4;
+
+// Mirrors of the sim registers (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
+const MINE_PERIOD_TICKS = NAPALM_2.periodTicks ?? 60;
+const REG_MINE_CHARGE = 4;
 const REG_PULSE_NEXT_TICK = 6;
-const REG_FORWARD_PUSH = 7;
+const REG_MOVING = 7;
+const FLAK_SMOKE_KIND = 'swap_shockwave';
 const PULSE_TICKS = 14;
 const LINK_HALF_WIDTH_PX = (NAPALM_3.linkWidthFx ?? 2_048) / FX_SCALE;
 /** Aegis shield hit radius (the sim's shared orbiter radius, 3 px). */
 const AEGIS_CUTTER_RADIUS_PX = 3;
+const CONE_SCALE = (LANCE_1.coneBps ?? 13_500) / 10_000;
 const TWO_PI = Math.PI * 2;
+const ANG_TO_RAD = TWO_PI / 1024;
 
 const GLOW = { width: 1, color: 0, alpha: 1 };
 const CORE = { width: 1, color: 0, alpha: 1 };
@@ -77,7 +73,7 @@ function interpY(p: Readonly<PlayerState>, alpha: number): number {
   return px(p.prevY + (p.y - p.prevY) * alpha);
 }
 
-/** The pilot's planted beacons oldest → newest into `LINK_ANCHORS` (mirrors the sim's Iron Curtain link order). */
+/** The pilot's planted Drop Mines oldest → newest into `LINK_ANCHORS` (mirrors the sim's Rolling Barrage link order). */
 function collectAnchors(world: Readonly<WorldState>, pilot: number): number {
   let n = 0;
   for (const s of world.pools.playerShots) {
@@ -92,6 +88,95 @@ function collectAnchors(world: Readonly<WorldState>, pilot: number): number {
     n += 1;
   }
   return n;
+}
+
+/** Exact tier flak-wall cap (`150–180 px` from the nose): strictly unchanged under Focus. */
+function tipReachPx(p: Readonly<PlayerState>): number {
+  const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
+  return px(cap);
+}
+
+/** Outer half-angle (radians) of the pilot's current tier under Airburst Wall (`coneBps = 13_500`). */
+function airburstHalfRad(p: Readonly<PlayerState>): number {
+  const tier = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel);
+  let widest = 0;
+  for (const em of tier.emitters) if (em.spreadAng > widest) widest = em.spreadAng;
+  return Math.max(14, widest * CONE_SCALE * 0.5) * ANG_TO_RAD;
+}
+
+/** Airburst Wall (`wu_flame_lance_1`): local wide focus bracket along the flak wall showing the +35% widened arc. */
+function drawAirburstBracket(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  if (!p.focused || p.status !== 'Alive') return;
+  const { g, scale, colors, alpha } = frame;
+  const cx = (p.echoTicks > 0 ? px(p.echoX) : interpX(p, alpha)) * scale;
+  const cy = (p.echoTicks > 0 ? px(p.echoY) : interpY(p, alpha)) * scale;
+  const reach = tipReachPx(p) * scale;
+  const half = airburstHalfRad(p);
+  const a0 = -Math.PI / 2 - half;
+  const a1 = -Math.PI / 2 + half;
+  const hot = (p.upgradeMask & BIT.lance3) !== 0;
+
+  GLOW.width = 2.5 * scale;
+  GLOW.color = hot ? colors.sparkHot!.color : colors.torchRing!.color;
+  GLOW.alpha = frame.reducedFlash ? 0.24 : 0.3;
+  g.moveTo(cx + Math.cos(a0) * reach, cy + Math.sin(a0) * reach)
+    .arc(cx, cy, reach, a0, a1)
+    .stroke(GLOW);
+
+  CORE.width = scale;
+  CORE.color = hot ? colors.sparkHot!.color : colors.sparkTorchCrest!.color;
+  CORE.alpha = 0.5;
+  const tick = 5 * scale;
+  const lx = cx + Math.cos(a0) * reach;
+  const ly = cy + Math.sin(a0) * reach;
+  const rx = cx + Math.cos(a1) * reach;
+  const ry = cy + Math.sin(a1) * reach;
+  g.moveTo(lx, ly).lineTo(lx - Math.cos(a0) * tick, ly - Math.sin(a0) * tick)
+    .moveTo(rx, ry).lineTo(rx - Math.cos(a1) * tick, ry - Math.sin(a1) * tick)
+    .stroke(CORE);
+}
+
+/** Concussion Shells / Bunker Buster (`wu_flame_lance_2` / `3`): translucent tungsten core on focused primary shells. */
+function drawConcussionShells(frame: OverhaulRenderFrame, pilot: number, rank3: boolean): void {
+  const { g, scale, colors, alpha } = frame;
+  for (const s of frame.world.pools.playerShots) {
+    if (!s.active || s.pilot !== pilot || !s.firedFocused || s.genDepth !== 0 || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
+    const x = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
+    const y = px(s.prevY + (s.y - s.prevY) * alpha) * scale;
+    const r = (rank3 ? 2.5 : 1.8) * scale;
+    FILL.color = colors.torchEmberHot!.color;
+    FILL.alpha = rank3 ? 0.42 : 0.3;
+    g.circle(x, y, r + scale).fill(FILL);
+    FILL.color = colors.sparkHot!.color;
+    FILL.alpha = rank3 ? 0.65 : 0.45;
+    g.circle(x, y, r).fill(FILL);
+  }
+}
+
+/** Bunker Buster (`wu_flame_lance_3`): 30 px translucent 50%-slow Flak Smoke clouds at the flak wall. */
+function drawFlakSmoke(frame: OverhaulRenderFrame, pilot: number): void {
+  const { g, scale, colors, world } = frame;
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.kind !== FLAK_SMOKE_KIND || h.pilot !== pilot) continue;
+    const life = h.maxTicks > 0 ? Math.min(1, h.remainingTicks / h.maxTicks) : 1;
+    const x = px(h.x) * scale;
+    const y = px(h.y) * scale;
+    const r = px(h.radiusFx) * scale;
+    let slow = false;
+    for (const f of world.slowFields) {
+      if (f.active && f.ownerPilot === pilot && f.kind === 0 && f.x0 === h.x && f.y0 === h.y && f.radiusFx === h.radiusFx) {
+        slow = true;
+        break;
+      }
+    }
+    FILL.color = colors.slagBase!.color;
+    FILL.alpha = (0.1 + 0.1 * life) * (frame.reducedFlash ? 0.8 : 1);
+    g.circle(x, y, r).fill(FILL);
+    GLOW.width = (slow ? 1.5 : 1) * scale;
+    GLOW.color = slow ? colors.sparkTorchCrest!.color : colors.torchEmber!.color;
+    GLOW.alpha = (slow ? 0.24 + 0.26 * life : 0.14 + 0.16 * life) * (frame.reducedFlash ? 0.8 : 1);
+    g.circle(x, y, r).stroke(GLOW);
+  }
 }
 
 function drawPatches(frame: OverhaulRenderFrame, pilot: number): void {
@@ -117,24 +202,34 @@ function drawPatches(frame: OverhaulRenderFrame, pilot: number): void {
   }
 }
 
-/** Recoil Drive (`wu_flame_napalm_1`): subtle crisp brass thruster flare when pushing forward (`UP`). */
-function drawRecoilDrive(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
-  if (p.status !== 'Alive' || (p.overhaulRegs[REG_FORWARD_PUSH] ?? 0) === 0) return;
+/** Recoil Strafe (`wu_flame_napalm_1`): subtle brass thruster flare while moving in any direction. */
+function drawRecoilStrafe(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  if (p.status !== 'Alive' || (p.overhaulRegs[REG_MOVING] ?? 0) === 0) return;
   const { g, scale, colors, alpha } = frame;
   const rx = interpX(p, alpha) * scale;
   const ry = (interpY(p, alpha) + 12) * scale;
   const pulse = frame.reducedFlash ? 0 : (frame.vfxTick & 3) * 0.05;
   const len = (frame.reducedMotion ? 5 : 5 + ((frame.vfxTick >> 1) & 3)) * scale;
+  const skew = p.focused ? 0 : -(p.steerBps / 10_000) * 3 * scale;
   GLOW.width = 3 * scale;
   GLOW.color = colors.torchRing!.color;
   GLOW.alpha = 0.34 + pulse;
-  g.moveTo(rx - 5 * scale, ry).lineTo(rx - 5 * scale, ry + len).moveTo(rx + 5 * scale, ry).lineTo(rx + 5 * scale, ry + len).stroke(GLOW);
+  g.moveTo(rx - 5 * scale, ry)
+    .lineTo(rx - 5 * scale + skew, ry + len)
+    .moveTo(rx + 5 * scale, ry)
+    .lineTo(rx + 5 * scale + skew, ry + len)
+    .stroke(GLOW);
   CORE.width = scale;
   CORE.color = colors.sparkTorchCrest!.color;
   CORE.alpha = 0.65;
-  g.moveTo(rx - 5 * scale, ry).lineTo(rx - 5 * scale, ry + len * 0.65).moveTo(rx + 5 * scale, ry).lineTo(rx + 5 * scale, ry + len * 0.65).stroke(CORE);
+  g.moveTo(rx - 5 * scale, ry)
+    .lineTo(rx - 5 * scale + skew * 0.65, ry + len * 0.65)
+    .moveTo(rx + 5 * scale, ry)
+    .lineTo(rx + 5 * scale + skew * 0.65, ry + len * 0.65)
+    .stroke(CORE);
 }
 
+/** Rolling Barrage (`wu_flame_napalm_3`): steel-brass curtain links between consecutive Drop Mines + boss bite rings. */
 function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
   const { g, scale, colors, world } = frame;
   const n = collectAnchors(world, pilot);
@@ -154,7 +249,6 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
     CORE.color = colors.sparkTorchCrest!.color;
     CORE.alpha = 0.62;
     g.moveTo(ax, ay).lineTo(bx, by).stroke(CORE);
-    // Concussive flak-barrier ticks pulsing along the Iron Curtain link.
     if (frame.reducedMotion) continue;
     const segs = 6;
     for (let k = 1; k < segs; k++) {
@@ -166,7 +260,7 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
     }
     g.stroke(CORE);
   }
-  // Walled boss parts (the Iron Curtain boss condition): a barrier across the part = full lock, beacon on it = half.
+  // Rolling Barrage boss condition: a curtain across the part = full lock, mine on it = half.
   if (n > 0) {
     for (const e of world.pools.enemies) {
       if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
@@ -188,12 +282,6 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
     }
   }
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
-}
-
-/** Exact tier flak-wall reach (`115–180 px` from the nose): strictly unchanged under Focus (zero Focus range crutch). */
-function tipReachPx(p: Readonly<PlayerState>): number {
-  const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
-  return px(cap);
 }
 
 /** Squared distance (px²) from (`x`, `y`) to the segment `a`–`b` (float mirror of the sim's segment test). */
@@ -222,13 +310,13 @@ function drawBossBite(frame: OverhaulRenderFrame, e: Readonly<{ x: number; y: nu
   g.circle(px(e.x) * scale, px(e.y) * scale, r).stroke(CORE);
 }
 
-function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
-  const held = p.overhaulRegs[REG_PLANT_HOLD] ?? 0;
-  if (held <= 0 || held >= STILL_HOLD_TICKS) return;
+/** Drop Mines (`wu_flame_napalm_2`): local mobile deployment gauge/arc at the flak wall while moving & firing. */
+function drawMineCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  const charge = p.overhaulRegs[REG_MINE_CHARGE] ?? 0;
+  if (charge <= 0 || charge >= MINE_PERIOD_TICKS) return;
   const { g, scale, colors, alpha } = frame;
-  const rx = interpX(p, alpha) * scale;
-  const ry = (interpY(p, alpha) - tipReachPx(p)) * scale;
-  // A dark socket preserves the brass planting sweep on snow and over active flak bursts.
+  const rx = (p.echoTicks > 0 ? px(p.echoX) : interpX(p, alpha)) * scale;
+  const ry = ((p.echoTicks > 0 ? px(p.echoY) : interpY(p, alpha)) - tipReachPx(p)) * scale;
   GLOW.width = 4 * scale;
   GLOW.color = colors.slagBase!.color;
   GLOW.alpha = 0.8;
@@ -236,73 +324,12 @@ function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): 
   CORE.width = 2 * scale;
   CORE.color = colors.sparkTorchCrest!.color;
   CORE.alpha = 0.95;
-  const sweep = (held / STILL_HOLD_TICKS) * TWO_PI;
+  const sweep = (charge / MINE_PERIOD_TICKS) * TWO_PI;
   g.moveTo(rx, ry - 7 * scale).arc(rx, ry, 7 * scale, -Math.PI / 2, -Math.PI / 2 + sweep).stroke(CORE);
 }
 
-/** Overpressure ceiling of the pilot's BREACH build (0 below Overpressure). */
-function heatMax(mask: number): number {
-  if ((mask & BIT.lance3) !== 0) return HEAT_MAX_3;
-  return (mask & BIT.lance2) !== 0 ? HEAT_MAX_2 : 0;
-}
-
-/** Live Overpressure of the pilot (the sim's pressure register, which the next volley stamps). */
-function pilotHeat(p: Readonly<PlayerState>, max: number): number {
-  if (max === 0) return 0;
-  return Math.max(0, Math.min(max, p.overhaulRegs[REG_HEAT_STEPS] ?? 0));
-}
-
-/**
- * Nose Overpressure gauge (local pilots): one brass pip per pressure step, brightening to tungsten white at cap;
- * full Bunker Buster adds a hot tungsten ring. Shows while Focus is held and, dimmer, while pressure cools unfocused.
- */
-function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max: number): void {
-  const heat = pilotHeat(p, max);
-  if (!p.focused && heat === 0) return;
-  const dim = p.focused ? 1 : 0.6;
-  const { g, scale, colors, alpha } = frame;
-  const rx = interpX(p, alpha) * scale;
-  const ry = (interpY(p, alpha) - 14) * scale;
-  const pitch = 3;
-  const x0 = rx - ((max * pitch - 1) / 2) * scale;
-  for (let k = 0; k < max; k++) {
-    const lit = k < heat;
-    FILL.color = lit && heat === max ? colors.sparkHot!.color : lit ? colors.torchEmberHot!.color : colors.torchEmber!.color;
-    FILL.alpha = (lit ? 0.85 : 0.25) * dim;
-    g.rect(x0 + k * pitch * scale, ry - (lit ? scale : 0), 2 * scale, (lit ? 3 : 2) * scale).fill(FILL);
-  }
-  if (heat === max && (p.upgradeMask & BIT.lance3) !== 0) {
-    CORE.width = scale;
-    CORE.color = colors.sparkHot!.color;
-    CORE.alpha = (frame.reducedFlash ? 0.5 : 0.4 + 0.2 * ((frame.vfxTick >> 2) & 1)) * dim;
-    g.circle(rx, ry - 4 * scale, 4 * scale).stroke(CORE);
-  }
-}
-
-/**
- * Overpressure shells: a translucent tungsten core over every charged primary that brightens step by step with its
- * stamped pressure (solar brass at step 1, tungsten white at full pressure).
- */
-function drawHeatedJets(frame: OverhaulRenderFrame, pilot: number): void {
-  const { g, scale, colors, alpha } = frame;
-  for (const s of frame.world.pools.playerShots) {
-    // The sim stamps BREACH pressure as the shot's Overhaul condition level (`steps × 10_000 / maxSteps`).
-    if (!s.active || s.pilot !== pilot || s.conditionBps <= 0 || s.genDepth !== 0 || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
-    const t = Math.min(1, s.conditionBps / 10_000);
-    const x = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
-    const y = px(s.prevY + (s.y - s.prevY) * alpha) * scale;
-    const r = (1 + 1.5 * t) * scale;
-    FILL.color = colors.torchEmberHot!.color;
-    FILL.alpha = 0.2 + 0.25 * t;
-    g.circle(x, y, r + scale).fill(FILL);
-    FILL.color = colors.sparkHot!.color;
-    FILL.alpha = 0.1 + 0.6 * t;
-    g.circle(x, y, r).fill(FILL);
-  }
-}
-
-/** Bunker Buster: fractured units this pilot tagged flicker tungsten-gold (the generic L5 fracture embers sit underneath). */
-function drawWhiteHeatBurns(frame: OverhaulRenderFrame, pilot: number): void {
+/** Bunker Buster (`wu_flame_lance_3`): fractured stage units this pilot tagged flicker tungsten-gold. */
+function drawFracturedBurns(frame: OverhaulRenderFrame, pilot: number): void {
   const { g, scale, colors } = frame;
   for (const e of frame.world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.burnTicks <= 0 || e.burnPilot !== pilot || e.bossPartId !== null) continue;
@@ -388,25 +415,33 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
     if ((mask & BIT.napalm1) !== 0) {
       drawPatches(frame, p.pilot);
-      drawRecoilDrive(frame, p);
+      drawRecoilStrafe(frame, p);
     }
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
     if ((mask & BIT.backdraft1) !== 0) drawThermalPulse(frame, p);
     if ((mask & BIT.backdraft2) !== 0) {
       for (const shot of frame.world.pools.playerShots) {
-        if (shot.active && shot.pilot === p.pilot && shot.weaponId === WEAPON_ID && shot.genDepth > 0 &&
-          shot.shotBehavior === SHOT_BEHAVIOR.STANDARD && shot.isShrapnel && !shot.isBombShrapnel) {
+        if (
+          shot.active &&
+          shot.pilot === p.pilot &&
+          shot.weaponId === WEAPON_ID &&
+          shot.genDepth > 0 &&
+          shot.shotBehavior === SHOT_BEHAVIOR.STANDARD &&
+          shot.isShrapnel &&
+          !shot.isBombShrapnel
+        ) {
           drawResponse(frame, shot, false);
         }
       }
     }
     if ((mask & BIT.backdraft3) !== 0) drawAegisRing(frame, p);
-    const max = heatMax(mask);
-    if (max > 0) drawHeatedJets(frame, p.pilot);
-    if ((mask & BIT.lance3) !== 0) drawWhiteHeatBurns(frame, p.pilot);
+    if ((mask & BIT.lance2) !== 0) drawConcussionShells(frame, p.pilot, (mask & BIT.lance3) !== 0);
+    if ((mask & BIT.lance3) !== 0) {
+      drawFlakSmoke(frame, p.pilot);
+      drawFracturedBurns(frame, p.pilot);
+    }
     if (!local) continue;
-    if ((mask & BIT.napalm2) !== 0) drawStillCharge(frame, p);
-    if (max > 0) drawHeatGauge(frame, p, max);
+    if ((mask & BIT.lance1) !== 0) drawAirburstBracket(frame, p);
+    if ((mask & BIT.napalm2) !== 0) drawMineCharge(frame, p);
   }
 }
-
