@@ -23,7 +23,7 @@
     "track_l"
    ],
    "rawSource": "tools/spritegen/units/s1lm/controlTower.ts",
-   "colors": 16
+   "colors": 15
   },
   {
    "id": "v8p_lm_s1_vault_sheds",
@@ -44,7 +44,7 @@
     "track_l"
    ],
    "rawSource": "tools/spritegen/units/s1lm/hangarRow.ts",
-   "colors": 16
+   "colors": 15
   },
   {
    "id": "v8p_lm_s1_bowsers",

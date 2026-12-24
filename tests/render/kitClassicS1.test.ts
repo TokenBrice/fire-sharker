@@ -18,8 +18,8 @@ const PINNED = {
   palette: '4a3cfc980295fbb9c829f6a840c8dd6076e587cc00c7c4d27e26a25a07d882b4',
   kitJson: 'a4a7bf1f0e393401fe3e7eeda99d47a2d1fbcf5817d62079b3ee5f9678029f58',
   kitPng: 'b8191bd09bf0bf14ff34d6adeb0a48a96410a372239ce92fe34a40fbed83a1c4',
-  lmManifest: '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
-  lmPng: '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
+  lmManifest: '1a7acdee4e2aa35d3fa33e986d559569195e4e932cad13a1528664f0a80ca3d4',
+  lmPng: 'b9ba980e89d740e9d22a6335a8c48a6cda38426b3cd3e274552842a385c3b12b',
 };
 
 interface Palette { stage: string; order: string[]; shared: { black: string }; [k: string]: unknown }

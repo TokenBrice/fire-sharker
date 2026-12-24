@@ -107,7 +107,7 @@
    ],
    "shadowTint": "snow",
    "rawSource": "coded",
-   "colors": 12
+   "colors": 14
   },
   {
    "id": "v8p_lm_s9_supply_huts",
@@ -128,7 +128,7 @@
    ],
    "shadowTint": "snow",
    "rawSource": "coded (PixelLab k9_lm_huts_pixen_* rejected: oblique view, unreadable)",
-   "colors": 14
+   "colors": 15
   },
   {
    "id": "v8p_lm_s9_snowcat_wreck",
@@ -149,7 +149,7 @@
    ],
    "shadowTint": "snow",
    "rawSource": "coded",
-   "colors": 10
+   "colors": 13
   },
   {
    "id": "v8p_lm_s9_nunatak",
@@ -173,5 +173,5 @@
    "colors": 9
   }
  ],
- "imageSha256": "d308ad3f55449c8a0d37516b59247199624956a1cef93a5d7dd12c281037b411"
+ "imageSha256": "6abc0b4455700f12badcacd7edf7c3e8d01180ccbefa6a8f66968825c95df316"
 }
