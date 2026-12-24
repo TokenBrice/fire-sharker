@@ -63,6 +63,17 @@ export const SECTOR_6: SectorDef = {
     },
     { id: 'ace_flyby_right', startXFx: -3_072, startYFx: 20_480, steps: [{ angle1024: 32, durationTicks: 120, speedBps: 16_000 }] },
     { id: 'ace_flyby_left', startXFx: 72_192, startYFx: 30_720, steps: [{ angle1024: 480, durationTicks: 90, speedBps: 23_000 }] },
+    // Starboard lower cloud-break sweep (mirror of `bomber_cruise_sweep` on a lower Y band so port & starboard capital ships stay clear).
+    {
+      id: 'bomber_cruise_sweep_right', startXFx: 73_216, startYFx: 48_128,
+      steps: [
+        { angle1024: 512, durationTicks: 90, fireActive: true, speedBps: 10_000 },
+        { angle1024: 512, durationTicks: 90, fireActive: true, speedBps: 10_000 },
+        { angle1024: 496, durationTicks: 90, fireActive: true, speedBps: 10_000 },
+        { angle1024: 480, durationTicks: 90, fireActive: true, speedBps: 10_000 },
+        { angle1024: 464, durationTicks: 90, fireActive: true, speedBps: 10_000 },
+      ],
+    },
   ],
   segments: [
     /* ---- seg0: Parting Clouds Ascent (810t, 'cloud_abyss', ZERO ground spawns) ---- */
@@ -76,8 +87,8 @@ export const SECTOR_6: SectorDef = {
         { atTick: 23, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 20,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
-        // Citadel carrier launch through the parting clouds: three frigates in a flat left-edge cruise.
-        { atTick: 88, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 30,
+        // Citadel carrier launch through the parting clouds: three frigates spaced cleanly in a left-edge cruise.
+        { atTick: 60, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 75,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Rail drone pair on a high hairpin patrol above the cloud break.
         { atTick: 70, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
@@ -85,22 +96,22 @@ export const SECTOR_6: SectorDef = {
         { atTick: 98, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave',
           coopOnly: true },
-        // Aerial Super Bomber gauntlet: left-edge five-leg cruise sweep through the cloud break (launched early
-        // so its long arc has left the field before the Cloud Sea Break transit).
-        { atTick: 113, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        // Red Blimp #1 -> guaranteed Power pickup (clear left flank away from the frigates).
+        // Starboard frigate leading the lower right-edge cloud-break sweep ahead of the slower Super Bomber.
+        { atTick: 113, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:4' },
+        // Red Blimp #1 -> guaranteed Power pickup (clear starboard upper lane away from both cruise sweeps).
         { atTick: 190, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 3_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        // Starboard frigate cruising the opposite cloud break.
-        { atTick: 215, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+          xFracBps: 7_800, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
+        // Aerial Super Bomber gauntlet: starboard five-leg cruise sweep trailing the lead frigate (launched early
+        // so its long arc has left the field before the Cloud Sea Break transit).
+        { atTick: 215, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'custom:4' },
         // Squadron 2: counter-clockwise barrel-loop aces (Squadron-Wipe -> medal cache).
         { atTick: 242, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'ace_loop_ccw',
           formationId: 2, formationBonusDrop: 'medal_cache' },
         { atTick: 307, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
         { atTick: 450, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
         // Squadron 3: high hairpin U-turn aces (Squadron-Wipe -> medal cache), with a rail pair on the opposite hairpin.
@@ -229,8 +240,8 @@ export const SECTOR_6: SectorDef = {
           xFracBps: 6_800, xStepBps: -2_200, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 414, enemyId: 'enemy_citadel_flak_turret', count: 2, spacingTicks: 50,
           xFracBps: 2_400, xStepBps: 5_200, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        // Citadel Deck destructible hangar (starboard armor band).
-        { atTick: 460, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+        // Citadel Deck destructible hangar (starboard armor band, spaced clear of the t=464 flak turret).
+        { atTick: 494, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
         // Deck pincer dive after the sweep flock has left (never two ace squads firing together).
         { atTick: 520, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
@@ -340,8 +351,8 @@ export const SECTOR_6: SectorDef = {
         { atTick: 89, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // High-Altitude Armored Zeppelin -> guaranteed module crate (exempt).
-        { atTick: 120, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+        // High-Altitude Armored Zeppelin -> guaranteed module crate (exempt, exits before mini-boss hovers at center).
+        { atTick: 75, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
         { atTick: 190, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
