@@ -78,7 +78,14 @@ import { trophyBoonMagnitude } from '@sim/state/pilotStats';
 import { BOSS_DUEL_STATE, type BossRuntimeState, type PlayerState, type WorldState } from '@sim/state/world';
 import { grantFullBombFractionFragments } from './capacitor';
 import { addScore, awardExtend } from './economy';
-import { attackBaseTelegraphTicks, cancelBeamsForSource, computeBeamMaxAgeTicks, populateBeamFields, resolveAttackTelegraphTicks } from './enemies';
+import {
+  STRAFE_Y_FX,
+  attackBaseTelegraphTicks,
+  cancelBeamsForSource,
+  computeBeamMaxAgeTicks,
+  populateBeamFields,
+  resolveAttackTelegraphTicks,
+} from './enemies';
 import { jamTimerAdvances } from './overhaulCore';
 import { grantFullDismantleReroll } from './refitOffer';
 import { grantFullDismantleTrophies } from './progression';
@@ -1599,6 +1606,41 @@ function applyBossAddLeadIn(world: WorldState, slot: EnemySlot, def: EnemyDef): 
   slot.y -= leadIn * ENTRY_STEP.dyFx;
 }
 
+const CATAPULT_MARGIN_FX = 2_048;
+
+/**
+ * Computes symmetric deck-catapult X placement for sibling `index` of `count`, keeping
+ * `min(7_168, max(4_096, hullRFx * 2 + 1_024))` Fx between adjacent siblings (capped to fit
+ * the playfield width) and shifting the formation center inward near edges so siblings never collapse.
+ */
+export function computeCatapultSpawnX(
+  partXFx: number,
+  count: number,
+  index: number,
+  hullRFx: number,
+): { readonly anchorXFx: number; readonly spawnXFx: number } {
+  if (count <= 1) {
+    const x = clampInt(partXFx, CATAPULT_MARGIN_FX, PLAYFIELD_W_FX - CATAPULT_MARGIN_FX);
+    return { anchorXFx: x, spawnXFx: x };
+  }
+  const desiredStepFx = minInt(7_168, maxInt(4_096, hullRFx * 2 + 1_024));
+  const maxFitStepFx = divTrunc(PLAYFIELD_W_FX - CATAPULT_MARGIN_FX * 2, count - 1);
+  const spanStepFx = minInt(desiredStepFx, maxFitStepFx);
+  const halfTotalSpan = divTrunc((count - 1) * spanStepFx, 2);
+  const minAnchor = CATAPULT_MARGIN_FX + halfTotalSpan;
+  const maxAnchor = PLAYFIELD_W_FX - CATAPULT_MARGIN_FX - halfTotalSpan;
+  const anchorXFx =
+    minAnchor <= maxAnchor
+      ? clampInt(partXFx, minAnchor, maxAnchor)
+      : divTrunc(PLAYFIELD_W_FX, 2);
+  const spawnXFx = clampInt(
+    anchorXFx + divTrunc((2 * index - (count - 1)) * spanStepFx, 2),
+    CATAPULT_MARGIN_FX,
+    PLAYFIELD_W_FX - CATAPULT_MARGIN_FX,
+  );
+  return { anchorXFx, spawnXFx };
+}
+
 function stepBossSummons(
   world: WorldState,
   registry: ContentRegistry,
@@ -1641,30 +1683,20 @@ function stepBossSummons(
       const slot = at(world.pools.enemies, idx);
       const hp = scaleBps(def.maxHpSub, summon.hpScaleBps);
       const partSlot = summon.spawnFromPart === true ? reqSlot : null;
+      const hullR = def.shotHitRadiusFx ?? def.hitboxRadiusFx;
       let spawnX: number;
+      let spawnY = partSlot !== null ? clampInt(partSlot.y, CATAPULT_MARGIN_FX, PLAYFIELD_H_FX - 8_192) : 0;
       if (partSlot !== null) {
-        if (toSpawn > 1) {
-          const margin = 2_048;
-          const spanStepFx = maxInt(4_096, (def.visHalfWFx ?? def.hitboxRadiusFx) * 2 + 1_024);
-          const halfTotalSpan = divTrunc((toSpawn - 1) * spanStepFx, 2);
-          const minAnchor = margin + halfTotalSpan;
-          const maxAnchor = PLAYFIELD_W_FX - margin - halfTotalSpan;
-          const anchorX =
-            minAnchor <= maxAnchor
-              ? clampInt(partSlot.x, minAnchor, maxAnchor)
-              : divTrunc(PLAYFIELD_W_FX, 2);
-          spawnX = clampInt(
-            anchorX + divTrunc((2 * k - (toSpawn - 1)) * spanStepFx, 2),
-            margin,
-            PLAYFIELD_W_FX - margin,
-          );
-        } else {
-          spawnX = clampInt(partSlot.x, 2_048, PLAYFIELD_W_FX - 2_048);
+        const placement = computeCatapultSpawnX(partSlot.x, toSpawn, k, hullR);
+        spawnX = placement.spawnXFx;
+        if (toSpawn > 1 && summon.path === 'dive') {
+          // Vertical echelon stagger keeps diving siblings separated even while homing toward the same pilot.
+          const diveStepYFx = maxInt(6_144, hullR * 2 + 2_048);
+          spawnY = clampInt(spawnY - k * diveStepYFx, -12_288, PLAYFIELD_H_FX - 8_192);
         }
       } else {
-        spawnX = clampInt(divTrunc(PLAYFIELD_W_FX * (k + 1), toSpawn + 1), 2_048, PLAYFIELD_W_FX - 2_048);
+        spawnX = clampInt(divTrunc(PLAYFIELD_W_FX * (k + 1), toSpawn + 1), CATAPULT_MARGIN_FX, PLAYFIELD_W_FX - CATAPULT_MARGIN_FX);
       }
-      const spawnY = partSlot !== null ? clampInt(partSlot.y, 2_048, PLAYFIELD_H_FX - 8_192) : 0;
       slot.enemyId = summon.enemyId;
       slot.layer = def.layer;
       slot.x = spawnX;
@@ -1674,7 +1706,7 @@ function stepBossSummons(
       slot.hpSub = hp;
       slot.maxHpSub = hp;
       slot.armorBps = def.armorBps;
-      slot.radiusFx = def.shotHitRadiusFx ?? def.hitboxRadiusFx;
+      slot.radiusFx = hullR;
       slot.bodyRadiusFx = def.hitboxRadiusFx;
       slot.contactDamageSub = def.contactDamageSub;
       slot.coopOnly = false;
@@ -1690,6 +1722,17 @@ function stepBossSummons(
       slot.guaranteedDrop = def.guaranteedDrop ?? null;
       initEnemyShutter(slot, def);
       initPathVelocity(slot, def, summon.path);
+      if (partSlot !== null && toSpawn > 1 && summon.path === 'strafe_h') {
+        // Assign distinct horizontal strafe altitudes and outward headings so catapult wingmates peel into
+        // separate lanes instead of collapsing onto y = STRAFE_Y_FX and colliding after wall bounces.
+        const strafeLaneStepYFx = maxInt(5_120, hullR * 2 + 1_536);
+        slot.stateParam = clampInt(
+          maxInt(STRAFE_Y_FX, spawnY) + k * strafeLaneStepYFx,
+          STRAFE_Y_FX,
+          PLAYFIELD_H_FX - 12_288,
+        );
+        slot.vx = (k & 1) === 0 ? -def.moveSpeedFx : def.moveSpeedFx;
+      }
       if (partSlot === null) applyBossAddLeadIn(world, slot, def);
     }
   }

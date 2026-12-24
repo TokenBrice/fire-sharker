@@ -222,7 +222,7 @@ const S10_FLIGHT_PATHS: readonly SplinePathDef[] = [
   { id: 'guard_trench_sway', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_SWAY },    // custom:12
   { id: 'guard_trench_drift', startXFx: 32_512, startYFx: GUARD_SPAWN_Y_FX, steps: GUARD_TRENCH_DRIFT },  // custom:13
   { id: 'relay_fence_drop', startXFx: 34_560, startYFx: RELAY_SPAWN_Y_FX, steps: RELAY_FENCE_DROP },      // custom:14
-  crystalOrbit('relay_orbit_trench_ccw', 148, 85, 10, 12_500, ORBIT_CLIMB_EXIT, 2, true),                // custom:15
+  crystalOrbit('relay_orbit_trench_ccw', 150, 85, 8, 12_500, ORBIT_CLIMB_EXIT, 1, true),                // custom:15
 ];
 
 /** Optional spawn overrides (`formationId`, `splineId`, `isMiniBoss`, an exempt `hpScaleBps`, ...). */
@@ -255,10 +255,16 @@ const relayPair = (atTick: number, xFracBps: number, xStepBps: number, extra: Sp
  */
 const relayGate = (atTick: number, xFracBps: number, xStepBps: number, extra: SpawnExtra = {}): SpawnEventDef =>
   spawn(atTick, 'enemy_sovereign_prism_relay', 2, 0, xFracBps, 'spline', { splineId: 'custom:14', xStepBps, entryOffsetFx: 3_072, ...extra });
-/** Trench corridor lanes safely inside the narrowing 120 px end walls (x in [75, 195]) and clear of plasma vents. */
-const TRENCH_L_BPS = 3_400; // ~92 px (sways in [92, 107])
-const TRENCH_C_BPS = 4_750; // ~128 px (sways in [128, 143])
-const TRENCH_R_BPS = 6_100; // ~165 px (sways in [165, 180])
+/**
+ * Trench corridor lanes honoring the locked wall-clearance contract (lines 23-27):
+ * early lanes stay inside x in [108, 159] px while the conduit is wide, and late lanes tighten
+ * inside [116, 152] px so every flyer hull clears the narrowing 120 px end walls (x in [75, 195]).
+ */
+const TRENCH_L_BPS = 4_000;      // ~108 px (sways in [108, 123])
+const TRENCH_LATE_L_BPS = 4_100; // ~111 px (sways in [111, 126])
+const TRENCH_C_BPS = 4_750;      // ~128 px (sways in [128, 143])
+const TRENCH_LATE_R_BPS = 5_100; // ~138 px (sways in [138, 153])
+const TRENCH_R_BPS = 5_350;      // ~144 px (sways in [144, 159])
 
 /**
  * Trench pack: `count` flyers in trail on a conduit-centre spline, mirrored `staggerBps` apart around `centerBps`.
@@ -490,8 +496,8 @@ export const SECTOR_10: SectorDef = {
         guards(77, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         supercannon(113, 2_600),
         relayTrail(150, 'custom:4', 64),
-        // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt).
-        spawn(182, 'enemy_retrofit_zeppelin', 1, 0, 1_550, 'hover_then_leave', {
+        // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt; x=213 px keeps 52 px hull on-screen).
+        spawn(15, 'enemy_retrofit_zeppelin', 1, 0, 7_900, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
         silo(212, 7_200),
@@ -537,23 +543,23 @@ export const SECTOR_10: SectorDef = {
       events: [
         trenchGuards(8, 5, 'custom:12', 444, {}, TRENCH_C_BPS),
         relayTrail(56, 'custom:7', 40),
-        trenchGuards(104, 4, 'custom:2', 296, {}, TRENCH_L_BPS),
-        trenchPods(152, 3, 'custom:12', 296, {}, TRENCH_R_BPS),
-        trenchGuards(201, 4, 'custom:12', 148, {}, TRENCH_L_BPS),
+        trenchGuards(104, 4, 'custom:2', 296, {}, TRENCH_R_BPS),
+        trenchPods(152, 3, 'custom:12', 296, {}, TRENCH_L_BPS),
+        trenchGuards(201, 4, 'custom:12', 148, {}, TRENCH_R_BPS),
         relayTrail(249, 'custom:15', 64),
-        relaySolo(293, 'custom:8', { xFracBps: TRENCH_C_BPS, entryOffsetFx: 3_072 }),
-        trenchPods(331, 3, 'custom:2', 148, {}, TRENCH_C_BPS),
+        relaySolo(293, 'custom:8', { xFracBps: TRENCH_L_BPS, entryOffsetFx: 3_072 }),
+        trenchPods(331, 3, 'custom:2', 148, {}, TRENCH_L_BPS),
         trenchGuards(371, 4, 'custom:12', 148, {}, TRENCH_R_BPS),
-        trenchGuards(420, 4, 'custom:2', 74, {}, TRENCH_R_BPS),
-        relaySolo(464, 'custom:8', { xFracBps: TRENCH_L_BPS, entryOffsetFx: 3_072 }),
-        trenchGuards(509, 4, 'custom:13', 74, {}, TRENCH_R_BPS),
-        relayTrail(553, 'custom:7', 40),
-        trenchPods(598, 3, 'custom:13', 74, {}, TRENCH_L_BPS),
-        relaySolo(643, 'custom:8', { xFracBps: TRENCH_R_BPS, entryOffsetFx: 3_072 }),
-        trenchGuards(683, 3, 'custom:13', 74, {}, TRENCH_C_BPS),
-        trenchPods(724, 2, 'custom:13', 74, {}, TRENCH_R_BPS),
+        trenchGuards(420, 4, 'custom:12', 74, {}, TRENCH_LATE_R_BPS),
+        relaySolo(464, 'custom:8', { xFracBps: TRENCH_LATE_L_BPS, entryOffsetFx: 3_072 }),
+        trenchGuards(509, 4, 'custom:13', 74, {}, TRENCH_LATE_R_BPS),
+        relayTrail(535, 'custom:15', 48),
+        trenchPods(598, 3, 'custom:13', 74, {}, TRENCH_LATE_L_BPS),
+        relaySolo(655, 'custom:8', { xFracBps: 5_450, entryOffsetFx: 3_072 }),
+        trenchGuards(700, 3, 'custom:13', 74, {}, 4_850),
+        trenchPods(724, 2, 'custom:2', 74, {}, TRENCH_LATE_L_BPS),
         // Pressure-only escort (co-op): no Threat-gated reinforcement inside the lethal conduit.
-        trenchPods(279, 2, 'custom:13', 74, { coopOnly: true }, TRENCH_L_BPS),
+        trenchPods(45, 2, 'custom:13', 74, { coopOnly: true }, TRENCH_L_BPS),
       ],
     },
 

@@ -473,8 +473,8 @@ export const SECTOR_7: SectorDef = {
           xFracBps: X_L3, xStepBps: 3_200, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         { atTick: 286, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'dive_hook_right' },
-        { atTick: 357, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
-          xFracBps: X_R1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+        { atTick: 340, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
+          xFracBps: X_L3, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
         // An inner-column pod holds the left lanes through the central crack.
         { atTick: 418, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
           xFracBps: X_L2, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },

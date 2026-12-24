@@ -9,7 +9,7 @@
 
 ## 1. Diagnosis Summary (Baseline @ `bb4056c6`)
 
-A Threat 5 live-sim sweep across all 20 stages (Core S1–S10 over seeds 1–8 + co-op; Classic C1–C10 solo + co-op) found **113 target stacked-enemy violations** plus **5 boss catapult multi-add launches** (`src/sim/systems/boss.ts` `spawnFromPart`, which places `count: 2` only `2_048 Fx = 8 px` apart on S2, S4, S5, S7, S8):
+A Threat 5 live-sim sweep across all 20 stages (Core S1–S10 over seeds covering all elastic variants + co-op; Classic C1–C10 solo + co-op) found **114 target stacked-enemy violations** (113 in the initial sweep plus 1 pre-existing Core S5 seg4 hover stack discovered during integration) plus **5 boss catapult multi-add launches** (`src/sim/systems/boss.ts` `spawnFromPart`, which placed `count: 2` only `2_048 Fx = 8 px` apart on S2, S4, S5, S7, S8) and 1 boss escort overlap (`boss_s6_otakebi` Phase 2 Ace/Blimp):
 
 | Stage | Target Violations | Primary Stacking Causes |
 | --- | ---: | --- |
@@ -17,7 +17,7 @@ A Threat 5 live-sim sweep across all 20 stages (Core S1–S10 over seeds 1–8 +
 | `sec_2_azure_armada` | 3 | Seg0/Seg3 `destroyer + gunboat` `sea_drift` overlaps; Seg0 `torpedo_bomber` `dive_hook_left/right` overlap. |
 | `sec_3_foundry_rail` | 2 | Seg0 `slag_minelayer` tight `sweep_right_low` spacing (185t); Seg3 co-op `foundry_interceptor` `sweep_right_wave` spacing (124t). |
 | `sec_4_scorched_dune` | 3 | Seg4 `zeppelin + heavy_gunship` hover stack (102t); Seg2/Seg6 `dune_skimmer` + `mirage_ace` spline merges. |
-| `sec_5_frostbound_perimeter` | 0 | Clean in baseline. |
+| `sec_5_frostbound_perimeter` | 1 | Seg4 `retrofit_zeppelin + heavy_gunship` hover stack (`xFracBps: 5_000`) discovered in full elastic/co-op sweep. |
 | `sec_6_sky_citadel` | 10 | Seg0/Seg1 `super_bomber + sky_frigate` fused on `bomber_cruise_sweep` (660t / 387t) & twin `sky_frigate` (630t) + crossing `red_blimp` & `citadel_rail_drone`; Seg2 `destructible_hangar + citadel_flak_turret` (357t); Seg4 `zeppelin + sky_frigate` hover stack. |
 | `sec_7_volcanic_caldera` | 9 | Seg2/Seg4/Seg6 `slag_burrower` stacked on `slag_valve` / `caldera_phalanx` / sibling burrower (349–358t) + `ignis_drill` collisions; Seg0/Seg2 `pyro_cluster_pod` stacked on `red_blimp` / `zeppelin`. |
 | `sec_8_tempest_trench` | 4 | Seg0/Seg2/Seg4 `storm_buoy + abyssal_sub` `sea_drift` overlaps (184–230t); Seg6 `hydro_carrier + abyssal_sub`. |
@@ -42,7 +42,7 @@ Checked across Threat 5 solo (Core seeds `1..8`, Classic seed `7`) and co-op (se
 - **Cross-path pair** (different `path` or `splinePathKey`):
   - **0 pairs** with `dist < thresh` for `>= 40` ticks OR `dist < 10 px` for `>= 22` ticks.
 - **Boss `spawnFromPart` multi-add summons (`src/sim/systems/boss.ts`):**
-  - When `toSpawn >= 2`, space siblings symmetrically by `maxInt(4_096, (def.visHalfWFx ?? def.hitboxRadiusFx) * 2 + 1_024)` (at least `16 px` or full drawn width + `4 px`), shifting the formation center inward if edge clamping would collapse siblings together.
+  - When `toSpawn >= 2`, space siblings symmetrically via `computeCatapultSpawnX` by `minInt(7_168, maxInt(4_096, hullR * 2 + 1_024))` (16–28 px, capped to fit the playfield width so oversized formations never collapse), shifting the formation center inward near edges; apply vertical echelon stagger for `dive` summons and distinct per-sibling `stateParam` strafe altitudes + outward headings for `strafe_h` catapult launches (`src/sim/systems/enemies.ts`) so siblings stay separated through sustained flight.
 
 **Gameplay Preservation Rules for All Spawn Lanes:**
 - Never remove enemies, `P` drops, Armored Zeppelins, crates, mini-bosses, squadrons (`formationId`), or stage mechanics; only adjust `atTick`/`atScrollPx`, `spacingTicks`, `xFracBps`, `xStepBps`, `entryOffsetFx`, or alternate spline lanes (`left`/`right` or custom path offsets) within the existing segment duration and pacing bounds.
@@ -91,4 +91,18 @@ Captures live under gitignored `agents/graphics-review/captures/audit-2026-12-24
 ---
 
 ## 5. Integration Record
-*(To be filled upon wave completion.)*
+
+- **Wave 1A (4 parallel worktree lanes, merged cleanly onto `main`, all worktrees & child branches cleaned up):**
+  - `W1A-1` (`07507152`): `sector1.ts`, `sector2.ts`, `sector3.ts`, `sector4.ts`, `src/sim/systems/boss.ts`
+  - `W1A-2` (`16701dc2`): `sector6.ts`, `sector7.ts`, `sector8.ts`
+  - `W1A-3` (`1421c8c5`): `sector9.ts`, `sector10.ts`
+  - `W1A-4` (`2ea996cb`): `classicStages1to5.ts`, `classicStages6to10.ts`
+- **Coordinator Integration (`cf270199`):**
+  - Fixed pre-existing `sector5.ts` seg4 Zeppelin hover overlap (`5_000 -> 7_200`), added `tests/sim/spawnSeparation.test.ts`, ran initial sim re-freeze (`3_458_662_157 -> 3_266_652_330`), and committed the cross-reviewed 20-stage / 19-boss visual audit ([docs/visual-audit-2026-12-24.md](../visual-audit-2026-12-24.md), audited by 5 parallel Gemini Neon reviewers + cross-reviewed by `gpt-6.3-astra` high & `claude-opus-5-6` high).
+- **Cross-Model Code Review Follow-Up (`gpt-6.3-astra` high + `claude-opus-5-6` high on `cf270199`):**
+  - **P0 resolved:** Fixed all 10 TypeScript errors in `tests/sim/spawnSeparation.test.ts` and expanded co-op coverage to all elastic-variant seeds.
+  - **P1 resolved (`sector10.ts`):** Restored the locked seg5 Reactor Trench wall-clearance contract (`minHullClearPx >= 8 px`, verified by a permanent test in `spawnSeparation.test.ts`), moved seg4 Zeppelin on-screen (`atTick: 15, xFracBps: 7_900`, clearing the 52 px hull half-width), and eliminated all 6 re-introduced seg4/seg5 overlaps.
+  - **P1 resolved (`boss.ts`, `enemies.ts`, `coreS6.ts`):** Extracted `computeCatapultSpawnX` with compact `16–28 px` deck spacing + playfield-fit cap, kept `dive` vertical echelon stagger (S2 Dreadnought reconvergence `114t -> 0t`), added per-sibling `strafe_h` altitude lanes via existing `EnemySlot.stateParam` + outward fan launch (S4 Twin Leviathan Phase 2 & Harpoon Overdrive enrage `11t -> 0t`, S8 Kraken `21t -> 0t`), shifted S6 Otakebi Phase 2 `enemy_red_blimp` (`2_200 -> 5_000`, Ace/Blimp overlap `65t -> 0t`), and added permanent pure + live sustained-flight boss tests to `spawnSeparation.test.ts`.
+  - **Regression fix (`sector7.ts`):** Kept seg4 `enemy_caldera_phalanx` on the left basalt column (`atTick: 340, X_L3`, clear of both the Ignis Drill bore line and the central/right fissures), restoring 100% pass on `tests/sim/originReadability.test.ts`.
+  - **Final Sim Re-Freeze:** `CONTENT_HASH = 4_013_727_428` (`SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` unchanged; all 20 golden windows unchanged in gameplay state relative to `cf270199`).
+  - **Boundary check:** Zero edits to any aircraft / Refit-catalog / `src/sim/systems/weapons/**` files owned by the parallel aircraft session.
