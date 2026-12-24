@@ -40,16 +40,15 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_beam_refr_2: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_2.png', import.meta.url).href,
   wu_beam_refr_3: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_3.png', import.meta.url).href,
   // Volt Wasp (wpn_seeker)
-  // WAVE3A_WIRE: assets/ui/refit/overhaul_wu_seeker_{vector,whip,escort}_{1,2,3}.png
-  wu_seeker_vector_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_1.png', import.meta.url).href,
-  wu_seeker_vector_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_2.png', import.meta.url).href,
-  wu_seeker_vector_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_3.png', import.meta.url).href,
-  wu_seeker_whip_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_1.png', import.meta.url).href,
-  wu_seeker_whip_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_2.png', import.meta.url).href,
-  wu_seeker_whip_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_3.png', import.meta.url).href,
-  wu_seeker_escort_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_1.png', import.meta.url).href,
-  wu_seeker_escort_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_2.png', import.meta.url).href,
-  wu_seeker_escort_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_3.png', import.meta.url).href,
+  wu_seeker_vector_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_vector_1.png', import.meta.url).href,
+  wu_seeker_vector_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_vector_2.png', import.meta.url).href,
+  wu_seeker_vector_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_vector_3.png', import.meta.url).href,
+  wu_seeker_whip_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_whip_1.png', import.meta.url).href,
+  wu_seeker_whip_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_whip_2.png', import.meta.url).href,
+  wu_seeker_whip_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_whip_3.png', import.meta.url).href,
+  wu_seeker_escort_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_escort_1.png', import.meta.url).href,
+  wu_seeker_escort_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_escort_2.png', import.meta.url).href,
+  wu_seeker_escort_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_escort_3.png', import.meta.url).href,
   // MK-I Fire Shark (wpn_flamer)
   wu_flamer_hydra_1: new URL('../../../assets/ui/refit/overhaul_wu_flamer_hydra_1.png', import.meta.url).href,
   wu_flamer_hydra_2: new URL('../../../assets/ui/refit/overhaul_wu_flamer_hydra_2.png', import.meta.url).href,
@@ -61,16 +60,15 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_flamer_dragon_2: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_2.png', import.meta.url).href,
   wu_flamer_dragon_3: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_3.png', import.meta.url).href,
   // Cobalt Glaive (wpn_chakram)
-  // WAVE3A_WIRE: assets/ui/refit/overhaul_wu_chakram_{sawlance,slingshot,aegis}_{1,2,3}.png
-  wu_chakram_sawlance_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_1.png', import.meta.url).href,
-  wu_chakram_sawlance_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_2.png', import.meta.url).href,
-  wu_chakram_sawlance_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_3.png', import.meta.url).href,
-  wu_chakram_slingshot_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_1.png', import.meta.url).href,
-  wu_chakram_slingshot_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_2.png', import.meta.url).href,
-  wu_chakram_slingshot_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_3.png', import.meta.url).href,
-  wu_chakram_aegis_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_1.png', import.meta.url).href,
-  wu_chakram_aegis_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_2.png', import.meta.url).href,
-  wu_chakram_aegis_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_3.png', import.meta.url).href,
+  wu_chakram_sawlance_1: new URL('../../../assets/ui/refit/overhaul_wu_chakram_sawlance_1.png', import.meta.url).href,
+  wu_chakram_sawlance_2: new URL('../../../assets/ui/refit/overhaul_wu_chakram_sawlance_2.png', import.meta.url).href,
+  wu_chakram_sawlance_3: new URL('../../../assets/ui/refit/overhaul_wu_chakram_sawlance_3.png', import.meta.url).href,
+  wu_chakram_slingshot_1: new URL('../../../assets/ui/refit/overhaul_wu_chakram_slingshot_1.png', import.meta.url).href,
+  wu_chakram_slingshot_2: new URL('../../../assets/ui/refit/overhaul_wu_chakram_slingshot_2.png', import.meta.url).href,
+  wu_chakram_slingshot_3: new URL('../../../assets/ui/refit/overhaul_wu_chakram_slingshot_3.png', import.meta.url).href,
+  wu_chakram_aegis_1: new URL('../../../assets/ui/refit/overhaul_wu_chakram_aegis_1.png', import.meta.url).href,
+  wu_chakram_aegis_2: new URL('../../../assets/ui/refit/overhaul_wu_chakram_aegis_2.png', import.meta.url).href,
+  wu_chakram_aegis_3: new URL('../../../assets/ui/refit/overhaul_wu_chakram_aegis_3.png', import.meta.url).href,
 };
 
 /**

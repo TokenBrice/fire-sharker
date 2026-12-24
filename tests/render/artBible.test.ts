@@ -287,7 +287,7 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
     image: '681929d827b2190e84f453b881a091f10cc26f389970606251f81eb1e43c9cbe',
     // end r2-w1a
   };
-  const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread' } as const;
+  const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread', chakram: 'chakram' } as const;
   const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'] as const;
   const manifestRaw = readFileSync(resolve(SPRITES, dir, 'manifest.json'));
   const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;

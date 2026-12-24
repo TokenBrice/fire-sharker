@@ -64,16 +64,15 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
   // (`src/ui/viz/overhauls/<weapon>.ts` hooks return an empty modeled mask; each weapon seat fills its own in W2).
   // Overhauls v3 Cyan Shrike: the preview models Wall-Bank's two side-wall bounces (Slipstream II / III, bits 4–5) and nothing else.
   const spreadWallBank = (w: WeaponId, mask: number): boolean => w === 'wpn_spread' && (mask & (1 << 4)) !== 0;
-  it('Refit v2: no card carries a preview signature; every legal mask previews the bare tier except Shrike Wall-Bank bounces', () => {
-    // Overhauls v3 VX-5: the Escort Ring orbit is the Wasp's only preview signature (asserted in its own case below).
-    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual(['wu_seeker_escort_3']);
-    for (const w of WEAPONS.filter((id) => id !== 'wpn_flame' && id !== 'wpn_flamer')) {
+  it('Refit v2: bare-tier previews hold for unmodeled cards while modeled signatures match OVERHAUL_CARD_VISUALS', () => {
+    // Modeled primitive visuals: Wasp Wingmate Link (N3 orbit) + Chakram Slipstream Wake (N2 anchor) & Wingmate Relay (N3 orbit).
+    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual(['wu_seeker_escort_3', 'wu_chakram_aegis_2', 'wu_chakram_aegis_3']);
+    for (const w of WEAPONS.filter((id) => id !== 'wpn_flame' && id !== 'wpn_flamer' && id !== 'wpn_seeker' && id !== 'wpn_chakram')) {
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
         // W2 PL-7 models Prism Split / Mirror Walls (asserted below).
         if (w === 'wpn_beam' && (mask & (fam(1, 3) & ~fam(1, 1))) !== 0) continue;
-        if (w === 'wpn_seeker' && (mask & cardBit('wu_seeker_escort_3')) !== 0) continue;
         const spec = overhaulPreviewSpec(w, mask);
         const bounces = spreadWallBank(w, mask) ? { familyIndex: 1, count: 2 } : null;
         expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${w} ${mask}`).toEqual([
@@ -85,7 +84,6 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       }
       for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 1), fam(2, 3) | fam(0, 2)]) {
         if (w === 'wpn_beam' && (mask & (fam(1, 3) & ~fam(1, 1))) !== 0) continue;
-        if (w === 'wpn_seeker' && (mask & cardBit('wu_seeker_escort_3')) !== 0) continue;
         const frame = patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90);
         if (spreadWallBank(w, mask)) expect(frame, `${w} ${mask}`).not.toEqual(bare);
         else expect(frame, `${w} ${mask}`).toEqual(bare);
@@ -93,29 +91,61 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
   });
 
-  it('Overhauls v3 VX-5: only the Escort capstone previews (4 drones orbiting 40 px out); every other Wasp card previews the bare salvo', () => {
+  it('Roster v2 VX-5 Volt Wing-Pods: models VECTOR / WHIP / ESCORT cards including Wingmate Link (4 orbiting pods 40 px out)', () => {
     const ring = cardBit('wu_seeker_escort_3');
     const bare = patternFrameAt({ weaponId: 'wpn_seeker', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
       const spec = overhaulPreviewSpec('wpn_seeker', mask);
       const orbit = (mask & ring) !== 0;
+      const whip1Only = (mask & fam(1, 3)) === fam(1, 1);
       expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
-        10_000, 10_000, null, null, null, null, null,
+        10_000, whip1Only ? 11_500 : 10_000, null, null, null, null, null,
       ]);
       expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
         orbit ? ['escort', 2, 40, 4] : null,
       );
       expect(overhaulSignatures('wpn_seeker', mask).map((sig) => sig.variant), `${mask}`).toEqual(orbit ? ['escort'] : []);
-      expect(previewBehaviorsForMask('wpn_seeker', mask), `${mask}`).toEqual([]);
+      const behaviors = previewBehaviorsForMask('wpn_seeker', mask).map((b) => b.kind);
+      expect(behaviors.includes('pierce'), `${mask}`).toBe((mask & fam(0, 3)) === fam(0, 1));
+      expect(behaviors.includes('splash'), `${mask}`).toBe((mask & fam(1, 3)) === fam(1, 2));
     }
-    for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 2), fam(2, 2) | fam(0, 2)]) {
-      expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: mask }, 90), `${mask}`).toEqual(bare);
-    }
-    // The Escort capstone keeps the bare salvo lanes and adds its 4 drones around the plane.
-    expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }, 90)).toEqual(bare);
+    // VECTOR and WHIP actively reshape Wing-Pod preview lanes relative to bare Lv 6.
+    expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(0, 3) }, 90)).not.toEqual(bare);
+    expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(1, 1) }, 90)).not.toEqual(bare);
+    // Wingmate Link (ESCORT III) adds 4 orbiting pods around the plane.
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(4);
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
+  });
+
+  it('Roster v2 KX-6 Kinetic Chakram: models SAWLANCE / SLINGSHOT / AEGIS including Slipstream Wake vortex and Wingmate Relay orbit', () => {
+    const wake = cardBit('wu_chakram_aegis_2');
+    const relay = cardBit('wu_chakram_aegis_3');
+    const ricochet = cardBit('wu_chakram_slingshot_3');
+    const bare = patternFrameAt({ weaponId: 'wpn_chakram', level: 6 }, 90);
+    for (let mask = 1; mask <= 0x1ff; mask++) {
+      if (!isLegalUpgradeMask(mask)) continue;
+      const spec = overhaulPreviewSpec('wpn_chakram', mask);
+      const hasWake = (mask & wake) !== 0;
+      const hasRelay = (mask & relay) !== 0;
+      const hasRicochet = (mask & ricochet) !== 0;
+      expect(spec.coneBps, `${mask}`).toBe((mask & fam(0, 3)) === fam(0, 1) ? 5_000 : 10_000);
+      expect(spec.wallBounces, `${mask}`).toEqual(hasRicochet ? { familyIndex: 1, count: 2 } : null);
+      expect(spec.anchor === null ? null : [spec.anchor.variant, spec.anchor.familyIndex, spec.anchor.radiusPx, spec.anchor.cap], `${mask}`).toEqual(
+        hasWake ? ['vortex', 2, 28, 4] : null,
+      );
+      expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
+        hasRelay ? ['relay', 2, 44, 4] : null,
+      );
+      const expectedSigs: string[] = [];
+      if (hasWake) expectedSigs.push('vortex');
+      if (hasRelay) expectedSigs.push('relay');
+      expect(overhaulSignatures('wpn_chakram', mask).map((sig) => sig.variant), `${mask}`).toEqual(expectedSigs);
+    }
+    expect(patternFrameAt({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
+    expect(patternFrameAt({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(1, 3) }, 90)).not.toEqual(bare);
+    expect(new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(4);
+    expect(new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
   });
 
   it('Shrike preview: Choke, Breach, Kinetic Fan and Flak preview the bare tier; Wall-Bank previews two bounces from Slipstream II on', () => {
