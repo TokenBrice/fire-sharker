@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'e53a8d08649e4af8c7266b370cae08916ed8ef87463129b00771732466266b43',
-  image: '64444e9986b15e5edb785fe67e3b5fe63c51ca2c1a1b4ae1b1c647ce96518c75',
+  manifest: '208b992d999acec87e8f6fe5eec93bd32132d30532e851bd64df351929207d68',
+  image: '28236ace556e7413af1d952f39fadffe2c1c224e0f55d5693387c549e85ac149',
 } as const;
 
 interface Entry {

@@ -41,8 +41,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s6-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s6-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'cfb50f4fc1e85193d0055d156f9a7756f7f052195fc072e624c34df1090f9704',
-  image: 'db331812b11ef52b042237233b125fc3b24323389111426be0bb99abecb0a9e8',
+  manifest: '1554b89daf3ea8edc01ffd204d6dbe8eec0ebf3040be63dad860d962d013945b',
+  image: '76a6a6dec12e227abf7b47da73af2095ef709b4bd7c34130fc20cfd90a4ec1e0',
 } as const;
 
 /** Every legacy Core S6 boss sprite id (src/render/sprites/bakery/bossS6.ts + the S6 spec in bossVisuals.ts). */

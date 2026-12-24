@@ -60,9 +60,9 @@ const side = (poly: readonly P2[], s: 1 | -1): P2[] => (s > 0 ? [...poly] : flip
 /** Drum tower (bastion): brick plinth, iron drum with a bright bevel ring, dark roof and gun-well (part sprite on it). */
 export function drum(cx: number, cy: number, r: number, z: number, body: typeof IRON | typeof BRICK = IRON, n = 20): Mesh {
   return [
-    ...block(ring(cx, cy, r + 3.5, n), 0, Math.min(12, z - 8), BRICK, PAVE, IRON, 2),
-    ...block(ring(cx, cy, r, n), 0, z, body, IRON_DK, IRON, 2.5),
-    ...slab(ring(cx, cy, Math.max(4, r - 5), n), z, z + 0.3, IRON_DK),
+    ...block(ring(cx, cy, r + 4, n), 0, Math.min(12, z - 8), BRICK, PAVE, IRON, 2),
+    ...block(ring(cx, cy, r, n), 0, z, body, IRON_DK, IRON, 3),
+    ...slab(ring(cx, cy, r - 6, n), z, z + 0.3, IRON_DK),
   ];
 }
 
@@ -129,8 +129,8 @@ export function hullMesh(st: Stage = 0): Mesh {
   m.push(...sbox(-40, 77, 40, 86, -1.2, 0.2, FURN));
   m.push(...sbox(-42, 86, 42, 89, 0, 2, IRON, { ts: [0.99, 0.6] }));
 
-  // 3. Bastions (sim hardpoints): heavy drum towers (front r=21, rear r=19 so RR cleanly clears the starboard quad barbette) — plus ASYMMETRIC per-bastion fortifications!
-  for (const [x, y] of SOCKETS.bastions) m.push(...drum(x, y, y < 0 ? 19 : 21, y < 0 ? Z.bastR : Z.bastF));
+  // 3. Bastions (sim hardpoints): big drum towers, the rear pair taller — plus ASYMMETRIC per-bastion fortifications!
+  for (const [x, y] of SOCKETS.bastions) m.push(...drum(x, y, 21, y < 0 ? Z.bastR : Z.bastF));
   // FL (-58, +62): heavy curved armored flank blast-shield parapet wrapping the SW drum rim + beveled ammo locker
   m.push(...block([[-81, 52], [-75, 48], [-74, 66], [-64, 77], [-71, 82], [-81, 70]], Z.t1, Z.bastF + 6, IRON, IRON_LT, BRASS, 2));
   m.push(...block([[-74, 34], [-62, 34], [-62, 48], [-74, 48]], Z.t1, Z.t1 + 6, IRON, IRON_DK, IRON_LT, 1.5));

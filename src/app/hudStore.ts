@@ -318,6 +318,8 @@ export interface HudSnapshot {
   readonly extendsAwarded: number;
   readonly pilots: readonly [PilotHudSnapshot, PilotHudSnapshot];
   readonly boss: BossHudSnapshot;
+  /** True while any mini-boss is alive in combat (keeps tactical radar in CAUTION // ELITE after banner expiry). */
+  readonly eliteActive?: boolean;
   /** Deep-copied Refit Bay state (`active === false` outside `'RefitOffer'`). */
   readonly refitOffer: RefitOfferState;
   readonly banner: HudBannerSnapshot | null;
