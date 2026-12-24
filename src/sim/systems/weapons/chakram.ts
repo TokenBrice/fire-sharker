@@ -1,12 +1,1000 @@
 /**
- * Fire Sharker Roster v2 — `wpn_chakram` (KX-6 Cobalt Glaive — Kinetic Chakram) Wave 1 base stub.
- * Wave 2B (`W2B-Chakram`) replaces this stub with full two-phase boomerang flight + `kinetic_catch` +
- * `SAWLANCE` / `SLINGSHOT` / `AEGIS` Overhaul behaviors.
+ * Fire Sharker Roster v2 — `wpn_chakram` (KX-6 Cobalt Glaive — Kinetic Chakram) base & Overhaul behaviors
+ * (docs/plans/roster-v2-pods-chakram.md §1–§2).
+ *
+ * Base weapon: piercing two-phase boomerang discs (`returnPhase: 0 outbound → 1 apex hover → 2 return`) with
+ * `45%` outbound + `55%` return damage split (`100%` of `emitter.damageSub` on an out-and-back slice) and ZERO
+ * enemy-homing. Returning discs steer smoothly back toward the pilot's `(x, y)` and trigger `kinetic_catch`
+ * within `18 px` (`+1%` Capacitor, `+250` Score rate-limited to `12t`, and `+20%` outbound throw speed for `60t`).
+ *
+ * Overhaul families (grammar order `0 FOCUS` / `1 FLIGHT` / `2 ROLE`):
+ *   SAWLANCE  (0 FOCUS)  I Return Lance (focused: 50% fan cone, +15% return speed)
+ *                       → II Apex Saw (focused: 21t apex hover sawing non-bosses every 5t + 40% stage armor shred)
+ *                       → III Glaive Guillotine (every 3rd focused throw fuses cores into a 12 px Grand Glaive
+ *                         with 310 px reach, +1 pierce, heavy 85% return bite and full SAWLANCE boss peak)
+ *   SLINGSHOT (1 FLIGHT) I Curve Pull (unfocused strafe bends flank throws + +20 Ang/t return steering)
+ *                       → II Catch Chain (catches stack up to 3× throw speed to 12_500 bps & cadence to +1_200 bps
+ *                         for 90t, modeled via `bossVolleyVariant`)
+ *                       → III Ricochet Slingshot (2 side-wall bounces for +35% stage damage, +20% return speed,
+ *                         and full SLINGSHOT boss peak when banked or chained)
+ *   AEGIS     (2 ROLE)   I Blade Parry (returning discs cut and reflect destructible ordnance at launchers)
+ *                       → II Slipstream Wake (apex turns plant N2 vortices that cut ordnance on pulse, deal
+ *                         non-boss pulse damage and project 50% bullet slow fields)
+ *                       → III Wingmate Relay (co-op returning-disc relay catch + 4 N3 guard blades: 2 on Alive
+ *                         partner within 128 px + 2 on self in co-op, or 4 solo)
+ *
+ * `overhaulRegs` layout (`CHAKRAM_REG`, 8 slots, reset on sector start & death):
+ *   0 = `CATCH_SURGE_TICKS`   remaining ticks of Kinetic Catch +20% outbound throw-speed surge (`0..60`)
+ *   1 = `LAST_CATCH_PAY_TICK` `world.tick + 1` of last Capacitor/Score catch payout (`0` = never paid yet)
+ *   2 = `CATCH_CHAIN_STACKS`  SLINGSHOT II Catch Chain stack count (`0..3`)
+ *   3 = `CATCH_CHAIN_TICKS`   remaining ticks of Catch Chain window (`0..90`; zeroes stacks on expiry)
+ *   4 = `GUILLOTINE_COUNTER`  focused throws since last Glaive Guillotine (`0..everyNth - 1`)
+ *   5..7 = reserved (`0`)
+ *
+ * Per-shot marks on primary `STANDARD` Chakram discs:
+ *   `orbitAngleAng` = packed `bossVolleyVariant`: `(skewAng << 3) | (isGuillotineVolley << 2) | (chainStacks & 3)`
+ *                     (`0` for plain straight unchained volleys; `STANDARD` shots never run the `ORBIT` stepper).
+ *   `conditionBps`  = fire-time `SAWLANCE` condition level (`0..10_000`), refined with `SLINGSHOT` state in
+ *                     `bossConditionBps`.
  */
-import { BPS_ONE } from '@sim/constants';
-import type { WeaponBehaviorHandler } from './behavior';
-import { createBaseWeaponBehavior, fanVolleyExpectation } from './shared';
+import type { ProjectileEmitterDef, WeaponDef, WeaponLevel, WeaponTierDef } from '@content/types';
+import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
+import {
+  ANGLE_DOWN,
+  ANGLE_UP,
+  absInt,
+  clampInt,
+  divTrunc,
+  fanOffset,
+  fxAtan2,
+  fxCos,
+  fxMul,
+  fxSegmentHitsCircle,
+  fxSin,
+  fxWithinRadius,
+  maxInt,
+  minInt,
+  scaleBps,
+} from '@sim/math/fixed';
+import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import type { PlayerState } from '@sim/state/world';
+import { creditCapacitor } from '../capacitor';
+import { pushSlowField } from '../overhaulCore';
+import {
+  ANCHOR_STATE,
+  FAMILY_FLIGHT,
+  FAMILY_FOCUS,
+  FAMILY_ROLE,
+  MAX_ANCHORS_PER_PILOT,
+  MAX_ORBITERS_PER_PILOT,
+  SHOT_BEHAVIOR,
+  cardBossFloorDeltaBps,
+  cardBossPeakDeltaBps,
+  cardParams,
+  ownedRank,
+  resetOverhaulVolley,
+  resolveVolleyRanks,
+  type BossHitGeometry,
+  type OverhaulVolleyState,
+  type V07FireParams,
+  type V07PilotWeaponView,
+  type V07ShotEmitterContext,
+  type V07ShotSlotView,
+  type V07WeaponTables,
+  type WeaponBehaviorHandler,
+} from './behavior';
+import {
+  ANCHOR_PULSE_DAMAGE_BPS,
+  ORBIT_CENTER,
+  ORBIT_HIT_DAMAGE_BPS,
+  WALL_BANK_MARGIN_FX,
+  availablePilotSlowFields,
+  countPilotOrbiters,
+  emitTierVolley,
+  fanVolleyExpectation,
+  laneHitsTarget,
+  plantOrRefreshAnchor,
+  spawnOrbiter,
+  spawnShotAt,
+  syncOrStepPilotOrbiters,
+  tierTotalDmgSub,
+} from './shared';
 
-export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((_tables, tierDef, _level, geo) =>
-  fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo),
-);
+/** `overhaulRegs` indices for `wpn_chakram` (documented in file header). */
+export const CHAKRAM_REG = {
+  CATCH_SURGE_TICKS: 0,
+  LAST_CATCH_PAY_TICK: 1,
+  CATCH_CHAIN_STACKS: 2,
+  CATCH_CHAIN_TICKS: 3,
+  GUILLOTINE_COUNTER: 4,
+} as const;
+
+/** Grand Glaive (`Glaive Guillotine`, SAWLANCE Rank III) `shotClass` tag. */
+export const CHAKRAM_GUILLOTINE_CLASS = 4;
+
+/* ------------------------------------------------------------------ */
+/* Value-level twins of @content/weaponPlanes CHAKRAM_CATCH_*          */
+/* (parity asserted in tests/sim/overhauls/chakram.test.ts)            */
+/* ------------------------------------------------------------------ */
+
+export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
+export const CHAKRAM_CATCH_CAP_RAW = 6_000;
+export const CHAKRAM_CATCH_SCORE = 250;
+export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
+export const CHAKRAM_CATCH_SURGE_TICKS = 60;
+export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
+
+/** 45% outbound + 55% return = 100% of `emitter.damageSub` on an out-and-back slice. */
+export const CHAKRAM_OUTBOUND_DMG_BPS = 4_500;
+export const CHAKRAM_RETURN_DMG_BPS = 5_500;
+
+/** Grand Glaive return bite (`45%` outbound + `85%` return = `130%` total) and 12 px hitbox radius. */
+const CHAKRAM_GUILLOTINE_RETURN_DMG_BPS = 8_500;
+const CHAKRAM_GUILLOTINE_RADIUS_FX = 3_072;
+
+/** Base boomerang flight tuning. */
+const CHAKRAM_BASE_RETURN_SPEED_FX = 2_816;
+const CHAKRAM_BASE_RETURN_TURN_ANG = 36;
+const CHAKRAM_APEX_TOP_Y_FX = 3_072;
+const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
+const CHAKRAM_RETURN_LIFE_SLACK_TICKS = 160;
+
+/** Overhaul secondary tuning. */
+const CATCH_CHAIN_MAX_STACKS = 3;
+const APEX_SAW_EXTRA_RADIUS_FX = 1_024;
+const APEX_SAW_TICK_DMG_BPS = 1_500;
+const BLADE_PARRY_PAD_FX = 512;
+const BLADE_PARRY_REFLECT_DMG_BPS = 5_000;
+const RELAY_ORBIT_LIFETIME_TICKS = 36_000;
+const RELAY_ORBITER_KIND = 2;
+const ANGLE_MASK = 1023;
+
+/* ------------------------------------------------------------------ */
+/* Helpers (zero-GC, pure integer)                                     */
+/* ------------------------------------------------------------------ */
+
+function chakramParams(tables: V07WeaponTables, family: number, rank: number) {
+  return cardParams(tables, 'wpn_chakram', family, rank);
+}
+
+function resolveTier(weaponDef: WeaponDef, level: WeaponLevel): WeaponTierDef {
+  return weaponDef.tiers[clampInt(level - 1, 0, weaponDef.tiers.length - 1)]!;
+}
+
+/** True for a primary flying Kinetic Chakram disc (never orbiters, anchors, shrapnel, interceptors or module shots). */
+function isPrimaryDisc(shot: V07ShotSlotView): boolean {
+  return (
+    shot.genDepth === 0 &&
+    shot.shotBehavior === SHOT_BEHAVIOR.STANDARD &&
+    !shot.isInterceptor &&
+    !shot.isShrapnel &&
+    !shot.moduleShot
+  );
+}
+
+/** True for a pilot's own active primary Chakram disc. */
+function isOwnChakramDisc(shot: V07ShotSlotView, pilot: 0 | 1): boolean {
+  return shot.active && shot.pilot === pilot && shot.weaponId === 'wpn_chakram' && isPrimaryDisc(shot);
+}
+
+function isNonBossTarget(e: EnemySlot): boolean {
+  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
+}
+
+function pilotFights(plane: Readonly<PlayerState>): boolean {
+  return plane.active && (plane.status === 'Alive' || plane.status === 'PendingDeathbomb');
+}
+
+/** Lossless signed variant packing (`0` when all components are `0`). */
+function encodeVariant(skewAng: number, guillotineBit: number, chainStacks: number): number {
+  return (skewAng << 3) | ((guillotineBit & 1) << 2) | (chainStacks & 3);
+}
+
+function decodeChainStacks(variant: number): number {
+  return variant & 3;
+}
+
+function decodeGuillotineBit(variant: number): boolean {
+  return ((variant >> 2) & 1) !== 0;
+}
+
+function decodeSkewAng(variant: number): number {
+  return variant >> 3;
+}
+
+/** Bounded shortest-arc angular turn in Angle1024. */
+function stepAngleToward(currentAng: number, targetAng: number, maxStepAng: number): number {
+  let diff = (targetAng - currentAng) & ANGLE_MASK;
+  if (diff >= 512) diff -= 1024;
+  if (diff > maxStepAng) return (currentAng + maxStepAng) & ANGLE_MASK;
+  if (diff < -maxStepAng) return (currentAng - maxStepAng) & ANGLE_MASK;
+  return targetAng & ANGLE_MASK;
+}
+
+/** Catch Chain cadence bonus (bps) for `stacks` (`0..3`). */
+function catchChainCadenceBps(tables: V07WeaponTables, stacks: number): number {
+  if (stacks <= 0) return 0;
+  const maxBonus = chakramParams(tables, FAMILY_FLIGHT, 2).cadenceBonusBps ?? 1_200;
+  return divTrunc(maxBonus * minInt(stacks, CATCH_CHAIN_MAX_STACKS), CATCH_CHAIN_MAX_STACKS);
+}
+
+/** Catch Chain outbound speed multiplier (bps) for `stacks` (`0..3`). */
+function catchChainSpeedBps(tables: V07WeaponTables, stacks: number): number {
+  if (stacks <= 0) return BPS_ONE;
+  const maxSpeed = chakramParams(tables, FAMILY_FLIGHT, 2).speedBps ?? 12_500;
+  return BPS_ONE + divTrunc((maxSpeed - BPS_ONE) * minInt(stacks, CATCH_CHAIN_MAX_STACKS), CATCH_CHAIN_MAX_STACKS);
+}
+
+function hasFlankEmitters(tierDef: WeaponTierDef): boolean {
+  for (const em of tierDef.emitters) {
+    if ((em.shotClass ?? 1) > 1) return true;
+  }
+  return false;
+}
+
+function hasOuterEmitters(tierDef: WeaponTierDef): boolean {
+  for (const em of tierDef.emitters) {
+    if ((em.shotClass ?? 1) >= 3) return true;
+  }
+  return false;
+}
+
+/**
+ * Curve Pull (SLINGSHOT Rank I) outbound angle lean:
+ * - Lv 1–2 (core-only tiers): gentle `skewAng / 4` bend (`±32 Ang`) so throws curve cleanly while staying usable.
+ * - Lv 3–6: core blades (`shotClass <= 1`) stay on-axis; strafe-side flank blades sweep into the strafe direction
+ *   (inner flanks `skewAng / 2`, outer flanks full `skewAng`), shared verbatim by `fire` and `bossVolleyExpectation`.
+ */
+function curvePullLeanAng(tierDef: WeaponTierDef, emitter: ProjectileEmitterDef, offsetAng: number, skewAng: number): number {
+  if (skewAng === 0) return 0;
+  const cls = emitter.shotClass ?? 1;
+  if (!hasFlankEmitters(tierDef)) return divTrunc(skewAng, 4);
+  if (cls <= 1 || offsetAng === 0 || (offsetAng > 0) !== (skewAng > 0)) return 0;
+  if (cls === 2 && hasOuterEmitters(tierDef)) return divTrunc(skewAng, 2);
+  return skewAng;
+}
+
+/** Declared condition swing (`Σ peak − Σ floor`, bps) of the owned ranks of `family`. */
+function familySwingBps(tables: V07WeaponTables, mask: number, family: number): number {
+  let swing = 0;
+  for (let r = 1; r <= ownedRank(mask, family); r++) {
+    swing += cardBossPeakDeltaBps(tables, 'wpn_chakram', family, r) - cardBossFloorDeltaBps(tables, 'wpn_chakram', family, r);
+  }
+  return maxInt(0, swing);
+}
+
+/** Fire-time `SAWLANCE` condition level (bps) stamped into `shot.conditionBps`. */
+function fireSawlanceConditionBps(tables: V07WeaponTables, p: V07PilotWeaponView, rank0: number, isGuillotine: boolean): number {
+  if (!p.focused || rank0 <= 0) return 0;
+  if (rank0 <= 2 || isGuillotine) return BPS_ONE;
+  const holdTicks = chakramParams(tables, FAMILY_FOCUS, 3).focusHoldTicks ?? 45;
+  if (p.focusHeldTicks >= holdTicks) return BPS_ONE;
+  const total = familySwingBps(tables, 7, FAMILY_FOCUS);
+  const r12 = familySwingBps(tables, 3, FAMILY_FOCUS);
+  return total > 0 ? divTrunc(r12 * BPS_ONE, total) : BPS_ONE;
+}
+
+/** Return flight speed (Fx/t) of a returning Chakram disc, applying Return Lance and Ricochet Slingshot bonuses. */
+function computeReturnSpeedFx(tables: V07WeaponTables, shot: V07ShotSlotView): number {
+  let speed = CHAKRAM_BASE_RETURN_SPEED_FX;
+  const mask = shot.upgradeMask;
+  if (shot.firedFocused && ownedRank(mask, FAMILY_FOCUS) >= 1) {
+    speed = scaleBps(speed, chakramParams(tables, FAMILY_FOCUS, 1).speedBps ?? 11_500);
+  }
+  if (ownedRank(mask, FAMILY_FLIGHT) >= 3) {
+    const prm3 = chakramParams(tables, FAMILY_FLIGHT, 3);
+    const wallBounces = prm3.wallBounces ?? 2;
+    if (shot.ricochetRemaining < wallBounces) {
+      speed = scaleBps(speed, prm3.speedBps ?? 12_000);
+    }
+  }
+  return maxInt(1, speed);
+}
+
+/** Hover duration (ticks) when `shot` enters Phase 1 (Apex Hover). */
+function apexHoverTicksFor(tables: V07WeaponTables, shot: V07ShotSlotView): number {
+  if (shot.firedFocused && ownedRank(shot.upgradeMask, FAMILY_FOCUS) >= 2) {
+    return chakramParams(tables, FAMILY_FOCUS, 2).durationTicks ?? 21;
+  }
+  return CHAKRAM_DEFAULT_HOVER_TICKS;
+}
+
+/** Plants or refreshes an AEGIS II Slipstream Wake anchor at (`xFx`, `yFx`). */
+function plantWakeAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): void {
+  const plane = ctx.world.players[p.pilot];
+  if (!pilotFights(plane)) return;
+  const prm = chakramParams(ctx.tables, FAMILY_ROLE, 2);
+  plantOrRefreshAnchor(
+    ctx,
+    p,
+    shot.x,
+    shot.y,
+    prm.anchorTicks ?? 120,
+    prm.anchorRadiusFx ?? 7_168,
+    prm.anchorPulseTicks ?? 20,
+    scaleBps(shot.damageSub, ANCHOR_PULSE_DAMAGE_BPS),
+    prm.anchorCap ?? MAX_ANCHORS_PER_PILOT,
+    prm.mergeRadiusFx ?? 4_096,
+  );
+}
+
+/** Transitions a primary disc into Phase 1 (Apex Hover) and plants a Slipstream Wake anchor if owned. */
+function enterApexHover(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): void {
+  shot.returnPhase = 1;
+  shot.apexTicks = apexHoverTicksFor(ctx.tables, shot);
+  shot.vx = 0;
+  shot.vy = 0;
+  if (ownedRank(shot.upgradeMask, FAMILY_ROLE) >= 2) {
+    plantWakeAnchor(ctx, p, shot);
+  }
+}
+
+/**
+ * Credits `kinetic_catch` to pilot `p` (and optional co-op relay partner `relayPartner`).
+ * Surge & Catch Chain refresh on every catch; Capacitor + Score + proc event are rate-limited by
+ * `CHAKRAM_CATCH_COOLDOWN_TICKS` (12t).
+ */
+function triggerKineticCatch(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  plane: PlayerState,
+  relayPartner: PlayerState | null,
+): void {
+  const regs = p.overhaulRegs;
+  regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+  if (ownedRank(p.upgradeMask, FAMILY_FLIGHT) >= 2) {
+    const chainPrm = chakramParams(ctx.tables, FAMILY_FLIGHT, 2);
+    regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = minInt(CATCH_CHAIN_MAX_STACKS, regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! + 1);
+    regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = chainPrm.durationTicks ?? 90;
+  }
+  const lastPayPlusOne = regs[CHAKRAM_REG.LAST_CATCH_PAY_TICK]!;
+  const canPay = lastPayPlusOne === 0 || ctx.world.tick - (lastPayPlusOne - 1) >= CHAKRAM_CATCH_COOLDOWN_TICKS;
+  if (canPay) {
+    regs[CHAKRAM_REG.LAST_CATCH_PAY_TICK] = ctx.world.tick + 1;
+    creditCapacitor(ctx.world, plane, CHAKRAM_CATCH_CAP_RAW, 'catch');
+    ctx.world.economy.score += CHAKRAM_CATCH_SCORE;
+    if (relayPartner !== null) {
+      creditCapacitor(ctx.world, relayPartner, CHAKRAM_CATCH_CAP_RAW, 'catch');
+      ctx.emitProc(p, 'chakram_relay', relayPartner.x, relayPartner.y);
+    } else {
+      ctx.emitProc(p, 'chakram_catch', plane.x, plane.y);
+    }
+  } else if (relayPartner !== null) {
+    ctx.emitProc(p, 'chakram_relay', relayPartner.x, relayPartner.y);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Volley emission (module scratch: zero allocation)                   */
+/* ------------------------------------------------------------------ */
+
+const FIRE_MODS = {
+  tier: null as WeaponTierDef | null,
+  skewAng: 0,
+  variant: 0,
+  sawlanceCond: 0,
+};
+
+function tagChakram(
+  _ctx: V07ShotEmitterContext,
+  _p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  _emitterIndex: number,
+  emitter: ProjectileEmitterDef,
+  volley: OverhaulVolleyState,
+): void {
+  const actualSpeedFx = maxInt(1, scaleBps(emitter.speedFx, volley.speedBps));
+  const apexTicks = maxInt(1, divTrunc(emitter.rangeFx, actualSpeedFx));
+  shot.returnPhase = 0;
+  shot.apexTicks = apexTicks;
+  shot.maxAgeTicks = apexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
+  shot.orbitAngleAng = FIRE_MODS.variant;
+  shot.conditionBps = FIRE_MODS.sawlanceCond;
+
+  if (FIRE_MODS.skewAng !== 0 && FIRE_MODS.tier !== null) {
+    let offset = (shot.angleAng - ANGLE_UP) & ANGLE_MASK;
+    if (offset >= 512) offset -= 1024;
+    const lean = curvePullLeanAng(FIRE_MODS.tier, emitter, offset, FIRE_MODS.skewAng);
+    if (lean !== 0) {
+      shot.angleAng = (shot.angleAng + lean) & ANGLE_MASK;
+      shot.vx = fxMul(fxCos(shot.angleAng), actualSpeedFx);
+      shot.vy = fxMul(fxSin(shot.angleAng), actualSpeedFx);
+    }
+  }
+}
+
+/**
+ * Glaive Guillotine (SAWLANCE Rank III): fuses the tier's core emitters (`shotClass <= 1`) into a single 12 px
+ * Grand Glaive (`shotClass = 4`, `rangeFx = 79_360`, `+pierceBonus`, heavy `85%` return bite) while emitting any
+ * flank emitters (`shotClass > 1`) in the focused cone with the same `isGuillotineVolley` variant stamp.
+ */
+function fireGuillotineVolley(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  tierDef: WeaponTierDef,
+  params: V07FireParams,
+  volley: OverhaulVolleyState,
+): void {
+  const prm3 = chakramParams(ctx.tables, FAMILY_FOCUS, 3);
+  const centre = tierDef.emitters[0]!;
+  let coreDmgSub = 0;
+  for (const em of tierDef.emitters) {
+    if ((em.shotClass ?? 1) <= 1) coreDmgSub += em.damageSub * em.count;
+  }
+  const glaiveSpeedFx = maxInt(1, scaleBps(centre.speedFx, volley.speedBps));
+  const glaiveRangeFx = prm3.rangeFx ?? 79_360;
+  const glaiveApexTicks = maxInt(1, divTrunc(glaiveRangeFx, glaiveSpeedFx));
+  const glaive = spawnShotAt(
+    ctx,
+    p,
+    p.x,
+    p.y - centre.muzzleOffsetFx,
+    ANGLE_UP,
+    glaiveSpeedFx,
+    CHAKRAM_GUILLOTINE_RADIUS_FX,
+    scaleBps(coreDmgSub, params.dmgBps),
+    centre.pierce + (prm3.pierceBonus ?? 1) + params.extraPierce + volley.extraPierce,
+    glaiveApexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS,
+    glaiveRangeFx,
+  );
+  if (glaive !== null) {
+    glaive.hardRangeCapFx = params.hardRangeCapFx;
+    glaive.ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
+    glaive.armorPenBps = volley.armorPenBps;
+    glaive.ricochetRemaining = volley.wallBounces;
+    glaive.shotClass = CHAKRAM_GUILLOTINE_CLASS;
+    glaive.returnPhase = 0;
+    glaive.apexTicks = glaiveApexTicks;
+    glaive.orbitAngleAng = FIRE_MODS.variant;
+    glaive.conditionBps = BPS_ONE;
+    ctx.emitProc(p, 'glaive_guillotine', glaive.x, glaive.y);
+  }
+
+  const ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
+  const pierceBonus = params.extraPierce + volley.extraPierce;
+  for (const em of tierDef.emitters) {
+    if ((em.shotClass ?? 1) <= 1) continue;
+    const spreadAng = scaleBps(em.spreadAng, volley.coneBps);
+    const speedFx = maxInt(1, scaleBps(em.speedFx, volley.speedBps));
+    const dmgSub = scaleBps(em.damageSub, params.dmgBps);
+    const apexTicks = maxInt(1, divTrunc(em.rangeFx, speedFx));
+    const maxAgeTicks = apexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
+    const pierce = em.pierce + pierceBonus;
+    for (let i = 0; i < em.count; i++) {
+      const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
+      const flank = spawnShotAt(
+        ctx,
+        p,
+        p.x + (em.offsetXFx ?? 0),
+        p.y - em.muzzleOffsetFx,
+        ang,
+        speedFx,
+        em.hitboxRadiusFx,
+        dmgSub,
+        pierce,
+        maxAgeTicks,
+        em.rangeFx,
+      );
+      if (flank === null) continue;
+      flank.hardRangeCapFx = params.hardRangeCapFx;
+      flank.ordnanceBreaker = ordnanceBreaker;
+      flank.armorPenBps = volley.armorPenBps;
+      flank.ricochetRemaining = volley.wallBounces;
+      flank.shotClass = em.shotClass ?? 0;
+      flank.returnPhase = 0;
+      flank.apexTicks = apexTicks;
+      flank.orbitAngleAng = FIRE_MODS.variant;
+      flank.conditionBps = BPS_ONE;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Per-tick helpers: AEGIS II slow fields & AEGIS III guard blades     */
+/* ------------------------------------------------------------------ */
+
+function stepWakeSlowFields(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
+  const prm = chakramParams(ctx.tables, FAMILY_ROLE, 2);
+  const slowBps = prm.slowScaleBps ?? 5_000;
+  const isCoop = ctx.world.players[1].active;
+  let slots = isCoop ? availablePilotSlowFields(ctx.world, p.pilot) : MAX_ANCHORS_PER_PILOT;
+  if (slots <= 0) return;
+  for (const s of ctx.world.pools.playerShots) {
+    if (slots <= 0) break;
+    const anchor = s as V07ShotSlotView;
+    if (
+      !anchor.active ||
+      anchor.pilot !== p.pilot ||
+      anchor.shotBehavior !== SHOT_BEHAVIOR.ANCHOR ||
+      anchor.anchorState !== ANCHOR_STATE.PLANTED
+    ) {
+      continue;
+    }
+    pushSlowField(ctx.world, SLOW_FIELD_KIND.CIRCLE, anchor.x, anchor.y, anchor.x, anchor.y, anchor.anchorRadiusFx, slowBps, p.pilot);
+    slots -= 1;
+  }
+}
+
+function stepRelayOrbitersSetup(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, plane: PlayerState): void {
+  if (!pilotFights(plane)) {
+    for (const s of ctx.world.pools.playerShots) {
+      const b = s as V07ShotSlotView;
+      if (b.active && b.pilot === p.pilot && b.shotBehavior === SHOT_BEHAVIOR.ORBIT) b.active = false;
+    }
+    return;
+  }
+  const prm = chakramParams(ctx.tables, FAMILY_ROLE, 3);
+  const cap = minInt(prm.orbitCap ?? 4, MAX_ORBITERS_PER_PILOT);
+  const radiusFx = prm.orbitRadiusFx ?? 11_264;
+  const angVel = prm.orbitAngVelAng ?? 14;
+  const cuts = prm.cutsOrdnance === true;
+  const tierDef = resolveTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
+  const dmgSub = scaleBps(tierTotalDmgSub(tierDef), ORBIT_HIT_DAMAGE_BPS);
+
+  for (let n = countPilotOrbiters(ctx, p.pilot); n < cap; n++) {
+    const blade = spawnOrbiter(ctx, p, radiusFx, angVel, dmgSub, RELAY_ORBIT_LIFETIME_TICKS, cuts, RELAY_ORBITER_KIND, prm);
+    if (blade === null) break;
+    blade.orbitAngleAng = divTrunc(1024 * n, maxInt(1, cap)) & ANGLE_MASK;
+    blade.x = plane.x + fxMul(fxCos(blade.orbitAngleAng), radiusFx);
+    blade.y = plane.y + fxMul(fxSin(blade.orbitAngleAng), radiusFx);
+    blade.prevX = blade.x;
+    blade.prevY = blade.y;
+  }
+
+  const partner = ctx.world.players[p.pilot === 0 ? 1 : 0];
+  const partnerRange = prm.partnerRangeFx ?? 32_768;
+  const partnerInRange =
+    partner.active &&
+    partner.status === 'Alive' &&
+    fxWithinRadius(plane.x, plane.y, partner.x, partner.y, partnerRange);
+  const partnerTarget = partnerInRange ? minInt(prm.partnerOrbitCount ?? 2, cap) : 0;
+
+  let idx = 0;
+  let assignedPartner = 0;
+  for (const s of ctx.world.pools.playerShots) {
+    const blade = s as V07ShotSlotView;
+    if (!blade.active || blade.pilot !== p.pilot || blade.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
+    // Assign alternating blades (indices 1, 3 -> 90°/270°) to the partner so both ships hold symmetric pairs.
+    const giveToPartner = partnerTarget > 0 && assignedPartner < partnerTarget && ((idx & 1) === 1 || cap - idx <= partnerTarget - assignedPartner);
+    if (giveToPartner) {
+      blade.orbitCenterPilot = partner.pilot;
+      assignedPartner += 1;
+    } else {
+      blade.orbitCenterPilot = ORBIT_CENTER.OWNER;
+    }
+    idx += 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Boss expectation (analytic, mirrors `fire` & wall-bank geometry)    */
+/* ------------------------------------------------------------------ */
+
+function laneExpectationBps(
+  x0: number,
+  y0: number,
+  angleAng: number,
+  speedFx: number,
+  radiusFx: number,
+  lifeTicks: number,
+  bounces: number,
+  geo: BossHitGeometry,
+): number {
+  const reach = lifeTicks * speedFx;
+  if (laneHitsTarget(x0, y0, angleAng, radiusFx, reach, geo)) return BPS_ONE;
+  if (bounces <= 0) return 0;
+
+  let x = x0;
+  let y = y0;
+  let ang = angleAng;
+  let life = lifeTicks;
+  let bounced = false;
+
+  for (let b = 0; b < bounces && life > 0; b++) {
+    const vx = fxMul(fxCos(ang), speedFx);
+    const vy = fxMul(fxSin(ang), speedFx);
+    if (vx === 0) break;
+    const wall = vx > 0 ? PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX : WALL_BANK_MARGIN_FX;
+    const gap = vx > 0 ? wall - x : x - wall;
+    if (gap <= 0) break;
+    const speedX = absInt(vx);
+    const crossTicks = divTrunc(gap + speedX - 1, speedX);
+    if (crossTicks >= life) break;
+    const ny = y + crossTicks * vy;
+    if (ny <= CHAKRAM_APEX_TOP_Y_FX) {
+      if (vy < 0) {
+        const topTicks = maxInt(0, divTrunc(y - CHAKRAM_APEX_TOP_Y_FX, absInt(vy)));
+        x += topTicks * vx;
+        y = CHAKRAM_APEX_TOP_Y_FX;
+      }
+      life = 0;
+      break;
+    }
+    x = wall;
+    y = ny;
+    ang = (512 - ang) & ANGLE_MASK;
+    life -= crossTicks;
+    bounced = true;
+    if (laneHitsTarget(x, y, ang, radiusFx, life * speedFx, geo)) return BPS_ONE;
+  }
+
+  if (!bounced) return 0;
+
+  if (life > 0) {
+    const vx = fxMul(fxCos(ang), speedFx);
+    const vy = fxMul(fxSin(ang), speedFx);
+    let steps = life;
+    if (vy < 0 && y + steps * vy < CHAKRAM_APEX_TOP_Y_FX) {
+      steps = maxInt(0, divTrunc(y - CHAKRAM_APEX_TOP_Y_FX, absInt(vy)));
+    }
+    x = clampInt(x + steps * vx, WALL_BANK_MARGIN_FX, PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX);
+    y = maxInt(CHAKRAM_APEX_TOP_Y_FX, y + steps * vy);
+  }
+  return fxSegmentHitsCircle(x, y, geo.cx, geo.cy, geo.tx, geo.ty, radiusFx + geo.tr) ? CHAKRAM_RETURN_DMG_BPS : 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* WeaponBehaviorHandler                                               */
+/* ------------------------------------------------------------------ */
+
+export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
+  planVolley(tables, p, tierDef, volley) {
+    resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
+    resolveVolleyRanks(volley, p.upgradeMask);
+    const regs = p.overhaulRegs;
+
+    if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0) {
+      volley.speedBps = maxInt(volley.speedBps, CHAKRAM_CATCH_SPEED_BPS);
+    }
+    if (p.focused && volley.rank0 >= 1) {
+      volley.coneBps = chakramParams(tables, FAMILY_FOCUS, 1).coneBps ?? 5_000;
+    }
+    if (volley.rank1 >= 2 && regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! > 0 && regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]! > 0) {
+      const stacks = clampInt(regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]!, 0, CATCH_CHAIN_MAX_STACKS);
+      volley.speedBps = maxInt(volley.speedBps, catchChainSpeedBps(tables, stacks));
+      volley.cadenceBonusBps += catchChainCadenceBps(tables, stacks);
+    }
+    if (volley.rank1 >= 3) {
+      volley.wallBounces = chakramParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 2;
+    }
+  },
+
+  fire(ctx, p, tierDef, params, volley) {
+    p.volleyCounter += 1;
+    volley.volleyOrdinal = p.volleyCounter;
+    CHAKRAM_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+
+    const regs = p.overhaulRegs;
+    const rank0 = volley.rank0;
+    const rank1 = volley.rank1;
+    const chainStacks =
+      rank1 >= 2 && regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! > 0
+        ? clampInt(regs[CHAKRAM_REG.CATCH_CHAIN_STACKS]!, 0, CATCH_CHAIN_MAX_STACKS)
+        : 0;
+
+    let isGuillotine = false;
+    if (p.focused && rank0 >= 3) {
+      const prm3 = chakramParams(ctx.tables, FAMILY_FOCUS, 3);
+      const everyNth = maxInt(1, prm3.everyNth ?? 3);
+      const nextCount = regs[CHAKRAM_REG.GUILLOTINE_COUNTER]! + 1;
+      if (nextCount >= everyNth) {
+        regs[CHAKRAM_REG.GUILLOTINE_COUNTER] = 0;
+        isGuillotine = true;
+      } else {
+        regs[CHAKRAM_REG.GUILLOTINE_COUNTER] = nextCount;
+      }
+    }
+
+    const skewAng =
+      !p.focused && rank1 >= 1
+        ? divTrunc(p.steerBps * (chakramParams(ctx.tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 128), BPS_ONE)
+        : 0;
+
+    FIRE_MODS.tier = tierDef;
+    FIRE_MODS.skewAng = skewAng;
+    FIRE_MODS.variant = encodeVariant(skewAng, isGuillotine ? 1 : 0, chainStacks);
+    FIRE_MODS.sawlanceCond = fireSawlanceConditionBps(ctx.tables, p, rank0, isGuillotine);
+
+    if (isGuillotine) {
+      fireGuillotineVolley(ctx, p, tierDef, params, volley);
+    } else {
+      emitTierVolley(ctx, p, tierDef, params, volley, tagChakram);
+    }
+
+    FIRE_MODS.tier = null;
+    FIRE_MODS.skewAng = 0;
+    FIRE_MODS.variant = 0;
+    FIRE_MODS.sawlanceCond = 0;
+  },
+
+  onShotHit(ctx, p, shot, enemy) {
+    if (!isPrimaryDisc(shot)) return;
+    if (enemy.bossPartId !== null && shot.returnPhase === 0) {
+      enterApexHover(ctx, p, shot);
+      return;
+    }
+    if (enemy.bossPartId === null && shot.firedFocused && ownedRank(shot.upgradeMask, FAMILY_FOCUS) >= 2) {
+      const armorPen = chakramParams(ctx.tables, FAMILY_FOCUS, 2).armorPenBps ?? 4_000;
+      ctx.shredArmor(enemy, armorPen);
+    }
+  },
+
+  onShotKill() {
+    // No Chakram card keys off kills.
+  },
+
+  onFuseTrigger() {
+    return true;
+  },
+
+  onAnchorPulse(ctx, p, shot) {
+    // AEGIS II Slipstream Wake: cut all destructible ordnance inside the vortex on every pulse.
+    for (const b of ctx.world.pools.enemyBullets) {
+      if (!b.active || b.ordnanceKind === 'none') continue;
+      if (!fxWithinRadius(shot.x, shot.y, b.x, b.y, shot.anchorRadiusFx + b.radiusFx)) continue;
+      ctx.cutOrdnance(p, b);
+    }
+  },
+
+  stepOrbiters(ctx, p) {
+    if (ownedRank(p.upgradeMask, FAMILY_ROLE) < 3) {
+      syncOrStepPilotOrbiters(ctx, p, null);
+      return;
+    }
+    const prm = chakramParams(ctx.tables, FAMILY_ROLE, 3);
+    const tierDef = resolveTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
+    const orbiterDmg = scaleBps(tierTotalDmgSub(tierDef), ORBIT_HIT_DAMAGE_BPS);
+    syncOrStepPilotOrbiters(ctx, p, null, 0, prm, 0, 0, orbiterDmg);
+  },
+
+  stepPilot(ctx, p) {
+    const regs = p.overhaulRegs;
+    if (regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! > 0) {
+      regs[CHAKRAM_REG.CATCH_SURGE_TICKS] = regs[CHAKRAM_REG.CATCH_SURGE_TICKS]! - 1;
+    }
+    if (regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! > 0) {
+      const nextTicks = regs[CHAKRAM_REG.CATCH_CHAIN_TICKS]! - 1;
+      regs[CHAKRAM_REG.CATCH_CHAIN_TICKS] = nextTicks;
+      if (nextTicks === 0) regs[CHAKRAM_REG.CATCH_CHAIN_STACKS] = 0;
+    }
+
+    const plane = ctx.world.players[p.pilot];
+    const alive = plane.active && plane.status === 'Alive';
+    const partner = ctx.world.players[p.pilot === 0 ? 1 : 0];
+    const partnerAlive = partner.active && partner.status === 'Alive';
+    const tables = ctx.tables;
+
+    // Two-phase boomerang flight & kinetic_catch (base weapon + Overhaul upgrades; runs even when upgradeMask === 0).
+    for (const s of ctx.world.pools.playerShots) {
+      const shot = s as V07ShotSlotView;
+      if (!isOwnChakramDisc(shot, p.pilot)) continue;
+
+      const shotRank0 = ownedRank(shot.upgradeMask, FAMILY_FOCUS);
+      const shotRank1 = ownedRank(shot.upgradeMask, FAMILY_FLIGHT);
+      const shotRank2 = ownedRank(shot.upgradeMask, FAMILY_ROLE);
+
+      if (shot.returnPhase === 0) {
+        shot.apexTicks -= 1;
+        if (shot.apexTicks <= 0 || shot.y <= CHAKRAM_APEX_TOP_Y_FX) {
+          enterApexHover(ctx, p, shot);
+        }
+      } else if (shot.returnPhase === 1) {
+        shot.vx = 0;
+        shot.vy = 0;
+        if (shot.firedFocused && shotRank0 >= 2 && shot.apexTicks > 0) {
+          const sawPrm = chakramParams(tables, FAMILY_FOCUS, 2);
+          const period = maxInt(1, sawPrm.periodTicks ?? 5);
+          if (shot.apexTicks % period === 0) {
+            const sawRadius = shot.radiusFx + APEX_SAW_EXTRA_RADIUS_FX;
+            const sawDmg = scaleBps(shot.damageSub, APEX_SAW_TICK_DMG_BPS);
+            const shredBps = sawPrm.armorPenBps ?? 4_000;
+            let sawHits = 0;
+            for (const e of ctx.world.pools.enemies) {
+              if (!isNonBossTarget(e)) continue;
+              if (!fxWithinRadius(shot.x, shot.y, e.x, e.y, sawRadius + e.radiusFx)) continue;
+              if (ctx.damageEnemy(p, e, sawDmg, 'splash') > 0) {
+                ctx.shredArmor(e, shredBps);
+                sawHits += 1;
+              }
+            }
+            if (sawHits > 0) ctx.emitProc(p, 'apex_saw', shot.x, shot.y);
+          }
+        }
+        shot.apexTicks -= 1;
+        if (shot.apexTicks <= 0) {
+          shot.returnPhase = 2;
+          shot.hitUids.length = 0;
+          const returnSpeed = computeReturnSpeedFx(tables, shot);
+          const initAng =
+            alive && (plane.x !== shot.x || plane.y !== shot.y)
+              ? fxAtan2(plane.y - shot.y, plane.x - shot.x) & ANGLE_MASK
+              : ANGLE_DOWN;
+          shot.angleAng = initAng;
+          shot.vx = fxMul(fxCos(initAng), returnSpeed);
+          shot.vy = fxMul(fxSin(initAng), returnSpeed);
+        }
+      } else {
+        // Phase 2: Return sweep (NEVER steers toward enemies).
+        if (shotRank2 >= 1) {
+          const reflectDmg = scaleBps(shot.damageSub, BLADE_PARRY_REFLECT_DMG_BPS);
+          for (const b of ctx.world.pools.enemyBullets) {
+            if (!b.active || b.ordnanceKind === 'none') continue;
+            if (!fxWithinRadius(shot.x, shot.y, b.x, b.y, shot.radiusFx + b.radiusFx + BLADE_PARRY_PAD_FX)) continue;
+            const reflected = ctx.reflectOrdnance(p, b, reflectDmg);
+            if (reflected === null && b.active) ctx.cutOrdnance(p, b);
+          }
+        }
+
+        // AEGIS Rank III Wingmate Relay (co-op returning-disc relay catch).
+        if (shotRank2 >= 3 && partnerAlive && fxWithinRadius(shot.x, shot.y, partner.x, partner.y, CHAKRAM_CATCH_RADIUS_FX)) {
+          triggerKineticCatch(ctx, p, plane, partner);
+          shot.active = false;
+          continue;
+        }
+
+        // Base Kinetic Catch by own Alive pilot.
+        if (alive && fxWithinRadius(shot.x, shot.y, plane.x, plane.y, CHAKRAM_CATCH_RADIUS_FX)) {
+          triggerKineticCatch(ctx, p, plane, null);
+          shot.active = false;
+          continue;
+        }
+
+        if (alive) {
+          const desiredAng =
+            plane.x !== shot.x || plane.y !== shot.y
+              ? fxAtan2(plane.y - shot.y, plane.x - shot.x) & ANGLE_MASK
+              : shot.angleAng;
+          const turnBonus = shotRank1 >= 1 ? (chakramParams(tables, FAMILY_FLIGHT, 1).turnRateBonusAng ?? 20) : 0;
+          const turnRate = CHAKRAM_BASE_RETURN_TURN_ANG + turnBonus;
+          shot.angleAng = stepAngleToward(shot.angleAng, desiredAng, turnRate);
+          const returnSpeed = computeReturnSpeedFx(tables, shot);
+          shot.vx = fxMul(fxCos(shot.angleAng), returnSpeed);
+          shot.vy = fxMul(fxSin(shot.angleAng), returnSpeed);
+        }
+      }
+    }
+
+    // Overhaul role per-tick systems.
+    const rankRole = ownedRank(p.upgradeMask, FAMILY_ROLE);
+    if (rankRole >= 2 && pilotFights(plane)) {
+      stepWakeSlowFields(ctx, p);
+    }
+    if (rankRole >= 3) {
+      stepRelayOrbitersSetup(ctx, p, plane);
+    }
+  },
+
+  onGraze() {
+    // No Chakram card keys off grazes.
+  },
+
+  onBomb() {
+    // No Chakram card keys off bombs.
+  },
+
+  hitDamageSub(ctx, _p, shot, e, dmgSub) {
+    if (!isPrimaryDisc(shot)) return dmgSub;
+    let dmg: number;
+    if (shot.returnPhase === 0) {
+      dmg = scaleBps(dmgSub, CHAKRAM_OUTBOUND_DMG_BPS);
+    } else if (shot.shotClass === CHAKRAM_GUILLOTINE_CLASS) {
+      dmg = scaleBps(dmgSub, CHAKRAM_GUILLOTINE_RETURN_DMG_BPS);
+    } else {
+      dmg = scaleBps(dmgSub, CHAKRAM_RETURN_DMG_BPS);
+    }
+
+    if (e.bossPartId === null && ownedRank(shot.upgradeMask, FAMILY_FLIGHT) >= 3) {
+      const prm3 = chakramParams(ctx.tables, FAMILY_FLIGHT, 3);
+      const wallBounces = prm3.wallBounces ?? 2;
+      if (shot.ricochetRemaining < wallBounces) {
+        dmg = scaleBps(dmg, prm3.bounceDamageBps ?? 13_500);
+      }
+    }
+    return dmg;
+  },
+
+  bossConditionBps(ctx, _p, shot) {
+    if (!isPrimaryDisc(shot)) return BPS_ONE;
+    const tables = ctx.tables;
+    const mask = shot.upgradeMask;
+    const sw0 = familySwingBps(tables, mask, FAMILY_FOCUS);
+    const sw1 = familySwingBps(tables, mask, FAMILY_FLIGHT);
+    const total = sw0 + sw1;
+    if (total <= 0) return BPS_ONE;
+
+    const variant = shot.orbitAngleAng;
+    let sawlanceCond = 0;
+    if (sw0 > 0 && shot.firedFocused) {
+      const rank0 = ownedRank(mask, FAMILY_FOCUS);
+      if (rank0 <= 2 || shot.shotClass === CHAKRAM_GUILLOTINE_CLASS || decodeGuillotineBit(variant)) {
+        sawlanceCond = BPS_ONE;
+      } else {
+        sawlanceCond = clampInt(shot.conditionBps, 0, BPS_ONE);
+      }
+    }
+
+    let slingshotCond = 0;
+    if (sw1 > 0) {
+      const rank1 = ownedRank(mask, FAMILY_FLIGHT);
+      const chainStacks = rank1 >= 2 ? decodeChainStacks(variant) : 0;
+      const chainCond = chainStacks > 0 ? divTrunc(chainStacks * BPS_ONE, CATCH_CHAIN_MAX_STACKS) : 0;
+      let bounced = false;
+      if (rank1 >= 3) {
+        const wallBounces = chakramParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 2;
+        bounced = shot.ricochetRemaining < wallBounces;
+      }
+      slingshotCond = bounced ? BPS_ONE : chainCond;
+    }
+
+    return divTrunc(sw0 * sawlanceCond + sw1 * slingshotCond, total);
+  },
+
+  bossVolleyVariant(shot) {
+    return isPrimaryDisc(shot) ? shot.orbitAngleAng : 0;
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, variant) {
+    if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
+
+    const v = variant ?? 0;
+    const rank0 = ownedRank(mask, FAMILY_FOCUS);
+    const rank1 = ownedRank(mask, FAMILY_FLIGHT);
+    const chainStacks = rank1 >= 2 ? decodeChainStacks(v) : 0;
+    const isGuillotine = focused && rank0 >= 3 && (shotClass === CHAKRAM_GUILLOTINE_CLASS || decodeGuillotineBit(v));
+    const skewAng = !focused && rank1 >= 1 ? decodeSkewAng(v) : 0;
+    const coneBps = focused && rank0 >= 1 ? (chakramParams(tables, FAMILY_FOCUS, 1).coneBps ?? 5_000) : BPS_ONE;
+    const bounces = rank1 >= 3 ? (chakramParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 2) : 0;
+
+    let e = 0;
+    if (isGuillotine) {
+      const prm3 = chakramParams(tables, FAMILY_FOCUS, 3);
+      const centre = tierDef.emitters[0]!;
+      let coreDmgSub = 0;
+      for (const em of tierDef.emitters) {
+        if ((em.shotClass ?? 1) <= 1) coreDmgSub += em.damageSub * em.count;
+      }
+      const glaiveRange = prm3.rangeFx ?? 79_360;
+      const glaiveLife = maxInt(1, divTrunc(glaiveRange, maxInt(1, centre.speedFx)));
+      const gx0 = geo.cx;
+      const gy0 = geo.cy - centre.muzzleOffsetFx;
+      const gHitBps = laneExpectationBps(gx0, gy0, ANGLE_UP, centre.speedFx, CHAKRAM_GUILLOTINE_RADIUS_FX, glaiveLife, bounces, geo);
+      if (gHitBps === BPS_ONE) {
+        e += scaleBps(coreDmgSub, CHAKRAM_OUTBOUND_DMG_BPS + CHAKRAM_GUILLOTINE_RETURN_DMG_BPS) * BPS_ONE;
+      } else if (gHitBps > 0) {
+        e += scaleBps(coreDmgSub, CHAKRAM_GUILLOTINE_RETURN_DMG_BPS) * BPS_ONE;
+      }
+
+      for (const em of tierDef.emitters) {
+        if ((em.shotClass ?? 1) <= 1) continue;
+        const spreadAng = scaleBps(em.spreadAng, coneBps);
+        const lifeTicks = maxInt(1, divTrunc(em.rangeFx, maxInt(1, em.speedFx)));
+        const x0 = geo.cx + (em.offsetXFx ?? 0);
+        const y0 = geo.cy - em.muzzleOffsetFx;
+        for (let i = 0; i < em.count; i++) {
+          const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
+          const hitBps = laneExpectationBps(x0, y0, ang, em.speedFx, em.hitboxRadiusFx, lifeTicks, bounces, geo);
+          if (hitBps > 0) e += em.damageSub * hitBps;
+        }
+      }
+    } else {
+      for (const em of tierDef.emitters) {
+        const spreadAng = scaleBps(em.spreadAng, coneBps);
+        const lifeTicks = maxInt(1, divTrunc(em.rangeFx, maxInt(1, em.speedFx)));
+        const x0 = geo.cx + (em.offsetXFx ?? 0);
+        const y0 = geo.cy - em.muzzleOffsetFx;
+        for (let i = 0; i < em.count; i++) {
+          const offset = fanOffset(spreadAng, em.count, i);
+          const lean = skewAng !== 0 ? curvePullLeanAng(tierDef, em, offset, skewAng) : 0;
+          const ang = (ANGLE_UP + offset + lean) & ANGLE_MASK;
+          const hitBps = laneExpectationBps(x0, y0, ang, em.speedFx, em.hitboxRadiusFx, lifeTicks, bounces, geo);
+          if (hitBps > 0) e += em.damageSub * hitBps;
+        }
+      }
+    }
+
+    if (chainStacks > 0) {
+      e = scaleBps(e, BPS_ONE + catchChainCadenceBps(tables, chainStacks));
+    }
+    return e;
+  },
+};
