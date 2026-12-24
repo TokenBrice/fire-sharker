@@ -192,6 +192,7 @@ function bakeStubBossPack(spec: BossVisualSpec): Map<string, RawBakedSprite> {
     add('v8b_s6_wing_l_0', false, 32, 32);
     add('v8b_s6_wing_r_0', false, 32, 32);
     for (let i = 0; i < 4; i++) {
+      add(`v8b_s6_shadow_${i}`, false, 96, 64);
       add(`v8b_s6_flame_cruise_${i}`, true, 12, 12);
       add(`v8b_s6_flame_jet_${i}`, true, 12, 16);
     }
@@ -811,8 +812,8 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       // 2 cruise flames + 2 swept wings + 2 wing-clamp overlays (Boss Rig v2) + 1 hull + 4 live wing batteries + 1 locked core = 12 visible sprites
       expect(priv.airBossPool.used).toBe(12);
       expect(priv.bossPool.used).toBe(0);
-      // Casts airborne flight shadow silhouettes (hull + 2 wings) onto L2b_AirShadows, 0 onto ground contactShadowPool
-      expect(priv.airShadowPool.used).toBe(3);
+      // Casts unified airborne flight shadow silhouette (`v8b_s6_shadow_0` = hull + docked wings union, zero double-darkening) onto L2b_AirShadows, 0 onto ground contactShadowPool
+      expect(priv.airShadowPool.used).toBe(1);
       expect(priv.contactShadowPool.used).toBe(0);
       expect(priv.airShadowPool.sprites[0]!.visible).toBe(true);
       expect(priv.airShadowPool.sprites[0]!.tint).toBe(0x000000);
