@@ -574,37 +574,69 @@ describe('base wpn_chakram — Draven rebound, 45/55 DPS, zero homing, core-only
     const parkedB = launchAndMeasureReboundX(135, 0, 60);
     expect((parkedA.reboundTargetX - parkedA.planeXAtTurn) * (parkedB.reboundTargetX - parkedB.planeXAtTurn)).toBeLessThan(0);
 
-    // 6. Coherent strafe memory: after strafing RIGHT, a brief <= 18t pause or vertical dodge holds +24 px lead
-    //    even during a parked-left 60t window (tick 60..119), while parking > 18t falls back to 60t alternation!
+    // 6. Coherent strafe memory (R-Astra Major #8): after strafing RIGHT, a brief <= 18t pause or vertical dodge
+    //    holds +24 px lead even during a parked-left 60t window (tick 60..119), while a pure vertical dodge > 18t
+    //    OR parking > 18t expires the stale horizontal lead and falls back to 60t alternation (-1)!
     const wMem = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
     const mp = wMem.players[0];
-    // Advance into the parked-left window (tick 60..119) while strafing RIGHT to seed podAimAng[0] = 1.
-    for (let t = 0; t < 55; t++) stepWorld(wMem, 0, 0, QUIET);
+    for (let t = 0; t < 60; t++) stepWorld(wMem, 0, 0, QUIET);
     stepWorld(wMem, INPUT_BIT.RIGHT, 0, QUIET);
     expect(mp.podAimAng[0]).toBe(1);
-    // Pause briefly (steerBps decays to 0 in 1t, stillTicks stays <= 18) while disc turns at apex inside ticks 60..119.
-    stepWorld(wMem, FIRE, 0, QUIET);
-    const pauseDisc = ownDiscs(wMem)[0]!;
-    // Dodge vertically (UP/DOWN) so stillTicks === 0 and steerBps === 0 throughout apex turnaround.
-    for (let t = 0; t < 40 && pauseDisc.returnPhase < 2; t++) {
-      stepWorld(wMem, (t & 1) === 0 ? INPUT_BIT.UP : INPUT_BIT.DOWN, 0, QUIET);
-    }
-    expect(pauseDisc.returnPhase).toBe(2);
-    expect(mp.steerBps).toBe(0);
+    expect(mp.podAimAng[1]).toBe(wMem.tick);
+    // Short <= 18t vertical dodge (10t) inside the parked-left window (ticks 60..119): holds +1!
+    for (let t = 0; t < 10; t++) stepWorld(wMem, (t & 1) === 0 ? INPUT_BIT.UP : INPUT_BIT.DOWN, 0, QUIET);
+    const shortVertDisc = makeReturningDisc(wMem, 135, 180);
+    shortVertDisc.returnPhase = 1;
+    shortVertDisc.apexTicks = 1;
+    stepWorld(wMem, INPUT_BIT.UP, 0, QUIET);
+    expect(shortVertDisc.returnPhase).toBe(2);
     expect(mp.stillTicks).toBe(0);
-    expect(pauseDisc.orbitAngVelAng, 'vertical dodge holds remembered RIGHT lead even in parked-left tick window').toBe(1);
-    pauseDisc.active = false;
+    expect(shortVertDisc.orbitAngVelAng, 'brief <= 18t vertical dodge holds remembered RIGHT lead').toBe(1);
+    shortVertDisc.active = false;
 
-    // Now park completely stationary for > 18t inside the same parked-left window (ticks 60..119): falls back to -1!
-    for (let t = 0; t < 20; t++) stepWorld(wMem, 0, 0, QUIET);
-    expect(mp.stillTicks).toBeGreaterThan(18);
+    // Continuing pure vertical dodges past 18t (stillTicks stays 0!) expires the stale horizontal lead -> -1!
+    for (let t = 0; t < 12; t++) stepWorld(wMem, (t & 1) === 0 ? INPUT_BIT.UP : INPUT_BIT.DOWN, 0, QUIET);
+    expect(mp.stillTicks).toBe(0);
     expect(Math.trunc(wMem.tick / 60) & 1).toBe(1);
-    const parkedDisc = makeReturningDisc(wMem, 135, 180);
-    parkedDisc.returnPhase = 1;
-    parkedDisc.apexTicks = 1;
-    stepWorld(wMem, 0, 0, QUIET);
-    expect(parkedDisc.returnPhase).toBe(2);
-    expect(parkedDisc.orbitAngVelAng, 'parked > 18t falls back to 60t alternation (-1)').toBe(-1);
+    const longVertDisc = makeReturningDisc(wMem, 135, 180);
+    longVertDisc.returnPhase = 1;
+    longVertDisc.apexTicks = 1;
+    stepWorld(wMem, INPUT_BIT.UP, 0, QUIET);
+    expect(longVertDisc.returnPhase).toBe(2);
+    expect(longVertDisc.orbitAngVelAng, 'pure vertical dodge > 18t expires stale horizontal lead (-1)').toBe(-1);
+    longVertDisc.active = false;
+
+    // Focused opposite horizontal strafes in co-op record 1 and -1 even when steerBps === 0; blocked wall push does not.
+    const wCoopFocus = makeWorld(0, { coop: true, level: 1, xPx: 110, yPx: 330, partnerXPx: 170, partnerYPx: 330 });
+    stepWorld(wCoopFocus, FOCUS | INPUT_BIT.RIGHT, FOCUS | INPUT_BIT.LEFT, QUIET);
+    expect(wCoopFocus.players[0].steerBps).toBe(0);
+    expect(wCoopFocus.players[1].steerBps).toBe(0);
+    expect(wCoopFocus.players[0].podAimAng[0]).toBe(1);
+    expect(wCoopFocus.players[1].podAimAng[0]).toBe(-1);
+
+    // Blocked push against left wall ignores dx === 0 and keeps podAimAng untouched.
+    const wBlocked = makeWorld(0, { level: 1, xPx: 2, yPx: 330 });
+    stepWorld(wBlocked, INPUT_BIT.LEFT, 0, QUIET); // clamps to left edge
+    wBlocked.players[0].podAimAng[0] = ANGLE_UP;
+    wBlocked.players[0].podAimAng[1] = ANGLE_UP;
+    stepWorld(wBlocked, INPUT_BIT.LEFT, 0, QUIET);
+    expect(wBlocked.players[0].podAimAng[0]).toBe(ANGLE_UP);
+
+    // Solo collision death / respawn clears podAimAng back to ANGLE_UP (R-Astra Major #6 & #8).
+    const wDeath = makeWorld(0, { level: 1, xPx: 135, yPx: 330, iFrames: 0, shieldCharges: 0 });
+    const dp = wDeath.players[0];
+    dp.lives = 3;
+    dp.bombs = 0;
+    stepWorld(wDeath, FOCUS | INPUT_BIT.RIGHT, 0, QUIET);
+    expect(dp.podAimAng[0]).toBe(1);
+    const lethal = spawnBullet(wDeath, 0, 0, { kind: 'none' });
+    lethal.x = dp.x;
+    lethal.y = dp.y;
+    stepWorld(wDeath, 0, 0, QUIET);
+    expect(dp.status).toBe('Alive');
+    expect(dp.lives).toBe(2);
+    expect(dp.podAimAng[0]).toBe(ANGLE_UP);
+    expect(dp.podAimAng[1]).toBe(ANGLE_UP);
   });
 
   it('one-pass pure ballistic return (0 Ang/t base homing, zero U-turns) drops missed core blades and immediately penalizes -1 Tempo', () => {
@@ -1404,6 +1436,39 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
     }
     expect(sawTopMiss, 'top border exit emits chakram_miss').toBe(true);
     expect(tp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'top border exit drops Tempo 3 -> 2').toBe(2);
+
+    // 9. R-Astra Major #7a: parked Lv 6 at (135, 346) focused vs r20 boss part at (135, 308) with mask 248 -> 0 catches / 0 Tempo!
+    const wPb = makeWorld(248, { level: 6, xPx: 135, yPx: 346 });
+    const pbTarget = spawnEnemy(wPb, 135, 308, { radiusPx: 20, bossPart: true, hpSub: 2_000_000_000 });
+    let pbCatches = 0;
+    for (let t = 0; t < 180; t++) {
+      pbTarget.x = fxFromInt(135);
+      pbTarget.y = fxFromInt(308);
+      stepWorld(wPb, FOCUS, 0, QUIET);
+      if (getEvents(wPb.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')) pbCatches += 1;
+      expect(wPb.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], `mask 248 @38px tick ${t} Tempo=0`).toBe(0);
+    }
+    expect(pbCatches, 'mask 248 parked at 38 px yields 0 catches').toBe(0);
+
+    // 10. R-Astra Major #7b: parked Lv 6 at (135, 346) with mask 59 vs closed shutter (point-blank & mid-range) -> 0 catches / 0 Tempo!
+    for (const [shutterY, shutterR, input] of [
+      [308, 20, FOCUS],
+      [308, 20, FIRE],
+      [240, 9, FOCUS],
+    ] as const) {
+      const wSh = makeWorld(59, { level: 6, xPx: 135, yPx: 346 });
+      const sh = spawnEnemy(wSh, 135, shutterY, { radiusPx: shutterR, hpSub: 2_000_000 });
+      sh.shutterOpen = false;
+      let shCatches = 0;
+      for (let t = 0; t < 180; t++) {
+        sh.x = fxFromInt(135);
+        sh.y = fxFromInt(shutterY);
+        stepWorld(wSh, input, 0, QUIET);
+        if (getEvents(wSh.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')) shCatches += 1;
+        expect(wSh.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], `mask 59 shutter y=${shutterY} tick ${t} Tempo=0`).toBe(0);
+      }
+      expect(shCatches, `mask 59 parked vs closed shutter y=${shutterY} yields 0 catches`).toBe(0);
+    }
   });
 });
 

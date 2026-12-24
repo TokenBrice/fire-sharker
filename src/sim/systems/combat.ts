@@ -49,6 +49,7 @@ import {
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import {
+  ANGLE_UP,
   absInt,
   clampInt,
   divTrunc,
@@ -611,6 +612,19 @@ export function getLiveOverhaulContext(world: WorldState, registry: ContentRegis
   const ctx = createLiveContext(world, registry);
   liveContextCache.set(world, { registry, ctx });
   return ctx;
+}
+
+/** Resets per-tick proc-throttle scratch on the cached LiveContext for `world` (in-place snapshot restore determinism). */
+export function resetCombatStepScratch(world: WorldState): void {
+  const cached = liveContextCache.get(world);
+  if (cached === undefined) return;
+  const { ctx } = cached;
+  ctx.procTick[0] = -1;
+  ctx.procTick[1] = -1;
+  for (let p = 0; p < 2; p++) {
+    const counts = ctx.procCount[p]!;
+    for (let i = 0; i < PROC_KEYS; i++) counts[i] = 0;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1209,6 +1223,16 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   p.deathbombWindowTicks = 0;
   p.chillTicks = 0;
   p.chillCdAccumBps = 0;
+  if (p.stasisActive) {
+    p.stasisActive = false;
+    p.stasisGauge = 0;
+  }
+  const hazards = world.pools.hazards;
+  for (let i = 0; i < hazards.length; i++) {
+    const h = at(hazards, i);
+    if (h.active && h.kind === 'swap_shockwave' && h.pilot === p.pilot) freeSlot(hazards, i);
+  }
+  for (let k = 0; k < p.podAimAng.length; k++) p.podAimAng[k] = ANGLE_UP;
   // A death drops the pilot's Overhaul charge state (Torch heat, Rail and Dragon Breath charges, planted anchors):
   // a solo pilot respawns `Alive` in this same call, so the handlers' downed-pilot reset never sees it (Overhauls v4).
   for (let i = 0; i < p.overhaulRegs.length; i++) p.overhaulRegs[i] = 0;

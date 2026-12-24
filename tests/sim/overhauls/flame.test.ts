@@ -40,7 +40,7 @@ import {
   type EnemySlot,
   type PlayerShotSlot,
 } from '@sim/state/pools';
-import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restoreWorldState, type WorldState } from '@sim/state/world';
 import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import {
@@ -407,6 +407,24 @@ describe('wpn_flame FLAK WALL (0 FOCUS) — Airburst Wall / Concussion Shells', 
     expect(airFree.y).toBe(fxFromInt(PLAYER_Y_PX - 60));
     expect(enemyJammedAt(airFree, world.tick)).toBe(false);
   });
+
+  it('in-place restoreWorldState before Concussion Shells shove tick replays identically (shove dedupe scratch reset)', () => {
+    // R-Astra Blocker #1: Lv 1 mask 31 focused at air 60 px ahead, snapshot before tick 4, step, restore in place, replay.
+    const world = makeWorld(31, 1);
+    const air = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 60, 'air', 2_000_000, 8);
+    step(world, FOCUS, 0, 4);
+    const snap = cloneWorldState(world);
+    const yBefore = air.y;
+    step(world, FOCUS, 0, 1);
+    const firstY = air.y;
+    const firstHash = computeStateHash(world);
+    expect(firstY, 'shove actually moved enemy upward on tick 4').toBeLessThan(yBefore);
+
+    restoreWorldState(world, snap);
+    step(world, FOCUS, 0, 1);
+    expect(air.y).toBe(firstY);
+    expect(computeStateHash(world)).toBe(firstHash);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -476,7 +494,7 @@ describe('wpn_flame FLAK WALL III — Bunker Buster', () => {
     expect(farAir.hpSub).toBe(farAir.maxHpSub);
     expect(part.hpSub).toBe(part.maxHpSub);
 
-    // Chain cap 6 per pilot per tick.
+    // Chain cap 6 per pilot per tick, deterministic across in-place restoreWorldState (R-Astra Blocker #2).
     const chainWorld = makeWorld(fam(LANCE, 3));
     const chain: EnemySlot[] = [];
     for (let i = 0; i < 10; i++) {
@@ -486,9 +504,43 @@ describe('wpn_flame FLAK WALL III — Bunker Buster', () => {
       e.burnPilot = 0;
       chain.push(e);
     }
+    const chainSnap = cloneWorldState(chainWorld);
     step(chainWorld, 0);
-    expect(fireballs(chainWorld).map((f) => f.x)).toEqual([0, 1, 2, 3, 4, 5].map((i) => fxFromInt(20 + 25 * i)));
-    expect(chain.map((e) => e.active)).toEqual([false, false, false, false, false, false, false, true, true, true]);
+    const firstBursts = fireballs(chainWorld).map((f) => f.x);
+    const firstActive = chain.map((e) => e.active);
+    const firstChainHash = computeStateHash(chainWorld);
+    expect(firstBursts).toEqual([0, 1, 2, 3, 4, 5].map((i) => fxFromInt(20 + 25 * i)));
+    expect(firstActive).toEqual([false, false, false, false, false, false, false, true, true, true]);
+
+    restoreWorldState(chainWorld, chainSnap);
+    step(chainWorld, 0);
+    expect(fireballs(chainWorld).map((f) => f.x)).toEqual(firstBursts);
+    expect(chain.map((e) => e.active)).toEqual(firstActive);
+    expect(computeStateHash(chainWorld)).toBe(firstChainHash);
+  });
+
+  it('solo collision death with instant respawn immediately clears live Flak Smoke clouds (R-Astra Major #6)', () => {
+    const world = makeWorld(fam(LANCE, 3), 6);
+    const p = world.players[0];
+    p.lives = 3;
+    p.bombs = 0;
+    p.shieldCharges = 0;
+    p.iFrames = 0;
+    volleyAt(world, FOCUS);
+    expect(smokeClouds(world)).toHaveLength(1);
+
+    // Lethal collision in solo mode triggers instant respawn (status stays 'Alive', lives 3 -> 2).
+    const killer = spawnOrdnance(world, 0, 0, 'none');
+    killer.x = p.x;
+    killer.y = p.y;
+    step(world, 0);
+    expect(p.status).toBe('Alive');
+    expect(p.lives).toBe(2);
+    expect(smokeClouds(world)).toHaveLength(0);
+
+    // Next tick: zero slow fields remain for pilot 0.
+    step(world, 0);
+    expect(world.slowFields.filter((f) => f.active && f.ownerPilot === 0)).toHaveLength(0);
   });
 
   it('focused volleys burst a 48 t, 30 px 50%-slow Flak Smoke cloud clamped at wallY + radiusFx, respecting 2P slow budget', () => {
@@ -554,13 +606,13 @@ describe('wpn_flame FLAK WALL III — Bunker Buster', () => {
 /* ------------------------------------------------------------------ */
 
 describe('wpn_flame BARRAGE (1 FLIGHT) — Recoil Strafe / Drop Mines / Rolling Barrage', () => {
-  it('Recoil Strafe: moving in ANY direction adds +15% fire rate and unfocused strafing leans the fan up to ±18° (51 Ang)', () => {
-    const countVolleys = (mask: number, input: number): number => {
+  it('Recoil Strafe: moving in ANY direction adds +15% fire rate, unfocused strafing leans ONLY strafe-side flanks (center stays straight), and blocked-edge / opposing inputs activate neither cadence nor Drop Mines', () => {
+    const countVolleys = (mask: number, input: number, startXPx = PLAYER_X_PX, startYPx = 300): number => {
       const world = makeWorld(mask);
       const p = world.players[0];
       for (let t = 0; t < 2_400; t++) {
-        p.x = fxFromInt(PLAYER_X_PX);
-        p.y = fxFromInt(PLAYER_Y_PX);
+        p.x = fxFromInt(startXPx);
+        p.y = fxFromInt(startYPx);
         step(world, input);
       }
       return p.volleyCounter;
@@ -572,7 +624,29 @@ describe('wpn_flame BARRAGE (1 FLIGHT) — Recoil Strafe / Drop Mines / Rolling 
       expect(countVolleys(0, FIRE | dir), `bare dir=${dir}`).toBe(stillVolleys);
     }
 
-    // Unfocused horizontal strafing eases `steerBps` -> leans flak fan up to +51 Ang right / -51 Ang left.
+    // R-Astra Minor #10: blocked edge (holding RIGHT at right clamp) and opposing LEFT+RIGHT grant neither +15% cadence nor Drop Mines charge.
+    const wEdge = makeWorld(fam(NAPALM, 2));
+    const pEdge = wEdge.players[0];
+    pEdge.x = pEdge.prevX = fxFromInt(265);
+    pEdge.y = pEdge.prevY = fxFromInt(300);
+    step(wEdge, INPUT_BIT.RIGHT, 0, 2); // settle against right playfield clamp
+    const edgeStartVolleys = pEdge.volleyCounter;
+    step(wEdge, FIRE | INPUT_BIT.RIGHT, 0, 2_400);
+    expect(pEdge.volleyCounter - edgeStartVolleys, 'blocked edge cadence equals still').toBe(stillVolleys);
+    expect(pEdge.overhaulRegs[REG_MOVING], 'blocked edge R_MOVING=0').toBe(0);
+    expect(pEdge.overhaulRegs[REG_MINE_CHARGE], 'blocked edge Drop Mines charge=0').toBe(0);
+    expect(plantedAnchors(wEdge), 'blocked edge plants 0 mines').toHaveLength(0);
+
+    const wOpp = makeWorld(fam(NAPALM, 2));
+    const pOpp = wOpp.players[0];
+    pOpp.y = pOpp.prevY = fxFromInt(300);
+    step(wOpp, FIRE | INPUT_BIT.LEFT | INPUT_BIT.RIGHT, 0, 2_400);
+    expect(pOpp.volleyCounter, 'opposing LEFT+RIGHT cadence equals still').toBe(stillVolleys);
+    expect(pOpp.overhaulRegs[REG_MOVING], 'opposing input R_MOVING=0').toBe(0);
+    expect(pOpp.overhaulRegs[REG_MINE_CHARGE], 'opposing input Drop Mines charge=0').toBe(0);
+    expect(plantedAnchors(wOpp), 'opposing input plants 0 mines').toHaveLength(0);
+
+    // R-Astra Major #3: unfocused strafing keeps center core straight (768) & trailing flank unleaned while sweeping strafe-side flank up to ±51 Ang.
     const wRight = makeWorld(fam(NAPALM, 1), 1);
     const pR = wRight.players[0];
     pR.x = pR.prevX = fxFromInt(50);
@@ -580,7 +654,9 @@ describe('wpn_flame BARRAGE (1 FLIGHT) — Recoil Strafe / Drop Mines / Rolling 
     expect(pR.steerBps).toBe(10_000);
     const leaned = volleyAt(wRight, FIRE | INPUT_BIT.RIGHT);
     const centerRight = leaned.find((s) => s.damageSub === 2_480)!;
-    expect(centerRight.angleAng).toBe((768 + 51) & 1023);
+    const flanksRight = leaned.filter((s) => s.damageSub === 1_400).map((s) => s.angleAng).sort((a, b) => a - b);
+    expect(centerRight.angleAng).toBe(768);
+    expect(flanksRight).toEqual([(768 - 14) & 1023, (768 + 14 + 51) & 1023]);
     expect(WEAPON_BEHAVIORS.wpn_flame.bossVolleyVariant!(centerRight as V07ShotSlotView)).toBe((51 << 1) | 1);
 
     const wLeft = makeWorld(fam(NAPALM, 1), 1);
@@ -590,15 +666,18 @@ describe('wpn_flame BARRAGE (1 FLIGHT) — Recoil Strafe / Drop Mines / Rolling 
     expect(pL.steerBps).toBe(-10_000);
     const leanedL = volleyAt(wLeft, FIRE | INPUT_BIT.LEFT);
     const centerLeft = leanedL.find((s) => s.damageSub === 2_480)!;
-    expect(centerLeft.angleAng).toBe((768 - 51) & 1023);
+    const flanksLeft = leanedL.filter((s) => s.damageSub === 1_400).map((s) => s.angleAng).sort((a, b) => a - b);
+    expect(centerLeft.angleAng).toBe(768);
+    expect(flanksLeft).toEqual([(768 - 14 - 51) & 1023, (768 + 14) & 1023]);
     expect(WEAPON_BEHAVIORS.wpn_flame.bossVolleyVariant!(centerLeft as V07ShotSlotView)).toBe((-51 << 1) | 1);
 
-    // Focused strafing keeps the fan straight up (zero lean), while still keeping the +15% moving cadence.
+    // Focused strafing keeps the entire fan straight up (zero lean), while still keeping the +15% moving cadence.
     const wFoc = makeWorld(fam(NAPALM, 1), 1);
     wFoc.players[0].x = wFoc.players[0].prevX = fxFromInt(50);
     step(wFoc, FOCUS | INPUT_BIT.RIGHT, 0, 15);
     expect(wFoc.players[0].steerBps).toBe(0);
-    const focCenter = volleyAt(wFoc, FOCUS | INPUT_BIT.RIGHT).find((s) => s.damageSub === 2_480)!;
+    const focVolley = volleyAt(wFoc, FOCUS | INPUT_BIT.RIGHT);
+    const focCenter = focVolley.find((s) => s.damageSub === 2_480)!;
     expect(focCenter.angleAng).toBe(768);
     expect(WEAPON_BEHAVIORS.wpn_flame.bossVolleyVariant!(focCenter as V07ShotSlotView)).toBe(1);
     expect(wFoc.players[0].overhaulRegs[REG_MOVING]).toBe(1);
@@ -1118,9 +1197,40 @@ describe('wpn_flame boss band, D-076/D-077 calibration & D-022 wall clip', () =>
         }
       }
     }
+
+    // R-Astra Major #3 repro cases: holding RIGHT unfocused must NEVER drop below 1.00× or exceed 1.60× across all 12 builds.
+    const astraStrafeCases: readonly { readonly label: string; readonly level: WeaponLevel; readonly aheadPx: number; readonly radiusPx: number; readonly offPx: number }[] = [
+      { label: 'Lv1 r9 @60px dx0', level: 1, aheadPx: 60, radiusPx: 9, offPx: 0 },
+      { label: 'Lv1 r20 @140px dx0', level: 1, aheadPx: 140, radiusPx: 20, offPx: 0 },
+      { label: 'Lv6 r9 @140px dx-18', level: 6, aheadPx: 140, radiusPx: 9, offPx: -18 },
+    ];
+    for (const c of astraStrafeCases) {
+      const bare = bossDamageAt(0, {
+        level: c.level,
+        aheadPx: c.aheadPx,
+        radiusPx: c.radiusPx,
+        offPx: c.offPx,
+        measureTicks: 300,
+        input: () => FIRE | INPUT_BIT.RIGHT,
+      });
+      expect(bare, `bare ${c.label}`).toBeGreaterThan(0);
+      for (const mask of builds) {
+        const dealt = bossDamageAt(mask, {
+          level: c.level,
+          aheadPx: c.aheadPx,
+          radiusPx: c.radiusPx,
+          offPx: c.offPx,
+          measureTicks: 300,
+          input: () => FIRE | INPUT_BIT.RIGHT,
+        });
+        const ratio = dealt / bare;
+        expect(ratio, `mask=${mask} ${c.label} >= 1.00`).toBeGreaterThanOrEqual(1.0);
+        expect(ratio, `mask=${mask} ${c.label} <= 1.60`).toBeLessThanOrEqual(1.6);
+      }
+    }
   }, 180_000);
 
-  it('D-022 hard range wall clip: craters, Flak Smoke, Drop Mines, Rolling Barrage links, and Bunker Buster shrapnel deal strictly 0 damage past 180 px', () => {
+  it('D-022 hard range wall clip: craters, Flak Smoke, Drop Mines, Rolling Barrage links, Bunker Buster shrapnel (incl. moving UP), and Counter-Battery reflections deal strictly 0 damage past the originating wall', () => {
     // 1. Craters & Drop Mines never damage past 180 px wall.
     for (const mask of [fam(NAPALM, 1), fam(NAPALM, 2)]) {
       const world = makeWorld(mask, 6);
@@ -1174,6 +1284,45 @@ describe('wpn_flame boss band, D-076/D-077 calibration & D-022 wall clip', () =>
     expect(beyondGround2.maxHpSub - beyondGround2.hpSub).toBe(0);
     expect(beyondAir.burnTicks).toBe(0);
     expect(beyondGround2.burnTicks).toBe(0);
+
+    // 4. R-Astra Major #4 moving-UP repro: Lv 1 mask 199 fired from (135, 344) killing at (135, 201) while holding focused UP ->
+    //    originating shot wall stays at 344 - 150 = 194 px, so r4 enemy at (150, 185) (bottom edge 189 < 194) takes 0 damage!
+    const wMoveUp = makeWorld(199, 1);
+    const upVictim = spawnEnemy(wMoveUp, PLAYER_X_PX, 201, 'air', 1, 4);
+    const upBeyond = spawnEnemy(wMoveUp, 150, 185, 'air', 2_000_000, 4);
+    // Fire one volley from (135, 344), then keep moving UP focused without firing a second volley.
+    step(wMoveUp, FOCUS | INPUT_BIT.UP, 0, 1);
+    for (let t = 0; t < 20 && upVictim.active; t++) {
+      step(wMoveUp, INPUT_BIT.FOCUS | INPUT_BIT.UP, 0, 1);
+      if (upVictim.active) pin(upVictim, PLAYER_X_PX, 201);
+      pin(upBeyond, 150, 185);
+    }
+    expect(upVictim.active, 'victim at (135, 201) was killed by originating volley').toBe(false);
+    expect(upBeyond.maxHpSub - upBeyond.hpSub, 'r4 enemy at (150, 185) past originating 194 px wall takes 0 damage').toBe(0);
+
+    // 5. R-Astra Major #5 Counter-Battery reflection wall cap: Lv 1 mask 199 intercepting a missile 80 px ahead
+    //    vs launcher 200 px ahead -> reflected shot caps at 150 px wall and deals 0 damage to the launcher!
+    const wReflect = makeWorld(199, 1);
+    const farLauncher = spawnEnemy(wReflect, PLAYER_X_PX, PLAYER_Y_PX - 200, 'air', 2_000_000, 8);
+    const nearMissile = spawnOrdnance(wReflect, PLAYER_X_PX, PLAYER_Y_PX - 80, 'missile', farLauncher.uid);
+    step(wReflect, FIRE, 0, 1);
+    expect(nearMissile.active, 'missile 80 px ahead was intercepted').toBe(false);
+    for (let t = 0; t < 40; t++) {
+      step(wReflect, 0, 0, 1);
+      pin(farLauncher, PLAYER_X_PX, PLAYER_Y_PX - 200);
+    }
+    expect(farLauncher.maxHpSub - farLauncher.hpSub, 'launcher 200 px ahead takes 0 reflected damage').toBe(0);
+
+    // Launcher strictly inside the 150 px wall (e.g. 120 px ahead) still takes reflected damage.
+    const wReflectNear = makeWorld(199, 1);
+    const nearLauncher = spawnEnemy(wReflectNear, PLAYER_X_PX, PLAYER_Y_PX - 120, 'air', 2_000_000, 8);
+    spawnOrdnance(wReflectNear, PLAYER_X_PX, PLAYER_Y_PX - 80, 'missile', nearLauncher.uid);
+    step(wReflectNear, FIRE, 0, 1);
+    for (let t = 0; t < 20; t++) {
+      step(wReflectNear, 0, 0, 1);
+      pin(nearLauncher, PLAYER_X_PX, PLAYER_Y_PX - 120);
+    }
+    expect(nearLauncher.maxHpSub - nearLauncher.hpSub, 'launcher inside 150 px wall takes reflected damage').toBeGreaterThan(0);
   });
 
   it('Bunker Buster holds the last calibrated boss scale beyond the 232 px padded edge', () => {

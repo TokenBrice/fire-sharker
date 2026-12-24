@@ -15,6 +15,7 @@ import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI,
 import { creditCapacitor } from './systems/capacitor';
 import {
   getLiveOverhaulContext,
+  resetCombatStepScratch,
   stepBombsAndDeathbombs,
   stepFriendlyFireBeams,
   stepCollisionsShatterAndBeacons,
@@ -31,6 +32,7 @@ import { stepFocusBookkeeping } from './systems/overhaulCore';
 import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepPlayerWeapons } from './systems/weapons';
+import { resetFlameStepScratch } from './systems/weapons/flame';
 
 export interface StepOptions {
   readonly maxSectorIndex?: number;
@@ -184,7 +186,9 @@ export function stepWorld(
     return;
   }
 
+  resetFlameStepScratch();
   const ctx = getLiveOverhaulContext(world, registry);
+  resetCombatStepScratch(world);
   // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).
   const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input);
   // 2. Player movement.

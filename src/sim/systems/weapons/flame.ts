@@ -174,16 +174,17 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
   regs[R_SYNC_TICK] = stamp;
   const fights = pilotFights(ctx, p.pilot);
   const plane = ctx.world.players[p.pilot];
-  regs[R_MOVING] = fights && (plane.prevInputMask & MOVE_INPUT_MASK) !== 0 ? 1 : 0;
+  const actuallyMoving =
+    plane.active && plane.status === 'Alive' && p.stillTicks === 0 && (plane.prevInputMask & MOVE_INPUT_MASK) !== 0;
+  regs[R_MOVING] = actuallyMoving ? 1 : 0;
   if (!fights || ownedRank(p.upgradeMask, FAMILY_NAPALM) < 2) {
     regs[R_MINE_CHARGE] = 0;
     return;
   }
   const firing = (plane.prevInputMask & INPUT_BIT.FIRE) !== 0 || plane.autofireEnabled;
   if (
-    plane.status === 'Alive' &&
+    actuallyMoving &&
     firing &&
-    p.stillTicks === 0 &&
     !ctx.world.timeline.sectorClearInvuln &&
     !runwayLocked(ctx.world, ctx.tables)
   ) {
@@ -226,6 +227,11 @@ function tierWallY(tables: V07WeaponTables, p: V07PilotWeaponView): number {
   return p.y - capFx;
 }
 
+/** Originating D-022 wall Y for `shot` (preserves Echo & moving-UP origin), falling back to `tierWallY`. */
+function shotWallY(tables: V07WeaponTables, p: V07PilotWeaponView, shot: V07ShotSlotView | null): number {
+  return shot !== null && shot.hardRangeCapFx > 0 ? shot.originY - shot.hardRangeCapFx : tierWallY(tables, p);
+}
+
 function isNonBossTarget(e: EnemySlot): boolean {
   return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
 }
@@ -235,6 +241,13 @@ let shoveScratchWorld: object | null = null;
 let shoveScratchTick = -1;
 let shoveScratchCount = 0;
 const SHOVE_SCRATCH_KEYS = new Int32Array(64);
+
+/** Clears same-tick shove dedupe scratch at the start of every `stepWorld` so in-place snapshot replays stay deterministic. */
+export function resetFlameStepScratch(): void {
+  shoveScratchWorld = null;
+  shoveScratchTick = -1;
+  shoveScratchCount = 0;
+}
 
 function claimConcussionShove(world: { readonly tick: number }, pilot: 0 | 1, enemyUid: number): boolean {
   if (world !== shoveScratchWorld || world.tick !== shoveScratchTick) {
@@ -380,11 +393,11 @@ function isPilotPatch(h: HazardSlot, pilot: 0 | 1): boolean {
  * Drops (or refreshes) a 180 t, 28 px shrapnel crater at (`xFx`, `yFx`), strictly clamped at or below `wallY + radiusFx`.
  * A crater inside an existing one refreshes it; past `PATCH_CAP` the oldest one is recycled.
  */
-function dropPatch(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number): void {
+function dropPatch(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, wallY = tierWallY(ctx.tables, p)): void {
   const prm = flameParams(ctx.tables, FAMILY_NAPALM, 1);
   const ticks = prm.durationTicks ?? 180;
   const radiusFx = prm.splashRadiusFx ?? 7_168;
-  const y = maxInt(yFx, tierWallY(ctx.tables, p) + radiusFx);
+  const y = maxInt(yFx, wallY + radiusFx);
   const x = clampInt(xFx, 0, PLAYFIELD_W_FX);
   const hazards = ctx.world.pools.hazards;
   let count = 0;
@@ -526,18 +539,36 @@ function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
 /* ------------------------------------------------------------------ */
 
 /** Secondary kills bypass the primary hit hooks. Shrapnel chains have their own capped FIFO. */
-function damageSecondary(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, e: EnemySlot, damage: number, source: 'shockwave' | 'splash'): void {
+function damageSecondary(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  e: EnemySlot,
+  damage: number,
+  source: 'shockwave' | 'splash',
+  wallY?: number,
+): void {
   if (ctx.damageEnemy(p, e, damage, source) > 0 && e.hpSub <= 0 && e.burnTicks > 0) {
-    FLAME_BEHAVIOR.onBurnKill?.(ctx, p, e);
+    if (wallY !== undefined) {
+      if (p.weaponId === 'wpn_flame' && ownedRank(p.upgradeMask, FAMILY_LANCE) >= 3) whiteHeatBurst(ctx, p, e.x, e.y, wallY);
+    } else {
+      FLAME_BEHAVIOR.onBurnKill?.(ctx, p, e);
+    }
   }
 }
 
 /** A cut round bursts in place against non-boss air only (strictly inside the D-022 hard range wall). */
-function burstCutRound(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, radiusFx: number, damageSub: number): void {
-  const wallY = tierWallY(ctx.tables, p);
+function burstCutRound(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  xFx: number,
+  yFx: number,
+  radiusFx: number,
+  damageSub: number,
+  wallY = tierWallY(ctx.tables, p),
+): void {
   for (const e of ctx.world.pools.enemies) {
     if (!isNonBossTarget(e) || e.layer !== 'air' || e.y + e.radiusFx < wallY || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
-    damageSecondary(ctx, p, e, damageSub, 'splash');
+    damageSecondary(ctx, p, e, damageSub, 'splash', wallY);
   }
   ctx.emitProc(p, 'cinder_burst', xFx, yFx);
 }
@@ -561,18 +592,32 @@ function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletS
   return null;
 }
 
-/** The pulse, shells and moving shields all use the same Counter-Battery rule. */
-function interceptBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, b: EnemyBulletSlot): void {
+/** The pulse, shells and moving shields all use the same Counter-Battery rule, clipped to `wallY`. */
+function interceptBackdraft(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  b: EnemyBulletSlot,
+  sourceShot: V07ShotSlotView | null = null,
+): void {
   const rank = ownedRank(p.upgradeMask, FAMILY_BACKDRAFT);
   const tierSub = pilotTierTotal(ctx.tables, p.weaponLevel);
+  const wallY = shotWallY(ctx.tables, p, sourceShot);
   if (rank >= 2 && b.ordnanceKind !== 'mine') {
-    ctx.reflectOrdnance(p, b, scaleBps(tierSub, REFLECT_DAMAGE_BPS));
+    const reflected = ctx.reflectOrdnance(p, b, scaleBps(tierSub, REFLECT_DAMAGE_BPS));
+    if (reflected !== null) {
+      if (reflected.y - reflected.radiusFx <= wallY) {
+        reflected.active = false;
+      } else {
+        reflected.originY = reflected.y;
+        reflected.hardRangeCapFx = maxInt(reflected.radiusFx, reflected.y - wallY);
+      }
+    }
     return;
   }
   const radius = flameParams(ctx.tables, FAMILY_BACKDRAFT, minInt(rank, 2)).splashRadiusFx ?? 6_144;
   const x = b.x;
   const y = b.y;
-  if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, radius, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS));
+  if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, radius, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS), wallY);
 }
 
 /**
@@ -607,7 +652,7 @@ function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: 
     const pulsed = pulseRadiusFx > 0 && fxWithinRadius(p.x, p.y, b.x, b.y, pulseRadiusFx + b.radiusFx);
     const shot = pulsed ? null : touchingFlame(ctx, p.pilot, b);
     if (!pulsed && shot === null) continue;
-    interceptBackdraft(ctx, p, b);
+    interceptBackdraft(ctx, p, b, shot);
     if (shot !== null && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT) {
       pushHitUidRing(shot, b.uid);
       shot.pierceRemaining -= 1;
@@ -637,12 +682,17 @@ function queueFireball(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, cap: n
  * shrapnel that damages every non-boss air and ground unit inside `splashRadiusFx` and strictly inside `wallY`.
  * Fractured units killed by the detonation chain in turn, FIFO in enemy pool order, up to `procsPerTick` (6).
  */
-function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number): void {
+function whiteHeatBurst(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  xFx: number,
+  yFx: number,
+  wallY = tierWallY(ctx.tables, p),
+): void {
   const prm = flameParams(ctx.tables, FAMILY_LANCE, 3);
   const cap = minInt(FIREBALL_QUEUE_CAP, prm.procsPerTick ?? 6);
   const radiusFx = prm.splashRadiusFx ?? 9_728;
   const damageSub = scaleBps(pilotTierTotal(ctx.tables, p.weaponLevel), FIREBALL_DAMAGE_BPS);
-  const wallY = tierWallY(ctx.tables, p);
   let tail = queueFireball(ctx, p, cap, 0, xFx, yFx);
   for (let head = 0; head < tail; head++) {
     const fx = FIREBALL_X[head]!;
@@ -661,8 +711,33 @@ function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: 
 /* Primary tagging (focused condition, Recoil Strafe variant & lean)   */
 /* ------------------------------------------------------------------ */
 
+/** Outermost half-spread angle (Ang) across `tierDef`'s flank emitters. */
+function tierMaxHalfSpreadAng(tierDef: WeaponTierDef): number {
+  let maxHalf = 0;
+  for (const em of tierDef.emitters) {
+    if (em.spreadAng > 0 && em.count > 1) {
+      const half = em.spreadAng >> 1;
+      if (half > maxHalf) maxHalf = half;
+    }
+  }
+  return maxHalf;
+}
+
+/**
+ * Recoil Strafe lean (Ang) for a flank lane at `offsetAng`: center core emitters (`spreadAng === 0`) and
+ * trailing-side flank lanes stay unleaned so forward & trailing coverage are never lost (D-077), while
+ * strafe-side flank lanes sweep smoothly in the strafe direction up to full `leanAng` (±51 Ang).
+ * Shared verbatim by `tagPrimary` and `flameFanExpectation`.
+ */
+function recoilStrafeLeanAng(tierDef: WeaponTierDef, offsetAng: number, leanAng: number): number {
+  if (leanAng === 0 || offsetAng === 0 || (offsetAng > 0) !== (leanAng > 0)) return 0;
+  const maxHalf = tierMaxHalfSpreadAng(tierDef);
+  if (maxHalf <= 0) return 0;
+  return divTrunc(leanAng * absInt(offsetAng), maxHalf);
+}
+
 /** Per-volley plan read by `tagPrimary` (module scratch; set by `fire` right before the emit). */
-const FIRE_PLAN = { focusedCondition: 0, recoilStrafe: 0, leanAng: 0 };
+const FIRE_PLAN = { tier: null as WeaponTierDef | null, focusedCondition: 0, recoilStrafe: 0, leanAng: 0 };
 
 function tagPrimary(
   _ctx: V07ShotEmitterContext,
@@ -677,11 +752,16 @@ function tagPrimary(
   // Hard range caps are NEVER stretched under Focus.
   shot.conditionBps = FIRE_PLAN.focusedCondition;
   shot.orbitAngleAng = (FIRE_PLAN.leanAng << 1) | FIRE_PLAN.recoilStrafe;
-  if (FIRE_PLAN.leanAng !== 0) {
-    const speedFx = scaleBps(emitter.speedFx, volley.speedBps);
-    shot.angleAng = (shot.angleAng + FIRE_PLAN.leanAng) & ANGLE_MASK;
-    shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
-    shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
+  if (FIRE_PLAN.leanAng !== 0 && emitter.spreadAng !== 0 && FIRE_PLAN.tier !== null) {
+    let offset = (shot.angleAng - ANGLE_UP) & ANGLE_MASK;
+    if (offset >= 512) offset -= 1024;
+    const laneLean = recoilStrafeLeanAng(FIRE_PLAN.tier, offset, FIRE_PLAN.leanAng);
+    if (laneLean !== 0) {
+      const speedFx = scaleBps(emitter.speedFx, volley.speedBps);
+      shot.angleAng = (shot.angleAng + laneLean) & ANGLE_MASK;
+      shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
+      shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
+    }
   }
 }
 
@@ -846,7 +926,9 @@ function flameFanExpectation(
     const maxAge = maxInt(1, divTrunc(rangeFx, maxInt(1, em.speedFx)));
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     for (let i = 0; i < em.count; i++) {
-      const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i) + skew) & ANGLE_MASK;
+      const offset = fanOffset(spreadAng, em.count, i);
+      const laneLean = skew !== 0 && em.spreadAng !== 0 ? recoilStrafeLeanAng(tierDef, offset, skew) : 0;
+      const ang = (ANGLE_UP + offset + laneLean) & ANGLE_MASK;
       e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, em.damageSub, geo) * BPS_ONE;
     }
   }
@@ -868,7 +950,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       volley.extraPierce += prm.pierceBonus ?? 0;
     }
     const rawInput = (p as { readonly prevInputMask?: number }).prevInputMask;
-    const moving = rawInput !== undefined ? (rawInput & MOVE_INPUT_MASK) !== 0 : p.overhaulRegs[R_MOVING] !== 0;
+    const moving = p.stillTicks === 0 && (rawInput !== undefined ? (rawInput & MOVE_INPUT_MASK) !== 0 : p.overhaulRegs[R_MOVING] !== 0);
     if (volley.rank1 >= 1 && moving) {
       volley.cadenceBonusBps += flameParams(tables, FAMILY_NAPALM, 1).cadenceBonusBps ?? 1_500;
     }
@@ -881,6 +963,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     const regs = p.overhaulRegs;
     syncPilotTick(ctx, p);
     FLAME_BEHAVIOR.planVolley(tables, p, tierDef, volley);
+    FIRE_PLAN.tier = tierDef;
     FIRE_PLAN.focusedCondition = volley.rank0 >= 2 && p.focused ? BPS_ONE : 0;
     FIRE_PLAN.recoilStrafe = volley.rank1 >= 1 && volley.cadenceBonusBps > 0 ? 1 : 0;
     FIRE_PLAN.leanAng =
@@ -888,6 +971,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
         ? divTrunc(p.steerBps * (flameParams(tables, FAMILY_NAPALM, 1).steerMaxAng ?? 51), BPS_ONE)
         : 0;
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
+    FIRE_PLAN.tier = null;
 
     const tipReach = params.hardRangeCapFx;
     if (volley.rank0 >= 3 && p.focused) {
@@ -900,7 +984,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       const tipX = FIRE_PLAN.leanAng === 0 ? p.x : clampInt(p.x + fxMul(fxCos(centerAng), tipReach), 0, PLAYFIELD_W_FX);
       const tipY = FIRE_PLAN.leanAng === 0 ? p.y - tipReach : p.y + fxMul(fxSin(centerAng), tipReach);
       if (ctx.world.tick >= regs[R_PATCH_NEXT_TICK]!) {
-        dropPatch(ctx, p, tipX, tipY);
+        dropPatch(ctx, p, tipX, tipY, p.y - tipReach);
         regs[R_PATCH_NEXT_TICK] = ctx.world.tick + (flameParams(tables, FAMILY_NAPALM, 1).periodTicks ?? 20);
       }
       if (volley.rank1 >= 2) tryDeployDropMine(ctx, p);
@@ -960,20 +1044,20 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     const regs = p.overhaulRegs;
     const period = flameParams(ctx.tables, FAMILY_NAPALM, 1).periodTicks ?? 20;
     if (ctx.world.tick < regs[R_PATCH_NEXT_TICK]! - (period >> 1)) return;
-    dropPatch(ctx, p, enemy.x, enemy.y);
+    dropPatch(ctx, p, enemy.x, enemy.y, shotWallY(ctx.tables, p, shot));
     regs[R_PATCH_NEXT_TICK] = ctx.world.tick + period;
   },
 
   onShotKill(ctx, p, shot, killed) {
     // Bunker Buster: a fractured unit (or one a focused Bunker Buster shell fractures as it kills) bursts into shrapnel.
     if (ownedRank(shot.upgradeMask, FAMILY_LANCE) < 3) return;
-    if (killed.burnTicks > 0 || isBunkerBusterShot(shot)) whiteHeatBurst(ctx, p, killed.x, killed.y);
+    if (killed.burnTicks > 0 || isBunkerBusterShot(shot)) whiteHeatBurst(ctx, p, killed.x, killed.y, shotWallY(ctx.tables, p, shot));
   },
 
   onBurnKill(ctx, p, killed) {
     // Bunker Buster: a unit this pilot's fracture DoT finishes bursts into shrapnel too.
     if (p.weaponId !== 'wpn_flame' || ownedRank(p.upgradeMask, FAMILY_LANCE) < 3) return;
-    whiteHeatBurst(ctx, p, killed.x, killed.y);
+    whiteHeatBurst(ctx, p, killed.x, killed.y, tierWallY(ctx.tables, p));
   },
 
   onFuseTrigger() {

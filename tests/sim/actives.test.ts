@@ -274,6 +274,36 @@ describe('Stasis Field', () => {
     expect([p.stasisActive, p.stasisGauge]).toEqual([false, 0]);
   });
 
+  it('solo collision death with instant respawn clears active Stasis, zeroes remaining charge, and drops the slow field (R-Astra Major #6)', () => {
+    const world = makeWorld(['sys_active_stasis']);
+    const p = p1(world);
+    p.lives = 3;
+    p.bombs = 0;
+    p.shieldCharges = 0;
+    p.iFrames = 0;
+    // Activate Stasis via tap.
+    stepWorld(world, INPUT_BIT.ACTIVE, 0, REGISTRY);
+    expect(p.stasisActive).toBe(true);
+    expect(p.stasisGauge).toBe(PRM.stasisGaugeMax - PRM.stasisDrainPerTick);
+
+    // Lethal collision in solo mode (spare lives, 0 bombs -> instant respawn with status === 'Alive').
+    spawnBullet(world, p.x, p.y);
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(p.status).toBe('Alive');
+    expect(p.lives).toBe(2);
+    expect(p.stasisActive).toBe(false);
+    expect(p.stasisGauge).toBe(0);
+
+    // Next tick: Stasis begins refilling from 0 (+3/tick) and does NOT slow bullets inside the old bubble.
+    const probe = spawnBullet(world, p.x + 20 * PX, p.y - 20 * PX, { vx: 512, vy: 0 });
+    const x0 = probe.x;
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(p.stasisActive).toBe(false);
+    expect(p.stasisGauge).toBe(PRM.stasisRefillPerTick);
+    expect(probe.x - x0).toBe(512);
+    expect(world.slowFields.filter((f) => f.active && f.ownerPilot === 0)).toHaveLength(0);
+  });
+
   it('slows enemy bullets inside the 56 px bubble to 40% even after releasing ACTIVE, and shelters a partner standing inside it', () => {
     const world = makeWorld(['sys_active_stasis'], { mode: 'coop' });
     const [a, b] = world.players;
