@@ -292,26 +292,27 @@ export const SECTOR_1: SectorDef = {
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Depot approach: a missile corvette pair holding the road in.
         { atTick: 80, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 70,
-          xFracBps: 5_000, xStepBps: -1_800, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+          xFracBps: 7_200, xStepBps: -3_600, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         { atTick: 97, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 60,
           xFracBps: 6_500, xStepBps: -3_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+        // Armored Zeppelin -> Module crate (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale;
+        // atTick >= 82 clears lead-in and exits before the center-lane mini-boss arrives).
+        { atTick: 100, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          guaranteedDrop: 'retrofit_crate' },
         // Depot escort gunship holding over the armored column.
         { atTick: 120, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
-          xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+          xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         // Depot approach set piece: twin-tread siege landship with two socket-exact barbette turrets,
         // on the dry west bank (hull centre x = 59.4 px, east of the river's 37.5 px right edge).
         { atTick: 162, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
-        // Armored Zeppelin -> Module crate (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale).
-        { atTick: 185, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 6_800, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
-          guaranteedDrop: 'retrofit_crate' },
         // Depot escort: top-entry dive hooks in a 14t train.
         { atTick: 212, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_left' },
         { atTick: 242, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-          xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+          xFracBps: 1_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         // Depot-screen escort: a co-op pincer screen ahead of the gunship.
         { atTick: 323, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
@@ -319,7 +320,7 @@ export const SECTOR_1: SectorDef = {
         { atTick: 346, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // S1 Elite Mini-Boss: Iron Vanguard Gunship (800 HP, <= 12s par TTK, overlapping escorts).
-        { atTick: 369, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+        { atTick: 510, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 25_000,
           path: 'hover_then_leave', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
         // Mini-boss escort: right-to-left pincer in a 16t train (Squadron-Wipe Bonus #4).

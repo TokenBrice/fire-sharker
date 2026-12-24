@@ -234,7 +234,7 @@ Online pilots use separate devices, choose their own refits and share pauses. Se
 ---
 
 ## 9. Release Invariants
-* Deterministic replays: `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 2_899_012_003` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
+* Deterministic replays: `SIM_SCHEMA_VERSION = 9`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 1_095_623_512` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
 * 60 legal end builds in `[1.00×, 1.60×]` at floor and peak, every card's floor delta ≥ 0 (`tests/sim/v07Balance.test.ts`, `tests/content/v07Catalog.test.ts`); all analytic boss TTK cells inside `(12, 70) s`, except the Core S10 and Classic C10 finales at `(12, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
 * Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage, `≤ 6` Modules with `≤ 1` Active, bullet slowing floored at 40% speed, no JAM on boss cores.
 * Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).

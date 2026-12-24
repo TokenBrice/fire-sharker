@@ -21,7 +21,7 @@
 //   - seg 6..7 = 'cloud_abyss': ZERO ground spawns!
 //   - Elastic transit segments (1, 3) are strictly air-only (1 filler + 1 final each).
 //   - Trench flyers stream down the conduit centre across separated authored lanes (`TRENCH_L/C/R` and late
-//     `TRENCH_LATE_L/R`; including stagger and sway/orbit sweeps, flight stays inside x in [108, 172] px) so
+//     `TRENCH_LATE_L/R`; including stagger and sway/orbit sweeps, flight stays inside x in [98, 173] px) so
 //     nothing lures a pilot toward the lethal conduit walls and every unit keeps >= 8 px shot-hull clearance
 //     (measured >= 12.8 px in `tests/sim/spawnSeparation.test.ts`) from the narrowing 120 px end corridor
 //     (x in [75, 195]). Rotating prism chords stay up at the 80..136 px line; no fence ever spans the pilot's
@@ -271,7 +271,7 @@ const relayGate = (atTick: number, xFracBps: number, xStepBps: number, extra: Sp
   spawn(atTick, 'enemy_sovereign_prism_relay', 2, 0, xFracBps, 'spline', { splineId: 'custom:14', xStepBps, entryOffsetFx: 3_072, ...extra });
 /**
  * Authored trench corridor centers (`centerBps` before pack stagger and +12..15 px rightward spline sway).
- * Full flight bounds across early/late packs and relay orbits remain inside x in [108, 172] px, enforcing
+ * Full flight bounds across early/late packs and relay orbits remain inside x in [98, 173] px, enforcing
  * >= 8 px shot-hull clearance (measured >= 12.8 px) from the narrowing 120 px end walls (x in [75, 195]).
  */
 const TRENCH_L_BPS = 4_000;      // authored center ~108 px (early port lane)
@@ -510,8 +510,8 @@ export const SECTOR_10: SectorDef = {
         guards(77, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         supercannon(113, 2_600),
         relayTrail(150, 'custom:4', 64),
-        // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt; x=213 px keeps 52 px hull on-screen).
-        spawn(15, 'enemy_retrofit_zeppelin', 1, 0, 7_900, 'hover_then_leave', {
+        // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt; atTick>=82 clears lead-in, x=213 px keeps 52 px hull on-screen).
+        spawn(84, 'enemy_retrofit_zeppelin', 1, 0, 7_900, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
         silo(212, 7_200),

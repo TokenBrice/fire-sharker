@@ -88,7 +88,7 @@ export const SECTOR_6: SectorDef = {
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
         // Citadel carrier launch through the parting clouds: three frigates spaced cleanly in a left-edge cruise.
-        { atTick: 60, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 75,
+        { atTick: 88, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 75,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Rail drone pair on a high hairpin patrol above the cloud break.
         { atTick: 70, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
@@ -351,8 +351,8 @@ export const SECTOR_6: SectorDef = {
         { atTick: 89, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // High-Altitude Armored Zeppelin -> guaranteed module crate (exempt, exits before mini-boss hovers at center).
-        { atTick: 75, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+        // High-Altitude Armored Zeppelin -> guaranteed module crate (exempt, clear of starboard mini-boss hover lane).
+        { atTick: 120, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
         { atTick: 190, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
@@ -378,9 +378,9 @@ export const SECTOR_6: SectorDef = {
         { atTick: 355, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
-        // S6 Elite Mini-Boss: Otakebi Dread-Frigate (2,380 HP, <= 12s par TTK).
+        // S6 Elite Mini-Boss: Otakebi Dread-Frigate (2,380 HP, <= 12s par TTK, starboard hover lane clear of Zeppelin).
         { atTick: 421, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 85_000,
+          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 85_000,
           path: 'hover_then_leave', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
         { atTick: 470, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 6_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
