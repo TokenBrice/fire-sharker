@@ -8,7 +8,7 @@
 //   - ALL non-rail ground units keep `moveSpeedFx: 0` and spawn on a deck-band center (DECK_* / DOOR_* / RELAY_* /
 //     PROJ_* below), never on a rail bed or a moat.
 //   - The Ironwake train rides `custom:0..6` straight down the center rail column (x = 135 px).
-//   - Rail hounds ride `custom:7..11`: they sprint a rail column and hop across to the next one (x in [66, 204]).
+//   - Rail hounds ride `custom:7..13`: they sprint a rail column and hop across to the next one (x in [66, 204]).
 //   - Elastic transit segments (1, 3, 5) are strictly air-only (1 filler + 1 final each).
 //   - Distinct rhythmic arc (D-082 tempo trim): 810 + 900 + 780 + 810 = 3_300t (55.0s).
 //     Act 1 seg0 Outer Searchlight Perimeter · Act 2 seg2 Blast-Door Conduit Trench + seg4 Trench Siege ·
@@ -85,6 +85,8 @@ const S9_FLIGHT_PATHS: readonly SplinePathDef[] = [
   { id: 'hound_dash', startXFx: 34_560, startYFx: HOUND_SPAWN_Y_FX, steps: [{ angle1024: 256, durationTicks: 180, speedBps: 15_000, fireActive: true }] },
   houndPath('hound_lc', 16_896, 42, 96, 1),                   // custom:10  left -> center
   houndPath('hound_rc', 52_224, 470, 96, 1),                  // custom:11  right -> center
+  { id: 'hound_dash_l', startXFx: 17_408, startYFx: HOUND_SPAWN_Y_FX, steps: [{ angle1024: 256, durationTicks: 180, speedBps: 15_000, fireActive: true }] }, // custom:12  left rail sprint
+  { id: 'hound_dash_r', startXFx: 51_712, startYFx: HOUND_SPAWN_Y_FX, steps: [{ angle1024: 256, durationTicks: 180, speedBps: 15_000, fireActive: true }] }, // custom:13  right rail sprint
 ];
 
 /** Optional spawn overrides (`formationId`, `splineId`, `isMiniBoss`, an exempt `hpScaleBps`, ...). */
@@ -211,11 +213,11 @@ export const SECTOR_9: SectorDef = {
         mirrorWave(275, 2, 'uturn_right_high'),
         droneWave(295, 2, 26, 'pincer_dive_right'),
         tower(342, DECK_EDGE_R_BPS),
-        mirrorWave(362, 2, 'dive_hook_left'),
-        hounds(382, 2, 'custom:10'),
+        mirrorWave(362, 2, 'flank_entry_left'),
+        hounds(382, 2, 'custom:11'),
         mortar(419, RAIL_LEFT_BPS),
         mirrorWave(459, 3, 'sweep_right_wave', 2),
-        hounds(479, 2, 'custom:9'),
+        hounds(479, 2, 'custom:13'),
         tower(499, DECK_ML_BPS),
         droneWave(537, 2, 26, 's_curve_right'),
         spawn(540, 'enemy_fuel_depot', 1, 0, DECK_EDGE_L_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
@@ -241,13 +243,13 @@ export const SECTOR_9: SectorDef = {
       [
         [
           either(escortPack(15, 3, 's_curve_right'), coopMirrors(30, 'pincer_right_to_left')),
-          either(droneWave(19, 1, 0, 'sweep_right_low'), escortPack(22, 2, 'dive_hook_left')),
+          either(droneWave(19, 1, 0, 'sweep_right_low'), escortPack(22, 2, 'uturn_left_high')),
         ],
       ],
       [
         // Red Blimp #2 -> guaranteed Power pickup.
         either(blimp(53, 3_000), escortPack(15, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
-        either(blimp(53, 7_000), escortPack(15, 2, 'uturn_left_high'), droneWave(22, 1, 0, 'uturn_left_high')),
+        either(blimp(53, 7_000), escortPack(15, 2, 'uturn_left_high'), droneWave(22, 1, 0, 's_curve_left')),
       ],
     ),
     /* ---- seg2: Act 2 — Blast-Door Conduit Trench (900t) ---- */
@@ -262,7 +264,7 @@ export const SECTOR_9: SectorDef = {
       events: [
         // A hound sprint (zero spawn lead-in) meets the seam the moment the transit hands over.
         hounds(2, 2, 'custom:10'),
-        mortar(29, RAIL_LEFT_BPS),
+        mortar(29, RAIL_RIGHT_BPS),
         tower(59, DECK_ML_BPS),
         mirrorWave(81, 2, 's_curve_right'),
         droneWave(124, 1, 0, 'pincer_dive_left'),
@@ -353,7 +355,7 @@ export const SECTOR_9: SectorDef = {
         tower(503, DECK_EDGE_R_BPS),
         mortar(565, RAIL_LEFT_BPS),
         mirrorWave(589, 3, 'sweep_left_wave', 3),
-        tower(609, DECK_ML_BPS),
+        tower(632, DECK_ML_BPS),
         mirrorWave(631, 2, 'pincer_right_to_left'),
         mortar(652, RAIL_CENTER_BPS),
         mortar(676, RAIL_LEFT_BPS),
@@ -371,7 +373,7 @@ export const SECTOR_9: SectorDef = {
       5,
       [
         [
-          either(droneWave(20, 2, 10, 'pincer_dive_right')),
+          either(droneWave(20, 2, 26, 'pincer_dive_right')),
           either(escortPack(15, 3, 'sweep_right_low')),
         ],
       ],
@@ -407,17 +409,17 @@ export const SECTOR_9: SectorDef = {
         droneWave(178, 2, 26, 'pincer_dive_left'),
         tower(222, DECK_EDGE_L_BPS),
         spawn(236, 'enemy_fuel_depot', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
-        mirrorWave(244, 2, 'dive_hook_right'),
+        mirrorWave(244, 2, 'flank_entry_left'),
         mirrorWave(272, 2, 'uturn_right_high'),
         mortar(333, RAIL_RIGHT_BPS),
         mirrorWave(367, 2, 'flank_entry_right'),
-        mortar(399, RAIL_CENTER_BPS),
+        mortar(399, RAIL_LEFT_BPS),
         mirrorWave(465, 3, 'uturn_center_left', 1),
-        hounds(507, 2, 'custom:9'),
+        hounds(507, 2, 'custom:13'),
         // Brief breather before the Aegis Monolith: its last blast gate, then light escort sweeps only.
         ...at(BLAST_DOOR_PAIR, 648),
         spawn(583, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
-        hounds(657, 3, 'custom:9', { spacingTicks: 20 }),
+        hounds(657, 3, 'custom:12', { spacingTicks: 20 }),
         mirrorWave(694, 2, 'uturn_center_right'),
         mirrorWave(731, 2, 'sweep_left_wave'),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
