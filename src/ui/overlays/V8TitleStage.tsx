@@ -41,7 +41,7 @@ const PLANE_SPRITE_URLS: Readonly<Record<WeaponId, { readonly p1: string; readon
     p1: new URL('../../../assets/ui/title/planes/wpn_flame_p1.png', import.meta.url).href,
     p2: new URL('../../../assets/ui/title/planes/wpn_flame_p2.png', import.meta.url).href,
   },
-  // Temporary fallback until Wave 3A builds assets/ui/title/planes/wpn_chakram_p{1,2}.png.
+  // WAVE3A_WIRE: assets/ui/title/planes/wpn_chakram_p1.png & assets/ui/title/planes/wpn_chakram_p2.png
   wpn_chakram: {
     p1: new URL('../../../assets/ui/title/planes/wpn_spread_p1.png', import.meta.url).href,
     p2: new URL('../../../assets/ui/title/planes/wpn_spread_p2.png', import.meta.url).href,
@@ -69,7 +69,7 @@ const DECK_PORTRAIT_URLS: Readonly<Record<WeaponId, { readonly p1: string; reado
     p1: new URL('../../../assets/ui/portraits/portrait_wpn_flame.png', import.meta.url).href,
     p2: new URL('../../../assets/ui/portraits/portrait_wpn_flame_p2.png', import.meta.url).href,
   },
-  // Temporary fallback until Wave 3A builds assets/ui/portraits/portrait_wpn_chakram*.png.
+  // WAVE3A_WIRE: assets/ui/portraits/portrait_wpn_chakram.png & assets/ui/portraits/portrait_wpn_chakram_p2.png
   wpn_chakram: {
     p1: new URL('../../../assets/ui/portraits/portrait_wpn_spread.png', import.meta.url).href,
     p2: new URL('../../../assets/ui/portraits/portrait_wpn_spread_p2.png', import.meta.url).href,

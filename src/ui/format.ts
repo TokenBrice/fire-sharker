@@ -16,12 +16,12 @@ export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'SPREAD',
   wpn_flame: 'SHARK TORCH',
   wpn_beam: 'BEAM',
-  wpn_seeker: 'SEEKER',
+  wpn_seeker: 'WING-PODS',
   wpn_flamer: 'FLAMER',
   wpn_chakram: 'CHAKRAM',
 };
 
-/** Weapon identity colour token (matches the 5-path CVD-verified in-playfield shot hue families). */
+/** Weapon identity colour token (matches the 6-path CVD-verified in-playfield shot hue families). */
 export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald' | 'lime' | 'crimson' | 'cobalt'>> = {
   wpn_spread: 'cyan',
   wpn_flame: 'amber',

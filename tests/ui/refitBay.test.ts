@@ -433,7 +433,7 @@ describe('Refit Bay steps, cards & reroll', () => {
   });
 
   it('Vector Thrusters card previews +10% SPEED on every plane (Focus stays exactly half) with its legacy icon', () => {
-    const weapons: WeaponId[] = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame'];
+    const weapons: WeaponId[] = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame', 'wpn_chakram'];
     for (const w of weapons) {
       const pane = buildRefitBayView(offerOf(moduleStep(['sys_hull_vector_thrusters'])), [pilotInput(w, []), null]).pilots[0]!.pane;
       if (pane.kind !== 'cards' || pane.cards[0]!.kind !== 'module') throw new Error('expected module card');
@@ -756,7 +756,7 @@ describe('zero banned legacy strings', () => {
   });
 
   it('every Overhaul and Module card the bay can show is clean', () => {
-    const weapons: WeaponId[] = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame'];
+    const weapons: WeaponId[] = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame', 'wpn_chakram'];
     for (const w of weapons) {
       for (const rank of [0, 1, 2] as const) {
         const v = buildRefitBayView(offerOf(refitState({ overhaulOptions: rankCards(w, rank) })), [pilotInput(w, []), null]);

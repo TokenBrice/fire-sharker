@@ -728,7 +728,7 @@ describe('Debrief Sortie Report (Score, records, build — zero meta-currency)',
     );
     expect(byId(c, 'debrief-outcome').textContent).toBe('CAMPAIGN CLEARED!');
     expect(c.querySelector('.fs-debrief-sub')?.textContent).toContain('CORE CAMPAIGN CONQUERED · FULL-CLEAR BONUS CREDITED');
-    expect(byId(c, 'debrief-threat-badges').textContent).toContain('1/30');
+    expect(byId(c, 'debrief-threat-badges').textContent).toContain('1/36');
     expect(byId(c, 'debrief-threat-badges').textContent).toContain('NEW!');
     expect(byId(c, 'debrief-best-campaign').textContent).not.toContain('—');
     expect(byId(c, 'debrief-high-score-rank').textContent).toContain('—');
@@ -1003,6 +1003,7 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
       'plane-card-wpn_spread': rect(560, 320),
       'plane-card-wpn_flamer': rect(780, 320),
       'plane-card-wpn_flame': rect(1000, 320),
+      'plane-card-wpn_chakram': rect(1160, 320),
       'launch-sortie': rect(640, 440),
       'resume-checkpoint': rect(400, 520),
       'discard-checkpoint': rect(560, 520),
@@ -1110,10 +1111,14 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     expect(c.querySelector('[data-weapon="wpn_seeker"] .fs-wcard-full')?.textContent).toBe('VX-5 · GRAZE / DODGER');
     expect(c.querySelector('[data-weapon="wpn_flame"] .fs-wcard-full')?.textContent).toBe('HG-9 · ARMOR / BRAWLER');
     expect(c.querySelector('[data-weapon="wpn_beam"] .fs-wcard-full')?.textContent).toBe('PL-7 · CAPACITOR / SNIPER');
+    expect(c.querySelector('[data-weapon="wpn_chakram"] .fs-wcard-name')?.textContent).toBe('COBALT GLAIVE');
+    expect(c.querySelector('[data-weapon="wpn_chakram"] .fs-wcard-full')?.textContent).toBe('KX-6 · TEMPO / CATCHER');
+    expect(c.querySelector('[data-weapon="wpn_chakram"]')?.classList.contains('hue-cobalt')).toBe(true);
     expect(c.querySelectorAll('.fs-plane-card')).toHaveLength(WEAPON_PLANE_ORDER.length);
     // Every card shows a live pattern preview + socket-less schematic.
-    expect(c.querySelectorAll('.fs-plane-preview')).toHaveLength(5);
-    expect(c.querySelectorAll('.fs-plane-schematic')).toHaveLength(5);
+    expect(c.querySelectorAll('.fs-plane-preview')).toHaveLength(6);
+    expect(c.querySelectorAll('.fs-plane-schematic')).toHaveLength(6);
     expect(c.querySelector('[data-testid="chassis-rule-wpn_seeker"]')?.textContent).toContain('NO BOMB BAY');
+    expect(c.querySelector('[data-testid="chassis-rule-wpn_chakram"]')?.textContent).toContain('KINETIC CATCH');
   });
 });

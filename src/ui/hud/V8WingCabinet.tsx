@@ -70,7 +70,7 @@ export const WING_PLAQUE_URLS: Readonly<Record<WeaponId, string>> = {
   wpn_beam: new URL('../../../assets/ui/wing-plaque-wpn_beam.png', import.meta.url).href,
   wpn_seeker: new URL('../../../assets/ui/wing-plaque-wpn_seeker.png', import.meta.url).href,
   wpn_flame: new URL('../../../assets/ui/wing-plaque-wpn_flame.png', import.meta.url).href,
-  // Temporary fallback until Wave 3A builds assets/ui/wing-plaque-wpn_chakram.png.
+  // WAVE3A_WIRE: assets/ui/wing-plaque-wpn_chakram.png
   wpn_chakram: new URL('../../../assets/ui/wing-plaque-wpn_spread.png', import.meta.url).href,
 };
 

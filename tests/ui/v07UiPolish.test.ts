@@ -39,6 +39,7 @@ const RETIRED = /salvage|hangar|\bpoms?\b|boon|hammer|mirror|liver(?:y|ies)|cont
 const STYLES_DIR = resolve(__dirname, '../../src/ui/styles');
 const ARCADE_CSS = readFileSync(resolve(STYLES_DIR, 'arcade.css'), 'utf8');
 const REFIT_CSS = readFileSync(resolve(STYLES_DIR, 'refitBay.css'), 'utf8');
+const V8_CSS = readFileSync(resolve(STYLES_DIR, 'v8cabinet.css'), 'utf8');
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -370,9 +371,13 @@ describe('stylesheets', () => {
     expect(sizes.filter((n) => n < 11)).toEqual([]);
   });
 
-  it('the type-scale floor token is 11 px', () => {
+  it('the type-scale floor token is 11 px and cobalt 6-card Flight Deck rules are wired', () => {
     const tokens = readFileSync(resolve(STYLES_DIR, 'tokens.css'), 'utf8');
     expect(tokens).toMatch(/--t-micro:\s*11px;/);
+    expect(tokens).toMatch(/--cobalt:\s*#4294ff;/);
+    expect(ARCADE_CSS).toMatch(/grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
+    expect(V8_CSS).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*#4294ff/);
+    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-fd-deck\s*\{[^}]*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
   });
 
   it('no dead Hangar-era selectors survive', () => {
@@ -459,13 +464,23 @@ describe('Flight Deck cards', () => {
     expect(q(pure, 'practice-last-build')).toBeNull();
   });
 
-  it('30-badge Threat counter and per-plane 6-cell rows read from maxThreatClearedByPlane', () => {
+  it('36-badge Threat counter and per-plane 6-cell rows read from maxThreatClearedByPlane (0/36..36/36)', () => {
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile() }), actions: mockActions() }));
-    // seeker 0..5 (6) + beam 0..3 (4) + spread 0 (1) + flamer 0..1 (2) + flame none (0) = 13
+    // seeker 0..5 (6) + beam 0..3 (4) + spread 0 (1) + flamer 0..1 (2) + flame none (0) + chakram uncleared (0) = 13
     expect(byId(c, 'threat-badge-total').getAttribute('data-value')).toBe('13');
-    expect(byId(c, 'threat-badge-total').textContent).toContain('13/30');
+    expect(byId(c, 'threat-badge-total').textContent).toContain('13/36');
     expect(byId(c, 'threat-badges-wpn_seeker').querySelectorAll('.fs-plane-threat-cell.is-lit')).toHaveLength(6);
     expect(byId(c, 'threat-badges-wpn_flame').querySelectorAll('.fs-plane-threat-cell.is-lit')).toHaveLength(0);
+
+    // Full 36/36 clear across all 6 planes
+    const all36 = veteranProfile({
+      clearedCampaignPlanes: [...WEAPON_PLANE_ORDER],
+      maxThreatClearedByPlane: { wpn_seeker: 5, wpn_beam: 5, wpn_spread: 5, wpn_flamer: 5, wpn_flame: 5, wpn_chakram: 5 },
+    });
+    rerender(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: all36 }), actions: mockActions() }));
+    expect(byId(c, 'threat-badge-total').getAttribute('data-value')).toBe('36');
+    expect(byId(c, 'threat-badge-total').textContent).toContain('36/36');
+    expect(byId(c, 'threat-badges-wpn_chakram').querySelectorAll('.fs-plane-threat-cell.is-lit')).toHaveLength(6);
   });
 });
 

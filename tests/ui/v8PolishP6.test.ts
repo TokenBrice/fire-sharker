@@ -2,7 +2,7 @@
 // Fire Sharker v0.8 (task p6, wave 7) — Flag-gating, palette-safety, and focus-order tests
 // for HUD wing cabinet hardware (#18), Flight Deck header REACH tags (#12), Refit Bay 2× icons (§5.5),
 // and Debrief pilot plane sprites (§5.6).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { act, createElement, createRef } from 'react';
@@ -13,6 +13,8 @@ import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { WEAPON_FAMILIES_BY_WEAPON } from '@content/weaponUpgrades';
 import type { RefitOfferState } from '@content/v07SimTypes';
 import { CombatFrame } from '@ui/hud/CombatFrame';
+import { WING_PLAQUE_URLS } from '@ui/hud/V8WingCabinet';
+import { v8DeckPortraitUrl } from '@ui/overlays/V8TitleStage';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
@@ -258,7 +260,7 @@ describe('v0.8 UI polish assets (task p6)', () => {
     expect(maxSat).toBeLessThan(0.55);
   });
 
-  it('ships 5 bespoke 144x56 aircraft squadron plaques with binary alpha, #0b0d1a border, and valid manifest', () => {
+  it('ships bespoke 144x56 aircraft squadron plaques with binary alpha, #0b0d1a border, and valid manifest', () => {
     const manifest = JSON.parse(readFileSync(resolve(UI_ASSETS, 'wing-plaques.manifest.json'), 'utf8')) as {
       dimensions: { width: number; height: number };
       plaques: Array<{
@@ -271,11 +273,15 @@ describe('v0.8 UI polish assets (task p6)', () => {
         outputSha256: string;
       }>;
     };
+    // WAVE3A_WIRE: enforces all 6 planes automatically once assets/ui/wing-plaque-wpn_chakram.png lands from W3A-Art.
+    const expectedWeapons = existsSync(resolve(UI_ASSETS, 'wing-plaque-wpn_chakram.png'))
+      ? WEAPON_PLANE_ORDER
+      : WEAPON_PLANE_ORDER.filter((id) => id !== 'wpn_chakram');
     expect(manifest.dimensions).toEqual({ width: 144, height: 56 });
-    expect(manifest.plaques.map((p) => p.weaponId).sort()).toEqual([...WEAPON_PLANE_ORDER].sort());
-    expect(new Set(manifest.plaques.map((p) => p.outputSha256)).size).toBe(5);
+    expect(manifest.plaques.map((p) => p.weaponId).sort()).toEqual([...expectedWeapons].sort());
+    expect(new Set(manifest.plaques.map((p) => p.outputSha256)).size).toBe(expectedWeapons.length);
 
-    for (const weaponId of WEAPON_PLANE_ORDER) {
+    for (const weaponId of expectedWeapons) {
       const entry = manifest.plaques.find((p) => p.weaponId === weaponId);
       expect(entry?.forbiddenMagenta, `${weaponId} manifest magenta`).toBe(0);
       expect(entry?.semiAlphaPixels, `${weaponId} manifest semiAlpha`).toBe(0);
@@ -299,7 +305,7 @@ describe('v0.8 UI polish assets (task p6)', () => {
     }
   });
 
-  it('ships 5 bespoke 56x38 3/4 Flight Deck hangar portraits (+ P2 recolors) locked to units.json with 0 semi-alpha, 0 magenta, 0 orphans', () => {
+  it('ships bespoke 56x38 3/4 Flight Deck portraits (+ P2 recolors) locked to units.json with 0 semi-alpha, 0 magenta, 0 orphans', () => {
     const units = JSON.parse(readFileSync(resolve(ROOT, 'assets/palettes/units.json'), 'utf8')) as Record<string, unknown>;
     const allowedHex = new Set<string>([(units.shared as { outline: string }).outline.toLowerCase()]);
     for (const v of Object.values(units)) if (Array.isArray(v)) for (const c of v as string[]) allowedHex.add(c.toLowerCase());
@@ -321,12 +327,16 @@ describe('v0.8 UI polish assets (task p6)', () => {
         orphans: number;
       }>;
     };
+    // WAVE3A_WIRE: enforces all 6 planes automatically once assets/ui/portraits/portrait_wpn_chakram.png lands from W3A-Art.
+    const expectedWeapons = existsSync(resolve(portraitsDir, 'portrait_wpn_chakram.png'))
+      ? WEAPON_PLANE_ORDER
+      : WEAPON_PLANE_ORDER.filter((id) => id !== 'wpn_chakram');
     expect(manifest.dimensions).toEqual({ width: 56, height: 38 });
     expect(manifest.maxColors).toBeLessThanOrEqual(32);
-    expect(manifest.portraits.map((p) => p.weaponId).sort()).toEqual([...WEAPON_PLANE_ORDER].sort());
+    expect(manifest.portraits.map((p) => p.weaponId).sort()).toEqual([...expectedWeapons].sort());
 
     const toHex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-    for (const weaponId of WEAPON_PLANE_ORDER) {
+    for (const weaponId of expectedWeapons) {
       const entry = manifest.portraits.find((p) => p.weaponId === weaponId)!;
       expect(entry).toBeDefined();
       const im1 = decodePng(resolve(portraitsDir, entry.p1));
@@ -391,13 +401,17 @@ describe('v0.8 UI polish (task p6)', () => {
     expect(leftCab?.querySelectorAll('button, a, [tabindex]').length).toBe(0);
     expect(rightCab?.querySelectorAll('button, a, [tabindex]').length).toBe(0);
 
+    const hasChakramPortrait = existsSync(resolve(UI_ASSETS, 'portraits/portrait_wpn_chakram.png'));
     const fd = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
     for (const id of WEAPON_PLANE_ORDER) {
       const rch = fd.querySelector(`[data-testid="plane-reach-${id}"]`);
       expect(rch?.textContent).toMatch(/^REACH \d+%$/);
       const bay = fd.querySelector(`[data-testid="plane-sprite-${id}"]`);
       const portraitImg = bay?.querySelector('img.is-deck-portrait.is-primary') as HTMLImageElement | null;
-      expect(portraitImg?.getAttribute('src')).toContain(`portrait_${id}.png`);
+      expect(portraitImg?.getAttribute('src')).toBe(v8DeckPortraitUrl(id, 'p1'));
+      if (id !== 'wpn_chakram' || hasChakramPortrait) {
+        expect(portraitImg?.getAttribute('src')).toContain(`portrait_${id}.png`);
+      }
       expect(portraitImg?.getAttribute('width')).toBe('56');
       expect(portraitImg?.getAttribute('height')).toBe('38');
     }
@@ -415,6 +429,7 @@ describe('v0.8 UI polish (task p6)', () => {
   });
 
   it('mounts the active aircraft bespoke Squadron Plaque and reacts live LEDs to capacitor & boss state', () => {
+    const hasChakramPlaque = existsSync(resolve(UI_ASSETS, 'wing-plaque-wpn_chakram.png'));
     for (const weaponId of WEAPON_PLANE_ORDER) {
       const snap = createHudFixture({
         screen: 'combat',
@@ -430,7 +445,10 @@ describe('v0.8 UI polish (task p6)', () => {
       expect(plaque?.getAttribute('data-weapon')).toBe(weaponId);
       expect(plaque?.getAttribute('data-cap-ready')).toBe('false');
       expect(plaque?.getAttribute('data-boss-alert')).toBe('false');
-      expect(img?.getAttribute('src')).toContain(`wing-plaque-${weaponId}.png`);
+      expect(img?.getAttribute('src')).toBe(WING_PLAQUE_URLS[weaponId]);
+      if (weaponId !== 'wpn_chakram' || hasChakramPlaque) {
+        expect(img?.getAttribute('src')).toContain(`wing-plaque-${weaponId}.png`);
+      }
       expect(img?.getAttribute('width')).toBe('144');
       expect(img?.getAttribute('height')).toBe('56');
       expect(leftCab?.querySelectorAll('button, a, [tabindex]').length).toBe(0);
