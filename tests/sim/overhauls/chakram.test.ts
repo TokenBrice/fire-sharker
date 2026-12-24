@@ -1294,6 +1294,72 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
     const mask59Wall = runAt(59, 35, 210, 20, 180, 1_500);
     expect(mask59Wall / bareWall, 'mask 59 @x35/210px wall bank').toBeGreaterThanOrEqual(1.0);
     expect(mask59Wall / bareWall, 'mask 59 @x35/210px wall bank').toBeLessThanOrEqual(1.6);
+
+    // 6. R-Astra cover deflection: Lv 1 bare holding FIRE at (135, 330) vs closed r9 shutter at (135, 240)
+    //    deflects along wall-safe Draven off-axis rebound (never straight at pilot) and stays at 0 Tempo without moving.
+    const wCover = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
+    const closedShutter = spawnEnemy(wCover, 135, 240, { radiusPx: 9, hpSub: 100_000 });
+    closedShutter.shutterOpen = false;
+    for (let t = 0; t < 180; t++) {
+      closedShutter.x = fxFromInt(135);
+      closedShutter.y = fxFromInt(240);
+      stepWorld(wCover, FIRE, 0, QUIET);
+      expect(wCover.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], `tick ${t} cover deflection Tempo=0`).toBe(0);
+    }
+
+    // 7. R-Astra Catch Chain reach: Lv 6 mask 59 at Tempo 1 stationary FIRE vs r9 boss 300 px ahead from (135, 346)
+    //    preserves exact 290 px outbound reach (never floored short) and deals >= bare (never zero).
+    const runAtTempo = (mask: number, tempoStacks: number): number => {
+      const w = makeWorld(mask, { level: 6, xPx: 135, yPx: 346 });
+      const p = w.players[0];
+      const part = spawnEnemy(w, 135, 346 - 300, { radiusPx: 9, bossPart: true });
+      const px = fxFromInt(135);
+      const py = fxFromInt(346);
+      const ex = px;
+      const ey = fxFromInt(346 - 300);
+      let dmg = 0;
+      for (let t = 0; t < 120 + 300; t++) {
+        p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = tempoStacks;
+        p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+        const before = part.hpSub;
+        stepWorld(w, FIRE, 0, QUIET);
+        if (t >= 120) dmg += before - part.hpSub;
+        part.x = ex;
+        part.y = ey;
+        part.vx = 0;
+        part.vy = 0;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        p.x = px;
+        p.y = py;
+      }
+      return dmg;
+    };
+    const bare300 = runAtTempo(0, 0);
+    const mask59T1_300 = runAtTempo(59, 1);
+    expect(bare300, 'bare Lv 6 @300px hits').toBeGreaterThan(0);
+    expect(mask59T1_300, 'mask 59 Tempo 1 @300px deals >= bare (never 0)').toBeGreaterThanOrEqual(bare300);
+
+    // 8. R-Astra top-border miss penalty: Lv 1 mask 3, Tempo 3 at (135, 90), r9 boss at (135, 40),
+    //    fire focused once then hold UP -> core exits top border and drops Tempo 3 -> 2.
+    const wTop = makeWorld(3, { level: 1, xPx: 135, yPx: 90 });
+    const tp = wTop.players[0];
+    tp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+    tp.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+    const topBoss = spawnEnemy(wTop, 135, 40, { radiusPx: 9, bossPart: true, hpSub: 2_000_000 });
+    stepWorld(wTop, FOCUS, 0, QUIET);
+    let sawTopMiss = false;
+    for (let t = 0; t < 60; t++) {
+      topBoss.x = fxFromInt(135);
+      topBoss.y = fxFromInt(40);
+      stepWorld(wTop, INPUT_BIT.UP, 0, QUIET);
+      if (getEvents(wTop.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_miss')) {
+        sawTopMiss = true;
+        break;
+      }
+    }
+    expect(sawTopMiss, 'top border exit emits chakram_miss').toBe(true);
+    expect(tp.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], 'top border exit drops Tempo 3 -> 2').toBe(2);
   });
 });
 
@@ -1415,6 +1481,55 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
       expect(r140, `0b${mask.toString(2)} @140 strafe`).toBeLessThanOrEqual(1.601);
     }
   });
+
+  it('R-Astra wall boss calibration: all 12 legal Chakram builds at (35, 346) vs r9 boss 60 px ahead stay in [1.00×, 1.60×] stationary & weaving, cold & Tempo 5', () => {
+    const builds = legalEndBuilds();
+    const runWallProbe = (mask: number, weaving: boolean, tempoStacks: number): number => {
+      const w = makeWorld(mask, { level: 6, xPx: 35, yPx: 346 });
+      const p = w.players[0];
+      const part = spawnEnemy(w, 35, 346 - 60, { radiusPx: 9, bossPart: true });
+      const ex = fxFromInt(35);
+      const ey = fxFromInt(346 - 60);
+      let measured = 0;
+      for (let t = 0; t < 240 + 1_800; t++) {
+        if (tempoStacks > 0) {
+          p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = tempoStacks;
+          p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+        }
+        const moveBit = weaving ? ((t + 6) % 24 < 12 ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT) : 0;
+        const before = part.hpSub;
+        stepWorld(w, FOCUS | moveBit, 0, QUIET);
+        if (t >= 240) measured += before - part.hpSub;
+        part.x = ex;
+        part.y = ey;
+        part.vx = 0;
+        part.vy = 0;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        if (!weaving) {
+          p.x = fxFromInt(35);
+          p.y = fxFromInt(346);
+        }
+      }
+      return measured;
+    };
+
+    const outside: string[] = [];
+    for (const weaving of [false, true]) {
+      for (const tempoStacks of [0, 5]) {
+        const bare = runWallProbe(0, weaving, tempoStacks);
+        expect(bare, `bare weaving=${weaving} T${tempoStacks}`).toBeGreaterThan(0);
+        for (const mask of builds) {
+          const dmg = runWallProbe(mask, weaving, tempoStacks);
+          const ratio = dmg / bare;
+          if (ratio < 1.0 || ratio > 1.601) {
+            outside.push(`mask=${mask} weaving=${weaving} T${tempoStacks} ratio=${ratio.toFixed(4)}`);
+          }
+        }
+      }
+    }
+    expect(outside).toEqual([]);
+  }, 180_000);
 
   it('two identical co-op runs exercising all 3 families hash identically across every tick sample', () => {
     const run = (): number[] => {

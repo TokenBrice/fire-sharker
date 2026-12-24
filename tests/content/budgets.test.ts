@@ -202,12 +202,12 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_flame Lv 4 delivers 972.00 close DPS, positive falloff DPS near its 154 px cap, and 0 DPS beyond cap (Lv 6 cap = 180 px)', () => {
+  it('wpn_flame Lv 4 delivers 858.00 close DPS, positive falloff DPS near its 154 px cap, and 0 DPS beyond cap (Lv 6 cap = 180 px)', () => {
     expect(CONTENT_REGISTRY.weapons.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
     expect(SHARK_FIRE_MAX_EDGE_FX).toBe(180 * 256);
     const inRange = measureDps({ weaponId: 'wpn_flame', level: 4, distancePx: PB_PX });
-    expect(inRange).toBe(972_000);
-    expect(dps(inRange)).toBe(972);
+    expect(inRange).toBe(858_000);
+    expect(dps(inRange)).toBe(858);
     const nearEdge = measureDps({ weaponId: 'wpn_flame', level: 4, distancePx: FLAME_NEAR_EDGE_PX });
     expect(nearEdge).toBeGreaterThan(100_000);
     expect(nearEdge).toBeLessThan(inRange);
@@ -216,8 +216,8 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     expect(dps(beyond)).toBe(0);
   });
 
-  it('wpn_flame: 300 / 480 / 708 / 972 / 1,332 / 1,755 close DPS at Lv 1..6 with tier-growing hard caps 115 -> 180 px (0 DPS past every cap)', () => {
-    const expected = [300_000, 480_000, 708_000, 972_000, 1_332_000, 1_755_000] as const;
+  it('wpn_flame: 264 / 425 / 624 / 858 / 1,176 / 1,545 close DPS at Lv 1..6 with tier-growing hard caps 115 -> 180 px (0 DPS past every cap)', () => {
+    const expected = [264_000, 425_000, 624_000, 858_000, 1_176_000, 1_545_000] as const;
     for (const level of ALL_6_LEVELS) {
       const capPx = FLAME_TIER_CAPS_PX[level - 1]!;
       expect(CONTENT_REGISTRY.weapons.wpn_flame.tiers[level - 1]!.hardRangeCapFx).toBe(capPx * 256);
@@ -261,7 +261,7 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
 const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
   // balance-v5: Lancer ×1.10 (176 / 280 / 400 / 550 / 750 / 980 before).
   wpn_beam: [193.6, 308, 440, 605, 825, 1_078.2],
-  wpn_flame: [300, 480, 708, 972, 1_332, 1_755],
+  wpn_flame: [264, 425, 624, 858, 1_176, 1_545],
   // v0.9 f1: Shrike Lv 2 centre 680 -> 700 so Lv 2 never lands less than Lv 1 on one target; outer pair 620 -> 630
   // keeps the >= 0.90 outer/centre ratio (322 -> 326).
   // balance-v5: Shrike ×1.15 (200 / 326 / 492 / 670.8 / 942.75 / 1_236.75 before).

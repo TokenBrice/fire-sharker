@@ -165,6 +165,8 @@ const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 const CHAKRAM_RETURN_LIFE_SLACK_TICKS = 160;
 /** Playfield overflow margin (8 px) past which a Phase 2 returning disc is declared dropped/missed. */
 const CHAKRAM_MISS_EDGE_FX = 2_048;
+/** Generic player-shot offscreen cull margin (32 px; value-level twin of `SHOT_OFFSCREEN_MARGIN_FX` in `enemies.ts`). */
+const SHOT_OFFSCREEN_MARGIN_FX = 8_192;
 /** Minimum ticks spent in Phase 2 (Return) before Kinetic Catch or Wingmate Relay triggers. */
 export const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
 /** Per-volley rate limit (ticks) on gaining +1 Kinetic Tempo stack so multi-disc volleys stack cleanly. */
@@ -229,6 +231,65 @@ export function dravenReboundX(planeX: number, dir: -1 | 1): number {
     actualDir = actualDir === 1 ? -1 : 1;
   }
   return clampInt(planeX + actualDir * CHAKRAM_DRAVEN_OFFSET_FX, minX, maxX);
+}
+
+/**
+ * Aims a returning Kinetic Chakram disc at `plane`'s wall-safe Draven rebound pocket (`ANGLE_DOWN` when `plane`
+ * is not Alive). Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
+ */
+export function aimDravenRebound(
+  shot: V07ShotSlotView,
+  plane: Readonly<PlayerState>,
+  tick: number,
+  returnSpeedFx: number,
+): void {
+  let initAng = ANGLE_DOWN;
+  let reboundDir = 0;
+  if (plane.active && plane.status === 'Alive') {
+    const dir: -1 | 1 =
+      plane.steerBps > 0
+        ? 1
+        : plane.steerBps < 0
+          ? -1
+          : ((tick >> 5) & 1) === 0
+            ? 1
+            : -1;
+    reboundDir = dir;
+    const reboundX = dravenReboundX(plane.x, dir);
+    if (reboundX !== shot.x || plane.y !== shot.y) {
+      initAng = fxAtan2(plane.y - shot.y, reboundX - shot.x) & ANGLE_MASK;
+    }
+  }
+  shot.orbitAngVelAng = reboundDir;
+  shot.angleAng = initAng;
+  shot.vx = fxMul(fxCos(initAng), returnSpeedFx);
+  shot.vy = fxMul(fxSin(initAng), returnSpeedFx);
+}
+
+/**
+ * Configures exact outbound travel for `shot` over `rangeFx` at `actualSpeedFx` without truncating reach:
+ * carries any sub-step remainder (`remFx`) in `fuseTriggerRadiusFx` (unused on `STANDARD` shots) so the final
+ * outbound tick clips to the exact remaining distance instead of losing up to `actualSpeedFx - 1` Fx.
+ */
+function initChakramOutbound(shot: V07ShotSlotView, rangeFx: number, actualSpeedFx: number): void {
+  const speed = maxInt(1, actualSpeedFx);
+  const fullTicks = divTrunc(rangeFx, speed);
+  const remFx = rangeFx - fullTicks * speed;
+  if (fullTicks <= 0) {
+    shot.returnPhase = 0;
+    shot.apexTicks = 1;
+    shot.fuseTriggerRadiusFx = 0;
+    shot.maxAgeTicks = 1 + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
+    const stepDist = maxInt(1, rangeFx);
+    shot.vx = fxMul(fxCos(shot.angleAng), stepDist);
+    shot.vy = fxMul(fxSin(shot.angleAng), stepDist);
+    return;
+  }
+  const outboundTicks = remFx > 0 ? fullTicks + 1 : fullTicks;
+  shot.returnPhase = 0;
+  shot.apexTicks = outboundTicks;
+  shot.fuseTriggerRadiusFx = remFx;
+  shot.maxAgeTicks = outboundTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
 }
 
 function isNonBossTarget(e: EnemySlot): boolean {
@@ -527,13 +588,6 @@ function tagChakram(
   volley: OverhaulVolleyState,
 ): void {
   const actualSpeedFx = maxInt(1, scaleBps(emitter.speedFx, volley.speedBps));
-  const apexTicks = maxInt(1, divTrunc(emitter.rangeFx, actualSpeedFx));
-  shot.returnPhase = 0;
-  shot.apexTicks = apexTicks;
-  shot.maxAgeTicks = apexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
-  shot.orbitAngleAng = FIRE_MODS.variant;
-  shot.conditionBps = FIRE_MODS.sawlanceCond;
-
   if (FIRE_MODS.skewAng !== 0 && FIRE_MODS.tier !== null) {
     let offset = (shot.angleAng - ANGLE_UP) & ANGLE_MASK;
     if (offset >= 512) offset -= 1024;
@@ -544,6 +598,9 @@ function tagChakram(
       shot.vy = fxMul(fxSin(shot.angleAng), actualSpeedFx);
     }
   }
+  initChakramOutbound(shot, emitter.rangeFx, actualSpeedFx);
+  shot.orbitAngleAng = FIRE_MODS.variant;
+  shot.conditionBps = FIRE_MODS.sawlanceCond;
 }
 
 /**
@@ -566,7 +623,6 @@ function fireGuillotineVolley(
   }
   const glaiveSpeedFx = maxInt(1, scaleBps(centre.speedFx, volley.speedBps));
   const glaiveRangeFx = prm3.rangeFx ?? 79_360;
-  const glaiveApexTicks = maxInt(1, divTrunc(glaiveRangeFx, glaiveSpeedFx));
   const glaive = spawnShotAt(
     ctx,
     p,
@@ -577,7 +633,7 @@ function fireGuillotineVolley(
     CHAKRAM_GUILLOTINE_RADIUS_FX,
     scaleBps(coreDmgSub, params.dmgBps),
     centre.pierce + params.extraPierce + volley.extraPierce,
-    glaiveApexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS,
+    1 + CHAKRAM_RETURN_LIFE_SLACK_TICKS,
     glaiveRangeFx,
   );
   if (glaive !== null) {
@@ -586,8 +642,7 @@ function fireGuillotineVolley(
     glaive.armorPenBps = volley.armorPenBps;
     glaive.ricochetRemaining = volley.wallBounces;
     glaive.shotClass = CHAKRAM_GUILLOTINE_CLASS;
-    glaive.returnPhase = 0;
-    glaive.apexTicks = glaiveApexTicks;
+    initChakramOutbound(glaive, glaiveRangeFx, glaiveSpeedFx);
     glaive.orbitAngleAng = FIRE_MODS.variant;
     glaive.conditionBps = BPS_ONE;
     ctx.emitProc(p, 'glaive_guillotine', glaive.x, glaive.y);
@@ -600,8 +655,6 @@ function fireGuillotineVolley(
     const spreadAng = scaleBps(em.spreadAng, volley.coneBps);
     const speedFx = maxInt(1, scaleBps(em.speedFx, volley.speedBps));
     const dmgSub = scaleBps(em.damageSub, params.dmgBps);
-    const apexTicks = maxInt(1, divTrunc(em.rangeFx, speedFx));
-    const maxAgeTicks = apexTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
     const pierce = em.pierce + pierceBonus;
     for (let i = 0; i < em.count; i++) {
       const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
@@ -615,7 +668,7 @@ function fireGuillotineVolley(
         em.hitboxRadiusFx,
         dmgSub,
         pierce,
-        maxAgeTicks,
+        1 + CHAKRAM_RETURN_LIFE_SLACK_TICKS,
         em.rangeFx,
       );
       if (flank === null) continue;
@@ -624,8 +677,7 @@ function fireGuillotineVolley(
       flank.armorPenBps = volley.armorPenBps;
       flank.ricochetRemaining = volley.wallBounces;
       flank.shotClass = em.shotClass ?? 0;
-      flank.returnPhase = 0;
-      flank.apexTicks = apexTicks;
+      initChakramOutbound(flank, em.rangeFx, speedFx);
       flank.orbitAngleAng = FIRE_MODS.variant;
       flank.conditionBps = BPS_ONE;
     }
@@ -730,15 +782,19 @@ function laneExpectationBps(
   reboundDir: -1 | 0 | 1 = 0,
 ): number {
   const actualSpeed = maxInt(1, speedFx);
-  const lifeTicks = maxInt(1, divTrunc(rangeFx, actualSpeed));
+  const fullTicks = divTrunc(rangeFx, actualSpeed);
+  const remFx = rangeFx - fullTicks * actualSpeed;
+  const totalTicks = fullTicks <= 0 ? 1 : remFx > 0 ? fullTicks + 1 : fullTicks;
   const hitR = radiusFx + geo.tr;
   let x = x0;
   let y = y0;
-  let vx = fxMul(fxCos(angleAng), actualSpeed);
-  let vy = fxMul(fxSin(angleAng), actualSpeed);
+  let curAng = angleAng & ANGLE_MASK;
+  const initStep = fullTicks <= 0 ? maxInt(1, rangeFx) : actualSpeed;
+  let vx = fxMul(fxCos(curAng), initStep);
+  let vy = fxMul(fxSin(curAng), initStep);
   let remBounces = bounces;
 
-  for (let t = 0; t < lifeTicks; t++) {
+  for (let t = 0; t < totalTicks; t++) {
     if (remBounces > 0) {
       const left = x <= WALL_BANK_MARGIN_FX && vx < 0;
       const right = x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && vx > 0;
@@ -746,14 +802,29 @@ function laneExpectationBps(
         x = left ? WALL_BANK_MARGIN_FX : PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
         vx = -vx;
         remBounces -= 1;
+        curAng = fxAtan2(vy, vx) & ANGLE_MASK;
       }
     }
     const nx = x + vx;
     const ny = y + vy;
+    // Mirror `stepPlayerShots` 32 px offscreen cull BEFORE collision and return credit so non-bouncing outer
+    // blades that exit offscreen never earn phantom return credit.
+    if (
+      nx < -SHOT_OFFSCREEN_MARGIN_FX ||
+      nx > PLAYFIELD_W_FX + SHOT_OFFSCREEN_MARGIN_FX ||
+      ny < -SHOT_OFFSCREEN_MARGIN_FX ||
+      ny > PLAYFIELD_H_FX + SHOT_OFFSCREEN_MARGIN_FX
+    ) {
+      return 0;
+    }
     if (fxSegmentHitsCircle(x, y, nx, ny, geo.tx, geo.ty, hitR)) return BPS_ONE;
     x = nx;
     y = ny;
     if (y <= CHAKRAM_APEX_TOP_Y_FX) break;
+    if (fullTicks > 0 && remFx > 0 && t === fullTicks - 1) {
+      vx = fxMul(fxCos(curAng), remFx);
+      vy = fxMul(fxSin(curAng), remFx);
+    }
   }
 
   if (reboundDir !== 0) {
@@ -921,8 +992,16 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
             // Stop at apex while keeping returnPhase === 0 through this tick's Step 7 collision pass so
             // targets at the exact apex tip receive 45% outbound + preserved return budget.
             shot.apexTicks = 0;
+            shot.fuseTriggerRadiusFx = 0;
             shot.vx = 0;
             shot.vy = 0;
+          } else if (shot.apexTicks === 1 && shot.fuseTriggerRadiusFx > 0) {
+            // Clip the final outbound step to exact remaining range so higher Tempo/Catch Chain speed never
+            // loses reach by flooring `rangeFx / actualSpeedFx`.
+            const remFx = shot.fuseTriggerRadiusFx;
+            shot.fuseTriggerRadiusFx = 0;
+            shot.vx = fxMul(fxCos(shot.angleAng), remFx);
+            shot.vy = fxMul(fxSin(shot.angleAng), remFx);
           }
         }
       } else if (shot.returnPhase === 1) {
@@ -955,28 +1034,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           shot.returnPhase = 2;
           shot.apexTicks = 0;
           shot.hitUids.length = 0;
-          const returnSpeed = computeReturnSpeedFx(tables, shot);
-          let initAng = ANGLE_DOWN;
-          let reboundDir = 0;
-          if (alive) {
-            const dir: -1 | 1 =
-              p.steerBps > 0
-                ? 1
-                : p.steerBps < 0
-                  ? -1
-                  : ((ctx.world.tick >> 5) & 1) === 0
-                    ? 1
-                    : -1;
-            reboundDir = dir;
-            const reboundX = dravenReboundX(plane.x, dir);
-            if (reboundX !== shot.x || plane.y !== shot.y) {
-              initAng = fxAtan2(plane.y - shot.y, reboundX - shot.x) & ANGLE_MASK;
-            }
-          }
-          shot.orbitAngVelAng = reboundDir;
-          shot.angleAng = initAng;
-          shot.vx = fxMul(fxCos(initAng), returnSpeed);
-          shot.vy = fxMul(fxSin(initAng), returnSpeed);
+          aimDravenRebound(shot, plane, ctx.world.tick, computeReturnSpeedFx(tables, shot));
         }
       } else {
         // Phase 2: Return sweep (NEVER steers toward enemies). `apexTicks` counts return ticks elapsed.
@@ -1016,9 +1074,10 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           continue;
         }
 
-        // Missed disc: sailing past the playfield border uncaught drops Kinetic Tempo (-1 stack for core blades).
+        // Missed disc: sailing past any playfield border uncaught drops Kinetic Tempo (-1 stack for core blades).
         if (
           shot.y > PLAYFIELD_H_FX + CHAKRAM_MISS_EDGE_FX ||
+          shot.y < -CHAKRAM_MISS_EDGE_FX ||
           shot.x < -CHAKRAM_MISS_EDGE_FX ||
           shot.x > PLAYFIELD_W_FX + CHAKRAM_MISS_EDGE_FX
         ) {
@@ -1147,13 +1206,13 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, variant) {
-    const v = mask === 0 ? 0 : (variant ?? 0);
+    const v = variant ?? 0;
     const rank0 = mask === 0 ? 0 : ownedRank(mask, FAMILY_FOCUS);
     const rank1 = mask === 0 ? 0 : ownedRank(mask, FAMILY_FLIGHT);
-    const tempoStacks = mask === 0 ? 0 : decodeTempoStacks(v);
+    const tempoStacks = decodeTempoStacks(v);
     const speedBps =
       mask === 0
-        ? BPS_ONE
+        ? chakramTempoSpeedBps(tempoStacks)
         : maxInt(
             chakramTempoSpeedBps(tempoStacks),
             rank1 >= 2 ? catchChainSpeedBps(tables, tempoStacks) : BPS_ONE,

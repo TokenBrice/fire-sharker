@@ -523,7 +523,7 @@ describe('wpn_flame LANCE III — White Heat', () => {
   it('Bunker Buster: a fractured unit the burn finishes detonates 34 px tungsten shrapnel against non-boss air & ground, never boss parts', () => {
     const world = makeWorld(fam(LANCE, 3));
     const xs = [100, 125, 100, 100, 100];
-    const ys = [100, 100, 125, 170, 75];
+    const ys = [220, 220, 245, 290, 195];
     const victim = spawnEnemy(world, xs[0]!, ys[0]!, 'air', 1);
     victim.burnTicks = 60;
     victim.burnDpsSub = 600;
@@ -540,7 +540,7 @@ describe('wpn_flame LANCE III — White Heat', () => {
     holdAll(all, xs, ys);
     step(world, 0);
     expect(victim.active).toBe(false);
-    expect(fireballs(world)).toEqual([{ x: fxFromInt(100), y: fxFromInt(100) }]);
+    expect(fireballs(world)).toEqual([{ x: fxFromInt(100), y: fxFromInt(220) }]);
     const expectedBlast = Math.trunc((tierTotal(6) * 5_000) / BPS_ONE);
     expect(nearAir.maxHpSub - nearAir.hpSub).toBe(expectedBlast);
     expect(nearGround.maxHpSub - nearGround.hpSub).toBe(expectedBlast);
@@ -591,8 +591,8 @@ describe('wpn_flame LANCE III — White Heat', () => {
     const chain: EnemySlot[] = [];
     for (let i = 0; i < 10; i++) {
       xs.push(20 + 25 * i);
-      ys.push(100);
-      const e = spawnEnemy(world, xs[i]!, 100, 'air', i === 0 ? 1 : 1_000);
+      ys.push(220);
+      const e = spawnEnemy(world, xs[i]!, 220, 'air', i === 0 ? 1 : 1_000);
       e.burnTicks = 600;
       e.burnDpsSub = 60;
       e.burnPilot = 0;
@@ -605,11 +605,11 @@ describe('wpn_flame LANCE III — White Heat', () => {
     expect(chain.map((e) => e.active)).toEqual([false, false, false, false, false, false, false, true, true, true]);
     // Non-burning units the fireball kills never chain.
     const cold = makeWorld(fam(LANCE, 3));
-    const a = spawnEnemy(cold, 100, 100, 'air', 1);
+    const a = spawnEnemy(cold, 100, 220, 'air', 1);
     a.burnTicks = 60;
     a.burnDpsSub = 600;
-    const b = spawnEnemy(cold, 125, 100, 'air', 1_000);
-    spawnEnemy(cold, 150, 100, 'air', 1_000);
+    const b = spawnEnemy(cold, 125, 220, 'air', 1_000);
+    spawnEnemy(cold, 150, 220, 'air', 1_000);
     step(cold, 0);
     expect([a.active, b.active]).toEqual([false, false]);
     expect(fireballs(cold)).toHaveLength(1);
@@ -642,15 +642,15 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     const cap = getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
     step(world, FIRE);
     const p = world.players[0];
-    const tipYPx = (p.y - cap) / PX;
     const patches = napalmPatches(world);
     expect(patches).toHaveLength(1);
     expect(patches[0]!.x).toBe(p.x);
-    expect(patches[0]!.y).toBe(p.y - cap);
+    expect(patches[0]!.y).toBe(p.y - cap + fxFromInt(28));
     expect(patches[0]!.maxTicks).toBe(240);
     expect(patches[0]!.radiusFx).toBe(fxFromInt(28));
-    const ground = spawnEnemy(world, PLAYER_X_PX, tipYPx, 'ground');
-    const air = spawnEnemy(world, PLAYER_X_PX + 2, tipYPx, 'air');
+    const patchCenterYPx = patches[0]!.y / PX;
+    const ground = spawnEnemy(world, PLAYER_X_PX, patchCenterYPx, 'ground');
+    const air = spawnEnemy(world, PLAYER_X_PX + 2, patchCenterYPx, 'air');
     step(world, 0);
     expect(enemyJammedAt(ground, world.tick)).toBe(true);
     expect(ground.jamScaleBps).toBe(0);
@@ -762,10 +762,10 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(anchors[0]!.damageSub).toBe(Math.trunc((tierTotal(6) * 3_000) / BPS_ONE));
     const cap = getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
     expect(anchors[0]!.x).toBe(world.players[0].x);
-    expect(anchors[0]!.y).toBe(world.players[0].y - cap);
+    expect(anchors[0]!.y).toBe(world.players[0].y - cap + fxFromInt(20));
     expect(anchors[0]!.isShrapnel).toBe(true);
     // Staying put keeps one anchor (merge-refresh); a ground unit inside stays jammed.
-    const ground = spawnEnemy(world, PLAYER_X_PX + 10, (world.players[0].y - cap) / PX, 'ground');
+    const ground = spawnEnemy(world, PLAYER_X_PX + 10, anchors[0]!.y / PX, 'ground');
     step(world, FIRE, 0, 120);
     expect(plantedAnchors(world)).toHaveLength(1);
     expect(enemyJammedAt(ground, world.tick)).toBe(true);
@@ -1687,6 +1687,88 @@ describe('wpn_flame boss band and calibration model', () => {
     expect(ratio).toBeGreaterThanOrEqual(1);
     expect(Math.abs(ratio - floor), `tap ratio ${ratio.toFixed(4)} vs floor ${floor}`).toBeLessThan(0.01);
   }, 30_000);
+
+  it('D-022 hard range wall clip: craters, beacons, Firewall links, and Bunker Buster shrapnel deal strictly 0 damage past the 180 px cap', () => {
+    // 1. Lv 6 stationary Focus vs r3 air at 197 px with mask 8 (Scorched Earth) and mask 24 (+ Flak Beacon) = 0 dmg.
+    for (const mask of [fam(NAPALM, 1), fam(NAPALM, 2)]) {
+      const world = makeWorld(mask, 6);
+      const p = world.players[0];
+      p.y = p.prevY = fxFromInt(344);
+      const air = spawnEnemy(world, PLAYER_X_PX, 344 - 197, 'air', 2_000_000, 3);
+      for (let t = 0; t < 180; t++) {
+        step(world, FOCUS);
+        pin(air, PLAYER_X_PX, 344 - 197);
+      }
+      expect(air.maxHpSub - air.hpSub, `mask=${mask} r3 air @197px dmg`).toBe(0);
+      expect(air.burnTicks, `mask=${mask} r3 air @197px burn`).toBe(0);
+    }
+
+    // 2. Mask 7 (Bunker Buster) full-pressure kill at 178 px vs ground at 205 px = 0 shrapnel dmg past 180 px wall.
+    const wBuster = makeWorld(fam(LANCE, 3), 6);
+    const bp = wBuster.players[0];
+    bp.y = bp.prevY = fxFromInt(344);
+    step(wBuster, FOCUS, 0, 260);
+    expect(bp.overhaulRegs[REG_HEAT]).toBe(8);
+    const victim = spawnEnemy(wBuster, PLAYER_X_PX, 344 - 178, 'air', 1, 4);
+    const beyondGround = spawnEnemy(wBuster, PLAYER_X_PX, 344 - 205, 'ground', 2_000_000, 4);
+    for (let t = 0; t < 30; t++) {
+      step(wBuster, FOCUS);
+      if (victim.active) pin(victim, PLAYER_X_PX, 344 - 178);
+      pin(beyondGround, PLAYER_X_PX, 344 - 205);
+    }
+    expect(victim.active, 'victim at 178 px killed').toBe(false);
+    expect(beyondGround.maxHpSub - beyondGround.hpSub, 'ground at 205 px takes 0 Bunker Buster shrapnel').toBe(0);
+
+    // 3. Firewall link (mask 56 = NAPALM I-III) deals 0 damage and 0 burn beyond the 180 px wall.
+    const wWall = makeWorld(fam(NAPALM, 3), 6);
+    const wp = wWall.players[0];
+    wp.x = wp.prevX = fxFromInt(110);
+    wp.y = wp.prevY = fxFromInt(344);
+    step(wWall, FOCUS | INPUT_BIT.RIGHT, 0, 60);
+    const anchors = plantedAnchors(wWall);
+    expect(anchors.length).toBeGreaterThanOrEqual(2);
+    const wallY = wp.y - getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
+    for (const a of anchors) {
+      expect(a.y - a.anchorRadiusFx).toBeGreaterThanOrEqual(wallY);
+    }
+    const midXPx = Math.trunc((anchors[0]!.x + anchors[1]!.x) / 2) / PX;
+    const beyondAir = spawnEnemy(wWall, midXPx, 344 - 186, 'air', 2_000_000, 3);
+    const beyondGround2 = spawnEnemy(wWall, midXPx, 344 - 186, 'ground', 2_000_000, 3);
+    for (let t = 0; t < 45; t++) {
+      step(wWall, 0);
+      pin(beyondAir, midXPx, 344 - 186);
+      pin(beyondGround2, midXPx, 344 - 186);
+    }
+    expect(beyondAir.maxHpSub - beyondAir.hpSub, 'Firewall air beyond 180 px = 0 dmg').toBe(0);
+    expect(beyondGround2.maxHpSub - beyondGround2.hpSub, 'Firewall ground beyond 180 px = 0 dmg').toBe(0);
+    expect(beyondAir.burnTicks).toBe(0);
+    expect(beyondGround2.burnTicks).toBe(0);
+  });
+
+  it('pinned flak shell at the 180 px wall evaluates exact 80% far falloff on an r3 enemy at 183 px (near edge 180 px)', () => {
+    const world = makeWorld(0, 6);
+    const p = world.players[0];
+    p.y = p.prevY = fxFromInt(344);
+    const centerEmitter = getWeaponTier(QUIET.weapons.wpn_flame, 6).emitters[0]!;
+    const expectedFarSub = Math.trunc((centerEmitter.damageSub * 8_000) / BPS_ONE);
+    // Enemy at 183 px ahead with r = 3 px -> nearest edge sits at exact 180 px hard cap.
+    const target = spawnEnemy(world, PLAYER_X_PX, 344 - 183, 'air', 2_000_000, 3);
+    const volley = volleyAt(world, FIRE);
+    // Keep only the center shell to isolate exact single-shell falloff.
+    for (const s of volley) {
+      if (s.vx !== 0) s.active = false;
+    }
+    for (let t = 0; t < 25; t++) {
+      step(world, 0);
+      pin(target, PLAYER_X_PX, 344 - 183);
+    }
+    expect(target.maxHpSub - target.hpSub).toBe(expectedFarSub);
+    // Analytic `bossVolleyExpectation` matches exact 80% far falloff on the same pinned shell.
+    const tier = getWeaponTier(TABLES.weapons.wpn_flame, 6);
+    const single = { ...tier, emitters: [centerEmitter] };
+    const pinnedGeo = { cx: p.x, cy: p.y, tx: p.x, ty: p.y - 183 * PX, tr: 3 * PX };
+    expect(WEAPON_BEHAVIORS.wpn_flame.bossVolleyExpectation(TABLES, single, 6, 0, pinnedGeo, false)).toBe(expectedFarSub * BPS_ONE);
+  });
 
   it('every card id resolves to the flame weapon and grammar order', () => {
     expect(WEAPON_UPGRADES.wu_flame_lance_1.familyIndex).toBe(0);

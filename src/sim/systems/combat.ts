@@ -49,7 +49,6 @@ import {
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import {
-  ANGLE_DOWN,
   absInt,
   clampInt,
   divTrunc,
@@ -142,6 +141,7 @@ import {
   type V07ShotSlotView,
   type V07WeaponTables,
 } from './weapons/index';
+import { CHAKRAM_BASE_RETURN_SPEED_FX, aimDravenRebound } from './weapons/chakram';
 import { lanceArmorPenBps } from './weapons/flame';
 import { extendSolarFlare } from './weapons/flamer';
 import { cutOrdnanceWith, emitOrdnanceExplosion, emitOrdnanceHolderHit, rangeFalloffDamageSub, staggerOrdnanceHolder } from './weapons/shared';
@@ -2308,29 +2308,32 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
  * bands, post-bounce bonuses) happens after it in the handler's `hitDamageSub` (Refit v2).
  */
 function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry): number {
-  return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, absInt(s.originY - s.y), 0);
+  const dyFx =
+    s.hardRangeCapFx > 0 && s.y <= s.originY - s.hardRangeCapFx + s.radiusFx
+      ? s.hardRangeCapFx
+      : absInt(s.originY - s.y);
+  return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, dyFx, 0);
 }
 
 /**
  * Deflects an outbound Kinetic Chakram disc off solid cover (blast wall, closed shutter, frontal guard arc,
- * or shot-blocking enemy) directly into its return sweep aimed back at `shooter` (`ANGLE_DOWN` when not Alive),
+ * or shot-blocking enemy) directly into its wall-safe Draven return sweep (`ANGLE_DOWN` when not Alive),
  * rewinding to `(prevX, prevY)` so the disc never penetrates behind cover (D-083).
  */
-function deflectOutboundChakram(shot: V07ShotSlotView, shooter: Readonly<PlayerState>, excludeUid: number): void {
+function deflectOutboundChakram(
+  shot: V07ShotSlotView,
+  shooter: Readonly<PlayerState>,
+  tick: number,
+  excludeUid: number,
+): void {
   shot.x = shot.prevX;
   shot.y = shot.prevY;
   shot.returnPhase = 2;
   shot.apexTicks = 0;
   shot.hitUids.length = 0;
   if (excludeUid >= 0) pushHitUidRing(shot, excludeUid);
-  const speedFx = maxInt(2_176, fxHypot(shot.vx, shot.vy));
-  const retAng =
-    shooter.active && shooter.status === 'Alive' && (shooter.x !== shot.x || shooter.y !== shot.y)
-      ? (fxAtan2(shooter.y - shot.y, shooter.x - shot.x) & 1023)
-      : ANGLE_DOWN;
-  shot.angleAng = retAng;
-  shot.vx = fxMul(fxCos(retAng), speedFx);
-  shot.vy = fxMul(fxSin(retAng), speedFx);
+  const speedFx = maxInt(CHAKRAM_BASE_RETURN_SPEED_FX, fxHypot(shot.vx, shot.vy));
+  aimDravenRebound(shot, shooter, tick, speedFx);
 }
 
 /** Core V2 (e): the frontal guard arc of live boss part `partId`, when it owns one. */
@@ -2389,7 +2392,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
     // penetrates behind the wall), while a returning disc hitting a solid wall stops on the wall.
     if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
       if (isChakramDisc && shot.returnPhase === 0) {
-        deflectOutboundChakram(shot, shooter, -1);
+        deflectOutboundChakram(shot, shooter, world.tick, -1);
       } else {
         shot.active = false;
       }
@@ -2430,7 +2433,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
         if (isChakramDisc) {
           if (shot.returnPhase === 0) {
-            deflectOutboundChakram(shot, shooter, e.uid);
+            deflectOutboundChakram(shot, shooter, world.tick, e.uid);
             break;
           }
           pushHitUidRing(shot, e.uid);
@@ -2492,7 +2495,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           }
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
-              deflectOutboundChakram(shot, shooter, e.uid);
+              deflectOutboundChakram(shot, shooter, world.tick, e.uid);
               break;
             }
             pushHitUidRing(shot, e.uid);
@@ -2563,7 +2566,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
               if (e.blocksShots) {
-                deflectOutboundChakram(shot, shooter, e.uid);
+                deflectOutboundChakram(shot, shooter, world.tick, e.uid);
               } else {
                 shot.returnPhase = 1;
                 shot.apexTicks = 3;
@@ -2623,7 +2626,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
               shot.vx = 0;
               shot.vy = 0;
             } else {
-              deflectOutboundChakram(shot, shooter, e.uid);
+              deflectOutboundChakram(shot, shooter, world.tick, e.uid);
             }
           }
           break;

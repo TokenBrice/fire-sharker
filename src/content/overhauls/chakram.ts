@@ -18,7 +18,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Return Lance',
         subtitle: 'Tight return',
-        summary: 'Focus halves the throw fan and speeds returning blades +15% along your axis.',
+        summary: 'Focus halves the throw fan and speeds returning blades by 15%.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_200,
         primitive: 'standard',
@@ -52,7 +52,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Curve Pull',
         subtitle: 'Wide curve',
-        summary: 'Strafing bends outbound throws and adds gentle upper-half return curve; lower approach stays committed.',
+        summary: 'Strafing bends throws and arcs high returns toward your catch pocket. Low returns fly straight.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
@@ -61,7 +61,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Catch Chain',
         subtitle: 'Tempo surge',
-        summary: 'Holds Kinetic Tempo for 2.0 s, adds a 14t drop buffer, and grants up to +12% fire rate and +30% speed.',
+        summary: 'Catches extend Tempo hold to 2.0 s, add cadence and speed, and forgive drops for 0.2 s after a catch.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 800,
         primitive: 'standard',

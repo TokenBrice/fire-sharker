@@ -222,6 +222,12 @@ function pilotTierTotal(tables: V07WeaponTables, level: WeaponLevel): number {
   return tierTotalDmgSub(getWeaponTier(tables.weapons.wpn_flame, level));
 }
 
+/** D-022 hard range ceiling Y for `p`'s current `wpn_flame` tier (0 secondary damage past this line). */
+function tierWallY(tables: V07WeaponTables, p: V07PilotWeaponView): number {
+  const capFx = getWeaponTier(tables.weapons.wpn_flame, p.weaponLevel).hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
+  return p.y - capFx;
+}
+
 function isNonBossTarget(e: EnemySlot): boolean {
   return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
 }
@@ -265,13 +271,14 @@ function dropPatch(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: numbe
   const prm = flameParams(ctx.tables, FAMILY_NAPALM, 1);
   const ticks = prm.durationTicks ?? 240;
   const radiusFx = prm.splashRadiusFx ?? 7_168;
+  const y = maxInt(yFx, tierWallY(ctx.tables, p) + radiusFx);
   const hazards = ctx.world.pools.hazards;
   let count = 0;
   let oldest = -1;
   for (let i = 0; i < hazards.length; i++) {
     const h = hazards[i]!;
     if (!isPilotPatch(h, p.pilot)) continue;
-    if (fxWithinRadius(xFx, yFx, h.x, h.y, h.radiusFx)) {
+    if (fxWithinRadius(xFx, y, h.x, h.y, h.radiusFx)) {
       h.remainingTicks = h.maxTicks;
       return;
     }
@@ -285,7 +292,7 @@ function dropPatch(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: numbe
   h.kind = 'napalm';
   h.pilot = p.pilot;
   h.x = xFx;
-  h.y = yFx;
+  h.y = y;
   h.radiusFx = radiusFx;
   h.damageSub = prm.burnDpsSub ?? 2_400;
   h.remainingTicks = ticks;
@@ -354,10 +361,11 @@ function damageSecondary(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, e: E
   }
 }
 
-/** A cut round bursts in place against non-boss air only. */
+/** A cut round bursts in place against non-boss air only (strictly inside the D-022 hard range wall). */
 function burstCutRound(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number, radiusFx: number, damageSub: number): void {
+  const wallY = tierWallY(ctx.tables, p);
   for (const e of ctx.world.pools.enemies) {
-    if (!isNonBossTarget(e) || e.layer !== 'air' || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
+    if (!isNonBossTarget(e) || e.layer !== 'air' || e.y + e.radiusFx < wallY || !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
     damageSecondary(ctx, p, e, damageSub, 'splash');
   }
   ctx.emitProc(p, 'cinder_burst', xFx, yFx);
@@ -457,13 +465,14 @@ function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: 
   const cap = minInt(FIREBALL_QUEUE_CAP, prm.procsPerTick ?? 6);
   const radiusFx = prm.splashRadiusFx ?? 8_704;
   const damageSub = scaleBps(pilotTierTotal(ctx.tables, p.weaponLevel), FIREBALL_DAMAGE_BPS);
+  const wallY = tierWallY(ctx.tables, p);
   let tail = queueFireball(ctx, p, cap, 0, xFx, yFx);
   for (let head = 0; head < tail; head++) {
     const fx = FIREBALL_X[head]!;
     const fy = FIREBALL_Y[head]!;
     ctx.emitProc(p, FIREBALL_PROC_KIND, fx, fy);
     for (const e of ctx.world.pools.enemies) {
-      if (!isNonBossTarget(e) || !fxWithinRadius(fx, fy, e.x, e.y, radiusFx + e.radiusFx)) continue;
+      if (!isNonBossTarget(e) || e.y + e.radiusFx < wallY || !fxWithinRadius(fx, fy, e.x, e.y, radiusFx + e.radiusFx)) continue;
       const burning = e.burnTicks > 0;
       ctx.damageEnemy(p, e, damageSub, 'splash');
       if (burning && e.hpSub <= 0) tail = queueFireball(ctx, p, cap, tail, e.x, e.y);
@@ -624,7 +633,7 @@ function laneFalloffDamageSub(
     if (pinned) y = minY;
     const inBox = geo.tx + r >= minInt(px, x) && geo.tx - r <= maxInt(px, x) && geo.ty + r >= minInt(py, y) && geo.ty - r <= maxInt(py, y);
     if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) {
-      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, absInt(y0 - y), 0);
+      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, pinned ? capFx : absInt(y0 - y), 0);
     }
     if (pinned) break;
   }
@@ -704,7 +713,8 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
           // path, boss parts included, else the flame tip); staying put keeps refreshing the same anchor, and a slow
           // focused strafe lays a fresh one every `hold` ticks.
           // At 320 Fx per focused tick the jet moves 15 px per plant. A 12 px merge keeps the trail distinct.
-          const y = clampAnchorY(slagTipY(ctx, p.x, p.y, tipReach));
+          const anchorRadiusFx = prm.anchorRadiusFx ?? 5_120;
+          const y = clampAnchorY(maxInt(slagTipY(ctx, p.x, p.y, tipReach), tierWallY(tables, p) + anchorRadiusFx));
           const merge = prm.mergeRadiusFx ?? ANCHOR_MERGE_RADIUS_FX;
           // A refresh every 12 ticks would otherwise keep resetting the 15-tick pulse before it fires.
           let pulseTimer = prm.anchorPulseTicks ?? 15;
@@ -721,7 +731,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
             p.x,
             y,
             prm.anchorTicks ?? 300,
-            prm.anchorRadiusFx ?? 5_120,
+            anchorRadiusFx,
             prm.anchorPulseTicks ?? 15,
             normalizedBonusDamageSub(volley, SLAG_PULSE_DAMAGE_BPS),
             prm.anchorCap ?? 4,
