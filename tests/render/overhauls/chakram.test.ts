@@ -19,7 +19,7 @@ import { createWorldState, type WorldState } from '@sim/state/world';
 import { CHAKRAM_REG } from '@sim/systems/weapons/chakram';
 import { CHAKRAM_RENDER_REG, drawChakramOverhauls } from '@render/overhauls/chakram';
 import type { OverhaulRenderFrame } from '@render/overhauls/types';
-import { RUNTIME_COLORS } from '@render/vfx';
+import { RUNTIME_COLORS, samplePlayerShots } from '@render/vfx';
 
 const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[id].bit;
 const S1 = bit('wu_chakram_sawlance_1');
@@ -124,13 +124,30 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     expectWaspOrChakramPalette(local);
     expect(draw(world, 0b10).strokes).toBe(0);
 
-    // Add a hovering disc (`returnPhase === 1`) -> Apex Saw grind ring visible to both pilots
+    // Add an UNFOCUSED hovering disc -> Apex Saw grind ring must NOT appear (sim requires `firedFocused`)
+    const unfocused = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(unfocused, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      returnPhase: 1,
+      firedFocused: false,
+      upgradeMask: S123,
+      x: 100 * FX_SCALE,
+      y: 180 * FX_SCALE,
+      radiusFx: 2_304,
+    });
+    expect(draw(world, 0b10).strokes).toBe(0);
+
+    // Add a FOCUSED hovering disc (`returnPhase === 1`, `firedFocused: true`) -> Apex Saw grind ring visible to both pilots
     const s = world.pools.playerShots[allocPlayerShot(world)]!;
     Object.assign(s, {
       pilot: 0,
       weaponId: 'wpn_chakram',
       shotBehavior: SHOT_BEHAVIOR.STANDARD,
       returnPhase: 1,
+      firedFocused: true,
+      upgradeMask: S123,
       x: 135 * FX_SCALE,
       y: 180 * FX_SCALE,
       radiusFx: 2_304,
@@ -199,6 +216,53 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     const soloRec = draw(solo);
     expect(soloRec.strokes).toBe(1);
     expectChakramStyle(soloRec);
+  });
+
+  it('interpolates returning Chakram discs and Blade Parry rims from prevX/prevY without backward apex jumps', () => {
+    const world = makeWorld(A1);
+    const s = world.pools.playerShots[allocPlayerShot(world)]!;
+    // First return tick after apex: prevY === y === 40 px, while vy is already +12.65 px/t downward
+    Object.assign(s, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      returnPhase: 2,
+      prevX: 135 * FX_SCALE,
+      prevY: 40 * FX_SCALE,
+      x: 135 * FX_SCALE,
+      y: 40 * FX_SCALE,
+      vx: 0,
+      vy: 3_238,
+      radiusFx: 2_048,
+    });
+    const samples = samplePlayerShots(world.pools.playerShots, 0.5);
+    expect(samples).toHaveLength(1);
+    expect(samples[0]!.y).toBeCloseTo(40, 5);
+
+    const circles: Array<[number, number]> = [];
+    const g: Record<string, unknown> = {
+      circle: (cx: number, cy: number) => {
+        circles.push([cx, cy]);
+        return g;
+      },
+      moveTo: () => g,
+      lineTo: () => g,
+      arc: () => g,
+      rect: () => g,
+      stroke: () => g,
+    };
+    drawChakramOverhauls({
+      world,
+      alpha: 0.5,
+      vfxTick: 9,
+      g: g as unknown as Graphics,
+      scale: 1,
+      colors: RUNTIME_COLORS,
+      reducedFlash: false,
+      reducedMotion: false,
+      localPilotMask: 0b11,
+    });
+    expect(circles).toEqual([[135, 40]]);
   });
 });
 

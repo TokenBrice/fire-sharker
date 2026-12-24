@@ -3509,6 +3509,9 @@ const CHK_BRIGHT = WEAPON.chakram.bright;
 const CHK_CORE = WEAPON.chakram.core;
 const CHK_HOT = WEAPON.chakram.hot;
 const CHK_WHITE = 0xffffff;
+// Olive-gunmetal hub shades for VX-5 Volt Wing-Pods (strictly outside the CVD lavender-blue collapse zone; ΔE >= 12 in all 5 modes).
+const WASP_POD_HUB_LIT = 0x5c6e40;
+const WASP_POD_HUB_MID = 0x3a482a;
 
 /** 4-frame rotating/pulsing Volt Wing-Pod chevron drone (`11×11`, `L3_AirUnits`, nose up). */
 function paintRosterV2WaspPod1x(px: Px2x, frame: number): void {
@@ -3529,7 +3532,7 @@ function paintRosterV2WaspPod1x(px: Px2x, frame: number): void {
       if (inHub) {
         if (dy < -1.8) col = X1_SK_NOSE;
         else if (adx < 0.8 && Math.abs(dy) < 1.2) col = frame === 0 || frame === 2 ? X1_SK_WHITE : X1_SK_LIT;
-        else col = dx < 0 ? DEB_STEEL_LIT : DEB_STEEL_MID;
+        else col = dx < 0 ? WASP_POD_HUB_LIT : WASP_POD_HUB_MID;
       } else {
         col = dy < wingCenterY ? (dx < 0 ? X1_SK_LIT : X1_SK_BODY) : X1_SK_SHADOW;
       }

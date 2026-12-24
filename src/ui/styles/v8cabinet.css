@@ -1628,6 +1628,11 @@ html.fs-v8ui body,
   background: rgb(11 13 26 / 0.9);
   border: var(--px) solid var(--hue, var(--v8-brass-3));
 }
+.fs-v8ui .fs-spp-lv.is-max {
+  color: #1a1000;
+  background: var(--amber);
+  border-color: var(--v8-outline);
+}
 /* 2×2 stat grid: label + value side-by-side so HITBOX / SPEED / SHIELD / BOMBS never ellipsize */
 .fs-v8ui .fs-plane-stats {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2425,9 +2430,10 @@ html.fs-v8ui body,
     calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-plane-card.has-p1.has-p2 {
+  /* Split 2-art-px ring (1px P1 outer + 1px P2 inner) fits strictly inside the 2px card padding with zero text overlap */
   box-shadow:
-    inset 0 0 0 calc(2 * var(--px)) var(--p1-c),
-    inset 0 0 0 calc(4 * var(--px)) var(--v8-p2-2),
+    inset 0 0 0 var(--px) var(--p1-c),
+    inset 0 0 0 calc(2 * var(--px)) var(--v8-p2-2),
     calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
 }
 

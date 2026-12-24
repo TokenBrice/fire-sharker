@@ -1559,15 +1559,25 @@ export class SfxRouter {
     let clear: AudioSimEvent | undefined;
     // Reserve this tick's free slots for larger kills without reordering the
     // sim ring or stealing tails from explosions already playing.
+    // Also detect paired `glaive_guillotine` + `wpn_chakram` shot events per pilot so the
+    // heavy Guillotine cue replaces that pilot's standard chakram shot instead of double-triggering (>3 voices).
     let large = 0;
     let medium = 0;
+    let guillotineProcMask = 0;
+    let chakramShotMask = 0;
     for (const e of events) {
       if (e.type === 'boss_defeated') defeat = e;
       if (e.type === 'sector_cleared') clear = e;
+      if (e.type === 'evolution_proc' && e.kind === 'glaive_guillotine') {
+        guillotineProcMask |= 1 << (e.pilot ?? 0);
+      } else if (e.type === 'player_shot_fired' && e.weapon === 'wpn_chakram') {
+        chakramShotMask |= 1 << (e.pilot ?? 0);
+      }
       if (e.type !== 'enemy_destroyed') continue;
       if (e.size === 'large') large++;
       else if (e.size === 'medium') medium++;
     }
+    const pairedGuillotineMask = guillotineProcMask & chakramShotMask;
     const timeout = defeat?.kind === 'timeout' || clear?.kind === 'timeout';
     if (frame === null || timeout) this.clearPendingDelayed();
     else if (frame) this.advanceWreck(frame, defeat, clear, now);
@@ -1581,7 +1591,15 @@ export class SfxRouter {
       }
       if (e.type === 'boss_defeated' && (frame !== undefined || timeout)) continue;
       if (e.type === 'sector_cleared' && frame && !timeout) continue;
-      const r = sfxForEvent(e);
+      const pilotBit = 1 << (e.pilot ?? 0);
+      // Paired `glaive_guillotine` replaces the same-pilot `wpn_chakram` shot cue (<= 3 voices total).
+      if (e.type === 'evolution_proc' && e.kind === 'glaive_guillotine' && (pairedGuillotineMask & pilotBit) !== 0) {
+        continue;
+      }
+      let r = sfxForEvent(e);
+      if (e.type === 'player_shot_fired' && e.weapon === 'wpn_chakram' && (pairedGuillotineMask & pilotBit) !== 0) {
+        r = PROC_CUES.get('glaive_guillotine') ?? r;
+      }
       if (!r) continue;
       const admitted = this.push(r.id, r.gain, r.pitch, e, now);
       if (admitted && e.type === 'enemy_destroyed') {

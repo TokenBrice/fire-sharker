@@ -692,9 +692,11 @@ export function samplePlayerShots(
     // N2 `ANCHOR` hazards render on L5 at `<= 40%` alpha (`drawOverhaulPrimitives`), never into L4.
     if (isPlantedAnchor(s)) continue;
     const orbiter = isOrbiter(s);
-    // Orbiters are moved by the sim's single orbit owner (vx/vy stay 0): interpolate from prevX/prevY.
-    const xFx = orbiter ? s.prevX + (s.x - s.prevX) * a : s.x - s.vx * (1 - a);
-    const yFx = orbiter ? s.prevY + (s.y - s.prevY) * a : s.y - s.vy * (1 - a);
+    // Orbiters (vx/vy stay 0) and Kinetic Chakram discs (which flip velocity on apex/deflect) interpolate
+    // linearly from prevX/prevY to x/y so sub-tick sampling never jumps backward on a direction reversal.
+    const interpFromPrev = orbiter || s.weaponId === 'wpn_chakram';
+    const xFx = interpFromPrev ? s.prevX + (s.x - s.prevX) * a : s.x - s.vx * (1 - a);
+    const yFx = interpFromPrev ? s.prevY + (s.y - s.prevY) * a : s.y - s.vy * (1 - a);
     let scaleX = 1;
     let scaleY = 1;
     let sampleAlpha = 1; // p1

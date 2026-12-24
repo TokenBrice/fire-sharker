@@ -217,6 +217,13 @@ import {
   type RingFx,
 } from './vfx';
 
+// Reusable hot-path stroke/fill styles (zero per-frame GC allocations)
+const POD_LINK_STROKE = { width: RENDER_SCALE, color: 0, alpha: 0.2 };
+const POD_CHEVRON_STROKE = { width: 1.5 * RENDER_SCALE, color: 0, alpha: 0.68 };
+const CHAKRAM_TRAIL_FILL = { color: 0, alpha: 0.62 };
+const CHAKRAM_WAKE_OUTER_STROKE = { width: RENDER_SCALE, color: 0, alpha: 0.34 };
+const CHAKRAM_WAKE_ARC_STROKE = { width: 1.5 * RENDER_SCALE, color: 0, alpha: 0.4 };
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure helpers (headless-testable)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6362,7 +6369,8 @@ export class PixiRenderer {
       }
 
       // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale).
-      // VX-5 Volt Wasp (`wpn_seeker`) deploys 1..4 active trailing Wing-Pods below instead of static wing pods.
+      // VX-5 Volt Wasp (`wpn_seeker`) deploys 1..4 active trailing Wing-Pods after hull fitActors so each pod
+      // fits around its own world Y under slim portrait scaling.
       const podId = weaponId === 'wpn_seeker' ? null : wingPodSpriteId(p.weaponLevel);
       if (podId !== null) {
         const sockets = PLANE_WING_POD_SOCKETS[weaponId];
@@ -6371,68 +6379,6 @@ export class PixiRenderer {
           const pod = this.place(pool, atlas, podId, x + sx, y + oy * unitScale);
           pod.scale.set(pod.scale.x * pose.scaleX * unitScale, pod.scale.y * unitScale);
           if (unitAlpha < 1) pod.alpha = unitAlpha;
-        }
-      }
-
-      // Roster v2 VX-5 Volt Wasp: 1..4 active trailing Wing-Pods (`min(weaponLevel, 4)`) on L3d_Players
-      if (weaponId === 'wpn_seeker' && p.status === 'Alive' && !pose.overrideActive && !inTakeoff && atlas.has(V8_WASP_POD_IDS[0])) {
-        const podCount = Math.min(4, Math.max(1, p.weaponLevel));
-        const podSpriteId = V8_WASP_POD_IDS[(this.vfx.vfxTick >> 2) & 3]!;
-        const podMuzzle = this.vfx.muzzles[p.pilot];
-        const podMuzzleId = podMuzzle.active && podMuzzle.kind === 'seeker' ? V8_WASP_POD_MUZZLE_IDS[(this.vfx.vfxTick >> 1) % 3]! : null;
-        const gLinks = this.podLinkGraphics;
-        let prevLinkX = x;
-        let prevLinkY = y;
-        for (let k = 0; k < podCount; k++) {
-          const rawX = p.podPosX[k] ?? 0;
-          const rawY = p.podPosY[k] ?? 0;
-          const podX = rawX === 0 && rawY === 0 ? x : fx(rawX);
-          const podY = rawX === 0 && rawY === 0 ? y + (k + 1) * 12 : fx(rawY);
-          const aimRad = ((p.podAimAng[k] ?? 768) / 1024) * TWO_PI + QUARTER_TURN;
-          // Subtle translucent pod-trail link (`ship -> pod 0 -> ...`)
-          gLinks
-            .moveTo(prevLinkX * RENDER_SCALE, prevLinkY * RENDER_SCALE)
-            .lineTo(podX * RENDER_SCALE, podY * RENDER_SCALE)
-            .stroke({
-              width: RENDER_SCALE,
-              color: p.focused ? RUNTIME_COLORS.sparkSeekerHot.color : RUNTIME_COLORS.sparkSeeker.color,
-              alpha: (p.focused ? 0.36 : 0.2) * unitAlpha,
-            });
-          prevLinkX = podX;
-          prevLinkY = podY;
-          // Focus Lock lock-in chevron highlight when `p.focused`
-          if (p.focused) {
-            const cx = podX * RENDER_SCALE;
-            const cy = podY * RENDER_SCALE;
-            const cr = 7 * RENDER_SCALE;
-            gLinks
-              .moveTo(cx - cr, cy - cr * 0.35)
-              .lineTo(cx, cy - cr)
-              .lineTo(cx + cr, cy - cr * 0.35)
-              .stroke({
-                width: 1.5 * RENDER_SCALE,
-                color: RUNTIME_COLORS.sparkSeekerHot.color,
-                alpha: 0.68 * unitAlpha,
-              });
-          }
-          const podSp = this.place(pool, atlas, podSpriteId, podX, podY);
-          podSp.rotation = aimRad;
-          if (unitAlpha < 1) podSp.alpha = unitAlpha;
-          this.placeShadow(
-            this.airShadowPool,
-            podSpriteId,
-            podSp,
-            AIR_SHADOW_OFFSET_X,
-            AIR_SHADOW_OFFSET_Y,
-            unitAlpha * pose.shadowAlpha,
-          );
-          if (podMuzzleId !== null && atlas.has(podMuzzleId)) {
-            const mx = podX + Math.sin(aimRad) * 5;
-            const my = podY - Math.cos(aimRad) * 5;
-            const mp = this.place(pool, atlas, podMuzzleId, mx, my);
-            mp.rotation = aimRad;
-            mp.alpha = 0.9 * unitAlpha;
-          }
         }
       }
 
@@ -6487,6 +6433,83 @@ export class PixiRenderer {
       }
       pool.fitActors(this.root.scale.y, firstSprite, y * RENDER_SCALE);
       this.airShadowPool.fitActors(this.root.scale.y, firstShadow, y * RENDER_SCALE);
+
+      // Roster v2 VX-5 Volt Wasp: 1..4 active trailing Wing-Pods (`min(weaponLevel, 4)`) on L3d_Players.
+      // Rendered outside the hull fitActors pass so each pod, muzzle flash and shadow fits around its own world Y.
+      if (weaponId === 'wpn_seeker' && p.status === 'Alive' && !pose.overrideActive && !inTakeoff && atlas.has(V8_WASP_POD_IDS[0])) {
+        const podCount = Math.min(4, Math.max(1, p.weaponLevel));
+        const podSpriteId = V8_WASP_POD_IDS[(this.vfx.vfxTick >> 2) & 3]!;
+        const podMuzzle = this.vfx.muzzles[p.pilot];
+        const podMuzzleId = podMuzzle.active && podMuzzle.kind === 'seeker' ? V8_WASP_POD_MUZZLE_IDS[(this.vfx.vfxTick >> 1) % 3]! : null;
+        const gLinks = this.podLinkGraphics;
+        let prevLinkX = x;
+        let prevLinkY = y;
+        // Pass 1: batch translucent pod-trail links (`ship -> pod 0 -> ...`)
+        for (let k = 0; k < podCount; k++) {
+          const rawX = p.podPosX[k] ?? 0;
+          const rawY = p.podPosY[k] ?? 0;
+          const podX = rawX === 0 && rawY === 0 ? x : fx(rawX);
+          const podY = rawX === 0 && rawY === 0 ? y + (k + 1) * 12 : fx(rawY);
+          gLinks
+            .moveTo(prevLinkX * RENDER_SCALE, prevLinkY * RENDER_SCALE)
+            .lineTo(podX * RENDER_SCALE, podY * RENDER_SCALE);
+          prevLinkX = podX;
+          prevLinkY = podY;
+        }
+        POD_LINK_STROKE.color = p.focused ? RUNTIME_COLORS.sparkSeekerHot.color : RUNTIME_COLORS.sparkSeeker.color;
+        POD_LINK_STROKE.alpha = (p.focused ? 0.36 : 0.2) * unitAlpha;
+        gLinks.stroke(POD_LINK_STROKE);
+        // Pass 2: batch Focus Lock lock-in chevrons when `p.focused`
+        if (p.focused) {
+          const cr = 7 * RENDER_SCALE;
+          for (let k = 0; k < podCount; k++) {
+            const rawX = p.podPosX[k] ?? 0;
+            const rawY = p.podPosY[k] ?? 0;
+            const podX = rawX === 0 && rawY === 0 ? x : fx(rawX);
+            const podY = rawX === 0 && rawY === 0 ? y + (k + 1) * 12 : fx(rawY);
+            const cx = podX * RENDER_SCALE;
+            const cy = podY * RENDER_SCALE;
+            gLinks
+              .moveTo(cx - cr, cy - cr * 0.35)
+              .lineTo(cx, cy - cr)
+              .lineTo(cx + cr, cy - cr * 0.35);
+          }
+          POD_CHEVRON_STROKE.color = RUNTIME_COLORS.sparkSeekerHot.color;
+          POD_CHEVRON_STROKE.alpha = 0.68 * unitAlpha;
+          gLinks.stroke(POD_CHEVRON_STROKE);
+        }
+        // Pass 3: place each pod, shadow and muzzle flash fitted around the pod's own world Y
+        for (let k = 0; k < podCount; k++) {
+          const rawX = p.podPosX[k] ?? 0;
+          const rawY = p.podPosY[k] ?? 0;
+          const podX = rawX === 0 && rawY === 0 ? x : fx(rawX);
+          const podY = rawX === 0 && rawY === 0 ? y + (k + 1) * 12 : fx(rawY);
+          const aimRad = ((p.podAimAng[k] ?? 768) / 1024) * TWO_PI + QUARTER_TURN;
+          const podFirstSprite = pool.count;
+          const podFirstShadow = this.airShadowPool.count;
+          const podSp = this.place(pool, atlas, podSpriteId, podX, podY);
+          podSp.rotation = aimRad;
+          if (unitAlpha < 1) podSp.alpha = unitAlpha;
+          this.placeShadow(
+            this.airShadowPool,
+            podSpriteId,
+            podSp,
+            AIR_SHADOW_OFFSET_X,
+            AIR_SHADOW_OFFSET_Y,
+            unitAlpha * pose.shadowAlpha,
+          );
+          if (podMuzzleId !== null && atlas.has(podMuzzleId)) {
+            const mx = podX + Math.sin(aimRad) * 5;
+            const my = podY - Math.cos(aimRad) * 5;
+            const mp = this.place(pool, atlas, podMuzzleId, mx, my);
+            mp.rotation = aimRad;
+            mp.alpha = 0.9 * unitAlpha;
+          }
+          const podAnchorY = podY * RENDER_SCALE;
+          pool.fitActors(this.root.scale.y, podFirstSprite, podAnchorY);
+          this.airShadowPool.fitActors(this.root.scale.y, podFirstShadow, podAnchorY);
+        }
+      }
     }
     pool.end();
   }
@@ -6850,10 +6873,9 @@ export class PixiRenderer {
         const life = 1 - st.ageTicks / Math.max(1, st.maxTicks);
         const rx = st.x * RENDER_SCALE;
         const ry = st.y * RENDER_SCALE;
-        g.circle(rx, ry, Math.max(1, st.radius * life) * RENDER_SCALE).fill({
-          color: st.color,
-          alpha: (this.settings.reducedFlash ? 0.35 : 0.62) * life,
-        });
+        CHAKRAM_TRAIL_FILL.color = st.color;
+        CHAKRAM_TRAIL_FILL.alpha = (this.settings.reducedFlash ? 0.35 : 0.62) * life;
+        g.circle(rx, ry, Math.max(1, st.radius * life) * RENDER_SCALE).fill(CHAKRAM_TRAIL_FILL);
       }
     }
     // Enemy Inferno burn embers (`e.burnTicks > 0`), <25% HP flames, Beam Resonance halos, and Seeker lock brackets on L5.
@@ -7153,14 +7175,18 @@ export class PixiRenderer {
           }
           case 'wpn_chakram': {
             // AEGIS II Slipstream Wake: spinning electric-cobalt slow vortex rings (<= 40% alpha)
-            g.circle(ax, ay, r * 0.85).stroke({ width: RENDER_SCALE, color: base, alpha: ANCHOR_MAX_ALPHA * 0.85 * fade });
+            CHAKRAM_WAKE_OUTER_STROKE.color = base;
+            CHAKRAM_WAKE_OUTER_STROKE.alpha = ANCHOR_MAX_ALPHA * 0.85 * fade;
+            g.circle(ax, ay, r * 0.85).stroke(CHAKRAM_WAKE_OUTER_STROKE);
             const rot = reduced ? 0 : (tick * 0.14) % TWO_PI;
             for (let k = 0; k < 3; k++) {
               const a0 = rot + k * (TWO_PI / 3);
               const sr = r * 0.56;
               g.moveTo(ax + Math.cos(a0) * sr, ay + Math.sin(a0) * sr).arc(ax, ay, sr, a0, a0 + 1.15);
             }
-            g.stroke({ width: 1.5 * RENDER_SCALE, color: hot, alpha: ANCHOR_MAX_ALPHA * fade });
+            CHAKRAM_WAKE_ARC_STROKE.color = hot;
+            CHAKRAM_WAKE_ARC_STROKE.alpha = ANCHOR_MAX_ALPHA * fade;
+            g.stroke(CHAKRAM_WAKE_ARC_STROKE);
             break;
           }
           default: {

@@ -96,4 +96,16 @@ describe('Refit effect routing', () => {
     expect(router.activeExplosions(0.1)).toBe(3);
     expect(router.route([{ ...small, size: 'large' }], 0.2).triggers).toEqual([]);
   });
+
+  it('replaces a same-pilot chakram shot with the Guillotine cue instead of double-triggering (>3 voices)', () => {
+    const router = new SfxRouter();
+    const combined = router.route([
+      proc('glaive_guillotine', 0),
+      { type: 'player_shot_fired', weapon: 'wpn_chakram', value: 6, pilot: 0, xFx: 69120 },
+    ], 0);
+    expect(combined.triggers).toHaveLength(1);
+    expect(combined.triggers[0]).toMatchObject({ sfx: 'shot_chakram_max', pitch: -5, gain: 0.92 });
+    const voiceCount = combined.triggers.reduce((acc, t) => acc + SFX_BANK[t.sfx].steps.length, 0);
+    expect(voiceCount).toBeLessThanOrEqual(3);
+  });
 });

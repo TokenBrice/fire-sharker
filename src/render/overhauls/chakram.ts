@@ -196,11 +196,12 @@ export function drawChakramOverhauls(frame: OverhaulRenderFrame): void {
   let parryCount = 0;
   let wakeRings = 0;
 
-  // Pass 1: Apex Saw hover grind rings (`returnPhase === 1`)
+  // Pass 1: Apex Saw hover grind rings (`returnPhase === 1`, strictly gated on focused Sawlance II+ shots matching sim)
   if (sawMask !== 0) {
     for (const s of world.pools.playerShots) {
       if (!s.active || s.weaponId !== 'wpn_chakram' || (sawMask & (1 << s.pilot)) === 0) continue;
       if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.returnPhase !== 1) continue;
+      if (!s.firedFocused || (s.upgradeMask & BIT_SAWLANCE_SAW) === 0) continue;
       const sx = px(s.x) * scale;
       const sy = px(s.y) * scale;
       const r = (Math.max(7, px(s.radiusFx)) + 4) * scale;
@@ -225,8 +226,8 @@ export function drawChakramOverhauls(frame: OverhaulRenderFrame): void {
     for (const s of world.pools.playerShots) {
       if (!s.active || s.weaponId !== 'wpn_chakram' || (parryMask & (1 << s.pilot)) === 0) continue;
       if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.returnPhase !== 2) continue;
-      const sx = px(s.x - s.vx * (1 - alpha)) * scale;
-      const sy = px(s.y - s.vy * (1 - alpha)) * scale;
+      const sx = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
+      const sy = px(s.prevY + (s.y - s.prevY) * alpha) * scale;
       const r = (Math.max(6, px(s.radiusFx)) + 3) * scale;
       g.circle(sx, sy, r);
       parryCount++;

@@ -107,10 +107,15 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
   const regs = p.overhaulRegs;
   const cx = p.echoTicks > 0 ? px(p.echoX) : sx;
   const cy = p.echoTicks > 0 ? px(p.echoY) : sy;
+  const echoDx = cx - sx;
+  const echoDy = cy - sy;
   const focusX = cx;
   const focusY = cy - RETICLE_RANGE_PX;
   const fxScreen = focusX * scale;
   const fyScreen = focusY * scale;
+  // Active Focus Array damages along links to the real plane's focal point (`sim seeker.ts:412-425`).
+  const realFocusXScreen = sx * scale;
+  const realFocusYScreen = (sy - RETICLE_RANGE_PX) * scale;
   const podCount = activePodCount(p);
 
   if (local && p.focused) {
@@ -131,13 +136,13 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
         .stroke(RETICLE_STROKE);
     }
 
-    // Crossfire Lattice: translucent guide lines from each pod to its crossfire focal target
+    // Crossfire Lattice: translucent guide lines from each pod (translated by Phantom Echo when active) to its focal target
     if ((mask & BIT_VECTOR_LATTICE) !== 0) {
       LATTICE_STROKE.color = colors.seekerVaporLime!.color;
       LATTICE_STROKE.width = scale;
       for (let k = 0; k < podCount; k++) {
         const tx = latticeTargetX(focusX, k, podCount) * scale;
-        g.moveTo(podX(p, k, sx) * scale, podY(p, k, sy) * scale).lineTo(tx, fyScreen);
+        g.moveTo((podX(p, k, sx) + echoDx) * scale, (podY(p, k, sy) + echoDy) * scale).lineTo(tx, fyScreen);
       }
       g.stroke(LATTICE_STROKE);
     }
@@ -152,7 +157,7 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
     }
   }
 
-  // Focus Array active volt links (visible to both pilots for the full 3 s window)
+  // Focus Array active volt links (pilot-relative, matching sim damage segments; visible to both pilots for 3 s)
   const arrayTicks = regs[SEEKER_RENDER_REG.ARRAY_TICKS]!;
   if ((mask & BIT_VECTOR_ARRAY) !== 0 && arrayTicks > 0) {
     const pulse = frame.reducedFlash ? 0.52 : 0.44 + 0.16 * Math.sin(frame.vfxTick * 0.4);
@@ -165,7 +170,7 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
       const kx = podX(p, k, sx) * scale;
       const ky = podY(p, k, sy) * scale;
       g.moveTo(prevX, prevY).lineTo(kx, ky);
-      g.moveTo(kx, ky).lineTo(fxScreen, fyScreen);
+      g.moveTo(kx, ky).lineTo(realFocusXScreen, realFocusYScreen);
       prevX = kx;
       prevY = ky;
     }
@@ -175,7 +180,7 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
     const rr = 11 * scale;
     ARRAY_RING_STROKE.color = colors.lockBracket!.color;
     ARRAY_RING_STROKE.width = scale;
-    g.moveTo(fxScreen, fyScreen - rr).arc(fxScreen, fyScreen, rr, -Math.PI / 2, -Math.PI / 2 + TAU * frac).stroke(ARRAY_RING_STROKE);
+    g.moveTo(realFocusXScreen, realFocusYScreen - rr).arc(realFocusXScreen, realFocusYScreen, rr, -Math.PI / 2, -Math.PI / 2 + TAU * frac).stroke(ARRAY_RING_STROKE);
   }
 }
 

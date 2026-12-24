@@ -168,4 +168,71 @@ describe('drawSeekerOverhauls (Roster v2 Volt Wing-Pods)', () => {
     expect(coopRec.strokes).toBe(2);
     expectWaspStyle(coopRec);
   });
+
+  it('Phantom Echo keeps active Focus Array links pilot-relative while translating Crossfire Lattice guides by the echo offset', () => {
+    const world = makeWorld(V123);
+    const p = world.players[0];
+    p.focused = true;
+    p.echoTicks = 30;
+    p.echoX = 185 * FX_SCALE; // +50 px X offset from real plane (135)
+    p.echoY = 270 * FX_SCALE; // -30 px Y offset from real plane (300)
+    p.overhaulRegs[SEEKER_REG.ARRAY_TICKS] = 120;
+    const moves: Array<[number, number]> = [];
+    const lines: Array<[number, number]> = [];
+    const strokeCalls: Array<{ color: number; segs: Array<[number, number, number, number]> }> = [];
+    let curSegs: Array<[number, number, number, number]> = [];
+    let curX = 0;
+    let curY = 0;
+    const g: Record<string, unknown> = {
+      circle: () => g,
+      arc: () => g,
+      rect: () => g,
+      moveTo: (x: number, y: number) => {
+        curX = x;
+        curY = y;
+        moves.push([x, y]);
+        return g;
+      },
+      lineTo: (x: number, y: number) => {
+        lines.push([x, y]);
+        curSegs.push([curX, curY, x, y]);
+        curX = x;
+        curY = y;
+        return g;
+      },
+      stroke: (s: { color: number }) => {
+        strokeCalls.push({ color: s.color, segs: curSegs });
+        curSegs = [];
+        return g;
+      },
+    };
+    drawSeekerOverhauls({
+      world,
+      alpha: 1,
+      vfxTick: 7,
+      g: g as unknown as Graphics,
+      scale: 1,
+      colors: RUNTIME_COLORS,
+      reducedFlash: false,
+      reducedMotion: false,
+      localPilotMask: 0b11,
+    });
+    // Crossfire Lattice stroke uses seekerVaporLime: every pod origin is translated (+50, -30) to echo space!
+    const lattice = strokeCalls.find((c) => c.color === RUNTIME_COLORS.seekerVaporLime.color)!;
+    expect(lattice.segs).toHaveLength(4);
+    for (let k = 0; k < 4; k++) {
+      const [x0, y0, , y1] = lattice.segs[k]!;
+      expect(x0).toBeCloseTo(p.podPosX[k]! / FX_SCALE + 50, 5);
+      expect(y0).toBeCloseTo(p.podPosY[k]! / FX_SCALE - 30, 5);
+      expect(y1).toBeCloseTo(270 - 160, 5);
+    }
+    // Active Focus Array stroke uses sparkSeekerHot: links stay anchored to REAL plane (135, 300) and real focal point (135, 140)!
+    const array = strokeCalls.find((c) => c.color === RUNTIME_COLORS.sparkSeekerHot.color)!;
+    expect(array.segs.length).toBeGreaterThanOrEqual(8);
+    expect(array.segs[0]![0]).toBeCloseTo(135, 5);
+    expect(array.segs[0]![1]).toBeCloseTo(300, 5);
+    // Pod-to-focus segments end at real focal point (135, 140), NOT echo focal (185, 110)
+    expect(array.segs[1]![2]).toBeCloseTo(135, 5);
+    expect(array.segs[1]![3]).toBeCloseTo(140, 5);
+  });
 });

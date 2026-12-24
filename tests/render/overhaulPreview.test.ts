@@ -91,34 +91,40 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
   });
 
-  it('Roster v2 VX-5 Volt Wing-Pods: models VECTOR / WHIP / ESCORT cards including Wingmate Link (4 orbiting pods 40 px out)', () => {
+  it('Roster v2 VX-5 Volt Wing-Pods: preserves cumulative Rank I params across II/III, alternates mixed windows, and models Wingmate Link (4 pods 40 px out)', () => {
     const ring = cardBit('wu_seeker_escort_3');
     const bare = patternFrameAt({ weaponId: 'wpn_seeker', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
       const spec = overhaulPreviewSpec('wpn_seeker', mask);
       const orbit = (mask & ring) !== 0;
-      const whip1Only = (mask & fam(1, 3)) === fam(1, 1);
+      const hasVector1 = (mask & fam(0, 1)) !== 0;
+      const hasWhip1 = (mask & fam(1, 1)) !== 0;
+      const hasWhip2 = (mask & cardBit('wu_seeker_whip_2')) !== 0;
       expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
-        10_000, whip1Only ? 11_500 : 10_000, null, null, null, null, null,
+        10_000, hasWhip1 ? 11_500 : 10_000, null, null, null, null, null,
       ]);
       expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
         orbit ? ['escort', 2, 40, 4] : null,
       );
       expect(overhaulSignatures('wpn_seeker', mask).map((sig) => sig.variant), `${mask}`).toEqual(orbit ? ['escort'] : []);
       const behaviors = previewBehaviorsForMask('wpn_seeker', mask).map((b) => b.kind);
-      expect(behaviors.includes('pierce'), `${mask}`).toBe((mask & fam(0, 3)) === fam(0, 1));
-      expect(behaviors.includes('splash'), `${mask}`).toBe((mask & fam(1, 3)) === fam(1, 2));
+      expect(behaviors.includes('pierce'), `${mask}`).toBe(hasVector1);
+      expect(behaviors.includes('splash'), `${mask}`).toBe(hasWhip2);
     }
     // VECTOR and WHIP actively reshape Wing-Pod preview lanes relative to bare Lv 6.
     expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(0, 3) }, 90)).not.toEqual(bare);
     expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(1, 1) }, 90)).not.toEqual(bare);
+    // Mixed VECTOR + WHIP build alternates focused and unfocused preview windows (never overlaps mutually exclusive states).
+    const mixed = new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(0, 2) | fam(1, 2) });
+    expect(mixed.isFocusedPreview(10)).toBe(true);
+    expect(mixed.isFocusedPreview(70)).toBe(false);
     // Wingmate Link (ESCORT III) adds 4 orbiting pods around the plane.
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(4);
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
   });
 
-  it('Roster v2 KX-6 Kinetic Chakram: models SAWLANCE / SLINGSHOT / AEGIS including Slipstream Wake vortex and Wingmate Relay orbit', () => {
+  it('Roster v2 KX-6 Kinetic Chakram: preserves SAWLANCE I cone at II/III, keeps outbound 11 px/t & return bonuses sim-accurate, and models Wake + Relay', () => {
     const wake = cardBit('wu_chakram_aegis_2');
     const relay = cardBit('wu_chakram_aegis_3');
     const ricochet = cardBit('wu_chakram_slingshot_3');
@@ -126,10 +132,13 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
       const spec = overhaulPreviewSpec('wpn_chakram', mask);
+      const hasSawlance1 = (mask & fam(0, 1)) !== 0;
       const hasWake = (mask & wake) !== 0;
       const hasRelay = (mask & relay) !== 0;
       const hasRicochet = (mask & ricochet) !== 0;
-      expect(spec.coneBps, `${mask}`).toBe((mask & fam(0, 3)) === fam(0, 1) ? 5_000 : 10_000);
+      expect(spec.coneBps, `${mask}`).toBe(hasSawlance1 ? 5_000 : 10_000);
+      // Chakram outbound throws never inherit return-only or catch-conditional speedBps at rest.
+      expect(spec.speedBps, `${mask}`).toBe(10_000);
       expect(spec.wallBounces, `${mask}`).toEqual(hasRicochet ? { familyIndex: 1, count: 2 } : null);
       expect(spec.anchor === null ? null : [spec.anchor.variant, spec.anchor.familyIndex, spec.anchor.radiusPx, spec.anchor.cap], `${mask}`).toEqual(
         hasWake ? ['vortex', 2, 28, 4] : null,
@@ -142,6 +151,43 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       if (hasRelay) expectedSigs.push('relay');
       expect(overhaulSignatures('wpn_chakram', mask).map((sig) => sig.variant), `${mask}`).toEqual(expectedSigs);
     }
+    // Verify exact Chakram speeds: SAWLANCE I throws at 11 px/t (0 catches) and returns at 12.65 px/t (11 * 1.15);
+    // SAWLANCE II/III keep the halved focused fan; SLINGSHOT II/III throw at 11 px/t with 0 catches.
+    const lanceSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(0, 1) }).advance(1);
+    expect(lanceSim.shots.length).toBeGreaterThan(0);
+    expect(lanceSim.shots[0]!.speed).toBeCloseTo(11, 5);
+    const lanceRet = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(0, 1) });
+    let measuredReturnSpeed = 0;
+    for (let t = 0; t < 60 && measuredReturnSpeed === 0; t++) {
+      lanceRet.step();
+      const returning = lanceRet.shots.find((s) => s.returnPhase === 2);
+      if (returning) measuredReturnSpeed = Math.hypot(returning.vx, returning.vy);
+    }
+    expect(measuredReturnSpeed).toBeCloseTo(11 * 1.15, 2);
+
+    const chainSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(1, 2) }).advance(1);
+    expect(chainSim.shots[0]!.speed).toBeCloseTo(11, 5);
+    const ricoSim = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(1, 3) }).advance(1);
+    expect(ricoSim.shots[0]!.speed).toBeCloseTo(11, 5);
+
+    // Base hover is 3 ticks (sim parity).
+    const baseSim = new PatternSim({ weaponId: 'wpn_chakram', level: 1 });
+    let hoverTicksObserved = 0;
+    for (let t = 0; t < 60; t++) {
+      baseSim.step();
+      const s0 = baseSim.shots[0];
+      if (s0 && s0.returnPhase === 1) {
+        hoverTicksObserved = s0.apexTicks;
+        break;
+      }
+    }
+    expect(hoverTicksObserved).toBe(3);
+
+    // Mixed SAWLANCE + SLINGSHOT alternates focused and unfocused windows cleanly.
+    const mixed = new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(0, 2) | fam(1, 2) });
+    expect(mixed.isFocusedPreview(10)).toBe(true);
+    expect(mixed.isFocusedPreview(70)).toBe(false);
+
     expect(patternFrameAt({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
     expect(patternFrameAt({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(1, 3) }, 90)).not.toEqual(bare);
     expect(new PatternSim({ weaponId: 'wpn_chakram', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(4);

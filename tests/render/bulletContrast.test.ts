@@ -272,6 +272,24 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
         expect(dist, `WEAPON.chakram.${token} #${hex.toString(16)} (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
       }
     });
+
+    it(`baked VX-5 Volt Wing-Pod sprites (trailing & orbiting) differ from all enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} (${path})`, () => {
+      const m = displayMatrix(path);
+      const bulletSeen = bullets.flatMap(bodyColours).map((b) => perceive(b, path));
+      const podSprites = sprites.filter((s) => /^v8_fx_wasp_pod_(?:\d|muzzle_\d)$/.test(s.id));
+      expect(podSprites).toHaveLength(7);
+      for (const pod of podSprites) {
+        const colours = bodyColours(pod);
+        expect(colours.length, pod.id).toBeGreaterThan(0);
+        for (const rgb of colours) {
+          const shown = m ? applyColorMatrix(m, rgb[0], rgb[1], rgb[2], 255) : rgb;
+          expect(isInForbiddenBulletBand(shown[0], shown[1], shown[2]), `${pod.id} rgb(${rgb.join(',')}) (${path})`).toBe(false);
+          const seen = perceive([shown[0], shown[1], shown[2]], path);
+          const dist = Math.min(...bulletSeen.map((b) => deltaE(b, seen)));
+          expect(dist, `${pod.id} rgb(${rgb.join(',')}) (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+        }
+      }
+    });
   }
 });
 

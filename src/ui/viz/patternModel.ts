@@ -118,11 +118,37 @@ export type PreviewBehavior =
 
 /**
  * Map an Overhaul `upgradeMask` (bits 0..8) to preview on-hit behaviours for `weaponId`. Reads the highest
- * owned rank per family only (rank params are cumulative); N1 `FUSE` children are drawn by the fuse layer.
+ * owned rank per family for legacy weapons, and resolves cumulative owned ranks for Roster v2 weapons
+ * (`wpn_seeker`, `wpn_chakram`) whose Rank I effects persist at Rank II/III in the sim.
  */
 export function previewBehaviorsForMask(weaponId: WeaponId, upgradeMask: number): readonly PreviewBehavior[] {
   const out: PreviewBehavior[] = [];
-  for (const { card } of overhaulFamilyPicks(weaponId, previewModeledMask(weaponId, upgradeMask))) {
+  const modeledMask = previewModeledMask(weaponId, upgradeMask);
+  if (weaponId === 'wpn_seeker' || weaponId === 'wpn_chakram') {
+    let pierceBonus = 0;
+    let hasBurn = false;
+    let hasSplash = false;
+    let hasArc = false;
+    for (let fi = 0; fi < 3; fi++) {
+      for (let rank = 1; rank <= 3; rank++) {
+        const bit = fi * 3 + rank - 1;
+        if ((modeledMask & (1 << bit)) === 0) continue;
+        const card = upgradeForBit(weaponId, bit);
+        if (card === null) continue;
+        const prm = card.params;
+        if ((prm.pierceBonus ?? 0) > 0) pierceBonus += prm.pierceBonus ?? 0;
+        if ((prm.burnDpsSub ?? 0) > 0) hasBurn = true;
+        if ((prm.splashRadiusFx ?? 0) > 0) hasSplash = true;
+        if ((prm.arcHops ?? 0) > 0) hasArc = true;
+      }
+    }
+    if (pierceBonus > 0) out.push({ kind: 'pierce', extraTargets: pierceBonus });
+    if (hasBurn) out.push({ kind: 'burn' });
+    if (hasSplash) out.push({ kind: 'splash' });
+    if (hasArc) out.push({ kind: 'arc' });
+    return out;
+  }
+  for (const { card } of overhaulFamilyPicks(weaponId, modeledMask)) {
     const prm = card.params;
     if ((prm.pierceBonus ?? 0) > 0) out.push({ kind: 'pierce', extraTargets: prm.pierceBonus ?? 0 });
     if ((prm.burnDpsSub ?? 0) > 0) out.push({ kind: 'burn' });
@@ -213,21 +239,48 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
   let anchor: AnchorSpec | null = null;
   let orbit: OrbitSpec | null = null;
   let surge: SurgeSpec | null = null;
-  for (const { familyIndex, card } of modeledPicks) {
-    const prm = card.params;
-    if (prm.coneBps !== undefined && prm.coneBps !== BPS) {
-      coneBps = prm.coneBps;
-      reshapeFamily = familyIndex;
+  if (weaponId === 'wpn_seeker' || weaponId === 'wpn_chakram') {
+    // Roster v2 weapons inherit lower-rank params cumulatively in sim (`ownedRank >= 1`).
+    // Chakram `speedBps` params are return-only or catch-conditional (never blanket outbound speed boosts).
+    for (let fi = 0; fi < 3; fi++) {
+      for (let rank = 1; rank <= 3; rank++) {
+        const bit = fi * 3 + rank - 1;
+        if ((modeledMask & (1 << bit)) === 0) continue;
+        const card = upgradeForBit(weaponId, bit);
+        if (card === null) continue;
+        const prm = card.params;
+        if (prm.coneBps !== undefined && prm.coneBps !== BPS) {
+          coneBps = prm.coneBps;
+          reshapeFamily = fi;
+        }
+        if (weaponId === 'wpn_seeker' && prm.speedBps !== undefined && prm.speedBps !== BPS) {
+          speedBps = prm.speedBps;
+          reshapeFamily = fi;
+        }
+        if ((prm.extraProjectiles ?? 0) > 0) {
+          extraLanes = { familyIndex: fi, count: prm.extraProjectiles ?? 0, flankAng: prm.flankAng ?? 0 };
+        }
+        if ((prm.wallBounces ?? 0) > 0) wallBounces = { familyIndex: fi, count: prm.wallBounces ?? 0 };
+        sweepArcBonusAng += prm.sweepArcBonusAng ?? 0;
+      }
     }
-    if (prm.speedBps !== undefined && prm.speedBps !== BPS) {
-      speedBps = prm.speedBps;
-      reshapeFamily = familyIndex;
+  } else {
+    for (const { familyIndex, card } of modeledPicks) {
+      const prm = card.params;
+      if (prm.coneBps !== undefined && prm.coneBps !== BPS) {
+        coneBps = prm.coneBps;
+        reshapeFamily = familyIndex;
+      }
+      if (prm.speedBps !== undefined && prm.speedBps !== BPS) {
+        speedBps = prm.speedBps;
+        reshapeFamily = familyIndex;
+      }
+      if ((prm.extraProjectiles ?? 0) > 0) {
+        extraLanes = { familyIndex, count: prm.extraProjectiles ?? 0, flankAng: prm.flankAng ?? 0 };
+      }
+      if ((prm.wallBounces ?? 0) > 0) wallBounces = { familyIndex, count: prm.wallBounces ?? 0 };
+      sweepArcBonusAng += prm.sweepArcBonusAng ?? 0;
     }
-    if ((prm.extraProjectiles ?? 0) > 0) {
-      extraLanes = { familyIndex, count: prm.extraProjectiles ?? 0, flankAng: prm.flankAng ?? 0 };
-    }
-    if ((prm.wallBounces ?? 0) > 0) wallBounces = { familyIndex, count: prm.wallBounces ?? 0 };
-    sweepArcBonusAng += prm.sweepArcBonusAng ?? 0;
   }
   // Collect primitive visuals across all owned modeled ranks (e.g. Chakram AEGIS II vortex anchor + AEGIS III relay orbit).
   for (let fi = 0; fi < 3; fi++) {
@@ -784,6 +837,10 @@ export interface PreviewShot {
   vx: number;
   vy: number;
   readonly speed: number;
+  /** Unmodified tier emitter speed (px/t), used for Chakram return speed independent of outbound catch surge. */
+  readonly baseSpeed: number;
+  /** True when the shot was emitted during a focused preview window (sim `firedFocused` parity). */
+  readonly firedFocused: boolean;
   age: number;
   readonly maxAge: number;
   readonly radius: number;
@@ -940,16 +997,28 @@ const WASP_SNAP_OFFSETS: readonly (readonly [number, number])[] = [
   [-20, -4],
   [20, -4],
 ];
-const WASP_LATTICE_CROSS_PX = 10;
+/** Crossfire Lattice horizontal cross offset (matches sim `LATTICE_CROSS_OFFSET_FX = 2_048` = 8 px). */
+const WASP_LATTICE_CROSS_PX = 8;
+/** Vertical pod trail lag compressed to 6 px (sim uses 12 px) so all 4 pods stay above the 360 px preview edge at PREVIEW_PLAYER_Y = 330. */
+const WASP_PREVIEW_POD_LAG_PX = 6;
 const WASP_RETICLE_RANGE_PX = 160;
 const WASP_WEAVE_AMP_PX = 28;
 const CHAKRAM_WEAVE_AMP_PX = 16;
 const CHAKRAM_CURVE_WEAVE_AMP_PX = 24;
 const CHAKRAM_APEX_TOP_Y_PX = 14;
-const CHAKRAM_DEFAULT_HOVER_TICKS = 4;
+/** Base apex hover pause (matches sim `CHAKRAM_DEFAULT_HOVER_TICKS = 3`). */
+const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
+/** Apex Saw focused hover duration (matches sim `SAWLANCE II` = 21 ticks). */
 const CHAKRAM_SAW_HOVER_TICKS = 21;
+/** Earliest return tick eligible for a pilot catch (matches sim `CHAKRAM_MIN_RETURN_CATCH_TICKS = 8`). */
+const CHAKRAM_MIN_RETURN_CATCH_TICKS = 8;
+/** Base `kinetic_catch` outbound throw-speed surge (matches sim: 60 ticks at +20%). */
+const CHAKRAM_CATCH_SURGE_TICKS = 60;
+const CHAKRAM_CATCH_SURGE_BPS = 12_000;
 const CHAKRAM_GUILLOTINE_RANGE_PX = 310;
 const CHAKRAM_GUILLOTINE_RADIUS_PX = 12;
+/** Alternating focused/unfocused showcase window when a build owns both FOCUS and FLIGHT families. */
+const MIXED_FOCUS_WINDOW_TICKS = 60;
 
 export class PatternSim {
   readonly weaponId: WeaponId;
@@ -983,6 +1052,7 @@ export class PatternSim {
   private beamHits = 0;
   private fireTimer = 0;
   private brakeSnapTicks = 0;
+  private catchSurgeTicks = 0;
   private catchChainTicks = 0;
   private weaveSteer = 0;
   private readonly tier: WeaponTierDef;
@@ -1029,9 +1099,32 @@ export class PatternSim {
     return (this.tick - DRAGON_BREATH_FIRST_TICK) % period < (sg.card.params.durationTicks ?? 72);
   }
 
+  /**
+   * Whether the preview is currently in its focused showcase window (for `wpn_seeker` / `wpn_chakram`).
+   * Pure FOCUS builds stay focused; pure FLIGHT builds stay unfocused; mixed FOCUS+FLIGHT builds alternate
+   * 60-tick focused and 60-tick unfocused windows so mutually exclusive sim behaviors never overlap.
+   */
+  isFocusedPreview(t: number = this.tick): boolean {
+    if (this.weaponId === 'wpn_seeker') {
+      const r0 = this.seekerRanks[0];
+      const r1 = this.seekerRanks[1];
+      if (r0 <= 0) return false;
+      if (r1 <= 0) return true;
+      return (t % (MIXED_FOCUS_WINDOW_TICKS * 2)) < MIXED_FOCUS_WINDOW_TICKS;
+    }
+    if (this.weaponId === 'wpn_chakram') {
+      const r0 = this.chakramRanks[0];
+      const r1 = this.chakramRanks[1];
+      if (r0 <= 0) return false;
+      if (r1 <= 0) return true;
+      return (t % (MIXED_FOCUS_WINDOW_TICKS * 2)) < MIXED_FOCUS_WINDOW_TICKS;
+    }
+    return false;
+  }
+
   /** Focus Array (`wpn_seeker` VECTOR III): periodic forward volt array links from pods to focal reticle. */
   get focusArrayActive(): boolean {
-    return this.weaponId === 'wpn_seeker' && this.seekerRanks[0] >= 3 && (this.tick % 96) >= 20 && (this.tick % 96) < 78;
+    return this.weaponId === 'wpn_seeker' && this.seekerRanks[0] >= 3 && this.isFocusedPreview(this.tick) && (this.tick % 96) >= 20 && (this.tick % 96) < 78;
   }
 
   /** Volt Overdrive (`wpn_seeker` WHIP III): periodic graze-overdrive surge window. */
@@ -1044,9 +1137,11 @@ export class PatternSim {
     return this.weaponId === 'wpn_seeker' && this.seekerRanks[2] >= 2;
   }
 
-  /** Pincer Lock (`wpn_seeker` VECTOR I+): focal reticle Y coordinate in playfield px, else `null`. */
+  /** Pincer Lock (`wpn_seeker` VECTOR I+): focal reticle Y coordinate in playfield px when focused, else `null`. */
   get pincerReticleY(): number | null {
-    return this.weaponId === 'wpn_seeker' && this.seekerRanks[0] >= 1 ? PREVIEW_PLAYER_Y - WASP_RETICLE_RANGE_PX : null;
+    return this.weaponId === 'wpn_seeker' && this.seekerRanks[0] >= 1 && this.isFocusedPreview(this.tick)
+      ? PREVIEW_PLAYER_Y - WASP_RETICLE_RANGE_PX
+      : null;
   }
 
   /** Rail Cannon charge glint `0..1` over the 18 ticks before each slug (0 when idle / not owned). */
@@ -1083,7 +1178,8 @@ export class PatternSim {
       const steer = fxCos(weaveAng) / FX_SCALE;
       this.weaveSteer = steer;
       const podCount = Math.min(this.level, 4);
-      const snapped = this.brakeSnapTicks > 0;
+      const focusedNow = this.isFocusedPreview(t);
+      const snapped = !focusedNow && this.brakeSnapTicks > 0;
       const maxSwivel = this.seekerRanks[1] >= 1 ? WASP_WHIP_SWIVEL_ANG : WASP_BASE_SWIVEL_ANG;
       const focusY = PREVIEW_PLAYER_Y - WASP_RETICLE_RANGE_PX;
       this.pods.length = 0;
@@ -1098,12 +1194,12 @@ export class PatternSim {
           const tLag = Math.max(0, t - (k + 1) * 7);
           const lagAng = (tLag * 8) & ANGLE_MASK;
           px = PREVIEW_PLAYER_X + (fxSin(lagAng) * WASP_WEAVE_AMP_PX) / FX_SCALE;
-          py = PREVIEW_PLAYER_Y + (k + 1) * 6;
+          py = PREVIEW_PLAYER_Y + (k + 1) * WASP_PREVIEW_POD_LAG_PX;
         }
         let aimAng: number;
         if (snapped) {
           aimAng = ANGLE_UP;
-        } else if (this.seekerRanks[0] >= 1) {
+        } else if (focusedNow && this.seekerRanks[0] >= 1) {
           let tx = this.playerX;
           if (this.seekerRanks[0] >= 2) {
             if (podCount >= 4) tx += k === 2 ? -WASP_LATTICE_CROSS_PX : k === 3 ? WASP_LATTICE_CROSS_PX : 0;
@@ -1154,6 +1250,7 @@ export class PatternSim {
     this.tick++;
 
     if (this.brakeSnapTicks > 0) this.brakeSnapTicks--;
+    if (this.catchSurgeTicks > 0) this.catchSurgeTicks--;
     if (this.catchChainTicks > 0) {
       this.catchChainTicks--;
       if (this.catchChainTicks === 0) this.catchChainStacks = 0;
@@ -1211,8 +1308,8 @@ export class PatternSim {
   /** Periodic preview procs for Wasp WHIP II/III and ESCORT I. */
   private stepWeaponOverhauls(): void {
     if (this.weaponId !== 'wpn_seeker' || this.pods.length === 0) return;
-    // WHIP II Brake Snap: at each weave reversal apex, snap trailing pods forward with a volt burst.
-    if (this.seekerRanks[1] >= 2 && this.tick > 0 && (this.tick & 63) === 32) {
+    // WHIP II Brake Snap: at each unfocused weave reversal apex, snap trailing pods forward with a volt burst.
+    if (this.seekerRanks[1] >= 2 && !this.isFocusedPreview(this.tick) && this.tick > 0 && (this.tick & 63) === 32) {
       this.brakeSnapTicks = 12;
       this.syncPlaneAndPods(this.tick);
       for (const pod of this.pods) {
@@ -1273,7 +1370,7 @@ export class PatternSim {
         s.returnPhase = 1;
         s.vx = 0;
         s.vy = 0;
-        s.apexTicks = this.chakramRanks[0] >= 2 ? CHAKRAM_SAW_HOVER_TICKS : CHAKRAM_DEFAULT_HOVER_TICKS;
+        s.apexTicks = s.firedFocused && this.chakramRanks[0] >= 2 ? CHAKRAM_SAW_HOVER_TICKS : CHAKRAM_DEFAULT_HOVER_TICKS;
         if (this.spec.anchor?.variant === 'vortex') {
           this.plantAnchor(s.x, s.y);
         }
@@ -1284,7 +1381,7 @@ export class PatternSim {
     if (s.returnPhase === 1) {
       s.age++;
       s.apexTicks--;
-      if (this.chakramRanks[0] >= 2 && s.apexTicks % 5 === 0) {
+      if (s.firedFocused && this.chakramRanks[0] >= 2 && s.apexTicks % 5 === 0) {
         this.sparks.push({ x: s.x, y: s.y, x2: s.x, y2: s.y, age: 0, kind: 'saw_spark', family: 0, feature: OVERHAUL_FEATURE.behavior });
       }
       if (s.apexTicks <= 0) {
@@ -1292,10 +1389,11 @@ export class PatternSim {
         s.apexTicks = 0;
         s.hit.clear();
         const bankBonus = this.chakramRanks[1] >= 3 && s.bounces < (this.spec.wallBounces?.count ?? 0) ? 1.2 : 1;
-        const lanceBonus = this.chakramRanks[0] >= 1 ? 1.15 : 1;
-        const retSpeed = s.speed * lanceBonus * bankBonus;
+        const lanceBonus = s.firedFocused && this.chakramRanks[0] >= 1 ? 1.15 : 1;
+        // Return speed scales from the base 11 px/t emitter speed (matching sim `computeReturnSpeedFx`), never outbound surge.
+        const retSpeed = s.baseSpeed * lanceBonus * bankBonus;
         const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
-        const curveBias = this.chakramRanks[1] >= 1 ? this.weaveSteer * 0.42 : 0;
+        const curveBias = !s.firedFocused && this.chakramRanks[1] >= 1 ? this.weaveSteer * 0.42 : 0;
         s.vx = Math.cos(wantAng + curveBias) * retSpeed;
         s.vy = Math.sin(wantAng + curveBias) * retSpeed;
       }
@@ -1305,7 +1403,7 @@ export class PatternSim {
     // Phase 2: smooth boomerang return curve toward the plane's current position.
     s.age++;
     s.apexTicks++;
-    const curSpeed = Math.hypot(s.vx, s.vy) || s.speed;
+    const curSpeed = Math.hypot(s.vx, s.vy) || s.baseSpeed;
     const curAng = Math.atan2(s.vy, s.vx);
     const wantAng = Math.atan2(this.playerY - s.y, this.playerX - s.x);
     const delta = normalizeAngleDiff(wantAng - curAng);
@@ -1321,7 +1419,7 @@ export class PatternSim {
       this.sparks.push({ x: s.x, y: s.y, x2: s.x, y2: s.y, age: 0, kind: 'parry_flash', family: 2, feature: OVERHAUL_FEATURE.behavior });
     }
 
-    if (s.apexTicks >= 6) {
+    if (s.apexTicks >= CHAKRAM_MIN_RETURN_CATCH_TICKS) {
       const dx = s.x - this.playerX;
       const dy = s.y - this.playerY;
       if (dx * dx + dy * dy <= CHAKRAM_CATCH_RADIUS_PX * CHAKRAM_CATCH_RADIUS_PX) {
@@ -1332,8 +1430,9 @@ export class PatternSim {
           y2: this.playerY,
           age: 0,
           kind: 'catch_glint',
-          feature: this.chakramRanks[1] >= 2 ? OVERHAUL_FEATURE.lanes : OVERHAUL_FEATURE.lanes,
+          feature: OVERHAUL_FEATURE.lanes,
         });
+        this.catchSurgeTicks = CHAKRAM_CATCH_SURGE_TICKS;
         if (this.chakramRanks[1] >= 2) {
           this.catchChainStacks = Math.min(3, this.catchChainStacks + 1);
           this.catchChainTicks = 90;
@@ -1360,20 +1459,30 @@ export class PatternSim {
     const bounces = spec.wallBounces?.count ?? 0;
     const bounceFamily = spec.wallBounces?.familyIndex ?? -1;
 
-    // Kinetic Chakram SAWLANCE III: every 3rd throw fuses core emitters into a Grand Glaive.
-    const isGuillotineVolley = this.weaponId === 'wpn_chakram' && this.chakramRanks[0] >= 3 && volley % 3 === 2;
+    const focusedNow = this.isFocusedPreview(this.tick);
+    // Kinetic Chakram SAWLANCE III: every 3rd focused throw fuses core emitters into a Grand Glaive.
+    const isGuillotineVolley = this.weaponId === 'wpn_chakram' && focusedNow && this.chakramRanks[0] >= 3 && volley % 3 === 2;
     let emittedGuillotineCore = false;
 
     this.emitters.forEach((e, lane) => {
-      let speedBps = spec.speedBps;
-      if (this.weaponId === 'wpn_chakram' && this.chakramRanks[1] >= 2 && this.catchChainStacks > 0) {
-        speedBps = Math.max(speedBps, BPS + Math.round((2_500 * this.catchChainStacks) / 3));
+      let speedBps: number;
+      if (this.weaponId === 'wpn_chakram') {
+        // Outbound Chakram throws start at 10_000 bps (11 px/t) and only accelerate from live catch surge / Catch Chain stacks.
+        speedBps = this.catchSurgeTicks > 0 ? CHAKRAM_CATCH_SURGE_BPS : BPS;
+        if (this.chakramRanks[1] >= 2 && this.catchChainStacks > 0) {
+          speedBps = Math.max(speedBps, BPS + divTrunc(2_500 * this.catchChainStacks, 3));
+        }
+      } else {
+        speedBps = spec.speedBps;
       }
       const speedFx = speedBps === BPS ? e.speedFx : divTrunc(e.speedFx * speedBps, BPS);
-      const spreadAng = spec.coneBps === BPS ? e.spreadAng : divTrunc(e.spreadAng * spec.coneBps, BPS);
+      const effectiveConeBps =
+        this.weaponId === 'wpn_chakram' ? (focusedNow && this.chakramRanks[0] >= 1 ? spec.coneBps : BPS) : spec.coneBps;
+      const spreadAng = effectiveConeBps === BPS ? e.spreadAng : divTrunc(e.spreadAng * effectiveConeBps, BPS);
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
       const maxAge = Math.max(1, Math.trunc(effectiveRangeFx / Math.max(1, speedFx)));
       const speedPx = speedFx / FX_SCALE;
+      const baseSpeedPx = e.speedFx / FX_SCALE;
       const halfCount = e.count >> 1;
       const sweepSide: -1 | 0 | 1 = e.sweepSide ?? 0;
       const radiusPx = e.hitboxRadiusFx / FX_SCALE;
@@ -1390,6 +1499,8 @@ export class PatternSim {
             vx: 0,
             vy: -speedPx,
             speed: speedPx,
+            baseSpeed: baseSpeedPx,
+            firedFocused: focusedNow,
             maxAge: gApexTicks + 140,
             radius: CHAKRAM_GUILLOTINE_RADIUS_PX,
             kind: 'chakram_glaive',
@@ -1452,7 +1563,7 @@ export class PatternSim {
           }
         } else if (this.weaponId === 'wpn_chakram') {
           let offsetAng = fanOffset(spreadAng, e.count, i);
-          if (this.chakramRanks[1] >= 1) {
+          if (!focusedNow && this.chakramRanks[1] >= 1) {
             const skew = Math.round(this.weaveSteer * 128);
             if (shotClass <= 1 && this.level <= 2) offsetAng += Math.trunc(skew / 4);
             else if (shotClass > 1 && offsetAng !== 0 && (offsetAng > 0) === (skew > 0)) {
@@ -1491,6 +1602,8 @@ export class PatternSim {
           vx: fxMul(fxCos(ang), speedFx) / FX_SCALE,
           vy: fxMul(fxSin(ang), speedFx) / FX_SCALE,
           speed: speedPx,
+          baseSpeed: baseSpeedPx,
+          firedFocused: focusedNow,
           age: 0,
           maxAge: shotMaxAge,
           radius: radiusPx,
@@ -1523,9 +1636,11 @@ export class PatternSim {
 
   private baseShot(
     over: Pick<PreviewShot, 'x' | 'y' | 'vx' | 'vy' | 'speed' | 'maxAge' | 'radius' | 'kind' | 'family' | 'feature'> &
-      Partial<Pick<PreviewShot, 'pierce' | 'homingTargetIdx' | 'shotClass' | 'carrier' | 'hit' | 'fused' | 'bounces' | 'returnPhase' | 'apexTicks'>>,
+      Partial<Pick<PreviewShot, 'baseSpeed' | 'firedFocused' | 'pierce' | 'homingTargetIdx' | 'shotClass' | 'carrier' | 'hit' | 'fused' | 'bounces' | 'returnPhase' | 'apexTicks'>>,
   ): PreviewShot {
     return {
+      baseSpeed: over.speed,
+      firedFocused: false,
       age: 0,
       lane: 98,
       shotClass: 0,
@@ -1881,6 +1996,8 @@ export class PatternSim {
               vx: (fxCos(ang) / FX_SCALE) * speed,
               vy: (fxSin(ang) / FX_SCALE) * speed,
               speed,
+              baseSpeed: speed,
+              firedFocused: false,
               age: 0,
               maxAge: 12,
               radius: 1,

@@ -126,7 +126,7 @@ describe('interpolated enemy motion', () => {
 
 describe('jet attachments', () => {
   const sheet = decodePng(readFileSync('assets/sprites/v7-planes-jets/sheet.png'));
-  it.each(['wpn_beam', 'wpn_seeker', 'wpn_spread'] as const)('%s follows both liveries in every bank', (weapon) => {
+  it.each(['wpn_beam', 'wpn_seeker', 'wpn_spread', 'wpn_chakram'] as const)('%s follows both liveries in every bank', (weapon) => {
     const world = makeWorld(weapon);
     const vfx = new VfxSystem(world.runSeed);
     for (const bank of [-2, -1, 0, 1, 2] as const) {
@@ -141,6 +141,17 @@ describe('jet attachments', () => {
         };
         expect(solid(...nose)).toBe(true);
         expect(solid(nose[0], nose[1] - 1)).toBe(false);
+        // Verify nose X sits on the horizontal center of the contiguous leading-edge nose run (`<= 0.5 px` tolerance).
+        const noseRowY = frame.anchorY + nose[1];
+        const seedX = frame.anchorX + Math.floor(nose[0]);
+        let minX = seedX;
+        let maxX = seedX;
+        const isOpaqueAt = (pxX: number) =>
+          pxX >= 0 && pxX < frame.w && sheet.data[((frame.y + noseRowY) * sheet.width + frame.x + pxX) * 4 + 3] === 255;
+        while (isOpaqueAt(minX - 1)) minX--;
+        while (isOpaqueAt(maxX + 1)) maxX++;
+        const rowCenterRelX = (minX + maxX + 1) * 0.5 - frame.anchorX;
+        expect(Math.abs(nose[0] - rowCenterRelX), `${weapon} bank ${bank} nose center`).toBeLessThanOrEqual(0.5);
         for (const [x, y] of [left, right]) {
           expect(solid(x, y - 1)).toBe(true);
           expect(solid(x, y)).toBe(false);
