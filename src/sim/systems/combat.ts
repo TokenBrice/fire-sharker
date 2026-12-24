@@ -2564,8 +2564,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       }
 
       // One boss budget per slug: after its first part, a slug only carries the overkill that part could not absorb
-      // (D-032) — except a Rail Cannon slug (D-072 / D-083) and a Kinetic Chakram disc (45% outbound + 55% return).
-      if (e.bossPartId !== null && !isChakramDisc && !(shot.coreArmorBypass && e.blocksShots && dmg < e.hpSub)) {
+      // (D-032) — except a Rail Cannon slug (D-072 / D-083) and an outbound Kinetic Chakram disc (45% out + 55% back).
+      if (e.bossPartId !== null && !(isChakramDisc && shot.returnPhase === 0) && !(shot.coreArmorBypass && e.blocksShots && dmg < e.hpSub)) {
         shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
       }
       e.hpSub -= dmg;
@@ -2591,6 +2591,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         if (spendPierce(shot)) break;
         continue;
       }
+      const wasOutboundChakram = isChakramDisc && shot.returnPhase === 0;
       // Overhaul impact hooks (N1 ON_HIT fuses, splash, anchors); a consumed primary stops here.
       handler.onShotHit(ctx, shooter, shot, e, dmg);
       if (!shot.active) break;
@@ -2598,15 +2599,17 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       if (killed && e.bossPartId === null) handler.onShotKill(ctx, shooter, shot, e, dmg);
       // Kinetic Chakram boomerang turnaround on boss parts / shot-blocking walls instead of despawning.
       if (isChakramDisc && (e.bossPartId !== null || e.blocksShots)) {
-        if (shot.returnPhase === 0) {
-          if (e.bossPartId !== null) {
-            shot.returnPhase = 1;
-            shot.apexTicks = maxInt(shot.apexTicks, 3);
-          } else {
-            shot.returnPhase = 2;
-            shot.apexTicks = 0;
-            shot.hitUids.length = 0;
-            pushHitUidRing(shot, e.uid);
+        if (wasOutboundChakram) {
+          if (shot.returnPhase === 0) {
+            if (e.bossPartId !== null) {
+              shot.returnPhase = 1;
+              shot.apexTicks = 3;
+            } else {
+              shot.returnPhase = 2;
+              shot.apexTicks = 0;
+              shot.hitUids.length = 0;
+              pushHitUidRing(shot, e.uid);
+            }
           }
           break;
         }

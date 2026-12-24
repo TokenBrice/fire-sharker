@@ -239,10 +239,10 @@ const EXPECTED_PLANES: Record<WeaponId, Record<string, number | string>> = {
   },
   wpn_chakram: {
     shortKey: 'chakram',
-    logicalW: 22,
-    logicalH: 20,
-    halfSpanPx: 11,
-    noseOffsetFx: 2_304,
+    logicalW: 28,
+    logicalH: 11,
+    halfSpanPx: 14,
+    noseOffsetFx: 1_024,
     hitboxRadiusFx: 448,
     moveSpeedFx: 752,
     focusSpeedFx: 376,
@@ -420,7 +420,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
       wpn_flamer: { kind: 'prop', prop: [[0, -36]], pods: [[-24, 8], [24, 8]] },
       wpn_beam: { kind: 'jet', prop: [[-8, 48], [8, 48]], pods: [[-20, 26], [20, 26]] },
       wpn_flame: { kind: 'prop', prop: [[-26, -32], [26, -32]], pods: [[-38, 4], [38, 4]] },
-      wpn_chakram: { kind: 'jet', prop: [[-16, 30], [16, 30]], pods: [[-30, 6], [30, 6]] },
+      wpn_chakram: { kind: 'jet', prop: [[-18, 18], [18, 18]], pods: [[-36, -6], [36, -6]] },
     };
     for (const id of ALL_WEAPONS) {
       const hull = PLANE_HULLS[id];
@@ -445,10 +445,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
         rows.push(`${a.padEnd(11)} × ${b.padEnd(11)} aligned=${aligned.toFixed(3)} bestShift=${best.toFixed(3)} aabb=${aabb.toFixed(3)}`);
         expect(aligned, `${a}×${b} aligned`).toBeLessThanOrEqual(0.66);
         expect(best, `${a}×${b} best-shift`).toBeLessThanOrEqual(0.66);
-        // Transposed rectangles 20×22 (wpn_flamer) × 22×20 (wpn_chakram) have exact centred AABB IoU 400/480 = 0.833;
-        // every other pair stays <= 0.70, and all 15 pairs stay <= 0.66 on aligned & best-shift silhouette IoU.
-        const isTransposedPair = (a === 'wpn_flamer' && b === 'wpn_chakram') || (a === 'wpn_chakram' && b === 'wpn_flamer');
-        expect(aabb, `${a}×${b} aabb`).toBeLessThanOrEqual(isTransposedPair ? 0.85 : 0.7);
+        expect(aabb, `${a}×${b} aabb`).toBeLessThanOrEqual(0.7);
         maxAligned = Math.max(maxAligned, aligned);
         maxBest = Math.max(maxBest, best);
         maxAabb = Math.max(maxAabb, aabb);
