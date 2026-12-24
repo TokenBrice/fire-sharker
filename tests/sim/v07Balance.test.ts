@@ -57,7 +57,7 @@ import { createTestRegistry } from './helpers/testRegistry';
 /* Shared fixtures                                                     */
 /* ------------------------------------------------------------------ */
 
-const ALL_5_PLANES: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const ALL_6_PLANES: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 
 /** One canonical Doctrine Kit per plane (the family-0 preset of each weapon; resolved by data, not by id). */
 function familyZeroKit(weaponId: WeaponId): DoctrineKitId {
@@ -192,13 +192,13 @@ function runLiveBossCell(sectorId: CampaignSectorId, weaponId: WeaponId): LiveCe
 
 const liveSummary: LiveCell[] = [];
 
-describe('v0.7 Phase 4D — 95-cell Live Solo T0 Bot Gate (5 planes × Core S1–S10 + Classic C2–C10, [900, 4_200] t, 0 timeouts)', () => {
-  it('enumerates 50 Core + 45 Classic boss cells with par builds injected at tick 0 (0 modals)', () => {
+describe('v0.7 Phase 4D — 114-cell Live Solo T0 Bot Gate (6 planes × Core S1–S10 + Classic C2–C10, [900, 4_200] t, 0 timeouts)', () => {
+  it('enumerates 60 Core + 54 Classic boss cells with par builds injected at tick 0 (0 modals)', () => {
     expect(CORE_STAGES).toHaveLength(10);
     expect(CLASSIC_BOSS_STAGES).toHaveLength(9);
-    expect((CORE_STAGES.length + CLASSIC_BOSS_STAGES.length) * ALL_5_PLANES.length).toBe(95);
+    expect((CORE_STAGES.length + CLASSIC_BOSS_STAGES.length) * ALL_6_PLANES.length).toBe(114);
     for (const sectorId of [...CORE_STAGES, ...CLASSIC_BOSS_STAGES]) {
-      for (const weaponId of ALL_5_PLANES) {
+      for (const weaponId of ALL_6_PLANES) {
         const snapshot = parSnapshot(sectorId, weaponId);
         const par = parBuildOf(sectorId);
         const world = createWorldFromV07Init(
@@ -227,8 +227,8 @@ describe('v0.7 Phase 4D — 95-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     ['Classic', CLASSIC_BOSS_STAGES],
   ] as const) {
     for (const sectorId of stages) {
-      it(`${campaign} ${sectorId}: all 5 planes clear the boss at par in [${LIVE_BOSS_MIN_TICKS}, ${liveMaxFor(sectorId)}] t with 0 timeouts`, { timeout: 120_000 }, () => {
-        for (const weaponId of ALL_5_PLANES) {
+      it(`${campaign} ${sectorId}: all 6 planes clear the boss at par in [${LIVE_BOSS_MIN_TICKS}, ${liveMaxFor(sectorId)}] t with 0 timeouts`, { timeout: 120_000 }, () => {
+        for (const weaponId of ALL_6_PLANES) {
           const cell = runLiveBossCell(sectorId, weaponId);
           liveSummary.push(cell);
           const liveTicks = cell.bossTicks - cell.hitStopTicks;
@@ -253,17 +253,17 @@ describe('v0.7 Phase 4D — 95-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     }
   }
 
-  it('aggregates exactly 95 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t; C10 finale <= 6_600 t)', () => {
-    expect(liveSummary).toHaveLength(95);
+  it('aggregates exactly 114 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t; C10 finale <= 6_600 t)', () => {
+    expect(liveSummary).toHaveLength(114);
     expect(liveSummary.filter((c) => c.timedOut)).toHaveLength(0);
     const liveTicks = liveSummary.map((c) => c.bossTicks - c.hitStopTicks);
     expect(Math.min(...liveTicks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
     const nonFinale = liveSummary.filter((c) => c.sectorId !== 'classic_s10' && c.sectorId !== 'sec_10_apex_overlord');
-    expect(nonFinale).toHaveLength(85);
+    expect(nonFinale).toHaveLength(102);
     expect(Math.max(...nonFinale.map((c) => c.bossTicks - c.hitStopTicks))).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
     expect(Math.max(...nonFinale.map((c) => c.bossTicks))).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
     const s10Finale = liveSummary.filter((c) => c.sectorId === 'sec_10_apex_overlord');
-    expect(s10Finale).toHaveLength(5);
+    expect(s10Finale).toHaveLength(6);
     expect(Math.max(...s10Finale.map((c) => c.bossTicks - c.hitStopTicks))).toBeLessThanOrEqual(S10_FINALE_LIVE_MAX_TICKS);
     expect(Math.max(...s10Finale.map((c) => c.bossTicks))).toBeLessThanOrEqual(S10_FINALE_WALL_MAX_TICKS);
     expect(Math.max(...liveTicks)).toBeLessThanOrEqual(C10_FINALE_LIVE_MAX_TICKS);
@@ -280,6 +280,7 @@ const PRACTICE_CASES: readonly { readonly sectorId: CampaignSectorId; readonly b
   { sectorId: 'sec_6_sky_citadel', bossId: 'boss_s6_otakebi', weaponId: 'wpn_spread' },
   { sectorId: 'classic_s5', bossId: 'boss_c5_hover_tank', weaponId: 'wpn_flamer' },
   { sectorId: 'classic_s10', bossId: 'boss_c10_mega_fortress', weaponId: 'wpn_seeker' },
+  { sectorId: 'sec_4_scorched_dune', bossId: 'boss_s4_twin_leviathan', weaponId: 'wpn_chakram' },
 ];
 
 function homeStageMultBps(bossId: BossId): number {
@@ -543,10 +544,10 @@ it('D-076 credits focused convergence at 200 px without inflating a clip or redu
 
 const dpsRatios: { readonly label: string; readonly ratio: number }[] = [];
 
-describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (floor and peak)', () => {
-  it('enumerates exactly 12 legal 5-pick end builds per plane (60 total)', () => {
+describe('v0.7 Phase 4D — Empirical 72-Build Boss-DPS Gate (floor and peak)', () => {
+  it('enumerates exactly 12 legal 5-pick end builds per plane (72 total)', () => {
     let total = 0;
-    for (const weaponId of ALL_5_PLANES) {
+    for (const weaponId of ALL_6_PLANES) {
       const builds = legalEndBuilds(weaponId);
       expect(builds, weaponId).toHaveLength(12);
       for (const mask of builds) {
@@ -555,13 +556,13 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (floor and peak)', 
       }
       total += builds.length;
     }
-    expect(total).toBe(60);
+    expect(total).toBe(72);
   });
 
   // Refit v2: every legal mask (not just the 12 end builds) in both FOCUS states, each against the bare plane in
   // the same state (cards may change focused fire only, so the calibration models each state separately).
   // Overhauls v3: in both condition states (floor and peak); a mask whose floor equals its peak is measured once.
-  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask meets the D-076 boss DPS bounds at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
+  it.each(ALL_6_PLANES)('%s: every legal Lv 6 mask meets the D-076 boss DPS bounds at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
     for (const focused of [false, true]) {
       const convergence = focused && (cardParams(CONTENT_REGISTRY, weaponId, FAMILY_FOCUS, 1).convergeRefBps ?? 0) > 0;
       const closeBare = measureBossPartDamage(weaponId, 0, 60, focused);
@@ -591,6 +592,8 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (floor and peak)', 
       ['wpn_flamer', 0b111000011],
       ['wpn_flamer', 0b000011111],
       ['wpn_flame', 0b000011111],
+      ['wpn_seeker', 0b000011111],
+      ['wpn_chakram', 0b000011111],
     ];
     for (const [weaponId, mask] of cases) {
       for (const radiusPx of [9, 12, 16, 20] as const) {
@@ -610,7 +613,7 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (floor and peak)', 
   it('measured every legal mask at every canonical distance in both FOCUS states and both condition states', () => {
     expect(legalMasks().length).toBeGreaterThan(legalEndBuilds('wpn_spread').length);
     let cells = 0;
-    for (const weaponId of ALL_5_PLANES) {
+    for (const weaponId of ALL_6_PLANES) {
       for (const mask of legalMasks()) {
         const twoState = overhaulBossFloorTargetBps(CONTENT_REGISTRY, weaponId, mask) !== overhaulBossPeakTargetBps(CONTENT_REGISTRY, weaponId, mask);
         cells += (twoState ? 2 : 1) * CANONICAL_DISTANCES_PX.length * 2;

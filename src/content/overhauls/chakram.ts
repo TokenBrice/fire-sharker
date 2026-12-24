@@ -4,7 +4,7 @@
 // Pure integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024, Bps = 10_000).
 //
 // Boss declaration (D-076, D-077): every Chakram card declares `bossFloorDeltaBps = 500` so every 5-pick end build
-// floors at 1.25x and peaks inside 1.40x–1.59x (below the 16_000 bps ceiling).
+// floors at 1.25x and peaks inside 1.40x–1.57x (below the 16_000 bps ceiling with 300 bps quantization headroom).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 export const CHAKRAM_BOSS_TARGET_CEILING_BPS = 16_000;
@@ -38,7 +38,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         subtitle: 'Heavy glaive',
         summary: 'Every 3rd focused throw hurls a piercing grand glaive with heavy return bite.',
         bossFloorDeltaBps: 500,
-        bossPeakDeltaBps: 2_100,
+        bossPeakDeltaBps: 1_900,
         primitive: 'standard',
         params: { focusHoldTicks: 45, everyNth: 3, rangeFx: 79_360, pierceBonus: 1 },
       },

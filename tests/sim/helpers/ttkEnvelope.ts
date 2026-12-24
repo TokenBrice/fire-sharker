@@ -90,7 +90,7 @@ export const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, numbe
   wpn_chakram: [210, 330, 480, 660, 900, 1_224],
 };
 
-export const ALL_5_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+export const ALL_6_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 export const ALL_6_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 
 /* ------------------------------------------------------------------ */

@@ -66,7 +66,7 @@ const TARGET_R_PX = 16;
 const TARGET_HP_SUB = 2_000_000_000;
 const DRAIN_MAX_TICKS = 400;
 
-const ALL_5_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const ALL_6_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 const ALL_6_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 
 /** Sector 1 with every scripted spawn removed so only the fixture target exists. */
@@ -274,11 +274,11 @@ const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, numb
   wpn_chakram: [210, 330, 480, 660, 900, 1_224],
 };
 
-describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical Emitted DPS', () => {
+describe('v0.7 W1 Exit Gate — 6 Weapons Lv 1->6, Tier Jumps & Emitted DPS', () => {
   /** Emitted (content) HP/s = Σ(damageSub × count) × (60 / cooldownTicks) / 100 at every tier. */
-  it('all 5 weapons define 6 tiers (MAX_WEAPON_LEVEL = 6), satisfy 600 % cooldownTicks === 0, and deliver the byte-identical v0.6 emitted DPS', () => {
+  it('all 6 weapons define 6 tiers (MAX_WEAPON_LEVEL = 6), satisfy 600 % cooldownTicks === 0, and deliver exact emitted DPS', () => {
     expect(MAX_WEAPON_LEVEL).toBe(6);
-    for (const weaponId of ALL_5_WEAPON_IDS) {
+    for (const weaponId of ALL_6_WEAPON_IDS) {
       const def = CONTENT_REGISTRY.weapons[weaponId];
       expect(def.tiers).toHaveLength(6);
       for (const level of ALL_6_LEVELS) {
@@ -287,7 +287,7 @@ describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical E
         expect(WINDOW_TICKS % tier.cooldownTicks, `${weaponId} Lv${level} cd=${tier.cooldownTicks}`).toBe(0);
         // Analytic emitted DPS from content equals the frozen table exactly.
         expect(dps(analyticDirectSub(weaponId, level, BPS_ONE)), `${weaponId} Lv${level} analytic emitted`).toBe(EXPECTED_V06_DPS[weaponId][level - 1]);
-        // Sim-delivered: every lane lands on the convergence target (the Seeker flies ~110 px before contact).
+        // Sim-delivered: every lane lands on the convergence target (Wing-Pods fly ~110 px before contact).
         const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
         const removedSub = baseSample(weaponId, level, distPx, CONVERGENCE_RADIUS_PX[weaponId]);
         const expectedSub = EXPECTED_V06_DPS[weaponId][level - 1]! * 1_000;
@@ -296,9 +296,9 @@ describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical E
     }
   });
 
-  it('ALL 25 tier jumps (Lv N -> N+1, zero substep pips) pass >= +15% in BOTH Unfocused and Precision Dodge (FOCUS) modes', () => {
+  it('ALL 30 tier jumps (Lv N -> N+1, zero substep pips) pass >= +15% in BOTH Unfocused and Precision Dodge (FOCUS) modes', () => {
     for (const focus of [false, true] as const) {
-      for (const weaponId of ALL_5_WEAPON_IDS) {
+      for (const weaponId of ALL_6_WEAPON_IDS) {
         const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
         for (let level = 1 as WeaponLevel; level < 6; level = (level + 1) as WeaponLevel) {
           const current = focus
@@ -317,8 +317,8 @@ describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical E
     }
   });
 
-  it('Precision Dodge (INPUT_BIT.FOCUS) delivers identical DPS to Unfocused at every tier (zero weapon effect)', () => {
-    for (const weaponId of ALL_5_WEAPON_IDS) {
+  it('Precision Dodge (INPUT_BIT.FOCUS) delivers identical stationary DPS to Unfocused at every tier (D-023)', () => {
+    for (const weaponId of ALL_6_WEAPON_IDS) {
       const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
       for (const level of [1, 3, 6] as const) {
         const focused = measureDps({ weaponId, level, distancePx: distPx, radiusPx: CONVERGENCE_RADIUS_PX[weaponId], focus: true });
@@ -327,20 +327,10 @@ describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical E
     }
   });
 
-  /**
-   * HEAD characterization (Wave 3.2B): `stepHomingAndRicochetShots` recomputes a steering missile's speed as
-   * `max(|vx|, |vy|)` (Chebyshev) instead of its magnitude, so every diagonal heading shrinks the missile
-   * (7.5 -> ~0 px/t) and only part of a micro fan reaches a 16 px target at 110 px. Reported to Wave 3.3 as
-   * a `src/sim/systems/enemies.ts` regression (v0.6 rebuilt the speed from the exact constants); once fixed,
-   * tighten this gate to the exact `EXPECTED_V06_DPS.wpn_seeker` row.
-   */
-  it('HEAD characterization: Volt-Seeker homing still delivers >= 40% of its emitted DPS to a 16 px target at 110 px at every tier (speed-shrink regression; tighten after the fix)', () => {
+  it('Volt Wing-Pods (wpn_seeker) delivers 100% of its emitted DPS to a 16 px target at 110 px at every tier (zero passive homing)', () => {
     for (const level of ALL_6_LEVELS) {
       const delivered = dps(measureDps({ weaponId: 'wpn_seeker', level, distancePx: SEEKER_PX, radiusPx: TARGET_R_PX }));
-      const ratio = delivered / EXPECTED_V06_DPS.wpn_seeker[level - 1]!;
-      console.log(`[budgets] wpn_seeker Lv${level} homing delivery @110px/16px: ${delivered.toFixed(1)} / ${EXPECTED_V06_DPS.wpn_seeker[level - 1]} HP/s (${(ratio * 100).toFixed(1)}%)`);
-      expect(delivered, `wpn_seeker Lv${level} homing delivers damage`).toBeGreaterThan(0);
-      expect(ratio, `wpn_seeker Lv${level} homing delivery ratio`).toBeGreaterThanOrEqual(0.4);
+      expect(delivered, `wpn_seeker Lv${level} straight-line delivery`).toBe(EXPECTED_V06_DPS.wpn_seeker[level - 1]);
     }
   });
 });
@@ -460,10 +450,10 @@ describe('v0.7 Budget Gate — Emerald Prism Beam continuity >= 90% & width <= 3
 /* Five weapon-bound planes                                            */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Budget Gate — five weapon-bound planes resolve cleanly', () => {
+describe('v0.7 Budget Gate — six weapon-bound planes resolve cleanly', () => {
   it('every plane resolves on PlayerState.combatStats exactly as WEAPON_PLANES declares and launches with its stock bombs / shields / lives (P1/P2 never alias)', () => {
-    expect(Object.keys(WEAPON_PLANES).sort()).toEqual([...ALL_5_WEAPON_IDS].sort());
-    for (const weaponId of ALL_5_WEAPON_IDS) {
+    expect(Object.keys(WEAPON_PLANES).sort()).toEqual([...ALL_6_WEAPON_IDS].sort());
+    for (const weaponId of ALL_6_WEAPON_IDS) {
       const plane = WEAPON_PLANES[weaponId];
       const world = makeSoloWorld({ weaponId, level: 1 });
       const p = world.players[0];
@@ -511,8 +501,11 @@ describe('v0.7 Budget Gate — five weapon-bound planes resolve cleanly', () => 
     const lancer = makeSoloWorld({ weaponId: 'wpn_beam', level: 1 });
     expect(effectiveCapacitorRateBps(lancer.players[0]), 'Lancer +25% Capacitor').toBe(12_500);
     expect(effectiveCapacitorRateBps(wasp.players[0]), 'Wasp neutral Capacitor').toBe(10_000);
-    expect(WEAPON_PLANES.wpn_spread.moveSpeedFx, 'Shrike is the fastest plane').toBe(Math.max(...ALL_5_WEAPON_IDS.map((id) => WEAPON_PLANES[id].moveSpeedFx)));
-    expect(WEAPON_PLANES.wpn_seeker.grazeRadiusFx, 'Wasp owns the widest graze ring').toBe(Math.max(...ALL_5_WEAPON_IDS.map((id) => WEAPON_PLANES[id].grazeRadiusFx)));
+    expect(WEAPON_PLANES.wpn_spread.moveSpeedFx, 'Shrike is the fastest plane').toBe(Math.max(...ALL_6_WEAPON_IDS.map((id) => WEAPON_PLANES[id].moveSpeedFx)));
+    expect(WEAPON_PLANES.wpn_seeker.grazeRadiusFx, 'Wasp owns the widest graze ring').toBe(Math.max(...ALL_6_WEAPON_IDS.map((id) => WEAPON_PLANES[id].grazeRadiusFx)));
+    const glaive = makeSoloWorld({ weaponId: 'wpn_chakram', level: 1 });
+    expect([glaive.players[0].bombs, glaive.players[0].combatStats.maxBombs], 'Cobalt Glaive 1/2').toEqual([1, 2]);
+    expect(WEAPON_PLANES.wpn_chakram.chassisRule, 'Cobalt Glaive kinetic_catch rule').toBe('kinetic_catch');
   });
 });
 
