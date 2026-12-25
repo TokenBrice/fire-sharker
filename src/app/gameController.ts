@@ -819,6 +819,10 @@ export class GameController implements GameActions {
   private markerFlashTicks = 0;
   private readonly latencySamples: number[] = [];
   private latencyP95Ms = 0;
+  // O17-4 report-only next-RAF latency sample alongside the unchanged D-066 input-to-render gate.
+  private readonly nextRafLatencySamples: number[] = [];
+  private nextRafLatencyP95Ms = 0;
+  private nextRafProbeHandle: number | null = null;
   private readonly idleBoss = emptyBossHud();
   private readonly bossSlotsScratch = new Map<BossPartId, Readonly<EnemySlot>>();
   private readonly bossArmorGroupScratch = new Set<number>();
@@ -1713,6 +1717,10 @@ export class GameController implements GameActions {
   }
 
   dispose(): void {
+    if (this.nextRafProbeHandle !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.nextRafProbeHandle);
+      this.nextRafProbeHandle = null;
+    }
     clearTimeout(this.debriefFallbackTimer);
     this.debriefFallbackTimer = undefined;
     this.online?.close();
@@ -2273,13 +2281,25 @@ export class GameController implements GameActions {
       this.pendingInputFrame = false;
     }
     if (this.latencyProbeEnabled && this.pendingInputEventMs >= 0) {
-      const deltaMs = Math.max(0, performance.now() - this.pendingInputEventMs);
+      const inputEventMs = this.pendingInputEventMs;
+      const deltaMs = Math.max(0, performance.now() - inputEventMs);
       this.pendingInputEventMs = -1;
       this.lastInputToStepMs = deltaMs;
       this.latencySamples.push(deltaMs);
       if (this.latencySamples.length > LATENCY_SAMPLE_MAX) this.latencySamples.shift();
       const sorted = this.latencySamples.slice().sort((a, b) => a - b);
       this.latencyP95Ms = sorted[Math.ceil(sorted.length * 0.95) - 1] ?? 0;
+      if (this.nextRafProbeHandle === null && typeof requestAnimationFrame === 'function') {
+        this.nextRafProbeHandle = requestAnimationFrame(() => {
+          this.nextRafProbeHandle = null;
+          if (!this.latencyProbeEnabled) return;
+          const nextRafDeltaMs = Math.max(0, performance.now() - inputEventMs);
+          this.nextRafLatencySamples.push(nextRafDeltaMs);
+          if (this.nextRafLatencySamples.length > LATENCY_SAMPLE_MAX) this.nextRafLatencySamples.shift();
+          const nextSorted = this.nextRafLatencySamples.slice().sort((a, b) => a - b);
+          this.nextRafLatencyP95Ms = nextSorted[Math.ceil(nextSorted.length * 0.95) - 1] ?? 0;
+        });
+      }
     }
     if (this.showF3Overlay) {
       const stats = this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE;
@@ -3817,7 +3837,16 @@ export class GameController implements GameActions {
         if (down) this.inputPoller.onKeyDown(code);
         else this.inputPoller.onKeyUp(code);
       },
-      getLatencyStats: () => this.hudStore.getSnapshot().latency,
+      getLatencyStats: () => {
+        const base = this.hudStore.getSnapshot().latency;
+        const withNextRaf = {
+          ...base,
+          nextRafP95Ms: this.latencyProbeEnabled ? this.nextRafLatencyP95Ms : 0,
+          nextRafP95Frames: this.latencyProbeEnabled ? this.nextRafLatencyP95Ms / (1000 / 60) : 0,
+          nextRafSampleCount: this.latencyProbeEnabled ? this.nextRafLatencySamples.length : 0,
+        };
+        return withNextRaf;
+      },
       getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
       getRenderDiagnostics: () => this.renderDiagnostics(),
       setTerrainOnlyForCapture: (enabled) => this.renderer?.setTerrainOnlyForCapture(enabled),

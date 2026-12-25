@@ -96,10 +96,7 @@ function expectRegularCheckpoints(result: Sector1BotResult): void {
 
 describe('v0.7 determinism gate', () => {
   it('produces bit-identical checkpoint hashes and finalStateHash across independent runs of the same seed', () => {
-    for (const [style, run] of [
-      ['baseline', runBaselineBot],
-      ['mastered', runMasteredBot],
-    ] as const) {
+    for (const run of [runBaselineBot, runMasteredBot]) {
       const first = run(SEED);
       const second = run(SEED);
       expect(first.world).not.toBe(second.world);
@@ -111,7 +108,6 @@ describe('v0.7 determinism gate', () => {
       expect(first.stateHash).toBe(second.stateHash);
       expect(first.replay.finalStateHash).toBe(second.replay.finalStateHash);
       expect(computeStateHash(cloneWorldState(first.world))).toBe(first.stateHash);
-      expect(style).toBeDefined();
     }
   });
 
@@ -276,11 +272,22 @@ describe('v0.7 determinism gate', () => {
 });
 
 describe('v0.7 Sector 1 timing gate', () => {
+  const baselineCache = new Map<string, Sector1BotResult>();
+  const getBaseline = (seed: number, weaponId: WeaponId): Sector1BotResult => {
+    const key = `${seed}:${weaponId}`;
+    let cached = baselineCache.get(key);
+    if (cached === undefined) {
+      cached = runBaselineBot(seed, weaponId);
+      baselineCache.set(key, cached);
+    }
+    return cached;
+  };
+
   it(`baseline bot clears Sector 1 in ${BASELINE_CLEAR_MIN_TICKS}..${BASELINE_CLEAR_MAX_TICKS} ticks on all 3 weapons with zero timeouts, pure Score and <= +-20% parity`, { timeout: 120_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       const clearTimes: number[] = [];
       for (const weaponId of WEAPON_TRINITY) {
-        const result = runBaselineBot(seed, weaponId);
+        const result = getBaseline(seed, weaponId);
         const { world } = result;
         clearTimes.push(result.clearTicks);
         expect(
@@ -317,7 +324,18 @@ describe('v0.7 Sector 1 timing gate', () => {
   it(`mastered bot clears in <= ${MASTERED_CLEAR_MAX_TICKS} ticks on all 3 weapons with full dismantle, zero deaths and one boss bomb`, { timeout: 180_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       for (const weaponId of WEAPON_TRINITY) {
-        const result = runMasteredBot(seed, weaponId);
+        // Capture pre-boss weapon level in the same single run (avoids a second full pre-boss S1 simulation).
+        const driver = new Sector1BotDriver('mastered', seed, weaponId);
+        while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer')) {
+          driver.recordCheckpointDue();
+          if (!driver.resolveOffer()) driver.step();
+        }
+        expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
+        // Guaranteed 5 stage Red Blimps (5 P icons, v0.9 e3) -> Lv 3+2 before Boss Colossus on the [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 4).
+        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(3);
+        expect(driver.world.players[0].pIconsInTier, `${weaponId} seed ${seed}`).toBe(2);
+
+        const result = driver.run();
         const { world } = result;
         expect(
           world.phase,
@@ -328,7 +346,7 @@ describe('v0.7 Sector 1 timing gate', () => {
         expect(world.boss.fullDismantled, `${weaponId} seed ${seed}`).toBe(true);
         expect(world.boss.destroyedHardpoints, `${weaponId} seed ${seed}`).toBe(4);
         expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThanOrEqual(MASTERED_CLEAR_MAX_TICKS);
-        expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThan(runBaselineBot(seed, weaponId).clearTicks);
+        expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThan(getBaseline(seed, weaponId).clearTicks);
         expect(world.economy.score, `${weaponId} seed ${seed} score`).toBeGreaterThanOrEqual(MIN_S1_SCORE);
         expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
         // Full Dismantle team credit: the per-pilot Module reroll pool grows 1 -> 2.
@@ -345,15 +363,6 @@ describe('v0.7 Sector 1 timing gate', () => {
         expect(world.players[0].upgradeMask & OVERHAUL_MASK, `${weaponId} seed ${seed}`).toBe(0);
         expect(world.players[0].modules, `${weaponId} seed ${seed}`).toEqual([]);
         expectRegularCheckpoints(result);
-
-        // Guaranteed 5 stage Red Blimps (5 P icons, v0.9 e3) -> Lv 3+2 before Boss Colossus on the [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 4).
-        const driver = new Sector1BotDriver('mastered', seed, weaponId);
-        while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer')) {
-          if (!driver.resolveOffer()) driver.step();
-        }
-        expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
-        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(3);
-        expect(driver.world.players[0].pIconsInTier, `${weaponId} seed ${seed}`).toBe(2);
       }
     }
   });

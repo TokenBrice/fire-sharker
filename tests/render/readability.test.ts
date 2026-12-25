@@ -86,6 +86,7 @@ import {
   V8_BEAM_SHARD_IDS,
   V8_BEAM_WELD_IDS,
   V8_BEAM_WING_IDS,
+  V8_CHAKRAM_MUZZLE_IDS,
   V8_EXP_LG_IDS,
   V8_EXP_SM_IDS,
   V8_FLAMER_BULB_IDS,
@@ -101,6 +102,7 @@ import {
   V8_WASP_BOLT_HULL_ID,
   V8_WASP_BOLT_LATTICE_ID,
   V8_WASP_BOLT_POD_ID,
+  V8_WASP_POD_MUZZLE_IDS,
   V8_SPREAD_CENTER_IDS,
   V8_SPREAD_CRESCENT_HI_IDS,
   V8_SPREAD_MUZZLE_T1_IDS,
@@ -1199,8 +1201,8 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     for (let i = 0; i < 6; i++) v.step();
     expect(corona!.active).toBe(false);
 
-    // Hammer 100+ rapid hits across all 5 weapons -> v.coronas absorbs them; v.explosions untouched!
-    const allWeapons = ['wpn_flamer', 'wpn_beam', 'wpn_flame', 'wpn_spread', 'wpn_seeker'] as const;
+    // Hammer 100+ rapid hits across all 6 weapons -> v.coronas absorbs them; v.explosions untouched!
+    const allWeapons = WEAPON_PLANE_ORDER;
     for (let i = 0; i < 100; i++) {
       emit(v, world, 'enemy_hit', 60 + (i % 150), 80 + (i % 80), {
         value: 1000 + i,
@@ -2298,7 +2300,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
 
-  it('v0.8 2P Lv 6 L4_PlayerFire <= 50.0% opaque-core gate across ALL 5 planes (Unfocused AND FOCUS, incl. Bulwark+Backdraft & Fire Shark+Hydra Sweep+crowns+bulbs)', () => {
+  it('v0.8 2P Lv 6 L4_PlayerFire <= 50.0% opaque-core gate across ALL 6 planes (Unfocused AND FOCUS, incl. Bulwark+Backdraft & Fire Shark+Hydra Sweep+crowns+bulbs)', () => {
     const backdraft = overhaulBit('wu_flame_backdraft_1') | overhaulBit('wu_flame_backdraft_2');
     const hydraSweep = overhaulBit('wu_flamer_hydra_1');
     const cases: readonly {
@@ -2321,6 +2323,8 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       { label: 'wpn_flamer FOCUS', weaponId: 'wpn_flamer', focus: true },
       { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs Unfocused', weaponId: 'wpn_flamer', focus: false, upgradeMask: hydraSweep },
       { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs FOCUS', weaponId: 'wpn_flamer', focus: true, upgradeMask: hydraSweep },
+      { label: 'wpn_chakram Unfocused', weaponId: 'wpn_chakram', focus: false },
+      { label: 'wpn_chakram FOCUS', weaponId: 'wpn_chakram', focus: true },
     ];
 
     for (const c of cases) {
@@ -2398,13 +2402,14 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);
       }
     }
-    // Sanity check: all 15 v0.8 tiered muzzle families exist in L4_PlayerFire
+    // Sanity check: all 17 v0.8 tiered + Roster v2 muzzle families exist in L4_PlayerFire
     for (const ids of [
       V8_SPREAD_MUZZLE_T1_IDS, V8_SPREAD_MUZZLE_T2_IDS, V8_SPREAD_MUZZLE_T3_IDS,
       V8_TORCH_MUZZLE_T1_IDS, V8_TORCH_MUZZLE_T2_IDS, V8_TORCH_MUZZLE_T3_IDS,
       V8_BEAM_MUZZLE_T1_IDS, V8_BEAM_MUZZLE_T2_IDS, V8_BEAM_MUZZLE_T3_IDS,
       V8_SEEKER_MUZZLE_T1_IDS, V8_SEEKER_MUZZLE_T2_IDS, V8_SEEKER_MUZZLE_T3_IDS,
       V8_FLAMER_MUZZLE_T1_IDS, V8_FLAMER_MUZZLE_T2_IDS, V8_FLAMER_MUZZLE_T3_IDS,
+      V8_CHAKRAM_MUZZLE_IDS, V8_WASP_POD_MUZZLE_IDS,
     ]) {
       for (const id of ids) expect(baked.get(id)?.layer, id).toBe('L4_PlayerFire');
     }

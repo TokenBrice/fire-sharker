@@ -49,3 +49,127 @@ it('rejects dynamic code, unauditable imports and computed worklet globals', () 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('rejects .constructor, parseFloat, render/platform/ui layer leaks, and src/ / /src/ bare root imports', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fs-boundaries-p6-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    copyFileSync('scripts/check-boundaries.mjs', join(root, 'scripts/check-boundaries.mjs'));
+    symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+    for (const dir of ['sim', 'content', 'render', 'platform', 'ui', 'audio', 'app']) {
+      mkdirSync(join(root, 'src', dir), { recursive: true });
+    }
+    // Target modules for resolution & cycle checks
+    writeFileSync(join(root, 'src/sim/constants.ts'), 'export const X = 1;\n');
+    writeFileSync(join(root, 'src/sim/step.ts'), 'export const step = () => 1;\n');
+    writeFileSync(join(root, 'src/ui/widget.ts'), 'export const w = 1;\n');
+    writeFileSync(join(root, 'src/audio/sfx.ts'), 'export const s = 1;\n');
+    writeFileSync(join(root, 'src/app/hudStore.ts'), 'export type Hud = { tick: number };\nexport const store = 1;\n');
+    writeFileSync(join(root, 'src/platform/host.ts'), 'export const h = 1;\n');
+
+    // 1. .constructor and parseFloat in sim/ and content/
+    writeFileSync(
+      join(root, 'src/sim/badDeterminism.ts'),
+      [
+        'export const a = ({}).constructor;',
+        "export const b = ({})['constructor'];",
+        "export const c = parseFloat('1.5');",
+        "export const d = Number.parseFloat('2.5');",
+      ].join('\n') + '\n',
+    );
+    writeFileSync(
+      join(root, 'src/content/badContent.ts'),
+      [
+        'export const a = ([] as unknown[]).constructor;',
+        "export const b = parseFloat('3.5');",
+        "export const c = Number.parseFloat('4.5');",
+      ].join('\n') + '\n',
+    );
+
+    // 2. render/ importing ui, audio, app, platform (value and type-only)
+    writeFileSync(
+      join(root, 'src/render/badRender.ts'),
+      [
+        "import { w } from '@ui/widget';",
+        "import type { Hud } from '@app/hudStore';",
+        "import { s } from '@audio/sfx';",
+        "import { h } from '@platform/host';",
+        'export const use = [w, s, h] as unknown as Hud;',
+      ].join('\n') + '\n',
+    );
+
+    // 3. platform/ value-importing mutable sim module
+    writeFileSync(
+      join(root, 'src/platform/badPlatform.ts'),
+      "import { step } from '@sim/step';\nexport const run = () => step();\n",
+    );
+
+    // 4. ui/ value-importing app/
+    writeFileSync(
+      join(root, 'src/ui/badUi.ts'),
+      "import { store } from '@app/hudStore';\nexport const v = store;\n",
+    );
+
+    // 5. Bare 'src/...' and '/src/...' root-relative imports caught for boundaries & cycles
+    writeFileSync(
+      join(root, 'src/sim/badRootSpec.ts'),
+      [
+        "import { w } from 'src/ui/widget';",
+        "import { h } from '/src/platform/host';",
+        'export const leak = [w, h];',
+      ].join('\n') + '\n',
+    );
+    writeFileSync(join(root, 'src/app/cycleA.ts'), "import { b } from 'src/app/cycleB';\nexport const a = () => b;\n");
+    writeFileSync(join(root, 'src/app/cycleB.ts'), "import { a } from '/src/app/cycleA';\nexport const b = () => a;\n");
+
+    const result = check(root);
+    expect(result.status).toBe(1);
+    const err = result.stderr;
+    // .constructor & parseFloat
+    expect(err).toContain('src/sim/badDeterminism.ts:1:');
+    expect(err).toContain('[SIM_BANNED_CONSTRUCTOR]');
+    expect(err).toContain('src/sim/badDeterminism.ts:2:');
+    expect(err).toContain('src/sim/badDeterminism.ts:3:');
+    expect(err).toContain('src/sim/badDeterminism.ts:4:');
+    expect(err).toContain('[SIM_BANNED_FLOAT_PARSE]');
+    expect(err).toContain('src/content/badContent.ts:1:');
+    expect(err).toContain('src/content/badContent.ts:2:');
+    expect(err).toContain('src/content/badContent.ts:3:');
+    // render leaks
+    expect(err).toContain('src/render/badRender.ts:1:');
+    expect(err).toContain('src/render/badRender.ts:2:');
+    expect(err).toContain('src/render/badRender.ts:3:');
+    expect(err).toContain('src/render/badRender.ts:4:');
+    expect(err).toContain('[RENDER_LAYER_LEAK]');
+    // platform mutable sim leak
+    expect(err).toContain('src/platform/badPlatform.ts:1:');
+    expect(err).toContain('[READONLY_CONSUMER]');
+    // ui value import of app
+    expect(err).toContain('src/ui/badUi.ts:1:');
+    expect(err).toContain('[UI_LAYER_LEAK]');
+    // bare src/ and /src/ boundary & cycle detection
+    expect(err).toContain('src/sim/badRootSpec.ts:1:');
+    expect(err).toContain('src/sim/badRootSpec.ts:2:');
+    expect(err).toContain('[ESM_VALUE_CYCLE]');
+
+    // Clean check: allowed type-only ui -> app and platform -> readonly/type sim pass cleanly.
+    rmSync(join(root, 'src/sim/badDeterminism.ts'));
+    rmSync(join(root, 'src/content/badContent.ts'));
+    rmSync(join(root, 'src/render/badRender.ts'));
+    rmSync(join(root, 'src/sim/badRootSpec.ts'));
+    rmSync(join(root, 'src/app/cycleA.ts'));
+    rmSync(join(root, 'src/app/cycleB.ts'));
+    writeFileSync(
+      join(root, 'src/platform/badPlatform.ts'),
+      "import { X } from '@sim/constants';\nimport type { step } from '@sim/step';\nexport type S = typeof step;\nexport const ok = X;\n",
+    );
+    writeFileSync(
+      join(root, 'src/ui/badUi.ts'),
+      "import type { Hud } from '@app/hudStore';\nexport type LocalHud = Hud;\n",
+    );
+    const clean = check(root);
+    expect(clean.status, clean.stderr).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

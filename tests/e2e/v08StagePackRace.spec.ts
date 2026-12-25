@@ -129,14 +129,14 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
       });
     });
 
-    // Wait for C's map JSON to be intercepted and C's unique PNGs to finish first.
+    // Wait for C's map JSON to be intercepted and both of C's unique PNGs to finish first.
     await cMapIntercepted.promise;
-    await Promise.race([cPngsDone.promise, page.waitForTimeout(400)]);
-    // Allow C's pack decode microtasks to complete, then release A's PNGs so A completes AFTER C's packs.
-    await page.waitForTimeout(150);
+    await cPngsDone.promise;
+    // Flush two animation frames so C's pack decode microtasks settle, then release A's PNGs so A completes AFTER C's packs.
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     releaseA.resolve();
     await allAFinished.promise;
-    await page.waitForTimeout(150);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     // Now let C's tile-kit map JSON complete so C's executeSectorSwap runs AFTER A finished!
     phase = 'done';
     releaseCMap.resolve();

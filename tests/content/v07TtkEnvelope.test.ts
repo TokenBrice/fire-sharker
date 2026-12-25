@@ -1,13 +1,12 @@
 /**
- * Fire Sharker v0.7 — Phase 4D LOCKED Analytic TTK Gate (IMPLEMENTATION_PLAN_V0.7.md §2.4, §5.11).
+ * Fire Sharker v0.9 — LOCKED Analytic TTK Gate (6 planes / 54 Overhauls / 1,248 cells).
  *
- * Upgrades the Phase 0A characterization into the locked balance gate on `v07/p4-balance`:
- *   - 400 Core Refit cells (S1–S10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 100 Core Arcade Pure T5 cells,
- *   - 360 Classic Refit cells (C2–C10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 180 Classic Arcade Pure T5 cells,
- *   every one strictly inside `(12, 70) s` (D-076; v0.9 c1/g1: the 60 Classic C10 finale cells inside `(12, 110) s`, owner
- *   call; Core V2 D-082: the 50 Core S10 3-Form Crimson Sovereign finale cells share that `(12, 110) s` ceiling) with the
- *   frozen §2.4 formula, the authored `bossHpMultBps`, the recast Threat Ranks, and stage-exact `K_min`
- *   from the real 45-card `bossFloorDeltaBps` sums and `K_peak` from the `bossPeakDeltaBps` sums (Overhauls v3).
+ *   - 480 Core Refit cells (S1–S10 × 6 weapons × solo/2P × T0/T5 × min/peak) + 120 Core Arcade Pure T5 cells,
+ *   - 432 Classic Refit cells (C2–C10 × 6 weapons × solo/2P × T0/T5 × min/peak) + 216 Classic Arcade Pure T5 cells,
+ *   every one strictly inside `(12, 70) s` (D-076; Classic C10 finale and Core S10 3-Form Crimson Sovereign finale
+ *   cells share the `(12, 110) s` ceiling) with the frozen §2.4 formula, the authored `bossHpMultBps`, the recast
+ *   Threat Ranks, and stage-exact `K_min` from the real 54-card `bossFloorDeltaBps` sums and `K_peak` from the
+ *   `bossPeakDeltaBps` sums.
  *
  * Cell definitions (Phase 4A / 4B balance contract):
  *   - Core Refit min  = par P-level (`PAR_BUILD_BY_SECTOR`) × `K_min` (weakest legal `parOverhaulCount` pick).

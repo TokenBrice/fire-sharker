@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SYSTEM_MODULES } from '@content/systemModules';
-import { getWeaponTier, type WeaponId, type WeaponLevel } from '@content/types';
+import { type WeaponId, type WeaponLevel } from '@content/types';
 import {
   ANCHOR_MERGE_RADIUS_FX as V07_ANCHOR_MERGE_RADIUS_FX,
   ANCHOR_STATE as V07_ANCHOR_STATE,
@@ -189,14 +189,6 @@ function freshVolley(p: TestPilot, ordinal = 1): OverhaulVolleyState {
     microCounter: 0,
   };
   resetOverhaulVolley(volley, TABLES.weapons[p.weaponId].tiers[p.weaponLevel - 1]!, ordinal);
-  return volley;
-}
-
-function fire(ctx: V07ShotEmitterContext, p: TestPilot, params = BASE_PARAMS): OverhaulVolleyState {
-  const handler = WEAPON_BEHAVIORS[p.weaponId];
-  const tierDef = TABLES.weapons[p.weaponId].tiers[p.weaponLevel - 1]!;
-  const volley = freshVolley(p, p.volleyCounter + 1);
-  handler.fire(ctx, p, tierDef, params, volley);
   return volley;
 }
 
@@ -1060,56 +1052,8 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 });
 
 /* ------------------------------------------------------------------ */
-/* Smoke: all 45 Overhauls × Lv 1..6 + 60 legal end builds            */
+/* Smoke: all 54 Overhauls × Lv 1..6 + 72 legal end builds            */
 /* ------------------------------------------------------------------ */
-
-/** Weapons whose W2 seat has landed its cards (covered by `tests/sim/overhauls/<weapon>.test.ts` instead of this gate). */
-const W2_LANDED: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
-const GATED_WEAPON_IDS: readonly WeaponId[] = WEAPON_IDS.filter((w) => !W2_LANDED.includes(w));
-
-describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for any mask', () => {
-  function volleySignature(weaponId: WeaponId, level: WeaponLevel, mask: number): string {
-    const { world, p, ctx } = makeWorld(weaponId, level, mask);
-    fire(ctx, p);
-    return liveShots(world)
-      .map((s) => [s.x, s.y, s.vx, s.vy, s.radiusFx, s.damageSub, s.pierceRemaining, s.maxAgeTicks, s.shotBehavior, s.fuseMode, s.armorPenBps].join(','))
-      .join('|');
-  }
-
-  it('every legal mask (all partial + end builds) emits exactly the mask-0 volley at every level', () => {
-    const masks = new Set<number>();
-    for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if (isLegalUpgradeMask(m)) masks.add(m);
-    for (const weaponId of GATED_WEAPON_IDS) {
-      for (const level of LEVELS) {
-        const bare = volleySignature(weaponId, level, 0);
-        expect(bare.length, `${weaponId} Lv${level}`).toBeGreaterThan(0);
-        for (const mask of masks) expect(volleySignature(weaponId, level, mask), `${weaponId} Lv${level} mask ${mask}`).toBe(bare);
-      }
-    }
-  });
-
-  it('the boss expectation models every mask and FOCUS state as the bare tier; hit damage passes through', () => {
-    const cx = PLAYFIELD_W_FX >> 1;
-    const geo = { cx, cy: 78_000, tx: cx, ty: 78_000 + PROBE_DY_FX, tr: PROBE_RADIUS_FX };
-    for (const weaponId of GATED_WEAPON_IDS) {
-      const handler = WEAPON_BEHAVIORS[weaponId];
-      for (const level of LEVELS) {
-        const tierDef = getWeaponTier(TABLES.weapons[weaponId], level);
-        const bare = handler.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, false);
-        expect(bare).toBeGreaterThan(0);
-        for (const mask of legalEndBuilds()) {
-          expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, false)).toBe(bare);
-          // W2 PL-7: Collimator reshapes focused fire (tests/sim/overhauls/beam.test.ts models it).
-          if (weaponId !== 'wpn_beam') expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, true)).toBe(bare);
-        }
-      }
-      const { world, p, ctx } = makeWorld(weaponId, 3, 0x1ff);
-      const e = spawnNonBoss(world, p.x, p.y - 30 * PX);
-      const shot = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
-      expect(handler.hitDamageSub(ctx, p, shot, e, 1_234)).toBe(1_234);
-    }
-  });
-});
 
 describe('1B smoke — 54 Overhauls across Lv 1..6 emit finite integer shots', () => {
   it('every single card fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', { timeout: 120_000 }, () => {

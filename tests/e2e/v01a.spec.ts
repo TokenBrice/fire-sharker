@@ -105,6 +105,19 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     expect(stats.latency.enabled).toBe(true);
     expect(stats.latency.sampleCount).toBeGreaterThanOrEqual(30);
     expect(stats.latency.p95Frames).toBeLessThanOrEqual(2.0);
+    // O17-4 report-only next-RAF presentation latency metric beside the unchanged D-066 gate.
+    const nextRaf = stats.latency as typeof stats.latency & {
+      nextRafP95Ms?: number;
+      nextRafP95Frames?: number;
+      nextRafSampleCount?: number;
+    };
+    expect(nextRaf.nextRafSampleCount ?? 0).toBeGreaterThanOrEqual(15);
+    expect(Number.isFinite(nextRaf.nextRafP95Ms)).toBe(true);
+    expect(Number.isFinite(nextRaf.nextRafP95Frames)).toBe(true);
+    test.info().annotations.push({
+      type: 'latency-next-raf-report',
+      description: `p95Frames=${stats.latency.p95Frames.toFixed(2)} nextRafP95Ms=${(nextRaf.nextRafP95Ms ?? 0).toFixed(2)} nextRafP95Frames=${(nextRaf.nextRafP95Frames ?? 0).toFixed(2)} samples=${nextRaf.nextRafSampleCount ?? 0}`,
+    });
 
     // Capture a live Sector 1 combat screenshot. `data-scale` is screen px per LOGICAL 270×360 px:
     // the default 'auto' policy gives an 800 px-tall window exactly 2× (540×720, 80 px spare).

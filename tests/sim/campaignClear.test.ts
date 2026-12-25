@@ -11,6 +11,7 @@ import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { BOSSES } from '@content/bosses';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { getThreatRankDef } from '@content/threatRanks';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { ENEMIES } from '@content/enemies';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SECTOR_1 } from '@content/sectors/sector1';
@@ -64,7 +65,7 @@ import {
 } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
-const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const ALL_SIX_WEAPONS: readonly WeaponId[] = WEAPON_PLANE_ORDER;
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
 /** 10-sector Core V2 D-082 compressed cadence (~18–20 min wall-clock). */
 const BASELINE_MIN_TICKS = 5_400;
@@ -634,11 +635,11 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,600–16,200 / Mastered
 });
 
 /* ------------------------------------------------------------------ */
-/* 3. Full 6-Sector Starter MK-I Campaign Clear (ALL 5 PLANES)         */
+/* 3. Full 10-Sector Starter MK-I Campaign Clear (ALL 6 PLANES)        */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A Full 10-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 10 Bosses, 0 Timeouts, <= 165,000t)', () => {
-  for (const weaponId of ALL_FIVE_WEAPONS) {
+describe('WT4A Full 10-Sector Starter MK-I Campaign Gate (ALL 6 PLANES, ALL 10 Bosses, 0 Timeouts, <= 165,000t)', () => {
+  for (const weaponId of ALL_SIX_WEAPONS) {
     it(`zero-unlock starter MK-I (${weaponId}) clears ALL 10 sectors S1..S10 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, worst boss <= 75s, Full-Clear & pure Score`, { timeout: 240_000 }, () => {
       const res = runCampaignBot({
         style: 'baseline',
@@ -1248,8 +1249,8 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
     return { weaponId, weaponLevel: 6, upgradeMask: 0x1ff, modules: DOCTRINE_KITS[KIT_BY_WEAPON[weaponId]].moduleOrder };
   }
 
-  it(`peak Lv 6 Otakebi (full Overhaul mask + 6 Modules) keeps boss TTK >= 15s (>= ${MIN_PEAK_BOSS_TTK_TICKS}t) under the ideal-DPS harness on all 5 planes`, { timeout: 120_000 }, () => {
-    for (const weaponId of ALL_FIVE_WEAPONS) {
+  it(`peak Lv 6 Otakebi (full Overhaul mask + 6 Modules) keeps boss TTK >= 15s (>= ${MIN_PEAK_BOSS_TTK_TICKS}t) under the ideal-DPS harness on all 6 planes`, { timeout: 120_000 }, () => {
+    for (const weaponId of ALL_SIX_WEAPONS) {
       const world = createWorldFromV07Init(
         createV07WorldInit({
           seed: 9901,
@@ -1466,8 +1467,8 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
     expect(world.boss.coreMaxHpSub).toBe(expectedCoreMaxHp(BOSSES.boss_s6_otakebi, 'sec_6_sky_citadel'));
   });
 
-  it('D3 pure Score sanity: S1-only clears bank positive Score (baseline & mastered across all 5 planes) and mastered Threat-0 full clears bank >= 100k Score with < 1,800 bulletHighWater', { timeout: 240_000 }, () => {
-    for (const weaponId of ALL_FIVE_WEAPONS) {
+  it('D3 pure Score sanity: S1-only clears bank positive Score (baseline & mastered across all 6 planes) and mastered Threat-0 full clears bank >= 100k Score with < 1,800 bulletHighWater', { timeout: 240_000 }, () => {
+    for (const weaponId of ALL_SIX_WEAPONS) {
       for (const style of ['baseline', 'mastered'] as const) {
         const s1 = runCampaignBot({
           style,

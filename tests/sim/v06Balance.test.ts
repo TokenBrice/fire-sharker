@@ -1,7 +1,7 @@
 /**
  * Fire Sharker v0.7 — User-Locked Balance Mechanics Gate (Wave 3.2B migration of the v0.6 gate).
  *   1. Precision Dodge: `INPUT_BIT.FOCUS` halves movement speed and has ZERO weapon effect
- *      (bit-identical projectiles, cooldowns and state hash across all 5 weapon-bound planes).
+ *      (bit-identical projectiles, cooldowns and state hash across all 6 weapon-bound planes).
  *   2. Flattened `wpn_spread`: `minEmitterDmg / maxEmitterDmg >= 0.90` at EVERY tier Lv 1-6, every pellet lands at 36 px.
  *   3. Tight Bomb Economy: base `1/2`, Fire Shark `2/3`, Volt Wasp `0/0` on `combatStats`; Ordnance Rack `+1 max`
  *      (hidden on Wasp, SWAP clamps held bombs); `25%` full-shield overflow, ZERO trickle into bomb fragments; exactly
@@ -20,7 +20,7 @@ import { SECTOR_2 } from '@content/sectors/sector2';
 import { SECTOR_6 } from '@content/sectors/sector6';
 import { isModuleEligibleForPlane, type SystemModuleId } from '@content/systemModules';
 import type { ContentRegistry, SectorDef, WeaponId, WeaponLevel } from '@content/types';
-import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '@content/weaponPlanes';
 import {
   BOMB_OVERFLOW_RATE_BPS,
   BOMB_POST_BLAST_IFRAMES_TICKS,
@@ -76,7 +76,7 @@ const QUIET_REGISTRY: ContentRegistry = {
   sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
 };
 
-const ALL_5_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const ALL_6_WEAPONS: readonly WeaponId[] = WEAPON_PLANE_ORDER;
 
 /** Solo quiet-sector world: one weapon-bound aircraft per pilot, stats resolved through `derivePilotStats`. */
 function makeWorld(opts: {
@@ -179,7 +179,7 @@ function stateHashIgnoringDodgeHold(world: WorldState): number {
 
 describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon effect', () => {
   it('holding FOCUS moves at exactly focusSpeedFx (50% of moveSpeedFx) on every weapon-bound plane (+23% thruster modules stay exact) and fires 0 shots', () => {
-    for (const weaponId of ALL_5_WEAPONS) {
+    for (const weaponId of ALL_6_WEAPONS) {
       const plane = WEAPON_PLANES[weaponId];
       expect(plane.focusSpeedFx, `${weaponId} focusSpeedFx`).toBe(plane.moveSpeedFx >> 1);
       const w = makeWorld({ weaponId, level: 6 });
@@ -215,7 +215,7 @@ describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon
     expect([rp.x - rx, rp.y - ry], 'rails strafe').toEqual([rp.combatStats.moveSpeedFx, 0]);
   });
 
-  it('produces bit-identical projectile geometry, damage, cooldowns and targeting across ALL 5 weapons (Lv 1/3/6)', () => {
+  it('produces bit-identical projectile geometry, damage, cooldowns and targeting across ALL 6 weapons (Lv 1/3/6)', () => {
     interface VolleyTrace {
       readonly shots: number[];
       readonly cooldowns: number[];
@@ -242,7 +242,7 @@ describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon
       }
       return { shots, cooldowns, stateHash: stateHashIgnoringDodgeHold(w) };
     };
-    for (const weaponId of ALL_5_WEAPONS) {
+    for (const weaponId of ALL_6_WEAPONS) {
       for (const level of [1, 3, 6] as const) {
         const unfoc = trace(weaponId, level, false);
         expect(unfoc.shots.length, `${weaponId} Lv${level} fires`).toBeGreaterThan(0);
@@ -306,7 +306,7 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
       wpn_flame: [1, 2],
       wpn_chakram: [1, 2],
     };
-    for (const weaponId of ALL_5_WEAPONS) {
+    for (const weaponId of ALL_6_WEAPONS) {
       const plane = WEAPON_PLANES[weaponId];
       expect([plane.startBombs, plane.maxBombs], `${weaponId} chassis`).toEqual(expected[weaponId]);
       const w = makeWorld({ weaponId });
@@ -317,7 +317,7 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
 
   it('Warhead Modules never move the bomb stock: Demolition keeps the chassis bombs / max, hidden on Wasp', () => {
     expect(isModuleEligibleForPlane('sys_warhead_demolition', 'wpn_seeker')).toBe(false);
-    for (const weaponId of ALL_5_WEAPONS) {
+    for (const weaponId of ALL_6_WEAPONS) {
       const base = makeWorld({ weaponId }).players[0];
       const basePair: readonly [number, number] = [base.bombs, base.combatStats.maxBombs];
       const w = makeWorld({ weaponId, modules: ['sys_warhead_demolition'] });

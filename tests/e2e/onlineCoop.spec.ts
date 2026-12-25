@@ -81,19 +81,24 @@ for (const campaign of ['core', 'classic'] as const) {
         campaign === 'classic' ? 55 : 0,
       );
       const pages = [host, guest];
-      for (const page of pages)
+      const pageErrors: string[] = [];
+      for (const page of pages) {
         page.on('pageerror', (error) => {
-          throw error;
+          pageErrors.push(error.message);
         });
+      }
       await host.goto('/?attract=0');
       await host.getByRole('button', { name: 'Play with a friend' }).tap();
       await host.getByRole('combobox', { name: /Campaign/ }).selectOption(campaign);
       await host.getByRole('button', { name: 'Create room' }).tap();
+      if (campaign === 'core') {
+        await host.getByLabel('Pilot 1 aircraft').selectOption('wpn_chakram');
+      }
       const invite = await host.getByLabel('Invite link').inputValue();
       await guest.goto(invite);
       await expect(guest.getByRole('button', { name: 'Join room' })).toBeFocused();
       await guest.keyboard.press('Enter');
-      await guest.getByLabel('Pilot 2 aircraft').selectOption('wpn_beam');
+      await guest.getByLabel('Pilot 2 aircraft').selectOption(campaign === 'core' ? 'wpn_spread' : 'wpn_beam');
       const ready = { name: 'Ready to fly' };
       await host.getByRole('button', ready).tap();
       await expect(guest.getByText('Wingmate ready.')).toBeVisible();
@@ -107,6 +112,13 @@ for (const campaign of ['core', 'classic'] as const) {
       await Promise.all(
         pages.map((p) => p.waitForFunction(() => (window.__FIRE_SHARKER__?.getWorld()?.tick ?? 0) > 10)),
       );
+      if (campaign === 'core') {
+        const weapons = await host.evaluate(() => {
+          const w = window.__FIRE_SHARKER__!.getWorld()!;
+          return [w.players[0].weaponId, w.players[1].weaponId];
+        });
+        expect(weapons).toEqual(['wpn_chakram', 'wpn_spread']);
+      }
       await guest.getByRole('button', { name: 'Focus', exact: true }).tap();
       await host.waitForFunction(() => !!window.__FIRE_SHARKER__?.getHud().pilots[1].focusHeld);
       await host.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -177,6 +189,7 @@ for (const campaign of ['core', 'classic'] as const) {
       await host.getByTestId('debrief-flight-deck').tap();
       await expect(host.getByTestId('flight-deck')).toBeVisible();
       await expect(guest.getByTestId('debrief-flight-deck')).toBeVisible();
+      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
     } finally {
       await Promise.all([hostContext.close(), guestContext.close()]);
     }

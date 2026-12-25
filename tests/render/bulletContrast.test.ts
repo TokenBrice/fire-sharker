@@ -260,7 +260,7 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
   }
 
   for (const path of PATHS) {
-    it(`WEAPON.chakram Electric Cobalt-Steel palette differs from all enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} with 0 forbidden magenta (${path})`, () => {
+    it(`WEAPON.chakram Electric Cobalt-Steel palette and baked v8_fx_chakram_* sprites differ from all enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} with 0 forbidden magenta (${path})`, () => {
       const m = displayMatrix(path);
       const bulletSeen = bullets.flatMap(bodyColours).map((b) => perceive(b, path));
       for (const [token, hex] of Object.entries(WEAPON.chakram)) {
@@ -271,6 +271,20 @@ describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (
         const dist = Math.min(...bulletSeen.map((b) => deltaE(b, seen)));
         expect(dist, `WEAPON.chakram.${token} #${hex.toString(16)} (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
       }
+      const chakramSprites = sprites.filter((s) => /^v8_fx_(?:chakram_|muzzle_chakram_)/.test(s.id));
+      expect(chakramSprites).toHaveLength(23);
+      let checkedBodySwatches = 0;
+      for (const sp of chakramSprites) {
+        for (const rgb of bodyColours(sp)) {
+          checkedBodySwatches++;
+          const shown = m ? applyColorMatrix(m, rgb[0], rgb[1], rgb[2], 255) : rgb;
+          expect(isInForbiddenBulletBand(shown[0], shown[1], shown[2]), `${sp.id} rgb(${rgb.join(',')}) (${path})`).toBe(false);
+          const seen = perceive([shown[0], shown[1], shown[2]], path);
+          const dist = Math.min(...bulletSeen.map((b) => deltaE(b, seen)));
+          expect(dist, `${sp.id} rgb(${rgb.join(',')}) (${path})`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+        }
+      }
+      expect(checkedBodySwatches, `chakram body swatches (${path})`).toBeGreaterThan(20);
     });
 
     it(`WEAPON.flame & WEAPON.backdraft gunmetal-brass palette and all baked wpn_flame sprites differ from enemy bullets by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} with 0 forbidden magenta (${path})`, () => {

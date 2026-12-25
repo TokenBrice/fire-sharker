@@ -1,15 +1,15 @@
 /**
- * Fire Sharker v0.7 — Phase 4D Live & Empirical Balance Gates (IMPLEMENTATION_PLAN_V0.7.md §2.4, §4 Phase 4D, §5.11).
+ * Fire Sharker v0.9 — Live & Empirical Balance Gates (6 planes / 54 Overhauls / 72 end builds).
  *
- *   1. 75-cell Live Solo T0 Bot Gate: all 5 weapon-bound planes × Core S1–S6 (30 boss cells) + Classic C2–C10
- *      (45 boss cells). Each cell is a direct boss-segment launch at the stage's par Refit build (par P-level +
+ *   1. 114-cell Live Solo T0 Bot Gate: all 6 weapon-bound planes × Core S1–S10 (60 boss cells) + Classic C2–C10
+ *      (54 boss cells). Each cell is a direct boss-segment launch at the stage's par Refit build (par P-level +
  *      the plane's Doctrine Kit resolved at the campaign's par Overhaul / Module counts), flown by the
  *      deterministic `baseline` bot at Threat 0: 0 timeouts and every boss fight inside `[900, 4_200] t`
  *      (`[15, 70] s`).
  *   2. Boss Practice Gate: representative Core & Classic bosses launched through `runKind: 'boss_practice'`
  *      resolve `bossHpMultBps` from their canonical home stage (even when fought elsewhere), inject the
  *      Doctrine Kit at tick 0 (0 tick-0 modals) and clear cleanly with 0 timeouts.
- *   3. Empirical 60-Build Boss-DPS Gate: all 60 legal 5-pick end builds (5 planes × 12) fire at a live boss
+ *   3. Empirical 72-Build Boss-DPS Gate: all 72 legal 5-pick end builds (6 planes × 12) fire at a live boss
  *      part for 300 ticks at canonical standoff distances; every build's realized single-target boss DPS
  *      ratio is ≥ 1.00× bare at the same distance and ≤ 1.60× bare (at 60 px for focused convergence, D-076).
  *      Refit v2: the gate also sweeps every
