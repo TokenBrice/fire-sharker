@@ -71,7 +71,9 @@ export function CombatOverlays({
   readonly actions: GameActions;
 }) {
   const room = snapshot.online;
-  if (room && snapshot.paused && !snapshot.debrief) {
+  const overlay = activeOverlay(snapshot);
+  // A failed display or sector load needs its own Retry / Abort: resuming the room cannot fix it.
+  if (room && snapshot.paused && !snapshot.debrief && overlay !== 'sectorLoadError') {
     // A finished wingmate has already supplied the final input. Only a local
     // reconnect can still block the trailing pilot.
     if (room.status === 'playing' && room.finished[1 - room.pilot]) return null;
@@ -99,7 +101,7 @@ export function CombatOverlays({
       </div>
     );
   }
-  switch (activeOverlay(snapshot)) {
+  switch (overlay) {
     case 'debrief':
       return <DebriefOverlay snapshot={snapshot} actions={actions} />;
     case 'sectorLoadError':

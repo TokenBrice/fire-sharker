@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { once, on } from 'node:events';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { attachRooms } from '../../server/rooms.mjs';
 
 let server: ReturnType<typeof createServer>;
@@ -78,4 +79,28 @@ it('reserves both seats, rejects other builds, and restores unacknowledged input
   resumed.send({ type: 'hash', seq: 3, tick: 0, hash: 20 });
   expect((await host.read('end')).reason).toMatch(/out of sync/);
   expect((await resumed.read('end')).reason).toMatch(/out of sync/);
+});
+
+it('launches a room with every aircraft on the Flight Deck', async () => {
+  expect(WEAPON_PLANE_ORDER).toContain('wpn_chakram');
+  for (const weapon of WEAPON_PLANE_ORDER) {
+    const host = await peer({});
+    const { code } = await host.read('seat');
+    const guest = await peer({ code });
+    await guest.read('seat');
+    for (const p of [host, guest]) p.send({ type: 'ready', weapon, autofire: true });
+    let state = await guest.read('state');
+    while (!state.start) state = await guest.read('state');
+    expect(state.ready, weapon).toEqual([{ weapon, autofire: true }, { weapon, autofire: true }]);
+  }
+});
+
+it.each([
+  ['an unknown aircraft', { weapon: 'wpn_unknown', autofire: true }],
+  ['a missing autofire choice', { weapon: 'wpn_chakram' }],
+])('rejects %s instead of leaving the lobby waiting', async (_label, choice) => {
+  const host = await peer({});
+  await host.read('seat');
+  host.send({ type: 'ready', ...choice });
+  expect((await host.read('end')).reason).toBe('Invalid aircraft.');
 });

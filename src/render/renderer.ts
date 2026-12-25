@@ -14,6 +14,9 @@
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
+// Tauri's strict CSP (src-tauri/tauri.conf.json) omits 'unsafe-eval'. This side-effect import swaps
+// Pixi's `new Function` shader/uniform codegen for polyfills; without it `Application.init` throws.
+import 'pixi.js/unsafe-eval';
 import { BOSSES } from '@content/bosses';
 import { fitActor, slimRasterHeight } from './slimProjection';
 import { ArmorResponse, ThermalCrossings } from './combatReadability';

@@ -2,11 +2,12 @@
  * Fire Sharker v0.9 (b1) — Core-campaign human-bot balance gates (twin of the Classic gates in `humanBalance.test.ts`).
  *
  *  - Default run: one fast `skilled` Fire Shark Core clear (~10 s) with 0 boss timeouts and >= 35% timeout headroom.
- *  - Opt-in (`HUMAN_BALANCE_GATES=1`, ~10 min serial): `average` per-plane clear floors, 5-plane mean, parity spread,
+ *  - Opt-in (`HUMAN_BALANCE_GATES=1`, ~10 min serial): `average` per-plane clear floors, 6-plane mean, parity spread,
  *    boss timeout headroom, and `skilled` floors. Thresholds: re-measured on the v0.9 c1 tree
  *    (`agents/graphics-review/v09/c1/REPORT.md`) minus 3 of 12 seeds (25 pp), clipped at 0.
  */
 import { describe, expect, it } from 'vitest';
+import type { WeaponId } from '@content/types';
 import { ALL_WEAPONS } from './bots/balanceHarness';
 import { bossFightStats, clearCount, gateSeeds, runGateCampaign } from './bots/humanGates';
 
@@ -50,8 +51,17 @@ const CORE_GATES = {
    * Torch 47/48; 12-seed measured: FS 12 / Lancer 9 / Shrike 11 / Wasp 8 / Torch 11 (51/60 = 85.0%, spread 33.3 pp).
    * Raised Shrike/Torch/FS floors to measured −3 seeds (keeping Lancer 8, Wasp 6 non-lowered); mean floor 73% (−10 pp).
    * Core `skilled` 6 seeds: T0 30/30 (100%, 2 pre-existing Torch S6 timeouts: seeds 101/303), T2 30/30 (100%, 0 TO).
+   * 2026-12-25 (D-097/D-100 6-plane roster, 12-seed `average` measured): Bastion 12 / Fire Shark 10 / Lancer 9 /
+   * Shrike 12 / Wasp 8 / Glaive 12 (63/72 = 87.5%, spread 33.3 pp, 0 timeouts). Glaive floor = 12 − 3 = 9 (existing 5 floors untouched).
    */
-  averageFloor: { wpn_flamer: 8, wpn_beam: 8, wpn_spread: 8, wpn_seeker: 6, wpn_flame: 9 } as Record<string, number>,
+  averageFloor: {
+    wpn_flamer: 8,
+    wpn_beam: 8,
+    wpn_spread: 8,
+    wpn_seeker: 6,
+    wpn_flame: 9,
+    wpn_chakram: 9,
+  } satisfies Record<WeaponId, number>,
   averageMeanMin: 0.73,
   averageSpreadMax: 0.42,
   /** `skilled` 6 seeds per plane, measured 6/6 (100%) on every plane across all 10 Core sectors. */
@@ -61,7 +71,7 @@ const CORE_GATES = {
 
 if (process.env.HUMAN_BALANCE_GATES === '1') {
   describe('v0.9 b1 — opt-in Core human-bot gates (HUMAN_BALANCE_GATES=1)', () => {
-    const avg = new Map<string, ReturnType<typeof runGateCampaign>>();
+    const avg = new Map<WeaponId, ReturnType<typeof runGateCampaign>>();
     const averageRuns = (weaponId: (typeof ALL_WEAPONS)[number]) => {
       let runs = avg.get(weaponId);
       if (!runs) {
@@ -71,11 +81,11 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       return runs;
     };
 
-    it(`average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= ${Math.round(CORE_GATES.averageMeanMin * 100)}%, parity spread <= 42 pp`, { timeout: 1_800_000 }, () => {
+    it(`average per-plane 12-seed clear floors (all ${ALL_WEAPONS.length} planes), ${ALL_WEAPONS.length}-plane mean >= ${Math.round(CORE_GATES.averageMeanMin * 100)}%, parity spread <= 42 pp`, { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId));
-        expect(clears, weaponId).toBeGreaterThanOrEqual(CORE_GATES.averageFloor[weaponId]!);
+        expect(clears, weaponId).toBeGreaterThanOrEqual(CORE_GATES.averageFloor[weaponId]);
         rates.push(clears / 12);
       }
       expect(rates.reduce((a, r) => a + r, 0) / rates.length).toBeGreaterThanOrEqual(CORE_GATES.averageMeanMin);

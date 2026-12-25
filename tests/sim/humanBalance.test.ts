@@ -16,6 +16,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { CONTENT_REGISTRY } from '@content/registry';
+import type { WeaponId } from '@content/types';
 import { ALL_PRESETS, ALL_WEAPONS, DEFAULT_SEEDS_12, runHumanTelemetry } from './bots/balanceHarness';
 import { HUMAN_BOT_PRESETS } from './bots/humanBots';
 import { bossFightStats, clearCount, gateSeeds, runGateCampaign } from './bots/humanGates';
@@ -92,7 +93,7 @@ describe('v0.9 m1 — human-like bot determinism & recording smoke', () => {
 
 if (process.env.HUMAN_BALANCE_SWEEP === '1') {
   describe('v0.9 m1 — opt-in 12-seed human balance recording sweep (HUMAN_BALANCE_SWEEP=1)', () => {
-    it('records 12-seed continuous Classic & Core tables for all 5 weapons at average skill', { timeout: 600_000 }, () => {
+    it(`records 12-seed continuous Classic & Core tables for all ${ALL_WEAPONS.length} weapons at average skill`, { timeout: 600_000 }, () => {
       const records: Record<string, unknown>[] = [];
       for (const campaign of ['classic', 'core'] as const) {
         const startSectorId = campaign === 'classic' ? CLASSIC_SECTOR_ORDER[0]! : CONTENT_REGISTRY.sectorOrder[0]!;
@@ -112,7 +113,7 @@ if (process.env.HUMAN_BALANCE_SWEEP === '1') {
         }
       }
       console.log(JSON.stringify(records, null, 2));
-      expect(records).toHaveLength(10);
+      expect(records).toHaveLength(ALL_WEAPONS.length * 2);
     });
   });
 }
@@ -194,10 +195,18 @@ const CLASSIC_GATES = {
    * balance-v5 (D-078): FS 12 / Lancer 12 / Shrike 10 / Wasp 12 / Torch 12 (48 seeds: 48 / 46 / 45 / 48 / 48).
    */
   // plane-parity W0–W3: Shrike restored 45 -> 48/48 (12/12 first-12), so floor returns 7 -> 9 (12 - 3).
-  averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 9, wpn_seeker: 9, wpn_flame: 9 } as Record<string, number>,
-  // 2026-12-19, Threat 0, ordinary fire, seeds 101 × 1..12: all five planes cleared 12/12.
-  // Allow three lost runs across the fleet (5 pp), even if each plane still passes its own floor.
-  averageFleetFloor: 57,
+  // 2026-12-25 (D-097/D-100 6-plane roster): all 6 planes clear 12/12 (72/72, 0 timeouts); wpn_chakram floor = 12 - 3 = 9.
+  averageFloor: {
+    wpn_flamer: 9,
+    wpn_beam: 9,
+    wpn_spread: 9,
+    wpn_seeker: 9,
+    wpn_flame: 9,
+    wpn_chakram: 9,
+  } satisfies Record<WeaponId, number>,
+  // 2026-12-25, Threat 0, ordinary fire, seeds 101 × 1..12: all six planes cleared 12/12 (72/72).
+  // Allow three lost runs across the fleet (<= 4.2 pp), even if each plane still passes its own floor.
+  averageFleetFloor: ALL_WEAPONS.length * 12 - 3,
   /** Max − min plane clear rate (`average`, 12 seeds), c1 corrected bot 8 pp (+2 seeds). */
   averageSpreadMax: 0.25,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
@@ -207,7 +216,7 @@ const CLASSIC_GATES = {
 
 if (process.env.HUMAN_BALANCE_GATES === '1') {
   describe('v0.9 b1 — opt-in Classic human-bot gates (HUMAN_BALANCE_GATES=1)', () => {
-    const avg = new Map<string, ReturnType<typeof runGateCampaign>>();
+    const avg = new Map<WeaponId, ReturnType<typeof runGateCampaign>>();
     const averageRuns = (weaponId: (typeof ALL_WEAPONS)[number]) => {
       let runs = avg.get(weaponId);
       if (!runs) {
@@ -223,12 +232,12 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       expect(clearCount(runs)).toBeGreaterThanOrEqual(CLASSIC_GATES.fireShark48Floor);
     });
 
-    it('average per-plane 12-seed clear floors, at least 57/60 fleet clears, parity spread <= 25 pp', { timeout: 1_800_000 }, () => {
+    it(`average per-plane 12-seed clear floors, at least ${CLASSIC_GATES.averageFleetFloor}/${ALL_WEAPONS.length * 12} fleet clears, parity spread <= 25 pp`, { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       let totalClears = 0;
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId).slice(0, 12));
-        expect(clears, weaponId).toBeGreaterThanOrEqual(CLASSIC_GATES.averageFloor[weaponId]!);
+        expect(clears, weaponId).toBeGreaterThanOrEqual(CLASSIC_GATES.averageFloor[weaponId]);
         totalClears += clears;
         rates.push(clears / 12);
       }
