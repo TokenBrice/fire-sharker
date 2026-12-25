@@ -5,7 +5,7 @@
   "identifier": "com.firesharker.game",
   "build": {
     "beforeBuildCommand": "pnpm build",
-    "beforeDevCommand": "pnpm dev -- --host 127.0.0.1 --port 5173 --strictPort",
+    "beforeDevCommand": "pnpm dev --host 127.0.0.1 --port 5173 --strictPort",
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:5173"
   },

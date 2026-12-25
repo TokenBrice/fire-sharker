@@ -18,9 +18,9 @@ export const pathAliases = {
 
 export default defineConfig({
   base: './',
-  // Tauri-safe: keep the CLI output readable and expose the CLI's TAURI_ENV_* hints.
+  // Tauri-safe: keep the CLI output readable.
   clearScreen: false,
-  envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  envPrefix: ['VITE_'],
   plugins: [react(), {
     name: 'online-coop-rooms',
     configureServer(vite) { if (vite.httpServer) attachRooms(vite.httpServer); },
@@ -38,7 +38,7 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     // Keep Pixi intact to avoid initialization cycles across its class hierarchy.
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 620,
     rolldownOptions: {
       output: {
         // Static (non-dynamic) chunks, evaluated before the entry chunk, so each

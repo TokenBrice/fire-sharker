@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { Texture, RenderTexture, TexturePool, type Application, type Container, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
+import { AbstractRenderer, GlUniformGroupSystem, Texture, RenderTexture, TexturePool, UniformGroup, type Application, type Container, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { SYS_FLAG } from '@content/systemModules';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -1888,5 +1888,32 @@ it('keeps hard-right Prism Lancer pips on the actual P1 and P2 wing pixels', () 
         for (let x = 0; x < pip.w; x++) expect(data[(i + x) * 4 + 3]).toBe(255);
       }
     }
+  }
+});
+
+it('installs the Pixi no-eval polyfills so the strict Tauri CSP cannot block startup', () => {
+  expect(readFileSync(resolve('src/render/renderer.ts'), 'utf8')).toMatch(/^import 'pixi\.js\/unsafe-eval';$/m);
+
+  // Emulate `script-src` without 'unsafe-eval': any code generation throws.
+  const blocked = vi.fn(function () { throw new EvalError('blocked by CSP'); });
+  vi.stubGlobal('Function', blocked);
+  try {
+    const abstractRenderer = AbstractRenderer.prototype as unknown as { _unsafeEvalCheck(): void };
+    expect(() => abstractRenderer._unsafeEvalCheck()).not.toThrow();
+
+    const uniformGroups = GlUniformGroupSystem.prototype as unknown as {
+      _generateUniformsSync(
+        group: UniformGroup,
+        data: Record<string, { location: number; value: number }>,
+      ): (data: Record<string, { location: number; value: number }>, values: Record<string, unknown>, renderer: unknown) => void;
+    };
+    const uniform1f = vi.fn();
+    const group = new UniformGroup({ uGain: { value: 0.5, type: 'f32' } });
+    const data = { uGain: { location: 7, value: 0 } };
+    uniformGroups._generateUniformsSync(group, data)(data, group.uniforms, { gl: { uniform1f } });
+    expect(uniform1f).toHaveBeenCalledWith(7, 0.5);
+    expect(blocked).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
