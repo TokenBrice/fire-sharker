@@ -617,7 +617,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     errors.assertClean();
   });
 
-  test('v03-G3: All 5 Distinct Weapon-Bound Planes at Fixed Pose (1280x720)', async ({ page, browserName }) => {
+  test('v03-G3: All 6 Distinct Weapon-Bound Planes at Fixed Pose (1280x720)', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
     const errors = attachErrorCollector(page);
 
@@ -631,7 +631,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       shortName: WEAPON_PLANES[id].shortKey,
       callsign: WEAPON_PLANES[id].callsign.toUpperCase(),
     }));
-    expect(planes).toHaveLength(5);
+    expect(planes).toHaveLength(6);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1&graphics=high');
@@ -715,7 +715,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       await page.screenshot({ path: `test-results/v03-plane-${plane.shortName}-1280x720.png` });
     }
 
-    // Confirm ALL 5 planes produce substantially distinct 64x64 ship-centered crops
+    // Confirm ALL 6 planes produce substantially distinct 64x64 ship-centered crops
     // (>= 120 distinct pixels with |ΔR|+|ΔG|+|ΔB| >= 30 for every pair).
     for (let i = 0; i < planes.length; i++) {
       for (let j = i + 1; j < planes.length; j++) {
