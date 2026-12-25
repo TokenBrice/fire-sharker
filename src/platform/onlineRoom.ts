@@ -4,6 +4,17 @@ import type { DraftAction } from '@content/v07SimTypes';
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const WATCHDOG_MS = 20_000;
 
+const VALID_WEAPONS = new Set<string>([
+  'wpn_spread',
+  'wpn_flame',
+  'wpn_beam',
+  'wpn_seeker',
+  'wpn_flamer',
+  'wpn_chakram',
+]);
+const DRAFT_ACTION_RE = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
+const KNOWN_PACKET_TYPES = new Set(['pong', 'end', 'seat', 'ack', 'event', 'state']);
+
 type Pilot = 0 | 1;
 type Pair<T> = [T, T];
 type Choice = { weapon: WeaponId; autofire: boolean };
@@ -47,6 +58,115 @@ type Callbacks = {
   draftAvailable(): void;
   ended(message: string): void;
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isPilot(value: unknown): value is Pilot {
+  return value === 0 || value === 1;
+}
+
+function isNonNegInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isBoolPair(value: unknown): value is Pair<boolean> {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    typeof value[0] === 'boolean' &&
+    typeof value[1] === 'boolean'
+  );
+}
+
+function isChoice(value: unknown): value is Choice {
+  return (
+    isRecord(value) &&
+    typeof value.weapon === 'string' &&
+    VALID_WEAPONS.has(value.weapon) &&
+    typeof value.autofire === 'boolean'
+  );
+}
+
+function isReadyPair(value: unknown): value is Pair<Choice | null> {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    (value[0] === null || isChoice(value[0])) &&
+    (value[1] === null || isChoice(value[1]))
+  );
+}
+
+function isStart(value: unknown): value is { seed: number } | null {
+  return value === null || (isRecord(value) && isNonNegInt(value.seed));
+}
+
+function validatePacket(
+  raw: Record<string, unknown>,
+): { status: 'ok'; packet: Packet } | { status: 'unknown' } | { status: 'invalid' } {
+  const type = raw.type;
+  if (typeof type !== 'string') return { status: 'invalid' };
+  if (!KNOWN_PACKET_TYPES.has(type)) return { status: 'unknown' };
+
+  switch (type) {
+    case 'pong':
+      if (raw.t !== undefined && (typeof raw.t !== 'number' || !Number.isFinite(raw.t))) {
+        return { status: 'invalid' };
+      }
+      return { status: 'ok', packet: raw as Packet };
+    case 'end':
+      if (typeof raw.reason !== 'string') return { status: 'invalid' };
+      return { status: 'ok', packet: raw as Packet };
+    case 'seat':
+      if (
+        typeof raw.code !== 'string' ||
+        raw.code.length === 0 ||
+        typeof raw.token !== 'string' ||
+        raw.token.length === 0 ||
+        !isPilot(raw.pilot) ||
+        !isNonNegInt(raw.received)
+      ) {
+        return { status: 'invalid' };
+      }
+      return { status: 'ok', packet: raw as Packet };
+    case 'ack':
+      if (!isNonNegInt(raw.seq)) return { status: 'invalid' };
+      return { status: 'ok', packet: raw as Packet };
+    case 'event':
+      if (!isNonNegInt(raw.id) || !isPilot(raw.pilot) || !isNonNegInt(raw.tick)) {
+        return { status: 'invalid' };
+      }
+      if (raw.kind === 'input') {
+        if (!isNonNegInt(raw.mask) || raw.mask > 65535) return { status: 'invalid' };
+        return { status: 'ok', packet: raw as Packet };
+      }
+      if (raw.kind === 'draft') {
+        if (typeof raw.action !== 'string' || !DRAFT_ACTION_RE.test(raw.action)) {
+          return { status: 'invalid' };
+        }
+        return { status: 'ok', packet: raw as Packet };
+      }
+      return { status: 'invalid' };
+    case 'state':
+      if (
+        (raw.campaign !== 'core' && raw.campaign !== 'classic') ||
+        !isBoolPair(raw.connected) ||
+        !isBoolPair(raw.held) ||
+        !isReadyPair(raw.ready) ||
+        !isStart(raw.start) ||
+        (raw.finished !== undefined && !isBoolPair(raw.finished)) ||
+        (raw.reconnectMs !== undefined &&
+          raw.reconnectMs !== null &&
+          (typeof raw.reconnectMs !== 'number' || !Number.isFinite(raw.reconnectMs) || raw.reconnectMs < 0))
+      ) {
+        return { status: 'invalid' };
+      }
+      return { status: 'ok', packet: raw as Packet };
+    default:
+      return { status: 'unknown' };
+  }
+}
 
 export function roomEndpoint(): string | null {
   const configured = import.meta.env.VITE_COOP_URL;
@@ -202,17 +322,22 @@ export class OnlineRoom {
         this.end('Invalid room response.');
         return;
       }
-      if (
-        !parsed ||
-        typeof parsed !== 'object' ||
-        Array.isArray(parsed) ||
-        typeof (parsed as { type?: unknown }).type !== 'string'
-      ) {
+      if (!isRecord(parsed)) {
         this.end('Invalid room response.');
         return;
       }
-      const packet = parsed as Packet;
-      this.armWatchdog(ws);
+      const checked = validatePacket(parsed);
+      if (checked.status === 'invalid') {
+        this.end('Invalid room response.');
+        return;
+      }
+      if (checked.status === 'unknown') {
+        return;
+      }
+      const packet = checked.packet;
+      if (packet.type !== 'end') {
+        this.armWatchdog(ws);
+      }
       switch (packet.type) {
         case 'pong':
           break;

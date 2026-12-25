@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import worker, {
   CoopRooms,
   GRACE_MS,
+  HELLO_TIMEOUT_MS,
   WATCHDOG_MS,
   createWorker,
   type CoopWorker,
@@ -9,13 +10,16 @@ import worker, {
 
 interface FakeSocket {
   accepted: boolean;
+  readyState?: number;
   closedCode: number | null;
+  closeCalls: Array<{ code: number; reason?: string | undefined }>;
   sent: string[];
   attachment: unknown;
   throwOnSend: boolean;
+  onSend?: (data: string | Uint8Array) => void;
   accept(): void;
   send(data: string | Uint8Array): void;
-  close(code?: number): void;
+  close(code?: number, reason?: string): void;
   serializeAttachment(value: unknown): void;
   deserializeAttachment(): unknown;
   addEventListener(type: string, listener: (event: { data?: unknown }) => void): void;
@@ -25,6 +29,7 @@ interface FakeSocket {
 interface FakeStorage {
   map: Map<string, unknown>;
   alarmAt: number | null;
+  onPut?: (key: string, value: unknown) => void;
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<boolean>;
@@ -52,6 +57,7 @@ function createFakeStorage(): FakeStorage {
     },
     async put(key: string, value: unknown) {
       map.set(key, structuredClone(value));
+      storage.onPut?.(key, value);
     },
     async delete(key: string) {
       return map.delete(key);
@@ -80,6 +86,7 @@ function createHibernationPair(
   client = {
     accepted: true,
     closedCode: null,
+    closeCalls: [],
     sent: [],
     attachment: null,
     throwOnSend: false,
@@ -88,7 +95,8 @@ function createHibernationPair(
       if (typeof data === 'string') client.sent.push(data);
       onServerMessage(server, data);
     },
-    close(code = 1000) {
+    close(code = 1000, reason?: string) {
+      client.closeCalls.push({ code, reason });
       if (client.closedCode !== null) return;
       client.closedCode = code;
       for (const fn of clientListeners.get('close') ?? []) fn({});
@@ -119,6 +127,7 @@ function createHibernationPair(
   server = {
     accepted: false,
     closedCode: null,
+    closeCalls: [],
     sent: [],
     attachment: null,
     throwOnSend: false,
@@ -127,10 +136,12 @@ function createHibernationPair(
     },
     send(data: string | Uint8Array) {
       if (server.throwOnSend) throw new Error('Simulated broken peer socket');
+      server.onSend?.(data);
       if (typeof data === 'string') server.sent.push(data);
       for (const fn of clientListeners.get('message') ?? []) fn({ data });
     },
-    close(code = 1000) {
+    close(code = 1000, reason?: string) {
+      server.closeCalls.push({ code, reason });
       if (server.closedCode !== null) return;
       server.closedCode = code;
       if (client.closedCode === null) {
@@ -154,6 +165,7 @@ function createHibernationPair(
 function createTestEnv(
   opts: {
     now?: () => number;
+    randomHex?: (byteLength: number) => string;
     maxSockets?: number;
     createLimit?: number;
     createWindowMs?: number;
@@ -161,7 +173,7 @@ function createTestEnv(
   } = {},
 ) {
   let clockNow = opts.now ?? (() => Date.now());
-  const testWorker = opts.customWorker ?? createWorker({ now: () => clockNow() });
+  const testWorker = opts.customWorker ?? createWorker({ now: () => clockNow(), randomHex: opts.randomHex });
   let doCalls = 0;
   const routedIds: string[] = [];
   const sockets = new Map<Response, FakeSocket>();
@@ -384,7 +396,7 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     const host2 = await connect({}, { ip: '203.0.113.10' });
     const code2 = String(host2.next('seat').code);
     expect(code1).not.toBe(code2);
-    expect(routedIds).toEqual([code1, code2]);
+    expect(routedIds).toEqual(['ip:203.0.113.10', code1, 'ip:203.0.113.10', code2]);
 
     // Third create within window from the same IP is rate limited with 429.
     const limited = await testWorker.fetch(
@@ -436,7 +448,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     });
 
     const host = await connect({});
-    const code = String(host.next('seat').code);
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
     const slot = getDo(code);
     expect(slot.ctx.storage.alarmAt).not.toBeNull();
     expect(slot.ctx.hibernatedSockets.size).toBe(1);
@@ -556,7 +569,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     const { connect, evictDo } = createTestEnv({ now: () => clock });
 
     const host = await connect({});
-    const code = String(host.next('seat').code);
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
     const guest = await connect({ code });
     guest.next('seat');
     host.drain('state');
@@ -582,7 +596,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     const { connect, serverOf, flush } = createTestEnv({ now: () => clock });
 
     const host = await connect({});
-    const code = String(host.next('seat').code);
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
     const guest = await connect({ code });
     guest.next('seat');
     guest.drain('state');
@@ -610,7 +625,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
   it('enforces maxSockets cap with HTTP 503 inside CoopRooms', async () => {
     const { env, worker: testWorker, connect } = createTestEnv({ maxSockets: 1 });
     const host = await connect({});
-    const code = String(host.next('seat').code);
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
     const overflow = await testWorker.fetch(
       new Request('https://coop.example/coop?code=' + code, {
         headers: { origin: 'https://tokenbrice.github.io', upgrade: 'websocket' },
@@ -641,7 +657,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     let clock = 0;
     const { connect, getDo } = createTestEnv({ now: () => clock });
     const host = await connect({});
-    const code = String(host.next('seat').code);
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
     const guest = await connect({ code });
     const { token } = guest.next('seat');
     await host.send(ready);
@@ -692,5 +709,401 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     await guest.send({ ...result, ...change });
     expect(host.next('end').reason).toMatch(/out of sync/);
     expect(guest.next('end').reason).toMatch(/out of sync/);
+  });
+
+  it('persists ordered input, draft, and unmatched hash before ack so live DO wake preserves sequence, history, and hash continuity', async () => {
+    let clock = 400_000;
+    const { connect, getDo, evictDo, serverOf } = createTestEnv({ now: () => clock });
+
+    const host = await connect({});
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
+    const guest = await connect({ code });
+    const { token: guestToken } = guest.next('seat');
+    await host.send(ready);
+    await guest.send(ready);
+    host.drain('state');
+    guest.drain('state');
+
+    const slot = getDo(code);
+    const order: string[] = [];
+    slot.ctx.storage.onPut = (key) => {
+      if (key === 'room_snapshot_v1') order.push('storage.put');
+    };
+    serverOf(host.client).onSend = (raw) => {
+      if (typeof raw === 'string') {
+        const pkt = JSON.parse(raw) as { type: string };
+        order.push(`host.send:${pkt.type}`);
+      }
+    };
+
+    // Ordered input + draft + unmatched hash with NO hold or disconnect in between.
+    await host.send({ type: 'input', seq: 1, tick: 0, mask: 4 });
+    expect(host.next('ack')).toEqual({ type: 'ack', seq: 1 });
+    expect(order.indexOf('storage.put')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('storage.put')).toBeLessThan(order.indexOf('host.send:ack'));
+
+    await guest.send({ type: 'input', seq: 1, tick: 0, mask: 8 });
+    expect(guest.next('ack')).toEqual({ type: 'ack', seq: 1 });
+
+    await host.send({ type: 'draft', seq: 2, tick: 0, action: 'pick_0' });
+    expect(host.next('ack')).toEqual({ type: 'ack', seq: 2 });
+
+    await host.send({ type: 'hash', seq: 3, tick: 0, hash: 0x12345678 });
+    expect(host.next('ack')).toEqual({ type: 'ack', seq: 3 });
+
+    // Wake a hibernated DO while BOTH sockets remain open (no hold/disconnect occurred).
+    evictDo(code);
+
+    // Sequence & next continuity: host's seq 4 (tick 1) MUST be accepted and broadcast as id 4.
+    await host.send({ type: 'input', seq: 4, tick: 1, mask: 1 });
+    expect(host.next('ack')).toEqual({ type: 'ack', seq: 4 });
+    expect(guest.drain('event').at(-1)).toMatchObject({ id: 4, kind: 'input', pilot: 0, tick: 1, mask: 1 });
+
+    // History continuity: guest reconnects from cursor 0 and receives all 4 ordered events.
+    await guest.close();
+    const resumed = await connect({ code, token: guestToken, cursor: 0 });
+    expect(resumed.next('seat')).toMatchObject({ pilot: 1, received: 1 });
+    expect(resumed.next('event')).toMatchObject({ id: 1, kind: 'input', pilot: 0, tick: 0, mask: 4 });
+    expect(resumed.next('event')).toMatchObject({ id: 2, kind: 'input', pilot: 1, tick: 0, mask: 8 });
+    expect(resumed.next('event')).toMatchObject({ id: 3, kind: 'draft', pilot: 0, tick: 0, action: 'pick_0' });
+    expect(resumed.next('event')).toMatchObject({ id: 4, kind: 'input', pilot: 0, tick: 1, mask: 1 });
+
+    // Unmatched hash continuity: guest sends a conflicting hash for tick 0 -> desync detected!
+    await resumed.send({ type: 'hash', seq: 2, tick: 0, hash: 0xdeadbeef });
+    expect(host.next('end').reason).toMatch(/out of sync/);
+    expect(resumed.next('end').reason).toMatch(/out of sync/);
+  });
+
+  it('retries colliding creates across DOs, reserves codes atomically before hello, and returns 503 after 8 collisions', async () => {
+    const seq = [
+      'AAAA1111',
+      'AAAA1111',
+      'BBBB2222',
+      'CCCC3333',
+      'CCCC3333',
+      'DDDD4444',
+      ...Array(8).fill('AAAA1111'),
+    ];
+    let idx = 0;
+    const { env, worker: testWorker, connect, socketOf, flush, getDo } = createTestEnv({
+      randomHex: () => seq[idx++] ?? 'FFFF9999',
+      createLimit: 20,
+    });
+
+    // Host 1 creates AAAA1111.
+    const host1 = await connect({});
+    expect(host1.next('seat').code).toBe('AAAA1111');
+
+    // Host 2 initially collides on AAAA1111 (409 from DO), Worker retries and creates BBBB2222.
+    const host2 = await connect({});
+    expect(host2.next('seat').code).toBe('BBBB2222');
+    expect(getDo('AAAA1111').instance.hub.roomCount()).toBe(1);
+    expect(getDo('BBBB2222').instance.hub.roomCount()).toBe(1);
+
+    // Guest 2 joins BBBB2222 and reaches Host 2 in its owning DO.
+    const guest2 = await connect({ code: 'BBBB2222' });
+    expect(guest2.next('seat')).toMatchObject({ code: 'BBBB2222', pilot: 1 });
+
+    // Atomic reservation before hello: Host A upgrades on CCCC3333 without sending hello yet.
+    const pendingRes = await testWorker.fetch(
+      new Request('https://coop.example/coop', {
+        headers: { origin: 'https://tokenbrice.github.io', upgrade: 'websocket' },
+      }),
+      env,
+    );
+    expect(pendingRes.status).toBe(200);
+    const hostA = createPeer(socketOf(pendingRes), flush);
+
+    // Host B collides on reserved CCCC3333 (409 before WS upgrade) and retries onto DDDD4444.
+    const hostB = await connect({});
+    expect(hostB.next('seat').code).toBe('DDDD4444');
+
+    // Host A now sends hello and claims CCCC3333 cleanly.
+    await hostA.send({ type: 'hello', version: 'cf-test' });
+    expect(hostA.next('seat').code).toBe('CCCC3333');
+
+    // 8 consecutive collisions exhaust retries and return 503.
+    const exhausted = await testWorker.fetch(
+      new Request('https://coop.example/coop', {
+        headers: { origin: 'https://tokenbrice.github.io', upgrade: 'websocket' },
+      }),
+      env,
+    );
+    expect(exhausted.status).toBe(503);
+  });
+
+  it('preserves unseated connectedAt in socket attachment and closes idle unseated sockets at the first hello alarm after wake', async () => {
+    let clock = 500_000;
+    const { env, worker: testWorker, socketOf, getDo, evictDo } = createTestEnv({
+      now: () => clock,
+      randomHex: () => 'CAFEBABE',
+    });
+
+    const res = await testWorker.fetch(
+      new Request('https://coop.example/coop', {
+        headers: { origin: 'https://tokenbrice.github.io', upgrade: 'websocket' },
+      }),
+      env,
+    );
+    const client = socketOf(res);
+    const slot = getDo('CAFEBABE');
+    expect(slot.ctx.storage.alarmAt).toBe(clock + HELLO_TIMEOUT_MS + 1);
+
+    // Hibernate/evict the DO before the first hello alarm fires.
+    const woken = evictDo('CAFEBABE');
+    clock = woken.ctx.storage.alarmAt!;
+    await woken.instance.alarm();
+
+    expect(client.closedCode).toBe(1000);
+    expect(woken.ctx.storage.alarmAt).toBeNull();
+    expect(woken.instance.hub.roomCount()).toBe(0);
+  });
+
+  it('ignores closing, mismatched-token, wrong-code, and disconnected-seat sockets during hydration', async () => {
+    let clock = 600_000;
+    const { connect, getDo, evictDo, serverOf } = createTestEnv({ now: () => clock });
+
+    const host = await connect({});
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
+    const guest1 = await connect({ code });
+    const guest1Seat = guest1.next('seat');
+    const guest1Server = serverOf(guest1.client);
+
+    // Scenario A: Guest 1 disconnects in lobby and Guest 2 reclaims pilot 1 with a new token.
+    await guest1.close();
+    const guest2 = await connect({ code });
+    const guest2Seat = guest2.next('seat');
+    expect(guest2Seat.token).not.toBe(guest1Seat.token);
+
+    // Inject stale open zombie sockets: (1) old token for pilot 1, (2) wrong room code, (3) CLOSING readyState for pilot 0.
+    const slot = getDo(code);
+    const zombieOldToken: FakeSocket = {
+      accepted: true,
+      readyState: 1,
+      closedCode: null,
+      closeCalls: [],
+      sent: [],
+      attachment: {
+        mode: 'join',
+        routedCode: code,
+        connectedAt: clock,
+        closed: false,
+        seat: { code, pilot: 1, token: guest1Seat.token, lastRx: clock + 5000 },
+      },
+      throwOnSend: false,
+      accept() {},
+      send() {},
+      close(c = 1000) {
+        zombieOldToken.closedCode = c;
+      },
+      serializeAttachment(v: unknown) {
+        zombieOldToken.attachment = structuredClone(v);
+      },
+      deserializeAttachment() {
+        return structuredClone(zombieOldToken.attachment);
+      },
+      addEventListener() {},
+      emit() {},
+    };
+    const zombieWrongCode: FakeSocket = {
+      ...zombieOldToken,
+      closedCode: null,
+      closeCalls: [],
+      attachment: {
+        mode: 'join',
+        routedCode: 'OTHER999',
+        connectedAt: clock,
+        closed: false,
+        seat: { code: 'OTHER999', pilot: 1, token: guest2Seat.token, lastRx: clock + 5000 },
+      },
+      close(c = 1000) {
+        zombieWrongCode.closedCode = c;
+      },
+      deserializeAttachment() {
+        return structuredClone(zombieWrongCode.attachment);
+      },
+    };
+    const closingPilot0: FakeSocket = {
+      ...zombieOldToken,
+      readyState: 2, // CLOSING
+      closedCode: null,
+      closeCalls: [],
+      attachment: {
+        mode: 'create',
+        routedCode: code,
+        connectedAt: clock,
+        closed: false,
+        seat: { code, pilot: 0, token: hostSeat.token, lastRx: clock + 9000 },
+      },
+      close(c = 1000) {
+        closingPilot0.closedCode = c;
+      },
+      deserializeAttachment() {
+        return structuredClone(closingPilot0.attachment);
+      },
+    };
+    slot.ctx.hibernatedSockets.add(zombieOldToken);
+    slot.ctx.hibernatedSockets.add(zombieWrongCode);
+    slot.ctx.hibernatedSockets.add(closingPilot0);
+    // Sanity check old closed server socket had its attachment invalidated.
+    expect(guest1Server.deserializeAttachment()).toEqual({ closed: true });
+
+    // Wake DO: stale/closing sockets are rejected/closed, while real host & guest2 stay bound!
+    evictDo(code);
+    await host.send({ type: 'ping', t: 1 });
+    expect(host.next('pong')).toEqual({ type: 'pong', t: 1 });
+    await guest2.send({ type: 'ping', t: 2 });
+    expect(guest2.next('pong')).toEqual({ type: 'pong', t: 2 });
+    expect(zombieOldToken.closedCode).toBe(1000);
+    expect(zombieWrongCode.closedCode).toBe(1000);
+    expect(closingPilot0.closedCode).toBe(1000);
+
+    // Scenario B: Start game, disconnect guest2, inject open zombie carrying guest2's token -> must NOT resurrect disconnected pilot!
+    await host.send(ready);
+    await guest2.send(ready);
+    await guest2.close();
+    host.drain('state');
+
+    const zombieResurrect: FakeSocket = {
+      ...zombieOldToken,
+      readyState: 1,
+      closedCode: null,
+      closeCalls: [],
+      attachment: {
+        mode: 'join',
+        routedCode: code,
+        connectedAt: clock,
+        closed: false,
+        seat: { code, pilot: 1, token: guest2Seat.token, lastRx: clock + 5000 },
+      },
+      close(c = 1000) {
+        zombieResurrect.closedCode = c;
+      },
+      deserializeAttachment() {
+        return structuredClone(zombieResurrect.attachment);
+      },
+    };
+    slot.ctx.hibernatedSockets.add(zombieResurrect);
+    evictDo(code);
+    await host.send({ type: 'hold', value: true });
+    expect(zombieResurrect.closedCode).toBe(1000);
+    expect(host.next('state')).toMatchObject({ connected: [true, false] });
+  });
+
+  it('enforces shared per-IP creation quota across distinct Worker isolates via IP-keyed DO storage', async () => {
+    let clock = 700_000;
+    const { env, evictDo, getDo } = createTestEnv({
+      now: () => clock,
+      createLimit: 2,
+      createWindowMs: 60_000,
+    });
+    const workerA = createWorker({ now: () => clock });
+    const workerB = createWorker({ now: () => clock });
+
+    const reqFor = (ip: string) =>
+      new Request('https://coop.example/coop', {
+        headers: {
+          origin: 'https://tokenbrice.github.io',
+          upgrade: 'websocket',
+          'cf-connecting-ip': ip,
+        },
+      });
+
+    // Isolate A consumes 1 of 2; Isolate B consumes 2 of 2 on the shared IP DO.
+    const r1 = await workerA.fetch(reqFor('198.51.100.7'), env);
+    expect(r1.status).toBe(200);
+    const r2 = await workerB.fetch(reqFor('198.51.100.7'), env);
+    expect(r2.status).toBe(200);
+
+    // Both isolates are now blocked with 429, even across IP DO eviction.
+    evictDo('ip:198.51.100.7');
+    const r3 = await workerA.fetch(reqFor('198.51.100.7'), env);
+    expect(r3.status).toBe(429);
+    expect(Number(r3.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    const r4 = await workerB.fetch(reqFor('198.51.100.7'), env);
+    expect(r4.status).toBe(429);
+
+    // Distinct IP uses its own DO and is unaffected.
+    const otherIp = await workerB.fetch(reqFor('198.51.100.8'), env);
+    expect(otherIp.status).toBe(200);
+
+    // Advancing past windowMs and running alarm prunes IP DO storage and restores quota.
+    const ipSlot = getDo('ip:198.51.100.7');
+    clock += 60_001;
+    await ipSlot.instance.alarm();
+    expect(ipSlot.ctx.storage.map.size).toBe(0);
+    expect(ipSlot.ctx.storage.alarmAt).toBeNull();
+
+    const r5 = await workerA.fetch(reqFor('198.51.100.7'), env);
+    expect(r5.status).toBe(200);
+  });
+
+  it('sends reciprocal close frames in webSocketClose with normalized codes when not already closed', async () => {
+    const { connect, getDo, serverOf } = createTestEnv();
+
+    const host = await connect({});
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
+    const slot = getDo(code);
+    const hostServer = serverOf(host.client);
+
+    // Normal close code 1001 while socket is CLOSING (readyState = 2).
+    hostServer.readyState = 2;
+    await slot.instance.webSocketClose(hostServer, 1001, 'going away', true);
+    expect(hostServer.closeCalls).toEqual([{ code: 1001, reason: 'going away' }]);
+
+    // Non-sendable close codes (1005, 1006, 1015) normalize to 1000.
+    for (const badCode of [1005, 1006, 1015]) {
+      const dummy: FakeSocket = {
+        accepted: true,
+        readyState: 2,
+        closedCode: null,
+        closeCalls: [],
+        sent: [],
+        attachment: null,
+        throwOnSend: false,
+        accept() {},
+        send() {},
+        close(c = 1000, r?: string) {
+          dummy.closeCalls.push({ code: c, reason: r });
+          dummy.closedCode = c;
+        },
+        serializeAttachment() {},
+        deserializeAttachment() {
+          return null;
+        },
+        addEventListener() {},
+        emit() {},
+      };
+      await slot.instance.webSocketClose(dummy, badCode, 'abnormal', false);
+      expect(dummy.closeCalls).toEqual([{ code: 1000, reason: 'abnormal' }]);
+    }
+
+    // Already CLOSED socket (readyState = 3) does not call ws.close again.
+    const closedSock: FakeSocket = {
+      accepted: true,
+      readyState: 3,
+      closedCode: 1000,
+      closeCalls: [],
+      sent: [],
+      attachment: null,
+      throwOnSend: false,
+      accept() {},
+      send() {},
+      close(c = 1000, r?: string) {
+        closedSock.closeCalls.push({ code: c, reason: r });
+      },
+      serializeAttachment() {},
+      deserializeAttachment() {
+        return null;
+      },
+      addEventListener() {},
+      emit() {},
+    };
+    await slot.instance.webSocketClose(closedSock, 1000, 'done', true);
+    expect(closedSock.closeCalls).toEqual([]);
   });
 });

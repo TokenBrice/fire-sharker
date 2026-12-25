@@ -1,4 +1,5 @@
 export const GRACE_MS: number;
+export const HELLO_TIMEOUT_MS: number;
 export const IDLE_LOBBY_TTL_MS: number;
 export const WATCHDOG_MS: number;
 export const MAX_SOCKETS: number;
@@ -36,6 +37,8 @@ export function createWorker(options?: CoopWorkerOptions): CoopWorker;
 export class CoopRooms {
   readonly hub: {
     roomCount(): number;
+    hasRoom(code: string): boolean;
+    canReattach(reattach: unknown): boolean;
     sweep(): void;
     nextDeadline(): number | null;
     exportSnapshot(): unknown;

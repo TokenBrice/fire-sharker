@@ -177,7 +177,42 @@ it.each([
   ['JSON array', '[]'],
   ['object without string type', '{"foo":1}'],
   ['binary/non-string payload', new Uint8Array([1, 2, 3])],
-])('rejects malformed packet shapes cleanly (%s)', (_label, payload) => {
+  ['incomplete state missing connected/held', JSON.stringify({ type: 'state', campaign: 'core' })],
+  [
+    'state with non-boolean connected array',
+    JSON.stringify({
+      type: 'state',
+      campaign: 'core',
+      connected: [true, 'yes'],
+      held: [false, false],
+      ready: [null, null],
+      start: null,
+    }),
+  ],
+  [
+    'state with malformed finished array',
+    JSON.stringify({
+      type: 'state',
+      campaign: 'core',
+      connected: [true, true],
+      held: [false, false],
+      finished: [true],
+      ready: [null, null],
+      start: null,
+    }),
+  ],
+  [
+    'event with out-of-range pilot',
+    JSON.stringify({ type: 'event', id: 1, pilot: 2, tick: 0, kind: 'input', mask: 4 }),
+  ],
+  [
+    'event with invalid draft action',
+    JSON.stringify({ type: 'event', id: 1, pilot: 0, tick: 0, kind: 'draft', action: 'hack' }),
+  ],
+  ['seat missing token', JSON.stringify({ type: 'seat', pilot: 0, code: 'ABCD1234', received: 0 })],
+  ['end with non-string reason', JSON.stringify({ type: 'end', reason: 123 })],
+  ['pong with non-numeric timestamp', JSON.stringify({ type: 'pong', t: 'bad' })],
+])('rejects malformed packet shapes cleanly without throwing (%s)', (_label, payload) => {
   vi.useFakeTimers();
   vi.stubGlobal('WebSocket', Socket);
   const ended = vi.fn();
@@ -190,7 +225,55 @@ it.each([
   room.connect();
   const ws = Socket.latest;
   ws.onopen();
-  ws.receiveRaw(payload);
+  ws.receive({ type: 'seat', pilot: 0, code: 'ABCD1234', token: 'tok', received: 0 });
+  const beforeConnected = [...room.view.connected];
+  expect(() => ws.receiveRaw(payload)).not.toThrow();
   expect(ended).toHaveBeenCalledWith('Invalid room response.');
   expect(room.view.status).toBe('ended');
+  expect(room.view.connected).toEqual(beforeConnected);
+});
+
+it('ignores unknown packet types without throwing, mutating state, or resetting the silence watchdog', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('WebSocket', Socket);
+  const changed = vi.fn();
+  const ended = vi.fn();
+  const room = new OnlineRoom('ws://localhost/coop', 'test', 'ABCD1234', 'core', {
+    changed,
+    draftAvailable: vi.fn(),
+    ended,
+    launch: vi.fn(),
+  });
+  room.connect();
+  const ws = Socket.latest;
+  ws.onopen();
+  ws.receive({ type: 'seat', pilot: 0, code: 'ABCD1234', token: 'tok', received: 0 });
+  ws.receive({
+    type: 'state',
+    campaign: 'core',
+    ready: [
+      { weapon: 'wpn_spread', autofire: true },
+      { weapon: 'wpn_beam', autofire: true },
+    ],
+    connected: [true, true],
+    held: [false, false],
+    start: { seed: 7 },
+  });
+  changed.mockClear();
+
+  // Send unknown packets periodically — they must NOT reset the 20s silence watchdog.
+  Socket.syncClose = false;
+  for (let i = 0; i < 3; i++) {
+    vi.advanceTimersByTime(5_000);
+    expect(() => ws.receive({ type: 'unknown_future_packet', payload: i })).not.toThrow();
+    expect(room.view.status).toBe('playing');
+    expect(changed).not.toHaveBeenCalled();
+  }
+
+  // After 20s total since the last valid packet, the silence watchdog MUST fire.
+  vi.advanceTimersByTime(WATCHDOG_MS - 15_000);
+  expect(ws.closeCalls).toBe(1);
+  expect(room.view.status).toBe('reconnecting');
+  expect(ended).not.toHaveBeenCalled();
+  room.close();
 });
