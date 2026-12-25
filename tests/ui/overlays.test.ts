@@ -1527,7 +1527,7 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
     expect(fsRootBlock).not.toMatch(/--cobalt\s*:/);
 
     expect(v8Css).toMatch(/\.fs-v8ui \.hue-lime\s*\{[^}]*--hue:\s*var\(--lime\)/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt\)/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt(?:,\s*#4294ff)?\)/);
     expect(v8Css).toMatch(/\.fs-v8ui \.tone-cobalt\s*\{[^}]*--tone:\s*var\(--cobalt\);[^}]*color:\s*var\(--cobalt\)/);
   });
 

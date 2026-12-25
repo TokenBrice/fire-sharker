@@ -343,7 +343,11 @@ export class CoopRooms {
           connectedAt: cand.connectedAt,
         });
       }
+      const reconciled = this.hub.reconcileDisconnectedSeats();
       this.hydrated = true;
+      if (reconciled) {
+        await this.flushState();
+      }
     })();
     try {
       await this.hydrating;

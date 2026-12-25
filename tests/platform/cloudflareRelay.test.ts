@@ -1106,4 +1106,58 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     await slot.instance.webSocketClose(closedSock, 1000, 'done', true);
     expect(closedSock.closeCalls).toEqual([]);
   });
+
+  it('reconciles a CLOSING socket skipped during hibernation wake in a long game without immediate expiry', async () => {
+    let clock = 50_000;
+    const { connect, getDo, evictDo, serverOf } = createTestEnv({ now: () => clock });
+
+    const host = await connect({});
+    const code = String(host.next('seat').code);
+    const guest = await connect({ code });
+    guest.next('seat');
+    await host.send({ type: 'ready', weapon: 'wpn_spread', autofire: true });
+    await guest.send({ type: 'ready', weapon: 'wpn_beam', autofire: true });
+    host.drain('state');
+    guest.drain('state');
+
+    // Advance well beyond GRACE_MS while both pilots actively heartbeat (fresh lastRx, stale pre-game lastSeen).
+    clock += GRACE_MS * 3;
+    await host.send({ type: 'ping', t: clock });
+    host.next('pong');
+    await guest.send({ type: 'ping', t: clock });
+    guest.next('pong');
+    const guestServer = serverOf(guest.client);
+    // Simulate DO hibernation eviction followed by wake via webSocketClose while guest's socket is CLOSING (2).
+    guestServer.readyState = 2;
+    evictDo(code);
+    const woken = getDo(code);
+    await woken.instance.webSocketClose(guestServer, 1001, 'going away', true);
+
+    // Peer receives disconnect/hold state with a full GRACE_MS window immediately on wake.
+    expect(guestServer.closeCalls.at(-1)).toEqual({ code: 1001, reason: 'going away' });
+    const state = host.next('state');
+    expect(state).toMatchObject({
+      connected: [true, false],
+      held: [false, true],
+      reconnectMs: GRACE_MS,
+    });
+
+    // Running an alarm right after wake must NOT expire the room early from stale pre-hibernation lastSeen.
+    clock += 1000;
+    await woken.instance.alarm();
+    expect(woken.instance.hub.roomCount()).toBe(1);
+    expect(host.drain('end')).toEqual([]);
+
+    // Keep host heartbeating until the fresh GRACE_MS window elapses, then alarm expires the room cleanly.
+    const expireAt = clock + GRACE_MS;
+    while (clock < expireAt) {
+      clock = Math.min(expireAt, clock + 10_000);
+      await host.send({ type: 'ping', t: clock });
+      host.next('pong');
+    }
+    clock += 5;
+    await woken.instance.alarm();
+    expect(woken.instance.hub.roomCount()).toBe(0);
+    expect(host.next('end').reason).toMatch(/expired after disconnection/);
+  });
 });

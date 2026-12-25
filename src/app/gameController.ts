@@ -1425,7 +1425,7 @@ export class GameController implements GameActions {
       this.online &&
       !this.onlineSectorLoadHold &&
       !this.online.view.finished.some(Boolean) &&
-      !this.online.view.held?.[this.online.view.pilot]
+      (!this.online.view.held?.[this.online.view.pilot] || this.onlineContextHold)
     ) {
       this.onlineSectorLoadHold = true;
       this.online.hold(true);
@@ -1764,7 +1764,7 @@ export class GameController implements GameActions {
         }
         if (this.online) {
           if (lost) {
-            if (!this.online.view.held?.[this.online.view.pilot]) {
+            if (!this.online.view.held?.[this.online.view.pilot] || this.onlineSectorLoadHold) {
               this.onlineContextHold = true;
               this.online.hold(true);
             }
@@ -2933,6 +2933,7 @@ export class GameController implements GameActions {
           const blocked = this.online.blocked;
           if (this.paused !== blocked) this.inputPoller.clearHeldUntilRelease();
           this.paused = blocked;
+          if (!blocked) this.clearScopedStorageWarning('runtime_error');
           this.syncLoopRunState();
           this.syncInputCapture();
         }
@@ -3167,6 +3168,10 @@ export class GameController implements GameActions {
   setPaused(paused: boolean): void {
     if (!paused && (this.webglContextLost || this.onlineContextHold || this.onlineSectorLoadHold)) return;
     if (this.online) {
+      if (!paused) {
+        this.clearScopedStorageWarning('runtime_error');
+        this.pushSnapshot();
+      }
       this.online.hold(paused);
       return;
     }

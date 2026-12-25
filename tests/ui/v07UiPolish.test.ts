@@ -376,7 +376,7 @@ describe('stylesheets', () => {
     expect(tokens).toMatch(/--t-micro:\s*11px;/);
     expect(tokens).toMatch(/--cobalt:\s*#4294ff;/);
     expect(ARCADE_CSS).toMatch(/grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-    expect(V8_CSS).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*#4294ff/);
+    expect(V8_CSS).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt,\s*#4294ff\)/);
     expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-fd-deck\s*\{[^}]*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
   });
 

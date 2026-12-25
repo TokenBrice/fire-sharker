@@ -129,6 +129,38 @@ export function createRoomHub(options = {}) {
     notifyStateChange();
   }
 
+  function reconcileDisconnectedSeats() {
+    const t = now();
+    let changed = false;
+    for (const room of Array.from(rooms.values())) {
+      if (!rooms.has(room.code)) continue;
+      const missingSeats = [];
+      for (const p of room.slots) {
+        if (p && !p.disconnected && !p.ws) {
+          missingSeats.push(p);
+        }
+      }
+      if (missingSeats.length === 0) continue;
+      changed = true;
+      for (const targetSeat of missingSeats) {
+        targetSeat.ws = null;
+        targetSeat.disconnected = true;
+        targetSeat.lastSeen = t;
+      }
+      if ((!room.start && room.slots.every((p) => !p?.ws)) || isAllFinishedOffline(room)) {
+        rooms.delete(room.code);
+        continue;
+      }
+      const anyFinished = room.slots.some((p) => p?.finished);
+      for (const targetSeat of missingSeats) {
+        targetSeat.held = !!room.start && !anyFinished;
+      }
+      state(room);
+    }
+    if (changed) notifyStateChange();
+    return changed;
+  }
+
   function sweep() {
     const t = now();
     let changed = false;
@@ -610,6 +642,7 @@ export function createRoomHub(options = {}) {
 
   return {
     attachConnection,
+    reconcileDisconnectedSeats,
     sweep,
     nextDeadline,
     exportSnapshot,

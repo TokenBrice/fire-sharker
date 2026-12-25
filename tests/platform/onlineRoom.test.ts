@@ -210,14 +210,29 @@ it.each([
     JSON.stringify({ type: 'event', id: 1, pilot: 0, tick: 0, kind: 'draft', action: 'hack' }),
   ],
   ['seat missing token', JSON.stringify({ type: 'seat', pilot: 0, code: 'ABCD1234', received: 0 })],
+  ['seat with received above local seq', JSON.stringify({ type: 'seat', pilot: 0, code: 'ABCD1234', token: 'tok', received: 5 })],
+  ['ack with unsafe integer seq (1e40)', JSON.stringify({ type: 'ack', seq: 1e40 })],
+  ['ack with seq above local seq', JSON.stringify({ type: 'ack', seq: 1 })],
+  [
+    'state with non-null start and incomplete ready pair',
+    JSON.stringify({
+      type: 'state',
+      campaign: 'core',
+      connected: [true, true],
+      held: [false, false],
+      ready: [null, null],
+      start: { seed: 1 },
+    }),
+  ],
   ['end with non-string reason', JSON.stringify({ type: 'end', reason: 123 })],
   ['pong with non-numeric timestamp', JSON.stringify({ type: 'pong', t: 'bad' })],
 ])('rejects malformed packet shapes cleanly without throwing (%s)', (_label, payload) => {
   vi.useFakeTimers();
   vi.stubGlobal('WebSocket', Socket);
+  const changed = vi.fn();
   const ended = vi.fn();
   const room = new OnlineRoom('ws://localhost/coop', 'test', 'ABCD1234', 'core', {
-    changed: vi.fn(),
+    changed,
     draftAvailable: vi.fn(),
     ended,
     launch: vi.fn(),
@@ -226,11 +241,15 @@ it.each([
   const ws = Socket.latest;
   ws.onopen();
   ws.receive({ type: 'seat', pilot: 0, code: 'ABCD1234', token: 'tok', received: 0 });
+  changed.mockClear();
+  const beforeStatus = room.view.status;
   const beforeConnected = [...room.view.connected];
   expect(() => ws.receiveRaw(payload)).not.toThrow();
   expect(ended).toHaveBeenCalledWith('Invalid room response.');
   expect(room.view.status).toBe('ended');
+  expect(beforeStatus).toBe('connecting');
   expect(room.view.connected).toEqual(beforeConnected);
+  expect(changed).not.toHaveBeenCalled();
 });
 
 it('ignores unknown packet types without throwing, mutating state, or resetting the silence watchdog', () => {

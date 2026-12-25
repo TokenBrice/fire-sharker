@@ -68,7 +68,7 @@ function isPilot(value: unknown): value is Pilot {
 }
 
 function isNonNegInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 function isBoolPair(value: unknown): value is Pair<boolean> {
@@ -155,6 +155,7 @@ function validatePacket(
         !isBoolPair(raw.held) ||
         !isReadyPair(raw.ready) ||
         !isStart(raw.start) ||
+        (raw.start !== null && (raw.ready[0] === null || raw.ready[1] === null)) ||
         (raw.finished !== undefined && !isBoolPair(raw.finished)) ||
         (raw.reconnectMs !== undefined &&
           raw.reconnectMs !== null &&
@@ -335,6 +336,13 @@ export class OnlineRoom {
         return;
       }
       const packet = checked.packet;
+      if (
+        (packet.type === 'ack' && packet.seq > this.seq) ||
+        (packet.type === 'seat' && packet.received > this.seq)
+      ) {
+        this.end('Invalid room response.');
+        return;
+      }
       if (packet.type !== 'end') {
         this.armWatchdog(ws);
       }

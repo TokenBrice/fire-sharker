@@ -103,14 +103,16 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
       let disposed = false;
       let inFlight = false;
       let forceCloseOnNext = false;
+      let flushSeq = 0;
       const handler = async (event: TauriCloseRequestedEvent): Promise<void> => {
         event.preventDefault();
         if (inFlight) return;
         inFlight = true;
+        const mySeq = ++flushSeq;
         const forceClose = forceCloseOnNext;
         let shouldDestroy = false;
         try {
-          const outcome = await raceFlush(flushFn, timeoutMs);
+          const { outcome, pending } = await raceFlush(flushFn, timeoutMs);
           if (outcome === 'flushed') {
             forceCloseOnNext = false;
             shouldDestroy = true;
@@ -119,6 +121,12 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
           } else {
             forceCloseOnNext = true;
             onFlushTimeout?.();
+            void pending.then(
+              () => {
+                if (!inFlight && mySeq === flushSeq) forceCloseOnNext = false;
+              },
+              () => undefined,
+            );
           }
         } catch (err: unknown) {
           if (forceClose) {
@@ -155,22 +163,24 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
   };
 }
 
-/** Resolves `'flushed'` when `flushFn` settles first, `'timeout'` after `timeoutMs`. Rejections propagate. */
-function raceFlush(flushFn: () => Promise<void>, timeoutMs: number): Promise<FlushOutcome> {
-  return new Promise<FlushOutcome>((resolve, reject) => {
-    const timer = setTimeout(() => resolve('timeout'), timeoutMs);
+/** Resolves `{ outcome: 'flushed', pending }` when `flushFn` settles first, or `{ outcome: 'timeout', pending }` after `timeoutMs`. Rejections propagate. */
+function raceFlush(
+  flushFn: () => Promise<void>,
+  timeoutMs: number,
+): Promise<{ outcome: FlushOutcome; pending: Promise<void> }> {
+  return new Promise<{ outcome: FlushOutcome; pending: Promise<void> }>((resolve, reject) => {
     let pending: Promise<void>;
     try {
       pending = flushFn();
     } catch (err: unknown) {
-      clearTimeout(timer);
       reject(err);
       return;
     }
+    const timer = setTimeout(() => resolve({ outcome: 'timeout', pending }), timeoutMs);
     pending.then(
       () => {
         clearTimeout(timer);
-        resolve('flushed');
+        resolve({ outcome: 'flushed', pending });
       },
       (err: unknown) => {
         clearTimeout(timer);

@@ -408,6 +408,43 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     expect(onFlushError).toHaveBeenCalledTimes(2);
   });
 
+  it('resets forceCloseOnNext when a timed-out flush resolves later in the background', async () => {
+    vi.useFakeTimers();
+    const { adapter, mocks, dispatchClose } = createTauriHost();
+    const onFlushTimeout = vi.fn();
+    const onFlushError = vi.fn();
+    let resolveFirst: () => void = () => undefined;
+    let call = 0;
+    const flush = vi.fn<() => Promise<void>>(() => {
+      call += 1;
+      if (call === 1) {
+        return new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.reject(new Error('later failure'));
+    });
+    adapter.bindCloseFlush(flush, 500, onFlushTimeout, onFlushError);
+
+    // 1st close times out and arms forceCloseOnNext.
+    const first = dispatchClose({ preventDefault: vi.fn() });
+    await vi.advanceTimersByTimeAsync(500);
+    await first;
+    expect(onFlushTimeout).toHaveBeenCalledTimes(1);
+    expect(mocks.destroy).not.toHaveBeenCalled();
+
+    // First flush resolves late in the background -> disarms forceCloseOnNext.
+    resolveFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // A later close whose flush rejects warns via onFlushError instead of force-destroying immediately.
+    await dispatchClose({ preventDefault: vi.fn() });
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(mocks.destroy).not.toHaveBeenCalled();
+    expect(onFlushError).toHaveBeenCalledTimes(1);
+  });
+
   it('swallows onCloseRequested registration rejections without an unhandled rejection', async () => {
     const { bridge, mocks } = createMockBridge();
     mocks.onCloseRequested.mockRejectedValue(new Error('listener failed'));

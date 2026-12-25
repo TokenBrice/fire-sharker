@@ -3032,6 +3032,73 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(holdSpy).not.toHaveBeenCalled();
     (internal as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
     expect(holdSpy).not.toHaveBeenCalled();
+
+    // R4b-Opus #1: pack failure during WebGL context loss still takes onlineSectorLoadHold so context restore
+    // does not send hold(false) before finishSectorPrewarm completes.
+    let contextListener: ((lost: boolean) => void) | null = null;
+    const cOverlap = await bootFresh({
+      storage: memStorage(),
+      createRenderer: () =>
+        ({
+          init: async () => true,
+          prepareSector: vi.fn(),
+          setCoverageOverlay: vi.fn(),
+          setContextLossListener: (cb: (lost: boolean) => void) => {
+            contextListener = cb;
+          },
+          isContextLost: () => false,
+          resetVfx: vi.fn(),
+          onSimTick: vi.fn(),
+          render: vi.fn(),
+          dispose: vi.fn(),
+        }) as unknown as PixiRenderer,
+    });
+    const internalOverlap = internalsOf(cOverlap);
+    const overlapHoldSpy = vi.fn((val: boolean) => {
+      overlapOnline.view.held[0] = val;
+    });
+    const overlapOnline = {
+      view: { pilot: 0 as const, finished: [false, false] as [boolean, boolean], held: [false, false] as [boolean, boolean], campaign: 'core' as const },
+      blocked: false,
+      hold: overlapHoldSpy,
+      close: vi.fn(),
+    };
+    (internalOverlap as unknown as { online: typeof overlapOnline }).online = overlapOnline;
+    dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_beam', seed: 915 });
+    cOverlap.mountCanvas(document.createElement('div'));
+    await new Promise<void>((res) => setTimeout(res, 0));
+    expect(contextListener).not.toBeNull();
+    // 1. WebGL context lost -> sets onlineContextHold and holds room.
+    contextListener!(true);
+    expect(overlapHoldSpy).toHaveBeenLastCalledWith(true);
+    expect(overlapOnline.view.held[0]).toBe(true);
+    // 2. Sector pack failure during context loss -> takes onlineSectorLoadHold too.
+    (internalOverlap as unknown as { raiseSectorLoadError(e: unknown): void }).raiseSectorLoadError({
+      sectorId: 'sec_1_emerald_foothills',
+      kind: 'assets',
+      message: 'missing pack',
+      failedPacks: ['core'],
+      tileKitFailed: false,
+    });
+    overlapHoldSpy.mockClear();
+    // 3. Context restores while SECTOR LOAD FAILED is still open -> must NOT send hold(false) yet.
+    contextListener!(false);
+    expect(overlapHoldSpy).not.toHaveBeenCalledWith(false);
+    // 4. Sector prewarm succeeds -> now releases the hold.
+    (internalOverlap as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
+    expect(overlapHoldSpy).toHaveBeenCalledWith(false);
+
+    // R4b-Opus #3 & R4b-Neon #1: setPaused(false) in online mode clears runtime_error warning before online.hold(false).
+    (internalOverlap as unknown as { setScopedStorageWarning(s: string, m: string): void }).setScopedStorageWarning(
+      'runtime_error',
+      'Runtime error paused the game (kaboom).',
+    );
+    (internalOverlap as unknown as { pushSnapshot(): void }).pushSnapshot();
+    expect(cOverlap.hudStore.getSnapshot().storageWarning).toContain('kaboom');
+    overlapHoldSpy.mockClear();
+    cOverlap.actions.setPaused(false);
+    expect(overlapHoldSpy).toHaveBeenCalledWith(false);
+    expect(cOverlap.hudStore.getSnapshot().storageWarning).toBeNull();
   });
 
   it('R4-Opus #1, #2, #5 & R4-Neon #3: close_flush onFlushError/clear, loadProfile failure recovery, lease-conflict clearing & loop fatal error handling', async () => {
