@@ -73,7 +73,7 @@ for (const campaign of ['core', 'classic'] as const) {
             }
             constructor(url: string | URL, protocols?: string | string[]) {
               super(url, protocols);
-              if (String(url).endsWith('/coop'))
+              if (new URL(String(url), window.location.href).pathname === '/coop')
                 window.addEventListener('drop-test-room', () => this.close(), { once: true });
             }
           };
