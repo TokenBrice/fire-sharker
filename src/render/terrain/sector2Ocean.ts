@@ -51,6 +51,9 @@ export const S2_RIGHT_ISLAND_MIN_X = 198;
 export const S2_RIGHT_ISLAND_MAX_X = 252;
 export const S2_ISLAND_OFFSET_START_Y = 30;
 export const S2_ISLAND_OFFSET_END_Y = 240;
+/** Drawn Core S2 island overlay band offsets (`core_s2.json` seg1/3/5 `worldOriginY = 6`, `rows = 18 * 16 = 288`). */
+export const S2_ISLAND_OVERLAY_OFFSET_START_Y = 6;
+export const S2_ISLAND_OVERLAY_OFFSET_END_Y = 6 + 18 * 16;
 
 /** Flanking sea-causeway center X coordinates (spanW = 38 → [45..83] & [187..225], strictly clear of [88..182]). */
 const S2_CAUSEWAY_LEFT_X = 64;
@@ -185,6 +188,8 @@ interface IslandAnchor {
   readonly segmentIndex: number;
   readonly startY: number;
   readonly endY: number;
+  readonly overlayStartY: number;
+  readonly overlayEndY: number;
 }
 
 export class Sector2OceanField implements BiomeTerrainField {
@@ -340,9 +345,12 @@ export class Sector2OceanField implements BiomeTerrainField {
     }
 
     // 3. Shared deterministic world-Y naval piers, radar caissons, breakwaters & flanking atolls
-    const landmark = sampleNavalLandmarkAtWorld(x, worldY);
-    if (landmark !== null) {
-      return landmark.surface;
+    //    (suppressed inside the drawn S2 island overlay band [trWy + 6, trWy + 294) to match CoreStageTileField)
+    if (!this.isInIslandOverlayBand(worldY)) {
+      const landmark = sampleNavalLandmarkAtWorld(x, worldY);
+      if (landmark !== null) {
+        return landmark.surface;
+      }
     }
 
     return 'water';
@@ -450,7 +458,14 @@ export class Sector2OceanField implements BiomeTerrainField {
     if (S2_ISLAND_SEGMENTS.has(segmentIndex)) {
       const startY = transitionWorldY + S2_ISLAND_OFFSET_START_Y;
       const endY = transitionWorldY + S2_ISLAND_OFFSET_END_Y;
-      this.islands.push({ segmentIndex, startY, endY });
+      const anchorY = Math.round(transitionWorldY);
+      this.islands.push({
+        segmentIndex,
+        startY,
+        endY,
+        overlayStartY: anchorY + S2_ISLAND_OVERLAY_OFFSET_START_Y,
+        overlayEndY: anchorY + S2_ISLAND_OVERLAY_OFFSET_END_Y,
+      });
       const baseId = segmentIndex * 100 + this.islands.length * 10;
       const islandProps: readonly (readonly [number, number, number, 0 | 1, TerrainStampKind])[] =
         segmentIndex === 3
@@ -503,6 +518,15 @@ export class Sector2OceanField implements BiomeTerrainField {
       if (worldY >= isl.startY && worldY <= isl.endY) return isl;
     }
     return null;
+  }
+
+  private isInIslandOverlayBand(worldY: number): boolean {
+    const wyi = Math.floor(worldY);
+    for (let i = 0; i < this.islands.length; i++) {
+      const isl = this.islands[i]!;
+      if (wyi >= isl.overlayStartY && wyi < isl.overlayEndY) return true;
+    }
+    return false;
   }
 
   private findIslandWithMargin(worldY: number, southMargin: number, northMargin = southMargin): IslandAnchor | null {

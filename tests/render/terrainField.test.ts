@@ -1515,4 +1515,26 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       }
     }
   });
+
+  it('R2-Opus #3: Sector2OceanField skips periodic naval piers/caissons inside drawn S2 island overlay bands so (190, 810) samples as water', () => {
+    const field = new Sector2OceanField('sec_2_azure_armada');
+    field.observeTimeline('sec_2_azure_armada', 0, 0);
+    // Before seg 3 island overlay, slot 1 caisson at (190, 824) and pier at (266, 810) are concrete (and bridge at (190, 810) is 'bridge').
+    expect(field.sampleSurfaceAtWorld(190, 810)).toBe('bridge');
+    expect(field.sampleSurfaceAtWorld(190, 824)).toBe('concrete');
+    expect(field.sampleSurfaceAtWorld(266, 810)).toBe('concrete');
+
+    // Seg 3 drydock overlay spans [trWy + 6, trWy + 294) = [786, 1074), matching CoreStageTileField.
+    field.observeTimeline('sec_2_azure_armada', 3, 420); // trWy = 780
+    expect(field.sampleSurfaceAtWorld(190, 810)).toBe('water');
+    expect(field.sampleSurfaceAtWorld(190, 824)).toBe('water');
+    expect(field.sampleSurfaceAtWorld(266, 810)).toBe('water');
+    expect(field.sampleSurfaceAtWorld(266, 1020)).toBe('water');
+
+    // Island decks inside the overlay band stay solid, and piers/caissons outside the band remain concrete.
+    expect(isNonSolidSurface(field.sampleSurfaceAtWorld(44, 860))).toBe(false);
+    expect(isNonSolidSurface(field.sampleSurfaceAtWorld(226, 860))).toBe(false);
+    expect(field.sampleSurfaceAtWorld(20, 390)).toBe('concrete');
+    expect(field.sampleSurfaceAtWorld(78, 404)).toBe('concrete');
+  });
 });

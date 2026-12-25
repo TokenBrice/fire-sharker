@@ -202,6 +202,7 @@ import {
 import {
   ORDNANCE_OUTLINE_ALPHA,
   ORDNANCE_OUTLINE_OFFSETS,
+  ROTATING_ENEMIES,
   RUNTIME_COLORS,
   V8_WRECK_BURN_TICKS,
   VfxSystem,
@@ -523,27 +524,6 @@ export function enemyOverlaySprite(
   }
   return null;
 }
-
-/** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */
-const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
-  'enemy_cinder_kamikaze',
-  'enemy_light_tank',
-  'enemy_heavy_tank',
-  'enemy_supply_convoy_truck',
-  'enemy_scout_fighter',
-  'enemy_flank_interceptor',
-  // Sector 2–6 mobile & air craft
-  'enemy_gunboat',
-  'enemy_torpedo_bomber',
-  'enemy_carrier_ace',
-  'enemy_heavy_crawler',
-  'enemy_foundry_interceptor',
-  'enemy_desert_convoy',
-  'enemy_dune_skimmer',
-  'enemy_mirage_ace',
-  'enemy_cryo_interceptor',
-  'enemy_aegis_ace',
-]);
 
 /** Sea surface vessels that emit animated V-shaped bow/stern wake ripples. */
 export const SEA_WAKE_ENEMIES: ReadonlySet<string> = new Set<string>([
@@ -3002,6 +2982,7 @@ export class PixiRenderer {
   private destroyBossDynamicTextures(): void {
     this.dreadnoughtWake.dispose();
     this.lastBossPartOffsets.clear();
+    this.lastBossBodyPoses.length = 0;
     this.lastBossPartBossId = null;
     this.bossHulkLeftTex?.destroy(false);
     this.bossHulkLeftTex = null;
@@ -3726,6 +3707,7 @@ export class PixiRenderer {
     this.vfx.reset(runSeed);
     this.dreadnoughtWake.reset();
     this.lastBossPartOffsets.clear();
+    this.lastBossBodyPoses.length = 0;
     this.lastBossPartBossId = null;
     this.armorResponse.reset();
     this.slagFragments.clear();
@@ -4661,11 +4643,15 @@ export class PixiRenderer {
   ];
   private v8BossOverlayRead: V8BossRuntimeRead | null = null;
   private readonly wreckBossV8Scratch: {
-    bodyXFx: [number];
-    bodyYFx: [number];
-    bodyAng1024: [number];
+    bodyXFx: number[];
+    bodyYFx: number[];
+    bodyAng1024: number[];
   } = { bodyXFx: [0], bodyYFx: [0], bodyAng1024: [0] };
-  private readonly lastBossPartOffsets = new Map<string, { localDx: number; localDy: number; bodyIndex: number }>();
+  private readonly lastBossBodyPoses: { dxFx: number; dyFx: number; ang1024: number }[] = [];
+  private readonly lastBossPartOffsets = new Map<
+    string,
+    { localDx: number; localDy: number; bodyIndex: number; worldDx: number; worldDy: number; worldAng1024: number }
+  >();
   private readonly rotatedPartOffset = { dx: 0, dy: 0, rot: 0 };
 
   private resolveBodyPose(
@@ -4693,19 +4679,37 @@ export class PixiRenderer {
   private bossPartOffset(id: string, fallbackAng1024: number, bossV8: V8BossRuntimeRead | null = this.v8BossOverlayRead) {
     const last = this.lastBossPartOffsets.get(id);
     if (!last) return undefined;
-    const bp = last.bodyIndex > 0 ? this.resolveBodyPose(bossV8, last.bodyIndex) : null;
-    const bodyDx = bp ? bp[0] : 0;
-    const bodyDy = bp ? bp[1] : 0;
-    const ang1024 = bp ? bp[2] : (bossV8?.bodyAng1024?.[0] ?? fallbackAng1024);
+    if (last.bodyIndex > 0) {
+      const bp = this.resolveBodyPose(bossV8, last.bodyIndex);
+      if (!bp) {
+        this.rotatedPartOffset.dx = last.worldDx;
+        this.rotatedPartOffset.dy = last.worldDy;
+        this.rotatedPartOffset.rot = last.worldAng1024 !== 0 ? (last.worldAng1024 / 1024) * TWO_PI : 0;
+        return this.rotatedPartOffset;
+      }
+      const rot = bp[2] !== 0 ? (bp[2] / 1024) * TWO_PI : 0;
+      if (rot === 0) {
+        this.rotatedPartOffset.dx = bp[0] + last.localDx;
+        this.rotatedPartOffset.dy = bp[1] + last.localDy;
+        this.rotatedPartOffset.rot = 0;
+      } else {
+        const cos = Math.cos(rot), sin = Math.sin(rot);
+        this.rotatedPartOffset.dx = bp[0] + last.localDx * cos - last.localDy * sin;
+        this.rotatedPartOffset.dy = bp[1] + last.localDx * sin + last.localDy * cos;
+        this.rotatedPartOffset.rot = rot;
+      }
+      return this.rotatedPartOffset;
+    }
+    const ang1024 = bossV8?.bodyAng1024?.[0] ?? fallbackAng1024;
     const rot = ang1024 !== 0 ? (ang1024 / 1024) * TWO_PI : 0;
     if (rot === 0) {
-      this.rotatedPartOffset.dx = bodyDx + last.localDx;
-      this.rotatedPartOffset.dy = bodyDy + last.localDy;
+      this.rotatedPartOffset.dx = last.localDx;
+      this.rotatedPartOffset.dy = last.localDy;
       this.rotatedPartOffset.rot = 0;
     } else {
       const cos = Math.cos(rot), sin = Math.sin(rot);
-      this.rotatedPartOffset.dx = bodyDx + last.localDx * cos - last.localDy * sin;
-      this.rotatedPartOffset.dy = bodyDy + last.localDx * sin + last.localDy * cos;
+      this.rotatedPartOffset.dx = last.localDx * cos - last.localDy * sin;
+      this.rotatedPartOffset.dy = last.localDx * sin + last.localDy * cos;
       this.rotatedPartOffset.rot = rot;
     }
     return this.rotatedPartOffset;
@@ -4837,11 +4841,23 @@ export class PixiRenderer {
         // Index active boss parts up front so part-bound animated layers & shadows track live movement & hide on death.
         if (this.lastBossPartBossId !== boss.bossId) {
           this.lastBossPartOffsets.clear();
+          this.lastBossBodyPoses.length = 0;
           this.lastBossPartBossId = boss.bossId;
         }
         const parts = this.bossPartsScratch;
         parts.clear();
         const bodyCount = bossV8.bodyXFx ? Math.min(bossV8.bodyXFx.length, bossV8.bodyYFx?.length ?? 0) : 0;
+        this.lastBossBodyPoses.length = bodyCount;
+        for (let bi = 0; bi < bodyCount; bi++) {
+          let slot = this.lastBossBodyPoses[bi];
+          if (!slot) {
+            slot = { dxFx: 0, dyFx: 0, ang1024: 0 };
+            this.lastBossBodyPoses[bi] = slot;
+          }
+          slot.dxFx = bossV8.bodyXFx![bi]! - boss.x;
+          slot.dyFx = bossV8.bodyYFx![bi]! - boss.y;
+          slot.ang1024 = bossV8.bodyAng1024?.[bi] ?? rootAng1024;
+        }
         for (const en of world.pools.enemies) {
           if (en.active && en.bossPartId !== null) {
             parts.set(en.bossPartId, en);
@@ -4872,12 +4888,15 @@ export class PixiRenderer {
             }
             let pose = this.lastBossPartOffsets.get(en.bossPartId);
             if (!pose) {
-              pose = { localDx: 0, localDy: 0, bodyIndex: 0 };
+              pose = { localDx: 0, localDy: 0, bodyIndex: 0, worldDx: 0, worldDy: 0, worldAng1024: 0 };
               this.lastBossPartOffsets.set(en.bossPartId, pose);
             }
             pose.localDx = localDx;
             pose.localDy = localDy;
             pose.bodyIndex = bodyIndex;
+            pose.worldDx = (en.x - boss.x) / FX_SCALE;
+            pose.worldDy = (en.y - boss.y) / FX_SCALE;
+            pose.worldAng1024 = bodyAng1024;
           }
         }
         // v0.8 b10: nearest-pilot offset for overlays that track the player (C10 searchlights); only overlay hooks read it
@@ -5342,9 +5361,19 @@ export class PixiRenderer {
         this.bossOverlayOriginFx[0] = wxFx;
         this.bossOverlayOriginFx[1] = wyFx;
         const wreckV8 = this.wreckBossV8Scratch;
+        const wreckBodyCount = Math.max(1, hasPoses ? this.lastBossBodyPoses.length : 0);
+        wreckV8.bodyXFx.length = wreckBodyCount;
+        wreckV8.bodyYFx.length = wreckBodyCount;
+        wreckV8.bodyAng1024.length = wreckBodyCount;
         wreckV8.bodyXFx[0] = wxFx;
         wreckV8.bodyYFx[0] = wyFx;
         wreckV8.bodyAng1024[0] = wreckAng1024;
+        for (let bi = 1; bi < wreckBodyCount; bi++) {
+          const bp = this.lastBossBodyPoses[bi]!;
+          wreckV8.bodyXFx[bi] = wxFx + bp.dxFx;
+          wreckV8.bodyYFx[bi] = wyFx + bp.dyFx;
+          wreckV8.bodyAng1024[bi] = bp.ang1024;
+        }
         if (!wreck.showSplitHulk) {
           const wreckTint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
           const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy, wreckV8); // b9: + wy
@@ -5431,7 +5460,8 @@ export class PixiRenderer {
             const px = pose?.dx ?? (partSpec.offsetX * cosWreck - partSpec.offsetY * sinWreck);
             const py = pose?.dy ?? (partSpec.offsetX * sinWreck + partSpec.offsetY * cosWreck);
             const partSprite = this.place(pool, atlas, partSpriteId, wx + px, wy + py);
-            if (wreckRot !== 0) partSprite.rotation = wreckRot;
+            const partRot = pose ? pose.rot : wreckRot;
+            if (partRot !== 0) partSprite.rotation = partRot;
             partSprite.tint = wreckTint;
           }
           for (let c = 0; c < spec.cores.length; c++) {
@@ -5459,19 +5489,23 @@ export class PixiRenderer {
             const hulkEntry = atlas.entry(spec.splitHulkSpriteId);
             const hulkScale = RENDER_SCALE / this.spritePixelScale(spec.splitHulkSpriteId);
             const halfLogicalW = (hulkEntry.width / this.spritePixelScale(spec.splitHulkSpriteId)) / 2;
-            const [leftX, rightX] = bossSplitHalfPositions(wx, wreck.splitGapPx, halfLogicalW);
-            const ry = Math.round(wy * RENDER_SCALE);
+            const hx = wreckRot !== 0 ? spec.hullOffsetX * cosWreck - spec.hullOffsetY * sinWreck : spec.hullOffsetX;
+            const hy = wreckRot !== 0 ? spec.hullOffsetX * sinWreck + spec.hullOffsetY * cosWreck : spec.hullOffsetY;
+            const hullX = wx + hx;
+            const hullY = wy + hy;
+            const [leftX, rightX] = bossSplitHalfPositions(hullX, wreck.splitGapPx, halfLogicalW);
+            const ry = Math.round(hullY * RENDER_SCALE);
             const shadowOffX = Math.round(shadowDx * RENDER_SCALE);
             const shadowOffY = Math.round(shadowDy * RENDER_SCALE);
             if (this.bossHulkLeftTex && this.bossHulkRightTex) {
-              const ldx = leftX - wx;
-              const rdx = rightX - wx;
+              const ldx = leftX - hullX;
+              const rdx = rightX - hullX;
               const leftHalf = pool.next(this.bossHulkLeftTex);
               leftHalf.anchor.set(0.5, 0.5);
               leftHalf.scale.set(hulkScale, hulkScale);
               leftHalf.position.set(
-                Math.round((wx + ldx * cosWreck) * RENDER_SCALE),
-                Math.round((wy + ldx * sinWreck) * RENDER_SCALE),
+                Math.round((hullX + ldx * cosWreck) * RENDER_SCALE),
+                Math.round((hullY + ldx * sinWreck) * RENDER_SCALE),
               );
               if (wreckRot !== 0) leftHalf.rotation = wreckRot;
               leftHalf.alpha = hulkAlpha;
@@ -5489,8 +5523,8 @@ export class PixiRenderer {
               rightHalf.anchor.set(0.5, 0.5);
               rightHalf.scale.set(hulkScale, hulkScale);
               rightHalf.position.set(
-                Math.round((wx + rdx * cosWreck) * RENDER_SCALE),
-                Math.round((wy + rdx * sinWreck) * RENDER_SCALE),
+                Math.round((hullX + rdx * cosWreck) * RENDER_SCALE),
+                Math.round((hullY + rdx * sinWreck) * RENDER_SCALE),
               );
               if (wreckRot !== 0) rightHalf.rotation = wreckRot;
               rightHalf.alpha = hulkAlpha;
@@ -5504,7 +5538,7 @@ export class PixiRenderer {
                 rightSh.alpha = AIR_SHADOW_ALPHA * 0.78 * hulkAlpha;
               }
             } else {
-              const hulk = this.place(pool, atlas, spec.splitHulkSpriteId, wx, wy);
+              const hulk = this.place(pool, atlas, spec.splitHulkSpriteId, hullX, hullY);
               if (wreckRot !== 0) hulk.rotation = wreckRot;
               hulk.alpha = hulkAlpha;
               if (!spec.hulkOverlayOwnsShadow) {
@@ -5516,7 +5550,7 @@ export class PixiRenderer {
               this.drawBossOverlay(hulkOverlay, 'top', pool, shadowPool, atlas, wx, wy);
             }
             // Subtle cooling molten slag embers pulsing down the torn central chasm (attenuated by hulkAlpha)
-            const rx = Math.round(wx * RENDER_SCALE);
+            const rx = Math.round(hullX * RENDER_SCALE);
             const cool = Math.max(0.15, 1 - (wreck.ageTicks - 82) / 45) * hulkAlpha;
             const pulse = 0.65 + 0.35 * Math.sin((this.vfx.vfxTick * Math.PI) / 6);
             dmg.circle(rx, ry - 4, 8).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 * cool * pulse });
@@ -5553,8 +5587,7 @@ export class PixiRenderer {
         const track = rutSpec.trackRuts[rIdx]!;
         let anchorX = bx;
         let anchorY = by;
-        if (track.partId !== undefined) {
-          if (!liveSpec) continue;
+        if (track.partId !== undefined && liveSpec) {
           let boundPart: Readonly<EnemySlot> | null = null;
           for (let ei = 0; ei < world.pools.enemies.length; ei++) {
             const en = world.pools.enemies[ei]!;
@@ -6559,7 +6592,7 @@ export class PixiRenderer {
             interpY[k] = curY;
           } else if (p.focused) {
             // Focus Lock holds pod offsets rigid to the hull: carry hull interpolation offset directly.
-            interpX[k] = curX + hullDx;
+            interpX[k] = Math.max(4, Math.min(266, curX + hullDx));
             interpY[k] = curY + hullDy;
           } else {
             const pxPrev = prevXArr[k]!;

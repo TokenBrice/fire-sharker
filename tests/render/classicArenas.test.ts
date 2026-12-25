@@ -142,3 +142,38 @@ it('Classic arena polish: C2 footing/quay, C4 abutment/buffer, C5 concrete shado
   // Support edge at x = 26 - 10 = 16 stays ravine void/wall, not concrete saddle 44/41
   expect(c9Rav[16] === 44 || c9Rav[16] === 41).toBe(false);
 });
+
+it('R2-Neon #1: C6 L-wall corners keep continuous masonry roof (no shadow/cliff/lip cutouts) and wrap drifts across t = 0/768', async () => {
+  const c6Data = (await loadStageTiles('classic_s6'))!;
+  const c6Field = new StageTileField('classic_s6', CLASSIC_TILEMAPS.classic_s6, c6Data);
+  const c6Start = classicStageTotalScrollPx('classic_s6') + 8;
+
+  // All 3 L-wall junctions: interior masonry roof spans across the horizontal+vertical overlap without
+  // drop-shadow (2/3), south cliff (36-38), or horizontal top-lip (43) cutouts.
+  const corners: readonly (readonly [string, number, number, number, number])[] = [
+    ['east-south L (t=81..92)', 82, 92, 249, 257],
+    ['west-mid L (t=331..346)', 332, 346, 37, 49],
+    ['east-north L (t=637..652)', 638, 652, 211, 225],
+  ];
+  for (const [label, tLo, tHi, xLo, xHi] of corners) {
+    let sawStone = false;
+    for (let t = tLo; t <= tHi; t++) {
+      const row = c6Field.rowCodesAt(c6Start + t);
+      for (let x = xLo; x <= xHi; x++) {
+        const code = row[x]!;
+        expect([39, 41], `${label} t=${t} x=${x} got=${code}`).toContain(code);
+        if (code === 41) sawStone = true;
+      }
+    }
+    expect(sawStone, `${label} has stone roof code 41`).toBe(true);
+  }
+
+  // Loop wraps seamlessly across the t = 0 / 768 boundary (c6Start + 768 + k === c6Start + 1536 + k)
+  // and preserves the t = 26 drift without stamping over masonry.
+  for (const offset of [0, 1, 16, 26, 767]) {
+    expect(c6Field.rowCodesAt(c6Start + 768 + offset)).toEqual(c6Field.rowCodesAt(c6Start + 1536 + offset));
+  }
+  const driftRow = c6Field.rowCodesAt(c6Start + 768 + 26);
+  const driftSlope = driftRow.slice(180, 248).filter((c) => c === 4 || c === 5 || c === 7 || c === 8 || c === 9).length;
+  expect(driftSlope).toBeGreaterThan(20);
+});

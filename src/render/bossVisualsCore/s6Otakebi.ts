@@ -99,12 +99,14 @@ function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisual
     coreLightIntensity: 0.56,
   }));
 }
-/** Same sockets; dead pylons leave their own snapped-mast wrecks. */
+const WING_PART_IDS: ReadonlySet<string> = new Set([...FRONT, ...REAR]);
+/** Same sockets; dead pylons leave their own snapped-mast wrecks, and detached wing guns hide once wrecked. */
 function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisualSpec[] {
   return legacy.map((p) =>
     p.partId === PYLONS[0] ? { ...p, wreckedSpriteId: sid('v8b_s6_pylon_wreck_l') }
       : p.partId === PYLONS[1] ? { ...p, wreckedSpriteId: sid('v8b_s6_pylon_wreck_r') }
-        : p,
+        : WING_PART_IDS.has(p.partId) ? { ...p, hideWhenWrecked: true }
+          : p,
   );
 }
 function v8Jet(legacy: BossJetOverdriveSpec | undefined): BossJetOverdriveSpec | undefined {

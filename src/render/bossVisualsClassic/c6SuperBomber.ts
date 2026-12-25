@@ -253,6 +253,10 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     //    every falling section's shadow closes in until it hits the sand, where a fireball and a sand plume go up.
     const u = age - HULK_AGE;
     const a = hulkAlpha(age);
+    if (a <= 0) {
+      target = [];
+      return;
+    }
     const fall = clamp01(u / 60);
     emit('v8b_c6_wreck_sh', Math.round(sdx * (1 - fall) + 4 * fall), Math.round(sdy * (1 - fall) + 7 * fall), 'shadow', 0.95 * a);
     for (let p = 0; p < V8_C6_PIECES.length; p++) {
@@ -267,12 +271,12 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (u < hit) {
         const g = 1 - u / hit;
         // its shadow closes in as it drops
-        emit(`v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95);
-        emit(`v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px, py, 'under');
-        fire(px - side * 18, py + 2, t, 100 + p, true, 'under');
-        trail('v8b_c6_bigsoot', 6, px - side * 16, py - 6, t, 3, 6, 110 + p, 0.9, 1.0);
+        emit(`v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95 * a);
+        emit(`v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px, py, 'under', a);
+        fire(px - side * 18, py + 2, t, 100 + p, true, 'under', a);
+        trail('v8b_c6_bigsoot', 6, px - side * 16, py - 6, t, 3, 6, 110 + p, 0.9 * a, 1.0);
       } else if (u < hit + 36) {
-        emit(`v8b_c6_impact_${Math.min(5, Math.floor((u - hit) / 6))}`, px, py, 'under');
+        emit(`v8b_c6_impact_${Math.min(5, Math.floor((u - hit) / 6))}`, px, py, 'under', a);
       }
     }
     // the centre section keeps burning while it falls

@@ -393,9 +393,9 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   }
 
   if (hulk) {
-    pushSprite(out, 'scorch_0', -36, 12, 'under', 0.74 * fade);
-    pushSprite(out, 'scorch_1', 38, -14, 'under', 0.72 * fade);
-    pushSprite(out, `surge_foam_${(tick >> 2) & 3}`, 0, 44, 'under', 0.76 * fade);
+    pushSprite(out, 'scorch_0', -36, 12 + MANTLE_OFFSET_Y, 'under', 0.74 * fade);
+    pushSprite(out, 'scorch_1', 38, -14 + MANTLE_OFFSET_Y, 'under', 0.72 * fade);
+    pushSprite(out, `surge_foam_${(tick >> 2) & 3}`, 0, 44 + MANTLE_OFFSET_Y, 'under', 0.76 * fade);
   }
 
   if (!dead) {
@@ -508,7 +508,7 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const ak = (tick >> 1) & 3;
       pushSprite(out, `tesla_crown_${ak}`, 0, CROWN_Y, 'top', 0.9 * fade, true);
       if ((tick % 8) < 5) {
-        pushSprite(out, `storm_arc_${(ak + 1) & 3}`, 0, -10, 'top', 0.88 * fade, true);
+        pushSprite(out, `storm_arc_${(ak + 1) & 3}`, 0, -10 + MANTLE_OFFSET_Y, 'top', 0.88 * fade, true);
       }
       for (let i = 0; i < S8_TENTACLE_ARMS.length; i++) {
         const arm = S8_TENTACLE_ARMS[i]!;
@@ -521,13 +521,13 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const u = age - HULK_AGE;
       const drift = Math.min(38, u * 0.62);
       const mlX = -38 - drift * 0.86;
-      const mlY = 14 + drift * 0.44;
+      const mlY = 14 + MANTLE_OFFSET_Y + drift * 0.44;
       const mlRot = -0.18 - u * 0.015;
       const mrX = 38 + drift * 0.82;
-      const mrY = 10 + drift * 0.48;
+      const mrY = 10 + MANTLE_OFFSET_Y + drift * 0.48;
       const mrRot = 0.22 + u * 0.014;
       const crX = drift * 0.32;
-      const crY = -44 - drift * 0.56;
+      const crY = -44 + MANTLE_OFFSET_Y - drift * 0.56;
       const crRot = 0.15 + u * 0.018;
 
       pushSprite(out, 'piece_mantle_l', mlX + 6, mlY + 8, 'shadow', 0.62 * fade, false, 0xffffff, { rotation: mlRot });

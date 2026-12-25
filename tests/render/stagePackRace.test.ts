@@ -35,6 +35,8 @@ import {
 } from '@render/terrain/stageTiles/registry';
 import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
+import { STAGE_LANDMARK_PACK_MAX_ATTEMPTS, StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
+import { Sector2OceanField } from '@render/terrain/sector2Ocean';
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -362,6 +364,57 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
     for (const sig of signals) {
       expect(sig).toBeInstanceOf(AbortSignal);
       expect(sig!.aborted).toBe(false);
+    }
+  });
+
+  it('R2-Opus #2: StageTileOverlay caps persistent 404 landmark pack retries with backoff and resets on invalidate/reset', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let nowMs = 10_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+    overrideKit('sec_2_azure_armada', async () => CORE_S2_SOURCES);
+    const data = (await loadStageTiles('sec_2_azure_armada'))!;
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const field = new CoreStageTileField(new Sector2OceanField('sec_2_azure_armada'), data);
+    field.observeTimeline('sec_2_azure_armada', 0, 0);
+    const overlay = new StageTileOverlay(field);
+    const flush = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+    try {
+      // Attempt 1 fails immediately
+      overlay.update(0, 0, null);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // Rapid subsequent frames inside backoff window must NOT re-fetch
+      for (let f = 1; f <= 10; f++) {
+        nowMs += 16;
+        overlay.update(0, f, null);
+      }
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Advance past backoffs across 300 frames -> stays strictly capped at STAGE_LANDMARK_PACK_MAX_ATTEMPTS (3)
+      for (let f = 11; f <= 310; f++) {
+        nowMs += 1_000;
+        overlay.update(0, f, null);
+        await flush();
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(STAGE_LANDMARK_PACK_MAX_ATTEMPTS);
+      expect(warn).toHaveBeenCalledTimes(STAGE_LANDMARK_PACK_MAX_ATTEMPTS);
+
+      // Explicit reset()/invalidate() clears retry counter and allows a fresh attempt
+      overlay.reset();
+      overlay.update(0, 311, null);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(STAGE_LANDMARK_PACK_MAX_ATTEMPTS + 1);
+    } finally {
+      overlay.destroy();
+      nowSpy.mockRestore();
+      warn.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 });

@@ -2022,4 +2022,109 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
       expect(Math.abs(ay)).toBeLessThanOrEqual(24);
     }
   });
+
+  it('R2-Neon #2: aligns S8 defeat storm_arc, hulk overlay chunks & splitHulkSpriteId placement with hullOffsetY (-22) at age >= 82', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const MANTLE_OFFSET_Y = BOSS_S8_VISUAL_SPEC.hullOffsetY;
+    expect(MANTLE_OFFSET_Y).toBe(-22);
+
+    // 1. Pre-hulk defeat storm_arc includes MANTLE_OFFSET_Y (-10 + -22 = -32)
+    const preHulkOut: BossOverlaySprite[] = [];
+    BOSS_S8_VISUAL_SPEC.overlay!(
+      {
+        time: 20.5, tick: 20, phaseIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: 20, x: 135,
+        partAlive: () => false,
+      },
+      preHulkOut,
+    );
+    const stormArc = preHulkOut.find((o) => String(o.id).startsWith('v8b_s8_storm_arc_'));
+    expect(stormArc).toBeDefined();
+    expect(stormArc!.y).toBe(-10 + MANTLE_OFFSET_Y);
+
+    // 2. Hulk breakup (age = 82, u = 0, drift = 0): scorch, foam, mantle halves & crown all include MANTLE_OFFSET_Y
+    const hulkOut: BossOverlaySprite[] = [];
+    BOSS_S8_VISUAL_SPEC.overlay!(
+      {
+        time: 82.5, tick: 82, phaseIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: 82, x: 135,
+        partAlive: () => false,
+      },
+      hulkOut,
+    );
+    expect(hulkOut.find((o) => o.id === 'v8b_s8_scorch_0')?.y).toBe(12 + MANTLE_OFFSET_Y);
+    expect(hulkOut.find((o) => o.id === 'v8b_s8_scorch_1')?.y).toBe(-14 + MANTLE_OFFSET_Y);
+    expect(hulkOut.find((o) => String(o.id).startsWith('v8b_s8_surge_foam_'))?.y).toBe(44 + MANTLE_OFFSET_Y);
+    expect(hulkOut.find((o) => o.id === 'v8b_s8_piece_mantle_l' && o.layer === 'under')?.y).toBe(14 + MANTLE_OFFSET_Y);
+    expect(hulkOut.find((o) => o.id === 'v8b_s8_piece_mantle_r' && o.layer === 'under')?.y).toBe(10 + MANTLE_OFFSET_Y);
+    expect(hulkOut.find((o) => o.id === 'v8b_s8_piece_crown' && o.layer === 'over')?.y).toBe(-44 + MANTLE_OFFSET_Y);
+
+    // 3. PixiRenderer places whole-hulk `v8b_s8_wreck` with spec.hullOffsetY (-22) — zero +22 px snap at age 82
+    const sectorId: SectorId = 'sec_8_tempest_trench';
+    const renderer = createHeadlessRenderer(sectorId, [
+      makeSprite('v8b_s8_kraken_mantle', 64, 64),
+      makeSprite('v8b_s8_wreck', 64, 64),
+    ]);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 29, sectorId, weapons: ['wpn_flamer', null] }));
+      const bossContainer = renderer.getSubContainer('L2a_GroundAndBoss')!.getChildByLabel('boss')!;
+      world.boss.active = false;
+
+      Object.assign(renderer.vfx.living.bossWreck, {
+        active: true,
+        bossId: 'boss_s8_storm_kraken',
+        x: 135,
+        y: 100,
+        rootAng1024: 0,
+        ageTicks: 81,
+        showSplitHulk: false,
+        splitHulkAlpha: 0,
+        splitGapPx: 0,
+      });
+      paint(renderer, world, 1);
+      const preHull = visibleSprites(bossContainer).find((sp) => sp.texture.label === 'v8b_s8_kraken_mantle');
+      expect(preHull).toBeDefined();
+      expect(preHull!.y).toBe((100 + MANTLE_OFFSET_Y) * S);
+
+      Object.assign(renderer.vfx.living.bossWreck, {
+        ageTicks: 82,
+        showSplitHulk: true,
+        splitHulkAlpha: 1,
+        splitGapPx: 0,
+      });
+      paint(renderer, world, 1);
+      const wholeHulk = visibleSprites(bossContainer).find((sp) => sp.texture.label === 'v8b_s8_wreck');
+      expect(wholeHulk).toBeDefined();
+      expect(wholeHulk!.x).toBe(135 * S);
+      expect(wholeHulk!.y).toBe((100 + MANTLE_OFFSET_Y) * S);
+
+      // 4. Split-halves spec with non-zero hullOffsetY (-22) rotated +90 deg (ang1024 = 256):
+      //    offset (0, -22) rotates to (+22, 0), so left/right halves center on (135 + 22, 100) = (157, 100).
+      const splitSpec: BossVisualSpec = {
+        ...BOSS_S8_VISUAL_SPEC,
+        bossId: 'boss_test_compositor',
+        hulkWhole: false,
+        overlay: undefined,
+      };
+      registerBossVisualSpec(splitSpec);
+      Object.assign(renderer.vfx.living.bossWreck, {
+        bossId: 'boss_test_compositor',
+        x: 135,
+        y: 100,
+        rootAng1024: 256,
+        ageTicks: 90,
+        showSplitHulk: true,
+        splitHulkAlpha: 1,
+        splitGapPx: 0,
+      });
+      paint(renderer, world, 1);
+      const halves = visibleSprites(bossContainer);
+      expect(halves).toHaveLength(2);
+      const avgX = (halves[0]!.x + halves[1]!.x) / 2;
+      const avgY = (halves[0]!.y + halves[1]!.y) / 2;
+      expect(avgX).toBeCloseTo((135 + 22) * S, 1);
+      expect(avgY).toBeCloseTo(100 * S, 1);
+    } finally {
+      unregisterBossVisualSpec('boss_test_compositor');
+      renderer.dispose();
+    }
+  });
 });

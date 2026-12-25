@@ -26,7 +26,8 @@ const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[i
 const S1 = bit('wu_chakram_sawlance_1');
 const S12 = S1 | bit('wu_chakram_sawlance_2');
 const S123 = S12 | bit('wu_chakram_sawlance_3');
-const SL12 = bit('wu_chakram_slingshot_1') | bit('wu_chakram_slingshot_2');
+const SL1 = bit('wu_chakram_slingshot_1');
+const SL12 = SL1 | bit('wu_chakram_slingshot_2');
 const A1 = bit('wu_chakram_aegis_1');
 const A12 = A1 | bit('wu_chakram_aegis_2');
 const A123 = A12 | bit('wu_chakram_aegis_3');
@@ -370,6 +371,78 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
       reducedFlash: false,
     });
     expect(countAfter).toBe(0);
+  });
+
+  it('R2-Neon #6: gates Curve Pull catch-pocket diamond at dy = 53 vs dy = 52 and draws Blade Parry reflected-shot response trails', () => {
+    // 1. Curve Pull (`BIT_SLINGSHOT_CURVE`): hides linear landing diamond when dy = 53 (> 52), shows at dy = 52
+    const wCurve = makeWorld(SL1);
+    const disc = wCurve.pools.playerShots[allocPlayerShot(wCurve)]!;
+    Object.assign(disc, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      shotClass: 1,
+      returnPhase: 2,
+      prevX: 135 * FX_SCALE,
+      x: 135 * FX_SCALE,
+      prevY: 247 * FX_SCALE, // dy = 300 - 247 = 53 > 52
+      y: 247 * FX_SCALE,
+      vx: 1_024,
+      vy: 2_176,
+      radiusFx: 1_792,
+    });
+    expect(draw(wCurve, 0b01).strokes).toBe(0);
+
+    // Move 1 px closer -> dy = 300 - 248 = 52 <= 52 -> landing diamond draws (2 strokes: backing + hot foreground)
+    disc.prevY = disc.y = 248 * FX_SCALE;
+    const at52 = draw(wCurve, 0b01);
+    expect(at52.strokes).toBe(2);
+    expect(at52.colors).toEqual([RUNTIME_COLORS.ordnanceOutline.color, RUNTIME_COLORS.sparkChakramHot.color]);
+    expectChakramStyle(at52);
+
+    // 2. Blade Parry (`AEGIS I`) reflected shots (`isShrapnel` / `genDepth > 0`) emit drawResponse hooked arrow trails
+    //    while skipping `isBombShrapnel` and excluding reflected shots from return-rim rings.
+    const wParry = makeWorld(A1);
+    const reflected = wParry.pools.playerShots[allocPlayerShot(wParry)]!;
+    Object.assign(reflected, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      returnPhase: 2,
+      isShrapnel: true,
+      genDepth: 1,
+      originX: 135 * FX_SCALE,
+      originY: 200 * FX_SCALE,
+      prevX: 135 * FX_SCALE,
+      prevY: 185 * FX_SCALE,
+      x: 135 * FX_SCALE,
+      y: 175 * FX_SCALE,
+      vx: 0,
+      vy: -2_560,
+      radiusFx: 1_536,
+    });
+    const bombShrap = wParry.pools.playerShots[allocPlayerShot(wParry)]!;
+    Object.assign(bombShrap, {
+      pilot: 0,
+      weaponId: 'wpn_chakram',
+      shotBehavior: SHOT_BEHAVIOR.STANDARD,
+      isShrapnel: true,
+      isBombShrapnel: true,
+      originX: 120 * FX_SCALE,
+      originY: 200 * FX_SCALE,
+      prevX: 120 * FX_SCALE,
+      prevY: 180 * FX_SCALE,
+      x: 120 * FX_SCALE,
+      y: 170 * FX_SCALE,
+      vx: 0,
+      vy: -2_560,
+      radiusFx: 1_536,
+    });
+    const parryRec = draw(wParry, 0b10); // remote pilot sees reflected response arrow (2 strokes), zero rim glow, zero bomb shrapnel
+    expect(parryRec.fills).toBe(0);
+    expect(parryRec.strokes).toBe(2);
+    expect(parryRec.colors).toEqual([RUNTIME_COLORS.torchEmberHot.color, RUNTIME_COLORS.sparkTorchCrest.color]);
+    for (const a of parryRec.alphas) expect(a).toBeLessThan(1);
   });
 });
 

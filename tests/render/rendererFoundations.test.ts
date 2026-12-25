@@ -2057,6 +2057,21 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       const foc = view.playerPool.sprites[view.playerPool.count - 1]!;
       expect(foc.x).toBe(120 * RENDER_SCALE);
       expect(foc.y).toBe(230 * RENDER_SCALE);
+
+      // Tick 3 & 4 focused edge clamp: interpX[k] clamps to [4, 266] matching overhauls/seeker.ts.
+      world.tick = 3;
+      p.prevX = 8 * FX_SCALE;
+      p.x = 28 * FX_SCALE;
+      p.podPosX[0] = 6 * FX_SCALE;
+      view.drawPlayers(world, 0.5, atlas); // curX + hullDx = 6 - 10 = -4 -> clamped to 4
+      expect(view.playerPool.sprites[view.playerPool.count - 1]!.x).toBe(4 * RENDER_SCALE);
+
+      world.tick = 4;
+      p.prevX = 264 * FX_SCALE;
+      p.x = 244 * FX_SCALE;
+      p.podPosX[0] = 264 * FX_SCALE;
+      view.drawPlayers(world, 0.5, atlas); // curX + hullDx = 264 + 10 = 274 -> clamped to 266
+      expect(view.playerPool.sprites[view.playerPool.count - 1]!.x).toBe(266 * RENDER_SCALE);
     } finally {
       renderer.dispose();
       atlas.destroy();
@@ -2189,18 +2204,30 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       view.drawLivingGroundAftermath(world, 1, atlas);
       expect(rectSpy).not.toHaveBeenCalled();
 
-      // N04-2: hulkOverlayOwnsShadow suppresses default split-hulk shadow
+      // Wreck pass (!liveSpec, !showSplitHulk): ignores partId gate and anchors to wreck.x + offsetX (clamped to [40, 120])
       boss.active = false;
       Object.assign(renderer.vfx.living.bossWreck, {
         active: true,
         bossId: customBossId,
-        x: 135,
+        x: 90,
         y: 90,
         rootAng1024: 0,
+        ageTicks: 10,
+        showSplitHulk: false,
+        splitHulkAlpha: 0,
+        splitGapPx: 0,
+      });
+      rectSpy.mockClear();
+      view.drawLivingGroundAftermath(world, 1, atlas);
+      expect(rectSpy).toHaveBeenCalled();
+      expect(rectSpy.mock.calls[0]![0]).toBe((90 + 10) * RENDER_SCALE - (14 * RENDER_SCALE) / 2);
+
+      // N04-2: hulkOverlayOwnsShadow suppresses default split-hulk shadow
+      Object.assign(renderer.vfx.living.bossWreck, {
+        x: 135,
         ageTicks: 90,
         showSplitHulk: true,
         splitHulkAlpha: 1,
-        splitGapPx: 0,
       });
       view.contactShadowPool.begin();
       view.drawBoss(world, 1, atlas);
@@ -2208,6 +2235,103 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
     } finally {
       renderer.dispose();
       unregisterBossVisualSpec(customBossId);
+      restorePacks();
+    }
+  });
+
+  it('R2-Opus #1 & #5: hides S6 wrecked wing guns and preserves bodyIndex > 0 poses in both live and pre-split wreck draws', async () => {
+    const wingIds = [
+      'boss_s6_otakebi_wing_fl',
+      'boss_s6_otakebi_wing_fr',
+      'boss_s6_otakebi_wing_rl',
+      'boss_s6_otakebi_wing_rr',
+    ] as const;
+    for (const wid of wingIds) {
+      expect(BOSS_S6_VISUAL_SPEC.parts.find((p) => p.partId === wid)?.hideWhenWrecked, wid).toBe(true);
+    }
+
+    // Temporarily reveal wing_fl's wrecked sprite on the real `boss_s6_otakebi` boss (bodyIndex === 1 in BOSSES)
+    // to assert real sprite coordinates both live after body 1 moves/rotates and in the pre-split defeat wreck.
+    const visibleWingWreckSpec: BossVisualSpec = {
+      ...BOSS_S6_VISUAL_SPEC,
+      overlay: undefined,
+      parts: BOSS_S6_VISUAL_SPEC.parts.map((p) =>
+        p.partId === 'boss_s6_otakebi_wing_fl' ? { ...p, hideWhenWrecked: false } : { ...p, hideWhenWrecked: true },
+      ),
+    };
+    const restorePacks = installStubV8BossPacks([['sec_6_sky_citadel', visibleWingWreckSpec]]);
+    registerBossVisualSpec(visibleWingWreckSpec);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      await loadV8StagePacks('sec_6_sky_citadel');
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_6_sky_citadel' });
+      const atlas = renderer.getHybridAtlas()!;
+      const world = createWorldState(createV07WorldInit({
+        contentHash: 0, seed: 19, mode: 'solo', sectorId: 'sec_6_sky_citadel', weapons: ['wpn_spread', null],
+      }));
+      const boss = world.boss;
+      boss.active = true;
+      boss.bossId = 'boss_s6_otakebi';
+      boss.phaseIndex = 1;
+      boss.x = 135 * FX_SCALE;
+      boss.y = 90 * FX_SCALE;
+      boss.bodyXFx = [135 * FX_SCALE, 75 * FX_SCALE, 195 * FX_SCALE];
+      boss.bodyYFx = [90 * FX_SCALE, 110 * FX_SCALE, 110 * FX_SCALE];
+      boss.bodyAng1024 = [0, 0, 0];
+
+      const view = renderer as unknown as {
+        airBossPool: { sprites: Sprite[]; count: number };
+        drawBoss(state: typeof world, alpha: number, atlas: unknown): void;
+      };
+
+      // Frame 1 (live): wing_fl alive on body 1 at local (+4, +12) -> world (79, 122).
+      const wingIdx = allocBossEnemy(world);
+      const wing = world.pools.enemies[wingIdx]!;
+      wing.bossPartId = 'boss_s6_otakebi_wing_fl';
+      wing.layer = 'air';
+      wing.x = (75 + 4) * FX_SCALE;
+      wing.y = (110 + 12) * FX_SCALE;
+      wing.hpSub = wing.maxHpSub = 100_000;
+      view.drawBoss(world, 1, atlas);
+
+      // Frame 2 (live, wing_fl destroyed, body 1 moved to (55, 130) & rotated +90 deg / ang1024 = 256):
+      // rotated local (+4, +12) -> (-12, +4), so world pos = (55 - 12, 130 + 4) = (43, 134).
+      wing.active = false;
+      boss.bodyXFx = [135 * FX_SCALE, 55 * FX_SCALE, 215 * FX_SCALE];
+      boss.bodyYFx = [90 * FX_SCALE, 130 * FX_SCALE, 130 * FX_SCALE];
+      boss.bodyAng1024 = [0, 256, 0];
+      view.drawBoss(world, 1, atlas);
+      const wreckTex = atlas.get(visibleWingWreckSpec.parts.find((p) => p.partId === 'boss_s6_otakebi_wing_fl')!.wreckedSpriteId);
+      const liveWreckSprite = view.airBossPool.sprites.slice(0, view.airBossPool.count).find((s) => s.texture === wreckTex);
+      expect(liveWreckSprite).toBeDefined();
+      expect(liveWreckSprite!.x).toBe(43 * RENDER_SCALE);
+      expect(liveWreckSprite!.y).toBe(134 * RENDER_SCALE);
+      expect(liveWreckSprite!.rotation).toBeCloseTo(Math.PI / 2, 4);
+
+      // Frame 3 (pre-split defeat wreck at (135, 90)): wreckV8 preserves body 1's last live pose (-80, +40, ang 256),
+      // keeping the wing_fl wreck at (43, 134) instead of snapping to body 0 at (135 + 4, 90 + 12).
+      boss.active = false;
+      Object.assign(renderer.vfx.living.bossWreck, {
+        active: true,
+        bossId: 'boss_s6_otakebi',
+        layer: 'air',
+        x: 135,
+        y: 90,
+        rootAng1024: 0,
+        ageTicks: 24,
+        showSplitHulk: false,
+        splitHulkAlpha: 0,
+        splitGapPx: 0,
+      });
+      view.drawBoss(world, 1, atlas);
+      const preSplitSprite = view.airBossPool.sprites.slice(0, view.airBossPool.count).find((s) => s.texture === wreckTex);
+      expect(preSplitSprite).toBeDefined();
+      expect(preSplitSprite!.x).toBe(43 * RENDER_SCALE);
+      expect(preSplitSprite!.y).toBe(134 * RENDER_SCALE);
+      expect(preSplitSprite!.rotation).toBeCloseTo(Math.PI / 2, 4);
+    } finally {
+      renderer.dispose();
+      registerBossVisualSpec(BOSS_S6_VISUAL_SPEC);
       restorePacks();
     }
   });

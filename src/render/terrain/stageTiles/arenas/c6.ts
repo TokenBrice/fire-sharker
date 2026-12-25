@@ -29,11 +29,22 @@ function drift(row: Uint8Array, y: number, cx: number, radius: number): void {
 
 // Chipped sandstone courses and a stepped shadow below and to the right.
 // Each run can project off the field. Clip before filling the scanline.
-function wall(row: Uint8Array, y: number, left: number, right: number, height: number): void {
+// Optional `[joinLeft, joinRight)` marks where a vertical L-wall leg meets the north edge so
+// the horizontal top-lip stays continuous masonry without a seam cut.
+function wall(
+  row: Uint8Array,
+  y: number,
+  left: number,
+  right: number,
+  height: number,
+  joinLeft = 0,
+  joinRight = 0,
+): void {
   if (y < -10 || y >= height) return;
   for (let x = Math.max(0, left); x < Math.min(right + 7, row.length); x++) {
     const u = x - left;
-    const lip = height - 1 - Math.floor(4 * vnoise((x >> 2) / 2, left));
+    const inJoin = x >= joinLeft && x < joinRight;
+    const lip = inJoin ? height - 1 : height - 1 - Math.floor(4 * vnoise((x >> 2) / 2, left));
     if (y > lip) continue;
     if (y < -4 || x >= right) {
       if (u >= -y - 4 && y < height - (x - right) - 1) row[x] = y < -7 || x > right + 3 ? 3 : 2;
@@ -41,7 +52,7 @@ function wall(row: Uint8Array, y: number, left: number, right: number, height: n
       row[x] = y === -4 || u % 12 === 0 ? 36 : y === -1 ? 38 : 37;
     } else {
       const joint = (u + ((y & 8) >> 1)) % 12 === 0 || (y & 7) === 0;
-      row[x] = y === lip || u === 0 ? 43 : x >= right - 2 || y === 0 ? 38 : joint ? 39 : 41;
+      row[x] = (!inJoin && y === lip) || u === 0 ? 43 : x >= right - 2 || y === 0 ? 38 : joint ? 39 : 41;
     }
   }
 }
@@ -120,13 +131,14 @@ export function paintC6(row: Uint8Array, y: number): void {
   hangar(row, t - 148, -8, 66);
   hangar(row, t - 211, 224, 58);
   hangar(row, t - 522, 198, 84);
-  // Draw horizontal L-wall legs before vertical legs so masonry corners bond cleanly without top-lip cuts.
-  wall(row, t - 81, 204, 260, 12);
+  // Draw vertical L-wall legs before horizontal legs so each vertical leg's y < 0 south cliff/shadow is covered
+  // by the horizontal leg, while suppressing the overlapping horizontal top-lip across the junction span.
   wall(row, t - 89, 248, 260, 42);
-  wall(row, t - 331, -4, 52, 16);
+  wall(row, t - 81, 204, 260, 12, 248, 260);
   wall(row, t - 343, 36, 52, 38);
+  wall(row, t - 331, -4, 52, 16, 36, 52);
   wall(row, t - 366, 62, 82, 10);
   wall(row, t - 505, 10, 68, 14);
-  wall(row, t - 637, 210, 264, 16);
   wall(row, t - 649, 210, 226, 38);
+  wall(row, t - 637, 210, 264, 16, 210, 226);
 }
