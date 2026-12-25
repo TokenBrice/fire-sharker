@@ -630,15 +630,17 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.ty = e.y;
   BOSS_GEO.tr = e.radiusFx;
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
+  const maxScale = target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT);
   let e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
   let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
   // An unfused Fire Shark sweep. The first pose where the bare sweep touches the hull lands one lattice angle of it, so
   // padding (or a tangent search) collapses radial extra-reach hits, while clamping angular misses back to `tr = 0`
   // near the muzzle creates a 15–30× cliff across `e0 > 0 -> 0`. Blend the clamp anchor smoothly between bare's hull
-  // edge (angular extra arc, `loC / loH <= 0.5`) and bare's center-coverage edge (radial extra reach, `loC / loH >= 0.8`),
-  // advancing both searches on `bare > 0` alone so Hydra's leaned flank gap never pulls `lo` inward.
+  // edge (angular extra arc, `loC / loH <= 0.72` or `loH - loC >= 3.0× r`) and bare's center-coverage edge (radial
+  // extra reach, `loC / loH >= 0.88` and `loH - loC <= 1.6× r`), advancing both searches on `bare > 0` alone so
+  // Hydra's leaned flank gap never pulls `lo` inward.
   const sweep = (tierDef.sweepPeriodTicks ?? 0) > 0 && !(focused && (mask & 1) !== 0);
-  let sweepMaxScale = 0;
+  let sweepScale = -1;
   if (sweep) {
     const e1Real = e1;
     const dx = e.x - cx;
@@ -680,8 +682,8 @@ export function overhaulBossHitScaleBps(
           else hiH = mid;
         }
       }
-      // Radial reach edges satisfy BOTH `loC / loH >= 0.88` (near full range) AND `loH - loC <= ~1.6× e.radiusFx`;
-      // angular sweep edges fail at least one regardless of target radius or angle. Take the smooth minimum.
+      // Radial reach edges satisfy BOTH `loC / loH >= 0.88` (near full range) AND `loH - loC <= 1.6× e.radiusFx`;
+      // angular sweep edges fail at least one (`<= 0.72` or `>= 3.0× r`) regardless of target radius or angle.
       const ratioBps = loH > 0 ? divTrunc(loC * BPS_ONE, loH) : 0;
       const wRatio = ratioBps <= 7_200 ? 0 : ratioBps >= 8_800 ? BPS_ONE : divTrunc((ratioBps - 7_200) * BPS_ONE, 1_600);
       const gapOverR = e.radiusFx > 0 ? divTrunc((loH - loC) * BPS_ONE, e.radiusFx) : BPS_ONE;
@@ -693,16 +695,25 @@ export function overhaulBossHitScaleBps(
         BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
         const e0Clamp = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
         const e1Clamp = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+        // Beyond bare's sweep, never inflate a grazing leaned-gap hit past 2× target (or 1× when `lo` sits in a gap).
+        const outsideCap = e1Clamp <= 0 && e1Real > 0 ? target : target * 2;
+        const e1Ref = maxInt(e1Clamp, e1Real);
+        const rawClamp = e0Clamp <= 0 || e1Ref <= 0 ? target : minInt(divTrunc(target * e0Clamp, e1Ref), maxScale);
+        const clampScale = minInt(outsideCap, rawClamp);
         if (e0 <= 0) {
-          e0 = e0Clamp;
-          e1 = maxInt(e1Clamp, e1Real);
-          // Beyond bare's sweep, never inflate a grazing leaned-gap hit past 2× target (or 1× when `lo` sits in a gap).
-          sweepMaxScale = e1Clamp <= 0 && e1Real > 0 ? target : target * 2;
+          // Smoothly ramp extra-arc bare-miss hits from the grazing hull edge up to a 0.35× target floor
+          // as relative distance past bare's hull edge grows (`beyondBps = (length - loH) / length` in [0, 2_500]),
+          // preserving 1-Fx continuity at `e0 > 0 -> 0` while preventing 0.02–0.09× collapse deeper past bare's arc.
+          const beyondBps = divTrunc((length - loH) * BPS_ONE, length);
+          const ramp = beyondBps >= 2_500 ? BPS_ONE : divTrunc(beyondBps * BPS_ONE, 2_500);
+          const floorScale = scaleBps(scaleBps(target, 3_500), scaleBps(ramp, ramp));
+          sweepScale = maxInt(clampScale, floorScale);
         } else if (e0Clamp > 0 && e0 * 2 < e0Clamp) {
           const g = divTrunc((e0Clamp - e0 * 2) * BPS_ONE, e0Clamp);
-          const wg = scaleBps(w, g);
-          e0 = e0 + divTrunc((e0Clamp - e0) * wg, BPS_ONE);
-          e1 = maxInt(e1Real, e1Real + divTrunc((e1Clamp - e1Real) * wg, BPS_ONE));
+          const realScale = e1Real <= 0 ? target : minInt(divTrunc(target * e0, e1Real), maxScale);
+          // Blend toward the exact capped outside scale (`clampScale`) so the grazing lift on `e0 > 0`
+          // shares the `e0 === 0` ceiling and never spikes above `outsideCap` across `e0 > 0 -> 0`.
+          sweepScale = realScale + divTrunc((clampScale - realScale) * g, BPS_ONE);
         }
       }
     }
@@ -771,8 +782,11 @@ export function overhaulBossHitScaleBps(
       num = maxInt(e0, minInt(e1, refCap));
     }
   }
-  const rawScale = num <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * num, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
-  const scale = sweepMaxScale > 0 ? minInt(sweepMaxScale, rawScale) : rawScale;
+  const scale = sweepScale >= 0
+    ? sweepScale
+    : num <= 0 || e1 <= 0
+      ? target
+      : minInt(divTrunc(target * num, e1), maxScale);
   entry.valid = true;
   entry.tables = tables;
   entry.weaponId = shot.weaponId;

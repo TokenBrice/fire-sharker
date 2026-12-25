@@ -226,7 +226,7 @@ export interface OverhaulVolleyState {
   sweepPeriodTicks: number;
   /** Flamer sweep outer-arc bonus (Angle1024). */
   sweepArcBonusAng: number;
-  /** Seeker launch coast override (0 = `SEEKER_LAUNCH_COAST_TICKS`). */
+  /** Unused launch-coast override slot (0 = default; kept on `OverhaulVolleyState` for zero-GC pool callers). */
   coastTicks: number;
   /** Seeker turn-rate bonus (Angle1024 per tick). */
   turnRateBonusAng: number;
