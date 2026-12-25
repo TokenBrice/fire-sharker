@@ -1,4 +1,4 @@
-// Fire Sharker v0.7 — Five Weapon-Bound Aircraft (IMPLEMENTATION_PLAN_V0.7 §2.1).
+// Fire Sharker — Six Weapon-Bound Aircraft (`WEAPON_PLANE_ORDER`; Roster v2 / D-096).
 //
 // Picking a weapon IS picking a plane: every aircraft is keyed 1:1 by `WeaponId` (no `AirframeId`,
 // no secondary weapon, no weapon swap). Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
@@ -92,7 +92,7 @@ export interface WeaponPlaneDef {
 }
 
 /* ------------------------------------------------------------------ */
-/* Chassis rule tuning (declarative, consumed by the sim in Wave 3.1A) */
+/* Chassis rule tuning (declarative, hashed into BASE_CONTENT and consumed by the sim). */
 /* ------------------------------------------------------------------ */
 
 /** `no_bomb_bay` (Volt Wasp): bomb pickups pay Score + raw Capacitor instead of a bomb. */

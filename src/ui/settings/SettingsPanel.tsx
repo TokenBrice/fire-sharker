@@ -5,7 +5,7 @@
 // `COLOR-BLIND`.
 import type { GameActions } from '@app/hudStore';
 import { useEffect, useState } from 'react';
-import { CRT_MIN_LOGICAL_SCALE, CRT_MODES, type CrtMode } from '@content/display';
+import { CRT_MIN_LOGICAL_SCALE, CRT_MODES, RENDER_H, RENDER_SCALE, RENDER_W, type CrtMode } from '@content/display';
 import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
 import type { FocusNavItemProps } from '../nav/useFocusNav';
 import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL, fitPlayfieldDisplay } from '../format';
@@ -206,6 +206,9 @@ export function crtInactiveReason(mode: CrtMode, graphics: GraphicsQuality, devi
   return null;
 }
 
+const LOGICAL_W = RENDER_W / RENDER_SCALE;
+const LOGICAL_H = RENDER_H / RENDER_SCALE;
+
 /** Screen px per logical px of the live playfield (or of a full-window fit when no playfield is mounted). */
 export function measureDeviceLogicalScale(mode: DisplayScaleMode): number {
   if (typeof window === 'undefined') return 0;
@@ -213,10 +216,10 @@ export function measureDeviceLogicalScale(mode: DisplayScaleMode): number {
   const mount = typeof document !== 'undefined' ? document.querySelector('[data-testid="playfield-mount"]') : null;
   if (mount) {
     const r = mount.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) return Math.min((r.width * dpr) / 270, (r.height * dpr) / 360);
+    if (r.width > 0 && r.height > 0) return Math.min((r.width * dpr) / LOGICAL_W, (r.height * dpr) / LOGICAL_H);
   }
   const fit = fitPlayfieldDisplay(window.innerWidth, window.innerHeight, dpr, mode);
-  return Math.min(fit.outDevW / 270, fit.outDevH / 360);
+  return Math.min(fit.outDevW / LOGICAL_W, fit.outDevH / LOGICAL_H);
 }
 
 function useDeviceLogicalScale(mode: DisplayScaleMode): number {

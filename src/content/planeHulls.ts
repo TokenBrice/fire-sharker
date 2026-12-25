@@ -338,7 +338,7 @@ export const PLANE_HULLS: Readonly<Record<WeaponId, PlaneHullSpec>> = {
     ],
     muzzle: [0, -32],
   },
-  // HG-9 Torch Bulwark (28×26) — wide heavy twin-prop armored gunship: blunt armored fuselage, slab
+  // HG-9 Iron Bastion (28×26) — wide heavy twin-prop armored gunship: blunt armored fuselage, slab
   // wing, twin engine nacelles with props, twin tail fins on a broad stabilizer.
   wpn_flame: {
     weaponId: 'wpn_flame',

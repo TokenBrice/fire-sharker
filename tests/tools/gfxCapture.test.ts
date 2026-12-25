@@ -254,4 +254,21 @@ describe('Core setpieces checkpoint expansion and recipes', () => {
     expect(() => parseArgs(['--stages', 'core-s1', '--checkpoints', 'setpieces', '--filmstrip', '4', '--filmstrip-at', 'mid']))
       .toThrow('--filmstrip-at mid is not in --checkpoints setpieces');
   });
+
+  it('validates unknown CLI flags, weapons, --no-iframes, and Core mid/late segmentKind recipes', () => {
+    expect(() => parseArgs(['--bogus', '1'])).toThrow('unknown flag: --bogus');
+    expect(() => parseArgs(['--weapon', 'wpn_laser'])).toThrow('unknown --weapon: wpn_laser');
+    expect(() => parseArgs(['--p2-weapon', 'wpn_nope'])).toThrow('unknown --p2-weapon: wpn_nope');
+    const parsed = parseArgs(['--weapon', 'wpn_chakram', '--p2-weapon', 'wpn_flame', '--level', '3', '--upgrade-mask', '7', '--no-iframes']);
+    expect(parsed.weapon).toBe('wpn_chakram');
+    expect(parsed['p2-weapon']).toBe('wpn_flame');
+    expect(parsed.level).toBe(3);
+    expect(parsed.upgradeMask).toBe(7);
+    expect(parsed['no-iframes']).toBe(true);
+    expect(recipe('core-s1', 'mid').segmentKind).toBe('elastic_transit');
+    expect(recipe('core-s2', 'mid').segmentKind).toBe('fixed_set_piece');
+    expect(recipe('core-s2', 'late').segmentKind).toBe('fixed_set_piece');
+    expect(recipe('core-s10', 'mid').segmentKind).toBe('elastic_transit');
+    expect(recipe('core-s10', 'late').segmentKind).toBe('fixed_set_piece');
+  });
 });

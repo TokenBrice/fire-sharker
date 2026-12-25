@@ -12,11 +12,11 @@ Tap Focus to toggle precision movement. Touch flight supports solo and online co
 
 The floating stick stays active until you return to center or lift your finger. To try relative steering, add `?touch=relative` to the game URL. Drag across the pad for a short movement and lift to stop. Both modes respect each aircraft’s speed and Focus.
 
-Focus also changes your shot with some weapon upgrades. With Cyan Shrike’s Choke, release Focus for long-range fire. During boss fights, brass corners mark the parts guarding a core you just hit. Parts marked **OPT** count toward Full Dismantle even after the core opens.
+Focus also changes your shot with some weapon upgrades. With Cyan Shrike’s Choke, Focus narrows the fan at full range with an extra close-range bonus; release Focus for the wide sweep. During boss fights, brass corners mark the parts guarding a core you just hit. Parts marked **OPT** count toward Full Dismantle even after the core opens.
 
 ## Campaigns
 
-Choose from five planes and 20 playable stages. **Core** spans 10 sectors in five Acts, each sector with its own boss. Refit after S1–S8, with two Overhaul picks at S5. S9 leads straight to the finale. Destroy every hardpoint before defeating a Core boss to earn one of six Trophy Boons.
+Choose from six planes and 20 playable stages. **Core** spans 10 sectors in five Acts, each sector with its own boss. Refit after S1–S8, with two Overhaul picks at S5. S9 leads straight to the finale. Destroy every hardpoint before defeating a Core boss to earn one of six Trophy Boons.
 
 **Classic** opens with a mini-boss stage and has nine end bosses from C2 through C10. Refit after each of the first nine stages. Both campaigns offer 23 System Modules with room for six per pilot. Arcade Pure skips refits.
 
@@ -25,6 +25,8 @@ Beat the Core finale to unlock Threat Ranks 1–5. Each plane earns its own badg
 ## Run locally
 
 With Node.js (`^22.22.2 || ^24.15.0 || >=26.0.0`, CI pins Node 26) and pnpm (`>=9.0.0`, CI pins pnpm 10) installed, run `pnpm install --frozen-lockfile` and `pnpm dev`. Use `pnpm build` to produce the static site in `dist/`.
+
+To run or package the optional Tauri v2 desktop shell (`pnpm tauri:dev` / `pnpm tauri:build`), install Rust (`>= 1.90`) and `@tauri-apps/cli` (for example `pnpm dlx @tauri-apps/cli dev` or `cargo install tauri-cli --version ^2`).
 
 ## Online co-op
 

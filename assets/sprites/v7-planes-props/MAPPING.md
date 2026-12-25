@@ -1,12 +1,13 @@
-# v7-planes-props — player propeller planes (v0.8, task p2)
+# v7-planes-props — Track S + NB3 art for the two propeller aircraft (flamer, flame)
 
-Track S pack (hand-authored `.pm` grids → `tools/pixelmask`). Loaded only when
-`isV8ArtEnabled()`; with the flag off, the v0.7 procedural planes render unchanged.
+Loaded unconditionally at boot as a core pack in `assets/sprites/packs.json`. `sheet.png` + `manifest.json`
+(schema v1, `generator: pixelmask/v1`, `pixelScale: 1`, 1 art px = 1 logical px). 28 sprites: 20 bank frames
+(2 prop planes × 5 banks × P1/P2) + 8 spinning propeller disc frames.
 
 | Plane | Weapon | Canvas | Anchor | b0 width | bm2/bp2 width |
 |---|---|---|---|---|---|
-| MK-I Fire Shark | `wpn_flamer` | 34×32 | 17,16 | 34 px | 30 px |
-| HG-9 Torch Bulwark | `wpn_flame` | 42×38 | 21,19 | 42 px | 37 px |
+| MK-I Fire Shark | `wpn_flamer` (Fire Shark Flamer) | 34×32 | 17,16 | 34 px | 30 px |
+| HG-9 Iron Bastion | `wpn_flame` (Breach Flak Cannon) | 42×38 | 21,19 | 42 px | 37 px |
 
 ## Sprite ids → `replaces`
 
@@ -17,27 +18,24 @@ Track S pack (hand-authored `.pm` grids → `tools/pixelmask`). Loaded only when
 | `v8s_plane_flamer_prop_{0..3}` (18×3, anchor 9,1) | — (drawn by rig) |
 | `v8s_plane_flame_prop_{0..3}` (14×3, anchor 7,1) | — (drawn by rig) |
 
-All 20 hull ids are replaced here; this is the single source of truth for player
-prop-plane art. The interim `v8s_player_*` → flamer mapping (`v8Packs.ts`
-`V8_PLAYER`, `v8art.ts` `V8_PLAYER_PLANE`) was retired; the `pilot-s` pack files are
-untouched, its `v8s_player_*` sprites are simply no longer referenced.
-
+All 20 prop-plane hull ids are replaced here; this is the single source of truth for player propeller aircraft art.
 Bank: `bm2` = hard left … `bp2` = hard right (positive = moving right, right wing dips).
 Hull sprites carry `silhouette: true` (solid air shadow); prop sprites do not.
 
-## Liveries (D-100)
+## Liveries (D-100 & D-104)
 
 - **MK-I Fire Shark (`flamer`):** P1 retains iconic 1989 crimson (`livery_red[0..4]`), cream wing/fuselage bands
   (`canvas_cream[2,3]`), and ivory teeth (`livery_ivory[4]`). P2 is cool white / pale steel + vivid cyan-teal
   invasion stripes (`livery_teal`, `naval_steel`, `jets_cyan`).
-- **HG-9 Iron Bastion (`flame`):** P1 is armored battleship gunmetal steel (`carrier_deck`, `dark_metal`) with
-  gleaming solar-brass engine cowls, dorsal spine, canisters, and warm amber visor (`brass_bronze`, `marking_yellow`,
-  0 blue pixels matching D-098). P2 is pale naval-steel armor with rich teal-cyan engine cowls and trim.
+- **HG-9 Iron Bastion (`flame`):** P1 is armored battleship gunmetal steel (`carrier_deck`, `dark_metal`, lifted
+  highlights to `#d8d6cc`) with gleaming solar-brass engine cowls, dorsal spine, canisters, and warm amber visor
+  (`brass_bronze`, `marking_yellow`, 0 blue pixels matching D-098). P2 is pale naval-steel armor with rich teal-cyan
+  engine cowls/trim and a darkened outer keyline (`#0b0d1a` / `#303d52` / `#1a4a64`) for C9 snow contrast (D-104).
 - Both aircraft keep exact 0-px P1↔P2 alpha parity (verified by `artBible.test.ts` and `build_nb3_planes.mjs --check`).
 
 ## Prop discs (attach points, px from hull anchor, per bank)
 
-| Bank | Fire Shark (1 disc) | Torch Bulwark (2 discs) |
+| Bank | MK-I Fire Shark (1 disc) | HG-9 Iron Bastion (2 discs) |
 |---|---|---|
 | bm2 | (−2,−15) | (−12,−14) (12,−14) |
 | bm1 | (−1,−15) | (−12,−14) (13,−14) |
@@ -51,27 +49,26 @@ Disc x-scale follows the average bank side scale.
 
 ## Rig (render-only offsets, `v8PlaneRigs.ts`)
 
-| | Fire Shark | Torch Bulwark |
+| | MK-I Fire Shark | HG-9 Iron Bastion |
 |---|---|---|
 | `socketScale` (wing pods) | 1.6 | 1.8 |
 | `pipScale` (wingtip pips) | 1.6 | 1.4 |
 | `muzzleDy` (muzzle flash lift) | 13 | 19 |
 | `nozzleDy` (flamer ribbon clip) | 12 | 18 |
 
-Sim offsets were NOT changed; see `agents/graphics-review/wave4/p2/critique-log.md`
-for the art-vs-sim mismatch table.
+## Sources and rebuild
 
-## Rebuild
+Committed 1× NB3 overlays live in `assets/sprites/v7-planes-props/nb3_sources/` (`config.json`: `alphaLock: true, p1p2Parity: true, zeroOrphans: false` to preserve Fire Shark's 1px nose cowl & Iron Bastion's brass/keyline rivets).
 
 ```sh
-# round-1 only: 3D solids draft of the bank frames (skips the hand-authored b0; overwrites the others)
-node tools/pixelmask/v7-planes-props/draft/draft-planes.mjs <flamer|flame>
-# derive bm2/bm1/bp1/bp2 from the hand-drawn b0 — OVERWRITES those four .pm grids
-node tools/pixelmask/v7-planes-props/draft/roll-from-b0.mjs <flamer|flame>
-# compile P1 + generated P2, pack, lint, previews
+# Verify committed NB3 overlays & deterministic P1/P2 livery parity (offline, zero writes)
+node tools/artgen/planes/build_nb3_planes.mjs --check
+# Re-blit nb3_sources/ into sheet.png & refresh manifest.json (or add --check to verify)
+node tools/artgen/apply_nb3_pack.mjs --pack v7-planes-props [--check]
+# Full NB3 regeneration / rebuild from raw generations
+node tools/artgen/planes/build_nb3_planes.mjs --build
+# Track S base silhouette recompile (rare; only if hull silhouette changes)
 node tools/pixelmask/compile-v7-planes-props.mjs --preview <dir>
-# in-game evidence (after pnpm build)
-node tools/pixelmask/capture-v7-planes-props.mjs --port 4302 --out <dir>
 ```
 
-After recompiling, update the hash pins in `tests/render/artBible.test.ts` (`P2_PINNED`).
+After any intentional sprite rebuild, update the hash pins via `pnpm freeze:art -- --pack v7-planes-props --write`.

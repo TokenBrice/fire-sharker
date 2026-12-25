@@ -1,6 +1,6 @@
 {
   "name": "fire-sharker",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.28.2",
@@ -30,8 +30,6 @@
     "test:e2e": "playwright test",
     "test:smoke": "playwright test tests/e2e/smoke.spec.ts --project=chromium",
     "verify:fast": "pnpm test:fast && pnpm build && pnpm test:smoke",
-    "verify:v01a": "pnpm check:boundaries && pnpm typecheck && pnpm test:unit && pnpm test:determinism && pnpm test:survival && pnpm test:boss && pnpm test:readability -- -t \"v01a\" && pnpm build",
-    "verify:v01b": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build",
     "verify:v1": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build && pnpm test:smoke",
     "verify:release": "pnpm verify:v1 && pnpm exec playwright test --project=chromium",
     "gfx:capture": "node tools/gfx/capture.mjs",

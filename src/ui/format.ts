@@ -366,16 +366,6 @@ export const COMBAT_CONTROL_LABELS = {
   pause: 'PAUSE',
 } as const;
 
-/** Plain-English archetype tagline per weapon (Flight Deck launch cards). */
-export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: 'EQUAL-POWER FULL-FAN STORM · POINT-BLANK BURST',
-  wpn_flame: 'SHORT-RANGE BREACH FLAK · 50% MAX CAP',
-  wpn_beam: 'LONG-RANGE PIERCING RAIL-CANNON · ZERO FALLOFF',
-  wpn_seeker: 'TRAILING SWIVEL WING-PODS · NO BOMB BAY',
-  wpn_flamer: '1989 SWEEPING FLAME TENDRILS · TWIN STATIC CORES',
-  wpn_chakram: 'PIERCING BOOMERANG BLADES · KINETIC CATCH',
-};
-
 /** Detailed tactical weapon blurbs (Flight Deck plane inspector — zero FOCUS weapon-narrowing copy). */
 export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_spread:
@@ -390,11 +380,6 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
     'Authentic 1989 sweeping flame tendrils with twin static cores (3–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
   wpn_chakram:
     'One-pass piercing boomerang discs (1–6 blades, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Blades return straight to your apex spot; catch core blades within 18 px to stack Kinetic Tempo (2 s hold) + Capacitor & Score.',
-};
-
-/** Hard-tradeoff weapon badge surfaced on Flight Deck plane cards. */
-export const WEAPON_TRADEOFF_BADGE: Partial<Readonly<Record<WeaponId, string>>> = {
-  wpn_seeker: 'NO BOMBS · WING-PODS',
 };
 
 const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {

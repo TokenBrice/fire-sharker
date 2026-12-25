@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -260,5 +261,12 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
       const res = applyNb3UnitPack(pack, { checkOnly: true });
       expect(res.applied.length, `${pack} unit overlays`).toBeGreaterThan(0);
     }
+  });
+
+  it('all 60 committed NB3 plane sprites pass build_nb3_planes --check gates and P1/P2 parity', () => {
+    const out = execFileSync(process.execPath, [resolve(__dirname, '../../tools/artgen/planes/build_nb3_planes.mjs'), '--check'], {
+      encoding: 'utf8',
+    });
+    expect(out).toContain('[CHECK OK] All 60 committed NB3 plane sprites');
   });
 });

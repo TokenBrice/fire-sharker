@@ -7,11 +7,27 @@
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
 import { parseArgs } from 'node:util';
-import { mkdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+function checkBuild(allowStale) {
+  const build = statSync(join(ROOT, 'dist/index.html'), { throwIfNoEntry: false });
+  if (!build?.isFile()) throw new Error('dist/ missing: run `pnpm build` first');
+  if (allowStale) return;
+  const inputs = ['index.html', 'vite.config.ts'].map((name) => join(ROOT, name));
+  for (const dir of ['src', 'assets', 'public']) {
+    for (const file of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {
+      if (file.isFile()) inputs.push(join(file.parentPath, file.name));
+    }
+  }
+  for (const p of inputs) {
+    if (statSync(p).mtimeMs > build.mtimeMs) throw new Error(`dist/ older than ${relative(ROOT, p)}: run \`pnpm build\` first`);
+  }
+}
+
 let server, browser;
 try {
   const defaults = {
@@ -21,19 +37,32 @@ try {
   const args = process.argv.slice(2);
   const { values: o } = parseArgs({
     args: args[0] === '--' ? args.slice(1) : args,
-    options: Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, { type: 'string', default: value }])),
+    options: {
+      ...Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, { type: 'string', default: value }])),
+      'allow-stale': { type: 'boolean', default: false },
+    },
   });
-  if (Number(o.port) === 4173) throw new Error('port 4173 is reserved');
+  checkBuild(Boolean(o['allow-stale']));
+  const port = Number(o.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid --port: ${o.port}`);
+  if (port === 4173) throw new Error('port 4173 is reserved');
+  const viewports = o.viewports.split(',').map((vp) => {
+    const m = /^(\d+)x(\d+)$/.exec(vp.trim());
+    if (!m) throw new Error(`Invalid viewport: ${vp} (expected WxH)`);
+    const w = Number(m[1]), h = Number(m[2]);
+    if (w <= 0 || h <= 0) throw new Error(`Invalid viewport dimensions: ${vp}`);
+    return { label: `${w}x${h}`, w, h };
+  });
   const SCENES = o.scenes.split(',');
   const allowed = [...defaults.scenes.split(','), 'refitmod'];
   for (const scene of SCENES) if (!allowed.includes(scene)) throw new Error(`Unknown scene: ${scene}`);
   for (const mode of o.modes.split(',')) if (!['solo', 'coop'].includes(mode)) throw new Error(`Unknown mode: ${mode}`);
   const out = resolve(ROOT, o.out);
   mkdirSync(out, { recursive: true });
-  server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port: Number(o.port), strictPort: true } });
-  browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
-  for (const vp of o.viewports.split(',')) {
-    const [w, h] = vp.split('x').map(Number);
+  server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port, strictPort: true } });
+  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const cleanQuery = o.query.replace(/^\?+/, '');
+  for (const { label: vp, w, h } of viewports) {
     for (const mode of o.modes.split(',')) {
       const page = await browser.newPage({ viewport: { width: w, height: h } });
       await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
@@ -42,7 +71,7 @@ try {
         console.error(vp, mode, e.message);
         process.exitCode = 1;
       });
-      await page.goto(`http://127.0.0.1:${o.port}/${o.query ? `?${o.query}` : ''}`);
+      await page.goto(`http://127.0.0.1:${port}/${cleanQuery ? `?${cleanQuery}` : ''}`);
       await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
       const shot = async (name) => {
         const file = join(out, `${vp}-${mode}-${name}.png`);
