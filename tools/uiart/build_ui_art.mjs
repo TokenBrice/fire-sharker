@@ -24,8 +24,6 @@ const CYAN = P.jets_cyan;
 const NSTEEL = P.naval_steel;
 const EMERALD = P.pickup_emerald;
 const CREAM = P.canvas_cream;
-const YEL = P.marking_yellow;
-const ORANGE = P.livery_orange;
 // p6: desaturated weathered industrial hazard ochre-brass (~45% lower saturation than marking_yellow)
 const HAZARD_STRIPE = ['#52482c', '#7c6e46', '#9a8b5c'];
 

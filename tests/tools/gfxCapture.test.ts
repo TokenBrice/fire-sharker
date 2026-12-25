@@ -271,4 +271,13 @@ describe('Core setpieces checkpoint expansion and recipes', () => {
     expect(recipe('core-s10', 'mid').segmentKind).toBe('elastic_transit');
     expect(recipe('core-s10', 'late').segmentKind).toBe('fixed_set_piece');
   });
+
+  it('validates --wait in parseArgs (rejects non-integer, negative, and empty values)', () => {
+    expect(parseArgs(['--wait', '0']).wait).toBe(0);
+    expect(parseArgs(['--wait', '120']).wait).toBe(120);
+    expect(() => parseArgs(['--wait', 'abc'])).toThrow('--wait must be a non-negative integer');
+    expect(() => parseArgs(['--wait', '-1'])).toThrow('--wait must be a non-negative integer');
+    expect(() => parseArgs(['--wait', '1.5'])).toThrow('--wait must be a non-negative integer');
+    expect(() => parseArgs(['--wait', ''])).toThrow('--wait must be a non-negative integer');
+  });
 });

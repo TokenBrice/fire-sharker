@@ -26,7 +26,7 @@ Beat the Core finale to unlock Threat Ranks 1–5. Each plane earns its own badg
 
 With Node.js (`^22.22.2 || ^24.15.0 || >=26.0.0`, CI pins Node 26) and pnpm (`>=9.0.0`, CI pins pnpm 10) installed, run `pnpm install --frozen-lockfile` and `pnpm dev`. Use `pnpm build` to produce the static site in `dist/`.
 
-To run or package the optional Tauri v2 desktop shell (`pnpm tauri:dev` / `pnpm tauri:build`), install Rust (`>= 1.90`) and `@tauri-apps/cli` (for example `pnpm dlx @tauri-apps/cli dev` or `cargo install tauri-cli --version ^2`).
+To run or package the optional Tauri v2 desktop shell, install Rust (`>= 1.90`) and either run standalone `pnpm dlx @tauri-apps/cli@2 dev` / `pnpm dlx @tauri-apps/cli@2 build`, or install `@tauri-apps/cli@2` locally (or `cargo install tauri-cli --version ^2`) to use `pnpm tauri:dev` / `pnpm tauri:build` (or `cargo tauri dev` / `cargo tauri build`).
 
 ## Online co-op
 

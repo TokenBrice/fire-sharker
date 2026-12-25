@@ -1,4 +1,4 @@
-// Fire Sharker — Six Weapon-Bound Aircraft (`WEAPON_PLANE_ORDER`; Roster v2 / D-096).
+// Fire Sharker — Six Weapon-Bound Aircraft (`WEAPON_PLANE_ORDER`; Roster v2 / D-097).
 //
 // Picking a weapon IS picking a plane: every aircraft is keyed 1:1 by `WeaponId` (no `AirframeId`,
 // no secondary weapon, no weapon swap). Pure integer data — zero floats, zero `Math.*`, zero raw `/`.

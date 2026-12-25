@@ -1351,11 +1351,11 @@ export interface BossAntiSlopDef {
  * can be handed straight to the Refit Bay engine.
  */
 export interface DraftScheduleTables {
-  /** Core S1–S6 post-boss Refit cadence. */
+  /** Core S1–S10 post-boss Refit cadence. */
   readonly core: readonly RefitScheduleEntry<SectorId>[];
   /** Classic C1–C10 post-stage Refit cadence. */
   readonly classic: readonly RefitScheduleEntry<ClassicSectorId>[];
-  /** Core S1–S6 par builds entering each sector (index = sectorIndex). */
+  /** Core S1–S10 par builds entering each sector (index = sectorIndex). */
   readonly parBuildBySector: readonly ParBuild[];
 }
 
