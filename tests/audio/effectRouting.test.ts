@@ -87,21 +87,59 @@ describe('Refit effect routing', () => {
     expect(router.route([proc('focus_array', 1), proc('tesla_node')], 0.1).triggers).toHaveLength(2);
   });
 
-  it('reserves one of the two proc slots per pilot in 2P so one pilot cannot starve the partner', () => {
+  it('reserves one of the two proc slots per pilot from tick 0 in 2P co-op with staggered expiration, zero overflow, and clean solo restoration', () => {
     const router = new SfxRouter();
-    // Same-tick flood: P1 fires three procs alongside P2's proc -> 1 for P1, 1 for P2.
+    router.setCoopMode(true);
+
+    // Tick 0: P1 fires two procs before P2 has ever fired -> P1 gets 1 slot, P2's slot is already reserved.
+    const p1Only = router.route([proc('apex_saw', 0), proc('plasma_burst', 0)], 0);
+    expect(p1Only.triggers.map(t => t.sfx)).toEqual(['wingman_flank_dart']);
+    expect(router.activeProcs(0)).toBe(1);
+
+    // Staggered 100 ms expiration with zero overflow across every sliding window:
+    // t=0.03: P2 takes its reserved slot -> total 2 in [0.00, 0.03].
+    const emitted: number[] = [0];
+    const p2At30 = router.route([proc('tesla_node', 1)], 0.03);
+    expect(p2At30.triggers.map(t => t.sfx)).toEqual(['proc_arc_chain']);
+    emitted.push(0.03);
+    expect(router.activeProcs(0.03)).toBe(2);
+
+    // t=0.05: both pilots are capped -> neither can evict the other or exceed 2/100 ms.
+    expect(router.route([proc('ordnance_cut', 0), proc('pod_cutter', 1)], 0.05).triggers).toHaveLength(0);
+    expect(router.activeProcs(0.05)).toBe(2);
+
+    // t=0.10: P1's t=0.00 expired while P2's t=0.03 is still active -> P1 reopens, P2 stays capped.
+    const at100 = router.route([proc('ordnance_cut', 0), proc('pod_cutter', 1)], 0.10);
+    expect(at100.triggers.map(t => t.sfx)).toEqual(['wingman_pd_zap']);
+    emitted.push(0.10);
+    expect(router.activeProcs(0.10)).toBe(2);
+
+    // t=0.13: P2's t=0.03 expired while P1's t=0.10 is still active -> P2 reopens, P1 stays capped.
+    const at130 = router.route([proc('apex_saw', 0), proc('pod_cutter', 1)], 0.13);
+    expect(at130.triggers.map(t => t.sfx)).toEqual(['wingman_pd_zap']);
+    emitted.push(0.13);
+    expect(router.activeProcs(0.13)).toBe(2);
+
+    // Every 100 ms sliding window across all emitted triggers contains at most 2 procs (never 3).
+    for (const end of emitted) {
+      const inWindow = emitted.filter(t => t <= end && end - t < 0.1 - 1e-9);
+      expect(inWindow.length, `window ending at ${end}`).toBeLessThanOrEqual(2);
+    }
+
+    // Same-tick flood in co-op: P1 fires three procs alongside P2's proc -> 1 for P1, 1 for P2.
+    router.reset();
     const sameTick = router.route([
       proc('apex_saw', 0), proc('plasma_burst', 0), proc('ordnance_cut', 0), proc('tesla_node', 1),
     ], 0);
     expect(sameTick.triggers.map(t => t.sfx)).toEqual(['wingman_flank_dart', 'proc_arc_chain']);
     expect(router.activeProcs(0)).toBe(2);
 
-    // Cross-tick flood: P1 keeps hammering procs while P2 fires 30 ms later -> P2 still gets its slot.
+    // Co-op followed by solo on the same router: clearing coop mode + resetting admits 2 simultaneous P1 solo procs.
+    router.setCoopMode(false);
     router.reset();
-    expect(router.route([proc('apex_saw', 0), proc('plasma_burst', 0)], 0).triggers).toHaveLength(2);
-    expect(router.route([proc('tesla_node', 1)], 0.03).triggers.map(t => t.sfx)).toEqual(['proc_arc_chain']);
-    expect(router.route([proc('ordnance_cut', 0)], 0.05).triggers).toHaveLength(0);
-    expect(router.activeProcs(0.05)).toBe(2);
+    const soloAfterCoop = router.route([proc('apex_saw', 0), proc('plasma_burst', 0), proc('ordnance_cut', 0)], 0);
+    expect(soloAfterCoop.triggers.map(t => t.sfx)).toEqual(['wingman_flank_dart', 'shot_flame_max']);
+    expect(router.activeProcs(0)).toBe(2);
   });
 
   it('exempts Kinetic Tempo cues from the proc spam cap with per-pilot 50 ms cooldown and gives chakram_miss a descending contour', () => {
@@ -158,6 +196,24 @@ describe('Refit effect routing', () => {
       pitch: -5,
       gain: 0.9,
     });
+
+    // R3-Astra #3: Phantom Echo uses an independent per-pilot cooldown key ('avio_echo') so S5 cryo entry
+    // (player_chilled) and Echo NEVER silence each other within 250 ms in either ordering.
+    const chillFirst = new SfxRouter();
+    expect(chillFirst.route([{ type: 'player_chilled', pilot: 0 }], 0).triggers.map(t => t.sfx)).toEqual(['player_chilled']);
+    const echoAfterChill = chillFirst.route([{ type: 'avionics_activated', kind: 'echo', pilot: 0 }], 0.05);
+    expect(echoAfterChill.triggers).toMatchObject([{ sfx: 'player_chilled', pitch: -5, gain: 0.9 }]);
+    // Duplicate Echo on same pilot within 250 ms is still rate-limited; P2 Echo is independent.
+    expect(chillFirst.route([{ type: 'avionics_activated', kind: 'echo', pilot: 0 }], 0.10).triggers).toHaveLength(0);
+    expect(chillFirst.route([{ type: 'avionics_activated', kind: 'echo', pilot: 1 }], 0.10).triggers).toHaveLength(1);
+    expect(chillFirst.route([{ type: 'avionics_activated', kind: 'echo', pilot: 0 }], 0.31).triggers).toHaveLength(1);
+
+    const echoFirst = new SfxRouter();
+    expect(echoFirst.route([{ type: 'avionics_activated', kind: 'echo', pilot: 0 }], 0).triggers).toMatchObject([
+      { sfx: 'player_chilled', pitch: -5, gain: 0.9 },
+    ]);
+    const chillAfterEcho = echoFirst.route([{ type: 'player_chilled', pilot: 0 }], 0.05);
+    expect(chillAfterEcho.triggers).toMatchObject([{ sfx: 'player_chilled', pitch: 0, gain: 1 }]);
 
     // Boss wall_block and guard_reflect route to metallic clang/ping instead of the generic boss_attack_cue alarm.
     expect(bossCueSfxForKind('wall_block')).toBe('hit_armored');

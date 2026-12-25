@@ -480,6 +480,10 @@ export class AudioEngine {
         this.suspendedByBlur = true;
       }
       if (typeof ctx.suspend === 'function') {
+        if (this.suspendPromise) {
+          await this.suspendPromise;
+          return;
+        }
         const p = Promise.resolve(ctx.suspend())
           .catch(() => undefined)
           .finally(() => {
@@ -515,7 +519,8 @@ export class AudioEngine {
     this.detachGestures?.();
     this.abortStreamFetch();
     this.abortBackgroundFetches();
-    this.router.clearPendingDelayed();
+    this.router.reset();
+    this.router.setCoopMode(false);
     this.sequencer.stop();
     this.clearStreamState();
     this.stopStream(true, true);
@@ -570,6 +575,17 @@ export class AudioEngine {
   /** Cancel pending wreck accents and the Core fanfare when aborting/exiting a sortie. */
   clearPendingDelayed(): void {
     this.router.clearPendingDelayed();
+  }
+
+  /** Configure 1P/2P proc slot budgeting on the SFX router. */
+  setCoopMode(coop: boolean): void {
+    this.router.setCoopMode(coop);
+  }
+
+  /** Reset sortie-scoped SFX state (cooldowns, proc windows, wreck queue) and apply 1P/2P mode. */
+  resetSortieAudio(coop: boolean): void {
+    this.router.reset();
+    this.router.setCoopMode(coop);
   }
 
   // ----- Music ----------------------------------------------------------------
@@ -821,7 +837,11 @@ export class AudioEngine {
     for (const url of [...this.decoded.keys()]) {
       if (this.cachePriority(url) === 0) this.deleteDecodedUrl(url);
     }
-    if (!this.nextClassicTheme) return;
+    if (!this.nextClassicTheme) {
+      this.classicEpoch++;
+      this.abortBackgroundFetches();
+      return;
+    }
     const epoch = this.classicEpoch;
     if (id !== 'bgm_classic_clear') void this.prewarmClassicBackground('bgm_classic_clear', epoch);
     void this.prewarmClassicBackground(this.nextClassicTheme, epoch);
@@ -964,6 +984,7 @@ export class AudioEngine {
       return Promise.reject(new Error('fetch unavailable'));
     }
     const isClassic = isClassicTrackId(id);
+    const epoch = expectedClassicEpoch ?? (isClassic ? this.classicEpoch : undefined);
     const p = (async () => {
       let bytes = this.prefetchedEncoded.get(candidateUrl);
       if (!bytes) {
@@ -976,7 +997,7 @@ export class AudioEngine {
       const buffer = await ctx.decodeAudioData(rawBytes);
       if (
         this.ctx === ctx &&
-        (expectedClassicEpoch === undefined || expectedClassicEpoch === this.classicEpoch)
+        (epoch === undefined || epoch === this.classicEpoch)
       ) {
         this.putCachedBuffer(candidateUrl, buffer, isClassic);
       }
@@ -1335,12 +1356,7 @@ export class AudioEngine {
       for (const l of this.unlockListeners) l(ready);
       if (ready && this.node) this.startDesiredMusic();
     }
-    if (
-      !this.blurred &&
-      !this.userMusicPaused &&
-      this.sequencer.state === 'paused' &&
-      this.sequencer.matches(this.desiredTrack, this.desiredArrangement)
-    ) {
+    if (!this.blurred && !this.userMusicPaused && this.sequencer.state === 'paused') {
       this.resumeMusic();
     }
   }
