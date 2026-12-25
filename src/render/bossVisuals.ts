@@ -120,7 +120,7 @@ export interface BossShadowPartSpec {
 }
 
 export interface BossTrackRutSpec {
-  /** Logical X offset from boss center `(bx, by)`. */
+  /** Logical X offset from boss center `(bx, by)` (or owning body/part center when `bodyIndex`/`partId` is set). */
   readonly offsetX: number;
   /** Logical Y offset below boss center where the rut starts trailing. */
   readonly startOffsetY: number;
@@ -128,6 +128,12 @@ export interface BossTrackRutSpec {
   readonly widthPx: number;
   /** Maximum rut trail length in logical px. */
   readonly maxLengthPx: number;
+  /** Optional detached rig body index (`0..3`) whose live pose anchors this rut. */
+  readonly bodyIndex?: number;
+  /** Optional boss part ID: gates the rut on that part being alive & surfaced (`bossPresence === 0`). */
+  readonly partId?: string;
+  /** Optional logical X bounds `[minX, maxX]` clamping the rut inside canyon/floor limits. */
+  readonly clampX?: readonly [number, number];
 }
 
 /** v0.4 S1 Phase 3 charge-lunge rear exhaust flare styling. */
@@ -337,6 +343,11 @@ export interface BossVisualSpec {
    * split-hulk pass, for wrecks that are not symmetric about the keel (a broken, sinking ship).
    */
   readonly hulkWhole?: boolean | undefined;
+  /**
+   * When `hulkWhole` is true and `overlay` already emits its own wreck shadow, skip the renderer's default
+   * split-hulk shadow stamp so shadows are never double-drawn (e.g. C6 Super-Bomber, C9 Hovercraft Trio).
+   */
+  readonly hulkOverlayOwnsShadow?: boolean | undefined;
   /**
    * b8: shut (shuttered) live parts are not drawn by the renderer (no grey tint plate); the spec's `overlay` draws
    * them instead (the Stage 8 carrier lowers its elevators into the hangar).
