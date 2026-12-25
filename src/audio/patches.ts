@@ -1104,19 +1104,6 @@ export const PSG_WASP_PULSE: PsgPatch = {
   pitchSweep: { semitones: 9, time: 0.016 },
 };
 
-/** Legacy subtle homing-thruster whisper retained in `PATCH_BANK` for compatibility. */
-export const PSG_SEEKER_WHOOSH: PsgPatch = {
-  kind: 'psg',
-  name: 'psg_seeker_whoosh',
-  mode: 'white',
-  divider: 6,
-  attack: 0.004,
-  decay: 0.09,
-  sustain: 15,
-  release: 0.02,
-  gain: 0.11,
-};
-
 /** KX-6 Kinetic Chakram: metallic resonant spinning disc-whir (inharmonic ×3/×7 sheen + fast spin wobble). */
 export const SFX_CHAKRAM: FmPatch = {
   kind: 'fm',
@@ -1274,22 +1261,6 @@ export const PSG_FLAMER_BOIL: PsgPatch = {
   pitchSweep: { semitones: -5, time: 0.024 },
 };
 
-/** Cobalt Shark Plasma Torch core: Alg 2 pressurized jet hiss/roar. */
-export const SFX_BLOWTORCH_CORE: FmPatch = {
-  kind: 'fm',
-  name: 'sfx_blowtorch_core',
-  alg: 2,
-  fb: 7,
-  ops: [
-    op(7, 16, 0.002, 0.1, 12, 0.09, 0.015),
-    op(3, 26, 0.003, 0.09, 15, 0, 0.014, 2),
-    op(1, 20, 0.003, 0.11, 12, 0.09, 0.015, -1),
-    op(1, 4, 0.004, 0.12, 15, 0, 0.015),
-  ],
-  gain: 0.26,
-  pitchSweep: { semitones: -4, time: 0.028 },
-};
-
 /** Prism Beam Lv 5–6 shimmer: Alg 6 crystal fifth+octave harmonic shimmer. */
 export const SFX_BEAM_PRISM_HI: FmPatch = {
   kind: 'fm',
@@ -1393,7 +1364,6 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_CLUNK,
   SFX_SEEKER,
   PSG_WASP_PULSE,
-  PSG_SEEKER_WHOOSH,
   SFX_CHAKRAM,
   PSG_CHAKRAM_SLICE,
   SFX_CHAKRAM_CHIME,
@@ -1404,7 +1374,6 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_FLAMER_ROAR,
   PSG_FLAMER_CRACKLE,
   PSG_FLAMER_BOIL,
-  SFX_BLOWTORCH_CORE,
   SFX_BEAM_PRISM_HI,
   SFX_SHOT_SPREAD_MAX,
 ];

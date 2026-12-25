@@ -536,12 +536,13 @@ describe('SfxRouter', () => {
     expect(r.route([shot(0)], 0.1).triggers).toHaveLength(1);
   });
 
-  it('coalesces continuous Stasis retriggers across both pilots without blocking other avionics', () => {
+  it('applies per-pilot Stasis cooldowns independently across both pilots without blocking other avionics (D-099 / O11-10)', () => {
     const router = new SfxRouter();
     const events = [0, 1].map(pilot => ev('avionics_activated', { kind: 'stasis', pilot }));
     let count = 0;
     for (let i = 0; i < 60; i++) count += router.route(events, i / 60).triggers.length;
-    expect(count).toBe(4);
+    // Per-pilot 0.30 s cooldown across 1 s admits 4 triggers per pilot = 8 total (simultaneous P1+P2 taps never starve partner).
+    expect(count).toBe(8);
     expect(router.route([ev('avionics_activated', { kind: 'drone_focus' })], 1).triggers).toHaveLength(1);
   });
 
@@ -3655,11 +3656,9 @@ const V05_NEW_SFX_IDS: readonly SfxId[] = [
 
 const V05_NEW_PATCHES: readonly string[] = [
   'sfx_seeker',
-  'psg_seeker_whoosh',
   'sfx_flamer_roar',
   'psg_flamer_crackle',
   'psg_flamer_boil',
-  'sfx_blowtorch_core',
   'sfx_beam_prism_hi',
   'sfx_shot_spread_max',
   'sfx_radar_ping',

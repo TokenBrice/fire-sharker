@@ -11,7 +11,7 @@ import {
   type SequencerSink,
 } from '@audio/sequencer';
 import { BGM_CLASSIC_S3, BGM_CLASSIC_S4 } from '@audio/tracks/classic';
-import { BGM_SECTOR1 } from '@audio/tracks/sector1';
+import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
 
 interface RecordedGainParam {
@@ -598,6 +598,7 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       },
     };
     const seq = new Sequencer(sink, () => now, { timers: null });
+    seq.register(BGM_BOSS1);
     seq.register(BGM_SECTOR1);
     seq.register(BGM_SECTOR2);
 
@@ -606,8 +607,8 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
     expect(seq.state).toBe('playing');
     const cancelsBefore = cancels.length;
 
-    // bgm_sector1 has no Refit arrangement -> refitScore() throws before mutating state or stopping bgm_sector2.
-    expect(() => seq.play('bgm_sector1', 'refit')).toThrow(/No Refit score/);
+    // bgm_boss1 has no Refit arrangement -> refitScore() throws before mutating state or stopping bgm_sector2.
+    expect(() => seq.play('bgm_boss1', 'refit')).toThrow(/No Refit score/);
     expect(seq.currentTrack).toBe('bgm_sector2');
     expect(seq.matches('bgm_sector2', 'full')).toBe(true);
     expect(seq.state).toBe('playing');
