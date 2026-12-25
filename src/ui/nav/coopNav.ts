@@ -245,7 +245,7 @@ export interface PilotPaneCursor {
   readonly active: boolean;
   getItemProps(index: number): FocusNavItemProps;
   /** Pointer / click activation of item `index` (same guards as a pad confirm). */
-  activate(index: number): void;
+  activate(index: number, event?: { readonly detail?: number; readonly isTrusted?: boolean }): void;
 }
 
 export interface AsymmetricCoopRefitNavResult {
@@ -265,6 +265,7 @@ function usePilotPane(
   sources: readonly NavInputSource[],
   enabled: boolean,
   opts: AsymmetricCoopRefitNavOptions,
+  keyboardActivatingRef: { current: boolean },
 ): PilotPaneCursor {
   const optsRef = useRef(opts);
   optsRef.current = opts;
@@ -325,12 +326,16 @@ function usePilotPane(
   }, [pane.key, active]);
 
   const activate = useCallback(
-    (i: number) => {
+    (i: number, event?: { readonly detail?: number; readonly isTrusted?: boolean }) => {
       if (!active) return;
+      const fromKeyboardKey = keyboardActivatingRef.current;
+      keyboardActivatingRef.current = false;
+      const fromKeyboard = (event?.detail ?? 0) === 0 && (event?.isTrusted === true || fromKeyboardKey);
+      if (fromKeyboard && nowMs() < confirmUnlockedAt.current) return;
       nav.setFocusedIndex(i);
       fire(paneActionAt(paneRef.current, i));
     },
-    [active, nav, fire],
+    [active, nav, fire, keyboardActivatingRef],
   );
 
   return {
@@ -350,9 +355,29 @@ function usePilotPane(
  */
 export function useAsymmetricCoopRefitNav(opts: AsymmetricCoopRefitNavOptions): AsymmetricCoopRefitNavResult {
   const enabled = opts.enabled ?? true;
+  const keyboardActivatingRef = useRef(false);
+  // Track capture-phase Enter/Space before `useModalFocusTrap` synthesizes `button.click()`, so
+  // Tab-focused keyboard confirms honour the 250 ms debounce while real mouse/touch clicks stay instant.
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      keyboardActivatingRef.current = true;
+      queueMicrotask(() => {
+        keyboardActivatingRef.current = false;
+      });
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      keyboardActivatingRef.current = false;
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [enabled]);
+
   const p1Sources = opts.coop ? opts.bindings.p1.sources : SOLO_NAV_BINDING.sources;
   const p2Sources = useMemo<readonly NavInputSource[]>(() => (opts.coop ? opts.bindings.p2.sources : []), [opts.coop, opts.bindings.p2.sources]);
-  const p1 = usePilotPane(0, opts.panes[0], p1Sources, enabled, opts);
-  const p2 = usePilotPane(1, opts.panes[1], p2Sources, enabled && opts.coop, opts);
+  const p1 = usePilotPane(0, opts.panes[0], p1Sources, enabled, opts, keyboardActivatingRef);
+  const p2 = usePilotPane(1, opts.panes[1], p2Sources, enabled && opts.coop, opts, keyboardActivatingRef);
   return { p1, p2 };
 }
