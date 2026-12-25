@@ -270,11 +270,8 @@ export function applyOverhaulBossBudget(
 /* Overhaul boss-DPS calibration (realized-base envelope)              */
 /* ------------------------------------------------------------------ */
 
-/**
- * Vertical falloff for live hits and boss expectations. `_retired` is ignored: it only keeps the remaining
- * four-argument callers (`combat.ts`, `flame.ts`) compiling until they drop the trailing `0`.
- */
-export function rangeFalloffDamageSub(falloff: RangeFalloffDef, damageSub: number, dyFx: number, _retired?: 0): number {
+/** Vertical falloff for live hits and boss expectations. */
+export function rangeFalloffDamageSub(falloff: RangeFalloffDef, damageSub: number, dyFx: number): number {
   const near = falloff.nearFx;
   const far = falloff.farFx;
   const span = far - near;
