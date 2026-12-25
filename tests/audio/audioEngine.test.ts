@@ -4309,5 +4309,192 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       core.render(128);
       expect(stats(core.musicL.subarray(0, 128)).rms).toBe(0);
     });
+
+    it('R3-Neon #1: mid-block PSG deactivation renders fade-out continuously across 128-sample block boundary (zero silence-gap double-click) and clears stale fadeFrames', () => {
+      // Sub-Hz square PSG voice whose 2 dB envelope hits step 15 mid-block at i=64 (decay=4 ms -> 96-sample fade spans block 1 -> block 2).
+      const psgSpanPatch = {
+        kind: 'psg' as const,
+        name: 'test_psg_midblock_span',
+        mode: 'square' as const,
+        attack: 0,
+        decay: 0.004,
+        sustain: 15,
+        release: 0.001,
+        gain: 1,
+      };
+      // Faster decay hits step 15 at i=32 so all 96 fade-out samples complete within block 1 (32..127).
+      const psgInBlockPatch = {
+        ...psgSpanPatch,
+        name: 'test_psg_midblock_inblock',
+        decay: 0.002,
+      };
+
+      const core = makeCore({
+        [psgSpanPatch.name]: psgSpanPatch,
+        [psgInBlockPatch.name]: psgInBlockPatch,
+      });
+      core.noteOn(6, psgSpanPatch.name, -120, 1);
+      const buf = renderFrames(core, 256); // Two 128-sample blocks
+      expect(core.voices[6]!.active).toBe(false);
+      expect(core.voices[6]!.fadeFrames).toBe(0);
+      // Sample 63 is active at ~0.1 raw (~0.036 after music headroom); sample 64 must begin fading immediately (never drop to 0).
+      expect(buf[63]!).toBeGreaterThan(0.02);
+      expect(buf[64]!).toBeGreaterThan(0.02);
+      // Tail must stay continuous across both mid-block deactivation (63->64) and block boundary (127->128) through end of fade (160).
+      let maxStep = 0;
+      for (let i = 64; i <= 165; i++) {
+        maxStep = Math.max(maxStep, Math.abs(buf[i]! - buf[i - 1]!));
+      }
+      expect(maxStep).toBeLessThan(0.002);
+
+      // In-block 32..127 fade-out finishes inside block 1 with zero silence gap and zero block-2 jump.
+      const core2 = makeCore({ [psgInBlockPatch.name]: psgInBlockPatch });
+      core2.noteOn(6, psgInBlockPatch.name, -120, 1);
+      const buf2 = renderFrames(core2, 256);
+      expect(buf2[31]!).toBeGreaterThan(0.02);
+      expect(buf2[32]!).toBeGreaterThan(0.02);
+      let maxStep2 = 0;
+      for (let i = 32; i <= 140; i++) {
+        maxStep2 = Math.max(maxStep2, Math.abs(buf2[i]! - buf2[i - 1]!));
+      }
+      expect(maxStep2).toBeLessThan(0.002);
+
+      // Stale fadeFrames guard: deactivating with tiny residual amplitude (|lastL/R| <= 1e-4) must clear fadeFrames to 0.
+      const silentFm: FmPatch = {
+        kind: 'fm',
+        name: 'test_silent_fm',
+        alg: 7,
+        fb: 0,
+        ops: [
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+        ],
+        gain: 1,
+      };
+      const core3 = makeCore({ test_silent_fm: silentFm });
+      core3.noteOn(0, 'test_silent_fm', 60, 1);
+      const v0 = core3.voices[0]!;
+      // Arm a stale fadeFrames with a loud fadeFromL while carrier env & residual amplitude are zero before control(v) runs.
+      for (const op of v0.ops) op.env = 0;
+      v0.fadeFromL = 0.5;
+      v0.fadeFromR = 0.5;
+      v0.fadeFrames = 48;
+      v0.lastL = 0;
+      v0.lastR = 0;
+      core3.render(128);
+      expect(v0.active).toBe(false);
+      expect(v0.fadeFrames).toBe(0);
+      expect(stats(core3.musicL.subarray(0, 128)).peak).toBe(0);
+    });
+
+    it('R3-Neon #2: active music FM cross-patch switch (bell_arctic -> pad_shimmer) resets op.env = 0 and ramps smoothly without blast', () => {
+      const core = makeCore();
+      // Prime music channel 0 with bell_arctic so all 4 operators have high active env (~0.7..0.95).
+      core.noteOn(0, 'bell_arctic', 72, 1);
+      renderFrames(core, 2400); // 50 ms
+      const v0 = core.voices[0]!;
+      expect(v0.active).toBe(true);
+      expect(v0.op1.env).toBeGreaterThan(0.6);
+      const beforeL = core.musicL[core.musicL.length - 1]!;
+
+      // Switch immediately on the same active music channel to slow-attack pad_shimmer (350-500 ms attack).
+      core.noteOn(0, 'pad_shimmer', 60, 1);
+      expect(v0.fadeFrames).toBeGreaterThan(0);
+      for (const op of v0.ops) {
+        expect(op.env).toBe(0);
+      }
+
+      // Render 400 ms across 128-sample blocks.
+      const after = renderFrames(core, Math.round(0.4 * SR));
+      // Transition click check: first sample crossfades smoothly from bell_arctic's last sample.
+      expect(Math.abs(after[0]! - beforeL)).toBeLessThan(0.05);
+      // Right after the 2 ms crossfade finishes (samples 128..384, ~2.7..8 ms), pad_shimmer must be near-zero (zero blast!).
+      const earlyRms = stats(after.subarray(128, 384)).rms;
+      const midRms = stats(after.subarray(Math.round(0.1 * SR), Math.round(0.14 * SR))).rms;
+      const fullRms = stats(after.subarray(Math.round(0.2 * SR), Math.round(0.4 * SR))).rms;
+      expect(earlyRms).toBeLessThan(0.005);
+      expect(midRms).toBeGreaterThan(earlyRms * 3);
+      expect(fullRms).toBeGreaterThan(earlyRms * 6);
+      // At t=0.40s (50 ms after 0.35s attack peak into 1.2s decay), op2.env ≈ 10^(-3*0.05/1.2) ≈ 0.75.
+      expect(v0.op2.env).toBeGreaterThan(0.7);
+    });
+
+    it('R3-Neon #3: validates msg.time * sampleRate finiteness, preserves equal-timestamp noteOff+noteOn FIFO order, and protects noteOff when heap is full', () => {
+      // 1. Overflowing finite msg.time (1e308 * 48000 = Infinity) must fall back to current frame and never wedge the heap.
+      const overflowCore = makeCore();
+      overflowCore.handleMessage({ type: 'noteOn', time: 1e308, channel: 0, patch: 'lead_heroic', note: 60, velocity: 0.8 });
+      overflowCore.handleMessage({ type: 'noteOn', time: 0.02, channel: 1, patch: 'lead_heroic', note: 64, velocity: 0.8 });
+      expect(overflowCore.pendingEvents).toBe(1);
+      expect(overflowCore.voices[0]!.active).toBe(true);
+      overflowCore.render(Math.round(0.03 * SR));
+      expect(overflowCore.pendingEvents).toBe(0);
+      expect(overflowCore.voices[1]!.active).toBe(true);
+
+      // 2. Equal-timestamp noteOff + noteOn FIFO ordering in the min-heap (with surrounding events forcing heap sifts).
+      const fifoCore = makeCore();
+      fifoCore.noteOn(0, 'lead_heroic', 60, 1);
+      fifoCore.handleMessage({ type: 'noteOn', time: 0.08, channel: 2, patch: 'lead_heroic', note: 67, velocity: 0.8 });
+      fifoCore.handleMessage({ type: 'noteOn', time: 0.02, channel: 3, patch: 'lead_heroic', note: 69, velocity: 0.8 });
+      // Enqueue noteOff BEFORE noteOn at the exact same timestamp t=0.05 on channel 0.
+      fifoCore.handleMessage({ type: 'noteOff', time: 0.05, channel: 0 });
+      fifoCore.handleMessage({ type: 'noteOn', time: 0.05, channel: 0, patch: 'lead_heroic', note: 72, velocity: 0.9 });
+      // Also enqueue noteOn BEFORE noteOff at the exact same timestamp t=0.05 on channel 1.
+      fifoCore.handleMessage({ type: 'noteOn', time: 0.05, channel: 1, patch: 'lead_heroic', note: 65, velocity: 0.9 });
+      fifoCore.handleMessage({ type: 'noteOff', time: 0.05, channel: 1 });
+      fifoCore.handleMessage({ type: 'noteOn', time: 0.01, channel: 4, patch: 'lead_heroic', note: 62, velocity: 0.8 });
+
+      fifoCore.render(Math.round(0.06 * SR));
+      // Channel 0 ran noteOff then noteOn -> active & unreleased at note 72.
+      expect(fifoCore.voices[0]!.active).toBe(true);
+      expect(fifoCore.voices[0]!.released).toBe(false);
+      expect(fifoCore.voices[0]!.note).toBe(72);
+      // Channel 1 ran noteOn then noteOff -> released!
+      expect(fifoCore.voices[1]!.released).toBe(true);
+
+      // 3. Full-heap noteOff preservation: active notes can NEVER get stuck when 512-slot heap is saturated.
+      const fullCore = makeCore();
+      fullCore.noteOn(0, 'lead_heroic', 60, 1);
+      fullCore.noteOn(1, 'brass_harmony', 64, 1);
+      for (let i = 0; i < MAX_QUEUED_EVENTS; i++) {
+        fullCore.handleMessage({
+          type: 'noteOn',
+          time: 0.2 + i * 0.001,
+          channel: 2,
+          patch: 'lead_heroic',
+          note: 60 + (i % 12),
+          velocity: 0.5,
+        });
+      }
+      expect(fullCore.pendingEvents).toBe(MAX_QUEUED_EVENTS);
+      // Enqueue noteOff for channels 0 and 1 at t=0.05 while the heap is completely full.
+      fullCore.handleMessage({ type: 'noteOff', time: 0.05, channel: 0 });
+      fullCore.handleMessage({ type: 'noteOff', time: 0.05, channel: 1 });
+      expect(fullCore.pendingEvents).toBe(MAX_QUEUED_EVENTS);
+
+      fullCore.render(Math.round(0.06 * SR));
+      expect(fullCore.voices[0]!.released).toBe(true);
+      expect(fullCore.voices[1]!.released).toBe(true);
+
+      // Even when saturated with priority-10 SFX triggers, incoming noteOff still evicts a non-noteOff slot.
+      const p10Core = makeCore();
+      p10Core.noteOn(0, 'lead_heroic', 60, 1);
+      for (let i = 0; i < MAX_QUEUED_EVENTS; i++) {
+        p10Core.handleMessage({
+          type: 'sfxTrigger',
+          time: 0.3 + i * 0.001,
+          sfx: 'shield_shatter',
+          gain: 1,
+          pitch: 0,
+          pan: 0,
+        });
+      }
+      expect(p10Core.pendingEvents).toBe(MAX_QUEUED_EVENTS);
+      p10Core.handleMessage({ type: 'noteOff', time: 0.05, channel: 0 });
+      expect(p10Core.pendingEvents).toBe(MAX_QUEUED_EVENTS);
+      p10Core.render(Math.round(0.06 * SR));
+      expect(p10Core.voices[0]!.released).toBe(true);
+    });
   });
 });

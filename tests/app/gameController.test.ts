@@ -2671,4 +2671,36 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       kind: 'trophy_unlock',
     });
   });
+
+  it('R3-Astra #1/#2: GameController resets sortie audio and configures router co-op mode across co-op and solo sorties', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const router = internal.audio.router;
+
+    // 2P co-op sortie: reserves 1 proc slot per pilot from tick 0 (even when only P1 procs first).
+    dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_beam', startWeaponLevel: 1, seed: 71 });
+    expect(
+      router.route(
+        [
+          { type: 'evolution_proc', kind: 'apex_saw', pilot: 0 },
+          { type: 'evolution_proc', kind: 'plasma_burst', pilot: 0 },
+        ],
+        0,
+      ).triggers,
+    ).toHaveLength(1);
+    expect(router.route([{ type: 'evolution_proc', kind: 'tesla_node', pilot: 1 }], 0.03).triggers).toHaveLength(1);
+
+    // Subsequent solo sortie on the same controller/engine: resets proc history and admits 2 simultaneous P1 procs.
+    c.actions.abortToFlightDeck();
+    await internal.settlePromise;
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 72 });
+    const soloBurst = router.route(
+      [
+        { type: 'evolution_proc', kind: 'apex_saw', pilot: 0 },
+        { type: 'evolution_proc', kind: 'plasma_burst', pilot: 0 },
+      ],
+      0.04,
+    );
+    expect(soloBurst.triggers.map((t) => t.sfx)).toEqual(['wingman_flank_dart', 'shot_flame_max']);
+  });
 });

@@ -1524,7 +1524,7 @@ export class SfxRouter {
   private lastGraze = -Infinity;
   private readonly explosionEnds: number[] = [];
   private readonly procTimesByPilot: readonly [number[], number[]] = [[], []];
-  private coopProcsActive = false;
+  private coopMode = false;
   private wreck: PendingWreck | null = null;
   private readonly result: SfxRouteResult = { triggers: [], ducks: [] };
 
@@ -1544,6 +1544,11 @@ export class SfxRouter {
     return this.procTimesByPilot[0].length + this.procTimesByPilot[1].length;
   }
 
+  /** Enable/disable 2P co-op proc slot reservation (1 slot per pilot from tick 0 vs 2 solo slots). */
+  setCoopMode(coop: boolean): void {
+    this.coopMode = coop;
+  }
+
   get hasPendingWreck(): boolean {
     return this.wreck !== null;
   }
@@ -1560,7 +1565,6 @@ export class SfxRouter {
     this.explosionEnds.length = 0;
     this.procTimesByPilot[0].length = 0;
     this.procTimesByPilot[1].length = 0;
-    this.coopProcsActive = false;
     this.clearPendingDelayed();
   }
 
@@ -1586,9 +1590,6 @@ export class SfxRouter {
     let guillotineProcMask = 0;
     let chakramShotMask = 0;
     for (const e of events) {
-      if (e.type === 'evolution_proc' && e.pilot === 1 && !(e.kind !== undefined && TEMPO_PROC_KINDS.has(e.kind))) {
-        this.coopProcsActive = true;
-      }
       if (e.type === 'boss_defeated') defeat = e;
       if (e.type === 'sector_cleared') clear = e;
       if (e.type === 'evolution_proc' && e.kind === 'glaive_guillotine') {
@@ -1693,7 +1694,13 @@ export class SfxRouter {
       } else if (!this.admitProc(pilot, now)) {
         return false;
       }
-    } else if (!this.admit(id, def, pilot, now)) return false;
+    } else {
+      const cooldownKey =
+        event?.type === 'avionics_activated' && (event.kind ?? '').includes('echo')
+          ? `avio_echo:${pilot}`
+          : undefined;
+      if (!this.admit(id, def, pilot, now, cooldownKey)) return false;
+    }
     if (event?.type === 'enemy_hit') {
       const repeat = this.hits[pilot]?.contact(event, now);
       if (repeat) {
@@ -1719,11 +1726,8 @@ export class SfxRouter {
     const mine = this.procTimesByPilot[p];
     const other = this.procTimesByPilot[p === 0 ? 1 : 0];
     const total = mine.length + other.length;
-    if (this.coopProcsActive) {
-      if (mine.length >= MAX_PROCS_PER_PILOT_2P) return false;
-      if (total >= MAX_PROCS_PER_WINDOW) {
-        other.shift();
-      }
+    if (this.coopMode) {
+      if (mine.length >= MAX_PROCS_PER_PILOT_2P || total >= MAX_PROCS_PER_WINDOW) return false;
       mine.push(now);
       return true;
     }

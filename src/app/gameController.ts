@@ -2131,7 +2131,7 @@ export class GameController implements GameActions {
     this.lastSectorIndex = world.timeline.sectorIndex;
     this.sectorStartTick = world.tick;
     this.renderer?.resetVfx(seed);
-    this.audio.clearPendingDelayed();
+    this.audio.resetSortieAudio(world.mode === 'coop');
     this.screen = 'combat';
     this.syncInputCapture();
     this.coopInputStatus = this.inputPoller.validateCoopInputs();

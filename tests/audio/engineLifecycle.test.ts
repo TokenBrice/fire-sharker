@@ -347,6 +347,164 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
     await engine.dispose();
   });
 
+  it('R3-Opus #3: OS-suspended mid-fetch track switch resumes desiredTrack automatically on statechange to running', async () => {
+    stubWorkletNode();
+    let resolveS1Fetch!: (res: Response) => void;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url === '/classic/s1.ogg') {
+        return new Promise<Response>((resolve) => {
+          resolveS1Fetch = resolve;
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      } as unknown as Response);
+    });
+    const h = makeFakeContext();
+    const engine = new AudioEngine({
+      createContext: () => h.ctx,
+      workletUrl: 'stub',
+      sequencerTimers: null,
+    });
+    await engine.unlock();
+    engine.setTrackOverride('bgm_classic_s1', '/classic/s1.ogg');
+    engine.setTrackOverride('bgm_classic_s2', '/classic/s2.ogg');
+    engine.playMusic('bgm_classic_s1');
+
+    // OS suspends ctx while s1 fetch is in flight -> sequencer pauses on s1.
+    h.rawCtx.state = 'suspended';
+    resolveS1Fetch({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(16),
+    } as unknown as Response);
+    await flushMicrotasks();
+    expect(engine.sequencer.state).toBe('paused');
+    expect(engine.sequencer.currentTrack).toBe('bgm_classic_s1');
+
+    // Game switches track while ctx is still OS-suspended -> desiredTrack is s2 while sequencer stays paused on s1.
+    engine.playMusic('bgm_classic_s2');
+    expect(engine.sequencer.state).toBe('paused');
+    expect(engine.sequencer.currentTrack).toBe('bgm_classic_s1');
+
+    // OS resumes ctx -> statechange fires refreshUnlocked() which must resume desiredTrack (s2) despite mismatch!
+    h.rawCtx.state = 'running';
+    h.rawCtx.dispatchStateChange();
+    await flushMicrotasks();
+    expect(engine.sequencer.currentTrack).toBe('bgm_classic_s2');
+    expect(engine.sequencer.state).toBe('playing');
+    expect(h.sources).toHaveLength(1);
+    await engine.dispose();
+  });
+
+  it('R3-Opus #4: handles overlapping blur -> focus -> blur -> focus with deferred suspend() and resume()', async () => {
+    stubWorkletNode();
+    const suspendResolvers: (() => void)[] = [];
+    const resumeResolvers: (() => void)[] = [];
+    const order: string[] = [];
+    let deferResume = false;
+    const h = makeFakeContext({
+      suspendImpl: (ctx) =>
+        new Promise<void>((resolve) => {
+          const idx = suspendResolvers.length + 1;
+          order.push(`suspend${idx}:start`);
+          suspendResolvers.push(() => {
+            ctx.state = 'suspended';
+            order.push(`suspend${idx}:end`);
+            resolve();
+          });
+        }),
+      resumeImpl: (ctx) => {
+        if (!deferResume) {
+          ctx.state = 'running';
+          return Promise.resolve();
+        }
+        return new Promise<void>((resolve) => {
+          const idx = resumeResolvers.length + 1;
+          order.push(`resume${idx}:start`);
+          resumeResolvers.push(() => {
+            ctx.state = 'running';
+            order.push(`resume${idx}:end`);
+            resolve();
+          });
+        });
+      },
+    });
+    const engine = new AudioEngine({
+      createContext: () => h.ctx,
+      workletUrl: 'stub',
+      sequencerTimers: null,
+    });
+    await engine.unlock();
+    deferResume = true;
+    engine.playMusic('bgm_sector1');
+    expect(engine.sequencer.state).toBe('playing');
+
+    // Case 1: blur1 -> focus1 -> resolve suspend1 -> resume1 starts -> blur2 arrives mid-resume1 -> focus2.
+    const blur1 = engine.suspendForBlur();
+    const focus1 = engine.resumeFromBlur();
+    await flushMicrotasks();
+    expect(order).toEqual(['suspend1:start']);
+
+    // Finish suspend1 -> focus1 starts deferred resume1.
+    suspendResolvers[0]!();
+    await blur1;
+    await flushMicrotasks();
+    expect(order).toEqual(['suspend1:start', 'suspend1:end', 'resume1:start']);
+    expect(engine.sequencer.state).toBe('paused');
+
+    // Re-blur BEFORE resume1 settles -> suspend2 starts while resume1 is still pending.
+    const blur2 = engine.suspendForBlur();
+    await flushMicrotasks();
+    expect(order).toEqual(['suspend1:start', 'suspend1:end', 'resume1:start', 'suspend2:start']);
+
+    // Stale resume1 resolves while blurred -> MUST NOT resume music or drop suspendedByBlur!
+    resumeResolvers[0]!();
+    await focus1;
+    await flushMicrotasks();
+    expect(engine.sequencer.state).toBe('paused');
+
+    // Finish suspend2 -> ctx is cleanly suspended and music remains paused.
+    suspendResolvers[1]!();
+    await blur2;
+    expect(h.rawCtx.state).toBe('suspended');
+    expect(engine.sequencer.state).toBe('paused');
+
+    // Final focus2 restores running state and resumes playback cleanly.
+    const focus2 = engine.resumeFromBlur();
+    await flushMicrotasks();
+    expect(order).toEqual([
+      'suspend1:start', 'suspend1:end', 'resume1:start',
+      'suspend2:start', 'resume1:end', 'suspend2:end', 'resume2:start',
+    ]);
+    resumeResolvers[1]!();
+    await focus2;
+    expect(h.rawCtx.state).toBe('running');
+    expect(engine.sequencer.state).toBe('playing');
+
+    // Case 2: blur3 -> focus3 -> blur4 BEFORE suspend3 even settles -> focus3 must bail without calling resume()!
+    const resumeCountBefore = resumeResolvers.length;
+    const blur3 = engine.suspendForBlur();
+    const focus3 = engine.resumeFromBlur();
+    const blur4 = engine.suspendForBlur();
+    suspendResolvers[2]!();
+    await Promise.all([blur3, focus3, blur4]);
+    expect(resumeResolvers.length).toBe(resumeCountBefore);
+    expect(h.rawCtx.state).toBe('suspended');
+    expect(engine.sequencer.state).toBe('paused');
+
+    // Final focus recovers cleanly.
+    const focus4 = engine.resumeFromBlur();
+    await flushMicrotasks();
+    resumeResolvers.at(-1)!();
+    await focus4;
+    expect(h.rawCtx.state).toBe('running');
+    expect(engine.sequencer.state).toBe('playing');
+    await engine.dispose();
+  });
+
   it('O11-3: passes { sampleRate: 48_000 } when creating default AudioContext with safe fallback', async () => {
     stubWorkletNode();
     const seenOpts: (AudioContextOptions | undefined)[] = [];

@@ -189,6 +189,7 @@ class Operator {
       this.env = 1;
       this.stage = ST_DECAY;
     } else {
+      this.env = 0;
       this.stage = ST_ATTACK;
     }
   }
@@ -359,10 +360,6 @@ class DcBlocker {
   resetIfQuiet(): void {
     if (Math.abs(this.mean) < 1e-6) this.mean = 0;
   }
-
-  reset(): void {
-    this.mean = 0;
-  }
 }
 
 export class FmSynthCore {
@@ -440,7 +437,8 @@ export class FmSynthCore {
       case 'pitch':
       case 'psgNoise':
       case 'sfxTrigger': {
-        const at = Number.isFinite(msg.time) ? Math.round(msg.time * this.sampleRate) : this.frame;
+        const scaled = msg.time * this.sampleRate;
+        const at = Number.isFinite(scaled) ? Math.round(scaled) : this.frame;
         if (at <= this.frame) this.apply(msg, this.frame);
         else this.enqueueMsg(at, msg);
         return;
@@ -494,9 +492,64 @@ export class FmSynthCore {
     }
   }
 
+  /** Eviction priority for queued events when the heap is full (noteOff always wins). */
+  private eventPriority(msg: WorkletInMessage | null, sfx: SfxDef | null): number {
+    if (msg !== null) {
+      switch (msg.type) {
+        case 'noteOff':
+          return 20;
+        case 'psgNoise':
+          return msg.att >= 15 ? 19 : 7;
+        case 'noteOn':
+          return 8;
+        case 'pitch':
+          return 5;
+        case 'sfxTrigger':
+          return this.sfxBank[msg.sfx]?.priority ?? 0;
+        default:
+          return 0;
+      }
+    }
+    return sfx !== null ? sfx.priority : 0;
+  }
+
+  /**
+   * When the fixed-size heap is full, find the lowest-priority (tie-breaking by latest frame,
+   * then highest seq) non-`noteOff` slot strictly below `incomingPriority`. Returns -1 if none.
+   */
+  private findEvictionSlot(incomingPriority: number): number {
+    let victim = -1;
+    let victimPri = incomingPriority;
+    let victimFrame = -Infinity;
+    let victimSeq = -1;
+    for (let i = 0; i < this.queueSize; i++) {
+      const e = this.heap[i] as QueuedEvent;
+      if (e.msg?.type === 'noteOff') continue;
+      const pri = this.eventPriority(e.msg, e.sfx);
+      if (pri >= incomingPriority) continue;
+      if (
+        pri < victimPri ||
+        (pri === victimPri && (e.frame > victimFrame || (e.frame === victimFrame && e.seq > victimSeq)))
+      ) {
+        victim = i;
+        victimPri = pri;
+        victimFrame = e.frame;
+        victimSeq = e.seq;
+      }
+    }
+    return victim;
+  }
+
   private enqueueMsg(frame: number, msg: WorkletInMessage): void {
-    if (this.queueSize >= MAX_QUEUED_EVENTS) return;
-    const idx = this.queueSize++;
+    let idx: number;
+    let replaced = false;
+    if (this.queueSize >= MAX_QUEUED_EVENTS) {
+      idx = this.findEvictionSlot(this.eventPriority(msg, null));
+      if (idx < 0) return;
+      replaced = true;
+    } else {
+      idx = this.queueSize++;
+    }
     const e = this.heap[idx] as QueuedEvent;
     e.frame = frame;
     e.seq = this.seq++;
@@ -507,11 +560,19 @@ export class FmSynthCore {
     e.pitch = 0;
     e.pan = 0;
     this.siftUp(idx);
+    if (replaced) this.siftDown(idx);
   }
 
   private enqueueSfxStep(frame: number, sfx: SfxDef, step: SfxStep, gain: number, pitch: number, pan: number): void {
-    if (this.queueSize >= MAX_QUEUED_EVENTS) return;
-    const idx = this.queueSize++;
+    let idx: number;
+    let replaced = false;
+    if (this.queueSize >= MAX_QUEUED_EVENTS) {
+      idx = this.findEvictionSlot(this.eventPriority(null, sfx));
+      if (idx < 0) return;
+      replaced = true;
+    } else {
+      idx = this.queueSize++;
+    }
     const e = this.heap[idx] as QueuedEvent;
     e.frame = frame;
     e.seq = this.seq++;
@@ -522,6 +583,7 @@ export class FmSynthCore {
     e.pitch = pitch;
     e.pan = pan;
     this.siftUp(idx);
+    if (replaced) this.siftDown(idx);
   }
 
   private popEvent(): QueuedEvent {
@@ -632,11 +694,7 @@ export class FmSynthCore {
     const v = this.voices[PSG_MUSIC_CHANNEL] as Voice;
     const clampedAtt = Math.max(0, Math.min(15, Math.round(att)));
     if (clampedAtt >= 15) {
-      if (v.active && (v.lastL !== 0 || v.lastR !== 0)) {
-        v.fadeFromL = v.lastL;
-        v.fadeFromR = v.lastR;
-        v.fadeFrames = this.stealFrames;
-      }
+      if (v.active) this.deactivateVoice(v);
       v.psgDirect = false;
       v.psgAmp = 0;
       v.psgEnv = 0;
@@ -791,9 +849,7 @@ export class FmSynthCore {
     sfxId: SfxId | '',
   ): void {
     const sr = this.sampleRate;
-    const wasActive = v.active;
-    const resetFmEnv = !wasActive || v.kind !== 'fm' || !v.isMusic;
-    if (wasActive || v.fadeFrames > 0) {
+    if (v.active || v.fadeFrames > 0) {
       v.fadeFromL = v.lastL;
       v.fadeFromR = v.lastR;
       v.fadeFrames = this.stealFrames;
@@ -833,7 +889,7 @@ export class FmSynthCore {
       v.vibPhase = 0;
       for (let k = 0; k < 4; k++) {
         const op = v.ops[k] as Operator;
-        if (resetFmEnv) op.env = 0;
+        op.env = 0;
         op.configure(patch.ops[k as 0 | 1 | 2 | 3], sr);
         op.keyOn();
       }
@@ -895,6 +951,20 @@ export class FmSynthCore {
     v.psgRelK = Math.min(v.psgRelK, Math.pow(10, (-3 * CONTROL_PERIOD) / (0.005 * this.sampleRate)));
   }
 
+  /** Deactivate a voice and either arm a 2 ms tail fade-out or clear residual fade state. */
+  private deactivateVoice(v: Voice): void {
+    v.active = false;
+    if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
+      v.fadeFromL = v.lastL;
+      v.fadeFromR = v.lastR;
+      v.fadeFrames = this.stealFrames;
+    } else {
+      v.fadeFrames = 0;
+      v.lastL = 0;
+      v.lastR = 0;
+    }
+  }
+
   /** Control-rate update: pitch sweep, vibrato, PSG envelope, voice end detection. */
   private control(v: Voice): void {
     v.age += CONTROL_PERIOD;
@@ -916,33 +986,13 @@ export class FmSynthCore {
           break;
         }
       }
-      if (!alive) {
-        v.active = false;
-        if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
-          v.fadeFromL = v.lastL;
-          v.fadeFromR = v.lastR;
-          v.fadeFrames = this.stealFrames;
-        } else {
-          v.lastL = 0;
-          v.lastR = 0;
-        }
-      }
+      if (!alive) this.deactivateVoice(v);
       return;
     }
 
     // Direct SN76489 hardware attenuation mode (Classic OST PSG3 drums): hold level until next update.
     if (v.psgDirect) {
-      if (v.psgAmp <= 0) {
-        v.active = false;
-        if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
-          v.fadeFromL = v.lastL;
-          v.fadeFromR = v.lastR;
-          v.fadeFrames = this.stealFrames;
-        } else {
-          v.lastL = 0;
-          v.lastR = 0;
-        }
-      }
+      if (v.psgAmp <= 0) this.deactivateVoice(v);
       return;
     }
 
@@ -974,17 +1024,7 @@ export class FmSynthCore {
       const steps = Math.round((-20 * Math.log10(v.psgEnv)) / 2);
       v.psgAmp = steps >= 15 ? 0 : (PSG_VOLUME[Math.max(0, steps)] as number);
     }
-    if (v.psgAmp === 0 && v.psgStage !== ST_ATTACK) {
-      v.active = false;
-      if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
-        v.fadeFromL = v.lastL;
-        v.fadeFromR = v.lastR;
-        v.fadeFrames = this.stealFrames;
-      } else {
-        v.lastL = 0;
-        v.lastR = 0;
-      }
-    }
+    if (v.psgAmp === 0 && v.psgStage !== ST_ATTACK) this.deactivateVoice(v);
   }
 
   private updatePitch(v: Voice): void {
@@ -1154,7 +1194,10 @@ export class FmSynthCore {
       if (v.ctrl <= 0) {
         v.ctrl = CONTROL_PERIOD;
         this.control(v);
-        if (!v.active) break;
+        if (!v.active) {
+          if (v.fadeFrames > 0) this.renderFadeOut(v, outL, outR, i, to);
+          break;
+        }
       }
       v.ctrl--;
       if (v.offFrame >= 0 && base + i >= v.offFrame) this.keyOff(v);
@@ -1245,7 +1288,10 @@ export class FmSynthCore {
       if (v.ctrl <= 0) {
         v.ctrl = CONTROL_PERIOD;
         this.control(v);
-        if (!v.active) break;
+        if (!v.active) {
+          if (v.fadeFrames > 0) this.renderFadeOut(v, outL, outR, i, to);
+          break;
+        }
       }
       v.ctrl--;
       if (v.offFrame >= 0 && base + i >= v.offFrame) this.keyOff(v);

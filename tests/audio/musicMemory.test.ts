@@ -199,3 +199,152 @@ it('prefetches Classic Victory/Game Over encoded bytes during Classic play and s
   expect(engine.decodedCacheBytes).toBe(15 * stereoSecond);
   await engine.dispose();
 });
+
+it('R3-Opus #1/#4: does not repopulate cache when a foreground Classic decodeAudioData settles after playMusic(bgm_title)', async () => {
+  const s1Dur = durations.bgm_classic_s1!;
+  const heldDecodes = new Map<number, () => void>();
+  const started: number[] = [];
+  const ctx = {
+    state: 'running',
+    currentTime: 0,
+    addEventListener() {},
+    createDynamicsCompressor: () => ({
+      threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {},
+    }),
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: { duration: 0 }, connect() {}, disconnect() {}, stop() {},
+      start() { started.push(this.buffer.duration); },
+    }),
+    decodeAudioData: (bytes: ArrayBuffer) =>
+      new Promise<AudioBuffer>((resolve) => {
+        const dur = bytes.byteLength;
+        const finish = () =>
+          resolve({ duration: dur, length: dur * 48000, numberOfChannels: 2 } as unknown as AudioBuffer);
+        if (dur === s1Dur) {
+          heldDecodes.set(dur, finish);
+        } else {
+          finish();
+        }
+      }),
+    audioWorklet: { addModule: async () => {} },
+    close: async () => {},
+  };
+  vi.stubGlobal('AudioWorkletNode', class {
+    port = { postMessage() {} };
+    connect() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('fetch', async (url: string) => ({
+    ok: true,
+    arrayBuffer: async () => new ArrayBuffer(durations[url] ?? 1),
+  }));
+
+  const engine = new AudioEngine({
+    ...CLASSIC_MUSIC_CACHE,
+    createContext: () => ctx as unknown as AudioContext,
+    workletUrl: 'stub',
+    sequencerTimers: null,
+  });
+  await engine.unlock();
+  for (const id of [...tracks, ...endings]) engine.setTrackOverride(id, id);
+
+  // Start foreground Classic decode and wait until fetch has finished and decodeAudioData is open.
+  engine.playMusic('bgm_classic_s1');
+  await vi.waitFor(() => expect(heldDecodes.has(s1Dur)).toBe(true), { interval: 1 });
+
+  // Switch to Title while foreground Classic decodeAudioData is still pending.
+  engine.playMusic('bgm_title');
+  expect(engine.decodedCacheSize).toBe(0);
+
+  // Now resolve the stale foreground Classic decode: classicEpoch advanced so it must NOT cache!
+  heldDecodes.get(s1Dur)!();
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  expect(engine.decodedCacheSize).toBe(0);
+  expect(engine.decodedCacheBytes).toBe(0);
+  expect(engine.decodedCacheKeys).toEqual([]);
+  expect(started).toEqual([]);
+  await engine.dispose();
+});
+
+it('R3-Opus #2/#4: does not repopulate cache when an in-flight Classic prewarm decodeAudioData settles after playMusic(bgm_classic_gameover)', async () => {
+  const s1Dur = durations.bgm_classic_s1!;
+  const heldDecodes = new Map<number, () => void>();
+  const started: number[] = [];
+  let holdS1Decode = true;
+  const ctx = {
+    state: 'running',
+    currentTime: 0,
+    addEventListener() {},
+    createDynamicsCompressor: () => ({
+      threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {},
+    }),
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: { duration: 0 }, connect() {}, disconnect() {}, stop() {},
+      start() { started.push(this.buffer.duration); },
+    }),
+    decodeAudioData: (bytes: ArrayBuffer) =>
+      new Promise<AudioBuffer>((resolve) => {
+        const dur = bytes.byteLength;
+        const finish = () =>
+          resolve({ duration: dur, length: dur * 48000, numberOfChannels: 2 } as unknown as AudioBuffer);
+        if (holdS1Decode && dur === s1Dur) {
+          heldDecodes.set(dur, finish);
+        } else {
+          finish();
+        }
+      }),
+    audioWorklet: { addModule: async () => {} },
+    close: async () => {},
+  };
+  vi.stubGlobal('AudioWorkletNode', class {
+    port = { postMessage() {} };
+    connect() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('fetch', async (url: string) => ({
+    ok: true,
+    arrayBuffer: async () => new ArrayBuffer(durations[url] ?? 1),
+  }));
+
+  const engine = new AudioEngine({
+    ...CLASSIC_MUSIC_CACHE,
+    createContext: () => ctx as unknown as AudioContext,
+    workletUrl: 'stub',
+    sequencerTimers: null,
+  });
+  await engine.unlock();
+  for (const id of [...tracks, ...endings]) engine.setTrackOverride(id, id);
+
+  // Play Classic S5 -> kicks off bgm_classic_clear + bgm_classic_s1 prewarms and ending prefetches.
+  // Hold bgm_classic_s1 inside decodeAudioData across the transition to Game Over.
+  engine.playMusic('bgm_classic_s5');
+  await vi.waitFor(() => {
+    expect(started).toEqual([101]);
+    expect(heldDecodes.has(s1Dur)).toBe(true);
+    expect(engine.prefetchedEncodedSize).toBe(2);
+  }, { interval: 1 });
+
+  // Transition to Classic Game Over: sweeps s5 + clear, bumps classicEpoch, and aborts background fetches.
+  engine.playMusic('bgm_classic_gameover');
+  await vi.waitFor(() => expect(started.at(-1)).toBe(15), { interval: 1 });
+  expect(engine.decodedCacheKeys).toEqual(['bgm_classic_gameover']);
+  expect(engine.decodedCacheBytes).toBe(15 * stereoSecond);
+
+  // Stale bgm_classic_s1 prewarm decodeAudioData settles AFTER Game Over sweep -> must NOT repopulate cache!
+  holdS1Decode = false;
+  heldDecodes.get(s1Dur)!();
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  expect(engine.decodedCacheKeys).toEqual(['bgm_classic_gameover']);
+  expect(engine.decodedCacheBytes).toBe(15 * stereoSecond);
+  await engine.dispose();
+});
