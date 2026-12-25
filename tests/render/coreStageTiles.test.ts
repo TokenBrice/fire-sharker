@@ -1425,11 +1425,11 @@ const S5_STAGE = 'core_s5';
 const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
-// R1-B2: re-pinned Core S5 hashes (scroll-invariant full-Y X-corridor landmark clearance across seg0/seg2/seg4/seg6)
-const S5_PINNED_HASHES = { // v0.9.0 Phase 2 (N01-2 pack_sea->gauntlet seam & N01-3 grounded citadel landmarks)
-  tilesetPng: '19d88cf9f251ccdad1f75c857cb23d9107a1ea08a4e09cebbfa3fd538f2a1e4c',
-  tilesetJson: 'cf44ef21aeaf1098407ac8c4dcf7478340613e306a3c81f123fa1d083d02624d',
-  mapJson: '8327da4be536e6bb681e18fa87a2c149d21650b234c5bb416db2ea4b72b323bd',
+// P2-Fix-B: re-pinned Core S5 hashes (N01-2 shared pack_sea/gauntlet floes & N01-3 grounded citadel pier landmarks)
+const S5_PINNED_HASHES = {
+  tilesetPng: '180b464f12136f82a081a2a31ca2f92ca4c56500b8d26a608994209342969754',
+  tilesetJson: '9209822a97438e412b62c0796ecf88b43117a7f5fe558e454fa118c5bfb25a7b',
+  mapJson: 'f4cd3e10ecb3dbf42e7d82b8a26ac7c57e07d3aa98114ef63bc4af49cfa4c325',
   lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
   lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',
 };
@@ -1903,6 +1903,94 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
           }
         }
       }
+    });
+
+    it('keeps composed pack_sea_loop -> gauntlet_loop seam (worldY 1859 vs 1860) free of abrupt ice-to-DK-ocean cuts (N01-2)', async () => {
+      const data = (await loadStageTiles(S5_SECTOR_ID))!;
+      const field = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+      const packOnly = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+      packOnly.observeTimeline(S5_SECTOR_ID, 0, 0);
+
+      // Step seg 0 -> 1 -> 2 -> 3 so pack_sea_loop hands off to gauntlet_loop at transitionWorldY = 1_500 + 360 = 1_860
+      field.observeTimeline(S5_SECTOR_ID, 0, 0);
+      field.observeTimeline(S5_SECTOR_ID, 1, 500);
+      field.observeTimeline(S5_SECTOR_ID, 2, 1_000);
+      field.observeTimeline(S5_SECTOR_ID, 3, 1_500);
+
+      // Palette order: black(1), sea(2..13), ice(14..28), fort(29..43) -> DK0..DK4 are 29..33
+      const isIce = (c: number): boolean => c >= 14 && c <= 28;
+      const isDkOcean = (c: number): boolean => c === 1 || (c >= 29 && c <= 33);
+
+      const row1859 = field.rowCodesAt(1_859).slice();
+      const row1860 = field.rowCodesAt(1_860).slice();
+      const packRow1860 = packOnly.rowCodesAt(1_860).slice();
+
+      // Exact row parity across the seam: gauntlet_loop at 1860 matches pack_sea_loop at 1860 (zero step cut at x=13..30 or anywhere!)
+      expect(row1860).toEqual(packRow1860);
+
+      // Explicit N01-2 check: ZERO seam-induced ice-to-DK-ocean step cuts (and no wide horizontal cliff at x=13..30)
+      let seamInducedIceToDk = 0;
+      let iceToDkAtFlank = 0;
+      for (let x = 0; x < PLAYFIELD_W; x++) {
+        const px = x + 1; // ORIGIN_X = -1
+        const wasIce = isIce(row1859[px]!);
+        const nowDk = isDkOcean(row1860[px]!);
+        if (wasIce && nowDk && !isDkOcean(packRow1860[px]!)) seamInducedIceToDk++;
+        if (x >= 13 && x <= 30 && wasIce && nowDk) iceToDkAtFlank++;
+      }
+      expect(seamInducedIceToDk, 'seam-induced ice-to-DK-ocean step cut on worldY 1859 -> 1860').toBe(0);
+      expect(iceToDkAtFlank, 'wide ice-to-DK-ocean cliff at x=13..30 on worldY 1859 -> 1860').toBeLessThanOrEqual(2);
+    });
+
+    it('keeps citadel_loop landmark diversity (>= 2 types), grounded outer spires, and zero ungrounded pier overhangs (N01-3)', () => {
+      const citChunk = coreMap.chunks.citadel_loop!;
+      const citLms = citChunk.landmarks;
+      const distinctIds = new Set(citLms.map((l) => l.id));
+      expect(distinctIds.size, `citadel_loop landmarks: ${citLms.map((l) => l.id).join(', ')}`).toBeGreaterThanOrEqual(2);
+
+      const img = decodePng(read(`${S5_LM_DIR}/${pack.image}`));
+      const citH = citChunk.rows * 16;
+      const citCells = new Uint16Array(b64(citChunk.cells).buffer);
+      const citCodeAt = (x: number, wy: number): number => {
+        const wyi = ((Math.floor(wy) % citH) + citH) % citH;
+        const row = Math.floor(wyi / 16);
+        const col = Math.max(0, Math.min(16, Math.floor((Math.floor(x) + 1) / 16)));
+        const lx = Math.max(0, Math.min(15, Math.floor(x) + 1 - col * 16));
+        const ly = Math.max(0, Math.min(15, 15 - (wyi - row * 16)));
+        return tiles[citCells[row * 17 + col]! * 256 + ly * 16 + lx]!;
+      };
+      // Palette order: black(1), sea(2..13), ice(14..28), DK0..DK4(29..33), BN0..BN5(34..39), AM0..AM3(40..43)
+      const isDkOrWater = (c: number): boolean => (c >= 29 && c <= 33) || (c >= W0 && c <= W1) || c >= SPECIAL_BASE;
+      const isIceFloe = (c: number): boolean => c >= 14 && c <= 28;
+      const isPierSteel = (c: number): boolean => c === 1 || (c >= 34 && c <= 43);
+
+      let pierStructCount = 0;
+      let spireCount = 0;
+      for (const l of citLms) {
+        const sp = pack.sprites.find((s) => s.id === landmarkSpriteId(l.id, S5_PREFIX))!;
+        const isSpire = l.id.includes('iceberg_spire');
+        if (isSpire) spireCount++;
+        else pierStructCount++;
+
+        for (let y = 0; y < sp.h; y++) {
+          for (let x = 0; x < sp.w; x++) {
+            const alpha = img.data[((sp.y + y) * img.width + sp.x + x) * 4 + 3]!;
+            if (alpha < 255) continue;
+            const wx = l.x + x;
+            const wy = l.y - y;
+            const c = citCodeAt(wx, wy);
+            expect(isDkOrWater(c), `${l.id} opaque px (${wx},${wy}) overhangs dark sea/water code ${c}`).toBe(false);
+            if (isSpire) {
+              expect(wx < 30 || wx > 240, `${l.id} opaque px (${wx},${wy}) enters pier span [30..240]`).toBe(true);
+              expect(isIceFloe(c), `${l.id} opaque px (${wx},${wy}) not on pack-ice floe (code ${c})`).toBe(true);
+            } else {
+              expect(isPierSteel(c), `${l.id} opaque px (${wx},${wy}) overhangs off armored pier steel (code ${c})`).toBe(true);
+            }
+          }
+        }
+      }
+      expect(pierStructCount).toBeGreaterThanOrEqual(1);
+      expect(spireCount).toBeGreaterThanOrEqual(1);
     });
   });
 });

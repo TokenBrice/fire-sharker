@@ -26,6 +26,7 @@ import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts'
 import { readPng } from '../../../gfx/png.mjs';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
+import { placeLandmarks } from '../landmarks.mjs';
 import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE, PAT, distanceField, rolesFromRamp } from '../sea.mjs';
 
@@ -401,6 +402,90 @@ export function define({ P }) {
     return nb3IceRidge.sampleAt(px, wy560);
   };
 
+  const baseLandmarksCfg = {
+    pack: 'assets/sprites/core_s5-landmarks',
+    spritePrefix: 'v8p_lm_cs5_',
+    window: 260,
+    start: 40,
+    clear: [14, 16],
+    rules: {
+      iceberg_tabular: { on: [FLOE] },
+      iceberg_spire: { on: [FLOE] },
+      ice_wreck: { on: [FLOE] },
+      ice_trawler: { on: [FLOE] },
+      glacial_arch: { on: [FLOE] },
+      ridge_spire: { on: [FLOE] },
+      beacon_mast: { on: [FLOE, BUNKER] },
+      weather_station: { on: [FLOE, BUNKER] },
+      radar_hut: { on: [FLOE, BUNKER] },
+      dome_station: { on: [FLOE, BUNKER] },
+      snowcat_shed: { on: [FLOE, BUNKER] },
+      buried_ruin: { on: [FLOE] },
+      supply_sledge: { on: [FLOE, BUNKER] },
+    },
+    xScore: (cx, type, w0) => {
+      if (cx > 94 && cx < 176) return 9999;
+      if ((cx >= 54 && cx <= 84) || (cx >= 186 && cx <= 216)) return 9999;
+      const west = (Math.floor(w0 / 260) & 1) === 0;
+      const target = type === 'iceberg_tabular' ? (west ? 36 : 234) : (west ? 32 : 238);
+      return 0.25 * Math.abs(cx - target);
+    },
+  };
+
+  const packLandmarksCfg = {
+    window: 220,
+    start: 40,
+    clear: [14, 16],
+    avoidBands: S5_PACK_AVOID_BANDS,
+    spawns: landmarkExclusions(105, [
+      // Keep landmarks clear of sculpted outer flank icebergs
+      { id: 'berg0', x: 18, y: 125 }, { id: 'berg1', x: 250, y: 485 },
+      { id: 'berg2', x: 18, y: 645 }, { id: 'berg3', x: 250, y: 1030 },
+      { id: 'berg4', x: 18, y: 1170 }, { id: 'berg5', x: 250, y: 1490 },
+    ], { extraSpawns: [...S5_SEG0_GROUND_SPAWNS, ...S5_SEG2_GROUND_SPAWNS] }),
+    // Pure Frozen Sea landmarks on Seg 0-2: icebergs, arctic geology, wrecks & buried ruin (no base huts!)
+    rules: {
+      iceberg_tabular: { on: [FLOE] },
+      iceberg_spire: { on: [FLOE] },
+      ice_wreck: { on: [FLOE] },
+      ice_trawler: { on: [FLOE] },
+      glacial_arch: { on: [FLOE] },
+      ridge_spire: { on: [FLOE] },
+      buried_ruin: { on: [FLOE] },
+      supply_sledge: { on: [FLOE] },
+    },
+  };
+
+  const gauntletLandmarksCfg = {
+    window: 170,
+    start: 30,
+    clear: [12, 16],
+    avoidBands: S5_GAUNTLET_AVOID_BANDS,
+    spawns: landmarkExclusions(35, [
+      { id: 'gberg0', x: 18, y: 110 }, { id: 'gberg1', x: 250, y: 330 },
+    ], { extraSpawns: S5_SEG4_GROUND_SPAWNS }),
+    rules: {
+      glacial_arch: { on: [FLOE] },
+      ridge_spire: { on: [FLOE] },
+      ice_trawler: { on: [FLOE] },
+      buried_ruin: { on: [FLOE] },
+      supply_sledge: { on: [FLOE] },
+      iceberg_tabular: { on: [FLOE] },
+      iceberg_spire: { on: [FLOE] },
+      ice_wreck: { on: [FLOE] },
+    },
+  };
+
+  // Precompute combined pack_sea_loop + gauntlet_loop landmarks so BOTH chunks share the exact same
+  // 560-px-periodic grounding floe masks -> zero abrupt ice-to-DK-ocean step cuts at ANY transitionWorldY!
+  const makePackMats = (rows) => ({
+    get: (i, j) => (isCentralSea(i * T + ORIGIN_X, mod(j, rows) * T) ? SEA : FLOE),
+  });
+  const sharedPackGauntletLandmarks = [
+    ...placeLandmarks(ROOT, { ...baseLandmarksCfg, ...packLandmarksCfg }, makePackMats(105), 105 * T, SEA).landmarks,
+    ...placeLandmarks(ROOT, { ...baseLandmarksCfg, ...gauntletLandmarksCfg }, makePackMats(35), 35 * T, SEA).landmarks,
+  ];
+
   return {
     kit: {
       index: 'assets/tiles/core_s5/kit.json',
@@ -475,46 +560,18 @@ export function define({ P }) {
 
       // 3. Fortified structures ONLY on the fortified sea-base acts (Seg 5-7):
       //    - Seg 0-4 (`pack_sea_loop`, `gauntlet_loop`): pure Frozen Sea pack-ice floes (no orphan floating bridge slabs!)
-      //    - Seg 5-6 (`citadel_loop`): asymmetric armored arctic sea-base piers + E-W steel gantries
+      //    - Seg 5-6 (`citadel_loop`): asymmetric armored arctic sea-base piers + E-W steel gantries + welded landmark bays
       //    - Seg 7 (`boss_arena_loop`): dark weathered steel Cryo-Carrier berth + tread rails + E-W cross beams
       if (chunk.id === 'citadel_loop') {
-        stats.citadel = fortifiedIceBasePass(r, W, H, sea, worldYOfR, false);
+        stats.citadel = fortifiedIceBasePass(r, W, H, sea, worldYOfR, false, ctx.landmarks ?? []);
       } else if (chunk.id === 'boss_arena_loop') {
-        stats.arena = fortifiedIceBasePass(r, W, H, sea, worldYOfR, true);
+        stats.arena = fortifiedIceBasePass(r, W, H, sea, worldYOfR, true, []);
       }
 
       return stats;
     },
 
-    landmarks: {
-      pack: 'assets/sprites/core_s5-landmarks',
-      spritePrefix: 'v8p_lm_cs5_',
-      window: 260,
-      start: 40,
-      clear: [14, 16],
-      rules: {
-        iceberg_tabular: { on: [FLOE] },
-        iceberg_spire: { on: [FLOE] },
-        ice_wreck: { on: [FLOE] },
-        ice_trawler: { on: [FLOE] },
-        glacial_arch: { on: [FLOE] },
-        ridge_spire: { on: [FLOE] },
-        beacon_mast: { on: [FLOE, BUNKER] },
-        weather_station: { on: [FLOE, BUNKER] },
-        radar_hut: { on: [FLOE, BUNKER] },
-        dome_station: { on: [FLOE, BUNKER] },
-        snowcat_shed: { on: [FLOE, BUNKER] },
-        buried_ruin: { on: [FLOE] },
-        supply_sledge: { on: [FLOE, BUNKER] },
-      },
-      xScore: (cx, type, w0) => {
-        if (cx > 94 && cx < 176) return 9999;
-        if ((cx >= 54 && cx <= 84) || (cx >= 186 && cx <= 216)) return 9999;
-        const west = (Math.floor(w0 / 260) & 1) === 0;
-        const target = type === 'iceberg_tabular' ? (west ? 36 : 234) : (west ? 32 : 238);
-        return 0.25 * Math.abs(cx - target);
-      },
-    },
+    landmarks: baseLandmarksCfg,
 
     core: {
       chunks: [
@@ -527,29 +584,7 @@ export function define({ P }) {
           sample: packSeaSampler,
           checkPoints: shelfCheckPoints(105, false),
           lockPixel: lockWaterChannel,
-          landmarks: {
-            window: 220,
-            start: 40,
-            clear: [14, 16],
-            avoidBands: S5_PACK_AVOID_BANDS,
-            spawns: landmarkExclusions(105, [
-              // Keep landmarks clear of sculpted outer flank icebergs
-              { id: 'berg0', x: 18, y: 125 }, { id: 'berg1', x: 250, y: 485 },
-              { id: 'berg2', x: 18, y: 645 }, { id: 'berg3', x: 250, y: 1030 },
-              { id: 'berg4', x: 18, y: 1170 }, { id: 'berg5', x: 250, y: 1490 },
-            ], { extraSpawns: [...S5_SEG0_GROUND_SPAWNS, ...S5_SEG2_GROUND_SPAWNS] }),
-            // Pure Frozen Sea landmarks on Seg 0-2: icebergs, arctic geology, wrecks & buried ruin (no base huts!)
-            rules: {
-              iceberg_tabular: { on: [FLOE] },
-              iceberg_spire: { on: [FLOE] },
-              ice_wreck: { on: [FLOE] },
-              ice_trawler: { on: [FLOE] },
-              glacial_arch: { on: [FLOE] },
-              ridge_spire: { on: [FLOE] },
-              buried_ruin: { on: [FLOE] },
-              supply_sledge: { on: [FLOE] },
-            },
-          },
+          landmarks: packLandmarksCfg,
         },
         {
           id: 'gauntlet_loop',
@@ -560,25 +595,7 @@ export function define({ P }) {
           sample: packSeaSampler,
           checkPoints: shelfCheckPoints(35, false),
           lockPixel: lockWaterChannel,
-          landmarks: {
-            window: 170,
-            start: 30,
-            clear: [12, 16],
-            avoidBands: S5_GAUNTLET_AVOID_BANDS,
-            spawns: landmarkExclusions(35, [
-              { id: 'gberg0', x: 18, y: 110 }, { id: 'gberg1', x: 250, y: 330 },
-            ], { extraSpawns: S5_SEG4_GROUND_SPAWNS }),
-            rules: {
-              glacial_arch: { on: [FLOE] },
-              ridge_spire: { on: [FLOE] },
-              ice_trawler: { on: [FLOE] },
-              buried_ruin: { on: [FLOE] },
-              supply_sledge: { on: [FLOE] },
-              iceberg_tabular: { on: [FLOE] },
-              iceberg_spire: { on: [FLOE] },
-              ice_wreck: { on: [FLOE] },
-            },
-          },
+          landmarks: gauntletLandmarksCfg,
         },
         {
           id: 'citadel_gate',
@@ -609,7 +626,7 @@ export function define({ P }) {
               ...landmarkExclusions(35, [
                 // Keep citadel landmarks off the E-W cross-gantries (wy ~ 152 & 432)
                 { id: 'gan_w1', x: 24, y: 152 }, { id: 'gan_e1', x: 246, y: 152 },
-                { id: 'gan_w2', x: 24, y: 432 }, { id: 'gan_e2', x: 246, y: 432 },
+                { id: 'gan_w2', x: 24, y: 436 }, { id: 'gan_e2', x: 246, y: 436 },
               ], { laneX: [64, 206], extraSpawns: S5_SEG6_GROUND_SPAWNS }),
             ],
             xScore: (cx, type, w0) => {
@@ -618,7 +635,17 @@ export function define({ P }) {
                 if (cx > 20) return 9999;
                 return 0.25 * Math.abs(cx - 17);
               }
-              // Restrict citadel structure landmarks strictly to BUNKER pier deck [34..54]/[216..236]
+              if (type === 'supply_sledge') {
+                // East pier welded supply apron bay (x0=234..238 -> opaque 234..263, scroll-invariant clear of east spawns <= 233.2)
+                if (cx < 248 || cx > 255) return 9999;
+                return 0.25 * Math.abs(cx - 251) - 14;
+              }
+              if (type === 'buried_ruin') {
+                // West pier welded bastion apron bay (x0=2..4 -> opaque 2..39, scroll-invariant clear of west spawns >= 45.8)
+                if (cx < 20 || cx > 25) return 9999;
+                return 0.25 * Math.abs(cx - 22.5) - 10;
+              }
+              // Larger citadel structures require BUNKER deck [34..54]/[216..236]
               const onPierDeck = (cx >= 34 && cx <= 54) || (cx >= 216 && cx <= 236);
               if (!onPierDeck) return 9999;
               const west = (Math.floor(w0 / 165) & 1) === 0;
@@ -632,9 +659,9 @@ export function define({ P }) {
               snowcat_shed: { on: [BUNKER] },
               beacon_mast: { on: [BUNKER] },
               radar_hut: { on: [BUNKER] },
-              supply_sledge: { on: [BUNKER] },
+              supply_sledge: { on: [FLOE, BUNKER] },
               iceberg_spire: { on: [FLOE] },
-              buried_ruin: { on: [BUNKER] },
+              buried_ruin: { on: [FLOE, BUNKER] },
             },
           },
         },
@@ -911,21 +938,24 @@ export function define({ P }) {
     }
 
     // Ground decorative pack-ice landmarks on a solid chamfered pack-ice floe (never floating in dark water!):
-    // - In pack_sea_loop / gauntlet_loop: all landmarks outside central lead.
+    // - In pack_sea_loop / gauntlet_loop: share the EXACT SAME 560-px-periodic grounding floe masks across BOTH
+    //   loops (union of pack_sea_loop + gauntlet_loop landmarks projected mod periodY) so pack_sea_loop -> gauntlet_loop
+    //   has ZERO abrupt ice-to-DK-ocean step cuts at ANY elastic transitionWorldY (incl. 1859 -> 1860)!
     // - In citadel_loop: outer iceberg_spire landmarks strictly clear of fortified pier span [30..240].
-    if (landmarks.length > 0) {
-      const chunkH = chunkId === 'pack_sea_loop' ? 1680 : 560;
-      for (const lm of landmarks) {
+    const groundLms = isCitadel ? landmarks : sharedPackGauntletLandmarks;
+    if (groundLms.length > 0) {
+      const groundPeriod = periodY;
+      for (const lm of groundLms) {
         if (isCitadel && !lm.id.includes('iceberg_spire')) continue;
         const cx = lm.x + lm.w * 0.5;
-        const cy = lm.y - lm.h * 0.5;
+        const cy = mod(lm.y - lm.h * 0.5, groundPeriod);
         const rx = lm.w * 0.5 + 8;
         const ry = lm.h * 0.5 + 8;
         for (let R = 0; R < H; R++) {
-          const wyC = ((worldYOfR(R) % chunkH) + chunkH) % chunkH;
+          const wyC = mod(worldYOfR(R), groundPeriod);
           let dy = wyC - cy;
-          if (dy > chunkH * 0.5) dy -= chunkH;
-          if (dy < -chunkH * 0.5) dy += chunkH;
+          if (dy > groundPeriod * 0.5) dy -= groundPeriod;
+          if (dy < -groundPeriod * 0.5) dy += groundPeriod;
           if (Math.abs(dy) > ry) continue;
           const [wL, wR] = leadBoundsX(wyC);
           for (let px = 0; px < W; px++) {
@@ -1230,7 +1260,7 @@ export function define({ P }) {
    *     - Asymmetric left vs right bays (NO mirrored halves!), E-W steel cross-gantries every ~280 px,
    *     - Boss arena uses weathered medium-dark arctic steel (`BN1..BN3`, V = 0.16..0.44) — fixes the pale white deck clash!
    */
-  function fortifiedIceBasePass(r, W, H, sea, worldYOfR, isBoss) {
+  function fortifiedIceBasePass(r, W, H, sea, worldYOfR, isBoss, landmarks = []) {
     let painted = 0;
     const putLand = (px, R, code) => {
       if (px < 0 || px >= W || R < 0 || R >= H) return;
@@ -1238,6 +1268,23 @@ export function define({ P }) {
       r[R * W + px] = code;
       painted++;
     };
+
+    // Welded armored pier outrigger apron bays for non-spire citadel landmarks so every pier structure
+    // sits 100% grounded on riveted naval steel deck clear of enemy spawns (zero ungrounded overhangs!).
+    const outriggerBays = !isBoss
+      ? landmarks
+          .filter((lm) => !lm.id.includes('iceberg_spire'))
+          .map((lm) => {
+            const isWest = lm.x + lm.w * 0.5 < 135;
+            return {
+              isWest,
+              x0: isWest ? Math.max(1, lm.x - 2) : 240,
+              x1: isWest ? 30 : Math.min(268, lm.x + lm.w + 1),
+              y0: Math.max(0, lm.y - lm.h - 2),
+              y1: Math.min(559, lm.y + 3),
+            };
+          })
+      : [];
 
     for (let R = 0; R < H; R++) {
       const wy = worldYOfR(R);
@@ -1359,10 +1406,53 @@ export function define({ P }) {
         }
 
         // ── SEG 5-6 FORTIFIED ICE-BASE PIERS (`[30..98]` & `[172..240]`, ASYMMETRIC left vs right!) ──
+        // Check welded armored pier outrigger bays first (attached cleanly to west x=30 or east x=240!)
+        let hitBay = null;
+        let hitBaySh = 0;
+        let joinsWestPier = false;
+        let joinsEastPier = false;
+        for (const bay of outriggerBays) {
+          if (wy560 >= bay.y0 && wy560 <= bay.y1) {
+            if (bay.isWest && wy560 >= bay.y0 + 2 && wy560 <= bay.y1 - 2) joinsWestPier = true;
+            if (!bay.isWest && wy560 >= bay.y0 + 2 && wy560 <= bay.y1 - 2) joinsEastPier = true;
+            if (lx >= bay.x0 && lx <= bay.x1) { hitBay = bay; break; }
+          }
+          // Hard 4 px SE cast shadow off outrigger bay south/east outer edges onto dark sea/floes
+          const inSouthSh = lx >= bay.x0 + 2 && lx <= bay.x1 + 4 && wy560 >= bay.y0 - 4 && wy560 < bay.y0;
+          const inEastSh = !bay.isWest && lx > bay.x1 && lx <= bay.x1 + 4 && wy560 >= bay.y0 - 4 && wy560 <= bay.y1 - 2;
+          if (inSouthSh || inEastSh) {
+            const distS = inSouthSh ? bay.y0 - wy560 : 99;
+            const distE = inEastSh ? lx - bay.x1 : 99;
+            const dMin = Math.min(distS, distE);
+            if (hitBaySh === 0 || dMin < hitBaySh) hitBaySh = dMin;
+          }
+        }
+        if (hitBay && ((hitBay.isWest && lx < 30) || (!hitBay.isWest && lx > 240))) {
+          const isSouth = wy560 === hitBay.y0;
+          const isSouth2 = wy560 === hitBay.y0 + 1;
+          const isNorth = wy560 === hitBay.y1;
+          const isNorth2 = wy560 === hitBay.y1 - 1;
+          const isWestOuter = hitBay.isWest && lx === hitBay.x0;
+          const isWestOuter2 = hitBay.isWest && lx === hitBay.x0 + 1;
+          const isEastOuter = !hitBay.isWest && lx === hitBay.x1;
+          const isEastOuter2 = !hitBay.isWest && lx === hitBay.x1 - 1;
+          if (isSouth || isEastOuter) putLand(px, R, K);
+          else if (isSouth2 || isEastOuter2) putLand(px, R, BN[0]);
+          else if (isNorth || isWestOuter) putLand(px, R, BN[5]);
+          else if (isNorth2 || isWestOuter2) putLand(px, R, BN[4]);
+          else if ((lx % 16 === 0) || (wy560 % 16 === 0)) putLand(px, R, BN[1]);
+          else putLand(px, R, nb3DeckCalm.sampleAt(px, wy560));
+          continue;
+        }
+
         const inL = lx >= 30 && lx <= 98;
         const inR = lx >= 172 && lx <= 240;
+        if (!inL && !inR && hitBaySh > 0) {
+          putLand(px, R, hitBaySh <= 2 ? K : DK[0]);
+          continue;
+        }
         // Hard 6 px SE cast shadow off east seawall of each pier onto the dark frozen sea/pack ice!
-        if ((lx >= 99 && lx <= 104) || (lx >= 241 && lx <= 246)) {
+        if ((lx >= 99 && lx <= 104) || (lx >= 241 && lx <= 246 && !joinsEastPier)) {
           putLand(px, R, lx <= (lx < 135 ? 102 : 244) ? K : DK[0]);
           continue;
         }
@@ -1384,10 +1474,10 @@ export function define({ P }) {
         }
         if (inEwBeamSh) { putLand(px, R, BN[0]); continue; }
 
-        if (padX === 0) { putLand(px, R, BN[5]); continue; }
-        if (padX === 1) { putLand(px, R, BN[4]); continue; }
-        if (padX === 68) { putLand(px, R, K); continue; }
-        if (padX === 67) { putLand(px, R, BN[0]); continue; }
+        if (padX === 0 && !(inL && joinsWestPier)) { putLand(px, R, BN[5]); continue; }
+        if (padX === 1 && !(inL && joinsWestPier)) { putLand(px, R, BN[4]); continue; }
+        if (padX === 68 && !(inR && joinsEastPier)) { putLand(px, R, K); continue; }
+        if (padX === 67 && !(inR && joinsEastPier)) { putLand(px, R, BN[0]); continue; }
 
         // Asymmetric inner cryo conduit ONLY on west pier (east pier has wider supply cranes & casemates!)
         if (inL && padX >= 56 && padX <= 62) {
@@ -1446,7 +1536,7 @@ export function define({ P }) {
         // Weathered 48x48 NB3 frost-rimmed riveted arctic steel deck plates + wind-packed NW snowdrift lip
         const slabX = padX % 32, slabY = padModY % 16;
         const snowDepth = (inL ? 5 : 3) + 3.0 * Math.sin((padModY * Math.PI * 2) / 112);
-        if (padX < snowDepth) putLand(px, R, padX > snowDepth - 1.5 ? SN[6] : sampleCalmSnow(px, wy560));
+        if (padX < snowDepth && !(inL && joinsWestPier)) putLand(px, R, padX > snowDepth - 1.5 ? SN[6] : sampleCalmSnow(px, wy560));
         else if (slabX === 0 || slabY === 0) putLand(px, R, BN[1]);
         else if (slabX === 1 || slabY === 15) putLand(px, R, BN[3]);
         else putLand(px, R, nb3DeckCalm.sampleAt(px, wy560));
