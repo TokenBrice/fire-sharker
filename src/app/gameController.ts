@@ -876,7 +876,10 @@ export class GameController implements GameActions {
       onBlurResetInputs: () => {
         this.inputPoller.clearHeldUntilRelease();
         if (this.online && this.screen === 'combat') {
-          if (!this.settling) this.online.hold(true);
+          // The relay ignores holds once a pilot has finished, so no reply would ever resume the
+          // loop. Undo the blur pause and let the trailing pilot drain the remaining inputs.
+          if (this.online.view.finished.some(Boolean)) this.syncLoopRunState();
+          else if (!this.settling) this.online.hold(true);
           return;
         }
         if (this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused) {
@@ -1252,10 +1255,11 @@ export class GameController implements GameActions {
     const onPrepared = this.pendingSectorRetry?.onPrepared;
     this.preparedSectorId = sectorId;
     this.preparingSector = false;
-    const docHidden = typeof document !== 'undefined' && document.hidden;
-    if (this.onlineContextHold && !this.webglContextLost && !docHidden) {
+    if (this.onlineContextHold && !this.webglContextLost) {
       this.onlineContextHold = false;
-      this.online?.hold(false);
+      // A hidden tab keeps the relay hold, and its pilot resumes from the Room paused dialog.
+      const docHidden = typeof document !== 'undefined' && document.hidden;
+      if (!docHidden) this.online?.hold(false);
     }
     this.sectorLoadErrorBanner = null;
     this.sectorLoadError = null;

@@ -15,7 +15,7 @@ export interface FixedLoopOptions {
   onRender: (alpha: number) => void;
   /** Runs once at the start of every frame, even while paused (e.g. 144 Hz gamepad polling). */
   onFrame?: () => void;
-  /** Called on blur / hidden so held keys never stick. */
+  /** Called on blur / hidden, after the loop pauses, so held keys never stick. The host may resume the loop here. */
   onBlurResetInputs?: () => void;
   /** Clock source; defaults to `performance.now()`. */
   now?: () => number;
@@ -248,8 +248,8 @@ export class FixedLoop {
   }
 
   private handleBlur(): void {
-    this.onBlurResetInputs?.();
     this.setPaused(true);
+    this.onBlurResetInputs?.();
   }
 
   private cancelPendingFrame(): void {

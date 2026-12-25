@@ -1,7 +1,7 @@
 // Transport-agnostic online co-op room protocol shared by the Node (`ws`) relay and the Cloudflare Durable Object relay.
 // Uses only standard ECMAScript + Web Crypto (`crypto.getRandomValues`) so it runs identically in Node and Workers.
 
-const WEAPONS = new Set(['wpn_spread', 'wpn_seeker', 'wpn_flamer', 'wpn_flame', 'wpn_beam']);
+const WEAPONS = new Set(['wpn_spread', 'wpn_seeker', 'wpn_flamer', 'wpn_flame', 'wpn_beam', 'wpn_chakram']);
 const DRAFT_ACTION = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
 const GRACE_MS = 120_000;
 const HELLO_TIMEOUT_MS = 10_000;
@@ -206,7 +206,8 @@ export function createRoomHub(options = {}) {
       }
       if (m.type === 'leave') return end(room, 'Your wingmate left the room.');
       if (m.type === 'ready' && (seat.choice || room.start)) return;
-      if (m.type === 'ready' && WEAPONS.has(m.weapon) && typeof m.autofire === 'boolean') {
+      if (m.type === 'ready') {
+        if (!WEAPONS.has(m.weapon) || typeof m.autofire !== 'boolean') return reject('Invalid aircraft.');
         seat.choice = { weapon: m.weapon, autofire: m.autofire };
         state(room);
         return;

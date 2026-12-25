@@ -11,6 +11,8 @@
  * ZERO Hangar / Salvage / Livery / Contract / Mirror / Airframe assertions.
  */
 import 'fake-indexeddb/auto';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isDebugWriteAllowed, mountDebugBridge, type DebugHost } from '@app/debugBridge';
 import { GameController, type GameControllerOptions } from '@app/gameController';
@@ -33,6 +35,7 @@ import type { GamepadLike } from '@platform/inputPoller';
 import { IndexedDBStorageV4, MemoryStorageAdapterV4, RunLeaseConflictError, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
 import type { AudioEngine } from '@audio/engine';
 import type { PixiRenderer } from '@render/renderer';
+import { CombatOverlays } from '@ui/overlays/CombatOverlays';
 
 interface ControllerInternals {
   maxMedalChainBps: number;
@@ -2349,6 +2352,126 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       expect(createRenderer).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('keeps a trailing online pilot flying through blur after the wingmate finished', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ mode: 'coop', p2Weapon: 'wpn_beam' });
+    const { loop } = internalsOf(c);
+    const hold = vi.fn();
+    const online = (finished: [boolean, boolean]) => ({ online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished } } });
+    loop.setPaused(false);
+
+    // Both pilots still flying: blur stops the loop at once and holds the room.
+    Object.assign(c, online([false, false]));
+    window.dispatchEvent(new Event('blur'));
+    expect(hold.mock.calls).toEqual([[true]]);
+    expect(loop.isPaused()).toBe(true);
+
+    hold.mockClear();
+    loop.setPaused(false);
+    Object.assign(c, online([false, true]));
+    window.dispatchEvent(new Event('blur'));
+    expect(hold).not.toHaveBeenCalled();
+    expect(loop.isPaused()).toBe(false);
+    expect(dbg().getSnapshot().paused).toBe(false);
+
+    // Solo still pauses itself.
+    Object.assign(c, { online: null });
+    dbg().startDirectCombat({ mode: 'solo' });
+    expect(loop.isPaused()).toBe(false);
+    window.dispatchEvent(new Event('blur'));
+    expect(loop.isPaused()).toBe(true);
+    expect(dbg().getSnapshot().paused).toBe(true);
+  });
+
+  it('lets an online pilot resume after the display remounts in a hidden tab', async () => {
+    let change!: (lost: boolean) => void;
+    const createRenderer = vi.fn(() => ({
+      init: async () => true, prepareSector: vi.fn(), setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+      onSimTick: vi.fn(), render: vi.fn(), dispose: vi.fn(),
+      setContextLossListener: (cb: typeof change) => { change = cb; },
+    }) as unknown as PixiRenderer);
+    const c = await bootFresh({ storage: memStorage(), createRenderer });
+    await launch(c, { mode: 'solo' });
+    c.mountCanvas(document.createElement('div'));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const view = { pilot: 0, held: [false, false], finished: [false, false] };
+    const hold = vi.fn((value: boolean) => { view.held = [value, false]; });
+    Object.assign(c, { online: { close: vi.fn(), hold, view } });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      change(true);
+      c.setPaused(false);
+      expect(hold.mock.calls).toEqual([[true]]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(createRenderer).toHaveBeenCalledTimes(2);
+      expect(internalsOf(c).preparingSector).toBe(false);
+      // The absent pilot stays held until they come back and press Resume flight.
+      expect(hold.mock.calls).toEqual([[true]]);
+      hidden.mockReturnValue(false);
+      c.setPaused(false);
+      expect(hold).toHaveBeenLastCalledWith(false);
+
+      // A visible tab releases its own hold as soon as the display is back.
+      change(true);
+      expect(hold).toHaveBeenLastCalledWith(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(createRenderer).toHaveBeenCalledTimes(3);
+      expect(hold).toHaveBeenLastCalledWith(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the display error instead of Room paused when an online remount fails', async () => {
+    let change!: (lost: boolean) => void;
+    let works = true;
+    const c = await bootFresh({
+      storage: memStorage(),
+      createRenderer: () => ({
+        init: async () => works, prepareSector: vi.fn(), setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+        onSimTick: vi.fn(), render: vi.fn(), dispose: vi.fn(),
+        setContextLossListener: (cb: typeof change) => { change = cb; },
+      }) as unknown as PixiRenderer,
+    });
+    await launch(c, { mode: 'solo' });
+    c.mountCanvas(document.createElement('div'));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const view = {
+      pilot: 0, held: [true, false], finished: [false, false], connected: [true, true],
+      status: 'playing', message: '', rttMs: null, reconnectUntil: null,
+    };
+    Object.assign(c, { paused: true, online: { close: vi.fn(), hold: vi.fn(), view } });
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const draw = () => act(() => root.render(createElement(CombatOverlays, { snapshot: c.hudStore.getSnapshot(), actions: c.actions })));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      change(true);
+      draw();
+      expect(host.querySelector('[aria-label="Room paused"]')).not.toBeNull();
+      works = false;
+      await vi.advanceTimersByTimeAsync(5000);
+      draw();
+      expect(host.querySelector('[aria-label="Room paused"]')).toBeNull();
+      const retry = host.querySelector<HTMLButtonElement>('[data-testid="sector-load-retry"]');
+      expect(retry?.disabled).toBe(false);
+      expect(host.querySelector('[data-testid="sector-load-title"]')).not.toBeNull();
+      works = true;
+      c.actions.retrySectorLoad();
+      await vi.advanceTimersByTimeAsync(0);
+      draw();
+      expect(host.querySelector('[data-testid="sector-load-error-overlay"]')).toBeNull();
+      expect(host.querySelector('[aria-label="Room paused"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
     }
   });
 
