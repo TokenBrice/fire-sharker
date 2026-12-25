@@ -221,10 +221,10 @@ function pilotTierTotal(tables: V07WeaponTables, level: WeaponLevel): number {
   return tierTotalDmgSub(getWeaponTier(tables.weapons.wpn_flame, level));
 }
 
-/** D-022 hard range ceiling Y for `p`'s current `wpn_flame` tier (0 secondary damage past this line). */
+/** D-022 hard range ceiling Y for `p`'s current `wpn_flame` tier (0 secondary damage past this line; Phantom-Echo-aware). */
 function tierWallY(tables: V07WeaponTables, p: V07PilotWeaponView): number {
   const capFx = getWeaponTier(tables.weapons.wpn_flame, p.weaponLevel).hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
-  return p.y - capFx;
+  return (p.echoTicks > 0 ? p.echoY : p.y) - capFx;
 }
 
 /** Originating D-022 wall Y for `shot` (preserves Echo & moving-UP origin), falling back to `tierWallY`. */
@@ -406,6 +406,8 @@ function dropPatch(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: numbe
     const h = hazards[i]!;
     if (!isPilotPatch(h, p.pilot)) continue;
     if (fxWithinRadius(x, y, h.x, h.y, h.radiusFx)) {
+      h.x = x;
+      h.y = y;
       h.remainingTicks = h.maxTicks;
       return;
     }
@@ -502,13 +504,12 @@ function tryDeployDropMine(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): v
   }
 }
 
-/** Rolling Barrage: every consecutive Drop Mine link registers a 50% slow-field segment, burns & pulses inside `wallY`. */
+/** Rolling Barrage: every consecutive Drop Mine link registers a 50% slow-field segment, burns & pulses inside the mines' wall. */
 function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const prm = flameParams(ctx.tables, FAMILY_NAPALM, 3);
   const halfW = prm.linkWidthFx ?? 2_048;
   const n = collectAnchorsByAge(ctx, p.pilot);
   const pulse = ctx.world.tick % LINK_PULSE_TICKS === 0;
-  const wallY = tierWallY(ctx.tables, p);
   const slots = ctx.world.players[1].active ? availablePilotSlowFields(ctx.world, p.pilot) : n;
   let pushed = 0;
   for (let i = 1; i < n; i++) {
@@ -518,17 +519,18 @@ function stepFirewall(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
       pushSlowField(ctx.world, SLOW_FIELD_KIND.SEGMENT, a.x, a.y, b.x, b.y, halfW, prm.slowScaleBps ?? 5_000, p.pilot);
       pushed += 1;
     }
+    const linkWallY = minInt(a.y - a.anchorRadiusFx, b.y - b.anchorRadiusFx);
     const minX = minInt(a.x, b.x);
     const maxX = maxInt(a.x, b.x);
     const minY = minInt(a.y, b.y);
     const maxY = maxInt(a.y, b.y);
     for (const e of ctx.world.pools.enemies) {
-      if (!isNonBossTarget(e) || e.y + e.radiusFx < wallY) continue;
+      if (!isNonBossTarget(e) || e.y + e.radiusFx < linkWallY) continue;
       const r = halfW + e.radiusFx;
       if (e.x + r < minX || e.x - r > maxX || e.y + r < minY || e.y - r > maxY) continue;
       if (!fxSegmentHitsCircle(a.x, a.y, b.x, b.y, e.x, e.y, r)) continue;
       ctx.applyBurn(e, p.pilot, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
-      if (pulse) damageSecondary(ctx, p, e, a.damageSub, 'splash');
+      if (pulse) damageSecondary(ctx, p, e, a.damageSub, 'splash', linkWallY);
     }
   }
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
@@ -592,14 +594,22 @@ function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletS
   return null;
 }
 
-/** The pulse, shells and moving shields all use the same Counter-Battery rule, clipped to `wallY`. */
-function interceptBackdraft(
+/**
+ * Resolves a BASTION (`Flak Screen` / `Counter-Battery` / `Aegis Flak Ring`) ordnance intercept for a pulse,
+ * primary shell, or shield orbiter, clipped to the originating D-022 `wallY`.
+ *
+ * Returns `true` when the pilot/shot owns BASTION I+ and the intercept was handled (Rank II+ reflects non-mine
+ * ordnance; otherwise cuts and triggers the 24 px air burst); returns `false` without mutating `b` if BASTION is
+ * unowned or `b` is not live ordnance so callers such as `combat.ts:stepOrdnanceIntercepts` can fall through.
+ */
+export function interceptBackdraft(
   ctx: V07ShotEmitterContext,
   p: V07PilotWeaponView,
   b: EnemyBulletSlot,
   sourceShot: V07ShotSlotView | null = null,
-): void {
-  const rank = ownedRank(p.upgradeMask, FAMILY_BACKDRAFT);
+): boolean {
+  const rank = ownedRank(sourceShot !== null ? sourceShot.upgradeMask : p.upgradeMask, FAMILY_BACKDRAFT);
+  if (rank < 1 || !b.active || b.ordnanceKind === 'none') return false;
   const tierSub = pilotTierTotal(ctx.tables, p.weaponLevel);
   const wallY = shotWallY(ctx.tables, p, sourceShot);
   if (rank >= 2 && b.ordnanceKind !== 'mine') {
@@ -612,12 +622,13 @@ function interceptBackdraft(
         reflected.hardRangeCapFx = maxInt(reflected.radiusFx, reflected.y - wallY);
       }
     }
-    return;
+    return true;
   }
   const radius = flameParams(ctx.tables, FAMILY_BACKDRAFT, minInt(rank, 2)).splashRadiusFx ?? 6_144;
   const x = b.x;
   const y = b.y;
   if (ctx.cutOrdnance(p, b)) burstCutRound(ctx, p, x, y, radius, scaleBps(tierSub, CUT_BURST_DAMAGE_BPS), wallY);
+  return true;
 }
 
 /**
@@ -979,7 +990,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     }
 
     if (volley.rank1 >= 1) {
-      // End-cap flak wall: where the center shell detonates (follows strafe lean & Phantom Echo).
+      // End-cap flak wall crater drop: shifted along the unfocused strafe lean from the firing origin (center shell stays straight up per D-077).
       const centerAng = (ANGLE_UP + FIRE_PLAN.leanAng) & ANGLE_MASK;
       const tipX = FIRE_PLAN.leanAng === 0 ? p.x : clampInt(p.x + fxMul(fxCos(centerAng), tipReach), 0, PLAYFIELD_W_FX);
       const tipY = FIRE_PLAN.leanAng === 0 ? p.y - tipReach : p.y + fxMul(fxSin(centerAng), tipReach);
@@ -992,6 +1003,12 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
 
     if (volley.rank2 >= 3) {
       const prm = flameParams(tables, FAMILY_BACKDRAFT, 3);
+      for (const s of ctx.world.pools.playerShots) {
+        const o = s as V07ShotSlotView;
+        if (!o.active || o.pilot !== p.pilot || o.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
+        // Extend live shield expiry without resetting `ageTicks` so the 20 t rearm cadence stays intact.
+        o.maxAgeTicks = o.ageTicks + AEGIS_ORBIT_LIFETIME_TICKS;
+      }
       ensureOrbiters(
         ctx,
         p,
@@ -1068,7 +1085,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     const rank = ownedRank(shot.upgradeMask, FAMILY_NAPALM);
     if (rank < 2) return;
     const prm = flameParams(ctx.tables, FAMILY_NAPALM, rank);
-    const wallY = tierWallY(ctx.tables, p);
+    const wallY = shot.y - shot.anchorRadiusFx;
     igniteNonBossInRadius(ctx, p.pilot, shot.x, shot.y, shot.anchorRadiusFx, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90, wallY);
   },
 
@@ -1083,7 +1100,8 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       if (o.active && o.pilot === p.pilot && o.shotBehavior === SHOT_BEHAVIOR.ORBIT) o.orbitCenterPilot = centre;
     }
     const ring = flameParams(ctx.tables, FAMILY_BACKDRAFT, 3);
-    if (syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius, ring, 0, 0, 0, interceptBackdraft) === 0) return;
+    const shieldDamageSub = scaleBps(pilotTierTotal(ctx.tables, p.weaponLevel), ANCHOR_PULSE_DAMAGE_BPS);
+    if (syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit, linkRadius, ring, 0, 0, shieldDamageSub, interceptBackdraft) === 0) return;
     // Only live shield contacts JAM hardpoints. The shared JAM rule protects cores and enforces immunity.
     for (const e of ctx.world.pools.enemies) {
       if (!e.active || e.bossPartId === null || e.hpSub <= 0 || e.leadInTicks > 0 || !e.shutterOpen || enemyIntangible(e)) continue;

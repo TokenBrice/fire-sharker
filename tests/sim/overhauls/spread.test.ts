@@ -34,7 +34,7 @@ import {
   type EnemySlot,
 } from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
-import { INPUT_BIT, computeStateHash, createWorldState, resetPilotOverhaulSectorState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, resetPilotOverhaulSectorState, restoreWorldState, type WorldState } from '@sim/state/world';
 import {
   BREACH_SLUG_CLASS,
   SHOT_BEHAVIOR,
@@ -45,7 +45,7 @@ import {
   type V07ShotSlotView,
   type V07WeaponTables,
 } from '@sim/systems/weapons/index';
-import { FLAK_BURST_SPENT } from '@sim/systems/weapons/spread';
+import { FLAK_BURST_SPENT, resetSpreadStepScratch } from '@sim/systems/weapons/spread';
 import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, overhaulBossTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
@@ -1570,6 +1570,47 @@ describe('realized boss band (D-076) and determinism', () => {
     world.tick += 1;
     SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[1]!, e, shots[1]!.damageSub);
     expect(e.armorBps).toBe(2_250);
+  });
+
+  it('O01-3/O04-4/N14-1: resetSpreadStepScratch preserves in-place restoreWorldState replay determinism on Overpressure shred ticks', () => {
+    // 1. Direct scratch reset check on the same (world, tick).
+    const direct = makeWorld(fam(0, 2));
+    const dp = direct.players[0];
+    const dShots = firstVolley(direct, FOCUS);
+    const de = spawnEnemy(direct, 135, 130);
+    de.armorBps = 4_000;
+    const dCtx = getOverhaulContext(direct, TABLES);
+    SPREAD_BEHAVIOR.onShotHit(dCtx, dp, dShots[0]!, de, dShots[0]!.damageSub);
+    expect(de.armorBps).toBe(3_000);
+    // Same tick dedupes second pellet:
+    SPREAD_BEHAVIOR.onShotHit(dCtx, dp, dShots[1]!, de, dShots[1]!.damageSub);
+    expect(de.armorBps).toBe(3_000);
+    // Resetting scratch (as stepWorld does) allows same (world, tick) replay to shred identically:
+    de.armorBps = 4_000;
+    resetSpreadStepScratch();
+    SPREAD_BEHAVIOR.onShotHit(dCtx, dp, dShots[0]!, de, dShots[0]!.damageSub);
+    expect(de.armorBps).toBe(3_000);
+
+    // 2. Live in-place restoreWorldState replay over the exact Overpressure shred tick.
+    const world = makeWorld(fam(0, 2));
+    const foe = spawnEnemy(world, 135, 290, { radiusPx: 10 });
+    foe.armorBps = 4_000;
+    // Advance until right before the first pellet lands and shreds armor.
+    let snap = cloneWorldState(world);
+    for (let t = 0; t < 20; t++) {
+      snap = cloneWorldState(world);
+      stepWorld(world, FOCUS, 0, QUIET);
+      if (foe.armorBps < 4_000) break;
+    }
+    expect(foe.armorBps, 'Overpressure shredded armor on the captured tick').toBe(3_000);
+    const firstArmor = foe.armorBps;
+    const firstHash = computeStateHash(world);
+
+    restoreWorldState(world, snap);
+    resetSpreadStepScratch();
+    stepWorld(world, FOCUS, 0, QUIET);
+    expect(foe.armorBps).toBe(firstArmor);
+    expect(computeStateHash(world)).toBe(firstHash);
   });
 
   it('two identical co-op runs with every family in play hash identically', () => {
