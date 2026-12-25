@@ -23,10 +23,10 @@ const PINNED: Record<string, string> = {
   'assets/palettes/classic_s8.json': '9c9170d60e4dc5840d0fe99c529e06a6d576115d7586af5fb252e5d7d69f2452',
   'assets/tiles/classic_s8/kit.png': '62b5eaa228da143d87473c892c8fa53686c75ffa747c5daaa42d3d001c63f3d3',
   'assets/tiles/classic_s8/kit.json': 'ab1ac7b4458622544216c5a7c072cbc5a41fd5581acd230bd51769580e878a35',
-  // pixellab-w1c: re-pinned classic_s8 after adding 6 PixelLab sea set-pieces
-  'assets/tiles/classic_s8/tileset.png': 'd49e626d397eae4e70e2746361678ffac42ede68ee7158ceb6cfbde0d1f3b6de',
-  'assets/tiles/classic_s8/tileset.json': '137652d56d66dac6b289aec786706eee79c8e9fb09f34854e2a375768f532d56',
-  'assets/maps/classic_s8.json': '0074f4a041a677ca63a9325449f754a198725c46fac418d7b7681ec7b73a824d',
+  // v0.9.0 Phase 2 (N04-6): re-pinned classic_s8 after widening Platform 1 ring clearance
+  'assets/tiles/classic_s8/tileset.png': '4e2abec2c145d005df6fe960988dc630a24af68e718a9d399cbc81635e650a97',
+  'assets/tiles/classic_s8/tileset.json': '76e42d754888657aab0a29679692b03c9e132cf3fbe78fb0a3435650614188de',
+  'assets/maps/classic_s8.json': 'd5b46fe1a492798622966531c44f8d8015751904dc11c7429b3df5600fc9ddc6',
   'assets/sprites/classic_s8-landmarks/landmarks.png': 'd2c452d25b08e59ff6afcbfed7e5eda343eb7dbb7c886e6756fdde9649c3ed94',
   'assets/sprites/classic_s8-landmarks/manifest.json': 'b34d02ea0857d86b462cd02e4a49fe0d13fc18ab8079ac39dbd4affd088aa216',
 };

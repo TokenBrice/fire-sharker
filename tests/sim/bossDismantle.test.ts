@@ -602,10 +602,10 @@ describe('boss timeout — pilots frozen in the deathbomb window', () => {
     return world;
   }
 
-  it('returns the pilot to Alive', () => {
+  it('returns the pilot to Alive and voids the no-hit clear after the fatal hit', () => {
     const world = timeOut(0);
     expect(eventTypes(world)).not.toContain('shield_shatter');
-    expect(world.timeline.sectorNoHitValid).toBe(true);
+    expect(world.timeline.sectorNoHitValid).toBe(false);
   });
 
   it('spends an available Sovereign guard on the hit, which voids the no-hit clear', () => {

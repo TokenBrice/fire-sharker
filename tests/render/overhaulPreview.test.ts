@@ -742,7 +742,7 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
   }
 
   const spyAll = (g: Graphics) => {
-    const names = ['circle', 'arc', 'rect', 'poly', 'fill', 'stroke', 'moveTo', 'lineTo'] as const;
+    const names = ['circle', 'arc', 'rect', 'poly', 'fill', 'stroke', 'moveTo', 'lineTo', 'closePath'] as const;
     type Spy = { mock: { calls: unknown[][] }; mockRestore(): void };
     const host = g as unknown as Record<string, (...args: unknown[]) => unknown>;
     const spies = new Map<string, Spy>(names.map((n) => [n, vi.spyOn(host, n) as unknown as Spy]));
@@ -867,11 +867,12 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
       const priv = renderer as unknown as Priv;
       const s = spyAll(priv.fxGraphics);
       priv.drawOverhaulPrimitives(world, 1);
-      const polys = s.calls('poly');
+      const lineTos = s.calls('lineTo');
+      const closePaths = s.calls('closePath');
       const arcs = s.calls('arc');
       s.restore();
-      expect(polys).toHaveLength(1);
-      expect((polys[0]![0] as number[]).length).toBe(8); // 4-vertex diamond
+      expect(closePaths).toHaveLength(1);
+      expect(lineTos.length).toBeGreaterThanOrEqual(3); // 4-vertex closed diamond (+ optional fuse tail)
       expect(arcs).toHaveLength(12);
       for (const [x, y, r] of arcs) expect([x, y, r]).toEqual([90 * RS, 300 * RS, (5_632 / FX_SCALE) * RS]);
       // Shrike orbiters skip the generic dashed track (dedicated track lives in overhauls/spread.ts).

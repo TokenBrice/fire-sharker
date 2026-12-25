@@ -26,14 +26,17 @@ describe('live stage and weapon cues', () => {
     try {
       const g = renderer['windGraphics'];
       const stroke = vi.spyOn(g, 'stroke');
+      const lineTo = vi.spyOn(g, 'lineTo');
       const paint = () => {
         stroke.mockClear();
+        lineTo.mockClear();
         renderer['drawTerrain'](world, 1, renderer.getHybridAtlas()!);
       };
       Object.assign(world.stageMech, { windPendingFx: -64, windTelegraphTicks: 2, windActiveTicks: 90 });
       expect(resolveWindCue(world, 0)).toEqual({ forceFx: -64, active: false });
       paint();
-      expect(stroke).toHaveBeenCalledTimes(5);
+      expect(lineTo).toHaveBeenCalledTimes(5);
+      expect(stroke).toHaveBeenCalledTimes(1);
       expect(stroke).toHaveBeenCalledWith(expect.objectContaining({ alpha: 0.22 }));
       world.stageMech.windTelegraphTicks = 0;
       expect(resolveWindCue(world, 0)?.active).toBe(false);
@@ -42,10 +45,12 @@ describe('live stage and weapon cues', () => {
       world.stageWindForceFx = 72;
       expect(resolveWindCue(world, 0)).toEqual({ forceFx: 72, active: true });
       paint();
-      expect(stroke).toHaveBeenCalledTimes(10);
+      expect(lineTo).toHaveBeenCalledTimes(10);
+      expect(stroke).toHaveBeenCalledTimes(1);
       expect(stroke).toHaveBeenCalledWith(expect.objectContaining({ alpha: 0.36 }));
       world.stageWindForceFx = 0;
       paint();
+      expect(lineTo).not.toHaveBeenCalled();
       expect(stroke).not.toHaveBeenCalled();
       Object.assign(world.boss, { active: true, windForceFx: -80, windTelegraphTicks: 40 });
       expect(resolveWindCue(world, 0)).toEqual({ forceFx: -80, active: false });

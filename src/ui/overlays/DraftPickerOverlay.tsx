@@ -38,6 +38,7 @@ import {
 } from './refitModel';
 import { REFIT_MODULE_ICONS, REFIT_MODULE_MINI_ICONS, REFIT_OVERHAUL_ICONS, REFIT_TROPHY_ICONS } from './refitIcons';
 import '../styles/refitBay.css';
+import '../styles/touchRefit.css';
 
 /** Confirm debounce (ms) on mount and step transitions so rapid taps never double-pick across steps. */
 export const REFIT_CONFIRM_DEBOUNCE_MS = 250;

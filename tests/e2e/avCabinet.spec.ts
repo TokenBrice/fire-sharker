@@ -42,6 +42,8 @@ test.describe('portrait cabinet', () => {
       }
       await curtain.tap();
       const deck = page.getByTestId('flight-deck');
+      await expect(deck).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
       const planes = (await deck.locator('.fs-v8-layer-planes').boundingBox())!;
       expect(planes).toMatchObject({ x, width: 640, height: 220 });
       // The red leader's lower wing ends at source row 126, plus 2px of bob.

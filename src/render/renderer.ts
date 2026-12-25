@@ -7053,10 +7053,11 @@ export class PixiRenderer {
       this.playerFireContainer.visible = false;
     } else {
       const groupAlpha = playerFireGroupAlpha(world.mode, this.settings.playerFireOpacity);
-      if (groupAlpha >= 0.999) {
+      if (groupAlpha >= 0.999 || !app?.renderer) {
         if (this.playerFireContainer.parent !== this.playerFireComposite) {
           this.playerFireComposite.addChild(this.playerFireContainer);
         }
+        this.playerFireContainer.alpha = app?.renderer ? 1 : groupAlpha;
         this.playerFireContainer.visible = true;
         this.playerFireSprite.visible = false;
       } else {
@@ -7064,6 +7065,7 @@ export class PixiRenderer {
         if (this.playerFireContainer.parent === this.playerFireComposite) {
           this.playerFireComposite.removeChild(this.playerFireContainer);
         }
+        this.playerFireContainer.alpha = 1;
         this.playerFireContainer.visible = true;
         this.playerFireSprite.visible = true;
         app.renderer.render({ container: this.playerFireContainer, target: rt, clear: true, clearColor: TRANSPARENT_CLEAR });

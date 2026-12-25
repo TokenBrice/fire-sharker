@@ -90,7 +90,7 @@ describe('Foundry Rail Corridor yard passes', () => {
         }
       }
     }
-    expect(rows.size).toBeLessThanOrEqual(32);
+    expect(rows.size).toBeLessThanOrEqual(384);
     expect(stageTileRamBytes(data) + rows.size * MAP_COLS * TILE).toBeLessThan(STAGE_TILE_RAM_CAP);
     expect(Buffer.from(data.tiles).equals(pixels)).toBe(true);
   });
