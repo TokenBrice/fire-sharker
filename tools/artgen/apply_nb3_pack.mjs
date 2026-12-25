@@ -22,7 +22,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSpriteSheet, encodePng, readPng } from '../gfx/png.mjs';
-import { isForbiddenMagenta, rgbToHex } from './clean.mjs';
+import { isForbiddenMagenta } from './clean.mjs';
 import { auditAsset, REPO_ROOT } from './nb3.mjs';
 
 const SPRITES_DIR = resolve(REPO_ROOT, 'assets/sprites');
@@ -55,7 +55,7 @@ export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
   const manPath = resolve(packDir, 'manifest.json');
   if (!existsSync(manPath)) throw new Error(`Missing manifest: ${manPath}`);
   if (!existsSync(sourcesDir)) {
-    return { pack: packName, applied: [], imageSha256: null, manifestSha256: null };
+    throw new Error(`${packName}: missing nb3_sources directory (${sourcesDir})`);
   }
 
   const cfg = readPackConfig(sourcesDir);
@@ -69,6 +69,9 @@ export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
   const files = readdirSync(sourcesDir)
     .filter((f) => f.endsWith('.png'))
     .sort();
+  if (files.length === 0) {
+    throw new Error(`${packName}: nb3_sources directory contains no PNG overlays (${sourcesDir})`);
+  }
 
   const applied = [];
   const loaded = new Map();
@@ -78,6 +81,16 @@ export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
     const entry = byId.get(id);
     if (!entry) {
       throw new Error(`${packName}: nb3_sources/${file} does not match any sprite id in manifest.json`);
+    }
+    if (
+      !Number.isInteger(entry.x) || !Number.isInteger(entry.y) ||
+      !Number.isInteger(entry.w) || !Number.isInteger(entry.h) ||
+      entry.x < 0 || entry.y < 0 || entry.w <= 0 || entry.h <= 0 ||
+      entry.x + entry.w > sheet.width || entry.y + entry.h > sheet.height
+    ) {
+      throw new Error(
+        `${packName}/${id}: manifest rect (${entry.x},${entry.y},${entry.w}x${entry.h}) out of sheet bounds (${sheet.width}x${sheet.height})`,
+      );
     }
     const ov = readPng(resolve(sourcesDir, file));
     if (ov.width !== entry.w || ov.height !== entry.h) {

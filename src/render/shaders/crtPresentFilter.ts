@@ -19,8 +19,11 @@
  * `sceneRT`; scanlines scale all channels equally and the grille averages out per triad, so hue holds.
  */
 import { Filter, GlProgram, UniformGroup, type FilterSystem, type RenderSurface, type Texture } from 'pixi.js';
-import { CRT_MIN_LOGICAL_SCALE, type CrtMode } from '@content/display';
+import { CRT_MIN_LOGICAL_SCALE, RENDER_H, RENDER_SCALE, RENDER_W, type CrtMode } from '@content/display';
 import { SHARP_BILINEAR_VERT } from './sharpBilinearFilter';
+
+const LOGICAL_W = RENDER_W / RENDER_SCALE;
+const LOGICAL_H = RENDER_H / RENDER_SCALE;
 
 /** Scanline dim-row level (fraction of source light) per mode. */
 export const CRT_SCANLINE_DIM = 0.5;
@@ -45,7 +48,7 @@ export interface CrtPresentParams {
 }
 
 /** Screen px per logical px of a `destW × destH` playfield (the limiting axis). */
-export function crtLogicalScale(destW: number, destH: number, logicalW = 270, logicalH = 360): number {
+export function crtLogicalScale(destW: number, destH: number, logicalW = LOGICAL_W, logicalH = LOGICAL_H): number {
   if (!(destW > 0) || !(destH > 0)) return 0;
   return Math.min(destW / logicalW, destH / logicalH);
 }
@@ -56,7 +59,7 @@ export function crtScaleEligible(logicalScale: number): boolean {
 }
 
 /** Shader parameters for `mode` at `destH` screen rows; `mode: 0` means the pass is not used. */
-export function crtPresentParams(mode: CrtMode, destH: number, logicalH = 360): CrtPresentParams {
+export function crtPresentParams(mode: CrtMode, destH: number, logicalH = LOGICAL_H): CrtPresentParams {
   const k = destH / logicalH;
   const dimRows = Math.max(1, Math.round(k / 3));
   if (mode === 'off') return { mode: 0, k, dimRows, dimLevel: 1 };
@@ -205,10 +208,10 @@ export class CrtPresentFilter extends Filter {
   private sourceTexture: Texture | null = null;
 
   constructor() {
-    const sourceSizeArr = new Float32Array([540, 720]);
-    const destSizeArr = new Float32Array([810, 1080]);
-    const crtParamsArr = new Float32Array([1, 3, 1, CRT_SCANLINE_DIM]);
-    const logicalSizeArr = new Float32Array([270, 360]);
+    const sourceSizeArr = new Float32Array([RENDER_W, RENDER_H]);
+    const destSizeArr = new Float32Array([LOGICAL_W * CRT_MIN_LOGICAL_SCALE, LOGICAL_H * CRT_MIN_LOGICAL_SCALE]);
+    const crtParamsArr = new Float32Array([1, CRT_MIN_LOGICAL_SCALE, 1, CRT_SCANLINE_DIM]);
+    const logicalSizeArr = new Float32Array([LOGICAL_W, LOGICAL_H]);
     const crtUniforms = new UniformGroup({
       uSourceSize: { value: sourceSizeArr, type: 'vec2<f32>' },
       uDestSize: { value: destSizeArr, type: 'vec2<f32>' },
@@ -247,7 +250,7 @@ export class CrtPresentFilter extends Filter {
     destW: number,
     destH: number,
     params: CrtPresentParams,
-    logicalH = 360,
+    logicalH = LOGICAL_H,
   ): void {
     this.sourceSizeArr[0] = sourceW;
     this.sourceSizeArr[1] = sourceH;

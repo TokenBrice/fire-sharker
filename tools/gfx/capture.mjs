@@ -12,6 +12,7 @@
 //     [--query crt=off]  optional URL query string passed to the page (e.g. crt=off, graphics=high)
 //     [--terrain-only]   also capture a same-tick terrain-only canvas for each checkpoint and filmstrip frame
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
+//     [--no-iframes]     clear pilot iFrames before screenshots so planes render without invuln-blink dim
 //     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer (MK-I Fire Shark,
 //                        whose v0.8 art loads via `v7-planes-props` pack `replaces` and `src/render/sprites/v8PlaneRigs.ts`).
 //     [--level 4] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
@@ -46,6 +47,16 @@ const CORE_SETPIECE_OVERRIDES = Object.freeze({
   // Core S10 puts Act 3's Inner Reactor Trench on seg5; seg6 is a 210-tick cloud breather (< 300 ticks).
   'core-s10': Object.freeze(['seg2@300', 'seg4@300', 'seg5@300']),
 });
+const CORE_FIXED_MID_LATE = Object.freeze({
+  'core-s2': new Set([3, 5]),
+  'core-s10': new Set([5]),
+});
+const VALID_WEAPONS = new Set(['wpn_flamer', 'wpn_spread', 'wpn_beam', 'wpn_seeker', 'wpn_flame', 'wpn_chakram']);
+const BOOL_FLAGS = new Set(['fast-forward', 'hold-fire', 'allow-stale', 'terrain-only', 'no-iframes']);
+const VALUE_FLAGS = new Set([
+  'label', 'out', 'port', 'viewport', 'seed', 'stages', 'checkpoints', 'step', 'filmstrip',
+  'filmstrip-at', 'query', 'weapon', 'p2-weapon', 'level', 'upgrade-mask', 'wait',
+]);
 
 /**
  * Deactivate active transient entities before jumping the scroll cursor so opening-wave enemies,
@@ -173,20 +184,40 @@ export function recipe(short, cp) {
   // before entering the segment so world-anchored looping fillers (e.g. Core 1 valley_loop, Core 2 ocean_loop)
   // land on different phases AND segment-anchored set-piece overlays (Core 2 seg3_drydock / seg5_fortress) scroll
   // cleanly into view instead of both checkpoints capturing identical worldY [240..600].
-  if (cp === 'mid') return { seg: 3, scrollPx: 0, corePreScrollPx: 1500, wait: 400 };
-  if (cp === 'late') return { seg: 5, scrollPx: 0, corePreScrollPx: 3900, wait: 400 };
+  if (cp === 'mid') {
+    const segmentKind = CORE_FIXED_MID_LATE[short]?.has(3) ? 'fixed_set_piece' : 'elastic_transit';
+    return { seg: 3, segmentKind, scrollPx: 0, corePreScrollPx: 1500, wait: 400 };
+  }
+  if (cp === 'late') {
+    const segmentKind = CORE_FIXED_MID_LATE[short]?.has(5) ? 'fixed_set_piece' : 'elastic_transit';
+    return { seg: 5, segmentKind, scrollPx: 0, corePreScrollPx: 3900, wait: 400 };
+  }
   return { seg: { start: 0, boss: 7 }[cp], scrollPx: 0, corePreScrollPx: 0, wait: cp === 'boss' ? 360 : 150 };
 }
 const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
 
 export function parseArgs(argv) {
-  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '', weapon: 'wpn_flamer' };
+  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '', weapon: 'wpn_flamer', level: 4, 'upgrade-mask': 0 };
   for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) continue;
+    if (!argv[i].startsWith('--')) throw new Error(`unexpected argument: ${argv[i]}`);
     const k = argv[i].slice(2);
-    o[k] = ['fast-forward', 'hold-fire', 'allow-stale', 'terrain-only'].includes(k) ? true : argv[++i];
+    if (BOOL_FLAGS.has(k)) {
+      o[k] = true;
+      continue;
+    }
+    if (!VALUE_FLAGS.has(k)) throw new Error(`unknown flag: --${k}`);
+    const val = argv[++i];
+    if (val === undefined || val.startsWith('--')) throw new Error(`missing value for --${k}`);
+    o[k] = val;
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
+  o.level = Number(o.level); o.upgradeMask = Number(o['upgrade-mask']);
+  if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) throw new Error('--port must be an integer in 1..65535');
+  if (!Number.isSafeInteger(o.seed)) throw new Error('--seed must be an integer');
+  if (!Number.isInteger(o.level) || o.level < 1 || o.level > 4) throw new Error('--level must be an integer in 1..4');
+  if (!Number.isInteger(o.upgradeMask) || o.upgradeMask < 0) throw new Error('--upgrade-mask must be a non-negative integer');
+  if (!VALID_WEAPONS.has(o.weapon)) throw new Error(`unknown --weapon: ${o.weapon}`);
+  if (o['p2-weapon'] !== undefined && !VALID_WEAPONS.has(o['p2-weapon'])) throw new Error(`unknown --p2-weapon: ${o['p2-weapon']}`);
   o.stageList = o.stages === 'all' ? [...CLASSIC, ...CORE_SHORT] : o.stages === 'classic' ? CLASSIC : o.stages === 'core' ? CORE_SHORT : o.stages.split(',');
   const rawCheckpoints = o.checkpoints.split(',').map((cp) => cp.trim()).filter(Boolean);
   const expandedCheckpoints = new Set(o.stageList.flatMap((short) =>
@@ -205,8 +236,10 @@ export function parseArgs(argv) {
   }
   if (o.port === 4173) throw new Error('port 4173 is reserved for the dev/test server; pick another (default 4195)');
   o.out = resolve(ROOT, o.out ?? `agents/graphics-review/captures/${o.label}`);
-  const [vw, vh] = o.viewport.split('x').map(Number);
-  o.vw = vw; o.vh = vh;
+  const vpMatch = /^(\d+)x(\d+)$/.exec(String(o.viewport));
+  if (!vpMatch) throw new Error(`invalid --viewport: ${o.viewport} (expected WxH)`);
+  o.vw = Number(vpMatch[1]); o.vh = Number(vpMatch[2]);
+  if (o.vw <= 0 || o.vh <= 0) throw new Error(`invalid --viewport: ${o.viewport}`);
   return o;
 }
 
@@ -350,7 +383,9 @@ async function main(o) {
   mkdirSync(o.out, { recursive: true });
   const server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port: o.port, strictPort: true } });
   const manifest = {
-    label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query,
+    label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon,
+    p2Weapon: o['p2-weapon'] ?? null, level: o.level, upgradeMask: o.upgradeMask,
+    noIframes: Boolean(o['no-iframes']), query: o.query,
     mode: o['fast-forward'] ? 'fast-forward' : 'teleport', holdFire: Boolean(o['hold-fire']),
     terrainOnlyCompanions: Boolean(o['terrain-only']), frames: [], failures: [],
   };
@@ -361,7 +396,7 @@ async function main(o) {
   }
   let browser;
   try {
-    browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
+    browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
     await capture(browser, o, manifest, fail);
   } catch (e) {
     fail(e.message);
@@ -379,7 +414,7 @@ async function capture(browser, o, manifest, fail) {
   // the same sim tick and the same frame regardless of machine speed. The loop is driven at 16 ms/frame, ~0.96 sim ticks/frame.
   const page = await browser.newPage({ viewport: { width: o.vw, height: o.vh } });
   await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
-  page.on('pageerror', (e) => console.log('pageerror', e.message));
+  page.on('pageerror', (e) => fail(`pageerror: ${e.message}`));
   await page.clock.install({ time: 0 });
   // Freeze before navigation so a slow startup cannot overrun the pause target.
   await page.clock.pauseAt(new Date(10000));
@@ -391,21 +426,37 @@ async function capture(browser, o, manifest, fail) {
     throw new Error(`frozen clock: condition not met within ${maxFrames} frames`);
   }
   /** Keep the pilot alive and answer any Refit Bay draft (the `RefitOffer` phase pauses the sim until every pilot picks). */
-  const assist = () => page.evaluate((a) => { const holdFire = a.holdFire; // x2: arg object
+  const assist = (clearIframes = false) => page.evaluate((a) => {
     const dbg = window.__FIRE_SHARKER__;
     const w = dbg.getWorldState();
-    if (w) w.players[0].iFrames = 100000;
-    if (w && a.p2 && w.players[1]) { w.players[1].iFrames = 100000; w.players[1].autofireEnabled = !a.holdFire; } // x2
-    if (w && a.mask) for (const p of w.players) if (p) p.upgradeMask = a.mask; // x2: --upgrade-mask
-    if (w && holdFire) w.players[0].autofireEnabled = false;
-    if (w && w.phase === 'RefitOffer' && w.refitOffer?.active) dbg.dispatchDraftAction(0, 'pick_0');
+    if (w) w.players[0].iFrames = a.clearIframes ? 0 : 100000;
+    if (w && a.p2 && w.players[1]) {
+      w.players[1].iFrames = a.clearIframes ? 0 : 100000;
+      w.players[1].autofireEnabled = !a.holdFire;
+    }
+    if (w && a.mask) for (const p of w.players) if (p) p.upgradeMask = a.mask;
+    if (w && a.holdFire) w.players[0].autofireEnabled = false;
+    if (w && w.phase === 'RefitOffer' && w.refitOffer?.active) {
+      dbg.dispatchDraftAction(0, 'pick_0');
+      if (a.p2 && w.players[1]?.active) dbg.dispatchDraftAction(1, 'pick_0');
+    }
     return w?.tick ?? 0;
-  }, { holdFire: Boolean(o['hold-fire']), p2: Boolean(o['p2-weapon']), mask: Number(o['upgrade-mask'] ?? 0) }); // x2: arg object
+  }, {
+    holdFire: Boolean(o['hold-fire']),
+    p2: Boolean(o['p2-weapon']),
+    mask: o.upgradeMask,
+    clearIframes: Boolean(o['no-iframes']) && clearIframes,
+  });
   /** Advance to sim tick `target`, in coarse chunks first and single frames at the end. */
   async function tickTo(target) {
     for (let guard = 0; guard < 4000; guard++) {
-      const left = target - (await assist());
-      if (left <= 0) return;
+      const currentTick = await assist(false);
+      const left = target - currentTick;
+      if (left <= 0) {
+        if (o['no-iframes']) await assist(true);
+        return;
+      }
+      if (o['no-iframes'] && left === 1) await assist(true);
       await page.clock.runFor(left > 40 ? 16 * 30 : 16);
     }
     throw new Error(`tick ${target} not reached`);
@@ -417,7 +468,7 @@ async function capture(browser, o, manifest, fail) {
       sectorId, segmentIndex, seed: o.seed,
       maxSectorIndex: (sectorId.startsWith('classic') ? CLASSIC : CORE).length - 1,
       mode: o['p2-weapon'] ? 'coop' : 'solo',
-      weapon: o.weapon, p2Weapon: o['p2-weapon'] ?? null, startWeaponLevel: Number(o.level ?? 4),
+      weapon: o.weapon, p2Weapon: o['p2-weapon'] ?? null, startWeaponLevel: o.level,
     });
     await until(({ id, minTick }) => {
       const s = window.__FIRE_SHARKER__.getSnapshot();
@@ -533,14 +584,27 @@ async function capture(browser, o, manifest, fail) {
           await launch(sectorOf(short), 0);
           await teleport(r.corePreScrollPx);
           await tickTo((await worldTick()) + 2);
-          await page.evaluate((segIdx) => {
+          await page.evaluate(purgeTransientEntitiesForTeleport);
+          await page.evaluate(({ segIdx, segKind }) => {
             const w = window.__FIRE_SHARKER__.getWorldState();
             if (!w) return;
-            w.timeline.segmentIndex = segIdx;
-            w.timeline.segmentTick = 0;
-            w.timeline.segmentScrollPxFx = 0;
-            w.timeline.scrollSpeedFx = 256;
-          }, r.seg);
+            const t = w.timeline;
+            t.segmentIndex = segIdx;
+            t.segmentKind = segKind;
+            t.isBossSegment = segKind === 'boss';
+            t.segmentTick = 0;
+            t.segmentScrollPxFx = 0;
+            t.scrollSpeedFx = 256;
+            t.spawnCursor = 0;
+            t.scrollSpawnCursor = 0;
+            t.elasticVariantIndex = 0;
+            t.elasticSubWaveIndex = 0;
+            t.elasticSubWaveCleared = false;
+            t.elasticWaitingForSeam = false;
+            t.elasticSeamTargetFx = 0;
+            t.takeoffTicksRemaining = 0;
+            t.takeoffTotalTicks = 0;
+          }, { segIdx: r.seg, segKind: r.segmentKind });
         } else {
           await launch(sectorOf(short), r.seg);
         }
@@ -559,6 +623,7 @@ async function capture(browser, o, manifest, fail) {
         } else {
           await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         }
+        if (o['no-iframes']) await assist(true);
         await page.clock.runFor(16); // let the last render land
         await shot(`${short}-${cp}`, cp, undefined, short);
       } catch (e) { fail(`${short} ${cp}: ${e.message}`); }

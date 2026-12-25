@@ -16,8 +16,19 @@ const pct = (sorted, p) => {
   const x = p * (sorted.length - 1), lo = Math.floor(x), hi = Math.ceil(x);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (x - lo);
 };
-const mean = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
-const std = (a) => { const m = mean(a); return Math.sqrt(mean(a.map((v) => (v - m) ** 2))); };
+const mean = (a) => {
+  if (!a.length) return 0;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i];
+  return s / a.length;
+};
+const std = (a) => {
+  if (!a.length) return 0;
+  const m = mean(a);
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += (a[i] - m) ** 2;
+  return Math.sqrt(s / a.length);
+};
 
 /** Population std of block means (macro) and mean in-block std (micro) of channel `ch` (Float32Array, w*h). */
 function blockStats(ch, w, h, b, mask) {
@@ -45,20 +56,21 @@ export function computeMetrics(img, opts = {}) {
   const b = opts.block ?? Math.max(1, Math.round(w / BLOCKS_ACROSS));
   if (opts.mask && opts.mask.length !== n) throw new Error('mask must match playfield dimensions');
   const S = new Float32Array(n), V = new Float32Array(n), op1 = new Float32Array(n), op2 = new Float32Array(n);
-  const bins = new Uint32Array(512), uniq = new Set(), keptS = [], keptV = [];
+  const bins = new Uint32Array(512), uniq = new Set(), keptS = new Float32Array(n), keptV = new Float32Array(n);
   let above = 0, kept = 0;
   for (let i = 0; i < n; i++) {
     const r = data[i * 4] / 255, g = data[i * 4 + 1] / 255, bl = data[i * 4 + 2] / 255;
     const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
     S[i] = mx > 0 ? (mx - mn) / mx : 0; V[i] = mx; op1[i] = r - g; op2[i] = bl - (r + g) / 2;
     if (opts.mask && opts.mask[i]) continue;
-    kept++; keptS.push(S[i]); keptV.push(V[i]);
+    keptS[kept] = S[i]; keptV[kept] = V[i]; kept++;
     if (V[i] > 0.6) above++;
     bins[Math.floor(r * 7.999) * 64 + Math.floor(g * 7.999) * 8 + Math.floor(bl * 7.999)]++;
     uniq.add((data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]);
   }
   if (!kept) throw new Error('no unmasked pixels');
-  keptS.sort(); keptV.sort();
+  const sortedS = keptS.subarray(0, kept).sort();
+  const sortedV = keptV.subarray(0, kept).sort();
   const sortedBins = Array.from(bins).sort((a, c) => c - a);
   let acc = 0, c95 = 0;
   while (c95 < 512 && acc / kept < 0.95) acc += sortedBins[c95++];
@@ -66,7 +78,7 @@ export function computeMetrics(img, opts = {}) {
   if (opts.mask && !v.blocks) throw new Error('no unoccupied blocks');
   const c1 = blockStats(op1, w, h, b, opts.mask), c2 = blockStats(op2, w, h, b, opts.mask);
   return {
-    meanS: mean(keptS), p90S: pct(keptS, 0.9), p05V: pct(keptV, 0.05), p95V: pct(keptV, 0.95), fracV60: above / kept,
+    meanS: mean(sortedS), p90S: pct(sortedS, 0.9), p05V: pct(sortedV, 0.05), p95V: pct(sortedV, 0.95), fracV60: above / kept,
     colors95: c95, uniqueColors: uniq.size, macroV: v.macro, microV: v.micro, ratio: v.macro / Math.max(v.micro, 1e-6),
     macroChroma: Math.hypot(c1.macro, c2.macro),
   };

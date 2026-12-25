@@ -1,8 +1,4 @@
-// Fire Sharker v0.7 — shared integer-safe simulation & persistence contract types
-// (IMPLEMENTATION_PLAN_V0.7 §3.1 / §3.3). Consumed by 1B (weapon behaviors), 1C (refit engine),
-// 1D (Refit Bay UI), 2A (storage V4) and 3.1A/C/D (sim / app-ui / render cut-over).
-//
-// Dark-launched in Wave 1.1: nothing outside the Phase 1 file lists imports this module yet.
+// Fire Sharker — shared integer-safe simulation & persistence contract types.
 // Pure types + frozen integer code tables — zero floats, zero `Math.*`, zero raw `/`.
 import type { BossId, CampaignSectorId, WeaponId, WeaponLevel } from './types';
 import type { DoctrineKitId } from './doctrineKits';
@@ -15,10 +11,9 @@ import type { WeaponUpgradeId } from './weaponUpgrades';
 /* ------------------------------------------------------------------ */
 
 /**
- * Structural subset of the v0.7 `ContentRegistry` the pilot-stat sim modules read. `src/sim/**` receives
+ * Structural subset of `ContentRegistry` the pilot-stat sim modules read. `src/sim/**` receives
  * these tables through the (hashed) registry instead of value-importing content tables, so `CONTENT_HASH`
- * stays the only sim content surface. Wave 3.0 adds `weaponPlanes` / `systemModules` to `BASE_CONTENT`,
- * after which `world.registry` satisfies this interface directly.
+ * stays the only sim content surface.
  */
 export interface V07PilotStatTables {
   readonly weaponPlanes: Readonly<Record<WeaponId, WeaponPlaneDef>>;
@@ -26,8 +21,7 @@ export interface V07PilotStatTables {
 }
 
 /* ------------------------------------------------------------------ */
-/* Schema / format versions (v0.7 targets; live sim stays on v5/v3     */
-/* until Wave 3.1A / Golden Re-Freeze #1 flips them)                   */
+/* Schema / format versions (pinned by `tests/sim/v07Freeze.test.ts`). */
 /* ------------------------------------------------------------------ */
 
 export const V07_SIM_SCHEMA_VERSION = 10 as const;

@@ -2,9 +2,6 @@
 // Pure data: no DOM globals, no logic. Keys mirror the content ids in ./types.
 
 import type { BossId, SectorId, WeaponId } from './types';
-import { DOCTRINE_KIT_ORDER, DOCTRINE_KITS, type DoctrineKitId } from './doctrineKits';
-import type { ThreatRank } from './threatRanks';
-import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from './weaponPlanes';
 
 interface Entry {
   readonly name: string;
@@ -12,17 +9,6 @@ interface Entry {
 }
 
 export const STRINGS_EN = {
-  // v0.7 Flight Deck — the six weapon-bound aircraft (`WEAPON_PLANE_ORDER`; picking a weapon IS picking a plane).
-  weaponPlanes: Object.fromEntries(
-    WEAPON_PLANE_ORDER.map((id) => [
-      id,
-      {
-        name: `${WEAPON_PLANES[id].code} ${WEAPON_PLANES[id].callsign}`,
-        desc: `${WEAPON_PLANES[id].pillarLabel}. ${WEAPON_PLANES[id].ruleTitle}: ${WEAPON_PLANES[id].ruleSummary}`,
-      },
-    ]),
-  ) as Record<WeaponId, Entry>,
-
   weapons: {
     wpn_beam: {
       name: 'Emerald Prism Laser',
@@ -195,122 +181,11 @@ export const STRINGS_EN = {
     retrySector: 'RETRY SECTOR',
   } satisfies Record<string, string>,
 
-  // v0.7 pure-arcade Score Debrief (Arcade Pure pays Score only).
-  arcadeDebrief: {
-    title: 'SCORE DEBRIEF',
-    subtitle: 'ARCADE PURE SORTIE REPORT',
-    score: 'SCORE',
-    scoreEarned: 'SCORE EARNED',
-    bestScore: 'BEST SCORE',
-    newRecord: 'NEW PERSONAL BEST',
-    medals: 'MEDALS',
-    medalBonus: 'MEDAL BONUS',
-    grazeCount: 'GRAZES',
-    grazeBonus: 'GRAZE BONUS',
-    maxChain: 'MAX CHAIN',
-    chainBonus: 'CHAIN BONUS',
-    bombsUsed: 'BOMBS USED',
-    noHitBonus: 'NO-HIT BONUS',
-    bossDismantle: 'BOSS FULL DISMANTLE',
-    threatRank: 'THREAT RANK',
-    threatBonus: 'THREAT BONUS',
-    badgeEarned: 'THREAT BADGE EARNED',
-    badgeCount: 'BADGES',
-    scoreOnly: 'Arcade Pure pays Score only. No Refit Bays, no Overhauls, no Modules.',
-    continue: 'CONTINUE',
-    retrySector: 'RETRY SECTOR',
-  } satisfies Record<string, string>,
-
-  // v0.7 Flight Deck (1P/2P weapon-bound aircraft select, Doctrine Kits, My Last Build, Arcade Pure).
-  flightDeck: {
-    title: 'FLIGHT DECK',
-    subtitle: 'PICK YOUR PLANE — THE WEAPON IS THE AIRCRAFT',
-    player1: '1P AIRCRAFT',
-    player2: '2P AIRCRAFT',
-    solo: 'SOLO',
-    coop: '2P CO-OP',
-    swapInputs: 'SWAP P1/P2 INPUTS',
-    swapInputsHint: 'Swap P1/P2 INPUTS',
-    swapInputsDone: 'P1/P2 INPUTS SWAPPED',
-    pillar: 'PILLAR',
-    chassisRule: 'CHASSIS RULE',
-    hitbox: 'HITBOX',
-    speed: 'SPEED',
-    focus: 'FOCUS',
-    graze: 'GRAZE',
-    bombs: 'BOMBS',
-    shields: 'SHIELDS',
-    capRate: 'CAP RATE',
-    doctrineKit: 'DOCTRINE KIT',
-    doctrineKitNone: 'NO KIT — BUILD FROM SCRATCH',
-    doctrineKitHint: 'Curated 5-Overhaul / 6-Module preset injected at tick 0 (0 launch modals).',
-    myLastBuild: 'MY LAST BUILD',
-    myLastBuildHint: 'Reuse the last Boss Practice build recorded for this aircraft.',
-    myLastBuildEmpty: 'No Boss Practice build on record for this aircraft yet.',
-    arcadePure: 'ARCADE PURE',
-    arcadePureOn: 'ARCADE PURE: ON',
-    arcadePureOff: 'ARCADE PURE: OFF',
-    arcadePureHint: 'No Overhauls, no System Modules, no Refit Bays — P-levels only. Boss HP scaled to 85%.',
-    ready: 'READY',
-    waiting: 'WAITING',
-    locked: 'LOCKED',
-    confirm: 'CONFIRM',
-    back: 'BACK',
-    launch: 'LAUNCH',
-  } satisfies Record<string, string>,
-
-  // v0.7 Refit Bay (per-pilot stepper: Overhaul -> Module -> Crate Module; a 7th Module enters an inline SWAP, a new Active replaces the held one).
-  refitBay: {
-    title: 'REFIT BAY',
-    subtitle: 'POST-BOSS REFIT',
-    player1: '1P REFIT',
-    player2: '2P REFIT',
-    step: 'STEP',
-    stepOverhaul: 'OVERHAUL',
-    stepModule: 'SYSTEM MODULE',
-    stepCrateModule: 'CRATE MODULE',
-    pickOverhaul: 'PICK AN OVERHAUL',
-    pickModule: 'PICK A SYSTEM MODULE',
-    pickCrateModule: 'ZEPPELIN CRATE — PICK A SYSTEM MODULE',
-    rank: 'RANK',
-    capstone: 'CAPSTONE',
-    maxRank: 'MAX RANK',
-    bossDps: 'BOSS DPS',
-    installed: 'INSTALLED',
-    equipped: 'EQUIPPED',
-    requiresBombBay: 'REQUIRES A BOMB BAY',
-    requiresShieldRoom: 'REQUIRES SHIELD ROOM',
-    incompatible: 'NOT COMPATIBLE WITH THIS AIRCRAFT',
-    noOffer: 'NOTHING TO OFFER',
-    swapTitle: 'MODULE BAYS FULL — SWAP',
-    swapPrompt: 'All 6 Module Bays are equipped. Pick an installed module to remove.',
-    swapOut: 'SWAP OUT',
-    swapKeep: 'KEEP CURRENT MODULES',
-    swapHint: 'Held shields and bombs are clamped to the new limits; running cooldowns are preserved.',
-    reroll: 'REROLL',
-    rerollsLeft: 'REROLLS LEFT',
-    noRerolls: 'NO REROLLS LEFT',
-    rerollHint: '1 reroll at launch, +1 per Boss Full Dismantle (max 3).',
-    waitingOther: 'Waiting for the other pilot',
-    bothReady: 'BOTH PILOTS READY',
-    confirm: 'CONFIRM',
-    back: 'BACK',
-    continue: 'CONTINUE',
-  } satisfies Record<string, string>,
-
   warnings: {
     sharedKeyboard2P: '2P ON ONE KEYBOARD: KEY GHOSTING MAY DROP INPUTS ON SOME BOARDS. A SECOND GAMEPAD IS RECOMMENDED.',
     memoryStorage: 'STORAGE UNAVAILABLE: PROGRESS WILL NOT BE SAVED THIS SESSION.',
     gamepadAudioUnlock: 'PRESS KEY / CLICK TO ENABLE AUDIO',
   } satisfies Record<string, string>,
-
-  // v0.7 Doctrine Kits — 18 curated family presets (6 planes x 3 Overhaul families), in `DOCTRINE_KIT_ORDER`.
-  doctrineKits: Object.fromEntries(
-    DOCTRINE_KIT_ORDER.map((id) => [
-      id,
-      { name: DOCTRINE_KITS[id].name, desc: `${DOCTRINE_KITS[id].tagline} (${WEAPON_PLANES[DOCTRINE_KITS[id].weaponId].callsign})` },
-    ]),
-  ) as Record<DoctrineKitId, Entry>,
 
   bossSubtitles: {
     boss_s1_colossus: 'SIEGE TRACTOR & AMMO TENDER',
@@ -334,19 +209,6 @@ export const STRINGS_EN = {
     boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS TANK',
   } satisfies Record<BossId, string>,
 
-  sectorActs: {
-    sec_1_emerald_foothills: 'ACT I // SECTOR 01',
-    sec_2_azure_armada: 'ACT I // SECTOR 02',
-    sec_3_foundry_rail: 'ACT II // SECTOR 03',
-    sec_4_scorched_dune: 'ACT II // SECTOR 04',
-    sec_5_frostbound_perimeter: 'ACT III // SECTOR 05',
-    sec_6_sky_citadel: 'ACT III // SECTOR 06',
-    sec_7_volcanic_caldera: 'ACT IV // SECTOR 07',
-    sec_8_tempest_trench: 'ACT IV // SECTOR 08',
-    sec_9_iron_bastion: 'ACT V // SECTOR 09',
-    sec_10_apex_overlord: 'ACT V // SECTOR 10',
-  } satisfies Record<SectorId, string>,
-
   // Roster v2 Threat 36-badge grid (6 aircraft x Threat Ranks 0..5 = 36 cells; one full-campaign clear per cell).
   threatBadges: {
     title: 'THREAT CLEAR BADGES',
@@ -365,26 +227,4 @@ export const STRINGS_EN = {
     narrowOffers: '2-card module offers',
     revenge: 'Revenge bullets',
   } satisfies Record<string, string>,
-
-  threatRankShort: {
-    0: 'T0',
-    1: 'T1',
-    2: 'T2',
-    3: 'T3',
-    4: 'T4',
-    5: 'T5',
-  } satisfies Record<ThreatRank, string>,
-
-  miniBosses: {
-    sec_1_emerald_foothills: 'VANGUARD COMMAND GUNSHIP',
-    sec_2_azure_armada: 'ARMADA FLAGSHIP DESTROYER',
-    sec_3_foundry_rail: 'FURNACE SIEGE LOCOMOTIVE',
-    sec_4_scorched_dune: 'MIRAGE COMMAND ACE',
-    sec_5_frostbound_perimeter: 'GLACIER COMMAND GUNSHIP',
-    sec_6_sky_citadel: 'CITADEL AEGIS WING LEADER',
-    sec_7_volcanic_caldera: 'CALDERA SIEGE GUNSHIP',
-    sec_8_tempest_trench: 'TEMPEST FLAGSHIP CRUISER',
-    sec_9_iron_bastion: 'BASTION ARMORED RAIL TRAIN',
-    sec_10_apex_overlord: 'SOVEREIGN ESCORT FRIGATE',
-  } satisfies Record<SectorId, string>,
 };

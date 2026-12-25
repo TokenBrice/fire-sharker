@@ -1,6 +1,6 @@
 // Fire Sharker v0.7 — Doctrine Kits (IMPLEMENTATION_PLAN_V0.7 §1.1, §2.4).
 //
-// 15 curated family presets (`kit_<weapon>_<familyKey>`, 5 planes × 3 families, Refit v2 §7) injected at tick 0
+// 18 curated family presets (`kit_<weapon>_<familyKey>`, 6 planes × 3 families) injected at tick 0
 // for Drop-In & Boss Practice (0 tick-0 modals). Each kit takes its signature (primary) family to Rank III
 // (1 Capstone) plus 2 ranks of its secondary family in the order primary I, primary II, secondary I, primary III,
 // secondary II, and lists 6 chassis-legal System Modules in priority order (an Active first).

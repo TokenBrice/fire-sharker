@@ -15,8 +15,8 @@
 //      silhouette, chroma-salient snaps to the aircraft's curated <=16-color `units.json` palette,
 //      enforces crisp directional selective outline (NW warm sunlit rim > SE #0b0d1a shadow edge,
 //      darkEdgeFrac in (0.35, 0.72)), eliminates 100% of 4-connected orphans, deterministically
-//      derives all 25 P2 frames via `recolorSpriteByRamps` (exact 0-px alpha diff), writes all
-//      50 1x PNGs + `config.json` into `nb3_sources/`, and renders a 4x Before/After QA contact board.
+//      derives all 30 P2 frames via `deriveP2Sprite` (exact 0-px alpha diff), writes all
+//      60 1x PNGs + per-pack `config.json` into `nb3_sources/`, and renders a 4x Before/After QA contact board.
 //   4. `--check`: Offline verification of committed `nb3_sources/` against every art-bible gate
 //      (zero network calls, never writes files).
 //
@@ -29,12 +29,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { decodePng, encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
-import { buildPaletteEntries, countOrphanPixels, hexToRgb, loadPaletteFile, rgbToHex, rgbToOklab } from '../clean.mjs';
+import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
+import { buildPaletteEntries, hexToRgb, loadPaletteFile, rgbToHex, rgbToOklab } from '../clean.mjs';
 import {
   auditAsset,
   callNanoBanana3Api,
-  chromaSalientSnap,
   cropRect,
   cropToAlpha,
   decodeImageAny,
@@ -108,19 +107,55 @@ const P2_RECOLOR_CHAKRAM = {
 };
 
 // HG-9 Iron Bastion P2: crisp pale naval-steel armor + rich teal-cyan engine cowls, spine & trim
+// (Phase 2-F also applies a darkened outer keyline for C9 snow readability via `p2EdgeKeyline`).
 const P2_RECOLOR_BASTION = {
   '#0e1016': '#0e2438', // dark_metal[0] -> livery_teal[0]
-  '#22262c': '#303d52', // carrier_deck[0] -> naval_steel[1]
-  '#464c54': '#a4b8ce', // carrier_deck[1] -> naval_steel[3]
-  '#737a80': '#eaf2fa', // carrier_deck[2] -> naval_steel[4]
+  '#22262c': '#62758e', // carrier_deck[0] -> naval_steel[2]
+  '#464c54': '#eaf2fa', // carrier_deck[1] -> naval_steel[4]
+  '#737a80': '#303d52', // carrier_deck[2] -> naval_steel[1]
   '#a7aaa6': '#fafaf4', // carrier_deck[3] -> livery_ivory[4]
-  '#5c431e': '#0e2438', // brass_bronze[1] -> livery_teal[0]
-  '#946d2e': '#1a4a64', // brass_bronze[2] -> livery_teal[1]
-  '#c99c46': '#2c7c96', // brass_bronze[3] -> livery_teal[2]
+  '#d8d6cc': '#fafaf4', // lifted gunmetal specular -> livery_ivory[4]
+  '#5c431e': '#1a4a64', // brass_bronze[1] -> livery_teal[1]
+  '#946d2e': '#2c7c96', // brass_bronze[2] -> livery_teal[2]
+  '#c99c46': '#22b4e0', // brass_bronze[3] -> jets_cyan[2]
   '#f2d482': '#58b4c4', // brass_bronze[4] -> livery_teal[3]
   '#f0c020': '#22b4e0', // marking_yellow[1] -> jets_cyan[2]
   '#fff0a0': '#b8f6ff', // marking_yellow[2] -> jets_cyan[3]
 };
+
+const BASTION_P2_STEEL_HEX = new Set(['#303d52', '#62758e', '#eaf2fa', '#fafaf4']);
+const BASTION_P2_TEAL_HEX = new Set(['#1a4a64', '#2c7c96', '#58b4c4', '#22b4e0', '#b8f6ff']);
+
+/** Derive deterministic P2 frame from P1 (`recolorSpriteByRamps` + optional Phase 2-F edge keyline). */
+export function deriveP2Sprite(p1, spec) {
+  const p2 = recolorSpriteByRamps(p1, spec.p2Map);
+  if (!spec.p2EdgeKeyline) return p2;
+  const { width: w, height: h } = p2;
+  const data = p2.data.slice();
+  const open = (x, y) => x < 0 || y < 0 || x >= w || y >= h || data[(y * w + x) * 4 + 3] === 0;
+  const outlineRgb = hexToRgb(OUTLINE);
+  const steelKeyRgb = hexToRgb('#303d52');
+  const tealKeyRgb = hexToRgb('#1a4a64');
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (data[o + 3] === 0) continue;
+      const lit = open(x - 1, y) || open(x, y - 1);
+      const shadow = open(x + 1, y) || open(x, y + 1);
+      if (shadow && !lit) {
+        data[o] = outlineRgb[0]; data[o + 1] = outlineRgb[1]; data[o + 2] = outlineRgb[2];
+      } else if (lit) {
+        const hx = rgbToHex(data[o], data[o + 1], data[o + 2]);
+        if (BASTION_P2_STEEL_HEX.has(hx)) {
+          data[o] = steelKeyRgb[0]; data[o + 1] = steelKeyRgb[1]; data[o + 2] = steelKeyRgb[2];
+        } else if (BASTION_P2_TEAL_HEX.has(hx)) {
+          data[o] = tealKeyRgb[0]; data[o + 1] = tealKeyRgb[1]; data[o + 2] = tealKeyRgb[2];
+        }
+      }
+    }
+  }
+  return { width: w, height: h, data };
+}
 
 // MK-I Fire Shark P2 livery: gleaming white/pale-steel wings + crisp cyan-teal invasion stripes
 // (keeps NW sunlit wing bevel bright white-steel rather than cyan-tinting the radial cowl)
@@ -222,11 +257,12 @@ export const PLANE_SPECS = [
     name: 'HG-9 Iron Bastion',
     palette: [
       '#0b0d1a',
-      '#0e1016', '#22262c', '#464c54', '#737a80', '#a7aaa6', // battleship gunmetal armor (0 blue)
-      '#5c431e', '#946d2e', '#c99c46', '#f2d482',            // solar brass nacelles, spine & canisters
-      '#f0c020', '#fff0a0',                                  // bright gold trim & amber armored visor
+      '#0e1016', '#22262c', '#464c54', '#737a80', '#a7aaa6', '#d8d6cc', // battleship gunmetal armor (0 blue)
+      '#5c431e', '#946d2e', '#c99c46', '#f2d482',                       // solar brass nacelles, spine & canisters
+      '#f0c020', '#fff0a0',                                             // bright gold trim & amber armored visor
     ],
     p2Map: P2_RECOLOR_BASTION,
+    p2EdgeKeyline: true,
     promptCore:
       'heavy armored battleship gunmetal-steel twin-boom assault prop gunship HG-9 Iron Bastion with gleaming solar-brass armored engine cowls and dorsal spine, gold-brass wingtip flak pods, riveted dark charcoal-gunmetal armor plates, twin tail boom horizontal stabilizer, and warm amber-gold armored cockpit visor (NO spinning propeller blur attached in front, ZERO blue)',
   },
@@ -332,7 +368,7 @@ function padSquare(img, scale = 8, marginRatio = 0.18) {
   return { width: side, height: side, data: out };
 }
 
-/** Extract all 25 P1 Track S 1x + 8x padded reference PNGs for NB3 conditioning. */
+/** Extract all 30 P1 Track S 1x + 8x padded reference PNGs for NB3 conditioning. */
 function prepareReferences() {
   mkdirSync(REFS_DIR, { recursive: true });
   const packs = {
@@ -358,14 +394,14 @@ function buildPlanePrompt(spec, bank, isBankedFromB0) {
   const baseStyle =
     `Top-down 16-bit Japanese arcade shoot-em-up sprite (Toaplan Batsugun / Fire Shark / Raizing Battle Garegga / Metal Slug style) of the ${spec.promptCore}. ` +
     `Pose: ${bankDesc}. ` +
-    `Lighting: strong crisp top-left (NW 45-degree) warm sunlight illuminating upper-left wing leading edges, bevels, and bright white canopy glass glint; rich dark crimson and deep shadowed lower-right (SE) edges with dark navy-black outline (#0b0d1a). ` +
+    `Lighting: strong crisp top-left (NW 45-degree) warm sunlight illuminating upper-left wing leading edges, bevels, and bright canopy glint; rich deep hull shadows and lower-right (SE) edges with dark navy-black outline (#0b0d1a). ` +
     `Surface detail: bold, unmistakable 16-bit metallic fuselage shading, crisp beveled armor panel lines, riveted steel plates, recessed dark intake vents, luminous high-contrast weapon trim, specular glass canopy reflections. ` +
     `CRITICAL: Match the EXACT silhouette, proportions, wing sweep, nose orientation (pointing strictly UP), and bank angle of the pixel-art reference sprite! ` +
     `Pure transparent background, NO exhaust flame, NO propeller blur disc, NO ground shadow, NO text, NO border, NO magenta/pink colors.`;
   if (isBankedFromB0) {
     return (
       `Image 1 is the exact target top-down silhouette & roll angle (${bank}). Image 2 is the high-detail repainted level-flight version of the same aircraft. ` +
-      `Repaint Image 1 with the EXACT same crimson metallic materials, panel lines, canopy gloss, and weapon accent glow as Image 2, strictly locked to Image 1's banked silhouette and foreshortening. ` +
+      `Repaint Image 1 with the EXACT same livery metallic materials, panel lines, canopy gloss, and weapon accent glow as Image 2, strictly locked to Image 1's banked silhouette and foreshortening. ` +
       baseStyle
     );
   }
@@ -442,25 +478,6 @@ async function generateAll(onlyKeys, { force = false } = {}) {
   }
 }
 
-/**
- * Contrast-stretch & tone-map an NB3 crop slightly before palette snapping so metallic highlights
- * and dark panel recesses survive downsampling into 23-42px 1x arcade sprites with punchy 16-bit depth.
- */
-function enhanceContrastFor1x(img) {
-  const { width: w, height: h, data } = img;
-  const out = data.slice();
-  for (let i = 0; i < w * h; i++) {
-    const o = i * 4;
-    if (out[o + 3] < 128) continue;
-    // Slight S-curve contrast boost around midtones (pivoting at 124)
-    for (let c = 0; c < 3; c++) {
-      const v = (out[o + c] - 124) * 1.16 + 124;
-      out[o + c] = Math.max(0, Math.min(255, Math.round(v)));
-    }
-  }
-  return { width: w, height: h, data: out };
-}
-
 function nearestInPalette(r, g, b, entries, lWeight = 1.05, cWeight = 1.55) {
   const lab = rgbToOklab(r, g, b);
   let best = entries[0];
@@ -485,14 +502,30 @@ const ACCENT_BOOST_HEX = new Set([
   '#5a8410', '#a0d620', '#e8ff80',            // jets_volt
 ]);
 
-// Material-preserving 1-stop lift when an NW sunlit edge pixel lands on pure outline #0b0d1a
-const NW_STEP_UP = {
-  '#0b0d1a': '#7a1420',
-  '#3a0a12': '#b8202a',
-  '#22262e': '#62728a',
-  '#38445a': '#93a4b8',
-  '#0e2a4a': '#58a8d8',
-};
+/**
+ * Derive a palette-faithful NW sunlit edge lift table from `spec.palette` so no plane ever
+ * receives off-palette crimson pixels when lifting a dark NW silhouette pixel.
+ */
+function deriveNwEdgeLift(palette) {
+  const brightHull = palette.filter((h) => h !== OUTLINE && hsv(...hexToRgb(h))[2] >= 0.30);
+  const hullMid = brightHull[0] ?? palette[Math.min(2, palette.length - 1)];
+  const hullBright = brightHull[1] ?? hullMid;
+  const map = { [OUTLINE]: hullMid };
+  for (let i = 1; i < palette.length; i++) {
+    const h = palette[i];
+    if (hsv(...hexToRgb(h))[2] >= 0.30) continue;
+    // Step up to the next brighter color in the same ramp (immediately following entries), else hullBright
+    let lifted = hullBright;
+    for (let j = i + 1; j < palette.length; j++) {
+      if (hsv(...hexToRgb(palette[j]))[2] >= 0.30) {
+        lifted = palette[j];
+        break;
+      }
+    }
+    map[h] = lifted;
+  }
+  return { map, fallback: hullBright };
+}
 
 /**
  * Fuse a tight-bbox-registered 1K NB3 aircraft painting onto its exact 1x Track S silhouette using
@@ -631,6 +664,7 @@ function snapPlaneToSilhouette(trackS, nb3Raw, spec) {
   //     (or step 1 stop up in the SAME material ramp — never washing noses/steel out to white!)
   //   - Corner/tip pixels (`lit && shadow`) -> follow Track S outline polarity
   const outlineRgb = hexToRgb(OUTLINE);
+  const nwLift = deriveNwEdgeLift(spec.palette);
   const isOpaque = (x, y) => x >= 0 && y >= 0 && x < w && y < h && out[(y * w + x) * 4 + 3] >= 128;
 
   for (let y = 0; y < h; y++) {
@@ -656,7 +690,7 @@ function snapPlaneToSilhouette(trackS, nb3Raw, spec) {
             out[o + 1] = palEntries[scIdx].rgb[1];
             out[o + 2] = palEntries[scIdx].rgb[2];
           } else {
-            const stepHex = NW_STEP_UP[curHex] ?? '#b8202a';
+            const stepHex = nwLift.map[curHex] ?? nwLift.fallback;
             const [sr, sg, sb] = hexToRgb(stepHex);
             out[o] = sr; out[o + 1] = sg; out[o + 2] = sb;
           }
@@ -781,15 +815,24 @@ function eliminateOrphansInPlace(img, maxPasses = 24) {
   return { width: w, height: h, data };
 }
 
-function validateSpriteGate(id, img, packName, isP2) {
+function expectedPackConfig(packName) {
+  return {
+    maxColors: 16,
+    alphaLock: true,
+    p1p2Parity: true,
+    zeroOrphans: packName !== 'v7-planes-props',
+  };
+}
+
+function validateSpriteGate(id, img, packName, isP2, { zeroOrphans = packName !== 'v7-planes-props' } = {}) {
   const audit = auditAsset(img);
   const st = spriteStats(img);
   const errs = [];
   if (audit.semiAlphaPixels > 0) errs.push(`semiAlpha=${audit.semiAlphaPixels}`);
   if (audit.forbiddenMagenta > 0) errs.push(`magenta=${audit.forbiddenMagenta}`);
   if (audit.uniqueColors > 16) errs.push(`colors=${audit.uniqueColors}>16`);
-  // MK-I Fire Shark preserves its iconic 1px checkered nose cowl & bubble glass glint (verified by 8-conn artBible rules)
-  if (!id.includes('_flamer_') && audit.orphans > 0) errs.push(`orphans=${audit.orphans}`);
+  // `v7-planes-props` allows 1px micro-accents (MK-I checkered cowl / bubble glint & HG-9 brass/keyline rivets)
+  if (zeroOrphans && audit.orphans > 0) errs.push(`orphans=${audit.orphans}`);
   const strays = audit.colors.filter((c) => !ALLOWED_UNITS.has(c.toLowerCase()));
   if (strays.length > 0) errs.push(`strayColors=${strays.join(',')}`);
   if (!(st.litMean > st.shadowMean)) errs.push(`litMean(${st.litMean.toFixed(3)}) <= shadowMean(${st.shadowMean.toFixed(3)})`);
@@ -822,7 +865,7 @@ function validateSpriteGate(id, img, packName, isP2) {
   return { audit, st };
 }
 
-/** Render a crisp 4x Before vs After QA contact board for all 50 player plane sprites. */
+/** Render a crisp 4x Before vs After QA contact board for all 60 player plane sprites. */
 function renderQaBoard(rows, outPath) {
   const scale = 4;
   const cellW = 44 * scale;
@@ -880,16 +923,16 @@ function renderQaBoard(rows, outPath) {
 
 function buildAll() {
   const packs = prepareReferences();
-  const cfgObj = { maxColors: 16, p1p2Parity: true, zeroOrphans: true };
   for (const packName of ['v7-planes-jets', 'v7-planes-props']) {
     const srcDir = join(REPO_ROOT, 'assets/sprites', packName, 'nb3_sources');
     mkdirSync(srcDir, { recursive: true });
-    writeFileSync(join(srcDir, 'config.json'), JSON.stringify(cfgObj, null, 2) + '\n');
+    writeFileSync(join(srcDir, 'config.json'), JSON.stringify(expectedPackConfig(packName), null, 2) + '\n');
   }
 
   const qaRows = [];
   for (const spec of PLANE_SPECS) {
     const pack = packs[spec.pack];
+    const cfg = expectedPackConfig(spec.pack);
     const srcDir = join(REPO_ROOT, 'assets/sprites', spec.pack, 'nb3_sources');
     const beforeP1 = [], afterP1 = [], beforeP2 = [], afterP2 = [];
 
@@ -907,10 +950,10 @@ function buildAll() {
       const nb3Raw = decodeImageAny(rawPath);
 
       const { img: nextP1, rawIoU } = snapPlaneToSilhouette(origP1, nb3Raw, spec);
-      const g1 = validateSpriteGate(p1Id, nextP1, spec.pack, false);
+      const g1 = validateSpriteGate(p1Id, nextP1, spec.pack, false, cfg);
 
-      const nextP2 = recolorSpriteByRamps(nextP1, spec.p2Map);
-      const g2 = validateSpriteGate(p2Id, nextP2, spec.pack, true);
+      const nextP2 = deriveP2Sprite(nextP1, spec);
+      const g2 = validateSpriteGate(p2Id, nextP2, spec.pack, true, cfg);
 
       // Verify exact 0-pixel alpha parity
       let alphaDiff = 0;
@@ -942,20 +985,27 @@ function buildAll() {
   console.log(`[QA] Wrote 4x Before/After board -> ${qaPath}`);
 }
 
-function checkAll() {
+export function checkAll() {
   let count = 0;
   for (const spec of PLANE_SPECS) {
     const srcDir = join(REPO_ROOT, 'assets/sprites', spec.pack, 'nb3_sources');
     const cfgPath = join(srcDir, 'config.json');
     if (!existsSync(cfgPath)) throw new Error(`Missing ${cfgPath}`);
+    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+    const expCfg = expectedPackConfig(spec.pack);
+    for (const key of Object.keys(expCfg)) {
+      if (cfg[key] !== expCfg[key]) {
+        throw new Error(`${cfgPath}: expected ${key}=${expCfg[key]}, got ${cfg[key]}`);
+      }
+    }
     for (const bank of BANKS) {
       const p1Id = `${spec.prefix}_p1_${bank}`;
       const p2Id = `${spec.prefix}_p2_${bank}`;
       const p1 = readPng(join(srcDir, `${p1Id}.png`));
       const p2 = readPng(join(srcDir, `${p2Id}.png`));
-      validateSpriteGate(p1Id, p1, spec.pack, false);
-      validateSpriteGate(p2Id, p2, spec.pack, true);
-      const expectedP2 = recolorSpriteByRamps(p1, spec.p2Map);
+      validateSpriteGate(p1Id, p1, spec.pack, false, cfg);
+      validateSpriteGate(p2Id, p2, spec.pack, true, cfg);
+      const expectedP2 = deriveP2Sprite(p1, spec);
       if (Buffer.compare(Buffer.from(p2.data), Buffer.from(expectedP2.data)) !== 0) {
         throw new Error(`${p2Id} does not match deterministic P2 recolor of ${p1Id}`);
       }
@@ -963,6 +1013,7 @@ function checkAll() {
     }
   }
   console.log(`[CHECK OK] All ${count} committed NB3 plane sprites pass every art-bible & P1/P2 parity gate.`);
+  return count;
 }
 
 async function main() {

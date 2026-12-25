@@ -115,7 +115,7 @@ export function loadPackFrames(root = ROOT) {
     }
     const ids = new Set(manifest.sprites.map((s) => s.id));
     for (const d of manifest.dirSets ?? []) {
-      if (typeof d.base !== 'string' || typeof d.replaces !== 'string' || (d.count !== 9 && d.count !== 16)) continue;
+      if (typeof d.base !== 'string' || typeof d.replaces !== 'string' || (d.count !== 8 && d.count !== 9 && d.count !== 16)) continue;
       const frames = [];
       for (let k = 0; k < d.count; k++) frames.push(`${d.base}_d${String(k).padStart(2, '0')}`);
       if (!frames.every((f) => ids.has(f))) continue;

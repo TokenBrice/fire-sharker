@@ -402,84 +402,6 @@ function hazardBar(im, x0, y0, w, h) {
   }
 }
 
-/** wing-emblem.png (144x56): Squadron mission-badge plate — brass winged shark-fin crest + twin louvers + serial plate. */
-function wingEmblemPlate() {
-  const W = 144, H = 56;
-  const im = cabinetChassis(W, H);
-  // Subtle left & right louvered cooling vents flanking the crest
-  for (const vx of [11, W - 37]) {
-    im.rect(vx, 12, 26, 32, '#10141d');
-    im.rect(vx, 12, 26, 1, OUTLINE);
-    im.rect(vx, 12, 1, 32, OUTLINE);
-    im.rect(vx, 43, 26, 1, GUN[2]);
-    im.rect(vx + 25, 12, 1, 32, GUN[2]);
-    for (let i = 0; i < 6; i++) {
-      const ly = 15 + i * 5;
-      im.rect(vx + 3, ly, 20, 1, OUTLINE);
-      im.rect(vx + 3, ly + 1, 20, 1, GUN[2]);
-      im.rect(vx + 3, ly + 2, 20, 1, GUN[1]);
-    }
-  }
-  // Center recessed octagonal/bevelled mission crest medallion (x 43..100, y 7..48)
-  plate(im, 43, 7, 58, 42, '#121620', GUN[2], OUTLINE);
-  im.rect(45, 9, 54, 38, '#0f121a');
-  // Brass inner rim
-  im.rect(46, 10, 52, 1, BRASS[2]);
-  im.rect(46, 10, 1, 36, BRASS[2]);
-  im.rect(46, 45, 52, 1, BRASS[0]);
-  im.rect(97, 10, 1, 36, BRASS[0]);
-  // Winged brass squadron emblem (symmetrical stepped wings + crimson dorsal fin + cream star)
-  const cx = 72;
-  // Horizontal wing feathers (4 tiers)
-  const tiers = [
-    [16, 22, BRASS[4], BRASS[3]],
-    [19, 19, BRASS[3], BRASS[2]],
-    [22, 15, BRASS[2], BRASS[1]],
-    [25, 11, BRASS[1], BRASS[0]],
-  ];
-  for (const [ty, half, hi, lo] of tiers) {
-    im.rect(cx - half, ty, half * 2, 1, hi);
-    im.rect(cx - half + 1, ty + 1, half * 2 - 2, 1, lo);
-    im.rect(cx - half + 1, ty + 2, half * 2 - 2, 1, OUTLINE);
-  }
-  // Heraldic tapered shield & crimson shark-fin centerpiece
-  for (let sy = 0; sy < 21; sy++) {
-    const inset = sy > 13 ? sy - 13 : 0;
-    const hw = 8 - inset;
-    if (hw <= 0) break;
-    const y = 13 + sy;
-    im.rect(cx - hw, y, hw * 2, 1, sy === 0 ? RED[3] : RED[1]);
-    im.set(cx - hw, y, sy === 0 ? RED[4] : RED[2]);
-    im.set(cx + hw - 1, y, RED[0]);
-    if (sy === 20 || hw === 1) im.rect(cx - hw, y + 1, hw * 2, 1, OUTLINE);
-  }
-  im.rect(cx - 8, 12, 16, 1, OUTLINE);
-  // Shark fin diagonal sweep inside shield (with twin cream livery stripes)
-  for (let dy = 0; dy < 11; dy++) {
-    const fw = Math.max(2, Math.floor(dy * 0.85));
-    const fx = cx - 4 + Math.floor((10 - dy) * 0.35);
-    im.rect(fx, 16 + dy, fw, 1, dy < 4 ? RED[4] : RED[3]);
-    if (dy === 5 || dy === 7) im.rect(fx + 1, 16 + dy, Math.max(1, fw - 1), 1, CREAM[3]);
-  }
-  // Brass star crest at top of shield
-  im.rect(cx - 1, 13, 2, 2, BRASS[4]);
-  im.set(cx - 2, 14, BRASS[3]);
-  im.set(cx + 2, 14, BRASS[3]);
-  // Stamped brass serial nameplate at bottom of medallion
-  im.rect(52, 38, 40, 6, BRASS[0]);
-  im.rect(52, 38, 40, 1, BRASS[2]);
-  im.rect(52, 43, 40, 1, OUTLINE);
-  for (let i = 0; i < 6; i++) {
-    im.rect(56 + i * 5, 40, 3, 2, i === 2 ? RED[3] : BRASS[3]);
-  }
-  // Top & bottom subtle muted hazard corner tabs
-  hazardBar(im, 11, 5, 24, 4);
-  hazardBar(im, W - 35, 5, 24, 4);
-  im.rect(11, 9, 24, 1, OUTLINE);
-  im.rect(W - 35, 9, 24, 1, OUTLINE);
-  return im;
-}
-
 /** wing-speaker.png (144x52): Recessed arcade cabinet audio speaker grille with perforated mesh & bolted frame. */
 function wingSpeakerPlate() {
   const W = 144, H = 52;
@@ -575,194 +497,6 @@ function wingAvionicsPlate() {
   return im;
 }
 
-// ── p6 (§5 item 5): 16x16 Refit Bay Overhaul & Module pixel icons ─────────────────────────────────────────
-/** Render a 14x14 legend-mapped sprite onto a 16x16 canvas with 1px selective #0b0d1a shadow outline. */
-function icon16(rows, map) {
-  const h = rows.length, w = rows[0].length;
-  const ox = Math.floor((16 - w) / 2);
-  const oy = Math.floor((16 - h) / 2);
-  const im = img(16, 16);
-  const at = (x, y) => y >= 0 && y < h && x >= 0 && x < w && rows[y][x] !== '.';
-  for (let y = -1; y <= h; y++) {
-    for (let x = -1; x <= w; x++) {
-      if (at(x, y)) continue;
-      if (at(x - 1, y) || at(x, y - 1) || at(x + 1, y) || at(x, y + 1)) {
-        im.set(ox + x, oy + y, OUTLINE);
-      }
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const ch = rows[y][x];
-      if (ch !== '.' && map[ch]) im.set(ox + x, oy + y, map[ch]);
-    }
-  }
-  return im;
-}
-
-const REFIT_ICONS = {
-  // Overhaul primitives
-  'refit-fuse.png': icon16([
-    '......ww......',
-    '.....wYYw.....',
-    '..y..YooY..y..',
-    '...Y.orRo.Y...',
-    '....oRRRRo....',
-    '..ssorWWross..',
-    '.sSSoWWWWoSSs.',
-    '.sSSoWYYWoSSs.',
-    '..ssorYYross..',
-    '....oRRRRo....',
-    '...Y.orRo.Y...',
-    '..y..YooY..y..',
-    '.....sSSs.....',
-    '......ss......',
-  ], { w: '#fffaf0', W: YEL[2], Y: YEL[1], y: YEL[0], o: ORANGE[3], r: ORANGE[2], R: RED[3], s: GUN[2], S: GUN[4] }),
-
-  'refit-anchor.png': icon16([
-    '......cc......',
-    '....ccCCcc....',
-    '...c..CC..c...',
-    '......ss......',
-    '....sSCCS.....',
-    '...sSCWWCS....',
-    '..ccSCWWCScc..',
-    '....sSCCS.....',
-    '.....sSSs.....',
-    '....sSssSs....',
-    '...sSbBBbSs...',
-    '..sSbbBBbbSs..',
-    '..ssbBBBBbss..',
-    '....ssssss....',
-  ], { c: CYAN[1], C: CYAN[2], W: CYAN[3], s: GUN[1], S: GUN[3], b: BRASS[1], B: BRASS[3] }),
-
-  'refit-orbit.png': icon16([
-    '....bbBB......',
-    '..bb....bb....',
-    '.b..cc....b...',
-    '.b.cCCc...b...',
-    'b..cWWc....b..',
-    'b...cc..SS.b..',
-    'b......SWWSb..',
-    'b......SGGSb..',
-    'b.......SS.b..',
-    '.b........b...',
-    '.b....cc..b...',
-    '..bb.cCCc.b...',
-    '....bcWWcb....',
-    '......cc......',
-  ], { b: BRASS[2], B: BRASS[4], c: CYAN[1], C: CYAN[2], W: CYAN[3], S: GUN[3], G: GUN[2] }),
-
-  'refit-tune.png': icon16([
-    '.....sSSs.....',
-    '....sSbbSs....',
-    '..cc.sSSs.cc..',
-    '.cCC..ss..CCc.',
-    '.c..bbBBbb..c.',
-    '....bBWWBb....',
-    '....bBYYBb....',
-    '.c..bbBBbb..c.',
-    '.cCC..ss..CCc.',
-    '..cc.sSSs.cc..',
-    '....sSbbSs....',
-    '.....sSSs.....',
-  ], { c: CYAN[1], C: CYAN[2], s: GUN[2], S: GUN[4], b: BRASS[1], B: BRASS[3], Y: YEL[1], W: '#fffaf0' }),
-
-  'refit-capstone.png': icon16([
-    '......WW......',
-    '.....WYYW.....',
-    '.....YWWY.....',
-    '....YYWWYY....',
-    'WWYYYYWWYYYYWW',
-    '.WYYBBWWBBYYW.',
-    '..YYBWWWWBYY..',
-    '...YBBWWBBY...',
-    '...YBBYYBBY...',
-    '..YBBY..YBBY..',
-    '..YB......BY..',
-  ], { W: '#fffaf0', Y: YEL[2], B: BRASS[3] }),
-
-  // Module categories
-  'refit-cat-aegis.png': icon16([
-    '....cccccc....',
-    '..ccCCCCCCcc..',
-    '.cCCWWWWWWCCc.',
-    '.cCWWCCCCWWCc.',
-    '.cCWCCccCCWCc.',
-    '.cCWCCccCCWCc.',
-    '.cCWWCCCCWWCc.',
-    '..cCWWWWWWCc..',
-    '..cCCCCCCCCc..',
-    '...cCCccCCc...',
-    '....cCccCc....',
-    '.....cccc.....',
-    '......cc......',
-  ], { c: TEAL[1], C: CYAN[2], W: CYAN[3] }),
-
-  'refit-cat-thrusters.png': icon16([
-    '.....sSSs.....',
-    '....sSWWSs....',
-    '...sSWGGWSs...',
-    '...sSGGGGSs...',
-    '..ssSGGGGSss..',
-    '..sSSGGGGSSs..',
-    '..sSSssssSSs..',
-    '...ssYYYYss...',
-    '....oYWWYo....',
-    '...ooYWWYoo...',
-    '...o.YWWY.o...',
-    '.....oYYo.....',
-    '......oo......',
-  ], { s: GUN[1], S: GUN[3], G: GUN[2], W: '#fffaf0', Y: YEL[1], o: ORANGE[3] }),
-
-  'refit-cat-ordnance.png': icon16([
-    '...rr....rr...',
-    '..rRRr..rRRr..',
-    '..rRWr..rRWr..',
-    '..rRRr..rRRr..',
-    '..sSSs..sSSs..',
-    '..sSWs..sSWs..',
-    '..sSSs..sSSs..',
-    '.bsSSsbbSSssb.',
-    '.bBSSSSSSSSBb.',
-    '..sSSs..sSSs..',
-    '..sYYs..sYYs..',
-    '...oo....oo...',
-  ], { r: RED[1], R: RED[3], W: '#fffaf0', s: GUN[1], S: GUN[3], b: BRASS[1], B: BRASS[3], Y: YEL[1], o: ORANGE[3] }),
-
-  'refit-cat-cap_graze.png': icon16([
-    '.......ee.....',
-    '......eEEe....',
-    '.....eEWEe....',
-    '....eEWEEe....',
-    '...eEWEee.....',
-    '..eEWEeeeee...',
-    '..eEWWWWWEe...',
-    '.....eeEWEe...',
-    '......eEWEe...',
-    '.....eEWEEe...',
-    '....eEWEee....',
-    '...eEEEe......',
-    '...eee........',
-  ], { e: EMERALD[1], E: EMERALD[3], W: EMERALD[4] }),
-
-  'refit-cat-utility.png': icon16([
-    '.....sSSs.....',
-    '..ss.sSSs.ss..',
-    '.sSSssSSssSSs.',
-    '..sSSBBBBSSs..',
-    '...sBWWWWBs...',
-    '.ssSBWggWBSss.',
-    '.sSSBWggWBSSs.',
-    '.ssSBWggWBSss.',
-    '...sBWWWWBs...',
-    '..sSSBBBBSSs..',
-    '.sSSssSSssSSs.',
-    '..ss.sSSs.ss..',
-    '.....sSSs.....',
-  ], { s: GUN[1], S: GUN[3], g: GUN[0], B: BRASS[2], W: BRASS[4] }),
-};
-
 const files = {
   'bezel-plate.png': bezelPlate(),
   'hazard.png': hazard(),
@@ -779,11 +513,8 @@ const files = {
   'glyph-pause.png': uiGlyph(GLYPH_PAUSE),
   'glyph-play.png': uiGlyph(GLYPH_PLAY),
   // p6 (#18): HUD wing filler cabinet plates
-  'wing-emblem.png': wingEmblemPlate(),
   'wing-speaker.png': wingSpeakerPlate(),
   'wing-avionics.png': wingAvionicsPlate(),
-  // p6 (§5.5): Refit Bay Overhaul & Module 16x16 pixel icons
-  ...REFIT_ICONS,
   // Direct 1:1 sprite-pack icons from assets/sprites/s2-small/sheet.png
   'bomb.png': extractPackSprite('s2-small', 'v8s_pickup_bomb_0'),
   'bomb-off.png': extractPackSprite('s2-small', 'v8s_pickup_bomb_0', { desaturateOff: true }),
@@ -793,7 +524,6 @@ const files = {
   'icon-medal.png': extractPackSprite('s2-small', 'v8s_pickup_medal_0'),
   'icon-overhaul.png': extractPackSprite('s2-small', 'v8s_pickup_blueprint_0'),
   'icon-module.png': extractPackSprite('s2-small', 'v8s_pickup_salvage_0'),
-  'icon-fragment.png': extractPackSprite('s2-small', 'v8s_pickup_fragment_0'),
 };
 
 for (const [name, im] of Object.entries(files)) {

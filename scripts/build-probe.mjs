@@ -3,7 +3,7 @@
  * node scripts/build-probe.mjs [--stage ID] [--start boss|stage] [--preset average]
  *   [--planes ID,...] [--masks N,...] [--y 272,190] [--fire ordinary,continuous] [--seeds 101,202,...] [--ticks N]
  *
- * Default: the flight review's 1,440 independent Otakebi attempts. JSONL on stdout, cell means on stderr.
+ * Default: the flight review's 1,728 independent Otakebi attempts. JSONL on stdout, cell means on stderr.
  * Ranks are Focus, Flight, Role. Uptime denominators are active non-frozen pilot ticks. ShotsConnected counts
  * distinct damaging projectiles, hits include repeat impacts. Condition samples count calibrated boss hits,
  * conditionHitTicks counts ticks with any positive contribution. Flat builds have a null meanConditionBps.

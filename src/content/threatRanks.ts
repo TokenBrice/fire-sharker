@@ -2,7 +2,7 @@
  * Fire Sharker v1.0 — Loop 2+ / Threat Ranks Table (Ranks 0..5).
  *
  * Pure content data: zero DOM, zero Math.*, zero external imports.
- * Unlocked on first Campaign Sector 6 defeat; selectable on new Campaign launches.
+ * Unlocked on first Campaign Sector 10 defeat (legacy pre-expansion S6 saves grandfathered via `legacyThreatUnlocked`); selectable on new Campaign launches.
  */
 
 export type ThreatRank = 0 | 1 | 2 | 3 | 4 | 5;

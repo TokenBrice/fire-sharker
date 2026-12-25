@@ -1,6 +1,6 @@
 [package]
 name = "fire-sharker"
-version = "0.1.0"
+version = "0.9.0"
 description = "Fire Sharker desktop shell (additive Tauri v2 packaging)"
 edition = "2021"
 # Minimum required by the locked tauri-plugin-single-instance dependency.

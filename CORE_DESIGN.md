@@ -10,9 +10,9 @@
 
 ## 1. High Concept
 
-**Fire Sharker** is a pure arcade shooter. You pick one of **five weapon-bound aircraft** on the **Flight Deck**, launch, and everything you become happens inside that run: `P` icons raise your weapon from Lv 1 to Lv 6, and between stages the **Refit Bay** lets you choose **Weapon Overhauls** (what your weapon *does*) and **System Modules** (how your plane survives and scores). A run ends in victory or a fiery crash, the Debrief shows the build you flew, and the next run starts from the same clean slate.
+**Fire Sharker** is a pure arcade shooter. You pick one of **six weapon-bound aircraft** on the **Flight Deck**, launch, and everything you become happens inside that run: `P` icons raise your weapon from Lv 1 to Lv 6, and between stages the **Refit Bay** lets you choose **Weapon Overhauls** (what your weapon *does*) and **System Modules** (how your plane survives and scores). A run ends in victory or a fiery crash, the Debrief shows the build you flew, and the next run starts from the same clean slate.
 
-There is no persistent currency, no shop, no unlock tree that makes you stronger. What persists is **access and pride**: Boss Practice and Drop-In entry points you earned by reaching or beating bosses, Threat Ranks 0–5 after your first full clear, a 30-badge Threat grid, high scores, best times and your last Boss Practice build.
+There is no persistent currency, no shop, no unlock tree that makes you stronger. What persists is **access and pride**: Boss Practice and Drop-In entry points you earned by reaching or beating bosses, Threat Ranks 0–5 after your first full clear, a 36-badge Threat grid, high scores, best times and your last Boss Practice build.
 
 ---
 
@@ -20,7 +20,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 
 1. **Dodging Is Sacred (No HP Bar).** An unshielded hit destroys the aircraft. Shields are binary charges with hard ceilings (§3.3); no build can face-tank patterns. Modules never grant shield charges beyond the chassis ceiling, extra lives, bullet erasure outside the bomb or Capacitor-floor bypasses (compile-time literals in `systemModules.ts`). Slowing enemy bullets is allowed only down to 40% speed, never to a stop (D-070).
 2. **Pure Arcade Loop (Zero Hangar, Zero Meta).** Every run starts identical for a given plane. Nothing earned in a previous run changes your numbers in the next one. Score replaces every former currency.
-3. **P = Power, Overhaul = Form.** The Lv 1–6 `P` curve is the *only* source of raw weapon power. Overhauls change shot *shape and behavior* (including what Focus does, D-068) and never take anything away from the plain weapon; their boss DPS is empirically bounded so every one of the 60 legal end builds lands in `[1.00×, 1.60×]` of the plain weapon, focused and unfocused, with its condition unmet and fully met (D-077).
+3. **P = Power, Overhaul = Form.** The Lv 1–6 `P` curve is the *only* source of raw weapon power. Overhauls change shot *shape and behavior* (including what Focus does, D-068) and never take anything away from the plain weapon; their boss DPS is empirically bounded so every one of the 72 legal end builds lands in `[1.00×, 1.60×]` of the plain weapon, focused and unfocused, with its condition unmet and fully met (D-077, D-097).
 4. **Zero Hit/Death Power Loss.** Since v0.4, P-levels, Overhauls and Modules never drop on a shield shatter or a death.
 5. **Readability Above Spectacle (Toaplan Palette Law).** Vibrant sunlit terrain underneath, opaque white-cored player fire in the middle (`1.0` solo / `0.85` in 2P, adjustable `50–100%`), the exclusive magenta/white enemy-bullet hue verified by measured colour separation across all five colour-vision modes, and the true-scale core hitbox always on top (§8.1). Opaque player-fire core coverage is capped at `≤ 50%` (`48,600 px`) even for the 2P Lv 6 worst case.
 6. **Respect the Player's Time.** Core allows up to eight Refit pauses across ten sectors. Classic schedules nine short post-stage pauses. Drop-In and Boss Practice open with a full build injected at tick 0 (**0 tick-0 modal clicks**).
@@ -78,7 +78,7 @@ Picking a weapon **is** picking a plane: the six aircraft are keyed 1:1 by `Weap
 | **PL-7 Prism Lancer** | `wpn_beam` Emerald Prism Laser | Capacitor / Sniper | `16×28` | 1.75 px | `736 / 368` | 16 px | 1 / 2 | 1 | **+25%** | `overclocked_capacitor` |
 | **FS-2 Cyan Shrike** | `wpn_spread` Cyan Storm Fan | Mobility / Skirmisher | `26×16` | 1.75 px | **`784 / 392`** | 16 px | 1 / 2 | 1 | 0 | `close_air_support` — the shooter's qualifying air and ground kills pay 1.5× kill Capacitor within 144 px and 2× within 64 px |
 | **MK-I Fire Shark** | `wpn_flamer` Fire Shark Flamer | Ordnance / Classic | `20×22` | 2.00 px | `640 / 320` | 16 px | **2 / 3** | 1 | 0 | `heavy_ordnance_bay` — the only native 3-bomb chassis |
-| **HG-9 Iron Bastion** | `wpn_flame` Breach Flak Cannon | Armor / Brawler | `28×26` | **2.25 px** | **`640 / 320`** | 16 px | 1 / 2 | **2** (full) | 0 | `dual_aegis_hull` — the only native 2-shield chassis; strict `150–180 px` (`≤ 50%` screen) hard flak wall with zero Focus reach gain and #1 close-range artillery DPS (`264–1,545 HP/s`, D-098) |
+| **HG-9 Iron Bastion** | `wpn_flame` Breach Flak Cannon | Armor / Brawler | `28×26` | **2.25 px** | **`640 / 320`** | 18 px | 1 / 2 | **2** (full) | 0 | `dual_aegis_hull` — the only native 2-shield chassis; strict `150–180 px` (`≤ 50%` screen) hard flak wall with zero Focus reach gain and #1 close-range artillery DPS (`264–1,545 HP/s`, D-098) |
 | **KX-6 Cobalt Glaive** | `wpn_chakram` Kinetic Chakram | Tempo / Catcher | `28×11` | 1.75 px | `752 / 376` | 18 px | 1 / 2 | 1 | 0 | `kinetic_catch` — one-pass pure ballistic committed return (`8.5 px/t`, locks straight onto pilot's apex position with zero U-turns); catching core blades within `18 px` stacks Kinetic Tempo (`0..5`: up to `+25%` dmg, `+10%` fire rate, `+20%` speed = `1.375×` DPS, `2.0 s` hold / `0.3 s` drop grace) + `+1%` Cap / `+250` Score on hit-discs; big lateral dodges drop core blades (losing Tempo while letting blades slice behind the pilot) |
 
 The table lists the baseline hull class sizes; in v0.8+ all six aircraft are drawn at 1 art px = 1 logical px (`24–42 px` hulls: Wasp `29×29`, Lancer `23×38`, Shrike `37×26`, Fire Shark `34×32`, Iron Bastion `42×37`, Cobalt Glaive `31×20` crescent flying wing) with per-plane edge clamps so wings overhang the playfield edge by at most `2 px`. Hitboxes are drawn true-scale on the dynamic L7 layer with a 45-tick calibration pulse when a pilot (re)enters play and wingtip-arc shield rings sized to the drawn hull. Legacy schematic silhouettes remain verified distinct across all 15 plane pairs (aligned silhouette IoU `≤ 0.66`, AABB IoU `≤ 0.70`).
@@ -108,7 +108,7 @@ The table lists the baseline hull class sizes; in v0.8+ all six aircraft are dra
 
 | Plane | 0 FOCUS | 1 FLIGHT | 2 ROLE |
 |---|---|---|---|
-| Cyan Shrike (`wpn_spread`) | **BUCKSHOT** — Choke → Overpressure → Breach Cannon | **SLIPSTREAM** — Kinetic Fan → Wall-Bank → Slipstream Blades | **FLAK** — Flak Screen → Flak Puffs → Flak Curtain |
+| Cyan Shrike (`wpn_spread`) | **BUCKSHOT** — Choke → Overpressure → Breach Cannon | **SLIPSTREAM** — Kinetic Fan → Wall-Bank → Slipstream Blades | **FLAK** — Flak Screen → Flak Puffs → Flak Storm |
 | Iron Bastion (`wpn_flame`) | **FLAK WALL** — Airburst Wall → Concussion Shells → Bunker Buster | **BARRAGE** — Recoil Strafe → Drop Mines → Rolling Barrage | **BASTION** — Flak Screen → Counter-Battery → Aegis Flak Ring |
 | Prism Lancer (`wpn_beam`) | **RAILBEAM** — Collimator → Harmonic Lock → Rail Cannon | **REFRACTION** — Strafe Prism → Prism Split → Mirror Walls | **ARC** — Tesla Link → Live Nodes → Tesla Web |
 | Volt Wasp (`wpn_seeker`) | **VECTOR** — Pincer Lock → Crossfire Lattice → Focus Array | **WHIP** — Pendulum Whip → Brake Snap → Volt Overdrive | **ESCORT** — Pod Cutters → Static Screen → Wingmate Link |
@@ -176,7 +176,7 @@ C1 features mini-boss combat with **no end boss**. Stages 2–10 each end with o
 * **Campaign** (Core or Classic): full run from the first stage at the selected Threat Rank.
 * **Drop-In** (Core, derived): beating S2, S4, S6 and S8 unlocks Acts II, III, IV and V respectively. You launch with that act's par build (Lv / Overhauls / Modules from `PAR_BUILD_BY_SECTOR` in [draftSchedule.ts](src/content/draftSchedule.ts)) shaped by a **Doctrine Kit**.
 * **Boss Practice** (derived): every boss you have *reached* is practicable, at a chosen phase and weapon level, with either a Doctrine Kit or **My Last Build** — the weapon level, Overhauls and Modules your most recent real (Campaign or Drop-In, non-Arcade-Pure) run ended with on that plane, saved per plane at settlement. Its HP uses the boss's home-sector multiplier.
-* **Doctrine Kits:** 18 curated presets (6 planes × 3 families, e.g. *Vector Lock*, *Pin & Pierce*, *Flak Wing*, *Missile Eater*, *Dragon Rider*, *Saw Lance*, *Boomerang Ace*, *Relay Guard*), each with an ordered Overhaul path and 6 chassis-legal Modules led by one Active. Kits and My Last Build are injected at tick 0 — no modal.
+* **Doctrine Kits:** 18 curated presets (6 planes × 3 families, e.g. *Vector Wing*, *Pin & Pierce*, *Flak Wing*, *Bunker Buster*, *Rolling Barrage*, *Flak Bastion*, *Dragon Rider*, *Saw Lance*, *Boomerang Ace*, *Relay Guard*), each with an ordered Overhaul path and 6 chassis-legal Modules led by one Active. Kits and My Last Build are injected at tick 0 — no modal.
 * **Arcade Pure** (toggle, any sortie type): no Refit Bay, P-levels only, 0 rerolls, Zeppelins drop medal caches; bosses take `ARCADE_PURE_BOSS_HP_BPS = 0.85×` HP to compensate.
 
 ### 5.4 Threat Ranks 0–5
@@ -237,7 +237,7 @@ Online pilots use separate devices, choose their own refits and share pauses. Se
 ---
 
 ## 9. Release Invariants
-* Deterministic replays: `SIM_SCHEMA_VERSION = 10`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 3_426_720_375` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
+* Deterministic replays: `SIM_SCHEMA_VERSION = 10`, `REPLAY_FORMAT_VERSION = 4` (`ReplayFileV4`). `CONTENT_HASH = 2_607_620_420` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
 * 72 legal end builds in `[1.00×, 1.60×]` at floor and peak, every card's floor delta ≥ 0 (`tests/sim/v07Balance.test.ts`, `tests/content/v07Catalog.test.ts`); all analytic boss TTK cells inside `(12, 70) s`, except the Core S10 and Classic C10 finales at `(12, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
 * Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage, `≤ 6` Modules with `≤ 1` Active, bullet slowing floored at 40% speed, no JAM on boss cores.
 * Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).

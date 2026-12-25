@@ -95,7 +95,7 @@ export type PracticeSnapshotsByPlane = Readonly<Partial<Record<WeaponId, Practic
  * v0.7 profile record (IndexedDB key `'profile_v4'`). Replaces every V1–V3 meta layer with the
  * pure-arcade loop: last picked planes, Boss Practice / Drop-In derivation inputs, per-plane
  * Threat clears, practice builds, top-20 high scores, best times, the idempotency ledger,
- * all 14 user settings and run statistics.
+ * user settings and run statistics.
  */
 export interface ProfileSaveV4 {
   readonly schemaVersion: 4;

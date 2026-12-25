@@ -9,8 +9,8 @@ pnpm gfx:capture -- --label after-0.4                          # 20 stages x sta
 pnpm gfx:capture -- --stages classic-s6,core-s5 --checkpoints mid --viewport 1280x720
 pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 4   # 12 frames, 4 sim ticks apart
 ```
-Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--fast-forward`
-(legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s10`.
+Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--no-iframes` (clear invuln frames before screenshots so planes render without invuln-blink dim), `--fast-forward`
+(legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark), `--p2-weapon <id>`, `--level 1..4`, `--upgrade-mask <int>`. Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s10`.
 With `--terrain-only`, capture also writes `<stage>-<cp>-terrain.png` and `-film-NN-terrain.png` beside the usual images.
 The renderer hides combat and redraws at the same frozen tick, then restores combat before the page screenshot or next step.
 The manifest records `terrainOnlyCompanions` and `holdFire`. A missing bridge method, changed tick or missing companion fails capture.
@@ -98,12 +98,13 @@ If only the composite fails T4, inspect translucent layering. If terrain also fa
 Use changed area and value contrast to flag scenes for review at 1×. These diagnostics have no pass threshold and cannot identify individual bullets.
 Run `tests/render/bulletContrast.test.ts` and inspect combat in all five vision modes for projectile separation.
 
-## Contact sheets (headless bake, no browser)
+## Contact sheets (headless pack slicer + core bakery, no browser)
 ```
-pnpm gfx:sheet -- plane_flamer_p1_b enemy_tank_light --bg '#6f8f4a'
-pnpm gfx:sheet -- enemy_ --sector classic_s2 --over agents/graphics-review/captures/baseline/classic-s2-mid-canvas.png --cols 10
+pnpm gfx:sheet -- v8s_plane_flamer_p1_ --pack v7-planes-props --bg '#6f8f4a'
+pnpm gfx:sheet -- bullet_enemy_ --core --cols 8
+pnpm gfx:sheet -- v8s_ --pack s2-ground,s2-air --over agents/graphics-review/captures/baseline/classic-s2-mid-canvas.png --cols 10
 ```
-Args are sprite ids or id prefixes; core sprites always, `--sector` adds sector packs. Writes `sheet-1x.png` (as baked), `sheet-4x.png`, `sheet.json`.
+Args are sprite ids or id prefixes (matched against sprite id and pack `replaces`). `--pack <id[,id...]|all>` slices committed packs from `assets/sprites/packs.json` directly; `--core` (or omitting `--pack`) bakes core/FX sprites from `proceduralBakery.ts`. Writes `sheet-1x.png` (native scale), `sheet-4x.png`, `sheet.json`.
 
 ## Comparison board
 ```
