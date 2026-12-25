@@ -187,6 +187,8 @@ const ONLINE_COOP_INPUT_STATUS: CoopInputBannerState = Object.freeze({
   p2Source: null,
 });
 const STALE_DEPLOY_WARNING = 'A newer version of Fire Sharker was deployed — reload this page to update.';
+const TRANSIENT_CHUNK_LOAD_MESSAGE =
+  'The game display could not be loaded. Check your connection and retry, or reload this page if an update was deployed.';
 const STALE_DEPLOY_ERROR_RE =
   /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|text\/html|Unexpected token ['"]?</i;
 const MODULE_SCRIPT_SRC_RE =
@@ -869,6 +871,7 @@ export class GameController implements GameActions {
 
   private initGeneration = 0;
   private initialized = false;
+  private verifiedStaleDeploy = false;
   private readonly disposers: Array<() => void> = [];
 
   constructor(options: GameControllerOptions = {}) {
@@ -878,7 +881,7 @@ export class GameController implements GameActions {
     this.createRenderer = options.createRenderer;
     this.registerClassicOstOverrides();
     this.campaignMode = this.profile.lastCampaignMode;
-    this.hudStore = new HudStore(this.buildSnapshot());
+    this.hudStore = new HudStore(this.buildHudSnapshot(0, false));
     this.actions = {
       startSortie: (opts) => this.startSortie(opts),
       selectWeapon: (pilot, weaponId) => this.selectWeapon(pilot, weaponId),
@@ -1391,7 +1394,13 @@ export class GameController implements GameActions {
         if (!this.initialized) return;
         const match = MODULE_SCRIPT_SRC_RE.exec(html);
         const latestSrc = match?.[1] ?? match?.[2] ?? null;
-        if (latestSrc === null || latestSrc === currentSrc) return;
+        if (latestSrc === null) return;
+        if (latestSrc === currentSrc) {
+          this.verifiedStaleDeploy = false;
+          if (this.clearScopedStorageWarning('stale_deploy')) this.pushSnapshot();
+          return;
+        }
+        this.verifiedStaleDeploy = true;
         this.setScopedStorageWarning('stale_deploy', STALE_DEPLOY_WARNING);
         if (seq === this.transitionSeq && this.sectorLoadError !== null) {
           this.sectorLoadError = { ...this.sectorLoadError, message: STALE_DEPLOY_WARNING };
@@ -1407,8 +1416,8 @@ export class GameController implements GameActions {
   ): void {
     this.releaseRenderer();
     if (this.screen !== 'combat' || !this.world) return;
-    const stale = isStaleDeployError(cause);
-    if (stale) this.setScopedStorageWarning('stale_deploy', STALE_DEPLOY_WARNING);
+    const chunkFetchError = isStaleDeployError(cause);
+    const seq = this.transitionSeq;
     const { sectorId, totalScrollPxFx, sectorStartScrollPxFx } = this.world.timeline;
     this.pendingSectorRetry ??= {
       sectorId,
@@ -1418,10 +1427,11 @@ export class GameController implements GameActions {
     this.raiseSectorLoadError({
       sectorId,
       kind: 'renderer',
-      message: stale ? STALE_DEPLOY_WARNING : message,
+      message: chunkFetchError ? TRANSIENT_CHUNK_LOAD_MESSAGE : message,
       failedPacks: [],
       tileKitFailed: false,
     });
+    if (chunkFetchError) void this.probeStaleDeploy(seq);
   }
 
   private raiseSectorLoadError(error: SectorLoadErrorHud): void {
@@ -1460,6 +1470,7 @@ export class GameController implements GameActions {
     this.sectorLoadErrorBanner = null;
     this.sectorLoadError = null;
     this.pendingSectorRetry = null;
+    if (!this.verifiedStaleDeploy) this.clearScopedStorageWarning('stale_deploy');
     onPrepared?.();
     this.syncLoopRunState();
     this.syncInputCapture();
@@ -1469,17 +1480,15 @@ export class GameController implements GameActions {
   private checkPreparedSector(renderer: PixiRenderer, sectorId: CampaignSectorId): void {
     const loadErr = renderer.getLastSectorLoadError?.();
     if (loadErr) {
-      const stale = isStaleDeployError(loadErr.message);
-      if (stale) this.setScopedStorageWarning('stale_deploy', STALE_DEPLOY_WARNING);
       const seq = this.transitionSeq;
       this.raiseSectorLoadError({
         ...loadErr,
         sectorId,
         kind: 'assets',
-        message: stale ? STALE_DEPLOY_WARNING : loadErr.message,
+        message: loadErr.message,
         failedPacks: [...loadErr.failedPacks],
       });
-      if (!stale) void this.probeStaleDeploy(seq);
+      void this.probeStaleDeploy(seq);
       return;
     }
     this.finishSectorPrewarm(sectorId);
@@ -1715,6 +1724,7 @@ export class GameController implements GameActions {
     this.preparingSector = false;
     this.preparedSectorId = null;
     this.initialized = false;
+    this.verifiedStaleDeploy = false;
     for (const dispose of this.disposers.splice(0).reverse()) dispose();
     this.loop.dispose();
     this.inputPoller.detach();
@@ -3786,12 +3796,7 @@ export class GameController implements GameActions {
 
   private createDebugHost(): DebugHost {
     return {
-      getHud: () => {
-        const snap = this.hudStore.getSnapshot();
-        return this.world !== null && snap.screen === 'combat' && snap.tick !== this.world.tick
-          ? { ...snap, tick: this.world.tick }
-          : snap;
-      },
+      getHud: () => (this.world !== null ? this.buildHudSnapshot(this.world.tick, true) : this.hudStore.getSnapshot()),
       getWorld: () => this.world,
       startSortie: (opts) => this.startSortie(opts),
       selectWeapon: (pilot, weaponId) => this.selectWeapon(pilot, weaponId),
@@ -3974,11 +3979,13 @@ export class GameController implements GameActions {
     };
   }
 
-  private checkpointHud(): RunCheckpointHud | null {
+  private checkpointHud(pure = false): RunCheckpointHud | null {
     const cp = this.checkpoint;
     if (cp === null) {
-      this.cachedCheckpointRef = null;
-      this.cachedCheckpointHud = null;
+      if (!pure) {
+        this.cachedCheckpointRef = null;
+        this.cachedCheckpointHud = null;
+      }
       return null;
     }
     if (cp === this.cachedCheckpointRef && this.cachedCheckpointHud !== null) {
@@ -3997,24 +4004,27 @@ export class GameController implements GameActions {
       arcadePure: spec.arcadePure,
       savedAtIso: cp.savedAtIso,
     };
-    this.cachedCheckpointRef = cp;
-    this.cachedCheckpointHud = hud;
+    if (!pure) {
+      this.cachedCheckpointRef = cp;
+      this.cachedCheckpointHud = hud;
+    }
     return hud;
   }
 
-  private refitHud(world: WorldState | null): HudSnapshot['refitOffer'] {
+  private refitHud(world: WorldState | null, pure = false): HudSnapshot['refitOffer'] {
     if (!world) return this.idleRefit;
     const offer = world.refitOffer;
     if (offer.active) {
-      this.closedRefit = null;
+      if (!pure) this.closedRefit = null;
       return copyRefitOffer(offer);
     }
     // A closed bay only changes when a crate is deferred or a new bay has just closed.
     const cached = this.closedRefit;
     if (!cached || cached.deferredCrateCount !== offer.deferredCrateCount ||
         cached.sectorIndex !== offer.sectorIndex || cached.pickIndex !== offer.pickIndex) {
-      this.closedRefit = copyRefitOffer(offer);
-      return this.closedRefit;
+      const copy = copyRefitOffer(offer);
+      if (!pure) this.closedRefit = copy;
+      return copy;
     }
     return cached;
   }
@@ -4028,7 +4038,7 @@ export class GameController implements GameActions {
     return false;
   }
 
-  private resolveHudTick(world: WorldState | null): number {
+  private resolveThrottledHudTick(world: WorldState | null): number {
     if (world === null) return 0;
     for (let i = 0; i < 2; i++) {
       const p = world.players[i]!;
@@ -4058,7 +4068,8 @@ export class GameController implements GameActions {
     return prev.tick;
   }
 
-  private buildSnapshot(): HudSnapshot {
+  /** Builds a HUD snapshot; when `pure` is true, avoids mutating any throttle or cache fields. */
+  private buildHudSnapshot(tick: number, pure: boolean): HudSnapshot {
     const world = this.world;
     const latencyProbe: LatencyProbeSnapshot = !this.latencyProbeEnabled && !this.latencyMarkerEnabled ? this.idleLatency : {
       enabled: this.latencyProbeEnabled,
@@ -4075,10 +4086,13 @@ export class GameController implements GameActions {
     const p2Fallback = profile.lastP2Weapon ?? profile.lastP1Weapon;
     let pilots: HudSnapshot['pilots'];
     if (world === null) {
-      if (!this.idlePilots || this.idlePilots[0].weaponId !== profile.lastP1Weapon || this.idlePilots[1].weaponId !== p2Fallback) {
-        this.idlePilots = [createEmptyPilotHud(0, profile.lastP1Weapon), createEmptyPilotHud(1, p2Fallback)];
+      if (this.idlePilots && this.idlePilots[0].weaponId === profile.lastP1Weapon && this.idlePilots[1].weaponId === p2Fallback) {
+        pilots = this.idlePilots;
+      } else {
+        const nextIdle: HudSnapshot['pilots'] = [createEmptyPilotHud(0, profile.lastP1Weapon), createEmptyPilotHud(1, p2Fallback)];
+        if (!pure) this.idlePilots = nextIdle;
+        pilots = nextIdle;
       }
-      pilots = this.idlePilots;
     } else {
       pilots = [this.pilotHud(world.players[0], world), this.pilotHud(world.players[1], world)];
     }
@@ -4099,7 +4113,7 @@ export class GameController implements GameActions {
       sectorIndex: world?.timeline.sectorIndex ?? 0,
       sectorName: sectorDisplayName(sectorId, CONTENT_REGISTRY),
       sectorActIndex: sectorDef.actIndex,
-      tick: this.resolveHudTick(world),
+      tick,
       score: world?.economy.score ?? 0,
       medalChainBps: world?.economy.medalChainBps ?? 0,
       medalChainMaxBps: world === null ? MEDAL_CHAIN_MAX_BPS : medalChainMaxBps(world),
@@ -4119,13 +4133,13 @@ export class GameController implements GameActions {
       pilots,
       boss: this.bossHud(world),
       eliteActive: this.screen === 'combat' && world !== null && this.hasActiveMiniBoss(world),
-      refitOffer: this.refitHud(world),
+      refitOffer: this.refitHud(world, pure),
       banner: this.activeBanner !== null ? { ...this.activeBanner } : null,
       debrief: this.debrief,
       profileV4: profile,
       settings: profile.settings,
       hasCheckpoint: this.checkpoint !== null,
-      runCheckpoint: this.checkpointHud(),
+      runCheckpoint: this.checkpointHud(pure),
       upgradeNotice: this.upgradeNotice,
       tabLockConflict: this.tabLockConflict,
       storageWarning: this.storageWarning,
@@ -4144,6 +4158,6 @@ export class GameController implements GameActions {
   }
 
   private pushSnapshot(): void {
-    this.hudStore.setSnapshot(this.buildSnapshot());
+    this.hudStore.setSnapshot(this.buildHudSnapshot(this.resolveThrottledHudTick(this.world), false));
   }
 }

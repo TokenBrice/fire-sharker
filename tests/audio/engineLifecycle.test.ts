@@ -11,8 +11,10 @@ import {
   type SequencerSink,
 } from '@audio/sequencer';
 import { BGM_CLASSIC_S3, BGM_CLASSIC_S4 } from '@audio/tracks/classic';
+import * as trackLoader from '@audio/tracks/loader';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
+import type { FmTrackDef } from '@audio/types';
 
 interface RecordedGainParam {
   value: number;
@@ -890,5 +892,110 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
     expect(engine.getCurrentTrack()).toBeNull();
     expect(engine.sequencer.state).toBe('stopped');
     await engine.dispose();
+  });
+
+  it('R5-Astra #1: lazy FM ending tracks (bgm_victory, bgm_gameover, bgm_classic_victory) transition into bgm_debrief on a fresh lazy engine', async () => {
+    stubWorkletNode();
+    for (const endingId of ['bgm_victory', 'bgm_gameover', 'bgm_classic_victory'] as const) {
+      const h = makeFakeContext();
+      const engine = new AudioEngine({
+        createContext: () => h.ctx,
+        workletUrl: 'stub',
+        sequencerTimers: null,
+        lazyTracks: true,
+      });
+      await engine.unlock();
+      // Fresh lazy engine has NOT registered bgm_debrief yet.
+      expect(engine.sequencer.getTrack('bgm_debrief')).toBeUndefined();
+
+      engine.playMusic(endingId);
+      await vi.waitFor(() => {
+        expect(engine.sequencer.currentTrack).toBe(endingId);
+        expect(engine.sequencer.state).toBe('playing');
+      });
+
+      // Manually advance the AudioContext clock and tick the sequencer through end-of-track.
+      for (let i = 0; i < 4000 && engine.getCurrentTrack() === endingId; i++) {
+        h.rawCtx.currentTime += 0.05;
+        engine.sequencer.tick();
+      }
+      expect(engine.getCurrentTrack(), `${endingId} should transition desiredTrack to bgm_debrief`).toBe('bgm_debrief');
+
+      await vi.waitFor(() => {
+        expect(engine.sequencer.currentTrack, `${endingId} -> bgm_debrief active track`).toBe('bgm_debrief');
+        expect(engine.sequencer.state, `${endingId} -> bgm_debrief playing`).toBe('playing');
+      });
+      expect(engine.sequencer.getTrack('bgm_debrief')).toBeDefined();
+      await engine.dispose();
+    }
+  });
+
+  it('R5-Astra #4: lazy FM load completing while OS-suspended resumes automatically when ctx returns to running', async () => {
+    stubWorkletNode();
+    const h = makeFakeContext();
+    const engine = new AudioEngine({
+      createContext: () => h.ctx,
+      workletUrl: 'stub',
+      sequencerTimers: null,
+      lazyTracks: true,
+    });
+    await engine.unlock();
+    engine.playMusic('bgm_title');
+    expect(engine.isUnlocked).toBe(true);
+    expect(engine.sequencer.state).toBe('playing');
+
+    let resolveDeferredTrack!: (def: FmTrackDef) => void;
+    const deferredTrack = new Promise<FmTrackDef>((resolve) => {
+      resolveDeferredTrack = resolve;
+    });
+    const peekSpy = vi.spyOn(trackLoader, 'peekLoadedTrack').mockImplementation((id) =>
+      id === 'bgm_sector6' ? undefined : BGM_SECTOR2,
+    );
+    const loadSpy = vi.spyOn(trackLoader, 'loadTrackDef').mockImplementation((id) =>
+      id === 'bgm_sector6' ? deferredTrack : Promise.resolve(BGM_SECTOR2),
+    );
+    try {
+      // Request an unloaded lazy FM track; sequencer stops while loadTrackDef is in flight.
+      engine.playMusic('bgm_sector6');
+      expect(engine.sequencer.state).toBe('stopped');
+
+      // OS suspends ctx externally while the lazy FM import is still in flight.
+      h.rawCtx.state = 'suspended';
+
+      // Lazy FM import completes while OS-suspended: track is registered, playback stays deferred.
+      resolveDeferredTrack({ ...BGM_SECTOR2, id: 'bgm_sector6' });
+      await flushMicrotasks();
+      expect(engine.sequencer.getTrack('bgm_sector6')).toBeDefined();
+      expect(engine.sequencer.state).toBe('stopped');
+
+      // OS resumes ctx -> statechange fires refreshUnlocked() which must start the deferred FM track!
+      h.rawCtx.state = 'running';
+      h.rawCtx.dispatchStateChange();
+      await flushMicrotasks();
+      expect(engine.sequencer.currentTrack).toBe('bgm_sector6');
+      expect(engine.sequencer.state).toBe('playing');
+
+      // Guard: stopMusic() while OS-suspended must NOT restart on subsequent ctx statechange.
+      h.rawCtx.state = 'suspended';
+      engine.stopMusic();
+      h.rawCtx.state = 'running';
+      h.rawCtx.dispatchStateChange();
+      await flushMicrotasks();
+      expect(engine.getCurrentTrack()).toBeNull();
+      expect(engine.sequencer.state).toBe('stopped');
+
+      // Guard: pauseMusic() while OS-suspended with deferred load must NOT restart on ctx statechange.
+      h.rawCtx.state = 'suspended';
+      engine.playMusic('bgm_sector6');
+      engine.pauseMusic();
+      h.rawCtx.state = 'running';
+      h.rawCtx.dispatchStateChange();
+      await flushMicrotasks();
+      expect(engine.sequencer.state).toBe('stopped');
+    } finally {
+      peekSpy.mockRestore();
+      loadSpy.mockRestore();
+      await engine.dispose();
+    }
   });
 });

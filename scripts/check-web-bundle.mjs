@@ -1,35 +1,29 @@
 // Web-bundle guard:
 // 1. `dist/` must never link the Tauri SDK (`@tauri-apps/*`, `__TAURI_INTERNALS__`).
-// 2. `dist/` JS chunks must never leak server-only `ws` or `node:*` imports.
+// 2. `dist/` JS chunks must never leak server-only `ws`, `ws/*`, or `node:*` imports (AST-verified).
 // 3. Every local `./...` link/script referenced in `dist/index.html` must exist in `dist/`.
-// 4. Flight Deck startup payload (index.html + entry scripts + modulepreloads + stylesheets)
-//    must stay within the tight gzip ceiling and never eagerly preload async combat/render chunks.
+// 4. Flight Deck startup payload (index.html + entry scripts + modulepreloads + stylesheets +
+//    recursively traversed static JS `import`/`export ... from` graph, ignoring dynamic `import()`)
+//    must stay within the tight gzip ceiling and never eagerly load async combat/render/audio chunks.
 // 5. With `--post-strip`: `dist/` must contain zero `.map` files and zero `sourceMappingURL=` refs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import ts from 'typescript';
 
 const defaultRootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const MAX_STARTUP_GZIP_BYTES = 540 * 1024;
 const BANNED_TAURI_PATTERNS = [/@tauri-apps/, /__TAURI_INTERNALS__/];
-const BANNED_SERVER_PATTERNS = [
-  /\bfrom\s*["']node:(?:fs|http|https|net|tls|path|crypto|url|os|child_process|stream|buffer|zlib|worker_threads)\b/,
-  /\bimport\s*\(\s*["']node:/,
-  /\brequire\s*\(\s*["']node:/,
-  /\bfrom\s*["']ws["']/,
-  /\bimport\s*\(\s*["']ws["']\s*\)/,
-  /\brequire\s*\(\s*["']ws["']\s*\)/,
-];
-const FORBIDDEN_STARTUP_PRELOAD_PREFIXES = [
-  'pixi-',
-  'render-core-',
-  'render-bakery-',
-  'render-terrain-',
-  'ui-online-',
-  'ui-combat-',
-  'audio-tracks-',
+const FORBIDDEN_STARTUP_CHUNK_PREFIXES = [
+  'pixi',
+  'render-core',
+  'render-bakery',
+  'render-terrain',
+  'ui-online',
+  'ui-combat',
+  'audio-tracks',
 ];
 const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.html', '.css', '.json', '.map', '.txt']);
 const JS_EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);
@@ -46,14 +40,76 @@ function collectFiles(dir) {
   return results;
 }
 
+/**
+ * Extract static (`import`/`export ... from`) and dynamic (`import()`/`require()`) module specifiers
+ * from a JS module using the TypeScript AST parser (ignoring string literals in normal code/comments).
+ * @param {string} filePath
+ * @param {string} sourceText
+ * @returns {{ staticSpecifiers: string[], dynamicSpecifiers: string[] }}
+ */
+export function extractJsModuleSpecifiers(filePath, sourceText) {
+  const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  /** @type {string[]} */
+  const staticSpecifiers = [];
+  /** @type {string[]} */
+  const dynamicSpecifiers = [];
+
+  /** @param {ts.Node} node */
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node)) {
+      if (ts.isStringLiteralLike(node.moduleSpecifier)) {
+        staticSpecifiers.push(node.moduleSpecifier.text);
+      }
+    } else if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+        staticSpecifiers.push(node.moduleSpecifier.text);
+      }
+    } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
+      const arg0 = node.arguments[0];
+      if (ts.isStringLiteralLike(arg0)) {
+        if (
+          node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === 'require')
+        ) {
+          dynamicSpecifiers.push(arg0.text);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  ts.forEachChild(sf, visit);
+  return { staticSpecifiers, dynamicSpecifiers };
+}
+
+/** @param {string} specifier */
+function isBannedServerSpecifier(specifier) {
+  return specifier === 'ws' || specifier.startsWith('ws/') || specifier.startsWith('node:');
+}
+
+/** @param {string} fileBaseName */
+function matchingForbiddenChunkPrefix(fileBaseName) {
+  for (const prefix of FORBIDDEN_STARTUP_CHUNK_PREFIXES) {
+    if (
+      fileBaseName.startsWith(`${prefix}-`) ||
+      fileBaseName === `${prefix}.js` ||
+      fileBaseName === `${prefix}.mjs` ||
+      fileBaseName === `${prefix}.cjs`
+    ) {
+      return prefix;
+    }
+  }
+  return null;
+}
+
 /** @param {string} html */
 function parseIndexHtmlRefs(html) {
   /** @type {Set<string>} */
   const allLocalRefs = new Set();
   /** @type {Set<string>} */
   const startupRefs = new Set();
-  /** @type {string[]} */
-  const modulePreloads = [];
+  /** @type {Set<string>} */
+  const startupJsEntries = new Set();
 
   for (const match of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
     const tag = match[1].toLowerCase();
@@ -67,15 +123,15 @@ function parseIndexHtmlRefs(html) {
     if (tag === 'script' || rel === 'modulepreload' || rel === 'stylesheet') {
       startupRefs.add(ref);
     }
-    if (tag === 'link' && rel === 'modulepreload') {
-      modulePreloads.push(ref);
+    if (tag === 'script' || (tag === 'link' && rel === 'modulepreload')) {
+      startupJsEntries.add(ref);
     }
   }
 
   return {
     allLocalRefs: [...allLocalRefs],
     startupRefs: [...startupRefs],
-    modulePreloads,
+    startupJsEntries: [...startupJsEntries],
   };
 }
 
@@ -119,6 +175,8 @@ export function checkWebBundle(options = {}) {
   const files = collectFiles(distDir);
   const textFiles = files.filter((f) => TEXT_EXTENSIONS.has(path.extname(f)));
   let bytesScanned = 0;
+  /** @type {Map<string, { staticSpecifiers: string[], dynamicSpecifiers: string[] }>} */
+  const jsSpecifiersByPath = new Map();
 
   for (const file of textFiles) {
     const ext = path.extname(file);
@@ -132,8 +190,14 @@ export function checkWebBundle(options = {}) {
       if (pattern.test(text)) violations.push(`${rel}: matches ${pattern}`);
     }
     if (JS_EXTENSIONS.has(ext)) {
-      for (const pattern of BANNED_SERVER_PATTERNS) {
-        if (pattern.test(text)) violations.push(`${rel}: leaks server-only import (${pattern})`);
+      const parsed = extractJsModuleSpecifiers(file, text);
+      jsSpecifiersByPath.set(path.resolve(file), parsed);
+      const seenBanned = new Set();
+      for (const specifier of [...parsed.staticSpecifiers, ...parsed.dynamicSpecifiers]) {
+        if (isBannedServerSpecifier(specifier) && !seenBanned.has(specifier)) {
+          seenBanned.add(specifier);
+          violations.push(`${rel}: leaks server-only import '${specifier}'`);
+        }
       }
     }
     if (postStrip && MAP_REF_EXTENSIONS.has(ext) && text.includes('sourceMappingURL=')) {
@@ -159,31 +223,74 @@ export function checkWebBundle(options = {}) {
     startupGzipBytes += htmlGzip;
     startupFiles.push({ ref: './index.html', rawBytes: indexBuf.length, gzipBytes: htmlGzip });
 
-    const { allLocalRefs, startupRefs, modulePreloads } = parseIndexHtmlRefs(indexHtml);
+    const { allLocalRefs, startupRefs, startupJsEntries } = parseIndexHtmlRefs(indexHtml);
     const resolvedDist = path.resolve(distDir);
+    /** @param {string} target */
+    const isWithinDist = (target) => target === resolvedDist || target.startsWith(resolvedDist + path.sep);
+    /** @param {string} target */
+    const distRefOf = (target) => `./${path.relative(resolvedDist, target).split(path.sep).join('/')}`;
 
     for (const ref of allLocalRefs) {
       const cleanRel = ref.split(/[?#]/)[0].slice(2);
       const target = path.resolve(distDir, cleanRel);
-      const withinDist = target === resolvedDist || target.startsWith(resolvedDist + path.sep);
-      if (!withinDist || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
+      if (!isWithinDist(target) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
         violations.push(`dist/index.html references missing local asset '${ref}'`);
       }
     }
 
-    for (const ref of modulePreloads) {
-      const base = path.basename(ref.split(/[?#]/)[0]);
-      for (const forbidden of FORBIDDEN_STARTUP_PRELOAD_PREFIXES) {
-        if (base.startsWith(forbidden)) {
-          violations.push(`dist/index.html eagerly preloads async chunk '${base}' (forbidden prefix '${forbidden}')`);
+    /** @type {Map<string, string>} */
+    const startupTargets = new Map();
+    /** @type {string[]} */
+    const jsQueue = [];
+    /** @type {Set<string>} */
+    const queuedJs = new Set();
+
+    const enqueueStartupTarget = (target, ref, traverseJs) => {
+      if (!isWithinDist(target) || !fs.existsSync(target) || !fs.statSync(target).isFile()) return false;
+      if (!startupTargets.has(target)) {
+        startupTargets.set(target, ref);
+      }
+      if (traverseJs && JS_EXTENSIONS.has(path.extname(target)) && !queuedJs.has(target)) {
+        queuedJs.add(target);
+        jsQueue.push(target);
+      }
+      return true;
+    };
+
+    const startupJsEntrySet = new Set(startupJsEntries);
+    for (const ref of startupRefs) {
+      const cleanRel = ref.split(/[?#]/)[0].slice(2);
+      const target = path.resolve(distDir, cleanRel);
+      enqueueStartupTarget(target, ref, startupJsEntrySet.has(ref));
+    }
+
+    // Traverse static `import` / `export ... from` edges recursively from startup entry scripts
+    // and modulepreloads (ignoring dynamic `import(...)` expressions).
+    for (let i = 0; i < jsQueue.length; i++) {
+      const currentAbs = jsQueue[i];
+      let parsed = jsSpecifiersByPath.get(currentAbs);
+      if (!parsed) {
+        parsed = extractJsModuleSpecifiers(currentAbs, fs.readFileSync(currentAbs, 'utf8'));
+        jsSpecifiersByPath.set(currentAbs, parsed);
+      }
+      for (const spec of parsed.staticSpecifiers) {
+        const cleanSpec = spec.split(/[?#]/)[0];
+        if (!cleanSpec.startsWith('./') && !cleanSpec.startsWith('../')) continue;
+        const target = path.resolve(path.dirname(currentAbs), cleanSpec);
+        if (!enqueueStartupTarget(target, distRefOf(target), true)) {
+          violations.push(`${path.relative(rootDir, currentAbs)} statically imports missing local module '${spec}'`);
         }
       }
     }
 
-    for (const ref of startupRefs) {
-      const cleanRel = ref.split(/[?#]/)[0].slice(2);
-      const target = path.resolve(distDir, cleanRel);
-      if (!fs.existsSync(target) || !fs.statSync(target).isFile()) continue;
+    for (const [target, ref] of startupTargets.entries()) {
+      const base = path.basename(target);
+      const forbidden = matchingForbiddenChunkPrefix(base);
+      if (forbidden !== null) {
+        violations.push(
+          `Flight Deck startup eagerly loads async chunk '${base}' (forbidden prefix '${forbidden}')`,
+        );
+      }
       const buf = fs.readFileSync(target);
       const gz = zlib.gzipSync(buf, { level: 9 }).length;
       startupGzipBytes += gz;

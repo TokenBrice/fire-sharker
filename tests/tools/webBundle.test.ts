@@ -105,6 +105,62 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
     expect(res.violations.some((v) => v.includes('ui-combat-456.js'))).toBe(true);
   });
 
+  it('R5-Astra #8: detects side-effect ws/node:* imports, ws/* subpaths, and arbitrary node:* builtins via AST without string false positives', () => {
+    const { rootDir, distDir } = makeFixture({
+      'index.html': '<!doctype html><script type="module" src="./assets/index-a.js"></script>',
+      'assets/index-a.js': [
+        'import "ws";',
+        'import "node:fs";',
+        'import { EventEmitter } from "node:events";',
+        'export { default } from "ws/lib/websocket.js";',
+        'console.log(EventEmitter);',
+      ].join('\n'),
+    });
+    const res = checkWebBundle({ rootDir, distDir });
+    expect(res.ok).toBe(false);
+    expect(res.violations.some((v) => v.includes("'ws'"))).toBe(true);
+    expect(res.violations.some((v) => v.includes("'node:fs'"))).toBe(true);
+    expect(res.violations.some((v) => v.includes("'node:events'"))).toBe(true);
+    expect(res.violations.some((v) => v.includes("'ws/lib/websocket.js'"))).toBe(true);
+
+    // String literals mentioning server-like syntax must not trigger false positives.
+    const cleanFixture = makeFixture({
+      'index.html': '<!doctype html><script type="module" src="./assets/index-clean.js"></script>',
+      'assets/index-clean.js': 'const doc = `import "ws"; import { EventEmitter } from "node:events";`; console.log(doc);',
+    });
+    const cleanRes = checkWebBundle(cleanFixture);
+    expect(cleanRes.ok, cleanRes.violations.join('\n')).toBe(true);
+  });
+
+  it('R5-Astra #9: traverses static import/export edges from entry scripts, catches unpreloaded forbidden chunks, accounts for their gzip bytes, and ignores dynamic import()', () => {
+    const bigPayload = 'export const payload = "' + 'FIRE_SHARKER_'.repeat(500) + '";';
+    const { rootDir, distDir } = makeFixture({
+      'index.html': '<!doctype html><script type="module" src="./assets/index-entry.js"></script>',
+      'assets/index-entry.js': [
+        'import { helper } from "./shared-helper.js";',
+        'export const lazyOnly = () => import("./ui-combat-lazy.js");',
+        'console.log(helper);',
+      ].join('\n'),
+      'assets/shared-helper.js': 'import { payload } from "./pixi-demo.js"; export const helper = payload;',
+      'assets/pixi-demo.js': bigPayload,
+      'assets/ui-combat-lazy.js': 'export const combat = 1;',
+    });
+    const res = checkWebBundle({ rootDir, distDir });
+    expect(res.ok).toBe(false);
+    // Catches static transitive import of ./pixi-demo.js even without <link rel="modulepreload">.
+    expect(res.violations.some((v) => v.includes('pixi-demo.js') && v.includes("'pixi'"))).toBe(true);
+    // Does NOT flag dynamic import("./ui-combat-lazy.js") as eager startup.
+    expect(res.violations.some((v) => v.includes('ui-combat-lazy.js'))).toBe(false);
+    // Accounts for every transitively static-imported chunk in startupFiles & startupGzipBytes.
+    const refs = res.startupFiles.map((f) => f.ref);
+    expect(refs).toContain('./assets/shared-helper.js');
+    expect(refs).toContain('./assets/pixi-demo.js');
+    expect(refs).not.toContain('./assets/ui-combat-lazy.js');
+    const pixiEntry = res.startupFiles.find((f) => f.ref === './assets/pixi-demo.js');
+    expect(pixiEntry?.gzipBytes ?? 0).toBeGreaterThan(0);
+    expect(res.startupGzipBytes).toBe(res.startupFiles.reduce((sum, f) => sum + f.gzipBytes, 0));
+  });
+
   it('enforces the startup gzip ceiling and --post-strip source map ban', () => {
     const { rootDir, distDir } = makeFixture({
       'index.html': '<!doctype html><script type="module" src="./assets/index-a.js"></script><link rel="stylesheet" href="./assets/a.css" />',
