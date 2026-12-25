@@ -158,6 +158,23 @@ function RoomPausedDialog({
   );
 }
 
+function combatOverlaysEqual(
+  prev: { readonly snapshot: HudSnapshot; readonly actions: GameActions },
+  next: { readonly snapshot: HudSnapshot; readonly actions: GameActions },
+): boolean {
+  if (prev.actions !== next.actions) return false;
+  if (prev.snapshot === next.snapshot) return true;
+  return (
+    activeOverlay(prev.snapshot) === null &&
+    activeOverlay(next.snapshot) === null &&
+    prev.snapshot.preparingSector !== true &&
+    next.snapshot.preparingSector !== true &&
+    prev.snapshot.paused === false &&
+    next.snapshot.paused === false &&
+    prev.snapshot.online === next.snapshot.online
+  );
+}
+
 export const CombatOverlays = memo(function CombatOverlays({
   snapshot,
   actions,
@@ -223,4 +240,4 @@ export const CombatOverlays = memo(function CombatOverlays({
       {loadingChip}
     </>
   );
-});
+}, combatOverlaysEqual);

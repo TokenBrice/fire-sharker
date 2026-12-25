@@ -47,7 +47,8 @@ import {
   weaponLevelDelta,
   weaponPatternLabel,
 } from '@ui/format';
-import { CombatFrame, LEVEL_UP_FLASH_TICKS, levelUpReducer } from '@ui/hud/CombatFrame';
+import { CombatFrame, LEVEL_UP_FLASH_TICKS, PilotPanel, levelUpReducer } from '@ui/hud/CombatFrame';
+import { CombatOverlays } from '@ui/overlays/CombatOverlays';
 import { V8WingCabinet } from '@ui/hud/V8WingCabinet';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { promptGlyphs } from '@ui/kit';
@@ -2294,5 +2295,111 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-banner\s*\{/);
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-v8-wing-cab\.is-left\.has-dossier \.fs-v8-cab-plate\.is-speaker/);
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-debrief-head\.has-stamps \.fs-r2-ending-plate\s*\{[^}]*mask-image:\s*linear-gradient/);
+  });
+
+  it('R5-Neon #3 & #4: PilotPanel and CombatOverlays React.memo comparators skip renders on unrelated combat HUD updates', () => {
+    const actions = mockActions();
+    const pilotRenderSpy = vi.spyOn(
+      PilotPanel as unknown as { type: (props: unknown) => unknown },
+      'type',
+    );
+    const overlaysRenderSpy = vi.spyOn(
+      CombatOverlays as unknown as { type: (props: unknown) => unknown },
+      'type',
+    );
+
+    const base = createHudFixture({
+      screen: 'combat',
+      mode: 'coop',
+      tick: 120,
+      score: 1_000,
+      boss: { ...createHudFixture().boss, active: true, bossId: 'boss_s1_colossus', coreHpSub: 1000, coreMaxHpSub: 1000 },
+    });
+
+    // Mount PilotPanel (P1) and CombatOverlays directly.
+    const c = mount(
+      createElement(
+        'div',
+        null,
+        createElement(PilotPanel, { p: base.pilots[0], s: base }),
+        createElement(CombatOverlays, { snapshot: base, actions }),
+      ),
+    );
+    expect(pilotRenderSpy).toHaveBeenCalledTimes(1);
+    expect(overlaysRenderSpy).toHaveBeenCalledTimes(1);
+
+    // Push unrelated HUD updates (score, boss HP, medal chain, P2 stats, freshly cloned P1 snapshot with identical fields):
+    // neither PilotPanel nor CombatOverlays should re-render.
+    const nextUnrelated = createHudFixture({
+      ...base,
+      score: 25_000,
+      medalChainBps: 15_000,
+      boss: { ...base.boss, coreHpSub: 400, elapsedTicks: 300 },
+      pilots: [
+        {
+          ...base.pilots[0],
+          modules: [...base.pilots[0].modules],
+          combatStats: { ...base.pilots[0].combatStats },
+          stats: { ...base.pilots[0].stats },
+          iFrames: 12,
+        },
+        {
+          ...base.pilots[1],
+          lives: 1,
+          capacitorPercent: 85,
+          stats: { ...base.pilots[1].stats, kills: 99 },
+        },
+      ],
+    });
+    act(() => {
+      root!.render(
+        createElement(
+          'div',
+          null,
+          createElement(PilotPanel, { p: nextUnrelated.pilots[0], s: nextUnrelated }),
+          createElement(CombatOverlays, { snapshot: nextUnrelated, actions }),
+        ),
+      );
+    });
+    expect(pilotRenderSpy).toHaveBeenCalledTimes(1);
+    expect(overlaysRenderSpy).toHaveBeenCalledTimes(1);
+
+    // Changing P1's own telemetry re-renders PilotPanel (and STILL skips CombatOverlays).
+    const nextPilotChanged = {
+      ...nextUnrelated,
+      pilots: [
+        { ...nextUnrelated.pilots[0], capacitorPercent: 64 },
+        nextUnrelated.pilots[1],
+      ] as const,
+    };
+    act(() => {
+      root!.render(
+        createElement(
+          'div',
+          null,
+          createElement(PilotPanel, { p: nextPilotChanged.pilots[0], s: nextPilotChanged }),
+          createElement(CombatOverlays, { snapshot: nextPilotChanged, actions }),
+        ),
+      );
+    });
+    expect(pilotRenderSpy).toHaveBeenCalledTimes(2);
+    expect(overlaysRenderSpy).toHaveBeenCalledTimes(1);
+    expect(byId(c, 'hud-capacitor-p1').textContent).toBe('64%');
+
+    // Opening pause re-renders CombatOverlays (and skips PilotPanel since pilot telemetry is unchanged).
+    const nextPaused = { ...nextPilotChanged, paused: true };
+    act(() => {
+      root!.render(
+        createElement(
+          'div',
+          null,
+          createElement(PilotPanel, { p: nextPaused.pilots[0], s: nextPaused }),
+          createElement(CombatOverlays, { snapshot: nextPaused, actions }),
+        ),
+      );
+    });
+    expect(pilotRenderSpy).toHaveBeenCalledTimes(2);
+    expect(overlaysRenderSpy).toHaveBeenCalledTimes(2);
+    expect(q(c, 'pause-overlay')).not.toBeNull();
   });
 });

@@ -18,7 +18,6 @@ export type SpriteOpts = SpriteExtra & Partial<Pick<BossOverlaySprite, 'alpha' |
 interface WriterPoolState {
   readonly items: BossOverlaySprite[];
   used: number;
-  lastLen: number;
 }
 
 /** Bind the pack prefix once. Support both the positional and object styles used by the rigs. */
@@ -30,9 +29,9 @@ export function spriteWriter(prefix: string, opacity = clamp01) {
   ): void {
     let state = pools.get(out);
     if (!state) {
-      state = { items: [], used: 0, lastLen: 0 };
+      state = { items: [], used: 0 };
       pools.set(out, state);
-    } else if (out.length === 0 || out.length < state.lastLen) {
+    } else if (out.length === 0) {
       state.used = 0;
     }
     const opts = typeof options === 'number' ? extra : options;
@@ -69,7 +68,6 @@ export function spriteWriter(prefix: string, opacity = clamp01) {
     else if (sprite.flashPartId !== undefined) delete sprite.flashPartId;
     state.used++;
     out.push(sprite);
-    state.lastLen = out.length;
   };
 }
 

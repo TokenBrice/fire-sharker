@@ -384,6 +384,25 @@ export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | nu
 }
 
 /**
+ * Consume the decoded stage pack bundle for `sectorId`. On a completed prefetch hit, promotes
+ * `prefetchedStageBundle` into the active `decodedStage*` slot and clears the prefetch slot so
+ * the outgoing stage's boss/landmark RGBA sheets are released from CPU RAM immediately.
+ */
+export function consumeV8StagePackBundle(sectorId: string): V8LoadedPackBundle | null {
+  if (decodedStageSectorId === sectorId) return decodedStageBundle;
+  if (prefetchedStageSectorId === sectorId && prefetchedStageBundle !== null) {
+    const bundle = prefetchedStageBundle;
+    decodedStageSectorId = sectorId;
+    decodedStageBundle = bundle;
+    prefetchedStageSectorId = null;
+    prefetchedStageBundle = null;
+    prefetchedStagePromise = null;
+    return bundle;
+  }
+  return null;
+}
+
+/**
  * Non-blocking background fetch/decode of `sectorId`'s lazy sprite packs into a separate 1-slot
  * prefetch cache without disturbing the active `decodedStageSectorId` slot or VRAM.
  * Errors are ignored silently (real `loadV8StagePacks` handles error reporting & retries).
@@ -429,19 +448,18 @@ export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle |
   if (!dirs.length) return Promise.resolve(null);
   const reqSeq = ++latestStageRequestSeq;
   stageLatestReqSeq.set(sectorId, reqSeq);
-  const hit = peekV8StagePackBundle(sectorId);
+  const hit = consumeV8StagePackBundle(sectorId);
   if (hit) {
-    if (prefetchedStageSectorId === sectorId && prefetchedStageBundle === hit) {
-      decodedStageSectorId = sectorId;
-      decodedStageBundle = hit;
-      prefetchedStageSectorId = null;
-      prefetchedStageBundle = null;
-    }
     return Promise.resolve(hit);
   }
   let p = stageBundleLoading.get(sectorId);
   if (!p) {
     const inflightPrefetch = prefetchedStageSectorId === sectorId ? prefetchedStagePromise : null;
+    if (inflightPrefetch !== null) {
+      prefetchedStageSectorId = null;
+      prefetchedStageBundle = null;
+      prefetchedStagePromise = null;
+    }
     const basePromise = inflightPrefetch
       ? inflightPrefetch.then((bundle) => (bundle && bundle.dirs.length === dirs.length ? bundle : Promise.all(dirs.map(loadPack)).then((list) => packBundleFrom(list.filter((x): x is V8LoadedPack => x !== null)))))
       : Promise.all(dirs.map(loadPack)).then((list) => {
@@ -465,6 +483,7 @@ export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle |
         if (prefetchedStageSectorId === sectorId) {
           prefetchedStageSectorId = null;
           prefetchedStageBundle = null;
+          prefetchedStagePromise = null;
         }
       }
       return bundle;

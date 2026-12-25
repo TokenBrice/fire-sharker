@@ -58,8 +58,8 @@ const TAKEOFF_POST_IFRAMES_TICKS = 30;
 const LINKED_TURRET_ENEMY_ID: EnemyId = 'enemy_heavy_turret';
 
 export interface TimelineStepResult {
-  shouldSpawnBoss: BossId | null;
-  sectorFinished: boolean;
+  readonly shouldSpawnBoss: BossId | null;
+  readonly sectorFinished: boolean;
 }
 
 const TIMELINE_RESULT_IDLE: TimelineStepResult = { shouldSpawnBoss: null, sectorFinished: false };

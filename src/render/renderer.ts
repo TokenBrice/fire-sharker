@@ -140,6 +140,7 @@ import { ChunkTerrainField } from './terrain/sector7Volcano';
 import { CoreStageTileField } from './terrain/stageTiles/coreStageTileField';
 import { TerrainRibbon } from './terrain/terrainRibbon';
 import {
+  consumeV8StagePackBundle,
   corePackDirs,
   hasV8PackLoaderAvailable,
   loadV8CorePacks,
@@ -157,6 +158,7 @@ import {
   type V8SpritePack,
   type V8UnitRig,
 } from './sprites/v8Packs';
+import { withLoadTimeout } from './loadTimeout';
 import { v8JetAttachments, v8PlaneRig, type JetAttachments } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { WASP_MUZZLE_DY, v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
@@ -2644,19 +2646,20 @@ export class PixiRenderer {
     if (!peekStageTileData(sectorId)) {
       const kit = stageTileKit(sectorId);
       if (kit) {
-        const req = kit.def
-          .load()
+        const req = withLoadTimeout((signal) => kit.def.load(signal))
           .then((src) => {
-            if (this.disposed || this.prefetchedSectorId !== sectorId) return null;
+            if (this.disposed || stageTileKit(sectorId) !== kit) return null;
             const decoded = decodeStageTiles(kit, src);
-            if (!this.disposed && this.prefetchedSectorId === sectorId) {
+            if (this.prefetchedSectorId === sectorId && this.prefetchedTilePromise === req) {
               this.prefetchedTileData = decoded;
+              this.prefetchedTilePromise = null;
             }
             return decoded;
           })
           .catch(() => {
             if (this.prefetchedTilePromise === req) {
               this.prefetchedTilePromise = null;
+              this.prefetchedSectorId = null;
             }
             return null;
           });
@@ -2688,7 +2691,7 @@ export class PixiRenderer {
       ? null
       : this.v8StageSectorId === sectorId
         ? this.v8StageBundle
-        : peekV8StagePackBundle(sectorId);
+        : consumeV8StagePackBundle(sectorId);
     const coreMissingBefore =
       !this.customBaked &&
       hasV8PackLoaderAvailable() &&
