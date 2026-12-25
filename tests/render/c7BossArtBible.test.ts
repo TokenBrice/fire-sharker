@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c7-boss');
 
 /** Pinned SHA-256 hashes of the committed c7-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '9d521ba9f7daa77cdd1c92a7c68c20368e17b19ada2ef21c042e2bd45952eb35',
-  image: '75c35afa24b2ca2b0e7f3612da98ec4e96bdb652f59e5923326ab85f26da81a2',
+  manifest: 'd73477911e931701e0a6d6bbe5ae218d1c9dd5aa3e2a349664d71a59d4c5777b',
+  image: '9e97b5bd64e492acbce80a1dec85dd8bfe3ff783f36e4e3eef008ef9726b5f7a',
 } as const;
 
 interface Entry {
@@ -220,6 +220,20 @@ describe('v0.8 art bible: Stage 7 boss pack (assets/sprites/c7-boss)', () => {
       // Zero wing-on-wing overlap at the sim's minimum 76 px center-to-center spacing
       expect((lead.bbox[0] + w.bbox[0]) / 2, `${s} clears lead wing`).toBeLessThanOrEqual(76);
       expect(inspect(byId.get(`v8b_c7_${s}_t0_bp1`)!).bbox[0]).toBeLessThan(w.bbox[0]);
+    }
+  });
+
+  it('slim core hatch: all three core states fit within the 19 px lead fuselage and shutters align cleanly', () => {
+    for (const st of ['locked', 'bay', 'exposed'] as const) {
+      const e = byId.get(`v8b_c7_core_${st}`)!;
+      const info = inspect(e);
+      expect(info.bbox[0], `v8b_c7_core_${st} opaque width <= 19 px`).toBeLessThanOrEqual(19);
+    }
+    for (const side of ['l', 'r'] as const) {
+      const e = byId.get(`v8b_c7_shutter_${side}`)!;
+      const info = inspect(e);
+      expect(info.bbox[0], `v8b_c7_shutter_${side} opaque width <= 9 px`).toBeLessThanOrEqual(9);
+      expect(info.orphans, `v8b_c7_shutter_${side} orphans`).toBe(0);
     }
   });
 

@@ -12,6 +12,7 @@ import { withLoadTimeout } from '../../loadTimeout';
 import { remapRgbaForVision } from './visibility';
 import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
+import { V8_PACK_MAX_RETRIES } from '../../sprites/v8Packs';
 import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
 import { stageSeaLight, type SeaLight } from './seaLight';
@@ -21,6 +22,9 @@ const PAD = 8; // logical rows above/below the field (screen shake)
 const BUF_W = MAP_COLS * TILE;
 const BUF_H = PLAYFIELD_H + 2 * PAD;
 const GLINT_ZONES = new Set<number>([SPECIAL_BASE + SEA_ZONE.DEEP, SPECIAL_BASE + SEA_ZONE.DARK, SPECIAL_BASE + SEA_ZONE.SHELF]);
+/** Bounded fallback landmark pack load attempts (1 initial + `V8_PACK_MAX_RETRIES` retries). */
+export const STAGE_LANDMARK_PACK_MAX_ATTEMPTS = 1 + V8_PACK_MAX_RETRIES;
+const PACK_RETRY_BASE_DELAY_MS = 250;
 
 /** Pack sprite id for a map landmark anchor: `v8_landmark_<type>` → `<prefix><type>` (Classic Stage 2: `v8p_lm_`). */
 export function landmarkSpriteId(mapId: string, prefix = 'v8p_lm_'): string {
@@ -141,6 +145,10 @@ export class StageTileOverlay {
   // Null caches a failed readback or a frame with no relevant colours.
   private readonly remapped = new Map<Texture, Texture<BufferImageSource> | null>();
   private packLoading = false;
+  private packAttempts = 0;
+  private packFailedAtMs = 0;
+  private packRetryDelayMs = 0;
+  private packUrlKey: string | null = null;
   private destroyed = false;
   private paintedTop = Number.NaN;
   private paintedFrame = -1;
@@ -253,15 +261,35 @@ export class StageTileOverlay {
     this.seaSource.update();
   }
 
-  /** Force the animated sea buffer to repaint from scratch on the next `update()`. */
+  /** Force the animated sea buffer to repaint from scratch and reset landmark pack retry backoff on the next `update()`. */
   invalidate(): void {
     this.paintedTop = Number.NaN;
+    this.packAttempts = 0;
+    this.packFailedAtMs = 0;
+    this.packRetryDelayMs = 0;
+  }
+
+  /** Reset cached sea rows and landmark pack retry backoff. */
+  reset(): void {
+    this.invalidate();
   }
 
   private loadOwnPack(): void {
     const lm = this.kit.def.landmarks;
     if (this.packLoading || !lm || this.destroyed) return;
+    if (this.packUrlKey !== lm.imageUrl) {
+      this.packUrlKey = lm.imageUrl;
+      this.packAttempts = 0;
+      this.packFailedAtMs = 0;
+      this.packRetryDelayMs = 0;
+    }
+    if (this.packAttempts >= STAGE_LANDMARK_PACK_MAX_ATTEMPTS) return;
+    if (this.packRetryDelayMs > 0) {
+      const elapsed = Date.now() - this.packFailedAtMs;
+      if (elapsed >= 0 && elapsed < this.packRetryDelayMs) return;
+    }
     this.packLoading = true;
+    this.packAttempts += 1;
     withLoadTimeout(async (timeoutSignal) => {
       const controller = new AbortController();
       const onAbort = () => controller.abort();
@@ -285,6 +313,9 @@ export class StageTileOverlay {
       .then(({ sheet, manifest }) => {
         this.packLoading = false;
         if (this.destroyed) return;
+        this.packAttempts = 0;
+        this.packFailedAtMs = 0;
+        this.packRetryDelayMs = 0;
         const source = new BufferImageSource({
           resource: sheet.data,
           width: sheet.width,
@@ -305,7 +336,11 @@ export class StageTileOverlay {
       })
       .catch((err: unknown) => {
         this.packLoading = false;
-        if (!this.destroyed) console.warn(`${this.data.sectorId} landmark pack failed to load`, err);
+        if (!this.destroyed) {
+          this.packFailedAtMs = Date.now();
+          this.packRetryDelayMs = PACK_RETRY_BASE_DELAY_MS * (1 << (this.packAttempts - 1));
+          console.warn(`${this.data.sectorId} landmark pack failed to load`, err);
+        }
       });
   }
 

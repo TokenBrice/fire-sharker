@@ -218,19 +218,19 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const tx = 135 - s.x;
 
   // ── Ground: transverse gantry trestles seated onto the scrolling viaduct deck + fortress traverse bogies + viaduct end-trucks
-  for (const ty of V8_C4_TRESTLE_YS) {
-    emit('v8b_c4_trestle_sil', tx + 4, ty + dy + 6, 'under', 0.36 * fade);
-    emit('v8b_c4_trestle', tx, ty + dy, 'under', fade);
-  }
-  if (!hulk) {
-    const f = mod(Math.floor(s.x / V8_C4_BOGIE_PX), V8_C4_BOGIE_FRAMES);
-    for (const [x, y] of V8_C4_BOGIES) emit(`v8b_c4_bogie_${f}`, x, y, 'under');
-    emit('v8b_c4_hull_sil', V8_C4_HULL_SHADOW[0], V8_C4_HULL_SHADOW[1], 'under', 0.5);
-  } else {
-    emit('v8b_c4_wreck_sil', V8_C4_HULL_SHADOW[0] - 4, V8_C4_HULL_SHADOW[1] - 6, 'under', 0.5 * fade);
-  }
-  // End-bogie rail trucks anchoring both gantry trestles onto the scrolling viaduct main tracks (x = 68 & 204)
   if (fade > 0) {
+    for (const ty of V8_C4_TRESTLE_YS) {
+      emit('v8b_c4_trestle_sil', tx + 4, ty + dy + 6, 'under', 0.36 * fade);
+      emit('v8b_c4_trestle', tx, ty + dy, 'under', fade);
+    }
+    if (!hulk) {
+      const f = mod(Math.floor(s.x / V8_C4_BOGIE_PX), V8_C4_BOGIE_FRAMES);
+      for (const [x, y] of V8_C4_BOGIES) emit(`v8b_c4_bogie_${f}`, x, y, 'under');
+      emit('v8b_c4_hull_sil', V8_C4_HULL_SHADOW[0], V8_C4_HULL_SHADOW[1], 'under', 0.5);
+    } else {
+      emit('v8b_c4_wreck_sil', V8_C4_HULL_SHADOW[0] - 4, V8_C4_HULL_SHADOW[1] - 6, 'under', 0.5 * fade);
+    }
+    // End-bogie rail trucks anchoring both gantry trestles onto the scrolling viaduct main tracks (x = 68 & 204)
     const vf = mod(Math.floor(t / V8_C4_BOGIE_PX), V8_C4_BOGIE_FRAMES);
     for (const ty of V8_C4_TRESTLE_YS) {
       emit(`v8b_c4_bogie_${vf}`, tx - 67, ty + dy, 'under', fade);
@@ -337,4 +337,5 @@ export const BOSS_C4_VISUAL_SPEC: BossVisualSpec = {
   chainBlastPoints: V8_BLASTS,
   overlay: v8C4Overlay,
   hulkWhole: true,
+  hulkOverlayOwnsShadow: true,
 };

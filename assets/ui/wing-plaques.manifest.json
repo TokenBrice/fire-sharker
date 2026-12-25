@@ -15,10 +15,10 @@
       "width": 144,
       "height": 56,
       "uniqueColors": 29,
-      "orphans": 43,
+      "orphans": 85,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "08e1cb32470d46c36e9a677dd70dbcd3f17a0f64f2aecd010d9ac2e5918f2975"
+      "outputSha256": "5abaf3eaa258db39020a3122fa94d05fd83a17da9405f7988a9c97a12277a2d6"
     },
     {
       "weaponId": "wpn_spread",
@@ -27,10 +27,10 @@
       "width": 144,
       "height": 56,
       "uniqueColors": 27,
-      "orphans": 44,
+      "orphans": 52,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "e2e0cfb2865ce6a46229241533e84814fdb8c561d7f205f8d059e0ddb64bf605"
+      "outputSha256": "ed1a9d4e5bc653c32b1c59d97d4df918147096c41b6b6e98b7005ec5b9686023"
     },
     {
       "weaponId": "wpn_beam",
@@ -38,11 +38,11 @@
       "output": "assets/ui/wing-plaque-wpn_beam.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 27,
-      "orphans": 48,
+      "uniqueColors": 28,
+      "orphans": 62,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "d35eb8ec201ac5c53085be1719990f6b1c16d8678cde6892c2676b0223305c74"
+      "outputSha256": "64a00b38ce65ed307df1fed9c43b743ab04dcfc3ca7fd4ac03a8130a2d2ad306"
     },
     {
       "weaponId": "wpn_seeker",
@@ -51,10 +51,10 @@
       "width": 144,
       "height": 56,
       "uniqueColors": 25,
-      "orphans": 48,
+      "orphans": 54,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "d8a29a3810014961770f9883f43333d7b83f61c8ee006de4c115d6a8276f94cb"
+      "outputSha256": "e4e3d82125d597d7d024e0efe68f82a770419010d1430a7b7f21853706bd0c7a"
     },
     {
       "weaponId": "wpn_flame",
@@ -63,10 +63,10 @@
       "width": 144,
       "height": 56,
       "uniqueColors": 24,
-      "orphans": 42,
+      "orphans": 77,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "006df0a8f0ddf908f7f12f7905cabf90c6a2cf794e587f428d09ff23eee58375"
+      "outputSha256": "cf17452c38266e0ec379efd7f36e8cba1e4e20adaee276e9ac48cd28ca25a2d6"
     },
     {
       "weaponId": "wpn_chakram",
@@ -75,10 +75,10 @@
       "width": 144,
       "height": 56,
       "uniqueColors": 26,
-      "orphans": 41,
+      "orphans": 58,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "ee9567a9867206ff66a2f5fc0c7127b387c19679dc1e055947f3d9b9594273d9"
+      "outputSha256": "ce4fe4a92ea26cfcfa4fa52f4d2925f9ec75a01e44e670d47c59ee6b03da63d3"
     }
   ]
 }

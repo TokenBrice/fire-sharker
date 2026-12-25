@@ -30,6 +30,7 @@ import {
   type BossOverlaySprite,
   BOSS_C2_VISUAL_SPEC,
   BOSS_C3_VISUAL_SPEC,
+  BOSS_C4_VISUAL_SPEC,
   BOSS_C5_VISUAL_SPEC,
   BOSS_C6_VISUAL_SPEC,
   BOSS_C7_VISUAL_SPEC,
@@ -78,6 +79,8 @@ it('uses scaled C9 escort health and preserves the 18-tick spin delay across con
 it.each([
   'boss_c2_gantry',
   'boss_c3_battleship',
+  'boss_c4_rail_dome',
+  'boss_c6_super_bomber',
   'boss_c7_bomber_trio',
   'boss_c8_carrier',
   'boss_c9_hovercraft_trio',
@@ -99,6 +102,35 @@ it.each([
     }
   },
 );
+
+it('R2-Neon #3 & #4: C6 fades/clears breakup pieces & impacts at age 140/155, and C4 owns hulk shadow & guards trestle/wreck_sil on fade > 0', () => {
+  // C6: impact blasts fade to 0.5 at age 140, and zero sprites linger past age 155
+  const c6Mid: BossOverlaySprite[] = [];
+  BOSS_C6_VISUAL_SPEC.overlay!({
+    tick: 640, time: 640.25, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0,
+    wreckAge: 140, x: 135, y: 100, partAlive: () => false,
+  }, c6Mid);
+  const impactsMid = c6Mid.filter((o) => String(o.id).startsWith('v8b_c6_impact_'));
+  expect(impactsMid.length).toBeGreaterThan(0);
+  expect(impactsMid.every((o) => o.alpha === 0.5)).toBe(true);
+
+  const c6Done: BossOverlaySprite[] = [];
+  BOSS_C6_VISUAL_SPEC.overlay!({
+    tick: 655, time: 655.25, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0,
+    wreckAge: 155, x: 135, y: 100, partAlive: () => false,
+  }, c6Done);
+  expect(c6Done).toHaveLength(0);
+
+  // C4: owns its own hulk shadow (`v8b_c4_wreck_sil`) and emits zero trestles/silhouettes once fade <= 0 (age 155)
+  expect(BOSS_C4_VISUAL_SPEC.hulkOverlayOwnsShadow).toBe(true);
+  const c4Done: BossOverlaySprite[] = [];
+  BOSS_C4_VISUAL_SPEC.overlay!({
+    tick: 655, time: 655.25, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0,
+    wreckAge: 155, x: 135, y: 100, partAlive: () => false,
+  }, c4Done);
+  expect(c4Done.some((o) => String(o.id).startsWith('v8b_c4_trestle') || o.id === 'v8b_c4_wreck_sil')).toBe(false);
+  expect(c4Done).toHaveLength(0);
+});
 
 it('Classic P2-D polish: C2/C5/C6/C7/C8/C9/C10 shadows, lamps, lift guard, breakup anchors & clock rewind', () => {
   expect(BOSS_C2_VISUAL_SPEC.hulkWhole).toBe(true);

@@ -361,11 +361,11 @@ function buildPlaque(spec, wingsPixels) {
     im.rect(x0, y0, rw, rh, DARK_WELL);
   };
 
-  // Left aircraft crest showcase bay: x=7..89 (83px), y=7..48 (42px)
-  bay(7, 7, 83, 42);
-  // Right cockpit instrumentation bay: x=100..136 (37px), y=7..48 (42px)
-  bay(100, 7, 37, 42);
-  im.rect(101, 8, 35, 40, GUN[1]);
+  // Left aircraft crest showcase bay: x=7..89 (83px), y=6..49 (44px, fits 43px tall needle-nose jets cleanly)
+  bay(7, 6, 83, 44);
+  // Right cockpit instrumentation bay: x=100..136 (37px), y=6..49 (44px, symmetric brass frame)
+  bay(100, 6, 37, 44);
+  im.rect(101, 7, 35, 42, GUN[1]);
 
   // 4 outer corner brass dome rivets + 2 divider rivets (drawn AFTER bays so all 6 gleam cleanly!)
   drawRivet(im, 3, 3);
@@ -380,10 +380,10 @@ function buildPlaque(spec, wingsPixels) {
 
   // Blit symmetrical NB3 brass aviator wings with crisp 1px #0b0d1a shadow underside
   for (const [wx, wy] of wingsPixels) {
-    if (wx >= 8 && wx <= 88 && wy + 1 >= 8 && wy + 1 <= 47) im.set(wx + 1, wy + 1, OUTLINE);
+    if (wx >= 8 && wx <= 88 && wy + 1 >= 7 && wy + 1 <= 48) im.set(wx + 1, wy + 1, OUTLINE);
   }
   for (const [wx, wy, col] of wingsPixels) {
-    if (wx >= 8 && wx <= 88 && wy >= 8 && wy <= 47) im.set(wx, wy, col);
+    if (wx >= 8 && wx <= 88 && wy >= 7 && wy <= 48) im.set(wx, wy, col);
   }
 
   // Blit actual 1x top-down in-game aircraft sprite (assets/ui/title/planes/wpn_*_p1.png, 46x48)
@@ -402,27 +402,31 @@ function buildPlaque(spec, wingsPixels) {
   }
   const pw = px1 - px0 + 1;
   const ph = py1 - py0 + 1;
+  const BAY_Y0 = 6;
+  const BAY_Y1 = 49;
   const dstX = Math.round(48 - pw / 2);
-  const dstY = Math.max(8, Math.round(28 - ph / 2));
-  // Hard 2px SE drop shadow under plane for instant figure-ground pop (strictly inside 7..48 bay)
+  const dstY = Math.max(BAY_Y0, Math.min(BAY_Y1 - ph + 1, Math.floor(28 - ph / 2)));
+  // Hard 2px SE drop shadow under plane for instant figure-ground pop (strictly inside y=6..49 bay)
   for (let y = 0; y < ph; y++) {
     for (let x = 0; x < pw; x++) {
       if (planeIm.data[((py0 + y) * planeIm.width + (px0 + x)) * 4 + 3] !== 255) continue;
       const dx = dstX + x + 2;
       const dy = dstY + y + 2;
-      if (dx >= 7 && dx <= 89 && dy >= 7 && dy <= 48) im.set(dx, dy, OUTLINE);
+      if (dx >= 7 && dx <= 89 && dy >= BAY_Y0 && dy <= BAY_Y1) im.set(dx, dy, OUTLINE);
     }
   }
-  // Plane pixels (allow full 42px bay height y=7..48 so tall needle-nose jets like PL-7 never clip!)
+  // Plane pixels (full 44px bay height y=6..49 so 43-row PL-7 Prism Lancer never clips exhaust!)
+  const planeMask = new Uint8Array(PLAQUE_W * PLAQUE_H);
   for (let y = 0; y < ph; y++) {
     for (let x = 0; x < pw; x++) {
       const si = ((py0 + y) * planeIm.width + (px0 + x)) * 4;
       if (planeIm.data[si + 3] !== 255) continue;
       const dx = dstX + x;
       const dy = dstY + y;
-      if (dx >= 7 && dx <= 89 && dy >= 7 && dy <= 48) {
+      if (dx >= 7 && dx <= 89 && dy >= BAY_Y0 && dy <= BAY_Y1) {
         const hx = rgbToHex(planeIm.data[si], planeIm.data[si + 1], planeIm.data[si + 2]);
         im.set(dx, dy, ALLOWED_HEX.has(hx) ? hx : STEEL[3]);
+        planeMask[dy * PLAQUE_W + dx] = 1;
       }
     }
   }
@@ -447,11 +451,11 @@ function buildPlaque(spec, wingsPixels) {
     im.rect(104, ly + 2, 29, 1, GUN[2]);
   }
 
-  // Eliminate ALL 4-connected orphans while protecting the crisp outer 2px border & dial needles
+  // Eliminate ALL 4-connected orphans while protecting the crisp outer 2px border, dial needles & plane sprite
   const protectedMask = new Uint8Array(PLAQUE_W * PLAQUE_H);
   for (let y = 0; y < PLAQUE_H; y++) {
     for (let x = 0; x < PLAQUE_W; x++) {
-      if (x < 3 || y < 3 || x >= PLAQUE_W - 3 || y >= PLAQUE_H - 3 || x >= 98) {
+      if (x < 3 || y < 3 || x >= PLAQUE_W - 3 || y >= PLAQUE_H - 3 || x >= 98 || planeMask[y * PLAQUE_W + x]) {
         protectedMask[y * PLAQUE_W + x] = 1;
       }
     }

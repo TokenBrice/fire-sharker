@@ -697,7 +697,7 @@ const PLANE_CARDS = [
     p1: 'v8s_jet_lancer_p1_b0',
     p2: 'v8s_jet_lancer_p2_b0',
     fx: 'v8s_jet_lancer_exhaust_0',
-    fxOffsets: [[-2, 21], [1, 21]],
+    fxOffsets: [[-2, 21], [2, 21]],
   },
   {
     weaponId: 'wpn_spread',
@@ -705,7 +705,7 @@ const PLANE_CARDS = [
     p1: 'v8s_jet_shrike_p1_b0',
     p2: 'v8s_jet_shrike_p2_b0',
     fx: 'v8s_jet_shrike_exhaust_0',
-    fxOffsets: [[-5, 14], [4, 14]],
+    fxOffsets: [[-5, 14], [5, 14]],
   },
   {
     weaponId: 'wpn_flamer',
@@ -729,7 +729,7 @@ const PLANE_CARDS = [
     p1: 'v8s_jet_chakram_p1_b0',
     p2: 'v8s_jet_chakram_p2_b0',
     fx: 'v8s_jet_chakram_exhaust_0',
-    fxOffsets: [[-8, 10], [7, 10]],
+    fxOffsets: [[-8, 10], [8, 10]],
   },
 ];
 

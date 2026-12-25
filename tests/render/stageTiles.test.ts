@@ -135,10 +135,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s8.json',
     subPalettes: ['sea', 'ground'],
     landmarkPack: 'assets/sprites/classic_s8-landmarks',
-    hashes: [ // pixellab-w1c: re-pinned classic_s8 after adding 6 PixelLab sea set-pieces
-      'd49e626d397eae4e70e2746361678ffac42ede68ee7158ceb6cfbde0d1f3b6de',
-      '137652d56d66dac6b289aec786706eee79c8e9fb09f34854e2a375768f532d56',
-      '0074f4a041a677ca63a9325449f754a198725c46fac418d7b7681ec7b73a824d',
+    hashes: [ // P2-Fix-B (N04-6): separated Platform 1 helipad ring cleanly from AA pad at (62, 48)
+      '4e2abec2c145d005df6fe960988dc630a24af68e718a9d399cbc81635e650a97',
+      '76e42d754888657aab0a29679692b03c9e132cf3fbe78fb0a3435650614188de',
+      'd5b46fe1a492798622966531c44f8d8015751904dc11c7429b3df5600fc9ddc6',
       'd2c452d25b08e59ff6afcbfed7e5eda343eb7dbb7c886e6756fdde9649c3ed94',
       'b34d02ea0857d86b462cd02e4a49fe0d13fc18ab8079ac39dbd4affd088aa216',
     ],
@@ -581,4 +581,40 @@ it('grounds Classic S4 chasm-edge ground spawns (r26 c5, r32 c14, r104 c15) soli
       }
     }
   }
+});
+
+it('separates Classic S8 Platform 1 AA pad (62,48) cleanly from its helipad ring with zero overwritten ring pixels (N04-6)', () => {
+  const tileset = json<TilesetFile>('assets/tiles/classic_s8/tileset.json');
+  const visualMap = json<MapFile>('assets/maps/classic_s8.json');
+  const tiles = b64(tileset.tiles);
+  const cells = new Uint16Array(b64(visualMap.cells).buffer);
+  const codeAtPx = (px: number, wy: number): number => {
+    const R = wy + 8;
+    const row = Math.floor(R / 16);
+    const col = Math.floor(px / 16);
+    const lx = px - col * 16;
+    const ly = 15 - (R - row * 16);
+    return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
+  };
+  // Palette order: black(1), sea(2..29), ground S0..S1(30..31), K0..K3(32..35), C0..C5(36..41), W0..W2(42..44)
+  const C5 = 41;
+  const aaX = 62, aaLy = 48, aaR = 11.5;
+  const heliX = 73, heliLy = 26, heliRIn = 9.3, heliROut = 10.8;
+  expect(Math.hypot(heliX - aaX, heliLy - aaLy)).toBeGreaterThan(aaR + heliROut);
+
+  let ringTotal = 0;
+  let ringIntact = 0;
+  let aaOverlap = 0;
+  for (let ly = 0; ly < 80; ly++) {
+    for (let px = 24; px < 96; px++) {
+      const hd = Math.hypot(px - heliX, ly - heliLy);
+      if (hd < heliRIn || hd > heliROut) continue;
+      ringTotal++;
+      if (Math.hypot(px - aaX, ly - aaLy) < aaR) aaOverlap++;
+      if (codeAtPx(px, 3208 + ly) === C5) ringIntact++;
+    }
+  }
+  expect(ringTotal).toBeGreaterThan(80);
+  expect(aaOverlap).toBe(0);
+  expect(ringIntact).toBe(ringTotal);
 });

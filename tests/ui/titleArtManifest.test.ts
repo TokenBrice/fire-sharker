@@ -196,6 +196,30 @@ describe('v0.8 title screen art manifest & palette law (task g9)', () => {
       }
     }
   });
+
+  it('aligns twin-nozzle jet extracts symmetrically to runtime neutral-bank V7_JET_EXHAUST offsets', async () => {
+    const { V7_JET_EXHAUST } = await import('@render/sprites/v7PlanesJets');
+    for (const weaponId of ['wpn_beam', 'wpn_spread', 'wpn_chakram'] as const) {
+      const nozzles = V7_JET_EXHAUST[weaponId]!.nozzles[0];
+      expect(nozzles).toHaveLength(2);
+      const expectedSpan = nozzles[1]![0] - nozzles[0]![0];
+      const im = decodePng(resolve(TITLE_DIR, `planes/${weaponId}_p1.png`));
+      // Find lowest opaque row (the twin exhaust tips) and verify their horizontal spacing matches runtime nozzles
+      let lastY = -1;
+      for (let y = im.height - 1; y >= 0; y--) {
+        for (let x = 0; x < im.width; x++) {
+          if (im.data[(y * im.width + x) * 4 + 3] === 255) { lastY = y; break; }
+        }
+        if (lastY >= 0) break;
+      }
+      const tipXs: number[] = [];
+      for (let x = 0; x < im.width; x++) {
+        if (im.data[(lastY * im.width + x) * 4 + 3] === 255) tipXs.push(x);
+      }
+      expect(tipXs.length, `${weaponId} twin exhaust tips at row ${lastY}`).toBeGreaterThanOrEqual(2);
+      expect(tipXs[tipXs.length - 1]! - tipXs[0]!, `${weaponId} exhaust tip span matches runtime nozzles`).toBe(expectedSpan);
+    }
+  });
 });
 
 // ── DOM flag-gating tests ──────────────────────────────────────────────────────────────────────────────────

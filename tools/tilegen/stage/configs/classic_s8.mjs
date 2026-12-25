@@ -707,13 +707,13 @@ export function define({ P }) {
             c = C0; // cast shadow of blast wall
           }
         } else if (lpi === 1) {
-          // Platform 1 (Helipad): clean circular H-pad shifted cleanly south-east of the AA turret ring + timber crates
-          const hx = x - 67, hy = platLocalY - 30;
+          // Platform 1 (Helipad): clean circular H-pad shifted cleanly south-east of the AA turret ring (zero overlap!) + timber crates
+          const hx = x - 73, hy = platLocalY - 26;
           const hd = Math.hypot(hx, hy);
-          if (hd >= 13.5 && hd <= 15.5) c = C5;
-          else if (hd < 13.5) {
-            const inH = (Math.abs(hy) <= 6 && (Math.abs(hx + 4) <= 1.1 || Math.abs(hx - 4) <= 1.1))
-              || (Math.abs(hx) <= 4 && Math.abs(hy) <= 1.1);
+          if (hd >= 9.3 && hd <= 10.8) c = C5;
+          else if (hd < 9.3) {
+            const inH = (Math.abs(hy) <= 5 && (Math.abs(hx + 3) <= 1.0 || Math.abs(hx - 3) <= 1.0))
+              || (Math.abs(hx) <= 3 && Math.abs(hy) <= 1.0);
             c = inH ? C5 : C2;
           }
           if (x >= 32 && x <= 44 && platLocalY >= 16 && platLocalY <= 30) {

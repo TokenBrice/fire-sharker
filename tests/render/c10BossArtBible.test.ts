@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'a3b578492680357df9881f310718389a652255457bf645b5684d7735f8879319',
-  image: 'ef8cc666b7c23ca82edadbd606abaeb8142b244fe01ee1b4fc9041ff5d615178',
+  manifest: 'c6800c8419af9ef0b405f408449108e2a580fc5290a54d76c8beadab64ffb78e',
+  image: '1690dc070139b20a133aea32b2ef280e2e9fefcc019b14f701b13015190830ee',
 } as const;
 
 interface Entry {
@@ -183,6 +183,48 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
     }
     for (let k = 0; k < V8_C10_BEAM.frames; k++) expect(byId.has(`v8b_c10_beam_${String(k).padStart(2, '0')}`), `beam ${k}`).toBe(true);
     expect(byId.has(`v8b_c10_beam_${V8_C10_BEAM.frames}`)).toBe(false);
+  });
+
+  it('searchlight cones (v8b_c10_beam_00..12) have non-clipped rotated tails and smooth 2x2 Bayer dithered falloff', async () => {
+    const { BEAM, beamDeg } = await import('../../tools/spritegen/units/bossC10/fx.ts');
+    const half = Math.tan((BEAM.halfDeg * Math.PI) / 180);
+    for (let k = 0; k < BEAM.frames; k++) {
+      const id = `v8b_c10_beam_${String(k).padStart(2, '0')}`;
+      const e = byId.get(id)!;
+      const a = (beamDeg(k) * Math.PI) / 180;
+      const dx = Math.sin(a), dy = Math.cos(a);
+
+      // Zero bbox clipping: no opaque pixel sits on outer left/right/bottom frame borders
+      for (let x = 0; x < e.w; x++) {
+        expect(px(e, x, e.h - 1)[3], `${id} bottom border clipped at x=${x}`).toBe(0);
+      }
+      for (let y = 0; y < e.h; y++) {
+        expect(px(e, 0, y)[3], `${id} left border clipped at y=${y}`).toBe(0);
+        expect(px(e, e.w - 1, y)[3], `${id} right border clipped at y=${y}`).toBe(0);
+      }
+
+      // Measure opaque fill ratio across the tail fade bands along the beam axis
+      let preHit = 0, preTot = 0, midHit = 0, midTot = 0, tipHit = 0, tipTot = 0;
+      for (let y = 0; y < e.h; y++) {
+        for (let x = 0; x < e.w; x++) {
+          const lx = x - e.anchorX, ly = y - e.anchorY;
+          const along = lx * dx + ly * dy;
+          const across = Math.abs(-lx * dy + ly * dx);
+          if (along < 0 || along > BEAM.len) continue;
+          const w = BEAM.r0 + along * half;
+          if (across > w * 0.5) continue; // inner core avoids rounded tip contour
+          const u = along / BEAM.len;
+          const opaque = px(e, x, y)[3] > 0;
+          if (u >= 0.84 && u <= 0.90) { preTot++; if (opaque) preHit++; }
+          else if (u >= 0.925 && u <= 0.965) { midTot++; if (opaque) midHit++; }
+          else if (u >= 0.99 && u <= 1.0) { tipTot++; if (opaque) tipHit++; }
+        }
+      }
+      expect(preHit / preTot, `${id} solid before tail fade`).toBeGreaterThan(0.95);
+      expect(midHit / midTot, `${id} partial Bayer dither in mid tail`).toBeGreaterThan(0.2);
+      expect(midHit / midTot, `${id} partial Bayer dither in mid tail`).toBeLessThan(0.85);
+      if (tipTot > 0) expect(tipHit / tipTot, `${id} fades cleanly to 0 at tip`).toBe(0);
+    }
   });
 
   it('QUAD siege cannon at (30, -36) clears the RR bastion well & turret at (58, -54) with 0 px overlap across all 16x16 (dQuad, dRR) aim pairs and wreck', () => {
