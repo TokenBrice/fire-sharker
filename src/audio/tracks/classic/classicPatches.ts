@@ -12,8 +12,6 @@ import type { FmOperatorSpec, FmPatch } from '../../types';
 
 /** PAL Mega Drive YM2612 master clock (Hz) matching Fire Shark (Europe): `53,203,424 / 7`. */
 export const YM2612_PAL_CLOCK_HZ = 7_600_489;
-/** NTSC Mega Drive YM2612 master clock (Hz) (`53,693,175 / 7`) for hardware reference. */
-export const YM2612_NTSC_CLOCK_HZ = 7_670_454;
 /** Captured YM2612 Timer-A MSB (`0x24 = 0x20`) and LSB (`0x25 = 0x01`) from `fixed_logs/t01.log..t07.log`. */
 export const FIRE_SHARK_TIMER_A_MSB = 0x20;
 export const FIRE_SHARK_TIMER_A_LSB = 0x01;
@@ -62,6 +60,8 @@ export const CLASSIC_PSG_ENVELOPES: readonly (readonly number[])[] = Object.free
 
 /** Uniform gain scaling so YM2612 carrier TL (8..18) sits cleanly in Fire Sharker's music headroom. */
 const CLASSIC_GAIN = 1.25;
+/** Slight lift for Victory (t06) ALG=4 high-TL patches (`classic_fm_20`/`21`) so fallback gain stays <= 1.5. */
+const CLASSIC_VICTORY_GAIN = 1.85;
 
 /** All 27 deduplicated YM2612 4-op FM instruments across Fire Shark stages 1-5, Stage Clear (0x07), Victory (0x06), and Continue/Game Over (0x1f). */
 export const CLASSIC_FM_PATCHES: Readonly<Record<string, FmPatch>> = Object.freeze({
@@ -357,7 +357,7 @@ export const CLASSIC_FM_PATCHES: Readonly<Record<string, FmPatch>> = Object.free
       op(1, 0, 14, 0.0, 2.3281, 14, 0, 6.2083),
       op(1, 1, 18, 0.0, 3.1041, 31, 0, 0.194),
     ],
-    gain: CLASSIC_GAIN,
+    gain: CLASSIC_VICTORY_GAIN,
   },
   /** YM2612 ALG=4 FB=2 (t06:FM2, t06:FM3, t06:FM4) */
   classic_fm_21: {
@@ -371,7 +371,7 @@ export const CLASSIC_FM_PATCHES: Readonly<Record<string, FmPatch>> = Object.free
       op(1, 3, 23, 0.002, 60.0, 1, 60.0, 5.3214),
       op(2, 3, 18, 0.0111, 3.725, 3, 60.0, 2.6607),
     ],
-    gain: CLASSIC_GAIN,
+    gain: CLASSIC_VICTORY_GAIN,
   },
   /** YM2612 ALG=2 FB=7 (t07:FM2, t07:FM3, t07:FM4) */
   classic_fm_22: {

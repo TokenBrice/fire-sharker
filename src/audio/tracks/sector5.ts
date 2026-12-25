@@ -120,9 +120,9 @@ const INTRO: TrackSection = {
       bellRun('C#5', 'E5', 'G#5', 'B5'),
       bellRun('C#5', 'E5', 'G#5', 'C#6'),
       bellRun('E5', 'G#5', 'B5', 'E6'),
-      bellRun('F#5', 'A#5', 'C#6', 'F#6'),
+      'G#5 B5 D#6 G#5 B5 D#6 G#5 B5 B5 D#6 F#6 B5 D#6 F#6 B5 C#6',
     ),
-    3: join(padHold('C#4'), padHold('C#4'), padHold('E4'), padHold('F#4')),
+    3: join(padHold('C#4'), padHold('C#4'), padHold('E4'), 'G#4 - - - - - - - B4 - - - - - - -'),
     4: join(
       'k! . . . . . k . k! . . . k . . .',
       'k! . . . . . k . k! . . . k . . .',

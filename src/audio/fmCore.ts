@@ -62,8 +62,10 @@ export const ALG_CARRIERS: readonly (readonly number[])[] = [
 
 const CONTROL_PERIOD = 32;
 const SILENCE = 1e-5;
-const MUSIC_HEADROOM = 0.42;
+const MUSIC_HEADROOM = 0.36;
 const SFX_HEADROOM = 0.5;
+/** Maximum pending timestamped events queued inside `FmSynthCore` (pre-allocated pool). */
+export const MAX_QUEUED_EVENTS = 512;
 /** Extra headroom trim for Classic YM2612 fallback patches (`classic_fm_*`) so 6-ch FM + PSG never saturates. */
 export const CLASSIC_FM_HEADROOM = 0.72;
 /** Default linear output gain for direct SN76489 PSG3 noise (`psgNoise`) in Classic fallback mode. */
@@ -79,8 +81,10 @@ for (let i = 0; i < 15; i++) PSG_VOLUME[i] = Math.pow(10, (-2 * i) / 20);
 PSG_VOLUME[15] = 0;
 
 /** Sine of `x` cycles via 4096-entry table with linear interpolation. */
-function sinCycles(x: number): number {
-  const p = (x - Math.floor(x)) * SINE_SIZE;
+export function sinCycles(x: number): number {
+  if (!Number.isFinite(x)) return 0;
+  const frac = x - Math.floor(x);
+  const p = (frac >= 1 ? 0 : frac) * SINE_SIZE;
   const i = p | 0;
   const a = SINE[i] as number;
   return a + ((SINE[i + 1] as number) - a) * (p - i);
@@ -174,7 +178,7 @@ class Operator {
     const atkSamples = spec.attack * sr;
     this.atkK = atkSamples < 1 ? 1 : 1 - Math.pow(0.3 / 1.3, 1 / atkSamples);
     this.decK = fallCoeff(spec.decay, sr);
-    this.slAmp = Math.pow(10, (-3 * spec.sl) / 20);
+    this.slAmp = spec.sl >= 15 ? 0 : Math.pow(10, (-3 * spec.sl) / 20);
     this.susK = spec.sustainDecay > 0 ? fallCoeff(spec.sustainDecay, sr) : 1;
     this.relK = fallCoeff(Math.max(0.002, spec.release), sr);
   }
@@ -207,11 +211,23 @@ class Operator {
         this.env *= this.decK;
         if (this.env <= this.slAmp) {
           this.env = this.slAmp;
-          this.stage = ST_SUSTAIN;
+          if (this.env < SILENCE) {
+            this.env = 0;
+            this.stage = ST_OFF;
+          } else {
+            this.stage = ST_SUSTAIN;
+          }
+        } else if (this.slAmp === 0 && this.env < SILENCE) {
+          this.env = 0;
+          this.stage = ST_OFF;
         }
         break;
       case ST_SUSTAIN:
         this.env *= this.susK;
+        if (this.env < SILENCE) {
+          this.env = 0;
+          this.stage = ST_OFF;
+        }
         break;
       case ST_RELEASE:
         this.env *= this.relK;
@@ -323,6 +339,10 @@ export interface FmSynthCoreOptions {
 // Core
 // ---------------------------------------------------------------------------
 
+function eventBefore(a: QueuedEvent, b: QueuedEvent): boolean {
+  return a.frame < b.frame || (a.frame === b.frame && a.seq < b.seq);
+}
+
 /** Subtract a 5 Hz one-pole running mean independently on each bus channel. */
 class DcBlocker {
   private mean = 0;
@@ -331,7 +351,13 @@ class DcBlocker {
     if (!Number.isFinite(sample)) return 0;
     const high = sample - this.mean;
     this.mean += coefficient * high;
+    if (Math.abs(this.mean) < 1e-12) this.mean = 0;
     return high;
+  }
+
+  /** Zero residual DC state only after it has decayed below -120 dBFS (`1e-6`). */
+  resetIfQuiet(): void {
+    if (Math.abs(this.mean) < 1e-6) this.mean = 0;
   }
 
   reset(): void {
@@ -352,7 +378,9 @@ export class FmSynthCore {
 
   private readonly patches: Record<string, SynthPatch>;
   private readonly sfxBank: Readonly<Record<string, SfxDef>>;
-  private readonly queue: QueuedEvent[] = [];
+  /** Pre-allocated fixed-size pool; slots `0..queueSize-1` form a binary min-heap. */
+  private readonly heap: QueuedEvent[];
+  private queueSize = 0;
   private readonly dcCoefficient: number;
   private readonly musicDcL = new DcBlocker();
   private readonly musicDcR = new DcBlocker();
@@ -372,6 +400,10 @@ export class FmSynthCore {
     this.stealFrames = Math.max(1, Math.round(sampleRate * 0.002));
     this.patches = { ...options.patches };
     this.sfxBank = options.sfx;
+    this.heap = new Array<QueuedEvent>(MAX_QUEUED_EVENTS);
+    for (let i = 0; i < MAX_QUEUED_EVENTS; i++) {
+      this.heap[i] = { frame: 0, seq: 0, msg: null, step: null, sfx: null, gain: 0, pitch: 0, pan: 0 };
+    }
     const voices: Voice[] = [];
     for (let i = 0; i < VOICE_COUNT; i++) voices.push(new Voice(i));
     this.voices = voices;
@@ -408,9 +440,9 @@ export class FmSynthCore {
       case 'pitch':
       case 'psgNoise':
       case 'sfxTrigger': {
-        const at = Math.round(msg.time * this.sampleRate);
+        const at = Number.isFinite(msg.time) ? Math.round(msg.time * this.sampleRate) : this.frame;
         if (at <= this.frame) this.apply(msg, this.frame);
-        else this.enqueue({ frame: at, seq: 0, msg, step: null, sfx: null, gain: 0, pitch: 0, pan: 0 });
+        else this.enqueueMsg(at, msg);
         return;
       }
     }
@@ -418,19 +450,41 @@ export class FmSynthCore {
 
   /** Number of pending (not yet due) queued events. */
   get pendingEvents(): number {
-    return this.queue.length;
+    return this.queueSize;
   }
 
   allNotesOff(scope: 'music' | 'sfx' | 'all', clearQueue: boolean): void {
     if (clearQueue) {
-      let w = 0;
-      for (let r = 0; r < this.queue.length; r++) {
-        const e = this.queue[r] as QueuedEvent;
-        const isSfx = e.step !== null || (e.msg !== null && e.msg.type === 'sfxTrigger');
-        const keep = scope === 'all' ? false : scope === 'music' ? isSfx : !isSfx;
-        if (keep) this.queue[w++] = e;
+      if (scope === 'all') {
+        for (let i = 0; i < this.queueSize; i++) {
+          const e = this.heap[i] as QueuedEvent;
+          e.msg = null;
+          e.step = null;
+          e.sfx = null;
+        }
+        this.queueSize = 0;
+      } else {
+        let w = 0;
+        for (let r = 0; r < this.queueSize; r++) {
+          const e = this.heap[r] as QueuedEvent;
+          const isSfx = e.step !== null || (e.msg !== null && e.msg.type === 'sfxTrigger');
+          const keep = scope === 'music' ? isSfx : !isSfx;
+          if (keep) {
+            if (w !== r) {
+              const tmp = this.heap[w] as QueuedEvent;
+              this.heap[w] = e;
+              this.heap[r] = tmp;
+            }
+            w++;
+          } else {
+            e.msg = null;
+            e.step = null;
+            e.sfx = null;
+          }
+        }
+        this.queueSize = w;
+        for (let k = (w >> 1) - 1; k >= 0; k--) this.siftDown(k);
       }
-      this.queue.length = w;
     }
     for (const v of this.voices) {
       if (!v.active) continue;
@@ -440,12 +494,81 @@ export class FmSynthCore {
     }
   }
 
-  private enqueue(e: QueuedEvent): void {
+  private enqueueMsg(frame: number, msg: WorkletInMessage): void {
+    if (this.queueSize >= MAX_QUEUED_EVENTS) return;
+    const idx = this.queueSize++;
+    const e = this.heap[idx] as QueuedEvent;
+    e.frame = frame;
     e.seq = this.seq++;
-    const q = this.queue;
-    let i = q.length;
-    while (i > 0 && (q[i - 1] as QueuedEvent).frame > e.frame) i--;
-    q.splice(i, 0, e);
+    e.msg = msg;
+    e.step = null;
+    e.sfx = null;
+    e.gain = 0;
+    e.pitch = 0;
+    e.pan = 0;
+    this.siftUp(idx);
+  }
+
+  private enqueueSfxStep(frame: number, sfx: SfxDef, step: SfxStep, gain: number, pitch: number, pan: number): void {
+    if (this.queueSize >= MAX_QUEUED_EVENTS) return;
+    const idx = this.queueSize++;
+    const e = this.heap[idx] as QueuedEvent;
+    e.frame = frame;
+    e.seq = this.seq++;
+    e.msg = null;
+    e.step = step;
+    e.sfx = sfx;
+    e.gain = gain;
+    e.pitch = pitch;
+    e.pan = pan;
+    this.siftUp(idx);
+  }
+
+  private popEvent(): QueuedEvent {
+    const h = this.heap;
+    const top = h[0] as QueuedEvent;
+    const last = --this.queueSize;
+    if (last > 0) {
+      h[0] = h[last] as QueuedEvent;
+      h[last] = top;
+      this.siftDown(0);
+    }
+    return top;
+  }
+
+  private siftUp(idx: number): void {
+    const h = this.heap;
+    let i = idx;
+    const item = h[i] as QueuedEvent;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      const p = h[parent] as QueuedEvent;
+      if (!eventBefore(item, p)) break;
+      h[i] = p;
+      i = parent;
+    }
+    h[i] = item;
+  }
+
+  private siftDown(idx: number): void {
+    const h = this.heap;
+    const n = this.queueSize;
+    let i = idx;
+    const item = h[i] as QueuedEvent;
+    while (true) {
+      const left = (i << 1) + 1;
+      if (left >= n) break;
+      let smallest = left;
+      const right = left + 1;
+      if (right < n && eventBefore(h[right] as QueuedEvent, h[left] as QueuedEvent)) {
+        smallest = right;
+      }
+      const child = h[smallest] as QueuedEvent;
+      if (!eventBefore(child, item)) break;
+      h[i] = child;
+      i = smallest;
+    }
+    h[i] = item;
   }
 
   private apply(msg: WorkletInMessage, now: number): void {
@@ -457,7 +580,10 @@ export class FmSynthCore {
         const v = this.voices[msg.channel] as Voice;
         this.startVoice(v, patch, msg.note, msg.velocity, msg.pan ?? 0, 0, '');
         v.generation = msg.generation ?? 0;
-        v.offFrame = msg.duration !== undefined ? now + Math.max(1, Math.round(msg.duration * this.sampleRate)) : -1;
+        v.offFrame =
+          msg.duration !== undefined && Number.isFinite(msg.duration)
+            ? now + Math.max(1, Math.round(msg.duration * this.sampleRate))
+            : -1;
         return;
       }
       case 'noteOff': {
@@ -506,6 +632,11 @@ export class FmSynthCore {
     const v = this.voices[PSG_MUSIC_CHANNEL] as Voice;
     const clampedAtt = Math.max(0, Math.min(15, Math.round(att)));
     if (clampedAtt >= 15) {
+      if (v.active && (v.lastL !== 0 || v.lastR !== 0)) {
+        v.fadeFromL = v.lastL;
+        v.fadeFromR = v.lastR;
+        v.fadeFrames = this.stealFrames;
+      }
       v.psgDirect = false;
       v.psgAmp = 0;
       v.psgEnv = 0;
@@ -518,6 +649,17 @@ export class FmSynthCore {
     const nextMode: 'white' | 'periodic' = periodic ? 'periodic' : 'white';
     const nextRate = psgNoiseRate(divider);
     if (!v.active || v.kind !== 'psg' || !v.psgDirect) {
+      if (v.active || v.fadeFrames > 0) {
+        v.fadeFromL = v.lastL;
+        v.fadeFromR = v.lastR;
+        v.fadeFrames = this.stealFrames;
+      } else {
+        v.fadeFromL = 0;
+        v.fadeFromR = 0;
+        v.fadeFrames = 0;
+        v.lastL = 0;
+        v.lastR = 0;
+      }
       v.active = true;
       v.released = false;
       v.kind = 'psg';
@@ -562,7 +704,7 @@ export class FmSynthCore {
     for (const step of def.steps) {
       const at = frame + Math.round(step.at * this.sampleRate);
       if (at <= this.frame) this.playSfxStep(def, step, gain, pitch, pan, this.frame);
-      else this.enqueue({ frame: at, seq: 0, msg: null, step, sfx: def, gain, pitch, pan });
+      else this.enqueueSfxStep(at, def, step, gain, pitch, pan);
     }
   }
 
@@ -600,9 +742,6 @@ export class FmSynthCore {
     const idx = this.allocateSfxVoice(def.priority);
     if (idx < 0) return -1;
     const v = this.voices[idx] as Voice;
-    v.fadeFromL = v.lastL;
-    v.fadeFromR = v.lastR;
-    v.fadeFrames = v.active ? this.stealFrames : 0;
     // Preserve authored stereo spreads (step.pan !== 0); apply positional event pan only when step.pan === 0.
     const p = Math.max(-1, Math.min(1, step.pan === 0 ? pan : step.pan));
     this.startVoice(v, patch, step.note + pitch, step.vel * gain, p, def.priority, def.id);
@@ -652,6 +791,19 @@ export class FmSynthCore {
     sfxId: SfxId | '',
   ): void {
     const sr = this.sampleRate;
+    const wasActive = v.active;
+    const resetFmEnv = !wasActive || v.kind !== 'fm' || !v.isMusic;
+    if (wasActive || v.fadeFrames > 0) {
+      v.fadeFromL = v.lastL;
+      v.fadeFromR = v.lastR;
+      v.fadeFrames = this.stealFrames;
+    } else {
+      v.fadeFromL = 0;
+      v.fadeFromR = 0;
+      v.fadeFrames = 0;
+      v.lastL = 0;
+      v.lastR = 0;
+    }
     v.active = true;
     v.released = false;
     v.patchName = patch.name;
@@ -681,6 +833,7 @@ export class FmSynthCore {
       v.vibPhase = 0;
       for (let k = 0; k < 4; k++) {
         const op = v.ops[k] as Operator;
+        if (resetFmEnv) op.env = 0;
         op.configure(patch.ops[k as 0 | 1 | 2 | 3], sr);
         op.keyOn();
       }
@@ -763,13 +916,33 @@ export class FmSynthCore {
           break;
         }
       }
-      if (!alive) v.active = false;
+      if (!alive) {
+        v.active = false;
+        if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
+          v.fadeFromL = v.lastL;
+          v.fadeFromR = v.lastR;
+          v.fadeFrames = this.stealFrames;
+        } else {
+          v.lastL = 0;
+          v.lastR = 0;
+        }
+      }
       return;
     }
 
     // Direct SN76489 hardware attenuation mode (Classic OST PSG3 drums): hold level until next update.
     if (v.psgDirect) {
-      if (v.psgAmp <= 0) v.active = false;
+      if (v.psgAmp <= 0) {
+        v.active = false;
+        if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
+          v.fadeFromL = v.lastL;
+          v.fadeFromR = v.lastR;
+          v.fadeFrames = this.stealFrames;
+        } else {
+          v.lastL = 0;
+          v.lastR = 0;
+        }
+      }
       return;
     }
 
@@ -801,7 +974,17 @@ export class FmSynthCore {
       const steps = Math.round((-20 * Math.log10(v.psgEnv)) / 2);
       v.psgAmp = steps >= 15 ? 0 : (PSG_VOLUME[Math.max(0, steps)] as number);
     }
-    if (v.psgAmp === 0 && v.psgStage !== ST_ATTACK) v.active = false;
+    if (v.psgAmp === 0 && v.psgStage !== ST_ATTACK) {
+      v.active = false;
+      if (Math.abs(v.lastL) > 1e-4 || Math.abs(v.lastR) > 1e-4) {
+        v.fadeFromL = v.lastL;
+        v.fadeFromR = v.lastR;
+        v.fadeFrames = this.stealFrames;
+      } else {
+        v.lastL = 0;
+        v.lastR = 0;
+      }
+    }
   }
 
   private updatePitch(v: Voice): void {
@@ -857,39 +1040,57 @@ export class FmSynthCore {
     while (i < n) {
       // Dispatch every event due at or before this sample (sample-accurate).
       this.frame = base + i;
-      while (this.queue.length > 0 && (this.queue[0] as QueuedEvent).frame <= this.frame) {
-        const e = this.queue.shift() as QueuedEvent;
-        if (e.msg) this.apply(e.msg, this.frame);
-        else if (e.step && e.sfx) this.playSfxStep(e.sfx, e.step, e.gain, e.pitch, e.pan, this.frame);
+      while (this.queueSize > 0 && (this.heap[0] as QueuedEvent).frame <= this.frame) {
+        const e = this.popEvent();
+        const msg = e.msg;
+        const step = e.step;
+        const sfx = e.sfx;
+        const gain = e.gain;
+        const pitch = e.pitch;
+        const pan = e.pan;
+        e.msg = null;
+        e.step = null;
+        e.sfx = null;
+        if (msg) this.apply(msg, this.frame);
+        else if (step && sfx) this.playSfxStep(sfx, step, gain, pitch, pan, this.frame);
       }
       let end = n;
-      if (this.queue.length > 0) {
-        const next = (this.queue[0] as QueuedEvent).frame - base;
+      if (this.queueSize > 0) {
+        const next = (this.heap[0] as QueuedEvent).frame - base;
         if (next < end) end = next;
       }
       if (end <= i) end = i + 1;
       for (const v of this.voices) {
-        if (!v.active) continue;
-        if (v.isMusic) {
-          musicActive = true;
-          this.renderVoice(v, mL, mR, i, end, base);
-        } else {
-          sfxActive = true;
-          this.renderVoice(v, sL, sR, i, end, base);
+        if (v.active) {
+          if (v.isMusic) {
+            musicActive = true;
+            this.renderVoice(v, mL, mR, i, end, base);
+          } else {
+            sfxActive = true;
+            this.renderVoice(v, sL, sR, i, end, base);
+          }
+        } else if (v.fadeFrames > 0) {
+          if (v.isMusic) {
+            musicActive = true;
+            this.renderFadeOut(v, mL, mR, i, end);
+          } else {
+            sfxActive = true;
+            this.renderFadeOut(v, sL, sR, i, end);
+          }
         }
       }
       i = end;
     }
     this.frame = base + n;
 
-    // A completely idle bus must be silent, including an explicit PSG mute.
+    // Let residual DC offset decay naturally on idle blocks; zero only once below -120 dBFS.
     if (!musicActive) {
-      this.musicDcL.reset();
-      this.musicDcR.reset();
+      this.musicDcL.resetIfQuiet();
+      this.musicDcR.resetIfQuiet();
     }
     if (!sfxActive) {
-      this.sfxDcL.reset();
-      this.sfxDcR.reset();
+      this.sfxDcL.resetIfQuiet();
+      this.sfxDcR.resetIfQuiet();
     }
     // Filter before the gain ramp so a muted bus cannot leak a filter tail.
     const mg0 = this.musicGainCur;
@@ -913,19 +1114,29 @@ export class FmSynthCore {
     else this.renderPsg(v, outL, outR, from, to, base);
   }
 
+  private renderFadeOut(v: Voice, outL: Float32Array, outR: Float32Array, from: number, to: number): void {
+    for (let i = from; i < to && v.fadeFrames > 0; i++) {
+      const old = --v.fadeFrames / this.stealFrames;
+      const left = v.fadeFromL * old;
+      const right = v.fadeFromR * old;
+      v.lastL = left;
+      v.lastR = right;
+      outL[i] = (outL[i] as number) + left;
+      outR[i] = (outR[i] as number) + right;
+    }
+  }
+
   private mixSample(v: Voice, outL: Float32Array, outR: Float32Array, i: number, sample: number): void {
     let left = sample * v.gainL;
     let right = sample * v.gainR;
-    if (!v.isMusic) {
-      if (v.fadeFrames > 0) {
-        // Crossfade the held stereo sample into the new attack over 2 ms.
-        const old = --v.fadeFrames / this.stealFrames;
-        left += (v.fadeFromL - left) * old;
-        right += (v.fadeFromR - right) * old;
-      }
-      v.lastL = left;
-      v.lastR = right;
+    if (v.fadeFrames > 0) {
+      // Crossfade the held stereo sample into the new attack over 2 ms.
+      const old = --v.fadeFrames / this.stealFrames;
+      left += (v.fadeFromL - left) * old;
+      right += (v.fadeFromR - right) * old;
     }
+    v.lastL = left;
+    v.lastR = right;
     outL[i] = (outL[i] as number) + left;
     outR[i] = (outR[i] as number) + right;
   }

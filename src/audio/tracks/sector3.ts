@@ -9,6 +9,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
+import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG, DRUM_SNARE as BASE_DRUM_SNARE } from './rockKit';
 import { midiToName, pitchIn } from '../sequencer';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
@@ -55,23 +56,17 @@ const hold16 = (root: string): string => `${n(chordLo(root) + 12)}! - - - - - - 
 // Kit
 // ---------------------------------------------------------------------------
 
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
 const DRUM_TOM = {
   T: { patch: 'timpani_sub', note: 34, vel: 1 },
   t: { patch: 'timpani_sub', note: 46, vel: 0.7 },
 };
 const DRUM_SNARE = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
+  ...BASE_DRUM_SNARE,
   a: { patch: 'anvil_clang', note: 67, vel: 0.7 },
   A: { patch: 'anvil_clang', note: 74, vel: 0.9 },
 };
 const DRUM_PSG = {
-  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
-  h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
-  o: { patch: 'psg_hat_open', note: 60, vel: 0.75 },
-  S: { patch: 'psg_snare_snap', note: 60, vel: 0.85 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
+  ...BASE_DRUM_PSG,
   m: { patch: 'psg_metal', note: 60, vel: 0.7 },
 };
 
