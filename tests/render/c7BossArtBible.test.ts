@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c7-boss');
 
 /** Pinned SHA-256 hashes of the committed c7-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'd73477911e931701e0a6d6bbe5ae218d1c9dd5aa3e2a349664d71a59d4c5777b',
-  image: '9e97b5bd64e492acbce80a1dec85dd8bfe3ff783f36e4e3eef008ef9726b5f7a',
+  manifest: '4b919cd29a24850092887de4241444e0b794a12f8238611fe0d229401ceeccda',
+  image: 'a2f52cdca26eb5d22ae04af0902c1b69b916430ab530dfe2a2dcc441b9a260ca',
 } as const;
 
 interface Entry {
@@ -223,17 +223,65 @@ describe('v0.8 art bible: Stage 7 boss pack (assets/sprites/c7-boss)', () => {
     }
   });
 
-  it('slim core hatch: all three core states fit within the 19 px lead fuselage and shutters align cleanly', () => {
+  it('slim core hatch: all three core states fit within the 19 px lead fuselage and shutters stay inside the bay across all 24 opening ticks', () => {
+    const colSpan = (e: Entry): [number, number] => {
+      let minX = e.w;
+      let maxX = -1;
+      for (let y = 0; y < e.h; y++) {
+        for (let x = 0; x < e.w; x++) {
+          if (px(e, x, y)[3] >= 128) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+          }
+        }
+      }
+      return [minX, maxX];
+    };
+    const bay = byId.get('v8b_c7_core_bay')!;
+    const [bayMin, bayMax] = colSpan(bay);
+    const bayRelMin = bayMin - bay.anchorX; // -9
+    const bayRelMax = bayMax - bay.anchorX; // +9
     for (const st of ['locked', 'bay', 'exposed'] as const) {
       const e = byId.get(`v8b_c7_core_${st}`)!;
       const info = inspect(e);
       expect(info.bbox[0], `v8b_c7_core_${st} opaque width <= 19 px`).toBeLessThanOrEqual(19);
     }
-    for (const side of ['l', 'r'] as const) {
-      const e = byId.get(`v8b_c7_shutter_${side}`)!;
+    const leftEntry = byId.get('v8b_c7_shutter_l')!;
+    const rightEntry = byId.get('v8b_c7_shutter_r')!;
+    for (const [side, e] of [['l', leftEntry], ['r', rightEntry]] as const) {
       const info = inspect(e);
       expect(info.bbox[0], `v8b_c7_shutter_${side} opaque width <= 9 px`).toBeLessThanOrEqual(9);
+      expect(e.w, `v8b_c7_shutter_${side} frame width <= 9 px`).toBeLessThanOrEqual(9);
       expect(info.orphans, `v8b_c7_shutter_${side} orphans`).toBe(0);
+    }
+    // Mirror renderer.ts:5258-5293 shutter crop & placement across all 24 opening ticks (openT = k/24)
+    const shutterSpec = BOSS_C7_VISUAL_SPEC.cores[0]!.shutter!;
+    for (let k = 0; k <= 24; k++) {
+      const openT = k / 24;
+      const leftVisW = Math.max(1, Math.round(leftEntry.w * (1 - openT * shutterSpec.retractFactor)));
+      const leftSrcStart = leftEntry.w - leftVisW;
+      const leftCenter2x = Math.round((-shutterSpec.pocketHalfWPx + leftVisW / 2) * 2);
+      const leftEdge2x = leftCenter2x - leftVisW;
+      for (let x = 0; x < leftVisW; x++) {
+        let colOpaque = false;
+        for (let y = 0; y < leftEntry.h; y++) if (px(leftEntry, leftSrcStart + x, y)[3] >= 128) colOpaque = true;
+        if (!colOpaque) continue;
+        const col = Math.floor((leftEdge2x + x * 2) / 2);
+        expect(col, `left shutter tick ${k}`).toBeGreaterThanOrEqual(bayRelMin);
+        expect(col, `left shutter tick ${k}`).toBeLessThanOrEqual(bayRelMax);
+      }
+
+      const rightVisW = Math.max(1, Math.round(rightEntry.w * (1 - openT * shutterSpec.retractFactor)));
+      const rightCenter2x = Math.round((shutterSpec.pocketHalfWPx - rightVisW / 2) * 2);
+      const rightEdge2x = rightCenter2x - rightVisW;
+      for (let x = 0; x < rightVisW; x++) {
+        let colOpaque = false;
+        for (let y = 0; y < rightEntry.h; y++) if (px(rightEntry, x, y)[3] >= 128) colOpaque = true;
+        if (!colOpaque) continue;
+        const col = Math.floor((rightEdge2x + x * 2) / 2);
+        expect(col, `right shutter tick ${k}`).toBeGreaterThanOrEqual(bayRelMin);
+        expect(col, `right shutter tick ${k}`).toBeLessThanOrEqual(bayRelMax);
+      }
     }
   });
 

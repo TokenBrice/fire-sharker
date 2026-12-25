@@ -338,7 +338,7 @@ export class StageTileOverlay {
         this.packLoading = false;
         if (!this.destroyed) {
           this.packFailedAtMs = Date.now();
-          this.packRetryDelayMs = PACK_RETRY_BASE_DELAY_MS * (1 << (this.packAttempts - 1));
+          this.packRetryDelayMs = PACK_RETRY_BASE_DELAY_MS * (1 << Math.max(0, this.packAttempts - 1));
           console.warn(`${this.data.sectorId} landmark pack failed to load`, err);
         }
       });

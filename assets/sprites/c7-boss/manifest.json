@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c7-boss, b7 bomber trio)",
  "image": "sheet.png",
- "imageSha256": "9e97b5bd64e492acbce80a1dec85dd8bfe3ff783f36e4e3eef008ef9726b5f7a",
+ "imageSha256": "a2f52cdca26eb5d22ae04af0902c1b69b916430ab530dfe2a2dcc441b9a260ca",
  "dirSets": [
   {
    "base": "v8b_c7_turret",
@@ -3065,9 +3065,9 @@
    "id": "v8b_c7_shutter_l",
    "x": 752,
    "y": 695,
-   "w": 12,
+   "w": 9,
    "h": 26,
-   "anchorX": 6,
+   "anchorX": 4,
    "anchorY": 13,
    "layer": "L3_AirUnits",
    "pixelScale": 1,
@@ -3081,11 +3081,11 @@
   },
   {
    "id": "v8b_c7_shutter_r",
-   "x": 765,
+   "x": 762,
    "y": 695,
-   "w": 12,
+   "w": 9,
    "h": 26,
-   "anchorX": 6,
+   "anchorX": 4,
    "anchorY": 13,
    "layer": "L3_AirUnits",
    "pixelScale": 1,
@@ -4231,7 +4231,7 @@
   },
   {
    "id": "v8b_c7_bigsmoke_0",
-   "x": 778,
+   "x": 772,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4248,7 +4248,7 @@
   },
   {
    "id": "v8b_c7_bigsmoke_1",
-   "x": 805,
+   "x": 799,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4265,7 +4265,7 @@
   },
   {
    "id": "v8b_c7_bigsmoke_2",
-   "x": 832,
+   "x": 826,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4282,7 +4282,7 @@
   },
   {
    "id": "v8b_c7_bigsmoke_3",
-   "x": 859,
+   "x": 853,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4299,7 +4299,7 @@
   },
   {
    "id": "v8b_c7_bigsmoke_4",
-   "x": 886,
+   "x": 880,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4316,7 +4316,7 @@
   },
   {
    "id": "v8b_c7_bigsmoke_5",
-   "x": 913,
+   "x": 907,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4333,7 +4333,7 @@
   },
   {
    "id": "v8b_c7_bigsoot_0",
-   "x": 940,
+   "x": 934,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4350,7 +4350,7 @@
   },
   {
    "id": "v8b_c7_bigsoot_1",
-   "x": 967,
+   "x": 961,
    "y": 695,
    "w": 26,
    "h": 26,
@@ -4367,7 +4367,7 @@
   },
   {
    "id": "v8b_c7_bigsoot_2",
-   "x": 994,
+   "x": 988,
    "y": 695,
    "w": 26,
    "h": 26,

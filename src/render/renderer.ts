@@ -5602,14 +5602,24 @@ export class PixiRenderer {
           anchorX = bx + (boundPart.x - boss.x) / FX_SCALE;
           anchorY = by + (boundPart.y - boss.y) / FX_SCALE;
         }
-        if (track.bodyIndex !== undefined && bossV8?.bodyXFx && bossV8.bodyYFx) {
+        if (track.bodyIndex !== undefined) {
           const bi = track.bodyIndex;
           if (bi === 0) {
             anchorX = bx;
             anchorY = by;
-          } else if (bi > 0 && bi < bossV8.bodyXFx.length && bi < bossV8.bodyYFx.length) {
+          } else if (bossV8?.bodyXFx && bossV8.bodyYFx && bi > 0 && bi < bossV8.bodyXFx.length && bi < bossV8.bodyYFx.length) {
             anchorX = bx + (bossV8.bodyXFx[bi]! - boss.x) / FX_SCALE;
             anchorY = by + (bossV8.bodyYFx[bi]! - boss.y) / FX_SCALE;
+          } else if (
+            !bossV8 &&
+            wreckSpec &&
+            this.lastBossPartBossId === wreck.bossId &&
+            bi > 0 &&
+            bi < this.lastBossBodyPoses.length
+          ) {
+            const bp = this.lastBossBodyPoses[bi]!;
+            anchorX = bx + bp.dxFx / FX_SCALE;
+            anchorY = by + bp.dyFx / FX_SCALE;
           }
         }
         let centerLogicalX = anchorX + track.offsetX;

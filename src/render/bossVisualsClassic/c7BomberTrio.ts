@@ -405,7 +405,7 @@ const V8_CORES: readonly BossCoreVisualSpec[] = [
     lockedSpriteId: 'boss_c7_core_locked',
     baySpriteId: 'boss_c7_core_bay',
     exposedSpriteId: 'boss_c7_core_exposed',
-    shutter: { leftSpriteId: 'boss_c7_shutter_left', rightSpriteId: 'boss_c7_shutter_right', pocketHalfWPx: 11, maxVisibleH2x: 46, retractFactor: 0.8 },
+    shutter: { leftSpriteId: 'boss_c7_shutter_left', rightSpriteId: 'boss_c7_shutter_right', pocketHalfWPx: 9, maxVisibleH2x: 46, retractFactor: 0.8 },
     coreLightRgb: [1.0, 0.66, 0.2],
     coreLightRadius2x: 110,
     coreLightIntensity: 0.5,

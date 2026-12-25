@@ -18,6 +18,7 @@ import { SECTOR_5 } from '../../src/content/sectors/sector5';
 import { SECTOR_6 } from '../../src/content/sectors/sector6';
 import { huskKindForEnemyId } from '../../src/render/livingWorld';
 import { resolveV8Mapping, V8_UNIT_RIGS, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
+import { ROTATING_ENEMIES } from '../../src/render/vfx';
 
 const ROOT = resolve(__dirname, '../..');
 
@@ -94,8 +95,7 @@ describe('v0.8 core-b: Core S4-S6 roster coverage', () => {
       for (const id of l.main) expect(RENDERER.includes(`'${id}'`), `${enemy} draws ${id}`).toBe(true);
       if (l.turret) expect(RENDERER.includes(`  ${enemy}: { id: '${l.turret}'`), `ENEMY_SPLIT_TURRETS.${enemy}`).toBe(true);
     }
-    const rotating = RENDERER.slice(RENDERER.indexOf('const ROTATING_ENEMIES'), RENDERER.indexOf('const SEA_WAKE_ENEMIES'));
-    for (const [enemy, l] of Object.entries(LEGACY)) expect(rotating.includes(`'${enemy}'`), enemy).toBe(Boolean(l.rotating));
+    for (const [enemy, l] of Object.entries(LEGACY)) expect(ROTATING_ENEMIES.has(enemy), enemy).toBe(Boolean(l.rotating));
   });
 
   it('every legacy sprite id resolves to a v0.8 sprite that exists', () => {

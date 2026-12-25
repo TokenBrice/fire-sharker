@@ -245,8 +245,8 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     pushSprite(out, 'v8b_s1_scorch_0', 44, -24, 'under', { alpha: 0.85 });
   }
 
-  // ── Boss Rig v2 — Body 1: Peeking / Detaching Rear Ammo Tender
-  if (!dead) {
+  // ── Boss Rig v2 — Body 1: Peeking / Detaching Rear Ammo Tender (retained as burning wreck until hulk split)
+  if (!hulk) {
     const body1 = s.bodyPose?.(1);
     if (body1 !== null && body1 !== undefined) {
       const [b1x, b1y, b1Ang1024] = body1;
@@ -254,22 +254,25 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const dist = Math.hypot(b1x, b1y);
         const normAng = mod(b1Ang1024, 1024);
         const b1Rot = (normAng / 1024) * Math.PI * 2;
-        const detached = s.phaseIndex >= 1 || dist > 64 || normAng !== 0 || (charge && dist > 38);
-        const tenderFlashPart = s.partAlive('boss_s1_colossus_turret_rl')
-          ? 'boss_s1_colossus_turret_rl'
-          : s.partAlive('boss_s1_colossus_turret_rr')
-            ? 'boss_s1_colossus_turret_rr'
-            : undefined;
+        const detached = dead || s.phaseIndex >= 1 || dist > 64 || normAng !== 0 || (charge && dist > 38);
+        const tenderFlashPart = dead
+          ? undefined
+          : s.partAlive('boss_s1_colossus_turret_rl')
+            ? 'boss_s1_colossus_turret_rl'
+            : s.partAlive('boss_s1_colossus_turret_rr')
+              ? 'boss_s1_colossus_turret_rr'
+              : undefined;
 
         // W2A Boss Rig v2: bespoke native-1× ammo tender hull (art faces east = heading 0, rotated to the body heading)
         // riding under the tractor and peeking past its skirts, with its ground shadow and, once both tender parts are
-        // down, its wreck.
+        // down (or during the pre-split defeat cascade), its wreck.
         const cosB = Math.cos(b1Rot);
         const sinB = Math.sin(b1Rot);
         const tenderWrecked =
-          s.phaseIndex >= 1 &&
-          !s.partAlive('boss_s1_colossus_turret_rl') &&
-          !s.partAlive('boss_s1_colossus_turret_rr');
+          dead ||
+          (s.phaseIndex >= 1 &&
+            !s.partAlive('boss_s1_colossus_turret_rl') &&
+            !s.partAlive('boss_s1_colossus_turret_rr'));
         const tenderId = tenderWrecked ? 'v8b_s1_tender_wreck' : 'v8b_s1_tender';
         pushSprite(out, tenderId, b1x + 5, b1y + 7, 'shadow', { alpha: detached ? 0.68 : 0.52, rotation: b1Rot });
         pushSprite(out, tenderId, b1x, b1y, 'under', {
@@ -281,7 +284,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
           puffs(out, 'v8b_s1_bigsoot', b1x + cosB * 6, b1y + sinB * 6 - 6, t, 3, 7, 43, 'top', 0.7, 0.4, 0.12);
         }
 
-        if (!detached) {
+        if (!dead && !detached) {
           // Coupled ammo tender: taut armored tow-cable & feed-belt spark glow from Body 0 stern to Body 1
           const hitchX = Math.max(-24, Math.min(24, b1x * 0.25));
           const hitchY = -44;
@@ -316,7 +319,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
           });
           puffs(out, 'v8b_s1_dust', b1x, b1y + 14, t, 2, 7, 141, 'under', 0.36, -0.35, b1x >= 0 ? 0.14 : -0.14);
           lamp(out, 'amber', b1x, b1y - 10, t % 24 < 12, 1.25);
-        } else {
+        } else if (!dead) {
           // Detached ammo tender: twin rear stack flares, heavy tread dust & bright ammo-hopper glow at (b1x, b1y)
           const exFrame = mod(tick >> 1, 3);
           const rearX = b1x - cosB * 26;

@@ -179,6 +179,7 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
   const age = dead ? s.wreckAge : 0;
+  const hulk = dead && age >= 82;
   const tier = dead ? 3 : s.scarTier;
   const entering = !dead && s.entryTicksLeft > 0;
 
@@ -202,12 +203,12 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
     });
   }
 
-  // ── Boss Rig v2 — Body 1: P3 Detached Burning Stern / Pontoon Assembly
+  // ── Boss Rig v2 — Body 1: P3 Detached Burning Stern / Pontoon Assembly (retained as wreck until hulk split)
   const body1 = s.bodyPose?.(1);
   const b1x = body1 ? body1[0] : 0;
   const b1y = body1 ? body1[1] : 0;
   const b1Ang1024 = body1 ? mod(body1[2], 1024) : 0;
-  const sternDetached = !dead && body1 !== null && body1 !== undefined && (Math.abs(b1x) > 4 || Math.abs(b1y) > 4);
+  const sternDetached = !hulk && body1 !== null && body1 !== undefined && (Math.abs(b1x) > 4 || Math.abs(b1y) > 4);
   const b1Rot = sternDetached && b1Ang1024 !== 0 ? (b1Ang1024 / 1024) * Math.PI * 2 : 0;
   const cosB1 = b1Rot !== 0 ? Math.cos(b1Rot) : 1;
   const sinB1 = b1Rot !== 0 ? Math.sin(b1Rot) : 0;
@@ -215,14 +216,16 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   const b1ry = (lx: number, ly: number): number => (b1Rot !== 0 ? lx * sinB1 + ly * cosB1 : ly);
   if (sternDetached) {
     const spFrame = mod(Math.floor(t / 3), 4);
-    const sternFlashPart = s.partAlive(V8_CS2_BATTERIES[0]![0])
-      ? V8_CS2_BATTERIES[0]![0]
-      : s.partAlive(V8_CS2_BATTERIES[1]![0])
-        ? V8_CS2_BATTERIES[1]![0]
-        : undefined;
+    const sternFlashPart = dead
+      ? undefined
+      : s.partAlive(V8_CS2_BATTERIES[0]![0])
+        ? V8_CS2_BATTERIES[0]![0]
+        : s.partAlive(V8_CS2_BATTERIES[1]![0])
+          ? V8_CS2_BATTERIES[1]![0]
+          : undefined;
     // W2A Boss Rig v2: bespoke native-1× stern pontoon (transom north, torn bulkhead south, like the flagship's own
-    // frame) that sinks to its wreck once every stern hardpoint is down.
-    const sternWrecked = !V8_CS2_STERN_PARTS.some((id) => s.partAlive(id));
+    // frame) that sinks to its wreck once every stern hardpoint is down (or during pre-split defeat cascade).
+    const sternWrecked = dead || !V8_CS2_STERN_PARTS.some((id) => s.partAlive(id));
     const sternId = sternWrecked ? 'stern_wreck' : 'stern';
     // Water shadow for the detached burning stern pontoon
     pushSprite(
@@ -272,7 +275,7 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
         { alpha: 0.88, tint: BROADSIDE_MUZZLE_TINT },
       );
     }
-    lamp(out, 'red', b1x + b1rx(0, 14), b1y + b1ry(0, 14), (t % 16) < 8, 1.3);
+    if (!dead) lamp(out, 'red', b1x + b1rx(0, 14), b1y + b1ry(0, 14), (t % 16) < 8, 1.3);
     // Sheared bulkhead cap welded over the split seam the stern tore away from (rides the keel pose)
     pushSprite(out, 'bulkhead', rx(SEAM_CAP[0], SEAM_CAP[1]), ry(SEAM_CAP[0], SEAM_CAP[1]), 'over', optRot);
     if (h01(Math.floor(t / 5) * 5 + 3) < 0.6) {

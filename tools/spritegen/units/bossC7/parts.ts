@@ -68,7 +68,7 @@ export const TAIL_SPEC: RenderSpec = { w: 22, h: 22, ax: 11, ay: 11, coverage: 6
  *  and a deep mechanical containment pit framing the glowing reactor canister when open/exposed. */
 export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {
   const m: Mesh = [];
-  const W = 10.5, H = 14.5;
+  const W = 8.5, H = 14.5;
   // stepped dark-gunmetal outer bezel with chamfered corners
   const outer: P2[] = [[-W + 2, -H], [W - 2, -H], [W, -H + 2], [W, H - 2], [W - 2, H], [-W + 2, H], [-W, H - 2], [-W, -H + 2]];
   m.push(...prism(outer, 0, 2.0, { ...GM_DK, topScale: [0.95, 0.96] }));
@@ -119,4 +119,4 @@ export function shutterMesh(side: -1 | 1): Mesh {
   m.push(...box(side < 0 ? 2.6 : -4.4, -11.6, side < 0 ? 4.4 : -2.6, 11.6, 2.4, 2.8, BR));
   return m;
 }
-export const SHUTTER_SPEC: RenderSpec = { w: 12, h: 26, ax: 6, ay: 13, coverage: 6, edgeStep: 0.8, contrast: 'punchy' };
+export const SHUTTER_SPEC: RenderSpec = { w: 9, h: 26, ax: 4, ay: 13, coverage: 6, edgeStep: 0.8, contrast: 'punchy' };

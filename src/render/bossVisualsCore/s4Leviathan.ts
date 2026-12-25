@@ -495,9 +495,17 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (h01(cyc + 9) < 0.35) pushSprite(out, `v8b_s4_spark_${mod(cyc + 1, 3)}`, jx + (bridge === 'brk_l' ? -4 : 4), h0y - 14 + Math.round(h01(cyc * 5) * 10), 'top');
   }
   if (dead) {
-    // the wreck pass draws the cores' exposed sprites at the sockets; burnt-out pits cover them
-    pushSprite(out, 'v8b_s4_core_dead', -CORE_X, 1, 'top');
-    pushSprite(out, 'v8b_s4_core_dead', CORE_X, 1, 'top');
+    // the wreck pass draws the cores' exposed sprites at their wreck poses; cover each core at its exact pose
+    const h0Rot = rawPose0 && rawPose0[2] !== 0 ? (rawPose0[2] / 1024) * Math.PI * 2 : 0;
+    const h1Rot = h1Ang !== 0 ? (h1Ang / 1024) * Math.PI * 2 : 0;
+    const lOff = s.lastPartOffset?.(`${P}core_l`);
+    const rOff = s.lastPartOffset?.(`${P}core_r`);
+    const lx = lOff ? lOff[0] : h0x + (-CORE_X * Math.cos(h0Rot) - Math.sin(h0Rot));
+    const ly = lOff ? lOff[1] : h0y + (-CORE_X * Math.sin(h0Rot) + Math.cos(h0Rot));
+    const rx = rOff ? rOff[0] : h1x + (CORE_X * Math.cos(h1Rot) - Math.sin(h1Rot));
+    const ry = rOff ? rOff[1] : h1y + (CORE_X * Math.sin(h1Rot) + Math.cos(h1Rot));
+    pushSprite(out, 'v8b_s4_core_dead', lx, ly, 'top');
+    pushSprite(out, 'v8b_s4_core_dead', rx, ry, 'top');
   }
 
   // ── Lamps: red beacon on the castle mast, amber bow lamps on live hulls (fast during the entrance)

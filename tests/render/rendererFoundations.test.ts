@@ -92,11 +92,20 @@ const BOSS_PACK_DIR_BY_SECTOR: Readonly<Record<string, string>> = {
  * `bakeStubBossPack(spec)` so `PixiRenderer` exercises the live v0.8 stage-pack mount/unmount
  * and 5-step teardown path without test-only procedural sector baker plumbing.
  */
-function installStubV8BossPacks(entries: readonly (readonly [string, BossVisualSpec])[]): () => void {
+function installStubV8BossPacks(entries: readonly (readonly [string, BossVisualSpec, (readonly string[])?])[]): () => void {
   const byDir = new Map<string, Map<string, RawBakedSprite>>();
-  for (const [sectorId, spec] of entries) {
+  for (const [sectorId, spec, extraIds] of entries) {
     const dir = BOSS_PACK_DIR_BY_SECTOR[sectorId];
-    if (dir) byDir.set(dir, bakeStubBossPack(spec));
+    if (dir) {
+      const map = bakeStubBossPack(spec);
+      if (extraIds) {
+        const layer = spec.layer === 'air' ? 'L3_AirUnits' : 'L2_GroundUnits';
+        for (const id of extraIds) {
+          if (!map.has(id)) map.set(id, { id: id as never, width: 16, height: 16, anchorX: 0.5, anchorY: 0.5, layer, rgba: new Uint8ClampedArray(16 * 16 * 4).fill(255) });
+        }
+      }
+      byDir.set(dir, map);
+    }
   }
   const toLoadedPack = (dir: string, sprites: Map<string, RawBakedSprite>): V8LoadedPack => ({
     dir,
@@ -2204,7 +2213,11 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       view.drawLivingGroundAftermath(world, 1, atlas);
       expect(rectSpy).not.toHaveBeenCalled();
 
-      // Wreck pass (!liveSpec, !showSplitHulk): ignores partId gate and anchors to wreck.x + offsetX (clamped to [40, 120])
+      // Wreck pass (!liveSpec, !showSplitHulk): ignores partId gate; when lastBossBodyPoses is cached for bodyIndex 1,
+      // anchors to wreck.x + lastBossBodyPoses[1].dx + offsetX (else wreck.x + offsetX), clamped to [40, 120].
+      boss.bodyXFx = [135 * FX_SCALE, 150 * FX_SCALE];
+      boss.bodyYFx = [90 * FX_SCALE, 90 * FX_SCALE];
+      view.drawBoss(world, 1, atlas);
       boss.active = false;
       Object.assign(renderer.vfx.living.bossWreck, {
         active: true,
@@ -2220,7 +2233,7 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       rectSpy.mockClear();
       view.drawLivingGroundAftermath(world, 1, atlas);
       expect(rectSpy).toHaveBeenCalled();
-      expect(rectSpy.mock.calls[0]![0]).toBe((90 + 10) * RENDER_SCALE - (14 * RENDER_SCALE) / 2);
+      expect(rectSpy.mock.calls[0]![0]).toBe((90 + 15 + 10) * RENDER_SCALE - (14 * RENDER_SCALE) / 2);
 
       // N04-2: hulkOverlayOwnsShadow suppresses default split-hulk shadow
       Object.assign(renderer.vfx.living.bossWreck, {
@@ -2332,6 +2345,92 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
     } finally {
       renderer.dispose();
       registerBossVisualSpec(BOSS_S6_VISUAL_SPEC);
+      restorePacks();
+    }
+  });
+
+  it('R2b-Opus #1 & #2: aligns S4 core_dead cover with displaced/rotated body-1 core_r and keeps S1 tender / S2 stern wreck hulls under body-1 parts during pre-split defeat', async () => {
+    const restorePacks = installStubV8BossPacks([
+      ['sec_4_scorched_dune', BOSS_S4_VISUAL_SPEC, ['v8b_s4_core_dead']],
+      ['sec_1_emerald_foothills', BOSS_S1_VISUAL_SPEC],
+      ['sec_2_azure_armada', BOSS_S2_VISUAL_SPEC],
+    ]);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      // 1) S4 Twin Leviathan: Harpoon (body 1) displaced (+26, -14) and rotated 90 deg (ang 256) at defeat
+      await loadV8StagePacks('sec_4_scorched_dune');
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_4_scorched_dune' });
+      let atlas = renderer.getHybridAtlas()!;
+      const view = renderer as unknown as {
+        bossPool: { sprites: Sprite[]; count: number };
+        drawBoss(state: WorldState, alpha: number, atlas: unknown): void;
+      };
+      const s4World = createWorldState(createV07WorldInit({
+        contentHash: 0, seed: 41, mode: 'solo', sectorId: 'sec_4_scorched_dune', weapons: ['wpn_flamer', null],
+      }));
+      s4World.boss.active = true;
+      s4World.boss.bossId = 'boss_s4_twin_leviathan';
+      s4World.boss.x = 135 * FX_SCALE;
+      s4World.boss.y = 100 * FX_SCALE;
+      s4World.boss.bodyXFx = [135 * FX_SCALE, 161 * FX_SCALE];
+      s4World.boss.bodyYFx = [100 * FX_SCALE, 86 * FX_SCALE];
+      s4World.boss.bodyAng1024 = [0, 256];
+      const coreR = s4World.pools.enemies[allocBossEnemy(s4World)]!;
+      coreR.bossPartId = 'boss_s4_twin_leviathan_core_r';
+      // Local (+34, +1) rotated 90 deg around body 1 (161, 86) -> (161 - 1, 86 + 34) = (160, 120)
+      coreR.x = 160 * FX_SCALE;
+      coreR.y = 120 * FX_SCALE;
+      coreR.hpSub = coreR.maxHpSub = 100_000;
+      view.drawBoss(s4World, 1, atlas);
+
+      s4World.boss.active = false;
+      Object.assign(renderer.vfx.living.bossWreck, {
+        active: true,
+        bossId: 'boss_s4_twin_leviathan',
+        layer: 'ground',
+        x: 135,
+        y: 100,
+        rootAng1024: 0,
+        ageTicks: 20,
+        showSplitHulk: false,
+        splitHulkAlpha: 0,
+        splitGapPx: 0,
+      });
+      view.drawBoss(s4World, 1, atlas);
+      const s4Drawn = view.bossPool.sprites.slice(0, view.bossPool.count);
+      const coreRSpec = BOSS_S4_VISUAL_SPEC.cores.find((c) => c.corePartId === 'boss_s4_twin_leviathan_core_r')!;
+      const coreRTex = atlas.get(coreRSpec.exposedSpriteId);
+      const coreDeadTex = atlas.get('v8b_s4_core_dead' as never);
+      const coreRSpr = s4Drawn.find((s) => s.texture === coreRTex && Math.abs(s.x - 160 * RENDER_SCALE) <= 2);
+      const deadCovers = s4Drawn.filter((s) => s.texture === coreDeadTex);
+      expect(coreRSpr).toBeDefined();
+      expect(deadCovers.some((s) => s.x === coreRSpr!.x && s.y === coreRSpr!.y)).toBe(true);
+
+      // 2) S1 Colossus: detached body 1 tender draws `v8b_s1_tender_wreck` during pre-split defeat
+      const s1Out: { id: string; x: number; y: number }[] = [];
+      BOSS_S1_VISUAL_SPEC.overlay!(
+        {
+          time: 100, tick: 100, phaseIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: 20, x: 135,
+          partAlive: () => false,
+          bodyPose: (bi) => (bi === 1 ? [0, -78, 0] : [0, 0, 0]),
+        },
+        s1Out as never,
+      );
+      expect(s1Out.some((s) => s.id === 'v8b_s1_tender_wreck' && s.y === -78)).toBe(true);
+
+      // 3) S2 Fortress: detached body 1 stern draws `v8b_cs2_stern_wreck` during pre-split defeat
+      const s2Out: { id: string; x: number; y: number }[] = [];
+      BOSS_S2_VISUAL_SPEC.overlay!(
+        {
+          time: 100, tick: 100, phaseIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: 20, x: 135,
+          partAlive: () => false,
+          bodyPose: (bi) => (bi === 1 ? [32, -64, 0] : [0, 0, 0]),
+        },
+        s2Out as never,
+      );
+      expect(s2Out.some((s) => s.id === 'v8b_cs2_stern_wreck' && s.x === 32 && s.y === -64)).toBe(true);
+    } finally {
+      renderer.dispose();
       restorePacks();
     }
   });
