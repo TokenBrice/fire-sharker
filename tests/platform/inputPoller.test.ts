@@ -1326,4 +1326,121 @@ describe('solo touch controls', () => {
     input.setMode('solo');
     expect(input.consumeTickInput(0)).toBe(0);
   });
+
+  it('updates lastInputEventMs when readTouchDirection emits non-zero bits', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+    let dir = 0;
+    h.poller.setTouchMask(0, () => dir);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    expect(h.poller.getLastInputEventMs()).toBe(-1);
+    h.tick(25);
+    dir = RIGHT;
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
+    expect(h.poller.getLastInputEventMs()).toBe(h.clock());
+  });
+});
+
+describe('InputPoller — hardening (modifiers, editable targets, pause, deadlock, deadzone & live clear)', () => {
+  it('ignores Ctrl/Meta/Alt combos (keeping Shift for Focus), ignores non-Escape in editable targets, and skips lastInputEventMs on pause', () => {
+    const h = makeHarness();
+    const win = makeFakeWindow();
+    h.poller.attach(win.target);
+
+    const dispatchDown = (opts: Record<string, unknown>) => {
+      const preventDefault = vi.fn();
+      win.dispatch('keydown', { repeat: false, preventDefault, ...opts });
+      return preventDefault;
+    };
+
+    // Ctrl/Meta/Alt combos are ignored and not preventDefault-swallowed.
+    expect(dispatchDown({ code: 'KeyX', ctrlKey: true })).not.toHaveBeenCalled();
+    expect(dispatchDown({ code: 'KeyZ', metaKey: true })).not.toHaveBeenCalled();
+    expect(dispatchDown({ code: 'KeyP', altKey: true })).not.toHaveBeenCalled();
+    expect(h.poller.consumeTickInput()).toBe(0);
+    expect(h.pause).not.toHaveBeenCalled();
+
+    // Shift preserves Focus.
+    expect(dispatchDown({ code: 'ShiftLeft', shiftKey: true })).toHaveBeenCalledTimes(1);
+    expect(h.poller.consumeTickInput()).toBe(FOCUS);
+    win.dispatch('keyup', { code: 'ShiftLeft' });
+
+    // Editable targets ignore combat/KeyP keys, but still allow Escape.
+    const inputEl = { tagName: 'INPUT', isContentEditable: false };
+    expect(dispatchDown({ code: 'KeyZ', target: inputEl })).not.toHaveBeenCalled();
+    expect(dispatchDown({ code: 'KeyP', target: inputEl })).not.toHaveBeenCalled();
+    expect(h.poller.consumeTickInput()).toBe(0);
+    expect(h.pause).not.toHaveBeenCalled();
+
+    expect(dispatchDown({ code: 'Escape', target: inputEl })).toHaveBeenCalledTimes(1);
+    expect(h.pause).toHaveBeenCalledTimes(1);
+    win.dispatch('keyup', { code: 'Escape' });
+
+    // Pause-only actions do not update lastInputEventMs or populate heldCodes.
+    const h2 = makeHarness();
+    h2.poller.onKeyDown('KeyP');
+    expect(h2.pause).toHaveBeenCalledTimes(1);
+    expect(h2.poller.getLastInputEventMs()).toBe(-1);
+    h2.poller.clearHeldUntilRelease();
+    h2.poller.onKeyUp('KeyP');
+    h2.poller.onKeyDown('KeyP');
+    expect(h2.pause).toHaveBeenCalledTimes(2);
+    h.poller.detach();
+  });
+
+  it('prevents 2P combat-locked gamepad reconnect deadlock when a pilot slot refills with another pad', () => {
+    const h = makeHarness();
+    h.setPads([makePad(0), makePad(1)]);
+    h.poller.update();
+    h.poller.setCombatSourceLock(true);
+
+    // P1 loses pad 0, then pad 2 refills P1 (clearing stale lostPads owner for P1).
+    h.setPads([makePad(1)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'none', p2: 'gamepad:1' });
+    h.setPads([makePad(1), makePad(2)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:2', p2: 'gamepad:1' });
+
+    // Now P2 loses pad 1, and original pad 0 reconnects: it must fill P2 instead of deadlocking.
+    h.setPads([makePad(2)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:2', p2: null });
+    h.setPads([makePad(0), makePad(2)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:2', p2: 'gamepad:0' });
+    expect(h.poller.validateCoopInputs().valid).toBe(true);
+  });
+
+  it('live-polls gamepads in clearHeldUntilRelease and clamps setDeadzone to finite [0, 0.95]', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+
+    // Button pressed on a pad before update() has ever seen it; clearHeldUntilRelease() suppresses it live.
+    h.setPads([makePad(0, [0, 1])]);
+    h.poller.clearHeldUntilRelease();
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    // Releasing and re-pressing restores normal input.
+    h.setPads([makePad(0)]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    h.setPads([makePad(0, [0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+
+    // Deadzone clamping: NaN/Infinity fall back to default (0.25), >0.95 clamps to 0.95, <0 clamps to 0.
+    h.poller.setDeadzone(Number.NaN);
+    h.setPads([makePad(0, [], [0.3, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
+    h.setPads([makePad(0, [], [0.2, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    h.poller.setDeadzone(2.5);
+    h.setPads([makePad(0, [], [0.96, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
+    h.setPads([makePad(0, [], [0.94, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    h.poller.setDeadzone(-1);
+    h.setPads([makePad(0, [], [0.05, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
+  });
 });

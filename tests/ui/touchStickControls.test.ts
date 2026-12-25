@@ -6,7 +6,8 @@ import type { GameActions } from '@app/hudStore';
 import { InputPoller } from '@platform/inputPoller';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import { TouchControls } from '@ui/hud/TouchControls';
-import { createPilotHudFixture } from './hudFixture';
+import { SlimHud } from '@ui/hud/SlimHud';
+import { createHudFixture, createPilotHudFixture } from './hudFixture';
 
 let root: Root | null;
 let host: HTMLDivElement;
@@ -102,4 +103,36 @@ it('claims native swipes only on the mounted pad so the first tap after blur can
   act(() => root!.unmount());
   root = null;
   expect(touch(pad)).toBe(true);
+});
+
+it('re-binds relative readTouchDirection on stick move after clearHeldUntilRelease and ignores setPointerCapture errors', () => {
+  const pad = host.querySelector<HTMLElement>('.fs-touch-stick-zone')!;
+  pad.setPointerCapture = vi.fn(() => {
+    throw new DOMException('Invalid pointer', 'NotFoundError');
+  });
+  pointer(pad, 'pointerdown', 20);
+  input.clearHeldUntilRelease();
+  pointer(pad, 'pointermove', 60);
+  expect(input.consumeTickInput()).toBe(BIT.RIGHT);
+});
+
+it('SlimHud Pause supports secondary-finger touch pointerup without double-firing on synthetic click', () => {
+  const s = createHudFixture({ screen: 'combat' });
+  const setPaused = vi.fn();
+  const actions = { setPaused } as unknown as GameActions;
+  act(() => root!.render(createElement(SlimHud, { s, pilot: s.pilots[0], actions, modalOpen: false, caption: null })));
+  const pauseBtn = host.querySelector<HTMLButtonElement>('.fs-slim-pause')!;
+  act(() => {
+    pauseBtn.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, pointerType: 'touch', button: 0, bubbles: true }));
+    pauseBtn.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, pointerType: 'touch', button: 0, bubbles: true }));
+    pauseBtn.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+  });
+  expect(setPaused).toHaveBeenCalledTimes(1);
+  expect(setPaused).toHaveBeenCalledWith(true);
+
+  // Keyboard activation (detail === 0) still fires cleanly after a touch pause.
+  act(() => {
+    pauseBtn.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true }));
+  });
+  expect(setPaused).toHaveBeenCalledTimes(2);
 });

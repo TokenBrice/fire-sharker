@@ -149,4 +149,19 @@ describe('relative steering', () => {
     travel.move(96, -4);
     expect(travel.consume()).toBe(BIT.UP);
   });
+
+  it('carries minor-axis remainder on shallow drags instead of collapsing onto a cardinal axis', () => {
+    const travel = new RelativeTravel(0, 0);
+    travel.move(20, 4); // ~11.3° below East (inside the East cardinal sector)
+    const ticks: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const m = travel.consume();
+      if (m === 0) break;
+      ticks.push(m);
+    }
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(ticks.some((m) => m === BIT.RIGHT)).toBe(true);
+    expect(ticks.some((m) => m === (BIT.RIGHT | BIT.DOWN))).toBe(true);
+    expect(travel.consume()).toBe(0);
+  });
 });

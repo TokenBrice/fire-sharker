@@ -141,7 +141,9 @@ describe('Refit v2 W2 touch ACTIVE button', () => {
     expect(btn!.textContent).not.toContain('LIFT');
     expect(btn!.getAttribute('aria-pressed')).toBeNull();
     expect(btn!.getAttribute('aria-description')).toBe('100% charge. Ready. Tap to use.');
-    expect(c.querySelector('button[aria-label="Bomb"]')!.textContent).toContain('×1½');
+    const bombBtn = c.querySelector<HTMLButtonElement>('button[aria-label="Bomb"]')!;
+    expect(bombBtn.textContent).toContain('×1½');
+    expect(bombBtn.getAttribute('aria-description')).toBe('1½ of 2 bombs remaining. Tap to detonate.');
     act(() => {
       btn!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
     });
@@ -151,22 +153,30 @@ describe('Refit v2 W2 touch ACTIVE button', () => {
     });
     expect((setMask.mock.lastCall?.[0] ?? 0) & INPUT_BIT.ACTIVE).toBe(0);
 
-    // Active state shows ON sublabel and Field active description.
+    // Active state shows live remaining seconds, data-active="true", blocks redundant taps, and uses Field active description.
     act(() => {
       root!.render(createElement(TouchControls, { pilot: { ...readyPilot, stasisPercent: 60, stasisActive: true }, setMask }));
     });
-    expect(btn!.textContent).toContain('ON');
+    expect(btn!.textContent).toContain('1.8s');
+    expect(btn!.getAttribute('data-active')).toBe('true');
     expect(btn!.getAttribute('data-cooldown')).toBeNull();
-    expect(btn!.getAttribute('aria-description')).toBe('60% charge. Field active. Tap to use.');
+    expect(btn!.getAttribute('aria-disabled')).toBe('true');
+    expect(btn!.getAttribute('aria-description')).toBe('60% charge. Field active.');
+    setMask.mockClear();
+    act(() => {
+      btn!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(setMask).not.toHaveBeenCalled();
 
     // Recharging state shows percent sublabel and cooldown state.
     act(() => {
       root!.render(createElement(TouchControls, { pilot: { ...readyPilot, stasisPercent: 75, stasisActive: false }, setMask }));
     });
     expect(btn!.textContent).toContain('75%');
+    expect(btn!.getAttribute('data-active')).toBeNull();
     expect(btn!.getAttribute('data-cooldown')).toBe('true');
     expect(btn!.getAttribute('aria-disabled')).toBe('true');
-    expect(btn!.getAttribute('aria-description')).toBe('75% charge. Recharging. Tap to use.');
+    expect(btn!.getAttribute('aria-description')).toBe('75% charge. Recharging.');
   });
 });
 

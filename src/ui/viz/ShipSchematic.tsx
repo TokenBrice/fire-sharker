@@ -27,6 +27,27 @@ const CALLOUT_X = 78;
 
 export type ShipSchematicVariant = 'full' | 'deck' | 'compact';
 
+/** D-100 signature hull hues per aircraft (HG-9 Iron Bastion uses gunmetal + solar brass with zero cyan/blue). */
+const SCHEMATIC_PALETTE: Readonly<
+  Record<
+    WeaponId,
+    {
+      readonly fill: string;
+      readonly stroke: string;
+      readonly grid: string;
+      readonly canopy: string;
+      readonly pod: string;
+    }
+  >
+> = {
+  wpn_spread: { fill: '#dce8f2', stroke: '#3fd6f0', grid: '#3fd6f0', canopy: '#eaf6ff', pod: '#3fd6f0' },
+  wpn_flame: { fill: '#8a867c', stroke: '#f2ca38', grid: '#d4a84b', canopy: '#fff4d4', pod: '#e8c468' },
+  wpn_beam: { fill: '#2ee58d', stroke: '#98ffca', grid: '#2ee58d', canopy: '#e8fff0', pod: '#2ee58d' },
+  wpn_seeker: { fill: '#f5c828', stroke: '#ffe57a', grid: '#f5c828', canopy: '#fff9d6', pod: '#a8f000' },
+  wpn_flamer: { fill: '#e63e2e', stroke: '#ff9478', grid: '#e63e2e', canopy: '#fff4d4', pod: '#ffd652' },
+  wpn_chakram: { fill: '#3b7cff', stroke: '#9ec8ff', grid: '#4a8cff', canopy: '#eaf6ff', pod: '#8cc4ff' },
+};
+
 export interface ShipSchematicProps {
   readonly weaponId: WeaponId;
   /** Thumbnail mode: hull + hitbox only (no graze ring / grid / pods). Same as `variant: 'compact'`. */
@@ -70,6 +91,7 @@ export function schematicVariant(p: Pick<ShipSchematicProps, 'compact' | 'varian
 export function ShipSchematic(p: ShipSchematicProps) {
   const hull = PLANE_HULLS[p.weaponId];
   const plane = WEAPON_PLANES[p.weaponId];
+  const pal = SCHEMATIC_PALETTE[p.weaponId];
   const variant = schematicVariant(p);
   const compact = variant === 'compact';
   const full = variant === 'full';
@@ -100,11 +122,11 @@ export function ShipSchematic(p: ShipSchematicProps) {
         <>
           <defs>
             <pattern id={gridId} width="8" height="8" patternUnits="userSpaceOnUse" x={VB_MIN} y={VB_MIN}>
-              <path d="M8 0H0V8" fill="none" stroke="#3fd6f0" strokeOpacity="0.08" strokeWidth="0.5" />
+              <path d="M8 0H0V8" fill="none" stroke={pal.grid} strokeOpacity="0.08" strokeWidth="0.5" />
             </pattern>
           </defs>
           <rect x={VB_MIN} y={VB_MIN} width={VB_SIZE} height={VB_SIZE} fill={`url(#${gridId})`} />
-          <path d={`M0 ${VB_MIN + 4}V${VB_MIN + VB_SIZE - 4}`} stroke="#3fd6f0" strokeOpacity="0.16" strokeWidth="0.6" strokeDasharray="3 2" />
+          <path d={`M0 ${VB_MIN + 4}V${VB_MIN + VB_SIZE - 4}`} stroke={pal.grid} strokeOpacity="0.16" strokeWidth="0.6" strokeDasharray="3 2" />
         </>
       )}
       {!compact && p.hideGraze !== true && (
@@ -127,24 +149,24 @@ export function ShipSchematic(p: ShipSchematicProps) {
         className="fs-schematic-hull"
         data-part="hull"
         d={planeHullSvgPath(p.weaponId)}
-        fill="#3fd6f0"
-        fillOpacity={compact ? 0.22 : variant === 'deck' ? 0.16 : 0.1}
-        stroke="#7fe6f7"
+        fill={pal.fill}
+        fillOpacity={compact ? 0.28 : variant === 'deck' ? 0.2 : 0.14}
+        stroke={pal.stroke}
         strokeWidth={compact ? 1.6 : variant === 'deck' ? 1.3 : 1.1}
         strokeLinejoin="miter"
         fillRule="nonzero"
       />
       {full &&
         hull.spars.map(([a, b], i) => (
-          <path key={i} d={segPath(a, b, 1) + segPath(a, b, -1)} stroke="#3fd6f0" strokeOpacity="0.45" strokeWidth="0.7" fill="none" />
+          <path key={i} d={segPath(a, b, 1) + segPath(a, b, -1)} stroke={pal.grid} strokeOpacity="0.45" strokeWidth="0.7" fill="none" />
         ))}
       <path
         className="fs-schematic-canopy"
         data-part="canopy"
         d={polyPath(hull.canopy, 1) + polyPath(hull.canopy, -1)}
-        fill="#eaf6ff"
+        fill={pal.canopy}
         fillOpacity="0.35"
-        stroke="#eaf6ff"
+        stroke={pal.canopy}
         strokeOpacity="0.6"
         strokeWidth="0.6"
       />
@@ -170,17 +192,17 @@ export function ShipSchematic(p: ShipSchematicProps) {
       {!compact && (
         <g className="fs-schematic-pods" data-part="wing-pods">
           {hull.wingPods.map(([x, y], i) => (
-            <rect key={i} x={x - 2.5} y={y - 2.5} width="5" height="5" fill="#05090e" stroke="#2ee58d" strokeWidth="1.1" />
+            <rect key={i} x={x - 2.5} y={y - 2.5} width="5" height="5" fill="#05090e" stroke={pal.pod} strokeWidth="1.1" />
           ))}
-          <path d={`M${hull.muzzle[0]} ${hull.muzzle[1]}v-7`} stroke="#eaf6ff" strokeOpacity="0.8" strokeWidth="1" data-part="muzzle" />
+          <path d={`M${hull.muzzle[0]} ${hull.muzzle[1]}v-7`} stroke={pal.canopy} strokeOpacity="0.8" strokeWidth="1" data-part="muzzle" />
         </g>
       )}
       {full && (
         <g className="fs-schematic-callouts" data-part="callouts" fill="none" strokeWidth="0.6">
           <path data-callout="propulsion" d={leaderPath(propAnchor[0], propAnchor[1], 1, 64)} stroke="#f5b324" strokeOpacity="0.55" />
           <rect x={CALLOUT_X - 1.5} y={62.5} width="3" height="3" fill="#f5b324" />
-          <path data-callout="pods" d={leaderPath(podAnchor[0], podAnchor[1], -1, 64)} stroke="#2ee58d" strokeOpacity="0.55" />
-          <rect x={-CALLOUT_X - 1.5} y={62.5} width="3" height="3" fill="none" stroke="#2ee58d" strokeWidth="0.8" />
+          <path data-callout="pods" d={leaderPath(podAnchor[0], podAnchor[1], -1, 64)} stroke={pal.pod} strokeOpacity="0.55" />
+          <rect x={-CALLOUT_X - 1.5} y={62.5} width="3" height="3" fill="none" stroke={pal.pod} strokeWidth="0.8" />
         </g>
       )}
       {/* hitbox core — true scale relative to the hull, crisp 4-tick reticle */}

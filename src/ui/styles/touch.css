@@ -91,6 +91,7 @@
   .fs-touch-lv.hue-emerald { color: #8ff59f; }
   .fs-touch-lv.hue-lime { color: #d6ff70; }
   .fs-touch-lv.hue-crimson { color: #ff8e80; }
+  .fs-touch-lv.hue-cobalt { color: #8cc4ff; }
   .fs-touch-lv.is-max { background: rgb(242 196 44 / 0.18); }
   .fs-touch-p {
     font-size: 11px;
@@ -353,6 +354,15 @@
     border-color: #526956;
     background: #15241e;
     color: var(--ink-1);
+  }
+  .fs-touch-btn.is-boost[data-active='true'] {
+    background: #6bc47e;
+    border-color: #d8ffdf;
+    color: #081710;
+    box-shadow: 0 0 14px rgb(107 196 126 / 0.45);
+  }
+  .fs-touch-btn.is-boost[data-active='true'] .fs-touch-btn-sub {
+    color: inherit;
   }
   .fs-touch-btn-label {
     font: 17px/1 var(--font-heavy, var(--font-compact));

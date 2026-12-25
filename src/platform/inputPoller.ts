@@ -102,10 +102,30 @@ export interface GamepadLike {
 }
 
 export const DEFAULT_STICK_DEADZONE = 0.25;
+export const MAX_STICK_DEADZONE = 0.95;
 export const ANALOG_TRIGGER_THRESHOLD = 0.15;
 export const ANALOG_TRIGGER_RELEASE_THRESHOLD = 0.10;
 export const GAMEPAD_PAUSE_BUTTON = 9;
 export const RAW_GAMEPAD_PAUSE_BUTTON = 7;
+
+function clampDeadzone(deadzone: number): number {
+  if (!Number.isFinite(deadzone)) return DEFAULT_STICK_DEADZONE;
+  return Math.max(0, Math.min(MAX_STICK_DEADZONE, deadzone));
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: unknown; isContentEditable?: unknown; closest?: unknown };
+  if (el.isContentEditable === true) return true;
+  if (typeof el.tagName === 'string') {
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  }
+  if (typeof el.closest === 'function') {
+    if ((el.closest as (selector: string) => unknown)('[contenteditable=""], [contenteditable="true"]')) return true;
+  }
+  return false;
+}
 
 const XBOX_RAW_VENDOR_RE = /(?:^|[^0-9a-f])045e(?:[^0-9a-f]|$)/i;
 const XBOX_RAW_TOKEN_RE = /\bx-?box\b|\bxpad\b|\bxinput\b/i;
@@ -261,6 +281,7 @@ export class InputPoller {
   private readTouchDirection: (() => number) | undefined;
   private touchEdges = 0;
   private readonly heldCodes = new Set<string>();
+  private readonly heldPauseCodes = new Set<string>();
   private readonly suppressedCodes = new Set<string>();
   private readonly knownPads = new Set<number>();
   /** Previous sampled unsuppressed button-index bitmask per pad (for rising edges). */
@@ -284,7 +305,7 @@ export class InputPoller {
   constructor(opts: InputPollerOptions = {}) {
     this.getGamepads = opts.getGamepads ?? defaultGetGamepads;
     this.now = opts.now ?? defaultNow;
-    this.deadzone = opts.deadzone ?? DEFAULT_STICK_DEADZONE;
+    this.deadzone = clampDeadzone(opts.deadzone ?? DEFAULT_STICK_DEADZONE);
     this.swapP1P2 = opts.swapP1P2 ?? false;
     this.onPauseToggle = opts.onPauseToggle;
     this.onCoopValidationChange = opts.onCoopValidationChange;
@@ -328,7 +349,7 @@ export class InputPoller {
   }
 
   setDeadzone(deadzone: number): void {
-    this.deadzone = deadzone;
+    this.deadzone = clampDeadzone(deadzone);
   }
 
   setSwapP1P2(swapped: boolean): void {
@@ -408,8 +429,11 @@ export class InputPoller {
 
   private readonly handleKeyDownEvent = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code !== 'Escape' && isEditableTarget(event.target)) return;
     // A fresh DOM press proves the previous key was released, even if blur swallowed keyup.
     this.suppressedCodes.delete(event.code);
+    this.heldPauseCodes.delete(event.code);
     const actions = this.keyToActions.get(event.code);
     if (actions) {
       const isPauseOnly = actions.every((a) => a === 'pause');
@@ -439,16 +463,24 @@ export class InputPoller {
     const actions = this.keyToActions.get(code);
     if (!actions) return;
     let hasPause = false;
+    let hasCombat = false;
     let edgeBits = 0;
     for (const action of actions) {
       if (action === 'pause') {
         hasPause = true;
-        this.onPauseToggle?.();
         continue;
       }
+      hasCombat = true;
       const bit = ACTION_BITS[action];
       if ((EDGE_LATCH_MASK & bit) !== 0) edgeBits |= bit;
     }
+    if (!hasCombat) {
+      if (this.heldPauseCodes.has(code)) return;
+      this.heldPauseCodes.add(code);
+      this.onPauseToggle?.();
+      return;
+    }
+    if (hasPause) this.onPauseToggle?.();
     if (!this.combatCaptureEnabled) {
       if (!hasPause) this.suppressedCodes.add(code);
       return;
@@ -463,6 +495,7 @@ export class InputPoller {
 
   onKeyUp(code: string): void {
     this.heldCodes.delete(code);
+    this.heldPauseCodes.delete(code);
     this.suppressedCodes.delete(code);
   }
 
@@ -476,11 +509,29 @@ export class InputPoller {
     this.heldCodes.clear();
     this.latchedEdges[0] = 0;
     this.latchedEdges[1] = 0;
-    for (const index of this.knownPads) {
-      const pressed = (this.padPrevButtons.get(index) ?? 0) | (this.padPrevRawButtons.get(index) ?? 0);
+    const liveByIndex = new Map<number, GamepadLike>();
+    for (const pad of this.getGamepads()) {
+      if (pad && pad.connected) liveByIndex.set(pad.index, pad);
+    }
+    const indices = new Set<number>([...this.knownPads, ...liveByIndex.keys()]);
+    for (const index of indices) {
+      const pad = liveByIndex.get(index);
+      let liveRaw = 0;
+      let liveAxes = 0;
+      if (pad) {
+        const isXboxRaw = isLinuxXboxRawPad(pad);
+        const prevRaw = this.padPrevRawButtons.get(index) ?? 0;
+        liveRaw = readPadButtons(pad, !isXboxRaw, prevRaw);
+        this.padPrevRawButtons.set(index, liveRaw);
+        if (isXboxRaw) {
+          liveAxes = this.readRawTriggerAndHatBits(pad);
+          this.padPrevRawAxisBits.set(index, liveAxes);
+        }
+      }
+      const pressed = (this.padPrevButtons.get(index) ?? 0) | (this.padPrevRawButtons.get(index) ?? 0) | liveRaw;
       this.padSuppressedButtons.set(index, (this.padSuppressedButtons.get(index) ?? 0) | pressed);
       this.padPrevButtons.set(index, 0);
-      const heldRawAxes = this.padPrevRawAxisBits.get(index) ?? 0;
+      const heldRawAxes = (this.padPrevRawAxisBits.get(index) ?? 0) | liveAxes;
       this.padSuppressedAxisBits.set(index, (this.padSuppressedAxisBits.get(index) ?? 0) | heldRawAxes);
       this.padHeld.set(index, 0);
     }
@@ -520,11 +571,11 @@ export class InputPoller {
       if (!this.knownPads.has(pad.index)) {
         this.knownPads.add(pad.index);
         this.padPrevButtons.set(pad.index, 0);
-        this.padPrevRawButtons.set(pad.index, 0);
-        this.padSuppressedButtons.set(pad.index, 0);
+        this.padPrevRawButtons.set(pad.index, this.padPrevRawButtons.get(pad.index) ?? 0);
+        this.padSuppressedButtons.set(pad.index, this.padSuppressedButtons.get(pad.index) ?? 0);
         this.padHeld.set(pad.index, 0);
-        this.padPrevRawAxisBits.set(pad.index, 0);
-        this.padSuppressedAxisBits.set(pad.index, 0);
+        this.padPrevRawAxisBits.set(pad.index, this.padPrevRawAxisBits.get(pad.index) ?? 0);
+        this.padSuppressedAxisBits.set(pad.index, this.padSuppressedAxisBits.get(pad.index) ?? 0);
         this.onPadConnected(pad.index);
         hotPlugged = true;
       }
@@ -644,6 +695,8 @@ export class InputPoller {
   setInputSources(p1: InputSource, p2: InputSource | null): void {
     this.p1Source = p1;
     this.p2Source = p2;
+    this.clearLostPadsForPilot(0);
+    if (p2 !== null) this.clearLostPadsForPilot(1);
     this.emitValidation();
   }
 
@@ -678,6 +731,12 @@ export class InputPoller {
     }
   }
 
+  private clearLostPadsForPilot(pilot: PilotIndex): void {
+    for (const [lostIndex, lostOwner] of this.lostPads) {
+      if (lostOwner === pilot) this.lostPads.delete(lostIndex);
+    }
+  }
+
   /** Under combat lock a re-plugged pad returns to the pilot it was taken from. */
   private onPadConnected(index: number): void {
     if (!this.sourceLockActive()) {
@@ -689,10 +748,19 @@ export class InputPoller {
     this.lostPads.delete(index);
     const restoreP1 = this.p1Source === 'none' && source !== this.p2Source;
     const restoreP2 = this.p2Source === null && source !== this.p1Source;
-    if (owner === 0 && restoreP1) this.p1Source = source;
-    else if (owner === 1 && restoreP2) this.p2Source = source;
-    else if (owner === null && restoreP1) this.p1Source = source;
-    else if (owner === null && restoreP2) this.p2Source = source;
+    if (owner === 0 && restoreP1) {
+      this.p1Source = source;
+      this.clearLostPadsForPilot(0);
+    } else if (owner === 1 && restoreP2) {
+      this.p2Source = source;
+      this.clearLostPadsForPilot(1);
+    } else if (restoreP1) {
+      this.p1Source = source;
+      this.clearLostPadsForPilot(0);
+    } else if (restoreP2) {
+      this.p2Source = source;
+      this.clearLostPadsForPilot(1);
+    }
   }
 
   /** Under combat lock only the pilot flying the unplugged pad loses their source. */
@@ -790,7 +858,13 @@ export class InputPoller {
         mask = this.readKeyboardMask() | this.touchHeld | this.touchEdges;
         this.touchEdges = 0;
         // Consume bounded relative travel once per local tick, even on catch-up frames.
-        if (this.readTouchDirection) mask |= this.readTouchDirection();
+        if (this.readTouchDirection) {
+          const dir = this.readTouchDirection();
+          if (dir !== 0) {
+            mask |= dir;
+            this.lastInputEventMs = this.now();
+          }
+        }
         for (const held of this.padHeld.values()) {
           mask |= held;
         }
