@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponLevel } from '@content/types';
+import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponId, type WeaponLevel } from '@content/types';
 import {
   CHAKRAM_CATCH_CAP_RAW as CONTENT_CATCH_CAP_RAW,
   CHAKRAM_CATCH_COOLDOWN_TICKS as CONTENT_CATCH_COOLDOWN_TICKS,
@@ -63,6 +63,7 @@ import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '
 import { stepWorld } from '@sim/step';
 import {
   ANCHOR_STATE,
+  FLAMER_BEHAVIOR,
   SHOT_BEHAVIOR,
   getOverhaulContext,
   overhaulBossFloorTargetBps,
@@ -120,6 +121,7 @@ function makeWorld(
   mask: number,
   opts: {
     coop?: boolean;
+    partnerWeapon?: WeaponId;
     partnerMask?: number;
     level?: WeaponLevel;
     xPx?: number;
@@ -135,7 +137,7 @@ function makeWorld(
     seed: 19,
     sectorId: 'sec_1_emerald_foothills',
     mode: coop ? 'coop' : 'solo',
-    weapons: coop ? ['wpn_chakram', 'wpn_chakram'] : ['wpn_chakram', null],
+    weapons: coop ? ['wpn_chakram', opts.partnerWeapon ?? 'wpn_chakram'] : ['wpn_chakram', null],
     startWeaponLevel: opts.level ?? 6,
     registry: QUIET,
   });
@@ -1710,5 +1712,70 @@ describe('v0.9.0 Phase 1 Cobalt Glaive regressions', () => {
     expect(ownOrbiters(world)).toHaveLength(4);
     expect(hits).toBeGreaterThanOrEqual(7);
     expect(hits).toBeLessThanOrEqual(9);
+  });
+
+  it('R1-Major-3: co-op Wingmate Relay + Fire Shark Solar Flare pays relay once, preserves Solar Flare +50% boost, and exits offscreen with zero Tempo loss', () => {
+    // P1 Cobalt Glaive (AEGIS III Wingmate Relay) + P2 Fire Shark (NOVA III Solar Flare).
+    const world = makeWorld(fam(2, 3), {
+      coop: true,
+      partnerWeapon: 'wpn_flamer',
+      partnerMask: fam(2, 3),
+      level: 6,
+      xPx: 30,
+      yPx: 330,
+      partnerXPx: 190,
+      partnerYPx: 200,
+      iFrames: 0,
+      shieldCharges: 0,
+    });
+    const p1 = world.players[0];
+    const p2 = world.players[1];
+    p1.capacitorGauge = 0;
+    p2.capacitorGauge = 0;
+    p1.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+    p1.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+
+    // Plant P2's Solar Flare anchor directly on P2's lane (190, 200) so the returning disc crosses both P2 and the sun.
+    FLAMER_BEHAVIOR.onBomb(getOverhaulContext(world, TABLES), p2, fxFromInt(190), fxFromInt(200));
+    const solarAnchor = (world.pools.playerShots as V07ShotSlotView[]).find(
+      (s) => s.active && s.pilot === 1 && s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED,
+    );
+    expect(solarAnchor).toBeDefined();
+
+    // Place a returning core disc just above P2 & the Solar Flare anchor, moving slowly downward through both,
+    // plus a stage enemy strictly outside the 40 px Solar Flare anchor radius (200 + 40 + 10 = 250 px) so only the
+    // disc's Solar-Flare-boosted hit damages it.
+    const disc = makeReturningDisc(world, 190, 192, { pilot: 0, mask: fam(2, 3), damageSub: 2_000 });
+    disc.vy = fxFromInt(3);
+    const foe = spawnEnemy(world, 190, 265, { radiusPx: 10, hpSub: 100_000 });
+    let relayProcs = 0;
+    let missProcs = 0;
+    let hitSolarBoosted = false;
+    const score0 = world.economy.score;
+
+    // Let the disc spend multiple ticks inside P2's 18 px catch radius & Solar Flare anchor, hit the foe, then exit offscreen.
+    for (let t = 0; t < 80 && disc.active; t++) {
+      const hpBefore = foe.hpSub;
+      stepWorld(world, 0, 0, QUIET);
+      foe.x = fxFromInt(190);
+      foe.y = fxFromInt(265);
+      if (foe.hpSub < hpBefore) {
+        // Expected boosted return hit: base return (55% of 2_000 = 1_100) + Solar Flare +50% of 2_000 (+1_000) = 2_100.
+        const dealt = hpBefore - foe.hpSub;
+        expect(dealt).toBeGreaterThan(1_800);
+        hitSolarBoosted = true;
+      }
+      for (const ev of getEvents(world.events)) {
+        if (ev.type !== 'evolution_proc') continue;
+        if (ev.kind === 'chakram_relay') relayProcs += 1;
+        if (ev.kind === 'chakram_miss') missProcs += 1;
+      }
+    }
+    expect(disc.active).toBe(false);
+    expect(relayProcs, 'Wingmate Relay triggers exactly once even after Solar Flare stamps orbitCenterPilot').toBe(1);
+    expect(missProcs, 'relayed disc never triggers chakram_miss offscreen').toBe(0);
+    expect(hitSolarBoosted, 'disc preserves Solar Flare +50% boost on stage hit').toBe(true);
+    expect(world.economy.score - score0).toBeGreaterThanOrEqual(CHAKRAM_CATCH_SCORE);
+    expect(p1.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], '3 -> 4 on relay catch, zero loss on offscreen exit').toBe(4);
   });
 });

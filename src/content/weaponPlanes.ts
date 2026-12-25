@@ -8,6 +8,19 @@
 //
 // `noseOffsetFx` drives muzzle/beam-clip VFX ONLY (`muzzleNoseDyPx` in `planeHulls.ts`) and NEVER
 // shifts sim shot-spawn `originY`.
+import {
+  CHAKRAM_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_SCORE,
+  CHAKRAM_CATCH_SPEED_BPS,
+  CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DECAY_STEP_TICKS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
+} from '../sim/constants';
 import type { WeaponId } from './types';
 
 /** Native chassis rule carried by each weapon-bound aircraft. */
@@ -97,18 +110,20 @@ export const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
 export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
-/** `kinetic_catch` (Cobalt Glaive): catching returning core blades stacks Kinetic Tempo (0..5: +25% dmg, +10% rate, +20% speed) + Cap/Score. */
-export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
-export const CHAKRAM_CATCH_CAP_RAW = 6_000;
-export const CHAKRAM_CATCH_SCORE = 250;
-export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 120;
-export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
-export const CHAKRAM_TEMPO_MAX_STACKS = 5;
-export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 500;
-export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 200;
-export const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
-export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 24;
+/** `kinetic_catch` (Cobalt Glaive): catching returning core blades stacks Kinetic Tempo (0..5: +25% dmg, +10% rate, +20% speed) + Cap/Score (single source of truth in `src/sim/constants.ts`, hashed via `CHASSIS_RULE_PARAMS`). */
+export {
+  CHAKRAM_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_SCORE,
+  CHAKRAM_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_CATCH_SPEED_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DECAY_STEP_TICKS,
+};
 
 /** Grouped chassis rule tuning constants hashed into `BASE_CONTENT` (`CONTENT_HASH`). */
 export const CHASSIS_RULE_PARAMS = {

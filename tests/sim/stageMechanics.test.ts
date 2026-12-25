@@ -1362,6 +1362,48 @@ describe('Council 1 — blast walls are real enemy cover (P0-1)', () => {
     expect(activeBullets(world).some((b) => b.isBeam && b.sourceEnemyUid === spotter.uid)).toBe(true);
   });
 
+  it('a blast wall at telegraphTicks === 1 blocks searchlight lock/rail on its materialization tick (44/45 spot boundary)', () => {
+    const REG = registryWith([spotterWith('sm_spot_mat', false, 45)], sector([segment()]));
+
+    // Case A: wall hits telegraphTicks === 1 on the exact 45th spot tick (spot was 44) -> covered, spot resets to 0, no lock/rail.
+    const covered = makeWorld(REG);
+    const spotterA = spawnUnit(covered, REG, 'sm_spot_mat' as EnemyId, 34_560, 20_480);
+    placePilot(covered, 34_560, 20_480 + 40_960);
+    pilotOf(covered).iFrames = 9_999;
+    tick(covered, REG, 21);
+    expect(at(covered.stageMech.searchlightSpotTicks, 0)).toBe(21);
+    const wallA = spawnSolidWall(covered, { id: 0, xFx: 34_560, yFx: 20_480 + 20_480, halfWFx: 8_192, halfHFx: 2_048, vxFx: 0, durationTicks: 600 }, -1)!;
+    expect(wallA.telegraphTicks).toBe(WALL_SPAWN_TELEGRAPH_TICKS); // 24
+    // 23 ticks bring spot from 21 -> 44 while telegraphTicks drops from 24 -> 1.
+    tick(covered, REG, WALL_SPAWN_TELEGRAPH_TICKS - 1);
+    expect(at(covered.stageMech.searchlightSpotTicks, 0)).toBe(44);
+    expect(wallA.telegraphTicks).toBe(1);
+    expect(at(covered.stageMech.searchlightCooldownTicks, 0)).toBe(0);
+    // Tick 45: wall is at telegraphTicks === 1 during Step 3b (materializes in Step 5), so cover is already active.
+    tick(covered, REG, 1);
+    expect(wallA.telegraphTicks).toBe(0);
+    expect(at(covered.stageMech.searchlightSpotTicks, 0)).toBe(0);
+    expect(at(covered.stageMech.searchlightCooldownTicks, 0)).toBe(0);
+    expect(activeBullets(covered).some((b) => b.isBeam && b.sourceEnemyUid === spotterA.uid)).toBe(false);
+
+    // Case B: wall is still at telegraphTicks === 2 on the 45th spot tick (spot was 44) -> not yet materialized, lock & rail fire.
+    const exposed = makeWorld(REG);
+    const spotterB = spawnUnit(exposed, REG, 'sm_spot_mat' as EnemyId, 34_560, 20_480);
+    placePilot(exposed, 34_560, 20_480 + 40_960);
+    pilotOf(exposed).iFrames = 9_999;
+    tick(exposed, REG, 22);
+    expect(at(exposed.stageMech.searchlightSpotTicks, 0)).toBe(22);
+    const wallB = spawnSolidWall(exposed, { id: 0, xFx: 34_560, yFx: 20_480 + 20_480, halfWFx: 8_192, halfHFx: 2_048, vxFx: 0, durationTicks: 600 }, -1)!;
+    tick(exposed, REG, WALL_SPAWN_TELEGRAPH_TICKS - 2);
+    expect(at(exposed.stageMech.searchlightSpotTicks, 0)).toBe(44);
+    expect(wallB.telegraphTicks).toBe(2);
+    tick(exposed, REG, 1);
+    expect(wallB.telegraphTicks).toBe(1);
+    expect(at(exposed.stageMech.searchlightSpotTicks, 0)).toBe(0);
+    expect(at(exposed.stageMech.searchlightCooldownTicks, 0)).toBe(150);
+    expect(activeBullets(exposed).some((b) => b.isBeam && b.sourceEnemyUid === spotterB.uid)).toBe(true);
+  });
+
   it('enemy point bullets die on a live blast wall; a beam through one neither hits nor grazes the pilot', () => {
     const REG = registryWith([], sector([segment()]));
     const y = 46_080;
@@ -2504,5 +2546,10 @@ describe('v0.9.0 Phase 1 — timeline', () => {
     recordFormationSpawnDropped(t, 7, 2);
     recordFormationSpawnDropped(t, 7, 2);
     expect(slot(7)).toBeUndefined();
+    // Non-first dispatch (`allowOpen = false`) never opens a fresh tracker slot after earlier exhaustion.
+    expect(registerFormationMember(t, 8, 2, 1, false)).toBe(false);
+    expect(slot(8)).toBeUndefined();
+    recordFormationSpawnDropped(t, 8, 2, false);
+    expect(slot(8)).toBeUndefined();
   });
 });

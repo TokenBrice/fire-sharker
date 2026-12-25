@@ -721,6 +721,22 @@ describe('wpn_flame BARRAGE (1 FLIGHT) — Recoil Strafe / Drop Mines / Rolling 
     coreWorld.boss.coreUid = core.uid;
     step(coreWorld, FIRE, 0, 30);
     expect(enemyJammedAt(core, coreWorld.tick)).toBe(false);
+
+    // Closed shutter bunkers never jam inside craters; opening the shutter lets the crater jam them.
+    // Intangible air units (e.g. submerged/phased bossPresence = 3) are never burned by craters either.
+    const bunkerWorld = makeWorld(fam(NAPALM, 1));
+    step(bunkerWorld, FIRE);
+    const crater = napalmPatches(bunkerWorld)[0]!;
+    const closedBunker = spawnEnemy(bunkerWorld, crater.x / PX, crater.y / PX, 'ground');
+    closedBunker.shutterOpen = false;
+    const intangibleAir = spawnEnemy(bunkerWorld, crater.x / PX, crater.y / PX, 'air');
+    intangibleAir.bossPresence = 3;
+    step(bunkerWorld, 0);
+    expect(enemyJammedAt(closedBunker, bunkerWorld.tick)).toBe(false);
+    expect(intangibleAir.burnTicks).toBe(0);
+    closedBunker.shutterOpen = true;
+    step(bunkerWorld, 0);
+    expect(enemyJammedAt(closedBunker, bunkerWorld.tick)).toBe(true);
   });
 
   it('Drop Mines: automatically deploys a 24 px pulsing Flak Mine every 60 t while moving & firing (cap 4, ×2 pulse, ground JAM); standing still never deploys', () => {
@@ -1157,7 +1173,7 @@ describe('wpn_flame boss band, D-076/D-077 calibration & D-022 wall clip', () =>
     const shell = tier.emitters[0]!;
     const single = { ...tier, emitters: [shell] };
     const target = { ...geo, ty: geo.cy - 160 * PX };
-    const damage = rangeFalloffDamageSub(weapon.falloff, shell.damageSub, 130 * PX, 0);
+    const damage = rangeFalloffDamageSub(weapon.falloff, shell.damageSub, 130 * PX);
     for (const focused of [false, true]) {
       expect(handler.bossVolleyExpectation(TABLES, single, 6, fam(LANCE, 1), target, focused)).toBe(damage * BPS_ONE);
     }

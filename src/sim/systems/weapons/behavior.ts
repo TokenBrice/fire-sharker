@@ -91,9 +91,6 @@ export const ANCHOR_SCREEN_MARGIN_FX = 4_096;
 /** `PlayerShotSlot.hitUids` strict capacity (ring overwrite on persistent orbiters). */
 export const MAX_SHOT_HIT_UIDS = 8;
 
-/** Baseline launch coast before Seeker homing engages (8t; 5t with High-Agility Salvo). */
-export const SEEKER_LAUNCH_COAST_TICKS = 8;
-
 /* ------------------------------------------------------------------ */
 /* Structural views                                                    */
 /* ------------------------------------------------------------------ */

@@ -18,7 +18,7 @@ import { installPilotModules } from '@sim/systems/refitOffer';
 import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { SHOT_BEHAVIOR, cardBossFloorDeltaBps, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
 import { FLAMER_BEHAVIOR, extendSolarFlare, sampleWideWingsTrailDuringHitStop } from '@sim/systems/weapons/flamer';
-import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
+import { overhaulBossFloorTargetBps, overhaulBossHitScaleBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -523,9 +523,8 @@ describe('HYDRA — the flanks fly against your movement', () => {
     const frozenXPx = p.x >> 8;
     expect(frozenXPx).toBeGreaterThan(100);
 
-    // Hit-stop covers tick 90 (tick % 30 === 0): sampling inside hit-stop refreshes slot 0 to the frozen position.
+    // Hit-stop covers tick 90 (tick % 30 === 0): stepWorld's hit-stop branch refreshes slot 0 to the frozen position.
     world.hitStopTicks = 2;
-    sampleWideWingsTrailDuringHitStop(world);
     step(world, RIGHT, 0, 1); // tick 90 -> 91 (hit-stop)
     expect(p.overhaulRegs[5]).not.toBe(staleSlot0);
     const refreshedSlot0 = p.overhaulRegs[5]!;
@@ -1396,4 +1395,212 @@ describe('Fire Shark W10d council cells (realized boss damage vs the plain plane
       }, 180_000);
     }
   }
+});
+
+describe('O04-5 Fire Shark sweep calibration — boundary continuity, leaned flank gap & Hydra extra reach', () => {
+  function setupSweepShot(level: 1 | 3 | 6, mask: number, strafe: number, bomb: boolean) {
+    const init = createV07WorldInit({
+      seed: 7,
+      sectorId: 'sec_1_emerald_foothills',
+      mode: 'solo',
+      weapons: ['wpn_flamer', null],
+      startWeaponLevel: level,
+      registry: REG,
+    });
+    const world = createWorldState({ ...init, registry: REG });
+    world.timeline.takeoffTicksRemaining = 0;
+    const p = world.players[0];
+    p.upgradeMask = mask;
+    p.x = p.prevX = fxFromInt(135);
+    p.y = p.prevY = fxFromInt(340);
+    for (let t = 0; t < 40; t++) {
+      stepWorld(world, FIRE | strafe | (bomb && t === 0 ? BOMB : 0), 0, REG);
+      p.overhaulRegs[0] = p.overhaulRegs[0]! - (p.x - fxFromInt(135));
+      p.x = p.prevX = fxFromInt(135);
+      p.y = p.prevY = fxFromInt(340);
+    }
+    const shots = (world.pools.playerShots as V07ShotSlotView[]).filter((s) => s.active && s.shotClass === 2);
+    const shot = shots[shots.length - 1]!;
+    const variant = FLAMER_BEHAVIOR.bossVolleyVariant!(shot);
+    const tier = getWeaponTier(REG.weapons.wpn_flamer, level);
+    const peak = overhaulBossPeakTargetBps(REG, 'wpn_flamer', mask);
+    return { world, p, shot, variant, tier, peak };
+  }
+
+  it('keeps calibration scale continuous across the e0 > 0 -> 0 boundary for Hydra, Wide Wings and White-Hot (no 17–30x cliff)', () => {
+    const cases: readonly (readonly [string, number, number, boolean])[] = [
+      ['Hydra Steering still', fam(HYDRA, 1), 0, false],
+      ['Wide Wings strafe right', fam(HYDRA, 2), RIGHT, false],
+      ['Wide Wings + Solar Flare strafe right', fam(HYDRA, 2) | fam(NOVA, 3), RIGHT, false],
+      ['White-Hot bombed', fam(NOVA, 1), 0, true],
+      ['Solar Flare bombed', fam(NOVA, 3), 0, true],
+    ];
+    for (const [name, mask, strafe, bomb] of cases) {
+      const { world, p, shot, variant, tier } = setupSweepShot(6, mask, strafe, bomb);
+      const cx = p.x;
+      const cy = shot.originY;
+      let transitions = 0;
+      for (const radiusPx of [8, 20]) {
+        const part = placeBossPart(world, 135, 100);
+        part.radiusFx = fxFromInt(radiusPx);
+        const evalPair = (tx: number, ty: number) => ({
+          e0: FLAMER_BEHAVIOR.bossVolleyExpectation(REG, tier, 6, 0, { cx, cy, tx, ty, tr: part.radiusFx }, false),
+          e1: FLAMER_BEHAVIOR.bossVolleyExpectation(REG, tier, 6, mask, { cx, cy, tx, ty, tr: part.radiusFx }, false, shot.shotClass, variant),
+        });
+        // Angular boundary (constant ahead, sweeping off-axis in 1 px steps across bare's 100 Ang cone edge).
+        for (const ahead of [60, 80, 120, 140]) {
+          let prev: { e0: number; scale: number; off: number } | null = null;
+          for (let off = -148; off <= 148; off += 1) {
+            part.x = cx + fxFromInt(off);
+            part.y = cy - fxFromInt(ahead);
+            const { e0, e1 } = evalPair(part.x, part.y);
+            if (e1 <= 0) {
+              prev = null;
+              continue;
+            }
+            if (prev !== null && ((prev.e0 > 0 && e0 === 0) || (prev.e0 === 0 && e0 > 0))) {
+              const scale = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+              part.x = cx + fxFromInt(prev.off);
+              const prevScale = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+              part.x = cx + fxFromInt(off);
+              transitions += 1;
+              const jump = Math.max(scale / prevScale, prevScale / scale);
+              expect(jump, `${name} angular r${radiusPx} ahead=${ahead} off=${prev.off}->${off}`).toBeLessThanOrEqual(2.5);
+              prev = { e0, scale, off };
+            } else {
+              prev = { e0, scale: 0, off };
+            }
+          }
+        }
+        // Radial boundary (constant off-axis inside bare's cone, stepping 1 px across bare's reach edge).
+        for (const off of [-60, -40, 40, 60]) {
+          let prev: { e0: number; scale: number; ahead: number } | null = null;
+          for (let ahead = 180; ahead <= 264; ahead += 1) {
+            part.x = cx + fxFromInt(off);
+            part.y = cy - fxFromInt(ahead);
+            const { e0, e1 } = evalPair(part.x, part.y);
+            if (e1 <= 0) {
+              prev = null;
+              continue;
+            }
+            if (prev !== null && ((prev.e0 > 0 && e0 === 0) || (prev.e0 === 0 && e0 > 0))) {
+              const scale = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+              part.y = cy - fxFromInt(prev.ahead);
+              const prevScale = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+              part.y = cy - fxFromInt(ahead);
+              transitions += 1;
+              const jump = Math.max(scale / prevScale, prevScale / scale);
+              expect(jump, `${name} radial r${radiusPx} off=${off} ahead=${prev.ahead}->${ahead}`).toBeLessThanOrEqual(2.5);
+              prev = { e0, scale, ahead };
+            } else {
+              prev = { e0, scale: 0, ahead };
+            }
+          }
+        }
+        part.active = false;
+      }
+      expect(transitions, `${name} crossed e0>0->0`).toBeGreaterThan(0);
+    }
+  });
+
+  it('leaned flank gap at (-80, 220) never pulls lo inward or inflates realized boss DPS past 1.60x bare', () => {
+    const mask = fam(HYDRA, 2) | fam(NOVA, 3);
+    let checked = 0;
+    for (const level of [1, 3, 6] as const) {
+      for (const strafe of [RIGHT, LEFT] as const) {
+        for (const bomb of [false, true]) {
+          const { world, p, shot, variant, tier, peak } = setupSweepShot(level, mask, strafe, bomb);
+          const cx = p.x;
+          const cy = shot.originY;
+          for (const radiusPx of [8, 12, 20]) {
+            const part = placeBossPart(world, 135, 100);
+            part.radiusFx = fxFromInt(radiusPx);
+            const dx = fxFromInt(-80);
+            const dy = -fxFromInt(220);
+            part.x = cx + dx;
+            part.y = cy + dy;
+            const e0 = FLAMER_BEHAVIOR.bossVolleyExpectation(REG, tier, level, 0, { cx, cy, tx: part.x, ty: part.y, tr: part.radiusFx }, false);
+            const e1 = FLAMER_BEHAVIOR.bossVolleyExpectation(REG, tier, level, mask, { cx, cy, tx: part.x, ty: part.y, tr: part.radiusFx }, false, shot.shotClass, variant);
+            if (e0 > 0 || e1 <= 0) {
+              part.active = false;
+              continue;
+            }
+            checked += 1;
+            const scale = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+            const label = `Lv${level} strafe=${strafe === RIGHT ? 'R' : 'L'} bomb=${bomb} r${radiusPx} (-80,220)`;
+            // Never inflates to 8× target (12.32×/hit) beyond bare's sweep.
+            expect(scale, label).toBeLessThanOrEqual(peak * 2);
+            // Compare realized DPS against bare's peak flank expectation along the outer half of the ray (excluding nose/core).
+            let bestBareFlank = 0;
+            for (let i = 20; i <= 40; i++) {
+              const b = FLAMER_BEHAVIOR.bossVolleyExpectation(
+                REG,
+                tier,
+                level,
+                0,
+                { cx, cy, tx: cx + Math.trunc((dx * i) / 40), ty: cy + Math.trunc((dy * i) / 40), tr: part.radiusFx },
+                false,
+              );
+              if (b > bestBareFlank) bestBareFlank = b;
+            }
+            expect(bestBareFlank, label).toBeGreaterThan(0);
+            expect((e1 * scale) / 10_000 / bestBareFlank, `${label} vs bare flank`).toBeLessThanOrEqual(1.6);
+            part.active = false;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(6);
+  });
+
+  it('off-axis Hydra Steering extra-reach delivers healthy damage (no collapse to 12%) and stays <= 1.60x bare along the ray', () => {
+    const mask = fam(HYDRA, 1);
+    let cells = 0;
+    let extraReach = 0;
+    for (const level of [1, 3, 6] as const) {
+      const { world, p, shot, variant, tier, peak } = setupSweepShot(level, mask, 0, false);
+      const cx = p.x;
+      const cy = shot.originY;
+      for (const radiusPx of [8, 20]) {
+        const part = placeBossPart(world, 135, 100);
+        part.radiusFx = fxFromInt(radiusPx);
+        const volley = (m: number, tx: number, ty: number): number =>
+          FLAMER_BEHAVIOR.bossVolleyExpectation(
+            REG,
+            tier,
+            level,
+            m,
+            { cx, cy, tx, ty, tr: part.radiusFx },
+            false,
+            shot.shotClass,
+            m === 0 ? 0 : variant,
+          );
+        for (let ahead = 20; ahead <= 300; ahead += 20) {
+          for (let off = -120; off <= 120; off += 12) {
+            const dx = fxFromInt(off);
+            const dy = -fxFromInt(ahead);
+            part.x = cx + dx;
+            part.y = cy + dy;
+            const build = volley(mask, part.x, part.y);
+            if (build <= 0 || volley(0, part.x, part.y) > 0) continue;
+            cells += 1;
+            const label = `Lv ${level} r${radiusPx} ${ahead} up ${off} off`;
+            const scale = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+            let bestBare = 0;
+            for (let i = 0; i <= 40; i++) {
+              bestBare = Math.max(bestBare, volley(0, cx + Math.trunc((dx * i) / 40), cy + Math.trunc((dy * i) / 40)));
+            }
+            expect((build * scale) / 10_000 / bestBare, label).toBeLessThanOrEqual(1.6);
+            if (ahead > 205 && Math.abs(off) * 2 < ahead) {
+              extraReach += 1;
+              expect(scale / peak, `extra reach: ${label}`).toBeGreaterThanOrEqual(0.8);
+            }
+          }
+        }
+        part.active = false;
+      }
+    }
+    expect(cells).toBeGreaterThan(100);
+    expect(extraReach).toBeGreaterThan(20);
+  });
 });

@@ -96,6 +96,7 @@ import {
   armBossPartRegrowth,
   fireBossPartBreakRevenge,
   isBossCoreUid,
+  isBossPartSurfacing,
   partForm,
   rescaleCoopBossForSoloSurvivor,
 } from './boss';
@@ -331,19 +332,20 @@ function isNonBossTarget(e: EnemySlot): boolean {
 }
 
 /**
- * A part under a surfacing / dive cue (`bossPresence === 2`) can already be shot, but it never hurts or ejects a ship
- * flying over it until it is fully surfaced. Hidden and submerged parts are intangible outright.
+ * A part under a surfacing cue (`3 -> 2 -> 0`) can already be shot, but it never hurts or ejects a ship flying over
+ * it until it is fully surfaced. Pre-dive ripples (`0 -> 2 -> 3`) keep contact live; hidden and submerged parts are
+ * intangible outright.
  */
-function isShipContactSafe(e: EnemySlot): boolean {
-  return e.bossPresence === 2 || enemyIntangible(e);
+function isShipContactSafe(world: WorldState, registry: ContentRegistry, e: EnemySlot): boolean {
+  return isBossPartSurfacing(world, registry, e) || enemyIntangible(e);
 }
 
 /**
- * Core V2: ship contact with the boss hull is off while every live core part is hidden, submerged or only cued
+ * Core V2: ship contact with the boss hull is off while every live core part is hidden, submerged or surfacing
  * (`isShipContactSafe`) — the ship neither shatters on the contact box nor is ejected from it. With no live core the
  * box keeps its plain rule.
  */
-function bossHullIntangible(world: WorldState): boolean {
+function bossHullIntangible(world: WorldState, registry: ContentRegistry): boolean {
   const boss = world.boss;
   const enemies = world.pools.enemies;
   let any = false;
@@ -351,7 +353,7 @@ function bossHullIntangible(world: WorldState): boolean {
     const slot = at(enemies, i);
     if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0 || !isBossCoreUid(boss, slot.uid)) continue;
     any = true;
-    if (!isShipContactSafe(slot)) return false;
+    if (!isShipContactSafe(world, registry, slot)) return false;
   }
   return any;
 }
@@ -2036,7 +2038,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
   const boss = world.boss;
   const bossDef = boss.active && boss.bossId !== null ? registry.bosses[boss.bossId] : undefined;
   const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
-  const hullIntangible = bossHullIntangible(world);
+  const hullIntangible = bossHullIntangible(world, registry);
 
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive') continue;
@@ -2094,7 +2096,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         for (let i = 0; i < enemies.length; i++) {
           const e = at(enemies, i);
           // Core V2: only the air layer collides with the ship (`layerOverride` lifts a surfaced ground part into it).
-          if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e) || isShipContactSafe(e) || e.leadInTicks > 0) continue;
+          if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e) || isShipContactSafe(world, registry, e) || e.leadInTicks > 0) continue;
           if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
           struckEnemy = e;
           break;
@@ -2195,7 +2197,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       let overlapPart: EnemySlot | undefined;
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
         const e = at(enemies, i);
-        if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e) || isShipContactSafe(e) || e.bossPartId === null) continue;
+        if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e) || isShipContactSafe(world, registry, e) || e.bossPartId === null) continue;
         if (touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) {
           overlapPart = e;
           break;
@@ -2399,7 +2401,7 @@ function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentReg
     s.hardRangeCapFx > 0 && s.y <= s.originY - s.hardRangeCapFx + s.radiusFx
       ? s.hardRangeCapFx
       : absInt(s.originY - s.y);
-  return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, dyFx, 0);
+  return rangeFalloffDamageSub(registry.weapons[s.weaponId].falloff, damageSub, dyFx);
 }
 
 /**

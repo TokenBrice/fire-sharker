@@ -52,10 +52,8 @@ import { stepWorld } from '@sim/step';
 import {
   SEEKER_BEHAVIOR,
   SHOT_BEHAVIOR,
-  FLAMER_BEHAVIOR,
   getOverhaulContext,
   overhaulBossFloorTargetBps,
-  overhaulBossHitScaleBps,
   overhaulBossPeakTargetBps,
   type V07ShotSlotView,
   type V07WeaponTables,
@@ -1130,71 +1128,5 @@ describe('v0.9.0 Phase 1 Volt Wasp regressions', () => {
     world.timeline.takeoffTicksRemaining = 0;
     stepWorld(world, 0, 0, QUIET);
     expect(p.stillTicks).toBe(1);
-  });
-});
-
-/* Shared sweep calibration (`overhaulBossHitScaleBps`), hosted here with the rest of the shared-weapon lane. */
-describe('O04-5 Hydra Steering calibration beyond the plain sweep', () => {
-  it('no build hit collapses past the bare reach or arc, and the volley stays <= 1.60x the bare sweep on that ray', () => {
-    const mask = fam(1, 1);
-    let cells = 0;
-    let extraReach = 0;
-    for (const level of [1, 3, 6] as const) {
-      const init = createV07WorldInit({
-        seed: 7,
-        sectorId: 'sec_1_emerald_foothills',
-        mode: 'solo',
-        weapons: ['wpn_flamer', null],
-        startWeaponLevel: level,
-        registry: QUIET,
-      });
-      const world = createWorldState({ ...init, registry: QUIET });
-      world.timeline.takeoffTicksRemaining = 0;
-      const p = world.players[0];
-      p.upgradeMask = mask;
-      p.x = p.prevX = fxFromInt(135);
-      p.y = p.prevY = fxFromInt(340);
-      stepWorld(world, FIRE, 0, QUIET);
-      const shot = ownShots(world).find((s) => s.shotClass === 2)!;
-      const variant = FLAMER_BEHAVIOR.bossVolleyVariant!(shot);
-      const tier = getWeaponTier(QUIET.weapons.wpn_flamer, level);
-      const peak = overhaulBossPeakTargetBps(TABLES, 'wpn_flamer', mask);
-      const cx = p.x;
-      const cy = shot.originY;
-      for (const radiusPx of [8, 20]) {
-        const part = spawnEnemy(world, 135, 100, { radiusPx, bossPart: true });
-        const volley = (m: number, tx: number, ty: number): number =>
-          FLAMER_BEHAVIOR.bossVolleyExpectation(
-            TABLES, tier, level, m, { cx, cy, tx, ty, tr: part.radiusFx }, false, shot.shotClass, m === 0 ? 0 : variant,
-          );
-        for (let ahead = 20; ahead <= 300; ahead += 20) {
-          for (let off = -120; off <= 120; off += 12) {
-            const dx = fxFromInt(off);
-            const dy = -fxFromInt(ahead);
-            part.x = cx + dx;
-            part.y = cy + dy;
-            const build = volley(mask, part.x, part.y);
-            if (build <= 0 || volley(0, part.x, part.y) > 0) continue;
-            cells += 1;
-            const label = `Lv ${level} r${radiusPx} ${ahead} up ${off} off`;
-            const scale = overhaulBossHitScaleBps(TABLES, FLAMER_BEHAVIOR, p, shot, part, false);
-            // Was as low as 0.02x: one grazing lattice angle of the bare sweep over the build's whole arc.
-            expect(scale / peak, label).toBeGreaterThanOrEqual(0.28);
-            let bestBare = 0;
-            for (let i = 0; i <= 40; i++) {
-              bestBare = Math.max(bestBare, volley(0, cx + Math.trunc((dx * i) / 40), cy + Math.trunc((dy * i) / 40)));
-            }
-            expect((build * scale) / 10_000 / bestBare, label).toBeLessThanOrEqual(1.6);
-            if (ahead > 205 && Math.abs(off) * 2 < ahead) {
-              extraReach += 1;
-              expect(scale / peak, `extra reach: ${label}`).toBeGreaterThanOrEqual(0.8);
-            }
-          }
-        }
-        part.active = false;
-      }
-    }
-    expect(cells).toBeGreaterThan(100);
-    expect(extraReach).toBeGreaterThan(20);
   });
 });

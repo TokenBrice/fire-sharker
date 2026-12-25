@@ -702,6 +702,116 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
   });
 
+  it('does not leak a formation tracker when all 16 slots are full on member 0 and a slot frees before later members (distinct from enemy pool exhaustion)', () => {
+    // 1) Single-event 2-member wave: tracker full on member 0, freed before member 1.
+    const singleReg = buildRegistry({
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 300,
+            scrollSpeedFx: 256,
+            events: [wave({ enemyId: 'enemy_scout_fighter', count: 2, atTick: 0, spacingTicks: 10, formationId: 31, formationBonusDrop: 'power', path: 'hover_then_leave' })],
+          },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    const single = makeWorld(singleReg, T_FORMATION);
+    for (let id = 100; id < 100 + MAX_ACTIVE_FORMATIONS; id++) registerFormationMember(single.timeline, id, 1, 0);
+    stepTimelineTicks(single, singleReg, 1); // tick 0: member 0 spawns untracked
+    const first = enemiesOf(single, 'enemy_scout_fighter');
+    expect(first).toHaveLength(1);
+    expect(first[0]!.formationId).toBe(0);
+    expect(formationOf(single, 31)).toBeNull();
+
+    // Free slot 100 before tick 10 (when member 1 dispatches).
+    expect(recordFormationKill(single.timeline, 100)).toBe(true);
+    expect(single.timeline.formations.filter((s) => s.id !== 0)).toHaveLength(MAX_ACTIVE_FORMATIONS - 1);
+
+    stepTimelineTicks(single, singleReg, 10); // tick 10: member 1 dispatches
+    const both = enemiesOf(single, 'enemy_scout_fighter');
+    expect(both).toHaveLength(2);
+    expect(both.every((e) => e.formationId === 0)).toBe(true);
+    expect(formationOf(single, 31)).toBeNull();
+    expect(single.timeline.formations.filter((s) => s.id !== 0)).toHaveLength(MAX_ACTIVE_FORMATIONS - 1);
+
+    for (const e of both) e.hpSub = 0;
+    clearEvents(single.events);
+    settleDeaths(single, singleReg);
+    expect(eventsOf(single, 'squadron_wiped')).toHaveLength(0);
+    expect(formationOf(single, 31)).toBeNull();
+    expect(single.timeline.formations.filter((s) => s.id !== 0)).toHaveLength(MAX_ACTIVE_FORMATIONS - 1);
+
+    // 2) Multi-event formation (two count: 1 events sharing formationId): tracker full on event 0, freed before event 1.
+    const multiReg = buildRegistry({
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 300,
+            scrollSpeedFx: 256,
+            events: [
+              wave({ enemyId: 'enemy_scout_fighter', count: 1, atTick: 0, formationId: 32, formationBonusDrop: 'power', path: 'hover_then_leave' }),
+              wave({ enemyId: 'enemy_scout_fighter', count: 1, atTick: 20, formationId: 32, formationBonusDrop: 'power', path: 'hover_then_leave' }),
+            ],
+          },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    const multi = makeWorld(multiReg, T_FORMATION);
+    for (let id = 100; id < 100 + MAX_ACTIVE_FORMATIONS; id++) registerFormationMember(multi.timeline, id, 1, 0);
+    stepTimelineTicks(multi, multiReg, 1); // event 0 dispatches untracked
+    expect(formationOf(multi, 32)).toBeNull();
+    expect(recordFormationKill(multi.timeline, 100)).toBe(true);
+    stepTimelineTicks(multi, multiReg, 20); // event 1 dispatches after slot freed: must NOT open a tracker
+    expect(enemiesOf(multi, 'enemy_scout_fighter').every((e) => e.formationId === 0)).toBe(true);
+    expect(formationOf(multi, 32)).toBeNull();
+    expect(multi.timeline.formations.filter((s) => s.id !== 0)).toHaveLength(MAX_ACTIVE_FORMATIONS - 1);
+
+    // 3) Out-of-order lead-in dispatch: event B (visHalfHFx lead-in at y = 0) dispatches BEFORE event A (already off-screen, 0 lead-in).
+    const leadInReg = buildRegistry({
+      artExtents: true,
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 300,
+            scrollSpeedFx: 256,
+            events: [
+              wave({ enemyId: 'enemy_light_tank', count: 1, atTick: 10, entryOffsetFx: 40 * FX_SCALE, formationId: 33, path: 'scroll_ground' }),
+              wave({ enemyId: 'enemy_scout_fighter', count: 1, atTick: 12, entryOffsetFx: 0, formationId: 33, path: 'hover_then_leave' }),
+            ],
+          },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    // With a free slot: scout (lead-in shifts dispatch earlier than tick 10) opens the tracker and tank joins it.
+    const oooOpen = makeWorld(leadInReg, T_FORMATION);
+    stepTimelineTicks(oooOpen, leadInReg, 10);
+    expect(enemiesOf(oooOpen, 'enemy_scout_fighter')).toHaveLength(1);
+    expect(enemiesOf(oooOpen, 'enemy_light_tank')).toHaveLength(0);
+    expect(formationOf(oooOpen, 33)).toEqual({ id: 33, spawned: 1, remaining: 1, killedByPlayer: 0, totalExpected: 2 });
+    stepTimelineTicks(oooOpen, leadInReg, 1); // tick 10: tank joins
+    expect(formationOf(oooOpen, 33)).toEqual({ id: 33, spawned: 2, remaining: 2, killedByPlayer: 0, totalExpected: 2 });
+
+    // With all 16 slots full when the earlier lead-in scout dispatches, freeing a slot before tick 10 never opens a leaking tracker for the tank.
+    const oooFull = makeWorld(leadInReg, T_FORMATION);
+    for (let id = 100; id < 100 + MAX_ACTIVE_FORMATIONS; id++) registerFormationMember(oooFull.timeline, id, 1, 0);
+    stepTimelineTicks(oooFull, leadInReg, 10);
+    expect(enemiesOf(oooFull, 'enemy_scout_fighter')[0]!.formationId).toBe(0);
+    expect(formationOf(oooFull, 33)).toBeNull();
+    expect(recordFormationKill(oooFull.timeline, 100)).toBe(true);
+    stepTimelineTicks(oooFull, leadInReg, 1); // tick 10: tank arrives after slot freed
+    expect(enemiesOf(oooFull, 'enemy_light_tank')[0]!.formationId).toBe(0);
+    expect(formationOf(oooFull, 33)).toBeNull();
+  });
+
   it('keeps a multi-event squadron (count: 1 events sharing a formationId) open until every event has spawned', () => {
     const registry = buildRegistry({
       sectors: [

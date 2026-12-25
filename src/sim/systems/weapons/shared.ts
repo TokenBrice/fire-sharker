@@ -58,7 +58,7 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { allocPlayerShot, enemyIntangible, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
 import {
@@ -74,7 +74,6 @@ import {
   MAX_ORBITERS_PER_PILOT,
   MAX_SHOT_HIT_UIDS,
   ORBITER_HARD_CEILING,
-  SEEKER_LAUNCH_COAST_TICKS,
   SEGMENT_FLAG,
   SHOT_BEHAVIOR,
   VOLLEY_FLAG,
@@ -117,8 +116,6 @@ export const ANCHOR_PULSE_DAMAGE_BPS = 1_500;
 export const ARC_NONBOSS_HOP_BPS = 1_500;
 export const TESLA_BOLT_BPS = 300;
 
-/** Seeker steering (Angle1024 per tick): baseline 22, High-Agility Salvo adds 8. */
-export const SEEKER_BASE_TURN_ANG = 22;
 /** RICOCHET wall-bank margin (4 px) handled by the v0.6 ricochet reflection in `weapons.ts`. */
 export const WALL_BANK_MARGIN_FX = 1_024;
 /** Shard / spark lifetime (ticks). */
@@ -639,52 +636,118 @@ export function overhaulBossHitScaleBps(
   let e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
   let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
   // An unfused Fire Shark sweep. The first pose where the bare sweep touches the hull lands one lattice angle of it, so
-  // padding (or a tangent search) would divide by the build's whole arc and collapse the hit to a few percent.
+  // padding (or a tangent search) collapses radial extra-reach hits, while clamping angular misses back to `tr = 0`
+  // near the muzzle creates a 15–30× cliff across `e0 > 0 -> 0`. Blend the clamp anchor smoothly between bare's hull
+  // edge (angular extra arc, `loC / loH <= 0.5`) and bare's center-coverage edge (radial extra reach, `loC / loH >= 0.8`),
+  // advancing both searches on `bare > 0` alone so Hydra's leaned flank gap never pulls `lo` inward.
   const sweep = (tierDef.sweepPeriodTicks ?? 0) > 0 && !(focused && (mask & 1) !== 0);
-  // The bare tier's analytic near-miss at the fringe of reach: widen the hull until both volleys land.
-  const fringe = e0 <= 0 && !sweep;
-  for (let step = 1; fringe && step <= BOSS_FRINGE_PAD_STEPS && (e0 <= 0 || e1 <= 0); step++) {
-    BOSS_GEO.tr = e.radiusFx + step * BOSS_FRINGE_PAD_FX;
-    e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
-  }
-  if (e0 <= 0) {
-    // D-087: beyond the padded hull, clamp both expectations to the same last reachable point.
-    // Parameterize by the longer axis in Fx so the search resolves even a one-unit tangent. A sweep searches for the
-    // last point where both sweeps cover the part's center, then compares the real hull there.
+  let sweepMaxScale = 0;
+  if (sweep) {
+    const e1Real = e1;
     const dx = e.x - cx;
     const dy = e.y - cy;
-    let lo = 0;
     const length = maxInt(absInt(dx), absInt(dy));
-    let hi = length;
-    BOSS_GEO.tx = cx;
-    BOSS_GEO.ty = cy;
-    if (sweep) BOSS_GEO.tr = 0;
-    e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
-    if (e0 > 0 && e1 > 0 && length > 0) {
-      while (hi - lo > 1) {
-        const mid = divTrunc(lo + hi, 2);
-        BOSS_GEO.tx = cx + divTrunc(dx * mid, length);
-        BOSS_GEO.ty = cy + divTrunc(dy * mid, length);
-        const bare = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-        const upg = bare > 0
-          ? handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant)
-          : 0;
-        if (bare > 0 && upg > 0) {
-          lo = mid;
-          e0 = bare;
-          e1 = upg;
-        } else {
-          hi = mid;
+    let bareCenter = 0;
+    if (e0 > 0) {
+      BOSS_GEO.tr = 0;
+      bareCenter = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+      BOSS_GEO.tr = e.radiusFx;
+    }
+    if (bareCenter <= 0 && length > 0) {
+      // Bare's true center-coverage edge (`tr = 0`, `bare > 0` alone).
+      BOSS_GEO.tx = cx;
+      BOSS_GEO.ty = cy;
+      BOSS_GEO.tr = 0;
+      let loC = 0;
+      if (handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false) > 0) {
+        let hiC = length;
+        while (hiC - loC > 1) {
+          const mid = divTrunc(loC + hiC, 2);
+          BOSS_GEO.tx = cx + divTrunc(dx * mid, length);
+          BOSS_GEO.ty = cy + divTrunc(dy * mid, length);
+          if (handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false) > 0) loC = mid;
+          else hiC = mid;
         }
       }
-      BOSS_GEO.tx = cx + divTrunc(dx * lo, length);
-      BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
-      if (sweep) {
-        BOSS_GEO.tr = e.radiusFx;
-        e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-        e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+      // Bare's hull-coverage edge (`tr = e.radiusFx`, `bare > 0` alone; already `length` when `e0 > 0`).
+      BOSS_GEO.tr = e.radiusFx;
+      let loH = length;
+      if (e0 <= 0) {
+        loH = loC;
+        let hiH = length;
+        while (hiH - loH > 1) {
+          const mid = divTrunc(loH + hiH, 2);
+          BOSS_GEO.tx = cx + divTrunc(dx * mid, length);
+          BOSS_GEO.ty = cy + divTrunc(dy * mid, length);
+          if (handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false) > 0) loH = mid;
+          else hiH = mid;
+        }
+      }
+      // Radial reach edges satisfy BOTH `loC / loH >= 0.88` (near full range) AND `loH - loC <= ~1.6× e.radiusFx`;
+      // angular sweep edges fail at least one regardless of target radius or angle. Take the smooth minimum.
+      const ratioBps = loH > 0 ? divTrunc(loC * BPS_ONE, loH) : 0;
+      const wRatio = ratioBps <= 7_200 ? 0 : ratioBps >= 8_800 ? BPS_ONE : divTrunc((ratioBps - 7_200) * BPS_ONE, 1_600);
+      const gapOverR = e.radiusFx > 0 ? divTrunc((loH - loC) * BPS_ONE, e.radiusFx) : BPS_ONE;
+      const wGap = gapOverR >= 30_000 ? 0 : gapOverR <= 16_000 ? BPS_ONE : divTrunc((30_000 - gapOverR) * BPS_ONE, 14_000);
+      const w = minInt(wRatio, wGap);
+      if (e0 <= 0 || w > 0) {
+        const lo = loH - divTrunc((loH - loC) * w, BPS_ONE);
+        BOSS_GEO.tx = cx + divTrunc(dx * lo, length);
+        BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
+        const e0Clamp = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+        const e1Clamp = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+        if (e0 <= 0) {
+          e0 = e0Clamp;
+          e1 = maxInt(e1Clamp, e1Real);
+          // Beyond bare's sweep, never inflate a grazing leaned-gap hit past 2× target (or 1× when `lo` sits in a gap).
+          sweepMaxScale = e1Clamp <= 0 && e1Real > 0 ? target : target * 2;
+        } else if (e0Clamp > 0 && e0 * 2 < e0Clamp) {
+          const g = divTrunc((e0Clamp - e0 * 2) * BPS_ONE, e0Clamp);
+          const wg = scaleBps(w, g);
+          e0 = e0 + divTrunc((e0Clamp - e0) * wg, BPS_ONE);
+          e1 = maxInt(e1Real, e1Real + divTrunc((e1Clamp - e1Real) * wg, BPS_ONE));
+        }
+      }
+    }
+  } else {
+    // The bare tier's analytic near-miss at the fringe of reach: widen the hull until both volleys land.
+    const fringe = e0 <= 0;
+    for (let step = 1; fringe && step <= BOSS_FRINGE_PAD_STEPS && (e0 <= 0 || e1 <= 0); step++) {
+      BOSS_GEO.tr = e.radiusFx + step * BOSS_FRINGE_PAD_FX;
+      e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+      e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+    }
+    if (e0 <= 0) {
+      // D-087: beyond the padded hull, clamp both expectations to the same last reachable point.
+      // Parameterize by the longer axis in Fx so the search resolves even a one-unit tangent.
+      const dx = e.x - cx;
+      const dy = e.y - cy;
+      let lo = 0;
+      const length = maxInt(absInt(dx), absInt(dy));
+      let hi = length;
+      BOSS_GEO.tx = cx;
+      BOSS_GEO.ty = cy;
+      e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+      e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+      if (e0 > 0 && e1 > 0 && length > 0) {
+        while (hi - lo > 1) {
+          const mid = divTrunc(lo + hi, 2);
+          BOSS_GEO.tx = cx + divTrunc(dx * mid, length);
+          BOSS_GEO.ty = cy + divTrunc(dy * mid, length);
+          const bare = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+          const upg = bare > 0
+            ? handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant)
+            : 0;
+          if (bare > 0 && upg > 0) {
+            lo = mid;
+            e0 = bare;
+            e1 = upg;
+          } else {
+            hi = mid;
+          }
+        }
+        BOSS_GEO.tx = cx + divTrunc(dx * lo, length);
+        BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
       }
     }
   }
@@ -711,7 +774,8 @@ export function overhaulBossHitScaleBps(
       num = maxInt(e0, minInt(e1, refCap));
     }
   }
-  const scale = num <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * num, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
+  const rawScale = num <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * num, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
+  const scale = sweepMaxScale > 0 ? minInt(sweepMaxScale, rawScale) : rawScale;
   entry.valid = true;
   entry.tables = tables;
   entry.weaponId = shot.weaponId;
@@ -803,9 +867,9 @@ interface StandaloneContext extends V07ShotEmitterContext {
   readonly procCount: [number[], number[]];
 }
 
-/** v0.8 R1: a unit still sliding in on its spawn lead-in is intangible until its authored spawn tick. */
+/** v0.8 R1: a unit still sliding in on its spawn lead-in or intangible (submerged / phased) is untargetable. */
 function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
+  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
 }
 
 function createStandaloneContext(world: WorldState, tables: V07WeaponTables): StandaloneContext {
@@ -862,7 +926,7 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
       return hits;
     },
     applyBurn(e, pilot, dpsSub, durationTicks) {
-      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0) return;
+      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return;
       const wasBurning = e.burnTicks > 0;
       e.burnTicks = maxInt(e.burnTicks, durationTicks);
       if (!wasBurning || dpsSub >= e.burnDpsSub) {
@@ -931,7 +995,7 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
         let best: EnemySlot | null = null;
         let bestDistSq = 0;
         for (const e of world.pools.enemies) {
-          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
+          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
           if (e.bossPartId !== null ? bossHops >= bossHopsMax : !e.shutterOpen) continue;
           if (!fxWithinRadius(fromX, fromY, e.x, e.y, rangeFx)) continue;
           const distSq = fxDistSq(e.x - fromX, e.y - fromY);
@@ -1121,7 +1185,7 @@ export function damageSegmentWith(
   let hits = 0;
   if (damageSub > 0 && (flags & (SEGMENT_FLAG.AIR | SEGMENT_FLAG.GROUND | SEGMENT_FLAG.BOSS_PARTS)) !== 0) {
     for (const e of world.pools.enemies) {
-      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
       if (e.bossPartId !== null) {
         if ((flags & SEGMENT_FLAG.BOSS_PARTS) === 0) continue;
       } else if (!e.shutterOpen || (flags & (e.layer === 'air' ? SEGMENT_FLAG.AIR : SEGMENT_FLAG.GROUND)) === 0) {
@@ -1145,7 +1209,7 @@ export function findEnemyNearIn(world: WorldState, xFx: number, yFx: number, rad
   let best: EnemySlot | null = null;
   let bestDistSq = 0;
   for (const e of world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
     if (e.bossPartId !== null ? !includeBossParts : !e.shutterOpen) continue;
     if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
     if (radiusFx > 0 && !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
@@ -1375,23 +1439,6 @@ export function flamerSweepOffsetAng(tierDef: WeaponTierDef, emitter: Projectile
   const basePeriod = tierDef.sweepPeriodTicks ?? 150;
   const period = volley.sweepPeriodTicks > 0 ? volley.sweepPeriodTicks : basePeriod;
   return flamerSweepOffsetAtAng(emitter, period, volley.sweepArcBonusAng, (volley.volleyOrdinal - 1) * tierDef.cooldownTicks);
-}
-
-/**
- * Seeker steering authority under the volley plan: (`SEEKER_BASE_TURN_ANG` + Salvo bonus) scaled by the plan's
- * missile speed (Detonator Payload's +20% speed carries a proportional +20% turn authority so the faster
- * warhead flies the same arc instead of overshooting close targets). Exactly 22 for the bare tier.
- */
-export function seekerTurnRateAng(volley: OverhaulVolleyState): number {
-  const turn = SEEKER_BASE_TURN_ANG + volley.turnRateBonusAng;
-  return volley.speedBps === BPS_ONE ? turn : divTrunc(turn * volley.speedBps + (BPS_ONE >> 1), BPS_ONE);
-}
-
-/** Seeker launch coast under the volley plan, shortened in proportion to the plan's missile speed (tighter lock). */
-export function seekerCoastTicks(volley: OverhaulVolleyState): number {
-  const coast = volley.coastTicks > 0 ? volley.coastTicks : SEEKER_LAUNCH_COAST_TICKS;
-  if (volley.speedBps === BPS_ONE) return coast;
-  return maxInt(1, divTrunc(coast * BPS_ONE + (volley.speedBps >> 1), maxInt(1, volley.speedBps)));
 }
 
 /** Primary tag hook that tags nothing (the bare tier volley). */

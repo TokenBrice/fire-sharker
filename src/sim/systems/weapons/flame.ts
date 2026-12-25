@@ -233,7 +233,7 @@ function shotWallY(tables: V07WeaponTables, p: V07PilotWeaponView, shot: V07Shot
 }
 
 function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
+  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
 }
 
 /** Same-tick dedupe for Concussion Shells shove so multi-shell volleys shove each air enemy once per tick (zero-GC, clone-safe). */
@@ -296,7 +296,7 @@ function stepSlagZone(
       continue;
     }
     if (e.layer === 'ground') {
-      ctx.jamEnemy(p, e, ticks, scale);
+      if (e.shutterOpen) ctx.jamEnemy(p, e, ticks, scale);
     } else if (patch && patch.remainingTicks > 1 && isNonBossTarget(e)) {
       // Short refresh window (capped by crater remaining life) so brushing a crater never stretches a Bunker Buster fracture.
       ctx.applyBurn(e, p.pilot, patch.damageSub, minInt(ticks + 1, patch.remainingTicks - 1));
@@ -906,7 +906,7 @@ function laneFalloffDamageSub(
     if (pinned) y = minY;
     const inBox = geo.tx + r >= minInt(px, x) && geo.tx - r <= maxInt(px, x) && geo.ty + r >= minInt(py, y) && geo.ty - r <= maxInt(py, y);
     if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) {
-      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, pinned ? capFx : absInt(y0 - y), 0);
+      return rangeFalloffDamageSub(tables.weapons.wpn_flame.falloff, damageSub, pinned ? capFx : absInt(y0 - y));
     }
     if (pinned) break;
   }
