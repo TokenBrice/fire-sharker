@@ -110,6 +110,30 @@ export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 200;
 export const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
 export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 24;
 
+/** Grouped chassis rule tuning constants hashed into `BASE_CONTENT` (`CONTENT_HASH`). */
+export const CHASSIS_RULE_PARAMS = {
+  WASP_BOMB_PICKUP_SCORE,
+  WASP_BOMB_PICKUP_SCORE_SHIELD_FULL,
+  WASP_BOMB_PICKUP_CAP_RAW,
+  WASP_OVERFLOW_SCORE_STEP_CAP,
+  WASP_OVERFLOW_SCORE_BURST,
+  SHRIKE_CLOSE_AIR_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_BPS,
+  SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_MULT,
+  CHAKRAM_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_SCORE,
+  CHAKRAM_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_CATCH_SPEED_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DECAY_STEP_TICKS,
+} as const;
+
 /* ------------------------------------------------------------------ */
 /* Catalog                                                             */
 /* ------------------------------------------------------------------ */
@@ -137,9 +161,9 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 16,
     halfSpanPx: 8,
     noseOffsetFx: 1_536,
-    // v0.8 R1: v7-planes-jets art 29x29 (x -14/+15, nose -12, tail +17).
+    // v0.8 R1: v7-planes-jets art 29x30 (max over bank frames: x -14/+15, nose -13, tail +17).
     hullHalfWFx: 3_840,
-    hullNoseFx: 3_072,
+    hullNoseFx: 3_328,
     hullTailFx: 4_352,
     hitboxRadiusFx: 384,
     moveSpeedFx: 704,
@@ -198,9 +222,9 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 16,
     halfSpanPx: 13,
     noseOffsetFx: 1_280,
-    // v0.8 R1: v7-planes-jets art 37x26 (x -18/+19, nose -12, tail +14).
+    // v0.8 R1: v7-planes-jets art 37x27 (max over bank frames: x -18/+19, nose -13, tail +14).
     hullHalfWFx: 4_864,
-    hullNoseFx: 3_072,
+    hullNoseFx: 3_328,
     hullTailFx: 3_584,
     hitboxRadiusFx: 448,
     moveSpeedFx: 784,
@@ -288,10 +312,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 11,
     halfSpanPx: 14,
     noseOffsetFx: 1_024,
-    // v0.8 R3: crescent flying-wing 1× art ~38x22 (x ±19, nose -11, tail +11).
-    hullHalfWFx: 4_864,
-    hullNoseFx: 2_816,
-    hullTailFx: 2_816,
+    // v0.8 R3: v7-planes-jets art 33x20 (max over bank frames: x -16/+17, nose -10, tail +10).
+    hullHalfWFx: 4_352,
+    hullNoseFx: 2_560,
+    hullTailFx: 2_560,
     hitboxRadiusFx: 448,
     moveSpeedFx: 752,
     focusSpeedFx: 376,

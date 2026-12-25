@@ -2,9 +2,9 @@
 //
 // Zero external imports, zero Math.* calls, zero DOM globals.
 import { BOSSES } from './bosses';
-import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from './classic';
+import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from './classic';
 import { DOCTRINE_KITS } from './doctrineKits';
-import { CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from './draftSchedule';
+import { ARCADE_PURE_BOSS_HP_BPS, CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from './draftSchedule';
 import { ENEMIES, ORDNANCE } from './enemies';
 import { BUILTIN_FLIGHT_PATHS } from './flightPaths';
 import { SECTOR_1 } from './sectors/sector1';
@@ -17,12 +17,12 @@ import { SECTOR_7 } from './sectors/sector7';
 import { SECTOR_8 } from './sectors/sector8';
 import { SECTOR_9 } from './sectors/sector9';
 import { SECTOR_10 } from './sectors/sector10';
-import { SYSTEM_MODULES } from './systemModules';
+import { SYSTEM_MODULES, SYSTEM_MODULE_PARAMS } from './systemModules';
 import { THREAT_RANKS } from './threatRanks';
 import { TROPHY_BOONS } from './trophyBoons';
 import type { ContentRegistry, DraftScheduleTables, SectorId } from './types';
 import { WEAPONS } from './weapons';
-import { WEAPON_PLANES } from './weaponPlanes';
+import { CHASSIS_RULE_PARAMS, WEAPON_PLANES } from './weaponPlanes';
 import { WEAPON_UPGRADES } from './weaponUpgrades';
 
 const FNV_OFFSET_BASIS = 0x811c_9dc5;
@@ -63,6 +63,14 @@ function hashValue(h: number, value: unknown): number {
     out = fnvMixInt(out, value.length);
     for (let i = 0; i < value.length; i++) {
       out = hashValue(out, value[i]);
+    }
+    return out;
+  }
+  if (value instanceof Uint8Array) {
+    let out = fnvMixByte(h, 0x42); // 'B' tag
+    out = fnvMixInt(out, value.length);
+    for (let i = 0; i < value.length; i++) {
+      out = fnvMixByte(out, value[i]!);
     }
     return out;
   }
@@ -120,10 +128,13 @@ export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'
 
 const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
   weaponPlanes: WEAPON_PLANES,
+  chassisRuleParams: CHASSIS_RULE_PARAMS,
   weapons: WEAPONS,
   weaponUpgrades: WEAPON_UPGRADES,
   systemModules: SYSTEM_MODULES,
+  systemModuleParams: SYSTEM_MODULE_PARAMS,
   draftSchedule: DRAFT_SCHEDULE,
+  arcadePureBossHpBps: ARCADE_PURE_BOSS_HP_BPS,
   doctrineKits: DOCTRINE_KITS,
   threatRanks: THREAT_RANKS,
   flightPaths: BUILTIN_FLIGHT_PATHS,
@@ -134,6 +145,7 @@ const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
   sectorOrder: SECTOR_ORDER,
   classicSectors: CLASSIC_SECTORS,
   classicSectorOrder: CLASSIC_SECTOR_ORDER,
+  classicParBuildByStage: CLASSIC_PAR_BUILD_BY_STAGE,
   trophyBoons: TROPHY_BOONS,
 };
 

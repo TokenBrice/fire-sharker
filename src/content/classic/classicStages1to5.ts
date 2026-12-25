@@ -133,7 +133,7 @@ function baseWave(
   };
 }
 
-/** Single scrolling ground / sea hull on its authored tile column. */
+/** Single scrolling ground hull on its authored tile column. */
 function ground(
   atScrollPx: number,
   enemyId: EnemyId,
@@ -144,7 +144,7 @@ function ground(
   return baseWave(atScrollPx, enemyId, 1, 0, xFracBps, 0, hpScaleBps, 'scroll_ground', 0, extra);
 }
 
-/** Scrolling ground / sea column: `count` hulls trailing by `spacingTicks` px and `xStepBps` of lane. */
+/** Scrolling ground column: `count` hulls trailing by `spacingTicks` px and `xStepBps` of lane. */
 function groundColumn(
   atScrollPx: number,
   enemyId: EnemyId,
@@ -156,6 +156,56 @@ function groundColumn(
   extra: WaveExtras = {},
 ): ScrollSpawnEventDef {
   return baseWave(atScrollPx, enemyId, count, spacingTicks, xFracBps, xStepBps, hpScaleBps, 'scroll_ground', 0, extra);
+}
+
+/** Single naval hull on `path: 'sea_drift'` (gentle ±12 px ocean swell; never drifts sideways onto land). */
+function sea(
+  atScrollPx: number,
+  enemyId: EnemyId,
+  xFracBps: number,
+  hpScaleBps: number,
+  extra: WaveExtras = {},
+): ScrollSpawnEventDef {
+  return baseWave(atScrollPx, enemyId, 1, 0, xFracBps, 0, hpScaleBps, 'sea_drift', 0, extra);
+}
+
+/** Naval column on `path: 'sea_drift'`: `count` hulls trailing by `spacingTicks` px and `xStepBps` of lane. */
+function seaColumn(
+  atScrollPx: number,
+  enemyId: EnemyId,
+  count: number,
+  spacingTicks: number,
+  xFracBps: number,
+  xStepBps: number,
+  hpScaleBps: number,
+  extra: WaveExtras = {},
+): ScrollSpawnEventDef {
+  return baseWave(atScrollPx, enemyId, count, spacingTicks, xFracBps, xStepBps, hpScaleBps, 'sea_drift', 0, extra);
+}
+
+/** Single rail car locked to its track column on `path: 'rail'` (zero horizontal drift). */
+function rail(
+  atScrollPx: number,
+  enemyId: EnemyId,
+  xFracBps: number,
+  hpScaleBps: number,
+  extra: WaveExtras = {},
+): ScrollSpawnEventDef {
+  return baseWave(atScrollPx, enemyId, 1, 0, xFracBps, 0, hpScaleBps, 'rail', 0, extra);
+}
+
+/** Rail car consist locked to its track column on `path: 'rail'`. */
+function railColumn(
+  atScrollPx: number,
+  enemyId: EnemyId,
+  count: number,
+  spacingTicks: number,
+  xFracBps: number,
+  xStepBps: number,
+  hpScaleBps: number,
+  extra: WaveExtras = {},
+): ScrollSpawnEventDef {
+  return baseWave(atScrollPx, enemyId, count, spacingTicks, xFracBps, xStepBps, hpScaleBps, 'rail', 0, extra);
 }
 
 /**
@@ -357,24 +407,24 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(90), 'enemy_heavy_tank', colX(12), H_S2),
   flock(1_136, 'enemy_mirage_ace', 'uturn_center_left', 2, 16, X_STEP_LEFT, H_S2),
   // Open Ocean Crossing (rows 101..159): gunboats, destroyers & twin-turret heavy cruiser STRICTLY on water!
-  groundColumn(rowPx(103), 'enemy_gunboat', 2, 24, colX(5), 2_000, H_S2),
+  seaColumn(rowPx(103), 'enemy_gunboat', 2, 24, colX(5), 2_000, H_S2),
   flock(1_360, 'enemy_dune_skimmer', 'uturn_right_high', 3, 16, X_STEP_LEFT, H_S2, { minThreatRank: 1 }),
-  ground(rowPx(110), 'enemy_destroyer', colX(13), H_S2),
-  groundColumn(rowPx(115), 'enemy_gunboat', 2, 24, colX(6), 0, H_S2),
+  sea(rowPx(110), 'enemy_destroyer', colX(13), H_S2),
+  seaColumn(rowPx(115), 'enemy_gunboat', 2, 24, colX(6), 0, H_S2),
   flock(1_552, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S2, { formationId: 4, ...SQUADRON }),
-  groundColumn(rowPx(123), 'enemy_gunboat', 2, 24, colX(4), 1_000, H_S2),
+  seaColumn(rowPx(123), 'enemy_gunboat', 2, 24, colX(4), 1_000, H_S2),
   flock(1_680, 'enemy_scout_fighter', 'dive_hook_right', 2, 14, X_STEP_LEFT, H_S2),
-  ground(rowPx(131), 'enemy_destroyer', colX(6), H_S2),
+  sea(rowPx(131), 'enemy_destroyer', colX(6), H_S2),
   // Twin-turret Heavy Cruiser patrolling the ocean lane (r136, cols 8..10 all deep water).
-  ground(rowPx(136), 'enemy_heavy_cruiser', colX(9), H_S2, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(136), 'enemy_heavy_cruiser', colX(9), H_S2, { linkedTurrets: CRUISER_TURRETS }),
   hover(1_888, 'enemy_red_blimp', colX(14), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(1_920, 'enemy_flank_interceptor', 'pincer_dive_left', 2, 16, X_STEP_LEFT, H_S2),
-  groundColumn(rowPx(145), 'enemy_gunboat', 2, 24, colX(14), -1_000, H_S2),
-  ground(rowPx(151), 'enemy_destroyer', colX(5), H_S2),
+  seaColumn(rowPx(145), 'enemy_gunboat', 2, 24, colX(14), -1_000, H_S2),
+  sea(rowPx(151), 'enemy_destroyer', colX(5), H_S2),
   // Mid-stage Armored Zeppelin (~52% scroll) crossing the harbor sea wall. v0.9 g1: drops a medal cache, not a
   // Module crate (Classic crate Modules: C1 / C5 / C6 / C8 → 8 Modules per run).
   hover(2_128, 'enemy_retrofit_zeppelin', colX(10), H_ECONOMY, ENTRY_ZEPPELIN_FX, { guaranteedDrop: 'medal_cache' }),
-  groundColumn(rowPx(156), 'enemy_gunboat', 2, 24, colX(12), -1_000, H_S2),
+  seaColumn(rowPx(156), 'enemy_gunboat', 2, 24, colX(12), -1_000, H_S2),
   flock(2_240, 'enemy_scout_fighter', 'rear_climb_right', 2, 20, 0, H_S2, { coopOnly: true }),
   flock(2_256, 'enemy_dune_skimmer', 's_curve_left', 2, 18, X_STEP_RIGHT, H_S2),
   // Grassland & Concrete Harbor Base (rows 168..250): landships, hangars, bunkers, tanks.
@@ -395,9 +445,9 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(2_976, 'enemy_flank_interceptor', 'pincer_right_to_left', 2, 16, 1_024, H_S2, { formationId: 6, ...SQUADRON }),
   ground(rowPx(212), 'enemy_rocket_battery', colX(14), H_S2),
   hover(3_112, 'enemy_red_blimp', colX(7), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
-  // Pier section (r220..232): stay strictly on central concrete pier cols 5..13!
+  // Pier section (r220..232): stay strictly on central concrete pier cols 4..14 across full rightward tank roll!
   ground(rowPx(220), 'enemy_aa_turret', colX(7), H_S2),
-  groundColumn(rowPx(225), 'enemy_light_tank', 2, 20, colX(11), -1_000, H_S2),
+  groundColumn(rowPx(225), 'enemy_light_tank', 2, 20, colX(4), 1_000, H_S2),
   ground(rowPx(230), 'enemy_heavy_tank', colX(8), H_S2),
   // Concrete harbor plaza (r234..247) & final approach into Iron Gantry Crawler (`boss_c2_gantry`).
   ground(rowPx(236), 'enemy_desert_shutter_bunker', colX(14), H_S2),
@@ -405,9 +455,9 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(242), 'enemy_fuel_depot', colX(5), H_ECONOMY),
   groundColumn(rowPx(245), 'enemy_infantry_squad', 2, 14, colX(10), 500, H_S2),
   flock(3_600, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S2, { formationId: 7, ...SQUADRON }),
-  // Canal water (r251..252) guarded by a gunboat pair, then final concrete quay rearguard.
-  ground(rowPx(251), 'enemy_gunboat', colX(6), H_S2),
-  ground(rowPx(252), 'enemy_gunboat', colX(14), H_S2),
+  // Canal water (r251..252) guarded by a gunboat pair (anchored at north edge of r252 so `sea_drift` stays in r251..252), then final concrete quay rearguard.
+  sea(rowPx(252) + 7, 'enemy_gunboat', colX(6), H_S2),
+  sea(rowPx(252) + 7, 'enemy_gunboat', colX(14), H_S2),
   ground(rowPx(255), 'enemy_aa_turret', colX(9), H_S2),
   flock(3_824, 'enemy_flank_interceptor', 'pincer_left_to_right', 2, 18, X_STEP_LEFT, H_S2),
   groundColumn(3_920, 'enemy_light_tank', 2, 16, colX(6), 2_000, H_S2),
@@ -449,32 +499,32 @@ export const CLASSIC_STAGE_2: SectorDef<'classic_s2'> = {
 const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
   // Open Ocean Armada 1 (r22..126): gunboats, destroyers, sea convoy, heavy cruiser #1 & carrier aces (v0.8 R2: row 25 clears gunboat lead-in).
   flock(24, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S3, { formationId: 1, ...SQUADRON }),
-  groundColumn(rowPx(25), 'enemy_gunboat', 2, 24, colX(6), 2_000, H_S3),
-  groundColumn(rowPx(30), 'enemy_gunboat', 2, 24, colX(13), -1_500, H_S3),
+  seaColumn(rowPx(25), 'enemy_gunboat', 2, 24, colX(6), 2_000, H_S3),
+  seaColumn(rowPx(30), 'enemy_gunboat', 2, 24, colX(13), -1_500, H_S3),
   flock(176, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S3, { formationId: 2, ...SQUADRON }),
-  ground(rowPx(37), 'enemy_destroyer', colX(10), H_S3),
+  sea(rowPx(37), 'enemy_destroyer', colX(10), H_S3),
   flock(288, 'enemy_torpedo_bomber', 'bomber_cruise_sweep', 1, 0, 0, H_S3),
-  groundColumn(rowPx(44), 'enemy_gunboat', 2, 24, colX(5), 1_500, H_S3),
+  seaColumn(rowPx(44), 'enemy_gunboat', 2, 24, colX(5), 1_500, H_S3),
   flock(416, 'enemy_flank_interceptor', 'pincer_left_to_right', 2, 40, -2_560, H_S3, { coopOnly: true }),
-  ground(rowPx(51), 'enemy_destroyer', colX(14), H_S3),
+  sea(rowPx(51), 'enemy_destroyer', colX(14), H_S3),
   flock(512, 'enemy_carrier_ace', 'uturn_center_left', 2, 16, X_STEP_LEFT, H_S3),
-  groundColumn(rowPx(58), 'enemy_gunboat', 2, 24, colX(8), 2_000, H_S3),
-  ground(rowPx(63), 'enemy_sea_convoy', colX(10), H_ECONOMY),
+  seaColumn(rowPx(58), 'enemy_gunboat', 2, 24, colX(8), 2_000, H_S3),
+  sea(rowPx(63), 'enemy_sea_convoy', colX(10), H_ECONOMY),
   hover(696, 'enemy_red_blimp', colX(6), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(752, 'enemy_scout_fighter', 's_curve_right', 2, 18, X_STEP_LEFT, H_S3),
-  groundColumn(rowPx(73), 'enemy_gunboat', 2, 24, colX(14), -2_000, H_S3),
-  ground(rowPx(80), 'enemy_destroyer', colX(6), H_S3),
+  seaColumn(rowPx(73), 'enemy_gunboat', 2, 24, colX(14), -2_000, H_S3),
+  sea(rowPx(80), 'enemy_destroyer', colX(6), H_S3),
   flock(992, 'enemy_flank_interceptor', 'pincer_right_to_left', 3, 14, X_STEP_RIGHT, H_S3, { minThreatRank: 1 }),
   // Twin-turret Heavy Cruiser #1 leading the northern flotilla (r90, cols 8..10 all deep water).
-  ground(rowPx(90), 'enemy_heavy_cruiser', colX(9), H_S3, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(90), 'enemy_heavy_cruiser', colX(9), H_S3, { linkedTurrets: CRUISER_TURRETS }),
   flock(1_152, 'enemy_carrier_ace', 'uturn_center_right', 2, 16, X_STEP_RIGHT, H_S3),
-  groundColumn(rowPx(98), 'enemy_gunboat', 2, 24, colX(4), 2_000, H_S3),
-  ground(rowPx(105), 'enemy_destroyer', colX(14), H_S3),
+  seaColumn(rowPx(98), 'enemy_gunboat', 2, 24, colX(4), 2_000, H_S3),
+  sea(rowPx(105), 'enemy_destroyer', colX(14), H_S3),
   flock(1_392, 'enemy_scout_fighter', 'pincer_left_to_right', 2, 16, -1_024, H_S3, { formationId: 3, ...SQUADRON }),
   flock(1_392, 'enemy_scout_fighter', 'pincer_right_to_left', 2, 16, 1_024, H_S3, { formationId: 3, ...SQUADRON }),
-  groundColumn(rowPx(113), 'enemy_gunboat', 2, 24, colX(10), 1_500, H_S3),
+  seaColumn(rowPx(113), 'enemy_gunboat', 2, 24, colX(10), 1_500, H_S3),
   flock(1_552, 'enemy_torpedo_bomber', 'bomber_pause_broadside', 1, 0, 0, H_S3),
-  ground(rowPx(122), 'enemy_destroyer', colX(7), H_S3),
+  sea(rowPx(122), 'enemy_destroyer', colX(7), H_S3),
   flock(1_712, 'enemy_carrier_ace', 's_curve_left', 2, 18, X_STEP_RIGHT, H_S3),
   // Diagonal Beach & Jungle Island 1 (r136..156): coastal batteries, bunkers, turrets, fuel & Bomb Depot on solid land!
   ground(rowPx(136), 'enemy_coastal_battery', colX(5), H_S3),
@@ -486,9 +536,9 @@ const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(151), 'enemy_fuel_depot', colX(4), H_ECONOMY),
   ground(rowPx(153), 'enemy_coastal_battery', colX(15), H_S3),
   ground(rowPx(155), 'enemy_heavy_tank', colX(8), H_S3),
-  // Inter-island strait (r157..162): strictly water gunboat & destroyer ambush.
-  ground(rowPx(158), 'enemy_gunboat', colX(5), H_S3),
-  ground(rowPx(160), 'enemy_destroyer', colX(13), H_S3),
+  // Inter-island strait (r157..162): strictly water gunboat & destroyer ambush (r159 keeps `sea_drift` clear of r156 shore).
+  sea(rowPx(159), 'enemy_gunboat', colX(5), H_S3),
+  sea(rowPx(160), 'enemy_destroyer', colX(13), H_S3),
   flock(2_256, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S3, { formationId: 5, ...SQUADRON }),
   // Diagonal Beach & Jungle Island 2 (r169..181): fortified coastal batteries, AA turrets & fuel depot on solid land.
   ground(rowPx(169), 'enemy_coastal_battery', colX(6), H_S3),
@@ -498,30 +548,30 @@ const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(178), 'enemy_shutter_bunker', colX(11), H_S3),
   ground(rowPx(180), 'enemy_coastal_battery', colX(16), H_S3),
   // Open-Ocean Battleship Engagement (r182..271, 100% water): cruiser #2, destroyers, gunboats & Mini-Boss.
-  groundColumn(rowPx(185), 'enemy_gunboat', 2, 24, colX(6), 2_000, H_S3),
+  seaColumn(rowPx(185), 'enemy_gunboat', 2, 24, colX(6), 2_000, H_S3),
   flock(2_688, 'enemy_scout_fighter', 'rear_climb_left', 2, 20, 0, H_S3, { coopOnly: true }),
-  ground(rowPx(192), 'enemy_sea_convoy', colX(11), H_ECONOMY),
-  ground(rowPx(198), 'enemy_destroyer', colX(5), H_S3),
+  sea(rowPx(192), 'enemy_sea_convoy', colX(11), H_ECONOMY),
+  sea(rowPx(198), 'enemy_destroyer', colX(5), H_S3),
   flock(2_896, 'enemy_torpedo_bomber', 'bomber_pause_broadside', 1, 0, 0, H_S3),
   // S3 Elite Mini-Boss: Azure Fleet Gunship (68.8% scroll, par TTK <= 12 s at Lv 3 Spread).
   hover(2_992, 'enemy_heavy_gunship', colX(9), 38_000, ENTRY_GUNSHIP_FX, { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
   flock(3_088, 'enemy_flank_interceptor', 'pincer_left_to_right', 2, 16, -1_024, H_S3, { formationId: 6, ...SQUADRON }),
   flock(3_088, 'enemy_flank_interceptor', 'pincer_right_to_left', 2, 16, 1_024, H_S3, { formationId: 6, ...SQUADRON }),
-  groundColumn(rowPx(218), 'enemy_gunboat', 2, 24, colX(14), -2_000, H_S3),
+  seaColumn(rowPx(218), 'enemy_gunboat', 2, 24, colX(14), -2_000, H_S3),
   // Twin-turret Heavy Cruiser #2 escorting the dreadnought approach (r225, cols 9..11 all deep water).
-  ground(rowPx(225), 'enemy_heavy_cruiser', colX(10), H_S3, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(225), 'enemy_heavy_cruiser', colX(10), H_S3, { linkedTurrets: CRUISER_TURRETS }),
   hover(3_308, 'enemy_red_blimp', colX(7), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(3_360, 'enemy_scout_fighter', 'dive_hook_left', 2, 14, X_STEP_RIGHT, H_S3),
-  groundColumn(rowPx(236), 'enemy_gunboat', 2, 24, colX(5), 2_000, H_S3),
-  ground(rowPx(243), 'enemy_destroyer', colX(13), H_S3),
+  seaColumn(rowPx(236), 'enemy_gunboat', 2, 24, colX(5), 2_000, H_S3),
+  sea(rowPx(243), 'enemy_destroyer', colX(13), H_S3),
   flock(3_600, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S3, { formationId: 7, ...SQUADRON }),
-  groundColumn(rowPx(251), 'enemy_gunboat', 2, 24, colX(8), 2_000, H_S3),
+  seaColumn(rowPx(251), 'enemy_gunboat', 2, 24, colX(8), 2_000, H_S3),
   flock(3_760, 'enemy_carrier_ace', 'uturn_center_left', 3, 16, X_STEP_LEFT, H_S3, { minThreatRank: 1 }),
-  ground(rowPx(260), 'enemy_destroyer', colX(6), H_S3),
-  groundColumn(rowPx(267), 'enemy_gunboat', 2, 24, colX(13), -2_000, H_S3),
+  sea(rowPx(260), 'enemy_destroyer', colX(6), H_S3),
+  seaColumn(rowPx(267), 'enemy_gunboat', 2, 24, colX(13), -2_000, H_S3),
   flock(4_016, 'enemy_flank_interceptor', 'pincer_right_to_left', 2, 18, X_STEP_RIGHT, H_S3),
-  ground(4_112, 'enemy_destroyer', colX(10), H_S3),
-  groundColumn(4_192, 'enemy_gunboat', 2, 24, colX(5), 3_000, H_S3),
+  sea(4_112, 'enemy_destroyer', colX(10), H_S3),
+  seaColumn(4_192, 'enemy_gunboat', 2, 24, colX(5), 3_000, H_S3),
   flock(4_240, 'enemy_scout_fighter', 'sweep_left_low', 2, 16, X_STEP_LEFT, H_S3),
 ];
 
@@ -575,57 +625,57 @@ const S4_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(70), 'enemy_aa_turret', colX(14), H_S4),
   // Outer Rail Yards (r74..191): rail locomotives, flak cars, cannon cars, heavy crawlers, bunkers & hangar #1.
   ground(rowPx(78), 'enemy_destructible_hangar', colX(10), H_S4),
-  groundColumn(rowPx(84), 'enemy_rail_flak_car', 2, 20, colX(8), 1_000, H_S4),
+  railColumn(rowPx(84), 'enemy_rail_flak_car', 2, 20, colX(8), 1_000, H_S4),
   flock(1_040, 'enemy_foundry_interceptor', 'pincer_right_to_left', 3, 14, X_STEP_RIGHT, H_S4, { minThreatRank: 1 }),
-  ground(rowPx(91), 'enemy_rail_cannon_car', colX(10), H_S4),
+  rail(rowPx(91), 'enemy_rail_cannon_car', colX(10), H_S4),
   ground(rowPx(97), 'enemy_heavy_crawler', colX(4), H_S4),
   flock(1_248, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S4, { formationId: 3, ...SQUADRON }),
   ground(rowPx(104), 'enemy_fuel_depot', colX(15), H_ECONOMY),
-  ground(rowPx(110), 'enemy_rail_locomotive', colX(9), H_S4),
+  rail(rowPx(110), 'enemy_rail_locomotive', colX(9), H_S4),
   flock(1_456, 'enemy_slag_minelayer', 'bomber_cruise_sweep', 1, 0, 0, H_S4),
   ground(rowPx(117), 'enemy_shutter_bunker', colX(5), H_S4),
-  groundColumn(rowPx(123), 'enemy_rail_flak_car', 2, 20, colX(13), -1_000, H_S4),
+  railColumn(rowPx(123), 'enemy_rail_flak_car', 2, 20, colX(13), -1_000, H_S4),
   // Twin-turret Siege Landship holding the central fortress pad (r132, cols 5..7 all fortress pad 16).
   ground(rowPx(132), 'enemy_heavy_landship', colX(6), H_S4, { linkedTurrets: LANDSHIP_TURRETS }),
   flock(1_808, 'enemy_scout_fighter', 'dive_hook_left', 2, 14, X_STEP_RIGHT, H_S4),
-  ground(rowPx(140), 'enemy_rail_cannon_car', colX(10), H_S4),
+  rail(rowPx(140), 'enemy_rail_cannon_car', colX(10), H_S4),
   ground(rowPx(146), 'enemy_heavy_tank', colX(14), H_S4),
   hover(2_002, 'enemy_red_blimp', colX(9), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(2_048, 'enemy_foundry_interceptor', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S4, { formationId: 4, ...SQUADRON }),
   ground(rowPx(156), 'enemy_fuel_depot', colX(4), H_ECONOMY),
-  ground(rowPx(162), 'enemy_rail_locomotive', colX(10), H_S4),
+  rail(rowPx(162), 'enemy_rail_locomotive', colX(10), H_S4),
   flock(2_288, 'enemy_flank_interceptor', 'uturn_right_high', 2, 16, X_STEP_LEFT, H_S4),
   ground(rowPx(169), 'enemy_heavy_crawler', colX(15), H_S4),
   groundColumn(rowPx(175), 'enemy_light_tank', 2, 24, colX(5), 2_000, H_S4),
   flock(2_512, 'enemy_super_bomber', 'bomber_cruise_sweep', 1, 0, 0, H_S4),
   ground(rowPx(184), 'enemy_shutter_bunker', colX(14), H_S4),
   // Armored Rail Marshalling Yards (r192..271): hangar #2, Mini-Boss, heavy rail assault -> Rail Dome Boss!
-  groundColumn(rowPx(192), 'enemy_rail_flak_car', 2, 20, colX(8), 1_000, H_S4),
+  railColumn(rowPx(192), 'enemy_rail_flak_car', 2, 20, colX(8), 1_000, H_S4),
   flock(2_768, 'enemy_scout_fighter', 'rear_climb_right', 2, 20, 0, H_S4, { coopOnly: true }),
   ground(rowPx(199), 'enemy_aa_turret', colX(15), H_S4),
   // Rail yard hangar #2 on fortress pad (r204, cols 4..6 all pad 16; 2_016 px after hangar #1).
   ground(rowPx(204), 'enemy_destructible_hangar', colX(5), H_S4),
   // S4 Elite Mini-Boss: Iron Yard Gunship (68.0% scroll, par TTK <= 12 s at Lv 4 Spread).
   hover(2_960, 'enemy_heavy_gunship', colX(10), 38_000, ENTRY_GUNSHIP_FX, { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
-  ground(rowPx(211), 'enemy_rail_locomotive', colX(10), H_S4),
+  rail(rowPx(211), 'enemy_rail_locomotive', colX(10), H_S4),
   flock(3_056, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S4, { formationId: 5, ...SQUADRON }),
   ground(rowPx(218), 'enemy_heavy_crawler', colX(4), H_S4),
   ground(rowPx(224), 'enemy_shutter_bunker', colX(14), H_S4),
   hover(3_308, 'enemy_red_blimp', colX(7), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   ground(rowPx(232), 'enemy_fuel_depot', colX(15), H_ECONOMY),
-  ground(rowPx(238), 'enemy_rail_cannon_car', colX(9), H_S4),
+  rail(rowPx(238), 'enemy_rail_cannon_car', colX(9), H_S4),
   flock(3_536, 'enemy_flank_interceptor', 'pincer_left_to_right', 2, 16, -1_024, H_S4, { formationId: 6, ...SQUADRON }),
   flock(3_536, 'enemy_flank_interceptor', 'pincer_right_to_left', 2, 16, 1_024, H_S4, { formationId: 6, ...SQUADRON }),
   groundColumn(rowPx(246), 'enemy_light_tank', 2, 24, colX(5), 2_000, H_S4),
   ground(rowPx(253), 'enemy_heavy_crawler', colX(14), H_S4),
   flock(3_792, 'enemy_foundry_interceptor', 'uturn_center_right', 2, 16, X_STEP_RIGHT, H_S4),
-  ground(rowPx(260), 'enemy_rail_flak_car', colX(8), H_S4),
+  rail(rowPx(260), 'enemy_rail_flak_car', colX(8), H_S4),
   flock(3_904, 'enemy_scout_fighter', 'ace_loop_cw', 3, 16, X_STEP_RIGHT, H_S4, { minThreatRank: 1 }),
-  // Rows 266..271: keep all ground spawns strictly in cols 2..8 (Rail Yard 2 solid land!).
-  ground(rowPx(266), 'enemy_heavy_tank', colX(5), H_S4),
+  // Rows 266..271: keep all ground spawns strictly on Rail Yard 2 solid land across full rightward tank roll!
+  ground(rowPx(266), 'enemy_heavy_tank', colX(3), H_S4),
   ground(rowPx(270), 'enemy_aa_turret', colX(4), H_S4),
   flock(4_064, 'enemy_scout_fighter', 'pincer_dive_right', 2, 16, X_STEP_RIGHT, H_S4),
-  groundColumn(4_144, 'enemy_light_tank', 2, 18, colX(3), 1_500, H_S4),
+  groundColumn(4_144, 'enemy_light_tank', 2, 18, colX(2), 1_000, H_S4),
   flock(4_224, 'enemy_scout_fighter', 'dive_hook_right', 4, 14, X_STEP_LEFT, H_S4, { formationId: 7, ...SQUADRON }),
 ];
 
@@ -685,26 +735,26 @@ const S5_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(76), 'enemy_destructible_bridge', colX(9), H_S5),
   ground(rowPx(80), 'enemy_aa_turret', colX(5), H_S5),
   ground(rowPx(83), 'enemy_heavy_tank', colX(14), H_S5),
-  // Moat canal #1 (r86..88, 100% water): gunboats holding the moat.
-  ground(rowPx(87), 'enemy_gunboat', colX(6), H_S5),
+  // Moat canal #1 (r86..88, 100% water): gunboat holding the moat (r88 keeps `sea_drift` clear of r85 land).
+  sea(rowPx(88), 'enemy_gunboat', colX(6), H_S5),
   ground(rowPx(91), 'enemy_shutter_bunker', colX(13), H_S5),
   flock(1_136, 'enemy_flank_interceptor', 'pincer_right_to_left', 3, 14, X_STEP_RIGHT, H_S5, { minThreatRank: 1 }),
   // Moat canal #2 (r96..99, 100% water): destroyer guarding the inner lock.
-  ground(rowPx(97), 'enemy_destroyer', colX(8), H_S5),
+  sea(rowPx(97), 'enemy_destroyer', colX(8), H_S5),
   ground(rowPx(102), 'enemy_aa_turret', colX(15), H_S5),
   // West Moat Harbor (r106..144, cols 0..9 WATER) + East Concrete Apron (cols 10..19 SOLID LAND)!
-  groundColumn(rowPx(108), 'enemy_gunboat', 2, 24, colX(4), 0, H_S5),
+  seaColumn(rowPx(108), 'enemy_gunboat', 2, 24, colX(4), 0, H_S5),
   ground(rowPx(111), 'enemy_coastal_battery', colX(15), H_S5),
   flock(1_472, 'enemy_scout_fighter', 'pincer_left_to_right', 2, 16, -1_024, H_S5, { formationId: 3, ...SQUADRON }),
   flock(1_472, 'enemy_scout_fighter', 'pincer_right_to_left', 2, 16, 1_024, H_S5, { formationId: 3, ...SQUADRON }),
   ground(rowPx(116), 'enemy_supply_convoy_truck', colX(14), H_ECONOMY),
   // Twin-turret Heavy Cruiser patrolling the west moat channel (r122, cols 3..5 all WATER_DEEP).
-  ground(rowPx(122), 'enemy_heavy_cruiser', colX(4), H_S5, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(122), 'enemy_heavy_cruiser', colX(4), H_S5, { linkedTurrets: CRUISER_TURRETS }),
   ground(rowPx(126), 'enemy_heavy_tank', colX(14), H_S5),
   flock(1_712, 'enemy_torpedo_bomber', 'bomber_pause_broadside', 1, 0, 0, H_S5),
-  groundColumn(rowPx(131), 'enemy_gunboat', 2, 24, colX(6), -1_000, H_S5),
+  seaColumn(rowPx(131), 'enemy_gunboat', 2, 24, colX(6), -1_000, H_S5),
   ground(rowPx(136), 'enemy_aa_turret', colX(15), H_S5),
-  ground(rowPx(140), 'enemy_destroyer', colX(5), H_S5),
+  sea(rowPx(140), 'enemy_destroyer', colX(5), H_S5),
   ground(rowPx(142), 'enemy_fuel_depot', colX(16), H_ECONOMY),
   // Moat Crossing #2 (r145..147): destructible BRIDGE strictly on tile 7 (r146, cols 10..12 all BRIDGE)!
   ground(rowPx(146), 'enemy_destructible_bridge', colX(11), H_S5),

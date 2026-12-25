@@ -104,8 +104,10 @@ interface StageKit {
   readonly sea: (atScrollPx: number, enemyId: EnemyId, xFracBps: number, x?: WaveExtras) => ScrollSpawnEventDef;
   /** Hovering air unit (blimps, zeppelins, gunships, mini-bosses). */
   readonly hover: (atScrollPx: number, enemyId: EnemyId, xFracBps: number, x?: WaveExtras) => ScrollSpawnEventDef;
-  /** Braking elite that holds mid-screen (`rail` kill window). */
+  /** Braking elite or track-locked rail car (`rail` path, zero horizontal drift). */
   readonly hold: (atScrollPx: number, enemyId: EnemyId, xFracBps: number, x?: WaveExtras) => ScrollSpawnEventDef;
+  /** Rail car locked to its track column (`path: 'rail'`). */
+  readonly rail: (atScrollPx: number, enemyId: EnemyId, xFracBps: number, x?: WaveExtras) => ScrollSpawnEventDef;
   readonly fuelDepot: (atScrollPx: number, xFracBps: number) => ScrollSpawnEventDef;
   readonly bombDepot: (atScrollPx: number, xFracBps: number) => ScrollSpawnEventDef;
   readonly redBlimp: (atScrollPx: number, xFracBps: number) => ScrollSpawnEventDef;
@@ -154,6 +156,7 @@ function stageKit(hpScaleBps: number): StageKit {
     sea: (s, id, xFrac, x) => finalize(base(s, id, xFrac, 'sea_drift'), x),
     hover: (s, id, xFrac, x) => finalize({ ...base(s, id, xFrac, 'hover_then_leave'), entryOffsetFx: AIR_ENTRY_OFFSET_FX }, x),
     hold: (s, id, xFrac, x) => finalize(base(s, id, xFrac, 'rail'), x),
+    rail: (s, id, xFrac, x) => finalize(base(s, id, xFrac, 'rail'), x),
     fuelDepot: (s, xFrac) => economy(s, 'enemy_fuel_depot', xFrac),
     bombDepot: (s, xFrac) => economy(s, 'enemy_bomb_depot', xFrac),
     redBlimp: (s, xFrac) =>
@@ -235,12 +238,12 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     k.hangar(R(127), C(14)),
     k.air(1_744, 'enemy_mirage_ace', 3, 18, 'pincer_dive_left', -2_560, { minThreatRank: 1 }),
     k.air(1_744, 'enemy_dune_skimmer', 3, 14, 'sweep_right_wave', -2_560),
-    k.ground(R(135), 'enemy_rail_flak_car', C(5), { count: 2, spacingTicks: LOOSE }),
+    k.rail(R(135), 'enemy_rail_flak_car', C(5), { count: 2, spacingTicks: LOOSE }),
     // Squadron 3: figure-8 patrol weaving over the trench ramparts.
     k.air(1_872, 'enemy_mirage_ace', 3, 14, 'figure8_patrol_right', -2_048, { formationId: 3 }),
     k.ground(R(143), 'enemy_desert_shutter_bunker', C(3)),
     k.air(2_000, 'enemy_torpedo_bomber', 2, 56, 'carrier_launch_right', 0),
-    k.ground(R(151), 'enemy_rail_cannon_car', C(14)),
+    k.rail(R(151), 'enemy_rail_cannon_car', C(14)),
     // Desert Heavy #2: trench siege landship (twin welded barbette pods).
     k.landship(R(155), C(6)),
     k.air(2_128, 'enemy_dune_skimmer', 3, 12, 'uturn_center_right', 2_048),
@@ -255,7 +258,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     k.zeppelin(2_400, 5_000),
     k.ground(R(175), 'enemy_infantry_squad', C(5), { count: 2, spacingTicks: LOOSE }),
     k.air(2_512, 'enemy_scout_fighter', 4, 12, 'sweep_right_wave', -2_560),
-    k.ground(R(183), 'enemy_rail_flak_car', C(15)),
+    k.rail(R(183), 'enemy_rail_flak_car', C(15)),
     k.air(2_640, 'enemy_dune_skimmer', 3, 16, 'pincer_left_to_right', -2_560),
     k.ground(R(191), 'enemy_desert_shutter_bunker', C(4)),
     // Squadron 5: mirror barrel loops over the inner trench bastion.
@@ -284,7 +287,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     k.air(3_792, 'enemy_mirage_ace', 3, 16, 'pincer_dive_right', 2_560),
     k.ground(R(263), 'enemy_rocket_battery', C(5)),
     k.air(3_920, 'enemy_torpedo_bomber', 2, 18, 'pincer_right_to_left', 3_072),
-    k.ground(R(271), 'enemy_rail_flak_car', C(14)),
+    k.rail(R(271), 'enemy_rail_flak_car', C(14)),
     k.air(4_048, 'enemy_scout_fighter', 4, 12, 's_curve_right', -2_048),
     k.ground(R(279), 'enemy_heavy_turret', C(4)),
     k.air(4_176, 'enemy_flank_interceptor', 2, 35, 'rear_climb_left', 2_048, { coopOnly: true }),

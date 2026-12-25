@@ -53,11 +53,12 @@ import {
   type ScrollSpawnEventDef,
   type SegmentDef,
   type SectorDef,
+  type SemanticTileKind,
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
 import { DEFAULT_BOSS_HP_MULT_BPS, MAX_WEAPON_LEVEL, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SCROLL_BASE_FX, TICK_HZ } from '@sim/constants';
-import { divTrunc, scaleBps } from '@sim/math/fixed';
+import { clampInt, divTrunc, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { freeSlot } from '@sim/state/pools';
 import { stepWorld } from '@sim/step';
 import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
@@ -350,23 +351,37 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
 /* ------------------------------------------------------------------ */
 
 describe('Classic Stages 1–5 — strict tile-surface alignment', () => {
+  const SEA_DRIFT_AMPLITUDE_FX = 3_072;
+  const SEA_DRIFT_MARGIN_FX = 3_072;
+
   for (const row of STAGE_TABLE) {
-    it(`${row.id}: every ground / naval / bridge wave member (and +/-1 col wide footprint) sits on its required surface`, () => {
-      const events = scrollMapOf(row.id).events;
+    it(`${row.id}: every ground / naval / rail / bridge wave member (and +/-1 col wide footprint) stays on its required surface across spawn and full on-screen movement`, () => {
+      const seg = scrollMapOf(row.id);
+      const events = seg.events;
       const violations: string[] = [];
       let groundMembers = 0;
       for (const ev of events) {
         const def = ENEMIES[ev.enemyId];
         if (def.layer !== 'ground') continue;
-        const allowedPath = ev.isMiniBoss === true ? ev.path === 'scroll_ground' || ev.path === 'rail' || ev.path === 'sea_drift' : ev.path === 'scroll_ground';
+        const isSea = def.surface === 'sea';
+        const isRail = ev.enemyId.startsWith('enemy_rail_');
+        const isBridge = ev.enemyId === 'enemy_destructible_bridge';
+        const allowedPath = isSea
+          ? ev.path === 'sea_drift'
+          : isRail
+            ? ev.path === 'rail'
+            : ev.isMiniBoss === true
+              ? ev.path === 'scroll_ground' || ev.path === 'rail'
+              : ev.path === 'scroll_ground';
         if (!allowedPath) violations.push(`${ev.enemyId}@${ev.atScrollPx}: unexpected ground path ${ev.path}`);
         if (ev.entryOffsetFx !== 0) violations.push(`${ev.enemyId}@${ev.atScrollPx}: ground entryOffsetFx ${ev.entryOffsetFx}`);
-        const isSea = def.surface === 'sea';
-        const isBridge = ev.enemyId === 'enemy_destructible_bridge';
         const isWide =
           WIDE_LAND_HULL_IDS.has(ev.enemyId) ||
           WIDE_SEA_HULL_IDS.has(ev.enemyId) ||
           WIDE_BRIDGE_HULL_IDS.has(ev.enemyId);
+        const surfaceValid = (tile: SemanticTileKind): boolean =>
+          isBridge ? tile === BRIDGE_TILE : isSea ? isClassicWaterTile(tile) : isClassicSolidLandTile(tile);
+
         for (let i = 0; i < ev.count; i++) {
           groundMembers += 1;
           const xFracBps = memberXFracBps(ev, i);
@@ -374,13 +389,40 @@ describe('Classic Stages 1–5 — strict tile-surface alignment', () => {
           const lanes = isWide ? [xFracBps - 500, xFracBps, xFracBps + 500] : [xFracBps];
           for (const lane of lanes) {
             const tile = classicTileAtScroll(row.id, lane, atScrollPx);
-            const where = `${ev.enemyId}@${atScrollPx}px lane=${lane} tile=${tile}`;
-            if (isBridge) {
-              if (tile !== BRIDGE_TILE) violations.push(`${where} is not BRIDGE (7)`);
-            } else if (isSea) {
-              if (!isClassicWaterTile(tile)) violations.push(`${where} is not water`);
-            } else if (!isClassicSolidLandTile(tile)) {
-              violations.push(`${where} is not solid land`);
+            if (!surfaceValid(tile)) {
+              violations.push(`${ev.enemyId}@${atScrollPx}px lane=${lane} tile=${tile} invalid at spawn`);
+            }
+          }
+
+          // Simulate full on-screen movement (`y in [0, 360)` px) so moving ground/sea/rail units never drift onto invalid tiles.
+          const spawnXFx = scaleBps(PLAYFIELD_W_FX, xFracBps);
+          let xFx = spawnXFx;
+          let yFx = 0;
+          let dScrollFx = 0;
+          for (let age = 0; age < 420 && yFx < PLAYFIELD_H_FX; age++) {
+            const curXFrac = Math.max(0, Math.min(9_999, Math.floor((xFx * 10_000) / PLAYFIELD_W_FX)));
+            const worldScrollPx = atScrollPx + Math.floor((dScrollFx - yFx) / 256);
+            const tile = classicTileAtScroll(row.id, curXFrac, worldScrollPx);
+            if (!surfaceValid(tile)) {
+              violations.push(
+                `${ev.enemyId}@${atScrollPx}px#${i} path=${ev.path} drifted onto invalid tile=${tile} at age=${age} xFrac=${curXFrac} scroll=${worldScrollPx}`,
+              );
+              break;
+            }
+            dScrollFx += seg.scrollSpeedFx;
+            if (ev.path === 'scroll_ground') {
+              yFx += seg.scrollSpeedFx;
+              xFx += def.moveSpeedFx;
+            } else if (ev.path === 'rail') {
+              xFx = spawnXFx;
+              yFx += seg.scrollSpeedFx + def.moveSpeedFx;
+            } else if (ev.path === 'sea_drift') {
+              yFx += seg.scrollSpeedFx + divTrunc(def.moveSpeedFx, 2);
+              xFx = clampInt(
+                spawnXFx + fxMul(fxSin(((age + 1) * 4) & 1023), SEA_DRIFT_AMPLITUDE_FX),
+                SEA_DRIFT_MARGIN_FX,
+                PLAYFIELD_W_FX - SEA_DRIFT_MARGIN_FX,
+              );
             }
           }
         }

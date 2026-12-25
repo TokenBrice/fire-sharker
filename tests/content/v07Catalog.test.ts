@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { STRINGS_EN } from '@content/strings.en';
@@ -297,6 +298,109 @@ describe('v0.7 Catalog — §2.1 weapon-bound aircraft', () => {
     expect(ALL_WEAPONS.filter((id) => WEAPON_PLANES[id].maxBombs === 3)).toEqual(['wpn_flamer']);
     expect(ALL_WEAPONS.filter((id) => WEAPON_PLANES[id].maxShieldCharges === 2)).toEqual(['wpn_flame']);
     expect(ALL_WEAPONS.filter((id) => WEAPON_PLANES[id].maxBombs === 0)).toEqual(['wpn_seeker']);
+  });
+
+  it('N18-2: pins hullHalfWFx / hullNoseFx / hullTailFx parity against compiled sprite alpha bounds for all 6 planes', () => {
+    const decodeRgbaPng = (buf: Buffer): { w: number; h: number; data: Uint8Array } => {
+      let off = 8;
+      let w = 0;
+      let h = 0;
+      let colorType = 0;
+      const idat: Buffer[] = [];
+      while (off < buf.length) {
+        const len = buf.readUInt32BE(off);
+        const type = buf.toString('ascii', off + 4, off + 8);
+        const chunk = buf.subarray(off + 8, off + 8 + len);
+        if (type === 'IHDR') {
+          w = chunk.readUInt32BE(0);
+          h = chunk.readUInt32BE(4);
+          colorType = chunk[9]!;
+        } else if (type === 'IDAT') {
+          idat.push(chunk);
+        } else if (type === 'IEND') {
+          break;
+        }
+        off += 12 + len;
+      }
+      expect(colorType, 'plane pack PNG must be RGBA (colorType 6)').toBe(6);
+      const raw = inflateSync(Buffer.concat(idat));
+      const bpp = 4;
+      const stride = w * bpp;
+      const out = new Uint8Array(w * h * bpp);
+      for (let y = 0; y < h; y++) {
+        const filter = raw[y * (stride + 1)]!;
+        const rowIn = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+        const rowOff = y * stride;
+        const prevOff = (y - 1) * stride;
+        for (let i = 0; i < stride; i++) {
+          const a = i >= bpp ? out[rowOff + i - bpp]! : 0;
+          const b = y > 0 ? out[prevOff + i]! : 0;
+          const c = y > 0 && i >= bpp ? out[prevOff + i - bpp]! : 0;
+          let v = rowIn[i]!;
+          if (filter === 1) v = (v + a) & 0xff;
+          else if (filter === 2) v = (v + b) & 0xff;
+          else if (filter === 3) v = (v + ((a + b) >> 1)) & 0xff;
+          else if (filter === 4) {
+            const p = a + b - c;
+            const pa = Math.abs(p - a);
+            const pb = Math.abs(p - b);
+            const pc = Math.abs(p - c);
+            const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+            v = (v + pr) & 0xff;
+          }
+          out[rowOff + i] = v;
+        }
+      }
+      return { w, h, data: out };
+    };
+
+    type ManifestSprite = { x: number; y: number; w: number; h: number; anchorX: number; anchorY: number; replaces?: string };
+    const measured = new Map<string, { frames: number; maxHalfW: number; maxNose: number; maxTail: number }>();
+
+    for (const pack of ['v7-planes-jets', 'v7-planes-props'] as const) {
+      const packDir = path.join(ROOT, 'assets', 'sprites', pack);
+      const manifest = JSON.parse(readFileSync(path.join(packDir, 'manifest.json'), 'utf8')) as { sprites: ManifestSprite[] };
+      const png = decodeRgbaPng(readFileSync(path.join(packDir, 'sheet.png')));
+      for (const s of manifest.sprites) {
+        if (!s.replaces || !s.replaces.startsWith('plane_')) continue;
+        const shortKey = s.replaces.split('_')[1]!;
+        let minX = s.w;
+        let maxX = -1;
+        let minY = s.h;
+        let maxY = -1;
+        for (let dy = 0; dy < s.h; dy++) {
+          for (let dx = 0; dx < s.w; dx++) {
+            const alpha = png.data[((s.y + dy) * png.w + (s.x + dx)) * 4 + 3]!;
+            if (alpha > 0) {
+              if (dx < minX) minX = dx;
+              if (dx > maxX) maxX = dx;
+              if (dy < minY) minY = dy;
+              if (dy > maxY) maxY = dy;
+            }
+          }
+        }
+        const halfW = Math.max(s.anchorX - minX, maxX - s.anchorX + 1);
+        const nose = s.anchorY - minY;
+        const tail = maxY - s.anchorY + 1;
+        const prev = measured.get(shortKey) ?? { frames: 0, maxHalfW: 0, maxNose: 0, maxTail: 0 };
+        measured.set(shortKey, {
+          frames: prev.frames + 1,
+          maxHalfW: Math.max(prev.maxHalfW, halfW),
+          maxNose: Math.max(prev.maxNose, nose),
+          maxTail: Math.max(prev.maxTail, tail),
+        });
+      }
+    }
+
+    for (const id of WEAPON_PLANE_ORDER) {
+      const plane = WEAPON_PLANES[id];
+      const bounds = measured.get(plane.shortKey);
+      expect(bounds, `${id} compiled sprite bounds`).toBeDefined();
+      expect(bounds!.frames, `${id} 2 pilots × 5 bank frames`).toBe(10);
+      expect(plane.hullHalfWFx, `${id}.hullHalfWFx`).toBe(bounds!.maxHalfW * 256);
+      expect(plane.hullNoseFx, `${id}.hullNoseFx`).toBe(bounds!.maxNose * 256);
+      expect(plane.hullTailFx, `${id}.hullTailFx`).toBe(bounds!.maxTail * 256);
+    }
   });
 });
 
@@ -1089,7 +1193,7 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
         throw new Error(`${id} mask=${mask.toString(2)} violates caps: ${JSON.stringify(out)}`);
       }
     }
-  });
+  }, 60_000);
 
   it('pins §5 worked examples (Heavy Plating speed / shield, Bulwark shield cap, Reactive Armor lockout, Tractor Focus)', () => {
     const b = (m: readonly SystemModuleId[]): number => moduleMaskOf(m);

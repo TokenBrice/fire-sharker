@@ -29,7 +29,7 @@
 //   - Act 3: the Ignis Drill convoy bores down the plateau on `custom:0`, fanning magma, seeding fissure mines
 //     and (T4+) lancing a bore-aligned fissure beam, flanked by two valves.
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
-import { BGM_BOSS_SECTOR, type SectorDef, type SplinePathDef, type StageHazardEventDef } from '../types';
+import type { SectorDef, SplinePathDef, StageHazardEventDef } from '../types';
 
 const S7_HP = 12_800; // 1.28x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
@@ -109,7 +109,7 @@ export const SECTOR_7: SectorDef = {
   index: 6,
   actIndex: 4,
   trackId: 'bgm_sector7',
-  bossTrackId: BGM_BOSS_SECTOR,
+  bossTrackId: 'bgm_boss_act',
   techTier: 4,
   bossId: 'boss_s7_magma_behemoth',
   /** 10-sector locked stage boss HP multiplier -> 19,536 HP effective Refit boss HP (monotonic S1 -> S10). */

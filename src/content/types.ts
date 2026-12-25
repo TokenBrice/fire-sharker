@@ -11,10 +11,10 @@
 import type { DoctrineKitDef, DoctrineKitId } from './doctrineKits';
 import type { ParBuild, RefitScheduleEntry } from './draftSchedule';
 import type { BUILTIN_FLIGHT_PATHS } from './flightPaths';
-import type { SystemModuleDef, SystemModuleId } from './systemModules';
+import type { SYSTEM_MODULE_PARAMS, SystemModuleDef, SystemModuleId } from './systemModules';
 import type { THREAT_RANKS } from './threatRanks';
 import type { TrophyBoonDef, TrophyBoonId } from './trophyBoons';
-import type { WeaponPlaneDef } from './weaponPlanes';
+import type { CHASSIS_RULE_PARAMS, WeaponPlaneDef } from './weaponPlanes';
 import type { WeaponUpgradeDef, WeaponUpgradeId } from './weaponUpgrades';
 
 /* ------------------------------------------------------------------ */
@@ -1397,10 +1397,13 @@ export interface DraftScheduleTables {
 export interface ContentRegistry {
   readonly contentHash: number;
   readonly weaponPlanes: Readonly<Record<WeaponId, WeaponPlaneDef>>;
+  readonly chassisRuleParams: typeof CHASSIS_RULE_PARAMS;
   readonly weapons: Readonly<Record<WeaponId, WeaponDef>>;
   readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
   readonly systemModules: Readonly<Record<SystemModuleId, SystemModuleDef>>;
+  readonly systemModuleParams: typeof SYSTEM_MODULE_PARAMS;
   readonly draftSchedule: DraftScheduleTables;
+  readonly arcadePureBossHpBps: number;
   readonly doctrineKits: Readonly<Record<DoctrineKitId, DoctrineKitDef>>;
   readonly threatRanks: typeof THREAT_RANKS;
   readonly flightPaths: typeof BUILTIN_FLIGHT_PATHS;
@@ -1412,6 +1415,7 @@ export interface ContentRegistry {
   /** Built-in Classic 10-Stage Arcade Campaign sectors & stage progression order. */
   readonly classicSectors?: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>>;
   readonly classicSectorOrder?: readonly ClassicSectorId[];
+  readonly classicParBuildByStage: readonly ParBuild[];
   /** Boss Trophy Boons (D-083): auto-granted on Full Dismantle into `upgradeMask` bits 9–14. */
   readonly trophyBoons: Readonly<Record<TrophyBoonId, TrophyBoonDef>>;
 }
