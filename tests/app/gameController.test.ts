@@ -24,7 +24,7 @@ import { MIN_CHARGE_RECHARGE_TICKS_V4, SYSTEM_MODULE_ORDER, isModuleEligibleForP
 import { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '@content/saveTypes';
 import type { DraftAction, LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content/types';
-import { SIM_SCHEMA_VERSION, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
+import { SECTOR_CLEAR_GRACE_TICKS, SIM_SCHEMA_VERSION, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { MAX_REPLAY_TICKS, decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
 import { spawnBoss } from '@sim/systems/boss';
@@ -2547,7 +2547,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.setPaused(false);
     expect(duckSpy).toHaveBeenLastCalledWith(false);
 
-    // Module #20-23 install emits audio-only avionics_activated without mutating sim events.
+    // Module #20-23 install emits audio-only avionics_activated and suppresses overlapping retrofit_selected audio
+    // without mutating sim events.
     expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 7)).toBe(true);
     expect(world.refitOffer.pilots[0].slotQueue[world.refitOffer.pilots[0].slotIndex]).toBe('module');
     world.refitOffer.pilots[0].moduleOptions = ['sys_focus_flywheel', 'sys_hull_heavy_plating', 'sys_tac_gold_rush'];
@@ -2556,9 +2557,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.submitDraftCommand(0, 'pick_0');
     const draftAudioCalls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
     expect(draftAudioCalls).toContainEqual({ type: 'avionics_activated', kind: 'sys_focus_flywheel', pilot: 0 });
+    expect(draftAudioCalls.some((e) => e.type === 'retrofit_selected')).toBe(false);
     expect(world.events.events.slice(beforeSimEvents, world.events.count).some((e) => e.type === 'avionics_activated')).toBe(false);
+    expect(world.events.events.slice(beforeSimEvents, world.events.count).some((e) => e.type === 'retrofit_selected')).toBe(true);
 
-    // Rail Feast phase shift emits audio-only trophy_trigger; full dismantle on trophy boss emits trophy_unlock.
+    // Rail Feast phase shift emits audio-only trophy_trigger; full dismantle on trophy boss defers trophy_unlock
+    // from the boss-kill tick (buried under priority-10 boss_impact) to clear-banner age 76.
     world.players[0].upgradeMask |= 1 << CONTENT_REGISTRY.trophyBoons.trophy_rail_feast.bit;
     spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
     world.boss.entryRemainingTicks = 0;
@@ -2578,7 +2582,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     internal.stepWorldOnce(world, 0, 0);
     const phaseAudioCalls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
     expect(phaseAudioCalls).toContainEqual({ type: 'boon_picked', kind: 'trophy_trigger' });
-    // Now clear hit-stop & finish the core (with all hardpoints already stripped) to trigger full_dismantle + trophy_unlock.
+    // Now clear hit-stop & finish the core (with all hardpoints already stripped) to trigger full_dismantle.
     world.hitStopTicks = 0;
     for (const en of world.pools.enemies) {
       if (en.active && en.bossPartId !== null && en.bossPartId !== 'boss_s1_colossus_core') en.hpSub = 0;
@@ -2587,11 +2591,84 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     handleEventsSpy.mockClear();
     internal.stepWorldOnce(world, 0, 0);
     const killAudioCalls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
-    expect(killAudioCalls).toContainEqual({ type: 'boon_picked', kind: 'trophy_unlock' });
+    expect(killAudioCalls).not.toContainEqual({ type: 'boon_picked', kind: 'trophy_unlock' });
+
+    // Step through hit-stop and wreck chain; trophy_unlock fires exactly once at clear-banner age 76.
+    let trophyDispatchCount = 0;
+    let trophyDispatchAge = -1;
+    for (let i = 0; i < 120; i++) {
+      handleEventsSpy.mockClear();
+      internal.stepWorldOnce(world, 0, 0);
+      const calls = handleEventsSpy.mock.calls.flatMap(([evs]) => evs);
+      if (calls.some((e) => e.type === 'boon_picked' && e.kind === 'trophy_unlock')) {
+        trophyDispatchCount++;
+        trophyDispatchAge = SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks;
+      }
+    }
+    expect(trophyDispatchCount).toBe(1);
+    expect(trophyDispatchAge).toBe(76);
 
     c.setPaused(true);
     c.actions.abortToFlightDeck();
     await internal.settlePromise;
     expect(duckSpy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('P3-A: sets Classic OST override gain to 0.96, accelerates Core S4 boss enrage to 1.15x tempo, and cancels deferred trophy_unlock on abort', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const classicS1Override = internal.audio.sequencer.getOggOverride('bgm_classic_s1') as { gain?: number } | null;
+    expect(classicS1Override?.gain).toBeCloseTo(0.96, 6);
+
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 42 });
+    const world = dbg().getWorldState()!;
+    const setTempoSpy = vi.spyOn(internal.audio, 'setTempoScale');
+    const handleEventsSpy = vi.spyOn(internal.audio, 'handleEvents');
+
+    // S4 boss enrageVariant > 0 accelerates tempo immediately to 1.15x even when phaseIndex < 2.
+    spawnBoss(world, 'boss_s4_twin_leviathan', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    world.boss.phaseIndex = 0;
+    world.boss.enrageVariant = 0;
+    internal.stepWorldOnce(world, 0, 0);
+    expect(internal.audio.tempoScale).toBeCloseTo(1.0, 6);
+
+    setTempoSpy.mockClear();
+    world.boss.enrageVariant = 1;
+    internal.stepWorldOnce(world, 0, 0);
+    expect(setTempoSpy).toHaveBeenCalledWith(1.15);
+    expect(internal.audio.tempoScale).toBeCloseTo(1.15, 6);
+
+    // Abort before clear-banner age 76 cancels any pending deferred trophy_unlock audio.
+    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    let coreSlot = null;
+    for (const en of world.pools.enemies) {
+      if (!en.active || en.bossPartId === null) continue;
+      if (en.bossPartId === 'boss_s1_colossus_core') coreSlot = en;
+      else en.hpSub = 0;
+    }
+    world.hitStopTicks = 0;
+    coreSlot!.hpSub = 0;
+    handleEventsSpy.mockClear();
+    internal.stepWorldOnce(world, 0, 0);
+    expect(handleEventsSpy.mock.calls.flatMap(([evs]) => evs)).not.toContainEqual({
+      type: 'boon_picked',
+      kind: 'trophy_unlock',
+    });
+
+    c.actions.abortToFlightDeck();
+    await internal.settlePromise;
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 43 });
+    const nextWorld = dbg().getWorldState()!;
+    nextWorld.boss.defeated = true;
+    nextWorld.boss.timedOut = false;
+    nextWorld.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 76;
+    handleEventsSpy.mockClear();
+    internal.stepWorldOnce(nextWorld, 0, 0);
+    expect(handleEventsSpy.mock.calls.flatMap(([evs]) => evs)).not.toContainEqual({
+      type: 'boon_picked',
+      kind: 'trophy_unlock',
+    });
   });
 });

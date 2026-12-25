@@ -3,12 +3,25 @@ import { AudioEngine, CLASSIC_MUSIC_CACHE, type AudioEngineOptions } from '@audi
 
 const stages = ['bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5'] as const;
 const clear = 'bgm_classic_clear';
+const endings = ['bgm_classic_victory', 'bgm_classic_gameover'] as const;
 const tracks = [...stages, clear] as const;
 // Rounded up from the shipped Ogg durations. Model 48 kHz output without allocating PCM in the test.
-const durations = [109, 45, 90, 63, 101, 26];
+const durations: Record<string, number> = {
+  bgm_classic_s1: 109,
+  bgm_classic_s2: 45,
+  bgm_classic_s3: 90,
+  bgm_classic_s4: 63,
+  bgm_classic_s5: 101,
+  bgm_classic_clear: 26,
+  bgm_classic_victory: 28,
+  bgm_classic_gameover: 15,
+};
 const stereoSecond = 48000 * 2 * Float32Array.BYTES_PER_ELEMENT;
 
-async function music(options: AudioEngineOptions = CLASSIC_MUSIC_CACHE) {
+async function music(
+  options: AudioEngineOptions = CLASSIC_MUSIC_CACHE,
+  registerEndings = false,
+) {
   const started: number[] = [];
   const fetched: string[] = [];
   const ctx = {
@@ -18,7 +31,11 @@ async function music(options: AudioEngineOptions = CLASSIC_MUSIC_CACHE) {
     createDynamicsCompressor: () => ({
       threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {},
     }),
-    createGain: () => ({ gain: { setTargetAtTime() {} }, connect() {}, disconnect() {} }),
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
     createBufferSource: () => ({
       buffer: { duration: 0 }, connect() {}, disconnect() {}, stop() {},
       start() { started.push(this.buffer.duration); },
@@ -36,14 +53,16 @@ async function music(options: AudioEngineOptions = CLASSIC_MUSIC_CACHE) {
   });
   vi.stubGlobal('fetch', async (url: string) => {
     fetched.push(url);
-    const duration = durations[tracks.findIndex(id => id === url)];
+    const duration = durations[url];
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(duration ?? 1) };
   });
   const engine = new AudioEngine({
     ...options, createContext: () => ctx as unknown as AudioContext, workletUrl: 'stub', sequencerTimers: null,
   });
   await engine.unlock();
-  for (const id of tracks) engine.setTrackOverride(id, id);
+  for (const id of registerEndings ? [...tracks, ...endings] : tracks) {
+    engine.setTrackOverride(id, id);
+  }
   return { engine, started, fetched };
 }
 
@@ -53,7 +72,7 @@ it('plays all ten stages and clear cues from warm buffers after the initial star
   const { engine, started, fetched } = await music();
   for (const [i, stage] of [...stages, ...stages].entries()) {
     engine.playMusic(stage);
-    if (i > 0) expect(started.at(-1)).toBe(durations[i % 5]); // synchronous cache hit
+    if (i > 0) expect(started.at(-1)).toBe(durations[stage]); // synchronous cache hit
     await vi.waitFor(() => expect(engine.decodedCacheSize).toBe(3), { interval: 1 });
     expect(engine.decodedCacheBytes).toBeLessThanOrEqual(CLASSIC_MUSIC_CACHE.maxDecodedBytes);
     if (i === 4) {
@@ -115,5 +134,68 @@ it('evicts multiple older buffers when a larger theme fits only by itself', asyn
   expect(await engine.prewarmTrack(stages[0])).toBe(true);
   expect(engine.decodedCacheKeys).toEqual([stages[0]]);
   expect(engine.decodedCacheBytes).toBe(109 * stereoSecond);
+  await engine.dispose();
+});
+
+it('evicts Classic ~86 MiB PCM cache and prefetched ending bytes when switching to Core/Title/Debrief', async () => {
+  const { engine } = await music(CLASSIC_MUSIC_CACHE, true);
+  engine.playMusic('bgm_classic_s5');
+  await vi.waitFor(() => {
+    expect(engine.decodedCacheSize).toBe(3);
+    expect(engine.prefetchedEncodedSize).toBe(2);
+  }, { interval: 1 });
+  expect(engine.decodedCacheBytes).toBe(236 * stereoSecond);
+
+  // Switching to Core, Title, or Debrief immediately releases all Classic PCM and prefetched bytes.
+  engine.playMusic('bgm_title');
+  expect(engine.decodedCacheSize).toBe(0);
+  expect(engine.decodedCacheBytes).toBe(0);
+  expect(engine.prefetchedEncodedSize).toBe(0);
+
+  engine.playMusic('bgm_classic_s1');
+  await vi.waitFor(() => expect(engine.decodedCacheSize).toBe(3), { interval: 1 });
+  engine.playMusic('bgm_sector1');
+  expect(engine.decodedCacheSize).toBe(0);
+  expect(engine.decodedCacheBytes).toBe(0);
+
+  engine.playMusic('bgm_classic_s2');
+  await vi.waitFor(() => expect(engine.decodedCacheSize).toBe(3), { interval: 1 });
+  engine.playMusic('bgm_debrief');
+  expect(engine.decodedCacheSize).toBe(0);
+  expect(engine.decodedCacheBytes).toBe(0);
+  await engine.dispose();
+});
+
+it('prefetches Classic Victory/Game Over encoded bytes during Classic play and sweeps stage + clear PCM on ending start', async () => {
+  const { engine, started, fetched } = await music(CLASSIC_MUSIC_CACHE, true);
+  engine.playMusic('bgm_classic_s5');
+  await vi.waitFor(() => {
+    expect(engine.decodedCacheSize).toBe(3);
+    expect(engine.prefetchedEncodedSize).toBe(2);
+  }, { interval: 1 });
+
+  // Encoded ending bytes were prefetched without inflating decoded PCM cache.
+  expect(engine.prefetchedEncodedKeys).toEqual(['bgm_classic_victory', 'bgm_classic_gameover']);
+  expect(engine.decodedCacheKeys).not.toContain('bgm_classic_victory');
+  expect(engine.decodedCacheKeys).not.toContain('bgm_classic_gameover');
+
+  // Playing Victory decodes from prefetched bytes with ZERO new network fetch,
+  // and sweeps both bgm_classic_s5 and bgm_classic_clear before returning on nextClassicTheme === null!
+  const fetchesBeforeEnding = fetched.length;
+  engine.playMusic('bgm_classic_victory');
+  await vi.waitFor(() => expect(started.at(-1)).toBe(28), { interval: 1 });
+  expect(fetched.length).toBe(fetchesBeforeEnding);
+  expect(engine.decodedCacheKeys).toEqual(['bgm_classic_victory']);
+  expect(engine.decodedCacheBytes).toBe(28 * stereoSecond);
+
+  // Same for Game Over after a Classic stage: zero new fetch and stage/clear swept!
+  engine.playMusic('bgm_classic_s4');
+  await vi.waitFor(() => expect(engine.decodedCacheSize).toBe(3), { interval: 1 });
+  const fetchesBeforeGameOver = fetched.length;
+  engine.playMusic('bgm_classic_gameover');
+  await vi.waitFor(() => expect(started.at(-1)).toBe(15), { interval: 1 });
+  expect(fetched.length).toBe(fetchesBeforeGameOver);
+  expect(engine.decodedCacheKeys).toEqual(['bgm_classic_gameover']);
+  expect(engine.decodedCacheBytes).toBe(15 * stereoSecond);
   await engine.dispose();
 });
