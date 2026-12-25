@@ -180,22 +180,37 @@ function isDraftAction(v: unknown): v is DraftAction {
   return typeof v === 'string' && DRAFT_ACTIONS.includes(v as DraftAction);
 }
 
-function isNonNegativeInt(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v % 1 === 0;
+/** Integer that fits an unsigned wire field: every number a replay carries must survive `FSHK` unchanged. */
+function isUint(v: unknown, max: number): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
+}
+
+const isU8 = (v: unknown): v is number => isUint(v, 0xff);
+const isU16 = (v: unknown): v is number => isUint(v, 0xffff);
+const isU32 = (v: unknown): v is number => isUint(v, 0xffff_ffff);
+
+/** String without lone surrogates (they have no UTF-8 encoding, so `FSHK` could not carry them). */
+function isWireString(v: unknown): v is string {
+  if (typeof v !== 'string') return false;
+  for (let i = 0; i < v.length; i++) {
+    const c = v.charCodeAt(i);
+    if (c < 0xd800 || c > 0xdfff) continue;
+    if (!isSurrogatePairAt(v, i)) return false;
+    i++;
+  }
+  return true;
 }
 
 function isValidDraftCommand(v: unknown): v is DraftCommand {
   if (v === null || typeof v !== 'object') return false;
   const c = v as Record<string, unknown>;
-  return isNonNegativeInt(c['atTick']) && (c['pilot'] === 0 || c['pilot'] === 1) && isDraftAction(c['action']);
+  return isU32(c['atTick']) && (c['pilot'] === 0 || c['pilot'] === 1) && isDraftAction(c['action']);
 }
 
 /** Paired `u16` input stream: even length, every mask an integer in `0..65535`. */
 function isValidInputStream(inputs: readonly unknown[]): boolean {
   if (inputs.length > MAX_REPLAY_TICKS * 2 || inputs.length % 2 !== 0) return false;
-  for (const v of inputs) {
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 0xffff) return false;
-  }
+  for (const v of inputs) if (!isU16(v)) return false;
   return true;
 }
 
@@ -203,7 +218,7 @@ function isValidInputStream(inputs: readonly unknown[]): boolean {
 function isValidCheckpointStream(checkpoints: readonly ReplayCheckpointV4[], ticks: number): boolean {
   let prev = -1;
   for (const cp of checkpoints) {
-    if (cp === null || typeof cp !== 'object' || !isNonNegativeInt(cp.tick) || !isNonNegativeInt(cp.hash)) return false;
+    if (cp === null || typeof cp !== 'object' || !isU32(cp.tick) || !isU32(cp.hash)) return false;
     if (cp.tick <= prev || cp.tick > ticks) return false;
     prev = cp.tick;
   }
@@ -214,11 +229,12 @@ function isPracticeSnapshot(v: unknown): v is PracticeBuildSnapshot {
   if (v === null || typeof v !== 'object') return false;
   const s = v as Record<string, unknown>;
   return (
-    typeof s['weaponId'] === 'string' &&
+    isWireString(s['weaponId']) &&
     isWeaponLevel(s['weaponLevel']) &&
-    isNonNegativeInt(s['upgradeMask']) &&
+    isU16(s['upgradeMask']) &&
     Array.isArray(s['modules']) &&
-    s['modules'].every((m) => typeof m === 'string')
+    isU8(s['modules'].length) &&
+    s['modules'].every(isWireString)
   );
 }
 
@@ -227,28 +243,28 @@ function isSnapshotPair(v: unknown): v is readonly [PracticeBuildSnapshot | null
 }
 
 function isKitPair(v: unknown): v is readonly [string | null, string | null] {
-  return Array.isArray(v) && v.length === 2 && v.every((k) => k === null || typeof k === 'string');
+  return Array.isArray(v) && v.length === 2 && v.every((k) => k === null || isWireString(k));
 }
 
 function isLaunchRunSpecV4(v: unknown): v is LaunchRunSpecV4 {
   if (v === null || typeof v !== 'object') return false;
   const s = v as Record<string, unknown>;
   return (
-    typeof s['seed'] === 'number' &&
+    isU32(s['seed']) &&
     (s['mode'] === 'solo' || s['mode'] === 'coop') &&
     (s['campaignMode'] === 'core' || s['campaignMode'] === 'classic') &&
     (s['runKind'] === 'campaign' || s['runKind'] === 'boss_practice' || s['runKind'] === 'drop_in') &&
     Array.isArray(s['weapons']) &&
     s['weapons'].length === 2 &&
-    typeof s['weapons'][0] === 'string' &&
-    ((s['mode'] === 'solo' && s['weapons'][1] === null) || typeof s['weapons'][1] === 'string') &&
-    typeof s['startSectorId'] === 'string' &&
-    isNonNegativeInt(s['startSegmentIndex']) &&
-    isNonNegativeInt(s['maxSectorIndex']) &&
+    isWireString(s['weapons'][0]) &&
+    ((s['mode'] === 'solo' && s['weapons'][1] === null) || isWireString(s['weapons'][1])) &&
+    isWireString(s['startSectorId']) &&
+    isU32(s['startSegmentIndex']) &&
+    isU32(s['maxSectorIndex']) &&
     isWeaponLevel(s['startWeaponLevel']) &&
     (s['practicePhase'] === 1 || s['practicePhase'] === 2 || s['practicePhase'] === 3) &&
-    (s['practiceBossId'] === null || typeof s['practiceBossId'] === 'string') &&
-    isNonNegativeInt(s['threatRank']) &&
+    (s['practiceBossId'] === null || isWireString(s['practiceBossId'])) &&
+    isU8(s['threatRank']) &&
     typeof s['arcadePure'] === 'boolean' &&
     isKitPair(s['doctrineKits']) &&
     isSnapshotPair(s['practiceSnapshot']) &&
@@ -265,18 +281,18 @@ function isReplayFileV4(data: unknown): data is ReplayFileV4 {
   return (
     r['formatVersion'] === REPLAY_FORMAT_VERSION &&
     r['simSchemaVersion'] === SIM_SCHEMA_VERSION &&
-    typeof r['contentHash'] === 'number' &&
-    isNonNegativeInt(r['runSeed']) && r['runSeed'] <= 0xffff_ffff &&
+    isU32(r['contentHash']) &&
+    isU32(r['runSeed']) &&
     isLaunchRunSpecV4(r['launchSpec']) &&
     r['launchSpec'].seed === r['runSeed'] &&
-    isNonNegativeInt(r['finalSectorIndex']) &&
+    isU32(r['finalSectorIndex']) &&
     Array.isArray(r['inputs']) &&
     isValidInputStream(r['inputs']) &&
     Array.isArray(r['draftCommands']) &&
     r['draftCommands'].every(isValidDraftCommand) &&
     Array.isArray(r['checkpointHashes']) &&
     isValidCheckpointStream(r['checkpointHashes'] as ReplayCheckpointV4[], divTrunc(r['inputs'].length, 2)) &&
-    typeof r['finalStateHash'] === 'number'
+    isU32(r['finalStateHash'])
   );
 }
 
@@ -312,13 +328,21 @@ export function decodeReplayObject(data: unknown): ReplayFileV4 {
 /* Hand-rolled UTF-8                                                   */
 /* ------------------------------------------------------------------ */
 
+/** True when a valid high + low surrogate pair starts at `i`. */
+function isSurrogatePairAt(s: string, i: number): boolean {
+  const hi = s.charCodeAt(i);
+  const lo = s.charCodeAt(i + 1); // NaN past the end: every comparison fails
+  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff;
+}
+
+/** Encodes `s` as canonical UTF-8; the caller has already rejected lone surrogates (`isWireString`). */
 function utf8Encode(s: string): Uint8Array {
   let length = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c < 0x80) length += 1;
     else if (c < 0x800) length += 2;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00) {
+    else if (isSurrogatePairAt(s, i)) {
       i++;
       length += 4;
     } else length += 3;
@@ -327,7 +351,7 @@ function utf8Encode(s: string): Uint8Array {
   let o = 0;
   for (let i = 0; i < s.length; i++) {
     let cp = s.charCodeAt(i);
-    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00) {
+    if (isSurrogatePairAt(s, i)) {
       cp = 0x10000 + ((cp - 0xd800) << 10) + (s.charCodeAt(++i) - 0xdc00);
     }
     if (cp < 0x80) out[o++] = cp;
@@ -375,6 +399,9 @@ function utf8Decode(bytes: Uint8Array): string {
       if ((b & 0xc0) !== 0x80) throw new Error('FSHK: invalid UTF-8 continuation byte');
       cp = (cp << 6) | (b & 0x3f);
     }
+    // Two-byte overlongs are already excluded by the lead-byte range (0xc2..0xdf).
+    const minCp = extra === 3 ? 0x10000 : extra === 2 ? 0x800 : 0x80;
+    if (cp < minCp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) throw new Error('FSHK: non-canonical UTF-8 sequence');
     if (cp > 0xffff) {
       const v = cp - 0x10000;
       out += String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
@@ -477,11 +504,15 @@ class ByteReader {
   }
 
   optStr(): string | null {
-    return this.u8() === NULLABLE_STRING_SOME ? this.str() : null;
+    const tag = this.u8();
+    if (tag !== NULLABLE_STRING_NONE && tag !== NULLABLE_STRING_SOME) throw new Error(`FSHK: invalid nullable tag ${tag}`);
+    return tag === NULLABLE_STRING_SOME ? this.str() : null;
   }
 
   bool(): boolean {
-    return this.u8() === 1;
+    const v = this.u8();
+    if (v > 1) throw new Error(`FSHK: invalid boolean byte ${v}`);
+    return v === 1;
   }
 
   /** Bytes not yet consumed. */
@@ -584,19 +615,22 @@ function readLaunchSpec(r: ByteReader): LaunchRunSpecV4 {
   };
 }
 
+/** Names the stream that made `isReplayFileV4` refuse `replay`, when it is one of the recorded streams. */
+function describeInvalidReplay(replay: Partial<ReplayFileV4>): string {
+  if (Array.isArray(replay.inputs)) {
+    if (!isValidInputStream(replay.inputs)) return 'FSHK: replay inputs must be a paired u16 stream';
+    const ticks = divTrunc(replay.inputs.length, 2);
+    if (Array.isArray(replay.checkpointHashes) && !isValidCheckpointStream(replay.checkpointHashes, ticks)) {
+      return 'FSHK: checkpoint ticks must be strictly monotonic and in range';
+    }
+  }
+  return 'FSHK: not a ReplayFileV4';
+}
+
 export function encodeReplayBinary(replay: ReplayFileV4): Uint8Array {
-  // FSHK stores only runSeed. Reject disagreement before the launch seed would be lost.
-  if (replay.launchSpec.seed !== replay.runSeed || (replay.runSeed >>> 0) !== replay.runSeed) {
-    throw new Error('FSHK: launch seed must match the u32 runSeed');
-  }
-  if (replay.launchSpec.mode === 'coop' && replay.launchSpec.weapons[1] === null) {
-    throw new Error('FSHK: coop launch without a P2 weapon');
-  }
-  if (!isValidInputStream(replay.inputs)) throw new Error('FSHK: replay inputs must be a paired u16 stream');
-  for (const cmd of replay.draftCommands) {
-    const action: unknown = cmd.action;
-    if (!isValidDraftCommand(cmd)) throw new Error(`FSHK: invalid draft command '${String(action)}'`);
-  }
+  // One gate for both codecs: whatever passes fits every wire field exactly. FSHK stores only `runSeed`, so the gate's
+  // `launchSpec.seed === runSeed` rule also keeps the launch seed from being lost.
+  if (!isReplayFileV4(replay)) throw new Error(describeInvalidReplay(replay));
   const w = new ByteWriter();
   for (const m of MAGIC) w.u8(m);
   w.u16(REPLAY_FORMAT_VERSION);
@@ -778,7 +812,7 @@ export function verifyReplay(
   let prevCmdTick = 0;
   for (let i = 0; i < commands.length; i++) {
     const cmd = commands[i] as DraftCommand;
-    if (!isNonNegativeInt(cmd.atTick)) {
+    if (!isU32(cmd.atTick)) {
       return fail(0, replay.finalStateHash, 0, `invalid command tick at index ${i}`);
     }
     if (cmd.pilot !== 0 && cmd.pilot !== 1) {

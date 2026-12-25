@@ -13,8 +13,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
+import { CLASSIC_PAR_BUILD_BY_STAGE } from '@content/classic';
+import { ARCADE_PURE_BOSS_HP_BPS } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY, computeContentHash } from '@content/registry';
+import { SYSTEM_MODULE_PARAMS } from '@content/systemModules';
 import type { ContentRegistry } from '@content/types';
+import * as weaponPlanesModule from '@content/weaponPlanes';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SRC_DIR = path.join(ROOT, 'src');
@@ -226,13 +230,16 @@ function registryImportedModules(): Set<string> {
 describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
   const ast = registryAst();
 
-  it('BASE_CONTENT binds exactly the 16 live §2 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables)', () => {
+  it('BASE_CONTENT binds exactly the 20 live §2/v0.9 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables; Q4 hardened 4 tuning surfaces)', () => {
     expect(ast.keys).toEqual([
       'weaponPlanes',
+      'chassisRuleParams',
       'weapons',
       'weaponUpgrades',
       'systemModules',
+      'systemModuleParams',
       'draftSchedule',
+      'arcadePureBossHpBps',
       'doctrineKits',
       'threatRanks',
       'flightPaths',
@@ -243,15 +250,19 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
       'sectorOrder',
       'classicSectors',
       'classicSectorOrder',
+      'classicParBuildByStage',
       'trophyBoons',
     ]);
     expect(Object.keys(CONTENT_REGISTRY).filter((k) => k !== 'contentHash')).toEqual(ast.keys);
     expect(ast.bindings.map((b) => b.localIdentifier)).toEqual([
       'WEAPON_PLANES',
+      'CHASSIS_RULE_PARAMS',
       'WEAPONS',
       'WEAPON_UPGRADES',
       'SYSTEM_MODULES',
+      'SYSTEM_MODULE_PARAMS',
       'DRAFT_SCHEDULE',
+      'ARCADE_PURE_BOSS_HP_BPS',
       'DOCTRINE_KITS',
       'THREAT_RANKS',
       'BUILTIN_FLIGHT_PATHS',
@@ -262,6 +273,7 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
       'SECTOR_ORDER',
       'CLASSIC_SECTORS',
       'CLASSIC_SECTOR_ORDER',
+      'CLASSIC_PAR_BUILD_BY_STAGE',
       'TROPHY_BOONS',
     ]);
     expect(ast.bindings.filter((b) => b.module === null).map((b) => b.key).sort()).toEqual(['draftSchedule', 'sectorOrder', 'sectors']);
@@ -341,7 +353,8 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
     for (const key of keys) {
       const clone = structuredClone(base) as unknown as Record<string, unknown>;
       const table = clone[key];
-      expect(mutateFirstLeaf(table), key).toBe(true);
+      if (isPrimitiveLeaf(table)) clone[key] = bumpLeaf(table);
+      else expect(mutateFirstLeaf(table), key).toBe(true);
       const hash = computeContentHash(clone as unknown as Omit<ContentRegistry, 'contentHash'>);
       expect(hash, key).not.toBe(CONTENT_HASH);
       // Every other table is untouched: restoring the mutated table restores the hash.
@@ -353,10 +366,79 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
     const hashes = new Set<number>();
     for (const key of keys) {
       const clone = structuredClone(base) as unknown as Record<string, unknown>;
-      mutateFirstLeaf(clone[key]);
+      const table = clone[key];
+      if (isPrimitiveLeaf(table)) clone[key] = bumpLeaf(table);
+      else mutateFirstLeaf(table);
       hashes.add(computeContentHash(clone as unknown as Omit<ContentRegistry, 'contentHash'>));
     }
     expect(hashes.size).toBe(keys.length);
+  });
+
+  it('Q4 N18-1: binds SYSTEM_MODULE_PARAMS, all chassis constants, ARCADE_PURE_BOSS_HP_BPS, and CLASSIC_PAR_BUILD_BY_STAGE into BASE_CONTENT / CONTENT_HASH', () => {
+    expect(CONTENT_REGISTRY.systemModuleParams).toBe(SYSTEM_MODULE_PARAMS);
+    expect(CONTENT_REGISTRY.chassisRuleParams).toBe(weaponPlanesModule.CHASSIS_RULE_PARAMS);
+    expect(CONTENT_REGISTRY.arcadePureBossHpBps).toBe(ARCADE_PURE_BOSS_HP_BPS);
+    expect(CONTENT_REGISTRY.classicParBuildByStage).toBe(CLASSIC_PAR_BUILD_BY_STAGE);
+
+    // Every exported WASP_*, SHRIKE_CLOSE_AIR_*, CHAKRAM_CATCH_*, CHAKRAM_TEMPO_* constant in weaponPlanes.ts is bound.
+    const expectedChassisKeys = Object.keys(weaponPlanesModule)
+      .filter((k) => /^(?:WASP_|SHRIKE_CLOSE_AIR_|CHAKRAM_CATCH_|CHAKRAM_TEMPO_)/.test(k))
+      .sort();
+    expect(expectedChassisKeys.length).toBeGreaterThanOrEqual(20);
+    expect(Object.keys(CONTENT_REGISTRY.chassisRuleParams).sort()).toEqual(expectedChassisKeys);
+    for (const k of expectedChassisKeys) {
+      expect((CONTENT_REGISTRY.chassisRuleParams as Record<string, unknown>)[k], k).toBe(
+        (weaponPlanesModule as Record<string, unknown>)[k],
+      );
+    }
+
+    // Mutating any individual constant in each of the 4 surfaces shifts CONTENT_HASH.
+    const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
+    for (const k of Object.keys(SYSTEM_MODULE_PARAMS) as (keyof typeof SYSTEM_MODULE_PARAMS)[]) {
+      const clone = structuredClone(base);
+      (clone.systemModuleParams as Record<string, number>)[k] = SYSTEM_MODULE_PARAMS[k] + 1;
+      expect(computeContentHash(clone), `systemModuleParams.${k}`).not.toBe(CONTENT_HASH);
+    }
+    for (const k of expectedChassisKeys) {
+      const clone = structuredClone(base);
+      const rec = clone.chassisRuleParams as Record<string, number>;
+      rec[k] = rec[k]! + 1;
+      expect(computeContentHash(clone), `chassisRuleParams.${k}`).not.toBe(CONTENT_HASH);
+    }
+    const arcadeClone = structuredClone(base);
+    (arcadeClone as { arcadePureBossHpBps: number }).arcadePureBossHpBps = ARCADE_PURE_BOSS_HP_BPS + 1;
+    expect(computeContentHash(arcadeClone), 'arcadePureBossHpBps').not.toBe(CONTENT_HASH);
+
+    const classicParClone = structuredClone(base);
+    (classicParClone.classicParBuildByStage[0] as { parWeaponLevel: number }).parWeaponLevel += 1;
+    expect(computeContentHash(classicParClone), 'classicParBuildByStage[0]').not.toBe(CONTENT_HASH);
+  });
+
+  it('Q4 N18-5: Uint8Array fast hashing is deterministic, byte/length-sensitive, and type-distinct from Array', () => {
+    const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
+    const tiles = base.classicSectors!.classic_s1.tilemap!.tiles;
+    expect(tiles).toBeInstanceOf(Uint8Array);
+    expect(computeContentHash(base)).toBe(CONTENT_HASH);
+
+    // Mutating a single byte inside a Uint8Array tilemap changes the hash.
+    const byteClone = structuredClone(base);
+    const clonedTiles = byteClone.classicSectors!.classic_s1.tilemap!.tiles as Uint8Array;
+    clonedTiles[clonedTiles.length - 1] = (clonedTiles[clonedTiles.length - 1]! ^ 1) & 0xff;
+    const hByte = computeContentHash(byteClone);
+    expect(hByte).not.toBe(CONTENT_HASH);
+    expect(computeContentHash(byteClone)).toBe(hByte);
+
+    // Changing Uint8Array length changes the hash even when prefix bytes match.
+    const lenClone = structuredClone(base);
+    const extended = new Uint8Array(clonedTiles.length + 1);
+    extended.set(tiles);
+    (lenClone.classicSectors!.classic_s1.tilemap as { tiles: Uint8Array | readonly number[] }).tiles = extended;
+    expect(computeContentHash(lenClone)).not.toBe(CONTENT_HASH);
+
+    // Uint8Array uses its own byte tag ('B'), distinct from a plain number[] ('A') with identical contents.
+    const arrClone = structuredClone(base);
+    (arrClone.classicSectors!.classic_s1.tilemap as { tiles: Uint8Array | readonly number[] }).tiles = Array.from(tiles);
+    expect(computeContentHash(arrClone)).not.toBe(CONTENT_HASH);
   });
 
   it('gap ledger: no sim-imported gameplay table is missing from BASE_CONTENT (the v07-base flightPaths / threatRanks gap is closed)', () => {

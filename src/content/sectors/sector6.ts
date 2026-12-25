@@ -88,7 +88,7 @@ export const SECTOR_6: SectorDef = {
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
         // Citadel carrier launch through the parting clouds: three frigates spaced cleanly in a left-edge cruise.
-        { atTick: 88, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 75,
+        { atTick: 97, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 75,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Rail drone pair on a high hairpin patrol above the cloud break.
         { atTick: 70, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,

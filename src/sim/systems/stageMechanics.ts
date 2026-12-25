@@ -458,7 +458,8 @@ function stepBreachCycles(world: WorldState, registry: ContentRegistry): void {
     const e = at(enemies, i);
     if (!e.active) continue;
     if (e.submergedState !== 0) e.submergedState = 0;
-    if (!liveNonBoss(e)) continue;
+    // Units still sliding in count too (`ageTicks` stays 0): a diver authored to start submerged arrives submerged.
+    if (e.bossPartId !== null || e.hpSub <= 0) continue;
     const cycle = enemyDef(registry, e)?.submerge;
     if (cycle === undefined) continue;
     const telegraph = maxInt(0, cycle.telegraphTicks);
@@ -795,12 +796,13 @@ function wallExitThreatened(world: WorldState, x: number, y: number, hitR: numbe
         const blast = ordnance?.[b.ordnanceKind]?.blastRadiusFx ?? 0;
         // Fuse blasts ignore cover, even though a loose round crossing the wall retires before detonation.
         if (blast > 0 && fxWithinRadius(nx, ny, x, y, hitR + blast + carryPad)) {
-          if (b.heldByEnemyUid >= 0 || !segmentHitsSolidWall(world, b.x, b.y, nx, ny)) return true;
+          if (b.heldByEnemyUid >= 0 || !segmentHitsSolidWall(world, b.x, b.y, nx, ny, 1)) return true;
         }
       }
       if (!fxSegmentHitsCircle(b.x, b.y, nx, ny, x, y, radius + carryPad)) continue;
     }
-    if (!segmentHitsSolidWall(world, b.x, b.y, x, y)) return true;
+    // Walls materializing this tick already cover the exit by Step 7 (D-088).
+    if (!segmentHitsSolidWall(world, b.x, b.y, x, y, 1)) return true;
   }
   for (const h of world.pools.hazards) {
     if (!h.active || h.telegraphTicks > 1) continue;
@@ -817,8 +819,6 @@ function wallExitThreatened(world: WorldState, x: number, y: number, hitR: numbe
   }
   return false;
 }
-
-const SOLID_WALL_PRE_X: number[] = [];
 
 /** Prefer the nearest clear exit when wall-initiated; player-initiated overlaps use nearest valid exit with 0 i-frames (D-088). */
 function pushPilotOutOfWall(
@@ -911,10 +911,8 @@ function stepSolidWalls(
   const walls = materializedWalls(world.pools.hazards);
   const count = walls.length;
   if (count === 0) return;
-  SOLID_WALL_PRE_X.length = count;
   for (let i = 0; i < count; i++) {
     const h = walls[i] as HazardSlot;
-    SOLID_WALL_PRE_X[i] = h.x;
     h.x = clampInt(h.x + h.vx, h.halfWFx, PLAYFIELD_W_FX - h.halfWFx);
   }
   const corridor = SOLID_WALL_CORRIDOR_FX;
@@ -951,9 +949,9 @@ function stepSolidWalls(
       // Step 5 materializes the wall before collisions on this very tick.
       if (h.telegraphTicks > 1) continue;
       if (!circleHitsBox(p.x, p.y, h.x, h.y, h.halfWFx, h.halfHFx, hitR)) continue;
-      const preX = SOLID_WALL_PRE_X[i] ?? h.x;
       const justMaterialized = h.telegraphTicks === 1;
-      const wallInitiated = justMaterialized || !circleHitsBox(p.x, p.y, preX, h.y, h.halfWFx, h.halfHFx, hitR);
+      // The wall caught the pilot only if it reached where they already stood; flying into it is their own doing.
+      const wallInitiated = justMaterialized || circleHitsBox(p.prevX, p.prevY, h.x, h.y, h.halfWFx, h.halfHFx, hitR);
       pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes, ordnance);
     }
   }
@@ -979,13 +977,15 @@ function segmentHitsBox(x0: number, y0: number, x1: number, y1: number, xmin: nu
 
 /**
  * True when the segment (`x0`, `y0`) → (`x1`, `y1`) crosses a live (materialized, non-telegraphing) solid wall.
- * Enemy cover: searchlight acquisition, enemy bullets and beams all resolve through this one helper.
+ * Enemy cover: searchlight acquisition, enemy bullets and beams all resolve through this one helper. Callers that
+ * run before `stepHazards` but resolve at this tick's collisions pass `maxTelegraphTicks = 1` to include a wall
+ * that materializes in between.
  */
-export function segmentHitsSolidWall(world: WorldState, x0: number, y0: number, x1: number, y1: number): boolean {
+export function segmentHitsSolidWall(world: WorldState, x0: number, y0: number, x1: number, y1: number, maxTelegraphTicks = 0): boolean {
   const hazards = world.pools.hazards;
   for (let i = 0; i < hazards.length; i++) {
     const h = at(hazards, i);
-    if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks !== 0) continue;
+    if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks > maxTelegraphTicks) continue;
     if (segmentHitsBox(x0, y0, x1, y1, h.x - h.halfWFx, h.y - h.halfHFx, h.x + h.halfWFx, h.y + h.halfHFx)) return true;
   }
   return false;
@@ -1194,7 +1194,7 @@ function pointInsideHazard(h: Readonly<HazardSlot>, xFx: number, yFx: number, pa
 /**
  * Kiln-Heart Trophy: enemy bullets inside the owner's live thermal zones (napalm, shatter pulses) slow to the
  * boon's magnitude, and so do bullets inside any live stage slag zone (`slag_pool` / `slag_jet`) the owner is
- * fighting next to. The magnitude is read live from the boon table and floored at `SLOW_FIELD_MIN_SCALE_BPS`.
+ * alive and fighting next to. The magnitude is read live from the boon table and floored at `SLOW_FIELD_MIN_SCALE_BPS`.
  */
 export function trophyThermalSlowBpsAt(world: WorldState, registry: ContentRegistry, xFx: number, yFx: number): number {
   let scale = BPS_ONE;
@@ -1206,7 +1206,7 @@ export function trophyThermalSlowBpsAt(world: WorldState, registry: ContentRegis
     for (const h of world.pools.hazards) {
       if (!h.active || h.telegraphTicks > 0) continue;
       const ownThermal = h.kind === 'napalm' || h.kind === 'shatter_pulse';
-      if (ownThermal ? h.pilot !== p.pilot : !isStageSlagZone(h) || !pointInsideHazard(h, p.x, p.y, KILN_STAGE_ZONE_REACH_FX)) continue;
+      if (ownThermal ? h.pilot !== p.pilot : p.status !== 'Alive' || !isStageSlagZone(h) || !pointInsideHazard(h, p.x, p.y, KILN_STAGE_ZONE_REACH_FX)) continue;
       if (pointInsideHazard(h, xFx, yFx, 0)) scale = maxInt(SLOW_FIELD_MIN_SCALE_BPS, magnitude);
     }
   }
@@ -1344,6 +1344,8 @@ function stepSlagSurges(world: WorldState): void {
     for (const e of world.pools.enemies) {
       if (!liveNonBoss(e) || enemyIntangible(e) || e.layer !== 'ground' || !e.shutterOpen) continue;
       if (e.x + e.radiusFx < h.x - h.halfWFx || e.x - e.radiusFx > h.x + h.halfWFx) continue;
+      // The column spans the whole field: units above or below it have not arrived (or already left).
+      if (e.y + e.radiusFx < 0 || e.y - e.radiusFx > PLAYFIELD_H_FX) continue;
       e.hpSub -= e.armorBps > 0 ? scaleBps(perTick, BPS_ONE - e.armorBps) : perTick;
       e.lastHitSource = 'burn';
       e.lastHitPilot = pilot.pilot;
@@ -1378,7 +1380,7 @@ export function triggerStageOnDeath(world: WorldState, kind: OnDeathTriggerKind,
         let best: EnemySlot | null = null;
         let bestDistSq = 0;
         for (const e of world.pools.enemies) {
-          if (!liveNonBoss(e) || enemyIntangible(e) || seen.includes(e.uid) || !fxWithinRadius(fromX, fromY, e.x, e.y, ARC_DISCHARGE_RANGE_FX)) continue;
+          if (!liveNonBoss(e) || enemyIntangible(e) || !e.shutterOpen || !isOnScreen(e.x, e.y) || seen.includes(e.uid) || !fxWithinRadius(fromX, fromY, e.x, e.y, ARC_DISCHARGE_RANGE_FX)) continue;
           const dx = e.x - fromX;
           const dy = e.y - fromY;
           const distSq = dx * dx + dy * dy;

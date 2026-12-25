@@ -373,7 +373,7 @@ export const SECTOR_2: SectorDef = {
           xFracBps: 8_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'scroll_ground' },
         // Aerial Super Bomber: top-entry cruise that holds a 2 s broadside over the channel (early, so its
         // long arc is done before the Dreadnought Approach transit).
-        { atTick: 140, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 178, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
         { atTick: 143, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 1_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },

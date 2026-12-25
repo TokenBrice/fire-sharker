@@ -38,6 +38,7 @@ import { BPS_ONE, GAUGE_FULL, PLAYFIELD_H_FX, TICK_HZ } from '@sim/constants';
 import { absInt, clampInt, divTrunc, fxCos, fxMul, fxSin, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { effectiveBombStockCap } from '@sim/state/pilotStats';
 import type { EnemySlot } from '@sim/state/pools';
+import type { WorldState } from '@sim/state/world';
 import { addBombFragments } from '../capacitor';
 import {
   FAMILY_FLIGHT,
@@ -546,6 +547,22 @@ function trackPlaneMotion(p: V07PilotWeaponView): void {
   regs[REG_PREV_Y] = p.y;
 }
 
+/**
+ * Samples the Wide Wings (`HYDRA II+`) trail ring during hit-stop on ticks where `world.tick % 30 === 0` so hit-stop
+ * skipping `stepPilot` never leaves a 90-tick-old point in the ring (`O01-2`). Call inside the hit-stop branch of
+ * `stepWorld` before `world.tick += 1`.
+ */
+export function sampleWideWingsTrailDuringHitStop(world: WorldState): void {
+  const tick = world.tick;
+  if (tick % TRAIL_SAMPLE_TICKS !== 0) return;
+  const slot = TRAIL_REG0 + (divTrunc(tick, TRAIL_SAMPLE_TICKS) % TRAIL_SLOTS);
+  for (const p of world.players) {
+    if (!p.active || p.status !== 'Alive' || p.weaponId !== 'wpn_flamer') continue;
+    if (ownedRank(p.upgradeMask, FAMILY_FLIGHT) < 2) continue;
+    p.overhaulRegs[slot] = packPointPx(p.x, p.y);
+  }
+}
+
 /** Wide Wings: samples the trail ring and burns non-boss air (and ground) units touching it. */
 function stepHydraTrail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const regs = p.overhaulRegs;
@@ -879,8 +896,10 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   onBomb(ctx, p, xFx, yFx) {
     const rankRole = ownedRank(p.upgradeMask, FAMILY_ROLE);
     if (rankRole < 1) return;
-    // White-Hot: a fresh window (and a fresh Recycler allowance) from every bomb; Solar Flare stretches it to 8 s.
-    p.overhaulRegs[REG_WHITE_HOT_UNTIL] = ctx.world.tick + (prm(ctx.tables, FAMILY_ROLE, rankRole).durationTicks ?? WHITE_HOT_TICKS);
+    // White-Hot: a fresh window (and a fresh Recycler allowance) from every bomb; Solar Flare stretches it to 8 s
+    // and never truncates an already-extended White-Hot window when recasting early.
+    const duration = prm(ctx.tables, FAMILY_ROLE, rankRole).durationTicks ?? WHITE_HOT_TICKS;
+    p.overhaulRegs[REG_WHITE_HOT_UNTIL] = maxInt(p.overhaulRegs[REG_WHITE_HOT_UNTIL] ?? 0, ctx.world.tick + duration);
     writeReg4(p.overhaulRegs, 0, breathBank(p.overhaulRegs), breathStored(p.overhaulRegs), 0);
     ctx.emitProc(p, 'crown_nova', p.x, p.y);
     if (rankRole < 3) return;

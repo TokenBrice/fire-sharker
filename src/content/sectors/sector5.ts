@@ -113,7 +113,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 31, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 37, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_left_to_right' },
                 { atTick: 19, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 30,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_right_to_left' },
@@ -241,7 +241,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 31, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 37, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_left_to_right' },
                 { atTick: 10, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 15,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_right_to_left' },
@@ -380,7 +380,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 31, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 37, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_left_to_right' },
                 { atTick: 10, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 15,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_right_to_left' },
@@ -442,7 +442,7 @@ export const SECTOR_5: SectorDef = {
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Aerial Super Bomber gauntlet: top-entry cruise that parks for a 2 s broadside.
-        { atTick: 136, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 178, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
         { atTick: 88, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },

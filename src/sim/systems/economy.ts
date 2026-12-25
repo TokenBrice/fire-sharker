@@ -498,6 +498,8 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
       if (pk.kind === 'medal' && !inBossVictoryGrace) {
         // Gold Rush: a missed medal resets the chain to x1 instead of stepping it down.
         world.economy.medalChainBps = isGoldRushActive(world) ? 0 : maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
+        // Shatter debt is cut from the chain's own bonus: it never outlives the chain it came from.
+        world.economy.shatterDebtBps = minInt(world.economy.shatterDebtBps, world.economy.medalChainBps);
         pushEvent(world.events, 'medal_missed', world.tick);
       }
       // An escaped Zeppelin or an off-screen crate is permanently lost (never queued).

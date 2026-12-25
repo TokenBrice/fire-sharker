@@ -578,7 +578,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     rescaleCoopBossForSoloSurvivor(world, registry);
   }
   snapshotBossArmorAtTickStart(world);
-  onPhaseEntered(world, registry, bossDef, initialPhaseIndex);
+  onPhaseEntered(world, registry, bossDef, initialPhaseIndex, false);
 
   if (world.rules.rewardsEnabled && !isPractice && !world.economy.bankedRewards.reachedBossIds.includes(bossId)) {
     world.economy.bankedRewards.reachedBossIds.push(bossId);
@@ -722,6 +722,11 @@ export function syncBoundBossBeams(world: WorldState): void {
       const oldY = b.y;
       const targetX = srcX + b.bindOffsetXFx;
       const targetY = srcY + b.bindOffsetYFx;
+      // The drawn muzzle must be on-screen too: a wing emitter past the field edge never keeps firing.
+      if (!isOnScreenFx(targetX, targetY)) {
+        cancelBeamSlot(world, bullets, i, b);
+        continue;
+      }
       b.x = targetX;
       b.y = targetY;
       b.vx = targetX - oldX;
@@ -757,7 +762,7 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
     return;
   }
 
-  boss.phaseTicks += 1;
+  if (!phaseClockHeld(world, bossDef)) boss.phaseTicks += 1;
   // (a) `duel_ai` drives the root body while its phase is active; every other phase runs the authored motion.
   if (!stepDuelAi(world, registry, bossDef)) stepBossMotion(world, bossDef);
   // Bodies are re-anchored after the root moves, so attached bodies and mounts track it with no one-tick lag.
@@ -788,6 +793,21 @@ function bossHasFixedAngleBeam(world: WorldState): boolean {
     if (!b.active || !b.isBeam || !b.isBoss) continue;
     if (b.secondarySourceEnemyUid >= 0) continue; // S4 dual-core tether tracks both orbiting cores smoothly
     if (b.beamAngVelAng === 0) return true;
+  }
+  return false;
+}
+
+/**
+ * A phase-relative dive is authored against the waypoint lap (S6 Otakebi's under-pass). A fixed-angle beam freezes
+ * that lap, so it freezes the dive clock for exactly the same ticks and the two never drift apart.
+ */
+function phaseClockHeld(world: WorldState, bossDef: BossDef): boolean {
+  const boss = world.boss;
+  if (activeBossMotion(boss, bossDef).kind !== 'waypoints') return false;
+  for (const part of bossDef.parts) {
+    if (part.presence?.phaseRelative === true && findAliveBossPartSlot(world, part.id) !== null) {
+      return bossHasFixedAngleBeam(world);
+    }
   }
   return false;
 }
@@ -993,6 +1013,12 @@ function stepBossMotion(world: WorldState, bossDef: BossDef): void {
   boss.vy = boss.y - prevY;
 }
 
+/** Folds a ping-pong arc length (`[0, 2 * total)`, return leg above `total`) onto the rail position `[0, total]`. */
+function foldTrackS(s: number, total: number): number {
+  const m = wrapTrackS(s, 2 * total);
+  return m > total ? 2 * total - m : m;
+}
+
 /** Wraps an arc length into `[0, total)` (negative travel leaves the far end and re-enters at this one). */
 function wrapTrackS(s: number, total: number): number {
   if (total <= 0) return s;
@@ -1015,12 +1041,13 @@ function stepTrackPaths(world: WorldState, bossDef: BossDef): void {
     if (slot === null) continue;
     const total = at(trackLengths(pose), pose.points.length - 1) as number;
     // Junction coupler: a car with an authored parent runs away once that parent breaks (unless the break only
-    // opens a junction window, `detachOnParentBreak: false`). Its arc length is re-based onto the current lap, so
-    // the runaway always covers the rail that is actually left.
+    // opens a junction window, `detachOnParentBreak: false`). Its arc length is re-based onto the current lap (an
+    // `oscillate` car on its return leg folds back to where it is drawn), so the runaway starts from the car's
+    // real position and always covers the rail that is actually left.
     if (!slot.trackRunaway && pose.parentId !== undefined && pose.parentId !== null && pose.detachOnParentBreak !== false) {
       if (findAliveBossPartSlot(world, pose.parentId) === null) {
+        if (total > 0) slot.trackS = pose.oscillate === true ? foldTrackS(slot.trackS, total) : wrapTrackS(slot.trackS, total);
         slot.trackRunaway = true;
-        if (total > 0) slot.trackS = wrapTrackS(slot.trackS, total);
         emitBossAttackCue(world, slot.x, slot.y, 'coupler_snap');
       }
     }
@@ -1185,7 +1212,7 @@ function applyPhaseTransitionReset(
       if (slot.active && slot.bossPartId !== null) slot.shutterOpen = true;
     }
   }
-  onPhaseEntered(world, registry, bossDef, boss.phaseIndex);
+  onPhaseEntered(world, registry, bossDef, boss.phaseIndex, true);
 }
 
 /**
@@ -1209,6 +1236,19 @@ function activeFormPhaseRange(bossDef: BossDef, formIndex: number): { start: num
   const start = at(starts, clampInt(formIndex, 0, starts.length - 1)) as number;
   const end = formIndex + 1 < starts.length ? (at(starts, formIndex + 1) as number) - 1 : bossDef.phases.length - 1;
   return { start, end };
+}
+
+/** Phase the current core HP has reached under `core_hp` thresholds; never behind `boss.phaseIndex`. */
+function coreHpPhaseIndex(boss: BossRuntimeState, bossDef: BossDef): number {
+  const formRange = activeFormPhaseRange(bossDef, boss.formIndex);
+  const coreHpPctBps = divTrunc(boss.coreHpSub * BPS_ONE, maxInt(1, boss.coreMaxHpSub));
+  // Only the active form's thresholds are consulted: the aggregate bar still carries the later forms' full
+  // pools, so a later form's (lower) thresholds must not fire while this form still has HP.
+  let computedPhaseIndex = formRange.start;
+  for (let i = formRange.start; i <= formRange.end; i++) {
+    if (at(bossDef.phases, i).hpThresholdBps >= coreHpPctBps) computedPhaseIndex = i;
+  }
+  return maxInt(boss.phaseIndex, computedPhaseIndex);
 }
 
 /**
@@ -1249,6 +1289,16 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
         const enragePhase = bossDef.enragePhases.find((ep) => ep.survivingPartId === survivingCorePartId);
         if (enragePhase !== undefined) {
           const prevPhase = activeBossPhase(boss, bossDef);
+          // A burst core kill can cross a `core_hp` threshold on the same tick. The enrage replaces that phase, so
+          // its staged hardpoints still spawn (Full Dismantle counts them) and every phase it jumps, including the
+          // one it lands on, pays its recovery blimp.
+          const prevPhaseIndex = boss.phaseIndex;
+          const reachedPhaseIndex = bossDef.phaseTrigger === 'core_hp' ? coreHpPhaseIndex(boss, bossDef) : prevPhaseIndex;
+          if (reachedPhaseIndex > prevPhaseIndex) {
+            spawnSkippedPhasePowerBlimps(world, registry, bossDef, prevPhaseIndex, reachedPhaseIndex + 1);
+            activateStagedParts(world, bossDef, prevPhaseIndex, reachedPhaseIndex, hpScaleBps);
+            boss.phaseIndex = reachedPhaseIndex;
+          }
           boss.enrageVariant = enragePhase.variantIndex;
           applyPhaseTransitionReset(world, registry, bossDef, prevPhase, enragePhase);
           const ev = pushEvent(world.events, 'boss_enrage', world.tick);
@@ -1293,14 +1343,7 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
     return at(bossDef.phases, boss.phaseIndex);
   }
 
-  const coreHpPctBps = divTrunc(boss.coreHpSub * BPS_ONE, maxInt(1, boss.coreMaxHpSub));
-  // Only the active form's thresholds are consulted: the aggregate bar still carries the later forms' full
-  // pools, so a later form's (lower) thresholds must not fire while this form still has HP.
-  let computedPhaseIndex = formRange.start;
-  for (let i = formRange.start; i <= formRange.end; i++) {
-    if (at(bossDef.phases, i).hpThresholdBps >= coreHpPctBps) computedPhaseIndex = i;
-  }
-  const phaseIndex = maxInt(boss.phaseIndex, computedPhaseIndex);
+  const phaseIndex = coreHpPhaseIndex(boss, bossDef);
   if (phaseIndex !== boss.phaseIndex) {
     const prevPhaseIndex = boss.phaseIndex;
     const prevPhase = at(bossDef.phases, prevPhaseIndex);
@@ -1496,10 +1539,24 @@ function stepBossTether(world: WorldState, registry: ContentRegistry, _bossDef: 
   }
 }
 
+function firstAliveCoreSlot(world: WorldState): EnemySlot | null {
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(world.pools.enemies, i);
+    if (slot.active && slot.bossPartId !== null && slot.hpSub > 0 && isBossCoreUid(world.boss, slot.uid)) return slot;
+  }
+  return null;
+}
+
 function stepCoreAttacks(world: WorldState, registry: ContentRegistry, bossDef: BossDef, phase: BossPhaseDef): void {
   const boss = world.boss;
   // Core V2: hull attacks wait while every live core is hidden / submerged.
   if (allCoresIntangible(world)) return;
+  // D-017: once a twin is dead its half of the hull is a wreck, so an enraged survivor fires from its own core.
+  const survivor = boss.enrageVariant > 0 ? firstAliveCoreSlot(world) : null;
+  const originX = survivor === null ? boss.x : survivor.x;
+  const originY = survivor === null ? boss.y : survivor.y;
+  // Bound beams snap to their source every tick, so the survivor also owns them.
+  const originUid = survivor === null ? BOSS_HULL_SOURCE_UID : survivor.uid;
   for (let i = 0; i < phase.coreAttacks.length; i++) {
     const attack = at(phase.coreAttacks, i);
     // D-084 T4: a phase-exclusive attack never fires (and its clock never runs) below its Threat Rank.
@@ -1507,7 +1564,7 @@ function stepCoreAttacks(world: WorldState, registry: ContentRegistry, bossDef: 
     const remaining = at(boss.attackTimers, i) - 1;
     boss.attackTimers[i] = remaining;
     if (remaining <= 0) {
-      fireAttack(world, registry, bossDef, boss.x, boss.y, attack, BOSS_HULL_SOURCE_UID);
+      fireAttack(world, registry, bossDef, originX, originY, attack, originUid);
       boss.attackTimers[i] = bossAttackCooldownTicks(world, registry, attack.cooldownTicks);
     }
   }
@@ -1658,13 +1715,14 @@ function stepBossSummons(
     const rem = at(boss.summonTimers, i) - 1;
     boss.summonTimers[i] = rem;
     if (rem > 0) continue;
-    boss.summonTimers[i] = maxInt(1, summon.intervalTicks);
-
-    let reqSlot: EnemySlot | null = null;
-    if (summon.requiresPartId !== undefined) {
-      reqSlot = findAliveBossPartSlot(world, summon.requiresPartId);
-      if (reqSlot === null) continue;
+    const reqSlot = summon.requiresPartId === undefined ? null : findAliveBossPartSlot(world, summon.requiresPartId);
+    // A hidden / submerged launcher (or hull) holds a due summon until the tick it surfaces.
+    if (reqSlot !== null ? enemyIntangible(reqSlot) : allCoresIntangible(world)) {
+      boss.summonTimers[i] = 1;
+      continue;
     }
+    boss.summonTimers[i] = maxInt(1, summon.intervalTicks);
+    if (summon.requiresPartId !== undefined && reqSlot === null) continue;
 
     let alive = 0;
     for (let j = BOSS_RESERVED_SLOTS; j < world.pools.enemies.length; j++) {
@@ -1836,12 +1894,16 @@ function emitBossZoneAttack(
     const durTicks = maxInt(1, attack.zoneDurationTicks ?? 120);
     const halfW = attack.zoneHalfWFx ?? 6_144; // 24 px half-width
     const halfH = attack.zoneHalfHFx ?? 28_672; // 112 px half-height
-    const sideFlip = (divTrunc(world.boss.elapsedTicks, maxInt(1, attack.cooldownTicks)) & 1) === 0;
+    // Single-lane shots strictly alternate troughs. The core slot's flip bit is the shared toggle, so Threat-scaled
+    // cooldowns, dive pauses and several slag emitters can never repeat a side.
+    const toggle = count === 1 ? (findEnemyByUid(world, world.boss.coreUid) ?? findEnemyByUid(world, sourceUid)) : null;
+    const leftNext = toggle === null || (toggle.emitterFlipMask & 1) === 0;
     for (let i = 0; i < count; i++) {
       const idx = allocHazard(world);
       if (idx === -1) break;
       const h = at(world.pools.hazards, idx);
-      const isLeft = count === 1 ? sideFlip : (i & 1) === 0;
+      const isLeft = count === 1 ? leftNext : (i & 1) === 0;
+      if (toggle !== null) toggle.emitterFlipMask ^= 1;
       h.kind = 'slag_pool';
       h.shape = attack.zoneShape ?? 'rect';
       h.pilot = -1;
@@ -2112,8 +2174,9 @@ function stepPointBlankHazard(world: WorldState, bossDef: BossDef): void {
   const boss = world.boss;
   const hazard = bossDef.pointBlankHazard;
   if (hazard === null) return;
-  // Suspend point-blank thermal flak during Colossus Phase 3 charge lunge so forward surge never cheap-shots.
-  if (isChargeLungeActive(boss, bossDef)) {
+  // Suspend point-blank thermal flak during Colossus Phase 3 charge lunge so forward surge never cheap-shots, and
+  // while every live core is hidden / submerged (an untouchable hull never burns the water above it).
+  if (isChargeLungeActive(boss, bossDef) || allCoresIntangible(world)) {
     if (boss.hazardState === 'burning' || boss.hazardState === 'warning') {
       boss.hazardState = 'idle';
       boss.hazardTicks = 0;
@@ -2235,6 +2298,28 @@ function releaseThermalAura(world: WorldState): void {
 /** Sovereign Trophy guard charges are strictly per boss fight: none carry past the fight's outcome. */
 function clearTrophyGuardUses(world: WorldState): void {
   for (const p of world.players) p.trophyGuardUses = 0;
+}
+
+/**
+ * A pilot frozen in the deathbomb window when the clock runs out can no longer bomb: they return to `Alive` before
+ * the guard charges are cleared. An available Sovereign guard is spent on the hit, which voids the no-hit clear.
+ */
+function rescuePendingPilotsOnTimeout(world: WorldState): void {
+  for (const p of world.players) {
+    if (p.status !== 'PendingDeathbomb') continue;
+    p.status = 'Alive';
+    p.deathbombWindowTicks = 0;
+    p.iFrames = maxInt(p.iFrames, RESPAWN_IFRAMES_TICKS);
+    if (p.trophyGuardUses <= 0) continue;
+    p.trophyGuardUses -= 1;
+    world.timeline.sectorNoHitValid = false;
+    const guard = pushEvent(world.events, 'shield_shatter', world.tick, p.pilot);
+    if (guard !== null) {
+      guard.xFx = p.x;
+      guard.yFx = p.y;
+      guard.kind = 'sovereign_guard';
+    }
+  }
 }
 
 /** Frees every mine a boss claw was holding (a hull swap never leaves a live mine behind with a dead holder). */
@@ -2410,6 +2495,7 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
       boss.defeated = false;
       boss.active = false;
       cleanupBossEncounterArena(world);
+      rescuePendingPilotsOnTimeout(world);
       clearTrophyGuardUses(world);
       addScore(world, bossDef.timeoutScoreReward, registry);
       world.timeline.sectorClearInvuln = true;
@@ -3079,7 +3165,8 @@ function initBossRig(world: WorldState, registry: ContentRegistry, bossDef: Boss
   // Sovereign Trophy: one (two under Synergy Overclock) negated fatal hits per boss fight.
   const sovereign = registry.trophyBoons.trophy_sovereign;
   for (const p of world.players) {
-    p.trophyGuardUses = p.active ? trophyBoonMagnitude(p, sovereign.bit, sovereign) : 0;
+    const fighting = p.active && p.status !== 'SittingOut' && p.status !== 'Eliminated';
+    p.trophyGuardUses = fighting ? trophyBoonMagnitude(p, sovereign.bit, sovereign) : 0;
   }
 }
 
@@ -3108,9 +3195,10 @@ function detachBossBodies(boss: BossRuntimeState, bodyDetach: readonly number[] 
 
 /**
  * Phase-entry hook (spawn, phase shift, enrage, form swap): resets the phase clock, swaps the phase's solid
- * blast walls in, detaches bodies, (re)arms `duel_ai`, and pays the Rail Feast Trophy.
+ * blast walls in, detaches bodies, (re)arms `duel_ai`, and pays the Rail Feast Trophy when `isTransition` (a live
+ * phase shift, enrage or form swap; never the phase a fight spawns into).
  */
-function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: BossDef, phaseIndex: number): void {
+function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: BossDef, phaseIndex: number, isTransition: boolean): void {
   const boss = world.boss;
   const phase = activeBossPhase(boss, bossDef);
   boss.phaseTicks = 0;
@@ -3134,7 +3222,7 @@ function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: B
     boss.duelPunishMultBps = BPS_ONE;
   }
   // Rail Feast Trophy: every boss phase / form shift mints bomb fragments for the pilots who hold it.
-  if (phaseIndex > 0 || boss.formIndex > 0) {
+  if (isTransition) {
     const feast = registry.trophyBoons.trophy_rail_feast;
     for (const p of world.players) {
       const bps = trophyBoonMagnitude(p, feast.bit, feast);
@@ -3193,6 +3281,9 @@ function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: 
   boss.hazardTicks = 0;
   boss.hazardDwellTicks = 0;
   boss.motionState = { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 };
+  // The spent form's detached bodies and pending regrowths go with it; `onPhaseEntered` detaches the new form's own.
+  boss.bodyDetachedMask = 0;
+  boss.regrowTimers.fill(0);
   boss.duelPunishTicks = 0;
   boss.duelPunishMultBps = BPS_ONE;
   const hpScaleBps = bossHpScaleBps(world, bossDef, registry);
@@ -3206,7 +3297,7 @@ function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: 
   boss.summonTimers = initSummonTimers(at(bossDef.phases, boss.phaseIndex));
   boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
   snapshotBossArmorAtTickStart(world);
-  onPhaseEntered(world, registry, bossDef, boss.phaseIndex);
+  onPhaseEntered(world, registry, bossDef, boss.phaseIndex, true);
   syncBossParts(world, bossDef);
   const shift = pushEvent(world.events, 'boss_phase_shift', world.tick);
   if (shift !== null) {
@@ -3372,8 +3463,9 @@ function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef: BossD
       break;
     }
     default: {
-      boss.duelTimer -= 1;
-      if (boss.duelTimer <= 0) {
+      // The crescent hold also outlasts any fixed-angle mirror beam: strafing would drag it sideways off its telegraph.
+      boss.duelTimer = maxInt(0, boss.duelTimer - 1);
+      if (boss.duelTimer <= 0 && !bossHasFixedAngleBeam(world)) {
         boss.duelState = BOSS_DUEL_STATE.STRAFE;
         boss.duelTimer = maxInt(1, duel.strafeTicks);
       }

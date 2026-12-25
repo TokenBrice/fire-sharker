@@ -28,6 +28,7 @@ import {
   DEATHBOMB_WINDOW_TICKS,
   FX_SCALE,
   GAUGE_FULL,
+  MEDAL_CHAIN_STEP_BPS,
   MIN_CHARGE_RECHARGE_TICKS_V4,
   PLAYFIELD_W_FX,
   RESPAWN_IFRAMES_TICKS,
@@ -42,8 +43,8 @@ import {
   SYSTEM_MODULE_PARAMS,
   TICK_NEVER,
 } from '@sim/constants';
-import { DIR8_Y, DIR_UP, divTrunc, fxMul, fxSegmentHitsCircle, scaleBps } from '@sim/math/fixed';
-import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { DIR8_Y, DIR_UP, divTrunc, fxHypot, fxMul, fxSegmentHitsCircle, scaleBps } from '@sim/math/fixed';
+import { allocEnemy, allocEnemyBullet, allocHazard, allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import {
   MAX_MOVE_SPEED_FX,
   MAX_SHIELD_CHARGES_V4,
@@ -66,11 +67,12 @@ import {
 import { computeSortieMultiplierBps, spawnPickup } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { stepInputAndTimers } from '@sim/systems/input';
-import { stepPlayerMovement } from '@sim/systems/movement';
+import { isPilotFocused, stepPlayerMovement } from '@sim/systems/movement';
 import { derivePilotStats } from '@sim/systems/pilotStatsMut';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { spawnSplitOnDeath } from '@sim/systems/stageMechanics';
 import { stepPlayerWeapons } from '@sim/systems/weapons';
+import { CHAKRAM_BASE_RETURN_SPEED_FX, CHAKRAM_MIN_RETURN_CATCH_TICKS } from '@sim/systems/weapons/chakram';
 import { stepWorld } from '@sim/step';
 import { createV07WorldInit } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
@@ -1618,7 +1620,7 @@ describe('hit-stop dash continuity', () => {
   it.each([
     [INPUT_BIT.RIGHT, 0, 1],
     [INPUT_BIT.RIGHT, INPUT_BIT.LEFT, 1],
-    [0, INPUT_BIT.LEFT, -1],
+    [INPUT_BIT.LEFT, INPUT_BIT.RIGHT, -1],
   ])('uses direction at tap (%i) before held direction (%i)', (tap, held, sign) => {
     const world = makeWorld({ modules: ['sys_active_afterburner'] });
     const p = p1(world);
@@ -1629,6 +1631,33 @@ describe('hit-stop dash continuity', () => {
     expect(p.dashVx * sign).toBeGreaterThan(0);
     expect(p.dashVy).toBe(0);
     expect(p.prevInputMask).toBe(held);
+  });
+
+  it('a neutral tap inside the freeze dashes straight up, whatever is held once it ends', () => {
+    const world = makeWorld({ modules: ['sys_active_afterburner'] });
+    const p = p1(world);
+    world.hitStopTicks = 2;
+    stepWorld(world, INPUT_BIT.ACTIVE, 0, REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
+    stepWorld(world, INPUT_BIT.LEFT, 0, REGISTRY);
+    expect(p.dashVx).toBe(0);
+    expect(p.dashVy).toBeLessThan(0);
+    expect(p.hitStopLatchedInputMask).toBe(0);
+  });
+
+  it('a Prow dash shattered by a bullet rams its path on that same tick', () => {
+    const world = makeWorld({ modules: ['sys_active_afterburner', 'sys_hull_ram_prow'] });
+    const p = p1(world);
+    p.iFrames = 0;
+    p.autofireEnabled = false;
+    const speed = scaleBps(p.combatStats.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps);
+    const target = spawnDummy(world, 0, -speed, 5_000);
+    target.layer = 'air';
+    const bullet = spawnBullet(world, p.x, p.y);
+    stepWorld(world, INPUT_BIT.ACTIVE, 0, REGISTRY);
+    expect(bullet.active).toBe(false);
+    expect([p.stats.shatters, p.stats.kills]).toEqual([1, 1]);
+    expect(target.hpSub).toBeLessThanOrEqual(0);
   });
 
   it('one Prow shatter pays for all four kills across heavy-kill freezes', () => {
@@ -1662,6 +1691,21 @@ describe('pickup timing', () => {
     stepWorld(world, INPUT_BIT.BOMB, 0, REGISTRY);
     expect(p1(world).status).toBe('Alive');
     expect(world.economy.medalChainBps).toBe(0);
+  });
+
+  it('a missed medal clamps the shatter debt to the chain it was cut from', () => {
+    for (const [modules, chain] of [
+      [[], 4_000 - MEDAL_CHAIN_STEP_BPS],
+      [['sys_tac_gold_rush'], 0],
+    ] as const) {
+      const world = makeWorld({ modules });
+      world.economy.medalChainBps = 4_000;
+      world.economy.shatterDebtBps = 3_000;
+      spawnPickup(world, 'medal', p1(world).x, 377 * FX_SCALE, 1);
+      stepWorld(world, 0, 0, REGISTRY);
+      expect(eventTypes(world)).toContain('medal_missed');
+      expect([world.economy.medalChainBps, world.economy.shatterDebtBps]).toEqual([chain, chain]);
+    }
   });
 
   it.each([20, 70])('release immediately cancels Tractor Focus pull or snap at %i px', (distance) => {
@@ -1713,6 +1757,36 @@ describe('boss armor and destructible ordnance', () => {
     expect(hp - claw.hpSub).toBe(3 * mine.grabDamageSub);
     expect(claw.grabHeldBulletUid).toBe(-1);
     expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+  });
+
+  it('a solid blast wall in front of the claw shields the held mine', () => {
+    for (const walled of [false, true]) {
+      const world = makeWorld({ weaponId: 'wpn_beam' });
+      const { mine } = heldMine(world);
+      const shot = fireAt(world, mine, 1_000);
+      shot.prevY = mine.y + 40 * FX_SCALE;
+      const wall = world.pools.hazards[allocHazard(world)]!;
+      Object.assign(wall, {
+        kind: 'solid_wall', x: mine.x, y: mine.y + 28 * FX_SCALE, halfWFx: 20 * FX_SCALE, halfHFx: 2 * FX_SCALE,
+        telegraphTicks: walled ? 0 : 30, remainingTicks: 100, maxTicks: 100,
+      });
+      stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+      expect(mine.hpSub).toBe(walled ? 2_500 : 1_500);
+    }
+  });
+
+  it('shooting a held mine point-blank never harms the shooter', () => {
+    const world = makeWorld({ weaponId: 'wpn_beam' });
+    const p = p1(world);
+    const { mine } = heldMine(world);
+    p.x = mine.x;
+    p.y = mine.y + 14 * FX_SCALE;
+    p.iFrames = 0;
+    const shields = p.shieldCharges;
+    fireAt(world, mine, 5_000);
+    stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    expect(mine.active).toBe(false);
+    expect([p.status, p.shieldCharges, p.stats.shatters]).toEqual(['Alive', shields, 0]);
   });
 
   it.each([true, false])('Reactive Armor releases and jams the claw under D-073 cooldown=%s', (cooldown) => {
@@ -1820,5 +1894,130 @@ describe('boss armor and destructible ordnance', () => {
     expect(neighbor.active).toBe(false);
     expect(p.shieldCharges).toBe(1);
     expect(p.status).toBe('Alive');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Collision seams                                                     */
+/* ------------------------------------------------------------------ */
+
+describe('collision seams', () => {
+  /** A shot flying from (`x`, `fromY`) to (`x`, `toY`) this tick. */
+  function shotAlong(world: WorldState, x: number, fromY: number, toY: number, patch: Record<string, unknown> = {}) {
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    return Object.assign(shot, {
+      weaponId: p1(world).weaponId, x, y: toY, prevX: x, prevY: fromY, originX: x, originY: fromY, vx: 0, vy: toY - fromY,
+      radiusFx: 512, damageSub: 1_000, pierceRemaining: 0, maxAgeTicks: 60, rangeFx: 200_000, ...patch,
+    });
+  }
+
+  function settle(world: WorldState): void {
+    stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+  }
+
+  it('a hovering Chakram disc deals no ordinary hit; the same disc on its return does', () => {
+    for (const returnPhase of [1, 2]) {
+      const world = makeWorld({ weaponId: 'wpn_chakram' });
+      const e = spawnDummy(world, 0, -80 * FX_SCALE);
+      const disc = shotAlong(world, e.x, e.y, e.y, { returnPhase, apexTicks: 3, pierceRemaining: 99 });
+      settle(world);
+      expect(e.hpSub < e.maxHpSub, `phase ${returnPhase}`).toBe(returnPhase === 2);
+      expect(disc.active).toBe(true);
+    }
+  });
+
+  it('shot-blocking cover deflects an outbound disc at base return speed, catch-eligible at once and never hovering', () => {
+    const world = makeWorld({ weaponId: 'wpn_chakram' });
+    const e = spawnDummy(world, 0, -40 * FX_SCALE);
+    e.blocksShots = true;
+    const fromY = e.y + 14 * FX_SCALE;
+    const disc = shotAlong(world, e.x, fromY, e.y, { returnPhase: 0, pierceRemaining: 99 });
+    settle(world);
+    expect([disc.active, disc.returnPhase, disc.apexTicks, disc.fuseTriggerRadiusFx]).toEqual([true, 2, CHAKRAM_MIN_RETURN_CATCH_TICKS, 0]);
+    expect([disc.x, disc.y]).toEqual([e.x, fromY]);
+    expect(disc.vy).toBeGreaterThan(0);
+    expect(CHAKRAM_BASE_RETURN_SPEED_FX).toBe(2_176);
+    expect(Math.abs(fxHypot(disc.vx, disc.vy) - CHAKRAM_BASE_RETURN_SPEED_FX)).toBeLessThanOrEqual(8);
+  });
+
+  it('a fast shot meets the shield part in front before the part behind it, whichever slot each sits in', () => {
+    for (const shieldLast of [false, true]) {
+      const world = makeWorld();
+      const p = p1(world);
+      spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+      const turrets = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null && !world.boss.coreUids.includes(e.uid));
+      const [lower, higher] = [turrets[0]!, turrets[1]!];
+      const shield = shieldLast ? higher : lower;
+      const behind = shieldLast ? lower : higher;
+      for (const e of world.pools.enemies) if (e !== shield && e !== behind) e.active = false;
+      for (const e of [shield, behind]) Object.assign(e, { x: p.x, radiusFx: 8 * FX_SCALE, shutterOpen: true, bossPresence: 0, submergedState: 0 });
+      shield.y = p.y - 60 * FX_SCALE;
+      shield.blocksShots = true;
+      behind.y = p.y - 100 * FX_SCALE;
+      const hp = behind.hpSub;
+      const shot = shotAlong(world, p.x, p.y - 20 * FX_SCALE, p.y - 110 * FX_SCALE);
+      settle(world);
+      expect([shot.active, behind.hpSub], `shieldLast=${shieldLast}`).toEqual([false, hp]);
+    }
+  });
+
+  it('a weaker crater never prolongs a stronger burn; an equal one does', () => {
+    for (const [damageSub, extends_] of [[400, false], [1_000, true]] as const) {
+      const world = makeWorld();
+      const e = spawnDummy(world, 0, -80 * FX_SCALE);
+      Object.assign(e, { shutterOpen: true, burnTicks: 5, burnDpsSub: 1_000, burnPilot: 0 });
+      const crater = world.pools.hazards[allocHazard(world)]!;
+      Object.assign(crater, { kind: 'napalm', pilot: 0, x: e.x, y: e.y, radiusFx: 20 * FX_SCALE, damageSub, remainingTicks: 100, maxTicks: 100 });
+      settle(world);
+      expect(e.burnDpsSub).toBe(1_000);
+      expect(e.burnTicks > 5, `crater ${damageSub}`).toBe(extends_);
+    }
+  });
+
+  it('a boss under its surfacing cue (presence 2) can be shot but never hurts or ejects a ship over it', () => {
+    for (const presence of [0, 2] as const) {
+      const world = makeWorld();
+      const p = p1(world);
+      spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+      world.boss.entryRemainingTicks = 0;
+      const core = world.pools.enemies.find((e) => e.active && e.uid === world.boss.coreUid)!;
+      for (const e of world.pools.enemies) if (e !== core) e.active = false;
+      Object.assign(core, { x: p.x, y: p.y, layer: 'air', shutterOpen: true, bossPresence: presence });
+      world.boss.x = p.x;
+      world.boss.y = p.y;
+      p.iFrames = 0;
+      const [x, y] = [p.x, p.y];
+      stepCollisionsShatterAndBeacons(world, REGISTRY);
+      expect(p.stats.shatters, `presence ${presence}`).toBe(presence === 0 ? 1 : 0);
+      if (presence === 0) continue;
+      expect([p.x, p.y]).toEqual([x, y]);
+      const hp = core.hpSub;
+      shotAlong(world, core.x, core.y, core.y);
+      settle(world);
+      expect(core.hpSub).toBeLessThan(hp);
+    }
+  });
+});
+
+describe('per-tick pilot reads', () => {
+  it('the pod trail starts as a ring ordered by lag behind the head', () => {
+    const p = p1(makeWorld({ weaponId: 'wpn_seeker' }));
+    const n = p.podTrailY.length;
+    const byLag = Array.from({ length: n }, (_, lag) => at(p.podTrailY, (p.podTrailHead - lag + n) % n));
+    expect(byLag[0]).toBe(p.y);
+    for (let lag = 1; lag < n; lag++) expect(at(byLag, lag)).toBeGreaterThan(at(byLag, lag - 1));
+  });
+
+  it('FOCUS held on the last takeoff tick is still masked and counts from the next one', () => {
+    const world = makeWorld();
+    world.timeline.takeoffTicksRemaining = 1;
+    stepWorld(world, INPUT_BIT.FOCUS, 0, REGISTRY);
+    expect(world.timeline.takeoffTicksRemaining).toBe(0);
+    // `stepWorld` advanced the tick, so ask about the tick that just ran.
+    world.tick -= 1;
+    expect(isPilotFocused(world, p1(world))).toBe(false);
+    world.tick += 1;
+    stepWorld(world, INPUT_BIT.FOCUS, 0, REGISTRY);
+    expect(isPilotFocused(world, p1(world))).toBe(true);
   });
 });

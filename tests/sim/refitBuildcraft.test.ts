@@ -610,6 +610,23 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
     let kitMask = 0;
     for (let i = 0; i < PAR_BUILD_BY_SECTOR[0]!.parOverhaulCount; i++) kitMask |= 1 << kit.overhaulBitOrder[i]!;
     expect([mixed.players[0].upgradeMask, mixed.players[0].modules.length]).toEqual([kitMask, 0]); // S1 par: 0 Overhauls, 0 Modules
+    // Regression: S1's par build is empty, so only a later sector proves that the kit really is installed.
+    const s4 = liveWorld({
+      sectorId: 'sec_4_scorched_dune',
+      weapons: ['wpn_beam', null],
+      runKind: 'boss_practice',
+      doctrineKits: ['kit_beam_arc', null],
+      practiceSnapshot: [{ ...snapshot, weaponId: 'wpn_flamer' }, null],
+    }).players[0];
+    const s4KitOnly = liveWorld({ sectorId: 'sec_4_scorched_dune', weapons: ['wpn_beam', null], runKind: 'boss_practice', doctrineKits: ['kit_beam_arc', null] }).players[0];
+    const s4Par = PAR_BUILD_BY_SECTOR[3]!;
+    let s4Mask = 0;
+    for (let i = 0; i < s4Par.parOverhaulCount; i++) s4Mask |= 1 << kit.overhaulBitOrder[i]!;
+    expect(s4Mask).not.toBe(0);
+    expect(s4.upgradeMask).toBe(s4Mask);
+    expect(s4.modules).toEqual(kit.moduleOrder.filter((id) => isModuleEligibleForPlane(id, 'wpn_beam')).slice(0, s4Par.parModuleCount));
+    expect(s4.modules).toHaveLength(s4Par.parModuleCount);
+    expect([s4.weaponLevel, s4.combatStats]).toEqual([s4KitOnly.weaponLevel, s4KitOnly.combatStats]);
   });
 });
 

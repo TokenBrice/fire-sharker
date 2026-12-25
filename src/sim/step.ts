@@ -15,6 +15,7 @@ import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI,
 import { creditCapacitor } from './systems/capacitor';
 import {
   getLiveOverhaulContext,
+  redeployDownedPilot,
   resetCombatStepScratch,
   stepBombsAndDeathbombs,
   stepFriendlyFireBeams,
@@ -28,7 +29,7 @@ import { stepMotionAndEnemyAI } from './systems/enemies';
 import { latchHitStopInputs, stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
 import { stepStageMechanics, stepStagePickupFields } from './systems/stageMechanics';
-import { stepFocusBookkeeping } from './systems/overhaulCore';
+import { clearSlowFields, stepFocusBookkeeping } from './systems/overhaulCore';
 import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepPlayerWeapons } from './systems/weapons';
@@ -134,7 +135,8 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
     isCoop ? (pilot === 0 ? centerX - COOP_REDEPLOY_SPREAD_FX : centerX + COOP_REDEPLOY_SPREAD_FX) : centerX;
 
   const redeployYFx = nextSectorDef.takeoffIntro?.startYFx ?? SECTOR_REDEPLOY_Y_FX;
-  // D2 Co-op emergency redeploy + Victory Dance canonical bottom launch redeploy.
+  // D2 Co-op emergency redeploy + Victory Dance canonical bottom launch redeploy. A pilot still waiting on a rescue
+  // beacon or inside the deathbomb window is settled here too: neither state may leak into the next sector.
   for (const p of world.players) {
     if (!p.active) continue;
     p.chillTicks = 0;
@@ -151,6 +153,18 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
       p.prevX = p.x;
       p.prevY = p.y;
       initPilotPodTrail(p);
+    } else if (p.status === 'DownedBeacon') {
+      redeployDownedPilot(world, p, canonicalX(p.pilot), redeployYFx, registry);
+    } else if (p.status === 'PendingDeathbomb') {
+      // The sector ended before the window did: the hit is forgiven, no life or bomb is spent.
+      p.status = 'Alive';
+      p.deathbombWindowTicks = 0;
+      p.iFrames = RESPAWN_IFRAMES_TICKS;
+      p.x = canonicalX(p.pilot);
+      p.y = redeployYFx;
+      p.prevX = p.x;
+      p.prevY = p.y;
+      initPilotPodTrail(p);
     } else if (stageClearedCleanly && p.status === 'Alive') {
       // Canonical bottom launch redeploy `(135, 300)` 1P / `(111/159, 300)` 2P after Victory Dance fly-off.
       p.x = canonicalX(p.pilot);
@@ -160,6 +174,12 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
       initPilotPodTrail(p);
     }
   }
+
+  // Freeze frames, slow fields and wind belong to the sector that just ended (a beacon redeploy above may also have
+  // armed a level-up hit-stop).
+  world.hitStopTicks = 0;
+  world.stageWindForceFx = 0;
+  clearSlowFields(world);
 
   // The post-boss bay combines scheduled slots and the deferred Zeppelin crate, even after a timeout.
   // Core S6 defers its crate. Core S9/S10, Classic C10 and Arcade Pure have no post-boss bay.
@@ -178,6 +198,7 @@ export function stepWorld(
   if (world.hitStopTicks > 0) {
     world.hitStopTicks -= 1;
     latchHitStopInputs(world, p1Input, p2Input);
+    // TODO(P1-integrate): Wide Wings must not take a trail sample on a frozen tick (O01-2, weapons/spread.ts).
     for (const p of world.players) {
       p.prevX = p.x;
       p.prevY = p.y;
@@ -187,6 +208,7 @@ export function stepWorld(
   }
 
   resetFlameStepScratch();
+  // TODO(P1-integrate): call `resetSpreadStepScratch()` (weapons/spread.ts) here once its lane lands.
   const ctx = getLiveOverhaulContext(world, registry);
   resetCombatStepScratch(world);
   // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).

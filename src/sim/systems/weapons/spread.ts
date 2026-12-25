@@ -563,6 +563,15 @@ let shredScratchWorld: object | null = null;
 let shredScratchTick = -1;
 let shredScratchCount = 0;
 const SHRED_SCRATCH_KEYS = new Int32Array(64);
+
+/** Clears same-tick Overpressure shred dedupe scratch at the start of every `stepWorld` so in-place snapshot replays stay deterministic. */
+export function resetSpreadStepScratch(): void {
+  shredScratchWorld = null;
+  shredScratchTick = -1;
+  shredScratchCount = 0;
+  SHRED_SCRATCH_KEYS.fill(0);
+}
+
 function claimOverpressureShred(world: { readonly tick: number }, pilot: 0 | 1, enemyUid: number): boolean {
   if (world !== shredScratchWorld || world.tick !== shredScratchTick) {
     shredScratchWorld = world;

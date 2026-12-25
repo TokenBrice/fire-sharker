@@ -54,6 +54,7 @@ import {
   type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from '@sim/systems/weapons/index';
+import { interceptBackdraft } from '@sim/systems/weapons/flame';
 import {
   overhaulBossConditionDamageSub,
   overhaulBossFloorTargetBps,
@@ -992,6 +993,88 @@ describe('wpn_flame BASTION (2 ROLE) — Flak Screen / Counter-Battery / Aegis F
     expect(gun.jamImmuneUntilTick).toBe(tick + 135);
     expect(enemyJammedAt(core, wJam.tick)).toBe(false);
   });
+
+  it('N14-2: exported interceptBackdraft handles Rank I burst, Rank II reflection/mine-cut, and returns false when BASTION is unowned', () => {
+    // Rank 0 (no BASTION): returns false without mutating ordnance.
+    const w0 = makeWorld(fam(LANCE, 1), 1);
+    const shot0 = volleyAt(w0, FIRE)[0]! as V07ShotSlotView;
+    const b0 = spawnOrdnance(w0, PLAYER_X_PX, PLAYER_Y_PX - 60, 'missile');
+    expect(interceptBackdraft(getLiveOverhaulContext(w0, QUIET), w0.players[0], b0, shot0)).toBe(false);
+    expect(b0.active).toBe(true);
+
+    // Rank I: cuts missile and triggers 24 px air burst inside shot wall.
+    const w1 = makeWorld(fam(BACKDRAFT, 1), 1);
+    const shot1 = volleyAt(w1, FIRE)[0]! as V07ShotSlotView;
+    const b1 = spawnOrdnance(w1, PLAYER_X_PX, PLAYER_Y_PX - 60, 'missile');
+    const air1 = spawnEnemy(w1, PLAYER_X_PX + 12, PLAYER_Y_PX - 60, 'air', 2_000_000, 4);
+    expect(interceptBackdraft(getLiveOverhaulContext(w1, QUIET), w1.players[0], b1, shot1)).toBe(true);
+    expect(b1.active).toBe(false);
+    expect(air1.maxHpSub - air1.hpSub).toBe(Math.trunc((tierTotal(1) * 5_000) / BPS_ONE));
+
+    // Rank II: reflects missile (capped to shot wall) and cuts+bursts mines.
+    const w2 = makeWorld(fam(BACKDRAFT, 2), 1);
+    const shot2 = volleyAt(w2, FIRE)[0]! as V07ShotSlotView;
+    const launcher = spawnEnemy(w2, PLAYER_X_PX, PLAYER_Y_PX - 120, 'air', 2_000_000, 4);
+    const b2 = spawnOrdnance(w2, PLAYER_X_PX, PLAYER_Y_PX - 60, 'missile', launcher.uid);
+    expect(interceptBackdraft(getLiveOverhaulContext(w2, QUIET), w2.players[0], b2, shot2)).toBe(true);
+    expect(b2.active).toBe(false);
+    const reflected = liveShots(w2).filter((s) => s.genDepth > 0);
+    expect(reflected).toHaveLength(1);
+    expect(reflected[0]!.damageSub).toBe(tierTotal(1));
+
+    const mine = spawnOrdnance(w2, PLAYER_X_PX, PLAYER_Y_PX - 60, 'mine');
+    const air2 = spawnEnemy(w2, PLAYER_X_PX - 12, PLAYER_Y_PX - 60, 'air', 2_000_000, 4);
+    expect(interceptBackdraft(getLiveOverhaulContext(w2, QUIET), w2.players[0], mine, shot2)).toBe(true);
+    expect(mine.active).toBe(false);
+    expect(air2.maxHpSub - air2.hpSub).toBe(Math.trunc((tierTotal(1) * 5_000) / BPS_ONE));
+  });
+
+  it('N14-4: Aegis Flak Ring refreshes expiry while firing without breaking 20 t rearm and updates shield damage on weapon level-up', () => {
+    const world = makeWorld(fam(BACKDRAFT, 3), 1);
+    const p = world.players[0];
+    // Fire past the 600-tick initial lifetime: all 6 shields stay live continuously (never despawn simultaneously at 10 s).
+    step(world, FIRE, 0, 650);
+    const ring = orbiters(world);
+    expect(ring).toHaveLength(6);
+    const lv1ShieldDmg = Math.trunc((tierTotal(1) * 1_500) / BPS_ONE);
+    for (const o of ring) {
+      expect(o.ageTicks, 'ageTicks preserved across refreshes').toBeGreaterThan(600);
+      expect(o.maxAgeTicks).toBeGreaterThan(o.ageTicks);
+      expect(o.damageSub).toBe(lv1ShieldDmg);
+    }
+
+    // 20-tick rearm works even after repeated refreshes.
+    const ctx = getLiveOverhaulContext(world, QUIET);
+    const shield = ring[0]!;
+    for (let i = 1; i < ring.length; i++) ring[i]!.active = false;
+    shield.orbitAngVelAng = 0;
+    shield.orbitAngleAng = 0;
+    const foe = spawnEnemy(world, PLAYER_X_PX + 56, PLAYER_Y_PX, 'air', 2_000_000, 12);
+    // Align to a rearm tick (`(ageTicks - 1) % 20 === 0` after increment), then run 20 more ticks.
+    shield.ageTicks = 600;
+    shield.maxAgeTicks = 1_200;
+    shield.hitUids.length = 0;
+    WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, p);
+    expect(foe.maxHpSub - foe.hpSub).toBe(lv1ShieldDmg);
+    for (let t = 0; t < 19; t++) WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, p);
+    expect(foe.maxHpSub - foe.hpSub).toBe(lv1ShieldDmg);
+    WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, p);
+    expect(foe.maxHpSub - foe.hpSub).toBe(2 * lv1ShieldDmg);
+
+    // Leveling up immediately updates live shield damage to the new tier without respawning shields.
+    p.weaponLevel = 6;
+    const lv6ShieldDmg = Math.trunc((tierTotal(6) * 1_500) / BPS_ONE);
+    expect(lv6ShieldDmg).toBeGreaterThan(lv1ShieldDmg);
+    WEAPON_BEHAVIORS.wpn_flame.stepOrbiters(ctx, p);
+    expect(shield.damageSub).toBe(lv6ShieldDmg);
+
+    // Stopping fire lets shields expire after 600 ticks.
+    const wExpire = makeWorld(fam(BACKDRAFT, 3), 6);
+    step(wExpire, FIRE, 0, 1);
+    expect(orbiters(wExpire)).toHaveLength(6);
+    step(wExpire, 0, 0, 601);
+    expect(orbiters(wExpire)).toHaveLength(0);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -1323,6 +1406,82 @@ describe('wpn_flame boss band, D-076/D-077 calibration & D-022 wall clip', () =>
       pin(nearLauncher, PLAYER_X_PX, PLAYER_Y_PX - 120);
     }
     expect(nearLauncher.maxHpSub - nearLauncher.hpSub, 'launcher inside 150 px wall takes reflected damage').toBeGreaterThan(0);
+
+    // 6. O04-2 (D-098): Retreating in a non-scrolling arena moves a merged crater down to the new (x, y) so it never
+    //    lingers burning/JAMming past the retreated D-098 wall.
+    const wRetreat = makeWorld(fam(NAPALM, 1), 6);
+    const rp = wRetreat.players[0];
+    rp.x = rp.prevX = fxFromInt(PLAYER_X_PX);
+    rp.y = rp.prevY = fxFromInt(324); // wallY = 144 px, crater center = 172 px (reaches 144..200 px)
+    step(wRetreat, FIRE, 0, 1);
+    expect(napalmPatches(wRetreat)).toHaveLength(1);
+    expect(napalmPatches(wRetreat)[0]!.y).toBe(fxFromInt(172));
+    // Wait out the 20 t crater cooldown, retreat 20 px down (new wallY = 164 px, new crater center = 192 px, within 28 px -> merges!).
+    step(wRetreat, 0, 0, 20);
+    rp.y = rp.prevY = fxFromInt(344);
+    step(wRetreat, FIRE, 0, 1);
+    const retreatedPatches = napalmPatches(wRetreat);
+    expect(retreatedPatches).toHaveLength(1);
+    expect(retreatedPatches[0]!.y).toBe(fxFromInt(192));
+    expect(retreatedPatches[0]!.y - retreatedPatches[0]!.radiusFx).toBeGreaterThanOrEqual(fxFromInt(164));
+    // Enemy at y=155 (r4 -> bottom edge 159 < 164 wall, inside old 144..200 crater) takes 0 burn & 0 JAM.
+    const pastRetreatGround = spawnEnemy(wRetreat, PLAYER_X_PX, 155, 'ground', 2_000_000, 4);
+    const pastRetreatAir = spawnEnemy(wRetreat, PLAYER_X_PX, 155, 'air', 2_000_000, 4);
+    step(wRetreat, 0, 0, 2);
+    expect(pastRetreatGround.burnTicks).toBe(0);
+    expect(enemyJammedAt(pastRetreatGround, wRetreat.tick)).toBe(false);
+    expect(pastRetreatAir.burnTicks).toBe(0);
+
+    // 7. O04-3 + N14-3: Phantom-Echo-aware tierWallY clips Bunker Buster burn-kill shrapnel to Echo's wall even when
+    //    the plane moves far above the Echo.
+    const wEcho = makeWorld(fam(LANCE, 3), 6);
+    const ep = wEcho.players[0];
+    ep.echoTicks = 120;
+    ep.echoX = fxFromInt(PLAYER_X_PX);
+    ep.echoY = fxFromInt(344); // Echo wallY = 164 px
+    ep.x = ep.prevX = fxFromInt(PLAYER_X_PX);
+    ep.y = ep.prevY = fxFromInt(200); // Plane wallY would be 20 px if Echo were ignored
+    const echoVictim = spawnEnemy(wEcho, PLAYER_X_PX, 170, 'air', 1, 4);
+    echoVictim.burnTicks = 60;
+    echoVictim.burnDpsSub = 600;
+    echoVictim.burnPilot = 0;
+    const pastEchoWall = spawnEnemy(wEcho, PLAYER_X_PX, 155, 'air', 2_000_000, 4); // bottom edge 159 < 164
+    const insideEchoWall = spawnEnemy(wEcho, PLAYER_X_PX + 20, 170, 'air', 2_000_000, 4); // bottom edge 174 >= 164
+    step(wEcho, 0, 0, 1);
+    expect(echoVictim.active).toBe(false);
+    expect(pastEchoWall.maxHpSub - pastEchoWall.hpSub, 'shrapnel clipped to Phantom Echo wall').toBe(0);
+    expect(insideEchoWall.maxHpSub - insideEchoWall.hpSub, 'enemy inside Echo wall still hit').toBeGreaterThan(0);
+
+    // 8. O04-3 + N14-3: Retreating below deployed Drop Mines / Rolling Barrage links preserves mine pulse burn and
+    //    link burn/pulse damage, while advancing above them never leaks damage past the mines' originating wall.
+    const wMineRetreat = makeWorld(fam(NAPALM, 3), 6);
+    const mp = wMineRetreat.players[0];
+    mp.x = mp.prevX = fxFromInt(70);
+    mp.y = mp.prevY = fxFromInt(320); // deploy wallY = 140 px, mines at y = 164 px (radius 24 px)
+    step(wMineRetreat, FOCUS | INPUT_BIT.RIGHT, 0, 120);
+    const deployedMines = plantedAnchors(wMineRetreat).sort((a, b) => a.spawnedTick - b.spawnedTick);
+    expect(deployedMines).toHaveLength(2);
+    const [mA, mB] = deployedMines as [PlayerShotSlot, PlayerShotSlot];
+    for (const h of napalmPatches(wMineRetreat)) h.active = false;
+    // Retreat plane down to y = 390 (current tierWallY = 210 px > mine y 164 px).
+    mp.y = mp.prevY = fxFromInt(390);
+    const onMine = spawnEnemy(wMineRetreat, mA.x / PX, mA.y / PX, 'air', 2_000_000, 4);
+    const onLink = spawnEnemy(wMineRetreat, Math.trunc((mA.x + mB.x) / 2) / PX, mA.y / PX, 'air', 2_000_000, 4);
+    wMineRetreat.tick += (15 - (wMineRetreat.tick % 15)) % 15;
+    const mCtx = getLiveOverhaulContext(wMineRetreat, QUIET);
+    WEAPON_BEHAVIORS.wpn_flame.onAnchorPulse!(mCtx, mp, mA as V07ShotSlotView);
+    WEAPON_BEHAVIORS.wpn_flame.stepPilot(mCtx, mp);
+    expect(onMine.burnTicks, 'mine pulse still burns after retreating').toBeGreaterThan(0);
+    expect(onLink.burnTicks, 'Rolling Barrage link still burns after retreating').toBeGreaterThan(0);
+    expect(onLink.maxHpSub - onLink.hpSub, 'Rolling Barrage link still pulses damage after retreating').toBe(mA.damageSub);
+
+    // Advancing plane above the mines (y = 200) still clips link & mine pulse burn to the mines' own wall (164 - 24 = 140 px).
+    mp.y = mp.prevY = fxFromInt(200);
+    const aboveMineWall = spawnEnemy(wMineRetreat, Math.trunc((mA.x + mB.x) / 2) / PX, 134, 'air', 2_000_000, 4); // bottom edge 138 < 140
+    WEAPON_BEHAVIORS.wpn_flame.onAnchorPulse!(mCtx, mp, mA as V07ShotSlotView);
+    WEAPON_BEHAVIORS.wpn_flame.stepPilot(mCtx, mp);
+    expect(aboveMineWall.burnTicks).toBe(0);
+    expect(aboveMineWall.maxHpSub - aboveMineWall.hpSub).toBe(0);
   });
 
   it('Bunker Buster holds the last calibrated boss scale beyond the 232 px padded edge', () => {

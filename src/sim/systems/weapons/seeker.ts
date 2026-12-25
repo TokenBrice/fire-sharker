@@ -4,10 +4,11 @@
  *
  * Non-homing active-positioning weapon: a forward hull twin cannon plus 1..4 trailing swivel wing-pods
  * sampled from a 16-entry movement trail ring buffer (`podTrailX/Y`, 4 px spacing; pods lag 3/6/9/12 samples
- * = 12/24/36/48 px along the flight path). Unfocused strafing counter-swivels pod aim up to ±16° (±46 Ang;
+ * = 12/24/36/48 px along the flight path). Unfocused strafing counter-swivels pod aim up to ±25° (±72 Ang;
  * ±36° / ±102 Ang with Pendulum Whip). Holding Focus on bare Wasp locks every pod's relative offset and
  * swivel angle (Option 1 Focus Lock, D-023) without pushing new trail samples, preserving sculpted formations
- * during micro-dodges while keeping stationary Focused vs Unfocused volleys 100% identical.
+ * during micro-dodges while keeping stationary Focused vs Unfocused volleys 100% identical. The trail keeps the
+ * exact frozen offsets (D-097); only the drawn / firing `podPosX` is clamped on-screen (`[4, 266] px`).
  *
  * Families (grammar order 0 FOCUS / 1 FLIGHT / 2 ROLE):
  *   0 VECTOR — Pincer Lock (Focus focal convergence + pod pierce), Crossfire Lattice (focal crossfire +
@@ -54,7 +55,8 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import type { PlayerState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
   FAMILY_FLIGHT,
@@ -108,6 +110,8 @@ const POD_LAG_STEP = 3;
 const POD_STATIONARY_STEP_FX = POD_LAG_STEP * POD_TRAIL_STEP_FX;
 /** Base unfocused pod counter-swivel ceiling (±25° = ±72 Angle1024). */
 const BASE_SWIVEL_MAX_ANG = 72;
+/** Drawn / firing pod X clamp (`[4, 266] px`): pods never fire off-screen when a locked formation meets a wall. */
+const POD_EDGE_MARGIN_FX = 1_024;
 /** Hull twin cannon horizontal muzzle offset (±6 px). */
 const HULL_TWIN_OFFSET_X_FX = 1_536;
 /** Lv 5–6 twin pod bolt lateral offset perpendicular to aim (±3 px). */
@@ -201,6 +205,19 @@ function seedPodTrailAt(p: V07PilotWeaponView, x: number, y: number): void {
   }
 }
 
+function clampPodX(x: number): number {
+  return clampInt(x, POD_EDGE_MARGIN_FX, PLAYFIELD_W_FX - POD_EDGE_MARGIN_FX);
+}
+
+/** Samples every pod's drawn / firing position from its trail slot, clamped on-screen (the trail stays unclamped). */
+function samplePodPositions(p: V07PilotWeaponView): void {
+  for (let k = 0; k < MAX_WING_PODS; k++) {
+    const sampleIdx = (p.podTrailHead - (k + 1) * POD_LAG_STEP) & POD_TRAIL_MASK;
+    p.podPosX[k] = clampPodX(p.podTrailX[sampleIdx]!);
+    p.podPosY[k] = p.podTrailY[sampleIdx]!;
+  }
+}
+
 /**
  * Crossfire Lattice focused focal X offset (8 px = 2_048 Fx): inner pods aim dead center through
  * `(focusX, focusY)`, while outer pods cross symmetrically across the focal zone (`±8 px` at `160 px`)
@@ -233,10 +250,11 @@ function focusedPodTargetX(focusX: number, podIdx: number, podCount: number, ran
 
 /**
  * Synchronizes the pilot's wing-pod trail ring buffer, pod coordinates, and pod aim angles once per tick.
- * Guarded by `LAST_SYNC_TICK` so calling it before `fire()` (Step 4, when not echoing) and again in
- * `stepPilot()` (Step 5) never double-steps movement or trail samples.
+ * Guarded by `LAST_SYNC_TICK` so calling it before `fire()` (Step 4) and again in `stepPilot()` (Step 5) never
+ * double-steps movement or trail samples. Reads the real plane position, so `fireWeapon` calls it before it swaps
+ * `p.x` / `p.y` to a Phantom Echo.
  */
-function syncPodState(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
+export function syncPodState(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const plane = ctx.world.players[p.pilot];
   const regs = p.overhaulRegs;
   const syncStamp = ctx.world.tick + 1;
@@ -283,16 +301,11 @@ function syncPodState(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
         p.podTrailResidualFx = rem;
       }
     }
-    const head = p.podTrailHead;
     const maxSwivelAng =
       rankFlight >= 1 ? (seekerParams(ctx.tables, FAMILY_FLIGHT, 1).steerMaxAng ?? BASE_SWIVEL_MAX_ANG) : BASE_SWIVEL_MAX_ANG;
     const swivelAng = (ANGLE_UP - divTrunc(p.steerBps * maxSwivelAng, BPS_ONE)) & ANGLE_MASK;
-    for (let k = 0; k < MAX_WING_PODS; k++) {
-      const sampleIdx = (head - (k + 1) * POD_LAG_STEP) & POD_TRAIL_MASK;
-      p.podPosX[k] = p.podTrailX[sampleIdx]!;
-      p.podPosY[k] = p.podTrailY[sampleIdx]!;
-      p.podAimAng[k] = swivelAng;
-    }
+    samplePodPositions(p);
+    for (let k = 0; k < MAX_WING_PODS; k++) p.podAimAng[k] = swivelAng;
   } else {
     // Option 1 Focus Lock (D-023): translate sculpted formation rigidly with the pilot without pushing new trail samples.
     if (dx !== 0 || dy !== 0) {
@@ -300,10 +313,7 @@ function syncPodState(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
         p.podTrailX[i] = p.podTrailX[i]! + dx;
         p.podTrailY[i] = p.podTrailY[i]! + dy;
       }
-      for (let k = 0; k < MAX_WING_PODS; k++) {
-        p.podPosX[k] = p.podPosX[k]! + dx;
-        p.podPosY[k] = p.podPosY[k]! + dy;
-      }
+      samplePodPositions(p);
     }
     // Base Wasp keeps podAimAng[k] frozen; VECTOR Rank I+ aims focused pods onto the focal zone.
     if (rankFocus >= 1) {
@@ -425,9 +435,42 @@ function stepFocusArray(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive
   }
 }
 
+/** Brake Snap vanguard position of pod `k` around the plane, clamped inside the playfield. */
+function brakeSnapX(plane: Readonly<PlayerState>, k: number, podCount: number): number {
+  const offX = podCount === 1 ? 0 : BRAKE_SNAP_X_FX[k]!;
+  return clampInt(plane.x + offX, BRAKE_SNAP_CLAMP_MARGIN_FX, PLAYFIELD_W_FX - BRAKE_SNAP_CLAMP_MARGIN_FX);
+}
+
+function brakeSnapY(plane: Readonly<PlayerState>, k: number, podCount: number): number {
+  const offY = podCount === 1 ? -3_072 : BRAKE_SNAP_Y_FX[k]!;
+  return clampInt(plane.y + offY, BRAKE_SNAP_CLAMP_MARGIN_FX, PLAYFIELD_H_FX - BRAKE_SNAP_CLAMP_MARGIN_FX);
+}
+
+/**
+ * Rebuilds all 16 trail slots as one continuous path: the plane (lag 0) through every snapped pod at its own lag
+ * (3 / 6 / 9 / 12), holding the last pod's position beyond it. Pods then glide along it when the pilot flies again.
+ */
+function rebuildSnappedTrail(p: V07PilotWeaponView, plane: Readonly<PlayerState>, podCount: number): void {
+  const head = p.podTrailHead;
+  for (let lag = 0; lag < POD_TRAIL_SAMPLES; lag++) {
+    const seg = minInt(divTrunc(lag, POD_LAG_STEP), podCount);
+    const next = minInt(seg + 1, podCount);
+    const t = lag - seg * POD_LAG_STEP;
+    const x0 = seg === 0 ? plane.x : brakeSnapX(plane, seg - 1, podCount);
+    const y0 = seg === 0 ? plane.y : brakeSnapY(plane, seg - 1, podCount);
+    const x1 = brakeSnapX(plane, next - 1, podCount);
+    const y1 = brakeSnapY(plane, next - 1, podCount);
+    const idx = (head - lag) & POD_TRAIL_MASK;
+    p.podTrailX[idx] = x0 + divTrunc((x1 - x0) * t, POD_LAG_STEP);
+    p.podTrailY[idx] = y0 + divTrunc((y1 - y0) * t, POD_LAG_STEP);
+  }
+  p.podTrailResidualFx = 0;
+}
+
 function stepBrakeSnap(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive: boolean, volleySub: number): void {
   const regs = p.overhaulRegs;
-  if (!alive) {
+  // Runway rollout and the victory lock disarm the snap, so it needs a real move and stop once combat is open.
+  if (!alive || runwayLocked(ctx.world, ctx.tables) || ctx.world.timeline.sectorClearInvuln) {
     regs[SEEKER_REG.BRAKE_ARMED] = 0;
     return;
   }
@@ -448,26 +491,19 @@ function stepBrakeSnap(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, alive:
   const jamScaleBps = prm.jamScaleBps ?? 0;
   const podCount = activeWaspPodCount(p.weaponLevel);
   const perPodDmg = maxInt(1, divTrunc(scaleBps(volleySub, BRAKE_SNAP_SPLASH_BPS), podCount));
-  const head = p.podTrailHead;
 
-  // Physically snap trailing pods forward into a vanguard arc ahead of the pilot and sync their trail slots
+  // Physically snap trailing pods forward into a vanguard arc ahead of the pilot and rebuild the trail through them
   // so they hold the snapped-forward formation cleanly until the pilot flies again.
+  rebuildSnappedTrail(p, plane, podCount);
+  samplePodPositions(p);
   for (let k = 0; k < podCount; k++) {
-    const offX = podCount === 1 ? 0 : BRAKE_SNAP_X_FX[k]!;
-    const offY = podCount === 1 ? -3_072 : BRAKE_SNAP_Y_FX[k]!;
-    const snapX = clampInt(plane.x + offX, BRAKE_SNAP_CLAMP_MARGIN_FX, PLAYFIELD_W_FX - BRAKE_SNAP_CLAMP_MARGIN_FX);
-    const snapY = clampInt(plane.y + offY, BRAKE_SNAP_CLAMP_MARGIN_FX, PLAYFIELD_H_FX - BRAKE_SNAP_CLAMP_MARGIN_FX);
-    p.podPosX[k] = snapX;
-    p.podPosY[k] = snapY;
+    const snapX = p.podPosX[k]!;
+    const snapY = p.podPosY[k]!;
     p.podAimAng[k] = ANGLE_UP;
-    const sampleIdx = (head - (k + 1) * POD_LAG_STEP) & POD_TRAIL_MASK;
-    p.podTrailX[sampleIdx] = snapX;
-    p.podTrailY[sampleIdx] = snapY;
 
-    ctx.nonBossSplash(p, snapX, snapY, splashRadiusFx, perPodDmg, 'splash');
+    ctx.nonBossSplash(p, snapX, snapY, splashRadiusFx, perPodDmg, 'splash', undefined, 'volt_blast');
     for (const e of ctx.world.pools.enemies) {
-      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
-      if (e.bossPartId === null && !e.shutterOpen) continue;
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || !e.shutterOpen || enemyIntangible(e)) continue;
       if (!fxWithinRadius(snapX, snapY, e.x, e.y, splashRadiusFx + e.radiusFx)) continue;
       ctx.jamEnemy(p, e, jamTicks, jamScaleBps);
     }
@@ -714,7 +750,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       } else {
         const podIdx = tendrilIdx >= 0 ? tendrilIdx : 0;
         if (podIdx >= podCount) continue;
-        const podX = p.podPosX[podIdx]! + echoDx;
+        const podX = clampPodX(p.podPosX[podIdx]! + echoDx);
         const podY = p.podPosY[podIdx]! + echoDy;
         const aimAng = p.podAimAng[podIdx]! & ANGLE_MASK;
         const pierce = emitter.pierce + basePierceBonus + podFocusPierce;

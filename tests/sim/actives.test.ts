@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { SystemModuleId } from '@content/systemModules';
 import { BGM_BOSS_SECTOR, type ContentRegistry, type EnemyAttackDef, type EnemyId, type SectorDef } from '@content/types';
-import { BOMB_FRAG_GRAZE_DIRECT, CAPACITOR_GRAZE_BASE, SYSTEM_MODULE_PARAMS } from '@sim/constants';
+import { BOMB_FRAG_GRAZE_DIRECT, CAPACITOR_GRAZE_BASE, DEATHBOMB_WINDOW_TICKS, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { fxFromInt } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
@@ -569,6 +569,101 @@ describe('Hijack Tether', () => {
 /* Determinism                                                         */
 /* ------------------------------------------------------------------ */
 
+describe('Actives through a fatal hit', () => {
+  type ActiveState = readonly unknown[];
+
+  /** A live Active: `state` reads everything a deathbomb window must hand back untouched. */
+  const LIVE: readonly [string, SystemModuleId, (p: PlayerState) => void, (p: PlayerState) => ActiveState][] = [
+    ['Echo', 'sys_active_echo', (p) => Object.assign(p, { echoTicks: 90, echoX: p.x, echoY: p.y }), (p) => [p.echoTicks, p.echoX, p.echoY]],
+    ['Stasis', 'sys_active_stasis', (p) => Object.assign(p, { stasisActive: true, stasisGauge: 450 }), (p) => [p.stasisActive, p.stasisGauge]],
+    [
+      'Hijack',
+      'sys_active_hijack',
+      (p) => Object.assign(p, { wingmanActive: true, wingmanPhase: 0, wingmanTicks: 200, wingmanFireTimer: 7, wingmanX: p.x + 24 * PX, wingmanY: p.y, wingmanEnemyId: 'enemy_scout_fighter' }),
+      (p) => [p.wingmanActive, p.wingmanPhase, p.wingmanTicks, p.wingmanFireTimer, p.wingmanX, p.wingmanY],
+    ],
+  ];
+
+  /** Steps the tick on which an unshielded pilot with a live Active is hit. */
+  function hitWithActive(id: SystemModuleId, arm: (p: PlayerState) => void, bombs: number, guards = 0): WorldState {
+    const world = makeWorld([id]);
+    const p = p1(world);
+    p.autofireEnabled = false;
+    arm(p);
+    p.shieldCharges = 0;
+    p.bombs = bombs;
+    p.iFrames = 0;
+    p.trophyGuardUses = guards;
+    spawnBullet(world, p.x, p.y);
+    stepWorld(world, 0, 0, REGISTRY);
+    return world;
+  }
+
+  it.each(LIVE)('%s: the Step 6 deathbomb save hands it back exactly as the hit left it, then it runs on', (_name, id, arm, state) => {
+    const world = hitWithActive(id, arm, 2);
+    const p = p1(world);
+    expect(p.status).toBe('PendingDeathbomb');
+    const frozen = state(p);
+    stepWorld(world, 0, 0, REGISTRY);
+    expect([p.status, state(p)]).toEqual(['PendingDeathbomb', frozen]);
+    stepWorld(world, INPUT_BIT.BOMB, 0, REGISTRY);
+    expect([p.status, p.stats.deathbombs, state(p)]).toEqual(['Alive', 1, frozen]);
+    while (world.hitStopTicks > 0) stepWorld(world, 0, 0, REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(state(p)).not.toEqual(frozen);
+  });
+
+  it.each(LIVE)('%s: the Step 7 Sovereign Guard at the end of the window hands it back too', (_name, id, arm, state) => {
+    const world = hitWithActive(id, arm, 1, 1);
+    const p = p1(world);
+    expect(p.status).toBe('PendingDeathbomb');
+    const frozen = state(p);
+    for (let t = 0; t < DEATHBOMB_WINDOW_TICKS; t++) stepWorld(world, 0, 0, REGISTRY);
+    expect([p.status, p.trophyGuardUses, p.stats.deaths, state(p)]).toEqual(['Alive', 0, 0, frozen]);
+  });
+
+  it('a solo death with 0 bombs ends the Echo and the Stasis bubble although the pilot respawns Alive in the same tick', () => {
+    const [echo, stasis] = LIVE;
+    for (const [, id, arm] of [echo!, stasis!]) {
+      const world = hitWithActive(id, arm, 0);
+      const p = p1(world);
+      expect([p.status, p.stats.deaths]).toEqual(['Alive', 1]);
+      expect([p.echoTicks, p.stasisActive]).toEqual([0, false]);
+    }
+  });
+
+  it('a solo death with 0 bombs sends the Hijack wingman into its ram on the same tick, once', () => {
+    const [, id, arm] = LIVE[2]!;
+    const world = hitWithActive(id, arm, 0);
+    const p = p1(world);
+    const rams = (): number => getEvents(world.events).filter((e) => e.type === 'avionics_activated' && e.kind === 'hijack_ram').length;
+    expect([p.status, p.stats.deaths, p.wingmanActive, p.wingmanPhase, rams()]).toEqual(['Alive', 1, true, 1, 1]);
+    const y = p.wingmanY;
+    while (world.hitStopTicks > 0) stepWorld(world, 0, 0, REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
+    expect(p.wingmanY).toBeLessThan(y);
+    expect(rams()).toBe(0);
+  });
+
+  it('the Hijack escort holds its fire during the victory grace and still flies along', () => {
+    for (const grace of [false, true]) {
+      const world = makeWorld(['sys_active_hijack']);
+      const p = p1(world);
+      LIVE[2]![2](p);
+      p.wingmanFireTimer = 0;
+      spawnEnemy(world, 0, -100 * PX, 'air', 1_000_000);
+      world.timeline.sectorClearInvuln = grace;
+      stepHijackWingmen(world, REGISTRY);
+      expect(world.pools.playerShots.some((s) => s.active)).toBe(!grace);
+      expect(p.wingmanTicks).toBe(199);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Determinism                                                         */
+/* ------------------------------------------------------------------ */
+
 describe('Active Modules — determinism', () => {
   const ACTIVES: readonly SystemModuleId[] = ['sys_active_echo', 'sys_active_stasis', 'sys_active_hijack'];
 
@@ -587,7 +682,8 @@ describe('Active Modules — determinism', () => {
     return world;
   }
 
-  it.each(ACTIVES)('%s: two runs hash identically and a mid-run serialize round trip changes nothing', (id) => {
+  // 3_600 full-content ticks: well past the default timeout on a loaded machine.
+  it.each(ACTIVES)('%s: two runs hash identically and a mid-run serialize round trip changes nothing', { timeout: 120_000 }, (id) => {
     const a = run(id, 1_200);
     const b = run(id, 1_200);
     expect(computeStateHash(a)).toBe(computeStateHash(b));

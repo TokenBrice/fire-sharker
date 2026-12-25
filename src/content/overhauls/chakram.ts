@@ -121,6 +121,7 @@ export const CHAKRAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           orbitRadiusFx: 11_264,
           orbitCap: 4,
           orbitAngVelAng: 14,
+          orbitRearmTicks: 15,
           partnerRangeFx: 32_768,
           partnerOrbitCount: 2,
         },

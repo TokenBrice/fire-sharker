@@ -41,7 +41,7 @@ import {
 import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { getEvents, type SimEvent } from '@sim/state/events';
-import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, allocHazard, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { POWER_SURPLUS_SCORE, spawnPickup } from '@sim/systems/economy';
 import { installPilotModules } from '@sim/systems/refitOffer';
@@ -523,6 +523,98 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
 /* 3. 0-life sit-out → Sector 2 emergency redeploy                     */
 /* ------------------------------------------------------------------ */
 
+describe('sector hand-off with a pilot still down', () => {
+  /** Runs the last tick of the post-boss grace, so this step hands the sector over. */
+  function finishSector(world: WorldState, p1Input = 0): void {
+    world.boss.bossId = 'boss_s1_colossus';
+    world.boss.defeated = true;
+    world.timeline.sectorClearInvuln = true;
+    world.timeline.sectorClearGraceTicks = 1;
+    step(world, TEST_CONTENT_REGISTRY, p1Input);
+    expect(world.timeline.sectorIndex).toBe(1);
+  }
+
+  it('DownedBeacon: P2 redeploys on the formation spot with the banked P icons replayed and no life lost twice', () => {
+    const world = makeWorld('coop');
+    const p2 = world.players[1];
+    p2.weaponLevel = 2; // 2 icons to Lv 3
+    forceUnshieldedHit(world, QUIET_REGISTRY, 1);
+    expect(p2.status).toBe('DownedBeacon');
+    const lives = p2.lives;
+    p2.beacon.interveningPIcons = 3;
+    p2.beacon.interveningPaidPIcons = 1;
+    finishSector(world);
+    expect([p2.status, p2.beacon.active, p2.lives]).toEqual(['Alive', false, lives]);
+    expect([p2.x, p2.y, p2.prevX, p2.prevY]).toEqual([CENTER_X_FX + 6_144, REDEPLOY_Y_FX, CENTER_X_FX + 6_144, REDEPLOY_Y_FX]);
+    expect([p2.weaponLevel, p2.pIconsInTier]).toEqual([3, 1]);
+    expect([p2.beacon.interveningPIcons, p2.beacon.interveningPaidPIcons]).toEqual([0, 0]);
+    expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
+    expect(world.hitStopTicks).toBe(0); // the replayed level-up never freezes the new sector
+  });
+
+  it('DownedBeacon: only unpaid icons past Lv 6 pay surplus Score at the hand-off', () => {
+    const surplus = (paid: number): number => {
+      const world = makeWorld('coop');
+      const p2 = world.players[1];
+      p2.weaponLevel = 6;
+      forceUnshieldedHit(world, QUIET_REGISTRY, 1);
+      p2.beacon.interveningPIcons = 2;
+      p2.beacon.interveningPaidPIcons = paid;
+      finishSector(world);
+      return world.economy.score;
+    };
+    expect(surplus(1) - surplus(2)).toBe(POWER_SURPLUS_SCORE);
+    expect(surplus(0) - surplus(2)).toBe(2 * POWER_SURPLUS_SCORE);
+  });
+
+  it('PendingDeathbomb: the window closes with the sector and costs neither a life nor a bomb', () => {
+    const world = makeWorld('coop');
+    const p2 = world.players[1];
+    p2.status = 'PendingDeathbomb';
+    p2.deathbombWindowTicks = 3;
+    p2.bombs = 1;
+    const lives = p2.lives;
+    finishSector(world);
+    expect([p2.status, p2.deathbombWindowTicks, p2.lives, p2.bombs]).toEqual(['Alive', 0, lives, 1]);
+    expect([p2.x, p2.y]).toEqual([CENTER_X_FX + 6_144, REDEPLOY_Y_FX]);
+  });
+
+  it('a held bomb, the slow fields of the last tick and wind never reach the next sector', () => {
+    const world = makeWorld('coop', 'sec_1_emerald_foothills', SEED, { p1Modules: ['sys_active_stasis'] });
+    const p1 = world.players[0];
+    p1.stasisActive = true;
+    p1.stasisGauge = 500;
+    p1.prevInputMask = INPUT_BIT.BOMB;
+    p1.bombHolding = true;
+    p1.bombHoldTicks = 9;
+    world.stageWindForceFx = 300;
+    finishSector(world, INPUT_BIT.BOMB);
+    expect([p1.bombHolding, p1.bombHoldTicks, p1.hitStopLatchedInputMask]).toEqual([false, 0, 0]);
+    expect([world.hitStopTicks, world.stageWindForceFx, world.slowFields.filter((f) => f.active).length]).toEqual([0, 0, 0]);
+  });
+});
+
+describe('rescue beacon in the S10 trench', () => {
+  it('is pushed out of the walls into the open corridor', () => {
+    const world = makeWorld('coop');
+    const p2 = world.players[1];
+    forceUnshieldedHit(world, QUIET_REGISTRY, 1);
+    expect(p2.status).toBe('DownedBeacon');
+    p2.beacon.x = fxFromInt(12);
+    const half = fxFromInt(37);
+    for (const side of [-1, 1]) {
+      const wall = world.pools.hazards[allocHazard(world)]!;
+      Object.assign(wall, {
+        kind: 'trench_wall', shape: 'rect', budgetRemainingSub: side, x: side < 0 ? half : PLAYFIELD_W_FX - half, y: fxFromInt(180),
+        halfWFx: half, halfHFx: fxFromInt(360), remainingTicks: 1_000, maxTicks: 1_000, telegraphTicks: 500, damageSub: 999_999,
+      });
+    }
+    step(world, QUIET_REGISTRY);
+    expect(p2.beacon.x).toBeGreaterThan(2 * half);
+    expect(p2.beacon.x).toBeLessThan(CENTER_X_FX);
+  });
+});
+
 describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy', () => {
   it('a 0-life P2 sits out while the sortie continues, auto-confirms in Refit Bays with an empty slotQueue, and redeploys into Sector 2', () => {
     const world = makeWorld('coop');
@@ -995,6 +1087,20 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     [units] = grazeCredit('wpn_flame', ['sys_hull_graze_battery']);
     expect(units).toBe(scaleBps(9_000, BOMB_OVERFLOW_RATE_BPS));
     expect(units).toBe(2_250);
+    // Shatter lockout: the grazer earns nothing, and never routes the credit to a shieldless partner nearby.
+    for (const locked of [false, true]) {
+      const world = makeWorld('coop', 'sec_1_emerald_foothills', SEED, { p1Modules: ['sys_hull_graze_battery'] });
+      const [a, b] = world.players;
+      for (const q of [a, b]) Object.assign(q, { iFrames: 0, capacitorGauge: 0, capacitorLockoutTicks: 0 });
+      b.shieldCharges = 0;
+      b.x = a.x + fxFromInt(40);
+      b.y = a.y;
+      a.capacitorLockoutTicks = locked ? 60 : 0;
+      spawnStationaryBullet(world, 0, 0, 10);
+      step(world, QUIET_REGISTRY);
+      expect(a.stats.grazes).toBe(1);
+      expect(b.capacitorGauge > 1_000, `locked=${locked}`).toBe(!locked);
+    }
     // Out of shields a plain Shrike graze doubles (6_000, 1:1 into the gauge); P2 isolates the 20-unit trickle.
     [units, other] = grazeCredit('wpn_spread', [], true);
     expect(units).toBe(6_000);

@@ -62,6 +62,9 @@ export const OVERHAUL_FAMILIES = 3;
 export const OVERHAUL_RANKS = 3;
 
 const NOT_AN_INDEX = -1;
+/** Overhauls a whole campaign can pick, and Rank III Capstones that fit in them. */
+const MAX_OVERHAUL_PICKS = 5;
+const MAX_CAPSTONES = 1;
 
 const PICK_INDEX: Readonly<Record<string, number>> = { pick_0: 0, pick_1: 1, pick_2: 2 };
 const SWAP_INDEX: Readonly<Record<string, number>> = {
@@ -496,17 +499,17 @@ export function openImmediateCrateOffer(
 }
 
 function pickIndexOf(action: DraftAction): number {
-  return PICK_INDEX[action] ?? NOT_AN_INDEX;
+  return Object.hasOwn(PICK_INDEX, action) ? (PICK_INDEX[action] as number) : NOT_AN_INDEX;
 }
 
 function swapIndexOf(action: DraftAction): number {
-  return SWAP_INDEX[action] ?? NOT_AN_INDEX;
+  return Object.hasOwn(SWAP_INDEX, action) ? (SWAP_INDEX[action] as number) : NOT_AN_INDEX;
 }
 
 /**
  * Apply a `DraftCommand` for one pilot. Every rejection returns `false` with ZERO state mutation:
  * out-of-range `pick_0..2` (2-card T5 offer, exhausted-family Overhaul offer), `reroll` on Overhaul steps /
- * without rerolls / inside a SWAP, `swap_*` outside a SWAP, and any command for a benched or finished pilot.
+ * without rerolls / inside a SWAP, `swap_*` outside a SWAP, and any command for an unknown, benched or finished pilot.
  * An Overhaul step with no card left (every family at its Capstone) resolves as a skip on `pick_0`.
  * The bay auto-closes once every participating pilot has consumed its `slotQueue`.
  */
@@ -514,9 +517,10 @@ export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, thre
   const offer = world.refitOffer;
   if (!offer.active) return false;
   const pilot = cmd.pilot;
+  if (pilot !== 0 && pilot !== 1) return false;
   const p = world.players[pilot];
   const st = offer.pilots[pilot];
-  if (!p.active || st.slotIndex >= st.slotQueue.length) return false;
+  if (!isPilotRefitEligible(p) || st.slotIndex >= st.slotQueue.length) return false;
   const slot = st.slotQueue[st.slotIndex];
   const swapIdx = swapIndexOf(cmd.action);
 
@@ -670,9 +674,29 @@ export function applyDoctrineKitToPilot(
   return true;
 }
 
+/**
+ * Caps an untrusted snapshot mask to what a campaign can hand out: Overhaul bits only, at most `MAX_CAPSTONES` Rank III
+ * Capstone and `MAX_OVERHAUL_PICKS` picks (lowest bits kept first).
+ */
+function sanitizeOverhaulMask(rawMask: number): number {
+  let mask = 0;
+  let picks = 0;
+  let capstones = 0;
+  for (let i = 0; i < OVERHAUL_FAMILIES * OVERHAUL_RANKS && picks < MAX_OVERHAUL_PICKS; i++) {
+    if ((rawMask & (1 << i)) === 0) continue;
+    if (i % OVERHAUL_RANKS === OVERHAUL_RANKS - 1) {
+      if (capstones >= MAX_CAPSTONES) continue;
+      capstones += 1;
+    }
+    mask |= 1 << i;
+    picks += 1;
+  }
+  return mask;
+}
+
 /** Inject a Boss Practice "My Last Build" snapshot at tick 0 (0 modals), filtering for chassis eligibility. */
 export function applyPracticeSnapshotToPilot(pilot: RefitPilotView, snapshot: PracticeBuildSnapshot, tables: V07RefitTables): void {
-  pilot.upgradeMask = snapshot.upgradeMask;
+  pilot.upgradeMask = sanitizeOverhaulMask(snapshot.upgradeMask);
   const plane = tables.weaponPlanes[pilot.weaponId];
   const eligible: SystemModuleId[] = [];
   for (const id of snapshot.modules) {

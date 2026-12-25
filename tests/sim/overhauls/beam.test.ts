@@ -532,6 +532,30 @@ describe('PL-7 ARC (ROLE)', () => {
     expect(out.hpSub).toBe(1_000_000);
   });
 
+  it('N14-7: Tesla Arc never damages or jams intangible/submerged air enemies', () => {
+    const r = rig(ARC_1, 'wpn_spread');
+    place(r.p, 60, 300);
+    place(r.q, 230, 300);
+    const hiddenAir = foe(r.world, { xPx: 145, yPx: 300, hpSub: 1_000_000, layer: 'air' });
+    hiddenAir.bossPresence = 3;
+    const exposed = foe(r.world, { xPx: 180, yPx: 300, hpSub: 1_000_000, layer: 'air' });
+    run(r, 6, 0, 0, [hiddenAir, exposed]);
+    expect(hiddenAir.hpSub).toBe(1_000_000);
+    expect(hiddenAir.jamUntilTick).toBe(0);
+    expect(enemyJammedAt(hiddenAir, r.world.tick)).toBe(false);
+    expect(exposed.hpSub).toBeLessThan(1_000_000);
+    expect(enemyJammedAt(exposed, r.world.tick)).toBe(true);
+
+    // Direct pulse tick with `submergedState = 1` (breach-cycle submerged air unit).
+    const submerged = foe(r.world, { xPx: 110, yPx: 300, hpSub: 1_000_000, layer: 'air' });
+    submerged.submergedState = 1;
+    r.world.tick = 12;
+    HANDLER.stepPilot(getOverhaulContext(r.world, QUIET), r.p);
+    expect(submerged.hpSub).toBe(1_000_000);
+    expect(submerged.jamUntilTick).toBe(0);
+    expect(enemyJammedAt(submerged, r.world.tick)).toBe(false);
+  });
+
   it('ARC keeps the full main beam (v3 Tesla Link −20% / Tesla Web −35% removed): lanes, rail and split rays', () => {
     for (const mask of [0, ARC_1, ARC_2, ARC_3]) {
       const r = rig(mask);

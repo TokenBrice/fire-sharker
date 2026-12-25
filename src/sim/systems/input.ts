@@ -19,6 +19,13 @@ export interface InputFrame {
 
 const INPUT_MASK = 0xffff;
 const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
+/**
+ * Reserved bit of `hitStopLatchedInputMask` (no `INPUT_BIT` uses it): the latched direction bits were sampled with an
+ * ACTIVE edge, so an empty direction means "neutral", not "nothing latched".
+ */
+const LATCH_ACTIVE_DIR_VALID = 1 << 15;
+/** Latch bits that describe the ACTIVE tap's direction and never count as button edges. */
+const LATCH_DIR_BITS = DIR_MASK | LATCH_ACTIVE_DIR_VALID;
 
 /**
  * v0.8 R2: latches rising-edge inputs pressed during a hit-stop freeze so a tap-and-release strictly
@@ -32,9 +39,9 @@ export function latchHitStopInputs(world: WorldState, p1Input: number, p2Input: 
     if (!takeoffLocked) {
       const newlyPressed = mask & (~p.prevInputMask & INPUT_MASK);
       // Sample direction with the ACTIVE edge, including directions held before the freeze.
-      p.hitStopLatchedInputMask |= newlyPressed & ~DIR_MASK;
+      p.hitStopLatchedInputMask |= newlyPressed & ~LATCH_DIR_BITS;
       if ((newlyPressed & INPUT_BIT.ACTIVE) !== 0) {
-        p.hitStopLatchedInputMask = (p.hitStopLatchedInputMask & ~DIR_MASK) | (mask & DIR_MASK);
+        p.hitStopLatchedInputMask = (p.hitStopLatchedInputMask & ~LATCH_DIR_BITS) | LATCH_ACTIVE_DIR_VALID | (mask & DIR_MASK);
       }
     }
     p.prevInputMask = mask;
@@ -53,8 +60,8 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
-    const tapDir = p.hitStopLatchedInputMask & DIR_MASK;
-    const rising = takeoffLocked ? 0 : (mask & (~p.prevInputMask & INPUT_MASK)) | (p.hitStopLatchedInputMask & INPUT_MASK);
+    const latched = p.hitStopLatchedInputMask & INPUT_MASK;
+    const rising = takeoffLocked ? 0 : (mask & (~p.prevInputMask & INPUT_MASK)) | (latched & ~LATCH_DIR_BITS);
     p.prevInputMask = mask;
     p.hitStopLatchedInputMask = 0;
     held[pilot] = takeoffLocked ? 0 : mask;
@@ -91,7 +98,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
     // ACTIVE button: the fitted Active Module (all tap-once: Afterburner / Phantom Echo / Stasis Field / Hijack Tether).
     tickActiveTimers(p);
     const canAct = !takeoffLocked && !inBossVictoryGrace && p.status === 'Alive';
-    const activeMask = tapDir === 0 ? mask : (mask & ~DIR_MASK) | tapDir;
+    const activeMask = (latched & LATCH_ACTIVE_DIR_VALID) === 0 ? mask : (mask & ~DIR_MASK) | (latched & DIR_MASK);
     if (p.active) dispatchActiveModule(world, p, canAct ? rising : 0, canAct ? activeMask : 0);
   }
 

@@ -57,11 +57,12 @@ const T5_TETHER_TIGHTEN = { deltaTicks: 20 } as const;
 
 /**
  * Start live when the interceptor unfolds, regardless of how long the clamps and wings survived.
- * The 490 t cycle follows one waypoint circuit, including both 54 t warnings.
+ * The 496 t cycle is exactly one waypoint circuit, including both 54 t warnings. A Sky Lance hold freezes the circuit
+ * and this clock together, so every lap dives on the same leg.
  */
 const UNDERPASS_DIP: BossPresenceCycleDef = {
   phaseRelative: true,
-  surfaceTicks: 322,
+  surfaceTicks: 328,
   warningTicks: 54,
   submergedTicks: 60,
 };
@@ -292,22 +293,22 @@ export const BOSS_S6_OTAKEBI: BossDef = {
   contactDamageSub: 300,
   // Wing-drones 1 (port) / 2 (starboard). Docked: swept 22.5 deg into the formation. Detached (Phase 2): each rides
   // a 72 x 64 px ellipse about the fuselage, port climbing the left edge and starboard descending the right edge,
-  // facing its travel. `orbit_root` places a body by `boss.elapsedTicks`, so the phase is set for a clamp break ~800 t
-  // after spawn (the usual Phase 1 length): 1024 * 800 / 6_144 = 133 -> port 512 - 133 = 379, starboard 0 - 133 = -142,
-  // and an earlier or later break still ejects each drone outward onto its own flank instead of across the field.
+  // facing its travel. `orbit_root` places a body by `boss.phaseTicks`, which restarts at 0 on the clamp break, so the
+  // start angles are the flanks themselves (port 512, starboard 0): whenever the clamps snap, each drone ejects outward
+  // onto its own side instead of across the field.
   // Wave 3F: the horizontal radius shrinks 96 px -> 72 px (18_432 fx) so the port drone never pins at x = 0 against
   // the field edge (the fuselage lane is x 95..175 px, so the drones stay at x 23..247 px).
   bodies: [
     {
       offsetXFx: -WING_DRONE_SOCKET_X_FX, offsetYFx: WING_DRONE_SOCKET_Y_FX,
       turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
-      orbitRxFx: 18_432, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: 379,
+      orbitRxFx: 18_432, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: 512,
       turnAngle1024: -64, turnSpeedAng: 4,
     },
     {
       offsetXFx: WING_DRONE_SOCKET_X_FX, offsetYFx: WING_DRONE_SOCKET_Y_FX,
       turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
-      orbitRxFx: 18_432, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: -142,
+      orbitRxFx: 18_432, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: 0,
       turnAngle1024: 64, turnSpeedAng: 4,
     },
   ],

@@ -147,8 +147,8 @@ function firstDiffIndex(a: Uint8Array, b: Uint8Array): number {
 
 /** Byte offset of the `u32` tick count inside an `FSHK` container (the field that precedes the input stream). */
 function tickCountOffset(replay: ReplayFileV4): number {
-  const zero = encodeReplayBinary({ ...replay, inputs: [] });
-  const one = encodeReplayBinary({ ...replay, inputs: [0, 0] });
+  const zero = encodeReplayBinary({ ...replay, inputs: [], checkpointHashes: [] });
+  const one = encodeReplayBinary({ ...replay, inputs: [0, 0], checkpointHashes: [] });
   return firstDiffIndex(zero, one);
 }
 
@@ -294,7 +294,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
     const snapshot: PracticeBuildSnapshot = {
       weaponId: 'wpn_beam',
       weaponLevel: 6,
-      upgradeMask: 0b101_101_101,
+      upgradeMask: 0b011_011_001,
       modules: ['sys_tac_salvage_rig', 'sys_focus_knife_edge', 'sys_hull_ram_prow'],
     };
     const spec = coreSpec({
@@ -615,6 +615,63 @@ describe('sim/replay V4 schema verification & codecs', () => {
     const badActionBytes = cmdBytes.slice();
     badActionBytes[pilotAt + 1] = 99;
     expect(() => decodeReplayBinary(badActionBytes)).toThrow(/FSHK: unknown draft action at command 0/);
+  });
+
+  it('both encoders refuse any value its wire field cannot carry exactly, and accept each field at its maximum', () => {
+    const base = recordRun(coreSpec(), { ticks: 4 }).replay;
+    const snapshot: PracticeBuildSnapshot = { weaponId: 'wpn_spread', weaponLevel: 3, upgradeMask: 0b1, modules: [] };
+    const withSpec = (patch: Partial<LaunchRunSpecV4>): ReplayFileV4 => ({ ...base, launchSpec: { ...base.launchSpec, ...patch } });
+    const withSnapshot = (patch: Partial<PracticeBuildSnapshot>): ReplayFileV4 => withSpec({ practiceSnapshot: [{ ...snapshot, ...patch }, null] });
+    const u32 = 0xffff_ffff;
+    const cases: readonly [string, number, (v: number) => ReplayFileV4][] = [
+      ['contentHash', u32, (v) => ({ ...base, contentHash: v })],
+      ['finalStateHash', u32, (v) => ({ ...base, finalStateHash: v })],
+      ['finalSectorIndex', u32, (v) => ({ ...base, finalSectorIndex: v })],
+      ['seed', u32, (v) => ({ ...withSpec({ seed: v }), runSeed: v })],
+      ['startSegmentIndex', u32, (v) => withSpec({ startSegmentIndex: v })],
+      ['maxSectorIndex', u32, (v) => withSpec({ maxSectorIndex: v })],
+      ['threatRank', 0xff, (v) => withSpec({ threatRank: v })],
+      ['snapshot upgradeMask', 0xffff, (v) => withSnapshot({ upgradeMask: v })],
+      ['input mask', 0xffff, (v) => ({ ...base, inputs: [v, 0] })],
+      ['checkpoint hash', u32, (v) => ({ ...base, checkpointHashes: [{ tick: 0, hash: v }] })],
+      ['command tick', u32, (v) => ({ ...base, draftCommands: [{ atTick: v, pilot: 0, action: 'pick_0' }] })],
+    ];
+    for (const [label, max, build] of cases) {
+      const file = build(max);
+      expect(decodeReplayBinary(encodeReplayBinary(file)), `${label} max`).toEqual(decodeReplayJson(encodeReplayJson(file)));
+      for (const bad of [max + 1, -1, 0.5, Number.NaN]) {
+        expect(() => encodeReplayBinary(build(bad)), `${label} FSHK ${bad}`).toThrow(/FSHK/);
+        expect(() => encodeReplayJson(build(bad)), `${label} JSON ${bad}`).toThrow(/not a ReplayFileV4/);
+      }
+    }
+    // A lone surrogate has no UTF-8 encoding; a full pair does.
+    expect(() => encodeReplayBinary(withSnapshot({ modules: ['\ud800' as never] }))).toThrow(/FSHK/);
+    const astral = withSnapshot({ modules: ['\u{1F988}' as never] });
+    expect(decodeReplayBinary(encodeReplayBinary(astral)).launchSpec.practiceSnapshot[0]!.modules).toEqual(['\u{1F988}']);
+  });
+
+  it('FSHK rejects tag bytes above 1 and every non-canonical UTF-8 sequence', () => {
+    const base = recordRun(coreSpec(), { ticks: 1 }).replay;
+    const flip = (patch: Partial<LaunchRunSpecV4>): { bytes: Uint8Array; at: number } => {
+      const bytes = encodeReplayBinary({ ...base, launchSpec: { ...base.launchSpec, ...patch } });
+      return { bytes, at: firstDiffIndex(encodeReplayBinary(base), bytes) };
+    };
+    const boolean = flip({ initialAutofire: [!base.launchSpec.initialAutofire[0], base.launchSpec.initialAutofire[1]] });
+    boolean.bytes[boolean.at] = 2;
+    expect(() => decodeReplayBinary(boolean.bytes)).toThrow(/FSHK: invalid boolean byte 2/);
+    const nullable = flip({ doctrineKits: ['kit_spread_flak', null] });
+    nullable.bytes[nullable.at] = 2;
+    expect(() => decodeReplayBinary(nullable.bytes)).toThrow(/FSHK: invalid nullable tag 2/);
+
+    // 'kit_spread_flak' overwritten in place: overlong 2 / 3 / 4-byte forms, an encoded surrogate, and past U+10FFFF.
+    const text = flip({ doctrineKits: ['kit_spread_flak', null] }).bytes;
+    const kitAt = text.findIndex((_, i) => String.fromCharCode(...text.subarray(i, i + 15)) === 'kit_spread_flak');
+    expect(kitAt).toBeGreaterThan(0);
+    for (const seq of [[0xc1, 0xa1], [0xe0, 0x80, 0xaf], [0xf0, 0x80, 0x80, 0xaf], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80]]) {
+      const bytes = text.slice();
+      bytes.set(seq, kitAt);
+      expect(() => decodeReplayBinary(bytes), seq.map((b) => b.toString(16)).join(' ')).toThrow(/FSHK/);
+    }
   });
 
   it('deep-copies every snapshot the recorder hands out (launch spec, commands, checkpoints, inputs): caller mutation never leaks into a finished replay', () => {

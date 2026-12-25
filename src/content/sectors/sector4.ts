@@ -428,7 +428,7 @@ export const SECTOR_4: SectorDef = {
         { atTick: 46, enemyId: 'enemy_desert_shutter_bunker', count: 1, spacingTicks: 0,
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground' },
         // Aerial Super Bomber gauntlet: top-entry cruise that parks for a 2 s broadside.
-        { atTick: 136, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 178, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
         { atTick: 92, enemyId: 'enemy_rocket_battery', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground' },

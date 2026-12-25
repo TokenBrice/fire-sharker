@@ -51,13 +51,6 @@ export function grantFullBombFractionFragments(world: WorldState, p: PlayerState
   routeBombFragments(world, p, scaleBps(usesHalfCharges(p) ? 2 * GAUGE_FULL : GAUGE_FULL, bps));
 }
 
-/** Adds one stock unit (a Split Charges half-charge) up to the bay ceiling; false when the bay is full. */
-export function addBombStockUnit(p: PlayerState): boolean {
-  if (p.bombs >= effectiveBombStockCap(p)) return false;
-  p.bombs += 1;
-  return true;
-}
-
 /**
  * Credits `rawUnits` to pilot `p`. Returns the units actually added (0 when gated).
  * While charges remain the capacitor gauge fills up to `GAUGE_FULL`; with a full

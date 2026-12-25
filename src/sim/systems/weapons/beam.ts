@@ -539,7 +539,7 @@ function teslaArc(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x0: number,
     const layers = SEGMENT_FLAG.AIR | (rank >= 2 ? SEGMENT_FLAG.GROUND : 0);
     const lockBps = beamParams(ctx.tables, FAMILY_FOCUS, 2).nearDamageBps ?? 13_000;
     for (const e of world.pools.enemies) {
-      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.bossPartId !== null || !e.shutterOpen) continue;
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.bossPartId !== null || !e.shutterOpen || enemyIntangible(e)) continue;
       const air = e.layer === 'air';
       if ((layers & (air ? SEGMENT_FLAG.AIR : SEGMENT_FLAG.GROUND)) === 0) continue;
       if (!segmentNear(x0, y0, x1, y1, e.x, e.y, halfW + e.radiusFx)) continue;

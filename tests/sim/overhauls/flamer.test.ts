@@ -17,7 +17,7 @@ import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restore
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { SHOT_BEHAVIOR, cardBossFloorDeltaBps, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
-import { FLAMER_BEHAVIOR, extendSolarFlare } from '@sim/systems/weapons/flamer';
+import { FLAMER_BEHAVIOR, extendSolarFlare, sampleWideWingsTrailDuringHitStop } from '@sim/systems/weapons/flamer';
 import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
@@ -510,6 +510,46 @@ describe('HYDRA — the flanks fly against your movement', () => {
     expect([without.air.burnTicks, without.ground.burnTicks]).toEqual([0, 0]);
   });
 
+  it('O01-2: Wide Wings trail samples frozen position during hit-stop on tick % 30 === 0 so no 90-tick-old point lingers', () => {
+    const world = makeWorld(fam(HYDRA, 2));
+    const p = world.players[0];
+    p.x = p.prevX = fxFromInt(40);
+    p.y = p.prevY = fxFromInt(300);
+    // Walk ticks 0..89 moving right so slot 0 (tick 0), slot 1 (tick 30), slot 2 (tick 60) are populated.
+    step(world, RIGHT, 0, 90);
+    expect(world.tick).toBe(90);
+    const staleSlot0 = p.overhaulRegs[5]!;
+    expect(staleSlot0).toBeGreaterThan(0);
+    const frozenXPx = p.x >> 8;
+    expect(frozenXPx).toBeGreaterThan(100);
+
+    // Hit-stop covers tick 90 (tick % 30 === 0): sampling inside hit-stop refreshes slot 0 to the frozen position.
+    world.hitStopTicks = 2;
+    sampleWideWingsTrailDuringHitStop(world);
+    step(world, RIGHT, 0, 1); // tick 90 -> 91 (hit-stop)
+    expect(p.overhaulRegs[5]).not.toBe(staleSlot0);
+    const refreshedSlot0 = p.overhaulRegs[5]!;
+    sampleWideWingsTrailDuringHitStop(world); // tick 91 (% 30 !== 0) is a no-op
+    expect(p.overhaulRegs[5]).toBe(refreshedSlot0);
+    step(world, RIGHT, 0, 1); // tick 91 -> 92 (hit-stop ends)
+
+    // Enemy sitting at the stale tick-0 coordinate (40, 300) is NOT burned by a bogus segment back to tick 0.
+    const atStaleOrigin = placeEnemy(world, 40, 300, 'air');
+    step(world, 0, 0, 4); // includes a TRAIL_BURN_EVERY (tick % 4 === 0) check
+    expect(atStaleOrigin.burnTicks).toBe(0);
+
+    // Non-Wide-Wings and non-Alive pilots are untouched.
+    const noWings = makeWorld(fam(HYDRA, 1));
+    noWings.tick = 90;
+    sampleWideWingsTrailDuringHitStop(noWings);
+    expect(noWings.players[0].overhaulRegs[5]).toBe(0);
+    const downed = makeWorld(fam(HYDRA, 2));
+    downed.players[0].status = 'DownedBeacon';
+    downed.tick = 90;
+    sampleWideWingsTrailDuringHitStop(downed);
+    expect(downed.players[0].overhaulRegs[5]).toBe(0);
+  });
+
   it('Fire-Ring Whirls: six ordnance-cutting fireballs ring the plane at rest and stream behind it as a wake while it moves', () => {
     const world = makeWorld(fam(HYDRA, 3));
     const p = world.players[0];
@@ -839,6 +879,26 @@ describe('NOVA — bombs stoke the flames', () => {
       }
       expect(p.overhaulRegs[4]).toBe(240 * extSpan);
     }
+  });
+
+  it('N14-5: recasting a Solar Flare bomb during an extended White-Hot window never truncates remaining duration', () => {
+    const { world, p } = solarWorld(fam(NOVA, 3));
+    const ctx = getLiveOverhaulContext(world, REG);
+    expect(p.overhaulRegs[3]).toBe(480);
+    // Extend to full 720 ticks via 4 part breaks at tick 10.
+    world.tick = 10;
+    for (let i = 0; i < 4; i++) extendSolarFlare(p, world.tick, true);
+    expect(p.overhaulRegs[3]).toBe(720);
+
+    // Recast bomb early at tick 20 (20 + 480 = 500 < 720): White-Hot keeps 720 instead of truncating by 220 ticks!
+    world.tick = 20;
+    FLAMER_BEHAVIOR.onBomb(ctx, p, p.x, p.y);
+    expect(p.overhaulRegs[3]).toBe(720);
+
+    // Recast later at tick 400 (400 + 480 = 880 > 720): extends cleanly to 880.
+    world.tick = 400;
+    FLAMER_BEHAVIOR.onBomb(ctx, p, p.x, p.y);
+    expect(p.overhaulRegs[3]).toBe(880);
   });
 
   it('Solar Flare, Recycler and Dragon Breath preserve each other’s packed counters', () => {

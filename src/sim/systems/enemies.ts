@@ -97,6 +97,8 @@ const DIVE_GRAVITY_FX = 6;
 const HOVER_Y_FX = 20_480;
 const HOVER_TICKS = 240;
 export const SUPPLY_HOVER_TICKS = 420;
+/** Descent back to the hover line for a unit with no def speed. */
+const HOVER_RETURN_SPEED_FX = 192;
 const HOVER_LEAVE_ACCEL_FX = 16;
 const HOVER_LEAVE_MAX_SPEED_FX = 1_536;
 
@@ -187,7 +189,7 @@ export function enemyOwnsLiveBeam(world: WorldState, uid: number): boolean {
 }
 
 /** Estimates the enemy's `ageTicks` at which it begins exiting or crosses the bottom beam gate. */
-function estimateEnemyExitTick(world: WorldState, e: EnemySlot): number {
+function estimateEnemyExitTick(world: WorldState, registry: ContentRegistry, e: EnemySlot): number {
   const path = e.path as ExtendedEnemyPathKind;
   switch (path) {
     case 'hover_then_leave':
@@ -212,9 +214,21 @@ function estimateEnemyExitTick(world: WorldState, e: EnemySlot): number {
       const holdRem = e.isMiniBoss ? maxInt(0, MINIBOSS_HOLD_TICKS - e.stateParam) : 0;
       return spd > 0 ? e.ageTicks + holdRem + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
     }
+    case 'spline': {
+      const steps = resolveSplinePath(registry, world.timeline.sectorId, e.splinePathKey)?.steps;
+      if (steps === undefined || steps.length === 0) return straightExitTick(e);
+      // The current heading says nothing about later legs: count the authored flight that is left instead.
+      let remaining = -e.splineStepTicks;
+      for (let i = e.splineStepIdx; i < steps.length; i++) remaining += maxInt(1, steps[i]!.durationTicks);
+      return e.ageTicks + maxInt(0, remaining);
+    }
     default:
-      return e.vy > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), e.vy) : e.ageTicks + 1_000;
+      return straightExitTick(e);
   }
+}
+
+function straightExitTick(e: Readonly<EnemySlot>): number {
+  return e.vy > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), e.vy) : e.ageTicks + 1_000;
 }
 
 /** Authored beam telegraph, or the rail / beam default. */
@@ -497,6 +511,8 @@ function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlo
         e.vy = maxInt(e.vy - HOVER_LEAVE_ACCEL_FX, -HOVER_LEAVE_MAX_SPEED_FX);
         e.y += e.vy;
       } else if (e.y < HOVER_Y_FX) {
+        // A shove or a beam hold above the line leaves `vy` at 0: resume the authored descent instead of sticking there.
+        if (e.vy <= 0) e.vy = def?.moveSpeedFx ?? HOVER_RETURN_SPEED_FX;
         e.y = minInt(e.y + e.vy, HOVER_Y_FX);
       } else {
         e.vy = 0;
@@ -754,7 +770,7 @@ function stepEnemyAttacks(
               ? minInt(attack.rangeFx, DEFAULT_BEAM_LENGTH_FX)
               : DEFAULT_BEAM_LENGTH_FX;
       const duration = computeBeamMaxAgeTicks(attack, attack.bulletSpeedFx, lengthFx);
-      const exitTick = estimateEnemyExitTick(world, e);
+      const exitTick = estimateEnemyExitTick(world, registry, e);
       if (e.ageTicks + telegraph + duration >= exitTick) {
         e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
         continue;
@@ -778,8 +794,12 @@ function stepEnemyAttacks(
         if (emitters.length > 1) e.emitterFlipMask ^= bit;
         const mx = e.x + em.xFx;
         const my = e.y + em.yFx;
-        // Origin-Readability Law: a muzzle still past the field edge falls back to the (on-screen) hull centre.
-        if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= 0 && my <= PLAYFIELD_H_FX) {
+        // Origin-Readability Law: a muzzle still past the field edge (or a beam muzzle outside the beam band) falls
+        // back to the on-screen hull centre.
+        const isBeam = isBeamAttackDef(attack);
+        const yMin = isBeam ? BEAM_MIN_Y_FX : 0;
+        const yMax = isBeam ? BEAM_MAX_Y_FX : PLAYFIELD_H_FX;
+        if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= yMin && my <= yMax) {
           originX = mx;
           originY = my;
           bindOffsetXFx = em.xFx;
@@ -1115,10 +1135,11 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, regi
   const bullets = world.pools.enemyBullets;
   const stageWindFx = world.stageWindForceFx;
   const thermalSlowActive = trophyThermalSlowActive(world, registry);
-  // Solid blast walls are real cover; the per-bullet segment test only runs while a live one exists.
+  // Solid blast walls are real cover; the per-bullet segment test only runs while a live one exists. A wall on its
+  // last telegraph tick counts: `stepHazards` materializes it later this step, before collisions (D-088).
   let coverLive = false;
   for (const h of world.pools.hazards) {
-    if (h.active && h.kind === 'solid_wall' && h.telegraphTicks === 0) {
+    if (h.active && h.kind === 'solid_wall' && h.telegraphTicks <= 1) {
       coverLive = true;
       break;
     }
@@ -1189,7 +1210,7 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, regi
     b.ageTicks += 1;
     // A point bullet or loose round whose step crosses a live solid blast wall dies on the wall (a claw-held mine
     // is carried, never flown; beams are clipped where they collide with the pilot).
-    if (coverLive && !b.isBeam && b.heldByEnemyUid < 0 && segmentHitsSolidWall(world, fromX, fromY, b.x, b.y)) {
+    if (coverLive && !b.isBeam && b.heldByEnemyUid < 0 && segmentHitsSolidWall(world, fromX, fromY, b.x, b.y, 1)) {
       freeSlot(bullets, i);
       continue;
     }

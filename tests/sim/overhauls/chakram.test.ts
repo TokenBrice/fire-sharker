@@ -35,17 +35,17 @@ import {
 } from '@content/weaponUpgrades';
 import {
   BPS_ONE,
-  CHAKRAM_CATCH_CAP_RAW as CONST_CATCH_CAP_RAW,
-  CHAKRAM_CATCH_COOLDOWN_TICKS as CONST_CATCH_COOLDOWN_TICKS,
-  CHAKRAM_CATCH_RADIUS_FX as CONST_CATCH_RADIUS_FX,
-  CHAKRAM_CATCH_SCORE as CONST_CATCH_SCORE,
-  CHAKRAM_CATCH_SPEED_BPS as CONST_CATCH_SPEED_BPS,
-  CHAKRAM_CATCH_SURGE_TICKS as CONST_CATCH_SURGE_TICKS,
-  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS as CONST_TEMPO_CADENCE_PER_STACK_BPS,
-  CHAKRAM_TEMPO_DECAY_STEP_TICKS as CONST_TEMPO_DECAY_STEP_TICKS,
-  CHAKRAM_TEMPO_DMG_PER_STACK_BPS as CONST_TEMPO_DMG_PER_STACK_BPS,
-  CHAKRAM_TEMPO_MAX_STACKS as CONST_TEMPO_MAX_STACKS,
-  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS as CONST_TEMPO_SPEED_PER_STACK_BPS,
+  CHAKRAM_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_SCORE,
+  CHAKRAM_CATCH_SPEED_BPS,
+  CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DECAY_STEP_TICKS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
   SYS_FLAG,
 } from '@sim/constants';
 import { ANGLE_DOWN, ANGLE_UP, fxFromInt } from '@sim/math/fixed';
@@ -66,6 +66,7 @@ import {
   SHOT_BEHAVIOR,
   getOverhaulContext,
   overhaulBossFloorTargetBps,
+  overhaulBossHitScaleBps,
   overhaulBossPeakTargetBps,
   type V07ShotSlotView,
   type V07WeaponTables,
@@ -74,12 +75,6 @@ import {
   CHAKRAM_BASE_RETURN_SPEED_FX,
   CHAKRAM_BASE_RETURN_TURN_ANG,
   CHAKRAM_BEHAVIOR,
-  CHAKRAM_CATCH_CAP_RAW,
-  CHAKRAM_CATCH_COOLDOWN_TICKS,
-  CHAKRAM_CATCH_RADIUS_FX,
-  CHAKRAM_CATCH_SCORE,
-  CHAKRAM_CATCH_SPEED_BPS,
-  CHAKRAM_CATCH_SURGE_TICKS,
   CHAKRAM_GUILLOTINE_CLASS,
   CHAKRAM_MIN_RETURN_CATCH_TICKS,
   CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS,
@@ -88,13 +83,9 @@ import {
   CHAKRAM_REG,
   CHAKRAM_RETURN_COMMIT_DY_FX,
   CHAKRAM_RETURN_DMG_BPS,
-  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
-  CHAKRAM_TEMPO_DECAY_STEP_TICKS,
-  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
-  CHAKRAM_TEMPO_MAX_STACKS,
-  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
   chakramTempoCadenceBps,
   chakramTempoDamageBps,
+  computeReturnSpeedFx,
   isCoreDisc,
 } from '@sim/systems/weapons/chakram';
 import { createV07WorldInit } from '../bots/campaignBots';
@@ -344,34 +335,23 @@ function bossDamage(
 /* ------------------------------------------------------------------ */
 
 describe('value-level twin parity with @content/weaponPlanes and @sim/constants', () => {
-  it('matches every CHAKRAM_CATCH_* and CHAKRAM_TEMPO_* tuning constant across all three value-level twins', () => {
+  it('matches every CHAKRAM_CATCH_* and CHAKRAM_TEMPO_* tuning constant across the @sim/constants and @content/weaponPlanes twins', () => {
     expect(CHAKRAM_CATCH_RADIUS_FX).toBe(4_608);
     expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONTENT_CATCH_RADIUS_FX);
-    expect(CHAKRAM_CATCH_RADIUS_FX).toBe(CONST_CATCH_RADIUS_FX);
     expect(CHAKRAM_CATCH_CAP_RAW).toBe(CONTENT_CATCH_CAP_RAW);
-    expect(CHAKRAM_CATCH_CAP_RAW).toBe(CONST_CATCH_CAP_RAW);
     expect(CHAKRAM_CATCH_SCORE).toBe(CONTENT_CATCH_SCORE);
-    expect(CHAKRAM_CATCH_SCORE).toBe(CONST_CATCH_SCORE);
     expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONTENT_CATCH_COOLDOWN_TICKS);
-    expect(CHAKRAM_CATCH_COOLDOWN_TICKS).toBe(CONST_CATCH_COOLDOWN_TICKS);
     expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(120);
     expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONTENT_CATCH_SURGE_TICKS);
-    expect(CHAKRAM_CATCH_SURGE_TICKS).toBe(CONST_CATCH_SURGE_TICKS);
     expect(CHAKRAM_CATCH_SPEED_BPS).toBe(CONTENT_CATCH_SPEED_BPS);
-    expect(CHAKRAM_CATCH_SPEED_BPS).toBe(CONST_CATCH_SPEED_BPS);
     expect(CHAKRAM_TEMPO_MAX_STACKS).toBe(CONTENT_TEMPO_MAX_STACKS);
-    expect(CHAKRAM_TEMPO_MAX_STACKS).toBe(CONST_TEMPO_MAX_STACKS);
     expect(CHAKRAM_TEMPO_DMG_PER_STACK_BPS).toBe(500);
     expect(CHAKRAM_TEMPO_DMG_PER_STACK_BPS).toBe(CONTENT_TEMPO_DMG_PER_STACK_BPS);
-    expect(CHAKRAM_TEMPO_DMG_PER_STACK_BPS).toBe(CONST_TEMPO_DMG_PER_STACK_BPS);
     expect(CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS).toBe(200);
     expect(CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS).toBe(CONTENT_TEMPO_CADENCE_PER_STACK_BPS);
-    expect(CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS).toBe(CONST_TEMPO_CADENCE_PER_STACK_BPS);
     expect(CHAKRAM_TEMPO_SPEED_PER_STACK_BPS).toBe(CONTENT_TEMPO_SPEED_PER_STACK_BPS);
-    expect(CHAKRAM_TEMPO_SPEED_PER_STACK_BPS).toBe(CONST_TEMPO_SPEED_PER_STACK_BPS);
     expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(24);
     expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(CONTENT_TEMPO_DECAY_STEP_TICKS);
-    expect(CHAKRAM_TEMPO_DECAY_STEP_TICKS).toBe(CONST_TEMPO_DECAY_STEP_TICKS);
     expect(CHAKRAM_BASE_RETURN_TURN_ANG).toBe(0);
     expect(CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS).toBe(18);
     expect(CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS).toBe(30);
@@ -781,6 +761,10 @@ describe('SAWLANCE (0 FOCUS) — Return Lance / Apex Saw / Glaive Guillotine', (
     dFoc.firedFocused = true;
     const dFree = makeReturningDisc(wRet, 135, 150, { mask: fam(0, 1) });
     dFree.firedFocused = false;
+    for (const d of [dFoc, dFree]) {
+      d.returnPhase = 1; // last hover tick: the turnaround sets the return speed
+      d.apexTicks = 1;
+    }
     stepWorld(wRet, 0, 0, QUIET);
     expect(dFoc.vy).toBe(2_502);
     expect(dFree.vy).toBe(2_176);
@@ -1262,13 +1246,13 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
     // 6. Closed shutter deflection aims straight back at the pilot's deflection-time position (zero penetration
     //    behind cover), and dodging off-lane misses the returning disc (0 Tempo).
     const wCover = makeWorld(0, { level: 1, xPx: 135, yPx: 330 });
-    const closedShutter = spawnEnemy(wCover, 135, 240, { radiusPx: 9, hpSub: 100_000 });
+    const closedShutter = spawnEnemy(wCover, 135, 180, { radiusPx: 9, hpSub: 100_000 });
     closedShutter.shutterOpen = false;
     stepWorld(wCover, FIRE, 0, QUIET);
     const covDisc = ownDiscs(wCover)[0]!;
     for (let t = 0; t < 20 && covDisc.returnPhase < 2; t++) {
       closedShutter.x = fxFromInt(135);
-      closedShutter.y = fxFromInt(240);
+      closedShutter.y = fxFromInt(180);
       stepWorld(wCover, 0, 0, QUIET);
     }
     expect(covDisc.returnPhase).toBe(2);
@@ -1276,7 +1260,7 @@ describe('AEGIS (2 ROLE) — Blade Parry / Slipstream Wake / Wingmate Relay', ()
     expect(covDisc.vx).toBe(0);
     for (let t = 0; t < 60 && covDisc.active; t++) {
       closedShutter.x = fxFromInt(135);
-      closedShutter.y = fxFromInt(240);
+      closedShutter.y = fxFromInt(180);
       stepWorld(wCover, INPUT_BIT.LEFT, 0, QUIET);
     }
     expect(covDisc.active).toBe(false);
@@ -1534,5 +1518,197 @@ describe('declared & realized boss band [1.00×, 1.60×] across all 12 legal 5-p
       return hashes;
     };
     expect(run()).toEqual(run());
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* v0.9.0 Phase 1 regressions                                          */
+/* ------------------------------------------------------------------ */
+
+describe('v0.9.0 Phase 1 Cobalt Glaive regressions', () => {
+  /** Throws one volley and returns whether a catch paid Capacitor / Score before every disc was gone. */
+  function throwAndCatch(world: WorldState, each: () => void = () => {}): { paid: boolean; caught: boolean } {
+    stepWorld(world, FIRE, 0, QUIET);
+    expect(ownDiscs(world)).toHaveLength(1);
+    let caught = false;
+    for (let t = 0; t < 120 && ownDiscs(world).length > 0; t++) {
+      each();
+      stepWorld(world, 0, 0, QUIET);
+      if (getEvents(world.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'chakram_catch')) caught = true;
+    }
+    return { paid: world.players[0].overhaulRegs[CHAKRAM_REG.LAST_CATCH_PAY_TICK]! > 0, caught };
+  }
+
+  it('N12-1: a disc that only struck a boss part pays Capacitor and Score on catch', () => {
+    const world = makeWorld(0, { level: 1, iFrames: 0, shieldCharges: 0 });
+    const part = spawnEnemy(world, 135, 200, { radiusPx: 12, bossPart: true });
+    const cap0 = world.players[0].capacitorGauge;
+    const score0 = world.economy.score;
+    const res = throwAndCatch(world, () => {
+      part.x = fxFromInt(135);
+      part.y = fxFromInt(200);
+    });
+    expect(part.hpSub).toBeLessThan(part.maxHpSub);
+    expect(res).toEqual({ paid: true, caught: true });
+    expect(world.economy.score - score0).toBeGreaterThanOrEqual(CHAKRAM_CATCH_SCORE);
+    expect(world.players[0].capacitorGauge - cap0).toBeGreaterThanOrEqual(CHAKRAM_CATCH_CAP_RAW);
+  });
+
+  it('N13-1: one single-target hit pays on catch with and without Sabot Core; an empty throw never pays', () => {
+    for (const sabot of [false, true]) {
+      for (const hit of [true, false]) {
+        const world = makeWorld(0, { level: 1, iFrames: 0, shieldCharges: 0 });
+        if (sabot) world.players[0].combatStats.systemFlags |= SYS_FLAG.SABOT_CORE;
+        // Dies to the outbound pass, so the disc lands exactly one hit.
+        const foe = hit ? spawnEnemy(world, 135, 220, { radiusPx: 10, hpSub: 100 }) : null;
+        const res = throwAndCatch(world);
+        if (foe !== null) expect(foe.hpSub).toBeLessThanOrEqual(0);
+        expect(res, `sabot ${sabot} hit ${hit}`).toEqual({ paid: hit, caught: true });
+      }
+    }
+  });
+
+  it('O03-2: a point-blank deflection is caught on the way back; an apex turnaround still waits 3 ticks', () => {
+    for (const aheadPx of [22, 30, 45]) {
+      const world = makeWorld(0, { level: 1 });
+      const wall = spawnEnemy(world, 135, 330 - aheadPx, { radiusPx: 9 });
+      wall.shutterOpen = false;
+      const res = throwAndCatch(world, () => {
+        wall.x = fxFromInt(135);
+        wall.y = fxFromInt(330 - aheadPx);
+      });
+      expect(res.caught, `${aheadPx} px`).toBe(true);
+      expect(world.players[0].overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], `${aheadPx} px`).toBe(1);
+    }
+
+    const world = makeWorld(0, { level: 1 });
+    const disc = makeReturningDisc(world, 135, 330);
+    disc.returnPhase = 1;
+    disc.apexTicks = 1;
+    stepWorld(world, 0, 0, QUIET); // turnaround tick
+    expect(disc.returnPhase).toBe(2);
+    for (let t = 1; t < CHAKRAM_MIN_RETURN_CATCH_TICKS; t++) {
+      disc.x = world.players[0].x;
+      disc.y = world.players[0].y;
+      stepWorld(world, 0, 0, QUIET);
+      expect(disc.active, `return tick ${t}`).toBe(true);
+    }
+    disc.x = world.players[0].x;
+    disc.y = world.players[0].y;
+    stepWorld(world, 0, 0, QUIET);
+    expect(disc.active).toBe(false);
+  });
+
+  it('N13-7: a straight committed return never snaps speed mid-air; Curve Pull still steers at the return speed', () => {
+    const world = makeWorld(0, { level: 1 });
+    const disc = makeReturningDisc(world, 135, 100);
+    disc.vy = 2_816;
+    for (let t = 0; t < 10; t++) {
+      stepWorld(world, 0, 0, QUIET);
+      expect([disc.vx, disc.vy]).toEqual([0, 2_816]);
+    }
+    const curve = makeReturningDisc(world, 100, 100, { mask: fam(1, 1) });
+    stepWorld(world, 0, 0, QUIET);
+    expect(curve.vx).toBeGreaterThan(0);
+    expect(computeReturnSpeedFx(TABLES, curve)).toBe(CHAKRAM_BASE_RETURN_SPEED_FX);
+    curve.firedFocused = true;
+    curve.upgradeMask = fam(0, 1);
+    expect(computeReturnSpeedFx(TABLES, curve)).toBe(2_502);
+  });
+
+  it('O03-3: a disc that turns around off-screen flies home; only an outward exit counts as a miss', () => {
+    let returned = 0;
+    for (let xPx = 25; xPx <= 100; xPx += 5) {
+      for (const side of [xPx, 270 - xPx]) {
+        const world = makeWorld(0, { level: 6, xPx: side });
+        stepWorld(world, FIRE, 0, QUIET);
+        const discs = ownDiscs(world);
+        const outside = new Set<V07ShotSlotView>();
+        for (let t = 0; t < 120; t++) {
+          const inbound = discs.filter((d) => d.active && d.returnPhase === 2 && (d.x < 0 ? d.vx > 0 : d.x > 270 * PX && d.vx < 0));
+          stepWorld(world, 0, 0, QUIET);
+          for (const d of inbound) {
+            if (d.x < -8 * PX || d.x > 278 * PX) outside.add(d);
+            expect(d.active, `x ${side}: inbound disc dropped at ${d.x / PX}`).toBe(true);
+          }
+          for (const d of [...outside]) {
+            if (d.x >= 0 && d.x <= 270 * PX) {
+              outside.delete(d);
+              returned += 1;
+            }
+          }
+        }
+        expect(outside.size).toBe(0);
+      }
+    }
+    expect(returned).toBeGreaterThan(0);
+
+    const world = makeWorld(0, { level: 6 });
+    const p = world.players[0];
+    p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+    p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+    const out = makeReturningDisc(world, -10, 200);
+    out.vx = -512;
+    stepWorld(world, 0, 0, QUIET);
+    expect(out.active).toBe(false);
+    expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(2);
+  });
+
+  it('N13-6: a disc relayed to the wingmate never costs Tempo when it sails off-screen', () => {
+    for (const relay of [true, false]) {
+      const world = makeWorld(fam(2, 3), { coop: true, xPx: 30, yPx: 330, partnerXPx: relay ? 200 : 100, partnerYPx: 120 });
+      const p = world.players[0];
+      p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+      p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
+      const disc = makeReturningDisc(world, 200, 110);
+      let relayed = false;
+      let missed = false;
+      for (let t = 0; t < 60 && disc.active; t++) {
+        stepWorld(world, 0, 0, QUIET);
+        for (const ev of getEvents(world.events)) {
+          if (ev.type !== 'evolution_proc') continue;
+          if (ev.kind === 'chakram_relay') relayed = true;
+          if (ev.kind === 'chakram_miss') missed = true;
+        }
+      }
+      expect(disc.active).toBe(false);
+      expect({ relayed, missed }).toEqual({ relayed: relay, missed: !relay });
+      expect(p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]).toBe(relay ? 4 : 2);
+    }
+  });
+
+  it('N13-4: the Lv 2 Grand Glaive calibrates around the plane, symmetric left and right', () => {
+    const world = makeWorld(fam(0, 3), { level: 2 });
+    const p = world.players[0];
+    let glaive: V07ShotSlotView | undefined;
+    for (let t = 0; t < 200 && glaive === undefined; t++) {
+      stepWorld(world, FOCUS, 0, QUIET);
+      glaive = ownDiscs(world).find((s) => s.shotClass === CHAKRAM_GUILLOTINE_CLASS);
+    }
+    expect(glaive!.originX).toBe(p.x);
+    const part = spawnEnemy(world, 135, 200, { radiusPx: 9, bossPart: true });
+    const scaleAt = (dxPx: number): number => {
+      part.x = p.x + fxFromInt(dxPx);
+      return overhaulBossHitScaleBps(TABLES, CHAKRAM_BEHAVIOR, p, glaive!, part, true);
+    };
+    for (let dx = 1; dx <= 24; dx++) expect(scaleAt(dx), `±${dx} px`).toBe(scaleAt(-dx));
+  });
+
+  it('N13-5: guard blades re-arm on a heavy enemy every 15 ticks', () => {
+    const world = makeWorld(fam(2, 3));
+    const p = world.players[0];
+    // Covers the whole 44 px ring, so every blade touches it on every tick.
+    const heavy = spawnEnemy(world, 135, 330, { radiusPx: 60 });
+    let hits = 0;
+    for (let t = 0; t < 120; t++) {
+      const before = heavy.hpSub;
+      stepWorld(world, 0, 0, QUIET);
+      if (heavy.hpSub < before) hits += 1;
+      heavy.x = p.x;
+      heavy.y = p.y;
+    }
+    expect(ownOrbiters(world)).toHaveLength(4);
+    expect(hits).toBeGreaterThanOrEqual(7);
+    expect(hits).toBeLessThanOrEqual(9);
   });
 });
