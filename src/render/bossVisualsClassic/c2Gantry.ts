@@ -1,4 +1,4 @@
-import { h01 } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01 } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -130,11 +130,12 @@ function puffs(prefix: string, frames: number, x: number, y: number, time: numbe
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over'): void {
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+  if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c2_glow_amber', x, y - 4, layer, (big ? 0.5 : 0.36) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c2_fire_${k}`, x, y, layer);
-  if (big) emit(`v8b_c2_fire_${(k + 2) & 3}`, x + 5, y + 2, layer);
+  emit('v8b_c2_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.36) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(`v8b_c2_fire_${k}`, x, y, layer, alpha);
+  if (big) emit(`v8b_c2_fire_${(k + 2) & 3}`, x + 5, y + 2, layer, alpha);
 }
 
 function lamp(x: number, y: number, on: boolean, red: boolean, glowScale = 1): void {
@@ -152,6 +153,7 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
+  const fade = !dead || s.wreckAge < 82 ? 1 : computeSplitHulkAlpha(s.wreckAge);
   const tier = dead ? 3 : s.scarTier;
   const entering = !dead && s.entryTicksLeft > 0;
   const entryT = entering ? 1 - s.entryTicksLeft / ENTRY_TICKS : 1;
@@ -187,18 +189,20 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   }
 
   // ── Deck-level life (over the hull and its damage overlays, under the turrets and core)
-  // exhaust smoke: grey idle puffs, blacker and denser with damage
-  for (let i = 0; i < STACKS.length; i++) {
-    const [x, y] = STACKS[i]!;
-    puffs(tier >= 2 ? 'v8b_c2_soot' : 'v8b_c2_smoke', 6, x, y, t, tier >= 2 ? 4 : 3, tier >= 2 ? 6 : 8, i * 5 + 1, 'top', tier >= 2 ? 0.92 : 0.8, 0.25, 0.12);
-  }
-  // progressive damage: fires that stay lit at every spot of the current tier and below
-  for (let i = 0; i < V8_C2_DAMAGE_SPOTS.length; i++) {
-    const [x, y, r, k] = V8_C2_DAMAGE_SPOTS[i]!;
-    if (k > tier) continue;
-    if (k >= 2 || tier >= 3) fire(x, y, t, i, r >= 9 && tier >= 3);
-    if (k >= 2) puffs('v8b_c2_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.75, 0.3, 0.14);
-    else puffs('v8b_c2_steam', 4, x, y - 2, t, 2, 6, 40 + i, 'over', 0.6, 0.35, 0.1);
+  if (fade > 0) {
+    // exhaust smoke: grey idle puffs, blacker and denser with damage
+    for (let i = 0; i < STACKS.length; i++) {
+      const [x, y] = STACKS[i]!;
+      puffs(tier >= 2 ? 'v8b_c2_soot' : 'v8b_c2_smoke', 6, x, y, t, tier >= 2 ? 4 : 3, tier >= 2 ? 6 : 8, i * 5 + 1, 'top', (tier >= 2 ? 0.92 : 0.8) * fade, 0.25, 0.12);
+    }
+    // progressive damage: fires that stay lit at every spot of the current tier and below (fading with split hulk)
+    for (let i = 0; i < V8_C2_DAMAGE_SPOTS.length; i++) {
+      const [x, y, r, k] = V8_C2_DAMAGE_SPOTS[i]!;
+      if (k > tier) continue;
+      if (k >= 2 || tier >= 3) fire(x, y, t, i, r >= 9 && tier >= 3, 'over', fade);
+      if (k >= 2) puffs('v8b_c2_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.75 * fade, 0.3, 0.14);
+      else puffs('v8b_c2_steam', 4, x, y - 2, t, 2, 6, 40 + i, 'over', 0.6 * fade, 0.35, 0.1);
+    }
   }
   // destroyed parts burn in their sockets
   if (!dead) {
@@ -214,13 +218,13 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     }
   }
   // sparks: buckle point of the boom and torn sections near death
-  if (tier >= 3 || stuck) {
+  if ((tier >= 3 || stuck) && fade > 0) {
     const cyc = Math.floor(t / 9);
     const k = Math.floor(t / 3) % 3;
-    if (h01(cyc) < 0.55) emit(`v8b_c2_spark_${k}`, V8_C2_BOOM_X + Math.round((h01(cyc * 5) - 0.5) * 10), 44 - 22 + Math.round(h01(cyc * 3) * 8), 'top');
+    if (h01(cyc) < 0.55) emit(`v8b_c2_spark_${k}`, V8_C2_BOOM_X + Math.round((h01(cyc * 5) - 0.5) * 10), 44 - 22 + Math.round(h01(cyc * 3) * 8), 'top', fade);
     if (h01(cyc + 99) < 0.4) {
       const spot = V8_C2_DAMAGE_SPOTS[6 + (cyc % 4)]!;
-      emit(`v8b_c2_spark_${(k + 1) % 3}`, spot[0] + Math.round((h01(cyc * 7) - 0.5) * 8), spot[1] - 4, 'top');
+      emit(`v8b_c2_spark_${(k + 1) % 3}`, spot[0] + Math.round((h01(cyc * 7) - 0.5) * 8), spot[1] - 4, 'top', fade);
     }
   }
 
@@ -344,4 +348,5 @@ export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
   ],
   chainBlastPoints: V8_BLASTS,
   overlay: v8C2Overlay,
+  hulkWhole: true,
 };

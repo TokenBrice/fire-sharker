@@ -242,12 +242,13 @@ describe('boss_c2_gantry v0.8 rig (render-only, behind ?v8art=1)', () => {
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
     expect(BOSS_C2_VISUAL_SPEC.overlay).toBe(v8C2Overlay);
+    expect(BOSS_C2_VISUAL_SPEC.hulkWhole).toBe(true);
     const known = new Set([...byId.keys(), 'boss_c2_hull']);
     const parts = ['boss_c2_gantry_turret_l', 'boss_c2_gantry_turret_r', 'boss_c2_gantry_tread_l', 'boss_c2_gantry_tread_r', 'boss_c2_gantry_crawler'];
     const seen = new Set<string>();
     for (const [phase, tier, entry, wreck, alive] of [
       [0, 0, 100, -1, parts], [0, 0, 0, -1, parts], [0, 1, 0, -1, parts.slice(1)], [1, 2, 0, -1, parts.slice(3)],
-      [1, 3, 0, -1, []], [0, 3, 0, 10, []], [0, 3, 0, 60, []],
+      [1, 3, 0, -1, []], [0, 3, 0, 10, []], [0, 3, 0, 60, []], [0, 3, 0, 100, []], [0, 3, 0, 140, []], [0, 3, 0, 155, []],
     ] as const) {
       for (let t = 0; t < 480; t += 7) {
         const out: BossOverlaySprite[] = [];
@@ -261,6 +262,20 @@ describe('boss_c2_gantry v0.8 rig (render-only, behind ?v8art=1)', () => {
           expect(Number.isFinite(o.x) && Number.isFinite(o.y), o.id).toBe(true);
           seen.add(o.id.replace(/_\d+$/, ''));
         }
+      }
+    }
+    // Whole-hulk wreck fires and soot fade with computeSplitHulkAlpha(age): 1 at 120, 0.5 at 140, 0 at 155
+    for (const [age, expected] of [[120, 1], [140, 0.5], [155, 0]] as const) {
+      const out: BossOverlaySprite[] = [];
+      v8C2Overlay({
+        time: 500.5 + age, tick: 500 + age, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0, wreckAge: age, x: 135,
+        partAlive: () => false,
+      }, out);
+      const fires = out.filter((o) => o.id.startsWith('v8b_c2_fire_') && o.alpha > 0);
+      if (expected === 0) expect(fires).toHaveLength(0);
+      else {
+        expect(fires.length).toBeGreaterThan(0);
+        expect(fires.every((o) => o.alpha === expected)).toBe(true);
       }
     }
     for (const fam of ['v8b_c2_boom_intact', 'v8b_c2_boom_buckled', 'v8b_c2_trolley', 'v8b_c2_hook', 'v8b_c2_radar', 'v8b_c2_smoke', 'v8b_c2_fire', 'v8b_c2_dust', 'v8b_c2_spark', 'boss_c2_hull']) {

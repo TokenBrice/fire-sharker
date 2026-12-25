@@ -26,6 +26,7 @@ import {
   BOSS_S7_VISUAL_SPEC,
   BOSS_S8_VISUAL_SPEC,
   BOSS_S10_VISUAL_SPEC,
+  getBossVisualSpec,
   registerBossVisualSpec,
   unregisterBossVisualSpec,
   type BossOverlaySprite,
@@ -1754,7 +1755,7 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     });
     expect(p2DockedShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
 
-    // P3 folded with both wings intact: ONE unified shadow sprite with overdrive fold scale
+    // P3 folded with both wings intact: ONE unified shadow sprite at 1.0× hull scale (no 0.78×1.12 squash mismatch)
     const p3DockedShadows = shadowsOf({
       time: 80.5,
       tick: 80,
@@ -1767,21 +1768,70 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
       partAlive: () => true,
     });
     expect(p3DockedShadows.map((o) => o.id)).toEqual(['v8b_s6_shadow_3']);
-    expect(p3DockedShadows[0]!.scaleX).toBeCloseTo(0.78, 5);
+    expect(p3DockedShadows[0]!.scaleX ?? 1).toBe(1);
+    expect(p3DockedShadows[0]!.scaleY ?? 1).toBe(1);
 
-    // P3 with wings destroyed: bare hull shadow only
-    const p3BareShadows = shadowsOf({
-      time: 80.5,
-      tick: 80,
-      phaseIndex: 2,
-      scarTier: 2,
+    // P3 with wings destroyed: bare hull shadow at 1.0× scale and outer afterburners aligned to ±84 px
+    const p3BareOut: BossOverlaySprite[] = [];
+    v8S6Overlay(
+      {
+        time: 80.5,
+        tick: 80,
+        phaseIndex: 2,
+        scarTier: 2,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        phaseTicks: 24,
+        partAlive: (id) => id === `${ID}_core`,
+      },
+      p3BareOut,
+    );
+    const p3BareShadows = p3BareOut.filter((o) => o.layer === 'shadow');
+    expect(p3BareShadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+    expect(p3BareShadows[0]!.scaleX ?? 1).toBe(1);
+    expect(p3BareShadows[0]!.scaleY ?? 1).toBe(1);
+    const p3Jets = p3BareOut.filter((o) => o.additive && (o.id as string).startsWith('v8b_s6_flame_jet_'));
+    expect(p3Jets.map((o) => o.x).sort((a, b) => a - b)).toEqual([-84, 0, 84]);
+
+    // Asymmetric docked wing (left wing docked, right wing detached in P2): bare hull shadow + individual left wing shadow
+    const p2AsymShadows = shadowsOf({
+      time: 40.5,
+      tick: 40,
+      phaseIndex: 1,
+      scarTier: 1,
       entryTicksLeft: 0,
       wreckAge: -1,
       x: 135,
-      phaseTicks: 24,
-      partAlive: (id) => id === `${ID}_core`,
+      phaseTicks: 40,
+      partAlive: (id) => id === `${ID}_wing_fl` || id === `${ID}_wing_fr`,
+      bodyPose: (idx) => (idx === 1 ? [0, 0, 0] : idx === 2 ? [68, -24, 256] : null),
     });
-    expect(p3BareShadows.map((o) => o.id)).toEqual(['v8b_s6_hull']);
+    expect(p2AsymShadows.some((o) => o.id === 'v8b_s6_hull')).toBe(true);
+    expect(p2AsymShadows.some((o) => o.id === 'v8b_s6_wing_l_3')).toBe(true);
+    expect(p2AsymShadows.some((o) => o.id === 'v8b_s6_wing_r_3')).toBe(true);
+
+    // Smooth UNDERPASS_DIP shadow transition across warning ticks 328..381 -> submerged 382
+    const dipStart = shadowsOf({
+      time: 328.5, tick: 328, phaseIndex: 2, scarTier: 2, entryTicksLeft: 0, wreckAge: -1, x: 135,
+      phaseTicks: 328, hullPresence: 2, partAlive: (id) => id === `${ID}_core`,
+    })[0]!;
+    const dipMid = shadowsOf({
+      time: 355.5, tick: 355, phaseIndex: 2, scarTier: 2, entryTicksLeft: 0, wreckAge: -1, x: 135,
+      phaseTicks: 355, hullPresence: 2, partAlive: (id) => id === `${ID}_core`,
+    })[0]!;
+    const dipEnd = shadowsOf({
+      time: 381.5, tick: 381, phaseIndex: 2, scarTier: 2, entryTicksLeft: 0, wreckAge: -1, x: 135,
+      phaseTicks: 381, hullPresence: 2, partAlive: (id) => id === `${ID}_core`,
+    })[0]!;
+    const dipSub = shadowsOf({
+      time: 382.5, tick: 382, phaseIndex: 2, scarTier: 2, entryTicksLeft: 0, wreckAge: -1, x: 135,
+      phaseTicks: 382, hullPresence: 3, partAlive: (id) => id === `${ID}_core`,
+    })[0]!;
+    expect(dipMid.y).toBeLessThan(dipStart.y);
+    expect(dipEnd.y).toBeLessThan(dipMid.y);
+    expect(Math.abs(dipEnd.y - dipSub.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(dipEnd.alpha - dipSub.alpha)).toBeLessThan(0.05);
 
     // Pre-split wreck: ONE unified shadow sprite (wings remain docked on burning hull until split)
     const wreckShadows = shadowsOf({
@@ -1893,5 +1943,83 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     // Uncoupled alarm beacon at rear car (+64, -30) and zero coupler glow_vent nodes spanning the boiler centerline (|x| < 10, |y| < 15)
     expect(s3Out.some((o) => o.id === 'v8b_cs3_lamp_red_on' && o.x === 64 && o.y === -30)).toBe(true);
     expect(s3Out.some((o) => o.id === 'v8b_cs3_glow_vent' && o.layer === 'over' && Math.abs(o.x) < 10 && Math.abs(o.y) < 15)).toBe(false);
+  });
+
+  it('Core P2-D polish: S4 ruts bound/clamped, S5 orbiting mirror wrecks suppressed, S8 eye & knuckles aligned, S9 booms/core gated, S10 Form 1/2 bounds', () => {
+    // S4 trackRuts bound to bodyIndex/partId and clamped inside canyon floor [38, 232]
+    expect(BOSS_S4_VISUAL_SPEC.trackRuts).toEqual([
+      expect.objectContaining({ bodyIndex: 0, partId: 'boss_s4_twin_leviathan_core_l', clampX: [38, 232] }),
+      expect.objectContaining({ bodyIndex: 1, partId: 'boss_s4_twin_leviathan_core_r', clampX: [38, 232] }),
+    ]);
+
+    // S5 suppresses static burning fire/soot wrecks on its 3 orbiting Frost Mirrors
+    const s5Spec = getBossVisualSpec('boss_s5_cryo_carrier')!;
+    const s5Out: BossOverlaySprite[] = [];
+    s5Spec.overlay!(
+      {
+        time: 120.5, tick: 120, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135,
+        partAlive: (id) => id === 'boss_s5_cryo_carrier_turret_rr' || id === 'boss_s5_cryo_carrier_pylon_l',
+        lastPartOffset: () => [56, 0],
+      },
+      s5Out,
+    );
+    expect(s5Out.some((o) => (o.id as string).startsWith('v8b_s5_fire_') || (o.id as string).startsWith('v8b_s5_bigsoot_'))).toBe(false);
+    for (const key of ['turret_fl', 'turret_fr', 'turret_rl']) {
+      expect(s5Spec.parts.find((p) => p.partId === `boss_s5_cryo_carrier_${key}`)!.hideWhenWrecked).toBe(true);
+    }
+
+    // S8 hullOffsetY = -22 aligns painted mantle eye to live (0, 0) sim core; grappler knuckles scaled & suppressed < 24 px
+    expect(BOSS_S8_VISUAL_SPEC.hullOffsetY).toBe(-22);
+    expect(BOSS_S8_VISUAL_SPEC.scarLayers[0]!.offsetY).toBe(-22);
+    expect(BOSS_S8_VISUAL_SPEC.cores[0]!.offsetY).toBe(0);
+    const s8ShortOut: BossOverlaySprite[] = [];
+    BOSS_S8_VISUAL_SPEC.overlay!(
+      {
+        time: 50.5, tick: 50, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135,
+        partAlive: (id) => id === 'boss_s8_arm_grappler_l' || id === 'boss_s8_storm_kraken_core',
+        partInfo: (id) => (id === 'boss_s8_arm_grappler_l' ? { dx: -32, dy: 18, hpFrac: 1 } : { dx: 0, dy: 0, hpFrac: 1 }),
+      },
+      s8ShortOut,
+    );
+    const base = s8ShortOut.find((o) => o.id === 'v8b_s8_tentacle_base')!;
+    expect(Math.abs(base.x)).toBeGreaterThanOrEqual(24);
+    expect(Math.abs(base.x)).toBeLessThanOrEqual(30);
+    expect(base.scaleX).toBeGreaterThanOrEqual(0.65);
+    expect(base.scaleX).toBeLessThanOrEqual(0.75);
+    expect(s8ShortOut.some((o) => o.id === 'v8b_s8_tentacle_knuckle')).toBe(false);
+
+    // S9 empty static core sprite IDs, strict leavesAlive === 0 gating for piston_core_2, gantry booms & inboard rail sparks
+    const s9Spec = getBossVisualSpec('boss_s9_aegis_monolith')!;
+    expect(s9Spec.cores[0]!.lockedSpriteId).toBe('');
+    expect(s9Spec.cores[0]!.baySpriteId).toBe('');
+    expect(s9Spec.cores[0]!.exposedSpriteId).toBe('');
+    expect(s9Spec.arcSocketOffsets).toContainEqual([-100, -30]);
+    expect(s9Spec.arcSocketOffsets).toContainEqual([100, -30]);
+    for (let tick = 0; tick < 80; tick += 4) {
+      const armoredOut: BossOverlaySprite[] = [];
+      s9Spec.overlay!(
+        {
+          time: tick + 0.5, tick, phaseIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: -1, x: 135,
+          partAlive: (id) => id === 'boss_s9_aegis_monolith_core' || id === 'boss_s9_portcullis_c' || id === 'boss_s9_spotlight_l' || id === 'boss_s9_carriage_l',
+          partInfo: (id) =>
+            id === 'boss_s9_aegis_monolith_core' ? { dx: 0, dy: 0, hpFrac: 0.2 }
+              : id === 'boss_s9_spotlight_l' ? { dx: -100, dy: -30, hpFrac: 1 }
+                : id === 'boss_s9_carriage_l' ? { dx: -74, dy: 20, hpFrac: 1 }
+                  : { dx: 0, dy: 46, hpFrac: 1 },
+        },
+        armoredOut,
+      );
+      expect(armoredOut.some((o) => o.id === 'v8b_s9_piston_core_2')).toBe(false);
+      expect(armoredOut.some((o) => o.id === 'v8b_s9_blast_wall_slab' && o.layer === 'under')).toBe(true);
+      const sparks = armoredOut.filter((o) => (o.id as string).startsWith('v8b_s9_rail_spark_'));
+      for (const sp of sparks) expect(sp.x).toBe(-68); // px (-74) - (-1)*6 = -68 (inboard onto rail bed)
+    }
+
+    // S10 Form 1/2 afterburner & arc sockets anchored to compact Ace Mech bounds
+    expect(BOSS_S10_VISUAL_SPEC.jetOverdrive!.afterburnerOffsets).toEqual([[0, -22]]);
+    for (const [ax, ay] of BOSS_S10_VISUAL_SPEC.arcSocketOffsets) {
+      expect(Math.abs(ax)).toBeLessThanOrEqual(24);
+      expect(Math.abs(ay)).toBeLessThanOrEqual(24);
+    }
   });
 });

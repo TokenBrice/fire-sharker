@@ -141,7 +141,7 @@ export function v8C8LiftDepth(partId: string, open: boolean, time: number, phase
   const period = BOSS_C8_CARRIER.phases[phaseIndex]?.partShutterCycle?.periodTicks ?? 0;
   if (period > 0) {
     const rem = period - age;
-    if (rem < PIT_STEP_TICKS * V8_C8_PIT_FRAMES) k = Math.min(k, Math.max(0, Math.floor(rem / PIT_STEP_TICKS)));
+    if (rem >= 0 && rem < PIT_STEP_TICKS * V8_C8_PIT_FRAMES) k = Math.min(k, Math.floor(rem / PIT_STEP_TICKS));
   }
   return k;
 }
@@ -226,7 +226,7 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Lamps: red masthead beacon; the stern deck-edge lights chase toward the round-down (landing guide);
   //    the bridge signals white; during the entrance the whole stern row flashes together.
   if (!dead) {
-    lamp('red', V8_C8_RADAR[0], V8_C8_RADAR[1] - 8, (t % 60) < 14);
+    lamp('red', V8_C8_RADAR[0], V8_C8_RADAR[1] - 1, (t % 60) < 14);
     const chase = Math.floor(t / 5) % 12;
     for (let j = 0; j < 9; j++) {
       const x = -48 + j * 12;

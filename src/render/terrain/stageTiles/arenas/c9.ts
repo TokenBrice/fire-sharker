@@ -56,13 +56,21 @@ function pipe(row: Uint8Array, x: number, offset: number, along: number, rust: b
   }
 }
 
-// Raised saddles supporting each of the two long pipes.
+const isSnowSurface = (c: number | undefined): boolean => c === 17 || c === 23 || c === 45;
+
+// Raised saddles supporting each of the two long pipes (only on solid snow, never floating over open ravines).
 function trunk(row: Uint8Array, x: number, y: number): void {
   const v = y & 63;
+  const canSaddle = v <= 3
+    && x >= 10
+    && x + 9 < row.length
+    && isSnowSurface(row[x - 10])
+    && isSnowSurface(row[x])
+    && isSnowSurface(row[x + 9]);
   for (let d = -10; d <= 13; d++) {
     const px = x + d;
     if (px < 0 || px >= row.length) continue;
-    if (v <= 3 && d <= 9) {
+    if (canSaddle && d <= 9) {
       const lit = v === 3 || d === -10;
       row[px] = lit ? 44 : v === 0 || d === 9 ? 1 : 41;
     }
@@ -73,7 +81,9 @@ function trunk(row: Uint8Array, x: number, y: number): void {
 // Stagger the bends and reverse the incline on the second crossing.
 function crossing(row: Uint8Array, y: number, left: number, right: number, reverse: boolean): void {
   if (y < -14 || y > 60) return;
-  for (let x = left - 8; x <= right + 8; x++) {
+  const x0 = Math.max(0, left - 8);
+  const x1 = Math.min(row.length - 1, right + 8);
+  for (let x = x0; x <= x1; x++) {
     const rise = Math.max(0, Math.min(reverse ? 192 - x : x - 68, 44));
     const v = rise - y;
     const u = Math.min(x - left, right - x);

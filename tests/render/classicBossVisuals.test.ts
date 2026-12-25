@@ -28,7 +28,11 @@ import { createWorldState } from '@sim/state/world';
 import { ArcadeBannerSystem, BOSS_BANNER_SUBTITLES, SECTOR_BANNER_META } from '@render/arcadeBanners';
 import {
   type BossOverlaySprite,
+  BOSS_C2_VISUAL_SPEC,
   BOSS_C3_VISUAL_SPEC,
+  BOSS_C5_VISUAL_SPEC,
+  BOSS_C6_VISUAL_SPEC,
+  BOSS_C7_VISUAL_SPEC,
   BOSS_C8_VISUAL_SPEC,
   BOSS_C9_VISUAL_SPEC,
   BOSS_C10_VISUAL_SPEC,
@@ -42,6 +46,8 @@ import {
   getBossVisualSpecForSector,
   resolveBossPartVisualState,
 } from '@render/bossVisuals';
+import { v8C8LiftDepth } from '@render/bossVisualsClassic/c8Carrier';
+import { resetV8C9OverlayMemo } from '@render/bossVisualsClassic/c9HovercraftTrio';
 import { BOSS_SHUTTER_ANIM_TICKS, huskKindForEnemyId } from '@render/livingWorld';
 import { hasGlyph, rasterizeText } from '@render/pixelFont';
 import { PixiRenderer } from '@render/renderer';
@@ -69,7 +75,14 @@ it('uses scaled C9 escort health and preserves the 18-tick spin delay across con
   expect(draw(58)).toContain('v8b_c9_ewreck_a');
 });
 
-it.each(['boss_c3_battleship', 'boss_c7_bomber_trio', 'boss_c8_carrier', 'boss_c9_hovercraft_trio'] as const)(
+it.each([
+  'boss_c2_gantry',
+  'boss_c3_battleship',
+  'boss_c7_bomber_trio',
+  'boss_c8_carrier',
+  'boss_c9_hovercraft_trio',
+  'boss_c10_mega_fortress',
+] as const)(
   'fades all %s wreck fires with the split hulk', (bossId) => {
     for (const age of [120, 140, 155]) {
       const out: BossOverlaySprite[] = [];
@@ -86,6 +99,101 @@ it.each(['boss_c3_battleship', 'boss_c7_bomber_trio', 'boss_c8_carrier', 'boss_c
     }
   },
 );
+
+it('Classic P2-D polish: C2/C5/C6/C7/C8/C9/C10 shadows, lamps, lift guard, breakup anchors & clock rewind', () => {
+  expect(BOSS_C2_VISUAL_SPEC.hulkWhole).toBe(true);
+  expect(BOSS_C6_VISUAL_SPEC.hulkOverlayOwnsShadow).toBe(true);
+  expect(BOSS_C9_VISUAL_SPEC.hulkOverlayOwnsShadow).toBe(true);
+
+  // C5 soft shadow lowered to 0.25
+  const c5Out: BossOverlaySprite[] = [];
+  BOSS_C5_VISUAL_SPEC.overlay!({
+    tick: 40, time: 40.25, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, y: 96,
+    partAlive: () => true,
+  }, c5Out);
+  expect(c5Out.find((o) => o.id === 'v8b_c5_shadow_soft')!.alpha).toBe(0.25);
+
+  // C6 white tail lamp moved to (0, -86)
+  const c6Out: BossOverlaySprite[] = [];
+  BOSS_C6_VISUAL_SPEC.overlay!({
+    tick: 10, time: 10, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, y: 96,
+    partAlive: () => true,
+  }, c6Out);
+  expect(c6Out.some((o) => o.id === 'v8b_c6_lamp_white_on' && o.x === 0 && o.y === -86)).toBe(true);
+
+  // C8 red mast beacon moved to (-75, -49) & v8C8LiftDepth stays deep when rem < 0
+  const c8Out: BossOverlaySprite[] = [];
+  BOSS_C8_VISUAL_SPEC.overlay!({
+    tick: 4, time: 4, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, y: 96,
+    partAlive: () => true,
+  }, c8Out);
+  expect(c8Out.some((o) => o.id === 'v8b_c8_lamp_red_on' && o.x === -75 && o.y === -49)).toBe(true);
+  const liftId = 'c8_overtime_lift_probe';
+  expect(v8C8LiftDepth(liftId, true, 100, 0)).toBe(-1);
+  expect(v8C8LiftDepth(liftId, false, 101, 0)).toBe(0);
+  expect(v8C8LiftDepth(liftId, false, 101 + 500, 0)).toBe(3);
+
+  // C7 anchors age < 18 shadow/bank and age = 18 break-up to live/lastPartOffset (no teleport back to ±76, -22)
+  const c7Live: BossOverlaySprite[] = [];
+  BOSS_C7_VISUAL_SPEC.overlay!({
+    tick: 200, time: 200.5, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135,
+    partAlive: () => true,
+    partInfo: (id) => (id.endsWith('_wing_l') ? { dx: -95, dy: -4, hpFrac: 0.6 } : { dx: 92, dy: -6, hpFrac: 0.9 }),
+    bossVx: () => 0.4,
+  }, c7Live);
+  const c7PreBreak: BossOverlaySprite[] = [];
+  BOSS_C7_VISUAL_SPEC.overlay!({
+    tick: 205, time: 205.5, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0, wreckAge: 5, x: 135,
+    partAlive: () => false,
+    lastPartOffset: (id) => (id.endsWith('_wing_l') ? [-95, -4] : [92, -6]),
+  }, c7PreBreak);
+  expect(c7PreBreak.some((o) => o.id === 'v8b_c7_wl_t1_bp1' && o.layer === 'shadow' && o.x === -95 + 24 && o.y === -4 + 26)).toBe(true);
+
+  // C9 anchors age = 18 spin-out to lastPartOffset, emits live hover shadow on 'shadow', and fades hulk scar/shadow
+  resetV8C9OverlayMemo();
+  const c9Live: BossOverlaySprite[] = [];
+  BOSS_C9_VISUAL_SPEC.overlay!({
+    tick: 300, time: 300.5, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, y: 100,
+    partAlive: () => true,
+    partInfo: (id) => (id.endsWith('_escort_l') ? { dx: -96, dy: 34, hpFrac: 1 } : { dx: 96, dy: 34, hpFrac: 1 }),
+  }, c9Live);
+  expect(c9Live.some((o) => o.id === 'v8b_c9_hull' && o.layer === 'shadow')).toBe(true);
+  expect(c9Live.some((o) => o.id === 'v8b_c9_escort_a' && o.layer === 'shadow')).toBe(true);
+  const c9Spin: BossOverlaySprite[] = [];
+  BOSS_C9_VISUAL_SPEC.overlay!({
+    tick: 318, time: 318.5, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0, wreckAge: 18, x: 135, y: 100,
+    partAlive: () => false,
+    lastPartOffset: (id) => (id.endsWith('_escort_l') ? [-96, 34] : [96, 34]),
+  }, c9Spin);
+  const spinA = c9Spin.find((o) => o.id.startsWith('v8b_c9_spin_a_') && o.layer === 'top')!;
+  expect(Math.abs(spinA.x - -96)).toBeLessThanOrEqual(4);
+  const c9HulkDone: BossOverlaySprite[] = [];
+  BOSS_C9_VISUAL_SPEC.overlay!({
+    tick: 455, time: 455.5, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0, wreckAge: 155, x: 135, y: 100,
+    partAlive: () => false,
+  }, c9HulkDone);
+  expect(c9HulkDone.some((o) => o.id === 'v8b_c9_scar_cmd' || o.id === 'v8b_c9_shadow_cmd')).toBe(false);
+
+  // C10 resets entryEndTime on clock rewind and fades defeat masonry with split hulk alpha
+  const c10Enter: BossOverlaySprite[] = [];
+  BOSS_C10_VISUAL_SPEC.overlay!({
+    tick: 5000, time: 5000, phaseIndex: 0, scarTier: 0, entryTicksLeft: 100, wreckAge: -1, x: 135,
+    partAlive: () => true, targetDx: 0, targetDy: 160,
+  }, c10Enter);
+  const c10Rewind: BossOverlaySprite[] = [];
+  BOSS_C10_VISUAL_SPEC.overlay!({
+    tick: 50, time: 50, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135,
+    partAlive: () => true, targetDx: 0, targetDy: 160,
+  }, c10Rewind);
+  // After clock rewind with entryTicksLeft = 0, searchlights are unlocked (no entrance pool lock)
+  expect(c10Rewind.some((o) => o.id === 'v8b_c10_pool')).toBe(false);
+  const c10FadeDone: BossOverlaySprite[] = [];
+  BOSS_C10_VISUAL_SPEC.overlay!({
+    tick: 700, time: 700, phaseIndex: 0, scarTier: 3, entryTicksLeft: 0, wreckAge: 155, x: 135,
+    partAlive: () => false,
+  }, c10FadeDone);
+  expect(c10FadeDone.some((o) => o.id.startsWith('v8b_c10_masonry_') || o.id.startsWith('v8b_c10_fire_'))).toBe(false);
+});
 
 const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
   'classic_s1',

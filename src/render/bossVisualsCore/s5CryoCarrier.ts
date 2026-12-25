@@ -411,6 +411,8 @@ export function v8S5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const [id, x, y] = TURRETS[i]!;
       const fullId = `${P}${id}`;
       if (s.partAlive(fullId)) { armour = true; continue; }
+      // Orbiting 56-px Frost Mirrors regrow on their rotating ring; suppress static soot/fire wrecks in empty air.
+      if (MIRROR_KEYS.includes(id)) continue;
       const last = s.lastPartOffset?.(fullId);
       const wx = last ? last[0] : x;
       const wy = last ? last[1] : y;
@@ -508,7 +510,7 @@ export function withV8CoreS5(base: BossVisualSpec): BossVisualSpec {
     if (p.partId === CRYO_PUMP_ID) return { ...p, liveSpriteId: V8_S5_OVERLAY_PART, wreckedSpriteId: sid('v8b_s5_pump_wreck') };
     if (p.partId.includes('_pylon_')) return { ...p, wreckedSpriteId: sid('v8b_s5_pylon_wreck') };
     if (MIRROR_KEYS.some((k) => p.partId === `${P}${k}`)) {
-      return { ...p, aimsAtPlayer: true, liveSpriteId: V8_S5_OVERLAY_PART, wreckedSpriteId: sid('v8b_s5_mirror_wreck') };
+      return { ...p, aimsAtPlayer: true, liveSpriteId: V8_S5_OVERLAY_PART, wreckedSpriteId: sid('v8b_s5_mirror_wreck'), hideWhenWrecked: true };
     }
     return { ...p, aimsAtPlayer: true };
   });

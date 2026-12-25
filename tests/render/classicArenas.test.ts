@@ -95,3 +95,50 @@ describe.each(sectors)('%s boss arena', sector => {
     expect(field.originLogicalPx).toBe(origin);
   });
 });
+
+it('Classic arena polish: C2 footing/quay, C4 abutment/buffer, C5 concrete shadow, C7 pier reflections, C9 ravine saddles', async () => {
+  // C2: west quay recess <= 20 (x >= 20 stays concrete) and east footing at t=526 never stamps concrete SHADE (30) into jungle (>= 244)
+  const c2Data = (await loadStageTiles('classic_s2'))!;
+  const c2Field = new StageTileField('classic_s2', CLASSIC_TILEMAPS.classic_s2, c2Data);
+  const c2Start = classicStageTotalScrollPx('classic_s2') + 8;
+  const c2Recess = c2Field.rowCodesAt(c2Start + 180);
+  expect(c2Recess[20]!).toBeLessThan(SPECIAL_BASE);
+  const c2Foot = c2Field.rowCodesAt(c2Start + 526);
+  for (let x = 244; x < 272; x++) expect(c2Foot[x]!).toBeLessThanOrEqual(22);
+
+  // C4: south abutment masonry at y=10 (edge < 24 not open water) and x=44 rail buffer at y=14
+  const c4Data = (await loadStageTiles('classic_s4'))!;
+  const c4Field = new StageTileField('classic_s4', CLASSIC_TILEMAPS.classic_s4, c4Data);
+  const c4Start = classicStageTotalScrollPx('classic_s4') + 8;
+  const c4Abut = c4Field.rowCodesAt(c4Start + 10);
+  expect(c4Abut[12]!).toBeLessThan(SPECIAL_BASE);
+  const c4Buf = c4Field.rowCodesAt(c4Start + 14);
+  expect(c4Buf[44]!).toBe(44);
+
+  // C5: concrete apron beside parapet (x = 50 >= sand edge at t = 210) receives SEAM/PATCH shadow, never brown sand 27
+  const c5Data = (await loadStageTiles('classic_s5'))!;
+  const c5Field = new StageTileField('classic_s5', CLASSIC_TILEMAPS.classic_s5, c5Data);
+  const c5Start = classicStageTotalScrollPx('classic_s5') + 8;
+  const c5Row = c5Field.rowCodesAt(c5Start + 210);
+  expect([39, 41]).toContain(c5Row[50]!);
+
+  // C7: lock pier (phase=232) does not emit gold/blue window reflection codes 41/19 in canal water off pier tips
+  const c7Data = (await loadStageTiles('classic_s7'))!;
+  const c7Field = new StageTileField('classic_s7', CLASSIC_TILEMAPS.classic_s7, c7Data);
+  const c7Start = classicStageTotalScrollPx('classic_s7') + 8 + 96;
+  for (let p = 200; p < 264; p++) {
+    const r = c7Field.rowCodesAt(c7Start + p);
+    // Just outboard of west pier tip (edge = 48 + 22 = 70 -> water starts at x = 70)
+    for (let x = 70; x < 82; x++) {
+      expect(r[x] === 41 || r[x] === 19).toBe(false);
+    }
+  }
+
+  // C9: trunk saddles never float over open ravine void at phase=128 (left trunk at x=26 over ravine 132)
+  const c9Data = (await loadStageTiles('classic_s9'))!;
+  const c9Field = new StageTileField('classic_s9', CLASSIC_TILEMAPS.classic_s9, c9Data);
+  const c9Start = classicStageTotalScrollPx('classic_s9') + 8;
+  const c9Rav = c9Field.rowCodesAt(c9Start + 960 + 128);
+  // Support edge at x = 26 - 10 = 16 stays ravine void/wall, not concrete saddle 44/41
+  expect(c9Rav[16] === 44 || c9Rav[16] === 41).toBe(false);
+});

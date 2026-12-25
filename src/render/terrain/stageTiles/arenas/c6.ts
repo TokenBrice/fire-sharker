@@ -84,6 +84,11 @@ function apron(row: Uint8Array, y: number, seed: number): void {
   }
 }
 
+function wrapDelta(t: number, center: number): number {
+  const d = ((t - center) % LOOP + LOOP) % LOOP;
+  return d >= LOOP / 2 ? d - LOOP : d;
+}
+
 export function paintC6(row: Uint8Array, y: number): void {
   const t = y % LOOP;
   // Sample only open sand east of the maze, sliding the source along
@@ -93,6 +98,20 @@ export function paintC6(row: Uint8Array, y: number): void {
     row[x] = row[176 + ((x + (t >> 2)) % 96)]!;
   }
   if (y >= 52) row.copyWithin(176, 80, 176);
+
+  // Paint wind-blown sand drifts BEFORE aprons, hangars, and stone walls so dunes never stamp over masonry/roofs,
+  // and wrap delta modulo LOOP so `t - 26` never shears off at the `t = 0 / 768` seam.
+  drift(row, wrapDelta(t, 26), 214, 52);
+  if (y >= 28) drift(row, wrapDelta(t, 64), 28, 62);
+  drift(row, wrapDelta(t, 292), 186, 73);
+  drift(row, wrapDelta(t, 323), 33, 44);
+  drift(row, wrapDelta(t, 380), 164, 47);
+  drift(row, wrapDelta(t, 445), 240, 64);
+  drift(row, wrapDelta(t, 492), 63, 59);
+  drift(row, wrapDelta(t, 600), 144, 86);
+  drift(row, wrapDelta(t, 678), 29, 73);
+  drift(row, wrapDelta(t, 703), 183, 40);
+
   if (y >= 28) wall(row, y - 28, 40, 72, 10);
   if (y >= 52) wall(row, y - 52, 120, 152, 10);
 
@@ -101,22 +120,13 @@ export function paintC6(row: Uint8Array, y: number): void {
   hangar(row, t - 148, -8, 66);
   hangar(row, t - 211, 224, 58);
   hangar(row, t - 522, 198, 84);
-  wall(row, t - 89, 248, 260, 42);
+  // Draw horizontal L-wall legs before vertical legs so masonry corners bond cleanly without top-lip cuts.
   wall(row, t - 81, 204, 260, 12);
-  wall(row, t - 343, 36, 52, 38);
+  wall(row, t - 89, 248, 260, 42);
   wall(row, t - 331, -4, 52, 16);
+  wall(row, t - 343, 36, 52, 38);
   wall(row, t - 366, 62, 82, 10);
   wall(row, t - 505, 10, 68, 14);
-  wall(row, t - 649, 210, 226, 38);
   wall(row, t - 637, 210, 264, 16);
-  drift(row, t - 26, 214, 52);
-  drift(row, t - 64, 28, 62);
-  drift(row, t - 292, 186, 73);
-  drift(row, t - 323, 33, 44);
-  drift(row, t - 380, 164, 47);
-  drift(row, t - 445, 240, 64);
-  drift(row, t - 492, 63, 59);
-  drift(row, t - 600, 144, 86);
-  drift(row, t - 678, 29, 73);
-  drift(row, t - 703, 183, 40);
+  wall(row, t - 649, 210, 226, 38);
 }

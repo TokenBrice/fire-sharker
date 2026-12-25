@@ -335,11 +335,11 @@ function emitInterceptorOverdrive(
     scaleX: 0.9,
     scaleY: 1.85,
   });
-  // Twin + centerline roaring crimson-cyan afterburners
+  // Twin + centerline roaring crimson-cyan afterburners (outer nozzles aligned to baked ±84 px booms)
   const nozzles: readonly (readonly [number, number, number])[] = [
-    [-64, -40, 0.95],
+    [V8_S6_BOOMS[0]![0], V8_S6_BOOMS[0]![1], 0.95],
     [0, -48, 1.15],
-    [64, -40, 0.95],
+    [V8_S6_BOOMS[1]![0], V8_S6_BOOMS[1]![1], 0.95],
   ];
   for (let i = 0; i < nozzles.length; i++) {
     const [nx, ny, sc] = nozzles[i]!;
@@ -438,10 +438,27 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   ] as const;
 
   // ── Altitude: on entry the shadow sweeps in from far away across the cloud deck while the ship descends; it
-  //    breathes gently in flight and closes in as the burning wreck loses height.
+  //    breathes gently in flight, transitions smoothly across the P3 UNDERPASS_DIP warning/submerged window
+  //    (328t surfaced, 54t dive warning, 60t submerged, 54t rise warning = 496t), and closes in as the wreck falls.
   const e = entering ? clamp01(s.entryTicksLeft / ENTRY_TICKS) : 0;
   const far = 1 + 3.4 * e ** 1.3;
-  const descend = dead ? clamp01(age / HULK_AGE) * 0.3 : presence === 3 ? 0.56 : presence === 2 ? 0.22 : 0;
+  let dipT = 0;
+  if (!dead) {
+    if (presence === 3) {
+      dipT = 1;
+    } else if (presence === 2) {
+      let f = 0.5;
+      if (s.phaseTicks !== undefined) {
+        const u = mod(s.phaseTicks, 496);
+        if (u >= 328 && u < 382) f = (u - 328) / 54;
+        else if (u >= 442 && u < 496) f = (496 - u) / 54;
+      }
+      dipT = f * f * (3 - 2 * f);
+    }
+  }
+  const descend = dead ? clamp01(age / HULK_AGE) * 0.3 : 0.56 * dipT;
+  const shadowScale = 1 - (1 - UNDERPASS_SCALE) * dipT;
+  const shadowAlpha = 0.95 * (1 - 0.52 * dipT);
   const bobX = dead ? 0 : Math.round(1.2 * Math.sin(t / 90));
   const bobY = dead ? 0 : Math.round(1.8 * Math.sin(t / 64 + 1));
   const sdx = Math.round(V8_S6_FLY_SHADOW[0] * far * (1 - descend)) + bobX;
@@ -462,13 +479,13 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const engines = v8S6EngineStates(dead ? 2 : s.phaseIndex, tier, dead ? () => false : engineAlive, [0, 0, 0, 0]);
 
   if (!split) {
-    const hullShadowExtra: SpriteExtra | undefined = overdrive
-      ? { scaleX: 1 - 0.22 * foldT, scaleY: 1 + 0.12 * foldT }
+    // Match hull shadow scale to the rendered 1.0× hull (modulated only by smooth UNDERPASS_DIP scale).
+    const hullShadowExtra: SpriteExtra | undefined = dipT > 0
+      ? { scaleX: shadowScale, scaleY: shadowScale }
       : undefined;
     // Emit ONE unified shadow silhouette (`v8b_s6_shadow_${sweep}` = exact hull + docked-wings union) whenever both
-    // outer wings are docked (P1, docked P2, pre-split wreck, or P3 with both wings intact) so the full ±127 px
-    // wingspan casts a shadow with zero double-darkening. When wings detach (P2 drones emit their own shadows in
-    // `emitDetachedWingDrone`) or are destroyed (P3), emit only the bare `v8b_s6_hull` shadow.
+    // outer wings are docked (zero double-darkening). When asymmetric (`wingDocked(0) !== wingDocked(1)`), emit the
+    // bare `v8b_s6_hull` shadow plus the remaining docked wing's shadow individually in the wing loop below.
     const wingDocked = (i: 0 | 1): boolean => {
       if (dead) return true;
       const w = wingDrones[i]!;
@@ -476,8 +493,9 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (s.phaseIndex >= 2 && !(s.partAlive(FRONT[i]!) || s.partAlive(REAR[i]!))) return false;
       return true;
     };
-    const shadowId = wingDocked(0) && wingDocked(1) ? `v8b_s6_shadow_${sweep}` : 'v8b_s6_hull';
-    pushSprite(out, shadowId, sdx, sdy, 'shadow', presence === 2 ? 0.76 : 0.95, false, 0xffffff, hullShadowExtra);
+    const bothDocked = wingDocked(0) && wingDocked(1);
+    const shadowId = bothDocked ? `v8b_s6_shadow_${sweep}` : 'v8b_s6_hull';
+    pushSprite(out, shadowId, sdx, sdy, 'shadow', shadowAlpha, false, 0xffffff, hullShadowExtra);
 
     // ── Outer wings: P1 docked intact wings, P2 detached LIVE wing-drones only, P3 folded bare interceptor!
     for (let i = 0; i < wingDrones.length; i++) {
@@ -505,8 +523,27 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
             scaleY: 1 + 0.14 * foldT,
           }
         : undefined;
-      // Docked wings are baked into the unified `v8b_s6_shadow_${sweep}` silhouette emitted above (zero overlap);
-      // detached P2 wing-drones emit their own independent shadows in `emitDetachedWingDrone`.
+      // When only one wing remains docked (asymmetric P2/P3), emit its shadow individually alongside `v8b_s6_hull`.
+      if (!bothDocked) {
+        const wingShadowExtra: SpriteExtra | undefined = foldExtra
+          ? {
+              ...(foldExtra.rotation !== undefined ? { rotation: foldExtra.rotation } : {}),
+              scaleX: (foldExtra.scaleX ?? 1) * shadowScale,
+              scaleY: (foldExtra.scaleY ?? 1) * shadowScale,
+            }
+          : hullShadowExtra;
+        pushSprite(
+          out,
+          `v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`,
+          wingX + sdx,
+          wingY + sdy,
+          'shadow',
+          shadowAlpha,
+          false,
+          0xffffff,
+          wingShadowExtra,
+        );
+      }
       // ── Under the hull: contrails off the wingtip pods, booster flames, the outer wings
       const px = side * (podX - inward);
       const py = podY - (overdrive ? Math.round(6 * foldT) : 0);
@@ -731,16 +768,18 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   }
 
   // Match the renderer's hull transform about the boss origin, including folded wings and exhaust.
+  // Shadows already interpolate smoothly via `dipT` (position, scale and alpha) so avoid snapping them at presence 3.
   if (presence === 3) {
     for (let i = first; i < out.length; i++) {
       const sprite = out[i]!;
+      sprite.tint = UNDERPASS_TINT;
+      delete sprite.flashPartId;
+      if (sprite.layer === 'shadow') continue;
       sprite.x = Math.round(sprite.x * UNDERPASS_SCALE);
       sprite.y = Math.round(sprite.y * UNDERPASS_SCALE);
       sprite.scaleX = (sprite.scaleX ?? 1) * UNDERPASS_SCALE;
       sprite.scaleY = (sprite.scaleY ?? 1) * UNDERPASS_SCALE;
       sprite.alpha *= UNDERPASS_ALPHA;
-      sprite.tint = UNDERPASS_TINT;
-      delete sprite.flashPartId;
     }
   }
 }

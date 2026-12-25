@@ -1,4 +1,4 @@
-import { h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -209,15 +209,17 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entering = !dead && s.entryTicksLeft > 0;
   const hulk = dead && age >= 82;
   // the hulk fades out with the renderer's split-hulk alpha (1 until 125, 0 by 155): the trestles go with it
-  const fade = !dead || age < 125 ? 1 : Math.max(0, 1 - (age - 125) / 30);
-  // trestles are screen-fixed: undo the boss's entry glide (the ground has stopped scrolling for the fight)
-  const by = entering ? Math.min(HOVER_Y, ENTRY_Y0 + ENTRY_SPEED * (ENTRY_TICKS - s.entryTicksLeft + (t - tick))) : HOVER_Y;
+  const fade = !dead || age < 82 ? 1 : computeSplitHulkAlpha(age);
+  // trestles ride the scrolling north-south viaduct rails (x=68, 204); undo boss entry glide while settling to HOVER_Y
+  const by = entering
+    ? (s.y ?? Math.min(HOVER_Y, ENTRY_Y0 + ENTRY_SPEED * (ENTRY_TICKS - s.entryTicksLeft + (t - tick))))
+    : HOVER_Y;
   const dy = HOVER_Y - by;
   const tx = 135 - s.x;
 
-  // ── Ground: trestles (with their shadow far down on the gorge floor), bogies rolling with the traverse, hull shadow
+  // ── Ground: transverse gantry trestles seated onto the scrolling viaduct deck + fortress traverse bogies + viaduct end-trucks
   for (const ty of V8_C4_TRESTLE_YS) {
-    emit('v8b_c4_trestle_sil', tx + V8_C4_TRESTLE_SHADOW[0], ty + dy + V8_C4_TRESTLE_SHADOW[1], 'under', 0.45 * fade);
+    emit('v8b_c4_trestle_sil', tx + 4, ty + dy + 6, 'under', 0.36 * fade);
     emit('v8b_c4_trestle', tx, ty + dy, 'under', fade);
   }
   if (!hulk) {
@@ -226,6 +228,14 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     emit('v8b_c4_hull_sil', V8_C4_HULL_SHADOW[0], V8_C4_HULL_SHADOW[1], 'under', 0.5);
   } else {
     emit('v8b_c4_wreck_sil', V8_C4_HULL_SHADOW[0] - 4, V8_C4_HULL_SHADOW[1] - 6, 'under', 0.5 * fade);
+  }
+  // End-bogie rail trucks anchoring both gantry trestles onto the scrolling viaduct main tracks (x = 68 & 204)
+  if (fade > 0) {
+    const vf = mod(Math.floor(t / V8_C4_BOGIE_PX), V8_C4_BOGIE_FRAMES);
+    for (const ty of V8_C4_TRESTLE_YS) {
+      emit(`v8b_c4_bogie_${vf}`, tx - 67, ty + dy, 'under', fade);
+      emit(`v8b_c4_bogie_${vf}`, tx + 69, ty + dy, 'under', fade);
+    }
   }
 
   // ── Progressive damage: tier-1 hits smoulder, tier-2 holes pour soot, tier-3 hits are open fires

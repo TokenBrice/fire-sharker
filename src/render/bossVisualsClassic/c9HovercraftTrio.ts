@@ -279,9 +279,12 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     } else if (m.alive) {
       m.alive = false;
       if (dead) {
-        // alive at the core's death: the renderer holds it at its socket until `WRECK_PART_HIDE_AGE`, then it spins out
+        // alive at the core's death: anchor spin-out origin to its last live offset (never snap back to nominal socket)
+        const last = s.lastPartOffset?.(e.id);
+        const ox = last ? last[0] : m.dx;
+        const oy = last ? last[1] : m.dy;
         m.deathT = tick - age + WRECK_PART_HIDE_AGE;
-        m.wx = s.x + e.nominal[0]; m.wy = by + e.nominal[1];
+        m.wx = s.x + ox; m.wy = by + oy;
       } else {
         m.deathT = t;
         m.wx = s.x + m.dx; m.wy = by + m.dy;
@@ -295,32 +298,50 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (!Number.isNaN(m.deathT) && t - m.deathT >= V8_C9_SPIN_TICKS) downedEscort(ESCORTS[i]!, m, s, t);
   }
 
-  // ── Command craft
+  // ── Command craft & live escorts: emit snow plumes first, then live hover shadows on `'shadow'` (scaled for
+  //    AIR_SHADOW_ALPHA = 0.62) plus feathered penumbra on `'under'` so snow plumes never occlude hover shadows.
   const hulk = dead && age >= 82;
   if (!dead) {
-    const bob = Math.round(Math.sin(t / 19));
-    emit('v8b_c9_shadow_cmd', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'under', 0.38);
     plume(0, 0, 1, t, 1, 1);
+  } else if (!hulk && age < 30) {
+    plume(0, 0, 1, t, 1, 1 - age / 30);
+  }
+  for (let i = 0; i < ESCORTS.length; i++) {
+    if (!MEMO[i]!.alive) continue;
+    const p = ESCORT_INFO[i]!;
+    plume(Math.round(p.dx), Math.round(p.dy), 0.68, t, 3 + i, 0.85);
+  }
+
+  if (!dead) {
+    const bob = Math.round(Math.sin(t / 19));
+    emit('v8b_c9_hull', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'shadow', 0.36);
+    emit('v8b_c9_shadow_cmd', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'under', 0.2);
     emit(`v8b_c9_cushion_cmd_${(tick >> 2) % V8_C9_FRAMES.cushion}`, 0, 0, 'under');
     emit(`v8b_c9_ripple_cmd_${(tick >> 1) % V8_C9_FRAMES.ripple}`, 0, 0, 'over');
   } else if (!hulk) {
     // settling: the cushion dies and the shadow closes in as the hull drops onto the ice
     const p = Math.min(1, age / 70);
-    emit('v8b_c9_shadow_cmd', Math.round(V8_C9_CMD_SHADOW[0] - 7 * p), Math.round(V8_C9_CMD_SHADOW[1] - 9 * p), 'under', 0.38);
-    if (age < 30) plume(0, 0, 1, t, 1, 1 - age / 30);
+    const sx = Math.round(V8_C9_CMD_SHADOW[0] - 7 * p);
+    const sy = Math.round(V8_C9_CMD_SHADOW[1] - 9 * p);
+    emit('v8b_c9_hull', sx, sy, 'shadow', 0.36);
+    emit('v8b_c9_shadow_cmd', sx, sy, 'under', 0.2);
   } else {
-    emit('v8b_c9_scar_cmd', 0, 4, 'under', 0.9);
-    emit('v8b_c9_shadow_cmd', 3, 4, 'under', 0.34);
+    const hulkFade = computeSplitHulkAlpha(age);
+    if (hulkFade > 0) {
+      emit('v8b_c9_scar_cmd', 0, 4, 'under', 0.9 * hulkFade);
+      emit('v8b_c9_shadow_cmd', 3, 4, 'under', 0.34 * hulkFade);
+    }
   }
 
-  // ── Live escorts: shadow, cushion and plume under; skirt ripple, damage, fans, turret and lamps on top of the part
+  // ── Live escorts: hover shadow & cushion under; skirt ripple, damage, fans, turret and lamps on top of the part
   for (let i = 0; i < ESCORTS.length; i++) {
     if (!MEMO[i]!.alive) continue;
+    const e = ESCORTS[i]!;
     const p = ESCORT_INFO[i]!;
     const x = Math.round(p.dx), y = Math.round(p.dy);
     const bob = Math.round(Math.sin(t / 17 + i * 2.1));
-    emit('v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.38);
-    plume(x, y, 0.68, t, 3 + i, 0.85);
+    emit(`v8b_c9_escort_${e.key}`, x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'shadow', 0.36);
+    emit('v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.2);
     emit(`v8b_c9_cushion_esc_${((tick >> 2) + i * 2) % V8_C9_FRAMES.cushion}`, x, y, 'under');
   }
   // (the command fans and damage go 'over' the command hull; escort furniture goes 'top', over the escort parts)
@@ -492,4 +513,5 @@ export const BOSS_C9_VISUAL_SPEC: BossVisualSpec = {
   chainBlastPoints: makeChainBlastPoints(40, 52),
   overlay: v8C9Overlay,
   hulkWhole: true,
+  hulkOverlayOwnsShadow: true,
 };

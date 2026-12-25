@@ -74,8 +74,24 @@ const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
 const V8_SCARS: readonly BossScarLayerSpec[] = [];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
 const V8_RUTS: readonly BossTrackRutSpec[] = [
-  { offsetX: -V8_S4_TRACK_X[0], startOffsetY: TRACK_END_Y, widthPx: 14, maxLengthPx: 160 },
-  { offsetX: V8_S4_TRACK_X[0], startOffsetY: TRACK_END_Y, widthPx: 14, maxLengthPx: 160 },
+  {
+    offsetX: -V8_S4_TRACK_X[0],
+    startOffsetY: TRACK_END_Y,
+    widthPx: 14,
+    maxLengthPx: 160,
+    bodyIndex: 0,
+    partId: `${P}core_l`,
+    clampX: [38, 232],
+  },
+  {
+    offsetX: V8_S4_TRACK_X[0],
+    startOffsetY: TRACK_END_Y,
+    widthPx: 14,
+    maxLengthPx: 160,
+    bodyIndex: 1,
+    partId: `${P}core_r`,
+    clampX: [38, 232],
+  },
 ];
 const V8_BLASTS = makeChainBlastPoints(92, 120);
 

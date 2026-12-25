@@ -13,7 +13,10 @@ function wallWidth(y: number): number {
 function parapet(row: Uint8Array, x: number, y: number, d: number, right: boolean): void {
   const width = wallWidth(y);
   if (d >= width) {
-    if (d + (right ? 8 : -8) < wallWidth(y + 8) && y >= -8 && y < 132) row[x] = 27;
+    if (d + (right ? 8 : -8) < wallWidth(y + 8) && y >= -8 && y < 132) {
+      const cur = row[x]!;
+      row[x] = cur === SLAB ? SEAM : cur === SEAM ? PATCH : 27;
+    }
     return;
   }
   if (y < 7 || (d >= 24 && y >= 118 && y < 125)) {

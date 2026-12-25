@@ -1,4 +1,4 @@
-import { h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -145,6 +145,7 @@ let used = 0;
 let target: BossOverlaySprite[] = [];
 /** Sim time at which the current entrance ends (render-only memory; drives the searchlights' hand-over). */
 let entryEndTime = -1e9;
+let lastTime = -1e9;
 
 function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
   const existing = POOL[used];
@@ -172,10 +173,11 @@ function puffs(prefix: string, frames: number, x: number, y: number, time: numbe
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over'): void {
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+  if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c10_glow_amber', x, y - 4, layer, (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c10_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
+  emit('v8b_c10_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(`v8b_c10_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
 function lamp(id: 'red' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
@@ -188,15 +190,16 @@ function lamp(id: 'red' | 'amber', x: number, y: number, on: boolean, glow = 1):
 }
 
 /** Masonry chunk breaking off `(x, y)`, falling `fall` px down the wall face, then a dust burst (cycle `period`). */
-function masonry(x: number, y: number, fall: number, time: number, seed: number, period: number, layer: BossOverlayLayer): void {
+function masonry(x: number, y: number, fall: number, time: number, seed: number, period: number, layer: BossOverlayLayer, alpha = 1): void {
+  if (alpha <= 0) return;
   const cyc = Math.floor((time + seed * 13) / period);
   const u = mod(time + seed * 13, period);
   const jx = Math.round((h01(cyc * 7 + seed) - 0.5) * 8);
   if (u < 10) {
     const f = u / 10;
-    emit(`v8b_c10_masonry_${(cyc + seed) & 3}`, x + jx + Math.round(f * 2), Math.round(y + fall * f * f), layer);
+    emit(`v8b_c10_masonry_${(cyc + seed) & 3}`, x + jx + Math.round(f * 2), Math.round(y + fall * f * f), layer, alpha);
   } else if (u < 22) {
-    emit(`v8b_c10_dust_${Math.min(3, Math.floor((u - 10) / 3))}`, x + jx + 2, y + fall, layer, 0.85);
+    emit(`v8b_c10_dust_${Math.min(3, Math.floor((u - 10) / 3))}`, x + jx + 2, y + fall, layer, 0.85 * alpha);
   }
 }
 
@@ -214,6 +217,8 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
   const age = dead ? s.wreckAge : 0;
   const tier = dead ? 4 : s.scarTier;
   const entering = !dead && s.entryTicksLeft > 0;
+  if (t < lastTime - 2) entryEndTime = -1e9;
+  lastTime = t;
   if (entering) entryEndTime = t + s.entryTicksLeft;
   const entryT = entering ? 1 - s.entryTicksLeft / ENTRY_TICKS : 1;
   const sinceEntry = t - entryEndTime;
@@ -332,19 +337,19 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
   // ── Defeat: fires all over the burning shell, black columns, sparks and falling masonry; once the hulk shows
   //    (age >= 82) the collapsed keep and the bastion pits keep burning while the shell fades.
   if (dead) {
-    const fade = age < 82 ? 1 : Math.max(0, 1 - (age - 82) / 70);
+    const fade = age < 82 ? 1 : computeSplitHulkAlpha(age);
     if (fade > 0) {
       const spots: readonly (readonly [number, number])[] = age < 82
         ? [[-60, 60], [58, -52], [0, -30], [-78, -16], [78, 4], [-20, 40], [34, 56], [-50, -60]]
         : [[-6, -30], [12, -24], [-58, 60], [60, -52], [-78, -14], [0, 34]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0, 'top');
+        fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
         if (i % 2 === 0) puffs('v8b_c10_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.18);
       }
       const cyc = Math.floor(t / 6);
       if (h01(cyc + 77) < 0.6) emit(`v8b_c10_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 200), Math.round((h01(cyc * 11) - 0.5) * 150), 'top', fade);
-      for (let i = 0; i < 4; i++) masonry(Math.round((h01(i * 5 + 3) - 0.5) * 200), Math.round((h01(i * 7 + 1) - 0.5) * 120), 11, t, 50 + i, 34, 'top');
+      for (let i = 0; i < 4; i++) masonry(Math.round((h01(i * 5 + 3) - 0.5) * 200), Math.round((h01(i * 7 + 1) - 0.5) * 120), 11, t, 50 + i, 34, 'top', fade);
     }
   }
   target = [];
