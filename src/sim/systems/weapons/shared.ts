@@ -710,10 +710,11 @@ export function overhaulBossHitScaleBps(
           sweepScale = maxInt(clampScale, floorScale);
         } else if (e0Clamp > 0 && e0 * 2 < e0Clamp) {
           const g = divTrunc((e0Clamp - e0 * 2) * BPS_ONE, e0Clamp);
+          const wg = scaleBps(w, g);
           const realScale = e1Real <= 0 ? target : minInt(divTrunc(target * e0, e1Real), maxScale);
-          // Blend toward the exact capped outside scale (`clampScale`) so the grazing lift on `e0 > 0`
-          // shares the `e0 === 0` ceiling and never spikes above `outsideCap` across `e0 > 0 -> 0`.
-          sweepScale = realScale + divTrunc((clampScale - realScale) * g, BPS_ONE);
+          // Weight the grazing blend by `w` so the radial/angular transition stays smooth as `w -> 0`,
+          // while sharing the exact capped `clampScale` ceiling at full radial weight (`w === BPS_ONE`).
+          sweepScale = realScale + divTrunc((clampScale - realScale) * wg, BPS_ONE);
         }
       }
     }

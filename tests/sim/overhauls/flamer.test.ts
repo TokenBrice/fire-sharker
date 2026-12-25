@@ -1513,6 +1513,22 @@ describe('O04-5 Fire Shark sweep calibration — boundary continuity, leaned fla
     part.radiusFx = 3_072;
     part.x = cx + fxFromInt(-74);
     part.y = cy - 60_718;
+    const scIn = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+    part.y = cy - 60_719;
+    const scOut = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+    expect(Math.max(scIn / scOut, scOut / scIn), `60,718->60,719 (${scIn}->${scOut})`).toBeLessThanOrEqual(2.5);
+    // Explicit angular/radial transition regression: r = 20 (5_120 Fx), ahead = 195 px, dx = -164 -> -165 px.
+    part.radiusFx = fxFromInt(20);
+    part.y = cy - fxFromInt(195);
+    part.x = cx + fxFromInt(-164);
+    const scAngIn = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+    part.x = cx + fxFromInt(-165);
+    const scAngOut = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
+    expect(Math.max(scAngIn / scAngOut, scAngOut / scAngIn), `ahead=195 dx=-164->-165 (${scAngIn}->${scAngOut})`).toBeLessThanOrEqual(2.5);
+    // Restore original fixture state for the existing assertions immediately below.
+    part.radiusFx = 3_072;
+    part.x = cx + fxFromInt(-74);
+    part.y = cy - 60_718;
     const e0Before = FLAMER_BEHAVIOR.bossVolleyExpectation(REG, tier, 6, 0, { cx, cy, tx: part.x, ty: part.y, tr: part.radiusFx }, false);
     const e1Before = FLAMER_BEHAVIOR.bossVolleyExpectation(REG, tier, 6, fam(HYDRA, 2), { cx, cy, tx: part.x, ty: part.y, tr: part.radiusFx }, false, shot.shotClass, variant);
     const scaleBefore = overhaulBossHitScaleBps(REG, FLAMER_BEHAVIOR, p, shot, part, false);
