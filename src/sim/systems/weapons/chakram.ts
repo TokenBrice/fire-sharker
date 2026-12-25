@@ -49,6 +49,9 @@
  * Per-shot marks on primary `STANDARD` Chakram discs:
  *   `orbitAngleAng` = packed `bossVolleyVariant`: `(skewAng << 4) | (isGuillotineVolley << 3) | (tempoStacks & 7)`
  *                     (`0` for plain straight cold volleys; `STANDARD` shots never run the `ORBIT` stepper).
+ *   `anchorState`   = `CHAKRAM_RELAYED_ANCHOR_STATE` (`1`) once Wingmate Relay has paid for this disc (`ANCHOR`
+ *                     readers always gate on `shotBehavior === SHOT_BEHAVIOR.ANCHOR`; leaves `orbitCenterPilot`
+ *                     free for co-op partner stamps like Solar Flare and Flak Storm).
  *   `conditionBps`  = fire-time `SAWLANCE` condition level (`0..10_000`), refined with `SLINGSHOT` state in
  *                     `bossConditionBps`.
  */
@@ -176,8 +179,8 @@ const CHAKRAM_TEMPO_MISS_COOLDOWN_TICKS = 10;
 /** Grace window (ticks) after catching a core disc during which a dropped core does not penalize Tempo. */
 export const CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS = 18;
 export const CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS = 30;
-/** Hashed per-shot mark (`shot.orbitCenterPilot`) preventing one disc from paying Wingmate Relay twice. */
-const CHAKRAM_RELAYED_MARK = -3;
+/** Per-shot flag (`shot.anchorState`, unused on `STANDARD` shots) preventing one disc from paying Wingmate Relay twice without colliding with partner `orbitCenterPilot` stamps (Solar Flare, Flak Storm). */
+const CHAKRAM_RELAYED_ANCHOR_STATE = 1;
 
 /** Overhaul secondary tuning. */
 const APEX_SAW_EXTRA_RADIUS_FX = 1_024;
@@ -536,7 +539,7 @@ function handleMissedDisc(
 ): void {
   if (!plane.active || plane.status !== 'Alive') return;
   if (!isCoreDisc(shot)) return;
-  if (shot.orbitCenterPilot === CHAKRAM_RELAYED_MARK) return;
+  if (shot.anchorState === CHAKRAM_RELAYED_ANCHOR_STATE) return;
   const regs = p.overhaulRegs;
   const stacks = regs[CHAKRAM_REG.TEMPO_STACKS]!;
   if (stacks <= 0) return;
@@ -1041,10 +1044,10 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           catchEligible &&
           shotRank2 >= 3 &&
           partnerAlive &&
-          shot.orbitCenterPilot !== CHAKRAM_RELAYED_MARK &&
+          shot.anchorState !== CHAKRAM_RELAYED_ANCHOR_STATE &&
           fxWithinRadius(shot.x, shot.y, partner.x, partner.y, CHAKRAM_CATCH_RADIUS_FX)
         ) {
-          shot.orbitCenterPilot = CHAKRAM_RELAYED_MARK;
+          shot.anchorState = CHAKRAM_RELAYED_ANCHOR_STATE;
           triggerKineticCatch(ctx, p, plane, partner, madeContact, core);
         }
 

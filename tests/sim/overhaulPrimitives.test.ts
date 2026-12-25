@@ -62,6 +62,7 @@ import {
   OVERHAUL_BOSS_BUDGET_BPS,
   OVERHAUL_BOSS_TARGET_MAX_BPS,
   OVERHAUL_BOSS_TARGET_MIN_BPS,
+  SEGMENT_FLAG,
   SHARD_DAMAGE_BPS,
   SHARD_MAX_AGE_TICKS,
   SHOT_BEHAVIOR,
@@ -75,7 +76,9 @@ import {
   countPilotAnchors,
   countPilotOrbiters,
   createBaseWeaponBehavior,
+  damageSegmentWith,
   ensureOrbiters,
+  findEnemyNearIn,
   getOverhaulContext,
   initV07ShotFields,
   isShotActivated,
@@ -1308,5 +1311,40 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
       expect(c, weaponId).toBeGreaterThanOrEqual(0);
       expect(c, weaponId).toBeLessThanOrEqual(BPS_ONE);
     }
+  });
+
+  it('R1-Minor: intangible enemies (bossPresence = 3) are skipped by isNonBossTarget, damageSegmentWith, findEnemyNearIn, anchors and orbiters', () => {
+    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const intangibleAir = spawnNonBoss(world, p.x, p.y - 10 * PX, 10_000, 'air', 1_024);
+    intangibleAir.bossPresence = 3;
+    const intangibleBoss = spawnBossPart(world, p.x, p.y - 10 * PX, 1_024, 10_000);
+    intangibleBoss.bossPresence = 3;
+
+    expect(ctx.nonBossSplash(p, intangibleAir.x, intangibleAir.y, 4_096, 2_000, 'splash')).toBe(0);
+    expect(ctx.findNonBossEnemy(intangibleAir.x, intangibleAir.y, 4_096)).toBeNull();
+    expect(findEnemyNearIn(world, intangibleAir.x, intangibleAir.y, 4_096, false)).toBeNull();
+    expect(findEnemyNearIn(world, intangibleAir.x, intangibleAir.y, 4_096, true)).toBeNull();
+    expect(
+      damageSegmentWith(
+        ctx,
+        p,
+        p.x,
+        p.y,
+        p.x,
+        p.y - 20 * PX,
+        2_048,
+        2_000,
+        SEGMENT_FLAG.AIR | SEGMENT_FLAG.GROUND | SEGMENT_FLAG.BOSS_PARTS,
+      ),
+    ).toBe(0);
+
+    const anchor = plantOrRefreshAnchor(ctx, p, intangibleAir.x, intangibleAir.y, 10, 4_096, 1, 1_000, 4, MERGE_RADIUS_FX)!;
+    stepPlantedAnchor(ctx, p, anchor, WEAPON_BEHAVIORS.wpn_spread);
+    const orb = spawnOrbiter(ctx, p, 10 * PX, 0, 1_000, 60, false, 0)!;
+    orb.orbitAngleAng = 768; // straight up at p.y - 10 * PX
+    syncOrStepPilotOrbiters(ctx, p, null);
+
+    expect(intangibleAir.hpSub).toBe(10_000);
+    expect(intangibleBoss.hpSub).toBe(10_000);
   });
 });
