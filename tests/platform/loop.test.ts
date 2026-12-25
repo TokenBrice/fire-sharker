@@ -383,4 +383,52 @@ describe('FixedLoop', () => {
     expect(stepSpy).toHaveBeenCalledTimes(1);
     loop.dispose();
   });
+
+  it('clears needsPaint after setPaused(true) when onRender throws so the next RAF does not re-throw', () => {
+    const harness = createHarness();
+    const onFatalError = vi.fn();
+    const renderSpy = vi.fn(() => {
+      throw new Error('broken renderer');
+    });
+    const { loop } = createLoop(harness, {
+      onRender: renderSpy,
+      onFatalError,
+    });
+    loop.start();
+    harness.flush(0);
+    expect(loop.isPaused()).toBe(true);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+    expect(onFatalError).toHaveBeenCalledTimes(1);
+
+    // Subsequent RAF frames stay paused without repainting or re-throwing.
+    harness.flush(STEP_MS);
+    harness.flush(STEP_MS * 2);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+    expect(onFatalError).toHaveBeenCalledTimes(1);
+    loop.dispose();
+  });
+
+  it('logs via console.error when a RAF frame throws and onFatalError is unset', () => {
+    const harness = createHarness();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const err = new Error('unhandled frame error');
+      const { loop } = createLoop(harness, {
+        onRender: () => {
+          throw err;
+        },
+      });
+      loop.start();
+      harness.flush(0);
+      expect(loop.isPaused()).toBe(true);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalledWith('[FixedLoop] Unhandled frame error:', err);
+      // Next RAF does not re-throw or log again.
+      harness.flush(STEP_MS);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      loop.dispose();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });

@@ -1429,7 +1429,8 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toBeUndefined();
     expect(noticeKinds(ctx.storage)).toContain('retired_legacy_checkpoint');
     expect(ctx.storage.retiredCheckpointNotice).toBeNull();
-    expect(ctx.storage.upgradeNotices.map((n) => n.detail).some((d) => d.includes(`simSchemaVersion ${V07_SIM_SCHEMA_VERSION - 1} retired`))).toBe(true);
+    expect(ctx.storage.upgradeNotices.map((n) => n.detail).some((d) => d.includes('retired after a game update'))).toBe(true);
+    expect(ctx.storage.upgradeNotices.every((n) => !n.detail.includes('simSchemaVersion'))).toBe(true);
 
     // (b) schema 4 with ownerRunId !== runId fails the ownership check → retired, the claimed owner tombstoned.
     await seedRawCheckpoint(ctx, { ...makeCheckpointV4('owned_run'), ownerRunId: 'someone_else' });
@@ -2166,7 +2167,8 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
       expect(loaded?.settings).toEqual(legacyFivePlane.settings);
       expect(await storage.loadCheckpoint(LIVE)).toBeNull();
       expect(noticeKinds(storage)).toContain('retired_legacy_checkpoint');
-      expect(storage.upgradeNotices.some((n) => n.detail.includes('simSchemaVersion 9 retired'))).toBe(true);
+      expect(storage.upgradeNotices.some((n) => n.detail.includes('retired after a game update'))).toBe(true);
+      expect(storage.upgradeNotices.every((n) => !n.detail.includes('simSchemaVersion'))).toBe(true);
     } finally {
       storage.close();
       await deleteDb();
@@ -2229,7 +2231,8 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     const idbV6 = await IndexedDBStorageV4.open();
     try {
       expect(await idbV6.loadCheckpoint(LIVE)).toBeNull();
-      expect(idbV6.upgradeNotices.some((n) => n.kind === 'retired_legacy_checkpoint' && n.detail.includes('simSchemaVersion 6 retired'))).toBe(true);
+      expect(idbV6.upgradeNotices.some((n) => n.kind === 'retired_legacy_checkpoint' && n.detail.includes('retired after a game update'))).toBe(true);
+      expect(idbV6.upgradeNotices.every((n) => !n.detail.includes('simSchemaVersion'))).toBe(true);
 
       // Content hash mismatch emits one plain-language notice.
       await idbV6.commitSectorCheckpoint({ checkpoint: makeCheckpointV4('hash_old'), profile: createDefaultProfileV4(at) });

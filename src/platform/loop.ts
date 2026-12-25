@@ -267,7 +267,12 @@ export class FixedLoop {
       this.advanceFrame(timestampMs);
     } catch (error) {
       this.setPaused(true);
-      this.onFatalError?.(error);
+      this.needsPaint = false;
+      if (this.onFatalError) {
+        this.onFatalError(error);
+      } else {
+        console.error('[FixedLoop] Unhandled frame error:', error);
+      }
     } finally {
       if (this.running) {
         this.frameId = this.scheduleFrame((t) => this.frame(t));

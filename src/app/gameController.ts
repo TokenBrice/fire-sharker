@@ -684,7 +684,8 @@ type StorageWarningScope =
   | 'tab_lock'
   | 'replay_export'
   | 'close_flush'
-  | 'stale_deploy';
+  | 'stale_deploy'
+  | 'runtime_error';
 
 interface ContextLossAwareRenderer {
   isContextLost?: () => boolean;
@@ -729,6 +730,7 @@ export class GameController implements GameActions {
   private campaignMode: CampaignMode = 'core';
 
   private profile: ProfileSaveV4 = createDefaultProfileV4();
+  private profileLoadFailed = false;
   private storage: StorageV4Service | null = null;
   private readonly injectedStorage: StorageV4Service | undefined;
   /** The live checkpoint as it sits in storage; non-null only while that record is resumable here. */
@@ -937,7 +939,28 @@ export class GameController implements GameActions {
           this.pushSnapshot();
         }
       },
+      onFatalError: (error) => this.handleLoopFatalError(error),
     });
+  }
+
+  private handleLoopFatalError(error: unknown): void {
+    console.error('[GameController] Frame error:', error);
+    this.inputPoller.clearHeldUntilRelease();
+    this.setScopedStorageWarning(
+      'runtime_error',
+      `Runtime error paused the game: ${errorDetail(error, 'Unexpected frame error.')} Resume or return to Flight Deck.`,
+    );
+    if (this.screen === 'combat' && this.world !== null) {
+      if (this.online) {
+        if (!this.online.view.finished.some(Boolean) && !this.settling && !this.online.view.held?.[this.online.view.pilot]) {
+          this.online.hold(true);
+        }
+      }
+      this.paused = true;
+      this.audio.setPauseDucked(this.world.phase === 'Playing' && !this.settling);
+      this.syncInputCapture();
+    }
+    this.pushSnapshot();
   }
 
   private syncInputCapture(): void {
@@ -1036,6 +1059,27 @@ export class GameController implements GameActions {
     return this.pendingSettingsWrites > 0 ? { ...incoming, settings: this.profile.settings } : incoming;
   }
 
+  /**
+   * Re-reads the stored profile before the first merge when `init()` fell back after a read
+   * rejection, so stored weapon picks, co-op flags and settings are not overwritten by defaults.
+   */
+  private async hydrateProfileBeforeMerge(storage: StorageV4Service): Promise<ProfileSaveV4> {
+    if (!this.profileLoadFailed) return this.profile;
+    try {
+      const stored = await storage.loadProfile();
+      this.profileLoadFailed = false;
+      if (stored !== null) {
+        this.profile = this.mergeIncomingProfile(stored);
+        this.campaignMode = this.profile.lastCampaignMode;
+        this.applySettingsToServices(this.profile.settings);
+        this.clearScopedStorageWarning('profile');
+      }
+    } catch {
+      // Keep the epoch-stamped default so stored settings still win later merges.
+    }
+    return this.profile;
+  }
+
   private recoverLeaseConflict(runId: string): void {
     if (this.screen === 'combat' && this.runId === runId) this.lostLeaseRunId = runId;
     void this.refreshResumableCheckpoint().then(() => this.pushSnapshot());
@@ -1065,7 +1109,8 @@ export class GameController implements GameActions {
       try {
         await this.enqueueStorage(scope, async () => {
           if (!this.pendingFailedSettlements.has(failedRunId)) return this.profile;
-          const next = await storage.commitSortieSettlement({ ...req, profile: this.profile });
+          const profile = await this.hydrateProfileBeforeMerge(storage);
+          const next = await storage.commitSortieSettlement({ ...req, profile });
           this.profile = this.mergeIncomingProfile(next);
           this.pendingFailedSettlements.delete(failedRunId);
           if (this.checkpoint?.runId === failedRunId) this.checkpoint = null;
@@ -1084,7 +1129,8 @@ export class GameController implements GameActions {
         if (err instanceof RunLeaseConflictError) {
           this.pendingFailedSettlements.delete(failedRunId);
           this.recoverLeaseConflict(failedRunId);
-          this.setScopedStorageWarning(scope, err.message);
+          this.clearScopedStorageWarning(scope);
+          this.setScopedStorageWarning('tab_lock', err.message);
           this.pushSnapshot();
         }
       }
@@ -1110,6 +1156,7 @@ export class GameController implements GameActions {
       const messages = unresolvedSettlements.map(([scope, err]) => `${scope}: ${err.message}`).join('; ');
       throw new Error(`Unresolved settlement write failures (${messages})`);
     }
+    if (this.clearScopedStorageWarning('close_flush')) this.pushSnapshot();
   }
 
   /**
@@ -1132,8 +1179,11 @@ export class GameController implements GameActions {
     this.pendingProfileWrites += 1;
     const write = this.enqueueStorage(scope, async () => {
       try {
+        const wasLoadFailed = this.profileLoadFailed;
         const res = await storage.commitProfileMutation(mutate);
+        this.profileLoadFailed = false;
         this.profile = this.mergeIncomingProfile(res.profile);
+        if (wasLoadFailed) this.applySettingsToServices(this.profile.settings);
         if (res.reason === 'newer_build') {
           this.setScopedStorageWarning(scope, 'A newer build owns this save — changes were not written.');
         }
@@ -1317,16 +1367,19 @@ export class GameController implements GameActions {
       : renderer.prepareSector(sectorId, initialScrollPx);
   }
 
-  private probeStaleDeploy(seq: number): void {
+  private probeStaleDeploy(seq = this.transitionSeq): Promise<void> {
     const currentSrc = currentModuleScriptSrc();
-    if (currentSrc === null || typeof fetch !== 'function' || typeof window === 'undefined') return;
+    if (currentSrc === null || typeof fetch !== 'function' || typeof window === 'undefined') {
+      return Promise.resolve();
+    }
     const baseUrl = resolvePublicAssetUrl('');
-    void fetch(baseUrl, { cache: 'no-store' })
+    return fetch(baseUrl, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) return;
         const contentType = res.headers?.get?.('content-type') ?? '';
         if (contentType.length > 0 && !contentType.includes('text/html')) return;
         const html = await res.text();
+        if (!this.initialized) return;
         const match = MODULE_SCRIPT_SRC_RE.exec(html);
         const latestSrc = match?.[1] ?? match?.[2] ?? null;
         if (latestSrc === null || latestSrc === currentSrc) return;
@@ -1368,7 +1421,12 @@ export class GameController implements GameActions {
     this.preparingSector = true;
     this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
     this.sectorLoadError = error;
-    if (this.online && !this.onlineSectorLoadHold && !this.online.view.finished.some(Boolean)) {
+    if (
+      this.online &&
+      !this.onlineSectorLoadHold &&
+      !this.online.view.finished.some(Boolean) &&
+      !this.online.view.held?.[this.online.view.pilot]
+    ) {
       this.onlineSectorLoadHold = true;
       this.online.hold(true);
     }
@@ -1412,7 +1470,7 @@ export class GameController implements GameActions {
         message: stale ? STALE_DEPLOY_WARNING : loadErr.message,
         failedPacks: [...loadErr.failedPacks],
       });
-      if (!stale) this.probeStaleDeploy(seq);
+      if (!stale) void this.probeStaleDeploy(seq);
       return;
     }
     this.finishSectorPrewarm(sectorId);
@@ -1541,14 +1599,18 @@ export class GameController implements GameActions {
       this.pushSnapshot();
     };
     let loaded: ProfileSaveV4 | null = null;
+    this.profileLoadFailed = false;
     try {
       loaded = await storage.loadProfile();
     } catch (err: unknown) {
       if (!alive()) return;
+      this.profileLoadFailed = true;
       this.setScopedStorageWarning('profile', `Failed to load saved profile: ${errorDetail(err, 'Storage read failed.')}`);
     }
     if (!alive()) return;
-    this.profile = this.mergeIncomingProfile(loaded ?? createDefaultProfileV4());
+    this.profile = this.mergeIncomingProfile(
+      loaded ?? createDefaultProfileV4(this.profileLoadFailed ? new Date(0).toISOString() : undefined),
+    );
     this.campaignMode = this.profile.lastCampaignMode;
     await this.refreshResumableCheckpoint();
     if (!alive()) return;
@@ -1594,10 +1656,8 @@ export class GameController implements GameActions {
     window.addEventListener('keydown', onKeydown);
     this.disposers.push(() => window.removeEventListener('keydown', onKeydown));
 
-    const onPreloadError = (event: Event): void => {
-      event.preventDefault();
-      this.setScopedStorageWarning('stale_deploy', STALE_DEPLOY_WARNING);
-      this.pushSnapshot();
+    const onPreloadError = (): void => {
+      void this.probeStaleDeploy();
     };
     window.addEventListener('vite:preloadError', onPreloadError);
     this.disposers.push(() => window.removeEventListener('vite:preloadError', onPreloadError));
@@ -1609,6 +1669,13 @@ export class GameController implements GameActions {
         this.setScopedStorageWarning(
           'close_flush',
           'Saving progress took too long — please wait a moment and try closing again.',
+        );
+        this.pushSnapshot();
+      },
+      (err) => {
+        this.setScopedStorageWarning(
+          'close_flush',
+          `Failed to save progress before closing: ${errorDetail(err, 'Storage flush failed.')} Close again to exit anyway.`,
         );
         this.pushSnapshot();
       },
@@ -2354,6 +2421,7 @@ export class GameController implements GameActions {
     this.resetRunTracking();
     this.localOnlinePilot = this.online ? this.online.view.pilot : null;
     this.clearScopedStorageWarning('tab_lock');
+    this.clearScopedStorageWarning('runtime_error');
     this.currentSeed = spec.seed;
     this.runId = freshRunId(spec.seed);
     this.lastLaunch = launch;
@@ -2617,13 +2685,15 @@ export class GameController implements GameActions {
             return this.profile;
           })
         : this.enqueueStorage(scope, async () => {
+            const profile = await this.hydrateProfileBeforeMerge(storage);
+            const req: SettlementCommitRequestV4 = { ...settlementReq, profile };
             try {
-              const next = await storage.commitSortieSettlement(settlementReq);
+              const next = await storage.commitSortieSettlement(req);
               this.profile = this.mergeIncomingProfile(next);
               this.pendingFailedSettlements.delete(runId);
             } catch (err) {
               if (err instanceof RunLeaseConflictError) this.recoverLeaseConflict(runId);
-              else this.pendingFailedSettlements.set(runId, settlementReq);
+              else this.pendingFailedSettlements.set(runId, req);
               throw err;
             }
             return this.profile;
@@ -2645,12 +2715,15 @@ export class GameController implements GameActions {
       },
       (err: unknown) => {
         clearFallbackTimer();
-        this.setScopedStorageWarning(
-          scope,
-          err instanceof RunLeaseConflictError
-            ? err.message
-            : `Failed to save sortie settlement: ${errorDetail(err, 'Settlement write failed.')} Retry to save before restarting.`,
-        );
+        if (err instanceof RunLeaseConflictError) {
+          this.clearScopedStorageWarning(scope);
+          this.setScopedStorageWarning('tab_lock', err.message);
+        } else {
+          this.setScopedStorageWarning(
+            scope,
+            `Failed to save sortie settlement: ${errorDetail(err, 'Settlement write failed.')} Retry to save before restarting.`,
+          );
+        }
         this.audio.playUi('ui_error');
         if (outcome === 'abort' && !(err instanceof RunLeaseConflictError)) {
           void this.refreshResumableCheckpoint().then(() => this.pushSnapshot());
@@ -2697,7 +2770,8 @@ export class GameController implements GameActions {
     }
     const checkpoint = this.buildCheckpoint(world, spec, this.runId);
     void this.enqueueStorage('checkpoint', async () => {
-      const res = await storage.commitSectorCheckpoint({ checkpoint, profile: this.profile });
+      const profile = await this.hydrateProfileBeforeMerge(storage);
+      const res = await storage.commitSectorCheckpoint({ checkpoint, profile });
       this.profile = this.mergeIncomingProfile(res.profile);
       if (res.ok) {
         if (this.runId === checkpoint.runId && this.world === world) this.checkpoint = checkpoint;
@@ -2734,6 +2808,7 @@ export class GameController implements GameActions {
     this.localOnlinePilot = null;
     this.lostLeaseRunId = null;
     this.clearScopedStorageWarning('tab_lock');
+    this.clearScopedStorageWarning('runtime_error');
     this.transitionSeq++;
     this.coreMusicPending = false;
     this.preparingSector = false;
@@ -3022,6 +3097,9 @@ export class GameController implements GameActions {
         this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
         this.lastBossEnrageVariant = world.boss.active ? world.boss.enrageVariant : 0;
         this.tabLockConflict = false;
+        this.clearScopedStorageWarning('tab_lock');
+        this.clearScopedStorageWarning(`settlement:${runId}`);
+        this.clearScopedStorageWarning('runtime_error');
         // The live recording cannot replay from tick 0 any more (the world was restored).
         this.replayTruncated = true;
         this.draftCommands = cp.draftCommands.map((c) => ({ ...c }));
@@ -3100,6 +3178,7 @@ export class GameController implements GameActions {
       return;
     }
     this.paused = paused;
+    if (!paused) this.clearScopedStorageWarning('runtime_error');
     this.syncLoopRunState();
     this.inputPoller.clearHeldUntilRelease();
     this.syncInputCapture();
@@ -3341,6 +3420,7 @@ export class GameController implements GameActions {
     void this.enqueueStorage('settings', async () => {
       try {
         const res = await storage.commitProfileMutation((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
+        this.profileLoadFailed = false;
         if (seq === this.settingsMutationSeq) {
           this.profile = res.profile;
           this.applySettingsToServices(res.profile.settings);
@@ -3558,6 +3638,7 @@ export class GameController implements GameActions {
     }
     await this.enqueueStorage('profile', async () => {
       await storage.saveProfile(candidate);
+      this.profileLoadFailed = false;
       this.profile = (await storage.loadProfile()) ?? candidate;
       this.campaignMode = this.profile.lastCampaignMode;
       const cpSectorId = opts?.seedCheckpointSectorId;

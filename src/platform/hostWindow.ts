@@ -28,9 +28,11 @@ export interface HostWindowAdapter {
    * Desktop: intercepts the close request, prevents the default close, waits for
    * `flushFn` bounded by `timeoutMs`, and destroys the window only after a clean
    * flush. Re-entrant close clicks while a flush is in flight are ignored. If the
-   * flush times out or rejects, the window stays open, `onFlushTimeout` or
-   * `onFlushError` is notified, and a subsequent close click force-destroys the
-   * window so the user is never trapped. Web: no-op. Returns an unlisten function.
+   * flush times out or rejects, the window stays open and `onFlushTimeout` or
+   * `onFlushError` is notified; a subsequent close click retries `flushFn` bounded
+   * by `timeoutMs` and destroys the window regardless of outcome so the user is
+   * never trapped while still saving recoverable state. Web: no-op. Returns an
+   * unlisten function.
    */
   bindCloseFlush(
     flushFn: () => Promise<void>,
@@ -105,20 +107,34 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
         event.preventDefault();
         if (inFlight) return;
         inFlight = true;
+        const forceClose = forceCloseOnNext;
+        let shouldDestroy = false;
         try {
-          if (forceCloseOnNext) {
-            await bridge.window.destroy();
-            return;
-          }
-          if ((await raceFlush(flushFn, timeoutMs)) === 'flushed') {
-            await bridge.window.destroy();
+          const outcome = await raceFlush(flushFn, timeoutMs);
+          if (outcome === 'flushed') {
+            forceCloseOnNext = false;
+            shouldDestroy = true;
+          } else if (forceClose) {
+            shouldDestroy = true;
           } else {
             forceCloseOnNext = true;
             onFlushTimeout?.();
           }
         } catch (err: unknown) {
-          forceCloseOnNext = true;
-          onFlushError?.(err);
+          if (forceClose) {
+            shouldDestroy = true;
+          } else {
+            forceCloseOnNext = true;
+            onFlushError?.(err);
+          }
+        }
+        try {
+          if (shouldDestroy) await bridge.window.destroy();
+        } catch (err: unknown) {
+          if (!forceClose) {
+            forceCloseOnNext = true;
+            onFlushError?.(err);
+          }
         } finally {
           inFlight = false;
         }
