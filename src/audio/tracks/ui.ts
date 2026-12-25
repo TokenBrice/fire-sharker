@@ -18,6 +18,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
+import { DRUM_KICK, DRUM_PSG, DRUM_SNARE } from './rockKit';
 import { midiToName, pitchIn } from '../sequencer';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
@@ -31,27 +32,8 @@ const chordLo = (root: string): number => pitchIn(root, 36);
 const midLo = (root: string): number => pitchIn(root, 57);
 
 // ---------------------------------------------------------------------------
-// Shared kit
+// Shared helpers
 // ---------------------------------------------------------------------------
-
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
-const DRUM_SNARE = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
-};
-const DRUM_TIMPANI = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
-  T: { patch: 'timpani_sub', note: 36, vel: 1 },
-  t: { patch: 'timpani_sub', note: 48, vel: 0.7 },
-};
-const DRUM_PSG = {
-  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
-  h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
-  o: { patch: 'psg_hat_open', note: 60, vel: 0.75 },
-  S: { patch: 'psg_snare_snap', note: 60, vel: 0.85 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
-};
 
 /** Crystalline 16th bell arpeggio (×5 cells + octave crown). */
 function bellRun(a: string, b: string, c: string, d: string): string {
@@ -252,7 +234,7 @@ const VICTORY_CHANNELS: TrackChannel[] = [
   { channel: 2, patch: 'lead_shred', volume: 0.8, pan: -0.1 },
   { channel: 3, patch: 'bell_arctic', volume: 0.75, pan: 0.3 },
   { channel: 4, patch: 'kick_fm', volume: 1, pan: 0, drums: DRUM_KICK },
-  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_TIMPANI },
+  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_SNARE },
   { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.25, drums: DRUM_PSG },
 ];
 
@@ -275,7 +257,11 @@ const VICTORY_INTRO: TrackSection = {
       'B4 - - - - - - - C#5 - - - - - - -',
       'D5 - - - F#5 - - - A5 - - - - - - -',
     ),
-    3: join(bellRun('D5', 'F#5', 'A5', 'D6'), bellRun('G4', 'B4', 'D5', 'G5'), bellRun('D5', 'F#5', 'A5', 'D6')),
+    3: join(
+      bellRun('D5', 'F#5', 'A5', 'D6'),
+      'G4 B4 D5 G5 G4 B4 D5 G5 A4 C#5 E5 A5 A4 C#5 E5 A5',
+      bellRun('D5', 'F#5', 'A5', 'D6'),
+    ),
     4: join(
       'k! . . . . . k . k! . . . k . . .',
       'k! . . . . . k . k! . . . k . . .',
@@ -315,7 +301,7 @@ const GAMEOVER_CHANNELS: TrackChannel[] = [
   { channel: 0, patch: 'bass_slap', volume: 0.9, pan: 0 },
   { channel: 1, patch: 'brass_fanfare', volume: 0.9, pan: 0.05 },
   { channel: 2, patch: 'bell_arctic', volume: 0.8, pan: -0.2 },
-  { channel: 3, patch: 'timpani_sub', volume: 0.8, pan: -0.15, drums: DRUM_TIMPANI },
+  { channel: 3, patch: 'timpani_sub', volume: 0.8, pan: -0.15, drums: DRUM_SNARE },
   { channel: 4, patch: 'kick_fm', volume: 1, pan: 0, drums: DRUM_KICK },
   { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_SNARE },
   { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.25, drums: DRUM_PSG },

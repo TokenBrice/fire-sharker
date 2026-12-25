@@ -128,6 +128,8 @@ export type CompiledStreamEvent =
       readonly divider: number;
       /** True for SN76489 periodic LFSR, false for white LFSR. */
       readonly periodic: boolean;
+      /** True when this step belongs to a PSG envelope wrapping across `loopEndTick -> loopStartTick` (skipped on pass 0). */
+      readonly wrapOnly?: boolean;
     };
 
 export interface CompiledStreamTrack {
@@ -407,7 +409,20 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
   if (track.psgNoise && track.psgEnvelopes) {
     const psg = track.psgNoise;
     const envs = track.psgEnvelopes;
-    const psgEvents: { tick: number; att: number; divider: number; periodic: boolean }[] = [];
+    let firstInLoopPsgTick = Infinity;
+    for (let i = 0; i < psg.length; i += 2) {
+      const st = psg[i] as number;
+      if (st >= track.loopStartTick && st < end && st < firstInLoopPsgTick) {
+        firstInLoopPsgTick = st;
+      }
+    }
+    const psgEvents: {
+      tick: number;
+      att: number;
+      divider: number;
+      periodic: boolean;
+      wrapOnly?: boolean;
+    }[] = [];
     for (let i = 0; i < psg.length; i += 2) {
       const startTick = psg[i] as number;
       const envIdx = psg[i + 1] as number;
@@ -415,28 +430,51 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
       if (!env) {
         throw new Error(`${track.id}: psg envelope index ${envIdx} out of range (${envs.length})`);
       }
+      if (startTick < 0 || startTick >= end) continue;
       let terminated = false;
       for (let j = 0; j < env.length; j += 2) {
         const t = startTick + (env[j] as number);
         const att = env[j + 1] as number;
-        if (t < 0 || t >= end) continue;
-        const c = psgCtrlAt(t);
-        psgEvents.push({ tick: t, att, divider: c.divider, periodic: c.periodic });
-        if (att >= 15) terminated = true;
+        if (t < 0) continue;
+        if (t < end) {
+          const c = psgCtrlAt(t);
+          psgEvents.push({ tick: t, att, divider: c.divider, periodic: c.periodic });
+          if (att >= 15) terminated = true;
+        } else if (loopMode === 'loop' && !terminated) {
+          const overshoot = t - end;
+          if (overshoot < loopLen) {
+            const wrappedTick = track.loopStartTick + overshoot;
+            if (wrappedTick < firstInLoopPsgTick) {
+              const c = psgCtrlAt(wrappedTick);
+              psgEvents.push({ tick: wrappedTick, att, divider: c.divider, periodic: c.periodic, wrapOnly: true });
+              if (att >= 15) terminated = true;
+            } else {
+              // A fresh PSG hit at or before `wrappedTick` supersedes the wrapped tail.
+              terminated = true;
+            }
+          }
+        }
       }
-      if (!terminated && startTick >= 0 && startTick < end) {
-        const c = psgCtrlAt(end - 1);
-        psgEvents.push({ tick: end - 1, att: 15, divider: c.divider, periodic: c.periodic });
+      if (!terminated) {
+        if (loopMode === 'once') {
+          const c = psgCtrlAt(end - 1);
+          psgEvents.push({ tick: end, att: 15, divider: c.divider, periodic: c.periodic });
+          hasEndTickEvents = true;
+        } else if (track.loopStartTick < firstInLoopPsgTick) {
+          const c = psgCtrlAt(track.loopStartTick);
+          psgEvents.push({ tick: track.loopStartTick, att: 15, divider: c.divider, periodic: c.periodic, wrapOnly: true });
+        }
       }
     }
-    psgEvents.sort((a, b) => a.tick - b.tick);
+    psgEvents.sort((a, b) => a.tick - b.tick || (a.wrapOnly ? 0 : 1) - (b.wrapOnly ? 0 : 1));
     if (psgCtrls.length > 0 && psgEvents.length > 0) {
       // If a mid-track SN76489 control write lands while PSG3 is non-silent, emit an explicit rate/mode update.
       let pIdx = 0;
       let curAtt = 15;
       for (const c of psgCtrls) {
         while (pIdx < psgEvents.length && (psgEvents[pIdx] as (typeof psgEvents)[number]).tick < c.tick) {
-          curAtt = (psgEvents[pIdx] as (typeof psgEvents)[number]).att;
+          const pe = psgEvents[pIdx] as (typeof psgEvents)[number];
+          if (!pe.wrapOnly) curAtt = pe.att;
           pIdx++;
         }
         const hasEventAtTick =
@@ -447,7 +485,11 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
       }
     }
     for (const pe of psgEvents) {
-      events.push({ kind: 'psgNoise', tick: pe.tick, att: pe.att, divider: pe.divider, periodic: pe.periodic });
+      events.push(
+        pe.wrapOnly
+          ? { kind: 'psgNoise', tick: pe.tick, att: pe.att, divider: pe.divider, periodic: pe.periodic, wrapOnly: true }
+          : { kind: 'psgNoise', tick: pe.tick, att: pe.att, divider: pe.divider, periodic: pe.periodic },
+      );
     }
     hasPsg = psgEvents.length > 0;
   }
@@ -641,37 +683,49 @@ export class Sequencer {
 
   play(id: TrackId, arrangement: Arrangement = 'full'): void {
     if (this.matches(id, arrangement) && this._state === 'playing') return;
+    // Resolve and validate the target track / refit arrangement BEFORE stopping or mutating
+    // `trackId` / `arrangement`, so any throw leaves the previous playing state intact.
+    const override = arrangement === 'full' ? this.oggOverrides.get(id) : undefined;
+    const useStreamOverride = Boolean(override && this.sink.playStream);
+    let nextTrack: CompiledTrack | null = null;
+    let nextStreamTrack: CompiledStreamTrack | null = null;
+    if (!useStreamOverride) {
+      const registered = this.tracks.get(id);
+      if (registered) {
+        nextTrack = arrangement === 'refit' ? refitScore(registered) : registered;
+      } else {
+        const st = this.streamTracks.get(id);
+        if (!st) {
+          throw new Error(`Sequencer: track '${id}' not registered`);
+        }
+        nextStreamTrack = st;
+      }
+    }
     // Changing arrangements releases the old voices and cancels their entire
     // lookahead, even when both use the same canonical sector track.
     this.stop();
-    const override = arrangement === 'full' ? this.oggOverrides.get(id) : undefined;
     this.trackId = id;
     this.arrangement = arrangement;
-    if (override && this.sink.playStream) {
+    if (useStreamOverride && override && this.sink.playStream) {
       this.streaming = true;
       this._state = 'playing';
       this.sink.playStream(id, override.url, this.clock(), override);
       return;
     }
-    const track = this.tracks.get(id);
-    if (track) {
-      this.track = arrangement === 'refit' ? refitScore(track) : track;
+    if (nextTrack) {
+      this.track = nextTrack;
       this.streamTrack = null;
       this.streamEventIdx = 0;
       this.step = 0;
       this.nextTime = this.clock() + START_DELAY_S;
       this.lastNoteOffTime = -1;
-      this.finishedScheduling = track.loopMode === 'once' && track.totalSteps === 0;
+      this.finishedScheduling = nextTrack.loopMode === 'once' && nextTrack.totalSteps === 0;
       this._state = 'playing';
       this.startTimer();
       this.tick();
       return;
     }
-    const st = this.streamTracks.get(id);
-    if (!st) {
-      this.trackId = null;
-      throw new Error(`Sequencer: track '${id}' not registered`);
-    }
+    const st = nextStreamTrack!;
     this.track = null;
     this.streamTrack = st;
     this.streamEventIdx = 0;
@@ -924,9 +978,11 @@ export class Sequencer {
           this.sink.pitch?.(ev.channel, ev.note, t);
           any = true;
         } else {
-          this.sink.psgNoise?.(ev.att, t, ev.divider, ev.periodic);
-          if (ev.att >= 15 && t > this.lastNoteOffTime) this.lastNoteOffTime = t;
-          any = true;
+          if (!ev.wrapOnly || this.streamLoopCount > 0) {
+            this.sink.psgNoise?.(ev.att, t, ev.divider, ev.periodic);
+            if (ev.att >= 15 && t > this.lastNoteOffTime) this.lastNoteOffTime = t;
+            any = true;
+          }
         }
         this.streamEventIdx++;
       }
@@ -1047,13 +1103,17 @@ export class Sequencer {
     loopCount: number,
   ): PsgControlState {
     const events = st.events;
-    const findLastPsgIn = (loTick: number, hiTickInclusive: number): PsgControlState | null => {
+    const findLastPsgIn = (
+      loTick: number,
+      hiTickInclusive: number,
+      includeWrapOnly: boolean,
+    ): PsgControlState | null => {
       if (hiTickInclusive < loTick) return null;
       let idx = findStreamEventIndex(events, hiTickInclusive + 1) - 1;
       while (idx >= 0) {
         const ev = events[idx] as CompiledStreamEvent;
         if (ev.tick < loTick) break;
-        if (ev.kind === 'psgNoise') {
+        if (ev.kind === 'psgNoise' && (!ev.wrapOnly || includeWrapOnly)) {
           return { att: ev.att, divider: ev.divider, periodic: ev.periodic };
         }
         idx--;
@@ -1063,7 +1123,7 @@ export class Sequencer {
 
     if (loopCount <= 0) {
       return (
-        findLastPsgIn(0, toTick) ?? {
+        findLastPsgIn(0, toTick, false) ?? {
           att: 15,
           divider: st.defaultPsgDivider,
           periodic: st.defaultPsgPeriodic,
@@ -1071,9 +1131,9 @@ export class Sequencer {
       );
     }
     return (
-      findLastPsgIn(st.loopStartTick, toTick) ??
-      findLastPsgIn(st.loopStartTick, st.loopEndTick - 1) ??
-      findLastPsgIn(0, st.loopStartTick - 1) ?? {
+      findLastPsgIn(st.loopStartTick, toTick, true) ??
+      findLastPsgIn(st.loopStartTick, st.loopEndTick - 1, true) ??
+      findLastPsgIn(0, st.loopStartTick - 1, false) ?? {
         att: 15,
         divider: st.defaultPsgDivider,
         periodic: st.defaultPsgPeriodic,
@@ -1117,7 +1177,9 @@ export class Sequencer {
           const cur = ev.channel >= 0 && ev.channel < FM_MUSIC_CHANNELS ? activeFm[ev.channel] : null;
           if (cur) cur.note = ev.note;
         } else {
-          activePsg = { att: ev.att, divider: ev.divider, periodic: ev.periodic };
+          if (!ev.wrapOnly || includeWrapOnly) {
+            activePsg = { att: ev.att, divider: ev.divider, periodic: ev.periodic };
+          }
         }
         idx++;
       }
@@ -1149,7 +1211,7 @@ export class Sequencer {
           replacedFm[ev.channel] = true;
         }
       } else if (ev.kind === 'psgNoise') {
-        replacedPsg = true;
+        if (!ev.wrapOnly || resumeLoopCount > 0) replacedPsg = true;
       }
       idx++;
     }

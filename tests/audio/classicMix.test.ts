@@ -8,17 +8,17 @@ import { CLASSIC_TRACK_IDS, CORE_TRACK_IDS, getTrackDef } from '@audio/tracks/re
 import { isStreamTrack } from '@audio/types';
 
 // FFmpeg ebur128 at 48 kHz stereo, measured immediately before the shared
-// music bus. Decoded Ogg at 0.82 vs untrimmed FmSynthCore output, each over
-// its own loop bounds (full cue for the two non-looping Ogg endings).
+// music bus. Decoded Ogg at 0.96 vs untrimmed FmSynthCore output (MUSIC_HEADROOM = 0.36),
+// each over its own loop bounds (full cue for the two non-looping Ogg endings).
 const levels = [
-  ['bgm_classic_s1',       -17.807, -12.265],
-  ['bgm_classic_s2',       -17.745, -13.600],
-  ['bgm_classic_s3',       -17.858, -12.443],
-  ['bgm_classic_s4',       -17.843, -12.517],
-  ['bgm_classic_s5',       -17.846, -13.570],
-  ['bgm_classic_clear',    -17.818, -15.219],
-  ['bgm_classic_victory',  -17.619, -20.287],
-  ['bgm_classic_gameover', -17.664, -16.180],
+  ['bgm_classic_s1',       -16.438, -13.575],
+  ['bgm_classic_s2',       -16.376, -14.919],
+  ['bgm_classic_s3',       -16.489, -13.749],
+  ['bgm_classic_s4',       -16.474, -13.848],
+  ['bgm_classic_s5',       -16.477, -14.913],
+  ['bgm_classic_clear',    -16.449, -16.513],
+  ['bgm_classic_victory',  -16.250, -18.688],
+  ['bgm_classic_gameover', -16.295, -17.534],
 ] as const;
 
 it('covers the Classic catalogue and leaves Core and idle playback at unity', () => {

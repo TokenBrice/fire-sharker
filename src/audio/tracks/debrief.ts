@@ -3,6 +3,7 @@
  * 8-bar cool tactical FM groove. Am7 | Fmaj7 | Dm7 | E7 (×2): syncopated slap-bass groove,
  * FM tine e-piano arpeggios, soft brass guide-tone pad, laid-back tactical lead and a light PSG hat shuffle.
  */
+import { DRUM_KICK, DRUM_PSG } from './rockKit';
 import { midiToName, pitchIn } from '../sequencer';
 import type { TrackData, TrackSection } from '../types';
 
@@ -73,7 +74,7 @@ export const BGM_DEBRIEF: TrackData = {
     { channel: 1, patch: 'lead_tactical', volume: 0.75, pan: 0.1 },
     { channel: 2, patch: 'brass_harmony', volume: 0.42, pan: -0.3 },
     { channel: 3, patch: 'ep_tine', volume: 0.6, pan: 0.3 },
-    { channel: 4, patch: 'kick_fm', volume: 0.85, pan: 0, drums: { k: { patch: 'kick_fm', note: 30, vel: 1 } } },
+    { channel: 4, patch: 'kick_fm', volume: 0.85, pan: 0, drums: DRUM_KICK },
     { channel: 5, patch: 'snare_fm', volume: 0.6, pan: 0.05, drums: { s: { patch: 'snare_fm', note: 55, vel: 0.9 } } },
     {
       channel: 6,
@@ -81,8 +82,7 @@ export const BGM_DEBRIEF: TrackData = {
       volume: 0.6,
       pan: 0.25,
       drums: {
-        H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
-        h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
+        ...DRUM_PSG,
         o: { patch: 'psg_hat_open', note: 60, vel: 0.7 },
       },
     },

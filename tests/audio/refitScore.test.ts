@@ -8,7 +8,12 @@ import { PATCH_BANK } from '@audio/patches';
 import { refitScore } from '@audio/refitScore';
 import { compileTrack } from '@audio/sequencer';
 import { SFX_BANK } from '@audio/sfx';
+import { BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
+import { BGM_SECTOR3 } from '@audio/tracks/sector3';
+import { BGM_SECTOR4 } from '@audio/tracks/sector4';
+import { BGM_SECTOR5 } from '@audio/tracks/sector5';
+import { BGM_SECTOR6 } from '@audio/tracks/sector6';
 import { BGM_SECTOR7 } from '@audio/tracks/sector7';
 import { BGM_SECTOR8 } from '@audio/tracks/sector8';
 import { BGM_SECTOR9 } from '@audio/tracks/sector9';
@@ -250,9 +255,23 @@ it('keeps the same Refit across blur and honors a launch requested while suspend
   expect(notes()).toHaveLength(7);
 });
 
-it('Act IV–V Refit Bay loops (bgm_sector7..10) hit step0Notes===3, zero silent-percussion bars, and balanced bar1/bar2 RMS in [0.040, 0.056]', () => {
+it('all Core Refit Bay loops (bgm_sector2..10) hit step0Notes===3, zero silent-percussion bars, balanced bar1/bar2 RMS in [0.040, 0.056], |L-R| < 1.0 dB, and bgm_sector1 never throws', () => {
+  const s1Bay = refitScore(compileTrack(BGM_SECTOR1));
+  expect(s1Bay.totalSteps).toBe(s1Bay.stepsPerBar * 2);
+  expect(s1Bay.byStep[0]?.length).toBe(3);
+
   const SR = 44100;
-  for (const track of [BGM_SECTOR7, BGM_SECTOR8, BGM_SECTOR9, BGM_SECTOR10] as const) {
+  for (const track of [
+    BGM_SECTOR2,
+    BGM_SECTOR3,
+    BGM_SECTOR4,
+    BGM_SECTOR5,
+    BGM_SECTOR6,
+    BGM_SECTOR7,
+    BGM_SECTOR8,
+    BGM_SECTOR9,
+    BGM_SECTOR10,
+  ] as const) {
     const bay = refitScore(compileTrack(track));
     const barSteps = bay.stepsPerBar;
     expect(bay.totalSteps, `${track.id} 2-bar Refit`).toBe(barSteps * 2);
@@ -266,13 +285,15 @@ it('Act IV–V Refit Bay loops (bgm_sector7..10) hit step0Notes===3, zero silent
     expect(bar1Perc, `${track.id} bar 1 percussion`).toBeGreaterThan(0);
     expect(bar2Perc, `${track.id} bar 2 percussion`).toBeGreaterThan(0);
 
-    // Offline DSP render check: balanced energy and target RMS window
+    // Offline DSP render check: balanced energy, target RMS window, and stereo balance
     const core = new FmSynthCore(SR, { patches: PATCH_BANK, sfx: SFX_BANK });
     const spb = Math.max(1, Math.round(bay.stepDur * SR));
     let b1Sq = 0;
     let b1N = 0;
     let b2Sq = 0;
     let b2N = 0;
+    let sqL = 0;
+    let sqR = 0;
     for (let st = 0; st < bay.totalSteps; st++) {
       for (const note of bay.byStep[st] ?? []) {
         core.handleMessage({
@@ -290,6 +311,8 @@ it('Act IV–V Refit Bay loops (bgm_sector7..10) hit step0Notes===3, zero silent
       for (let i = 0; i < spb; i++) {
         const l = core.musicL[i] as number;
         const r = core.musicR[i] as number;
+        sqL += l * l;
+        sqR += r * r;
         if (st < barSteps) {
           b1Sq += l * l + r * r;
           b1N += 2;
@@ -302,8 +325,10 @@ it('Act IV–V Refit Bay loops (bgm_sector7..10) hit step0Notes===3, zero silent
     const bar1Rms = Math.sqrt(b1Sq / b1N);
     const bar2Rms = Math.sqrt(b2Sq / b2N);
     const totalRms = Math.sqrt((b1Sq + b2Sq) / (b1N + b2N));
+    const stereoSkewDb = Math.abs(10 * Math.log10((sqL + 1e-18) / (sqR + 1e-18)));
     expect(totalRms, `${track.id} Refit RMS >= 0.040`).toBeGreaterThanOrEqual(0.04);
     expect(totalRms, `${track.id} Refit RMS <= 0.056`).toBeLessThanOrEqual(0.056);
     expect(Math.abs(bar1Rms - bar2Rms), `${track.id} |bar1 - bar2| <= 0.012`).toBeLessThanOrEqual(0.012);
+    expect(stereoSkewDb, `${track.id} |L-R| < 1.0 dB`).toBeLessThan(1.0);
   }
 });

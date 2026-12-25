@@ -378,6 +378,8 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
 
     core.handleMessage({ type: 'psgNoise', time: 0, att: 15 });
     expect(core.voices[PSG_MUSIC_CHANNEL]!.active).toBe(false);
+    // Allow the 2 ms click-free mute fade and 5 Hz DC blocker tail to decay naturally to silence.
+    core.render(Math.round(0.4 * SR));
     core.render(512);
     const silent = bufferStats(core.musicL.subarray(0, 512));
     expect(silent.rms).toBe(0);
@@ -1151,6 +1153,21 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
         expect(s.peak, `${track.id}.${chName} peak <= 0.72 (-2.8 dBFS)`).toBeLessThanOrEqual(0.72);
         expect(s.rms, `${track.id}.${chName} audible RMS > 0.02`).toBeGreaterThan(0.02);
       }
+    }
+  });
+
+  it('N21-5: Classic stages 1-5 have balanced stereo pan (centered FM bass, |L-R| < 0.25 dB)', () => {
+    for (const track of [BGM_CLASSIC_S1, BGM_CLASSIC_S2, BGM_CLASSIC_S3, BGM_CLASSIC_S4, BGM_CLASSIC_S5]) {
+      for (let i = 0; i < track.fmNotes.length; i += 6) {
+        const ch = track.fmNotes[i + 2] as number;
+        const panQ = track.fmNotes[i + 5] as number;
+        if (ch === 4) expect(panQ, `${track.id} FM4 bass centered pan`).toBe(0);
+      }
+      const r = renderStreamTrack(track, 6.0);
+      const lStats = bufferStats(r.L);
+      const rStats = bufferStats(r.R);
+      const skewDb = Math.abs(20 * Math.log10((lStats.rms + 1e-12) / (rStats.rms + 1e-12)));
+      expect(skewDb, `${track.id} |L-R| < 0.25 dB`).toBeLessThan(0.25);
     }
   });
 });

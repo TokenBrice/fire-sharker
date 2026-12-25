@@ -12,6 +12,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
+import { DRUM_KICK, DRUM_PSG, DRUM_SNARE } from './rockKit';
 import { midiToName, pitchIn } from '../sequencer';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
@@ -19,17 +20,12 @@ import type { TrackChannel, TrackData, TrackSection } from '../types';
 // Shared kit
 // ---------------------------------------------------------------------------
 
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
-const DRUM_SNARE = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
-};
-const DRUM_PSG = {
+const DRUM_PSG_S1 = {
+  ...DRUM_PSG,
   H: { patch: 'psg_hat_closed', note: 60, vel: 0.95 },
   h: { patch: 'psg_hat_closed', note: 60, vel: 0.55 },
   o: { patch: 'psg_hat_open', note: 60, vel: 0.8 },
   S: { patch: 'psg_snare_snap', note: 60, vel: 1 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
 };
 
 function rockChannels(lead: string, volumes: readonly number[]): TrackChannel[] {
@@ -41,7 +37,7 @@ function rockChannels(lead: string, volumes: readonly number[]): TrackChannel[] 
     { channel: 3, patch: 'chord_crunch', volume: v(3), pan: 0.3 },
     { channel: 4, patch: 'kick_fm', volume: v(4), pan: 0, drums: DRUM_KICK },
     { channel: 5, patch: 'snare_fm', volume: v(5), pan: 0.05, drums: DRUM_SNARE },
-    { channel: 6, patch: 'psg_hat_closed', volume: v(6), pan: 0.25, drums: DRUM_PSG },
+    { channel: 6, patch: 'psg_hat_closed', volume: v(6), pan: 0.25, drums: DRUM_PSG_S1 },
   ];
 }
 

@@ -1322,20 +1322,6 @@ export const SFX_SHOT_SPREAD_MAX: FmPatch = {
   pitchSweep: { semitones: 16, time: 0.018 },
 };
 
-/** Seeker Lv 5–6 ignition whoosh: short 35 ms filtered LFSR missile launch burst. */
-export const PSG_MISSILE_WHOOSH: PsgPatch = {
-  kind: 'psg',
-  name: 'psg_missile_whoosh',
-  mode: 'white',
-  divider: 5,
-  attack: 0.002,
-  decay: 0.068,
-  sustain: 15,
-  release: 0.008,
-  gain: 0.24,
-  pitchSweep: { semitones: -7, time: 0.024 },
-};
-
 const ALL_PATCHES: readonly SynthPatch[] = [
   BASS_SLAP,
   LEAD_HEROIC,
@@ -1421,7 +1407,6 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_BLOWTORCH_CORE,
   SFX_BEAM_PRISM_HI,
   SFX_SHOT_SPREAD_MAX,
-  PSG_MISSILE_WHOOSH,
 ];
 
 /** Patch bank keyed by patch name (shared by the worklet and tests). */

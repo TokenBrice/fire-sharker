@@ -10,6 +10,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
+import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG, DRUM_SNARE } from './rockKit';
 import { midiToName, pitchIn } from '../sequencer';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
@@ -73,19 +74,8 @@ const padHold = (root: string): string => `${n(midLo(root))} - - - - - - - - - -
 // Kit
 // ---------------------------------------------------------------------------
 
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
-const DRUM_TOM = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
-  T: { patch: 'timpani_sub', note: 36, vel: 1 },
-  t: { patch: 'timpani_sub', note: 48, vel: 0.7 },
-};
 const DRUM_PSG = {
-  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
-  h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
-  o: { patch: 'psg_hat_open', note: 60, vel: 0.75 },
-  S: { patch: 'psg_snare_snap', note: 60, vel: 0.85 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
+  ...BASE_DRUM_PSG,
   m: { patch: 'psg_metal', note: 60, vel: 0.7 },
 };
 
@@ -95,7 +85,7 @@ const CHANNELS: TrackChannel[] = [
   { channel: 2, patch: 'horn_naval', volume: 0.9, pan: 0.2 },
   { channel: 3, patch: 'brass_harmony', volume: 0.55, pan: -0.3 },
   { channel: 4, patch: 'kick_fm', volume: 1, pan: 0, drums: DRUM_KICK },
-  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_TOM },
+  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_SNARE },
   { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.25, drums: DRUM_PSG },
 ];
 

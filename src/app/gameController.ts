@@ -547,8 +547,11 @@ function bossTempoScaleForPhase(phaseIndex: number): number {
   return 1.0;
 }
 
-/** Crisp non-clipping override gain for the loudness-normalized (-16 LUFS) Classic Mega Drive OST. */
-const CLASSIC_OST_OVERRIDE_GAIN = 0.82;
+/** Crisp non-clipping override gain for the loudness-normalized Classic Mega Drive OST (N21-2 parity). */
+const CLASSIC_OST_OVERRIDE_GAIN = 0.96;
+
+/** Wreck age at which `ArcadeBanners` flips to the clear card and deferred `trophy_unlock` audio fires. */
+const TROPHY_UNLOCK_CLEAR_AGE = 76;
 
 interface ClassicOstOverrideSpec {
   readonly file: string;
@@ -721,6 +724,8 @@ export class GameController implements GameActions {
     | 'bgm_classic_gameover'
     | null = null;
   private lastBossPhaseIndex = -1;
+  private lastBossEnrageVariant = 0;
+  private pendingTrophyUnlockAudio = false;
   private readonly unresolvedStorageErrors = new Map<StorageErrorScope, Error>();
   /** Retains failed reward-bearing settlements keyed by `runId` until that exact run commits. */
   private readonly pendingFailedSettlements = new Map<string, SettlementCommitRequestV4>();
@@ -1167,7 +1172,8 @@ export class GameController implements GameActions {
       this.audio.setTempoScale(1.0);
       return;
     }
-    const scale = world.boss.active ? bossTempoScaleForPhase(world.boss.phaseIndex) : 1.0;
+    const effectivePhase = world.boss.enrageVariant > 0 ? 2 : world.boss.phaseIndex;
+    const scale = world.boss.active ? bossTempoScaleForPhase(effectivePhase) : 1.0;
     this.audio.setTempoScale(scale);
   }
 
@@ -1658,7 +1664,12 @@ export class GameController implements GameActions {
           world.boss.bossId !== null &&
           trophyBoonForBoss(world.boss.bossId) !== null
         ) {
-          (extraAudioEvents ??= []).push({ type: 'boon_picked', kind: 'trophy_unlock' });
+          if (wreck !== null && wreck.age < TROPHY_UNLOCK_CLEAR_AGE) {
+            // Defer off the boss-kill tick (buried under priority-10 boss_impact) to the clear-banner age.
+            this.pendingTrophyUnlockAudio = true;
+          } else {
+            (extraAudioEvents ??= []).push({ type: 'boon_picked', kind: 'trophy_unlock' });
+          }
         } else if (
           ev.type === 'boss_phase_shift' &&
           world.players.some(
@@ -1666,6 +1677,14 @@ export class GameController implements GameActions {
           )
         ) {
           (extraAudioEvents ??= []).push({ type: 'boon_picked', kind: 'trophy_trigger' });
+        }
+      }
+      if (this.pendingTrophyUnlockAudio) {
+        if (wreck === null) {
+          this.pendingTrophyUnlockAudio = false;
+        } else if (wreck.age >= TROPHY_UNLOCK_CLEAR_AGE) {
+          this.pendingTrophyUnlockAudio = false;
+          (extraAudioEvents ??= []).push({ type: 'boon_picked', kind: 'trophy_unlock' });
         }
       }
       const timeoutMapped =
@@ -1845,7 +1864,13 @@ export class GameController implements GameActions {
     }
 
     if (world.boss.active) {
-      if (!this.lastBossActive || world.boss.phaseIndex !== this.lastBossPhaseIndex) this.syncBossTempoScale(world);
+      if (
+        !this.lastBossActive ||
+        world.boss.phaseIndex !== this.lastBossPhaseIndex ||
+        world.boss.enrageVariant !== this.lastBossEnrageVariant
+      ) {
+        this.syncBossTempoScale(world);
+      }
     } else if (this.lastBossActive) {
       this.audio.setTempoScale(1.0);
     }
@@ -1855,6 +1880,8 @@ export class GameController implements GameActions {
       this.sectorStartTick = world.tick;
       this.commitSectorCheckpoint(world);
       this.lastBossPhaseIndex = -1;
+      this.lastBossEnrageVariant = 0;
+      this.pendingTrophyUnlockAudio = false;
       this.audio.setTempoScale(1.0);
       this.cueSectorMusic(world);
     }
@@ -1874,6 +1901,7 @@ export class GameController implements GameActions {
     this.lastPhase = world.phase;
     this.lastBossActive = world.boss.active;
     this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
+    this.lastBossEnrageVariant = world.boss.active ? world.boss.enrageVariant : 0;
     this.lastRefitActive = world.refitOffer.active;
 
     if (phaseChanged) {
@@ -2072,6 +2100,8 @@ export class GameController implements GameActions {
     this.pendingSectorRetry = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
+    this.lastBossEnrageVariant = 0;
+    this.pendingTrophyUnlockAudio = false;
     this.audio.setTempoScale(1.0);
     this.loop.setPaused(true);
     this.paused = false;
@@ -2203,6 +2233,8 @@ export class GameController implements GameActions {
     this.coreMusicPending = false;
     this.preparingSector = false;
     this.lastBossPhaseIndex = -1;
+    this.lastBossEnrageVariant = 0;
+    this.pendingTrophyUnlockAudio = false;
     this.clearActiveBanner();
     this.audio.setTempoScale(1.0);
     if (outcome === 'abort') this.audio.clearPendingDelayed();
@@ -2421,6 +2453,8 @@ export class GameController implements GameActions {
     this.pendingSectorRetry = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
+    this.lastBossEnrageVariant = 0;
+    this.pendingTrophyUnlockAudio = false;
     this.clearActiveBanner();
     this.audio.setTempoScale(1.0);
     this.audio.clearPendingDelayed();
@@ -2680,6 +2714,7 @@ export class GameController implements GameActions {
         const spec = cp.launchSpec;
         this.resetRunTracking();
         this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
+        this.lastBossEnrageVariant = world.boss.active ? world.boss.enrageVariant : 0;
         this.tabLockConflict = false;
         // The live recording cannot replay from tick 0 any more (the world was restored).
         this.replayTruncated = true;
@@ -2851,7 +2886,11 @@ export class GameController implements GameActions {
       }
     }
     if (appended.length > 0 || moduleInstallAudio !== null) {
-      this.audio.handleEvents(moduleInstallAudio !== null ? [...appended, ...moduleInstallAudio] : appended);
+      const audioEvents =
+        moduleInstallAudio !== null
+          ? [...appended.filter((ev) => !(ev.type === 'retrofit_selected' && ev.pilot === pilot)), ...moduleInstallAudio]
+          : appended;
+      this.audio.handleEvents(audioEvents);
       if (appended.length > 0 && this.isRendererReady() && this.renderer?.vfx !== undefined) {
         this.renderer.vfx.ingestEvents({ events: appended, count: appended.length }, world);
       }

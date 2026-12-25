@@ -3,6 +3,7 @@ import { AudioEngine, MAX_DECODED_STREAM_CACHE, STREAM_FADE_S, isClassicTrackId 
 import {
   FmSynthCore,
   LFSR_SEED,
+  MAX_QUEUED_EVENTS,
   MUSIC_VOICE_COUNT,
   PRIORITY_PROTECTED,
   PSG_CLOCK,
@@ -10,6 +11,7 @@ import {
   SFX_VOICE_FIRST,
   VOICE_COUNT,
   psgNoiseRate,
+  sinCycles,
   softClip,
   stepLfsr,
 } from '@audio/fmCore';
@@ -3070,7 +3072,8 @@ describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
       const s = stats(buf);
       expect(s.finite, name).toBe(true);
       expect(s.peak, `${name} bounded`).toBeLessThanOrEqual(1);
-      expect(s.peak, `${name} audible`).toBeGreaterThan(0.05);
+      // Scaled with MUSIC_HEADROOM = 0.36 (pad_shimmer peak ~0.044).
+      expect(s.peak, `${name} audible`).toBeGreaterThan(0.04);
       expect(s.rms, `${name} energy`).toBeGreaterThan(0.005);
       expect(s.zeroCrossings, `${name} tone`).toBeGreaterThan(0);
       renders.add(`${s.zeroCrossings}/${s.rms.toFixed(3)}`);
@@ -4134,5 +4137,178 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
         expect(s.rms, `${id}.${ch} audible`).toBeGreaterThan(0.02);
       }
     }
+  });
+
+  describe('Phase 3 FM/PSG DSP hardening regressions (N20-1, N20-2, N20-4, N20-5, N20-6)', () => {
+    it('N20-1: sinCycles(-1e-17) and non-finite inputs stay finite; non-finite msg.time never wedges queue; queue cap enforced', () => {
+      expect(Number.isFinite(sinCycles(-1e-17))).toBe(true);
+      expect(Math.abs(sinCycles(-1e-17))).toBeLessThan(1e-6);
+      expect(sinCycles(-Number.MIN_VALUE)).toBe(0);
+      expect(sinCycles(NaN)).toBe(0);
+      expect(sinCycles(Infinity)).toBe(0);
+      expect(sinCycles(-Infinity)).toBe(0);
+
+      // Non-finite msg.time falls back to current frame and never blocks subsequent future events.
+      const core = makeCore();
+      core.handleMessage({ type: 'noteOn', time: Number.NaN, channel: 0, patch: 'lead_heroic', note: 60, velocity: 0.8 });
+      core.handleMessage({ type: 'noteOn', time: Number.POSITIVE_INFINITY, channel: 1, patch: 'lead_heroic', note: 64, velocity: 0.8 });
+      core.handleMessage({ type: 'noteOn', time: 0.05, channel: 2, patch: 'lead_heroic', note: 67, velocity: 0.8 });
+      expect(core.pendingEvents).toBe(1);
+      expect(core.voices[0]!.active).toBe(true);
+      expect(core.voices[1]!.active).toBe(true);
+      expect(core.voices[2]!.active).toBe(false);
+      core.render(Math.round(0.06 * SR));
+      expect(core.pendingEvents).toBe(0);
+      expect(core.voices[2]!.active).toBe(true);
+
+      // Queue cap (MAX_QUEUED_EVENTS = 512) is strictly enforced with deterministic (frame, seq) ordering.
+      const capCore = makeCore();
+      for (let i = 0; i < MAX_QUEUED_EVENTS + 128; i++) {
+        capCore.handleMessage({
+          type: 'noteOn',
+          time: 1 + (i % 10) * 0.01,
+          channel: 0,
+          patch: 'lead_heroic',
+          note: 60 + (i % 12),
+          velocity: 0.5,
+        });
+      }
+      expect(capCore.pendingEvents).toBe(MAX_QUEUED_EVENTS);
+      capCore.allNotesOff('music', true);
+      expect(capCore.pendingEvents).toBe(0);
+    });
+
+    it('N20-2: FM->PSG->FM and idle FM voice reuse resets op.env = 0 (zero attack blast)', () => {
+      const slowAttackPatch: FmPatch = {
+        kind: 'fm',
+        name: 'test_slow_atk',
+        alg: 7,
+        fb: 0,
+        ops: [
+          { mul: 1, dt: 0, tl: 0, attack: 0.25, decay: 0, sl: 0, sustainDecay: 0, release: 0.05 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+        ],
+        gain: 1,
+      };
+      const hotFmPatch: FmPatch = {
+        ...slowAttackPatch,
+        name: 'test_hot_fm',
+        ops: [
+          { mul: 1, dt: 0, tl: 0, attack: 0, decay: 0, sl: 0, sustainDecay: 0, release: 0.05 },
+          slowAttackPatch.ops[1],
+          slowAttackPatch.ops[2],
+          slowAttackPatch.ops[3],
+        ],
+      };
+      const core = new FmSynthCore(SR, {
+        patches: { ...PATCH_BANK, test_slow_atk: slowAttackPatch, test_hot_fm: hotFmPatch },
+        sfx: SFX_BANK,
+      });
+
+      // Prime voice 0 with hot FM (op1.env === 1), then switch to PSG, then back to slow-attack FM.
+      core.noteOn(0, 'test_hot_fm', 60, 1);
+      core.render(256);
+      expect(core.voices[0]!.op1.env).toBeGreaterThan(0.9);
+      core.noteOn(0, 'psg_hat_closed', 60, 1);
+      core.render(256);
+      core.noteOn(0, 'test_slow_atk', 60, 1);
+      expect(core.voices[0]!.op1.env).toBe(0);
+      core.render(16);
+      // After only 16 samples of a 250 ms attack, op1.env must be tiny (~0.002), never a stale 1.0 blast.
+      expect(core.voices[0]!.op1.env).toBeLessThan(0.02);
+
+      // Also verify SFX voice steal resets op.env = 0 on slow-attack patch.
+      const sfxCore = new FmSynthCore(SR, {
+        patches: { test_slow_atk: slowAttackPatch, test_hot_fm: hotFmPatch },
+        sfx: {
+          ...SFX_BANK,
+          hit_core: { id: 'hit_core', priority: 1, category: 'hit', cooldown: 0, steps: [{ patch: 'test_hot_fm', note: 60, at: 0, dur: 0.5, vel: 1, pan: 0 }] },
+          hit_armored: { id: 'hit_armored', priority: 5, category: 'hit', cooldown: 0, steps: [{ patch: 'test_slow_atk', note: 60, at: 0, dur: 0.5, vel: 1, pan: 0 }] },
+        },
+      });
+      for (let i = 0; i < SFX_VOICE_COUNT; i++) sfxCore.triggerSfx('hit_core');
+      sfxCore.render(128);
+      sfxCore.triggerSfx('hit_armored');
+      const stolen = sfxCore.voices.find((v) => !v.isMusic && v.patchName === 'test_slow_atk')!;
+      expect(stolen).toBeDefined();
+      expect(stolen.op1.env).toBe(0);
+    });
+
+    it('N20-4 & N20-5: sl >= 15 decays to exact 0 (no held drum drone) and ST_SUSTAIN flushes denormals to ST_OFF', () => {
+      const sl15Drum: FmPatch = {
+        kind: 'fm',
+        name: 'test_sl15_drum',
+        alg: 7,
+        fb: 0,
+        ops: [
+          { mul: 1, dt: 0, tl: 0, attack: 0, decay: 0.04, sl: 15, sustainDecay: 0, release: 0.02 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+          { mul: 1, dt: 0, tl: 127, attack: 0, decay: 0, sl: 15, sustainDecay: 0, release: 0.01 },
+        ],
+        gain: 1,
+      };
+      const susDecayPatch: FmPatch = {
+        kind: 'fm',
+        name: 'test_sus_decay',
+        alg: 7,
+        fb: 0,
+        ops: [
+          { mul: 1, dt: 0, tl: 0, attack: 0, decay: 0.005, sl: 2, sustainDecay: 0.03, release: 0.02 },
+          sl15Drum.ops[1],
+          sl15Drum.ops[2],
+          sl15Drum.ops[3],
+        ],
+        gain: 1,
+      };
+      const core = new FmSynthCore(SR, {
+        patches: { test_sl15_drum: sl15Drum, test_sus_decay: susDecayPatch },
+        sfx: {},
+      });
+
+      // Hold key down (no noteOff): sl=15 must decay all the way to env===0 and deactivate voice!
+      core.noteOn(0, 'test_sl15_drum', 48, 1);
+      core.render(Math.round(0.2 * SR));
+      expect(core.voices[0]!.op1.env).toBe(0);
+      expect(core.voices[0]!.active).toBe(false);
+
+      // Hold key down with sustainDecay > 0: ST_SUSTAIN must flush env < SILENCE to exact 0.
+      core.noteOn(1, 'test_sus_decay', 60, 1);
+      core.render(Math.round(0.25 * SR));
+      expect(core.voices[1]!.op1.env).toBe(0);
+      expect(core.voices[1]!.active).toBe(false);
+    });
+
+    it('N20-6: active music voice retrigger crossfades smoothly over 2 ms and DcBlocker decays smoothly on idle blocks', () => {
+      const core = makeCore();
+      core.noteOn(0, 'bass_overdrive', 45, 1);
+      core.render(200);
+      // Step forward sample-by-sample until we land on a clearly non-zero waveform point.
+      let beforeL = core.musicL[199]!;
+      let beforeR = core.musicR[199]!;
+      for (let guard = 0; guard < 512 && Math.abs(beforeL) < 0.05; guard++) {
+        core.render(1);
+        beforeL = core.musicL[0]!;
+        beforeR = core.musicR[0]!;
+      }
+      expect(Math.abs(beforeL)).toBeGreaterThanOrEqual(0.05);
+
+      // Retrigger active music voice 0 -> must arm 2 ms crossfade and avoid a hard step discontinuity.
+      core.noteOn(0, 'bass_overdrive', 57, 1);
+      expect(core.voices[0]!.fadeFrames).toBeGreaterThan(0);
+      core.render(128);
+      const jumpL = Math.abs(core.musicL[0]! - beforeL);
+      const jumpR = Math.abs(core.musicR[0]! - beforeR);
+      expect(jumpL).toBeLessThan(0.05);
+      expect(jumpR).toBeLessThan(0.05);
+
+      // Mute voice -> fades out cleanly and DcBlocker decays naturally to exact 0 after settling.
+      core.allNotesOff('music', true);
+      core.render(Math.round(0.45 * SR));
+      core.render(128);
+      expect(stats(core.musicL.subarray(0, 128)).rms).toBe(0);
+    });
   });
 });

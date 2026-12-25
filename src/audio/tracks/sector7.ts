@@ -12,6 +12,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
+import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG } from './rockKit';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
 const join = (...bars: string[]): string => bars.join(' | ');
@@ -133,7 +134,6 @@ function ventBell(root: CalderaRoot): string {
 // Kit — dedicated volcanic industrial groove (half-time stomp / magma / vent)
 // ---------------------------------------------------------------------------
 
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
 const DRUM_SNARE = {
   s: { patch: 'snare_fm', note: 54, vel: 0.95 },
   g: { patch: 'snare_fm', note: 54, vel: 0.42 },
@@ -143,11 +143,10 @@ const DRUM_SNARE = {
   A: { patch: 'anvil_clang', note: 67, vel: 0.85 }, // G4
 };
 const DRUM_PSG = {
-  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
+  ...BASE_DRUM_PSG,
   h: { patch: 'psg_hat_closed', note: 60, vel: 0.48 },
   o: { patch: 'psg_hat_open', note: 60, vel: 0.74 },
   S: { patch: 'psg_snare_snap', note: 60, vel: 0.84 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
 };
 
 const CHANNELS: TrackChannel[] = [

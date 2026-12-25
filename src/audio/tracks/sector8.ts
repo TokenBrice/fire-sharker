@@ -13,6 +13,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per triplet eighth, 12 per bar).
  */
+import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG, DRUM_SNARE as BASE_DRUM_SNARE } from './rockKit';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
 const join = (...bars: string[]): string => bars.join(' | ');
@@ -69,20 +70,19 @@ function bell12(root: TempestRoot): string {
 // Kit — authentic 12/8 storm-march toms (distinct from Sector 2!)
 // ---------------------------------------------------------------------------
 
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
 const DRUM_SNARE = {
+  ...BASE_DRUM_SNARE,
   s: { patch: 'snare_fm', note: 55, vel: 0.94 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
   T: { patch: 'timpani_sub', note: 33, vel: 1 }, // A1 low tom / storm drum
   t: { patch: 'timpani_sub', note: 40, vel: 0.78 }, // E2 mid tom
   o: { patch: 'timpani_sub', note: 45, vel: 0.68 }, // A2 high tom
 };
 const DRUM_PSG = {
+  ...BASE_DRUM_PSG,
   H: { patch: 'psg_hat_closed', note: 60, vel: 0.88 },
   h: { patch: 'psg_hat_closed', note: 60, vel: 0.48 },
   o: { patch: 'psg_hat_open', note: 60, vel: 0.72 },
   S: { patch: 'psg_snare_snap', note: 60, vel: 0.84 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
 };
 
 const CHANNELS: TrackChannel[] = [

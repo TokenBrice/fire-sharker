@@ -15,6 +15,7 @@
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
+import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG, DRUM_SNARE as BASE_DRUM_SNARE } from './rockKit';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
 const join = (...bars: string[]): string => bars.join(' | ');
@@ -140,19 +141,15 @@ function starBellSplit(rootA: ApexRoot, rootB: ApexRoot): string {
 // Kit — stratospheric velocity groove + half-time orbital swell in C
 // ---------------------------------------------------------------------------
 
-const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
 const DRUM_SNARE = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
+  ...BASE_DRUM_SNARE,
   g: { patch: 'snare_fm', note: 55, vel: 0.42 },
-  T: { patch: 'timpani_sub', note: 36, vel: 1 }, // C2
   t: { patch: 'timpani_sub', note: 43, vel: 0.74 }, // G2
 };
 const DRUM_PSG = {
-  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
+  ...BASE_DRUM_PSG,
   h: { patch: 'psg_hat_closed', note: 60, vel: 0.48 },
   o: { patch: 'psg_hat_open', note: 60, vel: 0.76 },
-  S: { patch: 'psg_snare_snap', note: 60, vel: 0.85 },
-  C: { patch: 'psg_crash', note: 60, vel: 1 },
 };
 
 const CHANNELS: TrackChannel[] = [
