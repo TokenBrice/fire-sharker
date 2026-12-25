@@ -121,7 +121,13 @@ describe('Fire Sharker app icons & favicons contract', () => {
       readonly theme_color: string;
       readonly icons: readonly { readonly src: string; readonly sizes: string; readonly type: string; readonly purpose?: string }[];
     };
-    expect(manifest.id).toBe('./');
+    // Omit `id` so W3C App Manifest ID resolution retains `start_url`'s resolved path
+    // (`/fire-sharker/` on GitHub Pages, `/` on localhost) instead of collapsing to origin root.
+    expect(manifest.id).toBeUndefined();
+    const manifestUrl = 'https://tokenbrice.github.io/fire-sharker/site.webmanifest';
+    const resolvedStartUrl = new URL(manifest.start_url, manifestUrl);
+    const resolvedId = manifest.id ? new URL(manifest.id, resolvedStartUrl.origin).href : resolvedStartUrl.href;
+    expect(resolvedId).toBe('https://tokenbrice.github.io/fire-sharker/');
     expect(manifest.name).toBe('Fire Sharker');
     expect(manifest.start_url).toBe('./');
     expect(manifest.scope).toBe('./');

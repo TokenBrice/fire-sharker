@@ -16,6 +16,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isDebugWriteAllowed, mountDebugBridge, type DebugHost } from '@app/debugBridge';
 import { GameController, type GameControllerOptions } from '@app/gameController';
+import * as rendererLoader from '@app/rendererLoader';
 import type { BossHudSnapshot } from '@app/hudStore';
 import type { HostWindowAdapter } from '@platform/hostWindow';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
@@ -3300,5 +3301,115 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     spawnBoss(practiceWorld, 'boss_s2_dreadnought', CONTENT_REGISTRY);
     internal.stepWorldOnce(practiceWorld, 0, 0);
     expect(prefetchSector).not.toHaveBeenCalled();
+  });
+
+  it('R5-Astra #5: debugBridge.getHud() returns live odd-tick values without perturbing React 30 Hz HudStore throttling', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 941 });
+    const world = dbg().getWorldState()!;
+
+    // Step to an even tick first so hudStore pushes, ensuring an active banner and non-zero iFrames.
+    world.players[0].iFrames = 20;
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.tick % 2).toBe(0);
+    const evenSnap = c.hudStore.getSnapshot();
+    expect(evenSnap.banner).not.toBeNull();
+    const evenIFrames = world.players[0].iFrames;
+    const evenBannerRem = evenSnap.banner!.ticksRemaining;
+    expect(evenSnap.pilots[0].iFrames).toBe(evenIFrames);
+
+    // Step ONE tick to an odd tick: React HudStore does NOT push (30 Hz throttle),
+    // while world.players[0].iFrames and activeBanner.ticksRemaining both decremented!
+    let notifications = 0;
+    const unsub = c.hudStore.subscribe(() => {
+      notifications += 1;
+    });
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.tick % 2).toBe(1);
+    expect(notifications).toBe(0);
+
+    // HudStore remains on the even-tick values, while debugBridge.getHud() returns exact live odd-tick values!
+    expect(c.hudStore.getSnapshot().pilots[0].iFrames).toBe(evenIFrames);
+    expect(c.hudStore.getSnapshot().banner?.ticksRemaining).toBe(evenBannerRem);
+    const liveHud = dbg().getHud();
+    expect(liveHud.tick).toBe(world.tick);
+    expect(liveHud.pilots[0].iFrames).toBe(world.players[0].iFrames);
+    expect(liveHud.pilots[0].iFrames).toBe(evenIFrames - 1);
+    expect(liveHud.banner?.ticksRemaining).toBe(evenBannerRem - 1);
+    // Calling getHud() must be 100% pure (zero subscriber notifications).
+    expect(notifications).toBe(0);
+    unsub();
+  });
+
+  it('R5-Astra #6: transient renderer import failure does not permanently stick stale_deploy and retry clears sectorLoadError + storageWarning', async () => {
+    const fakeRendererInstance = {
+      init: vi.fn(async () => true),
+      prepareSector: vi.fn(),
+      setAccessibility: vi.fn(),
+      setCoverageOverlay: vi.fn(),
+      setActiveSectorTilemap: vi.fn(),
+      resetVfx: vi.fn(),
+      onSimTick: vi.fn(),
+      render: vi.fn(),
+      dispose: vi.fn(),
+      getLastCoverageStats: () => ({ coveredPx: 0, coverageRatio: 0 }),
+      getLastSectorLoadError: () => null,
+    };
+    class FakePixiRenderer {
+      constructor() {
+        return fakeRendererInstance;
+      }
+    }
+
+    const scriptEl = document.createElement('script');
+    scriptEl.type = 'module';
+    scriptEl.setAttribute('src', '/assets/index-same.js');
+    document.head.appendChild(scriptEl);
+
+    const peekSpy = vi.spyOn(rendererLoader, 'peekPixiRenderer').mockReturnValue(null);
+    let importCalls = 0;
+    const loadSpy = vi.spyOn(rendererLoader, 'loadPixiRenderer').mockImplementation(() => {
+      importCalls += 1;
+      if (importCalls === 1) {
+        return Promise.reject(new TypeError('Failed to fetch dynamically imported module: /assets/render-core-abc.js'));
+      }
+      return Promise.resolve(FakePixiRenderer as unknown as rendererLoader.PixiRendererCtor);
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'text/html; charset=utf-8' },
+      text: async () => '<html><script type="module" src="/assets/index-same.js"></script></html>',
+    } as unknown as Response);
+
+    try {
+      const c = await bootFresh({ disableRenderer: false, storage: memStorage() });
+      dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 942 });
+      const host = document.createElement('div');
+      c.mountCanvas(host);
+
+      await vi.waitFor(() => {
+        expect(c.hudStore.getSnapshot().sectorLoadError).not.toBeNull();
+      });
+      // Transient failure with matching index.html script hash must NOT set stale_deploy storageWarning!
+      await new Promise<void>((res) => setTimeout(res, 10));
+      expect(c.hudStore.getSnapshot().sectorLoadError?.kind).toBe('renderer');
+      expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
+
+      // Successful retry clears BOTH sectorLoadError and storageWarning!
+      c.actions.retrySectorLoad();
+      await vi.waitFor(() => {
+        expect(c.hudStore.getSnapshot().sectorLoadError).toBeNull();
+        expect(c.hudStore.getSnapshot().preparingSector).toBe(false);
+      });
+      expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
+      expect(importCalls).toBe(2);
+    } finally {
+      peekSpy.mockRestore();
+      loadSpy.mockRestore();
+      fetchSpy.mockRestore();
+      scriptEl.remove();
+    }
   });
 });

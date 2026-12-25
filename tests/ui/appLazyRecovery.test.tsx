@@ -1,0 +1,297 @@
+// @vitest-environment jsdom
+/**
+ * Fire Sharker — Lazy UI chunk Suspense & recovery regressions (R5-Astra #2 & #3).
+ *
+ * Verifies that:
+ * 1. A stalled/never-resolving CombatFrame chunk shows a delayed loading chip and then
+ *    eager recovery controls (Retry / Reload / Return to Flight Deck) OUTSIDE <Suspense>,
+ *    and aborting back to Flight Deck stays clean even if the slow import later resolves.
+ * 2. A rejected CombatFrame or OnlineLobby import surfaces the eager recovery UI and
+ *    recovers cleanly on Retry via a fresh resettable lazy() wrapper (never rethrowing
+ *    React's cached rejected promise).
+ */
+import 'fake-indexeddb/auto';
+import { act, createElement, type ComponentProps, type ComponentType } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  App,
+  LAZY_CHIP_DELAY_MS,
+  LAZY_STALL_TIMEOUT_MS,
+  type CombatFrameLoader,
+  type CombatOverlaysLoader,
+  type OnlineLobbyLoader,
+} from '../../src/App';
+import { GameController } from '@app/gameController';
+import { MemoryStorageAdapterV4 } from '@platform/storageV4';
+import type { CombatFrame as CombatFrameComponent } from '@ui/hud/CombatFrame';
+import type { CombatOverlays as CombatOverlaysComponent } from '@ui/overlays/CombatOverlays';
+import type { OnlineLobby as OnlineLobbyComponent } from '@ui/overlays/OnlineLobby';
+
+vi.mock('@ui/useTouchLayout', () => ({ useTouchLayout: vi.fn(() => false), prefersTouchLayout: vi.fn(() => false) }));
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+class QuietMemoryStorageV4 extends MemoryStorageAdapterV4 {
+  override readonly durabilityWarning: string | null = null;
+}
+
+const StubCombatFrame: ComponentType<ComponentProps<typeof CombatFrameComponent>> = ({
+  canvasMountRef,
+  children,
+}) =>
+  createElement(
+    'div',
+    { 'data-testid': 'stub-combat-frame' },
+    createElement('div', { ref: canvasMountRef, 'data-testid': 'stub-playfield-mount' }),
+    children,
+  );
+
+const StubCombatOverlays: ComponentType<ComponentProps<typeof CombatOverlaysComponent>> = () =>
+  createElement('div', { 'data-testid': 'stub-combat-overlays' });
+
+const StubOnlineLobby: ComponentType<ComponentProps<typeof OnlineLobbyComponent>> = ({ back }) =>
+  createElement(
+    'div',
+    { 'data-testid': 'stub-online-lobby' },
+    createElement('button', { type: 'button', 'data-testid': 'stub-lobby-back', onClick: back }, 'BACK'),
+  );
+
+async function flushAsync(rounds = 6): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    await Promise.resolve();
+  }
+}
+
+describe('App lazy UI chunk Suspense & resettable recovery (R5-Astra #2 & #3)', () => {
+  const roots: Root[] = [];
+  const containers: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      act(() => root.unmount());
+    }
+    for (const el of containers.splice(0)) {
+      el.remove();
+    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function mountApp(props: ComponentProps<typeof App>): { container: HTMLElement; root: Root } {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    containers.push(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() => {
+      root.render(createElement(App, props));
+    });
+    return { container, root };
+  }
+
+  it('surfaces delayed loading chip + eager recovery controls outside <Suspense> when CombatFrame stalls, and aborts cleanly even if the import later resolves', async () => {
+    vi.useFakeTimers();
+    let controller!: GameController;
+    const mountCanvasHosts: Array<HTMLElement | null> = [];
+    const reloadSpy = vi.fn();
+
+    let resolveCombatFrame!: (mod: { default: ComponentType<ComponentProps<typeof CombatFrameComponent>> }) => void;
+    const slowCombatPromise = new Promise<{ default: ComponentType<ComponentProps<typeof CombatFrameComponent>> }>(
+      (resolve) => {
+        resolveCombatFrame = resolve;
+      },
+    );
+    const loadCombatFrame: CombatFrameLoader = vi.fn(() => slowCombatPromise);
+    const loadCombatOverlays: CombatOverlaysLoader = vi.fn(() => Promise.resolve({ default: StubCombatOverlays }));
+
+    const { container } = mountApp({
+      createController: () => {
+        controller = new GameController({
+          disableRenderer: false,
+          storage: new QuietMemoryStorageV4(),
+        });
+        const origMount = controller.mountCanvas.bind(controller);
+        vi.spyOn(controller, 'mountCanvas').mockImplementation((host) => {
+          mountCanvasHosts.push(host);
+          return origMount(host);
+        });
+        return controller;
+      },
+      loadCombatFrame,
+      loadCombatOverlays,
+      reload: reloadSpy,
+    });
+
+    await act(async () => {
+      await flushAsync();
+    });
+
+    // Launch combat directly so screen transitions to 'combat' while CombatFrame never resolves.
+    await act(async () => {
+      window.__FIRE_SHARKER__!.startDirectCombat({
+        mode: 'solo',
+        weapon: 'wpn_spread',
+        sectorId: 'sec_1_emerald_foothills',
+        seed: 77,
+      });
+      await flushAsync();
+    });
+    expect(controller.hudStore.getSnapshot().screen).toBe('combat');
+
+    // Initial paint stays clean (zero flash before chip delay).
+    expect(container.querySelector('[data-testid="lazy-loading-chip"]')).toBeNull();
+    expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).toBeNull();
+
+    // After ~350 ms, subtle loading chip appears outside <Suspense>.
+    await act(async () => {
+      vi.advanceTimersByTime(LAZY_CHIP_DELAY_MS + 10);
+      await flushAsync();
+    });
+    expect(container.querySelector('[data-testid="lazy-loading-chip"]')?.textContent).toContain('LOADING COMBAT');
+    expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).toBeNull();
+
+    // Past the 5 s watchdog / stall timer, eager recovery card surfaces outside <Suspense>.
+    await act(async () => {
+      vi.advanceTimersByTime(LAZY_STALL_TIMEOUT_MS);
+      await flushAsync();
+    });
+    const recovery = container.querySelector('[data-testid="lazy-recovery-overlay"]');
+    expect(recovery).not.toBeNull();
+    expect(container.querySelector('[data-testid="lazy-recovery-retry"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="lazy-recovery-reload"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="lazy-recovery-return"]')).not.toBeNull();
+
+    // Clicking Reload invokes reload callback cleanly.
+    act(() => {
+      (container.querySelector('[data-testid="lazy-recovery-reload"]') as HTMLButtonElement).click();
+    });
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+
+    // Clicking Return to Flight Deck exits combat cleanly back to Flight Deck.
+    await act(async () => {
+      (container.querySelector('[data-testid="lazy-recovery-return"]') as HTMLButtonElement).click();
+      await flushAsync();
+    });
+    expect(controller.hudStore.getSnapshot().screen).toBe('title');
+    expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).toBeNull();
+    expect(container.querySelector('[data-testid="stub-combat-frame"]')).toBeNull();
+
+    // Late resolution of the aborted CombatFrame import must NOT mount CombatFrame or call mountCanvas(host)!
+    await act(async () => {
+      resolveCombatFrame({ default: StubCombatFrame });
+      await flushAsync();
+    });
+    expect(controller.hudStore.getSnapshot().screen).toBe('title');
+    expect(container.querySelector('[data-testid="stub-combat-frame"]')).toBeNull();
+    expect(mountCanvasHosts.filter((h) => h !== null)).toHaveLength(0);
+  });
+
+  it('catches rejected CombatFrame import in chunk boundary and succeeds on Retry via resettable lazy factory', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let controller!: GameController;
+    let attempts = 0;
+    const loadCombatFrame: CombatFrameLoader = vi.fn(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return Promise.reject(new Error('Failed to fetch dynamically imported module: CombatFrame.js'));
+      }
+      return Promise.resolve({ default: StubCombatFrame });
+    });
+    const loadCombatOverlays: CombatOverlaysLoader = vi.fn(() => Promise.resolve({ default: StubCombatOverlays }));
+
+    try {
+      const { container } = mountApp({
+        createController: () => {
+          controller = new GameController({
+            disableRenderer: true,
+            storage: new QuietMemoryStorageV4(),
+          });
+          return controller;
+        },
+        loadCombatFrame,
+        loadCombatOverlays,
+      });
+
+      await act(async () => {
+        await flushAsync();
+      });
+
+      await act(async () => {
+        window.__FIRE_SHARKER__!.startDirectCombat({
+          mode: 'solo',
+          weapon: 'wpn_spread',
+          sectorId: 'sec_1_emerald_foothills',
+          seed: 78,
+        });
+        await flushAsync();
+      });
+
+      expect(attempts).toBe(1);
+      const recovery = container.querySelector('[data-testid="lazy-recovery-overlay"]');
+      expect(recovery).not.toBeNull();
+      expect(container.querySelector('[data-testid="lazy-recovery-detail"]')?.textContent).toContain('CombatFrame.js');
+
+      // Clicking Retry creates a fresh lazy() wrapper and succeeds on attempt 2.
+      await act(async () => {
+        (container.querySelector('[data-testid="lazy-recovery-retry"]') as HTMLButtonElement).click();
+        await flushAsync();
+      });
+
+      expect(attempts).toBe(2);
+      expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).toBeNull();
+      expect(container.querySelector('[data-testid="stub-combat-frame"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="stub-combat-overlays"]')).not.toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('catches rejected OnlineLobby import and succeeds on Retry via resettable lazy factory', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const origSearch = window.location.search;
+    window.history.replaceState({}, '', '?room=ABCD');
+    let attempts = 0;
+    const loadOnlineLobby: OnlineLobbyLoader = vi.fn(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return Promise.reject(new Error('ChunkLoadError: OnlineLobby chunk missing'));
+      }
+      return Promise.resolve({ default: StubOnlineLobby });
+    });
+
+    try {
+      const { container } = mountApp({
+        createController: () =>
+          new GameController({
+            disableRenderer: true,
+            storage: new QuietMemoryStorageV4(),
+          }),
+        loadOnlineLobby,
+      });
+
+      await act(async () => {
+        await flushAsync();
+      });
+
+      expect(attempts).toBe(1);
+      expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="lazy-recovery-detail"]')?.textContent).toContain('OnlineLobby');
+
+      // Retry creates a fresh lazy() wrapper and mounts OnlineLobby cleanly.
+      await act(async () => {
+        (container.querySelector('[data-testid="lazy-recovery-retry"]') as HTMLButtonElement).click();
+        await flushAsync();
+      });
+
+      expect(attempts).toBe(2);
+      expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).toBeNull();
+      expect(container.querySelector('[data-testid="stub-online-lobby"]')).not.toBeNull();
+    } finally {
+      window.history.replaceState({}, '', origSearch || '/');
+      errorSpy.mockRestore();
+    }
+  });
+});

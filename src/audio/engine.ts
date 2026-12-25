@@ -144,6 +144,7 @@ export class AudioEngine {
   private desiredTrack: TrackId | null = null;
   private desiredArrangement: Arrangement = 'full';
   private trackLoadSeq = 0;
+  private deferredFmStart = false;
   private duckDepthDb = 0;
   private duckUntil = 0;
   private stream: AudioBufferSourceNode | null = null;
@@ -560,6 +561,7 @@ export class AudioEngine {
     this.suspendPromise = null;
     this.suspendedByBlur = false;
     this.userMusicPaused = false;
+    this.deferredFmStart = false;
     this.pauseDucked = false;
     this.duckDepthDb = 0;
     this.duckUntil = 0;
@@ -628,6 +630,7 @@ export class AudioEngine {
   /** Pause music cleanly (preserving exact FM tick or streaming `.ogg` buffer offset). */
   pauseMusic(): void {
     this.userMusicPaused = true;
+    this.deferredFmStart = false;
     if (this.sequencer.state !== 'playing') return;
     if (this.sequencer.isStreaming) this.pauseStream(false);
     this.sequencer.pause();
@@ -637,7 +640,14 @@ export class AudioEngine {
   resumeMusic(): void {
     this.userMusicPaused = false;
     const ctx = this.ctx;
-    if (this.blurred || !ctx || ctx.state !== 'running') return;
+    if (this.blurred || !ctx) return;
+    if (ctx.state !== 'running') {
+      if (this.desiredTrack !== null && this.sequencer.state === 'stopped') {
+        this.deferredFmStart = true;
+      }
+      return;
+    }
+    this.deferredFmStart = false;
     if (this.sequencer.state === 'paused' && this.sequencer.matches(this.desiredTrack, this.desiredArrangement)) {
       this.sequencer.resume();
       if (this.sequencer.isStreaming) this.resumeStream();
@@ -653,6 +663,7 @@ export class AudioEngine {
   stopMusic(): void {
     this.desiredTrack = null;
     this.userMusicPaused = false;
+    this.deferredFmStart = false;
     this.trackLoadSeq++;
     this.clearStreamState();
     this.sequencer.stop();
@@ -710,7 +721,8 @@ export class AudioEngine {
   private handleTrackEnded(endedId: TrackId): void {
     const registered = this.sequencer.getTrack(endedId) ?? this.sequencer.getStreamTrack(endedId);
     const nextTrack = registered ? (registered.thenTrack ?? null) : trackThenTrack(endedId);
-    if (this.desiredTrack === endedId) {
+    const wasDesired = this.desiredTrack === endedId;
+    if (wasDesired) {
       this.desiredTrack = nextTrack;
     }
     if (this.sequencer.isStreaming) {
@@ -718,6 +730,8 @@ export class AudioEngine {
       this.sequencer.stop();
       this.refreshUnlocked();
       if (this.desiredTrack) this.startDesiredMusic();
+    } else if (wasDesired && nextTrack) {
+      this.startDesiredMusic();
     }
   }
 
@@ -726,7 +740,12 @@ export class AudioEngine {
     const arrangement = this.desiredArrangement;
     if (id && !isClassicTrackId(id)) this.evictClassicCache();
     const ctx = this.ctx;
-    if (!id || !ctx || this.blurred || this.userMusicPaused || ctx.state !== 'running') return;
+    if (!id || !ctx || this.blurred || this.userMusicPaused) return;
+    if (ctx.state !== 'running') {
+      this.deferredFmStart = true;
+      return;
+    }
+    this.deferredFmStart = false;
     const hasStreamOverride = arrangement === 'full' && Boolean(this.sequencer.getOggOverride(id));
     // Only a registered Classic stream can produce audio without the worklet.
     if (!this.node) {
@@ -760,11 +779,15 @@ export class AudioEngine {
               this.blurred ||
               this.userMusicPaused ||
               !this.ctx ||
-              this.ctx.state !== 'running' ||
               !this.node
             ) {
               return;
             }
+            if (this.ctx.state !== 'running') {
+              this.deferredFmStart = true;
+              return;
+            }
+            this.deferredFmStart = false;
             this.sequencer.play(id, arrangement);
           },
           () => undefined,
@@ -1429,15 +1452,24 @@ export class AudioEngine {
       for (const l of this.unlockListeners) l(ready);
       if (ready && this.node) this.startDesiredMusic();
     }
-    if (
-      !this.blurred &&
-      !this.userMusicPaused &&
-      (this.sequencer.state === 'paused' ||
+    if (!this.blurred && !this.suspendedByBlur && !this.userMusicPaused) {
+      const needsResume =
+        this.sequencer.state === 'paused' ||
         (this.desiredTrack !== null &&
           this.sequencer.state === 'playing' &&
-          !this.sequencer.matches(this.desiredTrack, this.desiredArrangement)))
-    ) {
-      this.resumeMusic();
+          !this.sequencer.matches(this.desiredTrack, this.desiredArrangement));
+      const needsDeferredStart =
+        this.deferredFmStart &&
+        this.desiredTrack !== null &&
+        this.sequencer.state === 'stopped' &&
+        (Boolean(this.node) ||
+          (this.desiredArrangement === 'full' &&
+            isClassicTrackId(this.desiredTrack) &&
+            Boolean(this.sequencer.getOggOverride(this.desiredTrack))));
+      if (needsResume || needsDeferredStart) {
+        this.deferredFmStart = false;
+        this.resumeMusic();
+      }
     }
   }
 
