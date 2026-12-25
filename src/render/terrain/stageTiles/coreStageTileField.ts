@@ -387,7 +387,9 @@ export class CoreStageTileField implements StageTileTerrain {
         break;
       }
     }
-    if (!base) base = this.baseSpans[this.baseSpans.length - 1]!;
+    if (!base) {
+      base = wyi < this.baseSpans[0]!.startWy ? this.baseSpans[0]! : this.baseSpans[this.baseSpans.length - 1]!;
+    }
     this.fillChunkRow(base.chunk, wyi - base.anchorWy, out);
     if (this.data.sectorId === 'sec_3_foundry_rail' && base.chunk.id === 'act1_yard') {
       // Rebase only the pass count. The wheel shares the tiles' and landmarks' world phase.
@@ -398,11 +400,20 @@ export class CoreStageTileField implements StageTileTerrain {
 
     // 2. Overlay spans (e.g. Core S2 segment-anchored islands over world-periodic ocean/piers):
     //    land always wins over water; when both are water, shallower/surf/shadow wins over plain deep sea.
+    //    In Core S2 over `ocean_loop`, an island overlay owns its full band so underlying periodic piers,
+    //    caissons, atolls, and their surf halos never poke out beneath drydock/fortress piers.
+    const replaceOceanLoop = this.data.sectorId === 'sec_2_azure_armada' && base.chunk.id === 'ocean_loop';
+    let clearedOceanLoop = false;
     for (let i = 0; i < this.overlaySpans.length; i++) {
       const ov = this.overlaySpans[i]!;
       if (wyi < ov.startWy || wyi >= ov.endWy) continue;
       this.fillChunkRow(ov.chunk, wyi - ov.anchorWy, this.overlayScratch);
       const ovRow = this.overlayScratch;
+      if (replaceOceanLoop && !clearedOceanLoop) {
+        out.set(ovRow);
+        clearedOceanLoop = true;
+        continue;
+      }
       const ovSh = this.core.overlayShadow; // g6
       for (let x = 0; x < ROW_W; x++) {
         const o = ovRow[x]!;
@@ -443,12 +454,13 @@ export class CoreStageTileField implements StageTileTerrain {
     this.syncStitchPlan();
     out.length = 0;
 
-    // 1. Overlay chunk landmarks (e.g. Core S2 island landmarks, Core S6 looping deck landmarks)
+    // 1. Overlay chunk landmarks (e.g. Core S2 island landmarks, Core S6/S10 looping deck landmarks)
     for (let i = 0; i < this.overlaySpans.length; i++) {
       const ov = this.overlaySpans[i]!;
-      if (ov.endWy < minWy || ov.startWy > maxWy) continue;
+      if (ov.startWy > maxWy || ov.endWy <= ov.startWy) continue;
       const lms = ov.chunk.landmarks;
-      // g6: support looping overlay chunk landmarks clipped to the overlay span
+      if (lms.length === 0) continue;
+      // g6: support looping overlay chunk landmarks clipped to the overlay span by foot ownership
       if (ov.chunk.loop) {
         const chH = ov.chunk.rows * TILE;
         const firstK = Math.floor((Math.max(minWy, ov.startWy) - ov.anchorWy) / chH) - 1;
@@ -458,9 +470,9 @@ export class CoreStageTileField implements StageTileTerrain {
           for (let j = 0; j < lms.length; j++) {
             const l = lms[j]!;
             const wyTop = baseY + l.y;
-            const wyBot = wyTop - l.h;
-            if (wyTop < minWy || wyBot > maxWy) continue;
-            if (wyBot < ov.startWy + 4 || wyTop > ov.endWy - 4) continue;
+            const foot = wyTop - l.h + 1;
+            if (wyTop < minWy || foot > maxWy) continue;
+            if (foot < ov.startWy || foot >= ov.endWy) continue;
             out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
           }
         }
@@ -470,7 +482,8 @@ export class CoreStageTileField implements StageTileTerrain {
       for (let j = 0; j < lms.length; j++) {
         const l = lms[j]!;
         const wyTop = ov.anchorWy + l.y;
-        if (wyTop < minWy || wyTop - l.h > maxWy) continue;
+        const foot = wyTop - l.h + 1;
+        if (wyTop < minWy || foot > maxWy || foot < ov.startWy || foot >= ov.endWy) continue;
         out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
       }
     }
@@ -492,8 +505,9 @@ export class CoreStageTileField implements StageTileTerrain {
             const l = ch.landmarks[j]!;
             const wyTop = baseY + l.y;
             const wyBot = wyTop - l.h;
-            if (wyTop < minWy || wyBot > maxWy) continue;
-            if (!sp.worldAnchored && (wyBot < sp.startWy || wyTop > sp.endWy)) continue;
+            const foot = wyBot + 1;
+            if (wyTop < minWy || (sp.worldAnchored ? wyBot : foot) > maxWy) continue;
+            if (!sp.worldAnchored && (foot < sp.startWy || foot >= sp.endWy)) continue;
             // t4 (append): keep world-anchored filler landmarks inside their own span and out of later replace-mode spans
             if (sp.worldAnchored && (wyBot < sp.startWy || wyBot >= sp.endWy)) continue;
             let suppressed = false;

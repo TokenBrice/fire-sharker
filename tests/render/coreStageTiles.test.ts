@@ -5,6 +5,7 @@
 // plus arbitrary segment-length combinations.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { Container } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { RENDER_W } from '@content/display';
@@ -37,16 +38,21 @@ import {
   STAGE_TILE_RAM_CAP,
   decodeStageTiles,
   loadStageTiles,
+  registerStageTileKit,
   registeredCoreStageTileKits,
+  setStageTileRetryDelayMsForTest,
+  stageJsonLoader,
   stageTileKit,
   stageTileKitPending,
   stageTileRamBytes,
+  unregisterStageTileKit,
   type CoreStageMapJson,
   type StageTilesetJson,
   type StageLandmark,
 } from '@render/terrain/stageTiles/registry';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
-import { landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
+import { StageTileOverlay, landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
+import { TerrainRibbon } from '@render/terrain/terrainRibbon';
 import { decodePng } from '../../tools/gfx/png.mjs';
 import { campaignBotInput, createCampaignWorld, pickRefitOfferForBot } from '../sim/bots/campaignBots';
 
@@ -273,20 +279,25 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
           const maxWy = minWy + PLAYFIELD_H - 1;
           const before: Uint8Array[] = [];
           for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+          const lmsBefore: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
 
           field.observeTimeline(SECTOR_ID, seg, scrollPx);
           for (let wy = minWy; wy <= maxWy; wy++) {
             expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
           }
+          const lmsAfter: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+          expect(lmsAfter, `visible landmarks popped on S2 seg ${seg} seam`).toEqual(lmsBefore);
         }
       }
 
-      // 2x2 whole-logical-px blit check crossing Seg 1 island + open sea
+      // 2x2 whole-logical-px blit check crossing Seg 1 island + open sea (direct entry seeds island at +360)
       field.reset(SECTOR_ID);
       field.observeTimeline(SECTOR_ID, 1, 0);
       const h = 160;
       const out = new Uint8ClampedArray(RENDER_W * h * 4);
-      field.paintTerraceRows({ out, width: RENDER_W, bufferHeight: h, minWorldRow2x: 80, maxWorldRow2x: 80 + h - 1, theme });
+      field.paintTerraceRows({ out, width: RENDER_W, bufferHeight: h, minWorldRow2x: 800, maxWorldRow2x: 800 + h - 1, theme });
       const u32 = new Uint32Array(out.buffer);
       const colours = new Set<number>();
       for (let y = 0; y < h; y += 2) {
@@ -634,11 +645,16 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
           const maxWy = minWy + PLAYFIELD_H - 1;
           const before: Uint8Array[] = [];
           for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+          const lmsBefore: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
 
           field.observeTimeline(S1_SECTOR_ID, seg, scrollPx);
           for (let wy = minWy; wy <= maxWy; wy++) {
             expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
           }
+          const lmsAfter: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+          expect(lmsAfter, `visible landmarks popped on S1 seg ${seg} seam`).toEqual(lmsBefore);
         }
       }
 
@@ -929,11 +945,14 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
       expect(wrapped.queryCanopiesInWorldYRange(scrollPx - 36, scrollPx + PLAYFIELD_H + 36, legacyDrawProps)).toBe(0);
     }
 
-    // Zero visible row popping across arbitrary elastic segment-length crossings + 2x2 blit check
+    // Zero visible row & landmark popping across arbitrary + straddling elastic segment-length crossings + 2x2 blit check
     const profiles: readonly (readonly number[])[] = [
       [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
       [0, 845.5, 1_912.25, 2_605, 3_880.75, 4_620, 5_490.5, 6_210],
+      // Straddling profile: seg 2->3 and seg 5->6 land mid-landmark in act2_smelter & act3_fortress
+      [0, 520, 1_180, 1_744, 2_276, 3_080, 3_644, 4_420],
     ];
+    let sawS3StraddlingLandmark = false;
     for (const scrolls of profiles) {
       wrapped.reset(S3_SECTOR_ID);
       wrapped.observeTimeline(S3_SECTOR_ID, 0, scrolls[0]!);
@@ -941,14 +960,22 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
         const scrollPx = scrolls[seg]!;
         const minWy = Math.floor(scrollPx);
         const maxWy = minWy + PLAYFIELD_H - 1;
+        const trWy = Math.round(scrollPx + PLAYFIELD_H);
         const before: Uint8Array[] = [];
         for (let wy = minWy; wy <= maxWy; wy++) before.push(wrapped.rowCodesAt(wy).slice());
+        const lmsBefore: StageLandmark[] = [];
+        wrapped.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
+        if (lmsBefore.some((l) => l.y - l.h + 1 < trWy && l.y >= trWy)) sawS3StraddlingLandmark = true;
         wrapped.observeTimeline(S3_SECTOR_ID, seg, scrollPx);
         for (let wy = minWy; wy <= maxWy; wy++) {
           expect(wrapped.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
         }
+        const lmsAfter: StageLandmark[] = [];
+        wrapped.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+        expect(lmsAfter, `visible landmarks popped on S3 seg ${seg} seam`).toEqual(lmsBefore);
       }
     }
+    expect(sawS3StraddlingLandmark).toBe(true);
 
     const allowed = new Set(Array.from(data.palette32.slice(1)));
     const theme = biomeForSector(S3_SECTOR_ID);
@@ -1234,11 +1261,16 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
           const maxWy = minWy + PLAYFIELD_H - 1;
           const before: Uint8Array[] = [];
           for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+          const lmsBefore: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
 
           field.observeTimeline(S4_SECTOR_ID, seg, scrollPx);
           for (let wy = minWy; wy <= maxWy; wy++) {
             expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
           }
+          const lmsAfter: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+          expect(lmsAfter, `visible landmarks popped on S4 seg ${seg} seam`).toEqual(lmsBefore);
           // Replace-mode transition body chunks (`oasis_enter` seg 1, `bastion_enter` seg 5) must not receive filler landmarks
           if (seg === 1 || seg === 5) {
             const trWy = Math.round(scrollPx + PLAYFIELD_H);
@@ -1674,11 +1706,16 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
           const maxWy = minWy + PLAYFIELD_H - 1;
           const before: Uint8Array[] = [];
           for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+          const lmsBefore: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
 
           field.observeTimeline(S5_SECTOR_ID, seg, scrollPx);
           for (let wy = minWy; wy <= maxWy; wy++) {
             expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
           }
+          const lmsAfter: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+          expect(lmsAfter, `visible landmarks popped on S5 seg ${seg} seam`).toEqual(lmsBefore);
         }
       }
 
@@ -2034,7 +2071,10 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
         [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
         [0, 845.5, 1_912.25, 2_605, 3_880.75, 4_620, 5_490.5, 6_210],
         [0, 390, 910, 1_440, 2_120, 2_890, 3_600, 4_250],
+        // Straddling profile: looping deck overlays (`deck_outer`, `deck_superstructure`, `deck_command`) cross seg 3/4/5 seams mid-landmark
+        [0, 520, 1_180, 1_818, 2_268, 2_718, 3_400, 4_100],
       ];
+      let sawS6StraddlingLandmark = false;
       for (const scrolls of profiles) {
         field.reset(S6_SECTOR_ID);
         field.observeTimeline(S6_SECTOR_ID, 0, scrolls[0]!);
@@ -2042,15 +2082,23 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
           const scrollPx = scrolls[seg]!;
           const minWy = Math.floor(scrollPx);
           const maxWy = minWy + PLAYFIELD_H - 1;
+          const trWy = Math.round(scrollPx + PLAYFIELD_H);
           const before: Uint8Array[] = [];
           for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+          const lmsBefore: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
+          if (lmsBefore.some((l) => l.y - l.h + 1 < trWy && l.y >= trWy)) sawS6StraddlingLandmark = true;
 
           field.observeTimeline(S6_SECTOR_ID, seg, scrollPx);
           for (let wy = minWy; wy <= maxWy; wy++) {
             expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
           }
+          const lmsAfter: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+          expect(lmsAfter, `visible landmarks popped on S6 seg ${seg} seam`).toEqual(lmsBefore);
         }
       }
+      expect(sawS6StraddlingLandmark).toBe(true);
 
       field.reset(S6_SECTOR_ID);
       field.observeTimeline(S6_SECTOR_ID, 3, 0);
@@ -2431,5 +2479,245 @@ describe('landmark visibility at stitched segment boundaries', () => {
     }
     field.queryVisibleLandmarks(581, 720, landmarks);
     expect(landmarks.some(l => l.id === 'v8_landmark_storm_lighthouse')).toBe(true);
+  });
+
+  it('keeps zero visible row or landmark vanishing across S9 and S10 seams with real segment lengths and straddling landmarks', async () => {
+    const buildRealScrollProfile = (sectorId: 'sec_9_iron_bastion' | 'sec_10_apex_overlord', elasticLen: number): number[] => {
+      const segs = CONTENT_REGISTRY.sectors[sectorId].segments;
+      const out = [0];
+      let cur = 0;
+      for (let i = 0; i < segs.length - 1; i++) {
+        const s = segs[i]!;
+        const len = s.kind === 'fixed_set_piece' ? s.durationTicks * (s.scrollSpeedFx / FX_SCALE) : elasticLen;
+        cur += len;
+        out.push(cur);
+      }
+      return out;
+    };
+
+    const cases = [
+      {
+        sectorId: 'sec_9_iron_bastion' as const,
+        makeField: () => new Sector9BastionField('sec_9_iron_bastion'),
+        profiles: [
+          buildRealScrollProfile('sec_9_iron_bastion', 520),
+          buildRealScrollProfile('sec_9_iron_bastion', 622),
+          // Straddling seg 2->3 (`transformers` armored_casemate foot=567..top=610) & seg 4->5 (`armour`)
+          [0, 520, 1_180, 1_802, 2_424, 3_046, 3_668, 4_290],
+        ],
+      },
+      {
+        sectorId: 'sec_10_apex_overlord' as const,
+        makeField: () => new Sector10ApexField('sec_10_apex_overlord'),
+        profiles: [
+          buildRealScrollProfile('sec_10_apex_overlord', 520),
+          buildRealScrollProfile('sec_10_apex_overlord', 594),
+          // Straddling seg 2->3 (`flight_line` solar_vane foot=509..top=549) & seg 5->6 (`inner_reactor_trench`)
+          [0, 520, 1_180, 1_774, 2_304, 2_924, 3_710, 4_300],
+        ],
+      },
+    ];
+
+    for (const c of cases) {
+      const data = (await loadStageTiles(c.sectorId))!;
+      const field = new CoreStageTileField(c.makeField(), data);
+      let sawStraddling = false;
+      for (const scrolls of c.profiles) {
+        field.reset(c.sectorId);
+        field.observeTimeline(c.sectorId, 0, scrolls[0]!);
+        for (let seg = 1; seg < scrolls.length; seg++) {
+          const scrollPx = scrolls[seg]!;
+          const minWy = Math.floor(scrollPx);
+          const maxWy = minWy + PLAYFIELD_H - 1;
+          const trWy = Math.round(scrollPx + PLAYFIELD_H);
+          const rowsBefore: Uint8Array[] = [];
+          for (let wy = minWy; wy <= maxWy; wy++) rowsBefore.push(field.rowCodesAt(wy).slice());
+          const lmsBefore: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsBefore);
+          if (lmsBefore.some((l) => l.y - l.h + 1 < trWy && l.y >= trWy)) sawStraddling = true;
+
+          field.observeTimeline(c.sectorId, seg, scrollPx);
+          for (let wy = minWy; wy <= maxWy; wy++) {
+            expect(field.rowCodesAt(wy), `${c.sectorId} visible row wy=${wy} popped on seg ${seg} seam`).toEqual(rowsBefore[wy - minWy]);
+          }
+          const lmsAfter: StageLandmark[] = [];
+          field.queryVisibleLandmarks(minWy, maxWy, lmsAfter);
+          expect(lmsAfter, `${c.sectorId} visible landmarks popped on seg ${seg} seam`).toEqual(lmsBefore);
+        }
+      }
+      expect(sawStraddling, `${c.sectorId} tested at least one straddling landmark`).toBe(true);
+    }
+  });
+
+  it('uses baseSpans[0] (not the boss/last span) when rowCodesAt queries below the lower bound', async () => {
+    const id = 'sec_3_foundry_rail';
+    const data = (await loadStageTiles(id))!;
+    const field = new CoreStageTileField(new Sector3FoundryField(id), data);
+    // Direct entry to seg 2 places baseSpans[0] (`seam_to_smelter`) starting at anchorWy = 1000 - 360 = 640
+    field.observeTimeline(id, 2, 1_000);
+    // Add boss segment later so baseSpans[last] is `boss_arena`
+    field.observeTimeline(id, 7, 4_000);
+
+    const anchorWy = 1_000 - PLAYFIELD_H;
+    const belowRow = field.rowCodesAt(anchorWy - 8).slice();
+    const firstSpanRow = field.rowCodesAt(anchorWy).slice();
+    expect(belowRow).toEqual(firstSpanRow);
+  });
+
+  it('clears underlying Core S2 ocean_loop solid piers/caissons/atolls inside island overlay spans', async () => {
+    const id = 'sec_2_azure_armada';
+    const data = (await loadStageTiles(id))!;
+    const field = new CoreStageTileField(new Sector2OceanField(id), data);
+    field.observeTimeline(id, 0, 0);
+    // Transition to seg 3 (`seg3_drydock`) so the overlay covers [786, 1074), overlapping:
+    //  - slot 1 bridge pier/caisson at worldY = 810 (caisson x in [187..195], pier x in [221..268])
+    //  - slot 2 west atoll at worldY = 1020 (x in [6..52]) and east jetty (x in [224..266])
+    field.observeTimeline(id, 3, 420); // trWy = 780 -> overlay [786, 1074)
+    // Open water gaps beside the drydock where `ocean_loop` had a caisson (190, 810), pier (266, 810), and jetty (266, 1020)
+    expect(field.isDrawnWaterAt(190, 810)).toBe(true);
+    expect(field.isDrawnWaterAt(266, 810)).toBe(true);
+    expect(field.isDrawnWaterAt(266, 1020)).toBe(true);
+    // Drydock island deck itself remains solid at (x=44, wy=860) and (x=226, wy=860)
+    expect(field.isDrawnWaterAt(44, 860)).toBe(false);
+    expect(field.isDrawnWaterAt(226, 860)).toBe(false);
+  });
+
+  it('StageTileOverlay.invalidate() forces sea repaint and TerrainRibbon.invalidate() forwards to it', async () => {
+    const id = 'sec_3_foundry_rail';
+    const data = (await loadStageTiles(id))!;
+    const field = new CoreStageTileField(new Sector3FoundryField(id), data);
+    field.observeTimeline(id, 0, 0);
+    const parent = new Container({ label: 'L0_test_invalidate' });
+    const ribbon = new TerrainRibbon(parent, field, biomeForSector(id));
+    try {
+      ribbon.update({ scrollPx: 0, animTick: 0 });
+      const overlay = (ribbon as unknown as { pilotOverlay: StageTileOverlay }).pilotOverlay;
+      const seaSource = overlay.getGpuSources()[0]!;
+      const updateSpy = vi.spyOn(seaSource, 'update');
+
+      // Same scroll/tick/ledgerRev is a no-op before invalidate()
+      ribbon.update({ scrollPx: 0, animTick: 0 });
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      // invalidate() forces a full sea repaint on the very next update()
+      ribbon.invalidate();
+      ribbon.update({ scrollPx: 0, animTick: 0 });
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      ribbon.destroy();
+    }
+  });
+
+  it('StageTileOverlay retries fallback pack after failure/timeout and destroys seaSprite.texture & packSource on destroy()', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const id = 'sec_2_azure_armada';
+    const data = (await loadStageTiles(id))!;
+    const field = new CoreStageTileField(new Sector2OceanField(id), data);
+    field.observeTimeline(id, 0, 0);
+
+    const fetchMock = vi
+      .fn()
+      // Attempt 1: stall until timeout
+      .mockImplementationOnce((_url: string, _init?: RequestInit) => new Promise<Response>(() => {}))
+      // Attempt 2: succeed with a minimal blob
+      .mockResolvedValueOnce({ ok: true, blob: async () => new Blob([new Uint8Array(4)], { type: 'image/png' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const closeSpy = vi.fn();
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 2, height: 2, close: closeSpy })));
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        width: number;
+        height: number;
+        constructor(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+        }
+        getContext() {
+          return {
+            drawImage: () => {},
+            getImageData: () => ({ data: new Uint8ClampedArray(this.width * this.height * 4).fill(255) }),
+          };
+        }
+      },
+    );
+
+    const overlay = new StageTileOverlay(field);
+    const priv = overlay as unknown as {
+      seaSprite: { texture: { destroyed: boolean } };
+      packLoading: boolean;
+      packTextures: Map<string, { destroyed: boolean }> | null;
+      packSource: { destroyed: boolean } | null;
+    };
+    const seaTexture = priv.seaSprite.texture;
+    try {
+      // Trigger fallback load (atlas = null) -> attempt 1 stalls and times out
+      overlay.update(0, 0, null);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(priv.packLoading).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(6_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(priv.packLoading).toBe(false);
+      expect(fetchMock.mock.calls[0]![1].signal.aborted).toBe(true);
+
+      // Subsequent update retries cleanly and succeeds
+      vi.useRealTimers();
+      overlay.update(0, 0, null);
+      await vi.waitFor(() => {
+        expect(priv.packSource).not.toBeNull();
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(priv.packTextures?.size).toBeGreaterThan(0);
+
+      const packSource = priv.packSource!;
+      const firstFrame = [...priv.packTextures!.values()][0]!;
+      const seaSource = overlay.getGpuSources()[0]!;
+      overlay.destroy();
+
+      expect(seaTexture.destroyed).toBe(true);
+      expect(seaSource.destroyed).toBe(true);
+      expect(packSource.destroyed).toBe(true);
+      expect(firstFrame.destroyed).toBe(true);
+    } finally {
+      overlay.destroy();
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('threads AbortSignal from loadStageTiles timeout into stageJsonLoader fetches', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const testId = 'test_abort_thread_kit';
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.signal) signals.push(init.signal);
+        return new Promise<Response>(() => {});
+      }),
+    );
+    setStageTileRetryDelayMsForTest(0);
+    registerStageTileKit({
+      sectorId: testId,
+      load: stageJsonLoader('https://example.test/tileset.json', 'https://example.test/map.json'),
+    });
+    try {
+      const pending = loadStageTiles(testId);
+      await vi.advanceTimersByTimeAsync(18_500);
+      await expect(pending).resolves.toBeNull();
+      // 3 attempts × 2 JSON files = 6 fetches, every single one genuinely aborted on timeout
+      expect(signals).toHaveLength(6);
+      expect(signals.every((s) => s.aborted)).toBe(true);
+    } finally {
+      unregisterStageTileKit(testId);
+      setStageTileRetryDelayMsForTest(null);
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
