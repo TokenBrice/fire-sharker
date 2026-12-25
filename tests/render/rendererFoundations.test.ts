@@ -2434,4 +2434,125 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       restorePacks();
     }
   });
+
+  it('Phase 5 perf contracts: Solo playerFireRT bypass + lazy RT alloc, additive pools, dead smokeGraphics removal, F3 throttle, spriteWriter pooling & prefetchSector', async () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_1_emerald_foothills' });
+      const priv = renderer as unknown as {
+        playerFireComposite: { label: string; children: unknown[]; blendMode: string };
+        playerFireContainer: { parent: unknown; visible: boolean };
+        playerFireSprite: { visible: boolean; alpha: number };
+        playerFireRT: unknown;
+        playerFireEmissivePool: { defaultBlendMode: string };
+        fxEmissivePool: { defaultBlendMode: string };
+        drawPlayerFire(world: WorldState, alpha: number, atlas: unknown, app: { renderer: { render: ReturnType<typeof vi.fn> } }): void;
+        drawHud(frame: { world: WorldState; alpha: number }): void;
+        atlas: unknown;
+        textTextures: Map<string, unknown>;
+      };
+
+      // 1. L4 layer contract & default Solo direct container (playerFireRT stays null)
+      expect(renderer.getLayer('L4_PlayerFire').children.map((c) => c.label)).toEqual([
+        'playerFireComposite',
+        'L4b_PlayerMuzzles',
+        'L4c_PlayerFireEmissive',
+        'L4d_OverhaulFx',
+      ]);
+      expect(priv.playerFireComposite.blendMode).toBe('normal');
+      expect(priv.playerFireRT).toBeNull();
+      expect(priv.playerFireContainer.parent).toBe(priv.playerFireComposite);
+
+      // 2. Additive-only pools default to 'add' and dead L1c_Smoke is removed
+      expect(priv.playerFireEmissivePool.defaultBlendMode).toBe('add');
+      expect(priv.fxEmissivePool.defaultBlendMode).toBe('add');
+      expect(renderer.getSubContainer('L1c_GroundSmoke')?.children.some((c) => c.label === 'L1c_Smoke')).toBe(false);
+
+      // 3. Solo 1.0 opacity bypasses playerFireRT; Co-op or dimmed opacity lazily allocates RT; returning to Solo reparents directly
+      const fakeApp = { renderer: { render: vi.fn() } };
+      const world = createWorldState(
+        createV07WorldInit({
+          contentHash: 0,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_spread', 'wpn_spread'],
+          startWeaponLevel: 1,
+          initialAutofire: [false, false],
+        }),
+      );
+      const shot = world.pools.playerShots[0]!;
+      shot.active = true;
+      shot.weaponId = 'wpn_spread';
+      shot.weaponLevel = 1;
+      shot.x = shot.prevX = shot.originX = 135 * FX_SCALE;
+      shot.y = shot.prevY = shot.originY = 200 * FX_SCALE;
+
+      priv.drawPlayerFire(world, 1, priv.atlas, fakeApp);
+      expect(priv.playerFireRT).toBeNull();
+      expect(fakeApp.renderer.render).not.toHaveBeenCalled();
+      expect(priv.playerFireContainer.parent).toBe(priv.playerFireComposite);
+      expect(priv.playerFireContainer.visible).toBe(true);
+      expect(priv.playerFireSprite.visible).toBe(false);
+
+      // Dimmed solo (< 0.999) lazily allocates RT and renders off-tree
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, playerFireOpacity: 0.7 });
+      priv.drawPlayerFire(world, 1, priv.atlas, fakeApp);
+      expect(priv.playerFireRT).not.toBeNull();
+      expect(fakeApp.renderer.render).toHaveBeenCalledTimes(1);
+      expect(priv.playerFireContainer.parent).toBeNull();
+      expect(priv.playerFireSprite.visible).toBe(true);
+      expect(priv.playerFireSprite.alpha).toBeCloseTo(0.7, 5);
+
+      // Restoring Solo 1.0 reparents directly under playerFireComposite and skips RT render
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, playerFireOpacity: 1.0 });
+      priv.drawPlayerFire(world, 1, priv.atlas, fakeApp);
+      expect(fakeApp.renderer.render).toHaveBeenCalledTimes(1);
+      expect(priv.playerFireContainer.parent).toBe(priv.playerFireComposite);
+      expect(priv.playerFireSprite.visible).toBe(false);
+
+      // 4. F3 coverage HUD text texture refreshes at ~4 Hz (every 15 ticks)
+      renderer.setCoverageOverlay(true);
+      world.tick = 100;
+      priv.drawHud({ world, alpha: 1 });
+      const countAfterFirst = priv.textTextures.size;
+      world.tick = 105;
+      (renderer as unknown as { lastCoverage: { coveredPx: number; coverageRatio: number } }).lastCoverage = {
+        coveredPx: 9999,
+        coverageRatio: 0.123,
+      };
+      priv.drawHud({ world, alpha: 1 });
+      expect(priv.textTextures.size).toBe(countAfterFirst); // throttled (only 5 ticks elapsed)
+      world.tick = 115;
+      priv.drawHud({ world, alpha: 1 });
+      expect(priv.textTextures.size).toBe(countAfterFirst + 1); // refreshed at +15 ticks
+
+      // 5. spriteWriter pools BossOverlaySprite entries and clears stale optional fields on reuse
+      const pooledOut: { id: string; rotation?: number; scaleX?: number }[] = [];
+      BOSS_S1_VISUAL_SPEC.overlay!(
+        { time: 10, tick: 10, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true },
+        pooledOut as never,
+      );
+      const firstRef = pooledOut[0];
+      pooledOut.length = 0;
+      BOSS_S1_VISUAL_SPEC.overlay!(
+        { time: 11, tick: 11, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true },
+        pooledOut as never,
+      );
+      expect(pooledOut[0]).toBe(firstRef);
+
+      // 6. prefetchSector warms next sector without evicting or mutating active sector VRAM
+      const hybridBefore = renderer.getHybridAtlas()!;
+      const activeSourcesBefore = [...hybridBefore.getSectorGpuSources()];
+      expect(hybridBefore.activeSectorId).toBe('sec_1_emerald_foothills');
+      renderer.prefetchSector('sec_2_azure_armada');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(hybridBefore.activeSectorId).toBe('sec_1_emerald_foothills');
+      for (const src of activeSourcesBefore) expect(src.destroyed).toBe(false);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
 });

@@ -15,26 +15,61 @@ export function h01(n: number): number {
 export type SpriteExtra = Pick<BossOverlaySprite, 'rotation' | 'scaleX' | 'scaleY' | 'dir16Base' | 'dir8Base' | 'flashPartId'>;
 export type SpriteOpts = SpriteExtra & Partial<Pick<BossOverlaySprite, 'alpha' | 'additive' | 'tint'>>;
 
+interface WriterPoolState {
+  readonly items: BossOverlaySprite[];
+  used: number;
+  lastLen: number;
+}
+
 /** Bind the pack prefix once. Support both the positional and object styles used by the rigs. */
 export function spriteWriter(prefix: string, opacity = clamp01) {
+  const pools = new WeakMap<BossOverlaySprite[], WriterPoolState>();
   return function pushSprite(
     out: BossOverlaySprite[], name: string, x: number, y: number, layer: BossOverlayLayer,
     options: SpriteOpts | number = 1, additive = false, tint = 0xffffff, extra?: SpriteExtra,
   ): void {
+    let state = pools.get(out);
+    if (!state) {
+      state = { items: [], used: 0, lastLen: 0 };
+      pools.set(out, state);
+    } else if (out.length === 0 || out.length < state.lastLen) {
+      state.used = 0;
+    }
     const opts = typeof options === 'number' ? extra : options;
-    const sprite: BossOverlaySprite = {
-      id: (prefix + name) as SpriteId, x: Math.round(x), y: Math.round(y), layer,
-      alpha: opacity(typeof options === 'number' ? options : options.alpha ?? 1),
-      additive: typeof options === 'number' ? additive : options.additive ?? false,
-      tint: typeof options === 'number' ? tint : options.tint ?? 0xffffff,
-    };
+    const id = (prefix + name) as SpriteId;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const alpha = opacity(typeof options === 'number' ? options : options.alpha ?? 1);
+    const isAdd = typeof options === 'number' ? additive : options.additive ?? false;
+    const col = typeof options === 'number' ? tint : options.tint ?? 0xffffff;
+    let sprite = state.items[state.used];
+    if (!sprite) {
+      sprite = { id, x: rx, y: ry, layer, alpha, additive: isAdd, tint: col };
+      state.items.push(sprite);
+    } else {
+      sprite.id = id;
+      sprite.x = rx;
+      sprite.y = ry;
+      sprite.layer = layer;
+      sprite.alpha = alpha;
+      sprite.additive = isAdd;
+      sprite.tint = col;
+    }
     if (opts?.rotation !== undefined) sprite.rotation = opts.rotation;
+    else if (sprite.rotation !== undefined) delete sprite.rotation;
     if (opts?.scaleX !== undefined) sprite.scaleX = opts.scaleX;
+    else if (sprite.scaleX !== undefined) delete sprite.scaleX;
     if (opts?.scaleY !== undefined) sprite.scaleY = opts.scaleY;
+    else if (sprite.scaleY !== undefined) delete sprite.scaleY;
     if (opts?.dir16Base !== undefined) sprite.dir16Base = opts.dir16Base;
+    else if (sprite.dir16Base !== undefined) delete sprite.dir16Base;
     if (opts?.dir8Base !== undefined) sprite.dir8Base = opts.dir8Base;
+    else if (sprite.dir8Base !== undefined) delete sprite.dir8Base;
     if (opts?.flashPartId !== undefined) sprite.flashPartId = opts.flashPartId;
+    else if (sprite.flashPartId !== undefined) delete sprite.flashPartId;
+    state.used++;
     out.push(sprite);
+    state.lastLen = out.length;
   };
 }
 

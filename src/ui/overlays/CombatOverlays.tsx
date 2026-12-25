@@ -3,7 +3,7 @@
 //   <CombatFrame snapshot={s} actions={a} canvasMountRef={mount}>
 //     <CombatOverlays snapshot={s} actions={a} />
 //   </CombatFrame>
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { useSlimFlight } from '../hud/useSlimFlight';
 import { Icon, useClickOnConfirm } from '../kit';
@@ -158,7 +158,7 @@ function RoomPausedDialog({
   );
 }
 
-export function CombatOverlays({
+export const CombatOverlays = memo(function CombatOverlays({
   snapshot,
   actions,
 }: {
@@ -223,4 +223,4 @@ export function CombatOverlays({
       {loadingChip}
     </>
   );
-}
+});

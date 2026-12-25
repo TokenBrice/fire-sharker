@@ -3,6 +3,7 @@
 // Pure decorative presentation (`aria-hidden="true"`, zero focusable elements) filling vertical cabinet
 // bays beneath the last telemetry panel on the exact unified `--px` pixel grid. Radar & LED animations
 // freeze static under reduced-motion / reduced-flash.
+import { memo } from 'react';
 import type { HudSnapshot } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import type { BossId, WeaponId } from '@content/types';
@@ -92,7 +93,7 @@ export interface V8WingCabinetProps {
 const KINETIC_TEMPO_MAX = 5;
 
 /** Decorative cabinet hardware bay filling spare wing space. */
-export function V8WingCabinet({
+export const V8WingCabinet = memo(function V8WingCabinet({
   side,
   coop,
   bossActive,
@@ -260,4 +261,4 @@ export function V8WingCabinet({
       )}
     </div>
   );
-}
+});

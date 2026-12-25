@@ -50,7 +50,7 @@ import type { StageTileTerrain } from './stageTileField';
 import { terrainPalette } from './visibility';
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per logical row (1 px cropped each side)
-const LINE_CACHE = 32;
+const LINE_CACHE = 384; // covers full 376-row sea overlay + margin (eliminates 32-row thrash)
 const EMPTY_LINE = -0x80000000; // Int32 key outside the world. MIN_SAFE_INTEGER wraps to row 1.
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
@@ -96,6 +96,7 @@ export class CoreStageTileField implements StageTileTerrain {
   private readonly baseSpans: PlacedSpan[] = [];
   private readonly overlaySpans: PlacedSpan[] = [];
   private readonly fallbackTransitions: TerrainTransitionRecord[] = [];
+  private readonly landmarkPool: { id: string; x: number; y: number; w: number; h: number }[] = [];
 
   constructor(inner: TransitionReadableField, data: StageTileData) {
     if (!data.core) throw new Error(`CoreStageTileField requires Core chunk map data (${data.sectorId})`);
@@ -366,7 +367,10 @@ export class CoreStageTileField implements StageTileTerrain {
     const lyOff = ly * TILE;
     for (let i = 0; i < MAP_COLS; i++) {
       const t = cells[rowBase + i]! * 256 + lyOff;
-      out.set(tiles.subarray(t, t + TILE), i * TILE);
+      const dst = i * TILE;
+      for (let x = 0; x < TILE; x++) {
+        out[dst + x] = tiles[t + x]!;
+      }
     }
   }
 
@@ -449,8 +453,40 @@ export class CoreStageTileField implements StageTileTerrain {
     return this.isSeaCode(this.drawnCodeAt(x, worldY));
   }
 
-  /** Visible decorative landmarks from active stitched chunks overlapping `[minWy, maxWy]`. */
-  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[]): number {
+  private emitLandmark(
+    out: StageLandmark[],
+    reuse: boolean,
+    id: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (reuse) {
+      const idx = out.length;
+      let entry = this.landmarkPool[idx];
+      if (!entry) {
+        entry = { id, x, y, w, h };
+        this.landmarkPool.push(entry);
+      } else {
+        entry.id = id;
+        entry.x = x;
+        entry.y = y;
+        entry.w = w;
+        entry.h = h;
+      }
+      out.push(entry);
+    } else {
+      out.push({ id, x, y, w, h });
+    }
+  }
+
+  /**
+   * Visible decorative landmarks from active stitched chunks overlapping `[minWy, maxWy]`.
+   * Pass `reuse = true` when the caller consumes `out` immediately within the frame (e.g. `StageTileOverlay`)
+   * to avoid per-frame object allocations; default `false` returns fresh immutable entries.
+   */
+  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[], reuse = false): number {
     this.syncStitchPlan();
     out.length = 0;
 
@@ -473,7 +509,7 @@ export class CoreStageTileField implements StageTileTerrain {
             const foot = wyTop - l.h + 1;
             if (wyTop < minWy || foot > maxWy) continue;
             if (foot < ov.startWy || foot >= ov.endWy) continue;
-            out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
+            this.emitLandmark(out, reuse, l.id, l.x, wyTop, l.w, l.h);
           }
         }
         continue;
@@ -484,7 +520,7 @@ export class CoreStageTileField implements StageTileTerrain {
         const wyTop = ov.anchorWy + l.y;
         const foot = wyTop - l.h + 1;
         if (wyTop < minWy || foot > maxWy || foot < ov.startWy || foot >= ov.endWy) continue;
-        out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
+        this.emitLandmark(out, reuse, l.id, l.x, wyTop, l.w, l.h);
       }
     }
 
@@ -529,7 +565,7 @@ export class CoreStageTileField implements StageTileTerrain {
                 break;
               }
             }
-            if (!suppressed) out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
+            if (!suppressed) this.emitLandmark(out, reuse, l.id, l.x, wyTop, l.w, l.h);
           }
         }
       } else {
@@ -540,7 +576,7 @@ export class CoreStageTileField implements StageTileTerrain {
           // Keep a roof visible after its foot scrolls offscreen.
           const foot = wyTop - l.h + 1;
           if (wyTop < minWy || foot > maxWy || foot < sp.startWy || foot >= sp.endWy) continue;
-          out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
+          this.emitLandmark(out, reuse, l.id, l.x, wyTop, l.w, l.h);
         }
       }
     }

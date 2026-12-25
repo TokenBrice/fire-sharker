@@ -8,7 +8,7 @@
 // module rerolls left, 1–2 shield pips, Volt Wasp `NO BAY`, pure Score. Zero meta-currency text.
 //
 // Otherwise only `children` (modal overlays: pause / Refit Bay / debrief) may cover the playfield.
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
 import { STRINGS_EN } from '@content/strings.en';
@@ -262,62 +262,78 @@ function modeBadgeFor(s: HudSnapshot): { readonly text: string; readonly tone: '
   return null;
 }
 
-function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
-  const chainPct = ratioPercent(s.medalChainBps, s.medalChainMaxBps);
-  const sectorName = resolveSectorName(s);
-  const modeBadge = modeBadgeFor(s);
-  const classic = s.campaignMode === 'classic';
-  return (
-    <section className="fs-panel fs-score-block" aria-label="Sortie telemetry">
-      {part !== 'sector' && (
-        <>
-          <Readout big label={STRINGS_EN.hud.score} value={formatScore(s.score)} tone="amber" testId="hud-score" />
-          <Readout label="SORTIE MULT" value={formatMultiplier(s.sortieMultiplierBps)} tone="cyan" testId="hud-multiplier" />
-          <div className="fs-readout">
-            <span className="fs-readout-label">MEDAL CHAIN</span>
-            <span className="fs-readout-value tone-emerald" data-testid="hud-chain">
-              {formatBpsPercent(s.medalChainBps)}
-            </span>
-          </div>
-          <Gauge percent={chainPct} tone="emerald" segments={10} label="Medal chain" className="is-thin" />
-        </>
-      )}
-      {part !== 'score' && (
-        <>
-          <Readout
-            label={classic ? stageWord('classic') : STRINGS_EN.hud.sector}
-            value={`${String(s.sectorIndex + 1).padStart(2, '0')}`}
-            testId="hud-sector"
-          />
-          <div className="fs-sector-name">{sectorName.toUpperCase()}</div>
-          {(modeBadge !== null || s.arcadePure || classic) && (
-            <div className="fs-score-badges">
-              {classic && (
-                <Badge tone="amber" testId="hud-classic-badge">
-                  CLASSIC · {s.sectorIndex + 1}/{CLASSIC_SECTOR_ORDER.length}
-                </Badge>
-              )}
-              {modeBadge !== null && (
-                <Badge tone={modeBadge.tone} testId="hud-mode-badge">
-                  {modeBadge.text}
-                </Badge>
-              )}
-              {s.arcadePure && (
-                <Badge tone="violet" testId="hud-arcade-pure">
-                  ARCADE PURE
-                </Badge>
-              )}
+const ScoreBlock = memo(
+  function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
+    const chainPct = ratioPercent(s.medalChainBps, s.medalChainMaxBps);
+    const sectorName = resolveSectorName(s);
+    const modeBadge = modeBadgeFor(s);
+    const classic = s.campaignMode === 'classic';
+    return (
+      <section className="fs-panel fs-score-block" aria-label="Sortie telemetry">
+        {part !== 'sector' && (
+          <>
+            <Readout big label={STRINGS_EN.hud.score} value={formatScore(s.score)} tone="amber" testId="hud-score" />
+            <Readout label="SORTIE MULT" value={formatMultiplier(s.sortieMultiplierBps)} tone="cyan" testId="hud-multiplier" />
+            <div className="fs-readout">
+              <span className="fs-readout-label">MEDAL CHAIN</span>
+              <span className="fs-readout-value tone-emerald" data-testid="hud-chain">
+                {formatBpsPercent(s.medalChainBps)}
+              </span>
             </div>
-          )}
-          <div className="fs-readout">
-            <span className="fs-readout-label">1UP · MEDALS {medalProgress(s.rawMedals, s.extendsAwarded)}</span>
-            <Pips states={pipStates(s.extendsAwarded, MAX_EXTENDS_PER_SORTIE)} tone="emerald" label="Extends" testId="hud-extends" />
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
+            <Gauge percent={chainPct} tone="emerald" segments={10} label="Medal chain" className="is-thin" />
+          </>
+        )}
+        {part !== 'score' && (
+          <>
+            <Readout
+              label={classic ? stageWord('classic') : STRINGS_EN.hud.sector}
+              value={`${String(s.sectorIndex + 1).padStart(2, '0')}`}
+              testId="hud-sector"
+            />
+            <div className="fs-sector-name">{sectorName.toUpperCase()}</div>
+            {(modeBadge !== null || s.arcadePure || classic) && (
+              <div className="fs-score-badges">
+                {classic && (
+                  <Badge tone="amber" testId="hud-classic-badge">
+                    CLASSIC · {s.sectorIndex + 1}/{CLASSIC_SECTOR_ORDER.length}
+                  </Badge>
+                )}
+                {modeBadge !== null && (
+                  <Badge tone={modeBadge.tone} testId="hud-mode-badge">
+                    {modeBadge.text}
+                  </Badge>
+                )}
+                {s.arcadePure && (
+                  <Badge tone="violet" testId="hud-arcade-pure">
+                    ARCADE PURE
+                  </Badge>
+                )}
+              </div>
+            )}
+            <div className="fs-readout">
+              <span className="fs-readout-label">1UP · MEDALS {medalProgress(s.rawMedals, s.extendsAwarded)}</span>
+              <Pips states={pipStates(s.extendsAwarded, MAX_EXTENDS_PER_SORTIE)} tone="emerald" label="Extends" testId="hud-extends" />
+            </div>
+          </>
+        )}
+      </section>
+    );
+  },
+  (prev, next) =>
+    prev.part === next.part &&
+    prev.s.score === next.s.score &&
+    prev.s.sortieMultiplierBps === next.s.sortieMultiplierBps &&
+    prev.s.medalChainBps === next.s.medalChainBps &&
+    prev.s.medalChainMaxBps === next.s.medalChainMaxBps &&
+    prev.s.sectorId === next.s.sectorId &&
+    prev.s.sectorName === next.s.sectorName &&
+    prev.s.sectorIndex === next.s.sectorIndex &&
+    prev.s.campaignMode === next.s.campaignMode &&
+    prev.s.sortieSelection === next.s.sortieSelection &&
+    prev.s.arcadePure === next.s.arcadePure &&
+    prev.s.rawMedals === next.s.rawMedals &&
+    prev.s.extendsAwarded === next.s.extendsAwarded,
+);
 
 /** ACTIVE row: shown while any Active Module is fitted or its cooldown is cycling. */
 export function showActiveRow(p: Pick<PilotHudSnapshot, 'modules' | 'activeCooldownTicks'>): boolean {
@@ -346,7 +362,7 @@ function ModuleCues({ p, boss }: { p: PilotHudSnapshot; boss: boolean }) {
   );
 }
 
-function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {
+const PilotPanel = memo(function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const status = pilotStatusLabel(p.status);
   const plane = WEAPON_PLANES[p.weaponId];
@@ -628,7 +644,7 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
       )}
     </section>
   );
-}
+});
 
 function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean, classic: boolean): string | null {
   if (banner?.audioCaption !== undefined && banner.audioCaption.length > 0) return banner.audioCaption;
@@ -640,7 +656,8 @@ function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolea
   return null;
 }
 
-function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: HudSnapshot }) {
+const BossStrip = memo(
+  function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: HudSnapshot }) {
   const banner = s.banner;
   const showCaptions = s.profileV4.settings.audioAlertBanners;
   const isBossWarning = banner?.kind === 'boss_warning' || boss.warningBannerTicks > 0;
@@ -829,7 +846,14 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       </div>
     </div>
   );
-}
+  },
+  (prev, next) =>
+    prev.boss === next.boss &&
+    prev.s.banner === next.s.banner &&
+    prev.s.alertBanner === next.s.alertBanner &&
+    prev.s.campaignMode === next.s.campaignMode &&
+    prev.s.profileV4.settings.audioAlertBanners === next.s.profileV4.settings.audioAlertBanners,
+);
 
 /** Multi-form boss progress on row 1 beside `PH n` (D-045: zero added strip height): active gold, defeated dim, upcoming slate. */
 function BossFormPips({ formIndex, formCount }: { readonly formIndex: number; readonly formCount: number }) {

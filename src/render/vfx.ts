@@ -3913,7 +3913,9 @@ export class VfxSystem implements LivingWorldVfxSink {
   /** Advance every cosmetic effect by one sim tick. Never reads or writes `WorldState`. */
   step(): void {
     this.vfxTick++;
-    for (const m of this.muzzles) {
+    const muzzles = this.muzzles;
+    for (let i = 0; i < muzzles.length; i++) {
+      const m = muzzles[i]!;
       if (!m.active) continue;
       m.ticks--;
       if (m.ticks <= 0) m.active = false;
@@ -3922,11 +3924,15 @@ export class VfxSystem implements LivingWorldVfxSink {
     if (this.pilotFlash[1] > 0) this.pilotFlash[1]--;
     if (this.hitboxPulse[0] > 0) this.hitboxPulse[0]--;
     if (this.hitboxPulse[1] > 0) this.hitboxPulse[1]--;
-    for (const [uid, t] of this.hitFlashMap) {
-      if (t <= 1) this.hitFlashMap.delete(uid);
-      else this.hitFlashMap.set(uid, t - 1);
+    if (this.hitFlashMap.size > 0) {
+      for (const [uid, t] of this.hitFlashMap) {
+        if (t <= 1) this.hitFlashMap.delete(uid);
+        else this.hitFlashMap.set(uid, t - 1);
+      }
     }
-    for (const e of this.explosions) {
+    const explosions = this.explosions;
+    for (let i = 0; i < explosions.length; i++) {
+      const e = explosions[i]!;
       if (!e.active) continue;
       if (e.delayTicks > 0) {
         e.delayTicks--;
@@ -3935,7 +3941,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       e.ageTicks++;
       if (e.ageTicks >= e.frames.length * e.ticksPerFrame) e.active = false;
     }
-    for (const c of this.coronas) {
+    const coronas = this.coronas;
+    for (let i = 0; i < coronas.length; i++) {
+      const c = coronas[i]!;
       if (!c.active) continue;
       if (c.delayTicks > 0) {
         c.delayTicks--;
@@ -3944,7 +3952,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       c.ageTicks++;
       if (c.ageTicks >= c.frames.length * c.ticksPerFrame) c.active = false;
     }
-    for (const s of this.sparks) {
+    const sparks = this.sparks;
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i]!;
       if (!s.active) continue;
       s.x += s.vx;
       s.y += s.vy;
@@ -3954,7 +3964,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       s.ageTicks++;
       if (s.life <= 0) s.active = false;
     }
-    for (const r of this.rings) {
+    const rings = this.rings;
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i]!;
       if (!r.active) continue;
       if (r.delayTicks > 0) {
         r.delayTicks--;
@@ -3963,28 +3975,38 @@ export class VfxSystem implements LivingWorldVfxSink {
       r.ageTicks++;
       if (r.ageTicks >= r.maxTicks) r.active = false;
     }
-    for (const c of this.callouts) {
+    const callouts = this.callouts;
+    for (let i = 0; i < callouts.length; i++) {
+      const c = callouts[i]!;
       if (!c.active) continue;
       c.ageTicks++;
       if (!c.banner && (c.ageTicks & 1) === 0) c.y -= 1;
       if (c.ageTicks >= c.maxTicks) c.active = false;
     }
-    for (const d of this.decals) {
+    const decals = this.decals;
+    for (let i = 0; i < decals.length; i++) {
+      const d = decals[i]!;
       if (!d.active) continue;
       d.ageTicks++;
       if (d.ageTicks >= d.maxTicks) d.active = false;
     }
-    for (const sw of this.shockwaves) {
+    const shockwaves = this.shockwaves;
+    for (let i = 0; i < shockwaves.length; i++) {
+      const sw = shockwaves[i]!;
       if (!sw.active) continue;
       sw.ageTicks++;
       if (sw.ageTicks >= sw.maxTicks) sw.active = false;
     }
-    for (const df of this.deathFlashes) {
+    const deathFlashes = this.deathFlashes;
+    for (let i = 0; i < deathFlashes.length; i++) {
+      const df = deathFlashes[i]!;
       if (!df.active) continue;
       df.ageTicks++;
       if (df.ageTicks >= df.maxTicks) df.active = false;
     }
-    for (const d of this.debris) {
+    const debris = this.debris;
+    for (let i = 0; i < debris.length; i++) {
+      const d = debris[i]!;
       if (!d.active) continue;
       d.x += d.vx;
       d.y += d.vy;
@@ -3994,7 +4016,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       d.ageTicks++;
       if (d.ageTicks >= d.maxTicks) d.active = false;
     }
-    for (const p of this.smokePuffs) {
+    const smokePuffs = this.smokePuffs;
+    for (let i = 0; i < smokePuffs.length; i++) {
+      const p = smokePuffs[i]!;
       if (!p.active) continue;
       p.x += p.vx;
       p.y += p.vy;
@@ -4003,7 +4027,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       p.radius = p.maxRadius * (0.35 + 0.65 * Math.min(1, t));
       if (p.ageTicks >= p.maxTicks) p.active = false;
     }
-    for (const w of this.waterFx) {
+    const waterFx = this.waterFx;
+    for (let i = 0; i < waterFx.length; i++) {
+      const w = waterFx[i]!;
       if (!w.active) continue;
       w.ageTicks++;
       const t = Math.min(1, w.ageTicks / w.maxTicks);
@@ -4018,7 +4044,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       }
       if (w.ageTicks >= w.maxTicks) w.active = false;
     }
-    for (const c of this.casings) {
+    const casings = this.casings;
+    for (let i = 0; i < casings.length; i++) {
+      const c = casings[i]!;
       if (!c.active) continue;
       c.x += c.vx;
       c.y += c.vy;
@@ -4028,7 +4056,9 @@ export class VfxSystem implements LivingWorldVfxSink {
       c.ageTicks++;
       if (c.ageTicks >= c.maxTicks) c.active = false;
     }
-    for (const a of this.steamArcs) {
+    const steamArcs = this.steamArcs;
+    for (let i = 0; i < steamArcs.length; i++) {
+      const a = steamArcs[i]!;
       if (!a.active) continue;
       if (a.kind === 'steam_jet') {
         a.x += a.vx * 0.25;
@@ -4039,22 +4069,30 @@ export class VfxSystem implements LivingWorldVfxSink {
       a.ageTicks++;
       if (a.ageTicks >= a.maxTicks) a.active = false;
     }
-    for (const m of this.enemyMuzzles) {
+    const enemyMuzzles = this.enemyMuzzles;
+    for (let i = 0; i < enemyMuzzles.length; i++) {
+      const m = enemyMuzzles[i]!;
       if (!m.active) continue;
       m.ageTicks++;
       if (m.ageTicks >= m.maxTicks) m.active = false;
     }
-    for (const b of this.arcBolts) {
+    const arcBolts = this.arcBolts;
+    for (let i = 0; i < arcBolts.length; i++) {
+      const b = arcBolts[i]!;
       if (!b.active) continue;
       b.ageTicks++;
       if (b.ageTicks >= b.maxTicks) b.active = false;
     }
-    for (const np of this.napalmPlumes) {
+    const napalmPlumes = this.napalmPlumes;
+    for (let i = 0; i < napalmPlumes.length; i++) {
+      const np = napalmPlumes[i]!;
       if (!np.active) continue;
       np.ageTicks++;
       if (np.ageTicks >= np.maxTicks) np.active = false;
     }
-    for (const st of this.seekerTrails) {
+    const seekerTrails = this.seekerTrails;
+    for (let i = 0; i < seekerTrails.length; i++) {
+      const st = seekerTrails[i]!;
       if (!st.active) continue;
       st.x += st.vx;
       st.y += st.vy;

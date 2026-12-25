@@ -143,8 +143,12 @@ export interface RawBakedSprite {
   readonly emissiveRgba?: Uint8ClampedArray;
 }
 
+const coreSpritesCache = new Map<number, ReadonlyMap<SpriteId, RawBakedSprite>>();
+
 /**
  * Bake the 55 code-painted 2× Core sprites plus (by default) the 671 v0.8 1× FX sprites.
+ * Memoized at module scope by `{ includeNormals, includeV8Fx }` (returns a fresh Map view
+ * over shared immutable `RawBakedSprite` entries so callers cannot corrupt the cache).
  */
 export function bakeCoreSprites(opts?: {
   readonly includeNormals?: boolean;
@@ -152,27 +156,33 @@ export function bakeCoreSprites(opts?: {
 }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts?.includeNormals ?? false;
   const includeV8Fx = opts?.includeV8Fx ?? true;
-  const merged = new Map<string, BakedSprite2x>();
-  for (const map of [
-    bakeDroneSprites2x({ includeNormals }),
-    bakeChakramPlaneSprites2x({ includeNormals }),
-    bakeTerrainAndFxSprites2x({ includeNormals }),
-  ]) {
-    for (const [k, v] of map) merged.set(k, v);
-  }
-  const out = new Map<SpriteId, RawBakedSprite>();
-  for (const id of CORE_SPRITE_IDS) {
-    const raw = merged.get(id);
-    if (!raw) throw new Error(`proceduralBakery: missing Core sprite '${id}'`);
-    out.set(id, { ...raw, id });
-  }
-  if (includeV8Fx) {
-    for (const [id, raw] of bakeV8FxSprites1x()) {
-      out.set(id as SpriteId, { ...raw, id: id as SpriteId });
+  const cacheKey = (includeNormals ? 2 : 0) | (includeV8Fx ? 1 : 0);
+  let cached = coreSpritesCache.get(cacheKey);
+  if (!cached) {
+    const merged = new Map<string, BakedSprite2x>();
+    for (const map of [
+      bakeDroneSprites2x({ includeNormals }),
+      bakeChakramPlaneSprites2x({ includeNormals }),
+      bakeTerrainAndFxSprites2x({ includeNormals }),
+    ]) {
+      for (const [k, v] of map) merged.set(k, v);
     }
+    const out = new Map<SpriteId, RawBakedSprite>();
+    for (const id of CORE_SPRITE_IDS) {
+      const raw = merged.get(id);
+      if (!raw) throw new Error(`proceduralBakery: missing Core sprite '${id}'`);
+      out.set(id, { ...raw, id });
+    }
+    if (includeV8Fx) {
+      for (const [id, raw] of bakeV8FxSprites1x()) {
+        out.set(id as SpriteId, { ...raw, id: id as SpriteId });
+      }
+    }
+    recordCoreMetadata(out, includeV8Fx);
+    coreSpritesCache.set(cacheKey, out);
+    cached = out;
   }
-  recordCoreMetadata(out, includeV8Fx);
-  return out;
+  return new Map(cached);
 }
 
 /** Runtime Core Atlas sprites mounted by `PixiRenderer` (55 Core 2× + 671 v0.8 1× FX). */
