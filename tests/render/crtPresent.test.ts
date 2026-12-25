@@ -8,10 +8,11 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { CRT_MIN_LOGICAL_SCALE } from '@content/display';
-import { readCrtModeOverride } from '@render/renderer';
+import { PixiRenderer, readCrtModeOverride } from '@render/renderer';
 import { CHROMA_GATE_GLSL } from '@render/shaders/chromaGate';
 import {
   CRT_PRESENT_FRAG,
+  CrtPresentFilter,
   crtLogicalScale,
   crtPresentParams,
   crtScaleEligible,
@@ -161,6 +162,70 @@ describe('c1 — CRT / scanline present pass', () => {
     expect(CRT_PRESENT_FRAG).not.toContain(CHROMA_GATE_GLSL.trim().slice(0, 40));
     expect(CRT_PRESENT_FRAG).not.toMatch(/chromaGate/);
     expect(CRT_PRESENT_FRAG).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('matches Slim portrait logical rows for scanlines, eligibility, and uLogicalSize[1]', () => {
+    // Slim 1208 px raster -> 604 logical rows; at 3× scale dest is 810×1812.
+    const logicalH = 604;
+    const destW = 810;
+    const destH = logicalH * 3;
+    expect(crtLogicalScale(destW, destH, 270, logicalH)).toBeCloseTo(3, 6);
+    expect(crtScaleEligible(crtLogicalScale(destW, destH, 270, logicalH))).toBe(true);
+    expect(crtScaleEligible(crtLogicalScale(756, Math.round(logicalH * 2.8), 270, logicalH))).toBe(false);
+
+    const p = crtPresentParams('scanlines', destH, logicalH);
+    expect(p).toMatchObject({ mode: 1, k: 3, dimRows: 1 });
+    let dimCount = 0;
+    let sum = 0;
+    for (let y = 0; y < destH; y++) {
+      const v = evalCrtPixel(p, [0.5, 0.5, 0.5], 0, y, destW, destH)[0];
+      if (v < 0.5) dimCount++;
+      sum += v;
+    }
+    expect(dimCount).toBe(logicalH);
+    expect(sum / destH).toBeCloseTo(0.5, 6);
+
+    const filter = new CrtPresentFilter();
+    try {
+      filter.configure(540, 1208, destW, destH, p, logicalH);
+      const u = (filter as unknown as { crtUniforms: { uniforms: { uLogicalSize: Float32Array; uCrtParams: Float32Array } } }).crtUniforms.uniforms;
+      expect(u.uLogicalSize[0]).toBe(270);
+      expect(u.uLogicalSize[1]).toBe(logicalH);
+      expect(u.uCrtParams[1]).toBe(3);
+    } finally {
+      filter.destroy();
+    }
+  });
+
+  it('re-runs applyCanvasPresentation once when CRT shader probe fails on an exact integer display', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      const priv = renderer as unknown as {
+        settings: { crtMode?: string; graphicsQuality?: string; displayScaleMode?: string };
+        sceneRT: object | null;
+        sharpBilinearFilter: { setSizes(sw: number, sh: number, dw: number, dh: number): void } | null;
+        presentSprite: { filters: unknown };
+        crtShaderFailed: boolean;
+        crtActive: boolean;
+        presentPassActive: boolean;
+        applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void;
+      };
+      priv.settings = { ...priv.settings, crtMode: 'crt', graphicsQuality: 'high', displayScaleMode: 'auto' };
+      priv.sceneRT = { destroy: () => {} };
+      priv.sharpBilinearFilter = { setSizes: () => {}, setSourceTexture: () => {}, destroy: () => {} } as unknown as typeof priv.sharpBilinearFilter;
+      const canvas = document.createElement('canvas');
+      // 1080×1440 is an exact 2× backbuffer integer multiple: CRT forces present pass, probe fails (no GL),
+      // and the single retry falls cleanly back to the crisp pixelated integer snap path.
+      priv.applyCanvasPresentation(canvas, 1080, 1440, 1);
+      expect(priv.crtShaderFailed).toBe(true);
+      expect(priv.crtActive).toBe(false);
+      expect(priv.presentPassActive).toBe(false);
+      expect(canvas.style.imageRendering).toBe('pixelated');
+      priv.sceneRT = null;
+      priv.sharpBilinearFilter = null;
+    } finally {
+      renderer.dispose();
+    }
   });
 
   describe('?crt= query override', () => {

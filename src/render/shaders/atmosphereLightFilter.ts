@@ -487,7 +487,6 @@ uniform vec4 uLightsPosRad[16];
 uniform vec4 uLightsColorInt[16];
 uniform int uLightCount;
 uniform int uLayerMode;
-uniform vec2 uSunDir;
 uniform vec4 uSunTint;
 uniform vec4 uHazeTint;
 uniform vec4 uCloudParams;
@@ -692,8 +691,6 @@ export function evalL0TerrainRgb(input: EvalL0TerrainInput): [number, number, nu
 
 export interface AtmosphereLightUpdate {
   readonly lightCount: number;
-  readonly sunDirX: number;
-  readonly sunDirY: number;
   readonly sunTintHex: number;
   readonly sunStrength: number;
   readonly hazeTintHex: number;
@@ -710,7 +707,6 @@ export interface AtmosphereLightUpdate {
 
 export class AtmosphereLightFilter extends Filter {
   readonly layerMode: LightLayerMode;
-  private readonly sunDirArr = new Float32Array(2);
   private readonly sunTintArr = new Float32Array(4);
   private readonly hazeTintArr = new Float32Array(4);
   private readonly cloudParamsArr = new Float32Array(4);
@@ -720,7 +716,6 @@ export class AtmosphereLightFilter extends Filter {
     uLightsColorInt: { value: Float32Array; type: 'vec4<f32>'; size: number };
     uLightCount: { value: number; type: 'i32' };
     uLayerMode: { value: number; type: 'i32' };
-    uSunDir: { value: Float32Array; type: 'vec2<f32>' };
     uSunTint: { value: Float32Array; type: 'vec4<f32>' };
     uHazeTint: { value: Float32Array; type: 'vec4<f32>' };
     uCloudParams: { value: Float32Array; type: 'vec4<f32>' };
@@ -728,7 +723,6 @@ export class AtmosphereLightFilter extends Filter {
   }>;
 
   constructor(layerMode: LightLayerMode, sharedLights: SharedLightBuffer) {
-    const sunDirArr = new Float32Array([-0.64, -0.77]);
     const sunTintArr = new Float32Array([0.47, 0.43, 0.34, 0.12]);
     const hazeTintArr = new Float32Array([0.14, 0.2, 0.23, 0.09]);
     const cloudParamsArr = new Float32Array([0, 0, 0.15, 1]);
@@ -739,7 +733,6 @@ export class AtmosphereLightFilter extends Filter {
       uLightsColorInt: { value: sharedLights.colorInt, type: 'vec4<f32>', size: MAX_DYNAMIC_LIGHTS },
       uLightCount: { value: 0, type: 'i32' },
       uLayerMode: { value: layerMode, type: 'i32' },
-      uSunDir: { value: sunDirArr, type: 'vec2<f32>' },
       uSunTint: { value: sunTintArr, type: 'vec4<f32>' },
       uHazeTint: { value: hazeTintArr, type: 'vec4<f32>' },
       uCloudParams: { value: cloudParamsArr, type: 'vec4<f32>' },
@@ -765,7 +758,6 @@ export class AtmosphereLightFilter extends Filter {
     });
 
     this.layerMode = layerMode;
-    this.sunDirArr = sunDirArr;
     this.sunTintArr = sunTintArr;
     this.hazeTintArr = hazeTintArr;
     this.cloudParamsArr = cloudParamsArr;
@@ -778,9 +770,6 @@ export class AtmosphereLightFilter extends Filter {
     const u = this.lightUniforms.uniforms;
     u.uLightCount = Math.max(0, Math.min(MAX_DYNAMIC_LIGHTS, params.lightCount | 0));
     u.uLayerMode = this.layerMode;
-
-    this.sunDirArr[0] = params.sunDirX;
-    this.sunDirArr[1] = params.sunDirY;
 
     this.sunTintArr[0] = ((params.sunTintHex >>> 16) & 255) / 255;
     this.sunTintArr[1] = ((params.sunTintHex >>> 8) & 255) / 255;

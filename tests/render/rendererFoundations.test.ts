@@ -37,13 +37,26 @@ import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
 import { RENDER_LAYERS } from '@render/palette';
-import { PixiRenderer, computeCapsuleBeamEndpoints, enemyStateSprite, resolveBossWindDirection, turretBarrelRotation, wingtipPips } from '@render/renderer';
+import {
+  PixiRenderer,
+  SEA_WAKE_ENEMIES,
+  computeCapsuleBeamEndpoints,
+  enemyOverlaySprite,
+  enemyStateSprite,
+  hitFlashAreaScale,
+  resolveBossWindDirection,
+  turretBarrelRotation,
+  wingtipPips,
+} from '@render/renderer';
+import { isV8NativeSpriteId } from '@render/v8LegacyAudit';
+import { V8_UNIT_RIGS } from '@render/sprites/v8Packs';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
   ATLAS_VRAM_BUDGET_BYTES,
   SECTOR_ATLAS_VRAM_BUDGET_BYTES,
   TOTAL_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
+  isRuntimeEmissiveSpriteId,
   needsSilhouetteSprite,
   type AtlasBakedInput,
   type SpriteManifestV1,
@@ -1916,4 +1929,286 @@ it('installs the Pixi no-eval polyfills so the strict Tauri CSP cannot block sta
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & boss hooks', () => {
+  it('O10-1: attenuates overlayFlash alpha by sprite area (~0.15 on boss hulls, full ~0.36 on small units)', () => {
+    expect(hitFlashAreaScale(16 * 16)).toBe(1);
+    expect(hitFlashAreaScale(40 * 40)).toBe(1);
+    expect(hitFlashAreaScale(120 * 90) * 0.36).toBeCloseTo(0.15, 3);
+    expect(hitFlashAreaScale(64 * 64)).toBeGreaterThan(hitFlashAreaScale(120 * 90));
+    expect(hitFlashAreaScale(64 * 64)).toBeLessThan(1);
+  });
+
+  it('O07-2 & legacy audit: whitelists v8_fx_spread_burst_* emissives and v8u_/v8p_ native prefixes', () => {
+    for (let f = 0; f < 4; f++) {
+      expect(isRuntimeEmissiveSpriteId(`v8_fx_spread_burst_${f}`)).toBe(true);
+    }
+    const atlas = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
+    try {
+      for (let f = 0; f < 4; f++) {
+        expect(atlas.entry(`v8_fx_spread_burst_${f}`).emissiveTexture, `v8_fx_spread_burst_${f}`).not.toBeNull();
+      }
+    } finally {
+      atlas.destroy();
+    }
+    expect(isV8NativeSpriteId('v8u_s7_slag_burrower_emerge')).toBe(true);
+    expect(isV8NativeSpriteId('v8p_custom_prop')).toBe(true);
+    expect(isV8NativeSpriteId('enemy_tank_light')).toBe(false);
+  });
+
+  it('N06-7: wires all 8 authored S7-S10 state/overlay sprites and surfaced S8 wakes', () => {
+    const allIds = new Set([
+      'v8u_s7_slag_burrower_emerge',
+      'v8u_s7_slag_valve_open',
+      'v8u_s8_abyssal_sub_submerged',
+      'v8u_s8_hydro_carrier_submerged',
+      'v8u_s9_bastille_drone_unlocked',
+      'v8u_s9_rail_hound_hop',
+      'v8u_s10_royal_guard_dash',
+      'v8u_s10_triarchy_ace_binder_crest',
+    ]);
+    const stubAtlas: Pick<SpriteAtlas, 'has'> = { has: (id: string): id is string => allIds.has(id) };
+    const world = createWorldState(createV07WorldInit({
+      contentHash: 0, seed: 7, mode: 'solo', sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_spread', null],
+    }));
+    const slot = world.pools.enemies[0]!;
+
+    slot.enemyId = 'enemy_slag_burrower';
+    slot.submergedState = 2;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s7_slag_burrower_emerge');
+
+    slot.enemyId = 'enemy_slag_valve';
+    slot.maxHpSub = 9_600;
+    slot.hpSub = 4_800;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s7_slag_valve_open');
+
+    slot.enemyId = 'enemy_abyssal_sub';
+    slot.submergedState = 1;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s8_abyssal_sub_submerged');
+
+    slot.enemyId = 'enemy_hydro_carrier';
+    slot.submergedState = 1;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s8_hydro_carrier_submerged');
+
+    slot.enemyId = 'enemy_bastille_drone';
+    slot.stanceTicks = 0;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s9_bastille_drone_unlocked');
+
+    slot.enemyId = 'enemy_rail_hound';
+    slot.vx = 128;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s9_rail_hound_hop');
+
+    slot.enemyId = 'enemy_sovereign_royal_guard';
+    slot.vx = 0;
+    slot.vy = 720;
+    expect(enemyStateSprite(stubAtlas, slot, 0)).toBe('v8u_s10_royal_guard_dash');
+
+    slot.enemyId = 'enemy_triarchy_ace';
+    slot.splinePathKey = 'custom:11';
+    expect(enemyOverlaySprite(stubAtlas, slot)).toBe('v8u_s10_triarchy_ace_binder_crest');
+
+    expect(SEA_WAKE_ENEMIES.has('enemy_abyssal_sub')).toBe(true);
+    expect(SEA_WAKE_ENEMIES.has('enemy_hydro_carrier')).toBe(true);
+    expect(V8_UNIT_RIGS.enemy_abyssal_sub?.wakeY).toBeLessThan(0);
+    expect(V8_UNIT_RIGS.enemy_hydro_carrier?.wakeY).toBeLessThan(0);
+  });
+
+  it('N05-3: smoothly interpolates Volt Wing-Pods (focused carries hull offset, unfocused lerps previous pose)', () => {
+    const world = createWorldState(createV07WorldInit({
+      contentHash: 0, seed: 9, mode: 'solo', sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_seeker', null],
+    }));
+    const p = world.players[0];
+    p.weaponLevel = 1;
+    p.x = p.prevX = 100 * FX_SCALE;
+    p.y = p.prevY = 200 * FX_SCALE;
+    p.podPosX[0] = 100 * FX_SCALE;
+    p.podPosY[0] = 220 * FX_SCALE;
+
+    const baked = bakeCoreSprites({ includeNormals: false });
+    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const renderer = new PixiRenderer({ baked, latencyMarker: false });
+    try {
+      const view = renderer as unknown as {
+        playerPool: { sprites: Sprite[]; count: number };
+        drawPlayers(state: typeof world, alpha: number, atlas: unknown): void;
+      };
+      // Tick 0: prime pod cache at (100, 220).
+      view.drawPlayers(world, 1, atlas);
+      // Tick 1 unfocused: pod moves to (110, 230); at alpha = 0.5 pod renders at (105, 225).
+      world.tick = 1;
+      p.focused = false;
+      p.podPosX[0] = 110 * FX_SCALE;
+      p.podPosY[0] = 230 * FX_SCALE;
+      view.drawPlayers(world, 0.5, atlas);
+      const unfoc = view.playerPool.sprites[view.playerPool.count - 1]!;
+      expect(unfoc.x).toBe(105 * RENDER_SCALE);
+      expect(unfoc.y).toBe(225 * RENDER_SCALE);
+
+      // Tick 2 focused: hull moves from (100, 200) -> (120, 200), pod locks at (130, 230).
+      // At alpha = 0.5 hull offset is -10 px, so focused pod renders at (120, 230).
+      world.tick = 2;
+      p.focused = true;
+      p.prevX = 100 * FX_SCALE;
+      p.x = 120 * FX_SCALE;
+      p.podPosX[0] = 130 * FX_SCALE;
+      p.podPosY[0] = 230 * FX_SCALE;
+      view.drawPlayers(world, 0.5, atlas);
+      const foc = view.playerPool.sprites[view.playerPool.count - 1]!;
+      expect(foc.x).toBe(120 * RENDER_SCALE);
+      expect(foc.y).toBe(230 * RENDER_SCALE);
+    } finally {
+      renderer.dispose();
+      atlas.destroy();
+    }
+  });
+
+  it('O09-1, N06-2, N06-5 & N06-8: hides hooks during Victory Dance, draws Afterburner trails, tints sparks, and clamps 2x callouts clear of boss strip', () => {
+    const world = createWorldState(createV07WorldInit({
+      contentHash: 0, seed: 11, mode: 'solo', sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_spread', null],
+    }));
+    const baked = bakeCoreSprites({ includeNormals: false });
+    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const renderer = new PixiRenderer({ baked, latencyMarker: false });
+    try {
+      const view = renderer as unknown as {
+        fxGraphics: Graphics;
+        fxPool: { sprites: Sprite[]; count: number };
+        hudPool: { sprites: Sprite[]; count: number };
+        moduleFxGraphics: Graphics;
+        overhaulFxGraphics: Graphics;
+        drawFxAndPickups(state: typeof world, alpha: number, atlas: unknown): void;
+        drawHud(frame: { world: typeof world; alpha: number }): void;
+        drawOverhaulHooks(state: typeof world, alpha: number): void;
+        drawModuleHooks(state: typeof world, alpha: number, atlas: unknown): void;
+      };
+
+      // Afterburner trail (non-Chakram color) + colored spark + 2x callout while boss active
+      world.boss.active = true;
+      renderer.vfx.spawnSeekerTrail(80, 120, 0, 0, 2.4, 0x3ad4f5, 12);
+      const sp = renderer.vfx.sparks[0]!;
+      sp.active = true;
+      sp.x = 90;
+      sp.y = 130;
+      sp.vx = 0;
+      sp.vy = -1;
+      sp.size = 1;
+      sp.life = 8;
+      sp.maxLife = 10;
+      sp.color = 0x55eeff;
+      renderer.vfx.spawnCallout('MAX!', 0xffee88, 135, 10, false, 40, 'L5_ExplosionsPickups', 2);
+      renderer.vfx.spawnCallout('CLEAR', 0xffee88, 135, 10, false, 40, 'L8_InWorldHUD', 2);
+
+      const circleSpy = vi.spyOn(view.fxGraphics, 'circle');
+      view.drawFxAndPickups(world, 1, atlas);
+      expect(circleSpy).toHaveBeenCalled();
+      const tintedSpark = view.fxPool.sprites.slice(0, view.fxPool.count).find((s) => s.tint === 0x55eeff);
+      expect(tintedSpark).toBeDefined();
+      const l5Callout = view.fxPool.sprites[view.fxPool.count - 1]!;
+      expect(l5Callout.y).toBe((28 + Math.ceil(6 * 2)) * RENDER_SCALE);
+
+      view.drawHud({ world, alpha: 1 });
+      const l8Callout = view.hudPool.sprites[view.hudPool.count - 1]!;
+      expect(l8Callout.y).toBe((28 + Math.ceil(6 * 2)) * RENDER_SCALE);
+
+      // Victory Dance age >= 68 sets hideHitboxAndRings -> overhaul/module hooks clear & skip
+      world.boss.active = false;
+      world.boss.defeated = true;
+      world.timeline.sectorClearInvuln = true;
+      world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 80;
+      world.players[0].stasisActive = true;
+      const modCircle = vi.spyOn(view.moduleFxGraphics, 'circle');
+      view.drawModuleHooks(world, 1, atlas);
+      expect(modCircle).not.toHaveBeenCalled();
+      const ovCircle = vi.spyOn(view.overhaulFxGraphics, 'circle');
+      view.drawOverhaulHooks(world, 1);
+      expect(ovCircle).not.toHaveBeenCalled();
+    } finally {
+      renderer.dispose();
+      atlas.destroy();
+    }
+  });
+
+  it('N01-5 & N04-2: honors BossTrackRutSpec bodyIndex/partId/clampX, re-projects multi-body part wrecks via bodyPose, and respects hulkOverlayOwnsShadow', async () => {
+    const customBossId = 'boss_test_multibody_ruts';
+    const customSpec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: customBossId,
+      sectorId: 'sec_1_emerald_foothills',
+      hulkWhole: true,
+      hulkOverlayOwnsShadow: true,
+      trackRuts: [
+        { offsetX: 10, startOffsetY: 12, widthPx: 14, maxLengthPx: 60, bodyIndex: 1, partId: 'boss_s1_turret_l', clampX: [40, 120] },
+      ],
+    };
+    registerBossVisualSpec(customSpec);
+    const restorePacks = installStubV8BossPacks([['sec_1_emerald_foothills', customSpec]]);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      await loadV8StagePacks('sec_1_emerald_foothills');
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_1_emerald_foothills' });
+      const atlas = renderer.getHybridAtlas()!;
+      const world = createWorldState(createV07WorldInit({
+        contentHash: 0, seed: 13, mode: 'solo', sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_spread', null],
+      }));
+      const boss = world.boss;
+      boss.active = true;
+      boss.bossId = customBossId as unknown as typeof boss.bossId;
+      boss.x = 135 * FX_SCALE;
+      boss.y = 90 * FX_SCALE;
+      boss.bodyXFx = [135 * FX_SCALE, 180 * FX_SCALE];
+      boss.bodyYFx = [90 * FX_SCALE, 90 * FX_SCALE];
+      boss.bodyAng1024 = [0, 0];
+
+      const view = renderer as unknown as {
+        treadRutGraphics: Graphics;
+        contactShadowPool: { begin(): void; end(): void; count: number };
+        drawLivingGroundAftermath(state: typeof world, alpha: number, atlas: unknown): void;
+        drawBoss(state: typeof world, alpha: number, atlas: unknown): void;
+      };
+
+      // Part missing -> rut gated off
+      const rectSpy = vi.spyOn(view.treadRutGraphics, 'rect');
+      view.drawLivingGroundAftermath(world, 1, atlas);
+      expect(rectSpy).not.toHaveBeenCalled();
+
+      // Part alive & surfaced (bossPresence = 0) on body 1 at x=180, +10 offset clamped to 120 -> leftX = 120*2 - 14
+      const part = world.pools.enemies[allocBossEnemy(world)]!;
+      part.bossPartId = 'boss_s1_turret_l' as unknown as typeof part.bossPartId;
+      part.bossPresence = 0;
+      part.x = 180 * FX_SCALE;
+      part.y = 90 * FX_SCALE;
+      part.hpSub = part.maxHpSub = 100_000;
+      view.drawLivingGroundAftermath(world, 1, atlas);
+      expect(rectSpy).toHaveBeenCalled();
+      expect(rectSpy.mock.calls[0]![0]).toBe(120 * RENDER_SCALE - (14 * RENDER_SCALE) / 2);
+
+      // Part submerged (bossPresence = 3) -> rut gated off again
+      rectSpy.mockClear();
+      part.bossPresence = 3;
+      view.drawLivingGroundAftermath(world, 1, atlas);
+      expect(rectSpy).not.toHaveBeenCalled();
+
+      // N04-2: hulkOverlayOwnsShadow suppresses default split-hulk shadow
+      boss.active = false;
+      Object.assign(renderer.vfx.living.bossWreck, {
+        active: true,
+        bossId: customBossId,
+        x: 135,
+        y: 90,
+        rootAng1024: 0,
+        ageTicks: 90,
+        showSplitHulk: true,
+        splitHulkAlpha: 1,
+        splitGapPx: 0,
+      });
+      view.contactShadowPool.begin();
+      view.drawBoss(world, 1, atlas);
+      expect(view.contactShadowPool.count).toBe(0);
+    } finally {
+      renderer.dispose();
+      unregisterBossVisualSpec(customBossId);
+      restorePacks();
+    }
+  });
 });

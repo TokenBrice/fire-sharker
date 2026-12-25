@@ -26,6 +26,8 @@ export function isV8NativeSpriteId(id: string, packSpriteIds?: ReadonlySet<strin
     id.startsWith('v8s_') ||
     id.startsWith('v8l_') ||
     id.startsWith('v8b_') ||
+    id.startsWith('v8u_') ||
+    id.startsWith('v8p_') ||
     id.startsWith('v7_')
   );
 }
