@@ -226,10 +226,10 @@ function wangSeaFort(paving, mask) {
 
 // ── Analytic Sector 2 chunk samplers (calling the REAL Sector2OceanField!) ───────────────────────────────────────
 
-/** Island-only sampler for segments 1, 3, 5 (anchored at transitionWorldY = 0; worldOriginY = 6 aligns +30 to tile midpoint!). */
+/** Island-only sampler for segments 1, 3, 5 (anchored at transitionWorldY = 0 via scrollPx = -PLAYFIELD_H; worldOriginY = 6 aligns +30 to tile midpoint!). */
 function makeIslandChunkSampler(segIndex) {
   const field = new Sector2OceanField('sec_2_azure_armada');
-  field.observeTimeline('sec_2_azure_armada', segIndex, 0);
+  field.observeTimeline('sec_2_azure_armada', segIndex, -360);
   return (x, worldY) => {
     if (worldY < S2_ISLAND_OFFSET_START_Y || worldY > S2_ISLAND_OFFSET_END_Y) return K_WATER;
     const inLeft = x >= S2_LEFT_ISLAND_MIN_X && x <= S2_LEFT_ISLAND_MAX_X;

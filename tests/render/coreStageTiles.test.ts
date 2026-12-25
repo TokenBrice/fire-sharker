@@ -89,7 +89,7 @@ const PREFIX = 'v8p_lm_cs2_';
 const PINNED_HASHES = { // pixellab-w1c
   tilesetPng: '9fd8dbab254ac46ded091f7a273deb57d82b63d8c07e8470efddc91af7297c96',
   tilesetJson: '904833a1ca15aa993d8fdaf93ea10d5e1c7ea737922e114c50e5b413148b2702',
-  mapJson: 'cea01d29d3c2ebf76c00867d7e7284897d5948ef3c5879471ac63d49a8ffc2ab',
+  mapJson: 'd9e0470c70ed6e00c89a316b1183618607a26198b80377d76ac4fb9bd2aca505',
   lmPng: '9baf0aa0db8ce86b86cfd6845e9a8dc124cf3117b93916bb8590d79082bbf7c8',
   lmManifest: '753a57b07a385abff1c286d6e6082886dbd124047f9a5ce3239e4c7c341511bb',
 };
@@ -423,10 +423,10 @@ const S1_LM_DIR = 'assets/sprites/core_s1-landmarks';
 const S1_PREFIX = 'v8p_lm_cs1_';
 
 // Core 10-sector quality overhaul: re-pinned Core S1 after runway hash fix, touchdown streaks, stone-wall/outcrop gate & Quonset bay
-const S1_PINNED_HASHES = { // pixellab-w1a
-  tilesetPng: '0140a5167ca3c2f373ba8ba3f21fed191273ed68c0f269282a88c95a3d48a1c5',
-  tilesetJson: 'f7b45d19f4216d047f72b68a93d3fb631a4541094e2d1e65c1ed94a9b7d0b130',
-  mapJson: 'e28b023cf22c3314f6bfc2d145f37afd6abd39f03caff927189d4414f0e951ed',
+const S1_PINNED_HASHES = { // v0.9.0 Phase 2 (N01-6 boss_deck 1-px slit fix)
+  tilesetPng: 'a4ad75db326a38243980c589c07320868ea897b36191ccb17fc96819528efe28',
+  tilesetJson: '3fa74679fa21dd0b2618559700126ebb954f9a956f1ec5933653d4acd9e72417',
+  mapJson: 'abc577d9102b59444e31f19ea8d44263afa30714154c3fb06d8a400414da4512',
   lmPng: '3329b0ac6675fec01ef30cfe145a9b98feac1933c1b47911c9da2c9060e55a33',
   lmManifest: '25fc78dee267048bd1b27d529e866f204d7af4aad421350c4fc8d799fc9cfde1',
 };
@@ -794,10 +794,10 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
   const S3_PREFIX = 'v8p_lm_cs3_';
 
   // q3: re-pinned Core S3 hashes after dark-iron grates, multi-variant PixelLab lava, E-W bridges & asymmetric foundry
-  const S3_PINNED_HASHES = { // pixellab-w1b
-    tilesetPng: '7f07c88c53e70d419d18c5d8682e81c9713a19f1d1860c93f1d5446ce9140120',
-    tilesetJson: 'e1f8f68c274381829e321f03fbb5d31ce9dead461e189795ac2b820a5281b19a',
-    mapJson: '6cd5d0ac819a649b1e94dfccf881504187919a5435bbd999c5858da60523d08c',
+  const S3_PINNED_HASHES = { // v0.9.0 Phase 2 (N01-1 hood bulkheads & N01-7 blast_furnace east rail clearance)
+    tilesetPng: '5590a7b4802ad98bf9912fa77b6db8d970442058745d2d5833ecbcb23ed681e2',
+    tilesetJson: 'b05764ce5217630e8fc66e2a38fb668b6f1fb4600c710d13326326e598cff61e',
+    mapJson: '06082f7ca898169d6d9b61073ab36f2f9eb4d2112bbfac5d99c7fabdab26f5b1',
     lmPng: 'c736c6ca76cd881ec516f6636b376891be23653831e8776741c2c2f1f380a8a3',
     lmManifest: '6fc36ec8a2e1b061131285e20817fb16f12e48247bd1155f166f38427e7c1135',
   };
@@ -1072,10 +1072,10 @@ const S4_PREFIX = 'v8p_lm_cs4_';
 
 // Pinned Core Sector 4 asset hashes (re-pin after `node tools/tilegen/stage/build.mjs core_s4` or `core_s4_landmarks.mjs`)
 // q2: re-pinned Core S4 hashes (dark green-teal oasis V<=0.40, warm ochre sand <=0.84, basalt/wadi, asymmetric red-rock cliffs)
-const S4_PINNED_HASHES = { // pixellab-w1b
-  tilesetPng: '6840606d81ed52af5125465fb40de9a7a3582ee4dc5ad795cc1ac2334ac42b0b',
-  tilesetJson: '283f120271509bca1c7db63c76e8841d2780b10fb1ea018883b8e98ad834fd17',
-  mapJson: '82c35bff9fff8c263a72a7c7f5c5188a65a821ca2a4d35e8954b96aa181a4e61',
+const S4_PINNED_HASHES = { // v0.9.0 Phase 2 (N01-6 oasis canal abutments & weir)
+  tilesetPng: '6329f7985f7d91dc93bb8781fd536aed190d31dd167c01c0f82f5139855aa8dc',
+  tilesetJson: '62a168012614bb44db33798966a425e4098eb6d2e9f921a14b86e116571958d7',
+  mapJson: '0c0214d4df0715d5f7002df81159a8ccf051b6ea72a5124621547053fb39126b',
   lmPng: '0b7b5d2637847088b220926e4b46ad5ee6f70778e4881c06ad06ad0ac05a768d',
   lmManifest: '0039598efb41ef553bbf20ea1b5288bfbac0900a24e9dff7e591a22b081318f8',
 };
@@ -1426,10 +1426,10 @@ const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
 // R1-B2: re-pinned Core S5 hashes (scroll-invariant full-Y X-corridor landmark clearance across seg0/seg2/seg4/seg6)
-const S5_PINNED_HASHES = { // pixellab-w1c
-  tilesetPng: '0c2af3e92d77797a14f8e5a07882f023e248e42fae1de92857c86cb88a716987',
-  tilesetJson: 'c646dfcbb418811136093e847cf321c1863126ad12f4506b4b58cdb791011dd8',
-  mapJson: '3ea24fec6929419bb1c6f4afa609f55b92a5bf9b0a9f3c0958afcc8e42585a64',
+const S5_PINNED_HASHES = { // v0.9.0 Phase 2 (N01-2 pack_sea->gauntlet seam & N01-3 grounded citadel landmarks)
+  tilesetPng: '19d88cf9f251ccdad1f75c857cb23d9107a1ea08a4e09cebbfa3fd538f2a1e4c',
+  tilesetJson: 'cf44ef21aeaf1098407ac8c4dcf7478340613e306a3c81f123fa1d083d02624d',
+  mapJson: '8327da4be536e6bb681e18fa87a2c149d21650b234c5bb416db2ea4b72b323bd',
   lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
   lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',
 };

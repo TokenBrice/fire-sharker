@@ -282,11 +282,11 @@ const COVERAGE_ROWS: readonly (readonly [
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
   // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
-  // Roster v2: VX-5 Volt Wasp reworked from large rockets to crisp Volt Wing-Pod bolts (3,554 base / 3,930 worst).
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_554, 3_930],
+  // Roster v2 + Phase 2 WASP_MUZZLE_DY = 12 alignment: Volt Wing-Pod bolts (3,580 base / 3,914 worst).
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_580, 3_914],
   // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
-  ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_212, 21_039],
+  ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_212, 21_004],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();

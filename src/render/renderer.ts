@@ -6737,7 +6737,8 @@ export class PixiRenderer {
 
   // L4 group-composited player fire + un-dimmed muzzles + additive emissive cores ────
   private drawPlayerFire(world: Readonly<WorldState>, shotAlpha: number, atlas: SpriteAtlas, app: Application): void {
-    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn);
+    const dancePoses = this.pilotPoses(world, shotAlpha);
+    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn, dancePoses);
     appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
     appendArcBoltSamples(this.vfx, samples);
     const thermalPair = world.mode === 'coop' && (

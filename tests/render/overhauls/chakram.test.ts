@@ -96,7 +96,9 @@ function draw(world: WorldState, localPilotMask = 0b11): Recorder {
 }
 
 const CHAKRAM_COLORS: ReadonlySet<number> = new Set<number>(
-  (['sparkChakram', 'sparkChakramHot', 'slowedBulletUnderlay'] as const).map((k) => RUNTIME_COLORS[k].color),
+  (['sparkChakram', 'sparkChakramHot', 'slowedBulletUnderlay', 'ordnanceOutline'] as const).map(
+    (k) => RUNTIME_COLORS[k].color,
+  ),
 );
 
 function expectChakramStyle(rec: Recorder): void {
@@ -296,26 +298,31 @@ describe('drawChakramOverhauls (Roster v2 Kinetic Chakram)', () => {
     addDisc(200, 1, 0);
     expect(draw(world, 0b01).strokes).toBe(0);
 
-    // Single far off-lane returning core blade (dy = 100 >= 70 px, landX = 135 + 11.8 px): 1 cobalt-white stroke at calm alpha 0.65.
+    // Single far off-lane returning core blade (dy = 100 >= 70 px, landX = 135 + 11.8 px): dark backing + cobalt-white stroke at calm alpha 0.65.
     addDisc(200, 1, 256);
     const single = draw(world, 0b01);
-    expect(single.strokes).toBe(1);
-    expect(single.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color]);
-    expect(single.alphas[0]).toBeCloseTo(0.65, 5);
+    expect(single.strokes).toBe(2);
+    expect(single.colors).toEqual([RUNTIME_COLORS.ordnanceOutline.color, RUNTIME_COLORS.sparkChakramHot.color]);
+    expect(single.alphas[1]).toBeCloseTo(0.65, 5);
     expectChakramStyle(single);
     expect(draw(world, 0b10).strokes).toBe(0);
 
     // Add a close off-lane core blade (dy = 40 < 70 px, vx = -768 -> landX = 135 - 14.1 px), a 3rd distant off-lane core blade,
-    // and a close off-lane flank (shotClass = 2): capped at 2 nearest incoming core blades; flank ignored; close pulses in (0.65, 0.78].
+    // and a close off-lane flank (shotClass = 2): capped at 2 nearest incoming core blades (2 strokes each); flank ignored; close pulses in (0.65, 0.78].
     addDisc(260, 4, -768);
     addDisc(150, 1, 256);
     addDisc(270, 2, -768);
     const multi = draw(world, 0b01);
-    expect(multi.strokes).toBe(2);
-    expect(multi.colors).toEqual([RUNTIME_COLORS.sparkChakramHot.color, RUNTIME_COLORS.sparkChakramHot.color]);
-    expect(multi.alphas[0]).toBeGreaterThan(0.65);
-    expect(multi.alphas[0]).toBeLessThanOrEqual(0.78);
-    expect(multi.alphas[1]).toBeCloseTo(0.65, 5);
+    expect(multi.strokes).toBe(4);
+    expect(multi.colors).toEqual([
+      RUNTIME_COLORS.ordnanceOutline.color,
+      RUNTIME_COLORS.sparkChakramHot.color,
+      RUNTIME_COLORS.ordnanceOutline.color,
+      RUNTIME_COLORS.sparkChakramHot.color,
+    ]);
+    expect(multi.alphas[1]).toBeGreaterThan(0.65);
+    expect(multi.alphas[1]).toBeLessThanOrEqual(0.78);
+    expect(multi.alphas[3]).toBeCloseTo(0.65, 5);
     expectChakramStyle(multi);
     expect(draw(world, 0b10).strokes).toBe(0);
   });

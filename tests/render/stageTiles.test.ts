@@ -116,10 +116,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s9.json',
     subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'], // f4: + snowfx (drift crest, cornice, crevasse void), pipecap
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
-    hashes: [ // w11-f2: re-pinned classic_s9 (V~0.80 snow, shadowed drifts, smoother gorge/rock curves)
-      'ceb41c47329810e046c7a6a23f0cd41de8a0fcaa9daf4e51301e0e4e7696c2cf',
+    hashes: [ // v0.9.0 Phase 2: synced classic_s9 tileset/map with committed G4-C landmarks so tilegen --check passes 20/20
+      '4f3d6902ec1067f8bbc6627aa0677f94807e6a29134e6ec87e3f68e178ecbae9',
       '84fa116378059127e1164af72802e6fb09523070b49446188ae8888e717fda44',
-      '0f40e9c0f935580b8ab11a4db06a6ffcd5d939638e9ad493172397cfb8e98c39',
+      'b625d0b1d54a33e5434cffc66c35d67ba95d574d06f79cdbd4fcd6786b961cbb',
       // G4-C: re-pinned classic_s9-landmarks (upgraded supply_huts, snowcat_wreck & mast shed/tank)
       '6abc0b4455700f12badcacd7edf7c3e8d01180ccbefa6a8f66968825c95df316',
       'd6c463cd0be7996905e3e7ec88f32dec810a780c99ba265ff056368dbc77c82e',
