@@ -15,10 +15,11 @@
  */
 import { SfxRouter, type BossWreckFrame } from './sfx';
 import { Sequencer, type Arrangement, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
-import { CLASSIC_FM_PATCHES } from './tracks/classic';
+import { CLASSIC_FM_PATCHES } from './tracks/classic/classicPatches';
 import { classicFallbackGain } from './tracks/classic/fallbackGain';
 import { CLASSIC_PSG_DEFAULT_GAIN } from './fmCore';
-import { ALL_TRACK_IDS, getTrackDef } from './tracks/registry';
+import { ALL_TRACK_IDS, trackLoopMode, trackThenTrack } from './tracks/catalog';
+import { BGM_TITLE, loadTrackDef, peekLoadedTrack } from './tracks/loader';
 import {
   FM_PROCESSOR_NAME,
   type AudioSimEvent,
@@ -58,6 +59,8 @@ export interface AudioEngineOptions {
   readonly maxDecodedBytes?: number;
   /** Warm the clear cue and following Classic theme once the current stage starts. */
   readonly prewarmClassic?: boolean;
+  /** Keep tracks strictly lazy during `init()` even in Vitest (defaults to `false` in tests, always lazy in production). */
+  readonly lazyTracks?: boolean;
 }
 
 export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, music: 0.7, sfx: 0.9, muted: false };
@@ -140,6 +143,7 @@ export class AudioEngine {
   private volumes: AudioVolumes;
   private desiredTrack: TrackId | null = null;
   private desiredArrangement: Arrangement = 'full';
+  private trackLoadSeq = 0;
   private duckDepthDb = 0;
   private duckUntil = 0;
   private stream: AudioBufferSourceNode | null = null;
@@ -221,9 +225,7 @@ export class AudioEngine {
       onTrackEnd: (endedId) => this.handleTrackEnded(endedId),
     };
     this.sequencer = new Sequencer(sink, () => this.ctx?.currentTime ?? 0, seqOptions);
-    for (const id of ALL_TRACK_IDS) {
-      this.sequencer.register(getTrackDef(id));
-    }
+    this.sequencer.register(BGM_TITLE);
   }
 
   // ----- Lifecycle ----------------------------------------------------------
@@ -339,6 +341,19 @@ export class AudioEngine {
         node.connect(sfxBus, 1);
         node.port.postMessage({ type: 'registerPatches', patches: CLASSIC_FM_PATCHES } satisfies WorkletInMessage);
         node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
+        if (isTestEnvironment() && !this.options.lazyTracks) {
+          await Promise.all(
+            ALL_TRACK_IDS.map(async (id) => {
+              if (!this.hasRegisteredTrack(id)) {
+                this.sequencer.register(await loadTrackDef(id));
+              }
+            }),
+          );
+          if (this.ctx !== activeCtx) {
+            node.disconnect();
+            return;
+          }
+        }
         this.node = node;
         this.workletFailures = 0;
         this.refreshUnlocked();
@@ -517,6 +532,7 @@ export class AudioEngine {
 
   async dispose(): Promise<void> {
     this.detachGestures?.();
+    this.trackLoadSeq++;
     this.abortStreamFetch();
     this.abortBackgroundFetches();
     this.router.reset();
@@ -590,10 +606,22 @@ export class AudioEngine {
 
   // ----- Music ----------------------------------------------------------------
 
+  getCurrentTrack(): TrackId | null {
+    return this.desiredTrack;
+  }
+
   playMusic(id: TrackId, arrangement: Arrangement = 'full'): void {
     this.desiredTrack = id;
     this.desiredArrangement = arrangement;
     if (!isClassicTrackId(id)) this.evictClassicCache();
+    // Warm non-streaming tracks even while locked/blurred so unlock/resume starts synchronously.
+    if (
+      !this.hasRegisteredTrack(id) &&
+      !peekLoadedTrack(id) &&
+      !(arrangement === 'full' && this.sequencer.getOggOverride(id))
+    ) {
+      void loadTrackDef(id).catch(() => undefined);
+    }
     this.resumeMusic();
   }
 
@@ -625,6 +653,7 @@ export class AudioEngine {
   stopMusic(): void {
     this.desiredTrack = null;
     this.userMusicPaused = false;
+    this.trackLoadSeq++;
     this.clearStreamState();
     this.sequencer.stop();
     this.refreshUnlocked();
@@ -674,9 +703,13 @@ export class AudioEngine {
     }
   }
 
+  private hasRegisteredTrack(id: TrackId): boolean {
+    return Boolean(this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id));
+  }
+
   private handleTrackEnded(endedId: TrackId): void {
     const registered = this.sequencer.getTrack(endedId) ?? this.sequencer.getStreamTrack(endedId);
-    const nextTrack = registered ? (registered.thenTrack ?? null) : (getTrackDef(endedId).thenTrack ?? null);
+    const nextTrack = registered ? (registered.thenTrack ?? null) : trackThenTrack(endedId);
     if (this.desiredTrack === endedId) {
       this.desiredTrack = nextTrack;
     }
@@ -690,17 +723,57 @@ export class AudioEngine {
 
   private startDesiredMusic(): void {
     const id = this.desiredTrack;
+    const arrangement = this.desiredArrangement;
     if (id && !isClassicTrackId(id)) this.evictClassicCache();
     const ctx = this.ctx;
     if (!id || !ctx || this.blurred || this.userMusicPaused || ctx.state !== 'running') return;
+    const hasStreamOverride = arrangement === 'full' && Boolean(this.sequencer.getOggOverride(id));
     // Only a registered Classic stream can produce audio without the worklet.
     if (!this.node) {
-      const classicStream = isClassicTrackId(id) && this.desiredArrangement === 'full' && this.sequencer.getOggOverride(id);
+      const classicStream = isClassicTrackId(id) && hasStreamOverride;
       if (!classicStream && this.sequencer.isStreaming) this.sequencer.stop();
       this.refreshUnlocked();
       if (!classicStream) return;
     }
-    this.sequencer.play(id, this.desiredArrangement);
+    if (hasStreamOverride) {
+      this.trackLoadSeq++;
+      this.sequencer.play(id, arrangement);
+      return;
+    }
+    if (!this.hasRegisteredTrack(id)) {
+      const cached = peekLoadedTrack(id);
+      if (cached !== undefined) {
+        this.sequencer.register(cached);
+      } else {
+        if (this.sequencer.state !== 'stopped' && !this.sequencer.matches(id, arrangement)) {
+          this.clearStreamState();
+          this.sequencer.stop();
+        }
+        const loadSeq = ++this.trackLoadSeq;
+        void loadTrackDef(id).then(
+          (def) => {
+            if (!this.hasRegisteredTrack(id)) this.sequencer.register(def);
+            if (
+              loadSeq !== this.trackLoadSeq ||
+              this.desiredTrack !== id ||
+              this.desiredArrangement !== arrangement ||
+              this.blurred ||
+              this.userMusicPaused ||
+              !this.ctx ||
+              this.ctx.state !== 'running' ||
+              !this.node
+            ) {
+              return;
+            }
+            this.sequencer.play(id, arrangement);
+          },
+          () => undefined,
+        );
+        return;
+      }
+    }
+    this.trackLoadSeq++;
+    this.sequencer.play(id, arrangement);
   }
 
   private effectiveStreamRate(id: TrackId | null): number {
@@ -1057,7 +1130,7 @@ export class AudioEngine {
   ): void {
     this.stopStream(false);
     const trackDef = this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id);
-    const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : true);
+    const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : trackLoopMode(id) !== 'once');
     const dur = Number.isFinite(buffer.duration) && buffer.duration > 0 ? buffer.duration : 0;
     const loopStart = override.loopStartSec !== undefined && Number.isFinite(override.loopStartSec) ? Math.max(0, override.loopStartSec) : 0;
     const loopEnd = override.loopEndSec !== undefined && Number.isFinite(override.loopEndSec) ? Math.max(0, override.loopEndSec) : 0;

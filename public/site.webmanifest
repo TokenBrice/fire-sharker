@@ -2,6 +2,7 @@
   "name": "Fire Sharker",
   "short_name": "Fire Sharker",
   "description": "A vertical arcade shooter for touch, keyboard, and gamepad.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

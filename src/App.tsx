@@ -1,13 +1,32 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { GameController } from './app/gameController';
-import { CombatFrame } from './ui/hud/CombatFrame';
-import { CombatOverlays } from './ui/overlays/CombatOverlays';
 import { WeaponSelectOverlay } from './ui/overlays/WeaponSelectOverlay';
 import './ui/styles/arcade.css';
 import './ui/styles/touch.css';
 import './ui/styles/online.css';
-import { OnlineLobby } from './ui/overlays/OnlineLobby';
 import { roomEndpoint } from './platform/onlineRoom';
+
+const loadCombatFrame = () => import('./ui/hud/CombatFrame').then((m) => ({ default: m.CombatFrame }));
+const loadCombatOverlays = () => import('./ui/overlays/CombatOverlays').then((m) => ({ default: m.CombatOverlays }));
+const loadOnlineLobby = () => import('./ui/overlays/OnlineLobby').then((m) => ({ default: m.OnlineLobby }));
+
+const CombatFrame = lazy(loadCombatFrame);
+const CombatOverlays = lazy(loadCombatOverlays);
+const OnlineLobby = lazy(loadOnlineLobby);
+
+function CombatMountEffect({
+  controller,
+  canvasHostRef,
+}: {
+  readonly controller: GameController;
+  readonly canvasHostRef: RefObject<HTMLDivElement | null>;
+}) {
+  useEffect(() => {
+    controller.mountCanvas(canvasHostRef.current);
+    return () => controller.mountCanvas(null);
+  }, [controller, canvasHostRef]);
+  return null;
+}
 
 export function App() {
   const [invite] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '');
@@ -28,33 +47,55 @@ export function App() {
   }, [controller]);
 
   useEffect(() => {
-    if (!inCombat) return;
-    setLobby(false);
-    controller.mountCanvas(canvasHostRef.current);
-    return () => controller.mountCanvas(null);
-  }, [controller, inCombat]);
+    if (typeof window === 'undefined') return;
+    const prefetch = (): void => {
+      void loadCombatFrame().catch(() => undefined);
+      void loadCombatOverlays().catch(() => undefined);
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const handle = win.requestIdleCallback(prefetch, { timeout: 1_200 });
+      return () => win.cancelIdleCallback?.(handle);
+    }
+    const timer = setTimeout(prefetch, 800);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (inCombat) setLobby(false);
+  }, [inCombat]);
 
   // v0.7: two screens only — the Flight Deck (`title`) and `combat`.
   let body: ReactNode;
   if (inCombat) {
     body = (
-      <CombatFrame snapshot={snapshot} actions={controller.actions} canvasMountRef={canvasHostRef}>
-        <CombatOverlays snapshot={snapshot} actions={controller.actions} />
-      </CombatFrame>
+      <Suspense fallback={null}>
+        <CombatFrame snapshot={snapshot} actions={controller.actions} canvasMountRef={canvasHostRef}>
+          <CombatMountEffect controller={controller} canvasHostRef={canvasHostRef} />
+          <Suspense fallback={null}>
+            <CombatOverlays snapshot={snapshot} actions={controller.actions} />
+          </Suspense>
+        </CombatFrame>
+      </Suspense>
     );
   } else if (lobby || snapshot.online) {
     body = (
-      <OnlineLobby
-        snapshot={snapshot}
-        invite={invite}
-        available={!!roomEndpoint()}
-        connect={(code, campaign) => controller.connectRoom(code, campaign)}
-        ready={(weapon) => controller.readyRoom(weapon)}
-        back={() => {
-          controller.closeRoom();
-          setLobby(false);
-        }}
-      />
+      <Suspense fallback={null}>
+        <OnlineLobby
+          snapshot={snapshot}
+          invite={invite}
+          available={!!roomEndpoint()}
+          connect={(code, campaign) => controller.connectRoom(code, campaign)}
+          ready={(weapon) => controller.readyRoom(weapon)}
+          back={() => {
+            controller.closeRoom();
+            setLobby(false);
+          }}
+        />
+      </Suspense>
     );
   } else {
     body = <WeaponSelectOverlay snapshot={snapshot} actions={controller.actions} openOnline={() => setLobby(true)} />;

@@ -537,6 +537,272 @@ export function computeSortieMultiplierBps(
   return raw;
 }
 
+function stringArrayEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function boolArrayEqual(a: readonly boolean[] | undefined, b: readonly boolean[] | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function statBlockEqual(a: Readonly<PilotStatBlock>, b: Readonly<PilotStatBlock>): boolean {
+  if (a === b) return true;
+  return (
+    a.hitboxRadiusFx === b.hitboxRadiusFx &&
+    a.moveSpeedFx === b.moveSpeedFx &&
+    a.focusSpeedFx === b.focusSpeedFx &&
+    a.grazeRadiusFx === b.grazeRadiusFx &&
+    a.maxShieldCharges === b.maxShieldCharges &&
+    a.maxBombs === b.maxBombs &&
+    a.capacitorRateBonusBps === b.capacitorRateBonusBps &&
+    a.grazeCapBonusBps === b.grazeCapBonusBps &&
+    a.killCapBonusBps === b.killCapBonusBps &&
+    a.emergencyCapBonusBps === b.emergencyCapBonusBps &&
+    a.bombFragRateBonusBps === b.bombFragRateBonusBps &&
+    a.shatterLockoutTicks === b.shatterLockoutTicks &&
+    a.minRechargeTicks === b.minRechargeTicks &&
+    a.tractorRadiusFx === b.tractorRadiusFx &&
+    a.pickupCollectRadiusFx === b.pickupCollectRadiusFx &&
+    a.systemFlags === b.systemFlags
+  );
+}
+
+function pilotHudEqual(a: PilotHudSnapshot, b: PilotHudSnapshot): boolean {
+  if (a === b) return true;
+  return (
+    a.pilot === b.pilot &&
+    a.active === b.active &&
+    a.status === b.status &&
+    a.weaponId === b.weaponId &&
+    a.weaponLevel === b.weaponLevel &&
+    a.maxWeaponLevel === b.maxWeaponLevel &&
+    a.pIconsInTier === b.pIconsInTier &&
+    a.pIconsForNextTier === b.pIconsForNextTier &&
+    a.upgradeMask === b.upgradeMask &&
+    a.moduleMask === b.moduleMask &&
+    a.moduleRerollsRemaining === b.moduleRerollsRemaining &&
+    a.lives === b.lives &&
+    a.bombs === b.bombs &&
+    a.maxBombs === b.maxBombs &&
+    a.halfCharges === b.halfCharges &&
+    a.shieldCharges === b.shieldCharges &&
+    a.maxShieldCharges === b.maxShieldCharges &&
+    a.capacitorPercent === b.capacitorPercent &&
+    a.bombFragmentPercent === b.bombFragmentPercent &&
+    a.capacitorLockoutTicks === b.capacitorLockoutTicks &&
+    a.chargeMintCooldownTicks === b.chargeMintCooldownTicks &&
+    a.minChargeRechargeTicks === b.minChargeRechargeTicks &&
+    a.activeCooldownTicks === b.activeCooldownTicks &&
+    a.stasisPercent === b.stasisPercent &&
+    a.stasisActive === b.stasisActive &&
+    a.autofireEnabled === b.autofireEnabled &&
+    a.focusHeld === b.focusHeld &&
+    a.chilled === b.chilled &&
+    a.chillTicks === b.chillTicks &&
+    a.windDir === b.windDir &&
+    a.beaconRemainingTicks === b.beaconRemainingTicks &&
+    a.beaconTouched === b.beaconTouched &&
+    a.trophyGuardUses === b.trophyGuardUses &&
+    a.focusCoastTicks === b.focusCoastTicks &&
+    a.iFrames === b.iFrames &&
+    a.breakawayTicks === b.breakawayTicks &&
+    a.kineticTempo === b.kineticTempo &&
+    a.stats.grazes === b.stats.grazes &&
+    a.stats.kills === b.stats.kills &&
+    a.stats.shatters === b.stats.shatters &&
+    a.stats.deaths === b.stats.deaths &&
+    a.stats.bombsUsed === b.stats.bombsUsed &&
+    a.stats.deathbombs === b.stats.deathbombs &&
+    stringArrayEqual(a.modules, b.modules) &&
+    statBlockEqual(a.combatStats, b.combatStats)
+  );
+}
+
+function bossHudEqual(a: BossHudSnapshot, b: BossHudSnapshot): boolean {
+  if (a === b) return true;
+  if (
+    a.active !== b.active ||
+    a.bossId !== b.bossId ||
+    a.presence !== b.presence ||
+    a.presenceLabel !== b.presenceLabel ||
+    a.coreHpSub !== b.coreHpSub ||
+    a.coreMaxHpSub !== b.coreMaxHpSub ||
+    a.aliveHardpoints !== b.aliveHardpoints ||
+    a.totalHardpoints !== b.totalHardpoints ||
+    a.armorActive !== b.armorActive ||
+    a.phaseIndex !== b.phaseIndex ||
+    a.formIndex !== b.formIndex ||
+    a.formCount !== b.formCount ||
+    a.elapsedTicks !== b.elapsedTicks ||
+    a.timeoutTicks !== b.timeoutTicks ||
+    a.warningBannerTicks !== b.warningBannerTicks ||
+    a.parts.length !== b.parts.length ||
+    a.cores.length !== b.cores.length ||
+    !boolArrayEqual(a.hardpointsAlive, b.hardpointsAlive)
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.parts.length; i++) {
+    const pa = a.parts[i]!;
+    const pb = b.parts[i]!;
+    if (
+      pa.id !== pb.id ||
+      pa.label !== pb.label ||
+      pa.role !== pb.role ||
+      pa.armorGroup !== pb.armorGroup ||
+      pa.hpPct !== pb.hpPct ||
+      pa.state !== pb.state ||
+      pa.activeFromPhase !== pb.activeFromPhase
+    ) {
+      return false;
+    }
+  }
+  for (let i = 0; i < a.cores.length; i++) {
+    const ca = a.cores[i]!;
+    const cb = b.cores[i]!;
+    if (ca.id !== cb.id || ca.hpPct !== cb.hpPct || ca.armorActive !== cb.armorActive) return false;
+  }
+  return true;
+}
+
+function bannerEqual(a: HudBannerSnapshot | null, b: HudBannerSnapshot | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.kind === b.kind &&
+    a.headline === b.headline &&
+    a.subtitle === b.subtitle &&
+    a.ticksRemaining === b.ticksRemaining &&
+    a.totalTicks === b.totalTicks &&
+    a.audioCaption === b.audioCaption
+  );
+}
+
+function latencyEqual(a: LatencyProbeSnapshot, b: LatencyProbeSnapshot): boolean {
+  if (a === b) return true;
+  return (
+    a.enabled === b.enabled &&
+    a.markerEnabled === b.markerEnabled &&
+    a.lastInputToStepMs === b.lastInputToStepMs &&
+    a.p95Frames === b.p95Frames &&
+    a.sampleCount === b.sampleCount &&
+    a.markerFlash === b.markerFlash
+  );
+}
+
+function refitOfferEqual(a: RefitOfferState, b: RefitOfferState): boolean {
+  if (a === b) return true;
+  if (
+    a.active !== b.active ||
+    a.deferredCrateCount !== b.deferredCrateCount ||
+    a.sectorIndex !== b.sectorIndex ||
+    a.pickIndex !== b.pickIndex
+  ) {
+    return false;
+  }
+  for (let i = 0; i < 2; i++) {
+    const pa = a.pilots[i]!;
+    const pb = b.pilots[i]!;
+    if (
+      pa.slotIndex !== pb.slotIndex ||
+      pa.moduleRerollCount !== pb.moduleRerollCount ||
+      pa.pendingSwapModuleId !== pb.pendingSwapModuleId ||
+      !stringArrayEqual(pa.slotQueue, pb.slotQueue) ||
+      !stringArrayEqual(pa.overhaulOptions, pb.overhaulOptions) ||
+      !stringArrayEqual(pa.moduleOptions, pb.moduleOptions)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function coopInputEqual(a: CoopInputBannerState, b: CoopInputBannerState): boolean {
+  if (a === b) return true;
+  return (
+    a.valid === b.valid &&
+    a.reason === b.reason &&
+    a.p1Source === b.p1Source &&
+    a.p2Source === b.p2Source
+  );
+}
+
+function sectorLoadErrorEqual(a: SectorLoadErrorHud | null, b: SectorLoadErrorHud | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.kind === b.kind &&
+    a.retrying === b.retrying &&
+    a.sectorId === b.sectorId &&
+    a.message === b.message &&
+    a.tileKitFailed === b.tileKitFailed &&
+    stringArrayEqual(a.failedPacks, b.failedPacks)
+  );
+}
+
+function combatSnapshotEqual(a: HudSnapshot, b: HudSnapshot): boolean {
+  return (
+    Object.is(a.online, b.online) &&
+    a.screen === b.screen &&
+    a.phase === b.phase &&
+    a.worldPhase === b.worldPhase &&
+    a.paused === b.paused &&
+    a.webglContextLost === b.webglContextLost &&
+    a.preparingSector === b.preparingSector &&
+    a.mode === b.mode &&
+    a.campaignMode === b.campaignMode &&
+    a.runKind === b.runKind &&
+    a.arcadePure === b.arcadePure &&
+    a.threatRank === b.threatRank &&
+    a.sortieSelection === b.sortieSelection &&
+    a.sectorId === b.sectorId &&
+    a.sectorIndex === b.sectorIndex &&
+    a.sectorName === b.sectorName &&
+    a.sectorActIndex === b.sectorActIndex &&
+    a.tick === b.tick &&
+    a.score === b.score &&
+    a.medalChainBps === b.medalChainBps &&
+    a.medalChainMaxBps === b.medalChainMaxBps &&
+    a.sortieMultiplierBps === b.sortieMultiplierBps &&
+    a.rawMedals === b.rawMedals &&
+    a.extendsAwarded === b.extendsAwarded &&
+    a.eliteActive === b.eliteActive &&
+    a.debrief === b.debrief &&
+    a.profileV4 === b.profileV4 &&
+    a.settings === b.settings &&
+    a.hasCheckpoint === b.hasCheckpoint &&
+    a.runCheckpoint === b.runCheckpoint &&
+    a.upgradeNotice === b.upgradeNotice &&
+    a.tabLockConflict === b.tabLockConflict &&
+    a.storageWarning === b.storageWarning &&
+    a.audioUnlocked === b.audioUnlocked &&
+    a.coopInputsSwapped === b.coopInputsSwapped &&
+    a.showF3Overlay === b.showF3Overlay &&
+    a.vfxCoveragePx === b.vfxCoveragePx &&
+    a.vfxCoveragePct === b.vfxCoveragePct &&
+    a.fps === b.fps &&
+    a.alertBanner === b.alertBanner &&
+    pilotHudEqual(a.pilots[0], b.pilots[0]) &&
+    pilotHudEqual(a.pilots[1], b.pilots[1]) &&
+    bossHudEqual(a.boss, b.boss) &&
+    refitOfferEqual(a.refitOffer, b.refitOffer) &&
+    bannerEqual(a.banner, b.banner) &&
+    latencyEqual(a.latency, b.latency) &&
+    coopInputEqual(a.coopInputStatus, b.coopInputStatus) &&
+    sectorLoadErrorEqual(a.sectorLoadError, b.sectorLoadError)
+  );
+}
+
 export class HudStore {
   private snapshot: HudSnapshot;
   private readonly listeners = new Set<() => void>();
@@ -556,7 +822,10 @@ export class HudStore {
 
   setSnapshot(next: HudSnapshot): void {
     if (next === this.snapshot) return;
-    if (next.screen === 'title' && this.snapshot.screen === 'title' && this.unchanged(next)) return;
+    if (next.screen === this.snapshot.screen) {
+      if (next.screen === 'title' && this.unchanged(next)) return;
+      if (next.screen === 'combat' && combatSnapshotEqual(this.snapshot, next)) return;
+    }
     this.snapshot = next;
     for (const listener of this.listeners) {
       listener();

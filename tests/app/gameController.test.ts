@@ -3223,4 +3223,82 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       errorSpy.mockRestore();
     }
   });
+
+  it('P5-C (O17-6, N22-8, N26-2): prefetches next sector once on boss activation, caches checkpointHud, and suppresses idle combat HudStore churn', async () => {
+    const prefetchSector = vi.fn();
+    const fakeRenderer = {
+      init: vi.fn(async () => true),
+      prepareSector: vi.fn(),
+      prefetchSector,
+      setAccessibility: vi.fn(),
+      setCoverageOverlay: vi.fn(),
+      setActiveSectorTilemap: vi.fn(),
+      resetVfx: vi.fn(),
+      onSimTick: vi.fn(),
+      render: vi.fn(),
+      dispose: vi.fn(),
+      getLastCoverageStats: () => ({ coveredPx: 0, coverageRatio: 0 }),
+      getLastSectorLoadError: () => null,
+    };
+    const storage = memStorage();
+    const c = await bootFresh({
+      disableRenderer: false,
+      createRenderer: () => fakeRenderer as unknown as PixiRenderer,
+      storage,
+    });
+    const internal = internalsOf(c);
+    const hostEl = document.createElement('div');
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', sectorId: 'sec_1_emerald_foothills', maxSectorIndex: 2, seed: 301 });
+    c.mountCanvas(hostEl);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const world = dbg().getWorldState()!;
+    // Advance past takeoff and sector start banner so combat HUD is idle.
+    for (let i = 0; i < 300 && (c.hudStore.getSnapshot().banner !== null || world.players[0].iFrames > 0 || world.tick < 200); i++) {
+      internal.stepWorldOnce(world, 0, 0);
+    }
+    // Clear transient entities and lock segment progression so no pickups/waves perturb idle ticks.
+    for (const e of world.pools.enemies) e.active = false;
+    for (const b of world.pools.enemyBullets) b.active = false;
+    for (const p of world.pools.pickups) p.active = false;
+    world.players[0].iFrames = 0;
+    world.players[0].chargeMintCooldownTicks = 0;
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+
+    let notifications = 0;
+    const unsub = c.hudStore.subscribe(() => {
+      notifications++;
+    });
+    const tickBefore = world.tick;
+    for (let i = 0; i < 20; i++) internal.stepWorldOnce(world, 0, 0);
+    // Idle combat ticks do NOT churn React subscribers, while debugBridge still reports live world.tick!
+    expect(notifications).toBe(0);
+    expect(dbg().getHud().tick).toBe(tickBefore + 20);
+
+    // Weapon level-up re-engages snapshot.tick updates so CombatFrame's level-up flash expires cleanly.
+    world.players[0].weaponLevel = 2;
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+    expect(notifications).toBeGreaterThan(0);
+    expect(c.hudStore.getSnapshot().tick).toBe(world.tick);
+    unsub();
+
+    // Boss activation prefetches the next sector ONCE for sec_1 -> sec_2_azure_armada.
+    expect(prefetchSector).not.toHaveBeenCalled();
+    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+    expect(prefetchSector).toHaveBeenCalledTimes(1);
+    expect(prefetchSector).toHaveBeenCalledWith('sec_2_azure_armada');
+
+    // Boss Practice (maxSectorIndex === sectorIndex) never prefetches a subsequent sector.
+    prefetchSector.mockClear();
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', sectorId: 'sec_2_azure_armada', maxSectorIndex: 1, seed: 302 });
+    const practiceWorld = dbg().getWorldState()!;
+    spawnBoss(practiceWorld, 'boss_s2_dreadnought', CONTENT_REGISTRY);
+    internal.stepWorldOnce(practiceWorld, 0, 0);
+    expect(prefetchSector).not.toHaveBeenCalled();
+  });
 });
