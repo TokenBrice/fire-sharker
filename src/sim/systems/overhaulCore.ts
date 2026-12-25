@@ -46,7 +46,8 @@ function easeToward(value: number, target: number, step: number): number {
 
 /**
  * Once per tick after movement (`step.ts`): weapon Focus includes any Flywheel coast; `focusHeldTicks`
- * counts consecutive focused ticks; `stillTicks` counts consecutive Alive ticks without positional change;
+ * counts consecutive focused ticks; `stillTicks` counts consecutive Alive ticks without positional change
+ * (never during the takeoff rollout);
  * `moveDirX` follows horizontal input; `steerBps` eases toward `±10_000` by 800/tick while unfocused and
  * steering horizontally, and back toward 0 at the same rate otherwise.
  */
@@ -77,7 +78,8 @@ export function stepFocusBookkeeping(world: WorldState, held: readonly [number, 
       if (p.focused) p.focusCoastTicks -= 1;
     }
     p.focusHeldTicks = p.focused ? p.focusHeldTicks + 1 : 0;
-    p.stillTicks = alive && p.x === p.prevX && p.y === p.prevY ? p.stillTicks + 1 : 0;
+    const still = alive && world.timeline.takeoffTicksRemaining === 0 && p.x === p.prevX && p.y === p.prevY;
+    p.stillTicks = still ? p.stillTicks + 1 : 0;
     const target = !p.focused && p.moveDirX !== 0 ? p.moveDirX * STEER_MAX_BPS : 0;
     p.steerBps = clampInt(easeToward(p.steerBps, target, STEER_EASE_BPS_PER_TICK), -STEER_MAX_BPS, STEER_MAX_BPS);
   }

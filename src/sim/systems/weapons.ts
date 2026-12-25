@@ -1,5 +1,5 @@
 /**
- * Player weapons (Step 4): the 5 weapon-bound aircraft fire their Lv 1–6 tier through
+ * Player weapons (Step 4): the 6 weapon-bound aircraft fire their Lv 1–6 tier through
  * `WEAPON_BEHAVIORS` (Overhaul plan + N1/N2/N3 primitives), with exact fractional cadence
  * (`cadenceAccumBps`), the +20% fractional Cryo chill cooldown, victory / takeoff ceasefire
  * and the Point-Defense Drone module (ordnance-only interceptor darts). A live Phantom Echo moves the
@@ -19,6 +19,7 @@ import {
   type OverhaulVolleyState,
   type V07ShotEmitterContext,
 } from './weapons/index';
+import { syncPodState } from './weapons/seeker';
 import { runwayLocked } from './weapons/shared';
 import { syncSpreadClimb } from './weapons/spread';
 
@@ -50,7 +51,7 @@ const FIRE_PARAMS: { dmgBps: number; extraPierce: number; ordnanceBreaker: boole
   hardRangeCapFx: 0,
 };
 
-/** Exact +20% fractional Cryo chill cooldown slow across all 5 weapons (cleared once the chill ends). */
+/** Exact +20% fractional Cryo chill cooldown slow across all 6 weapons (cleared once the chill ends). */
 function applyChillCooldown(p: PlayerState, cooldownTicks: number): number {
   let cd = cooldownTicks;
   if (p.chillTicks > 0) {
@@ -71,6 +72,8 @@ function fireWeapon(
   ctx: V07ShotEmitterContext,
 ): void {
   if (p.weaponId === 'wpn_spread') syncSpreadClimb(p);
+  // Before the Echo swap below: pods follow the real plane, and a Focus toggle re-aims them on this very volley.
+  else if (p.weaponId === 'wpn_seeker') syncPodState(ctx, p);
   const tierDef = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
   const volley = VOLLEYS[p.pilot];
   volley.volleyOrdinal = p.volleyCounter + 1;

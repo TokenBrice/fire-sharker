@@ -53,7 +53,21 @@
  *                     `bossConditionBps`.
  */
 import type { ProjectileEmitterDef, WeaponDef, WeaponLevel, WeaponTierDef } from '@content/types';
-import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
+import {
+  BPS_ONE,
+  CHAKRAM_CATCH_CAP_RAW,
+  CHAKRAM_CATCH_COOLDOWN_TICKS,
+  CHAKRAM_CATCH_RADIUS_FX,
+  CHAKRAM_CATCH_SCORE,
+  CHAKRAM_CATCH_SURGE_TICKS,
+  CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS,
+  CHAKRAM_TEMPO_DECAY_STEP_TICKS,
+  CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
+  CHAKRAM_TEMPO_MAX_STACKS,
+  CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
+} from '@sim/constants';
 import {
   ANGLE_DOWN,
   ANGLE_UP,
@@ -127,23 +141,6 @@ export const CHAKRAM_REG = {
 /** Grand Glaive (`Glaive Guillotine`, SAWLANCE Rank III) `shotClass` tag. */
 export const CHAKRAM_GUILLOTINE_CLASS = 4;
 
-/* ------------------------------------------------------------------ */
-/* Value-level twins of @content/weaponPlanes CHAKRAM_CATCH_*          */
-/* (parity asserted in tests/sim/overhauls/chakram.test.ts)            */
-/* ------------------------------------------------------------------ */
-
-export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
-export const CHAKRAM_CATCH_CAP_RAW = 6_000;
-export const CHAKRAM_CATCH_SCORE = 250;
-export const CHAKRAM_CATCH_COOLDOWN_TICKS = 12;
-export const CHAKRAM_CATCH_SURGE_TICKS = 120;
-export const CHAKRAM_CATCH_SPEED_BPS = 12_000;
-export const CHAKRAM_TEMPO_MAX_STACKS = 5;
-export const CHAKRAM_TEMPO_DMG_PER_STACK_BPS = 500;
-export const CHAKRAM_TEMPO_CADENCE_PER_STACK_BPS = 200;
-export const CHAKRAM_TEMPO_SPEED_PER_STACK_BPS = 400;
-export const CHAKRAM_TEMPO_DECAY_STEP_TICKS = 24;
-
 /** 45% outbound + 55% return = 100% of `emitter.damageSub` on an out-and-back slice. */
 export const CHAKRAM_OUTBOUND_DMG_BPS = 4_500;
 export const CHAKRAM_RETURN_DMG_BPS = 5_500;
@@ -164,8 +161,14 @@ const CHAKRAM_RETURN_LIFE_SLACK_TICKS = 160;
 const CHAKRAM_MISS_EDGE_FX = 2_048;
 /** Generic player-shot offscreen cull margin (32 px; value-level twin of `SHOT_OFFSCREEN_MARGIN_FX` in `enemies.ts`). */
 const SHOT_OFFSCREEN_MARGIN_FX = 8_192;
-/** Minimum ticks spent in Phase 2 (Return) before Kinetic Catch or Wingmate Relay triggers. */
+/** Minimum ticks spent in Phase 2 (Return) after an apex turnaround before Kinetic Catch or Wingmate Relay triggers. */
 export const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
+/**
+ * Phase 2 `apexTicks` stamp of an apex turnaround. A deflected disc enters Phase 2 with `apexTicks === 0` instead
+ * (`deflectOutboundChakram` in `combat.ts`) and is catch-eligible from its first return tick, so a point-blank
+ * deflection never flies through the pilot uncaught.
+ */
+const CHAKRAM_APEX_RETURN_STAMP = 1;
 /** Per-volley rate limit (ticks) on gaining +1 Kinetic Tempo stack so multi-disc volleys stack cleanly. */
 const CHAKRAM_TEMPO_GAIN_COOLDOWN_TICKS = 10;
 /** Rate limit (ticks) on losing -1 Kinetic Tempo stack from missed core discs (prevents Twin Core double-penalty). */
@@ -384,8 +387,11 @@ function fireSawlanceConditionBps(tables: V07WeaponTables, p: V07PilotWeaponView
   return total > 0 ? divTrunc(r12 * BPS_ONE, total) : BPS_ONE;
 }
 
-/** Return flight speed (Fx/t) of a returning Chakram disc, applying Return Lance and Ricochet Slingshot bonuses. */
-function computeReturnSpeedFx(tables: V07WeaponTables, shot: V07ShotSlotView): number {
+/**
+ * Return flight speed (Fx/t) of a returning Chakram disc, applying Return Lance and Ricochet Slingshot bonuses.
+ * Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
+ */
+export function computeReturnSpeedFx(tables: V07WeaponTables, shot: V07ShotSlotView): number {
   let speed = CHAKRAM_BASE_RETURN_SPEED_FX;
   const mask = shot.upgradeMask;
   if (shot.firedFocused && ownedRank(mask, FAMILY_FOCUS) >= 1) {
@@ -428,8 +434,16 @@ function plantWakeAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot
   );
 }
 
-/** Transitions a primary disc into Phase 1 (Apex Hover) and plants a Slipstream Wake anchor if owned. */
-function enterApexHover(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, fromApexStop = false): void {
+/**
+ * Transitions a primary disc into Phase 1 (Apex Hover) and plants a Slipstream Wake anchor if owned. `fromApexStop`
+ * discounts the stop tick already spent at the apex; impact turnarounds (`onShotHit`, `combat.ts`) leave it `false`.
+ */
+export function enterApexHover(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  fromApexStop = false,
+): void {
   const hover = apexHoverTicksFor(ctx.tables, shot);
   shot.returnPhase = 1;
   shot.apexTicks = fromApexStop ? maxInt(1, hover - 1) : hover;
@@ -512,7 +526,7 @@ function triggerKineticCatch(
  * Penalizes `-1` Kinetic Tempo stack when a Phase 2 returning core disc sails offscreen uncaught.
  * Flank discs (`shotClass >= 2`) never penalize Tempo. Base grace is `18t` (`0.3 s`) after any core catch
  * (rate-limited to `10t` so Twin Core doesn't double-penalize one volley); `SLINGSHOT II Catch Chain` grants
- * a `30t` (`0.5 s`) post-catch grace buffer.
+ * a `30t` (`0.5 s`) post-catch grace buffer. A disc already relayed to a wingmate was caught, so it never penalizes.
  */
 function handleMissedDisc(
   ctx: V07ShotEmitterContext,
@@ -522,6 +536,7 @@ function handleMissedDisc(
 ): void {
   if (!plane.active || plane.status !== 'Alive') return;
   if (!isCoreDisc(shot)) return;
+  if (shot.orbitCenterPilot === CHAKRAM_RELAYED_MARK) return;
   const regs = p.overhaulRegs;
   const stacks = regs[CHAKRAM_REG.TEMPO_STACKS]!;
   if (stacks <= 0) return;
@@ -875,6 +890,8 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
   onShotHit(ctx, p, shot, enemy) {
     if (!isPrimaryDisc(shot)) return;
+    // Combat-contact mark (`< 99`): boss parts never spend pierce and Sabot Core starts discs at 100.
+    shot.pierceRemaining = minInt(shot.pierceRemaining, 98);
     if (enemy.bossPartId !== null && shot.returnPhase === 0) {
       enterApexHover(ctx, p, shot);
       return;
@@ -994,13 +1011,15 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
         shot.apexTicks -= 1;
         if (shot.apexTicks <= 0) {
           shot.returnPhase = 2;
-          shot.apexTicks = 0;
+          shot.apexTicks = CHAKRAM_APEX_RETURN_STAMP;
           shot.hitUids.length = 0;
           aimCommittedReturn(shot, plane, computeReturnSpeedFx(tables, shot));
         }
       } else {
-        // Phase 2: Return sweep (NEVER steers toward enemies). `apexTicks` counts return ticks elapsed.
-        shot.apexTicks += 1;
+        // Phase 2: Return sweep (NEVER steers toward enemies). `apexTicks` counts return ticks elapsed on top of
+        // `CHAKRAM_APEX_RETURN_STAMP`; `0` marks a deflected disc, which skips the post-apex catch delay.
+        shot.apexTicks =
+          shot.apexTicks === 0 ? CHAKRAM_APEX_RETURN_STAMP + CHAKRAM_MIN_RETURN_CATCH_TICKS : shot.apexTicks + 1;
         if (shotRank2 >= 1) {
           const reflectDmg = scaleBps(shot.damageSub, BLADE_PARRY_REFLECT_DMG_BPS);
           for (const b of ctx.world.pools.enemyBullets) {
@@ -1012,12 +1031,7 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           }
         }
 
-        if (shot.fuseTriggerRadiusFx !== 0) {
-          if (!alive || !fxWithinRadius(shot.x, shot.y, plane.x, plane.y, CHAKRAM_CATCH_RADIUS_FX)) {
-            shot.fuseTriggerRadiusFx = 0;
-          }
-        }
-        const catchEligible = shot.apexTicks >= CHAKRAM_MIN_RETURN_CATCH_TICKS && shot.fuseTriggerRadiusFx === 0;
+        const catchEligible = shot.apexTicks >= CHAKRAM_APEX_RETURN_STAMP + CHAKRAM_MIN_RETURN_CATCH_TICKS;
         const madeContact = shot.pierceRemaining < 99;
         const core = isCoreDisc(shot);
 
@@ -1041,12 +1055,13 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           continue;
         }
 
-        // Missed disc: sailing past any playfield border uncaught drops Kinetic Tempo (-1 stack for core blades).
+        // Missed disc: sailing OUT past any playfield border uncaught drops Kinetic Tempo (-1 stack for core blades).
+        // A disc that turned around off-screen is still flying home while it moves inward.
         if (
-          shot.y > PLAYFIELD_H_FX + CHAKRAM_MISS_EDGE_FX ||
-          shot.y < -CHAKRAM_MISS_EDGE_FX ||
-          shot.x < -CHAKRAM_MISS_EDGE_FX ||
-          shot.x > PLAYFIELD_W_FX + CHAKRAM_MISS_EDGE_FX
+          (shot.y > PLAYFIELD_H_FX + CHAKRAM_MISS_EDGE_FX && shot.vy >= 0) ||
+          (shot.y < -CHAKRAM_MISS_EDGE_FX && shot.vy <= 0) ||
+          (shot.x < -CHAKRAM_MISS_EDGE_FX && shot.vx <= 0) ||
+          (shot.x > PLAYFIELD_W_FX + CHAKRAM_MISS_EDGE_FX && shot.vx >= 0)
         ) {
           handleMissedDisc(ctx, p, plane, shot);
           shot.active = false;
@@ -1068,10 +1083,10 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
             if (fxSin(steppedAng) > 0) {
               shot.angleAng = steppedAng;
             }
+            const returnSpeed = computeReturnSpeedFx(tables, shot);
+            shot.vx = fxMul(fxCos(shot.angleAng), returnSpeed);
+            shot.vy = fxMul(fxSin(shot.angleAng), returnSpeed);
           }
-          const returnSpeed = computeReturnSpeedFx(tables, shot);
-          shot.vx = fxMul(fxCos(shot.angleAng), returnSpeed);
-          shot.vy = fxMul(fxSin(shot.angleAng), returnSpeed);
         }
       }
     }

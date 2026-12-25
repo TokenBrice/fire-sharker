@@ -52,8 +52,10 @@ import { stepWorld } from '@sim/step';
 import {
   SEEKER_BEHAVIOR,
   SHOT_BEHAVIOR,
+  FLAMER_BEHAVIOR,
   getOverhaulContext,
   overhaulBossFloorTargetBps,
+  overhaulBossHitScaleBps,
   overhaulBossPeakTargetBps,
   type V07ShotSlotView,
   type V07WeaponTables,
@@ -935,5 +937,264 @@ describe('boss condition, 12 legal end builds & 2-run determinism', () => {
       return hashes;
     };
     expect(run()).toEqual(run());
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* v0.9.0 Phase 1 regressions                                          */
+/* ------------------------------------------------------------------ */
+
+describe('v0.9.0 Phase 1 Volt Wasp regressions', () => {
+  it('O03-1: Brake Snap rebuilds one continuous trail, so pods glide (never teleport) when flight resumes', () => {
+    for (const level of [1, 2, 3, 4, 6] as const) {
+      for (const dir of [INPUT_BIT.LEFT, INPUT_BIT.RIGHT, INPUT_BIT.UP, INPUT_BIT.DOWN]) {
+        const world = makeWorld(fam(1, 2), { level, xPx: 100, yPx: 240 });
+        const p = world.players[0];
+        for (let t = 0; t < 14; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+        for (let t = 0; t < 8; t++) stepWorld(world, 0, 0, QUIET);
+        expect(getEvents(world.events).some((ev) => ev.type === 'evolution_proc' && ev.kind === 'brake_snap')).toBe(true);
+        expect([p.podTrailX[p.podTrailHead], p.podTrailY[p.podTrailHead]]).toEqual([p.x, p.y]);
+
+        // Longest gap between neighbouring trail samples, i.e. what a pod covers per 4 px flown.
+        let maxGap = 0;
+        for (let lag = 1; lag < POD_TRAIL_SAMPLES; lag++) {
+          const a = (p.podTrailHead - lag) & (POD_TRAIL_SAMPLES - 1);
+          const b = (p.podTrailHead - lag + 1) & (POD_TRAIL_SAMPLES - 1);
+          maxGap = Math.max(maxGap, Math.hypot(p.podTrailX[a]! - p.podTrailX[b]!, p.podTrailY[a]! - p.podTrailY[b]!));
+        }
+        expect(maxGap, `Lv ${level} trail gap`).toBeLessThanOrEqual(14 * PX);
+
+        const held = [...p.podPosX, ...p.podPosY];
+        stepWorld(world, 0, 0, QUIET);
+        expect([...p.podPosX, ...p.podPosY], 'formation holds while still').toEqual(held);
+
+        let maxDelta = 0;
+        for (let t = 0; t < 40; t++) {
+          const x = [...p.podPosX];
+          const y = [...p.podPosY];
+          stepWorld(world, dir, 0, QUIET);
+          for (let k = 0; k < activeWaspPodCount(level); k++) {
+            maxDelta = Math.max(maxDelta, Math.hypot(p.podPosX[k]! - x[k]!, p.podPosY[k]! - y[k]!));
+          }
+        }
+        // At most one 4 px sample per tick: a pod never covers more than one trail gap.
+        expect(maxDelta, `Lv ${level} dir ${dir} pod step`).toBeLessThanOrEqual(maxGap + 2);
+      }
+    }
+  });
+
+  it('N13-2: Brake Snap never JAMs hidden or shuttered targets', () => {
+    const cases = [
+      { label: 'open turret', bossPart: true, jams: true },
+      { label: 'closed turret', bossPart: true, shut: true, jams: false },
+      { label: 'closed bunker', bossPart: false, shut: true, jams: false },
+      { label: 'hidden part', bossPart: true, hidden: true, jams: false },
+      { label: 'submerged unit', bossPart: false, submerged: true, jams: false },
+    ];
+    for (const c of cases) {
+      const world = makeWorld(fam(1, 2), { level: 4, xPx: 100, yPx: 240 });
+      const p = world.players[0];
+      for (let t = 0; t < 5; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+      const foe = spawnEnemy(world, Math.trunc(p.x / PX), Math.trunc(p.y / PX) - 10, { radiusPx: 8, bossPart: c.bossPart });
+      foe.shutterOpen = c.shut !== true;
+      if (c.hidden === true) foe.bossPresence = 1;
+      if (c.submerged === true) foe.submergedState = 1;
+      p.stillTicks = 8;
+      SEEKER_BEHAVIOR.stepPilot(getOverhaulContext(world, TABLES), p);
+      expect(p.overhaulRegs[SEEKER_REG.BRAKE_ARMED], c.label).toBe(0);
+      expect(enemyJammedAt(foe, world.tick), c.label).toBe(c.jams);
+    }
+  });
+
+  it('N13-2: the runway and the victory lock disarm Brake Snap; it takes a fresh move and stop afterwards', () => {
+    for (const lock of ['runway', 'victory'] as const) {
+      const world = makeWorld(fam(1, 2), { level: 4, xPx: 100, yPx: 240 });
+      const p = world.players[0];
+      const ctx = getOverhaulContext(world, TABLES);
+      const setLock = (on: boolean): void => {
+        if (lock === 'runway') world.timeline.takeoffTicksRemaining = on ? 60 : 0;
+        else world.timeline.sectorClearInvuln = on;
+      };
+      for (let t = 0; t < 5; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+      expect(p.overhaulRegs[SEEKER_REG.BRAKE_ARMED]).toBe(1);
+      const before = [...p.podTrailX];
+      p.stillTicks = 8;
+      setLock(true);
+      SEEKER_BEHAVIOR.stepPilot(ctx, p);
+      expect(p.podTrailX, lock).toEqual(before);
+      setLock(false);
+      SEEKER_BEHAVIOR.stepPilot(ctx, p);
+      expect(p.podTrailX, `${lock}: no late snap`).toEqual(before);
+      p.stillTicks = 0;
+      SEEKER_BEHAVIOR.stepPilot(ctx, p);
+      p.stillTicks = 8;
+      SEEKER_BEHAVIOR.stepPilot(ctx, p);
+      expect(p.podTrailX, `${lock}: snaps again`).not.toEqual(before);
+    }
+  });
+
+  it('O11-4: Brake Snap bursts ask for the volt_blast pulse', () => {
+    const world = makeWorld(fam(1, 2), { level: 4 });
+    const p = world.players[0];
+    const kinds: unknown[] = [];
+    const ctx = {
+      ...getOverhaulContext(world, TABLES),
+      nonBossSplash: (...args: unknown[]): number => {
+        kinds.push(args[7]);
+        return 0;
+      },
+    };
+    p.overhaulRegs[SEEKER_REG.BRAKE_ARMED] = 1;
+    p.stillTicks = 8;
+    SEEKER_BEHAVIOR.stepPilot(ctx, p);
+    expect(kinds).toEqual(['volt_blast', 'volt_blast', 'volt_blast', 'volt_blast']);
+  });
+
+  it('O03-6: focused strafing to a wall keeps Lv 6 pods and their bolts on-screen and restores the exact frozen offsets', () => {
+    for (const [out, back, startX] of [
+      [INPUT_BIT.LEFT, INPUT_BIT.RIGHT, 80],
+      [INPUT_BIT.RIGHT, INPUT_BIT.LEFT, 190],
+    ] as const) {
+      const world = makeWorld(0, { level: 6, xPx: startX, yPx: 260 });
+      const p = world.players[0];
+      // Flying away from the wall trails the pods toward it.
+      for (let t = 0; t < 20; t++) stepWorld(world, back, 0, QUIET);
+      const rel = p.podPosX.map((x) => x - p.x);
+      let clamped = false;
+      for (let t = 0; t < 200; t++) {
+        stepWorld(world, FOCUS | out, 0, QUIET);
+        for (let k = 0; k < MAX_WING_PODS; k++) {
+          expect(p.podPosX[k]).toBe(Math.min(68_096, Math.max(1_024, p.x + rel[k]!)));
+          if (p.podPosX[k] !== p.x + rel[k]!) clamped = true;
+        }
+        for (const s of ownPrimaries(world)) {
+          if (s.shotClass !== 2) continue;
+          // Twin bolts leave ±3 px around the pod.
+          expect(s.originX).toBeGreaterThanOrEqual(1_024 - 768);
+          expect(s.originX).toBeLessThanOrEqual(68_096 + 768);
+        }
+      }
+      expect(clamped).toBe(true);
+
+      // Releasing Focus at the wall keeps the pods where they were drawn.
+      const released = cloneWorldState(world);
+      stepWorld(released, 0, 0, QUIET);
+      expect(released.players[0].podPosX).toEqual(p.podPosX);
+
+      for (let t = 0; t < 120; t++) stepWorld(world, INPUT_BIT.FOCUS | back, 0, QUIET);
+      expect(p.podPosX.map((x) => x - p.x)).toEqual(rel);
+    }
+  });
+
+  it('N13-8: a Focus toggle re-aims the pods on the very volley a Phantom Echo fires', () => {
+    const run = (echo: boolean): number[] => {
+      const world = makeWorld(fam(0, 1), { level: 4, xPx: 80, yPx: 280 });
+      const p = world.players[0];
+      for (let t = 0; t < 12; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
+      if (echo) {
+        p.echoTicks = 30;
+        p.echoX = fxFromInt(180);
+        p.echoY = fxFromInt(220);
+      }
+      stepWorld(world, FOCUS, 0, QUIET);
+      const pods = ownPrimaries(world).filter((s) => s.shotClass === 2);
+      expect(pods).toHaveLength(4);
+      return pods.map((s) => s.angleAng);
+    };
+    const plain = run(false);
+    expect(run(true)).toEqual(plain);
+    expect(new Set(plain).size).toBeGreaterThan(1);
+  });
+
+  it('N13-5: escort pods clear their hit memory every 15 ticks, so heavies are hit again', () => {
+    const world = makeWorld(fam(2, 3), { yPx: 240 });
+    stepWorld(world, 0, 0, QUIET);
+    const orbiter = ownShots(world).find((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT)!;
+    let rearms = 0;
+    for (let t = 0; t < 120; t++) {
+      orbiter.hitUids.length = 0;
+      orbiter.hitUids.push(-7);
+      stepWorld(world, 0, 0, QUIET);
+      if (!orbiter.hitUids.includes(-7)) rearms += 1;
+    }
+    expect(rearms).toBe(8);
+  });
+
+  it('N11-7: the takeoff rollout never accrues stillTicks', () => {
+    const world = makeWorld(0);
+    const p = world.players[0];
+    world.timeline.takeoffTicksRemaining = 60;
+    for (let t = 0; t < 40; t++) stepWorld(world, 0, 0, QUIET);
+    expect(world.timeline.takeoffTicksRemaining).toBeGreaterThan(0);
+    expect(p.stillTicks).toBe(0);
+    world.timeline.takeoffTicksRemaining = 0;
+    stepWorld(world, 0, 0, QUIET);
+    expect(p.stillTicks).toBe(1);
+  });
+});
+
+/* Shared sweep calibration (`overhaulBossHitScaleBps`), hosted here with the rest of the shared-weapon lane. */
+describe('O04-5 Hydra Steering calibration beyond the plain sweep', () => {
+  it('no build hit collapses past the bare reach or arc, and the volley stays <= 1.60x the bare sweep on that ray', () => {
+    const mask = fam(1, 1);
+    let cells = 0;
+    let extraReach = 0;
+    for (const level of [1, 3, 6] as const) {
+      const init = createV07WorldInit({
+        seed: 7,
+        sectorId: 'sec_1_emerald_foothills',
+        mode: 'solo',
+        weapons: ['wpn_flamer', null],
+        startWeaponLevel: level,
+        registry: QUIET,
+      });
+      const world = createWorldState({ ...init, registry: QUIET });
+      world.timeline.takeoffTicksRemaining = 0;
+      const p = world.players[0];
+      p.upgradeMask = mask;
+      p.x = p.prevX = fxFromInt(135);
+      p.y = p.prevY = fxFromInt(340);
+      stepWorld(world, FIRE, 0, QUIET);
+      const shot = ownShots(world).find((s) => s.shotClass === 2)!;
+      const variant = FLAMER_BEHAVIOR.bossVolleyVariant!(shot);
+      const tier = getWeaponTier(QUIET.weapons.wpn_flamer, level);
+      const peak = overhaulBossPeakTargetBps(TABLES, 'wpn_flamer', mask);
+      const cx = p.x;
+      const cy = shot.originY;
+      for (const radiusPx of [8, 20]) {
+        const part = spawnEnemy(world, 135, 100, { radiusPx, bossPart: true });
+        const volley = (m: number, tx: number, ty: number): number =>
+          FLAMER_BEHAVIOR.bossVolleyExpectation(
+            TABLES, tier, level, m, { cx, cy, tx, ty, tr: part.radiusFx }, false, shot.shotClass, m === 0 ? 0 : variant,
+          );
+        for (let ahead = 20; ahead <= 300; ahead += 20) {
+          for (let off = -120; off <= 120; off += 12) {
+            const dx = fxFromInt(off);
+            const dy = -fxFromInt(ahead);
+            part.x = cx + dx;
+            part.y = cy + dy;
+            const build = volley(mask, part.x, part.y);
+            if (build <= 0 || volley(0, part.x, part.y) > 0) continue;
+            cells += 1;
+            const label = `Lv ${level} r${radiusPx} ${ahead} up ${off} off`;
+            const scale = overhaulBossHitScaleBps(TABLES, FLAMER_BEHAVIOR, p, shot, part, false);
+            // Was as low as 0.02x: one grazing lattice angle of the bare sweep over the build's whole arc.
+            expect(scale / peak, label).toBeGreaterThanOrEqual(0.28);
+            let bestBare = 0;
+            for (let i = 0; i <= 40; i++) {
+              bestBare = Math.max(bestBare, volley(0, cx + Math.trunc((dx * i) / 40), cy + Math.trunc((dy * i) / 40)));
+            }
+            expect((build * scale) / 10_000 / bestBare, label).toBeLessThanOrEqual(1.6);
+            if (ahead > 205 && Math.abs(off) * 2 < ahead) {
+              extraReach += 1;
+              expect(scale / peak, `extra reach: ${label}`).toBeGreaterThanOrEqual(0.8);
+            }
+          }
+        }
+        part.active = false;
+      }
+    }
+    expect(cells).toBeGreaterThan(100);
+    expect(extraReach).toBeGreaterThan(20);
   });
 });

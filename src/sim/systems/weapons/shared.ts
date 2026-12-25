@@ -119,10 +119,6 @@ export const TESLA_BOLT_BPS = 300;
 
 /** Seeker steering (Angle1024 per tick): baseline 22, High-Agility Salvo adds 8. */
 export const SEEKER_BASE_TURN_ANG = 22;
-/** Wing-pod lateral launch offset for paired seeker emitters (12 px). */
-export const SEEKER_WING_POD_OFFSET_X_FX = 3_072;
-/** High-Agility Salvo staggered burst: odd missiles launch 4 px aft. */
-export const SALVO_STAGGER_Y_FX = 1_024;
 /** RICOCHET wall-bank margin (4 px) handled by the v0.6 ricochet reflection in `weapons.ts`. */
 export const WALL_BANK_MARGIN_FX = 1_024;
 /** Shard / spark lifetime (ticks). */
@@ -277,14 +273,13 @@ export function applyOverhaulBossBudget(
 /* Overhaul boss-DPS calibration (realized-base envelope)              */
 /* ------------------------------------------------------------------ */
 
-/** Vertical falloff for live hits and boss expectations. Jet Lance stretches both endpoints with its extended reach. */
-export function rangeFalloffDamageSub(falloff: RangeFalloffDef, damageSub: number, dyFx: number, lanceRangeFx: number): number {
-  let near = falloff.nearFx;
-  let far = falloff.farFx;
-  if (lanceRangeFx > far && far > 0) {
-    near = divTrunc(near * lanceRangeFx, far);
-    far = lanceRangeFx;
-  }
+/**
+ * Vertical falloff for live hits and boss expectations. `_retired` is ignored: it only keeps the remaining
+ * four-argument callers (`combat.ts`, `flame.ts`) compiling until they drop the trailing `0`.
+ */
+export function rangeFalloffDamageSub(falloff: RangeFalloffDef, damageSub: number, dyFx: number, _retired?: 0): number {
+  const near = falloff.nearFx;
+  const far = falloff.farFx;
   const span = far - near;
   if (dyFx <= near || span <= 0) return damageSub;
   const past = minInt(dyFx, far) - near;
@@ -555,10 +550,12 @@ function snapLaneOffset(shotOrigin: number, owner: number, best: number, off: nu
 /**
  * Volley-center X of `shot`: its origin minus the tier lane offset that best matches the owner's current X
  * (exact for a stationary pilot, a close estimate while moving). Wing-Pod (`wpn_seeker`) shots leave from
- * dynamic trailing pod coordinates, so they calibrate around the pilot's fire-time center (`ownerX`).
+ * dynamic trailing pod coordinates, so they calibrate around the pilot's fire-time center (`ownerX`). Chakram shots
+ * stamped with it do too: a Grand Glaive leaves the center line, which no Lv 2 Twin Core lane offset matches.
  */
-function volleyCenterX(tierDef: WeaponTierDef, weaponId: WeaponId, shotOriginX: number, ownerX: number): number {
-  if (weaponId === 'wpn_seeker') return ownerX;
+function volleyCenterX(tierDef: WeaponTierDef, shot: V07ShotSlotView, ownerX: number): number {
+  const shotOriginX = shot.originX;
+  if (shot.weaponId === 'wpn_seeker' || (shot.weaponId === 'wpn_chakram' && shot.fireOwnerX >= 0)) return ownerX;
   let best = tierDef.emitters[0]?.offsetXFx ?? 0;
   for (const em of tierDef.emitters) best = snapLaneOffset(shotOriginX, ownerX, best, em.offsetXFx ?? 0);
   return shotOriginX - best;
@@ -612,7 +609,7 @@ export function overhaulBossHitScaleBps(
   // back to the owner's current position.
   const ownerX = shot.fireOwnerX >= 0 ? shot.fireOwnerX : p.x;
   const ownerY = shot.fireOwnerY >= 0 ? shot.fireOwnerY : p.y;
-  const cx = volleyCenterX(tierDef, shot.weaponId, shot.originX, ownerX);
+  const cx = volleyCenterX(tierDef, shot, ownerX);
   const cy = volleyCenterY(shot.weaponId, shot.originY, ownerY);
   const variant = handler.bossVolleyVariant === undefined ? 0 : handler.bossVolleyVariant(shot);
   const entry = BOSS_SCALE_CACHE[p.pilot];
@@ -641,8 +638,11 @@ export function overhaulBossHitScaleBps(
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
   let e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
   let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+  // An unfused Fire Shark sweep. The first pose where the bare sweep touches the hull lands one lattice angle of it, so
+  // padding (or a tangent search) would divide by the build's whole arc and collapse the hit to a few percent.
+  const sweep = (tierDef.sweepPeriodTicks ?? 0) > 0 && !(focused && (mask & 1) !== 0);
   // The bare tier's analytic near-miss at the fringe of reach: widen the hull until both volleys land.
-  const fringe = e0 <= 0;
+  const fringe = e0 <= 0 && !sweep;
   for (let step = 1; fringe && step <= BOSS_FRINGE_PAD_STEPS && (e0 <= 0 || e1 <= 0); step++) {
     BOSS_GEO.tr = e.radiusFx + step * BOSS_FRINGE_PAD_FX;
     e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
@@ -650,7 +650,8 @@ export function overhaulBossHitScaleBps(
   }
   if (e0 <= 0) {
     // D-087: beyond the padded hull, clamp both expectations to the same last reachable point.
-    // Parameterize by the longer axis in Fx so the search resolves even a one-unit tangent.
+    // Parameterize by the longer axis in Fx so the search resolves even a one-unit tangent. A sweep searches for the
+    // last point where both sweeps cover the part's center, then compares the real hull there.
     const dx = e.x - cx;
     const dy = e.y - cy;
     let lo = 0;
@@ -658,6 +659,7 @@ export function overhaulBossHitScaleBps(
     let hi = length;
     BOSS_GEO.tx = cx;
     BOSS_GEO.ty = cy;
+    if (sweep) BOSS_GEO.tr = 0;
     e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
     e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
     if (e0 > 0 && e1 > 0 && length > 0) {
@@ -679,6 +681,11 @@ export function overhaulBossHitScaleBps(
       }
       BOSS_GEO.tx = cx + divTrunc(dx * lo, length);
       BOSS_GEO.ty = cy + divTrunc(dy * lo, length);
+      if (sweep) {
+        BOSS_GEO.tr = e.radiusFx;
+        e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+        e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
+      }
     }
   }
   let num = e0;

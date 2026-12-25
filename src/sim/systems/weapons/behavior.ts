@@ -333,7 +333,10 @@ export interface V07ShotEmitterContext {
    * the pool is exhausted.
    */
   spawnShot(p: V07PilotWeaponView, spec: V07ShotSpawnSpec): V07ShotSlotView | null;
-  /** Non-boss splash: damages every non-boss enemy inside `radiusFx` (skipping `excludeUids`); returns the hit count. */
+  /**
+   * Non-boss splash: damages every non-boss enemy inside `radiusFx` (skipping `excludeUids`); returns the hit count.
+   * `pulseKind` is the `aoe_pulse` event kind of a splash that hit (default `'inferno_blast'`).
+   */
   nonBossSplash(
     p: V07PilotWeaponView,
     xFx: number,
@@ -342,6 +345,7 @@ export interface V07ShotEmitterContext {
     damageSub: number,
     source: HitSource,
     excludeUids?: readonly number[],
+    pulseKind?: 'inferno_blast' | 'volt_blast',
   ): number;
   /** Refreshes a non-boss burn DoT (longest duration, highest DPS wins). */
   applyBurn(e: EnemySlot, pilot: 0 | 1, dpsSub: number, durationTicks: number): void;
