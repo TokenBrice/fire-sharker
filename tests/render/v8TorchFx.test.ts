@@ -1,6 +1,7 @@
 /**
- * Wave 4 x2 — v0.8 HG-9 Torch Bulwark (`wpn_flame`) napalm gouts and the `?v8art=1` Overhaul variants of
- * `wpn_flame` / `wpn_flamer` / `wpn_spread` (src/render/sprites/bakery/v8Fx.ts x2 block, src/render/v8OverhaulFx.ts).
+ * Wave 4 x2 (D-098) — v0.8 HG-9 Iron Bastion (`wpn_flame`) gunmetal+brass flak/gout FX and the `?v8art=1`
+ * Overhaul variants of `wpn_flame` / `wpn_flamer` / `wpn_spread` (src/render/sprites/bakery/v8Fx.ts x2 block,
+ * src/render/v8OverhaulFx.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -60,8 +61,8 @@ function shot(overrides: Partial<PlayerShotSlot> = {}): PlayerShotSlot {
     radiusFx: 3072,
     ageTicks: 4,
     maxAgeTicks: 32,
-    rangeFx: 66_560,
-    hardRangeCapFx: 66_560,
+    rangeFx: 46_080,
+    hardRangeCapFx: 46_080,
     ...overrides,
   } as PlayerShotSlot;
 }
@@ -136,7 +137,7 @@ function coverage(weapon: WeaponId, level: 1 | 4 | 6, coop: boolean, v8Art: bool
   return { mean: sum / n / FIELD_PX, peakPx: peak };
 }
 
-describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
+describe('wave4 x2 — D-098 Iron Bastion gunmetal+brass FX & Overhaul variants', () => {
   const baked = bakeV8FxSprites1x();
 
   it('bakes every x2 sprite at 1× (pixelScale 1), deterministic, 3–16 colours, registered as v8 FX', () => {
@@ -192,7 +193,7 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
     for (const id of [...V8_TORCH_LANCE_IDS, ...V8_TORCH_ORB_IDS, ...V8_TORCH_MUZZLE_T3_IDS, ...V8_SPREAD_FUSE_C_IDS]) {
       expect(alphaHoles(baked.get(id)!), `${id} holes`).toBe(0);
     }
-    // Hot frames carry a pure-white core; the cooled frame does not (it reads crimson, not flower-like).
+    // Hot frames carry a pure-white core; the cooled frame does not (reads Iron Bastion gunmetal+brass smoke/cinder).
     const hasWhite = (id: string) => {
       const s = baked.get(id)!;
       for (let i = 0; i < s.rgba.length; i += 4) if (s.rgba[i + 3]! > 0 && s.rgba[i]! === 255 && s.rgba[i + 1]! === 255 && s.rgba[i + 2]! === 255) return true;
@@ -200,25 +201,49 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
     };
     expect(hasWhite(V8_TORCH_GOUT_IDS[3]![0]!)).toBe(true);
     expect(hasWhite(V8_TORCH_GOUT_IDS[3]![5]!)).toBe(false);
+    // D-098 palette law: Iron Bastion gunmetal+brass muzzles and flak/gout FX carry 0 blue-dominant pixels.
+    const bastionFxIds = [
+      ...V8_TORCH_GOUT_IDS.flat(),
+      ...V8_TORCH_BACKDRAFT_IDS.flat(),
+      ...V8_TORCH_MUZZLE_T1_IDS,
+      ...V8_TORCH_MUZZLE_T2_IDS,
+      ...V8_TORCH_MUZZLE_T3_IDS,
+      ...V8_TORCH_ORB_IDS,
+      ...V8_TORCH_CINDER_IDS,
+      ...V8_TORCH_AEGIS_IDS,
+      ...V8_TORCH_SCORCH_IDS,
+      ...V8_TORCH_SLAG_IDS,
+      ...V8_TORCH_SLAG_LG_IDS,
+    ];
+    for (const id of bastionFxIds) {
+      const s = baked.get(id)!;
+      let bluePx = 0;
+      for (let i = 0; i < s.rgba.length; i += 4) {
+        if (s.rgba[i + 3]! === 0) continue;
+        const r = s.rgba[i]!, g = s.rgba[i + 1]!, b = s.rgba[i + 2]!;
+        if (b > r + 24 && b > g + 16) bluePx++;
+      }
+      expect(bluePx, `${id} D-098 zero-blue palette`).toBe(0);
+    }
     // Gout sizes grow with level: the Lv 6 centre nozzle uses the largest class.
     expect(torchGoutClass(3072)).toBe(3);
     expect(torchGoutClass(2176)).toBe(1);
     expect(torchGoutClass(1792)).toBe(0);
-    // Additive emissive pass picks up the Torch shots and nozzle blast.
+    // Additive emissive pass picks up the Iron Bastion shots and nozzle blast.
     expect(isRuntimeEmissiveSpriteId(V8_TORCH_GOUT_IDS[0]![0]!)).toBe(true);
     expect(isRuntimeEmissiveSpriteId(V8_TORCH_MUZZLE_T1_IDS[0])).toBe(true);
   });
 
-  it('routes wpn_flame to v0.8 gouts that advance with travel', () => {
-    // Frames advance with travel: ignition at the nozzle, cooling at the range wall.
+  it('routes wpn_flame to v0.8 gunmetal+brass bursts that advance within the D-098 180 px (46,080 Fx) range wall', () => {
+    // Frames advance with travel: ignition at the nozzle, cooling at the 180 px (46,080 Fx) range wall.
     const near = playerShotSpriteId(shot({ ageTicks: 0, y: 300 * 256 }), undefined, true);
-    const far = playerShotSpriteId(shot({ ageTicks: 30, y: (300 - 250) * 256 }), undefined, true);
+    const far = playerShotSpriteId(shot({ ageTicks: 30, y: (300 - 170) * 256 }), undefined, true);
     expect(near).toBe(V8_TORCH_GOUT_IDS[3]![0]);
     expect(far).toBe(V8_TORCH_GOUT_IDS[3]![5]);
     // Anchored-Slag plumes have long lives: distance still cools them.
-    expect(torchGoutFrame(shot({ ageTicks: 10, maxAgeTicks: 600, y: (300 - 240) * 256 }))).toBeGreaterThanOrEqual(4);
+    expect(torchGoutFrame(shot({ ageTicks: 10, maxAgeTicks: 600, y: (300 - 165) * 256 }))).toBeGreaterThanOrEqual(4);
     // No runtime plume scale and no legacy tip swap under the flag.
-    const samples = samplePlayerShots([shot({ ageTicks: 30, y: (300 - 255) * 256 })], 1, [], undefined, true);
+    const samples = samplePlayerShots([shot({ ageTicks: 30, y: (300 - 175) * 256 })], 1, [], undefined, true);
     expect(samples[0]!.spriteId.startsWith('v8_shot_torch_gout_')).toBe(true);
     expect([samples[0]!.scaleX, samples[0]!.scaleY]).toEqual([1, 1]);
   });
@@ -264,7 +289,7 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
     expect(samplePlayerShots([shot({ shotBehavior: SHOT_BEHAVIOR.ANCHOR, anchorState: ANCHOR_STATE.PLANTED })], 1, [], undefined, true)).toHaveLength(0);
   });
 
-  it('draws a 3-frame Torch nozzle blast at 1× scale under the flag', () => {
+  it('draws a 3-frame Iron Bastion nozzle blast at 1× scale under the flag', () => {
     const seen = new Set<string>();
     for (const tick of [0, 2, 4]) {
       const out = appendMuzzleSamples(
@@ -285,7 +310,7 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
     expect([...seen].sort()).toEqual([...V8_TORCH_MUZZLE_T3_IDS].sort());
   });
 
-  it('keeps the Torch compact (lesson L4): Lv 6 solo mean coverage <= 9%, 2P Lv 6 inside the opaque-core budget', () => {
+  it('keeps Iron Bastion compact (lesson L4): Lv 6 solo mean coverage <= 9%, 2P Lv 6 inside the opaque-core budget', () => {
     const core = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
     const lv6 = coverage('wpn_flame', 6, false, true, core);
     const coop6 = coverage('wpn_flame', 6, true, true, core);

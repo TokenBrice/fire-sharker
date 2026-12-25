@@ -373,9 +373,9 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
     }
   });
 
-  it('plan §3.2 sizes: Wasp smallest (28-30), Lancer long (<=24 x 36-38), Shrike wide (36-38 x <=28)', () => {
+  it('plan §3.2 sizes: Wasp smallest (28-30), Lancer long (<=24 x 36-38), Shrike wide (36-38 x <=28), Glaive agile forward-swept (28-34 x 18-24)', () => {
     const bb = (k: string) => stats(sprite(byId.get(`v8s_jet_${k}_p1_b0`)!)).bbox;
-    const [ww, wh] = bb('wasp'), [lw, lh] = bb('lancer'), [sw, sh] = bb('shrike');
+    const [ww, wh] = bb('wasp'), [lw, lh] = bb('lancer'), [sw, sh] = bb('shrike'), [cw, ch] = bb('chakram');
     expect(Math.max(ww, wh)).toBeGreaterThanOrEqual(28);
     expect(Math.max(ww, wh)).toBeLessThanOrEqual(30);
     expect(lw).toBeLessThanOrEqual(24);
@@ -384,6 +384,10 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
     expect(sw).toBeGreaterThanOrEqual(36);
     expect(sw).toBeLessThanOrEqual(38);
     expect(sh).toBeLessThanOrEqual(28);
+    expect(cw).toBeGreaterThanOrEqual(28);
+    expect(cw).toBeLessThanOrEqual(34);
+    expect(ch).toBeGreaterThanOrEqual(18);
+    expect(ch).toBeLessThanOrEqual(24);
     expect(ww * wh).toBeLessThan(Math.min(lw * lh, sw * sh));
   });
 
@@ -493,6 +497,24 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     expect(oklabDist(flamer1, flamer2), 'flamer P1<->P2 OKLab dE').toBeGreaterThanOrEqual(15);
     expect(oklabDist(flame1, flame2), 'flame P1<->P2 OKLab dE').toBeGreaterThanOrEqual(14);
     expect(oklabDist(flamer1, flame1), 'flamer vs flame P1 OKLab dE').toBeGreaterThanOrEqual(12);
+
+    // Cross-pack D-100 check: all 4 jet P1 hulls stay cleanly separated (OKLab ΔE >= 12) from both prop P1 hulls.
+    const jetsManifest = JSON.parse(readFileSync(resolve(SPRITES, 'v7-planes-jets', 'manifest.json'), 'utf8')) as Manifest;
+    const jetsImg = decodePng(readFileSync(resolve(SPRITES, 'v7-planes-jets', jetsManifest.image)));
+    const jetById = new Map(jetsManifest.sprites.map((e) => [e.id, e]));
+    const jetSprite = (e: Entry): Sprite => ({
+      id: e.id, w: e.w, h: e.h,
+      px: (x, y) => {
+        if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
+        const i = ((e.y + y) * jetsImg.width + e.x + x) * 4;
+        return [jetsImg.data[i]!, jetsImg.data[i + 1]!, jetsImg.data[i + 2]!, jetsImg.data[i + 3]!];
+      },
+    });
+    for (const jetKey of ['wasp', 'lancer', 'shrike', 'chakram'] as const) {
+      const jetLab = meanInteriorOklab(jetSprite(jetById.get(`v8s_jet_${jetKey}_p1_b0`)!));
+      expect(oklabDist(jetLab, flamer1), `${jetKey} vs flamer P1 OKLab dE`).toBeGreaterThanOrEqual(12);
+      expect(oklabDist(jetLab, flame1), `${jetKey} vs flame P1 OKLab dE`).toBeGreaterThanOrEqual(12);
+    }
   });
   // end d100
 

@@ -1,7 +1,7 @@
 /**
- * Fire Sharker v0.7 — `ReplayFileV4` schema verification, JSON + `FSHK` binary codecs and verifier.
+ * Fire Sharker v0.9 — `ReplayFileV4` schema verification, JSON + `FSHK` binary codecs and verifier.
  *
- *  - `formatVersion: 4` + `simSchemaVersion: 9` are the only accepted pair (legacy 1–3 explicitly rejected
+ *  - `formatVersion: 4` + `simSchemaVersion: 10` are the only accepted pair (legacy 1–3 explicitly rejected
  *    by both decoders, stale schema rejected before any world is created).
  *  - `LaunchRunSpecV4` round-trips every v0.7 launch field (weapon-bound `weapons`, Core & Classic
  *    `CampaignSectorId`, Doctrine Kits, Boss Practice snapshots, Threat Rank, Arcade Pure) through JSON + FSHK.
@@ -28,7 +28,7 @@ import {
   verifyReplay,
   type ReplayFileV4,
 } from '@sim/replay';
-import { computeStateHash, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { campaignBotInput, createV07WorldInit, launchSpecFromWorldInit, pickRefitOfferForBot, type CampaignBotStyle } from './bots/campaignBots';
@@ -750,5 +750,66 @@ describe('sim/replay V4 schema verification & codecs', () => {
     const fakeCoop = soloBytes.slice();
     fakeCoop[16] = 1;
     expect(() => decodeReplayBinary(fakeCoop)).toThrow(/FSHK: coop launch without a P2 weapon/);
+  });
+
+  it('Schema-10 round-trip: live-moving wpn_seeker (podTrail) and catching wpn_chakram (returnPhase / Kinetic Tempo) verify bit-identically across JSON + FSHK', () => {
+    // 1. Live-moving wpn_seeker (VX-5 Volt Wasp): weave + focus-lock to exercise podTrail ring buffer.
+    const waspSpec = coreSpec({ seed: 10_051, weapons: ['wpn_seeker', null], startWeaponLevel: 3 });
+    const waspWorld = buildWorldFromLaunchSpec(waspSpec, CONTENT_REGISTRY, CONTENT_HASH);
+    const waspRec = new ReplayRecorder(replayHeaderFromLaunchSpec(waspSpec, CONTENT_HASH));
+    for (let t = 0; t < 240 && waspWorld.phase === 'Playing'; t++) {
+      if (t % 60 === 0) waspRec.recordCheckpoint(waspWorld.tick, computeStateHash(waspWorld));
+      const dir = ((t >> 4) & 1) === 0 ? INPUT_BIT.RIGHT | INPUT_BIT.UP : INPUT_BIT.LEFT | INPUT_BIT.DOWN;
+      const focus = t >= 120 && t < 160 ? INPUT_BIT.FOCUS : 0;
+      const mask = INPUT_BIT.FIRE | dir | focus;
+      waspRec.recordTick(mask, 0);
+      stepWorld(waspWorld, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: waspSpec.maxSectorIndex });
+    }
+    const waspReplay = waspRec.finalize(computeStateHash(waspWorld));
+    const waspP1 = waspWorld.players[0];
+    expect(waspP1.podTrailHead).toBeGreaterThan(0);
+    expect(new Set(waspP1.podTrailX).size).toBeGreaterThan(1);
+    expect(new Set(waspP1.podTrailY).size).toBeGreaterThan(1);
+    for (const decoded of [decodeReplayJson(encodeReplayJson(waspReplay)), decodeReplayBinary(encodeReplayBinary(waspReplay))]) {
+      expect(decoded).toEqual(waspReplay);
+      expect(verifyRecorded(decoded)).toEqual({
+        ok: true,
+        mismatchTick: -1,
+        expectedHash: waspReplay.finalStateHash,
+        actualHash: waspReplay.finalStateHash,
+      });
+    }
+
+    // 2. Live-catching wpn_chakram (KX-6 Cobalt Glaive): fight S1 enemies so returning discs score hits & raise Kinetic Tempo.
+    const glaiveSpec = coreSpec({ seed: 10_061, weapons: ['wpn_chakram', null], startWeaponLevel: 3 });
+    const glaiveWorld = buildWorldFromLaunchSpec(glaiveSpec, CONTENT_REGISTRY, CONTENT_HASH);
+    const glaiveRec = new ReplayRecorder(replayHeaderFromLaunchSpec(glaiveSpec, CONTENT_HASH));
+    let sawReturningDisc = false;
+    let peakKineticTempo = 0;
+    for (let t = 0; t < 480 && glaiveWorld.phase === 'Playing'; t++) {
+      if (t % 60 === 0) glaiveRec.recordCheckpoint(glaiveWorld.tick, computeStateHash(glaiveWorld));
+      const mask = campaignBotInput('baseline', glaiveWorld, 0);
+      glaiveRec.recordTick(mask, 0);
+      stepWorld(glaiveWorld, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: glaiveSpec.maxSectorIndex });
+      for (const s of glaiveWorld.pools.playerShots) {
+        if (s.active && s.weaponId === 'wpn_chakram' && s.returnPhase > 0) sawReturningDisc = true;
+      }
+      const tempo = glaiveWorld.players[0].overhaulRegs[2] ?? 0;
+      if (tempo > peakKineticTempo) {
+        peakKineticTempo = tempo;
+      }
+    }
+    const glaiveReplay = glaiveRec.finalize(computeStateHash(glaiveWorld));
+    expect(sawReturningDisc, 'wpn_chakram exercised returnPhase > 0').toBe(true);
+    expect(peakKineticTempo, 'wpn_chakram caught returning discs for Kinetic Tempo').toBeGreaterThan(0);
+    for (const decoded of [decodeReplayJson(encodeReplayJson(glaiveReplay)), decodeReplayBinary(encodeReplayBinary(glaiveReplay))]) {
+      expect(decoded).toEqual(glaiveReplay);
+      expect(verifyRecorded(decoded)).toEqual({
+        ok: true,
+        mismatchTick: -1,
+        expectedHash: glaiveReplay.finalStateHash,
+        actualHash: glaiveReplay.finalStateHash,
+      });
+    }
   });
 });

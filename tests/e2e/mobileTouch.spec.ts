@@ -9,8 +9,8 @@ async function bounds(locator: Locator) {
   return box;
 }
 
-for (const campaign of ['core', 'classic'] as const) {
-  test(campaign + ' can launch by touch, steer anywhere in pad with bomb, unfold, pause and resume', async ({ page }) => {
+for (const [campaign, weapon] of [['core', 'wpn_chakram'], ['classic', 'wpn_spread']] as const) {
+  test(campaign + ' (' + weapon + ') can launch by touch, steer anywhere in pad with bomb, unfold, pause and resume', async ({ page }) => {
     await page.goto('/?attract=1');
     await page.getByTestId('v8-attract-screen').tap();
     const deck = page.getByTestId('flight-deck');
@@ -19,12 +19,13 @@ for (const campaign of ['core', 'classic'] as const) {
     await page.getByTestId('open-options').tap();
     await page.getByTestId('options-close').tap();
     await page.getByTestId('campaign-mode-' + campaign).tap();
-    await page.getByTestId('weapon-wpn_spread').tap();
-    await expect(page.getByTestId('weapon-wpn_spread')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('weapon-' + weapon).tap();
+    await expect(page.getByTestId('weapon-' + weapon)).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('launch-sortie').tap();
     const frame = page.getByTestId('combat-frame');
     await expect(frame).toHaveAttribute('data-campaign', campaign);
     await page.waitForFunction(() => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) > 120);
+    expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().pilots[0].weaponId)).toBe(weapon);
 
     const field = page.getByTestId('playfield-mount');
     const pad = page.getByRole('group', { name: 'Eight-way movement pad' });
@@ -120,7 +121,7 @@ test('cover screen supports manual fire and refit picks', async ({ page }) => {
   await page.getByTestId('options-close').tap();
   await page.evaluate(() => {
     const game = window.__FIRE_SHARKER__!;
-    game.startDirectCombat({ weapon: 'wpn_spread', segmentIndex: 7, startWeaponLevel: 3, maxSectorIndex: 1 });
+    game.startDirectCombat({ weapon: 'wpn_flame', segmentIndex: 7, startWeaponLevel: 3, maxSectorIndex: 1 });
   });
   const fire = page.getByRole('button', { name: 'Fire', exact: true });
   const box = await bounds(fire);
@@ -155,7 +156,7 @@ test('cover screen debrief can be read and dismissed by touch', async ({ page })
   await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
   await page.evaluate(async () => {
     const game = window.__FIRE_SHARKER__!;
-    game.startDirectCombat({ weapon: 'wpn_spread' });
+    game.startDirectCombat({ weapon: 'wpn_seeker' });
     await game.forceSettleSector1ForTest({ fullDismantle: true });
   });
   await expect(page.getByTestId('debrief-outcome')).toHaveAttribute('data-outcome', 'victory');

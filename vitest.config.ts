@@ -7,6 +7,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.{ts,tsx}'],
     globals: false,
+    allowOnly: false,
     pool: 'forks',
     testTimeout: 20_000,
   },

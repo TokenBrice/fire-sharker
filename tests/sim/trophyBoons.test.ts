@@ -16,6 +16,7 @@ import {
   type WeaponLevel,
 } from '@content/types';
 import { TROPHY_BOONS, TROPHY_BOON_ORDER, trophyBoonForBoss, type TrophyBoonId } from '@content/trophyBoons';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { V07_SIM_SCHEMA_VERSION, type RunCheckpointV4 } from '@content/v07SimTypes';
 import { decodeCheckpointV4 } from '@platform/storageV4';
 import {
@@ -107,7 +108,7 @@ const CORE_BOSS_IDS: readonly BossId[] = Object.keys(REGISTRY.bosses).filter((id
 const CLASSIC_BOSS_IDS: readonly BossId[] = Object.keys(REGISTRY.bosses)
   .filter((id) => id.startsWith('boss_c'))
   .sort() as BossId[];
-const WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const WEAPON_IDS: readonly WeaponId[] = WEAPON_PLANE_ORDER;
 const ALL_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 /** Any Rank-III Overhaul capstone (here the Spread family's, bit 2) switches every held boon to Synergy Overclock. */
 const CAPSTONE_III = 1 << 2;
@@ -1114,7 +1115,7 @@ describe('Zero-DPS proof: all six trophy bits never change shot damage', () => {
     return { shots, masks: shots.map((s) => s.upgradeMask) };
   }
 
-  it('the first volley of all 5 weapons at all 6 levels differs only in mask-derived metadata (never damageSub or geometry)', () => {
+  it('the first volley of all 6 weapons at all 6 levels differs only in mask-derived metadata (never damageSub or geometry)', () => {
     // `upgradeMask` is stamped on every shot; the Flamer additionally writes its fire-time volley stamp into
     // `anchorPulseInterval` whenever the owner mask is non-zero (`TAG.stamp = mask === 0 ? 0 : volleyStamp(...)`),
     // a pure geometry tag for Overhaul calibration (shape only: below the White-Hot `1 << 20` bit).

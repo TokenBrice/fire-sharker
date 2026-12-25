@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { FX_SCALE, INPUT_BIT } from '../../src/sim/constants';
+import type { WeaponId } from '../../src/content/types';
+import { FX_SCALE, INPUT_BIT, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '../../src/sim/constants';
 
 test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 360, height: 840 } });
 
-async function launch(page: Page) {
+async function launch(page: Page, weapon: WeaponId = 'wpn_spread') {
   await page.goto('/?attract=0&graphics=retro');
   await page.waitForFunction(() => !!window.__FIRE_SHARKER__);
-  await page.evaluate(() => window.__FIRE_SHARKER__!.startDirectCombat({ weapon: 'wpn_spread', seed: 7 }));
+  await page.evaluate((w) => window.__FIRE_SHARKER__!.startDirectCombat({ weapon: w, seed: 7 }), weapon);
   await page.waitForFunction(() => {
     const w = window.__FIRE_SHARKER__!.getWorld();
     return w && w.tick > 0 && !w.timeline.takeoffTicksRemaining;
@@ -14,8 +15,8 @@ async function launch(page: Page) {
   await page.evaluate(() => { window.__FIRE_SHARKER__!.getWorld()!.players[0].iFrames = 30000; });
 }
 
-test('the portrait arena fills the phone, shares the camera inset and survives unfolding', async ({ page }) => {
-  await launch(page);
+test('the portrait arena fills the phone, shares the camera inset, activates tap-once Stasis and survives unfolding', async ({ page }) => {
+  await launch(page, 'wpn_chakram');
   const session = await page.context().newCDPSession(page);
   const field = page.getByTestId('playfield-mount');
   const original = await field.locator('canvas').elementHandle();
@@ -23,12 +24,15 @@ test('the portrait arena fills the phone, shares the camera inset and survives u
     [390, 844, 47, 34], [320, 640, 24, 22], [320, 568, 0, 0]] as const) {
     await page.setViewportSize({ width, height });
     await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom } });
-    await page.evaluate(() => {
+    await page.evaluate(({ stasisFlag, maxGauge }) => {
       const w = window.__FIRE_SHARKER__!.getWorld()!;
       w.economy.score = 12958392;
       w.players[0].modules = ['sys_active_stasis'];
+      w.players[0].combatStats.systemFlags |= stasisFlag;
+      w.players[0].stasisGauge = maxGauge;
+      w.players[0].stasisActive = false;
       w.players[0].autofireEnabled = false;
-    });
+    }, { stasisFlag: SYS_FLAG.STASIS_FIELD, maxGauge: SYSTEM_MODULE_PARAMS.stasisGaugeMax });
     await expect(page.getByRole('button', { name: 'Stasis' })).toBeVisible();
     await expect(async () => {
       const rail = (await page.getByTestId('touch-hud').boundingBox())!;
@@ -50,6 +54,16 @@ test('the portrait arena fills the phone, shares the camera inset and survives u
       expect(Math.max(...bounds)).toBeLessThanOrEqual(height - bottom);
     }).toPass({ timeout: 5000 });
   }
+  // D-099: tapping Stasis once triggers the full tap-once Stasis burst and drains stasisGauge.
+  await page.getByRole('button', { name: 'Stasis' }).tap();
+  await page.waitForFunction(
+    (maxGauge) => {
+      const p = window.__FIRE_SHARKER__?.getWorld()?.players[0];
+      return Boolean(p && p.stasisActive && p.stasisGauge < maxGauge);
+    },
+    SYSTEM_MODULE_PARAMS.stasisGaugeMax,
+    { timeout: 5_000 },
+  );
   await page.getByRole('button', { name: 'Pause', exact: true }).tap();
   await expect(page.getByTestId('touch-stick-zone')).toHaveCount(0);
   const fullscreen = page.getByRole('button', { name: 'Fullscreen', exact: true });
@@ -66,7 +80,7 @@ test('the portrait arena fills the phone, shares the camera inset and survives u
 });
 
 test('a drag through Bomb keeps its pointer, a button over the plane still responds', async ({ page }) => {
-  await launch(page);
+  await launch(page, 'wpn_flame');
   const session = await page.context().newCDPSession(page);
   const focus = page.getByRole('button', { name: 'Focus', exact: true });
   const bomb = (await page.getByRole('button', { name: 'Bomb', exact: true }).boundingBox())!;
@@ -93,4 +107,12 @@ test('a drag through Bomb keeps its pointer, a button over the plane still respo
   await expect(page.locator('.fs-slim-level')).toContainText('FOCUS');
   await page.evaluate(fx => { window.__FIRE_SHARKER__!.getWorld()!.players[0].x = 80 * fx; }, FX_SCALE);
   await expect(focus).not.toHaveAttribute('data-near', 'plane');
+});
+
+test('Volt Wasp (wpn_seeker) flies cleanly in slim portrait mode with zero Bomb bay', async ({ page }) => {
+  await launch(page, 'wpn_seeker');
+  await expect(page.getByTestId('touch-hud')).toBeVisible();
+  expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().pilots[0].weaponId)).toBe('wpn_seeker');
+  await expect(page.getByRole('button', { name: 'Focus', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bomb', exact: true })).toHaveCount(0);
 });

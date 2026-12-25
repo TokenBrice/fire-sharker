@@ -226,8 +226,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
 
     const checkTitleAtViewport = async (width: number, height: number, screenshotPath: string): Promise<void> => {
       await page.setViewportSize({ width, height });
+      await page.evaluate(() => document.fonts.ready);
       await waitForLayoutFrames(page);
-      await page.waitForTimeout(120);
 
       await assertNoDocumentOverflow(page);
       for (const testId of [
@@ -236,6 +236,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
         'weapon-wpn_beam',
         'weapon-wpn_seeker',
         'weapon-wpn_flamer',
+        'weapon-wpn_chakram',
         'mode-toggle',
         'campaign-mode-core',
         'campaign-mode-classic',
@@ -255,6 +256,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
         'preview-wpn_beam',
         'preview-wpn_seeker',
         'preview-wpn_flamer',
+        'preview-wpn_chakram',
       ]) {
         await assertCanvasNonBlank(page, `[data-testid="${previewId}"] canvas`);
       }
@@ -343,7 +345,6 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     const checkFlightDeckFit = async (width: number, height: number): Promise<void> => {
       await page.setViewportSize({ width, height });
       await waitForLayoutFrames(page);
-      await page.waitForTimeout(100);
 
       await assertNoDocumentOverflow(page);
       for (const testId of [
@@ -644,8 +645,13 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     );
     await expect(page.getByTestId('hud-p-progress-p1')).toHaveAttribute('data-need', '2');
 
-    // Wait ~240ms so the HUD level-up badge reaches full opacity while the L5 callout & 5-way Lv 2 chevrons are live.
-    await page.waitForTimeout(240);
+    // Advance 15 sim ticks so the HUD level-up badge reaches full opacity while the L5 callout & 5-way Lv 2 chevrons are live.
+    const lv2Tick = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().tick);
+    await page.waitForFunction(
+      (target) => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) >= target,
+      lv2Tick + 15,
+      { timeout: 5_000 },
+    );
     await waitForLayoutFrames(page);
     await page.screenshot({ path: 'test-results/v02-combat-levelup.png' });
     await page.keyboard.up('KeyZ');
@@ -660,6 +666,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     { weapon: 'wpn_beam', seed: 20260412, sampleCount: 6, spanTicks: 60, screenshotPath: 'test-results/v02-combat-beam-lv6.png' },
     { weapon: 'wpn_seeker', seed: 20260413, sampleCount: 6, spanTicks: 60 },
     { weapon: 'wpn_flamer', seed: 20260414, sampleCount: 8, spanTicks: 150 },
+    { weapon: 'wpn_chakram', seed: 20260415, sampleCount: 6, spanTicks: 60 },
   ] as const) {
     test(`v0.2-COMBAT: 2P Lv 6 ${opts.weapon} sustained peak-boss coverage <= 50% (v0.8 §4)`, async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'v0.2 live combat visual verification runs on Chromium');

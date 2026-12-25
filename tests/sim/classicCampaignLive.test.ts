@@ -14,7 +14,7 @@
  *      timeouts, <= 2 deaths, >= 60% stage kills, <= 60 peak stage bullets, zero NaN / out-of-envelope
  *      coordinates, a mid-stage clone / serialize / deserialize / hash round-trip, and bit-identical replay
  *      determinism across 2 independent runs.
- *  (b) Full 10-Stage arc (`classic_s1 -> ... -> classic_s10 -> Victory`) across ALL 5 WEAPON-BOUND PLANES: every
+ *  (b) Full 10-Stage arc (`classic_s1 -> ... -> classic_s10 -> Victory`) across ALL 6 WEAPON-BOUND PLANES: every
  *      plane clears all 10 stages & all 9 unique bosses into `Victory` + `trueClear` with ZERO boss timeouts,
  *      all 9 Classic Refit Bays auto-resolved, pure Score banked at every sector hand-over, and bit-identical
  *      replay determinism (JSON + FSHK + `verifyReplay`) on `wpn_spread` & `wpn_seeker`.
@@ -32,6 +32,7 @@ import {
   isClassicWaterTile,
 } from '@content/classic';
 import { ENEMIES } from '@content/enemies';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import type { DraftCommand } from '@content/v07SimTypes';
 import {
@@ -78,7 +79,7 @@ const CAMPAIGN_MAX_TICKS = 120_000;
 const SMOKE_TICKS = 300;
 const SMOKE_LINKED_WELD_TICKS = 120;
 const SMOKE_MAX_TICKS = 4_000;
-const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const ALL_SIX_WEAPONS: readonly WeaponId[] = WEAPON_PLANE_ORDER;
 const REPLAY_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_seeker'];
 /** Canonical boss arc: Stage 1 has 2 mini-bosses & NO end boss (`null`); Stages 2–10 each field a unique Classic boss. */
 const EXPECTED_BOSS_IDS: readonly (BossId | null)[] = CLASSIC_STAGE_META.map((meta) => meta.bossId);
@@ -711,7 +712,7 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I
 /* (b) Full 10-Stage arc — Starter MK-I baseline across ALL 5 PLANES  */
 /* ------------------------------------------------------------------ */
 
-describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline playtest across ALL 5 WEAPON-BOUND PLANES', () => {
+describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline playtest across ALL 6 WEAPON-BOUND PLANES', () => {
   const flights = new Map<WeaponId, CampaignFlight>();
   const flightFor = (weaponId: WeaponId): CampaignFlight => {
     const cached = flights.get(weaponId);
@@ -721,7 +722,7 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
     return flight;
   };
 
-  for (const weaponId of ALL_FIVE_WEAPONS) {
+  for (const weaponId of ALL_SIX_WEAPONS) {
     it(`${weaponId}: clears classic_s1 -> ... -> classic_s10 -> Victory (trueClear), all 9 unique bosses (S1 no-boss), ZERO timeouts, all 9 Refit Bays auto-resolved, pure Score banked at every hand-over`, { timeout: 180_000 }, () => {
       const flight = flightFor(weaponId);
       const { world } = flight;

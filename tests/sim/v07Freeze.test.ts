@@ -1,17 +1,17 @@
 /**
- * Fire Sharker v0.7 — Golden Re-Freeze #2 Pins (Phase 4D balance lock; first frozen at Wave 3.3 CONTRACT,
- * `G-golden-frozen` + `G-quarantine`).
+ * Fire Sharker v0.9 — Golden Freeze Pins (`G-golden-frozen` + `G-quarantine`).
  *
- * Pins the exact contracted v0.7 invariants so every later wave changes them deliberately:
- *   - `CONTENT_HASH` literal (re-derived from the live contracted `BASE_CONTENT` tables at the re-freeze commit),
- *   - `SIM_SCHEMA_VERSION === 9` (Flywheel Focus counters, D-092), `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
- *     (type literal + recorder + runtime codecs),
- *   - every skip / todo / fixme in `tests/` is title-keyed in `tests/QUARANTINE.md`, zero `.only` modifiers,
- *     and the ledger holds ZERO rows from Golden Re-Freeze #1 onward.
+ * Pins the exact contracted simulation invariants so every later wave changes them deliberately:
+ *   - `CONTENT_HASH === 2_607_620_420` (re-derived from the live contracted `BASE_CONTENT` tables),
+ *   - `SIM_SCHEMA_VERSION === 10` (Roster v2 Cobalt Glaive + Volt Wasp pod trail, D-097),
+ *     `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4` (type literal + recorder + runtime codecs),
+ *   - every skip / todo / fixme / runIf(false) in `tests/` is AST-verified and title-keyed in `tests/QUARANTINE.md`,
+ *     zero `.only` / `{ only: true }` modifiers anywhere, and the ledger holds ZERO rows.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_HASH, CONTENT_REGISTRY, computeContentHash } from '@content/registry';
 import { REPLAY_FORMAT_VERSION, SIM_SCHEMA_VERSION } from '@sim/constants';
@@ -129,19 +129,11 @@ function recordReplay(): ReplayFileV4 {
 }
 
 /* ------------------------------------------------------------------ */
-/* G-quarantine                                                        */
+/* G-quarantine (TypeScript AST scanner)                               */
 /* ------------------------------------------------------------------ */
 
-/** Needles are assembled at runtime so this scanner never trips over its own source text. */
-const QUARANTINE_KINDS: Readonly<Record<string, string>> = {
-  skip: `.${'skip'}(`,
-  todo: `.${'todo'}(`,
-  fixme: `.${'fixme'}(`,
-  skipIf: `${'skipIf'}(`,
-  fails: `it.${'fails'}(`,
-};
-const ONLY_NEEDLE = `.${'only'}(`;
-const BROWSER_GATE = /^\s*browserName\s*!==/;
+const TEST_ROOT_IDENTIFIERS = new Set(['it', 'test', 'describe', 'suite', 'bench']);
+const SKIP_MODIFIERS = new Set(['skip', 'todo', 'fixme', 'fails', 'skipIf']);
 const SCANNED_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs'];
 
 interface QuarantinedCall {
@@ -149,6 +141,12 @@ interface QuarantinedCall {
   readonly line: number;
   readonly kind: string;
   readonly title: string;
+}
+
+interface QuarantineScanResult {
+  readonly callSites: QuarantinedCall[];
+  readonly browserGates: number;
+  readonly onlyCount: number;
 }
 
 function listTestSources(dir: string): string[] {
@@ -165,56 +163,178 @@ function listTestSources(dir: string): string[] {
   return out;
 }
 
-function lineOf(text: string, index: number): number {
-  return text.slice(0, index).split('\n').length;
+function scriptKindFor(filePath: string): ts.ScriptKind {
+  if (filePath.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (filePath.endsWith('.js') || filePath.endsWith('.mjs') || filePath.endsWith('.cjs')) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
 }
 
-/** Reads the first string literal (single / double / template quoted) starting at `index`, or null. */
-function readStringLiteral(text: string, index: number): string | null {
-  const quote = text[index];
-  if (quote !== "'" && quote !== '"' && quote !== '`') return null;
-  let out = '';
-  for (let i = index + 1; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '\\') {
-      out += text[i + 1] ?? '';
-      i += 1;
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  let cur = expr;
+  while (
+    ts.isParenthesizedExpression(cur) ||
+    ts.isAsExpression(cur) ||
+    ts.isSatisfiesExpression(cur) ||
+    ts.isTypeAssertionExpression(cur) ||
+    ts.isNonNullExpression(cur)
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+/** Extracts the root identifier of a call/member chain (e.g. `it.only.each(rows)` -> `'it'`). */
+function rootTestIdentifier(expr: ts.Expression): string | null {
+  let cur: ts.Expression = unwrapExpr(expr);
+  for (;;) {
+    if (ts.isIdentifier(cur)) return TEST_ROOT_IDENTIFIERS.has(cur.text) ? cur.text : null;
+    if (ts.isPropertyAccessExpression(cur)) {
+      cur = unwrapExpr(cur.expression);
       continue;
     }
-    if (ch === quote) return out;
-    out += ch;
+    if (ts.isElementAccessExpression(cur)) {
+      cur = unwrapExpr(cur.expression);
+      continue;
+    }
+    if (ts.isCallExpression(cur)) {
+      cur = unwrapExpr(cur.expression);
+      continue;
+    }
+    return null;
+  }
+}
+
+/** Collects property names directly chained on `expr` (stops at any inner CallExpression). */
+function directPropertyChain(expr: ts.Expression): string[] {
+  const props: string[] = [];
+  let cur: ts.Expression = unwrapExpr(expr);
+  while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur)) {
+    if (ts.isPropertyAccessExpression(cur)) {
+      props.push(cur.name.text);
+    } else if (ts.isStringLiteral(cur.argumentExpression)) {
+      props.push(cur.argumentExpression.text);
+    }
+    cur = unwrapExpr(cur.expression);
+  }
+  props.reverse();
+  return props;
+}
+
+function isBrowserGateArg(arg: ts.Expression | undefined): boolean {
+  if (!arg) return false;
+  const inner = unwrapExpr(arg);
+  return (
+    ts.isBinaryExpression(inner) &&
+    inner.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+    ts.isIdentifier(inner.left) &&
+    inner.left.text === 'browserName'
+  );
+}
+
+function isFalseLiteral(arg: ts.Expression | undefined): boolean {
+  if (!arg) return false;
+  const inner = unwrapExpr(arg);
+  if (inner.kind === ts.SyntaxKind.FalseKeyword) return true;
+  if (ts.isNumericLiteral(inner) && inner.text === '0') return true;
+  if (
+    ts.isPrefixUnaryExpression(inner) &&
+    inner.operator === ts.SyntaxKind.ExclamationToken &&
+    unwrapExpr(inner.operand).kind === ts.SyntaxKind.TrueKeyword
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function extractTitleFromCall(call: ts.CallExpression): string | null {
+  const first = call.arguments[0];
+  if (first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) {
+    return first.text;
+  }
+  // Curried calls such as `it.skip.each(rows)('title', fn)` or `it.runIf(false)('title', fn)`
+  if (call.parent && ts.isCallExpression(call.parent) && call.parent.expression === call) {
+    const outerFirst = call.parent.arguments[0];
+    if (outerFirst && (ts.isStringLiteral(outerFirst) || ts.isNoSubstitutionTemplateLiteral(outerFirst))) {
+      return outerFirst.text;
+    }
   }
   return null;
 }
 
-function scanQuarantineCallSites(): { callSites: QuarantinedCall[]; browserGates: number; onlyCount: number } {
+function scanSourceForQuarantine(sourceText: string, relativePath: string): QuarantineScanResult {
+  const sf = ts.createSourceFile(relativePath, sourceText, ts.ScriptTarget.ES2022, true, scriptKindFor(relativePath));
+  const callSites: QuarantinedCall[] = [];
+  let browserGates = 0;
+  let onlyCount = 0;
+
+  function lineOfNode(node: ts.Node): number {
+    return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  }
+
+  function recordQuarantine(call: ts.CallExpression, kind: string): void {
+    const title = extractTitleFromCall(call);
+    const line = lineOfNode(call);
+    if (title === null) {
+      throw new Error(`G-quarantine: untitled ${kind} call at ${relativePath}:${line} — pass an exact test title`);
+    }
+    callSites.push({ file: relativePath, line, kind, title });
+  }
+
+  function visit(node: ts.Node): void {
+    if (ts.isCallExpression(node)) {
+      const root = rootTestIdentifier(node.expression);
+      if (root !== null) {
+        const props = directPropertyChain(node.expression);
+        // 1. Property modifiers: `.only`, `.only.each`, `.skip`, `.skip.each`, `.todo`, `.fixme`, `.fails`, `.skipIf`, `.runIf(false)`
+        if (props.includes('only')) {
+          onlyCount += 1;
+        }
+        for (const prop of props) {
+          if (SKIP_MODIFIERS.has(prop)) {
+            if (prop === 'skip' && isBrowserGateArg(node.arguments[0])) {
+              browserGates += 1;
+            } else {
+              const kind = props.includes('each') ? `${prop}.each` : prop;
+              recordQuarantine(node, kind);
+            }
+          } else if (prop === 'runIf' && isFalseLiteral(node.arguments[0])) {
+            recordQuarantine(node, 'runIf(false)');
+          }
+        }
+        // 2. Options-object modifiers: `it('title', { only: true }, fn)` / `describe('title', { skip: true }, fn)`
+        for (const arg of node.arguments) {
+          const inner = unwrapExpr(arg);
+          if (!ts.isObjectLiteralExpression(inner)) continue;
+          for (const prop of inner.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
+            const val = unwrapExpr(prop.initializer);
+            if (key === 'only' && val.kind === ts.SyntaxKind.TrueKeyword) {
+              onlyCount += 1;
+            } else if (key === 'skip' && val.kind === ts.SyntaxKind.TrueKeyword) {
+              recordQuarantine(node, '{ skip: true }');
+            }
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sf);
+  return { callSites, browserGates, onlyCount };
+}
+
+function scanQuarantineCallSites(): QuarantineScanResult {
   const callSites: QuarantinedCall[] = [];
   let browserGates = 0;
   let onlyCount = 0;
   for (const file of listTestSources(TESTS_DIR)) {
-    const text = readFileSync(file, 'utf8');
     const relative = path.relative(ROOT, file);
-    for (const [kind, needle] of Object.entries(QUARANTINE_KINDS)) {
-      let at = text.indexOf(needle);
-      while (at !== -1) {
-        const argStart = at + needle.length;
-        if (BROWSER_GATE.test(text.slice(argStart, argStart + 64))) {
-          browserGates += 1;
-        } else {
-          let cursor = argStart;
-          while (cursor < text.length && /\s/.test(text[cursor] ?? '')) cursor += 1;
-          const title = readStringLiteral(text, cursor);
-          if (title === null) throw new Error(`G-quarantine: untitled ${kind} call at ${relative}:${lineOf(text, at)} — pass an exact test title`);
-          callSites.push({ file: relative, line: lineOf(text, at), kind, title });
-        }
-        at = text.indexOf(needle, at + needle.length);
-      }
-    }
-    let at = text.indexOf(ONLY_NEEDLE);
-    while (at !== -1) {
-      onlyCount += 1;
-      at = text.indexOf(ONLY_NEEDLE, at + ONLY_NEEDLE.length);
-    }
+    const res = scanSourceForQuarantine(readFileSync(file, 'utf8'), relative);
+    callSites.push(...res.callSites);
+    browserGates += res.browserGates;
+    onlyCount += res.onlyCount;
   }
   return { callSites, browserGates, onlyCount };
 }
@@ -235,12 +355,34 @@ function ledgerTitles(): string[] {
   return titles;
 }
 
-describe('G-quarantine — every skip/todo/fixme in tests/ is title-keyed in tests/QUARANTINE.md and zero `.only` modifiers', () => {
+describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and zero `.only` modifiers', () => {
   const scan = scanQuarantineCallSites();
   const titles = ledgerTitles();
 
-  it('has zero `.only` call sites in tests/', () => {
+  it('has zero `.only` / `.only.each` / `{ only: true }` call sites in tests/', () => {
     expect(scan.onlyCount).toBe(0);
+  });
+
+  it('AST scanner catches .only, .skip, .only.each, .skip.each, { only: true }, { skip: true }, and runIf(false)', () => {
+    const sample = [
+      "it.only('only test', () => {});",
+      "describe.only.each([1])('only each', () => {});",
+      "it('opt only', { only: true }, () => {});",
+      "it.skip('skip test', () => {});",
+      "test.skip.each([1])('skip each', () => {});",
+      "describe('opt skip', { skip: true }, () => {});",
+      "it.runIf(false)('runIf false', () => {});",
+      "test.skip(browserName !== 'chromium', 'browser filter');",
+    ].join('\n');
+    const res = scanSourceForQuarantine(sample, 'synthetic.test.ts');
+    expect(res.onlyCount).toBe(3);
+    expect(res.browserGates).toBe(1);
+    expect(res.callSites.map((c) => [c.kind, c.title])).toEqual([
+      ['skip', 'skip test'],
+      ['skip.each', 'skip each'],
+      ['{ skip: true }', 'opt skip'],
+      ['runIf(false)', 'runIf false'],
+    ]);
   });
 
   it('every quarantined call site matches an exact ledger title (no untitled or unledgered skips)', () => {

@@ -132,7 +132,7 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
     }
     const core = bakeCoreSprites({ includeNormals: false });
     expect(PLANE_SPRITE_IDS).toHaveLength(60);
-    for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id) || core.has(id as SpriteId), id).toBe(true);
+    for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id), id).toBe(true);
 
     expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
     expect(CORE_SPRITE_IDS).toHaveLength(65);
@@ -286,6 +286,8 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_580, 3_914],
   // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
+  // Roster v2 KX-6 Cobalt Glaive (wpn_chakram mirror): 4,948 base / 5,736 worst Capstone build (5.90% of playfield).
+  ['Cobalt Glaive+Cobalt Glaive (wpn_chakram mirror)', 'wpn_chakram', 'wpn_chakram', 4_948, 5_736],
   ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_212, 21_004],
 ];
 

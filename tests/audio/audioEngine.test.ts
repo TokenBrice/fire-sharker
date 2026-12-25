@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { AudioEngine, MAX_DECODED_STREAM_CACHE, STREAM_FADE_S, isClassicTrackId } from '@audio/engine';
 import {
   FmSynthCore,
@@ -3764,8 +3765,8 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     expect(sfxForEvent(ev('weapon_level_up', { kind: 'max', value: 6 }))).toMatchObject({ id: 'weapon_level_max', pitch: 0 });
   });
 
-  it('sustained 2-second 2P Lv 6 firing stays strictly <= 6 / 25 active SFX voices with finite bounded stereo peak <= 1.0 across ALL 5 weapons', () => {
-    const weapons = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'] as const;
+  it('sustained 2-second 2P Lv 6 firing stays strictly <= 6 / 25 active SFX voices with finite bounded stereo peak <= 1.0 across ALL 6 weapons', () => {
+    const weapons = WEAPON_PLANE_ORDER;
     const ticks = 120; // 2.0 seconds @ 60 Hz
     const framesPerTick = Math.round(SR / 60);
 

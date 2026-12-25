@@ -179,8 +179,34 @@ describe('v0.8 title screen art manifest & palette law (task g9)', () => {
     expect(manifest.heroAndLogoForbiddenMagenta).toBe(0);
   });
 
-  it('has zero forbidden magenta pixels on extracted plane-select card sprites', () => {
+  it('has zero forbidden magenta pixels on extracted plane-select card sprites and strong same-plane P1↔P2 OKLab ΔE >= 10 across all 6 planes', () => {
+    const unitsPalette = JSON.parse(readFileSync(resolve(ROOT, 'assets/palettes/units.json'), 'utf8')) as {
+      readonly shared: { readonly outline: string };
+    };
+    const outlineHex = unitsPalette.shared.outline.toLowerCase();
+    const toLin = (c: number) => {
+      const x = c / 255;
+      return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    const meanOklab = (im: { width: number; height: number; data: Uint8Array }): readonly [number, number, number] => {
+      let L = 0, a = 0, b = 0, n = 0;
+      for (let i = 0; i < im.width * im.height; i++) {
+        if (im.data[i * 4 + 3]! < 255) continue;
+        const r = im.data[i * 4]!, g = im.data[i * 4 + 1]!, bl = im.data[i * 4 + 2]!;
+        if (rgbToHex(r, g, bl) === outlineHex) continue;
+        const rl = toLin(r), gl = toLin(g), bll = toLin(bl);
+        const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bll);
+        const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bll);
+        const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bll);
+        L += 100 * (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s);
+        a += 100 * (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s);
+        b += 100 * (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s);
+        n++;
+      }
+      return [L / n, a / n, b / n];
+    };
     for (const id of WEAPON_PLANE_ORDER) {
+      const labs: (readonly [number, number, number])[] = [];
       for (const livery of ['p1', 'p2'] as const) {
         const rel = `planes/${id}_${livery}.png`;
         const im = decodePng(resolve(TITLE_DIR, rel));
@@ -193,7 +219,10 @@ describe('v0.8 title screen art manifest & palette law (task g9)', () => {
         }
         expect(opaque, `${rel} has opaque sprite pixels`).toBeGreaterThan(80);
         expect(mag, `${rel} forbidden magenta pixels`).toBe(0);
+        labs.push(meanOklab(im));
       }
+      const dE = Math.hypot(labs[0]![0] - labs[1]![0], labs[0]![1] - labs[1]![1], labs[0]![2] - labs[1]![2]);
+      expect(dE, `${id} title extract P1<->P2 OKLab dE`).toBeGreaterThanOrEqual(10);
     }
   });
 

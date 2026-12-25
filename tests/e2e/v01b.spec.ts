@@ -111,8 +111,13 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
     await page.waitForFunction(() => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) >= 4, undefined, { timeout: 10_000 });
 
     // KeyC is a clean no-op: the weapon IS the plane, so there is nothing to swap mid-sortie.
+    const tickBeforeKeyC = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().tick);
     await page.keyboard.press('KeyC');
-    await page.waitForTimeout(100);
+    await page.waitForFunction(
+      (minTick) => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) >= minTick,
+      tickBeforeKeyC + 6,
+      { timeout: 5_000 },
+    );
     const afterKeyC = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().pilots[0].weaponId);
     expect(afterKeyC).toBe('wpn_flame');
 
@@ -141,7 +146,14 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
       slot.grazeEligible = false;
     }, BACKDRAFT_RANK1_MASK);
     await page.keyboard.down('KeyZ');
-    await page.waitForTimeout(350);
+    await page.waitForFunction(
+      () => {
+        const w = window.__FIRE_SHARKER__?.getWorld();
+        return Boolean(w && w.pools.enemyBullets.filter((b) => b.active && b.ordnanceKind === 'missile').length === 0);
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
     await page.keyboard.up('KeyZ');
 
     const ordnanceCheck = await page.evaluate((backdraftMask) => {

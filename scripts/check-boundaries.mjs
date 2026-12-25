@@ -36,6 +36,7 @@ const BANNED_SIM_IDENTIFIERS = new Set([
   'TextEncoder',
   'TextDecoder',
   'globalThis',
+  'parseFloat',
 ]);
 
 const BANNED_MATH_METHODS = new Set([
@@ -167,6 +168,14 @@ function resolveTargetRel(fromFile, spec) {
       const candidate = path.join(targetBase, spec.slice(prefix.length));
       return resolveExistingFileRel(candidate);
     }
+  }
+  if (spec.startsWith('/src/')) {
+    const candidate = path.join(rootDir, spec.slice(1));
+    return resolveExistingFileRel(candidate);
+  }
+  if (spec.startsWith('src/')) {
+    const candidate = path.join(rootDir, spec);
+    return resolveExistingFileRel(candidate);
   }
   if (spec.startsWith('.')) {
     const candidate = path.resolve(path.dirname(fromFile), spec);
@@ -321,14 +330,26 @@ for (const filePath of collectFiles(srcDir)) {
         const targetLayer = getLayer(targetRel);
         if (targetLayer === 'render' || targetLayer === 'ui' || targetLayer === 'app' || targetLayer === 'audio') {
           report(sf, node, 'PLATFORM_LAYER_LEAK', `platform/ cannot import ${targetLayer}/ ('${spec}')`);
+        } else if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
+          report(
+            sf,
+            node,
+            'READONLY_CONSUMER',
+            `${layer}/ cannot value-import mutable sim module '${targetRel}' (use import type or whitelisted read-only helpers)`,
+          );
         }
       }
       return;
     }
 
     if (layer === 'render') {
-      if (targetRel && getLayer(targetRel) === 'sim') {
-        if (!isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
+      if (targetRel) {
+        const targetLayer = getLayer(targetRel);
+        if (targetLayer === 'ui' || targetLayer === 'audio' || targetLayer === 'app' || targetLayer === 'platform') {
+          report(sf, node, 'RENDER_LAYER_LEAK', `render/ cannot import ${targetLayer}/ ('${spec}')`);
+          return;
+        }
+        if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
           report(
             sf,
             node,
@@ -345,6 +366,8 @@ for (const filePath of collectFiles(srcDir)) {
         const targetLayer = getLayer(targetRel);
         if (targetLayer === 'render' || targetLayer === 'audio' || targetLayer === 'platform') {
           report(sf, node, 'UI_LAYER_LEAK', `ui/ cannot import ${targetLayer}/ ('${spec}')`);
+        } else if (targetLayer === 'app' && !isTypeOnly) {
+          report(sf, node, 'UI_LAYER_LEAK', `ui/ cannot value-import app/ ('${spec}'; use import type)`);
         }
         if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
           report(sf, node, 'UI_SIM_LEAK', `ui/ cannot value-import sim logic '${targetRel}'`);
@@ -488,6 +511,21 @@ for (const filePath of collectFiles(srcDir)) {
         (node.name.text === 'localeCompare' || node.name.text.startsWith('toLocale'))
       ) {
         report(sf, node, 'SIM_BANNED_LOCALE', `Locale-dependent method '${node.name.text}' forbidden in ${layer}/`);
+      }
+
+      // Ban .constructor / ['constructor'] dynamic codegen escape hatches
+      if (
+        (ts.isPropertyAccessExpression(node) && node.name.text === 'constructor') ||
+        (ts.isElementAccessExpression(node) &&
+          ts.isStringLiteral(node.argumentExpression) &&
+          node.argumentExpression.text === 'constructor')
+      ) {
+        report(sf, node, 'SIM_BANNED_CONSTRUCTOR', `'.constructor' member access forbidden in ${layer}/`);
+      }
+
+      // Ban Number.parseFloat / .parseFloat (bare parseFloat is caught via BANNED_SIM_IDENTIFIERS)
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'parseFloat') {
+        report(sf, node, 'SIM_BANNED_FLOAT_PARSE', `'parseFloat' forbidden in ${layer}/ (use integer helpers)`);
       }
 
       // Ban raw float literals & raw '/' outside src/sim/math/

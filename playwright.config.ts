@@ -14,7 +14,9 @@ const chromium = {
 
 export default defineConfig({
   testDir: './tests/e2e',
+  globalSetup: './tests/e2e/globalSetup.ts',
   timeout: 60_000,
+  forbidOnly: true,
   fullyParallel: false,
   workers: 5,
   retries: 0,

@@ -1,13 +1,13 @@
 /**
- * Fire Sharker v0.7 — Phase 1 Wave 1.1 Seat 1A catalog & contract verification.
+ * Fire Sharker v0.9 — Catalog & contract verification (6 planes / 54 Overhauls / 72 builds / 18 Doctrine Kits).
  *
- * Covers the dark-launched content/contract modules (IMPLEMENTATION_PLAN_V0.7 §2–§3.1):
- *   - 5 weapon-bound aircraft (exact §2.1 integers) + render hulls (size, span, `b0` mirror symmetry,
+ * Covers the content/contract modules:
+ *   - 6 weapon-bound aircraft (exact integers) + render hulls (size, span, `b0` mirror symmetry,
  *     pairwise aligned silhouette IoU ≤ 0.66, raw AABB IoU ≤ 0.70, muzzle/socket parity),
- *   - 45 Overhauls (bits 0..8, 12 reachable 5-pick end builds per plane = 60),
+ *   - 54 Overhauls (bits 0..8, 12 reachable 5-pick end builds per plane = 72),
  *   - 23 System Modules (0 weapon DPS, compile-time safety literals, chassis eligibility),
- *   - Refit schedules / par builds, 15 Doctrine Kits, `v07SimTypes` code tables,
- *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 5 planes × all 2^23 module masks.
+ *   - Refit schedules / par builds, 18 Doctrine Kits, `v07SimTypes` code tables,
+ *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 6 planes × all stat-mutating subsets + flag modules.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -1166,10 +1166,12 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     expect(out.systemFlags).toBe(0);
   });
 
-  it.each(ALL_WEAPONS)('%s enforces every cap across all 2^23 module masks (even move, exact 50% focus)', (id) => {
+  it.each(ALL_WEAPONS)('%s enforces every cap across all stat-mutating module subsets and flag-only modules (even move, exact 50% focus)', (id) => {
     const out = freshBlock();
+    const base = derive(freshBlock(), id, 0);
     const plane = WEAPON_PLANES[id];
-    for (let mask = 0; mask < 1 << SYSTEM_MODULE_ORDER.length; mask++) {
+
+    const assertCaps = (mask: number): void => {
       derive(out, id, mask);
       if (
         out.hitboxRadiusFx !== plane.hitboxRadiusFx ||
@@ -1192,8 +1194,59 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
       ) {
         throw new Error(`${id} mask=${mask.toString(2)} violates caps: ${JSON.stringify(out)}`);
       }
+    };
+
+    const numericChanged = (a: PilotStatBlock, b: PilotStatBlock): boolean =>
+      a.hitboxRadiusFx !== b.hitboxRadiusFx ||
+      a.moveSpeedFx !== b.moveSpeedFx ||
+      a.focusSpeedFx !== b.focusSpeedFx ||
+      a.grazeRadiusFx !== b.grazeRadiusFx ||
+      a.maxShieldCharges !== b.maxShieldCharges ||
+      a.maxBombs !== b.maxBombs ||
+      a.capacitorRateBonusBps !== b.capacitorRateBonusBps ||
+      a.grazeCapBonusBps !== b.grazeCapBonusBps ||
+      a.killCapBonusBps !== b.killCapBonusBps ||
+      a.emergencyCapBonusBps !== b.emergencyCapBonusBps ||
+      a.bombFragRateBonusBps !== b.bombFragRateBonusBps ||
+      a.shatterLockoutTicks !== b.shatterLockoutTicks ||
+      a.minRechargeTicks !== b.minRechargeTicks ||
+      a.tractorRadiusFx !== b.tractorRadiusFx ||
+      a.pickupCollectRadiusFx !== b.pickupCollectRadiusFx;
+
+    // Dynamically partition modules into stat-mutating vs flag-only (so any future stat-mutating module is auto-included).
+    const statBits: number[] = [];
+    let allFlagOnlyMask = 0;
+    for (const modId of SYSTEM_MODULE_ORDER) {
+      const def = TABLES.systemModules[modId];
+      const bit = 1 << def.ordinal;
+      const declaredStat =
+        def.maxShieldChargesDelta !== 0 ||
+        def.shatterLockoutDeltaTicks !== 0 ||
+        def.moveSpeedBonusBps !== 0 ||
+        def.tractorRadiusFx !== 0;
+      derive(out, id, bit);
+      if (declaredStat || numericChanged(out, base)) {
+        statBits.push(bit);
+      } else {
+        allFlagOnlyMask |= bit;
+        assertCaps(bit);
+      }
     }
-  }, 60_000);
+    // Verify all flag-only modules combined still leave numeric stats identical to base.
+    assertCaps(allFlagOnlyMask);
+    expect(numericChanged(out, base)).toBe(false);
+
+    // Exhaustively check all 2^k subsets of stat-mutating modules, both bare and OR'd with all flag-only modules.
+    const subsets = 1 << statBits.length;
+    for (let s = 0; s < subsets; s++) {
+      let statMask = 0;
+      for (let i = 0; i < statBits.length; i++) {
+        if ((s & (1 << i)) !== 0) statMask |= statBits[i]!;
+      }
+      assertCaps(statMask);
+      assertCaps(statMask | allFlagOnlyMask);
+    }
+  });
 
   it('pins §5 worked examples (Heavy Plating speed / shield, Bulwark shield cap, Reactive Armor lockout, Tractor Focus)', () => {
     const b = (m: readonly SystemModuleId[]): number => moduleMaskOf(m);

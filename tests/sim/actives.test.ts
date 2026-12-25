@@ -667,18 +667,19 @@ describe('Actives through a fatal hit', () => {
 describe('Active Modules — determinism', () => {
   const ACTIVES: readonly SystemModuleId[] = ['sys_active_echo', 'sys_active_stasis', 'sys_active_hijack'];
 
-  /** Real Sector 1 spawns: fire always, weave, tap or hold ACTIVE on a fixed schedule. */
-  function inputAt(t: number, hold: boolean): number {
+  /** Real Sector 1 spawns: fire always, weave, tap ACTIVE on a fixed schedule (D-099 tap-once Stasis too). */
+  function inputAt(t: number, tapPeriod: number): number {
     let mask = INPUT_BIT.FIRE | ((t >> 5) & 1 ? INPUT_BIT.LEFT : INPUT_BIT.RIGHT);
-    if (hold ? (t % 90) < 50 : t % 45 === 0) mask |= INPUT_BIT.ACTIVE;
+    if (t % tapPeriod === 0) mask |= INPUT_BIT.ACTIVE;
     return mask;
   }
 
   function run(id: SystemModuleId, ticks: number, from?: WorldState): WorldState {
     const world = from ?? makeWorld([id], { mode: 'coop', partnerModules: [id], registry: CONTENT_REGISTRY });
-    const hold = id === 'sys_active_stasis';
+    // D-099 Stasis triggers a full tap-once burst; spacing taps across cooldown/recharge exercises repeated bursts.
+    const tapPeriod = id === 'sys_active_stasis' ? 120 : 45;
     const start = world.tick;
-    for (let t = start; t < start + ticks; t++) stepWorld(world, inputAt(t, hold), inputAt(t + 7, hold), CONTENT_REGISTRY);
+    for (let t = start; t < start + ticks; t++) stepWorld(world, inputAt(t, tapPeriod), inputAt(t + 7, tapPeriod), CONTENT_REGISTRY);
     return world;
   }
 
@@ -697,5 +698,7 @@ describe('Active Modules — determinism', () => {
     expect(echo.players[0].echoCooldownTicks).toBeGreaterThan(0);
     const stasis = run('sys_active_stasis', 300);
     expect(stasis.players[0].stasisGauge).toBeLessThan(PRM.stasisGaugeMax);
+    const hijack = run('sys_active_hijack', 450);
+    expect(hijack.players[0].hijackCooldownTicks).toBeGreaterThan(0);
   });
 });
