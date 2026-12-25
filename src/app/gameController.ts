@@ -94,6 +94,7 @@ import { trophyBoonForBoss } from '@content/trophyBoons';
 import { upgradeForBit } from '@content/weaponUpgrades';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import {
+  BOSS_RESERVED_SLOTS,
   MAX_WEAPON_LEVEL,
   MEDAL_CHAIN_MAX_BPS,
   SECTOR_CLEAR_GRACE_TICKS,
@@ -153,11 +154,13 @@ import {
   type StorageV4Service,
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
-import { PixiRenderer, resolveBossHullPresence, type CoverageReadout } from '@render/renderer';
+import type { CoverageReadout, PixiRenderer } from '@render/renderer';
+import { resolveBossHullPresence } from '@render/simGeometry';
 import type { AudioSimEvent } from '@audio/types';
 import { AudioEngine, CLASSIC_MUSIC_CACHE } from '@audio/engine';
 import { isTauriRuntime } from '@platform/tauriBridge';
-import { trackForBoss, trackForSector } from '@audio/tracks/registry';
+import { trackForBoss, trackForSector } from '@audio/tracks/catalog';
+import { loadPixiRenderer, peekPixiRenderer, prefetchPixiRenderer } from './rendererLoader';
 
 export type { DirectCombatOptions, ReplayVerifyReport } from '@app/debugBridge';
 
@@ -815,11 +818,17 @@ export class GameController implements GameActions {
   private readonly latencySamples: number[] = [];
   private latencyP95Ms = 0;
   private readonly idleBoss = emptyBossHud();
+  private readonly bossSlotsScratch = new Map<BossPartId, Readonly<EnemySlot>>();
+  private readonly bossArmorGroupScratch = new Set<number>();
   private readonly idleRefit = createEmptyRefitOfferHud();
   private closedRefit: HudSnapshot['refitOffer'] | null = null;
   private idlePilots: HudSnapshot['pilots'] | null = null;
   private cachedCheckpointRef: RunCheckpointV4 | null = null;
   private cachedCheckpointHud: RunCheckpointHud | null = null;
+  private prefetchedNextForSector: CampaignSectorId | null = null;
+  private hudTickWindowEnd = 0;
+  private lastHudPilotLevels: [number, number] = [1, 1];
+  private lastHudPilotPIcons: [number, number] = [0, 0];
   private readonly idleLatency: LatencyProbeSnapshot = {
     enabled: false, markerEnabled: false, lastInputToStepMs: 0, p95Frames: 0, sampleCount: 0, markerFlash: false,
   };
@@ -1688,6 +1697,19 @@ export class GameController implements GameActions {
     this.fpsWindowStartMs = performance.now();
     this.loop.start();
     this.pushSnapshot();
+    if (!this.disableRenderer && !this.createRenderer && typeof window !== 'undefined') {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (handle: number) => void;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        const handle = win.requestIdleCallback(() => prefetchPixiRenderer(), { timeout: 1_500 });
+        this.disposers.push(() => win.cancelIdleCallback?.(handle));
+      } else {
+        const timer = setTimeout(() => prefetchPixiRenderer(), 1_200);
+        this.disposers.push(() => clearTimeout(timer));
+      }
+    }
   }
 
   destroy(): void {
@@ -1744,73 +1766,115 @@ export class GameController implements GameActions {
       if (current()) this.failRenderer(undefined, err);
     };
     const sectorId = world?.timeline.sectorId;
-    let renderer: PixiRenderer;
-    let ready: Promise<unknown>;
-    try {
-      renderer = this.createRenderer ? this.createRenderer(rendererOpts) : new PixiRenderer(rendererOpts);
-      this.renderer = renderer;
-      this.rendererInitPending = true;
-      const context = renderer as ContextLossAwareRenderer;
-      const onContextChange = (lost: boolean): void => {
-        if (generation !== this.rendererGeneration || lost === this.webglContextLost) return;
-        this.webglContextLost = lost;
-        clearTimeout(this.contextRestoreDeadline);
-        if (lost) {
-          this.contextRestoreDeadline = setTimeout(() => {
-            if (generation !== this.rendererGeneration || !this.webglContextLost || this.screen !== 'combat') return;
-            // Remount through normal init and sector prewarm. Keep the peer held until ready.
-            this.mountCanvas(this.canvasHost);
-          }, 5_000);
-        }
-        if (this.online) {
-          if (lost) {
-            if (!this.online.view.held?.[this.online.view.pilot] || this.onlineSectorLoadHold) {
-              this.onlineContextHold = true;
-              this.online.hold(true);
-            }
-          } else if (this.onlineContextHold) {
-            this.onlineContextHold = false;
-            const docHidden = typeof document !== 'undefined' && document.hidden;
-            if (!docHidden && !this.onlineSectorLoadHold) this.online.hold(false);
-          }
-        } else if (lost && this.screen === 'combat' && this.world?.phase === 'Playing') this.setPaused(true);
-        this.pushSnapshot();
-        this.syncLoopRunState();
-        this.syncInputCapture();
-        if (!lost) this.loop.invalidateRender();
-      };
-      context.setContextLossListener?.(onContextChange);
-      onContextChange(context.isContextLost?.() ?? false);
-      renderer.setCoverageOverlay(this.showF3Overlay);
-      this.syncClassicTilemapsToRenderer(renderer);
-      // Queue the target before init so the runtime bakes the right sector exactly once.
-      let prewarm: void | Promise<void> = undefined;
-      if (world && sectorId) {
-        const wasPreparing = this.preparingSector;
-        this.preparingSector = true;
-        const initialScrollPx = Math.floor(world.timeline.totalScrollPxFx / 256);
-        const sectorOriginScrollPx = Math.floor(world.timeline.sectorStartScrollPxFx / 256);
-        this.pendingSectorRetry ??= { sectorId, initialScrollPx, sectorOriginScrollPx };
-        if (!wasPreparing) this.pushSnapshot();
-        prewarm = this.callPrepareSector(renderer, sectorId, initialScrollPx, sectorOriginScrollPx);
+    const attachRenderer = (renderer: PixiRenderer): void => {
+      if (!current()) {
+        renderer.dispose();
+        return;
       }
-      // Observe prewarm even if init throws synchronously. A false init must fail immediately
-      // without waiting for a possibly stalled asset load.
-      const init = async (): Promise<void> => {
-        if (!(await renderer.init())) throw new Error('Renderer unavailable');
-      };
-      ready = prewarm ? Promise.all([init(), prewarm]) : init();
-    } catch (err) {
-      fail(err);
+      let ready: Promise<unknown>;
+      try {
+        this.renderer = renderer;
+        this.rendererInitPending = true;
+        const context = renderer as ContextLossAwareRenderer;
+        const onContextChange = (lost: boolean): void => {
+          if (generation !== this.rendererGeneration || lost === this.webglContextLost) return;
+          this.webglContextLost = lost;
+          clearTimeout(this.contextRestoreDeadline);
+          if (lost) {
+            this.contextRestoreDeadline = setTimeout(() => {
+              if (generation !== this.rendererGeneration || !this.webglContextLost || this.screen !== 'combat') return;
+              // Remount through normal init and sector prewarm. Keep the peer held until ready.
+              this.mountCanvas(this.canvasHost);
+            }, 5_000);
+          }
+          if (this.online) {
+            if (lost) {
+              if (!this.online.view.held?.[this.online.view.pilot] || this.onlineSectorLoadHold) {
+                this.onlineContextHold = true;
+                this.online.hold(true);
+              }
+            } else if (this.onlineContextHold) {
+              this.onlineContextHold = false;
+              const docHidden = typeof document !== 'undefined' && document.hidden;
+              if (!docHidden && !this.onlineSectorLoadHold) this.online.hold(false);
+            }
+          } else if (lost && this.screen === 'combat' && this.world?.phase === 'Playing') this.setPaused(true);
+          this.pushSnapshot();
+          this.syncLoopRunState();
+          this.syncInputCapture();
+          if (!lost) this.loop.invalidateRender();
+        };
+        context.setContextLossListener?.(onContextChange);
+        onContextChange(context.isContextLost?.() ?? false);
+        renderer.setCoverageOverlay(this.showF3Overlay);
+        this.syncClassicTilemapsToRenderer(renderer);
+        // Queue the target before init so the runtime bakes the right sector exactly once.
+        let prewarm: void | Promise<void> = undefined;
+        if (world && sectorId) {
+          const wasPreparing = this.preparingSector;
+          this.preparingSector = true;
+          const initialScrollPx = Math.floor(world.timeline.totalScrollPxFx / 256);
+          const sectorOriginScrollPx = Math.floor(world.timeline.sectorStartScrollPxFx / 256);
+          this.pendingSectorRetry ??= { sectorId, initialScrollPx, sectorOriginScrollPx };
+          if (!wasPreparing) this.pushSnapshot();
+          prewarm = this.callPrepareSector(renderer, sectorId, initialScrollPx, sectorOriginScrollPx);
+        }
+        // Observe prewarm even if init throws synchronously. A false init must fail immediately
+        // without waiting for a possibly stalled asset load.
+        const init = async (): Promise<void> => {
+          if (!(await renderer.init())) throw new Error('Renderer unavailable');
+        };
+        ready = prewarm ? Promise.all([init(), prewarm]) : init();
+      } catch (err) {
+        fail(err);
+        return;
+      }
+      this.watchRenderer(seq);
+      void ready.then(() => {
+        if (!current()) return;
+        this.clearRendererDeadline();
+        this.rendererInitPending = false;
+        if (sectorId && this.screen === 'combat') this.checkPreparedSector(renderer, sectorId);
+        else this.syncLoopRunState();
+      }, fail);
+    };
+
+    if (this.createRenderer) {
+      try {
+        attachRenderer(this.createRenderer(rendererOpts));
+      } catch (err) {
+        fail(err);
+      }
       return;
     }
+
+    const cachedCtor = peekPixiRenderer();
+    if (cachedCtor !== null) {
+      try {
+        attachRenderer(new cachedCtor(rendererOpts));
+      } catch (err) {
+        fail(err);
+      }
+      return;
+    }
+
+    this.rendererInitPending = true;
+    if (world && sectorId) {
+      const wasPreparing = this.preparingSector;
+      this.preparingSector = true;
+      const initialScrollPx = Math.floor(world.timeline.totalScrollPxFx / 256);
+      const sectorOriginScrollPx = Math.floor(world.timeline.sectorStartScrollPxFx / 256);
+      this.pendingSectorRetry ??= { sectorId, initialScrollPx, sectorOriginScrollPx };
+      if (!wasPreparing) this.pushSnapshot();
+    }
     this.watchRenderer(seq);
-    void ready.then(() => {
+    void loadPixiRenderer().then((Ctor) => {
       if (!current()) return;
-      this.clearRendererDeadline();
-      this.rendererInitPending = false;
-      if (sectorId && this.screen === 'combat') this.checkPreparedSector(renderer, sectorId);
-      else this.syncLoopRunState();
+      try {
+        attachRenderer(new Ctor(rendererOpts));
+      } catch (err) {
+        fail(err);
+      }
     }, fail);
   }
 
@@ -2112,6 +2176,9 @@ export class GameController implements GameActions {
     }
 
     if (world.boss.active) {
+      if (!this.lastBossActive) {
+        this.maybePrefetchNextSector(world);
+      }
       if (
         !this.lastBossActive ||
         world.boss.phaseIndex !== this.lastBossPhaseIndex ||
@@ -2174,6 +2241,19 @@ export class GameController implements GameActions {
     if ((world.phase === 'Victory' || world.phase === 'GameOver') && !this.settling) {
       void this.handleSortieEnd(world.phase === 'Victory' ? 'victory' : 'game_over');
     }
+  }
+
+  /** Prefetches the next campaign sector's assets once when the current sector's boss activates (`O17-6`). */
+  private maybePrefetchNextSector(world: WorldState): void {
+    const sectorId = world.timeline.sectorId;
+    if (this.prefetchedNextForSector === sectorId) return;
+    this.prefetchedNextForSector = sectorId;
+    const order = resolveCampaignOrder(CONTENT_REGISTRY, sectorId);
+    const nextIndex = world.timeline.sectorIndex + 1;
+    if (nextIndex > this.currentMaxSectorIndex || nextIndex >= order.length) return;
+    const nextSectorId = order[nextIndex];
+    if (nextSectorId === undefined) return;
+    (this.renderer as { prefetchSector?: (id: CampaignSectorId) => void } | null)?.prefetchSector?.(nextSectorId);
   }
 
   /** Banks a first boss reach immediately (Boss Practice unlock survives an abort). */
@@ -2380,10 +2460,17 @@ export class GameController implements GameActions {
     this.pilotPeakWeaponLevels = [1, 1];
     this.sectorClears = [];
     this.closedRefit = null;
+    this.prefetchedNextForSector = null;
+    this.hudTickWindowEnd = 0;
+    this.lastHudPilotLevels = [1, 1];
+    this.lastHudPilotPIcons = [0, 0];
   }
 
   private enterCombat(world: WorldState, seed: number, seq: number): void {
     this.world = world;
+    this.hudTickWindowEnd = 0;
+    this.lastHudPilotLevels = [world.players[0].weaponLevel, world.players[1].weaponLevel];
+    this.lastHudPilotPIcons = [world.players[0].pIconsInTier, world.players[1].pIconsInTier];
     for (const p of world.players) {
       if (p.active && p.weaponLevel > this.pilotPeakWeaponLevels[p.pilot]) {
         this.pilotPeakWeaponLevels[p.pilot] = p.weaponLevel;
@@ -2522,6 +2609,8 @@ export class GameController implements GameActions {
     this.lastBossPhaseIndex = -1;
     this.lastBossEnrageVariant = 0;
     this.pendingTrophyUnlockAudio = false;
+    this.prefetchedNextForSector = null;
+    this.hudTickWindowEnd = 0;
     this.clearActiveBanner();
     this.audio.setTempoScale(1.0);
     if (outcome === 'abort') this.audio.clearPendingDelayed();
@@ -2820,6 +2909,8 @@ export class GameController implements GameActions {
     this.lastBossPhaseIndex = -1;
     this.lastBossEnrageVariant = 0;
     this.pendingTrophyUnlockAudio = false;
+    this.prefetchedNextForSector = null;
+    this.hudTickWindowEnd = 0;
     this.clearActiveBanner();
     this.audio.setTempoScale(1.0);
     this.audio.clearPendingDelayed();
@@ -3563,6 +3654,7 @@ export class GameController implements GameActions {
           : 256;
     if (seg.kind === 'boss') {
       if (sector.bossId !== null && !world.boss.active) spawnBoss(world, sector.bossId, CONTENT_REGISTRY);
+      if (world.boss.active) this.maybePrefetchNextSector(world);
       this.lastBossActive = world.boss.active;
       this.playScreenMusic();
     }
@@ -3704,7 +3796,12 @@ export class GameController implements GameActions {
 
   private createDebugHost(): DebugHost {
     return {
-      getHud: () => this.hudStore.getSnapshot(),
+      getHud: () => {
+        const snap = this.hudStore.getSnapshot();
+        return this.world !== null && snap.screen === 'combat' && snap.tick !== this.world.tick
+          ? { ...snap, tick: this.world.tick }
+          : snap;
+      },
       getWorld: () => this.world,
       startSortie: (opts) => this.startSortie(opts),
       selectWeapon: (pilot, weaponId) => this.selectWeapon(pilot, weaponId),
@@ -3807,8 +3904,12 @@ export class GameController implements GameActions {
     }
     const boss = world.boss;
     const bossDef = boss.bossId === null ? null : CONTENT_REGISTRY.bosses[boss.bossId];
-    const activeSlotsByPart = new Map<BossPartId, Readonly<EnemySlot>>();
-    for (const slot of world.pools.enemies) {
+    const activeSlotsByPart = this.bossSlotsScratch;
+    activeSlotsByPart.clear();
+    const enemies = world.pools.enemies;
+    const bossLimit = Math.min(BOSS_RESERVED_SLOTS, enemies.length);
+    for (let i = 0; i < bossLimit; i++) {
+      const slot = enemies[i]!;
       if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
       activeSlotsByPart.set(slot.bossPartId, slot);
     }
@@ -3817,7 +3918,8 @@ export class GameController implements GameActions {
     const presence = hullPresence === 1 || hullPresence === 2 || hullPresence === 3 ? hullPresence : 0;
 
     const parts: BossPartHudEntry[] = [];
-    const aliveNonCoreByGroup = new Set<number>();
+    const aliveNonCoreByGroup = this.bossArmorGroupScratch;
+    aliveNonCoreByGroup.clear();
     const hardpointsAlive: boolean[] = [];
     let aliveHardpoints = 0;
 
@@ -3927,6 +4029,45 @@ export class GameController implements GameActions {
     return cached;
   }
 
+  private hasActiveMiniBoss(world: WorldState): boolean {
+    const enemies = world.pools.enemies;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i]!;
+      if (e.active && e.isMiniBoss && e.hpSub > 0) return true;
+    }
+    return false;
+  }
+
+  private resolveHudTick(world: WorldState | null): number {
+    if (world === null) return 0;
+    for (let i = 0; i < 2; i++) {
+      const p = world.players[i]!;
+      if (p.weaponLevel !== this.lastHudPilotLevels[i]) {
+        this.lastHudPilotLevels[i] = p.weaponLevel;
+        // Cover LEVEL_UP_FLASH_TICKS (150) and LEVEL_PUNCH_TICKS (24) in CombatFrame.
+        this.hudTickWindowEnd = Math.max(this.hudTickWindowEnd, world.tick + 160);
+      }
+      if (p.pIconsInTier !== this.lastHudPilotPIcons[i]) {
+        this.lastHudPilotPIcons[i] = p.pIconsInTier;
+        // Cover PIP_FRESH_TICKS (20) in CombatFrame.
+        this.hudTickWindowEnd = Math.max(this.hudTickWindowEnd, world.tick + 30);
+      }
+    }
+    if (
+      world.tick === 0 ||
+      this.showF3Overlay ||
+      world.phase !== 'Playing' ||
+      world.tick <= this.hudTickWindowEnd
+    ) {
+      return world.tick;
+    }
+    const prev = this.hudStore?.getSnapshot();
+    if (!prev || prev.screen !== 'combat' || prev.tick === 0 || world.tick < prev.tick) {
+      return world.tick;
+    }
+    return prev.tick;
+  }
+
   private buildSnapshot(): HudSnapshot {
     const world = this.world;
     const latencyProbe: LatencyProbeSnapshot = !this.latencyProbeEnabled && !this.latencyMarkerEnabled ? this.idleLatency : {
@@ -3968,7 +4109,7 @@ export class GameController implements GameActions {
       sectorIndex: world?.timeline.sectorIndex ?? 0,
       sectorName: sectorDisplayName(sectorId, CONTENT_REGISTRY),
       sectorActIndex: sectorDef.actIndex,
-      tick: world?.tick ?? 0,
+      tick: this.resolveHudTick(world),
       score: world?.economy.score ?? 0,
       medalChainBps: world?.economy.medalChainBps ?? 0,
       medalChainMaxBps: world === null ? MEDAL_CHAIN_MAX_BPS : medalChainMaxBps(world),
@@ -3987,10 +4128,7 @@ export class GameController implements GameActions {
       extendsAwarded: world?.economy.extendsAwarded ?? 0,
       pilots,
       boss: this.bossHud(world),
-      eliteActive:
-        this.screen === 'combat' &&
-        world !== null &&
-        world.pools.enemies.some((e) => e.active && e.isMiniBoss && e.hpSub > 0),
+      eliteActive: this.screen === 'combat' && world !== null && this.hasActiveMiniBoss(world),
       refitOffer: this.refitHud(world),
       banner: this.activeBanner !== null ? { ...this.activeBanner } : null,
       debrief: this.debrief,

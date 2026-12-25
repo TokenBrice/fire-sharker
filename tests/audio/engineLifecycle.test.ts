@@ -853,4 +853,42 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       [66, 15],
     ]);
   });
+
+  it('N27-1: lazyTracks registers bgm_title eagerly, loads other tracks on demand, and guards superseded track switches', async () => {
+    stubWorkletNode();
+    const h = makeFakeContext();
+    const engine = new AudioEngine({
+      createContext: () => h.ctx,
+      workletUrl: 'stub',
+      sequencerTimers: null,
+      lazyTracks: true,
+    });
+    await engine.unlock();
+
+    // bgm_title is registered eagerly and starts synchronously.
+    expect(engine.sequencer.getTrack('bgm_title')).toBeDefined();
+    expect(engine.sequencer.getTrack('bgm_sector7')).toBeUndefined();
+    engine.playMusic('bgm_title');
+    expect(engine.getCurrentTrack()).toBe('bgm_title');
+    expect(engine.sequencer.state).toBe('playing');
+    expect(engine.sequencer.currentTrack).toBe('bgm_title');
+
+    // Rapid switch across unloaded tracks preserves desiredTrack synchronously and settles on the latest track.
+    engine.playMusic('bgm_sector7');
+    expect(engine.getCurrentTrack()).toBe('bgm_sector7');
+    engine.playMusic('bgm_sector8');
+    expect(engine.getCurrentTrack()).toBe('bgm_sector8');
+    await vi.waitFor(() => {
+      expect(engine.sequencer.currentTrack).toBe('bgm_sector8');
+      expect(engine.sequencer.state).toBe('playing');
+    });
+
+    // Stopping while a lazy load is requested cancels playback cleanly.
+    engine.playMusic('bgm_sector9');
+    engine.stopMusic();
+    await flushMicrotasks();
+    expect(engine.getCurrentTrack()).toBeNull();
+    expect(engine.sequencer.state).toBe('stopped');
+    await engine.dispose();
+  });
 });

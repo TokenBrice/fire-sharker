@@ -1,7 +1,7 @@
 import { FX_SCALE, PLAYFIELD_H_PX, PLAYFIELD_W_PX } from '@sim/constants';
 import { enemyOnAirLayer, type HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
-import { computeCapsuleBeamEndpoints } from '@render/renderer';
+import { computeCapsuleBeamEndpoints } from '@render/simGeometry';
 import type { TouchZone } from './hudStore';
 
 function isThreatHazard(h: Readonly<HazardSlot>): boolean {

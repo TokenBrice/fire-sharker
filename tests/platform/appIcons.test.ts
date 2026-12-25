@@ -103,10 +103,16 @@ describe('Fire Sharker app icons & favicons contract', () => {
       expect(existsSync(abs(path.join('public', href.slice(2)))), `public/${href.slice(2)} exists`).toBe(true);
     }
     expect(html).toContain('<meta name="theme-color" content="#060a0f" />');
+    expect(html).toContain('<meta name="referrer" content="strict-origin-when-cross-origin" />');
+    expect(html).toContain('<link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />');
+    expect(html).toContain('<meta property="og:url" content="https://tokenbrice.github.io/fire-sharker/" />');
+    expect(html).toContain('<meta name="twitter:title" content="Fire Sharker" />');
+    expect(html).toContain('<meta\n      name="twitter:description"');
   });
 
   it('provides a valid public/site.webmanifest whose icon entries all exist', () => {
     const manifest = JSON.parse(readFileSync(abs('public/site.webmanifest'), 'utf8')) as {
+      readonly id?: string;
       readonly name: string;
       readonly short_name: string;
       readonly start_url: string;
@@ -115,6 +121,7 @@ describe('Fire Sharker app icons & favicons contract', () => {
       readonly theme_color: string;
       readonly icons: readonly { readonly src: string; readonly sizes: string; readonly type: string; readonly purpose?: string }[];
     };
+    expect(manifest.id).toBe('./');
     expect(manifest.name).toBe('Fire Sharker');
     expect(manifest.start_url).toBe('./');
     expect(manifest.scope).toBe('./');
