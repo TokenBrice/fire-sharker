@@ -38,6 +38,7 @@ import {
   fxAbs,
   fxAdd,
   fxAimVelocity,
+  fxAimVelocityInto,
   fxAtan2,
   fxClamp,
   fxDistSq,
@@ -445,6 +446,28 @@ describe('fxAimVelocity (exact normalized vectors)', () => {
     for (let a = 0; a < 1024; a++) {
       const v = fxAimVelocity(fxCos(a), fxSin(a), speed);
       expect(circularAngleDiff(fxAtan2(v.vy, v.vx), a)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('fxAimVelocityInto matches fxAimVelocity bit-for-bit without aliasing distinct out objects', () => {
+    const outA = { vx: -1, vy: -1 };
+    const outB = { vx: -1, vy: -1 };
+    const cases: readonly (readonly [number, number, number])[] = [
+      [0, 0, speed],
+      [1000, 0, speed],
+      [0, -1000, speed],
+      [256, 256, speed],
+      [1234, -987, 2304],
+      [-69_120, 92_160, 6400],
+    ];
+    for (const [dx, dy, spd] of cases) {
+      const ref = fxAimVelocity(dx, dy, spd);
+      const ret = fxAimVelocityInto(dx, dy, spd, outA);
+      expect(ret).toBe(outA);
+      expect(outA).toEqual(ref);
+      fxAimVelocityInto(-dx, -dy, spd, outB);
+      expect(outA).toEqual(ref);
+      expect(outB).toEqual(fxAimVelocity(-dx, -dy, spd));
     }
   });
 });

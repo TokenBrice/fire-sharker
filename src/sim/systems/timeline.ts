@@ -62,6 +62,9 @@ export interface TimelineStepResult {
   sectorFinished: boolean;
 }
 
+const TIMELINE_RESULT_IDLE: TimelineStepResult = { shouldSpawnBoss: null, sectorFinished: false };
+const TIMELINE_RESULT_FINISHED: TimelineStepResult = { shouldSpawnBoss: null, sectorFinished: true };
+
 function subWaveAt(seg: ElasticTransitSegmentDef, index: number): ElasticSubWaveDef {
   return index < seg.fillerSubWaves.length ? (seg.fillerSubWaves[index] as ElasticSubWaveDef) : seg.finalSubWave;
 }
@@ -912,7 +915,7 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
       pushEvent(world.events, 'victory_flyoff', world.tick);
     }
     t.sectorClearGraceTicks -= 1;
-    return { shouldSpawnBoss: null, sectorFinished: t.sectorClearGraceTicks === 0 };
+    return t.sectorClearGraceTicks === 0 ? TIMELINE_RESULT_FINISHED : TIMELINE_RESULT_IDLE;
   }
   const seg: SegmentDef | undefined = sectorDef.segments[t.segmentIndex];
   if (seg === undefined) {
@@ -934,7 +937,7 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
       }
     }
     pushEvent(world.events, 'sector_cleared', world.tick);
-    return { shouldSpawnBoss: null, sectorFinished: false };
+    return TIMELINE_RESULT_IDLE;
   }
   // Emit `sector_start` strictly once per eligible sector start (campaign / drop-in seg 0 tick 0; never in boss practice).
   const isFirstTakeoffTick = t.takeoffTotalTicks > 0 && t.takeoffTicksRemaining === t.takeoffTotalTicks;
@@ -970,7 +973,7 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
       }
       if (elapsed < intro.scrollStartTick) {
         t.scrollSpeedFx = 0;
-        return { shouldSpawnBoss: null, sectorFinished: false };
+        return TIMELINE_RESULT_IDLE;
       }
       // On tick-anchored `fixed_set_piece` sectors (e.g. Core S1 Emerald Foothills airbase takeoff),
       // scroll the runway smoothly beneath the climbing plane during ticks `scrollStartTick..totalTicks-1`
@@ -978,7 +981,7 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
       if (seg.kind === 'fixed_set_piece') {
         t.scrollSpeedFx = seg.scrollSpeedFx;
         t.totalScrollPxFx += seg.scrollSpeedFx;
-        return { shouldSpawnBoss: null, sectorFinished: false };
+        return TIMELINE_RESULT_IDLE;
       }
     }
   }
@@ -992,8 +995,10 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
     case 'scroll_map':
       stepScrollMap(world, seg, registry);
       break;
-    case 'boss':
-      return { shouldSpawnBoss: stepBoss(world, seg, registry), sectorFinished: false };
+    case 'boss': {
+      const bossId = stepBoss(world, seg, registry);
+      return bossId === null ? TIMELINE_RESULT_IDLE : { shouldSpawnBoss: bossId, sectorFinished: false };
+    }
   }
-  return { shouldSpawnBoss: null, sectorFinished: false };
+  return TIMELINE_RESULT_IDLE;
 }

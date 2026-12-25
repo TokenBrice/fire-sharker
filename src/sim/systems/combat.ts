@@ -26,6 +26,8 @@ import {
   GAUGE_FULL,
   GRAB_ORDNANCE_SHOT_MULT,
   HEAVY_KILL_HITSTOP_TICKS,
+  MAX_ENEMIES,
+  MAX_ENEMY_BULLETS,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   PLAYER_MAX_X_FX,
@@ -53,7 +55,7 @@ import {
   absInt,
   clampInt,
   divTrunc,
-  fxAimVelocity,
+  fxAimVelocityInto,
   fxAtan2,
   fxCos,
   fxHypot,
@@ -65,6 +67,7 @@ import {
   maxInt,
   minInt,
   scaleBps,
+  type FxVec2,
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import {
@@ -256,9 +259,15 @@ function armoredCoreDamage(world: WorldState, e: EnemySlot, damageSub: number, r
   return scaleBps(damageSub, bossCoreArmorMultBps(world, registry));
 }
 
+const SECONDARY_DAMAGE_NONE = { applied: false, armored: false, dealt: 0 } as const;
+const SECONDARY_DAMAGE_RESULT = { applied: true, armored: false, dealt: 0 };
+const COMBAT_AIM_A: FxVec2 = { vx: 0, vy: 0 };
+const COMBAT_AIM_B: FxVec2 = { vx: 0, vy: 0 };
+
 /**
  * Secondary damage honoring per-group boss-core armor, `armorBps`, closed shutters, and the
  * `OVERHAUL_BOSS_BUDGET_BPS` 60-tick rail on boss parts (Overhaul procs, arcs, graze sparks).
+ * Returns a module-scoped scratch object on hits (every caller reads fields immediately before any next call).
  */
 function secondaryDamage(
   world: WorldState,
@@ -269,9 +278,8 @@ function secondaryDamage(
   shooter?: PlayerState,
   weaponLevel = 0,
 ): { readonly applied: boolean; readonly armored: boolean; readonly dealt: number } {
-  const none = { applied: false, armored: false, dealt: 0 } as const;
-  if (damageSub <= 0 || !e.active || e.hpSub <= 0 || enemyIntangible(e)) return none;
-  if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) return none;
+  if (damageSub <= 0 || !e.active || e.hpSub <= 0 || enemyIntangible(e)) return SECONDARY_DAMAGE_NONE;
+  if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) return SECONDARY_DAMAGE_NONE;
   const coreArmored = armoredCoreDamage(world, e, damageSub, registry);
   let dmg = coreArmored ?? damageSub;
   let armored = coreArmored !== null;
@@ -281,9 +289,9 @@ function secondaryDamage(
     if (effectiveArmor > 0) armored = true;
   }
   if (e.bossPartId !== null) {
-    if (shooter === undefined) return none;
+    if (shooter === undefined) return SECONDARY_DAMAGE_NONE;
     dmg = applyOverhaulBossBudget(shooter, world.tick, bossBudgetSubPerWindow(registry, shooter), dmg);
-    if (dmg <= 0) return none;
+    if (dmg <= 0) return SECONDARY_DAMAGE_NONE;
   }
   e.hpSub -= dmg;
   e.lastHitSource = source;
@@ -293,7 +301,9 @@ function secondaryDamage(
     recordPilotKill(shooter);
     setPendingKillWeaponLevel(world, e.uid, weaponLevel);
   }
-  return { applied: true, armored, dealt: dmg };
+  SECONDARY_DAMAGE_RESULT.armored = armored;
+  SECONDARY_DAMAGE_RESULT.dealt = dmg;
+  return SECONDARY_DAMAGE_RESULT;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1115,10 +1125,10 @@ function fireEscortVolley(world: WorldState, p: PlayerState): boolean {
   if (target === null) return false;
   const dx = target.x - p.wingmanX;
   const dy = target.y - p.wingmanY;
-  const aim = fxAimVelocity(dx, dy, SYSTEM_MODULE_PARAMS.hijackShotSpeedFx);
+  const aim = fxAimVelocityInto(dx, dy, SYSTEM_MODULE_PARAMS.hijackShotSpeedFx, COMBAT_AIM_A);
   const ang = fxAtan2(dy, dx);
   // The pair sits 2 px either side of the aim line.
-  const side = fxAimVelocity(-aim.vy, aim.vx, WINGMAN_SHOT_PAIR_OFFSET_FX >> 1);
+  const side = fxAimVelocityInto(-aim.vy, aim.vx, WINGMAN_SHOT_PAIR_OFFSET_FX >> 1, COMBAT_AIM_B);
   fireWingmanShot(world, p, p.wingmanX + side.vx, p.wingmanY + side.vy, aim.vx, aim.vy, ang);
   fireWingmanShot(world, p, p.wingmanX - side.vx, p.wingmanY - side.vy, aim.vx, aim.vy, ang);
   const ev = pushEvent(world.events, 'wingman_fired', world.tick, p.pilot);
@@ -1180,7 +1190,7 @@ export function stepHijackWingmen(world: WorldState, registry: ContentRegistry):
         p.wingmanX = tx;
         p.wingmanY = ty;
       } else {
-        const step = fxAimVelocity(tx - p.wingmanX, ty - p.wingmanY, prm.hijackFlySpeedFx);
+        const step = fxAimVelocityInto(tx - p.wingmanX, ty - p.wingmanY, prm.hijackFlySpeedFx, COMBAT_AIM_A);
         p.wingmanX += step.vx;
         p.wingmanY += step.vy;
       }
@@ -1347,7 +1357,8 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
   if (wasMax && p.chargeMintCooldownTicks === 0) p.chargeMintCooldownTicks = minRechargeTicks;
   p.iFrames =
     world.tick - p.lastShatterTick < SHATTER_CHAIN_WINDOW_TICKS ? SHATTER_IFRAMES_CHAIN_TICKS : SHATTER_IFRAMES_BASE_TICKS;
-  p.shatterWindowTicks = [p.shatterWindowTicks[1], world.tick];
+  p.shatterWindowTicks[0] = p.shatterWindowTicks[1];
+  p.shatterWindowTicks[1] = world.tick;
   p.lastShatterTick = world.tick;
   // Shatter Capacitor lockout (`180` base / `120` with Reactive Armor, floor `120`).
   p.capacitorLockoutTicks = effectiveShatterLockoutTicks(p);
@@ -1619,9 +1630,17 @@ function segmentsIntersect(
   return false;
 }
 
-/** Swept test while dashing, point test otherwise. */
+/** Swept test while dashing (with integer AABB reject before BigInt), point test otherwise. */
 function touchesPilot(p: PlayerState, x: number, y: number, radiusFx: number): boolean {
-  if (p.dashTicksRemaining > 0) return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, x, y, radiusFx);
+  if (p.dashTicksRemaining > 0) {
+    const r = absInt(radiusFx);
+    const minX = minInt(p.prevX, p.x);
+    const maxX = maxInt(p.prevX, p.x);
+    const minY = minInt(p.prevY, p.y);
+    const maxY = maxInt(p.prevY, p.y);
+    if (x + r < minX || x - r > maxX || y + r < minY || y - r > maxY) return false;
+    return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, x, y, radiusFx);
+  }
   return fxWithinRadius(p.x, p.y, x, y, radiusFx);
 }
 
@@ -1630,6 +1649,7 @@ function touchesPilot(p: PlayerState, x: number, y: number, radiusFx: number): b
  * Capsule beams (`b.isBeam && b.lengthFx > 0`) test the segment along `(b.angleAng, b.lengthFx)`
  * via `fxSegmentHitsCircle`, and when `swept` is true (Afterburner dash) perform exact
  * segment-vs-segment distance <= radius so dashing across a beam midpoint can never tunnel.
+ * Plain integer AABB bounds reject non-overlapping cases before any BigInt allocation.
  */
 function bulletTouchesPilot(
   p: PlayerState,
@@ -1637,15 +1657,33 @@ function bulletTouchesPilot(
   combinedRadiusFx: number,
   swept: boolean,
 ): boolean {
+  const r = absInt(combinedRadiusFx);
   if (!b.isBeam || b.lengthFx <= 0) {
-    if (swept) return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, b.x, b.y, combinedRadiusFx);
+    if (swept) {
+      const minX = minInt(p.prevX, p.x);
+      const maxX = maxInt(p.prevX, p.x);
+      const minY = minInt(p.prevY, p.y);
+      const maxY = maxInt(p.prevY, p.y);
+      if (b.x + r < minX || b.x - r > maxX || b.y + r < minY || b.y - r > maxY) return false;
+      return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, b.x, b.y, combinedRadiusFx);
+    }
     return fxWithinRadius(p.x, p.y, b.x, b.y, combinedRadiusFx);
   }
   const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
   const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
+  const bMinX = minInt(b.x, endX);
+  const bMaxX = maxInt(b.x, endX);
+  const bMinY = minInt(b.y, endY);
+  const bMaxY = maxInt(b.y, endY);
   if (!swept || (p.prevX === p.x && p.prevY === p.y)) {
+    if (p.x + r < bMinX || p.x - r > bMaxX || p.y + r < bMinY || p.y - r > bMaxY) return false;
     return fxSegmentHitsCircle(b.x, b.y, endX, endY, p.x, p.y, combinedRadiusFx);
   }
+  const pMinX = minInt(p.prevX, p.x);
+  const pMaxX = maxInt(p.prevX, p.x);
+  const pMinY = minInt(p.prevY, p.y);
+  const pMaxY = maxInt(p.prevY, p.y);
+  if (pMaxX + r < bMinX || pMinX - r > bMaxX || pMaxY + r < bMinY || pMinY - r > bMaxY) return false;
   return (
     segmentsIntersect(p.prevX, p.prevY, p.x, p.y, b.x, b.y, endX, endY) ||
     fxSegmentHitsCircle(b.x, b.y, endX, endY, p.prevX, p.prevY, combinedRadiusFx) ||
@@ -1767,7 +1805,7 @@ function pushPilotOutOfAirBoss(
     const requiredR = struckPart.bodyRadiusFx + pad;
     const dx = p.x - struckPart.x;
     const dy = p.y - struckPart.y;
-    const vel = dx === 0 && dy === 0 ? { vx: 0, vy: requiredR } : fxAimVelocity(dx, dy, requiredR);
+    const vel = fxAimVelocityInto(dx, dy, requiredR, COMBAT_AIM_A);
     const candX = clampInt(struckPart.x + vel.vx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
     const candY = clampInt(struckPart.y + vel.vy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
     if (isClearOfAirBossObstacles(world, candX, candY, bossX, bossY, hitR, hullBox, struckPart)) {
@@ -1906,9 +1944,15 @@ function shoveEnemyFrom(e: EnemySlot, x: number, y: number, pushFx: number): voi
   if (e.parentEnemyUid >= 0) return;
   const dx = e.x - x;
   const dy = e.y - y;
-  const push = dx === 0 && dy === 0 ? { vx: 0, vy: -pushFx } : fxAimVelocity(dx, dy, pushFx);
-  e.x = clampInt(e.x + push.vx, 0, PLAYFIELD_W_FX);
-  e.y = clampInt(e.y + push.vy, -ENEMY_PUSH_TOP_MARGIN_FX, PLAYFIELD_H_FX);
+  let vx = 0;
+  let vy = -pushFx;
+  if (dx !== 0 || dy !== 0) {
+    const push = fxAimVelocityInto(dx, dy, pushFx, COMBAT_AIM_A);
+    vx = push.vx;
+    vy = push.vy;
+  }
+  e.x = clampInt(e.x + vx, 0, PLAYFIELD_W_FX);
+  e.y = clampInt(e.y + vy, -ENEMY_PUSH_TOP_MARGIN_FX, PLAYFIELD_H_FX);
 }
 
 /**
@@ -2018,10 +2062,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
   // Snapshot pre-collision i-frame eligibility so a living pilot who shatters on this tick
   // (from a bullet, beam, ordnance blast, hull, pod, or hazard) is always ejected out of
   // any overlapping airborne boss hull/pod without ever taking a second hit on the same tick.
-  const hadZeroIFrames: readonly [boolean, boolean] = [
-    world.players[0].iFrames === 0,
-    world.players[1].iFrames === 0,
-  ];
+  const p0HadZeroIFrames = world.players[0].iFrames === 0;
+  const p1HadZeroIFrames = world.players[1].iFrames === 0;
 
   // Fuse-expired ordnance with blastRadiusFx > 0 detonates before per-pilot checks.
   const bullets = world.pools.enemyBullets;
@@ -2038,7 +2080,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
   const boss = world.boss;
   const bossDef = boss.active && boss.bossId !== null ? registry.bosses[boss.bossId] : undefined;
   const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
-  const hullIntangible = bossHullIntangible(world, registry);
+  const hullIntangible = airBossHullBox !== undefined ? bossHullIntangible(world, registry) : false;
 
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive') continue;
@@ -2192,7 +2234,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
     // bullet, beam, or ordnance blast) outside any overlapping airborne boss hull or live air-layer part. The
     // eject runs for every boss layer: a breached ground part lifted into the air layer (`layerOverride`) is as
     // solid as an airborne boss's pod.
-    if (bossDef !== undefined && p.status === 'Alive' && hadZeroIFrames[p.pilot] && p.iFrames > 0) {
+    if (bossDef !== undefined && p.status === 'Alive' && (p.pilot === 0 ? p0HadZeroIFrames : p1HadZeroIFrames) && p.iFrames > 0) {
       const enemies = world.pools.enemies;
       let overlapPart: EnemySlot | undefined;
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
@@ -2351,14 +2393,41 @@ function isSelfHittingPrimitive(s: PlayerShotSlot): boolean {
   return s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED;
 }
 
+/** Dense per-pass index of active loose ordnance slots in `enemyBullets` (exact ascending slot order). */
+const ACTIVE_ORDNANCE_INDICES = new Int32Array(MAX_ENEMY_BULLETS);
+/** Dense per-pass indices of active boss parts and live normal enemies (exact ascending slot order). */
+const ACTIVE_BOSS_ENEMY_INDICES = new Int32Array(BOSS_RESERVED_SLOTS);
+const ACTIVE_NORMAL_ENEMY_INDICES = new Int32Array(MAX_ENEMIES);
+
+function hasLiveSolidWall(world: WorldState): boolean {
+  const hazards = world.pools.hazards;
+  for (let i = 0; i < hazards.length; i++) {
+    const h = at(hazards, i);
+    if (h.active && h.kind === 'solid_wall' && h.telegraphTicks <= 0) return true;
+  }
+  return false;
+}
+
 function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
   const bullets = world.pools.enemyBullets;
+  let activeOrdnanceCount = 0;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    // A claw-held mine is resolved by `stepShotsVsHeldOrdnance` alone (one interception path, one detonation).
+    if (b.active && b.ordnanceKind !== 'none' && b.heldByEnemyUid < 0) {
+      ACTIVE_ORDNANCE_INDICES[activeOrdnanceCount] = i;
+      activeOrdnanceCount += 1;
+    }
+  }
+  if (activeOrdnanceCount === 0) return;
+
   for (const s of world.pools.playerShots) {
     if (!s.active || !s.ordnanceBreaker || isSelfHittingPrimitive(s)) continue;
     const isBastionPrimary = s.weaponId === 'wpn_flame' && !s.isInterceptor && s.genDepth === 0;
-    for (let i = 0; i < bullets.length; i++) {
+    for (let k = 0; k < activeOrdnanceCount; k++) {
+      const i = ACTIVE_ORDNANCE_INDICES[k]!;
       const b = at(bullets, i);
-      // A claw-held mine is resolved by `stepShotsVsHeldOrdnance` alone (one interception path, one detonation).
+      // Re-check `b.active` in case an earlier shot or chain blast retired this slot in the same tick.
       if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0 || s.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
       if (isBastionPrimary && interceptBackdraft(ctx, at(world.players, s.pilot), b, s as V07ShotSlotView)) {
@@ -2486,9 +2555,11 @@ function rayEntryFx(s: PlayerShotSlot, cx: number, cy: number, radiusFx: number)
  * and returns their count. A fast shot then always meets a shield or shutter before the core behind it, whichever
  * slot each part happens to sit in.
  */
-function orderBossHits(enemies: readonly EnemySlot[], s: PlayerShotSlot): number {
+function orderBossHits(enemies: readonly EnemySlot[], s: PlayerShotSlot, activeBossCount: number): number {
+  if (activeBossCount === 0) return 0;
   let count = 0;
-  for (let i = 0; i < BOSS_HIT_ORDER.length; i++) {
+  for (let b = 0; b < activeBossCount; b++) {
+    const i = ACTIVE_BOSS_ENEMY_INDICES[b]!;
     const e = at(enemies, i);
     if (!e.active || e.hpSub <= 0 || !shotHitsCircle(s, e.x, e.y, e.radiusFx)) continue;
     const entry = rayEntryFx(s, e.x, e.y, e.radiusFx);
@@ -2508,6 +2579,24 @@ function orderBossHits(enemies: readonly EnemySlot[], s: PlayerShotSlot): number
 function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
   const enemies = world.pools.enemies;
   const reservedSlots = BOSS_HIT_ORDER.length;
+  let activeBossCount = 0;
+  for (let i = 0; i < reservedSlots; i++) {
+    const e = at(enemies, i);
+    if (e.active && e.hpSub > 0) {
+      ACTIVE_BOSS_ENEMY_INDICES[activeBossCount] = i;
+      activeBossCount += 1;
+    }
+  }
+  let activeNormalCount = 0;
+  for (let i = reservedSlots; i < enemies.length; i++) {
+    const e = at(enemies, i);
+    if (e.active && e.hpSub > 0 && e.leadInTicks === 0 && !enemyIntangible(e)) {
+      ACTIVE_NORMAL_ENEMY_INDICES[activeNormalCount] = i;
+      activeNormalCount += 1;
+    }
+  }
+  const solidWallLive = hasLiveSolidWall(world);
+  if (!solidWallLive && activeBossCount === 0 && activeNormalCount === 0) return;
 
   for (const s of world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
@@ -2524,7 +2613,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
     // Core V2 (e): a materialized solid blast wall stops every shot except the Rail Cannon slug (D-083);
     // an outbound Kinetic Chakram deflects cleanly into its return sweep (rewound & re-aimed so it never
     // penetrates behind the wall), while a returning disc hitting a solid wall stops on the wall.
-    if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
+    if (solidWallLive && !shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
       if (isChakramDisc && shot.returnPhase === 0) {
         deflectOutboundChakram(ctx.tables, shot, shooter, -1);
       } else {
@@ -2539,10 +2628,10 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       continue;
     }
 
-    const bossHits = orderBossHits(enemies, shot);
-    // Boss slots first in entry order (k < 0), then the ordinary slots in pool order.
-    for (let k = -bossHits; k < enemies.length - reservedSlots; k++) {
-      const e = at(enemies, k < 0 ? BOSS_HIT_ORDER[bossHits + k]! : reservedSlots + k);
+    const bossHits = orderBossHits(enemies, shot, activeBossCount);
+    // Boss slots first in entry order (k < 0), then the live ordinary slots in ascending pool order.
+    for (let k = -bossHits; k < activeNormalCount; k++) {
+      const e = at(enemies, k < 0 ? BOSS_HIT_ORDER[bossHits + k]! : ACTIVE_NORMAL_ENEMY_INDICES[k]!);
       // v0.8 R1: spawn lead-in units are intangible until their authored spawn tick.
       // Core V2 (d): hidden / submerged parts and breach-cycle units never absorb shots (the shot flies on).
       if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || shot.hitUids.includes(e.uid)) continue;
@@ -2917,7 +3006,7 @@ function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
   const idx = allocEnemyBullet(world);
   if (idx === -1) return false;
   const b = at(world.pools.enemyBullets, idx);
-  const vel = fxAimVelocity(target.x - e.x, target.y - e.y, REVENGE_BULLET_SPEED_FX);
+  const vel = fxAimVelocityInto(target.x - e.x, target.y - e.y, REVENGE_BULLET_SPEED_FX, COMBAT_AIM_A);
   b.x = e.x;
   b.y = e.y;
   b.vx = vel.vx;
@@ -3251,16 +3340,22 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
   const bullets = world.pools.enemyBullets;
   const shots = world.pools.playerShots;
   retireOrphanedHeldOrdnance(world);
+  let solidWallChecked = false;
+  let solidWallLive = false;
   for (let i = 0; i < bullets.length; i++) {
     const b = at(bullets, i);
     if (!b.active || b.heldByEnemyUid < 0 || b.ordnanceKind === 'none') continue;
+    if (!solidWallChecked) {
+      solidWallLive = hasLiveSolidWall(world);
+      solidWallChecked = true;
+    }
     for (let j = 0; j < shots.length; j++) {
       const shot = at(shots, j) as V07ShotSlotView;
       if (!shot.active || shot.isInterceptor || shot.isBombShrapnel || shot.isShrapnel || isSelfHittingPrimitive(shot)) continue;
       if (!isShotActivated(shot, world.tick) || shot.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(shot, b.x, b.y, HELD_ORDNANCE_SHOT_RADIUS_FX)) continue;
       // A solid blast wall stops the shot here exactly as it does in `stepShotsVsEnemies`.
-      if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) continue;
+      if (solidWallLive && !shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) continue;
       b.hpSub -= shot.damageSub;
       pushHitUidRing(shot, b.uid);
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
@@ -3303,9 +3398,15 @@ export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegist
   if (!boss.active || boss.bossId === null) return;
   const bullets = world.pools.enemyBullets;
   const enemies = world.pools.enemies;
+  let solidWallChecked = false;
+  let solidWallLive = false;
   for (let i = 0; i < bullets.length; i++) {
     const b = at(bullets, i);
     if (!b.active || !b.isBeam || !b.friendlyFire || b.telegraphTicks > 0 || b.ageTicks <= 0) continue;
+    if (!solidWallChecked) {
+      solidWallLive = hasLiveSolidWall(world);
+      solidWallChecked = true;
+    }
     const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
     const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
     for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
@@ -3316,7 +3417,7 @@ export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegist
       if (fxWithinRadius(b.x, b.y, e.x, e.y, e.radiusFx)) continue;
       if (!fxSegmentHitsCircle(b.x, b.y, endX, endY, e.x, e.y, b.radiusFx + e.radiusFx)) continue;
       // Solid blast walls cut friendly-fire beams before they reach the part.
-      if (solidWallBlocksSegment(world, b.x, b.y, e.x, e.y, b.radiusFx)) continue;
+      if (solidWallLive && solidWallBlocksSegment(world, b.x, b.y, e.x, e.y, b.radiusFx)) continue;
       const shooter = nearestAlivePilotTo(world, e.x, e.y);
       if (shooter === null) continue;
       const res = secondaryDamage(world, e, scaleBps(b.damageSub, FRIENDLY_FIRE_BOSS_PART_MULT_BPS), 'shot', registry, shooter, 0);

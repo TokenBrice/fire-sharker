@@ -51,7 +51,7 @@ import {
   absInt,
   clampInt,
   divTrunc,
-  fxAimVelocity,
+  fxAimVelocityInto,
   fxAtan2,
   fxCos,
   fxHypot,
@@ -61,6 +61,7 @@ import {
   maxInt,
   minInt,
   scaleBps,
+  type FxVec2,
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import {
@@ -328,6 +329,15 @@ function activeBossMotion(boss: BossRuntimeState, bossDef: BossDef): BossMotionD
   return activeBossPhase(boss, bossDef).motion ?? bossDef.motion;
 }
 
+const PART_POS = { x: 0, y: 0 };
+const BOSS_AIM_SCRATCH: FxVec2 = { vx: 0, vy: 0 };
+const FORM_PHASE_RANGE = { start: 0, end: 0 };
+const PRESENCE_LIVE = { presence: 0, submerged: 0, surfacing: false } as const;
+const PRESENCE_DIVE = { presence: 2, submerged: 2, surfacing: false } as const;
+const PRESENCE_SUBMERGED = { presence: 3, submerged: 1, surfacing: false } as const;
+const PRESENCE_SURFACING = { presence: 2, submerged: 2, surfacing: true } as const;
+
+/** Writes the solved legacy part offset into `PART_POS` (module-private scratch; callers read `.x`/`.y` immediately). */
 function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDef): { x: number; y: number } {
   // (S2) A turned root body carries its plain offsets with it (bow-on <-> broadside rotates the whole mount).
   const rootAng = boss.bodyAng1024.length > 0 ? at(boss.bodyAng1024, 0) : 0;
@@ -367,7 +377,9 @@ function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDe
     x = clampInt(x + sign * orbitDx, 0, PLAYFIELD_W_FX);
     y += -sign * orbitDy;
   }
-  return { x, y };
+  PART_POS.x = x;
+  PART_POS.y = y;
+  return PART_POS;
 }
 
 function spawnBossPart(
@@ -823,7 +835,7 @@ function slewBossToward(boss: BossRuntimeState, targetX: number, targetY: number
     boss.x = clampedX;
     boss.y = clampedY;
   } else {
-    const vel = fxAimVelocity(dx, dy, step);
+    const vel = fxAimVelocityInto(dx, dy, step, BOSS_AIM_SCRATCH);
     boss.x = clampInt(boss.x + vel.vx, 0, PLAYFIELD_W_FX);
     boss.y = clampInt(boss.y + vel.vy, 0, PLAYFIELD_H_FX);
   }
@@ -913,7 +925,7 @@ function stepBossMotion(world: WorldState, bossDef: BossDef): void {
           if (wp.dwellTicks > 0) ms.dwellTicks = wp.dwellTicks;
           else ms.waypointIndex = (idx + 1) % motion.points.length;
         } else {
-          const vel = fxAimVelocity(wp.xFx - boss.x, wp.yFx - boss.y, step);
+          const vel = fxAimVelocityInto(wp.xFx - boss.x, wp.yFx - boss.y, step, BOSS_AIM_SCRATCH);
           boss.x += vel.vx;
           boss.y += vel.vy;
         }
@@ -1231,11 +1243,13 @@ function armPhaseTimersOnce(boss: BossRuntimeState, phase: BossPhaseDef): void {
  * `[phaseStart, phaseEnd]`: the active form's contiguous slice of the concatenated `phases` table. Only
  * `advanceBossForm` crosses from one form's slice into the next.
  */
-function activeFormPhaseRange(bossDef: BossDef, formIndex: number): { start: number; end: number } {
+function activeFormPhaseRange(bossDef: BossDef, formIndex: number): { readonly start: number; readonly end: number } {
   const starts = formPhaseStarts(bossDef);
   const start = at(starts, clampInt(formIndex, 0, starts.length - 1)) as number;
   const end = formIndex + 1 < starts.length ? (at(starts, formIndex + 1) as number) - 1 : bossDef.phases.length - 1;
-  return { start, end };
+  FORM_PHASE_RANGE.start = start;
+  FORM_PHASE_RANGE.end = end;
+  return FORM_PHASE_RANGE;
 }
 
 /** Phase the current core HP has reached under `core_hp` thresholds; never behind `boss.phaseIndex`. */
@@ -1314,12 +1328,12 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
     }
   }
 
-  const formRange = activeFormPhaseRange(bossDef, boss.formIndex);
   if (bossDef.phaseTrigger === 'parts_destroyed') {
+    const formRangeEnd = activeFormPhaseRange(bossDef, boss.formIndex).end;
     armPhaseTimersOnce(boss, at(bossDef.phases, boss.phaseIndex));
     // The stage gate stops at the active form's last phase; only the form swap crosses into the next slice.
     const startPhaseIndex = boss.phaseIndex;
-    while (boss.phaseIndex < formRange.end) {
+    while (boss.phaseIndex < formRangeEnd) {
       if (countAliveRequiredPartsForPhase(world, bossDef, boss.phaseIndex) > 0) break;
       const prevPhaseIndex = boss.phaseIndex;
       const prevPhase = at(bossDef.phases, prevPhaseIndex);
@@ -2027,7 +2041,7 @@ function fireAttack(
       if (attack.bulletCount === 1 && speedFx > 0) {
         // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
         const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
-        const velocity = target !== null ? fxAimVelocity(target.x - x, target.y - y, speedFx) : undefined;
+        const velocity = target !== null ? fxAimVelocityInto(target.x - x, target.y - y, speedFx, BOSS_AIM_SCRATCH) : undefined;
         emitBullet(world, registry, x, y, baseAngle, attack, sourceUid, velocity);
         break;
       }
@@ -2925,7 +2939,7 @@ function solvePartTransform(
             x = targetX;
             y = targetY;
           } else {
-            const vel = fxAimVelocity(dx, dy, BOSS_PATH_MAX_STEP_FX);
+            const vel = fxAimVelocityInto(dx, dy, BOSS_PATH_MAX_STEP_FX, BOSS_AIM_SCRATCH);
             x = clampInt(fromX + vel.vx, 0, PLAYFIELD_W_FX);
             y = clampInt(fromY + vel.vy, 0, PLAYFIELD_H_FX);
           }
@@ -3015,7 +3029,7 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
         boss.bodyXFx[i] = targetX;
         boss.bodyYFx[i] = targetY;
       } else {
-        const vel = fxAimVelocity(targetX - bodyX, targetY - bodyY, step);
+        const vel = fxAimVelocityInto(targetX - bodyX, targetY - bodyY, step, BOSS_AIM_SCRATCH);
         boss.bodyXFx[i] = clampInt(bodyX + vel.vx, 0, PLAYFIELD_W_FX);
         boss.bodyYFx[i] = clampInt(bodyY + vel.vy, 0, PLAYFIELD_H_FX);
       }
@@ -3046,16 +3060,16 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
 function partPresenceAt(
   boss: BossRuntimeState,
   cycle: BossPresenceCycleDef,
-): { presence: 0 | 2 | 3; submerged: 0 | 1 | 2; surfacing: boolean } {
+): { readonly presence: 0 | 2 | 3; readonly submerged: 0 | 1 | 2; readonly surfacing: boolean } {
   const warning = maxInt(0, cycle.warningTicks);
   const total = maxInt(1, cycle.surfaceTicks + warning + cycle.submergedTicks + warning);
   let t = (cycle.phaseRelative === true ? boss.phaseTicks : boss.elapsedTicks) % total;
   if (t < 0) t += total;
-  if (t < cycle.surfaceTicks) return { presence: 0, submerged: 0, surfacing: false };
+  if (t < cycle.surfaceTicks) return PRESENCE_LIVE;
   t -= cycle.surfaceTicks;
-  if (t < warning) return { presence: 2, submerged: 2, surfacing: false }; // dive ripple
-  if (t - warning < cycle.submergedTicks) return { presence: 3, submerged: 1, surfacing: false }; // submerged
-  return { presence: 2, submerged: 2, surfacing: true }; // surfacing sonar
+  if (t < warning) return PRESENCE_DIVE; // dive ripple
+  if (t - warning < cycle.submergedTicks) return PRESENCE_SUBMERGED; // submerged
+  return PRESENCE_SURFACING; // surfacing sonar
 }
 
 /**
@@ -3426,7 +3440,7 @@ function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef: BossD
         boss.x = laggedX;
         boss.y = hoverY;
       } else {
-        const vel = fxAimVelocity(laggedX - boss.x, hoverY - boss.y, step);
+        const vel = fxAimVelocityInto(laggedX - boss.x, hoverY - boss.y, step, BOSS_AIM_SCRATCH);
         boss.x = clampInt(boss.x + vel.vx, 0, PLAYFIELD_W_FX);
         boss.y = clampInt(boss.y + vel.vy, 0, PLAYFIELD_H_FX);
       }

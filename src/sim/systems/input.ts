@@ -27,13 +27,20 @@ const LATCH_ACTIVE_DIR_VALID = 1 << 15;
 /** Latch bits that describe the ACTIVE tap's direction and never count as button edges. */
 const LATCH_DIR_BITS = DIR_MASK | LATCH_ACTIVE_DIR_VALID;
 
+/** Zero-alloc scratch returned by `stepInputAndTimers` (single-tick synchronous use; never held across ticks). */
+const INPUT_FRAME_SCRATCH: InputFrame = {
+  pressed: [0, 0],
+  held: [0, 0],
+};
+
 /**
  * v0.8 R2: latches rising-edge inputs pressed during a hit-stop freeze so a tap-and-release strictly
  * inside `hitStopTicks > 0` fires on the first live tick without double-firing buttons held from before the freeze.
  */
 export function latchHitStopInputs(world: WorldState, p1Input: number, p2Input: number): void {
   const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
-  for (const pilot of [0, 1] as const) {
+  for (let i = 0; i < 2; i++) {
+    const pilot = i as 0 | 1;
     const p = world.players[pilot];
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
     if (!takeoffLocked) {
@@ -49,15 +56,20 @@ export function latchHitStopInputs(world: WorldState, p1Input: number, p2Input: 
 }
 
 export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: number): InputFrame {
-  const pressed: [number, number] = [0, 0];
-  const held: [number, number] = [0, 0];
+  const pressed = INPUT_FRAME_SCRATCH.pressed;
+  const held = INPUT_FRAME_SCRATCH.held;
+  pressed[0] = 0;
+  pressed[1] = 0;
+  held[0] = 0;
+  held[1] = 0;
   const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
   const inBossVictoryGrace =
     world.timeline.sectorClearInvuln &&
     !world.boss.timedOut &&
     (world.boss.defeated || world.boss.bossId === null);
 
-  for (const pilot of [0, 1] as const) {
+  for (let i = 0; i < 2; i++) {
+    const pilot = i as 0 | 1;
     const p = world.players[pilot];
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
     const latched = p.hitStopLatchedInputMask & INPUT_MASK;
@@ -102,5 +114,5 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
     if (p.active) dispatchActiveModule(world, p, canAct ? rising : 0, canAct ? activeMask : 0);
   }
 
-  return { pressed, held };
+  return INPUT_FRAME_SCRATCH;
 }
