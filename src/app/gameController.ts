@@ -1697,19 +1697,6 @@ export class GameController implements GameActions {
     this.fpsWindowStartMs = performance.now();
     this.loop.start();
     this.pushSnapshot();
-    if (!this.disableRenderer && !this.createRenderer && typeof window !== 'undefined') {
-      const win = window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        cancelIdleCallback?: (handle: number) => void;
-      };
-      if (typeof win.requestIdleCallback === 'function') {
-        const handle = win.requestIdleCallback(() => prefetchPixiRenderer(), { timeout: 1_500 });
-        this.disposers.push(() => win.cancelIdleCallback?.(handle));
-      } else {
-        const timer = setTimeout(() => prefetchPixiRenderer(), 1_200);
-        this.disposers.push(() => clearTimeout(timer));
-      }
-    }
   }
 
   destroy(): void {
@@ -2467,6 +2454,9 @@ export class GameController implements GameActions {
   }
 
   private enterCombat(world: WorldState, seed: number, seq: number): void {
+    if (!this.disableRenderer && !this.createRenderer) {
+      prefetchPixiRenderer();
+    }
     this.world = world;
     this.hudTickWindowEnd = 0;
     this.lastHudPilotLevels = [world.players[0].weaponLevel, world.players[1].weaponLevel];

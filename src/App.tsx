@@ -47,24 +47,6 @@ export function App() {
   }, [controller]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const prefetch = (): void => {
-      void loadCombatFrame().catch(() => undefined);
-      void loadCombatOverlays().catch(() => undefined);
-    };
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (handle: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const handle = win.requestIdleCallback(prefetch, { timeout: 1_200 });
-      return () => win.cancelIdleCallback?.(handle);
-    }
-    const timer = setTimeout(prefetch, 800);
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
     if (inCombat) setLobby(false);
   }, [inCombat]);
 
