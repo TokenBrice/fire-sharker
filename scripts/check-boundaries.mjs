@@ -37,6 +37,7 @@ const BANNED_SIM_IDENTIFIERS = new Set([
   'TextDecoder',
   'globalThis',
   'parseFloat',
+  'Reflect',
 ]);
 
 const BANNED_MATH_METHODS = new Set([
@@ -207,6 +208,45 @@ function getLayer(rel) {
   return m ? m[1] : 'root';
 }
 
+/**
+ * Extract the static non-glob directory prefix from a Vite `import.meta.glob` pattern.
+ * @param {string} pattern
+ */
+function extractGlobPrefix(pattern) {
+  const clean = pattern.split('?')[0];
+  const globIdx = clean.search(/[*?[\]{}()]/);
+  if (globIdx === -1) return { prefix: clean, isGlob: false };
+  const beforeGlob = clean.slice(0, globIdx);
+  const lastSlash = beforeGlob.lastIndexOf('/');
+  const dirPrefix = lastSlash >= 0 ? beforeGlob.slice(0, lastSlash + 1) : './';
+  return { prefix: dirPrefix, isGlob: true };
+}
+
+/** @param {string} fromFile @param {string} dirPrefix */
+function resolveGlobDirRel(fromFile, dirPrefix) {
+  for (const [alias, targetBase] of Object.entries(ALIAS_MAP)) {
+    if (dirPrefix.startsWith(alias)) {
+      return toRelPosix(path.join(targetBase, dirPrefix.slice(alias.length)));
+    }
+  }
+  if (dirPrefix.startsWith('/src/')) {
+    return toRelPosix(path.join(rootDir, dirPrefix.slice(1)));
+  }
+  if (dirPrefix === '/src' || dirPrefix === '/src/') {
+    return 'src';
+  }
+  if (dirPrefix.startsWith('src/') || dirPrefix === 'src') {
+    return toRelPosix(path.join(rootDir, dirPrefix));
+  }
+  if (dirPrefix.startsWith('.')) {
+    return toRelPosix(path.resolve(path.dirname(fromFile), dirPrefix));
+  }
+  if (dirPrefix.startsWith('/')) {
+    return toRelPosix(path.join(rootDir, dirPrefix.slice(1)));
+  }
+  return null;
+}
+
 const violations = [];
 /** @type {Map<string, Set<string>>} */
 const valueImportGraph = new Map();
@@ -232,13 +272,8 @@ for (const filePath of collectFiles(srcDir)) {
   const isFmWorklet = rel === 'src/audio/fmWorklet.ts';
   const isPlatform = layer === 'platform';
 
-  /** @param {ts.Node} node @param {string} spec @param {boolean} isTypeOnly */
-  function checkImport(node, spec, isTypeOnly) {
-    // Allow CSS imports in ui/root
-    if (spec.endsWith('.css') && (layer === 'ui' || layer === 'root')) return;
-    // Allow Vite ?worker / ?url asset imports in audio/platform
-    const cleanSpec = spec.split('?')[0];
-    const targetRel = resolveTargetRel(filePath, cleanSpec);
+  /** @param {ts.Node} node @param {string} spec @param {string} cleanSpec @param {string | null} targetRel @param {boolean} isTypeOnly */
+  function checkResolvedTarget(node, spec, cleanSpec, targetRel, isTypeOnly) {
     if (!isTypeOnly && targetRel && targetRel.startsWith('src/') && /\.(ts|tsx)$/.test(targetRel)) {
       let edges = valueImportGraph.get(rel);
       if (!edges) {
@@ -376,6 +411,44 @@ for (const filePath of collectFiles(srcDir)) {
     }
   }
 
+  /** @param {ts.Node} node @param {string} spec @param {boolean} isTypeOnly */
+  function checkImport(node, spec, isTypeOnly) {
+    // Allow CSS imports in ui/root
+    if (spec.endsWith('.css') && (layer === 'ui' || layer === 'root')) return;
+    // Allow Vite ?worker / ?url asset imports in audio/platform
+    const cleanSpec = spec.split('?')[0];
+    const targetRel = resolveTargetRel(filePath, cleanSpec);
+    checkResolvedTarget(node, spec, cleanSpec, targetRel, isTypeOnly);
+  }
+
+  /** @param {ts.Node} node @param {string} pattern */
+  function checkGlobPattern(node, pattern) {
+    if (pattern.startsWith('!')) return; // Vite exclusion pattern
+    const { prefix, isGlob } = extractGlobPrefix(pattern);
+    if (!isGlob) {
+      checkImport(node, prefix, false);
+      return;
+    }
+    const cleanSpec = pattern.split('?')[0];
+    const dirRel = resolveGlobDirRel(filePath, prefix);
+    if (dirRel === null) {
+      checkResolvedTarget(node, pattern, cleanSpec, null, false);
+      return;
+    }
+    if (dirRel === '' || dirRel === '.' || dirRel === 'src') {
+      if (layer !== 'app' && layer !== 'root') {
+        report(
+          sf,
+          node,
+          'COMPUTED_IMPORT',
+          `Broad import.meta.glob '${pattern}' spans '${dirRel || '.'}/' across layers and is forbidden in ${layer}/`,
+        );
+      }
+      return;
+    }
+    checkResolvedTarget(node, pattern, cleanSpec, `${dirRel}/*`, false);
+  }
+
   /** @param {ts.Node} node */
   function visit(node) {
     // 1. Static imports / re-exports
@@ -397,6 +470,13 @@ for (const filePath of collectFiles(srcDir)) {
           node.exportClause.elements.length > 0 &&
           node.exportClause.elements.every((el) => el.isTypeOnly));
       checkImport(node, node.moduleSpecifier.text, isExportTypeOnly);
+    } else if (ts.isImportTypeNode(node)) {
+      const arg = node.argument;
+      if (ts.isLiteralTypeNode(arg) && ts.isStringLiteralLike(arg.literal)) {
+        checkImport(node, arg.literal.text, true);
+      } else {
+        report(sf, node, 'COMPUTED_IMPORT', 'Use a literal module specifier for import() types');
+      }
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const spec = node.arguments[0];
       if (spec && ts.isNoSubstitutionTemplateLiteral(spec) && isSimOrContent) {
@@ -409,6 +489,35 @@ for (const filePath of collectFiles(srcDir)) {
         // The stage registry imports file: JSON URLs in Node tests. All other imports must be auditable.
         report(sf, node, 'COMPUTED_IMPORT', 'Use a literal module specifier for dynamic imports');
       }
+    } else if (
+      ts.isCallExpression(node) &&
+      ((ts.isPropertyAccessExpression(node.expression) &&
+        (node.expression.name.text === 'glob' || node.expression.name.text === 'globEager') &&
+        ts.isMetaProperty(node.expression.expression) &&
+        node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+        node.expression.expression.name.text === 'meta') ||
+        (ts.isElementAccessExpression(node.expression) &&
+          ts.isStringLiteralLike(node.expression.argumentExpression) &&
+          (node.expression.argumentExpression.text === 'glob' ||
+            node.expression.argumentExpression.text === 'globEager') &&
+          ts.isMetaProperty(node.expression.expression) &&
+          node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+          node.expression.expression.name.text === 'meta'))
+    ) {
+      const firstArg = node.arguments[0];
+      if (firstArg && ts.isStringLiteralLike(firstArg)) {
+        checkGlobPattern(node, firstArg.text);
+      } else if (firstArg && ts.isArrayLiteralExpression(firstArg)) {
+        for (const el of firstArg.elements) {
+          if (ts.isStringLiteralLike(el)) {
+            checkGlobPattern(node, el.text);
+          } else {
+            report(sf, el, 'COMPUTED_IMPORT', 'Use literal glob patterns in import.meta.glob(...)');
+          }
+        }
+      } else {
+        report(sf, node, 'COMPUTED_IMPORT', 'Use literal glob patterns in import.meta.glob(...)');
+      }
     }
 
     // 1b. TAURI_LAYER_LEAK: ban __TAURI__ / __TAURI_INTERNALS__ identifiers, property accesses, and string subscripts outside src/platform/
@@ -417,12 +526,12 @@ for (const filePath of collectFiles(srcDir)) {
         report(sf, node, 'TAURI_LAYER_LEAK', `Tauri global '${node.text}' forbidden outside src/platform/`);
       } else if (
         ts.isElementAccessExpression(node) &&
-        ts.isStringLiteral(node.argumentExpression) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
         BANNED_TAURI_GLOBALS.has(node.argumentExpression.text)
       ) {
         report(sf, node, 'TAURI_LAYER_LEAK', `Tauri global subscript '${node.argumentExpression.text}' forbidden outside src/platform/`);
       } else if (
-        ts.isStringLiteral(node) &&
+        ts.isStringLiteralLike(node) &&
         BANNED_TAURI_GLOBALS.has(node.text) &&
         ts.isBinaryExpression(node.parent) &&
         node.parent.operatorToken.kind === ts.SyntaxKind.InKeyword
@@ -448,7 +557,7 @@ for (const filePath of collectFiles(srcDir)) {
         }
       } else if (
         ts.isElementAccessExpression(node) &&
-        ts.isStringLiteral(node.argumentExpression) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
         BANNED_WORKLET_GLOBALS.has(node.argumentExpression.text)
       ) {
         report(
@@ -480,9 +589,39 @@ for (const filePath of collectFiles(srcDir)) {
           (ts.isMethodDeclaration(parent) && parent.name === node) ||
           (ts.isTypeReferenceNode(parent) && parent.typeName === node) ||
           (ts.isEnumMember(parent) && parent.name === node) ||
-          (ts.isBindingElement(parent) && parent.propertyName === node);
+          (ts.isBindingElement(parent) && parent.propertyName === node && node.text !== 'parseFloat');
         if (!isPropName) {
           report(sf, node, 'SIM_BANNED_GLOBAL', `Non-deterministic/DOM global '${node.text}' forbidden in ${layer}/`);
+        }
+      }
+
+      if (ts.isBindingElement(node)) {
+        const propKey = node.propertyName
+          ? ts.isIdentifier(node.propertyName) || ts.isStringLiteralLike(node.propertyName)
+            ? node.propertyName.text
+            : ts.isComputedPropertyName(node.propertyName) && ts.isStringLiteralLike(node.propertyName.expression)
+              ? node.propertyName.expression.text
+              : null
+          : null;
+        const nameKey = ts.isIdentifier(node.name) ? node.name.text : null;
+        if (propKey === 'constructor' || nameKey === 'constructor') {
+          report(sf, node, 'SIM_BANNED_CONSTRUCTOR', `Destructuring 'constructor' forbidden in ${layer}/`);
+        }
+        if (propKey === 'parseFloat' || nameKey === 'parseFloat') {
+          report(sf, node, 'SIM_BANNED_FLOAT_PARSE', `Destructuring 'parseFloat' forbidden in ${layer}/ (use integer helpers)`);
+        }
+        if (
+          propKey === 'localeCompare' ||
+          propKey?.startsWith('toLocale') ||
+          nameKey === 'localeCompare' ||
+          nameKey?.startsWith('toLocale')
+        ) {
+          report(
+            sf,
+            node,
+            'SIM_BANNED_LOCALE',
+            `Destructuring locale-dependent method '${propKey ?? nameKey}' forbidden in ${layer}/`,
+          );
         }
       }
 
@@ -505,26 +644,35 @@ for (const filePath of collectFiles(srcDir)) {
         }
       }
 
-      // Ban localeCompare / toLocale*
+      // Ban localeCompare / toLocale* (property access and string/template subscripts)
       if (
-        ts.isPropertyAccessExpression(node) &&
-        (node.name.text === 'localeCompare' || node.name.text.startsWith('toLocale'))
+        (ts.isPropertyAccessExpression(node) &&
+          (node.name.text === 'localeCompare' || node.name.text.startsWith('toLocale'))) ||
+        (ts.isElementAccessExpression(node) &&
+          ts.isStringLiteralLike(node.argumentExpression) &&
+          (node.argumentExpression.text === 'localeCompare' || node.argumentExpression.text.startsWith('toLocale')))
       ) {
-        report(sf, node, 'SIM_BANNED_LOCALE', `Locale-dependent method '${node.name.text}' forbidden in ${layer}/`);
+        const name = ts.isPropertyAccessExpression(node) ? node.name.text : node.argumentExpression.text;
+        report(sf, node, 'SIM_BANNED_LOCALE', `Locale-dependent method '${name}' forbidden in ${layer}/`);
       }
 
-      // Ban .constructor / ['constructor'] dynamic codegen escape hatches
+      // Ban .constructor / ['constructor'] / [`constructor`] dynamic codegen escape hatches
       if (
         (ts.isPropertyAccessExpression(node) && node.name.text === 'constructor') ||
         (ts.isElementAccessExpression(node) &&
-          ts.isStringLiteral(node.argumentExpression) &&
+          ts.isStringLiteralLike(node.argumentExpression) &&
           node.argumentExpression.text === 'constructor')
       ) {
         report(sf, node, 'SIM_BANNED_CONSTRUCTOR', `'.constructor' member access forbidden in ${layer}/`);
       }
 
-      // Ban Number.parseFloat / .parseFloat (bare parseFloat is caught via BANNED_SIM_IDENTIFIERS)
-      if (ts.isPropertyAccessExpression(node) && node.name.text === 'parseFloat') {
+      // Ban Number.parseFloat / ['parseFloat'] / [`parseFloat`] (bare parseFloat is caught via BANNED_SIM_IDENTIFIERS)
+      if (
+        (ts.isPropertyAccessExpression(node) && node.name.text === 'parseFloat') ||
+        (ts.isElementAccessExpression(node) &&
+          ts.isStringLiteralLike(node.argumentExpression) &&
+          node.argumentExpression.text === 'parseFloat')
+      ) {
         report(sf, node, 'SIM_BANNED_FLOAT_PARSE', `'parseFloat' forbidden in ${layer}/ (use integer helpers)`);
       }
 

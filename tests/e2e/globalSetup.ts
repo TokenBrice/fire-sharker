@@ -3,13 +3,14 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const ROOT_FILES = ['index.html', 'vite.config.ts'] as const;
-const SOURCE_DIRS = ['src', 'public'] as const;
+const ROOT_FILES = ['index.html', 'vite.config.ts', 'package.json', 'pnpm-lock.yaml'] as const;
+const SOURCE_DIRS = ['src', 'assets', 'public'] as const;
 
 /**
  * Playwright globalSetup: fail fast when `dist/index.html` is missing or older than
- * `src/`, `index.html`, `vite.config.ts`, or `public/` so E2E runs never test a stale
- * production bundle. Matches `tools/gfx/capture.mjs` freshness semantics and honors
+ * `src/`, `assets/`, `public/`, `index.html`, `vite.config.ts`, `package.json`, or
+ * `pnpm-lock.yaml` so E2E runs never test a stale production bundle. Mirrors
+ * `tools/gfx/capture.mjs` freshness semantics (plus dependency manifests) and honors
  * `PLAYWRIGHT_ALLOW_STALE=1` as an explicit escape hatch.
  */
 export default function globalSetup(): void {

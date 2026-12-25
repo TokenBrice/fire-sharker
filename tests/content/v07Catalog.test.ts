@@ -1215,6 +1215,7 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
 
     // Dynamically partition modules into stat-mutating vs flag-only (so any future stat-mutating module is auto-included).
     const statBits: number[] = [];
+    const flagBits: number[] = [];
     let allFlagOnlyMask = 0;
     for (const modId of SYSTEM_MODULE_ORDER) {
       const def = TABLES.systemModules[modId];
@@ -1228,6 +1229,7 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
       if (declaredStat || numericChanged(out, base)) {
         statBits.push(bit);
       } else {
+        flagBits.push(bit);
         allFlagOnlyMask |= bit;
         assertCaps(bit);
       }
@@ -1236,7 +1238,8 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     assertCaps(allFlagOnlyMask);
     expect(numericChanged(out, base)).toBe(false);
 
-    // Exhaustively check all 2^k subsets of stat-mutating modules, both bare and OR'd with all flag-only modules.
+    // Exhaustively check all 2^k subsets of stat-mutating modules: bare, OR'd with all flag-only modules,
+    // OR'd with every single flag-only module, and OR'd with every unordered pair of flag-only modules.
     const subsets = 1 << statBits.length;
     for (let s = 0; s < subsets; s++) {
       let statMask = 0;
@@ -1245,6 +1248,13 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
       }
       assertCaps(statMask);
       assertCaps(statMask | allFlagOnlyMask);
+      for (let a = 0; a < flagBits.length; a++) {
+        const withA = statMask | flagBits[a]!;
+        assertCaps(withA);
+        for (let b = a + 1; b < flagBits.length; b++) {
+          assertCaps(withA | flagBits[b]!);
+        }
+      }
     }
   });
 
