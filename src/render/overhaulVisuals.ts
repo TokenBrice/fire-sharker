@@ -21,7 +21,6 @@ export function hasOverhaul(mask: number, id: WeaponUpgradeId): boolean {
 
 /** Pre-resolved card bits used on hot render paths (zero per-frame table lookups). */
 export const OVERHAUL_BITS = {
-  flameJetLance: overhaulBit('wu_flame_lance_1'),
   flameRecoilDrive: overhaulBit('wu_flame_napalm_1'),
   flameBeacons: overhaulBit('wu_flame_napalm_2'),
   flameIronCurtain: overhaulBit('wu_flame_napalm_3'),

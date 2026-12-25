@@ -517,6 +517,43 @@ export function huskKindForEnemyId(enemyId: EnemyId | (string & {}) | null): Hus
   }
 }
 
+/**
+ * Core S7–S10 land enemies whose bespoke per-enemy `wreckOf` sprites live in `core-s{7,8,9,10}-units`
+ * rather than legacy husk aliases. Explicitly excludes `enemy_infantry_squad` and `enemy_heavy_turret`
+ * (and sea vessels routed via `surface === 'water'`) so no phantom smoke spawns without an authored wreck.
+ */
+const PER_ENEMY_WRECK_IDS: ReadonlySet<string> = new Set<string>([
+  // Core S7 (5)
+  'enemy_caldera_phalanx',
+  'enemy_slag_burrower',
+  'enemy_slag_valve',
+  'enemy_ignis_drill_head',
+  'enemy_ignis_drill_seg',
+  // Core S8 (1 land rig structure)
+  'enemy_aegis_rig_projector',
+  // Core S9 (12)
+  'enemy_rail_mortar_wagon',
+  'enemy_rail_hound',
+  'enemy_searchlight_tower',
+  'enemy_conduit_relay',
+  'enemy_bastion_aegis_projector',
+  'enemy_blast_door_l',
+  'enemy_blast_door_r',
+  'enemy_ironwake_loco',
+  'enemy_ironwake_armor',
+  'enemy_ironwake_flak',
+  'enemy_ironwake_cannon',
+  'enemy_ironwake_coupler',
+  // Core S10 (2)
+  'enemy_sovereign_catapult_silo',
+  'enemy_deck_supercannon',
+]);
+
+/** True when a land enemy has an authored per-enemy `wreckOf` sprite even when `huskKindForEnemyId` is `'none'`. */
+export function hasPerEnemyWreck(enemyId: EnemyId | (string & {}) | null): boolean {
+  return enemyId !== null && PER_ENEMY_WRECK_IDS.has(enemyId);
+}
+
 /** Fallback semantic husk kind for same-tick spawn+kill ground enemies (by `SimEventSize`). */
 export function huskKindForFallbackSize(size: SimEventSize): HuskKind {
   switch (size) {
@@ -1178,7 +1215,7 @@ export class LivingWorldSystem {
 
     const deadEnemyId = this.resolveDeadGroundEnemyId(e, world);
     const huskKind = deadEnemyId !== undefined ? huskKindForEnemyId(deadEnemyId) : huskKindForFallbackSize(e.size);
-    if (huskKind !== 'none') {
+    if (huskKind !== 'none' || (deadEnemyId != null && hasPerEnemyWreck(deadEnemyId))) {
       this.spawnHusk(huskKind, x, y, scrollPx, deadEnemyId ?? null);
     }
     return {

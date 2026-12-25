@@ -71,16 +71,25 @@ function activePodCount(p: Readonly<PlayerState>): number {
   return Math.min(MAX_WING_PODS, Math.max(1, p.weaponLevel));
 }
 
+const POD_MIN_X_PX = 4;
+const POD_MAX_X_PX = 266;
+
 function podX(p: Readonly<PlayerState>, k: number, shipX: number): number {
   const rx = p.podPosX[k] ?? 0;
   const ry = p.podPosY[k] ?? 0;
-  return rx === 0 && ry === 0 ? shipX : px(rx);
+  if (rx === 0 && ry === 0) return shipX;
+  const x = px(rx);
+  if (!p.focused) return x;
+  // Focus Lock translates sculpted pods rigidly with the hull: carry the hull's sub-tick interpolation offset.
+  return Math.max(POD_MIN_X_PX, Math.min(POD_MAX_X_PX, x + (shipX - px(p.x))));
 }
 
 function podY(p: Readonly<PlayerState>, k: number, shipY: number): number {
   const rx = p.podPosX[k] ?? 0;
   const ry = p.podPosY[k] ?? 0;
-  return rx === 0 && ry === 0 ? shipY + (k + 1) * 12 : px(ry);
+  if (rx === 0 && ry === 0) return shipY + (k + 1) * 12;
+  const y = px(ry);
+  return p.focused ? y + (shipY - px(p.y)) : y;
 }
 
 function latticeTargetX(focusX: number, podIdx: number, podCount: number): number {

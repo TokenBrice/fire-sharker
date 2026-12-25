@@ -1922,21 +1922,24 @@ function paintV8EnemyMuzzle1x(px: Px2x, frame: number, large: boolean): void {
   pruneOrphans(px);
 }
 
-/** Paint a short directional streak spark (`3×7` or `3×11`, tapered needle, never bullet-shaped, never magenta). */
+/** Paint a short neutral white-core tintable directional spark streak (`3×7` or `3×11`) so `s.tint = sp.color` yields true cyan/emerald/cobalt/ice/amber hues. */
 function paintV8SparkStreak1x(px: Px2x): void {
   const h = px.h;
-  // Pass 3: hotter white-hot leading tip + dark crimson shadow tail edge so streaks pop even over bright sand!
-  px.set(1, 0, EXP_WHITE, 255);
-  px.setEmissive(1, 0, EXP_WHITE, 255);
+  const SPARK_WHITE = 0xffffff;
+  const SPARK_HI = 0xe8e8e8;
+  const SPARK_MID = 0xbcbcbc;
+  const SPARK_TAIL = 0x7c7c7c;
+  px.set(1, 0, SPARK_WHITE, 255);
+  px.setEmissive(1, 0, SPARK_WHITE, 255);
   for (let y = 1; y < h; y++) {
     const t = y / (h - 1);
-    const coreCol = t < 0.42 ? EXP_WHITE : t < 0.72 ? EXP_YELLOW : t < 0.9 ? EXP_ORANGE : EXP_CRIMSON;
-    const wingCol = t < 0.45 ? EXP_YELLOW : t < 0.78 ? EXP_ORANGE : EXP_CRIMSON;
+    const coreCol = t < 0.42 ? SPARK_WHITE : t < 0.72 ? SPARK_HI : t < 0.9 ? SPARK_MID : SPARK_TAIL;
+    const wingCol = t < 0.45 ? SPARK_HI : t < 0.78 ? SPARK_MID : SPARK_TAIL;
     px.set(1, y, coreCol, 255);
     if (t < 0.65) px.setEmissive(1, y, coreCol, Math.round((1 - t) * 235));
     if (y >= 1 && y < h - 1) {
       px.set(0, y, wingCol, 240);
-      px.set(2, y, t > 0.55 ? EXP_CRIMSON : wingCol, 240);
+      px.set(2, y, t > 0.55 ? SPARK_TAIL : wingCol, 240);
     }
   }
 }
@@ -2781,7 +2784,7 @@ function paintP1WingPod1x(px: Px2x, level: 2 | 3 | 4 | 5 | 6): void {
       px.set(x, y, col, 255);
     }
   }
-  // Tier livery accent: red/amber stripe at Lv3–4, gold overdrive trim + bright intake pip at Lv5–6
+  // Tier livery accent: neutral titanium/gold tip accents at Lv3–4, gold overdrive trim + bright intake pip at Lv5–6
   if (level >= 5) {
     for (let x = 1; x < w - 1; x++) {
       px.set(x, bodyTop + 1, x < cx ? P1_GOLD_HI : P1_GOLD_MID, 255);
@@ -2789,8 +2792,8 @@ function paintP1WingPod1x(px: Px2x, level: 2 | 3 | 4 | 5 | 6): void {
     }
     px.set(cx, bodyTop + 3, level === 6 ? SPREAD_HOT : P1_GOLD_HI, 255);
   } else if (level >= 3) {
-    px.set(cx, bodyTop + 1, level === 4 ? DEB_RED_LIT : P1_GOLD_MID, 255);
-    if (cx > 1) px.set(cx - 1, bodyTop + 1, DEB_RED_LIT, 255);
+    px.set(cx, bodyTop + 1, level === 4 ? P1_GOLD_HI : DEB_STEEL_HI, 255);
+    if (cx > 1) px.set(cx - 1, bodyTop + 1, P1_GOLD_MID, 255);
   }
   applySelectiveRim(px, OUTLINE_DARK, DEB_STEEL_DARK);
   pruneOrphans(px);
@@ -3703,7 +3706,7 @@ function paintRosterV2WaspPod1x(px: Px2x, frame: number): void {
   // Crisp aft micro-thruster pip
   px.set(5, 9, frame % 2 === 0 ? X1_SK_LIT : X1_SK_BODY, 255);
   px.setEmissive(5, 9, X1_SK_LIT, 140);
-  applySelectiveRim(px, X1_SK_RIM, X1_SK_FIN);
+  applySelectiveRim(px, X1_SK_RIM, X1_SK_BODY);
   pruneOrphans(px);
 }
 

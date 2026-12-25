@@ -313,7 +313,7 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
       muzzles: [{ active: true, pilot: 0, kind: 'seeker', weaponLevel: 6, ticks: 2, pProgress: 0 },
         { active: false, pilot: 1, kind: 'seeker', weaponLevel: 1, ticks: 0, pProgress: 0 }],
     }, { players: [p as never, p as never] }, 1, []);
-    expect(flash!.y).toBeLessThan(300 - 13);
+    expect(flash!.y).toBe(300 - 12);
   });
 
   it('routes Volt Wing-Pod bolts & escort pods and Kinetic Chakram discs (outbound/apex/return/guillotine/guard) cleanly', () => {
@@ -344,12 +344,29 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     expect(playerShotSpriteId(orbiter)).toMatch(/^v8_fx_wasp_pod_\d$/);
     expect(isV8DirectionalSprite(V8_WASP_BOLT_HULL_ID)).toBe(false);
 
-    // Kinetic Chakram shot routing (outbound, apex hover, return, Grand Glaive, Wingmate Relay orbiter)
+    // Kinetic Chakram shot routing (outbound, apex hover, return, Grand Glaive, Wingmate Relay orbiter, Blade Parry shrapnel)
     expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 0 }))).toMatch(/^v8_fx_chakram_disc_\d$/);
     expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 1 }))).toMatch(/^v8_fx_chakram_ret_\d$/);
     expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 2 }))).toMatch(/^v8_fx_chakram_ret_\d$/);
     expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 4, returnPhase: 0 }))).toMatch(/^v8_fx_chakram_grand_\d$/);
     expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotBehavior: SHOT_BEHAVIOR.ORBIT }))).toMatch(/^v8_fx_chakram_ret_\d$/);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', isShrapnel: true, genDepth: 1 }))).toMatch(/^v8_shot_spread_flak_\d$/);
+    expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', isShrapnel: false, genDepth: 1 }))).toMatch(/^v8_shot_spread_flak_\d$/);
+
+    // O10-2: Volt Wasp pods render vivid neon Volt-Lime (`#a8f000` / `#d2ff38` / `#eeff96` lit rim & body, not dark specks)
+    const voltLimeSet = new Set<number>([WEAPON.seeker.bright, WEAPON.seeker.core, WEAPON.seeker.hot, 0xffffff]);
+    for (const podId of V8_WASP_POD_IDS) {
+      const sp = sprites.get(podId)!;
+      let opaque = 0;
+      let limePx = 0;
+      for (let i = 0; i < sp.rgba.length; i += 4) {
+        if (sp.rgba[i + 3] === 0) continue;
+        opaque++;
+        const hex = (sp.rgba[i]! << 16) | (sp.rgba[i + 1]! << 8) | sp.rgba[i + 2]!;
+        if (voltLimeSet.has(hex)) limePx++;
+      }
+      expect(limePx / opaque, `${podId} vivid neon Volt-Lime share`).toBeGreaterThanOrEqual(0.35);
+    }
 
     // Legacy 16-heading seeker helper math still intact
     for (let d = 0; d < 16; d++) {

@@ -4,6 +4,7 @@ import { FX_SCALE as F } from '@sim/constants';
 import { getColorMatrixForMode, type ColorBlindMode } from '@render/filters';
 import {
   drawStageHazard,
+  drawSubmergedRippleCue,
   FRIENDLY_HAZARD_PALETTE as FRIENDLY,
   isFriendlyStageHazard,
   STAGE_HAZARD_PALETTE as STAGE,
@@ -92,6 +93,67 @@ describe('stage columns (D-090)', () => {
 
   it('does not classify unrelated zero-damage hazards as friendly columns', () => {
     expect(isFriendlyStageHazard({ ...column, kind: 'trench_wall', damageSub: 0 })).toBe(false);
+  });
+
+  it('clamps S7 slag_jet to [0, PLAYFIELD_H * S] with stronger warning floor and dark keylines', () => {
+    const warnDraws = record({ ...column, kind: 'slag_jet', pilot: -1, damageSub: 150, telegraphTicks: 20 });
+    const warnFloor = warnDraws.find((d) => d.action === 'fill' && d.color === STAGE.slagDark)!;
+    expect(warnFloor.alpha).toBeGreaterThanOrEqual(0.34);
+    const [, wy, , wh] = warnFloor.path.instructions[0]!.data;
+    expect(wy).toBe(0);
+    expect(wh).toBe(PLAYFIELD_H * S);
+
+    const liveDraws = record({ ...column, kind: 'slag_jet', pilot: -1, damageSub: 150, telegraphTicks: 0 });
+    const liveBody = liveDraws.find((d) => d.action === 'fill' && d.color === STAGE.slagBase)!;
+    const [, ly, , lh] = liveBody.path.instructions[0]!.data;
+    expect(ly).toBe(0);
+    expect(lh).toBe(PLAYFIELD_H * S);
+  });
+
+  it('adds dark ink keyline + bright rim chevrons to S8 vortex_field, lethal chevrons inside S10 trench_wall, and broken crust cues to lava burrowers', () => {
+    const vortexDraws = record({
+      ...column,
+      kind: 'vortex_field',
+      shape: 'circle',
+      radiusFx: 36 * F,
+      halfWFx: 0,
+      halfHFx: 0,
+      telegraphTicks: 0,
+    });
+    expect(vortexDraws.some((d) => d.action === 'stroke' && d.color === STAGE.lightningOutline)).toBe(true);
+    expect(vortexDraws.some((d) => d.action === 'stroke' && d.color === STAGE.vortexRim && d.alpha >= 0.8)).toBe(true);
+
+    const wallDraws = record({
+      ...column,
+      kind: 'trench_wall',
+      x: 20 * F,
+      halfWFx: 20 * F,
+      halfHFx: 180 * F,
+      telegraphTicks: 0,
+    });
+    const chevStroke = wallDraws.find((d) => d.action === 'stroke' && d.color === STAGE.wallHazardYellow);
+    expect(chevStroke).toBeDefined();
+    // Every chevron vertex stays strictly inside the wall's [0, 40 * S] hitbox X extent
+    for (const instr of chevStroke!.path.instructions) {
+      if (instr.action === 'moveTo' || instr.action === 'lineTo') {
+        expect(instr.data[0]).toBeGreaterThanOrEqual(0);
+        expect(instr.data[0]).toBeLessThanOrEqual(40 * S);
+      }
+    }
+
+    const lavaDraws: (Paint & { action: 'fill' | 'stroke' })[] = [];
+    const lg = {
+      path() { return this; },
+      rect() { return this; },
+      circle() { return this; },
+      moveTo() { return this; },
+      lineTo() { return this; },
+      stroke(style: Paint) { lavaDraws.push({ action: 'stroke', ...style }); return this; },
+      fill(style: Paint) { lavaDraws.push({ action: 'fill', ...style }); return this; },
+    };
+    drawSubmergedRippleCue(lg as unknown as Graphics, 135, 180, 14, 'warning', 'lava', 12, false);
+    expect(lavaDraws.some((d) => d.action === 'stroke' && d.color === STAGE.slagDark)).toBe(true);
+    expect(lavaDraws.some((d) => d.action === 'stroke' && d.color === STAGE.slagHot)).toBe(true);
   });
 
   it.each([false, true])('keeps the 24 px S8 contact box visible and splash on screen (reducedFlash=%s)', reduced => {

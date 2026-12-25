@@ -61,6 +61,8 @@ const SHOT_STANDARD = 0;
 const SHOT_ANCHOR = 2;
 const SHOT_ORBIT = 3;
 const ANCHOR_PLANTED = 1;
+/** Mirrors `SOLAR_PASSED_STAMP` in `src/sim/systems/weapons/flamer.ts` (render may not value-import sim systems). */
+const SOLAR_PASSED_STAMP = 3;
 const TAU = Math.PI * 2;
 
 const STROKE = { width: 1, color: 0, alpha: 1 };
@@ -266,23 +268,6 @@ function drawSolar(frame: OverhaulRenderFrame, anchor: PlayerShotSlot): void {
   g.stroke(stroke(frame, 'powerRingHi', 1, 0.5));
 }
 
-/** Partner shot chord (origin → now) crossed the anchor disc: mirrors the sim's ignite test. */
-function passedAnchor(shot: PlayerShotSlot, anchor: PlayerShotSlot): boolean {
-  const ax = shot.originX >> 8;
-  const ay = shot.originY >> 8;
-  const dx = (shot.x >> 8) - ax;
-  const dy = (shot.y >> 8) - ay;
-  const fx = (anchor.x >> 8) - ax;
-  const fy = (anchor.y >> 8) - ay;
-  const r = (anchor.anchorRadiusFx + shot.radiusFx) >> 8;
-  const l2 = dx * dx + dy * dy;
-  const t = fx * dx + fy * dy;
-  if (l2 === 0 || t <= 0) return fx * fx + fy * fy <= r * r;
-  if (t >= l2) return (fx - dx) * (fx - dx) + (fy - dy) * (fy - dy) <= r * r;
-  const cross = fx * dy - fy * dx;
-  return cross * cross <= r * r * l2;
-}
-
 export function drawFlamerOverhauls(frame: OverhaulRenderFrame): void {
   const world = frame.world;
   const shots = world.pools.playerShots;
@@ -315,8 +300,8 @@ export function drawFlamerOverhauls(frame: OverhaulRenderFrame): void {
         } else if (whiteHot && shot.shotBehavior === SHOT_STANDARD && shot.genDepth === 0 && (shot.uid & 1) === 0) {
           frame.g.rect(x - s, y - s, 2 * s, 2 * s).fill(fill(frame, 'sparkHot', 0.5));
         }
-      } else if (anchor !== null && shot.shotBehavior === SHOT_STANDARD && passedAnchor(shot, anchor)) {
-        // Solar Flare: partner shots that crossed the anchor carry an ember (+50% on stage enemies).
+      } else if (anchor !== null && shot.shotBehavior === SHOT_STANDARD && shot.orbitCenterPilot === SOLAR_PASSED_STAMP) {
+        // Solar Flare: partner shots stamped by the sim as crossing the sun carry an ember (+50% on stage enemies).
         frame.g.circle(x, y, 1.5 * s).fill(fill(frame, 'flameEmberHot', 0.75));
       }
     }

@@ -113,9 +113,13 @@ import {
   V8_TORCH_MUZZLE_T1_IDS,
   V8_TORCH_MUZZLE_T2_IDS,
   V8_TORCH_MUZZLE_T3_IDS,
+  V8_SPARK_IDS,
   V8_WINGMAN_SHOT_IDS,
   V8_WING_POD_IDS,
 } from '@render/sprites/bakery/v8Fx';
+import { drawModuleFx, type ModuleFxFrame } from '@render/moduleFx';
+import { drawV8FloatBanner } from '@render/v8FloatBanner';
+import { ArcadeBannerSystem, v8FloatingBanner } from '@render/arcadeBanners';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
   bakeProceduralSprites,
@@ -857,7 +861,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(playerShotSpriteId(s)).toBe(V8_SPREAD_SIDE_IDS[5][0]);
     s.shotClass = 3;
     expect(playerShotSpriteId(s)).toBe(V8_SPREAD_CRESCENT_HI_IDS[0]);
-    // Shark Plasma Torch gouts animate across frames; Backdraft uses gold-rimmed `v8_shot_torch_bd_*`; Jet Lance uses `v8_shot_torch_lance_*`.
+    // Shark Plasma Torch gouts animate across frames; Backdraft uses gold-rimmed `v8_shot_torch_bd_*`; Airburst Wall (`wu_flame_lance_1`) keeps full flak bursts.
     s.weaponId = 'wpn_flame';
     s.weaponLevel = 5;
     s.shotClass = 1;
@@ -872,8 +876,10 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(torch1).not.toBe(torch0);
     s.upgradeMask = OVERHAUL_BITS.flameBackdraft;
     expect(V8_TORCH_BACKDRAFT_IDS.flat()).toContain(playerShotSpriteId(s));
-    s.upgradeMask = OVERHAUL_BITS.flameJetLance;
-    expect(V8_TORCH_LANCE_IDS).toContain(playerShotSpriteId(s, world.players));
+    s.upgradeMask = overhaulBit('wu_flame_lance_1');
+    expect(V8_TORCH_GOUT_IDS.flat()).toContain(playerShotSpriteId(s, world.players));
+    s.upgradeMask = overhaulBit('wu_flame_lance_1') | OVERHAUL_BITS.flameBackdraft;
+    expect(V8_TORCH_BACKDRAFT_IDS.flat()).toContain(playerShotSpriteId(s, world.players));
     s.upgradeMask = 0;
   });
 
@@ -2481,4 +2487,148 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     },
     60_000,
   );
+});
+
+describe('Phase 2 VFX, Active Cues, Wing Pods, Sparks & Boss Warning Backing Plate', () => {
+  it('bakes neutral tintable spark streaks (R===G===B) and neutral titanium/gold Lv 3–4 wing pods (zero clashing DEB_RED_LIT)', () => {
+    const core = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    for (const id of V8_SPARK_IDS) {
+      const sp = core.get(id)!;
+      expect(sp).toBeDefined();
+      for (const [r, g, b] of opaquePixels(sp)) {
+        expect(r, `${id} neutral tintable R===G`).toBe(g);
+        expect(g, `${id} neutral tintable G===B`).toBe(b);
+      }
+    }
+    for (const lv of [3, 4] as const) {
+      const sp = core.get(V8_WING_POD_IDS[lv])!;
+      expect(sp).toBeDefined();
+      const hexes = opaquePixels(sp).map(([r, g, b]) => (r << 16) | (g << 8) | b);
+      expect(hexes, `Lv ${lv} pod drops clashing DEB_RED_LIT`).not.toContain(0xe2483a);
+    }
+  });
+
+  it('keeps non-rotating enemy death flashes upright (rot === 0), skips orbiters in Victory Dance, and emits L5 cues for all Active modules', () => {
+    const world = createWorldState(createV07WorldInit({ contentHash: 0, seed: 33, sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_spread', null] }));
+    const vfx = new VfxSystem(33);
+    const nonRotIdx = allocEnemy(world);
+    const nonRot = world.pools.enemies[nonRotIdx]!;
+    nonRot.enemyId = 'enemy_heavy_gunship';
+    nonRot.layer = 'air';
+    nonRot.x = 120 * FX_SCALE;
+    nonRot.y = 140 * FX_SCALE;
+    nonRot.vx = 512;
+    nonRot.vy = 256;
+
+    const rotIdx = allocEnemy(world);
+    const rotEn = world.pools.enemies[rotIdx]!;
+    rotEn.enemyId = 'enemy_heavy_tank';
+    rotEn.layer = 'ground';
+    rotEn.x = 160 * FX_SCALE;
+    rotEn.y = 180 * FX_SCALE;
+    rotEn.vx = 256;
+    rotEn.vy = 0;
+
+    freeSlot(world.pools.enemies, nonRotIdx);
+    freeSlot(world.pools.enemies, rotIdx);
+
+    world.events.count = 0;
+    const ev1 = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    ev1.kind = 'air';
+    ev1.size = 'large';
+    ev1.xFx = nonRot.x;
+    ev1.yFx = nonRot.y;
+    const ev2 = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    ev2.kind = 'ground';
+    ev2.size = 'large';
+    ev2.xFx = rotEn.x;
+    ev2.yFx = rotEn.y;
+    vfx.ingestEvents(world.events, world);
+
+    const flashes = vfx.deathFlashes.filter((f) => f.active);
+    const gunshipFlash = flashes.find((f) => f.enemyId === 'enemy_heavy_gunship')!;
+    const tankFlash = flashes.find((f) => f.enemyId === 'enemy_heavy_tank')!;
+    expect(gunshipFlash.rotation).toBe(0);
+    expect(tankFlash.rotation).not.toBe(0);
+
+    // Victory Dance orbiter suppression
+    const orbIdx = allocPlayerShot(world);
+    const orb = world.pools.playerShots[orbIdx]!;
+    orb.pilot = 0;
+    orb.weaponId = 'wpn_spread';
+    orb.shotBehavior = 3; // SHOT_BEHAVIOR.ORBIT
+    expect(samplePlayerShots(world.pools.playerShots, 1, [], world.players, true, undefined, [{ hideHitboxAndRings: false }])).toHaveLength(1);
+    expect(samplePlayerShots(world.pools.playerShots, 1, [], world.players, true, undefined, [{ hideHitboxAndRings: true }])).toHaveLength(0);
+
+    // Active activation L5 cues for stasis, echo, hijack, hijack_ram (respecting reducedFlash)
+    for (const kind of ['stasis', 'echo', 'hijack', 'hijack_ram'] as const) {
+      const normalVfx = new VfxSystem(41);
+      const reducedVfx = new VfxSystem(41, { reducedFlash: true, screenShake: 'off' });
+      world.events.count = 0;
+      const e = pushEvent(world.events, 'avionics_activated', world.tick, 0)!;
+      e.kind = kind;
+      e.xFx = 135 * FX_SCALE;
+      e.yFx = 260 * FX_SCALE;
+      normalVfx.ingestEvents(world.events, world);
+      reducedVfx.ingestEvents(world.events, world);
+      expect(normalVfx.rings.some((r) => r.active), `${kind} ring`).toBe(true);
+      const normalSparks = normalVfx.sparks.filter((sp) => sp.active).length;
+      const reducedSparks = reducedVfx.sparks.filter((sp) => sp.active).length;
+      expect(normalSparks, `${kind} sparks`).toBeGreaterThan(0);
+      expect(reducedSparks, `${kind} reducedFlash scales sparks down`).toBeLessThan(normalSparks);
+    }
+
+    // Stasis bubble fades over final 30t (`stasisGauge / 150`) and draws a remaining-gauge arc
+    const p0 = world.players[0]!;
+    p0.stasisActive = true;
+    const captureStasis = (gauge: number) => {
+      p0.stasisGauge = gauge;
+      const fills: number[] = [];
+      const strokes: number[] = [];
+      let arcs = 0;
+      const g = {
+        moveTo() { return this; },
+        lineTo() { return this; },
+        circle() { return this; },
+        arc() { arcs++; return this; },
+        fill(st: { alpha: number }) { fills.push(st.alpha); return this; },
+        stroke(st: { alpha: number }) { strokes.push(st.alpha); return this; },
+      };
+      drawModuleFx({
+        world,
+        alpha: 1,
+        vfxTick: 0,
+        g: g as unknown as ModuleFxFrame['g'],
+        scale: 2,
+        reducedFlash: true,
+        reducedMotion: true,
+        placePlane: () => null,
+        placeEnemy: () => null,
+      });
+      return { fills, strokes, arcs };
+    };
+    const fullStasis = captureStasis(900);
+    const expiringStasis = captureStasis(75);
+    expect(fullStasis.arcs).toBe(1);
+    expect(expiringStasis.fills[0]!).toBeCloseTo(fullStasis.fills[0]! * 0.5, 5);
+    expect(expiringStasis.strokes[0]!).toBeCloseTo(fullStasis.strokes[0]! * 0.5, 5);
+
+    // O10-7: Boss Warning floating banner includes a dark backing plate behind the warning text
+    const banners = new ArcadeBannerSystem();
+    banners.triggerBossWarning(null);
+    for (let i = 0; i < 15; i++) banners.step();
+    const view = v8FloatingBanner(banners.getLayerBanner('L8_InWorldHUD', false, false)!);
+    const rects: { h: number }[] = [];
+    const bg = {
+      rect(_x: number, _y: number, _w: number, h: number) { rects.push({ h }); return this; },
+      fill() { return this; },
+    };
+    const pool = {
+      next() {
+        return { height: 24, width: 220, alpha: 1, anchor: { set() {} }, position: { set() {} } } as never;
+      },
+    };
+    drawV8FloatBanner(view, bg as never, pool, () => ({} as never));
+    expect(rects.some((r) => r.h >= 30)).toBe(true);
+  });
 });

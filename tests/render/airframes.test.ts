@@ -14,7 +14,8 @@ import {
 import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import type { SpriteId } from '@render/sprites/atlas';
 import { resolveV8Mapping, V8_UNIT_RIGS } from '@render/sprites/v8Packs';
-import { v8JetAttachments } from '@render/sprites/v8PlaneRigs';
+import { V7_JET_EXHAUST } from '@render/sprites/v7PlanesJets';
+import { v8JetAttachments, v8PlaneRig } from '@render/sprites/v8PlaneRigs';
 import { VfxSystem, appendMuzzleSamples, samplePlayerShots } from '@render/vfx';
 import { WASP_MUZZLE_DY } from '@render/v8BeamSeeker';
 import air from '../../assets/sprites/s2-air/manifest.json';
@@ -174,9 +175,9 @@ describe('jet attachments', () => {
       if (bank === 0) {
         const flashes = appendMuzzleSamples(vfx, world, 1, [], true, () => true);
         expect(flashes).toHaveLength(2);
-        // Volt Wasp lifts its bottom-anchored muzzle flash to `-WASP_MUZZLE_DY` so missiles & glow clear the crimson hull.
-        const expectedDy = weapon === 'wpn_seeker' ? -WASP_MUZZLE_DY : nose[1];
-        for (const flash of flashes) expect(flash.y).toBe(Math.round(world.players[flash.pilot].y / FX_SCALE) + expectedDy);
+        // Volt Wasp aligns `WASP_MUZZLE_DY` with `JET_PLANE_RIGS.wpn_seeker.muzzleDy` (`nose[1] = -12`).
+        expect(WASP_MUZZLE_DY).toBe(12);
+        for (const flash of flashes) expect(flash.y).toBe(Math.round(world.players[flash.pilot].y / FX_SCALE) + nose[1]);
       }
     }
   });
@@ -215,6 +216,35 @@ describe('jet attachments', () => {
     for (const loaded of [true, false]) {
       const [sample] = samplePlayerShots([shot], 1, [], world.players, true, () => loaded);
       expect(sample!.maxBottom).toBe(280 - (loaded ? 17 : 13));
+    }
+  });
+
+  it('N05-6: applies per-bank prop nose X offsets (±2 px) and keeps twin jet nozzles symmetric across banks', () => {
+    for (const weapon of ['wpn_flamer', 'wpn_flame'] as const) {
+      const rig = v8PlaneRig(weapon)!;
+      expect('noseX' in rig).toBe(true);
+      if ('noseX' in rig) {
+        expect(rig.noseX).toEqual({ [-2]: -2, [-1]: -1, [0]: 0, [1]: 1, [2]: 2 });
+      }
+      const world = makeWorld(weapon);
+      const vfx = new VfxSystem(world.runSeed);
+      for (const bank of [-2, -1, 0, 1, 2] as const) {
+        vfx.living.bankIdx[0] = bank;
+        vfx.triggerMuzzle(0, weapon);
+        const flashes = appendMuzzleSamples(vfx, world, 1, [], true, () => true);
+        expect(flashes[0]!.x).toBe(Math.round(world.players[0].x / FX_SCALE) + bank);
+      }
+    }
+
+    for (const weapon of ['wpn_beam', 'wpn_spread', 'wpn_chakram'] as const) {
+      const nozzles = V7_JET_EXHAUST[weapon]!.nozzles;
+      // b0 is exact mirror around x = 0
+      expect(nozzles[0][0]![0]).toBe(-nozzles[0][1]![0]);
+      // bm1/bp1 and bm2/bp2 are exact mirrors
+      for (const k of [1, 2] as const) {
+        expect(nozzles[-k as -1 | -2][0]![0]).toBe(-nozzles[k][1]![0]);
+        expect(nozzles[-k as -1 | -2][1]![0]).toBe(-nozzles[k][0]![0]);
+      }
     }
   });
 });

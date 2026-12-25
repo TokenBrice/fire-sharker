@@ -99,15 +99,25 @@ export function drawV8FloatBanner(view: ActiveBannerView, g: Graphics, pool: Flo
     subSprite = sub;
   }
 
-  // Compact dark backing plate behind caution/elite banners so cream stencil text stays readable over bright snow (Classic S9).
-  if (isCautionTape) {
-    const contentW = Math.max(headW, subSprite ? subSprite.width : 0, kickerSprite ? kickerSprite.width : 0, 80 * S);
-    const padX = 8 * S;
+  // Compact dark backing plate behind caution/elite and boss warning banners so cream stencil text stays readable over bright snow (Classic S9).
+  if (isCautionTape || view.kind === 'boss_warning') {
+    const isBossWarn = view.kind === 'boss_warning';
+    const contentW = Math.max(
+      headW,
+      subSprite ? subSprite.width : 0,
+      kickerSprite ? kickerSprite.width : 0,
+      (isBossWarn ? 120 : 80) * S,
+    );
+    const padX = (isBossWarn ? 12 : 8) * S;
     const padY = 4 * S;
     const plateW = Math.min(PLAYFIELD_W * S - 8 * S, contentW + padX * 2);
-    const plateTop = (kickerSprite ? kickerY - Math.round(kickerSprite.height / 2) : headY - Math.round(headH / 2)) - padY;
-    const plateBot = (subSprite ? subY + Math.round(subSprite.height / 2) : ruleY + 5 * S) + padY;
-    const plateX = Math.round(midX + slide - plateW / 2);
+    const plateTop = isBossWarn
+      ? Math.round(view.yTop * S)
+      : (kickerSprite ? kickerY - Math.round(kickerSprite.height / 2) : headY - Math.round(headH / 2)) - padY;
+    const plateBot = isBossWarn
+      ? Math.round(view.yBottom * S)
+      : (subSprite ? subY + Math.round(subSprite.height / 2) : ruleY + 5 * S) + padY;
+    const plateX = Math.round(midX + (isBossWarn ? 0 : slide) - plateW / 2);
     const plateH = Math.max(12 * S, plateBot - plateTop);
     g.rect(plateX, plateTop, plateW, plateH).fill({ color: OUTLINE, alpha: 0.62 * a });
   }

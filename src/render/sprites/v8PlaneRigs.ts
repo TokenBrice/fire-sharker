@@ -17,6 +17,8 @@ interface PropPlaneRig extends NoseRig {
   readonly propFrames: number;
   /** Prop disc centres per bank step. */
   readonly props: Readonly<Record<BankIdx, readonly (readonly [number, number])[]>>;
+  /** Per-bank nose X offset (logical px from hull anchor) for prop muzzle flares. */
+  readonly noseX: Readonly<Record<BankIdx, number>>;
   /** Wing-pod / wingtip-pip spread relative to the v0.7 hull sockets (`PLANE_WING_POD_SOCKETS`). */
   readonly socketScale: number;
   /** Wingtip-pip spread relative to the v0.7 half span (pips must stay on the wingtips). */
@@ -29,6 +31,7 @@ const PROP_PLANE_RIGS: Partial<Record<WeaponId, PropPlaneRig>> = {
     propBase: 'v8s_plane_flamer_prop_',
     propFrames: 4,
     props: { [-2]: [[-2, -15]], [-1]: [[-1, -15]], [0]: [[0, -15]], [1]: [[1, -15]], [2]: [[2, -15]] },
+    noseX: { [-2]: -2, [-1]: -1, [0]: 0, [1]: 1, [2]: 2 },
     socketScale: 1.6,
     pipScale: 1.6,
     muzzleDy: 13,
@@ -44,6 +47,7 @@ const PROP_PLANE_RIGS: Partial<Record<WeaponId, PropPlaneRig>> = {
       [1]: [[-13, -14], [12, -14]],
       [2]: [[-12, -14], [11, -14]],
     },
+    noseX: { [-2]: -2, [-1]: -1, [0]: 0, [1]: 1, [2]: 2 },
     socketScale: 1.8,
     pipScale: 1.4,
     muzzleDy: 19,
