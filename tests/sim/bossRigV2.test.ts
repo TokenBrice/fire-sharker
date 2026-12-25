@@ -1094,13 +1094,18 @@ describe('Boss Rig v2 — (d) bossPresence & layerOverride', () => {
       }
       const core = slotOf(world, 'boss_s6_otakebi_core');
       expect(core.bossPresence).toBe(0);
-      tick(world, CONTENT_REGISTRY, 321);
+      // The dive clock rests while a Sky Lance holds the waypoint circuit, so count clock ticks, not world ticks.
+      while (world.boss.phaseTicks < 327) tick(world, CONTENT_REGISTRY, 1);
       expect(core.bossPresence).toBe(0);
+      world.boss.attackTimers.fill(1_000);
+      for (const b of world.pools.enemyBullets) if (b.isBeam) b.active = false;
       for (let t = 0; t < 54; t++) {
         tick(world, CONTENT_REGISTRY, 1);
         expect(core.bossPresence).toBe(2);
       }
       const beam = spawnBeam(world, world.boss.x, world.boss.y, 256, 16_384, 100, BOSS_HULL_SOURCE_UID, false);
+      // A sweeping beam never holds the circuit, so the dive arrives on time and cuts it.
+      at(world.pools.enemyBullets.filter((b) => b.uid === beam), 0).beamAngVelAng = 1;
       tick(world, CONTENT_REGISTRY, 1);
       expect(core.bossPresence).toBe(3);
       expect(world.pools.enemyBullets.some((b) => b.active && b.uid === beam)).toBe(false);
@@ -2630,5 +2635,251 @@ describe('Core boss attack and payout timing', () => {
     expect(rescaleCoopBossForSoloSurvivor(world, REG)).toBe(true);
     expect(core.hpSub).toBe(core.maxHpSub);
     expect(world.boss.coreHpSub).toBeLessThanOrEqual(world.boss.coreMaxHpSub);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* v0.9.0 Phase 1 — rig, dive-clock and payout fixes                   */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — v0.9.0 Phase 1 fixes', () => {
+  const REG = registryWith([]);
+
+  /** Keeps every boss part full and the pilot safe, so a long run never changes phase. */
+  function sustain(world: WorldState): void {
+    p1(world).iFrames = 1_000;
+    for (const slot of bossSlots(world)) slot.hpSub = slot.maxHpSub;
+  }
+
+  it.each([0, 5])('S6 P3 dives on the same leg every lap at Threat %i: Sky Lance holds pause the circuit and the dive clock together', (threat) => {
+    const world = makePracticeWorld(REG, 'boss_s6_otakebi', 3, threat);
+    settleEntry(world, REG);
+    const dives: string[] = [];
+    const surfacings: string[] = [];
+    let held = 0;
+    let last = 0;
+    for (let t = 0; t < 4_000 && surfacings.length < 4; t++) {
+      const clock = world.boss.phaseTicks;
+      sustain(world);
+      tick(world, REG, 1);
+      const presence = slotOf(world, 'boss_s6_otakebi_core').bossPresence;
+      if (world.boss.phaseTicks === clock) {
+        held += 1;
+        expect([world.boss.vx, world.boss.vy]).toEqual([0, 0]);
+      }
+      if (presence === 3 && last !== 3) dives.push(`${world.boss.x},${world.boss.y}`);
+      if (presence === 0 && last === 2) surfacings.push(`${world.boss.x},${world.boss.y}`);
+      last = presence;
+    }
+    expect(held).toBeGreaterThan(200);
+    expect(surfacings).toHaveLength(4);
+    expect(new Set(dives).size).toBe(1);
+    expect(new Set(surfacings).size).toBe(1);
+    // It goes under on the climb past the pilot and is live again on the hover line.
+    expect(Number(at(dives, 0).split(',')[1])).toBeGreaterThan(40_960);
+    expect(Number(at(surfacings, 0).split(',')[1])).toBeLessThanOrEqual(28_672);
+  });
+
+  it('S6 wing-drones eject onto their own flanks whenever the clamps break', () => {
+    for (const elapsed of [100, 800, 2_400]) {
+      const world = makeWorld(REG, 'boss_s6_otakebi');
+      settleEntry(world, REG);
+      world.boss.elapsedTicks = elapsed;
+      for (const slot of bossSlots(world)) slot.hpSub = 0;
+      tick(world, REG, 1);
+      drainHitStop(world, REG);
+      expect(world.boss.phaseIndex).toBe(1);
+      for (let t = 0; t < 120; t++) {
+        sustain(world);
+        tick(world, REG, 1);
+      }
+      const rootX = at(world.boss.bodyXFx, 0);
+      expect(at(world.boss.bodyXFx, 1), `port at ${elapsed}`).toBeLessThan(rootX - 17_000);
+      expect(at(world.boss.bodyXFx, 2), `starboard at ${elapsed}`).toBeGreaterThan(rootX + 17_000);
+    }
+  });
+
+  it('point-blank flak goes idle and drops its aura while every core is submerged', () => {
+    const world = makeWorld(REG, 'boss_s8_storm_kraken');
+    settleEntry(world, REG);
+    const pilot = p1(world);
+    const auras = () => world.pools.hazards.filter((h) => h.active && h.kind === 'thermal_aura').length;
+    const camp = () => {
+      pilot.iFrames = 1_000;
+      pilot.x = world.boss.x;
+      pilot.y = world.boss.y;
+      tick(world, REG, 1);
+    };
+    for (let t = 0; t < 200 && world.boss.hazardState !== 'burning'; t++) camp();
+    expect([world.boss.hazardState, auras()]).toEqual(['burning', 1]);
+    const cycle = REG.bosses.boss_s8_storm_kraken.parts.find((p) => p.presence)!.presence!;
+    world.boss.elapsedTicks = cycle.surfaceTicks + cycle.warningTicks;
+    camp();
+    camp();
+    for (let t = 0; t < cycle.submergedTicks - 4; t++) {
+      expect([world.boss.hazardState, auras()]).toEqual(['idle', 0]);
+      camp();
+    }
+  });
+
+  it('a due summon waits out the dive and launches on the tick its hull surfaces', () => {
+    const summonRig = (requiresPart: boolean) => boss(
+      'boss_rig_dive_summon',
+      [core(undefined, { presence: { surfaceTicks: 40, warningTicks: 5, submergedTicks: 60 } }), part('rig_bay', { presence: { surfaceTicks: 40, warningTicks: 5, submergedTicks: 60 } })],
+      [phase(10_000, ['rig_bay'], {
+        summons: [{
+          enemyId: 'enemy_boss_drone' as EnemyId, count: 1, path: 'straight', hpScaleBps: 10_000, intervalTicks: 600, initialDelayTicks: 60,
+          maxAlive: 2, phaseAddScoreCap: 0, ...(requiresPart ? { requiresPartId: pid('rig_bay'), spawnFromPart: true } : {}),
+        }],
+      })],
+    );
+    for (const requiresPart of [false, true]) {
+      const DIVE = registryWith([summonRig(requiresPart)]);
+      const world = makeWorld(DIVE, 'boss_rig_dive_summon');
+      settleEntry(world, DIVE);
+      p1(world).iFrames = 1_000;
+      const adds = () => world.pools.enemies.filter((e) => e.active && e.isBossAdd).length;
+      const gate = () => slotOf(world, requiresPart ? 'rig_bay' : 'rig_core');
+      while (!enemyIntangible(gate())) tick(world, DIVE, 1);
+      for (let t = 0; t < 200 && enemyIntangible(gate()); t++) {
+        expect(adds()).toBe(0);
+        tick(world, DIVE, 1);
+      }
+      expect(enemyIntangible(gate())).toBe(false);
+      expect(adds()).toBe(1);
+      expect(world.boss.summonTimers).toEqual([600]);
+    }
+  });
+
+  it.each([
+    ['boss_s3_rail_fortress', 2, 1],
+    ['boss_s3_rail_fortress', 2, 3],
+    ['boss_s3_rail_fortress', 3, 5],
+    ['boss_s7_magma_behemoth', 2, 0],
+    ['boss_s7_magma_behemoth', 2, 5],
+  ] as const)('%s P%i strictly alternates slag troughs at Threat %i', (id, practicePhase, threat) => {
+    const world = makePracticeWorld(REG, id, practicePhase, threat);
+    settleEntry(world, REG);
+    const seen = new Set<number>();
+    const sides: string[] = [];
+    for (let t = 0; t < 2_400 && sides.length < 6; t++) {
+      sustain(world);
+      tick(world, REG, 1);
+      for (const h of world.pools.hazards) {
+        if (!h.active || h.kind !== 'slag_pool' || seen.has(h.uid)) continue;
+        seen.add(h.uid);
+        sides.push(h.x < PLAYFIELD_W_FX / 2 ? 'L' : 'R');
+      }
+    }
+    expect(sides).toEqual(['L', 'R', 'L', 'R', 'L', 'R']);
+  });
+
+  it('an S4 core burst from Phase 1 still spawns the Phase 2 hardpoints and pays the recovery blimp', () => {
+    for (const dead of ['core_l', 'core_r'] as const) {
+      const world = makeWorld(REG, 'boss_s4_twin_leviathan');
+      settleEntry(world, REG);
+      p1(world).iFrames = 1_000;
+      expect(world.boss.totalHardpoints).toBe(2);
+      slotOf(world, `boss_s4_twin_leviathan_${dead}`).hpSub = 0;
+      tick(world, REG, 1);
+      expect(world.boss.enrageVariant).toBeGreaterThan(0);
+      expect(world.boss.phaseIndex).toBe(1);
+      expect(world.boss.totalHardpoints).toBe(4);
+      expect(hasSlot(world, 'boss_s4_twin_leviathan_turret_rl')).toBe(true);
+      expect(hasSlot(world, 'boss_s4_twin_leviathan_turret_rr')).toBe(true);
+      expect(world.pools.enemies.filter((e) => e.active && e.enemyId === 'enemy_red_blimp')).toHaveLength(1);
+      // The prow and gun alone are no longer a Full Dismantle.
+      for (const slot of bossSlots(world)) {
+        if (slot.bossPartId?.endsWith('_rl') !== true && slot.bossPartId?.endsWith('_rr') !== true) slot.hpSub = 0;
+      }
+      drainHitStop(world, REG);
+      tick(world, REG, 1);
+      expect([world.boss.defeated, world.boss.fullDismantled]).toEqual([true, false]);
+    }
+  });
+
+  it('an S4 enrage from Phase 2 pays no second blimp and spawns no part twice', () => {
+    const world = makePracticeWorld(REG, 'boss_s4_twin_leviathan', 2);
+    settleEntry(world, REG);
+    p1(world).iFrames = 1_000;
+    tick(world, REG, 2);
+    const blimps = () => world.pools.enemies.filter((e) => e.active && e.enemyId === 'enemy_red_blimp').length;
+    const before = blimps();
+    slotOf(world, 'boss_s4_twin_leviathan_core_l').hpSub = 0;
+    tick(world, REG, 1);
+    expect([world.boss.enrageVariant, world.boss.phaseIndex, world.boss.totalHardpoints, blimps()]).toEqual([1, 1, 4, before]);
+  });
+
+  it('Rail Feast pays live transitions only: a Phase 0 enrage mints fragments, a Boss Practice P2 / P3 spawn does not', () => {
+    const feast = 1 << REG.trophyBoons.trophy_rail_feast.bit;
+    const RIG = registryWith([RIG_DETACH_ENRAGE]);
+    const enraged = makeWorld(RIG, 'boss_rig_detach_enrage');
+    settleEntry(enraged, RIG);
+    p1(enraged).bombs = 0;
+    p1(enraged).upgradeMask |= feast;
+    slotOf(enraged, 'de_core_b').hpSub = 0;
+    tick(enraged, RIG, 1);
+    expect([enraged.boss.enrageVariant, enraged.boss.phaseIndex]).toEqual([1, 0]);
+    expect(p1(enraged).bombFragmentGauge).toBeGreaterThan(0);
+    for (const phaseNumber of [2, 3] as const) {
+      const world = createWorldFromV07Init(createV07WorldInit({
+        seed: 1, sectorId: 'sec_1_emerald_foothills', registry: REG, weapons: ['wpn_spread', null],
+        runKind: 'boss_practice', rules: { practicePhase: phaseNumber },
+      }), REG);
+      const pilot = p1(world);
+      pilot.bombs = 0;
+      pilot.upgradeMask |= feast;
+      spawnBoss(world, 'boss_s1_colossus', REG);
+      expect(world.boss.phaseIndex).toBe(phaseNumber - 1);
+      expect([pilot.bombs, pilot.bombFragmentGauge]).toEqual([0, 0]);
+    }
+  });
+
+  it('the duel crescent holds until a fixed-angle hull beam ends, then strafes', () => {
+    const DUEL = registryWith([RIG_DUEL]);
+    const world = makeWorld(DUEL, 'boss_rig_duel');
+    settleEntry(world, DUEL);
+    p1(world).iFrames = 10_000;
+    while (world.boss.duelState !== BOSS_DUEL_STATE.CRESCENT) tick(world, DUEL, 1);
+    const uid = spawnBeam(world, world.boss.x, world.boss.y, 256, 16_384, 100, BOSS_HULL_SOURCE_UID, false);
+    const beam = world.pools.enemyBullets.find((b) => b.active && b.uid === uid)!;
+    const x = world.boss.x;
+    tick(world, DUEL, 90);
+    expect([beam.active, world.boss.duelState, world.boss.x]).toEqual([true, BOSS_DUEL_STATE.CRESCENT, x]);
+    beam.active = false;
+    tick(world, DUEL, 1);
+    expect(world.boss.duelState).toBe(BOSS_DUEL_STATE.STRAFE);
+  });
+
+  it('a form swap clears the spent form\'s detached bodies and regrow timers', () => {
+    const SWAP = registryWith([RIG_FORM_SWAP]);
+    const world = makeWorld(SWAP, 'boss_rig_form_swap');
+    settleEntry(world, SWAP);
+    p1(world).iFrames = 1_000;
+    world.boss.bodyDetachedMask = 0b110;
+    world.boss.regrowTimers.fill(500);
+    slotOf(world, 'swap_core_a').hpSub = 0;
+    tick(world, SWAP, 1);
+    expect(world.boss.formIndex).toBe(1);
+    expect(world.boss.bodyDetachedMask).toBe(0);
+    expect(world.boss.regrowTimers.every((t) => t === 0)).toBe(true);
+  });
+
+  it('a bound beam ends when its muzzle leaves the field, even with the hull centre still on-screen', () => {
+    const world = makeWorld(REG, 'boss_s1_colossus');
+    settleEntry(world, REG);
+    p1(world).iFrames = 1_000;
+    const bound = (offsetXFx: number) => {
+      const uid = spawnBeam(world, world.boss.x, world.boss.y, 256, 16_384, 100, BOSS_HULL_SOURCE_UID, false);
+      const b = world.pools.enemyBullets.find((e) => e.active && e.uid === uid)!;
+      b.bindToSource = true;
+      b.bindOffsetXFx = offsetXFx;
+      return b;
+    };
+    const inside = bound(-4_096);
+    const outside = bound(-world.boss.x - 4_096);
+    tick(world, REG, 1);
+    expect([inside.active, inside.x]).toEqual([true, world.boss.x - 4_096]);
+    expect(outside.active).toBe(false);
   });
 });

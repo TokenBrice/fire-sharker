@@ -721,4 +721,42 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
     expect(port.x).toBe(gunship.x + fxFromInt(-13));
     expect(port.y).toBe(gunship.y + fxFromInt(5));
   });
+
+  it('S4 Harpoon Overdrive fires its hull volleys from the surviving core, never from the dead Hammer wreck', () => {
+    const quiet = makeQuietRegistry('sec_4_scorched_dune');
+    const world = createWorldFromV07Init(createV07WorldInit({
+      seed: 404, sectorId: 'sec_4_scorched_dune', registry: quiet, weapons: ['wpn_beam', null], rules: { threatRank: 4 },
+    }), quiet);
+    spawnBoss(world, 'boss_s4_twin_leviathan', quiet);
+    const core = (side: 'l' | 'r') => world.pools.enemies.find((e) => e.active && e.bossPartId === `boss_s4_twin_leviathan_core_${side}`)!;
+    while (world.boss.entryRemainingTicks > 0) stepWorld(world, 0, 0, quiet, { maxSectorIndex: 3 });
+    const survivor = core('r');
+    core('l').hpSub = 0;
+    const seen = new Set<number>();
+    let crossfires = 0;
+    let lances = 0;
+    let apart = 0;
+    for (let t = 0; t < 500; t++) {
+      world.players[0].iFrames = 100;
+      survivor.hpSub = survivor.maxHpSub;
+      stepWorld(world, 0, 0, quiet, { maxSectorIndex: 3 });
+      if (world.boss.enrageVariant === 0) continue;
+      apart = Math.max(apart, absInt(survivor.x - world.boss.x) + absInt(survivor.y - world.boss.y));
+      for (const b of world.pools.enemyBullets) {
+        if (!b.active || seen.has(b.uid)) continue;
+        seen.add(b.uid);
+        const crossfire = b.shape === 'diamond' && b.returnAfterTicks === 56;
+        const lance = b.isBeam && b.bindToSource && b.sourceEnemyUid === survivor.uid;
+        expect(b.sourceEnemyUid, `t=${t} hull-sourced volley`).not.toBe(BOSS_HULL_SOURCE_UID);
+        if (!crossfire && !lance) continue;
+        expect([b.x, b.y], `t=${t}`).toEqual([survivor.x, survivor.y]);
+        if (crossfire) crossfires += 1;
+        else lances += 1;
+      }
+    }
+    expect(crossfires).toBeGreaterThanOrEqual(10);
+    expect(lances).toBeGreaterThanOrEqual(2);
+    // The survivor really is away from the hull centre the volleys used to leave from.
+    expect(apart).toBeGreaterThan(MAX_ORIGIN_DETACH_FX);
+  });
 });

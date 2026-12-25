@@ -36,6 +36,7 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   REFLECTOR_MIN_RANGE_FX,
+  RESPAWN_IFRAMES_TICKS,
   SHIELD_RELAY_DR_MAX_BPS,
   SHIELD_RELAY_DR_MIN_BPS,
   SHIELD_RELAY_MAX_ALLIES,
@@ -71,10 +72,18 @@ import {
   spawnSolidWall,
   stepStageMechanics,
   triggerStageOnDeath,
+  trophyThermalSlowBpsAt,
   TRENCH_MIN_CORRIDOR_FX,
   WALL_SPAWN_TELEGRAPH_TICKS,
 } from '@sim/systems/stageMechanics';
-import { spawnEnemyFromEvent } from '@sim/systems/timeline';
+import {
+  initSectorTimeline,
+  recordFormationKill,
+  recordFormationSpawnDropped,
+  registerFormationMember,
+  spawnEnemyFromEvent,
+  stepTimeline,
+} from '@sim/systems/timeline';
 import { bossBudgetSubPerWindow } from '@sim/systems/weapons/index';
 import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
@@ -1217,7 +1226,7 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     // Arc discharge: nearest-first chain through up to 4 units inside 160 px of the last strike.
     const arcProp = spawnUnit(world, REG, 'sm_prop_arc' as EnemyId, 30_720, 20_480);
     const chain: EnemySlot[] = [];
-    for (let i = 0; i < 6; i++) chain.push(spawnUnit(world, REG, 'sm_flyer' as EnemyId, 30_720 + 12_288 * (i + 1), 20_480));
+    for (let i = 0; i < 6; i++) chain.push(spawnUnit(world, REG, 'sm_flyer' as EnemyId, 30_720 + 6_144 * (i + 1), 20_480));
     arcProp.hpSub = 0;
     tick(world, REG, 1);
     for (let i = 0; i < 4; i++) expect(chain[i]!.hpSub, `chain ${i}`).toBe(5_000 - 12_000);
@@ -1643,6 +1652,49 @@ describe('D-088 — bullet-aware blast-wall push', () => {
     p.combatStats.systemFlags |= SYS_FLAG.AFTERBURNER_DASH;
     tick(world, REG, 1, INPUT_BIT.ACTIVE | INPUT_BIT.RIGHT | INPUT_BIT.DOWN);
     expect([p.x, p.y, p.dashTicksRemaining]).toEqual([boundary - 1, y + 799, 0]);
+  });
+
+  it('does not grant i-frames when flying into a wall that is sliding toward the pilot', () => {
+    const { world, p } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.remainingTicks = wall.maxTicks - 10;
+    const hitR = p.combatStats.hitboxRadiusFx;
+    const newFace = wall.x + wall.vx - wall.halfWFx;
+    // Neither the slide alone nor the step alone reaches: only the pilot's own move closes the gap.
+    placePilot(world, newFace - hitR - 600, y);
+    const shields = p.shieldCharges;
+    needle(world, newFace - hitR - 1_024);
+    needle(world, newFace + 2 * wall.halfWFx + hitR + 1_024);
+    tick(world, REG, 1, INPUT_BIT.RIGHT);
+    expect(p.x).toBe(newFace - hitR - 1_024);
+    expect(p.shieldCharges).toBe(shields - 1);
+  });
+
+  it('a wall materializing this tick already covers the exit behind it and stops bullets crossing it', () => {
+    const { world, p } = slidingWall();
+    const wall = solidWalls(world)[0]!;
+    wall.vx = 0;
+    wall.telegraphTicks = 1;
+    const pad = p.combatStats.hitboxRadiusFx + 1_024;
+    const left = wall.x - wall.halfWFx - pad;
+    placePilot(world, wall.x - wall.halfWFx, y);
+    const source = spawnUnit(world, REG, 'enemy_arc_link_pylon', left - 8_192, y);
+    const beam = spawnBeam(world, source.x, y, 0, 32_768, 100);
+    beam.sourceEnemyUid = source.uid;
+    tick(world, REG, 1);
+    expect([p.x, p.iFrames]).toEqual([wall.x + wall.halfWFx + pad, 0]);
+
+    for (const [telegraph, survives] of [[1, false], [3, true]] as const) {
+      const lane = slidingWall();
+      const cover = solidWalls(lane.world)[0]!;
+      cover.vx = 0;
+      cover.telegraphTicks = telegraph;
+      placePilot(lane.world, 8_192, 85_000);
+      const shot = needle(lane.world, cover.x - cover.halfWFx - 256);
+      shot.vx = 1_024;
+      tick(lane.world, REG, 1);
+      expect(shot.active, `telegraph ${telegraph}`).toBe(survives);
+    }
   });
 
   it('does not grant i-frames when walking into an already-materialized static wall (W2-F1)', () => {
@@ -2266,5 +2318,191 @@ describe('Enemy entry and linked hull settlement', () => {
       return { score: world.economy.score, drops, explosions };
     }
     expect(kill(true)).toEqual(kill(false));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* v0.9.0 Phase 1 — enemy, stage and timeline fixes                    */
+/* ------------------------------------------------------------------ */
+
+describe('v0.9.0 Phase 1 — hover, beam and spline flight', () => {
+  const HOVER_Y = 20_480;
+  const REG = registryWith([], sector([segment()]));
+
+  function hoverUnit(id: EnemyId, yFx: number) {
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    placePilot(world, 34_560, 80_000);
+    const e = spawnUnit(world, REG, id, 34_560, yFx);
+    e.path = 'hover_then_leave';
+    return { world, e };
+  }
+
+  it('a hovering unit shoved up the screen flies back down to its hover line', () => {
+    const { world, e } = hoverUnit('enemy_scout_fighter', HOVER_Y);
+    e.attackTimers.fill(10_000);
+    tick(world, REG, 1);
+    expect([e.y, e.vy]).toEqual([HOVER_Y, 0]);
+    e.y -= 6_144; // Concussion Shells: 24 px
+    const speed = REG.enemies.enemy_scout_fighter.moveSpeedFx;
+    tick(world, REG, 1);
+    expect([e.y, e.vy]).toEqual([HOVER_Y - 6_144 + speed, speed]);
+    tick(world, REG, 60);
+    expect([e.y, e.vy]).toEqual([HOVER_Y, 0]);
+  });
+
+  it('a Glacier Gunship that fired on the way in resumes its descent once the beams end', () => {
+    const { world, e } = hoverUnit('enemy_glacier_gunship', 14_000);
+    pilotOf(world).iFrames = 1_000;
+    e.vy = REG.enemies.enemy_glacier_gunship.moveSpeedFx;
+    e.attackTimers = [1];
+    tick(world, REG, 1);
+    const beams = () => activeBullets(world).filter((b) => b.isBeam && b.sourceEnemyUid === e.uid).length;
+    expect(beams()).toBe(2);
+    const heldY = e.y;
+    while (beams() > 0) {
+      expect(e.y).toBe(heldY);
+      tick(world, REG, 1);
+    }
+    expect(heldY).toBeLessThan(HOVER_Y);
+    tick(world, REG, 40);
+    expect([e.y, e.vy]).toEqual([HOVER_Y, 0]);
+  });
+
+  it('a single beam muzzle outside the beam band falls back to the hull centre', () => {
+    const lancer = enemy('sm_lancer', {
+      attacks: [atk({ pattern: 'beam', isBeam: true, bindToSource: true, telegraphTicks: 10, durationTicks: 10, bulletSpeedFx: 0, emitters: [{ xFx: 512, yFx: -1_024 }] })],
+    });
+    const LANCE = registryWith([lancer], sector([segment()]));
+    for (const [yFx, offset] of [[2_560, [0, 0]], [20_480, [512, -1_024]]] as const) {
+      const world = makeWorld(LANCE);
+      tick(world, LANCE, 1);
+      const e = spawnUnit(world, LANCE, 'sm_lancer' as EnemyId, 34_560, yFx);
+      e.attackTimers = [1];
+      tick(world, LANCE, 1);
+      const beam = activeBullets(world).find((b) => b.isBeam)!;
+      expect([beam.bindOffsetXFx, beam.bindOffsetYFx], `y ${yFx}`).toEqual(offset);
+    }
+  });
+
+  it('a spline unit only opens a beam it can finish before its authored flight ends', () => {
+    const lancer = enemy('sm_spliner', {
+      moveSpeedFx: 64,
+      attacks: [atk({ pattern: 'beam', isBeam: true, bindToSource: true, telegraphTicks: 30, durationTicks: 30, bulletSpeedFx: 0 })],
+    });
+    const steps = [{ angle1024: 256, durationTicks: 40, fireActive: true }, { angle1024: 0, durationTicks: 100, fireActive: true }];
+    const sec = { ...sector([segment()]), customFlightPaths: [{ id: 'custom:0', steps }] } as unknown as SectorDef;
+    const SPLINE = registryWith([lancer], sec);
+    for (const [stepIdx, stepTicks, fires] of [[0, 0, true], [1, 20, true], [1, 60, false]] as const) {
+      const world = makeWorld(SPLINE);
+      tick(world, SPLINE, 1);
+      const e = spawnUnit(world, SPLINE, 'sm_spliner' as EnemyId, 20_480, 30_720);
+      e.path = 'spline';
+      e.splinePathKey = 'custom:0';
+      e.splineStepIdx = stepIdx;
+      e.splineStepTicks = stepTicks;
+      e.attackTimers = [1];
+      tick(world, SPLINE, 1);
+      expect(activeBullets(world).some((b) => b.isBeam), `leg ${stepIdx} + ${stepTicks}`).toBe(fires);
+    }
+  });
+});
+
+describe('v0.9.0 Phase 1 — stage mechanics', () => {
+  it('a breach-cycle unit authored to start submerged slides in submerged', () => {
+    const diver = enemy('sm_leadin_diver', { layer: 'ground', submerge: { surfaceTicks: 100, telegraphTicks: 20, submergedTicks: 60, phaseOffsetTicks: 130 } });
+    const REG = registryWith([diver], sector([segment()]));
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    const e = spawnUnit(world, REG, 'sm_leadin_diver' as EnemyId, 34_560, 20_480);
+    e.leadInTicks = 10;
+    tick(world, REG, 1);
+    expect([e.leadInTicks, e.ageTicks, e.submergedState]).toEqual([9, 0, 1]);
+  });
+
+  it('a slag surge and an arc discharge spare units outside the field, and arcs spare closed shutters', () => {
+    const REG = registryWith([enemy('sm_g', { layer: 'ground', maxHpSub: 50_000 }), enemy('sm_a', { maxHpSub: 50_000 })], sector([segment()]));
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    placePilot(world, 60_000, 85_000);
+    const above = spawnUnit(world, REG, 'sm_g' as EnemyId, 20_480, -3_000);
+    const edge = spawnUnit(world, REG, 'sm_g' as EnemyId, 20_480, -1_000);
+    const below = spawnUnit(world, REG, 'sm_g' as EnemyId, 20_480, PLAYFIELD_H_FX + 2_100);
+    triggerStageOnDeath(world, 'slag_surge', 20_480, 30_720, 0);
+    tick(world, REG, 34);
+    expect(edge.hpSub).toBeLessThan(50_000);
+    expect([above.hpSub, below.hpSub]).toEqual([50_000, 50_000]);
+
+    const open = spawnUnit(world, REG, 'sm_a' as EnemyId, 34_560, 2_048);
+    const shut = spawnUnit(world, REG, 'sm_a' as EnemyId, 36_000, 2_048);
+    const off = spawnUnit(world, REG, 'sm_a' as EnemyId, 34_560, -512);
+    shut.shutterOpen = false;
+    triggerStageOnDeath(world, 'arc_discharge', 34_560, 1_024, 0);
+    expect(open.hpSub).toBeLessThan(50_000);
+    expect([shut.hpSub, off.hpSub]).toEqual([50_000, 50_000]);
+  });
+
+  it('Kiln-Heart slows bullets in stage slag only while its owner is Alive', () => {
+    const REG = registryWith([], sector([segment()]));
+    const world = makeWorld(REG);
+    const p = pilotOf(world);
+    p.upgradeMask |= 1 << REG.trophyBoons.trophy_kiln_heart.bit;
+    placePilot(world, 34_560, 61_440);
+    const h = at(world.pools.hazards, allocHazard(world));
+    Object.assign(h, { kind: 'slag_pool', shape: 'rect', pilot: -1, x: p.x, y: p.y, halfWFx: 6_144, halfHFx: 6_144, telegraphTicks: 0, remainingTicks: 60, maxTicks: 60 });
+    expect(trophyThermalSlowBpsAt(world, REG, p.x, p.y)).toBeLessThan(BPS_ONE);
+    for (const status of ['PendingDeathbomb', 'SittingOut'] as const) {
+      p.status = status;
+      expect(trophyThermalSlowBpsAt(world, REG, p.x, p.y), status).toBe(BPS_ONE);
+    }
+  });
+});
+
+describe('v0.9.0 Phase 1 — timeline', () => {
+  it('a no-end-boss clear returns a pilot in the deathbomb window to Alive', () => {
+    const REG = registryWith([], sector([segment()]));
+    const world = makeWorld(REG);
+    const p = pilotOf(world);
+    p.status = 'PendingDeathbomb';
+    p.deathbombWindowTicks = 2;
+    p.iFrames = 0;
+    world.timeline.segmentIndex = 1;
+    stepTimeline(world, REG);
+    expect(world.timeline.sectorClearInvuln).toBe(true);
+    expect([p.status, p.deathbombWindowTicks, p.iFrames]).toEqual(['Alive', 0, RESPAWN_IFRAMES_TICKS]);
+  });
+
+  it('the takeoff intro lines the pod trail up behind the runway start', () => {
+    const intro = { totalTicks: 180, startYFx: 80_000, endYFx: 60_000, scrollStartTick: 70, liftoffEndTick: 150 };
+    const REG = registryWith([], { ...sector([segment()]), takeoffIntro: intro } as unknown as SectorDef);
+    const world = makeWorld(REG);
+    const p = pilotOf(world);
+    placePilot(world, 34_560, 20_000);
+    p.podTrailY.fill(20_000);
+    initSectorTimeline(world, SECTOR_ID, 0, REG);
+    expect([p.y, p.podTrailY[0]]).toEqual([80_000, 80_000]);
+    expect(p.podTrailY.every((v) => v >= 80_000)).toBe(true);
+    expect(p.podPosY.every((v) => v > 80_000)).toBe(true);
+  });
+
+  it('a formation opens on whichever member arrives first and never leaks its slot', () => {
+    const REG = registryWith([], sector([segment()]));
+    const t = makeWorld(REG).timeline;
+    const slot = (id: number) => t.formations.find((f) => f.id === id);
+    // Members dispatched out of order still make one full squadron.
+    for (const index of [1, 0, 2]) expect(registerFormationMember(t, 5, 3, index)).toBe(true);
+    expect(slot(5)).toMatchObject({ spawned: 3, totalExpected: 3 });
+    expect([recordFormationKill(t, 5), recordFormationKill(t, 5), recordFormationKill(t, 5)]).toEqual([false, false, true]);
+    expect(slot(5)).toBeUndefined();
+    // The pool dropped member 0: the rest register against the shrunken total, resolve and never pay.
+    recordFormationSpawnDropped(t, 6, 3);
+    expect(registerFormationMember(t, 6, 3, 1)).toBe(true);
+    expect(registerFormationMember(t, 6, 3, 2)).toBe(true);
+    expect([recordFormationKill(t, 6), recordFormationKill(t, 6)]).toEqual([false, false]);
+    expect(slot(6)).toBeUndefined();
+    // Every member dropped: nothing is left open.
+    recordFormationSpawnDropped(t, 7, 2);
+    recordFormationSpawnDropped(t, 7, 2);
+    expect(slot(7)).toBeUndefined();
   });
 });

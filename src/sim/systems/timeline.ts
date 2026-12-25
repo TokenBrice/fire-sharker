@@ -23,7 +23,7 @@ import type {
 } from '@content/types';
 import { resolveSectorDef } from '@content/types';
 import type { SplinePathDef, SplineStepDef } from '@content/flightPaths';
-import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
+import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import {
   FX_INV_SQRT2,
   clampInt,
@@ -39,7 +39,7 @@ import {
 import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
 import { ENEMY_DEFAULTS, allocEnemy, freeSlot, type EnemySlot } from '../state/pools';
-import type { FormationSlot, TimelineState, WorldState } from '../state/world';
+import { initPilotPodTrail, type FormationSlot, type TimelineState, type WorldState } from '../state/world';
 import { ENTRY_STEP, pathEntryStep, spawnLeadInTicks } from './spawnLeadIn';
 
 /** Filler sub-waves give up waiting for stragglers this long after their last spawn. */
@@ -164,6 +164,8 @@ export function initSectorTimeline(
       if (!p.active || p.status !== 'Alive') continue;
       p.y = intro.startYFx;
       p.prevY = p.y;
+      // Pods line up behind the plane on the runway instead of streaming in from the previous position.
+      initPilotPodTrail(p);
       p.iFrames = maxInt(p.iFrames, intro.totalTicks + TAKEOFF_POST_IFRAMES_TICKS);
     }
   } else {
@@ -201,28 +203,28 @@ function formationResolved(slot: FormationSlot): boolean {
   return slot.remaining === 0 && slot.spawned >= slot.totalExpected;
 }
 
-/**
- * Registers the `spawnIndex`-th member of a wave announcing `count` members in formation `id`. The whole wave is
- * announced at the first spawn so the wipe can never trigger before its last member has registered. Returns false
- * when the fixed-capacity tracker is full (the member still flies, just without a squadron bonus), and also for a
- * tail member whose wave never opened a slot: opening one now would announce a partial squadron.
- */
-export function registerFormationMember(t: TimelineState, id: number, count: number, spawnIndex: number): boolean {
-  let slot = findFormation(t, id);
-  if (slot === null) {
-    if (spawnIndex > 0) return false;
-    for (const candidate of t.formations) {
-      if (candidate.id === 0) {
-        slot = candidate;
-        break;
-      }
-    }
-    if (slot === null) return false;
+/** Opens a free tracker slot for formation `id` announcing `count` members; null when the tracker is full. */
+function openFormation(t: TimelineState, id: number, count: number): FormationSlot | null {
+  for (const slot of t.formations) {
+    if (slot.id !== 0) continue;
     slot.id = id;
-    // Only a freshly opened slot takes the announced total: member 0 already receives the whole segment total,
-    // and re-applying it on later members would undo a mid-wave pool-exhaustion shrink.
     slot.totalExpected = count;
+    return slot;
   }
+  return null;
+}
+
+/**
+ * Registers a member of a wave announcing `count` members in formation `id`. The whole wave is announced at the
+ * first spawn, whichever member that is (a longer lead-in can dispatch a later member first), so the wipe can never
+ * trigger before its last member has registered. Returns false when the fixed-capacity tracker is full (the member
+ * still flies, just without a squadron bonus).
+ */
+export function registerFormationMember(t: TimelineState, id: number, count: number, _spawnIndex: number): boolean {
+  // Only a freshly opened slot takes the announced total: the first member already receives the whole segment total,
+  // and re-applying it on later members would undo a mid-wave pool-exhaustion shrink.
+  const slot = findFormation(t, id) ?? openFormation(t, id, count);
+  if (slot === null) return false;
   slot.spawned += 1;
   slot.remaining += 1;
   return true;
@@ -238,10 +240,11 @@ export function recordFormationEscape(t: TimelineState, id: number): void {
 
 /**
  * A wave member the enemy pool could not spawn. The squadron shrinks so it can still resolve, but a wave that
- * lost a member can never be a full wipe (`killedByPlayer` is pinned below zero, out of reach of `spawned`).
+ * lost a member can never be a full wipe (`killedByPlayer` is pinned below zero, out of reach of `spawned`). A drop
+ * before any member spawned opens the slot, so the later members inherit the shrunken total.
  */
-export function recordFormationSpawnDropped(t: TimelineState, id: number): void {
-  const slot = findFormation(t, id);
+export function recordFormationSpawnDropped(t: TimelineState, id: number, count: number): void {
+  const slot = findFormation(t, id) ?? openFormation(t, id, count);
   if (slot === null) return;
   slot.totalExpected = maxInt(slot.spawned, slot.totalExpected - 1);
   slot.killedByPlayer = -1;
@@ -453,7 +456,7 @@ export function spawnEnemyFromEvent(
   const index = allocEnemy(world);
   if (index === -1) {
     // Pool exhausted: the squadron loses this member so its tracker can still resolve (never as a full wipe).
-    if (ev.formationId !== undefined && ev.formationId > 0) recordFormationSpawnDropped(world.timeline, ev.formationId);
+    if (ev.formationId !== undefined && ev.formationId > 0) recordFormationSpawnDropped(world.timeline, ev.formationId, totalExpected);
     return;
   }
   const e = world.pools.enemies[index] as EnemySlot;
@@ -832,6 +835,13 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
       const bullets = world.pools.enemyBullets;
       for (let i = 0; i < bullets.length; i++) {
         if (bullets[i]?.active) freeSlot(bullets, i);
+      }
+      // As on a boss defeat, a pilot frozen in the deathbomb window flies the clear instead of dying after it.
+      for (const p of world.players) {
+        if (p.status !== 'PendingDeathbomb') continue;
+        p.status = 'Alive';
+        p.deathbombWindowTicks = 0;
+        p.iFrames = maxInt(p.iFrames, RESPAWN_IFRAMES_TICKS);
       }
     }
     pushEvent(world.events, 'sector_cleared', world.tick);

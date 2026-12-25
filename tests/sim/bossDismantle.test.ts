@@ -19,7 +19,7 @@ import {
   SECTOR1_BOSS_TIMEOUT_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
 } from '@sim/constants';
-import { divTrunc, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fxHypot, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
@@ -30,8 +30,9 @@ import {
   stepPlayerDamageAndKills,
 } from '@sim/systems/combat';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
+import { stepWorld } from '@sim/step';
 import { MAX_MODULE_REROLLS, installPilotModules } from '@sim/systems/refitOffer';
-import { createV07WorldInit } from './bots/campaignBots';
+import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
@@ -582,6 +583,83 @@ describe('boss timeout', () => {
     expect(world.events.events.slice(0, world.events.count).some((e) => e.type === 'boss_defeated')).toBe(false);
     expect(world.events.events.slice(0, world.events.count).some((e) => e.type === 'sector_cleared')).toBe(true);
     expectPureScoreEconomy(world);
+  });
+});
+
+describe('boss timeout — pilots frozen in the deathbomb window', () => {
+  function timeOut(guardUses: number): WorldState {
+    const world = spawnBossWorld('coop');
+    world.boss.entryRemainingTicks = 0;
+    world.boss.elapsedTicks = SECTOR1_BOSS_TIMEOUT_TICKS - 1;
+    const p = p1(world);
+    p.status = 'PendingDeathbomb';
+    p.deathbombWindowTicks = 2;
+    p.iFrames = 0;
+    p.trophyGuardUses = guardUses;
+    settleBossOutcome(world, REGISTRY);
+    expect(world.boss.timedOut).toBe(true);
+    expect([p.status, p.deathbombWindowTicks, p.iFrames, p.trophyGuardUses]).toEqual(['Alive', 0, RESPAWN_IFRAMES_TICKS, 0]);
+    return world;
+  }
+
+  it('returns the pilot to Alive', () => {
+    const world = timeOut(0);
+    expect(eventTypes(world)).not.toContain('shield_shatter');
+    expect(world.timeline.sectorNoHitValid).toBe(true);
+  });
+
+  it('spends an available Sovereign guard on the hit, which voids the no-hit clear', () => {
+    const world = timeOut(1);
+    expect(world.events.events.slice(0, world.events.count).filter((e) => e.type === 'shield_shatter').map((e) => e.kind)).toEqual(['sovereign_guard']);
+    expect(world.timeline.sectorNoHitValid).toBe(false);
+  });
+
+  it('arms Sovereign guard charges only for pilots still in the fight', () => {
+    for (const status of ['SittingOut', 'Eliminated'] as const) {
+      const world = makeWorld({ mode: 'coop' });
+      for (const p of world.players) p.upgradeMask |= 1 << REGISTRY.trophyBoons.trophy_sovereign.bit;
+      at(world.players, 1).status = status;
+      spawnBoss(world, BOSS_ID, REGISTRY);
+      expect(world.players.map((p) => p.trophyGuardUses)).toEqual([1, 0]);
+    }
+  });
+});
+
+describe('S3 runaway rail car', () => {
+  it.each([4_096, 16_384, 27_000])('a coupler break %i Fx into the return leg launches the car from where it is, down the rail that is left', (intoReturn) => {
+    const world = createWorldFromV07Init(createV07WorldInit({
+      seed: 1, sectorId: 'sec_1_emerald_foothills', registry: REGISTRY, weapons: ['wpn_spread', null],
+      runKind: 'boss_practice', rules: { practicePhase: 2 },
+    }), REGISTRY);
+    spawnBoss(world, 'boss_s3_rail_fortress', REGISTRY);
+    while (world.boss.entryRemainingTicks > 0) stepWorld(world, 0, 0, REGISTRY);
+    const slot = (id: string) => bossParts(world).find((e) => e.bossPartId === `boss_s3_rail_fortress_turret_${id}`);
+    const pose = REGISTRY.bosses.boss_s3_rail_fortress.parts.find((p) => p.id === 'boss_s3_rail_fortress_turret_rl')!.pose!;
+    const points = pose.points!;
+    let total = 0;
+    for (let i = 1; i < points.length; i++) total += fxHypot(at(points, i).xFx - at(points, i - 1).xFx, at(points, i).yFx - at(points, i - 1).yFx);
+    expect(total).toBeGreaterThan(27_000);
+    const car = slot('rl')!;
+    p1(world).iFrames = 1_000;
+    car.trackS = total + intoReturn;
+    stepWorld(world, 0, 0, REGISTRY);
+    const [x, y] = [car.x, car.y];
+    slot('fr')!.hpSub = 0;
+    stepWorld(world, 0, 0, REGISTRY);
+    while (world.hitStopTicks > 0) stepWorld(world, 0, 0, REGISTRY);
+    if (!car.trackRunaway) stepWorld(world, 0, 0, REGISTRY);
+    expect([car.active, car.trackRunaway, world.boss.escaped]).toEqual([true, true, false]);
+    // One coupled step, one runaway step and the hull's own drift: never a teleport.
+    expect(fxHypot(car.x - x, car.y - y)).toBeLessThan(2_048);
+    let ticks = 0;
+    while (car.active && car.trackRunaway && ticks < 600) {
+      p1(world).iFrames = 1_000;
+      stepWorld(world, 0, 0, REGISTRY);
+      ticks += 1;
+    }
+    // At 320 Fx per tick the remaining rail is `intoReturn` long.
+    expect(Math.abs(ticks - intoReturn / 320)).toBeLessThanOrEqual(4);
+    expect(world.boss.escaped).toBe(true);
   });
 });
 
