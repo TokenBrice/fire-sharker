@@ -55,7 +55,7 @@ import {
   hasSystemFlag,
 } from '@sim/state/pilotStats';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
-import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
+import { isBossPartSurfacing, snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import { WASP_OVERFLOW_SCORE_BURST, WASP_OVERFLOW_SCORE_STEP_CAP, creditCapacitor, type CapSource } from '@sim/systems/capacitor';
 import {
   getLiveOverhaulContext,
@@ -1974,27 +1974,35 @@ describe('collision seams', () => {
     }
   });
 
-  it('a boss under its surfacing cue (presence 2) can be shot but never hurts or ejects a ship over it', () => {
-    for (const presence of [0, 2] as const) {
+  it('a boss part suppresses ship contact only during its surfacing cue (3 -> 2 -> 0), never during its pre-dive warning (0 -> 2 -> 3)', () => {
+    const cycle = CONTENT_REGISTRY.bosses.boss_s8_storm_kraken.parts.find((p) => p.id === 'boss_s8_arm_lasher_l')!.presence!;
+    const cases = [
+      { label: 'surfaced', elapsed: 0, presence: 0 as const, safe: false },
+      { label: 'dive_warning', elapsed: cycle.surfaceTicks, presence: 2 as const, safe: false },
+      { label: 'surfacing_cue', elapsed: cycle.surfaceTicks + cycle.warningTicks + cycle.submergedTicks, presence: 2 as const, safe: true },
+    ] as const;
+    for (const c of cases) {
       const world = makeWorld();
       const p = p1(world);
-      spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+      spawnBoss(world, 'boss_s8_storm_kraken', REGISTRY);
       world.boss.entryRemainingTicks = 0;
-      const core = world.pools.enemies.find((e) => e.active && e.uid === world.boss.coreUid)!;
-      for (const e of world.pools.enemies) if (e !== core) e.active = false;
-      Object.assign(core, { x: p.x, y: p.y, layer: 'air', shutterOpen: true, bossPresence: presence });
+      world.boss.elapsedTicks = c.elapsed;
+      const lasher = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s8_arm_lasher_l')!;
+      for (const e of world.pools.enemies) if (e !== lasher) e.active = false;
+      Object.assign(lasher, { x: p.x, y: p.y, shutterOpen: true, bossPresence: c.presence });
       world.boss.x = p.x;
       world.boss.y = p.y;
       p.iFrames = 0;
+      expect(isBossPartSurfacing(world, REGISTRY, lasher), c.label).toBe(c.safe);
       const [x, y] = [p.x, p.y];
       stepCollisionsShatterAndBeacons(world, REGISTRY);
-      expect(p.stats.shatters, `presence ${presence}`).toBe(presence === 0 ? 1 : 0);
-      if (presence === 0) continue;
-      expect([p.x, p.y]).toEqual([x, y]);
-      const hp = core.hpSub;
-      shotAlong(world, core.x, core.y, core.y);
+      expect(p.stats.shatters, c.label).toBe(c.safe ? 0 : 1);
+      if (!c.safe) continue;
+      expect([p.x, p.y], c.label).toEqual([x, y]);
+      const hp = lasher.hpSub;
+      shotAlong(world, lasher.x, lasher.y, lasher.y);
       settle(world);
-      expect(core.hpSub).toBeLessThan(hp);
+      expect(lasher.hpSub, c.label).toBeLessThan(hp);
     }
   });
 });

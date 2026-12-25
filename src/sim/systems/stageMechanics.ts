@@ -603,7 +603,8 @@ function stepSearchlights(world: WorldState, registry: ContentRegistry): void {
       if (!p.active || p.status !== 'Alive' || at(locker, p.pilot) !== null) continue;
       if (!insideCone(apexX, apexY, e.coneAngle1024, light.halfAngleAng, PLAYFIELD_H_FX, p.x, p.y, pilotHitboxRadiusFx(p))) continue;
       // Solid blast walls are real cover: a pilot standing behind one is never spotted through it.
-      if (segmentHitsSolidWall(world, apexX, apexY, p.x, p.y)) continue;
+      // Step 5 materializes a wall at `telegraphTicks === 1` on this same tick, so include it here (`maxTelegraphTicks = 1`).
+      if (segmentHitsSolidWall(world, apexX, apexY, p.x, p.y, 1)) continue;
       locker[p.pilot] = e;
       needed[p.pilot] = light.lockTicks;
     }

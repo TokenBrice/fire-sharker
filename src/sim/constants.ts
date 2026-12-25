@@ -112,7 +112,7 @@ export const SEEKER_ACQUIRE_MARGIN_FX = 2_048;
 export const POD_TRAIL_SAMPLES = 16;
 export const POD_TRAIL_STEP_FX = 1_024;
 export const MAX_WING_PODS = 4;
-/** KX-6 Cobalt Glaive `kinetic_catch` value-level twins (parity-pinned against `@content/weaponPlanes`). */
+/** KX-6 Cobalt Glaive `kinetic_catch` canonical tuning constants (re-exported & hashed via `@content/weaponPlanes`). */
 export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
 export const CHAKRAM_CATCH_SCORE = 250;

@@ -42,6 +42,7 @@ import {
   PLAYER_MAX_Y_FX,
   PLAYER_MIN_X_FX,
   PLAYFIELD_W_FX,
+  RESPAWN_IFRAMES_TICKS,
   SOLID_WALL_CORRIDOR_FX,
   SYS_FLAG,
   TICK_NEVER,
@@ -51,8 +52,8 @@ import { getEvents } from '@sim/state/events';
 import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { rescaleCoopBossForSoloSurvivor, spawnBoss } from '@sim/systems/boss';
-import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { isBossPartSurfacing, rescaleCoopBossForSoloSurvivor, spawnBoss } from '@sim/systems/boss';
+import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnSolidWall, WALL_SPAWN_TELEGRAPH_TICKS } from '@sim/systems/stageMechanics';
 import { WEAPON_BEHAVIORS, getOverhaulContext } from '@sim/systems/weapons/index';
 import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
@@ -2881,5 +2882,132 @@ describe('Boss Rig v2 — v0.9.0 Phase 1 fixes', () => {
     tick(world, REG, 1);
     expect([inside.active, inside.x]).toEqual([true, world.boss.x - 4_096]);
     expect(outside.active).toBe(false);
+  });
+
+  it('O05-4: S6 Phase 3 and S8 real presence cycles keep contact live during pre-dive ripples (0 -> 2 -> 3) and suppress it only while surfacing (3 -> 2 -> 0)', () => {
+    // S6 Phase 3: airborne boss with hullContactBox and phase-relative presence cycle on the core.
+    const s6 = makePracticeWorld(REG, 'boss_s6_otakebi', 3, 0);
+    settleEntry(s6, REG);
+    const s6Core = () => slotOf(s6, 'boss_s6_otakebi_core');
+    let last = s6Core().bossPresence;
+    let checkedDive = false;
+    let checkedSurface = false;
+    for (let t = 0; t < 2_000 && !(checkedDive && checkedSurface); t++) {
+      sustain(s6);
+      tick(s6, REG, 1);
+      const core = s6Core();
+      const pres = core.bossPresence;
+      if (pres === 2 && last === 0 && !checkedDive) {
+        checkedDive = true;
+        expect(isBossPartSurfacing(s6, REG, core)).toBe(false);
+        // Probe overlap on a cloned world so we do not perturb the live boss cycle: ship shatters and unshielded dies.
+        const diveShatter = cloneWorldState(s6);
+        const dp = p1(diveShatter);
+        dp.iFrames = 0;
+        dp.shieldCharges = 1;
+        dp.x = diveShatter.boss.x;
+        dp.y = diveShatter.boss.y;
+        stepCollisionsShatterAndBeacons(diveShatter, REG);
+        expect(dp.stats.shatters).toBe(1);
+
+        const diveKill = cloneWorldState(s6);
+        const kp = p1(diveKill);
+        kp.iFrames = 0;
+        kp.shieldCharges = 0;
+        kp.bombs = 0;
+        const livesBefore = kp.lives;
+        kp.x = diveKill.boss.x;
+        kp.y = diveKill.boss.y;
+        stepCollisionsShatterAndBeacons(diveKill, REG);
+        expect(kp.lives).toBe(livesBefore - 1);
+      }
+      if (pres === 2 && last === 3 && !checkedSurface) {
+        checkedSurface = true;
+        expect(isBossPartSurfacing(s6, REG, core)).toBe(true);
+        const surfProbe = cloneWorldState(s6);
+        const sp = p1(surfProbe);
+        sp.iFrames = 0;
+        sp.shieldCharges = 1;
+        sp.x = surfProbe.boss.x;
+        sp.y = surfProbe.boss.y;
+        stepCollisionsShatterAndBeacons(surfProbe, REG);
+        expect(sp.stats.shatters).toBe(0);
+        expect([sp.x, sp.y]).toEqual([surfProbe.boss.x, surfProbe.boss.y]);
+        // Surfacing core remains shootable.
+        const surfCore = slotOf(surfProbe, 'boss_s6_otakebi_core');
+        const hpBefore = surfCore.hpSub;
+        spawnShot(surfProbe, surfCore.x, surfCore.y, 0, 0, 2_000);
+        stepPlayerDamageAndKills(surfProbe, REG, getLiveOverhaulContext(surfProbe, REG));
+        expect(surfCore.hpSub).toBeLessThan(hpBefore);
+      }
+      last = pres;
+    }
+    expect([checkedDive, checkedSurface]).toEqual([true, true]);
+
+    // S8 Storm Kraken: ground boss whose `layerOverride: 'air'` lashers share an `elapsedTicks` presence cycle.
+    const s8 = makeWorld(REG, 'boss_s8_storm_kraken');
+    settleEntry(s8, REG);
+    const s8Lasher = () => slotOf(s8, 'boss_s8_arm_lasher_l');
+    let s8Last = s8Lasher().bossPresence;
+    let s8Dive = false;
+    let s8Surface = false;
+    for (let t = 0; t < 1_000 && !(s8Dive && s8Surface); t++) {
+      sustain(s8);
+      tick(s8, REG, 1);
+      const lasher = s8Lasher();
+      const pres = lasher.bossPresence;
+      if (pres === 2 && s8Last === 0 && !s8Dive) {
+        s8Dive = true;
+        expect(isBossPartSurfacing(s8, REG, lasher)).toBe(false);
+        const probe = cloneWorldState(s8);
+        const p = p1(probe);
+        const partSlot = slotOf(probe, 'boss_s8_arm_lasher_l');
+        p.iFrames = 0;
+        p.shieldCharges = 1;
+        p.x = partSlot.x;
+        p.y = partSlot.y;
+        stepCollisionsShatterAndBeacons(probe, REG);
+        expect(p.stats.shatters).toBe(1);
+      }
+      if (pres === 2 && s8Last === 3 && !s8Surface) {
+        s8Surface = true;
+        expect(isBossPartSurfacing(s8, REG, lasher)).toBe(true);
+        const probe = cloneWorldState(s8);
+        const p = p1(probe);
+        const partSlot = slotOf(probe, 'boss_s8_arm_lasher_l');
+        p.iFrames = 0;
+        p.shieldCharges = 1;
+        p.x = partSlot.x;
+        p.y = partSlot.y;
+        stepCollisionsShatterAndBeacons(probe, REG);
+        expect(p.stats.shatters).toBe(0);
+        expect([p.x, p.y]).toEqual([partSlot.x, partSlot.y]);
+      }
+      s8Last = pres;
+    }
+    expect([s8Dive, s8Surface]).toEqual([true, true]);
+  });
+
+  it('boss timeout rescuing a PendingDeathbomb pilot always voids sectorNoHitValid, with or without a Sovereign guard', () => {
+    for (const guardUses of [0, 1] as const) {
+      const world = makeWorld(REG, 'boss_s1_colossus');
+      settleEntry(world, REG);
+      const p = p1(world);
+      world.timeline.sectorNoHitValid = true;
+      p.status = 'PendingDeathbomb';
+      p.deathbombWindowTicks = 2;
+      p.iFrames = 0;
+      p.trophyGuardUses = guardUses;
+      world.boss.elapsedTicks = REG.bosses.boss_s1_colossus.timeoutTicks - 1;
+      tick(world, REG, 1);
+      expect(world.boss.timedOut, `guard=${guardUses}`).toBe(true);
+      expect(p.status, `guard=${guardUses}`).toBe('Alive');
+      expect(p.deathbombWindowTicks, `guard=${guardUses}`).toBe(0);
+      expect(p.iFrames, `guard=${guardUses}`).toBeGreaterThanOrEqual(RESPAWN_IFRAMES_TICKS);
+      expect(p.trophyGuardUses, `guard=${guardUses}`).toBe(0);
+      expect(world.timeline.sectorNoHitValid, `guard=${guardUses}`).toBe(false);
+      const guards = getEvents(world.events).filter((e) => e.type === 'shield_shatter' && e.kind === 'sovereign_guard');
+      expect(guards, `guard=${guardUses}`).toHaveLength(guardUses);
+    }
   });
 });

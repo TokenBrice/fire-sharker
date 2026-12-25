@@ -2302,7 +2302,8 @@ function clearTrophyGuardUses(world: WorldState): void {
 
 /**
  * A pilot frozen in the deathbomb window when the clock runs out can no longer bomb: they return to `Alive` before
- * the guard charges are cleared. An available Sovereign guard is spent on the hit, which voids the no-hit clear.
+ * the guard charges are cleared. A fatal hit forgiven by timeout always voids the no-hit clear; an available
+ * Sovereign guard is also spent on the hit.
  */
 function rescuePendingPilotsOnTimeout(world: WorldState): void {
   for (const p of world.players) {
@@ -2310,9 +2311,9 @@ function rescuePendingPilotsOnTimeout(world: WorldState): void {
     p.status = 'Alive';
     p.deathbombWindowTicks = 0;
     p.iFrames = maxInt(p.iFrames, RESPAWN_IFRAMES_TICKS);
+    world.timeline.sectorNoHitValid = false;
     if (p.trophyGuardUses <= 0) continue;
     p.trophyGuardUses -= 1;
-    world.timeline.sectorNoHitValid = false;
     const guard = pushEvent(world.events, 'shield_shatter', world.tick, p.pilot);
     if (guard !== null) {
       guard.xFx = p.x;
@@ -3042,16 +3043,32 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
 }
 
 /** (d) Presence phase of a `presence` cycle on the authored clock: live, warning ripple / sonar, or submerged. */
-function partPresenceAt(boss: BossRuntimeState, cycle: BossPresenceCycleDef): { presence: 0 | 2 | 3; submerged: 0 | 1 | 2 } {
+function partPresenceAt(
+  boss: BossRuntimeState,
+  cycle: BossPresenceCycleDef,
+): { presence: 0 | 2 | 3; submerged: 0 | 1 | 2; surfacing: boolean } {
   const warning = maxInt(0, cycle.warningTicks);
   const total = maxInt(1, cycle.surfaceTicks + warning + cycle.submergedTicks + warning);
   let t = (cycle.phaseRelative === true ? boss.phaseTicks : boss.elapsedTicks) % total;
   if (t < 0) t += total;
-  if (t < cycle.surfaceTicks) return { presence: 0, submerged: 0 };
+  if (t < cycle.surfaceTicks) return { presence: 0, submerged: 0, surfacing: false };
   t -= cycle.surfaceTicks;
-  if (t < warning) return { presence: 2, submerged: 2 }; // dive ripple
-  if (t - warning < cycle.submergedTicks) return { presence: 3, submerged: 1 }; // submerged
-  return { presence: 2, submerged: 2 }; // surfacing sonar
+  if (t < warning) return { presence: 2, submerged: 2, surfacing: false }; // dive ripple
+  if (t - warning < cycle.submergedTicks) return { presence: 3, submerged: 1, surfacing: false }; // submerged
+  return { presence: 2, submerged: 2, surfacing: true }; // surfacing sonar
+}
+
+/**
+ * True only when `e` is a boss part in the surfacing half (`3 -> 2 -> 0`) of its authored `presence` cycle
+ * (`bossPresence === 2` and `cyclePos >= surfaceTicks + warningTicks + submergedTicks`). During the pre-dive
+ * warning ripple (`0 -> 2 -> 3`) this returns false so ship contact remains live until the part submerges.
+ */
+export function isBossPartSurfacing(world: WorldState, registry: ContentRegistry, e: Readonly<EnemySlot>): boolean {
+  if (e.bossPresence !== 2 || e.bossPartId === null || world.boss.bossId === null) return false;
+  const part = findPart(registry.bosses[world.boss.bossId], e.bossPartId);
+  const cycle = part?.presence;
+  if (cycle === undefined) return false;
+  return partPresenceAt(world.boss, cycle).surfacing;
 }
 
 /** (d) Submerge cycle of every part authored with `presence` → `bossPresence` / `submergedState`. */

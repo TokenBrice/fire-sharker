@@ -215,15 +215,21 @@ function openFormation(t: TimelineState, id: number, count: number): FormationSl
 }
 
 /**
- * Registers a member of a wave announcing `count` members in formation `id`. The whole wave is announced at the
- * first spawn, whichever member that is (a longer lead-in can dispatch a later member first), so the wipe can never
- * trigger before its last member has registered. Returns false when the fixed-capacity tracker is full (the member
- * still flies, just without a squadron bonus).
+ * Registers a member of a wave announcing `count` members in formation `id`. A new tracker slot is only opened when
+ * `allowOpen` is true (the earliest scheduled dispatch across every active event sharing `id`), so when all 16 slots
+ * were full on the first dispatch a freed slot later in the wave never leaks an unresolvable partial tracker.
+ * Returns false when the member cannot be tracked (it still flies, just without a squadron bonus).
  */
-export function registerFormationMember(t: TimelineState, id: number, count: number, _spawnIndex: number): boolean {
+export function registerFormationMember(
+  t: TimelineState,
+  id: number,
+  count: number,
+  _spawnIndex: number,
+  allowOpen = true,
+): boolean {
   // Only a freshly opened slot takes the announced total: the first member already receives the whole segment total,
   // and re-applying it on later members would undo a mid-wave pool-exhaustion shrink.
-  const slot = findFormation(t, id) ?? openFormation(t, id, count);
+  const slot = findFormation(t, id) ?? (allowOpen ? openFormation(t, id, count) : null);
   if (slot === null) return false;
   slot.spawned += 1;
   slot.remaining += 1;
@@ -241,10 +247,11 @@ export function recordFormationEscape(t: TimelineState, id: number): void {
 /**
  * A wave member the enemy pool could not spawn. The squadron shrinks so it can still resolve, but a wave that
  * lost a member can never be a full wipe (`killedByPlayer` is pinned below zero, out of reach of `spawned`). A drop
- * before any member spawned opens the slot, so the later members inherit the shrunken total.
+ * on the first scheduled dispatch (`allowOpen === true`) opens the slot if capacity exists, so later members inherit
+ * the shrunken total (N17-9); later drops never open a fresh slot after earlier tracker exhaustion.
  */
-export function recordFormationSpawnDropped(t: TimelineState, id: number, count: number): void {
-  const slot = findFormation(t, id) ?? openFormation(t, id, count);
+export function recordFormationSpawnDropped(t: TimelineState, id: number, count: number, allowOpen = true): void {
+  const slot = findFormation(t, id) ?? (allowOpen ? openFormation(t, id, count) : null);
   if (slot === null) return;
   slot.totalExpected = maxInt(slot.spawned, slot.totalExpected - 1);
   slot.killedByPlayer = -1;
@@ -444,6 +451,8 @@ function clearPlayfieldEdgeFx(centerFx: number, radiusFx: number, extentFx: numb
 /**
  * Spawns the `spawnIndex`-th enemy of a wave event into a normal (non-boss) slot. `totalExpected` is the number
  * of members the wave's squadron will have registered once fully spawned (defaults to this event's `count`).
+ * `allowOpenFormation` gates whether this dispatch is permitted to open a new formation tracker slot (true only for
+ * the earliest scheduled dispatch across every active event sharing `ev.formationId`).
  */
 export function spawnEnemyFromEvent(
   world: WorldState,
@@ -452,11 +461,14 @@ export function spawnEnemyFromEvent(
   registry: ContentRegistry,
   totalExpected = ev.count,
   leadInTicks = 0,
+  allowOpenFormation = spawnIndex === 0,
 ): void {
   const index = allocEnemy(world);
   if (index === -1) {
     // Pool exhausted: the squadron loses this member so its tracker can still resolve (never as a full wipe).
-    if (ev.formationId !== undefined && ev.formationId > 0) recordFormationSpawnDropped(world.timeline, ev.formationId, totalExpected);
+    if (ev.formationId !== undefined && ev.formationId > 0) {
+      recordFormationSpawnDropped(world.timeline, ev.formationId, totalExpected, allowOpenFormation);
+    }
     return;
   }
   const e = world.pools.enemies[index] as EnemySlot;
@@ -473,7 +485,7 @@ export function spawnEnemyFromEvent(
     e.y = y - leadInTicks * ENTRY_STEP.dyFx;
   }
   if (ev.formationId !== undefined && ev.formationId > 0) {
-    e.formationId = registerFormationMember(world.timeline, ev.formationId, totalExpected, spawnIndex) ? ev.formationId : 0;
+    e.formationId = registerFormationMember(world.timeline, ev.formationId, totalExpected, spawnIndex, allowOpenFormation) ? ev.formationId : 0;
     e.formationDrop = ev.formationBonusDrop ?? null;
   }
   if (ev.linkedTurrets !== undefined && ev.linkedTurrets.length > 0) {
@@ -631,19 +643,94 @@ function eventActiveInWorld(ev: { readonly coopOnly?: boolean; readonly minThrea
   return true;
 }
 
+/**
+ * True iff `(targetEvIdx, targetMemberIdx)` is the earliest scheduled dispatch across all active tick-anchored
+ * events sharing its `formationId` (ordered by `(dispatchTick, evIdx, memberIdx)` after lead-in shift).
+ */
+function isFirstTickFormationDispatch(
+  world: WorldState,
+  events: readonly SpawnEventDef[],
+  targetEvIdx: number,
+  targetMemberIdx: number,
+  targetDispatchTick: number,
+  coop: boolean,
+  threatRank: number,
+  registry: ContentRegistry,
+): boolean {
+  const formationId = (events[targetEvIdx] as SpawnEventDef).formationId;
+  if (formationId === undefined || formationId <= 0) return false;
+  for (let evIdx = 0; evIdx < events.length; evIdx++) {
+    const candidate = events[evIdx] as SpawnEventDef;
+    if (candidate.formationId !== formationId || !eventActiveInWorld(candidate, coop, threatRank)) continue;
+    for (let i = 0; i < candidate.count; i++) {
+      const at = candidate.atTick + i * candidate.spacingTicks;
+      const leadIn = at < 0 ? 0 : minInt(spawnLeadIn(world, candidate, i, registry), at);
+      const dispatchTick = at - leadIn;
+      if (dispatchTick < 0) continue;
+      if (
+        dispatchTick < targetDispatchTick ||
+        (dispatchTick === targetDispatchTick && (evIdx < targetEvIdx || (evIdx === targetEvIdx && i < targetMemberIdx)))
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * True iff `(targetEvIdx, targetMemberIdx)` is the earliest scheduled dispatch across all active scroll-anchored
+ * events sharing its `formationId` (ordered by `(scrollTick, evIdx, memberIdx)` after lead-in shift).
+ */
+function isFirstScrollFormationDispatch(
+  world: WorldState,
+  seg: Extract<SegmentDef, { kind: 'scroll_map' }>,
+  targetEvIdx: number,
+  targetMemberIdx: number,
+  targetScrollTick: number,
+  coop: boolean,
+  threatRank: number,
+  registry: ContentRegistry,
+): boolean {
+  const formationId = (seg.events[targetEvIdx] as ScrollSpawnEventDef).formationId;
+  if (formationId === undefined || formationId <= 0) return false;
+  const speed = seg.scrollSpeedFx;
+  for (let evIdx = 0; evIdx < seg.events.length; evIdx++) {
+    const candidate = seg.events[evIdx] as ScrollSpawnEventDef;
+    if (candidate.formationId !== formationId || !eventActiveInWorld(candidate, coop, threatRank)) continue;
+    for (let i = 0; i < candidate.count; i++) {
+      const authoredScrollFx = candidate.atScrollPx * FX_SCALE + i * candidate.spacingTicks * speed;
+      const leadIn = authoredScrollFx < 0 ? 0 : minInt(spawnLeadIn(world, candidate, i, registry), divTrunc(authoredScrollFx, speed));
+      const atScrollFx = authoredScrollFx - leadIn * speed;
+      if (atScrollFx < 0) continue;
+      const scrollTick = divFloor(atScrollFx, speed);
+      if (
+        scrollTick < targetScrollTick ||
+        (scrollTick === targetScrollTick && (evIdx < targetEvIdx || (evIdx === targetEvIdx && i < targetMemberIdx)))
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /** Dispatches every spawn of `events` whose expanded tick equals the current segment tick. */
 function dispatchSpawnEvents(world: WorldState, events: readonly SpawnEventDef[], registry: ContentRegistry): void {
   const tick = world.timeline.segmentTick;
   const coop = world.mode === 'coop';
   const threatRank = world.rules.threatRank;
-  for (const ev of events) {
+  for (let evIdx = 0; evIdx < events.length; evIdx++) {
+    const ev = events[evIdx] as SpawnEventDef;
     if (!eventActiveInWorld(ev, coop, threatRank)) continue;
-    const totalExpected = formationSegmentTotal(events, ev, coop, threatRank);
     for (let i = 0; i < ev.count; i++) {
       // v0.8 R1: a member with a lead-in is dispatched that many ticks early (never before the segment starts).
       const at = ev.atTick + i * ev.spacingTicks;
       const leadIn = at < 0 ? 0 : minInt(spawnLeadIn(world, ev, i, registry), at);
-      if (tick === at - leadIn) spawnEnemyFromEvent(world, ev, i, registry, totalExpected, leadIn);
+      if (tick !== at - leadIn) continue;
+      const totalExpected = formationSegmentTotal(events, ev, coop, threatRank);
+      const allowOpen = isFirstTickFormationDispatch(world, events, evIdx, i, tick, coop, threatRank, registry);
+      spawnEnemyFromEvent(world, ev, i, registry, totalExpected, leadIn, allowOpen);
     }
   }
 }
@@ -723,9 +810,9 @@ function stepScrollMap(
   t.totalScrollPxFx += seg.scrollSpeedFx;
   const coop = world.mode === 'coop';
   const threatRank = world.rules.threatRank;
-  for (const ev of seg.events) {
+  for (let evIdx = 0; evIdx < seg.events.length; evIdx++) {
+    const ev = seg.events[evIdx] as ScrollSpawnEventDef;
     if (!eventActiveInWorld(ev, coop, threatRank)) continue;
-    const totalExpected = formationSegmentTotal(seg.events, ev, coop, threatRank);
     for (let i = 0; i < ev.count; i++) {
       // Members of one wave trail each other by `spacingTicks` worth of scroll behind the anchor.
       const authoredScrollFx = ev.atScrollPx * FX_SCALE + i * ev.spacingTicks * seg.scrollSpeedFx;
@@ -733,7 +820,9 @@ function stepScrollMap(
       const leadIn = authoredScrollFx < 0 ? 0 : minInt(spawnLeadIn(world, ev, i, registry), divTrunc(authoredScrollFx, seg.scrollSpeedFx));
       const atScrollFx = authoredScrollFx - leadIn * seg.scrollSpeedFx;
       if (!(prevScrollFx <= atScrollFx && atScrollFx < nextScrollFx)) continue;
-      spawnEnemyFromEvent(world, ev, i, registry, totalExpected, leadIn);
+      const totalExpected = formationSegmentTotal(seg.events, ev, coop, threatRank);
+      const allowOpen = isFirstScrollFormationDispatch(world, seg, evIdx, i, divFloor(atScrollFx, seg.scrollSpeedFx), coop, threatRank, registry);
+      spawnEnemyFromEvent(world, ev, i, registry, totalExpected, leadIn, allowOpen);
       t.scrollSpawnCursor += 1;
     }
   }
