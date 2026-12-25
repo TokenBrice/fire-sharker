@@ -306,8 +306,8 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
   const dir = 'v7-planes-jets';
   const PIN = {
     // d100: re-pinned v7-planes-jets after per-plane signature P1 + high-contrast P2 liveries (40 frames)
-    manifest: '054304d257928918e5200b4f934c628884e33606929a7121ba456511d0b6556c',
-    image: '8627732e07c9333bd20e342f8f9f1701cb9b0f41e5fd98d89ec248fa69949c7f',
+    manifest: '93f793d057f369e5a3daaf3ab8dd5964fb8dabe93627147ecd727a5d2ff5ae45',
+    image: '8f06e2b16e348743d3fd291e08e76910f511701f49254a72e472ba9bd8da226a',
     // end d100
   };
   const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread', chakram: 'chakram' } as const;
@@ -517,6 +517,6 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
   });
 });
 // d100: re-pinned v7-planes-props after HG-9 Iron Bastion battleship gunmetal+brass P1 + pale-steel+teal P2 livery (20 frames)
-const P2_PINNED = { manifest: 'a3a1bc34f3620302e0a8305fcf3740e3436a4c4357b0d9ac5d812e37917486c5', image: '5adfae9330b814d884e12bfee417c5e9965a8dc3c367813fab3c9de8304d468f' };
+const P2_PINNED = { manifest: '7f71bb9a6bdb1d6eb6c2a6329d636ff0dfced51dd4e83780ab0ff9da0962dfd3', image: '53f8e25b6ac45ed6fd7fff55897e7e758568488bfaecd9ceb8e5ddd59c621eda' };
 // end d100
 // end p2
