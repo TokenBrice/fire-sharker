@@ -55,6 +55,29 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
   return [(h + 360) % 360, mx === 0 ? 0 : d / mx, mx];
 }
 
+function meanInteriorOklab(s: Sprite): readonly [number, number, number] {
+  const toLin = (c: number) => {
+    const x = c / 255;
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  };
+  let L = 0, a = 0, b = 0, n = 0;
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+    const [r, g, bl, alpha] = s.px(x, y);
+    if (!alpha || hex(r, g, bl) === OUTLINE) continue;
+    const rl = toLin(r), gl = toLin(g), bll = toLin(bl);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bll);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bll);
+    const sv = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bll);
+    L += 100 * (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * sv);
+    a += 100 * (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * sv);
+    b += 100 * (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * sv);
+    n++;
+  }
+  return [L / n, a / n, b / n];
+}
+const oklabDist = (x: readonly [number, number, number], y: readonly [number, number, number]) =>
+  Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+
 interface Sprite { id: string; w: number; h: number; px: (x: number, y: number) => [number, number, number, number] }
 
 function stats(s: Sprite) {
@@ -282,10 +305,10 @@ describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
 describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
   const dir = 'v7-planes-jets';
   const PIN = {
-    // r2-w1a: re-pinned v7-planes-jets after NB3 metallic banking repaint (30 frames)
-    manifest: 'd24b40343c243364ccba02415b5f83fe4f980eb8cb70e3ba34335d1be270e1db',
-    image: '8c8c96c735412a178b62540ff5f884f99a96209070e6613b1d81dc44e2d52fd3',
-    // end r2-w1a
+    // d100: re-pinned v7-planes-jets after per-plane signature P1 + high-contrast P2 liveries (40 frames)
+    manifest: '054304d257928918e5200b4f934c628884e33606929a7121ba456511d0b6556c',
+    image: '8627732e07c9333bd20e342f8f9f1701cb9b0f41e5fd98d89ec248fa69949c7f',
+    // end d100
   };
   const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread', chakram: 'chakram' } as const;
   const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'] as const;
@@ -329,12 +352,24 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
     }
   });
 
-  it('P2 is a pure livery recolour of P1 (identical alpha masks)', () => {
-    for (const key of Object.keys(PLANES)) for (const b of BANKS) {
+  it('P2 is a pure livery recolour of P1 (identical alpha masks) and D-100 liveries separate P1 pairs and P1↔P2', () => {
+    const keys = Object.keys(PLANES);
+    for (const key of keys) for (const b of BANKS) {
       const a = sprite(byId.get(`v8s_jet_${key}_p1_${b}`)!), c = sprite(byId.get(`v8s_jet_${key}_p2_${b}`)!);
       let diff = 0;
       for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) if ((a.px(x, y)[3] > 0) !== (c.px(x, y)[3] > 0)) diff++;
       expect(diff, `${key} ${b}`).toBe(0);
+    }
+    const p1Labs = keys.map((k) => [k, meanInteriorOklab(sprite(byId.get(`v8s_jet_${k}_p1_b0`)!))] as const);
+    for (const [k, lab1] of p1Labs) {
+      const lab2 = meanInteriorOklab(sprite(byId.get(`v8s_jet_${k}_p2_b0`)!));
+      expect(oklabDist(lab1, lab2), `${k} P1<->P2 OKLab dE`).toBeGreaterThanOrEqual(10);
+    }
+    for (let i = 0; i < p1Labs.length; i++) for (let j = i + 1; j < p1Labs.length; j++) {
+      expect(
+        oklabDist(p1Labs[i]![1], p1Labs[j]![1]),
+        `${p1Labs[i]![0]} vs ${p1Labs[j]![0]} P1 OKLab dE`,
+      ).toBeGreaterThanOrEqual(12);
     }
   });
 
@@ -425,29 +460,41 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     }
   });
 
-  // p6: P2 recoloured from amber to cool white / pale steel + cyan-teal trim
-  it('P1 and P2 share one alpha mask per frame; P1 is crimson, P2 cool cyan/teal-trimmed steel', () => {
+  // d100: per-plane signature P1 + high-contrast P2 liveries (MK-I Fire Shark crimson/steel-cyan; HG-9 Iron Bastion gunmetal+brass/steel-teal)
+  it('P1 and P2 share one alpha mask per frame; D-100 liveries preserve Fire Shark crimson, Iron Bastion 0-blue gunmetal+brass, and strong P1↔P2 separation', () => {
     for (const k of Object.keys(PLANES)) for (const b of BANKS) {
       const a = sprite(byId.get(`v8s_plane_${k}_p1_${b}`)!), c = sprite(byId.get(`v8s_plane_${k}_p2_${b}`)!);
       let diff = 0;
+      let ironBastionBlue = 0;
       const hues: [number[], number[]] = [[], []];
       for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
         const p = a.px(x, y), q = c.px(x, y);
         if ((p[3] > 0) !== (q[3] > 0)) diff++;
+        if (k === 'flame' && p[3] && p[2] > p[0] + 24 && p[2] > p[1] + 16) ironBastionBlue++;
         for (const [i, px] of [p, q].entries()) {
           const [h, sat, v] = hsv(px[0], px[1], px[2]);
           if (px[3] && sat > 0.5 && v > 0.45) hues[i]!.push(h);
         }
       }
       expect(diff, `${k} ${b} mask`).toBe(0);
-      const median = (h: number[]) => h.sort((m, n) => m - n)[h.length >> 1]!;
-      const red = median(hues[0]);
-      expect(red < 12 || red > 348, `${k} ${b} P1 hue ${red}`).toBe(true);
-      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeGreaterThanOrEqual(180);
-      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeLessThanOrEqual(225);
+      expect(ironBastionBlue, `${k} ${b} P1 zero blue`).toBe(0);
+      if (k === 'flamer') {
+        const median = (h: number[]) => h.sort((m, n) => m - n)[h.length >> 1]!;
+        const red = median(hues[0]);
+        expect(red < 12 || red > 348, `${k} ${b} P1 hue ${red}`).toBe(true);
+        expect(median(hues[1]), `${k} ${b} P2 hue`).toBeGreaterThanOrEqual(180);
+        expect(median(hues[1]), `${k} ${b} P2 hue`).toBeLessThanOrEqual(225);
+      }
     }
+    const flamer1 = meanInteriorOklab(sprite(byId.get('v8s_plane_flamer_p1_b0')!));
+    const flamer2 = meanInteriorOklab(sprite(byId.get('v8s_plane_flamer_p2_b0')!));
+    const flame1 = meanInteriorOklab(sprite(byId.get('v8s_plane_flame_p1_b0')!));
+    const flame2 = meanInteriorOklab(sprite(byId.get('v8s_plane_flame_p2_b0')!));
+    expect(oklabDist(flamer1, flamer2), 'flamer P1<->P2 OKLab dE').toBeGreaterThanOrEqual(15);
+    expect(oklabDist(flame1, flame2), 'flame P1<->P2 OKLab dE').toBeGreaterThanOrEqual(14);
+    expect(oklabDist(flamer1, flame1), 'flamer vs flame P1 OKLab dE').toBeGreaterThanOrEqual(12);
   });
-  // end p6
+  // end d100
 
   it('every sprite: units.json ramps, <=16 colours, no semi-alpha, no bullet band; hulls lit top-left with a dark shadow edge', () => {
     for (const e of manifest.sprites) {
@@ -469,7 +516,7 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     expect(sha(png), `${dir}/${manifest.image}`).toBe(P2_PINNED.image);
   });
 });
-// r2-w1a: re-pinned v7-planes-props after NB3 metallic banking repaint + MK-I Fire Shark checkered cowl restoration (20 frames)
-const P2_PINNED = { manifest: '80c5d84f8bc3285072a90205b19ca6c3d7ea631537680cdb816f1d84fefce23c', image: '8c05212f23f6bd18911a164a937712a0666d8afe4abcedccc01d10ed2bc15c33' };
-// end r2-w1a
+// d100: re-pinned v7-planes-props after HG-9 Iron Bastion battleship gunmetal+brass P1 + pale-steel+teal P2 livery (20 frames)
+const P2_PINNED = { manifest: 'a3a1bc34f3620302e0a8305fcf3740e3436a4c4357b0d9ac5d812e37917486c5', image: '5adfae9330b814d884e12bfee417c5e9965a8dc3c367813fab3c9de8304d468f' };
+// end d100
 // end p2

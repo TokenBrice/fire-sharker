@@ -296,7 +296,7 @@ describe('v0.8 title screen & attract flow (tasks g9 + q1)', () => {
     expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
   });
 
-  it('default in 2P co-op renders P2 white/steel+cyan paint scheme on P2-focused plane card', () => {
+  it('default in 2P co-op renders P2 wingman paint scheme on P2-focused plane card', () => {
     window.history.replaceState({}, '', '/');
     const snap = createHudFixture({
       mode: 'coop',

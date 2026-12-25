@@ -70,7 +70,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 ## 4. The Six Weapon-Bound Aircraft
 
 ### 4.1 Roster
-Picking a weapon **is** picking a plane: the six aircraft are keyed 1:1 by `WeaponId`. P1 flies the **Crimson** livery and P2 flies **White / Pale Steel with Cyan trim** of the same hull (changed from Amber in v0.8 so P2 never blends into gold enemy fighters or gold medals; fixed, not customisable). All six share 3 lives and pure 50% Precision Dodge (Option 1 Focus Lock on Volt Wasp freezes trailing pod offsets/angles without altering base volley/cadence/stationary DPS, D-097).
+Picking a weapon **is** picking a plane: the six aircraft are keyed 1:1 by `WeaponId`. Each plane flies its own signature P1 livery (Volt Wasp: electric wasp yellow-gold + neon volt-lime pods; Prism Lancer: vivid emerald-jade + mint-white dorsal rail; Cyan Shrike: arctic white/silver + electric cyan leading edges; Fire Shark: iconic 1989 crimson red + cream stripes; Iron Bastion: battleship gunmetal steel + solar brass/gold; Cobalt Glaive: royal cobalt blue + ice-silver crescent blades) paired with a deterministic high-contrast P2 wingman livery on the same hull (pearl-white/pale-steel on the colored/dark hulls, deep marine-teal + ice-cyan on Cyan Shrike; fixed, not customisable, D-100). All six share 3 lives and pure 50% Precision Dodge (Option 1 Focus Lock on Volt Wasp freezes trailing pod offsets/angles without altering base volley/cadence/stationary DPS, D-097).
 
 | Plane | Weapon | Pillar | Logical size | Hitbox | Move / Focus (`Fx`/tick) | Graze ring | Bombs start / max | Shields | Cap rate | Chassis rule |
 |---|---|---|---|---:|---:|---:|---|---:|---:|---|
@@ -196,7 +196,7 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 
 Online pilots use separate devices, choose their own refits and share pauses. See [online setup and reconnection](README.md#online-co-op). Local play uses the following controls and shared rules.
 * **Inputs:** 2 gamepads, or keyboard + gamepad (two players on one keyboard is unsupported and warned). `SWAP P1/P2 INPUTS` is available on the Flight Deck launch strip, in Controls and in Pause.
-* **Flight Deck:** dual cursors on the plane grid (P1 / P2 tags in each card's visual well, *✓* when READY-locked); both pilots may pick the same plane (P1 Crimson vs P2 White/Steel + Cyan).
+* **Flight Deck:** dual cursors on the plane grid (P1 / P2 tags in each card's visual well, *✓* when READY-locked); both pilots may pick the same plane (P1 signature livery vs P2 high-contrast wingman livery, D-100).
 * **No friendly fire, no player collision.**
 * **Lives & Rescue Beacon:** each pilot has their own 3 lives. A downed pilot drops a Rescue Beacon and redeploys after `4.0 s`; if the partner touches the beacon it snaps to `1.0 s`. At 0 lives a pilot sits out until the next stage. A simultaneous double-down with nothing funded ends the sortie.
 * **Economy:** every `P` advances both pilots; kill and medal Capacitor credit both pilots equally; grazing is individual; the medal chain is shared; bombs, Overhauls, Modules and rerolls are per pilot; Full Dismantle rerolls credit the team.

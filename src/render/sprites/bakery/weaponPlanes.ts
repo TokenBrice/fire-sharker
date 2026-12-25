@@ -263,13 +263,13 @@ function bakeChakramPlaneBank2x(pilot: PilotIndex, bankIdx: BankIdx, includeNorm
   const mask = planeBankMask('wpn_chakram', bankIdx);
   const isP2 = pilot === 1;
 
-  // D-059: P2 livery uses cool white / pale-steel + cyan-teal trim with exact 0-px alpha parity vs P1.
+  // D-100: P1 KX-6 Cobalt Glaive flies Royal Cobalt + Ice-Silver; P2 flies Pearl-White + Cyan-Cobalt (0-px alpha parity).
   const bodyDeep = isP2 ? ENEMY.steel : WEAPON.chakram.deep;
   const bodyMid = isP2 ? ENEMY.steelLight : WEAPON.chakram.dark;
-  const bodyHi = isP2 ? ENEMY.steelHi : ENEMY.steelLight;
-  const trimMain = isP2 ? WEAPON.spread.dark : PLAYER.p1.main;
-  const trimHi = isP2 ? WEAPON.spread.bright : PLAYER.p1.light;
-  const edgeGlow = WEAPON.chakram.bright;
+  const bodyHi = isP2 ? ENEMY.steelHi : WEAPON.chakram.bright;
+  const trimMain = isP2 ? WEAPON.spread.dark : WEAPON.chakram.bright;
+  const trimHi = isP2 ? WEAPON.spread.bright : WEAPON.chakram.hot;
+  const edgeGlow = isP2 ? WEAPON.spread.bright : WEAPON.chakram.hot;
   const edgeHot = WEAPON.chakram.hot;
 
   for (let j = 0; j < h; j++) {

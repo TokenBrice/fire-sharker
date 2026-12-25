@@ -26,11 +26,11 @@
       "output": "assets/ui/wing-plaque-wpn_spread.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 28,
+      "uniqueColors": 27,
       "orphans": 44,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "747942d7818a842e582f5167281e29388fddcd86394cd88b558c3c69252adc9c"
+      "outputSha256": "e2e0cfb2865ce6a46229241533e84814fdb8c561d7f205f8d059e0ddb64bf605"
     },
     {
       "weaponId": "wpn_beam",
@@ -38,11 +38,11 @@
       "output": "assets/ui/wing-plaque-wpn_beam.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 29,
+      "uniqueColors": 27,
       "orphans": 48,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "d6630c5138b7cc5bffcfb5fb238f70228d647cf1ce6757a6fd58855097e1f9a0"
+      "outputSha256": "4e7527538dcfcca5abe161720f6e0b74e87f8140c7c920466728abd083e28528"
     },
     {
       "weaponId": "wpn_seeker",
@@ -50,23 +50,23 @@
       "output": "assets/ui/wing-plaque-wpn_seeker.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 26,
+      "uniqueColors": 25,
       "orphans": 48,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "00f5db9f7fe104485ff132f5d2547e2b077de0c1acd9b687739a845e5b1842c2"
+      "outputSha256": "d8a29a3810014961770f9883f43333d7b83f61c8ee006de4c115d6a8276f94cb"
     },
     {
       "weaponId": "wpn_flame",
-      "callsign": "HG-9 Torch Bulwark",
+      "callsign": "HG-9 Iron Bastion",
       "output": "assets/ui/wing-plaque-wpn_flame.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 29,
+      "uniqueColors": 23,
       "orphans": 42,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "ac5b13067f911e46723a47ea4c7eb227fa69ff95ec7b46109a0ca6e6b02f0dcc"
+      "outputSha256": "2aa819c3601adb1fc77f084e3f320feee9b614cc99a66669e1bbcd70b95f936d"
     },
     {
       "weaponId": "wpn_chakram",
@@ -74,11 +74,11 @@
       "output": "assets/ui/wing-plaque-wpn_chakram.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 28,
+      "uniqueColors": 26,
       "orphans": 41,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "ad28342258216a41f5b45d43860c93a74c71d80245382ac630a537e87aa7e9da"
+      "outputSha256": "ee9567a9867206ff66a2f5fc0c7127b387c19679dc1e055947f3d9b9594273d9"
     }
   ]
 }

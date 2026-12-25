@@ -66,25 +66,60 @@ const BANK_DESCRIPTIONS = {
   bp2: 'steep hard right bank roll (+38 degrees, right wing strongly foreshortened/narrow, bright sunlit left wing and dark shadowed right flank)',
 };
 
-// Shared P1 crimson -> P2 white/pale-steel + cyan-teal livery remap (exact match to p6 art bible)
-const P2_RECOLOR_JETS = {
-  '#3a0a12': '#0e2438', // livery_red[0] -> livery_teal[0]
-  '#7a1420': '#2c7c96', // livery_red[1] -> livery_teal[2]
-  '#b8202a': '#a4b8ce', // livery_red[2] -> naval_steel[3]
-  '#e2483a': '#eaf2fa', // livery_red[3] -> naval_steel[4]
-  '#ff8a5a': '#22b4e0', // livery_red[4] -> jets_cyan[2]
-  '#fafaf4': '#22b4e0', // ivory trim -> jets_cyan[2]
+// D-100: Per-plane signature P1 liveries + high-contrast deterministic P2 wingman liveries (0-px alpha parity).
+const P2_RECOLOR_WASP = {
+  '#44260e': '#0e2438', // pickup_gold[0] -> livery_teal[0]
+  '#b8860b': '#2c7c96', // marking_yellow[0] -> livery_teal[2]
+  '#f0c020': '#a4b8ce', // marking_yellow[1] -> naval_steel[3]
+  '#fff0a0': '#eaf2fa', // marking_yellow[2] -> naval_steel[4]
+  '#fafaf4': '#22b4e0', // livery_ivory[4] -> jets_cyan[2]
 };
 
-const P2_RECOLOR_PROPS = {
-  '#3a0a12': '#0e2438', // livery_red[0] -> livery_teal[0]
-  '#7a1420': '#2c7c96', // livery_red[1] -> livery_teal[2]
-  '#b8202a': '#a4b8ce', // livery_red[2] -> naval_steel[3]
-  '#e2483a': '#eaf2fa', // livery_red[3] -> naval_steel[4]
-  '#ff8a5a': '#22b4e0', // livery_red[4] -> jets_cyan[2]
-  '#bfb296': '#0c6890', // canvas_cream[2] -> jets_cyan[1]
-  '#f2e8cc': '#22b4e0', // canvas_cream[3] -> jets_cyan[2]
-  '#c99c46': '#0c6890', // brass_bronze[3] -> jets_cyan[1]
+const P2_RECOLOR_LANCER = {
+  '#06301c': '#0e2438', // jets_emerald[0] -> livery_teal[0]
+  '#185838': '#2c7c96', // pickup_emerald[1] -> livery_teal[2]
+  '#28904c': '#a4b8ce', // pickup_emerald[2] -> naval_steel[3]
+  '#50c862': '#eaf2fa', // pickup_emerald[3] -> naval_steel[4]
+  '#a8f494': '#22b4e0', // pickup_emerald[4] -> jets_cyan[2]
+  '#b8ffd4': '#1fd068', // glowing mint spine -> vivid emerald on white P2
+  '#fafaf4': '#b8ffd4', // bright spine core -> luminous mint on white P2
+};
+
+// FS-2 Cyan Shrike P1 is crisp Arctic White + Electric Cyan, so P2 flips to high-contrast Deep Marine-Teal + Ice-Cyan
+const P2_RECOLOR_SHRIKE = {
+  '#1a4a64': '#0e2438', // livery_teal[1] -> livery_teal[0]
+  '#62758e': '#1a4a64', // naval_steel[2] -> livery_teal[1]
+  '#cad0de': '#2c7c96', // livery_ivory[3] -> livery_teal[2]
+  '#eaf2fa': '#58b4c4', // naval_steel[4] -> livery_teal[3]
+  '#fafaf4': '#a8e6e8', // livery_ivory[4] -> livery_teal[4]
+  '#0c6890': '#22b4e0', // jets_cyan[1] -> jets_cyan[2]
+  '#22b4e0': '#b8f6ff', // jets_cyan[2] -> jets_cyan[3]
+  '#b8f6ff': '#fafaf4', // jets_cyan[3] -> crisp white leading-edge glint
+};
+
+const P2_RECOLOR_CHAKRAM = {
+  '#0a1230': '#0e2438', // ace_navy[0] -> livery_teal[0]
+  '#142a66': '#62758e', // ace_navy[1] -> naval_steel[2]
+  '#2a5cc4': '#cad0de', // ace_cobalt[1] -> livery_ivory[3]
+  '#4383e2': '#eaf2fa', // ace_cobalt[2] -> naval_steel[4]
+  '#78acf2': '#0c6890', // blade shadow -> jets_cyan[1]
+  '#c2dcfa': '#22b4e0', // blade mid -> jets_cyan[2]
+  '#eef6fc': '#b8f6ff', // blade rim -> jets_cyan[3]
+};
+
+// HG-9 Iron Bastion P2: crisp pale naval-steel armor + rich teal-cyan engine cowls, spine & trim
+const P2_RECOLOR_BASTION = {
+  '#0e1016': '#0e2438', // dark_metal[0] -> livery_teal[0]
+  '#22262c': '#303d52', // carrier_deck[0] -> naval_steel[1]
+  '#464c54': '#a4b8ce', // carrier_deck[1] -> naval_steel[3]
+  '#737a80': '#eaf2fa', // carrier_deck[2] -> naval_steel[4]
+  '#a7aaa6': '#fafaf4', // carrier_deck[3] -> livery_ivory[4]
+  '#5c431e': '#0e2438', // brass_bronze[1] -> livery_teal[0]
+  '#946d2e': '#1a4a64', // brass_bronze[2] -> livery_teal[1]
+  '#c99c46': '#2c7c96', // brass_bronze[3] -> livery_teal[2]
+  '#f2d482': '#58b4c4', // brass_bronze[4] -> livery_teal[3]
+  '#f0c020': '#22b4e0', // marking_yellow[1] -> jets_cyan[2]
+  '#fff0a0': '#b8f6ff', // marking_yellow[2] -> jets_cyan[3]
 };
 
 // MK-I Fire Shark P2 livery: gleaming white/pale-steel wings + crisp cyan-teal invasion stripes
@@ -107,14 +142,14 @@ export const PLANE_SPECS = [
     name: 'VX-5 Volt Wasp',
     palette: [
       '#0b0d1a',
-      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
+      '#44260e', '#b8860b', '#f0c020', '#fff0a0', '#fafaf4', // wasp yellow-gold hull
       '#22262e', '#62728a', '#d0dce8',                       // dark_metal/steel
       '#0e2a4a', '#1f5a8a', '#58a8d8', '#d8f4ff',            // glass
       '#5a8410', '#a0d620', '#e8ff80',                       // jets_volt
     ],
-    p2Map: P2_RECOLOR_JETS,
+    p2Map: P2_RECOLOR_WASP,
     promptCore:
-      'compact crimson arcade interceptor jet VX-5 Volt Wasp with twin forward nose prongs, bright electric lime-green wingtip lightning pods, glowing yellow-green striped tail reactor core, riveted metallic crimson wing panels, beveled steel intakes, and specular glossy cyan-blue glass bubble canopy',
+      'compact electric yellow-gold arcade interceptor jet VX-5 Volt Wasp with twin forward nose prongs, bright electric lime-green wingtip lightning pods, glowing yellow-green striped tail reactor core, riveted metallic wasp-yellow wing panels, dark steel intakes, and specular glossy cyan-blue glass bubble canopy',
   },
   {
     key: 'lancer',
@@ -123,14 +158,14 @@ export const PLANE_SPECS = [
     name: 'PL-7 Prism Lancer',
     palette: [
       '#0b0d1a',
-      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
+      '#06301c', '#185838', '#28904c', '#50c862', '#a8f494', // emerald-jade hull
       '#22262e', '#62728a', '#d0dce8',                       // dark_metal/steel
       '#0e2a4a', '#1f5a8a', '#58a8d8', '#d8f4ff',            // glass
-      '#0e7a3c', '#1fd068', '#b8ffd4',                       // jets_emerald
+      '#1fd068', '#b8ffd4', '#fafaf4',                       // luminous mint-white dorsal prism rail
     ],
-    p2Map: P2_RECOLOR_JETS,
+    p2Map: P2_RECOLOR_LANCER,
     promptCore:
-      'sleek elongated crimson delta-wing needle interceptor jet PL-7 Prism Lancer with sharp forward nose canards, luminous glowing emerald-mint dorsal prism rail running down the spine, beveled metallic crimson delta wing plates with dark recessed engine vents, riveted steel gun trim, and sleek glossy glass canopy',
+      'sleek elongated emerald-jade delta-wing needle interceptor jet PL-7 Prism Lancer with sharp forward nose canards, incandescent glowing mint-white dorsal prism rail running down the spine, beveled metallic emerald delta wing plates with dark recessed engine vents, riveted steel gun trim, and sleek glossy glass canopy',
   },
   {
     key: 'shrike',
@@ -139,14 +174,14 @@ export const PLANE_SPECS = [
     name: 'FS-2 Cyan Shrike',
     palette: [
       '#0b0d1a',
-      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
-      '#22262e', '#38445a', '#62728a', '#d0dce8',            // dark_metal/steel
+      '#1a4a64', '#62758e', '#cad0de', '#eaf2fa', '#fafaf4', // arctic white / pearl-silver hull
+      '#22262e', '#38445a',                                  // dark_metal/steel intakes
       '#0e2a4a', '#58a8d8', '#d8f4ff',                       // glass
-      '#0c6890', '#22b4e0', '#b8f6ff',                       // jets_cyan
+      '#0c6890', '#22b4e0', '#b8f6ff',                       // jets_cyan leading wing edges
     ],
-    p2Map: P2_RECOLOR_JETS,
+    p2Map: P2_RECOLOR_SHRIKE,
     promptCore:
-      'wide swept-wing crimson tactical strike fighter jet FS-2 Cyan Shrike with glowing electric-cyan leading wing edges, twin angled vertical tailfins, deep recessed metallic engine intakes, riveted crimson armor panels, bevel highlights on wings, and specular glossy glass cockpit canopy',
+      'wide swept-wing arctic pearl-white tactical strike fighter jet FS-2 Cyan Shrike with glowing electric-cyan leading wing edges, twin angled vertical tailfins, deep recessed dark steel engine intakes, riveted pearl-white armor panels, cool steel underside shadows, and specular glossy glass cockpit canopy',
   },
   {
     key: 'chakram',
@@ -155,14 +190,14 @@ export const PLANE_SPECS = [
     name: 'KX-6 Cobalt Glaive',
     palette: [
       '#0b0d1a',
-      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
-      '#22262e', '#38445a', '#62728a', '#d0dce8',            // dark_metal/steel
+      '#0a1230', '#142a66', '#2a5cc4', '#4383e2', '#78acf2', // deep royal cobalt hull
+      '#0e1016', '#22262e', '#38445a',                       // dark_metal rear nacelles
       '#0e2a4a', '#58a8d8', '#d8f4ff',                       // glass
-      '#2a5cc4', '#4383e2', '#78acf2',                       // ace_cobalt
+      '#c2dcfa', '#eef6fc',                                  // razor ice-silver crescent blades & bay
     ],
-    p2Map: P2_RECOLOR_JETS,
+    p2Map: P2_RECOLOR_CHAKRAM,
     promptCore:
-      'razor-wide crimson crescent boomerang flying-wing jet KX-6 Cobalt Glaive with twin forward-curving crescent wing prongs, glowing electric cobalt-blue blade leading edges, open circular central dorsal chakram energy bay, twin rear gunmetal jet nacelles with low canted fins, riveted metallic crimson wing plates, and specular glossy glass canopy',
+      'razor-wide royal cobalt-blue crescent boomerang flying-wing jet KX-6 Cobalt Glaive with twin forward-curving crescent wing prongs, gleaming ice-silver blade leading edges, luminous ice-cobalt circular central dorsal chakram bay, twin rear gunmetal jet nacelles with low canted fins, riveted metallic cobalt wing plates, and specular glossy glass canopy',
   },
   {
     key: 'flamer',
@@ -171,7 +206,7 @@ export const PLANE_SPECS = [
     name: 'MK-I Fire Shark',
     palette: [
       '#0b0d1a',
-      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
+      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // iconic 1989 livery_red
       '#38445a', '#62728a', '#93a4b8', '#d0dce8',            // steel
       '#0e2a4a', '#58a8d8', '#d8f4ff',                       // glass
       '#bfb296', '#f2e8cc', '#fafaf4',                       // canvas_cream + ivory teeth
@@ -184,17 +219,16 @@ export const PLANE_SPECS = [
     key: 'flame',
     pack: 'v7-planes-props',
     prefix: 'v8s_plane_flame',
-    name: 'HG-9 Torch Bulwark',
+    name: 'HG-9 Iron Bastion',
     palette: [
       '#0b0d1a',
-      '#3a0a12', '#7a1420', '#b8202a', '#e2483a', '#ff8a5a', // livery_red
-      '#38445a', '#62728a', '#93a4b8', '#d0dce8',            // steel
-      '#0e2a4a', '#58a8d8', '#d8f4ff',                       // glass
-      '#c99c46', '#bfb296', '#f2e8cc',                       // brass + canvas_cream fuel pods
+      '#0e1016', '#22262c', '#464c54', '#737a80', '#a7aaa6', // battleship gunmetal armor (0 blue)
+      '#5c431e', '#946d2e', '#c99c46', '#f2d482',            // solar brass nacelles, spine & canisters
+      '#f0c020', '#fff0a0',                                  // bright gold trim & amber armored visor
     ],
-    p2Map: P2_RECOLOR_PROPS,
+    p2Map: P2_RECOLOR_BASTION,
     promptCore:
-      'heavy armored crimson twin-boom assault prop gunship HG-9 Torch Bulwark with two thick armored steel outboard engine nacelles flanking a wide armored fuselage, cream-and-brass outboard wingtip fuel canisters, central steel dorsal spine plate, riveted crimson armor panels, twin tail boom horizontal stabilizer, and armored glass cockpit canopy (NO spinning propeller blur attached in front)',
+      'heavy armored battleship gunmetal-steel twin-boom assault prop gunship HG-9 Iron Bastion with gleaming solar-brass armored engine cowls and dorsal spine, gold-brass wingtip flak pods, riveted dark charcoal-gunmetal armor plates, twin tail boom horizontal stabilizer, and warm amber-gold armored cockpit visor (NO spinning propeller blur attached in front, ZERO blue)',
   },
 ];
 
@@ -762,12 +796,24 @@ function validateSpriteGate(id, img, packName, isP2) {
   if (st.darkEdgeFrac <= 0.30 || st.darkEdgeFrac >= 0.80) {
     errs.push(`darkEdgeFrac=${st.darkEdgeFrac.toFixed(3)} outside (0.30, 0.80)`);
   }
-  if (packName === 'v7-planes-props' && st.medianHue !== null) {
-    if (!isP2 && !(st.medianHue < 12 || st.medianHue > 348)) {
-      errs.push(`P1 medianHue=${st.medianHue.toFixed(1)} not crimson`);
+  if (packName === 'v7-planes-props') {
+    if (id.includes('_flamer_') && st.medianHue !== null) {
+      if (!isP2 && !(st.medianHue < 12 || st.medianHue > 348)) {
+        errs.push(`Fire Shark P1 medianHue=${st.medianHue.toFixed(1)} not crimson`);
+      }
+      if (isP2 && (st.medianHue < 180 || st.medianHue > 225)) {
+        errs.push(`Fire Shark P2 medianHue=${st.medianHue.toFixed(1)} outside [180,225]`);
+      }
     }
-    if (isP2 && (st.medianHue < 180 || st.medianHue > 225)) {
-      errs.push(`P2 medianHue=${st.medianHue.toFixed(1)} outside [180,225]`);
+    if (id.includes('_flame_') && !isP2) {
+      // D-098 / D-100: HG-9 Iron Bastion P1 is strictly gunmetal steel + solar brass (zero cobalt/blue).
+      let bluePx = 0;
+      for (let i = 0; i < img.width * img.height; i++) {
+        const o = i * 4;
+        if (img.data[o + 3] === 0) continue;
+        if (img.data[o + 2] > img.data[o] + 24 && img.data[o + 2] > img.data[o + 1] + 16) bluePx++;
+      }
+      if (bluePx > 0) errs.push(`Iron Bastion P1 forbidden bluePx=${bluePx}`);
     }
   }
   if (errs.length > 0) {

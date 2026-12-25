@@ -59,8 +59,46 @@ for (const v of Object.values(UNITS)) {
   if (Array.isArray(v)) for (const c of v) ALLOWED_UNITS.add(c.toLowerCase());
 }
 
-// Deterministic P1 crimson -> P2 cool white/pale-steel + cyan-teal trim remap
-const P2_HANGAR_MAP = {
+// D-100: Per-plane deterministic P1 signature livery -> P2 high-contrast wingman livery remaps (0-px alpha parity).
+const P2_HANGAR_MAP_WASP = {
+  '#44260e': '#0e2438', // pickup_gold[0] -> livery_teal[0]
+  '#845014': '#1a4a64', // pickup_gold[1] -> livery_teal[1]
+  '#b8860b': '#2c7c96', // marking_yellow[0] -> livery_teal[2]
+  '#f2c42c': '#62758e', // pickup_gold[3] -> naval_steel[2]
+  '#f0c020': '#a4b8ce', // marking_yellow[1] -> naval_steel[3]
+  '#fff0a0': '#eaf2fa', // marking_yellow[2] -> naval_steel[4]
+  '#fafaf4': '#22b4e0', // livery_ivory[4] -> jets_cyan[2]
+};
+
+const P2_HANGAR_MAP_LANCER = {
+  '#06301c': '#0e2438', // jets_emerald[0] -> livery_teal[0]
+  '#0c2a20': '#0e2438', // pickup_emerald[0] -> livery_teal[0]
+  '#185838': '#2c7c96', // pickup_emerald[1] -> livery_teal[2]
+  '#0e7a3c': '#2c7c96', // jets_emerald[1] -> livery_teal[2]
+  '#28904c': '#a4b8ce', // pickup_emerald[2] -> naval_steel[3]
+  '#50c862': '#eaf2fa', // pickup_emerald[3] -> naval_steel[4]
+  '#a8f494': '#22b4e0', // pickup_emerald[4] -> jets_cyan[2]
+  '#b8ffd4': '#1fd068', // glowing mint spine -> vivid emerald on white P2
+  '#fafaf4': '#b8ffd4', // bright spine core -> luminous mint on white P2
+};
+
+// FS-2 Cyan Shrike P1 is crisp Arctic White + Electric Cyan, so P2 flips to high-contrast Deep Marine-Teal + Ice-Cyan
+const P2_HANGAR_MAP_SHRIKE = {
+  '#1a4a64': '#0e2438', // livery_teal[1] -> livery_teal[0]
+  '#303d52': '#0e2438', // naval_steel[1] -> livery_teal[0]
+  '#62758e': '#1a4a64', // naval_steel[2] -> livery_teal[1]
+  '#9ca4b8': '#2c7c96', // livery_ivory[2] -> livery_teal[2]
+  '#cad0de': '#2c7c96', // livery_ivory[3] -> livery_teal[2]
+  '#eaf2fa': '#58b4c4', // naval_steel[4] -> livery_teal[3]
+  '#eef6fc': '#a8e6e8', // cryo_frost[4] -> livery_teal[4]
+  '#fafaf4': '#a8e6e8', // livery_ivory[4] -> livery_teal[4]
+  '#0c6890': '#22b4e0', // jets_cyan[1] -> jets_cyan[2]
+  '#22b4e0': '#b8f6ff', // jets_cyan[2] -> jets_cyan[3]
+  '#b8f6ff': '#fafaf4', // jets_cyan[3] -> crisp white leading-edge glint
+};
+
+// MK-I Fire Shark keeps classic P1 Crimson -> P2 cool white/pale-steel + cyan-teal trim
+const P2_HANGAR_MAP_FLAMER = {
   '#3a0a12': '#0e2438', // livery_red[0] -> livery_teal[0]
   '#7a1420': '#1a4a64', // livery_red[1] -> livery_teal[1]
   '#b8202a': '#62758e', // livery_red[2] -> naval_steel[2]
@@ -70,19 +108,37 @@ const P2_HANGAR_MAP = {
   '#a6322c': '#2c7c96', // blimp_oxide[2] -> livery_teal[2]
   '#d85c44': '#a4b8ce', // blimp_oxide[3] -> naval_steel[3]
   '#f59c78': '#eaf2fa', // blimp_oxide[4] -> naval_steel[4]
-  '#2e0c0e': '#0e2438', // ship_boot_red[0] -> livery_teal[0]
-  '#6e1a1a': '#1a4a64', // ship_boot_red[1] -> livery_teal[1]
-  '#ac2e26': '#62758e', // ship_boot_red[2] -> naval_steel[2]
-  '#d85a3c': '#a4b8ce', // ship_boot_red[3] -> naval_steel[3]
   '#bfb296': '#0c6890', // canvas_cream[2] -> jets_cyan[1]
   '#f2e8cc': '#22b4e0', // canvas_cream[3] -> jets_cyan[2]
 };
 
-const P2_HANGAR_MAP_BULWARK = {
-  ...P2_HANGAR_MAP,
-  '#b84410': '#2c7c96', // core_amber[2] -> livery_teal[2]
-  '#c99c46': '#22b4e0', // brass_bronze[3] -> jets_cyan[2]
-  '#f2d482': '#b8f6ff', // brass_bronze[4] -> jets_cyan[3]
+// HG-9 Iron Bastion P2: crisp pale naval-steel armor + rich teal-cyan engine trim & flak pods
+const P2_HANGAR_MAP_BASTION = {
+  '#0e1016': '#0e2438', // dark_metal[0] -> livery_teal[0]
+  '#22262c': '#303d52', // carrier_deck[0] -> naval_steel[1]
+  '#464c54': '#a4b8ce', // carrier_deck[1] -> naval_steel[3]
+  '#737a80': '#eaf2fa', // carrier_deck[2] -> naval_steel[4]
+  '#a7aaa6': '#fafaf4', // carrier_deck[3] -> livery_ivory[4]
+  '#d8d6cc': '#fafaf4', // carrier_deck[4] -> livery_ivory[4]
+  '#5c431e': '#0e2438', // brass_bronze[1] -> livery_teal[0]
+  '#946d2e': '#1a4a64', // brass_bronze[2] -> livery_teal[1]
+  '#c99c46': '#2c7c96', // brass_bronze[3] -> livery_teal[2]
+  '#f2d482': '#58b4c4', // brass_bronze[4] -> livery_teal[3]
+  '#f0c020': '#22b4e0', // marking_yellow[1] -> jets_cyan[2]
+  '#fff0a0': '#b8f6ff', // marking_yellow[2] -> jets_cyan[3]
+};
+
+const P2_HANGAR_MAP_CHAKRAM = {
+  '#0a1230': '#0e2438', // ace_navy[0] -> livery_teal[0]
+  '#0e1e52': '#1a4a64', // ace_cobalt[0] -> livery_teal[1]
+  '#142a66': '#62758e', // ace_navy[1] -> naval_steel[2]
+  '#1f45a0': '#9ca4b8', // ace_navy[2] -> livery_ivory[2]
+  '#2a5cc4': '#cad0de', // ace_cobalt[1] -> livery_ivory[3]
+  '#4383e2': '#eaf2fa', // ace_cobalt[2] -> naval_steel[4]
+  '#78acf2': '#0c6890', // blade shadow -> jets_cyan[1]
+  '#c2dcfa': '#22b4e0', // blade mid -> jets_cyan[2]
+  '#eef6fc': '#b8f6ff', // blade rim -> jets_cyan[3]
+  '#fafaf4': '#b8f6ff', // blade glint -> jets_cyan[3]
 };
 
 export const HANGAR_SPECS = [
@@ -90,70 +146,70 @@ export const HANGAR_SPECS = [
     weaponId: 'wpn_seeker',
     callsign: 'VX-5 Volt Wasp',
     fileBase: 'portrait_wpn_seeker',
-    p2Map: P2_HANGAR_MAP,
+    p2Map: P2_HANGAR_MAP_WASP,
     palette: [
       '#0b0d1a',
-      ...UNITS.livery_red,
-      ...UNITS.blimp_oxide.slice(1, 4),
+      ...UNITS.pickup_gold,
+      ...UNITS.marking_yellow,
       ...UNITS.steel,
       ...UNITS.dark_metal.slice(0, 3),
       ...UNITS.glass,
       ...UNITS.jets_volt,
-      '#fff0a0', '#fafaf4',
+      '#fafaf4',
     ],
     prompt:
       'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the VX-5 Volt Wasp fighter jet seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
-      'Design: compact crimson twin-boom interceptor jet with twin forward nose prongs, bright glowing lime-green wingtip lightning pods, glowing yellow-green striped tail reactor core, riveted metallic crimson fuselage armor plates, recessed dark steel air intakes, and glossy blue-cyan specular bubble canopy. ' +
-      'Lighting: warm crisp sunlight from top-left highlighting beveled crimson edges and canopy glass glint, rich dark shadows on underside, crisp dark navy-black pixel outline (#0b0d1a). ' +
+      'Design: compact electric yellow-gold twin-boom interceptor jet with twin forward nose prongs, bright glowing lime-green wingtip lightning pods, glowing yellow-green striped tail reactor core, riveted metallic wasp-yellow fuselage armor plates, recessed dark steel air intakes, and glossy blue-cyan specular bubble canopy. ' +
+      'Lighting: warm crisp sunlight from top-left highlighting beveled golden-yellow edges and canopy glass glint, rich dark shadows on underside, crisp dark navy-black pixel outline (#0b0d1a). ' +
       'Composition: fills ~85% of the 4:3 frame cleanly with no cropped wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
   },
   {
     weaponId: 'wpn_beam',
     callsign: 'PL-7 Prism Lancer',
     fileBase: 'portrait_wpn_beam',
-    p2Map: P2_HANGAR_MAP,
+    p2Map: P2_HANGAR_MAP_LANCER,
     palette: [
       '#0b0d1a',
-      ...UNITS.livery_red,
-      ...UNITS.blimp_oxide.slice(1, 4),
+      ...UNITS.pickup_emerald,
+      ...UNITS.jets_emerald,
       ...UNITS.steel,
       ...UNITS.dark_metal.slice(0, 3),
       ...UNITS.glass,
-      ...UNITS.jets_emerald,
       '#fafaf4', '#fff0a0',
     ],
     prompt:
       'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the PL-7 Prism Lancer interceptor jet seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
-      'Design: sleek elongated crimson delta-wing needle interceptor with razor-sharp nose lance, forward nose canards, luminous glowing emerald-mint dorsal prism rail running along the spine, beveled metallic crimson delta wings, recessed gunmetal steel vents, and sleek specular glass canopy. ' +
-      'Lighting: warm crisp sunlight from top-left highlighting beveled crimson wings and canopy glass reflection, rich dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
+      'Design: sleek elongated emerald-jade delta-wing needle interceptor with razor-sharp nose lance, forward nose canards, incandescent glowing mint-white dorsal prism rail running along the spine, beveled metallic emerald delta wings, recessed gunmetal steel vents, and sleek specular glass canopy. ' +
+      'Lighting: warm crisp sunlight from top-left highlighting beveled emerald wings and canopy glass reflection, rich dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
       'Composition: fills ~85% of the 4:3 frame cleanly with no cropped nose or wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
   },
   {
     weaponId: 'wpn_spread',
     callsign: 'FS-2 Cyan Shrike',
     fileBase: 'portrait_wpn_spread',
-    p2Map: P2_HANGAR_MAP,
+    p2Map: P2_HANGAR_MAP_SHRIKE,
     palette: [
       '#0b0d1a',
-      ...UNITS.livery_red,
-      ...UNITS.blimp_oxide.slice(1, 4),
+      ...UNITS.naval_steel,
+      ...UNITS.livery_ivory,
+      ...UNITS.livery_teal.slice(1, 3),
       ...UNITS.steel,
       ...UNITS.dark_metal.slice(0, 3),
       ...UNITS.glass,
       ...UNITS.jets_cyan,
-      '#fafaf4', '#fff0a0',
+      '#eef6fc',
     ],
     prompt:
       'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the FS-2 Cyan Shrike tactical fighter jet seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
-      'Design: wide swept-wing crimson tactical strike fighter with bright electric-cyan glowing leading wing edges, twin angled vertical tailfins, twin boxy recessed gunmetal engine intakes, riveted metallic crimson wing armor plates, and gleaming specular glass cockpit canopy. ' +
-      'Lighting: warm crisp sunlight from top-left highlighting beveled wing edges and canopy glint, deep dark shadows below, crisp dark navy-black pixel outline (#0b0d1a). ' +
+      'Design: wide swept-wing arctic pearl-white tactical strike fighter with vivid electric-cyan glowing leading wing edges, twin angled vertical tailfins, twin boxy recessed gunmetal engine intakes, riveted metallic white-silver wing armor plates, and gleaming specular glass cockpit canopy. ' +
+      'Lighting: warm crisp sunlight from top-left highlighting beveled pearl-white wing edges and canopy glint, deep cool steel shadows below, crisp dark navy-black pixel outline (#0b0d1a). ' +
       'Composition: fills ~85% of the 4:3 frame cleanly with no cropped wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
   },
   {
     weaponId: 'wpn_flamer',
     callsign: 'MK-I Fire Shark',
     fileBase: 'portrait_wpn_flamer',
-    p2Map: P2_HANGAR_MAP,
+    p2Map: P2_HANGAR_MAP_FLAMER,
     palette: [
       '#0b0d1a',
       ...UNITS.livery_red,
@@ -173,47 +229,46 @@ export const HANGAR_SPECS = [
   },
   {
     weaponId: 'wpn_flame',
-    callsign: 'HG-9 Torch Bulwark',
+    callsign: 'HG-9 Iron Bastion',
     fileBase: 'portrait_wpn_flame',
-    p2Map: P2_HANGAR_MAP_BULWARK,
-    // STRICT: ZERO cobalt/blue ramps on HG-9 Torch Bulwark P1!
+    p2Map: P2_HANGAR_MAP_BASTION,
+    // STRICT: ZERO cobalt/blue ramps on HG-9 Iron Bastion P1 (D-098 / D-100)!
     palette: [
       '#0b0d1a',
-      ...UNITS.livery_red,
-      ...UNITS.blimp_oxide.slice(1, 4),
       ...UNITS.carrier_deck,
+      ...UNITS.dark_metal.slice(0, 2),
       ...UNITS.foundry_iron.slice(0, 4),
       ...UNITS.canvas_cream.slice(1),
       ...UNITS.brass_bronze,
-      ...UNITS.core_amber.slice(2),
+      ...UNITS.marking_yellow,
+      ...UNITS.core_amber.slice(3),
       '#fafaf4',
     ],
     prompt:
-      'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the HG-9 Torch Bulwark heavy armored twin-boom assault gunship seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
-      'Design: massive wide heavy armored crimson twin-boom assault prop gunship with two thick armored dark-gunmetal outboard engine pods and twin propellers, cream-gold pressurized fuel canisters mounted along the wings, thick riveted crimson armor plates, warm amber-gold armored cockpit visor glass, twin tail booms joined by heavy stabilizer bar. ' +
-      'CRITICAL COLOR CONSTRAINT: Strictly crimson red, dark charcoal gunmetal steel, warm brass-gold, and cream-white ONLY — ABSOLUTELY ZERO blue, ZERO cobalt, ZERO cyan, ZERO teal anywhere on the plane! ' +
-      'Lighting: warm crisp sunlight from top-left highlighting beveled crimson armor and brass fuel canisters, deep dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
+      'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the HG-9 Iron Bastion heavy armored twin-boom flak gunship seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
+      'Design: massive wide heavy armored battleship gunmetal-steel twin-boom assault prop gunship with two thick armored charcoal engine pods and twin propellers, gleaming solar-brass and gold pressurized flak canisters mounted along the wings, thick riveted battleship gunmetal armor plates, warm amber-gold armored cockpit visor glass, twin tail booms joined by heavy stabilizer bar. ' +
+      'CRITICAL COLOR CONSTRAINT: Strictly neutral battleship gunmetal steel, dark charcoal iron, warm solar brass-gold, and cream-white ONLY — ABSOLUTELY ZERO blue, ZERO cobalt, ZERO cyan, ZERO teal anywhere on the plane! ' +
+      'Lighting: warm crisp sunlight from top-left highlighting beveled gunmetal armor and solar brass canisters, deep dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
       'Composition: fills ~85% of the 4:3 frame cleanly with no cropped wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
   },
   {
     weaponId: 'wpn_chakram',
     callsign: 'KX-6 Cobalt Glaive',
     fileBase: 'portrait_wpn_chakram',
-    p2Map: P2_HANGAR_MAP,
+    p2Map: P2_HANGAR_MAP_CHAKRAM,
     palette: [
       '#0b0d1a',
-      ...UNITS.livery_red,
-      ...UNITS.blimp_oxide.slice(1, 4),
+      ...UNITS.ace_navy.slice(0, 3),
+      ...UNITS.ace_cobalt,
       ...UNITS.steel,
       ...UNITS.dark_metal.slice(0, 3),
       ...UNITS.glass,
-      ...UNITS.ace_cobalt,
-      '#fafaf4', '#fff0a0',
+      '#eef6fc', '#fafaf4',
     ],
     prompt:
       'Heroic 16-bit Japanese arcade aircraft select-screen portrait (Toaplan Fire Shark / Raizing Battle Garegga / Metal Slug pixel art style) of the KX-6 Cobalt Glaive crescent flying-wing interceptor jet seen from a dramatic 3/4 front-above angle banking slightly toward lower-left. ' +
-      'Design: razor-wide crimson crescent boomerang flying wing with forward-curving crescent blade prongs, glowing electric-cobalt leading wing edges, open circular electric-cobalt chakram launcher bay in the central hub, twin angled gunmetal rear nacelles with small canted tailfins, riveted crimson armor panels, and glossy cyan-blue glass bubble canopy. ' +
-      'Lighting: warm crisp sunlight from top-left highlighting beveled crimson wings and canopy glint, deep dark shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
+      'Design: razor-wide royal cobalt-blue crescent boomerang flying wing with forward-curving crescent blade prongs, gleaming ice-silver leading wing edges, open circular ice-cobalt chakram launcher bay in the central hub, twin angled gunmetal rear nacelles with small canted tailfins, riveted metallic royal-cobalt armor panels, and glossy cyan-blue glass bubble canopy. ' +
+      'Lighting: warm crisp sunlight from top-left highlighting beveled cobalt wings and ice-silver blade glint, deep navy shadows underneath, crisp dark navy-black pixel outline (#0b0d1a). ' +
       'Composition: fills ~85% of the 4:3 frame cleanly with no cropped wingtips, pure transparent background, ZERO pedestal, ZERO floor, ZERO smoke/clouds, ZERO text, ZERO magenta/pink.',
   },
 ];
