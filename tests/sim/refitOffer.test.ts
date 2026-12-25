@@ -1131,6 +1131,18 @@ describe('Refit Bay — co-op eligibility', () => {
     expect(p2.modules).toEqual([]);
   });
 
+  it('commands for an unknown pilot, an inherited action name or a pilot benched mid-offer are rejected without mutation', () => {
+    const p2 = makePilot(1, 'wpn_flame');
+    const world = makeWorld(makePilot(0, 'wpn_beam'), p2, { runSeed: 8 });
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    for (const pilot of [-1, 2, 0.5, '0', 'length', undefined]) expectRejected(world, cmd(pilot as 0, 'pick_0'));
+    for (const action of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) expectRejected(world, cmd(0, action as DraftAction));
+    Object.assign(p2, { status: 'Eliminated' });
+    expectRejected(world, cmd(1, 'pick_0'));
+    Object.assign(p2, { status: 'Alive' });
+    expect(applyDraftCommand(world, cmd(1, 'pick_0'), 0, TABLES)).toBe(true);
+  });
+
   it('inactive P2 (solo) auto-confirms; a bay where nobody can participate does not open', () => {
     const world = makeWorld(makePilot(0, 'wpn_beam'), null);
     expect(world.players[1].active).toBe(false);
@@ -1296,6 +1308,21 @@ describe('Refit Bay — tick-0 injection', () => {
     const before = structuredClone(pilot);
     expect(applyDoctrineKitToPilot(pilot, 'kit_unknown' as DoctrineKitId, 3, 4, TABLES)).toBe(false);
     expect(pilot).toEqual(before);
+  });
+
+  it.each([
+    [0b011_011_001, 0b011_011_001, 'a legal 5-pick build is kept'],
+    [0b000_011_111, 0b000_011_111, 'a legal Capstone build is kept'],
+    [0b101_101_101, 0b001_001_001, 'ranks past a gap are dropped'],
+    [0b110_100_010, 0, 'a family without Rank I is dropped'],
+    [0b111_111_111, 0b000_011_111, 'at most 5 picks and 1 Capstone'],
+    [(0b111_111 << 9) | 0b1, 0b1, 'Trophy Boon bits never come from a snapshot'],
+    [0xffff_0000 | 0b11, 0b11, 'bits outside the mask are dropped'],
+  ])('a snapshot mask %i is sanitized to %i: %s', (raw, expected) => {
+    const pilot = makePilot(0, 'wpn_flamer');
+    applyPracticeSnapshotToPilot(pilot, { weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: raw, modules: [] }, TABLES);
+    expect(pilot.upgradeMask).toBe(expected);
+    expect(isLegalUpgradeMask(pilot.upgradeMask)).toBe(true);
   });
 
   it('applyPracticeSnapshotToPilot installs the snapshot (≤ 6 bays, ≤ 1 Active) and re-derives stats with 0 modals', () => {

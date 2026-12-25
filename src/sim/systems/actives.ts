@@ -64,7 +64,8 @@ function startPhantomEcho(world: WorldState, p: PlayerState): void {
 
 /**
  * Stasis Field gauge for one tick (tap-once fixed duration):
- * - When not Alive: drops cleanly (`stasisActive = false; stasisGauge = 0`) and returns.
+ * - While `PendingDeathbomb`: frozen (a deathbomb save or Sovereign guard hands the bubble back untouched).
+ * - Otherwise when not Alive: drops cleanly (`stasisActive = false; stasisGauge = 0`) and returns.
  * - While active: drains `stasisDrainPerTick` (5) per tick for 180 active ticks (900→895 .. 5→0) regardless of
  *   button state; when already 0 at the start of tick 181, turns off and begins refilling `+stasisRefillPerTick`.
  * - While inactive: a rising ACTIVE press at full gauge (`>= stasisGaugeStart`) activates and drains the first tick;
@@ -72,6 +73,7 @@ function startPhantomEcho(world: WorldState, p: PlayerState): void {
  */
 function stepStasisGauge(world: WorldState, p: PlayerState, risingActive: boolean): void {
   const prm = SYSTEM_MODULE_PARAMS;
+  if (p.status === 'PendingDeathbomb') return;
   if (p.status !== 'Alive') {
     if (p.stasisActive) {
       p.stasisActive = false;
@@ -193,9 +195,9 @@ export function dispatchActiveModule(world: WorldState, p: PlayerState, rising: 
   }
 }
 
-/** Per-tick Active timers (Step 1, before dispatch). The echo only lives while its pilot is Alive. */
+/** Per-tick Active timers (Step 1, before dispatch). The echo freezes in the deathbomb window and dies with its pilot. */
 export function tickActiveTimers(p: PlayerState): void {
-  p.echoTicks = p.status === 'Alive' ? maxInt(0, p.echoTicks - 1) : 0;
+  if (p.status !== 'PendingDeathbomb') p.echoTicks = p.status === 'Alive' ? maxInt(0, p.echoTicks - 1) : 0;
   p.echoCooldownTicks = maxInt(0, p.echoCooldownTicks - 1);
   p.hijackCooldownTicks = maxInt(0, p.hijackCooldownTicks - 1);
 }

@@ -22,7 +22,7 @@ import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } fr
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { spawnBoss } from '@sim/systems/boss';
 import { addBombFragments, grantFullBombFractionFragments } from '@sim/systems/capacitor';
-import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepHijackWingmen, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { stepWorld } from '@sim/step';
 import { spawnPickup, stepPickupsAndEconomy } from '@sim/systems/economy';
 import { installPilotModules } from '@sim/systems/refitOffer';
@@ -390,6 +390,15 @@ describe('Split Charges', () => {
     expect(hardpoint.hpSub).toBeLessThanOrEqual(0);
     expect(p.bombs).toBe(1); // spent one half, refunded one half
     expect(p.bombFragmentGauge).toBe(0);
+    // The refund goes through the fragment gauge: progress already banked there is kept, not overwritten.
+    const banked = makeWorld(['sys_warhead_split_charges', 'sys_warhead_demolition']);
+    const q = p1(banked);
+    q.bombs = 1;
+    q.bombFragmentGauge = 1_234;
+    const part = bossAt(banked, q.x, q.y - 10 * PX).find((e) => !banked.boss.coreUids.includes(e.uid) && e.shutterOpen)!;
+    part.hpSub = 100;
+    const cue = tapBomb(banked).filter((e) => e.type === 'pickup_collected' && e.kind === 'bomb');
+    expect([q.bombs, q.bombFragmentGauge, cue.length]).toEqual([1, 1_234, 1]);
 
     // Carpet Run: one refund per bomb even when its blasts break hardpoints on different ticks.
     const run = makeWorld(['sys_warhead_carpet_run', 'sys_warhead_demolition']);
@@ -468,6 +477,19 @@ describe('Salvage Rig', () => {
     expect(light.b.capacitorGauge).toBe(air.b.capacitorGauge);
   });
 
+  it.each([0, 1 << 9])('a boss hardpoint broken by the holder drops a cell, Iron Grit included (mask %i)', (mask) => {
+    const world = makeWorld(['sys_tac_salvage_rig']);
+    const p = p1(world);
+    p.upgradeMask = mask;
+    const turret = bossAt(world, p.x, p.y - 100 * PX).find((e) => !world.boss.coreUids.includes(e.uid))!;
+    const value = turret.capacitorValue;
+    expect(value).toBeGreaterThan(0);
+    Object.assign(turret, { hpSub: 0, lastHitSource: 'shot', lastHitPilot: 0 });
+    stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    const cells = world.pools.pickups.filter((pk) => pk.active && pk.kind === 'shield_cell');
+    expect(cells.map((c) => c.value)).toEqual([scaleBps(mask === 0 ? value : scaleBps(value, 15_000), PRM.salvageCellBps)]);
+  });
+
   it('whoever collects the cell banks its Capacitor; the partner still earns their own kills normally', () => {
     const { world, a, b, cells } = killWith(['sys_tac_salvage_rig'], 'air', 4_500);
     b.capacitorGauge = 0;
@@ -490,5 +512,30 @@ describe('Salvage Rig', () => {
     expect(b.capacitorGauge).toBeGreaterThan(b0);
     expect(a.capacitorGauge).toBe(0);
     expect(world.pools.pickups.some((pk) => pk.active && pk.kind === 'shield_cell')).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Boss-core kill credit                                               */
+/* ------------------------------------------------------------------ */
+
+describe('boss-core kill credit', () => {
+  it.each(['bomb', 'ram'])('a core finished by a %s counts as one kill, like a core finished by shots', (source) => {
+    const world = makeWorld([]);
+    const p = p1(world);
+    p.bombs = 1;
+    const parts = bossAt(world, p.x, p.y - 10 * PX);
+    const core = parts.find((e) => e.uid === world.boss.coreUid)!;
+    for (const e of parts) if (e !== core) e.active = false;
+    Object.assign(core, { hpSub: 1, shutterOpen: true, coreArmoredAtTickStart: false });
+    const kills = p.stats.kills;
+    if (source === 'bomb') {
+      tapBomb(world);
+    } else {
+      Object.assign(p, { wingmanActive: true, wingmanPhase: 1, wingmanX: core.x, wingmanY: core.y });
+      stepHijackWingmen(world, REGISTRY);
+    }
+    expect(core.hpSub).toBeLessThanOrEqual(0);
+    expect(p.stats.kills).toBe(kills + 1);
   });
 });

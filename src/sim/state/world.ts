@@ -1387,8 +1387,10 @@ export function initPilotPodTrail(p: PlayerState): void {
   p.podTrailX.length = POD_TRAIL_SAMPLES;
   p.podTrailY.length = POD_TRAIL_SAMPLES;
   for (let i = 0; i < POD_TRAIL_SAMPLES; i++) {
-    p.podTrailX[i] = p.x;
-    p.podTrailY[i] = p.y + i * POD_TRAIL_STEP_FX;
+    // Lag `i` lives at `head - i` (head = 0), the order `seeker.ts` reads the ring in.
+    const slot = (0 - i) & (POD_TRAIL_SAMPLES - 1);
+    p.podTrailX[slot] = p.x;
+    p.podTrailY[slot] = p.y + i * POD_TRAIL_STEP_FX;
   }
   p.podPosX.length = MAX_WING_PODS;
   p.podPosY.length = MAX_WING_PODS;
@@ -1420,8 +1422,8 @@ export function clearDash(p: PlayerState): void {
 
 /**
  * Sector-start reset of the per-pilot Refit v2 transients (Overhaul registers, Focus / movement counters,
- * Phantom Echo hologram, Hijack wingman, a Carpet Run in flight). Active cooldowns carry over like other pilot
- * timers; a Stasis Field pilot starts every sector with a full gauge.
+ * Phantom Echo hologram, Hijack wingman, a held bomb or Carpet Run in flight, inputs latched in a hit-stop). Active
+ * cooldowns carry over like other pilot timers; a Stasis Field pilot starts every sector with a full gauge.
  */
 export function resetPilotOverhaulSectorState(p: PlayerState): void {
   clearDash(p);
@@ -1445,6 +1447,9 @@ export function resetPilotOverhaulSectorState(p: PlayerState): void {
   p.carpetTimer = 0;
   p.carpetBudgetSub = 0;
   p.demolitionRefunded = false;
+  p.bombHolding = false;
+  p.bombHoldTicks = 0;
+  p.hitStopLatchedInputMask = 0;
   initPilotPodTrail(p);
 }
 
@@ -1546,7 +1551,7 @@ function createStageMechanicsState(): StageMechanicsState {
 /**
  * Tick-0 Doctrine Kit / Boss Practice snapshot injection (zero modals). Kits inject the first
  * `parOverhaulCount` Overhaul bits and `effectiveParModuleCount` chassis-legal modules of the
- * sector's par build; a snapshot wins over a kit.
+ * sector's par build; a snapshot for the pilot's own plane wins over a kit, any other snapshot is ignored.
  */
 function injectLaunchBuilds(
   world: WorldState,
@@ -1574,8 +1579,7 @@ function injectLaunchBuilds(
     const p = world.players[pilot];
     const snapshot = snapshots?.[pilot];
     const kitId = kits?.[pilot];
-    if (snapshot !== null && snapshot !== undefined) {
-      if (snapshot.weaponId !== p.weaponId) continue;
+    if (snapshot !== null && snapshot !== undefined && snapshot.weaponId === p.weaponId) {
       applyPracticeSnapshotToPilot(p, snapshot, tables);
       p.weaponLevel = clampInt(snapshot.weaponLevel, 1, world.rules.maxWeaponLevel) as WeaponLevel;
       continue;

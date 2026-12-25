@@ -994,7 +994,9 @@ describe('trophy_sovereign — fatal-hit negation per boss fight', () => {
     const world = armedWorld(1 << 14);
     const p = p1(world);
     const lives = p.lives;
+    expect(world.timeline.sectorNoHitValid).toBe(true);
     hitPilot(world, p);
+    expect(world.timeline.sectorNoHitValid).toBe(false); // the guard saves the life, not the no-hit bonus
     expect(p.status).toBe('Alive');
     expect(p.lives).toBe(lives);
     expect(p.stats.deaths).toBe(0);

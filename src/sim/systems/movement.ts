@@ -31,14 +31,22 @@ const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGH
 const STRAFE_MASK = INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
 
 /**
+ * Tick on which Step 2 last ran under the takeoff lock. Step 3 counts the lock down, so on its final tick
+ * `takeoffTicksRemaining` already reads 0 while input was still masked. Transient: rewritten before any read.
+ */
+const takeoffLockedTick = new WeakMap<WorldState, number>();
+
+/**
  * FOCUS held this tick by an `Alive` pilot (the latched input mask `stepInputAndTimers` stored this tick;
- * never during the takeoff roll). Single read point for the Focus Modules (Strafe Rails, Knife-Edge, Tractor Focus).
+ * never on a tick that began inside the takeoff roll). Single read point for the Focus Modules (Strafe Rails,
+ * Knife-Edge, Tractor Focus).
  */
 export function isPilotFocused(world: WorldState, p: PlayerState): boolean {
   return (
     p.active &&
     p.status === 'Alive' &&
     world.timeline.takeoffTicksRemaining === 0 &&
+    takeoffLockedTick.get(world) !== world.tick &&
     (p.prevInputMask & INPUT_BIT.FOCUS) !== 0
   );
 }
@@ -81,6 +89,8 @@ export function stepPlayerMovement(
   trophyBoons?: Readonly<Record<TrophyBoonId, TrophyBoonDef>>,
 ): void {
   const inTakeoff = world.timeline.takeoffTicksRemaining > 0;
+  if (inTakeoff) takeoffLockedTick.set(world, world.tick);
+  else takeoffLockedTick.delete(world);
   const inBossVictoryGrace =
     world.timeline.sectorClearInvuln &&
     !world.boss.timedOut &&
