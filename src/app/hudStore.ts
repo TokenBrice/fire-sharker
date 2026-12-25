@@ -136,6 +136,8 @@ export interface PilotHudSnapshot {
   readonly iFrames?: number;
   /** Remaining post-shatter Breakaway speed boost. */
   readonly breakawayTicks?: number;
+  /** Cobalt Glaive (wpn_chakram) Kinetic Tempo catch-chain stacks (`0..5`). */
+  readonly kineticTempo?: number;
   readonly stats: PilotStatsHud;
 }
 
@@ -298,6 +300,8 @@ export interface HudSnapshot {
   readonly worldPhase: RunPhase;
   readonly paused: boolean;
   readonly webglContextLost?: boolean;
+  /** `true` while a sector's sprite/tile packs are asynchronously warming before combat resumes. */
+  readonly preparingSector?: boolean;
   readonly mode: RunMode;
   readonly campaignMode: CampaignMode;
   readonly runKind: RunKind;

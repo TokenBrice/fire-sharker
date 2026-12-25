@@ -1356,7 +1356,14 @@ export class AudioEngine {
       for (const l of this.unlockListeners) l(ready);
       if (ready && this.node) this.startDesiredMusic();
     }
-    if (!this.blurred && !this.userMusicPaused && this.sequencer.state === 'paused') {
+    if (
+      !this.blurred &&
+      !this.userMusicPaused &&
+      (this.sequencer.state === 'paused' ||
+        (this.desiredTrack !== null &&
+          this.sequencer.state === 'playing' &&
+          !this.sequencer.matches(this.desiredTrack, this.desiredArrangement)))
+    ) {
       this.resumeMusic();
     }
   }

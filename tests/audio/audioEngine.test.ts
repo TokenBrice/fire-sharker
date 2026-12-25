@@ -4393,11 +4393,11 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       const core = makeCore();
       // Prime music channel 0 with bell_arctic so all 4 operators have high active env (~0.7..0.95).
       core.noteOn(0, 'bell_arctic', 72, 1);
-      renderFrames(core, 2400); // 50 ms
+      const before = renderFrames(core, 2400); // 50 ms
       const v0 = core.voices[0]!;
       expect(v0.active).toBe(true);
       expect(v0.op1.env).toBeGreaterThan(0.6);
-      const beforeL = core.musicL[core.musicL.length - 1]!;
+      const beforeL = before[before.length - 1]!;
 
       // Switch immediately on the same active music channel to slow-attack pad_shimmer (350-500 ms attack).
       core.noteOn(0, 'pad_shimmer', 60, 1);
