@@ -1,6 +1,16 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SFX_BANK, SfxRouter } from '@audio/sfx';
+import { PATCH_BANK } from '@audio/patches';
+import {
+  GLOBAL_COOLDOWN_SFX,
+  SFX_BANK,
+  SfxRouter,
+  TEMPO_PROC_COOLDOWN_S,
+  avionicsSfxForKind,
+  bossCueSfxForKind,
+  sfxForEvent,
+  shotTierGain,
+} from '@audio/sfx';
 import type { AudioSimEvent, SfxId } from '@audio/types';
 
 const effects = {
@@ -10,22 +20,22 @@ const effects = {
   rail_slug: 'evol_rail_pierce',
   prism_refract: 'shot_beam_max',
   tesla_node: 'proc_arc_chain',
-  cinder_burst: 'proc_wildfire_arc',
+  cinder_burst: 'proc_flak_burst',
   plasma_burst: 'shot_flame_max',
   slag_anchor: 'proc_flak_burst',
   supernova_split: 'shot_flamer_max',
   crown_nova: 'evol_backdraft_burst',
   solar_flare: 'aoe_inferno_blast',
   // Roster v2 Volt Wing-Pods & Kinetic Chakram
-  focus_array: 'sector_start',
+  focus_array: 'proc_arc_chain',
   brake_snap: 'aoe_volt_blast',
   volt_overdrive: 'shot_seeker_max',
-  pod_cutter: 'wingman_shot',
+  pod_cutter: 'wingman_pd_zap',
   glaive_guillotine: 'shot_chakram_max',
   apex_saw: 'wingman_flank_dart',
   chakram_catch: 'chakram_catch',
   chakram_relay: 'chakram_catch',
-  chakram_miss: 'chakram_catch',
+  chakram_miss: 'weapon_level_down',
 } satisfies Record<string, SfxId>;
 
 function proc(kind: string, pilot: 0 | 1 = 0): AudioSimEvent {
@@ -71,10 +81,95 @@ describe('Refit effect routing', () => {
       { type: 'sector_start', pilot: 1 },
     ], 0);
     expect(burst.triggers.map(t => [t.sfx, t.pitch])).toEqual([
-      ['shot_seeker_max', 5], ['sector_start', 2], ['shot_seeker_max', 0], ['sector_start', 0],
+      ['shot_seeker_max', 5], ['proc_arc_chain', 7], ['shot_seeker_max', 0], ['sector_start', 0],
     ]);
     expect(router.route([proc('plasma_burst')], 0.099).triggers).toHaveLength(0);
     expect(router.route([proc('focus_array', 1), proc('tesla_node')], 0.1).triggers).toHaveLength(2);
+  });
+
+  it('reserves one of the two proc slots per pilot in 2P so one pilot cannot starve the partner', () => {
+    const router = new SfxRouter();
+    // Same-tick flood: P1 fires three procs alongside P2's proc -> 1 for P1, 1 for P2.
+    const sameTick = router.route([
+      proc('apex_saw', 0), proc('plasma_burst', 0), proc('ordnance_cut', 0), proc('tesla_node', 1),
+    ], 0);
+    expect(sameTick.triggers.map(t => t.sfx)).toEqual(['wingman_flank_dart', 'proc_arc_chain']);
+    expect(router.activeProcs(0)).toBe(2);
+
+    // Cross-tick flood: P1 keeps hammering procs while P2 fires 30 ms later -> P2 still gets its slot.
+    router.reset();
+    expect(router.route([proc('apex_saw', 0), proc('plasma_burst', 0)], 0).triggers).toHaveLength(2);
+    expect(router.route([proc('tesla_node', 1)], 0.03).triggers.map(t => t.sfx)).toEqual(['proc_arc_chain']);
+    expect(router.route([proc('ordnance_cut', 0)], 0.05).triggers).toHaveLength(0);
+    expect(router.activeProcs(0.05)).toBe(2);
+  });
+
+  it('exempts Kinetic Tempo cues from the proc spam cap with per-pilot 50 ms cooldown and gives chakram_miss a descending contour', () => {
+    expect(TEMPO_PROC_COOLDOWN_S).toBe(0.05);
+    // chakram_miss uses a strictly descending 2-note interval instead of the ascending chakram_catch triad.
+    const missResolve = sfxForEvent(proc('chakram_miss'))!;
+    const catchResolve = sfxForEvent(proc('chakram_catch'))!;
+    expect(missResolve.id).not.toBe(catchResolve.id);
+    const missSteps = SFX_BANK[missResolve.id].steps;
+    expect(missSteps.length).toBeGreaterThanOrEqual(2);
+    expect(missSteps[1]!.note).toBeLessThan(missSteps[0]!.note);
+    const catchSteps = SFX_BANK[catchResolve.id].steps;
+    expect(catchSteps[catchSteps.length - 1]!.note).toBeGreaterThan(catchSteps[0]!.note);
+
+    // Flood the global 2/100 ms evolution_proc window with rapid procs first.
+    const router = new SfxRouter();
+    const flood = router.route([
+      proc('apex_saw', 0), proc('plasma_burst', 0), proc('pod_cutter', 0), proc('ordnance_cut', 0),
+    ], 0);
+    expect(flood.triggers).toHaveLength(2);
+    expect(router.activeProcs(0)).toBe(2);
+
+    // All three Kinetic Tempo cues still break through immediately despite the saturated proc window.
+    const tempo = router.route([
+      proc('chakram_catch', 0), proc('chakram_relay', 0), proc('chakram_miss', 0),
+    ], 0.01);
+    expect(tempo.triggers.map(t => [t.sfx, t.pitch])).toEqual([
+      ['chakram_catch', 0], ['chakram_catch', 5], ['weapon_level_down', -2],
+    ]);
+    // Per-pilot 50 ms cooldown: P1 suppressed within 50 ms, P2 unaffected, P1 reopens at +50 ms.
+    expect(router.route([proc('chakram_catch', 0)], 0.03).triggers).toHaveLength(0);
+    expect(router.route([proc('chakram_catch', 1)], 0.03).triggers.map(t => t.sfx)).toEqual(['chakram_catch']);
+    expect(router.route([proc('chakram_catch', 0)], 0.06).triggers.map(t => t.sfx)).toEqual(['chakram_catch']);
+  });
+
+  it('routes D-099 Stasis per-pilot, Phantom Echo to shimmer/chime, boss guards to metallic clangs, and squadron_wiped to a reward cue', () => {
+    // D-099: avio_stasis is per-pilot (not globally coalesced), so P1 and P2 can trigger simultaneously.
+    expect(GLOBAL_COOLDOWN_SFX.has('avio_stasis')).toBe(false);
+    const router = new SfxRouter();
+    const bothStasis = router.route([
+      { type: 'avionics_activated', kind: 'stasis', pilot: 0 },
+      { type: 'avionics_activated', kind: 'stasis', pilot: 1 },
+    ], 0);
+    expect(bothStasis.triggers.map(t => t.sfx)).toEqual(['avio_stasis', 'avio_stasis']);
+    // Same pilot is still rate-limited within its 300 ms per-pilot cooldown.
+    expect(router.route([{ type: 'avionics_activated', kind: 'stasis', pilot: 0 }], 0.1).triggers).toHaveLength(0);
+    expect(router.route([{ type: 'avionics_activated', kind: 'stasis', pilot: 0 }], 0.31).triggers.map(t => t.sfx)).toEqual(['avio_stasis']);
+
+    // Phantom Echo gets a distinct shimmer/chime feel rather than the plain generic avionics fallback.
+    expect(avionicsSfxForKind('echo')).not.toBe('avionics');
+    expect(avionicsSfxForKind('sys_active_echo')).toBe(avionicsSfxForKind('echo'));
+    expect(sfxForEvent({ type: 'avionics_activated', kind: 'echo' })).toMatchObject({
+      id: 'player_chilled',
+      pitch: -5,
+      gain: 0.9,
+    });
+
+    // Boss wall_block and guard_reflect route to metallic clang/ping instead of the generic boss_attack_cue alarm.
+    expect(bossCueSfxForKind('wall_block')).toBe('hit_armored');
+    expect(bossCueSfxForKind('guard_reflect')).toBe('boss_shutter_clang');
+
+    // Squadron wipe routes to a distinct pitched reward flourish with positional pan.
+    const wipe = router.route([{ type: 'squadron_wiped', xFx: 69120, value: 1500 }], 1);
+    expect(wipe.triggers).toHaveLength(1);
+    expect(wipe.triggers[0]).toMatchObject({ sfx: 'boon_picked', pitch: 2, gain: 0.85, pan: 0.45 });
+
+    // Dead patch PSG_MISSILE_WHOOSH pruned from PATCH_BANK.
+    expect(PATCH_BANK['psg_missile_whoosh']).toBeUndefined();
   });
 
   it('discharges on Colossus contact even within the warning cooldown', () => {
@@ -98,15 +193,24 @@ describe('Refit effect routing', () => {
     expect(router.route([{ ...small, size: 'large' }], 0.2).triggers).toEqual([]);
   });
 
-  it('replaces a same-pilot chakram shot with the Guillotine cue instead of double-triggering (>3 voices)', () => {
+  it('replaces a same-pilot chakram shot with the Guillotine cue while preserving P2 pitch and shotTierGain (<=3 voices)', () => {
     const router = new SfxRouter();
-    const combined = router.route([
+    const p1 = router.route([
       proc('glaive_guillotine', 0),
       { type: 'player_shot_fired', weapon: 'wpn_chakram', value: 6, pilot: 0, xFx: 69120 },
     ], 0);
-    expect(combined.triggers).toHaveLength(1);
-    expect(combined.triggers[0]).toMatchObject({ sfx: 'shot_chakram_max', pitch: -5, gain: 0.92 });
-    const voiceCount = combined.triggers.reduce((acc, t) => acc + SFX_BANK[t.sfx].steps.length, 0);
+    expect(p1.triggers).toHaveLength(1);
+    expect(p1.triggers[0]).toMatchObject({ sfx: 'shot_chakram_max', pitch: -5 });
+    expect(p1.triggers[0]!.gain).toBeCloseTo(0.92 * shotTierGain(6), 6);
+    const voiceCount = p1.triggers.reduce((acc, t) => acc + SFX_BANK[t.sfx].steps.length, 0);
     expect(voiceCount).toBeLessThanOrEqual(3);
+
+    const p2 = router.route([
+      proc('glaive_guillotine', 1),
+      { type: 'player_shot_fired', weapon: 'wpn_chakram', value: 6, pilot: 1, xFx: 69120 },
+    ], 0);
+    expect(p2.triggers).toHaveLength(1);
+    expect(p2.triggers[0]).toMatchObject({ sfx: 'shot_chakram_max', pitch: -3 });
+    expect(p2.triggers[0]!.gain).toBeCloseTo(0.92 * shotTierGain(6), 6);
   });
 });

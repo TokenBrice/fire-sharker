@@ -114,7 +114,6 @@ export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxId> = new Set<SfxId>([
   'weapon_level_up',
   'weapon_level_up_hi',
   'weapon_level_max',
-  'avio_stasis',
   'trophy_unlock',
   'trophy_trigger',
 ]);
@@ -1177,23 +1176,23 @@ const PROC_CUES = new Map<string, SfxResolve>([
   ['rail_slug', { id: 'evol_rail_pierce', pitch: 0, gain: 1 }],
   ['prism_refract', { id: 'shot_beam_max', pitch: 12, gain: 0.65 }],
   ['tesla_node', { id: 'proc_arc_chain', pitch: 0, gain: 1 }],
-  ['cinder_burst', { id: 'proc_wildfire_arc', pitch: 5, gain: 1 }],
+  ['cinder_burst', { id: 'proc_flak_burst', pitch: 5, gain: 1 }],
   ['plasma_burst', { id: 'shot_flame_max', pitch: 7, gain: 0.54 }],
   ['slag_anchor', { id: 'proc_flak_burst', pitch: -3, gain: 1 }],
   ['supernova_split', { id: 'shot_flamer_max', pitch: 12, gain: 0.9 }],
   ['crown_nova', { id: 'evol_backdraft_burst', pitch: 0, gain: 1 }],
   ['solar_flare', { id: 'aoe_inferno_blast', pitch: 7, gain: 1 }],
   // Roster v2 VX-5 Volt Wing-Pods procs
-  ['focus_array', { id: 'sector_start', pitch: 2, gain: 0.95 }],
+  ['focus_array', { id: 'proc_arc_chain', pitch: 7, gain: 0.9 }],
   ['brake_snap', { id: 'aoe_volt_blast', pitch: 3, gain: 0.95 }],
   ['volt_overdrive', { id: 'shot_seeker_max', pitch: 5, gain: 0.72 }],
-  ['pod_cutter', { id: 'wingman_shot', pitch: 5, gain: 0.75 }],
+  ['pod_cutter', { id: 'wingman_pd_zap', pitch: 4, gain: 0.78 }],
   // Roster v2 KX-6 Kinetic Chakram procs
   ['glaive_guillotine', { id: 'shot_chakram_max', pitch: -5, gain: 0.92 }],
   ['apex_saw', { id: 'wingman_flank_dart', pitch: 7, gain: 0.78 }],
   ['chakram_catch', { id: 'chakram_catch', pitch: 0, gain: 1 }],
   ['chakram_relay', { id: 'chakram_catch', pitch: 5, gain: 1 }],
-  ['chakram_miss', { id: 'chakram_catch', pitch: -10, gain: 0.55 }],
+  ['chakram_miss', { id: 'weapon_level_down', pitch: -2, gain: 1 }],
 ]);
 
 function resolveProc(kind: string | undefined): SfxResolve {
@@ -1247,6 +1246,8 @@ export function bossCueSfxForKind(kind: string | undefined): SfxId {
   if (k === 'lightning_column' || k === 'vortex_field') return 'hazard_sonar';
   if (k === 'solid_wall' || k === 'sniper_lock') return 'hazard_laser';
   if (k === 'charge_lunge') return 'boss_beam_fire';
+  if (k === 'wall_block') return 'hit_armored';
+  if (k === 'guard_reflect') return 'boss_shutter_clang';
   if (k.includes('charge')) return 'boss_beam_charge';
   if (k.includes('beam')) return 'boss_beam_fire';
   if (k.includes('shutter')) return 'boss_shutter_clang';
@@ -1264,9 +1265,10 @@ export function avionicsSfxForKind(kind: string | undefined): SfxId {
   if (k === 'sys_warhead_reserve_pump') return 'module_reserve_pump';
   if (k.includes('afterburner')) return 'avio_afterburner_dash';
   // Refit v2 Actives reuse existing cues: the Hijack ram rides the dash whoosh, the capture tether the PD zap,
-  // and Phantom Echo keeps the generic avionics chirp.
+  // and Phantom Echo uses a pitched crystalline shimmer/chime rather than the generic avionics fallback.
   if (k.includes('hijack_ram')) return 'avio_afterburner_dash';
   if (k.includes('hijack')) return 'wingman_pd_zap';
+  if (k.includes('echo')) return 'player_chilled';
   if (k.includes('stasis')) return 'avio_stasis';
   if (k.includes('drone') || k.includes('focus')) return 'avio_drone_focus';
   return 'avionics';
@@ -1328,8 +1330,11 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     }
     case 'weapon_swapped':
       return { id: 'weapon_swap', pitch: 0, gain: 1 };
-    case 'avionics_activated':
-      return { id: avionicsSfxForKind(e.kind), pitch: 0, gain: 1 };
+    case 'avionics_activated': {
+      const id = avionicsSfxForKind(e.kind);
+      const isEcho = (e.kind ?? '').includes('echo');
+      return { id, pitch: isEcho ? -5 : 0, gain: isEcho ? 0.9 : 1 };
+    }
     case 'bomb_launched':
       return { id: 'bomb_launch', pitch: 0, gain: 1 };
     case 'bomb_detonated':
@@ -1446,6 +1451,8 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'aoe_pulse':
       // Carpet Run walks six blasts on top of the bomb cue: keep each one under it.
       return { id: aoePulseSfxForKind(e.kind), pitch: 0, gain: e.kind === 'carpet_blast' ? 0.7 : 1 };
+    case 'squadron_wiped':
+      return { id: 'boon_picked', pitch: 2, gain: 0.85 };
     case 'beam_cancelled':
       return null;
     case 'ui_nav':
@@ -1467,7 +1474,16 @@ export const GRAZE_COOLDOWN_S = 0.05;
 export const MAX_OVERLAPPING_EXPLOSIONS = 3;
 /** Global sliding window cap across both pilots and all evolution effects. */
 export const MAX_PROCS_PER_WINDOW = 2;
+/** Per-pilot proc slot reservation in 2P co-op so neither pilot can starve the partner. */
+export const MAX_PROCS_PER_PILOT_2P = 1;
 export const PROC_WINDOW_S = 0.1;
+/** Per-pilot cooldown for Kinetic Tempo cues exempt from the 2 / 100 ms spam cap. */
+export const TEMPO_PROC_COOLDOWN_S = 0.05;
+const TEMPO_PROC_KINDS: ReadonlySet<string> = new Set([
+  'chakram_catch',
+  'chakram_relay',
+  'chakram_miss',
+]);
 /** Explosions at or above this priority (bombs, boss) bypass the overlap cap. */
 const EXPLOSION_CAP_EXEMPT_PRIORITY = 8;
 
@@ -1507,7 +1523,8 @@ export class SfxRouter {
   private readonly hits = [new HitHistory(), new HitHistory()] as const;
   private lastGraze = -Infinity;
   private readonly explosionEnds: number[] = [];
-  private readonly procTimes: number[] = [];
+  private readonly procTimesByPilot: readonly [number[], number[]] = [[], []];
+  private coopProcsActive = false;
   private wreck: PendingWreck | null = null;
   private readonly result: SfxRouteResult = { triggers: [], ducks: [] };
 
@@ -1524,7 +1541,7 @@ export class SfxRouter {
   /** Number of evolution triggers inside the current 100 ms sliding window at `now`. */
   activeProcs(now: number): number {
     this.pruneProcs(now);
-    return this.procTimes.length;
+    return this.procTimesByPilot[0].length + this.procTimesByPilot[1].length;
   }
 
   get hasPendingWreck(): boolean {
@@ -1541,7 +1558,9 @@ export class SfxRouter {
     for (const history of this.hits) history.reset();
     this.lastGraze = -Infinity;
     this.explosionEnds.length = 0;
-    this.procTimes.length = 0;
+    this.procTimesByPilot[0].length = 0;
+    this.procTimesByPilot[1].length = 0;
+    this.coopProcsActive = false;
     this.clearPendingDelayed();
   }
 
@@ -1567,6 +1586,9 @@ export class SfxRouter {
     let guillotineProcMask = 0;
     let chakramShotMask = 0;
     for (const e of events) {
+      if (e.type === 'evolution_proc' && e.pilot === 1 && !(e.kind !== undefined && TEMPO_PROC_KINDS.has(e.kind))) {
+        this.coopProcsActive = true;
+      }
       if (e.type === 'boss_defeated') defeat = e;
       if (e.type === 'sector_cleared') clear = e;
       if (e.type === 'evolution_proc' && e.kind === 'glaive_guillotine') {
@@ -1598,8 +1620,11 @@ export class SfxRouter {
         continue;
       }
       let r = sfxForEvent(e);
-      if (e.type === 'player_shot_fired' && e.weapon === 'wpn_chakram' && (pairedGuillotineMask & pilotBit) !== 0) {
-        r = PROC_CUES.get('glaive_guillotine') ?? r;
+      if (e.type === 'player_shot_fired' && e.weapon === 'wpn_chakram' && (pairedGuillotineMask & pilotBit) !== 0 && r !== null) {
+        const guillotine = PROC_CUES.get('glaive_guillotine');
+        if (guillotine) {
+          r = { id: guillotine.id, pitch: guillotine.pitch + r.pitch, gain: guillotine.gain * r.gain };
+        }
       }
       if (!r) continue;
       const admitted = this.push(r.id, r.gain, r.pitch, e, now);
@@ -1663,8 +1688,11 @@ export class SfxRouter {
     const def = this.bank[id];
     if (!def) return false;
     if (event?.type === 'evolution_proc') {
-      if (this.procTimes.length >= MAX_PROCS_PER_WINDOW) return false;
-      this.procTimes.push(now);
+      if (event.kind !== undefined && TEMPO_PROC_KINDS.has(event.kind)) {
+        if (!this.admit(id, def, pilot, now, `proc:${event.kind}:${pilot}`, TEMPO_PROC_COOLDOWN_S)) return false;
+      } else if (!this.admitProc(pilot, now)) {
+        return false;
+      }
     } else if (!this.admit(id, def, pilot, now)) return false;
     if (event?.type === 'enemy_hit') {
       const repeat = this.hits[pilot]?.contact(event, now);
@@ -1686,7 +1714,32 @@ export class SfxRouter {
     return true;
   }
 
-  private admit(id: SfxId, def: SfxDef, pilot: number, now: number): boolean {
+  private admitProc(pilot: number, now: number): boolean {
+    const p = pilot === 1 ? 1 : 0;
+    const mine = this.procTimesByPilot[p];
+    const other = this.procTimesByPilot[p === 0 ? 1 : 0];
+    const total = mine.length + other.length;
+    if (this.coopProcsActive) {
+      if (mine.length >= MAX_PROCS_PER_PILOT_2P) return false;
+      if (total >= MAX_PROCS_PER_WINDOW) {
+        other.shift();
+      }
+      mine.push(now);
+      return true;
+    }
+    if (total >= MAX_PROCS_PER_WINDOW) return false;
+    mine.push(now);
+    return true;
+  }
+
+  private admit(
+    id: SfxId,
+    def: SfxDef,
+    pilot: number,
+    now: number,
+    cooldownKey?: string,
+    cooldownOverride?: number,
+  ): boolean {
     if (def.category === 'graze') {
       // Global (not per-pilot) cap: max one graze tick per 50 ms.
       if (now - this.lastGraze < GRAZE_COOLDOWN_S - 1e-9) return false;
@@ -1698,10 +1751,11 @@ export class SfxRouter {
       this.explosionEnds.push(now + sfxDuration(def));
       return true;
     }
-    if (def.cooldown > 0) {
-      const key = GLOBAL_COOLDOWN_SFX.has(id) ? id : `${id}:${pilot}`;
+    const cooldown = cooldownOverride ?? def.cooldown;
+    if (cooldown > 0) {
+      const key = cooldownKey ?? (GLOBAL_COOLDOWN_SFX.has(id) ? id : `${id}:${pilot}`);
       const last = this.lastFired.get(key);
-      if (last !== undefined && now - last < def.cooldown - 1e-9) return false;
+      if (last !== undefined && now - last < cooldown - 1e-9) return false;
       this.lastFired.set(key, now);
     }
     return true;
@@ -1718,12 +1772,13 @@ export class SfxRouter {
   }
 
   private pruneProcs(now: number): void {
-    const times = this.procTimes;
-    let w = 0;
-    for (let r = 0; r < times.length; r++) {
-      const t = times[r] as number;
-      if (now - t < PROC_WINDOW_S - 1e-9) times[w++] = t;
+    for (const times of this.procTimesByPilot) {
+      let w = 0;
+      for (let r = 0; r < times.length; r++) {
+        const t = times[r] as number;
+        if (now - t < PROC_WINDOW_S - 1e-9) times[w++] = t;
+      }
+      times.length = w;
     }
-    times.length = w;
   }
 }
