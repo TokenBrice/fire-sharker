@@ -74,6 +74,13 @@ export function coopNavBindings(status: Pick<CoopInputBannerState, 'p1Source' | 
 /** Solo binding: primary keyboard + every gamepad slot (a lone pad enumerated at slot 1 still drives). */
 export const SOLO_NAV_BINDING: CoopNavBinding = { sources: DEFAULT_SOURCES, hint: 'ARROWS/D-PAD · Z/A PICK · X/B BACK' };
 
+const BACK_HINT_RE = /\s*·\s*(?:X\/B|X|B|M)\s+BACK$/;
+
+/** Strip the `BACK` hint unless this pilot is inside the SWAP drawer (where Back cancels the swap). */
+export function formatPaneHint(hint: string, kind: RefitPaneKind): string {
+  return kind === 'swap' ? hint : hint.replace(BACK_HINT_RE, '');
+}
+
 /* ------------------------------------------------------------------ */
 /* Pure per-pane navigation model                                      */
 /* ------------------------------------------------------------------ */
@@ -103,15 +110,18 @@ const SWAP_ACTIONS: readonly DraftAction[] = ['swap_0', 'swap_1', 'swap_2', 'swa
 /**
  * Cards pane: `cardCount` (1..3) pick items, then — on Module / Crate steps only — a Reroll item.
  * `reroll === null` hides it entirely (Overhaul); `{ enabled: false }` renders it disabled (`0` left).
+ * When `allowEmptySkip` is true and `cardCount === 0` (exhausted Overhaul fallback), exposes a single
+ * `'pick_0'` SKIP action matching the sim's clean-skip contract.
  */
 export function buildCardsPaneNav(
   cardCount: number,
   reroll: { readonly enabled: boolean } | null,
   cols: number,
   key: string,
+  allowEmptySkip = false,
 ): PaneNavModel {
   const n = Math.max(0, Math.min(MAX_REFIT_CARDS, cardCount));
-  const actions: (DraftAction | null)[] = PICK_ACTIONS.slice(0, n);
+  const actions: (DraftAction | null)[] = n === 0 && allowEmptySkip ? ['pick_0'] : PICK_ACTIONS.slice(0, n);
   const disabled: boolean[] = actions.map(() => false);
   if (reroll !== null) {
     actions.push('reroll');
@@ -226,6 +236,8 @@ export interface AsymmetricCoopRefitNavOptions {
   readonly onAction: (pilot: 0 | 1, action: DraftAction) => void;
   /** Soft error cue for a blocked confirm (e.g. Reroll at `0`). */
   readonly onBlocked?: (pilot: 0 | 1) => void;
+  /** Confirm debounce (ms) applied on mount and every pane/step transition (keyboard/gamepad confirm). */
+  readonly confirmDebounceMs?: number;
 }
 
 export interface PilotPaneCursor {
@@ -245,6 +257,8 @@ function isInert(m: PaneNavModel): boolean {
   return m.kind === 'ready' || m.kind === 'benched' || m.actions.length === 0;
 }
 
+const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 function usePilotPane(
   pilot: 0 | 1,
   pane: PaneNavModel,
@@ -258,6 +272,7 @@ function usePilotPane(
   paneRef.current = pane;
   const sent = useRef<string | null>(null);
   const active = enabled && !isInert(pane);
+  const confirmUnlockedAt = useRef<number>(nowMs() + (opts.confirmDebounceMs ?? 0));
 
   const fire = useCallback(
     (action: DraftAction | null) => {
@@ -281,15 +296,18 @@ function usePilotPane(
     manageFocus: false,
     wrap: false,
     ignoreEscapeCancel: true,
-    onConfirm: (i) => fire(paneActionAt(paneRef.current, i)),
+    onConfirm: (i) => {
+      if (nowMs() < confirmUnlockedAt.current) return;
+      fire(paneActionAt(paneRef.current, i));
+    },
     onCancel: () => {
       const a = paneCancelAction(paneRef.current);
       if (a !== null) fire(a);
     },
-    // Deterministic grid travel: consume left/right via the pure stepper; up/down fall back to DOM-spatial
-    // (which matches the CSS grid) and, without layout, to linear order.
-    onAdjust: (i, dir) => {
-      const next = stepPaneCursor(paneRef.current, i, dir < 0 ? 'left' : 'right');
+    // Deterministic 4-way grid travel via the pure stepper so Reroll and SWAP Cancel/Skip are
+    // reachable from every column in both 1P and 2P regardless of button alignment.
+    onDirection: (i, dir) => {
+      const next = stepPaneCursor(paneRef.current, i, dir);
       if (next !== i) setIndexRef.current(next);
       return true;
     },
@@ -298,12 +316,13 @@ function usePilotPane(
   const setIndexRef = useRef(nav.setFocusedIndex);
   setIndexRef.current = nav.setFocusedIndex;
 
-  // Pane identity change (new step, reroll, SWAP drawer open/close) → fresh cursor on first enabled item.
+  // Pane identity change (new step, reroll, SWAP drawer open/close) → fresh cursor + confirm debounce.
   useEffect(() => {
     sent.current = null;
+    confirmUnlockedAt.current = nowMs() + (optsRef.current.confirmDebounceMs ?? 0);
     nav.setFocusedIndex(firstEnabledIndex(pane));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on pane identity only
-  }, [pane.key]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on pane identity and activation
+  }, [pane.key, active]);
 
   const activate = useCallback(
     (i: number) => {

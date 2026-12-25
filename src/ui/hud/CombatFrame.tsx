@@ -69,19 +69,29 @@ const VFX_COVERAGE_BUDGET_PCT = 35;
 // Unified 540×720 playfield display scaling
 // ─────────────────────────────────────────────────────────────────────────────
 
+function isCoarsePointer(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches
+  );
+}
+
 function usePlayfieldDisplay(
   wellRef: RefObject<HTMLDivElement | null>,
   mode: DisplayScaleMode,
 ): PlayfieldDisplayFit {
   const [fit, setFit] = useState<PlayfieldDisplayFit>(() =>
-    fitPlayfieldDisplay(RENDER_W, RENDER_H, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, mode),
+    fitPlayfieldDisplay(RENDER_W, RENDER_H, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, mode, {
+      coarsePointer: isCoarsePointer(),
+    }),
   );
   useLayoutEffect(() => {
     const el = wellRef.current;
     if (!el) return;
     const measure = (): void => {
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      setFit(fitPlayfieldDisplay(el.clientWidth, el.clientHeight, dpr, mode));
+      setFit(fitPlayfieldDisplay(el.clientWidth, el.clientHeight, dpr, mode, { coarsePointer: isCoarsePointer() }));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') {
@@ -513,6 +523,21 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
             {hint}
           </div>
         )}
+        {p.weaponId === 'wpn_chakram' && (() => {
+          const tempo = Math.max(0, Math.min(5, Math.floor(p.kineticTempo ?? 0)));
+          return (
+            <div className="fs-tempo-row" data-testid={`hud-tempo-${slot}`} data-tempo={tempo}>
+              <span className="fs-readout-label">TEMPO</span>
+              <Pips
+                states={pipStates(tempo, 5)}
+                tone="cobalt"
+                label={`Kinetic Tempo ${tempo} of 5`}
+                testId={`hud-tempo-pips-${slot}`}
+              />
+              <span className="fs-tempo-val">{tempo}/5</span>
+            </div>
+          );
+        })()}
         {showRefitBuild && (
           <div className="fs-hud-overhauls" data-testid={`hud-overhauls-${slot}`} aria-label="Overhaul families">
             {pills.map((pill) => (
@@ -1027,6 +1052,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             capacitorPct={p1.capacitorPercent}
             capacitorLockout={p1.capacitorLockoutTicks > 0}
             shieldCharges={p1.shieldCharges}
+            kineticTempo={p1.kineticTempo ?? 0}
             bossDossierId={bossDossier?.bossId ?? null}
             bossDossierName={bossDossier?.name ?? null}
             bossWarning={bossDossier?.warning ?? false}
@@ -1079,7 +1105,10 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             className="fs-btn fs-bezel-btn"
             tabIndex={modalOpen ? -1 : undefined}
             aria-hidden={modalOpen ? true : undefined}
-            onClick={() => actions.toggleFullscreen()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              actions.toggleFullscreen();
+            }}
             data-testid="btn-fullscreen"
             aria-label="Toggle fullscreen (F11)"
           >
@@ -1090,7 +1119,10 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             className="fs-btn fs-bezel-btn"
             tabIndex={modalOpen ? -1 : undefined}
             aria-hidden={modalOpen ? true : undefined}
-            onClick={() => actions.setPaused(!s.paused)}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              actions.setPaused(!s.paused);
+            }}
             data-testid="btn-pause"
             data-paused={s.paused ? 'true' : 'false'}
             aria-label={s.paused ? 'Resume (Esc)' : 'Pause (Esc)'}

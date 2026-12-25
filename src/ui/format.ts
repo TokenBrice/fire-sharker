@@ -181,6 +181,13 @@ const LOGICAL_BASE_H = RENDER_H / RENDER_SCALE; // 360
  * (fractional) fit unused, e.g. 2× in a 900 px well would waste 20%, so 900 px uses a 2.5× fill.
  */
 export const AUTO_INTEGER_MAX_WASTE = 0.15;
+/** Q5: coarse-pointer high-DPR displays (tablets, DPR >= 2) tighten integer-scale waste cap to 5%. */
+export const AUTO_INTEGER_MAX_WASTE_COARSE_HIDPI = 0.05;
+
+export interface PlayfieldDisplayOptions {
+  /** True on coarse-pointer (touch/tablet) displays. */
+  readonly coarsePointer?: boolean;
+}
 
 export interface PlayfieldDisplayFit {
   /** CSS width of the playfield frame inside `.fs-well` (px). */
@@ -215,6 +222,7 @@ export function fitPlayfieldDisplay(
   wellH: number,
   dpr: number,
   mode: DisplayScaleMode,
+  opts?: PlayfieldDisplayOptions,
 ): PlayfieldDisplayFit {
   const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   if (wellW <= 0 || wellH <= 0) {
@@ -289,9 +297,12 @@ export function fitPlayfieldDisplay(
   };
 
   if (mode === 'auto') {
+    const maxWaste = opts?.coarsePointer === true && safeDpr >= 2
+      ? AUTO_INTEGER_MAX_WASTE_COARSE_HIDPI
+      : AUTO_INTEGER_MAX_WASTE;
     const bestFit = Math.min(devWellW / LOGICAL_BASE_W, devWellH / LOGICAL_BASE_H);
     const k = Math.floor(bestFit);
-    if (k >= 1 && 1 - k / bestFit <= AUTO_INTEGER_MAX_WASTE) {
+    if (k >= 1 && 1 - k / bestFit <= maxWaste) {
       const outDevW = LOGICAL_BASE_W * k;
       const outDevH = LOGICAL_BASE_H * k;
       const displayW = Math.min(wellW, outDevW / safeDpr);
@@ -330,7 +341,7 @@ export function fitPlayfieldDisplay(
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ─────────────────────────────────────────────────────────────────────────────
-// v0.6 Precision Dodge controls & 5-weapon / airframe tactical copy
+// v0.6 Precision Dodge controls & 6-weapon / airframe tactical copy
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** A boss grant spends a slot without advancing the raw medal count. */
@@ -374,9 +385,9 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_beam:
     'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
   wpn_seeker:
-    'Hull twin cannon plus 1–4 trailing swivel wing-pods (204–1,170 DPS). Hold Focus to lock pod formation while micro-dodging. Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score & Shield charge).',
+    'Hull twin cannon plus 1–4 trailing swivel wing-pods (240–1,200 DPS). Hold Focus to lock pod formation while micro-dodging. Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score & Capacitor).',
   wpn_flamer:
-    'Authentic 1989 sweeping flame tendrils with twin static cores (1–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
+    'Authentic 1989 sweeping flame tendrils with twin static cores (3–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
   wpn_chakram:
     'One-pass piercing boomerang discs (1–6 blades, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Blades return straight to your apex spot; catch core blades within 18 px to stack Kinetic Tempo (2 s hold) + Capacitor & Score.',
 };

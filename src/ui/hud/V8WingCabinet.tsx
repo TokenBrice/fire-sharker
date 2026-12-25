@@ -6,6 +6,7 @@
 import type { HudSnapshot } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import type { BossId, WeaponId } from '@content/types';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { cx } from '../kit';
 
 const WING_SPEAKER_URL = new URL('../../../assets/ui/wing-speaker.png', import.meta.url).href;
@@ -82,10 +83,13 @@ export interface V8WingCabinetProps {
   readonly capacitorPct?: number;
   readonly capacitorLockout?: boolean;
   readonly shieldCharges?: number;
+  readonly kineticTempo?: number;
   readonly bossDossierId?: BossDossierId | null;
   readonly bossDossierName?: string | null;
   readonly bossWarning?: boolean;
 }
+
+const KINETIC_TEMPO_MAX = 5;
 
 /** Decorative cabinet hardware bay filling spare wing space. */
 export function V8WingCabinet({
@@ -97,6 +101,7 @@ export function V8WingCabinet({
   capacitorPct = 0,
   capacitorLockout = false,
   shieldCharges = 0,
+  kineticTempo = 0,
   bossDossierId = null,
   bossDossierName = null,
   bossWarning = false,
@@ -107,9 +112,11 @@ export function V8WingCabinet({
     const shieldLit = shieldCharges > 0;
     const showDossier = !coop && bossDossierId !== null;
     const alertActive = bossActive || bossWarning;
+    const unitCode = WEAPON_PLANES[weaponId].code;
+    const tempoStacks = Math.max(0, Math.min(KINETIC_TEMPO_MAX, Math.floor(kineticTempo)));
     return (
       <div
-        className={cx('fs-v8-wing-cab', 'is-left', coop && 'is-coop', alertActive && 'is-boss')}
+        className={cx('fs-v8-wing-cab', 'is-left', coop && 'is-coop', alertActive && 'is-boss', showDossier && 'has-dossier')}
         data-testid="v8-wing-cabinet-left"
         aria-hidden="true"
       >
@@ -162,7 +169,7 @@ export function V8WingCabinet({
                     )}
                   </div>
                   <div className="fs-v8-radar-meta">
-                    <span>UNIT FS-08</span>
+                    <span>UNIT {unitCode}</span>
                     <span>GRID 270×360</span>
                     <span className={cx('fs-v8-radar-status', (bossActive || eliteAlert) && 'is-alert', eliteAlert && !bossActive && 'is-caution')}>
                       {bossActive ? 'ALERT // BOSS' : eliteAlert ? 'CAUTION // ELITE' : 'AIRSPACE CLR'}
@@ -198,6 +205,21 @@ export function V8WingCabinet({
                 <span className={cx('fs-v8-plaque-led is-boss-led', bossActive && 'is-alert')} />
               </span>
             </div>
+            {weaponId === 'wpn_chakram' && (
+              <div
+                className={cx('fs-v8-wing-tempo', tempoStacks >= KINETIC_TEMPO_MAX && 'is-max')}
+                data-testid="v8-wing-tempo"
+                data-tempo={tempoStacks}
+              >
+                <span className="fs-v8-wing-tempo-label">TEMPO</span>
+                <span className="fs-v8-wing-tempo-pips">
+                  {Array.from({ length: KINETIC_TEMPO_MAX }, (_, idx) => (
+                    <i key={idx} className={idx < tempoStacks ? 'is-on' : undefined} />
+                  ))}
+                </span>
+                <span className="fs-v8-wing-tempo-val">{tempoStacks}/{KINETIC_TEMPO_MAX}</span>
+              </div>
+            )}
           </>
         )}
         <img

@@ -5,12 +5,18 @@
 //   </CombatFrame>
 import { useEffect, useMemo, useState } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import { useSlimFlight } from '../hud/useSlimFlight';
+import { Icon, useClickOnConfirm } from '../kit';
+import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 import { activeOverlay } from './visibility';
 import { DebriefOverlay } from './DebriefOverlay';
 import { DraftPickerOverlay } from './DraftPickerOverlay';
-import { PauseOverlay, SlimFullscreen } from './PauseOverlay';
+import { PauseOverlay } from './PauseOverlay';
 import { SectorLoadErrorOverlay } from './SectorLoadErrorOverlay';
 import type { RefitPilotInput } from './refitModel';
+
+/** Delay before showing the non-blocking `"LOADING STAGE..."` chip while sector packs warm. */
+export const PREPARING_SECTOR_DELAY_MS = 250;
 
 function refitPilotInput(p: PilotHudSnapshot): RefitPilotInput {
   return {
@@ -63,6 +69,89 @@ function RoomStats({ room }: { room: NonNullable<HudSnapshot['online']> }) {
   );
 }
 
+type RoomPauseControl = 'resume' | 'fullscreen' | 'leave';
+
+function RoomPausedDialog({
+  room,
+  actions,
+}: {
+  readonly room: NonNullable<HudSnapshot['online']>;
+  readonly actions: GameActions;
+}) {
+  const { containerRef, onConfirm } = useClickOnConfirm();
+  useModalFocusTrap(containerRef, true);
+  const mine = room.held[room.pilot];
+  const canResume = mine && room.connected.every(Boolean) && room.status === 'playing';
+  const slim = useSlimFlight();
+  const showFullscreen = slim && typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+
+  const controls = useMemo<readonly RoomPauseControl[]>(() => {
+    const out: RoomPauseControl[] = [];
+    if (mine) out.push('resume');
+    if (showFullscreen) out.push('fullscreen');
+    out.push('leave');
+    return out;
+  }, [mine, showFullscreen]);
+
+  const leaveIndex = controls.indexOf('leave');
+  const nav = useFocusNav({
+    itemCount: controls.length,
+    initialIndex: canResume ? 0 : leaveIndex,
+    ignoreEscapeCancel: true,
+    onConfirm,
+    onCancel: () => {
+      if (canResume) actions.setPaused(false);
+    },
+    onFocusChange: () => actions.playUiCue('ui_nav'),
+  });
+
+  useEffect(() => {
+    if (mine && !canResume && nav.focusedIndex === 0 && leaveIndex >= 0) {
+      nav.setFocusedIndex(leaveIndex);
+    }
+  }, [mine, canResume, nav.focusedIndex, leaveIndex, nav.setFocusedIndex]);
+
+  const itemFor = (control: RoomPauseControl, disabled = false) =>
+    nav.getItemProps(controls.indexOf(control), { disabled });
+
+  return (
+    <div ref={containerRef} className="fs-modal" role="dialog" aria-modal="true" aria-label="Room paused" data-testid="room-paused-dialog">
+      <div className="fs-room-card fs-deck-card">
+        <h2>Room paused</h2>
+        <p role="status">
+          {room.message || (mine ? 'Resume when you are ready.' : 'Waiting for your wingmate to resume.')}
+        </p>
+        <RoomStats room={room} />
+        {mine && (
+          <button
+            type="button"
+            {...itemFor('resume', !canResume)}
+            className="fs-btn-cta"
+            disabled={!canResume}
+            onClick={() => actions.setPaused(false)}
+          >
+            Resume flight
+          </button>
+        )}
+        {showFullscreen && (
+          <button
+            type="button"
+            {...itemFor('fullscreen')}
+            className="fs-btn"
+            data-confirm-focused
+            onClick={() => actions.toggleFullscreen()}
+          >
+            <Icon name="fullscreen" size={16} /> Fullscreen
+          </button>
+        )}
+        <button type="button" {...itemFor('leave')} onClick={() => actions.abortToFlightDeck()}>
+          Leave room
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function CombatOverlays({
   snapshot,
   actions,
@@ -72,46 +161,60 @@ export function CombatOverlays({
 }) {
   const room = snapshot.online;
   const overlay = activeOverlay(snapshot);
+  const preparing = snapshot.preparingSector === true;
+  const [showLoadingChip, setShowLoadingChip] = useState(false);
+
+  useEffect(() => {
+    if (!preparing) {
+      setShowLoadingChip(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowLoadingChip(true), PREPARING_SECTOR_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [preparing]);
+
+  const loadingChip =
+    showLoadingChip && overlay !== 'sectorLoadError' ? (
+      <div className="fs-loading-chip" role="status" aria-live="polite" data-testid="preparing-sector-chip">
+        LOADING STAGE...
+      </div>
+    ) : null;
+
   // A failed display or sector load needs its own Retry / Abort: resuming the room cannot fix it.
   if (room && snapshot.paused && !snapshot.debrief && overlay !== 'sectorLoadError') {
     // A finished wingmate has already supplied the final input. Only a local
     // reconnect can still block the trailing pilot.
-    if (room.status === 'playing' && room.finished[1 - room.pilot]) return null;
-    const mine = room.held[room.pilot];
+    if (room.status === 'playing' && room.finished[1 - room.pilot]) return loadingChip;
     return (
-      <div className="fs-modal" role="dialog" aria-modal="true" aria-label="Room paused">
-        <div className="fs-room-card fs-deck-card">
-          <h2>Room paused</h2>
-          <p role="status">
-            {room.message || (mine ? 'Resume when you are ready.' : 'Waiting for your wingmate to resume.')}
-          </p>
-          <RoomStats room={room} />
-          {mine && (
-            <button
-              className="fs-btn-cta"
-              disabled={!room.connected.every(Boolean) || room.status !== 'playing'}
-              onClick={() => actions.setPaused(false)}
-            >
-              Resume flight
-            </button>
-          )}
-          <SlimFullscreen actions={actions} />
-          <button onClick={() => actions.abortToFlightDeck()}>Leave room</button>
-        </div>
-      </div>
+      <>
+        <RoomPausedDialog room={room} actions={actions} />
+        {loadingChip}
+      </>
     );
   }
+  let modal = null;
   switch (overlay) {
     case 'debrief':
-      return <DebriefOverlay snapshot={snapshot} actions={actions} />;
+      modal = <DebriefOverlay snapshot={snapshot} actions={actions} />;
+      break;
     case 'sectorLoadError':
-      return <SectorLoadErrorOverlay snapshot={snapshot} actions={actions} />;
+      modal = <SectorLoadErrorOverlay snapshot={snapshot} actions={actions} />;
+      break;
     case 'refit':
       // Keyed per bay (not per pick) so a co-op partner's pick never resets the other pilot's cursor.
-      return <RefitBay key={`refit-${snapshot.refitOffer.sectorIndex}`} snapshot={snapshot} actions={actions} />;
+      modal = <RefitBay key={`refit-${snapshot.refitOffer.sectorIndex}`} snapshot={snapshot} actions={actions} />;
+      break;
     case 'pause':
-      return <PauseOverlay snapshot={snapshot} actions={actions} />;
+      modal = <PauseOverlay snapshot={snapshot} actions={actions} />;
+      break;
     default:
-      return null;
+      modal = null;
+      break;
   }
+  return (
+    <>
+      {modal}
+      {loadingChip}
+    </>
+  );
 }

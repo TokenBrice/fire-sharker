@@ -795,6 +795,36 @@
 .fs-avionics { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; font: 700 11px var(--font-mono); }
 .fs-pilot-stats { display: flex; justify-content: space-between; font: 700 11px var(--font-mono); color: var(--ink-dim); }
 
+/* Cobalt Glaive Kinetic Tempo 5-pip readout */
+.fs-tempo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font: 700 11px/1.1 var(--font-mono);
+}
+.fs-tempo-val {
+  color: var(--cobalt);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Delayed non-blocking stage prewarm status chip */
+.fs-loading-chip {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 5;
+  pointer-events: none;
+  padding: 4px 10px;
+  font: 700 11px/1.2 var(--font-mono);
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  background: rgb(6 10 15 / 0.92);
+  border: 1px solid var(--amber);
+  box-shadow: var(--hard);
+}
+
 .fs-dev { display: flex; flex-direction: column; gap: 3px; font: 400 11px/1.35 var(--font-mono); }
 .fs-dev-head { font-weight: 700; color: var(--cyan); letter-spacing: 0.14em; }
 .fs-dev b { color: var(--ink); }
@@ -1335,6 +1365,7 @@
 .fs-run-pilot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 .fs-run-pilot .fs-build-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .fs-run-pilot.is-coop .fs-build-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
+.fs-pause .fs-run-pilot.is-coop .fs-build-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .fs-run-pilot .fs-build-chips li {
   display: flex;
   align-items: baseline;
@@ -1872,7 +1903,7 @@
   .fs-fd-top-mid { justify-content: flex-start; }
 }
 .fs-plane-stats dd { letter-spacing: 0; }
-.fs-plane-preview .fs-spp-lv { top: auto; bottom: 4px; }
+.fs-plane-preview .fs-spp-lv { top: 4px; bottom: auto; }
 .fs-fd-top .fs-marquee { flex: none; }
 .fs-fd-top .fs-marquee-kicker { white-space: nowrap; }
 .fs-fd-top-mid { flex: 1 1 0; }

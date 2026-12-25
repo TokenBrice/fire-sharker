@@ -21,12 +21,14 @@ import {
   buildInertPaneNav,
   buildSwapPaneNav,
   coopNavBindings,
+  formatPaneHint,
   layoutRows,
   paneActionAt,
   paneCancelAction,
   stepPaneCursor,
 } from '@ui/nav/coopNav';
-import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
+import { dispatchModality, resetInputModality } from '@ui/nav/inputModality';
+import { DraftPickerOverlay, REFIT_CONFIRM_DEBOUNCE_MS } from '@ui/overlays/DraftPickerOverlay';
 import { missingGlyphs, textWidthPx } from '../content/refitCardTextFit';
 import {
   REFIT_BUDGET_HARD_PX,
@@ -122,13 +124,14 @@ function mount(
   pilots: readonly [RefitPilotInput, RefitPilotInput | null],
   coopInputStatus: { p1Source: string; p2Source: string | null } = { p1Source: 'keyboard', p2Source: null },
   localPilot?: 0 | 1,
+  confirmDebounceMs = 0,
 ) {
   const onDraftAction = vi.fn<(pilot: 0 | 1, action: DraftAction) => void>();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   act(() => root!.render(createElement(DraftPickerOverlay, {
-    offer, pilots, coopInputStatus, onDraftAction, ...(localPilot === undefined ? {} : { localPilot }),
+    offer, pilots, coopInputStatus, onDraftAction, confirmDebounceMs, ...(localPilot === undefined ? {} : { localPilot }),
   })));
   return { c: host, onDraftAction };
 }
@@ -773,6 +776,134 @@ describe('zero banned legacy strings', () => {
     const offer: RefitOfferState = { ...offerOf(moduleStep()), active: false };
     const { c } = mount(offer, [pilotInput('wpn_spread', []), null]);
     expect(c.innerHTML).toBe('');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 6. Phase 4 Refit Bay hardening & polish                             */
+/* ------------------------------------------------------------------ */
+
+describe('Phase 4 Refit Bay polish (debounce, 4-way nav, per-bay SWAP pairing, 0-card SKIP, hints & CSS)', () => {
+  it('enforces a 250 ms confirm debounce on mount and across Overhaul → Module step transitions', () => {
+    let now = 1000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const p1 = pilotInput('wpn_spread', []);
+      const overOffer = offerOf(overhaulStep('wpn_spread'));
+      const modOffer = offerOf(moduleStep());
+      const { onDraftAction } = mount(overOffer, [p1, null], undefined, undefined, REFIT_CONFIRM_DEBOUNCE_MS);
+
+      // Immediate confirm on mount is debounced.
+      tap('Enter');
+      expect(onDraftAction).not.toHaveBeenCalled();
+
+      // Still debounced at 249 ms.
+      now += REFIT_CONFIRM_DEBOUNCE_MS - 1;
+      tap('Enter');
+      expect(onDraftAction).not.toHaveBeenCalled();
+
+      // Accepted at >= 250 ms.
+      now += 1;
+      tap('Enter');
+      expect(onDraftAction).toHaveBeenCalledExactlyOnceWith(0, 'pick_0');
+
+      // Step transition Overhaul -> Module re-arms the 250 ms debounce so rapid double-taps cannot auto-pick Module card 0.
+      act(() => root!.render(createElement(DraftPickerOverlay, {
+        offer: modOffer,
+        pilots: [p1, null],
+        onDraftAction,
+      })));
+      tap('Enter');
+      expect(onDraftAction).toHaveBeenCalledTimes(1);
+
+      now += REFIT_CONFIRM_DEBOUNCE_MS;
+      tap('Enter');
+      expect(onDraftAction).toHaveBeenCalledTimes(2);
+      expect(onDraftAction).toHaveBeenLastCalledWith(0, 'pick_0');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('4-way stepPaneCursor reaches REROLL from every 1P card column and 2P column without DOM layout, and reaches SWAP CANCEL/SKIP', () => {
+    // 1P horizontal cards: card 0, 1, or 2 + ArrowDown -> REROLL (index 3); ArrowUp -> card 0.
+    const { c } = mount(offerOf(moduleStep()), [pilotInput('wpn_spread', []), null]);
+    tap('ArrowRight');
+    tap('ArrowRight');
+    expect(q(c, 'refit-card-p1-2')!.classList.contains('has-cursor')).toBe(true);
+    tap('ArrowDown');
+    expect(q(c, 'refit-reroll-p1')!.classList.contains('has-cursor')).toBe(true);
+    tap('ArrowUp');
+    expect(q(c, 'refit-card-p1-0')!.classList.contains('has-cursor')).toBe(true);
+
+    // SWAP drawer: bay 0 -> Down -> bay 3 -> Down -> CANCEL; bay 5 -> Down -> SKIP.
+    act(() => root!.render(createElement(DraftPickerOverlay, {
+      offer: offerOf(swapStep()),
+      pilots: [pilotInput('wpn_spread', SHRIKE_FULL), null],
+      onDraftAction: vi.fn(),
+      confirmDebounceMs: 0,
+    })));
+    tap('ArrowDown');
+    expect(q(c, 'refit-bay-p1-3')!.classList.contains('has-cursor')).toBe(true);
+    tap('ArrowDown');
+    expect(q(c, 'refit-swap-cancel-p1')!.classList.contains('has-cursor')).toBe(true);
+    tap('ArrowRight');
+    expect(q(c, 'refit-swap-skip-p1')!.classList.contains('has-cursor')).toBe(true);
+  });
+
+  it('computes per-bay SWAP pairingWarning from remaining 5 bays + incoming candidate', () => {
+    const modules = [...SHRIKE_FULL.slice(0, 5), 'sys_tac_salvage_rig'] as const;
+    const { c } = mount(offerOf(swapStep('sys_hull_graze_battery')), [pilotInput('wpn_spread', modules, { shieldCharges: 2 }), null]);
+    // Bay 0 keeps Salvage Rig in bay 5 -> shows both shield clamp + pairing warning.
+    expect(q(c, 'refit-swap-warn-p1')!.textContent).toMatch(/DROPS 1 HELD SHIELD.*Graze Battery blocks charge/);
+    // Move to Bay 5 (Salvage Rig): replacing Salvage Rig with Graze Battery resolves the conflict!
+    tap('ArrowDown');
+    tap('ArrowRight');
+    tap('ArrowRight');
+    expect(q(c, 'refit-bay-p1-5')!.classList.contains('has-cursor')).toBe(true);
+    expect(q(c, 'refit-swap-warn-p1')!.textContent).toBe('STATS SHOWN = CHANGE AFTER SWAP');
+  });
+
+  it('provides a 0-card Overhaul SKIP fallback dispatching pick_0', () => {
+    const emptyOverhaul = offerOf(refitState({ slotQueue: ['overhaul', 'module'], slotIndex: 0, overhaulOptions: [] }));
+    const { c, onDraftAction } = mount(emptyOverhaul, [pilotInput('wpn_spread', []), null]);
+    expect(q(c, 'refit-skip-p1')).not.toBeNull();
+    expect(q(c, 'refit-skip-p1')!.textContent).toBe('SKIP');
+    tap('Enter');
+    expect(onDraftAction).toHaveBeenCalledExactlyOnceWith(0, 'pick_0');
+  });
+
+  it('shows BACK hint ONLY when a pilot pane is in swap mode', () => {
+    expect(formatPaneHint('ARROWS/D-PAD · Z/A PICK · X/B BACK', 'cards')).toBe('ARROWS/D-PAD · Z/A PICK');
+    expect(formatPaneHint('ARROWS/D-PAD · Z/A PICK · X/B BACK', 'swap')).toBe('ARROWS/D-PAD · Z/A PICK · X/B BACK');
+    expect(formatPaneHint('PAD 1 · D-PAD · A PICK · B BACK', 'cards')).toBe('PAD 1 · D-PAD · A PICK');
+    expect(formatPaneHint('PAD 1 · D-PAD · A PICK · B BACK', 'swap')).toBe('PAD 1 · D-PAD · A PICK · B BACK');
+
+    const { c } = mount(offerOf(overhaulStep('wpn_spread')), [pilotInput('wpn_spread', []), null]);
+    expect(q(c, 'refit-prompt')!.textContent).not.toContain('BACK');
+    act(() => root!.render(createElement(DraftPickerOverlay, {
+      offer: offerOf(swapStep()),
+      pilots: [pilotInput('wpn_spread', SHRIKE_FULL), null],
+      onDraftAction: vi.fn(),
+      confirmDebounceMs: 0,
+    })));
+    expect(q(c, 'refit-prompt')!.textContent).toContain('BACK');
+  });
+
+  it('gates :hover highlight to pointer modality and enforces Refit inset cursor specificity + P1 hint AA contrast', () => {
+    resetInputModality();
+    const { c } = mount(offerOf(overhaulStep('wpn_spread')), [pilotInput('wpn_spread', []), null]);
+    expect(q(c, 'refit-bay')!.getAttribute('data-modality')).toBe('keyboard');
+    act(() => dispatchModality({ type: 'pointerDown', x: 5, y: 5 }));
+    expect(q(c, 'refit-bay')!.getAttribute('data-modality')).toBe('pointer');
+    act(() => resetInputModality());
+
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    expect(CSS).toContain(".fs-rb[data-modality='pointer'] .fs-rb-card:hover");
+    expect(CSS).not.toMatch(/^\.fs-rb-card:hover/m);
+    expect(v8Css).toContain(".fs-v8ui .fs-rb[data-modality='pointer'] .fs-rb-card:hover");
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-root \.fs-rb \.has-cursor\s*\{[^}]*outline-color:\s*var\(--rb-cursor\);[^}]*outline-offset:\s*calc\(-1 \* var\(--px\)\)/);
+    expect(v8Css).toContain('.fs-v8ui .fs-rb-hint.is-p1 { color: #ff7a70; }');
   });
 });
 

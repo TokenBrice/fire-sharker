@@ -194,7 +194,7 @@
   outline: none;
   transition: border-color 60ms steps(2);
 }
-.fs-rb-card:hover { border-color: var(--rb-rule-hi); background: var(--rb-steel-3); }
+.fs-rb[data-modality='pointer'] .fs-rb-card:hover { border-color: var(--rb-rule-hi); background: var(--rb-steel-3); }
 .fs-rb-card:focus-visible { border-color: var(--rb-lock); }
 .fs-rb-card.is-capstone {
   border-color: var(--rb-gold);
@@ -295,7 +295,7 @@
   cursor: pointer;
   outline: none;
 }
-.fs-rb-reroll:hover:not(:disabled) { background: var(--rb-steel-3); }
+.fs-rb[data-modality='pointer'] .fs-rb-reroll:hover:not(:disabled) { background: var(--rb-steel-3); }
 .fs-rb-reroll:disabled { color: var(--rb-ink-2); border-color: var(--rb-rule); cursor: not-allowed; box-shadow: none; }
 
 /* ---------- READY / BENCHED banners ---------- */
@@ -370,7 +370,7 @@
   font: inherit;
   outline: none;
 }
-.fs-rb-bay:hover:not(:disabled) { background: var(--rb-steel-3); border-color: var(--rb-rule-hi); }
+.fs-rb[data-modality='pointer'] .fs-rb-bay:hover:not(:disabled) { background: var(--rb-steel-3); border-color: var(--rb-rule-hi); }
 .fs-rb-bay:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .fs-rb-bay.has-warning { border-color: var(--rb-loss); }
 .fs-rb-bay-num { font: 700 11px/1 var(--font-mono); color: var(--rb-ink-2); letter-spacing: 0.1em; }
@@ -415,7 +415,7 @@
   cursor: pointer;
   outline: none;
 }
-.fs-rb-swap-btn:hover { background: var(--rb-steel-3); }
+.fs-rb[data-modality='pointer'] .fs-rb-swap-btn:hover { background: var(--rb-steel-3); }
 
 /* ---------- Prompt line ---------- */
 .fs-rb-prompt {
@@ -431,7 +431,7 @@
   white-space: nowrap;
 }
 .fs-rb-hint { font: 600 11px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--rb-ink-1); overflow: hidden; text-overflow: ellipsis; }
-.fs-rb-hint.is-p1 { color: var(--rb-p1); }
+.fs-rb-hint.is-p1 { color: #ff7a70; }
 .fs-rb-hint.is-p2 { color: var(--rb-p2); }
 
 @media (prefers-reduced-motion: reduce) {

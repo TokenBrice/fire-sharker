@@ -28,7 +28,7 @@ import {
   type ZonedCandidate,
 } from '@ui/nav/useFocusNav';
 import { isLinuxXboxRawPad as platformIsLinuxXboxRawPad } from '@platform/inputPoller';
-import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, modalityReducer } from '@ui/nav/inputModality';
+import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, dispatchModality, modalityReducer, resetInputModality } from '@ui/nav/inputModality';
 
 /** 3×3 grid of 100×60 cells with 20px gaps; key = row*3+col. */
 const cell = (row: number, col: number): NavRect => ({ x: col * 120, y: row * 80, w: 100, h: 60 });
@@ -887,5 +887,89 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
         host.remove();
       }
     }
+  });
+});
+
+describe('Phase 4 keyboard layout codes (AZERTY / QWERTZ / non-Latin), 4-way onDirection & modality DOM sync', () => {
+  it('resolves letter shortcuts via physical e.code so AZERTY, QWERTZ and non-Latin layouts stay consistent', () => {
+    // AZERTY: physical KeyW emits 'z' (must move UP, never confirm!); physical KeyZ emits 'w' (must CONFIRM!).
+    expect(mapKeyToIntent('z', 'primary', 'KeyW')).toBe('up');
+    expect(mapKeyToIntent('Z', 'primary', 'KeyW')).toBe('up');
+    expect(mapKeyToIntent('w', 'primary', 'KeyZ')).toBe('confirm');
+    expect(mapKeyToIntent('q', 'primary', 'KeyA')).toBe('left');
+    expect(mapKeyToIntent('a', 'primary', 'KeyQ')).toBe('tabPrev');
+    expect(mapKeyToIntent(',', 'secondary', 'KeyM')).toBe('cancel');
+    expect(mapKeyToIntent('m', 'secondary', 'Semicolon')).toBeNull();
+
+    // QWERTZ: physical KeyZ emits 'y' (must confirm); physical KeyY emits 'z' (must NOT confirm!).
+    expect(mapKeyToIntent('y', 'primary', 'KeyZ')).toBe('confirm');
+    expect(mapKeyToIntent('z', 'primary', 'KeyY')).toBeNull();
+
+    // Non-Latin (Cyrillic): physical KeyW ('ц') = up, KeyZ ('я') = confirm, KeyX ('ч') = cancel.
+    expect(mapKeyToIntent('ц', 'primary', 'KeyW')).toBe('up');
+    expect(mapKeyToIntent('я', 'primary', 'KeyZ')).toBe('confirm');
+    expect(mapKeyToIntent('ч', 'primary', 'KeyX')).toBe('cancel');
+
+    // Named keys still resolve via e.key regardless of code.
+    expect(mapKeyToIntent('ArrowUp', 'primary', 'ArrowUp')).toBe('up');
+    expect(mapKeyToIntent('Enter', 'primary', 'NumpadEnter')).toBe('confirm');
+    expect(mapKeyToIntent(' ', 'primary', 'Space')).toBe('confirm');
+    expect(mapKeyToIntent('Escape', 'primary', 'Escape')).toBe('cancel');
+  });
+
+  it('useFocusNav dispatches AZERTY KeyW as up (never confirm) and delegates 4-way onDirection before spatial/linear fallback', () => {
+    const onConfirm = vi.fn();
+    const dirs: string[] = [];
+    function GridMenu() {
+      const nav = useFocusNav({
+        itemCount: 4,
+        onConfirm,
+        onDirection: (i, dir) => {
+          dirs.push(`${i}:${dir}`);
+          if (dir === 'down') nav.setFocusedIndex(3);
+          return true;
+        },
+      });
+      return createElement(
+        'div',
+        null,
+        [0, 1, 2, 3].map((i) => createElement('button', { key: i, type: 'button', ...nav.getItemProps(i) }, `b${i}`)),
+      );
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(GridMenu)));
+    try {
+      // AZERTY physical KeyW reports key='z', code='KeyW' -> must route as 'up', NEVER confirm!
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyW', bubbles: true, cancelable: true }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'z', code: 'KeyW', bubbles: true, cancelable: true }));
+      });
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(dirs).toEqual(['0:up']);
+
+      // Down routes through onDirection to index 3, then AZERTY KeyZ (key='w', code='KeyZ') confirms index 3.
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyZ', bubbles: true, cancelable: true }));
+      });
+      expect(dirs).toEqual(['0:up', '0:down']);
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(3);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('syncs document.documentElement.dataset.modality on modality transitions', () => {
+    resetInputModality();
+    expect(document.documentElement.dataset.modality).toBe('keyboard');
+    dispatchModality({ type: 'pointerDown', x: 10, y: 10 });
+    expect(document.documentElement.dataset.modality).toBe('pointer');
+    dispatchModality({ type: 'nav', source: 'gamepad', padId: 'Xbox' });
+    expect(document.documentElement.dataset.modality).toBe('gamepad');
+    resetInputModality();
+    expect(document.documentElement.dataset.modality).toBe('keyboard');
   });
 });

@@ -278,27 +278,53 @@ export function advanceRepeat(
   return { state, fire: null };
 }
 
-const PRIMARY_KEYS: Readonly<Record<string, NavIntent>> = {
+const PRIMARY_NAMED_KEYS: Readonly<Record<string, NavIntent>> = {
   arrowup: 'up',
   arrowdown: 'down',
   arrowleft: 'left',
   arrowright: 'right',
+  enter: 'confirm',
+  ' ': 'confirm',
+  escape: 'cancel',
+  pageup: 'pagePrev',
+  pagedown: 'pageNext',
+};
+const PRIMARY_CODES: Readonly<Record<string, NavIntent>> = {
+  KeyW: 'up',
+  KeyS: 'down',
+  KeyA: 'left',
+  KeyD: 'right',
+  KeyZ: 'confirm',
+  KeyX: 'cancel',
+  KeyQ: 'tabPrev',
+  KeyE: 'tabNext',
+  KeyC: 'alt',
+  KeyV: 'alt2',
+  KeyF: 'start',
+};
+const PRIMARY_KEYS: Readonly<Record<string, NavIntent>> = {
+  ...PRIMARY_NAMED_KEYS,
   w: 'up',
   s: 'down',
   a: 'left',
   d: 'right',
-  enter: 'confirm',
-  ' ': 'confirm',
   z: 'confirm',
-  escape: 'cancel',
   x: 'cancel',
   q: 'tabPrev',
   e: 'tabNext',
   c: 'alt',
   v: 'alt2',
   f: 'start',
-  pageup: 'pagePrev',
-  pagedown: 'pageNext',
+};
+const SECONDARY_CODES: Readonly<Record<string, NavIntent>> = {
+  KeyI: 'up',
+  KeyK: 'down',
+  KeyJ: 'left',
+  KeyL: 'right',
+  KeyN: 'confirm',
+  KeyM: 'cancel',
+  KeyU: 'tabPrev',
+  KeyO: 'tabNext',
 };
 const SECONDARY_KEYS: Readonly<Record<string, NavIntent>> = {
   i: 'up',
@@ -311,10 +337,25 @@ const SECONDARY_KEYS: Readonly<Record<string, NavIntent>> = {
   o: 'tabNext',
 };
 
-/** Map a `KeyboardEvent.key` to an intent for the given keyboard layout. */
-export function mapKeyToIntent(key: string, layout: 'primary' | 'secondary' = 'primary'): NavIntent | null {
+/**
+ * Map a keyboard event (`key`, plus physical `code` when present) to an intent for the given layout.
+ * Named keys (`Arrow*`, `Enter`, `Space`, `Escape`, `PageUp`/`PageDown`) resolve via `key`; letter
+ * shortcuts resolve via physical `code` when provided so AZERTY / QWERTZ / non-Latin layouts stay
+ * consistent (`KeyW` = up, `KeyZ` = confirm, never AZERTY `W` confirming). Falls back to `key` when
+ * `code` is omitted/empty (synthetic events).
+ */
+export function mapKeyToIntent(key: string, layout: 'primary' | 'secondary' = 'primary', code?: string): NavIntent | null {
+  const lower = key.toLowerCase();
+  if (layout === 'primary') {
+    const named = PRIMARY_NAMED_KEYS[lower];
+    if (named !== undefined) return named;
+  }
+  if (code !== undefined && code !== '') {
+    const codeTable = layout === 'primary' ? PRIMARY_CODES : SECONDARY_CODES;
+    return codeTable[code] ?? null;
+  }
   const table = layout === 'primary' ? PRIMARY_KEYS : SECONDARY_KEYS;
-  return table[key.toLowerCase()] ?? null;
+  return table[lower] ?? null;
 }
 
 /** Standard-mapping gamepad buttons → intent (edge-triggered by the caller). */
@@ -755,7 +796,7 @@ function useNavInput<O extends string>(
         const key = `kb:${layout}`;
         const owner = owners.get(key);
         if (owner === undefined) continue;
-        const intent = mapKeyToIntent(e.key, layout);
+        const intent = mapKeyToIntent(e.key, layout, e.code);
         if (!intent || !accepts(owner, intent, e.key)) continue;
         e.preventDefault();
         if (e.repeat) return; // we run our own repeat timing
@@ -765,7 +806,7 @@ function useNavInput<O extends string>(
           heldKeys.set(key, stack);
           pumpDir(key, intent, now());
         } else {
-          armedKeys.set(e.key.toLowerCase(), { owner, intent });
+          armedKeys.set(e.code || e.key.toLowerCase(), { owner, intent });
           noteNavIntent('keyboard');
           onIntentRef.current(owner, intent);
         }
@@ -773,13 +814,14 @@ function useNavInput<O extends string>(
       }
     };
     const onKeyUp = (e: KeyboardEvent): void => {
-      const armed = armedKeys.get(e.key.toLowerCase());
+      const armedId = e.code || e.key.toLowerCase();
+      const armed = armedKeys.get(armedId);
       if (armed) {
-        armedKeys.delete(e.key.toLowerCase());
+        armedKeys.delete(armedId);
         hooksRef.current?.onRelease?.(armed.owner, armed.intent);
       }
       for (const layout of ['primary', 'secondary'] as const) {
-        const intent = mapKeyToIntent(e.key, layout);
+        const intent = mapKeyToIntent(e.key, layout, e.code);
         if (!intent || !isDir(intent)) continue;
         const key = `kb:${layout}`;
         const stack = (heldKeys.get(key) ?? []).filter((d) => d !== intent);
@@ -889,6 +931,11 @@ export interface FocusNavOptions {
   readonly onStart?: () => void;
   /** Gamepad LT / RT · keyboard PageUp / PageDown. */
   readonly onPage?: (dir: -1 | 1) => void;
+  /**
+   * 4-way directional override for the focused item: return `true` to consume the move (e.g. deterministic
+   * grid navigation) instead of DOM-spatial / linear resolution.
+   */
+  readonly onDirection?: (index: number, dir: NavDir) => boolean;
   /**
    * Left/Right on the focused item: return `true` to consume the press as a value adjustment (settings rows,
    * steppers) instead of moving the cursor.
@@ -1022,6 +1069,7 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
       const o = optsRef.current;
       const cur = indexRef.current;
       if (isDir(intent)) {
+        if (o.onDirection?.(cur, intent) === true) return;
         if ((intent === 'left' || intent === 'right') && o.onAdjust?.(cur, intent === 'left' ? -1 : 1) === true) return;
         const curEl = els.current.get(cur);
         const zoneOf = (i: number): string => zones.current.get(i) ?? '';
@@ -1148,6 +1196,8 @@ export interface DualCursorNavOptions {
   readonly onEdge?: (player: PlayerSlot, dir: NavDir) => void;
   /** Per-pilot tab (Q/E · U/O · LB/RB) — e.g. cycle the pilot's Doctrine Kit. */
   readonly onTab?: (player: PlayerSlot, step: -1 | 1) => void;
+  /** Per-pilot tertiary action (`[V]` / Gamepad Y) — e.g. P1 toggling 1P/2P mode while in the deck. */
+  readonly onAlt2?: (player: PlayerSlot) => void;
 }
 
 export interface DualCursorItemProps {
@@ -1266,8 +1316,21 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
   );
   const stateRef = useRef(state);
   stateRef.current = state;
+  const dualHooks = useMemo<NavInputHooks<PlayerSlot>>(
+    () => ({
+      accepts: (_player, intent) => {
+        if (intent === 'alt2') return optsRef.current.onAlt2 !== undefined;
+        return CORE_INTENTS.has(intent);
+      },
+    }),
+    [],
+  );
   useNavInput<PlayerSlot>(bindings, enabled, (player, intent) => {
     let action: DualCursorAction | null = null;
+    if (intent === 'alt2') {
+      optsRef.current.onAlt2?.(player);
+      return;
+    }
     if (intent === 'tabPrev' || intent === 'tabNext') {
       optsRef.current.onTab?.(player, intent === 'tabPrev' ? -1 : 1);
       return;
@@ -1329,7 +1392,7 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
       flushScheduled.current = true;
       queueMicrotask(flush);
     }
-  });
+  }, dualHooks);
 
   const owner = accessibleCursorOwner(state);
   const itemId = useCallback((i: number) => `${baseId}-card-${i}`, [baseId]);

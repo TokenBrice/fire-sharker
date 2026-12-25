@@ -12,12 +12,14 @@ import type { DraftAction, RefitOfferState } from '@content/v07SimTypes';
 import { trophySynergyOverclock } from '@sim/state/pilotStats';
 import { StatBar } from '../viz/StatBar';
 import { cx } from '../kit';
+import { useInputModality } from '../nav/inputModality';
 import { useModalFocusTrap, type PlayerSlot } from '../nav/useFocusNav';
 import {
   SOLO_NAV_BINDING,
   SWAP_CANCEL_INDEX,
   SWAP_SKIP_INDEX,
   coopNavBindings,
+  formatPaneHint,
   useAsymmetricCoopRefitNav,
   type CoopNavBinding,
   type PilotPaneCursor,
@@ -37,6 +39,9 @@ import {
 import { REFIT_MODULE_ICONS, REFIT_MODULE_MINI_ICONS, REFIT_OVERHAUL_ICONS, REFIT_TROPHY_ICONS } from './refitIcons';
 import '../styles/refitBay.css';
 
+/** Confirm debounce (ms) on mount and step transitions so rapid taps never double-pick across steps. */
+export const REFIT_CONFIRM_DEBOUNCE_MS = 250;
+
 export interface DraftPickerOverlayProps {
   readonly offer: RefitOfferState;
   /** `[p1, null]` → 1P layout; `[p1, p2]` → 2P side-by-side panes. */
@@ -48,6 +53,8 @@ export interface DraftPickerOverlayProps {
   /** Soft error cue for blocked confirms (e.g. Reroll at `0`). */
   readonly onBlocked?: (pilot: 0 | 1) => void;
   readonly enabled?: boolean;
+  /** Override the mount & step-transition confirm debounce in ms (defaults to 250 ms). */
+  readonly confirmDebounceMs?: number;
 }
 
 const DEFAULT_COOP_STATUS: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'> = { p1Source: 'keyboard', p2Source: null };
@@ -231,7 +238,8 @@ function layoutVars(view: RefitBayView): CSSProperties {
 }
 
 export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
-  const { offer, pilots, onDraftAction, onBlocked, enabled = true } = props;
+  const { offer, pilots, onDraftAction, onBlocked, enabled = true, confirmDebounceMs = REFIT_CONFIRM_DEBOUNCE_MS } = props;
+  const { modality } = useInputModality();
   const view = useMemo(() => buildRefitBayView(offer, pilots, props.localPilot), [offer, pilots, props.localPilot]);
   const coop = view.mode === 'coop';
   const bindings = useMemo<Readonly<Record<PlayerSlot, CoopNavBinding>>>(
@@ -255,6 +263,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
     bindings,
     enabled: enabled && offer.active,
     onAction: onDraftAction,
+    confirmDebounceMs,
     ...(onBlocked ? { onBlocked } : {}),
   });
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -266,6 +275,9 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
 
   if (!offer.active) return null;
 
+  const p1Hint = formatPaneHint(bindings.p1.hint, p1View.pane.kind);
+  const p2Hint = formatPaneHint(bindings.p2.hint, p2View?.pane.kind ?? 'cards');
+
   return (
     <div className="fs-rb-backdrop">
       <div
@@ -276,6 +288,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
         aria-label="Refit Bay"
         data-testid="refit-bay"
         data-mode={view.mode}
+        data-modality={modality}
         data-height-px={view.heightPx}
         style={layoutVars(view)}
       >
@@ -298,11 +311,11 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
         <footer className="fs-rb-prompt" data-testid="refit-prompt">
           {props.localPilot !== undefined ? <span>Pilot {props.localPilot + 1} · {view.pilots[props.localPilot]?.nav.kind === 'ready' ? 'Ready · Waiting for partner' : 'Choose your refit'}</span> : coop ? (
             <>
-              <span className="fs-rb-hint is-p1">P1 · {bindings.p1.hint}</span>
-              <span className="fs-rb-hint is-p2">P2 · {bindings.p2.hint}</span>
+              <span className="fs-rb-hint is-p1">P1 · {p1Hint}</span>
+              <span className="fs-rb-hint is-p2">P2 · {p2Hint}</span>
             </>
           ) : (
-            <span className="fs-rb-hint">{bindings.p1.hint}</span>
+            <span className="fs-rb-hint">{p1Hint}</span>
           )}
         </footer>
       </div>
@@ -408,42 +421,58 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
         <span className="fs-rb-bays">{pv.bays}</span>
       </div>
       {pane.kind === 'cards' && (
-        <>
-          <div className={cx('fs-rb-cards', `n-${pane.cards.length}`)} data-testid={`refit-cards-${pv.slot}`} data-card-count={pane.cards.length}>
-            {pane.cards.map((card, i) => (
-              <button
-                key={card.id}
-                type="button"
-                {...cursor.getItemProps(i)}
-                className={cx(
-                  'fs-rb-card',
-                  `is-${card.kind}`,
-                  card.kind === 'overhaul' && card.isCapstone && 'is-capstone',
-                  cursorClass(pv.slot, cursor, i),
-                )}
-                data-action={`pick_${i}`}
-                data-testid={`refit-card-${pv.slot}-${i}`}
-                onClick={() => cursor.activate(i)}
-              >
-                {card.kind === 'overhaul' ? <OverhaulCard card={card} stacked={stacked} /> : <ModuleCard card={card} stacked={stacked} />}
-              </button>
-            ))}
-          </div>
-          {pane.reroll !== null && (
+        pane.cards.length === 0 && pane.step === 'overhaul' ? (
+          <div className="fs-rb-banner is-empty-skip" data-testid={`refit-empty-skip-${pv.slot}`}>
+            <span className="fs-rb-benched-why">NO OVERHAULS AVAILABLE</span>
             <button
               type="button"
-              {...cursor.getItemProps(pane.cards.length)}
-              className={cx('fs-rb-reroll', cursorClass(pv.slot, cursor, pane.cards.length))}
-              disabled={!pane.reroll.enabled}
-              data-action="reroll"
-              data-remaining={pane.reroll.remaining}
-              data-testid={`refit-reroll-${pv.slot}`}
-              onClick={() => cursor.activate(pane.cards.length)}
+              {...cursor.getItemProps(0)}
+              className={cx('fs-rb-swap-btn', 'is-skip', cursorClass(pv.slot, cursor, 0))}
+              data-action="pick_0"
+              data-testid={`refit-skip-${pv.slot}`}
+              onClick={() => cursor.activate(0)}
             >
-              {pane.reroll.label}
+              SKIP
             </button>
-          )}
-        </>
+          </div>
+        ) : (
+          <>
+            <div className={cx('fs-rb-cards', `n-${pane.cards.length}`)} data-testid={`refit-cards-${pv.slot}`} data-card-count={pane.cards.length}>
+              {pane.cards.map((card, i) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  {...cursor.getItemProps(i)}
+                  className={cx(
+                    'fs-rb-card',
+                    `is-${card.kind}`,
+                    card.kind === 'overhaul' && card.isCapstone && 'is-capstone',
+                    cursorClass(pv.slot, cursor, i),
+                  )}
+                  data-action={`pick_${i}`}
+                  data-testid={`refit-card-${pv.slot}-${i}`}
+                  onClick={() => cursor.activate(i)}
+                >
+                  {card.kind === 'overhaul' ? <OverhaulCard card={card} stacked={stacked} /> : <ModuleCard card={card} stacked={stacked} />}
+                </button>
+              ))}
+            </div>
+            {pane.reroll !== null && (
+              <button
+                type="button"
+                {...cursor.getItemProps(pane.cards.length)}
+                className={cx('fs-rb-reroll', cursorClass(pv.slot, cursor, pane.cards.length))}
+                disabled={!pane.reroll.enabled}
+                data-action="reroll"
+                data-remaining={pane.reroll.remaining}
+                data-testid={`refit-reroll-${pv.slot}`}
+                onClick={() => cursor.activate(pane.cards.length)}
+              >
+                {pane.reroll.label}
+              </button>
+            )}
+          </>
+        )
       )}
       {pane.kind === 'swap' && <SwapDrawer slot={pv.slot} incoming={pane.incoming} bays={pane.bays} cursor={cursor} />}
       {pane.kind === 'ready' && (
@@ -565,7 +594,7 @@ function SwapDrawer(p: {
 }) {
   const { slot, incoming, bays, cursor } = p;
   const focusedBay = cursor.index < bays.length ? bays[cursor.index] : undefined;
-  const warning = [focusedBay?.clampWarning, incoming.pairingWarning].filter(Boolean).join(' · ');
+  const warning = [focusedBay?.clampWarning, focusedBay?.pairingWarning].filter(Boolean).join(' · ');
   return (
     <div className="fs-rb-swap" data-testid={`refit-swap-${slot}`}>
       <div className="fs-rb-swap-in">

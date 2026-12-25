@@ -265,6 +265,10 @@ export function SettingsPanel(p: SettingsPanelProps) {
         const isVolume = VOLUME_KEY[key] !== undefined;
         const isSlider = isVolume || key === 'fireOpacity';
         const isToggle = key === 'sound' || key === 'hitbox' || key === 'flash' || key === 'audioAlerts';
+        const isCycle = !isSlider && !isToggle;
+        const ariaLabel = isCycle
+          ? `${ROW_LABEL[key]}: ${v.text}${key === 'crt' && crtWhy !== null ? ` (${crtWhy})` : ''}`
+          : ROW_LABEL[key];
         const head = row === 0 ? 'AUDIO' : row === 4 ? 'DISPLAY & ACCESSIBILITY' : null;
         return (
           <div key={key} className="fs-settings-group" data-group-head={head ?? undefined}>
@@ -281,7 +285,7 @@ export function SettingsPanel(p: SettingsPanelProps) {
               data-setting={key}
               className={cx('fs-setting-row', isVolume && 'is-volume', v.on && 'is-on', isVolume && s.muted && 'is-muted')}
               role={isSlider ? 'slider' : isToggle ? 'switch' : 'button'}
-              aria-label={ROW_LABEL[key]}
+              aria-label={ariaLabel}
               title={key === 'crt' && crtWhy !== null ? `${crtWhy}. ${ROW_TITLE.crt ?? ''}` : ROW_TITLE[key]}
               data-crt-inactive={key === 'crt' && crtWhy !== null ? 'true' : undefined}
               aria-checked={isToggle ? v.on : undefined}
@@ -301,18 +305,16 @@ export function SettingsPanel(p: SettingsPanelProps) {
                 )}
               </span>
               <span className="fs-setting-control">
-                <button
-                  type="button"
-                  tabIndex={-1}
+                <span
                   className="fs-step"
-                  aria-label={`${ROW_LABEL[key]} decrease`}
+                  aria-hidden="true"
                   onClick={(e) => {
                     e.stopPropagation();
                     applySetting(p.actions, adjustSetting(s, key, -1));
                   }}
                 >
                   <Icon name={isVolume ? 'minus' : 'chevronLeft'} size={12} />
-                </button>
+                </span>
                 {isVolume ? (
                   <span className="fs-setting-meter" aria-hidden="true" style={{ ['--fill' as string]: `${v.pct ?? 0}%` }}>
                     {Array.from({ length: 10 }, (_, i) => (
@@ -322,18 +324,16 @@ export function SettingsPanel(p: SettingsPanelProps) {
                 ) : (
                   <span className={cx('fs-setting-value', v.on ? 'is-on' : 'is-off')}>{v.text}</span>
                 )}
-                <button
-                  type="button"
-                  tabIndex={-1}
+                <span
                   className="fs-step"
-                  aria-label={`${ROW_LABEL[key]} increase`}
+                  aria-hidden="true"
                   onClick={(e) => {
                     e.stopPropagation();
                     applySetting(p.actions, adjustSetting(s, key, 1));
                   }}
                 >
                   <Icon name={isVolume ? 'plus' : 'chevronRight'} size={12} />
-                </button>
+                </span>
                 {isVolume && <span className="fs-setting-num">{v.text}</span>}
               </span>
             </div>

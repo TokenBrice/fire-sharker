@@ -205,10 +205,13 @@
 }
 
 /* When Victory commendation stamps are present on the right, shift the 240x68 sunset squadron
-   plate left so the biplanes fly cleanly in the open window between the headline and the stamps! */
+   plate left so the biplanes fly cleanly in the open window between the headline and the stamps,
+   and feather its right edge smoothly before the medals. */
 .fs-v8ui .fs-debrief-head.has-stamps .fs-r2-ending-plate {
   top: calc(-11 * var(--px));
   right: calc(96 * var(--px));
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%);
 }
 
 .fs-v8ui .fs-r2-ending-art {
