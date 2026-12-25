@@ -104,6 +104,7 @@ function LazyRecoveryCard({
   kicker,
   title,
   detail,
+  retrying = false,
   onRetry,
   onReturn,
   onReload,
@@ -111,6 +112,7 @@ function LazyRecoveryCard({
   readonly kicker: string;
   readonly title: string;
   readonly detail: string;
+  readonly retrying?: boolean;
   readonly onRetry: () => void;
   readonly onReturn: () => void;
   readonly onReload: () => void;
@@ -144,9 +146,10 @@ function LazyRecoveryCard({
             type="button"
             className="fs-btn fs-btn-wide fs-btn-cta"
             data-testid="lazy-recovery-retry"
+            disabled={retrying}
             onClick={onRetry}
           >
-            RETRY
+            {retrying ? 'RETRYING...' : 'RETRY'}
           </button>
           <button
             type="button"
@@ -281,16 +284,18 @@ export function App({
   }, []);
 
   const handleRetryCombat = useCallback(() => {
+    const err = controller.hudStore.getSnapshot().sectorLoadError;
+    if (err?.retrying && combatError === null && !combatStalled) return;
     setCombatError(null);
     setCombatStalled(false);
     setCombatChipVisible(false);
     setCombatMounted(false);
     setOverlaysMounted(false);
     setCombatAttempt((n) => n + 1);
-    if (controller.hudStore.getSnapshot().sectorLoadError !== null) {
+    if (err !== null && !err.retrying) {
       controller.actions.retrySectorLoad();
     }
-  }, [controller]);
+  }, [controller, combatError, combatStalled]);
 
   const handleReturnFromCombat = useCallback(() => {
     setCombatError(null);
@@ -323,9 +328,11 @@ export function App({
   }, [controller]);
 
   const combatReady = combatMounted && overlaysMounted && combatError === null;
+  const combatRetrying =
+    Boolean(snapshot.sectorLoadError?.retrying) && combatError === null && !combatStalled;
   const showCombatRecovery =
     inCombat && !combatReady && (combatError !== null || combatStalled || snapshot.sectorLoadError !== null);
-  const showCombatChip = inCombat && !combatMounted && !showCombatRecovery && combatChipVisible;
+  const showCombatChip = inCombat && !combatReady && !showCombatRecovery && combatChipVisible;
 
   const lobbyReady = lobbyMounted && lobbyError === null;
   const showLobbyRecovery = inLobby && !lobbyReady && (lobbyError !== null || lobbyStalled);
@@ -339,11 +346,11 @@ export function App({
         <LazyChunkBoundary key={`combat-${combatAttempt}`} onError={handleCombatError}>
           <Suspense fallback={null}>
             <CombatFrame snapshot={snapshot} actions={controller.actions} canvasMountRef={canvasHostRef}>
-              <CombatMountEffect controller={controller} canvasHostRef={canvasHostRef} onMounted={setCombatMounted} />
+              <MountedSignal onMounted={setCombatMounted} />
               <LazyChunkBoundary key={`overlays-${combatAttempt}`} onError={handleCombatError}>
                 <Suspense fallback={null}>
                   <CombatOverlays snapshot={snapshot} actions={controller.actions} />
-                  <MountedSignal onMounted={setOverlaysMounted} />
+                  <CombatMountEffect controller={controller} canvasHostRef={canvasHostRef} onMounted={setOverlaysMounted} />
                 </Suspense>
               </LazyChunkBoundary>
             </CombatFrame>
@@ -357,12 +364,15 @@ export function App({
         {showCombatRecovery && (
           <LazyRecoveryCard
             kicker={`COMBAT LOAD ERROR · ${snapshot.sectorName.toUpperCase()}`}
-            title="COMBAT INTERFACE UNAVAILABLE"
+            title={combatRetrying ? 'RETRYING COMBAT INTERFACE...' : 'COMBAT INTERFACE UNAVAILABLE'}
             detail={
-              combatError?.message ||
-              snapshot.sectorLoadError?.message ||
-              'Combat interface took too long to load.'
+              combatRetrying
+                ? 'Retrying combat interface load...'
+                : combatError?.message ||
+                  snapshot.sectorLoadError?.message ||
+                  'Combat interface took too long to load.'
             }
+            retrying={combatRetrying}
             onRetry={handleRetryCombat}
             onReturn={handleReturnFromCombat}
             onReload={reload}
