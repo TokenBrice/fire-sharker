@@ -214,18 +214,6 @@ function enemyOwnsLiveBeamIndexed(world: WorldState, uid: number): boolean {
   return false;
 }
 
-/** True iff enemy `uid` currently owns at least one active or telegraphing beam. */
-export function enemyOwnsLiveBeam(world: WorldState, uid: number): boolean {
-  const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
-    const b = bullets[i] as EnemyBulletSlot;
-    if (b.active && b.isBeam && (b.sourceEnemyUid === uid || b.secondarySourceEnemyUid === uid)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /** Estimates the enemy's `ageTicks` at which it begins exiting or crosses the bottom beam gate. */
 function estimateEnemyExitTick(world: WorldState, registry: ContentRegistry, e: EnemySlot): number {
   const path = e.path as ExtendedEnemyPathKind;

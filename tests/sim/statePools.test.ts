@@ -327,9 +327,10 @@ describe('event ring', () => {
     expect(getEvents(ring)).toHaveLength(MAX_EVENTS_PER_TICK);
     expect(getEvents(ring)[MAX_EVENTS_PER_TICK - 1]).toMatchObject({ type: 'graze', tick: 11 });
 
-    // Empty ring returns a stable shared empty view; distinct rings never alias each other's views.
+    // Empty ring returns a frozen, stable shared empty view; distinct rings never alias each other's views.
     const other = createEventRing();
     expect(getEvents(other)).toHaveLength(0);
+    expect(Object.isFrozen(getEvents(other))).toBe(true);
     clearEvents(ring);
     expect(getEvents(ring)).toBe(getEvents(other));
     pushEvent(ring, 'graze', 20, 0);

@@ -28,8 +28,11 @@ import { rgbToHsv } from '@render/palette';
 import { createHybridSpriteAtlas, sliceManifestSprites, type AtlasBakedInput, type SpriteAtlas, type SpriteManifestV1 } from '@render/sprites/atlas';
 import { bakeCoreAtlasSprites } from '@render/sprites/proceduralBakery';
 import {
+  consumeV8StagePackBundle,
   corePackDirs,
+  loadV8StagePacks,
   peekV8StagePackBundle,
+  prefetchV8StagePacks,
   resetV8PackCacheForTest,
   setV8PackLoaderForTest,
   setV8PackRetryDelayMsForTest,
@@ -111,7 +114,7 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
   let mountedRoot: Root | null = null;
   let mountedHost: HTMLDivElement | null = null;
 
-  function overrideKit(sectorId: string, load: () => Promise<StageTileSources>): void {
+  function overrideKit(sectorId: string, load: (signal?: AbortSignal) => Promise<StageTileSources>): void {
     const existing = stageTileKit(sectorId);
     if (existing && !savedKits.has(sectorId)) savedKits.set(sectorId, existing.def);
     if (!existing) throw new Error(`missing builtin kit for ${sectorId}`);
@@ -653,5 +656,129 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
       (mountedHost!.querySelector('[data-testid="sector-load-title"]') as HTMLButtonElement).click();
     });
     expect(actions.openTitle).toHaveBeenCalledTimes(1);
+  });
+
+  it('R5-Neon #1: prepareSector reuses an in-flight prefetchSector tileset fetch without firing a duplicate load and clears failed prefetch state', async () => {
+    setV8PackRetryDelayMsForTest(0);
+    setStageTileRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async (dir) => makeSyntheticPack(dir));
+
+    let loadCalls = 0;
+    let receivedSignal: AbortSignal | undefined;
+    let resolveTiles!: (src: StageTileSources) => void;
+    overrideKit('classic_s3', (signal) => {
+      loadCalls++;
+      receivedSignal = signal;
+      return new Promise<StageTileSources>((resolve) => {
+        resolveTiles = resolve;
+      });
+    });
+
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+
+      // Start background prefetch; tileset fetch is still in flight.
+      renderer.prefetchSector('classic_s3');
+      expect(loadCalls).toBe(1);
+      expect(receivedSignal).toBeInstanceOf(AbortSignal);
+
+      // Immediately enter classic_s3 while prefetch is in flight -> must NOT fire a 2nd kit.def.load!
+      const prepPromise = Promise.resolve(renderer.prepareSector('classic_s3', 0));
+      expect(loadCalls).toBe(1);
+
+      resolveTiles(CLASSIC_S3_SOURCES);
+      await prepPromise;
+
+      expect(loadCalls).toBe(1);
+      expect(renderer.getTerrainField()).toBeInstanceOf(StageTileField);
+      expect(renderer.getLastSectorLoadError()).toBeNull();
+    } finally {
+      renderer.dispose();
+    }
+
+    // Failed prefetch clears prefetchedSectorId so a subsequent prefetchSector can retry.
+    let retryCalls = 0;
+    let shouldFail = true;
+    overrideKit('classic_s3', async () => {
+      retryCalls++;
+      if (shouldFail) throw new Error('transient prefetch fail');
+      return CLASSIC_S3_SOURCES;
+    });
+    const renderer2 = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer2.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      renderer2.prefetchSector('classic_s3');
+      await vi.waitFor(() => {
+        expect(retryCalls).toBe(1);
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      shouldFail = false;
+      renderer2.prefetchSector('classic_s3');
+      await vi.waitFor(() => {
+        expect(retryCalls).toBe(2);
+      });
+    } finally {
+      renderer2.dispose();
+    }
+  });
+
+  it('R5-Neon #2: consumeV8StagePackBundle and prepareSector promote prefetched packs and release outgoing stage RGBA bundles', async () => {
+    setV8PackRetryDelayMsForTest(0);
+    setStageTileRetryDelayMsForTest(0);
+    const packLoads = new Map<string, number>();
+    setV8PackLoaderForTest(async (dir) => {
+      packLoads.set(dir, (packLoads.get(dir) ?? 0) + 1);
+      return makeSyntheticPack(dir);
+    });
+    overrideKit('classic_s3', async () => CLASSIC_S3_SOURCES);
+
+    // 1. Direct v8Packs promotion contract: s1 active -> prefetch s3 -> consume s3 drops s1 and frees prefetch slot.
+    const s1Bundle = await loadV8StagePacks('classic_s1');
+    expect(s1Bundle).not.toBeNull();
+    expect(peekV8StagePackBundle('classic_s1')).toBe(s1Bundle);
+
+    prefetchV8StagePacks('classic_s3');
+    await vi.waitFor(() => {
+      expect(peekV8StagePackBundle('classic_s3')).not.toBeNull();
+    });
+    const s3Bundle = peekV8StagePackBundle('classic_s3')!;
+    // Prefetch must not disturb active s1 yet.
+    expect(peekV8StagePackBundle('classic_s1')).toBe(s1Bundle);
+
+    // Consuming s3 promotes it into decodedStageBundle, replaces s1, and clears the prefetch slot.
+    expect(consumeV8StagePackBundle('classic_s3')).toBe(s3Bundle);
+    expect(peekV8StagePackBundle('classic_s1')).toBeNull();
+    expect(peekV8StagePackBundle('classic_s3')).toBe(s3Bundle);
+
+    // Prefetching a third stage (classic_s2) must preserve s3 in the active slot (proving s3 is no longer in prefetch slot).
+    prefetchV8StagePacks('classic_s2');
+    await vi.waitFor(() => {
+      expect(peekV8StagePackBundle('classic_s2')).not.toBeNull();
+    });
+    expect(peekV8StagePackBundle('classic_s3')).toBe(s3Bundle);
+    expect(peekV8StagePackBundle('classic_s1')).toBeNull();
+
+    // 2. Renderer prepareSector prefetch-hit path promotes s3 and releases s1 without dual-stage pinning.
+    resetV8PackCacheForTest();
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      await loadV8StagePacks('classic_s1');
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      expect(peekV8StagePackBundle('classic_s1')).not.toBeNull();
+
+      renderer.prefetchSector('classic_s3');
+      await vi.waitFor(() => {
+        expect(peekV8StagePackBundle('classic_s3')).not.toBeNull();
+      });
+      const prefetchedS3 = peekV8StagePackBundle('classic_s3')!;
+
+      await renderer.prepareSector('classic_s3', 0);
+      expect(peekV8StagePackBundle('classic_s1')).toBeNull();
+      expect(peekV8StagePackBundle('classic_s3')).toBe(prefetchedS3);
+      expect(renderer.getLastSectorLoadError()).toBeNull();
+    } finally {
+      renderer.dispose();
+    }
   });
 });

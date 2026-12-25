@@ -362,7 +362,59 @@ function ModuleCues({ p, boss }: { p: PilotHudSnapshot; boss: boolean }) {
   );
 }
 
-const PilotPanel = memo(function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {
+function modulesEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function pilotHudEqual(a: PilotHudSnapshot, b: PilotHudSnapshot, coop: boolean): boolean {
+  if (a === b) return true;
+  return (
+    a.pilot === b.pilot &&
+    a.active === b.active &&
+    a.status === b.status &&
+    a.weaponId === b.weaponId &&
+    a.weaponLevel === b.weaponLevel &&
+    a.maxWeaponLevel === b.maxWeaponLevel &&
+    a.pIconsInTier === b.pIconsInTier &&
+    a.upgradeMask === b.upgradeMask &&
+    a.moduleMask === b.moduleMask &&
+    a.moduleRerollsRemaining === b.moduleRerollsRemaining &&
+    a.lives === b.lives &&
+    a.bombs === b.bombs &&
+    a.maxBombs === b.maxBombs &&
+    a.halfCharges === b.halfCharges &&
+    a.bombFragmentPercent === b.bombFragmentPercent &&
+    a.shieldCharges === b.shieldCharges &&
+    a.maxShieldCharges === b.maxShieldCharges &&
+    a.capacitorPercent === b.capacitorPercent &&
+    a.capacitorLockoutTicks === b.capacitorLockoutTicks &&
+    a.chargeMintCooldownTicks === b.chargeMintCooldownTicks &&
+    a.minChargeRechargeTicks === b.minChargeRechargeTicks &&
+    a.activeCooldownTicks === b.activeCooldownTicks &&
+    a.stasisPercent === b.stasisPercent &&
+    a.stasisActive === b.stasisActive &&
+    a.autofireEnabled === b.autofireEnabled &&
+    a.focusHeld === b.focusHeld &&
+    a.chilled === b.chilled &&
+    a.windDir === b.windDir &&
+    a.beaconRemainingTicks === b.beaconRemainingTicks &&
+    a.beaconTouched === b.beaconTouched &&
+    (a.trophyGuardUses ?? 0) === (b.trophyGuardUses ?? 0) &&
+    ((a.focusCoastTicks ?? 0) > 0) === ((b.focusCoastTicks ?? 0) > 0) &&
+    ((a.breakawayTicks ?? 0) > 0) === ((b.breakawayTicks ?? 0) > 0) &&
+    (a.kineticTempo ?? 0) === (b.kineticTempo ?? 0) &&
+    (!coop || (a.stats.grazes === b.stats.grazes && a.stats.kills === b.stats.kills)) &&
+    modulesEqual(a.modules, b.modules)
+  );
+}
+
+export const PilotPanel = memo(
+  function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const status = pilotStatusLabel(p.status);
   const plane = WEAPON_PLANES[p.weaponId];
@@ -644,7 +696,17 @@ const PilotPanel = memo(function PilotPanel({ p, s }: { readonly p: PilotHudSnap
       )}
     </section>
   );
-});
+  },
+  (prev, next) =>
+    prev.s.tick === next.s.tick &&
+    (prev.s.screen === 'combat') === (next.s.screen === 'combat') &&
+    prev.s.arcadePure === next.s.arcadePure &&
+    prev.s.mode === next.s.mode &&
+    prev.s.boss.active === next.s.boss.active &&
+    prev.s.online?.pilot === next.s.online?.pilot &&
+    prev.s.sortieSelection.kind === next.s.sortieSelection.kind &&
+    pilotHudEqual(prev.p, next.p, next.s.mode === 'coop'),
+);
 
 function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean, classic: boolean): string | null {
   if (banner?.audioCaption !== undefined && banner.audioCaption.length > 0) return banner.audioCaption;

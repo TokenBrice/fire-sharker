@@ -15,6 +15,7 @@ import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { clearEvents, pushEvent } from '@sim/state/events';
+import { spriteWriter } from '@render/bossVisualsCore/overlay';
 import {
   BOSS_S1_VISUAL_SPEC,
   BOSS_S2_VISUAL_SPEC,
@@ -2541,6 +2542,24 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
         pooledOut as never,
       );
       expect(pooledOut[0]).toBe(firstRef);
+
+      // R5-Neon #5: mid-frame truncation (out.length > 0) must NOT reset state.used or alias earlier entries.
+      const writer = spriteWriter('v8b_test_');
+      const truncOut: { id: string; x: number; y: number }[] = [];
+      writer(truncOut as never, 'a', 10, 20, 'over');
+      writer(truncOut as never, 'b', 30, 40, 'over');
+      const entryA = truncOut[0]!;
+      truncOut.length = 1; // mid-frame truncation without full clear
+      writer(truncOut as never, 'c', 50, 60, 'over');
+      expect(truncOut[0]).toBe(entryA);
+      expect(truncOut[0]!.id).toBe('v8b_test_a');
+      expect(truncOut[1]!.id).toBe('v8b_test_c');
+      expect(truncOut[1]).not.toBe(truncOut[0]);
+      // Full clear (out.length === 0) still reuses pooled slot 0 cleanly.
+      truncOut.length = 0;
+      writer(truncOut as never, 'd', 70, 80, 'over');
+      expect(truncOut[0]).toBe(entryA);
+      expect(truncOut[0]!.id).toBe('v8b_test_d');
 
       // 6. prefetchSector warms next sector without evicting or mutating active sector VRAM
       const hybridBefore = renderer.getHybridAtlas()!;

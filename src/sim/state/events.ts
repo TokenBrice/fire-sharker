@@ -129,11 +129,15 @@ export function pushEvent(ring: SimEventRing, type: SimEventType, tick: number, 
   return e;
 }
 
-const EMPTY_EVENTS: readonly SimEvent[] = [];
+const EMPTY_EVENTS: readonly SimEvent[] = Object.freeze([]);
 /** Per-ring reusable view array so `getEvents()` avoids per-tick `.slice()` allocations without cross-ring aliasing. */
 const RING_VIEWS = new WeakMap<SimEventRing, SimEvent[]>();
 
-/** Events written this tick: exactly `[0, ring.count)`, so stale slots can never be read. */
+/**
+ * Events written this tick: exactly `[0, ring.count)`, so stale slots can never be read.
+ * The returned view is reused per ring and valid only until the next `getEvents(ring)` call
+ * on the same ring (copy the array if retaining events across calls or ticks).
+ */
 export function getEvents(ring: SimEventRing): readonly SimEvent[] {
   const count = ring.count;
   if (count === 0) return EMPTY_EVENTS;

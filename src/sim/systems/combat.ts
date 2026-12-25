@@ -1630,15 +1630,9 @@ function segmentsIntersect(
   return false;
 }
 
-/** Swept test while dashing (with integer AABB reject before BigInt), point test otherwise. */
+/** Swept test while dashing (`fxSegmentHitsCircle` handles integer AABB reject), point test otherwise. */
 function touchesPilot(p: PlayerState, x: number, y: number, radiusFx: number): boolean {
   if (p.dashTicksRemaining > 0) {
-    const r = absInt(radiusFx);
-    const minX = minInt(p.prevX, p.x);
-    const maxX = maxInt(p.prevX, p.x);
-    const minY = minInt(p.prevY, p.y);
-    const maxY = maxInt(p.prevY, p.y);
-    if (x + r < minX || x - r > maxX || y + r < minY || y - r > maxY) return false;
     return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, x, y, radiusFx);
   }
   return fxWithinRadius(p.x, p.y, x, y, radiusFx);
@@ -1649,7 +1643,7 @@ function touchesPilot(p: PlayerState, x: number, y: number, radiusFx: number): b
  * Capsule beams (`b.isBeam && b.lengthFx > 0`) test the segment along `(b.angleAng, b.lengthFx)`
  * via `fxSegmentHitsCircle`, and when `swept` is true (Afterburner dash) perform exact
  * segment-vs-segment distance <= radius so dashing across a beam midpoint can never tunnel.
- * Plain integer AABB bounds reject non-overlapping cases before any BigInt allocation.
+ * Plain integer AABB bounds reject non-overlapping swept beams before `segmentsIntersect`.
  */
 function bulletTouchesPilot(
   p: PlayerState,
@@ -1657,28 +1651,22 @@ function bulletTouchesPilot(
   combinedRadiusFx: number,
   swept: boolean,
 ): boolean {
-  const r = absInt(combinedRadiusFx);
   if (!b.isBeam || b.lengthFx <= 0) {
     if (swept) {
-      const minX = minInt(p.prevX, p.x);
-      const maxX = maxInt(p.prevX, p.x);
-      const minY = minInt(p.prevY, p.y);
-      const maxY = maxInt(p.prevY, p.y);
-      if (b.x + r < minX || b.x - r > maxX || b.y + r < minY || b.y - r > maxY) return false;
       return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, b.x, b.y, combinedRadiusFx);
     }
     return fxWithinRadius(p.x, p.y, b.x, b.y, combinedRadiusFx);
   }
   const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
   const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
+  if (!swept || (p.prevX === p.x && p.prevY === p.y)) {
+    return fxSegmentHitsCircle(b.x, b.y, endX, endY, p.x, p.y, combinedRadiusFx);
+  }
+  const r = absInt(combinedRadiusFx);
   const bMinX = minInt(b.x, endX);
   const bMaxX = maxInt(b.x, endX);
   const bMinY = minInt(b.y, endY);
   const bMaxY = maxInt(b.y, endY);
-  if (!swept || (p.prevX === p.x && p.prevY === p.y)) {
-    if (p.x + r < bMinX || p.x - r > bMaxX || p.y + r < bMinY || p.y - r > bMaxY) return false;
-    return fxSegmentHitsCircle(b.x, b.y, endX, endY, p.x, p.y, combinedRadiusFx);
-  }
   const pMinX = minInt(p.prevX, p.x);
   const pMaxX = maxInt(p.prevX, p.x);
   const pMinY = minInt(p.prevY, p.y);
