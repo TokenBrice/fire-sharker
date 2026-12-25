@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Container } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { RENDER_W } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
@@ -51,6 +52,7 @@ import {
   type StageLandmark,
 } from '@render/terrain/stageTiles/registry';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
+import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
 import { StageTileOverlay, landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
 import { TerrainRibbon } from '@render/terrain/terrainRibbon';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -2807,5 +2809,75 @@ describe('landmark visibility at stitched segment boundaries', () => {
       warn.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('Phase 5 StageTileOverlay: skips glint repaints when !glints, restamps glint-only pixels identically, uploads partial scroll rows, and pools Core landmarks on reuse=true', async () => {
+    // 1. Glint-only restamp & partial toroidal scroll upload match fresh full paint byte-for-byte on sec_2_azure_armada
+    const s2Data = (await loadStageTiles('sec_2_azure_armada'))!;
+    const s2Field = new CoreStageTileField(new Sector2OceanField('sec_2_azure_armada'), s2Data);
+    s2Field.observeTimeline('sec_2_azure_armada', 0, 0);
+    const overlay = new StageTileOverlay(s2Field);
+    try {
+      const seaSource = overlay.getGpuSources()[0]!;
+      const pixels = seaSource.resource as Uint8Array;
+      const updateSpy = vi.spyOn(seaSource, 'update');
+
+      // Initial full paint at top=100, tick=0 (frame=0, glint=0)
+      overlay.update(100, 0, null);
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      updateSpy.mockClear();
+
+      // Scroll by 2 rows (same frame=0, glint=0) -> partial texel range upload (strictly < full buffer)
+      overlay.update(102, 0, null);
+      expect(updateSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+      for (const call of updateSpy.mock.calls) {
+        const [start, end] = call as [number?, number?];
+        expect(start).toBeDefined();
+        expect(end).toBeDefined();
+        expect((end ?? 0) - (start ?? 0)).toBeLessThanOrEqual(2 * 272);
+      }
+      updateSpy.mockClear();
+
+      // Advance to a glint-only step (same waveFrame=0: tick=40 -> frame 0, glint=2 vs tick=0 -> frame 0, glint=0)
+      // At tick=40, frame = Math.floor(40/10) & 3 = 0, glint = Math.floor(40/14) = 2!
+      const paintBaseSpy = vi.spyOn(overlay as unknown as { paintBaseWorldRows(): void }, 'paintBaseWorldRows');
+      overlay.update(102, 40, null);
+      expect(paintBaseSpy).not.toHaveBeenCalled(); // zero base sea rows repainted on glint-only step!
+      const glintStepped = Buffer.from(pixels);
+
+      // Compare byte-for-byte against a fresh full repaint at (102, 40)
+      overlay.invalidate();
+      overlay.update(102, 40, null);
+      expect(Buffer.from(pixels).equals(glintStepped)).toBe(true);
+    } finally {
+      overlay.destroy();
+    }
+
+    // 2. When !glints (classic_s4), glint-step ticks do NOT trigger sea repaint or GPU upload
+    const s4Data = (await loadStageTiles('classic_s4'))!;
+    const s4Field = new StageTileField('classic_s4', CLASSIC_TILEMAPS.classic_s4, s4Data);
+    const s4Overlay = new StageTileOverlay(s4Field);
+    try {
+      const seaSource = s4Overlay.getGpuSources()[0]!;
+      const updateSpy = vi.spyOn(seaSource, 'update');
+      s4Overlay.update(200, 0, null); // frame=0 (seaTicksPerFrame=12)
+      updateSpy.mockClear();
+      // tick=48 -> frame = (48/12)&3 = 0, glint step would have changed (48/14=3 vs 0), must be a complete no-op!
+      s4Overlay.update(200, 48, null);
+      expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      s4Overlay.destroy();
+    }
+
+    // 3. CoreStageTileField.queryVisibleLandmarks reuses pooled entries when reuse=true and preserves snapshots when reuse=false
+    const s3Data = (await loadStageTiles('sec_3_foundry_rail'))!;
+    const s3Field = new CoreStageTileField(new Sector3FoundryField(), s3Data);
+    s3Field.observeTimeline('sec_3_foundry_rail', 0, 0);
+    const pooled: StageLandmark[] = [];
+    s3Field.queryVisibleLandmarks(300, 740, pooled, true);
+    expect(pooled.length).toBeGreaterThan(0);
+    const firstPooledObj = pooled[0];
+    s3Field.queryVisibleLandmarks(300, 740, pooled, true);
+    expect(pooled[0]).toBe(firstPooledObj);
   });
 });

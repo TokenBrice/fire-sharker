@@ -58,6 +58,14 @@ export type AtlasBakedInput = Omit<RawBakedSprite, 'id'> & {
   readonly id: string;
   /** Optional manifest override (`false` suppresses shadow/flash silhouette for art with baked cast shadows). */
   readonly silhouette?: boolean;
+  /**
+   * Optional direct-sheet slice coordinates into `rgba` (which holds the full decoded sheet RGBA buffer
+   * of width `sheetWidth`). When present, `atlas.ts` reads `(sheetX + x, sheetY + y)` directly from `rgba`
+   * without allocating per-sprite intermediate `Uint8ClampedArray` copies.
+   */
+  readonly sheetX?: number;
+  readonly sheetY?: number;
+  readonly sheetWidth?: number;
 };
 
 export interface AtlasEntry {
@@ -339,16 +347,21 @@ function blitWithGutter(
   dstX: number,
   dstY: number,
   doPremultiply: boolean,
+  srcOffX = 0,
+  srcOffY = 0,
+  srcStride = srcW,
 ): void {
   const g = ATLAS_GUTTER_PX;
   for (let y = -g; y < srcH + g; y++) {
-    const sy = y < 0 ? 0 : y >= srcH ? srcH - 1 : y;
+    const sy = (y < 0 ? 0 : y >= srcH ? srcH - 1 : y) + srcOffY;
     const dy = dstY + y;
+    const syRow = sy * srcStride;
+    const dyRow = dy * pageW;
     for (let x = -g; x < srcW + g; x++) {
-      const sx = x < 0 ? 0 : x >= srcW ? srcW - 1 : x;
+      const sx = (x < 0 ? 0 : x >= srcW ? srcW - 1 : x) + srcOffX;
       const dx = dstX + x;
-      const so = (sy * srcW + sx) * 4;
-      const doff = (dy * pageW + dx) * 4;
+      const so = (syRow + sx) * 4;
+      const doff = (dyRow + dx) * 4;
       const a = src[so + 3] ?? 0;
       if (doPremultiply) {
         dst[doff] = (((src[so] ?? 0) * a + 127) / 255) | 0;
@@ -396,16 +409,34 @@ function blitWhiteSilhouetteWithGutter(
 }
 
 function extractAlphaMaskAndHash(raw: AtlasBakedInput): { alpha: Uint8Array; hash: number } {
-  const count = raw.width * raw.height;
+  const w = raw.width;
+  const hPx = raw.height;
+  const count = w * hPx;
   const alpha = new Uint8Array(count);
   let h = 0x811c9dc5;
-  h = Math.imul(h ^ raw.width, 0x01000193);
-  h = Math.imul(h ^ raw.height, 0x01000193);
+  h = Math.imul(h ^ w, 0x01000193);
+  h = Math.imul(h ^ hPx, 0x01000193);
   const rgba = raw.rgba;
-  for (let i = 0; i < count; i++) {
-    const a = rgba[i * 4 + 3] ?? 0;
-    alpha[i] = a;
-    h = Math.imul(h ^ a, 0x01000193);
+  if (raw.sheetWidth !== undefined) {
+    const stride = raw.sheetWidth;
+    const ox = raw.sheetX ?? 0;
+    const oy = raw.sheetY ?? 0;
+    let dst = 0;
+    for (let y = 0; y < hPx; y++) {
+      let so = ((oy + y) * stride + ox) * 4 + 3;
+      for (let x = 0; x < w; x++) {
+        const a = rgba[so] ?? 0;
+        alpha[dst++] = a;
+        h = Math.imul(h ^ a, 0x01000193);
+        so += 4;
+      }
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const a = rgba[i * 4 + 3] ?? 0;
+      alpha[i] = a;
+      h = Math.imul(h ^ a, 0x01000193);
+    }
   }
   return { alpha, hash: h >>> 0 };
 }
@@ -633,9 +664,22 @@ class PixiSpriteAtlas implements SpriteAtlas {
       const normalBuf = hasNormal ? new Uint8ClampedArray(byteLen) : null;
 
       for (const p of page.placements) {
-        blitWithGutter(albedoBuf, page.width, p.item.rgba, p.item.width, p.item.height, p.x, p.y, true);
-        if (normalBuf && p.item.normalRgba) {
-          blitWithGutter(normalBuf, page.width, p.item.normalRgba, p.item.width, p.item.height, p.x, p.y, false);
+        const item = p.item;
+        blitWithGutter(
+          albedoBuf,
+          page.width,
+          item.rgba,
+          item.width,
+          item.height,
+          p.x,
+          p.y,
+          true,
+          item.sheetX ?? 0,
+          item.sheetY ?? 0,
+          item.sheetWidth ?? item.width,
+        );
+        if (normalBuf && item.normalRgba) {
+          blitWithGutter(normalBuf, page.width, item.normalRgba, item.width, item.height, p.x, p.y, false);
         }
       }
 
@@ -1069,8 +1113,9 @@ export interface SpriteManifestV1 {
 
 /**
  * Slice a decoded manifest sheet (straight RGBA8, `sheetW` wide) into atlas inputs at `pixelScale: 1`.
- * Merge the result into the baked map handed to `createHybridSpriteAtlas`; silhouettes (shadows, hit-flash)
- * then follow the usual `needsSilhouetteSprite` layer rule (L2/L3 sprites), exactly like baked sprites.
+ * References the decoded `sheetRgba` buffer directly via `(sheetX, sheetY, sheetWidth)` so atlas packing
+ * blits straight from the sheet into GPU pages without allocating intermediate per-sprite RGBA copies.
+ * Silhouettes (shadows, hit-flash) follow the usual `needsSilhouetteSprite` layer rule (L2/L3 sprites).
  */
 export function sliceManifestSprites(
   manifest: SpriteManifestV1,
@@ -1078,12 +1123,8 @@ export function sliceManifestSprites(
   sheetW: number,
 ): Map<string, AtlasBakedInput> {
   const out = new Map<string, AtlasBakedInput>();
-  for (const s of manifest.sprites) {
-    const rgba = new Uint8ClampedArray(s.w * s.h * 4);
-    for (let row = 0; row < s.h; row++) {
-      const src = ((s.y + row) * sheetW + s.x) * 4;
-      rgba.set(sheetRgba.subarray(src, src + s.w * 4), row * s.w * 4);
-    }
+  for (let i = 0; i < manifest.sprites.length; i++) {
+    const s = manifest.sprites[i]!;
     out.set(s.id, {
       id: s.id,
       width: s.w,
@@ -1093,7 +1134,10 @@ export function sliceManifestSprites(
       anchorY: s.anchorY / s.h,
       layer: s.layer,
       silhouette: s.silhouette,
-      rgba,
+      rgba: sheetRgba,
+      sheetX: s.x,
+      sheetY: s.y,
+      sheetWidth: sheetW,
     });
   }
   return out;

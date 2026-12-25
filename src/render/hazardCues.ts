@@ -5,11 +5,65 @@ import type { HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { ENEMY, ENEMY_BULLET, FX, PLAYER, PLAYFIELD_H, V03_LIVING, V04_PRESENTATION as COLORS } from './palette';
 
+// Reusable per-role scratch paths & style objects (zero per-frame allocations; distinct paths per sub-draw
+// so both real PixiJS GraphicsContext and test mocks that capture GraphicsPath references stay exact).
+const EDGE_PATH = new GraphicsPath();
+const BOLT_PATH = new GraphicsPath();
+const SPLASH_PATH = new GraphicsPath();
+const WEDGE_PATH = new GraphicsPath();
+const CHEV_PATH = new GraphicsPath();
+const RING_PATHS: readonly [GraphicsPath, GraphicsPath, GraphicsPath] = [
+  new GraphicsPath(),
+  new GraphicsPath(),
+  new GraphicsPath(),
+];
+const FILL_STYLE = { color: 0, alpha: 1 };
+const STROKE_STYLE: { width: number; color: number; alpha: number } = { width: S, color: 0, alpha: 1 };
+const STROKE_ROUND_STYLE: { width: number; color: number; alpha: number; cap: 'round' } = {
+  width: S,
+  color: 0,
+  alpha: 1,
+  cap: 'round',
+};
+const STROKE_SQUARE_STYLE: { width: number; color: number; alpha: number; cap: 'square' } = {
+  width: S,
+  color: 0,
+  alpha: 1,
+  cap: 'square',
+};
+
+function fillStyle(color: number, alpha: number) {
+  FILL_STYLE.color = color;
+  FILL_STYLE.alpha = alpha;
+  return FILL_STYLE;
+}
+
+function strokeStyle(width: number, color: number, alpha: number) {
+  STROKE_STYLE.width = width;
+  STROKE_STYLE.color = color;
+  STROKE_STYLE.alpha = alpha;
+  return STROKE_STYLE;
+}
+
+function strokeRound(width: number, color: number, alpha: number) {
+  STROKE_ROUND_STYLE.width = width;
+  STROKE_ROUND_STYLE.color = color;
+  STROKE_ROUND_STYLE.alpha = alpha;
+  return STROKE_ROUND_STYLE;
+}
+
+function strokeSquare(width: number, color: number, alpha: number) {
+  STROKE_SQUARE_STYLE.width = width;
+  STROKE_SQUARE_STYLE.color = color;
+  STROKE_SQUARE_STYLE.alpha = alpha;
+  return STROKE_SQUARE_STYLE;
+}
+
 // All paths are in backbuffer pixels. Trace the same path twice so the dark keyline
 // separates the hot edges from bright decks, Torch waves and Fire Shark ribbons.
 function outlined(g: Graphics, path: GraphicsPath, width: number, color: number, ink: number): void {
-  g.path(path).stroke({ width: (width + 1.5) * S, color: ink, alpha: 0.88, cap: 'square' });
-  g.path(path).stroke({ width: width * S, color, alpha: 0.96 });
+  g.path(path).stroke(strokeSquare((width + 1.5) * S, ink, 0.88));
+  g.path(path).stroke(strokeStyle(width * S, color, 0.96));
 }
 
 /** Use the live beam's snapped axis and body radius, without the pilot's collision allowance. */
@@ -18,7 +72,7 @@ export function drawBeamEdges(g: Graphics, x0: number, y0: number, x1: number, y
   if (length === 0) return;
   const dx = (x1 - x0) / length;
   const dy = (y1 - y0) / length;
-  const path = new GraphicsPath();
+  const path = EDGE_PATH.clear();
   const count = Math.max(1, Math.round(length / (16 * S)));
   const halfDash = Math.min(2.5 * S, length / 2);
   for (let i = 0; i < count; i++) {
@@ -53,7 +107,7 @@ function fragments(g: Graphics, x: number, y: number, r: number, t: number, redu
     const half = (2.5 - t * 1.5) * S;
     g.moveTo(px - dy * half, py + dx * half).lineTo(px + dy * half, py - dx * half);
   }
-  g.stroke({ width: S, color: COLORS.mortarCore, alpha: 0.68 * (1 - t) });
+  g.stroke(strokeStyle(S, COLORS.mortarCore, 0.68 * (1 - t)));
 }
 
 const TO_PX = S / FX_SCALE;
@@ -70,24 +124,24 @@ export function drawDamageZone(g: Graphics, h: Readonly<HazardSlot>, pulse: numb
     return;
   }
 
-  const edge = new GraphicsPath();
+  const edge = EDGE_PATH.clear();
   if (!mortar && h.shape === 'rect') {
     const hw = h.halfWFx * TO_PX;
     const hh = h.halfHFx * TO_PX;
-    g.rect(x - hw, y - hh, hw * 2, hh * 2).fill({
-      color: warning ? COLORS.slagWarning : COLORS.slagGlow, alpha: warning ? 0.1 : 0.24,
-    });
+    g.rect(x - hw, y - hh, hw * 2, hh * 2).fill(
+      fillStyle(warning ? COLORS.slagWarning : COLORS.slagGlow, warning ? 0.1 : 0.24),
+    );
     if (warning) {
       brokenSide(edge, x - hw, y - hh, hw * 2, 0);
       brokenSide(edge, x - hw, y + hh, hw * 2, 0);
       brokenSide(edge, x - hw, y - hh, 0, hh * 2);
       brokenSide(edge, x + hw, y - hh, 0, hh * 2);
     } else {
-      g.rect(x - hw * 0.55, y - hh, hw * 1.1, hh * 2).fill({ color: COLORS.slagHot, alpha: 0.14 + 0.08 * pulse });
+      g.rect(x - hw * 0.55, y - hh, hw * 1.1, hh * 2).fill(fillStyle(COLORS.slagHot, 0.14 + 0.08 * pulse));
       edge.rect(x - hw, y - hh, hw * 2, hh * 2);
     }
   } else {
-    g.circle(x, y, r).fill({ color: mortar ? COLORS.mortarFill : COLORS.slagGlow, alpha: warning ? 0.08 : 0.22 });
+    g.circle(x, y, r).fill(fillStyle(mortar ? COLORS.mortarFill : COLORS.slagGlow, warning ? 0.08 : 0.22));
     if (warning) {
       const step = Math.PI / 6;
       for (let i = 0; i < 12; i++) {
@@ -97,8 +151,8 @@ export function drawDamageZone(g: Graphics, h: Readonly<HazardSlot>, pulse: numb
       if (mortar) {
         // Keep the shrinking sight inside the broken perimeter, including the first warning tick.
         const fraction = Math.min(1, h.telegraphTicks / Math.max(1, h.maxTicks));
-        g.circle(x, y, Math.max(3 * S, (r - 4 * S) * fraction)).stroke({ width: S, color: COLORS.mortarCore, alpha: 0.85 });
-        g.circle(x, y, 2 * S).fill({ color: COLORS.mortarCore, alpha: 0.9 });
+        g.circle(x, y, Math.max(3 * S, (r - 4 * S) * fraction)).stroke(strokeStyle(S, COLORS.mortarCore, 0.85));
+        g.circle(x, y, 2 * S).fill(fillStyle(COLORS.mortarCore, 0.9));
       }
     } else {
       edge.circle(x, y, r);
@@ -117,10 +171,14 @@ export class SlagFragments {
   }
 
   observe(world: Readonly<WorldState>): void {
-    for (const [id, lane] of this.lanes) {
-      if (world.tick < lane.lastLive || world.tick - lane.lastLive >= 10) this.lanes.delete(id);
+    if (this.lanes.size > 0) {
+      for (const [id, lane] of this.lanes) {
+        if (world.tick < lane.lastLive || world.tick - lane.lastLive >= 10) this.lanes.delete(id);
+      }
     }
-    for (const h of world.pools.hazards) {
+    const hazards = world.pools.hazards;
+    for (let i = 0; i < hazards.length; i++) {
+      const h = hazards[i]!;
       if (!h.active || h.kind !== 'slag_pool' || h.shape !== 'rect' || h.telegraphTicks > 0) continue;
       const lane = this.lanes.get(h.uid);
       if (lane) lane.lastLive = world.tick;
@@ -131,6 +189,7 @@ export class SlagFragments {
   }
 
   draw(g: Graphics, tick: number, reducedMotion: boolean): void {
+    if (this.lanes.size === 0) return;
     for (const lane of this.lanes.values()) {
       const t = (tick - lane.lastLive) / 10;
       if (t <= 0 || t >= 1) continue;
@@ -142,7 +201,7 @@ export class SlagFragments {
         g.moveTo(lane.x - dx, lane.y + dy - span).lineTo(lane.x - dx, lane.y + dy + span)
           .moveTo(lane.x + dx, lane.y - dy - span).lineTo(lane.x + dx, lane.y - dy + span);
       }
-      g.stroke({ width: S, color: COLORS.slagHot, alpha: 0.65 * (1 - t) });
+      g.stroke(strokeStyle(S, COLORS.slagHot, 0.65 * (1 - t)));
     }
   }
 }
@@ -280,11 +339,15 @@ const BAYER_4X4: readonly number[] = [
   15, 7, 13, 5,
 ];
 
+const ZONE_EXTENTS: [number, number] = [0, 0];
+
 function zoneHalfExtents(h: Readonly<V8HazardZoneRead>, defaultHalfW: number, defaultHalfH: number): readonly [number, number] {
   const r = h.radiusFx * TO_PX;
   const hw = h.halfWFx > 0 ? h.halfWFx * TO_PX : r > 0 ? r : defaultHalfW;
   const hh = h.halfHFx > 0 ? h.halfHFx * TO_PX : r > 0 ? r : defaultHalfH;
-  return [Math.max(4 * S, hw), Math.max(4 * S, hh)];
+  ZONE_EXTENTS[0] = Math.max(4 * S, hw);
+  ZONE_EXTENTS[1] = Math.max(4 * S, hh);
+  return ZONE_EXTENTS;
 }
 
 /** Deterministic jagged horizontal offset for cracks and lightning bolts (zero Math.random). */
@@ -298,7 +361,7 @@ function zigOffset(seed: number, step: number, ampPx: number): number {
 function drawColumnEdge(
   g: Graphics, h: Readonly<V8HazardZoneRead>, x: number, top: number, hw: number, height: number,
 ): void {
-  const edge = new GraphicsPath();
+  const edge = EDGE_PATH.clear();
   const friendly = isFriendlyStageHazard(h);
   const slag = h.kind === 'slag_jet';
   const warning = h.telegraphTicks > 0;
@@ -348,11 +411,8 @@ function drawSlagJet(
 
   if (warning) {
     // Stronger tectonic basalt fissure floor + dark keyline + pulsing jagged magma crack telegraph
-    g.rect(x - hw, top, hw * 2, colH).fill({
-      color: dark,
-      alpha: reducedFlash ? 0.34 : 0.38,
-    });
-    const crack = new GraphicsPath();
+    g.rect(x - hw, top, hw * 2, colH).fill(fillStyle(dark, reducedFlash ? 0.34 : 0.38));
+    const crack = BOLT_PATH.clear();
     const segs = Math.max(4, Math.min(12, Math.round(colH / (18 * S))));
     const seed = h.uid * 13 + (reducedFlash ? 0 : (tick >> 3) & 3);
     crack.moveTo(x, top + 2 * S);
@@ -367,10 +427,10 @@ function drawSlagJet(
     }
     crack.lineTo(x, bot - 2 * S);
     const glowAlpha = reducedFlash ? 0.72 : 0.62 + 0.32 * pulse;
-    g.path(crack).stroke({ width: 3.5 * S, color: dark, alpha: 0.92, cap: 'round' });
-    g.path(crack).stroke({ width: 1.5 * S, color: glow, alpha: glowAlpha, cap: 'round' });
+    g.path(crack).stroke(strokeRound(3.5 * S, dark, 0.92));
+    g.path(crack).stroke(strokeRound(1.5 * S, glow, glowAlpha));
     const crackCore = friendly ? hot : STAGE_HAZARD_PALETTE.slagWarning;
-    g.path(crack).stroke({ width: 0.75 * S, color: crackCore, alpha: glowAlpha });
+    g.path(crack).stroke(strokeStyle(0.75 * S, crackCore, glowAlpha));
 
     drawColumnEdge(g, h, x, top, hw, colH);
     return;
@@ -379,47 +439,48 @@ function drawSlagJet(
   // Active bubbling molten lava column with dark ink backing, stepped/dithered edges & rising bubbles
   const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(16, h.maxTicks)));
   const heatPulse = reducedFlash ? 0.5 : pulse;
-  g.rect(x - hw, top, hw * 2, colH).fill({
-    color: baseFill,
-    alpha: (0.48 + 0.1 * heatPulse) * fade,
-  });
-  g.rect(x - hw * 0.68, top, hw * 1.36, colH).fill({
-    color: glow,
-    alpha: (0.38 + 0.14 * heatPulse) * fade,
-  });
-  g.rect(x - hw * 0.3, top, hw * 0.6, colH).fill({
-    color: hot,
-    alpha: (0.34 + 0.16 * heatPulse) * fade,
-  });
+  g.rect(x - hw, top, hw * 2, colH).fill(fillStyle(baseFill, (0.48 + 0.1 * heatPulse) * fade));
+  g.rect(x - hw * 0.68, top, hw * 1.36, colH).fill(fillStyle(glow, (0.38 + 0.14 * heatPulse) * fade));
+  g.rect(x - hw * 0.3, top, hw * 0.6, colH).fill(fillStyle(hot, (0.34 + 0.16 * heatPulse) * fade));
 
   // Stepped Bayer-dithered pixel-art molten margins inside the exact hitbox bounds `[x - hw, x + hw]`
   const cell = 4 * S;
   const block = 2 * S;
   const rowShift = reducedMotion ? 0 : (tick >> 2) & 3;
   const marginW = Math.min(block, hw * 0.5);
+  let hasDarkDither = false;
   for (let row = 0, py = top; py + block <= bot; row++, py += cell) {
     const bL = BAYER_4X4[((row + rowShift) & 3) * 4 + (h.uid & 3)]!;
     const bR = BAYER_4X4[((row + rowShift + 2) & 3) * 4 + ((h.uid + 1) & 3)]!;
-    if (bL < 10) {
-      const inset = bL < 5 ? 0 : block * 0.5;
-      g.rect(x - hw + inset, py, marginW, block).fill({
-        color: bL < 5 ? dark : glow,
-        alpha: (bL < 5 ? 0.55 : 0.62) * fade,
-      });
+    if (bL < 5) {
+      g.rect(x - hw, py, marginW, block);
+      hasDarkDither = true;
     }
-    if (bR < 10) {
-      const inset = bR < 5 ? 0 : block * 0.5;
-      g.rect(x + hw - marginW - inset, py, marginW, block).fill({
-        color: bR < 5 ? dark : glow,
-        alpha: (bR < 5 ? 0.55 : 0.62) * fade,
-      });
+    if (bR < 5) {
+      g.rect(x + hw - marginW, py, marginW, block);
+      hasDarkDither = true;
     }
   }
+  if (hasDarkDither) g.fill(fillStyle(dark, 0.55 * fade));
+  let hasGlowDither = false;
+  for (let row = 0, py = top; py + block <= bot; row++, py += cell) {
+    const bL = BAYER_4X4[((row + rowShift) & 3) * 4 + (h.uid & 3)]!;
+    const bR = BAYER_4X4[((row + rowShift + 2) & 3) * 4 + ((h.uid + 1) & 3)]!;
+    if (bL >= 5 && bL < 10) {
+      g.rect(x - hw + block * 0.5, py, marginW, block);
+      hasGlowDither = true;
+    }
+    if (bR >= 5 && bR < 10) {
+      g.rect(x + hw - marginW - block * 0.5, py, marginW, block);
+      hasGlowDither = true;
+    }
+  }
+  if (hasGlowDither) g.fill(fillStyle(glow, 0.62 * fade));
 
   // Dark inner keyline along both vertical column walls (inside hitbox extents)
   g.moveTo(x - hw + S * 0.5, top).lineTo(x - hw + S * 0.5, bot)
     .moveTo(x + hw - S * 0.5, top).lineTo(x + hw - S * 0.5, bot)
-    .stroke({ width: 1.25 * S, color: dark, alpha: 0.72 * fade });
+    .stroke(strokeStyle(1.25 * S, dark, 0.72 * fade));
 
   // Deterministic rising lava bubbles inside the viewport-clamped column
   const bubbleCount = Math.max(3, Math.min(8, Math.round(colH / (20 * S))));
@@ -430,8 +491,8 @@ function drawSlagJet(
     const by = bot - 3 * S - phase;
     const bx = x + zigOffset(h.uid + 7, i, Math.max(2 * S, hw * 0.55));
     const br = ((i & 1) === 0 ? 2.5 : 1.75) * S;
-    g.circle(bx, by, br).fill({ color: hot, alpha: 0.72 * fade });
-    g.circle(bx, by, br).stroke({ width: 0.75 * S, color: dark, alpha: 0.75 * fade });
+    g.circle(bx, by, br).fill(fillStyle(hot, 0.72 * fade));
+    g.circle(bx, by, br).stroke(strokeStyle(0.75 * S, dark, 0.75 * fade));
   }
   drawColumnEdge(g, h, x, top, hw, colH);
 }
@@ -459,11 +520,11 @@ function drawLightningColumn(
 
   if (warning) {
     const washAlpha = reducedFlash ? 0.11 : 0.08 + 0.08 * pulse;
-    g.rect(x - hw, top, hw * 2, hh * 2).fill({ color: wash, alpha: washAlpha });
+    g.rect(x - hw, top, hw * 2, hh * 2).fill(fillStyle(wash, washAlpha));
     drawColumnEdge(g, h, x, top, hw, hh * 2);
 
     // Crackling preview arcs
-    const crackle = new GraphicsPath();
+    const crackle = BOLT_PATH.clear();
     const jitterSeed = h.uid * 19 + (reducedMotion || reducedFlash ? 0 : (tick >> 1) & 7);
     crackle.moveTo(x, top);
     for (let i = 1; i < segs; i++) {
@@ -471,17 +532,13 @@ function drawLightningColumn(
       crackle.lineTo(x + zigOffset(jitterSeed, i, hw * 0.72), py);
     }
     crackle.lineTo(x, bot);
-    g.path(crackle).stroke({
-      width: 1 * S,
-      color: core,
-      alpha: reducedFlash ? 0.55 : 0.45 + 0.35 * pulse,
-    });
+    g.path(crackle).stroke(strokeStyle(1 * S, core, reducedFlash ? 0.55 : 0.45 + 0.35 * pulse));
     return;
   }
 
   // Active sharp vertical bolt + sea arc splash
   const boltSeed = h.uid * 29 + (reducedMotion || reducedFlash ? 0 : tick & 7);
-  const bolt = new GraphicsPath();
+  const bolt = BOLT_PATH.clear();
   bolt.moveTo(x, top);
   for (let i = 1; i < segs; i++) {
     const py = top + ((hh * 2) * i) / segs;
@@ -491,32 +548,38 @@ function drawLightningColumn(
 
   // Contact remains lethal through the last tick. Only the bolt core pulses.
   const coreAlpha = reducedFlash ? 0.78 : 0.86 + 0.08 * pulse;
-  g.rect(x - hw, top, hw * 2, hh * 2).fill({
-    color: wash,
-    alpha: reducedFlash ? 0.14 : 0.22,
-  });
-  g.path(bolt).stroke({ width: 5 * S, color: ink, alpha: 0.82, cap: 'round' });
-  g.path(bolt).stroke({ width: 3 * S, color: friendly ? FRIENDLY_HAZARD_PALETTE.edge : wash, alpha: 0.92, cap: 'round' });
-  g.path(bolt).stroke({ width: 1.4 * S, color: core, alpha: coreAlpha, cap: 'round' });
+  g.rect(x - hw, top, hw * 2, hh * 2).fill(fillStyle(wash, reducedFlash ? 0.14 : 0.22));
+  g.path(bolt).stroke(strokeRound(5 * S, ink, 0.82));
+  g.path(bolt).stroke(strokeRound(3 * S, friendly ? FRIENDLY_HAZARD_PALETTE.edge : wash, 0.92));
+  g.path(bolt).stroke(strokeRound(1.4 * S, core, coreAlpha));
 
   // Sea arc splash at impact base (or center for localized discharges)
   const splashR = Math.max(10 * S, hw * 1.45);
   const splashY = Math.min((PLAYFIELD_H - 6) * S, Math.max(splashR + S, y + hh * 0.82));
-  const splash = new GraphicsPath();
+  const splash = SPLASH_PATH.clear();
   splash.moveTo(x - splashR, splashY).arc(x, splashY, splashR, Math.PI, TWO_PI);
   splash.moveTo(x - splashR * 0.58, splashY).arc(x, splashY, splashR * 0.58, Math.PI, TWO_PI);
   const foam = friendly ? FRIENDLY_HAZARD_PALETTE.edge : STAGE_HAZARD_PALETTE.lightningFoam;
-  g.path(splash).stroke({ width: 1.5 * S, color: foam, alpha: 0.72 });
+  g.path(splash).stroke(strokeStyle(1.5 * S, foam, 0.72));
   for (let k = -1; k <= 1; k += 2) {
     const fx = x + k * splashR * 0.9;
     const fy = splashY - splashR * 0.55;
     g.moveTo(x + k * 2 * S, splashY - 2 * S)
       .lineTo(x + k * splashR * 0.45, splashY - splashR * 0.35)
       .lineTo(fx, fy)
-      .stroke({ width: 1 * S, color: core, alpha: 0.8 });
+      .stroke(strokeStyle(1 * S, core, 0.8));
   }
   drawColumnEdge(g, h, x, top, hw, hh * 2);
 }
+
+const VORTEX_RING_RATIOS: readonly number[] = [1.0, 0.68, 0.36];
+const VORTEX_RING_SPEEDS: readonly number[] = [1.0, -1.4, 1.9];
+const VORTEX_RING_COLORS: readonly number[] = [
+  STAGE_HAZARD_PALETTE.vortexRim,
+  STAGE_HAZARD_PALETTE.vortexTeal,
+  STAGE_HAZARD_PALETTE.vortexSlate,
+];
+const VORTEX_RING_ALPHAS: readonly number[] = [0.52, 0.44, 0.4];
 
 /** S8 `vortex_field`: subtle rotating concentric teal/slate current arcs showing pull radius. */
 function drawVortexField(
@@ -532,20 +595,15 @@ function drawVortexField(
   const warning = h.telegraphTicks > 0;
   const alphaScale = warning ? 0.55 : 1;
 
-  g.circle(x, y, r).fill({
-    color: STAGE_HAZARD_PALETTE.vortexFill,
-    alpha: (reducedFlash ? 0.05 : 0.07) * alphaScale,
-  });
+  g.circle(x, y, r).fill(fillStyle(STAGE_HAZARD_PALETTE.vortexFill, (reducedFlash ? 0.05 : 0.07) * alphaScale));
 
   const spin = reducedMotion ? 0 : ((tick * 0.035) % TWO_PI);
-  const rings: readonly (readonly [number, number, number, number])[] = [
-    [r, 1.0, STAGE_HAZARD_PALETTE.vortexRim, 0.52],
-    [r * 0.68, -1.4, STAGE_HAZARD_PALETTE.vortexTeal, 0.44],
-    [r * 0.36, 1.9, STAGE_HAZARD_PALETTE.vortexSlate, 0.4],
-  ];
-  for (let ri = 0; ri < rings.length; ri++) {
-    const [rad, speed, color, baseAlpha] = rings[ri]!;
-    const p = new GraphicsPath();
+  for (let ri = 0; ri < 3; ri++) {
+    const rad = r * VORTEX_RING_RATIOS[ri]!;
+    const speed = VORTEX_RING_SPEEDS[ri]!;
+    const color = VORTEX_RING_COLORS[ri]!;
+    const baseAlpha = VORTEX_RING_ALPHAS[ri]!;
+    const p = RING_PATHS[ri]!.clear();
     const arcCount = 4;
     const step = TWO_PI / arcCount;
     for (let k = 0; k < arcCount; k++) {
@@ -554,12 +612,12 @@ function drawVortexField(
       p.moveTo(x + Math.cos(a0) * rad, y + Math.sin(a0) * rad).arc(x, y, rad, a0, a1);
     }
     // Dark ink keyline behind current arcs so the pull field pops against stormy ocean waves
-    g.path(p).stroke({ width: (ri === 0 ? 2.5 : 2) * S, color: STAGE_HAZARD_PALETTE.lightningOutline, alpha: 0.65 * alphaScale });
-    g.path(p).stroke({ width: (ri === 0 ? 1.25 : 1) * S, color, alpha: baseAlpha * alphaScale });
+    g.path(p).stroke(strokeStyle((ri === 0 ? 2.5 : 2) * S, STAGE_HAZARD_PALETTE.lightningOutline, 0.65 * alphaScale));
+    g.path(p).stroke(strokeStyle((ri === 0 ? 1.25 : 1) * S, color, baseAlpha * alphaScale));
   }
 
   // Four keylined, high-contrast inward chevrons on the outer rim showing pull direction
-  const chev = new GraphicsPath();
+  const chev = CHEV_PATH.clear();
   for (let k = 0; k < 4; k++) {
     const a = spin * 0.5 + k * (Math.PI / 2);
     const ca = Math.cos(a);
@@ -573,8 +631,8 @@ function drawVortexField(
       .lineTo(x + ca * tipR, y + sa * tipR)
       .lineTo(x + ca * wingR - perpX, y + sa * wingR - perpY);
   }
-  g.path(chev).stroke({ width: 2.5 * S, color: STAGE_HAZARD_PALETTE.lightningOutline, alpha: 0.78 * alphaScale });
-  g.path(chev).stroke({ width: 1.25 * S, color: STAGE_HAZARD_PALETTE.vortexRim, alpha: 0.85 * alphaScale });
+  g.path(chev).stroke(strokeStyle(2.5 * S, STAGE_HAZARD_PALETTE.lightningOutline, 0.78 * alphaScale));
+  g.path(chev).stroke(strokeStyle(1.25 * S, STAGE_HAZARD_PALETTE.vortexRim, 0.85 * alphaScale));
 }
 
 /** Resolve searchlight cone heading in radians from `HazardSlot.angleAng` (Angle1024, `0 = +X`, `256 = +Y` down). */
@@ -660,6 +718,49 @@ function rayAabbDist(
   return tmin >= 0 && tmin < maxDist ? tmin : maxDist;
 }
 
+// Reusable typed scratch buffers for drawSearchlightCone (zero per-frame heap allocations).
+let wallMinX = new Float64Array(16);
+let wallMinY = new Float64Array(16);
+let wallMaxX = new Float64Array(16);
+let wallMaxY = new Float64Array(16);
+let sampleAngles = new Float64Array(256);
+const SEARCHLIGHT_ANGULAR_STEPS = 7;
+const angMaxDist = new Float64Array(SEARCHLIGHT_ANGULAR_STEPS);
+const angCos = new Float64Array(SEARCHLIGHT_ANGULAR_STEPS);
+const angSin = new Float64Array(SEARCHLIGHT_ANGULAR_STEPS);
+
+function ensureWallCapacity(count: number): void {
+  if (count <= wallMinX.length) return;
+  let cap = wallMinX.length;
+  while (cap < count) cap <<= 1;
+  wallMinX = new Float64Array(cap);
+  wallMinY = new Float64Array(cap);
+  wallMaxX = new Float64Array(cap);
+  wallMaxY = new Float64Array(cap);
+}
+
+function pushSampleAngle(count: number, value: number): number {
+  if (count >= sampleAngles.length) {
+    const next = new Float64Array(sampleAngles.length << 1);
+    next.set(sampleAngles);
+    sampleAngles = next;
+  }
+  sampleAngles[count] = value;
+  return count + 1;
+}
+
+function castSearchlightRay(ox: number, oy: number, ang: number, rangePx: number, wallCount: number): number {
+  if (wallCount === 0) return rangePx;
+  const dx = Math.cos(ang);
+  const dy = Math.sin(ang);
+  let best = rangePx;
+  for (let i = 0; i < wallCount; i++) {
+    const d = rayAabbDist(ox, oy, dx, dy, wallMinX[i]!, wallMinY[i]!, wallMaxX[i]!, wallMaxY[i]!, best);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 /**
  * S9 `searchlight_cone`: additive warm-gold Bayer-dithered wedge + cream rim under bullets (D-048);
  * shifts amber/orange as authoritative `lockProgressBps` builds, and clips cleanly at active `solid_wall` boxes.
@@ -693,64 +794,65 @@ export function drawSearchlightCone(
 
   const a0 = angle - halfAng;
   const a1 = angle + halfAng;
-  const wallBoxes: readonly (readonly [number, number, number, number])[] =
-    solidWalls.length > 0
-      ? solidWalls.map((w) => {
-          const wx = Math.round(w.x * TO_PX);
-          const wy = Math.round(w.y * TO_PX);
-          const hw = Math.max(4 * S, w.halfWFx * TO_PX);
-          const hh = Math.max(4 * S, w.halfHFx * TO_PX);
-          return [wx - hw, wy - hh, wx + hw, wy + hh] as const;
-        })
-      : [];
-
-  const castRay = (ang: number): number => {
-    if (wallBoxes.length === 0) return rangePx;
-    const dx = Math.cos(ang);
-    const dy = Math.sin(ang);
-    let best = rangePx;
-    for (let i = 0; i < wallBoxes.length; i++) {
-      const box = wallBoxes[i]!;
-      const d = rayAabbDist(ox, oy, dx, dy, box[0], box[1], box[2], box[3], best);
-      if (d < best) best = d;
+  const wallCount = solidWalls.length;
+  if (wallCount > 0) {
+    ensureWallCapacity(wallCount);
+    for (let i = 0; i < wallCount; i++) {
+      const w = solidWalls[i]!;
+      const wx = Math.round(w.x * TO_PX);
+      const wy = Math.round(w.y * TO_PX);
+      const hw = Math.max(4 * S, w.halfWFx * TO_PX);
+      const hh = Math.max(4 * S, w.halfHFx * TO_PX);
+      wallMinX[i] = wx - hw;
+      wallMinY[i] = wy - hh;
+      wallMaxX[i] = wx + hw;
+      wallMaxY[i] = wy + hh;
     }
-    return best;
-  };
+  }
 
-  const wedge = new GraphicsPath();
-  if (wallBoxes.length === 0) {
+  const wedge = WEDGE_PATH.clear();
+  if (wallCount === 0) {
     wedge.moveTo(ox, oy).lineTo(ox + Math.cos(a0) * rangePx, oy + Math.sin(a0) * rangePx).arc(ox, oy, rangePx, a0, a1).closePath();
   } else {
     const fanSteps = 16;
-    const sampleAngles: number[] = [];
+    let angleCount = 0;
     for (let i = 0; i <= fanSteps; i++) {
-      sampleAngles.push(a0 + ((a1 - a0) * i) / fanSteps);
+      angleCount = pushSampleAngle(angleCount, a0 + ((a1 - a0) * i) / fanSteps);
     }
     const eps = 1e-4;
-    for (let i = 0; i < wallBoxes.length; i++) {
-      const [minX, minY, maxX, maxY] = wallBoxes[i]!;
-      const corners: readonly (readonly [number, number])[] = [
-        [minX, minY],
-        [maxX, minY],
-        [minX, maxY],
-        [maxX, maxY],
-      ];
-      for (let c = 0; c < corners.length; c++) {
-        const [cx, cy] = corners[c]!;
+    for (let i = 0; i < wallCount; i++) {
+      const minX = wallMinX[i]!;
+      const minY = wallMinY[i]!;
+      const maxX = wallMaxX[i]!;
+      const maxY = wallMaxY[i]!;
+      for (let c = 0; c < 4; c++) {
+        const cx = (c & 1) === 0 ? minX : maxX;
+        const cy = (c & 2) === 0 ? minY : maxY;
         let delta = (Math.atan2(cy - oy, cx - ox) - angle) % TWO_PI;
         if (delta <= -Math.PI) delta += TWO_PI;
         else if (delta > Math.PI) delta -= TWO_PI;
         const relAng = angle + delta;
         if (relAng > a0 + eps && relAng < a1 - eps) {
-          sampleAngles.push(relAng - eps, relAng, relAng + eps);
+          angleCount = pushSampleAngle(angleCount, relAng - eps);
+          angleCount = pushSampleAngle(angleCount, relAng);
+          angleCount = pushSampleAngle(angleCount, relAng + eps);
         }
       }
     }
-    sampleAngles.sort((u, v) => u - v);
+    // Insertion sort in place on [0, angleCount) (zero allocation).
+    for (let i = 1; i < angleCount; i++) {
+      const key = sampleAngles[i]!;
+      let j = i - 1;
+      while (j >= 0 && sampleAngles[j]! > key) {
+        sampleAngles[j + 1] = sampleAngles[j]!;
+        j--;
+      }
+      sampleAngles[j + 1] = key;
+    }
     wedge.moveTo(ox, oy);
-    for (let i = 0; i < sampleAngles.length; i++) {
+    for (let i = 0; i < angleCount; i++) {
       const ang = sampleAngles[i]!;
-      const dist = castRay(ang);
+      const dist = castSearchlightRay(ox, oy, ang, rangePx, wallCount);
       wedge.lineTo(ox + Math.cos(ang) * dist, oy + Math.sin(ang) * dist);
     }
     wedge.closePath();
@@ -758,49 +860,52 @@ export function drawSearchlightCone(
 
   const pulse = reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((tick * TWO_PI) / 14);
   const fillAlpha = (reducedFlash ? 0.12 : 0.13 + 0.04 * pulse) + lockRatio * 0.07;
-  g.path(wedge).fill({ color: bodyColor, alpha: fillAlpha });
+  g.path(wedge).fill(fillStyle(bodyColor, fillAlpha));
 
-  // Crisp 4×4 Bayer-dithered stipple bands along radial rings inside the cone (clipped by active solid walls)
+  // Crisp 4×4 Bayer-dithered stipple bands along radial rings inside the cone (batched per alpha band)
   const cell = 3 * S;
+  const halfCell = cell >> 1;
   const radialSteps = Math.max(4, Math.min(10, Math.floor(rangePx / (12 * S))));
-  const angularSteps = 7;
   const bayerPhase = reducedFlash ? 0 : (tick >> 2) & 3;
-  const angMaxDist: number[] = [];
-  for (let ai = 0; ai < angularSteps; ai++) {
-    const t = ai / (angularSteps - 1);
-    angMaxDist.push(castRay(a0 + (a1 - a0) * t));
+  const reducedMul = reducedFlash ? 0.8 : 1;
+  for (let ai = 0; ai < SEARCHLIGHT_ANGULAR_STEPS; ai++) {
+    const t = ai / (SEARCHLIGHT_ANGULAR_STEPS - 1);
+    const ang = a0 + (a1 - a0) * t;
+    angCos[ai] = Math.cos(ang);
+    angSin[ai] = Math.sin(ang);
+    angMaxDist[ai] = castSearchlightRay(ox, oy, ang, rangePx, wallCount);
   }
   for (let ri = 1; ri <= radialSteps; ri++) {
     const frac = ri / radialSteps;
     const rad = frac * rangePx;
     const density = (1 - frac * 0.65) * (0.65 + 0.25 * lockRatio);
     const threshold = Math.round(density * 15);
-    for (let ai = 0; ai < angularSteps; ai++) {
+    const bayerRow = ((ri + bayerPhase) & 3) * 4;
+    let ringHasDots = false;
+    for (let ai = 0; ai < SEARCHLIGHT_ANGULAR_STEPS; ai++) {
       if (rad > angMaxDist[ai]!) continue;
-      const t = ai / (angularSteps - 1);
-      const ang = a0 + (a1 - a0) * t;
-      const bayerVal = BAYER_4X4[((ri + bayerPhase) & 3) * 4 + (ai & 3)]!;
-      if (bayerVal > threshold) continue;
-      const px = Math.round(ox + Math.cos(ang) * rad);
-      const py = Math.round(oy + Math.sin(ang) * rad);
-      g.rect(px - (cell >> 1), py - (cell >> 1), cell, cell).fill({
-        color: rimColor,
-        alpha: (0.2 + 0.12 * (1 - frac)) * (reducedFlash ? 0.8 : 1),
-      });
+      if (BAYER_4X4[bayerRow + (ai & 3)]! > threshold) continue;
+      const px = Math.round(ox + angCos[ai]! * rad);
+      const py = Math.round(oy + angSin[ai]! * rad);
+      g.rect(px - halfCell, py - halfCell, cell, cell);
+      ringHasDots = true;
+    }
+    if (ringHasDots) {
+      g.fill(fillStyle(rimColor, (0.2 + 0.12 * (1 - frac)) * reducedMul));
     }
   }
 
   // Clipped boundary rays + emitter lamp lens
-  const r0 = castRay(a0);
-  const r1 = castRay(a1);
-  const edge = new GraphicsPath();
+  const r0 = castSearchlightRay(ox, oy, a0, rangePx, wallCount);
+  const r1 = castSearchlightRay(ox, oy, a1, rangePx, wallCount);
+  const edge = EDGE_PATH.clear();
   edge
     .moveTo(ox, oy)
     .lineTo(ox + Math.cos(a0) * r0, oy + Math.sin(a0) * r0)
     .moveTo(ox, oy)
     .lineTo(ox + Math.cos(a1) * r1, oy + Math.sin(a1) * r1);
-  g.path(edge).stroke({ width: 1 * S, color: rimColor, alpha: locked ? 0.68 : 0.42 });
-  g.circle(ox, oy, 3 * S).fill({ color: bodyColor, alpha: 0.85 });
+  g.path(edge).stroke(strokeStyle(1 * S, rimColor, locked ? 0.68 : 0.42));
+  g.circle(ox, oy, 3 * S).fill(fillStyle(bodyColor, 0.85));
 }
 
 /** Backbuffer pixel center and `(2 * halfW) × (2 * halfH)` dimensions for a `solid_wall` hazard. */
@@ -840,17 +945,16 @@ function drawSolidWall(
   // Sliding rail tracks extending slightly beyond both horizontal ends
   const railExt = 8 * S;
   const railH = Math.max(2 * S, Math.min(4 * S, hh * 0.45));
-  g.rect(left - railExt, y - railH, w + railExt * 2, railH * 2).fill({
-    color: STAGE_HAZARD_PALETTE.wallOutline,
-    alpha: warning ? 0.4 : 0.72,
-  });
+  g.rect(left - railExt, y - railH, w + railExt * 2, railH * 2).fill(
+    fillStyle(STAGE_HAZARD_PALETTE.wallOutline, warning ? 0.4 : 0.72),
+  );
   g.moveTo(left - railExt, y)
     .lineTo(left + w + railExt, y)
-    .stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.wallRail, alpha: warning ? 0.55 : 0.85 });
+    .stroke(strokeStyle(1.5 * S, STAGE_HAZARD_PALETTE.wallRail, warning ? 0.55 : 0.85));
 
   if (warning) {
-    g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.wallDark, alpha: 0.25 });
-    const edge = new GraphicsPath();
+    g.rect(left, top, w, height).fill(fillStyle(STAGE_HAZARD_PALETTE.wallDark, 0.25));
+    const edge = EDGE_PATH.clear();
     brokenSide(edge, left, top, w, 0);
     brokenSide(edge, left, top + height, w, 0);
     brokenSide(edge, left, top, 0, height);
@@ -863,36 +967,40 @@ function drawSolidWall(
   if (railOnly) return;
 
   // Beveled gunmetal armor slab (NW key light -> SE shadow)
-  g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.wallDeep, alpha: 0.96 });
+  g.rect(left, top, w, height).fill(fillStyle(STAGE_HAZARD_PALETTE.wallDeep, 0.96));
   const bevel = Math.min(3 * S, hw * 0.25, hh * 0.35);
-  g.rect(left + bevel, top + bevel, Math.max(2 * S, w - bevel * 2), Math.max(2 * S, height - bevel * 2)).fill({
-    color: STAGE_HAZARD_PALETTE.wallMid,
-    alpha: 0.96,
-  });
+  g.rect(left + bevel, top + bevel, Math.max(2 * S, w - bevel * 2), Math.max(2 * S, height - bevel * 2)).fill(
+    fillStyle(STAGE_HAZARD_PALETTE.wallMid, 0.96),
+  );
 
   // Top & left NW bright bevel highlight; bottom & right SE dark bevel
   g.moveTo(left + 1, top + height - 1)
     .lineTo(left + 1, top + 1)
     .lineTo(left + w - 1, top + 1)
-    .stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.wallHi, alpha: 0.92 });
+    .stroke(strokeStyle(1.5 * S, STAGE_HAZARD_PALETTE.wallHi, 0.92));
   g.moveTo(left + w - 1, top + 1)
     .lineTo(left + w - 1, top + height - 1)
     .lineTo(left + 1, top + height - 1)
-    .stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.wallOutline, alpha: 0.95 });
+    .stroke(strokeStyle(1.5 * S, STAGE_HAZARD_PALETTE.wallOutline, 0.95));
 
   // Yellow/black hazard trim band along the lower edge (and upper edge on tall slabs)
   const trimH = Math.max(2 * S, Math.min(4 * S, height * 0.28));
   const stripeW = 5 * S;
   const stripeCount = Math.max(2, Math.floor(w / stripeW));
+  const stripAlpha = reducedFlash ? 0.82 : 0.95;
   const drawHazardStrip = (stripY: number): void => {
-    for (let i = 0; i < stripeCount; i++) {
-      const sx = left + i * stripeW;
-      const sw = Math.min(stripeW, left + w - sx);
-      if (sw <= 0) break;
-      g.rect(sx, stripY, sw, trimH).fill({
-        color: (i & 1) === 0 ? STAGE_HAZARD_PALETTE.wallHazardYellow : STAGE_HAZARD_PALETTE.wallHazardDark,
-        alpha: reducedFlash ? 0.82 : 0.95,
-      });
+    for (let parity = 0; parity < 2; parity++) {
+      let any = false;
+      for (let i = parity; i < stripeCount; i += 2) {
+        const sx = left + i * stripeW;
+        const sw = Math.min(stripeW, left + w - sx);
+        if (sw <= 0) break;
+        g.rect(sx, stripY, sw, trimH);
+        any = true;
+      }
+      if (any) {
+        g.fill(fillStyle(parity === 0 ? STAGE_HAZARD_PALETTE.wallHazardYellow : STAGE_HAZARD_PALETTE.wallHazardDark, stripAlpha));
+      }
     }
   };
   drawHazardStrip(top + height - trimH - S);
@@ -901,10 +1009,10 @@ function drawSolidWall(
   // Corner armor rivets
   const inset = Math.max(3 * S, bevel + S);
   const rivet = 1.5 * S;
-  for (const rx of [left + inset, left + w - inset]) {
-    g.rect(rx - rivet * 0.5, y - rivet * 0.5, rivet, rivet).fill({ color: STAGE_HAZARD_PALETTE.wallRivet, alpha: 0.9 });
-  }
-  g.rect(left, top, w, height).stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.wallOutline, alpha: 0.96 });
+  g.rect(left + inset - rivet * 0.5, y - rivet * 0.5, rivet, rivet)
+    .rect(left + w - inset - rivet * 0.5, y - rivet * 0.5, rivet, rivet)
+    .fill(fillStyle(STAGE_HAZARD_PALETTE.wallRivet, 0.9));
+  g.rect(left, top, w, height).stroke(strokeStyle(1 * S, STAGE_HAZARD_PALETTE.wallOutline, 0.96));
 }
 
 /** S10 `trench_wall`: glowing crimson-ribbed inner reactor armored wall edges (lethal terrain contact). */
@@ -928,48 +1036,49 @@ function drawTrenchWall(
   const inwardDir = x < centerX ? -1 : 1;
 
   if (warning) {
-    g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.trenchCrimsonDark, alpha: 0.16 });
-    const warnEdge = new GraphicsPath();
+    g.rect(left, top, w, height).fill(fillStyle(STAGE_HAZARD_PALETTE.trenchCrimsonDark, 0.16));
+    const warnEdge = EDGE_PATH.clear();
     brokenSide(warnEdge, innerEdgeX, top, 0, height);
     outlined(g, warnEdge, 1.5, STAGE_HAZARD_PALETTE.trenchVermilion, STAGE_HAZARD_PALETTE.trenchDeep);
     return;
   }
 
   // Heavy dark reactor wall body
-  g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.trenchDeep, alpha: 0.94 });
-  g.rect(left + 2 * S, top, Math.max(2 * S, w - 4 * S), height).fill({
-    color: STAGE_HAZARD_PALETTE.trenchPlate,
-    alpha: 0.92,
-  });
+  g.rect(left, top, w, height).fill(fillStyle(STAGE_HAZARD_PALETTE.trenchDeep, 0.94));
+  g.rect(left + 2 * S, top, Math.max(2 * S, w - 4 * S), height).fill(fillStyle(STAGE_HAZARD_PALETTE.trenchPlate, 0.92));
 
-  // Glowing crimson reactor ribs spaced vertically along the armored wall
+  // Glowing crimson reactor ribs spaced vertically along the armored wall (batched by color/alpha)
   const ribPitch = 14 * S;
   const ribCount = Math.max(2, Math.floor(height / ribPitch));
   const ribPulse = reducedFlash ? 0.72 : 0.65 + 0.35 * pulse;
+  const ribW = Math.max(2 * S, w - 4 * S);
+  const glowW = Math.min(w - 3 * S, 10 * S);
+  const gx = inwardDir < 0 ? innerEdgeX - glowW - S : innerEdgeX + S;
+  const hotX = gx + (inwardDir < 0 ? glowW * 0.5 : 0);
+  const clampedGlowW = Math.max(2 * S, glowW);
+  const clampedHotW = Math.max(1.5 * S, glowW * 0.5);
   for (let i = 0; i < ribCount; i++) {
     const ry = top + (i + 0.5) * (height / ribCount);
-    g.rect(left + 2 * S, ry - 2.5 * S, Math.max(2 * S, w - 4 * S), 5 * S).fill({
-      color: STAGE_HAZARD_PALETTE.trenchRib,
-      alpha: 0.9,
-    });
-    const glowW = Math.min(w - 3 * S, 10 * S);
-    const gx = inwardDir < 0 ? innerEdgeX - glowW - S : innerEdgeX + S;
-    g.rect(gx, ry - 1.5 * S, Math.max(2 * S, glowW), 3 * S).fill({
-      color: STAGE_HAZARD_PALETTE.trenchCrimson,
-      alpha: 0.78 * ribPulse,
-    });
-    g.rect(gx + (inwardDir < 0 ? glowW * 0.5 : 0), ry - 0.75 * S, Math.max(1.5 * S, glowW * 0.5), 1.5 * S).fill({
-      color: STAGE_HAZARD_PALETTE.trenchHot,
-      alpha: 0.75 * ribPulse,
-    });
+    g.rect(left + 2 * S, ry - 2.5 * S, ribW, 5 * S);
   }
+  g.fill(fillStyle(STAGE_HAZARD_PALETTE.trenchRib, 0.9));
+  for (let i = 0; i < ribCount; i++) {
+    const ry = top + (i + 0.5) * (height / ribCount);
+    g.rect(gx, ry - 1.5 * S, clampedGlowW, 3 * S);
+  }
+  g.fill(fillStyle(STAGE_HAZARD_PALETTE.trenchCrimson, 0.78 * ribPulse));
+  for (let i = 0; i < ribCount; i++) {
+    const ry = top + (i + 0.5) * (height / ribCount);
+    g.rect(hotX, ry - 0.75 * S, clampedHotW, 1.5 * S);
+  }
+  g.fill(fillStyle(STAGE_HAZARD_PALETTE.trenchHot, 0.75 * ribPulse));
 
   // Distinct lethal hazard chevrons along the inner face (strictly inside `[left, left + w]` hitbox bounds)
   const chevPitch = 16 * S;
   const chevCount = Math.max(2, Math.floor(height / chevPitch));
   const chevTipX = innerEdgeX + inwardDir * Math.min(2 * S, w * 0.25);
   const chevWingX = innerEdgeX + inwardDir * Math.min(7 * S, Math.max(3 * S, w - 2 * S));
-  const chevPath = new GraphicsPath();
+  const chevPath = CHEV_PATH.clear();
   for (let i = 0; i < chevCount; i++) {
     const cy = top + (i + 0.5) * (height / chevCount);
     chevPath
@@ -977,19 +1086,13 @@ function drawTrenchWall(
       .lineTo(chevTipX, cy)
       .lineTo(chevWingX, cy + 3.5 * S);
   }
-  g.path(chevPath).stroke({ width: 3 * S, color: STAGE_HAZARD_PALETTE.trenchDeep, alpha: 0.92 });
-  g.path(chevPath).stroke({ width: 1.4 * S, color: STAGE_HAZARD_PALETTE.wallHazardYellow, alpha: reducedFlash ? 0.85 : 0.95 });
+  g.path(chevPath).stroke(strokeStyle(3 * S, STAGE_HAZARD_PALETTE.trenchDeep, 0.92));
+  g.path(chevPath).stroke(strokeStyle(1.4 * S, STAGE_HAZARD_PALETTE.wallHazardYellow, reducedFlash ? 0.85 : 0.95));
 
   // Crisp lethal inner corridor edge (keylined dark + crimson + hot core seam)
-  g.moveTo(innerEdgeX, top)
-    .lineTo(innerEdgeX, top + height)
-    .stroke({ width: 4 * S, color: STAGE_HAZARD_PALETTE.trenchDeep, alpha: 0.95 });
-  g.moveTo(innerEdgeX, top)
-    .lineTo(innerEdgeX, top + height)
-    .stroke({ width: 2.2 * S, color: STAGE_HAZARD_PALETTE.trenchVermilion, alpha: 0.95 });
-  g.moveTo(innerEdgeX, top)
-    .lineTo(innerEdgeX, top + height)
-    .stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.trenchHot, alpha: ribPulse });
+  g.moveTo(innerEdgeX, top).lineTo(innerEdgeX, top + height).stroke(strokeStyle(4 * S, STAGE_HAZARD_PALETTE.trenchDeep, 0.95));
+  g.moveTo(innerEdgeX, top).lineTo(innerEdgeX, top + height).stroke(strokeStyle(2.2 * S, STAGE_HAZARD_PALETTE.trenchVermilion, 0.95));
+  g.moveTo(innerEdgeX, top).lineTo(innerEdgeX, top + height).stroke(strokeStyle(1 * S, STAGE_HAZARD_PALETTE.trenchHot, ribPulse));
 }
 
 /**
@@ -1054,36 +1157,22 @@ export function drawShieldRelayLink(
     const len = Math.hypot(dx, dy);
     if (len > 1) {
       // Dark keyline + thin pulsing cyan energy beam
-      g.moveTo(px, py).lineTo(tx, ty).stroke({
-        width: 3 * S,
-        color: STAGE_HAZARD_PALETTE.relayOutline,
-        alpha: 0.72,
-        cap: 'round',
-      });
-      g.moveTo(px, py).lineTo(tx, ty).stroke({
-        width: 1.5 * S,
-        color: STAGE_HAZARD_PALETTE.relayCyan,
-        alpha: 0.65 + 0.25 * pulse,
-        cap: 'round',
-      });
+      g.moveTo(px, py).lineTo(tx, ty).stroke(strokeRound(3 * S, STAGE_HAZARD_PALETTE.relayOutline, 0.72));
+      g.moveTo(px, py).lineTo(tx, ty).stroke(strokeRound(1.5 * S, STAGE_HAZARD_PALETTE.relayCyan, 0.65 + 0.25 * pulse));
       // Gold energy pulse pips marching from projector toward shielded ally
       const pipCount = Math.max(2, Math.min(6, Math.floor(len / (16 * S))));
       const travel = reducedFlash ? 0.5 : (tick % 24) / 24;
       for (let i = 0; i < pipCount; i++) {
         const u = ((i + travel) / pipCount) % 1;
-        const gx = px + dx * u;
-        const gy = py + dy * u;
-        g.circle(gx, gy, 1.5 * S).fill({
-          color: STAGE_HAZARD_PALETTE.relayGold,
-          alpha: 0.85,
-        });
+        g.circle(px + dx * u, py + dy * u, 1.5 * S);
       }
+      g.fill(fillStyle(STAGE_HAZARD_PALETTE.relayGold, 0.85));
     }
   }
 
   // Hexagonal aura ring around the shielded ally
   const hexR = Math.max(9, targetRadiusLogical + 5) * S;
-  const hex = new GraphicsPath();
+  const hex = EDGE_PATH.clear();
   for (let i = 0; i < 6; i++) {
     const a = (i * Math.PI) / 3;
     const vx = tx + Math.cos(a) * hexR;
@@ -1092,17 +1181,15 @@ export function drawShieldRelayLink(
     else hex.lineTo(vx, vy);
   }
   hex.closePath();
-  g.path(hex).fill({ color: STAGE_HAZARD_PALETTE.relayFill, alpha: 0.1 + 0.05 * pulse });
-  g.path(hex).stroke({ width: 2.2 * S, color: STAGE_HAZARD_PALETTE.relayOutline, alpha: 0.78 });
-  g.path(hex).stroke({ width: 1.1 * S, color: STAGE_HAZARD_PALETTE.relayCyanHi, alpha: 0.78 + 0.18 * pulse });
+  g.path(hex).fill(fillStyle(STAGE_HAZARD_PALETTE.relayFill, 0.1 + 0.05 * pulse));
+  g.path(hex).stroke(strokeStyle(2.2 * S, STAGE_HAZARD_PALETTE.relayOutline, 0.78));
+  g.path(hex).stroke(strokeStyle(1.1 * S, STAGE_HAZARD_PALETTE.relayCyanHi, 0.78 + 0.18 * pulse));
   // Gold vertex nodes on alternating hex corners
   for (let i = 0; i < 6; i += 2) {
     const a = (i * Math.PI) / 3;
-    g.rect(tx + Math.cos(a) * hexR - S, ty + Math.sin(a) * hexR - S, 2 * S, 2 * S).fill({
-      color: STAGE_HAZARD_PALETTE.relayGold,
-      alpha: 0.9,
-    });
+    g.rect(tx + Math.cos(a) * hexR - S, ty + Math.sin(a) * hexR - S, 2 * S, 2 * S);
   }
+  g.fill(fillStyle(STAGE_HAZARD_PALETTE.relayGold, 0.9));
 }
 
 /**
@@ -1130,18 +1217,11 @@ export function drawSubmergedRippleCue(
     // Cracked magma crust glow & broken basalt fracture plates for volcanic caldera bosses/burrowers
     const crustR = baseR * (warning ? 1.1 : 0.92);
     const crustAlpha = warning ? 0.42 : 0.28;
-    g.circle(x, y, crustR).fill({
-      color: STAGE_HAZARD_PALETTE.slagDark,
-      alpha: crustAlpha,
-    });
-    g.circle(x, y, crustR).stroke({
-      width: 1.5 * S,
-      color: STAGE_HAZARD_PALETTE.slagDark,
-      alpha: warning ? 0.85 : 0.65,
-    });
+    g.circle(x, y, crustR).fill(fillStyle(STAGE_HAZARD_PALETTE.slagDark, crustAlpha));
+    g.circle(x, y, crustR).stroke(strokeStyle(1.5 * S, STAGE_HAZARD_PALETTE.slagDark, warning ? 0.85 : 0.65));
     const crackColor = warning ? STAGE_HAZARD_PALETTE.slagHot : STAGE_HAZARD_PALETTE.slagGlow;
     const crackAlpha = warning ? (reducedFlash ? 0.8 : 0.72 + 0.25 * Math.sin(phase * TWO_PI)) : 0.64;
-    const cracks = new GraphicsPath();
+    const cracks = BOLT_PATH.clear();
     for (let k = 0; k < 6; k++) {
       const a = (k * Math.PI) / 3 + 0.25;
       const midR = baseR * 0.52;
@@ -1159,33 +1239,25 @@ export function drawSubmergedRippleCue(
       // Stepped broken crust shard resting beside the fissure rim
       const cx = x + Math.cos(a + 0.35) * (crustR * 0.82);
       const cy = y + Math.sin(a + 0.35) * (crustR * 0.82);
-      g.rect(cx - 1.5 * S, cy - S, 3 * S, 2 * S).fill({
-        color: STAGE_HAZARD_PALETTE.slagDark,
-        alpha: warning ? 0.78 : 0.58,
-      });
+      g.rect(cx - 1.5 * S, cy - S, 3 * S, 2 * S);
     }
-    g.path(cracks).stroke({ width: (warning ? 3.2 : 2.2) * S, color: STAGE_HAZARD_PALETTE.slagDark, alpha: 0.88, cap: 'round' });
-    g.path(cracks).stroke({ width: (warning ? 1.8 : 1.2) * S, color: crackColor, alpha: crackAlpha, cap: 'round' });
-    g.circle(x, y, baseR * (0.45 + 0.55 * phase)).stroke({
-      width: 1.25 * S,
-      color: STAGE_HAZARD_PALETTE.slagWarning,
-      alpha: (1 - phase) * (warning ? 0.85 : 0.52),
-    });
+    g.fill(fillStyle(STAGE_HAZARD_PALETTE.slagDark, warning ? 0.78 : 0.58));
+    g.path(cracks).stroke(strokeRound((warning ? 3.2 : 2.2) * S, STAGE_HAZARD_PALETTE.slagDark, 0.88));
+    g.path(cracks).stroke(strokeRound((warning ? 1.8 : 1.2) * S, crackColor, crackAlpha));
+    g.circle(x, y, baseR * (0.45 + 0.55 * phase)).stroke(
+      strokeStyle(1.25 * S, STAGE_HAZARD_PALETTE.slagWarning, (1 - phase) * (warning ? 0.85 : 0.52)),
+    );
     return;
   }
 
   // Water ripple / sonar rings
   const ringCol = warning ? STAGE_HAZARD_PALETTE.sonarCyan : STAGE_HAZARD_PALETTE.rippleFoam;
   const ringCoreCol = warning ? STAGE_HAZARD_PALETTE.sonarHi : STAGE_HAZARD_PALETTE.rippleMid;
-  g.circle(x, y, baseR * 0.78).fill({
-    color: STAGE_HAZARD_PALETTE.rippleDark,
-    alpha: warning ? 0.2 : 0.16,
-  });
-  for (const p of [phase, phase2]) {
-    const rad = baseR * (0.45 + 0.85 * p);
-    const a = (1 - p) * (warning ? 0.82 : 0.55);
-    g.circle(x, y, rad).stroke({ width: (warning ? 1.5 : 1) * S, color: ringCol, alpha: a });
-  }
+  g.circle(x, y, baseR * 0.78).fill(fillStyle(STAGE_HAZARD_PALETTE.rippleDark, warning ? 0.2 : 0.16));
+  const ringW = (warning ? 1.5 : 1) * S;
+  const ringMul = warning ? 0.82 : 0.55;
+  g.circle(x, y, baseR * (0.45 + 0.85 * phase)).stroke(strokeStyle(ringW, ringCol, (1 - phase) * ringMul));
+  g.circle(x, y, baseR * (0.45 + 0.85 * phase2)).stroke(strokeStyle(ringW, ringCol, (1 - phase2) * ringMul));
   if (warning) {
     // Crisp sonar ping crosshairs signaling imminent breach/surfacing
     const inner = baseR * 0.35;
@@ -1195,6 +1267,6 @@ export function drawSubmergedRippleCue(
       .moveTo(x + inner, y).lineTo(x + outer, y)
       .moveTo(x, y - outer).lineTo(x, y - inner)
       .moveTo(x, y + inner).lineTo(x, y + outer)
-      .stroke({ width: 1 * S, color: ringCoreCol, alpha: tickAlpha });
+      .stroke(strokeStyle(1 * S, ringCoreCol, tickAlpha));
   }
 }

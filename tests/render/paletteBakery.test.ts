@@ -46,6 +46,8 @@ import {
   ATLAS_GUTTER_PX,
   ATLAS_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
+  sliceManifestSprites,
+  type SpriteManifestV1,
 } from '@render/sprites/atlas';
 import {
   BANK_SUFFIX,
@@ -502,6 +504,56 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
         }
       }
       expect(checkedEdges).toBe(ids.length);
+    } finally {
+      hybrid.destroy();
+    }
+  });
+
+  it('memoizes bakeCoreAtlasSprites across calls and blits sliceManifestSprites directly from the decoded sheet', () => {
+    const first = bakeCoreAtlasSprites({ includeNormals: false });
+    const second = bakeCoreAtlasSprites({ includeNormals: false });
+    expect(first).not.toBe(second); // distinct Map views so caller Map mutations cannot corrupt cache
+    expect(first.size).toBe(second.size);
+    for (const [id, entry] of first) {
+      expect(second.get(id)).toBe(entry); // shared immutable RawBakedSprite + RGBA buffer
+    }
+
+    // Direct sheet->atlas blit: sliceManifestSprites shares sheetRgba without per-sprite copies and packs exact pixels
+    const sheetW = 8;
+    const sheetH = 4;
+    const sheetRgba = new Uint8ClampedArray(sheetW * sheetH * 4);
+    for (let y = 0; y < 4; y++) {
+      for (let x = 4; x < 8; x++) {
+        const o = (y * sheetW + x) * 4;
+        sheetRgba[o] = 200;
+        sheetRgba[o + 1] = 100;
+        sheetRgba[o + 2] = 50;
+        sheetRgba[o + 3] = 255;
+      }
+    }
+    const manifest: SpriteManifestV1 = {
+      version: 1,
+      generator: 'test',
+      image: 'sheet.png',
+      sprites: [
+        { id: 'v8_direct_blit_test', x: 4, y: 0, w: 4, h: 4, anchorX: 2, anchorY: 2, layer: 'L2_GroundUnits', pixelScale: 1, silhouette: true, tags: [] },
+      ],
+    };
+    const sliced = sliceManifestSprites(manifest, sheetRgba, sheetW);
+    const sp = sliced.get('v8_direct_blit_test')!;
+    expect(sp.rgba).toBe(sheetRgba);
+    expect(sp.sheetX).toBe(4);
+    expect(sp.sheetWidth).toBe(8);
+
+    const hybrid = createHybridSpriteAtlas(first, { includeNormals: false });
+    try {
+      hybrid.mountSectorPack('sec_1_emerald_foothills', sliced);
+      const tex = hybrid.get('v8_direct_blit_test');
+      const f = tex.frame;
+      const buf = tex.source.resource as Uint8ClampedArray;
+      const o = (f.y * tex.source.width + f.x) * 4;
+      expect([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]).toEqual([200, 100, 50, 255]);
+      expect(hybrid.silhouette('v8_direct_blit_test')).not.toBeNull();
     } finally {
       hybrid.destroy();
     }

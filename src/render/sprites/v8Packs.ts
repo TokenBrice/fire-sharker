@@ -126,7 +126,15 @@ function dataUrlToBlob(url: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-async function decodePng(url: string, signal?: AbortSignal): Promise<{ data: Uint8ClampedArray; width: number }> {
+/**
+ * Fetch and decode a PNG sprite sheet (supporting `data:` URIs + `AbortSignal` / `fetchAsset` timeout)
+ * into straight RGBA8 pixels using `createImageBitmap` and a `willReadFrequently` 2D context.
+ * Shared by `v8Packs` and `StageTileOverlay` (replacing `pixi.js` `Assets`).
+ */
+export async function decodePngSheet(
+  url: string,
+  signal?: AbortSignal,
+): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
   if (signal?.aborted) throw signal.reason ?? new Error('v8 sprite pack load aborted');
   // Decode inlined `data:` URIs locally so Tauri's `connect-src 'self'` CSP never blocks `fetch(data:...)`.
   let blob: Blob;
@@ -147,10 +155,13 @@ async function decodePng(url: string, signal?: AbortSignal): Promise<{ data: Uin
       typeof OffscreenCanvas !== 'undefined'
         ? new OffscreenCanvas(bmp.width, bmp.height)
         : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
-    const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as
+      | OffscreenCanvasRenderingContext2D
+      | CanvasRenderingContext2D
+      | null;
     if (!ctx) throw new Error('v8 sprite pack: no 2D context to decode PNG');
     ctx.drawImage(bmp, 0, 0);
-    return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width };
+    return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
   } finally {
     bmp.close();
   }
@@ -187,6 +198,10 @@ let coreBundlePromise: Promise<V8LoadedPackBundle | null> | null = null;
 let decodedCoreBundle: V8LoadedPackBundle | null = null;
 let decodedStageSectorId: string | null = null;
 let decodedStageBundle: V8LoadedPackBundle | null = null;
+/** Single-slot non-blocking prefetch cache (never overwrites or evicts the active stage slot). */
+let prefetchedStageSectorId: string | null = null;
+let prefetchedStageBundle: V8LoadedPackBundle | null = null;
+let prefetchedStagePromise: Promise<V8LoadedPackBundle | null> | null = null;
 let latestStageRequestSeq = 0;
 const stageLatestReqSeq = new Map<string, number>();
 let packCacheEpoch = 0;
@@ -206,6 +221,9 @@ export function resetV8PackCacheForTest(): void {
   decodedCoreBundle = null;
   decodedStageSectorId = null;
   decodedStageBundle = null;
+  prefetchedStageSectorId = null;
+  prefetchedStageBundle = null;
+  prefetchedStagePromise = null;
   latestStageRequestSeq = 0;
   stageLatestReqSeq.clear();
   stageBundleLoading.clear();
@@ -266,7 +284,7 @@ async function loadPackRawOnce(dir: string, signal?: AbortSignal): Promise<V8Loa
     if (manifest.version !== 1 || !loadUrl) return null;
     const url = await loadUrl();
     if (signal?.aborted) return null;
-    const png = await decodePng(url, signal);
+    const png = await decodePngSheet(url, signal);
     if (signal?.aborted) return null;
     return { dir, manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
   } catch (err) {
@@ -360,7 +378,48 @@ export async function loadV8CorePacks(): Promise<V8LoadedPackBundle | null> {
 
 /** Currently decoded stage pack bundle if it matches `sectorId`, else `null`. */
 export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | null {
-  return decodedStageSectorId === sectorId ? decodedStageBundle : null;
+  if (decodedStageSectorId === sectorId) return decodedStageBundle;
+  if (prefetchedStageSectorId === sectorId) return prefetchedStageBundle;
+  return null;
+}
+
+/**
+ * Non-blocking background fetch/decode of `sectorId`'s lazy sprite packs into a separate 1-slot
+ * prefetch cache without disturbing the active `decodedStageSectorId` slot or VRAM.
+ * Errors are ignored silently (real `loadV8StagePacks` handles error reporting & retries).
+ */
+export function prefetchV8StagePacks(sectorId: string): void {
+  if (!hasV8PackLoaderAvailable()) return;
+  const dirs = stagePackDirsForSector(sectorId);
+  if (!dirs.length) return;
+  if (decodedStageSectorId === sectorId && decodedStageBundle !== null) return;
+  if (prefetchedStageSectorId === sectorId && (prefetchedStageBundle !== null || prefetchedStagePromise !== null)) return;
+  if (stageBundleLoading.has(sectorId)) return;
+  const epoch = packCacheEpoch;
+  prefetchedStageSectorId = sectorId;
+  prefetchedStageBundle = null;
+  const req = Promise.all(dirs.map(loadPack))
+    .then((list) => {
+      const loaded = list.filter((x): x is V8LoadedPack => x !== null);
+      const bundle = packBundleFrom(loaded);
+      if (epoch === packCacheEpoch && prefetchedStageSectorId === sectorId && prefetchedStagePromise === req) {
+        prefetchedStagePromise = null;
+        if (bundle !== null && loaded.length === dirs.length) {
+          prefetchedStageBundle = bundle;
+        } else {
+          prefetchedStageSectorId = null;
+        }
+      }
+      return bundle;
+    })
+    .catch(() => {
+      if (epoch === packCacheEpoch && prefetchedStagePromise === req) {
+        prefetchedStagePromise = null;
+        prefetchedStageSectorId = null;
+      }
+      return null;
+    });
+  prefetchedStagePromise = req;
 }
 
 /** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
@@ -371,25 +430,42 @@ export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle |
   const reqSeq = ++latestStageRequestSeq;
   stageLatestReqSeq.set(sectorId, reqSeq);
   const hit = peekV8StagePackBundle(sectorId);
-  if (hit) return Promise.resolve(hit);
+  if (hit) {
+    if (prefetchedStageSectorId === sectorId && prefetchedStageBundle === hit) {
+      decodedStageSectorId = sectorId;
+      decodedStageBundle = hit;
+      prefetchedStageSectorId = null;
+      prefetchedStageBundle = null;
+    }
+    return Promise.resolve(hit);
+  }
   let p = stageBundleLoading.get(sectorId);
   if (!p) {
-    const req = Promise.all(dirs.map(loadPack)).then((list) => {
+    const inflightPrefetch = prefetchedStageSectorId === sectorId ? prefetchedStagePromise : null;
+    const basePromise = inflightPrefetch
+      ? inflightPrefetch.then((bundle) => (bundle && bundle.dirs.length === dirs.length ? bundle : Promise.all(dirs.map(loadPack)).then((list) => packBundleFrom(list.filter((x): x is V8LoadedPack => x !== null)))))
+      : Promise.all(dirs.map(loadPack)).then((list) => {
+          const loaded = list.filter((x): x is V8LoadedPack => x !== null);
+          return packBundleFrom(loaded);
+        });
+    const req = basePromise.then((bundle) => {
       if (epoch === packCacheEpoch && stageBundleLoading.get(sectorId) === req) {
         stageBundleLoading.delete(sectorId);
       }
-      const loaded = list.filter((x): x is V8LoadedPack => x !== null);
-      const bundle = packBundleFrom(loaded);
       // Commit to the shared decoded-stage cache only for complete loads of the latest requested sector so
       // superseded loads never clobber a newer stage and transient failures are never pinned for the session.
       if (
         epoch === packCacheEpoch &&
         bundle !== null &&
-        loaded.length === dirs.length &&
+        bundle.dirs.length === dirs.length &&
         stageLatestReqSeq.get(sectorId) === latestStageRequestSeq
       ) {
         decodedStageSectorId = sectorId;
         decodedStageBundle = bundle;
+        if (prefetchedStageSectorId === sectorId) {
+          prefetchedStageSectorId = null;
+          prefetchedStageBundle = null;
+        }
       }
       return bundle;
     });
