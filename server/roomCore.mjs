@@ -1,7 +1,15 @@
 // Transport-agnostic online co-op room protocol shared by the Node (`ws`) relay and the Cloudflare Durable Object relay.
 // Uses only standard ECMAScript + Web Crypto (`crypto.getRandomValues`) so it runs identically in Node and Workers.
 
-const WEAPONS = new Set(['wpn_spread', 'wpn_seeker', 'wpn_flamer', 'wpn_flame', 'wpn_beam', 'wpn_chakram']);
+export const RELAY_WEAPONS = Object.freeze([
+  'wpn_spread',
+  'wpn_seeker',
+  'wpn_flamer',
+  'wpn_flame',
+  'wpn_beam',
+  'wpn_chakram',
+]);
+const WEAPONS = new Set(RELAY_WEAPONS);
 const DRAFT_ACTION = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
 const GRACE_MS = 120_000;
 const HELLO_TIMEOUT_MS = 10_000;

@@ -3,7 +3,7 @@ import { once, on } from 'node:events';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
-import { attachRooms } from '../../server/rooms.mjs';
+import { RELAY_WEAPONS, attachRooms } from '../../server/rooms.mjs';
 
 let server: ReturnType<typeof createServer>;
 let url: string;
@@ -82,6 +82,7 @@ it('reserves both seats, rejects other builds, and restores unacknowledged input
 });
 
 it('launches a room with every aircraft on the Flight Deck', async () => {
+  expect([...RELAY_WEAPONS].sort()).toEqual([...WEAPON_PLANE_ORDER].sort());
   expect(WEAPON_PLANE_ORDER).toContain('wpn_chakram');
   for (const weapon of WEAPON_PLANE_ORDER) {
     const host = await peer({});

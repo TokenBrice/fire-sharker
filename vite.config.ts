@@ -38,7 +38,7 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     // Keep Pixi intact to avoid initialization cycles across its class hierarchy.
-    chunkSizeWarningLimit: 620,
+    chunkSizeWarningLimit: 600,
     rolldownOptions: {
       output: {
         // Static (non-dynamic) chunks, evaluated before the entry chunk, so each

@@ -1,5 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { MAX_PAYLOAD_BYTES, createRoomHub, parseAllowedOrigins } from './roomCore.mjs';
+import { MAX_PAYLOAD_BYTES, RELAY_WEAPONS, createRoomHub, parseAllowedOrigins } from './roomCore.mjs';
+
+export { RELAY_WEAPONS };
 
 export function attachRooms(server, allowedOrigins) {
   const allowed = parseAllowedOrigins(allowedOrigins);
