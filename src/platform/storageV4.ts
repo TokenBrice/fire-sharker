@@ -268,16 +268,27 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** A `RunCheckpointV4` stamped by the previous sim schema (`V07_SIM_SCHEMA_VERSION - 1`). */
+/** A `RunCheckpointV4` stamped by a prior live-v0.7+ sim schema (`6 .. V07_SIM_SCHEMA_VERSION - 1`). */
 function isPriorSimCheckpoint(raw: unknown): raw is Record<string, unknown> {
-  return isRecord(raw) && raw.schemaVersion === V07_RUN_CHECKPOINT_SCHEMA_VERSION && raw.simSchemaVersion === V07_SIM_SCHEMA_VERSION - 1;
+  return (
+    isRecord(raw) &&
+    raw.schemaVersion === V07_RUN_CHECKPOINT_SCHEMA_VERSION &&
+    isIntIn(raw.simSchemaVersion, 6, V07_SIM_SCHEMA_VERSION - 1)
+  );
 }
 
-/** Upgrade notice shown when the previous build's mid-run checkpoint is retired on the sim schema bump. */
+/** Plain-language notice shown when an incompatible mid-run checkpoint (v6–v9 or content hash mismatch) is retired. */
 function priorSimCheckpointRetireNotice(raw: Record<string, unknown>): V4UpgradeNotice {
   return {
     kind: 'retired_legacy_checkpoint',
-    detail: `run_checkpoint simSchemaVersion ${String(raw.simSchemaVersion)} retired on the sim schema ${V07_SIM_SCHEMA_VERSION} upgrade — your profile, settings and best times were preserved; the in-progress run must be restarted.`,
+    detail: `Previous run checkpoint (simSchemaVersion ${String(raw.simSchemaVersion)} retired on update to v${V07_SIM_SCHEMA_VERSION}) could not be resumed — your profile, settings and best times were preserved; please start a new sortie.`,
+  };
+}
+
+function contentMismatchCheckpointRetireNotice(): V4UpgradeNotice {
+  return {
+    kind: 'retired_legacy_checkpoint',
+    detail: 'Previous run checkpoint was retired after a game update — your profile, settings and best times were preserved; please start a new sortie.',
   };
 }
 
@@ -373,10 +384,7 @@ function hasRecordedThreatClearV4(profile: ProfileSaveV4): boolean {
   ) {
     return true;
   }
-  return (
-    (profile as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true &&
-    profile.clearedBossIds.includes('boss_s6_otakebi')
-  );
+  return profile.legacyThreatUnlocked === true && profile.clearedBossIds.includes('boss_s6_otakebi');
 }
 
 /**
@@ -387,8 +395,16 @@ function hasRecordedThreatClearV4(profile: ProfileSaveV4): boolean {
 function legacyZeroThreatPlanesV4(profile: ProfileSaveV4): WeaponId[] {
   if (profile.clearedCampaignPlanes !== undefined) return [];
   if (!hasRecordedThreatClearV4(profile)) return [];
-  if (WEAPON_PLANE_ORDER.some((id) => profile.maxThreatClearedByPlane[id] > 0)) return [];
+  if (WEAPON_PLANE_ORDER.some((id) => clampInt(profile.maxThreatClearedByPlane[id], 0, MAX_THREAT_RANK_V4, 0) > 0)) {
+    return [];
+  }
   return [profile.lastP1Weapon];
+}
+
+/** Materializes `clearedCampaignPlanes` for legacy all-zero Threat-0 saves before `lastP1Weapon` can change. */
+export function seedLegacyZeroThreatPlanesV4(profile: ProfileSaveV4): ProfileSaveV4 {
+  const legacyZero = legacyZeroThreatPlanesV4(profile);
+  return legacyZero.length > 0 ? { ...profile, clearedCampaignPlanes: legacyZero } : profile;
 }
 
 function isSystemModuleIdV4(raw: unknown): raw is SystemModuleId {
@@ -811,11 +827,9 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     settings: migrateSettingsV4(rec.settings, issue),
     stats,
   };
-  const profileWithLegacy: ProfileSaveV4 = (
-    legacyThreatUnlocked
-      ? { ...baseProfile, legacyThreatUnlocked: true }
-      : baseProfile
-  ) as ProfileSaveV4;
+  const profileWithLegacy: ProfileSaveV4 = legacyThreatUnlocked
+    ? { ...baseProfile, legacyThreatUnlocked: true }
+    : baseProfile;
   const profile: ProfileSaveV4 =
     clearedCampaignPlanes !== undefined
       ? { ...profileWithLegacy, clearedCampaignPlanes }
@@ -934,14 +948,14 @@ function mergeStatsV4(a: ProfileStatsV4, b: ProfileStatsV4): ProfileStatsV4 {
 }
 
 function mergeThreatByPlane(a: MaxThreatClearedByPlane, b: MaxThreatClearedByPlane): MaxThreatClearedByPlane {
-  return {
-    wpn_seeker: Math.max(a.wpn_seeker, b.wpn_seeker),
-    wpn_beam: Math.max(a.wpn_beam, b.wpn_beam),
-    wpn_spread: Math.max(a.wpn_spread, b.wpn_spread),
-    wpn_flamer: Math.max(a.wpn_flamer, b.wpn_flamer),
-    wpn_flame: Math.max(a.wpn_flame, b.wpn_flame),
-    wpn_chakram: Math.max(a.wpn_chakram, b.wpn_chakram),
-  };
+  const out = {} as Record<WeaponId, number>;
+  for (const id of WEAPON_PLANE_ORDER) {
+    out[id] = Math.max(
+      clampInt(a[id], 0, MAX_THREAT_RANK_V4, 0),
+      clampInt(b[id], 0, MAX_THREAT_RANK_V4, 0),
+    );
+  }
+  return out;
 }
 
 /**
@@ -953,9 +967,7 @@ function mergeThreatByPlane(a: MaxThreatClearedByPlane, b: MaxThreatClearedByPla
 export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): ProfileSaveV4 {
   const highScores = new Map<string, HighScoreEntryV4>();
   for (const e of [...stored.highScores, ...caller.highScores]) highScores.set(`${e.atIso}|${e.score}|${e.sector}|${e.weaponId}`, e);
-  const legacyThreatUnlocked =
-    (stored as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true ||
-    (caller as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true;
+  const legacyThreatUnlocked = stored.legacyThreatUnlocked === true || caller.legacyThreatUnlocked === true;
   const mergedThreat = mergeThreatByPlane(stored.maxThreatClearedByPlane, caller.maxThreatClearedByPlane);
   const storedLegacyZero = legacyZeroThreatPlanesV4(stored);
   const callerLegacyZero = legacyZeroThreatPlanesV4(caller);
@@ -992,7 +1004,7 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
     settings: caller.updatedAtIso > stored.updatedAtIso ? caller.settings : stored.settings,
     stats: mergeStatsV4(stored.stats, caller.stats),
   };
-  return (legacyThreatUnlocked ? { ...merged, legacyThreatUnlocked: true } : merged) as ProfileSaveV4;
+  return legacyThreatUnlocked ? { ...merged, legacyThreatUnlocked: true } : merged;
 }
 
 function appendSettledRunIdsV4(base: readonly string[], incoming: readonly string[]): string[] {
@@ -1031,13 +1043,14 @@ export function settleRunIntoProfileV4(
         : undefined;
   // Historical kills unlock access, but only this sortie can earn its plane a higher rank.
   if (settlement.clearedBossIds.includes(FINAL_BOSS_BY_CAMPAIGN[settlement.campaignMode])) {
+    const prevRank = clampInt(maxThreatClearedByPlane[p1], 0, MAX_THREAT_RANK_V4, 0);
     maxThreatClearedByPlane = {
       ...maxThreatClearedByPlane,
-      [p1]: Math.max(maxThreatClearedByPlane[p1], clampInt(settlement.threatRank, 0, MAX_THREAT_RANK_V4, 0)),
+      [p1]: Math.max(prevRank, clampInt(settlement.threatRank, 0, MAX_THREAT_RANK_V4, 0)),
     };
     clearedCampaignPlanes = unionWeaponIdsV4(
       clearedCampaignPlanes,
-      WEAPON_PLANE_ORDER.filter((id) => profile.maxThreatClearedByPlane[id] > 0),
+      WEAPON_PLANE_ORDER.filter((id) => clampInt(profile.maxThreatClearedByPlane[id], 0, MAX_THREAT_RANK_V4, 0) > 0),
       [p1],
     );
   }
@@ -1240,14 +1253,14 @@ export function decodeCheckpointV4(raw: unknown): DecodedCheckpointV4 {
   if (!isRecord(raw)) return { kind: 'retire', reason: 'corrupt', schemaVersion: undefined, ownerRunId: null };
   const legacy = raw as LegacyRunCheckpointLike;
   const ownerRunId = extractOwnerRunId(raw);
-  if (typeof raw.schemaVersion === 'number' && raw.schemaVersion > V07_RUN_CHECKPOINT_SCHEMA_VERSION) {
+  if (typeof raw.schemaVersion === 'number' && Number.isInteger(raw.schemaVersion) && raw.schemaVersion > V07_RUN_CHECKPOINT_SCHEMA_VERSION) {
     return { kind: 'future', schemaVersion: raw.schemaVersion };
   }
   if (legacy.schemaVersion !== V07_RUN_CHECKPOINT_SCHEMA_VERSION) {
     const isLegacy = legacy.schemaVersion === 1 || legacy.schemaVersion === 2 || legacy.schemaVersion === 3;
     return { kind: 'retire', reason: isLegacy ? 'legacy' : 'corrupt', schemaVersion: legacy.schemaVersion, ownerRunId };
   }
-  if (typeof raw.simSchemaVersion === 'number' && raw.simSchemaVersion > V07_SIM_SCHEMA_VERSION) {
+  if (typeof raw.simSchemaVersion === 'number' && Number.isInteger(raw.simSchemaVersion) && raw.simSchemaVersion > V07_SIM_SCHEMA_VERSION) {
     return { kind: 'future', simSchemaVersion: raw.simSchemaVersion };
   }
   const retire = (reason: 'stale' | 'corrupt'): DecodedCheckpointV4 => ({
@@ -1258,6 +1271,7 @@ export function decodeCheckpointV4(raw: unknown): DecodedCheckpointV4 {
   });
   if (typeof raw.runId !== 'string' || raw.runId.length === 0) return retire('corrupt');
   if (raw.ownerRunId !== raw.runId) return retire('corrupt');
+  if (typeof raw.simSchemaVersion !== 'number' || !Number.isInteger(raw.simSchemaVersion)) return retire('corrupt');
   if (raw.simSchemaVersion !== V07_SIM_SCHEMA_VERSION) return retire('stale');
   if (typeof raw.contentHash !== 'number' || !Number.isFinite(raw.contentHash)) return retire('corrupt');
   if (!isIntIn(raw.paidThroughSector, 0, MAX_SAFE_INT)) return retire('corrupt');
@@ -1359,14 +1373,60 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-class IndexedDbTxStore implements TxStore {
-  constructor(private readonly db: IDBDatabase) {}
+function isInvalidStateError(err: unknown): boolean {
+  return (err instanceof Error || isRecord(err)) && err.name === 'InvalidStateError';
+}
 
-  transaction<T>(mode: TxMode, body: (tx: TxHandle) => Promise<T>): Promise<T> {
+class IndexedDbTxStore implements TxStore {
+  private closed = false;
+  private reopening: Promise<IDBDatabase> | null = null;
+
+  constructor(
+    private db: IDBDatabase,
+    private readonly reopen?: () => Promise<IDBDatabase>,
+  ) {}
+
+  async transaction<T>(mode: TxMode, body: (tx: TxHandle) => Promise<T>): Promise<T> {
+    if (this.closed) throw new DOMException('IndexedDB store is closed', 'InvalidStateError');
+    try {
+      return await this.runOnce(this.db, mode, body);
+    } catch (err) {
+      if (this.closed || this.reopen === undefined || !isInvalidStateError(err)) throw err;
+      const freshDb = await this.reopenOnce();
+      if (this.closed) throw new DOMException('IndexedDB store is closed', 'InvalidStateError');
+      return await this.runOnce(freshDb, mode, body);
+    }
+  }
+
+  private async reopenOnce(): Promise<IDBDatabase> {
+    if (this.reopening !== null) return this.reopening;
+    const reopenFn = this.reopen!;
+    const pending = reopenFn()
+      .then((freshDb) => {
+        if (this.closed) {
+          freshDb.close();
+          throw new DOMException('IndexedDB store is closed', 'InvalidStateError');
+        }
+        try {
+          this.db.close();
+        } catch {
+          // already closed
+        }
+        this.db = freshDb;
+        return freshDb;
+      })
+      .finally(() => {
+        if (this.reopening === pending) this.reopening = null;
+      });
+    this.reopening = pending;
+    return pending;
+  }
+
+  private runOnce<T>(db: IDBDatabase, mode: TxMode, body: (tx: TxHandle) => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let tx: IDBTransaction;
       try {
-        tx = this.db.transaction(PROFILE_STORE_NAME, mode);
+        tx = db.transaction(PROFILE_STORE_NAME, mode);
       } catch (err) {
         reject(err);
         return;
@@ -1430,6 +1490,7 @@ class IndexedDbTxStore implements TxStore {
   }
 
   close(): void {
+    this.closed = true;
     this.db.close();
   }
 }
@@ -1608,7 +1669,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     notices: readonly V4UpgradeNotice[] = [],
     retiredLegacyCheckpoint = false,
   ) {
-    for (const n of notices) this.upgradeNotices.push(n);
+    for (const n of notices) this.pushNotice(n);
     this.retiredLegacyCheckpoint = retiredLegacyCheckpoint;
   }
 
@@ -1622,6 +1683,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
   protected async claimLease(_tx: TxHandle, _runId: string, _retiringStale = false): Promise<boolean> { return true; }
   protected async verifyLease(_tx: TxHandle, _runId: string): Promise<boolean> { return true; }
+  protected async hasActiveForeignLease(_tx: TxHandle, _ownerRunId: string): Promise<boolean> { return false; }
   protected releaseTabLock(_runId: string): void {}
   protected abstract dispose(): void;
 
@@ -1632,33 +1694,44 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     return run;
   }
 
+  protected pushNotice(notice: V4UpgradeNotice): void {
+    if (this.upgradeNotices.some((n) => n.kind === notice.kind && n.detail === notice.detail)) return;
+    this.upgradeNotices.push(notice);
+  }
+
   protected noteRetiredLegacyCheckpoint(schemaVersion: unknown): void {
     this.retiredLegacyCheckpoint = true;
-    this.upgradeNotices.push({
+    this.pushNotice({
       kind: 'retired_legacy_checkpoint',
       detail: `run_checkpoint schemaVersion ${String(schemaVersion)} retired on the v0.7 upgrade`,
     });
   }
 
-  /** Core V2 (D-080): the previous sim schema's mid-run checkpoint is retired with a notice (no v0.7 banner). */
+  /** Core V2 (D-080): a prior sim schema's mid-run checkpoint (v6–v9) is retired with a plain-language notice. */
   protected noteRetiredPriorSimCheckpoint(raw: Record<string, unknown>): void {
-    this.upgradeNotices.push(priorSimCheckpointRetireNotice(raw));
+    this.pushNotice(priorSimCheckpointRetireNotice(raw));
+  }
+
+  protected noteRetiredIncompatibleCheckpoint(): void {
+    this.pushNotice(contentMismatchCheckpointRetireNotice());
   }
 
   protected noteNewerBuild(detail: string): void {
-    this.upgradeNotices.push(newerBuildNotice(detail));
+    this.pushNotice(newerBuildNotice(detail));
   }
 
   /** Reads and normalizes `'profile_v4'`; a newer build's record is reported, never returned. */
-  protected async readStoredProfile(tx: TxHandle): Promise<{ readonly profile: ProfileSaveV4 | null; readonly newer: boolean }> {
+  protected async readStoredProfile(
+    tx: TxHandle,
+  ): Promise<{ readonly profile: ProfileSaveV4 | null; readonly newer: boolean; readonly futureVersion?: number | null }> {
     const raw = await tx.get(PROFILE_V4_KEY);
     if (raw === undefined) return { profile: null, newer: false };
     const res = extractProfileV4FromLegacy(raw);
     if (res.sourceVersion === 'future') {
       this.noteNewerBuild(`${PROFILE_V4_KEY} schemaVersion ${String(res.futureSchemaVersion)}`);
-      return { profile: null, newer: true };
+      return { profile: null, newer: true, futureVersion: res.futureSchemaVersion ?? null };
     }
-    return { profile: res.profile, newer: false };
+    return { profile: seedLegacyZeroThreatPlanesV4(res.profile), newer: false };
   }
 
   async loadProfile(): Promise<ProfileSaveV4 | null> {
@@ -1675,7 +1748,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           this.noteNewerBuild(`squadron_save schemaVersion ${String(res.futureSchemaVersion)}`);
           return null;
         }
-        return res.sourceVersion === 'fresh' ? null : res.profile;
+        return res.sourceVersion === 'fresh' ? null : seedLegacyZeroThreatPlanesV4(res.profile);
       }),
     );
   }
@@ -1684,7 +1757,13 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     await this.enqueue(() =>
       this.store.transaction('readwrite', async (tx) => {
         const stored = await this.readStoredProfile(tx);
-        if (stored.newer) throw new NewerBuildDetectedError(PROFILE_V4_KEY, null);
+        if (stored.newer) {
+          const detail =
+            stored.futureVersion != null
+              ? `${PROFILE_V4_KEY} schemaVersion ${stored.futureVersion}`
+              : PROFILE_V4_KEY;
+          throw new NewerBuildDetectedError(detail, stored.futureVersion ?? null);
+        }
         await tx.put(PROFILE_V4_KEY, normalizeProfileV4(profile));
       }),
     );
@@ -1694,7 +1773,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     return this.enqueue(() =>
       this.store.transaction('readwrite', async (tx) => {
         const stored = await this.readStoredProfile(tx);
-        const current = stored.profile ?? createDefaultProfileV4();
+        const current = seedLegacyZeroThreatPlanesV4(stored.profile ?? createDefaultProfileV4());
         if (stored.newer) return { ok: false, profile: current, reason: 'newer_build' };
         const candidate = mutator(current);
         if (candidate === null) return { ok: false, profile: current };
@@ -1754,6 +1833,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         }
         const stored = await this.readStoredProfile(tx);
         if (stored.newer) return null;
+        let incompatibleValid = false;
         if (decoded.kind === 'valid') {
           if (
             !isSettled(stored.profile, decoded.checkpoint) &&
@@ -1762,14 +1842,21 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           ) {
             return decoded.checkpoint;
           }
-        } else if (decoded.reason === 'legacy') {
-          this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
-        } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
-          this.noteRetiredPriorSimCheckpoint(raw);
+          incompatibleValid = !isSettled(stored.profile, decoded.checkpoint);
         }
         // Stale, incompatible, corrupt or already settled: retire it and tombstone its owner atomically.
         const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
         if (ownerRunId && !(await this.claimLease(tx, ownerRunId, true))) return null;
+        // Emit retirement notices ONLY after lease acquisition succeeds.
+        if (decoded.kind === 'retire') {
+          if (decoded.reason === 'legacy') {
+            this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
+          } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
+            this.noteRetiredPriorSimCheckpoint(raw);
+          }
+        } else if (incompatibleValid) {
+          this.noteRetiredIncompatibleCheckpoint();
+        }
         if (stored.profile !== null) {
           const next = appendSettledRunIdV4(stored.profile.settledRunIds, ownerRunId);
           if (!sameRunIdList(next, stored.profile.settledRunIds)) {
@@ -1811,11 +1898,6 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       this.noteNewerBuild(futureCheckpointDetail(decoded));
       return { ok: false, conflict: 'newer_build', profile: base };
     }
-    if (decoded !== null && decoded.kind === 'retire' && decoded.reason === 'legacy') {
-      this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
-    } else if (decoded !== null && decoded.kind === 'retire' && decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
-      this.noteRetiredPriorSimCheckpoint(raw);
-    }
 
     // Settled runs never write again.
     if (stored.profile !== null && stored.profile.settledRunIds.includes(next.runId)) {
@@ -1825,16 +1907,39 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     if (decoded !== null && decoded.kind === 'valid' && decoded.checkpoint.ownerRunId !== next.runId) {
       return { ok: false, conflict: 'foreign_checkpoint_owner', ownerRunId: decoded.checkpoint.ownerRunId, profile: base };
     }
+    // Fence retired checkpoints whose prior owner still holds an active lease in another tab.
+    if (decoded !== null && decoded.kind === 'retire' && decoded.ownerRunId !== null && decoded.ownerRunId !== next.runId) {
+      if (await this.hasActiveForeignLease(tx, decoded.ownerRunId)) {
+        return { ok: false, conflict: 'tab_lock', profile: base };
+      }
+    }
     const ownsRun = decoded?.kind === 'valid'
       ? await this.verifyLease(tx, next.runId)
       : await this.claimLease(tx, next.runId);
     if (!ownsRun) return { ok: false, conflict: 'tab_lock', profile: base };
+    // Emit retirement notices ONLY after lease verification/acquisition succeeds.
+    if (decoded !== null && decoded.kind === 'retire') {
+      if (decoded.reason === 'legacy') {
+        this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
+      } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
+        this.noteRetiredPriorSimCheckpoint(raw);
+      }
+    }
     // Idempotent retry of the same (or an older) boundary by the same owner.
     if (decoded !== null && decoded.kind === 'valid' && decoded.checkpoint.paidThroughSector >= next.paidThroughSector) {
       return { ok: true, profile: base };
     }
     const merged = stored.profile === null ? callerProfile : mergeProfilesV4(stored.profile, callerProfile);
-    const persisted: ProfileSaveV4 = { ...normalizeProfileV4(merged), updatedAtIso: nowIso() };
+    const normalized = normalizeProfileV4(merged);
+    const retiredOwnerRunId =
+      decoded !== null && decoded.kind === 'retire' && decoded.ownerRunId !== null && decoded.ownerRunId !== next.runId
+        ? decoded.ownerRunId
+        : null;
+    const persisted: ProfileSaveV4 = {
+      ...normalized,
+      settledRunIds: appendSettledRunIdV4(normalized.settledRunIds, retiredOwnerRunId),
+      updatedAtIso: nowIso(),
+    };
     await tx.put(PROFILE_V4_KEY, persisted);
     await tx.put(RUN_CHECKPOINT_KEY, next);
     return { ok: true, profile: persisted };
@@ -1860,8 +1965,10 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (matching && !(await this.verifyLease(tx, req.runId))) throw new RunLeaseConflictError(req.runId);
         const deleteOwn = matching && req.deleteCheckpointRunId === req.runId;
         const base = stored.profile === null ? req.profile : mergeProfilesV4(stored.profile, req.profile);
-        const settledProfile = (req.practiceBuilds ?? []).reduce(
-          recordPracticeBuildSnapshot, settleRunIntoProfileV4(base, req),
+        const settledProfile = normalizeProfileV4(
+          (req.practiceBuilds ?? []).reduce(
+            recordPracticeBuildSnapshot, settleRunIntoProfileV4(base, req),
+          ),
         );
         await tx.put(PROFILE_V4_KEY, settledProfile);
         if (deleteOwn) await tx.delete(RUN_CHECKPOINT_KEY);
@@ -2098,9 +2205,11 @@ interface RunLease {
   token: string;
   // undefined means Web Locks are unavailable. null means another tab holds the lock.
   unlock?: (() => void) | null;
+  retired?: boolean;
 }
 
-const leaseName = (runId: string): string => `fire-sharker:run-lease:${runId}`;
+const LEASE_PREFIX = 'fire-sharker:run-lease:';
+const leaseName = (runId: string): string => `${LEASE_PREFIX}${runId}`;
 // Two adapters in the same document are not a reload.
 const liveTokens = new Set<string>();
 
@@ -2109,6 +2218,34 @@ function sessionToken(runId: string): string | null {
     return typeof window === 'undefined' ? null : window.sessionStorage.getItem(leaseName(runId));
   } catch {
     return null;
+  }
+}
+
+/** Removes stale `fire-sharker:run-lease:*` keys from `sessionStorage`, keeping live tokens and `keepRunId`. */
+function pruneStaleSessionLeases(keepRunId?: string, removeRunId?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ss = window.sessionStorage;
+    const keepKey = keepRunId !== undefined ? leaseName(keepRunId) : null;
+    if (removeRunId !== undefined) {
+      const targetKey = leaseName(removeRunId);
+      if (targetKey !== keepKey) {
+        const token = ss.getItem(targetKey);
+        if (token !== null && !liveTokens.has(token)) ss.removeItem(targetKey);
+      }
+    }
+    if (typeof ss.length !== 'number' || typeof ss.key !== 'function') return;
+    const staleKeys: string[] = [];
+    for (let i = 0; i < ss.length; i += 1) {
+      const key = ss.key(i);
+      if (key === null || !key.startsWith(LEASE_PREFIX) || key === keepKey) continue;
+      const token = ss.getItem(key);
+      if (token !== null && liveTokens.has(token)) continue;
+      staleKeys.push(key);
+    }
+    for (const key of staleKeys) ss.removeItem(key);
+  } catch {
+    // optional
   }
 }
 
@@ -2163,11 +2300,19 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     notices: readonly V4UpgradeNotice[],
     retiredLegacyCheckpoint: boolean,
   ) {
-    super(new IndexedDbTxStore(db), notices, retiredLegacyCheckpoint);
-    db.onversionchange = () => {
-      options?.onVersionChange?.();
-      this.close();
+    const attachVersionChange = (database: IDBDatabase): IDBDatabase => {
+      database.onversionchange = () => {
+        options?.onVersionChange?.();
+        this.close();
+      };
+      return database;
     };
+    const reopen = async (): Promise<IDBDatabase> => {
+      const { db: freshDb } = await openDatabaseV4(options);
+      return attachVersionChange(freshDb);
+    };
+    super(new IndexedDbTxStore(db, reopen), notices, retiredLegacyCheckpoint);
+    attachVersionChange(db);
     requestPersistentStorage();
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', this.onPageHide);
@@ -2189,10 +2334,13 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       committed = true;
       if (this.lease === claim) {
         liveTokens.add(claim.token);
+        pruneStaleSessionLeases(runId);
         if (typeof window !== 'undefined') {
           try { window.sessionStorage.setItem(leaseName(runId), claim.token); } catch { /* optional */ }
         }
         this.heartbeat = setInterval(this.renewLease, LEASE_MS / 3);
+      } else if (claim.retired) {
+        pruneStaleSessionLeases(this.lease?.runId, runId);
       }
       return result;
     } finally {
@@ -2200,6 +2348,19 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       if (!committed && this.lease === claim) this.lease = null;
       if (this.lease !== claim) claim.unlock?.();
     }
+  }
+
+  protected override async hasActiveForeignLease(tx: TxHandle, ownerRunId: string): Promise<boolean> {
+    if (this.lease?.runId === ownerRunId) return false;
+    const current = await tx.get(RUN_LEASE_KEY);
+    const unexpired = isRecord(current) && current.runId === ownerRunId &&
+      typeof current.expiresAt === 'number' && current.expiresAt > Date.now();
+    if (!unexpired) return false;
+    const sameSession = typeof current.token === 'string' &&
+      current.token === sessionToken(ownerRunId) && !liveTokens.has(current.token);
+    if (sameSession) return false;
+    this.onTabLockConflict?.(ownerRunId);
+    return true;
   }
 
   private async writeLease(tx: TxHandle, lease: RunLease): Promise<void> {
@@ -2225,6 +2386,7 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
         this.onTabLockConflict?.(runId);
         return false;
       }
+      if (claim) claim.retired = true;
       return true;
     }
     const claim = this.pendingClaim;
@@ -2275,6 +2437,7 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     // Keep the reload token if Chromium aborts the pagehide transaction.
     if (!unloading && sessionToken(runId) === lease.token) {
       try { window.sessionStorage.removeItem(leaseName(runId)); } catch { /* optional */ }
+      pruneStaleSessionLeases();
     }
     // Start synchronously before db.close(). A delayed release must never erase a successor.
     void this.store.transaction('readwrite', async (tx) => {
@@ -2391,7 +2554,7 @@ function decodeFileStoreV4(raw: string | null): DecodedFileStoreV4 {
   const routeSaveRecord = (doc: unknown): void => {
     if (!isRecord(doc)) throw new FileStoreErrorV4('Save store is corrupt: not a save record', 'load');
     const version = doc.schemaVersion;
-    if (typeof version === 'number' && version > PROFILE_SAVE_SCHEMA_VERSION) {
+    if (typeof version === 'number' && Number.isInteger(version) && version > PROFILE_SAVE_SCHEMA_VERSION) {
       throw new NewerBuildDetectedError(`save schemaVersion ${version}`, version);
     }
     if (version === PROFILE_SAVE_SCHEMA_VERSION) {
@@ -2406,7 +2569,7 @@ function decodeFileStoreV4(raw: string | null): DecodedFileStoreV4 {
   };
 
   if (parsed.formatVersion !== undefined) {
-    if (typeof parsed.formatVersion === 'number' && parsed.formatVersion > FILE_STORE_FORMAT_VERSION_V4) {
+    if (typeof parsed.formatVersion === 'number' && Number.isInteger(parsed.formatVersion) && parsed.formatVersion > FILE_STORE_FORMAT_VERSION_V4) {
       throw new NewerBuildDetectedError(`store format version ${parsed.formatVersion}`, parsed.formatVersion);
     }
     if (parsed.formatVersion !== FILE_STORE_FORMAT_VERSION_V4 && !FILE_STORE_FORMAT_VERSIONS_LEGACY.includes(parsed.formatVersion as number)) {
@@ -2454,6 +2617,8 @@ function decodeFileStoreV4(raw: string | null): DecodedFileStoreV4 {
           kind: 'retired_legacy_checkpoint',
           detail: `run_checkpoint schemaVersion ${String(decoded.schemaVersion)} retired on the v0.7 upgrade`,
         });
+      } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(checkpoint)) {
+        notices.push(priorSimCheckpointRetireNotice(checkpoint));
       }
     } else {
       // 'valid', 'future' and not-yet-inspected V4 records are kept exactly as found.

@@ -157,4 +157,39 @@ describe('renderer load recovery', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(snapshot()).toMatchObject({ screen: 'title', sectorLoadError: null });
   });
+
+  it('N22-6 & O12-7: passes sectorOriginScrollPx on mid-sector remount/retry and publishes preparingSector while warming', async () => {
+    let finishPrepare!: () => void;
+    let contextListener: ((lost: boolean) => void) | null = null;
+    const first = {
+      ...display(),
+      setContextLossListener: vi.fn((fn: ((lost: boolean) => void) | null) => {
+        contextListener = fn;
+      }),
+      isContextLost: vi.fn(() => false),
+    };
+    const second = display();
+    second.prepareSector.mockImplementation(() => new Promise<void>((resolve) => { finishPrepare = resolve; }));
+    const { snapshot } = await launch(
+      vi.fn(() => second as unknown as PixiRenderer).mockReturnValueOnce(first as unknown as PixiRenderer),
+    );
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().preparingSector).toBe(false);
+
+    // Advance mid-sector so totalScrollPxFx differs from sectorStartScrollPxFx.
+    const world = window.__FIRE_SHARKER__!.getWorldState()!;
+    world.timeline.sectorStartScrollPxFx = 100 * 256;
+    world.timeline.totalScrollPxFx = 420 * 256;
+
+    // Trigger WebGL context loss and let the 5 s restore deadline remount the canvas.
+    (contextListener as ((lost: boolean) => void) | null)?.(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(second.prepareSector).toHaveBeenCalledWith('sec_1_emerald_foothills', 420, 100);
+    expect(snapshot().preparingSector).toBe(true);
+
+    finishPrepare();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().preparingSector).toBe(false);
+  });
 });

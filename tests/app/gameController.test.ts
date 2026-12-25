@@ -367,7 +367,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(stored.contentHash).toBe(CONTENT_HASH);
     expect(stored.ownerRunId).toBe(internal.runId);
     expect(stored.launchSpec).toEqual(internal.activeLaunchSpec);
-    expect(stored.inputLog).toHaveLength(2); // one recorded tick (P1 + P2 masks)
+    expect(stored.inputLog).toEqual([]);
     expect(stored.draftCommands).toEqual([]);
     expect(stored.reachedBossIds).toEqual([]);
     expect(stored.maxSectorIndex).toBe(0); // direct combat from Sector 1 caps the run at S1
@@ -2702,5 +2702,286 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       0.04,
     );
     expect(soloBurst.triggers.map((t) => t.sfx)).toEqual(['wingman_flank_dart', 'shot_flame_max']);
+  });
+
+  /* ──────────────────────────────────────────────────────────────────────── */
+  /* Phase 4-C Hardening regressions                                          */
+  /* ──────────────────────────────────────────────────────────────────────── */
+
+  it('O12-4 / N22-3: retries failed settlements on openTitle, startSortie, commitSectorCheckpoint and restores checkpoint on failed abort', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint({ seed: 901 });
+    const storage = internal.storage!;
+    const run1 = internal.runId;
+    const settleSpy = vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk offline'));
+    c.actions.abortToFlightDeck();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await Promise.resolve();
+    // Non-lease failure on abort restores the resumable checkpoint on the Flight Deck.
+    expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('disk offline');
+
+    // Recover storage: launching a new sortie retries the pending settlement BEFORE executeStartSortie.
+    settleSpy.mockRestore();
+    await launch(c, { mode: 'solo', weapons: ['wpn_spread', null], seed: 902 });
+    const persisted = (await storage.loadProfile())!;
+    expect(persisted.settledRunIds).toContain(run1);
+    expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
+
+    // Now fail a Debrief settlement and verify openTitle() retries it when returning to the Flight Deck.
+    const run2 = internal.runId;
+    addScore(dbg().getWorldState()!, 3_300, CONTENT_REGISTRY);
+    const spy2 = vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new Error('io glitch'));
+    await internal.handleSortieEnd('victory');
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().debrief?.rewardsBanked).toBe(false);
+    spy2.mockRestore();
+    c.actions.openTitle();
+    await internal.storageQueue;
+    expect((await storage.loadProfile())?.settledRunIds).toContain(run2);
+    expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
+  });
+
+  it('N22-4 & O06-5: credits local online pilot weapon/build only, prefers P1 on same-plane local 2P, and preserves peakWeaponLevel', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    // 1. Local 2P on same plane prefers P1 build and preserves true peakWeaponLevel after level drop.
+    dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_spread', startWeaponLevel: 1, seed: 903 });
+    const world = dbg().getWorldState()!;
+    world.players[0].weaponLevel = 5;
+    world.players[0].upgradeMask = 0b001;
+    world.players[1].weaponLevel = 3;
+    world.players[1].upgradeMask = 0b010;
+    internal.stepWorldOnce(world, 0, 0);
+    // Simulate death dropping P1 back to Lv 1 before settlement.
+    world.players[0].weaponLevel = 1;
+    await internal.handleSortieEnd('game_over');
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().profileV4.practiceSnapshots.wpn_spread).toMatchObject({
+      weaponId: 'wpn_spread',
+      weaponLevel: 5,
+      upgradeMask: 0b001,
+    });
+
+    // 2. Online launch as pilot 1 (wpn_chakram) with partner pilot 0 (wpn_beam) credits [wpn_chakram, wpn_beam]
+    //    and ONLY pilot 1's practice build (never overwriting partner's plane snapshot).
+    const c2 = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const int2 = internalsOf(c2);
+    (int2 as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: () => void; finished: () => void; close: () => void } }).online = {
+      view: { pilot: 1, finished: [false, false], held: [false, false], campaign: 'core' },
+      hold: vi.fn(),
+      finished: vi.fn(),
+      close: vi.fn(),
+    };
+    dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_beam', p2Weapon: 'wpn_chakram', startWeaponLevel: 2, seed: 904 });
+    const w2 = dbg().getWorldState()!;
+    w2.players[0].upgradeMask = 0b001;
+    w2.players[1].upgradeMask = 0b100;
+    w2.players[1].weaponLevel = 4;
+    int2.stepWorldOnce(w2, 0, 0);
+    w2.players[1].weaponLevel = 2;
+    addScore(w2, 5_000, CONTENT_REGISTRY);
+    await int2.handleSortieEnd('victory');
+    await int2.storageQueue;
+    const p2 = c2.hudStore.getSnapshot().profileV4;
+    expect(p2.lastP1Weapon).toBe('wpn_chakram');
+    expect(p2.highScores[0]?.weaponId).toBe('wpn_chakram');
+    expect(p2.practiceSnapshots.wpn_chakram).toMatchObject({ weaponId: 'wpn_chakram', weaponLevel: 4, upgradeMask: 0b100 });
+    expect(p2.practiceSnapshots.wpn_beam).toBeUndefined();
+  });
+
+  it('N08-1: debrief sectorNoHit is true only on victory without boss timeout', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    // Game over with sectorNoHitValid === true still yields sectorNoHit: false.
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 905 });
+    const w1 = dbg().getWorldState()!;
+    w1.timeline.sectorNoHitValid = true;
+    await internal.handleSortieEnd('game_over');
+    expect(c.hudStore.getSnapshot().debrief?.sectorNoHit).toBe(false);
+
+    // Victory with boss.timedOut === true yields sectorNoHit: false.
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 906 });
+    const w2 = dbg().getWorldState()!;
+    w2.timeline.sectorNoHitValid = true;
+    w2.boss.timedOut = true;
+    await internal.handleSortieEnd('victory');
+    expect(c.hudStore.getSnapshot().debrief?.sectorNoHit).toBe(false);
+
+    // Victory with sectorNoHitValid === true and !boss.timedOut yields sectorNoHit: true.
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 907 });
+    const w3 = dbg().getWorldState()!;
+    w3.timeline.sectorNoHitValid = true;
+    w3.boss.timedOut = false;
+    await internal.handleSortieEnd('victory');
+    expect(c.hudStore.getSnapshot().debrief?.sectorNoHit).toBe(true);
+  });
+
+  it('O12-6: hung settlement surfaces Debrief with rewardsBanked=false after 4 s and upgrades cleanly when it settles', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+      const internal = internalsOf(c);
+      const storage = internal.storage!;
+      const realCommit = storage.commitSortieSettlement.bind(storage);
+      let releaseCommit!: () => void;
+      const gate = new Promise<void>((resolve) => { releaseCommit = resolve; });
+      vi.spyOn(storage, 'commitSortieSettlement').mockImplementationOnce(async (req) => {
+        await gate;
+        return realCommit(req);
+      });
+      dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 908 });
+      addScore(dbg().getWorldState()!, 4_400, CONTENT_REGISTRY);
+      const endPromise = internal.handleSortieEnd('victory');
+      expect(c.hudStore.getSnapshot().debrief).toBeNull();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(c.hudStore.getSnapshot().debrief).toMatchObject({ outcome: 'victory', rewardsBanked: false, score: 4_400 });
+      expect(c.hudStore.getSnapshot().storageWarning).toContain('longer than expected');
+      releaseCommit();
+      await endPromise;
+      await internal.storageQueue;
+      expect(c.hudStore.getSnapshot().debrief).toMatchObject({ outcome: 'victory', rewardsBanked: true, highScoreRank: 1 });
+      expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('O12-8, O12-9, O13-3, O15-5, N15-6, N22-7, N22-8, N23-3, O18-4: hardening invariants across settings, Refit lease loss, Drop-In default, kineticTempo, caching & preload errors', async () => {
+    // 1. N22-7: loadProfile() failure during init() surfaces warning and continues cleanly with defaults.
+    const failingStorage = memStorage();
+    vi.spyOn(failingStorage, 'loadProfile').mockRejectedValueOnce(new Error('idb read glitch'));
+    const cInit = await bootOverDb({ disableRenderer: true, storage: failingStorage });
+    expect(cInit.hudStore.getSnapshot().storageWarning).toContain('idb read glitch');
+    expect(cInit.hudStore.getSnapshot().screen).toBe('title');
+
+    // 2. O12-9 & O13-3: non-settlement failure clears on next same-scope success and does NOT block flushPendingStorage.
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const storage = internal.storage!;
+    vi.spyOn(storage, 'commitProfileMutation').mockRejectedValueOnce(new Error('settings io error'));
+    c.actions.updateSettings({ muted: true });
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('settings io error');
+    // O13-3: non-settlement error must NOT reject flushPendingStorage.
+    await expect(internal.flushPendingStorage()).resolves.toBeUndefined();
+    // Next settings save clears the scoped settings warning.
+    c.actions.updateSettings({ muted: true });
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
+
+    // N23-3: updateSettings surfaces res.reason === 'newer_build'.
+    vi.spyOn(storage, 'commitProfileMutation').mockResolvedValueOnce({
+      ok: false,
+      profile: c.hudStore.getSnapshot().profileV4,
+      reason: 'newer_build',
+    });
+    c.actions.updateSettings({ reducedFlash: true });
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('newer build');
+
+    // 3. O13-2 / N23-1: selectWeapon materializes legacy Threat-0 clearedCampaignPlanes before changing lastP1Weapon.
+    await dbg().setProfileV4({
+      lastP1Weapon: 'wpn_beam',
+      clearedBossIds: ['boss_s10_crimson_sovereign'],
+      reachedBossIds: ['boss_s10_crimson_sovereign'],
+    });
+    c.actions.selectWeapon(0, 'wpn_spread');
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().profileV4.lastP1Weapon).toBe('wpn_spread');
+    expect(c.hudStore.getSnapshot().profileV4.clearedCampaignPlanes).toEqual(['wpn_beam']);
+
+    // 4. N15-6: Drop-In without startSectorId defaults cleanly to DROP_IN_ACTS[0] (always unlocked).
+    const dropInWorld = await launch(c, { mode: 'solo', runKind: 'drop_in', weapons: ['wpn_chakram', null], seed: 909 });
+    expect(dropInWorld.timeline.sectorId).toBe('sec_1_emerald_foothills');
+
+    // 5. O15-5: kineticTempo exposes overhaulRegs[2] for wpn_chakram and 0 for other planes.
+    dropInWorld.players[0].overhaulRegs[2] = 4;
+    dropInWorld.players[1].weaponId = 'wpn_spread';
+    dropInWorld.players[1].overhaulRegs[2] = 4;
+    c.actions.setPaused(true);
+    c.actions.setPaused(false);
+    expect(c.hudStore.getSnapshot().pilots[0].kineticTempo).toBe(4);
+    expect(c.hudStore.getSnapshot().pilots[1].kineticTempo).toBe(0);
+
+    // 6. O12-8: losing save lease while in RefitOffer sets paused=true when bay closes into Playing.
+    openSectorRefitOffer(dropInWorld, CONTENT_REGISTRY, 0);
+    storage.onTabLockConflict?.(internal.runId);
+    expect(c.hudStore.getSnapshot().paused).toBe(false);
+    while (dropInWorld.phase === 'RefitOffer') {
+      c.actions.submitDraftCommand(0, 'pick_0');
+    }
+    expect(dropInWorld.phase).toBe('Playing');
+    expect(c.hudStore.getSnapshot().paused).toBe(true);
+
+    // 7. N22-8: runCheckpoint HUD object is cached while checkpoint ref is unchanged.
+    internal.commitSectorCheckpoint(dropInWorld);
+    await internal.storageQueue;
+    const cpHud1 = c.hudStore.getSnapshot().runCheckpoint;
+    c.actions.setPaused(true);
+    const cpHud2 = c.hudStore.getSnapshot().runCheckpoint;
+    expect(cpHud1).not.toBeNull();
+    expect(cpHud2).toBe(cpHud1);
+
+    // 8. O18-4: vite:preloadError surfaces stale-deploy reload warning cleanly.
+    const preloadEvent = new Event('vite:preloadError', { cancelable: true });
+    window.dispatchEvent(preloadEvent);
+    expect(preloadEvent.defaultPrevented).toBe(true);
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('newer version');
+  });
+
+  it('N22-5 & O12-7: connectRoom cancels pending local launch and raiseSectorLoadError holds online room until resolved', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    // Block profileWriteQueue so startSortie waits asynchronously, then call connectRoom.
+    const realCommit = internal.storage!.commitProfileMutation.bind(internal.storage!);
+    let releaseProfile!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseProfile = resolve; });
+    vi.spyOn(internal.storage!, 'commitProfileMutation').mockImplementationOnce(async (fn) => {
+      await gate;
+      return realCommit(fn);
+    });
+    c.actions.selectWeapon(0, 'wpn_beam');
+    c.actions.startSortie({ mode: 'solo', weapons: ['wpn_beam', null] });
+    // Connect online room while local startSortie is queued: transitionSeq++ cancels the local launch.
+    const origWs = globalThis.WebSocket;
+    (globalThis as unknown as { WebSocket: unknown }).WebSocket = class {
+      readyState = 0;
+      close() {}
+      send() {}
+    };
+    try {
+      c.connectRoom('', 'core');
+      releaseProfile();
+      await internal.storageQueue;
+      await Promise.resolve();
+      expect(c.hudStore.getSnapshot().screen).toBe('title');
+      expect(dbg().getWorldState()).toBeNull();
+      // Local startSortie and resumeCheckpoint bail out while online !== null.
+      c.actions.startSortie({ mode: 'solo', weapons: ['wpn_spread', null] });
+      expect(c.hudStore.getSnapshot().screen).toBe('title');
+    } finally {
+      c.closeRoom();
+      (globalThis as unknown as { WebSocket: unknown }).WebSocket = origWs;
+    }
+
+    // O12-7: raiseSectorLoadError calls online.hold(true) and finishSectorPrewarm releases with online.hold(false).
+    const holdSpy = vi.fn();
+    (internal as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: typeof holdSpy; close: () => void } }).online = {
+      view: { pilot: 0, finished: [false, false], held: [false, false], campaign: 'core' },
+      hold: holdSpy,
+      close: vi.fn(),
+    };
+    dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_beam', seed: 910 });
+    (internal as unknown as { raiseSectorLoadError(e: unknown): void }).raiseSectorLoadError({
+      sectorId: 'sec_1_emerald_foothills',
+      kind: 'assets',
+      message: 'missing pack',
+      failedPacks: ['core'],
+      tileKitFailed: false,
+    });
+    expect(holdSpy).toHaveBeenCalledWith(true);
+    (internal as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
+    expect(holdSpy).toHaveBeenCalledWith(false);
   });
 });
