@@ -64,13 +64,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s1.json',
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
-    hashes: [ // w11-f2 + G4-C: re-pinned classic_s1-landmarks (CVD-safe control tower + corrugated vault_sheds)
-      '72b2db378fcb41da2a31329cf905346ee97da0b604aba6efda51ea98163f6477',
-      'a879ee6916b668ea9e473cd6c7c93c2a8f88ca28ee7b593fd09b53777bc7fc6d',
-      '8dc645cccf242220615d8a81b8488d001879f76cc75a5bb2dd9af31784e00e52',
-      'a64034e51cbc49d87c975419e57a4befa8dfeb38fc170c9dc79c4841aa0125bb',
+    hashes: [ // P2-E (N03-6): stripped #e8c282 pad on s1_wreck, flipped middle runway crater, feathered tarmac_patch, softened nb3_s1_basalt contrast
+      '5b9642a398f9ddfd00b7eef3c82f3c3bc7747b2e6b9ef17b144dbdd19258ce91',
+      '930c26fd04866e82b80a2bd0011ac1999de8a7f79140787ff405b5f88b764349',
+      'f95ad795e600c807c83c5f2a9a38c938c773793a92a79780f532dd6b44688cd3',
+      '18580f18399f31b19d0cf221719b0c83a01258a4567522a4325c6bfd2cb9fbab',
       '1a7acdee4e2aa35d3fa33e986d559569195e4e932cad13a1528664f0a80ca3d4',
-    ], // end G4-C
+    ], // end P2-E
     landmarks: { min: 8, max: 14, types: 6 },
     blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
     // f3: no exemptions any more (hangar row renamed vault_sheds with muted brick bands; the transport's chocks recoloured)
@@ -81,9 +81,9 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s3.json',
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
-    hashes: [ // w11-f2 + G4-B: re-pinned classic_s3-landmarks (organic coastal surf edges replacing white sticker rings)
-      '754082c1c2df8e4cac4bbbe2913e8d8e84f3f79d4a383f937f9999f3cc91eed4',
-      '83b6e59003360eaf8ad8fc1fe7a80ef618b533ca0025999036cb65e1114b75a1',
+    hashes: [ // P2-E (N03-5): swapped start sandbar SEA_FOAM oval to REEF/SHELF + staggered D5 weave localY across sea variants
+      'b1edcdde68bd5214d727ee373950327653e57aa631e3ed6f37146000306c2d4e',
+      '108d24ed30386cf8f68224cd9892d77844dd6620b4fc1c68b5c6210ec1a34a1c',
       '37f4fdda9eb8ae0a098b1eba9898dc06534153633bf2bbf5b44d25a25f5c935d',
       'e8f63abb030fdcee50550453495f33aa7eff56d81d4bcc22c92317047a5d55b7',
       'b85f6ae4e2355c5cb9b62994013637f18d940b72957927920e4b7f7d8068b948',
@@ -188,13 +188,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s4.json',
     subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
     landmarkPack: 'assets/sprites/classic_s4-landmarks',
-    hashes: [ // G1-D: re-pinned classic_s4 (terraced canyon rock plinths/rim outcrops under r26/r32/r104 chasm-edge ground spawns)
-      'bc90ad99533f1fcb1d63932e8e7a868a0d1a2bd81deeca8c78c3939db4bb328e',
-      '51910f10e01b5d23bd94aaea2e5b0043bc51689f7dcb30ec7cfe02d1b1d44b67',
-      'cf744f3d2e56f12481e6e2cc5440f08592e65b00f2917627650a8fb2c4cae8cc',
+    hashes: [ // P2-E (N03-7): cleaned canyon_scrub border dots, added depotSouth on yard_c, shifted r:218 crawler pad off rails, restricted water_tower to PLATEAU
+      'cea9842ea49c087dfa720f3e461620a5cf74bc3f8202c49fdad94df9f3ba6fa3',
+      '7e7f47b075d2c8234ff36e9a65ee60fc298fde8e45fec9d2bcfa3cc7c41e98b1',
+      'fc24a40fff87b5adcb6cfa8f84bcb8b0d048be545621344eafb193773bb88c2b',
       '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
       '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
-    ], // end G1-D
+    ], // end P2-E
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4200, // crosses the dual-chasm viaducts, bastions, steel trusses, and canyon plateau
   },
@@ -205,13 +205,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s5.json',
     subPalettes: ['sea', 'olive', 'earth', 'base'],
     landmarkPack: 'assets/sprites/classic_s5-landmarks',
-    hashes: [ // G4-B: re-pinned classic_s5 (crisp 1x warm shadows, warm Mediterranean palette, CVD-safe weathered helipad)
-      '27621315bbc0e77ebd2f3b7fa815c7bf3594f356d083448490bd880b89b789a7',
-      '03f795ad7f172c43a86fbe58ebe43ef2b312eb0f7ff9afb95c13a60ff1e3c46f',
-      '8d8b0a66441511c569e209fe5243da36eee7a4836fc6b069ed6c0feebf06dfa1',
-      'a543a62c3ecaafb9a07d0b6b326fd7e7e056596fb44220dd41c73bb2da884300',
+    hashes: [ // P2-E (N03-3/N03-8): warm #6a7066 concrete shadows [C1,A2]/[C0,A2], concrete pads under hospital_tents, stripped obs_tower stray corner debris
+      '8836ba27f4fdfbe5139d6b8c3e478255034ea24488a6548694ad1a9f8e75a31b',
+      '71a3ab87024056300954163b51e560951170c5c4da9dea13cd8ef24deeaa8b9b',
+      '041bc4f0b0540fb1ab48457e78544e7239fd771d9c0ae9f99b1d338f69cb77fc',
+      '7d0b0aa92a1b086c0259d4da02f29a8502ab04cdba762ebdb68a6dd60046b69b',
       '58678e899e9e0869baf3e9e913c6b34521cad8f8f10a48b6295d2dc1ca9fb35d',
-    ], // end G4-B
+    ], // end P2-E
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 2400, // crosses Moat Crossing #1, bridge, concrete quays, olive groves and dry grass
   },

@@ -47,7 +47,7 @@ export function paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWat
     [E3, E0], [E2, E0], [E1, E0], [E0, K],
     [L3, L0], [L2, L0], [L1, RF2], [L0, RF1],
     [SB3, SB0], [SB2, L0], [SB1, RF2], [SB0, RF1],
-    [C1, A1], [C0, A1], [A2, A0], [A1, A0], [A0, RF0],
+    [C1, A2], [C0, A2], [A2, A0], [A1, A0], [A0, RF0],
     [RF3, RF1], [RF2, RF0], [RF1, K], [RF0, K],
     [N1, O1], [N0, O0],
   ]);
@@ -540,6 +540,36 @@ export function paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWat
         if ((x % 8) === 0) putLand(x, wR, E0);
       }
     }
+  }
+
+  // ── 2b. Ground hospital_tents cleanly onto concrete hardstand aprons (no half-grass split or wall overlap) ────
+  for (const lm of landmarks) {
+    if (!/hospital_tents/.test(lm.id)) continue;
+    const px0 = lm.x + 1 - 3;
+    const px1 = lm.x + 1 + lm.w + 3;
+    const pR0 = (lm.y - lm.h) + 8 - 3;
+    const pR1 = lm.y + 8 + 3;
+    for (let R = pR0; R < pR1; R++) {
+      for (let x = px0; x < px1; x++) {
+        if (!inB(x, R) || isWaterCode(get(x, R))) continue;
+        const dW = x - px0, dE = px1 - 1 - x;
+        const dS = R - pR0, dN = pR1 - 1 - R;
+        let c = C0;
+        if (dN === 0 || dW === 0) c = L3;
+        else if (dN === 1 || dW === 1) c = C1;
+        else if (dS === 0 || dE === 0) c = A2;
+        else if ((x & 15) === 0 || (R & 15) === 0) c = A2;
+        putLand(x, R, c);
+      }
+      // Subtle 2-px SE cast shadow off the concrete apron edge onto surrounding grass/earth
+      putShadow(px1, R - 1);
+      putShadow(px1 + 1, R - 2);
+    }
+    for (let x = px0 + 1; x <= px1; x++) {
+      putShadow(x, pR0 - 1);
+      putShadow(x + 1, pR0 - 2);
+    }
+    markBuilt(px0 - 2, pR0 - 3, (px1 - px0) + 6, (pR1 - pR0) + 5);
   }
 
   // ── 3. Canal Bridges & E-W Gully Causeway (r38) ────────────────────────────────────────────────────────────────

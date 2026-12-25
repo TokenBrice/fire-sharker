@@ -66,7 +66,7 @@ export function define({ P }) {
   const SAND_CODES = new Set([D[2], D[3], D[4]]);
   const nb3Sand = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_sand.png', [D[2], D[3], D[4]], { prefix: 'nb3_s1_sand', toneMap: [0, 1, 1, 2] });
   const nb3Rock = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_rock.png', [R[1], R[2], R[3], R[4]], { prefix: 'nb3_s1_rock', toneMap: [0, 1, 2, 3] });
-  const nb3Basalt = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_rock.png', [R[10], R[11], R[12], R[13]], { prefix: 'nb3_s1_basalt', toneMap: [0, 1, 2, 2] });
+  const nb3Basalt = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_rock.png', [R[11], R[11], R[12], R[13]], { prefix: 'nb3_s1_basalt', toneMap: [0, 1, 2, 2] });
   const nb3Cracked = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [D[8], D[9], D[10]], { prefix: 'nb3_s1_cracked', toneMap: [0, 1, 1, 2] });
   const nb3Dirt = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [D[5], D[6], D[7]], { prefix: 'nb3_s1_dirt', toneMap: [0, 1, 1, 2] });
   const nb3Scrub = loadNb3BiomeTiles32(ROOT, 'nb3_classic_alpine_grass.png', [R[6], R[7], R[8]], { prefix: 'nb3_s1_scrub', toneMap: [0, 1, 2] });
@@ -96,7 +96,45 @@ export function define({ P }) {
       [CONCRETE]: kit.bases('concrete').map((id) => [id, kit.tile(id)]),
       [WALL]: kit.bases('concrete').map((id) => [`wall_${id}`, kit.tile(id)]),
     }),
-    extras: (kit) => [...new Set(markings.values())].sort().map((id) => [id, kit.tile(id)]),
+    extras: (kit) => {
+      const transpose16 = (src) => {
+        const out = new Uint8Array(256);
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) out[y * 16 + x] = src[x * 16 + y];
+        return out;
+      };
+      const featherTarmacPatch = (src) => {
+        const out = src.slice();
+        // Feather rigid rectangular tarmac_patch into a weathered, corner-rounded tar repair (softened H[0] seam)
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+          const p = y * 16 + x;
+          const isCorner = (x === 3 || x === 11 || x === 12) && (y === 4 || y === 10 || y === 11);
+          if (isCorner) { out[p] = H[2]; continue; }
+          if (out[p] === H[0]) {
+            // Break up continuous dark box border into subtle weathered tar crack pixels
+            out[p] = ((x + y) % 3 === 0) ? H[0] : (x === 12 || y === 11 ? H[2] : H[1]);
+          } else if (out[p] === H[1]) {
+            const edge = x === 3 || x === 11 || y === 4 || y === 10;
+            if (edge && ((x * 5 + y * 3) & 3) === 0) out[p] = H[2];
+          } else if (out[p] === H[2]) {
+            // Soft mottled transition pixels just outside the weathered patch perimeter
+            const near = x >= 2 && x <= 12 && y >= 3 && y <= 11 && (x === 2 || y === 3 || x === 12 || y === 11);
+            if (near && ((x * 7 + y * 5) % 5 === 0)) out[p] = H[1];
+          }
+        }
+        return out;
+      };
+      const flipMap = {
+        rwy_crater_flip_nw: 'rwy_crater_nw',
+        rwy_crater_flip_ne: 'rwy_crater_sw',
+        rwy_crater_flip_sw: 'rwy_crater_ne',
+        rwy_crater_flip_se: 'rwy_crater_se',
+      };
+      return [...new Set(markings.values())].sort().map((id) => {
+        if (flipMap[id]) return [id, transpose16(kit.tile(flipMap[id]))];
+        if (id === 'tarmac_patch') return [id, featherTarmacPatch(kit.tile(id))];
+        return [id, kit.tile(id)];
+      });
+    },
     transitions: PAIRS.map(([lo, up, pair]) => ({ lo, up, name: up === WALL ? `wall_${pair}` : pair, make: (m, kit) => kit.wang(pair, m) })),
     composeTile({ nw, ne, sw, se }, kit) {
       const c = [nw, ne, sw, se];
@@ -255,8 +293,9 @@ function runwayMarkings() {
   for (let i = iw; i <= ie; i++) { put(i, -1, 'rwy_chevron'); put(i, 0, 'rwy_chevron'); put(i, 1, 'rwy_bar'); put(i, 2, 'rwy_threshold'); put(i, 3, 'rwy_threshold'); }
   for (const j of [9, 10]) { put(iw + 1, j, 'rwy_aim'); put(ie - 1, j, 'rwy_aim'); }
   const crater = (i, j) => { put(i, j + 1, 'rwy_crater_nw'); put(i + 1, j + 1, 'rwy_crater_ne'); put(i, j, 'rwy_crater_sw'); put(i + 1, j, 'rwy_crater_se'); };
+  const craterFlip = (i, j) => { put(i, j + 1, 'rwy_crater_flip_nw'); put(i + 1, j + 1, 'rwy_crater_flip_ne'); put(i, j, 'rwy_crater_flip_sw'); put(i + 1, j, 'rwy_crater_flip_se'); };
   crater(ic - 2, 21);
-  crater(ic + 1, 17);
+  craterFlip(ic + 1, 17);
   crater(ic - 1, 30);
   put(ic + 2, 13, 'tarmac_patch');
   put(ic - 2, 33, 'tarmac_patch');

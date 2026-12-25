@@ -850,7 +850,7 @@ export function define({ P }) {
         lighthouse_pier: { on: [DEEP], sea: true, seaClear: 16 },
         sea_fort_mole: { on: [DEEP], sea: true, seaClear: 16 },
         sea_bastion: { on: [DEEP], sea: true, seaClear: 16 },
-        fort_tower: { on: [FORT, DEEP], landRows: 'centre' },
+        fort_tower: { on: [FORT] },
         sunken_cruiser: { on: [DEEP], sea: true, seaClear: 14 },
         floating_drydock: { on: [DEEP], sea: true, seaClear: 14 },
         drydock_crates: { on: [DEEP], sea: true, seaClear: 14 },
@@ -921,7 +921,7 @@ export function define({ P }) {
             start: 24,
             spawns: SEG3_SPAWNS,
             rules: {
-              fort_tower: { on: [FORT, DEEP], landRows: 'centre', y: [195, 250] },
+              fort_tower: { on: [FORT], y: [100, 234] },
             },
           },
         },
@@ -940,7 +940,7 @@ export function define({ P }) {
             spawns: SEG5_SPAWNS,
             xScore: (cx) => 2.5 * Math.abs(cx - 225),
             rules: {
-              fort_tower: { on: [FORT, DEEP], landRows: 'centre', y: [195, 250] },
+              fort_tower: { on: [FORT], y: [100, 234] },
             },
           },
         },

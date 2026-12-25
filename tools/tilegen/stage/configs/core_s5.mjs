@@ -423,8 +423,11 @@ export function define({ P }) {
       smoothR: 0,
     },
     material(ctx) {
-      const { chunk } = ctx;
+      const { chunk, k, x } = ctx;
       if (chunk.id === 'citadel_gate' || chunk.id === 'arena_gate') return BUNKER;
+      if (chunk.id === 'citadel_loop' && k === K_CONCRETE && ((x >= 34 && x <= 94) || (x >= 176 && x <= 236))) {
+        return BUNKER;
+      }
       return FLOE;
     },
     repair(a, b) {
@@ -610,22 +613,28 @@ export function define({ P }) {
               ], { laneX: [64, 206], extraSpawns: S5_SEG6_GROUND_SPAWNS }),
             ],
             xScore: (cx, type, w0) => {
-              if (cx > 94 && cx < 176) return 9999;
-              if ((cx >= 54 && cx <= 84) || (cx >= 186 && cx <= 216)) return 9999;
+              if (type === 'iceberg_spire') {
+                // Keep outer iceberg_spire strictly on outer west floe clear of [30..240] (x0=2 -> opaque 2..25 < 30)
+                if (cx > 20) return 9999;
+                return 0.25 * Math.abs(cx - 17);
+              }
+              // Restrict citadel structure landmarks strictly to BUNKER pier deck [34..54]/[216..236]
+              const onPierDeck = (cx >= 34 && cx <= 54) || (cx >= 216 && cx <= 236);
+              if (!onPierDeck) return 9999;
               const west = (Math.floor(w0 / 165) & 1) === 0;
-              const target = west ? 26 : 244;
+              const target = west ? 44 : 226;
               const prio = /dome_station|weather_station|snowcat_shed/.test(type) ? -12 : 0;
               return 0.25 * Math.abs(cx - target) + prio;
             },
             rules: {
-              dome_station: { on: [FLOE, BUNKER] },
-              weather_station: { on: [FLOE, BUNKER] },
-              snowcat_shed: { on: [FLOE, BUNKER] },
-              beacon_mast: { on: [FLOE, BUNKER] },
-              radar_hut: { on: [FLOE, BUNKER] },
-              supply_sledge: { on: [FLOE, BUNKER] },
-              iceberg_spire: { on: [FLOE, BUNKER] },
-              buried_ruin: { on: [FLOE, BUNKER] },
+              dome_station: { on: [BUNKER] },
+              weather_station: { on: [BUNKER] },
+              snowcat_shed: { on: [BUNKER] },
+              beacon_mast: { on: [BUNKER] },
+              radar_hut: { on: [BUNKER] },
+              supply_sledge: { on: [BUNKER] },
+              iceberg_spire: { on: [FLOE] },
+              buried_ruin: { on: [BUNKER] },
             },
           },
         },
@@ -735,36 +744,27 @@ export function define({ P }) {
     const N = W * H;
     const isCitadel = chunkId === 'citadel_loop' || chunkId === 'boss_arena_loop';
     const isGauntlet = chunkId === 'gauntlet_loop';
-    const salt = chunkId === 'pack_sea_loop' ? 11 : isGauntlet ? 37 : 61;
+    // Align Voronoi salt, E-W leads, seam-safe E-W ridges & bergs across pack_sea_loop -> gauntlet_loop
+    // (both use fillerMode: 'world' with periodY = 560 -> zero 1-row guillotine cut at any transitionWorldY!)
+    const salt = isCitadel ? 61 : 11;
     const seeds = buildFloeSeeds(periodY, salt);
 
-    // E-W Cross Features every ~1.5 screens (560 px = 1.56 screens):
-    // - Wide diagonal/E-W open black-water coves indenting from the central lead & outer edges (never severing spawn shelves!)
-    // - Jammed pack-ice collision belt with upturned pressure ridge along the collision seam
-    const ewLeads = chunkId === 'pack_sea_loop'
+    // E-W Cross Features every ~1.5 screens (560 px = 1.56 screens), strictly interior to [0..560) for seamless wraps:
+    const ewLeads = !isCitadel
       ? [{ cy: 255, hw: 28, tilt: 0.13, amp: 8 }]
-      : isGauntlet
-        ? [{ cy: 175, hw: 28, tilt: 0.14, amp: 7 }]
-        : [];
+      : [];
 
-    const ewRidges = chunkId === 'pack_sea_loop'
-      ? [{ cy: 530, beltHw: 38, ridgeHw: 8, tilt: -0.09, amp: 5 }]
-      : isGauntlet
-        ? [{ cy: 425, beltHw: 40, ridgeHw: 8, tilt: 0.09, amp: 5 }]
-        : [];
+    const ewRidges = !isCitadel
+      ? [{ cy: 465, beltHw: 38, ridgeHw: 8, tilt: -0.09, amp: 5 }]
+      : [];
 
     // Asymmetric sculpted glacier icebergs with bright NW snow plateaus & deep sapphire SE vertical cliff faces
-    const bergs = chunkId === 'pack_sea_loop'
+    const bergs = !isCitadel
       ? [
           { cx: 14, cy: 118, rx: 22, ry: 34, seed: 1 },
           { cx: 264, cy: 368, rx: 18, ry: 30, seed: 2 },
         ]
-      : isGauntlet
-        ? [
-            { cx: 16, cy: 110, rx: 24, ry: 36, seed: 7 },
-            { cx: 256, cy: 330, rx: 26, ry: 40, seed: 8 },
-          ]
-        : [];
+      : [];
 
     const wrapDy = (a, b) => {
       let d = a - b;
@@ -910,10 +910,13 @@ export function define({ P }) {
       }
     }
 
-    // Ground every non-citadel decorative landmark on a solid chamfered pack-ice floe (never floating in dark water!)
-    if (!isCitadel && landmarks.length > 0) {
+    // Ground decorative pack-ice landmarks on a solid chamfered pack-ice floe (never floating in dark water!):
+    // - In pack_sea_loop / gauntlet_loop: all landmarks outside central lead.
+    // - In citadel_loop: outer iceberg_spire landmarks strictly clear of fortified pier span [30..240].
+    if (landmarks.length > 0) {
       const chunkH = chunkId === 'pack_sea_loop' ? 1680 : 560;
       for (const lm of landmarks) {
+        if (isCitadel && !lm.id.includes('iceberg_spire')) continue;
         const cx = lm.x + lm.w * 0.5;
         const cy = lm.y - lm.h * 0.5;
         const rx = lm.w * 0.5 + 8;
@@ -928,6 +931,7 @@ export function define({ P }) {
           for (let px = 0; px < W; px++) {
             const lx = px + ORIGIN_X;
             if (lx >= wL - 4 && lx <= wR + 4) continue;
+            if (isCitadel && lx >= 30 && lx <= 240) continue;
             const dx = Math.abs(lx - cx);
             if (dx > rx) continue;
             const u = dx / rx, v = Math.abs(dy) / ry;
