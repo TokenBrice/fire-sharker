@@ -173,3 +173,74 @@ it('rejects .constructor, parseFloat, render/platform/ui layer leaks, and src/ /
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('rejects template subscripts, destructuring constructor/parseFloat, Reflect, import() types, and cross-layer import.meta.glob', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fs-boundaries-r6-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    copyFileSync('scripts/check-boundaries.mjs', join(root, 'scripts/check-boundaries.mjs'));
+    symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+    for (const dir of ['sim', 'content', 'render', 'platform', 'ui', 'app']) {
+      mkdirSync(join(root, 'src', dir), { recursive: true });
+    }
+    writeFileSync(join(root, 'src/app/hudStore.ts'), 'export type Hud = { tick: number };\n');
+    writeFileSync(join(root, 'src/ui/widget.ts'), 'export const w = 1;\n');
+    writeFileSync(join(root, 'src/sim/step.ts'), 'export const step = () => 1;\n');
+
+    const simBypassLines = [
+      'export const f1 = (x: object) => (x as Record<string, unknown>)[`constructor`];',
+      'export const f2 = (fn: () => void) => { const { constructor: C } = fn; return C; };',
+      'export const f3 = (fn: () => void) => { const { constructor } = fn; return constructor; };',
+      "export const f4 = (fn: () => void) => Reflect.get(fn, 'constructor');",
+      "export const f5 = (s: string) => Number['parseFloat'](s);",
+      'export const f6 = () => { const { parseFloat: pf } = Number; return pf; };',
+      "export const f7 = (a: string, b: string) => a['localeCompare'](b);",
+      'export const f8 = (n: number) => (n as unknown as Record<string, () => string>)[`toLocaleString`]();',
+    ];
+    writeFileSync(join(root, 'src/sim/r6Bypass.ts'), simBypassLines.join('\n') + '\n');
+    writeFileSync(join(root, 'src/content/r6Bypass.ts'), simBypassLines.join('\n') + '\n');
+
+    writeFileSync(
+      join(root, 'src/render/r6Leak.ts'),
+      [
+        "export type LeakedHud = import('@app/hudStore').Hud;",
+        "export const uiModules = import.meta.glob('../ui/*.ts');",
+        "export const uiModulesArr = import.meta.glob(['../ui/*.ts']);",
+      ].join('\n') + '\n',
+    );
+    writeFileSync(
+      join(root, 'src/platform/r6Leak.ts'),
+      "export const simModules = import.meta.glob('../sim/*.ts');\n",
+    );
+
+    const result = check(root);
+    expect(result.status).toBe(1);
+    const err = result.stderr;
+    for (const file of ['src/sim/r6Bypass.ts', 'src/content/r6Bypass.ts']) {
+      for (let i = 1; i <= simBypassLines.length; i++) {
+        expect(err, `${file}:${i}`).toContain(`${file}:${i}:`);
+      }
+    }
+    expect(err).toContain('src/render/r6Leak.ts:1:');
+    expect(err).toContain('src/render/r6Leak.ts:2:');
+    expect(err).toContain('src/render/r6Leak.ts:3:');
+    expect(err).toContain('[RENDER_LAYER_LEAK]');
+    expect(err).toContain('src/platform/r6Leak.ts:1:');
+    expect(err).toContain('[READONLY_CONSUMER]');
+
+    // Clean check: render/ globbing assets/sprites/** remains allowed.
+    rmSync(join(root, 'src/sim/r6Bypass.ts'));
+    rmSync(join(root, 'src/content/r6Bypass.ts'));
+    rmSync(join(root, 'src/platform/r6Leak.ts'));
+    mkdirSync(join(root, 'src/render/sprites'), { recursive: true });
+    rmSync(join(root, 'src/render/r6Leak.ts'));
+    writeFileSync(
+      join(root, 'src/render/sprites/okGlob.ts'),
+      "export const assets = import.meta.glob('../../../assets/sprites/*/*.json', { import: 'default' });\n",
+    );
+    const clean = check(root);
+    expect(clean.status, clean.stderr).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

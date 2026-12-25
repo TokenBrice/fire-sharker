@@ -766,6 +766,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
       stepWorld(waspWorld, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: waspSpec.maxSectorIndex });
     }
     const waspReplay = waspRec.finalize(computeStateHash(waspWorld));
+    expect(waspReplay.finalStateHash, 'frozen wpn_seeker (podTrail) finalStateHash').toBe(0xeae6c815);
     const waspP1 = waspWorld.players[0];
     expect(waspP1.podTrailHead).toBeGreaterThan(0);
     expect(new Set(waspP1.podTrailX).size).toBeGreaterThan(1);
@@ -800,6 +801,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
       }
     }
     const glaiveReplay = glaiveRec.finalize(computeStateHash(glaiveWorld));
+    expect(glaiveReplay.finalStateHash, 'frozen wpn_chakram (returnPhase / Kinetic Tempo) finalStateHash').toBe(0xaab99208);
     expect(sawReturningDisc, 'wpn_chakram exercised returnPhase > 0').toBe(true);
     expect(peakKineticTempo, 'wpn_chakram caught returning discs for Kinetic Tempo').toBeGreaterThan(0);
     for (const decoded of [decodeReplayJson(encodeReplayJson(glaiveReplay)), decodeReplayBinary(encodeReplayBinary(glaiveReplay))]) {
