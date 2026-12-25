@@ -61,7 +61,8 @@
 }
 
 /* Color-vision-deficiency & High-Contrast UI token overrides (`data-cvd` on `.fs-root`). */
-[data-cvd='high_contrast'] {
+[data-cvd='high_contrast'],
+.fs-root[data-cvd='high_contrast'] {
   --bg-0: #000000;
   --bg-1: #05070c;
   --bg-2: #0c111a;
@@ -89,7 +90,9 @@
 }
 
 [data-cvd='deuteranopia'],
-[data-cvd='protanopia'] {
+.fs-root[data-cvd='deuteranopia'],
+[data-cvd='protanopia'],
+.fs-root[data-cvd='protanopia'] {
   /* Red-green CVD: separate danger/P1 (vermilion-orange) from ok/P2 (sky-cyan). */
   --danger: #ff6a2b;
   --ok: #38c8ff;
@@ -100,7 +103,8 @@
   --p2-c: #38c8ff;
 }
 
-[data-cvd='tritanopia'] {
+[data-cvd='tritanopia'],
+.fs-root[data-cvd='tritanopia'] {
   /* Blue-yellow CVD: separate danger/P1 (vivid rose-red) from ok/info/P2 (bright cyan-teal). */
   --danger: #ff4769;
   --ok: #2ee5d0;

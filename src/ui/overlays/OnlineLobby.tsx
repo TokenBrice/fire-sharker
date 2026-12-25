@@ -123,21 +123,32 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
     onPointerMove: () => {},
   });
 
+  const exitFieldTo = (targetIdx: number, field: HTMLElement): void => {
+    if (targetIdx >= 0) {
+      setFocusedIndex(targetIdx);
+      const targetEl = containerRef.current?.querySelector<HTMLElement>(`[data-nav-index="${targetIdx}"]`);
+      if (targetEl && document.activeElement !== targetEl) {
+        targetEl.focus({ preventScroll: true });
+      }
+      if (document.activeElement === field) {
+        field.blur();
+      }
+    } else {
+      field.blur();
+    }
+  };
+
   const onFieldKeyDown = (e: ReactKeyboardEvent<HTMLElement>, nextControl: Control): void => {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      const backIdx = indexOf('back');
-      if (backIdx >= 0) setFocusedIndex(backIdx);
-      else e.currentTarget.blur();
-    } else if (e.key === 'ArrowDown') {
+      exitFieldTo(indexOf('back'), e.currentTarget);
+    } else if (e.key === 'ArrowDown' && e.currentTarget.tagName === 'INPUT') {
       e.preventDefault();
       e.stopPropagation();
       const nextIdx = indexOf(nextControl);
       const backIdx = indexOf('back');
-      const targetIdx = nextIdx >= 0 ? nextIdx : backIdx;
-      if (targetIdx >= 0) setFocusedIndex(targetIdx);
-      else e.currentTarget.blur();
+      exitFieldTo(nextIdx >= 0 ? nextIdx : backIdx, e.currentTarget);
     }
   };
 

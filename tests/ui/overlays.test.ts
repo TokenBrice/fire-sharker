@@ -2,6 +2,8 @@
 // Fire Sharker v0.7 — overlay regressions: Refit Bay held-button edge guard + 2P source ownership +
 // benched / blocked dispatch, the 2-column Pause command modal, the pure-arcade Debrief "Sortie
 // Report" and the Flight Deck's sortie-kind gates / zone traversal / Boss Practice stepper.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1415,5 +1417,164 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
     // While P1 is inside the 2P deck, pressing V (alt2) toggles back to 1P mode.
     tap('v');
     expect(actions.setCoopMode).toHaveBeenCalledWith(false);
+  });
+
+  it('R4-Neon #1: OnlineLobby preserves native ArrowDown on <select> and exits Invite <input> even when targetIdx === focusedIndex', () => {
+    const connect = vi.fn();
+    const ready = vi.fn();
+    const back = vi.fn();
+    const baseSnap = createHudFixture();
+    const c = mount(
+      createElement(OnlineLobby, {
+        snapshot: baseSnap,
+        invite: '',
+        available: true,
+        connect,
+        ready,
+        back,
+      }),
+    );
+
+    // Campaign <select>: ArrowDown must NOT be prevented or steal focus; Escape exits to back.
+    const campaignSelect = c.querySelector<HTMLSelectElement>('select')!;
+    const backBtn = [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Back to Flight Deck')!;
+    act(() => campaignSelect.focus());
+    const downEvt = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    act(() => {
+      campaignSelect.dispatchEvent(downEvt);
+    });
+    expect(downEvt.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(campaignSelect);
+    act(() => {
+      campaignSelect.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(backBtn);
+
+    // Host lobby with Invite link <input> + Aircraft <select>.
+    act(() =>
+      root!.render(
+        createElement(OnlineLobby, {
+          snapshot: {
+            ...baseSnap,
+            online: {
+              code: 'ABCD1234',
+              pilot: 0,
+              campaign: 'core',
+              status: 'lobby',
+              connected: [true, false],
+              ready: [null, null],
+              held: [false, false],
+              finished: [false, false],
+              rttMs: 18,
+              reconnectUntil: null,
+              message: '',
+            },
+          },
+          invite: '',
+          available: true,
+          connect,
+          ready,
+          back,
+        }),
+      ),
+    );
+
+    const inviteInput = c.querySelector<HTMLInputElement>('input[aria-label="Invite link"]')!;
+    const copyBtn = [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Copy link')!;
+    const leaveBtn = [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Leave room')!;
+    const aircraftSelect = c.querySelector<HTMLSelectElement>('select')!;
+
+    // Aircraft <select> also preserves native ArrowDown.
+    act(() => aircraftSelect.focus());
+    const aircraftDown = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    act(() => {
+      aircraftSelect.dispatchEvent(aircraftDown);
+    });
+    expect(aircraftDown.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(aircraftSelect);
+
+    // Invite <input> ArrowDown exits to Copy link even when nav.focusedIndex is ALREADY copy's index (0).
+    act(() => copyBtn.focus());
+    expect(copyBtn.getAttribute('data-focused')).toBe('true');
+    act(() => inviteInput.focus());
+    expect(document.activeElement).toBe(inviteInput);
+    act(() => {
+      inviteInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(copyBtn);
+
+    // Invite <input> Escape exits to Leave room even when nav.focusedIndex is ALREADY back's index.
+    act(() => leaveBtn.focus());
+    expect(leaveBtn.getAttribute('data-focused')).toBe('true');
+    act(() => inviteInput.focus());
+    expect(document.activeElement).toBe(inviteInput);
+    act(() => {
+      inviteInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(leaveBtn);
+  });
+
+  it('R4-Neon #2: CVD [data-cvd] --lime/--cobalt overrides outrank .fs-root and v8cabinet accent classes consume CSS variables', () => {
+    const tokensCss = readFileSync(resolve(__dirname, '../../src/ui/styles/tokens.css'), 'utf8');
+    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+
+    for (const mode of ['high_contrast', 'deuteranopia', 'protanopia', 'tritanopia'] as const) {
+      expect(tokensCss).toContain(`.fs-root[data-cvd='${mode}']`);
+    }
+    const fsRootBlock = /\.fs-root\s*\{([^}]*)\}/.exec(arcadeCss)?.[1] ?? '';
+    expect(fsRootBlock).not.toMatch(/--lime\s*:/);
+    expect(fsRootBlock).not.toMatch(/--cobalt\s*:/);
+
+    expect(v8Css).toMatch(/\.fs-v8ui \.hue-lime\s*\{[^}]*--hue:\s*var\(--lime\)/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt\)/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.tone-cobalt\s*\{[^}]*--tone:\s*var\(--cobalt\);[^}]*color:\s*var\(--cobalt\)/);
+  });
+
+  it('R4-Neon #5: RoomPausedDialog cancels on X release only and re-syncs DOM focus when mine flips at the same focusedIndex', () => {
+    const actions = mockActions();
+    const makeRoom = (mineHeld: boolean) => ({
+      code: 'ABCD1234',
+      pilot: 0 as const,
+      campaign: 'core' as const,
+      status: 'playing' as const,
+      connected: [true, true] as [boolean, boolean],
+      ready: [{ weapon: 'wpn_spread' as const, autofire: true }, { weapon: 'wpn_flamer' as const, autofire: true }] as [
+        { weapon: 'wpn_spread'; autofire: boolean },
+        { weapon: 'wpn_flamer'; autofire: boolean },
+      ],
+      held: [mineHeld, !mineHeld] as [boolean, boolean],
+      finished: [false, false] as [boolean, boolean],
+      rttMs: 20,
+      reconnectUntil: null,
+      message: '',
+    });
+
+    const c = mount(createElement(CombatOverlays, { snapshot: createHudFixture({ screen: 'combat', paused: true, online: makeRoom(true) }), actions }));
+    const resumeBtn = () => [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Resume flight') ?? null;
+    const leaveBtn = () => [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Leave room')!;
+
+    expect(document.activeElement).toBe(resumeBtn());
+
+    // X resumes on keyup only (never on keydown, matching PauseOverlay).
+    key('keydown', 'x');
+    expect(actions.setPaused).not.toHaveBeenCalled();
+    key('keyup', 'x');
+    expect(actions.setPaused).toHaveBeenCalledExactlyOnceWith(false);
+
+    // Flip mine true -> false while focusedIndex stays 0: Leave room shifts to index 0 and receives DOM focus (not BODY).
+    act(() =>
+      root!.render(createElement(CombatOverlays, { snapshot: createHudFixture({ screen: 'combat', paused: true, online: makeRoom(false) }), actions })),
+    );
+    expect(resumeBtn()).toBeNull();
+    expect(leaveBtn().getAttribute('data-nav-index')).toBe('0');
+    expect(document.activeElement).toBe(leaveBtn());
+
+    // Flip mine false -> true while focusedIndex stays 0: Resume flight mounts at index 0 and takes DOM focus from Leave room.
+    act(() =>
+      root!.render(createElement(CombatOverlays, { snapshot: createHudFixture({ screen: 'combat', paused: true, online: makeRoom(true) }), actions })),
+    );
+    expect(resumeBtn()?.getAttribute('data-nav-index')).toBe('0');
+    expect(document.activeElement).toBe(resumeBtn());
   });
 });

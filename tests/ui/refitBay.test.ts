@@ -825,6 +825,64 @@ describe('Phase 4 Refit Bay polish (debounce, 4-way nav, per-bay SWAP pairing, 0
     }
   });
 
+  it('R4-Neon #4: debounces Tab-focused Enter/Space within 250 ms of mount and step transition while keeping real mouse clicks instant', () => {
+    let now = 2000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const p1 = pilotInput('wpn_spread', []);
+      const overOffer = offerOf(overhaulStep('wpn_spread'));
+      const modOffer = offerOf(moduleStep());
+      const { c, onDraftAction } = mount(overOffer, [p1, null], undefined, undefined, REFIT_CONFIRM_DEBOUNCE_MS);
+
+      // Tab focuses card 0 (which carries data-confirm-focused -> intercepted by useModalFocusTrap).
+      tap('Tab');
+      const card0 = q(c, 'refit-card-p1-0')!;
+      expect(document.activeElement).toBe(card0);
+      expect(card0.getAttribute('data-confirm-focused')).toBe('true');
+
+      // Enter and Space within 250 ms of mount MUST be debounced.
+      tap('Enter');
+      tap(' ');
+      expect(onDraftAction).not.toHaveBeenCalled();
+
+      now += REFIT_CONFIRM_DEBOUNCE_MS - 1;
+      tap('Enter');
+      tap(' ');
+      expect(onDraftAction).not.toHaveBeenCalled();
+
+      // At >= 250 ms, Tab-focused Space confirms cleanly.
+      now += 1;
+      tap(' ');
+      expect(onDraftAction).toHaveBeenCalledExactlyOnceWith(0, 'pick_0');
+
+      // Step transition Overhaul -> Module re-arms the 250 ms debounce for Tab-focused Enter/Space.
+      act(() =>
+        root!.render(
+          createElement(DraftPickerOverlay, {
+            offer: modOffer,
+            pilots: [p1, null],
+            onDraftAction,
+            confirmDebounceMs: REFIT_CONFIRM_DEBOUNCE_MS,
+          }),
+        ),
+      );
+      tap('Tab');
+      expect(document.activeElement).toBe(q(c, 'refit-card-p1-0'));
+      tap('Enter');
+      tap(' ');
+      expect(onDraftAction).toHaveBeenCalledTimes(1);
+
+      // A genuine mouse click (detail > 0) stays immediately responsive inside the 250 ms window.
+      act(() => {
+        q(c, 'refit-card-p1-1')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      });
+      expect(onDraftAction).toHaveBeenCalledTimes(2);
+      expect(onDraftAction).toHaveBeenLastCalledWith(0, 'pick_1');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('4-way stepPaneCursor reaches REROLL from every 1P card column and 2P column without DOM layout, and reaches SWAP CANCEL/SKIP', () => {
     // 1P horizontal cards: card 0, 1, or 2 + ArrowDown -> REROLL (index 3); ArrowUp -> card 0.
     const { c } = mount(offerOf(moduleStep()), [pilotInput('wpn_spread', []), null]);

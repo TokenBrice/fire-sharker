@@ -98,6 +98,7 @@ function RoomPausedDialog({
     itemCount: controls.length,
     initialIndex: canResume ? 0 : leaveIndex,
     ignoreEscapeCancel: true,
+    cancelOnRelease: true,
     onConfirm,
     onCancel: () => {
       if (canResume) actions.setPaused(false);
@@ -108,8 +109,13 @@ function RoomPausedDialog({
   useEffect(() => {
     if (mine && !canResume && nav.focusedIndex === 0 && leaveIndex >= 0) {
       nav.setFocusedIndex(leaveIndex);
+      return;
     }
-  }, [mine, canResume, nav.focusedIndex, leaveIndex, nav.setFocusedIndex]);
+    const target = containerRef.current?.querySelector<HTMLElement>(`[data-nav-index="${nav.focusedIndex}"]`);
+    if (target && !target.hasAttribute('disabled') && document.activeElement !== target) {
+      target.focus({ preventScroll: true });
+    }
+  }, [mine, canResume, showFullscreen, nav.focusedIndex, leaveIndex, nav.setFocusedIndex, containerRef]);
 
   const itemFor = (control: RoomPauseControl, disabled = false) =>
     nav.getItemProps(controls.indexOf(control), { disabled });

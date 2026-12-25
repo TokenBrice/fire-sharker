@@ -430,7 +430,7 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
               className={cx('fs-rb-swap-btn', 'is-skip', cursorClass(pv.slot, cursor, 0))}
               data-action="pick_0"
               data-testid={`refit-skip-${pv.slot}`}
-              onClick={() => cursor.activate(0)}
+              onClick={(e) => cursor.activate(0, e.nativeEvent)}
             >
               SKIP
             </button>
@@ -451,7 +451,7 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
                   )}
                   data-action={`pick_${i}`}
                   data-testid={`refit-card-${pv.slot}-${i}`}
-                  onClick={() => cursor.activate(i)}
+                  onClick={(e) => cursor.activate(i, e.nativeEvent)}
                 >
                   {card.kind === 'overhaul' ? <OverhaulCard card={card} stacked={stacked} /> : <ModuleCard card={card} stacked={stacked} />}
                 </button>
@@ -466,7 +466,7 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
                 data-action="reroll"
                 data-remaining={pane.reroll.remaining}
                 data-testid={`refit-reroll-${pv.slot}`}
-                onClick={() => cursor.activate(pane.cards.length)}
+                onClick={(e) => cursor.activate(pane.cards.length, e.nativeEvent)}
               >
                 {pane.reroll.label}
               </button>
@@ -616,7 +616,7 @@ function SwapDrawer(p: {
             disabled={b.moduleId === null}
             data-action={`swap_${b.bay}`}
             data-testid={`refit-bay-${slot}-${b.bay}`}
-            onClick={() => cursor.activate(b.bay)}
+            onClick={(e) => cursor.activate(b.bay, e.nativeEvent)}
           >
             <span className="fs-rb-bay-head">
               {b.moduleId !== null && (
@@ -659,7 +659,7 @@ function SwapDrawer(p: {
           className={cx('fs-rb-swap-btn', 'is-cancel', cursorClass(slot, cursor, SWAP_CANCEL_INDEX))}
           data-action="swap_cancel"
           data-testid={`refit-swap-cancel-${slot}`}
-          onClick={() => cursor.activate(SWAP_CANCEL_INDEX)}
+          onClick={(e) => cursor.activate(SWAP_CANCEL_INDEX, e.nativeEvent)}
         >
           CANCEL
         </button>
@@ -669,7 +669,7 @@ function SwapDrawer(p: {
           className={cx('fs-rb-swap-btn', 'is-skip', cursorClass(slot, cursor, SWAP_SKIP_INDEX))}
           data-action="swap_skip"
           data-testid={`refit-swap-skip-${slot}`}
-          onClick={() => cursor.activate(SWAP_SKIP_INDEX)}
+          onClick={(e) => cursor.activate(SWAP_SKIP_INDEX, e.nativeEvent)}
         >
           SKIP MODULE
         </button>

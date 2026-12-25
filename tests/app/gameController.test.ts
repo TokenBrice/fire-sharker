@@ -2923,11 +2923,42 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(cpHud1).not.toBeNull();
     expect(cpHud2).toBe(cpHud1);
 
-    // 8. O18-4: vite:preloadError surfaces stale-deploy reload warning cleanly.
-    const preloadEvent = new Event('vite:preloadError', { cancelable: true });
-    window.dispatchEvent(preloadEvent);
-    expect(preloadEvent.defaultPrevented).toBe(true);
-    expect(c.hudStore.getSnapshot().storageWarning).toContain('newer version');
+    // 8. O18-4 / R4-Opus #3: vite:preloadError does not preventDefault and only warns when deployed script differs.
+    const scriptEl = document.createElement('script');
+    scriptEl.type = 'module';
+    scriptEl.setAttribute('src', '/assets/index-old.js');
+    document.head.appendChild(scriptEl);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const warningBefore = c.hudStore.getSnapshot().storageWarning;
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        headers: { get: () => 'text/html; charset=utf-8' },
+        text: async () => '<html><script type="module" src="/assets/index-old.js"></script></html>',
+      } as unknown as Response);
+      const sameEvent = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(sameEvent);
+      expect(sameEvent.defaultPrevented).toBe(false);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(c.hudStore.getSnapshot().storageWarning).toBe(warningBefore);
+
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        headers: { get: () => 'text/html; charset=utf-8' },
+        text: async () => '<html><script type="module" src="/assets/index-new.js"></script></html>',
+      } as unknown as Response);
+      const staleEvent = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(staleEvent);
+      expect(staleEvent.defaultPrevented).toBe(false);
+      await vi.waitFor(() => {
+        expect(c.hudStore.getSnapshot().storageWarning).toContain('newer version');
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      scriptEl.remove();
+    }
   });
 
   it('N22-5 & O12-7: connectRoom cancels pending local launch and raiseSectorLoadError holds online room until resolved', async () => {
@@ -2983,5 +3014,146 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(holdSpy).toHaveBeenCalledWith(true);
     (internal as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
     expect(holdSpy).toHaveBeenCalledWith(false);
+
+    // R4-Opus #4: raiseSectorLoadError does not hold/unhold when the local pilot already manually paused.
+    holdSpy.mockClear();
+    (internal as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: typeof holdSpy; close: () => void } }).online = {
+      view: { pilot: 0, finished: [false, false], held: [true, false], campaign: 'core' },
+      hold: holdSpy,
+      close: vi.fn(),
+    };
+    (internal as unknown as { raiseSectorLoadError(e: unknown): void }).raiseSectorLoadError({
+      sectorId: 'sec_1_emerald_foothills',
+      kind: 'assets',
+      message: 'missing pack',
+      failedPacks: ['core'],
+      tileKitFailed: false,
+    });
+    expect(holdSpy).not.toHaveBeenCalled();
+    (internal as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
+    expect(holdSpy).not.toHaveBeenCalled();
+  });
+
+  it('R4-Opus #1, #2, #5 & R4-Neon #3: close_flush onFlushError/clear, loadProfile failure recovery, lease-conflict clearing & loop fatal error handling', async () => {
+    // 1. R4-Opus #1: bindCloseFlush wires onFlushError and clears close_flush warning on successful flush.
+    let boundFlush: (() => Promise<void>) | undefined;
+    let boundOnFlushError: ((err: unknown) => void) | undefined;
+    const mockHostWindow = {
+      toggleFullscreen: vi.fn(async () => false),
+      isFullscreen: vi.fn(async () => false),
+      saveTextFile: vi.fn(async () => undefined),
+      bindCloseFlush: vi.fn((flushFn: () => Promise<void>, _timeout?: number, _onTimeout?: () => void, onError?: (err: unknown) => void) => {
+        boundFlush = flushFn;
+        boundOnFlushError = onError;
+        return () => undefined;
+      }),
+    };
+    const cFlush = await bootFresh({ disableRenderer: true, storage: memStorage(), hostWindow: mockHostWindow });
+    expect(boundOnFlushError).toBeDefined();
+    boundOnFlushError?.(new Error('disk full'));
+    expect(cFlush.hudStore.getSnapshot().storageWarning).toContain('disk full');
+    await boundFlush?.();
+    expect(cFlush.hudStore.getSnapshot().storageWarning).toBeNull();
+
+    // 2. R4-Opus #2: loadProfile() failure uses epoch fallback and re-reads stored profile before first merge.
+    const preSeeded = memStorage();
+    const savedBase = (await preSeeded.loadProfile()) ?? (await preSeeded.commitProfileMutation((p) => p)).profile;
+    await preSeeded.saveProfile({
+      ...savedBase,
+      updatedAtIso: '2026-12-20T00:00:00.000Z',
+      lastP1Weapon: 'wpn_beam',
+      lastP2Weapon: 'wpn_flamer',
+      coopModeEnabled: true,
+      lastCampaignMode: 'classic',
+      arcadePureDefault: true,
+      settings: { ...savedBase.settings, muted: true, alwaysShowHitbox: true },
+    });
+    vi.spyOn(preSeeded, 'loadProfile').mockRejectedValueOnce(new Error('transient read error'));
+    const cRecover = await bootOverDb({ disableRenderer: true, storage: preSeeded });
+    const internalRecover = internalsOf(cRecover);
+    expect(cRecover.hudStore.getSnapshot().profileV4.updatedAtIso).toBe(new Date(0).toISOString());
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 911 });
+    internalRecover.commitSectorCheckpoint(dbg().getWorldState()!);
+    await internalRecover.storageQueue;
+    const afterMerge = (await preSeeded.loadProfile())!;
+    expect(afterMerge.lastP1Weapon).toBe('wpn_beam');
+    expect(afterMerge.lastP2Weapon).toBe('wpn_flamer');
+    expect(afterMerge.coopModeEnabled).toBe(true);
+    expect(afterMerge.lastCampaignMode).toBe('classic');
+    expect(afterMerge.arcadePureDefault).toBe(true);
+    expect(afterMerge.settings.muted).toBe(true);
+    expect(afterMerge.settings.alwaysShowHitbox).toBe(true);
+
+    // Even if re-reading also fails before merge, the epoch updatedAtIso keeps stored settings intact.
+    const preSeededEpoch = memStorage();
+    await preSeededEpoch.saveProfile({
+      ...savedBase,
+      updatedAtIso: '2026-12-20T00:00:00.000Z',
+      settings: { ...savedBase.settings, muted: true, alwaysShowHitbox: true },
+    });
+    const loadSpyEpoch = vi.spyOn(preSeededEpoch, 'loadProfile')
+      .mockRejectedValueOnce(new Error('init read error'))
+      .mockRejectedValueOnce(new Error('re-read error'));
+    const cEpoch = await bootOverDb({ disableRenderer: true, storage: preSeededEpoch });
+    const internalEpoch = internalsOf(cEpoch);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 913 });
+    internalEpoch.commitSectorCheckpoint(dbg().getWorldState()!);
+    await internalEpoch.storageQueue;
+    loadSpyEpoch.mockRestore();
+    const afterEpochMerge = (await preSeededEpoch.loadProfile())!;
+    expect(afterEpochMerge.settings.muted).toBe(true);
+    expect(afterEpochMerge.settings.alwaysShowHitbox).toBe(true);
+
+    // 3. R4-Opus #5: RunLeaseConflictError warning clears on leaveCombat and on successful resumeCheckpoint.
+    const { c: cLease, internal: internalLease } = await bootWithBankedCheckpoint();
+    const leaseStorage = internalLease.storage!;
+    vi.spyOn(leaseStorage, 'commitSortieSettlement').mockRejectedValueOnce(new RunLeaseConflictError(internalLease.runId));
+    await internalLease.handleSortieEnd('game_over');
+    await internalLease.storageQueue;
+    expect(cLease.hudStore.getSnapshot().storageWarning).toContain('Checkpoint ownership changed');
+    cLease.actions.openTitle();
+    expect(cLease.hudStore.getSnapshot().storageWarning).toBeNull();
+
+    // Resume clears a lease-conflict warning raised on Flight Deck after abort.
+    cLease.actions.resumeCheckpoint();
+    await internalLease.storageQueue;
+    expect(cLease.hudStore.getSnapshot().screen).toBe('combat');
+    vi.spyOn(leaseStorage, 'commitSortieSettlement').mockRejectedValueOnce(new RunLeaseConflictError(internalLease.runId));
+    cLease.actions.abortToFlightDeck();
+    await internalLease.flushPendingStorage();
+    expect(cLease.hudStore.getSnapshot().screen).toBe('title');
+    expect(cLease.hudStore.getSnapshot().storageWarning).toContain('Checkpoint ownership changed');
+    cLease.actions.resumeCheckpoint();
+    await internalLease.storageQueue;
+    expect(cLease.hudStore.getSnapshot().screen).toBe('combat');
+    expect(cLease.hudStore.getSnapshot().storageWarning).toBeNull();
+
+    // 4. R4-Neon #3: FixedLoop onFatalError pauses combat cleanly and surfaces a recoverable warning.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const cFatal = await bootFresh({ disableRenderer: true, storage: memStorage() });
+      const internalFatal = internalsOf(cFatal);
+      dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 912 });
+      const loop = (internalFatal as unknown as { loop: { frame: (t: number) => void; isPaused: () => boolean } }).loop;
+      const origStep = (internalFatal as unknown as { onStep: () => void }).onStep;
+      (internalFatal as unknown as { onStep: () => void }).onStep = () => {
+        throw new Error('sim kaboom');
+      };
+      // Prime timestamp then trigger a step throw inside loop.frame().
+      loop.frame(0);
+      loop.frame(20);
+      expect(loop.isPaused()).toBe(true);
+      expect(cFatal.hudStore.getSnapshot().paused).toBe(true);
+      expect(cFatal.hudStore.getSnapshot().storageWarning).toContain('sim kaboom');
+      expect(errorSpy).toHaveBeenCalled();
+
+      // Restoring onStep and unpausing clears the warning cleanly.
+      (internalFatal as unknown as { onStep: () => void }).onStep = origStep;
+      cFatal.actions.setPaused(false);
+      expect(cFatal.hudStore.getSnapshot().paused).toBe(false);
+      expect(cFatal.hudStore.getSnapshot().storageWarning).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

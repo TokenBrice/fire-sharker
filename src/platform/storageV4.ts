@@ -278,13 +278,6 @@ function isPriorSimCheckpoint(raw: unknown): raw is Record<string, unknown> {
 }
 
 /** Plain-language notice shown when an incompatible mid-run checkpoint (v6–v9 or content hash mismatch) is retired. */
-function priorSimCheckpointRetireNotice(raw: Record<string, unknown>): V4UpgradeNotice {
-  return {
-    kind: 'retired_legacy_checkpoint',
-    detail: `Previous run checkpoint (simSchemaVersion ${String(raw.simSchemaVersion)} retired on update to v${V07_SIM_SCHEMA_VERSION}) could not be resumed — your profile, settings and best times were preserved; please start a new sortie.`,
-  };
-}
-
 function contentMismatchCheckpointRetireNotice(): V4UpgradeNotice {
   return {
     kind: 'retired_legacy_checkpoint',
@@ -1708,8 +1701,8 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   /** Core V2 (D-080): a prior sim schema's mid-run checkpoint (v6–v9) is retired with a plain-language notice. */
-  protected noteRetiredPriorSimCheckpoint(raw: Record<string, unknown>): void {
-    this.pushNotice(priorSimCheckpointRetireNotice(raw));
+  protected noteRetiredPriorSimCheckpoint(): void {
+    this.pushNotice(contentMismatchCheckpointRetireNotice());
   }
 
   protected noteRetiredIncompatibleCheckpoint(): void {
@@ -1852,7 +1845,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           if (decoded.reason === 'legacy') {
             this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
           } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
-            this.noteRetiredPriorSimCheckpoint(raw);
+            this.noteRetiredPriorSimCheckpoint();
           }
         } else if (incompatibleValid) {
           this.noteRetiredIncompatibleCheckpoint();
@@ -1922,7 +1915,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       if (decoded.reason === 'legacy') {
         this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
       } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
-        this.noteRetiredPriorSimCheckpoint(raw);
+        this.noteRetiredPriorSimCheckpoint();
       }
     }
     // Idempotent retry of the same (or an older) boundary by the same owner.
@@ -2150,7 +2143,7 @@ function openDatabaseV4(options?: StorageV4AdapterOptions): Promise<OpenDatabase
                     detail: `run_checkpoint schemaVersion ${String(decoded.schemaVersion)} retired on the v0.7 upgrade`,
                   });
                 } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(rawCp)) {
-                  notices.push(priorSimCheckpointRetireNotice(rawCp));
+                  notices.push(contentMismatchCheckpointRetireNotice());
                 }
               }
               // 'valid' and 'future' checkpoints are left exactly as found.
@@ -2618,7 +2611,7 @@ function decodeFileStoreV4(raw: string | null): DecodedFileStoreV4 {
           detail: `run_checkpoint schemaVersion ${String(decoded.schemaVersion)} retired on the v0.7 upgrade`,
         });
       } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(checkpoint)) {
-        notices.push(priorSimCheckpointRetireNotice(checkpoint));
+        notices.push(contentMismatchCheckpointRetireNotice());
       }
     } else {
       // 'valid', 'future' and not-yet-inspected V4 records are kept exactly as found.

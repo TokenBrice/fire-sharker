@@ -338,7 +338,7 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('allows a second close click to force-destroy the window after a flush timeout', async () => {
+  it('allows a second close click to retry flush and force-destroy the window after a flush timeout', async () => {
     vi.useFakeTimers();
     const { adapter, mocks, dispatchClose } = createTauriHost();
     const flush = vi.fn<() => Promise<void>>(() => new Promise<void>(() => undefined));
@@ -350,13 +350,15 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     expect(onFlushTimeout).toHaveBeenCalledTimes(1);
     expect(mocks.destroy).not.toHaveBeenCalled();
     const secondEvent = { preventDefault: vi.fn() };
-    await dispatchClose(secondEvent);
+    const second = dispatchClose(secondEvent);
+    await vi.advanceTimersByTimeAsync(CLOSE_FLUSH_TIMEOUT_MS);
+    await second;
     expect(secondEvent.preventDefault).toHaveBeenCalledTimes(1);
-    expect(flush).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(2);
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('handles a rejected flush cleanly via onFlushError and force-destroys on the second close click', async () => {
+  it('handles a rejected flush cleanly via onFlushError and retries flush before force-destroying on the second close click', async () => {
     const { adapter, mocks, dispatchClose } = createTauriHost();
     const onFlushTimeout = vi.fn();
     const onFlushError = vi.fn();
@@ -375,8 +377,35 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     const secondEvent = { preventDefault: vi.fn() };
     await expect(dispatchClose(secondEvent)).resolves.toBeUndefined();
     expect(secondEvent.preventDefault).toHaveBeenCalledTimes(1);
-    expect(flush).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(2);
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries flush on a forced close and resets forceCloseOnNext when the retry succeeds', async () => {
+    const { adapter, mocks, dispatchClose } = createTauriHost();
+    const onFlushError = vi.fn();
+    let call = 0;
+    const flush = vi.fn<() => Promise<void>>(async () => {
+      call += 1;
+      if (call === 1 || call === 3) throw new Error(`transient-${call}`);
+    });
+    adapter.bindCloseFlush(flush, 5000, undefined, onFlushError);
+
+    // 1st close fails: stays open, arms forceCloseOnNext.
+    await dispatchClose({ preventDefault: vi.fn() });
+    expect(mocks.destroy).not.toHaveBeenCalled();
+    expect(onFlushError).toHaveBeenCalledTimes(1);
+
+    // 2nd close retries flush, succeeds, destroys window and resets forceCloseOnNext.
+    await dispatchClose({ preventDefault: vi.fn() });
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(mocks.destroy).toHaveBeenCalledTimes(1);
+
+    // 3rd close (simulated if window stayed alive) fails again: stays open instead of force-destroying.
+    await dispatchClose({ preventDefault: vi.fn() });
+    expect(flush).toHaveBeenCalledTimes(3);
+    expect(mocks.destroy).toHaveBeenCalledTimes(1);
+    expect(onFlushError).toHaveBeenCalledTimes(2);
   });
 
   it('swallows onCloseRequested registration rejections without an unhandled rejection', async () => {

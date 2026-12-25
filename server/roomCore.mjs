@@ -58,6 +58,7 @@ export function createRoomHub(options = {}) {
   const randomHex = options.randomHex ?? defaultRandomHex;
   const randomUint32 = options.randomUint32 ?? defaultRandomUint32;
   const useInternalTimers = options.useInternalTimers ?? true;
+  const strictRoutedCode = Boolean(options.strictRoutedCode);
   const onStateChange = options.onStateChange;
   const rooms = new Map();
   const unseated = new Set();
@@ -116,6 +117,7 @@ export function createRoomHub(options = {}) {
 
   function disconnectSeat(room, targetSeat, t) {
     targetSeat.ws = null;
+    targetSeat.disconnected = true;
     targetSeat.lastSeen = t;
     if ((!room.start && room.slots.every((p) => !p?.ws)) || isAllFinishedOffline(room)) {
       rooms.delete(room.code);
@@ -248,6 +250,7 @@ export function createRoomHub(options = {}) {
                 received: p.received,
                 held: p.held,
                 finished: p.finished,
+                connected: Boolean(p.ws),
                 lastSeen: p.lastSeen ?? fallbackNow,
                 lastRx: p.lastRx ?? fallbackNow,
               }
@@ -277,6 +280,7 @@ export function createRoomHub(options = {}) {
                 received: Number.isInteger(p.received) ? p.received : 0,
                 held: Boolean(p.held),
                 finished: p.finished,
+                disconnected: p.connected === false,
                 lastSeen: Number.isFinite(p.lastSeen) ? p.lastSeen : fallbackNow,
                 lastRx: Number.isFinite(p.lastRx) ? p.lastRx : fallbackNow,
                 ws: null,
@@ -293,6 +297,29 @@ export function createRoomHub(options = {}) {
     }
   }
 
+  function canReattach(reattach) {
+    if (!reattach || typeof reattach !== 'object') return false;
+    const { code, pilot: reattachPilot, token: reattachToken } = reattach;
+    if (
+      typeof code !== 'string' ||
+      (reattachPilot !== 0 && reattachPilot !== 1) ||
+      typeof reattachToken !== 'string' ||
+      reattachToken.length === 0
+    ) {
+      return false;
+    }
+    const existingRoom = rooms.get(code);
+    const existingSeat = existingRoom?.slots?.[reattachPilot];
+    return Boolean(
+      existingRoom &&
+        existingRoom.code === code &&
+        existingSeat &&
+        existingSeat.token === reattachToken &&
+        !existingSeat.disconnected &&
+        !existingSeat.ws,
+    );
+  }
+
   function attachConnection(socket, connOptions = {}) {
     let room;
     let seat;
@@ -301,10 +328,11 @@ export function createRoomHub(options = {}) {
     let pingCount = 0;
     let since = now();
     let timeout = null;
+    const connectedAt = Number.isFinite(connOptions.connectedAt) ? connOptions.connectedAt : since;
 
     const unseatedEntry = {
       socket,
-      connectedAt: since,
+      connectedAt,
       cancelTimer() {
         if (timeout !== null) {
           clearTimeout(timeout);
@@ -313,27 +341,27 @@ export function createRoomHub(options = {}) {
       },
     };
 
-    if (connOptions.reattach) {
+    if (connOptions.reattach && canReattach(connOptions.reattach)) {
       const { code, pilot: reattachPilot, lastRx } = connOptions.reattach;
       const existingRoom = rooms.get(code);
-      const existingSeat = existingRoom?.slots?.[reattachPilot];
-      if (existingRoom && existingSeat) {
-        room = existingRoom;
-        pilot = reattachPilot;
-        seat = existingSeat;
-        seat.ws = socket;
-        seat.lastRx = Number.isFinite(lastRx) ? lastRx : since;
-      }
+      const existingSeat = existingRoom.slots[reattachPilot];
+      room = existingRoom;
+      pilot = reattachPilot;
+      seat = existingSeat;
+      seat.ws = socket;
+      seat.disconnected = false;
+      seat.lastRx = Number.isFinite(lastRx) ? lastRx : since;
     }
 
     if (!seat) {
       unseated.add(unseatedEntry);
       if (useInternalTimers) {
+        const remaining = Math.max(0, connectedAt + HELLO_TIMEOUT_MS - since);
         timeout = setTimeout(() => {
           unseated.delete(unseatedEntry);
           timeout = null;
           if (!seat) socket.terminate();
-        }, HELLO_TIMEOUT_MS);
+        }, remaining);
         if (typeof timeout === 'object' && typeof timeout.unref === 'function') timeout.unref();
       }
     }
@@ -392,14 +420,26 @@ export function createRoomHub(options = {}) {
           if (connOptions.allowCreate === false) return reject('Room not found or expired.');
           if (m.token) return reject('Seat expired.');
           if (rooms.size >= MAX_ROOMS) return reject('All rooms are busy. Try again later.');
-          let code =
-            typeof connOptions.preferredCode === 'string' &&
-            connOptions.preferredCode.length > 0 &&
-            !rooms.has(connOptions.preferredCode)
-              ? connOptions.preferredCode
-              : '';
-          while (!code || rooms.has(code)) {
-            code = randomHex(4).toUpperCase();
+          let code;
+          if (strictRoutedCode) {
+            if (
+              typeof connOptions.preferredCode !== 'string' ||
+              connOptions.preferredCode.length === 0 ||
+              rooms.has(connOptions.preferredCode)
+            ) {
+              return reject('Room code unavailable. Try again.');
+            }
+            code = connOptions.preferredCode;
+          } else {
+            code =
+              typeof connOptions.preferredCode === 'string' &&
+              connOptions.preferredCode.length > 0 &&
+              !rooms.has(connOptions.preferredCode)
+                ? connOptions.preferredCode
+                : '';
+            while (!code || rooms.has(code)) {
+              code = randomHex(4).toUpperCase();
+            }
           }
           room = {
             code,
@@ -439,6 +479,7 @@ export function createRoomHub(options = {}) {
             next: 0,
             received: 0,
             held: false,
+            disconnected: false,
             lastSeen: t,
             lastRx: t,
             ws: null,
@@ -449,6 +490,7 @@ export function createRoomHub(options = {}) {
         unseatedEntry.cancelTimer();
         const old = seat.ws;
         seat.ws = socket;
+        seat.disconnected = false;
         seat.lastRx = t;
         old?.close();
         sendJson(socket, { type: 'seat', pilot, code: room.code, token: seat.token, received: seat.received });
@@ -546,6 +588,7 @@ export function createRoomHub(options = {}) {
         return reject('Game input sequence mismatch.');
       }
       seat.received = m.seq;
+      notifyStateChange();
       sendJson(socket, { type: 'ack', seq: m.seq });
     }
 
@@ -571,6 +614,8 @@ export function createRoomHub(options = {}) {
     nextDeadline,
     exportSnapshot,
     importSnapshot,
+    canReattach,
+    hasRoom: (code) => rooms.has(code),
     roomCount: () => rooms.size,
   };
 }
