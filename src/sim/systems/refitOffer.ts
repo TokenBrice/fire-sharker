@@ -62,8 +62,6 @@ export const OVERHAUL_FAMILIES = 3;
 export const OVERHAUL_RANKS = 3;
 
 const NOT_AN_INDEX = -1;
-/** Overhaul bits of `upgradeMask` (3 families × 3 ranks; bits 9+ are per-run Trophy Boons). */
-const OVERHAUL_MASK_ALL = 0x1ff;
 /** Overhauls a whole campaign can pick, and Rank III Capstones that fit in them. */
 const MAX_OVERHAUL_PICKS = 5;
 const MAX_CAPSTONES = 1;
@@ -677,26 +675,21 @@ export function applyDoctrineKitToPilot(
 }
 
 /**
- * Closest build a campaign could have produced from an untrusted snapshot mask: Overhaul bits only, each family's
- * ranks contiguous from Rank I, at most `MAX_CAPSTONES` Capstone and `MAX_OVERHAUL_PICKS` picks (families in bit order
- * keep their ranks first).
+ * Caps an untrusted snapshot mask to what a campaign can hand out: Overhaul bits only, at most `MAX_CAPSTONES` Rank III
+ * Capstone and `MAX_OVERHAUL_PICKS` picks (lowest bits kept first).
  */
 function sanitizeOverhaulMask(rawMask: number): number {
-  const raw = rawMask & OVERHAUL_MASK_ALL;
   let mask = 0;
   let picks = 0;
   let capstones = 0;
-  for (let family = 0; family < OVERHAUL_FAMILIES; family++) {
-    for (let rank = 1; rank <= OVERHAUL_RANKS && picks < MAX_OVERHAUL_PICKS; rank++) {
-      const bit = 1 << (family * OVERHAUL_RANKS + rank - 1);
-      if ((raw & bit) === 0) break;
-      if (rank === OVERHAUL_RANKS) {
-        if (capstones >= MAX_CAPSTONES) break;
-        capstones += 1;
-      }
-      mask |= bit;
-      picks += 1;
+  for (let i = 0; i < OVERHAUL_FAMILIES * OVERHAUL_RANKS && picks < MAX_OVERHAUL_PICKS; i++) {
+    if ((rawMask & (1 << i)) === 0) continue;
+    if (i % OVERHAUL_RANKS === OVERHAUL_RANKS - 1) {
+      if (capstones >= MAX_CAPSTONES) continue;
+      capstones += 1;
     }
+    mask |= 1 << i;
+    picks += 1;
   }
   return mask;
 }

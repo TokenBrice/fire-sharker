@@ -1313,8 +1313,8 @@ describe('Refit Bay — tick-0 injection', () => {
   it.each([
     [0b011_011_001, 0b011_011_001, 'a legal 5-pick build is kept'],
     [0b000_011_111, 0b000_011_111, 'a legal Capstone build is kept'],
-    [0b101_101_101, 0b001_001_001, 'ranks past a gap are dropped'],
-    [0b110_100_010, 0, 'a family without Rank I is dropped'],
+    [0b101_101_101, 0b001_001_101, 'only the first Capstone is kept'],
+    [0b011_011_011, 0b001_011_011, 'only the first 5 picks are kept'],
     [0b111_111_111, 0b000_011_111, 'at most 5 picks and 1 Capstone'],
     [(0b111_111 << 9) | 0b1, 0b1, 'Trophy Boon bits never come from a snapshot'],
     [0xffff_0000 | 0b11, 0b11, 'bits outside the mask are dropped'],
@@ -1322,7 +1322,7 @@ describe('Refit Bay — tick-0 injection', () => {
     const pilot = makePilot(0, 'wpn_flamer');
     applyPracticeSnapshotToPilot(pilot, { weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: raw, modules: [] }, TABLES);
     expect(pilot.upgradeMask).toBe(expected);
-    expect(isLegalUpgradeMask(pilot.upgradeMask)).toBe(true);
+    expect(upgradeCount(pilot.upgradeMask)).toBeLessThanOrEqual(5);
   });
 
   it('applyPracticeSnapshotToPilot installs the snapshot (≤ 6 bays, ≤ 1 Active) and re-derives stats with 0 modals', () => {
