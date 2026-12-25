@@ -88,6 +88,9 @@ interface BossPackCase {
   readonly manifestSha: string;
   readonly imageSha: string;
   readonly minSpriteCount: number;
+  readonly maxSheetHeight?: number;
+  readonly requiredRuntimeSprites?: readonly string[];
+  readonly forbiddenLegacySprites?: readonly string[];
   readonly primaryHullSpriteId: string;
   readonly dmgPrefix: string;
   readonly fractureSlope: number;
@@ -105,9 +108,26 @@ const CASES: readonly BossPackCase[] = [
     bossId: 'boss_s7_magma_behemoth',
     canonicalName: 'S-7 OBSIDIAN OUROBOROS',
     spec: BOSS_S7_VISUAL_SPEC,
-    manifestSha: '731ce517f2e3c66a9fc18d1b039d2c2b880a1fcb3fd27bbfb6c0d76721fb486d',
-    imageSha: '9397e05e3cfd53f98db90ea74a1de6b6ef4c0269d1e83f56393b9ae6ddb6aae9',
-    minSpriteCount: 180,
+    manifestSha: '10acdca92a9d84b06db1dec99735a4256118209750ced7217e8f351b8aaaa6e7',
+    imageSha: 'b0fa49d3c6b4d91c6d11e3a4b87338647a97fdefe075a775423427f8d4a37937',
+    minSpriteCount: 120,
+    maxSheetHeight: 400,
+    requiredRuntimeSprites: [
+      'v8b_s7_wyrm_head_closed', 'v8b_s7_wyrm_head_maw', 'v8b_s7_wyrm_head_wreck',
+      'v8b_s7_wyrm_head_dmg_1', 'v8b_s7_wyrm_head_dmg_2', 'v8b_s7_wyrm_head_dmg_3',
+      'v8b_s7_tail_stinger', 'v8b_s7_tail_stinger_wreck',
+      'v8b_s7_lava_breach_0', 'v8b_s7_lava_breach_1', 'v8b_s7_lava_breach_2', 'v8b_s7_lava_breach_3',
+      'v8b_s7_fire_0', 'v8b_s7_fire_1', 'v8b_s7_fire_2', 'v8b_s7_fire_3', 'v8b_s7_fire_4', 'v8b_s7_fire_5',
+      'v8b_s7_blaze_0', 'v8b_s7_blaze_1', 'v8b_s7_blaze_2', 'v8b_s7_blaze_3',
+      'v8b_s7_fissure_0', 'v8b_s7_fissure_1', 'v8b_s7_fissure_2',
+      'v8b_s7_heat', 'v8b_s7_ember', 'v8b_s7_glow_amber', 'v8b_s7_glow_red',
+      'v8b_s7_lamp_off', 'v8b_s7_lamp_amber_on', 'v8b_s7_lamp_red_on',
+    ],
+    forbiddenLegacySprites: [
+      'v8b_s7_hull', 'v8b_s7_wreck', 'v8b_s7_shadow', 'v8b_s7_dmg_1', 'v8b_s7_dmg_2', 'v8b_s7_dmg_3',
+      'v8b_s7_core_locked', 'v8b_s7_core_bay', 'v8b_s7_core_exposed', 'v8b_s7_shutter_l', 'v8b_s7_shutter_r',
+      'v8b_s7_kiln_l', 'v8b_s7_kiln_r', 'v8b_s7_tread_0', 'v8b_s7_pour_0', 'v8b_s7_tfl_d00', 'v8b_s7_tfr_d00',
+    ],
     primaryHullSpriteId: 'v8b_s7_wyrm_head_closed',
     dmgPrefix: 'v8b_s7_wyrm_head_dmg_',
     fractureSlope: S7_FRACTURE_SLOPE,
@@ -334,8 +354,19 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
         expect(manifest.imageSha256).toBe(c.imageSha);
         expect(manifest.version).toBe(1);
         expect(sheet.width).toBeLessThanOrEqual(1024);
-        expect(sheet.height).toBeLessThanOrEqual(1024);
+        expect(sheet.height).toBeLessThanOrEqual(c.maxSheetHeight ?? 1024);
         expect(manifest.sprites.length).toBeGreaterThanOrEqual(c.minSpriteCount);
+        if (c.requiredRuntimeSprites) {
+          for (const reqId of c.requiredRuntimeSprites) {
+            expect(byId.has(reqId), `${c.dir} required runtime sprite ${reqId}`).toBe(true);
+          }
+        }
+        if (c.forbiddenLegacySprites) {
+          for (const deadId of c.forbiddenLegacySprites) {
+            expect(byId.has(deadId), `${c.dir} pruned legacy sprite ${deadId} absent`).toBe(false);
+          }
+          expect(manifest.dirSets).toHaveLength(c.expectedDirSets.length);
+        }
 
         const ids = new Set<string>();
         for (const e of manifest.sprites) {

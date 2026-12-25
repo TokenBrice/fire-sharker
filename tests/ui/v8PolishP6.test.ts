@@ -305,6 +305,60 @@ describe('v0.8 UI polish assets (task p6)', () => {
     }
   });
 
+  it('renders every opaque row of each source plane extract cleanly inside its wing plaque bay without bottom clipping', () => {
+    const BAY_X0 = 7, BAY_X1 = 89, BAY_Y0 = 6, BAY_Y1 = 49;
+    const expectedWeapons = existsSync(resolve(UI_ASSETS, 'wing-plaque-wpn_chakram.png'))
+      ? WEAPON_PLANE_ORDER
+      : WEAPON_PLANE_ORDER.filter((id) => id !== 'wpn_chakram');
+
+    for (const weaponId of expectedWeapons) {
+      const plane = decodePng(resolve(UI_ASSETS, `title/planes/${weaponId}_p1.png`));
+      const plaque = decodePng(resolve(UI_ASSETS, `wing-plaque-${weaponId}.png`));
+
+      let px0 = plane.width, py0 = plane.height, px1 = -1, py1 = -1;
+      for (let y = 0; y < plane.height; y++) {
+        for (let x = 0; x < plane.width; x++) {
+          if (plane.data[(y * plane.width + x) * 4 + 3] === 255) {
+            if (x < px0) px0 = x;
+            if (y < py0) py0 = y;
+            if (x > px1) px1 = x;
+            if (y > py1) py1 = y;
+          }
+        }
+      }
+      const pw = px1 - px0 + 1;
+      const ph = py1 - py0 + 1;
+      const dstX = Math.round(48 - pw / 2);
+      const dstY = Math.max(BAY_Y0, Math.min(BAY_Y1 - ph + 1, Math.floor(28 - ph / 2)));
+
+      expect(dstX, `${weaponId} left bound inside bay`).toBeGreaterThanOrEqual(BAY_X0);
+      expect(dstX + pw - 1, `${weaponId} right bound inside bay`).toBeLessThanOrEqual(BAY_X1);
+      expect(dstY, `${weaponId} top bound inside bay`).toBeGreaterThanOrEqual(BAY_Y0);
+      expect(dstY + ph - 1, `${weaponId} bottom bound inside bay (no clipping)`).toBeLessThanOrEqual(BAY_Y1);
+
+      for (let y = 0; y < ph; y++) {
+        let rowPixels = 0;
+        let rowMatched = 0;
+        for (let x = 0; x < pw; x++) {
+          const si = ((py0 + y) * plane.width + (px0 + x)) * 4;
+          if (plane.data[si + 3] !== 255) continue;
+          rowPixels++;
+          const di = ((dstY + y) * plaque.width + (dstX + x)) * 4;
+          if (
+            plaque.data[di] === plane.data[si]
+            && plaque.data[di + 1] === plane.data[si + 1]
+            && plaque.data[di + 2] === plane.data[si + 2]
+          ) {
+            rowMatched++;
+          }
+        }
+        if (rowPixels > 0) {
+          expect(rowMatched, `${weaponId} plaque preserves opaque row ${y}/${ph - 1} (dy=${dstY + y})`).toBe(rowPixels);
+        }
+      }
+    }
+  });
+
   it('ships bespoke 56x38 3/4 Flight Deck portraits (+ P2 recolors) locked to units.json with 0 semi-alpha, 0 magenta, 0 orphans', () => {
     const units = JSON.parse(readFileSync(resolve(ROOT, 'assets/palettes/units.json'), 'utf8')) as Record<string, unknown>;
     const allowedHex = new Set<string>([(units.shared as { outline: string }).outline.toLowerCase()]);

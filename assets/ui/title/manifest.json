@@ -94,28 +94,28 @@
       "height": 48,
       "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "8399ef7069e381b9b35f528322c4d8c402545b9ff626bd255805edb0561c1db0"
+      "sha256": "b88619d0a6d33d073812aaea06a0b80fca684f0dfc5bbc6c698c23e1cf8e7456"
     },
     "planes/wpn_beam_p2.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "a35ecd8b6f00c638676885956136a5b48620b110f4e28ef3cdc18610d209c248"
+      "sha256": "6393b80589b49b4c945c9de88c3e6893462b760f13f98a3e1a368ed75df5a024"
     },
     "planes/wpn_spread_p1.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 14,
       "forbiddenMagenta": 0,
-      "sha256": "6ad367f1ae1c8f73d8b0c07603934b6fd71b2bb4a72ffb94caeba5e3921d0325"
+      "sha256": "8203a802c49be232424d12ffddcf5338e5044272a16cceed60912770e078ecc0"
     },
     "planes/wpn_spread_p2.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "c92a28dc7b4c9552984d03d4f9eb39693eaac78e60be4877d984baf4482bdfc7"
+      "sha256": "76124aa4f24fd77095ab364e90c79160b0a2836a63d1eeb691d21778fe1acb9a"
     },
     "planes/wpn_flamer_p1.png": {
       "width": 46,
@@ -150,14 +150,14 @@
       "height": 48,
       "uniqueColors": 13,
       "forbiddenMagenta": 0,
-      "sha256": "f7538fd9406234a9b9724f394c6e484ef4acedfbdd10cbcc4a30794581101b9a"
+      "sha256": "911d7d8ff3af51108b64f9c24d32512b0dc840a039b61c2ce3159c0dbde01a22"
     },
     "planes/wpn_chakram_p2.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 17,
       "forbiddenMagenta": 0,
-      "sha256": "56c8be8e77d755c762dc0d541dc75fa5ce856bede6c2546a0f77cc5b05f64928"
+      "sha256": "5f8a0cfcf0ebf7d923470040184ad65861a54937fa14d727c0b3331100e21e90"
     }
   }
 }

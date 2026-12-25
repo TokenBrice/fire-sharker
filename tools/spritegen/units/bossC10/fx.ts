@@ -114,13 +114,17 @@ function shutterPlate(): Frame {
 export const BEAM = { frames: 13, maxDeg: 48, len: 250, halfDeg: 5.5, r0: 2 } as const;
 export const beamDeg = (k: number): number => -BEAM.maxDeg + (k * 2 * BEAM.maxDeg) / (BEAM.frames - 1);
 
+/** Standard 2x2 ordered Bayer matrix yielding 4 evenly spaced thresholds strictly in (0, 1). */
+const BAYER2X2 = [[0, 2], [3, 1]] as const;
+
 /** Searchlight cone `k`, anchored at the lamp. Cool white in length bands (bright near the lamp, fading out). */
 function beamFrame(k: number): { f: Frame; ax: number; ay: number } {
   const a = (beamDeg(k) * Math.PI) / 180;
   const dx = Math.sin(a), dy = Math.cos(a);
   const half = Math.tan((BEAM.halfDeg * Math.PI) / 180);
   const L = BEAM.len, wEnd = BEAM.r0 + L * half;
-  const xs = [0, dx * L - wEnd, dx * L + wEnd, -BEAM.r0, BEAM.r0], ys = [0, dy * L, dy * L - Math.abs(dx) * wEnd];
+  const xs = [0, dx * L - wEnd, dx * L + wEnd, -BEAM.r0, BEAM.r0];
+  const ys = [0, dy * L - Math.abs(dx) * wEnd, dy * L + Math.abs(dx) * wEnd];
   const x0 = Math.floor(Math.min(...xs)) - 1, x1 = Math.ceil(Math.max(...xs)) + 1;
   const y0 = -2, y1 = Math.ceil(Math.max(...ys)) + 2;
   const f = blank(x1 - x0 + 1, y1 - y0 + 1);
@@ -139,7 +143,7 @@ function beamFrame(k: number): { f: Frame; ax: number; ay: number } {
       const t = (u - 0.88) / 0.12;
       if (e * e + t * t > 1.05) continue;
       if (u > 0.91) {
-        const bayer = ((((x & 1) << 1) ^ (y & 1)) * 2 + (y & 1) + 1) / 5;
+        const bayer = (BAYER2X2[y & 1]![x & 1]! + 0.5) / 4;
         if ((u - 0.91) / 0.09 > bayer) continue;
       }
     }
