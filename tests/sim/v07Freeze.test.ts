@@ -404,3 +404,28 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
     expect(titles).toEqual([]);
   });
 });
+
+describe('G-doc-pins — root docs & desktop manifests match live schema, CONTENT_HASH and release version (O20-4 / Q6)', () => {
+  const formattedHash = String(CONTENT_HASH).replace(/\B(?=(\d{3})+(?!\d))/g, '_');
+
+  it('ARCHITECTURE.md and docs/verification.md quote the exact live SIM_SCHEMA_VERSION, REPLAY_FORMAT_VERSION and CONTENT_HASH', () => {
+    for (const rel of ['ARCHITECTURE.md', 'docs/verification.md']) {
+      const text = readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(text, `${rel} SIM_SCHEMA_VERSION`).toContain(`SIM_SCHEMA_VERSION = ${SIM_SCHEMA_VERSION}`);
+      expect(text, `${rel} REPLAY_FORMAT_VERSION`).toContain(`REPLAY_FORMAT_VERSION = ${REPLAY_FORMAT_VERSION}`);
+      expect(text, `${rel} CONTENT_HASH`).toContain(`CONTENT_HASH = ${formattedHash}`);
+    }
+  });
+
+  it('package.json, src-tauri/tauri.conf.json, and src-tauri/Cargo.toml declare the exact same release version', () => {
+    const pkgVersion = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+    const tauriVersion = (
+      JSON.parse(readFileSync(path.join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8')) as { version: string }
+    ).version;
+    const cargoToml = readFileSync(path.join(ROOT, 'src-tauri/Cargo.toml'), 'utf8');
+    const cargoMatch = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
+    expect(cargoMatch?.[1]).toBe(pkgVersion);
+    expect(tauriVersion).toBe(pkgVersion);
+    expect(pkgVersion).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
