@@ -1262,6 +1262,8 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
           rules: { startSegmentIndex: 7, maxWeaponLevel: 6 },
         }),
       );
+      // Snapshots now sanitize illegal multi-capstone masks (N15-3); set the 0x1ff stress mask directly for the floor check.
+      world.players[0].upgradeMask = 0x1ff;
       expect(world.players[0].upgradeMask).toBe(0x1ff);
       expect(world.players[0].modules).toHaveLength(6);
       let bossTicks = 0;

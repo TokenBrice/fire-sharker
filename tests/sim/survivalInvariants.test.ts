@@ -72,7 +72,7 @@ import { derivePilotStats } from '@sim/systems/pilotStatsMut';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { spawnSplitOnDeath } from '@sim/systems/stageMechanics';
 import { stepPlayerWeapons } from '@sim/systems/weapons';
-import { CHAKRAM_BASE_RETURN_SPEED_FX, CHAKRAM_MIN_RETURN_CATCH_TICKS } from '@sim/systems/weapons/chakram';
+import { CHAKRAM_BASE_RETURN_SPEED_FX } from '@sim/systems/weapons/chakram';
 import { stepWorld } from '@sim/step';
 import { createV07WorldInit } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
@@ -1933,7 +1933,7 @@ describe('collision seams', () => {
     const fromY = e.y + 14 * FX_SCALE;
     const disc = shotAlong(world, e.x, fromY, e.y, { returnPhase: 0, pierceRemaining: 99 });
     settle(world);
-    expect([disc.active, disc.returnPhase, disc.apexTicks, disc.fuseTriggerRadiusFx]).toEqual([true, 2, CHAKRAM_MIN_RETURN_CATCH_TICKS, 0]);
+    expect([disc.active, disc.returnPhase, disc.apexTicks, disc.fuseTriggerRadiusFx]).toEqual([true, 2, 0, 0]);
     expect([disc.x, disc.y]).toEqual([e.x, fromY]);
     expect(disc.vy).toBeGreaterThan(0);
     expect(CHAKRAM_BASE_RETURN_SPEED_FX).toBe(2_176);

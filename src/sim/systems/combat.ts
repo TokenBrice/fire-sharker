@@ -5,7 +5,7 @@
  * `V07ShotEmitterContext` the weapon behaviors drive (`secondaryDamage`, non-boss splash,
  * burn, armor shred, arc chain, ordnance cutting) with the `OVERHAUL_BOSS_BUDGET_BPS` rail.
  */
-import type { BossDef, BossGuardDef, BossPartDef, ContentRegistry, GuaranteedDropKind } from '@content/types';
+import type { BossGuardDef, BossPartDef, ContentRegistry, GuaranteedDropKind } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BEAM_GRAZE_RING_SLOTS,
@@ -96,6 +96,7 @@ import {
   armBossPartRegrowth,
   fireBossPartBreakRevenge,
   isBossCoreUid,
+  partForm,
   rescaleCoopBossForSoloSurvivor,
 } from './boss';
 import { isMarkedBy, jamEnemy, markEnemy } from './overhaulCore';
@@ -143,8 +144,8 @@ import {
   type V07ShotSlotView,
   type V07WeaponTables,
 } from './weapons/index';
-import { CHAKRAM_BASE_RETURN_SPEED_FX, CHAKRAM_MIN_RETURN_CATCH_TICKS, aimCommittedReturn } from './weapons/chakram';
-import { lanceArmorPenBps } from './weapons/flame';
+import { aimCommittedReturn, computeReturnSpeedFx, enterApexHover } from './weapons/chakram';
+import { interceptBackdraft, lanceArmorPenBps } from './weapons/flame';
 import { extendSolarFlare } from './weapons/flamer';
 import { cutOrdnanceWith, emitOrdnanceExplosion, emitOrdnanceHolderHit, rangeFalloffDamageSub, staggerOrdnanceHolder } from './weapons/shared';
 
@@ -451,7 +452,7 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
       shot.firedFocused = p.focused;
       return shot;
     },
-    nonBossSplash(p, xFx, yFx, radiusFx, damageSub, source, excludeUids) {
+    nonBossSplash(p, xFx, yFx, radiusFx, damageSub, source, excludeUids, pulseKind) {
       let hits = 0;
       for (const e of world.pools.enemies) {
         if (!isNonBossTarget(e)) continue;
@@ -475,7 +476,7 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
           pulseEv.xFx = xFx;
           pulseEv.yFx = yFx;
           pulseEv.value = divTrunc(radiusFx, FX_SCALE);
-          pulseEv.kind = 'inferno_blast';
+          pulseEv.kind = pulseKind ?? 'inferno_blast';
         }
       }
       return hits;
@@ -2348,16 +2349,21 @@ function isSelfHittingPrimitive(s: PlayerShotSlot): boolean {
   return s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED;
 }
 
-function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): void {
+function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
   const bullets = world.pools.enemyBullets;
   for (const s of world.pools.playerShots) {
     if (!s.active || !s.ordnanceBreaker || isSelfHittingPrimitive(s)) continue;
+    const isBastionPrimary = s.weaponId === 'wpn_flame' && !s.isInterceptor && s.genDepth === 0;
     for (let i = 0; i < bullets.length; i++) {
       const b = at(bullets, i);
-      // TODO(P1-integrate): delegate `wpn_flame` primary hits to `interceptBackdraft` (weapons/flame.ts, N14-2).
       // A claw-held mine is resolved by `stepShotsVsHeldOrdnance` alone (one interception path, one detonation).
       if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0 || s.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
+      if (isBastionPrimary && interceptBackdraft(ctx, at(world.players, s.pilot), b, s as V07ShotSlotView)) {
+        pushHitUidRing(s as V07ShotSlotView, b.uid);
+        if (spendPierce(s)) break;
+        continue;
+      }
       const ord = registry.ordnance[b.ordnanceKind];
       const minHitDamage = ord?.minHitDamageSub ?? 0;
       if (s.damageSub >= minHitDamage) {
@@ -2399,11 +2405,12 @@ function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentReg
 /**
  * Deflects an outbound Kinetic Chakram disc off solid cover (blast wall, closed shutter, frontal guard arc,
  * or shot-blocking enemy) directly into its committed return sweep toward `shooter` (`ANGLE_DOWN` when not Alive),
- * rewinding to `(prevX, prevY)` so the disc never penetrates behind cover (D-083). The return flies at the D-097 base
- * speed whatever the outbound speed was, and starts catch-eligible: `apexTicks` counts return ticks in phase 2, so it
- * is seeded with `CHAKRAM_MIN_RETURN_CATCH_TICKS` (a point-blank deflection would otherwise fly past its pilot).
+ * rewinding to `(prevX, prevY)` so the disc never penetrates behind cover (D-083). The return flies at the card-adjusted
+ * return speed whatever the outbound speed was, and `apexTicks = 0` marks a deflected disc catch-eligible immediately
+ * on the next return tick (a point-blank deflection would otherwise fly past its pilot).
  */
 function deflectOutboundChakram(
+  tables: V07WeaponTables,
   shot: V07ShotSlotView,
   shooter: Readonly<PlayerState>,
   excludeUid: number,
@@ -2411,11 +2418,10 @@ function deflectOutboundChakram(
   shot.x = shot.prevX;
   shot.y = shot.prevY;
   shot.returnPhase = 2;
-  shot.apexTicks = CHAKRAM_MIN_RETURN_CATCH_TICKS;
+  shot.apexTicks = 0;
   shot.hitUids.length = 0;
   if (excludeUid >= 0) pushHitUidRing(shot, excludeUid);
-  // TODO(P1-integrate): use `computeReturnSpeedFx(tables, shot)` (weapons/chakram.ts) for the card speed bonuses.
-  aimCommittedReturn(shot, shooter, CHAKRAM_BASE_RETURN_SPEED_FX);
+  aimCommittedReturn(shot, shooter, computeReturnSpeedFx(tables, shot));
 }
 
 /** Core V2 (e): the frontal guard arc of live boss part `partId`, when it owns one. */
@@ -2518,7 +2524,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
     // penetrates behind the wall), while a returning disc hitting a solid wall stops on the wall.
     if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
       if (isChakramDisc && shot.returnPhase === 0) {
-        deflectOutboundChakram(shot, shooter, -1);
+        deflectOutboundChakram(ctx.tables, shot, shooter, -1);
       } else {
         shot.active = false;
       }
@@ -2561,7 +2567,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
         if (isChakramDisc) {
           if (shot.returnPhase === 0) {
-            deflectOutboundChakram(shot, shooter, e.uid);
+            deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
             break;
           }
           pushHitUidRing(shot, e.uid);
@@ -2623,7 +2629,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           }
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
-              deflectOutboundChakram(shot, shooter, e.uid);
+              deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
               break;
             }
             pushHitUidRing(shot, e.uid);
@@ -2694,13 +2700,9 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
               if (e.blocksShots) {
-                deflectOutboundChakram(shot, shooter, e.uid);
+                deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
               } else {
-                // TODO(P1-integrate): call `enterApexHover` (weapons/chakram.ts, N13-7) for the card hover length and wake.
-                shot.returnPhase = 1;
-                shot.apexTicks = 3;
-                shot.vx = 0;
-                shot.vy = 0;
+                enterApexHover(ctx, shooter, shot);
               }
               break;
             }
@@ -2742,7 +2744,11 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       const wasOutboundChakram = isChakramDisc && shot.returnPhase === 0;
       // Overhaul impact hooks (N1 ON_HIT fuses, splash, anchors); a consumed primary stops here. An outbound disc on
       // shot-blocking cover deflects below instead: the hook would park it in an apex hover inside the shield.
-      if (!(wasOutboundChakram && e.blocksShots)) handler.onShotHit(ctx, shooter, shot, e, dmg);
+      if (!(wasOutboundChakram && e.blocksShots)) {
+        handler.onShotHit(ctx, shooter, shot, e, dmg);
+      } else if (dmg > 0) {
+        shot.pierceRemaining = minInt(shot.pierceRemaining, 98);
+      }
       if (!shot.active) break;
       // First-lethal-hit kill attribution (non-boss targets only, exactly once).
       if (killed && e.bossPartId === null) handler.onShotKill(ctx, shooter, shot, e, dmg);
@@ -2751,12 +2757,9 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         if (wasOutboundChakram) {
           if (shot.returnPhase === 0) {
             if (e.bossPartId !== null && !e.blocksShots) {
-              shot.returnPhase = 1;
-              shot.apexTicks = 3;
-              shot.vx = 0;
-              shot.vy = 0;
+              enterApexHover(ctx, shooter, shot);
             } else {
-              deflectOutboundChakram(shot, shooter, e.uid);
+              deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
             }
           }
           break;
@@ -2825,14 +2828,6 @@ function stepHazardsAndBurn(world: WorldState, ctx: V07ShotEmitterContext): void
   }
 }
 
-/** Boss form that owns a part (0 on a form-less boss, -1 when no form lists it). Mirrors `partForm` in `boss.ts`. */
-function partFormIndex(bossDef: BossDef, part: BossPartDef): number {
-  const forms = bossDef.forms;
-  if (forms === undefined || forms.length === 0) return 0;
-  for (let f = forms.length - 1; f >= 0; f--) if (at(forms, f).partIds.includes(part.id)) return f;
-  return -1;
-}
-
 function hasOtherLivingOrDormantCore(world: WorldState, deadCoreUid: number, registry: ContentRegistry): boolean {
   const boss = world.boss;
   const enemies = world.pools.enemies;
@@ -2860,7 +2855,7 @@ function isBossDyingThisTick(world: WorldState, registry: ContentRegistry): bool
   if (bossDef === undefined || boss.formIndex + 1 < boss.formCount) return false;
   let totalCoreDefs = 0;
   for (const part of bossDef.parts) {
-    if (part.role === 'core' && partFormIndex(bossDef, part) === boss.formIndex) {
+    if (part.role === 'core' && partForm(bossDef, part) === boss.formIndex) {
       totalCoreDefs += 1;
       if ((part.activeFromPhase ?? 0) > boss.phaseIndex) return false;
     }
@@ -3156,7 +3151,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
         if (bossDef !== undefined) {
           for (const candidate of bossDef.parts) {
-            if (candidate.armorGroup !== destroyedGroup || partFormIndex(bossDef, candidate) !== boss.formIndex) continue;
+            if (candidate.armorGroup !== destroyedGroup || partForm(bossDef, candidate) !== boss.formIndex) continue;
             if (candidate.role === 'core') {
               groupGuardsCore = true;
             } else if ((candidate.activeFromPhase ?? 0) > boss.phaseIndex) {
@@ -3337,7 +3332,7 @@ export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegist
 }
 
 export function stepPlayerDamageAndKills(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
-  stepOrdnanceIntercepts(world, registry);
+  stepOrdnanceIntercepts(world, registry, ctx);
   stepShotsVsHeldOrdnance(world, registry);
   stepShotsVsEnemies(world, registry, ctx);
   stepHazardsAndBurn(world, ctx);

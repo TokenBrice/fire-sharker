@@ -455,9 +455,9 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(242), 'enemy_fuel_depot', colX(5), H_ECONOMY),
   groundColumn(rowPx(245), 'enemy_infantry_squad', 2, 14, colX(10), 500, H_S2),
   flock(3_600, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S2, { formationId: 7, ...SQUADRON }),
-  // Canal water (r251..252) guarded by a gunboat pair (anchored at north edge of r252 so `sea_drift` stays in r251..252), then final concrete quay rearguard.
-  sea(rowPx(252) + 7, 'enemy_gunboat', colX(6), H_S2),
-  sea(rowPx(252) + 7, 'enemy_gunboat', colX(14), H_S2),
+  // East-West canal water (r251..252, full-width open water cols 0..19) guarded by a gunboat pair sailing east along the canal (`scroll_ground` keeps zero N-S drift inside the 2-tile canal), then final concrete quay rearguard.
+  ground(rowPx(251), 'enemy_gunboat', colX(6), H_S2),
+  ground(rowPx(252), 'enemy_gunboat', colX(14), H_S2),
   ground(rowPx(255), 'enemy_aa_turret', colX(9), H_S2),
   flock(3_824, 'enemy_flank_interceptor', 'pincer_left_to_right', 2, 18, X_STEP_LEFT, H_S2),
   groundColumn(3_920, 'enemy_light_tank', 2, 16, colX(6), 2_000, H_S2),

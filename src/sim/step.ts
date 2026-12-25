@@ -34,6 +34,8 @@ import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './s
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepPlayerWeapons } from './systems/weapons';
 import { resetFlameStepScratch } from './systems/weapons/flame';
+import { sampleWideWingsTrailDuringHitStop } from './systems/weapons/flamer';
+import { resetSpreadStepScratch } from './systems/weapons/spread';
 
 export interface StepOptions {
   readonly maxSectorIndex?: number;
@@ -198,7 +200,7 @@ export function stepWorld(
   if (world.hitStopTicks > 0) {
     world.hitStopTicks -= 1;
     latchHitStopInputs(world, p1Input, p2Input);
-    // TODO(P1-integrate): Wide Wings must not take a trail sample on a frozen tick (O01-2, weapons/spread.ts).
+    sampleWideWingsTrailDuringHitStop(world);
     for (const p of world.players) {
       p.prevX = p.x;
       p.prevY = p.y;
@@ -208,7 +210,7 @@ export function stepWorld(
   }
 
   resetFlameStepScratch();
-  // TODO(P1-integrate): call `resetSpreadStepScratch()` (weapons/spread.ts) here once its lane lands.
+  resetSpreadStepScratch();
   const ctx = getLiveOverhaulContext(world, registry);
   resetCombatStepScratch(world);
   // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).

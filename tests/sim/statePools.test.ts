@@ -1235,24 +1235,45 @@ describe('replay codec (V4)', () => {
     const zeroLevel = bytes.slice();
     zeroLevel[weaponLevelOffset_] = 0;
     expect(() => decodeReplayBinary(zeroLevel)).toThrow(/startWeaponLevel 0/);
-    const badPhase = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, practicePhase: 4 as unknown as 1 } });
+    expect(() =>
+      encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, practicePhase: 4 as unknown as 1 } }),
+    ).toThrow(/not a ReplayFileV4/);
+    const badPhase = bytes.slice();
+    badPhase[weaponLevelOffset_ + 1] = 4;
     expect(() => decodeReplayBinary(badPhase)).toThrow(/practicePhase 4 out of range/);
 
     const noP2 = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, mode: 'solo', weapons: ['wpn_spread', null] } });
     noP2[16] = 1; // Corrupt a solo header into co-op without adding a second weapon.
     expect(() => decodeReplayBinary(noP2)).toThrow(/coop launch without a P2 weapon/);
-    const badKind = encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, runKind: 'patrol' as unknown as 'campaign' } });
+    expect(() =>
+      encodeReplayBinary({ ...replay, launchSpec: { ...replay.launchSpec, runKind: 'patrol' as unknown as 'campaign' } }),
+    ).toThrow(/not a ReplayFileV4/);
+    const badKind = bytes.slice();
+    badKind[18] = 9;
     expect(() => decodeReplayBinary(badKind)).toThrow(/unknown launch mode/);
     const unknownMode = bytes.slice();
     unknownMode[16] = 7;
     expect(() => decodeReplayBinary(unknownMode)).toThrow(/unknown launch mode/);
 
-    // Non-monotonic checkpoints are rejected by both codecs.
+    // Non-monotonic checkpoints are rejected by both codecs (and by binary decoder on corrupted bytes).
     const badCp: ReplayFileV4 = { ...replay, checkpointHashes: [{ tick: 3, hash: 1 }, { tick: 0, hash: 1 }] };
     expect(() => decodeReplayJson(JSON.stringify(badCp))).toThrow(/not a ReplayFileV4/);
-    expect(() => decodeReplayBinary(encodeReplayBinary(badCp))).toThrow(/strictly monotonic/);
+    expect(() => encodeReplayBinary(badCp)).toThrow(/strictly monotonic/);
+    const cpBytes = encodeReplayBinary({
+      ...replay,
+      checkpointHashes: [{ tick: 1, hash: 1 }, { tick: 3, hash: 1 }],
+    });
+    const nonMonoBytes = cpBytes.slice();
+    // Tail layout: cp[0](tick u32, hash u32), cp[1](tick u32, hash u32), finalStateHash(u32).
+    // Overwrite cp[0].tick = 3, cp[1].tick = 0 (big-endian).
+    new DataView(nonMonoBytes.buffer, nonMonoBytes.byteOffset).setUint32(nonMonoBytes.length - 20, 3);
+    new DataView(nonMonoBytes.buffer, nonMonoBytes.byteOffset).setUint32(nonMonoBytes.length - 12, 0);
+    expect(() => decodeReplayBinary(nonMonoBytes)).toThrow(/strictly monotonic/);
     const lateCp: ReplayFileV4 = { ...replay, checkpointHashes: [{ tick: INPUTS.length + 1, hash: 1 }] };
-    expect(() => decodeReplayBinary(encodeReplayBinary(lateCp))).toThrow(/strictly monotonic/);
+    expect(() => encodeReplayBinary(lateCp)).toThrow(/strictly monotonic/);
+    const lateBytes = encodeReplayBinary({ ...replay, checkpointHashes: [{ tick: 1, hash: 1 }] });
+    new DataView(lateBytes.buffer, lateBytes.byteOffset).setUint32(lateBytes.length - 12, INPUTS.length + 1);
+    expect(() => decodeReplayBinary(lateBytes)).toThrow(/strictly monotonic/);
 
     // A lone draft command is the last record before checkpointCount(4) + finalStateHash(4): atTick(4) + pilot(1) + action(1).
     const lone = new ReplayRecorder(HEADER);

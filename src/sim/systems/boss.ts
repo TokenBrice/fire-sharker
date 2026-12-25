@@ -214,7 +214,7 @@ function formIndexOfPhase(bossDef: BossDef, phaseIndex: number): number {
 }
 
 /** Form a part belongs to (0 for a form-less boss; -1 when no form lists it, so it never spawns). */
-function partForm(bossDef: BossDef, part: BossPartDef): number {
+export function partForm(bossDef: BossDef, part: BossPartDef): number {
   let forms = PART_FORM_CACHE.get(bossDef);
   if (forms === undefined) {
     const map = new Map<BossPartId, number>();

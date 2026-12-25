@@ -805,18 +805,19 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     expect(world.economy.score).toBe(before + scaleBps(killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter), computeSortieMultiplierBps(world, FORMATION_REGISTRY)));
     expect(formationOf(world, 21)).toBeNull();
 
-    // Member 0 itself dropped (pool full on tick 0): the later members never open a partial tail slot.
+    // Member 0 itself dropped (pool full on tick 0): N17-9 opens the truncated tracker slot on the first surviving
+    // member so later members still track under formationId 21 without leaking or paying a wipe bonus.
     const tail = makeWorld(registry, T_FORMATION);
     fillPoolExcept(tail, 0);
     stepTimeline(tail, registry);
     expect(enemiesOf(tail, 'enemy_scout_fighter')).toHaveLength(0);
-    expect(formationOf(tail, 21)).toBeNull();
+    expect(formationOf(tail, 21)).toEqual({ id: 21, spawned: 0, remaining: 0, killedByPlayer: -1, totalExpected: 2 });
     releaseDummies(tail);
     stepTimelineTicks(tail, registry, 20);
     const late = enemiesOf(tail, 'enemy_scout_fighter');
     expect(late).toHaveLength(2);
-    expect(late.every((e) => e.formationId === 0)).toBe(true);
-    expect(formationOf(tail, 21)).toBeNull();
+    expect(late.every((e) => e.formationId === 21)).toBe(true);
+    expect(formationOf(tail, 21)).toEqual({ id: 21, spawned: 2, remaining: 2, killedByPlayer: -1, totalExpected: 2 });
   });
 
   it('keeps a mid-wave pool-exhaustion shrink when later members spawn: the truncated squadron resolves on its last kill and never pays', () => {

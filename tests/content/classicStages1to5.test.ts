@@ -367,7 +367,7 @@ describe('Classic Stages 1–5 — strict tile-surface alignment', () => {
         const isRail = ev.enemyId.startsWith('enemy_rail_');
         const isBridge = ev.enemyId === 'enemy_destructible_bridge';
         const allowedPath = isSea
-          ? ev.path === 'sea_drift'
+          ? ev.path === 'sea_drift' || ev.path === 'scroll_ground'
           : isRail
             ? ev.path === 'rail'
             : ev.isMiniBoss === true
