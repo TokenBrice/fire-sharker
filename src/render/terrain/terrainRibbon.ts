@@ -332,6 +332,7 @@ export class TerrainRibbon {
   private readonly terraceSpriteB: Sprite;
   private paintedMinRow2x = 1;
   private paintedMaxRow2x = 0;
+  private lastVisibleTopRow2x = Number.NEGATIVE_INFINITY;
   private lastLedgerRevision = -1;
   private lastResetGeneration = -1;
   private readonly terracePaintScratch: {
@@ -488,6 +489,8 @@ export class TerrainRibbon {
   invalidate(): void {
     this.paintedMinRow2x = 1;
     this.paintedMaxRow2x = 0;
+    this.lastVisibleTopRow2x = Number.NEGATIVE_INFINITY;
+    this.pilotOverlay?.invalidate();
   }
 
   readVisibleTerraceRgba(scrollPx: number, out = new Uint8ClampedArray(RENDER_W * RENDER_H * 4)): Uint8ClampedArray {
@@ -522,8 +525,11 @@ export class TerrainRibbon {
       this.lastLedgerRevision = rev;
       if (this.field.wasLastTransitionJump()) {
         this.invalidate();
-      } else if (this.paintedMaxRow2x >= scroll2x + RENDER_H) {
-        this.paintedMaxRow2x = scroll2x + RENDER_H - 1;
+      } else {
+        const safeMaxRow2x = Math.min(this.lastVisibleTopRow2x, scroll2x + RENDER_H - 1);
+        if (this.paintedMaxRow2x > safeMaxRow2x) {
+          this.paintedMaxRow2x = safeMaxRow2x;
+        }
       }
     }
 
@@ -584,6 +590,7 @@ export class TerrainRibbon {
     }
 
     const topWorldRow2x = scroll2x + RENDER_H - 1;
+    this.lastVisibleTopRow2x = topWorldRow2x;
     const topBufRow = (((-topWorldRow2x) % TERRACE_BUF_H) + TERRACE_BUF_H) % TERRACE_BUF_H;
     this.terraceSpriteA.position.set(0, -topBufRow);
     const secondY = topBufRow < SHAKE_PAD_ROWS_2X ? -topBufRow - TERRACE_BUF_H : TERRACE_BUF_H - topBufRow;

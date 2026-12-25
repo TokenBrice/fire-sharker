@@ -182,7 +182,7 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const bob = Math.round(Math.sin((t * Math.PI * 2) / 96));
       dx += bob; dy += bob;
     }
-    emit('v8b_c5_shadow_soft', dx, dy, 'shadow', 0.5);
+    emit('v8b_c5_shadow_soft', dx, dy, 'shadow', 0.25);
     emit('v8b_c5_shadow', dx, dy, 'shadow', 0.7);
   }
 

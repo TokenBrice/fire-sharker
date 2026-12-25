@@ -35,7 +35,7 @@ import {
   bakeV8FxSprites1x,
 } from '@render/sprites/bakery/v8Fx';
 import { bakeCoreSprites, coreSpritePixelScale, coreSpriteSize } from '@render/sprites/proceduralBakery';
-import { OVERHAUL_BITS } from '@render/overhaulVisuals';
+import { OVERHAUL_BITS, overhaulBit } from '@render/overhaulVisuals';
 import { torchGoutClass, torchGoutFrame, x2V8AnchorSpriteId, x2V8ShotSpriteId } from '@render/v8OverhaulFx';
 import { VfxSystem, appendMuzzleSamples, measurePlayerVfxCoverage, playerShotSpriteId, samplePlayerShots } from '@render/vfx';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
@@ -225,10 +225,12 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
 
   it('gives every wpn_flame / wpn_flamer / wpn_spread Overhaul shot a v0.8 sprite (no legacy fallback)', () => {
     const v8 = (s: PlayerShotSlot) => playerShotSpriteId(s, undefined, true);
-    // wpn_flame
+    // wpn_flame: Airburst Wall (`wu_flame_lance_1`) renders full jagged flak bursts (`v8_shot_torch_gout_*` / `v8_shot_torch_bd_*`), never retired Jet Lance darts.
+    const airburstWall = overhaulBit('wu_flame_lance_1');
     expect(v8(shot({ upgradeMask: OVERHAUL_BITS.flameBackdraft }))).toMatch(/^v8_shot_torch_bd_c3_/);
-    expect(v8(shot({ upgradeMask: OVERHAUL_BITS.flameJetLance }))).toMatch(/^v8_shot_torch_lance_/);
-    expect(v8(shot({ upgradeMask: OVERHAUL_BITS.flameJetLance, shotBehavior: SHOT_BEHAVIOR.FUSE, fusePayloadKind: FUSE_PAYLOAD.SHARDS }))).toMatch(/^v8_shot_torch_orb_/);
+    expect(v8(shot({ upgradeMask: airburstWall }))).toMatch(/^v8_shot_torch_gout_c3_/);
+    expect(v8(shot({ upgradeMask: airburstWall | OVERHAUL_BITS.flameBackdraft }))).toMatch(/^v8_shot_torch_bd_c3_/);
+    expect(v8(shot({ upgradeMask: airburstWall, shotBehavior: SHOT_BEHAVIOR.FUSE, fusePayloadKind: FUSE_PAYLOAD.SHARDS }))).toMatch(/^v8_shot_torch_orb_/);
     expect(v8(shot({ shotBehavior: SHOT_BEHAVIOR.FUSE, fusePayloadKind: FUSE_PAYLOAD.ANCHOR }))).toMatch(/^v8_shot_torch_gout_/);
     expect(v8(shot({ isShrapnel: true, genDepth: 1 }))).toMatch(/^v8_shot_torch_cinder_/);
     expect(v8(shot({ shotBehavior: SHOT_BEHAVIOR.ORBIT }))).toMatch(/^v8_shot_torch_aegis_/);

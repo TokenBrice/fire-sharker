@@ -389,8 +389,31 @@ export type PilotRenderHint = {
   readonly y?: number;
   readonly prevY?: number;
   readonly active?: boolean;
+  /** True during Victory Dance ascent/departure (`pose.hideHitboxAndRings`) to hide orbiters cleanly. */
+  readonly hideHitboxAndRings?: boolean;
   // end p1
 };
+
+/** Enemies whose sprite turns to face its velocity (mirrors `renderer.ts` so death silhouette flashes match). */
+export const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
+  'enemy_cinder_kamikaze',
+  'enemy_light_tank',
+  'enemy_heavy_tank',
+  'enemy_supply_convoy_truck',
+  'enemy_scout_fighter',
+  'enemy_flank_interceptor',
+  // Sector 2–6 mobile & air craft
+  'enemy_gunboat',
+  'enemy_torpedo_bomber',
+  'enemy_carrier_ace',
+  'enemy_heavy_crawler',
+  'enemy_foundry_interceptor',
+  'enemy_desert_convoy',
+  'enemy_dune_skimmer',
+  'enemy_mirage_ace',
+  'enemy_cryo_interceptor',
+  'enemy_aegis_ace',
+]);
 
 function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0 | 1): boolean {
   const hint = pilots?.[pilot];
@@ -679,6 +702,7 @@ export function samplePlayerShots(
   pilots?: readonly PilotRenderHint[],
   _v8Art = true,
   v8PlaneDrawn?: V8PlaneDrawnCheck,
+  poses?: readonly Readonly<{ hideHitboxAndRings?: boolean }>[],
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   flamerTipAge.fill(-1);
@@ -692,6 +716,7 @@ export function samplePlayerShots(
     // N2 `ANCHOR` hazards render on L5 at `<= 40%` alpha (`drawOverhaulPrimitives`), never into L4.
     if (isPlantedAnchor(s)) continue;
     const orbiter = isOrbiter(s);
+    if (orbiter && (poses?.[s.pilot]?.hideHitboxAndRings || pilots?.[s.pilot]?.hideHitboxAndRings)) continue;
     // Orbiters (vx/vy stay 0) and Kinetic Chakram discs (which flip velocity on apex/deflect) interpolate
     // linearly from prevX/prevY to x/y so sub-tick sampling never jumps backward on a direction reversal.
     const interpFromPrev = orbiter || s.weaponId === 'wpn_chakram';
@@ -1106,7 +1131,10 @@ export function dashTrailNozzles(weaponId: WeaponId, bank: BankIdx = 0): Exhaust
  * `L4_PlayerFire` RenderTexture as the shots, so they count toward coverage.
  */
 export function appendMuzzleSamples(
-  vfx: Readonly<Pick<VfxSystem, 'muzzles'>> & { readonly vfxTick?: number },
+  vfx: Readonly<Pick<VfxSystem, 'muzzles'>> & {
+    readonly vfxTick?: number;
+    readonly living?: Readonly<Pick<LivingWorldSystem, 'pilotBankIndex'>>;
+  },
   world: Readonly<Pick<WorldState, 'players'>>,
   alpha: number,
   out: PlayerShotRenderSample[],
@@ -1145,6 +1173,8 @@ export function appendMuzzleSamples(
       muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks)!;
     }
     const muzzleRig = (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined;
+    const bank: BankIdx = vfx.living ? vfx.living.pilotBankIndex(m.pilot) : 0;
+    const propNoseDx = muzzleRig && 'noseX' in muzzleRig ? muzzleRig.noseX[bank] : 0;
     const noseDyBase = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
     const noseDy =
       muzzleRig && m.kind === 'flamer'
@@ -1158,7 +1188,7 @@ export function appendMuzzleSamples(
       n,
       muzzleId,
       m.pilot,
-      shipX,
+      shipX + propNoseDx,
       shipY - noseDy,
       mScale,
       mScale,
@@ -2226,7 +2256,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     ];
     this.decals = makePool(MAX_DECALS, () => ({
       active: false,
-      spriteId: 'v8_crater_16' as SpriteId,
+      spriteId: V8_CRATER_IDS[0],
       x: 0,
       y: 0,
       scrollAtSpawnPx: 0,
@@ -3206,19 +3236,19 @@ export class VfxSystem implements LivingWorldVfxSink {
           if ((this.vfxTick + s.uid) % 6 === 0) {
             this.spawnFrames(V8_CHAKRAM_SAW_IDS, sx, sy, 1, 1);
           }
-        } else if (s.returnPhase === 2 && (this.vfxTick + s.uid) % 2 === 0) {
-          // Bright returning cyan-white trail pips on L5 (zero L4 coverage cost).
+        } else if (s.returnPhase === 2) {
+          // Bright returning cyan-white trail pips every tick on L5 for crisp, tightly spaced streaks (zero L4 coverage cost).
           const speed = Math.hypot(s.vx, s.vy);
           const dirX = speed > 1 ? s.vx / speed : 0;
           const dirY = speed > 1 ? s.vy / speed : 1;
           this.spawnSeekerTrail(
-            sx - dirX * 4,
-            sy - dirY * 4,
+            sx - dirX * 3,
+            sy - dirY * 3,
             -dirX * 0.2,
             -dirY * 0.2,
             1.6,
             RUNTIME_COLORS.sparkChakramHot.color,
-            6,
+            5,
           );
         }
       }
@@ -3481,7 +3511,10 @@ export class VfxSystem implements LivingWorldVfxSink {
         const stage = profile.mainStage;
         const blastDelay = profile.deathFlashTicks;
         if (blastDelay > 0 && dead) {
-          const rot = dead.vx !== 0 || dead.vy !== 0 ? Math.atan2(dead.vy, dead.vx) - Math.PI * 0.5 : 0;
+          const rot =
+            ROTATING_ENEMIES.has(dead.enemyId) && (dead.vx !== 0 || dead.vy !== 0)
+              ? Math.atan2(dead.vy, dead.vx) - Math.PI * 0.5
+              : 0;
           this.spawnDeathFlash(dead.enemyId, x, y, rot, groundScroll, blastDelay);
         }
         // Primary bounds-matched explosion (starts right after the 1–2 tick death silhouette flash)
@@ -3698,12 +3731,27 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.triggerHitboxCalibration(0);
         this.triggerHitboxCalibration(1);
         break;
-      case 'avionics_activated':
+      case 'avionics_activated': {
+        const reduced = this.settings.reducedFlash;
         if (e.kind === 'afterburner') {
           this.spawnPowerRing('power_step', x, y, 14, 8, RUNTIME_COLORS.aegisCobaltHi.color, 0, e.pilot);
-          this.spawnSparks(x, y + 8, 6, 2.2, 10, false, RUNTIME_COLORS.aegisCobaltHi.color, RUNTIME_COLORS.sparkHot.color);
+          this.spawnSparks(x, y + 8, reduced ? 3 : 6, 2.2, 10, false, RUNTIME_COLORS.aegisCobaltHi.color, RUNTIME_COLORS.sparkHot.color);
+        } else if (e.kind === 'stasis') {
+          const r = SYSTEM_MODULE_PARAMS.stasisRadiusFx / FX_SCALE;
+          this.spawnPowerRing('power_step', x, y, r, 12, RUNTIME_COLORS.stasisRing.color, 0, e.pilot, 6);
+          this.spawnSparks(x, y, reduced ? 4 : 8, 2.0, 12, false, RUNTIME_COLORS.stasisRing.color, RUNTIME_COLORS.sparkHot.color);
+        } else if (e.kind === 'echo') {
+          this.spawnPowerRing('power_step', x, y, 18, 10, RUNTIME_COLORS.echoHologram.color, 0, -1, 4);
+          this.spawnSparks(x, y, reduced ? 3 : 6, 1.8, 10, false, RUNTIME_COLORS.echoHologram.color, RUNTIME_COLORS.sparkHot.color);
+        } else if (e.kind === 'hijack') {
+          this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.hijackTether.color, 0, -1, 4);
+          this.spawnSparks(x, y, reduced ? 4 : 7, 2.0, 11, false, RUNTIME_COLORS.hijackTether.color, RUNTIME_COLORS.sparkHot.color);
+        } else if (e.kind === 'hijack_ram') {
+          this.spawnPowerRing('power_step', x, y, 22, 10, RUNTIME_COLORS.hijackTether.color, 0, -1, 5);
+          this.spawnSparks(x, y, reduced ? 4 : 8, 2.4, 12, false, RUNTIME_COLORS.hijackTether.color, RUNTIME_COLORS.sparkHot.color);
         }
         break;
+      }
       case 'wingman_fired':
         if (e.kind === 'point_defense') {
           this.spawnSparks(x, y + 16, 2, 1.2, 6, false, RUNTIME_COLORS.droneFocusGlow.color, RUNTIME_COLORS.sparkHot.color);

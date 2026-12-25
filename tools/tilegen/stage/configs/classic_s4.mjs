@@ -328,7 +328,46 @@ export function define({ P }) {
       { lo: WATER, up: PLATEAU, name: 'water_canyon', make: (m, kit) => kit.wang('water_canyon', m) },
       { lo: CHASM, up: PLATEAU, name: 'chasm_canyon', make: (m, kit) => kit.wang('chasm_canyon', m) },
       { lo: PLATEAU, up: SCREE, name: 'canyon_scree', make: (m, kit) => kit.wang('canyon_scree', m) },
-      { lo: PLATEAU, up: SCRUB, name: 'canyon_scrub', make: (m, kit) => kit.wang('canyon_scrub', m) },
+      { lo: PLATEAU, up: SCRUB, name: 'canyon_scrub', make: (m, kit) => {
+        const t = kit.wang('canyon_scrub', m).slice();
+        // Clean clipped 16-px border dot pixels along tile edges so canyon_scrub_m* never forms a 16-px dot grid
+        const seen = new Uint8Array(256);
+        const fillAt = (x, y) => {
+          for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1]]) {
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < 16 && ny >= 0 && ny < 16 && isPlateauCode(t[ny * 16 + nx])) return t[ny * 16 + nx];
+          }
+          return PL[3];
+        };
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+          if (x > 0 && x < 15 && y > 0 && y < 15) continue;
+          const p0 = y * 16 + x;
+          if (seen[p0] || isPlateauCode(t[p0])) continue;
+          const comp = [];
+          const st = [p0];
+          seen[p0] = 1;
+          while (st.length) {
+            const q = st.pop();
+            comp.push(q);
+            const qx = q & 15, qy = q >> 4;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const nx = qx + dx, ny = qy + dy;
+              if (nx < 0 || nx >= 16 || ny < 0 || ny >= 16) continue;
+              const np = ny * 16 + nx;
+              if (!seen[np] && !isPlateauCode(t[np])) { seen[np] = 1; st.push(np); }
+            }
+          }
+          if (comp.length <= 10) {
+            for (const q of comp) t[q] = fillAt(q & 15, q >> 4);
+          } else {
+            for (const q of comp) {
+              const qx = q & 15, qy = q >> 4;
+              if (qx === 0 || qx === 15 || qy === 0 || qy === 15) t[q] = fillAt(qx, qy);
+            }
+          }
+        }
+        return t;
+      } },
       { lo: PLATEAU, up: MESA, name: 'canyon_mesa', make: (m, kit) => kit.wang('canyon_mesa', m) },
     ],
     pickBase(m, ids, i, j) {
@@ -516,7 +555,7 @@ export function define({ P }) {
       clear: [22, 26],
       rules: {
         signal_box: { on: [PLATEAU, SCREE], y: [400, 4200] },
-        water_tower: { on: [PLATEAU, MESA] },
+        water_tower: { on: [PLATEAU] },
         mine_headframe: { on: [PLATEAU, SCREE, MESA], y: [400, 4200] },
         engine_shed: { on: [PLATEAU, SCREE], y: [1050, 4200] },
         ore_hoppers: { on: [PLATEAU, SCREE], y: [900, 4200] },

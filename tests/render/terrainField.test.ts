@@ -87,7 +87,9 @@ import {
 } from '@render/terrain/sector6Sky';
 import {
   isNonSolidSurface,
+  type BiomeTerrainField,
   type BridgeKind,
+  type PaintTerraceRowsParams,
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainCanopyStamp,
@@ -1414,6 +1416,103 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         ribbon.destroy();
       }
       expect(checkedSeg6FirstFrame, `S6 (${run.style}) reached Seg 6`).toBe(true);
+    }
+  });
+
+  it('TerrainRibbon dropped-frame seam tear: multi-tick dropped frame across non-jump ledger advance leaves 0 stale lookahead rows', () => {
+    let seg = 0;
+    let rev = 1;
+    let transitionRow2x = Number.POSITIVE_INFINITY;
+    const makeField = (): BiomeTerrainField => ({
+      currentSectorId: 'sec_1_emerald_foothills',
+      hasDecorativeTrain: false,
+      waterCorridorBounds2x: () => null,
+      getLedgerRevision: () => rev,
+      getResetGeneration: () => 0,
+      wasLastTransitionJump: () => false,
+      setDestroyedBridges: () => {},
+      reset: () => {},
+      observeTimeline: () => {},
+      sampleSurface: () => 'turf',
+      findBridgeNear: () => null,
+      queryBridgesInWorldYRange: (_a, _b, out) => {
+        out.length = 0;
+        return 0;
+      },
+      queryCanopiesNear: (_x, _y, _s, _r, out) => {
+        out.length = 0;
+        return 0;
+      },
+      queryCanopiesInWorldYRange: (_a, _b, out) => {
+        out.length = 0;
+        return 0;
+      },
+      paintTerraceRows: ({ out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false }: PaintTerraceRowsParams) => {
+        const u32 = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
+        const seg0Color = 0xff224466;
+        const seg1Color = 0xff88aa22;
+        for (let row2x = minWorldRow2x; row2x <= maxWorldRow2x; row2x++) {
+          const bufRow = toroidal
+            ? (((-row2x) % bufferHeight) + bufferHeight) % bufferHeight
+            : maxWorldRow2x - row2x;
+          if (bufRow < 0 || bufRow >= bufferHeight) continue;
+          const color = seg >= 1 && row2x >= transitionRow2x ? seg1Color : seg0Color;
+          u32.fill(color, bufRow * width, (bufRow + 1) * width);
+        }
+      },
+    });
+
+    const ribbon = new TerrainRibbon(new Container({ label: 'L0_drop' }), makeField(), BIOME_THEMES.emerald_foothills);
+    const freshRef = new TerrainRibbon(new Container({ label: 'L0_ref' }), makeField(), BIOME_THEMES.emerald_foothills);
+    try {
+      // Frame N at scrollPx = 500 paints visible rows [1000..1719] AND lookahead rows [1720..1747] with seg 0 color.
+      ribbon.update({ scrollPx: 500 });
+
+      // Simulate a 5-tick frame drop: seg 0 -> 1 triggers at tick +1 (scrollPx = 501, transitionWorldY = 861 -> row2x = 1722),
+      // then scroll advances to 505 before Frame N+1 renders.
+      seg = 1;
+      rev = 2;
+      transitionRow2x = (501 + PLAYFIELD_H) * RENDER_SCALE; // 1722 (inside Frame N's lookahead [1720..1747]!)
+
+      ribbon.update({ scrollPx: 505 });
+      freshRef.update({ scrollPx: 505 });
+
+      const actual = ribbon.readVisibleTerraceRgba(505);
+      const expected = freshRef.readVisibleTerraceRgba(505);
+      expect(Buffer.compare(Buffer.from(actual), Buffer.from(expected))).toBe(0);
+    } finally {
+      ribbon.destroy();
+      freshRef.destroy();
+    }
+  });
+
+  it('S2 Azure Armada debug-skip records only target segment (no stacked islands) and direct-entry aligns islands to scrollPx + PLAYFIELD_H', () => {
+    // 1. Debug skip seg 0 -> seg 5 records ONLY seg 5 at transitionWorldY (not stacked seg 1 & seg 3!)
+    const skipField = new Sector2OceanField('sec_2_azure_armada');
+    skipField.observeTimeline('sec_2_azure_armada', 0, 0);
+    skipField.observeTimeline('sec_2_azure_armada', 5, 100);
+    expect(skipField.getTransitions()).toEqual([
+      { segmentIndex: 0, transitionWorldY: 0 },
+      { segmentIndex: 5, transitionWorldY: 100 + PLAYFIELD_H },
+    ]);
+
+    // 2. Direct entry into island segments (1, 3, 5) seeds transitionWorldY at scrollPx + PLAYFIELD_H so
+    //    scroll_ground units spawning at worldY = scrollPx + PLAYFIELD_H + atTick (30..230) sit on solid decks!
+    for (const [seg, scrollPx] of [
+      [1, 0],
+      [3, 120],
+      [5, 240],
+    ] as const) {
+      const direct = new Sector2OceanField('sec_2_azure_armada');
+      direct.observeTimeline('sec_2_azure_armada', seg, scrollPx);
+      expect(direct.getTransitions()).toEqual([
+        { segmentIndex: seg, transitionWorldY: scrollPx + PLAYFIELD_H },
+      ]);
+      for (const atTick of [37, 88, 153, 181, 220]) {
+        const wy = scrollPx + PLAYFIELD_H + atTick;
+        expect(isNonSolidSurface(direct.sampleSurfaceAtWorld(44, wy)), `S2 direct seg=${seg} left atTick=${atTick}`).toBe(false);
+        expect(isNonSolidSurface(direct.sampleSurfaceAtWorld(226, wy)), `S2 direct seg=${seg} right atTick=${atTick}`).toBe(false);
+      }
     }
   });
 });

@@ -130,11 +130,19 @@ function beamFrame(k: number): { f: Frame; ax: number; ay: number } {
     const w = BEAM.r0 + along * half;
     if (across > w) continue;
     const u = along / L, e = across / w;
-    // banded falloff: near the lamp bright, out in the field faint; the cone's edge one band dimmer
-    let tone = u < 0.12 ? 4 : u < 0.35 ? 3 : u < 0.7 ? 2 : 1;
-    if (e > 0.72) tone -= 1;
-    if (u > 0.85 && hash(x, y, 7) < (u - 0.85) * 5) continue;
-    if (tone < 1) continue;
+    // Smooth banded falloff: bright near the lamp, fading cleanly toward the tail with no shoulder chop past u = 0.70.
+    const uEff = u + 0.08 * e * e;
+    let tone = uEff < 0.14 ? 4 : uEff < 0.38 ? 3 : uEff < 0.68 ? 2 : uEff < 0.88 ? 1 : 0;
+    if (e > 0.72) tone = Math.max(0, tone - 1);
+    // Smooth rounded tail fade (ordered 2x2 Bayer dither only on the very last 10% tip, no noisy random static).
+    if (u > 0.88) {
+      const t = (u - 0.88) / 0.12;
+      if (e * e + t * t > 1.05) continue;
+      if (u > 0.91) {
+        const bayer = ((((x & 1) << 1) ^ (y & 1)) * 2 + (y & 1) + 1) / 5;
+        if ((u - 0.91) / 0.09 > bayer) continue;
+      }
+    }
     setPx(f, x - x0, y - y0, 'livery_ivory', tone);
   }
   return { f, ax: -x0, ay: -y0 };

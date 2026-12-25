@@ -37,7 +37,14 @@ function boom(row: Uint8Array, x: number, y: number): void {
 function footing(row: Uint8Array, x: number, y: number): void {
   if (y < -34 || y > 28) return;
   const wide = Math.abs(y) < 21 ? 18 : 12;
-  row.fill(SHADE, x - wide + 6, x + wide + 6);
+  const shStart = Math.max(0, x - wide + 6);
+  const shEnd = Math.min(row.length, x + wide + 6);
+  for (let sx = shStart; sx < shEnd; sx++) {
+    const c = row[sx]!;
+    if (c >= SPECIAL_BASE) row[sx] = SPECIAL_BASE + SEA_ZONE.DEEP_SH;
+    else if (c >= 14 && c <= 22) row[sx] = Math.max(14, c - 3);
+    else row[sx] = SHADE;
+  }
   if (y < -28) return;
   row.fill(y === 28 ? LIP : INK, x - wide, x + wide);
   if (Math.abs(y) >= 26) return;
@@ -51,14 +58,14 @@ function footing(row: Uint8Array, x: number, y: number): void {
 export function paintC2(row: Uint8Array, y: number): void {
   if (y < 8) return;
   const t = y % 768;
-  // Retain the incoming west canal. Recesses between piers expose more animated water.
-  const quay = t >= 96 && t < 304 ? 36 : t >= 448 && t < 608 ? 28 : 8;
+  // Retain the incoming west canal with narrowed quay recesses (<= 20) so boss treads stay grounded on concrete.
+  const quay = t >= 96 && t < 304 ? 20 : t >= 448 && t < 608 ? 18 : 8;
   row.fill(SPECIAL_BASE + SEA_ZONE.SHELF_SH, 0, quay);
   row.fill(SPECIAL_BASE + SEA_ZONE.DEEP_SH, quay - 3, quay);
 
   // Reuse the authored meadow in columns 96..191 for the jungle beyond the east crane track.
-  // Read it before paving the centre. Stagger the apron slabs across the incoming lawns.
-  const verge = t < 176 ? 240 : t < 368 ? 252 : t < 632 ? 232 : 244;
+  // Keep verge >= 242 around the east crane footing (t in [490, 560]) so concrete apron supports the shoe.
+  const verge = t < 176 ? 240 : t < 368 ? 252 : t >= 490 && t <= 560 ? 244 : t < 632 ? 232 : 244;
   if (y >= 48) {
     for (let x = verge; x < 272; x++) {
       const leaf = row[96 + ((x + (t >> 4) * 13) % 96)]!;

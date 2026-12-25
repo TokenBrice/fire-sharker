@@ -349,4 +349,19 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
       warn.mockRestore();
     }
   });
+
+  it('N07-6: threads AbortSignal from withLoadTimeout into pack loader attempts', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    setV8PackLoaderForTest(async (dir, signal) => {
+      signals.push(signal);
+      return makeSyntheticPack(dir);
+    });
+    const bundle = await loadV8StagePacks('classic_s2');
+    expect(bundle).not.toBeNull();
+    expect(signals.length).toBeGreaterThan(0);
+    for (const sig of signals) {
+      expect(sig).toBeInstanceOf(AbortSignal);
+      expect(sig!.aborted).toBe(false);
+    }
+  });
 });

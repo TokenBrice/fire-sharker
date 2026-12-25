@@ -272,8 +272,9 @@ export class Sector2OceanField implements BiomeTerrainField {
         this.recordTransition(0, Math.min(0, scrollPx), fromReset);
       } else {
         this.pendingResetJump = false;
-        // Direct entry / jump into an island segment: seed at `scrollPx` so `+30..+240` sits in view.
-        const seededY = S2_ISLAND_SEGMENTS.has(segmentIndex) ? scrollPx : scrollPx - PLAYFIELD_H;
+        // Direct entry / jump into an island segment: seed at `scrollPx + PLAYFIELD_H` so
+        // `scroll_ground` units spawning at `scrollPx + PLAYFIELD_H + atTick` sit on island decks.
+        const seededY = S2_ISLAND_SEGMENTS.has(segmentIndex) ? scrollPx + PLAYFIELD_H : scrollPx - PLAYFIELD_H;
         this.recordTransition(segmentIndex, seededY, true);
       }
       this.lastSegmentIndex = segmentIndex;
@@ -286,9 +287,7 @@ export class Sector2OceanField implements BiomeTerrainField {
     if (segmentIndex > this.lastSegmentIndex) {
       const isDebugSkip = segmentIndex > this.lastSegmentIndex + 1;
       const transitionWorldY = effectiveScrollPx + PLAYFIELD_H;
-      for (let s = this.lastSegmentIndex + 1; s <= segmentIndex; s++) {
-        this.recordTransition(s, transitionWorldY, isDebugSkip);
-      }
+      this.recordTransition(segmentIndex, transitionWorldY, isDebugSkip);
       this.lastSegmentIndex = segmentIndex;
     } else if (segmentIndex < this.lastSegmentIndex) {
       this.reset(sectorId);

@@ -110,6 +110,9 @@ const P2_HANGAR_MAP_FLAMER = {
   '#f59c78': '#eaf2fa', // blimp_oxide[4] -> naval_steel[4]
   '#bfb296': '#0c6890', // canvas_cream[2] -> jets_cyan[1]
   '#f2e8cc': '#22b4e0', // canvas_cream[3] -> jets_cyan[2]
+  '#f0c020': '#22b4e0', // marking_yellow[1] -> jets_cyan[2]
+  '#946d2e': '#1a4a64', // brass_bronze[2] -> livery_teal[1]
+  '#f2d482': '#58b4c4', // brass_bronze[4] -> livery_teal[3]
 };
 
 // HG-9 Iron Bastion P2: crisp pale naval-steel armor + rich teal-cyan engine trim & flak pods
@@ -126,6 +129,9 @@ const P2_HANGAR_MAP_BASTION = {
   '#f2d482': '#58b4c4', // brass_bronze[4] -> livery_teal[3]
   '#f0c020': '#22b4e0', // marking_yellow[1] -> jets_cyan[2]
   '#fff0a0': '#b8f6ff', // marking_yellow[2] -> jets_cyan[3]
+  '#827660': '#62758e', // canvas_cream[1] -> naval_steel[2]
+  '#f2e8cc': '#eaf2fa', // canvas_cream[3] -> naval_steel[4]
+  '#fff0a8': '#b8f6ff', // core_amber[4] -> jets_cyan[3]
 };
 
 const P2_HANGAR_MAP_CHAKRAM = {

@@ -26,40 +26,40 @@ export const V7_JET_EXHAUST: Readonly<Partial<Record<WeaponId, V7JetExhaust>>> =
     frames: 4,
     nozzles: { [-2]: [[-1, 17]], [-1]: [[-1, 17]], [0]: [[0, 17]], [1]: [[1, 17]], [2]: [[1, 17]] },
   },
-  // PL-7 Prism Lancer: twin 3 px plumes under the tail.
+  // PL-7 Prism Lancer: twin 3 px plumes under the tail (symmetric around anchor x = 0).
   wpn_beam: {
     base: 'v8s_jet_lancer_exhaust_',
     frames: 4,
     nozzles: {
-      [-2]: [[-3, 21], [0, 21]],
-      [-1]: [[-2, 21], [0, 21]],
-      [0]: [[-2, 21], [1, 21]],
-      [1]: [[-1, 21], [1, 21]],
-      [2]: [[-1, 21], [2, 21]],
+      [-2]: [[-3, 21], [1, 21]],
+      [-1]: [[-2, 21], [1, 21]],
+      [0]: [[-2, 21], [2, 21]],
+      [1]: [[-1, 21], [2, 21]],
+      [2]: [[-1, 21], [3, 21]],
     },
   },
-  // FS-2 Cyan Shrike: one 3 px plume per nacelle.
+  // FS-2 Cyan Shrike: one 3 px plume per nacelle (symmetric around anchor x = 0).
   wpn_spread: {
     base: 'v8s_jet_shrike_exhaust_',
     frames: 4,
     nozzles: {
-      [-2]: [[-5, 14], [2, 14]],
-      [-1]: [[-5, 14], [3, 14]],
-      [0]: [[-5, 14], [4, 14]],
-      [1]: [[-4, 14], [4, 14]],
-      [2]: [[-3, 14], [4, 14]],
+      [-2]: [[-5, 14], [3, 14]],
+      [-1]: [[-6, 14], [4, 14]],
+      [0]: [[-5, 14], [5, 14]],
+      [1]: [[-4, 14], [6, 14]],
+      [2]: [[-3, 14], [5, 14]],
     },
   },
-  // KX-6 Cobalt Glaive: twin 3 px plumes under the rear crescent nacelles (measured by attach.mjs).
+  // KX-6 Cobalt Glaive: twin 3 px plumes under the rear crescent nacelles (symmetric around anchor x = 0).
   wpn_chakram: {
     base: 'v8s_jet_chakram_exhaust_',
     frames: 4,
     nozzles: {
-      [-2]: [[-7, 10], [5, 10]],
+      [-2]: [[-7, 10], [6, 10]],
       [-1]: [[-8, 10], [7, 10]],
-      [0]: [[-8, 10], [7, 10]],
-      [1]: [[-8, 10], [7, 10]],
-      [2]: [[-6, 10], [6, 10]],
+      [0]: [[-8, 10], [8, 10]],
+      [1]: [[-7, 10], [8, 10]],
+      [2]: [[-6, 10], [7, 10]],
     },
   },
 };

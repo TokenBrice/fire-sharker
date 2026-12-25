@@ -65,8 +65,21 @@ export function define({ P }) {
     bar: { rimLit: 'B1' },
     coast: { edgePoolMax: 1200 },
   });
-  // Align deep drop-off shadow zone to the NB3 tropical swell weave (strictly <= D3 & <= 5% frame diff!)
-  layers.zones[SEA_ZONE.DEEP_SH] = (x, y, f, v) => dk(dk(CANDIDATES.nb3_tropical.deep(x, y, f, v)));
+  // Stagger bright D5 (weave === 8) localY across the 4 sea variants inside the 3-px seam-invariant interior
+  // so bright dots never align in horizontal rows every 48 px, while keeping <= 5% frame diff & seamless borders!
+  const tropicalDeep = (x, y, f, v) => {
+    const raw = CANDIDATES.nb3_tropical.deep(x, y, f, v);
+    if (x < 3 || x >= 45 || y < 3 || y >= 45 || v === 0) return raw;
+    const dyOff = [0, 11, 21, 31][v & 3];
+    const yShift = 3 + mod(y - 3 - dyOff, 42);
+    const shifted = CANDIDATES.nb3_tropical.deep(x, yShift, f, v);
+    if (shifted === 'D5') return 'D5';
+    if (raw === 'D5') return 'D4';
+    return raw;
+  };
+  layers.zones[SEA_ZONE.DEEP] = tropicalDeep;
+  layers.zones[SEA_ZONE.DARK] = (x, y, f, v) => dk(tropicalDeep(x, y, f, v));
+  layers.zones[SEA_ZONE.DEEP_SH] = (x, y, f, v) => dk(dk(tropicalDeep(x, y, f, v)));
 
   return {
     water: {
@@ -124,13 +137,17 @@ export function define({ P }) {
       const top = j === q.j0 + 1, left = i === q.i0;
       return named(top ? (left ? 'gun_platform_edge_nw_v1' : 'gun_platform_ring_v3') : left ? 'gun_platform_slab_v0' : 'gun_platform_edge_se_v2');
     },
-    /** Soften the lone 1-cell start sandbar to a low wet sandbar spit while preserving the 48x48 NB3 sand & jungle macros. */
+    /** Soften the lone 1-cell start sandbar & swap its bright white SEA_FOAM oval to calm REEF/SHELF water codes. */
     landPass(r, W, Hr) {
       let sandbar = 0;
-      for (let Rr = 154; Rr <= 192 && Rr < Hr; Rr++) for (let x = 122; x <= 162 && x < W; x++) {
+      for (let Rr = 152; Rr <= 196 && Rr < Hr; Rr++) for (let x = 118; x <= 166 && x < W; x++) {
         const p = Rr * W + x;
         if (r[p] === G[4]) { r[p] = G[2]; sandbar++; }
         else if (r[p] === G[3]) { r[p] = G[1]; sandbar++; }
+        else if (r[p] >= CODE.FOAM && r[p] <= CODE.LAP) {
+          r[p] = r[p] <= CODE.FOAM + 1 ? CODE.REEF : CODE.SHELF;
+          sandbar++;
+        }
       }
       return { sandbar };
     },

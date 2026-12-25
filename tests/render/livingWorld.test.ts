@@ -51,6 +51,7 @@ import {
   TRAIN_TRACK_X,
   computeBossScarTier,
   computeSplitHulkAlpha,
+  hasPerEnemyWreck,
   huskKindForEnemyId,
   huskKindForFallbackSize,
   pilotBankIndex,
@@ -1910,5 +1911,89 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     wS5.boss.windForceFx = 0;
     vfxS5.observeWorld(wS5);
     expect(vfxS5.living.boss.lastWindCueSign).toBe(0);
+  });
+
+  it('N06-1: spawns per-enemy wreckOf husks for all 20 Core S7–S10 land enemies while excluding infantry/heavy_turret from phantom smoke', () => {
+    const S7_TO_S10_LAND_WRECK_IDS: readonly EnemyId[] = [
+      'enemy_caldera_phalanx',
+      'enemy_slag_burrower',
+      'enemy_slag_valve',
+      'enemy_ignis_drill_head',
+      'enemy_ignis_drill_seg',
+      'enemy_aegis_rig_projector',
+      'enemy_rail_mortar_wagon',
+      'enemy_rail_hound',
+      'enemy_searchlight_tower',
+      'enemy_conduit_relay',
+      'enemy_bastion_aegis_projector',
+      'enemy_blast_door_l',
+      'enemy_blast_door_r',
+      'enemy_ironwake_loco',
+      'enemy_ironwake_armor',
+      'enemy_ironwake_flak',
+      'enemy_ironwake_cannon',
+      'enemy_ironwake_coupler',
+      'enemy_sovereign_catapult_silo',
+      'enemy_deck_supercannon',
+    ];
+    expect(S7_TO_S10_LAND_WRECK_IDS).toHaveLength(20);
+
+    const world = makeWorld(0x7010);
+    world.tick = 1;
+    const vfx = new VfxSystem(world.runSeed);
+    const idxs: number[] = [];
+    for (let i = 0; i < S7_TO_S10_LAND_WRECK_IDS.length; i++) {
+      const eid = S7_TO_S10_LAND_WRECK_IDS[i]!;
+      expect(hasPerEnemyWreck(eid), eid).toBe(true);
+      expect(huskKindForEnemyId(eid), eid).toBe('none');
+      idxs.push(spawnGroundUnit(world, eid, 20 + (i % 10) * 24, 60 + Math.floor(i / 10) * 40, 0, 0));
+    }
+    vfx.observeWorld(world);
+
+    world.tick = 2;
+    clearEvents(world.events);
+    for (const idx of idxs) {
+      const slot = world.pools.enemies[idx]!;
+      const ev = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+      ev.xFx = slot.x;
+      ev.yFx = slot.y;
+      ev.kind = 'ground';
+      ev.size = 'medium';
+      freeSlot(world.pools.enemies, idx);
+    }
+    vfx.ingestEvents(world.events, world);
+
+    const activeHusks = vfx.living.husks.filter((h) => h.active);
+    expect(activeHusks).toHaveLength(20);
+    expect(activeHusks.every((h) => h.kind === 'none')).toBe(true);
+    expect(new Set(activeHusks.map((h) => h.enemyId))).toEqual(new Set(S7_TO_S10_LAND_WRECK_IDS));
+
+    // Excluded enemies (`enemy_infantry_squad`, `enemy_heavy_turret`) spawn ZERO husks and ZERO phantom smoke
+    expect(hasPerEnemyWreck('enemy_infantry_squad')).toBe(false);
+    expect(hasPerEnemyWreck('enemy_heavy_turret')).toBe(false);
+
+    const worldExcl = makeWorld(0x7011);
+    worldExcl.tick = 1;
+    const vfxExcl = new VfxSystem(worldExcl.runSeed);
+    const infIdx = spawnGroundUnit(worldExcl, 'enemy_infantry_squad', 90, 140, 0, 0);
+    const turIdx = spawnGroundUnit(worldExcl, 'enemy_heavy_turret', 160, 140, 0, 0);
+    vfxExcl.observeWorld(worldExcl);
+
+    worldExcl.tick = 2;
+    clearEvents(worldExcl.events);
+    for (const idx of [infIdx, turIdx]) {
+      const slot = worldExcl.pools.enemies[idx]!;
+      const ev = pushEvent(worldExcl.events, 'enemy_destroyed', worldExcl.tick, 0)!;
+      ev.xFx = slot.x;
+      ev.yFx = slot.y;
+      ev.kind = 'ground';
+      ev.size = 'small';
+      freeSlot(worldExcl.pools.enemies, idx);
+    }
+    vfxExcl.ingestEvents(worldExcl.events, worldExcl);
+    expect(vfxExcl.living.activeHuskCount()).toBe(0);
+    for (const p of vfxExcl.smokePuffs) p.active = false;
+    for (let t = 0; t < 40; t++) vfxExcl.living.step();
+    expect(vfxExcl.smokePuffs.filter((p) => p.active)).toHaveLength(0);
   });
 });

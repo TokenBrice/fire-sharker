@@ -200,6 +200,7 @@ export class CrtPresentFilter extends Filter {
   private readonly sourceSizeArr: Float32Array;
   private readonly destSizeArr: Float32Array;
   private readonly crtParamsArr: Float32Array;
+  private readonly logicalSizeArr: Float32Array;
   private readonly crtUniforms: UniformGroup;
   private sourceTexture: Texture | null = null;
 
@@ -207,11 +208,12 @@ export class CrtPresentFilter extends Filter {
     const sourceSizeArr = new Float32Array([540, 720]);
     const destSizeArr = new Float32Array([810, 1080]);
     const crtParamsArr = new Float32Array([1, 3, 1, CRT_SCANLINE_DIM]);
+    const logicalSizeArr = new Float32Array([270, 360]);
     const crtUniforms = new UniformGroup({
       uSourceSize: { value: sourceSizeArr, type: 'vec2<f32>' },
       uDestSize: { value: destSizeArr, type: 'vec2<f32>' },
       uCrtParams: { value: crtParamsArr, type: 'vec4<f32>' },
-      uLogicalSize: { value: new Float32Array([270, 360]), type: 'vec2<f32>' },
+      uLogicalSize: { value: logicalSizeArr, type: 'vec2<f32>' },
     });
     const glProgram = GlProgram.from({
       vertex: SHARP_BILINEAR_VERT,
@@ -230,6 +232,7 @@ export class CrtPresentFilter extends Filter {
     this.sourceSizeArr = sourceSizeArr;
     this.destSizeArr = destSizeArr;
     this.crtParamsArr = crtParamsArr;
+    this.logicalSizeArr = logicalSizeArr;
     this.crtUniforms = crtUniforms;
   }
 
@@ -238,7 +241,14 @@ export class CrtPresentFilter extends Filter {
   }
 
   /** Update sizes and CRT parameters in place (zero allocation). */
-  configure(sourceW: number, sourceH: number, destW: number, destH: number, params: CrtPresentParams): void {
+  configure(
+    sourceW: number,
+    sourceH: number,
+    destW: number,
+    destH: number,
+    params: CrtPresentParams,
+    logicalH = 360,
+  ): void {
     this.sourceSizeArr[0] = sourceW;
     this.sourceSizeArr[1] = sourceH;
     this.destSizeArr[0] = destW;
@@ -247,6 +257,7 @@ export class CrtPresentFilter extends Filter {
     this.crtParamsArr[1] = params.k;
     this.crtParamsArr[2] = params.dimRows;
     this.crtParamsArr[3] = params.dimLevel;
+    this.logicalSizeArr[1] = logicalH;
     this.crtUniforms.update();
   }
 

@@ -42,7 +42,7 @@
       "orphans": 48,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "4e7527538dcfcca5abe161720f6e0b74e87f8140c7c920466728abd083e28528"
+      "outputSha256": "d35eb8ec201ac5c53085be1719990f6b1c16d8678cde6892c2676b0223305c74"
     },
     {
       "weaponId": "wpn_seeker",
@@ -62,11 +62,11 @@
       "output": "assets/ui/wing-plaque-wpn_flame.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 23,
+      "uniqueColors": 24,
       "orphans": 42,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "2aa819c3601adb1fc77f084e3f320feee9b614cc99a66669e1bbcd70b95f936d"
+      "outputSha256": "006df0a8f0ddf908f7f12f7905cabf90c6a2cf794e587f428d09ff23eee58375"
     },
     {
       "weaponId": "wpn_chakram",

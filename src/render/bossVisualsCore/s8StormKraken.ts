@@ -27,45 +27,48 @@ interface KrakenArmSpec {
   readonly tipY: number;
 }
 
-/** Exact locked Tempest Maw 6-tentacle articulated arm rig (shoulder sockets + tip fallbacks). */
+/** Mantle vertical offset shifting the painted eye socket (+22 on sprite) directly onto the live (0, 0) sim core. */
+const MANTLE_OFFSET_Y = -22;
+
+/** Exact locked Tempest Maw 6-tentacle articulated arm rig (shoulder sockets shifted with mantle + inboard grapplers). */
 export const S8_TENTACLE_ARMS: readonly KrakenArmSpec[] = [
-  { partId: 'boss_s8_arm_lasher_l', kind: 'lasher', side: -1, shoulderX: -38, shoulderY: 12, tipX: -76, tipY: 56 },
-  { partId: 'boss_s8_arm_lasher_r', kind: 'lasher', side: 1, shoulderX: 38, shoulderY: 12, tipX: 76, tipY: 56 },
-  { partId: 'boss_s8_arm_grappler_l', kind: 'grappler', side: -1, shoulderX: -48, shoulderY: 28, tipX: -84, tipY: 74 },
-  { partId: 'boss_s8_arm_grappler_r', kind: 'grappler', side: 1, shoulderX: 48, shoulderY: 28, tipX: 84, tipY: 74 },
-  { partId: 'boss_s8_arm_siphon_l', kind: 'siphon', side: -1, shoulderX: -30, shoulderY: 42, tipX: -54, tipY: 88 },
-  { partId: 'boss_s8_arm_siphon_r', kind: 'siphon', side: 1, shoulderX: 30, shoulderY: 42, tipX: 54, tipY: 88 },
+  { partId: 'boss_s8_arm_lasher_l', kind: 'lasher', side: -1, shoulderX: -38, shoulderY: 12 + MANTLE_OFFSET_Y, tipX: -76, tipY: 56 },
+  { partId: 'boss_s8_arm_lasher_r', kind: 'lasher', side: 1, shoulderX: 38, shoulderY: 12 + MANTLE_OFFSET_Y, tipX: 76, tipY: 56 },
+  { partId: 'boss_s8_arm_grappler_l', kind: 'grappler', side: -1, shoulderX: -28, shoulderY: 28 + MANTLE_OFFSET_Y, tipX: -84, tipY: 74 },
+  { partId: 'boss_s8_arm_grappler_r', kind: 'grappler', side: 1, shoulderX: 28, shoulderY: 28 + MANTLE_OFFSET_Y, tipX: 84, tipY: 74 },
+  { partId: 'boss_s8_arm_siphon_l', kind: 'siphon', side: -1, shoulderX: -30, shoulderY: 42 + MANTLE_OFFSET_Y, tipX: -54, tipY: 88 },
+  { partId: 'boss_s8_arm_siphon_r', kind: 'siphon', side: 1, shoulderX: 30, shoulderY: 42 + MANTLE_OFFSET_Y, tipX: 54, tipY: 88 },
 ];
 
-/** Exact eye-lens aperture offset `[x, y]` on `v8b_s8_kraken_mantle` (128×120, anchor 64,60). */
+/** Eye-lens aperture aligns directly with the live (0, 0) sim core once the mantle sits at `hullOffsetY: -22`. */
 const EYE_OFFSET_X = 0;
-const EYE_OFFSET_Y = 22;
+const EYE_OFFSET_Y = 0;
 
-/** Dorsal Tesla crown anchor & brass prong glow points on `v8b_s8_kraken_mantle`. */
-const CROWN_Y = -48;
+/** Dorsal Tesla crown anchor & brass prong glow points on `v8b_s8_kraken_mantle` (shifted by `MANTLE_OFFSET_Y`). */
+const CROWN_Y = -48 + MANTLE_OFFSET_Y;
 const CROWN_PRONGS: readonly (readonly [number, number])[] = [
-  [-22, -48],
-  [0, -56],
-  [22, -48],
+  [-22, -48 + MANTLE_OFFSET_Y],
+  [0, -56 + MANTLE_OFFSET_Y],
+  [22, -48 + MANTLE_OFFSET_Y],
 ];
 
-/** Mantle carapace telemetry lamps `[x, y]`. */
+/** Mantle carapace telemetry lamps `[x, y]` (shifted by `MANTLE_OFFSET_Y`). */
 const MANTLE_LAMPS: readonly (readonly [number, number])[] = [
-  [-26, -34],
-  [26, -34],
-  [-40, -10],
-  [40, -10],
+  [-26, -34 + MANTLE_OFFSET_Y],
+  [26, -34 + MANTLE_OFFSET_Y],
+  [-40, -10 + MANTLE_OFFSET_Y],
+  [40, -10 + MANTLE_OFFSET_Y],
 ];
 
-/** Battle scar emitter anchors `[x, y, radius, tier]` aligned to `v8b_s8_dmg_1..3`. */
+/** Battle scar emitter anchors `[x, y, radius, tier]` aligned to `v8b_s8_dmg_1..3` at `hullOffsetY: -22`. */
 export const S8_MANTLE_SCARS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-20, -14, 6, 1],
-  [24, -10, 6, 1],
-  [-26, 12, 7, 2],
-  [26, 16, 7, 2],
-  [-16, -32, 8, 3],
-  [14, 34, 8, 3],
-  [0, -18, 8, 3],
+  [-20, -14 + MANTLE_OFFSET_Y, 6, 1],
+  [24, -10 + MANTLE_OFFSET_Y, 6, 1],
+  [-26, 12 + MANTLE_OFFSET_Y, 7, 2],
+  [26, 16 + MANTLE_OFFSET_Y, 7, 2],
+  [-16, -32 + MANTLE_OFFSET_Y, 8, 3],
+  [14, 34 + MANTLE_OFFSET_Y, 8, 3],
+  [0, -18 + MANTLE_OFFSET_Y, 8, 3],
 ];
 
 /** Four spline interpolation parameters along each shoulder->tip quadratic tentacle chain. */
@@ -251,8 +254,9 @@ function emitTentacleChain(
   }
 
   const waveSpeed = phase >= 2 ? 0.11 : 0.068;
-  const waveAmp = phase >= 2 ? 10 : 6;
-  const baseBulge = Math.min(34, Math.max(14, dist * 0.34));
+  const distDamp = clamp01(dist / 24);
+  const waveAmp = (phase >= 2 ? 10 : 6) * distDamp;
+  const baseBulge = dist < 24 ? dist * 0.28 : Math.min(34, Math.max(12, dist * 0.32));
   const bulge = baseBulge + Math.sin(time * waveSpeed + armIdx * 1.4) * waveAmp;
 
   const p1x = (sx + tx) * 0.5 + nx * bulge;
@@ -281,13 +285,20 @@ function emitTentacleChain(
     });
   }
 
-  // Armored brass elbow knuckle at quadratic midpoint u = 0.5.
-  const kx = 0.25 * sx + 0.5 * p1x + 0.25 * tx;
-  const ky = 0.25 * sy + 0.5 * p1y + 0.25 * ty;
-  pushSprite(out, 'tentacle_knuckle', kx + 5, ky + 7, 'shadow', 0.6 * fade);
-  pushSprite(out, 'tentacle_knuckle', kx, ky, 'over', fade, false, 0xffffff, {
-    flashPartId: arm.partId,
-  });
+  // Armored brass elbow knuckle at quadratic midpoint u = 0.5 (scaled to 0.7× and suppressed when compressed < 24 px).
+  if (dist >= 24) {
+    const kx = 0.25 * sx + 0.5 * p1x + 0.25 * tx;
+    const ky = 0.25 * sy + 0.5 * p1y + 0.25 * ty;
+    pushSprite(out, 'tentacle_knuckle', kx + 5, ky + 7, 'shadow', 0.6 * fade, false, 0xffffff, {
+      scaleX: 0.7,
+      scaleY: 0.7,
+    });
+    pushSprite(out, 'tentacle_knuckle', kx, ky, 'over', fade, false, 0xffffff, {
+      scaleX: 0.7,
+      scaleY: 0.7,
+      flashPartId: arm.partId,
+    });
+  }
 
   // Bespoke tip claw oriented along end tangent (P2 - P1).
   const clawRot = Math.atan2(ty - p1y, tx - p1x) - Math.PI / 2;
@@ -349,33 +360,33 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   if (!dead && (corePresence === 2 || corePresence === 3)) {
     if (corePresence === 3) {
       // Keep only the mantle shape below the surface, without the lit eye, scars or crown.
-      pushSprite(out, 'kraken_mantle', 0, 0, 'under', 0.28, false, 0x1e4c63);
+      pushSprite(out, 'kraken_mantle', 0, MANTLE_OFFSET_Y, 'under', 0.28, false, 0x1e4c63);
       const foam = (tick >> 2) & 3;
-      pushSprite(out, `surge_foam_${foam}`, 0, 34, 'under', 0.62);
-      pushSprite(out, `surge_foam_${(foam + 2) & 3}`, 0, -28, 'under', 0.42, false, 0xffffff, {
+      pushSprite(out, `surge_foam_${foam}`, 0, 34 + MANTLE_OFFSET_Y, 'under', 0.62);
+      pushSprite(out, `surge_foam_${(foam + 2) & 3}`, 0, -28 + MANTLE_OFFSET_Y, 'under', 0.42, false, 0xffffff, {
         scaleX: 0.88, scaleY: -0.68,
       });
       // Small air bubbles rise between the two foam crests.
       for (let i = 0; i < 6; i++) {
         const u = mod(t + i * 6, 36) / 36;
         const size = 0.16 + u * 0.18;
-        pushSprite(out, 'sonar_ring_0', (i - 2.5) * 13 + 3 * Math.sin(t * 0.12 + i), 26 - u * 54,
+        pushSprite(out, 'sonar_ring_0', (i - 2.5) * 13 + 3 * Math.sin(t * 0.12 + i), 26 + MANTLE_OFFSET_Y - u * 54,
           'under', 0.7 * (1 - u), false, 0x9feaff, { scaleX: size, scaleY: size });
       }
     }
     emitSonarRings(out, 0, 8, t, corePresence === 2, 0, fade);
     if (corePresence === 2) {
-      pushSprite(out, `surge_foam_${(tick >> 1) & 3}`, 0, 36, 'under', 0.84 * fade);
+      pushSprite(out, `surge_foam_${(tick >> 1) & 3}`, 0, 36 + MANTLE_OFFSET_Y, 'under', 0.84 * fade);
     }
   }
 
   // 2. Mantle sea shadow & pulsing ocean storm bow-wake (`layer: 'under'`).
   if (mantleVisible) {
-    pushSprite(out, 'shadow', 6, 8, 'shadow', 0.68 * fade);
+    pushSprite(out, 'shadow', 6, 8 + MANTLE_OFFSET_Y, 'shadow', 0.68 * fade);
     const foamFrame = (tick >> 2) & 3;
     const foamAlpha = (entering || phase >= 2 ? 0.94 : 0.82) * fade;
-    pushSprite(out, `surge_foam_${foamFrame}`, 0, 46, 'under', foamAlpha);
-    pushSprite(out, `surge_foam_${(foamFrame + 2) & 3}`, 0, -44, 'under', 0.44 * fade, false, 0xffffff, {
+    pushSprite(out, `surge_foam_${foamFrame}`, 0, 46 + MANTLE_OFFSET_Y, 'under', foamAlpha);
+    pushSprite(out, `surge_foam_${(foamFrame + 2) & 3}`, 0, -44 + MANTLE_OFFSET_Y, 'under', 0.44 * fade, false, 0xffffff, {
       scaleX: 0.86,
       scaleY: -0.72,
     });
@@ -398,6 +409,8 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (mantleVisible) {
         if (armAlive) {
           pushSprite(out, 'tentacle_base', arm.shoulderX, arm.shoulderY, 'under', fade, false, 0xffffff, {
+            scaleX: 0.7,
+            scaleY: 0.7,
             flashPartId: arm.partId,
           });
         } else {
@@ -449,9 +462,9 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (phase >= 2 || (phase >= 1 && (tick % 44) < 18)) {
         const ak = (tick >> 1) & 3;
         const arcAlpha = (phase >= 2 ? 0.94 : 0.72) * fade;
-        pushSprite(out, `storm_arc_${ak}`, 0, -24, 'top', arcAlpha, true);
+        pushSprite(out, `storm_arc_${ak}`, 0, -24 + MANTLE_OFFSET_Y, 'top', arcAlpha, true);
         if (phase >= 2) {
-          pushSprite(out, `storm_arc_${(ak + 2) & 3}`, 0, 18, 'top', 0.84 * fade, true, 0xffffff, {
+          pushSprite(out, `storm_arc_${(ak + 2) & 3}`, 0, 18 + MANTLE_OFFSET_Y, 'top', 0.84 * fade, true, 0xffffff, {
             rotation: Math.sin(t * 0.08) * 0.22,
           });
         }
@@ -573,14 +586,14 @@ export const BOSS_S8_VISUAL_SPEC: BossVisualSpec = {
   layer: 'ground',
   hullSpriteId: sid('v8b_s8_kraken_mantle'),
   hullOffsetX: 0,
-  hullOffsetY: 0,
+  hullOffsetY: MANTLE_OFFSET_Y,
   splitHulkSpriteId: sid('v8b_s8_wreck'),
   animatedLayers: [],
   scarLayers: [
     {
       tierSprites: [sid('v8b_s8_dmg_1'), sid('v8b_s8_dmg_2'), sid('v8b_s8_dmg_3')],
       offsetX: 0,
-      offsetY: 0,
+      offsetY: MANTLE_OFFSET_Y,
     },
   ],
   cores: [
@@ -606,19 +619,19 @@ export const BOSS_S8_VISUAL_SPEC: BossVisualSpec = {
     ...S8_TENTACLE_ARMS.map((arm) => [arm.shoulderX, arm.shoulderY] as const),
   ],
   chainBlastPoints: [
-    [-48, 28],
-    [-38, 12],
-    [-30, 42],
-    [-26, -34],
-    [-16, -48],
-    [0, -48],
-    [16, -48],
-    [26, -34],
-    [38, 12],
-    [48, 28],
-    [30, 42],
-    [-16, 16],
-    [16, 16],
+    [-28, 6],
+    [-38, -10],
+    [-30, 20],
+    [-26, -56],
+    [-16, -70],
+    [0, -70],
+    [16, -70],
+    [26, -56],
+    [38, -10],
+    [28, 6],
+    [30, 20],
+    [-16, -6],
+    [16, -6],
     [EYE_OFFSET_X, EYE_OFFSET_Y],
   ],
   overlay: v8S8Overlay,

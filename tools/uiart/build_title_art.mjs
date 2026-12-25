@@ -742,7 +742,36 @@ function extractPlaneCardSprite(packName, hullId, fxId, fxOffsets) {
   if (!hull) throw new Error(`Missing sprite ${hullId} in ${packName}`);
 
   const W = 46, H = 48;
-  const cx = 23, cy = 24;
+  const opaqueBounds = (entry) => {
+    let x0 = entry.w, y0 = entry.h, x1 = -1, y1 = -1;
+    for (let y = 0; y < entry.h; y++) {
+      for (let x = 0; x < entry.w; x++) {
+        const si = ((entry.y + y) * sheet.width + (entry.x + x)) * 4;
+        if (sheet.data[si + 3] === 0) continue;
+        if (x < x0) x0 = x;
+        if (y < y0) y0 = y;
+        if (x > x1) x1 = x;
+        if (y > y1) y1 = y;
+      }
+    }
+    return { x0: x0 - entry.anchorX, y0: y0 - entry.anchorY, x1: x1 - entry.anchorX, y1: y1 - entry.anchorY };
+  };
+  const hb = opaqueBounds(hull);
+  let minX = Math.min(hb.x0, hb.x0 + 3);
+  let minY = Math.min(hb.y0, hb.y0 + 4);
+  let maxX = Math.max(hb.x1, hb.x1 + 3);
+  let maxY = Math.max(hb.y1, hb.y1 + 4);
+  if (fx) {
+    const fb = opaqueBounds(fx);
+    for (const [fxDx, fxDy] of fxOffsets) {
+      minX = Math.min(minX, fb.x0 + fxDx);
+      minY = Math.min(minY, fb.y0 + fxDy);
+      maxX = Math.max(maxX, fb.x1 + fxDx);
+      maxY = Math.max(maxY, fb.y1 + fxDy);
+    }
+  }
+  const cx = Math.floor((W - (maxX - minX + 1)) / 2) - minX;
+  const cy = Math.floor((H - (maxY - minY + 1)) / 2) - minY;
   const out = makeBuf(W, H);
 
   const blitEntry = (entry, ox, oy, shadowOnly = false) => {

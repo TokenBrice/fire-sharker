@@ -49,8 +49,8 @@ const PORTCULLIS_LEAVES = [
 ] as const;
 
 const SPOTLIGHTS = [
-  { partId: 'boss_s9_spotlight_l', side: -1, fallbackX: -52, fallbackY: -26 },
-  { partId: 'boss_s9_spotlight_r', side: 1, fallbackX: 52, fallbackY: -26 },
+  { partId: 'boss_s9_spotlight_l', side: -1, fallbackX: -100, fallbackY: -30 },
+  { partId: 'boss_s9_spotlight_r', side: 1, fallbackX: 100, fallbackY: -30 },
 ] as const;
 
 const parts: BossVisualSpec['parts'] = [
@@ -92,9 +92,10 @@ const cores: BossVisualSpec['cores'] = [
     armorGroup: 0,
     offsetX: 0,
     offsetY: 0,
-    lockedSpriteId: sid('v8b_s9_piston_core_0'),
-    baySpriteId: sid('v8b_s9_piston_core_1'),
-    exposedSpriteId: sid('v8b_s9_piston_core_2'),
+    // Animated `v8b_s9_piston_core_0..2` is rendered exclusively by `v8S9Overlay` (zero double render).
+    lockedSpriteId: '' as SpriteId,
+    baySpriteId: '' as SpriteId,
+    exposedSpriteId: '' as SpriteId,
     coreLightRgb: [1.0, 0.72, 0.24],
     coreLightRadius2x: 136,
     coreLightIntensity: 0.6,
@@ -244,10 +245,9 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     }
 
     const coreAlive = s.partAlive(CORE_ID);
-    const coreInfo = s.partInfo?.(CORE_ID);
-    const coreHpFrac = coreInfo?.hpFrac ?? 1;
     const [cx, cy] = partOffset(s, CORE_ID, 0, 0);
-    const exposed = leavesAlive === 0 || phase >= 2 || coreHpFrac < 0.7;
+    // Restrict exposed glow & wide-open `piston_core_2` strictly to `leavesAlive === 0` (never while ARMOR ACTIVE).
+    const exposed = leavesAlive === 0;
     const pulse = 0.5 + 0.5 * Math.sin(t / (exposed ? 4 : 7));
 
     // ── Animated 3-stage Piston Reactor Core (`v8b_s9_piston_core_0..2`)
@@ -257,8 +257,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const cycle = [1, 2, 2, 1] as const;
         pistonStage = cycle[(tick >> 2) & 3]!;
       } else if (leavesAlive < 3 || phase >= 1) {
-        const cycle = [0, 1, 2, 1] as const;
-        pistonStage = cycle[(tick >> 3) & 3]!;
+        pistonStage = (tick % 32) < 16 ? 1 : 0;
       } else {
         pistonStage = (tick % 72) < 20 ? 1 : 0;
       }
@@ -303,8 +302,8 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const sk = ((tick >> 1) + i * 2) & 3;
         const gliding = Math.abs(py - c.fallbackY) > 1.5 || phase >= 1 || ((tick + i * 9) % 16) < 10;
         if (gliding) {
-          pushSprite(out, `rail_spark_${sk}`, px + c.side * 15, py + 18, 'top', { alpha: 0.92, additive: true });
-          pushSprite(out, `rail_spark_${(sk + 2) & 3}`, px + c.side * 15, py - 18, 'top', { alpha: 0.78, additive: true });
+          pushSprite(out, `rail_spark_${sk}`, px - c.side * 6, py + 18, 'top', { alpha: 0.92, additive: true });
+          pushSprite(out, `rail_spark_${(sk + 2) & 3}`, px - c.side * 6, py - 18, 'top', { alpha: 0.78, additive: true });
         }
       } else {
         pushSprite(out, 'rail_carriage_wreck', px, py, 'over');
@@ -347,13 +346,37 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       }
     }
 
-    // ── Parabolic Spotlight Emitters (`boss_s9_spotlight_l`, `boss_s9_spotlight_r`)
+    // ── Parabolic Spotlight Emitters (`boss_s9_spotlight_l`, `boss_s9_spotlight_r`) + steel gantry booms
     for (let i = 0; i < SPOTLIGHTS.length; i++) {
       const sp = SPOTLIGHTS[i]!;
       const [px, py] = partOffset(s, sp.partId, sp.fallbackX, sp.fallbackY);
       const alive = s.partAlive(sp.partId);
+      if (alive && isPartHidden(s, sp.partId)) continue;
+      // Steel gantry boom anchoring each outboard spotlight emitter back to the obsidian vault shoulder.
+      const sx = sp.side * 44;
+      const sy = -28;
+      const bdx = px - sx;
+      const bdy = py - sy;
+      const boomLen = Math.hypot(bdx, bdy);
+      if (boomLen >= 4) {
+        const mx = (sx + px) * 0.5;
+        const my = (sy + py) * 0.5;
+        const rot = Math.atan2(bdy, bdx);
+        const boomScaleX = boomLen / 76;
+        pushSprite(out, 'blast_wall_shadow', mx + 6, my + 8 + entryLead, 'shadow', {
+          alpha: alive ? 0.65 : 0.45,
+          rotation: rot,
+          scaleX: boomScaleX,
+          scaleY: 0.22,
+        });
+        pushSprite(out, 'blast_wall_slab', mx, my, 'under', {
+          rotation: rot,
+          scaleX: boomScaleX,
+          scaleY: 0.24,
+          tint: alive ? 0xb8c0cc : 0x7a808a,
+        });
+      }
       if (alive) {
-        if (isPartHidden(s, sp.partId)) continue;
         pushSprite(out, 'spotlight_live', px + 5, py + 6 + entryLead, 'shadow', { alpha: 0.78 });
         pushSprite(out, 'spotlight_live', px, py, 'top', { flashPartId: sp.partId });
         const glint = 0.36 + 0.22 * (0.5 + 0.5 * Math.sin(t / 4 + i * Math.PI));
@@ -475,12 +498,12 @@ export const BOSS_S9_VISUAL_SPEC: BossVisualSpec = {
     [-36, 44],
     [0, 46],
     [36, 44],
-    [-52, -26],
-    [52, -26],
+    [-100, -30],
+    [100, -30],
   ],
   chainBlastPoints: [
-    [-74, 12], [-52, -26], [-36, 44], [-34, -20], [-26, 24], [-14, -36], [0, 46],
-    [0, 0], [14, -36], [26, 24], [34, -20], [36, 44], [52, -26], [74, 12],
+    [-74, 12], [-100, -30], [-36, 44], [-34, -20], [-26, 24], [-14, -36], [0, 46],
+    [0, 0], [14, -36], [26, 24], [34, -20], [36, 44], [100, -30], [74, 12],
   ],
   overlay: v8S9Overlay,
   hulkWhole: true,

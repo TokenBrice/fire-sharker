@@ -19,7 +19,7 @@ export const S4_TRACKS = [
   { id: 'west_viaduct', rx: 16, r0: 128, r1: 204 },
   { id: 'main_w', rx: colToRx(8), r0: 74, r1: 271 },
   { id: 'main_c', rx: colToRx(9), r0: 82, r1: 129 },
-  { id: 'yard_c', rx: colToRx(9), r0: 218, r1: 264, yard: true },
+  { id: 'yard_c', rx: colToRx(9), r0: 218, r1: 264, yard: true, depotSouth: true },
   { id: 'main_e', rx: colToRx(10), r0: 74, r1: 226 },
   { id: 'siding_c11', rx: colToRx(11), r0: 117, r1: 132, spur: true },
   { id: 'east_viaduct', rx: colToRx(13), r0: 118, r1: 161 },
@@ -51,7 +51,7 @@ export const S4_EW_SPURS = [
 const S4_CRAWLER_PADS = [
   { r: 97, rx: colToRx(4) },
   { r: 169, rx: colToRx(15) },
-  { r: 218, rx: colToRx(4) },
+  { r: 218, rx: 93, hw: 14 },
   { r: 253, rx: colToRx(14) },
 ];
 
@@ -471,11 +471,12 @@ export function paintStage4Architecture(raster, W, H, ctx) {
   // ── 2b. Compacted Gravel Service Pads under Heavy Crawlers & Broken Rail Spurs under Wrecked Wagons ──────────
   for (const pad of S4_CRAWLER_PADS) {
     const cy = rowToR(pad.r) + 8;
-    for (let dy = -16; dy <= 16; dy++) for (let dx = -18; dx <= 18; dx++) {
+    const hw = pad.hw ?? 18;
+    for (let dy = -16; dy <= 16; dy++) for (let dx = -hw; dx <= hw; dx++) {
       const x = pad.rx + dx, R = cy + dy;
       if (!canWrite(x, R) || isCh(x, R) || isB(x, R)) continue;
-      const edge = Math.abs(dx) === 18 || Math.abs(dy) === 16;
-      const inner = Math.abs(dx) === 17 || Math.abs(dy) === 15;
+      const edge = Math.abs(dx) === hw || Math.abs(dy) === 16;
+      const inner = Math.abs(dx) === hw - 1 || Math.abs(dy) === 15;
       if (edge && (dx > 0 || dy < 0)) castShadowPx(x, R);
       else if (edge) put(x, R, M[2]);
       else if (inner) put(x, R, B[2]);

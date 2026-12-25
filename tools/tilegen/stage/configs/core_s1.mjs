@@ -486,8 +486,8 @@ function paintValleyCliffFlanks(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, 
     if (lwy < minLocalWy || lwy > maxLocalWy) continue;
     const bayY = mod(lwy, 192);
     // Asymmetric cliff lip widths (192-px periodic for clean tile dedup while west != east!)
-    const westEdge = 17 + Math.round(2.8 * Math.sin(bayY * TAU / 192));
-    const eastEdge = 253 - Math.round(2.4 * Math.cos(bayY * TAU / 192 + 0.9));
+    const westEdge = Math.max(16, 17 + Math.round(2.8 * Math.sin(bayY * TAU / 192)));
+    const eastEdge = Math.min(254, 253 - Math.round(2.4 * Math.cos(bayY * TAU / 192 + 0.9)));
     for (let lx = 0; lx < 270; lx++) {
       if (lx >= westEdge && lx <= eastEdge) continue;
       const px = lx - ORIGIN_X;
@@ -1302,7 +1302,7 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
     const by = mod(lwy - yOff, period);
     const panelY = mod(by, 32);
 
-    for (let lx = 16; lx <= 254; lx++) {
+    for (let lx = 14; lx <= 256; lx++) {
       const px = lx - ORIGIN_X;
       if (px < 0 || px >= W) continue;
 

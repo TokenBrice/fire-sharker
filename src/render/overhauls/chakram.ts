@@ -11,6 +11,7 @@ import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { FX_SCALE } from '@sim/constants';
 import type { PlayerState } from '@sim/state/world';
 import { OVERHAUL_BITS } from '../overhaulVisuals';
+import { drawResponse } from './response';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 /** Mirrors `CHAKRAM_REG` in `src/sim/systems/weapons/chakram.ts` (render may not value-import sim systems; pinned in tests). */
@@ -28,6 +29,7 @@ export const CHAKRAM_RENDER_REG = {
 const BIT_SAWLANCE_LANCE = OVERHAUL_BITS.chakramSawlanceLance;
 const BIT_SAWLANCE_SAW = OVERHAUL_BITS.chakramSawlanceSaw;
 const BIT_SAWLANCE_GUILLOTINE = OVERHAUL_BITS.chakramSawlanceGuillotine;
+const BIT_SLINGSHOT_CURVE = OVERHAUL_BITS.chakramSlingshotCurve;
 const BIT_SLINGSHOT_CHAIN = OVERHAUL_BITS.chakramSlingshotChain;
 const BIT_AEGIS_PARRY = OVERHAUL_BITS.chakramAegisParry;
 const BIT_AEGIS_WAKE = OVERHAUL_BITS.chakramAegisWake;
@@ -48,14 +50,17 @@ const PIP_LIT_STROKE = { width: 1, color: 0, alpha: 0.85 };
 const SAW_STROKE = { width: 1, color: 0, alpha: 0.68 };
 const TEMPO_TRACK_STROKE = { width: 1, color: 0, alpha: 0.14 };
 const TEMPO_ARC_STROKE = { width: 1, color: 0, alpha: 0.44 };
+const CATCH_POCKET_BACKING_STROKE = { width: 3, color: 0, alpha: 0.6 };
 const CATCH_POCKET_STROKE = { width: 1.5, color: 0, alpha: 0.65 };
 const CATCH_POCKET_X = [0, 0];
 const CATCH_POCKET_DY = [0, 0];
 const CATCH_POCKET_DIAMOND_PX = 7;
 const CATCH_POCKET_TICK_PX = 3;
 const CATCH_POCKET_PULSE_DY_PX = 70;
+/** Under Curve Pull (`SLINGSHOT I+`), discs curve toward the ship so only show the linear landing diamond once `dy <= 52 px`. */
+const CATCH_POCKET_CURVE_MAX_DY_PX = 52;
 const PARRY_STROKE = { width: 1, color: 0, alpha: 0.56 };
-const WAKE_STROKE = { width: 1, color: 0, alpha: 0.42 };
+const WAKE_STROKE = { width: 1, color: 0, alpha: 0.4 };
 const WAKE_SWIRL_STROKE = { width: 1, color: 0, alpha: 0.36 };
 const RELAY_STROKE = { width: 1, color: 0, alpha: 0.34 };
 const TAU = Math.PI * 2;
@@ -151,6 +156,7 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
   // Base Return Catch-Pocket reticle: crisp cobalt-white 7 px landing diamond + inner horizontal tick at pilot
   // altitude for up to 2 nearest off-lane incoming core blades (|landX - sx| > 10 px, local only, allocation-free).
   if (local) {
+    const curvePull = (mask & BIT_SLINGSHOT_CURVE) !== 0;
     let pocketCount = 0;
     CATCH_POCKET_DY[0] = 1e9;
     CATCH_POCKET_DY[1] = 1e9;
@@ -160,7 +166,7 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
       if (s.shotClass > 1 && s.shotClass !== 4) continue;
       const sPy = px(s.prevY + (s.y - s.prevY) * frame.alpha);
       const dy = sy - sPy;
-      if (dy <= 6) continue;
+      if (dy <= 6 || (curvePull && dy > CATCH_POCKET_CURVE_MAX_DY_PX)) continue;
       const sPx = px(s.prevX + (s.x - s.prevX) * frame.alpha);
       const landX = sPx + (s.vx / s.vy) * dy;
       if (landX < 8 || landX > 262 || Math.abs(landX - sx) <= 10) continue;
@@ -184,15 +190,27 @@ function drawPilotCues(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx:
       const d = CATCH_POCKET_DIAMOND_PX * scale;
       const tickHalf = CATCH_POCKET_TICK_PX * scale;
       const pulseWave = frame.reducedMotion || frame.reducedFlash ? 1 : 0.5 + 0.5 * Math.sin(frame.vfxTick * 0.35);
+      CATCH_POCKET_BACKING_STROKE.color = colors.ordnanceOutline!.color;
+      CATCH_POCKET_BACKING_STROKE.width = 3 * scale;
       CATCH_POCKET_STROKE.color = colors.sparkChakramHot!.color;
       CATCH_POCKET_STROKE.width = 1.5 * scale;
       for (let i = 0; i < pocketCount; i++) {
         const lx = CATCH_POCKET_X[i]! * scale;
         const dy = CATCH_POCKET_DY[i]!;
-        CATCH_POCKET_STROKE.alpha =
+        const fgAlpha =
           dy < CATCH_POCKET_PULSE_DY_PX
             ? 0.65 + 0.13 * (1 - dy / CATCH_POCKET_PULSE_DY_PX) * (0.5 + 0.5 * pulseWave)
             : 0.65;
+        CATCH_POCKET_BACKING_STROKE.alpha = fgAlpha * 0.92;
+        g.moveTo(lx, y - d)
+          .lineTo(lx + d, y)
+          .lineTo(lx, y + d)
+          .lineTo(lx - d, y)
+          .lineTo(lx, y - d)
+          .moveTo(lx - tickHalf, y)
+          .lineTo(lx + tickHalf, y)
+          .stroke(CATCH_POCKET_BACKING_STROKE);
+        CATCH_POCKET_STROKE.alpha = fgAlpha;
         g.moveTo(lx, y - d)
           .lineTo(lx + d, y)
           .lineTo(lx, y + d)
@@ -280,11 +298,12 @@ export function drawChakramOverhauls(frame: OverhaulRenderFrame): void {
     }
   }
 
-  // Pass 2: Blade Parry return rim glow (`returnPhase === 2`)
+  // Pass 2: Blade Parry return rim glow (`returnPhase === 2`) & reflected ordnance response trails
   if (parryMask !== 0) {
     for (const s of world.pools.playerShots) {
       if (!s.active || s.weaponId !== 'wpn_chakram' || (parryMask & (1 << s.pilot)) === 0) continue;
-      if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.returnPhase !== 2) continue;
+      if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor) continue;
+      if (s.returnPhase !== 2 || s.isShrapnel || s.genDepth > 0) continue;
       const sx = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
       const sy = px(s.prevY + (s.y - s.prevY) * alpha) * scale;
       const r = (Math.max(6, px(s.radiusFx)) + 3) * scale;
@@ -296,11 +315,18 @@ export function drawChakramOverhauls(frame: OverhaulRenderFrame): void {
       PARRY_STROKE.width = 1.5 * scale;
       g.stroke(PARRY_STROKE);
     }
+    for (const s of world.pools.playerShots) {
+      if (!s.active || s.weaponId !== 'wpn_chakram' || (parryMask & (1 << s.pilot)) === 0) continue;
+      if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.isBombShrapnel) continue;
+      if (s.isShrapnel || s.genDepth > 0) {
+        drawResponse(frame, s, false);
+      }
+    }
   }
 
-  // Pass 3: Slipstream Wake slow vortex rings (planted `ANCHOR` shots)
+  // Pass 3: Slipstream Wake slow vortex rings (planted `ANCHOR` shots, capped <= 0.40 alpha)
   if (wakeMask !== 0) {
-    const vortexSpin = frame.reducedMotion ? 0 : (frame.vfxTick * 0.12) % TAU;
+    const vortexSpin = frame.reducedMotion || frame.reducedFlash ? 0 : (frame.vfxTick * 0.12) % TAU;
     for (const s of world.pools.playerShots) {
       if (!s.active || s.weaponId !== 'wpn_chakram' || (wakeMask & (1 << s.pilot)) === 0) continue;
       if (s.shotBehavior !== SHOT_BEHAVIOR.ANCHOR || s.anchorState !== ANCHOR_STATE.PLANTED) continue;

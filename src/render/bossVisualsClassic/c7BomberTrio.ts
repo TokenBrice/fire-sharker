@@ -309,11 +309,16 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (m.alive && m.seenTick >= 0) { m.alive = false; m.deathTime = t; m.deathX = m.dx; m.deathY = m.dy; }
       if (!m.alive && m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
     } else if (dead) {
-      // the defeat sequence: a wingman still flying goes down at age 18 from its station; one already down finishes
+      // the defeat sequence: anchor age < 18 shadow & bank frame and age = 18 break-up to last live offset (no teleport)
       const drift = age > HULK_AGE ? (age - HULK_AGE) * 0.65 : 0;
-      if (m.alive) fallSequence(key, side * 76, -22 - drift, age - WING_DIE_AGE, side, key === 'wl' ? 17 : 29, fade);
+      const last = s.lastPartOffset?.(partId);
+      const ox = last ? last[0] : m.dx;
+      const oy = last ? last[1] : m.dy;
+      if (m.alive) fallSequence(key, ox, oy - drift, age - WING_DIE_AGE, side, key === 'wl' ? 17 : 29, fade);
       else if (m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY - drift, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
-      if (m.alive && age < WING_DIE_AGE) emit(frameId(key, 3, 0), side * 76 + V8_C7_AIR_SHADOW[0], -22 + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
+      if (m.alive && age < WING_DIE_AGE) {
+        emit(frameId(key, m.tier, m.bank), ox + V8_C7_AIR_SHADOW[0], oy + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
+      }
     }
   }
 

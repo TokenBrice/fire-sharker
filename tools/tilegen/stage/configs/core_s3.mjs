@@ -665,20 +665,37 @@ export function define({ P, root }) {
       // with glowing slag pour bays inset into the wall!
       const paintSlagTroughLighting = () => {
         const cycleH = Math.max(384, chunkH);
+        const isSeam = chunk.id.startsWith('seam_');
+        const wStart = Math.round(0.06 * cycleH);
+        const wEnd = Math.round(0.44 * cycleH);
+        const eStart = Math.round(0.52 * cycleH);
+        const eEnd = Math.round(0.92 * cycleH);
+        const SOUTH_TAPER = 12; // 12 px south overhang shadow taper (top-left key light)
+        const NORTH_TAPER = 8;  // 8 px north cooled-crust taper
+        const CAP_H = 5;        // 5 px beveled steel cross-bulkhead cap at both ends of each hood span
+
         for (let R = 0; R < H; R++) {
           const wy = wyOfR(R);
           const wyCycle = mod(wy, cycleH);
           const frac = wyCycle / cycleH;
-          // Anti-phase hood/crust windows: west is crusted/hooded for frac in [0.06..0.44], east for [0.52..0.92]
-          const westHood = frac >= 0.06 && frac <= 0.44;
-          const eastHood = frac >= 0.52 && frac <= 0.92;
-          const westBay = frac >= 0.56 && frac <= 0.84;
-          const eastBay = frac >= 0.12 && frac <= 0.40;
+          // Anti-phase hood/crust windows: west is crusted/hooded for [wStart..wEnd], east for [eStart..eEnd]
+          const westHood = !isSeam && wyCycle >= wStart && wyCycle <= wEnd;
+          const eastHood = !isSeam && wyCycle >= eStart && wyCycle <= eEnd;
+          const westBay = !isSeam && frac >= 0.56 && frac <= 0.84;
+          const eastBay = !isSeam && frac >= 0.12 && frac <= 0.40;
+
+          // Distances outside hood ends for smooth 8-12 px shadow/crust tapers (no 1-row cliff cut!)
+          const wBelow = !isSeam && wyCycle < wStart ? wStart - wyCycle : 0;
+          const wAbove = !isSeam && wyCycle > wEnd ? wyCycle - wEnd : 0;
+          const eBelow = !isSeam && wyCycle < eStart ? eStart - wyCycle : 0;
+          const eAbove = !isSeam && wyCycle > eEnd ? wyCycle - eEnd : 0;
 
           // WEST slag trough [0..34] (strictly sea/slag codes!)
           if (westHood) {
             // Heavily cooled dark-basalt slag crust + deep overhang shadow across almost the entire west trench!
-            const crustX = 28 + Math.round(3 * Math.sin(wy * 0.032));
+            const dCap = Math.min(wyCycle - wStart, wEnd - wyCycle);
+            const capPull = dCap < 4 ? (4 - dCap) * 1.2 : 0;
+            const crustX = Math.max(14, Math.round(28 - capPull + 3 * Math.sin(wy * 0.032)));
             for (let lx = 0; lx <= 34; lx++) {
               if (lx <= 12) putSlag(lx, R, CODE.DEEP_SH);
               else if (lx <= crustX) putSlag(lx, R, ((lx + (wy >> 2)) % 9 === 0) ? CODE.DARK : CODE.DEEP_SH);
@@ -692,6 +709,19 @@ export function define({ P, root }) {
               if (cur === CODE.DEEP) putSlag(lx, R, CODE.SHELF);
             }
             putSlag(34, R, CODE.LAP);
+            // Smooth 8-12 px tapered overhang shadow & cooling crust outside both west hood ends
+            const tFrac = wBelow > 0 && wBelow <= SOUTH_TAPER
+              ? 1 - wBelow / (SOUTH_TAPER + 1)
+              : wAbove > 0 && wAbove <= NORTH_TAPER
+                ? 1 - wAbove / (NORTH_TAPER + 1)
+                : 0;
+            if (tFrac > 0) {
+              const reach = Math.round(westCool + (34 - westCool) * tFrac * tFrac + 2 * Math.sin(wy * 0.25));
+              const deepReach = Math.round(reach * (wBelow > 0 ? 0.68 : 0.45));
+              for (let lx = 0; lx <= Math.min(34, reach); lx++) {
+                putSlag(lx, R, lx <= deepReach ? CODE.DEEP_SH : CODE.DARK);
+              }
+            }
           }
 
           // EAST slag trough [236..270] (strictly sea/slag codes!)
@@ -699,7 +729,9 @@ export function define({ P, root }) {
           const onEastPier = eastPhase >= 16 && eastPhase <= 38;
           if (eastHood) {
             // Heavily shadowed cooled-slag trough under overhanging east smelting gallery!
-            const crustX = 242 + Math.round(3 * Math.cos(wy * 0.029 + 0.8));
+            const dCap = Math.min(wyCycle - eStart, eEnd - wyCycle);
+            const capPull = dCap < 4 ? (4 - dCap) * 1.2 : 0;
+            const crustX = Math.min(256, Math.round(242 + capPull + 3 * Math.cos(wy * 0.029 + 0.8)));
             for (let lx = 236; lx <= 270; lx++) {
               if (lx <= crustX + 16) putSlag(lx, R, ((lx - (wy >> 2) + 256) % 11 === 0) ? CODE.DARK : CODE.DEEP_SH);
               else putSlag(lx, R, CODE.DARK);
@@ -715,22 +747,59 @@ export function define({ P, root }) {
             }
             const eastCool = 266 + Math.round(2 * Math.cos(wy * 0.019 + 1.1));
             for (let lx = eastCool; lx <= 270; lx++) putSlag(lx, R, CODE.DARK);
+            // Smooth 8-12 px tapered overhang shadow & cooling crust outside both east hood ends
+            const tFrac = eBelow > 0 && eBelow <= SOUTH_TAPER
+              ? 1 - eBelow / (SOUTH_TAPER + 1)
+              : eAbove > 0 && eAbove <= NORTH_TAPER
+                ? 1 - eAbove / (NORTH_TAPER + 1)
+                : 0;
+            if (tFrac > 0) {
+              const span = Math.round(eastShW + (35 - eastShW) * tFrac * tFrac + 2 * Math.cos(wy * 0.23));
+              const deepSpan = Math.round(span * (eBelow > 0 ? 0.68 : 0.45));
+              for (let lx = 236; lx <= Math.min(270, 235 + span); lx++) {
+                putSlag(lx, R, lx <= 235 + deepSpan ? CODE.DEEP_SH : CODE.DARK);
+              }
+            }
           }
 
-          // WEST retaining wall [35..49] — asymmetric heavy hooded deck vs open glowing slag pour bay
+          // WEST retaining wall [35..49] — asymmetric heavy hooded deck with beveled steel cross-bulkhead end-caps
           const westPhase = mod(wy, 128);
           const onWestPier = westPhase >= 20 && westPhase <= 48;
           const onWestHaz = westPhase >= 72 && westPhase <= 104;
           if (westHood) {
-            // Wide cantilevered dark-steel smelting hood & copper conduit deck along west edge [35..49]
-            putSolid(35, R, M[1]);
-            putSolid(36, R, M[2]);
-            putSolid(37, R, M[5]);
-            for (let lx = 38; lx <= 45; lx++) {
-              const rib = (wy % 24) < 3;
-              putSolid(lx, R, rib ? M[6] : lx === 45 ? K : lx >= 43 ? M[2] : M[3]);
+            const dS = wyCycle - wStart;
+            const dN = wEnd - wyCycle;
+            if (dS < CAP_H || dN < CAP_H) {
+              // Beveled steel cross-bulkhead capping south (dS) and north (dN) ends of west smelting hood
+              const isNorth = dN < CAP_H;
+              const d = isNorth ? dN : dS;
+              for (let lx = 35; lx <= 50; lx++) {
+                if (lx >= 47) {
+                  putSolid(lx, R, d === 0 ? M[1] : lx <= 48 ? K : M[0]);
+                } else if (isNorth) {
+                  if (d === 0) putSolid(lx, R, lx === 46 ? M[2] : M[7]);
+                  else if (d === 1) putSolid(lx, R, lx === 35 ? M[4] : lx === 46 ? K : M[6]);
+                  else if (d === 4) putSolid(lx, R, M[1]);
+                  else putSolid(lx, R, (lx % 4 === 0) ? M[5] : M[3]);
+                } else {
+                  if (d === 0) putSolid(lx, R, K);
+                  else if (d === 1) putSolid(lx, R, lx === 35 ? M[1] : M[2]);
+                  else if (d === 2) putSolid(lx, R, (lx % 4 === 0) ? M[1] : M[3]);
+                  else if (d === 3) putSolid(lx, R, lx === 46 ? K : M[6]);
+                  else putSolid(lx, R, M[4]);
+                }
+              }
+            } else {
+              // Wide cantilevered dark-steel smelting hood & copper conduit deck along west edge [35..49]
+              putSolid(35, R, M[1]);
+              putSolid(36, R, M[2]);
+              putSolid(37, R, M[5]);
+              for (let lx = 38; lx <= 45; lx++) {
+                const rib = (wy % 24) < 3;
+                putSolid(lx, R, rib ? M[6] : lx === 45 ? K : lx >= 43 ? M[2] : M[3]);
+              }
+              for (let lx = 46; lx <= 50; lx++) putSolid(lx, R, lx <= 48 ? K : M[0]);
             }
-            for (let lx = 46; lx <= 50; lx++) putSolid(lx, R, lx <= 48 ? K : M[0]);
           } else if (westBay && (wy % 32) >= 6 && (wy % 32) <= 24) {
             // Open molten slag pour chute inset into west deck wall [35..44] (non-water ember codes!)
             putSolid(35, R, TR[12]);
@@ -756,20 +825,49 @@ export function define({ P, root }) {
             if (westPhase >= 14 && westPhase <= 44) {
               for (let lx = 44; lx <= 49; lx++) putSolid(lx, R, lx <= 46 ? K : M[0]);
             }
+            // Gradual 10 px south cast-shadow taper off the west bulkhead cap onto retaining wall/shoulder
+            if (wBelow > 0 && wBelow <= 10) {
+              const shEnd = Math.round(50 - (wBelow - 1) * 1.1);
+              for (let lx = 37; lx <= shEnd; lx++) {
+                putSolid(lx, R, wBelow <= 3 ? K : wBelow <= 6 ? M[0] : M[1]);
+              }
+            }
           }
 
-          // EAST retaining wall [221..235] — anti-phase hooded furnace apron vs open glowing pour bay
+          // EAST retaining wall [221..235] — anti-phase hooded furnace apron with beveled cross-bulkhead end-caps
           const onEastHaz = eastPhase >= 56 && eastPhase <= 78;
           if (eastHood) {
-            // Wide dark-steel furnace hood & ribbed retaining gallery along east edge [221..235]
-            putSolid(221, R, M[6]);
-            putSolid(222, R, M[5]);
-            for (let lx = 223; lx <= 233; lx++) {
-              const rib = ((wy + 11) % 24) < 3;
-              putSolid(lx, R, rib ? M[5] : lx >= 232 ? K : lx <= 225 ? M[4] : M[2]);
+            const dS = wyCycle - eStart;
+            const dN = eEnd - wyCycle;
+            if (dS < CAP_H || dN < CAP_H) {
+              // Beveled steel cross-bulkhead capping south (dS) and north (dN) ends of east furnace hood
+              const isNorth = dN < CAP_H;
+              const d = isNorth ? dN : dS;
+              for (let lx = 221; lx <= 235; lx++) {
+                if (isNorth) {
+                  if (d === 0) putSolid(lx, R, lx === 235 ? M[2] : M[7]);
+                  else if (d === 1) putSolid(lx, R, lx === 235 ? K : M[6]);
+                  else if (d === 4) putSolid(lx, R, M[1]);
+                  else putSolid(lx, R, (lx % 4 === 0) ? M[5] : M[3]);
+                } else {
+                  if (d === 0) putSolid(lx, R, K);
+                  else if (d === 1) putSolid(lx, R, lx === 235 ? K : M[1]);
+                  else if (d === 2) putSolid(lx, R, (lx % 4 === 0) ? M[1] : M[2]);
+                  else if (d === 3) putSolid(lx, R, lx === 235 ? K : M[5]);
+                  else putSolid(lx, R, M[4]);
+                }
+              }
+            } else {
+              // Wide dark-steel furnace hood & ribbed retaining gallery along east edge [221..235]
+              putSolid(221, R, M[6]);
+              putSolid(222, R, M[5]);
+              for (let lx = 223; lx <= 233; lx++) {
+                const rib = ((wy + 11) % 24) < 3;
+                putSolid(lx, R, rib ? M[5] : lx >= 232 ? K : lx <= 225 ? M[4] : M[2]);
+              }
+              putSolid(234, R, M[1]);
+              putSolid(235, R, K);
             }
-            putSolid(234, R, M[1]);
-            putSolid(235, R, K);
           } else if (eastBay && ((wy + 14) % 32) >= 6 && ((wy + 14) % 32) <= 24) {
             // Open glowing slag pour chute inset into east deck wall [226..235]
             putSolid(226, R, M[6]);
@@ -793,6 +891,13 @@ export function define({ P, root }) {
             putSolid(233, R, K);
             putSolid(234, R, TR[9]);
             putSolid(235, R, onEastPier ? TR[11] : TR[10]);
+            // Gradual 10 px south cast-shadow taper off the east bulkhead cap onto retaining wall/shoulder
+            if (eBelow > 0 && eBelow <= 10) {
+              const shStart = Math.round(221 + (eBelow - 1) * 1.1);
+              for (let lx = shStart; lx <= 234; lx++) {
+                putSolid(lx, R, eBelow <= 3 ? K : eBelow <= 6 ? M[0] : M[1]);
+              }
+            }
           }
         }
       };
@@ -1046,6 +1151,8 @@ export function define({ P, root }) {
       xScore: (cx, type, w0) => {
         const target = Math.floor(w0 / 192) % 2 ? 228 : 42;
         if (cx > 58 && cx < 212) return 9999;
+        // Enforce east-wall blast_furnace clearance off active east rail [194..210] (x >= 214 -> cx >= 238 for w=48)
+        if (type === 'blast_furnace' && cx > 58 && cx < 238) return 9999;
         return 0.4 * Math.abs(cx - target);
       },
     },

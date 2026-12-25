@@ -127,7 +127,7 @@ export interface StageTileKitDef {
   /** b1: true for Core analytic-field chunk-map kits (registered separately from Classic `registeredStageTileKits`). */
   readonly core?: boolean;
   /** Lazy loader for the committed tileset + map JSON (`stageJsonLoader(new URL(...).href, ...)`: fetched on demand). */
-  readonly load: () => Promise<StageTileSources>;
+  readonly load: (signal?: AbortSignal) => Promise<StageTileSources>;
   /** Decorative set-pieces: map anchors `v8_landmark_<type>` resolve to sprite `<spritePrefix><type>`. */
   readonly landmarks?: {
     readonly spritePrefix: string;
@@ -149,11 +149,41 @@ export const DEFAULT_STAGE_TILE_OPTIONS: StageTileKitOptions = {
 
 const def = <T>(m: { default: T }): T => m.default;
 
+async function fetchAssetWithSignal<T>(
+  url: string,
+  read: (response: Response) => Promise<T>,
+  outerSignal?: AbortSignal,
+): Promise<T> {
+  if (!outerSignal) return fetchAsset(url, read);
+  if (outerSignal.aborted) throw outerSignal.reason ?? new Error('Aborted');
+  return withLoadTimeout(async (timeoutSignal) => {
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (outerSignal.aborted || timeoutSignal.aborted) {
+      controller.abort();
+    } else {
+      outerSignal.addEventListener('abort', onAbort, { once: true });
+      timeoutSignal.addEventListener('abort', onAbort, { once: true });
+    }
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        throw outerSignal.aborted ? (outerSignal.reason ?? new Error('Aborted')) : timeoutSignal.reason;
+      }
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+      return await read(response);
+    } finally {
+      outerSignal.removeEventListener('abort', onAbort);
+      timeoutSignal.removeEventListener('abort', onAbort);
+    }
+  }, 5_000);
+}
+
 /**
  * Fetch a committed JSON asset by URL (`new URL(<path>, import.meta.url)` makes each stage's JSON its own build asset,
  * outside every chunk, so a stage is downloaded and parsed only when it is prepared). Node (tests) imports the file.
  */
-export async function fetchJsonAsset<T>(url: string): Promise<T> {
+export async function fetchJsonAsset<T>(url: string, signal?: AbortSignal): Promise<T> {
   if (url.startsWith('file:')) return def((await import(/* @vite-ignore */ url)) as { default: T });
   if (url.startsWith('data:')) {
     const comma = url.indexOf(',');
@@ -162,14 +192,19 @@ export async function fetchJsonAsset<T>(url: string): Promise<T> {
     const text = meta.includes(';base64') ? atob(body) : decodeURIComponent(body);
     return JSON.parse(text) as T;
   }
-  return fetchAsset(url, (response) => response.json() as Promise<T>);
+  return fetchAssetWithSignal(url, (response) => response.json() as Promise<T>, signal);
 }
 
 /** Loader for `assets/tiles/<stage>/tileset.json` + `assets/maps/<stage>.json` given their URLs. */
-export const stageJsonLoader = (tilesetUrl: string, mapUrl: string) => async (): Promise<StageTileSources> => {
-  const [tileset, map] = await Promise.all([fetchJsonAsset<StageTilesetJson>(tilesetUrl), fetchJsonAsset<StageMapJson>(mapUrl)]);
-  return { tileset, map };
-};
+export const stageJsonLoader =
+  (tilesetUrl: string, mapUrl: string) =>
+  async (signal?: AbortSignal): Promise<StageTileSources> => {
+    const [tileset, map] = await Promise.all([
+      fetchJsonAsset<StageTilesetJson>(tilesetUrl, signal),
+      fetchJsonAsset<StageMapJson>(mapUrl, signal),
+    ]);
+    return { tileset, map };
+  };
 
 const BUILTIN_KITS: readonly StageTileKitDef[] = [
   {
@@ -675,7 +710,7 @@ export function loadStageTiles(sectorId: string): Promise<StageTileData | null> 
           if (KITS.get(sectorId) !== kit) return null;
         }
         try {
-          const src = await withLoadTimeout(() => kit.def.load());
+          const src = await withLoadTimeout((signal) => kit.def.load(signal));
           if (KITS.get(sectorId) !== kit) return null;
           const data = decodeStageTiles(kit, src);
           // Only commit to the module-global decoded slot for the latest requested stage so an older, slower

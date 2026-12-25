@@ -76,14 +76,17 @@ function bank(row: Uint8Array, y: number, east: boolean): void {
   const edge = (east ? 52 : 48) + pier;
   const rim = east ? EAST : WEST;
   const reach = edge + (lockY >= -7 && lockY <= 35 ? 48 : 12);
+  const lot = Math.floor(blockY / 96) & 7;
+  const facadeV = (blockY % 96) - BLOCKS[lot]![1];
+  const reflectWindow = pier === 0 && facadeV >= 1 && facadeV < 20 && (facadeV % 4 === 1);
   for (let d = 0; d < reach; d++) {
     const inside = edge - 1 - d;
     let code: number;
     if (inside < 0) {
       const leaf = gate(-inside - 1, lockY);
       if (leaf) code = leaf;
-      else if (inside >= -12 && blockY % 96 < 19 && blockY % 4 === 1) {
-        code = blockY % 192 < 96 ? 41 : 19;
+      else if (reflectWindow && inside <= -3 && inside >= -10) {
+        code = (lot & 1) === 0 ? 41 : 19;
       } else if (inside >= (east ? -3 : -8)) code = east ? RIPPLE : SHADE;
       else continue;
     } else if (inside <= 18 && lockY >= -14 && lockY <= 20) {

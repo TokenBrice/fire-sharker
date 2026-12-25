@@ -126,19 +126,34 @@ function dataUrlToBlob(url: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-async function decodePng(url: string): Promise<{ data: Uint8ClampedArray; width: number }> {
+async function decodePng(url: string, signal?: AbortSignal): Promise<{ data: Uint8ClampedArray; width: number }> {
+  if (signal?.aborted) throw signal.reason ?? new Error('v8 sprite pack load aborted');
   // Decode inlined `data:` URIs locally so Tauri's `connect-src 'self'` CSP never blocks `fetch(data:...)`.
-  const blob = url.startsWith('data:') ? dataUrlToBlob(url) : await fetchAsset(url, (response) => response.blob());
+  let blob: Blob;
+  if (url.startsWith('data:')) {
+    blob = dataUrlToBlob(url);
+  } else if (signal) {
+    const response = await fetch(url, { signal });
+    if (signal.aborted) throw signal.reason ?? new Error('v8 sprite pack load aborted');
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    blob = await response.blob();
+  } else {
+    blob = await fetchAsset(url, (response) => response.blob());
+  }
+  if (signal?.aborted) throw signal.reason ?? new Error('v8 sprite pack load aborted');
   const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  const canvas =
-    typeof OffscreenCanvas !== 'undefined'
-      ? new OffscreenCanvas(bmp.width, bmp.height)
-      : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
-  const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
-  if (!ctx) throw new Error('v8 sprite pack: no 2D context to decode PNG');
-  ctx.drawImage(bmp, 0, 0);
-  bmp.close();
-  return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width };
+  try {
+    const canvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(bmp.width, bmp.height)
+        : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+    const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+    if (!ctx) throw new Error('v8 sprite pack: no 2D context to decode PNG');
+    ctx.drawImage(bmp, 0, 0);
+    return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width };
+  } finally {
+    bmp.close();
+  }
 }
 
 /** The manifest of a pack directory: `manifest.json`, else its only JSON file. */
@@ -176,7 +191,7 @@ let latestStageRequestSeq = 0;
 const stageLatestReqSeq = new Map<string, number>();
 let packCacheEpoch = 0;
 const stageBundleLoading = new Map<string, Promise<V8LoadedPackBundle | null>>();
-let packLoaderOverride: ((dir: string) => Promise<V8LoadedPack | null>) | null = null;
+let packLoaderOverride: ((dir: string, signal?: AbortSignal) => Promise<V8LoadedPack | null>) | null = null;
 
 /** Bounded retry attempts for transient pack network/decode failures (total attempts = 1 + V8_PACK_MAX_RETRIES). */
 export const V8_PACK_MAX_RETRIES = 2;
@@ -197,7 +212,7 @@ export function resetV8PackCacheForTest(): void {
 }
 
 /** Test-only hook to inject a deterministic pack loader (pass `null` to restore). */
-export function setV8PackLoaderForTest(loader: ((dir: string) => Promise<V8LoadedPack | null>) | null): void {
+export function setV8PackLoaderForTest(loader: ((dir: string, signal?: AbortSignal) => Promise<V8LoadedPack | null>) | null): void {
   packLoaderOverride = loader;
   resetV8PackCacheForTest();
 }
@@ -232,10 +247,11 @@ async function delayMs(ms: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-async function loadPackRawOnce(dir: string): Promise<V8LoadedPack | null> {
+async function loadPackRawOnce(dir: string, signal?: AbortSignal): Promise<V8LoadedPack | null> {
+  if (signal?.aborted) return null;
   if (packLoaderOverride) {
     try {
-      return await packLoaderOverride(dir);
+      return await packLoaderOverride(dir, signal);
     } catch (err) {
       console.warn(`v8 sprite pack ${dir} failed to load`, err);
       return null;
@@ -245,9 +261,13 @@ async function loadPackRawOnce(dir: string): Promise<V8LoadedPack | null> {
   if (!key) return null;
   try {
     const manifest = await MANIFESTS[key]!();
+    if (signal?.aborted) return null;
     const loadUrl = IMAGES[`../../../assets/sprites/${dir}/${manifest.image}`];
     if (manifest.version !== 1 || !loadUrl) return null;
-    const png = await decodePng(await loadUrl());
+    const url = await loadUrl();
+    if (signal?.aborted) return null;
+    const png = await decodePng(url, signal);
+    if (signal?.aborted) return null;
     return { dir, manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
   } catch (err) {
     console.warn(`v8 sprite pack ${dir} failed to load`, err);
@@ -266,7 +286,7 @@ async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
       await delayMs(packRetryBaseDelayMs * (1 << (attempt - 1)));
       if (epoch !== packCacheEpoch) return null;
     }
-    const pack = await withLoadTimeout(() => loadPackRawOnce(dir)).catch(() => null);
+    const pack = await withLoadTimeout((signal) => loadPackRawOnce(dir, signal)).catch(() => null);
     if (pack !== null) return pack;
   }
   return null;
@@ -560,6 +580,20 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   // ── Core V2 S7–S10 bespoke NB3 unit packs (`core-s{7..10}-units`) ──
   enemy_pyro_cluster_pod: {
     pulse: { base: 'v8u_s7_pyro_cluster_pod_', count: 2, shift: 3 },
+  },
+  enemy_abyssal_sub: {
+    wakeY: -25,
+    bowWakeY: 22,
+    wakeScale: 0.95,
+    shadow: SHIP_SHADOW,
+    shadowAlpha: 0.62,
+  },
+  enemy_hydro_carrier: {
+    wakeY: -34,
+    bowWakeY: 31,
+    wakeScale: 1.35,
+    shadow: SHIP_SHADOW,
+    shadowAlpha: 0.62,
   },
   enemy_squall_vortex_pod: {
     pulse: { base: 'v8u_s8_squall_vortex_pod_', count: 4, shift: 2 },

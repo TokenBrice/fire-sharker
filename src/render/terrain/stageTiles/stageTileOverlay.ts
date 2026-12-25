@@ -5,9 +5,10 @@
  * stamped over open water. The buffer is shifted on scroll (new rows painted) and fully repainted only when the
  * animation frame or glint step changes; land pixels stay transparent so the strip shows through.
  */
-import { Assets, BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { RENDER_SCALE } from '@content/display';
 import type { ColorBlindMode } from '../../filters';
+import { withLoadTimeout } from '../../loadTimeout';
 import { remapRgbaForVision } from './visibility';
 import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
@@ -79,6 +80,48 @@ function convertLandmarkAlpha(pixels: Uint8ClampedArray, premultiply: boolean): 
   }
 }
 
+function dataUrlToBlob(url: string): Blob {
+  const comma = url.indexOf(',');
+  const header = comma >= 0 ? url.slice(5, comma) : '';
+  const mime = header.split(';')[0] || 'image/png';
+  const body = comma >= 0 ? url.slice(comma + 1) : '';
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+async function decodeLandmarkSheet(
+  url: string,
+  signal: AbortSignal,
+): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
+  let blob: Blob;
+  if (url.startsWith('data:')) {
+    blob = dataUrlToBlob(url);
+  } else {
+    const response = await fetch(url, { signal });
+    if (signal.aborted) throw signal.reason ?? new Error('Aborted');
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    blob = await response.blob();
+  }
+  if (signal.aborted) throw signal.reason ?? new Error('Aborted');
+  const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  try {
+    const canvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(bmp.width, bmp.height)
+        : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+    const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+    if (!ctx) throw new Error('StageTileOverlay: no 2D context to decode landmark pack');
+    ctx.drawImage(bmp, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    convertLandmarkAlpha(data, true);
+    return { data, width: canvas.width, height: canvas.height };
+  } finally {
+    bmp.close();
+  }
+}
+
 export class StageTileOverlay {
   readonly container = new Container({ label: 'L0c_StageTileOverlay' });
   readonly field: StageTileTerrain;
@@ -92,6 +135,8 @@ export class StageTileOverlay {
   private readonly landmarkSprites: Sprite[] = [];
   private readonly landmarkScratch: StageLandmark[] = []; // b1: dynamic visible landmark query
   private packTextures: Map<string, Texture> | null = null;
+  private packSource: BufferImageSource | null = null;
+  private readonly destroyAbort = new AbortController();
   private visionMode: ColorBlindMode = 'off';
   // Null caches a failed readback or a frame with no relevant colours.
   private readonly remapped = new Map<Texture, Texture<BufferImageSource> | null>();
@@ -208,19 +253,60 @@ export class StageTileOverlay {
     this.seaSource.update();
   }
 
+  /** Force the animated sea buffer to repaint from scratch on the next `update()`. */
+  invalidate(): void {
+    this.paintedTop = Number.NaN;
+  }
+
   private loadOwnPack(): void {
     const lm = this.kit.def.landmarks;
-    if (this.packLoading || !lm) return;
+    if (this.packLoading || !lm || this.destroyed) return;
     this.packLoading = true;
-    Promise.all([Assets.load<Texture>(lm.imageUrl), lm.manifest()])
-      .then(([sheet, manifest]) => {
+    withLoadTimeout(async (timeoutSignal) => {
+      const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      if (this.destroyAbort.signal.aborted || timeoutSignal.aborted) {
+        controller.abort();
+      } else {
+        this.destroyAbort.signal.addEventListener('abort', onAbort, { once: true });
+        timeoutSignal.addEventListener('abort', onAbort, { once: true });
+      }
+      try {
+        const [sheet, manifest] = await Promise.all([
+          decodeLandmarkSheet(lm.imageUrl, controller.signal),
+          lm.manifest(),
+        ]);
+        return { sheet, manifest };
+      } finally {
+        this.destroyAbort.signal.removeEventListener('abort', onAbort);
+        timeoutSignal.removeEventListener('abort', onAbort);
+      }
+    })
+      .then(({ sheet, manifest }) => {
+        this.packLoading = false;
         if (this.destroyed) return;
-        sheet.source.scaleMode = 'nearest';
+        const source = new BufferImageSource({
+          resource: sheet.data,
+          width: sheet.width,
+          height: sheet.height,
+          format: 'rgba8unorm',
+          alphaMode: 'premultiplied-alpha',
+          scaleMode: 'nearest',
+          antialias: false,
+          autoGenerateMipmaps: false,
+          label: `terrain:${this.data.sectorId}:landmarks`,
+        });
+        this.packSource = source;
         const map = new Map<string, Texture>();
-        for (const s of manifest.sprites) map.set(s.id, new Texture({ source: sheet.source, frame: new Rectangle(s.x, s.y, s.w, s.h) }));
+        for (const s of manifest.sprites) {
+          map.set(s.id, new Texture({ source, frame: new Rectangle(s.x, s.y, s.w, s.h) }));
+        }
         this.packTextures = map;
       })
-      .catch((err: unknown) => console.warn(`${this.data.sectorId} landmark pack failed to load`, err));
+      .catch((err: unknown) => {
+        this.packLoading = false;
+        if (!this.destroyed) console.warn(`${this.data.sectorId} landmark pack failed to load`, err);
+      });
   }
 
   private readonly ownPack = (spriteId: string): Texture | null => {
@@ -301,15 +387,26 @@ export class StageTileOverlay {
 
   getGpuSources(): BufferImageSource[] {
     const sources = [this.seaSource];
+    if (this.packSource) sources.push(this.packSource);
     for (const texture of this.remapped.values()) if (texture) sources.push(texture.source);
     return sources;
   }
 
   destroy(): void {
+    if (this.destroyed) return;
     this.destroyed = true;
+    this.destroyAbort.abort();
     this.detachAtlasTextures();
+    const seaTexture = this.seaSprite.texture;
+    this.seaSprite.texture = Texture.EMPTY;
+    seaTexture.destroy(true);
     this.container.destroy({ children: true });
-    if (this.packTextures) for (const t of this.packTextures.values()) t.destroy(false);
-    this.seaSource.destroy();
+    if (this.packTextures) {
+      for (const t of this.packTextures.values()) t.destroy(false);
+      this.packTextures = null;
+    }
+    this.packSource?.destroy();
+    this.packSource = null;
+    if (!this.seaSource.destroyed) this.seaSource.destroy();
   }
 }

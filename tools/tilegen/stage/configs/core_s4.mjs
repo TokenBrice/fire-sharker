@@ -665,6 +665,74 @@ export function define({ P }) {
               }
             }
           }
+
+          // Where Feature B retaining wall meets the oasis canal banks, cap both banks with stepped limestone
+          // canal abutment piers and a submerged foaming stone weir across the water (strictly water-preserving!).
+          if (!isDry) {
+            let wMin = 999, wMax = -1;
+            for (let px = 0; px < W; px++) {
+              if (isWaterPx(r[R * W + px])) {
+                const lx = px + ORIGIN_X;
+                if (lx < wMin) wMin = lx;
+                if (lx > wMax) wMax = lx;
+              }
+            }
+            if (wMin < wMax) {
+              const tMid = terraceY - (135 - 135) * 0.05; // 565
+              const dMid = wy - tMid;
+              // 1. Stepped limestone abutment piers gripping both oasis banks (strictly on solid land!)
+              if (dMid >= -10 && dMid <= 26) {
+                for (const [a0, a1, isWestPier] of [[wMin - 9, wMin - 1, true], [wMax + 1, wMax + 9, false]]) {
+                  for (let lx = a0; lx <= a1; lx++) {
+                    const px = lx - ORIGIN_X;
+                    if (px < 0 || px >= W) continue;
+                    const p = R * W + px;
+                    if (isWaterPx(r[p]) || rockCodes.has(r[p])) continue;
+                    const dW = lx - a0, dE = a1 - lx;
+                    if (dMid < -2) {
+                      // South cast shadow below abutment pier onto bank sand/grass
+                      if (dMid >= -8 && (sandCodes.has(r[p]) || vegCodes.has(r[p]) || basaltCodes.has(r[p]))) {
+                        r[p] = dMid >= -5 ? SD0 : SD1;
+                      }
+                      continue;
+                    }
+                    const dS = dMid + 2, dN = 26 - dMid;
+                    if (dS <= 1 || dE === 0) r[p] = K;
+                    else if (dS <= 3 || dE === 1) r[p] = L1;
+                    else if (dN <= 1 || dW === 0) r[p] = L6;
+                    else if (dN === 2 || dW === 1) r[p] = L5;
+                    else if (dS <= 7) r[p] = ((lx % 4 === 0) ? L1 : L2);
+                    else r[p] = ((lx % 5 === 0 || (Math.floor(dMid) % 6 === 0)) ? L3 : (isWestPier ? L5 : L4));
+                  }
+                }
+              }
+              // 2. Submerged stepped canal weir / spillway across the water (strictly sea codes: 100% water agreement!)
+              if (dMid >= -6 && dMid <= 16) {
+                for (let lx = wMin; lx <= wMax; lx++) {
+                  const px = lx - ORIGIN_X;
+                  if (px < 0 || px >= W) continue;
+                  const p = R * W + px;
+                  if (!isWaterPx(r[p])) continue;
+                  const dBank = Math.min(lx - wMin, wMax - lx);
+                  const ripple = Math.sin(lx * 0.45) * 1.1;
+                  const dW = dMid + ripple;
+                  if (dW >= 12 && dW <= 15) {
+                    // Upstream dark submerged weir sill & crest shadow
+                    r[p] = dBank <= 2 ? CODE.DEEP_SH : CODE.SHELF_SH;
+                  } else if (dW >= 7 && dW < 12) {
+                    // Turbulent white-water spill crest across the submerged sill
+                    r[p] = dW >= 9.5 ? CODE.FOAM : CODE.LAP;
+                  } else if (dW >= 1 && dW < 7) {
+                    // Aerated shallow turquoise boil pool below the weir drop
+                    r[p] = ((lx + R) & 3) === 0 ? CODE.LAP : CODE.SHELF;
+                  } else if (dW >= -5 && dW < 1) {
+                    // Downstream plunge shadow tapering back into deep oasis canal
+                    r[p] = dBank <= 3 || dW >= -2 ? CODE.DEEP_SH : CODE.SHELF_SH;
+                  }
+                }
+              }
+            }
+          }
         }
       }
 

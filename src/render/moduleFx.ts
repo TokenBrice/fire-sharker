@@ -29,7 +29,11 @@ export interface ModuleFxFrame {
 
 const ECHO_TETHER_STROKE = { width: 1, color: RUNTIME_COLORS.echoTether.color, alpha: 0.28 };
 const STASIS_RING_STROKE = { width: 1, color: RUNTIME_COLORS.stasisRing.color, alpha: 0.7 };
+const STASIS_GAUGE_STROKE = { width: 1.5, color: RUNTIME_COLORS.stasisRing.color, alpha: 0.42 };
 const STASIS_FILL = { color: RUNTIME_COLORS.stasisRing.color, alpha: 0.07 };
+const STASIS_FILL_BASE_ALPHA = 0.07;
+/** Stasis gauge remaining for the final 30 ticks (`30 × 5 = 150`), matching Phantom Echo's 30t fade. */
+const STASIS_FADE_GAUGE = SYSTEM_MODULE_PARAMS.stasisDrainPerTick * 30;
 const HIJACK_STROKE = { width: 2, color: RUNTIME_COLORS.hijackTether.color, alpha: 0.8 };
 const RAM_STROKE = { width: 2, color: RUNTIME_COLORS.hijackTether.color, alpha: 0.45 };
 /** The capture tether shows for the wingman's first 14 escort ticks. */
@@ -71,13 +75,23 @@ function drawEcho(f: ModuleFxFrame, p: Readonly<PlayerState>, px: number, py: nu
   holo.alpha = (ECHO_ALPHA - flicker) * Math.min(1, p.echoTicks / 30);
 }
 
-function drawStasis(f: ModuleFxFrame, px: number, py: number): void {
+function drawStasis(f: ModuleFxFrame, p: Readonly<PlayerState>, px: number, py: number): void {
   const s = f.scale;
   const r = (SYSTEM_MODULE_PARAMS.stasisRadiusFx / FX_SCALE) * s;
+  const fade = Math.min(1, Math.max(0, p.stasisGauge / STASIS_FADE_GAUGE));
+  const frac = Math.min(1, Math.max(0, p.stasisGauge / SYSTEM_MODULE_PARAMS.stasisGaugeMax));
+  STASIS_FILL.alpha = STASIS_FILL_BASE_ALPHA * fade;
   f.g.circle(px * s, py * s, r).fill(STASIS_FILL);
   STASIS_RING_STROKE.width = s;
-  STASIS_RING_STROKE.alpha = f.reducedFlash ? 0.6 : 0.55 + 0.15 * (((f.vfxTick >> 2) & 3) === 0 ? 1 : 0);
+  STASIS_RING_STROKE.alpha = (f.reducedFlash ? 0.6 : 0.55 + 0.15 * (((f.vfxTick >> 2) & 3) === 0 ? 1 : 0)) * fade;
   f.g.circle(px * s, py * s, r).stroke(STASIS_RING_STROKE);
+  if (frac > 0) {
+    const arcR = r - 2.5 * s;
+    const a0 = -Math.PI / 2;
+    STASIS_GAUGE_STROKE.width = 1.5 * s;
+    STASIS_GAUGE_STROKE.alpha = (f.reducedFlash ? 0.34 : 0.42) * fade;
+    f.g.moveTo(px * s, py * s - arcR).arc(px * s, py * s, arcR, a0, a0 + Math.PI * 2 * frac).stroke(STASIS_GAUGE_STROKE);
+  }
 }
 
 function drawWingman(f: ModuleFxFrame, p: Readonly<PlayerState>, px: number, py: number): void {
@@ -180,7 +194,7 @@ export function drawModuleFx(f: ModuleFxFrame): void {
     const px = lerpPx(p.prevX, p.x, f.alpha);
     const py = lerpPx(p.prevY, p.y, f.alpha);
     if (alive) drawPilotCues(f, p, px, py);
-    if (alive && p.stasisActive) drawStasis(f, px, py);
+    if (alive && p.stasisActive) drawStasis(f, p, px, py);
     if (alive && p.echoTicks > 0) drawEcho(f, p, px, py);
     if (p.wingmanActive && p.wingmanEnemyId !== '') drawWingman(f, p, px, py);
   }

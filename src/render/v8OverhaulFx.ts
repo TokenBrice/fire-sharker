@@ -23,13 +23,13 @@ import {
   V8_FLAMER_SOLAR_IDS,
   V8_SPREAD_BLADE_IDS,
   V8_SPREAD_BURST_IDS,
+  V8_SPREAD_FLAK_IDS,
   V8_SPREAD_FUSE_C_IDS,
   V8_SPREAD_FUSE_S_IDS,
   V8_TORCH_AEGIS_IDS,
   V8_TORCH_BACKDRAFT_IDS,
   V8_TORCH_CINDER_IDS,
   V8_TORCH_GOUT_IDS,
-  V8_TORCH_LANCE_IDS,
   V8_TORCH_MUZZLE_T1_IDS,
   V8_TORCH_MUZZLE_T2_IDS,
   V8_TORCH_MUZZLE_T3_IDS,
@@ -121,7 +121,6 @@ export function x2V8ShotSpriteId(shot: ShotView): SpriteId | null {
       if (shot.isShrapnel || shot.genDepth > 0) return V8_TORCH_CINDER_IDS[p3]!;
       // Plasma Bolt orb = shard-payload fuse; Anchored Slag plumes are anchor-payload fuses and stay napalm gouts.
       if (isLiveFuse(shot) && shot.fusePayloadKind !== FUSE_PAYLOAD.ANCHOR) return V8_TORCH_ORB_IDS[(shot.ageTicks >> 1) & 3]!;
-      if ((shot.upgradeMask & OVERHAUL_BITS.flameJetLance) !== 0) return V8_TORCH_LANCE_IDS[p3]!;
       const cls = torchGoutClass(shot.radiusFx);
       const f = torchGoutFrame(shot);
       return (shot.upgradeMask & OVERHAUL_BITS.flameBackdraft) !== 0 ? V8_TORCH_BACKDRAFT_IDS[cls]![f]! : V8_TORCH_GOUT_IDS[cls]![f]!;
@@ -148,8 +147,9 @@ export function x2V8RotatesAlongVelocity(spriteId: SpriteId): boolean {
   );
 }
 
-/** Kinetic Chakram (`wpn_chakram`) spinning disc sprite: outbound (`0`), high-RPM apex hover (`1`), bright return (`2`), or Grand Glaive (`shotClass === 4`). */
+/** Kinetic Chakram (`wpn_chakram`) spinning disc sprite: outbound (`0`), high-RPM apex hover (`1`), bright return (`2`), Grand Glaive (`shotClass === 4`), or compact reflected Blade Parry shrapnel. */
 export function v8ChakramShotSpriteId(shot: ShotView): SpriteId {
+  if (shot.isShrapnel || shot.genDepth > 0) return V8_SPREAD_FLAK_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
   const phase = shot.returnPhase ?? 0;
   const f4 = phase === 1 ? (shot.uid + shot.ageTicks) & 3 : (shot.uid + (shot.ageTicks >> 1)) & 3;
   if (shot.shotClass === CHAKRAM_GUILLOTINE_CLASS) return V8_CHAKRAM_GRAND_IDS[f4]!;

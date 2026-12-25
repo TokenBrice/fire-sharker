@@ -232,7 +232,7 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const fast = (t % 10) < 5;
       lamp('red', -WINGTIP_X + 1, -4, entering ? fast : true, entering ? 1.5 : 0.8);
       lamp('green', WINGTIP_X - 1, -4, entering ? !fast : true, entering ? 1.5 : 0.8);
-      lamp('white', 0, -91, (t + 15) % 70 < 35, 0.7);
+      lamp('white', 0, -86, (t + 15) % 70 < 35, 0.7);
       lamp('red', 0, -84, (t % 48) < 8, 1.2);
     }
 
@@ -369,4 +369,5 @@ export const BOSS_C6_VISUAL_SPEC: BossVisualSpec = {
   ],
   overlay: v8C6Overlay,
   hulkWhole: true,
+  hulkOverlayOwnsShadow: true,
 };

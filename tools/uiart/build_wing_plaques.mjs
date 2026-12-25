@@ -267,10 +267,19 @@ function drawWeaponAura(im, spec) {
       }
     }
   } else if (spec.crestStyle === 'beam') {
-    im.rect(cx - 5, 7, 11, 42, spec.accentDark);
-    im.rect(cx - 3, 7, 7, 42, spec.accentMid);
-    im.rect(cx - 2, 7, 5, 42, spec.accentHi);
-    im.rect(cx - 1, 7, 3, 42, spec.accentCore);
+    // PL-7 Prism Lancer: inset, spear-tapered emerald prism beam framing the needle nose cleanly inside y=8..46
+    for (let y = 8; y <= 46; y++) {
+      const topT = y < 14 ? (y - 7) / 7 : 1;
+      const botT = y > 42 ? (47 - y) / 5 : 1;
+      const t = Math.min(topT, botT);
+      const hwDark = Math.max(2, Math.round(7 * t));
+      const hwMid = Math.max(1, Math.round(5 * t));
+      const hwHi = Math.max(1, Math.round(3 * t));
+      im.rect(cx - hwDark, y, hwDark * 2 + 1, 1, spec.accentDark);
+      im.rect(cx - hwMid, y, hwMid * 2 + 1, 1, spec.accentMid);
+      im.rect(cx - hwHi, y, hwHi * 2 + 1, 1, spec.accentHi);
+      im.set(cx, y, spec.accentCore);
+    }
   } else if (spec.crestStyle === 'seeker') {
     for (const [sx, sy] of [[24, 34], [28, 22], [68, 22], [72, 34]]) {
       im.rect(sx - 2, sy - 1, 5, 3, spec.accentMid);
@@ -298,15 +307,25 @@ function drawWeaponAura(im, spec) {
       }
     }
   } else {
-    // HG-9 Torch Bulwark: twin heavy solar plasma plumes + shield arcs
-    for (const sx of [cx - 13, cx + 13]) {
-      im.rect(sx - 3, 12, 7, 30, spec.accentDark);
-      im.rect(sx - 2, 10, 5, 28, spec.accentMid);
-      im.rect(sx - 1, 8, 3, 24, spec.accentHi);
+    // HG-9 Iron Bastion (D-098): compact tungsten-brass flak-wall arc arching cleanly around the twin booms
+    const arcCy = cy + 12;
+    for (let dy = -32; dy <= -8; dy++) {
+      for (let dx = -34; dx <= 34; dx++) {
+        const d = Math.hypot(dx * 0.88, dy * 1.06);
+        if (d >= 24.5 && d <= 29.8) {
+          const col = d > 28.5 || d < 25.6 ? GUN[3] : d > 27.1 ? spec.accentDark : spec.accentMid;
+          im.set(cx + dx, arcCy + dy, col);
+        }
+      }
     }
-    im.rect(cx - 6, 8, 13, 34, spec.accentMid);
-    im.rect(cx - 4, 8, 9, 30, spec.accentHi);
-    im.rect(cx - 2, 10, 5, 22, spec.accentCore);
+    for (const ang of [-1.04, -0.56, 0, 0.56, 1.04]) {
+      const bx = Math.round(cx + Math.sin(ang) * 30.8);
+      const by = Math.round(arcCy - Math.cos(ang) * 25.8);
+      im.rect(bx - 2, by - 1, 5, 3, spec.accentDark);
+      im.rect(bx - 1, by - 2, 3, 5, spec.accentMid);
+      im.rect(bx - 1, by - 1, 3, 3, spec.accentHi);
+      im.set(bx, by, spec.accentCore);
+    }
   }
 }
 
@@ -384,7 +403,7 @@ function buildPlaque(spec, wingsPixels) {
   const pw = px1 - px0 + 1;
   const ph = py1 - py0 + 1;
   const dstX = Math.round(48 - pw / 2);
-  const dstY = Math.round(28 - ph / 2);
+  const dstY = Math.max(8, Math.round(28 - ph / 2));
   // Hard 2px SE drop shadow under plane for instant figure-ground pop (strictly inside 7..48 bay)
   for (let y = 0; y < ph; y++) {
     for (let x = 0; x < pw; x++) {

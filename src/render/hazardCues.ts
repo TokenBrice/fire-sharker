@@ -324,7 +324,7 @@ function drawColumnEdge(
   outlined(g, edge, warning ? 1 : 1.5, color, ink);
 }
 
-/** S7 `slag_jet`: tectonic fissure crack telegraph → bubbling lava column. */
+/** S7 `slag_jet`: tectonic fissure crack telegraph → bubbling lava column (clamped to viewport, stepped dither edges & dark keyline). */
 function drawSlagJet(
   g: Graphics,
   h: Readonly<V8HazardZoneRead>,
@@ -339,57 +339,92 @@ function drawSlagJet(
   const warning = h.telegraphTicks > 0;
   const friendly = isFriendlyStageHazard(h);
   const dark = friendly ? FRIENDLY_HAZARD_PALETTE.ink : STAGE_HAZARD_PALETTE.slagDark;
+  const baseFill = friendly ? FRIENDLY_HAZARD_PALETTE.fill : STAGE_HAZARD_PALETTE.slagBase;
   const glow = friendly ? FRIENDLY_HAZARD_PALETTE.edge : STAGE_HAZARD_PALETTE.slagGlow;
   const hot = friendly ? FRIENDLY_HAZARD_PALETTE.core : STAGE_HAZARD_PALETTE.slagHot;
-  const top = y - hh;
-  const bot = y + hh;
+  const top = Math.max(0, y - hh);
+  const bot = Math.min(PLAYFIELD_H * S, y + hh);
+  const colH = Math.max(2 * S, bot - top);
 
   if (warning) {
-    // Tectonic basalt fissure floor + pulsing jagged magma crack telegraph
-    g.rect(x - hw, top, hw * 2, hh * 2).fill({
+    // Stronger tectonic basalt fissure floor + dark keyline + pulsing jagged magma crack telegraph
+    g.rect(x - hw, top, hw * 2, colH).fill({
       color: dark,
-      alpha: 0.24,
+      alpha: reducedFlash ? 0.34 : 0.38,
     });
     const crack = new GraphicsPath();
-    const segs = Math.max(4, Math.min(12, Math.round((hh * 2) / (18 * S))));
+    const segs = Math.max(4, Math.min(12, Math.round(colH / (18 * S))));
     const seed = h.uid * 13 + (reducedFlash ? 0 : (tick >> 3) & 3);
     crack.moveTo(x, top + 2 * S);
     for (let i = 1; i < segs; i++) {
-      const py = top + ((hh * 2 - 4 * S) * i) / segs;
+      const py = top + ((colH - 4 * S) * i) / segs;
       const px = x + zigOffset(seed, i, Math.min(hw * 0.6, 5 * S));
       crack.lineTo(px, py);
+      // Short lateral crust fracture spurs along the tectonic seam
+      const spurDir = (i & 1) === 0 ? 1 : -1;
+      const spurLen = Math.min(hw * 0.45, 4 * S);
+      crack.moveTo(px, py).lineTo(px + spurDir * spurLen, py + spurDir * S).moveTo(px, py);
     }
     crack.lineTo(x, bot - 2 * S);
-    const glowAlpha = reducedFlash ? 0.65 : 0.55 + 0.35 * pulse;
-    g.path(crack).stroke({ width: 3 * S, color: dark, alpha: 0.9, cap: 'round' });
+    const glowAlpha = reducedFlash ? 0.72 : 0.62 + 0.32 * pulse;
+    g.path(crack).stroke({ width: 3.5 * S, color: dark, alpha: 0.92, cap: 'round' });
     g.path(crack).stroke({ width: 1.5 * S, color: glow, alpha: glowAlpha, cap: 'round' });
     const crackCore = friendly ? hot : STAGE_HAZARD_PALETTE.slagWarning;
     g.path(crack).stroke({ width: 0.75 * S, color: crackCore, alpha: glowAlpha });
 
-    drawColumnEdge(g, h, x, top, hw, hh * 2);
+    drawColumnEdge(g, h, x, top, hw, colH);
     return;
   }
 
-  // Active bubbling molten lava column
+  // Active bubbling molten lava column with dark ink backing, stepped/dithered edges & rising bubbles
   const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(16, h.maxTicks)));
   const heatPulse = reducedFlash ? 0.5 : pulse;
-  g.rect(x - hw, top, hw * 2, hh * 2).fill({
-    color: friendly ? FRIENDLY_HAZARD_PALETTE.fill : STAGE_HAZARD_PALETTE.slagBase,
-    alpha: (0.42 + 0.1 * heatPulse) * fade,
+  g.rect(x - hw, top, hw * 2, colH).fill({
+    color: baseFill,
+    alpha: (0.48 + 0.1 * heatPulse) * fade,
   });
-  g.rect(x - hw * 0.68, top, hw * 1.36, hh * 2).fill({
+  g.rect(x - hw * 0.68, top, hw * 1.36, colH).fill({
     color: glow,
-    alpha: (0.34 + 0.14 * heatPulse) * fade,
+    alpha: (0.38 + 0.14 * heatPulse) * fade,
   });
-  g.rect(x - hw * 0.3, top, hw * 0.6, hh * 2).fill({
+  g.rect(x - hw * 0.3, top, hw * 0.6, colH).fill({
     color: hot,
-    alpha: (0.3 + 0.16 * heatPulse) * fade,
+    alpha: (0.34 + 0.16 * heatPulse) * fade,
   });
 
-  // Deterministic rising lava bubbles inside the column
-  const bubbleCount = Math.max(3, Math.min(8, Math.round((hh * 2) / (20 * S))));
+  // Stepped Bayer-dithered pixel-art molten margins inside the exact hitbox bounds `[x - hw, x + hw]`
+  const cell = 4 * S;
+  const block = 2 * S;
+  const rowShift = reducedMotion ? 0 : (tick >> 2) & 3;
+  const marginW = Math.min(block, hw * 0.5);
+  for (let row = 0, py = top; py + block <= bot; row++, py += cell) {
+    const bL = BAYER_4X4[((row + rowShift) & 3) * 4 + (h.uid & 3)]!;
+    const bR = BAYER_4X4[((row + rowShift + 2) & 3) * 4 + ((h.uid + 1) & 3)]!;
+    if (bL < 10) {
+      const inset = bL < 5 ? 0 : block * 0.5;
+      g.rect(x - hw + inset, py, marginW, block).fill({
+        color: bL < 5 ? dark : glow,
+        alpha: (bL < 5 ? 0.55 : 0.62) * fade,
+      });
+    }
+    if (bR < 10) {
+      const inset = bR < 5 ? 0 : block * 0.5;
+      g.rect(x + hw - marginW - inset, py, marginW, block).fill({
+        color: bR < 5 ? dark : glow,
+        alpha: (bR < 5 ? 0.55 : 0.62) * fade,
+      });
+    }
+  }
+
+  // Dark inner keyline along both vertical column walls (inside hitbox extents)
+  g.moveTo(x - hw + S * 0.5, top).lineTo(x - hw + S * 0.5, bot)
+    .moveTo(x + hw - S * 0.5, top).lineTo(x + hw - S * 0.5, bot)
+    .stroke({ width: 1.25 * S, color: dark, alpha: 0.72 * fade });
+
+  // Deterministic rising lava bubbles inside the viewport-clamped column
+  const bubbleCount = Math.max(3, Math.min(8, Math.round(colH / (20 * S))));
   const animShift = reducedMotion ? 0 : tick * 1.6 * S;
-  const span = Math.max(8 * S, hh * 2 - 6 * S);
+  const span = Math.max(8 * S, colH - 6 * S);
   for (let i = 0; i < bubbleCount; i++) {
     const phase = ((i * span) / bubbleCount + animShift + h.uid * 11) % span;
     const by = bot - 3 * S - phase;
@@ -398,7 +433,7 @@ function drawSlagJet(
     g.circle(bx, by, br).fill({ color: hot, alpha: 0.72 * fade });
     g.circle(bx, by, br).stroke({ width: 0.75 * S, color: dark, alpha: 0.75 * fade });
   }
-  drawColumnEdge(g, h, x, top, hw, hh * 2);
+  drawColumnEdge(g, h, x, top, hw, colH);
 }
 
 /** S8 `lightning_column`: crackling cyan/white warning column → sharp vertical bolt + sea arc splash. */
@@ -518,25 +553,28 @@ function drawVortexField(
       const a1 = a0 + step * 0.58;
       p.moveTo(x + Math.cos(a0) * rad, y + Math.sin(a0) * rad).arc(x, y, rad, a0, a1);
     }
+    // Dark ink keyline behind current arcs so the pull field pops against stormy ocean waves
+    g.path(p).stroke({ width: (ri === 0 ? 2.5 : 2) * S, color: STAGE_HAZARD_PALETTE.lightningOutline, alpha: 0.65 * alphaScale });
     g.path(p).stroke({ width: (ri === 0 ? 1.25 : 1) * S, color, alpha: baseAlpha * alphaScale });
   }
 
-  // Four subtle inward chevrons on the outer rim showing pull direction
+  // Four keylined, high-contrast inward chevrons on the outer rim showing pull direction
   const chev = new GraphicsPath();
   for (let k = 0; k < 4; k++) {
     const a = spin * 0.5 + k * (Math.PI / 2);
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    const tipR = r - 4 * S;
+    const tipR = r - 4.5 * S;
     const wingR = r + 1.5 * S;
-    const perpX = -sa * 3 * S;
-    const perpY = ca * 3 * S;
+    const perpX = -sa * 3.5 * S;
+    const perpY = ca * 3.5 * S;
     chev
       .moveTo(x + ca * wingR + perpX, y + sa * wingR + perpY)
       .lineTo(x + ca * tipR, y + sa * tipR)
       .lineTo(x + ca * wingR - perpX, y + sa * wingR - perpY);
   }
-  g.path(chev).stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.vortexTeal, alpha: 0.55 * alphaScale });
+  g.path(chev).stroke({ width: 2.5 * S, color: STAGE_HAZARD_PALETTE.lightningOutline, alpha: 0.78 * alphaScale });
+  g.path(chev).stroke({ width: 1.25 * S, color: STAGE_HAZARD_PALETTE.vortexRim, alpha: 0.85 * alphaScale });
 }
 
 /** Resolve searchlight cone heading in radians from `HazardSlot.angleAng` (Angle1024, `0 = +X`, `256 = +Y` down). */
@@ -926,6 +964,22 @@ function drawTrenchWall(
     });
   }
 
+  // Distinct lethal hazard chevrons along the inner face (strictly inside `[left, left + w]` hitbox bounds)
+  const chevPitch = 16 * S;
+  const chevCount = Math.max(2, Math.floor(height / chevPitch));
+  const chevTipX = innerEdgeX + inwardDir * Math.min(2 * S, w * 0.25);
+  const chevWingX = innerEdgeX + inwardDir * Math.min(7 * S, Math.max(3 * S, w - 2 * S));
+  const chevPath = new GraphicsPath();
+  for (let i = 0; i < chevCount; i++) {
+    const cy = top + (i + 0.5) * (height / chevCount);
+    chevPath
+      .moveTo(chevWingX, cy - 3.5 * S)
+      .lineTo(chevTipX, cy)
+      .lineTo(chevWingX, cy + 3.5 * S);
+  }
+  g.path(chevPath).stroke({ width: 3 * S, color: STAGE_HAZARD_PALETTE.trenchDeep, alpha: 0.92 });
+  g.path(chevPath).stroke({ width: 1.4 * S, color: STAGE_HAZARD_PALETTE.wallHazardYellow, alpha: reducedFlash ? 0.85 : 0.95 });
+
   // Crisp lethal inner corridor edge (keylined dark + crimson + hot core seam)
   g.moveTo(innerEdgeX, top)
     .lineTo(innerEdgeX, top + height)
@@ -1073,24 +1127,45 @@ export function drawSubmergedRippleCue(
   const phase2 = (phase + 0.5) % 1;
 
   if (mode === 'lava') {
-    // Cracked magma crust glow for volcanic caldera bosses/burrowers
-    const crustAlpha = warning ? 0.32 : 0.2;
-    g.circle(x, y, baseR * (warning ? 1.1 : 0.92)).fill({
+    // Cracked magma crust glow & broken basalt fracture plates for volcanic caldera bosses/burrowers
+    const crustR = baseR * (warning ? 1.1 : 0.92);
+    const crustAlpha = warning ? 0.42 : 0.28;
+    g.circle(x, y, crustR).fill({
       color: STAGE_HAZARD_PALETTE.slagDark,
       alpha: crustAlpha,
     });
+    g.circle(x, y, crustR).stroke({
+      width: 1.5 * S,
+      color: STAGE_HAZARD_PALETTE.slagDark,
+      alpha: warning ? 0.85 : 0.65,
+    });
     const crackColor = warning ? STAGE_HAZARD_PALETTE.slagHot : STAGE_HAZARD_PALETTE.slagGlow;
-    const crackAlpha = warning ? (reducedFlash ? 0.75 : 0.65 + 0.3 * Math.sin(phase * TWO_PI)) : 0.58;
+    const crackAlpha = warning ? (reducedFlash ? 0.8 : 0.72 + 0.25 * Math.sin(phase * TWO_PI)) : 0.64;
+    const cracks = new GraphicsPath();
     for (let k = 0; k < 6; k++) {
       const a = (k * Math.PI) / 3 + 0.25;
-      const midR = baseR * 0.55;
+      const midR = baseR * 0.52;
       const tipR = baseR * (warning ? 1.15 : 0.95);
-      const bend = ((k & 1) === 0 ? 1 : -1) * 0.16;
-      g.moveTo(x, y)
-        .lineTo(x + Math.cos(a + bend) * midR, y + Math.sin(a + bend) * midR)
-        .lineTo(x + Math.cos(a) * tipR, y + Math.sin(a) * tipR)
-        .stroke({ width: (warning ? 2 : 1.25) * S, color: crackColor, alpha: crackAlpha, cap: 'round' });
+      const bend = ((k & 1) === 0 ? 1 : -1) * 0.18;
+      const mx = x + Math.cos(a + bend) * midR;
+      const my = y + Math.sin(a + bend) * midR;
+      const tx = x + Math.cos(a) * tipR;
+      const ty = y + Math.sin(a) * tipR;
+      cracks.moveTo(x, y).lineTo(mx, my).lineTo(tx, ty);
+      // Forked secondary crust fracture branch
+      const forkAng = a - bend * 1.6;
+      const forkR = baseR * (warning ? 0.92 : 0.78);
+      cracks.moveTo(mx, my).lineTo(x + Math.cos(forkAng) * forkR, y + Math.sin(forkAng) * forkR);
+      // Stepped broken crust shard resting beside the fissure rim
+      const cx = x + Math.cos(a + 0.35) * (crustR * 0.82);
+      const cy = y + Math.sin(a + 0.35) * (crustR * 0.82);
+      g.rect(cx - 1.5 * S, cy - S, 3 * S, 2 * S).fill({
+        color: STAGE_HAZARD_PALETTE.slagDark,
+        alpha: warning ? 0.78 : 0.58,
+      });
     }
+    g.path(cracks).stroke({ width: (warning ? 3.2 : 2.2) * S, color: STAGE_HAZARD_PALETTE.slagDark, alpha: 0.88, cap: 'round' });
+    g.path(cracks).stroke({ width: (warning ? 1.8 : 1.2) * S, color: crackColor, alpha: crackAlpha, cap: 'round' });
     g.circle(x, y, baseR * (0.45 + 0.55 * phase)).stroke({
       width: 1.25 * S,
       color: STAGE_HAZARD_PALETTE.slagWarning,

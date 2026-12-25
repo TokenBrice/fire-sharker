@@ -182,6 +182,7 @@ export function isRuntimeEmissiveSpriteId(id: string): boolean {
     id.startsWith('v8_fx_muzzle_torch_') || // x2
     id.startsWith('v8_shot_flamer_') ||
     id.startsWith('v8_shot_spread_') ||
+    id.startsWith('v8_fx_spread_burst_') ||
     id.startsWith('v8_fx_flamer_') ||
     id.startsWith('v8_fx_muzzle_flamer_') ||
     id.startsWith('v8_fx_muzzle_spread_') ||
