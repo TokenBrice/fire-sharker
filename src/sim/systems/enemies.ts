@@ -10,6 +10,7 @@ import {
   BPS_ONE,
   ENEMY_BULLET_SLOW_FX,
   FX_SCALE,
+  MAX_ENEMY_BULLETS,
   MIN_TELEGRAPH_TICKS_T5,
   PLAYFIELD_H_FX,
   PLAYFIELD_H_PX,
@@ -20,7 +21,7 @@ import {
   absInt,
   clampInt,
   divTrunc,
-  fxAimVelocity,
+  fxAimVelocityInto,
   fxAtan2,
   fxCos,
   fxDistSq,
@@ -31,6 +32,7 @@ import {
   maxInt,
   minInt,
   scaleBps,
+  type FxVec2,
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
 import { allocEnemyBullet, enemyIntangible, freeSlot, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
@@ -174,6 +176,42 @@ export function cancelBeamsForSource(world: WorldState, uid: number): number {
     }
   }
   return cancelled;
+}
+
+/** Per-tick dense index of active beam slots in `enemyBullets`, populated once at `stepEnemies` entry. */
+const LIVE_BEAM_SLOTS = new Int32Array(MAX_ENEMY_BULLETS);
+let liveBeamCount = 0;
+const ENEMY_AIM_SCRATCH: FxVec2 = { vx: 0, vy: 0 };
+const SPLINE_RESUME_STEP: { angle1024: number; durationTicks: number; fireActive: boolean } = {
+  angle1024: 0,
+  durationTicks: 1,
+  fireActive: false,
+};
+
+function populateLiveBeamSlots(world: WorldState): void {
+  const bullets = world.pools.enemyBullets;
+  let count = 0;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = bullets[i] as EnemyBulletSlot;
+    if (b.active && b.isBeam) {
+      LIVE_BEAM_SLOTS[count] = i;
+      count += 1;
+    }
+  }
+  liveBeamCount = count;
+}
+
+/** O(1) when 0 beams exist, O(liveBeams) otherwise; re-checks `b.active && b.isBeam` for mid-pass cancellations. */
+function enemyOwnsLiveBeamIndexed(world: WorldState, uid: number): boolean {
+  if (liveBeamCount === 0) return false;
+  const bullets = world.pools.enemyBullets;
+  for (let k = 0; k < liveBeamCount; k++) {
+    const b = bullets[LIVE_BEAM_SLOTS[k]!] as EnemyBulletSlot;
+    if (b.active && b.isBeam && (b.sourceEnemyUid === uid || b.secondarySourceEnemyUid === uid)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** True iff enemy `uid` currently owns at least one active or telegraphing beam. */
@@ -453,10 +491,10 @@ function stepSplinePath(world: WorldState, registry: ContentRegistry, e: EnemySl
       e.splineStepTicks >= maxInt(1, current.durationTicks) &&
       (current.pause === true || (current.speedBps !== undefined && current.speedBps <= 0))
     ) {
-      step =
-        current.fireActive === undefined
-          ? { angle1024: current.angle1024, durationTicks: current.durationTicks }
-          : { angle1024: current.angle1024, durationTicks: current.durationTicks, fireActive: current.fireActive };
+      SPLINE_RESUME_STEP.angle1024 = current.angle1024;
+      SPLINE_RESUME_STEP.durationTicks = current.durationTicks;
+      SPLINE_RESUME_STEP.fireActive = current.fireActive === true;
+      step = SPLINE_RESUME_STEP;
     }
   }
   applySplineStep(e, baseSpeedFx, step);
@@ -467,7 +505,6 @@ function stepSplinePath(world: WorldState, registry: ContentRegistry, e: EnemySl
 
 function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlot, def: EnemyDef | undefined): void {
   const path = e.path as ExtendedEnemyPathKind;
-  const holdingBeam = enemyOwnsLiveBeam(world, e.uid);
   switch (path) {
     case 'spline':
       stepSplinePath(world, registry, e, def);
@@ -502,7 +539,7 @@ function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlo
       break;
     }
     case 'hover_then_leave': {
-      if (holdingBeam) {
+      if (enemyOwnsLiveBeamIndexed(world, e.uid)) {
         // Origin-Readability Law: defer exit climb and brake gently while owning a live/telegraphing beam.
         e.vx = divTrunc(e.vx, 2);
         e.vy = 0;
@@ -531,7 +568,7 @@ function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlo
       }
       break;
     case 'strafe_h': {
-      if (holdingBeam) {
+      if (enemyOwnsLiveBeamIndexed(world, e.uid)) {
         // Origin-Readability Law: defer exit climb and gently brake/hover while firing a beam.
         e.vx = divTrunc(e.vx, 2);
         if (absInt(e.vx) < 16) e.vx = 0;
@@ -573,7 +610,7 @@ function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlo
         e.vx = dir * fxMul(fxSin(ang), baseSpeed);
         e.x = clampInt(e.x + e.vx, SINE_MARGIN_FX, PLAYFIELD_W_FX - SINE_MARGIN_FX);
         e.y += fxMul(fxCos(ang), baseSpeed);
-      } else if (holdingBeam) {
+      } else if (enemyOwnsLiveBeamIndexed(world, e.uid)) {
         e.vx = divTrunc(e.vx, 2);
         e.x = clampInt(e.x + e.vx, SINE_MARGIN_FX, PLAYFIELD_W_FX - SINE_MARGIN_FX);
         e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
@@ -589,18 +626,21 @@ function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlo
       if (e.ageTicks <= ACE_AMBUSH_DASH_TICKS) {
         e.x = clampInt(e.x + e.vx, SINE_MARGIN_FX, PLAYFIELD_W_FX - SINE_MARGIN_FX);
         e.y += fxMul(baseSpeed, ACE_AMBUSH_DASH_MULT_FX);
-      } else if (e.ageTicks <= ACE_AMBUSH_HOLD_END_TICKS || holdingBeam) {
-        e.x = clampInt(
-          e.x + fxMul(fxSin((e.ageTicks * 16) & ANGLE_MASK), ACE_AMBUSH_WEAVE_SPEED_FX),
-          SINE_MARGIN_FX,
-          PLAYFIELD_W_FX - SINE_MARGIN_FX,
-        );
-        if (holdingBeam) e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
       } else {
-        const outDir = e.x < divTrunc(PLAYFIELD_W_FX, 2) ? -1 : 1;
-        e.vx = outDir * baseSpeed;
-        e.x += e.vx;
-        e.y += divTrunc(baseSpeed, 2);
+        const holdingBeam = enemyOwnsLiveBeamIndexed(world, e.uid);
+        if (e.ageTicks <= ACE_AMBUSH_HOLD_END_TICKS || holdingBeam) {
+          e.x = clampInt(
+            e.x + fxMul(fxSin((e.ageTicks * 16) & ANGLE_MASK), ACE_AMBUSH_WEAVE_SPEED_FX),
+            SINE_MARGIN_FX,
+            PLAYFIELD_W_FX - SINE_MARGIN_FX,
+          );
+          if (holdingBeam) e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
+        } else {
+          const outDir = e.x < divTrunc(PLAYFIELD_W_FX, 2) ? -1 : 1;
+          e.vx = outDir * baseSpeed;
+          e.x += e.vx;
+          e.y += divTrunc(baseSpeed, 2);
+        }
       }
       break;
     }
@@ -825,6 +865,7 @@ function findActiveEnemy(world: WorldState, uid: number): EnemySlot | null {
 function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const radarBoostActive = hasActiveRadarSpire(world);
+  populateLiveBeamSlots(world);
   readyFenceCount = 0;
   // Pass 1 — free flyers: motion, off-screen culling (with formation-escape accounting) and attacks. Every hull
   // has moved (or left the field) before any of its mounts looks at it.
@@ -1019,7 +1060,7 @@ export function spawnEnemyAttack(
   const speedFx = threatSpeedBps === BPS_ONE ? baseSpeedFx : scaleBps(baseSpeedFx, threatSpeedBps);
   // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
   const exact = pattern === 'aimed' && attack.bulletCount === 1 && speedFx > 0
-    ? fxAimVelocity(aimX - originX, aimY - originY, speedFx)
+    ? fxAimVelocityInto(aimX - originX, aimY - originY, speedFx, ENEMY_AIM_SCRATCH)
     : null;
   let spawnedBeam = false;
   let spawnedTelegraphBeam = false;
@@ -1184,7 +1225,7 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, regi
     if (returning) {
       const speedFx = fxHypot(b.vx, b.vy);
       if (speedFx > 0) {
-        const home = fxAimVelocity(b.spawnXFx - b.x, b.spawnYFx - b.y, speedFx);
+        const home = fxAimVelocityInto(b.spawnXFx - b.x, b.spawnYFx - b.y, speedFx, ENEMY_AIM_SCRATCH);
         b.vx = home.vx;
         b.vy = home.vy;
         b.angleAng = fxAtan2(b.vy, b.vx) & ANGLE_MASK;

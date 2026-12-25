@@ -160,6 +160,19 @@ export function fxSegmentHitsCircle(
   cy: number,
   rFx: number,
 ): boolean {
+  // Fast integer AABB reject before BigInt cross-terms (exact whenever |c| + |r| <= 2^52).
+  const r = rFx < 0 ? -rFx : rFx;
+  const minX = ax < bx ? ax : bx;
+  const maxX = ax > bx ? ax : bx;
+  const minY = ay < by ? ay : by;
+  const maxY = ay > by ? ay : by;
+  if (
+    Math.abs(cx) + r <= SCALE_BPS_FAST_LIMIT &&
+    Math.abs(cy) + r <= SCALE_BPS_FAST_LIMIT &&
+    (cx + r < minX || cx - r > maxX || cy + r < minY || cy - r > maxY)
+  ) {
+    return false;
+  }
   const dx = BigInt(bx) - BigInt(ax);
   const dy = BigInt(by) - BigInt(ay);
   const fx = BigInt(cx) - BigInt(ax);
@@ -177,6 +190,24 @@ export function fxSegmentHitsCircle(
   // Interior projection: |f|^2 - fd^2 / l2 <= r^2  <=>  |f|^2 * l2 - fd^2 <= r^2 * l2
   const f2 = fx * fx + fy * fy;
   return f2 * l2 - fd * fd <= r2 * l2;
+}
+
+export interface FxVec2 {
+  vx: Fx;
+  vy: Fx;
+}
+
+/** Zero-alloc variant of `fxAimVelocity`: writes exact normalized `(vx, vy)` into `out` and returns `out`. */
+export function fxAimVelocityInto(dx: number, dy: number, speedFx: number, out: FxVec2): FxVec2 {
+  if (dx === 0 && dy === 0) {
+    out.vx = 0;
+    out.vy = speedFx;
+    return out;
+  }
+  const len = intSqrt(fxDistSq(dx, dy));
+  out.vx = divTrunc(dx * speedFx, len);
+  out.vy = divTrunc(dy * speedFx, len);
+  return out;
 }
 
 /** Exact normalized velocity `(dx * speedFx) / intSqrt(dx^2 + dy^2)` (truncated toward zero). */

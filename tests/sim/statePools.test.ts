@@ -326,6 +326,21 @@ describe('event ring', () => {
     expect(ring.count).toBe(MAX_EVENTS_PER_TICK);
     expect(getEvents(ring)).toHaveLength(MAX_EVENTS_PER_TICK);
     expect(getEvents(ring)[MAX_EVENTS_PER_TICK - 1]).toMatchObject({ type: 'graze', tick: 11 });
+
+    // Empty ring returns a stable shared empty view; distinct rings never alias each other's views.
+    const other = createEventRing();
+    expect(getEvents(other)).toHaveLength(0);
+    clearEvents(ring);
+    expect(getEvents(ring)).toBe(getEvents(other));
+    pushEvent(ring, 'graze', 20, 0);
+    pushEvent(other, 'bomb_launched', 21, 1);
+    pushEvent(other, 'player_death', 21, 1);
+    const viewA = getEvents(ring);
+    const viewB = getEvents(other);
+    expect(viewA).toHaveLength(1);
+    expect(viewB).toHaveLength(2);
+    expect(viewA[0]!.type).toBe('graze');
+    expect(viewB[0]!.type).toBe('bomb_launched');
   });
 });
 

@@ -22,7 +22,7 @@ import {
   SYSTEM_MODULE_PARAMS,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
-import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { clampInt, divTrunc, fxAimVelocityInto, fxWithinRadius, maxInt, minInt, scaleBps, type FxVec2 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocPickup, freeSlot, type PickupKind, type PickupSlot } from '@sim/state/pools';
 import {
@@ -417,6 +417,11 @@ export interface PickupEconomyStepResult {
   readonly crateInVictoryGrace: boolean;
 }
 
+const PICKUP_AIM_SCRATCH: FxVec2 = { vx: 0, vy: 0 };
+const ECONOMY_RES_NONE: PickupEconomyStepResult = { cratePickup: false, crateInVictoryGrace: false };
+const ECONOMY_RES_CRATE: PickupEconomyStepResult = { cratePickup: true, crateInVictoryGrace: false };
+const ECONOMY_RES_CRATE_GRACE: PickupEconomyStepResult = { cratePickup: true, crateInVictoryGrace: true };
+
 function releaseMagnet(pk: PickupSlot): void {
   pk.vx = 0;
   pk.vy = PICKUP_DRIFT_VY;
@@ -475,7 +480,7 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     }
 
     if (magnet !== null && collector === null) {
-      const pull = fxAimVelocity(magnet.x - pk.x, magnet.y - pk.y, MAGNET_PULL_SPEED_FX);
+      const pull = fxAimVelocityInto(magnet.x - pk.x, magnet.y - pk.y, MAGNET_PULL_SPEED_FX, PICKUP_AIM_SCRATCH);
       pk.vx = pull.vx;
       pk.vy = pull.vy;
       pk.magnetizedBy = magnet.pilot;
@@ -506,5 +511,6 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
       freeSlot(pickups, i);
     }
   }
-  return { cratePickup, crateInVictoryGrace };
+  if (!cratePickup) return ECONOMY_RES_NONE;
+  return crateInVictoryGrace ? ECONOMY_RES_CRATE_GRACE : ECONOMY_RES_CRATE;
 }

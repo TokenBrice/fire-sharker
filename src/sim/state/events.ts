@@ -129,7 +129,21 @@ export function pushEvent(ring: SimEventRing, type: SimEventType, tick: number, 
   return e;
 }
 
+const EMPTY_EVENTS: readonly SimEvent[] = [];
+/** Per-ring reusable view array so `getEvents()` avoids per-tick `.slice()` allocations without cross-ring aliasing. */
+const RING_VIEWS = new WeakMap<SimEventRing, SimEvent[]>();
+
 /** Events written this tick: exactly `[0, ring.count)`, so stale slots can never be read. */
 export function getEvents(ring: SimEventRing): readonly SimEvent[] {
-  return ring.events.slice(0, ring.count);
+  const count = ring.count;
+  if (count === 0) return EMPTY_EVENTS;
+  let view = RING_VIEWS.get(ring);
+  if (view === undefined) {
+    view = [];
+    RING_VIEWS.set(ring, view);
+  }
+  const src = ring.events;
+  for (let i = 0; i < count; i++) view[i] = src[i] as SimEvent;
+  view.length = count;
+  return view;
 }
