@@ -1,17 +1,23 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { OnlineRoom } from '../../src/platform/onlineRoom';
+import { HEARTBEAT_INTERVAL_MS, OnlineRoom, WATCHDOG_MS } from '../../src/platform/onlineRoom';
 
 class Socket {
   static OPEN = 1;
   static latest: Socket;
+  static all: Socket[] = [];
+  static syncClose = true;
   readyState = Socket.OPEN;
+  url: string;
   packets: unknown[] = [];
+  closeCalls = 0;
   onopen!: () => void;
-  onmessage!: (event: { data: string }) => void;
+  onmessage!: (event: { data: unknown }) => void;
   onclose!: () => void;
 
-  constructor() {
+  constructor(url: string) {
+    this.url = url;
     Socket.latest = this;
+    Socket.all.push(this);
   }
   send(raw: string) {
     this.packets.push(JSON.parse(raw));
@@ -19,13 +25,19 @@ class Socket {
   receive(packet: object) {
     this.onmessage({ data: JSON.stringify(packet) });
   }
+  receiveRaw(data: unknown) {
+    this.onmessage({ data });
+  }
   close() {
+    this.closeCalls++;
     this.readyState = 3;
-    this.onclose();
+    if (Socket.syncClose) this.onclose();
   }
 }
 
 afterEach(() => {
+  Socket.all = [];
+  Socket.syncClose = true;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -35,16 +47,24 @@ it('drains the final input on reconnect, then resends completion after outstandi
   vi.stubGlobal('WebSocket', Socket);
   const launch = vi.fn();
   const room = new OnlineRoom('ws://localhost/coop', 'test', 'ABCDEF12', 'core', {
-    changed: vi.fn(), draftAvailable: vi.fn(), ended: vi.fn(), launch,
+    changed: vi.fn(),
+    draftAvailable: vi.fn(),
+    ended: vi.fn(),
+    launch,
   });
   const seat = { type: 'seat', pilot: 1, code: 'ABCDEF12', token: 'guest', received: 0 };
   const choice = { weapon: 'wpn_spread', autofire: true };
   const state = {
-    type: 'state', campaign: 'core', ready: [choice, choice], connected: [true, true],
-    held: [false, false], start: { seed: 7 },
+    type: 'state',
+    campaign: 'core',
+    ready: [choice, choice],
+    connected: [true, true],
+    held: [false, false],
+    start: { seed: 7 },
   };
   room.connect();
   const first = Socket.latest;
+  expect(first.url).toBe('ws://localhost/coop?code=ABCDEF12');
   first.onopen();
   first.receive(seat);
   first.receive(state);
@@ -66,6 +86,7 @@ it('drains the final input on reconnect, then resends completion after outstandi
 
   vi.advanceTimersByTime(1000);
   const resumed = Socket.latest;
+  expect(resumed.url).toBe('ws://localhost/coop?code=ABCDEF12');
   resumed.onopen();
   resumed.receive({ ...seat, received: 390 });
   for (const pilot of [0, 1]) {
@@ -91,4 +112,85 @@ it('drains the final input on reconnect, then resends completion after outstandi
   retry.receive({ ...state, finished: [true, true] });
   expect(launch).toHaveBeenCalledTimes(1);
   room.close();
+});
+
+it('sends 10s heartbeats while held, resets watchdog on pong, and reconnects after 20s of silence', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('WebSocket', Socket);
+  const changed = vi.fn();
+  const ended = vi.fn();
+  const room = new OnlineRoom('wss://coop.example/coop', 'test', '', 'core', {
+    changed,
+    draftAvailable: vi.fn(),
+    ended,
+    launch: vi.fn(),
+  });
+  room.connect();
+  const first = Socket.latest;
+  expect(first.url).toBe('wss://coop.example/coop');
+  first.onopen();
+  first.receive({ type: 'seat', pilot: 0, code: 'CAFE1234', token: 'host-tok', received: 0 });
+  first.receive({
+    type: 'state',
+    campaign: 'core',
+    ready: [
+      { weapon: 'wpn_chakram', autofire: true },
+      { weapon: 'wpn_beam', autofire: true },
+    ],
+    connected: [true, true],
+    held: [true, false],
+    start: { seed: 9 },
+  });
+  expect(room.blocked).toBe(true);
+
+  // Even while held/paused, client sends ping every 10s and stays alive when pong arrives.
+  vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+  const ping1 = first.packets.at(-1) as { type: string; t: number };
+  expect(ping1.type).toBe('ping');
+  expect(typeof ping1.t).toBe('number');
+  first.receive({ type: 'pong', t: ping1.t });
+
+  vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+  const ping2 = first.packets.at(-1) as { type: string; t: number };
+  expect(ping2.type).toBe('ping');
+  first.receive({ type: 'pong', t: ping2.t });
+  expect(room.view.status).toBe('playing');
+
+  // Simulate a half-open TCP link where ws.close() never synchronously fires onclose.
+  Socket.syncClose = false;
+  vi.advanceTimersByTime(WATCHDOG_MS);
+  expect(first.closeCalls).toBe(1);
+  expect(room.view.status).toBe('reconnecting');
+  expect(ended).not.toHaveBeenCalled();
+
+  // Reconnect includes the allocated room code query param for per-room DO routing.
+  vi.advanceTimersByTime(1000);
+  const second = Socket.latest;
+  expect(second).not.toBe(first);
+  expect(second.url).toBe('wss://coop.example/coop?code=CAFE1234');
+  room.close();
+});
+
+it.each([
+  ['null JSON', 'null'],
+  ['JSON number', '42'],
+  ['JSON array', '[]'],
+  ['object without string type', '{"foo":1}'],
+  ['binary/non-string payload', new Uint8Array([1, 2, 3])],
+])('rejects malformed packet shapes cleanly (%s)', (_label, payload) => {
+  vi.useFakeTimers();
+  vi.stubGlobal('WebSocket', Socket);
+  const ended = vi.fn();
+  const room = new OnlineRoom('ws://localhost/coop', 'test', 'ABCD1234', 'core', {
+    changed: vi.fn(),
+    draftAvailable: vi.fn(),
+    ended,
+    launch: vi.fn(),
+  });
+  room.connect();
+  const ws = Socket.latest;
+  ws.onopen();
+  ws.receiveRaw(payload);
+  expect(ended).toHaveBeenCalledWith('Invalid room response.');
+  expect(room.view.status).toBe('ended');
 });

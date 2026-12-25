@@ -1,6 +1,9 @@
 import type { WeaponId } from '@content/types';
 import type { DraftAction } from '@content/v07SimTypes';
 
+export const HEARTBEAT_INTERVAL_MS = 10_000;
+export const WATCHDOG_MS = 20_000;
+
 type Pilot = 0 | 1;
 type Pair<T> = [T, T];
 type Choice = { weapon: WeaponId; autofire: boolean };
@@ -23,7 +26,8 @@ type Packet =
   | Event
   | { type: 'seat'; code: string; token: string; received: number; pilot: Pilot }
   | { type: 'end'; reason: string }
-  | { type: 'ack'; seq: number };
+  | { type: 'ack'; seq: number }
+  | { type: 'pong'; t?: number };
 export type OnlineView = {
   code: string;
   finished: Pair<boolean>;
@@ -66,6 +70,8 @@ export class OnlineRoom {
   private launched = false;
   private result: { type: 'finished'; tick: number | undefined; finalStateHash: number | undefined } | null = null;
   private timeout: ReturnType<typeof setTimeout> | undefined;
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  private watchdogTimer: ReturnType<typeof setTimeout> | undefined;
   private retryUntil = 0;
   private pending = new Map<number, string>();
   private inputs = [new Map<number, number>(), new Map<number, number>()] as const;
@@ -93,20 +99,87 @@ export class OnlineRoom {
     };
   }
 
+  private buildEndpoint(): string {
+    if (!this.view.code) return this.endpoint;
+    try {
+      const url = new URL(this.endpoint);
+      url.searchParams.set('code', this.view.code);
+      return url.toString();
+    } catch {
+      const sep = this.endpoint.includes('?') ? '&' : '?';
+      return this.endpoint + sep + 'code=' + encodeURIComponent(this.view.code);
+    }
+  }
+
+  private clearTimers() {
+    clearTimeout(this.timeout);
+    this.timeout = undefined;
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = undefined;
+    clearTimeout(this.watchdogTimer);
+    this.watchdogTimer = undefined;
+  }
+
+  private armWatchdog(ws: WebSocket) {
+    clearTimeout(this.watchdogTimer);
+    this.watchdogTimer = setTimeout(() => {
+      if (this.socket !== ws) return;
+      ws.close();
+      if (this.socket === ws) this.handleDisconnect(ws);
+    }, WATCHDOG_MS);
+  }
+
+  private handleDisconnect(ws: WebSocket) {
+    if (this.socket !== ws) return;
+    this.clearTimers();
+    this.socket = null;
+    if (!this.token) {
+      this.end('Room service unavailable. Check the connection and try again.');
+      return;
+    }
+    if (!this.retryUntil) this.retryUntil = Date.now() + 120000;
+    if (Date.now() >= this.retryUntil) {
+      this.end('Connection timed out. Create a new room.');
+      return;
+    }
+    this.probe = null;
+    this.view = {
+      ...this.view,
+      status: 'reconnecting',
+      reconnectUntil: this.retryUntil,
+      message: 'Reconnecting to your room…',
+    };
+    this.callbacks.changed();
+    this.timeout = setTimeout(() => this.connect(), 1000);
+  }
+
   connect(): void {
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.endpoint);
+      ws = new WebSocket(this.buildEndpoint());
     } catch {
       this.end('Could not open the room service.');
       return;
     }
     this.socket = ws;
-    this.timeout = setTimeout(() => ws.close(), 8000);
+    this.clearTimers();
+    this.timeout = setTimeout(() => {
+      if (this.socket !== ws) return;
+      ws.close();
+      if (this.socket === ws) this.handleDisconnect(ws);
+    }, 8000);
     // The production chunk filename is content-hashed by Vite. Old tabs on the
     // same relay must update together even when the replay schema is unchanged.
     const bundle = new URL(import.meta.url).pathname.split('/').pop();
-    ws.onopen = () =>
+    ws.onopen = () => {
+      if (this.socket !== ws) return;
+      this.armWatchdog(ws);
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = setInterval(() => {
+        if (this.socket === ws && ws.readyState === WebSocket.OPEN) {
+          this.send({ type: 'ping', t: Date.now() });
+        }
+      }, HEARTBEAT_INTERVAL_MS);
       this.send({
         type: 'hello',
         code: this.view.code || null,
@@ -115,21 +188,40 @@ export class OnlineRoom {
         version: this.version + '/' + bundle,
         cursor: this.cursor,
       });
+    };
     ws.onmessage = ({ data }) => {
       if (ws !== this.socket) return;
-      let packet: Packet;
+      if (typeof data !== 'string') {
+        this.end('Invalid room response.');
+        return;
+      }
+      let parsed: unknown;
       try {
-        packet = JSON.parse(data);
+        parsed = JSON.parse(data);
       } catch {
         this.end('Invalid room response.');
         return;
       }
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        typeof (parsed as { type?: unknown }).type !== 'string'
+      ) {
+        this.end('Invalid room response.');
+        return;
+      }
+      const packet = parsed as Packet;
+      this.armWatchdog(ws);
       switch (packet.type) {
+        case 'pong':
+          break;
         case 'end':
           this.end(packet.reason);
           break;
         case 'seat':
           clearTimeout(this.timeout);
+          this.timeout = undefined;
           this.retryUntil = 0;
           this.token = packet.token;
           this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
@@ -182,27 +274,7 @@ export class OnlineRoom {
       }
     };
     ws.onclose = () => {
-      if (this.socket !== ws) return;
-      clearTimeout(this.timeout);
-      this.socket = null;
-      if (!this.token) {
-        this.end('Room service unavailable. Check the connection and try again.');
-        return;
-      }
-      if (!this.retryUntil) this.retryUntil = Date.now() + 120000;
-      if (Date.now() >= this.retryUntil) {
-        this.end('Connection timed out. Create a new room.');
-        return;
-      }
-      this.probe = null;
-      this.view = {
-        ...this.view,
-        status: 'reconnecting',
-        reconnectUntil: this.retryUntil,
-        message: 'Reconnecting to your room…',
-      };
-      this.callbacks.changed();
-      this.timeout = setTimeout(() => this.connect(), 1000);
+      this.handleDisconnect(ws);
     };
   }
 
@@ -270,7 +342,7 @@ export class OnlineRoom {
     this.callbacks.ended(message);
   }
   close(notify = true) {
-    clearTimeout(this.timeout);
+    this.clearTimers();
     if (notify) this.send({ type: 'leave' });
     const ws = this.socket;
     this.socket = null;
