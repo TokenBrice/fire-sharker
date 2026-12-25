@@ -129,6 +129,13 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     const mixed = new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(0, 2) | fam(1, 2) });
     expect(mixed.isFocusedPreview(10)).toBe(true);
     expect(mixed.isFocusedPreview(70)).toBe(false);
+    // D-097 Option 1 Focus Lock: focused pods hold rigid relative offsets as the plane weaves.
+    const focusLock = new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(0, 1) });
+    focusLock.advance(10);
+    const offsetsA = focusLock.pods.map((pod) => pod.x - focusLock.playerX);
+    focusLock.advance(15);
+    const offsetsB = focusLock.pods.map((pod) => pod.x - focusLock.playerX);
+    for (let k = 0; k < offsetsA.length; k++) expect(offsetsB[k]).toBeCloseTo(offsetsA[k]!, 5);
     // Wingmate Link (ESCORT III) adds 4 orbiting pods around the plane.
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(4);
     expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
@@ -397,13 +404,14 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
     expect(smokeSparkY).toBe(smokeWallY + 30);
 
-    // 4. BARRAGE I Recoil Strafe weaves playerX during unfocused flight and leans flank shells while keeping center 0° shells straight forward.
+    // 4. BARRAGE I Recoil Strafe weaves playerX during unfocused flight, leans strafe-side flank shells proportionally,
+    // keeps center 0° and trailing-side flank shells unleaned, and never applies moving +15% cadence while focused.
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 1) }, 90)).not.toEqual(bare);
     const strafeSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 1) });
     let minX = strafeSim.playerX;
     let maxX = strafeSim.playerX;
     let sawStraightCenter = false;
-    let sawLeanedFlanks = false;
+    let sawStrafeSideLeanOnly = false;
     for (let t = 0; t < 160; t++) {
       strafeSim.step();
       minX = Math.min(minX, strafeSim.playerX);
@@ -413,14 +421,29 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
         const center = fresh.find((s) => s.lane === 0);
         if (center && Math.abs(center.vx) < 1e-6) sawStraightCenter = true;
         const flanks = fresh.filter((s) => s.lane > 0);
-        const meanFlankVx = flanks.reduce((sum, s) => sum + s.vx, 0) / Math.max(1, flanks.length);
-        if (Math.abs(meanFlankVx) > 1) sawLeanedFlanks = true;
+        const minVx = Math.min(...flanks.map((s) => s.vx));
+        const maxVx = Math.max(...flanks.map((s) => s.vx));
+        // When leaning one side only, |maxVx| and |minVx| diverge asymmetrically while the trailing side stays anchored.
+        if (Math.abs(Math.abs(maxVx) - Math.abs(minVx)) > 1.2) sawStrafeSideLeanOnly = true;
       }
     }
     expect(minX).toBeLessThan(PREVIEW_PLAYER_X - 20);
     expect(maxX).toBeGreaterThan(PREVIEW_PLAYER_X + 20);
     expect(sawStraightCenter).toBe(true);
-    expect(sawLeanedFlanks).toBe(true);
+    expect(sawStrafeSideLeanOnly).toBe(true);
+
+    // Mixed FLAK WALL + BARRAGE build stays stationary during focused windows (ticks 0..59) with bare cooldown (no +15% cadence).
+    const mixedFlame = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) | fam(1, 1) });
+    const bareFlame = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) });
+    let mixedVolleys = 0;
+    let bareVolleys = 0;
+    for (let t = 0; t < 55; t++) {
+      mixedFlame.step();
+      bareFlame.step();
+      if (mixedFlame.shots.some((s) => s.age === 1)) mixedVolleys++;
+      if (bareFlame.shots.some((s) => s.age === 1)) bareVolleys++;
+    }
+    expect(mixedVolleys).toBe(bareVolleys);
 
     // 5. Drop Mines (BARRAGE II) deploys mines at a 60t cadence along the weaving path at wallY + 24 px (never 4 stacked by tick 18!).
     const minesSim = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(1, 2) });
@@ -646,6 +669,11 @@ describe('ShipSchematic variants & StatBar clamped deltas', () => {
       expect(compact).not.toContain('data-part="graze"');
       expect(compact).not.toContain('data-part="hitbox-reticle"');
     }
+    // D-100 signature hull hues: Iron Bastion wears gunmetal + solar brass with zero cyan.
+    const bastionSvg = renderToStaticMarkup(createElement(ShipSchematic, { weaponId: 'wpn_flame' }));
+    expect(bastionSvg).toContain('stroke="#f2ca38"');
+    expect(bastionSvg).not.toContain('#3fd6f0');
+    expect(bastionSvg).not.toContain('#7fe6f7');
     expect(schematicVariant({ compact: true, variant: 'deck' })).toBe('compact');
     expect(schematicVariant({})).toBe('full');
   });

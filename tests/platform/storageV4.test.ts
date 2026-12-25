@@ -25,7 +25,7 @@ import type {
   V4UpgradeNoticeKind,
 } from '../../src/content/saveTypes';
 import { moduleMaskOf } from '../../src/content/systemModules';
-import { isThreatRankSelectionUnlocked } from '../../src/content/profileAccess';
+import { getAllThreatClearBadges, isThreatRankSelectionUnlocked } from '../../src/content/profileAccess';
 import { V07_SIM_SCHEMA_VERSION } from '../../src/content/v07SimTypes';
 import type { CampaignSectorId } from '../../src/content/types';
 import { TauriStoreCommands, type TauriCoreBridge } from '../../src/platform/tauriBridge';
@@ -45,6 +45,7 @@ import {
   createDefaultProfileV4,
   createDefaultSettingsV4,
   createStorageAdapterV4,
+  decodeCheckpointV4,
   exportProfileJsonV4,
   extractProfileV4FromLegacy,
   importProfileJsonV4,
@@ -2168,6 +2169,188 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
       expect(storage.upgradeNotices.some((n) => n.detail.includes('simSchemaVersion 9 retired'))).toBe(true);
     } finally {
       storage.close();
+      await deleteDb();
+    }
+  });
+
+  it('Phase 4-C: seeds legacy Threat-0 on read/mutation, clamps mergeThreatByPlane/profileAccess, deduplicates notices, guards non-integers, fences retired checkpoints & prunes stale sessionStorage leases', async () => {
+    // 1. N18-3 / N23-2: mergeProfilesV4 & profileAccess handle missing/NaN/out-of-range threat ranks without NaN.
+    const incompleteA = {
+      ...createDefaultProfileV4(at),
+      maxThreatClearedByPlane: { wpn_seeker: 3, wpn_beam: NaN, wpn_spread: 99, wpn_flamer: -2, wpn_flame: 1 } as unknown as ProfileSaveV4['maxThreatClearedByPlane'],
+    };
+    const merged = mergeProfilesV4(incompleteA, createDefaultProfileV4(at));
+    expect(merged.maxThreatClearedByPlane).toEqual({
+      wpn_seeker: 3,
+      wpn_beam: 0,
+      wpn_spread: 5,
+      wpn_flamer: 0,
+      wpn_flame: 1,
+      wpn_chakram: 0,
+    });
+    const badges = getAllThreatClearBadges({
+      ...incompleteA,
+      clearedBossIds: ['boss_s10_crimson_sovereign'],
+    });
+    expect(badges.highestRankByPlane).toEqual({
+      wpn_seeker: 3,
+      wpn_beam: 0,
+      wpn_spread: 5,
+      wpn_flamer: 0,
+      wpn_flame: 1,
+      wpn_chakram: 0,
+    });
+
+    // 2. O13-2 / N23-1: loadProfile & commitProfileMutation seed legacy Threat-0 clearedCampaignPlanes before lastP1Weapon changes.
+    const legacyT0 = {
+      ...createDefaultProfileV4(at),
+      lastP1Weapon: 'wpn_beam' as const,
+      clearedBossIds: ['boss_s10_crimson_sovereign'] as const,
+      reachedBossIds: ['boss_s10_crimson_sovereign'] as const,
+    };
+    await seedIndexedDb(4, { [PROFILE_V4_KEY]: legacyT0 });
+    const idb = await IndexedDBStorageV4.open();
+    try {
+      const read = await idb.loadProfile();
+      expect(read?.clearedCampaignPlanes).toEqual(['wpn_beam']);
+      const mutated = await idb.commitProfileMutation((p) => ({ ...p, lastP1Weapon: 'wpn_spread' }));
+      expect(mutated.ok).toBe(true);
+      expect(mutated.profile.lastP1Weapon).toBe('wpn_spread');
+      expect(mutated.profile.clearedCampaignPlanes).toEqual(['wpn_beam']);
+
+      // 3. O13-7 / N23-5: simSchemaVersion 6..9 & content hash mismatch emit one plain-language notice (deduplicated).
+      await seedIndexedDb(4, {
+        [PROFILE_V4_KEY]: mutated.profile,
+        [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('old_v6'), simSchemaVersion: 6 },
+      });
+    } finally {
+      idb.close();
+    }
+    const idbV6 = await IndexedDBStorageV4.open();
+    try {
+      expect(await idbV6.loadCheckpoint(LIVE)).toBeNull();
+      expect(idbV6.upgradeNotices.some((n) => n.kind === 'retired_legacy_checkpoint' && n.detail.includes('simSchemaVersion 6 retired'))).toBe(true);
+
+      // Content hash mismatch emits one plain-language notice.
+      await idbV6.commitSectorCheckpoint({ checkpoint: makeCheckpointV4('hash_old'), profile: createDefaultProfileV4(at) });
+      idbV6.releaseRunLock('hash_old');
+      expect(await idbV6.loadCheckpoint({ simSchemaVersion: V07_SIM_SCHEMA_VERSION, contentHash: FIXTURE_CONTENT_HASH ^ 0xff })).toBeNull();
+      expect(idbV6.upgradeNotices.some((n) => n.kind === 'retired_legacy_checkpoint' && n.detail.includes('game update'))).toBe(true);
+    } finally {
+      idbV6.close();
+    }
+
+    // 4. N23-6: Non-integer schemaVersion / simSchemaVersion / formatVersion are corrupt, never 'future'.
+    expect(decodeCheckpointV4({ ...makeCheckpointV4('inf'), schemaVersion: Infinity })).toMatchObject({ kind: 'retire', reason: 'corrupt' });
+    expect(decodeCheckpointV4({ ...makeCheckpointV4('frac'), schemaVersion: 4.5 })).toMatchObject({ kind: 'retire', reason: 'corrupt' });
+    expect(decodeCheckpointV4({ ...makeCheckpointV4('sim_frac'), simSchemaVersion: 10.5 })).toMatchObject({ kind: 'retire', reason: 'corrupt' });
+    const badFormatMock = new MockFileStore();
+    badFormatMock.primary = JSON.stringify({ formatVersion: 4.5, profile: null, checkpoint: null });
+    await expect(TauriFileStorageV4.open(badFormatMock.bridge)).rejects.toThrow(/format version/);
+
+    // 5. N23-3: saveProfile carries futureVersion in NewerBuildDetectedError, and repeated reads deduplicate notices.
+    await seedIndexedDb(4, { [PROFILE_V4_KEY]: { ...createDefaultProfileV4(at), schemaVersion: 7 } });
+    const idbFuture = await IndexedDBStorageV4.open();
+    try {
+      expect(await idbFuture.loadProfile()).toBeNull();
+      expect(await idbFuture.loadProfile()).toBeNull();
+      expect(idbFuture.upgradeNotices.filter((n) => n.kind === 'newer_build_detected')).toHaveLength(1);
+      await expect(idbFuture.saveProfile(createDefaultProfileV4(at))).rejects.toMatchObject({
+        name: 'NewerBuildDetectedError',
+        futureVersion: 7,
+      });
+    } finally {
+      idbFuture.close();
+    }
+
+    // 6. O13-4: IndexedDbTxStore reopens once on unexpected InvalidStateError, but NOT after close().
+    await seedIndexedDb(4, { [PROFILE_V4_KEY]: createDefaultProfileV4(at) });
+    const idbRecover = await IndexedDBStorageV4.open();
+    try {
+      // Simulate unexpected browser-side close of the underlying IDBDatabase without calling adapter.close().
+      const rawStore = (idbRecover as unknown as { store: { db: IDBDatabase } }).store;
+      rawStore.db.close();
+      // Next operation hits InvalidStateError, reopens once, and succeeds seamlessly.
+      const recoveredProfile = await idbRecover.loadProfile();
+      expect(recoveredProfile?.schemaVersion).toBe(4);
+    } finally {
+      idbRecover.close();
+    }
+    // After intentional close(), adapter does NOT reopen.
+    await expect(idbRecover.loadProfile()).rejects.toThrow();
+
+    // 7. O13-5 & N23-4: writeCheckpoint over retired checkpoint fences active foreign lease and tombstones when unleased.
+    await seedIndexedDb(4, {
+      [PROFILE_V4_KEY]: createDefaultProfileV4(at),
+      [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('retired_owner'), simSchemaVersion: 9 },
+      run_checkpoint_lease: { runId: 'retired_owner', token: 'other-tab-tok', webLocked: false, expiresAt: Date.now() + 60_000 },
+    });
+    const idbFence = await IndexedDBStorageV4.open();
+    try {
+      const blocked = await idbFence.commitSectorCheckpoint({
+        checkpoint: makeCheckpointV4('new_owner'),
+        profile: createDefaultProfileV4(at),
+      });
+      expect(blocked.ok).toBe(false);
+      if (!blocked.ok) expect(blocked.conflict).toBe('tab_lock');
+      // N23-4: notice must NOT be emitted when lease acquisition/fencing fails.
+      expect(noticeKinds(idbFence)).not.toContain('retired_legacy_checkpoint');
+    } finally {
+      idbFence.close();
+    }
+    // With an expired lease, writeCheckpoint succeeds, tombstones retired_owner, and emits the notice.
+    await seedIndexedDb(4, {
+      [PROFILE_V4_KEY]: createDefaultProfileV4(at),
+      [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('retired_owner'), simSchemaVersion: 9 },
+      run_checkpoint_lease: { runId: 'retired_owner', token: 'expired-tok', webLocked: false, expiresAt: Date.now() - 1000 },
+    });
+    const idbTomb = await IndexedDBStorageV4.open();
+    try {
+      const ok = await idbTomb.commitSectorCheckpoint({
+        checkpoint: makeCheckpointV4('new_owner'),
+        profile: createDefaultProfileV4(at),
+      });
+      expect(ok.ok).toBe(true);
+      expect(ok.profile.settledRunIds).toContain('retired_owner');
+      expect(noticeKinds(idbTomb)).toContain('retired_legacy_checkpoint');
+    } finally {
+      idbTomb.close();
+    }
+
+    // 8. N23-7: Prune stale fire-sharker:run-lease:* sessionStorage keys on claim while preserving unrelated keys.
+    const ssMap = new Map<string, string>([
+      ['fire-sharker:run-lease:stale_run', 'stale-token'],
+      ['unrelated_key', 'keep-me'],
+    ]);
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      sessionStorage: {
+        get length() { return ssMap.size; },
+        key(i: number) { return Array.from(ssMap.keys())[i] ?? null; },
+        getItem(k: string) { return ssMap.get(k) ?? null; },
+        setItem(k: string, v: string) { ssMap.set(k, v); },
+        removeItem(k: string) { ssMap.delete(k); },
+      },
+    };
+    try {
+      await deleteDb();
+      const idbPrune = await IndexedDBStorageV4.open();
+      try {
+        await idbPrune.commitSectorCheckpoint({
+          checkpoint: makeCheckpointV4('fresh_run'),
+          profile: createDefaultProfileV4(at),
+        });
+        expect(ssMap.has('fire-sharker:run-lease:stale_run')).toBe(false);
+        expect(ssMap.has('fire-sharker:run-lease:fresh_run')).toBe(true);
+        expect(ssMap.get('unrelated_key')).toBe('keep-me');
+      } finally {
+        idbPrune.close();
+      }
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prevWindow;
       await deleteDb();
     }
   });

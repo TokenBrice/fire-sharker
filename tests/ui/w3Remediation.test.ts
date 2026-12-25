@@ -182,12 +182,13 @@ function mountBay(
   offer: RefitOfferState,
   pilots: readonly [RefitPilotInput, RefitPilotInput | null],
   coopInputStatus: { p1Source: string; p2Source: string | null } = { p1Source: 'keyboard', p2Source: 'gamepad:0' },
+  confirmDebounceMs = 0,
 ) {
   const onDraftAction = vi.fn<(pilot: 0 | 1, action: DraftAction) => void>();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  act(() => root!.render(createElement(DraftPickerOverlay, { offer, pilots, coopInputStatus, onDraftAction })));
+  act(() => root!.render(createElement(DraftPickerOverlay, { offer, pilots, coopInputStatus, onDraftAction, confirmDebounceMs })));
   return { c: host, onDraftAction };
 }
 

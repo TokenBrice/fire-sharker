@@ -60,7 +60,7 @@ export interface WeaponSelectOverlayProps {
   readonly actions: GameActions;
 }
 
-/** The six Flight Deck focus zones. */
+/** The six Flight Deck focus zones (2P vertical strip order). */
 export const TITLE_ZONES: ZoneLinks = {
   top: { down: 'mode' },
   mode: { up: 'top', down: 'campaign' },
@@ -68,6 +68,13 @@ export const TITLE_ZONES: ZoneLinks = {
   submode: { up: 'campaign', down: 'deck' },
   deck: { up: 'submode', down: 'launch' },
   launch: { up: 'deck' },
+};
+
+/** Solo Flight Deck focus zones: adds horizontal `mode <-> campaign` links matching the 2-col strip layout. */
+export const TITLE_ZONES_SOLO: ZoneLinks = {
+  ...TITLE_ZONES,
+  mode: { up: 'top', right: 'campaign', down: 'campaign' },
+  campaign: { up: 'mode', left: 'mode', down: 'submode' },
 };
 
 export type FlightDeckKind = 'campaign' | 'drop_in' | 'boss_practice';
@@ -195,8 +202,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   const p1DeckSources = coop && p1InDeck ? bindings.p1.sources : NO_SOURCES;
   const p2DeckSources = coop ? bindings.p2.sources : NO_SOURCES;
 
-  // Forward-declared bridge so `onEdge` (dual) can drive the single cursor.
-  const focusBridge = useRef<{ toZone(zone: 'submode' | 'launch'): void }>({ toZone: () => undefined });
+  // Forward-declared bridge so `onEdge` (dual) and `onAlt2` can drive the single cursor / mode toggle.
+  const focusBridge = useRef<{ toZone(zone: 'submode' | 'launch'): void; toggleMode(): void }>({
+    toZone: () => undefined,
+    toggleMode: () => undefined,
+  });
 
   const deck = useDualCursorNav({
     itemCount: DECK_COUNT,
@@ -220,6 +230,9 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
       if (weaponId === undefined) return;
       actions.playUiCue('ui_nav');
       setKitSel((prev) => ({ ...prev, [player]: { ...prev[player], [weaponId]: cycleKit(weaponId, prev[player][weaponId], step) } }));
+    },
+    onAlt2: (player) => {
+      if (player === 'p1') focusBridge.current.toggleMode();
     },
   });
   const deckRef = useRef(deck);
@@ -325,6 +338,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
     if (touch && openOnline && !coop) openOnline();
     else actions.setCoopMode(!coop);
   };
+  focusBridge.current.toggleMode = toggleMode;
 
   const cycleBoss = (step: -1 | 1): void => {
     if (unlockedBosses.length === 0 || practiceBoss === null) return;
@@ -357,7 +371,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
     enabled: focusEnabled,
     ...(coop ? { sources: bindings.p1.sources } : {}),
     initialIndex: Math.max(0, indexOfKey(initialKey)),
-    zoneLinks: TITLE_ZONES,
+    zoneLinks: coop ? TITLE_ZONES : TITLE_ZONES_SOLO,
     onConfirm,
     onTab: (step) => {
       const key = keysRef.current[navRef.current.focusedIndex] ?? '';
@@ -710,7 +724,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                     </>
                   ) : (
                     <>
-                      <b>{activeThreat.label}</b> · {activeThreat.zeppelinCratesEnabled ? activeThreat.subtitle : 'MEDALS REPLACE CRATES'}
+                      <b>{activeThreat.label}</b> · {activeThreat.subtitle}
                       {activeThreat.revengeBullets && ' · REVENGE BULLETS'}
                       {activeThreat.moduleOfferCount < 3 && ' · 2 MODULE CHOICES'}
                     </>
@@ -1066,6 +1080,7 @@ function PlaneCard(p: {
       id={p.touch ? 'touch-deck-detail' : dual?.id}
       data-testid={p.touch ? 'touch-deck-detail' : `plane-card-${id}`}
       aria-label={plane.displayName}
+      onClick={p.coop ? p.onActivate : undefined}
       onPointerEnter={() => p.onHover(true)}
       onPointerLeave={() => p.onHover(false)}
     >
@@ -1162,28 +1177,37 @@ function PlaneCard(p: {
           )}
         </div>
       )}
-      {!p.touch && <NavButton
-        nav={p.nav}
-        disabled={p.blocked}
-        onActivate={p.onActivate}
-        className={cx('fs-wcard-launch', p.p1Here && !p.blocked && !p.coop && 'fs-btn-cta', p.blocked && 'is-disabled')}
-        testId={`weapon-${id}`}
-        ariaLabel={p.coop ? `${plane.displayName}: P1 ready` : p.blocked ? `${plane.displayName}: launch blocked` : `Launch ${plane.displayName}`}
-      >
-        {p.coop ? (
-          <>
-            <Icon name="target" size={12} /> {p.p1Locked ? 'P1 LOCKED' : 'P1 SELECT'}
-          </>
-        ) : p.blocked ? (
-          <>
-            <Icon name="warning" size={12} /> LOCKED
-          </>
-        ) : (
-          <>
-            <Icon name="play" size={12} /> LAUNCH
-          </>
-        )}
-      </NavButton>}
+      {!p.touch && (p.coop ? (
+        <span
+          ref={p.nav.ref}
+          className={cx('fs-btn fs-wcard-launch', p.blocked && 'is-disabled')}
+          data-testid={`weapon-${id}`}
+          data-nav-index={p.nav['data-nav-index']}
+          data-nav-zone={p.nav['data-nav-zone']}
+          aria-hidden="true"
+        >
+          <Icon name="target" size={12} /> {p.p1Locked ? 'P1 LOCKED' : 'P1 SELECT'}
+        </span>
+      ) : (
+        <NavButton
+          nav={p.nav}
+          disabled={p.blocked}
+          onActivate={p.onActivate}
+          className={cx('fs-wcard-launch', p.p1Here && !p.blocked && 'fs-btn-cta', p.blocked && 'is-disabled')}
+          testId={`weapon-${id}`}
+          ariaLabel={p.blocked ? `${plane.displayName}: launch blocked` : `Launch ${plane.displayName}`}
+        >
+          {p.blocked ? (
+            <>
+              <Icon name="warning" size={12} /> LOCKED
+            </>
+          ) : (
+            <>
+              <Icon name="play" size={12} /> LAUNCH
+            </>
+          )}
+        </NavButton>
+      ))}
     </article>
   );
 }

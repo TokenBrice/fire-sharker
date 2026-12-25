@@ -244,7 +244,7 @@ export interface DebriefSummarySnapshot {
   /** Full-campaign clear ticks (`null` unless the campaign was completed). */
   readonly campaignTicks: number | null;
   readonly bestCampaignTicks: number | null;
-  /** Threat Clear badges lit after settlement (5 planes × 6 ranks = 30). */
+  /** Threat Clear badges lit after settlement (6 planes × 6 ranks = 36). */
   readonly threatBadgesLit: number;
   /** `true` when this run lit a new Threat Clear badge. */
   readonly newThreatBadge: boolean;
@@ -456,6 +456,7 @@ export function createEmptyPilotHud(pilot: 0 | 1, weaponId: WeaponId = 'wpn_flam
     focusCoastTicks: 0,
     iFrames: 0,
     breakawayTicks: 0,
+    kineticTempo: 0,
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },
   };
 }

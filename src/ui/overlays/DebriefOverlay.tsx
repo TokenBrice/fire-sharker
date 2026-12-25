@@ -38,6 +38,7 @@ function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; read
   const sel = d.sortieSelection;
   if (sel.kind === 'boss_practice') {
     if (d.outcome === 'victory') return { text: 'BOSS PRACTICE COMPLETE', sub: 'PRACTICE RUN · NOTHING BANKED', tone: 'emerald' };
+    if (d.bossTimedOut) return { text: 'TIME UP / TARGET ESCAPED', sub: 'PRACTICE RUN · ADJUST PHASE OR BUILD AND RETRY', tone: 'amber' };
     return { text: 'PRACTICE ENDED', sub: 'PRACTICE RUN · ADJUST PHASE OR BUILD AND RETRY', tone: d.outcome === 'abort' ? 'amber' : 'crimson' };
   }
   switch (d.outcome) {
@@ -52,6 +53,9 @@ function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; read
       if (sel.kind === 'drop_in') return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE', tone: 'emerald' };
       return { text: `${stageWord(d.campaignMode)} CLEARED!`, sub: 'MISSION ACCOMPLISHED · ALL PILOTS RETURN TO BASE', tone: 'emerald' };
     case 'game_over':
+      if (d.bossTimedOut) {
+        return { text: 'TIME UP / TARGET ESCAPED', sub: 'BOSS RETREATED · SCORE BANKED', tone: 'amber' };
+      }
       return { text: 'SORTIE FAILED', sub: 'SQUADRON DOWN · SCORE BANKED', tone: 'crimson' };
     case 'abort':
       return { text: 'SORTIE ABORTED', sub: 'PILOTS RECALLED · SCORE BANKED', tone: 'amber' };
@@ -204,7 +208,8 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
       : d.outcome === 'game_over' && d.sortieSelection.kind !== 'boss_practice'
         ? 'gameover'
         : null;
-  const stamps = debriefEarnedStamps(d);
+  const showNoHit = d.outcome === 'victory' && d.sectorNoHit && !d.bossTimedOut;
+  const stamps = debriefEarnedStamps(d).filter((st) => st.kind !== 'no_hit' || showNoHit);
   const modeTag = sortieModeTag(d.sortieSelection, d.campaignMode, d.arcadePure);
   const boss = bossOutcomeLabel(d);
   const coop = d.mode === 'coop';
@@ -291,7 +296,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                   <Icon name="shield" size={12} /> NO-HIT
                 </span>
                 <b>
-                  {d.sectorNoHit ? (
+                  {showNoHit ? (
                     <Badge tone="emerald" testId="debrief-nohit">
                       <Icon name="star" size={10} /> {stageWord(d.campaignMode)} NO-HIT
                     </Badge>

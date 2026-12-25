@@ -111,7 +111,15 @@
 }
 .fs-slim-pause > * { margin-top: calc((var(--rail) - 22px) / 2); }
 .fs-slim-pause:active::before { background: #925d29; }
-.fs-slim-alerts { position: absolute; inset: 100% 0 auto; display: grid; justify-content: center; }
+.fs-slim-alerts {
+  position: absolute;
+  z-index: 4;
+  inset: auto calc(var(--pitch) + var(--key) + max(5.5vw, env(safe-area-inset-right))) calc(env(safe-area-inset-bottom) + 2.6vw) max(2.6vw, env(safe-area-inset-left));
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  pointer-events: none;
+}
 .fs-slim-alerts button { pointer-events: auto; }
 .fs-slim-hud:is([data-near=threat],[data-near=plane]) { opacity: .48; transition: none; }
 
@@ -174,20 +182,23 @@
 .fs-v8ui .fs-cabinet[data-slim] .is-focus { --accent: #8edbff; right: var(--pitch); bottom: 0; }
 .fs-v8ui .fs-cabinet[data-slim] .is-fire { --accent: #ffdc70; right: var(--pitch); bottom: var(--pitch); }
 .fs-v8ui .fs-cabinet[data-slim] .is-boost { --accent: #9dfba0; bottom: calc(var(--pitch) + 3.7vw); }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn[aria-disabled=true] { opacity: .5; }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],:active) {
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn[aria-disabled=true] { opacity: .5; pointer-events: none; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],[data-active=true],:active) {
+  opacity: .94;
   background: color-mix(in srgb,var(--accent) 73%,transparent);
   color: #081727;
   text-shadow: none;
 }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],:active) .fs-touch-btn-sub { color: inherit; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],[data-active=true],:active) .fs-touch-btn-sub { color: inherit; }
 .fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) {
   transition: none;
   background: transparent;
+  color: #fff7e6;
   box-shadow: none;
   text-shadow: none;
   opacity: .27;
 }
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) .fs-touch-btn-sub { color: var(--accent); }
 .fs-cabinet[data-slim] .fs-touch-btn[data-near=plane] > span { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn, .fs-slim-hud { transition: none; }

@@ -2250,4 +2250,49 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
       expect(markup).toContain(`data-boss-id="${darkBoss}"`);
     }
   });
+
+  it('Q5: tightens auto integer-scale waste threshold from 15% to 5% on coarse-pointer high-DPR tablets', () => {
+    // 1024×600 @ DPR 2 -> 2048×1200 dev px; bestFit = 3.333, k = 3 wastes 10% (> 5%, <= 15%).
+    const fineTablet = fitPlayfieldDisplay(1024, 600, 2, 'auto', { coarsePointer: false });
+    expect(fineTablet.displayH).toBe(540); // keeps 3x integer on fine pointer (10% <= 15%)
+
+    const coarseTablet = fitPlayfieldDisplay(1024, 600, 2, 'auto', { coarsePointer: true });
+    expect(coarseTablet.displayW).toBe(450);
+    expect(coarseTablet.displayH).toBe(600); // switches to sharp_fit fill (10% > 5%)
+
+    // When waste <= 5% (1024×560 @ DPR 2 -> 1120 dev px, bestFit = 3.111, waste = 3.57%), coarse tablet keeps integer 3x.
+    const lowWasteCoarse = fitPlayfieldDisplay(1024, 560, 2, 'auto', { coarsePointer: true });
+    expect(lowWasteCoarse.displayW).toBe(405);
+    expect(lowWasteCoarse.displayH).toBe(540);
+
+    // Coarse pointer at DPR 1 keeps the standard 15% limit (only DPR >= 2 tightens to 5%).
+    const coarseLowDpr = fitPlayfieldDisplay(1024, 800, 1, 'auto', { coarsePointer: true });
+    expect(coarseLowDpr.displayH).toBe(720); // 10% waste stays 2x integer at DPR 1
+  });
+
+  it('keeps weapon blurbs, strings, CVD tokens and Pause/Debrief CSS polish in sync', () => {
+    expect(STRINGS_EN.weapons.wpn_seeker.desc).toContain('240–1,200 DPS');
+    expect(STRINGS_EN.weapons.wpn_seeker.desc).toContain('Capacitor');
+    expect(STRINGS_EN.weapons.wpn_spread.desc).toContain('12°–57°');
+    expect(STRINGS_EN.weapons.wpn_flamer.desc).toContain('3–6 streams');
+    expect(WEAPON_BLURB.wpn_seeker).toContain('240–1,200 DPS');
+    expect(WEAPON_BLURB.wpn_seeker).toContain('Capacitor');
+    expect(WEAPON_BLURB.wpn_flamer).toContain('3–6 streams');
+
+    const tokensCss = readFileSync(resolve(__dirname, '../../src/ui/styles/tokens.css'), 'utf8');
+    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    const r2Css = readFileSync(resolve(__dirname, '../../src/ui/styles/r2Presentation.css'), 'utf8');
+    for (const mode of ['high_contrast', 'deuteranopia', 'protanopia', 'tritanopia'] as const) {
+      expect(tokensCss).toContain(`[data-cvd='${mode}']`);
+    }
+    expect(arcadeCss).toMatch(/\.fs-pause \.fs-run-pilot\.is-coop \.fs-build-chips \{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/);
+    expect(arcadeCss).toContain('.fs-plane-preview .fs-spp-lv { top: 4px; bottom: auto; }');
+    expect(v8Css).toContain('width: calc(46 * var(--px));');
+    expect(v8Css).toContain('height: calc(44 * var(--px));');
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-audio-caption\s*\{[^}]*text-shadow:\s*none/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-banner\s*\{/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-v8-wing-cab\.is-left\.has-dossier \.fs-v8-cab-plate\.is-speaker/);
+    expect(r2Css).toMatch(/\.fs-v8ui \.fs-debrief-head\.has-stamps \.fs-r2-ending-plate\s*\{[^}]*mask-image:\s*linear-gradient/);
+  });
 });

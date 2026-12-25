@@ -567,7 +567,7 @@ export const PREVIEW_H = PLAYFIELD_H_PX / PREVIEW_DIV;
 /** Player muzzle position in playfield px (bottom-centre, typical low hold). */
 export const PREVIEW_PLAYER_X = PLAYFIELD_W_PX / 2;
 export const PREVIEW_PLAYER_Y = 330;
-/** Dummy target row (playfield px) — inside Lv 4–6 Shark Torch's 228–260 px reach. */
+/** Dummy target row (playfield px) — inside standard weapons' reach (`wpn_flame` uses its own 150–180 px wall row). */
 export const PREVIEW_TARGET_Y = 108;
 export const PREVIEW_TARGET_XS: readonly number[] = [51, 93, 135, 177, 219];
 export const PREVIEW_TARGET_R = 9;
@@ -1095,6 +1095,8 @@ export class PatternSim {
   private weaveSteer = 0;
   private flameWeaveTicks = 0;
   private flameMineCharge = 0;
+  private waspFocusLockedOffsets: { dx: number; dy: number; aimAng: number }[] | null = null;
+  private readonly flameMaxHalfSpreadAng: number;
   private readonly tier: WeaponTierDef;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
@@ -1112,6 +1114,14 @@ export class PatternSim {
     const def = WEAPONS[cfg.weaponId];
     this.tier = getWeaponTier(def, this.level);
     this.emitters = this.tier.emitters;
+    let maxHalf = 0;
+    for (const em of this.emitters) {
+      if (em.spreadAng > 0 && em.count > 1) {
+        const half = em.spreadAng >> 1;
+        if (half > maxHalf) maxHalf = half;
+      }
+    }
+    this.flameMaxHalfSpreadAng = maxHalf;
     this.cooldown = Math.max(1, this.tier.cooldownTicks);
     this._flamerTick = cfg.weaponId === 'wpn_flamer' && cfg.initialFlamerTick !== undefined ? cfg.initialFlamerTick : 0;
     this.spec = overhaulPreviewSpec(cfg.weaponId, cfg.upgradeMask ?? 0);
@@ -1237,6 +1247,7 @@ export class PatternSim {
   /** Update weaving plane position and `1..4` trailing Volt Wing-Pods for `t`. */
   private syncPlaneAndPods(t: number): void {
     if (this.weaponId === 'wpn_seeker') {
+      const prevPlayerX = this.playerX;
       const weaveAng = (t * 8) & ANGLE_MASK;
       this.playerX = PREVIEW_PLAYER_X + (fxSin(weaveAng) * WASP_WEAVE_AMP_PX) / FX_SCALE;
       const steer = fxCos(weaveAng) / FX_SCALE;
@@ -1246,6 +1257,42 @@ export class PatternSim {
       const snapped = !focusedNow && this.brakeSnapTicks > 0;
       const maxSwivel = this.seekerRanks[1] >= 1 ? WASP_WHIP_SWIVEL_ANG : WASP_BASE_SWIVEL_ANG;
       const focusY = PREVIEW_PLAYER_Y - WASP_RETICLE_RANGE_PX;
+      if (focusedNow) {
+        // D-097 Option 1 Focus Lock: freeze relative pod offsets & base swivel angles, translating rigidly with the plane.
+        if (this.waspFocusLockedOffsets === null || this.waspFocusLockedOffsets.length !== podCount) {
+          this.waspFocusLockedOffsets =
+            this.pods.length === podCount
+              ? this.pods.map((pod) => ({
+                  dx: pod.x - prevPlayerX,
+                  dy: pod.y - PREVIEW_PLAYER_Y,
+                  aimAng: pod.aimAng,
+                }))
+              : Array.from({ length: podCount }, (_, k) => ({
+                  dx: 0,
+                  dy: (k + 1) * WASP_PREVIEW_POD_LAG_PX,
+                  aimAng: ANGLE_UP,
+                }));
+        }
+        this.pods.length = 0;
+        for (let k = 0; k < podCount; k++) {
+          const locked = this.waspFocusLockedOffsets[k]!;
+          const px = Math.max(4, Math.min(PLAYFIELD_W_PX - 4, this.playerX + locked.dx));
+          const py = PREVIEW_PLAYER_Y + locked.dy;
+          let aimAng = locked.aimAng;
+          if (this.seekerRanks[0] >= 1) {
+            let tx = this.playerX;
+            if (this.seekerRanks[0] >= 2) {
+              if (podCount >= 4) tx += k === 2 ? -WASP_LATTICE_CROSS_PX : k === 3 ? WASP_LATTICE_CROSS_PX : 0;
+              else if (podCount === 3) tx += k === 1 ? -WASP_LATTICE_CROSS_PX : k === 2 ? WASP_LATTICE_CROSS_PX : 0;
+              else if (podCount === 2) tx += k === 0 ? -WASP_LATTICE_CROSS_PX / 2 : WASP_LATTICE_CROSS_PX / 2;
+            }
+            aimAng = headingAng(tx - px, focusY - py);
+          }
+          this.pods.push({ x: px, y: py, aimAng, snapped: false });
+        }
+        return;
+      }
+      this.waspFocusLockedOffsets = null;
       this.pods.length = 0;
       for (let k = 0; k < podCount; k++) {
         let px: number;
@@ -1260,20 +1307,7 @@ export class PatternSim {
           px = PREVIEW_PLAYER_X + (fxSin(lagAng) * WASP_WEAVE_AMP_PX) / FX_SCALE;
           py = PREVIEW_PLAYER_Y + (k + 1) * WASP_PREVIEW_POD_LAG_PX;
         }
-        let aimAng: number;
-        if (snapped) {
-          aimAng = ANGLE_UP;
-        } else if (focusedNow && this.seekerRanks[0] >= 1) {
-          let tx = this.playerX;
-          if (this.seekerRanks[0] >= 2) {
-            if (podCount >= 4) tx += k === 2 ? -WASP_LATTICE_CROSS_PX : k === 3 ? WASP_LATTICE_CROSS_PX : 0;
-            else if (podCount === 3) tx += k === 1 ? -WASP_LATTICE_CROSS_PX : k === 2 ? WASP_LATTICE_CROSS_PX : 0;
-            else if (podCount === 2) tx += k === 0 ? -WASP_LATTICE_CROSS_PX / 2 : WASP_LATTICE_CROSS_PX / 2;
-          }
-          aimAng = headingAng(tx - px, focusY - py);
-        } else {
-          aimAng = (ANGLE_UP - Math.round(steer * maxSwivel)) & ANGLE_MASK;
-        }
+        const aimAng = snapped ? ANGLE_UP : (ANGLE_UP - Math.round(steer * maxSwivel)) & ANGLE_MASK;
         this.pods.push({ x: px, y: py, aimAng, snapped });
       }
       return;
@@ -1337,9 +1371,9 @@ export class PatternSim {
 
   private effectiveCooldown(): number {
     if (this.weaponId === 'wpn_seeker' && this.overdriveActive) {
-      return Math.max(2, this.cooldown - 1);
+      return this.applyCadenceBps(this.cooldown, 1_500);
     }
-    if (this.weaponId === 'wpn_flame' && this.flameRanks[1] >= 1) {
+    if (this.weaponId === 'wpn_flame' && this.flameRanks[1] >= 1 && !this.isFocusedPreview(this.tick)) {
       return this.applyCadenceBps(this.cooldown, 1_500);
     }
     if (this.weaponId === 'wpn_chakram' && this.catchChainStacks > 0) {
@@ -1739,8 +1773,12 @@ export class PatternSim {
                 : 'spread_chevron';
         } else if (this.weaponId === 'wpn_flame') {
           let offsetAng = fanOffset(spreadAng, e.count, i);
-          if (!focusedNow && this.flameRanks[1] >= 1 && e.spreadAng !== 0) {
-            offsetAng += Math.round(this.weaveSteer * FLAME_STRAFE_LEAN_MAX_ANG);
+          if (!focusedNow && this.flameRanks[1] >= 1 && e.spreadAng !== 0 && this.flameMaxHalfSpreadAng > 0) {
+            const leanAng = Math.round(this.weaveSteer * FLAME_STRAFE_LEAN_MAX_ANG);
+            // Match sim `recoilStrafeLeanAng` (flame.ts:735-740): strafe-side-only proportional lean.
+            if (leanAng !== 0 && offsetAng !== 0 && (offsetAng > 0) === (leanAng > 0)) {
+              offsetAng += divTrunc(leanAng * Math.abs(offsetAng), this.flameMaxHalfSpreadAng);
+            }
           }
           ang = (ANGLE_UP + offsetAng) & ANGLE_MASK;
           kind = 'flame';

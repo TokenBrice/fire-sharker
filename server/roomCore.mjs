@@ -11,16 +11,21 @@ export const RELAY_WEAPONS = Object.freeze([
 ]);
 const WEAPONS = new Set(RELAY_WEAPONS);
 const DRAFT_ACTION = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
-const GRACE_MS = 120_000;
-const HELLO_TIMEOUT_MS = 10_000;
+export const GRACE_MS = 120_000;
+export const HELLO_TIMEOUT_MS = 10_000;
+export const IDLE_LOBBY_TTL_MS = 10 * 60_000;
+export const HEARTBEAT_INTERVAL_MS = 10_000;
+export const WATCHDOG_MS = 20_000;
+export const MAX_SOCKETS = 2048;
 const MAX_ROOMS = 512;
 const MAX_HISTORY = 512;
 const MAX_MSG_PER_SEC = 360;
+const MAX_PING_PER_SEC = 10;
 export const MAX_PAYLOAD_BYTES = 2048;
 
 const integer = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
 
-function defaultRandomHex(byteLength) {
+export function defaultRandomHex(byteLength) {
   const bytes = new Uint8Array(byteLength);
   globalThis.crypto.getRandomValues(bytes);
   let out = '';
@@ -52,7 +57,14 @@ export function createRoomHub(options = {}) {
   const now = options.now ?? (() => Date.now());
   const randomHex = options.randomHex ?? defaultRandomHex;
   const randomUint32 = options.randomUint32 ?? defaultRandomUint32;
+  const useInternalTimers = options.useInternalTimers ?? true;
+  const onStateChange = options.onStateChange;
   const rooms = new Map();
+  const unseated = new Set();
+
+  function notifyStateChange() {
+    onStateChange?.();
+  }
 
   function sendJson(socket, data) {
     if (!socket?.isOpen()) return;
@@ -78,12 +90,16 @@ export function createRoomHub(options = {}) {
     for (const p of room.slots) sendJson(p?.ws, data);
   }
 
-  function end(room, reason) {
+  function end(room, reason, offender = null, offenderCode = 1008) {
     rooms.delete(room.code);
     for (const p of room.slots) {
-      sendJson(p?.ws, { type: 'end', reason });
-      p?.ws?.close();
+      const ws = p?.ws;
+      if (!ws) continue;
+      p.ws = null;
+      sendJson(ws, { type: 'end', reason });
+      ws.close(ws === offender ? offenderCode : undefined);
     }
+    notifyStateChange();
   }
 
   function broadcast(room, event) {
@@ -93,38 +109,248 @@ export function createRoomHub(options = {}) {
     for (const p of room.slots) sendJson(p?.ws, packet);
   }
 
+  function isAllFinishedOffline(room) {
+    const occupied = room.slots.filter(Boolean);
+    return occupied.length === 0 || occupied.every((p) => p.finished && !p.ws);
+  }
+
+  function disconnectSeat(room, targetSeat, t) {
+    targetSeat.ws = null;
+    targetSeat.lastSeen = t;
+    if ((!room.start && room.slots.every((p) => !p?.ws)) || isAllFinishedOffline(room)) {
+      rooms.delete(room.code);
+      notifyStateChange();
+      return;
+    }
+    targetSeat.held = !!room.start && !room.slots.some((p) => p?.finished);
+    state(room);
+    notifyStateChange();
+  }
+
   function sweep() {
     const t = now();
-    for (const room of rooms.values()) {
-      if (room.slots.some((p) => p && !p.finished && !p.ws && t - p.lastSeen > GRACE_MS)) {
-        end(room, 'Room expired after disconnection.');
+    let changed = false;
+
+    for (const entry of Array.from(unseated)) {
+      if (t - entry.connectedAt > HELLO_TIMEOUT_MS) {
+        unseated.delete(entry);
+        entry.cancelTimer();
+        entry.socket.terminate();
       }
+    }
+
+    for (const room of Array.from(rooms.values())) {
+      if (!rooms.has(room.code)) continue;
+
+      for (const p of room.slots) {
+        if (p?.ws && t - p.lastRx > WATCHDOG_MS) {
+          const stale = p.ws;
+          disconnectSeat(room, p, t);
+          stale.terminate();
+          changed = true;
+          if (!rooms.has(room.code)) break;
+        }
+      }
+      if (!rooms.has(room.code)) continue;
+
+      const occupied = room.slots.filter(Boolean);
+      if (occupied.length === 0 || occupied.every((p) => p.finished && !p.ws)) {
+        rooms.delete(room.code);
+        changed = true;
+        continue;
+      }
+      if (!room.start && occupied.every((p) => !p.ws)) {
+        rooms.delete(room.code);
+        changed = true;
+        continue;
+      }
+      if (!room.start && t - room.createdAt > IDLE_LOBBY_TTL_MS) {
+        end(room, 'Room expired due to inactivity.');
+        changed = true;
+        continue;
+      }
+      const unfinishedOfflineExpired = room.slots.some(
+        (p) => p && !p.finished && !p.ws && t - p.lastSeen > GRACE_MS,
+      );
+      const allOfflineExpired =
+        occupied.every((p) => !p.ws) && occupied.every((p) => t - p.lastSeen > GRACE_MS);
+      if (unfinishedOfflineExpired || allOfflineExpired) {
+        end(room, 'Room expired after disconnection.');
+        changed = true;
+      }
+    }
+
+    if (changed) notifyStateChange();
+  }
+
+  function nextDeadline() {
+    let earliest = null;
+    const consider = (ts) => {
+      if (earliest === null || ts < earliest) earliest = ts;
+    };
+
+    for (const entry of unseated) {
+      consider(entry.connectedAt + HELLO_TIMEOUT_MS + 1);
+    }
+
+    for (const room of rooms.values()) {
+      const occupied = room.slots.filter(Boolean);
+      if (occupied.length === 0 || occupied.every((p) => p.finished && !p.ws)) {
+        consider(now());
+        continue;
+      }
+      if (!room.start) {
+        if (occupied.every((p) => !p.ws)) {
+          consider(now());
+          continue;
+        }
+        consider(room.createdAt + IDLE_LOBBY_TTL_MS + 1);
+      }
+      for (const p of occupied) {
+        if (p.ws) {
+          consider(p.lastRx + WATCHDOG_MS + 1);
+        } else if (!p.finished) {
+          consider(p.lastSeen + GRACE_MS + 1);
+        }
+      }
+      if (occupied.every((p) => !p.ws)) {
+        let maxLastSeen = 0;
+        for (const p of occupied) {
+          if (p.lastSeen > maxLastSeen) maxLastSeen = p.lastSeen;
+        }
+        consider(maxLastSeen + GRACE_MS + 1);
+      }
+    }
+
+    return earliest;
+  }
+
+  function exportSnapshot() {
+    if (rooms.size === 0) return null;
+    const list = [];
+    const fallbackNow = now();
+    for (const room of rooms.values()) {
+      list.push({
+        code: room.code,
+        version: room.version,
+        createdAt: room.createdAt,
+        start: room.start,
+        campaign: room.campaign,
+        serial: room.serial,
+        history: room.history,
+        hashes: Array.from(room.hashes.entries()),
+        slots: room.slots.map((p) =>
+          p
+            ? {
+                token: p.token,
+                choice: p.choice,
+                next: p.next,
+                received: p.received,
+                held: p.held,
+                finished: p.finished,
+                lastSeen: p.lastSeen ?? fallbackNow,
+                lastRx: p.lastRx ?? fallbackNow,
+              }
+            : null,
+        ),
+      });
+    }
+    return { v: 1, rooms: list };
+  }
+
+  function importSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object' || !Array.isArray(snapshot.rooms)) return;
+    const fallbackNow = now();
+    for (const raw of snapshot.rooms) {
+      if (!raw || typeof raw.code !== 'string' || !Array.isArray(raw.slots) || raw.slots.length !== 2) continue;
+      if (rooms.has(raw.code)) continue;
+      const room = {
+        code: raw.code,
+        version: String(raw.version ?? ''),
+        createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : fallbackNow,
+        slots: raw.slots.map((p) =>
+          p
+            ? {
+                token: String(p.token),
+                choice: p.choice ?? null,
+                next: Number.isInteger(p.next) ? p.next : 0,
+                received: Number.isInteger(p.received) ? p.received : 0,
+                held: Boolean(p.held),
+                finished: p.finished,
+                lastSeen: Number.isFinite(p.lastSeen) ? p.lastSeen : fallbackNow,
+                lastRx: Number.isFinite(p.lastRx) ? p.lastRx : fallbackNow,
+                ws: null,
+              }
+            : null,
+        ),
+        start: raw.start ?? null,
+        campaign: raw.campaign === 'classic' ? 'classic' : 'core',
+        serial: Number.isInteger(raw.serial) ? raw.serial : 0,
+        history: Array.isArray(raw.history) ? raw.history.slice(-MAX_HISTORY) : [],
+        hashes: new Map(Array.isArray(raw.hashes) ? raw.hashes : []),
+      };
+      rooms.set(room.code, room);
     }
   }
 
-  function attachConnection(socket) {
+  function attachConnection(socket, connOptions = {}) {
     let room;
     let seat;
     let pilot;
     let count = 0;
+    let pingCount = 0;
     let since = now();
-    const timeout = setTimeout(() => {
-      if (!seat) socket.terminate();
-    }, HELLO_TIMEOUT_MS);
-    if (typeof timeout === 'object' && typeof timeout.unref === 'function') timeout.unref();
+    let timeout = null;
+
+    const unseatedEntry = {
+      socket,
+      connectedAt: since,
+      cancelTimer() {
+        if (timeout !== null) {
+          clearTimeout(timeout);
+          timeout = null;
+        }
+      },
+    };
+
+    if (connOptions.reattach) {
+      const { code, pilot: reattachPilot, lastRx } = connOptions.reattach;
+      const existingRoom = rooms.get(code);
+      const existingSeat = existingRoom?.slots?.[reattachPilot];
+      if (existingRoom && existingSeat) {
+        room = existingRoom;
+        pilot = reattachPilot;
+        seat = existingSeat;
+        seat.ws = socket;
+        seat.lastRx = Number.isFinite(lastRx) ? lastRx : since;
+      }
+    }
+
+    if (!seat) {
+      unseated.add(unseatedEntry);
+      if (useInternalTimers) {
+        timeout = setTimeout(() => {
+          unseated.delete(unseatedEntry);
+          timeout = null;
+          if (!seat) socket.terminate();
+        }, HELLO_TIMEOUT_MS);
+        if (typeof timeout === 'object' && typeof timeout.unref === 'function') timeout.unref();
+      }
+    }
 
     function reject(reason) {
+      unseated.delete(unseatedEntry);
+      unseatedEntry.cancelTimer();
+      if (seat && seat.ws === socket && rooms.has(room.code)) {
+        end(room, reason, socket, 1008);
+        return;
+      }
       sendJson(socket, { type: 'end', reason });
       socket.close(1008);
     }
 
     function onMessage(raw) {
-      const t = now();
-      if (t - since > 1000) {
-        count = 0;
-        since = t;
-      }
-      if (++count > MAX_MSG_PER_SEC) return reject('Room message limit exceeded.');
+      if (seat && (seat.ws !== socket || !rooms.has(room.code))) return;
       if (typeof raw !== 'string' || raw.length > MAX_PAYLOAD_BYTES) {
         return reject('Invalid room message.');
       }
@@ -134,22 +360,51 @@ export function createRoomHub(options = {}) {
       } catch {
         return reject('Invalid room message.');
       }
-      if (!m || typeof m !== 'object' || !socket.isOpen()) return;
+      if (!socket.isOpen()) return;
+      if (!m || typeof m !== 'object' || Array.isArray(m)) {
+        return reject('Invalid room message.');
+      }
+
+      const t = now();
+      if (t - since > 1000) {
+        count = 0;
+        pingCount = 0;
+        since = t;
+      }
+
+      if (seat && m.type === 'ping') {
+        if (++pingCount > MAX_PING_PER_SEC) return reject('Room message limit exceeded.');
+        seat.lastRx = t;
+        sendJson(socket, {
+          type: 'pong',
+          t: typeof m.t === 'number' && Number.isFinite(m.t) ? m.t : t,
+        });
+        return;
+      }
+
+      if (++count > MAX_MSG_PER_SEC) return reject('Room message limit exceeded.');
 
       if (!seat) {
         if (m.type !== 'hello' || typeof m.version !== 'string' || m.version.length > 100) {
           return reject('Incompatible game version.');
         }
         if (m.code == null) {
+          if (connOptions.allowCreate === false) return reject('Room not found or expired.');
           if (m.token) return reject('Seat expired.');
           if (rooms.size >= MAX_ROOMS) return reject('All rooms are busy. Try again later.');
-          let code;
-          do {
+          let code =
+            typeof connOptions.preferredCode === 'string' &&
+            connOptions.preferredCode.length > 0 &&
+            !rooms.has(connOptions.preferredCode)
+              ? connOptions.preferredCode
+              : '';
+          while (!code || rooms.has(code)) {
             code = randomHex(4).toUpperCase();
-          } while (rooms.has(code));
+          }
           room = {
             code,
             version: m.version,
+            createdAt: t,
             slots: [null, null],
             start: null,
             campaign: m.campaign === 'classic' ? 'classic' : 'core',
@@ -163,31 +418,50 @@ export function createRoomHub(options = {}) {
           if (!room) return reject('Room not found or expired.');
           if (room.version !== m.version) return reject('Game versions differ. Refresh both devices.');
         }
-        pilot = m.token ? room.slots.findIndex((p) => p?.token === m.token) : room.slots.indexOf(null);
+        let reclaimedLobbySeat = false;
+        if (m.token) {
+          pilot = room.slots.findIndex((p) => p?.token === m.token);
+        } else {
+          pilot = room.slots.indexOf(null);
+          if (pilot < 0 && !room.start) {
+            pilot = room.slots.findIndex((p) => p && !p.ws);
+            reclaimedLobbySeat = pilot >= 0;
+          }
+        }
         if (pilot < 0) return reject(m.token ? 'Seat expired.' : 'Both seats are taken.');
         if (m.token && (!integer(m.cursor, room.serial) || room.serial - m.cursor > room.history.length)) {
           return reject('Reconnect window expired.');
         }
-        seat = room.slots[pilot] ??= {
-          token: randomHex(24),
-          choice: null,
-          next: 0,
-          received: 0,
-          held: false,
-        };
-        clearTimeout(timeout);
+        if (reclaimedLobbySeat || !room.slots[pilot]) {
+          room.slots[pilot] = {
+            token: randomHex(24),
+            choice: null,
+            next: 0,
+            received: 0,
+            held: false,
+            lastSeen: t,
+            lastRx: t,
+            ws: null,
+          };
+        }
+        seat = room.slots[pilot];
+        unseated.delete(unseatedEntry);
+        unseatedEntry.cancelTimer();
         const old = seat.ws;
         seat.ws = socket;
+        seat.lastRx = t;
         old?.close();
         sendJson(socket, { type: 'seat', pilot, code: room.code, token: seat.token, received: seat.received });
         if (m.token) {
           for (const e of room.history) if (e.id > m.cursor) sendJson(socket, e);
         }
         state(room);
+        notifyStateChange();
         return;
       }
 
-      if (seat.ws !== socket || !rooms.has(room.code)) return;
+      seat.lastRx = t;
+
       if (m.type === 'finished' && room.start) {
         if (seat.finished) return;
         if (
@@ -206,6 +480,7 @@ export function createRoomHub(options = {}) {
         // them even if a blur or reconnect raced the last tick.
         for (const p of room.slots) p.held = false;
         state(room);
+        notifyStateChange();
         return;
       }
       if (m.type === 'leave' && seat.finished && !room.slots.every((p) => p?.finished)) {
@@ -218,6 +493,7 @@ export function createRoomHub(options = {}) {
         if (!WEAPONS.has(m.weapon) || typeof m.autofire !== 'boolean') return reject('Invalid aircraft.');
         seat.choice = { weapon: m.weapon, autofire: m.autofire };
         state(room);
+        notifyStateChange();
         return;
       }
       if (!room.start) return;
@@ -225,6 +501,7 @@ export function createRoomHub(options = {}) {
         if (room.slots.some((p) => p.finished)) return;
         seat.held = m.value;
         state(room);
+        notifyStateChange();
         return;
       }
       // A resumed socket may retransmit a command whose acknowledgement was lost.
@@ -273,21 +550,27 @@ export function createRoomHub(options = {}) {
     }
 
     function onClose() {
-      clearTimeout(timeout);
+      unseated.delete(unseatedEntry);
+      unseatedEntry.cancelTimer();
       if (seat && seat.ws === socket && rooms.has(room.code)) {
-        seat.ws = null;
-        seat.lastSeen = now();
-        seat.held = !!room.start && !room.slots.some((p) => p.finished);
-        state(room);
+        disconnectSeat(room, seat, now());
       }
     }
 
-    return { onMessage, onClose };
+    function getSeatInfo() {
+      if (!seat || !room || !rooms.has(room.code) || seat.ws !== socket) return null;
+      return { code: room.code, pilot, token: seat.token, lastRx: seat.lastRx };
+    }
+
+    return { onMessage, onClose, getSeatInfo };
   }
 
   return {
     attachConnection,
     sweep,
+    nextDeadline,
+    exportSnapshot,
+    importSnapshot,
     roomCount: () => rooms.size,
   };
 }

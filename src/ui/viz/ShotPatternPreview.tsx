@@ -2,7 +2,7 @@
 //
 // Draws the weapon-bound plane's `PLANE_HULLS` scanline mini-silhouette (true scale), live projectiles from the real 6-tier emitter tables:
 //   - wpn_spread  : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
-//   - wpn_flame   : Gunmetal-Brass Breach Flak Cannon (metallic sabot shells + brass-white flak bursts at the 115 -> 180 px hard wall)
+//   - wpn_flame   : Gunmetal-Brass Breach Flak Cannon (metallic sabot shells + brass-white flak bursts at the 150 -> 180 px hard wall)
 //   - wpn_beam    : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
 //   - wpn_seeker  : Volt Wing-Pods — weaving plane + hull twin cannon + 1..4 trailing counter-swiveling volt-lime wing-pods (zero homing)
 //   - wpn_flamer  : 1989 Fire Shark Flamer — billowing scarlet-orange-gold tendrils + wingtip ignition bulbs (Lv 4-6)
@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WeaponId } from '@content/types';
 import { rasterizePlaneMask } from '@content/planeHulls';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
-import { MAX_WEAPON_LEVEL } from '@sim/constants';
+import { MAX_WEAPON_LEVEL, PLAYFIELD_W_PX } from '@sim/constants';
 import {
   PREVIEW_DIV,
   PREVIEW_H,
@@ -101,6 +101,16 @@ const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_seeker: '#a8f000',
   wpn_flamer: '#f25c19',
   wpn_chakram: '#4294ff',
+};
+
+/** D-100 signature hull hues per aircraft (Iron Bastion uses gunmetal + solar brass with zero cyan/blue). */
+const SHIP_HULL_HUE: Readonly<Record<WeaponId, { readonly body: string; readonly trim: string }>> = {
+  wpn_spread: { body: '#dce8f2', trim: '#20e6dc' },
+  wpn_flame: { body: '#8a867c', trim: '#f2ca38' },
+  wpn_beam: { body: '#2ee58d', trim: '#b8ffd4' },
+  wpn_seeker: { body: '#f5c828', trim: '#a8f000' },
+  wpn_flamer: { body: '#e63e2e', trim: '#fff1cc' },
+  wpn_chakram: { body: '#4294ff', trim: '#dceeff' },
 };
 
 const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/jsdom/i.test(navigator.userAgent);
@@ -202,7 +212,7 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   for (let x = 5; x < PREVIEW_W; x += 10) ctx.fillRect(x, 0, 1, PREVIEW_H);
   for (let y = 0; y < PREVIEW_H; y += 10) ctx.fillRect(0, y, PREVIEW_W, 1);
 
-  // Out-of-reach dead zone (Iron Bastion 115–180 px hard flak wall & sub-100% reach): crisp hatch above the cap line.
+  // Out-of-reach dead zone (Iron Bastion 150–180 px hard flak wall & sub-100% reach): crisp hatch above the cap line.
   const reachTop = L(PREVIEW_PLAYER_Y - sim.reach.px);
   if (reachTop > 0) {
     ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(242, 202, 56, 0.08)' : 'rgba(224, 60, 60, 0.06)';
@@ -482,7 +492,7 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
         break;
       }
       case 'flame': {
-        // HG-9 Iron Bastion Breach Flak: metallic steel-brass sabot shell (t < 0.65) detonating into brass-white flak burst near the 115–180 px wall
+        // HG-9 Iron Bastion Breach Flak: metallic steel-brass sabot shell (t < 0.65) detonating into brass-white flak burst near the 150–180 px wall
         const t = s.age / Math.max(1, s.maxAge);
         if (t < 0.65) {
           // Compact gunmetal-steel sabot canister with solar-brass driving band & tungsten nose/tracer
@@ -766,6 +776,12 @@ function drawAnchors(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawSty
       }
     });
   }
+  if (sim.ironCurtainLinks.length > 0 && shows(OVERHAUL_FEATURE.anchor, st)) {
+    ctx.fillStyle = st.mode === 'ghost' ? GHOST_FAINT : '#d4a84b';
+    for (const lk of sim.ironCurtainLinks) {
+      drawPixelLine(ctx, L(lk.x1), L(lk.y1), L(lk.x2), L(lk.y2), 2);
+    }
+  }
 }
 
 /** Capstone surges drawn beneath the shots: the Breach Cannon surge band. */
@@ -975,7 +991,7 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
         break;
       }
       case 'flak_wall': {
-        // Iron Bastion hard-wall flak airburst: crisp brass-white shock ring + tungsten flash right at the 115–180 px cap
+        // Iron Bastion hard-wall flak airburst: crisp brass-white shock ring + tungsten flash right at the 150–180 px cap
         const rMax = Math.max(2, L(sp.r ?? 10));
         const r = Math.max(1, Math.round(rMax * (0.35 + 0.65 * (1 - k))));
         drawPixelRing(ctx, x, y, r, k > 0.55 ? '#fff8dc' : '#f2ca38');
@@ -987,7 +1003,7 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
       }
       case 'splash': {
         const r = 2 + Math.round((1 - k) * 4);
-        ctx.fillStyle = 'rgba(63, 214, 240, 0.6)';
+        ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(232, 196, 104, 0.65)' : 'rgba(63, 214, 240, 0.6)';
         ctx.fillRect(x - r, y, 1, 1);
         ctx.fillRect(x + r, y, 1, 1);
         ctx.fillRect(x, y - r, 1, 1);
@@ -1068,7 +1084,10 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
         drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age + sim.tick, true);
         break;
       case 'leap':
-        ctx.fillStyle = k > 0.5 ? NEW_GOLD : '#ff8c1c';
+        ctx.fillStyle =
+          sim.weaponId === 'wpn_flame'
+            ? (k > 0.5 ? '#e8c468' : '#d4a84b')
+            : (k > 0.5 ? NEW_GOLD : '#ff8c1c');
         drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age, false);
         break;
     }
@@ -1139,14 +1158,94 @@ export function planeMiniSilhouette(weaponId: WeaponId): MiniSilhouette {
   return out;
 }
 
+function drawPixelDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string): void {
+  ctx.fillStyle = color;
+  for (let k = 0; k <= r; k++) {
+    const dx = k;
+    const dy = r - k;
+    ctx.fillRect(cx + dx, cy - dy, 1, 1);
+    ctx.fillRect(cx - dx, cy - dy, 1, 1);
+    ctx.fillRect(cx + dx, cy + dy, 1, 1);
+    ctx.fillRect(cx - dx, cy + dy, 1, 1);
+  }
+}
+
+/** Cobalt Glaive (`wpn_chakram`) Kinetic Tempo ring around ship + off-lane return catch-pocket diamond (fillRect-only). */
+function drawChakramCues(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
+  if (sim.weaponId !== 'wpn_chakram' || st.mode === 'ghost') return;
+  const sx = L(sim.playerX);
+  const sy = L(sim.playerY);
+
+  // Kinetic Tempo ring + 1..5 stack ticks around ship
+  const stacks = sim.catchChainStacks;
+  if (stacks > 0) {
+    const r = 6;
+    ctx.fillStyle = 'rgba(66, 148, 255, 0.35)';
+    dottedRing(ctx, sx, sy, r, 2);
+    const ringColor = stacks >= 4 ? '#eaf6ff' : '#8cc4ff';
+    drawPixelRing(ctx, sx, sy, r, ringColor);
+    ctx.fillStyle = '#eaf6ff';
+    for (let s = 0; s < stacks; s++) {
+      const a = Math.PI / 2 + (s - (stacks - 1) * 0.5) * 0.45;
+      ctx.fillRect(Math.round(sx + Math.cos(a) * (r + 1)), Math.round(sy + Math.sin(a) * (r + 1)), 1, 1);
+    }
+  }
+
+  // Catch-pocket diamond for up to 2 nearest off-lane incoming returning core blades
+  const curvePull = sim.chakramRanks[1] >= 1;
+  let dy0 = Infinity;
+  let dy1 = Infinity;
+  let lx0 = 0;
+  let lx1 = 0;
+  let count = 0;
+  for (const s of sim.shots) {
+    if ((s.kind !== 'chakram_disc' && s.kind !== 'chakram_glaive') || s.returnPhase !== 2 || s.vy <= 0) continue;
+    if (s.shotClass > 1 && s.shotClass !== 4) continue;
+    const dy = sim.playerY - s.y;
+    if (dy <= 6 || (curvePull && dy > 52)) continue;
+    const landX = s.x + (s.vx / s.vy) * dy;
+    if (landX < 8 || landX > PLAYFIELD_W_PX - 8 || Math.abs(landX - sim.playerX) <= 10) continue;
+    if (dy < dy0) {
+      if (count > 0) {
+        dy1 = dy0;
+        lx1 = lx0;
+        count = 2;
+      } else {
+        count = 1;
+      }
+      dy0 = dy;
+      lx0 = landX;
+    } else if (dy < dy1) {
+      dy1 = dy;
+      lx1 = landX;
+      count = 2;
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    const lx = L(i === 0 ? lx0 : lx1);
+    drawPixelDiamond(ctx, lx, sy, 3, '#0b0d1a');
+    drawPixelDiamond(ctx, lx, sy, 2, '#eaf6ff');
+    ctx.fillStyle = '#8cc4ff';
+    ctx.fillRect(lx - 1, sy, 3, 1);
+  }
+}
+
 function drawShip(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   const x = L(sim.playerX);
   const y = L(sim.playerY);
   const mini = planeMiniSilhouette(sim.weaponId);
   const left = x - (mini.w >> 1);
   const top = y - (mini.h >> 1);
-  ctx.fillStyle = '#c9d6e3';
+  const hullHue = SHIP_HULL_HUE[sim.weaponId];
+  ctx.fillStyle = hullHue.body;
   for (const [row, x0, x1] of mini.spans) ctx.fillRect(left + x0, top + row, x1 - x0, 1);
+  // Subtle D-100 signature nose & wingtip trim
+  ctx.fillStyle = hullHue.trim;
+  ctx.fillRect(x, top, 1, 1);
+  if (mini.w >= 5) {
+    ctx.fillRect(left, y, 1, 1);
+    ctx.fillRect(left + mini.w - 1, y, 1, 1);
+  }
   // Lv 4-6 Fire Shark Flamer: twin glowing wingtip ignition bulbs
   if (sim.weaponId === 'wpn_flamer' && sim.level >= 4) {
     const pulse = (sim.tick >> 2) & 1;
@@ -1233,6 +1332,7 @@ function drawFrame(
   drawSurgeOverlay(ctx, sim, st);
   if (ghost) drawWingPodsAndLinks(ctx, ghost, GHOST);
   drawWingPodsAndLinks(ctx, sim, st);
+  drawChakramCues(ctx, sim, st);
   drawShip(ctx, sim);
   if (ghost) drawOrbit(ctx, ghost, GHOST);
   drawOrbit(ctx, sim, st);
@@ -1272,6 +1372,7 @@ function drawLongExposure(
   drawSurgeOverlay(ctx, sim, st);
   if (ghost) drawWingPodsAndLinks(ctx, ghost, GHOST);
   drawWingPodsAndLinks(ctx, sim, st);
+  drawChakramCues(ctx, sim, st);
   drawShip(ctx, sim);
   if (ghost) drawOrbit(ctx, ghost, GHOST);
   drawOrbit(ctx, sim, st);

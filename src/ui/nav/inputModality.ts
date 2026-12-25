@@ -67,10 +67,17 @@ let state: ModalityState = INITIAL_MODALITY;
 const listeners = new Set<() => void>();
 let wired = false;
 
+function syncDocumentModality(modality: InputModality): void {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.modality = modality;
+  }
+}
+
 function emit(next: ModalityState): void {
   if (next === state) return;
   const changed = next.modality !== state.modality || next.padFamily !== state.padFamily;
   state = next;
+  syncDocumentModality(state.modality);
   if (changed) for (const l of listeners) l();
 }
 
@@ -108,6 +115,7 @@ export function ensureModalityListeners(): void {
 function wireWindow(): void {
   if (wired || typeof window === 'undefined') return;
   wired = true;
+  syncDocumentModality(state.modality);
   window.addEventListener(
     'keydown',
     (e) => {
@@ -143,5 +151,6 @@ export function useInputModality(): ModalityState {
 /** Test hook: restore the initial store state. */
 export function resetInputModality(next: ModalityState = INITIAL_MODALITY): void {
   state = next;
+  syncDocumentModality(state.modality);
   for (const l of listeners) l();
 }

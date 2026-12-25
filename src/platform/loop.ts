@@ -17,6 +17,8 @@ export interface FixedLoopOptions {
   onFrame?: () => void;
   /** Called on blur / hidden, after the loop pauses, so held keys never stick. The host may resume the loop here. */
   onBlurResetInputs?: () => void;
+  /** Called if a RAF frame throws; the loop pauses and keeps RAF alive instead of dying silently. */
+  onFatalError?: (error: unknown) => void;
   /** Clock source; defaults to `performance.now()`. */
   now?: () => number;
   /** Frame scheduler; defaults to `requestAnimationFrame`. */
@@ -60,6 +62,7 @@ export class FixedLoop {
   private readonly onRender: (alpha: number) => void;
   private readonly onFrame: (() => void) | undefined;
   private readonly onBlurResetInputs: (() => void) | undefined;
+  private readonly onFatalError: ((error: unknown) => void) | undefined;
   private readonly now: () => number;
   private readonly scheduleFrame: (cb: FrameCallback) => number;
   private readonly cancelFrame: (id: number) => void;
@@ -69,6 +72,7 @@ export class FixedLoop {
   private frameId: number | null = null;
   private running = false;
   private paused = false;
+  private inStep = false;
   private needsPaint = true;
 
   private lastStepTimestampMs: number | null = null;
@@ -84,6 +88,7 @@ export class FixedLoop {
     this.onRender = options.onRender;
     this.onFrame = options.onFrame;
     this.onBlurResetInputs = options.onBlurResetInputs;
+    this.onFatalError = options.onFatalError;
     this.now = options.now ?? defaultNow;
     this.scheduleFrame = options.scheduleFrame ?? defaultScheduleFrame;
     this.cancelFrame = options.cancelFrame ?? defaultCancelFrame;
@@ -133,7 +138,13 @@ export class FixedLoop {
     this.invalidateRender();
     // Discard elapsed wall time and any whole-step backlog, retaining the last painted pose.
     this.lastTimestamp = null;
-    if (paused) this.accumulator = this.alpha * STEP_MS;
+    if (paused) {
+      if (this.inStep) {
+        const remainder = this.accumulator >= STEP_MS ? 0 : Math.max(0, this.accumulator);
+        this.alpha = Math.min(1, remainder / STEP_MS);
+      }
+      this.accumulator = this.alpha * STEP_MS;
+    }
   }
 
   /**
@@ -144,6 +155,11 @@ export class FixedLoop {
     targetWindow?: Window,
     targetDocument?: Document,
   ): () => void {
+    if (this.cleanupLifecycle) {
+      this.cleanupLifecycle();
+      this.cleanupLifecycle = null;
+    }
+
     const win = targetWindow ?? (typeof window !== 'undefined' ? window : undefined);
     const doc = targetDocument ?? (typeof document !== 'undefined' ? document : undefined);
 
@@ -158,6 +174,7 @@ export class FixedLoop {
     const dispose = (): void => {
       win?.removeEventListener('blur', onBlur);
       doc?.removeEventListener('visibilitychange', onVisibility);
+      if (this.cleanupLifecycle === dispose) this.cleanupLifecycle = null;
     };
     this.cleanupLifecycle = dispose;
     return dispose;
@@ -216,7 +233,12 @@ export class FixedLoop {
     while (!this.paused && this.accumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
       // A step can open Refit Bay and synchronously reset the accumulator.
       this.accumulator -= STEP_MS;
-      this.onStep(STEP_MS);
+      this.inStep = true;
+      try {
+        this.onStep(STEP_MS);
+      } finally {
+        this.inStep = false;
+      }
       this.totalSteps++;
       this.lastStepTimestampMs = nowMs;
       steps++;
@@ -241,9 +263,15 @@ export class FixedLoop {
 
   private frame(timestampMs: number): void {
     if (!this.running) return;
-    this.advanceFrame(timestampMs);
-    if (this.running) {
-      this.frameId = this.scheduleFrame((t) => this.frame(t));
+    try {
+      this.advanceFrame(timestampMs);
+    } catch (error) {
+      this.setPaused(true);
+      this.onFatalError?.(error);
+    } finally {
+      if (this.running) {
+        this.frameId = this.scheduleFrame((t) => this.frame(t));
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+import { useRef, type PointerEvent } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { pIconsRequiredForNextTier } from '@sim/constants';
 import { Icon } from '../kit';
@@ -20,45 +21,84 @@ type Props = {
 };
 
 export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
+  const skipSyntheticClick = useRef(false);
   const max = p.weaponLevel >= p.maxWeaponLevel;
   const need = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
   const stage = (s.campaignMode === 'classic' ? 'C' : 'S') + String(s.sectorIndex + 1).padStart(2, '0');
   const progress = medalProgress(s.rawMedals, s.extendsAwarded);
   const stock = formatBombStock(p);
   const score = formatCount(s.score);
+  const hasAlerts = caption !== null || !s.audioUnlocked || s.storageWarning !== null || s.tabLockConflict;
+
+  function handlePausePointerDown(e: PointerEvent<HTMLButtonElement>) {
+    if (e.pointerType !== 'touch') skipSyntheticClick.current = false;
+  }
+
+  function handlePausePointerUp(e: PointerEvent<HTMLButtonElement>) {
+    if (modalOpen || e.pointerType !== 'touch' || e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 &&
+        (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
+      return;
+    }
+    skipSyntheticClick.current = true;
+    actions.setPaused(true);
+  }
+
+  function handlePauseClick(detail: number) {
+    if (detail !== 0 && skipSyntheticClick.current) {
+      skipSyntheticClick.current = false;
+      return;
+    }
+    skipSyntheticClick.current = false;
+    if (!modalOpen) actions.setPaused(true);
+  }
+
   return (
-    <div className="fs-slim-hud" data-testid="touch-hud">
-      <section className="fs-slim-readouts" aria-label="Sortie status">
-        <span className="fs-slim-score" data-long={score.length > 6 || !!s.online}>
-          <span>{s.online && 'P' + (s.online.pilot + 1) + ' '}{stage}</span>
-          <b aria-label={'Score ' + score}>{score}</b>
-        </span>
-        <span className="fs-slim-status">
-          <img src={p.pilot === 1 ? life2 : life1} alt="Lives" />{p.lives}
-          <span className="fs-touch-shield-pips" aria-label={p.shieldCharges + ' of ' + p.maxShieldCharges + ' shield charges'}>
-            {Array.from({ length: p.maxShieldCharges }, (_, i) =>
-              <i key={i} className={'fs-touch-pip' + (i < p.shieldCharges ? ' is-on' : '')} />)}
+    <>
+      <div className="fs-slim-hud" data-testid="touch-hud">
+        <section className="fs-slim-readouts" aria-label="Sortie status">
+          <span className="fs-slim-score" data-long={score.length > 6 || !!s.online}>
+            <span>{s.online && 'P' + (s.online.pilot + 1) + ' '}{stage}</span>
+            <b aria-label={'Score ' + score}>{score}</b>
           </span>
-          <GuardPips pilot={p} />
-          <span className="fs-touch-cap-track" data-locked={p.capacitorLockoutTicks > 0}
-            aria-label={'Capacitor ' + p.capacitorPercent + '%' + (p.capacitorLockoutTicks > 0 ? ' locked' : '')}>
-            <span className="fs-touch-cap-fill" style={{ width: Math.min(100, p.capacitorPercent) + '%' }} />
+          <span className="fs-slim-status">
+            <img src={p.pilot === 1 ? life2 : life1} alt="Lives" />{p.lives}
+            <span className="fs-touch-shield-pips" aria-label={p.shieldCharges + ' of ' + p.maxShieldCharges + ' shield charges'}>
+              {Array.from({ length: p.maxShieldCharges }, (_, i) =>
+                <i key={i} className={'fs-touch-pip' + (i < p.shieldCharges ? ' is-on' : '')} />)}
+            </span>
+            <GuardPips pilot={p} />
+            <span className="fs-touch-cap-track" data-locked={p.capacitorLockoutTicks > 0}
+              aria-label={'Capacitor ' + p.capacitorPercent + '%' + (p.capacitorLockoutTicks > 0 ? ' locked' : '')}>
+              <span className="fs-touch-cap-fill" style={{ width: Math.min(100, p.capacitorPercent) + '%' }} />
+            </span>
           </span>
-        </span>
-        <span className="fs-slim-level" aria-label={'Level ' + p.weaponLevel + (max ? ' max' : ', ' + p.pIconsInTier + ' of ' + need + ' power icons')}>
-          {max ? 'MAX' : 'LV ' + p.weaponLevel}
-          <span>{(p.focusCoastTicks ?? 0) > 0 ? 'COAST' : p.focusHeld ? 'FOCUS' : max ? '' : Math.min(p.pIconsInTier, need) + '/' + need + ' P'}</span>
-        </span>
-        {p.maxBombs > 0 && <span className="fs-slim-stock" aria-label={stock + ' bombs'}><img src={bomb} alt="" />{stock}</span>}
-        <span className="fs-slim-medals" aria-label={'1UP medals ' + progress}><img src={medal} alt="" />{progress}</span>
-      </section>
-      <button className="fs-slim-pause" type="button" aria-label="Pause" disabled={modalOpen} onClick={() => actions.setPaused(true)}>
-        <Icon name="pause" size={22} />
-      </button>
-      <div className="fs-slim-alerts">
-        {caption && <span className="fs-audio-caption" role="status">{caption}</span>}
-        <BezelBadges snapshot={s} actions={actions} />
+          <span className="fs-slim-level" aria-label={'Level ' + p.weaponLevel + (max ? ' max' : ', ' + p.pIconsInTier + ' of ' + need + ' power icons')}>
+            {max ? 'MAX' : 'LV ' + p.weaponLevel}
+            <span>{(p.focusCoastTicks ?? 0) > 0 ? 'COAST' : p.focusHeld ? 'FOCUS' : max ? '' : Math.min(p.pIconsInTier, need) + '/' + need + ' P'}</span>
+          </span>
+          {p.maxBombs > 0 && <span className="fs-slim-stock" aria-label={stock + ' bombs'}><img src={bomb} alt="" />{stock}</span>}
+          <span className="fs-slim-medals" aria-label={'1UP medals ' + progress}><img src={medal} alt="" />{progress}</span>
+        </section>
+        <button
+          className="fs-slim-pause"
+          type="button"
+          aria-label="Pause"
+          disabled={modalOpen}
+          onPointerDown={handlePausePointerDown}
+          onPointerUp={handlePausePointerUp}
+          onClick={(e) => handlePauseClick(e.detail)}
+        >
+          <Icon name="pause" size={22} />
+        </button>
       </div>
-    </div>
+      {hasAlerts && (
+        <div className="fs-slim-alerts">
+          {caption && <span className="fs-audio-caption" role="status">{caption}</span>}
+          <BezelBadges snapshot={s} actions={actions} />
+        </div>
+      )}
+    </>
   );
 }

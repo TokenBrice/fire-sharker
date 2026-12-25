@@ -1,7 +1,26 @@
 import { FX_SCALE, PLAYFIELD_H_PX, PLAYFIELD_W_PX } from '@sim/constants';
+import { enemyOnAirLayer, type HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { computeCapsuleBeamEndpoints } from '@render/renderer';
 import type { TouchZone } from './hudStore';
+
+function isThreatHazard(h: Readonly<HazardSlot>): boolean {
+  switch (h.kind) {
+    case 'mortar_zone':
+    case 'slag_pool':
+    case 'cryo_zone':
+    case 'trench_wall':
+    case 'thermal_aura':
+    case 'solid_wall':
+    case 'vortex_field':
+      return true;
+    case 'slag_jet':
+    case 'lightning_column':
+      return h.damageSub > 0;
+    default:
+      return false;
+  }
+}
 
 // Guard a little beyond the silhouette so the button clears before contact,
 // including during shake, interpolation and high-speed needle fire.
@@ -19,11 +38,19 @@ export function updateTouchZones(zones: readonly TouchZone[], world: Readonly<Wo
       }
     }
     for (const h of world.pools.hazards) {
-      if (!h.active || (h.kind !== 'mortar_zone' && h.kind !== 'slag_pool' && h.kind !== 'cryo_zone' && h.kind !== 'trench_wall')) continue;
+      if (!h.active || !isThreatHazard(h)) continue;
       const x = h.x / FX_SCALE, y = h.y / FX_SCALE;
       const dx = (h.shape === 'rect' ? h.halfWFx : h.radiusFx) / FX_SCALE + 3;
       const dy = (h.shape === 'rect' ? h.halfHFx : h.radiusFx) / FX_SCALE + 3;
       if (x < l - dx || x > r + dx || y < t - dy || y > b + dy) continue;
+      zone.showOverlap('threat');
+      continue outer;
+    }
+    for (const e of world.pools.enemies) {
+      if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e)) continue;
+      const x = e.x / FX_SCALE, y = e.y / FX_SCALE;
+      const pad = Math.max(e.bodyRadiusFx, e.radiusFx) / FX_SCALE + 4;
+      if (x < l - pad || x > r + pad || y < t - pad || y > b + pad) continue;
       zone.showOverlap('threat');
       continue outer;
     }

@@ -3,7 +3,7 @@ import { updateTouchZones } from '@app/touchZones';
 import type { TouchZone } from '@app/hudStore';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { FX_SCALE as F } from '@sim/constants';
-import { allocEnemyBullet, allocHazard } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, allocHazard } from '@sim/state/pools';
 import { createWorldState } from '@sim/state/world';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 
@@ -70,6 +70,45 @@ describe('Slim overlays', () => {
     h.halfHFx = F * 32;
     expect(overlap()).toBe('threat');
     h.kind = 'bomb_blast';
+    expect(overlap()).toBe('clear');
+  });
+
+  it('fades for thermal_aura, hostile slag_jet/lightning_column, solid_wall, vortex_field and air-layer enemies', () => {
+    const { world, overlap } = setup();
+    const h = world.pools.hazards[allocHazard(world)]!;
+
+    Object.assign(h, { kind: 'thermal_aura', shape: 'circle', x: 230 * F, y: 315 * F, radiusFx: 18 * F, damageSub: 0 });
+    expect(overlap()).toBe('threat');
+
+    Object.assign(h, { kind: 'vortex_field', shape: 'circle', radiusFx: 20 * F });
+    expect(overlap()).toBe('threat');
+
+    Object.assign(h, { kind: 'solid_wall', shape: 'rect', halfWFx: 12 * F, halfHFx: 10 * F });
+    expect(overlap()).toBe('threat');
+
+    // Friendly slag_jet / lightning_column (damageSub === 0) stay clear; hostile ones (damageSub > 0) fade.
+    Object.assign(h, { kind: 'slag_jet', shape: 'rect', halfWFx: 12 * F, halfHFx: 30 * F, damageSub: 0 });
+    expect(overlap()).toBe('clear');
+    h.damageSub = 150;
+    expect(overlap()).toBe('threat');
+
+    Object.assign(h, { kind: 'lightning_column', damageSub: 0 });
+    expect(overlap()).toBe('clear');
+    h.damageSub = 150;
+    expect(overlap()).toBe('threat');
+    h.active = false;
+    expect(overlap()).toBe('clear');
+
+    // Air-layer live enemies fade the zone; ground-layer or submerged enemies do not.
+    const e = world.pools.enemies[allocEnemy(world)]!;
+    Object.assign(e, { x: 230 * F, y: 315 * F, hpSub: 1000, radiusFx: 10 * F, bodyRadiusFx: 10 * F, layer: 'ground' });
+    expect(overlap()).toBe('clear');
+    e.layer = 'air';
+    expect(overlap()).toBe('threat');
+    e.submergedState = 1;
+    expect(overlap()).toBe('clear');
+    e.submergedState = 0;
+    e.hpSub = 0;
     expect(overlap()).toBe('clear');
   });
 });

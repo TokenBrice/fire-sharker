@@ -59,3 +59,54 @@
   --drafting-grid-strong: rgb(63 214 240 / 0.14);
   --hard-shadow: 2px 2px 0 #000;
 }
+
+/* Color-vision-deficiency & High-Contrast UI token overrides (`data-cvd` on `.fs-root`). */
+[data-cvd='high_contrast'] {
+  --bg-0: #000000;
+  --bg-1: #05070c;
+  --bg-2: #0c111a;
+  --surface: #101722;
+  --surface-hi: #1b2636;
+  --surface-lo: #070a10;
+  --steel: #7a8fa8;
+  --steel-hi: #d0e2f5;
+  --ink-0: #ffffff;
+  --ink-1: #e6f0fa;
+  --ink-2: #b8c8da;
+  --focus: #ffffff;
+  --lock: #5ce8ff;
+  --cta: #ffd83d;
+  --cta-hi: #fff2a6;
+  --cta-ink: #000000;
+  --danger: #ff5c5c;
+  --ok: #4dff9e;
+  --info: #5ce8ff;
+  --lime: #d2ff4d;
+  --cobalt: #62b0ff;
+  --cobalt-bright: #b4dbff;
+  --p1-c: #ff5c5c;
+  --p2-c: #48dcff;
+}
+
+[data-cvd='deuteranopia'],
+[data-cvd='protanopia'] {
+  /* Red-green CVD: separate danger/P1 (vermilion-orange) from ok/P2 (sky-cyan). */
+  --danger: #ff6a2b;
+  --ok: #38c8ff;
+  --info: #78dcff;
+  --cta: #ffd83d;
+  --lime: #ffe45e;
+  --p1-c: #ff6a2b;
+  --p2-c: #38c8ff;
+}
+
+[data-cvd='tritanopia'] {
+  /* Blue-yellow CVD: separate danger/P1 (vivid rose-red) from ok/info/P2 (bright cyan-teal). */
+  --danger: #ff4769;
+  --ok: #2ee5d0;
+  --info: #3ce6e6;
+  --cta: #ff9c59;
+  --cobalt: #3ce6e6;
+  --p1-c: #ff4769;
+  --p2-c: #3ce6e6;
+}

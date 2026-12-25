@@ -27,10 +27,17 @@ export interface HostWindowAdapter {
   /**
    * Desktop: intercepts the close request, prevents the default close, waits for
    * `flushFn` bounded by `timeoutMs`, and destroys the window only after a clean
-   * flush. A flush that outlives the timeout keeps the window open and calls
-   * `onFlushTimeout` so the user can retry. Web: no-op. Returns an unlisten function.
+   * flush. Re-entrant close clicks while a flush is in flight are ignored. If the
+   * flush times out or rejects, the window stays open, `onFlushTimeout` or
+   * `onFlushError` is notified, and a subsequent close click force-destroys the
+   * window so the user is never trapped. Web: no-op. Returns an unlisten function.
    */
-  bindCloseFlush(flushFn: () => Promise<void>, timeoutMs?: number, onFlushTimeout?: () => void): () => void;
+  bindCloseFlush(
+    flushFn: () => Promise<void>,
+    timeoutMs?: number,
+    onFlushTimeout?: () => void,
+    onFlushError?: (err: unknown) => void,
+  ): () => void;
 }
 
 export interface HostWindowOptions {
@@ -88,19 +95,41 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
       URL.revokeObjectURL(url);
     },
 
-    bindCloseFlush(flushFn, timeoutMs = CLOSE_FLUSH_TIMEOUT_MS, onFlushTimeout) {
+    bindCloseFlush(flushFn, timeoutMs = CLOSE_FLUSH_TIMEOUT_MS, onFlushTimeout, onFlushError) {
       if (bridge === null) return () => undefined;
       let unlisten: (() => void) | null = null;
       let disposed = false;
+      let inFlight = false;
+      let forceCloseOnNext = false;
       const handler = async (event: TauriCloseRequestedEvent): Promise<void> => {
         event.preventDefault();
-        if ((await raceFlush(flushFn, timeoutMs)) === 'flushed') await bridge.window.destroy();
-        else onFlushTimeout?.();
+        if (inFlight) return;
+        inFlight = true;
+        try {
+          if (forceCloseOnNext) {
+            await bridge.window.destroy();
+            return;
+          }
+          if ((await raceFlush(flushFn, timeoutMs)) === 'flushed') {
+            await bridge.window.destroy();
+          } else {
+            forceCloseOnNext = true;
+            onFlushTimeout?.();
+          }
+        } catch (err: unknown) {
+          forceCloseOnNext = true;
+          onFlushError?.(err);
+        } finally {
+          inFlight = false;
+        }
       };
-      void bridge.window.onCloseRequested(handler).then((stop) => {
-        if (disposed) stop();
-        else unlisten = stop;
-      });
+      void bridge.window
+        .onCloseRequested(handler)
+        .then((stop) => {
+          if (disposed) stop();
+          else unlisten = stop;
+        })
+        .catch(() => undefined);
       return () => {
         disposed = true;
         unlisten?.();
@@ -114,7 +143,15 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
 function raceFlush(flushFn: () => Promise<void>, timeoutMs: number): Promise<FlushOutcome> {
   return new Promise<FlushOutcome>((resolve, reject) => {
     const timer = setTimeout(() => resolve('timeout'), timeoutMs);
-    flushFn().then(
+    let pending: Promise<void>;
+    try {
+      pending = flushFn();
+    } catch (err: unknown) {
+      clearTimeout(timer);
+      reject(err);
+      return;
+    }
+    pending.then(
       () => {
         clearTimeout(timer);
         resolve('flushed');

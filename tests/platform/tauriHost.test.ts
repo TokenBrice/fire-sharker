@@ -27,9 +27,12 @@ interface PackageJsonContract {
 }
 
 interface TauriConf {
+  readonly build: {
+    readonly beforeDevCommand: string;
+  };
   readonly app: {
     readonly withGlobalTauri: boolean;
-    readonly windows: readonly { readonly label?: string }[];
+    readonly windows: readonly { readonly label?: string; readonly backgroundColor?: string }[];
     readonly security: { readonly csp: string };
   };
 }
@@ -310,17 +313,80 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     expect(CLOSE_FLUSH_TIMEOUT_MS).toBe(1500);
   });
 
-  it('leaves the window open and propagates a rejected flush', async () => {
+  it('ignores re-entrant close clicks while a flush is already in flight', async () => {
+    const { adapter, mocks, dispatchClose } = createTauriHost();
+    let resolveFlush: () => void = () => undefined;
+    const flush = vi.fn<() => Promise<void>>(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFlush = resolve;
+        }),
+    );
+    adapter.bindCloseFlush(flush, 5000);
+    const firstEvent = { preventDefault: vi.fn() };
+    const secondEvent = { preventDefault: vi.fn() };
+    const first = dispatchClose(firstEvent);
+    const second = dispatchClose(secondEvent);
+    await second;
+    expect(firstEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(secondEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(mocks.destroy).not.toHaveBeenCalled();
+    resolveFlush();
+    await first;
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(mocks.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a second close click to force-destroy the window after a flush timeout', async () => {
+    vi.useFakeTimers();
+    const { adapter, mocks, dispatchClose } = createTauriHost();
+    const flush = vi.fn<() => Promise<void>>(() => new Promise<void>(() => undefined));
+    const onFlushTimeout = vi.fn();
+    adapter.bindCloseFlush(flush, undefined, onFlushTimeout);
+    const first = dispatchClose({ preventDefault: vi.fn() });
+    await vi.advanceTimersByTimeAsync(CLOSE_FLUSH_TIMEOUT_MS);
+    await first;
+    expect(onFlushTimeout).toHaveBeenCalledTimes(1);
+    expect(mocks.destroy).not.toHaveBeenCalled();
+    const secondEvent = { preventDefault: vi.fn() };
+    await dispatchClose(secondEvent);
+    expect(secondEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(mocks.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles a rejected flush cleanly via onFlushError and force-destroys on the second close click', async () => {
     const { adapter, mocks, dispatchClose } = createTauriHost();
     const onFlushTimeout = vi.fn();
-    adapter.bindCloseFlush(async () => {
-      throw new Error('disk full');
-    }, 5000, onFlushTimeout);
-    const event = { preventDefault: vi.fn() };
-    await expect(dispatchClose(event)).rejects.toThrow('disk full');
-    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    const onFlushError = vi.fn();
+    const boom = new Error('disk full');
+    const flush = vi.fn<() => Promise<void>>(async () => {
+      throw boom;
+    });
+    adapter.bindCloseFlush(flush, 5000, onFlushTimeout, onFlushError);
+    const firstEvent = { preventDefault: vi.fn() };
+    await expect(dispatchClose(firstEvent)).resolves.toBeUndefined();
+    expect(firstEvent.preventDefault).toHaveBeenCalledTimes(1);
     expect(mocks.destroy).not.toHaveBeenCalled();
     expect(onFlushTimeout).not.toHaveBeenCalled();
+    expect(onFlushError).toHaveBeenCalledTimes(1);
+    expect(onFlushError).toHaveBeenCalledWith(boom);
+    const secondEvent = { preventDefault: vi.fn() };
+    await expect(dispatchClose(secondEvent)).resolves.toBeUndefined();
+    expect(secondEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(mocks.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('swallows onCloseRequested registration rejections without an unhandled rejection', async () => {
+    const { bridge, mocks } = createMockBridge();
+    mocks.onCloseRequested.mockRejectedValue(new Error('listener failed'));
+    const adapter = createHostWindowAdapter({ bridge, doc: null });
+    const cleanup = adapter.bindCloseFlush(async () => undefined);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(() => cleanup()).not.toThrow();
   });
 
   it('unbinds a late-resolving listener immediately when cleanup ran first', async () => {
@@ -423,6 +489,13 @@ describe('desktop packaging contract — src-tauri/tauri.conf.json', () => {
     expect(csp.get('script-src-elem')).toEqual(["'self'", 'blob:']);
     expect(csp.get('worker-src')).toEqual(["'self'", 'blob:']);
     expect(conf.app.security.csp).not.toContain('unsafe-eval');
+  });
+
+  it('passes dev flags directly in beforeDevCommand (no stray --) and paints the dark window background', () => {
+    const conf = readJson<TauriConf>('src-tauri/tauri.conf.json');
+    expect(conf.build.beforeDevCommand).not.toMatch(/\s--\s/);
+    expect(conf.build.beforeDevCommand).toBe('pnpm dev --host 127.0.0.1 --port 5173 --strictPort');
+    expect(conf.app.windows[0]?.backgroundColor).toBe('#060a0f');
   });
 });
 

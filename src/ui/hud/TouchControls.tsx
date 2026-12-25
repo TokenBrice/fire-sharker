@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
-import { INPUT_BIT as BIT } from '@sim/constants';
+import { INPUT_BIT as BIT, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { formatSeconds } from '../format';
 import { fittedActiveModule, formatBombStock } from './activeModule';
 import { useTouchZones } from './useTouchZones';
@@ -22,6 +22,17 @@ type Props = {
 };
 
 const COMPASS_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+const STASIS_ACTIVE_TICKS = Math.round(
+  SYSTEM_MODULE_PARAMS.stasisGaugeMax / Math.max(1, SYSTEM_MODULE_PARAMS.stasisDrainPerTick),
+);
+
+function safeCapture(target: HTMLElement, pointerId: number): void {
+  try {
+    target.setPointerCapture?.(pointerId);
+  } catch {
+    // Synthetic or already-released pointers can throw NotFoundError.
+  }
+}
 
 export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   const [relative] = useState(() =>
@@ -133,7 +144,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   function handleStickDown(e: PointerEvent<HTMLDivElement>) {
     if (stickPointer.current !== null || e.button !== 0) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeCapture(e.currentTarget, e.pointerId);
     const box = e.currentTarget.getBoundingClientRect();
     const next = startTouchStick(e.clientX - box.left, e.clientY - box.top, {
       width: box.width,
@@ -155,6 +166,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
       // A relative pad follows the contact without suggesting a sustained heading.
       const cursor = startTouchStick(e.clientX - box.left, e.clientY - box.top, box);
       applyStickVisual(cursor, box.width, box.height);
+      publish();
       return;
     }
     const diameter = stickRef.current?.offsetWidth || 132;
@@ -184,10 +196,10 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
     variant: 'bomb' | 'fire' | 'boost',
     sublabel: string,
     description: string,
-    opts: { hold?: boolean; empty?: boolean; cooldown?: boolean } = {},
+    opts: { hold?: boolean; empty?: boolean; cooldown?: boolean; active?: boolean } = {},
   ) {
     const pressed = (heldButtons & bit) !== 0;
-    const unavailable = opts.empty || opts.cooldown;
+    const unavailable = opts.empty || opts.cooldown || opts.active;
     // Keep receiving pointerup/keyup when a press spends the last charge.
     const blocked = unavailable && !pressed;
     return (
@@ -199,6 +211,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
         aria-disabled={blocked || undefined}
         aria-pressed={opts.hold ? pressed : undefined}
         data-pressed={pressed ? 'true' : undefined}
+        data-active={opts.active ? 'true' : undefined}
         data-empty={opts.empty ? 'true' : undefined}
         data-cooldown={opts.cooldown ? 'true' : undefined}
         onKeyDown={(e) => {
@@ -224,7 +237,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
         onPointerDown={(e) => {
           e.preventDefault();
           if (blocked || e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
+          safeCapture(e.currentTarget, e.pointerId);
           fingers.current.set(e.pointerId, bit);
           publish();
         }}
@@ -246,6 +259,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   const stock = formatBombStock(pilot);
   const active = fittedActiveModule(pilot.modules);
   const recharging = !pilot.stasisActive && pilot.stasisPercent < 100;
+  const stasisRemaining = formatSeconds(Math.round((pilot.stasisPercent / 100) * STASIS_ACTIVE_TICKS));
   const cooldown = pilot.activeCooldownTicks > 0 ? formatSeconds(pilot.activeCooldownTicks) : null;
   useTouchZones(padRef, controlsRef, slim ? watch : undefined,
     [showFire, active?.id, pilot.maxBombs > 0].join('/'));
@@ -304,16 +318,20 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
         </button>
         {pilot.maxBombs > 0 && actionButton(
           'Bomb', BIT.BOMB, 'bomb', `×${stock}`,
-          `${stock} of ${pilot.maxBombs} bombs remaining. Hold and release to detonate.`,
+          `${stock} of ${pilot.maxBombs} bombs remaining. Tap to detonate.`,
           { empty: pilot.bombs <= 0 },
         )}
         {showFire && actionButton('Fire', BIT.FIRE, 'fire', 'HOLD', 'Hold to fire.', { hold: true })}
         {active && (active.gauge
           ? actionButton(
               active.button, BIT.ACTIVE, 'boost',
-              pilot.stasisActive ? 'ON' : pilot.stasisPercent >= 100 ? 'RDY' : `${pilot.stasisPercent}%`,
-              `${pilot.stasisPercent}% charge. ${pilot.stasisActive ? 'Field active.' : recharging ? 'Recharging.' : 'Ready.'} Tap to use.`,
-              { cooldown: recharging },
+              pilot.stasisActive ? stasisRemaining : pilot.stasisPercent >= 100 ? 'RDY' : `${pilot.stasisPercent}%`,
+              pilot.stasisActive
+                ? `${pilot.stasisPercent}% charge. Field active.`
+                : recharging
+                  ? `${pilot.stasisPercent}% charge. Recharging.`
+                  : `${pilot.stasisPercent}% charge. Ready. Tap to use.`,
+              { cooldown: recharging, active: pilot.stasisActive },
             )
           : actionButton(
               active.button, BIT.ACTIVE, 'boost', cooldown ?? 'RDY',

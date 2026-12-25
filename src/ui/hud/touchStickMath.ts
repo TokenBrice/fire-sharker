@@ -107,6 +107,8 @@ export function moveTouchStick(
 // distance per tick (chassis, Precision Dodge, Strafe Rails and other modifiers).
 const TRAVEL_PER_TICK = 2; // CSS px
 export const MAX_TRAVEL_TICKS = 12;
+const SECTOR_UNIT_X = [1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2, 0, Math.SQRT1_2] as const;
+const SECTOR_UNIT_Y = [0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2] as const;
 
 /** One instance per contact. Dropping the contact discards all unconsumed travel. */
 export class RelativeTravel {
@@ -137,11 +139,14 @@ export class RelativeTravel {
   consume(): number {
     const distance = Math.hypot(this.dx, this.dy);
     if (distance < TRAVEL_PER_TICK / 2) return 0;
-    const mask = TOUCH_STICK_DIRECTIONS[sectorFor(this.dx, this.dy)]!;
-    const remaining = Math.max(0, 1 - TRAVEL_PER_TICK / distance);
-    this.dx *= remaining;
-    this.dy *= remaining;
-    return mask;
+    const sector = sectorFor(this.dx, this.dy);
+    const ux = SECTOR_UNIT_X[sector]!;
+    const uy = SECTOR_UNIT_Y[sector]!;
+    // Subtract only the emitted direction vector so shallow drags carry their minor-axis remainder.
+    const step = Math.min(TRAVEL_PER_TICK, this.dx * ux + this.dy * uy);
+    this.dx -= ux * step;
+    this.dy -= uy * step;
+    return TOUCH_STICK_DIRECTIONS[sector]!;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import qrcode from 'qrcode-generator';
 import type { HudSnapshot } from '@app/hudStore';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
@@ -15,11 +15,18 @@ type Props = {
   back(): void;
 };
 
-const controls = ['campaign', 'create', 'code', 'join', 'copy', 'qr', 'aircraft', 'ready', 'back'] as const;
-type Control = (typeof controls)[number];
+type Control = 'campaign' | 'create' | 'code' | 'join' | 'copy' | 'qr' | 'aircraft' | 'ready' | 'back';
 type Item = (control: Control, disabled?: boolean) => FocusNavItemProps;
 
-function Invitation({ code, item }: { code: string; item: Item }) {
+function Invitation({
+  code,
+  item,
+  onFieldKeyDown,
+}: {
+  code: string;
+  item: Item;
+  onFieldKeyDown: (e: ReactKeyboardEvent<HTMLElement>, nextControl: Control) => void;
+}) {
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('room', code);
   const link = url.href;
@@ -36,7 +43,13 @@ function Invitation({ code, item }: { code: string; item: Item }) {
       <p>
         Room <strong>{code}</strong>
       </p>
-      <input aria-label="Invite link" readOnly value={link} onFocus={(e) => e.target.select()} />
+      <input
+        aria-label="Invite link"
+        readOnly
+        value={link}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => onFieldKeyDown(e, 'copy')}
+      />
       <div className="fs-room-row">
         <button
           {...item('copy')}
@@ -70,15 +83,32 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
   const [pending, setPending] = useState(false);
   const localReady = pending || !!room?.ready[room.pilot];
   const { containerRef, onConfirm } = useClickOnConfirm();
-  const initial = controls.indexOf(available ? (invite ? 'join' : 'create') : 'back');
+
+  const showJoinCreate = (!room || room.status === 'ended') && available;
+  const showLobby = room?.status === 'lobby';
+  const showInvite = showLobby && room.pilot === 0;
+  const mountedControls = useMemo<readonly Control[]>(() => {
+    const list: Control[] = [];
+    if (showJoinCreate) list.push('campaign', 'create', 'code', 'join');
+    if (showInvite) list.push('copy', 'qr');
+    if (showLobby) list.push('aircraft', 'ready');
+    list.push('back');
+    return list;
+  }, [showJoinCreate, showInvite, showLobby]);
+
+  const indexOf = (control: Control): number => mountedControls.indexOf(control);
+  const initialControl: Control = showJoinCreate ? (invite ? 'join' : 'create') : showLobby && !localReady ? 'ready' : 'back';
+  const initial = Math.max(0, indexOf(initialControl));
+
   const { getItemProps, setFocusedIndex } = useFocusNav({
-    itemCount: controls.length,
+    itemCount: mountedControls.length,
     initialIndex: initial,
     onConfirm,
     onCancel: back,
     onAdjust(index, dir) {
-      if (controls[index] === 'campaign') setCampaign(campaign === 'core' ? 'classic' : 'core');
-      else if (controls[index] === 'aircraft' && !localReady) {
+      const control = mountedControls[index];
+      if (control === 'campaign') setCampaign(campaign === 'core' ? 'classic' : 'core');
+      else if (control === 'aircraft' && !localReady) {
         const order = WEAPON_PLANE_ORDER;
         setWeapon(order[(order.indexOf(weapon) + dir + order.length) % order.length]!);
       } else return false;
@@ -87,16 +117,44 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
   });
   // Keep native Tab order and text editing alongside Flight Deck pad navigation.
   const item: Item = (control, disabled = false) => ({
-    ...getItemProps(controls.indexOf(control), { disabled }),
+    ...getItemProps(Math.max(0, indexOf(control)), { disabled }),
     tabIndex: disabled ? -1 : 0,
     // Moving a pointer past this form must not steal focus while typing a code.
     onPointerMove: () => {},
   });
+
+  const onFieldKeyDown = (e: ReactKeyboardEvent<HTMLElement>, nextControl: Control): void => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      const backIdx = indexOf('back');
+      if (backIdx >= 0) setFocusedIndex(backIdx);
+      else e.currentTarget.blur();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      const nextIdx = indexOf(nextControl);
+      const backIdx = indexOf('back');
+      const targetIdx = nextIdx >= 0 ? nextIdx : backIdx;
+      if (targetIdx >= 0) setFocusedIndex(targetIdx);
+      else e.currentTarget.blur();
+    }
+  };
+
   useEffect(() => {
     if (room?.status !== 'lobby') setPending(false);
-    if (room?.status === 'lobby') setFocusedIndex(controls.indexOf('ready'));
-    else if (room?.status === 'ended') setFocusedIndex(initial);
-  }, [room?.status, initial, setFocusedIndex]);
+    const backIdx = indexOf('back');
+    if (room?.status === 'connecting' || (room?.status === 'lobby' && localReady)) {
+      if (backIdx >= 0) setFocusedIndex(backIdx);
+    } else if (room?.status === 'lobby') {
+      const readyIdx = indexOf('ready');
+      if (readyIdx >= 0) setFocusedIndex(readyIdx);
+    } else if (room?.status === 'ended') {
+      setFocusedIndex(initial);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on room state & mounted layout
+  }, [room?.status, localReady, initial, mountedControls, setFocusedIndex]);
+
   const join = () => {
     const valid = /^[0-9A-F]{8}$/.test(code.trim());
     setValidCode(valid);
@@ -111,12 +169,17 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
             (room ? 'Wingmate connected.' : 'Two pilots, one campaign. Each pilot flies on their own device.')}
         </p>
         {!available && <p role="alert">Online rooms are unavailable on this host.</p>}
-        {(!room || room.status === 'ended') && available && (
+        {showJoinCreate && (
           <>
             <section>
               <label>
                 Campaign{' '}
-                <select {...item('campaign')} value={campaign} onChange={(e) => setCampaign(e.target.value as typeof campaign)}>
+                <select
+                  {...item('campaign')}
+                  value={campaign}
+                  onChange={(e) => setCampaign(e.target.value as typeof campaign)}
+                  onKeyDown={(e) => onFieldKeyDown(e, 'create')}
+                >
                   <option value="core">Core</option>
                   <option value="classic">Classic</option>
                 </select>
@@ -139,6 +202,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
                   maxLength={8}
                   autoCapitalize="characters"
                   spellCheck={false}
+                  onKeyDown={(e) => onFieldKeyDown(e, 'join')}
                   onChange={(e) => {
                     setCode(e.target.value.toUpperCase());
                     setValidCode(true);
@@ -150,9 +214,9 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
             </form>
           </>
         )}
-        {room?.status === 'lobby' && (
+        {showLobby && (
           <>
-            {room.pilot === 0 && <Invitation code={room.code} item={item} />}
+            {showInvite && <Invitation code={room.code} item={item} onFieldKeyDown={onFieldKeyDown} />}
             <section>
               <h2>{room.campaign === 'core' ? 'Core' : 'Classic'} campaign</h2>
               <label>
@@ -161,6 +225,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
                   {...item('aircraft', localReady)}
                   value={weapon}
                   disabled={localReady}
+                  onKeyDown={(e) => onFieldKeyDown(e, localReady ? 'back' : 'ready')}
                   onChange={(e) => setWeapon(e.target.value as WeaponId)}
                 >
                   {WEAPON_PLANE_ORDER.map((id) => (

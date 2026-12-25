@@ -5,7 +5,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
-import { normalizeNavGamepad } from '../nav/useFocusNav';
+import { normalizeNavGamepad, useModalFocusTrap } from '../nav/useFocusNav';
 import { cx } from '../kit';
 
 // Static string-literal `new URL(..., import.meta.url).href` calls so Vite bundles & hashes every PNG cleanly!
@@ -190,10 +190,14 @@ export interface V8AttractScreenProps {
  */
 export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
   const touch = useTouchLayout();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const startBtnRef = useRef<HTMLButtonElement | null>(null);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  useModalFocusTrap(dialogRef, true);
 
   useEffect(() => {
+    startBtnRef.current?.focus({ preventScroll: true });
     let dismissed = false;
     const trigger = (): void => {
       if (dismissed) return;
@@ -244,9 +248,12 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
 
   return (
     <div
+      ref={dialogRef}
       className="fs-v8-attract"
       data-testid="v8-attract-screen"
-      role="presentation"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Fire Sharker"
       onClick={onDismiss}
     >
       <div className="fs-v8-attract-art" aria-hidden="true">
@@ -257,7 +264,18 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
           <V8TitleLogo testId="v8-attract-logo" />
         </div>
         <div className="fs-v8-attract-bottom">
-          <V8PressStartPrompt testId="v8-attract-press-start" />
+          <button
+            ref={startBtnRef}
+            type="button"
+            className="fs-v8-press-start"
+            data-testid="v8-attract-press-start"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss();
+            }}
+          >
+            PRESS START
+          </button>
           <span className="fs-v8-attract-hint">{touch ? 'TAP TO START' : 'ENTER · SPACE · CLICK OR GAMEPAD A'}</span>
           <span className="fs-v8-attract-meta">
             1P SOLO · 2P CO-OP<span> · </span>

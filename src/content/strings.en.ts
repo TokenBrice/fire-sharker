@@ -12,7 +12,7 @@ interface Entry {
 }
 
 export const STRINGS_EN = {
-  // v0.7 Flight Deck — the five weapon-bound aircraft (`WEAPON_PLANE_ORDER`; picking a weapon IS picking a plane).
+  // v0.7 Flight Deck — the six weapon-bound aircraft (`WEAPON_PLANE_ORDER`; picking a weapon IS picking a plane).
   weaponPlanes: Object.fromEntries(
     WEAPON_PLANE_ORDER.map((id) => [
       id,
@@ -34,11 +34,11 @@ export const STRINGS_EN = {
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',
-      desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). With Choke, FOCUS narrows the fan at any range.',
+      desc: '3-class ballistic fan (3–17 shots across a 12°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). With Choke, FOCUS narrows the fan at any range.',
     },
     wpn_seeker: {
       name: 'Volt Wing-Pods',
-      desc: 'Hull twin cannon plus 1–4 trailing swivel wing-pods (204–1,170 DPS, 0% falloff, 360 px reach). Focus locks pod formation for micro-dodging. NO BOMB BAY (0/0): bomb pickups convert to Score & Capacitor.',
+      desc: 'Hull twin cannon plus 1–4 trailing swivel wing-pods (240–1,200 DPS, 0% falloff, 360 px reach). Focus locks pod formation for micro-dodging. NO BOMB BAY (0/0): bomb pickups convert to Score & Capacitor.',
     },
     wpn_flamer: {
       name: 'Fire Shark Flamer',
@@ -304,7 +304,7 @@ export const STRINGS_EN = {
     gamepadAudioUnlock: 'PRESS KEY / CLICK TO ENABLE AUDIO',
   } satisfies Record<string, string>,
 
-  // v0.7 Doctrine Kits — 15 curated family presets (5 planes x 3 Overhaul families), in `DOCTRINE_KIT_ORDER`.
+  // v0.7 Doctrine Kits — 18 curated family presets (6 planes x 3 Overhaul families), in `DOCTRINE_KIT_ORDER`.
   doctrineKits: Object.fromEntries(
     DOCTRINE_KIT_ORDER.map((id) => [
       id,

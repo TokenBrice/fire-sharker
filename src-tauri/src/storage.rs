@@ -41,7 +41,9 @@ impl StoreLock {
     }
 
     pub fn export_file(&self, filename: &str, contents: &str) -> Result<String, String> {
-        sanitize_basename(filename).and_then(|name| export_file(&self.dir, &name, contents))
+        let _guard = self.lock()?;
+        let name = sanitize_basename(filename)?;
+        export_file(&self.dir, &name, contents)
     }
 
     /// Serializes read/modify/replace cycles across every command invocation.
@@ -75,11 +77,19 @@ fn is_valid_store(raw: &str) -> bool {
     versioned(&Value::Object(doc))
 }
 
-/// `Ok(None)` only when `path` does not exist; any other read failure is surfaced.
-fn read_optional(path: &Path) -> Result<Option<String>, String> {
+enum StoredDoc {
+    Missing,
+    InvalidUtf8,
+    Text(String),
+}
+
+/// Reads a store file, distinguishing `NotFound` and `InvalidData` (corrupt non-UTF-8
+/// bytes) from unexpected I/O errors so callers can fall back to `.bak`.
+fn read_optional(path: &Path) -> Result<StoredDoc, String> {
     match fs::read_to_string(path) {
-        Ok(raw) => Ok(Some(raw)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(raw) => Ok(StoredDoc::Text(raw)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StoredDoc::Missing),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Ok(StoredDoc::InvalidUtf8),
         Err(e) => Err(format!("failed to read {}: {e}", path.display())),
     }
 }
@@ -99,43 +109,45 @@ fn sync_dir(dir: &Path) {
 #[cfg(not(unix))]
 fn sync_dir(_dir: &Path) {}
 
-/// A missing primary is a fresh install. A corrupt primary recovers from the
-/// validated `.bak`; if both are unreadable the error is surfaced so the caller
-/// never mistakes a damaged store for an empty one and overwrites it.
+/// Only when both primary and `.bak` are absent is it a fresh install (`Ok(None)`).
+/// A missing or corrupt (including non-UTF-8) primary recovers from the validated
+/// `.bak`; if `.bak` is corrupt or absent when primary is damaged, the error is
+/// surfaced so the caller never mistakes a damaged store for an empty one.
 fn read_store(dir: &Path) -> Result<Option<String>, String> {
     let primary = dir.join(STORE_FILE_NAME);
     let backup = backup_path(&primary);
-    let Some(raw) = read_optional(&primary)? else {
-        return Ok(None);
-    };
-    if is_valid_store(&raw) {
-        return Ok(Some(raw));
-    }
-    match read_optional(&backup)? {
-        Some(bak) if is_valid_store(&bak) => Ok(Some(bak)),
-        Some(_) => Err(format!(
-            "store and backup are both corrupt: {} and {}",
-            primary.display(),
-            backup.display()
-        )),
-        None => Err(format!("store is corrupt and no backup exists: {}", primary.display())),
+    match read_optional(&primary)? {
+        StoredDoc::Text(raw) if is_valid_store(&raw) => Ok(Some(raw)),
+        StoredDoc::Missing => match read_optional(&backup)? {
+            StoredDoc::Text(bak) if is_valid_store(&bak) => Ok(Some(bak)),
+            StoredDoc::Missing => Ok(None),
+            StoredDoc::Text(_) | StoredDoc::InvalidUtf8 => {
+                Err(format!("store is missing and backup is corrupt: {}", backup.display()))
+            }
+        },
+        StoredDoc::Text(_) | StoredDoc::InvalidUtf8 => match read_optional(&backup)? {
+            StoredDoc::Text(bak) if is_valid_store(&bak) => Ok(Some(bak)),
+            StoredDoc::Missing => {
+                Err(format!("store is corrupt and no backup exists: {}", primary.display()))
+            }
+            StoredDoc::Text(_) | StoredDoc::InvalidUtf8 => Err(format!(
+                "store and backup are both corrupt: {} and {}",
+                primary.display(),
+                backup.display()
+            )),
+        },
     }
 }
 
-/// Temp file → fsync → back up the validated primary → atomic replace → dir sync.
+/// Primary temp file → fsync → atomic fsynced `.bak` replacement of the validated
+/// primary → atomic primary replace → dir sync.
 fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
     if !is_valid_store(payload) {
         return Err("refusing to write a store payload with an invalid envelope".to_string());
     }
     let target = dir.join(STORE_FILE_NAME);
-    // Only a validated primary is promoted to `.bak`, so a corrupt primary never
-    // overwrites the last known-good backup.
-    if let Some(existing) = read_optional(&target)? {
-        if is_valid_store(&existing) {
-            fs::copy(&target, backup_path(&target))
-                .map_err(|e| format!("failed to back up {}: {e}", target.display()))?;
-        }
-    }
+    // Write and fsync the new primary temp file first so a write failure never
+    // disturbs either the existing primary or the last known-good backup.
     let mut temp = NamedTempFile::new_in(dir)
         .map_err(|e| format!("failed to create temp file in {}: {e}", dir.display()))?;
     temp.write_all(payload.as_bytes())
@@ -143,6 +155,26 @@ fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
     temp.as_file()
         .sync_all()
         .map_err(|e| format!("failed to fsync store temp file: {e}"))?;
+    // Only a validated primary is promoted to `.bak`, atomically via its own
+    // fsynced temp file, so a corrupt or non-UTF-8 primary never overwrites `.bak`.
+    if let StoredDoc::Text(existing) = read_optional(&target)? {
+        if is_valid_store(&existing) {
+            let backup = backup_path(&target);
+            let mut bak_temp = NamedTempFile::new_in(dir)
+                .map_err(|e| format!("failed to create backup temp file in {}: {e}", dir.display()))?;
+            bak_temp
+                .write_all(existing.as_bytes())
+                .map_err(|e| format!("failed to write backup payload: {e}"))?;
+            bak_temp
+                .as_file()
+                .sync_all()
+                .map_err(|e| format!("failed to fsync backup temp file: {e}"))?;
+            bak_temp
+                .persist(&backup)
+                .map_err(|e| format!("failed to replace {}: {e}", backup.display()))?;
+            sync_dir(dir);
+        }
+    }
     temp.persist(&target)
         .map_err(|e| format!("failed to replace {}: {e}", target.display()))?;
     sync_dir(dir);
@@ -166,17 +198,39 @@ fn export_file(dir: &Path, name: &str, contents: &str) -> Result<String, String>
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// Accepts a bare file name only. `Path::file_name` strips any directory component
-/// so the result is always written inside `exports/`; backslashes, `:` (drive /
-/// alternate data streams) and control characters are rejected on every host so the
-/// rule is identical on Windows and POSIX.
+fn is_windows_reserved_stem(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
+    let upper = stem.to_ascii_uppercase();
+    match upper.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" => true,
+        s if s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) => {
+            matches!(s.as_bytes()[3], b'1'..=b'9')
+        }
+        _ => false,
+    }
+}
+
+/// Accepts a bare file name only. `Path::file_name` strips any POSIX directory
+/// component so the result is always written inside `exports/`; backslashes,
+/// colons (drive / ADS), Windows-illegal characters, trailing dots/spaces,
+/// control characters and Windows reserved device stems are rejected on every
+/// host so the rule is identical on Windows and POSIX.
 fn sanitize_basename(filename: &str) -> Result<String, String> {
-    let trimmed = filename.trim();
-    match Path::new(trimmed).file_name().and_then(|s| s.to_str()) {
+    if filename.is_empty()
+        || filename.contains(['\\', ':'])
+        || filename.ends_with(['/', '.', ' '])
+    {
+        return Err(format!("export_file: unsafe file name {filename:?}"));
+    }
+    match Path::new(filename).file_name().and_then(|s| s.to_str()) {
         Some(name)
             if !name.is_empty()
-                && !trimmed.contains(['\\', ':'])
-                && !name.chars().any(char::is_control) =>
+                && !name.ends_with(['.', ' '])
+                && !name.chars().any(|c| {
+                    c.is_control()
+                        || matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':' | '/' | '\\')
+                })
+                && !is_windows_reserved_stem(name) =>
         {
             Ok(name.to_string())
         }
@@ -279,6 +333,40 @@ mod tests {
     }
 
     #[test]
+    fn invalid_utf8_primary_recovers_from_backup_and_never_clobbers_it_on_write() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        let backup = backup_path(&primary);
+        store.write_atomic(V1).unwrap();
+        store.write_atomic(V2).unwrap();
+        fs::write(&primary, b"\xff\xfe").unwrap();
+        assert_eq!(store.read(), Ok(Some(V1.to_string())));
+        store.write_atomic(V2).unwrap();
+        assert_eq!(fs::read_to_string(&backup).unwrap(), V1);
+        assert_eq!(store.read(), Ok(Some(V2.to_string())));
+    }
+
+    #[test]
+    fn missing_primary_recovers_from_backup_and_errors_when_backup_is_corrupt() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        let backup = backup_path(&primary);
+        store.write_atomic(V1).unwrap();
+        store.write_atomic(V2).unwrap();
+        fs::remove_file(&primary).unwrap();
+        assert_eq!(store.read(), Ok(Some(V1.to_string())));
+
+        fs::write(&backup, "{ corrupt").unwrap();
+        assert!(store.read().unwrap_err().contains("backup is corrupt"));
+
+        fs::write(&backup, b"\xff\xfe").unwrap();
+        assert!(store.read().unwrap_err().contains("backup is corrupt"));
+
+        fs::remove_file(&backup).unwrap();
+        assert_eq!(store.read(), Ok(None));
+    }
+
+    #[test]
     fn export_sanitizes_basename_and_writes_atomically() {
         let store = temp_store();
         let saved = store.export_file("../../etc/passwd.json", "{}").unwrap();
@@ -288,5 +376,29 @@ mod tests {
             assert!(store.export_file(bad, "{}").is_err(), "{bad:?} must be rejected");
         }
         assert_eq!(fs::read_dir(store.dir.join(EXPORTS_DIR_NAME)).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn export_rejects_windows_reserved_stems_illegal_chars_and_trailing_dots_or_spaces() {
+        let store = temp_store();
+        let reserved = [
+            "CON", "con", "Con.json", "PRN", "prn.txt", "AUX", "aux.log", "NUL", "nul.json",
+            "NUL.foo.bar", "CON .txt", "COM1", "com5.json", "COM9", "LPT1", "lpt4.txt",
+            "LPT9.json", "../../etc/CON.json",
+        ];
+        for bad in reserved {
+            assert!(store.export_file(bad, "{}").is_err(), "reserved stem {bad:?} must be rejected");
+        }
+        let illegal = [
+            "a<b.json", "a>b.json", "a\"b.json", "a|b.json", "a?b.json", "a*b.json",
+            "foo/", "foo/.", "replay.json.", "replay.json..", "replay.json ", "replay.json  ", "...",
+        ];
+        for bad in illegal {
+            assert!(store.export_file(bad, "{}").is_err(), "illegal name {bad:?} must be rejected");
+        }
+        for ok in ["console.json", "null.json", "COM0.json", "COM10.json", "LPT0.json", "LPT10.json"] {
+            let saved = store.export_file(ok, "{}").unwrap();
+            assert!(saved.ends_with(&format!("{EXPORTS_DIR_NAME}/{ok}")), "{saved}");
+        }
     }
 }

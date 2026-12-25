@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { GameActions, HudSnapshot } from '@app/hudStore';
+import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { CombatFrame } from '@ui/hud/CombatFrame';
 import { PRECISION_DODGE_DESC } from '@ui/format';
 import { useTouchLayout } from '@ui/useTouchLayout';
@@ -162,5 +164,60 @@ describe('Combat telemetry', () => {
   it('explains Focus inputs, base movement, core visibility and refit effects', () => {
     expect(PRECISION_DODGE_DESC).toMatch(/Hold on keyboard or gamepad.*Tap Focus to toggle on touch/);
     expect(PRECISION_DODGE_DESC).toContain('Focus halves base speed and shows your core. Refits can change your fire.');
+  });
+
+  it('displays the real UNIT plane code on the tactical scope and renders Cobalt Glaive 5-pip Kinetic Tempo HUD readout', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const root = frame({ pilots: [createPilotHudFixture(0, { weaponId, kineticTempo: 3 }), createPilotHudFixture(1)] });
+      expect(root.querySelector('.fs-v8-radar-meta')?.textContent).toContain(`UNIT ${WEAPON_PLANES[weaponId].code}`);
+      expect(root.textContent).not.toContain('UNIT FS-08');
+      if (weaponId === 'wpn_chakram') {
+        expect(root.querySelector('[data-testid="hud-tempo-p1"]')?.getAttribute('data-tempo')).toBe('3');
+        expect(root.querySelectorAll('[data-testid="hud-tempo-pips-p1"] i.on')).toHaveLength(3);
+        expect(root.querySelector('[data-testid="v8-wing-tempo"]')?.getAttribute('data-tempo')).toBe('3');
+        expect(root.querySelectorAll('[data-testid="v8-wing-tempo"] i.is-on')).toHaveLength(3);
+      } else {
+        expect(root.querySelector('[data-testid="hud-tempo-p1"]')).toBeNull();
+        expect(root.querySelector('[data-testid="v8-wing-tempo"]')).toBeNull();
+      }
+    }
+  });
+
+  it('marks the left wing cabinet has-dossier during boss encounters and blurs bezel F11/ESC buttons on click', () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const bossRoot = frame({
+      boss: { ...createHudFixture().boss, active: true, bossId: 'boss_s1_colossus' },
+    });
+    expect(bossRoot.querySelector('[data-testid="v8-wing-cabinet-left"]')?.classList.contains('has-dossier')).toBe(true);
+
+    const actions = { toggleFullscreen: vi.fn(), setPaused: vi.fn() } as unknown as GameActions;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(CombatFrame, {
+      snapshot: createHudFixture({ screen: 'combat' }),
+      actions,
+      canvasMountRef: { current: null },
+    })));
+    try {
+      const fsBtn = host.querySelector<HTMLButtonElement>('[data-testid="btn-fullscreen"]')!;
+      const pauseBtn = host.querySelector<HTMLButtonElement>('[data-testid="btn-pause"]')!;
+      act(() => {
+        fsBtn.focus();
+        fsBtn.click();
+      });
+      expect(actions.toggleFullscreen).toHaveBeenCalledOnce();
+      expect(document.activeElement).not.toBe(fsBtn);
+
+      act(() => {
+        pauseBtn.focus();
+        pauseBtn.click();
+      });
+      expect(actions.setPaused).toHaveBeenCalledWith(true);
+      expect(document.activeElement).not.toBe(pauseBtn);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
   });
 });

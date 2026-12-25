@@ -12,7 +12,7 @@
 //                               persisted `legacyThreatUnlocked: true` flag from a pre-expansion
 //                               legacy save that cleared `boss_s6_otakebi`): ONE gate that unlocks
 //                               every rank 0..5 at once. Per-plane clears are badge telemetry, never a gate.
-//   - 30-badge Threat grid   ← `maxThreatClearedByPlane` (5 planes × ranks 0..5).
+//   - 36-badge Threat grid   ← `maxThreatClearedByPlane` (6 planes × ranks 0..5).
 //   - "My Last Build"        ← `practiceSnapshots[weaponId]`.
 //
 // `maxThreatClearedByPlane` keeps `storageV4.ts` semantics: an integer clamped to `0..5` whose fresh
@@ -34,11 +34,8 @@ import { WEAPON_PLANE_ORDER } from './weaponPlanes';
 
 /** Profile fields the access rules read (a full `ProfileSaveV4` is always assignable). */
 export type ProfileAccessProfile = Readonly<
-  Pick<ProfileSaveV4, 'reachedBossIds' | 'clearedBossIds' | 'maxThreatClearedByPlane' | 'practiceSnapshots'>
+  Pick<ProfileSaveV4, 'reachedBossIds' | 'clearedBossIds' | 'maxThreatClearedByPlane' | 'practiceSnapshots' | 'legacyThreatUnlocked' | 'clearedCampaignPlanes'>
 > & {
-  /** Persisted migration flag stamped by `storageV4` when a pre-expansion legacy save had cleared S6. */
-  readonly legacyThreatUnlocked?: boolean;
-  readonly clearedCampaignPlanes?: readonly WeaponId[];
   readonly lastP1Weapon?: WeaponId;
 };
 
@@ -191,7 +188,7 @@ export function getMaxSelectableThreatRank(profile: ProfileAccessProfile): 0 | t
 }
 
 /* ------------------------------------------------------------------ */
-/* 30-badge Threat grid (derived from `clearedBossIds` + `maxThreatClearedByPlane`) */
+/* 36-badge Threat grid (derived from `clearedBossIds` + `maxThreatClearedByPlane`) */
 /* ------------------------------------------------------------------ */
 
 /** Full-campaign bosses whose clear records a per-plane Threat clear (`storageV4` settlement). */
@@ -204,16 +201,23 @@ export const CAMPAIGN_FINAL_BOSS_ORDER: readonly BossId[] = [
 export type ThreatBadgeRows = Readonly<Record<WeaponId, readonly boolean[]>>;
 
 export interface ThreatBadgeGrid {
-  /** The 5 × 6 badge matrix. */
+  /** The 6 × 6 badge matrix. */
   readonly cleared: ThreatBadgeRows;
   /**
-   * Highest Threat rank cleared per plane — the raw storage value (`0..5`). `0` is the storage floor
-   * (`createDefaultThreatByPlane`), NOT a distinct "never cleared" state; read `cleared` to know
-   * whether any badge is on record.
+   * Highest Threat rank cleared per plane — clamped to `0..5` (defaulting missing/invalid entries to `0`).
+   * `0` is the storage floor (`createDefaultThreatByPlane`), NOT a distinct "never cleared" state; read
+   * `cleared` to know whether any badge is on record.
    */
   readonly highestRankByPlane: Readonly<Record<WeaponId, number>>;
-  /** Lit cells across all 5 planes, `0..30`. */
+  /** Lit cells across all 6 planes, `0..36`. */
   readonly totalCleared: number;
+}
+
+function clampThreatRank(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  if (raw <= 0) return 0;
+  if (raw >= MAX_THREAT_RANK_V4) return MAX_THREAT_RANK_V4;
+  return raw | 0;
 }
 
 function perPlane<T>(build: (weaponId: WeaponId) => T): Readonly<Record<WeaponId, T>> {
@@ -231,14 +235,14 @@ function hasThreatClearOnRecord(profile: ProfileAccessProfile): boolean {
 
 /**
  * A positive rank proves a clear. For legacy all-zero saves, credit the last P1 plane.
- * Only old partial profiles lacking even that hint retain the original five lit cells.
+ * Only old partial profiles lacking even that hint retain the original all-plane lit cells.
  */
 export function getPlaneThreatBadges(profile: ProfileAccessProfile): ThreatBadgeRows {
   const onRecord = hasThreatClearOnRecord(profile);
   const planes = profile.clearedCampaignPlanes;
-  const legacyZero = planes === undefined && !WEAPON_PLANE_ORDER.some(id => profile.maxThreatClearedByPlane[id] > 0);
+  const legacyZero = planes === undefined && !WEAPON_PLANE_ORDER.some((id) => clampThreatRank(profile.maxThreatClearedByPlane[id]) > 0);
   return perPlane((weaponId) => {
-    const highest = profile.maxThreatClearedByPlane[weaponId];
+    const highest = clampThreatRank(profile.maxThreatClearedByPlane[weaponId]);
     const cleared = highest > 0 || planes?.includes(weaponId) ||
       (legacyZero && (profile.lastP1Weapon === undefined || profile.lastP1Weapon === weaponId));
     const row: boolean[] = [];
@@ -247,7 +251,7 @@ export function getPlaneThreatBadges(profile: ProfileAccessProfile): ThreatBadge
   });
 }
 
-/** Full 30-badge grid: rows, per-plane highest cleared rank and the lit-cell total. */
+/** Full 36-badge grid: rows, per-plane highest cleared rank and the lit-cell total. */
 export function getAllThreatClearBadges(profile: ProfileAccessProfile): ThreatBadgeGrid {
   const cleared = getPlaneThreatBadges(profile);
   let totalCleared = 0;
@@ -256,7 +260,7 @@ export function getAllThreatClearBadges(profile: ProfileAccessProfile): ThreatBa
   }
   return {
     cleared,
-    highestRankByPlane: perPlane((weaponId) => profile.maxThreatClearedByPlane[weaponId]),
+    highestRankByPlane: perPlane((weaponId) => clampThreatRank(profile.maxThreatClearedByPlane[weaponId])),
     totalCleared,
   };
 }

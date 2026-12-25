@@ -23,13 +23,15 @@ import type { PilotStatus } from '@sim/state/world';
 import { formatMultiplier, isPilotBenched, refitBenchedLabel } from '@ui/format';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
 import { coopNavBindings } from '@ui/nav/coopNav';
+import { CombatOverlays, PREPARING_SECTOR_DELAY_MS } from '@ui/overlays/CombatOverlays';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
-import { ControlsLegend } from '@ui/overlays/OptionsOverlay';
+import { OnlineLobby } from '@ui/overlays/OnlineLobby';
+import { ControlsLegend, OptionsOverlay } from '@ui/overlays/OptionsOverlay';
 import { V8AttractScreen } from '@ui/overlays/V8TitleStage';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
-import { TITLE_ZONES, WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
+import { TITLE_ZONES, TITLE_ZONES_SOLO, WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { useTouchLayout } from '@ui/useTouchLayout';
 import { createHudFixture } from './hudFixture';
@@ -255,13 +257,14 @@ function mountBay(
   offer: RefitOfferState,
   pilots: readonly [RefitPilotInput, RefitPilotInput | null],
   coopInputStatus: { p1Source: string; p2Source: string | null } = { p1Source: 'keyboard', p2Source: null },
+  confirmDebounceMs = 0,
 ) {
   const onDraftAction = vi.fn<(pilot: 0 | 1, action: DraftAction) => void>();
   const onBlocked = vi.fn<(pilot: 0 | 1) => void>();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  act(() => root!.render(createElement(DraftPickerOverlay, { offer, pilots, coopInputStatus, onDraftAction, onBlocked })));
+  act(() => root!.render(createElement(DraftPickerOverlay, { offer, pilots, coopInputStatus, onDraftAction, onBlocked, confirmDebounceMs })));
   return { c: host, onDraftAction, onBlocked };
 }
 
@@ -1136,5 +1139,281 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     } finally {
       vi.mocked(useTouchLayout).mockReturnValue(false);
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Phase 4 overlays, accessibility & online dialogs                    */
+/* ------------------------------------------------------------------ */
+
+describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverlays, OnlineLobby & Flight Deck 2P', () => {
+  it('Debrief Q2: suppresses STAGE NO-HIT on failed/aborted/timed-out runs and shows TIME UP / TARGET ESCAPED on bossTimedOut', () => {
+    const actions = mockActions();
+    // Failed run with sectorNoHit still set -> no-hit badge must NOT appear.
+    const fail = mount(
+      createElement(DebriefOverlay, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          debrief: debriefFixture({ outcome: 'game_over', bossDefeated: false, bossFullDismantled: false, sectorNoHit: true }),
+        }),
+        actions,
+      }),
+    );
+    expect(q(fail, 'debrief-nohit')).toBeNull();
+    expect(byId(fail, 'debrief-outcome').textContent).toBe('SORTIE FAILED');
+
+    // Boss timeout -> TIME UP / TARGET ESCAPED (not SQUADRON DOWN), no NO-HIT badge.
+    act(() => root!.render(
+      createElement(DebriefOverlay, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          debrief: debriefFixture({ outcome: 'game_over', bossDefeated: false, bossTimedOut: true, bossFullDismantled: false, sectorNoHit: true }),
+        }),
+        actions,
+      }),
+    ));
+    expect(byId(fail, 'debrief-outcome').textContent).toBe('TIME UP / TARGET ESCAPED');
+    expect(fail.textContent).not.toContain('SQUADRON DOWN');
+    expect(q(fail, 'debrief-nohit')).toBeNull();
+
+    // Abort with sectorNoHit -> no NO-HIT badge.
+    act(() => root!.render(
+      createElement(DebriefOverlay, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          debrief: debriefFixture({ outcome: 'abort', bossDefeated: false, bossFullDismantled: false, sectorNoHit: true }),
+        }),
+        actions,
+      }),
+    ));
+    expect(q(fail, 'debrief-nohit')).toBeNull();
+  });
+
+  it('V8AttractScreen exposes role="dialog" aria-modal="true", focusable PRESS START button, and traps Tab', () => {
+    const onDismiss = vi.fn();
+    const c = mount(createElement(V8AttractScreen, { onDismiss }));
+    const dialog = byId(c, 'v8-attract-screen');
+    expect(dialog.getAttribute('role')).toBe('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const startBtn = byId(c, 'v8-attract-press-start');
+    expect(startBtn.tagName).toBe('BUTTON');
+    expect(document.activeElement).toBe(startBtn);
+    tap('Tab');
+    expect(document.activeElement).toBe(startBtn);
+    act(() => startBtn.click());
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it('SettingsPanel appends current value (+ crtWhy) to cycle-row aria-label and has zero nested buttons', () => {
+    const actions = mockActions();
+    const base = createHudFixture();
+    const snap = createHudFixture({
+      profileV4: { ...base.profileV4, settings: { ...base.settings, crtMode: 'scanlines', graphicsQuality: 'balanced' } },
+    });
+    const c = mount(createElement(OptionsOverlay, { snapshot: snap, actions, onClose: vi.fn() }));
+    const graphicsRow = byId(c, 'options-graphics');
+    expect(graphicsRow.getAttribute('aria-label')).toBe('GRAPHICS: BALANCED');
+    const crtRow = byId(c, 'options-crt');
+    expect(crtRow.getAttribute('aria-label')).toMatch(/^CRT FILTER: SCANLINES \(OFF BELOW 3× SCALE/);
+    // Zero nested <button> elements inside role="button"|"switch"|"slider" rows!
+    for (const row of c.querySelectorAll('.fs-setting-row')) {
+      expect(row.querySelectorAll('button')).toHaveLength(0);
+    }
+    // Stepper spans still adjust the value on click.
+    const steps = graphicsRow.querySelectorAll<HTMLElement>('.fs-step');
+    expect(steps).toHaveLength(2);
+    act(() => steps[1]!.click());
+    expect(actions.updateSettings).toHaveBeenCalledWith({ graphicsQuality: 'retro' });
+  });
+
+  it('CombatOverlays adds focus nav + trap to Online Room paused, keeps sectorLoadError precedence, and delays LOADING STAGE... by 250 ms', () => {
+    vi.useFakeTimers();
+    try {
+      const actions = mockActions();
+      const onlineRoom = {
+        code: 'ABCD1234',
+        pilot: 0 as const,
+        campaign: 'core' as const,
+        status: 'playing' as const,
+        connected: [true, true] as [boolean, boolean],
+        ready: [{ weapon: 'wpn_spread' as const, autofire: true }, { weapon: 'wpn_flamer' as const, autofire: true }] as [
+          { weapon: 'wpn_spread'; autofire: boolean },
+          { weapon: 'wpn_flamer'; autofire: boolean },
+        ],
+        held: [true, false] as [boolean, boolean],
+        finished: [false, false] as [boolean, boolean],
+        rttMs: 20,
+        reconnectUntil: null,
+        message: '',
+      };
+      const snap = createHudFixture({ screen: 'combat', paused: true, online: onlineRoom, preparingSector: true });
+      const c = mount(createElement(CombatOverlays, { snapshot: snap, actions }));
+
+      // Room paused dialog has focus nav + modal trap.
+      const dlg = byId(c, 'room-paused-dialog');
+      expect(dlg.getAttribute('role')).toBe('dialog');
+      expect(dlg.getAttribute('aria-modal')).toBe('true');
+      const btns = dlg.querySelectorAll<HTMLButtonElement>('button[data-nav-index]');
+      expect(btns).toHaveLength(2);
+      vi.spyOn(btns[0]!, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 200, 32));
+      vi.spyOn(btns[1]!, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 148, 200, 32));
+      expect(document.activeElement).toBe(btns[0]);
+      tap('ArrowDown');
+      expect(document.activeElement).toBe(btns[1]);
+      tap('Tab');
+      expect(document.activeElement).toBe(btns[0]);
+      tap('Enter');
+      expect(actions.setPaused).toHaveBeenCalledWith(false);
+
+      // Loading chip is delayed by 250 ms.
+      expect(q(c, 'preparing-sector-chip')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(PREPARING_SECTOR_DELAY_MS - 1);
+      });
+      expect(q(c, 'preparing-sector-chip')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(byId(c, 'preparing-sector-chip').textContent).toBe('LOADING STAGE...');
+
+      // sectorLoadError takes precedence over Online Room paused AND hides loading chip.
+      act(() => root!.render(
+        createElement(CombatOverlays, {
+          snapshot: {
+            ...snap,
+            sectorLoadError: {
+              kind: 'assets',
+              sectorId: 'sec_2_azure_armada',
+              message: 'Failed to load',
+              failedPacks: ['s2-boss'],
+              tileKitFailed: false,
+            },
+          },
+          actions,
+        }),
+      ));
+      expect(q(c, 'room-paused-dialog')).toBeNull();
+      expect(q(c, 'preparing-sector-chip')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('OnlineLobby indexes only mounted controls, shifts focus to back when connecting/ready, and exits inputs on Escape/ArrowDown', () => {
+    const connect = vi.fn();
+    const ready = vi.fn();
+    const back = vi.fn();
+    const baseSnap = createHudFixture();
+    const c = mount(
+      createElement(OnlineLobby, {
+        snapshot: baseSnap,
+        invite: '',
+        available: true,
+        connect,
+        ready,
+        back,
+      }),
+    );
+    // Initial view mounts: campaign, create, code, join, back (5 controls, indices 0..4 hole-free).
+    const indices = () =>
+      [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
+        .map((el) => Number(el.getAttribute('data-nav-index')))
+        .sort((a, b) => a - b);
+    expect(indices()).toEqual([0, 1, 2, 3, 4]);
+
+    // ArrowDown and Escape exit <input> cleanly.
+    const codeInput = c.querySelector<HTMLInputElement>('input')!;
+    const joinBtn = c.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const backBtn = [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Back to Flight Deck')!;
+    act(() => codeInput.focus());
+    act(() => {
+      codeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(joinBtn);
+    act(() => codeInput.focus());
+    act(() => {
+      codeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(backBtn);
+
+    // Connecting state mounts only back (index 0) and shifts focus to it.
+    act(() => root!.render(
+      createElement(OnlineLobby, {
+        snapshot: {
+          ...baseSnap,
+          online: {
+            code: 'ABCD1234',
+            pilot: 0,
+            campaign: 'core',
+            status: 'connecting',
+            connected: [false, false],
+            ready: [null, null],
+            held: [false, false],
+            finished: [false, false],
+            rttMs: null,
+            reconnectUntil: null,
+            message: 'Connecting…',
+          },
+        },
+        invite: '',
+        available: true,
+        connect,
+        ready,
+        back,
+      }),
+    ));
+    expect(indices()).toEqual([0]);
+    expect(document.activeElement?.textContent).toBe('Leave room');
+
+    // Ready-locked lobby shifts focus to Leave room.
+    act(() => root!.render(
+      createElement(OnlineLobby, {
+        snapshot: {
+          ...baseSnap,
+          online: {
+            code: 'ABCD1234',
+            pilot: 1,
+            campaign: 'core',
+            status: 'lobby',
+            connected: [true, true],
+            ready: [null, { weapon: 'wpn_flamer', autofire: true }],
+            held: [false, false],
+            finished: [false, false],
+            rttMs: 12,
+            reconnectUntil: null,
+            message: '',
+          },
+        },
+        invite: '',
+        available: true,
+        connect,
+        ready,
+        back,
+      }),
+    ));
+    expect(indices()).toEqual([0, 1, 2]);
+    expect(document.activeElement?.textContent).toBe('Leave room');
+  });
+
+  it('Flight Deck uses horizontal mode <-> campaign links when solo, non-focusable 2P card footer, and P1 [V]/Y onAlt2 in 2P deck', async () => {
+    expect(TITLE_ZONES_SOLO.mode?.right).toBe('campaign');
+    expect(TITLE_ZONES_SOLO.campaign?.left).toBe('mode');
+    expect(TITLE_ZONES.mode?.right).toBeUndefined();
+
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ mode: 'coop', coopInputStatus: VALID_KB_PAD }), actions }));
+    // 2P card footer is a non-focusable <span> inside role="option" (zero nested buttons).
+    const card = byId(c, 'plane-card-wpn_spread');
+    expect(card.getAttribute('role')).toBe('option');
+    expect(card.querySelectorAll('button')).toHaveLength(0);
+    expect(byId(c, 'weapon-wpn_spread').tagName).toBe('SPAN');
+
+    // Card click locks P1.
+    act(() => card.click());
+    expect(card.classList.contains('is-p1-locked')).toBe(true);
+
+    // While P1 is inside the 2P deck, pressing V (alt2) toggles back to 1P mode.
+    tap('v');
+    expect(actions.setCoopMode).toHaveBeenCalledWith(false);
   });
 });

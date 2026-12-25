@@ -311,4 +311,76 @@ describe('FixedLoop', () => {
     expect(steps).toBe(0);
     loop.dispose();
   });
+
+  it('derives post-step alpha cleanly when setPaused(true) is called synchronously inside onStep', () => {
+    const harness = createHarness();
+    const alphas: number[] = [];
+    let loop!: FixedLoop;
+    loop = new FixedLoop({
+      onStep: () => {
+        loop.setPaused(true);
+      },
+      onRender: (a) => alphas.push(a),
+      scheduleFrame: harness.scheduleFrame,
+      cancelFrame: harness.cancelFrame,
+      now: () => 0,
+    });
+    loop.advanceFrame(0);
+    // Accumulate 0.75 * STEP_MS (no step yet -> alpha = 0.75).
+    loop.advanceFrame(STEP_MS * 0.75);
+    expect(alphas[alphas.length - 1]).toBeCloseTo(0.75, 6);
+    // Advance +0.5 * STEP_MS -> accumulator = 1.25 * STEP_MS -> step consumes 1.0 -> remainder 0.25 -> pauses inside onStep.
+    loop.advanceFrame(STEP_MS * 1.25);
+    expect(loop.isPaused()).toBe(true);
+    expect(loop.getAlpha()).toBeCloseTo(0.25, 6);
+    expect(alphas[alphas.length - 1]).toBeCloseTo(0.25, 6);
+    loop.dispose();
+  });
+
+  it('disposes prior listeners when attachLifecycleListeners is called again', () => {
+    const harness = createHarness();
+    const onBlurResetInputs = vi.fn();
+    const { loop } = createLoop(harness, { onBlurResetInputs });
+    const win1 = new EventTarget() as unknown as Window;
+    const win2 = new EventTarget() as unknown as Window;
+    loop.attachLifecycleListeners(win1, undefined as unknown as Document);
+    loop.attachLifecycleListeners(win2, undefined as unknown as Document);
+
+    win1.dispatchEvent(new Event('blur'));
+    expect(onBlurResetInputs).not.toHaveBeenCalled();
+
+    win2.dispatchEvent(new Event('blur'));
+    expect(onBlurResetInputs).toHaveBeenCalledTimes(1);
+    loop.dispose();
+  });
+
+  it('catches exceptions in RAF frame(), pauses, notifies onFatalError, and keeps RAF alive', () => {
+    const harness = createHarness();
+    const onFatalError = vi.fn();
+    let shouldThrow = true;
+    const stepSpy = vi.fn(() => {
+      if (shouldThrow) {
+        shouldThrow = false;
+        throw new Error('boom');
+      }
+    });
+    const { loop } = createLoop(harness, {
+      onStep: stepSpy,
+      onFatalError,
+    });
+    loop.start();
+    harness.flush(0);
+    harness.flush(STEP_MS);
+    expect(loop.isPaused()).toBe(true);
+    expect(loop.isRunning()).toBe(true);
+    expect(onFatalError).toHaveBeenCalledTimes(1);
+    expect((onFatalError.mock.calls[0]?.[0] as Error).message).toBe('boom');
+    // RAF remained scheduled; unpausing resumes stepping cleanly.
+    stepSpy.mockClear();
+    loop.setPaused(false);
+    harness.flush(STEP_MS * 2);
+    harness.flush(STEP_MS * 3);
+    expect(stepSpy).toHaveBeenCalledTimes(1);
+    loop.dispose();
+  });
 });

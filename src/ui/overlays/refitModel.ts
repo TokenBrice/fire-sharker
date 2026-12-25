@@ -161,6 +161,8 @@ export interface SwapBayView {
   readonly stats: readonly StatDeltaView[];
   /** Held-resource clamp warning, e.g. `DROPS 1 HELD SHIELD`. */
   readonly clampWarning: string | null;
+  /** Post-swap solo pairing warning (remaining 5 bays + incoming candidate). */
+  readonly pairingWarning: string | null;
 }
 
 export type RefitPaneView =
@@ -416,6 +418,13 @@ function familyBadgeOf(weaponId: WeaponId, familyIndex: number): string {
   return WEAPON_FAMILIES_BY_WEAPON[weaponId][familyIndex]?.name ?? '';
 }
 
+export function soloPairingWarning(modules: readonly SystemModuleId[], mode: RefitMode): string | null {
+  if (mode !== 'solo') return null;
+  return modules.includes('sys_hull_graze_battery') && modules.includes('sys_tac_salvage_rig')
+    ? 'Graze Battery blocks charge from Salvage Rig cells.'
+    : null;
+}
+
 export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput, mode: RefitMode = 'solo'): ModuleCardView {
   const def = SYSTEM_MODULES[id];
   const base = pilot.combatStats;
@@ -427,10 +436,6 @@ export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput, mode:
   const after = full ? previewPilotStats(pilot.weaponId, [id]) : previewPilotStats(pilot.weaponId, next);
   const before = full ? previewPilotStats(pilot.weaponId, []) : base;
   const replaced = heldActive >= 0 ? pilot.modules[heldActive] : undefined;
-  const blocksCells = mode === 'solo' && (
-    (id === 'sys_hull_graze_battery' && pilot.modules.includes('sys_tac_salvage_rig')) ||
-    (id === 'sys_tac_salvage_rig' && pilot.modules.includes('sys_hull_graze_battery'))
-  );
   return {
     kind: 'module',
     id,
@@ -442,17 +447,17 @@ export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput, mode:
       : MODULE_ACTIONS[id] ?? def.summary,
     stats: statDeltas(before, after),
     replaces: replaced === undefined ? null : SYSTEM_MODULES[replaced].name,
-    pairingWarning: blocksCells ? 'Graze Battery blocks charge from Salvage Rig cells.' : null,
+    pairingWarning: soloPairingWarning(next, mode),
   };
 }
 
-/** SWAP bay tiles: what replacing bay `i` with `incoming` costs (stat loss + held-resource clamp). */
-export function swapBayViews(pilot: RefitPilotInput, incoming: SystemModuleId): SwapBayView[] {
+/** SWAP bay tiles: what replacing bay `i` with `incoming` costs (stat loss + held-resource clamp + pairing). */
+export function swapBayViews(pilot: RefitPilotInput, incoming: SystemModuleId, mode: RefitMode = 'solo'): SwapBayView[] {
   const out: SwapBayView[] = [];
   for (let bay = 0; bay < SWAP_BAY_COUNT; bay++) {
     const id = pilot.modules[bay] ?? null;
     if (id === null) {
-      out.push({ bay, moduleId: null, title: 'EMPTY', categoryBadge: '—', stats: [], clampWarning: null });
+      out.push({ bay, moduleId: null, title: 'EMPTY', categoryBadge: '—', stats: [], clampWarning: null, pairingWarning: null });
       continue;
     }
     const def = SYSTEM_MODULES[id];
@@ -466,6 +471,7 @@ export function swapBayViews(pilot: RefitPilotInput, incoming: SystemModuleId): 
       categoryBadge: MODULE_CATEGORY_LABEL[def.category],
       stats: swapBayHeadline(statDeltas(before, after, STAT_SPECS.length)),
       clampWarning: swapClampWarning(pilot, after),
+      pairingWarning: soloPairingWarning(next, mode),
     });
   }
   return out;
@@ -525,7 +531,7 @@ export function buildPilotPane(
   if (isPilotDone(r)) return { kind: 'ready' };
   const step = r.slotQueue[r.slotIndex]!;
   if (step !== 'overhaul' && r.pendingSwapModuleId !== null) {
-    return { kind: 'swap', step, incoming: moduleCardView(r.pendingSwapModuleId, pilot, mode), bays: swapBayViews(pilot, r.pendingSwapModuleId) };
+    return { kind: 'swap', step, incoming: moduleCardView(r.pendingSwapModuleId, pilot, mode), bays: swapBayViews(pilot, r.pendingSwapModuleId, mode) };
   }
   if (step === 'overhaul') {
     const cards = r.overhaulOptions.slice(0, MAX_REFIT_CARDS).map((id) => overhaulCardView(id, pilot.upgradeMask));
@@ -547,7 +553,7 @@ export function paneNavKey(offer: Pick<RefitOfferState, 'pickIndex'>, r: PilotRe
 export function paneNavModel(pane: RefitPaneView, mode: RefitMode, key: string, filledBays: number): PaneNavModel {
   switch (pane.kind) {
     case 'cards':
-      return buildCardsPaneNav(pane.cards.length, pane.reroll, mode === 'solo' ? pane.cards.length : 1, key);
+      return buildCardsPaneNav(pane.cards.length, pane.reroll, mode === 'solo' ? pane.cards.length : 1, key, pane.step === 'overhaul');
     case 'swap':
       return buildSwapPaneNav(filledBays, key);
     case 'ready':
@@ -701,6 +707,7 @@ export function paneHeightPx(mode: RefitMode, pane: RefitPaneLayout): number {
   switch (pane.kind) {
     case 'cards': {
       const n = Math.max(0, Math.min(MAX_REFIT_CARDS, pane.cardCount));
+      if (n === 0 && !pane.reroll) return head + L.banner;
       // 1P lays cards side-by-side (one row); 2P stacks them (no dead 3rd slot when only 2 are offered).
       const cards = mode === 'solo' ? (n > 0 ? L.card1p : 0) : n * L.card2p + Math.max(0, n - 1) * L.cardGap;
       return head + cards + (pane.reroll ? L.paneGap + L.rerollRow : 0);

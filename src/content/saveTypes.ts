@@ -85,7 +85,7 @@ export interface HighScoreEntryV4 {
   readonly atIso: string;
 }
 
-/** Highest Threat Rank cleared per plane (30 clear badges = 5 planes × ranks 0–5). */
+/** Highest Threat Rank cleared per plane (36 clear badges = 6 planes × ranks 0–5). */
 export type MaxThreatClearedByPlane = Readonly<Record<WeaponId, number>>;
 
 /** Boss Practice "My Last Build" snapshot per plane (at most one per plane). */
@@ -113,6 +113,8 @@ export interface ProfileSaveV4 {
   readonly clearedBossIds: readonly BossId[];
   /** Planes with full campaign clears, including Threat 0. Absent on older V4 saves. */
   readonly clearedCampaignPlanes?: readonly WeaponId[];
+  /** Persisted migration flag stamped when a pre-expansion legacy save had cleared Core S6 (`boss_s6_otakebi`). */
+  readonly legacyThreatUnlocked?: boolean;
   readonly maxThreatClearedByPlane: MaxThreatClearedByPlane;
   readonly practiceSnapshots: PracticeSnapshotsByPlane;
   readonly highScores: readonly HighScoreEntryV4[];
