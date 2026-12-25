@@ -14,10 +14,13 @@ if (!o.ours || !o.ref) { console.error('usage: gfx:compare -- --ours <dir> --ref
 const oursDir = resolve(o.ours), refDir = resolve(o.ref), out = resolve(o.out ?? join(oursDir, 'board.html'));
 const list = (dir, s) => readdirSync(dir).filter((f) => f.endsWith('.png') && f.includes(s)).sort();
 let pairs;
-if (o.pairs) {
-  pairs = o.pairs.split(',').map((p) => {
-    const [a, b] = p.split(':');
-    if (!a || !b) throw new Error(`invalid --pairs entry '${p}' (expected oursStem:refStem)`);
+if (o.pairs !== undefined) {
+  pairs = String(o.pairs).split(',').map((p) => {
+    const parts = p.split(':');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new Error(`invalid --pairs entry '${p}' (expected oursStem:refStem)`);
+    }
+    const [a, b] = parts;
     return [`${a}-canvas.png`, `${b}.png`];
   });
 } else {

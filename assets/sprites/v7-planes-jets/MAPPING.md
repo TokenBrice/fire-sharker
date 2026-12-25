@@ -47,11 +47,15 @@ the nozzle), stepped every 2 render ticks, staggered per pilot, drawn before the
 | Plane | Plume | bm2 | bm1 | b0 | bp1 | bp2 |
 |---|---|---|---|---|---|---|
 | Wasp | 4×8, one | (−1, 17) | (−1, 17) | (0, 17) | (1, 17) | (1, 17) |
-| Lancer | 3×7, two | (−3, 21) (0, 21) | (−2, 21) (0, 21) | (−2, 21) (1, 21) | (−1, 21) (1, 21) | (−1, 21) (2, 21) |
-| Shrike | 3×8, two | (−5, 14) (2, 14) | (−5, 14) (3, 14) | (−5, 14) (4, 14) | (−4, 14) (4, 14) | (−3, 14) (4, 14) |
-| Chakram | 3×8, two | (−7, 10) (5, 10) | (−8, 10) (7, 10) | (−8, 10) (7, 10) | (−8, 10) (7, 10) | (−6, 10) (6, 10) |
+| Lancer | 3×7, two | (−3, 21) (1, 21) | (−2, 21) (1, 21) | (−2, 21) (2, 21) | (−1, 21) (2, 21) | (−1, 21) (3, 21) |
+| Shrike | 3×8, two | (−5, 14) (3, 14) | (−6, 14) (4, 14) | (−5, 14) (5, 14) | (−4, 14) (6, 14) | (−3, 14) (5, 14) |
+| Chakram | 3×8, two | (−7, 10) (6, 10) | (−8, 10) (7, 10) | (−8, 10) (8, 10) | (−7, 10) (8, 10) | (−6, 10) (7, 10) |
 
-Logical px from the hull anchor. Takeoff and the Afterburner dash stretch the plume vertically for all four jets.
+Logical px from the hull anchor (live `V7_JET_EXHAUST` renderer offsets in `src/render/sprites/v7PlanesJets.ts`).
+Raw `tools/pixelmask/v7-planes-jets/attach.mjs` floor-based measurements report `b0` right-nozzle `x = 1, 4, 7` for
+Lancer, Shrike, and Chakram; the live renderer table adjusts the twin odd-width plumes to be symmetric around
+`anchor x = 0` (`b0` right-nozzle `x = 2, 5, 8` and mirrored bank offsets). Takeoff and the Afterburner dash stretch
+the plume vertically for all four jets.
 
 ## Where guns and sockets sit
 

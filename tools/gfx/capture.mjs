@@ -225,6 +225,11 @@ export function parseArgs(argv) {
   ));
   if (!Number.isInteger(o.filmstrip) || o.filmstrip < 0) throw new Error('--filmstrip must be a non-negative integer');
   if (!Number.isInteger(o.step) || o.step < 1) throw new Error('--step must be a positive integer');
+  if (o.wait !== undefined) {
+    const w = String(o.wait).trim() === '' ? NaN : Number(o.wait);
+    if (!Number.isInteger(w) || w < 0) throw new Error('--wait must be a non-negative integer');
+    o.wait = w;
+  }
   if (o.filmstrip > 0 && !rawCheckpoints.includes(o['filmstrip-at']) && !expandedCheckpoints.has(o['filmstrip-at'])) {
     throw new Error(`--filmstrip-at ${o['filmstrip-at']} is not in --checkpoints ${o.checkpoints}`);
   }
@@ -611,17 +616,17 @@ async function capture(browser, o, manifest, fail) {
         if (r.scrollPx) {
           if (o['fast-forward']) {
             await fastForward(r.scrollPx);
-            await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait));
+            await tickTo((await worldTick()) + (o.wait ?? r.wait));
           } else {
             await advanceClassicScroll(page, r.scrollPx, {
               tickTo,
               teleport,
-              wait: o.wait ? Number(o.wait) : r.wait,
+              wait: o.wait ?? r.wait,
               explicitWait: o.wait !== undefined,
             });
           }
         } else {
-          await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
+          await tickTo((await worldTick()) + (o.wait ?? r.wait)); // --wait <ticks> overrides the recipe
         }
         if (o['no-iframes']) await assist(true);
         await page.clock.runFor(16); // let the last render land

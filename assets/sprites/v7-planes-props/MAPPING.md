@@ -61,14 +61,19 @@ Disc x-scale follows the average bank side scale.
 Committed 1× NB3 overlays live in `assets/sprites/v7-planes-props/nb3_sources/` (`config.json`: `alphaLock: true, p1p2Parity: true, zeroOrphans: false` to preserve Fire Shark's 1px nose cowl & Iron Bastion's brass/keyline rivets).
 
 ```sh
-# Verify committed NB3 overlays & deterministic P1/P2 livery parity (offline, zero writes)
-node tools/artgen/planes/build_nb3_planes.mjs --check
-# Re-blit nb3_sources/ into sheet.png & refresh manifest.json (or add --check to verify)
-node tools/artgen/apply_nb3_pack.mjs --pack v7-planes-props [--check]
-# Full NB3 regeneration / rebuild from raw generations
-node tools/artgen/planes/build_nb3_planes.mjs --build
-# Track S base silhouette recompile (rare; only if hull silhouette changes)
+# 1. Optional: recompile Track S base silhouettes (only if hull silhouette changes)
 node tools/pixelmask/compile-v7-planes-props.mjs --preview <dir>
-```
+# 2. Optional: regenerate raw NB3 inputs (requires GEMINI_API_KEY_FILE)
+GEMINI_API_KEY_FILE=... node tools/artgen/planes/build_nb3_planes.mjs --generate
 
-After any intentional sprite rebuild, update the hash pins via `pnpm freeze:art -- --pack v7-planes-props --write`.
+# Offline NB3 rebuild pipeline:
+# 3. Rebuild committed 1× nb3_sources/ overlays from raw NB3 inputs
+node tools/artgen/planes/build_nb3_planes.mjs --build
+# 4. Apply committed nb3_sources/ overlays into sheet.png & refresh manifest.json
+node tools/artgen/apply_nb3_pack.mjs --pack v7-planes-props
+# 5. Verify committed overlays/P1↔P2 parity and packed sheet/manifest (zero writes)
+node tools/artgen/planes/build_nb3_planes.mjs --check
+node tools/artgen/apply_nb3_pack.mjs --pack v7-planes-props --check
+# 6. Only after both checks pass on an intentional sprite rebuild, update hash pins
+pnpm freeze:art -- --pack v7-planes-props --write
+```

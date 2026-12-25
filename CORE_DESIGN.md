@@ -40,7 +40,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 * **No hidden rank:** Difficulty changes only through stage progression and the player-chosen Threat Rank (§5.4).
 
 ### 3.2 Controls & Precision
-* **Playfield:** `270×360` logical px (3:4) inside a `540×720` backbuffer, presented with zero vertical chrome and centered between two HUD sidebars at 16:9 (`auto` scale defaults to the largest whole logical scale — 2× at 720p, 3× at 1080p, 4× at 1440p — falling back to sharp fractional fill only if integer scaling would waste >15% of the well; UI fits `1280×720` with zero scroll).
+* **Playfield:** `270×360` logical px (3:4) inside a `540×720` backbuffer, presented with zero vertical chrome and centered between two HUD sidebars at 16:9 (`auto` scale defaults to the largest whole logical scale — 2× at 720p, 3× at 1080p, 4× at 1440p — falling back to sharp fractional fill if integer scaling would waste >15% of the well on desktop / fine pointers, or >5% on coarse pointers at `DPR ≥ 2` per D-104; UI fits `1280×720` with zero scroll).
 * **Movement:** Instant 8-way, zero inertia; analog sticks quantize to 8-way octants with a configurable deadzone. Base speed is per plane (§4.1).
 * **Focus (hold):** Exactly **50% speed** (`focusSpeedFx = moveSpeedFx >> 1`, with `moveSpeedFx` quantized even), reveals the true-scale core hitbox above every effect; it never shrinks the hitbox. An *Always Show Hitbox* accessibility toggle exists. The plain weapons fire the same pattern focused or not (D-023); FOCUS-family Overhauls and Focus Modules give the hold its own behaviour (§4.3, §4.4).
 * **Fire (hold):** Autofire at the optimal rate; zero mash penalty. **There is no weapon swap and no secondary weapon** — your plane *is* your weapon.

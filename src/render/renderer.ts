@@ -1568,18 +1568,7 @@ export interface RendererVramMetrics {
   readonly totalVramBytes: number;
 }
 
-export interface RendererDiagnostics extends RenderDiagnostics {
-  /** c1: true while the CRT / scanline present filter is bound. */
-  readonly crtActive?: boolean;
-  /** Phase 6: unconditionally true (v0.8 art is the sole rendering path). */
-  readonly v8ArtEnabled?: boolean;
-  /** Phase 6: true when the active terrain field is a v0.8 stage tile kit (`StageTileField` / `CoreStageTileField`). */
-  readonly stageTileTerrainActive?: boolean;
-  /** Phase 6: currently mounted v0.8 sprite pack directories (core + active stage). */
-  readonly v8LoadedPacks?: readonly string[];
-  readonly atlasVramBytes: number;
-  readonly totalVramBytes: number;
-}
+export type RendererDiagnostics = RenderDiagnostics;
 
 interface BossCoreShutterSubTex {
   readonly leftSubTex: Texture;
