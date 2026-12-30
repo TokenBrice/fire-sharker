@@ -112,7 +112,7 @@ export const FILE_STORE_UPGRADE_FALLBACK_WARNING_V4 =
 
 /** Distinct from every corrupt/upgrade warning: the data is fine, it is simply newer than this build. */
 export function newerBuildWarningV4(detail: string): string {
-  return `Save data was written by a newer Fire Sharker build (${detail}) — this build refuses to overwrite it and is running in temporary memory mode. Update Fire Sharker to continue.`;
+  return `Save data was written by a newer Fire Sharker build (${detail}) — your existing save is protected from changes. Update Fire Sharker to continue.`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -517,6 +517,7 @@ function migrateSettingsV4(raw: unknown, issue: (detail: string) => void): UserS
   const keyBindings: Record<string, readonly string[]> = {};
   if (isRecord(s.keyBindings)) {
     for (const [action, keys] of Object.entries(s.keyBindings)) {
+      if (action === '__proto__' || action === 'constructor' || action === 'prototype') continue;
       if (Array.isArray(keys)) keyBindings[action] = keys.filter((k): k is string => typeof k === 'string');
     }
   }
@@ -561,7 +562,7 @@ function migrateThreatByPlane(raw: unknown): MaxThreatClearedByPlane {
   if (!isRecord(raw)) return out;
   for (const [key, value] of Object.entries(raw)) {
     const weaponId = migrateWeaponIdV4(key);
-    if (weaponId !== null) out[weaponId] = clampInt(value, 0, MAX_THREAT_RANK_V4, 0);
+    if (weaponId !== null) out[weaponId] = Math.max(out[weaponId], clampInt(value, 0, MAX_THREAT_RANK_V4, 0));
   }
   return out;
 }
@@ -1001,9 +1002,10 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
 }
 
 function appendSettledRunIdsV4(base: readonly string[], incoming: readonly string[]): string[] {
-  let out = [...base];
-  for (const id of incoming) out = appendSettledRunIdV4(out, id);
-  return out;
+  // Keep the last occurrence so a stale caller can only fill space before the durable tail.
+  const newestFirst = new Set([...incoming, ...base].reverse());
+  newestFirst.delete('');
+  return [...newestFirst].reverse().slice(-MAX_SETTLED_RUN_IDS_V4);
 }
 
 /** Inserts one high-score entry keeping the table sorted descending and capped at 20. */
@@ -1647,6 +1649,10 @@ function newerBuildNotice(detail: string): V4UpgradeNotice {
   return { kind: 'newer_build_detected', detail };
 }
 
+interface CheckpointTx extends TxHandle {
+  retire(decoded: DecodedCheckpointV4, raw: unknown): void;
+}
+
 abstract class BaseStorageAdapterV4 implements StorageV4Service {
   onTabLockConflict: ((runId: string) => void) | null = null;
   lastResumeRejection: ResumeRejectionV4 = 'none';
@@ -1692,57 +1698,62 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     this.upgradeNotices.push(notice);
   }
 
-  protected noteRetiredLegacyCheckpoint(schemaVersion: unknown): void {
-    this.retiredLegacyCheckpoint = true;
-    this.pushNotice({
-      kind: 'retired_legacy_checkpoint',
-      detail: `run_checkpoint schemaVersion ${String(schemaVersion)} retired on the v0.7 upgrade`,
-    });
-  }
-
-  /** Core V2 (D-080): a prior sim schema's mid-run checkpoint (v6–v9) is retired with a plain-language notice. */
-  protected noteRetiredPriorSimCheckpoint(): void {
-    this.pushNotice(contentMismatchCheckpointRetireNotice());
-  }
-
-  protected noteRetiredIncompatibleCheckpoint(): void {
-    this.pushNotice(contentMismatchCheckpointRetireNotice());
+  /** Keep notices local to each attempt, including when IndexedDB retries a transaction. */
+  private async checkpointTransaction<T>(runId: string | null, body: (tx: CheckpointTx) => Promise<T>): Promise<T> {
+    const attempt = async (tx: TxHandle) => {
+      let legacy = false;
+      let notice: V4UpgradeNotice | null = null;
+      const result = await body({
+        ...tx,
+        retire(decoded, raw) {
+          if (decoded.kind === 'retire' && decoded.reason === 'legacy') {
+            legacy = true;
+            notice = {
+              kind: 'retired_legacy_checkpoint',
+              detail: `run_checkpoint schemaVersion ${String(decoded.schemaVersion)} retired on the v0.7 upgrade`,
+            };
+          } else if (decoded.kind === 'valid' ||
+                     (decoded.kind === 'retire' && decoded.reason === 'stale' && isPriorSimCheckpoint(raw))) {
+            notice = contentMismatchCheckpointRetireNotice();
+          }
+        },
+      });
+      return { result, legacy, notice };
+    };
+    const committed = runId
+      ? await this.leaseTransaction(runId, attempt)
+      : await this.store.transaction('readwrite', attempt);
+    if (committed.legacy) this.retiredLegacyCheckpoint = true;
+    if (committed.notice) this.pushNotice(committed.notice);
+    return committed.result;
   }
 
   protected noteNewerBuild(detail: string): void {
     this.pushNotice(newerBuildNotice(detail));
   }
 
-  /** Reads and normalizes `'profile_v4'`; a newer build's record is reported, never returned. */
-  protected async readStoredProfile(
-    tx: TxHandle,
-  ): Promise<{ readonly profile: ProfileSaveV4 | null; readonly newer: boolean; readonly futureVersion?: number | null }> {
-    const raw = await tx.get(PROFILE_V4_KEY);
-    if (raw === undefined) return { profile: null, newer: false };
+  /** Already-v4 stores can still have only the read-only squadron archive. */
+  protected async readStoredProfile(tx: TxHandle): Promise<
+    | { readonly profile: ProfileSaveV4 | null; readonly newer: false }
+    | { readonly profile: null; readonly newer: true; readonly error: NewerBuildDetectedError }
+  > {
+    const profile = await tx.get(PROFILE_V4_KEY);
+    const legacy = profile === undefined;
+    const raw = legacy ? await tx.get(LEGACY_SQUADRON_SAVE_KEY) : profile;
+    if (raw === undefined || (legacy && raw === null)) return { profile: null, newer: false };
     const res = extractProfileV4FromLegacy(raw);
     if (res.sourceVersion === 'future') {
-      this.noteNewerBuild(`${PROFILE_V4_KEY} schemaVersion ${String(res.futureSchemaVersion)}`);
-      return { profile: null, newer: true, futureVersion: res.futureSchemaVersion ?? null };
+      const key = legacy ? LEGACY_SQUADRON_SAVE_KEY : PROFILE_V4_KEY;
+      const detail = `${key} schemaVersion ${String(res.futureSchemaVersion)}`;
+      this.noteNewerBuild(detail);
+      return { profile: null, newer: true, error: new NewerBuildDetectedError(detail, res.futureSchemaVersion ?? null) };
     }
     return { profile: seedLegacyZeroThreatPlanesV4(res.profile), newer: false };
   }
 
   async loadProfile(): Promise<ProfileSaveV4 | null> {
     return this.enqueue(() =>
-      this.store.transaction('readonly', async (tx) => {
-        const stored = await this.readStoredProfile(tx);
-        if (stored.newer) return null;
-        if (stored.profile !== null) return stored.profile;
-        // A legacy record without `'profile_v4'` (e.g. a store opened by an older adapter): read-only extraction.
-        const rawLegacy = await tx.get(LEGACY_SQUADRON_SAVE_KEY);
-        if (rawLegacy === undefined) return null;
-        const res = extractProfileV4FromLegacy(rawLegacy);
-        if (res.sourceVersion === 'future') {
-          this.noteNewerBuild(`squadron_save schemaVersion ${String(res.futureSchemaVersion)}`);
-          return null;
-        }
-        return res.sourceVersion === 'fresh' ? null : seedLegacyZeroThreatPlanesV4(res.profile);
-      }),
+      this.store.transaction('readonly', async (tx) => (await this.readStoredProfile(tx)).profile),
     );
   }
 
@@ -1750,13 +1761,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     await this.enqueue(() =>
       this.store.transaction('readwrite', async (tx) => {
         const stored = await this.readStoredProfile(tx);
-        if (stored.newer) {
-          const detail =
-            stored.futureVersion != null
-              ? `${PROFILE_V4_KEY} schemaVersion ${stored.futureVersion}`
-              : PROFILE_V4_KEY;
-          throw new NewerBuildDetectedError(detail, stored.futureVersion ?? null);
-        }
+        if (stored.newer) throw stored.error;
         await tx.put(PROFILE_V4_KEY, normalizeProfileV4(profile));
       }),
     );
@@ -1783,7 +1788,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
         if (decoded.kind !== 'valid') return null;
         const stored = await this.readStoredProfile(tx);
-        if (isSettled(stored.profile, decoded.checkpoint)) return null;
+        if (stored.newer || isSettled(stored.profile, decoded.checkpoint)) return null;
         return decoded.checkpoint;
       }),
     );
@@ -1816,7 +1821,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       }
       if (peek.action === 'valid') return peek.checkpoint;
 
-      const retireBody = async (tx: TxHandle): Promise<RunCheckpointV4 | null> => {
+      return this.checkpointTransaction(peek.ownerRunId, async (tx) => {
         const raw = await tx.get(RUN_CHECKPOINT_KEY);
         if (raw === undefined) return null;
         const decoded = decodeCheckpointV4(raw);
@@ -1839,36 +1844,25 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         }
         // Stale, incompatible, corrupt or already settled: retire it and tombstone its owner atomically.
         const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
+        // The Web Lock was requested for the owner observed by the read-only peek.
+        if (ownerRunId !== peek.ownerRunId) return null;
         if (ownerRunId && !(await this.claimLease(tx, ownerRunId, true))) return null;
-        // Emit retirement notices ONLY after lease acquisition succeeds.
-        if (decoded.kind === 'retire') {
-          if (decoded.reason === 'legacy') {
-            this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
-          } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
-            this.noteRetiredPriorSimCheckpoint();
-          }
-        } else if (incompatibleValid) {
-          this.noteRetiredIncompatibleCheckpoint();
-        }
-        if (stored.profile !== null) {
-          const next = appendSettledRunIdV4(stored.profile.settledRunIds, ownerRunId);
-          if (!sameRunIdList(next, stored.profile.settledRunIds)) {
-            await tx.put(PROFILE_V4_KEY, { ...stored.profile, settledRunIds: next });
-          }
+        if (decoded.kind === 'retire' || incompatibleValid) tx.retire(decoded, raw);
+        const profile = stored.profile ?? createDefaultProfileV4();
+        const next = appendSettledRunIdV4(profile.settledRunIds, ownerRunId);
+        if (!sameRunIdList(next, profile.settledRunIds)) {
+          await tx.put(PROFILE_V4_KEY, { ...profile, settledRunIds: next });
         }
         await tx.delete(RUN_CHECKPOINT_KEY);
         return null;
-      };
-      return peek.ownerRunId
-        ? this.leaseTransaction(peek.ownerRunId, retireBody)
-        : this.store.transaction('readwrite', retireBody);
+      });
     });
   }
 
   async commitSectorCheckpoint(req: CheckpointCommitRequestV4): Promise<CheckpointCommitResultV4> {
     const next = stampCheckpointV4(req.checkpoint);
     return this.enqueue(() =>
-      this.leaseTransaction(next.runId, (tx) => this.writeCheckpoint(tx, next, req.profile)),
+      this.checkpointTransaction(next.runId, (tx) => this.writeCheckpoint(tx, next, req.profile)),
     );
   }
 
@@ -1877,7 +1871,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   private async writeCheckpoint(
-    tx: TxHandle,
+    tx: CheckpointTx,
     next: RunCheckpointV4,
     callerProfile: ProfileSaveV4,
   ): Promise<CheckpointCommitResultV4> {
@@ -1896,38 +1890,25 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     if (stored.profile !== null && stored.profile.settledRunIds.includes(next.runId)) {
       return { ok: false, conflict: 'already_settled', profile: stored.profile };
     }
-    // Single-checkpoint durable owner enforcement: reject foreign runs with an explicit conflict.
-    if (decoded !== null && decoded.kind === 'valid' && decoded.checkpoint.ownerRunId !== next.runId) {
+    // A settled checkpoint is replaceable, but its owner's active lease still fences the slot.
+    const live = decoded?.kind === 'valid' && !isSettled(stored.profile, decoded.checkpoint);
+    const ownerRunId = decoded?.kind === 'valid' ? decoded.checkpoint.ownerRunId : decoded?.ownerRunId;
+    if (live && ownerRunId !== next.runId) {
       return { ok: false, conflict: 'foreign_checkpoint_owner', ownerRunId: decoded.checkpoint.ownerRunId, profile: base };
     }
-    // Fence retired checkpoints whose prior owner still holds an active lease in another tab.
-    if (decoded !== null && decoded.kind === 'retire' && decoded.ownerRunId !== null && decoded.ownerRunId !== next.runId) {
-      if (await this.hasActiveForeignLease(tx, decoded.ownerRunId)) {
-        return { ok: false, conflict: 'tab_lock', profile: base };
-      }
+    const retiredOwnerRunId = ownerRunId && ownerRunId !== next.runId ? ownerRunId : null;
+    if (retiredOwnerRunId && (await this.hasActiveForeignLease(tx, retiredOwnerRunId))) {
+      return { ok: false, conflict: 'tab_lock', profile: base };
     }
-    const ownsRun = decoded?.kind === 'valid'
-      ? await this.verifyLease(tx, next.runId)
-      : await this.claimLease(tx, next.runId);
+    const ownsRun = live ? await this.verifyLease(tx, next.runId) : await this.claimLease(tx, next.runId);
     if (!ownsRun) return { ok: false, conflict: 'tab_lock', profile: base };
-    // Emit retirement notices ONLY after lease verification/acquisition succeeds.
-    if (decoded !== null && decoded.kind === 'retire') {
-      if (decoded.reason === 'legacy') {
-        this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
-      } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
-        this.noteRetiredPriorSimCheckpoint();
-      }
-    }
+    if (decoded?.kind === 'retire') tx.retire(decoded, raw);
     // Idempotent retry of the same (or an older) boundary by the same owner.
-    if (decoded !== null && decoded.kind === 'valid' && decoded.checkpoint.paidThroughSector >= next.paidThroughSector) {
+    if (live && decoded.checkpoint.paidThroughSector >= next.paidThroughSector) {
       return { ok: true, profile: base };
     }
     const merged = stored.profile === null ? callerProfile : mergeProfilesV4(stored.profile, callerProfile);
     const normalized = normalizeProfileV4(merged);
-    const retiredOwnerRunId =
-      decoded !== null && decoded.kind === 'retire' && decoded.ownerRunId !== null && decoded.ownerRunId !== next.runId
-        ? decoded.ownerRunId
-        : null;
     const persisted: ProfileSaveV4 = {
       ...normalized,
       settledRunIds: appendSettledRunIdV4(normalized.settledRunIds, retiredOwnerRunId),
@@ -1944,7 +1925,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         const raw = await tx.get(RUN_CHECKPOINT_KEY);
         const decoded = raw === undefined ? null : decodeCheckpointV4(raw);
         const stored = await this.readStoredProfile(tx);
-        if (stored.newer) return req.profile; // newer build's data: nothing is persisted over it
+        if (stored.newer) throw stored.error;
         if (stored.profile !== null && stored.profile.settledRunIds.includes(req.runId)) return stored.profile; // strict no-op
         if (!req.rewardsEnabled) {
           // Boss Practice zero-diff contract: never mutate the profile, never touch any checkpoint
@@ -1981,9 +1962,9 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (decoded.kind === 'future') return;
         const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
         if (ownerRunId !== runId) return;
-        if (!(await this.verifyLease(tx, runId))) throw new RunLeaseConflictError(runId);
         const stored = await this.readStoredProfile(tx);
         if (stored.newer) return;
+        if (!(await this.verifyLease(tx, runId))) throw new RunLeaseConflictError(runId);
         const profile = stored.profile ?? createDefaultProfileV4();
         await tx.put(PROFILE_V4_KEY, {
           ...profile,
@@ -2199,6 +2180,7 @@ interface RunLease {
   // undefined means Web Locks are unavailable. null means another tab holds the lock.
   unlock?: (() => void) | null;
   retired?: boolean;
+  priorLock?: { runId: string; unlock: RunLease['unlock'] };
 }
 
 const LEASE_PREFIX = 'fire-sharker:run-lease:';
@@ -2212,6 +2194,11 @@ function sessionToken(runId: string): string | null {
   } catch {
     return null;
   }
+}
+
+function isSameSessionLease(current: Record<string, unknown>, runId: string): boolean {
+  return typeof current.token === 'string' &&
+    current.token === sessionToken(runId) && !liveTokens.has(current.token);
 }
 
 /** Removes stale `fire-sharker:run-lease:*` keys from `sessionStorage`, keeping live tokens and `keepRunId`. */
@@ -2323,6 +2310,15 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     try {
       const unlock = await tryWebLock(runId);
       if (unlock !== undefined) claim.unlock = unlock;
+      // A lock for the new run says nothing about the previous owner. Probe that
+      // owner's lock separately, outside the write transaction, and recheck its ID inside.
+      if (unlock) {
+        const prior = await this.store.transaction('readonly', (tx) => tx.get(RUN_LEASE_KEY));
+        if (isRecord(prior) && prior.webLocked === true && typeof prior.runId === 'string' &&
+            prior.runId !== runId && prior.runId !== this.lease?.runId) {
+          claim.priorLock = { runId: prior.runId, unlock: await tryWebLock(prior.runId) };
+        }
+      }
       const result = await super.leaseTransaction(runId, body);
       committed = true;
       if (this.lease === claim) {
@@ -2339,6 +2335,8 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     } finally {
       this.pendingClaim = null;
       if (!committed && this.lease === claim) this.lease = null;
+      claim.priorLock?.unlock?.();
+      delete claim.priorLock;
       if (this.lease !== claim) claim.unlock?.();
     }
   }
@@ -2346,14 +2344,20 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
   protected override async hasActiveForeignLease(tx: TxHandle, ownerRunId: string): Promise<boolean> {
     if (this.lease?.runId === ownerRunId) return false;
     const current = await tx.get(RUN_LEASE_KEY);
-    const unexpired = isRecord(current) && current.runId === ownerRunId &&
-      typeof current.expiresAt === 'number' && current.expiresAt > Date.now();
-    if (!unexpired) return false;
-    const sameSession = typeof current.token === 'string' &&
-      current.token === sessionToken(ownerRunId) && !liveTokens.has(current.token);
-    if (sameSession) return false;
+    const prior = this.pendingClaim?.priorLock;
+    const unlock = prior?.runId === ownerRunId ? prior.unlock : undefined;
+    if (!this.leaseBlocksClaim(current, ownerRunId, unlock)) return false;
     this.onTabLockConflict?.(ownerRunId);
     return true;
+  }
+
+  private leaseBlocksClaim(current: unknown, runId: string, unlock: RunLease['unlock']): boolean {
+    // A live Web Lock takes precedence over a copied sessionStorage token.
+    if (unlock === null) return true;
+    if (!isRecord(current) || current.runId !== runId ||
+        typeof current.expiresAt !== 'number' || current.expiresAt <= Date.now()) return false;
+    if (current.webLocked === true && unlock) return false;
+    return !isSameSessionLease(current, runId);
   }
 
   private async writeLease(tx: TxHandle, lease: RunLease): Promise<void> {
@@ -2365,54 +2369,46 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
   protected override async claimLease(tx: TxHandle, runId: string, retiringStale = false): Promise<boolean> {
     if (this.lease?.runId === runId) return this.verifyLease(tx, runId);
     const current = await tx.get(RUN_LEASE_KEY);
-    const unexpired = isRecord(current) && current.runId === runId &&
-      typeof current.expiresAt === 'number' && current.expiresAt > Date.now();
-    // Retirement only needs exclusive access for this transaction, never a heartbeat.
-    if (retiringStale) {
-      const claim = this.pendingClaim;
-      if (claim?.runId === runId && claim.unlock === null) {
-        this.onTabLockConflict?.(runId);
-        return false;
-      }
-      const abandoned = unexpired && current.webLocked === true && !!claim?.unlock;
-      if (unexpired && !abandoned) {
-        this.onTabLockConflict?.(runId);
-        return false;
-      }
-      if (claim) claim.retired = true;
-      return true;
-    }
     const claim = this.pendingClaim;
     if (!claim || claim.runId !== runId || this.closed) return false;
-    // sessionStorage can be copied when opening a new tab. A live Web Lock takes precedence.
-    const sameSession = unexpired && typeof current.token === 'string' &&
-      current.token === sessionToken(runId) && !liveTokens.has(current.token);
-    const abandoned = unexpired && current.webLocked === true && !!claim.unlock;
-    if (claim.unlock === null || (unexpired && !sameSession && !abandoned)) {
+    if (this.leaseBlocksClaim(current, runId, claim.unlock)) {
       this.onTabLockConflict?.(runId);
       return false;
     }
-    if (this.lease) this.releaseTabLock(this.lease.runId);
-    // Publish before awaiting the write. Release can now cancel a claim even during commit.
-    this.lease = claim;
+    // Retirement only needs exclusive access for this transaction, never a heartbeat.
+    if (retiringStale) {
+      claim.retired = true;
+      return true;
+    }
+    // Keep the previous lease intact if put fails and IndexedDB retries the body.
     await this.writeLease(tx, claim);
-    return this.lease === claim;
+    if (this.pendingClaim !== claim) {
+      // releaseRunLock or pagehide cancelled the claim while the put was in flight.
+      if (current === undefined) await tx.delete(RUN_LEASE_KEY);
+      else await tx.put(RUN_LEASE_KEY, current);
+      return false;
+    }
+    if (this.lease) this.releaseTabLock(this.lease.runId);
+    this.lease = claim;
+    return true;
   }
 
   private readonly renewLease = (): void => {
-    const lease = this.lease;
-    if (!lease) return;
+    const expectedLease = this.lease;
+    if (!expectedLease) return;
     void this.store.transaction('readwrite', async (tx) => {
-      if (this.lease === lease) await this.verifyLease(tx, lease.runId);
+      if (this.lease !== expectedLease) return false;
+      return this.verifyLease(tx, expectedLease.runId, expectedLease);
     }).catch(() => { /* A failed heartbeat cannot authorize a later write. */ });
   };
 
-  protected override async verifyLease(tx: TxHandle, runId: string): Promise<boolean> {
+  protected override async verifyLease(tx: TxHandle, runId: string, expectedLease?: RunLease): Promise<boolean> {
     const current = await tx.get(RUN_LEASE_KEY);
     const lease = this.lease;
+    if (expectedLease && lease !== expectedLease) return false;
     if (isRecord(current) && current.runId === runId && lease?.runId === runId && lease.token === current.token) {
       await this.writeLease(tx, lease);
-      return true;
+      return this.lease === lease;
     }
     if (lease?.runId === runId) this.releaseTabLock(runId);
     this.onTabLockConflict?.(runId);

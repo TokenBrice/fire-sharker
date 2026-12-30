@@ -200,6 +200,7 @@ export class FixedLoop {
    * scheduled RAF callback and deterministic tests / Playwright probes.
    */
   advanceFrame(nowMs: number = this.now()): void {
+    if (!Number.isFinite(nowMs)) return;
     this.onFrame?.();
     if (this.paused) {
       if (this.needsPaint) this.render(nowMs);
@@ -214,7 +215,7 @@ export class FixedLoop {
     }
     this.lastTimestamp = nowMs;
 
-    if (dt < 0) dt = 0;
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
 
     // Vsync snapping: 59.94 Hz monitors deliver ~16.683 ms deltas that would
     // otherwise alternate 1/2/0 steps. Snap near STEP_MS and near 30 Hz.
@@ -262,6 +263,7 @@ export class FixedLoop {
   }
 
   private frame(timestampMs: number): void {
+    this.frameId = null;
     if (!this.running) return;
     try {
       this.advanceFrame(timestampMs);
@@ -274,7 +276,7 @@ export class FixedLoop {
         console.error('[FixedLoop] Unhandled frame error:', error);
       }
     } finally {
-      if (this.running) {
+      if (this.running && this.frameId === null) {
         this.frameId = this.scheduleFrame((t) => this.frame(t));
       }
     }

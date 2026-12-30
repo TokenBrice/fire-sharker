@@ -1444,3 +1444,108 @@ describe('InputPoller — hardening (modifiers, editable targets, pause, deadloc
     expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
   });
 });
+
+describe('InputPoller — input ownership across lifecycle changes', () => {
+  it('notices a pad removed between construction and the first poll', () => {
+    const pads = [makePad(0)];
+    const poller = new InputPoller({ getGamepads: () => pads });
+    expect(poller.getInputSources().p2).toBe('gamepad:0');
+    pads.pop();
+    expect(poller.validateCoopInputs()).toEqual({
+      valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null,
+    });
+  });
+
+  it('keeps keyboard controls usable when browser policy denies gamepad access', () => {
+    vi.stubGlobal('navigator', { getGamepads() { throw new DOMException('denied', 'SecurityError'); } });
+    try {
+      const poller = new InputPoller();
+      poller.clearHeldUntilRelease();
+      poller.onKeyDown('KeyZ');
+      expect(poller.consumeTickInput()).toBe(FIRE);
+      expect(poller.validateCoopInputs().valid).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('forgets suppression for a pad seen only during a live clear', () => {
+    const h = makeHarness();
+    h.setPads([makePad(2, [0, 1])]);
+    h.poller.clearHeldUntilRelease();
+    h.setPads([]);
+    h.poller.update();
+    h.setPads([makePad(2, [0, 1])]);
+    expect(h.poller.consumeTickInput(1)).toBe(FIRE | BOMB);
+  });
+
+  it('forgets raw trigger calibration and hat suppression when an unseen pad disappears', () => {
+    const h = makeHarness();
+    const pad = (trigger: number) => makeCustomPad({
+      mapping: '', buttonCount: 15, id: '045e-0719-Xbox 360 Wireless Receiver',
+      axes: [0, 0, trigger, 0, 0, trigger, -1, 0],
+    });
+    h.setPads([pad(-1)]);
+    h.poller.clearHeldUntilRelease();
+    h.setPads([]);
+    h.poller.update();
+    h.setPads([pad(0)]);
+    expect(h.poller.consumeTickInput(1)).toBe(LEFT);
+  });
+
+  it('never latches a dual-bound bomb on pause or resume', () => {
+    let capturing = true;
+    const poller = new InputPoller({
+      onPauseToggle: () => poller.setCombatCaptureEnabled(capturing = !capturing),
+    });
+    poller.setKeyBindings({ pause: ['KeyX'], bomb: ['KeyX'] });
+    for (const expected of [false, true]) {
+      poller.onKeyDown('KeyX');
+      poller.onKeyDown('KeyX');
+      expect(capturing).toBe(expected);
+      expect(poller.consumeTickInput()).toBe(0);
+      poller.onKeyUp('KeyX');
+      expect(poller.consumeTickInput()).toBe(0);
+    }
+  });
+
+  it('restores a returning pilot before assigning a lower-index newcomer', () => {
+    const h = makeHarness();
+    h.setPads([makePad(1), makePad(2)]);
+    h.poller.update();
+    h.poller.setCombatSourceLock(true);
+    h.setPads([]);
+    h.poller.update();
+    h.setPads([makePad(0, [1]), makePad(1, [0])]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:1', p2: 'gamepad:0' });
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+    expect(h.poller.consumeTickInput(1)).toBe(BOMB);
+  });
+
+  it('drops held keys, pending taps and touch travel when detached', () => {
+    const { poller } = makeHarness();
+    poller.attach(makeFakeWindow().target);
+    poller.setMode('solo');
+    poller.onKeyDown('KeyZ');
+    poller.onKeyDown('KeyX');
+    poller.onKeyUp('KeyX');
+    poller.setTouchMask(ACTIVE | RIGHT, () => UP);
+    poller.detach();
+    expect(poller.consumeTickInput()).toBe(0);
+    poller.onKeyDown('KeyZ');
+    expect(poller.consumeTickInput()).toBe(FIRE);
+  });
+
+  it.each(['MetaLeft', 'MetaRight'])('clears keys whose release was swallowed by %s', (code) => {
+    const { poller } = makeHarness();
+    poller.onKeyDown('KeyZ');
+    poller.onKeyDown('KeyX');
+    poller.onKeyUp(code);
+    poller.onKeyDown('KeyZ');
+    expect(poller.consumeTickInput()).toBe(0);
+    poller.onKeyUp('KeyZ');
+    poller.onKeyDown('KeyZ');
+    expect(poller.consumeTickInput()).toBe(FIRE);
+  });
+});

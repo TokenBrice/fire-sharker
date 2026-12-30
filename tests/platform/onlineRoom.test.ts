@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { HEARTBEAT_INTERVAL_MS, OnlineRoom, WATCHDOG_MS } from '../../src/platform/onlineRoom';
+import { HEARTBEAT_INTERVAL_MS, OnlineRoom, roomEndpoint, WATCHDOG_MS } from '../../src/platform/onlineRoom';
 
 class Socket {
   static OPEN = 1;
@@ -294,5 +294,161 @@ it('ignores unknown packet types without throwing, mutating state, or resetting 
   expect(ws.closeCalls).toBe(1);
   expect(room.view.status).toBe('reconnecting');
   expect(ended).not.toHaveBeenCalled();
+  room.close();
+});
+
+const seat = { type: 'seat', pilot: 1, code: 'ABCDEF12', token: 'guest', received: 0 };
+const choice = { weapon: 'wpn_spread', autofire: true };
+const playing = {
+  type: 'state', campaign: 'core', ready: [choice, choice], connected: [true, true],
+  held: [false, false], start: { seed: 7 },
+};
+const draft = { type: 'event', kind: 'draft', id: 1, pilot: 0, action: 'pick_0', tick: 0 };
+const input = { type: 'event', kind: 'input', id: 1, pilot: 0, mask: 4, tick: 0 };
+
+function startRoom(launch = true) {
+  vi.useFakeTimers();
+  vi.stubGlobal('WebSocket', Socket);
+  const callbacks = { changed: vi.fn(), draftAvailable: vi.fn(), ended: vi.fn(), launch: vi.fn() };
+  const room = new OnlineRoom('ws://localhost/coop', 'test', '', 'core', callbacks);
+  room.connect();
+  const ws = Socket.latest;
+  if (launch) {
+    ws.onopen();
+    ws.receive(seat);
+    ws.receive(playing);
+  }
+  return { room, ws, ...callbacks };
+}
+
+it('has no implicit room endpoint outside a browser', () => {
+  vi.stubGlobal('location', undefined);
+  vi.stubEnv('VITE_COOP_URL', '');
+  try {
+    expect(roomEndpoint()).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it.each([playing, draft, { type: 'ack', seq: 0 }])('rejects $type before receiving a seat', (packet) => {
+  const { ws, room, ended, launch, draftAvailable } = startRoom(false);
+  ws.onopen();
+  ws.receive(packet);
+  expect(room.view.status).toBe('ended');
+  expect(ended).toHaveBeenCalledWith('Invalid room response.');
+  expect(launch).not.toHaveBeenCalled();
+  expect(draftAvailable).not.toHaveBeenCalled();
+});
+
+it.each([{ pilot: 0 }, { code: 'OTHER123' }])('refuses a changed seat after launch (%o)', (change) => {
+  const { ws, room, ended } = startRoom();
+  ws.receive({ ...seat, ...change });
+  expect(ended).toHaveBeenCalledWith('Invalid room response.');
+  expect(room.view).toMatchObject({ status: 'ended', pilot: seat.pilot, code: seat.code });
+});
+
+it('retries pending input when replay send throws and closes the failed transport', () => {
+  const { room, ws, ended } = startRoom();
+  room.frame(0, () => 3);
+  ws.close();
+  vi.advanceTimersByTime(1000);
+  const failed = Socket.latest;
+  failed.onopen();
+  vi.spyOn(failed, 'send').mockImplementationOnce(() => { throw new Error('send failed'); });
+  expect(() => failed.receive(seat)).not.toThrow();
+  expect(failed.closeCalls).toBe(1);
+  expect(room.view.status).toBe('reconnecting');
+  expect(ended).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1000);
+  const retry = Socket.latest;
+  retry.onopen();
+  retry.receive(seat);
+  expect(retry.packets.at(-1)).toEqual({ type: 'input', tick: 0, seq: 1, mask: 3 });
+  room.close();
+});
+
+it('closes exactly once and cancels timers when the leave send throws', () => {
+  const { room, ws, ended } = startRoom();
+  vi.spyOn(ws, 'send').mockImplementationOnce(() => { throw new Error('closed'); });
+  expect(() => room.close()).not.toThrow();
+  room.close();
+  expect(ws.closeCalls).toBe(1);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(ended).not.toHaveBeenCalled();
+});
+
+it('samples successfully before advancing the input tick or starting the RTT probe', () => {
+  const { room, ws } = startRoom();
+  expect(() => room.frame(0, () => { throw new Error('poll'); })).toThrow('poll');
+  vi.advanceTimersByTime(1000);
+  room.frame(0, () => 7);
+  expect(ws.packets.at(-1)).toEqual({ type: 'input', tick: 0, mask: 7, seq: 1 });
+  vi.advanceTimersByTime(50);
+  ws.receive({ type: 'ack', seq: 1 });
+  expect(room.view.rttMs).toBe(50);
+  room.close();
+});
+
+it('continues retrying after a transient WebSocket constructor exception', () => {
+  const { room, ws, ended } = startRoom();
+  ws.close();
+  vi.stubGlobal('WebSocket', class { constructor() { throw new Error('offline'); } });
+  vi.advanceTimersByTime(1000);
+  expect(room.view.status).toBe('reconnecting');
+  expect(ended).not.toHaveBeenCalled();
+  vi.stubGlobal('WebSocket', Socket);
+  vi.advanceTimersByTime(1000);
+  expect(Socket.latest).not.toBe(ws);
+  Socket.latest.onopen();
+  Socket.latest.receive(seat);
+  Socket.latest.receive(playing);
+  expect(room.view.status).toBe('playing');
+  room.close();
+});
+
+it('gives a slow open a fresh eight seconds to seat, bounded by reconnect expiry', () => {
+  const { ws, room, ended } = startRoom(false);
+  vi.advanceTimersByTime(7900);
+  ws.onopen();
+  vi.advanceTimersByTime(7999);
+  expect(ws.closeCalls).toBe(0);
+  ws.receive(seat);
+  ws.close();
+  vi.advanceTimersByTime(1000);
+  const retry = Socket.latest;
+  vi.setSystemTime(room.view.reconnectUntil! - 500);
+  retry.onopen();
+  vi.advanceTimersByTime(499);
+  expect(ended).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(retry.closeCalls).toBe(1);
+  expect(ended).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['queued', 'late'])('ends on a %s past-tick draft without applying it', (when) => {
+  const { ws, room, ended } = startRoom();
+  if (when === 'queued') ws.receive(draft);
+  expect(room.takeDrafts(1)).toEqual([]);
+  if (when === 'late') ws.receive(draft);
+  expect(room.takeDrafts(1)).toEqual([]);
+  expect(ended).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('out of sync'));
+  expect(ws.closeCalls).toBe(1);
+  expect(room.view.status).toBe('ended');
+});
+
+it('prunes queued past inputs and ignores late masks while advancing the event cursor', () => {
+  const { ws, room } = startRoom();
+  ws.receive(input);
+  ws.receive({ ...input, id: 2, pilot: 1 });
+  room.takeDrafts(1);
+  expect(room.frame(0, () => 0)).toBeNull();
+  ws.receive({ ...input, id: 3 });
+  ws.receive({ ...input, id: 4, pilot: 1 });
+  expect(room.frame(0, () => 0)).toBeNull();
+  ws.receive({ ...input, id: 5, tick: 1 });
+  ws.receive({ ...input, id: 6, pilot: 1, tick: 1 });
+  expect(room.frame(1, () => 0)).toEqual([4, 4]);
   room.close();
 });

@@ -32,6 +32,7 @@ import {
   FILE_STORE_FORMAT_VERSION_V4,
   FILE_STORE_UPGRADE_FALLBACK_WARNING_V4,
   IndexedDBStorageV4,
+  NewerBuildDetectedError,
   LEGACY_SQUADRON_BACKUP_V1_KEY,
   LEGACY_SQUADRON_BACKUP_V2_KEY,
   LEGACY_SQUADRON_SAVE_KEY,
@@ -2256,5 +2257,273 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
       else (globalThis as { window?: unknown }).window = prevWindow;
       await deleteDb();
     }
+  });
+});
+
+describe('IndexedDBStorageV4 — recovered progress and settlement fences', () => {
+  it('retains the entire durable ledger when a stale caller fills the cap', async () => {
+    const ids = (prefix: string) => Array.from({ length: 64 }, (_, i) => prefix + String(i + 1).padStart(2, '0'));
+    const stored = { ...createDefaultProfileV4(), settledRunIds: ids('run_') };
+    const caller = { ...createDefaultProfileV4(), settledRunIds: ids('run_old_') };
+    expect(mergeProfilesV4(stored, caller).settledRunIds).toEqual(stored.settledRunIds);
+    expect(mergeProfilesV4(
+      { ...stored, settledRunIds: ['b', 'c'] },
+      { ...caller, settledRunIds: ['c', 'a', 'a', 'b'] },
+    ).settledRunIds).toEqual(['a', 'b', 'c']);
+
+    const storage = track(await IndexedDBStorageV4.open());
+    await storage.saveProfile(stored);
+    await storage.commitSectorCheckpoint({ checkpoint: makeCheckpointV4('new'), profile: caller });
+    const result = await storage.commitSortieSettlement({
+      ...makeSettlement('run_64'), profile: caller, deleteCheckpointRunId: null,
+    });
+    expect(result.stats.totalSorties).toBe(0);
+    expect(result.highScores).toEqual([]);
+    expect(result.settledRunIds).toEqual(stored.settledRunIds);
+    expect(await storage.commitSectorCheckpoint({ checkpoint: makeCheckpointV4('run_64'), profile: caller }))
+      .toMatchObject({ ok: false, conflict: 'already_settled' });
+  });
+
+  it.each(['settings', 'checkpoint', 'settlement', 'retirement'])('recovers progress before a first %s write', async (op) => {
+    const profile = createDefaultProfileV4();
+    const archive = {
+      ...profile,
+      maxThreatClearedByPlane: { ...profile.maxThreatClearedByPlane, wpn_flamer: 3 },
+      highScores: [{ score: 42_000, sector: 6, weaponId: 'wpn_flamer', atIso: profile.updatedAtIso }],
+    };
+    await seedIndexedDb(4, {
+      [LEGACY_SQUADRON_SAVE_KEY]: archive,
+      ...(op === 'retirement' ? { [RUN_CHECKPOINT_KEY]: makeCheckpointV4('old') } : {}),
+    });
+    const storage = track(await IndexedDBStorageV4.open());
+    if (op === 'settings') {
+      await storage.commitProfileMutation((p) => ({ ...p, settings: { ...p.settings, muted: true } }));
+    } else if (op === 'checkpoint') {
+      await storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('new') });
+    } else if (op === 'settlement') {
+      await storage.commitSortieSettlement({ ...makeSettlement('new'), profile, deleteCheckpointRunId: null });
+    } else {
+      await storage.loadCheckpoint({ ...LIVE, contentHash: LIVE.contentHash ^ 1 });
+    }
+    const { records } = await readRawIndexedDb();
+    const saved = records[PROFILE_V4_KEY] as ProfileSaveV4;
+    expect(saved.maxThreatClearedByPlane.wpn_flamer).toBe(3);
+    expect(saved.highScores[0]).toEqual(archive.highScores[0]);
+    if (op === 'settings') expect(saved.settings.muted).toBe(true);
+    expect(bytes(records[LEGACY_SQUADRON_SAVE_KEY])).toBe(bytes(archive));
+  });
+
+  it.each([PROFILE_V4_KEY, LEGACY_SQUADRON_SAVE_KEY])('refuses schema 5 under %s before mutating or touching a lease', async (key) => {
+    const records = { [key]: buildFutureV5Save(), [RUN_CHECKPOINT_KEY]: makeCheckpointV4('old') };
+    await seedIndexedDb(4, records);
+    const storage = track(await IndexedDBStorageV4.open());
+    storage.onTabLockConflict = vi.fn();
+    const profile = createDefaultProfileV4();
+    const mutate = vi.fn(() => profile);
+    expect(await storage.commitProfileMutation(mutate)).toMatchObject({ ok: false, reason: 'newer_build' });
+    expect(mutate).not.toHaveBeenCalled();
+    await expect(storage.saveProfile(profile)).rejects.toBeInstanceOf(NewerBuildDetectedError);
+    await expect(storage.commitSortieSettlement({ ...makeSettlement('old'), profile, deleteCheckpointRunId: 'old' }))
+      .rejects.toMatchObject({ name: 'NewerBuildDetectedError', detail: key + ' schemaVersion 5', futureVersion: 5 });
+    expect(await storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('new') }))
+      .toMatchObject({ ok: false, conflict: 'newer_build' });
+    expect(await storage.loadCheckpoint(LIVE)).toBeNull();
+    await storage.deleteCheckpoint('old');
+    expect(storage.onTabLockConflict).not.toHaveBeenCalled();
+    expect(storage.isDurable).toBe(true);
+    expect(noticeKinds(storage)).toEqual(['newer_build_detected']);
+    expect(newerBuildWarningV4(storage.upgradeNotices[0]!.detail)).not.toMatch(/memory mode/i);
+    expect((await readRawIndexedDb()).records).toEqual(records);
+  });
+
+  it.each([false, true])('allows replacement of a settled checkpoint unless a foreign lease is active (%s)', async (active) => {
+    const profile = { ...createDefaultProfileV4(), settledRunIds: ['run_A'] };
+    await seedIndexedDb(4, {
+      [PROFILE_V4_KEY]: profile,
+      [RUN_CHECKPOINT_KEY]: makeCheckpointV4('run_A', 'classic_s4', { paidThroughSector: 3 }),
+      run_checkpoint_lease: { runId: 'run_A', token: 'other', expiresAt: Date.now() + (active ? 60_000 : -1) },
+    });
+    const storage = track(await IndexedDBStorageV4.open());
+    expect(await storage.peekCheckpoint()).toBeNull();
+    const result = await storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('run_B') });
+    expect(result).toMatchObject(active ? { ok: false, conflict: 'tab_lock' } : { ok: true });
+    expect((await readRawIndexedDb()).records[RUN_CHECKPOINT_KEY]).toMatchObject({ runId: active ? 'run_A' : 'run_B' });
+  });
+
+  it('tombstones a lone checkpoint even without a profile or legacy archive', async () => {
+    await seedIndexedDb(4, { [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('lone'), simSchemaVersion: 9 } });
+    const storage = track(await IndexedDBStorageV4.open());
+    expect(await storage.loadCheckpoint(LIVE)).toBeNull();
+    const { records } = await readRawIndexedDb();
+    expect(records[RUN_CHECKPOINT_KEY]).toBeUndefined();
+    expect(records[PROFILE_V4_KEY]).toMatchObject({ settledRunIds: ['lone'] });
+    expect(await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint: makeCheckpointV4('lone') }))
+      .toMatchObject({ ok: false, conflict: 'already_settled' });
+  });
+});
+
+describe('Checkpoint retirement and lease races', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('silently cancels a heartbeat released while its lease read is pending', async () => {
+    const win = new EventTarget();
+    vi.stubGlobal('window', win);
+    const storage = track(await IndexedDBStorageV4.open());
+    const checkpoint = makeCheckpointV4('heartbeat');
+    await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint });
+    storage.onTabLockConflict = vi.fn();
+    const get = IDBObjectStore.prototype.get;
+    const release = vi.fn(() => storage.releaseRunLock('heartbeat'));
+    vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementationOnce(function (this: IDBObjectStore, key) {
+      const pending = get.call(this, key);
+      if (key === 'run_checkpoint_lease') pending.addEventListener('success', release);
+      return pending;
+    });
+    win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    await storage.loadProfile();
+    expect(release).toHaveBeenCalledOnce();
+    expect(storage.onTabLockConflict).not.toHaveBeenCalled();
+    expect(await track(await IndexedDBStorageV4.open()).consumeCheckpointForResume('heartbeat')).toEqual(checkpoint);
+  });
+
+  it('retries a failed lease put as a fresh claim without reporting a conflict', async () => {
+    const storage = track(await IndexedDBStorageV4.open());
+    storage.onTabLockConflict = vi.fn();
+    const put = IDBObjectStore.prototype.put;
+    let attempts = 0;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (key === 'run_checkpoint_lease' && ++attempts === 1) throw new DOMException('closed', 'InvalidStateError');
+      return put.call(this, value, key);
+    });
+    const checkpoint = makeCheckpointV4('recover');
+    const result = await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint });
+    expect(result.ok).toBe(true);
+    expect(attempts).toBe(2);
+    expect(storage.onTabLockConflict).not.toHaveBeenCalled();
+    expect(await storage.peekCheckpoint()).toEqual(checkpoint);
+  });
+
+  it('preserves the previous lease when switching runs fails during the lease put', async () => {
+    const storage = track(await IndexedDBStorageV4.open());
+    const profile = createDefaultProfileV4();
+    const checkpoint = makeCheckpointV4('previous');
+    await storage.commitSectorCheckpoint({ profile, checkpoint });
+    await seedRawCheckpoint({ storage, mock: null }, { ...checkpoint, simSchemaVersion: 9 });
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    await expect(storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('next') }))
+      .rejects.toMatchObject({ name: 'QuotaExceededError' });
+    await seedRawCheckpoint({ storage, mock: null }, checkpoint);
+    expect(await storage.commitSectorCheckpoint({ profile, checkpoint })).toMatchObject({ ok: true });
+  });
+
+  it('cancels a claim released while the lease put is pending', async () => {
+    const storage = track(await IndexedDBStorageV4.open());
+    const req = { profile: createDefaultProfileV4(), checkpoint: makeCheckpointV4('cancel') };
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (this: IDBObjectStore, value, key) {
+      const pending = put.call(this, value, key);
+      pending.addEventListener('success', () => storage.releaseRunLock('cancel'));
+      return pending;
+    });
+    expect(await storage.commitSectorCheckpoint(req)).toMatchObject({ ok: false, conflict: 'tab_lock' });
+    expect(await storage.peekCheckpoint()).toBeNull();
+    const other = track(await IndexedDBStorageV4.open());
+    expect(await other.commitSectorCheckpoint(req)).toMatchObject({ ok: true });
+  });
+
+  it.each(['load', 'replace'])('withholds legacy retirement notices on quota rollback during %s', async (op) => {
+    const legacy = buildV3RunCheckpoint(LIVE);
+    await seedIndexedDb(4, { [RUN_CHECKPOINT_KEY]: legacy });
+    const storage = track(await IndexedDBStorageV4.open());
+    const attempt = () => op === 'load'
+      ? storage.loadCheckpoint(LIVE)
+      : storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint: makeCheckpointV4('new') });
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (key === PROFILE_V4_KEY) throw new DOMException('full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    });
+    await expect(attempt()).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect(storage.upgradeNotices).toEqual([]);
+    expect(storage.retiredCheckpointNotice).toBeNull();
+    expect((await readRawIndexedDb()).records).toEqual({ [RUN_CHECKPOINT_KEY]: legacy });
+    vi.restoreAllMocks();
+    await attempt();
+    expect(noticeKinds(storage)).toEqual(['retired_legacy_checkpoint']);
+    expect(storage.retiredCheckpointNotice).toBe(RETIRED_LEGACY_CHECKPOINT_NOTICE_V4);
+  });
+
+  it.each(['load', 'replace'])('waits for desktop atomic commit before reporting incompatible retirement during %s', async (op) => {
+    const mock = new MockFileStore();
+    const profile = createDefaultProfileV4();
+    mock.primary = JSON.stringify({
+      formatVersion: 4, profile, checkpoint: { ...makeCheckpointV4('prior'), simSchemaVersion: 9 },
+    });
+    const storage = track(await TauriFileStorageV4.open(mock.bridge));
+    const attempt = () => op === 'load'
+      ? storage.loadCheckpoint(LIVE)
+      : storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('new') });
+    mock.failNextWrite = true;
+    await expect(attempt()).rejects.toThrow('simulated disk full');
+    expect(storage.upgradeNotices).toEqual([]);
+    expect(mock.envelope().checkpoint).toMatchObject({ runId: 'prior' });
+    await attempt();
+    expect(noticeKinds(storage)).toEqual(['retired_legacy_checkpoint']);
+    expect(storage.retiredCheckpointNotice).toBeNull();
+  });
+
+  it.each(['load', 'replace'])('recognizes the same crashed session during %s without Web Locks', async (op) => {
+    vi.stubGlobal('window', Object.assign(new EventTarget(), {
+      sessionStorage: {
+        getItem: (key: string) => key === 'fire-sharker:run-lease:prior' ? 'reload' : null,
+        setItem: vi.fn(), removeItem: vi.fn(),
+      },
+    }));
+    await seedIndexedDb(4, {
+      [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('prior'), simSchemaVersion: 9 },
+      run_checkpoint_lease: { runId: 'prior', token: 'reload', webLocked: false, expiresAt: Date.now() + 60_000 },
+    });
+    const storage = track(await IndexedDBStorageV4.open());
+    storage.onTabLockConflict = vi.fn();
+    if (op === 'load') await storage.loadCheckpoint(LIVE);
+    else await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint: makeCheckpointV4('new') });
+    expect(storage.onTabLockConflict).not.toHaveBeenCalled();
+    expect((await storage.loadProfile())?.settledRunIds).toEqual(['prior']);
+  });
+
+  it('requires the prior Web Lock to replace a retired owner with an unexpired Web Lock lease', async () => {
+    let held = true;
+    const request = vi.fn(async (name: string, _options: LockOptions, callback: LockGrantedCallback<void>) =>
+      callback(held && name.endsWith(':prior') ? null : { name, mode: 'exclusive' }));
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { navigator: { locks: { request } } }));
+    await seedIndexedDb(4, {
+      [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('prior'), simSchemaVersion: 9 },
+      run_checkpoint_lease: { runId: 'prior', token: 'crash', webLocked: true, expiresAt: Date.now() + 60_000 },
+    });
+    const storage = track(await IndexedDBStorageV4.open());
+    const req = { profile: createDefaultProfileV4(), checkpoint: makeCheckpointV4('next') };
+    expect(await storage.commitSectorCheckpoint(req)).toMatchObject({ ok: false, conflict: 'tab_lock' });
+    held = false;
+    expect(await storage.commitSectorCheckpoint(req)).toMatchObject({ ok: true });
+    expect((await storage.peekCheckpoint())?.runId).toBe('next');
+  });
+
+  it('does not retire a different owner that arrived while awaiting the original Web Lock', async () => {
+    const replacement = { ...makeCheckpointV4('replacement'), simSchemaVersion: 9 };
+    await seedIndexedDb(4, { [RUN_CHECKPOINT_KEY]: { ...makeCheckpointV4('prior'), simSchemaVersion: 9 } });
+    const storage = track(await IndexedDBStorageV4.open());
+    const request = async (name: string, _options: LockOptions, callback: LockGrantedCallback<void>) => {
+      await seedRawCheckpoint({ storage, mock: null }, replacement);
+      return callback({ name, mode: 'exclusive' });
+    };
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { navigator: { locks: { request } } }));
+    await storage.loadCheckpoint(LIVE);
+    expect((await readRawIndexedDb()).records).toEqual({ [RUN_CHECKPOINT_KEY]: replacement });
+    expect(storage.upgradeNotices).toEqual([]);
   });
 });

@@ -803,3 +803,35 @@ describe('IndexedDB golden seeds — DB v1 / v2 / v3 → v4 on the V4 adapter', 
     expect(raw.records[PROFILE_V4_KEY]).toBeUndefined();
   });
 });
+
+describe('V4 migration edge cases', () => {
+  it.each([
+    { wpn_flamer: 4, wpn_rail: 2 },
+    { wpn_rail: 2, wpn_flamer: 4 },
+    { wpn_rail: 4, wpn_flamer: 2 },
+  ])('preserves the highest rank across aliased plane IDs (%o)', (ranks) => {
+    const raw = { ...createDefaultProfileV4(), maxThreatClearedByPlane: ranks };
+    expect(extractProfileV4FromLegacy(raw).profile.maxThreatClearedByPlane.wpn_flamer).toBe(4);
+  });
+
+  it('drops prototype-related key bindings while preserving ordinary bindings', () => {
+    const keyBindings = JSON.parse('{"__proto__":["KeyA"],"constructor":["KeyB"],"prototype":["KeyC"],"bomb":["KeyX"]}');
+    const raw = { ...buildV3SquadronSave(), settings: { keyBindings } };
+    const bindings = extractProfileV4FromLegacy(raw).profile.settings.keyBindings;
+    expect(Object.getPrototypeOf(bindings)).toBe(Object.prototype);
+    expect(bindings).toEqual({ bomb: ['KeyX'] });
+  });
+
+  it('recovers a legacy-only V3 archive during the first mutation of an already-v4 database', async () => {
+    const legacy = buildV3SquadronSave();
+    await seedIndexedDb(PROFILE_DB_VERSION, { [LEGACY_SQUADRON_SAVE_KEY]: legacy });
+    const storage = track(await createStorageAdapterV4({ tauriBridge: null }));
+    const result = await storage.commitProfileMutation((current) => ({ ...current, coopModeEnabled: false }));
+    expect(result.ok).toBe(true);
+    const { records } = await readRawIndexedDb();
+    expect(records[PROFILE_V4_KEY]).toEqual({
+      ...extractProfileV4FromLegacy(legacy).profile, coopModeEnabled: false, updatedAtIso: result.profile.updatedAtIso,
+    });
+    expect(bytes(records[LEGACY_SQUADRON_SAVE_KEY])).toBe(bytes(legacy));
+  });
+});

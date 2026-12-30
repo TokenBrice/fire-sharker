@@ -432,3 +432,40 @@ describe('FixedLoop', () => {
     }
   });
 });
+
+describe('FixedLoop — invalid timestamps and reentrant scheduling', () => {
+  it('ignores non-finite timestamps without losing the fractional step', () => {
+    const { loop, onStep, onRender } = createLoop(createHarness());
+    loop.advanceFrame(0);
+    loop.advanceFrame(STEP_MS / 2);
+    for (const bad of [NaN, Infinity, -Infinity]) loop.advanceFrame(bad);
+    expect(onRender).toHaveBeenCalledTimes(2);
+    loop.advanceFrame(STEP_MS);
+    expect(onStep).toHaveBeenCalledTimes(1);
+    expect(loop.getTelemetry()).toMatchObject({ alpha: 0, droppedMs: 0 });
+  });
+
+  it('treats a delta overflowing from finite timestamps as zero', () => {
+    const { loop } = createLoop(createHarness());
+    loop.advanceFrame(-Number.MAX_VALUE);
+    loop.advanceFrame(Number.MAX_VALUE);
+    expect(loop.getTelemetry()).toMatchObject({ totalSteps: 0, droppedMs: 0, alpha: 0 });
+  });
+
+  it('keeps exactly one frame scheduled when render stops and restarts the loop', () => {
+    const harness = createHarness();
+    const { loop, onRender } = createLoop(harness);
+    onRender.mockImplementationOnce(() => {
+      loop.stop();
+      loop.start();
+    });
+    loop.start();
+    harness.flush(0);
+    expect(harness.cancelFrame).not.toHaveBeenCalled();
+    expect(harness.getScheduled()).toBe(2);
+    harness.flush(STEP_MS);
+    expect(harness.getScheduled()).toBe(3);
+    loop.stop();
+    expect(harness.cancelFrame).toHaveBeenCalledWith(3);
+  });
+});

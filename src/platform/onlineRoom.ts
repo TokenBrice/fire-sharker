@@ -12,6 +12,7 @@ const VALID_WEAPONS = new Set<string>([
   'wpn_flamer',
   'wpn_chakram',
 ]);
+const DESYNC_MESSAGE = 'The games fell out of sync. Create a new room.';
 const DRAFT_ACTION_RE = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
 const KNOWN_PACKET_TYPES = new Set(['pong', 'end', 'seat', 'ack', 'event', 'state']);
 
@@ -170,9 +171,9 @@ function validatePacket(
 }
 
 export function roomEndpoint(): string | null {
-  const configured = import.meta.env.VITE_COOP_URL;
+  const configured = import.meta.env?.VITE_COOP_URL;
   if (configured) return configured;
-  if (location.hostname.endsWith('.github.io')) return null;
+  if (typeof location === 'undefined' || location.hostname.endsWith('.github.io')) return null;
   return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/coop';
 }
 
@@ -185,6 +186,7 @@ export class OnlineRoom {
   private cursor = 0;
   private seq = 0;
   private nextInput = 0;
+  private currentTick = 0;
   private measuredRtt = 50;
   private probe: { seq: number; at: number } | null = null;
   private draftPending = false;
@@ -250,7 +252,17 @@ export class OnlineRoom {
     }, WATCHDOG_MS);
   }
 
-  private handleDisconnect(ws: WebSocket) {
+  private armHandshakeTimeout(ws: WebSocket) {
+    clearTimeout(this.timeout);
+    const remaining = this.retryUntil ? this.retryUntil - Date.now() : 8000;
+    this.timeout = setTimeout(() => {
+      if (this.socket !== ws) return;
+      ws.close();
+      if (this.socket === ws) this.handleDisconnect(ws);
+    }, Math.max(0, Math.min(8000, remaining)));
+  }
+
+  private handleDisconnect(ws: WebSocket | null) {
     if (this.socket !== ws) return;
     this.clearTimers();
     this.socket = null;
@@ -270,30 +282,32 @@ export class OnlineRoom {
       reconnectUntil: this.retryUntil,
       message: 'Reconnecting to your room…',
     };
+    this.timeout = setTimeout(() => this.connect(), Math.min(1000, this.retryUntil - Date.now()));
     this.callbacks.changed();
-    this.timeout = setTimeout(() => this.connect(), 1000);
   }
 
   connect(): void {
+    if (this.retryUntil && Date.now() >= this.retryUntil) {
+      this.end('Connection timed out. Create a new room.');
+      return;
+    }
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.buildEndpoint());
     } catch {
-      this.end('Could not open the room service.');
+      if (this.token && Date.now() < this.retryUntil) this.handleDisconnect(null);
+      else this.end('Could not open the room service.');
       return;
     }
     this.socket = ws;
     this.clearTimers();
-    this.timeout = setTimeout(() => {
-      if (this.socket !== ws) return;
-      ws.close();
-      if (this.socket === ws) this.handleDisconnect(ws);
-    }, 8000);
+    this.armHandshakeTimeout(ws);
     // The production chunk filename is content-hashed by Vite. Old tabs on the
     // same relay must update together even when the replay schema is unchanged.
     const bundle = new URL(import.meta.url).pathname.split('/').pop();
     ws.onopen = () => {
       if (this.socket !== ws) return;
+      this.armHandshakeTimeout(ws);
       this.armWatchdog(ws);
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = setInterval(() => {
@@ -337,6 +351,8 @@ export class OnlineRoom {
       }
       const packet = checked.packet;
       if (
+        (!this.token && (packet.type === 'state' || packet.type === 'event' || packet.type === 'ack')) ||
+        (packet.type === 'seat' && this.token && (packet.pilot !== this.view.pilot || packet.code !== this.view.code)) ||
         (packet.type === 'ack' && packet.seq > this.seq) ||
         (packet.type === 'seat' && packet.received > this.seq)
       ) {
@@ -359,7 +375,9 @@ export class OnlineRoom {
           this.token = packet.token;
           this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
           this.ack(packet.received);
-          for (const raw of this.pending.values()) ws.send(raw);
+          for (const raw of this.pending.values()) {
+            if (!this.sendRaw(raw)) return;
+          }
           // Completion is outside the sequenced input stream and may have been lost.
           if (this.result) this.send(this.result);
           break;
@@ -373,6 +391,10 @@ export class OnlineRoom {
             break;
           }
           this.cursor = packet.id;
+          if (packet.tick < this.currentTick) {
+            if (packet.kind === 'draft') this.end(DESYNC_MESSAGE);
+            break;
+          }
           if (packet.kind === 'input') this.inputs[packet.pilot].set(packet.tick, packet.mask);
           else {
             if (packet.pilot === this.view.pilot) this.draftPending = false;
@@ -420,14 +442,26 @@ export class OnlineRoom {
     }
     for (const key of this.pending.keys()) if (key <= seq) this.pending.delete(key);
   }
+  private sendRaw(raw: string): boolean {
+    const ws = this.socket;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(raw);
+      return true;
+    } catch {
+      this.handleDisconnect(ws);
+      ws.close();
+      return false;
+    }
+  }
   private send(data: object) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(data));
+    this.sendRaw(JSON.stringify(data));
   }
   private command(data: object) {
     const seq = ++this.seq;
     const raw = JSON.stringify({ ...data, seq });
     this.pending.set(seq, raw);
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(raw);
+    this.sendRaw(raw);
   }
   finished(tick?: number, finalStateHash?: number) {
     this.result ??= { type: 'finished', tick, finalStateHash };
@@ -442,16 +476,32 @@ export class OnlineRoom {
   get blocked() {
     return this.view.status !== 'playing' || !this.view.connected.every(Boolean) || this.view.held.some(Boolean);
   }
+  private advanceTick(tick: number): boolean {
+    if (this.view.status === 'ended') return false;
+    if (this.drafts.some((draft) => draft.tick < tick)) {
+      this.end(DESYNC_MESSAGE);
+      return false;
+    }
+    if (tick > this.currentTick) {
+      this.currentTick = tick;
+      for (const inputs of this.inputs) {
+        for (const past of inputs.keys()) if (past < tick) inputs.delete(past);
+      }
+    }
+    return true;
+  }
   frame(tick: number, sample: () => number): Pair<number> | null {
-    if (this.blocked) return null;
+    if (this.blocked || !this.advanceTick(tick)) return null;
     const horizon = Math.min(12, Math.max(3, Math.ceil(this.measuredRtt / (1000 / 60)) + 2));
     if (this.nextInput < tick + horizon) {
+      const mask = sample();
       if (!this.probe && this.nextInput % 30 === 0) this.probe = { seq: this.seq + 1, at: performance.now() };
-      this.command({ type: 'input', tick: this.nextInput++, mask: sample() });
+      this.command({ type: 'input', tick: this.nextInput++, mask });
     }
     const a = this.inputs[0].get(tick),
       b = this.inputs[1].get(tick);
     if (a === undefined || b === undefined) return null;
+    this.currentTick = tick + 1;
     this.inputs[0].delete(tick);
     this.inputs[1].delete(tick);
     return [a, b];
@@ -465,6 +515,7 @@ export class OnlineRoom {
     this.command({ type: 'draft', tick, action });
   }
   takeDrafts(tick: number) {
+    if (!this.advanceTick(tick)) return [];
     const due = this.drafts.filter((draft) => draft.tick === tick);
     this.drafts = this.drafts.filter((draft) => draft.tick > tick);
     return due;
@@ -476,9 +527,14 @@ export class OnlineRoom {
   }
   close(notify = true) {
     this.clearTimers();
-    if (notify) this.send({ type: 'leave' });
     const ws = this.socket;
-    this.socket = null;
-    ws?.close();
+    try {
+      if (notify && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'leave' }));
+    } catch {
+      // Leaving is best-effort and must never start a reconnect.
+    } finally {
+      this.socket = null;
+      ws?.close();
+    }
   }
 }

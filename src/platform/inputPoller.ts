@@ -223,10 +223,14 @@ const defaultNow = (): number =>
     ? performance.now()
     : Date.now();
 
-const defaultGetGamepads = (): readonly (GamepadLike | null)[] =>
-  typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function'
-    ? navigator.getGamepads()
-    : [];
+const defaultGetGamepads = (): readonly (GamepadLike | null)[] => {
+  try {
+    return typeof navigator !== 'undefined' ? navigator.getGamepads?.() ?? [] : [];
+  } catch {
+    // Permissions Policy can deny the Gamepad API even when it exists.
+    return [];
+  }
+};
 
 function readPadButtons(pad: GamepadLike, useStandardTriggerHysteresis: boolean, prevRaw: number): number {
   let mask = 0;
@@ -298,6 +302,10 @@ export class InputPoller {
   private readonly padPrevRawAxisBits = new Map<number, number>();
   /** Suppressed Xbox raw axis-derived sim bits until released, per pad. */
   private readonly padSuppressedAxisBits = new Map<number, number>();
+  private readonly padMaps = [
+    this.padPrevButtons, this.padPrevRawButtons, this.padSuppressedButtons, this.padHeld,
+    this.padTriggerCalibrated, this.padPrevRawAxisBits, this.padSuppressedAxisBits,
+  ];
   private readonly latchedEdges: [number, number] = [0, 0];
   private lastInputEventMs = -1;
   private target: Window | null = null;
@@ -417,6 +425,11 @@ export class InputPoller {
   }
 
   detach(): void {
+    this.heldCodes.clear();
+    this.heldPauseCodes.clear();
+    this.suppressedCodes.clear();
+    this.setTouchMask(null);
+    this.latchedEdges.fill(0);
     const target = this.target;
     if (!target) return;
     target.removeEventListener('keydown', this.handleKeyDownEvent);
@@ -474,14 +487,13 @@ export class InputPoller {
       const bit = ACTION_BITS[action];
       if ((EDGE_LATCH_MASK & bit) !== 0) edgeBits |= bit;
     }
-    if (!hasCombat) {
+    const wasCapturing = this.combatCaptureEnabled;
+    if (hasPause) {
       if (this.heldPauseCodes.has(code)) return;
       this.heldPauseCodes.add(code);
       this.onPauseToggle?.();
-      return;
     }
-    if (hasPause) this.onPauseToggle?.();
-    if (!this.combatCaptureEnabled) {
+    if (!hasCombat || !wasCapturing || !this.combatCaptureEnabled) {
       if (!hasPause) this.suppressedCodes.add(code);
       return;
     }
@@ -494,6 +506,7 @@ export class InputPoller {
   }
 
   onKeyUp(code: string): void {
+    if (code === 'MetaLeft' || code === 'MetaRight') this.clearHeldUntilRelease();
     this.heldCodes.delete(code);
     this.heldPauseCodes.delete(code);
     this.suppressedCodes.delete(code);
@@ -550,36 +563,38 @@ export class InputPoller {
     const pads = this.getGamepads();
     const seen = new Set<number>();
     for (const pad of pads) if (pad && pad.connected) seen.add(pad.index);
+    // A live clear can suppress a pad that disconnects before its first poll.
+    for (const map of this.padMaps) {
+      for (const index of map.keys()) if (!seen.has(index)) map.delete(index);
+    }
     let hotPlugged = false;
-    // Removals first, so a pad re-plugged within the same frame can reclaim the freed slot.
-    for (const index of [...this.knownPads]) {
+    const locked = this.sourceLockActive();
+    for (const index of this.knownPads) {
       if (seen.has(index)) continue;
       this.knownPads.delete(index);
-      this.padPrevButtons.delete(index);
-      this.padPrevRawButtons.delete(index);
-      this.padSuppressedButtons.delete(index);
-      this.padHeld.delete(index);
-      this.padTriggerCalibrated.delete(index);
-      this.padPrevRawAxisBits.delete(index);
-      this.padSuppressedAxisBits.delete(index);
-      this.onPadDisconnected(index);
+      if (locked) this.onPadDisconnected(index);
       hotPlugged = true;
     }
+    // Restore known owners before a different pad can take their vacant seat.
+    if (locked) {
+      for (const index of seen) {
+        if (!this.knownPads.has(index) && this.lostPads.has(index)) {
+          this.onPadConnected(index);
+          this.knownPads.add(index);
+          hotPlugged = true;
+        }
+      }
+    }
+    for (const index of seen) {
+      if (this.knownPads.has(index)) continue;
+      this.knownPads.add(index);
+      if (locked) this.onPadConnected(index);
+      hotPlugged = true;
+    }
+    if (hotPlugged && !locked) this.reassignSources(pads);
     let pauseRequested = false;
     for (const pad of pads) {
-      if (!pad || !pad.connected) continue;
-      if (!this.knownPads.has(pad.index)) {
-        this.knownPads.add(pad.index);
-        this.padPrevButtons.set(pad.index, 0);
-        this.padPrevRawButtons.set(pad.index, this.padPrevRawButtons.get(pad.index) ?? 0);
-        this.padSuppressedButtons.set(pad.index, this.padSuppressedButtons.get(pad.index) ?? 0);
-        this.padHeld.set(pad.index, 0);
-        this.padPrevRawAxisBits.set(pad.index, this.padPrevRawAxisBits.get(pad.index) ?? 0);
-        this.padSuppressedAxisBits.set(pad.index, this.padSuppressedAxisBits.get(pad.index) ?? 0);
-        this.onPadConnected(pad.index);
-        hotPlugged = true;
-      }
-      if (this.samplePad(pad)) pauseRequested = true;
+      if (pad?.connected && this.samplePad(pad)) pauseRequested = true;
     }
     if (hotPlugged) this.emitValidation();
     if (pauseRequested) this.onPauseToggle?.();
@@ -704,11 +719,10 @@ export class InputPoller {
    * 2 pads → P1=gamepad:0 / P2=gamepad:1; 1 pad → P1=keyboard / P2=gamepad:0;
    * no pads → P2 missing. `swapP1P2` flips the pair.
    */
-  private reassignSources(): void {
-    const pads = this.getGamepads()
-      .filter((pad): pad is GamepadLike => pad !== null && pad.connected)
-      .map((pad) => pad.index)
-      .sort((a, b) => a - b);
+  private reassignSources(connected = this.getGamepads()): void {
+    this.knownPads.clear();
+    for (const pad of connected) if (pad?.connected) this.knownPads.add(pad.index);
+    const pads = [...this.knownPads].sort((a, b) => a - b);
     let p1: PilotInputSource = 'keyboard';
     let p2: InputSource | null = null;
     if (pads.length >= 2) {
@@ -739,10 +753,6 @@ export class InputPoller {
 
   /** Under combat lock a re-plugged pad returns to the pilot it was taken from. */
   private onPadConnected(index: number): void {
-    if (!this.sourceLockActive()) {
-      this.reassignSources();
-      return;
-    }
     const source: InputSource = `gamepad:${index}`;
     const owner = this.lostPads.get(index) ?? null;
     this.lostPads.delete(index);
@@ -765,10 +775,6 @@ export class InputPoller {
 
   /** Under combat lock only the pilot flying the unplugged pad loses their source. */
   private onPadDisconnected(index: number): void {
-    if (!this.sourceLockActive()) {
-      this.reassignSources();
-      return;
-    }
     const source: InputSource = `gamepad:${index}`;
     if (this.p1Source === source) {
       this.p1Source = 'none';
