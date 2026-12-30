@@ -30,9 +30,6 @@ import { getModality } from './inputModality';
 /* Source → binding resolution (relocated verbatim)                    */
 /* ------------------------------------------------------------------ */
 
-export const PILOT_OF: Readonly<Record<PlayerSlot, 0 | 1>> = { p1: 0, p2: 1 };
-export const SLOT_OF: readonly [PlayerSlot, PlayerSlot] = ['p1', 'p2'];
-
 export interface CoopNavBinding {
   readonly sources: readonly NavInputSource[];
   readonly hint: string;

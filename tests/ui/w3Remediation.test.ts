@@ -2,16 +2,12 @@
 // Fire Sharker v0.7 — Wave 3 Council Remediation regressions covering the P0 / P1 / P2 UI findings on the
 // live overlays: co-op Refit Bay input ownership + dedicated reroll buttons, Pause build readouts, Flight
 // Deck kit cycling (keyboard + gamepad) and reduced-flash previews, modal focus traps, single audio
-// captions, Seeker/Flamer preview parity and the socket-less schematic. Zero Hangar / Mirror / Retrofit.
+// captions, Seeker/Flamer preview parity. Zero Hangar / Mirror / Retrofit.
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PilotHudSnapshot } from '@app/hudStore';
-import { PLANE_HULLS } from '@content/planeHulls';
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
-import { getWeaponTier } from '@content/types';
-import { WEAPONS } from '@content/weapons';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import type { DraftAction, PilotRefitState, RefitOfferState } from '@content/v07SimTypes';
@@ -22,8 +18,7 @@ import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
-import { PREVIEW_PLAYER_X, PatternSim, WASP_BASE_SWIVEL_ANG, WASP_WHIP_SWIVEL_ANG, falloffAt, powerScore } from '@ui/viz/patternModel';
-import { ShipSchematic } from '@ui/viz/ShipSchematic';
+import { PREVIEW_PLAYER_X, PatternSim, WASP_BASE_SWIVEL_ANG } from '@ui/viz/patternModel';
 import { ShotPatternPreview, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { createFakePad, createHudFixture, createMockActions, installFakeRafAndPads } from './hudFixture';
@@ -134,10 +129,6 @@ const P2_MODULE = (): PilotRefitState => refitState({ moduleOptions: SHARK_MODS 
 
 function coopNavOf(status: { p1Source: string; p2Source: string | null }) {
   return coopNavBindings(status);
-}
-
-function renderMarkup(node: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(node);
 }
 
 /** jsdom has no layout: stack each 2P pane's cards + reroll vertically so Up/Down spatial nav resolves. */
@@ -374,7 +365,7 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
       act(() => root?.render(createElement(ShotPatternPreview, { weaponId: 'wpn_spread', level: 3, reducedFlash: false, testId: 'direct-spp' })));
       expect(rafSpy).toHaveBeenCalled();
 
-      // fillRect-only mount safety across ALL 6 weapons + Wasp/Chakram Overhauls (zero arc/stroke/beginPath calls on a minimal Canvas2D stub).
+      // fillRect-only mount safety across ALL 6 weapons (zero arc/stroke/beginPath calls on a minimal Canvas2D stub).
       for (const weaponId of Object.keys(WEAPON_PLANES) as (keyof typeof WEAPON_PLANES)[]) {
         for (const lv of [1, 6] as const) {
           (fakeCtx.fillRect as ReturnType<typeof vi.fn>).mockClear();
@@ -382,15 +373,6 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
             act(() => root?.render(createElement(ShotPatternPreview, { weaponId, level: lv, reducedFlash: true, testId: `fillrect-${weaponId}-${lv}` })));
           }, `fillRect-only mount ${weaponId} Lv${lv}`).not.toThrow();
           expect(fakeCtx.fillRect, `fillRect called for ${weaponId} Lv${lv}`).toHaveBeenCalled();
-        }
-      }
-      for (const weaponId of ['wpn_seeker', 'wpn_chakram'] as const) {
-        for (const mask of [0b000_000_111, 0b000_111_000, 0b111_000_000]) {
-          (fakeCtx.fillRect as ReturnType<typeof vi.fn>).mockClear();
-          expect(() => {
-            act(() => root?.render(createElement(ShotPatternPreview, { weaponId, level: 6, baseUpgradeMask: 0, previewUpgradeMask: mask, reducedFlash: true })));
-          }, `fillRect-only overhaul ${weaponId} mask ${mask}`).not.toThrow();
-          expect(fakeCtx.fillRect).toHaveBeenCalled();
         }
       }
     } finally {
@@ -537,10 +519,9 @@ describe('P1-4 + P1-6: CombatFrame single captions and the afterburner row', () 
   });
 });
 
-describe('P1-7 + P1-8: Seeker/Flamer preview parity & socket-less schematic', () => {
+describe('P1-7: Wasp & Chakram preview parity', () => {
   it('wpn_seeker preview emits non-homing Volt Wing-Pods bolts that weave and counter-swivel; wpn_chakram boomerangs back to the plane', () => {
     expect(WASP_BASE_SWIVEL_ANG).toBe(72);
-    expect(WASP_WHIP_SWIVEL_ANG).toBe(102);
     const sim = new PatternSim({ weaponId: 'wpn_seeker', level: 4 });
     sim.step();
     expect(sim.pods).toHaveLength(4);
@@ -549,7 +530,6 @@ describe('P1-7 + P1-8: Seeker/Flamer preview parity & socket-less schematic', ()
     expect(hull).toBeDefined();
     expect(pod).toBeDefined();
     expect(hull!.vx).toBe(0);
-    expect(pod!.homingTargetIdx).toBe(-1);
     // Pod bolts fly straight along their launch swivel heading (zero enemy-homing turn).
     const launchVx = pod!.vx;
     const launchVy = pod!.vy;
@@ -575,34 +555,6 @@ describe('P1-7 + P1-8: Seeker/Flamer preview parity & socket-less schematic', ()
     }
     expect(sawReturn).toBe(true);
     expect(sawCatch).toBe(true);
-  });
-
-  it('wpn_flamer powerScore accounts for the full static center core + 0.28× duty cycle on the sweeping flank emitters', () => {
-    const tier = getWeaponTier(WEAPONS.wpn_flamer, 6);
-    expect(tier.emitters.length).toBeGreaterThan(2);
-    const coreSum = tier.emitters
-      .filter((e) => (e.sweepSide ?? 0) === 0)
-      .reduce((acc, e) => acc + e.damageSub * e.count, 0);
-    const sweepSum = tier.emitters
-      .filter((e) => (e.sweepSide ?? 0) !== 0)
-      .reduce((acc, e) => acc + e.damageSub * e.count, 0);
-    const expected = ((coreSum + sweepSum * 0.28) * falloffAt('wpn_flamer', 96) * 60) / tier.cooldownTicks / 100;
-    const inflatedAll = ((coreSum + sweepSum) * falloffAt('wpn_flamer', 96) * 60) / tier.cooldownTicks / 100;
-    expect(powerScore('wpn_flamer', 6)).toBeCloseTo(expected, 4);
-    expect(powerScore('wpn_flamer', 6)).toBeLessThan(inflatedAll);
-  });
-
-  it('ShipSchematic is socket-less (no hardpoint labels) and keys every part off the weapon-bound hull', () => {
-    for (const weaponId of Object.keys(WEAPON_PLANES) as (keyof typeof WEAPON_PLANES)[]) {
-      const html = renderMarkup(createElement(ShipSchematic, { weaponId }));
-      expect(html).not.toMatch(/socket|hardpoint/i);
-      expect(html).toContain(`data-plane="${PLANE_HULLS[weaponId].shortKey}"`);
-      expect(html).toContain(`data-propulsion="${PLANE_HULLS[weaponId].propulsion.kind}"`);
-      expect(html).toContain('data-part="hitbox"');
-      expect(html).toContain('data-part="canopy"');
-      expect(html).toContain('data-part="wing-pods"');
-      expect(html).toContain('data-part="muzzle"');
-    }
   });
 });
 

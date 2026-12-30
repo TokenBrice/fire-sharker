@@ -4,12 +4,10 @@
 //   node tools/spritegen/buildC1Boss.ts
 // Deterministic: no randomness beyond a fixed integer hash.
 
-import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
 import { render, type Frame } from './render.ts';
-import { packSheet, type BuildItem } from './buildS2Boss.ts';
 import {
   GUN_SPEC, HULL_SPEC, PIVOT_LIFT, TURRET_SPEC, WRECK_SPEC, TURRET_Z1,
   dirRad, gunBody, hullDecals, hullMesh, turretBody, turretFrame, wreckMesh,
@@ -92,19 +90,7 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
 if (MAIN) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
-  const manifest = {
-    version: 1,
-    generator: GENERATOR,
-    image: 'sheet.png',
-    imageSha256: createHash('sha256').update(png).digest('hex'),
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id, x, y, w: it.frame.w, h: it.frame.h, anchorX: it.anchorX, anchorY: it.anchorY, layer: it.layer, pixelScale: 1,
-      silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
-    })),
-  };
-  mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  const manifest = bossManifest(GENERATOR, png, dirSets, placed);
+  writePack(OUT_DIR, png, manifestText(manifest));
   console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
 }

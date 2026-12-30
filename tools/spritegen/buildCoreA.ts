@@ -7,11 +7,10 @@
 // Mapping and coverage: assets/sprites/core-a/MAPPING.md. Tests: tests/render/coreAPack.test.ts (hash pins).
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng } from '../gfx/png.mjs';
 import { compileAllSprites, loadUnitsPalette } from '../pixelmask/lib.mjs';
+import { manifestText, packSheet, writePack } from './pack.ts';
 import { render, type Frame } from './render.ts';
 import { deorphan } from './units/c/common.ts';
 import { FREIGHT_LOCO_SPEC, freightLoco, freightLocoDecals } from './units/core/freightLoco.ts';
@@ -58,21 +57,7 @@ export function buildItems(): Item[] {
 
 if (MAIN) {
   const items = buildItems();
-  const SHEET_W = 128, GAP = 1;
-  let x = 0, y = 0, rowH = 0;
-  const placed = items.map((it) => {
-    if (x + it.frame.w > SHEET_W) { x = 0; y += rowH + GAP; rowH = 0; }
-    const p = { it, x, y };
-    x += it.frame.w + GAP;
-    rowH = Math.max(rowH, it.frame.h);
-    return p;
-  });
-  const SHEET_H = y + rowH;
-  const data = new Uint8Array(SHEET_W * SHEET_H * 4);
-  for (const { it, x: ox, y: oy } of placed) {
-    for (let r = 0; r < it.frame.h; r++) data.set(it.frame.rgba.subarray(r * it.frame.w * 4, (r + 1) * it.frame.w * 4), ((oy + r) * SHEET_W + ox) * 4);
-  }
-  const png = encodePng({ width: SHEET_W, height: SHEET_H, data });
+  const { png, placed, width, height } = packSheet(items, { width: 128, sort: 'none' });
   const manifest = {
     version: 1,
     generator: GENERATOR,
@@ -83,8 +68,6 @@ if (MAIN) {
       layer: it.layer, pixelScale: 1, silhouette: true, tags: it.tags, ...it.extra,
     })),
   };
-  mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png (${SHEET_W}x${SHEET_H})`);
+  writePack(OUT_DIR, png, manifestText(manifest));
+  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png (${width}x${height})`);
 }

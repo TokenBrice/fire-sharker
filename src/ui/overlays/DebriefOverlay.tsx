@@ -13,7 +13,7 @@ import { MAX_SYSTEM_MODULES } from '@content/systemModules';
 import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import { useFocusNav, useModalFocusTrap, type NavPointerMove, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
-import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
+import { ROMAN, THREAT_BADGE_TOTAL, WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
 import { v8PlaneSpriteUrl } from './V8TitleStage'; // p6 (§5.6)
 import { debriefEarnedStamps } from './refitIcons';
 import '../styles/r2Presentation.css';
@@ -30,9 +30,6 @@ export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
   readonly actions: GameActions;
 }
-
-/** 6 planes × Threat 0–5. */
-export const THREAT_BADGE_TOTAL = 36;
 
 function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; readonly sub: string; readonly tone: 'emerald' | 'crimson' | 'amber' } {
   const sel = d.sortieSelection;
@@ -108,8 +105,6 @@ function Tile(p: { readonly icon: IconName; readonly label: string; readonly ton
   );
 }
 
-const RANK_NUMERAL = ['', 'I', 'II', 'III'] as const;
-
 function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly coop: boolean }) {
   const plane = WEAPON_PLANES[build.weaponId];
   const families = WEAPON_FAMILIES_BY_WEAPON[build.weaponId];
@@ -150,11 +145,11 @@ function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly
                     className={cx('is-overhaul', def.isCapstone && 'is-capstone')}
                     data-testid="debrief-overhaul"
                     data-rank={def.rank}
-                    title={`${family} ${RANK_NUMERAL[def.rank]}${def.isCapstone ? ' · CAPSTONE' : ''}`}
+                    title={`${family} ${ROMAN[def.rank]}${def.isCapstone ? ' · CAPSTONE' : ''}`}
                   >
                     <Icon name={def.isCapstone ? 'star' : 'overhaul'} size={11} />
                     <span className="fs-chip-name">{def.title.toUpperCase()}</span>
-                    <span className="fs-chip-rk">{RANK_NUMERAL[def.rank]}</span>
+                    <span className="fs-chip-rk">{ROMAN[def.rank]}</span>
                   </li>
                 );
               })}

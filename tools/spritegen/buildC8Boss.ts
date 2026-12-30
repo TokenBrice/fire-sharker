@@ -6,11 +6,11 @@
 //   node tools/spritegen/buildC8Boss.ts --sheet <dir>       # contact sheets of every state over the dark sea
 // Deterministic: no randomness beyond a fixed integer hash.
 
-import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, writePng } from '../gfx/png.mjs';
+import { writePng } from '../gfx/png.mjs';
+import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
 import { RAMPS, render, silhouette, type Frame } from './render.ts';
 import { blit, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { cleanOrphans } from './units/bossC3/lib.ts';
@@ -29,18 +29,6 @@ const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c8-boss');
 const GENERATOR = 'tools/spritegen v1 (c8-boss, b8 fleet carrier)';
-
-export interface BuildItem {
-  readonly id: string;
-  readonly frame: Frame;
-  readonly anchorX: number;
-  readonly anchorY: number;
-  readonly layer: string;
-  readonly silhouette: boolean;
-  readonly tags: string[];
-  readonly replaces?: string;
-  readonly extra?: Record<string, unknown>;
-}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const L2 = 'L2_GroundUnits';
@@ -140,26 +128,6 @@ function lockPalette(f: Frame, allowed: ReadonlySet<string>): void {
   }
 }
 
-export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Uint8Array; placed: { it: BuildItem; x: number; y: number }[] } {
-  const order = items.map((it, i) => ({ it, i })).sort((a, b) => b.it.frame.h - a.it.frame.h || a.i - b.i);
-  const GAP = 1;
-  let x = 0, y = 0, rowH = 0;
-  const placedSorted = order.map(({ it }) => {
-    if (x + it.frame.w > sheetW) { x = 0; y += rowH + GAP; rowH = 0; }
-    const p = { it, x, y };
-    x += it.frame.w + GAP;
-    rowH = Math.max(rowH, it.frame.h);
-    return p;
-  });
-  const H = y + rowH;
-  const data = new Uint8Array(sheetW * H * 4);
-  for (const { it, x: ox, y: oy } of placedSorted) {
-    for (let r = 0; r < it.frame.h; r++) data.set(it.frame.rgba.subarray(r * it.frame.w * 4, (r + 1) * it.frame.w * 4), ((oy + r) * sheetW + ox) * 4);
-  }
-  const byItem = new Map(placedSorted.map((p) => [p.it, p]));
-  return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
-}
-
 /** Playfield position of the boss origin (hoverYPx 112). */
 const BX = 135, BY = 112;
 
@@ -184,20 +152,8 @@ function studyScene(v: Variant): { scene: Img; sil: Img } {
 if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
-  const manifest = {
-    version: 1,
-    generator: GENERATOR,
-    image: 'sheet.png',
-    imageSha256: createHash('sha256').update(png).digest('hex'),
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id, x, y, w: it.frame.w, h: it.frame.h, anchorX: it.anchorX, anchorY: it.anchorY, layer: it.layer, pixelScale: 1,
-      silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
-    })),
-  };
-  mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  const manifest = bossManifest(GENERATOR, png, dirSets, placed);
+  writePack(OUT_DIR, png, manifestText(manifest));
   console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
 }
 

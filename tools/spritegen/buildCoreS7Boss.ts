@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { auditAsset } from '../artgen/nb3.mjs';
 import { checkSpriteSheet, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
-import { packSheet, type BuildItem } from './buildCoreS1Boss.ts';
+import { type BuildItem, packSheet } from './pack.ts';
 import type { Frame } from './render.ts';
 import { blank, hash, setPx } from './units/bossS6/lib.ts';
 import {
@@ -331,7 +331,7 @@ function runCli() {
   const previewPath = pvIdx >= 0 ? resolve(args[pvIdx + 1]!) : null;
 
   const { items, dirSets } = buildItems();
-  const { png, placed } = packSheet(items, 1024);
+  const { png, placed } = packSheet(items);
   const imgSha = createHash('sha256').update(png).digest('hex');
   const manifest = {
     version: 1,

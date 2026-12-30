@@ -71,19 +71,6 @@ function waterToLandTile(mask, landCode) {
   return t;
 }
 
-function stitchMacro48(kit, prefix) {
-  const patch = new Uint8Array(48 * 48);
-  for (let ty = 0; ty < 3; ty++) {
-    for (let tx = 0; tx < 3; tx++) {
-      const tile = kit.tile(`${prefix}_${tx}_${ty}`);
-      for (let y = 0; y < 16; y++) {
-        patch.set(tile.subarray(y * 16, y * 16 + 16), (ty * 16 + y) * 48 + tx * 16);
-      }
-    }
-  }
-  return patch;
-}
-
 export function define({ P }) {
   const { K } = P;
   const S = P.ramps.sea;

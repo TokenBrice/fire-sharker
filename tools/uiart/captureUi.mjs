@@ -7,27 +7,13 @@
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
 import { parseArgs } from 'node:util';
-import { mkdirSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { mkdirSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkBuild } from '../gfx/buildCheck.mjs';
 import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-
-function checkBuild(allowStale) {
-  const build = statSync(join(ROOT, 'dist/index.html'), { throwIfNoEntry: false });
-  if (!build?.isFile()) throw new Error('dist/ missing: run `pnpm build` first');
-  if (allowStale) return;
-  const inputs = ['index.html', 'vite.config.ts'].map((name) => join(ROOT, name));
-  for (const dir of ['src', 'assets', 'public']) {
-    for (const file of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {
-      if (file.isFile()) inputs.push(join(file.parentPath, file.name));
-    }
-  }
-  for (const p of inputs) {
-    if (statSync(p).mtimeMs > build.mtimeMs) throw new Error(`dist/ older than ${relative(ROOT, p)}: run \`pnpm build\` first`);
-  }
-}
 
 let server, browser;
 
@@ -45,7 +31,7 @@ try {
       'allow-stale': { type: 'boolean', default: false },
     },
   });
-  checkBuild(Boolean(o['allow-stale']));
+  checkBuild(ROOT, Boolean(o['allow-stale']));
   const port = Number(o.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid --port: ${o.port}`);
   if (port === 4173) throw new Error('port 4173 is reserved');

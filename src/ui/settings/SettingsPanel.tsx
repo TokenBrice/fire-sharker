@@ -43,14 +43,8 @@ export const SETTING_ROWS: readonly SettingKey[] = [
   'audioAlerts',
   'colorblind',
 ];
-/** Alias kept for existing callers/tests; identical to `SETTING_ROWS`. */
-export const V8_SETTING_ROWS: readonly SettingKey[] = SETTING_ROWS;
-export const SETTINGS_ROW_COUNT = SETTING_ROWS.length;
-
-/** Active settings rows. */
-export function activeSettingRows(_v8Ui?: boolean): readonly SettingKey[] {
-  return SETTING_ROWS;
-}
+/** The rows as a function, for callers that predate the exported list. */
+export const activeSettingRows = (): readonly SettingKey[] => SETTING_ROWS;
 
 const GRAPHICS_CYCLE: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
 const SCALING_CYCLE: readonly DisplayScaleMode[] = ['auto', 'sharp_fit', 'integer'];
@@ -245,7 +239,7 @@ function useDeviceLogicalScale(mode: DisplayScaleMode): number {
 export interface SettingsPanelProps {
   readonly settings: UserSettingsSave;
   readonly actions: Pick<GameActions, 'updateSettings' | 'playUiCue'>;
-  /** Nav props for row `i` (0..SETTINGS_ROW_COUNT-1). */
+  /** Nav props for row `i` (0..SETTING_ROWS.length-1). */
   readonly nav: (row: number) => FocusNavItemProps;
   /** Test-id prefix: `pause` keeps `pause-mute` / `pause-hitbox` / … hooks. */
   readonly idPrefix: 'pause' | 'options';
@@ -265,12 +259,11 @@ export function applySetting(actions: SettingsPanelProps['actions'], patch: Part
 
 export function SettingsPanel(p: SettingsPanelProps) {
   const s = p.settings;
-  const rows = activeSettingRows();
   const deviceLogicalScale = useDeviceLogicalScale(s.displayScaleMode); // c1
-  const crtWhy = rows.includes('crt') ? crtInactiveReason(s.crtMode ?? 'off', s.graphicsQuality, deviceLogicalScale) : null; // c1 / h1
+  const crtWhy = crtInactiveReason(s.crtMode ?? 'off', s.graphicsQuality, deviceLogicalScale); // c1 / h1
   return (
     <div className={cx('fs-settings-panel', p.className)} role="group" aria-label="Settings">
-      {rows.map((key, row) => {
+      {SETTING_ROWS.map((key, row) => {
         const nav = p.nav(row);
         const v = rowValue(s, key);
         const isVolume = VOLUME_KEY[key] !== undefined;

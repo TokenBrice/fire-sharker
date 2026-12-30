@@ -20,7 +20,6 @@ import { fileURLToPath } from 'node:url';
 import {
   S5_CREVASSE_MAX_X,
   S5_CREVASSE_MIN_X,
-  crevasseCenterX,
 } from '../../../../src/render/terrain/sector5Arctic.ts';
 import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
@@ -47,7 +46,6 @@ const K_CONCRETE = 4;
 const T = 16;
 
 // ── World-periodic central frozen sea lead strictly inside [112, 158] (560 px divides 1680 = 4 x 420 exact!) ──
-const LOOP_H = 105 * T; // 1680 px
 const BRIDGE_SLOTS_Y = [390, 810, 1230, 1650];
 
 /** Smooth 560-px-periodic central sea lead centerline (divides 1680 & 1120 exact -> seamless seams!). */
@@ -1207,51 +1205,6 @@ export function define({ P }) {
       put(px, R, AM[3]);
       put(px + 2, R, K); put(px, R - 2, K);
     }
-  }
-
-  /** 3a. Seg 0-4: Bridgehead abutments ONLY where Sector5ArcticField spawns `ice_truss` bridges! */
-  function bridgePiersPass(r, W, H, sea, worldYOfR) {
-    let painted = 0;
-    const putLand = (px, R, code) => {
-      if (px < 0 || px >= W || R < 0 || R >= H) return;
-      if (sea.isSeaCode(r[R * W + px])) return;
-      r[R * W + px] = code;
-      painted++;
-    };
-    for (let R = 0; R < H; R++) {
-      const wy = worldYOfR(R);
-      const wyMod = ((wy % LOOP_H) + LOOP_H) % LOOP_H;
-      for (const by of BRIDGE_SLOTS_Y) {
-        const dy = wyMod - by;
-        if (Math.abs(dy) > 15) continue;
-        const bcx = Math.round(crevasseCenterX(by));
-        const [wL, wR] = leadBoundsX(wy);
-        const banks = [
-          { x0: bcx - 34, x1: Math.floor(wL) - 1 },
-          { x0: Math.ceil(wR) + 1, x1: bcx + 34 },
-        ];
-        for (const b of banks) {
-          for (let lx = b.x0; lx <= b.x1; lx++) {
-            const px = lx - ORIGIN_X;
-            if (px < 0 || px >= W || sea.isSeaCode(r[R * W + px])) continue;
-            const dN = 14 - dy, dS = dy + 14;
-            const dW = lx - b.x0, dE = b.x1 - lx;
-            if (Math.abs(dy) <= 13) {
-              if (dS <= 0 || dE <= 0) putLand(px, R, K);
-              else if (dS === 1 || dE === 1) putLand(px, R, BN[0]);
-              else if (dN <= 1 || dW <= 1) putLand(px, R, BN[5]);
-              else if (Math.abs(dy) <= 4 && (lx & 3) === 0) putLand(px, R, BN[1]);
-              else putLand(px, R, BN[2]);
-            }
-          }
-          if (Math.abs(dy) === 10) {
-            const bx = (b.x0 < bcx ? b.x0 + 4 : b.x1 - 4) - ORIGIN_X;
-            paintBeacon(r, W, H, sea, bx, R, false);
-          }
-        }
-      }
-    }
-    return { painted };
   }
 
   /**

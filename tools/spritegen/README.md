@@ -16,13 +16,14 @@ node tools/spritegen/genStagePacks.mjs
 **The apply step is mandatory.** These builders write the plain mesh render and drop the committed NB3 art in the pack's `nb3_sources/`; the apply
 script puts it back. Verify with `--check` on the same apply command, or `--all --check` for every pack. Exceptions: the `core-s5-boss` and
 `core-s7-boss` to `core-s10-boss` builders read `nb3_sources/` themselves. Each pack's `MAPPING.md` gives its exact rebuild commands.
-Do not run `build.ts`: it recreates the deleted `pilot-l` pack.
 
 Pipeline (`render.ts`): `mesh.ts` low-poly parts with material ids (ramp names from `assets/palettes/units.json`) →
 4× orthographic raster (material, normal, height; optional weak perspective for roll) → per-pixel top-left key light and
 hard cast shadow → 1× box-downsample (majority material, mean light) → ramp step by material id (never nearest RGB) →
 lit rims / dark creases at part edges → shadow-side outline (`#0b0d1a`) → silhouette jaggy and orphan cleanup → decals
 (projected 3D anchors, small pixel lists).
+
+The builders share one sheet packer and pack writer (`pack.ts`); its layout is part of every committed sheet.
 
 Unit, boss, and landmark mesh definitions live under `units/`; direction frames re-render the rotated mesh so the
 top-left key light stays consistent in every frame. Packs are registered in `assets/sprites/packs.json`. QA & hash pins live in `tests/render/artBible.test.ts` and the per-boss

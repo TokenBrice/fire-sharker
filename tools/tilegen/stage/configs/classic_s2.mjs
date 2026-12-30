@@ -11,7 +11,7 @@ import { CODE, rolesFromRamp } from '../sea.mjs';
 import { makeFlattenCanopy, makeFlattenSand, regionsTo } from '../tileops.mjs';
 import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
 import { distanceField } from '../sea.mjs';
-import { W3B, loadCodeImage, loadWangStrip } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
+import { W3B, loadCodeImage, loadWangStrip } from '../../../artgen/w3bTileHelpers.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

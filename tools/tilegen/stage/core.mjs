@@ -14,19 +14,14 @@ import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { join, resolve as pathResolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { encodePng, scaleNearest } from '../../gfx/png.mjs';
-import {
-  LATTICE_COLS, MAP_COLS, ORIGIN_X, SEA_FRAMES, SPECIAL_BASE, SPECIAL_COUNT, TILE,
-  forEachGlint, resolveSea,
-} from '../../../src/render/terrain/stageTiles/geometry.ts';
+import { LATTICE_COLS, MAP_COLS, ORIGIN_X, TILE } from '../../../src/render/terrain/stageTiles/geometry.ts';
 import { loadStagePalette } from '../palette.mjs';
 import { loadKit } from './kit.mjs';
-import { FIELD_W, SEM_COLS, SEM_ROW_H, allowedPairs, hash, pairKey, semIsWater } from './lattice.mjs';
+import { FIELD_W, SEM_COLS, SEM_ROW_H, pairKey, semIsWater } from './lattice.mjs';
 import { placeLandmarks } from './landmarks.mjs';
-import { CODE, PAT, VARIANTS, createSea } from './sea.mjs';
-import { at, inT } from './tileops.mjs';
+import { b64, buildTileLibrary, createOutputTiles, encodeTilesetV3, renderPreview, tilesetPreview } from './pipeline.mjs';
+import { CODE, createSea } from './sea.mjs';
 
-const SHEET_COLS = 16;
 const DEFAULT_PAD_ROWS = 4;
 const COL_W = FIELD_W / SEM_COLS;
 
@@ -277,59 +272,15 @@ export function assembleCoreStage(root, modObj, opts = {}) {
     ? null
     : loadKit(root, cfg.kit ?? { index: `assets/tiles/${stage}/kit.json` }, P, kitRemap);
   // end g6
-  const matCount = modObj.materials.length;
 
-  // ── 1. Tile library (identical to Classic assemble.mjs) ──────────────────────────────────────────────────────────
-  const tiles = [];
-  const tileNames = [];
-  const add = (name, codes) => { tiles.push(codes); tileNames.push(name); return tiles.length - 1; };
-  const base = new Map();
-  for (const [m, list] of Object.entries(cfg.bases(kit))) base.set(Number(m), list.map(([name, codes]) => add(name, codes)));
-  const named = new Map();
-  for (const [name, codes] of cfg.extras?.(kit) ?? []) named.set(name, add(name, codes));
-  const byName = (name) => {
-    if (!named.has(name)) throw new Error(`no extra tile ${name}`);
-    return named.get(name);
-  };
-  const wang = new Map();
-  for (const t of cfg.transitions) {
-    const ids = new Array(16);
-    for (let mask = 1; mask < 15; mask++) ids[mask] = add(`${t.name}_m${mask}`, t.make(mask, kit));
-    wang.set(pairKey(t.lo, t.up), ids);
-  }
-  const allowed = allowedPairs(matCount, cfg.transitions);
-  const pickBase = cfg.pickBase ?? ((m, ids, i, j) => ids[Math.floor(hash(i, j, 40 + m) * ids.length)]);
+  // ── 1. Tile library ─────────────────────────────────────────────────────────────────────────────────────────────
+  const library = buildTileLibrary(modObj, cfg, kit, isWaterCode);
+  const { tiles, tileNames, patchTile } = library;
   const waterKind = cfg.semantic.waterKind ?? 0;
-  const deriveOpts = { waterMaterial: W8.material, waterMaterialFn: cfg.waterMaterial ?? null, material: cfg.material, repair: cfg.repair, allowed, materialCount: matCount }; // g6
-
-  const patchedIds = new Map();
-  function patchTile(id, list) {
-    const key = `${id}:${JSON.stringify(list)}`;
-    if (patchedIds.has(key)) return patchedIds.get(key);
-    const t = tiles[id].slice();
-    for (const { lx, ly, water } of list) {
-      let src = water ? CODE.DEEP : W8.beach.fill;
-      let bestD = 99;
-      for (let p = 0; p < 256; p++) {
-        if (isWaterCode(t[p]) !== water) continue;
-        const d = Math.hypot((p & 15) - lx, (p >> 4) - ly);
-        if (d < bestD) { bestD = d; src = t[p]; }
-      }
-      for (let y = ly - 1; y <= ly; y++) {
-        for (let x = lx - 1; x <= lx + 1; x++) {
-          if (inT(x, y) && isWaterCode(t[at(x, y)]) !== water) t[at(x, y)] = src;
-        }
-      }
-    }
-    const nid = add(`${tileNames[id]}+notch`, t);
-    patchedIds.set(key, nid);
-    return nid;
-  }
+  const deriveOpts = { waterMaterial: W8.material, waterMaterialFn: cfg.waterMaterial ?? null, material: cfg.material, repair: cfg.repair, allowed: library.allowed, materialCount: modObj.materials.length }; // g6
 
   // ── 2. Assemble each Core chunk, sharing one deduplicated output tileset ─────────────────────────────────────────
-  const outTiles = [];
-  const outNames = [];
-  const tileKey = new Map();
+  const out = createOutputTiles(library);
   const outChunks = {};
   const chunkStats = {};
   const previewChunks = {};
@@ -353,34 +304,7 @@ export function assembleCoreStage(root, modObj, opts = {}) {
       for (let pr = 0; pr < pRows; pr++) {
         const j = pr - pad;
         const jPick = loop ? mod(j, rows) : j;
-        for (let i = 0; i < MAP_COLS; i++) {
-          const nw = mats.get(i, j + 1);
-          const ne = mats.get(i + 1, j + 1);
-          const sw = mats.get(i, j);
-          const se = mats.get(i + 1, j);
-          const set = [...new Set([nw, ne, sw, se])];
-          let tid;
-          if (set.length === 1) {
-            const ids = base.get(set[0]);
-            if (!ids) throw new Error(`material ${modObj.materials[set[0]]} has no base tiles`);
-            tid = pickBase(set[0], ids, i, jPick, chunk);
-            if (cfg.tileAt) tid = cfg.tileAt(i, jPick, set[0], tid, byName, chunk);
-          } else if (set.length > 2 && cfg.composeTile) {
-            const codes = cfg.composeTile({ nw, ne, sw, se }, kit);
-            if (!codes) throw new Error(`chunk ${chunkId} tile ${i},${j}: materials ${set}`);
-            const key = `compose:${Buffer.from(codes).toString('latin1')}`;
-            if (!named.has(key)) named.set(key, add(`compose_${set.join('_')}_${named.size}`, codes));
-            tid = named.get(key);
-          } else {
-            if (set.length > 2) throw new Error(`chunk ${chunkId} tile ${i},${j}: materials ${set}`);
-            const pair = cfg.transitions.find((t) => set.includes(t.lo) && set.includes(t.up));
-            if (!pair) throw new Error(`chunk ${chunkId} tile ${i},${j}: no transition for ${set.map((m) => modObj.materials[m])}`);
-            const up = pair.up;
-            const mask = (nw === up ? 1 : 0) | (ne === up ? 2 : 0) | (sw === up ? 4 : 0) | (se === up ? 8 : 0);
-            tid = wang.get(pairKey(pair.lo, up))[mask];
-          }
-          cells[pr * MAP_COLS + i] = tid;
-        }
+        for (let i = 0; i < MAP_COLS; i++) cells[pr * MAP_COLS + i] = library.selectTile(mats, i, j, { chunk, jPick });
       }
       return cells;
     };
@@ -517,29 +441,13 @@ export function assembleCoreStage(root, modObj, opts = {}) {
     const chunkCells = new Uint16Array(rows * MAP_COLS);
     for (let r = 0; r < rows; r++) {
       const pr = r + pad;
-      for (let i = 0; i < MAP_COLS; i++) {
-        const t = new Uint8Array(256);
-        for (let ly = 0; ly < 16; ly++) {
-          for (let lx = 0; lx < 16; lx++) t[(ly << 4) | lx] = raster[(pr * 16 + 15 - ly) * RW + i * 16 + lx];
-        }
-        const key = Buffer.from(t).toString('latin1');
-        let tid = tileKey.get(key);
-        if (tid === undefined) {
-          tid = outTiles.length;
-          tileKey.set(key, tid);
-          outTiles.push(t);
-          const srcTid = paddedCells[pr * MAP_COLS + i];
-          const src = tileNames[srcTid];
-          outNames.push(Buffer.from(tiles[srcTid]).equals(Buffer.from(t)) ? src : `${src}~${tid}`);
-        }
-        chunkCells[r * MAP_COLS + i] = tid;
-      }
+      for (let i = 0; i < MAP_COLS; i++) chunkCells[r * MAP_COLS + i] = out.cut(raster, RW, pr, i, paddedCells[pr * MAP_COLS + i]);
     }
 
     // Final verification: 100% checkPoint water/solid agreement AFTER coast & land passes
     const finalCodeAt = (x, localWy) => {
       const { row, col, lx, ly } = locateChunkPixel(x, localWy, rows);
-      return outTiles[chunkCells[row * MAP_COLS + col]][(ly << 4) | lx];
+      return out.tiles[chunkCells[row * MAP_COLS + col]][(ly << 4) | lx];
     };
     let ok = 0;
     const finalBad = [];
@@ -567,7 +475,7 @@ export function assembleCoreStage(root, modObj, opts = {}) {
       rows,
       loop,
       worldOriginY,
-      cells: Buffer.from(chunkCells.buffer, chunkCells.byteOffset, chunkCells.byteLength).toString('base64'),
+      cells: b64(chunkCells),
       landmarks,
     };
     previewChunks[chunkId] = { rows, loop, worldOriginY, cells: chunkCells, landmarks };
@@ -584,44 +492,14 @@ export function assembleCoreStage(root, modObj, opts = {}) {
     };
   }
 
-  // ── 3. Encode shared tileset (v3 schema — identical to Classic!) + Core map (v4) ─────────────────────────────────
-  const RGB = P.rgb;
-  const patterns = sea.patterns(weave);
-  const lut = sea.lut();
-  const seaFx = { size: PAT, variants: VARIANTS, patterns, lut, glint: sea.glint, glintCell: W8.glintCell, glintChance: W8.glintChance };
-  const b64 = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
-  const tileBytes = new Uint8Array(outTiles.length * 256);
-  outTiles.forEach((t, id) => tileBytes.set(t, id * 256));
-  const sheetRows = Math.ceil(outTiles.length / SHEET_COLS);
-  const sheet = { width: SHEET_COLS * 16, height: sheetRows * 16, data: new Uint8Array(SHEET_COLS * 16 * sheetRows * 16 * 4) };
-  const sheetRgb = (c, px, wy) => RGB[c >= SPECIAL_BASE ? resolveSea(seaFx, c, px, wy, 0) : c];
-  outTiles.forEach((t, id) => {
-    const ox = (id % SHEET_COLS) * 16;
-    const oy = Math.floor(id / SHEET_COLS) * 16;
-    for (let p = 0; p < 256; p++) {
-      sheet.data.set([...sheetRgb(t[p], ox + (p & 15), -(oy + (p >> 4))), 255], ((oy + (p >> 4)) * sheet.width + ox + (p & 15)) * 4);
-    }
-  });
-  const tilesetPath = `assets/tiles/${stage}/tileset.json`;
-  const tileset = {
-    version: 3,
-    generator: cfg.meta?.generator ?? 'tools/tilegen/stage/core@1',
-    stage,
-    image: 'tileset.png',
-    palette: modObj.palette.file,
+  // ── 3. Encode shared tileset (v3 schema, shared with Classic) + Core map (v4) ─────────────────────────────────
+  const generator = cfg.meta?.generator ?? 'tools/tilegen/stage/core@1';
+  const { files, tilesetPath, sheet, seaFx } = encodeTilesetV3({
+    stage, paletteFile: modObj.palette.file, P, W8, sea, weave, generator, out,
     sources: cfg.meta?.sources
       ? cfg.meta.sources(weave)
       : [`src/render/terrain (${sectorId} analytic field)`, `tools/tilegen/stage/configs/${stage}.mjs (coded tiles)`, `tools/tilegen/stage/sea.mjs (sea weave ${weave}, coast pass)`],
-    tileSize: 16,
-    sheetCols: SHEET_COLS,
-    tileCount: outTiles.length,
-    colors: P.hex.slice(1).map((h) => h.toLowerCase()),
-    waterCodes: sea.waterCodes,
-    seaSpecial: [SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1],
-    sea: { size: PAT, variants: VARIANTS, frames: SEA_FRAMES, glint: seaFx.glint, lut: Array.from(lut), patterns: b64(patterns) },
-    names: outNames,
-    tiles: b64(tileBytes),
-  };
+  });
   const agreement = {
     centres: totalCentres,
     centreWaterSolid: totalCentres > 0 ? totalOk / totalCentres : 1,
@@ -630,7 +508,7 @@ export function assembleCoreStage(root, modObj, opts = {}) {
   const map = {
     version: 4,
     mode: 'core',
-    generator: tileset.generator,
+    generator,
     stage,
     sectorId,
     tileset: tilesetPath,
@@ -642,13 +520,9 @@ export function assembleCoreStage(root, modObj, opts = {}) {
     ...(cfg.core.overlayShadow ? { overlayShadow: cfg.core.overlayShadow } : {}), // g6
     agreement,
   };
-  const files = {
-    [`assets/tiles/${stage}/tileset.png`]: encodePng(sheet),
-    [tilesetPath]: Buffer.from(`${JSON.stringify(tileset)}\n`),
-    [`assets/maps/${stage}.json`]: Buffer.from(`${JSON.stringify(map)}\n`),
-  };
+  files[`assets/maps/${stage}.json`] = Buffer.from(`${JSON.stringify(map)}\n`);
   const stats = {
-    tiles: outTiles.length,
+    tiles: out.tiles.length,
     chunks: chunkStats,
     agreement,
   };
@@ -658,49 +532,12 @@ export function assembleCoreStage(root, modObj, opts = {}) {
   if (opts.preview) {
     const frame = opts.preview.frame ?? 0;
     for (const [cid, ch] of Object.entries(previewChunks)) {
-      const Wp = FIELD_W;
-      const Hp = ch.rows * TILE;
-      const img = { width: Wp, height: Hp, data: new Uint8Array(Wp * Hp * 4) };
-      const codeAtPx = (x, localWy) => {
-        const { row, col, lx, ly } = locateChunkPixel(x, localWy, ch.rows);
-        return outTiles[ch.cells[row * MAP_COLS + col]][(ly << 4) | lx];
-      };
-      for (let y = 0; y < Hp; y++) {
-        const localWy = Hp - 1 - y;
-        const wy = ch.worldOriginY + localWy;
-        for (let x = 0; x < Wp; x++) {
-          const c = codeAtPx(x, localWy);
-          img.data.set([...RGB[c >= SPECIAL_BASE ? resolveSea(seaFx, c, x + 1, wy, frame & 3) : c], 255], (y * Wp + x) * 4);
-        }
-      }
-      forEachGlint(seaFx, 0, Wp, ch.worldOriginY, ch.worldOriginY + Hp, frame, (px, wy, code) => {
-        const x = px - 1;
-        const localWy = wy - ch.worldOriginY;
-        if (x < 0 || x >= Wp || localWy < 0 || localWy >= Hp) return;
-        const c = codeAtPx(x, localWy);
-        if (c === CODE.DEEP || c === CODE.SHELF || c === CODE.DARK) img.data.set([...RGB[code], 255], ((Hp - 1 - localWy) * Wp + x) * 4);
+      previews[`chunk-${cid}${frame ? `-f${frame}` : ''}.png`] = renderPreview({
+        height: ch.rows * TILE, worldOriginY: ch.worldOriginY, cells: ch.cells, locate: (x, wy) => locateChunkPixel(x, wy, ch.rows), tiles: out.tiles,
+        RGB: P.rgb, seaFx, frame, landmarks: ch.landmarks, pack: landmarkPack, packImg: cfg.landmarks ? landmarkPackImg : null, spritePrefix: cfg.landmarks?.spritePrefix,
       });
-      if (landmarkPackImg && cfg.landmarks) {
-        for (const l of ch.landmarks) {
-          const s = landmarkPack.sprites.find((e) => e.id === `${cfg.landmarks.spritePrefix}${l.id.slice(12)}`);
-          if (!s) continue;
-          const top = Hp - 1 - l.y;
-          for (let y = 0; y < s.h; y++) {
-            for (let x = 0; x < s.w; x++) {
-              const so = ((s.y + y) * landmarkPackImg.width + s.x + x) * 4;
-              const a = landmarkPackImg.data[so + 3] / 255;
-              const tx = l.x + x;
-              const ty = top + y;
-              if (!a || tx < 0 || tx >= Wp || ty < 0 || ty >= Hp) continue;
-              const o = (ty * Wp + tx) * 4;
-              for (let c = 0; c < 3; c++) img.data[o + c] = Math.round(img.data[o + c] * (1 - a) + landmarkPackImg.data[so + c] * a);
-            }
-          }
-        }
-      }
-      previews[`chunk-${cid}${frame ? `-f${frame}` : ''}.png`] = encodePng(img);
     }
-    previews['tileset-4x.png'] = encodePng(scaleNearest(sheet, 4));
+    previews['tileset-4x.png'] = tilesetPreview(sheet);
   }
   return { files, stats, previews };
 }

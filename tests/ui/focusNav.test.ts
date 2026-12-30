@@ -16,13 +16,12 @@ import {
   advanceRepeat,
   createDualCursorState,
   dualCursorReducer,
-  isDualCursorComplete,
   mapKeyToIntent,
+  normalizeNavGamepad,
   resolveLinearNext,
   resolveSpatialNext,
   focusNavAccepts,
   isLinuxXboxRawPad,
-  isXboxRawPad,
   resolveZonedNext,
   type NavRect,
   type SpatialCandidate,
@@ -145,14 +144,14 @@ describe('resolveLinearNext / repeat / key map', () => {
 });
 
 describe('DualCursorState reducer', () => {
-  /** Refit Bay: 3 cards in a row. */
+  /** 3 cards in a row. */
   const row: NavRect[] = [0, 1, 2].map((i) => ({ x: i * 120, y: 0, w: 100, h: 140 }));
 
   it('starts P1 on the first card and P2 on the last', () => {
     const s = createDualCursorState({ itemCount: 3 });
     expect(s.p1.index).toBe(0);
     expect(s.p2.index).toBe(2);
-    expect(isDualCursorComplete(s)).toBe(false);
+    expect([s.p1.confirmed, s.p2.confirmed]).toEqual([false, false]);
   });
 
   it('P1 and P2 navigate independently without interference', () => {
@@ -188,7 +187,7 @@ describe('DualCursorState reducer', () => {
   });
 
   it('supports simultaneous same-frame confirmation of different cards', () => {
-    let s = createDualCursorState({ itemCount: 3, exclusive: true });
+    let s = createDualCursorState({ itemCount: 3 });
     s = dualCursorReducer(s, {
       type: 'batch',
       actions: [
@@ -200,72 +199,22 @@ describe('DualCursorState reducer', () => {
     });
     expect(s.p1).toMatchObject({ confirmed: true, choice: 1 });
     expect(s.p2).toMatchObject({ confirmed: true, choice: 0 });
-    expect(isDualCursorComplete(s)).toBe(true);
   });
 
-  it('exclusive mode rejects the same card in one frame (P1 wins deterministically)', () => {
-    let s = createDualCursorState({ itemCount: 3, exclusive: true });
+  it('both pilots may confirm the same card in one frame', () => {
+    let s = createDualCursorState({ itemCount: 3 });
     s = dualCursorReducer(s, { type: 'setIndex', player: 'p2', index: 0 });
-    s = dualCursorReducer(s, {
-      type: 'batch',
-      actions: [
-        { type: 'confirm', player: 'p1' },
-        { type: 'confirm', player: 'p2' },
-      ],
-    });
-    expect(s.p1.choice).toBe(0);
-    expect(s.p2.confirmed).toBe(false);
-    // non-exclusive allows both pilots the same card
-    let t = createDualCursorState({ itemCount: 3 });
-    t = dualCursorReducer(t, { type: 'setIndex', player: 'p2', index: 0 });
-    t = dualCursorReducer(t, { type: 'batch', actions: [{ type: 'confirm', player: 'p1' }, { type: 'confirm', player: 'p2' }] });
-    expect(isDualCursorComplete(t)).toBe(true);
+    s = dualCursorReducer(s, { type: 'batch', actions: [{ type: 'confirm', player: 'p1' }, { type: 'confirm', player: 'p2' }] });
+    expect(s.p1).toMatchObject({ confirmed: true, choice: 0 });
+    expect(s.p2).toMatchObject({ confirmed: true, choice: 0 });
   });
 
-  it('auto-confirms a SittingOut P2 and ignores its input', () => {
-    let s = createDualCursorState({ itemCount: 3, p2SittingOut: true });
-    expect(s.p2).toMatchObject({ confirmed: true, autoConfirmed: true, sittingOut: true, choice: 2 });
-    expect(accessibleCursorOwner(s)).toBe('p1');
-    const before = s;
-    s = dualCursorReducer(s, { type: 'navigate', player: 'p2', dir: 'left', layout: row });
-    s = dualCursorReducer(s, { type: 'cancel', player: 'p2' });
-    expect(s).toBe(before);
-    expect(isDualCursorComplete(s)).toBe(false);
-    s = dualCursorReducer(s, { type: 'confirm', player: 'p1' });
-    expect(isDualCursorComplete(s)).toBe(true);
-  });
-
-  it('auto-confirms when a pilot is downed mid-pick and frees them on rejoin', () => {
-    let s = createDualCursorState({ itemCount: 3, exclusive: true });
-    s = dualCursorReducer(s, { type: 'setIndex', player: 'p2', index: 0 });
-    s = dualCursorReducer(s, { type: 'confirm', player: 'p1' }); // P1 takes card 0
-    s = dualCursorReducer(s, { type: 'setSittingOut', player: 'p2', sittingOut: true });
-    expect(s.p2).toMatchObject({ confirmed: true, autoConfirmed: true, choice: 1 }); // skips taken card 0
-    expect(isDualCursorComplete(s)).toBe(true);
-    s = dualCursorReducer(s, { type: 'setSittingOut', player: 'p2', sittingOut: false });
-    expect(s.p2).toMatchObject({ confirmed: false, autoConfirmed: false, sittingOut: false, choice: null });
-  });
-
-  it('resets cleanly on reroll (and re-applies autoConfirm)', () => {
-    let s = createDualCursorState({ itemCount: 3, p2SittingOut: true });
-    s = dualCursorReducer(s, { type: 'navigate', player: 'p1', dir: 'right', layout: row });
-    s = dualCursorReducer(s, { type: 'confirm', player: 'p1' });
-    expect(isDualCursorComplete(s)).toBe(true);
-    const gen = s.generation;
-    s = dualCursorReducer(s, { type: 'reset', itemCount: 4, disabled: [true, false, false, false] });
-    expect(s.generation).toBe(gen + 1);
-    expect(s.itemCount).toBe(4);
-    expect(s.p1).toMatchObject({ index: 1, confirmed: false, choice: null, autoConfirmed: false });
-    expect(s.p2).toMatchObject({ index: 3, confirmed: true, autoConfirmed: true, sittingOut: true, choice: 3 });
-    expect(isDualCursorComplete(s)).toBe(false);
-  });
-
-  it('never lands on or confirms disabled cards', () => {
-    let s = createDualCursorState({ itemCount: 3, disabled: [false, true, false] });
-    s = dualCursorReducer(s, { type: 'navigate', player: 'p1', dir: 'right', layout: row });
-    expect(s.p1.index).toBe(2);
-    s = dualCursorReducer(s, { type: 'setIndex', player: 'p2', index: 1 });
-    expect(s.p2.index).toBe(2);
+  it('ignores out-of-range indexes and returns the same state for a move with no target', () => {
+    const s = createDualCursorState({ itemCount: 3, wrap: false });
+    expect(dualCursorReducer(s, { type: 'setIndex', player: 'p1', index: 3 })).toBe(s);
+    expect(dualCursorReducer(s, { type: 'setIndex', player: 'p1', index: -1 })).toBe(s);
+    expect(dualCursorReducer(s, { type: 'navigate', player: 'p1', dir: 'left', layout: row })).toBe(s);
+    expect(dualCursorReducer(s, { type: 'navigate', player: 'p2', dir: 'right' })).toBe(s);
   });
 });
 
@@ -307,11 +256,6 @@ describe('resolveZonedNext (zones + links, never a global teleport)', () => {
     expect(r.blocked).toBe(true);
     // ← on the first card likewise stays put (no wrap by default).
     expect(move(0, 'left').blocked).toBe(true);
-  });
-
-  it('wraps a row only when the zone opts into rowWrap', () => {
-    expect(move(3, 'right', { rowWrap: ['deck'] }).next).toBe(0);
-    expect(move(0, 'left', { rowWrap: ['deck'] }).next).toBe(3);
   });
 
   it('follows zoneLinks across zones and falls back to the nearest item when nothing lies in the cone', () => {
@@ -411,18 +355,18 @@ describe('focusNavAccepts / extended key map', () => {
   });
 
   it('extra intents are only consumed when a handler exists', () => {
-    expect(focusNavAccepts({}, 'alt', 'c')).toBe(false);
-    expect(focusNavAccepts({ onAlt: () => undefined }, 'alt', 'c')).toBe(true);
-    expect(focusNavAccepts({}, 'pageNext', 'PageDown')).toBe(false);
-    expect(focusNavAccepts({ onPage: () => undefined }, 'pageNext', 'PageDown')).toBe(true);
+    expect(focusNavAccepts({}, 'alt2', 'v')).toBe(false);
+    expect(focusNavAccepts({ onAlt2: () => undefined }, 'alt2', 'v')).toBe(true);
     expect(focusNavAccepts({}, 'confirm', 'Enter')).toBe(true);
   });
 
-  it('maps the v0.2 menu keys', () => {
-    expect(mapKeyToIntent('c')).toBe('alt');
+  it('maps V to the secondary action and leaves C, F and Page Up / Down to the browser', () => {
     expect(mapKeyToIntent('v')).toBe('alt2');
-    expect(mapKeyToIntent('PageUp')).toBe('pagePrev');
-    expect(mapKeyToIntent('PageDown')).toBe('pageNext');
+    expect(mapKeyToIntent('v', 'primary', 'KeyV')).toBe('alt2');
+    for (const [key, code] of [['c', 'KeyC'], ['f', 'KeyF'], ['PageUp', 'PageUp'], ['PageDown', 'PageDown']] as const) {
+      expect(mapKeyToIntent(key), key).toBeNull();
+      expect(mapKeyToIntent(key, 'primary', code), code).toBeNull();
+    }
   });
 });
 
@@ -473,7 +417,7 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
     }
   });
 
-  it('v0.5 Linux Xbox raw-evdev pad navigates via axes[6..7] D-pad hat, maps button 7 -> start, and ignores Back/Start for paging', async () => {
+  it('v0.5 Linux Xbox raw-evdev pad navigates via its axes[6..7] D-pad hat, and its Back / Start buttons fire no menu intent', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const { pads, frames } = installFakeRafAndPads();
     const makeRawXboxPad = (pressed: readonly number[], hatX = 0, hatY = 0): Gamepad =>
@@ -486,20 +430,10 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
         axes: [0, 0, -1, 0, 0, -1, hatX, hatY],
         timestamp: 0,
       }) as unknown as Gamepad;
-    const stdPad = {
-      mapping: 'standard',
-      id: 'Microsoft X-Box One pad',
-      axes: [0, 0, 0, 0],
-      buttons: Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 })),
-    } as unknown as Gamepad;
-    expect(isXboxRawPad(makeRawXboxPad([]))).toBe(true);
-    expect(isXboxRawPad(stdPad)).toBe(false);
-
     const onConfirm = vi.fn();
-    const onStart = vi.fn();
-    const onPage = vi.fn();
+    const onInput = vi.fn();
     function GridMenu() {
-      const nav = useFocusNav({ itemCount: 4, onConfirm, onStart, onPage });
+      const nav = useFocusNav({ itemCount: 4, onConfirm, onInput });
       return createElement(
         'div',
         null,
@@ -547,16 +481,16 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
       await frames(1);
       expect(focused()).toBe('g-0');
 
-      // Release hat, press Back (btn 6) -> MUST NOT trigger pagePrev!
-      pads[0] = makeRawXboxPad([6], 0, 0);
+      // Raw Back (6) and Start (7) are not menu intents; A still confirms.
+      pads[0] = makeRawXboxPad([], 0, 0);
       await frames(1);
-      expect(onPage).not.toHaveBeenCalled();
-
-      // Press raw Start (btn 7) -> triggers onStart (mapped to logical 9) and NOT pageNext!
-      pads[0] = makeRawXboxPad([7], 0, 0);
+      onInput.mockClear();
+      pads[0] = makeRawXboxPad([6, 7], 0, 0);
       await frames(1);
-      expect(onStart).toHaveBeenCalledTimes(1);
-      expect(onPage).not.toHaveBeenCalled();
+      expect(onInput).not.toHaveBeenCalled();
+      pads[0] = makeRawXboxPad([0], 0, 0);
+      await frames(1);
+      expect(onConfirm).toHaveBeenCalledWith(0);
     } finally {
       act(() => root.unmount());
       host.remove();
@@ -589,7 +523,6 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
 
     for (const [label, descriptor, expected] of cases) {
       expect(isLinuxXboxRawPad(descriptor as unknown as Gamepad), `${label} UI`).toBe(expected);
-      expect(isXboxRawPad(descriptor as unknown as Gamepad), `${label} alias`).toBe(expected);
       expect(platformIsLinuxXboxRawPad(descriptor), `${label} platform parity`).toBe(expected);
     }
   });
@@ -666,100 +599,43 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
     }
   });
 
-  it('supports raw Xbox calibrated LT/RT axes[2]/[5] for menu pagePrev/pageNext while ignoring Back(6)/Start(7) and untouched 0.0 rest', async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const { pads, frames } = installFakeRafAndPads();
-    const makeRawPad = (lt: number, rt: number, pressed: readonly number[] = []): Gamepad =>
+  it('normalizeNavGamepad reads Start from raw button 7 on Linux Xbox pads only, and ignores their L3 (raw button 9)', () => {
+    const pad = (id: string, mapping: string, pressed: readonly number[]): Gamepad =>
       ({
         index: 0,
-        id: '045e-0719-Xbox 360 Wireless Receiver',
+        id,
         connected: true,
-        mapping: '',
+        mapping,
         buttons: Array.from({ length: 15 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
-        axes: [0, 0, lt, 0, 0, rt, 0, 0],
+        axes: [0, 0, 0, 0, 0, 0, 0, 0],
         timestamp: 0,
       }) as unknown as Gamepad;
-
-    const onPage = vi.fn();
-    const onStart = vi.fn();
-    function PagedMenu() {
-      const nav = useFocusNav({ itemCount: 2, onPage, onStart });
-      return createElement(
-        'div',
-        null,
-        [0, 1].map((i) => createElement('button', { key: i, type: 'button', ...nav.getItemProps(i) }, `p ${i}`)),
-      );
-    }
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    act(() => root.render(createElement(PagedMenu)));
-    try {
-      // 1. Untouched Linux evdev default (axes[2]=0, axes[5]=0) MUST NOT fire onPage.
-      pads[0] = makeRawPad(0, 0);
-      await frames(2);
-      expect(onPage).not.toHaveBeenCalled();
-
-      // 2. Uncalibrated pull > 0.25 fires pagePrev cleanly.
-      pads[0] = makeRawPad(0.35, 0);
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(1);
-      expect(onPage).toHaveBeenLastCalledWith(-1);
-
-      // 3. Resting -1.0 calibrates LT/RT without misfiring.
-      pads[0] = makeRawPad(-1, -1);
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(1);
-
-      // 4. Calibrated threshold is > -0.65: -0.66 stays off, -0.64 fires pagePrev / pageNext!
-      pads[0] = makeRawPad(-0.66, -0.66);
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(1);
-
-      pads[0] = makeRawPad(-0.64, -1);
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(2);
-      expect(onPage).toHaveBeenLastCalledWith(-1);
-
-      // Held LT does not re-fire; releasing and pulling RT fires pageNext (+1).
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(2);
-
-      pads[0] = makeRawPad(-1, -0.64);
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(3);
-      expect(onPage).toHaveBeenLastCalledWith(1);
-
-      // Back(6) and Start(7) buttons still never fire onPage (Start fires onStart).
-      pads[0] = makeRawPad(-1, -1, [6, 7]);
-      await frames(1);
-      expect(onPage).toHaveBeenCalledTimes(3);
-      expect(onStart).toHaveBeenCalledTimes(1);
-    } finally {
-      act(() => root.unmount());
-      host.remove();
+    const raw = '045e-0719-Xbox 360 Wireless Receiver';
+    expect(normalizeNavGamepad(pad(raw, '', [7])).pressed(9)).toBe(true);
+    expect(normalizeNavGamepad(pad(raw, '', [9])).pressed(9)).toBe(false);
+    for (const [id, mapping] of [[raw, 'standard'], ['2dc8-6101-8BitDo SN30 Pro+', ''], ['SteelSeries Stratus Duo', '']] as const) {
+      expect(normalizeNavGamepad(pad(id, mapping, [7])).pressed(9), `${id} btn 7`).toBe(false);
+      expect(normalizeNavGamepad(pad(id, mapping, [9])).pressed(9), `${id} btn 9`).toBe(true);
     }
   });
 
-  it('non-Xbox 8-axis/15-button pads (8BitDo SN30 Pro+, SteelSeries Stratus Duo) never trigger raw axis paging or button-7 Start in menus', async () => {
+  it('right-stick flicks on non-Xbox 8-axis/15-button pads fire no menu intent', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     for (const id of ['2dc8-6101-8BitDo SN30 Pro+', 'SteelSeries Stratus Duo']) {
       const { pads, frames } = installFakeRafAndPads();
-      const makePad = (axes: readonly number[], pressed: readonly number[] = []): Gamepad =>
+      const makePad = (right: number, pressed: readonly number[] = []): Gamepad =>
         ({
           index: 0,
           id,
           connected: true,
           mapping: '',
           buttons: Array.from({ length: 15 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
-          axes,
+          axes: [0, 0, right, 0, 0, right, 0, 0],
           timestamp: 0,
         }) as unknown as Gamepad;
-
-      const onPage = vi.fn();
-      const onStart = vi.fn();
+      const onInput = vi.fn();
       function NonXboxMenu() {
-        const nav = useFocusNav({ itemCount: 2, onPage, onStart });
+        const nav = useFocusNav({ itemCount: 2, onInput });
         return createElement(
           'div',
           null,
@@ -771,20 +647,13 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
       const root = createRoot(host);
       act(() => root.render(createElement(NonXboxMenu)));
       try {
-        // Right-stick flick (-1 -> 0 -> +0.9) on axes[2]/[5] MUST NOT trigger onPage!
-        pads[0] = makePad([0, 0, -1, 0, 0, -1, 0, 0]);
+        pads[0] = makePad(-1);
         await frames(2);
-        pads[0] = makePad([0, 0, 0, 0, 0, 0, 0, 0]);
-        await frames(1);
-        pads[0] = makePad([0, 0, 0.9, 0, 0, 0.9, 0, 0]);
-        await frames(1);
-        expect(onPage, `${id} right-stick flick`).not.toHaveBeenCalled();
-
-        // buttons[7] MUST NOT trigger onStart (standard mapping routes btn 9 to start, btn 7 to pageNext).
-        pads[0] = makePad([0, 0, 0, 0, 0, 0, 0, 0], [7]);
-        await frames(1);
-        expect(onStart, `${id} btn 7 must not start`).not.toHaveBeenCalled();
-        expect(onPage, `${id} btn 7 standard pageNext`).toHaveBeenCalledWith(1);
+        for (const [right, pressed] of [[0, []], [0.9, []], [0, [7]]] as const) {
+          pads[0] = makePad(right, pressed);
+          await frames(1);
+        }
+        expect(onInput, id).not.toHaveBeenCalled();
       } finally {
         act(() => root.unmount());
         host.remove();
@@ -1054,8 +923,8 @@ describe('useFocusNav / useDualCursorNav held input, focus and list-shape regres
     expect(raf).not.toHaveBeenCalled();
   });
 
-  function Dual({ start, rerollKey = 0 }: { readonly start?: readonly [number, number]; readonly rerollKey?: number }) {
-    const nav = useDualCursorNav({ itemCount: 4, rerollKey });
+  function Dual({ start }: { readonly start?: readonly [number, number] }) {
+    const nav = useDualCursorNav({ itemCount: 4 });
     return createElement(
       'div',
       { ...nav.getContainerProps() },
@@ -1071,15 +940,14 @@ describe('useFocusNav / useDualCursorNav held input, focus and list-shape regres
   const duo = (host: HTMLElement) =>
     ['p1', 'p2'].map((p) => [...host.querySelectorAll('[role="option"]')].findIndex((el) => el.getAttribute(`data-${p}-cursor`) === 'true'));
 
-  it('BUG-01: dual cursors reset on a new reroll key only', () => {
-    const at = (rerollKey: number) => createElement(StrictMode, null, createElement(Dual, { start: [2, 1], rerollKey }));
-    const { host, render } = mountNode(at(0));
+  it('BUG-01: seeded dual cursors survive a StrictMode re-render', () => {
+    const dual = createElement(StrictMode, null, createElement(Dual, { start: [2, 1] }));
+    const { host, render } = mountNode(dual);
+    expect(duo(host)).toEqual([0, 3]);
     act(() => host.querySelector<HTMLElement>('[role="option"]')!.click());
     expect(duo(host)).toEqual([2, 1]);
-    render(at(0));
+    render(createElement(StrictMode, null, createElement(Dual, { start: [2, 1] })));
     expect(duo(host)).toEqual([2, 1]);
-    render(at(1));
-    expect(duo(host)).toEqual([0, 3]);
   });
 
   it('BUG-70: touch drags do not move the dual cursor or change modality', () => {

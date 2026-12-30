@@ -5,6 +5,9 @@ import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { PLANE_HULLS } from '@content/planeHulls';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { FX_SCALE } from '@sim/constants';
 import { normalizeNavGamepad, useModalFocusTrap } from '../nav/useFocusNav';
 import { cx } from '../kit';
 
@@ -166,15 +169,6 @@ export function V8TitleLogo({ testId = 'v8-title-logo' }: { readonly testId?: st
   );
 }
 
-/** Blinking arcade 'PRESS START' pixel-font attract callout (static when reduced-motion or reduced-flash). */
-export function V8PressStartPrompt({ testId = 'v8-press-start' }: { readonly testId?: string } = {}) {
-  return (
-    <span className="fs-v8-press-start" data-testid={testId} aria-hidden="true">
-      PRESS START
-    </span>
-  );
-}
-
 const ATTRACT_CONFIRM_CODES = new Set(['Enter', 'NumpadEnter', 'Space', 'KeyZ', 'KeyF']);
 
 export interface V8AttractScreenProps {
@@ -296,11 +290,11 @@ export interface V8PlaneBayProps {
 }
 
 /**
- * Heroic 56×38 integer-scaled 3/4 Flight Deck portrait bay for aircraft cards (replaces legacy wireframe
- * schematic visually while preserving the DOM schematic element & testids). Shows P2 white/steel+cyan
- * when P2 selects a card, or both P1 crimson + P2 wingman when both co-op pilots select the same card.
+ * Heroic 56×38 integer-scaled 3/4 Flight Deck portrait bay for aircraft cards, labelled with the plane name
+ * and hitbox radius for assistive tech. Shows P2 white/steel+cyan when P2 selects a card, or both P1 crimson + P2 wingman when both co-op pilots select the same card.
  */
 export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBayProps) {
+  const plane = WEAPON_PLANES[weaponId];
   const portraits = DECK_PORTRAIT_URLS[weaponId];
   const showDual = coop && p1Here && p2Here;
   const showP2Only = coop && p2Here && !p1Here;
@@ -311,7 +305,8 @@ export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBa
       className={cx('fs-v8-plane-bay', active && 'is-active', showDual && 'is-dual', showP2Only && 'is-p2')}
       data-testid={`plane-sprite-${weaponId}`}
       data-pilot-scheme={schemeTag}
-      aria-hidden="true"
+      role="img"
+      aria-label={`${plane.displayName} — hitbox ${(plane.hitboxRadiusFx / FX_SCALE).toFixed(2)} px`}
     >
       {showDual && (
         <img
@@ -325,6 +320,8 @@ export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBa
       )}
       <img
         className="fs-v8-plane-sprite is-deck-portrait is-primary"
+        data-testid={`schematic-${weaponId}`}
+        data-plane={PLANE_HULLS[weaponId].shortKey}
         src={primarySrc}
         alt=""
         width={56}

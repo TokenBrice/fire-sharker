@@ -22,7 +22,7 @@ import {
   NB3_RAW_ROOT,
   REPO_ROOT,
 } from '../../../artgen/nb3.mjs';
-import type { BuildItem } from '../../buildCoreS1Boss.ts';
+import type { BuildItem } from '../../pack.ts';
 import { silhouette, type Frame } from '../../render.ts';
 import { blank, setPx } from '../bossS6/lib.ts';
 import {

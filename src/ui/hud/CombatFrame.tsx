@@ -12,7 +12,7 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
 import { STRINGS_EN } from '@content/strings.en';
-import { MAX_EXTENDS_PER_SORTIE, pIconsRequiredForNextTier } from '@sim/constants';
+import { CHAKRAM_TEMPO_MAX_STACKS, MAX_EXTENDS_PER_SORTIE, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -605,17 +605,17 @@ export const PilotPanel = memo(
           </div>
         )}
         {p.weaponId === 'wpn_chakram' && (() => {
-          const tempo = Math.max(0, Math.min(5, Math.floor(p.kineticTempo ?? 0)));
+          const tempo = Math.max(0, Math.min(CHAKRAM_TEMPO_MAX_STACKS, Math.floor(p.kineticTempo ?? 0)));
           return (
             <div className="fs-tempo-row" data-testid={`hud-tempo-${slot}`} data-tempo={tempo}>
               <span className="fs-readout-label">TEMPO</span>
               <Pips
-                states={pipStates(tempo, 5)}
+                states={pipStates(tempo, CHAKRAM_TEMPO_MAX_STACKS)}
                 tone="cobalt"
-                label={`Kinetic Tempo ${tempo} of 5`}
+                label={`Kinetic Tempo ${tempo} of ${CHAKRAM_TEMPO_MAX_STACKS}`}
                 testId={`hud-tempo-pips-${slot}`}
               />
-              <span className="fs-tempo-val">{tempo}/5</span>
+              <span className="fs-tempo-val">{tempo}/{CHAKRAM_TEMPO_MAX_STACKS}</span>
             </div>
           );
         })()}
@@ -1243,11 +1243,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         ) : (
           <PilotPanel p={p1} s={s} />
         )}
-        <V8WingCabinet
-          side="right"
-          coop={coop}
-          bossActive={s.boss.active}
-        />
+        <V8WingCabinet side="right" coop={coop} />
       </aside>}
 
       <div className="fs-overlay-slot">{children}</div>

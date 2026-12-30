@@ -8,7 +8,7 @@ import { SEA_ZONE } from '../../../../src/render/terrain/stageTiles/geometry.ts'
 import { readPng } from '../../../gfx/png.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
 import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
-import { W3B, loadWangStrip, wangComposer } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
+import { W3B, loadWangStrip, wangComposer } from '../../../artgen/w3bTileHelpers.mjs';
 import { CODE, DARKER, PAT, rolesFromRamp } from '../sea.mjs';
 import { bays, hardCoast, mod } from './core_s7.mjs';
 

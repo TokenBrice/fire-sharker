@@ -10,7 +10,6 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { checkSpriteSheet, decodePng } from '../gfx/png.mjs';
-import { packSheet } from './buildCoreS1Boss.ts';
 import {
   auditGatekeeperItems,
   buildGatekeeperPack,
@@ -18,6 +17,7 @@ import {
   PACK_DIR,
   writeGatekeeperQa,
 } from './units/bossS9/gatekeeper.ts';
+import { bossManifest, packSheet } from './pack.ts';
 import { isMain } from '../gfx/cli.mjs';
 
 const MAIN = isMain(import.meta.url, { flags: ['--from-raw', '--check'] });
@@ -35,35 +35,14 @@ function run() {
 
   const { items, dirSets } = buildGatekeeperPack();
   const audit = auditGatekeeperItems(items);
-  const { png, placed } = packSheet(items, 512);
+  const { png, placed } = packSheet(items, { width: 512 });
   const decoded = decodePng(png);
   if (decoded.width > 1024 || decoded.height > 1024) {
     throw new Error(`core-s9-boss sheet ${decoded.width}x${decoded.height} exceeds 1024x1024 cap`);
   }
 
   const sha = createHash('sha256').update(png).digest('hex');
-  const manifestObj = {
-    version: 1,
-    generator: 'tools/spritegen/buildCoreS9Boss.ts v2 (boss_s9_aegis_monolith — The Gatekeeper NB3)',
-    image: 'sheet.png',
-    imageSha256: sha,
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id,
-      x,
-      y,
-      w: it.frame.w,
-      h: it.frame.h,
-      anchorX: it.anchorX,
-      anchorY: it.anchorY,
-      layer: it.layer,
-      pixelScale: 1,
-      silhouette: it.silhouette,
-      tags: it.tags,
-      ...(it.replaces ? { replaces: it.replaces } : {}),
-      ...(it.extra ?? {}),
-    })),
-  };
+  const manifestObj = bossManifest('tools/spritegen/buildCoreS9Boss.ts v2 (boss_s9_aegis_monolith — The Gatekeeper NB3)', png, dirSets, placed);
   const manifestBytes = Buffer.from(`${JSON.stringify(manifestObj, null, 1)}\n`);
 
   const sheetPath = resolve(PACK_DIR, 'sheet.png');

@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { stepWorld } from '@sim/step';
@@ -5,6 +8,26 @@ import { createV07WorldInit, createWorldFromV07Init } from '../sim/bots/campaign
 
 const cli = new URL('../../tools/gfx/capture.mjs', import.meta.url).href;
 const { advanceClassicScroll, captureArena, expandCheckpoints, parseArgs, purgeTransientEntitiesForTeleport, reachSegmentTick, recipe, teleportScroll } = await import(/* @vite-ignore */ cli);
+const { checkBuild } = await import(/* @vite-ignore */ new URL('../../tools/gfx/buildCheck.mjs', import.meta.url).href);
+
+describe('checkBuild', () => {
+  it('rejects a missing dist/, and one older than an input unless stale builds are allowed', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fs-build-check-'));
+    const touch = (file: string, seconds: number) => { writeFileSync(join(root, file), ''); utimesSync(join(root, file), seconds, seconds); };
+    try {
+      for (const dir of ['src', 'assets', 'public', 'dist']) mkdirSync(join(root, dir));
+      for (const file of ['index.html', 'vite.config.ts', 'src/main.ts']) touch(file, 1000);
+      expect(() => checkBuild(root, true)).toThrow('dist/ missing');
+      touch('dist/index.html', 2000);
+      expect(() => checkBuild(root)).not.toThrow();
+      touch('src/main.ts', 3000);
+      expect(() => checkBuild(root)).toThrow('dist/ older than src/main.ts');
+      expect(() => checkBuild(root, true)).not.toThrow();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('purgeTransientEntitiesForTeleport', () => {
   afterEach(() => vi.unstubAllGlobals());

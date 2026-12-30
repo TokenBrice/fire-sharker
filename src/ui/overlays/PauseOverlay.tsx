@@ -13,7 +13,7 @@ import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusN
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
 import { WEAPON_HUE, formatMultiplier, formatScore, sortieModeTag, stageWord } from '../format';
 import { moduleBayLabel, moduleName, overhaulFamilyPills, overhaulPillLabel } from '../buildModel';
-import { SettingsPanel, activeSettingRows, adjustSetting, applySetting } from '../settings/SettingsPanel';
+import { SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { COMBAT_CONTROLS, ControlsLegend } from './OptionsOverlay';
 
@@ -57,9 +57,8 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
     actions.setPaused(false);
   };
 
-  const rows = activeSettingRows();
   const nav = useFocusNav({
-    itemCount: confirming ? 2 : IDX_SETTINGS + rows.length,
+    itemCount: confirming ? 2 : IDX_SETTINGS + SETTING_ROWS.length,
     initialIndex: coopBlocked ? 1 : 0,
     zoneLinks: confirming ? undefined : PAUSE_ZONES,
     ignoreEscapeCancel: true,
@@ -73,7 +72,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
     },
     onAdjust: (index, dir) => {
       if (confirming) return false;
-      const key = rows[index - IDX_SETTINGS];
+      const key = SETTING_ROWS[index - IDX_SETTINGS];
       if (key === undefined) return false;
       applySetting(actions, adjustSetting(settings, key, dir));
       return true;

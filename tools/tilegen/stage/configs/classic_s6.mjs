@@ -14,7 +14,7 @@ import { loadStamps, placeStamps } from '../stamps.mjs';
 import { CODE, distanceField, weaveA } from '../sea.mjs';
 import { ORIGIN_X, ORIGIN_Y, TILE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { paintWalls } from '../../../artgen/stages/classic_s6_walls.mjs';
-import { W3B } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
+import { W3B } from '../../../artgen/w3bTileHelpers.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

@@ -8,6 +8,7 @@ import type { HudSnapshot } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import type { BossId, WeaponId } from '@content/types';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { CHAKRAM_TEMPO_MAX_STACKS } from '@sim/constants';
 import { cx } from '../kit';
 
 const WING_SPEAKER_URL = new URL('../../../assets/ui/wing-speaker.png', import.meta.url).href;
@@ -80,7 +81,8 @@ export const WING_PLAQUE_URLS: Readonly<Record<WeaponId, string>> = {
 export interface V8WingCabinetProps {
   readonly side: 'left' | 'right';
   readonly coop: boolean;
-  readonly bossActive: boolean;
+  /** Left wing only. */
+  readonly bossActive?: boolean;
   readonly eliteAlert?: boolean;
   readonly weaponId?: WeaponId;
   readonly capacitorPct?: number;
@@ -92,13 +94,11 @@ export interface V8WingCabinetProps {
   readonly bossWarning?: boolean;
 }
 
-const KINETIC_TEMPO_MAX = 5;
-
 /** Decorative cabinet hardware bay filling spare wing space. */
 export const V8WingCabinet = memo(function V8WingCabinet({
   side,
   coop,
-  bossActive,
+  bossActive = false,
   eliteAlert = false,
   weaponId = 'wpn_flamer',
   capacitorPct = 0,
@@ -116,7 +116,7 @@ export const V8WingCabinet = memo(function V8WingCabinet({
     const showDossier = !coop && bossDossierId !== null;
     const alertActive = bossActive || bossWarning;
     const unitCode = WEAPON_PLANES[weaponId].code;
-    const tempoStacks = Math.max(0, Math.min(KINETIC_TEMPO_MAX, Math.floor(kineticTempo)));
+    const tempoStacks = Math.max(0, Math.min(CHAKRAM_TEMPO_MAX_STACKS, Math.floor(kineticTempo)));
     return (
       <div
         className={cx('fs-v8-wing-cab', 'is-left', coop && 'is-coop', alertActive && 'is-boss', showDossier && 'has-dossier')}
@@ -210,17 +210,17 @@ export const V8WingCabinet = memo(function V8WingCabinet({
             </div>
             {weaponId === 'wpn_chakram' && (
               <div
-                className={cx('fs-v8-wing-tempo', tempoStacks >= KINETIC_TEMPO_MAX && 'is-max')}
+                className={cx('fs-v8-wing-tempo', tempoStacks >= CHAKRAM_TEMPO_MAX_STACKS && 'is-max')}
                 data-testid="v8-wing-tempo"
                 data-tempo={tempoStacks}
               >
                 <span className="fs-v8-wing-tempo-label">TEMPO</span>
                 <span className="fs-v8-wing-tempo-pips">
-                  {Array.from({ length: KINETIC_TEMPO_MAX }, (_, idx) => (
+                  {Array.from({ length: CHAKRAM_TEMPO_MAX_STACKS }, (_, idx) => (
                     <i key={idx} className={idx < tempoStacks ? 'is-on' : undefined} />
                   ))}
                 </span>
-                <span className="fs-v8-wing-tempo-val">{tempoStacks}/{KINETIC_TEMPO_MAX}</span>
+                <span className="fs-v8-wing-tempo-val">{tempoStacks}/{CHAKRAM_TEMPO_MAX_STACKS}</span>
               </div>
             )}
           </>

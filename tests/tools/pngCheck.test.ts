@@ -5,6 +5,7 @@ import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { flagProblem } from '../../tools/gfx/cli.mjs';
 import { checkSpriteSheet, decodePng, encodePng, manifestMatchesWithoutImageSha, pngPixelsEqual } from '../../tools/gfx/png.mjs';
+import { packSheet } from '../../tools/spritegen/pack.ts';
 
 // Recompress the single IDAT emitted by encodePng, keeping its chunk length and CRC valid.
 function recompress(png: Buffer, level: number): Buffer {
@@ -165,4 +166,26 @@ describe('generator command lines', () => {
       expect(result.stderr).toContain('invalid stage');
     }
   }, 30_000);
+});
+
+describe('spritegen packSheet', () => {
+  const item = (w: number, h: number) => ({
+    frame: { w, h, rgba: new Uint8Array(w * h * 4).fill(255), mat: new Int16Array(w * h), tone: new Int8Array(w * h) },
+  });
+  const items = [item(4, 2), item(4, 5), item(4, 5), item(4, 3)];
+  const at = (placed: readonly { x: number; y: number }[]) => placed.map((p) => [p.x, p.y]);
+
+  it('packs tallest first with a 1 px gutter and reports input order', () => {
+    const { png, placed, height } = packSheet(items, { width: 9 });
+    expect(at(placed)).toEqual([[5, 6], [0, 0], [5, 0], [0, 6]]);
+    expect(height).toBe(9);
+    expect(decodePng(Buffer.from(png))).toMatchObject({ width: 9, height: 9 });
+  });
+
+  it('keeps input order without sorting and starts each non-empty group on a fresh shelf', () => {
+    expect(at(packSheet(items, { width: 9, sort: 'none' }).placed)).toEqual([[0, 0], [5, 0], [0, 6], [5, 6]]);
+    const groups = [[], [items[1]!], items.filter((it) => it !== items[1])];
+    expect(at(packSheet(items, { width: 100, groups }).placed)).toEqual([[10, 6], [0, 0], [0, 6], [5, 6]]);
+    expect(() => packSheet(items, { groups: [[items[0]!]] })).toThrow('do not cover');
+  });
 });

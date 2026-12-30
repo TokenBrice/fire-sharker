@@ -85,10 +85,6 @@ export function dispatchModality(e: ModalityEvent): void {
   emit(modalityReducer(state, e));
 }
 
-export function getModalityState(): ModalityState {
-  return state;
-}
-
 export function getModality(): InputModality {
   return state.modality;
 }

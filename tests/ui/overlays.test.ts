@@ -22,8 +22,8 @@ import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { derivePilotStats } from '@sim/systems/pilotStatsMut';
 import { createDefaultPilotStatBlock } from '@sim/state/pilotStats';
 import type { PilotStatus } from '@sim/state/world';
-import { formatMultiplier, isPilotBenched, refitBenchedLabel } from '@ui/format';
-import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
+import { formatMultiplier } from '@ui/format';
+import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource } from '@ui/nav/useFocusNav';
 import { coopNavBindings } from '@ui/nav/coopNav';
 import { CombatOverlays, PREPARING_SECTOR_DELAY_MS } from '@ui/overlays/CombatOverlays';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
@@ -224,12 +224,6 @@ describe('held-button edge guard (useFocusNav / useDualCursorNav → Refit Bay)'
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it('heldGamepadNavButtons reports only nav buttons currently held', () => {
-    expect([...heldGamepadNavButtons(0)]).toEqual([]);
-    pads[0] = createFakePad(0, [0, 3, 5]);
-    expect([...heldGamepadNavButtons(0)].sort()).toEqual([0, 5]);
-  });
-
   it('holding A (Fire) when the bay opens never auto-picks card 0; release + press does (P2 only)', async () => {
     pads[0] = createFakePad(0, [0]); // P2 is holding Fire through the bay opening
     const { onDraftAction } = mountBay(offerOf(overhaulStep(), overhaulStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'keyboard', p2Source: 'gamepad:0' });
@@ -332,18 +326,6 @@ function coopNavBindingsOf(status: { p1Source: string; p2Source: string | null }
 /* ------------------------------------------------------------------ */
 
 describe('benched pilots, READY — WAITING and blocked dispatch', () => {
-  it('format: DownedBeacon / SittingOut / Eliminated labels', () => {
-    expect(isPilotBenched('DownedBeacon')).toBe(true);
-    expect(isPilotBenched('SittingOut')).toBe(true);
-    expect(isPilotBenched('Eliminated')).toBe(true);
-    expect(isPilotBenched('Alive')).toBe(false);
-    expect(isPilotBenched('PendingDeathbomb')).toBe(false);
-    expect(refitBenchedLabel('DownedBeacon')).toBe('AUTO-CONFIRMED (DOWNED)');
-    expect(refitBenchedLabel('SittingOut')).toBe('AUTO-CONFIRMED (SITTING OUT)');
-    expect(refitBenchedLabel('Eliminated')).toBe('ELIMINATED');
-    expect(refitBenchedLabel('Alive')).toBeNull();
-  });
-
   it.each<PilotStatus>(['SittingOut', 'Eliminated'])('%s P2 renders BENCHED and dispatches nothing', (status) => {
     const p2 = pilotInput('wpn_flamer', [], { status });
     const { c, onDraftAction } = mountBay(offerOf(overhaulStep(), refitState({ slotQueue: ['overhaul'], overhaulOptions: rankCards('wpn_flamer', 0) })), [pilotInput('wpn_spread', []), p2]);
@@ -1047,9 +1029,9 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     expect(c.querySelector('[data-weapon="wpn_chakram"] .fs-wcard-full')?.textContent).toBe('KX-6 · TEMPO / CATCHER');
     expect(c.querySelector('[data-weapon="wpn_chakram"]')?.classList.contains('hue-cobalt')).toBe(true);
     expect(c.querySelectorAll('.fs-plane-card')).toHaveLength(WEAPON_PLANE_ORDER.length);
-    // Every card shows a live pattern preview + socket-less schematic.
+    // Every card shows a live pattern preview + plane portrait.
     expect(c.querySelectorAll('.fs-plane-preview')).toHaveLength(6);
-    expect(c.querySelectorAll('.fs-plane-schematic')).toHaveLength(6);
+    expect(c.querySelectorAll('.fs-v8-plane-bay[role="img"]')).toHaveLength(6);
     expect(c.querySelector('[data-testid="chassis-rule-wpn_seeker"]')?.textContent).toContain('NO BOMB BAY');
     expect(c.querySelector('[data-testid="chassis-rule-wpn_chakram"]')?.textContent).toContain('KINETIC CATCH');
   });

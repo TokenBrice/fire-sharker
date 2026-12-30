@@ -11,16 +11,6 @@ import type { V07CampaignMode } from '@content/v07SimTypes';
 import { BPS_ONE, EXTEND_RAW_MEDAL_MILESTONES, MAX_EXTENDS_PER_SORTIE, MAX_WEAPON_LEVEL, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
 export { pIconsRequiredForNextTier };
 
-/** Short cabinet labels (the string table carries the long marketing names). */
-export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: 'SPREAD',
-  wpn_flame: 'FLAK CANNON',
-  wpn_beam: 'BEAM',
-  wpn_seeker: 'WING-PODS',
-  wpn_flamer: 'FLAMER',
-  wpn_chakram: 'CHAKRAM',
-};
-
 /** Weapon identity colour token (matches the 6-path CVD-verified in-playfield shot hue families). */
 export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald' | 'lime' | 'crimson' | 'cobalt'>> = {
   wpn_spread: 'cyan',
@@ -40,8 +30,11 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'wpn_chakram',
 ];
 
-/** Bonus caps of the Vertical Power Budget (CORE_DESIGN §6.2). */
-export const MAX_SHIELD_CHARGES_CAP = 2;
+/** Roman numerals 1–5 (Overhaul ranks, Drop-In acts); index 0 is blank. */
+export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'] as const;
+
+/** Threat clear badges: 6 planes × Threat 0–5. */
+export const THREAT_BADGE_TOTAL = 36;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -126,25 +119,6 @@ export function pilotStatusLabel(status: PilotStatus): { readonly label: string;
       return { label: 'SITTING OUT', tone: 'off' };
     case 'Eliminated':
       return { label: 'ELIMINATED', tone: 'off' };
-  }
-}
-
-/** Pilots that cannot act during a Refit Bay draft (auto-confirmed): downed, sitting out or eliminated. */
-export function isPilotBenched(status: PilotStatus): boolean {
-  return status === 'DownedBeacon' || status === 'SittingOut' || status === 'Eliminated';
-}
-
-/** Refit Bay column badge for a benched pilot (`null` when the pilot drafts normally). */
-export function refitBenchedLabel(status: PilotStatus): string | null {
-  switch (status) {
-    case 'DownedBeacon':
-      return 'AUTO-CONFIRMED (DOWNED)';
-    case 'SittingOut':
-      return 'AUTO-CONFIRMED (SITTING OUT)';
-    case 'Eliminated':
-      return 'ELIMINATED';
-    default:
-      return null;
   }
 }
 
@@ -480,8 +454,6 @@ export type SortieTagSelection =
   | { readonly kind: 'drop_in'; readonly act: 1 | 2 | 3 | 4 | 5 }
   | { readonly kind: 'boss_practice'; readonly phase: 1 | 2 | 3; readonly weaponLevel: number };
 
-const ACT_ROMAN: Readonly<Record<1 | 2 | 3 | 4 | 5, string>> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
-
 /**
  * One-line sortie tag: `CORE · THREAT 2`, `CLASSIC · THREAT 0 · ARCADE PURE`, `DROP-IN ACT II`,
  * `BOSS PRACTICE · PH2 · LV 6`. Drop-In always flies the Core campaign; Boss Practice names no campaign.
@@ -489,6 +461,6 @@ const ACT_ROMAN: Readonly<Record<1 | 2 | 3 | 4 | 5, string>> = { 1: 'I', 2: 'II'
 export function sortieModeTag(sel: SortieTagSelection, campaignMode: V07CampaignMode, arcadePure: boolean): string {
   const pure = arcadePure ? ' · ARCADE PURE' : '';
   if (sel.kind === 'boss_practice') return `BOSS PRACTICE · PH${sel.phase} · LV ${sel.weaponLevel}${pure}`;
-  if (sel.kind === 'drop_in') return `DROP-IN ACT ${ACT_ROMAN[sel.act]}${pure}`;
+  if (sel.kind === 'drop_in') return `DROP-IN ACT ${ROMAN[sel.act]}${pure}`;
   return `${campaignMode === 'classic' ? 'CLASSIC' : 'CORE'} · THREAT ${sel.threatRank}${pure}`;
 }

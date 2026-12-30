@@ -1,8 +1,8 @@
 // Core Sector 7 Boss — OBSIDIAN OUROBOROS (Articulated Caldera Drill-Wyrm, Nano Banana 3).
 //
 // Processes raw high-res NB3 plates from gitignored `agents/graphics-review/nb3-raw/core-s7/boss/`
-// into committed 1x palette-locked PNGs under `assets/sprites/core-s7-boss/nb3_sources/`, and loads
-// them deterministically offline for `tools/spritegen/buildCoreS7Boss.ts`.
+// into committed 1x palette-locked PNGs under `assets/sprites/core-s7-boss/nb3_sources/`, which
+// `tools/spritegen/buildCoreS7Boss.ts` loads offline.
 //
 // Strict art-bible guarantees:
 //   - Locked strictly to the 16-color S7 volcanic subset of `assets/palettes/units.json`
@@ -14,10 +14,9 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPng, writePng } from '../../../gfx/png.mjs';
+import { writePng } from '../../../gfx/png.mjs';
 import { buildPaletteEntries } from '../../../artgen/clean.mjs';
 import {
-  auditAsset,
   cropRect,
   cropToAlpha,
   decodeImageAny,
@@ -30,11 +29,6 @@ import {
   rotateAndRelightHighRes,
   snapHighResToUnit,
 } from '../../../artgen/enemies/build_nb3_core_s7_units.mjs';
-import type { BuildItem } from '../../buildCoreS1Boss.ts';
-import type { Frame } from '../../render.ts';
-import { blank, hash, setPx } from '../bossS6/lib.ts';
-import { finish, fire } from './damage.ts';
-import { heat } from './metalwork.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
 export const OUROBOROS_NB3_DIR = join(ROOT, 'assets/sprites/core-s7-boss/nb3_sources');
@@ -57,29 +51,12 @@ export const OUROBOROS_WRECK_PALETTE: readonly string[] = [
   '#2b0f0d', '#581d15', '#8c301e', '#bb5330',            // cooled scorched copper
 ];
 
-const ALLOWED_OUROBOROS = new Set<string>([
-  ...OUROBOROS_PALETTE,
-  ...OUROBOROS_WRECK_PALETTE,
-  '#380e08', '#73200c', '#0a0d14', '#181d28', '#2b3242', '#525d70', '#b4bfce',
-]);
-
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
 interface RgbaImg {
   width: number;
   height: number;
   data: Uint8Array;
-}
-
-function toFrame(img: RgbaImg): Frame {
-  const n = img.width * img.height;
-  return {
-    w: img.width,
-    h: img.height,
-    rgba: new Uint8Array(img.data),
-    mat: new Int16Array(n).fill(-1),
-    tone: new Int8Array(n),
-  };
 }
 
 /** Gauss-Seidel in-place 4-connected orphan elimination (converges strictly to 0 orphans). */
@@ -333,142 +310,4 @@ export function ingestOuroborosSources(): void {
   writePng(join(OUROBOROS_NB3_DIR, 'tail_stinger.png'), tailLive);
   writePng(join(OUROBOROS_NB3_DIR, 'tail_stinger_wreck.png'), tailWreck);
   console.log(`[INGEST] Wrote 72 committed 1x NB3 Ouroboros sprites to ${OUROBOROS_NB3_DIR}`);
-}
-
-/** 4-frame volcanic caldera lava breach eruption halo VFX (48x48, zero orphans, S7 palette). */
-function lavaBreachVfx(k: number): Frame {
-  const w = 48, h = 48, cx = 24, cy = 24;
-  const f = blank(w, h);
-  const outerR = [13, 18, 22, 21][k]!;
-  const innerR = [3, 6, 10, 14][k]!;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const dx = x - cx, dy = y - cy;
-      const ang = Math.atan2(dy, dx);
-      const lobes = 2.4 * Math.sin(ang * 6 + k * 1.1) + 1.4 * Math.cos(ang * 9 - k * 1.7);
-      const d = Math.hypot(dx, dy * 1.08) + lobes;
-      if (d > outerR || d < innerR) continue;
-      const u = (d - innerR) / Math.max(1, outerR - innerR);
-      // Subsiding frame 3 breaks cleanly into arcing slag chunks
-      if (k === 3 && Math.sin(ang * 5 + 0.6) < -0.15) continue;
-      if (u < 0.28) {
-        setPx(f, x, y, heat, k <= 2 ? 4 : 3);
-      } else if (u < 0.58) {
-        setPx(f, x, y, heat, k <= 1 ? 3 : 2);
-      } else if (u < 0.82) {
-        setPx(f, x, y, 'crane_oxide', (dx + dy) < 0 ? 3 : 2);
-      } else {
-        setPx(f, x, y, 'foundry_iron', (dx + dy) < 0 ? 3 : 1);
-      }
-    }
-  }
-  // Ejecta basalt shards on peak frames 1..2 (2x2 connected blocks, zero orphans)
-  if (k === 1 || k === 2) {
-    const shardR = outerR - 1.5;
-    for (let s = 0; s < 6; s++) {
-      const a = s * (Math.PI / 3) + k * 0.42;
-      const sx = Math.round(cx + Math.cos(a) * shardR);
-      const sy = Math.round(cy + Math.sin(a) * shardR);
-      for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-        const px = sx + ox, py = sy + oy;
-        if (px >= 1 && py >= 1 && px < w - 1 && py < h - 1) {
-          setPx(f, px, py, hash(s, k) > 0.5 ? 'crane_oxide' : 'foundry_iron', ox + oy === 0 ? 3 : 1);
-        }
-      }
-    }
-  }
-  const clean = eliminateOrphansStrict({ width: w, height: h, data: finish(f).rgba }, 32);
-  return toFrame(clean);
-}
-
-/**
- * Deterministically load & audit all committed 1x Obsidian Ouroboros NB3 sprites + breach/fire VFX.
- */
-export function buildOuroborosItems(): {
-  items: BuildItem[];
-  dirSets: { base: string; count: 16; replaces: string }[];
-} {
-  const items: BuildItem[] = [];
-  const dirSets: { base: string; count: 16; replaces: string }[] = [];
-
-  const loadSource = (file: string, expectedW: number, expectedH: number, maxColors = 16): Frame => {
-    const p = join(OUROBOROS_NB3_DIR, file);
-    if (!existsSync(p)) throw new Error(`Missing committed Ouroboros source: ${p}. Run buildCoreS7Boss.ts --ingest.`);
-    const img = readPng(p);
-    if (img.width !== expectedW || img.height !== expectedH) {
-      throw new Error(`${file}: expected ${expectedW}x${expectedH}, got ${img.width}x${img.height}`);
-    }
-    const audit = auditAsset(img);
-    if (audit.opaquePixels === 0) throw new Error(`${file}: empty sprite`);
-    if (audit.semiAlphaPixels > 0) throw new Error(`${file}: semiAlpha=${audit.semiAlphaPixels}`);
-    if (audit.forbiddenMagenta > 0) throw new Error(`${file}: forbiddenMagenta=${audit.forbiddenMagenta}`);
-    if (audit.orphans > 0) throw new Error(`${file}: orphans=${audit.orphans}`);
-    if (audit.uniqueColors > maxColors) throw new Error(`${file}: colors=${audit.uniqueColors} > ${maxColors}`);
-    for (const c of audit.colors) {
-      if (!ALLOWED_OUROBOROS.has(c.toLowerCase())) {
-        throw new Error(`${file}: color ${c} outside S7 volcanic machine palette`);
-      }
-    }
-    return toFrame(img);
-  };
-
-  const push = (
-    id: string,
-    frame: Frame,
-    tags: string[],
-    { silhouette = true, ax = frame.w >> 1, ay = frame.h >> 1, extra }: {
-      silhouette?: boolean; ax?: number; ay?: number; extra?: Record<string, unknown>;
-    } = {},
-  ) => {
-    items.push({
-      id,
-      frame,
-      anchorX: ax,
-      anchorY: ay,
-      layer: 'L2_GroundUnits',
-      silhouette,
-      tags: ['boss', 'boss_s7', ...tags],
-      ...(extra ? { extra } : {}),
-    });
-  };
-
-  // Head plates (76x84)
-  push('v8b_s7_wyrm_head_closed', loadSource('wyrm_head_closed.png', 76, 84, 16), ['wyrm_head'], { silhouette: true });
-  push('v8b_s7_wyrm_head_maw', loadSource('wyrm_head_maw.png', 76, 84, 16), ['wyrm_head'], { silhouette: true });
-  for (const tier of [1, 2, 3] as const) {
-    push(`v8b_s7_wyrm_head_dmg_${tier}`, loadSource(`wyrm_head_dmg_${tier}.png`, 76, 84, 16), ['scar'], { silhouette: false });
-  }
-  push('v8b_s7_wyrm_head_wreck', loadSource('wyrm_head_wreck.png', 76, 84, 16), ['hulk'], { silhouette: true });
-
-  // 16-dir pre-lit vertebra segment sets (48x44 each)
-  for (const seg of [
-    { base: 'seg_armor', tag: 'segment' },
-    { base: 'seg_vent_warn', tag: 'segment' },
-    { base: 'seg_vent_open', tag: 'segment' },
-    { base: 'seg_wreck', tag: 'hulk' },
-  ] as const) {
-    dirSets.push({ base: `v8b_s7_${seg.base}`, count: 16, replaces: `v8b_s7_${seg.base}` });
-    for (let d = 0; d < 16; d++) {
-      const f = loadSource(`${seg.base}_d${pad2(d)}.png`, 48, 44, 16);
-      push(`v8b_s7_${seg.base}_d${pad2(d)}`, f, [seg.tag, 'direction'], {
-        silhouette: true,
-        extra: { dir: d, dirs: 16 },
-      });
-    }
-  }
-
-  // Tail stinger + wreck (38x56)
-  push('v8b_s7_tail_stinger', loadSource('tail_stinger.png', 38, 56, 16), ['tail'], { silhouette: true });
-  push('v8b_s7_tail_stinger_wreck', loadSource('tail_stinger_wreck.png', 38, 56, 16), ['hulk'], { silhouette: true });
-
-  // Extend fire VFX from 4-frame (`fire_0..3`) to 6-frame (`fire_0..5`) + add 4-frame `lava_breach_0..3`
-  for (const k of [4, 5] as const) {
-    const f0 = finish(fire(k, false));
-    push(`v8b_s7_fire_${k}`, toFrame(eliminateOrphansStrict({ width: f0.w, height: f0.h, data: f0.rgba }, 32)), ['fx'], { silhouette: false, ax: 6, ay: 15 });
-  }
-  for (let k = 0; k < 4; k++) {
-    push(`v8b_s7_lava_breach_${k}`, lavaBreachVfx(k), ['fx'], { silhouette: false, ax: 24, ay: 24 });
-  }
-
-  return { items, dirSets };
 }

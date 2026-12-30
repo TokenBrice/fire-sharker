@@ -22,8 +22,7 @@ import {
   extractDiffScarOverlay,
   floodKeyBackground,
 } from '../../../artgen/nb3.mjs';
-import type { BuildItem } from '../../buildCoreS1Boss.ts';
-import { packSheet } from '../../buildCoreS1Boss.ts';
+import { bossManifest, type BuildItem, packSheet } from '../../pack.ts';
 import type { Frame } from '../../render.ts';
 import { blank, setPx } from '../bossS6/lib.ts';
 import { colorGlow, debris, lamp, scorch, smoke, soot, spark } from '../bossS7/damage.ts';
@@ -1134,34 +1133,13 @@ function buildBossMappingMd(manifest: { imageSha256: string; sprites: { id: stri
 
 export function writeTempestMawPack({ checkOnly = false } = {}): void {
   const { items, dirSets, audits } = buildTempestMawItems();
-  const { png, placed } = packSheet(items, 1024);
+  const { png, placed } = packSheet(items);
   const sheetDecoded = decodePng(png) as RgbaImg;
   if (sheetDecoded.width > 1024 || sheetDecoded.height > 1024) {
     throw new Error(`core-s8-boss sheet exceeds 1024x1024: ${sheetDecoded.width}x${sheetDecoded.height}`);
   }
   const sha = createHash('sha256').update(png).digest('hex');
-  const manifest = {
-    version: 1,
-    generator: 'tools/spritegen/buildCoreS8Boss.ts v2 (NB3 Tempest Maw)',
-    image: 'sheet.png',
-    imageSha256: sha,
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id,
-      x,
-      y,
-      w: it.frame.w,
-      h: it.frame.h,
-      anchorX: it.anchorX,
-      anchorY: it.anchorY,
-      layer: it.layer,
-      pixelScale: 1,
-      silhouette: it.silhouette,
-      tags: it.tags,
-      ...(it.replaces ? { replaces: it.replaces } : {}),
-      ...it.extra,
-    })),
-  };
+  const manifest = bossManifest('tools/spritegen/buildCoreS8Boss.ts v2 (NB3 Tempest Maw)', png, dirSets, placed);
   const manifestJson = JSON.stringify(manifest, null, 1) + '\n';
   const mappingMd = buildBossMappingMd(manifest);
 

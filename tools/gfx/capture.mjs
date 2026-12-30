@@ -18,9 +18,10 @@
 //     [--level 4 (1..6)] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
 //                        every pilot (debug-bridge world write: `players[i].upgradeMask`; card bits from content/weaponUpgrades).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkBuild } from './buildCheck.mjs';
 import { isMain } from './cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -250,21 +251,6 @@ export function parseArgs(argv, env = process.env) {
   return o;
 }
 
-function checkBuild(allowStale) {
-  const build = statSync(join(ROOT, 'dist/index.html'), { throwIfNoEntry: false });
-  if (!build?.isFile()) throw new Error('dist/ missing: run `pnpm build` first');
-  if (allowStale) return;
-  const inputs = ['index.html', 'vite.config.ts'].map((name) => join(ROOT, name));
-  for (const dir of ['src', 'assets', 'public']) {
-    for (const file of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {
-      if (file.isFile()) inputs.push(join(file.parentPath, file.name));
-    }
-  }
-  for (const path of inputs) {
-    if (statSync(path).mtimeMs > build.mtimeMs) throw new Error(`dist/ older than ${relative(ROOT, path)}: run \`pnpm build\` first`);
-  }
-}
-
 /**
  * Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped
  * distance never spawn (no pile-up), and opening-wave transient entities are purged so they never
@@ -410,7 +396,7 @@ if (isMain(import.meta.url)) {
 }
 
 async function main(o) {
-  checkBuild(o['allow-stale']);
+  checkBuild(ROOT, o['allow-stale']);
   const { chromium } = await import('@playwright/test');
   const { preview } = await import('vite');
   mkdirSync(o.out, { recursive: true });

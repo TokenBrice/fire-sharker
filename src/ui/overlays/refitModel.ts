@@ -12,6 +12,7 @@ import type { PilotStatus } from '@sim/state/world';
 import type { WeaponId } from '@content/types';
 import type { PilotStatBlock, RefitOfferState, RefitSlotKind, PilotRefitState } from '@content/v07SimTypes';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { ROMAN } from '../format';
 import {
   MAX_OVERHAUL_PICKS, WEAPON_FAMILIES_BY_WEAPON, WEAPON_UPGRADES, upgradeCount,
   type OverhaulPrimitive, type UpgradeRank, type WeaponUpgradeFamilyId, type WeaponUpgradeId,
@@ -86,8 +87,6 @@ export const PRIMITIVE_LABEL: Readonly<Record<OverhaulPrimitive, string>> = {
   anchor: 'ANCHOR',
   orbit: 'ORBIT',
 };
-
-const RANK_NUMERAL: Readonly<Record<UpgradeRank, string>> = { 1: 'I', 2: 'II', 3: 'III' };
 
 export interface StepperStepView {
   readonly kind: RefitSlotKind;
@@ -401,7 +400,7 @@ export function overhaulCardView(id: WeaponUpgradeId, upgradeMask = 0): Overhaul
     id,
     familyBadge: family,
     rank: def.rank,
-    rankNumeral: RANK_NUMERAL[def.rank],
+    rankNumeral: ROMAN[def.rank],
     pips: [def.rank >= 1, def.rank >= 2, def.rank >= 3],
     isCapstone: def.isCapstone,
     title: def.title,

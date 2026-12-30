@@ -7,7 +7,7 @@ import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
 import { COMBAT_CONTROL_LABELS } from '../format';
-import { SettingsPanel, activeSettingRows, adjustSetting, applySetting } from '../settings/SettingsPanel';
+import { SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 
 export interface OptionsOverlayProps {
   readonly snapshot: Pick<HudSnapshot, 'profileV4'>;
@@ -19,9 +19,8 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
   const settings = s.profileV4.settings;
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
-  const rows = activeSettingRows();
   const touch = useTouchLayout();
-  const IDX_CLOSE = rows.length + (touch ? 1 : 0);
+  const IDX_CLOSE = SETTING_ROWS.length + (touch ? 1 : 0);
   const close = (): void => {
     actions.playUiCue('ui_cancel');
     onClose();
@@ -33,7 +32,7 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
     onConfirm,
     onCancel: close,
     onAdjust: (index, dir) => {
-      const key = rows[index];
+      const key = SETTING_ROWS[index];
       if (key === undefined) return false;
       applySetting(actions, adjustSetting(settings, key, dir));
       return true;
@@ -52,7 +51,7 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
         </header>
         <SettingsPanel settings={settings} actions={actions} idPrefix="options" nav={(row) => nav.getItemProps(row)} />
         {touch && (
-          <NavButton nav={nav.getItemProps(rows.length)} role="switch" pressed={settings.defaultAutofire}
+          <NavButton nav={nav.getItemProps(SETTING_ROWS.length)} role="switch" pressed={settings.defaultAutofire}
             testId="options-autofire" onActivate={() => actions.updateSettings({ defaultAutofire: !settings.defaultAutofire })}>
             Autofire on launch · {settings.defaultAutofire ? 'On' : 'Off'}
           </NavButton>

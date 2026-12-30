@@ -11,12 +11,6 @@
 //
 // • Pauses while `document.hidden` or `paused` · static long-exposure still under `prefers-reduced-motion` or `reducedFlash`.
 // • `autoMorph` + `ambientCycle`: smoothly climbs Lv 1 -> Lv 6 MAX (with subtle tier-up ring flash on Lv N -> N+1).
-// • `showLevelPills`: compact pointer-only `1..6` toggles (tabIndex −1, outside spatial nav).
-// • Overhauls: N1 `FUSE` (blinking fuse pips, burst / airburst / cluster nodes, plume & split fans), N2 `ANCHOR`
-//   (pulsing slag / flare / tesla / beacon zones), N3 `ORBIT` (dotted ring track + orbiter pips) and Capstone
-//   surges (Rail Cannon slug, Dragon Breath wall, Breach Cannon surge band, MIRV circus).
-// • Before/after ghost: `previewUpgradeMask` (+ optional `baseUpgradeMask`) draws the baseline build faintly in
-//   ghost tint and ONLY the newly unlocked Overhaul trajectories at full brightness with a gold glow.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { WeaponId } from '@content/types';
 import { rasterizePlaneMask } from '@content/planeHulls';
@@ -25,65 +19,35 @@ import { MAX_WEAPON_LEVEL, PLAYFIELD_W_PX } from '@sim/constants';
 import {
   PREVIEW_DIV,
   PREVIEW_H,
-  PREVIEW_LEVELS,
   PREVIEW_PLAYER_X,
   PREVIEW_PLAYER_Y,
   PREVIEW_TARGET_R,
   PREVIEW_W,
-  BREACH_SURGE_PX,
-  OVERHAUL_FEATURE,
   PatternSim,
   SPARK_LIFE,
   beamCoreHalfWidth,
   flamerInitialTickForPrewarm,
-  overhaulDelta,
   weaponReach,
-  type PreviewAnchor,
   type PreviewLevel,
   type PreviewShot,
 } from './patternModel';
 import { cx } from '../kit';
 import './viz.css';
 
-export interface PatternRef {
-  readonly weaponId: WeaponId;
-  readonly level: number;
-  /** Owned Overhaul bits (`0..0x1ff`) — preview-only on-hit flourishes. */
-  readonly upgradeMask?: number;
-}
-
 export interface ShotPatternPreviewProps {
   readonly weaponId: WeaponId;
   readonly level: number;
-  /** Owned Overhaul bits (`0..0x1ff`) — preview-only on-hit flourishes. */
-  readonly upgradeMask?: number;
-  /**
-   * Before/after Overhaul ghost: the build being previewed (e.g. owned mask | offered card). When set, the
-   * baseline build (`baseUpgradeMask ?? upgradeMask ?? 0`) renders faintly in ghost tint and only the newly
-   * unlocked Overhaul trajectories (changed families) render at full brightness.
-   */
-  readonly previewUpgradeMask?: number | null;
-  /** Baseline Overhaul bits for the before/after ghost (defaults to `upgradeMask`, then `0`). */
-  readonly baseUpgradeMask?: number;
-  /** Grey ghost of another weapon / build / level for side-by-side comparison. */
-  readonly compare?: PatternRef | null;
   /** Card is focused / hovered (drives faster `autoMorph` cadence). */
   readonly active?: boolean;
   /** Climb Lv 1 -> Lv 6 while active. */
   readonly autoMorph?: boolean;
   /** Ambiently cycle Lv 1 <-> Lv 6 even when unfocused (Flight Deck showcase). */
   readonly ambientCycle?: boolean;
-  readonly showLevelPills?: boolean;
-  /** Controlled pinned level (`null` = auto-morph, `1..6` = pinned). When omitted, managed internally. */
-  readonly pinnedLevel?: PreviewLevel | null | undefined;
-  readonly onPinnedLevelChange?: (level: PreviewLevel | null) => void;
   readonly onLevelChange?: (level: PreviewLevel) => void;
   /** In-game Reduced Flash setting: switches to static long-exposure without hit flashes or rAF strobes. */
   readonly reducedFlash?: boolean;
   /** Freeze the animation and level cycle, e.g. while a full-screen curtain covers the preview. */
   readonly paused?: boolean;
-  /** Optional inline cue displayed on the focused preview card (e.g. `Q/E · LB/RB: AUTO`). */
-  readonly levelCue?: string | null;
   /** Integer CSS scale of the 90×120 logical canvas (default 2 → 180×240). */
   readonly scale?: 1 | 2 | 3;
   readonly className?: string;
@@ -145,51 +109,11 @@ export function shouldRenderStaticPreview(reducedFlash?: boolean, osReducedMotio
 
 const L = (v: number): number => Math.round(v / PREVIEW_DIV);
 
-/**
- * Per-pass draw style: `normal` (single build), `ghost` (grey baseline / compare build) or `focus`
- * (before/after preview pass — only entities from the changed Overhaul families, bright + gold glow).
- */
-interface DrawStyle {
-  readonly mode: 'normal' | 'ghost' | 'focus';
-  /** `OVERHAUL_FEATURE` bits that differ between base and preview (`focus` mode only). */
-  readonly newFeatures: number;
-}
-const NORMAL: DrawStyle = { mode: 'normal', newFeatures: 0 };
-const GHOST: DrawStyle = { mode: 'ghost', newFeatures: 0 };
-
-const GHOST_FILL = 'rgba(135, 150, 168, 0.45)';
-const GHOST_FAINT = 'rgba(135, 150, 168, 0.28)';
-/** Gold glow behind newly unlocked Overhaul trajectories (before/after focus pass). */
-const NEW_GLOW = 'rgba(255, 214, 82, 0.3)';
-const NEW_GOLD = '#ffd652';
-
-/** True when an entity of `OVERHAUL_FEATURE` class `feature` is drawn in this pass. */
-const shows = (feature: number | undefined, st: DrawStyle): boolean =>
-  st.mode !== 'focus' || (feature !== undefined && (st.newFeatures & feature) !== 0);
-
-/** Per-weapon accent (fuse children, orbiter cores, fuse-orb nuclei). */
-const ACCENT: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: '#e6fbff',
-  wpn_flame: '#fff8dc',
-  wpn_beam: '#b8ffd4',
-  wpn_seeker: '#eeff96',
-  wpn_flamer: '#ffd652',
-  wpn_chakram: '#eaf6ff',
-};
-
-/** Crisp filled pixel disc (horizontal `fillRect` spans). */
-function fillPixelDisc(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
-  for (let dy = -r; dy <= r; dy++) {
-    const w = Math.floor(Math.sqrt(r * r - dy * dy));
-    ctx.fillRect(cx - w, cy + dy, w * 2 + 1, 1);
-  }
-}
-
-/** Dotted pixel ring (every `gap`-th sample lit) — N3 orbit track & N2 zone rims. */
-function dottedRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, gap: number, phase = 0): void {
+/** Dotted pixel ring (every `gap`-th sample lit). */
+function dottedRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, gap: number): void {
   const n = Math.max(8, Math.round(Math.PI * 2 * r));
   for (let k = 0; k < n; k++) {
-    if ((k + phase) % gap !== 0) continue;
+    if (k % gap !== 0) continue;
     const a = (k / n) * Math.PI * 2;
     ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 1, 1);
   }
@@ -203,20 +127,11 @@ function withAlpha(ctx: CanvasRenderingContext2D, k: number, draw: () => void): 
   ctx.globalAlpha = prev;
 }
 
-function makeSim(
-  ref: PatternRef,
-  preservedFlamer?: { readonly flamerTick: number; readonly level: PreviewLevel },
-): PatternSim {
+/** A prewarmed sim; `flamerTick` carries the Flamer sweep phase over from the previous level. */
+function makeSim(weaponId: WeaponId, level: number, flamerTick?: number): PatternSim {
   const initialFlamerTick =
-    ref.weaponId === 'wpn_flamer' && preservedFlamer !== undefined
-      ? flamerInitialTickForPrewarm(ref.level, preservedFlamer.flamerTick, PREWARM_TICKS, preservedFlamer.level)
-      : undefined;
-  return new PatternSim({
-    weaponId: ref.weaponId,
-    level: ref.level,
-    upgradeMask: ref.upgradeMask ?? 0,
-    ...(initialFlamerTick !== undefined ? { initialFlamerTick } : {}),
-  }).advance(PREWARM_TICKS);
+    weaponId === 'wpn_flamer' && flamerTick !== undefined ? flamerInitialTickForPrewarm(level, flamerTick, PREWARM_TICKS) : undefined;
+  return new PatternSim({ weaponId, level, ...(initialFlamerTick !== undefined ? { initialFlamerTick } : {}) }).advance(PREWARM_TICKS);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -279,12 +194,9 @@ function drawBoilingCrown(ctx: CanvasRenderingContext2D, x: number, y: number, t
 }
 
 /** Draw billowing chained Fire Shark Flamer tendrils + 3-sphere boiling crowns. */
-function drawFlamerTendrils(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  const ghost = st.mode === 'ghost';
+function drawFlamerTendrils(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   const byTendril = new Map<number, PreviewShot[]>();
   for (const s of sim.shots) {
-    if (s.kind !== 'flamer_core' && s.kind !== 'flamer_sweep') continue;
-    if (!shows(s.feature, st)) continue;
     const list = byTendril.get(s.tendrilIdx);
     if (list) list.push(s);
     else byTendril.set(s.tendrilIdx, [s]);
@@ -293,18 +205,6 @@ function drawFlamerTendrils(ctx: CanvasRenderingContext2D, sim: PatternSim, st: 
   for (const [tendrilIdx, segs] of byTendril) {
     segs.sort((a, b) => a.age - b.age);
     const isCore = segs[0]!.kind === 'flamer_core';
-
-    if (ghost) {
-      ctx.fillStyle = 'rgba(135, 150, 168, 0.42)';
-      for (const s of segs) {
-        ctx.fillRect(L(s.x), L(s.y), isCore ? 2 : 1, 3);
-      }
-      continue;
-    }
-    if (st.mode === 'focus') {
-      ctx.fillStyle = NEW_GLOW;
-      for (const s of segs) ctx.fillRect(L(s.x) - 3, L(s.y) - 2, 7, 5);
-    }
 
     // 1. Continuous chained crimson outer ribbon connecting consecutive segments (zero gaps!).
     // Side arcs fade smoothly to heat shimmer beyond ~80 logical px from player x (matching live v0.8 render).
@@ -443,48 +343,15 @@ const SEEKER_MICRO_BODY: readonly (readonly [number, number])[] = [
 ];
 const SEEKER_MICRO_NOSE: readonly (readonly [number, number])[] = [[0, -1]];
 
-/** N1 armed-fuse pip: blinking gold / white pixel riding an un-triggered fuse carrier. */
-function drawFusePip(ctx: CanvasRenderingContext2D, x: number, y: number, tick: number, seed: number): void {
-  ctx.fillStyle = ((tick + seed) & 4) === 0 ? '#ffffff' : NEW_GOLD;
-  ctx.fillRect(x, y, 1, 1);
-}
-
-/** True when `s` is an armed N1 fuse carrier that should wear a blinking fuse pip. */
-function isArmedFuse(sim: PatternSim, s: PreviewShot): boolean {
-  const fz = sim.spec.fuse;
-  if (fz === null || s.fused) return false;
-  if (fz.variant === 'mirv') return s.carrier;
-  if (fz.variant === 'airburst' || fz.variant === 'cluster' || fz.variant === 'flak_burst') {
-    return s.kind.startsWith('spread_') || s.kind === 'overhaul_dart';
-  }
-  return false;
-}
-
-function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle: boolean | DrawStyle): void {
-  const st: DrawStyle = typeof ghostOrStyle === 'boolean' ? (ghostOrStyle ? GHOST : NORMAL) : ghostOrStyle;
-  const ghost = st.mode === 'ghost';
-  const hue = HUE[sim.weaponId];
+function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   if (sim.weaponId === 'wpn_flamer') {
-    drawFlamerTendrils(ctx, sim, st);
+    drawFlamerTendrils(ctx, sim);
+    return;
   }
-  const breachSurge = sim.spec.surge?.surge === 'breach_cannon';
-
+  const hue = HUE[sim.weaponId];
   for (const s of sim.shots) {
-    if (s.kind === 'flamer_core' || s.kind === 'flamer_sweep') continue;
-    if (!shows(s.feature, st)) continue;
     const x = L(s.x);
     const y = L(s.y);
-    if (ghost) {
-      ctx.fillStyle = GHOST_FILL;
-      ctx.fillRect(x, y, s.kind === 'fuse_orb' ? 2 : 1, s.kind === 'beam' ? 10 : s.kind === 'rail_slug' ? 8 : 1);
-      continue;
-    }
-    if (st.mode === 'focus') {
-      ctx.fillStyle = NEW_GLOW;
-      if (s.kind === 'beam') ctx.fillRect(x - 2, y - 1, 5, 16);
-      else if (s.kind === 'rail_slug') ctx.fillRect(x - 3, y - 2, 7, 16);
-      else ctx.fillRect(x - 2, y - 2, 5, 5);
-    }
     switch (s.kind) {
       case 'spread_spear': {
         // Heavy Spear: tall bright cyan-white lance
@@ -586,9 +453,7 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
         drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#eeff96', SEEKER_MICRO_NOSE);
         break;
       }
-      case 'chakram_disc':
-      case 'chakram_glaive': {
-        const isGlaive = s.kind === 'chakram_glaive';
+      case 'chakram_disc': {
         const returning = s.returnPhase === 2;
         const hovering = s.returnPhase === 1;
         // Curved Electric Cobalt-Steel slipstream trail
@@ -598,403 +463,52 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
           ctx.fillStyle = returning
             ? `rgba(140, 196, 255, ${(0.22 + frac * 0.56).toFixed(2)})`
             : `rgba(66, 148, 255, ${(0.16 + frac * 0.42).toFixed(2)})`;
-          ctx.fillRect(L(pt.x), L(pt.y), isGlaive && frac > 0.5 ? 2 : 1, 1);
+          ctx.fillRect(L(pt.x), L(pt.y), 1, 1);
         }
         const spin = ((sim.tick + s.lane) >> 1) & 1;
-        if (isGlaive) {
-          // Grand Glaive (SAWLANCE III): wide spinning Cobalt-Steel guillotine ring
-          ctx.fillStyle = '#1c4ba8';
-          ctx.fillRect(x - 3, y - 2, 7, 5);
-          ctx.fillRect(x - 2, y - 3, 5, 7);
-          ctx.fillStyle = hue;
-          ctx.fillRect(x - 2, y - 2, 5, 5);
-          ctx.fillStyle = '#0b0d1a';
-          ctx.fillRect(x - 1, y - 1, 3, 3);
-          ctx.fillStyle = '#eaf6ff';
-          if (spin === 0) {
-            ctx.fillRect(x - 3, y, 1, 1);
-            ctx.fillRect(x + 3, y, 1, 1);
-            ctx.fillRect(x, y - 3, 1, 1);
-            ctx.fillRect(x, y + 3, 1, 1);
-          } else {
-            ctx.fillRect(x - 2, y - 2, 1, 1);
-            ctx.fillRect(x + 2, y - 2, 1, 1);
-            ctx.fillRect(x - 2, y + 2, 1, 1);
-            ctx.fillRect(x + 2, y + 2, 1, 1);
-          }
-        } else {
-          // Spinning Kinetic Chakram disc (dark cobalt rim, electric cobalt ring, white-cobalt spinning notches)
-          ctx.fillStyle = returning && sim.chakramRanks[2] >= 1 ? '#8cc4ff' : '#1c4ba8';
-          ctx.fillRect(x - 2, y - 1, 5, 3);
-          ctx.fillRect(x - 1, y - 2, 3, 5);
-          ctx.fillStyle = returning || hovering ? '#8cc4ff' : hue;
-          ctx.fillRect(x - 1, y - 1, 3, 3);
-          ctx.fillStyle = '#0b0d1a';
-          ctx.fillRect(x, y, 1, 1);
-          ctx.fillStyle = '#eaf6ff';
-          if (spin === 0) {
-            ctx.fillRect(x - 2, y, 1, 1);
-            ctx.fillRect(x + 2, y, 1, 1);
-          } else {
-            ctx.fillRect(x, y - 2, 1, 1);
-            ctx.fillRect(x, y + 2, 1, 1);
-          }
-        }
-        break;
-      }
-      case 'shrapnel':
-        ctx.fillStyle = '#e6fbff';
-        ctx.fillRect(x, y, 1, 1);
-        break;
-      case 'fuse_child': {
-        // N1 child: bright accent head + dimmer hue tail (never re-fuses).
-        ctx.fillStyle = hue;
-        ctx.fillRect(Math.round(x - s.vx / PREVIEW_DIV), Math.round(y - s.vy / PREVIEW_DIV), 1, 1);
-        ctx.fillStyle = ACCENT[sim.weaponId];
-        ctx.fillRect(x, y, 1, 1);
-        break;
-      }
-      case 'fuse_orb': {
-        // N1 fuse orb (Plasma Bolt / Supernova Crown): fat glowing body + blinking fuse pip.
-        const big = sim.weaponId === 'wpn_flamer';
-        ctx.fillStyle = '#c4280c';
-        ctx.fillRect(x - 2, y - 2, 5, 5);
-        ctx.fillStyle = big ? '#ff8c1c' : '#ffaa24';
+        // Spinning Kinetic Chakram disc (dark cobalt rim, electric cobalt ring, white-cobalt spinning notches)
+        ctx.fillStyle = '#1c4ba8';
+        ctx.fillRect(x - 2, y - 1, 5, 3);
+        ctx.fillRect(x - 1, y - 2, 3, 5);
+        ctx.fillStyle = returning || hovering ? '#8cc4ff' : hue;
         ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = big ? '#ffffff' : '#fff4c8';
+        ctx.fillStyle = '#0b0d1a';
         ctx.fillRect(x, y, 1, 1);
-        drawFusePip(ctx, x, y - 3, sim.tick, 0);
-        break;
-      }
-      case 'rail_slug': {
-        // Rail Cannon Capstone: supersonic lance slug with a long emerald afterimage.
-        ctx.fillStyle = 'rgba(46, 229, 141, 0.35)';
-        ctx.fillRect(x - 1, y, 3, 14);
-        ctx.fillStyle = '#0f8c44';
-        ctx.fillRect(x - 1, y, 3, 6);
-        ctx.fillStyle = '#e8fff0';
-        ctx.fillRect(x, y - 1, 1, 8);
-        break;
-      }
-      case 'overhaul_dart': {
-        drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_MICRO_BODY);
-        drawRotatedPixels(ctx, x, y, s.vx, s.vy, ACCENT[sim.weaponId], SEEKER_MICRO_NOSE);
+        ctx.fillStyle = '#eaf6ff';
+        if (spin === 0) {
+          ctx.fillRect(x - 2, y, 1, 1);
+          ctx.fillRect(x + 2, y, 1, 1);
+        } else {
+          ctx.fillRect(x, y - 2, 1, 1);
+          ctx.fillRect(x, y + 2, 1, 1);
+        }
         break;
       }
     }
-    // Breach Cannon Capstone: pellets inside the 96 px surge band burn white-hot.
-    if (breachSurge && s.kind.startsWith('spread_') && PREVIEW_PLAYER_Y - s.y <= BREACH_SURGE_PX) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x, y - 1, 1, 2);
-    }
-    if (isArmedFuse(sim, s)) drawFusePip(ctx, x, y + 2, sim.tick, s.lane);
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Overhaul layers: N2 anchors, N3 orbit, Capstone surges
-// ─────────────────────────────────────────────────────────────────────────────
-
-const ANCHOR_TINT: Readonly<Record<PreviewAnchor['variant'], readonly [string, string, string]>> = {
-  // [zone fill, rim / pulse, hot core]
-  slag: ['#45505e', '#f2ca38', '#fff099'],
-  flare: ['#ff8c1c', '#ffd652', '#fff6d4'],
-  tesla: ['#0f8c44', '#2ee58d', '#e8fff0'],
-  beacon: ['#73a612', '#b8ef3a', '#f7ffd6'],
-  vortex: ['#1c4ba8', '#4294ff', '#eaf6ff'],
-};
-
-/** N2 `ANCHOR` zones: filled hazard disc, rim and an expanding pulse ring timed to `anchorPulseTicks`. */
-function drawAnchors(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  const an = sim.spec.anchor;
-  if (an === null) return;
-  for (const a of sim.anchors) {
-    if (!shows(OVERHAUL_FEATURE.anchor, st)) continue;
-    const x = L(a.x);
-    const y = L(a.y);
-    const r = Math.max(3, L(a.r));
-    const fade = Math.min(1, a.life / 15);
-    const pulseT = (a.age % an.pulseTicks) / an.pulseTicks;
-    if (st.mode === 'ghost') {
-      ctx.fillStyle = GHOST_FAINT;
-      dottedRing(ctx, x, y, r, 3);
-      ctx.fillRect(x, y, 1, 1);
-      continue;
-    }
-    const [zone, rim, hot] = ANCHOR_TINT[a.variant];
-    withAlpha(ctx, fade, () => {
-      if (a.variant === 'slag' || a.variant === 'flare') {
-        withAlpha(ctx, 0.3, () => {
-          ctx.fillStyle = zone;
-          fillPixelDisc(ctx, x, y, a.variant === 'flare' ? Math.max(2, Math.round(r * 0.7)) : r);
-        });
-      }
-      ctx.fillStyle = rim;
-      dottedRing(ctx, x, y, r, 2, sim.tick >> 2);
-      withAlpha(ctx, 1 - pulseT * 0.8, () => drawPixelRing(ctx, x, y, Math.max(1, Math.round(r * (0.45 + 0.55 * pulseT))), rim));
-      switch (a.variant) {
-        case 'slag': {
-          // Bubbling gold crust flecks
-          ctx.fillStyle = hot;
-          for (let k = 0; k < 3; k++) {
-            const ang = ((sim.tick >> 3) + k * 2.1) % (Math.PI * 2);
-            ctx.fillRect(Math.round(x + Math.cos(ang) * r * 0.5), Math.round(y + Math.sin(ang) * r * 0.5), 1, 1);
-          }
-          break;
-        }
-        case 'flare': {
-          // 4 slowly rotating solar flare rays
-          ctx.fillStyle = hot;
-          const rot = sim.tick * 0.05;
-          for (let k = 0; k < 4; k++) {
-            const ang = rot + (k * Math.PI) / 2;
-            for (let d = Math.round(r * 0.4); d <= r; d++) ctx.fillRect(Math.round(x + Math.cos(ang) * d), Math.round(y + Math.sin(ang) * d), 1, 1);
-          }
-          break;
-        }
-        case 'tesla': {
-          // Bright pylon core
-          ctx.fillStyle = zone;
-          ctx.fillRect(x - 1, y - 2, 3, 5);
-          ctx.fillStyle = hot;
-          ctx.fillRect(x, y - 2, 1, 4);
-          break;
-        }
-        case 'beacon': {
-          // Strike crosshair + blinking light
-          const arm = Math.max(1, Math.round(r * 0.45));
-          ctx.fillStyle = rim;
-          ctx.fillRect(x - r, y, arm, 1);
-          ctx.fillRect(x + r - arm + 1, y, arm, 1);
-          ctx.fillRect(x, y - r, 1, arm);
-          ctx.fillRect(x, y + r - arm + 1, 1, arm);
-          ctx.fillStyle = ((sim.tick >> 3) & 1) === 0 ? hot : zone;
-          ctx.fillRect(x - 1, y - 1, 3, 3);
-          break;
-        }
-        case 'vortex': {
-          // Slipstream Wake slow vortex: spinning cobalt swirl arms + pale core
-          withAlpha(ctx, 0.25, () => {
-            ctx.fillStyle = zone;
-            fillPixelDisc(ctx, x, y, Math.max(2, r - 1));
-          });
-          ctx.fillStyle = hot;
-          const rot = sim.tick * 0.12;
-          for (let k = 0; k < 3; k++) {
-            const ang = rot + (k * Math.PI * 2) / 3;
-            for (let d = 2; d <= r; d++) {
-              const swirl = ang + d * 0.14;
-              ctx.fillRect(Math.round(x + Math.cos(swirl) * d), Math.round(y + Math.sin(swirl) * d), 1, 1);
-            }
-          }
-          ctx.fillStyle = '#eaf6ff';
-          ctx.fillRect(x, y, 1, 1);
-          break;
-        }
-      }
-    });
-  }
-  if (sim.ironCurtainLinks.length > 0 && shows(OVERHAUL_FEATURE.anchor, st)) {
-    ctx.fillStyle = st.mode === 'ghost' ? GHOST_FAINT : '#d4a84b';
-    for (const lk of sim.ironCurtainLinks) {
-      drawPixelLine(ctx, L(lk.x1), L(lk.y1), L(lk.x2), L(lk.y2), 2);
-    }
-  }
-}
-
-/** Capstone surges drawn beneath the shots: the Breach Cannon surge band. */
-function drawSurgeUnderlay(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  const sg = sim.spec.surge;
-  if (sg === null || !shows(OVERHAUL_FEATURE.surge, st)) return;
-  const x = L(PREVIEW_PLAYER_X);
-  if (sg.surge === 'breach_cannon') {
-    const r = L(BREACH_SURGE_PX);
-    const y0 = L(PREVIEW_PLAYER_Y);
-    ctx.fillStyle = st.mode === 'ghost' ? GHOST_FAINT : 'rgba(63, 214, 240, 0.5)';
-    const n = Math.round(Math.PI * r);
-    for (let k = 0; k <= n; k += 2) {
-      const a = Math.PI + (k / n) * Math.PI;
-      ctx.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y0 + Math.sin(a) * r), 1, 1);
-    }
-  }
-}
-
-/** Capstone surges drawn above the shots: Dragon Breath furnace wall & Rail Cannon charge glint. */
-function drawSurgeOverlay(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  const sg = sim.spec.surge;
-  if (sg === null || st.mode === 'ghost' || !shows(OVERHAUL_FEATURE.surge, st)) return;
-  if (sg.surge === 'dragon_breath' && sim.surgeActive) {
-    let tipY = Infinity;
-    for (const s of sim.shots) if (s.kind === 'flamer_sweep' || s.kind === 'flamer_core') tipY = Math.min(tipY, s.y);
-    if (!Number.isFinite(tipY)) return;
-    const y = L(tipY);
-    const x = L(PREVIEW_PLAYER_X);
-    const half = 10;
-    ctx.fillStyle = '#c4280c';
-    ctx.fillRect(x - half, y + 1, half * 2 + 1, 2);
-    for (let dx = -half; dx <= half; dx++) {
-      const flick = ((dx + (sim.tick >> 1)) & 3) === 0;
-      ctx.fillStyle = flick ? '#fff6d4' : (dx & 1) === 0 ? '#ffd652' : '#ff8c1c';
-      ctx.fillRect(x + dx, y - (flick ? 1 : 0), 1, flick ? 2 : 1);
-    }
-  } else if (sg.surge === 'rail_cannon') {
-    const charge = sim.railCharge;
-    if (charge <= 0) return;
-    const x = L(PREVIEW_PLAYER_X);
-    const y = L(PREVIEW_PLAYER_Y) - 4;
-    drawPixelRing(ctx, x, y, Math.max(1, Math.round(4 - charge * 3)), '#2ee58d');
-    ctx.fillStyle = '#e8fff0';
-    ctx.fillRect(x, y, 1, 1);
-  }
-}
-
-/** Stepped 1 px line using pure `fillRect` (Focus Array links & Static Screen pod tethers). */
-function drawPixelLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, step = 1): void {
-  const n = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
-  for (let i = 0; i <= n; i += step) {
-    const t = i / n;
-    ctx.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), 1, 1);
-  }
-}
-
-/** Trailing Volt Wing-Pods + Wasp VECTOR (reticle / array) & ESCORT (Static Screen tethers) overlays. */
-function drawWingPodsAndLinks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  if (sim.weaponId !== 'wpn_seeker' || sim.pods.length === 0) return;
-  const ghost = st.mode === 'ghost';
-  const sx = L(sim.playerX);
-  const sy = L(sim.playerY);
-
-  // ESCORT II Static Screen: static slow tethers bridging plane -> pod 0 -> pod 1 -> ...
-  if (sim.staticScreenActive && shows(OVERHAUL_FEATURE.surge, st)) {
-    ctx.fillStyle = ghost ? GHOST_FAINT : 'rgba(168, 240, 0, 0.72)';
-    let px = sx;
-    let py = sy;
-    for (const pod of sim.pods) {
-      const nx = L(pod.x);
-      const ny = L(pod.y);
-      drawPixelLine(ctx, px, py, nx, ny, 2);
-      px = nx;
-      py = ny;
-    }
-  }
-
-  // VECTOR I+ Pincer Lock focal reticle & VECTOR III Focus Array forward links
-  if (sim.pincerReticleY !== null && !ghost) {
-    const rx = sx;
-    const ry = L(sim.pincerReticleY);
-    if (shows(OVERHAUL_FEATURE.lanes, st) || shows(OVERHAUL_FEATURE.surge, st)) {
-      ctx.fillStyle = 'rgba(168, 240, 0, 0.65)';
-      ctx.fillRect(rx - 3, ry, 2, 1);
-      ctx.fillRect(rx + 2, ry, 2, 1);
-      ctx.fillRect(rx, ry - 3, 1, 2);
-      ctx.fillRect(rx, ry + 2, 1, 2);
-    }
-    if (sim.focusArrayActive && shows(OVERHAUL_FEATURE.surge, st)) {
-      ctx.fillStyle = 'rgba(238, 255, 150, 0.55)';
-      for (const pod of sim.pods) {
-        drawPixelLine(ctx, L(pod.x), L(pod.y), rx, ry, 2);
-      }
-    }
-  }
-
-  // Trailing Volt-Lime Wing-Pods (`1..4`)
-  if (st.mode === 'focus' && !shows(OVERHAUL_FEATURE.lanes, st) && !shows(OVERHAUL_FEATURE.behavior, st)) return;
+/** Trailing Volt-Lime Wing-Pods (`1..4`). */
+function drawWingPods(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   for (const pod of sim.pods) {
     const x = L(pod.x);
     const y = L(pod.y);
-    if (ghost) {
-      ctx.fillStyle = GHOST_FILL;
-      ctx.fillRect(x - 1, y - 1, 2, 2);
-      continue;
-    }
     ctx.fillStyle = '#0b0d1a';
     ctx.fillRect(x - 2, y - 1, 5, 3);
     ctx.fillStyle = '#529206';
     ctx.fillRect(x - 1, y, 3, 1);
-    ctx.fillStyle = pod.snapped ? '#eeff96' : '#a8f000';
+    ctx.fillStyle = '#a8f000';
     ctx.fillRect(x - 1, y - 1, 3, 1);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(x, y - 1, 1, 1);
   }
 }
 
-/** N3 `ORBIT`: dotted ring track around the ship + per-variant orbiter pips. */
-function drawOrbit(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  const o = sim.spec.orbit;
-  if (o === null || !shows(OVERHAUL_FEATURE.orbit, st)) return;
-  const cx = L(sim.playerX);
-  const cy = L(sim.playerY);
-  const r = Math.max(4, L(o.radiusPx));
-  const ghost = st.mode === 'ghost';
-  ctx.fillStyle = ghost ? GHOST_FAINT : 'rgba(234, 246, 255, 0.3)';
-  dottedRing(ctx, cx, cy, r, 3);
-  for (const orb of sim.orbiters()) {
-    const x = L(orb.x);
-    const y = L(orb.y);
-    if (ghost) {
-      ctx.fillStyle = GHOST_FILL;
-      ctx.fillRect(x, y, 1, 1);
-      continue;
-    }
-    if (st.mode === 'focus') {
-      ctx.fillStyle = NEW_GLOW;
-      ctx.fillRect(x - 2, y - 2, 5, 5);
-    }
-    switch (o.variant) {
-      case 'blades':
-        ctx.fillStyle = '#3fd6f0';
-        ctx.fillRect(x - 1, y, 3, 1);
-        ctx.fillRect(x, y - 1, 1, 3);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x, y, 1, 1);
-        break;
-      case 'aegis':
-        ctx.fillStyle = '#566272';
-        ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = '#f2ca38';
-        ctx.fillRect(x - 1, y, 3, 1);
-        ctx.fillStyle = '#fff8dc';
-        ctx.fillRect(x, y - 1, 1, 1);
-        break;
-      case 'escort':
-        ctx.fillStyle = '#b8ef3a';
-        ctx.fillRect(x - 1, y, 3, 1);
-        ctx.fillStyle = '#f7ffd6';
-        ctx.fillRect(x, y - 1, 1, 1);
-        break;
-      case 'relay':
-        ctx.fillStyle = '#1c4ba8';
-        ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = '#4294ff';
-        ctx.fillRect(x - 1, y, 3, 1);
-        ctx.fillRect(x, y - 1, 1, 3);
-        ctx.fillStyle = '#eaf6ff';
-        ctx.fillRect(x, y, 1, 1);
-        break;
-      case 'whirls':
-        ctx.fillStyle = '#c4280c';
-        ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = ((sim.tick >> 2) & 1) === 0 ? '#ff8c1c' : NEW_GOLD;
-        ctx.fillRect(x, y, 1, 1);
-        break;
-    }
-  }
-}
+/** Full radius of the Iron Bastion flak ring (10 playfield px). */
+const FLAK_RING_R = L(10);
 
-/** Jagged 1 px bolt between two logical points (Tesla pylon arcs / Wildfire leaps). */
-function drawBolt(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, seed: number, jag: boolean): void {
-  const steps = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
-  for (let i = 0; i <= steps; i++) {
-    if (!jag && (i & 1) === 1) continue;
-    const t = i / steps;
-    const j = jag && i > 0 && i < steps ? (((i + seed) & 3) === 0 ? 1 : ((i + seed) & 3) === 2 ? -1 : 0) : 0;
-    ctx.fillRect(Math.round(x0 + (x1 - x0) * t + j), Math.round(y0 + (y1 - y0) * t), 1, 1);
-  }
-}
-
-function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle = NORMAL): void {
+function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   for (const sp of sim.sparks) {
-    if (st.mode === 'focus' && !shows(sp.feature, st)) continue;
     const k = 1 - sp.age / SPARK_LIFE;
     const x = L(sp.x);
     const y = L(sp.y);
@@ -1010,27 +524,12 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
       }
       case 'flak_wall': {
         // Iron Bastion hard-wall flak airburst: crisp brass-white shock ring + tungsten flash right at the 150–180 px cap
-        const rMax = Math.max(2, L(sp.r ?? 10));
-        const r = Math.max(1, Math.round(rMax * (0.35 + 0.65 * (1 - k))));
+        const r = Math.max(1, Math.round(FLAK_RING_R * (0.35 + 0.65 * (1 - k))));
         drawPixelRing(ctx, x, y, r, k > 0.55 ? '#fff8dc' : '#f2ca38');
         if (sp.age < 3) {
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(x, y, 1, 1);
         }
-        break;
-      }
-      case 'splash': {
-        const r = 2 + Math.round((1 - k) * 4);
-        ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(232, 196, 104, 0.65)' : 'rgba(63, 214, 240, 0.6)';
-        ctx.fillRect(x - r, y, 1, 1);
-        ctx.fillRect(x + r, y, 1, 1);
-        ctx.fillRect(x, y - r, 1, 1);
-        ctx.fillRect(x, y + r, 1, 1);
-        break;
-      }
-      case 'arc': {
-        ctx.fillStyle = sim.weaponId === 'wpn_seeker' ? '#eeff96' : '#b8ffd4';
-        drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age + sim.tick, true);
         break;
       }
       case 'catch_glint': {
@@ -1044,84 +543,9 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
         }
         break;
       }
-      case 'saw_spark': {
-        // Apex Saw grinding sparks around hovering chakram
-        const r = 2 + (sp.age >> 2);
-        ctx.fillStyle = k > 0.5 ? '#eaf6ff' : '#8cc4ff';
-        for (const [dx, dy] of STAR8) ctx.fillRect(x + dx * r, y + dy * r, 1, 1);
-        break;
-      }
-      case 'snap_burst': {
-        // Brake Snap volt shockwave ring on pod snap
-        const rMax = Math.max(3, L(sp.r ?? 15));
-        drawPixelRing(ctx, x, y, Math.max(1, Math.round(rMax * (1 - k * 0.6))), k > 0.5 ? '#eeff96' : '#a8f000');
-        break;
-      }
-      case 'cutter_zap': {
-        ctx.fillStyle = k > 0.5 ? '#eeff96' : '#a8f000';
-        drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age + sim.tick, true);
-        break;
-      }
-      case 'parry_flash': {
-        ctx.fillStyle = k > 0.5 ? '#eaf6ff' : '#4294ff';
-        ctx.fillRect(x - 2, y, 5, 1);
-        ctx.fillRect(x, y - 2, 1, 5);
-        break;
-      }
-      case 'burn':
-        break;
-      case 'fuse_pop': {
-        // N1 detonation node: white-hot core + 8-point gold star expanding outward
-        const r = 1 + (sp.age >> 2);
-        if (sp.age < 3) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(x - 1, y - 1, 3, 3);
-        }
-        ctx.fillStyle = k > 0.5 ? NEW_GOLD : HUE[sim.weaponId];
-        for (const [dx, dy] of STAR8) ctx.fillRect(x + dx * r, y + dy * r, 1, 1);
-        break;
-      }
-      case 'cluster_blast':
-      case 'plume': {
-        const rMax = Math.max(2, L(sp.r ?? 12));
-        const r = Math.max(1, Math.round(rMax * (0.35 + 0.65 * (1 - k))));
-        drawPixelRing(ctx, x, y, r, k > 0.55 ? NEW_GOLD : HUE[sim.weaponId]);
-        if (sp.age < 2) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(x - 1, y - 1, 3, 3);
-        }
-        break;
-      }
-      case 'anchor_plant': {
-        const r = Math.max(2, L(sp.r ?? 9));
-        drawPixelRing(ctx, x, y, Math.max(1, Math.round(r * k)), sp.age < 3 ? '#ffffff' : NEW_GOLD);
-        break;
-      }
-      case 'tesla':
-        ctx.fillStyle = k > 0.5 ? '#e8fff0' : '#2ee58d';
-        drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age + sim.tick, true);
-        break;
-      case 'leap':
-        ctx.fillStyle =
-          sim.weaponId === 'wpn_flame'
-            ? (k > 0.5 ? '#e8c468' : '#d4a84b')
-            : (k > 0.5 ? NEW_GOLD : '#ff8c1c');
-        drawBolt(ctx, x, y, L(sp.x2), L(sp.y2), sp.age, false);
-        break;
     }
   }
 }
-
-const STAR8: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [-1, 1],
-  [1, -1],
-  [-1, -1],
-];
 
 /** 2× atlas px per preview px (`2` per logical px × `PREVIEW_DIV`). */
 const MINI_DIV = 2 * PREVIEW_DIV;
@@ -1189,13 +613,13 @@ function drawPixelDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number,
 }
 
 /** Cobalt Glaive (`wpn_chakram`) Kinetic Tempo ring around ship + off-lane return catch-pocket diamond (fillRect-only). */
-function drawChakramCues(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
-  if (sim.weaponId !== 'wpn_chakram' || st.mode === 'ghost') return;
+function drawChakramCues(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
+  if (sim.weaponId !== 'wpn_chakram') return;
   const sx = L(sim.playerX);
   const sy = L(sim.playerY);
 
   // Kinetic Tempo ring + 1..5 stack ticks around ship
-  const stacks = sim.catchChainStacks;
+  const stacks = sim.tempoStacks;
   if (stacks > 0) {
     const r = 6;
     ctx.fillStyle = 'rgba(66, 148, 255, 0.35)';
@@ -1210,17 +634,15 @@ function drawChakramCues(ctx: CanvasRenderingContext2D, sim: PatternSim, st: Dra
   }
 
   // Catch-pocket diamond for up to 2 nearest off-lane incoming returning core blades
-  const curvePull = sim.chakramRanks[1] >= 1;
   let dy0 = Infinity;
   let dy1 = Infinity;
   let lx0 = 0;
   let lx1 = 0;
   let count = 0;
   for (const s of sim.shots) {
-    if ((s.kind !== 'chakram_disc' && s.kind !== 'chakram_glaive') || s.returnPhase !== 2 || s.vy <= 0) continue;
-    if (s.shotClass > 1 && s.shotClass !== 4) continue;
+    if (s.returnPhase !== 2 || s.vy <= 0 || s.shotClass > 1) continue;
     const dy = sim.playerY - s.y;
-    if (dy <= 6 || (curvePull && dy > 52)) continue;
+    if (dy <= 6) continue;
     const landX = s.x + (s.vx / s.vy) * dy;
     if (landX < 8 || landX > PLAYFIELD_W_PX - 8 || Math.abs(landX - sim.playerX) <= 10) continue;
     if (dy < dy0) {
@@ -1324,76 +746,34 @@ function drawRuler(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   }
 }
 
-/** Style of the live (non-ghost) pass: `focus` when a before/after diff is shown, else `normal`. */
-const liveStyle = (newFeatures: number): DrawStyle => (newFeatures !== 0 ? { mode: 'focus', newFeatures } : NORMAL);
-
-function drawFrame(
-  ctx: CanvasRenderingContext2D,
-  sim: PatternSim,
-  ghost: PatternSim | null,
-  tierFlashTicks = 0,
-  newFeatures = 0,
-): void {
-  const st = liveStyle(newFeatures);
+function drawFrame(ctx: CanvasRenderingContext2D, sim: PatternSim, tierFlashTicks = 0): void {
   drawBackdrop(ctx, sim);
   drawRuler(ctx, sim);
-  if (ghost) {
-    drawSurgeUnderlay(ctx, ghost, GHOST);
-    drawAnchors(ctx, ghost, GHOST);
-    drawShots(ctx, ghost, GHOST);
-  }
-  drawSurgeUnderlay(ctx, sim, st);
-  drawAnchors(ctx, sim, st);
   drawTargets(ctx, sim);
-  drawShots(ctx, sim, st);
-  drawSparks(ctx, sim, st);
-  drawSurgeOverlay(ctx, sim, st);
-  if (ghost) drawWingPodsAndLinks(ctx, ghost, GHOST);
-  drawWingPodsAndLinks(ctx, sim, st);
-  drawChakramCues(ctx, sim, st);
+  drawShots(ctx, sim);
+  drawSparks(ctx, sim);
+  drawWingPods(ctx, sim);
+  drawChakramCues(ctx, sim);
   drawShip(ctx, sim);
-  if (ghost) drawOrbit(ctx, ghost, GHOST);
-  drawOrbit(ctx, sim, st);
-  if (tierFlashTicks > 0) drawTierFlash(ctx, sim, tierFlashTicks);
+  drawTierFlash(ctx, sim, tierFlashTicks);
 }
 
 /** Long-exposure still: several ticks layered with rising opacity (reduced motion / reduced flash). */
-function drawLongExposure(
-  ctx: CanvasRenderingContext2D,
-  ref: PatternRef,
-  ghostRef: PatternRef | null,
-  suppressFlash = false,
-  newFeatures = 0,
-): void {
-  const st = liveStyle(newFeatures);
-  const sim = makeSim(ref);
-  const ghost = ghostRef ? makeSim(ghostRef) : null;
+function drawLongExposure(ctx: CanvasRenderingContext2D, sim: PatternSim, suppressFlash = false): void {
   drawBackdrop(ctx, sim);
   drawRuler(ctx, sim);
-  if (ghost) {
-    drawSurgeUnderlay(ctx, ghost, GHOST);
-    drawAnchors(ctx, ghost, GHOST);
-  }
-  drawSurgeUnderlay(ctx, sim, st);
-  drawAnchors(ctx, sim, st);
   const exposures = 5;
   for (let i = 0; i < exposures; i++) {
     sim.advance(4);
-    ghost?.advance(4);
     ctx.globalAlpha = 0.3 + (0.7 * (i + 1)) / exposures;
-    if (ghost) drawShots(ctx, ghost, GHOST);
-    drawShots(ctx, sim, st);
+    drawShots(ctx, sim);
   }
   ctx.globalAlpha = 1;
   drawTargets(ctx, sim, suppressFlash);
-  if (!suppressFlash) drawSparks(ctx, sim, st);
-  drawSurgeOverlay(ctx, sim, st);
-  if (ghost) drawWingPodsAndLinks(ctx, ghost, GHOST);
-  drawWingPodsAndLinks(ctx, sim, st);
-  drawChakramCues(ctx, sim, st);
+  if (!suppressFlash) drawSparks(ctx, sim);
+  drawWingPods(ctx, sim);
+  drawChakramCues(ctx, sim);
   drawShip(ctx, sim);
-  if (ghost) drawOrbit(ctx, ghost, GHOST);
-  drawOrbit(ctx, sim, st);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1403,47 +783,26 @@ function drawLongExposure(
 export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const scale = p.scale ?? 2;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [internalPinned, setInternalPinned] = useState<PreviewLevel | null>(null);
-  const pinned = p.pinnedLevel !== undefined ? p.pinnedLevel : internalPinned;
-  const setPinnedLevel = (next: PreviewLevel | null): void => {
-    if (p.pinnedLevel === undefined) setInternalPinned(next);
-    p.onPinnedLevelChange?.(next);
-  };
   const [morph, setMorph] = useState<PreviewLevel | null>(null);
   const [tierUpPulse, setTierUpPulse] = useState(false);
   const prevLevelRef = useRef<PreviewLevel | null>(null);
   /** Advances and draws one display frame of the current sim (`null` = nothing to animate). */
   const stepFrameRef = useRef<((elapsedMs: number) => void) | null>(null);
   const tierFlashRef = useRef(0);
-  const flamerPhaseRef = useRef<{ weaponId: WeaponId; level: PreviewLevel; flamerTick: number } | null>(null);
+  /** Last Flamer sweep tick, so a level change keeps the sweep phase (`null` for other weapons). */
+  const flamerTickRef = useRef<number | null>(null);
   const cycleStateRef = useRef<{ weaponId: WeaponId; baseLevel: PreviewLevel; lv: PreviewLevel; maxHold: number } | null>(null);
 
   const baseLevel = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(p.level))) as PreviewLevel;
-  const level: PreviewLevel = pinned ?? morph ?? baseLevel;
-  const compare = p.compare ?? null;
-  // Before/after Overhaul ghost: base build faint, newly unlocked families bright (only without an explicit `compare`).
-  const beforeAfter = p.previewUpgradeMask !== undefined && p.previewUpgradeMask !== null;
-  const baseMask = p.baseUpgradeMask ?? p.upgradeMask ?? 0;
-  const upgradeMask = beforeAfter ? (p.previewUpgradeMask ?? 0) : (p.upgradeMask ?? 0);
-  const delta = useMemo(
-    () => (beforeAfter ? overhaulDelta(p.weaponId, baseMask, upgradeMask) : null),
-    [beforeAfter, p.weaponId, baseMask, upgradeMask],
-  );
-  const newFeatures = compare === null && delta !== null ? delta.newFeatures : 0;
-  const hasDelta = delta !== null && delta.changedFamilies !== 0;
-  const compareKey = compare
-    ? `${compare.weaponId}:${compare.level}:${compare.upgradeMask ?? 0}`
-    : newFeatures !== 0
-      ? `base:${p.weaponId}:${level}:${baseMask}`
-      : '';
+  const level: PreviewLevel = morph ?? baseLevel;
   const osReducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
   const staticMode = shouldRenderStaticPreview(p.reducedFlash, osReducedMotion);
   const hidden = useSyncExternalStore(subscribeVisibility, isDocumentHidden, () => false);
   const suspended = hidden || p.paused === true;
 
-  // Auto-morph / ambient cycle Lv 1 <-> Lv 6 (paused when pinned or static/reducedFlash).
+  // Auto-morph / ambient cycle Lv 1 <-> Lv 6 (paused when static/reducedFlash).
   const activeMorph = p.autoMorph === true && p.active === true;
-  const cycling = pinned === null && !staticMode && (activeMorph || p.ambientCycle === true);
+  const cycling = !staticMode && (activeMorph || p.ambientCycle === true);
   useEffect(() => {
     if (!cycling) {
       cycleStateRef.current = null;
@@ -1512,13 +871,8 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     onLevelChange?.(level);
   }, [level, onLevelChange]);
 
-  const ref = useMemo<PatternRef>(() => ({ weaponId: p.weaponId, level, upgradeMask }), [p.weaponId, level, upgradeMask]);
-  const ghostRef = useMemo<PatternRef | null>(
-    () => compare ?? (newFeatures !== 0 ? { weaponId: p.weaponId, level, upgradeMask: baseMask } : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- compareKey captures `compare` / the base ghost structurally
-    [compareKey],
-  );
-
+  const weaponId = p.weaponId;
+  const suppressFlash = Boolean(p.reducedFlash);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !canAnimateCanvas()) return;
@@ -1527,26 +881,18 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     ctx.setTransform?.(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    if (ref.weaponId !== 'wpn_flamer') {
-      flamerPhaseRef.current = null;
-    }
-
+    if (weaponId !== 'wpn_flamer') flamerTickRef.current = null;
     if (staticMode) {
-      drawLongExposure(ctx, ref, ghostRef, Boolean(p.reducedFlash), newFeatures);
+      drawLongExposure(ctx, makeSim(weaponId, level), suppressFlash);
       return;
     }
 
-    const preservedFlamer =
-      ref.weaponId === 'wpn_flamer' && flamerPhaseRef.current?.weaponId === 'wpn_flamer'
-        ? { flamerTick: flamerPhaseRef.current.flamerTick, level: flamerPhaseRef.current.level }
-        : undefined;
-    const sim = makeSim(ref, preservedFlamer);
-    if (ref.weaponId === 'wpn_flamer') {
-      flamerPhaseRef.current = { weaponId: ref.weaponId, level: sim.level, flamerTick: sim.flamerTick };
-    }
-    // Keep a same-weapon ghost in Flamer sweep phase with the live sim (before/after tendrils overlap exactly).
-    const ghost = ghostRef ? makeSim(ghostRef, ghostRef.weaponId === ref.weaponId ? preservedFlamer : undefined) : null;
-    drawFrame(ctx, sim, ghost, tierFlashRef.current, newFeatures);
+    const sim = makeSim(weaponId, level, flamerTickRef.current ?? undefined);
+    const keepFlamerPhase = (): void => {
+      if (weaponId === 'wpn_flamer') flamerTickRef.current = sim.flamerTick;
+    };
+    keepFlamerPhase();
+    drawFrame(ctx, sim, tierFlashRef.current);
     let acc = 0;
     const tickMs = 1000 / 60;
     stepFrameRef.current = (elapsedMs) => {
@@ -1554,25 +900,19 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
       let steps = 0;
       while (acc >= tickMs && steps < 4) {
         sim.step();
-        ghost?.step();
         if (tierFlashRef.current > 0) tierFlashRef.current--;
         acc -= tickMs;
         steps++;
       }
       if (steps > 0) {
-        if (sim.weaponId === 'wpn_flamer') {
-          flamerPhaseRef.current = { weaponId: sim.weaponId, level: sim.level, flamerTick: sim.flamerTick };
-        }
-        drawFrame(ctx, sim, ghost, tierFlashRef.current, newFeatures);
+        keepFlamerPhase();
+        drawFrame(ctx, sim, tierFlashRef.current);
       }
     };
     return () => {
       stepFrameRef.current = null;
-      if (sim.weaponId === 'wpn_flamer') {
-        flamerPhaseRef.current = { weaponId: sim.weaponId, level: sim.level, flamerTick: sim.flamerTick };
-      }
     };
-  }, [ref, ghostRef, scale, staticMode, p.reducedFlash, newFeatures]);
+  }, [weaponId, level, scale, staticMode, suppressFlash]);
 
   // Separate from the sim above, so pausing and resuming continues the same pattern.
   useEffect(() => {
@@ -1591,24 +931,13 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const topPct = (Math.max(0, PREVIEW_PLAYER_Y - reach.px) * 100) / (PREVIEW_H * PREVIEW_DIV);
   const name = WEAPON_PLANES[p.weaponId].displayName;
   const isMax = level >= MAX_WEAPON_LEVEL;
-  const newChips =
-    hasDelta && delta !== null
-      ? delta.addedSignatures.length > 0
-        ? delta.addedSignatures.map((sig) => ({ key: sig.cardId + sig.tag, short: sig.short, full: sig.label, tag: sig.tag }))
-        : delta.addedCards.map((card) => ({ key: card.id, short: card.title.toUpperCase(), full: card.title, tag: 'STANDARD' }))
-      : [];
-  const overhaulAria = newChips.length > 0 ? `, overhaul preview adds ${newChips.map((c) => c.full).join(', ')}` : '';
-
   return (
     <div
       className={cx('fs-spp', `is-${p.weaponId}`, p.active === true && 'is-active', p.className)}
       data-testid={p.testId}
       data-level={level}
-      data-pinned={pinned === null ? 'auto' : String(pinned)}
       data-static={staticMode ? 'true' : 'false'}
       data-reach={reach.pct}
-      data-overhaul={beforeAfter ? 'before-after' : undefined}
-      data-overhaul-new={newChips.length > 0 ? newChips.map((c) => c.tag).join(' ') : undefined}
       style={{ ['--spp-w' as string]: `${PREVIEW_W * scale}px`, ['--spp-h' as string]: `${PREVIEW_H * scale}px` }}
     >
       <div className="fs-spp-view">
@@ -1618,7 +947,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
           width={PREVIEW_W * scale}
           height={PREVIEW_H * scale}
           role="img"
-          aria-label={`${name} level ${level} firing pattern, reach ${reach.pct}% of the screen${overhaulAria}`}
+          aria-label={`${name} level ${level} firing pattern, reach ${reach.pct}% of the screen`}
         />
         <span className="fs-spp-reach" style={{ top: `${topPct}%` }} aria-hidden="true">
           REACH {reach.pct}%
@@ -1626,45 +955,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
         <span className={cx('fs-spp-lv', isMax && 'is-max', tierUpPulse && !staticMode && 'is-tierup')} aria-hidden="true">
           {isMax ? 'LV 6 MAX' : `LV ${level}`}
         </span>
-        {newChips.length > 0 && (
-          <span className="fs-spp-ovh" data-testid={p.testId ? `${p.testId}-ovh` : undefined} aria-hidden="true">
-            {newChips.slice(0, 3).map((c) => (
-              <i key={c.key} data-tag={c.tag} title={c.full}>
-                + {c.short}
-              </i>
-            ))}
-          </span>
-        )}
-        {p.levelCue != null && p.levelCue.length > 0 && (
-          <span className="fs-spp-cue" data-testid={p.testId ? `${p.testId}-cue` : undefined}>
-            {p.levelCue}
-          </span>
-        )}
       </div>
-      {p.showLevelPills === true && (
-        <div className="fs-spp-pills" role="group" aria-label={`${name} preview weapon level`}>
-          {PREVIEW_LEVELS.map((lv) => {
-            const isPinnedHere = pinned === lv;
-            return (
-              <button
-                key={lv}
-                type="button"
-                tabIndex={-1}
-                className={cx('fs-spp-pill', lv === level && 'is-on', isPinnedHere && 'is-pinned')}
-                aria-pressed={lv === level}
-                aria-label={`Preview ${name} level ${lv}${isPinnedHere ? ' (pinned, activate to return to auto)' : ''}`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setPinnedLevel(pinned === lv ? null : lv);
-                }}
-              >
-                {lv}
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

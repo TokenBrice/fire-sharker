@@ -5,7 +5,7 @@ import {
 } from '../../../../src/render/terrain/sector10Apex.ts';
 import { hash } from '../lattice.mjs';
 import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
-import { W3B } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
+import { W3B } from '../../../artgen/w3bTileHelpers.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { bays, hardCoast, mod, textureOf } from './core_s7.mjs';
 

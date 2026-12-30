@@ -38,7 +38,7 @@ import {
   NB3_RAW_ROOT,
   REPO_ROOT,
 } from '../../../artgen/nb3.mjs';
-import { packSheet, type BuildItem } from '../../buildCoreS1Boss.ts';
+import { bossManifest, type BuildItem, packSheet } from '../../pack.ts';
 import { rotY, rotZ } from '../../mesh.ts';
 import { render, silhouette, type Frame, type RenderSpec } from '../../render.ts';
 import { blank, setPx } from '../bossS6/lib.ts';
@@ -1326,34 +1326,13 @@ export function buildSovereignV2Pack() {
     throw new Error(`core-s10-boss machine colors ${machineColors.size} > 32`);
   }
 
-  const { png, placed } = packSheet(items, 1024);
+  const { png, placed } = packSheet(items);
   const sheetImg = readPngFromBuffer(png);
   if (sheetImg.width > 1024 || sheetImg.height > 1024) {
     throw new Error(`core-s10-boss sheet ${sheetImg.width}x${sheetImg.height} exceeds 1024x1024!`);
   }
   const imageSha256 = createHash('sha256').update(png).digest('hex');
-  const manifest = {
-    version: 1,
-    generator: 'tools/spritegen v2 (boss_s10_crimson_sovereign NB3 3-Form Finale)',
-    image: 'sheet.png',
-    imageSha256,
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id,
-      x,
-      y,
-      w: it.frame.w,
-      h: it.frame.h,
-      anchorX: it.anchorX,
-      anchorY: it.anchorY,
-      layer: it.layer,
-      pixelScale: 1,
-      silhouette: it.silhouette,
-      tags: it.tags,
-      ...(it.replaces ? { replaces: it.replaces } : {}),
-      ...(it.extra ?? {}),
-    })),
-  };
+  const manifest = bossManifest('tools/spritegen v2 (boss_s10_crimson_sovereign NB3 3-Form Finale)', png, dirSets, placed);
   const manifestStr = JSON.stringify(manifest, null, 1) + '\n';
   const mappingMd = buildBossMappingMd(manifest, sheetImg.width, sheetImg.height, machineColors.size);
   return {

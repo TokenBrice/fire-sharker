@@ -7,7 +7,7 @@ import {
 } from '../../../../src/render/terrain/sector9Bastion.ts';
 import { hash, valueNoise } from '../lattice.mjs';
 import { loadNb3BiomeTexture } from '../nb3_biome_tiles.mjs';
-import { W3B, loadCodeImage, loadWangStrip, wangComposer } from '../../../artgen/pixellab_w3b_terrain_polish.mjs';
+import { W3B, loadCodeImage, loadWangStrip, wangComposer } from '../../../artgen/w3bTileHelpers.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { bays, chunksForSegments, hardCoast, mod, textureOf } from './core_s7.mjs';
 

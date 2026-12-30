@@ -5,7 +5,7 @@
 //   campaign : [ FIRE SHARKER 10 SECTORS | CLASSIC 10-STAGE ]
 //   submode  : [ARCADE PURE] + Threat 0–5 (gated) | Drop-In Acts (clearedBossIds) |
 //              Boss Practice ◂boss▸ ◂phase▸ [MY LAST BUILD] — plus the Doctrine Kit selector (3 per plane)
-//   deck     : 6 aircraft cards (socket-less ShipSchematic + live pattern + hitbox/speed/shield/bombs +
+//   deck     : 6 aircraft cards (plane portrait + live pattern + hitbox/speed/shield/bombs +
 //              chassis rule + 6 Threat Clear badges)
 //   launch   : [READY] [SWAP P1/P2 INPUTS] (2P) · [LAUNCH] · optional [RESUME] [DISCARD] checkpoint
 //
@@ -44,10 +44,9 @@ import {
 } from '../nav/useFocusNav';
 import { coopNavBindings } from '../nav/coopNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
-import { WEAPON_HUE } from '../format';
+import { ROMAN, THREAT_BADGE_TOTAL, WEAPON_HUE } from '../format';
 import { practiceBuildLabel } from '../buildModel';
 import { BezelBadges } from '../hud/BezelBadges';
-import { ShipSchematic } from '../viz/ShipSchematic';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
 import { weaponReach } from '../viz/patternModel'; // p6 (#12)
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
@@ -97,7 +96,6 @@ const SORTIE_KINDS: readonly { readonly kind: FlightDeckKind; readonly label: st
   { kind: 'boss_practice', label: 'BOSS PRACTICE' },
 ];
 
-export const THREAT_BADGE_TOTAL = 36;
 const TOUCH_FLIGHT_GUIDE: Record<WeaponId, { name: string; tip: string }> = {
   wpn_seeker: { name: 'WASP', tip: 'Sweep trailing pods and Focus to lock.' },
   wpn_beam: { name: 'LANCER', tip: 'Line up and hold the beam on target.' },
@@ -141,7 +139,7 @@ function sectorName(id: string): string {
   return (STRINGS_EN.sectors as Readonly<Record<string, { readonly name: string }>>)[id]?.name ?? id;
 }
 
-const ACT_NUMERAL: Readonly<Record<1 | 2 | 3 | 4 | 5, string>> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
+
 
 type Sheet = 'options' | 'controls' | null;
 type KitSel = Readonly<Record<PlayerSlot, Partial<Record<WeaponId, DoctrineKitId>>>>;
@@ -195,7 +193,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   let lockReason: string | null = null;
   if (dropInLocked) {
     const req = dropInDef.requiresBossId;
-    lockReason = `ACT ${ACT_NUMERAL[dropInAct]} LOCKED · CLEAR ${req !== null ? bossName(req).toUpperCase() : 'THE PREVIOUS ACT'}`;
+    lockReason = `ACT ${ROMAN[dropInAct]} LOCKED · CLEAR ${req !== null ? bossName(req).toUpperCase() : 'THE PREVIOUS ACT'}`;
   } else if (practiceLocked) {
     lockReason = 'BOSS PRACTICE LOCKED · REACH ANY BOSS';
   }
@@ -838,7 +836,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
                         }}
                       >
                         {!unlocked && <Icon name="lock" size={11} />}
-                        ACT {ACT_NUMERAL[def.act]} · S{def.sectorIndex + 1}
+                        ACT {ROMAN[def.act]} · S{def.sectorIndex + 1}
                       </NavButton>
                     );
                   })}
@@ -1210,7 +1208,6 @@ function PlaneCard(p: {
             <Icon name="star" size={11} /> SAVED
           </span>
         )}
-        <ShipSchematic weaponId={id} className="fs-plane-schematic" testId={`schematic-${id}`} />
         <V8PlaneBay weaponId={id} coop={p.coop} p1Here={p.p1Here} p2Here={p.p2Here} active={p.active} />
         <ShotPatternPreview
           weaponId={id}
