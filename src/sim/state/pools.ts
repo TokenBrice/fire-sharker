@@ -293,7 +293,7 @@ export interface EnemySlot {
   leadInDyFx: number;
   /** v0.8 R1: bit `i` picks the next muzzle of attack `i` when it lists two `emitters` (toggles per volley). */
   emitterFlipMask: number;
-  /* ---- Refit v2 JAM / MARK (docs/plans/refit-v2.md §4.3) ---- */
+  /* ---- Refit v2 JAM / MARK (docs/archive/plans/refit-v2.md §4.3) ---- */
   /** JAM active while `tick < jamUntilTick`. */
   jamUntilTick: number;
   /** Attack-timer rate while jammed (0 = frozen, 5_000 = half rate); the lowest live jam wins. */

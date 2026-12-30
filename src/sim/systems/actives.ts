@@ -1,5 +1,5 @@
 /**
- * Refit v2 Active Modules (docs/plans/refit-v2.md §5): the single ACTIVE-button dispatch point plus the per-tick
+ * Refit v2 Active Modules (docs/archive/plans/refit-v2.md §5): the single ACTIVE-button dispatch point plus the per-tick
  * upkeep of the three W2 Actives. At most one Active is equipped, so exactly one branch can match.
  *
  *   Afterburner   — tap: 12t dash at 2.6× speed, 120t cooldown, 0 i-frames.

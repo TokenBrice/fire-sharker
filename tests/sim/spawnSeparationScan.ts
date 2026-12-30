@@ -1,6 +1,6 @@
 /**
  * Spawn separation invariants across all 20 campaign stages (Core S1–S10, Classic C1–C10)
- * and boss `spawnFromPart` multi-add catapult launches (`docs/plans/spawn-separation-and-visual-audit.md`).
+ * and boss `spawnFromPart` multi-add catapult launches (`docs/archive/plans/spawn-separation-and-visual-audit.md`).
  *
  * Prevents same-layer enemies from spawning or flying visually fused on top of each other:
  *  - Air layer overlap threshold: `min(26, max(14, 0.65 * (shotHitR_A + shotHitR_B)))` px.

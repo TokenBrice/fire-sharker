@@ -1,4 +1,4 @@
-// Fire Sharker Overhauls v4 — MK-I Fire Shark (`wpn_flamer`) Overhaul seeds (docs/plans/overhauls-v4.md §3; the bonuses
+// Fire Sharker Overhauls v4 — MK-I Fire Shark (`wpn_flamer`) Overhaul seeds (docs/archive/plans/overhauls-v4.md §3; the bonuses
 // of overhauls-v3.md §4).
 // Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Stage damage multipliers that have no params key live

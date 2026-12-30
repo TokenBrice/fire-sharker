@@ -1,5 +1,5 @@
 /**
- * Overhauls v3 W8b / v4 W10a — PL-7 Prism Lancer (`wpn_beam`) Overhaul cards (docs/plans/overhauls-v4.md §3,
+ * Overhauls v3 W8b / v4 W10a — PL-7 Prism Lancer (`wpn_beam`) Overhaul cards (docs/archive/plans/overhauls-v4.md §3,
  * overhauls-v3.md §4): one test per card for its bonus, the removed v3 costs (stage and boss), the Rail Cannon's
  * paused charge (and its downed-pilot reset), the per-card boss condition (stamp or hit-time refinement), the co-op
  * partner effects, the declared and realized floor / peak boss band of the end builds ([1.00×, 1.60×]), and a two-run

@@ -2979,7 +2979,6 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       case 'prism_refract':
       case 'rail_slug':
-      case 'overhaul_splash':
       case 'pod_cutter':
         this.spawnSparks(x, y, 3, 1.5, 9, false, hue, hot);
         break;

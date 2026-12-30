@@ -1,5 +1,5 @@
 /**
- * Fire Sharker — Core V2 Anti-Slop Laws contract (D-079; `docs/plans/core-v2-ambitious-overhaul.md` §2).
+ * Fire Sharker — Core V2 Anti-Slop Laws contract (D-079; `docs/archive/plans/core-v2-ambitious-overhaul.md` §2).
  *
  * Automated gate against "core + 4 turrets" boss slop across the 10 Core bosses (`S1–S10`):
  *   Law 1 — Topology          no two checked bosses share a causal rig / mechanic / consequence signature

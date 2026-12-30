@@ -1,4 +1,4 @@
-// Fire Sharker Roster v2 — KX-6 Cobalt Glaive (`wpn_chakram`) Overhaul seeds (docs/plans/roster-v2-pods-chakram.md §2).
+// Fire Sharker Roster v2 — KX-6 Cobalt Glaive (`wpn_chakram`) Overhaul seeds (docs/archive/plans/roster-v2-pods-chakram.md §2).
 // Kinetic Chakram: piercing two-phase boomerang discs caught by the pilot for Capacitor, Score and throw speed.
 // Family order is the grammar: 0 FOCUS (`SAWLANCE`), 1 FLIGHT (`SLINGSHOT`), 2 ROLE (`AEGIS`).
 // Pure integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024, Bps = 10_000).

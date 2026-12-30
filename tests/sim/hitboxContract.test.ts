@@ -28,7 +28,7 @@ import { installPilotModules } from '@sim/systems/refitOffer';
 import { createTestRegistry } from './helpers/testRegistry';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const COMBAT_PATH = path.join(ROOT, 'src', 'sim', 'systems', 'combat.ts');
+const SYSTEMS_DIR = path.join(ROOT, 'src', 'sim', 'systems');
 const CONSTANTS_PATH = path.join(ROOT, 'src', 'sim', 'constants.ts');
 const PX = FX_SCALE;
 /** Post-shatter push-out clearance pad beyond the pilot hitbox (`BOSS_PUSH_CLEARANCE_FX` in `combat.ts`, 4 px). */
@@ -181,8 +181,9 @@ function listTsFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
-  it('every pilot-collision radius in combat.ts routes through pilotHitboxRadiusFx(p) (hitR) or the graze ring, never a literal', () => {
-    const sf = ts.createSourceFile(COMBAT_PATH, readFileSync(COMBAT_PATH, 'utf8'), ts.ScriptTarget.Latest, true);
+  it('every pilot-collision radius in combat*.ts / combat/** routes through pilotHitboxRadiusFx(p) (hitR) or the graze ring, never a literal', () => {
+    // `combat.ts` plus any `combat*.ts` / `combat/**/*.ts` it is split into; the counts below hold for their sum.
+    const combatFiles = listTsFiles(SYSTEMS_DIR).filter((f) => path.relative(SYSTEMS_DIR, f).startsWith('combat'));
     // callee → index of the radius argument.
     const PREDICATES: Readonly<Record<string, number>> = {
       touchesPilot: 3,
@@ -193,9 +194,9 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
     const checked: string[] = [];
     let pilotHitboxCalls = 0;
     const hitRInits: string[] = [];
-    const visit = (node: ts.Node): void => {
+    const visit = (node: ts.Node, sf: ts.SourceFile): void => {
       // An unrelated call can wrap a collision predicate or a hitbox read.
-      ts.forEachChild(node, visit);
+      ts.forEachChild(node, (child) => visit(child, sf));
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'pilotHitboxRadiusFx') {
         pilotHitboxCalls += 1;
       }
@@ -214,7 +215,7 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
         const arg = node.arguments[radiusIdx];
         if (arg === undefined) throw new Error(`${callee} call without radius argument`);
         const text = arg.getText(sf);
-        const at = `${callee} @ line ${sf.getLineAndCharacterOfPosition(node.pos).line + 1}: ${text}`;
+        const at = `${callee} @ ${path.relative(SYSTEMS_DIR, sf.fileName)}:${sf.getLineAndCharacterOfPosition(node.pos).line + 1}: ${text}`;
         // Radius sources: the pilot hitbox (`hitR` / `pilotHitboxRadiusFx(...)`) or the graze ring (`grazeR`).
         expect(
           /\bhitR\b/.test(text) || /pilotHitboxRadiusFx\(/.test(text) || /\bgrazeR\b/.test(text),
@@ -230,7 +231,10 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
         checked.push(at);
       }
     };
-    visit(sf);
+    for (const file of combatFiles) {
+      const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+      visit(sf, sf);
+    }
     // 4 hitbox reads: the push-out pad, the Ramming Prow dash sweep, the ordnance blast test and the Step 7 core-hitbox pass.
     expect(pilotHitboxCalls).toBe(4);
     expect(hitRInits).toEqual(['pilotHitboxRadiusFx(p)', 'pilotHitboxRadiusFx(p)', 'pilotHitboxRadiusFx(p)']);

@@ -1,4 +1,4 @@
-// Fire Sharker Roster v2 — VX-5 Volt Wasp (`wpn_seeker`) Overhaul seeds (docs/plans/roster-v2-pods-chakram.md §2).
+// Fire Sharker Roster v2 — VX-5 Volt Wasp (`wpn_seeker`) Overhaul seeds (docs/archive/plans/roster-v2-pods-chakram.md §2).
 // Non-homing Volt Wing-Pods: trailing swivel pods with Focus formation lock and active geometry shifts.
 // Family order is the grammar: 0 FOCUS (`VECTOR`), 1 FLIGHT (`WHIP`), 2 ROLE (`ESCORT`).
 // Pure integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024, Bps = 10_000).

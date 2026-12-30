@@ -1,5 +1,5 @@
 /**
- * Refit v2 shared Overhaul / Module primitives (docs/plans/refit-v2.md §4.3), owned by W1:
+ * Refit v2 shared Overhaul / Module primitives (docs/archive/plans/refit-v2.md §4.3), owned by W1:
  *
  *   Focus bookkeeping — `stepFocusBookkeeping` once per tick right after player movement: `focused`,
  *                       `focusHeldTicks`, `stillTicks`, `moveDirX`, `steerBps` on every pilot.

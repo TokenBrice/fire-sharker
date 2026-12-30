@@ -1,4 +1,4 @@
-// Fire Sharker Refit v2 — Build-Defining Weapon Overhauls (docs/plans/refit-v2.md §4.1, §6).
+// Fire Sharker Refit v2 — Build-Defining Weapon Overhauls (docs/archive/plans/refit-v2.md §4.1, §6).
 //
 // 54 cards = 6 weapons × 3 families × 3 ranks (I → II → III Capstone), stored per pilot in a
 // `u16` local bitmask: `bit = familyIndex * 3 + (rank - 1)` (`0..8`). Offers are deterministic (0 RNG):

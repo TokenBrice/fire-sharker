@@ -1,4 +1,4 @@
-// Fire Sharker Overhauls v4 — PL-7 Prism Lancer (`wpn_beam`) Overhaul seeds (docs/plans/overhauls-v4.md §3; cards from
+// Fire Sharker Overhauls v4 — PL-7 Prism Lancer (`wpn_beam`) Overhaul seeds (docs/archive/plans/overhauls-v4.md §3; cards from
 // overhauls-v3.md §4). Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Owned by the W10a Prism Lancer seat; integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
 //

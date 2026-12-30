@@ -1,5 +1,5 @@
 /**
- * Refit v2 (docs/plans/refit-v2.md §5) — one focused deterministic sim test per live Module mechanic:
+ * Refit v2 (docs/archive/plans/refit-v2.md §5) — one focused deterministic sim test per live Module mechanic:
  * Afterburner dispatch, Strafe Rails, Dive Planes, Flywheel, Knife-Edge, Tractor Focus, Heavy Plating,
  * Vector Thrusters, Breakaway Mounts, Reserve Pump,
  * Reactive Armor, Ramming Prow (incl. the dash sweep), Graze Battery (incl. the co-op hand-off), Point-Defense

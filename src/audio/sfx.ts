@@ -1168,7 +1168,6 @@ class HitHistory {
 const PROC_CUES = new Map<string, SfxResolve>([
   ['flak_burst', { id: 'proc_flak_burst', pitch: 0, gain: 1 }],
   ['ordnance_cut', { id: 'wingman_pd_zap', pitch: -7, gain: 1 }],
-  ['overhaul_splash', { id: 'aoe_breach_blast', pitch: 5, gain: 1 }],
   ['rail_slug', { id: 'evol_rail_pierce', pitch: 0, gain: 1 }],
   ['prism_refract', { id: 'shot_beam_max', pitch: 12, gain: 0.65 }],
   ['tesla_node', { id: 'proc_arc_chain', pitch: 0, gain: 1 }],

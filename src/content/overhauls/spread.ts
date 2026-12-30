@@ -1,5 +1,5 @@
-// Fire Sharker Overhauls v4 — FS-2 Cyan Shrike (`wpn_spread`, skirmisher) Overhaul seeds (docs/plans/overhauls-v3.md §4,
-// costs removed by docs/plans/overhauls-v4.md §3: no card lowers the fan, its reach or its damage).
+// Fire Sharker Overhauls v4 — FS-2 Cyan Shrike (`wpn_spread`, skirmisher) Overhaul seeds (docs/archive/plans/overhauls-v3.md §4,
+// costs removed by docs/archive/plans/overhauls-v4.md §3: no card lowers the fan, its reach or its damage).
 // Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Card bonuses scale stage damage only; boss damage is the
 // declared floor → peak (D-076, every floor ≥ 0 under D-077). Conditions (`SPREAD_BEHAVIOR.bossConditionBps`): BUCKSHOT = a focused hit within

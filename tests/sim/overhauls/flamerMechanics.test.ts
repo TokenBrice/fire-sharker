@@ -1,5 +1,5 @@
 /**
- * Overhauls v4 — MK-I Fire Shark (`wpn_flamer`) Overhaul cards (docs/plans/overhauls-v4.md §3; the bonuses of
+ * Overhauls v4 — MK-I Fire Shark (`wpn_flamer`) Overhaul cards (docs/archive/plans/overhauls-v4.md §3; the bonuses of
  * overhauls-v3.md §4), run through the live `stepWorld` pipeline: per card its bonus, the removed v3 cost (no card
  * lowers the plain weapon) and its boss condition stamp; Dragon Breath's paused charge (and its downed-pilot reset);
  * the co-op Solar Flare partner bonus; the two-state boss band (every legal end build at floor and peak, focused and

@@ -1,5 +1,5 @@
 /**
- * Fire Sharker Overhauls v4 — `wpn_beam` (PL-7 Prism Lancer) Overhaul behaviors (docs/plans/overhauls-v4.md §3; card
+ * Fire Sharker Overhauls v4 — `wpn_beam` (PL-7 Prism Lancer) Overhaul behaviors (docs/archive/plans/overhauls-v4.md §3; card
  * grammar from overhauls-v3.md §4). v4 removed every v3 cost: no card lowers the main beam.
  *
  *   RAIL  (FOCUS)  I Collimator: focused, every lane fuses into one double-width rail carrying +40% of the tier volley

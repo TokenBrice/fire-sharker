@@ -30,7 +30,7 @@ interface KrakenArmSpec {
 const MANTLE_OFFSET_Y = -22;
 
 /** Exact locked Tempest Maw 6-tentacle articulated arm rig (shoulder sockets shifted with mantle + inboard grapplers). */
-export const S8_TENTACLE_ARMS: readonly KrakenArmSpec[] = [
+const S8_TENTACLE_ARMS: readonly KrakenArmSpec[] = [
   { partId: 'boss_s8_arm_lasher_l', kind: 'lasher', side: -1, shoulderX: -38, shoulderY: 12 + MANTLE_OFFSET_Y, tipX: -76, tipY: 56 },
   { partId: 'boss_s8_arm_lasher_r', kind: 'lasher', side: 1, shoulderX: 38, shoulderY: 12 + MANTLE_OFFSET_Y, tipX: 76, tipY: 56 },
   { partId: 'boss_s8_arm_grappler_l', kind: 'grappler', side: -1, shoulderX: -28, shoulderY: 28 + MANTLE_OFFSET_Y, tipX: -84, tipY: 74 },
@@ -60,7 +60,7 @@ const MANTLE_LAMPS: readonly (readonly [number, number])[] = [
 ];
 
 /** Battle scar emitter anchors `[x, y, radius, tier]` aligned to `v8b_s8_dmg_1..3` at `hullOffsetY: -22`. */
-export const S8_MANTLE_SCARS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
+const S8_MANTLE_SCARS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
   [-20, -14 + MANTLE_OFFSET_Y, 6, 1],
   [24, -10 + MANTLE_OFFSET_Y, 6, 1],
   [-26, 12 + MANTLE_OFFSET_Y, 7, 2],
@@ -73,26 +73,7 @@ export const S8_MANTLE_SCARS: readonly (readonly [number, number, number, 1 | 2 
 /** Four spline interpolation parameters along each shoulder->tip quadratic tentacle chain. */
 const LINK_STEPS: readonly number[] = [0.16, 0.38, 0.62, 0.84];
 
-// ── Retained legacy geometry constants (imported by `tools/spritegen/units/bossS8/kraken.ts` & dossier/art-bible tools) ──
-
-export const S8_DAMAGE = [
-  [-80, 6, 6, 1, 'streak', 0.45],
-  [52, -50, 6, 1, 'crater', -0.5],
-  [-46, -42, 8, 2, 'breach', 0.3],
-  [76, 22, 8, 2, 'streak', -0.62],
-  [-58, 46, 9, 3, 'breach', 0.78],
-  [8, -32, 9, 3, 'crater', -0.22],
-  [74, -28, 9, 3, 'breach', -0.45],
-  [-74, -36, 7, 3, 'streak', 0.35],
-] as const;
-
-export const S8_FISSURES: readonly (readonly (readonly [number, number])[])[] = [
-  [[62, -62], [74, -46], [84, -28], [94, -12]],
-  [[-42, 32], [-52, 46], [-56, 62]],
-];
-
-export const S8_BEACONS = [[-94, -44], [94, -44], [-53, 54], [53, 54]] as const;
-export const S8_RADAR = [0, -46] as const;
+/** Hull fracture slope pinned by `tests/render/artBibleCoreS7toS10Bosses.test.ts`. */
 export const S8_FRACTURE_SLOPE = 0.44;
 
 // ── BossVisualSpec parts table (exact locked Tempest Maw arm IDs, verbatim manifest sprite IDs) ──

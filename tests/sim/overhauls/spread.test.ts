@@ -1,6 +1,6 @@
 /**
- * Overhauls v4 W10a — FS-2 Cyan Shrike (`wpn_spread`) Overhauls (docs/plans/overhauls-v3.md §4, costs removed by
- * docs/plans/overhauls-v4.md §3): one test per card for the bonus (focused vs unfocused where the card cares), one per
+ * Overhauls v4 W10a — FS-2 Cyan Shrike (`wpn_spread`) Overhauls (docs/archive/plans/overhauls-v3.md §4, costs removed by
+ * docs/archive/plans/overhauls-v4.md §3): one test per card for the bonus (focused vs unfocused where the card cares), one per
  * removed v3 cost proving it is gone (stage and boss), the soft Flak rules (a pellet airbursts once and flies on; the
  * Curtain plants where pellets cross 192 px), the two-state boss condition (stamp and hit-time refinement), the declared
  * floor / peak of every legal end build (floor ≥ 1.00×), the realized boss band on the live sim, co-op partner effects
@@ -1006,7 +1006,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
     expect(pellet.fuseTicksRemaining).toBe(FLAK_BURST_SPENT);
     SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
     expect([first.active, second.active].filter((a) => !a), 'one airburst per pellet').toHaveLength(1);
-    // Every freshly fired pellet starts unspent (`initV07ShotFields` resets the field on each claimed slot).
+    // Every freshly fired pellet starts unspent (`PLAYER_SHOT_DEFAULTS` resets the field on each claimed slot).
     expect(firstVolley(makeWorld(bit('wu_spread_flak_1')), FIRE).every((s) => s.fuseTicksRemaining === 0)).toBe(true);
   });
 

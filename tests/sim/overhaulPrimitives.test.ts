@@ -1,6 +1,6 @@
 /**
  * Fire Sharker v0.7 — Phase 1 Wave 1.2 Seat 1B Overhaul primitives & weapon behaviors
- * (IMPLEMENTATION_PLAN_V0.7 §2.2 / §3.1), updated for the Refit v2 Wave 1 gate (docs/plans/refit-v2.md §4):
+ * (IMPLEMENTATION_PLAN_V0.7 §2.2 / §3.1), updated for the Refit v2 Wave 1 gate (docs/archive/plans/refit-v2.md §4):
  * every live handler fires the bare tier for any mask, so the pre-v2 card-behavior cases (FLAK / Napalm / MIRV /
  * Breach / Hydra / Tesla) are retired and the N1/N2/N3 primitives are driven directly or through probe handlers.
  *

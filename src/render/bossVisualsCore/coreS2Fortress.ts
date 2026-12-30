@@ -21,7 +21,7 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 const sid = (id: string): SpriteId => id as SpriteId;
 const P = 'v8b_cs2_';
 
-// ── Geometry (mirrors tools/spritegen/units/bossS2/*.ts; tests/render/coreS2BossArtBible.test.ts pins it) ─────────
+// ── Geometry (mirrors tools/spritegen/units/bossS2/*.ts; tests/render/artBibleCoreBosses.test.ts pins it) ─────────
 
 /** Hull water shadow offset (screen px), darker and bolder to the lower-right (same as `HULL_SHADOW`). */
 export const V8_CS2_HULL_SHADOW = [13, 14] as const;

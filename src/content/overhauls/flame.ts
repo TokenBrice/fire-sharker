@@ -1,5 +1,5 @@
 // Fire Sharker Overhauls v4 — HG-9 Iron Bastion (`wpn_flame`) Breach Flak Cannon Overhaul seeds
-// (docs/plans/playtest-v2-bastion-chakram-stasis.md §1). Internal keys `lance` / `napalm` / `backdraft` are preserved for
+// (docs/archive/plans/playtest-v2-bastion-chakram-stasis.md §1). Internal keys `lance` / `napalm` / `backdraft` are preserved for
 // lossless `wu_flame_*` card IDs and bitmasks. Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Boss deltas: [floor = condition unmet, peak = met].
 //

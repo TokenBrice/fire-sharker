@@ -1,6 +1,6 @@
 /**
  * Fire Sharker Roster v2 — `wpn_seeker` (VX-5 Volt Wasp — Volt Wing-Pods) weapon & Overhaul behaviors
- * (docs/plans/roster-v2-pods-chakram.md §1–§2).
+ * (docs/archive/plans/roster-v2-pods-chakram.md §1–§2).
  *
  * Non-homing active-positioning weapon: a forward hull twin cannon plus 1..4 trailing swivel wing-pods
  * sampled from a 16-entry movement trail ring buffer (`podTrailX/Y`, 4 px spacing; pods lag 3/6/9/12 samples

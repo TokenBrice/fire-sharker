@@ -122,7 +122,7 @@ import { getEvents, type SimEvent } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { medalChainMaxBps } from '@sim/systems/economy';
-import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
+import { isBossCoreUid, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import type { ReplayFileV4 } from '@sim/replay';
 import {
   ReplayRecorder,
@@ -3719,6 +3719,15 @@ export class GameController implements GameActions {
       spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
     }
     const fullDismantle = opts?.fullDismantle ?? false;
+    if (fullDismantle && world.boss.active) {
+      // Staged hardpoints only unfold on a phase change, and one that never unfolds forfeits the dismantle: drop the
+      // core to its last HP and let the boss AI enter the final phase, which spawns every staged part.
+      world.boss.entryRemainingTicks = 0;
+      for (const slot of world.pools.enemies) {
+        if (slot.active && isBossCoreUid(world.boss, slot.uid)) slot.hpSub = 1;
+      }
+      stepBossAI(world, CONTENT_REGISTRY);
+    }
     for (const slot of world.pools.enemies) {
       if (!slot.active || slot.bossPartId === null) continue;
       const isCore = slot.uid === world.boss.coreUid;

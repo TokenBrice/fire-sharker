@@ -1,5 +1,5 @@
 // Overhauls v4 — `wpn_flame` (HG-9 Iron Bastion) Breach Flak Cannon Overhaul visuals
-// (docs/plans/playtest-v2-bastion-chakram-stasis.md §1). Gunmetal Steel + Solar Brass / Tungsten White-Gold theme.
+// (docs/archive/plans/playtest-v2-bastion-chakram-stasis.md §1). Gunmetal Steel + Solar Brass / Tungsten White-Gold theme.
 //
 //   FLAK WALL Airburst Wall: local wide-arc focus bracket at the flak wall showing the +35% widened arc.
 //             Concussion Shells / Bunker Buster: focused shells carry a bright translucent tungsten concussion core;
@@ -431,7 +431,7 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
           shot.isShrapnel &&
           !shot.isBombShrapnel
         ) {
-          drawResponse(frame, shot, false);
+          drawResponse(frame, shot);
         }
       }
     }

@@ -319,7 +319,7 @@ export function drawChakramOverhauls(frame: OverhaulRenderFrame): void {
       if (!s.active || s.weaponId !== 'wpn_chakram' || (parryMask & (1 << s.pilot)) === 0) continue;
       if (s.shotBehavior !== SHOT_BEHAVIOR.STANDARD || s.isInterceptor || s.isBombShrapnel) continue;
       if (s.isShrapnel || s.genDepth > 0) {
-        drawResponse(frame, s, false);
+        drawResponse(frame, s);
       }
     }
   }

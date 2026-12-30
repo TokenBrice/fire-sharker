@@ -1,5 +1,5 @@
 /**
- * Refit v2 W2 Warheads + Salvage Rig (docs/plans/refit-v2.md §5).
+ * Refit v2 W2 Warheads + Salvage Rig (docs/archive/plans/refit-v2.md §5).
  *
  *   Carpet Run     — one `onBomb`, normal bomb i-frames, then 6 × 28 px blasts walking from the plane to the top at the
  *                    trigger-time x, one every 8 ticks; each erases and hits only inside itself; the run spends the

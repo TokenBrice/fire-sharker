@@ -11,7 +11,7 @@
  *    (`HUMAN_BALANCE_GATES=1`, ~15 min serial: clear-rate floors, parity spread, boss timeout headroom). The Core twin
  *    lives in `humanBalanceCore.test.ts` so the two opt-in halves run in parallel workers.
  *    Thresholds: re-measured on the v0.9 c1 tree (`agents/graphics-review/v09/c1/REPORT.md`) minus an explicit margin,
- *    then on the balance-v5 tree (`pnpm balance:sweep`, docs/plans/balance-v5.md §5).
+ *    then on the balance-v5 tree (`pnpm balance:sweep`, docs/archive/plans/balance-v5.md §5).
  */
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';

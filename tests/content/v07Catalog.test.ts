@@ -42,7 +42,6 @@ import {
   SCHEMATIC_UNITS_PER_LOGICAL_PX,
   hullContains,
   muzzleNoseDyPx,
-  planeHullSvgPath,
   planeMaskSpans,
   rasterizePlaneMask,
   type PlaneMask,
@@ -565,7 +564,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
     }
   });
 
-  it('exports scanline spans and an SVG path consistent with the 2× mask', () => {
+  it('exports scanline spans consistent with the 2× mask', () => {
     for (const id of ALL_WEAPONS) {
       const m = masks.get(id) as PlaneMask;
       let fromSpans = 0;
@@ -574,9 +573,6 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
         fromSpans += x1 - x0;
       }
       expect(fromSpans).toBe(m.data.reduce((s, v) => s + v, 0));
-      const d = planeHullSvgPath(id);
-      expect(d.startsWith('M')).toBe(true);
-      expect((d.match(/Z/g) ?? []).length).toBe(PLANE_HULLS[id].parts.length * 2);
     }
   });
 
@@ -586,7 +582,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
 /* §2.2 Overhauls                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Refit v2 Overhaul family keys in grammar order: 0 Focus, 1 Flight, 2 Role (docs/plans/refit-v2.md §6). */
+/** Refit v2 Overhaul family keys in grammar order: 0 Focus, 1 Flight, 2 Role (docs/archive/plans/refit-v2.md §6). */
 const OVERHAUL_FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
   wpn_spread: ['buckshot', 'slipstream', 'flak'],
   wpn_flame: ['lance', 'napalm', 'backdraft'],

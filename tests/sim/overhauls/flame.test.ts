@@ -1,5 +1,5 @@
 /**
- * Overhauls v4 — HG-9 Iron Bastion (`wpn_flame`) Overhauls (docs/plans/playtest-v2-bastion-chakram-stasis.md §1),
+ * Overhauls v4 — HG-9 Iron Bastion (`wpn_flame`) Overhauls (docs/archive/plans/playtest-v2-bastion-chakram-stasis.md §1),
  * driven through the real `stepWorld` on a quiet Core S1 (no stage events):
  *
  *   FLAK WALL (0 FOCUS)  I Airburst Wall (focused: +35% wider cone `13_500`, +1 pierce, 35% stage armor strip, 0 range

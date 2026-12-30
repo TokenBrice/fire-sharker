@@ -44,15 +44,19 @@ function proc(kind: string, pilot: 0 | 1 = 0): AudioSimEvent {
 describe('Refit effect routing', () => {
   it('covers the names actually emitted in combat, including named string constants', () => {
     const base = 'src/sim/systems';
-    const files = ['combat.ts', ...readdirSync(base + '/weapons').filter(f => f.endsWith('.ts')).map(f => 'weapons/' + f)];
+    const sources = readdirSync(base, { recursive: true, encoding: 'utf8' })
+      .filter(f => f.endsWith('.ts'))
+      .map(f => [f, readFileSync(base + '/' + f, 'utf8')] as const);
+    const constantsIn = (source: string) =>
+      new Map([...source.matchAll(/const\s+(\w+)\s*=\s*['"]([^'"]+)['"]/g)].map(m => [m[1], m[2]]));
+    const shared = constantsIn(sources.map(([, source]) => source).join('\n')); // a kind may be imported from a sibling file
     const emitted = new Set<string>();
-    for (const file of files) {
-      const source = readFileSync(base + '/' + file, 'utf8');
-      const constants = new Map([...source.matchAll(/const\s+(\w+)\s*=\s*['"]([^'"]+)['"]/g)].map(m => [m[1], m[2]]));
+    for (const [file, source] of sources) {
+      const constants = constantsIn(source);
       for (const match of source.matchAll(/(?:\.emitProc\(|emitProcEvent\(world,)[^,]*,\s*([^,]+)/g)) {
         const arg = match[1]!.trim();
-        if (arg === 'kind' && file === 'combat.ts') continue; // Forwarded from the weapon context.
-        emitted.add(constants.get(arg) ?? arg.replace(/['"]/g, ''));
+        if (arg === 'kind' && file.startsWith('combat')) continue; // Forwarded from the weapon context.
+        emitted.add(constants.get(arg) ?? shared.get(arg) ?? arg.replace(/['"]/g, ''));
       }
     }
     expect(emitted).toEqual(new Set(Object.keys(effects)));

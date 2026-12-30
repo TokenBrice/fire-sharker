@@ -1,6 +1,6 @@
 /**
  * Fire Sharker Roster v2 — `wpn_chakram` (KX-6 Cobalt Glaive — Kinetic Chakram) base & Overhaul behaviors
- * (docs/plans/roster-v2-pods-chakram.md §1–§2).
+ * (docs/archive/plans/roster-v2-pods-chakram.md §1–§2).
  *
  * Base weapon: piercing one-pass boomerang discs (`returnPhase: 0 outbound → 1 apex hover → 2 committed return`)
  * with `45%` outbound + `55%` return damage split (`100%` of `emitter.damageSub` on an out-and-back slice) and

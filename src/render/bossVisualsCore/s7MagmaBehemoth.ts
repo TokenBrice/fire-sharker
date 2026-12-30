@@ -12,7 +12,7 @@ const ID = 'boss_s7_magma_behemoth';
 const CORE_ID = `${ID}_core`;
 
 /** Locked Obsidian Ouroboros articulated vertebra part IDs (front-to-back, `chain_follow`). */
-export const S7_WYRM_SEGMENTS = [
+const S7_WYRM_SEGMENTS = [
   'boss_s7_wyrm_seg_0',
   'boss_s7_wyrm_seg_1',
   'boss_s7_wyrm_seg_2',
@@ -24,13 +24,13 @@ export const S7_WYRM_SEGMENTS = [
 ] as const;
 
 /** Locked Obsidian Ouroboros volcanic mortar tail stinger part ID. */
-export const S7_WYRM_STINGER = 'boss_s7_wyrm_stinger';
+const S7_WYRM_STINGER = 'boss_s7_wyrm_stinger';
 
 /** Nominal `chain_follow` link spacing in logical pixels when live poses are absent. */
 const SEG_SPACING_PX = 22;
 
 /** Surgical head scar anchor coordinates `[x, y, radius, tier]` aligned to `v8b_s7_wyrm_head_dmg_1..3`. */
-export const S7_WYRM_HEAD_SCARS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
+const S7_WYRM_HEAD_SCARS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
   [8, -22, 5, 1],
   [-6, -28, 4, 1],
   [-20, -10, 6, 2],
@@ -46,27 +46,7 @@ const HEAD_LAMPS: readonly (readonly [number, number])[] = [
   [18, -20],
 ];
 
-// ── Retained legacy geometry constants (imported by `tools/spritegen/units/bossS7/behemoth.ts` & art-bible tests) ──
-
-/** Legacy damage spots retained for backwards-compatible spritegen imports. */
-export const S7_DAMAGE = [
-  [-24, -44, 6, 1, 'crater', -0.4],
-  [66, 30, 6, 1, 'streak', 0.7],
-  [-50, 4, 8, 2, 'breach', -0.25],
-  [28, -42, 8, 2, 'crater', 0.55],
-  [6, 52, 9, 3, 'breach', 0.12],
-  [-70, -32, 9, 3, 'streak', -0.65],
-  [62, -6, 8, 3, 'breach', 0.42],
-  [-38, 42, 8, 3, 'crater', -0.85],
-] as const;
-
-export const S7_FISSURES: readonly (readonly (readonly [number, number])[])[] = [
-  [[-64, -22], [-46, -12], [-28, -20], [-14, -8]],
-  [[58, 12], [44, 24], [26, 32], [12, 46], [4, 62]],
-];
-
-export const S7_TRACKS = [[-86, -41], [86, -41], [-86, 41], [86, 41]] as const;
-export const S7_GRATES = [[-21, -51], [21, -51], [-12, 42], [12, 42]] as const;
+/** Hull fracture slope pinned by `tests/render/artBibleCoreS7toS10Bosses.test.ts`. */
 export const S7_FRACTURE_SLOPE = -0.58;
 
 // ── BossVisualSpec parts table (exact locked Ouroboros part IDs, verbatim manifest sprite IDs) ──

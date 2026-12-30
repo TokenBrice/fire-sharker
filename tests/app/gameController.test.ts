@@ -248,6 +248,14 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(dbg().runReplayJson(json!)).toMatchObject({ ok: false });
   });
 
+  it.each([true, false])('forceSettleSector1ForTest({ fullDismantle: %s }) reports exactly that dismantle on the debrief', async (fullDismantle) => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_flame', startWeaponLevel: 1, seed: 42 });
+    await dbg().forceSettleSector1ForTest({ fullDismantle });
+    const { debrief } = c.hudStore.getSnapshot();
+    expect(debrief).toMatchObject({ outcome: 'victory', bossFullDismantled: fullDismantle, fullDismantles: fullDismantle ? 1 : 0 });
+  });
+
   it('C2: Final Death (GameOver) banks the current-sector Score without setting bestSector1Ticks', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_beam', startWeaponLevel: 1, seed: 43 });

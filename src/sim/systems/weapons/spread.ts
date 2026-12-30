@@ -1,6 +1,6 @@
 /**
  * Fire Sharker Overhauls v4 — `wpn_spread` (FS-2 Cyan Shrike, skirmisher) Overhaul behaviors
- * (docs/plans/overhauls-v3.md §4; v3 costs removed by docs/plans/overhauls-v4.md §3).
+ * (docs/archive/plans/overhauls-v3.md §4; v3 costs removed by docs/archive/plans/overhauls-v4.md §3).
  *
  * BUCKSHOT tightens every focused volley. Only an aligned close hull or the fourth charge replaces it with a slug.
  * SLIPSTREAM leans the free fan, banks pellets and adds a blade ring with moving crescents.

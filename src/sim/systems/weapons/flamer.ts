@@ -1,5 +1,5 @@
 /**
- * Fire Sharker Overhauls v4 — `wpn_flamer` (MK-I Fire Shark) Overhaul behaviors (docs/plans/overhauls-v4.md §3; the
+ * Fire Sharker Overhauls v4 — `wpn_flamer` (MK-I Fire Shark) Overhaul behaviors (docs/archive/plans/overhauls-v4.md §3; the
  * bonuses of overhauls-v3.md §4). No card lowers the plain weapon (v4 §2).
  *
  *   DRAGON (Focus) I Dragon Core: focused, the flank tendrils stop sweeping and fuse forward into the core lanes (+1

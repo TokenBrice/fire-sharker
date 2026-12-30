@@ -2,8 +2,7 @@
 //
 // UNHASHED render/UI single source of truth — NEVER imported by `src/sim/**` (and never part of
 // `BASE_CONTENT` / `CONTENT_HASH`). Shared by `src/render/sprites/bakery/weaponPlanes.ts` (2× Hi-Bit
-// in-flight sprites), `src/ui/viz/ShipSchematic.tsx` (`viewBox="-92 -92 184 184"`) and
-// `src/ui/viz/ShotPatternPreview.tsx` (scanline `fillRect` mini-silhouette).
+// in-flight sprites) and `src/ui/viz/ShotPatternPreview.tsx` (scanline `fillRect` mini-silhouette).
 //
 // Coordinates: signed schematic units centred on the HITBOX `(0, 0)`, `+y` = aft (screen down),
 // `SCHEMATIC_UNITS_PER_2X_PX = 2` (so 4 units = 1 logical px). Silhouettes are authored as RIGHT-HALF
@@ -569,23 +568,4 @@ export function planeMaskSpans(weaponId: WeaponId): readonly (readonly [number, 
     }
   }
   return spans;
-}
-
-/** Full (mirrored) SVG path of the silhouette in schematic units (for `ShipSchematic.tsx`). */
-export function planeHullSvgPath(weaponId: WeaponId): string {
-  const hull = PLANE_HULLS[weaponId];
-  let d = '';
-  for (const part of hull.parts) {
-    d += polyPath(part, 1) + polyPath(part, -1);
-  }
-  return d;
-}
-
-function polyPath(poly: readonly HullPoint[], sx: 1 | -1): string {
-  let d = '';
-  for (let i = 0; i < poly.length; i++) {
-    const p = poly[i] as HullPoint;
-    d += `${i === 0 ? 'M' : 'L'}${p[0] * sx} ${p[1]}`;
-  }
-  return d + 'Z';
 }

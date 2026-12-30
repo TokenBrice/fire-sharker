@@ -4,11 +4,8 @@ import type { OverhaulRenderFrame } from './types';
 
 const TRAIL = { width: 1, color: 0, alpha: 0.8 };
 
-/**
- * Trace only the last few pixels of travel, as the hooked arrow of returned ordnance.
- * `_bolt` is a retired variant, still passed as `false` by the weapon seats.
- */
-export function drawResponse(frame: OverhaulRenderFrame, shot: Readonly<PlayerShotSlot>, _bolt: false): void {
+/** Trace only the last few pixels of travel, as the hooked arrow of returned ordnance. */
+export function drawResponse(frame: OverhaulRenderFrame, shot: Readonly<PlayerShotSlot>): void {
   const { g, scale, alpha, colors } = frame;
   const x = shot.prevX + (shot.x - shot.prevX) * alpha;
   const y = shot.prevY + (shot.y - shot.prevY) * alpha;

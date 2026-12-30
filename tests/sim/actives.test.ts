@@ -1,5 +1,5 @@
 /**
- * Refit v2 W2 Active Modules (docs/plans/refit-v2.md §5): Phantom Echo, Stasis Field and Hijack Tether.
+ * Refit v2 W2 Active Modules (docs/archive/plans/refit-v2.md §5): Phantom Echo, Stasis Field and Hijack Tether.
  *
  *   Echo    — the tap plants the hologram, the weapon fires from it, non-boss aimed fire chases it, it cannot be hit,
  *             and the 480t cooldown runs from the tap.

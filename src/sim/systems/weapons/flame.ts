@@ -1,6 +1,6 @@
 /**
  * Fire Sharker Overhauls v4 — `wpn_flame` (HG-9 Iron Bastion) Overhaul behaviors
- * (docs/plans/playtest-v2-bastion-chakram-stasis.md §1). No card takes anything away from the plain Iron Bastion.
+ * (docs/archive/plans/playtest-v2-bastion-chakram-stasis.md §1). No card takes anything away from the plain Iron Bastion.
  *
  *   FLAK WALL (FOCUS, key `lance`)
  *     I  Airburst Wall      — Focused: widens the flak arc (+35%, `coneBps: 13_500`), adds +1 pierce and strips 35%

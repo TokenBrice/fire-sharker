@@ -30,11 +30,6 @@ export const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
     title: 'SCORCHED DUNE',
     clearTitle: 'SECTOR 04 CLEAR',
   },
-  sec_5_frostbound: {
-    kicker: 'ACT III // SECTOR 05',
-    title: 'FROSTBOUND PERIMETER',
-    clearTitle: 'SECTOR 05 CLEAR',
-  },
   sec_5_frostbound_perimeter: {
     kicker: 'ACT III // SECTOR 05',
     title: 'FROSTBOUND PERIMETER',
