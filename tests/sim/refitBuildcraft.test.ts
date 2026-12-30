@@ -60,7 +60,7 @@ import {
   type WorldRules,
   type WorldState,
 } from '@sim/state/world';
-import { spawnBoss, settleBossOutcome } from '@sim/systems/boss';
+import { isBossCoreUid, spawnBoss, settleBossOutcome, stepBossAI } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnPickup } from '@sim/systems/economy';
 import { spawnEnemyFromEvent } from '@sim/systems/timeline';
@@ -103,6 +103,13 @@ interface LiveOpts {
 }
 
 /** Live v0.7 world through the canonical launch path (sector timeline entered at segment 0). */
+/** Drops the boss core into the last phase, so every staged hardpoint unfolds (a Full Dismantle needs all of them). */
+function unfoldEveryPhase(world: WorldState): void {
+  world.boss.entryRemainingTicks = 0;
+  for (const s of world.pools.enemies) if (s.active && isBossCoreUid(world.boss, s.uid)) s.hpSub = 1;
+  stepBossAI(world, REG);
+}
+
 function liveWorld(opts: LiveOpts = {}): WorldState {
   const sectorId = opts.sectorId ?? S1;
   const weapons = opts.weapons ?? ['wpn_spread', null];
@@ -980,14 +987,14 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     const lp = live.players[0];
     expect(lp.moduleRerollsRemaining).toBe(1);
     spawnBoss(live, 'boss_s1_colossus', REG);
-    live.boss.entryRemainingTicks = 0;
+    unfoldEveryPhase(live);
     for (const s of live.pools.enemies.slice(0, BOSS_RESERVED_SLOTS)) if (s.active && s.bossPartId !== null) s.hpSub = 0;
     stepPlayerDamageAndKills(live, REG, getLiveOverhaulContext(live, REG));
     settleBossOutcome(live, REG);
     expect([live.boss.defeated, live.boss.fullDismantled, live.economy.fullDismantles, lp.moduleRerollsRemaining]).toEqual([true, true, 1, 2]);
     lp.moduleRerollsRemaining = 3;
     spawnBoss(live, 'boss_s1_colossus', REG);
-    live.boss.entryRemainingTicks = 0;
+    unfoldEveryPhase(live);
     for (const s of live.pools.enemies.slice(0, BOSS_RESERVED_SLOTS)) if (s.active && s.bossPartId !== null) s.hpSub = 0;
     stepPlayerDamageAndKills(live, REG, getLiveOverhaulContext(live, REG));
     settleBossOutcome(live, REG);

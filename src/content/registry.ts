@@ -43,8 +43,13 @@ function fnvMixString(h: number, s: string): number {
   return fnvMixByte(out, 0x00);
 }
 
-function fnvMixInt(h: number, n: number): number {
+/**
+ * Mixes a 32-bit integer (signed, or unsigned such as a hash or full bitmask). Anything `n | 0` would truncate throws:
+ * a coerced value could change the sim without moving the hash.
+ */
+function fnvMixInt(h: number, n: number, path: string): number {
   const v = n | 0;
+  if (v !== n && n >>> 0 !== n) throw new Error(`CONTENT_HASH: ${path} is not a 32-bit integer (${String(n)})`);
   let out = fnvMixByte(h, 0x49); // 'I' tag
   out = fnvMixByte(out, v & 0xff);
   out = fnvMixByte(out, (v >>> 8) & 0xff);
@@ -52,23 +57,23 @@ function fnvMixInt(h: number, n: number): number {
   return fnvMixByte(out, (v >>> 24) & 0xff);
 }
 
-function hashValue(h: number, value: unknown): number {
+function hashValue(h: number, value: unknown, path: string): number {
   if (value === null) return fnvMixByte(h, 0x4e);
   if (value === undefined) return fnvMixByte(h, 0x55);
   if (typeof value === 'boolean') return fnvMixByte(h, value ? 0x54 : 0x46);
-  if (typeof value === 'number') return fnvMixInt(h, value);
+  if (typeof value === 'number') return fnvMixInt(h, value, path);
   if (typeof value === 'string') return fnvMixString(h, value);
   if (Array.isArray(value)) {
     let out = fnvMixByte(h, 0x41);
-    out = fnvMixInt(out, value.length);
+    out = fnvMixInt(out, value.length, path);
     for (let i = 0; i < value.length; i++) {
-      out = hashValue(out, value[i]);
+      out = hashValue(out, value[i], `${path}[${i}]`);
     }
     return out;
   }
   if (value instanceof Uint8Array) {
     let out = fnvMixByte(h, 0x42); // 'B' tag
-    out = fnvMixInt(out, value.length);
+    out = fnvMixInt(out, value.length, path);
     for (let i = 0; i < value.length; i++) {
       out = fnvMixByte(out, value[i]!);
     }
@@ -78,15 +83,15 @@ function hashValue(h: number, value: unknown): number {
     const obj = value as Record<string, unknown>;
     const keys = Object.keys(obj).sort();
     let out = fnvMixByte(h, 0x4f);
-    out = fnvMixInt(out, keys.length);
+    out = fnvMixInt(out, keys.length, path);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i]!;
       out = fnvMixString(out, k);
-      out = hashValue(out, obj[k]);
+      out = hashValue(out, obj[k], `${path}.${k}`);
     }
     return out;
   }
-  return h;
+  throw new Error(`CONTENT_HASH: ${path} holds an unsupported ${typeof value}`);
 }
 
 const SECTORS = {
@@ -123,7 +128,7 @@ const DRAFT_SCHEDULE: DraftScheduleTables = {
 };
 
 export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {
-  return hashValue(FNV_OFFSET_BASIS, registry) >>> 0;
+  return hashValue(FNV_OFFSET_BASIS, registry, 'registry') >>> 0;
 }
 
 const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {

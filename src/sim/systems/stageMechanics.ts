@@ -70,6 +70,7 @@ import {
   type EnemyBulletSlot,
   type EnemySlot,
   type HazardSlot,
+  type PlayerShotSlot,
 } from '@sim/state/pools';
 import { hasTrophyBoon, pilotHitboxRadiusFx, trophyBoonMagnitude } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
@@ -89,8 +90,6 @@ export const WALL_SPAWN_TELEGRAPH_TICKS = 24;
 const WALL_PUSH_PAD_FX = 1_024;
 /** D-088: granted only when every valid wall exit is threatened. */
 const WALL_PUSH_IFRAMES_TICKS = 15;
-/** Wall / shot segment sampling step (4 px): no wall is thinner than two steps. */
-const WALL_SAMPLE_STEP_FX = 1_024;
 /** Lifetime written on walls that outlive their phase (the phase / segment transition frees them). */
 const WALL_UNTIL_PHASE_END_TICKS = 7_200_000;
 /** Reactor Trench: the narrowest corridor the walls ever close to (64 px) and the thinnest solid wall (1 px half). */
@@ -265,7 +264,11 @@ function relayDrBps(world: WorldState, registry: ContentRegistry, e: Readonly<En
   return clampInt(enemyDef(registry, projector)?.shieldRelay?.drBps ?? 0, SHIELD_RELAY_DR_MIN_BPS, SHIELD_RELAY_DR_MAX_BPS);
 }
 
-/** Damage factor (bps) of a hit arriving from (`fromXFx`, `fromYFx`): open frontal stance armor, then the relay shield. */
+/**
+ * Damage factor (bps) of a hit arriving from (`fromXFx`, `fromYFx`): open frontal stance armor, then the relay shield.
+ * Both apply to direct shots only. Splash, arcs, orbiters and every other `secondaryDamage` source, as well as burn,
+ * bypass them on purpose: they have no approach direction to block, and they are the counter to a shielded formation.
+ */
 export function enemyIncomingDamageBps(world: WorldState, registry: ContentRegistry, e: Readonly<EnemySlot>, fromXFx: number, fromYFx: number): number {
   if (e.bossPartId !== null) return BPS_ONE;
   let bps = BPS_ONE;
@@ -298,8 +301,8 @@ export function reflectorAnswers(
   const armor = enemyDef(registry, e)?.directionalArmor;
   if (armor === undefined || armor.reflector !== true || armor.reflectAttack === undefined) return null;
   if (e.stanceTicks <= 0 || !stanceIsFrontal(e, armor, fromXFx, fromYFx)) return null;
-  // Counter needles are suppressed inside 48 px of whoever fired the shot.
-  if (fxWithinRadius(e.x, e.y, originXFx, originYFx, REFLECTOR_MIN_RANGE_FX - 1)) return null;
+  // Counter needles are suppressed inside the stance's minimum range (48 px) of whoever fired the shot.
+  if (fxWithinRadius(e.x, e.y, originXFx, originYFx, (armor.reflectorMinRangeFx ?? REFLECTOR_MIN_RANGE_FX) - 1)) return null;
   const cooldown = maxInt(1, armor.stanceHoldTicks ?? 30);
   if (world.tick - e.lastReflectTick < cooldown) return null;
   e.lastReflectTick = world.tick;
@@ -768,8 +771,37 @@ function beamHitsExit(b: EnemyBulletSlot, angle: number, x: number, y: number, r
   return fxSegmentHitsCircle(b.x, b.y, endX, endY, x, y, radius);
 }
 
-/** Step 5 advances projectiles and warnings before Step 7 checks the pushed pilot's stationary hit circle. */
-function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number, ordnance?: ContentRegistry['ordnance']): boolean {
+/** Registry slice the wall push reads to predict fuse blasts and slowed bullets. */
+type WallPushTables = Pick<ContentRegistry, 'ordnance' | 'trophyBoons'>;
+
+/**
+ * True when a wall that still stands at this tick's collisions crosses the segment: a warning on its last tick has
+ * materialized by then, and a live wall on its last tick has expired (`stepHazards` runs in between).
+ */
+function survivingWallBlocks(world: WorldState, x0: number, y0: number, x1: number, y1: number): boolean {
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks > 1) continue;
+    if (h.telegraphTicks === 0 && h.remainingTicks <= 1) continue;
+    if (segmentHitsBox(x0, y0, x1, y1, h.x - h.halfWFx, h.y - h.halfHFx, h.x + h.halfWFx, h.y + h.halfHFx)) return true;
+  }
+  return false;
+}
+
+/** True while something on the field can slow bullets: a live slow field, a held Stasis bubble or a Kiln-Heart Trophy. */
+function bulletSlowPossible(world: WorldState, registry?: WallPushTables): boolean {
+  for (const f of world.slowFields) if (f.active) return true;
+  for (const p of world.players) if (p.active && p.stasisActive) return true;
+  return registry !== undefined && trophyThermalSlowActive(world, registry);
+}
+
+/**
+ * True when standing at (`x`, `y`) is hit at this tick's collisions: Step 5 advances projectiles and warnings before
+ * Step 7 checks the pushed pilot's stationary hit circle. Cover counts from where a round ends its step, exactly as
+ * `bulletCoveredByWall` reads it. A round that may be slowed can end anywhere along that step, so it only counts as
+ * covered when both ends are.
+ */
+export function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number, registry?: WallPushTables): boolean {
+  const slowPossible = bulletSlowPossible(world, registry);
   const liveBullets = world.pools.enemyBullets;
   for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
     const b = at(liveBullets, bi);
@@ -781,13 +813,15 @@ function wallExitThreatened(world: WorldState, x: number, y: number, hitR: numbe
         if (b.telegraphTicks !== 0 || b.beamAngVelAng === 0) continue;
         if (!beamHitsExit(b, (b.angleAng + b.beamAngVelAng) & ANGLE_MASK, x, y, padded)) continue;
       }
+      if (!survivingWallBlocks(world, b.x, b.y, x, y)) return true;
     } else {
       // Include the incoming step so a needle cannot fly onto an apparently clear exit before collision.
       const wind = b.ordnanceKind === 'none' ? 0 : world.stageWindForceFx;
       let nx = b.x + b.vx + wind;
       let ny = b.y + b.vy;
       let carryPad = 0;
-      if (b.heldByEnemyUid >= 0) {
+      const held = b.heldByEnemyUid >= 0;
+      if (held) {
         // The fuse still ages, but boss motion snaps the mine back to its claw before collision.
         const holder = findEnemyByUid(world, b.heldByEnemyUid);
         if (holder === null || enemyIntangible(holder)) continue;
@@ -797,16 +831,24 @@ function wallExitThreatened(world: WorldState, x: number, y: number, hitR: numbe
         carryPad = fxHypot(world.boss.vx, world.boss.vy);
       }
       if (b.ordnanceKind !== 'none' && b.telegraphTicks === 0 && b.ageTicks + 1 >= b.maxAgeTicks) {
-        const blast = ordnance?.[b.ordnanceKind]?.blastRadiusFx ?? 0;
-        // Fuse blasts ignore cover, even though a loose round crossing the wall retires before detonation.
-        if (blast > 0 && fxWithinRadius(nx, ny, x, y, hitR + blast + carryPad)) {
-          if (b.heldByEnemyUid >= 0 || !segmentHitsSolidWall(world, b.x, b.y, nx, ny, 1)) return true;
+        const blast = registry?.ordnance[b.ordnanceKind]?.blastRadiusFx ?? 0;
+        // Fuse blasts ignore cover, even though a loose round crossing the wall retires before detonation. A slowed
+        // round may stop short of both its full step and the wall (the wind is never slowed).
+        const reach = hitR + blast + carryPad;
+        if (blast > 0) {
+          if (slowPossible && !held) {
+            if (fxSegmentHitsCircle(b.x + wind, b.y, nx, ny, x, y, reach)) return true;
+          } else if (fxWithinRadius(nx, ny, x, y, reach) && (held || !survivingWallBlocks(world, b.x, b.y, nx, ny))) {
+            return true;
+          }
         }
       }
       if (!fxSegmentHitsCircle(b.x, b.y, nx, ny, x, y, radius + carryPad)) continue;
+      const crossesWall = !held && survivingWallBlocks(world, b.x, b.y, nx, ny);
+      const covered = crossesWall || survivingWallBlocks(world, nx, ny, x, y);
+      if (!covered) return true;
+      if (slowPossible && !held && !survivingWallBlocks(world, b.x, b.y, x, y)) return true;
     }
-    // Walls materializing this tick already cover the exit by Step 7 (D-088).
-    if (!segmentHitsSolidWall(world, b.x, b.y, x, y, 1)) return true;
   }
   for (const h of world.pools.hazards) {
     if (!h.active || h.telegraphTicks > 1) continue;
@@ -833,7 +875,7 @@ function pushPilotOutOfWall(
   hitR: number,
   wallInitiated: boolean,
   planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
-  ordnance?: ContentRegistry['ordnance'],
+  registry?: WallPushTables,
 ): void {
   if (!wallInitiated && p.dashTicksRemaining > 0 &&
       !circleHitsBox(p.prevX, p.prevY, struck.x, struck.y, struck.halfWFx, struck.halfHFx, hitR)) {
@@ -883,7 +925,7 @@ function pushPilotOutOfWall(
     if (pilotOverlapsAnyWall(walls, tx, ty, hitR)) continue;
     if (pilotOverlapsAnyTrench(world, tx, ty, hitR)) continue;
     const dist = absInt(tx - p.x) + absInt(ty - p.y);
-    const threatened = wallInitiated ? wallExitThreatened(world, tx, ty, hitR, ordnance) : false;
+    const threatened = wallInitiated ? wallExitThreatened(world, tx, ty, hitR, registry) : false;
     if (bestDist < 0 || (wallInitiated && bestThreatened && !threatened) || ((!wallInitiated || bestThreatened === threatened) && dist < bestDist)) {
       bestDist = dist;
       bestX = tx;
@@ -910,7 +952,7 @@ function pushPilotOutOfWall(
 function stepSolidWalls(
   world: WorldState,
   planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
-  ordnance?: ContentRegistry['ordnance'],
+  registry?: WallPushTables,
 ): void {
   const walls = materializedWalls(world.pools.hazards);
   const count = walls.length;
@@ -956,7 +998,7 @@ function stepSolidWalls(
       const justMaterialized = h.telegraphTicks === 1;
       // The wall caught the pilot only if it reached where they already stood; flying into it is their own doing.
       const wallInitiated = justMaterialized || circleHitsBox(p.prevX, p.prevY, h.x, h.y, h.halfWFx, h.halfHFx, hitR);
-      pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes, ordnance);
+      pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes, registry);
     }
   }
 }
@@ -980,6 +1022,28 @@ function segmentHitsBox(x0: number, y0: number, x1: number, y1: number, xmin: nu
 }
 
 /**
+ * Exact swept circle vs axis-aligned box: `distance(segment, box) <= radiusFx`. The box grown by a radius is the union
+ * of the box widened in x, the box widened in y and one circle per corner, so a path that passes a corner outside the
+ * radius never counts (a plain inflated box would).
+ */
+export function segmentHitsRoundedBox(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, halfW: number, halfH: number, radiusFx: number): boolean {
+  const x0 = cx - halfW;
+  const x1 = cx + halfW;
+  const y0 = cy - halfH;
+  const y1 = cy + halfH;
+  const r = radiusFx;
+  if (!segmentHitsBox(ax, ay, bx, by, x0 - r, y0 - r, x1 + r, y1 + r)) return false;
+  return (
+    segmentHitsBox(ax, ay, bx, by, x0 - r, y0, x1 + r, y1) ||
+    segmentHitsBox(ax, ay, bx, by, x0, y0 - r, x1, y1 + r) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, x0, y0, r) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, x1, y0, r) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, x1, y1, r) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, x0, y1, r)
+  );
+}
+
+/**
  * True when the segment (`x0`, `y0`) → (`x1`, `y1`) crosses a live (materialized, non-telegraphing) solid wall.
  * Enemy cover: searchlight acquisition, enemy bullets and beams all resolve through this one helper. Callers that
  * run before `stepHazards` but resolve at this tick's collisions pass `maxTelegraphTicks = 1` to include a wall
@@ -998,22 +1062,35 @@ export function segmentHitsSolidWall(world: WorldState, x0: number, y0: number, 
 /** True when the segment (`ax`, `ay`) → (`bx`, `by`) of radius `radiusFx` crosses a materialized solid wall. */
 export function solidWallBlocksSegment(world: WorldState, ax: number, ay: number, bx: number, by: number, radiusFx: number): boolean {
   const hazards = world.pools.hazards;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len = maxInt(1, fxHypot(dx, dy));
-  // Samples at 0, 4 px, 8 px, … and the exact endpoint.
-  for (let i = 0; i <= 257; i++) {
-    const t = minInt(256, divTrunc(i * WALL_SAMPLE_STEP_FX * 256, len));
-    const px = ax + divTrunc(dx * t, 256);
-    const py = ay + divTrunc(dy * t, 256);
-    for (let j = 0; j < hazards.length; j++) {
-      const h = at(hazards, j);
-      if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks > 0) continue;
-      if (circleHitsBox(px, py, h.x, h.y, h.halfWFx, h.halfHFx, radiusFx)) return true;
-    }
-    if (t >= 256) return false;
+  for (let i = 0; i < hazards.length; i++) {
+    const h = at(hazards, i);
+    if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks > 0) continue;
+    if (segmentHitsRoundedBox(ax, ay, bx, by, h.x, h.y, h.halfWFx, h.halfHFx, radiusFx)) return true;
   }
   return false;
+}
+
+/** True while at least one materialized solid wall stands (the cheap gate in front of the per-shot wall tests). */
+export function hasLiveSolidWall(world: WorldState): boolean {
+  const hazards = world.pools.hazards;
+  for (let i = 0; i < hazards.length; i++) {
+    const h = at(hazards, i);
+    if (h.active && h.kind === 'solid_wall' && h.telegraphTicks <= 0) return true;
+  }
+  return false;
+}
+
+/**
+ * True when a solid wall stops `shot` on this tick's step before it reaches the round at (`xFx`, `yFx`). Shots are
+ * retired on the wall only in the later enemy pass, so ordnance cuts have to ask first. A round in front of the wall
+ * stays reachable, and a Rail Cannon slug (`coreArmorBypass`) flies through walls (D-083).
+ */
+export function shotStoppedShortByWall(world: WorldState, shot: Readonly<PlayerShotSlot>, xFx: number, yFx: number): boolean {
+  if (shot.coreArmorBypass) return false;
+  return (
+    solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx) &&
+    segmentHitsSolidWall(world, shot.prevX, shot.prevY, xFx, yFx)
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -1180,7 +1257,7 @@ function stepVortexFields(world: WorldState): void {
  * True while any active pilot holds the Kiln-Heart Trophy (the cheap gate in front of `trophyThermalSlowBpsAt`).
  * The boon table arrives through `registry.trophyBoons`, like every other hashed content table.
  */
-export function trophyThermalSlowActive(world: WorldState, registry: ContentRegistry): boolean {
+export function trophyThermalSlowActive(world: WorldState, registry: Pick<ContentRegistry, 'trophyBoons'>): boolean {
   const bit = registry.trophyBoons.trophy_kiln_heart.bit;
   for (const p of world.players) {
     if (p.active && hasTrophyBoon(p, bit)) return true;
@@ -1331,7 +1408,8 @@ export function spawnSplitOnDeath(world: WorldState, registry: ContentRegistry, 
     b.bindToSource = false;
     b.beamAngVelAng = 0;
     b.brakeAfterTicks = split.brakeAfterTicks;
-    b.maxAgeTicks = SPLIT_ARMING_TICKS + split.maxAgeTicks;
+    // `ageTicks` only starts once the arming telegraph is over.
+    b.maxAgeTicks = split.maxAgeTicks;
     b.chainRadiusFx = split.chainRadiusFx;
   }
 }
@@ -1449,7 +1527,7 @@ export function stepStageMechanics(world: WorldState, registry: ContentRegistry)
   }
   stepStageHazardEvents(world, registry);
   stepTrench(world, registry);
-  stepSolidWalls(world, registry.weaponPlanes, registry.ordnance);
+  stepSolidWalls(world, registry.weaponPlanes, registry);
   // Breach / submerge state first: relays, fences, stances and searchlights all read it the same tick.
   stepBreachCycles(world, registry);
   stepShieldRelays(world, registry);

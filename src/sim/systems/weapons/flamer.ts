@@ -28,7 +28,8 @@
  * fireballs, anchors, the furnace wall and the Solar partner bonus never touch boss parts.
  *
  * regs: 0 = plane x last tick (Fx), 1 = plane y last tick (Fx; 0/0 = unset), 2 = eased plane velocity (packed
- *       `vx + 4096 + (vy + 4096) × 8192`, Fx/tick), 3 = White-Hot expiry tick (0 = never), 4 = Recycler fragments paid
+ *       `vx + 4096 + (vy + 4096) × 8192`, Fx/tick), 3 = White-Hot expiry tick (0 = never; hit-stop slides
+ *       it, see `slideTimestampDuringHitStop`), 4 = Recycler fragments paid
  *       this window + Dragon Breath charge + Solar Flare extension (see `REG_RECYCLED`), 5..7 = Wide Wings trail ring
  *       (packed px points, 0 = empty; slot `(tick / 30) % 3`).
  */
@@ -170,7 +171,7 @@ const SOLAR_PULL_FX = 384;
 const REG_PREV_X = 0;
 const REG_PREV_Y = 1;
 const REG_VEL = 2;
-const REG_WHITE_HOT_UNTIL = 3;
+export const REG_WHITE_HOT_UNTIL = 3;
 /**
  * Reg 4 packs four counters, mirrored in the Flamer renderer:
  * `recycled + RECYCLED_SPAN × (breathBank + BREATH_SPAN × (breathCharge + BREATH_SPAN × solarExtUsed))`.
@@ -457,7 +458,7 @@ function flightTicks(rangeFx: number, speedFx: number): number {
 }
 
 function tagPrimary(
-  _ctx: V07ShotEmitterContext,
+  ctx: V07ShotEmitterContext,
   p: V07PilotWeaponView,
   shot: V07ShotSlotView,
   _emitterIndex: number,
@@ -473,8 +474,8 @@ function tagPrimary(
     shot.maxAgeTicks = flightTicks(shot.rangeFx, scaleBps(emitter.speedFx, volley.speedBps));
   }
   if ((flags & FLAG_FUSED) !== 0) {
-    // Dragon Core: every tendril flies straight up from a core lane (+1 pierce); Lance adds armor pen.
-    shot.pierceRemaining += 1;
+    // Dragon Core: every tendril flies straight up from a core lane (+`pierceBonus`); Lance adds armor pen.
+    shot.pierceRemaining += prm(ctx.tables, FAMILY_FOCUS, volley.rank0).pierceBonus ?? 1;
     if (volley.rank0 >= 2) shot.armorPenBps = maxInt(shot.armorPenBps, DRAGON_LANCE_ARMOR_PEN_BPS);
     if (isFlank) {
       const x = p.x + fusedOffsetFx(TAG.tier!, emitter);
@@ -495,7 +496,7 @@ function tagPrimary(
     shot.vy = fxMul(fxSin(ang), speedFx);
   }
   if ((flags & FLAG_WHITE_HOT) !== 0) {
-    shot.pierceRemaining += 1;
+    shot.pierceRemaining += prm(ctx.tables, FAMILY_ROLE, maxInt(1, volley.rank2)).pierceBonus ?? 1;
     shot.ordnanceBreaker = true;
     if (isFlank) shot.radiusFx += WHITE_HOT_WIDTH_FX;
   }

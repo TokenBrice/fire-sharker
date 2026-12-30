@@ -217,6 +217,17 @@ export function tierTotalDmgSub(tier: WeaponTierDef): number {
   return perVolley;
 }
 
+/**
+ * Moves the `world.tick` stamp in register `reg` of every `weaponId` pilot one tick forward (0 = unset stays 0).
+ * `stepWorld` calls it on each hit-stop tick: the tick counter runs through hit-stop while the weapon handlers pause,
+ * so a stamp that did not move along would spend its window on frames in which nothing can happen.
+ */
+export function slideTimestampDuringHitStop(world: WorldState, weaponId: WeaponId, reg: number): void {
+  for (const p of world.players) {
+    if (p.weaponId === weaponId && p.overhaulRegs[reg]! > 0) p.overhaulRegs[reg] = p.overhaulRegs[reg]! + 1;
+  }
+}
+
 /** Emitted SubHp/s of the base weapon tier (Σ damageSub × count × 60 / cooldownTicks). */
 export function baseWeaponDpsSub(weaponDef: WeaponDef, level: WeaponLevel): number {
   const tier = getWeaponTier(weaponDef, level);
@@ -939,9 +950,9 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
     },
     applyBurn(e, pilot, dpsSub, durationTicks) {
       if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return;
-      const wasBurning = e.burnTicks > 0;
-      e.burnTicks = maxInt(e.burnTicks, durationTicks);
-      if (!wasBurning || dpsSub >= e.burnDpsSub) {
+      // A weaker burn never prolongs a stronger one.
+      if (e.burnTicks <= 0 || dpsSub >= e.burnDpsSub) {
+        e.burnTicks = maxInt(e.burnTicks, durationTicks);
         e.burnDpsSub = dpsSub;
         e.burnPilot = pilot;
       }

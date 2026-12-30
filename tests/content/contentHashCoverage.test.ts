@@ -18,7 +18,9 @@ import { ARCADE_PURE_BOSS_HP_BPS } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY, computeContentHash } from '@content/registry';
 import { SYSTEM_MODULE_PARAMS } from '@content/systemModules';
 import type { ContentRegistry } from '@content/types';
+import * as systemModulesModule from '@content/systemModules';
 import * as weaponPlanesModule from '@content/weaponPlanes';
+import * as simConstants from '@sim/constants';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SRC_DIR = path.join(ROOT, 'src');
@@ -543,6 +545,35 @@ describe('v0.7 strict CONTENT_HASH gate', () => {
     // Live sanity: the hashed registry reproduces CONTENT_HASH from its own tables.
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
     expect(computeContentHash(base)).toBe(CONTENT_HASH);
+  });
+});
+
+describe('CONTENT_HASH covers the values the sim reads', () => {
+  const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
+
+  it('refuses any leaf it could only hash lossily, naming the property path', () => {
+    const withWeapon = (patch: Record<string, unknown>) =>
+      ({ ...base, weapons: { ...base.weapons, wpn_beam: { ...base.weapons.wpn_beam, ...patch } } }) as unknown as typeof base;
+    for (const bad of [NaN, Infinity, -Infinity, 1.5, 2 ** 32, -(2 ** 31) - 1]) {
+      expect(() => computeContentHash(withWeapon({ probe: bad })), String(bad)).toThrow(/registry\.weapons\.wpn_beam\.probe/);
+    }
+    expect(() => computeContentHash(withWeapon({ probe: [0, { deep: 0.5 }] }))).toThrow(/registry\.weapons\.wpn_beam\.probe\[1\]\.deep/);
+    for (const bad of [() => 0, Symbol('x'), 1n]) {
+      expect(() => computeContentHash(withWeapon({ probe: bad })), typeof bad).toThrow(new RegExp(`wpn_beam\\.probe holds an unsupported ${typeof bad}`));
+    }
+    // Both 32-bit readings stay legal: a negative offset and an unsigned mask.
+    for (const ok of [-(2 ** 31), 2 ** 32 - 1]) expect(() => computeContentHash(withWeapon({ probe: ok })), String(ok)).not.toThrow();
+  });
+
+  it('every tuning object the sim takes from constants is the very object or value content hashes', () => {
+    expect(systemModulesModule.SYS_FLAG).toBe(simConstants.SYS_FLAG);
+    expect(systemModulesModule.SYSTEM_MODULE_PARAMS).toBe(simConstants.SYSTEM_MODULE_PARAMS);
+    expect(ARCADE_PURE_BOSS_HP_BPS).toBe(simConstants.ARCADE_PURE_BOSS_HP_BPS);
+    const twins = Object.keys(weaponPlanesModule).filter((key) => /^(WASP|SHRIKE|CHAKRAM)_/.test(key));
+    expect(twins.length).toBeGreaterThanOrEqual(9);
+    for (const key of twins) {
+      expect(simConstants[key as keyof typeof simConstants], key).toBe(weaponPlanesModule[key as keyof typeof weaponPlanesModule]);
+    }
   });
 });
 

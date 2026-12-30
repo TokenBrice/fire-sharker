@@ -30,7 +30,7 @@ import {
 } from '@sim/replay';
 import { INPUT_BIT, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { applyDraftCommandToWorld } from '@sim/systems/progression';
+import { applyDraftCommandToWorld, openSectorRefitOffer } from '@sim/systems/progression';
 import { campaignBotInput, createV07WorldInit, launchSpecFromWorldInit, pickRefitOfferForBot, type CampaignBotStyle } from './bots/campaignBots';
 
 /* ------------------------------------------------------------------ */
@@ -801,7 +801,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
       }
     }
     const glaiveReplay = glaiveRec.finalize(computeStateHash(glaiveWorld));
-    expect(glaiveReplay.finalStateHash, 'frozen wpn_chakram (returnPhase / Kinetic Tempo) finalStateHash').toBe(0xaab99208);
+    expect(glaiveReplay.finalStateHash, 'frozen wpn_chakram (returnPhase / Kinetic Tempo) finalStateHash').toBe(0xd58bbfaf);
     expect(sawReturningDisc, 'wpn_chakram exercised returnPhase > 0').toBe(true);
     expect(peakKineticTempo, 'wpn_chakram caught returning discs for Kinetic Tempo').toBeGreaterThan(0);
     for (const decoded of [decodeReplayJson(encodeReplayJson(glaiveReplay)), decodeReplayBinary(encodeReplayBinary(glaiveReplay))]) {
@@ -813,5 +813,129 @@ describe('sim/replay V4 schema verification & codecs', () => {
         actualHash: glaiveReplay.finalStateHash,
       });
     }
+  });
+});
+
+describe('verifyReplay hardening', () => {
+  type Step = (world: WorldState, p1: number, p2: number) => void;
+  const liveStep: Step = (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+
+  /** Records `ticks` idle ticks driven by `step`, whatever phase it leaves the world in. */
+  function recordWith(step: Step, ticks: number): ReplayFileV4 {
+    const spec = coreSpec();
+    const world = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
+    const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
+    for (let t = 0; t < ticks; t++) {
+      recorder.recordTick(0, 0);
+      step(world, 0, 0);
+    }
+    return recorder.finalize(computeStateHash(world));
+  }
+
+  function verifyWith(replay: ReplayFileV4, step: Step) {
+    return verifyReplay(
+      replay,
+      step,
+      (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
+      (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
+      CONTENT_REGISTRY.contentHash,
+    );
+  }
+
+  it('rejects unknown launch ids, inherited names included, with a reason instead of throwing', () => {
+    const replay = recordShortReplay();
+    const spec = replay.launchSpec;
+    const forged: readonly [string, Partial<Record<keyof LaunchRunSpecV4, unknown>>][] = [
+      ['unknown weapon', { weapons: ['wpn_missing', null] }],
+      ['inherited weapon name', { weapons: ['toString', null] }],
+      ['inherited sector name', { startSectorId: 'constructor' }],
+      ['unknown sector', { startSectorId: 'sec_99_nowhere' }],
+      ['unknown practice boss', { runKind: 'boss_practice', practiceBossId: 'boss_missing' }],
+      ['inherited practice boss name', { runKind: 'boss_practice', practiceBossId: 'hasOwnProperty' }],
+    ];
+    for (const [label, patch] of forged) {
+      const result = verifyRecorded({ ...replay, launchSpec: { ...spec, ...patch } as LaunchRunSpecV4 });
+      expect(result, label).toMatchObject({ ok: false, mismatchTick: 0 });
+      expect(result.reason, label).toMatch(/\S/);
+    }
+  });
+
+  it('Arcade Pure flies the bare airframe: a practice snapshot in the spec is never installed', () => {
+    const snapshot: PracticeBuildSnapshot = { weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b11, modules: ['sys_focus_knife_edge'] };
+    const opts = { runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', startWeaponLevel: 3 } as const;
+    const spec = { ...coreSpec(opts), practiceSnapshot: [snapshot, null] } as LaunchRunSpecV4;
+    const normal = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH).players[0];
+    expect([normal.weaponLevel, normal.upgradeMask, normal.modules]).toEqual([6, 0b11, ['sys_focus_knife_edge']]);
+    const pure = buildWorldFromLaunchSpec({ ...spec, arcadePure: true }, CONTENT_REGISTRY, CONTENT_HASH).players[0];
+    expect([pure.weaponLevel, pure.upgradeMask, pure.modules]).toEqual([3, 0, []]);
+  });
+
+  it('fails on input recorded past a paused phase, but accepts a recording that ends inside an offer', () => {
+    const intoOffer: Step = (world, p1, p2) => {
+      liveStep(world, p1, p2);
+      if (world.tick === 4) world.phase = 'RefitOffer';
+    };
+    expect(verifyWith(recordWith(intoOffer, 4), intoOffer).ok).toBe(true);
+
+    const replay = recordWith(intoOffer, 4);
+    const surplus = verifyWith({ ...replay, inputs: [...replay.inputs, 0, 0] }, intoOffer);
+    expect(surplus).toMatchObject({ ok: false, mismatchTick: 4 });
+    expect(surplus.reason).toContain("paused in 'RefitOffer'");
+  });
+
+  it('keeps consuming input through hit-stop, one world tick per input tick', () => {
+    const withHitStop: Step = (world, p1, p2) => {
+      if (world.tick === 3) world.hitStopTicks = 4;
+      liveStep(world, p1, p2);
+    };
+    expect(verifyWith(recordWith(withHitStop, 12), withHitStop).ok).toBe(true);
+  });
+
+  it('fails when the step function does not advance exactly one tick per input', () => {
+    const replay = recordWith(liveStep, 6);
+    const doubleStep: Step = (world, p1, p2) => {
+      liveStep(world, p1, p2);
+      if (world.tick === 3) liveStep(world, p1, p2);
+    };
+    const result = verifyWith(replay, doubleStep);
+    expect(result).toMatchObject({ ok: false, mismatchTick: 2 });
+    expect(result.reason).toContain('out of step');
+  });
+
+  it('a draft command stamped for another tick is refused with zero mutation', () => {
+    const world = buildWorldFromLaunchSpec(coreSpec(), CONTENT_REGISTRY, CONTENT_HASH);
+    for (let t = 0; t < 5; t++) liveStep(world, 0, 0);
+    expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
+    const before = computeStateHash(world);
+    for (const atTick of [world.tick - 1, world.tick + 1, 0]) {
+      expect(applyDraftCommandToWorld(world, { atTick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY), `atTick ${atTick}`).toBe(false);
+      expect(computeStateHash(world), `atTick ${atTick}`).toBe(before);
+    }
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+  });
+
+  it('a sparse array never passes validation: a hole is not a valid entry', () => {
+    const replay = recordShortReplay(3);
+    // eslint-disable-next-line no-sparse-arrays
+    const inputs = [1, , 3, 0, 0, 0] as unknown as number[];
+    expect(verifyRecorded({ ...replay, inputs })).toMatchObject({ ok: false, mismatchTick: 0 });
+    expect(() => encodeReplayJson({ ...replay, inputs })).toThrow();
+    // eslint-disable-next-line no-sparse-arrays
+    const modules = ['sys_focus_knife_edge', , 'sys_tac_gold_rush'] as unknown as PracticeBuildSnapshot['modules'];
+    const practiceSnapshot = [{ weaponId: 'wpn_spread', weaponLevel: 3, upgradeMask: 0, modules }, null];
+    const launchSpec = { ...replay.launchSpec, practiceSnapshot } as unknown as LaunchRunSpecV4;
+    expect(verifyRecorded({ ...replay, launchSpec })).toMatchObject({ ok: false, mismatchTick: 0 });
+  });
+
+  it('the recorder reports the cap: past MAX_REPLAY_TICKS it stops recording and flags the replay as truncated', () => {
+    const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(coreSpec(), CONTENT_HASH));
+    for (let t = 0; t < MAX_REPLAY_TICKS; t++) recorder.recordTick(1, 0);
+    expect([recorder.tickCount, recorder.truncated]).toEqual([MAX_REPLAY_TICKS, false]);
+    recorder.recordTick(1, 0);
+    recorder.recordCheckpoint(MAX_REPLAY_TICKS + 1, 7);
+    recorder.recordDraftCommand({ atTick: MAX_REPLAY_TICKS + 1, pilot: 0, action: 'pick_0' });
+    expect([recorder.tickCount, recorder.truncated]).toEqual([MAX_REPLAY_TICKS, true]);
+    const replay = recorder.finalize(0);
+    expect([replay.checkpointHashes, replay.draftCommands]).toEqual([[], []]);
   });
 });

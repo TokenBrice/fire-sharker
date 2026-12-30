@@ -104,7 +104,7 @@ export interface V07RefitTables extends V07PilotStatTables {
   readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
   readonly draftSchedule: V07DraftScheduleTables;
   readonly doctrineKits: Readonly<Record<DoctrineKitId, DoctrineKitDef>>;
-  readonly threatRanks?: readonly { readonly zeppelinCratesEnabled: boolean }[];
+  readonly threatRanks?: readonly { readonly zeppelinCratesEnabled: boolean; readonly moduleOfferCount?: number }[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -131,6 +131,9 @@ export interface RefitPilotView {
   bombs: number;
   /** Stasis Field gauge (filled when the Module is installed; optional for stat-only views). */
   stasisGauge?: number;
+  /** Live Phantom Echo / Hijack wingman, dropped when their Active is swapped out (optional for stat-only views). */
+  echoTicks?: number;
+  wingmanActive?: boolean;
   /** Resolved stat block (rewritten by `derivePilotStats` on every module change). */
   combatStats: PilotStatBlock;
 }
@@ -177,8 +180,14 @@ export function isPilotRefitEligible(p: RefitPilotView): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
 }
 
-/** Module cards per offer at `threatRank` (`3` on T0–T4, `2` on T5). */
-export function moduleOfferCountForThreat(threatRank: number): number {
+/**
+ * Module cards per offer at `threatRank`: the Threat table's hashed `moduleOfferCount` (rank clamped into the table),
+ * or `3` on T0–T4 and `2` on T5 for tables that carry none.
+ */
+export function moduleOfferCountForThreat(threatRank: number, tables?: Pick<V07RefitTables, 'threatRanks'>): number {
+  const ranks = tables?.threatRanks;
+  const authored = ranks === undefined ? undefined : ranks[clampInt(threatRank, 0, ranks.length - 1)]?.moduleOfferCount;
+  if (authored !== undefined) return authored;
   return threatRank >= THREAT_RANK_5 ? MODULE_OFFER_COUNT_THREAT_5 : MODULE_OFFER_COUNT;
 }
 
@@ -340,15 +349,18 @@ function applyModuleMask(pilot: RefitPilotView, mask: number, tables: V07RefitTa
 }
 
 /**
- * Replace the pilot's Module Bays with `modules` (first `MAX_MODULE_BAYS` distinct ids, first Active only),
+ * Replace the pilot's Module Bays with `modules` (first `MAX_MODULE_BAYS` distinct known ids, first Active only),
  * re-derive stats and clamp held resources. Used by tick-0 injection (Doctrine Kit / Practice snapshot).
  */
 export function installPilotModules(pilot: RefitPilotView, modules: readonly SystemModuleId[], tables: V07RefitTables): void {
+  // The caller may pass the pilot's own list, which the reset below would empty.
+  const requested = [...modules];
   pilot.modules.length = 0;
   let mask = 0;
   let actives = 0;
-  for (const id of modules) {
+  for (const id of requested) {
     if (pilot.modules.length >= MAX_MODULE_BAYS) break;
+    if (!Object.hasOwn(tables.systemModules, id)) continue;
     const def = tables.systemModules[id];
     const bit = 1 << def.ordinal;
     if ((mask & bit) !== 0) continue;
@@ -396,7 +408,7 @@ function populateSlotOptions(world: RefitWorldView, pilot: 0 | 1, threatRank: nu
       0,
       p.weaponId,
       p.moduleMask,
-      moduleOfferCountForThreat(threatRank),
+      moduleOfferCountForThreat(threatRank, tables),
       tables,
     );
   }
@@ -457,7 +469,8 @@ function openBay(
 /**
  * Open the post-boss / post-stage Refit Bay for `sectorIndex` (0-based within its campaign).
  * `slotQueue = postBossSlots + ('crate_module' when a crate was deferred into this bay)`. Returns `false`
- * without mutation in Arcade Pure or when the schedule has nothing to open (Core S9/S10 or Classic C10).
+ * without opening in Arcade Pure or when the schedule has nothing to open (Core S9/S10 or Classic C10). A stage that
+ * never defers a crate drops a deferred one here, so it cannot leak into a later bay.
  */
 export function openRefitOffer(
   world: RefitWorldView,
@@ -478,7 +491,11 @@ export function openRefitOffer(
   }
   if (entry === undefined) return false;
   const queue: RefitSlotKind[] = [...entry.postBossSlots];
-  if (world.refitOffer.deferredCrateCount === 1 && entry.deferCrateToPostBoss) queue.push('crate_module');
+  if (!entry.deferCrateToPostBoss) {
+    if (!world.refitOffer.active) world.refitOffer.deferredCrateCount = 0;
+  } else if (world.refitOffer.deferredCrateCount === 1) {
+    queue.push('crate_module');
+  }
   if (queue.length === 0) return false;
   return openBay(world, sectorIndex, [queue, queue], threatRank, tables);
 }
@@ -510,7 +527,8 @@ function swapIndexOf(action: DraftAction): number {
  * Apply a `DraftCommand` for one pilot. Every rejection returns `false` with ZERO state mutation:
  * out-of-range `pick_0..2` (2-card T5 offer, exhausted-family Overhaul offer), `reroll` on Overhaul steps /
  * without rerolls / inside a SWAP, `swap_*` outside a SWAP, and any command for an unknown, benched or finished pilot.
- * An Overhaul step with no card left (every family at its Capstone) resolves as a skip on `pick_0`.
+ * An Overhaul step with no card left (every family at its Capstone) resolves as a skip on `pick_0`, and so does an
+ * empty Module offer once the pilot has no reroll left.
  * The bay auto-closes once every participating pilot has consumed its `slotQueue`.
  */
 export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, threatRank: number, tables: V07RefitTables): boolean {
@@ -559,7 +577,7 @@ export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, thre
       st.moduleRerollCount,
       p.weaponId,
       p.moduleMask,
-      moduleOfferCountForThreat(threatRank),
+      moduleOfferCountForThreat(threatRank, tables),
       tables,
     );
     return true;
@@ -588,7 +606,13 @@ export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, thre
   /* ---- Module / crate pick: replace the held Active, install, or enter the inline SWAP when all 6 bays are full ---- */
   if (slot === 'module' || slot === 'crate_module') {
     const moduleId = st.moduleOptions[index];
-    if (moduleId === undefined) return false;
+    if (moduleId === undefined) {
+      if (index === 0 && st.moduleOptions.length === 0 && p.moduleRerollsRemaining <= 0) {
+        advanceSlot(world, pilot, threatRank, tables);
+        return true;
+      }
+      return false;
+    }
     const heldActive = tables.systemModules[moduleId].category === 'active' ? heldActiveIndex(p.modules, tables) : NOT_AN_INDEX;
     if (heldActive !== NOT_AN_INDEX) {
       p.modules[heldActive] = moduleId;
@@ -657,8 +681,8 @@ export function applyDoctrineKitToPilot(
   parModuleCount: number,
   tables: V07RefitTables,
 ): boolean {
+  if (!Object.hasOwn(tables.doctrineKits, kitId)) return false;
   const kit = tables.doctrineKits[kitId];
-  if (kit === undefined) return false;
   const nOverhauls = clampInt(parOverhaulCount, 0, kit.overhaulBitOrder.length);
   let mask = 0;
   for (let i = 0; i < nOverhauls; i++) mask |= 1 << (kit.overhaulBitOrder[i] as number);
@@ -675,8 +699,9 @@ export function applyDoctrineKitToPilot(
 }
 
 /**
- * Caps an untrusted snapshot mask to what a campaign can hand out: Overhaul bits only, at most `MAX_CAPSTONES` Rank III
- * Capstone and `MAX_OVERHAUL_PICKS` picks (lowest bits kept first).
+ * Caps an untrusted snapshot mask to what a campaign can hand out: Overhaul bits only, ranks contiguous inside each
+ * family (a rank without its predecessor is dropped, never filled in), at most `MAX_CAPSTONES` Rank III Capstone and
+ * `MAX_OVERHAUL_PICKS` picks (lowest bits kept first).
  */
 function sanitizeOverhaulMask(rawMask: number): number {
   let mask = 0;
@@ -684,7 +709,9 @@ function sanitizeOverhaulMask(rawMask: number): number {
   let capstones = 0;
   for (let i = 0; i < OVERHAUL_FAMILIES * OVERHAUL_RANKS && picks < MAX_OVERHAUL_PICKS; i++) {
     if ((rawMask & (1 << i)) === 0) continue;
-    if (i % OVERHAUL_RANKS === OVERHAUL_RANKS - 1) {
+    const rank = i % OVERHAUL_RANKS;
+    if (rank > 0 && (mask & (1 << (i - 1))) === 0) continue;
+    if (rank === OVERHAUL_RANKS - 1) {
       if (capstones >= MAX_CAPSTONES) continue;
       capstones += 1;
     }
@@ -701,8 +728,7 @@ export function applyPracticeSnapshotToPilot(pilot: RefitPilotView, snapshot: Pr
   const eligible: SystemModuleId[] = [];
   for (const id of snapshot.modules) {
     // `installPilotModules` applies the 6-bay / 1-Active caps after the eligibility filter.
-    const def = tables.systemModules[id];
-    if (def === undefined || !isModuleEligible(def, plane)) continue;
+    if (!Object.hasOwn(tables.systemModules, id) || !isModuleEligible(tables.systemModules[id], plane)) continue;
     if (eligible.includes(id)) continue;
     eligible.push(id);
   }

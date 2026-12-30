@@ -8,6 +8,7 @@ import type { BossId, ContentRegistry } from '@content/types';
 import type { DraftCommand, RefitSlotKind } from '@content/v07SimTypes';
 import { pushEvent } from '@sim/state/events';
 import type { WorldState } from '@sim/state/world';
+import { clampMedalChainToCap } from './economy';
 import {
   applyDraftCommand,
   openImmediateCrateOffer,
@@ -91,14 +92,19 @@ export function openSectorRefitOffer(world: WorldState, registry: ContentRegistr
 
 /**
  * Applies one replay-recorded `DraftCommand` to the active Refit Bay. Every invalid command is
- * rejected with zero mutation. Once no pilot has a slot left the bay closes and the world
+ * rejected with zero mutation, including one stamped for another tick. Once no pilot has a slot
+ * left the bay closes, the shared medal chain settles under the new builds' cap and the world
  * resumes `'Playing'`.
  */
 export function applyDraftCommandToWorld(world: WorldState, cmd: DraftCommand, registry: ContentRegistry): boolean {
-  if (world.phase !== 'RefitOffer' || !world.refitOffer.active) return false;
+  if (world.phase !== 'RefitOffer' || !world.refitOffer.active || cmd.atTick !== world.tick) return false;
   if (!applyDraftCommand(world, cmd, world.rules.threatRank, registry)) return false;
   const ev = pushEvent(world.events, 'retrofit_selected', world.tick, cmd.pilot);
   if (ev !== null) ev.kind = cmd.action;
-  if (!world.refitOffer.active) world.phase = 'Playing';
+  if (!world.refitOffer.active) {
+    // Only on close: mid-bay, the partner may still pick the Gold Rush this pilot just swapped out.
+    clampMedalChainToCap(world);
+    world.phase = 'Playing';
+  }
   return true;
 }

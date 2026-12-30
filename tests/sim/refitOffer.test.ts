@@ -728,9 +728,9 @@ describe('Refit Bay — Classic 10-stage cadence', () => {
       const before = structuredClone(world.refitOffer);
       const opened = openRefitOffer(world, stage, 'classic', 0, false, TABLES);
       if (stage === 9) {
-        // C10 has nothing to open: zero mutation, an (impossible) deferred crate is preserved.
+        // C10 opens its crates immediately and has no post-boss bay: a stale deferred crate is dropped, nothing else moves.
         expect(opened).toBe(false);
-        expect(world.refitOffer).toEqual(before);
+        expect(world.refitOffer).toEqual({ ...before, deferredCrateCount: 0 });
         continue;
       }
       const overhaul = stage % 2 === 0;
@@ -1313,7 +1313,8 @@ describe('Refit Bay — tick-0 injection', () => {
   it.each([
     [0b011_011_001, 0b011_011_001, 'a legal 5-pick build is kept'],
     [0b000_011_111, 0b000_011_111, 'a legal Capstone build is kept'],
-    [0b101_101_101, 0b001_001_101, 'only the first Capstone is kept'],
+    [0b101_101_101, 0b001_001_001, 'a Rank III without its Rank II is dropped'],
+    [0b011_111_111, 0b000_011_111, 'only the first Capstone is kept'],
     [0b011_011_011, 0b001_011_011, 'only the first 5 picks are kept'],
     [0b111_111_111, 0b000_011_111, 'at most 5 picks and 1 Capstone'],
     [(0b111_111 << 9) | 0b1, 0b1, 'Trophy Boon bits never come from a snapshot'],
@@ -1404,5 +1405,70 @@ describe('Refit Bay — empty states & integer purity', () => {
     visit(sf);
     expect(violations).toEqual([]);
     expect(contentImports.sort()).toEqual(['@content/doctrineKits', '@content/systemModules', '@content/types', '@content/v07SimTypes', '@content/weaponPlanes', '@content/weaponUpgrades']);
+  });
+});
+
+describe('Refit Bay — hostile and aliased inputs', () => {
+  const HOSTILE = ['toString', 'sys_active_stasis', 'sys_active_echo'] as unknown as SystemModuleId[];
+
+  it('an inherited property name is never a module, and at most one Active mounts', () => {
+    const bySnapshot = makePilot(0, 'wpn_beam');
+    applyPracticeSnapshotToPilot(bySnapshot, { weaponId: 'wpn_beam', weaponLevel: 4, upgradeMask: 0, modules: HOSTILE }, TABLES);
+    const byInstall = makePilot(0, 'wpn_beam');
+    installPilotModules(byInstall, HOSTILE, TABLES);
+    for (const pilot of [bySnapshot, byInstall]) {
+      expect(pilot.modules).toEqual(['sys_active_stasis']);
+      expect(pilot.moduleMask).toBe(moduleMaskOf(['sys_active_stasis']));
+    }
+  });
+
+  it("installPilotModules survives being handed the pilot's own module list", () => {
+    const pilot = makePilot(0, 'wpn_beam', { modules: ['sys_hull_heavy_plating', 'sys_tac_gold_rush'] });
+    const before = structuredClone(pilot);
+    installPilotModules(pilot, pilot.modules, TABLES);
+    expect(pilot).toEqual(before);
+  });
+
+  it('the Module card count comes from the Threat table handed in, not from a twin constant', () => {
+    expect(moduleOfferCountForThreat(5, TABLES)).toBe(MODULE_OFFER_COUNT_THREAT_5);
+    const tables: V07RefitTables = { ...TABLES, threatRanks: THREAT_RANKS.map((r, rank) => (rank === 5 ? { ...r, moduleOfferCount: 3 } : r)) };
+    expect(moduleOfferCountForThreat(5, tables)).toBe(3);
+    for (const [t, cards] of [[TABLES, 2], [tables, 3]] as const) {
+      const world = makeWorld(makePilot(0, 'wpn_beam'), null);
+      expect(openRefitOffer(world, 1, 'classic', 5, false, t)).toBe(true);
+      expect(world.refitOffer.pilots[0].moduleOptions).toHaveLength(cards);
+    }
+  });
+
+  it('an empty Module offer can always be left: with 0 rerolls, pick_0 skips the slot', () => {
+    const world = makeWorld(makePilot(0, 'wpn_beam', { moduleRerollsRemaining: 0 }), null);
+    openSyntheticSlot(world, 0, ['module']);
+    world.refitOffer.pilots[0].moduleOptions = [];
+    for (const action of ['pick_1', 'pick_2', 'reroll'] as const) expectRejected(world, cmd(0, action));
+    const modules = [...world.players[0].modules];
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(world.players[0].modules).toEqual(modules);
+    expect(world.refitOffer.active).toBe(false);
+  });
+});
+
+describe('Overhaul masks — a rank needs every rank below it', () => {
+  it('any raw 9-bit mask sanitizes to a legal contiguous build, and a legal build is untouched', () => {
+    let legal = 0;
+    for (let raw = 0; raw < 512; raw++) {
+      const pilot = makePilot(0, 'wpn_beam');
+      applyPracticeSnapshotToPilot(pilot, { weaponId: 'wpn_beam', weaponLevel: 4, upgradeMask: raw, modules: [] }, TABLES);
+      expect(isLegalUpgradeMask(pilot.upgradeMask), `raw ${raw}`).toBe(true);
+      expect(pilot.upgradeMask & ~raw, `raw ${raw} gained a rank`).toBe(0);
+      if (!isLegalUpgradeMask(raw)) continue;
+      legal += 1;
+      expect(pilot.upgradeMask).toBe(raw);
+    }
+    expect(legal).toBeGreaterThan(0);
+  });
+
+  it('isLegalUpgradeMask rejects gaps and everything outside bits 0..8', () => {
+    for (const mask of [0b010, 0b101, 0b100_000_000, 512, 1 << 15, 2 ** 32, -1, 0.5, NaN]) expect(isLegalUpgradeMask(mask), String(mask)).toBe(false);
+    for (const mask of [0, 0b1, 0b111, 0b011_011_001]) expect(isLegalUpgradeMask(mask), String(mask)).toBe(true);
   });
 });

@@ -70,6 +70,7 @@ import {
 } from '@sim/state/pools';
 import { INPUT_BIT } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
+import { hasLiveSolidWall, shotStoppedShortByWall } from '../stageMechanics';
 import {
   ANCHOR_MERGE_RADIUS_FX,
   ANCHOR_STATE,
@@ -587,10 +588,13 @@ function flameTouches(s: V07ShotSlotView, bx: number, by: number, br: number): b
 }
 
 /** The first primary or shield touching a destructible round between pulses. */
-function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletSlot): V07ShotSlotView | null {
+function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletSlot, solidWallLive: boolean): V07ShotSlotView | null {
   for (const shot of ctx.world.pools.playerShots) {
     if (!shot.active || shot.pilot !== pilot || !shot.ordnanceBreaker || shot.genDepth > 0 || shot.isInterceptor) continue;
-    if (shot.shotBehavior !== SHOT_BEHAVIOR.ANCHOR && flameTouches(shot, b.x, b.y, b.radiusFx)) return shot;
+    if (shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR || !flameTouches(shot, b.x, b.y, b.radiusFx)) continue;
+    // Shells stop on a solid blast wall later this tick; the orbiting flak ring is no shell and has no path.
+    if (solidWallLive && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT && shotStoppedShortByWall(ctx.world, shot, b.x, b.y)) continue;
+    return shot;
   }
   return null;
 }
@@ -659,12 +663,13 @@ function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: 
       damageSecondary(ctx, p, e, damage, 'shockwave');
     }
   }
+  const solidWallLive = hasLiveSolidWall(world);
   const liveBullets = world.pools.enemyBullets;
   for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
     const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none') continue;
     const pulsed = pulseRadiusFx > 0 && fxWithinRadius(p.x, p.y, b.x, b.y, pulseRadiusFx + b.radiusFx);
-    const shot = pulsed ? null : touchingFlame(ctx, p.pilot, b);
+    const shot = pulsed ? null : touchingFlame(ctx, p.pilot, b, solidWallLive);
     if (!pulsed && shot === null) continue;
     interceptBackdraft(ctx, p, b, shot);
     if (shot !== null && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT) {

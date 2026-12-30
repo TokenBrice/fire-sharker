@@ -38,7 +38,7 @@ import {
 } from '@sim/math/fixed';
 import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
-import { ENEMY_DEFAULTS, allocEnemy, freeSlot, type EnemySlot } from '../state/pools';
+import { ENEMY_DEFAULTS, allocEnemy, freeSlot, nextLiveBullet, type EnemySlot } from '../state/pools';
 import { initPilotPodTrail, type FormationSlot, type TimelineState, type WorldState } from '../state/world';
 import { ENTRY_STEP, pathEntryStep, spawnLeadInTicks } from './spawnLeadIn';
 
@@ -925,15 +925,15 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
     if (sectorDef.bossId === null) {
       t.scrollSpeedFx = 0;
       const bullets = world.pools.enemyBullets;
-      for (let i = 0; i < bullets.length; i++) {
-        if (bullets[i]?.active) freeSlot(bullets, i);
-      }
+      for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) freeSlot(bullets, i);
       // As on a boss defeat, a pilot frozen in the deathbomb window flies the clear instead of dying after it.
       for (const p of world.players) {
         if (p.status !== 'PendingDeathbomb') continue;
         p.status = 'Alive';
         p.deathbombWindowTicks = 0;
         p.iFrames = maxInt(p.iFrames, RESPAWN_IFRAMES_TICKS);
+        // The death is forgiven, the hit is not.
+        t.sectorNoHitValid = false;
       }
     }
     pushEvent(world.events, 'sector_cleared', world.tick);

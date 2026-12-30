@@ -1,9 +1,11 @@
 // Fire Sharker — Core Sector 8 boss table (per-sector split of the Core V2 barrel; the S8 lane owns this file in Waves 2–3).
 // Rebuilt from the legacy Tempest Supercarrier in Core V2 Wave 2 (D-079/D-080/D-084) as TEMPEST MAW:
 //   P1 (100–65%) Tentacle Sweep & Mine-Feed — lashers hurl curved brine needles, grappler claws grip destructible
-//     storm mines (shoot a gripped mine: x3 detonation on the holder), siphons arc a telegraphed storm tether.
-//   P2 (65–30%)  Sonar Dive — presenceCycle dives with 48t sonar warnings, storm-skiff escorts gated on the
-//     siphons, T4 twin cross-mantle lightning (minThreatRank 4).
+//     storm mines (shoot a gripped mine: x3 detonation on the holder), siphons arc a telegraphed storm tether. The
+//     Sonar Dive already runs in this phase (`phaseIndex` 0): the 48t sonar warning (presence 2) starts at elapsed tick
+//     331 and the hull is under (presence 3) for 90 ticks from tick 379.
+//   P2 (65–30%)  Sonar Dive, continued — presenceCycle keeps diving with 48t sonar warnings, storm-skiff escorts gated
+//     on the siphons, T4 twin cross-mantle lightning (minThreatRank 4).
 //   P3 (30–0%)   Maelstrom Eye — alternating hurricane windEvent every 200t (<= 80 fx/t, >= 48t telegraph), spiral
 //     torrents from the exposed mantle eye and T5-tightened tether / wind telegraphs (24t floor).
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.

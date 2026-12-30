@@ -120,10 +120,11 @@ export function clampPilotResourcesToStats(pilot: { shieldCharges: number; bombs
 /**
  * Re-bases Module-unit resources after a re-derive from `prevFlags` (call before `clampPilotResourcesToStats`):
  * gaining Split Charges turns each held bomb into two half-charges, losing it floors the halves back to whole bombs,
- * and gaining Stasis Field installs a full gauge. Never grants anything else.
+ * gaining Stasis Field installs a full gauge, and losing Phantom Echo or Hijack Tether drops their live hologram or
+ * wingman. Never grants anything else.
  */
 export function rebaseModuleResources(
-  pilot: { bombs: number; stasisGauge?: number; combatStats: PilotStatBlock },
+  pilot: { bombs: number; stasisGauge?: number; echoTicks?: number; wingmanActive?: boolean; combatStats: PilotStatBlock },
   prevFlags: number,
 ): void {
   const flags = pilot.combatStats.systemFlags;
@@ -135,4 +136,7 @@ export function rebaseModuleResources(
   if (pilot.stasisGauge !== undefined && (flags & stasis) !== 0 && (prevFlags & stasis) === 0) {
     pilot.stasisGauge = SYSTEM_MODULE_PARAMS.stasisGaugeMax;
   }
+  const lost = prevFlags & ~flags;
+  if (pilot.echoTicks !== undefined && (lost & SYS_FLAG.PHANTOM_ECHO) !== 0) pilot.echoTicks = 0;
+  if (pilot.wingmanActive !== undefined && (lost & SYS_FLAG.HIJACK_TETHER) !== 0) pilot.wingmanActive = false;
 }

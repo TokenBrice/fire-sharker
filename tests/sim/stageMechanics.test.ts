@@ -71,10 +71,13 @@ import {
   segmentHitsSolidWall,
   spawnSolidWall,
   stepStageMechanics,
+  shotStoppedShortByWall,
+  solidWallBlocksSegment,
   triggerStageOnDeath,
   trophyThermalSlowBpsAt,
   TRENCH_MIN_CORRIDOR_FX,
   WALL_SPAWN_TELEGRAPH_TICKS,
+  wallExitThreatened,
 } from '@sim/systems/stageMechanics';
 import {
   initSectorTimeline,
@@ -2551,5 +2554,198 @@ describe('v0.9.0 Phase 1 — timeline', () => {
     expect(slot(8)).toBeUndefined();
     recordFormationSpawnDropped(t, 8, 2, false);
     expect(slot(8)).toBeUndefined();
+  });
+});
+
+describe('blast-wall exits are judged as Step 7 will see them', () => {
+  const REG = registryWith([], sector([segment()]));
+  const EXIT = { x: 30_000, y: 40_000 } as const;
+  const HIT_R = 512;
+
+  function quiet(): WorldState {
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    placePilot(world, 10_000, 100_000);
+    return world;
+  }
+
+  function wall(world: WorldState, x: number, y: number, halfWFx: number, halfHFx: number, extra: Partial<HazardSlot> = {}): HazardSlot {
+    const h = at(world.pools.hazards, allocHazard(world));
+    return Object.assign(h, {
+      kind: 'solid_wall', shape: 'rect', x, y, halfWFx, halfHFx, vx: 0, vy: 0, telegraphTicks: 0, remainingTicks: 600, maxTicks: 600, ownerUid: -1, ...extra,
+    });
+  }
+
+  function round(world: WorldState, x: number, y: number, vx: number, vy: number, extra: Partial<BulletSlot> = {}): BulletSlot {
+    const b = at(world.pools.enemyBullets, allocEnemyBullet(world));
+    return Object.assign(b, { x, y, vx, vy, radiusFx: 256, damageSub: 100, maxAgeTicks: 600, ...extra });
+  }
+
+  const threatened = (world: WorldState): boolean => wallExitThreatened(world, EXIT.x, EXIT.y, HIT_R, REG);
+
+  it('a bullet that clears the wall corner during the push tick threatens the exit behind it', () => {
+    const world = quiet();
+    // The wall hides the exit from where the round is now, not from where it ends its step.
+    wall(world, 26_000, 41_950, 512, 1_000);
+    const b = round(world, 22_000, 42_000, 8_000, -2_600);
+    expect(segmentHitsSolidWall(world, b.x, b.y, EXIT.x, EXIT.y), 'covered at the start of the step').toBe(true);
+    expect(segmentHitsSolidWall(world, b.x, b.y, b.x + b.vx, b.y + b.vy), 'the flight itself clears the wall').toBe(false);
+    expect(threatened(world)).toBe(true);
+    // The same round flying into the wall is stopped by it.
+    b.vy = -2_000;
+    expect(segmentHitsSolidWall(world, b.x, b.y, b.x + b.vx, b.y + b.vy)).toBe(true);
+    expect(threatened(world)).toBe(false);
+  });
+
+  it('a wall on its last live tick is gone by the collision step and covers nothing', () => {
+    for (const [remainingTicks, exposed] of [[1, true], [2, false]] as const) {
+      const world = quiet();
+      wall(world, EXIT.x - 2_000, EXIT.y, 256, 8_000, { remainingTicks });
+      round(world, EXIT.x - 4_000, EXIT.y, 3_800, 0);
+      expect(threatened(world), `remainingTicks ${remainingTicks}`).toBe(exposed);
+    }
+  });
+
+  it('a Stasis-slowed expiring mine that stops short of the wall still reaches the exit with its blast', () => {
+    const world = quiet();
+    wall(world, EXIT.x, EXIT.y - 6_000, 8_000, 256);
+    // At full speed it dies on the wall; slowed it goes off in front of it, inside blast range of the exit.
+    const mine = round(world, EXIT.x, EXIT.y - 3_000, 0, -4_000, { ordnanceKind: 'mine', maxAgeTicks: 600, ageTicks: 599 });
+    expect(REG.ordnance.mine!.blastRadiusFx).toBeGreaterThan(3_000);
+    expect(segmentHitsSolidWall(world, mine.x, mine.y, mine.x, mine.y + mine.vy)).toBe(true);
+    expect(threatened(world), 'nothing slows it').toBe(false);
+    pilotOf(world).stasisActive = true;
+    expect(threatened(world), 'Stasis bubble live').toBe(true);
+  });
+});
+
+describe('solid walls against fast shots', () => {
+  const REG = registryWith([], sector([segment()]));
+  const X = 34_560;
+  const Y = 40_000;
+
+  function walled(halfWFx: number, halfHFx: number): WorldState {
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    const h = at(world.pools.hazards, allocHazard(world));
+    Object.assign(h, { kind: 'solid_wall', shape: 'rect', x: X, y: Y, halfWFx, halfHFx, vx: 0, telegraphTicks: 0, remainingTicks: 600, maxTicks: 600, ownerUid: -1 });
+    return world;
+  }
+
+  it('a 1 px wall stops a shot of any speed, whatever its length or phase', () => {
+    const world = walled(8_192, 128);
+    for (const length of [2_000, 20_000, 90_000, 400_000]) {
+      for (const phase of [1, 517, 1_023, 1_999]) {
+        expect(solidWallBlocksSegment(world, X, Y + phase, X, Y + phase - length, 0), `length ${length} phase ${phase}`).toBe(true);
+        expect(solidWallBlocksSegment(world, X, Y + 200 + phase, X, Y + 200 + phase + length, 0), 'flying away').toBe(false);
+      }
+    }
+  });
+
+  it('a diagonal shot grazing a corner is judged by true distance: inside its radius hits, outside passes', () => {
+    const world = walled(2_048, 2_048);
+    const corner = { x: X + 2_048, y: Y + 2_048 };
+    // A 45° line whose closest approach to the corner is `gap` px-Fx away along the diagonal.
+    const crosses = (gap: number, radiusFx: number): boolean => {
+      const cx = corner.x + gap;
+      const cy = corner.y + gap;
+      return solidWallBlocksSegment(world, cx - 6_000, cy + 6_000, cx + 6_000, cy - 6_000, radiusFx);
+    };
+    // gap 400 on each axis = 566 away.
+    expect(crosses(400, 560)).toBe(false);
+    expect(crosses(400, 570)).toBe(true);
+    expect(crosses(0, 0)).toBe(true);
+    // The square corner of an inflated box would have counted this one.
+    expect(crosses(400, 420)).toBe(false);
+  });
+
+  it('a primary ordnance breaker cuts what stands in front of the wall, never what it hides; a Rail slug ignores it', () => {
+    const cut = (mineY: number, coreArmorBypass = false): boolean => {
+      const world = walled(8_192, 256);
+      const mine = at(world.pools.enemyBullets, allocEnemyBullet(world));
+      Object.assign(mine, { x: X, y: mineY, vx: 0, vy: 0, radiusFx: 768, ordnanceKind: 'mine', hpSub: 100, maxHpSub: 100, maxAgeTicks: 600 });
+      const shot = at(world.pools.playerShots, allocPlayerShot(world)) as ShotSlot;
+      const from = Y + 4_000;
+      Object.assign(shot, {
+        pilot: 0, weaponId: 'wpn_spread', x: X, y: Y - 4_000, prevX: X, prevY: from, originX: X, originY: from, vx: 0, vy: -8_000,
+        radiusFx: 256, damageSub: 5_000, pierceRemaining: 0, maxAgeTicks: 9, rangeFx: 200_000, ordnanceBreaker: true, coreArmorBypass,
+      });
+      expect(shotStoppedShortByWall(world, shot, mine.x, mine.y)).toBe(mineY < Y && !coreArmorBypass);
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      return !mine.active;
+    };
+    expect(cut(Y + 2_000), 'in front').toBe(true);
+    expect(cut(Y - 2_500), 'behind').toBe(false);
+    expect(cut(Y - 2_500, true), 'behind, Rail slug').toBe(true);
+  });
+});
+
+describe('split mines, relay shields and reflector range', () => {
+  it('a split mine lives exactly `maxAgeTicks` live ticks after its arming telegraph', () => {
+    const maxAgeTicks = 40;
+    const split = { count: 2, spreadAng: 512, speedFx: 256, brakeAfterTicks: 4, chainRadiusFx: 0, damageSub: 100, radiusFx: 512, maxAgeTicks };
+    const REG = registryWith([enemy('sm_split_clock', { splitOnDeath: split })], sector([segment()]));
+    const world = makeWorld(REG);
+    const unit = spawnUnit(world, REG, 'sm_split_clock' as EnemyId, 34_560, 25_600);
+    placePilot(world, 34_560, 110_000);
+    pilotOf(world).iFrames = 100_000;
+    unit.hpSub = 0;
+    tick(world, REG, 1);
+    const mines = activeBullets(world);
+    expect(mines).toHaveLength(2);
+    tickUntil(world, REG, () => world.hitStopTicks === 0 && mines.every((b) => b.telegraphTicks === 0), 60);
+    const age = mines[0]!.ageTicks;
+    let live = 0;
+    while (mines[0]!.active && live < 500) {
+      const frozen = world.hitStopTicks > 0;
+      tick(world, REG, 1);
+      if (!frozen) live += 1;
+    }
+    // `age` is what the clock already read on the arming tick (0 or 1).
+    expect(age).toBeLessThanOrEqual(1);
+    expect(live + age).toBe(maxAgeTicks);
+  });
+
+  it('a relay shield scales direct shots only: splash and burn bypass it on purpose', () => {
+    const REG = registryWith(
+      [
+        enemy('sm_relay_doc', { shieldRelay: { drBps: 7_000, radiusFx: 20_480, maxAllies: 2, staggerTicks: 45 }, maxHpSub: 1_000_000 }),
+        enemy('sm_ally_doc', { maxHpSub: 1_000_000 }),
+      ],
+      sector([segment()]),
+    );
+    const world = makeWorld(REG);
+    spawnUnit(world, REG, 'sm_relay_doc' as EnemyId, 34_560, 25_600);
+    const ally = spawnUnit(world, REG, 'sm_ally_doc' as EnemyId, 44_800, 25_600);
+    tick(world, REG, 1);
+    expect(ally.shieldedByUid).toBeGreaterThan(0);
+    let hp = ally.hpSub;
+    fireShotAt(world, REG, ally.x, ally.y, 10_000);
+    expect(hp - ally.hpSub, 'direct shot').toBe(3_000);
+    hp = ally.hpSub;
+    const ctx = getLiveOverhaulContext(world, REG);
+    ctx.damageEnemy(pilotOf(world), ally, 10_000, 'splash');
+    expect(hp - ally.hpSub, 'splash').toBe(10_000);
+    hp = ally.hpSub;
+    ctx.applyBurn(ally, 0, 6_000, 30);
+    stepPlayerDamageAndKills(world, REG, ctx);
+    expect(hp - ally.hpSub, 'one burn tick').toBe(100);
+  });
+
+  it('the reflector minimum range comes from the authored stance, not a twin constant', () => {
+    const authored = CONTENT_REGISTRY.enemies.enemy_mirror_escort;
+    const range = 20_000;
+    const REG = registryWith([{ ...authored, directionalArmor: { ...authored.directionalArmor!, reflectorMinRangeFx: range } }], sector([segment()]));
+    const answers = (registry: ContentRegistry, distance: number): boolean => {
+      const world = makeWorld(registry);
+      const unit = spawnUnit(world, registry, authored.id, 34_560, 25_600);
+      unit.stanceTicks = 10;
+      unit.poseAngle1024 = 256;
+      return reflectorAnswers(world, registry, unit, unit.x, unit.y + distance) !== null;
+    };
+    const shipped = authored.directionalArmor!.reflectorMinRangeFx!;
+    expect(shipped).toBeLessThan(range);
+    expect([answers(CONTENT_REGISTRY, shipped - 1), answers(CONTENT_REGISTRY, shipped)]).toEqual([false, true]);
+    expect([answers(REG, range - 1), answers(REG, range)]).toEqual([false, true]);
   });
 });

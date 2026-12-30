@@ -61,6 +61,7 @@ import {
 } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
+import { computeSortieMultiplierBps } from '@sim/systems/economy';
 import {
   ANCHOR_STATE,
   FLAMER_BEHAVIOR,
@@ -1777,5 +1778,51 @@ describe('v0.9.0 Phase 1 Cobalt Glaive regressions', () => {
     expect(hitSolarBoosted, 'disc preserves Solar Flare +50% boost on stage hit').toBe(true);
     expect(world.economy.score - score0).toBeGreaterThanOrEqual(CHAKRAM_CATCH_SCORE);
     expect(p1.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS], '3 -> 4 on relay catch, zero loss on offscreen exit').toBe(4);
+  });
+});
+
+describe('KX-6 catch pay and drop grace', () => {
+  it('a kinetic catch pays its Score through the sortie multiplier: +250 becomes +625 at ×2.5', () => {
+    const world = makeWorld(0);
+    world.economy.medalChainBps = 15_000;
+    expect(computeSortieMultiplierBps(world, QUIET)).toBe(25_000);
+    const p = world.players[0];
+    makeReturningDisc(world, p.x / PX, p.y / PX - 20);
+    const before = world.economy.score;
+    for (let t = 0; t < 12 && world.economy.score === before; t++) stepWorld(world, 0, 0, QUIET);
+    expect(CHAKRAM_CATCH_SCORE).toBe(250);
+    expect(world.economy.score - before).toBe(625);
+  });
+
+  it.each([
+    ['base', 0, CHAKRAM_MISS_CATCH_GRACE_BASE_TICKS],
+    ['Catch Chain', fam(1, 2), CHAKRAM_MISS_CATCH_GRACE_CHAIN_TICKS],
+  ] as const)('the %s drop grace lasts its full live ticks across 4 t + 2 t of hit-stop', (_label, mask, grace) => {
+    /** Tempo left after a core disc leaves the field `liveTicks` live ticks after a catch. */
+    const tempoAfterDrop = (liveTicks: number, hitStop: boolean): number => {
+      const world = makeWorld(mask);
+      const p = world.players[0];
+      p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS] = 3;
+      p.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = 1_000;
+      p.overhaulRegs[CHAKRAM_REG.LAST_CATCH_ANY_TICK] = world.tick + 1;
+      for (let live = 0; live < liveTicks; live++) {
+        if (hitStop && (live === 3 || live === 9)) {
+          const freeze = live === 3 ? 4 : 2;
+          world.hitStopTicks = freeze;
+          for (let i = 0; i < freeze; i++) stepWorld(world, FOCUS, 0, QUIET);
+        }
+        stepWorld(world, 0, 0, QUIET);
+      }
+      // Past the left edge and still flying outward: a drop on the very next live tick.
+      const disc = makeReturningDisc(world, -10, 200, { mask });
+      disc.vx = -512;
+      stepWorld(world, 0, 0, QUIET);
+      expect(disc.active, 'the disc left the field').toBe(false);
+      return p.overhaulRegs[CHAKRAM_REG.TEMPO_STACKS]!;
+    };
+    for (const hitStop of [false, true]) {
+      expect(tempoAfterDrop(grace - 1, hitStop), `last grace tick, hitStop=${hitStop}`).toBe(3);
+      expect(tempoAfterDrop(grace, hitStop), `first tick past it, hitStop=${hitStop}`).toBe(2);
+    }
   });
 });

@@ -758,28 +758,58 @@ function createEnemyBullets(): EnemyBulletSlot[] {
   return Object.defineProperty(pool, 'liveBits', { value: bits });
 }
 
+type LiveBitsPool = readonly EnemyBulletSlot[] & { readonly liveBits?: Int32Array };
+
 /**
  * Index of the first live bullet at or after `from`, or `pool.length` when there is none. Walks the live bits, so a
  * per-tick scan skips idle slots without touching them. Order matches a plain index scan, and each call reads the
- * current state, so bullets spawned or retired mid-loop behave as they do with an `active` check.
+ * current state, so bullets spawned or retired mid-loop behave as they do with an `active` check. A negative `from`
+ * scans from slot 0.
  */
 export function nextLiveBullet(pool: readonly EnemyBulletSlot[], from: number): number {
-  const { liveBits } = pool as readonly EnemyBulletSlot[] & { readonly liveBits?: Int32Array };
+  const start = from < 0 ? 0 : from;
+  const { liveBits } = pool as LiveBitsPool;
   if (liveBits === undefined) {
     // Hand-built pools carry no live bits.
-    let i = from;
+    let i = start;
     while (i < pool.length && !at(pool, i).active) i++;
     return i;
   }
-  let word = from >>> 5;
+  let word = start >>> 5;
   if (word >= liveBits.length) return pool.length;
-  let live = liveBits[word]! & (-1 << (from & 31));
+  let live = liveBits[word]! & (-1 << (start & 31));
   while (live === 0) {
     word++;
     if (word >= liveBits.length) return pool.length;
     live = liveBits[word]!;
   }
   return (word << 5) + lowestSetBit(live);
+}
+
+/**
+ * First idle bullet slot at or after `start`, wrapping once past the end, or `-1` when every slot is live. Walks the
+ * inverted live bits, so neither a dense run nor a full pool is read slot by slot.
+ */
+function firstFreeBullet(pool: readonly EnemyBulletSlot[], start: number): number {
+  const len = pool.length;
+  const { liveBits } = pool as LiveBitsPool;
+  if (liveBits === undefined) {
+    const ahead = findFree(pool, start, len);
+    return ahead !== -1 ? ahead : findFree(pool, 0, start);
+  }
+  if ((at(pool, 0) as CountedBullet).counter.count >= len) return -1;
+  const words = liveBits.length;
+  const first = start >>> 5;
+  // The start word is visited twice: its high bits first, its remaining low bits after the wrap.
+  for (let step = 0; step <= words; step++) {
+    const word = first + step < words ? first + step : first + step - words;
+    let free = ~liveBits[word]!;
+    if (step === 0) free &= -1 << (start & 31);
+    if (free === 0) continue;
+    const index = (word << 5) + lowestSetBit(free);
+    if (index < len) return index;
+  }
+  return -1;
 }
 
 export function createPools(): SimPools {
@@ -914,14 +944,7 @@ export function allocEnemyBullet(host: PoolHost): number {
   const rawCursor = host.bulletAllocCursor ?? 0;
   const start = rawCursor >= 0 && rawCursor < len ? rawCursor : 0;
 
-  let chosen = -1;
-  for (let offset = 0; offset < len; offset++) {
-    const idx = start + offset < len ? start + offset : start + offset - len;
-    if (!at(pool, idx).active) {
-      chosen = idx;
-      break;
-    }
-  }
+  let chosen = firstFreeBullet(pool, start);
 
   if (chosen === -1) {
     let oldest = -1;

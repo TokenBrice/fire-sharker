@@ -44,7 +44,8 @@
  *   4 = `GUILLOTINE_COUNTER`   focused throws since last Glaive Guillotine (`0..everyNth - 1`)
  *   5 = `LAST_PARTNER_PAY_TICK``world.tick + 1` of last non-Chakram relay partner payout
  *   6 = `LAST_TEMPO_MISS_TICK` `world.tick + 1` of last `-1` missed-core Tempo penalty (`10t` rate limit)
- *   7 = `LAST_CATCH_ANY_TICK`  `world.tick + 1` of most recent core catch (`18t` base / `30t` Catch Chain drop buffer)
+ *   7 = `LAST_CATCH_ANY_TICK`  `world.tick + 1` of most recent core catch (`18t` base / `30t` Catch Chain drop buffer;
+ *                              hit-stop slides it, see `slideTimestampDuringHitStop`)
  *
  * Per-shot marks on primary `STANDARD` Chakram discs:
  *   `orbitAngleAng` = packed `bossVolleyVariant`: `(skewAng << 4) | (isGuillotineVolley << 3) | (tempoStacks & 7)`
@@ -90,6 +91,7 @@ import {
 import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { creditCapacitor } from '../capacitor';
+import { addScore, type ScoreTables } from '../economy';
 import { pushSlowField } from '../overhaulCore';
 import {
   ANCHOR_STATE,
@@ -509,7 +511,7 @@ function triggerKineticCatch(
     if (paidCatch) {
       markRecipientCatchPay(regs, plane, tick);
       creditCapacitor(ctx.world, plane, CHAKRAM_CATCH_CAP_RAW, 'catch');
-      ctx.world.economy.score += CHAKRAM_CATCH_SCORE;
+      addScore(ctx.world, CHAKRAM_CATCH_SCORE, ctx.tables as ScoreTables);
     }
     if (relayPartner === null && (paidCatch || gainedTempo)) {
       ctx.emitProc(p, 'chakram_catch', plane.x, plane.y);

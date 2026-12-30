@@ -18,8 +18,12 @@ import {
   PLAYER_MIN_Y_FX,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_MULT,
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
+  WASP_BOMB_PICKUP_CAP_RAW,
+  WASP_BOMB_PICKUP_SCORE,
+  WASP_BOMB_PICKUP_SCORE_SHIELD_FULL,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import { clampInt, divTrunc, fxAimVelocityInto, fxWithinRadius, maxInt, minInt, scaleBps, type FxVec2 } from '@sim/math/fixed';
@@ -55,9 +59,11 @@ const MEDAL_DEFAULT_SCORE = 200;
 export const POWER_SURPLUS_SCORE = 1_000;
 const POWER_SURPLUS_CAPACITOR = 30_000;
 /** Volt Wasp (`no_bomb_bay`) bomb pickup conversion: Score (+ more when the shield is already full) and raw Capacitor. */
-export const NO_BAY_BOMB_SCORE = 1_500;
-export const NO_BAY_BOMB_SCORE_SHIELD_FULL = 3_000;
-export const NO_BAY_BOMB_CAPACITOR = 120_000;
+export {
+  WASP_BOMB_PICKUP_SCORE as NO_BAY_BOMB_SCORE,
+  WASP_BOMB_PICKUP_SCORE_SHIELD_FULL as NO_BAY_BOMB_SCORE_SHIELD_FULL,
+  WASP_BOMB_PICKUP_CAP_RAW as NO_BAY_BOMB_CAPACITOR,
+};
 /** Hit-stop freeze ticks on weapon level-up (4 t on MAX, 2 t on intermediate levels). */
 export const LEVEL_UP_HITSTOP_TICKS = 2;
 export const MAX_LEVEL_HITSTOP_TICKS = 4;
@@ -66,9 +72,13 @@ const MAGNET_PULL_SPEED_FX = 6_400;
 /** Gold Rush: medals caught above this line (top third of the playfield) advance the chain twice. */
 const GOLD_RUSH_TOP_Y_FX = divTrunc(PLAYFIELD_H_FX, 3);
 
+/** Registry slice the sortie multiplier reads. Weapon contexts carry the live registry behind a narrower type. */
+export type ScoreTables = Partial<Pick<ContentRegistry, 'threatRanks'>>;
+
 /** Gold Rush lifts the sortie-multiplier cap by as much as it lifts the medal chain, so the longer chain pays. */
-export function computeSortieMultiplierBps(world: WorldState, registry: ContentRegistry): number {
-  const threatCapBps = threatRankDef(registry, world.rules.threatRank).sortieMultCapBps;
+export function computeSortieMultiplierBps(world: WorldState, registry: ScoreTables): number {
+  const threatRanks = registry.threatRanks;
+  const threatCapBps = threatRanks === undefined ? 0 : threatRankDef({ threatRanks }, world.rules.threatRank).sortieMultCapBps;
   const capBps = maxInt(world.rules.sortieMultCapBps, threatCapBps) + medalChainMaxBps(world) - MEDAL_CHAIN_MAX_BPS;
   return clampInt(
     BPS_ONE + world.economy.medalChainBps + world.economy.grazeMomentumBps - world.economy.shatterDebtBps,
@@ -78,7 +88,7 @@ export function computeSortieMultiplierBps(world: WorldState, registry: ContentR
 }
 
 /** Credits Score through the sortie multiplier (every enemy / boss / sector / pickup payout lands here). */
-export function addScore(world: WorldState, basePoints: number, registry: ContentRegistry): void {
+export function addScore(world: WorldState, basePoints: number, registry: ScoreTables): void {
   world.economy.score += scaleBps(basePoints, computeSortieMultiplierBps(world, registry));
 }
 
@@ -275,7 +285,13 @@ export function medalChainMaxBps(world: WorldState): number {
   return isGoldRushActive(world) ? SYSTEM_MODULE_PARAMS.goldRushChainMaxBps : MEDAL_CHAIN_MAX_BPS;
 }
 
-const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
+/** Settles the medal chain and its shatter debt under the current ceiling (a swapped-out Gold Rush lowers it). */
+export function clampMedalChainToCap(world: WorldState): void {
+  const max = medalChainMaxBps(world);
+  const economy = world.economy;
+  economy.medalChainBps = minInt(economy.medalChainBps, max);
+  economy.shatterDebtBps = minInt(economy.shatterDebtBps, max);
+}
 
 /** Pay each pilot once. Close air support doubles only the shooter's raw share, before chassis scaling. */
 export function creditKillCapacitor(world: WorldState, capacitorValue: number, closeAirShooter: PlayerState | null = null): void {
@@ -371,8 +387,8 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
       if (maxBombs <= 0) {
         // No bomb bay (Volt Wasp): never wasted — pays Score and raw Capacitor through the normal gates.
         const shieldFull = collector.shieldCharges >= collector.combatStats.maxShieldCharges;
-        addScore(world, shieldFull ? NO_BAY_BOMB_SCORE_SHIELD_FULL : NO_BAY_BOMB_SCORE, registry);
-        creditCapacitor(world, collector, NO_BAY_BOMB_CAPACITOR, 'medal');
+        addScore(world, shieldFull ? WASP_BOMB_PICKUP_SCORE_SHIELD_FULL : WASP_BOMB_PICKUP_SCORE, registry);
+        creditCapacitor(world, collector, WASP_BOMB_PICKUP_CAP_RAW, 'medal');
       } else if (collector.bombs >= maxBombs) {
         addScore(world, 1_000, registry);
       } else {

@@ -20,6 +20,15 @@ import {
   CHAKRAM_TEMPO_DMG_PER_STACK_BPS,
   CHAKRAM_TEMPO_MAX_STACKS,
   CHAKRAM_TEMPO_SPEED_PER_STACK_BPS,
+  WASP_BOMB_PICKUP_SCORE,
+  WASP_BOMB_PICKUP_SCORE_SHIELD_FULL,
+  WASP_BOMB_PICKUP_CAP_RAW,
+  WASP_OVERFLOW_SCORE_STEP_CAP,
+  WASP_OVERFLOW_SCORE_BURST,
+  SHRIKE_CLOSE_AIR_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_BPS,
+  SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_MULT,
 } from '../sim/constants';
 import type { WeaponId } from './types';
 
@@ -95,21 +104,18 @@ export interface WeaponPlaneDef {
 /* Chassis rule tuning (declarative, hashed into BASE_CONTENT and consumed by the sim). */
 /* ------------------------------------------------------------------ */
 
-/** `no_bomb_bay` (Volt Wasp): bomb pickups pay Score + raw Capacitor instead of a bomb. */
-export const WASP_BOMB_PICKUP_SCORE = 1_500;
-/** `no_bomb_bay`: bomb pickup Score when the shield is already full. */
-export const WASP_BOMB_PICKUP_SCORE_SHIELD_FULL = 3_000;
-/** `no_bomb_bay`: raw Capacitor credited per bomb pickup (routed through normal i-frame/lockout gates). */
-export const WASP_BOMB_PICKUP_CAP_RAW = 120_000;
-/** `no_bomb_bay`: every this much full-shield Capacitor overflow pays one Score burst. */
-export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;
-/** `no_bomb_bay`: Score burst paid per `WASP_OVERFLOW_SCORE_STEP_CAP` overflow (0 DPS, 0 bombs). */
-export const WASP_OVERFLOW_SCORE_BURST = 5_000;
-/** Cyan Shrike: raw kill Capacitor for non-boss air and ground kills within 144 px, doubled within 64 px. */
-export const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
-export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
-export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
-export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
+/** Volt Wasp (`no_bomb_bay`) and Cyan Shrike (`close_air_support`) tuning (single source of truth in `src/sim/constants.ts`). */
+export {
+  WASP_BOMB_PICKUP_SCORE,
+  WASP_BOMB_PICKUP_SCORE_SHIELD_FULL,
+  WASP_BOMB_PICKUP_CAP_RAW,
+  WASP_OVERFLOW_SCORE_STEP_CAP,
+  WASP_OVERFLOW_SCORE_BURST,
+  SHRIKE_CLOSE_AIR_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_BPS,
+  SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_MULT,
+};
 /** `kinetic_catch` (Cobalt Glaive): catching returning core blades stacks Kinetic Tempo (0..5: +25% dmg, +10% rate, +20% speed) + Cap/Score (single source of truth in `src/sim/constants.ts`, hashed via `CHASSIS_RULE_PARAMS`). */
 export {
   CHAKRAM_CATCH_RADIUS_FX,

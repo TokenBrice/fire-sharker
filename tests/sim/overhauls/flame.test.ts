@@ -35,6 +35,7 @@ import {
   allocBossEnemy,
   allocEnemy,
   allocEnemyBullet,
+  allocHazard,
   enemyJammedAt,
   type EnemyBulletSlot,
   type EnemySlot,
@@ -1553,5 +1554,43 @@ describe('wpn_flame determinism', () => {
     const a = run();
     expect(a).toHaveLength(7);
     expect(run()).toEqual(a);
+  });
+});
+
+describe('wpn_flame — a solo death and solid walls', () => {
+  it('an unshielded solo death retires every Drop Mine and Flak Ring shield on the respawn tick', () => {
+    const world = makeWorld(fam(NAPALM, 2) | fam(BACKDRAFT, 3));
+    const p = world.players[0];
+    p.iFrames = 100_000;
+    for (let t = 0; t < 240 && plantedAnchors(world).length < 2; t++) step(world, FIRE | (t % 40 < 20 ? INPUT_BIT.LEFT : INPUT_BIT.RIGHT));
+    expect(plantedAnchors(world).length).toBeGreaterThanOrEqual(2);
+    expect(orbiters(world).length).toBeGreaterThan(0);
+    Object.assign(p, { lives: 3, bombs: 0, shieldCharges: 0, iFrames: 0 });
+    const killer = spawnOrdnance(world, 0, 0, 'none');
+    killer.x = p.x;
+    killer.y = p.y;
+    step(world, 0);
+    expect([p.status, p.lives]).toEqual(['Alive', 2]);
+    expect([plantedAnchors(world).length, orbiters(world).length]).toEqual([0, 0]);
+  });
+
+  it('Flak Screen shells never cut a mine behind a live solid wall; a warning wall and a round in front of it are no cover', () => {
+    const cut = (telegraphTicks: number, mineYPx: number): boolean => {
+      const world = makeWorld(fam(BACKDRAFT, 1));
+      // The first live tick opens the segment, which clears every stage-owned wall.
+      step(world, 0);
+      world.players[0].overhaulRegs[6] = 10_000; // No BASTION pulse: only shell contact may cut.
+      const mine = spawnOrdnance(world, PLAYER_X_PX, mineYPx, 'mine');
+      const wall = world.pools.hazards[allocHazard(world)]!;
+      Object.assign(wall, {
+        kind: 'solid_wall', shape: 'rect', x: PLAYER_X_PX * PX, y: (PLAYER_Y_PX - 60) * PX, halfWFx: 60 * PX, halfHFx: 3 * PX,
+        vx: 0, telegraphTicks, remainingTicks: 10_000, maxTicks: 10_000, ownerUid: -1,
+      });
+      for (let t = 0; t < 40 && mine.active; t++) step(world, FIRE);
+      return !mine.active;
+    };
+    expect(cut(0, PLAYER_Y_PX - 80), 'behind the live wall').toBe(false);
+    expect(cut(10_000, PLAYER_Y_PX - 80), 'wall still telegraphing').toBe(true);
+    expect(cut(0, PLAYER_Y_PX - 40), 'in front of the wall').toBe(true);
   });
 });

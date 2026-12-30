@@ -909,3 +909,22 @@ describe('boss phase adds', () => {
     expect(coopBoss.spawnCursor).toBe(0);
   });
 });
+
+describe('boss kill — a pilot frozen in the deathbomb window', () => {
+  it('is saved by the kill, but the lethal hit still voids the no-hit clear', () => {
+    for (const hit of [true, false]) {
+      const world = spawnBossWorld('solo');
+      world.boss.entryRemainingTicks = 0;
+      const p = p1(world);
+      if (hit) {
+        p.status = 'PendingDeathbomb';
+        p.deathbombWindowTicks = 2;
+      }
+      coreSlot(world).hpSub = 0;
+      settleBossOutcome(world, REGISTRY);
+      expect(world.boss.defeated).toBe(true);
+      expect(p.status).toBe('Alive');
+      expect(world.timeline.sectorNoHitValid, `hit=${hit}`).toBe(!hit);
+    }
+  });
+});

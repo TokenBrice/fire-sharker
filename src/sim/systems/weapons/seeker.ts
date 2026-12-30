@@ -169,6 +169,12 @@ function resetLatticeShredForPilot(world: { readonly tick: number }, pilot: 0 | 
   latticeShredCount[pilot] = 0;
 }
 
+/** Releases both pilots' shred dedupe, so a finished run's world is not kept alive by this module. */
+export function resetSeekerStepScratch(): void {
+  latticeShredWorld[0] = null;
+  latticeShredWorld[1] = null;
+}
+
 function claimLatticeShred(world: { readonly tick: number }, pilot: 0 | 1, enemyUid: number): boolean {
   if (world !== latticeShredWorld[pilot] || world.tick !== latticeShredTick[pilot]) {
     resetLatticeShredForPilot(world, pilot);

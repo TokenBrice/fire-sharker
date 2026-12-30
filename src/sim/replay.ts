@@ -125,6 +125,7 @@ export class ReplayRecorder {
   private readonly inputs: number[] = [];
   private readonly draftCommands: DraftCommand[] = [];
   private readonly checkpointHashes: ReplayCheckpointV4[] = [];
+  private overflowed = false;
 
   constructor(header: ReplayRecorderHeader) {
     this.header = {
@@ -140,15 +141,26 @@ export class ReplayRecorder {
     return divTrunc(this.inputs.length, 2);
   }
 
+  /** True once the run outlived `MAX_REPLAY_TICKS`: the recording stopped there and cannot reproduce the final state. */
+  get truncated(): boolean {
+    return this.overflowed;
+  }
+
   recordTick(p1Mask: number, p2Mask: number): void {
+    if (this.inputs.length >= MAX_REPLAY_TICKS * 2) {
+      this.overflowed = true;
+      return;
+    }
     this.inputs.push(p1Mask & 0xffff, p2Mask & 0xffff);
   }
 
   recordDraftCommand(cmd: DraftCommand): void {
+    if (this.overflowed) return;
     this.draftCommands.push(copyCommand(cmd));
   }
 
   recordCheckpoint(tick: number, hash: number): void {
+    if (this.overflowed) return;
     this.checkpointHashes.push({ tick, hash: hash >>> 0 });
   }
 
@@ -171,6 +183,12 @@ export class ReplayRecorder {
 /* ------------------------------------------------------------------ */
 /* Validation helpers                                                  */
 /* ------------------------------------------------------------------ */
+
+/** `Array.prototype.every` skips the holes of a sparse array; this visits every index, so a hole fails like `undefined`. */
+function everyDense<T>(list: readonly unknown[], accepts: (v: unknown) => v is T): list is readonly T[] {
+  for (let i = 0; i < list.length; i++) if (!accepts(list[i])) return false;
+  return true;
+}
 
 function isWeaponLevel(v: unknown): v is 1 | 2 | 3 | 4 | 5 | 6 {
   return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6;
@@ -210,15 +228,15 @@ function isValidDraftCommand(v: unknown): v is DraftCommand {
 /** Paired `u16` input stream: even length, every mask an integer in `0..65535`. */
 function isValidInputStream(inputs: readonly unknown[]): boolean {
   if (inputs.length > MAX_REPLAY_TICKS * 2 || inputs.length % 2 !== 0) return false;
-  for (const v of inputs) if (!isU16(v)) return false;
-  return true;
+  return everyDense(inputs, isU16);
 }
 
 /** Strictly monotonic checkpoints inside `0..ticks`. */
 function isValidCheckpointStream(checkpoints: readonly ReplayCheckpointV4[], ticks: number): boolean {
   let prev = -1;
-  for (const cp of checkpoints) {
-    if (cp === null || typeof cp !== 'object' || !isU32(cp.tick) || !isU32(cp.hash)) return false;
+  for (let i = 0; i < checkpoints.length; i++) {
+    const cp = checkpoints[i];
+    if (cp === undefined || cp === null || typeof cp !== 'object' || !isU32(cp.tick) || !isU32(cp.hash)) return false;
     if (cp.tick <= prev || cp.tick > ticks) return false;
     prev = cp.tick;
   }
@@ -234,16 +252,16 @@ function isPracticeSnapshot(v: unknown): v is PracticeBuildSnapshot {
     isU16(s['upgradeMask']) &&
     Array.isArray(s['modules']) &&
     isU8(s['modules'].length) &&
-    s['modules'].every(isWireString)
+    everyDense(s['modules'], isWireString)
   );
 }
 
 function isSnapshotPair(v: unknown): v is readonly [PracticeBuildSnapshot | null, PracticeBuildSnapshot | null] {
-  return Array.isArray(v) && v.length === 2 && v.every((s) => s === null || isPracticeSnapshot(s));
+  return Array.isArray(v) && v.length === 2 && everyDense(v, (s): s is PracticeBuildSnapshot | null => s === null || isPracticeSnapshot(s));
 }
 
 function isKitPair(v: unknown): v is readonly [string | null, string | null] {
-  return Array.isArray(v) && v.length === 2 && v.every((k) => k === null || isWireString(k));
+  return Array.isArray(v) && v.length === 2 && everyDense(v, (k): k is string | null => k === null || isWireString(k));
 }
 
 function isLaunchRunSpecV4(v: unknown): v is LaunchRunSpecV4 {
@@ -289,7 +307,7 @@ function isReplayFileV4(data: unknown): data is ReplayFileV4 {
     Array.isArray(r['inputs']) &&
     isValidInputStream(r['inputs']) &&
     Array.isArray(r['draftCommands']) &&
-    r['draftCommands'].every(isValidDraftCommand) &&
+    everyDense(r['draftCommands'], isValidDraftCommand) &&
     Array.isArray(r['checkpointHashes']) &&
     isValidCheckpointStream(r['checkpointHashes'] as ReplayCheckpointV4[], divTrunc(r['inputs'].length, 2)) &&
     isU32(r['finalStateHash'])
@@ -773,6 +791,9 @@ export interface ReplayDraftFn {
  *    (`atTick <= ticks`), and strictly monotonic in-range checkpoints.
  *  - Applies ALL commands stamped with `atTick === tick` in recorded order (including chained
  *    tick-0 commands) BEFORE checking checkpoint hashes at that tick; a rejected command fails.
+ *  - Every input tick must advance the world by exactly one tick (hit-stop included): input recorded past a
+ *    terminal phase or inside an open Refit Bay fails. A replay may still end inside an open bay.
+ *  - A launch the world factory rejects (unknown weapon, sector or boss) fails at tick 0 instead of throwing.
  *  - Requires complete consumption of `draftCommands` (zero trailing unapplied commands).
  *  - Compares `finalStateHash` after the last tick (and any end-of-replay commands).
  */
@@ -811,8 +832,8 @@ export function verifyReplay(
   // Pre-validate command stream ordering, pilot, action, and bounds.
   let prevCmdTick = 0;
   for (let i = 0; i < commands.length; i++) {
-    const cmd = commands[i] as DraftCommand;
-    if (!isU32(cmd.atTick)) {
+    const cmd = commands[i];
+    if (cmd === undefined || cmd === null || !isU32(cmd.atTick)) {
       return fail(0, replay.finalStateHash, 0, `invalid command tick at index ${i}`);
     }
     if (cmd.pilot !== 0 && cmd.pilot !== 1) {
@@ -833,7 +854,12 @@ export function verifyReplay(
     return fail(0, replay.finalStateHash, 0, 'checkpoint ticks must be strictly monotonic and inside the replay length');
   }
 
-  const world = createWorldFn(replay);
+  let world: WorldState;
+  try {
+    world = createWorldFn(replay);
+  } catch (err) {
+    return fail(0, replay.finalStateHash, 0, `launch spec rejected: ${err instanceof Error ? err.message : String(err)}`);
+  }
   if ((replay.contentHash >>> 0) !== (world.contentHash >>> 0)) {
     return fail(
       0,
@@ -869,7 +895,13 @@ export function verifyReplay(
     if (world.phase === 'GameOver' || world.phase === 'Victory') {
       return fail(tick, replay.finalStateHash, computeStateHash(world), 'surplus input after terminal phase');
     }
+    if (world.phase !== 'Playing') {
+      return fail(tick, replay.finalStateHash, computeStateHash(world), `surplus input while the world is paused in '${world.phase}'`);
+    }
     stepFn(world, replay.inputs[2 * tick] ?? 0, replay.inputs[2 * tick + 1] ?? 0);
+    if (world.tick !== tick + 1) {
+      return fail(tick, replay.finalStateHash, computeStateHash(world), `world tick ${world.tick} out of step after input tick ${tick}`);
+    }
   }
   if (nextCommand < commands.length) {
     const leftover = commands[nextCommand] as DraftCommand;

@@ -191,9 +191,8 @@ const SPLINE_RESUME_STEP: { angle1024: number; durationTicks: number; fireActive
 function populateLiveBeamSlots(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
   let count = 0;
-  for (let i = 0; i < bullets.length; i++) {
-    const b = bullets[i] as EnemyBulletSlot;
-    if (b.active && b.isBeam) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+    if ((bullets[i] as EnemyBulletSlot).isBeam) {
       LIVE_BEAM_SLOTS[count] = i;
       count += 1;
     }
@@ -440,7 +439,7 @@ function pilotFights(p: Readonly<PlayerState>): boolean {
 }
 
 /** Retires every planted `SHOT_BEHAVIOR.ANCHOR` shot of `pilot`. */
-function despawnPilotAnchors(world: WorldState, pilot: 0 | 1): void {
+export function despawnPilotAnchors(world: WorldState, pilot: 0 | 1): void {
   for (const s of world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (shot.active && shot.pilot === pilot && shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR && shot.anchorState === ANCHOR_STATE.PLANTED) shot.active = false;
@@ -448,7 +447,7 @@ function despawnPilotAnchors(world: WorldState, pilot: 0 | 1): void {
 }
 
 /** Retires every live `SHOT_BEHAVIOR.ORBIT` shot of `pilot`. */
-function despawnPilotOrbiters(world: WorldState, pilot: 0 | 1): void {
+export function despawnPilotOrbiters(world: WorldState, pilot: 0 | 1): void {
   for (const s of world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (shot.active && shot.pilot === pilot && shot.shotBehavior === SHOT_BEHAVIOR.ORBIT) shot.active = false;

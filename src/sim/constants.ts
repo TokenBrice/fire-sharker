@@ -5,8 +5,8 @@
  *
  * Gameplay tables (planes, weapons, overhauls, modules, schedules, kits, threat ranks,
  * flight paths, enemies, bosses, sectors) are never value-imported here: `src/sim/**`
- * reads them through the hashed `ContentRegistry`. The few integer literals below are
- * value-level twins of declarative content constants (parity-pinned by the catalog tests).
+ * reads them through the hashed `ContentRegistry`. The few tuning literals below that content
+ * also needs live here once: `@content/*` re-exports them into the hashed registry tables.
  */
 
 import type { WeaponLevel } from '@content/types';
@@ -112,6 +112,22 @@ export const SEEKER_ACQUIRE_MARGIN_FX = 2_048;
 export const POD_TRAIL_SAMPLES = 16;
 export const POD_TRAIL_STEP_FX = 1_024;
 export const MAX_WING_PODS = 4;
+/* Chassis rules below are the single source: `@content/weaponPlanes` re-exports them into the hashed `CHASSIS_RULE_PARAMS`. */
+/** `no_bomb_bay` (Volt Wasp): bomb pickups pay Score + raw Capacitor instead of a bomb. */
+export const WASP_BOMB_PICKUP_SCORE = 1_500;
+/** `no_bomb_bay`: bomb pickup Score when the shield is already full. */
+export const WASP_BOMB_PICKUP_SCORE_SHIELD_FULL = 3_000;
+/** `no_bomb_bay`: raw Capacitor credited per bomb pickup (routed through normal i-frame/lockout gates). */
+export const WASP_BOMB_PICKUP_CAP_RAW = 120_000;
+/** `no_bomb_bay`: every this much full-shield Capacitor overflow pays one Score burst. */
+export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;
+/** `no_bomb_bay`: Score burst paid per `WASP_OVERFLOW_SCORE_STEP_CAP` overflow (0 DPS, 0 bombs). */
+export const WASP_OVERFLOW_SCORE_BURST = 5_000;
+/** Cyan Shrike: raw kill Capacitor for non-boss air and ground kills within 144 px, doubled within 64 px. */
+export const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
+export const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
+export const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
+export const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
 /** KX-6 Cobalt Glaive `kinetic_catch` canonical tuning constants (re-exported & hashed via `@content/weaponPlanes`). */
 export const CHAKRAM_CATCH_RADIUS_FX = 4_608;
 export const CHAKRAM_CATCH_CAP_RAW = 6_000;
@@ -179,11 +195,11 @@ export const VORTEX_MEDAL_MULT = 2;
 export const DUEL_LAG_MAX_TICKS = 64;
 
 /* ------------------------------------------------------------------ */
-/* v0.7 value-level twins of declarative content constants              */
-/* (parity pinned against @content/* by the catalog tests)              */
+/* v0.7 tuning shared with content (single source: @content/* re-exports */
+/* these, so `CONTENT_HASH` covers the exact values the sim reads)       */
 /* ------------------------------------------------------------------ */
 
-/** `SystemModuleDef.flags` bits (twin of `@content/systemModules.SYS_FLAG`; resolved into `PilotStatBlock.systemFlags`). */
+/** `SystemModuleDef.flags` bits (re-exported by `@content/systemModules`; resolved into `PilotStatBlock.systemFlags`). */
 export const SYS_FLAG = {
   AFTERBURNER_DASH: 1 << 0,
   PHANTOM_ECHO: 1 << 1,
@@ -208,7 +224,7 @@ export const SYS_FLAG = {
   RESERVE_PUMP: 1 << 20,
 } as const;
 
-/** Flag-driven behavior tuning (twin of `@content/systemModules.SYSTEM_MODULE_PARAMS`). */
+/** Flag-driven behavior tuning (re-exported and hashed via `@content/systemModules`). */
 export const SYSTEM_MODULE_PARAMS = {
   /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 12t dash at 2.6x speed, 120t cooldown, 0 i-frames. */
   afterburnerDashTicks: 12,
@@ -292,7 +308,7 @@ export const SYSTEM_MODULE_PARAMS = {
   reservePumpLoadedBps: 1_250,
 } as const;
 
-/** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only; twin of `@content/draftSchedule.ARCADE_PURE_BOSS_HP_BPS`). */
+/** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only; re-exported and hashed via `@content/draftSchedule`). */
 export const ARCADE_PURE_BOSS_HP_BPS = 8_500;
 /** Default `SectorDef.bossHpMultBps` when a stage authors none. */
 export const DEFAULT_BOSS_HP_MULT_BPS = 10_000;

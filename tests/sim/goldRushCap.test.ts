@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { MEDAL_CHAIN_MAX_BPS, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { createWorldState, type WorldState } from '@sim/state/world';
-import { computeSortieMultiplierBps } from '@sim/systems/economy';
+import { computeSortieMultiplierBps, medalChainMaxBps } from '@sim/systems/economy';
+import { applyDraftCommandToWorld, openSectorRefitOffer } from '@sim/systems/progression';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { createV07WorldInit } from './bots/campaignBots';
 
@@ -35,5 +36,23 @@ describe('Refit v2 — Gold Rush sortie cap', () => {
     const capped = computeSortieMultiplierBps(world, CONTENT_REGISTRY);
     world.economy.grazeMomentumBps = 60_000;
     expect(computeSortieMultiplierBps(world, CONTENT_REGISTRY)).toBe(capped);
+  });
+
+  it('swapping Gold Rush out settles the chain and the shatter debt under the new cap once the bay closes', () => {
+    const rushCap = SYSTEM_MODULE_PARAMS.goldRushChainMaxBps;
+    for (const keep of [true, false]) {
+      const world = worldAtChain(true, rushCap);
+      world.economy.shatterDebtBps = rushCap;
+      expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
+      if (!keep) installPilotModules(world.players[0], [], CONTENT_REGISTRY);
+      for (let i = 0; i < 12 && world.phase === 'RefitOffer'; i++) {
+        expect(world.economy.medalChainBps, 'untouched while the bay is open').toBe(rushCap);
+        expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+      }
+      expect(world.phase).toBe('Playing');
+      const cap = keep ? rushCap : MEDAL_CHAIN_MAX_BPS;
+      expect(medalChainMaxBps(world)).toBe(cap);
+      expect([world.economy.medalChainBps, world.economy.shatterDebtBps]).toEqual([cap, cap]);
+    }
   });
 });

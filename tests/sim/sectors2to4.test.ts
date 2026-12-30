@@ -36,7 +36,7 @@ import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { isBossCoreUid, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
+import { isBossCoreUid, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import { computeSortieMultiplierBps } from '@sim/systems/economy';
 import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot, runCampaignBot } from './bots/campaignBots';
 
@@ -436,6 +436,11 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
         }),
       );
       spawnBoss(world, 'boss_s3_rail_fortress', CONTENT_REGISTRY);
+      // Core into the last phase first, so the staged rail cars arrive before the kill.
+      world.boss.entryRemainingTicks = 0;
+      for (const slot of world.pools.enemies) if (slot.active && isBossCoreUid(world.boss, slot.uid)) slot.hpSub = 1;
+      stepBossAI(world, CONTENT_REGISTRY);
+      expect(world.boss.phaseIndex).toBe(CONTENT_REGISTRY.bosses.boss_s3_rail_fortress.phases.length - 1);
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
         const slot = world.pools.enemies[i]!;
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
@@ -538,6 +543,8 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     expect(world.timeline.sectorNoHitValid).toBe(true);
     const scoreBefore = world.economy.score;
     const expectedBonus = scaleBps(SECTOR_2.clearNoHitBonusScore, computeSortieMultiplierBps(world, CONTENT_REGISTRY));
+    // The no-hit bonus needs a boss kill, not a timeout.
+    world.boss.defeated = true;
     world.timeline.sectorClearGraceTicks = 1;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
 

@@ -8,6 +8,7 @@
 // Module appends at the end of `SYSTEM_MODULE_ORDER` and never renumbers an existing one.
 // Stored per pilot as `PlayerState.modules` (`length ≤ 6`) + `PlayerState.moduleMask` (`u32`, `1 << ordinal`).
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
+import { SYS_FLAG, SYSTEM_MODULE_PARAMS } from '../sim/constants';
 import type { WeaponId } from './types';
 import { WEAPON_PLANES } from './weaponPlanes';
 
@@ -45,31 +46,10 @@ export type SystemModuleEligibility = 'any' | 'requires_bomb_bay' | 'requires_sh
 
 /**
  * Behavior flags OR-ed into `PilotStatBlock.systemFlags` (one per Module mechanic; Heavy Plating and Vector
- * Thrusters are stat-only).
+ * Thrusters are stat-only) and flag-driven behavior tuning. Both live once in `src/sim/constants.ts`; the registry
+ * hashes these re-exports, so `CONTENT_HASH` covers the exact values the sim reads.
  */
-export const SYS_FLAG = {
-  AFTERBURNER_DASH: 1 << 0,
-  PHANTOM_ECHO: 1 << 1,
-  STASIS_FIELD: 1 << 2,
-  HIJACK_TETHER: 1 << 3,
-  STRAFE_RAILS: 1 << 4,
-  KNIFE_EDGE: 1 << 5,
-  TRACTOR_FOCUS: 1 << 6,
-  REACTIVE_ARMOR: 1 << 7,
-  RAM_PROW: 1 << 8,
-  GRAZE_BATTERY: 1 << 9,
-  CARPET_RUN: 1 << 10,
-  SPLIT_CHARGES: 1 << 11,
-  DEMOLITION: 1 << 12,
-  POINT_DEFENSE_DRONE: 1 << 13,
-  SALVAGE_RIG: 1 << 14,
-  GOLD_RUSH: 1 << 15,
-  SABOT_CORE: 1 << 16,
-  DIVE_PLANES: 1 << 17,
-  FLYWHEEL: 1 << 18,
-  BREAKAWAY_MOUNTS: 1 << 19,
-  RESERVE_PUMP: 1 << 20,
-} as const;
+export { SYS_FLAG, SYSTEM_MODULE_PARAMS };
 export type SysFlag = (typeof SYS_FLAG)[keyof typeof SYS_FLAG];
 
 /* ------------------------------------------------------------------ */
@@ -94,93 +74,6 @@ export const MAX_BOMBS_V4 = 4;
 export const BASE_SHATTER_LOCKOUT_TICKS = 180;
 /** Base pickup collection radius (`PLAYER_PICKUP_R_FX`, 12 px). */
 export const BASE_PICKUP_COLLECT_RADIUS_FX = 3_072;
-
-/* ------------------------------------------------------------------ */
-/* Flag-driven behavior tuning (declarative, consumed by the sim)      */
-/* ------------------------------------------------------------------ */
-
-export const SYSTEM_MODULE_PARAMS = {
-  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 12t dash at 2.6× speed, 120t cooldown, 0 i-frames. */
-  afterburnerDashTicks: 12,
-  afterburnerDashSpeedBps: 26_000,
-  afterburnerCooldownTicks: 120,
-  /** `PHANTOM_ECHO` (tap): 180t hologram at the tap point that the weapon fires from; 480t cooldown from the tap. */
-  echoTicks: 180,
-  echoCooldownTicks: 480,
-  /**
-   * `STASIS_FIELD` (tap): 56 px bubble slowing enemy bullets to 40% for a fixed 180t (3.0 s) active window, then
-   * 300t (5.0 s) recharge. Gauge 900 full: drains 5 per active tick and refills 3 per inactive tick, starts full
-   * every sector, needs full gauge (900) to activate; grazes of bullets inside your bubble pay 2x (multiplies with
-   * Knife-Edge).
-   */
-  stasisGaugeMax: 900,
-  stasisGaugeStart: 900,
-  stasisDrainPerTick: 5,
-  stasisRefillPerTick: 3,
-  stasisRadiusFx: 14_336,
-  stasisScaleBps: 4_000,
-  stasisGrazeMult: 2,
-  /**
-   * `HIJACK_TETHER` (tap): captures the nearest non-boss air craft (max HP <= 200, no supply / drop carriers or
-   * mini-bosses) within 80 px as a kill; the wingman escorts 360t 24 px off your wing (2 x 600 SubHp shots every 20t,
-   * non-boss only), then rams straight up for 8_000 SubHp (boss parts through the bomb cap). 420t cooldown from capture.
-   */
-  hijackRangeFx: 20_480,
-  hijackMaxHpSub: 20_000,
-  hijackEscortTicks: 360,
-  hijackWingOffsetFx: 6_144,
-  hijackFlySpeedFx: 2_048,
-  hijackFirePeriodTicks: 20,
-  hijackShotDamageSub: 600,
-  hijackShotSpeedFx: 2_304,
-  hijackRamDamageSub: 8_000,
-  hijackRamSpeedFx: 3_072,
-  hijackRamRadiusFx: 2_560,
-  hijackCooldownTicks: 420,
-  /** `CARPET_RUN`: 6 blasts of 28 px walk from the plane to the top of the screen, one every 8t (3 with Split Charges). */
-  carpetBlasts: 6,
-  carpetRadiusFx: 7_168,
-  carpetIntervalTicks: 8,
-  /** `SPLIT_CHARGES`: stock counts half-charges (x2 bay); a half blast covers 90 px, half boss damage, 45t i-frames. */
-  splitBlastRadiusFx: 23_040,
-  splitIframeTicks: 45,
-  /** `SALVAGE_RIG`: the holder's kills pay 0 Capacitor; air and heavy ground kills drop a 1.5x shield cell. */
-  salvageCellBps: 15_000,
-  salvageHeavyGroundMinHpSub: 20_000,
-  /** `KNIFE_EDGE`: focused graze ring 8 px; focused grazes pay 3× Capacitor, Score and bomb fragments. */
-  knifeEdgeGrazeRadiusFx: 2_048,
-  knifeEdgeGrazeMult: 3,
-  /** `REACTIVE_ARMOR`: 72 px shatter blast — cuts ordnance, shoves non-boss air 24 px, 4_000 SubHp to non-boss enemies. */
-  reactiveArmorRadiusFx: 18_432,
-  reactiveArmorPushFx: 6_144,
-  reactiveArmorDamageSub: 4_000,
-  /** `RAM_PROW`: shielded ram vs non-boss air ≤ 20_000 SubHp max HP deals 20_000; heavier craft shoved 48 px. */
-  ramProwDamageSub: 20_000,
-  ramProwLightAirMaxHpSub: 20_000,
-  ramProwPushFx: 12_288,
-  /** `GRAZE_BATTERY`: graze credit ×3; co-op hand-off to an Alive, shieldless partner within 64 px. */
-  grazeBatteryMult: 3,
-  grazeBatteryPartnerRangeFx: 16_384,
-  /** `DEMOLITION`: bombs deal 3× to boss turrets / hardpoints (shared bomb budget); a broken part refunds half a bomb. */
-  demolitionHardpointMult: 3,
-  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`), 24t cadence, 96 px of either pilot. */
-  pointDefenseCooldownTicks: 24,
-  pointDefenseRangeFx: 24_576,
-  /** `GOLD_RUSH`: medal chain cap ×2.5 → ×4.0; a miss resets it; top-third catches advance 2 steps. */
-  goldRushChainMaxBps: 40_000,
-  goldRushTopSteps: 2,
-  /** `DIVE_PLANES`: pure vertical focused input uses 87.5% of derived move speed (capped at `MAX_MOVE_SPEED_FX`). */
-  divePlanesSpeedBps: 8_750,
-  /** `FLYWHEEL`: after ≥ 48 consecutive physical Focus ticks, releasing retains weapon Focus for 10t at free move speed. */
-  flywheelQualifyTicks: 48,
-  flywheelCoastTicks: 10,
-  /** `BREAKAWAY_MOUNTS`: for 90t after a real shield shatter, +96 Fx move speed per empty shield socket (capped at 864 Fx). */
-  breakawayDurationTicks: 90,
-  breakawaySpeedPerEmptyFx: 96,
-  /** `RESERVE_PUMP`: full-shield non-trickle overflow routes 50% at 0 bomb stock and 12.5% otherwise (sampled once/credit). */
-  reservePumpEmptyBps: 5_000,
-  reservePumpLoadedBps: 1_250,
-} as const;
 
 /* ------------------------------------------------------------------ */
 /* Module definitions                                                  */

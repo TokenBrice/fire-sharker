@@ -21,7 +21,7 @@ import { BOSS_RESERVED_SLOTS, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SYS_FLAG, SYSTEM_M
 import { DIR8_X, DIR8_Y, DIR_UP, fxDistSq, fxMul, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { hasSystemFlag } from '@sim/state/pilotStats';
-import { SLOW_FIELD_KIND, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyOnAirLayer, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { jamEnemy, pushSlowField } from './overhaulCore';
 
@@ -100,9 +100,10 @@ function stepStasisGauge(world: WorldState, p: PlayerState, risingActive: boolea
 }
 
 /**
- * Hijack eligibility: a live, on-screen, non-boss air craft (boss drone adds included) whose max HP is ≤ 200, that is
- * not a mini-boss, not a welded mount and carries no guaranteed drop or medals (blimps, Zeppelins and every other
- * drop carrier ride on `guaranteedDrop` / `medalCount`).
+ * Hijack eligibility: a live, on-screen, non-boss craft currently fighting on the air layer (never a submerged one)
+ * with its shutter open, boss drone adds included, whose max HP is ≤ 200, that is not a mini-boss, not a welded mount
+ * and carries no guaranteed drop or medals (blimps, Zeppelins and every other drop carrier ride on `guaranteedDrop` /
+ * `medalCount`).
  */
 export function isHijackTarget(e: EnemySlot): boolean {
   return (
@@ -110,7 +111,8 @@ export function isHijackTarget(e: EnemySlot): boolean {
     e.hpSub > 0 &&
     e.leadInTicks === 0 &&
     e.bossPartId === null &&
-    e.layer === 'air' &&
+    enemyOnAirLayer(e) &&
+    e.shutterOpen &&
     !e.isMiniBoss &&
     e.parentEnemyUid < 0 &&
     e.guaranteedDrop === null &&

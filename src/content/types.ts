@@ -448,9 +448,13 @@ export interface WeaponDef {
   readonly tags: readonly WeaponId[];
 }
 
-/** Safe tier lookup supporting both 4-tier (W0 transition) and 6-tier (v0.4) weapon definitions. */
+/**
+ * Safe tier lookup supporting both 4-tier (W0 transition) and 6-tier (v0.4) weapon definitions. Levels `<= 1` and
+ * non-finite ones clamp to tier 1, levels past the last tier to the last one; fractions truncate.
+ */
 export function getWeaponTier(def: WeaponDef, level: WeaponLevel): WeaponTierDef {
-  const idx = level - 1;
+  if (!Number.isFinite(level) || level <= 1) return def.tiers[0];
+  const idx = level - (level % 1) - 1;
   return def.tiers[idx] ?? def.tiers[def.tiers.length - 1]!;
 }
 
@@ -1392,8 +1396,22 @@ export interface ContentRegistry {
   readonly trophyBoons: Readonly<Record<TrophyBoonId, TrophyBoonDef>>;
 }
 
+const CLASSIC_SECTOR_IDS: Readonly<Record<ClassicSectorId, true>> = {
+  classic_s1: true,
+  classic_s2: true,
+  classic_s3: true,
+  classic_s4: true,
+  classic_s5: true,
+  classic_s6: true,
+  classic_s7: true,
+  classic_s8: true,
+  classic_s9: true,
+  classic_s10: true,
+};
+
+/** Exact membership in the 10 canonical Classic stage ids. */
 export function isClassicSectorId(id: string): id is ClassicSectorId {
-  return id.startsWith('classic_s');
+  return Object.hasOwn(CLASSIC_SECTOR_IDS, id);
 }
 
 export function resolveSectorDef(registry: ContentRegistry, id: CampaignSectorId): SectorDef<CampaignSectorId> {
@@ -1401,7 +1419,8 @@ export function resolveSectorDef(registry: ContentRegistry, id: CampaignSectorId
     const classic = registry.classicSectors[id];
     if (classic !== undefined) return classic;
   }
-  return registry.sectors[id as SectorId] ?? registry.sectors.sec_1_emerald_foothills;
+  // Own keys only: an inherited name such as `toString` must fall back, not resolve to a prototype member.
+  return Object.hasOwn(registry.sectors, id) ? registry.sectors[id as SectorId] : registry.sectors.sec_1_emerald_foothills;
 }
 
 export function resolveCampaignOrder(registry: ContentRegistry, sectorId: CampaignSectorId): readonly CampaignSectorId[] {

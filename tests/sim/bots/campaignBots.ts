@@ -1295,7 +1295,7 @@ export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
   sec_4_scorched_dune: 0x2b1137ab,
   sec_5_frostbound_perimeter: 0x8a57ca82,
   sec_6_sky_citadel: 0x44df9c24,
-  sec_7_volcanic_caldera: 0xd204acc9,
+  sec_7_volcanic_caldera: 0x6f4a4ba1,
   sec_8_tempest_trench: 0x29644f09,
   sec_9_iron_bastion: 0xc3130da3,
   sec_10_apex_overlord: 0xadbd2d06,

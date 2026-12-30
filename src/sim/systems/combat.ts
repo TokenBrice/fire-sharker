@@ -43,6 +43,9 @@ import {
   SHATTER_IFRAMES_BASE_TICKS,
   SHATTER_IFRAMES_CHAIN_TICKS,
   SHATTER_PULSE_R_FX,
+  SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX,
+  SHRIKE_CLOSE_AIR_KILL_CAP_BPS,
+  SHRIKE_CLOSE_AIR_RADIUS_FX,
   SQUADRON_WIPE_BONUS_SCORE,
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
@@ -105,12 +108,15 @@ import {
   rescaleCoopBossForSoloSurvivor,
 } from './boss';
 import { isMarkedBy, jamEnemy, markEnemy } from './overhaulCore';
-import { cancelBeamsForSource } from './enemies';
+import { cancelBeamsForSource, despawnPilotAnchors, despawnPilotOrbiters } from './enemies';
 import {
   enemyIncomingDamageBps,
   fireEnemyVolleyAt,
   reflectorAnswers,
+  hasLiveSolidWall,
+  segmentHitsRoundedBox,
   segmentHitsSolidWall,
+  shotStoppedShortByWall,
   solidWallBlocksSegment,
   spawnSplitOnDeath,
   staggerShieldRelayRecipients,
@@ -191,10 +197,6 @@ const REVENGE_BULLET_SPEED_FX = 384; // <= 410 (ENEMY_BULLET_SLOW_FX)
 const REVENGE_BULLET_RADIUS_FX = 384;
 const REVENGE_BULLET_DAMAGE_SUB = 100;
 const REVENGE_BULLET_MAX_AGE_TICKS = 600;
-/** Cyan Shrike: non-boss air and ground kills within 144 px, with double credit within 64 px. */
-const SHRIKE_CLOSE_AIR_RADIUS_FX = 36_864;
-const SHRIKE_CLOSE_AIR_KILL_CAP_BPS = 15_000;
-const SHRIKE_CLOSE_AIR_DOUBLE_RADIUS_FX = 16_384;
 /** Arc boss-part hop ceiling (<= 12% per hop, <= 1 boss hop per chain) matching the v0.6 contract. */
 const ARC_BOSS_PART_MAX_BPS = 1_200;
 const ARC_SEEN_MAX = 16;
@@ -380,9 +382,8 @@ function bulletCoveredByWall(world: WorldState, p: PlayerState, b: EnemyBulletSl
 /** Frees every claw-held mine `holderUid` still carries (its holder is being retired this very tick). */
 function retireHeldOrdnanceOf(world: WorldState, holderUid: number): void {
   const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
-    const b = at(bullets, i);
-    if (b.active && b.heldByEnemyUid === holderUid) freeSlot(bullets, i);
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+    if (at(bullets, i).heldByEnemyUid === holderUid) freeSlot(bullets, i);
   }
 }
 
@@ -496,9 +497,9 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
     },
     applyBurn(e, pilot, dpsSub, durationTicks) {
       if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return;
-      const wasBurning = e.burnTicks > 0;
-      e.burnTicks = maxInt(e.burnTicks, durationTicks);
-      if (!wasBurning || dpsSub >= e.burnDpsSub) {
+      // A weaker burn never prolongs a stronger one.
+      if (e.burnTicks <= 0 || dpsSub >= e.burnDpsSub) {
+        e.burnTicks = maxInt(e.burnTicks, durationTicks);
         e.burnDpsSub = dpsSub;
         e.burnPilot = pilot;
       }
@@ -1280,6 +1281,8 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   // A death drops the pilot's Overhaul charge state (Torch heat, Rail and Dragon Breath charges, planted anchors):
   // a solo pilot respawns `Alive` in this same call, so the handlers' downed-pilot reset never sees it (Overhauls v4).
   for (let i = 0; i < p.overhaulRegs.length; i++) p.overhaulRegs[i] = 0;
+  despawnPilotAnchors(world, p.pilot);
+  despawnPilotOrbiters(world, p.pilot);
   // Zero Hit/Death Power Loss: weaponLevel, P icons, Overhauls, Modules, bombs & capacitor stay 100% intact.
   world.timeline.sectorNoHitValid = false;
   world.economy.medalChainBps = 0;
@@ -1707,10 +1710,8 @@ function circleHitsBox(
 }
 
 /**
- * Exact circle-vs-AABB contact test (swept across dash segment while dashing).
- * Evaluates true rounded-corner distance (`distance(segment, AABB) <= radiusFx`) via
- * endpoint containment, the 4 offset AABB edges, and the 4 corner circles in BigInt
- * fixed-point arithmetic so diagonal dashes passing outside a corner never falsely shatter.
+ * Exact circle-vs-AABB contact test (swept across the dash segment while dashing, `segmentHitsRoundedBox`), so a
+ * diagonal dash passing outside a corner never falsely shatters.
  */
 function pilotTouchesBox(
   p: PlayerState,
@@ -1722,25 +1723,7 @@ function pilotTouchesBox(
 ): boolean {
   if (circleHitsBox(p.x, p.y, cx, cy, halfW, halfH, radiusFx)) return true;
   if (p.dashTicksRemaining <= 0 || (p.prevX === p.x && p.prevY === p.y)) return false;
-  if (circleHitsBox(p.prevX, p.prevY, cx, cy, halfW, halfH, radiusFx)) return true;
-  const bx0 = cx - halfW;
-  const bx1 = cx + halfW;
-  const by0 = cy - halfH;
-  const by1 = cy + halfH;
-  const ax = p.prevX;
-  const ay = p.prevY;
-  const bx = p.x;
-  const by = p.y;
-  return (
-    segmentsIntersect(ax, ay, bx, by, bx0, by0 - radiusFx, bx1, by0 - radiusFx) ||
-    segmentsIntersect(ax, ay, bx, by, bx0, by1 + radiusFx, bx1, by1 + radiusFx) ||
-    segmentsIntersect(ax, ay, bx, by, bx0 - radiusFx, by0, bx0 - radiusFx, by1) ||
-    segmentsIntersect(ax, ay, bx, by, bx1 + radiusFx, by0, bx1 + radiusFx, by1) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, bx0, by0, radiusFx) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, bx1, by0, radiusFx) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, bx1, by1, radiusFx) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, bx0, by1, radiusFx)
-  );
+  return segmentHitsRoundedBox(p.prevX, p.prevY, p.x, p.y, cx, cy, halfW, halfH, radiusFx);
 }
 
 function isInsidePlayfield(x: number, y: number): boolean {
@@ -2400,19 +2383,10 @@ const ACTIVE_ORDNANCE_INDICES = new Int32Array(MAX_ENEMY_BULLETS);
 const ACTIVE_BOSS_ENEMY_INDICES = new Int32Array(BOSS_RESERVED_SLOTS);
 const ACTIVE_NORMAL_ENEMY_INDICES = new Int32Array(MAX_ENEMIES);
 
-function hasLiveSolidWall(world: WorldState): boolean {
-  const hazards = world.pools.hazards;
-  for (let i = 0; i < hazards.length; i++) {
-    const h = at(hazards, i);
-    if (h.active && h.kind === 'solid_wall' && h.telegraphTicks <= 0) return true;
-  }
-  return false;
-}
-
 function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
   const bullets = world.pools.enemyBullets;
   let activeOrdnanceCount = 0;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     // A claw-held mine is resolved by `stepShotsVsHeldOrdnance` alone (one interception path, one detonation).
     if (b.active && b.ordnanceKind !== 'none' && b.heldByEnemyUid < 0) {
@@ -2421,6 +2395,7 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry, ct
     }
   }
   if (activeOrdnanceCount === 0) return;
+  const solidWallLive = hasLiveSolidWall(world);
 
   for (const s of world.pools.playerShots) {
     if (!s.active || !s.ordnanceBreaker || isSelfHittingPrimitive(s)) continue;
@@ -2431,6 +2406,7 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry, ct
       // Re-check `b.active` in case an earlier shot or chain blast retired this slot in the same tick.
       if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0 || s.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
+      if (solidWallLive && shotStoppedShortByWall(world, s, b.x, b.y)) continue;
       if (isBastionPrimary && interceptBackdraft(ctx, at(world.players, s.pilot), b, s as V07ShotSlotView)) {
         pushHitUidRing(s as V07ShotSlotView, b.uid);
         if (spendPierce(s)) break;
@@ -2601,14 +2577,13 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
 
   for (const s of world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
-    // Ordnance-only interceptors (Point-Defense Drone) never damage or get consumed by hulls or boss parts.
-    if (!shot.active || shot.isInterceptor || isSelfHittingPrimitive(shot)) continue;
+    if (!shot.active || isSelfHittingPrimitive(shot)) continue;
     // Same-tick child isolation: `genDepth === 1` children activate strictly the tick after their spawn.
     if (!isShotActivated(shot, world.tick)) continue;
     const shooter = at(world.players, shot.pilot);
     const handler = WEAPON_BEHAVIORS[shooter.weaponId];
     const weaponDef = registry.weapons[shooter.weaponId];
-    const isChakramDisc = shot.weaponId === 'wpn_chakram' && !shot.isShrapnel && !shot.moduleShot;
+    const isChakramDisc = shot.weaponId === 'wpn_chakram' && !shot.isShrapnel && !shot.moduleShot && !shot.isInterceptor;
     // A hovering disc only bites through Apex Saw (`CHAKRAM_BEHAVIOR.stepPilot`), never as an ordinary return hit.
     if (isChakramDisc && shot.returnPhase === 1) continue;
     // Core V2 (e): a materialized solid blast wall stops every shot except the Rail Cannon slug (D-083);
@@ -2628,6 +2603,9 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       }
       continue;
     }
+    // Ordnance-only interceptors (Point-Defense Drone) stop on walls, but never damage or get consumed by hulls or
+    // boss parts.
+    if (shot.isInterceptor) continue;
 
     const bossHits = orderBossHits(enemies, shot, activeBossCount);
     // Boss slots first in entry order (k < 0), then the live ordinary slots in ascending pool order.
@@ -2660,10 +2638,11 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         if (isChakramDisc) {
           if (shot.returnPhase === 0) {
             deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
-            break;
+          } else {
+            // A returning disc stops on cover, as it does on a solid wall.
+            shot.active = false;
           }
-          pushHitUidRing(shot, e.uid);
-          continue;
+          break;
         }
         shot.pierceRemaining = 0;
         pushHitUidRing(shot, e.uid);
@@ -2722,10 +2701,10 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
           if (isChakramDisc) {
             if (shot.returnPhase === 0) {
               deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
-              break;
+            } else {
+              shot.active = false;
             }
-            pushHitUidRing(shot, e.uid);
-            continue;
+            break;
           }
           shot.pierceRemaining = 0;
           pushHitUidRing(shot, e.uid);
@@ -2798,6 +2777,10 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
               }
               break;
             }
+            if (e.blocksShots) {
+              shot.active = false;
+              break;
+            }
             continue;
           }
           if (spendPierce(shot)) break;
@@ -2854,6 +2837,10 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
               deflectOutboundChakram(ctx.tables, shot, shooter, e.uid);
             }
           }
+          break;
+        }
+        if (e.blocksShots) {
+          shot.active = false;
           break;
         }
         continue;
@@ -2932,7 +2919,8 @@ function hasOtherLivingOrDormantCore(world: WorldState, deadCoreUid: number, reg
   const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
   if (bossDef !== undefined) {
     for (const part of bossDef.parts) {
-      if (part.role === 'core' && (part.activeFromPhase ?? 0) > boss.phaseIndex) return true;
+      // Later forms swap in whole through `advanceBossForm`: only the active form's sleeping cores keep it standing.
+      if (part.role === 'core' && partForm(bossDef, part) === boss.formIndex && (part.activeFromPhase ?? 0) > boss.phaseIndex) return true;
     }
   }
   return false;
@@ -3080,6 +3068,8 @@ function cascadeDestroyLinkedTurrets(world: WorldState, parent: EnemySlot, regis
   for (let j = 0; j < enemies.length; j++) {
     const turret = at(enemies, j);
     if (!turret.active || turret.bossPartId !== null || turret.parentEnemyUid !== parent.uid) continue;
+    // Shot down on this same tick: its own kill settles later in this pass, with the shooter's full credit.
+    if (turret.hpSub <= 0) continue;
     cancelBeamsForSource(world, turret.uid);
     takePendingKillWeaponLevel(world, turret.uid);
     if (!turret.coopOnly) addScore(world, turret.scoreValue, registry);
@@ -3353,6 +3343,8 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
     for (let j = 0; j < shots.length; j++) {
       const shot = at(shots, j) as V07ShotSlotView;
       if (!shot.active || shot.isInterceptor || shot.isBombShrapnel || shot.isShrapnel || isSelfHittingPrimitive(shot)) continue;
+      // A hovering disc only bites through Apex Saw, as in `stepShotsVsEnemies`.
+      if (shot.weaponId === 'wpn_chakram' && !shot.moduleShot && shot.returnPhase === 1) continue;
       if (!isShotActivated(shot, world.tick) || shot.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(shot, b.x, b.y, HELD_ORDNANCE_SHOT_RADIUS_FX)) continue;
       // A solid blast wall stops the shot here exactly as it does in `stepShotsVsEnemies`.

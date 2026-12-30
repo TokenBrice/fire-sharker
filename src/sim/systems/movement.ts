@@ -8,6 +8,7 @@
  */
 import {
   CHILL_SPEED_BPS,
+  INPUT_BIT,
   MAX_WIND_FORCE_FX,
   PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
@@ -25,7 +26,7 @@ import { MAX_MOVE_SPEED_FX, effectiveMoveSpeedFx, hasSystemFlag, trophyBoonMagni
 import type { TrophyBoonDef, TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponId } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
-import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import type { PlayerState, WorldState } from '@sim/state/world';
 
 const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
 const STRAFE_MASK = INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
@@ -35,6 +36,11 @@ const STRAFE_MASK = INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
  * `takeoffTicksRemaining` already reads 0 while input was still masked. Transient: rewritten before any read.
  */
 const takeoffLockedTick = new WeakMap<WorldState, number>();
+
+/** Drops the takeoff-lock note of `world`: after an in-place restore its tick belongs to the overwritten timeline. */
+export function resetMovementTransientState(world: WorldState): void {
+  takeoffLockedTick.delete(world);
+}
 
 /**
  * FOCUS held this tick by an `Alive` pilot (the latched input mask `stepInputAndTimers` stored this tick;

@@ -7,7 +7,14 @@
  * Passive `trickle` never feeds bomb fragments. Volt Wasp (no bomb bay) banks every
  * `600_000` full-shield overflow into a flat `+5,000` Score burst instead.
  */
-import { BOMB_OVERFLOW_RATE_BPS, GAUGE_FULL, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
+import {
+  BOMB_OVERFLOW_RATE_BPS,
+  GAUGE_FULL,
+  SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
+  WASP_OVERFLOW_SCORE_BURST,
+  WASP_OVERFLOW_SCORE_STEP_CAP,
+} from '@sim/constants';
 import { maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { effectiveBombStockCap, effectiveCapacitorRateBps, hasSystemFlag, usesHalfCharges } from '@sim/state/pilotStats';
@@ -16,10 +23,7 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 /** `cell`: a collected Salvage Rig shield cell; `catch`: KX-6 Cobalt Glaive Kinetic Catch. */
 export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill' | 'cell' | 'catch';
 
-/** Volt Wasp `no_bomb_bay`: raw Capacitor per full-shield overflow step that pays one Score burst. */
-export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;
-/** Volt Wasp `no_bomb_bay`: flat Score paid per overflow step (0 DPS, 0 bombs). */
-export const WASP_OVERFLOW_SCORE_BURST = 5_000;
+export { WASP_OVERFLOW_SCORE_BURST, WASP_OVERFLOW_SCORE_STEP_CAP };
 
 /** Routes raw units into the bomb-fragment gauge, minting one stock unit (a bomb, or a half-charge under Split Charges) at `GAUGE_FULL`. */
 function routeBombFragments(world: WorldState, p: PlayerState, units: number): void {

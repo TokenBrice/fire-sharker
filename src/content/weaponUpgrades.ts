@@ -528,7 +528,8 @@ export function capstoneCount(mask: number): number {
  * `≤ MAX_OVERHAUL_PICKS` picks and `≤ MAX_CAPSTONES_PER_RUN` Capstones.
  */
 export function isLegalUpgradeMask(mask: number): boolean {
-  if (!Number.isInteger(mask) || mask < 0 || (mask & ~UPGRADE_MASK_ALL) !== 0) return false;
+  // Compared before any bitwise test: `2 ** 32` would wrap to 0 there.
+  if (!Number.isInteger(mask) || mask < 0 || mask > UPGRADE_MASK_ALL) return false;
   for (let f = 0; f < 3; f++) {
     const r1 = hasUpgradeBit(mask, upgradeBit(f, 1));
     const r2 = hasUpgradeBit(mask, upgradeBit(f, 2));

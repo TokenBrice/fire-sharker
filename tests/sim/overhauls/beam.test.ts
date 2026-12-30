@@ -12,7 +12,7 @@ import { WEAPON_UPGRADES, declaredBossFloorDeltaBps, declaredBossPeakDeltaBps, i
 import { BPS_ONE } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
-import { allocEnemy, allocEnemyBullet, enemyJammedAt, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, allocPlayerShot, enemyJammedAt, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { FUSE_PAYLOAD, WEAPON_BEHAVIORS, type V07ShotSlotView, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
 import {
@@ -999,5 +999,54 @@ describe('PL-7 determinism', () => {
     expect(packed % 64).toBeGreaterThan(5);
     run(r, 1, FIRE, 0, [target]);
     expect(r.p.overhaulRegs[REG_HELD]).toBe(0);
+  });
+});
+
+describe('PL-7 live-tick windows and lane identity', () => {
+  it.each([[0, 'plain'], [100_000, 'Cryo-chilled']])('Harmonic Lock counts every live tick through 4 t + 2 t of hit-stop (chill %i, %s)', (chillTicks) => {
+    const r = rig(RAIL_2);
+    const target = foe(r.world, { xPx: 135, yPx: 150 });
+    const held = (): number => r.p.overhaulRegs[REG_HELD]! % 64;
+    // The first held tick, then 40 live ticks with a 4 t freeze and a 2 t freeze two live ticks apart, over and over.
+    for (let t = 0; t < 12 && held() === 0; t++) run(r, 1, FOCUS_FIRE, 0, [target]);
+    const first = held();
+    expect(first).toBeGreaterThan(0);
+    let live = 0;
+    while (live < 40) {
+      for (const freeze of [4, 2]) {
+        r.world.hitStopTicks = freeze;
+        run(r, freeze, FOCUS_FIRE, 0, [target]);
+        expect(r.world.hitStopTicks).toBe(0);
+        for (let i = 0; i < 2; i++) {
+          r.p.chillTicks = chillTicks;
+          run(r, 1, FOCUS_FIRE, 0, [target]);
+          live += 1;
+          expect(held(), `live tick ${live}`).toBe(first + live);
+        }
+      }
+    }
+  });
+
+  it('Mirror Walls co-op: a drone dart or a wingman round crossing the partner refracts nothing', () => {
+    for (const patch of [{ isInterceptor: true }, { moduleShot: true }, {}]) {
+      const r = rig(REFR_3, 'wpn_spread');
+      place(r.q, 135, 200);
+      const target = foe(r.world, { xPx: 135, yPx: 120, radiusPx: 30 });
+      const shot = r.world.pools.playerShots[allocPlayerShot(r.world)]! as V07ShotSlotView;
+      const y = fxFromInt(240);
+      Object.assign(shot, {
+        pilot: 0, weaponId: 'wpn_beam', upgradeMask: REFR_3, x: r.q.x, prevX: r.q.x, originX: r.q.x, y, prevY: y, originY: y,
+        vx: 0, vy: -fxFromInt(8), radiusFx: 256, damageSub: 1, pierceRemaining: 9, maxAgeTicks: 6, rangeFx: fxFromInt(300), genDepth: 0, ...patch,
+      });
+      let rays = 0;
+      // Nobody fires: any ray comes from the crossing round.
+      for (let t = 0; t < 30; t++) {
+        run(r, 1, 0, 0, [target]);
+        rays = Math.max(rays, beamShots(r.world).filter((s) => s.genDepth > 0).length);
+      }
+      const isLane = Object.keys(patch).length === 0;
+      expect(rays > 0, JSON.stringify(patch)).toBe(isLane);
+      if (!isLane && shot.isInterceptor) expect(target.hpSub).toBe(target.maxHpSub);
+    }
   });
 });

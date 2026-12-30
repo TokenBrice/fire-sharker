@@ -2345,9 +2345,8 @@ function rescuePendingPilotsOnTimeout(world: WorldState): void {
 /** Frees every mine a boss claw was holding (a hull swap never leaves a live mine behind with a dead holder). */
 function releaseHeldMines(world: WorldState, holderUid: number): void {
   const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
-    const b = at(bullets, i);
-    if (b.active && b.heldByEnemyUid === holderUid) freeSlot(bullets, i);
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+    if (at(bullets, i).heldByEnemyUid === holderUid) freeSlot(bullets, i);
   }
 }
 
@@ -2413,9 +2412,13 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
   let totalCoreDefs = 0;
   let dormantCoreHpSub = 0;
   let laterFormCoreHpSub = 0;
+  let dormantHardpoints = 0;
   for (const part of bossDef.parts) {
-    if (part.role !== 'core') continue;
     const form = partForm(bossDef, part);
+    if (part.role !== 'core') {
+      if (form === boss.formIndex && (part.activeFromPhase ?? 0) > boss.phaseIndex) dormantHardpoints += 1;
+      continue;
+    }
     // (c) A later form's cores stand at full HP until their form swaps in; earlier forms are spent.
     if (form > boss.formIndex) {
       laterFormCoreHpSub += scaleBps(part.maxHpSub, hpScaleBps);
@@ -2467,6 +2470,8 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
         pilot.status = 'Alive';
         pilot.deathbombWindowTicks = 0;
         pilot.iFrames = maxInt(pilot.iFrames, RESPAWN_IFRAMES_TICKS);
+        // The death is forgiven, the hit is not (as on a timeout).
+        world.timeline.sectorNoHitValid = false;
       }
     }
     world.timeline.sectorClearInvuln = true;
@@ -2474,9 +2479,10 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
 
     addScore(world, bossDef.scoreReward, registry);
 
-    // Full Dismantle: every spawned non-core hardpoint across all armorGroups destroyed on/before final core death.
-    // A hardpoint that left the field alive (runaway rail car, hull swap) forfeits it (`BossRuntimeState.escaped`).
-    if (boss.totalHardpoints > 0 && remainingHardpoints === 0 && !boss.escaped) {
+    // Full Dismantle: every non-core hardpoint across all armorGroups destroyed on/before final core death.
+    // A hardpoint that left the field alive (runaway rail car, hull swap) forfeits it (`BossRuntimeState.escaped`),
+    // and so does one a burst kill never let unfold (`activeFromPhase` still ahead).
+    if (boss.totalHardpoints > 0 && remainingHardpoints === 0 && dormantHardpoints === 0 && !boss.escaped) {
       boss.fullDismantled = true;
       if (world.rules.rewardsEnabled) {
         world.economy.fullDismantles += 1;
@@ -2693,13 +2699,26 @@ function trailPointAt(boss: BossRuntimeState, distanceFx: number): void {
     rem = 0;
   }
   const iA = (((boss.trailHead - k) % n) + n) % n;
+  if (k >= n - 1) {
+    // Oldest sample: the ring holds nothing behind it (one step back wraps onto the newest), so the tangent comes
+    // from the segment just ahead.
+    const iNewer = (iA + 1) % n;
+    const x = at(boss.trailXFx, iA);
+    const y = at(boss.trailYFx, iA);
+    const dx = at(boss.trailXFx, iNewer) - x;
+    const dy = at(boss.trailYFx, iNewer) - y;
+    TRAIL_PT.x = x;
+    TRAIL_PT.y = y;
+    TRAIL_PT.ang = dx === 0 && dy === 0 ? 0 : fxAtan2(dy, dx) & (ANGLE_PERIOD - 1);
+    return;
+  }
   const iB = (iA - 1 + n) % n;
   const ax = at(boss.trailXFx, iA);
   const ay = at(boss.trailYFx, iA);
   const bx = at(boss.trailXFx, iB);
   const by = at(boss.trailYFx, iB);
-  TRAIL_PT.x = k >= n - 1 ? ax : ax + divTrunc((bx - ax) * rem, BOSS_TRAIL_SAMPLE_FX);
-  TRAIL_PT.y = k >= n - 1 ? ay : ay + divTrunc((by - ay) * rem, BOSS_TRAIL_SAMPLE_FX);
+  TRAIL_PT.x = ax + divTrunc((bx - ax) * rem, BOSS_TRAIL_SAMPLE_FX);
+  TRAIL_PT.y = ay + divTrunc((by - ay) * rem, BOSS_TRAIL_SAMPLE_FX);
   TRAIL_PT.ang = ax === bx && ay === by ? 0 : fxAtan2(ay - by, ax - bx) & (ANGLE_PERIOD - 1);
 }
 
@@ -3416,13 +3435,13 @@ function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef: BossD
     target = nearestAlivePilot(world, boss.x, boss.y);
     boss.duelTargetPilot = target === null ? -1 : target.pilot;
   }
-  if (boss.duelPunishTicks > 0) boss.duelPunishTicks -= 1;
   if (target === null) {
     // Nobody left to duel: hold the line with every window closed.
     boss.vx = 0;
     boss.vy = 0;
     return true;
   }
+  if (boss.duelPunishTicks > 0) boss.duelPunishTicks -= 1;
   // Lagged strafe ring: read the oldest sample (the pilot's position `lagTicks` ago) BEFORE this tick's write
   // advances the head over it, then push the newest sample.
   let laggedX = target.x;
@@ -3528,9 +3547,9 @@ function stepGrabOrdnance(world: WorldState, registry: ContentRegistry, bossDef:
     if (grab === undefined) continue;
     if (slot.grabHeldBulletUid >= 0) {
       let held: EnemyBulletSlot | null = null;
-      for (let j = 0; j < bullets.length; j++) {
+      for (let j = nextLiveBullet(bullets, 0); j < bullets.length; j = nextLiveBullet(bullets, j + 1)) {
         const b = at(bullets, j);
-        if (b.active && b.uid === slot.grabHeldBulletUid && b.heldByEnemyUid === slot.uid) {
+        if (b.uid === slot.grabHeldBulletUid && b.heldByEnemyUid === slot.uid) {
           held = b;
           break;
         }

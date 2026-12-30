@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { CONTENT_REGISTRY } from '@content/registry';
+import { trophyBoonForBoss } from '@content/trophyBoons';
 import type {
   BossDef,
   BossId,
@@ -52,7 +53,7 @@ import { getEvents } from '@sim/state/events';
 import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { isBossPartSurfacing, rescaleCoopBossForSoloSurvivor, spawnBoss } from '@sim/systems/boss';
+import { isBossPartSurfacing, rescaleCoopBossForSoloSurvivor, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnSolidWall, WALL_SPAWN_TELEGRAPH_TICKS } from '@sim/systems/stageMechanics';
 import { WEAPON_BEHAVIORS, getOverhaulContext } from '@sim/systems/weapons/index';
@@ -3009,5 +3010,170 @@ describe('Boss Rig v2 — v0.9.0 Phase 1 fixes', () => {
       const guards = getEvents(world.events).filter((e) => e.type === 'shield_shatter' && e.kind === 'sovereign_guard');
       expect(guards, `guard=${guardUses}`).toHaveLength(guardUses);
     }
+  });
+});
+
+describe('Boss Rig v2 — form swaps, dismantle and cover', () => {
+  it('S10: killing the Form 0 and Form 1 cores swaps the form cleanly, with no sub-core kill beat, and frees the core slot', () => {
+    const REG = CONTENT_REGISTRY;
+    const world = makeWorld(REG, 'boss_s10_crimson_sovereign');
+    settleEntry(world, REG);
+    const pilot = p1(world);
+    pilot.autofireEnabled = false;
+    const bossDef = REG.bosses.boss_s10_crimson_sovereign;
+    for (const form of [0, 1]) {
+      expect(world.boss.formIndex).toBe(form);
+      // Clear the hardpoints first, so only the core's own death is measured.
+      for (const slot of bossSlots(world)) if (!world.boss.coreUids.includes(slot.uid)) slot.active = false;
+      drainHitStop(world, REG);
+      pilot.iFrames = 0;
+      pilot.shieldCharges = 0;
+      pilot.capacitorLockoutTicks = 0;
+      const coreIds = new Set(bossDef.parts.filter((p) => p.role === 'core').map((p) => p.id));
+      const coreSlot = bossSlots(world).find((slot) => coreIds.has(slot.bossPartId!))!;
+      const coreId = coreSlot.bossPartId;
+      const spentUid = coreSlot.uid;
+      const [gauge, pickups] = [pilot.capacitorGauge, world.pools.pickups.filter((p) => p.active).length];
+      coreSlot.hpSub = 0;
+      coreSlot.lastHitPilot = 0;
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      expect([world.hitStopTicks, pilot.capacitorGauge - gauge], `form ${form}: no kill beat`).toEqual([0, 0]);
+      expect(world.pools.pickups.filter((p) => p.active)).toHaveLength(pickups);
+      settleBossOutcome(world, REG);
+      expect(world.boss.formIndex, `form ${form} swapped`).toBe(form + 1);
+      expect(world.boss.defeated).toBe(false);
+      expect(bossSlots(world).some((slot) => slot.uid === spentUid || slot.bossPartId === coreId), 'the spent core is gone').toBe(false);
+      expect(bossSlots(world).some((slot) => world.boss.coreUids.includes(slot.uid)), 'the next core is up').toBe(true);
+    }
+  });
+
+  it.each(['boss_s1_colossus', 'boss_s5_cryo_carrier'] as const)('%s: a Phase 0 burst kill with hardpoints still stowed is no Full Dismantle and grants no boon', (id) => {
+    const burst = (unfold: boolean): WorldState => {
+      const world = makeWorld(CONTENT_REGISTRY, id);
+      world.boss.entryRemainingTicks = 0;
+      if (unfold) {
+        for (const slot of bossSlots(world)) if (world.boss.coreUids.includes(slot.uid)) slot.hpSub = 1;
+        stepBossAI(world, CONTENT_REGISTRY);
+      }
+      for (const slot of bossSlots(world)) slot.hpSub = 0;
+      stepPlayerDamageAndKills(world, CONTENT_REGISTRY, getLiveOverhaulContext(world, CONTENT_REGISTRY));
+      settleBossOutcome(world, CONTENT_REGISTRY);
+      expect(world.boss.defeated).toBe(true);
+      return world;
+    };
+    const early = burst(false);
+    expect(early.boss.phaseIndex).toBe(0);
+    expect([early.boss.fullDismantled, early.economy.fullDismantles, p1(early).upgradeMask]).toEqual([false, 0, 0]);
+    const full = burst(true);
+    expect([full.boss.fullDismantled, full.economy.fullDismantles]).toEqual([true, 1]);
+    expect(p1(full).upgradeMask).toBe(1 << (trophyBoonForBoss(id)?.bit ?? -1));
+  });
+
+  /** A returning Chakram disc that sweeps from `fromY` to `toY` on the boss column this tick. */
+  function returningDisc(world: WorldState, x: number, fromY: number, toY: number, returnPhase = 2): PlayerShotSlot {
+    const disc = spawnShot(world, x, toY, 0, toY - fromY, 10_000, { pierce: 99, radiusFx: 512, maxAgeTicks: 60 });
+    return Object.assign(disc, { weaponId: 'wpn_chakram', prevY: fromY, originY: fromY, returnPhase, apexTicks: 3 });
+  }
+
+  it('a returning disc stops on a shot-blocking plow, a closed shutter and a frontal guard, sparing the core behind', () => {
+    const settle = (world: WorldState, REG: ContentRegistry): void => stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+
+    const plowReg = registryWith([RIG_GUARD]);
+    for (const shutterOpen of [true, false]) {
+      const world = makeWorld(plowReg, 'boss_rig_guard', { weapon: 'wpn_chakram' });
+      settleEntry(world, plowReg);
+      const plow = slotOf(world, 'rig_plow');
+      const coreSlot = slotOf(world, 'rig_core');
+      plow.hpSub = plow.maxHpSub = 1_000_000;
+      plow.shutterOpen = shutterOpen;
+      const disc = returningDisc(world, plow.x, plow.y + 6_000, coreSlot.y);
+      settle(world, plowReg);
+      expect([disc.active, coreSlot.hpSub], `shutterOpen=${shutterOpen}`).toEqual([false, 500_000]);
+      expect(plow.hpSub < 1_000_000).toBe(shutterOpen);
+    }
+
+    const aegisReg = registryWith([RIG_GUARD_ARCS]);
+    const world = makeWorld(aegisReg, 'boss_rig_guard_arcs', { weapon: 'wpn_chakram' });
+    settleEntry(world, aegisReg);
+    const aegis = slotOf(world, 'rig_aegis');
+    const coreSlot = slotOf(world, 'rig_core');
+    const disc = returningDisc(world, aegis.x, aegis.y + 6_000, coreSlot.y);
+    settle(world, aegisReg);
+    expect([disc.active, aegis.hpSub, coreSlot.hpSub]).toEqual([false, 100_000, 500_000]);
+  });
+
+  it('a hovering disc leaves a claw-held mine alone; the same disc on its return hits it', () => {
+    for (const returnPhase of [1, 2]) {
+      const REG = registryWith([RIG_GRAB]);
+      const world = makeWorld(REG, 'boss_rig_grab', { weapon: 'wpn_chakram' });
+      settleEntry(world, REG);
+      tick(world, REG, 1);
+      const claw = slotOf(world, 'rig_claw');
+      const mine = world.pools.enemyBullets.find((b) => b.active && b.heldByEnemyUid === claw.uid)!;
+      const hp = claw.hpSub;
+      returningDisc(world, mine.x, mine.y, mine.y, returnPhase);
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      expect(mine.active, `phase ${returnPhase}`).toBe(returnPhase === 1);
+      expect(claw.hpSub === hp, `phase ${returnPhase}`).toBe(returnPhase === 1);
+    }
+  });
+});
+
+describe('Boss Rig v2 — clocks', () => {
+  it('the duel punish window waits while nobody is left to duel', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const world = makeWorld(REG, 'boss_rig_duel');
+    settleEntry(world, REG);
+    while (world.boss.duelPunishTicks <= 0) tick(world, REG, 1);
+    const left = world.boss.duelPunishTicks;
+    p1(world).status = 'PendingDeathbomb';
+    for (let i = 0; i < 5; i++) stepBossAI(world, REG);
+    expect(world.boss.duelPunishTicks).toBe(left);
+    p1(world).status = 'Alive';
+    stepBossAI(world, REG);
+    expect(world.boss.duelPunishTicks).toBe(left - 1);
+  });
+
+  it('a chain link past the oldest trail sample faces along the chain, not across the ring seam', () => {
+    // One link so far back that it always reads the oldest of the 256 samples.
+    const RIG = boss(
+      'boss_rig_long_chain',
+      [core(), part('far_link', { pose: { kind: 'chain_follow', offsetXFx: 0, offsetYFx: 0, chainIndex: 0, segmentLenFx: BOSS_TRAIL_SAMPLES * BOSS_TRAIL_SAMPLE_FX * 2 } })],
+      [phase(10_000, ['far_link'])],
+      { motion: CRUISE_THEN_PARK_MOTION },
+    );
+    const REG = registryWith([RIG]);
+    const world = makeWorld(REG, 'boss_rig_long_chain');
+    settleEntry(world, REG);
+    const boss_ = world.boss;
+    // A straight vertical trail: newest sample at the head, each older one 2 px further up.
+    for (let k = 0; k < BOSS_TRAIL_SAMPLES; k++) {
+      const i = (boss_.trailHead - k + BOSS_TRAIL_SAMPLES) % BOSS_TRAIL_SAMPLES;
+      boss_.trailXFx[i] = boss_.x + 40_000;
+      boss_.trailYFx[i] = boss_.y - k * BOSS_TRAIL_SAMPLE_FX;
+    }
+    stepBossAI(world, REG);
+    // Heading down the screen (+Y = 256): the head leads downwards.
+    expect(slotOf(world, 'far_link').poseAngle1024).toBe(256);
+  });
+
+  it('S8 dives in Phase 1: sonar warning at elapsed 331, then 90 submerged ticks from 379', () => {
+    const REG = CONTENT_REGISTRY;
+    const world = makeWorld(REG, 'boss_s8_storm_kraken');
+    settleEntry(world, REG);
+    p1(world).autofireEnabled = false;
+    p1(world).iFrames = 100_000;
+    const diver = REG.bosses.boss_s8_storm_kraken.parts.find((p) => p.presence !== undefined && hasSlot(world, p.id))!;
+    const seen = new Map<number, number>();
+    while (world.boss.elapsedTicks < 480) {
+      const solving = world.boss.elapsedTicks;
+      tick(world, REG, 1);
+      if (world.boss.elapsedTicks === solving + 1) seen.set(world.boss.elapsedTicks, slotOf(world, diver.id).bossPresence);
+    }
+    expect(world.boss.phaseIndex).toBe(0);
+    const ticksIn = (presence: number): number[] => [...seen].filter(([t, v]) => v === presence && t < 470).map(([t]) => t);
+    const under = ticksIn(3);
+    expect(ticksIn(2)[0]).toBe(331);
+    expect([under[0], under.length]).toEqual([379, 90]);
   });
 });

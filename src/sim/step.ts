@@ -8,7 +8,7 @@ import {
   CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
 import { divTrunc } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
-import { freeSlot } from '@sim/state/pools';
+import { freeSlot, nextLiveBullet } from '@sim/state/pools';
 import {
   createBossState, initPilotPodTrail, resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
 import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI, syncBoundBossBeams } from './systems/boss';
@@ -33,8 +33,12 @@ import { clearSlowFields, stepFocusBookkeeping } from './systems/overhaulCore';
 import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepPlayerWeapons } from './systems/weapons';
+import { REG_LAST_RAIL_TICK } from './systems/weapons/beam';
+import { CHAKRAM_REG } from './systems/weapons/chakram';
 import { resetFlameStepScratch } from './systems/weapons/flame';
-import { sampleWideWingsTrailDuringHitStop } from './systems/weapons/flamer';
+import { REG_WHITE_HOT_UNTIL, sampleWideWingsTrailDuringHitStop } from './systems/weapons/flamer';
+import { resetSeekerStepScratch } from './systems/weapons/seeker';
+import { slideTimestampDuringHitStop } from './systems/weapons/shared';
 import { resetSpreadStepScratch } from './systems/weapons/spread';
 
 export interface StepOptions {
@@ -60,7 +64,7 @@ function isActiveOrFunded(p: PlayerState): boolean {
 function purgeSectorEntities(world: WorldState): void {
   const { enemies, enemyBullets, playerShots, pickups, hazards } = world.pools;
   for (let i = 0; i < enemies.length; i++) freeSlot(enemies, i);
-  for (let i = 0; i < enemyBullets.length; i++) freeSlot(enemyBullets, i);
+  for (let i = nextLiveBullet(enemyBullets, 0); i < enemyBullets.length; i = nextLiveBullet(enemyBullets, i + 1)) freeSlot(enemyBullets, i);
   for (let i = 0; i < playerShots.length; i++) freeSlot(playerShots, i);
   for (let i = 0; i < pickups.length; i++) freeSlot(pickups, i);
   for (let i = 0; i < hazards.length; i++) freeSlot(hazards, i);
@@ -82,7 +86,8 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   // The last stage of the active campaign order is final (Core S10 and Classic C10 at index 9).
   const isFinalSector = world.timeline.sectorIndex >= maxSectorIndex || world.timeline.sectorIndex + 1 >= campaignOrder.length;
 
-  if (world.timeline.sectorNoHitValid) {
+  // A timed-out boss is not a clear, and Boss Practice banks nothing.
+  if (world.timeline.sectorNoHitValid && stageClearedCleanly && world.rules.rewardsEnabled) {
     addScore(world, prevSectorDef.clearNoHitBonusScore, registry);
     economy.noHitSectors += 1;
   }
@@ -188,6 +193,17 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   openSectorRefitOffer(world, registry, prevSectorIndex);
 }
 
+/**
+ * Clears every module-level per-tick scratch of the sim. It runs before each live tick, so an in-place restore replays
+ * identically, and once more when a run leaves `Playing`, so no scratch keeps a finished world alive.
+ */
+export function resetSimStepScratch(world: WorldState): void {
+  resetFlameStepScratch();
+  resetSpreadStepScratch();
+  resetSeekerStepScratch();
+  resetCombatStepScratch(world);
+}
+
 export function stepWorld(
   world: WorldState,
   p1Input: number,
@@ -201,6 +217,10 @@ export function stepWorld(
     world.hitStopTicks -= 1;
     latchHitStopInputs(world, p1Input, p2Input);
     sampleWideWingsTrailDuringHitStop(world);
+    // Harmonic Lock's streak gap, White-Hot and the Chakram catch grace count live ticks only.
+    slideTimestampDuringHitStop(world, 'wpn_beam', REG_LAST_RAIL_TICK);
+    slideTimestampDuringHitStop(world, 'wpn_flamer', REG_WHITE_HOT_UNTIL);
+    slideTimestampDuringHitStop(world, 'wpn_chakram', CHAKRAM_REG.LAST_CATCH_ANY_TICK);
     for (const p of world.players) {
       p.prevX = p.x;
       p.prevY = p.y;
@@ -209,10 +229,8 @@ export function stepWorld(
     return;
   }
 
-  resetFlameStepScratch();
-  resetSpreadStepScratch();
+  resetSimStepScratch(world);
   const ctx = getLiveOverhaulContext(world, registry);
-  resetCombatStepScratch(world);
   // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).
   const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input);
   // 2. Player movement.
@@ -285,4 +303,5 @@ export function stepWorld(
   }
 
   world.tick += 1;
+  if (world.phase !== 'Playing') resetSimStepScratch(world);
 }

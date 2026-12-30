@@ -271,5 +271,5 @@ export function getAllThreatClearBadges(profile: ProfileAccessProfile): ThreatBa
 
 /** The plane's last Boss Practice build snapshot (at most one per plane), or `null` if it never practised. */
 export function getPracticeSnapshotForPlane(profile: ProfileAccessProfile, weaponId: WeaponId): PracticeBuildSnapshot | null {
-  return profile.practiceSnapshots[weaponId] ?? null;
+  return Object.hasOwn(profile.practiceSnapshots, weaponId) ? (profile.practiceSnapshots[weaponId] ?? null) : null;
 }

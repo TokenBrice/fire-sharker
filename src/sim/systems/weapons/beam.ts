@@ -38,7 +38,7 @@
  *
  * regs: 0 = Harmonic Lock held target (`(uid + 1) × HELD_PACK + held ticks`, 0 = none), 1 = Rail Cannon charge ticks
  *       (+ the tier cooldown per focused rail volley, paused otherwise), 2 = tick of the last focused rail volley + 1
- *       (0 = none), 3..7 = Tesla nodes (`packNode`, 0 = empty).
+ *       (0 = none; hit-stop slides it, see `slideTimestampDuringHitStop`), 3..7 = Tesla nodes (`packNode`, 0 = empty).
  * Prism rays use `tendrilIdx` as their split generation (`RAY_SPLITS` splits once more, `RAY_FINAL` never does); primary
  * lanes of a leaned volley carry `LEAN_TAG + lean` there (straight lanes keep the spawn default −1).
  */
@@ -91,7 +91,7 @@ const ANGLE_MASK = 1023;
 /** Register map (see the file header). */
 const REG_HELD = 0;
 const REG_CHARGE_TICKS = 1;
-const REG_LAST_RAIL_TICK = 2;
+export const REG_LAST_RAIL_TICK = 2;
 const REG_NODE0 = 3;
 const MAX_NODES = 5;
 /** Harmonic Lock packing: `(uid + 1) × HELD_PACK + min(held ticks, HELD_TICKS_CAP)`. */
@@ -433,6 +433,8 @@ function stepPartnerRefraction(ctx: V07ShotEmitterContext, p: V07PilotWeaponView
   for (const s of ctx.world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (!shot.active || shot.pilot !== p.pilot || shot.genDepth !== 0 || shot.isShrapnel || shot.weaponId !== 'wpn_beam') continue;
+    // Drone darts and wingman rounds carry the pilot's weapon id but are not beam lanes.
+    if (shot.isInterceptor || shot.moduleShot) continue;
     if (fxWithinRadius(shot.prevX, shot.prevY, partner.x, partner.y, r)) continue;
     if (!fxSegmentHitsCircle(shot.prevX, shot.prevY, shot.x, shot.y, partner.x, partner.y, r)) continue;
     if (!ctx.procAllowed(p, PROC_PARTNER_FAN, 1)) return;

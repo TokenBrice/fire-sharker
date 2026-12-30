@@ -16,7 +16,7 @@
  */
 import type { DoctrineKitDef, DoctrineKitId } from '@content/doctrineKits';
 import type { SystemModuleDef, SystemModuleId } from '@content/systemModules';
-import { isClassicSectorId, resolveCampaignOrder, type BossId, type CampaignSectorId, type ContentRegistry, type SegmentDef, type WeaponId, type WeaponLevel } from '@content/types';
+import { isClassicSectorId, resolveCampaignOrder, resolveSectorDef, type BossId, type CampaignSectorId, type ContentRegistry, type SegmentDef, type WeaponId, type WeaponLevel } from '@content/types';
 import type {
   LaunchRunSpecV4,
   PilotRefitState,
@@ -65,6 +65,7 @@ import {
   type SlowFieldSlot,
 } from './pools';
 import { derivePilotStats } from '@sim/systems/pilotStatsMut';
+import { resetMovementTransientState } from '@sim/systems/movement';
 import {
   applyDoctrineKitToPilot,
   applyPracticeSnapshotToPilot,
@@ -547,6 +548,9 @@ export function campaignSectorIndexOf(registry: ContentRegistry, sectorId: Campa
 /** Rules for a frozen `LaunchRunSpecV4` (Boss Practice never banks rewards; Full-Clear is Campaign only). */
 export function worldRulesFromLaunchSpec(spec: LaunchRunSpecV4, registry: ContentRegistry): WorldRules {
   const campaign = spec.runKind === 'campaign';
+  if (spec.practiceBossId !== null && !Object.hasOwn(registry.bosses, spec.practiceBossId)) {
+    throw new Error(`worldRulesFromLaunchSpec: unknown practice boss '${spec.practiceBossId}'`);
+  }
   return {
     runKind: spec.runKind,
     campaignMode: spec.campaignMode,
@@ -1105,7 +1109,9 @@ function restoreValue(node: SchemaNode, current: unknown, src: unknown): unknown
     }
     case 'tuple':
     case 'arr': {
-      if (src === undefined && node.k === 'arr' && node.optional) return current;
+      // The one optional array is the formation tracker. A legacy snapshot without it gets idle slots: keeping
+      // `current` would leak the live squadrons of the world being restored over.
+      if (src === undefined && node.k === 'arr' && node.optional) return createFormationSlots();
       const length = node.k === 'tuple' ? node.e.length : node.length;
       if (!Array.isArray(src) || (length !== undefined && src.length !== length)) {
         throw new Error('WorldState restore: invalid array or tuple length');
@@ -1216,12 +1222,128 @@ export function deserializeWorldState(data: unknown): WorldState {
 export function restoreWorldState(target: WorldState, snapshot: WorldState): void {
   if (snapshot.schemaVersion !== SIM_SCHEMA_VERSION) throw new Error('WorldState restore: incompatible world snapshot');
   if (target !== snapshot) restoreValue(STATE_SCHEMA, target, snapshot);
+  resetMovementTransientState(target);
 }
 
 export function cloneWorldState(world: WorldState): WorldState {
   const clone = emptyWorld();
   restoreWorldState(clone, world);
   return clone;
+}
+
+/* ------------------------------------------------------------------ */
+/* Semantic validation of a resumed world                              */
+/* ------------------------------------------------------------------ */
+
+function resumeError(detail: string): never {
+  throw new Error(`validateResumedWorld: ${detail}`);
+}
+
+function requireKnownId(table: object, id: string, what: string): void {
+  if (!Object.hasOwn(table, id)) resumeError(`unknown ${what} '${id}'`);
+}
+
+function requireRange(value: number, min: number, max: number, what: string): void {
+  if (!Number.isSafeInteger(value) || value < min || value > max) resumeError(`${what} ${value} is outside ${min}..${max}`);
+}
+
+function validateResumedPilot(p: PlayerState, world: WorldState, registry: ContentRegistry): void {
+  const who = `pilot ${p.pilot}`;
+  requireKnownId(registry.weapons, p.weaponId, `${who} weapon`);
+  requireKnownId(registry.weaponPlanes, p.weaponId, `${who} plane`);
+  requireRange(p.weaponLevel, 1, world.rules.maxWeaponLevel, `${who} weapon level`);
+  for (let i = 0; i < p.modules.length; i++) {
+    const id = at(p.modules, i);
+    requireKnownId(registry.systemModules, id, `${who} module`);
+    if (p.modules.indexOf(id) !== i) resumeError(`${who} carries module '${id}' twice`);
+  }
+  if (p.wingmanEnemyId !== '') requireKnownId(registry.enemies, p.wingmanEnemyId, `${who} wingman`);
+  requireRange(p.podTrailHead, 0, POD_TRAIL_SAMPLES - 1, `${who} pod trail head`);
+}
+
+function validateResumedOffer(world: WorldState, registry: ContentRegistry): void {
+  const offer = world.refitOffer;
+  // A Refit phase without a live offer can never be left; a live offer outside the phase would never be shown.
+  if ((world.phase === 'RefitOffer') !== offer.active) {
+    resumeError(`phase '${world.phase}' does not match refitOffer.active = ${offer.active}`);
+  }
+  if (!offer.active) return;
+  for (const [pilot, st] of offer.pilots.entries()) {
+    requireRange(st.slotIndex, 0, st.slotQueue.length, `pilot ${pilot} refit slot index`);
+    for (const id of st.overhaulOptions) requireKnownId(registry.weaponUpgrades, id, `pilot ${pilot} overhaul option`);
+    for (const id of st.moduleOptions) requireKnownId(registry.systemModules, id, `pilot ${pilot} module option`);
+    if (st.pendingSwapModuleId !== null) requireKnownId(registry.systemModules, st.pendingSwapModuleId, `pilot ${pilot} pending module`);
+  }
+}
+
+function validateResumedBoss(world: WorldState, registry: ContentRegistry): void {
+  const boss = world.boss;
+  if (boss.bossId === null) {
+    if (boss.active) resumeError('active boss has no id');
+    return;
+  }
+  requireKnownId(registry.bosses, boss.bossId, 'boss');
+  const phases = registry.bosses[boss.bossId].phases.length;
+  requireRange(boss.phaseIndex, 0, maxInt0(phases - 1), 'boss phase index');
+  requireRange(boss.formIndex, 0, maxInt0(boss.formCount - 1), 'boss form index');
+  requireRange(boss.trailHead, 0, BOSS_TRAIL_SAMPLES - 1, 'boss trail head');
+  requireRange(boss.duelLagHead, 0, maxInt0(boss.duelLagXFx.length - 1), 'boss duel lag head');
+}
+
+/** Collects the live slots' uids into `seen`: each is positive and unique across every uid pool. Returns the highest. */
+function collectLiveUids(pool: readonly { readonly active: boolean; readonly uid: number }[], what: string, seen: Set<number>): number {
+  let highest = 0;
+  for (const slot of pool) {
+    if (!slot.active) continue;
+    if (!Number.isSafeInteger(slot.uid) || slot.uid <= 0) resumeError(`live ${what} has a non-positive uid ${slot.uid}`);
+    if (seen.has(slot.uid)) resumeError(`live ${what} reuses uid ${slot.uid}`);
+    seen.add(slot.uid);
+    if (slot.uid > highest) highest = slot.uid;
+  }
+  return highest;
+}
+
+/**
+ * Semantic check of a restored checkpoint. `restoreValue` only proves the JSON shape, so this throws a descriptive
+ * error on content ids the registry does not know, a phase / Refit offer mismatch, indices outside their tables, and
+ * live uids that are non-positive, shared, or not below `nextUid`. It never changes `world`.
+ */
+export function validateResumedWorld(world: WorldState, registry: ContentRegistry): void {
+  if (world.phase !== 'Playing' && world.phase !== 'RefitOffer') resumeError(`phase '${world.phase}' cannot be resumed`);
+
+  const t = world.timeline;
+  const order = resolveCampaignOrder(registry, t.sectorId);
+  requireRange(t.sectorIndex, 0, order.length - 1, 'sector index');
+  if (at(order, t.sectorIndex) !== t.sectorId) resumeError(`sector '${t.sectorId}' is not sector ${t.sectorIndex} of its campaign`);
+  // One past the last segment is the stage-clear grace.
+  requireRange(t.segmentIndex, 0, resolveSectorDef(registry, t.sectorId).segments.length, 'segment index');
+
+  for (const p of world.players) validateResumedPilot(p, world, registry);
+  validateResumedOffer(world, registry);
+  validateResumedBoss(world, registry);
+  const practiceBossId = world.rules.practiceBossId;
+  if (practiceBossId !== null) requireKnownId(registry.bosses, practiceBossId, 'practice boss');
+
+  const { enemyBullets, playerShots, enemies, pickups, hazards } = world.pools;
+  requireRange(world.bulletAllocCursor, 0, enemyBullets.length - 1, 'bullet alloc cursor');
+  requireRange(world.bulletHighWater, 0, enemyBullets.length, 'bullet high water');
+  for (const e of enemies) if (e.active && e.enemyId !== null) requireKnownId(registry.enemies, e.enemyId, 'enemy');
+  for (const s of playerShots) if (s.active) requireKnownId(registry.weapons, s.weaponId, 'shot weapon');
+
+  const seen = new Set<number>();
+  let maxUid = 0;
+  for (const highest of [
+    collectLiveUids(enemyBullets, 'enemy bullet', seen),
+    collectLiveUids(playerShots, 'player shot', seen),
+    collectLiveUids(enemies, 'enemy', seen),
+    collectLiveUids(pickups, 'pickup', seen),
+    collectLiveUids(hazards, 'hazard', seen),
+  ]) {
+    if (highest > maxUid) maxUid = highest;
+  }
+  if (!Number.isSafeInteger(world.nextUid) || world.nextUid <= maxUid) {
+    resumeError(`nextUid ${world.nextUid} is not above the highest live uid ${maxUid}`);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1272,6 +1394,7 @@ function createPlayer(
   tables: WorldInitTables,
   rules: WorldRules,
 ): PlayerState {
+  if (!Object.hasOwn(tables.weaponPlanes, weaponId)) throw new Error(`createWorldState: unknown weapon '${weaponId}'`);
   const stats = derivePilotStats(blankStatBlock(), weaponId, 0, tables);
   const plane = tables.weaponPlanes[weaponId];
   const beamGrazeBeamIds: number[] = [];
@@ -1577,7 +1700,8 @@ function injectLaunchBuilds(
   const parModules = effectiveParModuleCountForThreat(sectorIndex, world.rules.threatRank, tables);
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];
-    const snapshot = snapshots?.[pilot];
+    // Arcade Pure flies the bare airframe: a stored practice build is never installed.
+    const snapshot = world.rules.arcadePure ? null : snapshots?.[pilot];
     const kitId = kits?.[pilot];
     if (snapshot !== null && snapshot !== undefined && snapshot.weaponId === p.weaponId) {
       applyPracticeSnapshotToPilot(p, snapshot, tables);
@@ -1595,8 +1719,9 @@ function maxInt0(n: number): number {
 }
 
 function kitWeaponMatches(tables: WorldInitTables, kitId: DoctrineKitId, weaponId: WeaponId): boolean {
-  const kit: DoctrineKitDef | undefined = tables.doctrineKits[kitId];
-  return kit !== undefined && kit.weaponId === weaponId;
+  if (!Object.hasOwn(tables.doctrineKits, kitId)) return false;
+  const kit: DoctrineKitDef = tables.doctrineKits[kitId];
+  return kit.weaponId === weaponId;
 }
 
 export function createWorldState(init: WorldInitOptions): WorldState {

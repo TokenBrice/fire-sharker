@@ -511,7 +511,7 @@ describe('v0.7 Phase 2B — Boss Practice "My Last Build" snapshot lookup', () =
   const seekerSnapshot: PracticeBuildSnapshot = {
     weaponId: 'wpn_seeker',
     weaponLevel: 6,
-    upgradeMask: 0b101_010_101,
+    upgradeMask: 0b001_011_011,
     modules: ['sys_tac_point_defense', 'sys_tac_gold_rush'],
   };
   const bulwarkSnapshot: PracticeBuildSnapshot = {
@@ -534,7 +534,7 @@ describe('v0.7 Phase 2B — Boss Practice "My Last Build" snapshot lookup', () =
     const profile = makeProfile({ practiceSnapshots: { wpn_seeker: seekerSnapshot, wpn_flame: bulwarkSnapshot } });
     expect(getPracticeSnapshotForPlane(profile, 'wpn_beam')).toBeNull();
     expect(getPracticeSnapshotForPlane(profile, 'wpn_flame')).toEqual(bulwarkSnapshot);
-    expect(getPracticeSnapshotForPlane(profile, 'wpn_seeker')).toMatchObject({ weaponLevel: 6, upgradeMask: 341 });
+    expect(getPracticeSnapshotForPlane(profile, 'wpn_seeker')).toMatchObject({ weaponLevel: 6, upgradeMask: 0b001_011_011 });
   });
 });
 
@@ -573,5 +573,22 @@ describe('v0.7 Phase 2B — profileAccess module purity', () => {
       }
     }
     expect(specs.sort()).toEqual(['./saveTypes', './types', './weaponPlanes']);
+  });
+});
+
+describe('profile lookups read own keys only', () => {
+  it('an inherited property name has no practice snapshot', () => {
+    const profile = makeProfile();
+    for (const id of ['toString', 'constructor', 'hasOwnProperty']) expect(getPracticeSnapshotForPlane(profile, id as WeaponId), id).toBeNull();
+  });
+
+  it('clearedCampaignPlanes [] means "no plane cleared"; undefined means a legacy save that never recorded planes', () => {
+    const cleared = { clearedBossIds: [S10], maxThreatClearedByPlane: threatByPlane() };
+    // Recorded and empty: no badge, even with a campaign clear on the profile.
+    expect(getAllThreatClearBadges(makeProfile({ ...cleared, clearedCampaignPlanes: [] })).totalCleared).toBe(0);
+    // Legacy: the last P1 plane is credited, and without that hint every plane keeps its Threat 0 badge.
+    const hinted = getPlaneThreatBadges(makeProfile({ ...cleared, lastP1Weapon: 'wpn_beam' }));
+    for (const id of PLANES) expect(litCount(hinted[id]), id).toBe(id === 'wpn_beam' ? 1 : 0);
+    expect(getAllThreatClearBadges(makeProfile(cleared)).totalCleared).toBe(PLANES.length);
   });
 });

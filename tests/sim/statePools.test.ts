@@ -72,8 +72,12 @@ import {
   deserializeWorldState,
   restoreWorldState,
   serializeWorldState,
+  validateResumedWorld,
   type WorldState,
 } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
+import { spawnBoss } from '@sim/systems/boss';
+import { isPilotFocused, stepPlayerMovement } from '@sim/systems/movement';
 import { applyDraftCommandToWorld, openSectorRefitOffer } from '@sim/systems/progression';
 import { pushHitUidRing } from '@sim/systems/weapons/index';
 
@@ -985,7 +989,7 @@ describe('replay codec (V4)', () => {
   });
 
   it('round-trips Boss Practice "My Last Build" + Doctrine Kit launch specs through JSON + FSHK and injects them at tick 0 with 0 modals', () => {
-    const snapshot: PracticeBuildSnapshot = { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b101, modules: ['sys_tac_gold_rush', 'sys_focus_knife_edge'] };
+    const snapshot: PracticeBuildSnapshot = { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b11, modules: ['sys_tac_gold_rush', 'sys_focus_knife_edge'] };
     const practiceSpec: LaunchRunSpecV4 = {
       ...LAUNCH_SPEC,
       mode: 'solo',
@@ -1391,5 +1395,145 @@ describe('replay codec (V4)', () => {
     expect(forgedCp.ok).toBe(false);
     expect(forgedCp.mismatchTick).toBe(0);
     expect(forgedCp.actualHash).toBe(replay.checkpointHashes[0]!.hash);
+  });
+});
+
+describe('resuming a checkpoint', () => {
+  /** A live world with something in every pool a checkpoint can carry. */
+  function resumable(): WorldState {
+    const world = makeWorld();
+    world.pools.enemies[allocEnemy(world)]!.enemyId = 'enemy_scout_fighter';
+    world.pools.enemies[allocEnemy(world)]!.enemyId = 'enemy_scout_fighter';
+    allocEnemyBullet(world);
+    allocEnemyBullet(world);
+    world.pools.playerShots[allocPlayerShot(world)]!.weaponId = 'wpn_spread';
+    allocPickup(world);
+    allocHazard(world);
+    return world;
+  }
+
+  /** What the app hands over: the checkpoint after a JSON round trip. */
+  const resumed = (world: WorldState): WorldState => deserializeWorldState(JSON.parse(JSON.stringify(serializeWorldState(world))));
+
+  it('accepts a valid checkpoint, mid-fight or inside an open Refit Bay, and never changes it', () => {
+    const playing = resumed(resumable());
+    const inBay = resumable();
+    expect(openSectorRefitOffer(inBay, CONTENT_REGISTRY, 0)).toBe(true);
+    for (const world of [playing, resumed(inBay)]) {
+      const before = computeStateHash(world);
+      expect(() => validateResumedWorld(world, CONTENT_REGISTRY)).not.toThrow();
+      expect(computeStateHash(world)).toBe(before);
+    }
+  });
+
+  const liveEnemies = (w: WorldState) => w.pools.enemies.filter((e) => e.active);
+  const liveBullets = (w: WorldState) => w.pools.enemyBullets.filter((b) => b.active);
+  it.each<[string, (w: WorldState) => void, RegExp]>([
+    ['an unknown weapon', (w) => void (w.players[0].weaponId = 'wpn_missing' as WeaponId), /unknown pilot 0 weapon 'wpn_missing'/],
+    ['an inherited weapon name', (w) => void (w.players[1].weaponId = 'toString' as WeaponId), /unknown pilot 1 weapon 'toString'/],
+    ['an unknown module', (w) => void w.players[0].modules.push('sys_missing' as never), /unknown pilot 0 module/],
+    ['an unknown enemy', (w) => void (liveEnemies(w)[0]!.enemyId = 'enemy_missing' as never), /unknown enemy/],
+    ['an unknown boss', (w) => void (w.boss.bossId = 'boss_missing' as never), /unknown boss/],
+    ['an unknown sector', (w) => void (w.timeline.sectorId = 'sec_missing' as CampaignSectorId), /sector/],
+    ['a sector that is not at its index', (w) => void (w.timeline.sectorIndex = 3), /is not sector 3/],
+    ['a sector index past the campaign', (w) => void (w.timeline.sectorIndex = 99), /sector index 99 is outside/],
+    ['a segment index past the stage', (w) => void (w.timeline.segmentIndex = 999), /segment index 999 is outside/],
+    ['a Refit phase without an offer', (w) => void (w.phase = 'RefitOffer'), /refitOffer\.active = false/],
+    ['a terminal phase', (w) => void (w.phase = 'GameOver'), /cannot be resumed/],
+    ['a weapon level past the cap', (w) => void (w.players[0].weaponLevel = 9 as never), /weapon level 9 is outside/],
+    ['a bullet cursor outside the pool', (w) => void (w.bulletAllocCursor = MAX_ENEMY_BULLETS), /bullet alloc cursor/],
+    ['two enemies sharing a uid', (w) => void (liveEnemies(w)[1]!.uid = liveEnemies(w)[0]!.uid), /live enemy reuses uid/],
+    ['two bullets sharing a uid', (w) => void (liveBullets(w)[1]!.uid = liveBullets(w)[0]!.uid), /live enemy bullet reuses uid/],
+    ['a bullet and an enemy sharing a uid', (w) => void (liveEnemies(w)[0]!.uid = liveBullets(w)[0]!.uid), /reuses uid/],
+    ['a stale nextUid', (w) => void (w.nextUid = Math.max(...liveEnemies(w).map((e) => e.uid))), /nextUid \d+ is not above/],
+  ])('refuses %s', (_label, corrupt, message) => {
+    const world = resumable();
+    corrupt(world);
+    const loaded = resumed(world);
+    expect(() => validateResumedWorld(loaded, CONTENT_REGISTRY)).toThrow(message);
+  });
+
+  it('a checkpoint without formations restores idle squadrons, never the ones of the world being overwritten', () => {
+    const snapshot = cloneWorldState(makeWorld());
+    const idle = structuredClone(snapshot.timeline.formations);
+    delete (snapshot.timeline as { formations?: unknown }).formations;
+    const world = makeWorld();
+    for (const slot of world.timeline.formations) poison(slot);
+    expect(world.timeline.formations).not.toEqual(idle);
+    restoreWorldState(world, snapshot);
+    expect(world.timeline.formations).toEqual(idle);
+  });
+
+  it('an in-place restore forgets the takeoff lock of the overwritten timeline', () => {
+    const world = makeWorld();
+    const p = world.players[0];
+    p.status = 'Alive';
+    p.prevInputMask = INPUT_BIT.FOCUS;
+    world.timeline.takeoffTicksRemaining = 0;
+    const snapshot = cloneWorldState(world);
+    expect(isPilotFocused(world, p)).toBe(true);
+    // Step 2 runs under the takeoff lock on this very tick, then the checkpoint is restored over it.
+    world.timeline.takeoffTicksRemaining = 1;
+    stepPlayerMovement(world, [0, 0]);
+    restoreWorldState(world, snapshot);
+    expect(isPilotFocused(world, world.players[0])).toBe(true);
+  });
+});
+
+describe('enemy-bullet scans skip idle slots', () => {
+  it('nextLiveBullet treats a negative start as 0', () => {
+    const { enemyBullets: pool } = createPools();
+    expect(nextLiveBullet(pool, -5)).toBe(pool.length);
+    pool[3]!.active = true;
+    for (const from of [-1, -40, 0]) expect(nextLiveBullet(pool, from), String(from)).toBe(3);
+  });
+
+  it.each<readonly [WeaponId, WeaponId]>([
+    ['wpn_spread', 'wpn_flame'],
+    ['wpn_beam', 'wpn_chakram'],
+    ['wpn_seeker', 'wpn_flamer'],
+  ])('live combat, a boss timeout and the stage hand-over never read an idle slot (%s + %s)', (w1, w2) => {
+    const world = createWorldState({
+      contentHash: CONTENT_HASH, runSeed: 7, mode: 'coop', sectorId: 'sec_1_emerald_foothills', sectorIndex: 0, registry: CONTENT_REGISTRY,
+      weapons: [w1, w2], startWeaponLevel: 6, initialAutofire: [true, true],
+    });
+    world.timeline.takeoffTicksRemaining = 0;
+    for (const p of world.players) {
+      p.iFrames = 100_000;
+      p.upgradeMask = 0b011_111_000;
+    }
+    for (let i = 0; i < 4; i++) {
+      const b = world.pools.enemyBullets[allocEnemyBullet(world)]!;
+      b.x = (20 + 40 * i) * 256;
+      b.y = 60 * 256;
+      b.maxAgeTicks = 6_000;
+      b.ordnanceKind = i === 0 ? 'mine' : 'none';
+    }
+    const trapped = MAX_ENEMY_BULLETS - 1;
+    Object.defineProperty(world.pools.enemyBullets, trapped, { get() { throw new Error('read an idle bullet slot'); } });
+    // Every per-tick reader: slow fields, shots, enemy AI, bullet motion, bombs, collisions, damage, transitions.
+    const run = (ticks: number, bombAt = -1): void => {
+      for (let t = 0; t < ticks; t++) {
+        stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.FOCUS | (t === bombAt ? INPUT_BIT.BOMB : 0), INPUT_BIT.FIRE, CONTENT_REGISTRY, { maxSectorIndex: 1 });
+      }
+    };
+    run(60, 5);
+    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    run(60);
+    world.boss.elapsedTicks = CONTENT_REGISTRY.bosses.boss_s1_colossus.timeoutTicks - 1;
+    run(20);
+    expect(world.boss.timedOut).toBe(true);
+    world.timeline.sectorClearGraceTicks = 1;
+    run(1);
+    expect(world.timeline.sectorId).toBe('sec_2_azure_armada');
+  });
+
+  it('the free cursor still wraps past the end of the pool', () => {
+    const world = makeWorld();
+    world.bulletAllocCursor = MAX_ENEMY_BULLETS - 1;
+    expect(allocEnemyBullet(world)).toBe(MAX_ENEMY_BULLETS - 1);
+    expect(allocEnemyBullet(world)).toBe(0);
+    expect(allocEnemyBullet(world)).toBe(1);
   });
 });

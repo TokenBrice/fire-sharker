@@ -66,7 +66,7 @@ import {
   type WorldState,
 } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
+import { isBossCoreUid, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import {
   getLiveOverhaulContext,
   stepCollisionsShatterAndBeacons,
@@ -210,12 +210,16 @@ function shootPart(world: WorldState, target: EnemySlot, damageSub: number, pilo
 
 /**
  * Zeroes every spawned boss part (hardpoints and cores), settles the kills and the outcome, and steps the boss AI
- * so `parts_destroyed` bosses (S6, S10) stage their next phase's parts. Ends on a Full Dismantle.
+ * so `parts_destroyed` bosses (S6, S10) stage their next phase's parts. A single-form boss keeps its cores at 1 HP
+ * until the last phase, so every `activeFromPhase` hardpoint unfolds first. Ends on a Full Dismantle.
  */
 function dismantleBoss(world: WorldState): void {
-  world.boss.entryRemainingTicks = 0;
+  const boss = world.boss;
+  boss.entryRemainingTicks = 0;
+  const lastPhase = REGISTRY.bosses[boss.bossId!].phases.length - 1;
   for (let guard = 0; guard < 12 && !world.boss.defeated && !world.boss.timedOut; guard++) {
-    for (const e of bossParts(world)) e.hpSub = 0;
+    const holdCores = boss.formCount <= 1 && boss.phaseIndex < lastPhase;
+    for (const e of bossParts(world)) e.hpSub = holdCores && isBossCoreUid(boss, e.uid) ? 1 : 0;
     damagePass(world);
     settleBossOutcome(world, REGISTRY);
     if (!world.boss.defeated && !world.boss.timedOut) stepBossAI(world, REGISTRY);

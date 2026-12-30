@@ -135,12 +135,13 @@ export function fxDistSq(dx: number, dy: number): number {
 }
 
 export function fxWithinRadius(x1: number, y1: number, x2: number, y2: number, rFx: number): boolean {
-  return fxDistSq(x2 - x1, y2 - y1) <= rFx * rFx;
+  // A negative radius covers nothing (squaring would turn it positive).
+  return rFx >= 0 && fxDistSq(x2 - x1, y2 - y1) <= rFx * rFx;
 }
 
-/** Integer Newton iteration; returns floor(sqrt(n)) (0 for n <= 0). */
+/** Integer Newton iteration; returns floor(sqrt(n)) (0 for n <= 0, NaN and infinities, which would never converge). */
 export function intSqrt(n: number): number {
-  if (n <= 0) return 0;
+  if (!(n > 0) || !Number.isFinite(n)) return 0;
   // Smallest power of two >= sqrt(n): 2^ceil(bits/2) keeps the iteration monotone from above.
   let x = n < UINT32_RANGE ? 1 << Math.ceil((32 - Math.clz32(n)) / 2) : 1 << 27;
   while (x * x < n) x *= 2;
@@ -155,7 +156,7 @@ export function fxHypot(dx: number, dy: number): Fx {
   return intSqrt(fxDistSq(dx, dy));
 }
 
-/** Exact swept segment (A->B) vs circle (C, r) test. BigInt keeps every cross-term overflow-free. */
+/** Exact swept segment (A->B) vs circle (C, r) test (false for a negative r). BigInt keeps every cross-term overflow-free. */
 export function fxSegmentHitsCircle(
   ax: number,
   ay: number,
@@ -165,8 +166,9 @@ export function fxSegmentHitsCircle(
   cy: number,
   rFx: number,
 ): boolean {
-  // Fast integer AABB reject before BigInt cross-terms (exact whenever |c| + |r| <= 2^52).
-  const r = rFx < 0 ? -rFx : rFx;
+  if (rFx < 0) return false;
+  // Fast integer AABB reject before BigInt cross-terms (exact whenever |c| + r <= 2^52).
+  const r = rFx;
   const minX = ax < bx ? ax : bx;
   const maxX = ax > bx ? ax : bx;
   const minY = ay < by ? ay : by;

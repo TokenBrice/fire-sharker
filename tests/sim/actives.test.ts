@@ -17,7 +17,7 @@ import { BGM_BOSS_SECTOR, type ContentRegistry, type EnemyAttackDef, type EnemyI
 import { BOMB_FRAG_GRAZE_DIRECT, CAPACITOR_GRAZE_BASE, DEATHBOMB_WINDOW_TICKS, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { fxFromInt } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
-import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, enemyOnAirLayer, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import {
   INPUT_BIT,
   computeStateHash,
@@ -700,5 +700,39 @@ describe('Active Modules — determinism', () => {
     expect(stasis.players[0].stasisGauge).toBeLessThan(PRM.stasisGaugeMax);
     const hijack = run('sys_active_hijack', 450);
     expect(hijack.players[0].hijackCooldownTicks).toBeGreaterThan(0);
+  });
+});
+
+describe('Active Module state follows the live mount', () => {
+  it('Hijack reads the live layer and shutter: a submerged or shuttered craft is refused, a surfaced one is not', () => {
+    const world = makeWorld(['sys_active_hijack']);
+    const craft = spawnEnemy(world, 0, -40 * PX, 'air', 10_000);
+    expect(isHijackTarget(craft)).toBe(true);
+    craft.shutterOpen = false;
+    expect(isHijackTarget(craft), 'closed shutter').toBe(false);
+    craft.shutterOpen = true;
+    craft.bossPresence = 3;
+    expect(enemyOnAirLayer(craft)).toBe(false);
+    expect(isHijackTarget(craft), 'submerged').toBe(false);
+    craft.bossPresence = 0;
+    // The live layer decides, not the authored one.
+    craft.layer = 'ground';
+    craft.layerOverride = 'air';
+    expect(isHijackTarget(craft), 'raised to the air layer').toBe(true);
+  });
+
+  it('losing Phantom Echo or Hijack Tether ends the hologram and the wingman; an unrelated swap keeps them', () => {
+    const world = makeWorld(['sys_active_echo', 'sys_focus_knife_edge']);
+    const p = p1(world);
+    p.echoTicks = 90;
+    installPilotModules(p, ['sys_active_echo'], CONTENT_REGISTRY);
+    expect(p.echoTicks, 'Echo still mounted').toBe(90);
+    installPilotModules(p, ['sys_active_hijack'], CONTENT_REGISTRY);
+    expect(p.echoTicks).toBe(0);
+    p.wingmanActive = true;
+    installPilotModules(p, ['sys_active_hijack', 'sys_focus_knife_edge'], CONTENT_REGISTRY);
+    expect(p.wingmanActive, 'Hijack still mounted').toBe(true);
+    installPilotModules(p, ['sys_focus_knife_edge'], CONTENT_REGISTRY);
+    expect(p.wingmanActive).toBe(false);
   });
 });

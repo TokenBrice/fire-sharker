@@ -247,5 +247,5 @@ export function effectiveParModuleCount(sectorIndex: number, threatRank: number)
   return par;
 }
 
-/** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only). */
-export const ARCADE_PURE_BOSS_HP_BPS = 8_500;
+/** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only; single source of truth in `src/sim/constants.ts`). */
+export { ARCADE_PURE_BOSS_HP_BPS } from '../sim/constants';

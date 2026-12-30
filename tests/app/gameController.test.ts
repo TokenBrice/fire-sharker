@@ -28,7 +28,7 @@ import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content
 import { SECTOR_CLEAR_GRACE_TICKS, SIM_SCHEMA_VERSION, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { MAX_REPLAY_TICKS, decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
-import { spawnBoss } from '@sim/systems/boss';
+import { isBossCoreUid, spawnBoss } from '@sim/systems/boss';
 import { openSectorRefitOffer } from '@sim/systems/progression';
 import { initSectorTimeline, spawnLeadIn } from '@sim/systems/timeline';
 import { INPUT_BIT, computeStateHash, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
@@ -185,7 +185,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     internal.stepWorldOnce(world, 0, 0);
     expect(world.boss.active).toBe(true);
     expect(world.boss.bossId).toBe('boss_s1_colossus');
-    // Destroy every spawned boss part at once (full dismantle); S1 is the final sector, so the clear settles to Victory.
+    // Drop the core into its last phase so the staged tender parts unfold, then destroy every boss part at once
+    // (full dismantle); S1 is the final sector, so the clear settles to Victory.
+    world.boss.entryRemainingTicks = 0;
+    for (const slot of world.pools.enemies) if (slot.active && isBossCoreUid(world.boss, slot.uid)) slot.hpSub = 1;
+    for (let i = 0; i < 60 && world.boss.phaseIndex < 2; i++) internal.stepWorldOnce(world, 0, 0);
+    expect(world.boss.phaseIndex).toBe(2);
+    for (let i = 0; i < 60 && world.hitStopTicks > 0; i++) internal.stepWorldOnce(world, 0, 0);
     for (const slot of world.pools.enemies) {
       if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
     }
@@ -791,7 +797,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({
       reachedBossIds: ['boss_s1_colossus'],
-      practiceSnapshots: { wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_focus_knife_edge', 'sys_active_afterburner'] } },
+      practiceSnapshots: { wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_011, modules: ['sys_focus_knife_edge', 'sys_active_afterburner'] } },
     });
     const world = await launch(c, {
       mode: 'solo',
@@ -807,12 +813,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internalsOf(c).activeLaunchSpec?.startWeaponLevel).toBe(parOf(0).parWeaponLevel); // the spec floor stays at par (S1 par = 3)
     expect(c.hudStore.getSnapshot().sortieSelection).toMatchObject({ weaponLevel: 6 });
     expect(world.players[0].weaponLevel).toBe(6); // the snapshot's own level wins over the kit AND the par floor
-    expect(world.players[0].upgradeMask).toBe(0b001_010);
+    expect(world.players[0].upgradeMask).toBe(0b001_011);
     expect(world.players[0].modules).toEqual(['sys_focus_knife_edge', 'sys_active_afterburner']);
     expect(world.rules.practicePhase).toBe(2);
     internalsOf(c).stepWorldOnce(world, 0, 0);
     expect(world.boss.active).toBe(true); // the boss spawns on the first tick of the practice segment
-    expect(internalsOf(c).activeLaunchSpec?.practiceSnapshot[0]).toEqual({ weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_focus_knife_edge', 'sys_active_afterburner'] });
+    expect(internalsOf(c).activeLaunchSpec?.practiceSnapshot[0]).toEqual({ weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_011, modules: ['sys_focus_knife_edge', 'sys_active_afterburner'] });
     // Without MY LAST BUILD the kit is injected at the sector par instead.
     c.actions.openTitle();
     const kitWorld = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', practicePhase: 1, weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_flak', null], useLastBuild: false, seed: 8 });
@@ -825,7 +831,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Per-pilot `useLastBuild` tuple: P2 (null plane) is irrelevant in solo.
     c.actions.openTitle();
     const tupleWorld = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', weapons: ['wpn_spread', null], useLastBuild: [true, false], seed: 9 });
-    expect(tupleWorld.players[0].upgradeMask).toBe(0b001_010);
+    expect(tupleWorld.players[0].upgradeMask).toBe(0b001_011);
   });
 
   it('selectWeapon / setCampaignMode / setArcadePureDefault / setCoopMode persist onto the profile and the Flight Deck remembers the planes', async () => {

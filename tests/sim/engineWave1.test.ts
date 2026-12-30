@@ -432,7 +432,7 @@ describe('WT1A multi-core & staged boss engine', () => {
     };
     const reg = registryWithBoss(stagedBoss);
 
-    // Case A: dormant Ph1 part NEVER spawned — destroying all spawned Ph0 hardpoints + core => fullDismantled = true.
+    // Case A: dormant Ph1 part NEVER spawned — destroying all spawned Ph0 hardpoints + core => a kill, but no Full Dismantle (OD-05).
     const earlyKill = makeWorld();
     spawnBoss(earlyKill, stagedBoss.id, reg);
     earlyKill.boss.entryRemainingTicks = 0;
@@ -442,7 +442,8 @@ describe('WT1A multi-core & staged boss engine', () => {
     stepPlayerDamageAndKills(earlyKill, reg, getLiveOverhaulContext(earlyKill, reg));
     settleBossOutcome(earlyKill, reg);
     expect(earlyKill.boss.defeated).toBe(true);
-    expect(earlyKill.boss.fullDismantled).toBe(true);
+    expect(earlyKill.boss.fullDismantled).toBe(false);
+    expect(earlyKill.economy.fullDismantles).toBe(0);
 
     // Case B: skipped phase (Ph0 -> Ph2 directly) spawns Ph1 staged part ONCE and requires it for dismantle.
     const skipped = makeWorld();
@@ -1281,6 +1282,10 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(wBoss.economy.bankedRewards.reachedBossIds).toEqual(['boss_s1_colossus']);
     wBoss.boss.entryRemainingTicks = 0;
     const bossDef = CONTENT_REGISTRY.bosses.boss_s1_colossus;
+    // Core into the last phase first: the staged tender hardpoints unfold and count towards the dismantle.
+    for (const s of activeBossSlots(wBoss)) if (isBossCoreUid(wBoss.boss, s.uid)) s.hpSub = 1;
+    stepBossAI(wBoss, CONTENT_REGISTRY);
+    expect(wBoss.boss.phaseIndex).toBe(bossDef.phases.length - 1);
     const parts = activeBossSlots(wBoss);
     const hardpointScore = parts.filter((s) => !isBossCoreUid(wBoss.boss, s.uid)).reduce((sum, s) => sum + 2_500 + s.scoreValue, 0);
     for (const s of parts) s.hpSub = 0;

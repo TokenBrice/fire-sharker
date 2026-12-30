@@ -8,6 +8,8 @@
  * Precision Dodge on all five aircraft, the swept Afterburner dash, the EMP Harvester / smart-bomb
  * boss budget, the shared 30 t beam graze cap and the Torch Bulwark leading-edge cap.
  */
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { SYSTEM_MODULE_ORDER, SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
@@ -883,6 +885,26 @@ describe('death refills & zero power loss', () => {
 /* ------------------------------------------------------------------ */
 
 describe('final death', () => {
+  it('no module-level step scratch keeps a finished Seeker run alive', () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    // The world only lives inside this call, so afterwards nothing but module state could still hold it.
+    const finishRun = (): WeakRef<WorldState> => {
+      const world = makeWorld({ weaponId: 'wpn_seeker' });
+      const p = p1(world);
+      Object.assign(p, { lives: 1, shieldCharges: 0, bombs: 0, iFrames: 0 });
+      spawnBullet(world, p.x, p.y);
+      stepWorld(world, 0, 0, REGISTRY);
+      expect(world.phase).toBe('GameOver');
+      return new WeakRef(world);
+    };
+    const finished = finishRun();
+    return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      gc();
+      expect(finished.deref()).toBeUndefined();
+    });
+  });
+
   it('GameOver keeps the run Score and cleared boss ids intact and freezes the world', () => {
     const world = makeWorld();
     const p = p1(world);
@@ -1974,6 +1996,62 @@ describe('collision seams', () => {
     }
   });
 
+  it('a weaker burn applied over a stronger one changes neither its strength nor its clock (6_000 / 30 t then 1_200 / 120 t)', () => {
+    const world = makeWorld();
+    const e = spawnDummy(world, 0, -80 * FX_SCALE);
+    e.shutterOpen = true;
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    ctx.applyBurn(e, 0, 6_000, 30);
+    ctx.applyBurn(e, 0, 1_200, 120);
+    expect([e.burnDpsSub, e.burnTicks]).toEqual([6_000, 30]);
+    // An equal or stronger one refreshes, never shortens.
+    ctx.applyBurn(e, 0, 6_000, 10);
+    expect([e.burnDpsSub, e.burnTicks]).toEqual([6_000, 30]);
+    ctx.applyBurn(e, 0, 7_000, 60);
+    expect([e.burnDpsSub, e.burnTicks]).toEqual([7_000, 60]);
+  });
+
+  it('a Point-Defense dart stops on a solid wall instead of cutting the round behind it', () => {
+    for (const walled of [false, true]) {
+      const world = makeWorld();
+      const p = p1(world);
+      const mine = spawnBullet(world, p.x, p.y - 60 * FX_SCALE, { ordnanceKind: 'mine', hpSub: 1_000, maxHpSub: 1_000, radiusFx: 1_024 });
+      const dart = shotAlong(world, p.x, p.y - 10 * FX_SCALE, p.y - 70 * FX_SCALE, { isInterceptor: true, ordnanceBreaker: true, damageSub: 9_999 });
+      Object.assign(world.pools.hazards[allocHazard(world)]!, {
+        kind: 'solid_wall', shape: 'rect', x: p.x, y: p.y - 40 * FX_SCALE, halfWFx: 20 * FX_SCALE, halfHFx: 2 * FX_SCALE,
+        telegraphTicks: walled ? 0 : 30, remainingTicks: 100, maxTicks: 100,
+      });
+      settle(world);
+      expect(mine.active, `walled=${walled}`).toBe(walled);
+      if (walled) expect(dart.active).toBe(false);
+    }
+  });
+
+  it('a turret shot down on the same tick as its hull keeps its own kill credit', () => {
+    /** Capacitor paid for one turret 24 px ahead (Cyan Shrike close-air support pays its shooter extra). */
+    const paid = (hullDies: boolean, turretShot: boolean): number => {
+      const world = makeWorld({ weaponId: 'wpn_spread' });
+      const p = p1(world);
+      p.shieldCharges = 0;
+      const hull = spawnDummy(world, 0, -300 * FX_SCALE);
+      const turret = spawnDummy(world, 0, -24 * FX_SCALE);
+      turret.parentEnemyUid = hull.uid;
+      turret.capacitorValue = 10_000;
+      hull.capacitorValue = 0;
+      if (hullDies) hull.hpSub = 0;
+      if (turretShot) turret.hpSub = 0;
+      for (const e of [hull, turret]) e.lastHitPilot = 0;
+      settle(world);
+      expect(turret.active).toBe(false);
+      return p.capacitorGauge;
+    };
+    const alone = paid(false, true);
+    expect(alone).toBeGreaterThan(0);
+    expect(paid(true, true)).toBe(alone);
+    // A turret that merely goes down with its hull is no shot of its own.
+    expect(paid(true, false)).toBeLessThan(alone);
+  });
+
   it('a boss part suppresses ship contact only during its surfacing cue (3 -> 2 -> 0), never during its pre-dive warning (0 -> 2 -> 3)', () => {
     const cycle = CONTENT_REGISTRY.bosses.boss_s8_storm_kraken.parts.find((p) => p.id === 'boss_s8_arm_lasher_l')!.presence!;
     const cases = [
@@ -2027,5 +2105,32 @@ describe('per-tick pilot reads', () => {
     world.tick += 1;
     stepWorld(world, INPUT_BIT.FOCUS, 0, REGISTRY);
     expect(isPilotFocused(world, p1(world))).toBe(true);
+  });
+});
+
+describe('no-hit sector bonus', () => {
+  /** Quiet S1 whose no-hit bonus is worth something, one tick before the stage hand-over. */
+  const PAYING: ContentRegistry = createTestRegistry({
+    sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: { ...QUIET_SECTOR_1, bossId: 'boss_s1_colossus', clearNoHitBonusScore: 1_000 } },
+  });
+
+  function handOver(outcome: 'defeated' | 'timedOut', runKind: 'campaign' | 'boss_practice', noHit = true): WorldState {
+    const world = createWorldState(
+      createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills', registry: PAYING, weapons: ['wpn_spread', null], mode: 'solo', runKind, maxSectorIndex: 1 }),
+    );
+    world.boss.bossId = 'boss_s1_colossus';
+    world.boss[outcome] = true;
+    world.timeline.sectorNoHitValid = noHit;
+    world.timeline.sectorClearGraceTicks = 1;
+    stepWorld(world, 0, 0, PAYING, { maxSectorIndex: 1 });
+    return world;
+  }
+
+  it('is paid for a clean boss kill only: never after a timeout, a hit or in Boss Practice', () => {
+    const paid = (w: WorldState) => [w.economy.score > 0, w.economy.noHitSectors];
+    expect(paid(handOver('defeated', 'campaign'))).toEqual([true, 1]);
+    expect(paid(handOver('defeated', 'campaign', false))).toEqual([false, 0]);
+    expect(paid(handOver('timedOut', 'campaign'))).toEqual([false, 0]);
+    expect(paid(handOver('defeated', 'boss_practice'))).toEqual([false, 0]);
   });
 });

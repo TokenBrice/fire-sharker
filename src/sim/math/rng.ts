@@ -46,13 +46,17 @@ export function nextU32(rng: RngState): number {
   return (t ^ (t >>> 14)) >>> 0;
 }
 
-/** Uniform integer in `[0, maxExclusive)` via uint32 rejection sampling (unbiased). */
+/**
+ * Uniform integer in `[0, maxExclusive)` via uint32 rejection sampling (unbiased). One draw carries 32 bits, so a larger
+ * bound (infinity included) clamps to the uint32 range; `NaN` and bounds `<= 1` return 0 without a draw.
+ */
 export function nextInt(rng: RngState, maxExclusive: number): number {
-  if (maxExclusive <= 1) return 0;
-  const limit = divFloor(UINT32_RANGE, maxExclusive) * maxExclusive;
+  if (!(maxExclusive > 1)) return 0;
+  const bound = maxExclusive > UINT32_RANGE ? UINT32_RANGE : maxExclusive;
+  const limit = divFloor(UINT32_RANGE, bound) * bound;
   for (;;) {
     const r = nextU32(rng);
-    if (r < limit) return r % maxExclusive;
+    if (r < limit) return r % bound;
   }
 }
 

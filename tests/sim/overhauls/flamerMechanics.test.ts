@@ -607,7 +607,7 @@ describe('NOVA — bombs stoke the flames', () => {
     const before = flanks(nextVolley(world, FIRE));
     expect(before.every((s) => s.radiusFx === FLANK_BASE_RADIUS && s.pierceRemaining === FLANK_BASE_PIERCE && !s.ordnanceBreaker)).toBe(true);
     bombNow(world);
-    const bombTick = world.tick;
+    const p = world.players[0];
     const hot = nextVolley(world, FIRE);
     expect(hot.every((s) => s.ordnanceBreaker)).toBe(true);
     for (const s of flanks(hot)) {
@@ -618,12 +618,34 @@ describe('NOVA — bombs stoke the flames', () => {
     let widest = 0;
     for (let t = 0; t < 30; t++) for (const s of flanks(nextVolley(world, FIRE))) widest = Math.max(widest, Math.abs(((s.angleAng - 768 + 512) & 1023) - 512));
     expect(widest).toBeGreaterThan(130);
-    while (world.tick < bombTick + 360) step(world, FIRE);
+    while (p.overhaulRegs[3]! > world.tick) step(world, FIRE);
     expect(flanks(nextVolley(world, FIRE)).every((s) => s.radiusFx === FLANK_BASE_RADIUS && !s.ordnanceBreaker)).toBe(true);
     // Without the card a bomb changes nothing.
     const plain = makeWorld(fam(HYDRA, 1));
     bombNow(plain);
     expect(plain.players[0].overhaulRegs[3]).toBe(0);
+  });
+
+  it('White-Hot burns exactly 360 live ticks, however much hit-stop falls inside them', () => {
+    const hotLiveTicks = (freezeEvery: number): number => {
+      const world = makeWorld(fam(NOVA, 1));
+      const p = world.players[0];
+      // The stamp lands on the detonation tick, whose own live tick is the first of the window.
+      step(world, FIRE | BOMB);
+      for (let t = 0; t < 120 && p.overhaulRegs[3] === 0; t++) step(world, FIRE);
+      let live = 1;
+      for (let t = 0; t < 2_000; t++) {
+        if (world.hitStopTicks === 0) {
+          if (p.overhaulRegs[3]! <= world.tick) break;
+          live += 1;
+        }
+        step(world, FIRE | FOCUS);
+        if (freezeEvery > 0 && t % freezeEvery === 0) world.hitStopTicks = t % (2 * freezeEvery) === 0 ? 4 : 2;
+      }
+      return live;
+    };
+    expect(hotLiveTicks(0)).toBe(360);
+    expect(hotLiveTicks(9)).toBe(360);
   });
 
   it('White-Hot: +50% on stage enemies inside the window, full damage outside it (v4: no −10%); its boss bonus is unconditional', () => {
@@ -1472,5 +1494,28 @@ describe('O04-5 Fire Shark sweep calibration — boundary continuity, leaned fla
       }
       expect(deepCells, `${name} deep angular cells`).toBeGreaterThan(20);
     }
+  });
+});
+
+describe('MK-I pierce comes from the card tables', () => {
+  it('Dragon Core reads its own `pierceBonus`, so a tuned table changes the live shot', () => {
+    const tuned = {
+      ...REG,
+      weaponUpgrades: {
+        ...REG.weaponUpgrades,
+        wu_flamer_dragon_1: { ...REG.weaponUpgrades.wu_flamer_dragon_1, params: { ...REG.weaponUpgrades.wu_flamer_dragon_1.params, pierceBonus: 4 } },
+      },
+    };
+    const pierce = (registry: typeof REG): number => {
+      const world = makeWorld(fam(DRAGON, 1));
+      for (let t = 0; t < 8; t++) {
+        stepWorld(world, FIRE | FOCUS, 0, registry);
+        const fused = flanks(lastVolley(world));
+        if (fused.length > 0) return fused[0]!.pierceRemaining;
+      }
+      throw new Error('no volley');
+    };
+    expect(pierce(REG)).toBe(FLANK_BASE_PIERCE + 1);
+    expect(pierce(tuned)).toBe(FLANK_BASE_PIERCE + 4);
   });
 });

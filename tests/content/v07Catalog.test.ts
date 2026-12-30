@@ -17,7 +17,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { STRINGS_EN } from '@content/strings.en';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { WeaponId } from '@content/types';
+import { getWeaponTier, isClassicSectorId, resolveSectorDef, type CampaignSectorId, type WeaponId, type WeaponLevel } from '@content/types';
 import {
   DOCTRINE_KIT_ORDER,
   DOCTRINE_KITS,
@@ -1389,5 +1389,28 @@ describe('v0.7 Catalog — integer purity of Wave 1.1 content modules', () => {
     };
     visit(sf);
     expect(violations).toEqual([]);
+  });
+});
+
+describe('content lookups clamp or refuse a bad key', () => {
+  it('getWeaponTier clamps low, NaN and infinite levels to tier 1, high ones to the last tier', () => {
+    for (const def of Object.values(CONTENT_REGISTRY.weapons)) {
+      for (const level of [1, 0, -4, NaN, Infinity, -Infinity]) expect(getWeaponTier(def, level as WeaponLevel), `${def.id} ${level}`).toBe(def.tiers[0]);
+      expect(getWeaponTier(def, 2)).toBe(def.tiers[1]);
+      expect(getWeaponTier(def, 99 as WeaponLevel)).toBe(def.tiers[def.tiers.length - 1]);
+    }
+  });
+
+  it('isClassicSectorId accepts exactly the 10 canonical ids', () => {
+    for (let n = 1; n <= 10; n++) expect(isClassicSectorId(`classic_s${n}`), String(n)).toBe(true);
+    for (const id of ['classic_s0', 'classic_s11', 'classic_s01', 'classic_', 'classic_s1 ', 'toString', 'sec_1_emerald_foothills', '']) {
+      expect(isClassicSectorId(id), id).toBe(false);
+    }
+  });
+
+  it('resolveSectorDef never returns an inherited member', () => {
+    const fallback = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
+    for (const id of ['toString', 'constructor', 'classic_s11']) expect(resolveSectorDef(CONTENT_REGISTRY, id as CampaignSectorId), id).toBe(fallback);
+    expect(resolveSectorDef(CONTENT_REGISTRY, 'sec_5_frostbound_perimeter')).toBe(CONTENT_REGISTRY.sectors.sec_5_frostbound_perimeter);
   });
 });

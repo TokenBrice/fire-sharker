@@ -50,7 +50,7 @@ import { allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
 import { INPUT_BIT, computeStateHash, type WorldRules, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { isBossCoreUid, rescaleCoopBossForSoloSurvivor, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
+import { isBossCoreUid, rescaleCoopBossForSoloSurvivor, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import { computeSortieMultiplierBps } from '@sim/systems/economy';
 import { applyDraftCommandToWorld, resolveCratePickup } from '@sim/systems/progression';
 import { initSectorTimeline, spawnEnemyFromEvent } from '@sim/systems/timeline';
@@ -448,6 +448,11 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     spawnBoss(world, 'boss_s5_cryo_carrier', CONTENT_REGISTRY);
     expect(world.economy.bankedRewards.reachedBossIds).toEqual(['boss_s5_cryo_carrier']);
     expect(world.boss.coreMaxHpSub).toBe(expectedCoreMaxHp(BOSSES.boss_s5_cryo_carrier, 'sec_5_frostbound_perimeter'));
+    // Core into the last phase first, so every staged hardpoint unfolds before the kill.
+    world.boss.entryRemainingTicks = 0;
+    for (const slot of world.pools.enemies) if (slot.active && isBossCoreUid(world.boss, slot.uid)) slot.hpSub = 1;
+    stepBossAI(world, CONTENT_REGISTRY);
+    expect(world.boss.phaseIndex).toBe(BOSSES.boss_s5_cryo_carrier.phases.length - 1);
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const slot = world.pools.enemies[i]!;
       if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;

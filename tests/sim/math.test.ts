@@ -719,3 +719,33 @@ describe('isolated PRNG (Mulberry32 + SplitMix32)', () => {
     expect(bins.size).toBe(1024);
   });
 });
+
+describe('degenerate inputs', () => {
+  it('intSqrt returns 0 for NaN and both infinities instead of spinning', () => {
+    for (const n of [NaN, Infinity, -Infinity, -1, 0]) expect(intSqrt(n), String(n)).toBe(0);
+    expect(intSqrt(Number.MAX_SAFE_INTEGER)).toBe(94_906_265);
+  });
+
+  it('nextInt clamps a bound past the uint32 range and never spins or draws on a degenerate one', () => {
+    const full = createRng(5, SIM_RNG_SALT);
+    const past = createRng(5, SIM_RNG_SALT);
+    const endless = createRng(5, SIM_RNG_SALT);
+    for (let i = 0; i < 50; i++) {
+      const v = nextInt(full, UINT32_RANGE);
+      expect(nextInt(past, UINT32_RANGE * 4)).toBe(v);
+      expect(nextInt(endless, Infinity)).toBe(v);
+    }
+    const before = cloneRng(full);
+    for (const bound of [NaN, 1, 0, -3, -Infinity]) expect(nextInt(full, bound), String(bound)).toBe(0);
+    expect(full).toEqual(before);
+  });
+
+  it('a negative radius covers nothing, a zero radius only its own point', () => {
+    expect(fxWithinRadius(0, 0, 0, 0, -1)).toBe(false);
+    expect(fxWithinRadius(0, 0, 100, 0, -256)).toBe(false);
+    expect(fxWithinRadius(0, 0, 0, 0, 0)).toBe(true);
+    expect(fxSegmentHitsCircle(-512, 0, 512, 0, 0, 0, -1)).toBe(false);
+    expect(fxSegmentHitsCircle(0, 0, 0, 0, 0, 0, -256)).toBe(false);
+    expect(fxSegmentHitsCircle(-512, 0, 512, 0, 0, 0, 0)).toBe(true);
+  });
+});
