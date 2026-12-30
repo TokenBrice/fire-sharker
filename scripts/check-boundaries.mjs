@@ -38,6 +38,13 @@ const BANNED_SIM_IDENTIFIERS = new Set([
   'globalThis',
   'parseFloat',
   'Reflect',
+  'WeakRef',
+  'Atomics',
+  'process',
+  'fetch',
+  'self',
+  'queueMicrotask',
+  'setImmediate',
 ]);
 
 const BANNED_MATH_METHODS = new Set([
@@ -80,15 +87,32 @@ const SAFE_MATH_METHODS = new Set([
   'sign',
 ]);
 
-const READONLY_SIM_VALUE_ALLOWLIST = new Set([
+const CONTENT_SIM_VALUES = new Set([
   'src/sim/constants.ts',
   'src/sim/math/fixed.ts',
+]);
+
+const READONLY_SIM_VALUE_ALLOWLIST = new Set([
+  ...CONTENT_SIM_VALUES,
   'src/sim/math/rng.ts',
-  'src/sim/state/pools.ts',
-  'src/sim/state/world.ts',
-  'src/sim/state/events.ts',
   'src/sim/state/pilotStats.ts',
 ]);
+
+const READONLY_POOL_VALUES = new Set([
+  'enemyIntangible', 'enemyJammedAt', 'enemyMarkedByAt', 'SLOW_FIELD_MIN_SCALE_BPS', 'slowFieldScaleAt',
+  'nextLiveBullet',
+]);
+
+function isReadonlySimImport(node, targetRel) {
+  if (targetRel !== 'src/sim/state/pools.ts') return READONLY_SIM_VALUE_ALLOWLIST.has(targetRel);
+  // Only explicit named bindings can guarantee no pool mutator escapes.
+  const bindings = ts.isImportDeclaration(node) && !node.importClause?.name
+    ? node.importClause?.namedBindings
+    : ts.isExportDeclaration(node) ? node.exportClause : undefined;
+  if (!bindings || !(ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) return false;
+  const values = bindings.elements.filter(el => !el.isTypeOnly);
+  return values.length > 0 && values.every(el => READONLY_POOL_VALUES.has((el.propertyName ?? el.name).text));
+}
 
 const BANNED_TAURI_GLOBALS = new Set(['__TAURI__', '__TAURI_INTERNALS__']);
 
@@ -142,6 +166,8 @@ const BANNED_WORKLET_GLOBALS = new Set([
   'setInterval',
 ]);
 
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs'];
+
 /** @param {string} dir */
 function collectFiles(dir) {
   if (!fs.existsSync(dir)) return [];
@@ -150,7 +176,7 @@ function collectFiles(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       results.push(...collectFiles(full));
-    } else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+    } else if (SOURCE_EXTENSIONS.includes(path.extname(entry.name)) && !/\.d\.[mc]?ts$/.test(entry.name)) {
       results.push(full);
     }
   }
@@ -170,11 +196,11 @@ function resolveTargetRel(fromFile, spec) {
       return resolveExistingFileRel(candidate);
     }
   }
-  if (spec.startsWith('/src/')) {
+  if (spec.startsWith('/')) {
     const candidate = path.join(rootDir, spec.slice(1));
     return resolveExistingFileRel(candidate);
   }
-  if (spec.startsWith('src/')) {
+  if (/^(src|server|scripts|tools|assets)\//.test(spec)) {
     const candidate = path.join(rootDir, spec);
     return resolveExistingFileRel(candidate);
   }
@@ -187,12 +213,13 @@ function resolveTargetRel(fromFile, spec) {
 
 /** @param {string} candidate */
 function resolveExistingFileRel(candidate) {
+  const ext = path.extname(candidate);
+  const substitutes = { '.js': ['.ts', '.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] }[ext] ?? [];
   const attempts = [
+    ...substitutes.map(suffix => candidate.slice(0, -ext.length) + suffix),
     candidate,
-    `${candidate}.ts`,
-    `${candidate}.tsx`,
-    path.join(candidate, 'index.ts'),
-    path.join(candidate, 'index.tsx'),
+    ...SOURCE_EXTENSIONS.map(suffix => candidate + suffix),
+    ...SOURCE_EXTENSIONS.map(suffix => path.join(candidate, 'index' + suffix)),
   ];
   for (const a of attempts) {
     if (fs.existsSync(a) && fs.statSync(a).isFile()) {
@@ -204,8 +231,8 @@ function resolveExistingFileRel(candidate) {
 
 /** @param {string} rel */
 function getLayer(rel) {
-  const m = rel.match(/^src\/([^/]+)\//);
-  return m ? m[1] : 'root';
+  if (rel.startsWith('src/')) return rel.match(/^src\/([^/]+)\//)?.[1] ?? 'src-root';
+  return rel.match(/^(assets|server|tools|scripts)\//)?.[1] ?? 'outside';
 }
 
 /**
@@ -257,12 +284,28 @@ function report(sf, node, ruleId, msg) {
   violations.push(`${toRelPosix(sf.fileName)}:${line + 1}:${character + 1} [${ruleId}] ${msg}`);
 }
 
-for (const filePath of collectFiles(srcDir)) {
+// Bind lexical names without loading DOM globals, packages or dependencies outside src/.
+const files = collectFiles(srcDir);
+const program = ts.createProgram(files, {
+  target: ts.ScriptTarget.ES2022, allowJs: true, noResolve: true, noLib: true, types: [],
+  moduleDetection: ts.ModuleDetectionKind.Force,
+});
+const checker = program.getTypeChecker();
+
+function isImportMetaGlob(expression) {
+  const access = ts.skipOuterExpressions(expression);
+  if (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) return false;
+  const meta = ts.skipOuterExpressions(access.expression);
+  if (!ts.isMetaProperty(meta) || meta.keywordToken !== ts.SyntaxKind.ImportKeyword || meta.name.text !== 'meta') return false;
+  const key = ts.isPropertyAccessExpression(access) ? access.name : ts.skipOuterExpressions(access.argumentExpression);
+  return (ts.isPropertyAccessExpression(access) || ts.isStringLiteralLike(key)) &&
+    (key.text === 'glob' || key.text === 'globEager');
+}
+
+for (const filePath of files) {
   const rel = toRelPosix(filePath);
   const layer = getLayer(rel);
-  const code = fs.readFileSync(filePath, 'utf8');
-  const scriptKind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(filePath, code, ts.ScriptTarget.ES2022, true, scriptKind);
+  const sf = program.getSourceFile(filePath);
   const isSimOrContent = layer === 'sim' || layer === 'content';
   const isSimMath = rel.startsWith('src/sim/math/');
   const isAudioWorkletPure = AUDIO_WORKLET_PURE_FILES.has(rel) || rel.startsWith('src/audio/tracks/');
@@ -274,13 +317,28 @@ for (const filePath of collectFiles(srcDir)) {
 
   /** @param {ts.Node} node @param {string} spec @param {string} cleanSpec @param {string | null} targetRel @param {boolean} isTypeOnly */
   function checkResolvedTarget(node, spec, cleanSpec, targetRel, isTypeOnly) {
-    if (!isTypeOnly && targetRel && targetRel.startsWith('src/') && /\.(ts|tsx)$/.test(targetRel)) {
+    const targetLayer = targetRel === null ? null : getLayer(targetRel);
+    const staticEdge = ts.isImportDeclaration(node) || ts.isExportDeclaration(node);
+    if (staticEdge && !isTypeOnly && !/[?&](url|raw)(?:[=&]|$)/.test(spec) &&
+        targetRel?.startsWith('src/') && SOURCE_EXTENSIONS.includes(path.extname(targetRel))) {
       let edges = valueImportGraph.get(rel);
       if (!edges) {
         edges = new Set();
         valueImportGraph.set(rel, edges);
       }
       edges.add(targetRel);
+    }
+
+    if (cleanSpec === 'ws' || cleanSpec.startsWith('ws/') || cleanSpec.startsWith('node:') ||
+        ['server', 'tools', 'scripts', 'outside'].includes(targetLayer) ||
+        (targetLayer === 'src-root' && layer !== 'src-root' && !cleanSpec.endsWith('.css'))) {
+      report(sf, node, 'SRC_LAYER_LEAK', `${layer}/ cannot import '${spec}'`);
+      return;
+    }
+    if (cleanSpec.endsWith('.css') &&
+        (!['ui', 'src-root'].includes(layer) || !['ui', 'src-root', 'assets'].includes(targetLayer))) {
+      report(sf, node, 'CSS_LAYER_LEAK', `Forbidden stylesheet import '${spec}' in ${layer}/`);
+      return;
     }
 
     // TAURI_LAYER_LEAK: @tauri-apps/* forbidden anywhere outside src/platform/**
@@ -334,88 +392,29 @@ for (const filePath of collectFiles(srcDir)) {
         report(sf, node, 'SIM_NO_EXTERNAL', `External import '${spec}' forbidden in ${layer}/`);
         return;
       }
-      const targetLayer = getLayer(targetRel);
       if (targetLayer !== 'sim' && targetLayer !== 'content') {
         report(sf, node, 'SIM_LAYER_LEAK', `Import '${spec}' (-> ${targetRel}) forbidden in ${layer}/`);
       }
-      return;
-    }
-
-    if (layer === 'audio') {
-      if (targetRel) {
-        const targetLayer = getLayer(targetRel);
-        if (targetLayer === 'render' || targetLayer === 'ui' || targetLayer === 'app' || targetLayer === 'platform') {
-          report(sf, node, 'AUDIO_LAYER_LEAK', `audio/ cannot import ${targetLayer}/ ('${spec}')`);
-          return;
-        }
-        if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
-          report(
-            sf,
-            node,
-            'READONLY_CONSUMER',
-            `${layer}/ cannot value-import mutable sim module '${targetRel}' (use import type or whitelisted read-only helpers)`,
-          );
-        }
+      if (layer === 'content' && targetLayer === 'sim' && !isTypeOnly && !CONTENT_SIM_VALUES.has(targetRel)) {
+        report(sf, node, 'READONLY_CONSUMER', `content/ may only value-import sim constants or math/fixed (got '${spec}')`);
       }
       return;
     }
 
-    if (layer === 'platform') {
-      if (targetRel) {
-        const targetLayer = getLayer(targetRel);
-        if (targetLayer === 'render' || targetLayer === 'ui' || targetLayer === 'app' || targetLayer === 'audio') {
-          report(sf, node, 'PLATFORM_LAYER_LEAK', `platform/ cannot import ${targetLayer}/ ('${spec}')`);
-        } else if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
-          report(
-            sf,
-            node,
-            'READONLY_CONSUMER',
-            `${layer}/ cannot value-import mutable sim module '${targetRel}' (use import type or whitelisted read-only helpers)`,
-          );
-        }
+    if (['audio', 'platform', 'render', 'ui'].includes(layer)) {
+      if (targetLayer === 'sim' && !isTypeOnly && !isReadonlySimImport(node, targetRel)) {
+        report(sf, node, layer === 'ui' ? 'UI_SIM_LEAK' : 'READONLY_CONSUMER',
+          `${layer}/ cannot value-import mutable sim logic '${targetRel}' (use import type or read-only helpers)`);
       }
-      return;
-    }
-
-    if (layer === 'render') {
-      if (targetRel) {
-        const targetLayer = getLayer(targetRel);
-        if (targetLayer === 'ui' || targetLayer === 'audio' || targetLayer === 'app' || targetLayer === 'platform') {
-          report(sf, node, 'RENDER_LAYER_LEAK', `render/ cannot import ${targetLayer}/ ('${spec}')`);
-          return;
-        }
-        if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
-          report(
-            sf,
-            node,
-            'READONLY_CONSUMER',
-            `${layer}/ cannot value-import mutable sim module '${targetRel}' (use import type or whitelisted read-only helpers)`,
-          );
-        }
-      }
-      return;
-    }
-
-    if (layer === 'ui') {
-      if (targetRel) {
-        const targetLayer = getLayer(targetRel);
-        if (targetLayer === 'render' || targetLayer === 'audio' || targetLayer === 'platform') {
-          report(sf, node, 'UI_LAYER_LEAK', `ui/ cannot import ${targetLayer}/ ('${spec}')`);
-        } else if (targetLayer === 'app' && !isTypeOnly) {
-          report(sf, node, 'UI_LAYER_LEAK', `ui/ cannot value-import app/ ('${spec}'; use import type)`);
-        }
-        if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
-          report(sf, node, 'UI_SIM_LEAK', `ui/ cannot value-import sim logic '${targetRel}'`);
-        }
+      if (targetLayer !== layer && ['audio', 'platform', 'render', 'ui', 'app'].includes(targetLayer) &&
+          !(layer === 'ui' && targetLayer === 'app' && isTypeOnly)) {
+        report(sf, node, `${layer.toUpperCase()}_LAYER_LEAK`, `${layer}/ cannot import ${targetLayer}/ ('${spec}')`);
       }
     }
   }
 
   /** @param {ts.Node} node @param {string} spec @param {boolean} isTypeOnly */
   function checkImport(node, spec, isTypeOnly) {
-    // Allow CSS imports in ui/root
-    if (spec.endsWith('.css') && (layer === 'ui' || layer === 'root')) return;
-    // Allow Vite ?worker / ?url asset imports in audio/platform
     const cleanSpec = spec.split('?')[0];
     const targetRel = resolveTargetRel(filePath, cleanSpec);
     checkResolvedTarget(node, spec, cleanSpec, targetRel, isTypeOnly);
@@ -436,7 +435,7 @@ for (const filePath of collectFiles(srcDir)) {
       return;
     }
     if (dirRel === '' || dirRel === '.' || dirRel === 'src') {
-      if (layer !== 'app' && layer !== 'root') {
+      if (dirRel !== 'src' || (layer !== 'app' && layer !== 'src-root')) {
         report(
           sf,
           node,
@@ -453,23 +452,13 @@ for (const filePath of collectFiles(srcDir)) {
   function visit(node) {
     // 1. Static imports / re-exports
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      const clause = node.importClause;
-      const isTypeOnly =
-        Boolean(clause?.isTypeOnly) ||
-        (!clause?.name &&
-          Boolean(clause?.namedBindings) &&
-          ts.isNamedImports(clause.namedBindings) &&
-          clause.namedBindings.elements.length > 0 &&
-          clause.namedBindings.elements.every((el) => el.isTypeOnly));
-      checkImport(node, node.moduleSpecifier.text, isTypeOnly);
+      // With verbatimModuleSyntax, inline type specifiers still load the module.
+      checkImport(node, node.moduleSpecifier.text, Boolean(node.importClause?.isTypeOnly));
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      const isExportTypeOnly =
-        Boolean(node.isTypeOnly) ||
-        (Boolean(node.exportClause) &&
-          ts.isNamedExports(node.exportClause) &&
-          node.exportClause.elements.length > 0 &&
-          node.exportClause.elements.every((el) => el.isTypeOnly));
-      checkImport(node, node.moduleSpecifier.text, isExportTypeOnly);
+      checkImport(node, node.moduleSpecifier.text, node.isTypeOnly);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) &&
+               ts.isStringLiteralLike(node.moduleReference.expression)) {
+      checkImport(node, node.moduleReference.expression.text, node.isTypeOnly);
     } else if (ts.isImportTypeNode(node)) {
       const arg = node.argument;
       if (ts.isLiteralTypeNode(arg) && ts.isStringLiteralLike(arg.literal)) {
@@ -477,7 +466,8 @@ for (const filePath of collectFiles(srcDir)) {
       } else {
         report(sf, node, 'COMPUTED_IMPORT', 'Use a literal module specifier for import() types');
       }
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
       const spec = node.arguments[0];
       if (spec && ts.isNoSubstitutionTemplateLiteral(spec) && isSimOrContent) {
         report(sf, node, 'COMPUTED_IMPORT', 'Use a quoted module specifier in deterministic code');
@@ -489,26 +479,13 @@ for (const filePath of collectFiles(srcDir)) {
         // The stage registry imports file: JSON URLs in Node tests. All other imports must be auditable.
         report(sf, node, 'COMPUTED_IMPORT', 'Use a literal module specifier for dynamic imports');
       }
-    } else if (
-      ts.isCallExpression(node) &&
-      ((ts.isPropertyAccessExpression(node.expression) &&
-        (node.expression.name.text === 'glob' || node.expression.name.text === 'globEager') &&
-        ts.isMetaProperty(node.expression.expression) &&
-        node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
-        node.expression.expression.name.text === 'meta') ||
-        (ts.isElementAccessExpression(node.expression) &&
-          ts.isStringLiteralLike(node.expression.argumentExpression) &&
-          (node.expression.argumentExpression.text === 'glob' ||
-            node.expression.argumentExpression.text === 'globEager') &&
-          ts.isMetaProperty(node.expression.expression) &&
-          node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
-          node.expression.expression.name.text === 'meta'))
-    ) {
-      const firstArg = node.arguments[0];
+    } else if (ts.isCallExpression(node) && isImportMetaGlob(node.expression)) {
+      const firstArg = node.arguments[0] && ts.skipOuterExpressions(node.arguments[0]);
       if (firstArg && ts.isStringLiteralLike(firstArg)) {
         checkGlobPattern(node, firstArg.text);
       } else if (firstArg && ts.isArrayLiteralExpression(firstArg)) {
-        for (const el of firstArg.elements) {
+        for (const element of firstArg.elements) {
+          const el = ts.skipOuterExpressions(element);
           if (ts.isStringLiteralLike(el)) {
             checkGlobPattern(node, el.text);
           } else {
@@ -590,7 +567,8 @@ for (const filePath of collectFiles(srcDir)) {
           (ts.isTypeReferenceNode(parent) && parent.typeName === node) ||
           (ts.isEnumMember(parent) && parent.name === node) ||
           (ts.isBindingElement(parent) && parent.propertyName === node && node.text !== 'parseFloat');
-        if (!isPropName) {
+        const localSelf = node.text === 'self' && checker.resolveName('self', node, ts.SymbolFlags.Value, true);
+        if (!isPropName && !localSelf) {
           report(sf, node, 'SIM_BANNED_GLOBAL', `Non-deterministic/DOM global '${node.text}' forbidden in ${layer}/`);
         }
       }
@@ -676,24 +654,14 @@ for (const filePath of collectFiles(srcDir)) {
         report(sf, node, 'SIM_BANNED_FLOAT_PARSE', `'parseFloat' forbidden in ${layer}/ (use integer helpers)`);
       }
 
-      // Ban raw float literals & raw '/' outside src/sim/math/
-      if (layer === 'sim' && !isSimMath) {
-        if (ts.isNumericLiteral(node) && (node.text.includes('.') || /[eE]/.test(node.text))) {
-          report(sf, node, 'SIM_NO_FLOAT_LITERAL', `Float literal '${node.text}' forbidden in src/sim/ (use Q24.8 Fx, SubHp, or Bps)`);
-        }
-        if (
-          ts.isBinaryExpression(node) &&
-          (node.operatorToken.kind === ts.SyntaxKind.SlashToken ||
-            node.operatorToken.kind === ts.SyntaxKind.SlashEqualsToken ||
-            node.operatorToken.kind === ts.SyntaxKind.AsteriskAsteriskToken ||
-            node.operatorToken.kind === ts.SyntaxKind.AsteriskAsteriskEqualsToken)
-        ) {
-          report(
-            sf,
-            node,
-            'SIM_NO_RAW_DIV',
-            `Raw '/' / '/=' / '**' operator forbidden outside src/sim/math/ (use divFloor/divTrunc/scaleBps/fxDiv)`,
-          );
+      if (!isSimMath && ts.isNumericLiteral(node) && /[.eE]/.test(node.getText(sf)) && !/^0[xX]/.test(node.getText(sf))) {
+        report(sf, node, 'SIM_NO_FLOAT_LITERAL', `Float literal '${node.getText(sf)}' forbidden in src/${layer}/ (use Q24.8 Fx, SubHp, or Bps)`);
+      }
+      if (ts.isBinaryExpression(node)) {
+        const op = node.operatorToken.kind;
+        if (op === ts.SyntaxKind.AsteriskAsteriskToken || op === ts.SyntaxKind.AsteriskAsteriskEqualsToken ||
+            (!isSimMath && (op === ts.SyntaxKind.SlashToken || op === ts.SyntaxKind.SlashEqualsToken))) {
+          report(sf, node, 'SIM_NO_RAW_DIV', `Raw '${node.operatorToken.getText(sf)}' forbidden in ${rel} (use integer helpers)`);
         }
       }
     }

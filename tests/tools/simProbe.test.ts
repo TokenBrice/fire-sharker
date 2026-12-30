@@ -82,3 +82,27 @@ it.each([['--typo', '1'], ['--weapon', 'wpn_missing'], ['--bot', 'expert'], ['--
     expect(run.stdout).toBe('');
   },
 );
+
+it('classifies a timed-out boss before the Victory phase', () => {
+  const vite = `export function createServer() {
+    return {
+      close() {},
+      ssrLoadModule() {
+        return {
+          buildParSnapshot() {},
+          runHumanTelemetry: () => ({ outcome: 'Victory', stages: [{ bossTimedOut: true }] }),
+        };
+      },
+    };
+  }`;
+  const hook = `import { registerHooks } from 'node:module';
+    registerHooks({ resolve(id, context, next) {
+      if (id === 'vite') return { shortCircuit: true, url: ${JSON.stringify('data:text/javascript,' + encodeURIComponent(vite))} };
+      return next(id, context);
+    } });`;
+  const run = spawnSync(process.execPath, [
+    '--import', 'data:text/javascript,' + encodeURIComponent(hook), 'scripts/sim-probe.mjs', '--stage', 'classic_s1', '--bot', 'average',
+  ], { encoding: 'utf8' });
+  expect(run.status, run.stderr).toBe(0);
+  expect(JSON.parse(run.stdout).outcome).toBe('boss_timeout');
+});

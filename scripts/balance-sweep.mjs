@@ -6,7 +6,9 @@
  * clears, mean boss fight (defeated bosses) and where the failed runs died.
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
 import { cpus } from 'node:os';
@@ -39,12 +41,20 @@ if (argv[0] === '--worker') {
         : runGateCampaign(campaign, preset, weapon, [seed], threatRank)[0];
       // [stage index, engaged fight s, defeated, timed out] for every boss fight that ended.
       const bosses = r.stages.flatMap((s, i) => (s.bossId && (s.bossDefeated || s.bossTimedOut) ? [[i, +(s.bossFightTicks / 60).toFixed(2), s.bossDefeated, s.bossTimedOut]] : []));
-      process.stdout.write(`${JSON.stringify({ campaign, preset, weapon, seed, ...(threatRank > 0 && { threatRank }), outcome: r.outcome, deathSector: r.deathSectorId, deathInBoss: r.deathInBoss, bosses, ...(continuous && { firePolicy }) })}\n`);
+      const flushed = process.stdout.write(`${JSON.stringify({ campaign, preset, weapon, seed, ...(threatRank > 0 && { threatRank }), outcome: r.outcome, deathSector: r.deathSectorId, deathInBoss: r.deathInBoss, bosses, ...(continuous && { firePolicy }) })}\n`);
+      if (!flushed) await once(process.stdout, 'drain');
     }
   } finally {
     await server.close();
   }
-  process.exit(0);
+} else {
+  try {
+    await runSweep(readOptions(argv));
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    console.error(err.message);
+    process.exitCode = 2;
+  }
 }
 
 function readOptions(args) {
@@ -53,6 +63,7 @@ function readOptions(args) {
     campaign: string, preset: string, planes: string, seeds: string,
     jobs: string, out: string, fire: string, threat: string,
   });
+  if (values.out === '') throw new UsageError('--out must be a non-empty directory path.');
   function list(key, fallback, parse) {
     const items = (values[key] ?? fallback).split(',').map(parse);
     if (new Set(items).size !== items.length) throw new UsageError(`Duplicate value in --${key}.`);
@@ -71,50 +82,88 @@ function readOptions(args) {
   };
 }
 
-let options;
-try {
-  options = readOptions(argv);
-} catch (err) {
-  if (!(err instanceof UsageError)) throw err;
-  console.error(err.message);
-  process.exit(2);
-}
-const { policies, campaigns, threats, preset, planes, nSeeds, jobs, out } = options;
-mkdirSync(out, { recursive: true });
-
-const cells = threats.flatMap((threat) => policies.flatMap((policy) => campaigns.flatMap((campaign) =>
-  planes.map((weapon) => ({ campaign, weapon, policy, threat })))));
-const rows = new Map();
-async function runCell({ campaign, weapon, policy, threat }) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', campaign, preset, weapon, String(nSeeds), policy, String(threat)], { stdio: ['ignore', 'pipe', 'inherit'] });
-  let text = '';
-  child.stdout.on('data', (d) => (text += d));
-  const code = await new Promise((res) => child.on('close', res));
-  if (code !== 0) throw new Error(`${campaign} ${weapon} T${threat} worker exited ${code}`);
-  const suffix = `${policy === 'ordinary' ? '' : '-continuous'}${threat === 0 ? '' : `-t${threat}`}`;
-  writeFileSync(`${out}/${campaign}-${preset}-${weapon}${suffix}.jsonl`, text);
-  rows.set(`${threat}/${policy}/${campaign}/${weapon}`, text.trim().split('\n').map((l) => JSON.parse(l)));
-  process.stderr.write(`done ${campaign} ${weapon}${suffix}\n`);
-}
-const queue = [...cells];
-await Promise.all(Array.from({ length: Math.min(jobs, cells.length) }, async () => {
-  while (queue.length) await runCell(queue.shift());
-}));
-
-const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
-for (const threat of threats) for (const policy of policies) for (const campaign of campaigns) {
-  console.log(`\n${campaign} · ${preset} · T${threat} · ${nSeeds} seeds${policy === 'ordinary' ? '' : ' · continuous FIRE'}`);
-  console.log('plane | clears | mean boss s | deaths (stage / boss)');
-  for (const w of planes) {
-    const rs = rows.get(`${threat}/${policy}/${campaign}/${w}`);
-    const clears = rs.filter((r) => r.outcome === 'Victory').length;
-    const boss = mean(rs.flatMap((r) => r.bosses.filter((f) => f[2]).map((f) => f[1])));
-    const deaths = {};
-    for (const r of rs) if (r.outcome !== 'Victory') {
-      const k = `${r.deathSector ?? '?'}${r.deathInBoss ? ' boss' : ''}`;
-      deaths[k] = (deaths[k] ?? 0) + 1;
+function parseRows(text, { campaign, weapon, policy, threat }, preset, nSeeds) {
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  if (lines.length !== nSeeds) throw new Error(`${campaign} ${weapon}: expected ${nSeeds} rows, got ${lines.length}`);
+  return lines.map((line, i) => {
+    const row = JSON.parse(line);
+    const { threatRank = 0, firePolicy = 'ordinary' } = row ?? {};
+    if (row?.campaign !== campaign || row.preset !== preset || row.weapon !== weapon ||
+        row.seed !== (i + 1) * 101 || threatRank !== threat || firePolicy !== policy ||
+        !['Victory', 'GameOver', 'Timeout'].includes(row.outcome) ||
+        !Array.isArray(row.bosses) || !row.bosses.every(fight => Array.isArray(fight) && fight.length === 4)) {
+      throw new Error(`${campaign} ${weapon} T${threat} ${policy}: invalid worker row ${i + 1}`);
     }
-    const d = Object.entries(deaths).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(', ');
-    console.log(`${PLANES[w]} | ${clears}/${rs.length} | ${boss.toFixed(1)} | ${d || '—'}`);
+    return row;
+  });
+}
+
+function publishCell(file, text) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, text, { flag: 'wx' });
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+async function runSweep({ policies, campaigns, threats, preset, planes, nSeeds, jobs, out }) {
+  mkdirSync(out, { recursive: true });
+  const queue = threats.flatMap((threat) => policies.flatMap((policy) => campaigns.flatMap((campaign) =>
+    planes.map((weapon) => ({ campaign, weapon, policy, threat })))));
+  const rows = new Map();
+  const children = new Set();
+
+  async function runCell(cell) {
+    const { campaign, weapon, policy, threat } = cell;
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', campaign, preset, weapon, String(nSeeds), policy, String(threat)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    children.add(child);
+    let text = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => (text += chunk));
+    const code = await new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.stdout.on('error', reject);
+      child.on('close', code => {
+        children.delete(child);
+        resolve(code);
+      });
+    });
+    if (code !== 0) throw new Error(`${campaign} ${weapon} T${threat} worker exited ${code}`);
+    const parsed = parseRows(text, cell, preset, nSeeds);
+    const suffix = `${policy === 'ordinary' ? '' : '-continuous'}${threat === 0 ? '' : `-t${threat}`}`;
+    publishCell(`${out}/${campaign}-${preset}-${weapon}${suffix}.jsonl`, text);
+    rows.set(`${threat}/${policy}/${campaign}/${weapon}`, parsed);
+    process.stderr.write(`done ${campaign} ${weapon}${suffix}\n`);
+  }
+
+  const workers = Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+    while (queue.length) await runCell(queue.shift());
+  });
+  try {
+    await Promise.all(workers);
+  } finally {
+    queue.length = 0;
+    for (const child of children) child.kill('SIGTERM');
+    await Promise.allSettled(workers);
+  }
+
+  const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
+  for (const threat of threats) for (const policy of policies) for (const campaign of campaigns) {
+    console.log(`\n${campaign} · ${preset} · T${threat} · ${nSeeds} seeds${policy === 'ordinary' ? '' : ' · continuous FIRE'}`);
+    console.log('plane | clears | mean boss s | deaths (stage / boss)');
+    for (const w of planes) {
+      const rs = rows.get(`${threat}/${policy}/${campaign}/${w}`);
+      const clears = rs.filter((r) => r.outcome === 'Victory').length;
+      const boss = mean(rs.flatMap((r) => r.bosses.filter((f) => f[2]).map((f) => f[1])));
+      const deaths = {};
+      for (const r of rs) if (r.outcome !== 'Victory') {
+        const k = `${r.deathSector ?? '?'}${r.deathInBoss ? ' boss' : ''}`;
+        deaths[k] = (deaths[k] ?? 0) + 1;
+      }
+      const d = Object.entries(deaths).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(', ');
+      console.log(`${PLANES[w]} | ${clears}/${rs.length} | ${boss.toFixed(1)} | ${d || '—'}`);
+    }
   }
 }

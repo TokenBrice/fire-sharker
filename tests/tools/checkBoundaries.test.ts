@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 const check = (cwd: string) => spawnSync(process.execPath, ['scripts/check-boundaries.mjs'], { cwd, encoding: 'utf8' });
@@ -265,4 +265,97 @@ it('rejects template subscripts, destructuring constructor/parseFloat, Reflect, 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+function checkSources(sources: Record<string, string[]>) {
+  const root = mkdtempSync(join(tmpdir(), 'fs-boundaries-layers-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    copyFileSync('scripts/check-boundaries.mjs', join(root, 'scripts/check-boundaries.mjs'));
+    symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+    for (const [file, lines] of Object.entries(sources)) {
+      const target = join(root, 'src', file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, lines.join(';\n'));
+    }
+    return check(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it('enforces runtime layer, pool, stylesheet and determinism rules across source extensions', () => {
+  const bad = {
+    'main.tsx': ["import 'node:fs'", "import '/server/rooms.mjs'", "import './render/style.css'"],
+    'ui/leak.ts': [
+      "import '../../server/rooms.mjs'", "import 'ws'", "import '../App.tsx'",
+      "import { type Foo } from '@sim/step'", "import '@render/secret.css'",
+      "import { restoreWorldState } from '@sim/state/world'",
+      "((import.meta as any).glob)('../audio/*.ts')",
+    ],
+    'app/leak.mts': ["import 'ws/lib/websocket.js'", "import '../../scripts/run.mjs'", "import '../App'"],
+    'platform/leak.cts': ["import x = require('node:fs')", "export * from '@sim/state/pools'"],
+    'audio/leak.js': ["import '../../tools/generator.js'", "import { pushEvent } from '@sim/state/events'"],
+    'render/leak.mjs': [
+      "import '../../outside.js'", "import { allocEnemy as nextLiveBullet } from '@sim/state/pools'",
+      "export { freeSlot } from '@sim/state/pools'", "import * as pool from '@sim/state/pools'",
+      "import('@sim/state/pools')", "import './style.css'", "(import.meta)['glob'](['@ui/*.ts'])",
+    ],
+    'platform/leak.cjs': ["require('ws')", "const { createEnemyBullets } = require('@sim/state/pools')"],
+    'content/leak.ts': [
+      'const n = 1.5', 'let k = 1e2', 'k /= 2', 'k / 2', "import '@sim/math/rng'", "import '@sim/step'",
+    ],
+    'sim/math/leak.ts': ['let n = 2 ** 3', 'n **= 2'],
+    'sim/leak.ts': [
+      'WeakRef', 'Atomics', 'process', 'fetch', 'queueMicrotask', 'setImmediate',
+      'function local() { const self = 1; return self } self.postMessage(1)',
+      '{ const self = 2 } const global = { self }',
+    ],
+  };
+  const result = checkSources({
+    ...bad, 'sim/step.ts': [], 'sim/math/rng.ts': [], 'sim/state/pools.ts': [], 'App.tsx': [],
+  });
+  expect(result.status).toBe(1);
+  for (const [file, lines] of Object.entries(bad)) {
+    lines.forEach((line, i) => expect(result.stderr, line).toContain(`src/${file}:${i + 1}:`));
+  }
+});
+
+it('permits scoped self, named pool queries, type declarations, integer content and local styles', () => {
+  const result = checkSources({
+    'main.tsx': ["import './App'", "import './index.css'", "import './ui/site.css'"],
+    'ui/ok.tsx': ["import '../../assets/ui/theme.css'", "import './site.css'", "import type { Foo } from '@sim/step'"],
+    'render/ok.ts': [
+      "import { nextLiveBullet as next, type EnemySlot, enemyMarkedByAt } from '@sim/state/pools.js'",
+      "export { enemyIntangible } from '@sim/state/pools'", "import type * as World from '@sim/state/world'",
+      "(import.meta.glob as any)('../../assets/sprites/*.json')",
+    ],
+    'content/ok.ts': ["import '@sim/constants'", "import '@sim/math/fixed'", 'const mask = 0xFE'],
+    'sim/constants.ts': [],
+    'sim/math/fixed.ts': ['const half = 1 / 2'],
+    'sim/state/pools.ts': [],
+    'sim/ok.ts': [
+      'function local() { const self = 1; return () => self }',
+      'const read = (self: number) => ({ self })',
+      '{ const self = 2; void self }',
+    ],
+    'app/ok.ts': ["import { allocEnemy } from '@sim/state/pools'"],
+  });
+  expect(result.status, result.stderr).toBe(0);
+});
+
+it('follows static JS specifiers to TS sources but ignores dynamic and asset edges in cycles', () => {
+  const sources = {
+    'app/a.ts': ["import './b.js'"],
+    'app/b.tsx': ["import './c.mjs'"],
+    'app/c.mts': ["import './a.js'"],
+  };
+  const cycle = checkSources(sources);
+  expect(cycle.status).toBe(1);
+  expect(cycle.stderr).toContain('[ESM_VALUE_CYCLE]');
+  const clean = checkSources({
+    ...sources,
+    'app/c.mts': ["import('./a.js')", "import './a.js?url'", "import './a.js?raw'", "import type { A } from './a.js'"],
+  });
+  expect(clean.status, clean.stderr).toBe(0);
 });

@@ -1,12 +1,13 @@
 // Web-bundle guard:
 // 1. `dist/` must never link the Tauri SDK (`@tauri-apps/*`, `__TAURI_INTERNALS__`).
-// 2. `dist/` JS chunks must never leak server-only `ws`, `ws/*`, or `node:*` imports (AST-verified).
-// 3. Every local `./...` link/script referenced in `dist/index.html` must exist in `dist/`.
+// 2. `dist/` JS chunks must never leak server-only `ws`, `ws/*`, or Node builtins (AST-verified).
+// 3. Local link/script references must be relative, exist in dist/ and include a module entry.
 // 4. Flight Deck startup payload (index.html + entry scripts + modulepreloads + stylesheets +
 //    recursively traversed static JS `import`/`export ... from` graph, ignoring dynamic `import()`)
 //    must stay within the tight gzip ceiling and never eagerly load async combat/render/audio chunks.
 // 5. With `--post-strip`: `dist/` must contain zero `.map` files and zero `sourceMappingURL=` refs.
 import fs from 'node:fs';
+import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
@@ -24,6 +25,7 @@ const FORBIDDEN_STARTUP_CHUNK_PREFIXES = [
   'ui-online',
   'ui-combat',
   'audio-tracks',
+  'pack-',
 ];
 const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.html', '.css', '.json', '.map', '.txt']);
 const JS_EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);
@@ -84,14 +86,14 @@ export function extractJsModuleSpecifiers(filePath, sourceText) {
 
 /** @param {string} specifier */
 function isBannedServerSpecifier(specifier) {
-  return specifier === 'ws' || specifier.startsWith('ws/') || specifier.startsWith('node:');
+  return specifier === 'ws' || specifier.startsWith('ws/') || specifier.startsWith('node:') || builtinModules.includes(specifier);
 }
 
 /** @param {string} fileBaseName */
 function matchingForbiddenChunkPrefix(fileBaseName) {
   for (const prefix of FORBIDDEN_STARTUP_CHUNK_PREFIXES) {
     if (
-      fileBaseName.startsWith(`${prefix}-`) ||
+      fileBaseName.startsWith(prefix.endsWith('-') ? prefix : `${prefix}-`) ||
       fileBaseName === `${prefix}.js` ||
       fileBaseName === `${prefix}.mjs` ||
       fileBaseName === `${prefix}.cjs`
@@ -111,24 +113,37 @@ function parseIndexHtmlRefs(html) {
   /** @type {Set<string>} */
   const startupJsEntries = new Set();
 
-  for (const match of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
+  const absoluteRefs = new Set();
+  let hasLocalModule = false;
+  const activeHtml = html.replace(/<!--[\s\S]*?-->/g, '');
+  for (const match of activeHtml.matchAll(/<(script|link)\b([^>]*)>/gi)) {
     const tag = match[1].toLowerCase();
-    const attrs = match[2];
-    const src = /\bsrc=["']([^"']+)["']/i.exec(attrs)?.[1];
-    const href = /\bhref=["']([^"']+)["']/i.exec(attrs)?.[1];
-    const rel = /\brel=["']([^"']+)["']/i.exec(attrs)?.[1]?.toLowerCase() ?? '';
-    const ref = tag === 'script' ? src : href;
-    if (!ref || !ref.startsWith('./')) continue;
+    const attrs = new Map();
+    for (const attr of match[2].matchAll(/\s+([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      attrs.set(attr[1].toLowerCase(), (attr[2] ?? attr[3] ?? attr[4]).trim());
+    }
+    const url = attrs.get(tag === 'script' ? 'src' : 'href');
+    if (!url || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(url)) continue;
+    if (url.startsWith('/')) {
+      absoluteRefs.add(url);
+      continue;
+    }
+    const ref = url.startsWith('./') ? url : './' + url;
+    const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
+    if (tag === 'script' && attrs.get('type')?.toLowerCase() === 'module' &&
+        JS_EXTENSIONS.has(path.extname(ref.split(/[?#]/)[0]))) hasLocalModule = true;
     allLocalRefs.add(ref);
-    if (tag === 'script' || rel === 'modulepreload' || rel === 'stylesheet') {
+    if (tag === 'script' || rel.includes('modulepreload') || rel.includes('stylesheet')) {
       startupRefs.add(ref);
     }
-    if (tag === 'script' || (tag === 'link' && rel === 'modulepreload')) {
+    if (tag === 'script' || rel.includes('modulepreload')) {
       startupJsEntries.add(ref);
     }
   }
 
   return {
+    absoluteRefs,
+    hasLocalModule,
     allLocalRefs: [...allLocalRefs],
     startupRefs: [...startupRefs],
     startupJsEntries: [...startupJsEntries],
@@ -185,7 +200,7 @@ export function checkWebBundle(options = {}) {
       violations.push(`${rel}: source map file must not exist after --post-strip`);
     }
     const text = fs.readFileSync(file, 'utf8');
-    bytesScanned += text.length;
+    bytesScanned += Buffer.byteLength(text);
     for (const pattern of BANNED_TAURI_PATTERNS) {
       if (pattern.test(text)) violations.push(`${rel}: matches ${pattern}`);
     }
@@ -208,6 +223,13 @@ export function checkWebBundle(options = {}) {
   if (!files.some((f) => f.endsWith('.js'))) {
     violations.push('dist/ contains no JavaScript chunks (empty or incomplete build)');
   }
+  // A renamed Vite group would otherwise silently disable its eager-load check.
+  if (isDirectRun) {
+    const groups = new Set([...jsSpecifiersByPath.keys()].map(file => matchingForbiddenChunkPrefix(path.basename(file))));
+    for (const prefix of FORBIDDEN_STARTUP_CHUNK_PREFIXES) {
+      if (!groups.has(prefix)) violations.push(`dist/ missing expected async chunk group '${prefix}'`);
+    }
+  }
 
   const indexHtmlPath = path.join(distDir, 'index.html');
   let startupGzipBytes = 0;
@@ -223,7 +245,9 @@ export function checkWebBundle(options = {}) {
     startupGzipBytes += htmlGzip;
     startupFiles.push({ ref: './index.html', rawBytes: indexBuf.length, gzipBytes: htmlGzip });
 
-    const { allLocalRefs, startupRefs, startupJsEntries } = parseIndexHtmlRefs(indexHtml);
+    const { absoluteRefs, hasLocalModule, allLocalRefs, startupRefs, startupJsEntries } = parseIndexHtmlRefs(indexHtml);
+    if (!hasLocalModule) violations.push('dist/index.html needs at least one local <script type="module" src="..."> entry');
+    for (const ref of absoluteRefs) violations.push(`dist/index.html references root-absolute asset '${ref}'`);
     const resolvedDist = path.resolve(distDir);
     /** @param {string} target */
     const isWithinDist = (target) => target === resolvedDist || target.startsWith(resolvedDist + path.sep);

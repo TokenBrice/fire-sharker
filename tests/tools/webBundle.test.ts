@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +36,75 @@ afterEach(() => {
 });
 
 describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
+  it.each([
+    '<html></html>',
+    '<!--\n<script type="module" src="./assets/index.js"></script>\n-->',
+    '<script src="assets/index.js"></script>',
+    '<script type="module" src="https://example.com/index.js"></script>',
+    '<link rel="modulepreload" href="./assets/index.js">',
+    '<script type="module" data-src="./assets/index.js"></script>',
+  ])('requires an active local module script in %s', html => {
+    const result = checkWebBundle(makeFixture({ 'index.html': html, 'assets/index.js': 'export {}' }));
+    expect(result.violations.join('\n')).toContain('local <script type="module"');
+  });
+
+  it('rejects root-absolute assets even alongside a valid entry', () => {
+    const result = checkWebBundle(makeFixture({
+      'index.html': '<script type="module" src="/assets/index.js"></script><script type="module" src="assets/other.js"></script>',
+      'assets/index.js': '', 'assets/other.js': '',
+    }));
+    expect(result.violations).toContain("dist/index.html references root-absolute asset '/assets/index.js'");
+  });
+
+  it('normalizes relative references, counts UTF-8 bytes and follows multi-token link relations', () => {
+    const files = {
+      'index.html': `<!-- <link href="missing.css" rel="stylesheet"> -->
+        <script type = 'module' src = "assets/index.js"></script>
+        <link rel = "preload STYLESHEET" href = 'assets/site.css'>
+        <link rel="preload  modulepreload" href="assets/helper.js">`,
+      'assets/index.js': 'console.log("火🦈")',
+      'assets/site.css': 'body{font-family:"é"}',
+      'assets/helper.js': 'export {}',
+    };
+    const result = checkWebBundle(makeFixture(files));
+    expect(result.violations).toEqual([]);
+    expect(result.startupFiles.map(file => file.ref)).toEqual(Object.keys(files).map(file => './' + file));
+    expect(result.bytesScanned).toBe(Buffer.byteLength(Object.values(files).join('')));
+    const tight = checkWebBundle({ ...makeFixture(files), maxStartupGzipBytes: result.startupGzipBytes - 1 });
+    expect(tight.violations.join('\n')).toContain('exceeds ceiling');
+  });
+
+  it('rejects bare Node builtins and eager sprite packs reached from a relative entry', () => {
+    const result = checkWebBundle(makeFixture({
+      'index.html': '<script type = "module" src = "assets/index.js"></script>',
+      'assets/index.js': "import 'fs'; import('fs/promises'); import './pack-core-a.js';",
+      'assets/pack-core-a.js': 'export {}',
+    }));
+    const errors = result.violations.join('\n');
+    expect(errors).toContain("server-only import 'fs'");
+    expect(errors).toContain("server-only import 'fs/promises'");
+    expect(errors).toContain("eagerly loads async chunk 'pack-core-a.js'");
+  });
+
+  it('checks for renamed async chunk groups in CLI builds only', () => {
+    const fixture = makeFixture({
+      'index.html': '<script type="module" src="./index.js"></script>',
+      'index.js': 'export {}',
+      'assets/renamed-abc.js': 'export {}',
+      'assets/ui-combat-abc.css': '',
+    });
+    expect(checkWebBundle(fixture).ok).toBe(true);
+    const script = 'scripts/check-web-bundle.mjs';
+    fs.mkdirSync(path.join(fixture.rootDir, 'scripts'));
+    fs.copyFileSync(path.join(repoRoot, script), path.join(fixture.rootDir, script));
+    fs.symlinkSync(path.join(repoRoot, 'node_modules'), path.join(fixture.rootDir, 'node_modules'), 'junction');
+    const run = spawnSync(process.execPath, [script], { cwd: fixture.rootDir, encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    for (const group of ['pixi', 'render-core', 'render-bakery', 'render-terrain', 'ui-online', 'ui-combat', 'audio-tracks', 'pack-']) {
+      expect(run.stderr).toContain(`missing expected async chunk group '${group}'`);
+    }
+  });
+
   it('passes a clean fixture and allows ws:// / wss:// URLs without false positives', () => {
     const { rootDir, distDir } = makeFixture({
       'index.html': `<!doctype html><html><head>

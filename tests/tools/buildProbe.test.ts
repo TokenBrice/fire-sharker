@@ -1,4 +1,8 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { isLegalUpgradeMask, upgradeCount } from '@content/weaponUpgrades';
 import { FX_SCALE, INPUT_BIT, TICK_HZ } from '@sim/constants';
@@ -118,7 +122,7 @@ describe('flight review build probe', () => {
 it.each([
   ['--typo', '1'], ['--planes', 'wpn_missing'], ['--campaign', 'cor'],
   ['--preset', 'expert'], ['--seeds', '0'], ['--seeds', '1.2'], ['--jobs', '0'],
-  ['--threat', '1,'], ['--fire', 'hold'], ['--planes', 'toString'],
+  ['--threat', '1,'], ['--fire', 'hold'], ['--planes', 'toString'], ['--out', ''],
 ])('rejects invalid sweep input %s %s before launching workers', (flag, value) => {
   const run = spawnSync(process.execPath, ['scripts/balance-sweep.mjs', '--', flag, value], { encoding: 'utf8' });
   expect(run.status).toBe(2);
@@ -134,5 +138,92 @@ it.each([
     expect(run.status).toBe(2);
     expect(run.stderr).toContain(flag);
     expect(run.stdout).toBe('');
+  },
+);
+
+// Exercise the actual worker loop with rows larger than the stdout buffer.
+const mockSweepVite = `export function createServer() {
+  return {
+    close() {},
+    ssrLoadModule() {
+      return {
+        campaignOrder: () => ['core'],
+        runGateCampaign() {
+          if (process.stdout.writableNeedDrain) throw new Error('Worker did not wait for drain');
+          return [{ outcome: 'Victory', stages: [], deathSectorId: 'x'.repeat(1024 * 1024) }];
+        },
+      };
+    },
+  };
+}`;
+
+// Preload in the CLI and its children. For faults, replace only worker output.
+const mockSweepWorker = `
+  import { existsSync, writeFileSync } from 'node:fs';
+  import { registerHooks } from 'node:module';
+  import { setTimeout as sleep } from 'node:timers/promises';
+  const { PID_FILE, FAULT } = process.env;
+  if (!FAULT) {
+    registerHooks({ resolve(id, context, next) {
+      if (id === 'vite') return { shortCircuit: true, url: ${JSON.stringify('data:text/javascript,' + encodeURIComponent(mockSweepVite))} };
+      return next(id, context);
+    } });
+  } else if (process.argv[2] === '--worker') {
+    const [, , , campaign, preset, weapon] = process.argv;
+    if (weapon === 'wpn_beam') {
+      writeFileSync(PID_FILE, String(process.pid));
+      await sleep(10_000);
+      process.exit(99);
+    }
+    while (!existsSync(PID_FILE)) await sleep(5);
+    const row = { campaign, preset, weapon, outcome: 'Victory', bosses: [] };
+    const lines = [JSON.stringify({ ...row, seed: 101 }), JSON.stringify({ ...row, seed: 202 })];
+    if (FAULT === 'short') lines.pop();
+    if (FAULT === 'extra') lines.push(lines[1]);
+    if (FAULT === 'malformed') lines[1] = '{';
+    if (FAULT === 'order') lines.reverse();
+    if (FAULT === 'cell') lines[1] = JSON.stringify({ ...row, seed: 202, threatRank: 1 });
+    process.stdout.write(lines.join('\\n') + '\\n', () => process.exit(FAULT === 'exit' ? 7 : 0));
+    await new Promise(() => {});
+  }
+`;
+
+it.each([
+  ['short', 'expected 2 rows'], ['extra', 'expected 2 rows'], ['malformed', 'SyntaxError'],
+  ['order', 'invalid worker row'], ['cell', 'invalid worker row'], ['exit', 'worker exited 7'], ['', ''],
+])(
+  'publishes only valid sweep cells and reaps siblings (fault=%s)', { timeout: 15_000 }, (fault, reason) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fs-sweep-'));
+    const preload = join(dir, 'worker.mjs');
+    const pidFile = join(dir, 'sibling.pid');
+    const file = join(dir, 'core-average-wpn_flame.jsonl');
+    const original = Buffer.from('{"previous":true}\r\n');
+    try {
+      writeFileSync(preload, mockSweepWorker);
+      writeFileSync(file, original);
+      const run = spawnSync(process.execPath, [
+        'scripts/balance-sweep.mjs', '--campaign', 'core', '--planes', fault ? 'wpn_flame,wpn_beam' : 'wpn_flame',
+        '--jobs', '2', '--seeds', '2', '--out', dir,
+      ], {
+        encoding: 'utf8', timeout: 5_000,
+        env: { ...process.env, NODE_OPTIONS: '--import=' + pathToFileURL(preload).href, PID_FILE: pidFile, FAULT: fault },
+      });
+      if (run.error) throw run.error;
+      if (fault) {
+        expect(run.status, run.stderr).toBe(1);
+        expect(run.stderr).toContain(reason);
+        expect(readFileSync(file)).toEqual(original);
+        const sibling = Number(readFileSync(pidFile, 'utf8'));
+        expect(() => process.kill(sibling, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+      } else {
+        expect(run.status, run.stderr).toBe(0);
+        const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+        expect(rows.map(row => row.seed)).toEqual([101, 202]);
+        expect(rows.every(row => row.deathSector.length === 1024 * 1024)).toBe(true);
+      }
+      expect(readdirSync(dir).filter(name => name.endsWith('.tmp'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   },
 );

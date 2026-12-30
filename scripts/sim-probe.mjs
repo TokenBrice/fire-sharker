@@ -22,8 +22,9 @@ function readOptions(args) {
 }
 
 function outcome(phase, bossTimedOut) {
+  if (bossTimedOut) return 'boss_timeout';
   if (phase === 'Victory') return 'clear';
-  if (phase === 'GameOver') return bossTimedOut ? 'boss_timeout' : 'death';
+  if (phase === 'GameOver') return 'death';
   return 'cap';
 }
 
