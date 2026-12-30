@@ -3,16 +3,15 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { inflateSync } from 'node:zlib';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { PLANE_HULLS } from '@content/planeHulls';
-import type { GameActions } from '@app/hudStore';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { resetV8AttractSessionForTest } from '@ui/overlays/V8TitleStage';
-import { createHudFixture } from './hudFixture';
+import { createHudFixture, createMockActions } from './hudFixture';
+import { decodePng, isForbiddenMagenta, rgbToHex } from './pngTestUtil';
 
 const ROOT = resolve(process.cwd());
 const TITLE_DIR = resolve(ROOT, 'assets/ui/title');
@@ -37,91 +36,14 @@ interface TitleManifest {
 
 const sha256 = (p: string): string => createHash('sha256').update(readFileSync(p)).digest('hex');
 
-/** Minimal pure-TS PNG RGBA8 decoder (mirrors tools/gfx/png.mjs) so tsc stays 100% typed. */
-function decodePng(filePath: string): { width: number; height: number; data: Uint8Array } {
-  const buf = readFileSync(filePath);
-  let width = 0;
-  let height = 0;
-  let colorType = 6;
-  const idats: Buffer[] = [];
-  let off = 8;
-  while (off < buf.length) {
-    const len = buf.readUInt32BE(off);
-    const type = buf.toString('ascii', off + 4, off + 8);
-    const payload = buf.subarray(off + 8, off + 8 + len);
-    if (type === 'IHDR') {
-      width = payload.readUInt32BE(0);
-      height = payload.readUInt32BE(4);
-      colorType = payload[9]!;
-    } else if (type === 'IDAT') {
-      idats.push(payload);
-    } else if (type === 'IEND') {
-      break;
-    }
-    off += 12 + len;
-  }
-  const bpp = colorType === 6 ? 4 : 3;
-  const stride = width * bpp;
-  const raw = inflateSync(Buffer.concat(idats));
-  const recon = new Uint8Array(height * stride);
-  const paeth = (a: number, b: number, c: number): number => {
-    const p = a + b - c;
-    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-  };
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)]!;
-    const rowIn = y * (stride + 1) + 1;
-    const rowOut = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const val = raw[rowIn + x]!;
-      const left = x >= bpp ? recon[rowOut + x - bpp]! : 0;
-      const up = y > 0 ? recon[rowOut - stride + x]! : 0;
-      const upLeft = y > 0 && x >= bpp ? recon[rowOut - stride + x - bpp]! : 0;
-      let out = val;
-      if (filter === 1) out = (val + left) & 255;
-      else if (filter === 2) out = (val + up) & 255;
-      else if (filter === 3) out = (val + ((left + up) >> 1)) & 255;
-      else if (filter === 4) out = (val + paeth(left, up, upLeft)) & 255;
-      recon[rowOut + x] = out;
-    }
-  }
-  const data = new Uint8Array(width * height * 4);
-  for (let i = 0; i < width * height; i++) {
-    data[i * 4] = recon[i * bpp]!;
-    data[i * 4 + 1] = recon[i * bpp + 1]!;
-    data[i * 4 + 2] = recon[i * bpp + 2]!;
-    data[i * 4 + 3] = bpp === 4 ? recon[i * bpp + 3]! : 255;
-  }
-  return { width, height, data };
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-}
-
-function isForbiddenMagenta(r: number, g: number, b: number): boolean {
-  const rn = r / 255, gn = g / 255, bn = b / 255;
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-  const d = max - min;
-  let h = 0;
-  if (d > 0) {
-    if (max === rn) h = 60 * (((gn - bn) / d) % 6);
-    else if (max === gn) h = 60 * ((bn - rn) / d + 2);
-    else h = 60 * ((rn - gn) / d + 4);
-  }
-  if (h < 0) h += 360;
-  const s = max === 0 ? 0 : d / max;
-  return h >= 280 && h <= 340 && s > 0.55 && max > 0.55;
-}
-
 describe('v0.8 title screen art manifest & palette law (task g9)', () => {
   const manifest = JSON.parse(readFileSync(resolve(TITLE_DIR, 'manifest.json'), 'utf8')) as TitleManifest;
   const paletteJson = JSON.parse(readFileSync(resolve(TITLE_DIR, 'palette.json'), 'utf8')) as {
     readonly maxColors: number;
     readonly groups: Record<string, readonly string[]>;
   };
-  const allowedPalette = new Set(Object.values(paletteJson.groups).flat().map((h) => h.toLowerCase()));
+  /** Packed 24-bit RGB. */
+  const allowedPalette = new Set(Object.values(paletteJson.groups).flat().map((h) => Number.parseInt(h.slice(1), 16)));
 
   it('pins every logo, hero key-art layer, and plane-select sprite with matching SHA-256 hashes', () => {
     const required = [
@@ -158,21 +80,24 @@ describe('v0.8 title screen art manifest & palette law (task g9)', () => {
       'hero-flame-1.png',
       'hero-flame-2.png',
     ];
-    const used = new Set<string>();
+    const used = new Set<number>();
     for (const rel of heroAndLogo) {
       const im = decodePng(resolve(TITLE_DIR, rel));
-      let mag = 0;
+      // Every opaque pixel is checked; each colour keeps its first pixel index for the failure message.
+      const firstPixel = new Map<number, number>();
       for (let i = 0; i < im.width * im.height; i++) {
-        if (im.data[i * 4 + 3]! < 255) continue;
-        const r = im.data[i * 4]!;
-        const g = im.data[i * 4 + 1]!;
-        const b = im.data[i * 4 + 2]!;
-        const hx = rgbToHex(r, g, b);
-        expect(allowedPalette.has(hx), `${rel} contains off-palette colour ${hx}`).toBe(true);
-        used.add(hx);
-        if (isForbiddenMagenta(r, g, b)) mag++;
+        const o = i * 4;
+        if (im.data[o + 3]! < 255) continue;
+        const rgb = (im.data[o]! << 16) | (im.data[o + 1]! << 8) | im.data[o + 2]!;
+        if (!firstPixel.has(rgb)) firstPixel.set(rgb, i);
       }
-      expect(mag, `${rel} forbidden magenta pixels`).toBe(0);
+      const describePixel = ([rgb, i]: readonly [number, number]): string =>
+        `${rgbToHex(rgb >> 16, (rgb >> 8) & 255, rgb & 255)} at (${i % im.width}, ${Math.floor(i / im.width)})`;
+      const offPalette = [...firstPixel].filter(([rgb]) => !allowedPalette.has(rgb)).map(describePixel);
+      const magenta = [...firstPixel].filter(([rgb]) => isForbiddenMagenta(rgb >> 16, (rgb >> 8) & 255, rgb & 255)).map(describePixel);
+      expect(offPalette, `${rel} off-palette colours`).toEqual([]);
+      expect(magenta, `${rel} forbidden magenta colours`).toEqual([]);
+      for (const rgb of firstPixel.keys()) used.add(rgb);
     }
     expect(used.size).toBeLessThanOrEqual(48);
     expect(used.size).toBe(manifest.heroAndLogoUniqueColors);
@@ -265,36 +190,6 @@ function mount(node: React.ReactElement): HTMLElement {
   return el;
 }
 
-function mockActions(): GameActions {
-  return {
-    startSortie: vi.fn(),
-    resumeCheckpoint: vi.fn(),
-    discardCheckpoint: vi.fn(),
-    setCoopMode: vi.fn(),
-    setCampaignMode: vi.fn(),
-    setArcadePureDefault: vi.fn(),
-    swapCoopInputSources: vi.fn(),
-    dismissUpgradeNotice: vi.fn(),
-    playUiCue: vi.fn(),
-    setSetting: vi.fn(),
-    resetSettings: vi.fn(),
-    togglePause: vi.fn(),
-    abortRun: vi.fn(),
-    retryRun: vi.fn(),
-    returnToFlightDeck: vi.fn(),
-    requestFullscreen: vi.fn(),
-    selectOverhaul: vi.fn(),
-    rerollOverhaul: vi.fn(),
-    selectModule: vi.fn(),
-    rerollModule: vi.fn(),
-    swapModuleBay: vi.fn(),
-    benchModule: vi.fn(),
-    confirmCratePickup: vi.fn(),
-    dismissCrateModal: vi.fn(),
-    exportReplay: vi.fn(),
-  } as unknown as GameActions;
-}
-
 afterEach(() => {
   while (mounted.length > 0) {
     const m = mounted.pop()!;
@@ -310,7 +205,7 @@ afterEach(() => {
 describe('v0.8 title screen & attract flow (tasks g9 + q1)', () => {
   it('default lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 6 plane sprite bays while preserving testids and focus indices', () => {
     window.history.replaceState({}, '', '/');
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: createMockActions() }));
     expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
     expect(c.querySelector('[data-testid="v8-title-hero"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="v8-title-logo"]')).not.toBeNull();
@@ -327,7 +222,7 @@ describe('v0.8 title screen & attract flow (tasks g9 + q1)', () => {
 
   it('default with attract (?attract=1) renders full-screen attract curtain with PRESS START and dismisses cleanly on confirm input without triggering sortie launch', () => {
     window.history.replaceState({}, '', '/?attract=1');
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     expect(c.querySelector('[data-testid="v8-attract-screen"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="v8-attract-logo"]')).not.toBeNull();
@@ -359,7 +254,7 @@ describe('v0.8 title screen & attract flow (tasks g9 + q1)', () => {
         lastP2Weapon: 'wpn_beam',
       },
     });
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions: createMockActions() }));
     expect(c.querySelector('[data-testid="plane-sprite-wpn_flamer"]')?.getAttribute('data-pilot-scheme')).toBe('p1');
     expect(c.querySelector('[data-testid="plane-sprite-wpn_beam"]')?.getAttribute('data-pilot-scheme')).toBe('p2');
   });

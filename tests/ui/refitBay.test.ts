@@ -48,6 +48,10 @@ import {
 
 const CSS_PATH = resolve(__dirname, '../../src/ui/styles/refitBay.css');
 const CSS = readFileSync(CSS_PATH, 'utf8');
+/** The shipped cabinet skin's Refit Bay rules, which win over `refitBay.css` wherever both declare a property. */
+const V8_REFIT_CSS = (readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .match(/[^{}]*\.fs-rb[^{}]*\{[^{}]*\}/g) ?? []).join('\n');
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -245,9 +249,9 @@ describe('Refit Bay height budget (1280×720)', () => {
   it('CSS enforces font-size ≥ 11px on every declaration and clips overflow', () => {
     const sizes: number[] = [];
     const decl = /(?:^|[;{\s])font(-size)?\s*:\s*([^;}]+)/g;
-    for (let m = decl.exec(CSS); m !== null; m = decl.exec(CSS)) {
-      const value = m[2]!.trim();
-      if (m[1] === undefined && (value === 'inherit' || value.startsWith('inherit'))) continue;
+    for (const [, longhand, raw] of `${CSS}\n${V8_REFIT_CSS}`.matchAll(decl)) {
+      const value = raw!.trim();
+      if (longhand === undefined && value.startsWith('inherit')) continue;
       const px = /(\d+(?:\.\d+)?)px/.exec(value);
       expect(px, `font declaration without px size: "${value}"`).not.toBeNull();
       expect(/\b\d+(?:\.\d+)?(?:em|rem|%|vw|vh)\b/.test(value.split('/')[0]!), `relative font size: "${value}"`).toBe(false);
@@ -957,8 +961,8 @@ describe('Phase 4 Refit Bay polish (debounce, 4-way nav, per-bay SWAP pairing, 0
     act(() => resetInputModality());
 
     const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
-    expect(CSS).toContain(".fs-rb[data-modality='pointer'] .fs-rb-card:hover");
     expect(CSS).not.toMatch(/^\.fs-rb-card:hover/m);
+    expect(v8Css).not.toMatch(/\.fs-v8ui \.fs-rb-card:hover/);
     expect(v8Css).toContain(".fs-v8ui .fs-rb[data-modality='pointer'] .fs-rb-card:hover");
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-root \.fs-rb \.has-cursor\s*\{[^}]*outline-color:\s*var\(--rb-cursor\);[^}]*outline-offset:\s*calc\(-1 \* var\(--px\)\)/);
     expect(v8Css).toContain('.fs-v8ui .fs-rb-hint.is-p1 { color: #ff7a70; }');

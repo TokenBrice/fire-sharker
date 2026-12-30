@@ -1,16 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { updateTouchZones } from '@app/touchZones';
 import type { TouchZone } from '@app/hudStore';
-import { CONTENT_REGISTRY } from '@content/registry';
+import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import type { LaunchRunSpecV4 } from '@content/v07SimTypes';
 import { FX_SCALE as F } from '@sim/constants';
+import { buildWorldFromLaunchSpec } from '@sim/replay';
 import { allocEnemy, allocEnemyBullet, allocHazard } from '@sim/state/pools';
-import { createWorldState } from '@sim/state/world';
-import { createV07WorldInit } from '../sim/bots/campaignBots';
+
+const SPEC: LaunchRunSpecV4 = {
+  seed: 7,
+  mode: 'solo',
+  campaignMode: 'core',
+  runKind: 'campaign',
+  weapons: ['wpn_spread', null],
+  startSectorId: 'sec_1_emerald_foothills',
+  startSegmentIndex: 0,
+  maxSectorIndex: 0,
+  startWeaponLevel: 1,
+  practicePhase: 1,
+  practiceBossId: null,
+  threatRank: 0,
+  arcadePure: false,
+  doctrineKits: [null, null],
+  practiceSnapshot: [null, null],
+  initialAutofire: [false, false],
+};
 
 function setup() {
-  const world = createWorldState({
-    ...createV07WorldInit({ seed: 7, sectorId: 'sec_1_emerald_foothills' }), registry: CONTENT_REGISTRY,
-  });
+  const world = buildWorldFromLaunchSpec(SPEC, CONTENT_REGISTRY, CONTENT_HASH);
   const calls: string[] = [];
   const zone: TouchZone = {
     left: 210 / 270, right: 250 / 270, top: 300 / 360, bottom: 330 / 360,

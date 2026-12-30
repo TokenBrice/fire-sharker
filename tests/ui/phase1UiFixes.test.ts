@@ -5,7 +5,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DebriefSummarySnapshot, GameActions, PilotHudSnapshot } from '@app/hudStore';
+import type { PilotHudSnapshot } from '@app/hudStore';
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
@@ -15,82 +15,11 @@ import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { pIconsRequiredForNextTier } from '@sim/constants';
-import { createHudFixture } from './hudFixture';
+import { createDebriefFixture, createHudFixture, createMockActions } from './hudFixture';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
-
-const noop = (): void => undefined;
-
-function mockActions(): GameActions {
-  return {
-    startSortie: vi.fn(noop),
-    selectWeapon: vi.fn(noop),
-    resumeCheckpoint: vi.fn(noop),
-    discardCheckpoint: vi.fn(noop),
-    restartSortie: vi.fn(noop),
-    abortToFlightDeck: vi.fn(noop),
-    retrySectorLoad: vi.fn(noop),
-    continueWithDegradedAssets: vi.fn(noop),
-    openTitle: vi.fn(noop),
-    setTouchMask: vi.fn(),
-    setPaused: vi.fn(noop),
-    submitDraftCommand: vi.fn(noop),
-    setCoopMode: vi.fn(noop),
-    swapCoopInputSources: vi.fn(noop),
-    setCampaignMode: vi.fn(noop),
-    setArcadePureDefault: vi.fn(noop),
-    dismissUpgradeNotice: vi.fn(noop),
-    exportReplayJson: vi.fn(() => null),
-    downloadReplay: vi.fn(noop),
-    toggleFullscreen: vi.fn(noop),
-    unlockAudio: vi.fn(noop),
-    updateSettings: vi.fn(noop),
-    playUiCue: vi.fn(noop),
-  };
-}
-
-function debriefFixture(): DebriefSummarySnapshot {
-  return {
-    outcome: 'victory',
-    mode: 'solo',
-    campaignMode: 'core',
-    runKind: 'campaign',
-    arcadePure: false,
-    threatRank: 0,
-    sortieSelection: { kind: 'campaign', threatRank: 0 },
-    tick: 600,
-    score: 5_000,
-    finalStateHash: 1,
-    bossDefeated: true,
-    bossTimedOut: false,
-    bossFullDismantled: false,
-    sectorNoHit: false,
-    trueClear: false,
-    hasReplay: true,
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    sectorName: 'Emerald Foothills',
-    kills: 3,
-    grazes: 12,
-    maxMedalChainBps: 0,
-    peakWeaponLevel: 2,
-    fullDismantles: 0,
-    bossesCleared: ['boss_s1_colossus'],
-    weapons: ['wpn_spread', null],
-    builds: [{ pilot: 0, weaponId: 'wpn_spread', weaponLevel: 2, upgradeMask: 0, overhauls: [], modules: [] }],
-    highScoreRank: 1,
-    highScores: [{ score: 5_000, sector: 1, weaponId: 'wpn_spread', atIso: '2026-12-08T00:00:00.000Z' }],
-    sectorClearTicks: [{ sectorId: 'sec_1_emerald_foothills', ticks: 600 }],
-    bestSectorTicks: 600,
-    campaignTicks: null,
-    bestCampaignTicks: null,
-    threatBadgesLit: 0,
-    newThreatBadge: false,
-    rewardsBanked: true,
-  };
-}
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -213,8 +142,8 @@ describe('Refit Bay (solo)', () => {
 
 describe('debrief', () => {
   it('RETRY restarts the last launch through restartSortie (never a bare startSortie)', () => {
-    const actions = mockActions();
-    const c = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions }));
+    const actions = createMockActions();
+    const c = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: createDebriefFixture() }), actions }));
     expect(q(c, 'debrief-again')?.textContent).toContain('RETRY');
     click(c, 'debrief-again');
     expect(actions.restartSortie).toHaveBeenCalledTimes(1);
@@ -235,7 +164,7 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
       moduleRerollsRemaining: 2,
     };
     const snapshot = createHudFixture({ screen: 'combat', pilots: [live, base.pilots[1]], profileV4: { ...base.profileV4, lastP1Weapon: 'wpn_beam' } });
-    const c = mount(createElement(CombatFrame, { snapshot, actions: mockActions(), canvasMountRef: { current: null } }));
+    const c = mount(createElement(CombatFrame, { snapshot, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(q(c, 'hud-plane-p1')?.textContent).toBe('IRON BASTION');
     expect(q(c, 'hud-plane-p1')?.getAttribute('title')).toBe('HG-9 Iron Bastion');
     const panel = q(c, 'hud-loadout-p1');
@@ -251,17 +180,17 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
   it('Arcade Pure hides the Overhaul / Module rows entirely and shows the afterburner ACTIVE row only while fitted or cooling', () => {
     const base = createHudFixture({ screen: 'combat', arcadePure: true });
     const withBurner: PilotHudSnapshot = { ...base.pilots[0], modules: ['sys_active_afterburner'], activeCooldownTicks: 0 };
-    const c = mount(createElement(CombatFrame, { snapshot: { ...base, pilots: [withBurner, base.pilots[1]] }, actions: mockActions(), canvasMountRef: { current: null } }));
+    const c = mount(createElement(CombatFrame, { snapshot: { ...base, pilots: [withBurner, base.pilots[1]] }, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(q(c, 'hud-overhauls-p1')).toBeNull();
     expect(q(c, 'hud-modules-p1')).toBeNull();
     expect(q(c, 'hud-active-p1')?.textContent).toContain('AFTERBURNER');
     expect(q(c, 'hud-active-p1')?.textContent).toContain('READY');
     // Cooling after the module was swapped out: the row stays until the cooldown expires.
     const cooling: PilotHudSnapshot = { ...base.pilots[0], modules: [], activeCooldownTicks: 90 };
-    act(() => root!.render(createElement(CombatFrame, { snapshot: { ...base, pilots: [cooling, base.pilots[1]] }, actions: mockActions(), canvasMountRef: { current: null } })));
+    act(() => root!.render(createElement(CombatFrame, { snapshot: { ...base, pilots: [cooling, base.pilots[1]] }, actions: createMockActions(), canvasMountRef: { current: null } })));
     expect(q(c, 'hud-active-p1')?.textContent).toContain('1.5s');
     const idle: PilotHudSnapshot = { ...base.pilots[0], modules: [], activeCooldownTicks: 0 };
-    act(() => root!.render(createElement(CombatFrame, { snapshot: { ...base, pilots: [idle, base.pilots[1]] }, actions: mockActions(), canvasMountRef: { current: null } })));
+    act(() => root!.render(createElement(CombatFrame, { snapshot: { ...base, pilots: [idle, base.pilots[1]] }, actions: createMockActions(), canvasMountRef: { current: null } })));
     expect(q(c, 'hud-active-p1')).toBeNull();
   });
 });
@@ -272,7 +201,7 @@ describe('HUD weapon tier telemetry', () => {
     const p1: PilotHudSnapshot = { ...base.pilots[0], weaponId: 'wpn_spread', weaponLevel: level, maxWeaponLevel: 6, pIconsInTier, ...patch };
     return createElement(CombatFrame, {
       snapshot: createHudFixture({ screen: 'combat', tick, pilots: [p1, base.pilots[1]] }),
-      actions: mockActions(),
+      actions: createMockActions(),
       canvasMountRef: { current: null },
     });
   };
@@ -303,7 +232,7 @@ describe('HUD weapon tier telemetry', () => {
     const c = mount(
       createElement(CombatFrame, {
         snapshot: createHudFixture({ screen: 'combat', tick: 50, pilots: [p1, base.pilots[1]] }),
-        actions: mockActions(),
+        actions: createMockActions(),
         canvasMountRef: { current: null },
       }),
     );
@@ -337,7 +266,7 @@ describe('HUD weapon tier telemetry', () => {
       banner: { kind: 'boss_warning', headline: 'WARNING!', subtitle: 'BOSS APPROACHING', ticksRemaining: 120, totalTicks: 150 },
       profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true, colorBlindMode: 'deuteranopia', audioAlertBanners: true } },
     });
-    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } }));
     const rootEl = q(c, 'combat-frame');
     expect(rootEl?.dataset['reducedFlash']).toBe('on');
     expect(rootEl?.dataset['cvd']).toBe('deuteranopia');
@@ -356,7 +285,7 @@ describe('HUD weapon tier telemetry', () => {
 
     // Turning audioAlertBanners off suppresses the caption pill cleanly.
     const quietSnap = { ...snap, profileV4: { ...snap.profileV4, settings: { ...snap.profileV4.settings, audioAlertBanners: false } } };
-    act(() => root?.render(createElement(CombatFrame, { snapshot: quietSnap, actions: mockActions(), canvasMountRef: { current: null } })));
+    act(() => root?.render(createElement(CombatFrame, { snapshot: quietSnap, actions: createMockActions(), canvasMountRef: { current: null } })));
     expect(q(c, 'hud-audio-caption')).toBeNull();
     expect(q(c, 'hud-banner')?.textContent).toContain('WARNING!'); // the visual banner stays
   });
@@ -394,7 +323,7 @@ describe('HUD weapon tier telemetry', () => {
         armorActive: true,
       },
     });
-    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(q(c, 'boss-core-hp')).not.toBeNull();
     expect(q(c, 'boss-core-hp-1')).not.toBeNull();
     const dormant = c.querySelector('.fs-hardpoint.is-dormant');

@@ -4,11 +4,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { inflateSync } from 'node:zlib';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DebriefSummarySnapshot, GameActions } from '@app/hudStore';
+import type { DebriefSummarySnapshot } from '@app/hudStore';
 import { SYSTEM_MODULE_ORDER, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import type { RefitOfferState } from '@content/v07SimTypes';
@@ -23,81 +22,14 @@ import {
   debriefEarnedStamps,
 } from '@ui/overlays/refitIcons';
 import { previewPilotStats } from '@ui/overlays/refitModel';
-import { createHudFixture } from './hudFixture';
+import { createDebriefFixture, createHudFixture, createMockActions } from './hudFixture';
+import { decodePng, isForbiddenMagenta } from './pngTestUtil';
 
 const ROOT = resolve(process.cwd());
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function sha256File(filePath: string): string {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
-}
-
-function decodePng(filePath: string): { width: number; height: number; data: Uint8Array } {
-  const buf = readFileSync(filePath);
-  let width = 0, height = 0, colorType = 6;
-  const idats: Buffer[] = [];
-  let off = 8;
-  while (off < buf.length) {
-    const len = buf.readUInt32BE(off);
-    const type = buf.toString('ascii', off + 4, off + 8);
-    const payload = buf.subarray(off + 8, off + 8 + len);
-    if (type === 'IHDR') {
-      width = payload.readUInt32BE(0);
-      height = payload.readUInt32BE(4);
-      colorType = payload[9]!;
-    } else if (type === 'IDAT') idats.push(payload);
-    else if (type === 'IEND') break;
-    off += 12 + len;
-  }
-  const bpp = colorType === 6 ? 4 : 3;
-  const stride = width * bpp;
-  const raw = inflateSync(Buffer.concat(idats));
-  const recon = new Uint8Array(height * stride);
-  const paeth = (a: number, b: number, c: number): number => {
-    const p = a + b - c;
-    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-  };
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)]!;
-    const rowIn = y * (stride + 1) + 1;
-    const rowOut = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const val = raw[rowIn + x]!;
-      const left = x >= bpp ? recon[rowOut + x - bpp]! : 0;
-      const up = y > 0 ? recon[rowOut - stride + x]! : 0;
-      const upLeft = y > 0 && x >= bpp ? recon[rowOut - stride + x - bpp]! : 0;
-      let out = val;
-      if (filter === 1) out = (val + left) & 255;
-      else if (filter === 2) out = (val + up) & 255;
-      else if (filter === 3) out = (val + ((left + up) >> 1)) & 255;
-      else if (filter === 4) out = (val + paeth(left, up, upLeft)) & 255;
-      recon[rowOut + x] = out;
-    }
-  }
-  const data = new Uint8Array(width * height * 4);
-  for (let i = 0; i < width * height; i++) {
-    data[i * 4] = recon[i * bpp]!;
-    data[i * 4 + 1] = recon[i * bpp + 1]!;
-    data[i * 4 + 2] = recon[i * bpp + 2]!;
-    data[i * 4 + 3] = bpp === 4 ? recon[i * bpp + 3]! : 255;
-  }
-  return { width, height, data };
-}
-
-function isForbiddenMagenta(r: number, g: number, b: number): boolean {
-  const rn = r / 255, gn = g / 255, bn = b / 255;
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-  const d = max - min;
-  let h = 0;
-  if (d > 0) {
-    if (max === rn) h = 60 * (((gn - bn) / d) % 6);
-    else if (max === gn) h = 60 * ((bn - rn) / d + 2);
-    else h = 60 * ((rn - gn) / d + 4);
-  }
-  if (h < 0) h += 360;
-  const s = max === 0 ? 0 : d / max;
-  return h >= 280 && h <= 340 && s > 0.55 && max > 0.55;
 }
 
 const mounted: { root: Root; el: HTMLElement }[] = [];
@@ -110,70 +42,26 @@ function mount(node: React.ReactElement): HTMLElement {
   return el;
 }
 
-function mockActions(): GameActions {
-  return {
-    startSortie: vi.fn(),
-    resumeCheckpoint: vi.fn(),
-    discardCheckpoint: vi.fn(),
-    setCoopMode: vi.fn(),
-    setCampaignMode: vi.fn(),
-    setArcadePureDefault: vi.fn(),
-    swapCoopInputSources: vi.fn(),
-    dismissUpgradeNotice: vi.fn(),
-    playUiCue: vi.fn(),
-    setSetting: vi.fn(),
-    resetSettings: vi.fn(),
-    setPaused: vi.fn(),
-    toggleFullscreen: vi.fn(),
-    retrySectorLoad: vi.fn(),
-    continueWithDegradedAssets: vi.fn(),
-    openTitle: vi.fn(),
-    restartSortie: vi.fn(),
-    downloadReplay: vi.fn(),
-  } as unknown as GameActions;
-}
-
-function makeDebrief(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot {
-  return {
-    outcome: 'victory',
-    mode: 'solo',
+const makeDebrief = (patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot =>
+  createDebriefFixture({
     campaignMode: 'classic',
-    runKind: 'campaign',
-    arcadePure: false,
-    threatRank: 0,
-    sortieSelection: { kind: 'campaign', threatRank: 0 },
-    tick: 3600,
-    score: 1000,
-    finalStateHash: 0x12345678,
-    bossDefeated: true,
-    bossTimedOut: false,
+    score: 1_000,
     bossFullDismantled: false,
     sectorNoHit: false,
-    trueClear: false,
     hasReplay: false,
     sectorId: 'classic_s2',
     sectorIndex: 1,
     sectorName: 'Swamp & Harbor Base',
-    kills: 12,
-    grazes: 4,
-    maxMedalChainBps: 2000,
-    peakWeaponLevel: 4,
     fullDismantles: 0,
     bossesCleared: ['boss_c2_gantry'],
     weapons: ['wpn_flamer', null],
     builds: [{ pilot: 0, weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: 0, overhauls: [], modules: [] }],
-    highScoreRank: 1,
     highScores: [],
     sectorClearTicks: [],
     bestSectorTicks: null,
-    campaignTicks: null,
-    bestCampaignTicks: null,
     threatBadgesLit: 1,
-    newThreatBadge: false,
-    rewardsBanked: true,
     ...patch,
-  };
-}
+  });
 
 afterEach(() => {
   while (mounted.length > 0) {
@@ -391,7 +279,7 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
       ['no_hit', 'STAGE NO-HIT'],
       ['threat', 'NEW THREAT BADGE'],
     ]);
-    const el = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: allEarned }), actions: mockActions() }));
+    const el = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: allEarned }), actions: createMockActions() }));
     const stampsBox = el.querySelector('[data-testid="debrief-stamps"]');
     expect(stampsBox?.getAttribute('role')).toBe('list');
     expect(stampsBox?.querySelectorAll('button, a, [tabindex]').length).toBe(0);
@@ -435,7 +323,7 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
       newThreatBadge: true,
     });
     expect(debriefEarnedStamps(lost)).toEqual([]);
-    const elLost = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: lost }), actions: mockActions() }));
+    const elLost = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: lost }), actions: createMockActions() }));
     expect(elLost.querySelector('[data-testid="debrief-stamps"]')).toBeNull();
 
     const aborted = makeDebrief({ outcome: 'abort', fullDismantles: 1, sectorNoHit: true });

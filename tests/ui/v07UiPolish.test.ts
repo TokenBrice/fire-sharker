@@ -14,7 +14,7 @@ import { resolve } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DebriefSummarySnapshot, GameActions, HudSnapshot, PilotBuildSummary } from '@app/hudStore';
+import type { DebriefSummarySnapshot, HudSnapshot, PilotBuildSummary } from '@app/hudStore';
 import type { ProfileSaveV4 } from '@content/saveTypes';
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import type { WeaponId } from '@content/types';
@@ -31,7 +31,7 @@ import { COMBAT_CONTROLS, ControlsOverlay, OptionsOverlay } from '@ui/overlays/O
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { previewPilotStats, swapBayHeadline, swapBayViews, type RefitPilotInput, type StatDeltaView, type StatKey } from '@ui/overlays/refitModel';
-import { createHudFixture, createPilotHudFixture } from './hudFixture';
+import { createDebriefFixture, createHudFixture, createMockActions, createPilotHudFixture } from './hudFixture';
 
 /** Retired v0.6 meta vocabulary — must never reach the rendered UI (copy, classes, ids or icons). */
 const RETIRED = /salvage|hangar|\bpoms?\b|boon|hammer|mirror|liver(?:y|ies)|contract|blueprint|retrofit/i;
@@ -74,34 +74,6 @@ function rerender(node: ReturnType<typeof createElement>): void {
 }
 
 const noop = (): void => undefined;
-
-function mockActions(): GameActions {
-  return {
-    startSortie: vi.fn(noop),
-    selectWeapon: vi.fn(noop),
-    resumeCheckpoint: vi.fn(noop),
-    discardCheckpoint: vi.fn(noop),
-    restartSortie: vi.fn(noop),
-    abortToFlightDeck: vi.fn(noop),
-    retrySectorLoad: vi.fn(noop),
-    continueWithDegradedAssets: vi.fn(noop),
-    openTitle: vi.fn(noop),
-    setTouchMask: vi.fn(),
-    setPaused: vi.fn(noop),
-    submitDraftCommand: vi.fn(noop),
-    setCoopMode: vi.fn(noop),
-    swapCoopInputSources: vi.fn(noop),
-    setCampaignMode: vi.fn(noop),
-    setArcadePureDefault: vi.fn(noop),
-    dismissUpgradeNotice: vi.fn(noop),
-    exportReplayJson: vi.fn(() => null),
-    downloadReplay: vi.fn(noop),
-    toggleFullscreen: vi.fn(noop),
-    unlockAudio: vi.fn(noop),
-    updateSettings: vi.fn(noop),
-    playUiCue: vi.fn(noop),
-  };
-}
 
 const q = (c: ParentNode, id: string): HTMLElement | null => c.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const byId = (c: ParentNode, id: string): HTMLElement => {
@@ -168,47 +140,15 @@ function maxBuild(pilot: 0 | 1, weaponId: WeaponId): PilotBuildSummary {
   return { pilot, weaponId, weaponLevel: 6, upgradeMask: 0b011_000_111, overhauls, modules: ['sys_active_afterburner', ...eligible(weaponId).filter((m) => !m.startsWith('sys_active_')).slice(0, 5)] };
 }
 
-function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot {
-  return {
-    outcome: 'victory',
-    mode: 'solo',
-    campaignMode: 'core',
-    runKind: 'campaign',
-    arcadePure: false,
-    threatRank: 0,
-    sortieSelection: { kind: 'campaign', threatRank: 0 },
-    tick: 3_600,
-    score: 42_000,
-    finalStateHash: 0xdeadbeef,
-    bossDefeated: true,
-    bossTimedOut: false,
-    bossFullDismantled: true,
-    sectorNoHit: true,
-    trueClear: false,
-    hasReplay: true,
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    sectorName: 'Emerald Foothills',
-    kills: 87,
-    grazes: 140,
-    maxMedalChainBps: 12_500,
-    peakWeaponLevel: 6,
-    fullDismantles: 1,
-    bossesCleared: ['boss_s1_colossus'],
+const debriefFixture = (patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot =>
+  createDebriefFixture({
     weapons: ['wpn_flamer', null],
     builds: [maxBuild(0, 'wpn_flamer')],
-    highScoreRank: 1,
     highScores: [{ score: 42_000, sector: 1, weaponId: 'wpn_flamer', atIso: '2026-12-08T00:00:00.000Z' }],
-    sectorClearTicks: [{ sectorId: 'sec_1_emerald_foothills', ticks: 3_600 }],
-    bestSectorTicks: 3_600,
-    campaignTicks: null,
-    bestCampaignTicks: null,
     threatBadgesLit: 4,
     newThreatBadge: true,
-    rewardsBanked: true,
     ...patch,
-  };
-}
+  });
 
 function combatSnap(patch: Partial<HudSnapshot> = {}): HudSnapshot {
   return createHudFixture({
@@ -254,7 +194,7 @@ function refitState(patch: Partial<PilotRefitState> = {}): PilotRefitState {
 
 describe('zero retired vocabulary in rendered markup (copy, classes, ids, icons)', () => {
   it('Flight Deck: solo + 2P across Campaign / Drop-In / Boss Practice with every gate, kit and checkpoint shown', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const snap = createHudFixture({
       profileV4: veteranProfile(),
       upgradeNotice: 'Profile upgraded to v4.',
@@ -287,7 +227,7 @@ describe('zero retired vocabulary in rendered markup (copy, classes, ids, icons)
   });
 
   it('combat HUD + Pause: solo / 2P, Core / Classic, Refit build / Arcade Pure', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     for (const mode of ['solo', 'coop'] as const) {
       for (const campaignMode of ['core', 'classic'] as const) {
         for (const arcadePure of [false, true]) {
@@ -301,7 +241,7 @@ describe('zero retired vocabulary in rendered markup (copy, classes, ids, icons)
   });
 
   it('Debrief (solo + 2P worst-case builds), Options and Controls', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const solo = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions }));
     expect(solo.innerHTML.length).toBeGreaterThan(500);
     expect(solo.innerHTML).not.toMatch(RETIRED);
@@ -397,7 +337,7 @@ describe('stylesheets', () => {
 
 describe('Flight Deck cards', () => {
   it('keep `CODE · PILLAR` as one full-width line with a hue-coded code (textContent unchanged)', () => {
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: createMockActions() }));
     for (const id of WEAPON_PLANE_ORDER) {
       const plane = WEAPON_PLANES[id];
       const card = byId(c, `plane-card-${id}`);
@@ -409,7 +349,7 @@ describe('Flight Deck cards', () => {
   });
 
   it('2P cursor tags sit in the visual well (never in the title row) and mark READY locks', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const snap = createHudFixture({ mode: 'coop', profileV4: veteranProfile({ lastP1Weapon: 'wpn_seeker', lastP2Weapon: 'wpn_flame' }) });
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
     const p1Card = byId(c, 'plane-card-wpn_seeker');
@@ -425,7 +365,7 @@ describe('Flight Deck cards', () => {
     const profile = veteranProfile();
     const snap = practiceBuildLabel(profile.practiceSnapshots.wpn_flamer!);
     expect(snap).toBe('LV 6 · 4 OVH · 5 MOD');
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: profile }), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: profile }), actions: createMockActions() }));
     click(c, 'sortie-type-boss_practice');
 
     const toggle = byId(c, 'practice-last-build');
@@ -445,7 +385,7 @@ describe('Flight Deck cards', () => {
 
   it('"My Last Build" with no saved build for the plane falls back to the kit (toggle says NONE)', () => {
     const c = mount(
-      createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile({ lastP1Weapon: 'wpn_beam' }) }), actions: mockActions() }),
+      createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile({ lastP1Weapon: 'wpn_beam' }) }), actions: createMockActions() }),
     );
     click(c, 'sortie-type-boss_practice');
     click(c, 'practice-last-build');
@@ -454,10 +394,10 @@ describe('Flight Deck cards', () => {
   });
 
   it('Saved-build tags only appear in Boss Practice (never in Campaign or Arcade Pure)', () => {
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile() }), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile() }), actions: createMockActions() }));
     expect(q(c, 'saved-build-wpn_flamer')).toBeNull();
     const pure = mount(
-      createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile({ arcadePureDefault: true }) }), actions: mockActions() }),
+      createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile({ arcadePureDefault: true }) }), actions: createMockActions() }),
     );
     act(() => byId(pure, 'sortie-type-boss_practice').click());
     expect(q(pure, 'saved-build-wpn_flamer')).toBeNull();
@@ -465,7 +405,7 @@ describe('Flight Deck cards', () => {
   });
 
   it('36-badge Threat counter and per-plane 6-cell rows read from maxThreatClearedByPlane (0/36..36/36)', () => {
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile() }), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: veteranProfile() }), actions: createMockActions() }));
     // seeker 0..5 (6) + beam 0..3 (4) + spread 0 (1) + flamer 0..1 (2) + flame none (0) + chakram uncleared (0) = 13
     expect(byId(c, 'threat-badge-total').getAttribute('data-value')).toBe('13');
     expect(byId(c, 'threat-badge-total').textContent).toContain('13/36');
@@ -477,7 +417,7 @@ describe('Flight Deck cards', () => {
       clearedCampaignPlanes: [...WEAPON_PLANE_ORDER],
       maxThreatClearedByPlane: { wpn_seeker: 5, wpn_beam: 5, wpn_spread: 5, wpn_flamer: 5, wpn_flame: 5, wpn_chakram: 5 },
     });
-    rerender(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: all36 }), actions: mockActions() }));
+    rerender(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: all36 }), actions: createMockActions() }));
     expect(byId(c, 'threat-badge-total').getAttribute('data-value')).toBe('36');
     expect(byId(c, 'threat-badge-total').textContent).toContain('36/36');
     expect(byId(c, 'threat-badges-wpn_chakram').querySelectorAll('.fs-plane-threat-cell.is-lit')).toHaveLength(6);
@@ -499,7 +439,7 @@ describe('Classic 10-Stage labels', () => {
   });
 
   it('HUD: CLASSIC n/10 badge + STAGE readouts; Core shows neither', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const classic = combatSnap({ campaignMode: 'classic', sectorId: 'classic_s3', sectorIndex: 2, sectorName: 'Azure Archipelago' });
     const c = mount(createElement(CombatFrame, { snapshot: classic, actions, canvasMountRef: { current: null } }));
     expect(byId(c, 'hud-classic-badge').textContent).toBe('CLASSIC · 3/10');
@@ -519,7 +459,7 @@ describe('Classic 10-Stage labels', () => {
   });
 
   it('Pause: STAGE tile + CLASSIC sortie tag in the kicker', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const snap = combatSnap({ paused: true, campaignMode: 'classic', sectorId: 'classic_s7', sectorIndex: 6, sectorName: 'Iron Gorge' });
     const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
     expect(byId(c, 'pause-stage-label').textContent).toBe('STAGE');
@@ -532,7 +472,7 @@ describe('Classic 10-Stage labels', () => {
     const c = mount(
       createElement(DebriefOverlay, {
         snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture({ campaignMode: 'classic', sectorId: 'classic_s2', sectorIndex: 1 }) }),
-        actions: mockActions(),
+        actions: createMockActions(),
       }),
     );
     expect(byId(c, 'debrief-outcome').textContent).toBe('STAGE CLEARED!');
@@ -553,7 +493,7 @@ describe('Debrief build summary', () => {
           screen: 'combat',
           debrief: debriefFixture({ mode: 'coop', weapons: ['wpn_flamer', 'wpn_beam'], builds: [maxBuild(0, 'wpn_flamer'), maxBuild(1, 'wpn_beam')] }),
         }),
-        actions: mockActions(),
+        actions: createMockActions(),
       }),
     );
     const build = byId(c, 'debrief-build');
@@ -572,16 +512,16 @@ describe('Debrief build summary', () => {
     }
   });
 
-  it('solo build row keeps the CSS-driven 4-column chip grid hook', () => {
-    expect(ARCADE_CSS).toMatch(/\.fs-debrief-build \.fs-run-pilot \.fs-build-chips \{[^}]*repeat\(4/);
-    expect(ARCADE_CSS).toMatch(/\.fs-debrief-build\.is-coop \.fs-run-pilot \.fs-build-chips \{[^}]*repeat\(2/);
-    expect(ARCADE_CSS).toMatch(/grid-template-areas:\s*'stats side' 'build build'/);
+  it('build row keeps the CSS-driven 2-column chip grid beside the score column', () => {
+    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-debrief-build \.fs-run-pilot \.fs-build-chips \{[^}]*repeat\(2/);
+    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-debrief-build\.is-coop \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-debrief-body \{[^}]*grid-template-areas:\s*'stats side' 'build side'/);
   });
 });
 
 describe('Pause Arcade Pure', () => {
   it('replaces the Overhaul / Module rows with a P-levels-only note and badges the build header', () => {
-    const c = mount(createElement(PauseOverlay, { snapshot: combatSnap({ paused: true, arcadePure: true }), actions: mockActions() }));
+    const c = mount(createElement(PauseOverlay, { snapshot: combatSnap({ paused: true, arcadePure: true }), actions: createMockActions() }));
     expect(q(c, 'pause-overhauls-p1')).toBeNull();
     expect(q(c, 'pause-modules-p1')).toBeNull();
     expect(byId(c, 'pause-pure-p1').textContent).toBe('ARCADE PURE · P-LEVELS ONLY · NO REFIT BAY');
@@ -590,7 +530,7 @@ describe('Pause Arcade Pure', () => {
   });
 
   it('Refit runs keep the family pills with the Capstone marker', () => {
-    const c = mount(createElement(PauseOverlay, { snapshot: combatSnap({ paused: true }), actions: mockActions() }));
+    const c = mount(createElement(PauseOverlay, { snapshot: combatSnap({ paused: true }), actions: createMockActions() }));
     const pills = byId(c, 'pause-overhauls-p1').querySelectorAll('li.is-overhaul');
     expect(pills).toHaveLength(3);
     expect(byId(c, 'pause-overhauls-p1').querySelector('li.is-capstone')).not.toBeNull();

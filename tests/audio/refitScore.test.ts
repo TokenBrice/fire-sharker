@@ -23,6 +23,7 @@ import { CONTENT_REGISTRY } from '@content/registry';
 import { MemoryStorageAdapterV4 } from '@platform/storageV4';
 import type { PixiRenderer, SectorLoadError } from '@render/renderer';
 import { resolveCratePickup } from '@sim/systems/progression';
+import { makeFakeContext, preloadAllTracks, stubWorkletNode } from './harness';
 
 it('uses exactly the opening two bars of the Armada study in 12/8', () => {
   const original = compileTrack(BGM_SECTOR2);
@@ -35,18 +36,6 @@ it('uses exactly the opening two bars of the Armada study in 12/8', () => {
   expect(original).toEqual(compileTrack(BGM_SECTOR2));
 });
 
-class MusicClock {
-  currentTime = 0;
-  state = 'running';
-  audioWorklet = { addModule: async () => {} };
-  addEventListener() {}
-  createGain() { return { gain: { setTargetAtTime() {}, cancelScheduledValues() {} }, connect() {} }; }
-  createDynamicsCompressor() { return { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {} }; }
-  async suspend() { this.state = 'suspended'; }
-  async resume() { this.state = 'running'; }
-  async close() { this.state = 'closed'; }
-}
-
 let game: GameController;
 afterEach(() => {
   game?.dispose();
@@ -56,14 +45,11 @@ afterEach(() => {
 
 async function launch(options: DirectCombatOptions = {}) {
   const messages: WorkletInMessage[] = [];
-  vi.stubGlobal('AudioContext', MusicClock);
-  vi.stubGlobal('AudioWorkletNode', class {
-    port = { postMessage(msg: WorkletInMessage) {
-      if (msg.type === 'batch') messages.push(...msg.messages);
-      else messages.push(msg);
-    } };
-    connect() {}
-    disconnect() {}
+  const { ctx, rawCtx: clock } = makeFakeContext({ initialState: 'running', currentTime: 0 });
+  vi.stubGlobal('AudioContext', function () { return ctx; });
+  stubWorkletNode((msg) => {
+    if (msg.type === 'batch') messages.push(...msg.messages);
+    else messages.push(msg);
   });
   game = new GameController({ storage: new MemoryStorageAdapterV4() });
   await game.init();
@@ -78,7 +64,7 @@ async function launch(options: DirectCombatOptions = {}) {
   };
   host.loop.stop();
   await host.audio.init();
-  const clock = host.audio.context as unknown as MusicClock;
+  preloadAllTracks(host.audio);
   const seq = host.audio.sequencer;
   const prepare = vi.fn<() => void | Promise<void>>();
   const error = vi.fn<() => SectorLoadError | null>(() => null);

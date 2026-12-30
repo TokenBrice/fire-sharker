@@ -639,3 +639,23 @@ describe('desktop packaging contract — .gitignore + vite.config.ts', () => {
     expect(names.slice(0, 2)).toEqual(['pixi', 'react']);
   });
 });
+
+describe('desktop bridge and room transport', () => {
+  it('requires the native command and window APIs before selecting desktop behavior', () => {
+    const core = { invoke: vi.fn() };
+    const win = {
+      setFullscreen: vi.fn(), isFullscreen: vi.fn(), destroy: vi.fn(), close: vi.fn(), onCloseRequested: vi.fn(),
+    };
+    expect(isTauriRuntime({ __TAURI__: { core } })).toBe(false);
+    expect(getTauriBridge({ __TAURI__: { core, window: { getCurrentWindow: () => win } } })).toEqual({ core, window: win });
+  });
+
+  it('allows native IPC and secure room relays, limiting plaintext WebSockets to loopback', () => {
+    const config = readJson<TauriConf>('src-tauri/tauri.conf.json');
+    const connect = parseCsp(config.app.security.csp).get('connect-src');
+    expect(config.app.withGlobalTauri).toBe(true);
+    expect(connect).toEqual(expect.arrayContaining(['ipc:', 'wss:', 'ws://127.0.0.1:*', 'ws://localhost:*']));
+    expect(connect).not.toContain('ws:');
+    expect(connect).not.toContain('*');
+  });
+});

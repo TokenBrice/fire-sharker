@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { AudioEngine, CLASSIC_MUSIC_CACHE, type AudioEngineOptions } from '@audio/engine';
+import { makeFakeContext, stubWorkletNode } from './harness';
 
 const stages = ['bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5'] as const;
 const clear = 'bgm_classic_clear';
@@ -18,46 +19,29 @@ const durations: Record<string, number> = {
 };
 const stereoSecond = 48000 * 2 * Float32Array.BYTES_PER_ELEMENT;
 
+const decodedPcm = (duration: number): AudioBuffer =>
+  ({ duration, length: duration * 48000, numberOfChannels: 2 }) as unknown as AudioBuffer;
+
 async function music(
   options: AudioEngineOptions = CLASSIC_MUSIC_CACHE,
   registerEndings = false,
 ) {
   const started: number[] = [];
   const fetched: string[] = [];
-  const ctx = {
-    state: 'running',
+  const { ctx } = makeFakeContext({
+    initialState: 'running',
     currentTime: 0,
-    addEventListener() {},
-    createDynamicsCompressor: () => ({
-      threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {},
-    }),
-    createGain: () => ({
-      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
-      connect() {},
-      disconnect() {},
-    }),
-    createBufferSource: () => ({
-      buffer: { duration: 0 }, connect() {}, disconnect() {}, stop() {},
-      start() { started.push(this.buffer.duration); },
-    }),
-    decodeAudioData: async (bytes: ArrayBuffer) => ({
-      duration: bytes.byteLength, length: bytes.byteLength * 48000, numberOfChannels: 2,
-    }),
-    audioWorklet: { addModule: async () => {} },
-    close: async () => {},
-  };
-  vi.stubGlobal('AudioWorkletNode', class {
-    port = { postMessage() {} };
-    connect() {}
-    disconnect() {}
+    onSourceStart: (source) => { started.push(source.buffer!.duration); },
+    decodeAudioData: async (bytes) => decodedPcm(bytes.byteLength),
   });
+  stubWorkletNode();
   vi.stubGlobal('fetch', async (url: string) => {
     fetched.push(url);
     const duration = durations[url];
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(duration ?? 1) };
   });
   const engine = new AudioEngine({
-    ...options, createContext: () => ctx as unknown as AudioContext, workletUrl: 'stub', sequencerTimers: null,
+    ...options, createContext: () => ctx, workletUrl: 'stub', sequencerTimers: null,
   });
   await engine.unlock();
   for (const id of registerEndings ? [...tracks, ...endings] : tracks) {
@@ -204,41 +188,22 @@ it('R3-Opus #1/#4: does not repopulate cache when a foreground Classic decodeAud
   const s1Dur = durations.bgm_classic_s1!;
   const heldDecodes = new Map<number, () => void>();
   const started: number[] = [];
-  const ctx = {
-    state: 'running',
+  const { ctx } = makeFakeContext({
+    initialState: 'running',
     currentTime: 0,
-    addEventListener() {},
-    createDynamicsCompressor: () => ({
-      threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {},
-    }),
-    createGain: () => ({
-      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
-      connect() {},
-      disconnect() {},
-    }),
-    createBufferSource: () => ({
-      buffer: { duration: 0 }, connect() {}, disconnect() {}, stop() {},
-      start() { started.push(this.buffer.duration); },
-    }),
-    decodeAudioData: (bytes: ArrayBuffer) =>
+    onSourceStart: (source) => { started.push(source.buffer!.duration); },
+    decodeAudioData: (bytes) =>
       new Promise<AudioBuffer>((resolve) => {
         const dur = bytes.byteLength;
-        const finish = () =>
-          resolve({ duration: dur, length: dur * 48000, numberOfChannels: 2 } as unknown as AudioBuffer);
+        const finish = () => resolve(decodedPcm(dur));
         if (dur === s1Dur) {
           heldDecodes.set(dur, finish);
         } else {
           finish();
         }
       }),
-    audioWorklet: { addModule: async () => {} },
-    close: async () => {},
-  };
-  vi.stubGlobal('AudioWorkletNode', class {
-    port = { postMessage() {} };
-    connect() {}
-    disconnect() {}
   });
+  stubWorkletNode();
   vi.stubGlobal('fetch', async (url: string) => ({
     ok: true,
     arrayBuffer: async () => new ArrayBuffer(durations[url] ?? 1),
@@ -246,7 +211,7 @@ it('R3-Opus #1/#4: does not repopulate cache when a foreground Classic decodeAud
 
   const engine = new AudioEngine({
     ...CLASSIC_MUSIC_CACHE,
-    createContext: () => ctx as unknown as AudioContext,
+    createContext: () => ctx,
     workletUrl: 'stub',
     sequencerTimers: null,
   });
@@ -276,41 +241,22 @@ it('R3-Opus #2/#4: does not repopulate cache when an in-flight Classic prewarm d
   const heldDecodes = new Map<number, () => void>();
   const started: number[] = [];
   let holdS1Decode = true;
-  const ctx = {
-    state: 'running',
+  const { ctx } = makeFakeContext({
+    initialState: 'running',
     currentTime: 0,
-    addEventListener() {},
-    createDynamicsCompressor: () => ({
-      threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {},
-    }),
-    createGain: () => ({
-      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
-      connect() {},
-      disconnect() {},
-    }),
-    createBufferSource: () => ({
-      buffer: { duration: 0 }, connect() {}, disconnect() {}, stop() {},
-      start() { started.push(this.buffer.duration); },
-    }),
-    decodeAudioData: (bytes: ArrayBuffer) =>
+    onSourceStart: (source) => { started.push(source.buffer!.duration); },
+    decodeAudioData: (bytes) =>
       new Promise<AudioBuffer>((resolve) => {
         const dur = bytes.byteLength;
-        const finish = () =>
-          resolve({ duration: dur, length: dur * 48000, numberOfChannels: 2 } as unknown as AudioBuffer);
+        const finish = () => resolve(decodedPcm(dur));
         if (holdS1Decode && dur === s1Dur) {
           heldDecodes.set(dur, finish);
         } else {
           finish();
         }
       }),
-    audioWorklet: { addModule: async () => {} },
-    close: async () => {},
-  };
-  vi.stubGlobal('AudioWorkletNode', class {
-    port = { postMessage() {} };
-    connect() {}
-    disconnect() {}
   });
+  stubWorkletNode();
   vi.stubGlobal('fetch', async (url: string) => ({
     ok: true,
     arrayBuffer: async () => new ArrayBuffer(durations[url] ?? 1),
@@ -318,7 +264,7 @@ it('R3-Opus #2/#4: does not repopulate cache when an in-flight Classic prewarm d
 
   const engine = new AudioEngine({
     ...CLASSIC_MUSIC_CACHE,
-    createContext: () => ctx as unknown as AudioContext,
+    createContext: () => ctx,
     workletUrl: 'stub',
     sequencerTimers: null,
   });

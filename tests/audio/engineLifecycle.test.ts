@@ -15,198 +15,7 @@ import * as trackLoader from '@audio/tracks/loader';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
 import type { FmTrackDef } from '@audio/types';
-
-interface RecordedGainParam {
-  value: number;
-  setValueAtTimeCalls: [number, number][];
-  linearRampCalls: [number, number][];
-  setTargetAtTimeCalls: [number, number, number][];
-  cancelCalls: number[];
-  setValueAtTime(v: number, t: number): void;
-  linearRampToValueAtTime(v: number, t: number): void;
-  setTargetAtTime(v: number, t: number, tc: number): void;
-  cancelScheduledValues(t: number): void;
-}
-
-interface RecordedGainNode {
-  gain: RecordedGainParam;
-  disconnected: boolean;
-  connect(): void;
-  disconnect(): void;
-}
-
-interface RecordedBufferSource {
-  buffer: AudioBuffer | null;
-  loop: boolean;
-  loopStart: number;
-  loopEnd: number;
-  playbackRate: { value: number };
-  onended: (() => void) | null;
-  startArgs: [number | undefined, number | undefined][];
-  stopped: boolean;
-  stoppedAt: number | undefined;
-  disconnected: boolean;
-  connect(): void;
-  disconnect(): void;
-  start(when?: number, offset?: number): void;
-  stop(when?: number): void;
-}
-
-function makeFakeContext(opts: {
-  initialState?: AudioContextState;
-  audioWorklet?: { addModule?: (url: string | URL) => Promise<void> } | undefined;
-  hasWorklet?: boolean;
-  suspendImpl?: (ctx: { state: AudioContextState }) => Promise<void>;
-  resumeImpl?: (ctx: { state: AudioContextState }) => Promise<void>;
-  decodeAudioData?: (buf: ArrayBuffer) => Promise<AudioBuffer>;
-} = {}) {
-  const events = new EventTarget();
-  const gains: RecordedGainNode[] = [];
-  const sources: RecordedBufferSource[] = [];
-  let suspendCalls = 0;
-  let resumeCalls = 0;
-
-  const makeGain = (): RecordedGainNode => {
-    const g: RecordedGainNode = {
-      gain: {
-        value: 1,
-        setValueAtTimeCalls: [],
-        linearRampCalls: [],
-        setTargetAtTimeCalls: [],
-        cancelCalls: [],
-        setValueAtTime(v, t) {
-          this.setValueAtTimeCalls.push([v, t]);
-        },
-        linearRampToValueAtTime(v, t) {
-          this.linearRampCalls.push([v, t]);
-        },
-        setTargetAtTime(v, t, tc) {
-          this.setTargetAtTimeCalls.push([v, t, tc]);
-        },
-        cancelScheduledValues(t) {
-          this.cancelCalls.push(t);
-        },
-      },
-      disconnected: false,
-      connect() {},
-      disconnect() {
-        this.disconnected = true;
-      },
-    };
-    gains.push(g);
-    return g;
-  };
-
-  const comp = {
-    threshold: { value: 0 },
-    knee: { value: 0 },
-    ratio: { value: 0 },
-    attack: { value: 0 },
-    release: { value: 0 },
-    connect() {},
-  };
-
-  const rawCtx: {
-    state: AudioContextState;
-    currentTime: number;
-    destination: Record<string, never>;
-    addEventListener: EventTarget['addEventListener'];
-    dispatchStateChange(): void;
-    createDynamicsCompressor(): typeof comp;
-    createGain(): RecordedGainNode;
-    createBufferSource(): RecordedBufferSource;
-    decodeAudioData(buf: ArrayBuffer): Promise<AudioBuffer>;
-    audioWorklet?: { addModule?: (url: string | URL) => Promise<void> };
-    suspend(): Promise<void>;
-    resume(): Promise<void>;
-    close(): Promise<void>;
-  } = {
-    state: opts.initialState ?? 'suspended',
-    currentTime: 2,
-    destination: {},
-    addEventListener: events.addEventListener.bind(events),
-    dispatchStateChange: () => {
-      events.dispatchEvent(new Event('statechange'));
-    },
-    createDynamicsCompressor: () => comp,
-    createGain: makeGain,
-    createBufferSource: (): RecordedBufferSource => {
-      const src: RecordedBufferSource = {
-        buffer: null,
-        loop: false,
-        loopStart: 0,
-        loopEnd: 0,
-        playbackRate: { value: 1 },
-        onended: null,
-        startArgs: [],
-        stopped: false,
-        stoppedAt: undefined,
-        disconnected: false,
-        connect() {},
-        disconnect() {
-          this.disconnected = true;
-        },
-        start(when?: number, offset?: number) {
-          this.startArgs.push([when, offset]);
-        },
-        stop(when?: number) {
-          this.stopped = true;
-          this.stoppedAt = when;
-        },
-      };
-      sources.push(src);
-      return src;
-    },
-    decodeAudioData:
-      opts.decodeAudioData ??
-      (async (buf: ArrayBuffer) =>
-        ({ duration: 60, length: Math.max(1, buf.byteLength) * 48_000, numberOfChannels: 2 }) as unknown as AudioBuffer),
-    ...(opts.hasWorklet === false
-      ? {}
-      : { audioWorklet: opts.audioWorklet ?? { addModule: async () => {} } }),
-    suspend: async () => {
-      suspendCalls++;
-      if (opts.suspendImpl) return opts.suspendImpl(rawCtx);
-      rawCtx.state = 'suspended';
-    },
-    resume: async () => {
-      resumeCalls++;
-      if (opts.resumeImpl) return opts.resumeImpl(rawCtx);
-      rawCtx.state = 'running';
-    },
-    close: async () => {
-      rawCtx.state = 'closed';
-    },
-  };
-
-  return {
-    ctx: rawCtx as unknown as AudioContext,
-    rawCtx,
-    gains,
-    sources,
-    get suspendCalls() {
-      return suspendCalls;
-    },
-    get resumeCalls() {
-      return resumeCalls;
-    },
-  };
-}
-
-function stubWorkletNode(): void {
-  vi.stubGlobal(
-    'AudioWorkletNode',
-    class {
-      port = { postMessage() {} };
-      connect() {}
-      disconnect() {}
-    },
-  );
-}
-
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i++) await Promise.resolve();
-}
+import { flushMicrotasks, makeFakeContext, preloadAllTracks, stubWorkletNode } from './harness';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -240,6 +49,7 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       sequencerTimers: null,
     });
     await engine.unlock();
+    preloadAllTracks(engine);
     engine.playMusic('bgm_sector1');
     expect(engine.sequencer.state).toBe('playing');
 
@@ -856,14 +666,13 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
     ]);
   });
 
-  it('N27-1: lazyTracks registers bgm_title eagerly, loads other tracks on demand, and guards superseded track switches', async () => {
+  it('N27-1: registers bgm_title eagerly, loads other tracks on demand, and guards superseded track switches', async () => {
     stubWorkletNode();
     const h = makeFakeContext();
     const engine = new AudioEngine({
       createContext: () => h.ctx,
       workletUrl: 'stub',
       sequencerTimers: null,
-      lazyTracks: true,
     });
     await engine.unlock();
 
@@ -902,7 +711,6 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
         createContext: () => h.ctx,
         workletUrl: 'stub',
         sequencerTimers: null,
-        lazyTracks: true,
       });
       await engine.unlock();
       // Fresh lazy engine has NOT registered bgm_debrief yet.
@@ -937,7 +745,6 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       createContext: () => h.ctx,
       workletUrl: 'stub',
       sequencerTimers: null,
-      lazyTracks: true,
     });
     await engine.unlock();
     engine.playMusic('bgm_title');

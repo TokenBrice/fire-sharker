@@ -11,7 +11,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROFILE_SAVE_SCHEMA_VERSION, PROFILE_WRITER_BUILD, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '../../src/content/saveTypes';
-import type { ProfileSaveV4, UserSettingsSave, V4UpgradeNoticeKind } from '../../src/content/saveTypes';
+import type { ProfileSaveV4, UserSettingsSave } from '../../src/content/saveTypes';
 import { V07_RUN_CHECKPOINT_SCHEMA_VERSION, V07_SIM_SCHEMA_VERSION } from '../../src/content/v07SimTypes';
 import { CONTENT_HASH } from '../../src/content/registry';
 import { SIM_SCHEMA_VERSION } from '../../src/sim/constants';
@@ -21,9 +21,7 @@ import {
   LEGACY_SQUADRON_BACKUP_V1_KEY,
   LEGACY_SQUADRON_BACKUP_V2_KEY,
   LEGACY_SQUADRON_SAVE_KEY,
-  PROFILE_DB_NAME,
   PROFILE_DB_VERSION,
-  PROFILE_STORE_NAME,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
   TauriFileStorageV4,
@@ -40,9 +38,7 @@ import {
   normalizeProfileV4,
   settleRunIntoProfileV4,
   type RunSettlementV4,
-  type StorageV4Service,
 } from '../../src/platform/storageV4';
-import { TauriStoreCommands, type TauriCoreBridge } from '../../src/platform/tauriBridge';
 import {
   CHECKPOINT_RUN_IDS,
   FIXTURE_CONTENT_HASH,
@@ -73,6 +69,7 @@ import {
   serializeTauriEnvelope,
   type IdbRecordSet,
 } from './fixtures/v07';
+import { MockFileStore, cleanup, noticeKinds, readRawIndexedDb, seedIndexedDb, track } from './helpers/storageTestHelpers';
 
 /** HEAD's running build: a V4 checkpoint seeded with these values is live / resumable. */
 const LIVE = { simSchemaVersion: V07_SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH } as const;
@@ -136,105 +133,8 @@ const bytes = (record: unknown): string => JSON.stringify(record);
 /* IndexedDB seeding helpers                                           */
 /* ------------------------------------------------------------------ */
 
-async function deleteDb(): Promise<void> {
-  await new Promise<void>((resolve) => {
-    const req = indexedDB.deleteDatabase(PROFILE_DB_NAME);
-    req.onsuccess = () => resolve();
-    req.onerror = () => resolve();
-    req.onblocked = () => resolve();
-  });
-}
-
-async function seedIndexedDb(version: number, entries: Readonly<Record<string, unknown>>): Promise<void> {
-  await deleteDb();
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(PROFILE_DB_NAME, version);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(PROFILE_STORE_NAME)) req.result.createObjectStore(PROFILE_STORE_NAME);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(PROFILE_STORE_NAME, 'readwrite');
-    const store = tx.objectStore(PROFILE_STORE_NAME);
-    for (const [k, v] of Object.entries(entries)) store.put(v, k);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
-}
-
 async function seedGoldenSet(set: IdbRecordSet): Promise<void> {
   await seedIndexedDb(set.idbVersion, set.records);
-}
-
-const RAW_KEYS = [PROFILE_V4_KEY, RUN_CHECKPOINT_KEY, LEGACY_SQUADRON_SAVE_KEY, LEGACY_SQUADRON_BACKUP_V1_KEY, LEGACY_SQUADRON_BACKUP_V2_KEY] as const;
-
-async function readRawIndexedDb(version?: number): Promise<{ version: number; records: Record<string, unknown> }> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const req = version === undefined ? indexedDB.open(PROFILE_DB_NAME) : indexedDB.open(PROFILE_DB_NAME, version);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  const records: Record<string, unknown> = {};
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(PROFILE_STORE_NAME, 'readonly');
-    const store = tx.objectStore(PROFILE_STORE_NAME);
-    for (const key of RAW_KEYS) {
-      const req = store.get(key);
-      req.onsuccess = () => {
-        if (req.result !== undefined) records[key] = req.result;
-      };
-    }
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  const ver = db.version;
-  db.close();
-  return { version: ver, records };
-}
-
-/* ------------------------------------------------------------------ */
-/* Desktop file store bridge mock                                      */
-/* ------------------------------------------------------------------ */
-
-class MockFileStore {
-  primary: string | null = null;
-  writeCount = 0;
-
-  readonly bridge: TauriCoreBridge = {
-    invoke: async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
-      if (cmd === TauriStoreCommands.read) return this.primary as T;
-      if (cmd === TauriStoreCommands.writeAtomic) {
-        this.primary = String(args?.payload ?? '');
-        this.writeCount += 1;
-        return undefined as T;
-      }
-      throw new Error(`unexpected command: ${cmd}`);
-    },
-  };
-
-  envelope(): Record<string, unknown> {
-    return JSON.parse(this.primary ?? 'null') as Record<string, unknown>;
-  }
-}
-
-let opened: StorageV4Service[] = [];
-
-function track<T extends StorageV4Service>(adapter: T): T {
-  opened.push(adapter);
-  return adapter;
-}
-
-function noticeKinds(storage: StorageV4Service): V4UpgradeNoticeKind[] {
-  return storage.upgradeNotices.map((n) => n.kind);
-}
-
-async function cleanup(): Promise<void> {
-  for (const a of opened) a.close();
-  opened = [];
-  await deleteDb();
 }
 
 beforeEach(cleanup);

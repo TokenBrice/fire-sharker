@@ -7,7 +7,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
+import type { PilotHudSnapshot } from '@app/hudStore';
 import { PLANE_HULLS } from '@content/planeHulls';
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { getWeaponTier } from '@content/types';
@@ -26,72 +26,14 @@ import { PREVIEW_PLAYER_X, PatternSim, WASP_BASE_SWIVEL_ANG, WASP_WHIP_SWIVEL_AN
 import { ShipSchematic } from '@ui/viz/ShipSchematic';
 import { ShotPatternPreview, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
-import { createHudFixture } from './hudFixture';
+import { createFakePad, createHudFixture, createMockActions, installFakeRafAndPads } from './hudFixture';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-const noop = (): void => undefined;
-
-function mockActions(): GameActions {
-  return {
-    startSortie: vi.fn(noop),
-    selectWeapon: vi.fn(noop),
-    resumeCheckpoint: vi.fn(noop),
-    discardCheckpoint: vi.fn(noop),
-    restartSortie: vi.fn(noop),
-    abortToFlightDeck: vi.fn(noop),
-    retrySectorLoad: vi.fn(noop),
-    continueWithDegradedAssets: vi.fn(noop),
-    openTitle: vi.fn(noop),
-    setTouchMask: vi.fn(),
-    setPaused: vi.fn(noop),
-    submitDraftCommand: vi.fn(noop),
-    setCoopMode: vi.fn(noop),
-    swapCoopInputSources: vi.fn(noop),
-    setCampaignMode: vi.fn(noop),
-    setArcadePureDefault: vi.fn(noop),
-    dismissUpgradeNotice: vi.fn(noop),
-    exportReplayJson: vi.fn(() => null),
-    downloadReplay: vi.fn(noop),
-    toggleFullscreen: vi.fn(noop),
-    unlockAudio: vi.fn(noop),
-    updateSettings: vi.fn(noop),
-    playUiCue: vi.fn(noop),
-  };
-}
-
-let rafQueue: FrameRequestCallback[] = [];
-const pads: (Gamepad | null)[] = [null, null, null, null];
-
-function fakePad(index: number, pressedButtons: readonly number[]): Gamepad {
-  const buttons = Array.from({ length: 16 }, (_, b) => ({
-    pressed: pressedButtons.includes(b),
-    touched: false,
-    value: pressedButtons.includes(b) ? 1 : 0,
-  }));
-  return {
-    index,
-    id: `Xbox Controller ${index}`,
-    connected: true,
-    buttons,
-    axes: [0, 0, 0, 0],
-    mapping: 'standard',
-    timestamp: 0,
-  } as unknown as Gamepad;
-}
-
-async function frames(n = 1): Promise<void> {
-  for (let i = 0; i < n; i++) {
-    await act(async () => {
-      const q = rafQueue;
-      rafQueue = [];
-      for (const cb of q) cb(performance.now());
-      await Promise.resolve();
-    });
-  }
-}
+let pads: (Gamepad | null)[];
+let frames: (n?: number) => Promise<void>;
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -106,14 +48,7 @@ function mount(el: ReturnType<typeof createElement>): HTMLDivElement {
 }
 
 beforeEach(() => {
-  rafQueue = [];
-  pads.fill(null);
-  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-    rafQueue.push(cb);
-    return rafQueue.length;
-  });
-  vi.stubGlobal('cancelAnimationFrame', () => undefined);
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+  ({ pads, frames } = installFakeRafAndPads());
 });
 
 afterEach(() => {
@@ -241,7 +176,7 @@ describe('P0-1: Co-op Refit Bay keyboard ownership when the P1 pad disconnects',
 describe('P1-1: Co-op dedicated reroll buttons and directional nav', () => {
   it('Down from the last card reaches each pilot’s own Reroll button, Up returns to the card, Left/Right never crosses', async () => {
     stubPaneLayout();
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     const { c, onDraftAction } = mountBay(offerOf(P1_MODULE(), P2_MODULE()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])]);
     await frames(1);
 
@@ -271,24 +206,24 @@ describe('P1-1: Co-op dedicated reroll buttons and directional nav', () => {
 
     // P2 (gamepad:0): D-pad Down ×3 → P2 reroll; D-pad Left never crosses to P1; A triggers the P2 reroll; Up → card 2.
     for (let step = 0; step < 3; step++) {
-      pads[0] = fakePad(0, [13]); // D-pad Down
+      pads[0] = createFakePad(0, [13]); // D-pad Down
       await frames(1);
-      pads[0] = fakePad(0, []);
+      pads[0] = createFakePad(0, []);
       await frames(1);
     }
     expect(byId(c, 'refit-reroll-p2').getAttribute('data-focused')).toBe('true');
     expect(byId(c, 'refit-card-p1-2').getAttribute('data-focused')).toBe('true'); // P1 cursor never moved by P2's pad
-    pads[0] = fakePad(0, [14]); // D-pad Left
+    pads[0] = createFakePad(0, [14]); // D-pad Left
     await frames(1);
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     await frames(1);
     expect(byId(c, 'refit-reroll-p2').getAttribute('data-focused')).toBe('true');
-    pads[0] = fakePad(0, [0]); // A confirm
+    pads[0] = createFakePad(0, [0]); // A confirm
     await frames(2);
     expect(onDraftAction).toHaveBeenCalledWith(1, 'reroll');
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     await frames(1);
-    pads[0] = fakePad(0, [12]); // D-pad Up
+    pads[0] = createFakePad(0, [12]); // D-pad Up
     await frames(1);
     expect(byId(c, 'refit-card-p2-2').getAttribute('data-focused')).toBe('true');
   });
@@ -330,7 +265,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
       upgradeMask: 0b000_100_000, // HYDRA III (Refit v2: Hydra is family 1)
       modules: ['sys_focus_tractor', 'sys_active_afterburner', 'sys_hull_heavy_plating'],
     };
-    const c = mount(createElement(PauseOverlay, { snapshot: { ...base, pilots: [p1, p2] }, actions: mockActions() }));
+    const c = mount(createElement(PauseOverlay, { snapshot: { ...base, pilots: [p1, p2] }, actions: createMockActions() }));
     expect(c.querySelector('.fs-run-pilots.is-coop')).not.toBeNull();
     expect(byId(c, "pause-overhauls-count").textContent).toBe("10");
     expect(byId(c, 'pause-modules-count').textContent).toBe('5');
@@ -355,8 +290,8 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
 
 describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and reduced-flash previews', () => {
   it('E / Q and RB / LB cycle the focused plane’s Doctrine Kit (3 per plane, wrapping) with an inline selection', async () => {
-    pads[0] = fakePad(0, []);
-    const actions = mockActions();
+    pads[0] = createFakePad(0, []);
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     // Kits are relevant for Drop-In / Boss Practice only (zero tick-0 kits in Campaign).
     expect(q(c, 'doctrine-kits')).toBeNull();
@@ -374,14 +309,14 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
     expect(byId(c, 'doctrine-kit-2').getAttribute('aria-pressed')).toBe('true');
 
     // Gamepad RB (button 5, tabNext) wraps 3 → 1; LB (button 4, tabPrev) steps back to 3.
-    pads[0] = fakePad(0, [5]);
+    pads[0] = createFakePad(0, [5]);
     await frames(1);
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     await frames(1);
     expect(byId(c, 'doctrine-kit-0').getAttribute('aria-pressed')).toBe('true');
-    pads[0] = fakePad(0, [4]);
+    pads[0] = createFakePad(0, [4]);
     await frames(1);
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     await frames(1);
     expect(byId(c, 'doctrine-kit-2').getAttribute('aria-pressed')).toBe('true');
 
@@ -391,14 +326,14 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
   });
 
   it('gamepad Y / Triangle (button 3) toggles 1P / 2P mode on the Flight Deck (no Hangar shortcut exists)', async () => {
-    pads[0] = fakePad(0, []);
-    const actions = mockActions();
+    pads[0] = createFakePad(0, []);
+    const actions = createMockActions();
     mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     await frames(1);
-    pads[0] = fakePad(0, [3]); // Y / Triangle
+    pads[0] = createFakePad(0, [3]); // Y / Triangle
     await frames(2);
     expect(actions.setCoopMode).toHaveBeenCalledWith(true);
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     await frames(1);
     // Keyboard V is the same intent.
     tap('v');
@@ -413,7 +348,7 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
 
     const base = createHudFixture();
     const rfSnap = createHudFixture({ profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true } } });
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: rfSnap, actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: rfSnap, actions: createMockActions() }));
     for (const id of Object.keys(WEAPON_PLANES) as (keyof typeof WEAPON_PLANES)[]) {
       expect(q(c, `preview-${id}`)?.getAttribute('data-static'), id).toBe('true');
     }
@@ -470,8 +405,8 @@ describe('P1-3: Modal Tab / Shift+Tab focus trap & focus restoration', () => {
     const c = mount(
       createElement(
         CombatFrame,
-        { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } },
-        createElement(PauseOverlay, { snapshot: snap, actions: mockActions() }),
+        { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } },
+        createElement(PauseOverlay, { snapshot: snap, actions: createMockActions() }),
       ),
     );
     const modal = byId(c, 'pause-overlay');
@@ -489,7 +424,7 @@ describe('P1-3: Modal Tab / Shift+Tab focus trap & focus restoration', () => {
   });
 
   it('traps Tab inside OptionsOverlay and restores focus to open-options on close', () => {
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: createMockActions() }));
     const openBtn = byId(c, 'open-options');
     act(() => openBtn.focus());
     act(() => openBtn.click());
@@ -549,8 +484,8 @@ describe('P1-3: Modal Tab / Shift+Tab focus trap & focus restoration', () => {
     const c = mount(
       createElement(
         CombatFrame,
-        { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } },
-        createElement(DebriefOverlay, { snapshot: snap, actions: mockActions() }),
+        { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } },
+        createElement(DebriefOverlay, { snapshot: snap, actions: createMockActions() }),
       ),
     );
     const modal = byId(c, 'debrief-overlay');
@@ -583,7 +518,7 @@ describe('P1-4 + P1-6: CombatFrame single captions and the afterburner row', () 
       banner: { kind: 'boss_warning', headline: 'WARNING!', ticksRemaining: 60, totalTicks: 120 },
       alertBanner: '[KLAXON] BOSS WARNING',
     });
-    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(c.querySelectorAll('[data-testid="hud-audio-caption"]')).toHaveLength(1);
     expect(c.querySelectorAll('.fs-wing-foot .fs-alert, .fs-wing-foot .fs-audio-caption')).toHaveLength(0);
     expect(q(c, 'hud-active-p1')?.textContent).toContain('AFTERBURNER');
@@ -591,13 +526,13 @@ describe('P1-4 + P1-6: CombatFrame single captions and the afterburner row', () 
 
     // A wing alert with no banner is rendered once in the wing footer.
     const wingSnap = { ...snap, boss: { ...base.boss, active: false, bossId: null, warningBannerTicks: 0 }, banner: null, alertBanner: '[CHIME] CAUTION' };
-    act(() => root?.render(createElement(CombatFrame, { snapshot: wingSnap, actions: mockActions(), canvasMountRef: { current: null } })));
+    act(() => root?.render(createElement(CombatFrame, { snapshot: wingSnap, actions: createMockActions(), canvasMountRef: { current: null } })));
     expect(c.querySelectorAll('[data-testid="hud-audio-caption"]')).toHaveLength(1);
     expect(byId(c, 'hud-audio-caption').textContent).toBe('[CHIME] CAUTION');
 
     // miniboss_caution without an authored caption falls back to [CHIME] CAUTION.
     const cautionSnap = { ...snap, boss: { ...base.boss, active: false, bossId: null, warningBannerTicks: 0 }, banner: { kind: 'miniboss_caution' as const, headline: 'CAUTION', ticksRemaining: 60, totalTicks: 120 }, alertBanner: null };
-    act(() => root?.render(createElement(CombatFrame, { snapshot: cautionSnap, actions: mockActions(), canvasMountRef: { current: null } })));
+    act(() => root?.render(createElement(CombatFrame, { snapshot: cautionSnap, actions: createMockActions(), canvasMountRef: { current: null } })));
     expect(byId(c, 'hud-audio-caption').textContent).toBe('[CHIME] CAUTION');
   });
 });
@@ -679,7 +614,7 @@ describe('Final Release Council: active-run readouts', () => {
       profileV4: { ...base.profileV4, lastP1Weapon: 'wpn_beam' },
       pilots: [{ ...base.pilots[0], weaponId: 'wpn_flamer', weaponLevel: 4, maxWeaponLevel: 6 }, base.pilots[1]],
     });
-    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions: mockActions() }));
+    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions: createMockActions() }));
     expect(byId(c, 'pause-weapons-p1').textContent).toContain('FIRE SHARK');
     expect(byId(c, 'pause-weapons-p1').textContent).toContain('LV 4');
     expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('PRISM LANCER');
@@ -693,7 +628,7 @@ describe('Final Release Council: active-run readouts', () => {
       sortieSelection: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 },
       pilots: [{ ...base.pilots[0], shieldCharges: 0, chargeMintCooldownTicks: 1_920, minChargeRechargeTicks: 1_920 }, base.pilots[1]],
     });
-    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(byId(c, 'hud-pilot-p1').textContent).toContain('32s COOLDOWN');
     expect(byId(c, 'hud-pilot-p1').textContent).not.toContain('40s COOLDOWN');
     expect(q(c, 'hud-mode-badge')?.textContent).toBe('PRACTICE · PH1');

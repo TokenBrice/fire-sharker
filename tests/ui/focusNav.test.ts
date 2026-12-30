@@ -29,6 +29,7 @@ import {
 } from '@ui/nav/useFocusNav';
 import { isLinuxXboxRawPad as platformIsLinuxXboxRawPad } from '@platform/inputPoller';
 import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, dispatchModality, modalityReducer, resetInputModality } from '@ui/nav/inputModality';
+import { createFakePad, installFakeRafAndPads } from './hudFixture';
 
 /** 3×3 grid of 100×60 cells with 20px gaps; key = row*3+col. */
 const cell = (row: number, col: number): NavRect => ({ x: col * 120, y: row * 80, w: 100, h: 60 });
@@ -270,7 +271,6 @@ describe('DualCursorState reducer', () => {
 // v0.2 zoned spatial nav · input modality · intent filtering
 // ─────────────────────────────────────────────────────────────────────────────
 
-
 /** Title-like layout: top bar (2 buttons, top-right) · deck row (4 cards) · checkpoint row (1 button). */
 const R = (x: number, y: number, w = 200, h = 300): NavRect => ({ x, y, w, h });
 const TOP_A = 10;
@@ -433,34 +433,7 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
 
   it('slot 0 empty, controller at slot 1: D-pad moves the cursor and A confirms', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    let rafQueue: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
-    vi.stubGlobal('cancelAnimationFrame', () => undefined);
-    const pads: (Gamepad | null)[] = [null, null, null, null];
-    const pad = (index: number, pressed: readonly number[]): Gamepad =>
-      ({
-        index,
-        id: `pad${index}`,
-        connected: true,
-        buttons: Array.from({ length: 16 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
-        axes: [0, 0, 0, 0],
-        mapping: 'standard',
-        timestamp: 0,
-      }) as unknown as Gamepad;
-    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
-    const frames = async (n = 1): Promise<void> => {
-      for (let i = 0; i < n; i++) {
-        await act(async () => {
-          const q = rafQueue;
-          rafQueue = [];
-          for (const cb of q) cb(performance.now());
-          await Promise.resolve();
-        });
-      }
-    };
+    const { pads, frames } = installFakeRafAndPads();
 
     const onConfirm = vi.fn();
     function Menu() {
@@ -482,14 +455,14 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
     });
     try {
       expect(focused()).toBe('item-0');
-      pads[1] = pad(1, []); // the only controller, enumerated at slot 1
+      pads[1] = createFakePad(1, []); // the only controller, enumerated at slot 1
       await frames(2);
-      pads[1] = pad(1, [13]); // D-pad down
+      pads[1] = createFakePad(1, [13]); // D-pad down
       await frames(1);
       expect(focused()).toBe('item-1');
-      pads[1] = pad(1, []);
+      pads[1] = createFakePad(1, []);
       await frames(1);
-      pads[1] = pad(1, [0]); // A
+      pads[1] = createFakePad(1, [0]); // A
       await frames(1);
       expect(onConfirm).toHaveBeenCalledWith(1);
     } finally {
@@ -500,13 +473,7 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
 
   it('v0.5 Linux Xbox raw-evdev pad navigates via axes[6..7] D-pad hat, maps button 7 -> start, and ignores Back/Start for paging', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    let rafQueue: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
-    vi.stubGlobal('cancelAnimationFrame', () => undefined);
-    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const { pads, frames } = installFakeRafAndPads();
     const makeRawXboxPad = (pressed: readonly number[], hatX = 0, hatY = 0): Gamepad =>
       ({
         index: 0,
@@ -525,18 +492,6 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
     } as unknown as Gamepad;
     expect(isXboxRawPad(makeRawXboxPad([]))).toBe(true);
     expect(isXboxRawPad(stdPad)).toBe(false);
-
-    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
-    const frames = async (n = 1): Promise<void> => {
-      for (let i = 0; i < n; i++) {
-        await act(async () => {
-          const q = rafQueue;
-          rafQueue = [];
-          for (const cb of q) cb(performance.now());
-          await Promise.resolve();
-        });
-      }
-    };
 
     const onConfirm = vi.fn();
     const onStart = vi.fn();
@@ -639,13 +594,7 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
 
   it('15-button Xbox 360 Wireless Receiver uses hat axes[6..7] cleanly in menus and ignores raw D-pad buttons[11..14]', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    let rafQueue: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
-    vi.stubGlobal('cancelAnimationFrame', () => undefined);
-    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const { pads, frames } = installFakeRafAndPads();
     const makeWireless360 = (pressed: readonly number[], hatX = 0, hatY = 0): Gamepad =>
       ({
         index: 0,
@@ -656,18 +605,6 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
         axes: [0, 0, -1, 0, 0, -1, hatX, hatY],
         timestamp: 0,
       }) as unknown as Gamepad;
-
-    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
-    const frames = async (n = 1): Promise<void> => {
-      for (let i = 0; i < n; i++) {
-        await act(async () => {
-          const q = rafQueue;
-          rafQueue = [];
-          for (const cb of q) cb(performance.now());
-          await Promise.resolve();
-        });
-      }
-    };
 
     function GridMenu() {
       const nav = useFocusNav({ itemCount: 4 });
@@ -729,13 +666,7 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
 
   it('supports raw Xbox calibrated LT/RT axes[2]/[5] for menu pagePrev/pageNext while ignoring Back(6)/Start(7) and untouched 0.0 rest', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    let rafQueue: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
-    vi.stubGlobal('cancelAnimationFrame', () => undefined);
-    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const { pads, frames } = installFakeRafAndPads();
     const makeRawPad = (lt: number, rt: number, pressed: readonly number[] = []): Gamepad =>
       ({
         index: 0,
@@ -746,18 +677,6 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
         axes: [0, 0, lt, 0, 0, rt, 0, 0],
         timestamp: 0,
       }) as unknown as Gamepad;
-
-    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
-    const frames = async (n = 1): Promise<void> => {
-      for (let i = 0; i < n; i++) {
-        await act(async () => {
-          const q = rafQueue;
-          rafQueue = [];
-          for (const cb of q) cb(performance.now());
-          await Promise.resolve();
-        });
-      }
-    };
 
     const onPage = vi.fn();
     const onStart = vi.fn();
@@ -823,13 +742,7 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
   it('non-Xbox 8-axis/15-button pads (8BitDo SN30 Pro+, SteelSeries Stratus Duo) never trigger raw axis paging or button-7 Start in menus', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     for (const id of ['2dc8-6101-8BitDo SN30 Pro+', 'SteelSeries Stratus Duo']) {
-      let rafQueue: FrameRequestCallback[] = [];
-      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-        rafQueue.push(cb);
-        return rafQueue.length;
-      });
-      vi.stubGlobal('cancelAnimationFrame', () => undefined);
-      const pads: (Gamepad | null)[] = [null, null, null, null];
+      const { pads, frames } = installFakeRafAndPads();
       const makePad = (axes: readonly number[], pressed: readonly number[] = []): Gamepad =>
         ({
           index: 0,
@@ -840,18 +753,6 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
           axes,
           timestamp: 0,
         }) as unknown as Gamepad;
-
-      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
-      const frames = async (n = 1): Promise<void> => {
-        for (let i = 0; i < n; i++) {
-          await act(async () => {
-            const q = rafQueue;
-            rafQueue = [];
-            for (const cb of q) cb(performance.now());
-            await Promise.resolve();
-          });
-        }
-      };
 
       const onPage = vi.fn();
       const onStart = vi.fn();

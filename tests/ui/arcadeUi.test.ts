@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { BossHudSnapshot, BossPartHudEntry, DebriefSummarySnapshot, GameActions } from '@app/hudStore';
+import type { BossHudSnapshot, BossPartHudEntry } from '@app/hudStore';
 import type { ProfileSaveV4 } from '@content/saveTypes';
 import { STRINGS_EN } from '@content/strings.en';
 import type { BossId, BossPartId, SectorId } from '@content/types';
@@ -85,93 +85,17 @@ import { BOSS_TROPHY_BADGES, DraftPickerOverlay, decodeBossTrophies } from '@ui/
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { activeOverlay, showPause, showRefitBay } from '@ui/overlays/visibility';
 import { FX_SCALE } from '@sim/constants';
-import { createHudFixture } from './hudFixture';
+import {
+  createDebriefFixture,
+  createFakePad,
+  createHudFixture,
+  createMockActions,
+  installFakeRafAndPads,
+} from './hudFixture';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
-
-const noop = (): void => undefined;
-
-function mockActions(): GameActions {
-  return {
-    startSortie: vi.fn(noop),
-    selectWeapon: vi.fn(noop),
-    resumeCheckpoint: vi.fn(noop),
-    discardCheckpoint: vi.fn(noop),
-    restartSortie: vi.fn(noop),
-    abortToFlightDeck: vi.fn(noop),
-    retrySectorLoad: vi.fn(noop),
-    continueWithDegradedAssets: vi.fn(noop),
-    openTitle: vi.fn(noop),
-    setTouchMask: vi.fn(),
-    setPaused: vi.fn(noop),
-    submitDraftCommand: vi.fn(noop),
-    setCoopMode: vi.fn(noop),
-    swapCoopInputSources: vi.fn(noop),
-    setCampaignMode: vi.fn(noop),
-    setArcadePureDefault: vi.fn(noop),
-    dismissUpgradeNotice: vi.fn(noop),
-    exportReplayJson: vi.fn(() => null),
-    downloadReplay: vi.fn(noop),
-    toggleFullscreen: vi.fn(noop),
-    unlockAudio: vi.fn(noop),
-    updateSettings: vi.fn(noop),
-    playUiCue: vi.fn(noop),
-  };
-}
-
-/** Canonical v0.7 debrief fixture (Score, records, build summary — zero meta-currency). */
-function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot {
-  return {
-    outcome: 'victory',
-    mode: 'solo',
-    campaignMode: 'core',
-    runKind: 'campaign',
-    arcadePure: false,
-    threatRank: 0,
-    sortieSelection: { kind: 'campaign', threatRank: 0 },
-    tick: 3_600,
-    score: 42_000,
-    finalStateHash: 0xdeadbeef,
-    bossDefeated: true,
-    bossTimedOut: false,
-    bossFullDismantled: true,
-    sectorNoHit: true,
-    trueClear: false,
-    hasReplay: true,
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    sectorName: 'Emerald Foothills',
-    kills: 87,
-    grazes: 140,
-    maxMedalChainBps: 12_500,
-    peakWeaponLevel: 6,
-    fullDismantles: 1,
-    bossesCleared: ['boss_s1_colossus'],
-    weapons: ['wpn_spread', null],
-    builds: [
-      {
-        pilot: 0,
-        weaponId: 'wpn_spread',
-        weaponLevel: 6,
-        upgradeMask: 0b001,
-        overhauls: ['wu_spread_flak_1'],
-        modules: ['sys_focus_knife_edge'],
-      },
-    ],
-    highScoreRank: 1,
-    highScores: [{ score: 42_000, sector: 1, weaponId: 'wpn_spread', atIso: '2026-12-08T00:00:00.000Z' }],
-    sectorClearTicks: [{ sectorId: 'sec_1_emerald_foothills', ticks: 3_600 }],
-    bestSectorTicks: 3_600,
-    campaignTicks: null,
-    bestCampaignTicks: null,
-    threatBadgesLit: 0,
-    newThreatBadge: false,
-    rewardsBanked: true,
-    ...patch,
-  };
-}
 
 /* ------------------------------------------------------------------ */
 /* Shared DOM harness                                                  */
@@ -216,41 +140,6 @@ const tap = (k: string): void => {
   key('keydown', k);
   key('keyup', k);
 };
-
-// ── manual rAF + gamepad stubs (2P hybrid deck nav) ────────────────────────
-let rafQueue: FrameRequestCallback[] = [];
-const pads: (Gamepad | null)[] = [null, null, null, null];
-
-function fakePad(index: number, pressedButtons: readonly number[]): Gamepad {
-  const buttons = Array.from({ length: 16 }, (_, b) => ({
-    pressed: pressedButtons.includes(b),
-    touched: false,
-    value: pressedButtons.includes(b) ? 1 : 0,
-  }));
-  return { index, id: `pad${index}`, connected: true, buttons, axes: [0, 0, 0, 0], mapping: 'standard', timestamp: 0 } as unknown as Gamepad;
-}
-
-function stubRafAndPads(): void {
-  rafQueue = [];
-  pads.fill(null);
-  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-    rafQueue.push(cb);
-    return rafQueue.length;
-  });
-  vi.stubGlobal('cancelAnimationFrame', () => undefined);
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
-}
-
-async function frames(n = 1): Promise<void> {
-  for (let i = 0; i < n; i++) {
-    await act(async () => {
-      const queue = rafQueue;
-      rafQueue = [];
-      for (const cb of queue) cb(performance.now());
-      await Promise.resolve();
-    });
-  }
-}
 
 const VALID_KB_PAD = { valid: true, reason: 'ok', p1Source: 'keyboard', p2Source: 'gamepad:0' } as const;
 const MISSING_P2 = { valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null } as const;
@@ -490,7 +379,7 @@ describe('overlay routing (exactly one modal owns the cabinet)', () => {
     // An inactive offer never routes to the bay.
     expect(showRefitBay({ ...refit, refitOffer: { ...refit.refitOffer, active: false } })).toBe(false);
 
-    expect(activeOverlay({ ...refit, debrief: debriefFixture() })).toBe('debrief');
+    expect(activeOverlay({ ...refit, debrief: createDebriefFixture() })).toBe('debrief');
   });
 });
 
@@ -789,13 +678,13 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
         base.pilots[1],
       ],
     });
-    const combatHtml = renderToStaticMarkup(createElement(CombatFrame, { snapshot: waspCombat, actions: mockActions(), canvasMountRef: { current: null } }));
+    const combatHtml = renderToStaticMarkup(createElement(CombatFrame, { snapshot: waspCombat, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(combatHtml).toContain('data-no-bomb-bay="true"');
     expect(combatHtml).toContain('NO BAY');
     expect(combatHtml).not.toContain('NO BOMB BAY');
 
     // 3. The Flight Deck Wasp card shows 'NO BAY' for its bomb bay and the hard-tradeoff chassis rule.
-    const deckHtml = renderToStaticMarkup(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    const deckHtml = renderToStaticMarkup(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: createMockActions() }));
     const waspCard = deckHtml.slice(deckHtml.indexOf('data-testid="plane-card-wpn_seeker"'));
     expect(waspCard).toContain('NO BAY');
     expect(waspCard).toContain('NO BOMB BAY');
@@ -902,7 +791,7 @@ describe('viz + settings helpers', () => {
       const html = renderToStaticMarkup(
         createElement(CombatFrame, {
           snapshot: createHudFixture({ screen: 'combat', pilots: [liveP1, base.pilots[1]] }),
-          actions: mockActions(),
+          actions: createMockActions(),
           canvasMountRef: { current: null },
         }),
       );
@@ -915,7 +804,7 @@ describe('viz + settings helpers', () => {
     const html = renderToStaticMarkup(
       createElement(CombatFrame, {
         snapshot: createHudFixture({ screen: 'combat', pilots: [{ ...base.pilots[0], weaponId: 'wpn_seeker' }, base.pilots[1]] }),
-        actions: mockActions(),
+        actions: createMockActions(),
         canvasMountRef: { current: null },
       }),
     );
@@ -939,7 +828,7 @@ describe('viz + settings helpers', () => {
         ],
       },
     });
-    const s4Html = renderToStaticMarkup(createElement(CombatFrame, { snapshot: s4Snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    const s4Html = renderToStaticMarkup(createElement(CombatFrame, { snapshot: s4Snap, actions: createMockActions(), canvasMountRef: { current: null } }));
     expect(s4Html).toContain('data-testid="boss-core-hp"');
     expect(s4Html).toContain('data-testid="boss-core-hp-1"');
     expect(s4Html).toContain('aria-label="Boss core 1 HP (armored)"');
@@ -961,7 +850,7 @@ describe('viz + settings helpers', () => {
       pilots: [base.pilots[0], { ...base.pilots[1], status: 'SittingOut' }],
     });
     const dropInHtml = renderToStaticMarkup(
-      createElement(CombatFrame, { snapshot: { ...coopBase, sortieSelection: { kind: 'drop_in', act: 3 } }, actions: mockActions(), canvasMountRef: { current: null } }),
+      createElement(CombatFrame, { snapshot: { ...coopBase, sortieSelection: { kind: 'drop_in', act: 3 } }, actions: createMockActions(), canvasMountRef: { current: null } }),
     );
     expect(dropInHtml).toContain('data-testid="hud-mode-badge"');
     expect(dropInHtml).toContain('DROP-IN · ACT 3');
@@ -969,7 +858,7 @@ describe('viz + settings helpers', () => {
     expect(dropInHtml).not.toContain('data-testid="hud-arcade-pure"');
 
     const pureHtml = renderToStaticMarkup(
-      createElement(CombatFrame, { snapshot: { ...coopBase, sortieSelection: { kind: 'boss_practice', bossId: 'boss_s6_otakebi', phase: 2, weaponLevel: 4 }, arcadePure: true }, actions: mockActions(), canvasMountRef: { current: null } }),
+      createElement(CombatFrame, { snapshot: { ...coopBase, sortieSelection: { kind: 'boss_practice', bossId: 'boss_s6_otakebi', phase: 2, weaponLevel: 4 }, arcadePure: true }, actions: createMockActions(), canvasMountRef: { current: null } }),
     );
     expect(pureHtml).toContain('PRACTICE · PH2');
     expect(pureHtml).toContain('data-testid="hud-arcade-pure"');
@@ -977,7 +866,7 @@ describe('viz + settings helpers', () => {
     expect(pureHtml).toContain('SITTING OUT · PRACTICE');
 
     const threatHtml = renderToStaticMarkup(
-      createElement(CombatFrame, { snapshot: { ...coopBase, sortieSelection: { kind: 'campaign', threatRank: 3 } }, actions: mockActions(), canvasMountRef: { current: null } }),
+      createElement(CombatFrame, { snapshot: { ...coopBase, sortieSelection: { kind: 'campaign', threatRank: 3 } }, actions: createMockActions(), canvasMountRef: { current: null } }),
     );
     expect(threatHtml).toContain('THREAT 3');
     // v0.7 removed the Act Salvage multiplier: no act multiplier badge exists on any frame.
@@ -1040,7 +929,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('renders 6 weapon-bound plane cards (schematic + preview + hitbox/speed/shield/bombs + chassis rule + 6 Threat badges) and launches solo with weapons', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
 
     expect(byId(c, 'flight-deck')).not.toBeNull();
@@ -1097,7 +986,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('campaign pills are always unlocked: Enter on CLASSIC · 10 STAGES switches the campaign without launching, and back', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     const corePill = byId(c, 'campaign-mode-core');
     const classicPill = byId(c, 'campaign-mode-classic');
@@ -1124,7 +1013,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('zones walk D-pad style: deck ↔ submode ↔ campaign ↔ mode ↔ top, and deck ↓ enters the launch strip', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     const rect = (x: number, y: number, w = 100, h = 28) => ({ x, y, w, h });
     const RECTS: Record<string, ReturnType<typeof rect>> = {
@@ -1192,7 +1081,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('Threat 1–5 is gated behind a Sector 10 clear; Arcade Pure toggles through the action and hides nothing else', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     for (let rank = 1; rank <= 5; rank++) {
       const pill = byId(c, `threat-rank-${rank}`);
@@ -1217,7 +1106,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('Drop-In: Acts gated by boss clears, Doctrine Kits per plane, and launch carries the kit + start sector', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     click(c, 'sortie-type-drop_in');
     expect(c.querySelector('[data-testid="sortie-sub-drop_in"]')).not.toBeNull();
@@ -1277,7 +1166,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('Boss Practice: locked until a boss is reached, then boss ◂▸ / phase ◂▸ steppers, MY LAST BUILD and kit-aware launch', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     click(c, 'sortie-type-boss_practice');
     expect(byId(c, 'sortie-type-boss_practice').classList.contains('is-locked')).toBe(true);
@@ -1350,7 +1239,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('checkpoint row: RESUME / DISCARD live in the launch zone with contiguous indices and the real stage name', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const snap = createHudFixture({
       campaignMode: 'classic',
       hasCheckpoint: true,
@@ -1396,7 +1285,7 @@ describe('Flight Deck — zones, 6 weapon-bound planes & solo launch', () => {
   });
 
   it('upgrade notice is dismissable from the top zone and shifts the strip indices contiguously', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ upgradeNotice: 'Legacy checkpoint retired.' }), actions }));
     expect(byId(c, 'upgrade-notice').textContent).toContain('Legacy checkpoint retired.');
     expect(byId(c, 'dismiss-upgrade-notice').getAttribute('data-nav-zone')).toBe('top');
@@ -1437,7 +1326,7 @@ describe('Flight Deck — hybrid 2P nav (P1 strip ↔ deck, P2 deck, READY lock,
   });
 
   it('blocked 2P (missing P2 source) keeps the per-pilot READY cards live but disables LAUNCH with NEED 2P INPUT', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
     expect(q(c, 'coop-warning')).not.toBeNull();
     // Cards stay interactive in 2P (each pilot can still READY); only LAUNCH is blocked.
@@ -1452,15 +1341,15 @@ describe('Flight Deck — hybrid 2P nav (P1 strip ↔ deck, P2 deck, READY lock,
   });
 
   it('valid 2P: P1 READY via the strip cursor, P2 READY via her own pad, then LAUNCH 2P carries both planes', async () => {
-    stubRafAndPads();
-    pads[0] = fakePad(0, []);
+    const { pads, frames } = installFakeRafAndPads();
+    pads[0] = createFakePad(0, []);
     // jsdom has no layout: lay the 5 cards out in one row so the spatial resolver can move P1.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const idx = WEAPON_PLANE_ORDER.findIndex((id) => this.getAttribute('data-testid') === `plane-card-${id}`);
       const r = idx >= 0 ? { x: idx * 220, y: 100, w: 200, h: 300 } : { x: 0, y: 0, w: 0, h: 0 };
       return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
     });
-    const actions = mockActions();
+    const actions = createMockActions();
     const c = mount(
       createElement(WeaponSelectOverlay, {
         snapshot: createHudFixture({
@@ -1496,9 +1385,9 @@ describe('Flight Deck — hybrid 2P nav (P1 strip ↔ deck, P2 deck, READY lock,
     expect(byId(c, 'launch-sortie').getAttribute('aria-disabled')).toBe('true'); // P2 still choosing
 
     // P2's pad (gamepad:0) A press → READY; a locked P1 ignores further left/right navigation.
-    pads[0] = fakePad(0, [0]);
+    pads[0] = createFakePad(0, [0]);
     await frames(2);
-    pads[0] = fakePad(0, []);
+    pads[0] = createFakePad(0, []);
     await frames(1);
     expect(byId(c, 'plane-card-wpn_flamer').classList.contains('is-p2-locked')).toBe(true);
     expect(byId(c, 'launch-sortie').getAttribute('aria-disabled')).toBeNull();
@@ -1531,7 +1420,7 @@ describe('Flight Deck — hybrid 2P nav (P1 strip ↔ deck, P2 deck, READY lock,
 
 describe('Classic HUD/Pause safety & preview modes', () => {
   it('mounts real CombatFrame AND PauseOverlay with a Classic HudSnapshot without crashing (stage name, no Act multiplier)', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const classicSnap = createHudFixture({
       screen: 'combat',
       paused: true,
@@ -1580,7 +1469,7 @@ describe('Classic HUD/Pause safety & preview modes', () => {
   });
 
   it('v0.8 D11: boss bar and every former boss-strip banner state render inside the playfield frame, never above it', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const base = createHudFixture({ screen: 'combat' });
     const inField = (el: HTMLElement, testId: string): boolean => {
       const node = el.querySelector(`[data-testid="${testId}"]`);
@@ -1633,13 +1522,13 @@ describe('Classic HUD/Pause safety & preview modes', () => {
     expect(shouldRenderStaticPreview(false, true)).toBe(true);
     const base = createHudFixture();
     const rfSnap = createHudFixture({ profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true } } });
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: rfSnap, actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: rfSnap, actions: createMockActions() }));
     for (const id of WEAPON_PLANE_ORDER) expect(q(c, `preview-${id}`)?.getAttribute('data-static'), id).toBe('true');
     expect(c.querySelector('[data-testid="flight-deck"]')?.closest('[data-reduced-flash]')?.getAttribute('data-reduced-flash')).toBe('on');
   });
 
   it('every plane preview renders a canvas with reach metadata for its live level and a LV readout', () => {
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: createMockActions() }));
     for (const id of WEAPON_PLANE_ORDER) {
       const preview = q(c, `preview-${id}`)!;
       expect(preview.querySelector('canvas')).not.toBeNull();
@@ -1669,7 +1558,7 @@ describe('Core V2 boss form pips & Refit Bay trophy strip (Council 1 P1)', () =>
     return mount(
       createElement(CombatFrame, {
         snapshot: { ...liveBoss, boss: { ...liveBoss.boss, formIndex, formCount } },
-        actions: mockActions(),
+        actions: createMockActions(),
         canvasMountRef: { current: null },
       }),
     );
@@ -1873,7 +1762,7 @@ describe('Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips &
       act(() => root!.unmount());
       host?.remove();
     }
-    return mount(createElement(CombatFrame, { snapshot: createHudFixture({ screen: 'combat', boss }), actions: mockActions(), canvasMountRef: { current: null } }));
+    return mount(createElement(CombatFrame, { snapshot: createHudFixture({ screen: 'combat', boss }), actions: createMockActions(), canvasMountRef: { current: null } }));
   };
   const chips = (c: HTMLElement): string[] =>
     [...byId(c, 'boss-hardpoints').querySelectorAll<HTMLElement>('.fs-hardpoint')].map((el) => el.textContent ?? '');
@@ -2084,7 +1973,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
             armorActive: false,
           },
         }),
-        actions: mockActions(),
+        actions: createMockActions(),
         canvasMountRef: { current: null },
       }),
     );
@@ -2111,7 +2000,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
           sectorId: 'classic_s9',
           banner: { kind: 'miniboss_caution', headline: 'CAUTION // ELITE UNIT', ticksRemaining: 90, totalTicks: 120 },
         }),
-        actions: mockActions(),
+        actions: createMockActions(),
         canvasMountRef: { current: null },
       }),
     );
@@ -2132,7 +2021,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
             banner: null,
             eliteActive: true,
           }),
-          actions: mockActions(),
+          actions: createMockActions(),
           canvasMountRef: { current: null },
         }),
       );
@@ -2152,7 +2041,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
             banner: null,
             eliteActive: false,
           }),
-          actions: mockActions(),
+          actions: createMockActions(),
           canvasMountRef: { current: null },
         }),
       );
@@ -2169,9 +2058,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(alertMarkup).toContain('CAUTION // ELITE');
     expect(alertMarkup).toContain('is-alert');
 
-    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
     const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
-    expect(arcadeCss).toMatch(/\.fs-boss-phase-banner\s*\{[^}]*background:\s*rgb\(/);
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-boss-phase-banner\s*\{[^}]*background:\s*rgb\(/);
   });
 
@@ -2180,7 +2067,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     const p1Off = { ...base.pilots[0], autofireEnabled: false, focusHeld: false };
     const p1Auto = { ...base.pilots[0], autofireEnabled: true, focusHeld: false };
     const p1Dodge = { ...base.pilots[0], autofireEnabled: false, focusHeld: true };
-    const actions = mockActions();
+    const actions = createMockActions();
 
     const c = mount(createElement(CombatFrame, { snapshot: { ...base, pilots: [p1Off, base.pilots[1]] }, actions, canvasMountRef: { current: null } }));
     const stanceRow = byId(c, 'hud-stance-p1');
@@ -2209,14 +2096,14 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
       createElement(DebriefOverlay, {
         snapshot: createHudFixture({
           screen: 'combat',
-          debrief: debriefFixture({
+          debrief: createDebriefFixture({
             trueClear: true,
             campaignTicks: 52_092,
             bestCampaignTicks: 52_092,
             bestSectorTicks: 3_600,
           }),
         }),
-        actions: mockActions(),
+        actions: createMockActions(),
       }),
     );
 
@@ -2231,12 +2118,10 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(bestCampaign.textContent).toContain('BEST CAMPAIGN');
     expect(bestCampaign.textContent).toContain('/ BEST 14:28.2');
 
-    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
     const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
     const r2Css = readFileSync(resolve(__dirname, '../../src/ui/styles/r2Presentation.css'), 'utf8');
-    expect(arcadeCss).toMatch(/\.fs-ledger-row > span\s*\{[^}]*white-space:\s*nowrap/);
-    expect(arcadeCss).toMatch(/\.fs-ledger-row > span\s*\{[^}]*flex-shrink:\s*0/);
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row > span\s*\{[^}]*white-space:\s*nowrap/);
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row > span\s*\{[^}]*flex-shrink:\s*0/);
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row\.is-clock-row > b\s*\{/);
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-fit:\s*contain/);
     expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-position:\s*center/);
@@ -2288,7 +2173,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
       expect(tokensCss).toContain(`[data-cvd='${mode}']`);
     }
     expect(arcadeCss).toMatch(/\.fs-pause \.fs-run-pilot\.is-coop \.fs-build-chips \{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/);
-    expect(arcadeCss).toContain('.fs-plane-preview .fs-spp-lv { top: 4px; bottom: auto; }');
+    expect(v8Css).toMatch(/\.fs-v8ui \.fs-plane-preview \.fs-spp-lv\s*\{\s*top:\s*4px;\s*bottom:\s*auto;/);
     expect(v8Css).toContain('width: calc(46 * var(--px));');
     expect(v8Css).toContain('height: calc(44 * var(--px));');
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-audio-caption\s*\{[^}]*text-shadow:\s*none/);
@@ -2298,7 +2183,7 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
   });
 
   it('R5-Neon #3 & #4: PilotPanel and CombatOverlays React.memo comparators skip renders on unrelated combat HUD updates', () => {
-    const actions = mockActions();
+    const actions = createMockActions();
     const pilotRenderSpy = vi.spyOn(
       PilotPanel as unknown as { type: (props: unknown) => unknown },
       'type',

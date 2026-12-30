@@ -18,7 +18,7 @@ import { Sequencer, type Arrangement, type SequencerOptions, type SequencerSink,
 import { CLASSIC_FM_PATCHES } from './tracks/classic/classicPatches';
 import { classicFallbackGain } from './tracks/classic/fallbackGain';
 import { CLASSIC_PSG_DEFAULT_GAIN } from './fmCore';
-import { ALL_TRACK_IDS, trackLoopMode, trackThenTrack } from './tracks/catalog';
+import { trackLoopMode, trackThenTrack } from './tracks/catalog';
 import { BGM_TITLE, loadTrackDef, peekLoadedTrack } from './tracks/loader';
 import {
   FM_PROCESSOR_NAME,
@@ -59,8 +59,6 @@ export interface AudioEngineOptions {
   readonly maxDecodedBytes?: number;
   /** Warm the clear cue and following Classic theme once the current stage starts. */
   readonly prewarmClassic?: boolean;
-  /** Keep tracks strictly lazy during `init()` even in Vitest (defaults to `false` in tests, always lazy in production). */
-  readonly lazyTracks?: boolean;
 }
 
 export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, music: 0.7, sfx: 0.9, muted: false };
@@ -342,19 +340,6 @@ export class AudioEngine {
         node.connect(sfxBus, 1);
         node.port.postMessage({ type: 'registerPatches', patches: CLASSIC_FM_PATCHES } satisfies WorkletInMessage);
         node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
-        if (isTestEnvironment() && !this.options.lazyTracks) {
-          await Promise.all(
-            ALL_TRACK_IDS.map(async (id) => {
-              if (!this.hasRegisteredTrack(id)) {
-                this.sequencer.register(await loadTrackDef(id));
-              }
-            }),
-          );
-          if (this.ctx !== activeCtx) {
-            node.disconnect();
-            return;
-          }
-        }
         this.node = node;
         this.workletFailures = 0;
         this.refreshUnlocked();

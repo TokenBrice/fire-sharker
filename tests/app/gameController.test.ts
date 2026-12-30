@@ -98,16 +98,16 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   async function wipeDb(): Promise<void> {
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const req = indexedDB.deleteDatabase(PROFILE_DB_NAME);
       req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-      req.onblocked = () => resolve();
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error(`deleteDatabase(${PROFILE_DB_NAME}) blocked by an open connection`));
     });
   }
 
   async function bootFresh(options?: GameControllerOptions): Promise<GameController> {
-    await wipeDb();
+    if (!(options?.storage instanceof MemoryStorageAdapterV4)) await wipeDb();
     return bootOverDb(options);
   }
 
