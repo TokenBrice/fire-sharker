@@ -29,6 +29,7 @@ import { resolveSectorDef } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import {
   BOSS_HULL_SOURCE_UID,
+  BOSS_RESERVED_SLOTS,
   BPS_ONE,
   MAX_STAGE_WIND_FORCE_FX,
   MAX_VORTEX_FORCE_FX,
@@ -77,6 +78,7 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 import { spawnPickupCluster } from './economy';
 import { PLAYER_BOUNDS, resolvePlayerBounds } from './movement';
 import { jamEnemy } from './overhaulCore';
+import { circleHitsBox, findLiveEnemyByUid, nearestAlivePilot, segmentHitsBox, segmentHitsRoundedBox } from './simQueries';
 
 /* ------------------------------------------------------------------ */
 /* Tunables                                                            */
@@ -122,8 +124,6 @@ const SEARCHLIGHT_RAIL_LIVE_TICKS = 18;
 const MIN_RAIL_LENGTH_FX = 16_384;
 /** Arming telegraph of a split-on-death bomblet (no contact, no movement). */
 const SPLIT_ARMING_TICKS = 12;
-/** Boss parts own pool slots `0..31`; every non-boss unit lives above them. */
-const BOSS_SLOT_START = 32;
 /** Lethal trench walls carry this SubHp (a shield charge absorbs one contact like any other hit). */
 const TRENCH_CONTACT_DAMAGE_SUB = 999_999;
 
@@ -160,38 +160,8 @@ function liveNonBoss(e: Readonly<EnemySlot>): boolean {
   return e.active && e.bossPartId === null && e.hpSub > 0 && e.leadInTicks === 0;
 }
 
-function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState | null {
-  let best: PlayerState | null = null;
-  let bestDistSq = 0;
-  for (const p of world.players) {
-    if (!p.active || p.status !== 'Alive') continue;
-    const dx = p.x - x;
-    const dy = p.y - y;
-    const distSq = dx * dx + dy * dy;
-    if (best === null || distSq < bestDistSq) {
-      best = p;
-      bestDistSq = distSq;
-    }
-  }
-  return best;
-}
-
-function findEnemyByUid(world: WorldState, uid: number): EnemySlot | null {
-  if (uid < 0) return null;
-  for (const e of world.pools.enemies) {
-    if (e.active && e.uid === uid && e.hpSub > 0) return e;
-  }
-  return null;
-}
-
 function isOnScreen(x: number, y: number): boolean {
   return x >= 0 && x <= PLAYFIELD_W_FX && y >= 0 && y <= PLAYFIELD_H_FX;
-}
-
-function circleHitsBox(px: number, py: number, cx: number, cy: number, halfW: number, halfH: number, radiusFx: number): boolean {
-  const nx = clampInt(px, cx - halfW, cx + halfW);
-  const ny = clampInt(py, cy - halfH, cy + halfH);
-  return fxWithinRadius(px, py, nx, ny, radiusFx);
 }
 
 function spawnHazard(world: WorldState, init: (h: HazardSlot) => void): HazardSlot | null {
@@ -259,7 +229,7 @@ export function stanceIsFrontal(e: Readonly<EnemySlot>, armor: DirectionalArmorD
 
 function relayDrBps(world: WorldState, registry: ContentRegistry, e: Readonly<EnemySlot>): number {
   if (e.shieldedByUid < 0) return 0;
-  const projector = findEnemyByUid(world, e.shieldedByUid);
+  const projector = findLiveEnemyByUid(world, e.shieldedByUid);
   if (projector === null || enemyIntangible(projector)) return 0;
   return clampInt(enemyDef(registry, projector)?.shieldRelay?.drBps ?? 0, SHIELD_RELAY_DR_MIN_BPS, SHIELD_RELAY_DR_MAX_BPS);
 }
@@ -395,14 +365,14 @@ export function fireEnemyVolleyAt(
 function stepShieldRelays(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   let anyProjector = false;
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!e.active) continue;
     if (e.shieldedByUid !== -1) e.shieldedByUid = -1;
     if (!anyProjector && liveNonBoss(e) && enemyDef(registry, e)?.shieldRelay !== undefined) anyProjector = true;
   }
   if (!anyProjector) return;
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const projector = at(enemies, i);
     if (!liveNonBoss(projector) || enemyIntangible(projector)) continue;
     const relay = enemyDef(registry, projector)?.shieldRelay;
@@ -416,7 +386,7 @@ function stepShieldRelays(world: WorldState, registry: ContentRegistry): void {
     while (picked < maxAllies) {
       let best: EnemySlot | null = null;
       let bestDistSq = 0;
-      for (let j = BOSS_SLOT_START; j < enemies.length; j++) {
+      for (let j = BOSS_RESERVED_SLOTS; j < enemies.length; j++) {
         const ally = at(enemies, j);
         if (!liveNonBoss(ally) || ally === projector || ally.shieldedByUid !== -1 || enemyIntangible(ally)) continue;
         if (enemyDef(registry, ally)?.shieldRelay !== undefined) continue;
@@ -458,7 +428,7 @@ export function staggerShieldRelayRecipients(world: WorldState, registry: Conten
 
 function stepBreachCycles(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!e.active) continue;
     if (e.submergedState !== 0) e.submergedState = 0;
@@ -489,18 +459,18 @@ export function liveFenceEndpoint(e: EnemySlot): boolean {
 
 function stepLinkFences(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (e.active && e.linkPartnerEnemyUid !== -1) e.linkPartnerEnemyUid = -1;
   }
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!liveNonBoss(e) || e.enemyId === null) continue;
     const maxRangeFx = registry.enemies[e.enemyId].linkFence?.maxRangeFx;
     if (maxRangeFx === undefined || !liveFenceEndpoint(e)) continue;
     let best: EnemySlot | null = null;
     let bestDistSq = 0;
-    for (let j = BOSS_SLOT_START; j < enemies.length; j++) {
+    for (let j = BOSS_RESERVED_SLOTS; j < enemies.length; j++) {
       const other = at(enemies, j);
       if (other === e || other.enemyId !== e.enemyId || !liveFenceEndpoint(other)) continue;
       if (!fxWithinRadius(e.x, e.y, other.x, other.y, maxRangeFx)) continue;
@@ -522,7 +492,7 @@ function stepLinkFences(world: WorldState, registry: ContentRegistry): void {
 
 function stepStances(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!e.active || e.bossPartId !== null) continue;
     if (e.stanceTicks > 0) e.stanceTicks -= 1;
@@ -566,7 +536,7 @@ function stepSearchlights(world: WorldState, registry: ContentRegistry): void {
   // Per pilot: the first searchlight (lowest slot) that sees it, and the lock length it demands.
   const locker: (EnemySlot | null)[] = [null, null];
   const needed: number[] = [1, 1];
-  for (let i = BOSS_SLOT_START; i < enemies.length; i++) {
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!liveNonBoss(e) || e.enemyId === null) continue;
     const light = registry.enemies[e.enemyId].searchlight;
@@ -617,7 +587,7 @@ function stepSearchlights(world: WorldState, registry: ContentRegistry): void {
   for (let j = 0; j < hazards.length; j++) {
     const h = at(hazards, j);
     if (!h.active || h.kind !== 'searchlight_cone') continue;
-    const owner = findEnemyByUid(world, h.ownerUid);
+    const owner = findLiveEnemyByUid(world, h.ownerUid);
     if (owner === null || enemyIntangible(owner) || attackClockFrozen(world, owner)) freeSlot(hazards, j);
   }
   const spot = mech.searchlightSpotTicks;
@@ -750,7 +720,7 @@ function beamMuzzlePad(world: WorldState, b: EnemyBulletSlot): number {
   if (!b.bindToSource) return 0;
   // A bound beam stores its last muzzle displacement in vx/vy, including articulated boss motion.
   let pad = fxHypot(b.vx, b.vy);
-  const source = b.sourceEnemyUid === BOSS_HULL_SOURCE_UID ? world.boss : findEnemyByUid(world, b.sourceEnemyUid);
+  const source = b.sourceEnemyUid === BOSS_HULL_SOURCE_UID ? world.boss : findLiveEnemyByUid(world, b.sourceEnemyUid);
   if (source !== null) {
     const dx = source.x + b.bindOffsetXFx - b.x;
     const dy = source.y + b.bindOffsetYFx - b.y;
@@ -763,7 +733,7 @@ function beamMuzzlePad(world: WorldState, b: EnemyBulletSlot): number {
 function beamMotionPad(world: WorldState, b: EnemyBulletSlot): number {
   if (!b.bindToSource) return 0;
   let pad = beamMuzzlePad(world, b);
-  const target = findEnemyByUid(world, b.secondarySourceEnemyUid);
+  const target = findLiveEnemyByUid(world, b.secondarySourceEnemyUid);
   if (target !== null) {
     const dx = target.x - b.x - fxMul(fxCos(b.angleAng), b.lengthFx);
     const dy = target.y - b.y - fxMul(fxSin(b.angleAng), b.lengthFx);
@@ -837,7 +807,7 @@ export function wallExitThreatened(world: WorldState, x: number, y: number, hitR
       const held = b.heldByEnemyUid >= 0;
       if (held) {
         // The fuse still ages, but boss motion snaps the mine back to its claw before collision.
-        const holder = findEnemyByUid(world, b.heldByEnemyUid);
+        const holder = findLiveEnemyByUid(world, b.heldByEnemyUid);
         if (holder === null || enemyIntangible(holder)) continue;
         nx = holder.x;
         ny = holder.y;
@@ -1015,46 +985,6 @@ function stepSolidWalls(
       pushPilotOutOfWall(world, p, walls, h, hitR, wallInitiated, planes, registry);
     }
   }
-}
-
-/**
- * Exact closed-segment vs axis-aligned box test (Liang–Barsky slabs in integer arithmetic; touching counts).
- * On each axis the admissible `t` (0..1) is the fraction interval `[lo / |d|, hi / |d|]`; two such intervals overlap
- * iff `loX · |dy| <= hiY · |dx|` and `loY · |dx| <= hiX · |dy|` (every term is non-negative).
- */
-function segmentHitsBox(x0: number, y0: number, x1: number, y1: number, xmin: number, ymin: number, xmax: number, ymax: number): boolean {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const adx = absInt(dx);
-  const ady = absInt(dy);
-  const loX = maxInt(0, dx > 0 ? xmin - x0 : x0 - xmax);
-  const hiX = minInt(adx, dx > 0 ? xmax - x0 : x0 - xmin);
-  const loY = maxInt(0, dy > 0 ? ymin - y0 : y0 - ymax);
-  const hiY = minInt(ady, dy > 0 ? ymax - y0 : y0 - ymin);
-  if (loX > hiX || loY > hiY) return false;
-  return loX * ady <= hiY * adx && loY * adx <= hiX * ady;
-}
-
-/**
- * Exact swept circle vs axis-aligned box: `distance(segment, box) <= radiusFx`. The box grown by a radius is the union
- * of the box widened in x, the box widened in y and one circle per corner, so a path that passes a corner outside the
- * radius never counts (a plain inflated box would).
- */
-export function segmentHitsRoundedBox(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, halfW: number, halfH: number, radiusFx: number): boolean {
-  const x0 = cx - halfW;
-  const x1 = cx + halfW;
-  const y0 = cy - halfH;
-  const y1 = cy + halfH;
-  const r = radiusFx;
-  if (!segmentHitsBox(ax, ay, bx, by, x0 - r, y0 - r, x1 + r, y1 + r)) return false;
-  return (
-    segmentHitsBox(ax, ay, bx, by, x0 - r, y0, x1 + r, y1) ||
-    segmentHitsBox(ax, ay, bx, by, x0, y0 - r, x1, y1 + r) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, x0, y0, r) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, x1, y0, r) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, x1, y1, r) ||
-    fxSegmentHitsCircle(ax, ay, bx, by, x0, y1, r)
-  );
 }
 
 /**

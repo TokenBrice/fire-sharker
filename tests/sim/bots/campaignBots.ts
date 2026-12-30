@@ -11,7 +11,6 @@
  *  - Multi-core bosses (`isBossCoreUid` + independent `armorGroup` dismantling)
  *  - Rail bosses (`rail_traverse`), twin-orbit bosses (`twin_orbit`), and shutter bunkers
  */
-import type { DoctrineKitId } from '@content/doctrineKits';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import {
   getWeaponTier,
@@ -22,9 +21,8 @@ import {
   type ContentRegistry,
   type SectorId,
   type WeaponId,
-  type WeaponLevel,
 } from '@content/types';
-import type { DraftCommand, LaunchRunSpecV4, PracticeBuildSnapshot, V07RunKind, V07RunMode } from '@content/v07SimTypes';
+import type { DraftCommand } from '@content/v07SimTypes';
 import {
   BOSS_RESERVED_SLOTS,
   CHILL_SPEED_BPS,
@@ -61,13 +59,8 @@ import { effectiveMoveSpeedFx, pilotHitboxRadiusFx } from '@sim/state/pilotStats
 import {
   campaignSectorIndexOf,
   computeStateHash,
-  createWorldState,
-  DEFAULT_WORLD_RULES,
   INPUT_BIT,
-  worldInitFromLaunchSpec,
   type PlayerState,
-  type WorldInitOptions,
-  type WorldRules,
   type WorldState,
 } from '@sim/state/world';
 import { stepWorld, type StepOptions } from '@sim/step';
@@ -75,13 +68,43 @@ import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { isBossCoreUid } from '@sim/systems/boss';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
-import { initSectorTimeline } from '@sim/systems/timeline';
+import {
+  createCampaignWorld,
+  createV07WorldInit,
+  createWorldFromV07Init,
+  launchSpecFromWorldInit,
+  type CampaignBotStyle,
+  type CampaignRunOptions,
+} from '../helpers/worldInit';
+import {
+  AIM_DEADZONE_FX,
+  bossActive,
+  canBomb,
+  catchablePickup,
+  directionBits,
+  distSq,
+  distSqPointToSegment,
+  isBossPart,
+  isHardpoint,
+  moveTo,
+  nearestBossPartByX,
+  PICKUP_FALL_FX,
+  pickupIntercept,
+} from './botMath';
+
+/** Launch factory and its option types, re-exported for the suites that launch through this module. */
+export {
+  campaignWorldInit,
+  createCampaignWorld,
+  createV07WorldInit,
+  createWorldFromV07Init,
+  launchSpecFromWorldInit,
+} from '../helpers/worldInit';
+export type { CampaignBotStyle, CampaignRunOptions, V07WorldInitOptions } from '../helpers/worldInit';
 
 /* ------------------------------------------------------------------ */
 /* Public types                                                        */
 /* ------------------------------------------------------------------ */
-
-export type CampaignBotStyle = 'baseline' | 'mastered';
 
 export interface SectorRunTelemetry {
   readonly sectorId: CampaignSectorId;
@@ -105,31 +128,6 @@ export interface SectorRunTelemetry {
   readonly scoreAtEnd: number;
 }
 
-export interface CampaignRunOptions {
-  readonly style: CampaignBotStyle;
-  readonly seed: number;
-  readonly startSectorId: CampaignSectorId;
-  /** Registry the sortie plays against (defaults to `CONTENT_REGISTRY`); also derives the pilot stats. */
-  readonly registry?: ContentRegistry | undefined;
-  /** Inclusive final sector index; defaults to `startSectorIndex` (single sector). */
-  readonly maxSectorIndex?: number | undefined;
-  readonly mode?: V07RunMode | undefined;
-  readonly p1WeaponId?: WeaponId | undefined;
-  /** P2 plane; only launched in `coop` (defaults to the P1 plane). */
-  readonly p2WeaponId?: WeaponId | undefined;
-  readonly startWeaponLevel?: WeaponLevel | undefined;
-  readonly threatRank?: number | undefined;
-  /** No Refits, P-levels only, `ARCADE_PURE_BOSS_HP_BPS`. */
-  readonly arcadePure?: boolean | undefined;
-  /** Per-pilot Doctrine Kit injected at tick 0 (Drop-In / Boss Practice). */
-  readonly doctrineKits?: readonly [DoctrineKitId | null, DoctrineKitId | null] | undefined;
-  /** Boss Practice "My Last Build" per pilot (wins over the kit). */
-  readonly practiceSnapshot?: readonly [PracticeBuildSnapshot | null, PracticeBuildSnapshot | null] | undefined;
-  /** Overrides applied on top of the launch-spec-derived `WorldRules` (e.g. `runKind`, `maxWeaponLevel`). */
-  readonly rules?: Partial<WorldRules> | undefined;
-  readonly maxTicks?: number | undefined;
-}
-
 export interface CampaignRunResult {
   readonly world: WorldState;
   readonly clearTicks: number;
@@ -140,121 +138,6 @@ export interface CampaignRunResult {
   readonly sectors: readonly SectorRunTelemetry[];
   /** Every Refit Bay command the bot applied, in replay order. */
   readonly draftCommands: readonly DraftCommand[];
-}
-
-/* ------------------------------------------------------------------ */
-/* v0.7 world factory                                                  */
-/* ------------------------------------------------------------------ */
-
-export interface V07WorldInitOptions {
-  readonly seed: number;
-  readonly sectorId: CampaignSectorId;
-  /** Registry the sortie plays against (defaults to `CONTENT_REGISTRY`); feeds `derivePilotStats` + tick-0 injection. */
-  readonly registry?: ContentRegistry | undefined;
-  /** P1 (= plane) / optional P2 launch pair (defaults to a solo `wpn_spread`). */
-  readonly weapons?: readonly [WeaponId, WeaponId | null] | undefined;
-  /** Defaults to `'coop'` iff `weapons[1] !== null`. */
-  readonly mode?: V07RunMode | undefined;
-  readonly contentHash?: number | undefined;
-  readonly startWeaponLevel?: WeaponLevel | undefined;
-  /** Inclusive final sector index (defaults to the start sector). */
-  readonly maxSectorIndex?: number | undefined;
-  readonly threatRank?: number | undefined;
-  readonly arcadePure?: boolean | undefined;
-  readonly runKind?: V07RunKind | undefined;
-  readonly doctrineKits?: readonly [DoctrineKitId | null, DoctrineKitId | null] | undefined;
-  readonly practiceSnapshot?: readonly [PracticeBuildSnapshot | null, PracticeBuildSnapshot | null] | undefined;
-  readonly initialAutofire?: readonly [boolean, boolean] | undefined;
-  /** Overrides applied on top of the launch-spec-derived `WorldRules`. */
-  readonly rules?: Partial<WorldRules> | undefined;
-}
-
-/**
- * Freezes a v0.7 `LaunchRunSpecV4` from crisp bot inputs and resolves it into `WorldInitOptions`
- * through the canonical `worldInitFromLaunchSpec` (sector index via `campaignSectorIndexOf`, Core /
- * Classic campaign mode from the id). The same spec feeds the replay recorder through
- * `launchSpecFromWorldInit`, so a recorded replay rebuilds the identical world.
- */
-export function createV07WorldInit(opts: V07WorldInitOptions): WorldInitOptions {
-  const registry = opts.registry ?? CONTENT_REGISTRY;
-  const weapons: readonly [WeaponId, WeaponId | null] = opts.weapons ?? ['wpn_spread', null];
-  const sectorIndex = campaignSectorIndexOf(registry, opts.sectorId);
-  const spec: LaunchRunSpecV4 = {
-    seed: opts.seed >>> 0,
-    mode: opts.mode ?? (weapons[1] === null ? 'solo' : 'coop'),
-    campaignMode: isClassicSectorId(opts.sectorId) ? 'classic' : 'core',
-    runKind: opts.runKind ?? 'campaign',
-    weapons,
-    startSectorId: opts.sectorId,
-    startSegmentIndex: 0,
-    maxSectorIndex: opts.maxSectorIndex ?? sectorIndex,
-    startWeaponLevel: opts.startWeaponLevel ?? 1,
-    practicePhase: 1,
-    practiceBossId: null,
-    threatRank: opts.threatRank ?? 0,
-    arcadePure: opts.arcadePure ?? false,
-    doctrineKits: opts.doctrineKits ?? [null, null],
-    practiceSnapshot: opts.practiceSnapshot ?? [null, null],
-    initialAutofire: opts.initialAutofire ?? [false, false],
-  };
-  const init = worldInitFromLaunchSpec(spec, registry, opts.contentHash);
-  if (opts.rules === undefined) return init;
-  return { ...init, rules: { ...init.rules, ...opts.rules } };
-}
-
-/** Recovers the frozen `LaunchRunSpecV4` a `createWorldState` input was derived from (replay recorder header). */
-export function launchSpecFromWorldInit(init: WorldInitOptions): LaunchRunSpecV4 {
-  const rules: WorldRules = { ...DEFAULT_WORLD_RULES, ...init.rules };
-  return {
-    seed: init.runSeed >>> 0,
-    mode: init.mode,
-    campaignMode: rules.campaignMode,
-    runKind: rules.runKind,
-    weapons: init.weapons ?? ['wpn_spread', null],
-    startSectorId: init.sectorId,
-    startSegmentIndex: rules.startSegmentIndex,
-    maxSectorIndex: rules.maxSectorIndex,
-    startWeaponLevel: clampInt(init.startWeaponLevel, 1, rules.maxWeaponLevel) as WeaponLevel,
-    practicePhase: rules.practicePhase,
-    practiceBossId: rules.practiceBossId,
-    threatRank: rules.threatRank,
-    arcadePure: rules.arcadePure,
-    doctrineKits: init.doctrineKits ?? [null, null],
-    practiceSnapshot: init.practiceSnapshot ?? [null, null],
-    initialAutofire: init.initialAutofire,
-  };
-}
-
-/** Builds the world from a v0.7 init and enters its start segment (the one place bots call `initSectorTimeline`). */
-export function createWorldFromV07Init(init: WorldInitOptions, registry: ContentRegistry = CONTENT_REGISTRY): WorldState {
-  const world = createWorldState(init);
-  initSectorTimeline(world, init.sectorId, init.sectorIndex, registry, init.rules?.startSegmentIndex ?? 0);
-  return world;
-}
-
-/** `WorldInitOptions` for a bot campaign run (single sector by default, continuous when `maxSectorIndex` is set). */
-export function campaignWorldInit(opts: CampaignRunOptions): WorldInitOptions {
-  const registry = opts.registry ?? CONTENT_REGISTRY;
-  const sectorIndex = campaignSectorIndexOf(registry, opts.startSectorId);
-  const p1WeaponId = opts.p1WeaponId ?? 'wpn_spread';
-  return createV07WorldInit({
-    seed: opts.seed,
-    sectorId: opts.startSectorId,
-    registry,
-    weapons: [p1WeaponId, opts.mode === 'coop' ? (opts.p2WeaponId ?? p1WeaponId) : null],
-    mode: opts.mode,
-    startWeaponLevel: opts.startWeaponLevel,
-    maxSectorIndex: opts.maxSectorIndex ?? sectorIndex,
-    threatRank: opts.threatRank,
-    arcadePure: opts.arcadePure,
-    doctrineKits: opts.doctrineKits,
-    practiceSnapshot: opts.practiceSnapshot,
-    rules: opts.rules,
-  });
-}
-
-export function createCampaignWorld(opts: CampaignRunOptions): WorldState {
-  return createWorldFromV07Init(campaignWorldInit(opts), opts.registry ?? CONTENT_REGISTRY);
 }
 
 /* ------------------------------------------------------------------ */
@@ -303,10 +186,7 @@ export function pickRefitOfferForBot(world: WorldState, registry: ContentRegistr
 /* ------------------------------------------------------------------ */
 
 const SHOT_SPEED_FX = 2048;
-const AIM_DEADZONE_FX = 640;
 const BOSS_AIM_DEADZONE_FX = 320;
-const PICKUP_FALL_FX = 160;
-const PICKUP_INTERCEPT_LEAD_TICKS = 6;
 
 const EVADE_HORIZON_TICKS = 14;
 const EVADE_SOFT_CLEARANCE_FX = 512;
@@ -365,61 +245,6 @@ function at<T>(arr: readonly T[], index: number): T {
 function weaponShotSpeedFx(p: PlayerState, registry: ContentRegistry): number {
   const tier = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
   return tier.emitters[0]?.speedFx ?? SHOT_SPEED_FX;
-}
-
-function distSq(ax: number, ay: number, bx: number, by: number): number {
-  const dx = ax - bx;
-  const dy = ay - by;
-  return dx * dx + dy * dy;
-}
-
-function moveTo(p: PlayerState, x: number, y: number, deadzone: number = AIM_DEADZONE_FX): number {
-  let mask = 0;
-  const dx = x - p.x;
-  const dy = y - p.y;
-  if (absInt(dx) > deadzone) mask |= dx > 0 ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT;
-  if (absInt(dy) > deadzone) mask |= dy > 0 ? INPUT_BIT.DOWN : INPUT_BIT.UP;
-  return mask;
-}
-
-function directionBits(dirX: number, dirY: number): number {
-  return (
-    (dirX < 0 ? INPUT_BIT.LEFT : 0) |
-    (dirX > 0 ? INPUT_BIT.RIGHT : 0) |
-    (dirY < 0 ? INPUT_BIT.UP : 0) |
-    (dirY > 0 ? INPUT_BIT.DOWN : 0)
-  );
-}
-
-function canBomb(p: PlayerState): boolean {
-  return p.bombs > 0 && !p.bombHolding && p.status === 'Alive';
-}
-
-function distSqPointToSegment(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  px: number,
-  py: number,
-): number {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const apx = px - ax;
-  const apy = py - ay;
-  const abLenSq = abx * abx + aby * aby;
-  if (abLenSq <= 0) return apx * apx + apy * apy;
-  const dot = apx * abx + apy * aby;
-  if (dot <= 0) return apx * apx + apy * apy;
-  if (dot >= abLenSq) {
-    const bpx = px - bx;
-    const bpy = py - by;
-    return bpx * bpx + bpy * bpy;
-  }
-  const t = dot / abLenSq;
-  const cx = ax + abx * t - px;
-  const cy = ay + aby * t - py;
-  return Math.trunc(cx * cx + cy * cy);
 }
 
 function evaluateDanger(
@@ -695,19 +520,6 @@ function enemyOnField(e: EnemySlot): boolean {
   return e.active && e.hpSub > 0 && e.shutterOpen && e.y > -4_096 && e.y < PLAYFIELD_H_FX;
 }
 
-function isBossPart(e: EnemySlot): boolean {
-  return e.active && e.bossPartId !== null && e.hpSub > 0;
-}
-
-function isHardpoint(e: EnemySlot, world: WorldState): boolean {
-  return isBossPart(e) && !isBossCoreUid(world.boss, e.uid) && e.shutterOpen;
-}
-
-function bossActive(world: WorldState): boolean {
-  const boss = world.boss;
-  return boss.active && !boss.defeated && !boss.timedOut;
-}
-
 function nearestEnemy(
   world: WorldState,
   p: PlayerState,
@@ -725,40 +537,6 @@ function nearestEnemy(
     }
   }
   return best;
-}
-
-function nearestBossPartByX(world: WorldState, p: PlayerState, filter: (e: EnemySlot) => boolean): EnemySlot | null {
-  let best: EnemySlot | null = null;
-  let bestScore = Number.MAX_SAFE_INTEGER;
-  for (const e of world.pools.enemies) {
-    if (!filter(e)) continue;
-    const score = absInt(e.x - p.x) * 4 + (PLAYFIELD_H_FX - e.y);
-    if (score < bestScore) {
-      bestScore = score;
-      best = e;
-    }
-  }
-  return best;
-}
-
-function catchablePickup(world: WorldState, p: PlayerState): PickupSlot | null {
-  let best: PickupSlot | null = null;
-  let bestScore = Number.MAX_SAFE_INTEGER;
-  for (const pk of world.pools.pickups) {
-    if (!pk.active) continue;
-    if (pk.kind !== 'power' && pk.kind !== 'retrofit_crate' && pk.kind !== 'bomb') continue;
-    if (pk.y < 0 || pk.y > PLAYFIELD_H_FX) continue;
-    const score = (pk.kind === 'power' ? 0 : 20_000) + absInt(pk.x - p.x) * 2 + absInt(pk.y - p.y);
-    if (score < bestScore) {
-      bestScore = score;
-      best = pk;
-    }
-  }
-  return best;
-}
-
-function pickupIntercept(pk: PickupSlot, minY: number): number {
-  return maxInt(minY, pk.y + PICKUP_FALL_FX * PICKUP_INTERCEPT_LEAD_TICKS);
 }
 
 const SINE_AMPLITUDE_FX = 7_680;

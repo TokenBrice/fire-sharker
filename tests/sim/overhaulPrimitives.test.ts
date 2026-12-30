@@ -4,8 +4,8 @@
  * every live handler fires the bare tier for any mask, so the pre-v2 card-behavior cases (FLAK / Napalm / MIRV /
  * Breach / Hydra / Tesla) are retired and the N1/N2/N3 primitives are driven directly or through probe handlers.
  *
- *   N1 `FUSE` bitmask (PROXY / TIMER / RANGE_END / ON_HIT), FLAK II/III primary boss-hit preservation,
- *   MIRV cap-32 unsplit fallback, `spawnedTick` same-tick child isolation;
+ *   child lineage: `spawnedTick` same-tick isolation and the `FUSE_PAYLOAD.SPLIT` cap count (the N1 `FUSE` trigger
+ *   runtime is retired);
  *   N2 `ANCHOR` cap 4, 16 px merge-refresh anti-thrashing, oldest-anchor recycling, Flamer NOVA Y clamp;
  *   N3 `ORBIT` cap 6, Angle1024 LUT orbit, ordnance + non-boss hits, 0 standard-bullet erasure,
  *   `hitUids ≤ 8` ring overwrite;
@@ -45,7 +45,7 @@ import {
   isLegalUpgradeMask,
 } from '@content/weaponUpgrades';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
-import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius, scaleBps } from '@sim/math/fixed';
+import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocBossEnemy, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
@@ -64,8 +64,6 @@ import {
   OVERHAUL_BOSS_TARGET_MAX_BPS,
   OVERHAUL_BOSS_TARGET_MIN_BPS,
   SEGMENT_FLAG,
-  SHARD_DAMAGE_BPS,
-  SHARD_MAX_AGE_TICKS,
   SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
   applyOverhaulBossBudget,
@@ -76,12 +74,9 @@ import {
   clampAnchorY,
   countPilotAnchors,
   countPilotOrbiters,
-  createBaseWeaponBehavior,
   damageSegmentWith,
   ensureOrbiters,
   findEnemyNearIn,
-  getOverhaulContext,
-  initV07ShotFields,
   isShotActivated,
   overhaulBossConditionBps,
   overhaulBossConditionDamageSub,
@@ -92,15 +87,10 @@ import {
   pushHitUidRing,
   resetOverhaulVolley,
   spawnOrbiter,
-  spawnShardFan,
   spawnShotAt,
-  spawnSplitChildren,
-  stepFuseShot,
   stepPilotOverhaulShots,
   stepPlantedAnchor,
   syncOrStepPilotOrbiters,
-  tagFuse,
-  triggerFusePayload,
   upgradeBit,
   upgradeId,
   type OverhaulVolleyState,
@@ -163,7 +153,7 @@ function makeWorld(weaponId: WeaponId, level: WeaponLevel, mask: number): { worl
   p.seekerRrIndex = 0;
   p.bossDpsWindowStartTick = -1;
   p.bossDpsWindowDmgSub = 0;
-  return { world, p, ctx: getOverhaulContext(world, TABLES) };
+  return { world, p, ctx: getLiveOverhaulContext(world, CONTENT_REGISTRY) };
 }
 
 function freshVolley(p: TestPilot, ordinal = 1): OverhaulVolleyState {
@@ -174,20 +164,15 @@ function freshVolley(p: TestPilot, ordinal = 1): OverhaulVolleyState {
     ordnanceBreaker: false,
     armorPenBps: 0,
     wallBounces: 0,
-    nozzlePairDelta: 0,
     cadenceBonusBps: 0,
     tierTotalDmgSub: 0,
     volleyOrdinal: ordinal,
     flags: 0,
     sweepPeriodTicks: 0,
     sweepArcBonusAng: 0,
-    coastTicks: 0,
-    turnRateBonusAng: 0,
     rank0: 0,
     rank1: 0,
     rank2: 0,
-    microsPerVolley: 0,
-    microCounter: 0,
   };
   resetOverhaulVolley(volley, TABLES.weapons[p.weaponId].tiers[p.weaponLevel - 1]!, ordinal);
   return volley;
@@ -283,7 +268,7 @@ function assertFiniteShot(shot: V07ShotSlotView, tick: number): void {
 }
 
 /**
- * Minimal deterministic combat harness around the dark module: primitive step (trigger-before-free) →
+ * Minimal deterministic combat harness around the weapon handlers: primitive step →
  * generic shot movement (orbiters / planted anchors skipped) → orbiter owner → collision pass with the
  * `isShotActivated` same-tick child guard, the shrapnel 0-boss-damage rule and pierce stop on boss parts.
  */
@@ -477,7 +462,6 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
         'fire',
         'onShotHit',
         'onShotKill',
-        'onFuseTrigger',
         'onAnchorPulse',
         'stepOrbiters',
         'stepPilot',
@@ -491,11 +475,19 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
     }
   });
 
-  it('initV07ShotFields resets every extension field', () => {
-    const { world, p, ctx } = makeWorld('wpn_spread', 1, 0);
+  it('a freshly spawned shot carries default extension fields, its owner mask and its spawn tick', () => {
+    const { world, p, ctx } = makeWorld('wpn_spread', 1, 0b101);
+    world.tick = 42;
+    // Dirty the slot first: a claim must not inherit the previous shot's fields.
+    const stale = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
+    Object.assign(stale, {
+      active: false, genDepth: 1, isInterceptor: true, shotBehavior: SHOT_BEHAVIOR.ANCHOR, fuseMode: FUSE_MODE.PROXY,
+      fuseTicksRemaining: 9, fuseTriggerRadiusFx: 9, fusePayloadKind: FUSE_PAYLOAD.SPLIT, anchorState: ANCHOR_STATE.PLANTED,
+      anchorTicksRemaining: 9, anchorPulseInterval: 9, anchorPulseTimer: 9, anchorRadiusFx: 9, orbitRadiusFx: 9,
+      orbitAngleAng: 9, orbitAngVelAng: 9, spawnedTick: 7,
+    });
     const shot = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
-    expect(shot).toBeDefined();
-    initV07ShotFields(shot, 42, 0b101);
+    expect(shot).toBe(stale);
     expect(shot.upgradeMask).toBe(0b101);
     expect(shot.genDepth).toBe(0);
     expect(shot.isInterceptor).toBe(false);
@@ -534,171 +526,40 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
 const ANCHOR_MERGE_RADIUS_FX_ORACLE = 4_096;
 
 /* ------------------------------------------------------------------ */
-/* N1 FUSE                                                             */
+/* Child lineage                                                       */
 /* ------------------------------------------------------------------ */
 
-describe('1B N1 FUSE — bitmask, boss continuation, sub-shot cap, same-tick isolation', () => {
-  /**
-   * Refit v2: no live card tags fuses in Wave 1, so the primitive is driven through probe handlers whose
-   * `onFuseTrigger` spawns a 3-shard fan and either consumes the primary (`CONSUME_PROBE`) or keeps it flying
-   * into boss parts (`CONTINUE_PROBE`, the FLAK-style boss continuation).
-   */
-  function shardProbe(keepFlying: boolean): WeaponBehaviorHandler {
-    return {
-      ...WEAPON_BEHAVIORS.wpn_spread,
-      onFuseTrigger(ctx, p, shot) {
-        spawnShardFan(ctx, p, shot, 3, 48, shot.angleAng, 1_024, scaleBps(shot.damageSub, SHARD_DAMAGE_BPS), SHARD_MAX_AGE_TICKS);
-        return keepFlying;
-      },
-    };
-  }
-  const CONSUME_PROBE = shardProbe(false);
-  const CONTINUE_PROBE = shardProbe(true);
-
-  function pellet(ctx: V07ShotEmitterContext, p: TestPilot, mode: number, payload: number, radiusFx = 0, ticks = 0): V07ShotSlotView {
-    const shot = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
-    tagFuse(shot, mode, payload, radiusFx, ticks);
-    return shot;
-  }
-
-  it('PROXY triggers on a non-boss enemy inside the radius but never on a boss part', () => {
+describe('1B child lineage — same-tick isolation and the sub-shot cap count', () => {
+  it('spawnedTick: a child claimed below its parent activates strictly the next tick regardless of pool index', () => {
     const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
-    const handler = CONSUME_PROBE;
-    const boss = pellet(ctx, p, FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 4_608);
-    spawnBossPart(world, boss.x, boss.y - 3_000, 1_024);
-    expect(stepFuseShot(ctx, p, boss, handler)).toBe(false);
-    expect(boss.fuseMode).toBe(FUSE_MODE.PROXY);
-    expect(boss.active).toBe(true);
-    const near = pellet(ctx, p, FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 4_608);
-    near.y -= 10_000;
-    spawnNonBoss(world, near.x, near.y - 3_000);
-    expect(stepFuseShot(ctx, p, near, handler)).toBe(true);
-    expect(near.fuseMode).toBe(FUSE_MODE.NONE);
-    expect(liveShots(world).filter((s) => s.genDepth === 1)).toHaveLength(3);
-    // The per-tick driver consumes the primary when the step reports a spent fuse.
-    expect(stepPilotOverhaulShots(ctx, p, handler)).toBeUndefined();
-    near.fuseMode = FUSE_MODE.PROXY;
-    stepPilotOverhaulShots(ctx, p, handler);
-    expect(near.active).toBe(false);
-  });
-
-  it('TIMER fires exactly when the countdown reaches 0 and disarms', () => {
-    const { p, ctx } = makeWorld('wpn_spread', 3, 0);
-    const handler = CONSUME_PROBE;
-    const shot = pellet(ctx, p, FUSE_MODE.TIMER, FUSE_PAYLOAD.SHARDS, 0, 5);
-    for (let i = 0; i < 4; i++) {
-      expect(stepFuseShot(ctx, p, shot, handler)).toBe(false);
-      expect(shot.fuseTicksRemaining).toBe(4 - i);
-    }
-    expect(stepFuseShot(ctx, p, shot, handler)).toBe(true);
-    expect(shot.fuseTicksRemaining).toBe(0);
-    expect(shot.fuseMode).toBe(FUSE_MODE.NONE);
-  });
-
-  it('RANGE_END fires at age / range exhaustion; ON_HIT only through the impact hook', () => {
-    const { p, ctx } = makeWorld('wpn_spread', 3, 0);
-    const handler = CONSUME_PROBE;
-    const range = pellet(ctx, p, FUSE_MODE.RANGE_END, FUSE_PAYLOAD.SHARDS);
-    expect(stepFuseShot(ctx, p, range, handler)).toBe(false);
-    range.ageTicks = range.maxAgeTicks;
-    expect(stepFuseShot(ctx, p, range, handler)).toBe(true);
-    const travelled = pellet(ctx, p, FUSE_MODE.RANGE_END, FUSE_PAYLOAD.SHARDS);
-    travelled.y = travelled.originY - travelled.rangeFx;
-    expect(stepFuseShot(ctx, p, travelled, handler)).toBe(true);
-    const onHit = pellet(ctx, p, FUSE_MODE.ON_HIT, FUSE_PAYLOAD.SHARDS);
-    onHit.x -= 5_000;
-    expect(stepFuseShot(ctx, p, onHit, handler)).toBe(false);
-    expect(onHit.fuseMode).toBe(FUSE_MODE.ON_HIT);
-    expect(triggerFusePayload(ctx, p, onHit, handler)).toBe(true);
-    expect(onHit.fuseMode).toBe(FUSE_MODE.NONE);
-    // Disarmed fuses never re-fire.
-    expect(triggerFusePayload(ctx, p, onHit, handler)).toBe(false);
-  });
-
-  it('children (genDepth 1) never fuse again even when tagged', () => {
-    const { p, ctx } = makeWorld('wpn_spread', 3, 0);
-    const handler = CONSUME_PROBE;
-    const child = pellet(ctx, p, FUSE_MODE.TIMER | FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 9_216, 1);
-    child.genDepth = 1;
-    expect(stepFuseShot(ctx, p, child, handler)).toBe(false);
-    expect(child.fuseMode).not.toBe(FUSE_MODE.NONE);
-    expect(triggerFusePayload(ctx, p, child, handler)).toBe(false);
-  });
-
-  it('boss continuation: a PROXY airburst spawns 3 non-boss shards and a continuing pellet flies on into the boss part', () => {
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
-    const pelletShot = pellet(ctx, p, FUSE_MODE.PROXY | FUSE_MODE.ON_HIT, FUSE_PAYLOAD.SHARDS, 4_608);
-    pelletShot.x = p.x;
-    pelletShot.y = p.y - 2_048;
-    pelletShot.prevX = pelletShot.x;
-    pelletShot.prevY = pelletShot.y;
-    pelletShot.vx = 0;
-    pelletShot.vy = -2_304;
-    // A non-boss foe 15 px to the side (inside the 18 px ring, outside the hitbox) and a boss part 40 px ahead.
-    const foe = spawnNonBoss(world, pelletShot.x + 15 * PX, pelletShot.y, 1_000_000, 'air', 512);
-    const boss = spawnBossPart(world, p.x, p.y - 40 * PX, 2_048);
-    const before = boss.hpSub;
-    expect(stepFuseShot(ctx, p, pelletShot, CONTINUE_PROBE)).toBe(false);
-    expect(pelletShot.active).toBe(true);
-    expect(pelletShot.isShrapnel).toBe(false);
-    expect(pelletShot.fuseMode).toBe(FUSE_MODE.NONE);
-    const shards = liveShots(world).filter((s) => s.genDepth === 1);
-    expect(shards).toHaveLength(3);
-    for (const shard of shards) {
-      expect(shard.isShrapnel).toBe(true);
-      expect(shard.fusePayloadKind).toBe(FUSE_PAYLOAD.SHARDS);
-      expect(shard.hitUids).toEqual(pelletShot.hitUids);
-      expect(shard.spawnedTick).toBe(world.tick);
-    }
-    // The pellet travels on and damages the boss part normally (shards never do).
-    for (let t = 0; t < 20 && boss.hpSub === before; t++) stepHarness(world, ctx, p);
-    expect(boss.hpSub).toBeLessThan(before);
-    expect(foe.hpSub).toBe(1_000_000);
-  });
-
-  it('split children: non-boss homing children inherit the parent lineage and never fuse again', () => {
-    const { world, p, ctx } = makeWorld('wpn_seeker', 3, 0);
-    const missile = spawnShotAt(ctx, p, p.x, p.y - 4_096, 768, 1_536, 768, 900, 0, 90, 1_536 * 90)!;
-    missile.turnRateAng = 14;
-    tagFuse(missile, FUSE_MODE.PROXY, FUSE_PAYLOAD.SPLIT, 8_192, 0);
-    expect(spawnSplitChildren(ctx, p, missile, 3, 48, 5_000, false, true)).toBe(3);
-    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT)).toBe(3);
-    const children = liveShots(world).filter((s) => s.genDepth === 1);
-    expect(children).toHaveLength(3);
-    for (const c of children) {
-      expect(c.isShrapnel).toBe(true);
-      expect(c.turnRateAng).toBe(missile.turnRateAng);
-      expect(c.fusePayloadKind).toBe(FUSE_PAYLOAD.SPLIT);
-      expect(c.fuseMode).toBe(FUSE_MODE.NONE);
-      expect(triggerFusePayload(ctx, p, c, CONSUME_PROBE)).toBe(false);
-    }
-  });
-
-  it('spawnedTick: children claimed below their parent activate strictly the next tick regardless of pool index', () => {
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
-    const handler = CONTINUE_PROBE;
-    // Claim the lowest pool slots so the pellet sits at a higher index than its children will be.
+    // Claim the lowest pool slots so the parent sits at a higher index than its child will be.
     for (let i = 0; i < 6; i++) spawnShotAt(ctx, p, 0, 0, 768, 0, 256, 0, 0, 600, 0);
-    const pelletShot = pellet(ctx, p, FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 4_608);
-    const pelletIndex = world.pools.playerShots.indexOf(pelletShot);
-    expect(pelletIndex).toBeGreaterThanOrEqual(6);
+    const parent = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
+    const parentIndex = world.pools.playerShots.indexOf(parent);
+    expect(parentIndex).toBeGreaterThanOrEqual(6);
     for (let i = 0; i < 6; i++) world.pools.playerShots[i]!.active = false;
-    spawnNonBoss(world, pelletShot.x + 10 * PX, pelletShot.y, 1_000_000, 'air', 256);
-    expect(stepFuseShot(ctx, p, pelletShot, handler)).toBe(false);
-    const children = liveShots(world).filter((s) => s.genDepth === 1);
-    expect(children).toHaveLength(3);
+    const child = ctx.reflectOrdnance(p, spawnBullet(world, p.x, p.y - 40 * PX, 'missile'), 500)!;
     const tick = world.tick;
-    for (const c of children) {
-      expect(world.pools.playerShots.indexOf(c)).toBeLessThan(pelletIndex);
-      expect(c.spawnedTick).toBe(tick);
-      expect(isShotActivated(c, tick)).toBe(false);
-      expect(isShotActivated(c, tick + 1)).toBe(true);
-    }
-    expect(isShotActivated(pelletShot, tick)).toBe(true);
-    // The same-tick driver pass leaves the fresh children untouched.
-    const x0 = children.map((c) => c.x);
-    stepPilotOverhaulShots(ctx, p, handler);
-    expect(children.map((c) => c.x)).toEqual(x0);
+    expect(world.pools.playerShots.indexOf(child)).toBeLessThan(parentIndex);
+    expect([child.genDepth, child.spawnedTick]).toEqual([1, tick]);
+    expect([isShotActivated(child, tick), isShotActivated(child, tick + 1)]).toEqual([false, true]);
+    expect(isShotActivated(parent, tick)).toBe(true);
+    // The same-tick primitive driver leaves the fresh child untouched.
+    const { x, y } = child;
+    stepPilotOverhaulShots(ctx, p, WEAPON_BEHAVIORS.wpn_spread);
+    expect([child.active, child.x, child.y]).toEqual([true, x, y]);
+  });
+
+  it('countPilotChildShots counts only live genDepth 1 shots of the pilot with that payload lineage', () => {
+    const { p, ctx } = makeWorld('wpn_beam', 3, 0);
+    const shots = Array.from({ length: 4 }, () => spawnShotAt(ctx, p, p.x, p.y, 768, 1_536, 768, 900, 0, 90, 1_536 * 90)!);
+    for (const s of shots) s.fusePayloadKind = FUSE_PAYLOAD.SPLIT;
+    for (const s of shots.slice(0, 3)) s.genDepth = 1;
+    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT)).toBe(3);
+    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SHARDS)).toBe(0);
+    shots[0]!.active = false;
+    shots[1]!.pilot = 1;
+    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT)).toBe(1);
   });
 });
 
@@ -1161,6 +1022,8 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
   };
   const probeShot = (weaponId: WeaponId, mask: number, conditionBps: number): V07ShotSlotView =>
     ({ weaponId, upgradeMask: mask, conditionBps, genDepth: 0, shotBehavior: SHOT_BEHAVIOR.STANDARD }) as unknown as V07ShotSlotView;
+  /** A handler without the optional condition hook. */
+  const { bossConditionBps: _omit, ...HOOKLESS }: WeaponBehaviorHandler = WEAPON_BEHAVIORS.wpn_spread;
   /** Torch cards pinned at their W8a values (LANCE II/III 0 → share, the rest unconditional, 13_150 ceiling) so the
    *  arithmetic below does not follow the live seeds. */
   const W8A_TORCH: Partial<Record<WeaponUpgradeId, readonly [floor: number, peak: number]>> = {
@@ -1232,42 +1095,37 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
     expect(overhaulBossFloorTargetBps(deep, 'wpn_spread', buckshot)).toBe(BPS_ONE);
   });
 
-  it('condition level: the base handler returns the stamp, a handler without the hook falls back to it, and both clamp', () => {
+  it('condition level: a handler without the hook falls back to the fire-time stamp, a hook refines it, and both clamp', () => {
     const { ctx, p, world } = makeWorld('wpn_spread', 6, 0);
     const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
     part.bossPartId = BOSS_PART_ID;
-    const base = createBaseWeaponBehavior(() => 1);
-    expect(typeof base.bossConditionBps).toBe('function');
-    const { bossConditionBps: _omit, ...bare } = base;
-    const hookless = bare as WeaponBehaviorHandler;
-    expect(hookless.bossConditionBps).toBeUndefined();
+    const stamped: WeaponBehaviorHandler = { ...HOOKLESS, bossConditionBps: (_ctx, _p, shot) => shot.conditionBps };
     for (const [stamp, expected] of [[0, 0], [3_700, 3_700], [BPS_ONE, BPS_ONE], [-5, 0], [12_000, BPS_ONE]] as const) {
       const shot = probeShot('wpn_spread', fam(0, 1), stamp);
-      expect(overhaulBossConditionBps(ctx, base, p, shot, part)).toBe(expected);
-      expect(overhaulBossConditionBps(ctx, hookless, p, shot, part)).toBe(expected);
+      expect(overhaulBossConditionBps(ctx, stamped, p, shot, part)).toBe(expected);
+      expect(overhaulBossConditionBps(ctx, HOOKLESS, p, shot, part)).toBe(expected);
     }
-    const refined: WeaponBehaviorHandler = { ...base, bossConditionBps: () => 6_000 };
+    const refined: WeaponBehaviorHandler = { ...HOOKLESS, bossConditionBps: () => 6_000 };
     expect(overhaulBossConditionBps(ctx, refined, p, probeShot('wpn_spread', fam(0, 1), 0), part)).toBe(6_000);
   });
 
   it('condition damage factor: unchanged at the peak or when floor == peak, else dmg × T(condition) / T(peak)', () => {
     const { p, world } = makeWorld('wpn_flame', 6, 0);
-    const ctx = getOverhaulContext(world, torch);
+    const ctx = getLiveOverhaulContext(world, { ...CONTENT_REGISTRY, weaponUpgrades: torch.weaponUpgrades });
     const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
     part.bossPartId = BOSS_PART_ID;
-    const base = createBaseWeaponBehavior(() => 1);
     // Every unconditional card (floor == peak, pinned W8a Torch values): no change at any condition.
     for (const c of [0, 5_000, BPS_ONE]) {
-      expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', fam(1, 3), c), part, 12_345)).toBe(12_345);
-      expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', 0, c), part, 12_345)).toBe(12_345);
+      expect(overhaulBossConditionDamageSub(ctx, HOOKLESS, p, probeShot('wpn_flame', fam(1, 3), c), part, 12_345)).toBe(12_345);
+      expect(overhaulBossConditionDamageSub(ctx, HOOKLESS, p, probeShot('wpn_flame', 0, c), part, 12_345)).toBe(12_345);
     }
     const lance = fam(0, 3);
-    expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', lance, BPS_ONE), part, 12_200)).toBe(12_200);
-    expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', lance, 0), part, 12_200)).toBe(10_600);
-    expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', lance, 5_000), part, 12_200)).toBe(11_400);
+    expect(overhaulBossConditionDamageSub(ctx, HOOKLESS, p, probeShot('wpn_flame', lance, BPS_ONE), part, 12_200)).toBe(12_200);
+    expect(overhaulBossConditionDamageSub(ctx, HOOKLESS, p, probeShot('wpn_flame', lance, 0), part, 12_200)).toBe(10_600);
+    expect(overhaulBossConditionDamageSub(ctx, HOOKLESS, p, probeShot('wpn_flame', lance, 5_000), part, 12_200)).toBe(11_400);
   });
 
-  it('every live handler resolves a condition in 0..10_000 (the base default or its own hook)', () => {
+  it('every live handler resolves a condition in 0..10_000 (the stamp or its own hook)', () => {
     const { ctx, p, world } = makeWorld('wpn_flame', 6, 0);
     const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
     part.bossPartId = BOSS_PART_ID;

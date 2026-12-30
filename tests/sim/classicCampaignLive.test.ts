@@ -46,12 +46,7 @@ import { divTrunc } from '@sim/math/fixed';
 import {
   ReplayRecorder,
   buildWorldFromLaunchSpec,
-  decodeReplayBinary,
-  decodeReplayJson,
-  encodeReplayBinary,
-  encodeReplayJson,
   replayHeaderFromLaunchSpec,
-  verifyReplay,
   type ReplayFileV4,
 } from '@sim/replay';
 import { stepWorld } from '@sim/step';
@@ -64,8 +59,10 @@ import {
   type SerializedWorldState,
   type WorldState,
 } from '@sim/state/world';
-import { applyDraftCommandToWorld } from '@sim/systems/progression';
-import { campaignBotInput, createV07WorldInit, launchSpecFromWorldInit, pickRefitOfferForBot } from './bots/campaignBots';
+import { popcount } from './bots/botMath';
+import { campaignBotInput, pickRefitOfferForBot } from './bots/campaignBots';
+import { expectReplayRoundTrips } from './helpers/replayVerify';
+import { createV07WorldInit, launchSpecFromWorldInit } from './helpers/worldInit';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -159,17 +156,6 @@ function resolveRefitBay(world: WorldState, commands: DraftCommand[], recorder: 
     recorder?.recordDraftCommand(cmd);
   }
   return applied.length > 0;
-}
-
-/** Re-simulates a recorded Classic replay from tick 0 (mirrors `GameController.verifyReplay`). */
-function verifyClassicReplay(replay: ReplayFileV4) {
-  return verifyReplay(
-    replay,
-    (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: replay.launchSpec.maxSectorIndex }),
-    (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
-    (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
-    CONTENT_REGISTRY.contentHash,
-  );
 }
 
 /* --- World invariants                                               --- */
@@ -530,18 +516,7 @@ function expectReplayVerifies(flight: CampaignFlight, label: string): void {
   expect(replay.draftCommands, `${label} draft commands`).toEqual(flight.draftCommands);
   expect(replay.finalStateHash, `${label} finalStateHash`).toBe(flight.stateHash);
 
-  const fromJson = decodeReplayJson(encodeReplayJson(replay));
-  const fromBinary = decodeReplayBinary(encodeReplayBinary(replay));
-  expect(fromJson, `${label} JSON round-trip`).toEqual(replay);
-  expect(fromBinary, `${label} FSHK round-trip`).toEqual(replay);
-  for (const [codec, decoded] of [['JSON', fromJson], ['FSHK', fromBinary]] as const) {
-    expect(verifyClassicReplay(decoded), `${label} ${codec} verifyReplay`).toEqual({
-      ok: true,
-      mismatchTick: -1,
-      expectedHash: replay.finalStateHash,
-      actualHash: replay.finalStateHash,
-    });
-  }
+  expectReplayRoundTrips(replay, label);
 }
 
 /* ------------------------------------------------------------------ */
@@ -723,6 +698,13 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
     flights.set(weaponId, flight);
     return flight;
   };
+  // Both suites below assert the shared first flight's replay; whichever runs first pays for the re-simulation.
+  const verifiedFirstFlights = new Set<WeaponId>();
+  const expectFirstFlightVerifies = (weaponId: WeaponId): void => {
+    if (verifiedFirstFlights.has(weaponId)) return;
+    expectReplayVerifies(flightFor(weaponId), `${weaponId} run 1`);
+    verifiedFirstFlights.add(weaponId);
+  };
 
   for (const weaponId of ALL_SIX_WEAPONS) {
     it(`${weaponId}: clears classic_s1 -> ... -> classic_s10 -> Victory (trueClear), all 9 unique bosses (S1 no-boss), ZERO timeouts, all 9 Refit Bays auto-resolved, pure Score banked at every hand-over`, { timeout: 180_000 }, () => {
@@ -789,7 +771,7 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
       expect(flight.stats.linkedMounts, summary).toBe(flight.stats.linkedHulls * 2);
       expect(flight.stats.weldedTicks, summary).toBeGreaterThan(0);
       // The recorded 10-stage replay (draft commands included) re-verifies bit-identically through both codecs.
-      expectReplayVerifies(flight, weaponId);
+      expectFirstFlightVerifies(weaponId);
     });
   }
 
@@ -812,21 +794,11 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
       expect(second.replay?.draftCommands, `${summary} deterministic draft stream`).toEqual(first.replay?.draftCommands);
       expect(second.replay?.finalStateHash, `${summary} deterministic replay hash`).toBe(first.replay?.finalStateHash);
       // Both independent recordings re-verify to the same live hash through JSON + FSHK.
-      expectReplayVerifies(first, `${weaponId} run 1`);
+      expectFirstFlightVerifies(weaponId);
       expectReplayVerifies(second, `${weaponId} run 2`);
     });
   }
 });
-
-function popcount(mask: number): number {
-  let n = mask;
-  let count = 0;
-  while (n !== 0) {
-    n &= n - 1;
-    count += 1;
-  }
-  return count;
-}
 
 /* ------------------------------------------------------------------ */
 /* (c) All-10-Stage Live Tilemap Alignment & Smoke Gate               */

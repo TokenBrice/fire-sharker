@@ -38,12 +38,7 @@ import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import {
   ReplayRecorder,
   buildWorldFromLaunchSpec,
-  decodeReplayBinary,
-  decodeReplayJson,
-  encodeReplayBinary,
-  encodeReplayJson,
   replayHeaderFromLaunchSpec,
-  verifyReplay,
   type ReplayFileV4,
 } from '@sim/replay';
 import { allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
@@ -56,13 +51,14 @@ import { applyDraftCommandToWorld, resolveCratePickup } from '@sim/systems/progr
 import { initSectorTimeline, spawnEnemyFromEvent } from '@sim/systems/timeline';
 import {
   campaignBotInput,
-  createV07WorldInit,
-  createWorldFromV07Init,
-  launchSpecFromWorldInit,
   pickRefitOfferForBot,
   runCampaignBot,
   type CampaignBotStyle,
 } from './bots/campaignBots';
+import { popcount } from './bots/botMath';
+import { KIT_BY_WEAPON } from './helpers/parBuild';
+import { expectReplayRoundTrips, verifyRecorded } from './helpers/replayVerify';
+import { createV07WorldInit, createWorldFromV07Init, launchSpecFromWorldInit } from './helpers/worldInit';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const ALL_SIX_WEAPONS: readonly WeaponId[] = WEAPON_PLANE_ORDER;
@@ -73,15 +69,6 @@ const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 14_400;
 const FULL_CAMPAIGN_MAX_TICKS = 105_000;
 const SEED = 20260301;
-/** Every plane's curated Doctrine Kit (5 Overhauls + 8 chassis-legal Modules). */
-const KIT_BY_WEAPON: Readonly<Record<WeaponId, keyof typeof DOCTRINE_KITS>> = {
-  wpn_spread: 'kit_spread_buckshot',
-  wpn_flame: 'kit_flame_lance',
-  wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_vector',
-  wpn_flamer: 'kit_flamer_dragon',
-  wpn_chakram: 'kit_chakram_sawlance',
-};
 /** Boss TTK floor: even the peak Lv 6 build must keep Otakebi above 15 s (900t). */
 const MIN_PEAK_BOSS_TTK_TICKS = 900;
 
@@ -130,16 +117,6 @@ function sectorFixedRawMedals(sector: SectorDef): number {
 /** v0.8 D6: run out any world-frozen hit-stop (boss part breaks, heavy kills) so the next step is a live tick. */
 function drainHitStop(world: WorldState, registry: Parameters<typeof stepWorld>[3], maxSectorIndex: number): void {
   while (world.hitStopTicks > 0) stepWorld(world, 0, 0, registry, { maxSectorIndex });
-}
-
-function popcount(mask: number): number {
-  let n = mask;
-  let count = 0;
-  while (n !== 0) {
-    n &= n - 1;
-    count += 1;
-  }
-  return count;
 }
 
 function makeQuietRegistry(sectorId: SectorId = 'sec_5_frostbound_perimeter') {
@@ -234,16 +211,6 @@ function recordBotRun(spec: LaunchRunSpecV4, style: CampaignBotStyle, maxTicks: 
     if (bombsUsedBeforeBoss === 0 && world.boss.active) bombsUsedBeforeBoss = world.players[0].stats.bombsUsed;
   }
   return { replay: recorder.finalize(computeStateHash(world)), world, draftCommands };
-}
-
-function verifyRecorded(replay: ReplayFileV4) {
-  return verifyReplay(
-    replay,
-    (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: replay.launchSpec.maxSectorIndex }),
-    (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
-    (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
-    CONTENT_REGISTRY.contentHash,
-  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -900,10 +867,7 @@ describe('WT4A Refit Bay Chain, Threat 5 Offer & verifyReplay Determinism', () =
       expect(replay.inputs).toHaveLength(2 * world.tick);
       expect(replay.finalStateHash).toBe(computeStateHash(world));
 
-      for (const decoded of [decodeReplayJson(encodeReplayJson(replay)), decodeReplayBinary(encodeReplayBinary(replay))]) {
-        expect(decoded).toEqual(replay);
-        expect(verifyRecorded(decoded), cfg.label).toEqual({ ok: true, mismatchTick: -1, expectedHash: replay.finalStateHash, actualHash: replay.finalStateHash });
-      }
+      expectReplayRoundTrips(replay, cfg.label);
       // A swapped Overhaul card on the recorded chain breaks the hash chain.
       const swapped: ReplayFileV4 = {
         ...replay,

@@ -40,6 +40,7 @@ import type { PlayerState, WorldState } from '../state/world';
 import { pushActiveSlowFields } from './actives';
 import { clearSlowFields, jamTimerAdvances } from './overhaulCore';
 import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
+import { nearestAlivePilot } from './simQueries';
 import { ACE_AMBUSH_DASH_MULT_FX, ACE_AMBUSH_EXIT_MIN_FX, ACE_LOOP_MIN_SPEED_FX } from './spawnLeadIn';
 import { liveFenceEndpoint, segmentHitsSolidWall, trophyThermalSlowActive, trophyThermalSlowBpsAt } from './stageMechanics';
 import { threatRankDef } from './threat';
@@ -48,6 +49,7 @@ import {
   FAMILY_FLIGHT,
   ownedRank,
   SHOT_BEHAVIOR,
+  WALL_BANK_MARGIN_FX,
   WEAPON_BEHAVIORS,
   stepPilotOverhaulShots,
   type V07ShotEmitterContext,
@@ -310,22 +312,6 @@ export function computeBeamMaxAgeTicks(attack: EnemyAttackDef, speedFx: number, 
   return DEFAULT_STATIC_BEAM_DURATION_TICKS;
 }
 
-function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState | null {
-  let best: PlayerState | null = null;
-  let bestDistSq = 0;
-  for (const p of world.players) {
-    if (!p.active || p.status !== 'Alive') continue;
-    const dx = p.x - x;
-    const dy = p.y - y;
-    const distSq = dx * dx + dy * dy;
-    if (best === null || distSq < bestDistSq) {
-      best = p;
-      bestDistSq = distSq;
-    }
-  }
-  return best;
-}
-
 /**
  * Refit v2 decoy seam: aim point for a non-boss, non-boss-add `'aimed'` volley. Starts at `target` and switches to
  * the nearest live Phantom Echo (`echoTicks > 0` on an Alive pilot) when one is closer to the muzzle than `target`.
@@ -348,9 +334,6 @@ function resolveAimPoint(world: WorldState, originX: number, originY: number, ta
   }
 }
 
-/** Wall-bank margin for RICOCHET wall reflection (4 px). */
-const WALL_BANK_MARGIN_FX = 1_024;
-
 /**
  * Wall-bank reflection (`ricochetRemaining > 0`) for Shrike Wall-Bank and Chakram Ricochet Slingshot.
  * Roster v2 removes passive full-screen enemy-homing across the entire roster.
@@ -372,8 +355,8 @@ function stepHomingAndRicochetShots(world: WorldState): void {
 }
 
 /**
- * Single movement owner for player shots: N1 fuses + N2 planted anchors advance first (trigger-before-free),
- * then flying `STANDARD` / `FUSE` / `ANCHOR` shots move and cull, then each pilot's N3 orbiters take their
+ * Single movement owner for player shots: N2 planted anchors advance first,
+ * then flying `STANDARD` / `ANCHOR` shots move and cull, then each pilot's N3 orbiters take their
  * one orbit step (`SHOT_BEHAVIOR.ORBIT` is never moved here). Same-tick children (`spawnedTick === tick`)
  * are activated by the collision pass, not here.
  */

@@ -53,24 +53,11 @@ import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { spawnLeadIn, spawnEnemyFromEvent, type AnySpawnEventDef } from '@sim/systems/timeline';
 import { runHumanTelemetry } from './bots/balanceHarness';
-import { createCampaignWorld, createV07WorldInit } from './bots/campaignBots';
+import { createCampaignWorld, createV07WorldInit, QUIET_SECTOR_1 } from './helpers/worldInit';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
-
-const QUIET_SECTOR_1: SectorDef = {
-  id: 'sec_1_emerald_foothills',
-  index: 0,
-  actIndex: 1,
-  trackId: 'bgm_sector1',
-  bossTrackId: 'bgm_boss1',
-  techTier: 1,
-  bossId: 'boss_s1_colossus',
-  clearNoHitBonusScore: 100,
-  clearXpReward: 50,
-  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
-};
 
 const QUIET_REGISTRY: ContentRegistry = {
   ...CONTENT_REGISTRY,

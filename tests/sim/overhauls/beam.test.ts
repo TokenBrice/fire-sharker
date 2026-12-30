@@ -14,14 +14,14 @@ import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { allocEnemy, allocEnemyBullet, allocPlayerShot, enemyJammedAt, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { FUSE_PAYLOAD, WEAPON_BEHAVIORS, type V07ShotSlotView, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
 import {
-  getOverhaulContext,
   overhaulBossFloorTargetBps,
   overhaulBossPeakTargetBps,
   overhaulBossTargetBps,
 } from '@sim/systems/weapons/shared';
-import { createV07WorldInit } from '../bots/campaignBots';
+import { createV07WorldInit } from '../helpers/worldInit';
 import { createTestRegistry } from '../helpers/testRegistry';
 
 const bit = (id: WeaponUpgradeId): number => 1 << WEAPON_UPGRADES[id].bit;
@@ -156,11 +156,11 @@ function freshPrimary(world: WorldState): V07ShotSlotView {
 }
 
 function condition(r: Rig, shot: V07ShotSlotView, e: EnemySlot): number {
-  return HANDLER.bossConditionBps!(getOverhaulContext(r.world, CONTENT_REGISTRY), r.p, shot, e);
+  return HANDLER.bossConditionBps!(getLiveOverhaulContext(r.world, CONTENT_REGISTRY), r.p, shot, e);
 }
 
 function stageDamage(r: Rig, shot: V07ShotSlotView, e: EnemySlot, dmg: number): number {
-  return HANDLER.hitDamageSub(getOverhaulContext(r.world, CONTENT_REGISTRY), r.p, shot, e, dmg);
+  return HANDLER.hitDamageSub(getLiveOverhaulContext(r.world, CONTENT_REGISTRY), r.p, shot, e, dmg);
 }
 
 const FIRE = INPUT_BIT.FIRE;
@@ -341,7 +341,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     const charge = bomb.p.overhaulRegs[REG_CHARGE]!;
     bomb.p.status = 'PendingDeathbomb';
     bomb.p.focused = false;
-    WEAPON_BEHAVIORS.wpn_beam.stepPilot(getOverhaulContext(bomb.world, CONTENT_REGISTRY), bomb.p);
+    WEAPON_BEHAVIORS.wpn_beam.stepPilot(getLiveOverhaulContext(bomb.world, CONTENT_REGISTRY), bomb.p);
     expect(bomb.p.overhaulRegs[REG_CHARGE]).toBe(charge);
     const none = rig(RAIL_2);
     none.p.overhaulRegs[REG_CHARGE] = 30;
@@ -550,7 +550,7 @@ describe('PL-7 ARC (ROLE)', () => {
     const submerged = foe(r.world, { xPx: 110, yPx: 300, hpSub: 1_000_000, layer: 'air' });
     submerged.submergedState = 1;
     r.world.tick = 12;
-    HANDLER.stepPilot(getOverhaulContext(r.world, QUIET), r.p);
+    HANDLER.stepPilot(getLiveOverhaulContext(r.world, QUIET), r.p);
     expect(submerged.hpSub).toBe(1_000_000);
     expect(submerged.jamUntilTick).toBe(0);
     expect(enemyJammedAt(submerged, r.world.tick)).toBe(false);

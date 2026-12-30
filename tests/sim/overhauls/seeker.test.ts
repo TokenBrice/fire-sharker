@@ -49,10 +49,10 @@ import {
   type WorldState,
 } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
+import { getLiveOverhaulContext } from '@sim/systems/combat';
 import {
   SEEKER_BEHAVIOR,
   SHOT_BEHAVIOR,
-  getOverhaulContext,
   overhaulBossFloorTargetBps,
   overhaulBossPeakTargetBps,
   type V07ShotSlotView,
@@ -60,7 +60,7 @@ import {
   type WeaponBehaviorHandler,
 } from '@sim/systems/weapons/index';
 import { SEEKER_REG, activeWaspPodCount } from '@sim/systems/weapons/seeker';
-import { createV07WorldInit } from '../bots/campaignBots';
+import { createV07WorldInit } from '../helpers/worldInit';
 import { createTestRegistry } from '../helpers/testRegistry';
 
 const PX = 256;
@@ -236,7 +236,7 @@ function measureBossDamage(
     const ex = part.x;
     const ey = part.y;
     let measured = 0;
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     for (let t = 0; t < 360; t++) {
       if (opts.triggerGraze === true && t % 60 === 0) {
         const b = spawnBullet(world, 135, 346, { ordnance: 'none' });
@@ -370,7 +370,7 @@ describe('VX-5 Volt Wasp base weapon — Volt Wing-Pods', () => {
     tp.prevX = tp.x;
     tp.prevY = tp.y;
     tp.x = fxFromInt(240);
-    SEEKER_BEHAVIOR.stepPilot(getOverhaulContext(tele, TABLES), tp);
+    SEEKER_BEHAVIOR.stepPilot(getLiveOverhaulContext(tele, QUIET), tp);
     expect(tp.podTrailX).toHaveLength(POD_TRAIL_SAMPLES);
     expect(tp.podPosX[0]!).toBeGreaterThan(fxFromInt(180));
   });
@@ -499,7 +499,7 @@ describe('VECTOR (0 FOCUS) — Pincer Lock / Crossfire Lattice / Focus Array', (
     expect(angFor(3)).toBe(-angFor(2));
 
     // Same-tick dedupe on stage armor shred; boss parts never shredded.
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const stageFoe = spawnEnemy(world, 135, 200, { armorBps: 5_000 });
     const bossPart = spawnEnemy(world, 135, 180, { bossPart: true, armorBps: 5_000 });
@@ -652,7 +652,7 @@ describe('WHIP (1 FLIGHT) — Pendulum Whip / Brake Snap / Volt Overdrive', () =
   it('Volt Overdrive: graze grants 120t +15% cadence and 12t non-boss volt arcs (0 boss arc damage) while staying inside D-076 boss band', () => {
     const world = makeWorld(fam(1, 3), { level: 6, xPx: 135, yPx: 300 });
     const p = world.players[0];
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const grazeBullet = spawnBullet(world, 135, 300, { ordnance: 'none' });
     SEEKER_BEHAVIOR.onGraze(ctx, p, grazeBullet);
     grazeBullet.active = false;
@@ -671,7 +671,7 @@ describe('WHIP (1 FLIGHT) — Pendulum Whip / Brake Snap / Volt Overdrive', () =
     // Cadence bonus: firing for 120t during Overdrive emits ~15% more volleys than bare Lv 6 (30 volleys -> ~34-35).
     const countVolleys = (overdrive: boolean): number => {
       const w = makeWorld(overdrive ? fam(1, 3) : 0, { level: 6 });
-      const c = getOverhaulContext(w, TABLES);
+      const c = getLiveOverhaulContext(w, QUIET);
       if (overdrive) {
         const b = spawnBullet(w, 135, 300, { ordnance: 'none' });
         SEEKER_BEHAVIOR.onGraze(c, w.players[0], b);
@@ -798,7 +798,7 @@ describe('boss condition, 12 legal end builds & 2-run determinism', () => {
       stepWorld(w, focused ? FOCUS : FIRE, 0, QUIET);
       const s = ownPrimaries(w)[0]!;
       const e = spawnEnemy(w, 135, 160, { bossPart: true });
-      return SEEKER_BEHAVIOR.bossConditionBps!(getOverhaulContext(w, TABLES), w.players[0], s, e);
+      return SEEKER_BEHAVIOR.bossConditionBps!(getLiveOverhaulContext(w, QUIET), w.players[0], s, e);
     };
     expect(evalCond(false, false)).toBe(0);
     expect(evalCond(true, false)).toBe(5_000);
@@ -919,7 +919,7 @@ describe('boss condition, 12 legal end builds & 2-run determinism', () => {
       spawnEnemy(world, 120, 180, { armorBps: 4_000 });
       spawnEnemy(world, 170, 200);
       spawnBullet(world, 150, 240, { ordnance: 'missile' });
-      const ctx = getOverhaulContext(world, TABLES);
+      const ctx = getLiveOverhaulContext(world, QUIET);
       const hashes: number[] = [];
       for (let t = 0; t < 240; t++) {
         if (t === 90) {
@@ -998,7 +998,7 @@ describe('v0.9.0 Phase 1 Volt Wasp regressions', () => {
       if (c.hidden === true) foe.bossPresence = 1;
       if (c.submerged === true) foe.submergedState = 1;
       p.stillTicks = 8;
-      SEEKER_BEHAVIOR.stepPilot(getOverhaulContext(world, TABLES), p);
+      SEEKER_BEHAVIOR.stepPilot(getLiveOverhaulContext(world, QUIET), p);
       expect(p.overhaulRegs[SEEKER_REG.BRAKE_ARMED], c.label).toBe(0);
       expect(enemyJammedAt(foe, world.tick), c.label).toBe(c.jams);
     }
@@ -1008,7 +1008,7 @@ describe('v0.9.0 Phase 1 Volt Wasp regressions', () => {
     for (const lock of ['runway', 'victory'] as const) {
       const world = makeWorld(fam(1, 2), { level: 4, xPx: 100, yPx: 240 });
       const p = world.players[0];
-      const ctx = getOverhaulContext(world, TABLES);
+      const ctx = getLiveOverhaulContext(world, QUIET);
       const setLock = (on: boolean): void => {
         if (lock === 'runway') world.timeline.takeoffTicksRemaining = on ? 60 : 0;
         else world.timeline.sectorClearInvuln = on;
@@ -1036,7 +1036,7 @@ describe('v0.9.0 Phase 1 Volt Wasp regressions', () => {
     const p = world.players[0];
     const kinds: unknown[] = [];
     const ctx = {
-      ...getOverhaulContext(world, TABLES),
+      ...getLiveOverhaulContext(world, QUIET),
       nonBossSplash: (...args: unknown[]): number => {
         kinds.push(args[7]);
         return 0;

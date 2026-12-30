@@ -1,6 +1,6 @@
 /**
  * Player weapons (Step 4): the 6 weapon-bound aircraft fire their Lv 1–6 tier through
- * `WEAPON_BEHAVIORS` (Overhaul plan + N1/N2/N3 primitives), with exact fractional cadence
+ * `WEAPON_BEHAVIORS` (Overhaul plan + N2/N3 primitives), with exact fractional cadence
  * (`cadenceAccumBps`), the +20% fractional Cryo chill cooldown, victory / takeoff ceasefire
  * and the Point-Defense Drone module (ordnance-only interceptor darts). A live Phantom Echo moves the
  * volley origin to the hologram (the drone stays on the plane). Weapon swap and every v0.6 wingman / Swarm
@@ -33,13 +33,13 @@ const DRONE_MAX_AGE_TICKS = 30;
 const VOLLEYS: [OverhaulVolleyState, OverhaulVolleyState] = [
   {
     coneBps: BPS_ONE, speedBps: BPS_ONE, extraPierce: 0, ordnanceBreaker: false, armorPenBps: 0, wallBounces: 0,
-    nozzlePairDelta: 0, cadenceBonusBps: 0, tierTotalDmgSub: 0, volleyOrdinal: 0, flags: 0, sweepPeriodTicks: 0,
-    sweepArcBonusAng: 0, coastTicks: 0, turnRateBonusAng: 0, rank0: 0, rank1: 0, rank2: 0, microsPerVolley: 0, microCounter: 0,
+    cadenceBonusBps: 0, tierTotalDmgSub: 0, volleyOrdinal: 0, flags: 0, sweepPeriodTicks: 0,
+    sweepArcBonusAng: 0, rank0: 0, rank1: 0, rank2: 0,
   },
   {
     coneBps: BPS_ONE, speedBps: BPS_ONE, extraPierce: 0, ordnanceBreaker: false, armorPenBps: 0, wallBounces: 0,
-    nozzlePairDelta: 0, cadenceBonusBps: 0, tierTotalDmgSub: 0, volleyOrdinal: 0, flags: 0, sweepPeriodTicks: 0,
-    sweepArcBonusAng: 0, coastTicks: 0, turnRateBonusAng: 0, rank0: 0, rank1: 0, rank2: 0, microsPerVolley: 0, microCounter: 0,
+    cadenceBonusBps: 0, tierTotalDmgSub: 0, volleyOrdinal: 0, flags: 0, sweepPeriodTicks: 0,
+    sweepArcBonusAng: 0, rank0: 0, rank1: 0, rank2: 0,
   },
 ];
 

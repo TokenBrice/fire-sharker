@@ -13,9 +13,9 @@ import {
   decodeReplayBinary,
   decodeReplayJson,
   encodeReplayBinary,
-  encodeReplayJson,
   verifyReplay,
   type ReplayFileV4,
+  type ReplayVerifyResult,
 } from '@sim/replay';
 import { stepWorld } from '@sim/step';
 import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
@@ -40,6 +40,7 @@ import {
   type Sector1BotResult,
   type Sector1BotStyle,
 } from './bots/sector1Bots';
+import { expectReplayRoundTrips } from './helpers/replayVerify';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 
@@ -53,6 +54,11 @@ const MASTERED_CLEAR_MAX_TICKS = 9_600;
 /** Sector 1 pays a few tens of thousands of Score on a clean clear (every former Salvage yield is Score). */
 const MIN_S1_SCORE = 10_000;
 const TIMING_GATE_SEEDS = [GOLDEN_REPLAY_SEED, 1, 777] as const;
+
+/** Re-simulates a Sector 1 replay through the sector's own exported step / world / draft functions. */
+function verifySector1Replay(replay: ReplayFileV4): ReplayVerifyResult {
+  return verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash);
+}
 
 /** Steps `world` with a bot policy until `toTick`, resolving Refit Bays with the deterministic bot pick. */
 function runBotUntil(style: Sector1BotStyle, world: WorldState, toTick: number, commands: DraftCommand[] = []): void {
@@ -155,25 +161,18 @@ describe('v0.7 determinism gate', () => {
   it('JSON and FSHK binary codecs round-trip and verify against a fresh re-simulation', { timeout: 120_000 }, () => {
     for (const run of [runBaselineBot, runMasteredBot]) {
       const { replay } = run(SEED);
-      expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
-
-      const json = decodeReplayJson(encodeReplayJson(replay));
-      expect(json).toEqual(replay);
-      expect(verifyReplay(json, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash)).toMatchObject({ ok: true, mismatchTick: -1 });
+      const { fromBinary: binary } = expectReplayRoundTrips(replay, run.name, verifySector1Replay);
 
       const bytes = encodeReplayBinary(replay);
       expect(Array.from(bytes.subarray(0, 4))).toEqual([0x46, 0x53, 0x48, 0x4b]);
       expect(bytes[4]).toBe(4);
-      const binary = decodeReplayBinary(bytes);
-      expect(binary).toEqual(replay);
-      expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
 
       // A single flipped checkpoint hash must be caught at exactly that tick.
       const tampered: ReplayFileV4 = {
         ...binary,
         checkpointHashes: binary.checkpointHashes.map((cp, i) => (i === 2 ? { ...cp, hash: (cp.hash ^ 1) >>> 0 } : cp)),
       };
-      const verdict = verifyReplay(tampered, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash);
+      const verdict = verifySector1Replay(tampered);
       expect(verdict.ok).toBe(false);
       expect(verdict.mismatchTick).toBe(2 * CHECKPOINT_INTERVAL);
       expect(verdict.actualHash).toBe(binary.checkpointHashes[2]!.hash);
@@ -306,9 +305,8 @@ describe('v0.7 determinism gate', () => {
     expect(replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
     expect(replay.launchSpec.weapons).toEqual(['wpn_spread', null]);
     expect(replay.finalSectorIndex).toBe(0);
-    expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash)).toMatchObject({ ok: true, mismatchTick: -1 });
+    expectReplayRoundTrips(replay, 'golden Sector 1', verifySector1Replay);
     expect(replay.finalStateHash).toBe(runMasteredBot(GOLDEN_REPLAY_SEED).stateHash);
-    expect(verifyReplay(decodeReplayBinary(encodeReplayBinary(replay)), sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
   });
 });
 

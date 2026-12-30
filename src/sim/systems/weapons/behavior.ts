@@ -2,9 +2,7 @@
  * Fire Sharker v0.7 — Modular Weapon Overhaul behavior contracts (IMPLEMENTATION_PLAN_V0.7 §2.2 / §3.1,
  * Phase 1 Wave 1.2 Seat 1B).
  *
- * Dark-launched: nothing outside `src/sim/systems/weapons/` imports this module until Wave 3.1A wires
- * `WEAPON_BEHAVIORS` into `fireWeapon` / `stepShotsVsEnemies` / `stepPlayerShots`. Every content table
- * arrives through the registry-shaped `V07WeaponTables` argument (type-only content imports), so
+ * Every content table arrives through the registry-shaped `V07WeaponTables` argument (type-only content imports), so
  * `CONTENT_HASH` stays the only sim content surface.
  *
  * Zero-GC: handlers write into caller-preallocated structs (`OverhaulVolleyState`) and never allocate on
@@ -31,7 +29,7 @@ export const SHOT_BEHAVIOR = {
 } as const;
 export type ShotBehaviorKind = (typeof SHOT_BEHAVIOR)[keyof typeof SHOT_BEHAVIOR];
 
-/** `PlayerShotSlot.fuseMode` bitmask (N1 `FUSE`). */
+/** `PlayerShotSlot.fuseMode` bitmask. The N1 trigger runtime is retired: live shots stay `NONE`, the field keeps schema 10. */
 export const FUSE_MODE = {
   NONE: 0,
   /** Proximity trigger against non-boss enemies only. */
@@ -43,9 +41,8 @@ export const FUSE_MODE = {
   /** Trigger on first impact. */
   ON_HIT: 8,
 } as const;
-export type FuseModeKind = (typeof FUSE_MODE)[keyof typeof FUSE_MODE];
 
-/** `PlayerShotSlot.fusePayloadKind` — what a triggered fuse spawns (children always `genDepth = 1`). */
+/** `PlayerShotSlot.fusePayloadKind`: child lineage. Only `SPLIT` (Prism rays) is live; the other codes are reserved. */
 export const FUSE_PAYLOAD = {
   NONE: 0,
   /** Non-boss shard fan (Flak Burst, Cinder Burst, Plasma plumes). */
@@ -68,17 +65,11 @@ export type AnchorStateKind = (typeof ANCHOR_STATE)[keyof typeof ANCHOR_STATE];
 
 /** `OverhaulVolleyState.flags` bits resolved by `planVolley`. */
 export const VOLLEY_FLAG = {
-  /** This volley fires its every-Nth special projectile (Plasma Bolt / Supernova / Solar Flare / Rail Cannon / Sunspear). */
-  SPECIAL: 1,
   /** All tendrils lock forward this volley (Dragon Breath). */
   LOCK_FORWARD: 2,
-  /** This volley is an oversized core (Supernova Crown / Solar Flare). */
-  OVERSIZED_CORE: 4,
-  /** Solar Flare volley: the oversized core plants an N2 anchor when it bursts. */
-  SOLAR: 8,
 } as const;
 
-/** Per-pilot concurrency caps (N1 / N2 / N3). */
+/** Per-pilot concurrency caps (N2 / N3). */
 export const MAX_ANCHORS_PER_PILOT = 4;
 export const MAX_ORBITERS_PER_PILOT = 6;
 /** Absolute orbiter ceiling the stepper tolerates even under illegal / dual orbit sources. */
@@ -86,7 +77,7 @@ export const ORBITER_HARD_CEILING = 12;
 export const MAX_FUSE_GEN_DEPTH = 1;
 /** N2 merge-refresh radius: a new anchor within 16 px refreshes the existing one. */
 export const ANCHOR_MERGE_RADIUS_FX = 4_096;
-/** N2 / N1 Flamer payloads are clamped inside `[16 px, PLAYFIELD_H_PX - 16 px]` so they never plant off-screen. */
+/** N2 anchors are clamped inside `[16 px, PLAYFIELD_H_PX - 16 px]` so they never plant off-screen. */
 export const ANCHOR_SCREEN_MARGIN_FX = 4_096;
 /** `PlayerShotSlot.hitUids` strict capacity (ring overwrite on persistent orbiters). */
 export const MAX_SHOT_HIT_UIDS = 8;
@@ -97,12 +88,12 @@ export const MAX_SHOT_HIT_UIDS = 8;
 
 /**
  * Flat v0.7 `PlayerShotSlot` Overhaul extension (§3.1): `pools.ts` carries these fields natively and
- * `resetSlot` zeroes them on every claim; `initV07ShotFields` (shared.ts) stamps the owner mask and spawn tick.
+ * `resetSlot` zeroes them on every claim; the live context's `spawnShot` stamps the owner mask and spawn tick.
  */
 export interface V07ShotSlotView extends PlayerShotSlot {
   /** Copy of the owner's Overhaul mask at spawn (hit-time card lookups; inherited by children). */
   upgradeMask: number;
-  /** 0 = primary, 1 = N1 child (children never fuse again). */
+  /** 0 = primary, 1 = child. */
   genDepth: number;
   /** Ordnance-only interceptor: 0 enemy / boss damage, 0 standard bullet erasure. */
   isInterceptor: boolean;
@@ -212,8 +203,6 @@ export interface OverhaulVolleyState {
   armorPenBps: number;
   /** Extra side-wall bounces on primaries. */
   wallBounces: number;
-  /** Signed change to outer nozzle pairs (Sunspear trades -1 pair on `VOLLEY_FLAG.SPECIAL` volleys). */
-  nozzlePairDelta: number;
   /** Fire cadence bonus (bps) applied through `cadenceAccumBps`. */
   cadenceBonusBps: number;
   /** Σ `damageSub × count` over the base tier emitters — the normalization base for bonus projectiles. */
@@ -226,17 +215,10 @@ export interface OverhaulVolleyState {
   sweepPeriodTicks: number;
   /** Flamer sweep outer-arc bonus (Angle1024). */
   sweepArcBonusAng: number;
-  /** Unused launch-coast override slot (0 = default; kept on `OverhaulVolleyState` for zero-GC pool callers). */
-  coastTicks: number;
-  /** Seeker turn-rate bonus (Angle1024 per tick). */
-  turnRateBonusAng: number;
   /** Owned rank per Overhaul family (`0` = unowned, `1..3`). */
   rank0: number;
   rank1: number;
   rank2: number;
-  /** Seeker every-Nth-micro fallback: micro emitters in this volley and the running micro ordinal. */
-  microsPerVolley: number;
-  microCounter: number;
 }
 
 /** Caller-resolved per-volley parameters handed to `fire` (mirrors the v0.6 `fireWeapon` locals). */
@@ -258,7 +240,6 @@ export function resetOverhaulVolley(out: OverhaulVolleyState, tierDef: WeaponTie
   out.ordnanceBreaker = false;
   out.armorPenBps = 0;
   out.wallBounces = 0;
-  out.nozzlePairDelta = 0;
   out.cadenceBonusBps = 0;
   let total = 0;
   for (const em of tierDef.emitters) total += em.damageSub * em.count;
@@ -267,13 +248,9 @@ export function resetOverhaulVolley(out: OverhaulVolleyState, tierDef: WeaponTie
   out.flags = 0;
   out.sweepPeriodTicks = 0;
   out.sweepArcBonusAng = 0;
-  out.coastTicks = 0;
-  out.turnRateBonusAng = 0;
   out.rank0 = 0;
   out.rank1 = 0;
   out.rank2 = 0;
-  out.microsPerVolley = 0;
-  out.microCounter = 0;
 }
 
 /** `V07ShotEmitterContext.damageSegment` flags. */
@@ -288,7 +265,7 @@ export const SEGMENT_FLAG = {
   BOSS_PARTS: 8,
 } as const;
 
-/** Positional spawn spec for `V07ShotEmitterContext.spawnShot` (flying shots; N1/N2/N3 tags are set on the returned slot). */
+/** Positional spawn spec for `V07ShotEmitterContext.spawnShot` (flying shots; N2/N3 tags are set on the returned slot). */
 export interface V07ShotSpawnSpec {
   readonly weaponId: WeaponId;
   readonly genDepth: number;
@@ -319,8 +296,7 @@ export interface V07ShotSpawnSpec {
 
 /**
  * Callbacks the behaviors use to touch the world. The live implementation lives in `combat.ts`
- * (`getLiveOverhaulContext`: secondary damage with the boss rail, non-boss splash, burn, arc chain,
- * ordnance cutting); `shared.ts` ships the standalone zero-GC implementation used by the unit tests.
+ * (`getLiveOverhaulContext`: secondary damage with the boss rail, non-boss splash, burn, arc chain, ordnance cutting).
  */
 export interface V07ShotEmitterContext {
   readonly world: WorldState;
@@ -357,8 +333,6 @@ export interface V07ShotEmitterContext {
   cutOrdnance(p: V07PilotWeaponView, b: EnemyBulletSlot): boolean;
   /** Nearest live non-boss enemy inside `radiusFx` of (`xFx`, `yFx`), skipping `excludeUids` and closed shutters. */
   findNonBossEnemy(xFx: number, yFx: number, radiusFx: number, excludeUids?: readonly number[]): EnemySlot | null;
-  /** Nearest destructible ordnance inside `radiusFx` of (`xFx`, `yFx`). */
-  findOrdnance(xFx: number, yFx: number, radiusFx: number): EnemyBulletSlot | null;
   /**
    * Chain lightning from (`fromXFx`, `fromYFx`): up to `hops` jumps within `rangeFx`, non-boss hops at
    * `hopBps` of `baseDmgSub`, at most `bossHopsMax` boss-part hops at `bossHopBps`. Returns bolts fired.
@@ -387,10 +361,6 @@ export interface V07ShotEmitterContext {
    * take 37.5% of the duration and turn immune for 120 ticks after; cores never jam. Returns true when it took.
    */
   jamEnemy(p: V07PilotWeaponView, e: EnemySlot, ticks: number, scaleBps: number): boolean;
-  /** MARKs `e` for pilot `p` for `ticks` (later expiry wins). */
-  markEnemy(p: V07PilotWeaponView, e: EnemySlot, ticks: number): void;
-  /** True while `e` carries a live MARK from `p`. */
-  isMarkedBy(p: V07PilotWeaponView, e: EnemySlot): boolean;
   /**
    * Destroys ordnance `b` (like `cutOrdnance`) and spawns a non-boss `genDepth = 1` player shot of `damageSub` flying
    * from it back toward its launcher (`b.sourceEnemyUid`), or straight up when the launcher is gone. Returns the shot
@@ -412,10 +382,6 @@ export interface V07ShotEmitterContext {
     damageSub: number,
     flags: number,
   ): number;
-  /** Nearest live enemy inside `radiusFx` of (`xFx`, `yFx`) (0 = anywhere on-screen); boss parts only when `includeBossParts`. */
-  findEnemyNear(xFx: number, yFx: number, radiusFx: number, includeBossParts: boolean): EnemySlot | null;
-  /** Nearest destructible ordnance within `radiusFx` of either Alive pilot. */
-  nearestOrdnanceToAnyPilot(radiusFx: number): EnemyBulletSlot | null;
 }
 
 /**
@@ -429,13 +395,6 @@ export interface BossHitGeometry {
   ty: number;
   tr: number;
 }
-
-/** Proc throttle keys shared by the handlers. */
-export const PROC_KEY = {
-  CROWN_NOVA: 0,
-  SHOCK_WAKE: 1,
-  BUCKSHOT: 2,
-} as const;
 
 /* ------------------------------------------------------------------ */
 /* Behavior handler                                                    */
@@ -482,8 +441,6 @@ export interface WeaponBehaviorHandler {
    * before `settleKills` frees the slot). Dispatched on the burner's current weapon.
    */
   onBurnKill?(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, killed: EnemySlot): void;
-  /** N1 fuse fired: spawn the payload. Returns `true` when the primary keeps flying (FLAK boss continuation). */
-  onFuseTrigger(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): boolean;
   /** N2 anchor pulse tick (hit ring cleared before the call). */
   onAnchorPulse(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): void;
   /** Single movement owner for the pilot's N3 orbiters (called strictly once per tick). */
@@ -516,8 +473,8 @@ export interface WeaponBehaviorHandler {
   /**
    * Overhauls v3 (D-076) boss condition hook: the condition level (bps, `0..10_000`) of `shot` striking boss part `e`,
    * read right after `hitDamageSub`. The Overhaul boss target interpolates from the build's floor (`0`) to its peak
-   * (`10_000`); `overhaulBossConditionBps` clamps the result. Optional: without it (and in the base handler) the level
-   * is the fire-time stamp `shot.conditionBps`. Refine it here for hit-time conditions (point-blank distance, a
+   * (`10_000`); `overhaulBossConditionBps` clamps the result. Optional: without it the level is
+   * the fire-time stamp `shot.conditionBps`. Refine it here for hit-time conditions (point-blank distance, a
    * marked or beaconed target). Never model the condition in `bossVolleyExpectation` as well.
    */
   bossConditionBps?(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot): number;

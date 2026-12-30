@@ -56,8 +56,8 @@ import { stepWorld } from '@sim/step';
 import { isBossPartSurfacing, rescaleCoopBossForSoloSurvivor, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnSolidWall, WALL_SPAWN_TELEGRAPH_TICKS } from '@sim/systems/stageMechanics';
-import { WEAPON_BEHAVIORS, getOverhaulContext } from '@sim/systems/weapons/index';
-import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
+import { WEAPON_BEHAVIORS } from '@sim/systems/weapons/index';
+import { createV07WorldInit, createWorldFromV07Init } from './helpers/worldInit';
 import { createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
@@ -1443,7 +1443,7 @@ describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth
     expect(l.hpSub).toBe(100_000);
   });
 
-  it.each(['live', 'standalone', 'direct'])('S8 held mine: Tesla cuts deal ×1 and direct shots ×3 (%s)', (mode) => {
+  it.each(['tesla', 'direct'])('S8 held mine: Tesla cuts deal ×1 and direct shots ×3 (%s)', (mode) => {
     const reg = registryWith([]);
     const world = makeWorld(reg, 'boss_s8_storm_kraken', { weapon: 'wpn_beam' });
     settleEntry(world, reg);
@@ -1454,7 +1454,7 @@ describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth
     const hp = claw.hpSub;
     const [p, partner] = world.players;
     p.weaponLevel = 6;
-    const ctx = mode === 'standalone' ? getOverhaulContext(world, reg) : getLiveOverhaulContext(world, reg);
+    const ctx = getLiveOverhaulContext(world, reg);
     if (mode === 'direct') {
       spawnShot(world, mine.x, mine.y, 0, 0, mine.hpSub, { pierce: 0 });
       stepPlayerDamageAndKills(world, reg, ctx);

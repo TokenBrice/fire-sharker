@@ -107,14 +107,22 @@ import {
   partForm,
   rescaleCoopBossForSoloSurvivor,
 } from './boss';
-import { isMarkedBy, jamEnemy, markEnemy } from './overhaulCore';
+import { jamEnemy } from './overhaulCore';
+import {
+  circleHitsBox,
+  findLiveEnemyByUid,
+  isNonBossTarget,
+  nearestAlivePilot,
+  retireHeldOrdnanceOf,
+  segmentHitsRoundedBox,
+  segmentNearCircle,
+} from './simQueries';
 import { cancelBeamsForSource, despawnPilotAnchors, despawnPilotOrbiters } from './enemies';
 import {
   enemyIncomingDamageBps,
   fireEnemyVolleyAt,
   reflectorAnswers,
   hasLiveSolidWall,
-  segmentHitsRoundedBox,
   segmentHitsSolidWall,
   shotStoppedShortByWall,
   solidWallBlocksSegment,
@@ -148,7 +156,6 @@ import {
   overhaulBossHitScaleBps,
   damageSegmentWith,
   findEnemyNearIn,
-  nearestOrdnanceToAnyPilotIn,
   pushHitUidRing,
   reflectOrdnanceShot,
   type V07ShotEmitterContext,
@@ -209,11 +216,6 @@ function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
 }
 
-/** Increments pilot kill counter (overdrive windows are retired). */
-function recordPilotKill(p: PlayerState): void {
-  p.stats.kills += 1;
-}
-
 function bossCoreArmorMultBps(world: WorldState, registry: ContentRegistry): number {
   const bossId = world.boss.bossId;
   return bossId === null ? BOSS_CORE_ARMOR_MULT_BPS : (registry.bosses[bossId]?.coreArmorMultBps ?? BOSS_CORE_ARMOR_MULT_BPS);
@@ -246,6 +248,17 @@ function setPendingKillWeaponLevel(world: WorldState, uid: number, weaponLevel: 
     pendingKillWeaponLevels.set(world, map);
   }
   map.set(uid, weaponLevel);
+}
+
+/**
+ * Lethal-hit attribution, once the hit has landed: when `e` is at 0 HP, `p` takes the kill and `settleKills` reads the
+ * killing `weaponLevel`. Returns whether `e` is dead.
+ */
+function recordLethalHit(world: WorldState, e: EnemySlot, p: PlayerState, weaponLevel: number): boolean {
+  if (e.hpSub > 0) return false;
+  p.stats.kills += 1;
+  setPendingKillWeaponLevel(world, e.uid, weaponLevel);
+  return true;
 }
 
 function takePendingKillWeaponLevel(world: WorldState, uid: number): number {
@@ -300,17 +313,14 @@ function secondaryDamage(
   e.lastHitSource = source;
   if (shooter !== undefined) e.lastHitPilot = shooter.pilot;
   if (e.hpSub < 0) e.hpSub = 0;
-  if (e.hpSub <= 0 && shooter !== undefined) {
-    recordPilotKill(shooter);
-    setPendingKillWeaponLevel(world, e.uid, weaponLevel);
-  }
+  if (shooter !== undefined) recordLethalHit(world, e, shooter, weaponLevel);
   SECONDARY_DAMAGE_RESULT.armored = armored;
   SECONDARY_DAMAGE_RESULT.dealt = dmg;
   return SECONDARY_DAMAGE_RESULT;
 }
 
 /* ------------------------------------------------------------------ */
-/* Live Overhaul emitter context (N1 / N2 / N3 + card procs)            */
+/* Live Overhaul emitter context (N2 / N3 + card procs)                 */
 /* ------------------------------------------------------------------ */
 
 interface LiveContext extends V07ShotEmitterContext {
@@ -336,12 +346,6 @@ function arcSeenPush(uid: number): void {
     ARC_SEEN_UIDS[arcSeenCount] = uid;
     arcSeenCount += 1;
   }
-}
-
-/** v0.8 R1: a unit still sliding in on its spawn lead-in is intangible until its authored spawn tick. */
-function isNonBossTarget(e: EnemySlot): boolean {
-  // Core V2: a submerged breach-cycle unit is untouchable until it surfaces.
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
 }
 
 /**
@@ -379,21 +383,13 @@ function bulletCoveredByWall(world: WorldState, p: PlayerState, b: EnemyBulletSl
   return segmentHitsSolidWall(world, b.x, b.y, p.x, p.y);
 }
 
-/** Frees every claw-held mine `holderUid` still carries (its holder is being retired this very tick). */
-function retireHeldOrdnanceOf(world: WorldState, holderUid: number): void {
-  const bullets = world.pools.enemyBullets;
-  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
-    if (at(bullets, i).heldByEnemyUid === holderUid) freeSlot(bullets, i);
-  }
-}
-
 /** Frees every claw-held mine whose holder can no longer carry it: it died, left the field, or submerged. */
 function retireOrphanedHeldOrdnance(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
   for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active || b.heldByEnemyUid < 0) continue;
-    const holder = findEnemySlotByUid(world, b.heldByEnemyUid);
+    const holder = findLiveEnemyByUid(world, b.heldByEnemyUid);
     if (holder !== null && !enemyIntangible(holder)) continue;
     // A submerged claw lives on: it drops the mine and may grapple a fresh one once it surfaces.
     if (holder !== null) holder.grabHeldBulletUid = -1;
@@ -534,24 +530,6 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
       }
       return best;
     },
-    findOrdnance(xFx, yFx, radiusFx) {
-      let best: EnemyBulletSlot | null = null;
-      let bestDistSq = 0;
-      const liveBullets = world.pools.enemyBullets;
-      for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
-        const b = at(liveBullets, bi);
-        if (!b.active || b.ordnanceKind === 'none') continue;
-        if (!fxWithinRadius(xFx, yFx, b.x, b.y, radiusFx + b.radiusFx)) continue;
-        const dx = b.x - xFx;
-        const dy = b.y - yFx;
-        const distSq = dx * dx + dy * dy;
-        if (best === null || distSq < bestDistSq) {
-          best = b;
-          bestDistSq = distSq;
-        }
-      }
-      return best;
-    },
     arcChain(p, fromXFx, fromYFx, excludeUids, baseDmgSub, hops, rangeFx, hopBps, bossHopsMax, bossHopBps) {
       let fromX = fromXFx;
       let fromY = fromYFx;
@@ -608,23 +586,11 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
     jamEnemy(_p, e, ticks, jamScaleBps) {
       return jamEnemy(world, e, ticks, jamScaleBps);
     },
-    markEnemy(p, e, ticks) {
-      markEnemy(world, e, p.pilot, ticks);
-    },
-    isMarkedBy(p, e) {
-      return isMarkedBy(world, e, p.pilot);
-    },
     reflectOrdnance(p, b, damageSub) {
       return reflectOrdnanceShot(ctx, p, b, damageSub);
     },
     damageSegment(p, x0, y0, x1, y1, halfWidthFx, damageSub, flags) {
       return damageSegmentWith(ctx, p, x0, y0, x1, y1, halfWidthFx, damageSub, flags);
-    },
-    findEnemyNear(xFx, yFx, radiusFx, includeBossParts) {
-      return findEnemyNearIn(world, xFx, yFx, radiusFx, includeBossParts);
-    },
-    nearestOrdnanceToAnyPilot(radiusFx) {
-      return nearestOrdnanceToAnyPilotIn(world, radiusFx);
     },
   };
   return ctx;
@@ -667,29 +633,6 @@ function emitArmoredClink(world: WorldState, pilot: 0 | 1, x: number, y: number,
   clink.yFx = y;
   clink.value = uid;
   return true;
-}
-
-function findEnemySlotByUid(world: WorldState, uid: number): EnemySlot | null {
-  for (const e of world.pools.enemies) {
-    if (e.active && e.uid === uid && e.hpSub > 0) return e;
-  }
-  return null;
-}
-
-function nearestAlivePilotTo(world: WorldState, x: number, y: number): PlayerState | null {
-  let best: PlayerState | null = null;
-  let bestDistSq = 0;
-  for (const p of world.players) {
-    if (!p.active || p.status !== 'Alive') continue;
-    const dx = p.x - x;
-    const dy = p.y - y;
-    const distSq = dx * dx + dy * dy;
-    if (best === null || distSq < bestDistSq) {
-      best = p;
-      bestDistSq = distSq;
-    }
-  }
-  return best;
 }
 
 /** True when `e` lies inside a blast of `radiusFx` at (`cx`, `cy`); `radiusFx = 0` is a full-screen blast. */
@@ -750,11 +693,7 @@ function spendBombBossBudget(
     e.lastHitPilot = p.pilot;
     bossBudget -= spent;
     bossDamageDealt += spent;
-    if (e.hpSub <= 0) {
-      hardpointBroken = true;
-      recordPilotKill(p);
-      setPendingKillWeaponLevel(world, e.uid, 0);
-    }
+    if (recordLethalHit(world, e, p, 0)) hardpointBroken = true;
   }
   // At most one refund per detonation: a Carpet Run spends its budget over several blasts (`demolitionRefunded`).
   if (demolition && hardpointBroken && !p.demolitionRefunded) {
@@ -772,10 +711,7 @@ function spendBombBossBudget(
     e.lastHitSource = 'bomb';
     e.lastHitPilot = p.pilot;
     bossDamageDealt += dealt;
-    if (e.hpSub <= 0) {
-      recordPilotKill(p);
-      setPendingKillWeaponLevel(world, e.uid, 0);
-    }
+    recordLethalHit(world, e, p, 0);
     if (e.hpSub > 0) {
       bossBudget = 0;
     } else if (!armored) {
@@ -829,10 +765,7 @@ function hitNonBossInBlast(world: WorldState, p: PlayerState, cx: number, cy: nu
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
     e.lastHitSource = 'bomb';
     e.lastHitPilot = p.pilot;
-    if (e.hpSub <= 0) {
-      recordPilotKill(p);
-      setPendingKillWeaponLevel(world, e.uid, 0);
-    }
+    recordLethalHit(world, e, p, 0);
   }
 }
 
@@ -1074,10 +1007,7 @@ function moduleImpactHit(
   e.hpSub -= dealt;
   e.lastHitSource = 'shot';
   e.lastHitPilot = p.pilot;
-  if (e.hpSub <= 0) {
-    recordPilotKill(p);
-    setPendingKillWeaponLevel(world, e.uid, 0);
-  }
+  recordLethalHit(world, e, p, 0);
   if (heldMine) {
     emitOrdnanceHolderHit(world, e, p.pilot, isCoreArmoredAtTickStart(world, e), 1);
     return dealt;
@@ -1350,10 +1280,7 @@ function detonateReactiveArmor(world: WorldState, p: PlayerState, registry: Cont
     e.hpSub -= prm.reactiveArmorDamageSub;
     e.lastHitSource = 'shockwave';
     e.lastHitPilot = p.pilot;
-    if (e.hpSub <= 0) {
-      recordPilotKill(p);
-      setPendingKillWeaponLevel(world, e.uid, 0);
-    }
+    recordLethalHit(world, e, p, 0);
     if (e.layer === 'air') shoveEnemyFrom(e, p.x, p.y, prm.reactiveArmorPushFx);
   }
 }
@@ -1695,20 +1622,6 @@ function bulletTouchesPilot(
   );
 }
 
-function circleHitsBox(
-  px: number,
-  py: number,
-  cx: number,
-  cy: number,
-  halfW: number,
-  halfH: number,
-  radiusFx: number,
-): boolean {
-  const nx = clampInt(px, cx - halfW, cx + halfW);
-  const ny = clampInt(py, cy - halfH, cy + halfH);
-  return fxWithinRadius(px, py, nx, ny, radiusFx);
-}
-
 /**
  * Exact circle-vs-AABB contact test (swept across the dash segment while dashing, `segmentHitsRoundedBox`), so a
  * diagonal dash passing outside a corner never falsely shatters.
@@ -1955,10 +1868,7 @@ function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlo
   e.hpSub -= prow ? prm.ramProwDamageSub : SHIELD_RAM_DAMAGE_SUB;
   e.lastHitSource = 'ram';
   e.lastHitPilot = p.pilot;
-  if (e.hpSub <= 0) {
-    recordPilotKill(p);
-    setPendingKillWeaponLevel(world, e.uid, 0);
-  }
+  recordLethalHit(world, e, p, 0);
   // A linked mount is welded to its hull: the ram damages it but never displaces it off its mount offset.
   shoveEnemyFrom(e, p.x, p.y, prow ? prm.ramProwPushFx : SHIELD_RAM_PUSH_FX);
 }
@@ -2009,7 +1919,7 @@ function detonateOrdnanceBlast(
   b.active = false;
   const holder = staggerOrdnanceHolder(world, b);
   if (holder !== null) {
-    const shooter = credited ?? nearestAlivePilotTo(world, holder.x, holder.y);
+    const shooter = credited ?? nearestAlivePilot(world, holder.x, holder.y);
     // Credited as player damage (Overhaul budget rail applies; the Smart Bomb cap never does).
     if (shooter !== null) {
       const res = secondaryDamage(world, holder, holderDamageSub, 'shot', registry, shooter, 0);
@@ -2357,15 +2267,8 @@ function spendPierce(s: PlayerShotSlot): boolean {
   return false;
 }
 
-/** Plain-integer AABB pre-check before BigInt swept segment-circle intersection. */
 function shotHitsCircle(s: PlayerShotSlot, cx: number, cy: number, radiusFx: number): boolean {
-  const r = s.radiusFx + radiusFx;
-  const minX = s.prevX < s.x ? s.prevX : s.x;
-  const maxX = s.prevX > s.x ? s.prevX : s.x;
-  const minY = s.prevY < s.y ? s.prevY : s.y;
-  const maxY = s.prevY > s.y ? s.prevY : s.y;
-  if (cx + r < minX || cx - r > maxX || cy + r < minY || cy - r > maxY) return false;
-  return fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, cx, cy, r);
+  return segmentNearCircle(s.prevX, s.prevY, s.x, s.y, cx, cy, s.radiusFx + radiusFx);
 }
 
 /**
@@ -2796,11 +2699,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       e.hpSub -= dmg;
       e.lastHitSource = shot.isBombShrapnel ? 'bomb_shrapnel' : (shot.isShrapnel || shot.genDepth > 0) ? 'splash' : 'shot';
       e.lastHitPilot = shot.pilot;
-      const killed = wasAlive && e.hpSub <= 0;
-      if (killed) {
-        recordPilotKill(shooter);
-        setPendingKillWeaponLevel(world, e.uid, shot.isBombShrapnel ? 0 : shot.weaponLevel);
-      }
+      const killed = wasAlive && recordLethalHit(world, e, shooter, shot.isBombShrapnel ? 0 : shot.weaponLevel);
       pushHitUidRing(shot, e.uid);
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
       if (hit !== null) {
@@ -2817,7 +2716,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         continue;
       }
       const wasOutboundChakram = isChakramDisc && shot.returnPhase === 0;
-      // Overhaul impact hooks (N1 ON_HIT fuses, splash, anchors); a consumed primary stops here. An outbound disc on
+      // Overhaul impact hooks (splash, anchors); a consumed primary stops here. An outbound disc on
       // shot-blocking cover deflects below instead: the hook would park it in an apex hover inside the shield.
       if (!(wasOutboundChakram && e.blocksShots)) {
         handler.onShotHit(ctx, shooter, shot, e, dmg);
@@ -2898,9 +2797,7 @@ function stepHazardsAndBurn(world: WorldState, ctx: V07ShotEmitterContext): void
     e.lastHitPilot = burner.pilot;
     e.burnTicks -= 1;
     if (e.burnTicks <= 0) e.burnDpsSub = 0;
-    if (e.hpSub <= 0) {
-      recordPilotKill(burner);
-      setPendingKillWeaponLevel(world, e.uid, 0);
+    if (recordLethalHit(world, e, burner, 0)) {
       // Refit v2 burn-kill hook (White Heat fireballs), before `settleKills` frees the slot.
       WEAPON_BEHAVIORS[burner.weaponId].onBurnKill?.(ctx, burner, e);
     }
@@ -3411,7 +3308,7 @@ export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegist
       if (!fxSegmentHitsCircle(b.x, b.y, endX, endY, e.x, e.y, b.radiusFx + e.radiusFx)) continue;
       // Solid blast walls cut friendly-fire beams before they reach the part.
       if (solidWallLive && solidWallBlocksSegment(world, b.x, b.y, e.x, e.y, b.radiusFx)) continue;
-      const shooter = nearestAlivePilotTo(world, e.x, e.y);
+      const shooter = nearestAlivePilot(world, e.x, e.y);
       if (shooter === null) continue;
       const res = secondaryDamage(world, e, scaleBps(b.damageSub, FRIENDLY_FIRE_BOSS_PART_MULT_BPS), 'shot', registry, shooter, 0);
       if (!res.applied) continue;

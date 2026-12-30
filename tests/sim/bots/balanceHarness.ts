@@ -7,9 +7,7 @@
  *
  * Counterfactual sweeps override `ContentRegistry` in memory (never mutating `CONTENT_REGISTRY` or `src/`).
  */
-import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
-import { resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
-import { PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
+import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { ENEMIES } from '@content/enemies';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
@@ -32,7 +30,9 @@ import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import { stepWorld, type StepOptions } from '@sim/step';
 import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { campaignSectorIndexOf, INPUT_BIT, type WorldState } from '@sim/state/world';
-import { createV07WorldInit, createWorldFromV07Init } from './campaignBots';
+import { createV07WorldInit, createWorldFromV07Init } from '../helpers/worldInit';
+import { parSnapshot } from '../helpers/parBuild';
+import { popcount } from './botMath';
 import {
   HumanBotController,
   pickRefitOfferForHuman,
@@ -61,34 +61,6 @@ export const DEFAULT_SEEDS_12: readonly number[] = [
   101, 202, 303, 404, 505, 606, 707, 808, 909, 1010, 1111, 1212,
 ];
 
-export const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
-  wpn_spread: 'kit_spread_buckshot',
-  wpn_flame: 'kit_flame_lance',
-  wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_vector',
-  wpn_flamer: 'kit_flamer_dragon',
-  wpn_chakram: 'kit_chakram_sawlance',
-};
-
-export function popcount(mask: number): number {
-  let n = 0;
-  let m = mask;
-  while (m !== 0) {
-    m &= m - 1;
-    n += 1;
-  }
-  return n;
-}
-
-export function parBuildForSector(sectorId: CampaignSectorId): ParBuild {
-  if (isClassicSectorId(sectorId)) {
-    const idx = CLASSIC_SECTOR_ORDER.indexOf(sectorId);
-    return CLASSIC_PAR_BUILD_BY_STAGE[idx]!;
-  }
-  const idx = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
-  return PAR_BUILD_BY_SECTOR[idx]!;
-}
-
 /**
  * Builds a par `PracticeBuildSnapshot` for stage-isolated probes (using the stage's arrival par build).
  * Note: `PAR_BUILD_BY_SECTOR[0]` has `parWeaponLevel: 3` (meant for S1 boss / Drop-In), whereas a fresh
@@ -103,14 +75,7 @@ export function buildParSnapshot(
   if (useCampaignStartForFirstStage && isFirst) {
     return { weaponId, weaponLevel: 1, upgradeMask: 0, modules: [] };
   }
-  const par = parBuildForSector(sectorId);
-  const build = resolveKitAtPar(KIT_BY_WEAPON[weaponId], par.parOverhaulCount, par.parModuleCount);
-  return {
-    weaponId,
-    weaponLevel: par.parWeaponLevel,
-    upgradeMask: build.upgradeMask,
-    modules: build.modules,
-  };
+  return parSnapshot(sectorId, weaponId);
 }
 
 /* ------------------------------------------------------------------ */

@@ -65,7 +65,7 @@ import {
   overhaulBossTargetBps,
   rangeFalloffDamageSub,
 } from '@sim/systems/weapons/shared';
-import { createV07WorldInit } from '../bots/campaignBots';
+import { createV07WorldInit } from '../helpers/worldInit';
 import { createTestRegistry } from '../helpers/testRegistry';
 
 const QUIET_SECTOR_1: SectorDef = {

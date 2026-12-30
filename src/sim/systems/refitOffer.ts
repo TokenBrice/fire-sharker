@@ -466,6 +466,19 @@ function openBay(
   return participating;
 }
 
+/** Active campaign's Refit schedule entry for `sectorIndex` (0-based within its campaign), or `null` when none is authored. */
+export function refitScheduleEntryFor(
+  tables: Pick<V07RefitTables, 'draftSchedule'>,
+  campaignMode: V07CampaignMode,
+  sectorIndex: number,
+): V07RefitScheduleEntry | null {
+  const schedule = campaignMode === 'core' ? tables.draftSchedule.core : tables.draftSchedule.classic;
+  for (const entry of schedule) {
+    if (entry.sectorIndex === sectorIndex) return entry;
+  }
+  return null;
+}
+
 /**
  * Open the post-boss / post-stage Refit Bay for `sectorIndex` (0-based within its campaign).
  * `slotQueue = postBossSlots + ('crate_module' when a crate was deferred into this bay)`. Returns `false`
@@ -481,15 +494,8 @@ export function openRefitOffer(
   tables: V07RefitTables,
 ): boolean {
   if (arcadePure) return false;
-  const schedule = campaignMode === 'core' ? tables.draftSchedule.core : tables.draftSchedule.classic;
-  let entry: V07RefitScheduleEntry | undefined;
-  for (const e of schedule) {
-    if (e.sectorIndex === sectorIndex) {
-      entry = e;
-      break;
-    }
-  }
-  if (entry === undefined) return false;
+  const entry = refitScheduleEntryFor(tables, campaignMode, sectorIndex);
+  if (entry === null) return false;
   const queue: RefitSlotKind[] = [...entry.postBossSlots];
   if (!entry.deferCrateToPostBoss) {
     if (!world.refitOffer.active) world.refitOffer.deferredCrateCount = 0;

@@ -41,6 +41,7 @@ import { effectiveBombStockCap } from '@sim/state/pilotStats';
 import type { EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { addBombFragments } from '../capacitor';
+import { isNonBossTarget } from '../simQueries';
 import {
   FAMILY_FLIGHT,
   FAMILY_FOCUS,
@@ -576,7 +577,7 @@ function stepHydraTrail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void
   const ground = card.hitsGround ?? true;
   const newest = divTrunc(tick, TRAIL_SAMPLE_TICKS) % TRAIL_SLOTS;
   for (const e of ctx.world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
+    if (!isNonBossTarget(e)) continue;
     if (e.layer !== 'air' && !ground) continue;
     const ex = e.x >> 8;
     const ey = e.y >> 8;
@@ -827,10 +828,6 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (frag <= 0) return;
     writeReg4(regs, paid + frag, breathBank(regs), breathStored(regs), solarExtUsed(regs));
     addBombFragments(ctx.world, ctx.world.players[p.pilot], frag);
-  },
-
-  onFuseTrigger() {
-    return true;
   },
 
   onAnchorPulse() {

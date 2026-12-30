@@ -8,13 +8,9 @@
  *   the orbit-centre / radius override; v9 schema round-trip + sector reset.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import { SYSTEM_MODULES } from '@content/systemModules';
 import type { EnemyAttackDef, WeaponId } from '@content/types';
 import { V07_SIM_SCHEMA_VERSION } from '@content/v07SimTypes';
-import { WEAPON_PLANES } from '@content/weaponPlanes';
-import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { BPS_ONE, SIM_SCHEMA_VERSION } from '@sim/constants';
 import { fxFromInt } from '@sim/math/fixed';
 import {
@@ -62,23 +58,14 @@ import {
   REFLECT_SPEED_FX,
   SEGMENT_FLAG,
   WEAPON_BEHAVIORS,
-  getOverhaulContext,
+  findEnemyNearIn,
   spawnOrbiter,
   syncOrStepPilotOrbiters,
   type V07ShotEmitterContext,
-  type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from '@sim/systems/weapons/index';
 
 const PX = 256;
-const TABLES: V07WeaponTables = {
-  weapons: CONTENT_REGISTRY.weapons,
-  weaponPlanes: WEAPON_PLANES,
-  weaponUpgrades: WEAPON_UPGRADES,
-  systemModules: SYSTEM_MODULES,
-  draftSchedule: { parBuildBySector: PAR_BUILD_BY_SECTOR },
-};
-
 function makeWorld(mode: 'solo' | 'coop' = 'solo', weapon: WeaponId = 'wpn_spread'): WorldState {
   const world = createWorldState({
     contentHash: CONTENT_HASH,
@@ -278,7 +265,7 @@ describe('Refit v2 JAM', () => {
     world.boss.coreUids = [core.uid];
     expect(jamEnemy(world, core, 120, 0)).toBe(false);
     expect(enemyJammedAt(core, world.tick)).toBe(false);
-    expect(getOverhaulContext(world, TABLES).jamEnemy(world.players[0], core, 120, 0)).toBe(false);
+    expect(getLiveOverhaulContext(world, CONTENT_REGISTRY).jamEnemy(world.players[0], core, 120, 0)).toBe(false);
   });
 
   it('beams already firing finish while their source is jammed', () => {
@@ -414,26 +401,17 @@ describe('Refit v2 decoy aim seam', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Context helpers (live + standalone)                                 */
+/* Context helpers                                                     */
 /* ------------------------------------------------------------------ */
 
-const CONTEXTS: readonly (readonly [string, (w: WorldState) => V07ShotEmitterContext])[] = [
-  ['live', (w) => getLiveOverhaulContext(w, CONTENT_REGISTRY)],
-  ['standalone', (w) => getOverhaulContext(w, TABLES)],
-];
+describe('Refit v2 context helpers', () => {
+  const makeCtx = (world: WorldState): V07ShotEmitterContext => getLiveOverhaulContext(world, CONTENT_REGISTRY);
 
-describe.each(CONTEXTS)('Refit v2 context helpers (%s context)', (_label, makeCtx) => {
-  it('jamEnemy / markEnemy / isMarkedBy route to the shared JAM and MARK state', () => {
+  it('jamEnemy routes to the shared JAM state', () => {
     const world = makeWorld('coop');
-    const ctx = makeCtx(world);
-    const [p0, p1] = world.players;
     const e = enemy(world, 135, 120);
-    expect(ctx.jamEnemy(p0, e, 30, 0)).toBe(true);
+    expect(makeCtx(world).jamEnemy(world.players[0], e, 30, 0)).toBe(true);
     expect([enemyJammedAt(e, world.tick), e.jamScaleBps]).toEqual([true, 0]);
-    ctx.markEnemy(p1, e, 20);
-    expect([ctx.isMarkedBy(p0, e), ctx.isMarkedBy(p1, e)]).toEqual([false, true]);
-    world.tick += 20;
-    expect(ctx.isMarkedBy(p1, e)).toBe(false);
   });
 
   it('reflectOrdnance cuts the round and fires a non-boss child back at its live launcher', () => {
@@ -475,21 +453,13 @@ describe.each(CONTEXTS)('Refit v2 context helpers (%s context)', (_label, makeCt
     expect(part.hpSub).toBeLessThan(1_000_000);
   });
 
-  it('findEnemyNear returns the nearest live target (boss parts only on request); nearestOrdnanceToAnyPilot scans Alive pilots', () => {
+  it('findEnemyNearIn returns the nearest live target (boss parts only on request)', () => {
     const world = makeWorld();
-    const ctx = makeCtx(world);
     const part = bossPart(world, 135, 100);
     const far = enemy(world, 135, 40);
-    expect(ctx.findEnemyNear(fxFromInt(135), fxFromInt(110), 0, false)).toBe(far);
-    expect(ctx.findEnemyNear(fxFromInt(135), fxFromInt(110), 0, true)).toBe(part);
-    expect(ctx.findEnemyNear(fxFromInt(135), fxFromInt(110), fxFromInt(20), false)).toBeNull();
-    const near = bullet(world, 135, 280, 'mine');
-    bullet(world, 135, 100, 'missile');
-    bullet(world, 135, 295, 'none');
-    expect(ctx.nearestOrdnanceToAnyPilot(fxFromInt(40))).toBe(near);
-    expect(ctx.nearestOrdnanceToAnyPilot(fxFromInt(10))).toBeNull();
-    world.players[0].status = 'SittingOut';
-    expect(ctx.nearestOrdnanceToAnyPilot(fxFromInt(40))).toBeNull();
+    expect(findEnemyNearIn(world, fxFromInt(135), fxFromInt(110), 0, false)).toBe(far);
+    expect(findEnemyNearIn(world, fxFromInt(135), fxFromInt(110), 0, true)).toBe(part);
+    expect(findEnemyNearIn(world, fxFromInt(135), fxFromInt(110), fxFromInt(20), false)).toBeNull();
   });
 
   it('orbiters can circle another pilot or the pilots’ midpoint at a per-tick radius override', () => {

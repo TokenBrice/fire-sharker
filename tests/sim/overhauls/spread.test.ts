@@ -24,6 +24,7 @@ import { ANGLE_UP, fxAtan2, fxFromInt } from '@sim/math/fixed';
 import { pushActiveSlowFields } from '@sim/systems/actives';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { stepWorld } from '@sim/step';
+import { getLiveOverhaulContext } from '@sim/systems/combat';
 import {
   allocEnemy,
   allocEnemyBullet,
@@ -40,14 +41,13 @@ import {
   SHOT_BEHAVIOR,
   SPREAD_BEHAVIOR,
   SPREAD_REG,
-  getOverhaulContext,
   fanVolleyExpectation,
   type V07ShotSlotView,
   type V07WeaponTables,
 } from '@sim/systems/weapons/index';
 import { FLAK_BURST_SPENT, resetSpreadStepScratch } from '@sim/systems/weapons/spread';
 import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, overhaulBossTargetBps } from '@sim/systems/weapons/shared';
-import { createV07WorldInit } from '../bots/campaignBots';
+import { createV07WorldInit } from '../helpers/worldInit';
 import { createTestRegistry } from '../helpers/testRegistry';
 
 const PX = 256;
@@ -218,7 +218,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
 
   it('Choke: focused pellets ramp from +80% point-blank to +60% at 64 px of the hull and fade out by 120 px; unfocused pellets and boss parts are untouched', () => {
     const world = makeWorld(bit('wu_spread_buckshot_1'));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const shot = makePellet(world, 135, 330, { focused: true });
     const target = spawnEnemy(world, 135, 330 - 70, { radiusPx: 10 });
@@ -299,7 +299,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
   it('Overpressure gives focused pellets +2 pierce, JAM and 25% armor shred at 200 px without shove', () => {
     const world = makeWorld(fam(0, 2));
     const p = world.players[0];
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const shots = firstVolley(world, FOCUS);
     expect(shots.every(s => s.pierceRemaining === 2)).toBe(true);
     for (const bossPart of [false, true]) {
@@ -401,7 +401,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(shell.rangeFx).toBe(360 * PX);
     expect(p.overhaulRegs[0]).toBe(0);
     expect(volley(FOCUS)).toHaveLength(LV6_PELLETS);
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const target = spawnEnemy(world, 135, 100);
     for (const [distance, multiple] of [[64, 4], [96, 3], [360, 2.5]] as const) {
       target.y = shell.originY - target.radiusFx - distance * PX;
@@ -516,7 +516,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
 
   it('Breach Cannon (v4): the unfocused fan is the plain fan, on stage targets and on bosses', () => {
     const world = makeWorld(fam(0, 3));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const shot = makePellet(world, 135, 330);
     const target = spawnEnemy(world, 135, 180, { radiusPx: 10 });
@@ -627,7 +627,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(still.every((s) => s.conditionBps === 0)).toBe(true);
     expect(moving.every((s) => s.conditionBps === BPS_ONE)).toBe(true);
     const world = makeWorld(bit('wu_spread_slipstream_1'));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const e = spawnEnemy(world, 135, 200);
     const part = spawnEnemy(world, 135, 200, { bossPart: true });
     const shot = makePellet(world, 135, 330, { moving: false });
@@ -663,7 +663,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(outer.pierceRemaining).toBe(pierce + 1);
     expect(outer.vx).toBeLessThan(0);
     expect(outer.x).toBeLessThan(PLAYFIELD_W_FX);
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const e = spawnEnemy(world, 200, 100);
     expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], outer, e, 1_000)).toBe(1_500);
     outer.x = 4 * PX;
@@ -719,7 +719,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
       const e = spawnEnemy(world, 135, 250, { radiusPx: 90, layer, bossPart });
       const hp = e.hpSub;
       p.prevX = p.x - Math.trunc((QUIET.weaponPlanes.wpn_spread.moveSpeedFx * speedPx) / 100);
-      SPREAD_BEHAVIOR.stepOrbiters(getOverhaulContext(world, TABLES), p);
+      SPREAD_BEHAVIOR.stepOrbiters(getLiveOverhaulContext(world, QUIET), p);
       return hp - e.hpSub;
     };
     const still = bladeDamage(0, 'air');
@@ -755,7 +755,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
 
   it('Slipstream Blades rearm all six blades after 12 ticks', () => {
     const world = makeWorld(fam(1, 3));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const foe = spawnEnemy(world, 135, 330, { layer: 'ground', radiusPx: 50 });
     SPREAD_BEHAVIOR.stepPilot(ctx, p);
@@ -767,7 +767,7 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
 
   it('Slipstream Blades (v4): the main fan keeps full damage on stage targets and bosses; blades stay stage-only', () => {
     const world = makeWorld(fam(1, 3));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const shot = makePellet(world, 135, 330);
     const e = spawnEnemy(world, 135, 200);
     const part = spawnEnemy(world, 135, 200, { bossPart: true });
@@ -812,7 +812,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it('Flak Screen: the airburst blasts stage air within 24 px and ground for 60% of a volley', () => {
     const world = makeWorld(bit('wu_spread_flak_1'));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const missile = spawnOrdnance(world, 135, 200);
     makePellet(world, 135, 210);
     const air = spawnEnemy(world, 150, 200, { radiusPx: 4 });
@@ -828,7 +828,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it.each(['air', 'ground'] as const)('Flak Screen bursts once on a %s hull at 24 px with no ordnance', layer => {
     const world = makeWorld(fam(2, 1));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const s = makePellet(world, 135, 200);
     const part = spawnEnemy(world, 135, 200, { bossPart: true });
@@ -854,7 +854,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
     mine.heldByEnemyUid = holder.uid;
     holder.grabHeldBulletUid = mine.uid;
     const shot = makePellet(world, 135, 220);
-    SPREAD_BEHAVIOR.stepPilot(getOverhaulContext(world, TABLES), world.players[0]);
+    SPREAD_BEHAVIOR.stepPilot(getLiveOverhaulContext(world, QUIET), world.players[0]);
     expect(shot.fuseTicksRemaining).toBe(FLAK_BURST_SPENT);
     expect(mine.active).toBe(false);
     expect(holder.grabHeldBulletUid).toBe(-1);
@@ -864,7 +864,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it('Flak Screen never airbursts the Breach slug: it flies on through ordnance to its target', () => {
     const world = makeWorld(fam(0, 3) | bit('wu_spread_flak_1'));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const missile = spawnOrdnance(world, 135, 290);
     const slug = makePellet(world, 135, 295, { focused: true, slug: true });
     const pellet = makePellet(world, 195, 295, { focused: true });
@@ -915,7 +915,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
   it.each([fam(0, 3) | fam(2, 2), fam(1, 3) | fam(2, 2), fam(1, 2) | fam(2, 3)])(
     'keeps six 30 px puffs alongside the capstone for mask %i without extra registers', mask => {
       const world = makeWorld(mask);
-      const ctx = getOverhaulContext(world, TABLES);
+      const ctx = getLiveOverhaulContext(world, QUIET);
       const p = world.players[0];
       const regs = p.overhaulRegs;
       const curtain = (mask & bit('wu_spread_flak_3')) !== 0;
@@ -946,7 +946,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it('splits slow fields equally between two Stasis bubbles, two Flak curtains and both pilots’ puffs', () => {
     const world = makeWorld(fam(2, 3), { coop: true, partnerMask: fam(2, 3) });
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     for (const p of world.players) p.stasisActive = true;
     pushActiveSlowFields(world);
     for (const p of world.players) {
@@ -965,7 +965,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it('co-op caps puff slows at three per pilot and overlapping puffs shred once per pulse', () => {
     const world = makeWorld(fam(2, 3), { coop: true, partnerMask: fam(2, 3) });
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const foe = spawnEnemy(world, 230, 200, { layer: 'ground' });
     const part = spawnEnemy(world, 230, 200, { bossPart: true });
     foe.armorBps = part.armorBps = 4_000;
@@ -995,7 +995,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it('Flak Screen (v4): a pellet airbursts once and flies on; a second round in reach is left for the next pellet', () => {
     const world = makeWorld(bit('wu_spread_flak_1'));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const first = spawnOrdnance(world, 135, 205);
     const second = spawnOrdnance(world, 140, 210);
     const pellet = makePellet(world, 135, 210);
@@ -1075,7 +1075,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
   it('Flak Storm plants and refreshes without ordnance, pulsing both layers for 150 ticks', () => {
     const world = makeWorld(fam(2, 3));
     const p = world.players[0];
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const seed = makePellet(world, 135, 150);
     seed.vy = -8 * PX;
     seed.ageTicks = 24;
@@ -1161,7 +1161,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 
   it('Flak Storm: a partner shot crossing the line is marked once (never its damage); the mark pays +30% on stage foes only', () => {
     const world = makeWorld(fam(2, 3), { coop: true });
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     plantCurtain(world);
     const stage = spawnEnemy(world, 130, 100);
     const part = spawnEnemy(world, 130, 100, { bossPart: true });
@@ -1192,7 +1192,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
   it('Flak Storm (W10d council): a shot marked before a boss spawns hits a boss turret for its plain damage', () => {
     const hit = (bossActive: boolean): number => {
       const world = makeWorld(fam(2, 3), { coop: true });
-      const ctx = getOverhaulContext(world, TABLES);
+      const ctx = getLiveOverhaulContext(world, QUIET);
       plantCurtain(world);
       const shot = partnerShot(world, 130, 147);
       // The shot crosses the line with no boss on screen…
@@ -1215,7 +1215,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
   it('Flak Storm (W10d council): only an Alive Shrike marks or pays the bonus (PendingDeathbomb grants nothing)', () => {
     for (const status of ['PendingDeathbomb', 'Alive'] as const) {
       const world = makeWorld(fam(2, 3), { coop: true });
-      const ctx = getOverhaulContext(world, TABLES);
+      const ctx = getLiveOverhaulContext(world, QUIET);
       plantCurtain(world);
       const owner = world.players[0];
       const stage = spawnEnemy(world, 130, 100);
@@ -1266,7 +1266,7 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Storm', () => {
 describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => {
   it('BUCKSHOT + SLIPSTREAM weigh their conditions by declared swing (1_000 point-blank focus, 300 moving)', () => {
     const world = makeWorld(fam(0, 1) | fam(1, 3));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const near = spawnEnemy(world, 135, 280, { radiusPx: 10, bossPart: true });
     const far = spawnEnemy(world, 135, 200, { radiusPx: 10, bossPart: true });
@@ -1281,7 +1281,7 @@ describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => 
 
   it('the Breach slug counts as point-blank out to its 96 px trigger; FLAK has a flat target at every distance', () => {
     const world = makeWorld(fam(0, 3));
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const part = spawnEnemy(world, 135, 330 - 100, { radiusPx: 10, bossPart: true });
     expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true, slug: true }), part)).toBe(10_000);
@@ -1290,7 +1290,7 @@ describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => 
     part.y = fxFromInt(330 - 130);
     expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true }), part)).toBe(0);
     const flak = makeWorld(fam(2, 3));
-    const fctx = getOverhaulContext(flak, TABLES);
+    const fctx = getLiveOverhaulContext(flak, QUIET);
     const near = spawnEnemy(flak, 135, 330 - 130, { radiusPx: 10, bossPart: true });
     const far = spawnEnemy(flak, 135, 330 - 150, { radiusPx: 10, bossPart: true });
     expect(SPREAD_BEHAVIOR.bossConditionBps!(fctx, flak.players[0], makePellet(flak, 135, 330), near)).toBe(10_000);
@@ -1562,7 +1562,7 @@ describe('realized boss band (D-076) and determinism', () => {
     expect(shots.length).toBeGreaterThanOrEqual(3);
     const e = spawnEnemy(world, 135, 130);
     e.armorBps = 4_000;
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[0]!, e, shots[0]!.damageSub);
     SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[1]!, e, shots[1]!.damageSub);
     SPREAD_BEHAVIOR.onShotHit(ctx, p, shots[2]!, e, shots[2]!.damageSub);
@@ -1579,7 +1579,7 @@ describe('realized boss band (D-076) and determinism', () => {
     const dShots = firstVolley(direct, FOCUS);
     const de = spawnEnemy(direct, 135, 130);
     de.armorBps = 4_000;
-    const dCtx = getOverhaulContext(direct, TABLES);
+    const dCtx = getLiveOverhaulContext(direct, QUIET);
     SPREAD_BEHAVIOR.onShotHit(dCtx, dp, dShots[0]!, de, dShots[0]!.damageSub);
     expect(de.armorBps).toBe(3_000);
     // Same tick dedupes second pellet:

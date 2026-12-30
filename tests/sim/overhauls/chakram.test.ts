@@ -61,12 +61,12 @@ import {
 } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
+import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { computeSortieMultiplierBps } from '@sim/systems/economy';
 import {
   ANCHOR_STATE,
   FLAMER_BEHAVIOR,
   SHOT_BEHAVIOR,
-  getOverhaulContext,
   overhaulBossFloorTargetBps,
   overhaulBossHitScaleBps,
   overhaulBossPeakTargetBps,
@@ -90,7 +90,7 @@ import {
   computeReturnSpeedFx,
   isCoreDisc,
 } from '@sim/systems/weapons/chakram';
-import { createV07WorldInit } from '../bots/campaignBots';
+import { createV07WorldInit } from '../helpers/worldInit';
 import { createTestRegistry } from '../helpers/testRegistry';
 
 const PX = 256;
@@ -405,7 +405,7 @@ describe('base wpn_chakram — pure committed return, 45/55 DPS, zero homing, co
       const tierDef = getWeaponTier(QUIET.weapons.wpn_chakram, level);
       // 1. Verify exact integer 45% + 55% = 100% per emitter at 0/5 cold Tempo via hitDamageSub.
       const wUnit = makeWorld(0, { level });
-      const ctx = getOverhaulContext(wUnit, TABLES);
+      const ctx = getLiveOverhaulContext(wUnit, QUIET);
       const p = wUnit.players[0];
       const dummy = spawnEnemy(wUnit, 135, 250);
       let volleyDeliveredSub = 0;
@@ -844,7 +844,7 @@ describe('SAWLANCE (0 FOCUS) — Return Lance / Apex Saw / Glaive Guillotine', (
     expect(glaive.rangeFx).toBe(79_360);
     expect(glaive.pierceRemaining).toBe(99);
     // Heavy return bite: 45% outbound vs 85% return!
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const foe = spawnEnemy(world, 135, 200);
     glaive.returnPhase = 0;
     expect(CHAKRAM_BEHAVIOR.hitDamageSub(ctx, p, glaive, foe, 9_000)).toBe(4_050);
@@ -945,7 +945,7 @@ describe('SLINGSHOT (1 FLIGHT) — Curve Pull / Catch Chain / Ricochet Slingshot
     expect(leftOuter.vx).toBeGreaterThan(0);
 
     // +35% stage damage on non-boss enemies, untouched on boss parts; boss condition peaks at 10_000.
-    const ctx = getOverhaulContext(world, TABLES);
+    const ctx = getLiveOverhaulContext(world, QUIET);
     const p = world.players[0];
     const stageFoe = spawnEnemy(world, 100, 200);
     const bossPart = spawnEnemy(world, 100, 200, { bossPart: true });
@@ -1737,7 +1737,7 @@ describe('v0.9.0 Phase 1 Cobalt Glaive regressions', () => {
     p1.overhaulRegs[CHAKRAM_REG.CATCH_SURGE_TICKS] = CHAKRAM_CATCH_SURGE_TICKS;
 
     // Plant P2's Solar Flare anchor directly on P2's lane (190, 200) so the returning disc crosses both P2 and the sun.
-    FLAMER_BEHAVIOR.onBomb(getOverhaulContext(world, TABLES), p2, fxFromInt(190), fxFromInt(200));
+    FLAMER_BEHAVIOR.onBomb(getLiveOverhaulContext(world, QUIET), p2, fxFromInt(190), fxFromInt(200));
     const solarAnchor = (world.pools.playerShots as V07ShotSlotView[]).find(
       (s) => s.active && s.pilot === 1 && s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED,
     );

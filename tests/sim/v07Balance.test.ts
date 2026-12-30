@@ -19,9 +19,8 @@
  *      equals its peak target realizes the same damage in both states, so it is measured once.
  */
 import { describe, expect, it } from 'vitest';
-import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
-import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER, resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
-import { PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
+import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { resolveKitAtPar } from '@content/doctrineKits';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
   getWeaponTier,
@@ -29,7 +28,6 @@ import {
   type BossId,
   type CampaignSectorId,
   type ContentRegistry,
-  type SectorDef,
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
@@ -41,7 +39,6 @@ import {
   isLegalUpgradeMask,
   nextUpgradeInFamily,
 } from '@content/weaponUpgrades';
-import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { BOSS_DEATH_HITSTOP_TICKS, DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
@@ -50,29 +47,17 @@ import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { spawnBoss } from '@sim/systems/boss';
 import { FAMILY_FOCUS, WEAPON_BEHAVIORS, cardParams, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
 import { overhaulBossFloorTargetBps, overhaulBossHitScaleBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
-import { createV07WorldInit, createWorldFromV07Init, runCampaignBot } from './bots/campaignBots';
+import { popcount } from './bots/botMath';
+import { runCampaignBot } from './bots/campaignBots';
+import { KIT_BY_WEAPON, parBuildForSector, parSnapshot } from './helpers/parBuild';
 import { createTestRegistry } from './helpers/testRegistry';
+import { createV07WorldInit, createWorldFromV07Init, QUIET_SECTOR_1 } from './helpers/worldInit';
 
 /* ------------------------------------------------------------------ */
 /* Shared fixtures                                                     */
 /* ------------------------------------------------------------------ */
 
 const ALL_6_PLANES: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
-
-/** One canonical Doctrine Kit per plane (the family-0 preset of each weapon; resolved by data, not by id). */
-function familyZeroKit(weaponId: WeaponId): DoctrineKitId {
-  const id = DOCTRINE_KIT_ORDER.find((k) => DOCTRINE_KITS[k].weaponId === weaponId && DOCTRINE_KITS[k].familyIndex === 0);
-  if (id === undefined) throw new Error(`no family-0 Doctrine Kit for ${weaponId}`);
-  return id;
-}
-const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
-  wpn_spread: familyZeroKit('wpn_spread'),
-  wpn_flame: familyZeroKit('wpn_flame'),
-  wpn_beam: familyZeroKit('wpn_beam'),
-  wpn_seeker: familyZeroKit('wpn_seeker'),
-  wpn_flamer: familyZeroKit('wpn_flamer'),
-  wpn_chakram: familyZeroKit('wpn_chakram'),
-};
 
 /**
  * Live boss-encounter window (`[15, 70] s` at 60 Hz), measured like `campaignClear` / `classicCampaignLive`
@@ -116,12 +101,6 @@ const ENCOUNTER_OVERHEAD_TICKS = 299;
 const CORE_STAGES: readonly CampaignSectorId[] = CONTENT_REGISTRY.sectorOrder;
 const CLASSIC_BOSS_STAGES: readonly CampaignSectorId[] = CLASSIC_SECTOR_ORDER.filter((id) => CLASSIC_SECTORS[id].bossId !== null);
 
-function parBuildOf(sectorId: CampaignSectorId): ParBuild {
-  const coreIdx = CORE_STAGES.indexOf(sectorId);
-  if (coreIdx >= 0) return PAR_BUILD_BY_SECTOR[coreIdx]!;
-  return CLASSIC_PAR_BUILD_BY_STAGE[CLASSIC_SECTOR_ORDER.indexOf(sectorId as (typeof CLASSIC_SECTOR_ORDER)[number])]!;
-}
-
 function bossSegmentIndexOf(sectorId: CampaignSectorId): number {
   const idx = resolveSectorDef(CONTENT_REGISTRY, sectorId).segments.findIndex((seg) => seg.kind === 'boss');
   if (idx < 0) throw new Error(`${sectorId} has no boss segment`);
@@ -131,19 +110,6 @@ function bossSegmentIndexOf(sectorId: CampaignSectorId): number {
 function campaignIndexOf(sectorId: CampaignSectorId): number {
   const coreIdx = CORE_STAGES.indexOf(sectorId);
   return coreIdx >= 0 ? coreIdx : CLASSIC_SECTOR_ORDER.indexOf(sectorId as (typeof CLASSIC_SECTOR_ORDER)[number]);
-}
-
-/** The plane's par Refit build for a stage: par P-level + its Doctrine Kit at the campaign's par Overhaul / Module counts. */
-function parSnapshot(sectorId: CampaignSectorId, weaponId: WeaponId): PracticeBuildSnapshot {
-  const par = parBuildOf(sectorId);
-  const build = resolveKitAtPar(KIT_BY_WEAPON[weaponId], par.parOverhaulCount, par.parModuleCount);
-  return { weaponId, weaponLevel: par.parWeaponLevel as WeaponLevel, upgradeMask: build.upgradeMask, modules: build.modules };
-}
-
-function popcount(mask: number): number {
-  let n = 0;
-  for (let m = mask; m !== 0; m &= m - 1) n++;
-  return n;
 }
 
 /* ------------------------------------------------------------------ */
@@ -214,7 +180,7 @@ describe('v0.7 Phase 4D — 114-cell Live Solo T0 Bot Gate (6 planes × Core S1�
     for (const sectorId of [...CORE_STAGES, ...CLASSIC_BOSS_STAGES]) {
       for (const weaponId of ALL_6_PLANES) {
         const snapshot = parSnapshot(sectorId, weaponId);
-        const par = parBuildOf(sectorId);
+        const par = parBuildForSector(sectorId);
         const world = createWorldFromV07Init(
           createV07WorldInit({
             seed: LIVE_SEED,
@@ -311,7 +277,7 @@ describe('v0.7 Phase 4D — Boss Practice Gate (canonical bossHpMultBps, Doctrin
     const sectorIndex = campaignIndexOf(sectorId);
     // Sim kit injection resolves par by campaign index into the shared `parBuildBySector` table.
     const injectedPar = CONTENT_REGISTRY.draftSchedule.parBuildBySector[Math.min(sectorIndex, CONTENT_REGISTRY.draftSchedule.parBuildBySector.length - 1)]!;
-    const startWeaponLevel = parBuildOf(sectorId).parWeaponLevel as WeaponLevel;
+    const startWeaponLevel = parBuildForSector(sectorId).parWeaponLevel as WeaponLevel;
     const opts = {
       seed: LIVE_SEED,
       sectorId,
@@ -388,19 +354,6 @@ describe('v0.7 Phase 4D — Boss Practice Gate (canonical bossHpMultBps, Doctrin
 /* 3. Empirical 60-Build Boss-DPS Gate                                 */
 /* ------------------------------------------------------------------ */
 
-/** Quiet S1 (no stage events) so only the pinned boss part and the pilot exist. */
-const QUIET_SECTOR_1: SectorDef = {
-  id: 'sec_1_emerald_foothills',
-  index: 0,
-  actIndex: 1,
-  trackId: 'bgm_sector1',
-  bossTrackId: 'bgm_boss1',
-  techTier: 1,
-  bossId: 'boss_s1_colossus',
-  clearNoHitBonusScore: 100,
-  clearXpReward: 50,
-  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
-};
 const QUIET_REGISTRY: ContentRegistry = createTestRegistry({ sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 } });
 
 const DPS_WARMUP_TICKS = 60;

@@ -5,7 +5,7 @@
  * `DraftCommand` application. Zero meta-progression.
  */
 import type { BossId, ContentRegistry } from '@content/types';
-import type { DraftCommand, RefitSlotKind } from '@content/v07SimTypes';
+import type { DraftCommand } from '@content/v07SimTypes';
 import { pushEvent } from '@sim/state/events';
 import type { WorldState } from '@sim/state/world';
 import { clampMedalChainToCap } from './economy';
@@ -13,7 +13,10 @@ import {
   applyDraftCommand,
   openImmediateCrateOffer,
   openRefitOffer,
+  refitScheduleEntryFor,
 } from './refitOffer';
+
+export { refitScheduleEntryFor };
 
 /**
  * Core V2 (D-083): a Full Dismantle auto-grants the boss's Trophy Boon to every pilot still in the sortie — one
@@ -31,19 +34,6 @@ export function grantFullDismantleTrophies(world: WorldState, registry: ContentR
     granted = def.bit;
   }
   return granted;
-}
-
-/** Active campaign's Refit schedule entry for `sectorIndex` (Core 6 / Classic 10), or `null` when none is authored. */
-export function refitScheduleEntryFor(
-  registry: ContentRegistry,
-  campaignMode: 'core' | 'classic',
-  sectorIndex: number,
-): { readonly postBossSlots: readonly RefitSlotKind[]; readonly deferCrateToPostBoss: boolean } | null {
-  const schedule = campaignMode === 'core' ? registry.draftSchedule.core : registry.draftSchedule.classic;
-  for (const entry of schedule) {
-    if (entry.sectorIndex === sectorIndex) return entry;
-  }
-  return null;
 }
 
 function announceRefitOpened(world: WorldState): void {

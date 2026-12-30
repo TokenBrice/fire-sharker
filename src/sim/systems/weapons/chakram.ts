@@ -88,11 +88,12 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, nextLiveBullet } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { creditCapacitor } from '../capacitor';
 import { addScore, type ScoreTables } from '../economy';
 import { pushSlowField } from '../overhaulCore';
+import { isNonBossTarget } from '../simQueries';
 import {
   ANCHOR_STATE,
   FAMILY_FLIGHT,
@@ -270,10 +271,6 @@ function initChakramOutbound(shot: V07ShotSlotView, rangeFx: number, actualSpeed
   shot.apexTicks = outboundTicks;
   shot.fuseTriggerRadiusFx = remFx;
   shot.maxAgeTicks = outboundTicks + CHAKRAM_RETURN_LIFE_SLACK_TICKS;
-}
-
-function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
 }
 
 function pilotFights(plane: Readonly<PlayerState>): boolean {
@@ -909,10 +906,6 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
   onShotKill() {
     // No Chakram card keys off kills.
-  },
-
-  onFuseTrigger() {
-    return true;
   },
 
   onAnchorPulse(ctx, p, shot) {

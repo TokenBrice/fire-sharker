@@ -39,11 +39,21 @@ import type { EnemySlot, PickupSlot } from '@sim/state/pools';
 import { effectiveMoveSpeedFx, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
 import { computeStateHash, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
+import { createV07WorldInit, launchSpecFromWorldInit } from '../helpers/worldInit';
 import {
-  createV07WorldInit,
-  launchSpecFromWorldInit,
-  refitPickCommandFor,
-} from './campaignBots';
+  AIM_DEADZONE_FX,
+  bossActive,
+  canBomb,
+  catchablePickup,
+  directionBits,
+  distSq,
+  isBossPart,
+  moveTo,
+  nearestBossPartByX,
+  PICKUP_FALL_FX,
+  pickupIntercept,
+} from './botMath';
+import { refitPickCommandFor } from './campaignBots';
 
 /* ------------------------------------------------------------------ */
 /* Public contract                                                     */
@@ -196,10 +206,6 @@ export function runMasteredBot(seed: number, weaponId: WeaponId = 'wpn_spread'):
   return new Sector1BotDriver('mastered', seed, weaponId).run();
 }
 
-export function runLowHoldBot(seed: number, weaponId: WeaponId = 'wpn_spread'): Sector1BotResult {
-  return new Sector1BotDriver('lowHold', seed, weaponId).run();
-}
-
 /** Compact golden Sector 1 clear (mastered bot) for cross-engine `finalStateHash` parity checks. */
 export function generateGoldenReplayJson(seed: number = GOLDEN_REPLAY_SEED): string {
   return encodeReplayJson(runMasteredBot(seed).replay);
@@ -215,11 +221,8 @@ function weaponShotSpeedFx(p: PlayerState): number {
   const tier = CONTENT_REGISTRY.weapons[p.weaponId].tiers[p.weaponLevel - 1];
   return tier?.emitters[0]?.speedFx ?? SHOT_SPEED_FX;
 }
-const AIM_DEADZONE_FX = 640;
 /** Boss standpoints need sub-tick alignment so the inner pellet pair lands too. */
 const BOSS_AIM_DEADZONE_FX = 320;
-const PICKUP_FALL_FX = 160;
-const PICKUP_INTERCEPT_LEAD_TICKS = 6;
 
 /**
  * Dodge: the next `EVADE_HORIZON_TICKS` are projected for every 8-way steering choice
@@ -255,29 +258,6 @@ interface Danger {
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
-}
-
-function distSq(ax: number, ay: number, bx: number, by: number): number {
-  const dx = ax - bx;
-  const dy = ay - by;
-  return dx * dx + dy * dy;
-}
-
-function moveTo(p: PlayerState, x: number, y: number, deadzone: number = AIM_DEADZONE_FX): number {
-  let mask = 0;
-  const dx = x - p.x;
-  const dy = y - p.y;
-  if (absInt(dx) > deadzone) mask |= dx > 0 ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT;
-  if (absInt(dy) > deadzone) mask |= dy > 0 ? INPUT_BIT.DOWN : INPUT_BIT.UP;
-  return mask;
-}
-
-function directionBits(dirX: number, dirY: number): number {
-  return (dirX < 0 ? INPUT_BIT.LEFT : 0) | (dirX > 0 ? INPUT_BIT.RIGHT : 0) | (dirY < 0 ? INPUT_BIT.UP : 0) | (dirY > 0 ? INPUT_BIT.DOWN : 0);
-}
-
-function canBomb(p: PlayerState): boolean {
-  return p.bombs > 0 && !p.bombHolding && p.status === 'Alive';
 }
 
 function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, minYFx: number = PLAYER_MIN_Y_FX): Danger {
@@ -386,10 +366,6 @@ function enemyOnField(e: EnemySlot): boolean {
   return e.active && e.hpSub > 0 && e.y > -4_096 && e.y < PLAYFIELD_H_FX;
 }
 
-function isBossPart(e: EnemySlot): boolean {
-  return e.active && e.bossPartId !== null && e.hpSub > 0;
-}
-
 function isHardpoint(e: EnemySlot, world: WorldState): boolean {
   return isBossPart(e) && e.uid !== world.boss.coreUid;
 }
@@ -407,47 +383,6 @@ function nearestEnemy(world: WorldState, p: PlayerState, filter: (e: EnemySlot) 
     }
   }
   return best;
-}
-
-/** Nearest boss part by horizontal distance; ties prefer the lower (closer) part. */
-function nearestBossPartByX(world: WorldState, p: PlayerState, filter: (e: EnemySlot) => boolean): EnemySlot | null {
-  let best: EnemySlot | null = null;
-  let bestScore = Number.MAX_SAFE_INTEGER;
-  for (const e of world.pools.enemies) {
-    if (!filter(e)) continue;
-    const score = absInt(e.x - p.x) * 4 + (PLAYFIELD_H_FX - e.y);
-    if (score < bestScore) {
-      bestScore = score;
-      best = e;
-    }
-  }
-  return best;
-}
-
-/** Drop-bearing pickups (Power / Bomb / Retrofit Crate) worth flying for. */
-function catchablePickup(world: WorldState, p: PlayerState): PickupSlot | null {
-  let best: PickupSlot | null = null;
-  let bestScore = Number.MAX_SAFE_INTEGER;
-  for (const pk of world.pools.pickups) {
-    if (!pk.active) continue;
-    if (pk.kind !== 'power' && pk.kind !== 'retrofit_crate' && pk.kind !== 'bomb') continue;
-    if (pk.y < 0 || pk.y > PLAYFIELD_H_FX) continue;
-    const score = (pk.kind === 'power' ? 0 : 20_000) + absInt(pk.x - p.x) * 2 + absInt(pk.y - p.y);
-    if (score < bestScore) {
-      bestScore = score;
-      best = pk;
-    }
-  }
-  return best;
-}
-
-function pickupIntercept(pk: PickupSlot, minY: number): number {
-  return maxInt(minY, pk.y + PICKUP_FALL_FX * PICKUP_INTERCEPT_LEAD_TICKS);
-}
-
-function bossActive(world: WorldState): boolean {
-  const boss = world.boss;
-  return boss.active && !boss.defeated && !boss.timedOut;
 }
 
 /** Mirrors the sim's sine patrol (amplitude 7,680 Fx, period 128t) so shots meet oscillating fighters. */

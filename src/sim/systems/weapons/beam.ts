@@ -62,6 +62,7 @@ import {
 import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
+import { isNonBossTarget, segmentNearCircle } from '../simQueries';
 import {
   FAMILY_FLIGHT,
   FAMILY_FOCUS,
@@ -523,12 +524,6 @@ function dropNodeAtRank(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank:
   ctx.emitProc(p, 'tesla_node', xFx, yFx);
 }
 
-/** AABB pre-check before the exact swept segment-circle test. */
-function segmentNear(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): boolean {
-  if (cx + r < minInt(x0, x1) || cx - r > maxInt(x0, x1) || cy + r < minInt(y0, y1) || cy - r > maxInt(y0, y1)) return false;
-  return fxSegmentHitsCircle(x0, y0, x1, y1, cx, cy, r);
-}
-
 /**
  * One Tesla arc: cuts ordnance it crosses every tick and, on pulse ticks (`dmgSub > 0`), damages and JAMs every non-boss
  * air (and ground, rank II+) unit it crosses once. A Harmonic-locked target takes the lock bonus. Live Nodes: a kill on
@@ -541,10 +536,10 @@ function teslaArc(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x0: number,
     const layers = SEGMENT_FLAG.AIR | (rank >= 2 ? SEGMENT_FLAG.GROUND : 0);
     const lockBps = beamParams(ctx.tables, FAMILY_FOCUS, 2).nearDamageBps ?? 13_000;
     for (const e of world.pools.enemies) {
-      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.bossPartId !== null || !e.shutterOpen || enemyIntangible(e)) continue;
+      if (!isNonBossTarget(e)) continue;
       const air = e.layer === 'air';
       if ((layers & (air ? SEGMENT_FLAG.AIR : SEGMENT_FLAG.GROUND)) === 0) continue;
-      if (!segmentNear(x0, y0, x1, y1, e.x, e.y, halfW + e.radiusFx)) continue;
+      if (!segmentNearCircle(x0, y0, x1, y1, e.x, e.y, halfW + e.radiusFx)) continue;
       const dmg = isLockedBy(ctx.tables, p, e) ? scaleBps(dmgSub, lockBps) : dmgSub;
       if (ctx.damageEnemy(p, e, dmg, 'arc') > 0 && e.hpSub <= 0) {
         if (rank >= 2) dropNodeAtRank(ctx, p, rank, e.x, e.y);
@@ -557,7 +552,7 @@ function teslaArc(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x0: number,
   for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
     const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none') continue;
-    if (segmentNear(x0, y0, x1, y1, b.x, b.y, halfW + b.radiusFx)) ctx.cutOrdnance(p, b);
+    if (segmentNearCircle(x0, y0, x1, y1, b.x, b.y, halfW + b.radiusFx)) ctx.cutOrdnance(p, b);
   }
 }
 
@@ -623,7 +618,7 @@ function partShocked(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, e: Enemy
   const segs = collectArcs(ctx, p, rank);
   for (let s = 0; s < segs; s++) {
     const o = s * 4;
-    if (segmentNear(ARC_SEGS[o]!, ARC_SEGS[o + 1]!, ARC_SEGS[o + 2]!, ARC_SEGS[o + 3]!, e.x, e.y, halfW + e.radiusFx)) return true;
+    if (segmentNearCircle(ARC_SEGS[o]!, ARC_SEGS[o + 1]!, ARC_SEGS[o + 2]!, ARC_SEGS[o + 3]!, e.x, e.y, halfW + e.radiusFx)) return true;
   }
   return false;
 }
@@ -735,10 +730,6 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     if (rank < 1) return;
     if (rank < 2 && (shot.genDepth !== 0 || shot.shotClass !== 1 || linkedPartner(ctx, p, rank) !== null)) return;
     dropNodeAtRank(ctx, p, rank, killed.x, killed.y);
-  },
-
-  onFuseTrigger() {
-    return true;
   },
 
   onAnchorPulse() {

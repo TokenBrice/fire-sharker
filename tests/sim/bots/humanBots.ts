@@ -63,6 +63,15 @@ import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { FAMILY_FOCUS, ownedRank, type BossHitGeometry } from '@sim/systems/weapons/behavior';
 import { WEAPON_BEHAVIORS } from '@sim/systems/weapons/index';
+import {
+  bossActive,
+  canBomb,
+  directionBits,
+  distSqPointToSegment,
+  isBossPart,
+  isHardpoint,
+  PICKUP_FALL_FX,
+} from './botMath';
 
 /* ------------------------------------------------------------------ */
 /* Public types & explicit numeric skill presets                       */
@@ -446,54 +455,12 @@ const FOCUS_LINEUP_WINDOW_FX = 5_120;
 /** Target-score penalty a focusing pilot puts on a hardpoint that guards no armored core (outweighs any `|dx| × 3`). */
 const FOCUS_NON_GUARD_PENALTY_FX = PLAYFIELD_W_FX * 4;
 const BEAM_EXTRA_CLEARANCE_FX = 1_024;
-const PICKUP_FALL_FX = 160;
 /**
  * v0.9 c1 (d1 bot-artefact fix): a non-boss stage target must sit at least 16 px above the ship. A human does not
  * steer to hover over a ground unit that has slid level with or behind the ship (no forward weapon reaches it, and it
  * fires point-blank); the old picker scored `|dy|` and kept such locks until 40 px from the bottom edge.
  */
 export const STAGE_TARGET_MIN_AHEAD_FX = 16 * 256;
-
-function directionBits(dirX: number, dirY: number): number {
-  return (
-    (dirX < 0 ? INPUT_BIT.LEFT : 0) |
-    (dirX > 0 ? INPUT_BIT.RIGHT : 0) |
-    (dirY < 0 ? INPUT_BIT.UP : 0) |
-    (dirY > 0 ? INPUT_BIT.DOWN : 0)
-  );
-}
-
-function distSqPointToSegment(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  px: number,
-  py: number,
-): number {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const apx = px - ax;
-  const apy = py - ay;
-  const abLenSq = abx * abx + aby * aby;
-  if (abLenSq <= 0) return apx * apx + apy * apy;
-  const dot = apx * abx + apy * aby;
-  if (dot <= 0) return apx * apx + apy * apy;
-  if (dot >= abLenSq) {
-    const bpx = px - bx;
-    const bpy = py - by;
-    return bpx * bpx + bpy * bpy;
-  }
-  const t = dot / abLenSq;
-  const cx = ax + abx * t - px;
-  const cy = ay + aby * t - py;
-  return Math.trunc(cx * cx + cy * cy);
-}
-
-function bossActive(world: WorldState): boolean {
-  const b = world.boss;
-  return b.active && !b.defeated && !b.timedOut;
-}
 
 /**
  * W8d (owner decision 2026-12-10): a human whose build owns a FOCUS-family Overhaul card (family index 0) plays the
@@ -524,24 +491,12 @@ export function focusedVolleyReaches(p: PlayerState, target: EnemySlot, registry
   return WEAPON_BEHAVIORS[p.weaponId].bossVolleyExpectation(registry, tierDef, p.weaponLevel, p.upgradeMask, FOCUS_GEO, true) > 0;
 }
 
-function isBossPart(e: EnemySlot): boolean {
-  return e.active && e.bossPartId !== null && e.hpSub > 0;
-}
-
-function isHardpoint(e: EnemySlot, world: WorldState): boolean {
-  return isBossPart(e) && !isBossCoreUid(world.boss, e.uid) && e.shutterOpen;
-}
-
 /** Boss hardpoint `e` shares its `armorGroup` (`stateParam`) with a core that is armored this tick. */
 function guardsArmoredCore(world: WorldState, e: EnemySlot): boolean {
   for (const c of world.pools.enemies) {
     if (isBossPart(c) && isBossCoreUid(world.boss, c.uid) && c.coreArmoredAtTickStart && c.stateParam === e.stateParam) return true;
   }
   return false;
-}
-
-function canBomb(p: PlayerState): boolean {
-  return p.bombs > 0 && !p.bombHolding && p.status === 'Alive';
 }
 
 interface HumanDangerEval {

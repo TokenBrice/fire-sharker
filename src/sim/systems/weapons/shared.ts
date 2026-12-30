@@ -2,19 +2,18 @@
  * Fire Sharker v0.7 — Zero-GC Overhaul primitives shared across all 5 weapons (IMPLEMENTATION_PLAN_V0.7
  * §2.2 "Council-Hardened Primitive & Lv 1–2 Rules" / §3.1, Phase 1 Wave 1.2 Seat 1B).
  *
- *   N1 `FUSE`   — `stepFuseShot` / `triggerFusePayload` (`fuseMode` bitmask, `genDepth ≤ 1`,
- *                 trigger-before-free, `spawnedTick` same-tick child isolation, per-pilot sub-shot caps).
  *   N2 `ANCHOR` — `plantOrRefreshAnchor` / `stepPlantedAnchor` (cap ≤ 4/pilot, 16 px merge-refresh,
  *                 oldest-anchor recycling, air + ground non-boss pulses, on-screen Y clamp).
  *   N3 `ORBIT`  — `syncOrStepPilotOrbiters` (single movement owner, Angle1024 LUT orbit, cap ≤ 6/pilot,
  *                 ordnance cut + non-boss hits, 0 standard-bullet erasure, `hitUids` ring ≤ 8).
  *   Boss rail   — `applyOverhaulBossBudget` (`OVERHAUL_BOSS_BUDGET_BPS` over an exact 60-tick window).
- *   Refit v2    — the generic live-context helpers both contexts delegate to (`jamEnemy` / `markEnemy` /
- *                 `reflectOrdnance` / `damageSegment` / `findEnemyNear` / `nearestOrdnanceToAnyPilot`) and the
- *                 orbit-centre (`orbitCenterPilot`) / per-tick radius override of `syncOrStepPilotOrbiters`.
+ *   Refit v2    — the generic helpers the live context (`combat.ts`) delegates to (`reflectOrdnance` / `damageSegment`)
+ *                 and the orbit-centre (`orbitCenterPilot`) / per-tick radius override of `syncOrStepPilotOrbiters`.
  *
- * Also hosts the base tier volley emitter every handler reuses (`emitTierVolley`), the standalone
- * zero-GC `V07ShotEmitterContext` implementation used by the dark module + tests, and the
+ * The N1 `FUSE` trigger runtime is retired: `FUSE_PAYLOAD.SPLIT` stays as the live Prism ray lineage and the
+ * serialized `fuse*` slot fields keep their schema.
+ *
+ * Also hosts the base tier volley emitter every handler reuses (`emitTierVolley`) and the
  * `tierTotalDmgSub`-normalized bonus projectile helpers.
  *
  * Import DAG inside `weapons/`: behavior.ts → shared.ts → {spread,flame,beam,seeker,flamer}.ts → index.ts.
@@ -58,17 +57,15 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { allocPlayerShot, enemyIntangible, nextLiveBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { enemyIntangible, nextLiveBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
-import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
+import { findLiveEnemyByUid, isNonBossTarget, segmentNearCircle } from '../simQueries';
 import {
   cardBossFloorDeltaBps,
   cardBossPeakDeltaBps,
   weaponBossTargetCeilingBps,
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
-  FUSE_MODE,
-  FUSE_PAYLOAD,
   MAX_ANCHORS_PER_PILOT,
   MAX_FUSE_GEN_DEPTH,
   MAX_ORBITERS_PER_PILOT,
@@ -78,8 +75,6 @@ import {
   SHOT_BEHAVIOR,
   VOLLEY_FLAG,
   ownedRank,
-  resetOverhaulVolley,
-  resolveVolleyRanks,
   type BossHitGeometry,
   type OverhaulVolleyState,
   type V07FireParams,
@@ -107,54 +102,17 @@ export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
 export const OVERHAUL_BOSS_TARGET_MIN_BPS = 10_000;
 export const OVERHAUL_BOSS_TARGET_MAX_BPS = 16_000;
 
-/** Non-boss potency of Overhaul area effects, as a fraction of the triggering hit / volley SubHp. */
-export const SPLASH_DAMAGE_BPS = 2_500;
-export const SHARD_DAMAGE_BPS = 2_500;
-export const SPLIT_CHILD_DAMAGE_BPS = 5_000;
+/** Non-boss potency of Overhaul orbiters and anchors, as a fraction of the volley SubHp. */
 export const ORBIT_HIT_DAMAGE_BPS = 1_000;
 export const ANCHOR_PULSE_DAMAGE_BPS = 1_500;
-export const ARC_NONBOSS_HOP_BPS = 1_500;
-export const TESLA_BOLT_BPS = 300;
 
 /** RICOCHET wall-bank margin (4 px) handled by the v0.6 ricochet reflection in `weapons.ts`. */
 export const WALL_BANK_MARGIN_FX = 1_024;
-/** Shard / spark lifetime (ticks). */
-export const SHARD_MAX_AGE_TICKS = 24;
-const SHARD_RADIUS_FX = 512;
 const ANGLE_MASK = 1023;
-const PROC_KEYS = 8;
 
 /* ------------------------------------------------------------------ */
 /* Shot field helpers                                                  */
 /* ------------------------------------------------------------------ */
-
-/** Stamps the owner mask and spawn tick on a freshly claimed slot (pool defaults already zero every other extension field). */
-export function initV07ShotFields(shot: V07ShotSlotView, tick: number, upgradeMask: number): void {
-  shot.upgradeMask = upgradeMask;
-  shot.conditionBps = 0;
-  shot.genDepth = 0;
-  shot.isInterceptor = false;
-  shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
-  shot.fuseMode = FUSE_MODE.NONE;
-  shot.fuseTicksRemaining = 0;
-  shot.fuseTriggerRadiusFx = 0;
-  shot.fusePayloadKind = FUSE_PAYLOAD.NONE;
-  shot.anchorState = ANCHOR_STATE.FLYING;
-  shot.anchorTicksRemaining = 0;
-  shot.anchorPulseInterval = 0;
-  shot.anchorPulseTimer = 0;
-  shot.anchorRadiusFx = 0;
-  shot.orbitRadiusFx = 0;
-  shot.orbitAngleAng = 0;
-  shot.orbitAngVelAng = 0;
-  shot.spawnedTick = tick;
-  shot.firedFocused = false;
-  shot.orbitCenterPilot = -1;
-  shot.coreArmorBypass = false;
-  shot.bossPartPierce = 0;
-  shot.returnPhase = 0;
-  shot.apexTicks = 0;
-}
 
 /** Ring-capacity `hitUids` push: evicts the oldest uid once `MAX_SHOT_HIT_UIDS` are present (never grows past 8). */
 export function pushHitUidRing(shot: V07ShotSlotView, uid: number): void {
@@ -817,7 +775,7 @@ export function overhaulBossHitScaleBps(
 }
 
 /* ------------------------------------------------------------------ */
-/* Standalone zero-GC emitter context                                  */
+/* Shot spawn scratch                                                  */
 /* ------------------------------------------------------------------ */
 
 interface MutableShotSpec {
@@ -865,256 +823,14 @@ const SPAWN_SPEC: MutableShotSpec = {
   tendrilIdx: -1,
 };
 
-const ARC_SEEN_UIDS = new Int32Array(16);
-let arcSeenCount = 0;
-
-function arcSeenReset(): void {
-  arcSeenCount = 0;
-}
-
-function arcSeenHas(uid: number): boolean {
-  for (let i = 0; i < arcSeenCount; i++) if (ARC_SEEN_UIDS[i] === uid) return true;
-  return false;
-}
-
-function arcSeenPush(uid: number): void {
-  if (arcSeenCount < ARC_SEEN_UIDS.length) {
-    ARC_SEEN_UIDS[arcSeenCount] = uid;
-    arcSeenCount += 1;
-  }
-}
-
-interface StandaloneContext extends V07ShotEmitterContext {
-  readonly shots: readonly V07ShotSlotView[];
-  readonly procTick: [number, number];
-  readonly procCount: [number[], number[]];
-}
-
-/** v0.8 R1: a unit still sliding in on its spawn lead-in or intangible (submerged / phased) is untargetable. */
-function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
-}
-
-function createStandaloneContext(world: WorldState, tables: V07WeaponTables): StandaloneContext {
-  const shots = world.pools.playerShots as unknown as readonly V07ShotSlotView[];
-  const ctx: StandaloneContext = {
-    world,
-    tables,
-    shots,
-    procTick: [-1, -1],
-    procCount: [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]],
-    spawnShot(p, spec) {
-      const index = allocPlayerShot(world);
-      if (index === -1) return null;
-      const shot = shots[index] as V07ShotSlotView;
-      shot.pilot = p.pilot;
-      shot.weaponId = spec.weaponId;
-      shot.weaponLevel = p.weaponLevel;
-      shot.x = spec.x;
-      shot.y = spec.y;
-      shot.prevX = spec.x;
-      shot.prevY = spec.y;
-      shot.originX = spec.x;
-      shot.originY = spec.y;
-      shot.vx = fxMul(fxCos(spec.angleAng), spec.speedFx);
-      shot.vy = fxMul(fxSin(spec.angleAng), spec.speedFx);
-      shot.radiusFx = spec.radiusFx;
-      shot.damageSub = spec.damageSub;
-      shot.pierceRemaining = spec.pierce;
-      shot.maxAgeTicks = spec.maxAgeTicks;
-      shot.rangeFx = spec.rangeFx;
-      shot.hardRangeCapFx = spec.hardRangeCapFx;
-      shot.isShrapnel = spec.isShrapnel;
-      shot.ordnanceBreaker = spec.ordnanceBreaker;
-      shot.armorPenBps = spec.armorPenBps;
-      shot.ricochetRemaining = spec.ricochetRemaining;
-      shot.turnRateAng = spec.turnRateAng;
-      shot.angleAng = spec.angleAng;
-      shot.shotClass = spec.shotClass;
-      shot.tendrilIdx = spec.tendrilIdx;
-      initV07ShotFields(shot, world.tick, p.upgradeMask);
-      shot.genDepth = spec.genDepth;
-      shot.firedFocused = p.focused;
-      return shot;
-    },
-    nonBossSplash(p, xFx, yFx, radiusFx, damageSub, source, excludeUids) {
-      let hits = 0;
-      for (const e of world.pools.enemies) {
-        if (!isNonBossTarget(e)) continue;
-        if (excludeUids !== undefined && excludeUids.includes(e.uid)) continue;
-        if (!fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
-        if (ctx.damageEnemy(p, e, damageSub, source) > 0) hits += 1;
-      }
-      if (hits > 0) ctx.emitProc(p, 'overhaul_splash', xFx, yFx);
-      return hits;
-    },
-    applyBurn(e, pilot, dpsSub, durationTicks) {
-      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return;
-      // A weaker burn never prolongs a stronger one.
-      if (e.burnTicks <= 0 || dpsSub >= e.burnDpsSub) {
-        e.burnTicks = maxInt(e.burnTicks, durationTicks);
-        e.burnDpsSub = dpsSub;
-        e.burnPilot = pilot;
-      }
-    },
-    shredArmor(e, bps) {
-      if (e.hpSub <= 0 || bps <= 0 || e.armorBps <= 0) return;
-      e.armorBps = scaleBps(e.armorBps, maxInt(0, BPS_ONE - minInt(BPS_ONE, bps)));
-    },
-    damageEnemy(p, e, damageSub, source, result) {
-      if (result) result.armored = e.armorBps > 0;
-      if (damageSub <= 0 || !e.active || e.hpSub <= 0) return 0;
-      let dmg = damageSub;
-      if (e.armorBps > 0) dmg = scaleBps(dmg, BPS_ONE - minInt(BPS_ONE, e.armorBps));
-      if (e.bossPartId !== null) {
-        dmg = applyOverhaulBossBudget(p, world.tick, bossBudgetSubPerWindow(tables, p), dmg);
-        if (dmg <= 0) return 0;
-      }
-      e.hpSub -= dmg;
-      e.lastHitSource = source;
-      if (e.hpSub < 0) e.hpSub = 0;
-      return dmg;
-    },
-    cutOrdnance(p, b) {
-      return cutOrdnanceWith(ctx, p, b);
-    },
-    findNonBossEnemy(xFx, yFx, radiusFx, excludeUids) {
-      let best: EnemySlot | null = null;
-      let bestDistSq = 0;
-      for (const e of world.pools.enemies) {
-        if (!isNonBossTarget(e)) continue;
-        if (excludeUids !== undefined && excludeUids.includes(e.uid)) continue;
-        if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
-        if (radiusFx > 0 && !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
-        const distSq = fxDistSq(e.x - xFx, e.y - yFx);
-        if (best === null || distSq < bestDistSq) {
-          best = e;
-          bestDistSq = distSq;
-        }
-      }
-      return best;
-    },
-    findOrdnance(xFx, yFx, radiusFx) {
-      let best: EnemyBulletSlot | null = null;
-      let bestDistSq = 0;
-      const liveBullets = world.pools.enemyBullets;
-      for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
-        const b = liveBullets[bi]!;
-        if (!b.active || b.ordnanceKind === 'none') continue;
-        if (!fxWithinRadius(xFx, yFx, b.x, b.y, radiusFx + b.radiusFx)) continue;
-        const distSq = fxDistSq(b.x - xFx, b.y - yFx);
-        if (best === null || distSq < bestDistSq) {
-          best = b;
-          bestDistSq = distSq;
-        }
-      }
-      return best;
-    },
-    arcChain(p, fromXFx, fromYFx, excludeUids, baseDmgSub, hops, rangeFx, hopBps, bossHopsMax, bossHopBps) {
-      let fromX = fromXFx;
-      let fromY = fromYFx;
-      let bolts = 0;
-      let bossHops = 0;
-      arcSeenReset();
-      for (let hop = 0; hop < hops; hop++) {
-        let best: EnemySlot | null = null;
-        let bestDistSq = 0;
-        for (const e of world.pools.enemies) {
-          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
-          if (e.bossPartId !== null ? bossHops >= bossHopsMax : !e.shutterOpen) continue;
-          if (!fxWithinRadius(fromX, fromY, e.x, e.y, rangeFx)) continue;
-          const distSq = fxDistSq(e.x - fromX, e.y - fromY);
-          if (best === null || distSq < bestDistSq) {
-            best = e;
-            bestDistSq = distSq;
-          }
-        }
-        if (best === null) break;
-        arcSeenPush(best.uid);
-        const isBoss = best.bossPartId !== null;
-        if (isBoss) bossHops += 1;
-        const dmg = scaleBps(baseDmgSub, isBoss ? bossHopBps : hopBps);
-        if (ctx.damageEnemy(p, best, dmg, 'arc') <= 0) continue;
-        bolts += 1;
-        fromX = best.x;
-        fromY = best.y;
-        const ev = pushEvent(world.events, 'enemy_hit', world.tick, p.pilot);
-        if (ev !== null) {
-          ev.xFx = best.x;
-          ev.yFx = best.y;
-          ev.value = best.uid;
-          ev.chain = 1;
-        }
-      }
-      return bolts;
-    },
-    countPilotChildShots(p, payloadKind) {
-      let count = 0;
-      for (const s of shots) {
-        if (s.active && s.pilot === p.pilot && s.genDepth === 1 && s.fusePayloadKind === payloadKind) count += 1;
-      }
-      return count;
-    },
-    procAllowed(p, key, maxPerTick) {
-      const slot = p.pilot;
-      if (ctx.procTick[slot] !== world.tick) {
-        ctx.procTick[slot] = world.tick;
-        const counts = ctx.procCount[slot];
-        for (let i = 0; i < PROC_KEYS; i++) counts[i] = 0;
-      }
-      const k = clampInt(key, 0, PROC_KEYS - 1);
-      const counts = ctx.procCount[slot]!;
-      if ((counts[k] as number) >= maxPerTick) return false;
-      counts[k] = (counts[k] as number) + 1;
-      return true;
-    },
-    emitProc(p, kind, xFx, yFx) {
-      const ev = pushEvent(world.events, 'evolution_proc', world.tick, p.pilot);
-      if (ev === null) return;
-      ev.kind = kind;
-      ev.xFx = xFx;
-      ev.yFx = yFx;
-    },
-    jamEnemy(_p, e, ticks, scaleBps) {
-      return jamEnemy(world, e, ticks, scaleBps);
-    },
-    markEnemy(p, e, ticks) {
-      markEnemy(world, e, p.pilot, ticks);
-    },
-    isMarkedBy(p, e) {
-      return isMarkedBy(world, e, p.pilot);
-    },
-    reflectOrdnance(p, b, damageSub) {
-      return reflectOrdnanceShot(ctx, p, b, damageSub);
-    },
-    damageSegment(p, x0, y0, x1, y1, halfWidthFx, damageSub, flags) {
-      return damageSegmentWith(ctx, p, x0, y0, x1, y1, halfWidthFx, damageSub, flags);
-    },
-    findEnemyNear(xFx, yFx, radiusFx, includeBossParts) {
-      return findEnemyNearIn(world, xFx, yFx, radiusFx, includeBossParts);
-    },
-    nearestOrdnanceToAnyPilot(radiusFx) {
-      return nearestOrdnanceToAnyPilotIn(world, radiusFx);
-    },
-  };
-  return ctx;
-}
-
 /* ------------------------------------------------------------------ */
-/* Refit v2 generic context helpers (live + standalone delegate here)  */
+/* Refit v2 generic context helpers (the live context delegates here)  */
 /* ------------------------------------------------------------------ */
 
 /** `reflectOrdnance` return shot: 6 px/t, 3 px hitbox, 1.5 s life. */
 export const REFLECT_SPEED_FX = 1_536;
 const REFLECT_RADIUS_FX = 768;
 const REFLECT_MAX_AGE_TICKS = 90;
-
-/** Live launcher of a reflected round (`null` when gone or a hull-sourced boss round). */
-function findLiveEnemyByUid(world: WorldState, uid: number): EnemySlot | null {
-  if (uid < 0) return null;
-  for (const e of world.pools.enemies) if (e.active && e.uid === uid && e.hpSub > 0) return e;
-  return null;
-}
 
 /** Mine-feed stagger freezes the claw's attack clock for both direct detonations and cuts. */
 const HELD_ORDNANCE_DETONATE_JAM_TICKS = 45;
@@ -1188,12 +904,6 @@ export function reflectOrdnanceShot(
   return shot;
 }
 
-/** AABB pre-check before the BigInt swept segment-circle test. */
-function segmentNearCircle(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): boolean {
-  if (cx + r < minInt(x0, x1) || cx - r > maxInt(x0, x1) || cy + r < minInt(y0, y1) || cy - r > maxInt(y0, y1)) return false;
-  return fxSegmentHitsCircle(x0, y0, x1, y1, cx, cy, r);
-}
-
 /** `damageSegment`: one hit per target along the segment, routed through `ctx.damageEnemy` / `ctx.cutOrdnance`. */
 export function damageSegmentWith(
   ctx: V07ShotEmitterContext,
@@ -1231,7 +941,7 @@ export function damageSegmentWith(
   return hits;
 }
 
-/** `findEnemyNear`: nearest live on-screen enemy (boss parts only when asked); `radiusFx = 0` = anywhere on-screen. */
+/** Nearest live on-screen enemy (boss parts only when asked); `radiusFx = 0` = anywhere on-screen. */
 export function findEnemyNearIn(world: WorldState, xFx: number, yFx: number, radiusFx: number, includeBossParts: boolean): EnemySlot | null {
   let best: EnemySlot | null = null;
   let bestDistSq = 0;
@@ -1247,39 +957,6 @@ export function findEnemyNearIn(world: WorldState, xFx: number, yFx: number, rad
     }
   }
   return best;
-}
-
-/** `nearestOrdnanceToAnyPilot`: nearest destructible ordnance within `radiusFx` of either Alive pilot. */
-export function nearestOrdnanceToAnyPilotIn(world: WorldState, radiusFx: number): EnemyBulletSlot | null {
-  let best: EnemyBulletSlot | null = null;
-  let bestDistSq = 0;
-  const liveBullets = world.pools.enemyBullets;
-  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
-    const b = liveBullets[bi]!;
-    if (!b.active || b.ordnanceKind === 'none') continue;
-    for (const pl of world.players) {
-      if (!pl.active || pl.status !== 'Alive') continue;
-      if (!fxWithinRadius(pl.x, pl.y, b.x, b.y, radiusFx + b.radiusFx)) continue;
-      const distSq = fxDistSq(b.x - pl.x, b.y - pl.y);
-      if (best === null || distSq < bestDistSq) {
-        best = b;
-        bestDistSq = distSq;
-      }
-    }
-  }
-  return best;
-}
-
-const contextCache = new WeakMap<WorldState, StandaloneContext>();
-
-/** One context per (world, tables) pair; zero allocation after the first call. */
-export function getOverhaulContext(world: WorldState, tables: V07WeaponTables): V07ShotEmitterContext {
-  let ctx = contextCache.get(world);
-  if (ctx === undefined || ctx.tables !== tables) {
-    ctx = createStandaloneContext(world, tables);
-    contextCache.set(world, ctx);
-  }
-  return ctx;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1337,7 +1014,7 @@ export function spawnShotAt(
 }
 
 /** Stamps the owner position the shot left from (`p.x` / `p.y` hold the Phantom Echo during `fire`). */
-export function stampFireOwner(shot: V07ShotSlotView | null, p: V07PilotWeaponView): V07ShotSlotView | null {
+function stampFireOwner(shot: V07ShotSlotView | null, p: V07PilotWeaponView): V07ShotSlotView | null {
   if (shot === null) return null;
   shot.fireOwnerX = p.x;
   shot.fireOwnerY = p.y;
@@ -1349,101 +1026,6 @@ export function normalizedBonusDamageSub(volley: OverhaulVolleyState, bps: numbe
   return scaleBps(volley.tierTotalDmgSub, bps);
 }
 
-/** Non-boss shard fan around `headingAng` (Flak Burst, Plasma plumes, Prism Split rays). Inherits the parent lineage. */
-export function spawnShardFan(
-  ctx: V07ShotEmitterContext,
-  p: V07PilotWeaponView,
-  from: V07ShotSlotView,
-  count: number,
-  spreadAng: number,
-  headingAng: number,
-  speedFx: number,
-  damageSub: number,
-  maxAgeTicks: number,
-): number {
-  let spawned = 0;
-  for (let i = 0; i < count; i++) {
-    const ang = (headingAng + fanOffset(spreadAng, count, i)) & ANGLE_MASK;
-    const shard = spawnShotAt(ctx, p, from.x, from.y, ang, speedFx, SHARD_RADIUS_FX, damageSub, 0, maxAgeTicks, speedFx * maxAgeTicks);
-    if (shard === null) break;
-    shard.genDepth = MAX_FUSE_GEN_DEPTH;
-    shard.isShrapnel = true;
-    shard.fusePayloadKind = from.fusePayloadKind;
-    shard.upgradeMask = from.upgradeMask;
-    shard.shotClass = from.shotClass;
-    for (const uid of from.hitUids) shard.hitUids.push(uid);
-    spawned += 1;
-  }
-  return spawned;
-}
-
-/** Radial non-boss ring (Cinder Burst, Prism Nova kill sparks). */
-export function spawnRadialShards(
-  ctx: V07ShotEmitterContext,
-  p: V07PilotWeaponView,
-  x: number,
-  y: number,
-  count: number,
-  speedFx: number,
-  damageSub: number,
-  excludeUid: number,
-  payloadKind: number,
-): number {
-  const step = divTrunc(1024, maxInt(1, count));
-  let spawned = 0;
-  for (let i = 0; i < count; i++) {
-    const ang = (step * i) & ANGLE_MASK;
-    const shard = spawnShotAt(ctx, p, x, y, ang, speedFx, SHARD_RADIUS_FX, damageSub, 0, SHARD_MAX_AGE_TICKS, speedFx * SHARD_MAX_AGE_TICKS);
-    if (shard === null) break;
-    shard.genDepth = MAX_FUSE_GEN_DEPTH;
-    shard.isShrapnel = true;
-    shard.fusePayloadKind = payloadKind;
-    if (excludeUid >= 0) shard.hitUids.push(excludeUid);
-    spawned += 1;
-  }
-  return spawned;
-}
-
-/**
- * N1 split children (MIRV, Supernova Crown, Prism Split). Children inherit lineage (`fusePayloadKind`),
- * the owner mask and (optionally) homing; they never fuse again (`genDepth = 1`).
- */
-export function spawnSplitChildren(
-  ctx: V07ShotEmitterContext,
-  p: V07PilotWeaponView,
-  from: V07ShotSlotView,
-  count: number,
-  spreadAng: number,
-  damageBps: number,
-  bossCapable: boolean,
-  homing: boolean,
-): number {
-  const speedFx = maxInt(absInt(from.vx), absInt(from.vy));
-  const dmg = scaleBps(from.damageSub, damageBps);
-  let spawned = 0;
-  for (let i = 0; i < count; i++) {
-    const ang = (from.angleAng + fanOffset(spreadAng, count, i)) & ANGLE_MASK;
-    const child = spawnShotAt(ctx, p, from.x, from.y, ang, speedFx, from.radiusFx, dmg, bossCapable ? from.pierceRemaining : 0, from.maxAgeTicks, from.rangeFx);
-    if (child === null) break;
-    child.genDepth = MAX_FUSE_GEN_DEPTH;
-    child.hardRangeCapFx = from.hardRangeCapFx;
-    child.isShrapnel = !bossCapable;
-    child.fusePayloadKind = from.fusePayloadKind;
-    child.upgradeMask = from.upgradeMask;
-    // A split child keeps its parent's Overhaul condition level (D-076).
-    child.conditionBps = from.conditionBps;
-    child.shotClass = from.shotClass;
-    child.armorPenBps = from.armorPenBps;
-    if (homing) {
-      child.turnRateAng = from.turnRateAng;
-      child.homingTargetUid = from.homingTargetUid;
-      child.retargetTimerTicks = 0;
-    }
-    spawned += 1;
-  }
-  return spawned;
-}
-
 /* ------------------------------------------------------------------ */
 /* Base tier volley emitter (replaces v0.6 `spawnEmitterShots`)        */
 /* ------------------------------------------------------------------ */
@@ -1453,7 +1035,7 @@ export function spawnSplitChildren(
  * cooldown`) over a `period`-tick triangle `[a0, a1 + arcBonusAng]`. The one formula the live volley and the boss
  * expectation's lattice (`sweepLaneHitBps`) both read.
  */
-export function flamerSweepOffsetAtAng(emitter: ProjectileEmitterDef, period: number, arcBonusAng: number, flamerTick: number): number {
+function flamerSweepOffsetAtAng(emitter: ProjectileEmitterDef, period: number, arcBonusAng: number, flamerTick: number): number {
   const half = period >> 1;
   const phaseOffset = (emitter.sweepPhaseTicks ?? 0) > 0 ? half : 0;
   const cyc = (flamerTick + phaseOffset) % period;
@@ -1464,69 +1046,15 @@ export function flamerSweepOffsetAtAng(emitter: ProjectileEmitterDef, period: nu
 }
 
 /** Triangle-wave Flamer flank sweep offset from `ANGLE_UP` for one emitter under the Overhaul plan. */
-export function flamerSweepOffsetAng(tierDef: WeaponTierDef, emitter: ProjectileEmitterDef, volley: OverhaulVolleyState): number {
+function flamerSweepOffsetAng(tierDef: WeaponTierDef, emitter: ProjectileEmitterDef, volley: OverhaulVolleyState): number {
   const basePeriod = tierDef.sweepPeriodTicks ?? 150;
   const period = volley.sweepPeriodTicks > 0 ? volley.sweepPeriodTicks : basePeriod;
   return flamerSweepOffsetAtAng(emitter, period, volley.sweepArcBonusAng, (volley.volleyOrdinal - 1) * tierDef.cooldownTicks);
 }
 
-/** Primary tag hook that tags nothing (the bare tier volley). */
-export function noPrimaryTag(): void {}
-
-/** Bare-tier boss expectation model (`mask = 0`) a base handler delegates to. */
-export type BareVolleyExpectationFn = (
-  tables: V07WeaponTables,
-  tierDef: WeaponTierDef,
-  level: WeaponLevel,
-  geo: BossHitGeometry,
-) => number;
-
-/**
- * Refit v2 Wave 1 gate: a handler that fires the bare tier volley for ANY mask (cards resolve their ranks into the
- * volley plan but add nothing yet), runs no per-tick or hit-time card logic and models every mask as the bare tier
- * for the boss calibration. Each weapon seat replaces its handler with the real card set in Wave 2.
- */
-export function createBaseWeaponBehavior(bareExpectation: BareVolleyExpectationFn): WeaponBehaviorHandler {
-  const handler: WeaponBehaviorHandler = {
-    planVolley(_tables, p, tierDef, volley) {
-      resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
-      resolveVolleyRanks(volley, p.upgradeMask);
-    },
-    fire(ctx, p, tierDef, params, volley) {
-      p.volleyCounter += 1;
-      volley.volleyOrdinal = p.volleyCounter;
-      handler.planVolley(ctx.tables, p, tierDef, volley);
-      emitTierVolley(ctx, p, tierDef, params, volley, noPrimaryTag);
-    },
-    onShotHit() {},
-    onShotKill() {},
-    onFuseTrigger() {
-      return true;
-    },
-    onAnchorPulse() {},
-    stepOrbiters(ctx, p) {
-      syncOrStepPilotOrbiters(ctx, p, null);
-    },
-    stepPilot() {},
-    onGraze() {},
-    onBomb() {},
-    hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
-      return dmgSub;
-    },
-    bossConditionBps(_ctx, _p, shot) {
-      return shot.conditionBps;
-    },
-    bossVolleyExpectation(tables, tierDef, level, _mask, geo) {
-      return bareExpectation(tables, tierDef, level, geo);
-    },
-  };
-  return handler;
-}
-
 /**
  * Spawns every base tier emitter for `p` with the Overhaul plan applied (cone / speed / pierce / bounces /
- * flamer sweep / seeker coast) and tags each primary through `tag`. Returns the number
- * of primaries spawned.
+ * flamer sweep) and tags each primary through `tag`. Returns the number of primaries spawned.
  */
 export function emitTierVolley(
   ctx: V07ShotEmitterContext,
@@ -1536,9 +1064,7 @@ export function emitTierVolley(
   volley: OverhaulVolleyState,
   tag: V07PrimaryTagFn,
 ): number {
-  const weaponId = p.weaponId;
-  const isSeeker = weaponId === 'wpn_seeker';
-  const isFlamer = weaponId === 'wpn_flamer';
+  const isFlamer = p.weaponId === 'wpn_flamer';
   const lockForward = (volley.flags & VOLLEY_FLAG.LOCK_FORWARD) !== 0;
   const ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
   const pierceBonus = params.extraPierce + volley.extraPierce;
@@ -1554,7 +1080,6 @@ export function emitTierVolley(
     const pierce = emitter.pierce + pierceBonus;
     const maxAgeTicks = maxInt(1, divTrunc(rangeFx, maxInt(1, speedFx)));
     const radiusFx = emitter.hitboxRadiusFx;
-    const halfCount = emitter.count >> 1;
     const shotClass = emitter.shotClass ?? 0;
     const tendrilIdx = emitter.tendrilIdx ?? -1;
     const ricochetRemaining = volley.wallBounces;
@@ -1567,10 +1092,7 @@ export function emitTierVolley(
       } else {
         ang = (ANGLE_UP + fanOffset(spreadAng, emitter.count, i)) & ANGLE_MASK;
       }
-      const launchX =
-        isSeeker && shotClass === 1 && emitter.count === 2
-          ? p.x + (i < halfCount ? -1_536 : 1_536)
-          : p.x + (emitter.offsetXFx ?? 0);
+      const launchX = p.x + (emitter.offsetXFx ?? 0);
       const launchY = p.y - emitter.muzzleOffsetFx;
 
       const spec = resetSpawnSpec(p);
@@ -1597,53 +1119,6 @@ export function emitTierVolley(
     }
   }
   return spawned;
-}
-
-/* ------------------------------------------------------------------ */
-/* N1 FUSE                                                             */
-/* ------------------------------------------------------------------ */
-
-/**
- * Advances one FUSE shot for this tick (call before the generic expiry free). Returns `true` when the fuse
- * fired and the primary was consumed by its payload. `PROXY` only sees non-boss enemies; `TIMER` counts
- * `fuseTicksRemaining` down; `RANGE_END` fires at range / age end; `ON_HIT` is raised by `onShotHit`.
- */
-export function stepFuseShot(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, handler: WeaponBehaviorHandler): boolean {
-  if (shot.genDepth >= MAX_FUSE_GEN_DEPTH || shot.fuseMode === FUSE_MODE.NONE) return false;
-  const mode = shot.fuseMode;
-  let trigger = false;
-  if ((mode & FUSE_MODE.TIMER) !== 0) {
-    if (shot.fuseTicksRemaining > 0) shot.fuseTicksRemaining -= 1;
-    if (shot.fuseTicksRemaining <= 0) trigger = true;
-  }
-  if (!trigger && (mode & FUSE_MODE.RANGE_END) !== 0) {
-    const travelledSq = fxDistSq(shot.x - shot.originX, shot.y - shot.originY);
-    if (shot.ageTicks >= shot.maxAgeTicks || travelledSq >= shot.rangeFx * shot.rangeFx) trigger = true;
-  }
-  if (!trigger && (mode & FUSE_MODE.PROXY) !== 0 && shot.fuseTriggerRadiusFx > 0) {
-    trigger = ctx.findNonBossEnemy(shot.x, shot.y, shot.fuseTriggerRadiusFx, shot.hitUids) !== null;
-  }
-  if (!trigger) return false;
-  return triggerFusePayload(ctx, p, shot, handler);
-}
-
-/**
- * Fires the payload through `handler.onFuseTrigger` and disarms the fuse (one-shot). Returns `true` when
- * the primary is consumed (`false` = keeps flying, e.g. FLAK pellets continuing on to boss parts).
- */
-export function triggerFusePayload(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, handler: WeaponBehaviorHandler): boolean {
-  if (shot.fuseMode === FUSE_MODE.NONE || shot.genDepth >= MAX_FUSE_GEN_DEPTH) return false;
-  shot.fuseMode = FUSE_MODE.NONE;
-  return !handler.onFuseTrigger(ctx, p, shot);
-}
-
-/** Tags a primary with an N1 fuse. */
-export function tagFuse(shot: V07ShotSlotView, mode: number, payloadKind: number, triggerRadiusFx: number, fuseTicks: number): void {
-  shot.shotBehavior = SHOT_BEHAVIOR.FUSE;
-  shot.fuseMode = mode;
-  shot.fusePayloadKind = payloadKind;
-  shot.fuseTriggerRadiusFx = triggerRadiusFx;
-  shot.fuseTicksRemaining = fuseTicks;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1769,13 +1244,6 @@ export function stepPlantedAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponV
   handler.onAnchorPulse(ctx, p, shot);
 }
 
-/** Tags a primary so its range end plants an anchor (Napalm II/III, Breach Beacon). */
-export function tagAnchorOnRangeEnd(shot: V07ShotSlotView): void {
-  shot.shotBehavior = SHOT_BEHAVIOR.FUSE;
-  shot.fuseMode = FUSE_MODE.RANGE_END;
-  shot.fusePayloadKind = FUSE_PAYLOAD.ANCHOR;
-}
-
 /* ------------------------------------------------------------------ */
 /* N3 ORBIT                                                            */
 /* ------------------------------------------------------------------ */
@@ -1857,7 +1325,7 @@ function isAlivePilot(world: WorldState, pilot: 0 | 1): boolean {
 }
 
 /** Resolves an orbiter's centre into `ORBIT_CENTRE` (an absent / non-Alive target pilot falls back to the owner). */
-export function resolveOrbitCentre(world: WorldState, p: V07PilotWeaponView, which: number): void {
+function resolveOrbitCentre(world: WorldState, p: V07PilotWeaponView, which: number): void {
   ORBIT_CENTRE.x = p.x;
   ORBIT_CENTRE.y = p.y;
   if (which === 0 || which === 1) {
@@ -1940,18 +1408,13 @@ export function syncOrStepPilotOrbiters(
 /* ------------------------------------------------------------------ */
 
 /**
- * Advances every N1 fuse and N2 planted anchor of `p` for this tick. Must run before the generic shot
- * movement frees expired slots (trigger-before-free) and before the shot-vs-enemy collision pass so
- * `spawnedTick === tick` children are skipped exactly once by `isShotActivated`.
+ * Advances every N2 planted anchor of `p` for this tick. Must run before the generic shot movement and the
+ * shot-vs-enemy collision pass.
  */
 export function stepPilotOverhaulShots(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, handler: WeaponBehaviorHandler): void {
   for (const s of ctx.world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (!shot.active || shot.pilot !== p.pilot) continue;
-    if (shot.shotBehavior === SHOT_BEHAVIOR.FUSE) {
-      if (stepFuseShot(ctx, p, shot, handler)) shot.active = false;
-    } else if (shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR && shot.anchorState === ANCHOR_STATE.PLANTED) {
-      stepPlantedAnchor(ctx, p, shot, handler);
-    }
+    if (shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR && shot.anchorState === ANCHOR_STATE.PLANTED) stepPlantedAnchor(ctx, p, shot, handler);
   }
 }

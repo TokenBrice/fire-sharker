@@ -70,6 +70,7 @@ import {
 } from '@sim/state/pools';
 import { INPUT_BIT } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
+import { isNonBossTarget } from '../simQueries';
 import { hasLiveSolidWall, shotStoppedShortByWall } from '../stageMechanics';
 import {
   ANCHOR_MERGE_RADIUS_FX,
@@ -232,10 +233,6 @@ function tierWallY(tables: V07WeaponTables, p: V07PilotWeaponView): number {
 /** Originating D-022 wall Y for `shot` (preserves Echo & moving-UP origin), falling back to `tierWallY`. */
 function shotWallY(tables: V07WeaponTables, p: V07PilotWeaponView, shot: V07ShotSlotView | null): number {
   return shot !== null && shot.hardRangeCapFx > 0 ? shot.originY - shot.hardRangeCapFx : tierWallY(tables, p);
-}
-
-function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
 }
 
 /** Same-tick dedupe for Concussion Shells shove so multi-shell volleys shove each air enemy once per tick (zero-GC, clone-safe). */
@@ -1083,10 +1080,6 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     // Bunker Buster: a unit this pilot's fracture DoT finishes bursts into shrapnel too.
     if (p.weaponId !== 'wpn_flame' || ownedRank(p.upgradeMask, FAMILY_LANCE) < 3) return;
     whiteHeatBurst(ctx, p, killed.x, killed.y, tierWallY(ctx.tables, p));
-  },
-
-  onFuseTrigger() {
-    return true;
   },
 
   onAnchorPulse(ctx, p, shot) {

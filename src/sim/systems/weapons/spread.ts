@@ -117,9 +117,8 @@ const CURTAIN_PAD_FX = 2_048;
 const CURTAIN_BOOSTED_MARK = -2;
 /**
  * Flak Screen: a pellet that already airbursted carries this value in `fuseTicksRemaining`, so it flies on but never
- * bursts twice. Spread pellets are `STANDARD` shots with `fuseMode === FUSE_MODE.NONE`, so the fuse stepper never reads
- * the field (it only counts down armed fuses); `initV07ShotFields` resets it to 0 on every claimed slot. It is separate
- * from `CURTAIN_BOOSTED_MARK` (`orbitCenterPilot`), which a partner's curtain may set on the same pellet.
+ * bursts twice. Nothing else reads the field on a pellet, and the pool resets it to 0 on every claimed slot. It is
+ * separate from `CURTAIN_BOOSTED_MARK` (`orbitCenterPilot`), which a partner's curtain may set on the same pellet.
  */
 export const FLAK_BURST_SPENT = -1;
 /** Pixel-packed register positions (`ticks << 18 | yPx << 9 | xPx`). */
@@ -825,11 +824,6 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
 
   onShotKill() {
     // No spread card keys off kills.
-  },
-
-  onFuseTrigger() {
-    // Spread tags no fuses (Flak Screen airbursts run in `stepPilot`).
-    return true;
   },
 
   onAnchorPulse() {

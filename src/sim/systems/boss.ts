@@ -91,6 +91,7 @@ import {
 import { jamTimerAdvances } from './overhaulCore';
 import { grantFullDismantleReroll } from './refitOffer';
 import { grantFullDismantleTrophies } from './progression';
+import { findLiveEnemyByUid, nearestAlivePilot, retireHeldOrdnanceOf } from './simQueries';
 import { clearSolidWalls, spawnSolidWall } from './stageMechanics';
 import { ENTRY_STEP, pathEntryStep, spawnLeadInTicks } from './spawnLeadIn';
 import { initEnemyShutter, initPathVelocity } from './timeline';
@@ -646,16 +647,6 @@ export function snapshotBossArmorAtTickStart(world: WorldState): void {
 /* Origin-Readability Law: post-motion bound beam sync                 */
 /* ------------------------------------------------------------------ */
 
-function findEnemyByUid(world: WorldState, uid: number): EnemySlot | null {
-  if (uid < 0) return null;
-  const enemies = world.pools.enemies;
-  for (let i = 0; i < enemies.length; i++) {
-    const e = at(enemies, i);
-    if (e.active && e.uid === uid && e.hpSub > 0) return e;
-  }
-  return null;
-}
-
 function isOnScreenFx(x: number, y: number): boolean {
   return x >= 0 && x <= PLAYFIELD_W_FX && y >= 0 && y <= PLAYFIELD_H_FX;
 }
@@ -695,7 +686,7 @@ export function syncBoundBossBeams(world: WorldState): void {
         validPrimary = true;
       }
     } else if (b.sourceEnemyUid >= 0) {
-      const src = findEnemyByUid(world, b.sourceEnemyUid);
+      const src = findLiveEnemyByUid(world, b.sourceEnemyUid);
       if (
         src !== null &&
         isOnScreenFx(src.x, src.y) &&
@@ -714,7 +705,7 @@ export function syncBoundBossBeams(world: WorldState): void {
     }
 
     if (b.secondarySourceEnemyUid >= 0) {
-      const srcB = findEnemyByUid(world, b.secondarySourceEnemyUid);
+      const srcB = findLiveEnemyByUid(world, b.secondarySourceEnemyUid);
       if (
         srcB === null ||
         !isOnScreenFx(srcB.x, srcB.y) ||
@@ -1865,22 +1856,6 @@ function spawnPhaseAdds(
 /* Bullet & zone emission (self-contained; identical in solo and coop) */
 /* ------------------------------------------------------------------ */
 
-function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState | null {
-  let best: PlayerState | null = null;
-  let bestDistSq = 0;
-  for (const pilot of world.players) {
-    if (!pilot.active || pilot.status !== 'Alive') continue;
-    const dx = pilot.x - x;
-    const dy = pilot.y - y;
-    const distSq = dx * dx + dy * dy;
-    if (best === null || distSq < bestDistSq) {
-      best = pilot;
-      bestDistSq = distSq;
-    }
-  }
-  return best;
-}
-
 function emitBossAttackCue(world: WorldState, x: number, y: number, kind: string, value = 0): void {
   const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
   if (cue !== null) {
@@ -1913,7 +1888,7 @@ function emitBossZoneAttack(
     const halfH = attack.zoneHalfHFx ?? 28_672; // 112 px half-height
     // Single-lane shots strictly alternate troughs. The core slot's flip bit is the shared toggle, so Threat-scaled
     // cooldowns, dive pauses and several slag emitters can never repeat a side.
-    const toggle = count === 1 ? (findEnemyByUid(world, world.boss.coreUid) ?? findEnemyByUid(world, sourceUid)) : null;
+    const toggle = count === 1 ? (findLiveEnemyByUid(world, world.boss.coreUid) ?? findLiveEnemyByUid(world, sourceUid)) : null;
     const leftNext = toggle === null || (toggle.emitterFlipMask & 1) === 0;
     for (let i = 0; i < count; i++) {
       const idx = allocHazard(world);
@@ -2339,14 +2314,6 @@ function rescuePendingPilotsOnTimeout(world: WorldState): void {
       guard.yFx = p.y;
       guard.kind = 'sovereign_guard';
     }
-  }
-}
-
-/** Frees every mine a boss claw was holding (a hull swap never leaves a live mine behind with a dead holder). */
-function releaseHeldMines(world: WorldState, holderUid: number): void {
-  const bullets = world.pools.enemyBullets;
-  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
-    if (at(bullets, i).heldByEnemyUid === holderUid) freeSlot(bullets, i);
   }
 }
 
@@ -3304,7 +3271,7 @@ function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: 
     const live = slot.hpSub > 0;
     if (live && !isBossCoreUid(boss, slot.uid)) boss.escaped = true;
     cancelBeamsForSource(world, slot.uid);
-    if (slot.grabHeldBulletUid >= 0) releaseHeldMines(world, slot.uid);
+    if (slot.grabHeldBulletUid >= 0) retireHeldOrdnanceOf(world, slot.uid);
     if (live) {
       const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
       if (ev !== null) {

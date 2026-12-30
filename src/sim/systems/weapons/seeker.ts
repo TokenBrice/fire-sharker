@@ -799,10 +799,6 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     // No Wasp card keys off kills.
   },
 
-  onFuseTrigger() {
-    return true;
-  },
-
   onAnchorPulse() {
     // No Wasp card plants N2 anchors.
   },

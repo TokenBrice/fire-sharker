@@ -246,7 +246,7 @@ export function stepWorld(
   for (const p of world.players) creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle');
   // 4. Weapons (Overhaul behaviors) & the Point-Defense Drone.
   stepPlayerWeapons(world, held, registry, ctx);
-  // 5. Shot primitives + motion (fuse / anchors / orbiters), enemy + boss AI.
+  // 5. Shot primitives + motion (anchors / orbiters), enemy + boss AI.
   stepMotionAndEnemyAI(world, registry, ctx);
   stepBossAI(world, registry);
   syncBoundBossBeams(world);

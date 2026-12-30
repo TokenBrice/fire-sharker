@@ -31,7 +31,9 @@ import {
 import { INPUT_BIT, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { applyDraftCommandToWorld, openSectorRefitOffer } from '@sim/systems/progression';
-import { campaignBotInput, createV07WorldInit, launchSpecFromWorldInit, pickRefitOfferForBot, type CampaignBotStyle } from './bots/campaignBots';
+import { campaignBotInput, pickRefitOfferForBot, type CampaignBotStyle } from './bots/campaignBots';
+import { expectReplayRoundTrips, verifyRecorded } from './helpers/replayVerify';
+import { createV07WorldInit, launchSpecFromWorldInit } from './helpers/worldInit';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -122,17 +124,6 @@ function recordRun(spec: LaunchRunSpecV4, opts: RecordOptions): Recorded {
     if (bombsUsedBeforeBoss === 0 && world.boss.active) bombsUsedBeforeBoss = world.players[0].stats.bombsUsed;
   }
   return { replay: recorder.finalize(computeStateHash(world)), world, draftCommands };
-}
-
-/** Re-simulates `replay` from tick 0 with the live step / world / draft functions (mirrors `GameController.verifyReplay`). */
-function verifyRecorded(replay: ReplayFileV4) {
-  return verifyReplay(
-    replay,
-    (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: replay.launchSpec.maxSectorIndex }),
-    (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
-    (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
-    CONTENT_REGISTRY.contentHash,
-  );
 }
 
 function recordShortReplay(ticks = 10): ReplayFileV4 {
@@ -241,20 +232,12 @@ describe('sim/replay V4 schema verification & codecs', () => {
     expect(replay.checkpointHashes.map((cp) => cp.tick)).toEqual([0, 60, 120, 180, 240]);
     expect(replay.finalStateHash).toBe(computeStateHash(world));
 
-    const fromJson = decodeReplayJson(encodeReplayJson(replay));
-    expect(fromJson).toEqual(replay);
-
+    const { fromBinary } = expectReplayRoundTrips(replay, 'S1 idle');
     const bytes = encodeReplayBinary(replay);
     expect(Array.from(bytes.subarray(0, 4))).toEqual([0x46, 0x53, 0x48, 0x4b]);
     expect(bytes[4]).toBe(4);
     expect(bytes[5]).toBe(0);
     expect(bytes[6]).toBe(SIM_SCHEMA_VERSION);
-    const fromBinary = decodeReplayBinary(bytes);
-    expect(fromBinary).toEqual(replay);
-
-    for (const decoded of [fromJson, fromBinary]) {
-      expect(verifyRecorded(decoded)).toEqual({ ok: true, mismatchTick: -1, expectedHash: replay.finalStateHash, actualHash: replay.finalStateHash });
-    }
 
     // A single flipped checkpoint hash is caught at exactly that tick; trailing bytes never decode.
     const tampered: ReplayFileV4 = {
@@ -332,8 +315,8 @@ describe('sim/replay V4 schema verification & codecs', () => {
       expect(decodeReplayJson(encodeReplayJson(leveled)).launchSpec.startWeaponLevel, `JSON Lv ${level}`).toBe(level);
     }
 
-    for (const decoded of [decodeReplayJson(encodeReplayJson(replay)), decodeReplayBinary(encodeReplayBinary(replay))]) {
-      expect(decoded).toEqual(replay);
+    const { fromJson, fromBinary } = expectReplayRoundTrips(replay, 'S5 Boss Practice');
+    for (const decoded of [fromJson, fromBinary]) {
       expect(decoded.formatVersion).toBe(4);
       expect(decoded.launchSpec.weapons).toEqual(['wpn_beam', null]);
       expect(decoded.launchSpec.campaignMode).toBe('core');
@@ -348,7 +331,6 @@ describe('sim/replay V4 schema verification & codecs', () => {
       expect(decoded.launchSpec.practiceSnapshot).toEqual([snapshot, null]);
       expect(decoded.launchSpec.initialAutofire).toEqual([true, false]);
       expect(decoded.finalSectorIndex).toBe(4);
-      expect(verifyRecorded(decoded)).toMatchObject({ ok: true, mismatchTick: -1 });
     }
 
     // Arcade Pure round-trips as well (and never opens a Refit Bay).
@@ -373,18 +355,14 @@ describe('sim/replay V4 schema verification & codecs', () => {
       expect(world.rules.campaignMode, cfg.label).toBe(cfg.campaignMode);
       expect(replay.finalSectorIndex, cfg.label).toBe(cfg.sectorIndex);
 
-      for (const [codec, decoded] of [
-        ['JSON', decodeReplayJson(encodeReplayJson(replay))],
-        ['FSHK', decodeReplayBinary(encodeReplayBinary(replay))],
-      ] as const) {
-        expect(decoded, cfg.label).toEqual(replay);
+      const { fromJson, fromBinary } = expectReplayRoundTrips(replay, cfg.label);
+      for (const [codec, decoded] of [['JSON', fromJson], ['FSHK', fromBinary]] as const) {
         expect(decoded.launchSpec.campaignMode, `${cfg.label} ${codec}`).toBe(cfg.campaignMode);
         expect(decoded.launchSpec.startSectorId, `${cfg.label} ${codec}`).toBe(cfg.sectorId);
         const rebuilt = buildWorldFromLaunchSpec(decoded.launchSpec, CONTENT_REGISTRY, decoded.contentHash);
         expect(rebuilt.timeline.sectorId, `${cfg.label} ${codec} rebuilt sector`).toBe(cfg.sectorId);
         expect(rebuilt.timeline.sectorIndex, `${cfg.label} ${codec} rebuilt index`).toBe(cfg.sectorIndex);
         expect(rebuilt.rules.campaignMode, `${cfg.label} ${codec} rebuilt mode`).toBe(cfg.campaignMode);
-        expect(verifyRecorded(decoded), `${cfg.label} ${codec}`).toEqual({ ok: true, mismatchTick: -1, expectedHash: replay.finalStateHash, actualHash: replay.finalStateHash });
       }
     }
   });
@@ -522,11 +500,8 @@ describe('sim/replay V4 schema verification & codecs', () => {
     // Must not spawn skipped Phase-2 recovery Red Blimp when starting directly in Phase 3.
     expect(liveWorld.pools.enemies.some((e) => e.active && e.enemyId === 'enemy_red_blimp')).toBe(false);
 
-    for (const [codec, decoded] of [
-      ['JSON', decodeReplayJson(encodeReplayJson(replay))],
-      ['FSHK', decodeReplayBinary(encodeReplayBinary(replay))],
-    ] as const) {
-      expect(decoded, codec).toEqual(replay);
+    const { fromJson, fromBinary } = expectReplayRoundTrips(replay, 'S1 Phase 3 practice');
+    for (const [codec, decoded] of [['JSON', fromJson], ['FSHK', fromBinary]] as const) {
       const rebuilt = buildWorldFromLaunchSpec(decoded.launchSpec, CONTENT_REGISTRY, decoded.contentHash);
       expect(rebuilt.timeline.segmentIndex, `${codec} startSegmentIndex`).toBe(7);
       expect(rebuilt.timeline.isBossSegment, `${codec} isBossSegment`).toBe(true);
@@ -534,7 +509,6 @@ describe('sim/replay V4 schema verification & codecs', () => {
       for (let t = 0; t < 135; t++) stepWorld(rebuilt, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: decoded.finalSectorIndex });
       expect(rebuilt.boss.active, `${codec} boss active`).toBe(true);
       expect(rebuilt.boss.phaseIndex, `${codec} boss phaseIndex`).toBe(2);
-      expect(verifyRecorded(decoded), `${codec} verifyReplay`).toEqual({ ok: true, mismatchTick: -1, expectedHash: replay.finalStateHash, actualHash: replay.finalStateHash });
     }
   });
 
@@ -551,14 +525,9 @@ describe('sim/replay V4 schema verification & codecs', () => {
     expect(replay.inputs).toHaveLength(2 * world.tick);
     for (const cp of replay.checkpointHashes) expect(cp.tick).toBeLessThanOrEqual(world.tick);
 
-    const fromJson = decodeReplayJson(encodeReplayJson(replay));
-    const fromBinary = decodeReplayBinary(encodeReplayBinary(replay));
+    const { fromJson, fromBinary } = expectReplayRoundTrips(replay, 'S1 Refit Bay');
     expect(fromJson.draftCommands).toEqual(draftCommands);
     expect(fromBinary.draftCommands).toEqual(draftCommands);
-    for (const decoded of [fromJson, fromBinary]) {
-      const verdict = verifyRecorded(decoded);
-      expect(verdict, 'S1 Refit Bay replay verifies').toEqual({ ok: true, mismatchTick: -1, expectedHash: replay.finalStateHash, actualHash: replay.finalStateHash });
-    }
     // Tampering with a recorded pick (swap the Overhaul for a different card) breaks the hash chain.
     const swapped: ReplayFileV4 = {
       ...fromBinary,
@@ -771,15 +740,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
     expect(waspP1.podTrailHead).toBeGreaterThan(0);
     expect(new Set(waspP1.podTrailX).size).toBeGreaterThan(1);
     expect(new Set(waspP1.podTrailY).size).toBeGreaterThan(1);
-    for (const decoded of [decodeReplayJson(encodeReplayJson(waspReplay)), decodeReplayBinary(encodeReplayBinary(waspReplay))]) {
-      expect(decoded).toEqual(waspReplay);
-      expect(verifyRecorded(decoded)).toEqual({
-        ok: true,
-        mismatchTick: -1,
-        expectedHash: waspReplay.finalStateHash,
-        actualHash: waspReplay.finalStateHash,
-      });
-    }
+    expectReplayRoundTrips(waspReplay, 'wpn_seeker podTrail');
 
     // 2. Live-catching wpn_chakram (KX-6 Cobalt Glaive): fight S1 enemies so returning discs score hits & raise Kinetic Tempo.
     const glaiveSpec = coreSpec({ seed: 10_061, weapons: ['wpn_chakram', null], startWeaponLevel: 3 });
@@ -804,15 +765,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
     expect(glaiveReplay.finalStateHash, 'frozen wpn_chakram (returnPhase / Kinetic Tempo) finalStateHash').toBe(0xd58bbfaf);
     expect(sawReturningDisc, 'wpn_chakram exercised returnPhase > 0').toBe(true);
     expect(peakKineticTempo, 'wpn_chakram caught returning discs for Kinetic Tempo').toBeGreaterThan(0);
-    for (const decoded of [decodeReplayJson(encodeReplayJson(glaiveReplay)), decodeReplayBinary(encodeReplayBinary(glaiveReplay))]) {
-      expect(decoded).toEqual(glaiveReplay);
-      expect(verifyRecorded(decoded)).toEqual({
-        ok: true,
-        mismatchTick: -1,
-        expectedHash: glaiveReplay.finalStateHash,
-        actualHash: glaiveReplay.finalStateHash,
-      });
-    }
+    expectReplayRoundTrips(glaiveReplay, 'wpn_chakram returnPhase');
   });
 });
 
