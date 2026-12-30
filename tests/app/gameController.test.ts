@@ -33,7 +33,7 @@ import { openSectorRefitOffer } from '@sim/systems/progression';
 import { initSectorTimeline, spawnLeadIn } from '@sim/systems/timeline';
 import { INPUT_BIT, computeStateHash, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
 import type { GamepadLike } from '@platform/inputPoller';
-import { IndexedDBStorageV4, MemoryStorageAdapterV4, RunLeaseConflictError, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
+import { IndexedDBStorageV4, MemoryStorageAdapterV4, NewerBuildDetectedError, RunLeaseConflictError, PROFILE_DB_NAME, PROFILE_STORE_NAME, PROFILE_V4_KEY, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
 import type { AudioEngine } from '@audio/engine';
 import type { PixiRenderer } from '@render/renderer';
 import { CombatOverlays } from '@ui/overlays/CombatOverlays';
@@ -50,6 +50,8 @@ interface ControllerInternals {
   checkpoint: RunCheckpointV4 | null;
   readonly runId: string;
   readonly storage: MemoryStorageAdapterV4 | null;
+  readonly pendingFailedSettlements: ReadonlyMap<string, unknown>;
+  readonly lostLeaseRunId: string | null;
   readonly audio: AudioEngine;
   readonly loop: { advanceFrame(ms: number): void; isPaused(): boolean; setPaused(p: boolean): void };
   readonly inputPoller: { update(): void; setDeadzone(v: number): void; setKeyBindings(b: unknown): void };
@@ -150,7 +152,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.startSortie(opts);
     await internal.profileWriteQueue;
     await internal.storageQueue;
-    await Promise.resolve();
+    for (let i = 0; i < 20 && dbg().getWorldState() === null; i++) await Promise.resolve();
     const world = dbg().getWorldState();
     if (world === null) throw new Error('sortie did not launch');
     return world;
@@ -2305,7 +2307,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal.loop.isPaused()).toBe(true);
     c.setPaused(false);
     const hold = vi.fn();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, false] } } });
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, false], finished: [false, false] } } });
     change(true);
     expect(internal.loop.isPaused()).toBe(true);
     expect(dbg().getSnapshot().paused).toBe(false);
@@ -2315,7 +2317,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(dbg().getSnapshot().webglContextLost).toBe(false);
     // A pre-existing hold (e.g. pause/blur before GPU loss) must not be lifted by context restore.
     hold.mockClear();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, true] } } });
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, true], finished: [false, false] } } });
     change(true);
     change(false);
     expect(hold).not.toHaveBeenCalled();
@@ -3417,5 +3419,631 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       fetchSpy.mockRestore();
       scriptEl.remove();
     }
+  });
+
+  /* ──────────────────────────────────────────────────────────────────────── */
+  /* Boot, checkpoint, settlement and lifecycle races                         */
+  /* ──────────────────────────────────────────────────────────────────────── */
+
+  /** A promise the test settles by hand. */
+  function gate(): { readonly opened: Promise<void>; open(): void } {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    return { opened, open };
+  }
+
+  /** Macrotask turn: every microtask chain queued so far has run. */
+  const settleTasks = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** Saved Beam profile plus a resumable checkpoint, left behind by a controller that is gone. */
+  async function savedGame(seed: number): Promise<{ storage: MemoryStorageAdapterV4; runId: string }> {
+    const { c, internal } = await bootWithBankedCheckpoint({ seed });
+    const storage = internal.storage!;
+    const runId = internal.runId;
+    await dbg().setProfileV4({ lastP1Weapon: 'wpn_beam' });
+    c.dispose();
+    return { storage, runId };
+  }
+
+  /** Starts `init()` and holds the profile read until `open()`. */
+  function bootSlowly(storage: MemoryStorageAdapterV4): { c: GameController; booting: Promise<void>; open(): void } {
+    const read = gate();
+    const load = storage.loadProfile.bind(storage);
+    vi.spyOn(storage, 'loadProfile').mockImplementationOnce(async () => {
+      await read.opened;
+      return load();
+    });
+    const c = new GameController({ disableRenderer: true, storage });
+    controllers.push(c);
+    return { c, booting: c.init(), open: read.open };
+  }
+
+  it('BUG-01: host wiring runs before storage opens, and the saved plane and checkpoint appear once it does', async () => {
+    const { storage, runId } = await savedGame(1101);
+    const { c, booting, open } = bootSlowly(storage);
+    expect(c.hudStore.getSnapshot().storageReady).toBe(false);
+    expect(window.__FIRE_SHARKER__).toBeDefined();
+    expect(internalsOf(c).loop.isPaused()).toBe(false);
+
+    open();
+    await booting;
+    expect(c.hudStore.getSnapshot()).toMatchObject({
+      storageReady: true,
+      hasCheckpoint: true,
+      runCheckpoint: { runId },
+      profileV4: { lastP1Weapon: 'wpn_beam' },
+    });
+  });
+
+  it('BUG-01: a launch pressed before storage opens waits, flies the requested plane and never overwrites the saved one', async () => {
+    const { storage } = await savedGame(1102);
+    const { c, booting, open } = bootSlowly(storage);
+    c.actions.startSortie({ mode: 'solo', weapons: ['wpn_flamer', null], seed: 1 });
+    await settleTasks();
+    expect(dbg().getWorldState()).toBeNull();
+    expect(internalsOf(c).loop.isPaused()).toBe(false);
+
+    open();
+    await booting;
+    await settleTasks();
+    expect(dbg().getWorldState()?.players[0].weaponId).toBe('wpn_flamer');
+    expect(c.hudStore.getSnapshot().profileV4.lastP1Weapon).toBe('wpn_beam');
+    expect((await storage.loadProfile())?.lastP1Weapon).toBe('wpn_beam');
+  });
+
+  it('BUG-01: edits made before storage opens are kept and written over the saved profile', async () => {
+    const { storage } = await savedGame(1103);
+    const { c, booting, open } = bootSlowly(storage);
+    c.actions.updateSettings({ muted: true });
+    c.actions.selectWeapon(1, 'wpn_flamer');
+    expect(c.hudStore.getSnapshot().settings.muted).toBe(true);
+    open();
+    await booting;
+    await internalsOf(c).storageQueue;
+    const expected = { lastP1Weapon: 'wpn_beam', lastP2Weapon: 'wpn_flamer', settings: { muted: true } };
+    expect(c.hudStore.getSnapshot().profileV4).toMatchObject(expected);
+    expect(await storage.loadProfile()).toMatchObject(expected);
+  });
+
+  it('BUG-02: leaving a resumed sortie that never stepped keeps its checkpoint, frees the lease and can resume again', async () => {
+    const { c, internal, world } = await bootWithBankedCheckpoint({ seed: 1201 });
+    const storage = internal.storage!;
+    initSectorTimeline(world, 'sec_3_foundry_rail', 2, CONTENT_REGISTRY);
+    world.tick = 9_000;
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    const runId = internal.runId;
+    c.dispose();
+
+    const prepareSector = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('GPU upload failed'));
+    const c2 = await bootFresh({
+      storage,
+      createRenderer: () => ({
+        init: async () => true, prepareSector, setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+        onSimTick: vi.fn(), render: vi.fn(), dispose: vi.fn(),
+      }) as unknown as PixiRenderer,
+    });
+    const settle = vi.spyOn(storage, 'commitSortieSettlement');
+    const release = vi.spyOn(storage, 'releaseRunLock');
+    c2.actions.resumeCheckpoint();
+    await internalsOf(c2).storageQueue;
+    c2.mountCanvas(document.createElement('div'));
+    await vi.waitFor(() => expect(c2.hudStore.getSnapshot().sectorLoadError).not.toBeNull());
+    expect(c2.hudStore.getSnapshot()).toMatchObject({ tick: 9_000, hasSteppedCombat: false });
+
+    c2.leaveFailedLoad();
+    c2.mountCanvas(null);
+    await settleTasks();
+    expect(settle).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledWith(runId);
+    expect(c2.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true, runCheckpoint: { runId } });
+    expect((await storage.peekCheckpoint())?.ownerRunId).toBe(runId);
+
+    c2.actions.resumeCheckpoint();
+    await internalsOf(c2).storageQueue;
+    expect(dbg().getWorldState()?.tick).toBe(9_000);
+    expect(internalsOf(c2).runId).toBe(runId);
+
+    // Once a tick ran, leaving is a normal abort: it settles and spends the checkpoint.
+    internalsOf(c2).stepWorldOnce(dbg().getWorldState()!, 0, 0);
+    c2.leaveFailedLoad();
+    await internalsOf(c2).settlePromise;
+    await internalsOf(c2).storageQueue;
+    expect(settle).toHaveBeenCalledOnce();
+    expect(await storage.peekCheckpoint()).toBeNull();
+  });
+
+  it('BUG-03: a failed discard hands the lease back, so another tab can resume at once', async () => {
+    await wipeDb();
+    const tabA = await IndexedDBStorageV4.open();
+    const tabB = await IndexedDBStorageV4.open();
+    try {
+      const first = await bootOverDb({ disableRenderer: true, storage: tabA });
+      dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1301 });
+      const internal = internalsOf(first);
+      const runId = internal.runId;
+      internal.stepWorldOnce(dbg().getWorldState()!, 0, 0);
+      internal.commitSectorCheckpoint(dbg().getWorldState()!);
+      await internal.storageQueue;
+      tabA.releaseRunLock(runId);
+      first.dispose();
+
+      const c = await bootOverDb({ disableRenderer: true, storage: tabA });
+      expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
+      const release = vi.spyOn(tabA, 'releaseRunLock');
+      vi.spyOn(tabA, 'deleteCheckpoint').mockRejectedValueOnce(new Error('disk offline'));
+      c.actions.discardCheckpoint();
+      await internalsOf(c).storageQueue;
+      await settleTasks();
+      expect(release).toHaveBeenCalledWith(runId);
+      expect((tabA as unknown as { lease: unknown }).lease).toBeNull();
+      expect(c.hudStore.getSnapshot().storageWarning).toContain('disk offline');
+
+      const resumed = await tabB.consumeCheckpointForResume(runId, { simSchemaVersion: SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH });
+      expect(resumed?.ownerRunId).toBe(runId);
+      expect(tabB.lastResumeRejection).toBe('none');
+    } finally {
+      for (const c of controllers.splice(0)) c.dispose();
+      tabA.close();
+      tabB.close();
+    }
+  });
+
+  it('BUG-08: a launch right after an abort waits for that settlement and sees what it unlocked', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const storage = internal.storage!;
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1401 });
+    const abortedRun = internal.runId;
+    dbg().getWorldState()!.economy.bankedRewards.reachedBossIds.push('boss_s1_colossus');
+    const write = gate();
+    const commit = storage.commitSortieSettlement.bind(storage);
+    vi.spyOn(storage, 'commitSortieSettlement').mockImplementationOnce(async (req) => {
+      await write.opened;
+      return commit(req);
+    });
+
+    c.actions.abortToFlightDeck();
+    const aborting = internal.settlePromise!;
+    c.actions.startSortie({ mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', weapons: ['wpn_spread', null], seed: 1402 });
+    await settleTasks();
+    expect(dbg().getWorldState()).toBeNull();
+    expect(internal.settlePromise).toBe(aborting);
+
+    write.open();
+    await aborting;
+    await settleTasks();
+    expect(dbg().getWorldState()?.rules).toMatchObject({ runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus' });
+    expect(internal.runId).not.toBe(abortedRun);
+    expect((await storage.loadProfile())?.settledRunIds).toContain(abortedRun);
+    // The finished settlement belongs to the old run, so the new one can still settle.
+    c.actions.abortToFlightDeck();
+    expect(internal.settlePromise).not.toBe(aborting);
+    await internal.settlePromise;
+    expect(c.hudStore.getSnapshot().screen).toBe('title');
+  });
+
+  it('BUG-08: leaving the queue while the abort settles cancels the pending launch', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1403 });
+    c.actions.abortToFlightDeck();
+    c.actions.startSortie({ mode: 'solo', weapons: ['wpn_spread', null], seed: 1404 });
+    c.actions.openTitle();
+    await internal.settlePromise;
+    await settleTasks();
+    expect(dbg().getWorldState()).toBeNull();
+  });
+
+  it('BUG-09: every failed settlement is retried, in order, before a new checkpoint is written', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const storage = internal.storage!;
+    const settle = storage.commitSortieSettlement.bind(storage);
+    const spy = vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValue(new Error('disk offline'));
+    const runs: string[] = [];
+    for (const seed of [1501, 1502]) {
+      dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed });
+      runs.push(internal.runId);
+      await internal.handleSortieEnd('game_over');
+    }
+    expect([...internal.pendingFailedSettlements.keys()]).toEqual(runs);
+
+    const log: string[] = [];
+    spy.mockImplementation(async (req) => {
+      log.push(req.runId);
+      return settle(req);
+    });
+    const checkpoint = storage.commitSectorCheckpoint.bind(storage);
+    vi.spyOn(storage, 'commitSectorCheckpoint').mockImplementation(async (req) => {
+      log.push('checkpoint');
+      return checkpoint(req);
+    });
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1503 });
+    internal.stepWorldOnce(dbg().getWorldState()!, 0, 0);
+    internal.commitSectorCheckpoint(dbg().getWorldState()!);
+    await internal.storageQueue;
+    expect(log).toEqual([...runs, 'checkpoint']);
+    expect(internal.pendingFailedSettlements.size).toBe(0);
+  });
+
+  it('BUG-09: a checkpoint refused by another tab freezes the run; one for a settled run only warns', async () => {
+    const { c, internal, world } = await bootWithBankedCheckpoint({ seed: 1504 });
+    const storage = internal.storage!;
+    const profile = c.hudStore.getSnapshot().profileV4;
+    const commit = vi.spyOn(storage, 'commitSectorCheckpoint');
+    commit.mockResolvedValueOnce({ ok: false, conflict: 'already_settled', profile } as never);
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    await settleTasks();
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('already settled');
+    expect(internal.lostLeaseRunId).toBeNull();
+    expect(c.hudStore.getSnapshot().paused).toBe(false);
+
+    commit.mockResolvedValueOnce({ ok: false, conflict: 'tab_lock', profile } as never);
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    await settleTasks();
+    expect(internal.lostLeaseRunId).toBe(internal.runId);
+    expect(internal.loop.isPaused()).toBe(true);
+    expect(c.hudStore.getSnapshot()).toMatchObject({ paused: true, tabLockConflict: true });
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('Another tab owns this sortie');
+  });
+
+  it.each<[string, (world: WorldState) => void]>([
+    ['an unknown weapon', (w) => { (w.players[0] as { weaponId: string }).weaponId = 'wpn_ghost'; }],
+    ['a Refit phase without an offer', (w) => { w.phase = 'RefitOffer'; w.refitOffer.active = false; }],
+    ['a stale nextUid', (w) => { Object.assign(w.pools.enemies[0]!, { active: true, enemyId: null, uid: 900 }); w.nextUid = 900; }],
+    ['two enemies sharing a uid', (w) => {
+      for (const slot of w.pools.enemies.slice(0, 2)) Object.assign(slot, { active: true, enemyId: null, uid: 900 });
+      w.nextUid = 901;
+    }],
+  ])('BUG-12: a checkpoint with %s is retired instead of flown', async (_what, tamper) => {
+    const storage = memStorage();
+    const c = await bootFresh({ disableRenderer: true, storage });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1601 });
+    const world = dbg().getWorldState()!;
+    internal.stepWorldOnce(world, 0, 0);
+    tamper(world);
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    c.dispose();
+
+    const c2 = await bootFresh({ disableRenderer: true, storage });
+    expect(c2.hudStore.getSnapshot().hasCheckpoint).toBe(true);
+    c2.actions.resumeCheckpoint();
+    await internalsOf(c2).storageQueue;
+    expect(dbg().getWorldState()).toBeNull();
+    expect(c2.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: false });
+    expect(c2.hudStore.getSnapshot().storageWarning).toContain('could not be restored');
+    expect(await storage.peekCheckpoint()).toBeNull();
+  });
+
+  it('BUG-46: a settlement refused by a newer build is final: not banked, not queued, and the newer save is untouched', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1701 });
+    addScore(dbg().getWorldState()!, 2_000, CONTENT_REGISTRY);
+    const withProfileStore = async <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open(PROFILE_DB_NAME);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        return await new Promise<T>((resolve, reject) => {
+          const req = run(db.transaction(PROFILE_STORE_NAME, mode).objectStore(PROFILE_STORE_NAME));
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      } finally {
+        db.close();
+      }
+    };
+    const newer = { ...c.hudStore.getSnapshot().profileV4, schemaVersion: 5, fromTheFuture: true };
+    await withProfileStore('readwrite', (store) => store.put(newer, PROFILE_V4_KEY));
+
+    await internal.handleSortieEnd('victory');
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().debrief).toMatchObject({ rewardsBanked: false, highScoreRank: null, score: 2_000 });
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('newer build');
+    expect(internal.pendingFailedSettlements.size).toBe(0);
+    expect(await withProfileStore('readonly', (store) => store.get(PROFILE_V4_KEY))).toEqual(newer);
+  });
+
+  it('BUG-46: a queued retry that meets a newer build is dropped', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const settle = vi.spyOn(internal.storage!, 'commitSortieSettlement')
+      .mockRejectedValueOnce(new Error('disk offline'))
+      .mockRejectedValueOnce(new NewerBuildDetectedError('schemaVersion 5', 5));
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1702 });
+    await internal.handleSortieEnd('game_over');
+    expect(internal.pendingFailedSettlements.size).toBe(1);
+    c.actions.openTitle();
+    await internal.storageQueue;
+    await settleTasks();
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(internal.pendingFailedSettlements.size).toBe(0);
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('newer build');
+  });
+
+  it('BUG-47: a late failure rolls back only its own edit and keeps newer ones', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const storage = internal.storage!;
+    const write = gate();
+    vi.spyOn(storage, 'commitProfileMutation').mockImplementationOnce(async () => {
+      await write.opened;
+      throw new Error('disk offline');
+    });
+    c.actions.setCoopMode(true);
+    c.actions.updateSettings({ muted: true });
+    c.actions.updateSettings({ audioAlertBanners: false });
+    expect(c.hudStore.getSnapshot().profileV4).toMatchObject({ coopModeEnabled: true, settings: { muted: true, audioAlertBanners: false } });
+
+    const seen: boolean[] = [];
+    const unsubscribe = c.hudStore.subscribe(() => seen.push(c.hudStore.getSnapshot().settings.muted));
+    write.open();
+    await internal.storageQueue;
+    unsubscribe();
+    expect(seen).not.toContain(false);
+    const expected = { coopModeEnabled: false, settings: { muted: true, audioAlertBanners: false } };
+    expect(c.hudStore.getSnapshot().profileV4).toMatchObject(expected);
+    expect(await storage.loadProfile()).toMatchObject(expected);
+
+    // With no later write to correct it, the refused edit still has to leave the deck by itself.
+    vi.spyOn(storage, 'commitProfileMutation').mockRejectedValueOnce(new Error('disk offline'));
+    c.actions.setCoopMode(true);
+    await internal.storageQueue;
+    await settleTasks();
+    expect(c.hudStore.getSnapshot().profileV4.coopModeEnabled).toBe(false);
+  });
+
+  it('BUG-47: a late success never reverts a newer toggle', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    const storage = internal.storage!;
+    const write = gate();
+    const commit = storage.commitProfileMutation.bind(storage);
+    vi.spyOn(storage, 'commitProfileMutation').mockImplementationOnce(async (mutate) => {
+      const result = await commit(mutate);
+      await write.opened;
+      return result;
+    });
+    c.actions.setCoopMode(true);
+    c.actions.updateSettings({ muted: true });
+    c.actions.setArcadePureDefault(true);
+    const seen: boolean[] = [];
+    const unsubscribe = c.hudStore.subscribe(() => {
+      const { settings, arcadePureDefault } = c.hudStore.getSnapshot().profileV4;
+      seen.push(settings.muted && arcadePureDefault);
+    });
+    write.open();
+    await internal.storageQueue;
+    unsubscribe();
+    expect(seen).not.toContain(false);
+    expect(c.hudStore.getSnapshot().profileV4).toMatchObject({ coopModeEnabled: true, arcadePureDefault: true, settings: { muted: true } });
+  });
+
+  it('BUG-48: a throw from the first frame after prewarm surfaces the display error, and Retry recovers', async () => {
+    const onSimTick = vi.fn();
+    const c = await bootFresh({
+      storage: memStorage(),
+      createRenderer: () => ({
+        init: async () => true, prepareSector: async () => undefined, setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+        onSimTick, render: vi.fn(), dispose: vi.fn(),
+      }) as unknown as PixiRenderer,
+    });
+    const internal = internalsOf(c);
+    const world = await launch(c, { mode: 'solo', weapons: ['wpn_spread', null], seed: 1801 });
+    c.mountCanvas(document.createElement('div'));
+    await vi.waitFor(() => expect(internal.preparingSector).toBe(false));
+    onSimTick.mockImplementationOnce(() => { throw new Error('lost buffer'); });
+    initSectorTimeline(world, 'sec_2_azure_armada', 1, CONTENT_REGISTRY);
+    internal.stepWorldOnce(world, 0, 0);
+    await vi.waitFor(() => expect(c.hudStore.getSnapshot().sectorLoadError).not.toBeNull());
+    expect(internal.loop.isPaused()).toBe(true);
+
+    c.actions.retrySectorLoad();
+    await vi.waitFor(() => expect(c.hudStore.getSnapshot()).toMatchObject({ sectorLoadError: null, preparingSector: false }));
+    expect(internal.loop.isPaused()).toBe(false);
+  });
+
+  it('BUG-48: losing the GPU online and closing the room leaves no hold behind', async () => {
+    let change!: (lost: boolean) => void;
+    const c = await bootFresh({
+      storage: memStorage(),
+      createRenderer: () => ({
+        init: async () => true, prepareSector: vi.fn(), setCoverageOverlay: vi.fn(), resetVfx: vi.fn(),
+        onSimTick: vi.fn(), render: vi.fn(), dispose: vi.fn(),
+        setContextLossListener: (cb: typeof change) => { change = cb ?? change; },
+      }) as unknown as PixiRenderer,
+    });
+    const internal = internalsOf(c);
+    await launch(c, { mode: 'solo', weapons: ['wpn_spread', null], seed: 1802 });
+    c.mountCanvas(document.createElement('div'));
+    await vi.waitFor(() => expect(internal.preparingSector).toBe(false));
+    const hold = vi.fn();
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished: [false, false], status: 'playing' } } });
+    change(true);
+    expect(hold).toHaveBeenLastCalledWith(true);
+    // The room closes while the GPU is still lost, so nobody is left to answer the hold.
+    c.closeRoom();
+    change(false);
+    c.actions.setPaused(true);
+    c.actions.setPaused(false);
+    expect(c.hudStore.getSnapshot().paused).toBe(false);
+
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1803 });
+    await vi.waitFor(() => expect(internal.preparingSector).toBe(false));
+    c.actions.setPaused(true);
+    expect(internal.loop.isPaused()).toBe(true);
+    c.actions.setPaused(false);
+    expect(internal.loop.isPaused()).toBe(false);
+    expect(c.hudStore.getSnapshot().paused).toBe(false);
+  });
+
+  it('BUG-49: a frame error on the final tick still settles the finished run', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1901 });
+    const world = dbg().getWorldState()!;
+    addScore(world, 1_500, CONTENT_REGISTRY);
+    world.phase = 'Victory';
+    (internal as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
+    await internal.settlePromise;
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().debrief).toMatchObject({ outcome: 'victory', rewardsBanked: true, score: 1_500 });
+    expect((await internal.storage!.loadProfile())?.settledRunIds).toContain(internal.runId);
+  });
+
+  it('BUG-49: Resume is ignored while the run is being settled', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1902 });
+    const write = gate();
+    const commit = internal.storage!.commitSortieSettlement.bind(internal.storage);
+    vi.spyOn(internal.storage!, 'commitSortieSettlement').mockImplementationOnce(async (req) => {
+      await write.opened;
+      return commit(req);
+    });
+    c.actions.setPaused(true);
+    c.actions.restartSortie();
+    c.actions.setPaused(false);
+    expect(c.hudStore.getSnapshot().paused).toBe(true);
+    expect(internal.loop.isPaused()).toBe(true);
+    write.open();
+    await internal.settlePromise;
+    await settleTasks();
+    expect(c.hudStore.getSnapshot()).toMatchObject({ screen: 'combat', paused: false });
+  });
+
+  it('BUG-49: a frame error after the wingmate finished pauses locally, and Resume lifts it without the relay', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'coop', p2Weapon: 'wpn_beam', seed: 1903 });
+    const hold = vi.fn();
+    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished: [false, true], status: 'playing' } } });
+    (internal as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
+    expect(hold).not.toHaveBeenCalled();
+    expect(c.hudStore.getSnapshot()).toMatchObject({ screen: 'combat', paused: true });
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('kaboom');
+    c.actions.setPaused(false);
+    expect(c.hudStore.getSnapshot()).toMatchObject({ paused: false, storageWarning: null });
+    expect(internal.loop.isPaused()).toBe(false);
+  });
+
+  it('BUG-50: two equal-seed launches in one millisecond get their own run ids and both bank', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+    const runs: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 2001 });
+      runs.push(internal.runId);
+      addScore(dbg().getWorldState()!, 1_000 + i, CONTENT_REGISTRY);
+      await internal.handleSortieEnd('game_over');
+    }
+    expect(new Set(runs).size).toBe(2);
+    const saved = (await internal.storage!.loadProfile())!;
+    expect(saved.settledRunIds).toEqual(expect.arrayContaining(runs));
+    expect(saved.stats.totalSorties).toBe(2);
+  });
+
+  it('BUG-85: dispose lets a queued settlement reach the store and publishes no late Debrief', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 2101 });
+    const runId = internal.runId;
+    addScore(dbg().getWorldState()!, 3_100, CONTENT_REGISTRY);
+    const storage = internal.storage!;
+    const closed = vi.spyOn(storage, 'close');
+    const ending = internal.handleSortieEnd('victory');
+    c.dispose();
+    expect(closed).not.toHaveBeenCalled();
+    await ending;
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(c.hudStore.getSnapshot().debrief).toBeNull();
+
+    const reader = await IndexedDBStorageV4.open();
+    try {
+      expect((await reader.loadProfile())?.settledRunIds).toContain(runId);
+    } finally {
+      reader.close();
+    }
+  });
+
+  it('BUG-85: a slow older deploy probe cannot clear what a newer probe established', async () => {
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.setAttribute('src', '/assets/index-old.js');
+    document.head.appendChild(script);
+    const page = (src: string) => ({
+      ok: true,
+      headers: { get: () => 'text/html' },
+      text: async () => `<html><script type="module" src="${src}"></script></html>`,
+    }) as unknown as Response;
+    const replies: Array<(res: Response) => void> = [];
+    try {
+      const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
+      const probe = () => (c as unknown as { probeStaleDeploy(): Promise<void> }).probeStaleDeploy();
+      const older = probe();
+      const newer = probe();
+      replies[1]!(page('/assets/index-new.js'));
+      await newer;
+      expect(c.hudStore.getSnapshot().storageWarning).toContain('newer version');
+      replies[0]!(page('/assets/index-old.js'));
+      await older;
+      expect(c.hudStore.getSnapshot().storageWarning).toContain('newer version');
+    } finally {
+      script.remove();
+    }
+  });
+
+  it('BUG-85: a failed settlement claims no high-score rank', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 2102 });
+    addScore(dbg().getWorldState()!, 5_000, CONTENT_REGISTRY);
+    await internal.handleSortieEnd('victory');
+    expect(c.hudStore.getSnapshot().debrief?.highScoreRank).toBe(1);
+
+    // The same score, plane and sector match the entry above, but this run was never written.
+    vi.spyOn(internal.storage!, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk offline'));
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 2103 });
+    addScore(dbg().getWorldState()!, 5_000, CONTENT_REGISTRY);
+    await internal.handleSortieEnd('victory');
+    expect(c.hudStore.getSnapshot().debrief).toMatchObject({ rewardsBanked: false, highScoreRank: null });
+  });
+
+  it('BUG-85: only the live run\'s own checkpoint counts as one an abort would clear', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint({ seed: 2104 });
+    const push = () => (internal as unknown as { pushSnapshot(): void }).pushSnapshot();
+    expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
+    internal.checkpoint = { ...internal.checkpoint!, runId: 'run_other', ownerRunId: 'run_other' };
+    push();
+    expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
+  });
+
+  it('BUG-85: unchanged boss lists keep their reference while the boss clock runs', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 2105 });
+    const world = dbg().getWorldState()!;
+    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    const push = () => (c as unknown as { pushSnapshot(): void }).pushSnapshot();
+    push();
+    const before = c.hudStore.getSnapshot().boss;
+    expect(before.parts.length).toBeGreaterThan(0);
+    world.boss.elapsedTicks += 60;
+    push();
+    const after = c.hudStore.getSnapshot().boss;
+    expect(after.elapsedTicks).not.toBe(before.elapsedTicks);
+    expect(after.parts).toBe(before.parts);
+    expect(after.cores).toBe(before.cores);
   });
 });

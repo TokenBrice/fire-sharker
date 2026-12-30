@@ -214,7 +214,10 @@ export function App({
   const OnlineLobby = useMemo(() => lazy(loadOnlineLobby), [loadOnlineLobby, lobbyAttempt]);
 
   useEffect(() => {
-    void controller.init();
+    controller.init().catch((err: unknown) => {
+      // The controller already opened the Flight Deck and published a warning.
+      console.error('[App] Startup failed:', err);
+    });
     return () => controller.dispose();
   }, [controller]);
 
@@ -292,9 +295,8 @@ export function App({
     setCombatMounted(false);
     setOverlaysMounted(false);
     setCombatAttempt((n) => n + 1);
-    if (err !== null && !err.retrying) {
-      controller.actions.retrySectorLoad();
-    }
+    // Also needed without an error: it restarts the canvas deadline the failed attempt left running.
+    controller.actions.retrySectorLoad();
   }, [controller, combatError, combatStalled]);
 
   const handleReturnFromCombat = useCallback(() => {
@@ -304,9 +306,7 @@ export function App({
     setCombatMounted(false);
     setOverlaysMounted(false);
     setCombatAttempt((n) => n + 1);
-    const snap = controller.hudStore.getSnapshot();
-    if (snap.tick > 0) controller.actions.abortToFlightDeck();
-    else controller.actions.openTitle();
+    controller.leaveFailedLoad();
   }, [controller]);
 
   const handleRetryLobby = useCallback(() => {
@@ -349,7 +349,12 @@ export function App({
               <MountedSignal onMounted={setCombatMounted} />
               <LazyChunkBoundary key={`overlays-${combatAttempt}`} onError={handleCombatError}>
                 <Suspense fallback={null}>
-                  <CombatOverlays snapshot={snapshot} actions={controller.actions} />
+                  <CombatOverlays
+                    snapshot={snapshot}
+                    actions={controller.actions}
+                    onLeaveFailedLoad={controller.actions.leaveFailedLoad}
+                    hasSteppedCombat={snapshot.hasSteppedCombat}
+                  />
                   <CombatMountEffect controller={controller} canvasHostRef={canvasHostRef} onMounted={setOverlaysMounted} />
                 </Suspense>
               </LazyChunkBoundary>
@@ -414,7 +419,14 @@ export function App({
       </>
     );
   } else {
-    body = <WeaponSelectOverlay snapshot={snapshot} actions={controller.actions} openOnline={() => setLobby(true)} />;
+    body = (
+      <WeaponSelectOverlay
+        snapshot={snapshot}
+        actions={controller.actions}
+        openOnline={() => setLobby(true)}
+        storageReady={snapshot.storageReady === true}
+      />
+    );
   }
 
   return (

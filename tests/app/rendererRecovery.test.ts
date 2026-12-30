@@ -192,4 +192,47 @@ describe('renderer load recovery', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(snapshot().preparingSector).toBe(false);
   });
+
+  it('BUG-48: a throw while the prepared sector starts keeps the loop paused behind a retryable error', async () => {
+    const renderer = display();
+    const { snapshot, actions, paused } = await launch(() => renderer as unknown as PixiRenderer);
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    const world = window.__FIRE_SHARKER__!.getWorldState()!;
+    world.boss.defeated = true;
+    world.timeline.sectorClearGraceTicks = 1;
+    renderer.onSimTick.mockImplementationOnce(() => { throw new Error('first frame failed'); });
+    renderer.prepareSector.mockResolvedValueOnce(undefined);
+    (controller as unknown as { stepWorldOnce(state: typeof world, p1: number, p2: number): void }).stepWorldOnce(world, 0, 0);
+    expect(world.timeline.sectorId).toBe('sec_2_azure_armada');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().sectorLoadError).toMatchObject({ sectorId: 'sec_2_azure_armada', kind: 'renderer' });
+    expect(snapshot().sectorLoadError?.retrying).not.toBe(true);
+    expect(paused()).toBe(true);
+
+    // Retry replays the deferred first frame instead of dropping it.
+    actions.retrySectorLoad();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renderer.onSimTick).toHaveBeenCalledTimes(2);
+    expect(snapshot()).toMatchObject({ sectorLoadError: null, preparingSector: false });
+  });
+
+  it('BUG-48: retrying the combat interface before the canvas deadline restarts the full five seconds', async () => {
+    const { snapshot, actions } = await launch(() => display() as unknown as PixiRenderer);
+    await vi.advanceTimersByTimeAsync(4_500);
+    actions.retrySectorLoad();
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(snapshot().sectorLoadError).toBeNull();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(snapshot().sectorLoadError?.kind).toBe('renderer');
+  });
+
+  it('BUG-85: leaving combat clears the display deadline', async () => {
+    const { snapshot, actions } = await launch(() => display() as unknown as PixiRenderer);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    actions.openTitle();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(snapshot()).toMatchObject({ screen: 'title', sectorLoadError: null });
+  });
 });

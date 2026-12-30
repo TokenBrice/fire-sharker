@@ -295,6 +295,10 @@ export interface SectorLoadErrorHud {
 export interface HudSnapshot {
   readonly online?: import('@platform/onlineRoom').OnlineView | null;
   readonly screen: AppScreen;
+  /** `true` once the saved profile and checkpoint were read, or that read failed for good. Launching waits for it. */
+  readonly storageReady?: boolean;
+  /** `true` once this session simulated a tick of the current run. A resumed run enters at a non-zero tick. */
+  readonly hasSteppedCombat?: boolean;
   readonly phase: RunPhase;
   /** Alias of `phase` for the Refit Bay routing (`'RefitOffer'`). */
   readonly worldPhase: RunPhase;
@@ -375,6 +379,8 @@ export interface GameActions {
   continueWithDegradedAssets(): void;
   /** Abort the run (settled as `abort`) and return to the Flight Deck. */
   abortToFlightDeck(): void;
+  /** Leave a sortie that failed to load. A run that never stepped here keeps its saved checkpoint. */
+  leaveFailedLoad?(): void;
   /** Return to the Flight Deck (post-Debrief). */
   openTitle(): void;
   setTouchMask(mask: number | null, readDirection?: () => number): void;
@@ -628,33 +634,12 @@ function pilotHudEqual(a: PilotHudSnapshot, b: PilotHudSnapshot): boolean {
   );
 }
 
-function bossHudEqual(a: BossHudSnapshot, b: BossHudSnapshot): boolean {
+function bossPartsEqual(a: readonly BossPartHudEntry[], b: readonly BossPartHudEntry[]): boolean {
   if (a === b) return true;
-  if (
-    a.active !== b.active ||
-    a.bossId !== b.bossId ||
-    a.presence !== b.presence ||
-    a.presenceLabel !== b.presenceLabel ||
-    a.coreHpSub !== b.coreHpSub ||
-    a.coreMaxHpSub !== b.coreMaxHpSub ||
-    a.aliveHardpoints !== b.aliveHardpoints ||
-    a.totalHardpoints !== b.totalHardpoints ||
-    a.armorActive !== b.armorActive ||
-    a.phaseIndex !== b.phaseIndex ||
-    a.formIndex !== b.formIndex ||
-    a.formCount !== b.formCount ||
-    a.elapsedTicks !== b.elapsedTicks ||
-    a.timeoutTicks !== b.timeoutTicks ||
-    a.warningBannerTicks !== b.warningBannerTicks ||
-    a.parts.length !== b.parts.length ||
-    a.cores.length !== b.cores.length ||
-    !boolArrayEqual(a.hardpointsAlive, b.hardpointsAlive)
-  ) {
-    return false;
-  }
-  for (let i = 0; i < a.parts.length; i++) {
-    const pa = a.parts[i]!;
-    const pb = b.parts[i]!;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const pa = a[i]!;
+    const pb = b[i]!;
     if (
       pa.id !== pb.id ||
       pa.label !== pb.label ||
@@ -667,12 +652,52 @@ function bossHudEqual(a: BossHudSnapshot, b: BossHudSnapshot): boolean {
       return false;
     }
   }
-  for (let i = 0; i < a.cores.length; i++) {
-    const ca = a.cores[i]!;
-    const cb = b.cores[i]!;
+  return true;
+}
+
+function bossCoresEqual(a: readonly BossCoreHudEntry[], b: readonly BossCoreHudEntry[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ca = a[i]!;
+    const cb = b[i]!;
     if (ca.id !== cb.id || ca.hpPct !== cb.hpPct || ca.armorActive !== cb.armorActive) return false;
   }
   return true;
+}
+
+/** Keeps the previous boss view, or its unchanged lists, so memoized boss UI sees stable references. */
+function shareBossHud(prev: BossHudSnapshot, next: BossHudSnapshot): BossHudSnapshot {
+  if (bossHudEqual(prev, next)) return prev;
+  const parts = bossPartsEqual(prev.parts, next.parts) ? prev.parts : next.parts;
+  const cores = bossCoresEqual(prev.cores, next.cores) ? prev.cores : next.cores;
+  const hardpoints = boolArrayEqual(prev.hardpointsAlive, next.hardpointsAlive) ? prev.hardpointsAlive : next.hardpointsAlive;
+  if (parts === next.parts && cores === next.cores && hardpoints === next.hardpointsAlive) return next;
+  return { ...next, parts, cores, ...(hardpoints !== undefined ? { hardpointsAlive: hardpoints } : {}) };
+}
+
+function bossHudEqual(a: BossHudSnapshot, b: BossHudSnapshot): boolean {
+  if (a === b) return true;
+  return (
+    a.active === b.active &&
+    a.bossId === b.bossId &&
+    a.presence === b.presence &&
+    a.presenceLabel === b.presenceLabel &&
+    a.coreHpSub === b.coreHpSub &&
+    a.coreMaxHpSub === b.coreMaxHpSub &&
+    a.aliveHardpoints === b.aliveHardpoints &&
+    a.totalHardpoints === b.totalHardpoints &&
+    a.armorActive === b.armorActive &&
+    a.phaseIndex === b.phaseIndex &&
+    a.formIndex === b.formIndex &&
+    a.formCount === b.formCount &&
+    a.elapsedTicks === b.elapsedTicks &&
+    a.timeoutTicks === b.timeoutTicks &&
+    a.warningBannerTicks === b.warningBannerTicks &&
+    boolArrayEqual(a.hardpointsAlive, b.hardpointsAlive) &&
+    bossPartsEqual(a.parts, b.parts) &&
+    bossCoresEqual(a.cores, b.cores)
+  );
 }
 
 function bannerEqual(a: HudBannerSnapshot | null, b: HudBannerSnapshot | null): boolean {
@@ -754,6 +779,8 @@ function combatSnapshotEqual(a: HudSnapshot, b: HudSnapshot): boolean {
   return (
     Object.is(a.online, b.online) &&
     a.screen === b.screen &&
+    a.storageReady === b.storageReady &&
+    a.hasSteppedCombat === b.hasSteppedCombat &&
     a.phase === b.phase &&
     a.worldPhase === b.worldPhase &&
     a.paused === b.paused &&
@@ -820,8 +847,10 @@ export class HudStore {
     };
   };
 
-  setSnapshot(next: HudSnapshot): void {
-    if (next === this.snapshot) return;
+  setSnapshot(incoming: HudSnapshot): void {
+    if (incoming === this.snapshot) return;
+    const boss = shareBossHud(this.snapshot.boss, incoming.boss);
+    const next = boss === incoming.boss ? incoming : { ...incoming, boss };
     if (next.screen === this.snapshot.screen) {
       if (next.screen === 'title' && this.unchanged(next)) return;
       if (next.screen === 'combat' && combatSnapshotEqual(this.snapshot, next)) return;

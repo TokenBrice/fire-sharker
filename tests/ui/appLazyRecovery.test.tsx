@@ -11,7 +11,7 @@
  *    React's cached rejected promise).
  */
 import 'fake-indexeddb/auto';
-import { act, createElement, type ComponentProps, type ComponentType } from 'react';
+import { StrictMode, act, createElement, type ComponentProps, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -455,5 +455,115 @@ describe('App lazy UI chunk Suspense & resettable recovery (R5-Astra #2 & #3)', 
     });
     expect(container.querySelector('[data-testid="lazy-recovery-overlay"]')).toBeNull();
     expect(container.querySelector('[data-testid="stub-combat-frame"]')).not.toBeNull();
+  });
+
+  it('BUG-48: retrying a combat chunk that failed at 4.5 s gives the new attempt its own five seconds', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let controller!: GameController;
+    let failFirst!: (err: Error) => void;
+    const loadCombatFrame = vi.fn<CombatFrameLoader>(() => new Promise(() => undefined))
+      .mockImplementationOnce(() => new Promise((_, reject) => { failFirst = reject; }));
+    const { container } = mountApp({
+      createController: () => (controller = new GameController({
+        storage: new QuietMemoryStorageV4(),
+        createRenderer: () => { throw new Error('never mounted'); },
+      })),
+      loadCombatFrame,
+      loadCombatOverlays: () => Promise.resolve({ default: StubCombatOverlays }),
+    });
+    await act(async () => { await flushAsync(); });
+    await act(async () => {
+      window.__FIRE_SHARKER__!.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 81 });
+      await flushAsync();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_500);
+      failFirst(new Error('chunk failed'));
+      await flushAsync();
+    });
+    await act(async () => {
+      (container.querySelector('[data-testid="lazy-recovery-retry"]') as HTMLButtonElement).click();
+      await flushAsync();
+    });
+    expect(loadCombatFrame).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_800); });
+    expect(controller.hudStore.getSnapshot().sectorLoadError).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(controller.hudStore.getSnapshot().sectorLoadError?.kind).toBe('renderer');
+  });
+
+  it('BUG-02: Return to Flight Deck after a resumed sortie failed to load keeps the saved checkpoint', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const storage = new QuietMemoryStorageV4();
+    const seeder = new GameController({ disableRenderer: true, storage });
+    await seeder.init();
+    window.__FIRE_SHARKER__!.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 82 });
+    const world = window.__FIRE_SHARKER__!.getWorldState()!;
+    world.tick = 9_000;
+    const internal = seeder as unknown as { commitSectorCheckpoint(w: typeof world): void; readonly storageQueue: Promise<void> };
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    seeder.dispose();
+
+    let controller!: GameController;
+    const { container } = mountApp({
+      createController: () => (controller = new GameController({ disableRenderer: true, storage })),
+      loadCombatFrame: () => Promise.reject(new Error('chunk failed')),
+      loadCombatOverlays: () => Promise.resolve({ default: StubCombatOverlays }),
+    });
+    await act(async () => { await vi.waitFor(() => expect(controller.hudStore.getSnapshot().hasCheckpoint).toBe(true)); });
+    // Hold the loop so the failed screen never simulates a tick, as the canvas gate does in the real app.
+    (controller as unknown as { loop: { advanceFrame(ms: number): void } }).loop.advanceFrame = () => undefined;
+    const settle = vi.spyOn(storage, 'commitSortieSettlement');
+    await act(async () => {
+      controller.actions.resumeCheckpoint();
+      await vi.waitFor(() => expect(controller.hudStore.getSnapshot().screen).toBe('combat'));
+    });
+    await act(async () => { await flushAsync(); });
+    await act(async () => {
+      (container.querySelector('[data-testid="lazy-recovery-return"]') as HTMLButtonElement).click();
+      await flushAsync();
+    });
+    expect(controller.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true });
+    expect(settle).not.toHaveBeenCalled();
+    expect(await storage.peekCheckpoint()).not.toBeNull();
+  });
+
+  it('BUG-01: a startup failure still opens a usable Flight Deck and is not an unhandled rejection', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const storage = new QuietMemoryStorageV4();
+    Object.defineProperty(storage, 'retiredCheckpointNotice', { get: () => { throw new Error('store is gone'); } });
+    let controller!: GameController;
+    const { container } = mountApp({
+      createController: () => (controller = new GameController({ disableRenderer: true, storage })),
+    });
+    await act(async () => { await vi.waitFor(() => expect(controller.hudStore.getSnapshot().storageReady).toBe(true)); });
+    expect(errorSpy).toHaveBeenCalledWith('[App] Startup failed:', expect.any(Error));
+    expect(controller.hudStore.getSnapshot().storageWarning).toContain('store is gone');
+    expect(container.textContent).not.toBe('');
+  });
+
+  it('BUG-01: StrictMode start, stop and start again hydrates once and leaves the deck ready', async () => {
+    const storage = new QuietMemoryStorageV4();
+    await storage.commitProfileMutation((p) => ({ ...p, lastP1Weapon: 'wpn_beam' }));
+    const created: GameController[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    containers.push(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const props: ComponentProps<typeof App> = {
+      createController: () => {
+        created.push(new GameController({ disableRenderer: true, storage }));
+        return created.at(-1)!;
+      },
+    };
+    act(() => root.render(createElement(StrictMode, null, createElement(App, props))));
+    // StrictMode also calls the state initializer twice; React keeps only one of the controllers.
+    const ready = () => created.filter((c) => c.hudStore.getSnapshot().storageReady === true);
+    await act(async () => { await vi.waitFor(() => expect(ready()).toHaveLength(1)); });
+    expect(ready()[0]!.hudStore.getSnapshot().profileV4.lastP1Weapon).toBe('wpn_beam');
+    expect(window.__FIRE_SHARKER__).toBeDefined();
   });
 });

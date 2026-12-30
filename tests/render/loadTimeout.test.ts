@@ -8,14 +8,19 @@ import {
   unregisterStageTileKit,
   type StageTileSources,
 } from '@render/terrain/stageTiles/registry';
+import { MAP_COLS, SEA_FRAMES, SEA_ZONES, TILE } from '@render/terrain/stageTiles/geometry';
 
 const id = 'test_stalled_kit';
+/** Base64 of `bytes` zero bytes, the exact length `decodeStageTiles` demands. */
+const zeros = (bytes: number): string => btoa('\0'.repeat(bytes));
+/** One u16 tile index per cell. */
+const mapOf = (rows: number): StageTileSources['map'] => ({ rows, cells: zeros(rows * MAP_COLS * 2), landmarks: [] });
 const tileSources: StageTileSources = {
   tileset: {
-    tileCount: 1, tiles: '', colors: [],
-    sea: { size: 1, variants: 1, patterns: '', lut: [], glint: [] },
+    tileCount: 1, tiles: zeros(TILE * TILE), colors: [],
+    sea: { size: 1, variants: 1, patterns: zeros(SEA_FRAMES * SEA_ZONES), lut: [], glint: [] },
   },
-  map: { rows: 1, cells: '', landmarks: [] },
+  map: mapOf(1),
 };
 
 afterEach(() => {
@@ -78,7 +83,7 @@ describe('bounded asset loading', () => {
     load.mockResolvedValue(tileSources);
     const fresh = await loadStageTiles(id);
     expect(fresh?.rows).toBe(1);
-    finish({ ...tileSources, map: { rows: 3, cells: '', landmarks: [] } });
+    finish({ ...tileSources, map: mapOf(3) });
     await vi.advanceTimersByTimeAsync(0);
     expect(peekStageTileData(id)).toBe(fresh);
     expect(vi.getTimerCount()).toBe(0);

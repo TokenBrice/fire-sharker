@@ -765,4 +765,36 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     await internal.settlePromise;
     expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_victory');
   });
+
+  it('BUG-02 + BUG-12: a valid Classic checkpoint passes resume validation and survives a failed load', async () => {
+    const storage = new MemoryStorageAdapterV4();
+    const c1 = await bootFresh({ storage });
+    const world = await launchAndWait(c1, { mode: 'solo', campaignMode: 'classic', weapons: ['wpn_spread', null], seed: 81 });
+    initSectorTimeline(world, 'classic_s3', 2, CONTENT_REGISTRY);
+    internalsOf(c1).stepWorldOnce(world, 0, 0);
+    await internalsOf(c1).storageQueue;
+    const runId = internalsOf(c1).runId;
+    c1.dispose();
+
+    const c2 = await bootFresh({ storage });
+    for (let i = 0; i < 2; i++) {
+      c2.actions.resumeCheckpoint();
+      await internalsOf(c2).storageQueue;
+      expect(dbg().getWorldState()?.timeline.sectorId).toBe('classic_s3');
+      c2.leaveFailedLoad();
+      expect(c2.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true, campaignMode: 'classic' });
+      expect((await storage.peekCheckpoint())?.ownerRunId).toBe(runId);
+    }
+  });
+
+  it('BUG-47: a campaign switch that could not be saved returns to the saved campaign', async () => {
+    const storage = new MemoryStorageAdapterV4();
+    const c = await bootFresh({ storage });
+    vi.spyOn(storage, 'commitProfileMutation').mockRejectedValueOnce(new Error('disk offline'));
+    c.actions.setCampaignMode('classic');
+    expect(c.hudStore.getSnapshot().campaignMode).toBe('classic');
+    await internalsOf(c).profileWriteQueue;
+    expect(c.hudStore.getSnapshot()).toMatchObject({ campaignMode: 'core', profileV4: { lastCampaignMode: 'core' } });
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('disk offline');
+  });
 });
