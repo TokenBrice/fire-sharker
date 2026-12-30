@@ -19,9 +19,7 @@ import type { CombatFrame as CombatFrameComponent } from './ui/hud/CombatFrame';
 import type { CombatOverlays as CombatOverlaysComponent } from './ui/overlays/CombatOverlays';
 import type { OnlineLobby as OnlineLobbyComponent } from './ui/overlays/OnlineLobby';
 import { WeaponSelectOverlay } from './ui/overlays/WeaponSelectOverlay';
-import './ui/styles/arcade.css';
 import './ui/styles/touch.css';
-import './ui/styles/online.css';
 import { roomEndpoint } from './platform/onlineRoom';
 
 export const LAZY_CHIP_DELAY_MS = 350;

@@ -19,6 +19,7 @@ export const MAX_STARTUP_GZIP_BYTES = 540 * 1024;
 const BANNED_TAURI_PATTERNS = [/@tauri-apps/, /__TAURI_INTERNALS__/];
 const FORBIDDEN_STARTUP_CHUNK_PREFIXES = [
   'pixi',
+  'render-shared',
   'render-core',
   'render-bakery',
   'render-terrain',

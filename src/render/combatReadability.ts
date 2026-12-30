@@ -1,23 +1,13 @@
+import { BOSSES } from '@content/bosses';
 import type { WorldState } from '@sim/state/world';
 import type { SimEvent } from '@sim/state/events';
-import { getBossVisualSpec } from './bossVisuals';
+import { locateArmorBreak as locateArmorBreakFor } from './simGeometry';
 import type { PlayerShotRenderSample } from './vfx';
 import { PLAYFIELD_W, PLAYFIELD_H } from './palette';
 
-/** Route sound and steam to the moving socket without editing the shared sim
- * event. A group with several live cores has no unique source. */
+/** `simGeometry.locateArmorBreak` against the live boss's content definition. */
 export function locateArmorBreak(event: Readonly<SimEvent>, world: Readonly<WorldState>): SimEvent {
-  const spec = getBossVisualSpec(world.boss.bossId);
-  if (!spec || !world.boss.active) return event;
-  let result: SimEvent | undefined;
-  for (const core of spec.cores) {
-    if (core.armorGroup !== event.value) continue;
-    const live = world.pools.enemies.find(e => e.active && e.hpSub > 0 && e.bossPartId === core.corePartId);
-    if (!live) continue;
-    if (result) return event;
-    result = { ...event, xFx: live.x, yFx: live.y };
-  }
-  return result ?? event;
+  return locateArmorBreakFor(event, world, world.boss.bossId && BOSSES[world.boss.bossId]);
 }
 
 /** An armored hit briefly points back to only the emplacements guarding that core.

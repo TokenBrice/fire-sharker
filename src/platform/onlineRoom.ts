@@ -1,19 +1,12 @@
 import type { WeaponId } from '@content/types';
-import type { DraftAction } from '@content/v07SimTypes';
+import { DRAFT_ACTION_CODE, type DraftAction } from '@content/v07SimTypes';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const WATCHDOG_MS = 20_000;
 
-const VALID_WEAPONS = new Set<string>([
-  'wpn_spread',
-  'wpn_flame',
-  'wpn_beam',
-  'wpn_seeker',
-  'wpn_flamer',
-  'wpn_chakram',
-]);
+const VALID_WEAPONS: ReadonlySet<string> = new Set(WEAPON_PLANE_ORDER);
 const DESYNC_MESSAGE = 'The games fell out of sync. Create a new room.';
-const DRAFT_ACTION_RE = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
 const KNOWN_PACKET_TYPES = new Set(['pong', 'end', 'seat', 'ack', 'event', 'state']);
 
 type Pilot = 0 | 1;
@@ -143,7 +136,7 @@ function validatePacket(
         return { status: 'ok', packet: raw as Packet };
       }
       if (raw.kind === 'draft') {
-        if (typeof raw.action !== 'string' || !DRAFT_ACTION_RE.test(raw.action)) {
+        if (typeof raw.action !== 'string' || !Object.hasOwn(DRAFT_ACTION_CODE, raw.action)) {
           return { status: 'invalid' };
         }
         return { status: 'ok', packet: raw as Packet };

@@ -1592,9 +1592,6 @@ html.fs-v8ui body,
 .fs-v8ui .fs-title-mode,
 .fs-v8ui .fs-fd-strip,
 .fs-v8ui .fs-fd-launch {
-  padding: calc(2 * var(--px)) calc(4 * var(--px));
-  gap: calc(2 * var(--px));
-  background: #0d0b0a;
   border: var(--px) solid var(--v8-outline);
   box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
 }
@@ -1665,7 +1662,6 @@ html.fs-v8ui body,
 }
 
 /* Flight Deck plane cards: riveted warm gunmetal + pixel typography */
-.fs-v8ui .fs-fd-deck { gap: calc(3 * var(--px)); }
 .fs-v8ui .fs-wcard,
 .fs-v8ui .fs-plane-card {
   gap: calc(2 * var(--px));
@@ -1685,8 +1681,6 @@ html.fs-v8ui body,
   translate: 0 calc(-1 * var(--px));
 }
 .fs-v8ui .fs-plane-card .fs-wcard-idx {
-  min-width: calc(12 * var(--px));
-  height: calc(12 * var(--px));
   font: 400 var(--f-sm)/1 var(--font-compact);
   border: var(--px) solid var(--v8-gun-2);
   background: #0d0b0a;
@@ -1701,15 +1695,12 @@ html.fs-v8ui body,
   letter-spacing: 0;
   color: var(--ink-1);
 }
-.fs-v8ui .fs-plane-visual { margin-top: calc(4 * var(--px)); }
-.fs-v8ui .fs-plane-schematic,
 .fs-v8ui .fs-plane-preview .fs-spp-view > canvas {
   background: #0d0b0a;
   box-shadow: 0 0 0 var(--px) var(--v8-outline), 0 0 0 calc(2 * var(--px)) var(--v8-gun-2);
 }
 .fs-v8ui .fs-spp-reach,
-.fs-v8ui .fs-spp-lv,
-.fs-v8ui .fs-spp-cue {
+.fs-v8ui .fs-spp-lv {
   font: 400 var(--f-sm)/1 var(--font-compact);
   letter-spacing: 0;
   padding: var(--px) calc(2 * var(--px));
@@ -1724,14 +1715,12 @@ html.fs-v8ui body,
 /* 2×2 stat grid: label + value side-by-side so HITBOX / SPEED / SHIELD / BOMBS never ellipsize */
 .fs-v8ui .fs-plane-stats {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--px);
 }
 .fs-v8ui .fs-plane-stats > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--px);
-  padding: var(--px) calc(2 * var(--px));
   background: #0d0b0a;
   border: var(--px) solid var(--v8-gun-2);
 }
@@ -1755,7 +1744,6 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-plane-threat-cell.is-lit { background: #f2c42c; border-color: var(--v8-outline); }
 .fs-v8ui .fs-plane-card .fs-wcard-launch {
-  min-height: calc(13 * var(--px));
   font: 400 var(--f-sm)/1 var(--font-compact);
   letter-spacing: 0;
 }
@@ -1768,8 +1756,6 @@ html.fs-v8ui body,
   border-width: var(--px);
 }
 .fs-v8ui .fs-root .fs-fd-go {
-  min-height: calc(14 * var(--px));
-  padding: calc(2 * var(--px)) calc(6 * var(--px));
   font: 400 var(--f-sm)/1 var(--font-compact);
   letter-spacing: 0;
 }
@@ -2321,22 +2307,9 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-plane-visual {
   flex: none;
-  margin-top: 0;
-  height: calc(40 * var(--px));
-  min-height: calc(40 * var(--px));
-  gap: calc(2 * var(--px));
 }
 .fs-v8ui .fs-plane-cursors {
   z-index: 6;
-}
-/* Keep legacy ShipSchematic mounted for DOM testids & accessibility, hide visually when v8 sprite bay is active */
-.fs-v8ui .fs-plane-visual:has(.fs-v8-plane-bay) .fs-plane-schematic {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-  overflow: hidden;
 }
 .fs-v8ui .fs-v8-plane-bay {
   position: relative;

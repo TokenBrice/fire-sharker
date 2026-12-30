@@ -46,9 +46,15 @@ import {
   type ReplayVerifyReport,
   type SetProfileOptions,
 } from '@app/debugBridge';
+import {
+  bossBannerSubtitle,
+  bossPhaseBannerHeadline,
+  miniBossBannerSubtitle,
+  sectorBannerMeta,
+} from '@content/bannerCopy';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
-import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
+import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { STRINGS_EN } from '@content/strings.en';
 import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import {
@@ -68,9 +74,6 @@ import {
 import { OnlineRoom, roomEndpoint } from '@platform/onlineRoom';
 import type { DoctrineKitId } from '@content/doctrineKits';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
-import { miniBossBannerSubtitle } from '@render/arcadeBanners';
-import { getBossVisualSpec } from '@render/bossVisuals';
-import { locateArmorBreak } from '@render/combatReadability';
 import { updateTouchZones } from './touchZones';
 import {
   BOSS_TO_CAMPAIGN_SECTOR,
@@ -157,11 +160,12 @@ import {
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
 import type { CoverageReadout, PixiRenderer } from '@render/renderer';
-import { resolveBossHullPresence } from '@render/simGeometry';
+import { locateArmorBreak, resolveBossHullPresence } from '@render/simGeometry';
 import type { AudioSimEvent } from '@audio/types';
 import { AudioEngine, CLASSIC_MUSIC_CACHE } from '@audio/engine';
 import { isTauriRuntime } from '@platform/tauriBridge';
 import { trackForBoss, trackForSector } from '@audio/tracks/catalog';
+import { CLASSIC_OST_OVERRIDES, CLASSIC_OST_OVERRIDE_GAIN } from '@audio/tracks/classic/overrides';
 import { loadPixiRenderer, peekPixiRenderer, prefetchPixiRenderer } from './rendererLoader';
 
 export type { DirectCombatOptions, ReplayVerifyReport } from '@app/debugBridge';
@@ -209,174 +213,10 @@ function currentModuleScriptSrc(): string | null {
   return el?.getAttribute('src') ?? null;
 }
 
-interface SectorBannerMeta {
-  readonly kicker: string;
-  readonly title: string;
-  readonly clearTitle: string;
-}
-
-const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
-  sec_1_emerald_foothills: {
-    kicker: 'ACT I // SECTOR 01',
-    title: 'EMERALD FOOTHILLS',
-    clearTitle: 'SECTOR 01 CLEAR',
-  },
-  sec_2_azure_armada: {
-    kicker: 'ACT I // SECTOR 02',
-    title: 'AZURE ARMADA',
-    clearTitle: 'SECTOR 02 CLEAR',
-  },
-  sec_3_foundry_rail: {
-    kicker: 'ACT II // SECTOR 03',
-    title: 'FOUNDRY RAIL',
-    clearTitle: 'SECTOR 03 CLEAR',
-  },
-  sec_4_scorched_dune: {
-    kicker: 'ACT II // SECTOR 04',
-    title: 'SCORCHED DUNE',
-    clearTitle: 'SECTOR 04 CLEAR',
-  },
-  sec_5_frostbound_perimeter: {
-    kicker: 'ACT III // SECTOR 05',
-    title: 'FROSTBOUND PERIMETER',
-    clearTitle: 'SECTOR 05 CLEAR',
-  },
-  sec_6_sky_citadel: {
-    kicker: 'ACT III // SECTOR 06',
-    title: 'SKY CITADEL "OTAKEBI"',
-    clearTitle: 'SECTOR 06 CLEAR',
-  },
-  sec_7_volcanic_caldera: {
-    kicker: 'ACT IV // SECTOR 07',
-    title: 'VOLCANIC CALDERA',
-    clearTitle: 'SECTOR 07 CLEAR',
-  },
-  sec_8_tempest_trench: {
-    kicker: 'ACT IV // SECTOR 08',
-    title: 'TEMPEST TRENCH',
-    clearTitle: 'SECTOR 08 CLEAR',
-  },
-  sec_9_iron_bastion: {
-    kicker: 'ACT V // SECTOR 09',
-    title: 'IRON BASTION',
-    clearTitle: 'SECTOR 09 CLEAR',
-  },
-  sec_10_apex_overlord: {
-    kicker: 'ACT V // SECTOR 10',
-    title: 'APEX OVERLORD',
-    clearTitle: 'SECTOR 10 CLEAR',
-  },
-};
-
-const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
-  boss_s1_colossus: 'COLOSSUS // SIEGE CHARGER',
-  boss_s2_dreadnought: 'AZURE DREADNOUGHT // BROADSIDE FLAGSHIP',
-  boss_s3_rail_fortress: 'RAIL-FORTRESS // 4-CAR SIEGE TRAIN',
-  boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN // HAMMER & HARPOON',
-  boss_s5_cryo_carrier: 'CRYO-CARRIER // FROST-MIRROR SPIRE',
-  boss_s6_otakebi: 'OTAKEBI // TRANSFORMING SKY-FORTRESS',
-  boss_s7_magma_behemoth: 'OBSIDIAN OUROBOROS // CALDERA DRILL-WYRM',
-  boss_s8_storm_kraken: 'TEMPEST MAW // ABYSSAL KRAKEN',
-  boss_s9_aegis_monolith: 'THE GATEKEEPER // IRON BASTION',
-  boss_s10_crimson_sovereign: 'CRIMSON SOVEREIGN // APEX OVERLORD',
-  boss_c2_gantry: 'HARBOR GANTRY CRAWLER',
-  boss_c3_battleship: 'EMERALD DREADNOUGHT',
-  boss_c4_rail_dome: 'RAIL SIEGE DOME FORTRESS',
-  boss_c5_hover_tank: 'VANGUARD HOVER-TANK',
-  boss_c6_super_bomber: 'DUNE CAMO SUPER-BOMBER',
-  boss_c7_bomber_trio: 'SILVER HEAVY BOMBER WING',
-  boss_c8_carrier: 'REEF SUPERCARRIER',
-  boss_c9_hovercraft_trio: 'GLACIER HOVERCRAFT TRIO',
-  boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS',
-};
-
-function sectorBannerMeta(sectorId: SectorId | string, registry: ContentRegistry = CONTENT_REGISTRY): SectorBannerMeta {
-  const known = SECTOR_BANNER_META[sectorId];
-  if (known !== undefined) return known;
-  if (isClassicSectorId(sectorId)) {
-    const classicDef = registry.classicSectors?.[sectorId];
-    const meta = CLASSIC_STAGE_META.find((m) => m.sectorId === sectorId);
-    const idx = classicDef?.index ?? CLASSIC_SECTOR_ORDER.indexOf(sectorId);
-    const stageNumber = (idx >= 0 ? idx : 0) + 1;
-    const padded = stageNumber < 10 ? `0${stageNumber}` : String(stageNumber);
-    return {
-      kicker: classicDef?.actLabel ?? `CLASSIC // STAGE ${padded}`,
-      title: classicDef?.displayName ?? meta?.displayName ?? `STAGE ${padded}`,
-      clearTitle: `STAGE ${padded} CLEAR`,
-    };
-  }
-  return {
-    kicker: 'SORTIE // SECTOR 01',
-    title: 'EMERALD FOOTHILLS',
-    clearTitle: 'SECTOR 01 CLEAR',
-  };
-}
-
 /** HUD display name for a Core or Classic sector id against the registry that owns it. */
 function sectorDisplayName(sectorId: CampaignSectorId, registry: ContentRegistry): string {
-  if (isClassicSectorId(sectorId)) return sectorBannerMeta(sectorId, registry).title;
+  if (isClassicSectorId(sectorId)) return sectorBannerMeta(sectorId).title;
   return STRINGS_EN.sectors[sectorId]?.name ?? resolveSectorDef(registry, sectorId).displayName ?? sectorId;
-}
-
-function bossBannerSubtitle(bossId: BossId | null): string {
-  if (bossId !== null && bossId in BOSS_BANNER_SUBTITLES) {
-    return BOSS_BANNER_SUBTITLES[bossId];
-  }
-  return 'HOSTILE COMMAND UNIT';
-}
-
-function bossPhaseBannerHeadline(
-  bossId: BossId | null,
-  phaseIndex: number,
-  enrageVariant: number,
-  kind: string,
-): string {
-  if (kind === 'harpoon_overdrive' || kind === 'solar_lance' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 1)) {
-    return 'HARPOON OVERDRIVE';
-  }
-  if (kind === 'hammer_rampage' || kind === 'sandstorm' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 2)) {
-    return 'HAMMER RAMPAGE';
-  }
-  if (bossId === 'boss_s1_colossus') {
-    if (phaseIndex === 1) return 'PHASE 2 // TENDER DETACH';
-    if (phaseIndex >= 2) return 'PHASE 3 // SIEGE CHARGE';
-  }
-  if (bossId === 'boss_s2_dreadnought') {
-    if (phaseIndex === 1) return 'PHASE 2 // 90° STARBOARD BROADSIDE';
-    if (phaseIndex >= 2) return 'PHASE 3 // PORT COUNTER-TURN';
-  }
-  if (bossId === 'boss_s3_rail_fortress') {
-    if (phaseIndex === 1) return 'PHASE 2 // SWITCHBACK REVERSAL';
-    if (phaseIndex >= 2) return 'PHASE 3 // RUNAWAY BOILER';
-  }
-  if (bossId === 'boss_s4_twin_leviathan' && phaseIndex >= 1) {
-    return 'PHASE 2 // HARPOON BREAKAWAY';
-  }
-  if (bossId === 'boss_s5_cryo_carrier') {
-    if (phaseIndex === 1) return 'PHASE 2 // ARCTIC GALE';
-    if (phaseIndex >= 2) return 'PHASE 3 // BLIZZARD OVERDRIVE';
-  }
-  if (bossId === 'boss_s6_otakebi') {
-    if (phaseIndex === 1) return 'PHASE 2 // WING-DRONE SEPARATION';
-    if (phaseIndex >= 2) return 'PHASE 3 // BELOW OVERTAKE';
-  }
-  if (bossId === 'boss_s7_magma_behemoth') {
-    if (phaseIndex === 1) return 'PHASE 2 // TECTONIC WEAVE';
-    if (phaseIndex >= 2) return 'PHASE 3 // OUROBOROS RING';
-  }
-  if (bossId === 'boss_s8_storm_kraken') {
-    if (phaseIndex === 1) return 'PHASE 2 // SONAR DIVE';
-    if (phaseIndex >= 2) return 'PHASE 3 // MAELSTROM EYE';
-  }
-  if (bossId === 'boss_s9_aegis_monolith') {
-    if (phaseIndex === 1) return 'PHASE 2 // PORTCULLIS BREACH';
-    if (phaseIndex >= 2) return 'PHASE 3 // VAULT OVERPRESSURE';
-  }
-  if (bossId === 'boss_s10_crimson_sovereign') {
-    if (phaseIndex === 1) return 'PHASE 2 // AEGIS PRISM CORE';
-    if (phaseIndex >= 2) return 'PHASE 3 // SOVEREIGN DUEL';
-  }
-  return `PHASE ${Math.max(2, phaseIndex + 1)} ENGAGED`;
 }
 
 function campaignOrderFor(mode: CampaignMode): readonly CampaignSectorId[] {
@@ -584,47 +424,8 @@ function bossTempoScaleForPhase(phaseIndex: number): number {
   return 1.0;
 }
 
-/** Crisp non-clipping override gain for the loudness-normalized Classic Mega Drive OST (N21-2 parity). */
-const CLASSIC_OST_OVERRIDE_GAIN = 0.96;
-
 /** Wreck age at which `ArcadeBanners` flips to the clear card and deferred `trophy_unlock` audio fires. */
 const TROPHY_UNLOCK_CLEAR_AGE = 76;
-
-interface ClassicOstOverrideSpec {
-  readonly file: string;
-  readonly loop: boolean;
-  readonly loopStartSec?: number;
-  readonly loopEndSec?: number;
-}
-
-const CLASSIC_OST_OVERRIDES: readonly (readonly [TrackId, ClassicOstOverrideSpec])[] = [
-  [
-    'bgm_classic_s1',
-    { file: 'audio/classic/bgm_classic_s1.ogg', loop: true, loopStartSec: 19.643039, loopEndSec: 108.735102 },
-  ],
-  [
-    'bgm_classic_s2',
-    { file: 'audio/classic/bgm_classic_s2.ogg', loop: true, loopStartSec: 1.640726, loopEndSec: 44.734059 },
-  ],
-  [
-    'bgm_classic_s3',
-    { file: 'audio/classic/bgm_classic_s3.ogg', loop: true, loopStartSec: 14.713741, loopEndSec: 89.058231 },
-  ],
-  [
-    'bgm_classic_s4',
-    { file: 'audio/classic/bgm_classic_s4.ogg', loop: true, loopStartSec: 13.377596, loopEndSec: 62.70839 },
-  ],
-  [
-    'bgm_classic_s5',
-    { file: 'audio/classic/bgm_classic_s5.ogg', loop: true, loopStartSec: 13.707438, loopEndSec: 99.897007 },
-  ],
-  [
-    'bgm_classic_clear',
-    { file: 'audio/classic/bgm_classic_clear.ogg', loop: true, loopStartSec: 13.188277, loopEndSec: 25.554943 },
-  ],
-  ['bgm_classic_victory', { file: 'audio/classic/bgm_classic_victory.ogg', loop: false }],
-  ['bgm_classic_gameover', { file: 'audio/classic/bgm_classic_gameover.ogg', loop: false }],
-];
 
 /**
  * Authentic 1990 Fire Shark Classic omits Core synthetic boss klaxons / -6 dB approach ducking
@@ -2131,8 +1932,9 @@ export class GameController implements GameActions {
     }
 
     const events = getEvents(world.events);
+    const armorDef = world.boss.bossId === null ? null : CONTENT_REGISTRY.bosses[world.boss.bossId];
     const evs = events.some(e => e.type === 'boss_armor_broken')
-      ? events.map(e => e.type === 'boss_armor_broken' ? locateArmorBreak(e, world) : e)
+      ? events.map(e => e.type === 'boss_armor_broken' ? locateArmorBreak(e, world, armorDef) : e)
       : events;
     const isClassicSector = isClassicSectorId(world.timeline.sectorId);
     // Match the renderer's wreck clock even on empty ticks and through hit-stop.
@@ -2220,7 +2022,7 @@ export class GameController implements GameActions {
       switch (ev.type) {
         case 'sector_start': {
           if (world.rules.runKind !== 'boss_practice') {
-            const meta = sectorBannerMeta(ev.kind || world.timeline.sectorId, registry);
+            const meta = sectorBannerMeta(ev.kind || world.timeline.sectorId);
             this.setActiveBanner('sector_start', meta.title, SECTOR_START_BANNER_TICKS, '[CHIME]', meta.kicker);
             bannerChanged = true;
           }
@@ -2298,7 +2100,7 @@ export class GameController implements GameActions {
         case 'boss_defeated': {
           const timedOut = ev.kind === 'timeout' || world.boss.timedOut;
           if (!timedOut) {
-            const meta = sectorBannerMeta(world.timeline.sectorId, registry);
+            const meta = sectorBannerMeta(world.timeline.sectorId);
             const fullDismantled = ev.kind === 'full_dismantle' || world.boss.fullDismantled;
             const noHit = world.timeline.sectorNoHitValid;
             const subtitle =
@@ -2326,7 +2128,7 @@ export class GameController implements GameActions {
             ];
           }
           if (this.activeBanner === null || this.activeBanner.kind !== 'sector_clear') {
-            const meta = sectorBannerMeta(world.timeline.sectorId, registry);
+            const meta = sectorBannerMeta(world.timeline.sectorId);
             const fullDismantled = !isNoEndBoss && !timedOut && world.boss.fullDismantled;
             const noHit = !timedOut && world.timeline.sectorNoHitValid;
             const headline = timedOut ? 'TIME UP // TARGET ESCAPED' : meta.clearTitle;
@@ -4162,8 +3964,8 @@ export class GameController implements GameActions {
       if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
       activeSlotsByPart.set(slot.bossPartId, slot);
     }
-    const spec = boss.active ? getBossVisualSpec(boss.bossId) : null;
-    const hullPresence = spec === null ? 0 : resolveBossHullPresence(boss, spec, activeSlotsByPart);
+    const bossCores = (bossDef?.parts ?? []).filter((p) => p.role === 'core').map((p) => ({ corePartId: p.id }));
+    const hullPresence = boss.active ? resolveBossHullPresence(boss, { cores: bossCores }, activeSlotsByPart) : 0;
     const presence = hullPresence === 1 || hullPresence === 2 || hullPresence === 3 ? hullPresence : 0;
 
     const parts: BossPartHudEntry[] = [];
@@ -4215,7 +4017,7 @@ export class GameController implements GameActions {
       active: boss.active,
       bossId: boss.bossId,
       presence,
-      presenceLabel: presence !== 3 ? null : spec?.layer === 'air' ? 'UNDERPASS' : 'SUBMERGED',
+      presenceLabel: presence !== 3 ? null : bossDef?.layer === 'air' ? 'UNDERPASS' : 'SUBMERGED',
       coreHpSub: boss.coreHpSub,
       coreMaxHpSub: boss.coreMaxHpSub,
       aliveHardpoints,

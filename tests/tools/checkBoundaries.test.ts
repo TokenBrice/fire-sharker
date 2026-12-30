@@ -321,6 +321,24 @@ it('enforces runtime layer, pool, stylesheet and determinism rules across source
   }
 });
 
+it('rejects sequencer imports from tracks and every consumer layer leak except ui type imports of app', () => {
+  const layers = ['audio', 'platform', 'render', 'ui'];
+  const targets = (layer: string) => [...layers, 'app'].filter(t => t !== layer);
+  const bad = Object.fromEntries(layers.map(layer => [`${layer}/leak.ts`, [
+    ...targets(layer).map(t => `import { x } from '@${t}/mod'`),
+    ...targets(layer).filter(t => layer !== 'ui' || t !== 'app').map(t => `import type { X } from '@${t}/mod'`),
+  ]]));
+  const mods = Object.fromEntries([...layers, 'app'].map(layer => [`${layer}/mod.ts`, []]));
+  const track = { 'audio/tracks/leak.ts': ["import '../sequencer'"] };
+  const result = checkSources({ ...bad, ...track, ...mods, 'audio/sequencer.ts': [] });
+  expect(result.status).toBe(1);
+  for (const [file, lines] of Object.entries({ ...bad, ...track })) {
+    lines.forEach((line, i) => expect(result.stderr, `${file}: ${line}`).toContain(`src/${file}:${i + 1}:`));
+  }
+  const ok = checkSources({ 'ui/ok.ts': ["import type { X } from '@app/mod'"], 'app/mod.ts': [] });
+  expect(ok.status, ok.stderr).toBe(0);
+});
+
 it('permits scoped self, named pool queries, type declarations, integer content and local styles', () => {
   const result = checkSources({
     'main.tsx': ["import './App'", "import './index.css'", "import './ui/site.css'"],

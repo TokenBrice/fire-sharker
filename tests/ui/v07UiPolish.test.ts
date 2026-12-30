@@ -306,8 +306,8 @@ describe('stylesheets', () => {
     return out;
   };
 
-  it('every literal px font size is ≥ 11 px (arcade.css + refitBay.css)', () => {
-    const sizes = [...pxFonts(ARCADE_CSS), ...pxFonts(REFIT_CSS)];
+  it('every literal px font size is ≥ 11 px (arcade.css + refitBay.css + v8cabinet.css)', () => {
+    const sizes = [...pxFonts(ARCADE_CSS), ...pxFonts(REFIT_CSS), ...pxFonts(V8_CSS)];
     expect(sizes.length).toBeGreaterThan(50);
     expect(sizes.filter((n) => n < 11)).toEqual([]);
   });

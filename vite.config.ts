@@ -133,11 +133,13 @@ export default defineConfig({
               includeDependenciesRecursively: false,
               test: /[\\/]src[\\/]audio[\\/]tracks[\\/](?:sector\d+|bosses|debrief|classic[\\/](?:stage\d+|endings))\.ts$/,
             },
-            // Tiny Pixi-free shared render helpers stay separate so `pixi`, `render-core`,
-            // `render-bakery`, and `render-terrain` load strictly asynchronously via rendererLoader.
+            // The only render module Flight Deck startup needs: tiny, Pixi-free and dependency-free.
+            { name: 'render-geom', test: /[\\/]src[\\/]render[\\/]simGeometry\.ts$/ },
+            // Pixi-free render data shared by the async render chunks. Like `pixi`, `render-core`,
+            // `render-bakery` and `render-terrain`, it loads only via rendererLoader.
             {
               name: 'render-shared',
-              test: /[\\/]src[\\/]render[\\/](?:(?:simGeometry|arcadeBanners|bossVisuals|combatReadability|palette|biomes)\.ts$|bossVisualsCore[\\/](?!dreadnoughtWake\.ts$)|bossVisualsClassic[\\/](?!c1MiniBoss\.ts$))/,
+              test: /[\\/]src[\\/]render[\\/](?:(?:arcadeBanners|bossVisuals|combatReadability|palette|biomes)\.ts$|bossVisualsCore[\\/](?!dreadnoughtWake\.ts$)|bossVisualsClassic[\\/](?!c1MiniBoss\.ts$))/,
             },
             { name: 'render-bakery', test: /[\\/]src[\\/]render[\\/]sprites[\\/]/ },
             { name: 'render-terrain', test: /[\\/]src[\\/]render[\\/]terrain[\\/]/ },
@@ -147,7 +149,7 @@ export default defineConfig({
             {
               name: 'ui-online',
               includeDependenciesRecursively: false,
-              test: /[\\/]src[\\/]ui[\\/]overlays[\\/]OnlineLobby\.tsx$|node_modules[\\/]qrcode-generator[\\/]/,
+              test: /[\\/]src[\\/]ui[\\/]overlays[\\/]OnlineLobby\.tsx$|[\\/]src[\\/]ui[\\/]styles[\\/]online\.css$|node_modules[\\/]qrcode-generator[\\/]/,
             },
             {
               name: 'ui-combat',

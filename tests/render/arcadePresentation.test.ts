@@ -147,7 +147,7 @@ describe('WT1B — Arcade Banners (L5 vs L8 Layering, Non-Obscuration & reducedF
     expect(phaseView!.kind).toBe('boss_phase');
     expect(phaseView!.layer).toBe('L5_ExplosionsPickups');
     expect(phaseView!.maxTicks).toBe(BOSS_PHASE_TICKS);
-    expect(phaseView!.headline).toBe('PHASE 2 // JET-MODE ENGAGED');
+    expect(phaseView!.headline).toBe('PHASE 2 // WING-DRONE SEPARATION');
 
     // 5. Sector Clear: L8, age 12..62 TARGET DESTROYED -> age 76..176 2× SECTOR 0X CLEAR + FULL DISMANTLE!
     banners.triggerSectorClear('sec_4_scorched_dune', true, true, 24);

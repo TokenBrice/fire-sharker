@@ -43,8 +43,8 @@ const ALIAS_MAP: Readonly<Record<string, string>> = {
  * `resolveCampaignOrder`, `resolveSectorDef`); every table arrives through the hashed registry.
  */
 const NON_TABLE_CONTENT_MODULES: readonly string[] = ['types'];
-/** Render/UI-only SSoT that must NEVER be imported by `src/sim/**` (§2) and never bound into `BASE_CONTENT`. */
-const RENDER_ONLY_CONTENT_MODULES: readonly string[] = ['planeHulls'];
+/** Presentation-only modules that must NEVER be imported by `src/sim/**` (§2) and never bound into `BASE_CONTENT`. */
+const RENDER_ONLY_CONTENT_MODULES: readonly string[] = ['planeHulls', 'bannerCopy'];
 /** Canonical §2 gameplay tables Wave 3.0 hashed into `BASE_CONTENT` (7 new v0.7 tables + the 2 former HEAD gaps). */
 const WAVE_3_0_NEW_TABLES: readonly string[] = [
   'weaponPlanes',

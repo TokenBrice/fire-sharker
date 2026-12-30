@@ -16,7 +16,7 @@ import type { ProfileSaveV4 } from '@content/saveTypes';
 import { STRINGS_EN } from '@content/strings.en';
 import type { BossId, BossPartId, SectorId } from '@content/types';
 import type { PilotRefitState } from '@content/v07SimTypes';
-import { BOSS_BANNER_SUBTITLES } from '@render/arcadeBanners';
+import { BOSS_BANNER_SUBTITLES } from '@content/bannerCopy';
 import { TROPHY_BOONS, TROPHY_BOON_ORDER } from '@content/trophyBoons';
 import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER } from '@content/doctrineKits';
 import { PLANE_HULLS } from '@content/planeHulls';
@@ -1724,9 +1724,7 @@ describe('Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips &
       expect(sector.name, sectorId).toBe(sectorName);
       expect(sector.desc, sectorId).toContain(name);
       expect(boss.desc.length, `${bossId} blurb`).toBeGreaterThan(40);
-      // The React warning subtitle never drifts from the floating canvas banner subtitle table.
-      expect(STRINGS_EN.bossSubtitles[bossId], bossId).toBe(BOSS_BANNER_SUBTITLES[bossId]);
-      for (const text of [boss.name, boss.desc, sector.desc, STRINGS_EN.bossSubtitles[bossId]]) {
+      for (const text of [boss.name, boss.desc, sector.desc, BOSS_BANNER_SUBTITLES[bossId]]) {
         for (const needle of stale) expect(text.toLowerCase(), `${bossId} still mentions "${needle}"`).not.toContain(needle.toLowerCase());
       }
     }

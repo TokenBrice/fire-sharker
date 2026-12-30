@@ -1,4 +1,4 @@
-// Refit v2 — per-weapon Overhaul render hook contract (see docs/plans/refit-v2-w2-contract.md).
+// Refit v2 — per-weapon Overhaul render hook contract (see docs/archive/plans/refit-v2-w2-contract.md).
 //
 // The renderer calls `drawWeaponOverhauls(frame)` exactly once per frame after the player-fire composite. Each
 // weapon seat owns one draw function that reads the world/pilot views and draws into `frame.g` (an L4 graphics

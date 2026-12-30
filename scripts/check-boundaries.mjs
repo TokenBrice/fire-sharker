@@ -114,6 +114,14 @@ function isReadonlySimImport(node, targetRel) {
   return values.length > 0 && values.every(el => READONLY_POOL_VALUES.has((el.propertyName ?? el.name).text));
 }
 
+/** Read-only consumers of the sim. None may import another consumer or app/, except the listed type-only layers. */
+const CONSUMER_LAYERS = {
+  audio: { simRule: 'READONLY_CONSUMER', typeOnlyLayers: [] },
+  platform: { simRule: 'READONLY_CONSUMER', typeOnlyLayers: [] },
+  render: { simRule: 'READONLY_CONSUMER', typeOnlyLayers: [] },
+  ui: { simRule: 'UI_SIM_LEAK', typeOnlyLayers: ['app'] },
+};
+
 const BANNED_TAURI_GLOBALS = new Set(['__TAURI__', '__TAURI_INTERNALS__']);
 
 const AUDIO_WORKLET_PURE_FILES = new Set([
@@ -136,11 +144,6 @@ const AUDIO_WORKLET_IMPORT_ALLOWLIST = new Set([
   'src/audio/patches.ts',
   'src/audio/sfx.ts',
   'src/audio/types.ts',
-]);
-
-const AUDIO_TRACK_IMPORT_ALLOWLIST = new Set([
-  ...AUDIO_WORKLET_IMPORT_ALLOWLIST,
-  'src/audio/sequencer.ts',
 ]);
 
 const BANNED_WORKLET_GLOBALS = new Set([
@@ -375,13 +378,13 @@ for (const filePath of files) {
 
     if (isAudioTrack) {
       const allowedTrackTarget =
-        targetRel !== null && (AUDIO_TRACK_IMPORT_ALLOWLIST.has(targetRel) || targetRel.startsWith('src/audio/tracks/'));
+        targetRel !== null && (AUDIO_WORKLET_IMPORT_ALLOWLIST.has(targetRel) || targetRel.startsWith('src/audio/tracks/'));
       if (!allowedTrackTarget) {
         report(
           sf,
           node,
           'AUDIO_WORKLET_IMPORT',
-          `${rel} may only import from audio tracks, sequencer.ts, or worklet-pure DSP modules (got '${spec}')`,
+          `${rel} may only import from audio tracks or worklet-pure DSP modules (got '${spec}')`,
         );
       }
       return;
@@ -401,13 +404,14 @@ for (const filePath of files) {
       return;
     }
 
-    if (['audio', 'platform', 'render', 'ui'].includes(layer)) {
+    const consumer = CONSUMER_LAYERS[layer];
+    if (consumer) {
       if (targetLayer === 'sim' && !isTypeOnly && !isReadonlySimImport(node, targetRel)) {
-        report(sf, node, layer === 'ui' ? 'UI_SIM_LEAK' : 'READONLY_CONSUMER',
+        report(sf, node, consumer.simRule,
           `${layer}/ cannot value-import mutable sim logic '${targetRel}' (use import type or read-only helpers)`);
       }
-      if (targetLayer !== layer && ['audio', 'platform', 'render', 'ui', 'app'].includes(targetLayer) &&
-          !(layer === 'ui' && targetLayer === 'app' && isTypeOnly)) {
+      if (targetLayer !== layer && (targetLayer === 'app' || targetLayer in CONSUMER_LAYERS) &&
+          !(isTypeOnly && consumer.typeOnlyLayers.includes(targetLayer))) {
         report(sf, node, `${layer.toUpperCase()}_LAYER_LEAK`, `${layer}/ cannot import ${targetLayer}/ ('${spec}')`);
       }
     }

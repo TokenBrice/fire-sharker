@@ -12,40 +12,29 @@
  *
  * Platform layer only — the deterministic sim never imports this module.
  */
+import { INPUT_BIT } from '@sim/constants';
 import type { UserSettingsSave } from '../content/saveTypes';
 
-/* Must match the sim's INPUT_BIT layout exactly. */
-export const PLATFORM_INPUT_BIT = {
-  UP: 1 << 0,
-  DOWN: 1 << 1,
-  LEFT: 1 << 2,
-  RIGHT: 1 << 3,
-  FIRE: 1 << 4,
-  FOCUS: 1 << 5,
-  BOMB: 1 << 6,
-  SWAP: 1 << 7,
-  ACTIVE: 1 << 8,
-  AUTOFIRE_TOGGLE: 1 << 9,
-} as const;
+export { INPUT_BIT as PLATFORM_INPUT_BIT };
 
 export const ALL_SIM_INPUT_BITS =
-  PLATFORM_INPUT_BIT.UP |
-  PLATFORM_INPUT_BIT.DOWN |
-  PLATFORM_INPUT_BIT.LEFT |
-  PLATFORM_INPUT_BIT.RIGHT |
-  PLATFORM_INPUT_BIT.FIRE |
-  PLATFORM_INPUT_BIT.FOCUS |
-  PLATFORM_INPUT_BIT.BOMB |
-  PLATFORM_INPUT_BIT.SWAP |
-  PLATFORM_INPUT_BIT.ACTIVE |
-  PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE;
+  INPUT_BIT.UP |
+  INPUT_BIT.DOWN |
+  INPUT_BIT.LEFT |
+  INPUT_BIT.RIGHT |
+  INPUT_BIT.FIRE |
+  INPUT_BIT.FOCUS |
+  INPUT_BIT.BOMB |
+  INPUT_BIT.SWAP |
+  INPUT_BIT.ACTIVE |
+  INPUT_BIT.AUTOFIRE_TOGGLE;
 
 /** Bits that are latched on press rather than read as held state. */
 export const EDGE_LATCH_MASK =
-  PLATFORM_INPUT_BIT.BOMB |
-  PLATFORM_INPUT_BIT.SWAP |
-  PLATFORM_INPUT_BIT.ACTIVE |
-  PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE;
+  INPUT_BIT.BOMB |
+  INPUT_BIT.SWAP |
+  INPUT_BIT.ACTIVE |
+  INPUT_BIT.AUTOFIRE_TOGGLE;
 
 export type PilotIndex = 0 | 1;
 
@@ -79,16 +68,16 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
 };
 
 const ACTION_BITS: Readonly<Record<Exclude<InputAction, 'pause'>, number>> = {
-  up: PLATFORM_INPUT_BIT.UP,
-  down: PLATFORM_INPUT_BIT.DOWN,
-  left: PLATFORM_INPUT_BIT.LEFT,
-  right: PLATFORM_INPUT_BIT.RIGHT,
-  fire: PLATFORM_INPUT_BIT.FIRE,
-  focus: PLATFORM_INPUT_BIT.FOCUS,
-  bomb: PLATFORM_INPUT_BIT.BOMB,
-  swap: PLATFORM_INPUT_BIT.SWAP,
-  active: PLATFORM_INPUT_BIT.ACTIVE,
-  autofireToggle: PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE,
+  up: INPUT_BIT.UP,
+  down: INPUT_BIT.DOWN,
+  left: INPUT_BIT.LEFT,
+  right: INPUT_BIT.RIGHT,
+  fire: INPUT_BIT.FIRE,
+  focus: INPUT_BIT.FOCUS,
+  bomb: INPUT_BIT.BOMB,
+  swap: INPUT_BIT.SWAP,
+  active: INPUT_BIT.ACTIVE,
+  autofireToggle: INPUT_BIT.AUTOFIRE_TOGGLE,
 };
 
 /* Standard-mapping & Linux raw-evdev gamepad */
@@ -150,20 +139,20 @@ export function isLinuxXboxRawPad(
 }
 
 const STANDARD_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
-  12: PLATFORM_INPUT_BIT.UP,
-  13: PLATFORM_INPUT_BIT.DOWN,
-  14: PLATFORM_INPUT_BIT.LEFT,
-  15: PLATFORM_INPUT_BIT.RIGHT,
-  0: PLATFORM_INPUT_BIT.FIRE,
-  7: PLATFORM_INPUT_BIT.FIRE,
-  4: PLATFORM_INPUT_BIT.FOCUS,
-  5: PLATFORM_INPUT_BIT.FOCUS,
-  6: PLATFORM_INPUT_BIT.FOCUS,
-  1: PLATFORM_INPUT_BIT.BOMB,
-  2: PLATFORM_INPUT_BIT.BOMB,
-  3: PLATFORM_INPUT_BIT.ACTIVE,
-  8: PLATFORM_INPUT_BIT.ACTIVE,
-  10: PLATFORM_INPUT_BIT.ACTIVE,
+  12: INPUT_BIT.UP,
+  13: INPUT_BIT.DOWN,
+  14: INPUT_BIT.LEFT,
+  15: INPUT_BIT.RIGHT,
+  0: INPUT_BIT.FIRE,
+  7: INPUT_BIT.FIRE,
+  4: INPUT_BIT.FOCUS,
+  5: INPUT_BIT.FOCUS,
+  6: INPUT_BIT.FOCUS,
+  1: INPUT_BIT.BOMB,
+  2: INPUT_BIT.BOMB,
+  3: INPUT_BIT.ACTIVE,
+  8: INPUT_BIT.ACTIVE,
+  10: INPUT_BIT.ACTIVE,
 };
 
 /**
@@ -174,14 +163,14 @@ const STANDARD_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
  * Raw L3 (`buttons[9]`) maps to `ACTIVE` to match `OptionsOverlay.tsx` (`Y / VIEW / L3`).
  */
 const RAW_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
-  0: PLATFORM_INPUT_BIT.FIRE,
-  1: PLATFORM_INPUT_BIT.BOMB,
-  2: PLATFORM_INPUT_BIT.BOMB,
-  3: PLATFORM_INPUT_BIT.ACTIVE,
-  4: PLATFORM_INPUT_BIT.FOCUS,
-  5: PLATFORM_INPUT_BIT.FOCUS,
-  6: PLATFORM_INPUT_BIT.ACTIVE,
-  9: PLATFORM_INPUT_BIT.ACTIVE,
+  0: INPUT_BIT.FIRE,
+  1: INPUT_BIT.BOMB,
+  2: INPUT_BIT.BOMB,
+  3: INPUT_BIT.ACTIVE,
+  4: INPUT_BIT.FOCUS,
+  5: INPUT_BIT.FOCUS,
+  6: INPUT_BIT.ACTIVE,
+  9: INPUT_BIT.ACTIVE,
 };
 
 const TRIGGER_CAL_LT = 1 << 0;
@@ -662,8 +651,8 @@ export class InputPoller {
     // tan(22.5°) bounds each cardinal sector. The intervening 45° sectors use both bits.
     const slope = Math.SQRT2 - 1;
     let bits = 0;
-    if (Math.abs(x) > Math.abs(y) * slope) bits |= x < 0 ? PLATFORM_INPUT_BIT.LEFT : PLATFORM_INPUT_BIT.RIGHT;
-    if (Math.abs(y) > Math.abs(x) * slope) bits |= y < 0 ? PLATFORM_INPUT_BIT.UP : PLATFORM_INPUT_BIT.DOWN;
+    if (Math.abs(x) > Math.abs(y) * slope) bits |= x < 0 ? INPUT_BIT.LEFT : INPUT_BIT.RIGHT;
+    if (Math.abs(y) > Math.abs(x) * slope) bits |= y < 0 ? INPUT_BIT.UP : INPUT_BIT.DOWN;
     return bits;
   }
 
@@ -679,21 +668,21 @@ export class InputPoller {
     let bits = 0;
     if (ltVal !== undefined && Number.isFinite(ltVal)) {
       const ltPressed = (cal & TRIGGER_CAL_LT) !== 0 ? ltVal > -0.65 : ltVal > 0.25;
-      if (ltPressed) bits |= PLATFORM_INPUT_BIT.FOCUS;
+      if (ltPressed) bits |= INPUT_BIT.FOCUS;
     }
     if (rtVal !== undefined && Number.isFinite(rtVal)) {
       const rtPressed = (cal & TRIGGER_CAL_RT) !== 0 ? rtVal > -0.65 : rtVal > 0.25;
-      if (rtPressed) bits |= PLATFORM_INPUT_BIT.FIRE;
+      if (rtPressed) bits |= INPUT_BIT.FIRE;
     }
     const hatX = axes.length > 6 ? axes[6] : undefined;
     const hatY = axes.length > 7 ? axes[7] : undefined;
     if (hatX !== undefined && Number.isFinite(hatX)) {
-      if (hatX < -0.5) bits |= PLATFORM_INPUT_BIT.LEFT;
-      if (hatX > 0.5) bits |= PLATFORM_INPUT_BIT.RIGHT;
+      if (hatX < -0.5) bits |= INPUT_BIT.LEFT;
+      if (hatX > 0.5) bits |= INPUT_BIT.RIGHT;
     }
     if (hatY !== undefined && Number.isFinite(hatY)) {
-      if (hatY < -0.5) bits |= PLATFORM_INPUT_BIT.UP;
-      if (hatY > 0.5) bits |= PLATFORM_INPUT_BIT.DOWN;
+      if (hatY < -0.5) bits |= INPUT_BIT.UP;
+      if (hatY > 0.5) bits |= INPUT_BIT.DOWN;
     }
     return bits;
   }

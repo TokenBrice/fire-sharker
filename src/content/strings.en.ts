@@ -145,28 +145,6 @@ export const STRINGS_EN = {
     gamepadAudioUnlock: 'PRESS KEY / CLICK TO ENABLE AUDIO',
   } satisfies Record<string, string>,
 
-  bossSubtitles: {
-    boss_s1_colossus: 'SIEGE TRACTOR & AMMO TENDER',
-    boss_s2_dreadnought: 'BROADSIDE NAVAL FLAGSHIP',
-    boss_s3_rail_fortress: 'ARTICULATED 4-CAR SIEGE TRAIN',
-    boss_s4_twin_leviathan: 'HAMMER & HARPOON SAND-SHARKS',
-    boss_s5_cryo_carrier: 'FROST-MIRROR CRYO SPIRE',
-    boss_s6_otakebi: 'TRANSFORMING SKY-FORTRESS',
-    boss_s7_magma_behemoth: 'S-7 OBSIDIAN OUROBOROS',
-    boss_s8_storm_kraken: 'S-8 TEMPEST MAW',
-    boss_s9_aegis_monolith: 'S-9 THE GATEKEEPER',
-    boss_s10_crimson_sovereign: 'S-10 CRIMSON SOVEREIGN',
-    boss_c2_gantry: 'ARMORED GANTRY CRAWLER',
-    boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
-    boss_c4_rail_dome: 'DOMED RAIL CANNON FORTRESS',
-    boss_c5_hover_tank: 'SLIDING-POD HOVER-TANK',
-    boss_c6_super_bomber: 'PLAYFIELD-WIDE SUPER-BOMBER',
-    boss_c7_bomber_trio: 'SILVER TWIN-ENGINE BOMBER WING',
-    boss_c8_carrier: 'SUPERCARRIER ARMADA',
-    boss_c9_hovercraft_trio: 'GLACIER HOVERCRAFT SQUADRON',
-    boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS TANK',
-  } satisfies Record<BossId, string>,
-
   threatBadges: {
     lockedHint: 'Defeat S-10 Crimson Sovereign to unlock Threat Rank selection.',
   } satisfies Record<string, string>,

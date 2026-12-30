@@ -1,8 +1,9 @@
 // Pure Pixi-free simulation geometry helpers shared between `src/app/` and `src/render/renderer.ts`.
 // Keeping these out of `renderer.ts` prevents Flight Deck startup from pulling PixiJS or bakery chunks.
+import type { BossDef } from '@content/types';
+import type { SimEvent } from '@sim/state/events';
 import type { EnemyBulletSlot, EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
-import type { BossVisualSpec } from './bossVisuals';
 
 const TWO_PI = Math.PI * 2;
 const FX_SCALE = 1 / 256;
@@ -45,13 +46,33 @@ export interface CapsuleBeamGeometry {
   readonly radiusPx: number;
 }
 
+/** Route sound and steam to the moving socket without editing the shared sim
+ * event. A group with several live cores has no unique source. Cores come from the boss's content
+ * definition, so `src/app/` never loads the sprite-heavy visual specs. */
+export function locateArmorBreak(
+  event: Readonly<SimEvent>,
+  world: Readonly<WorldState>,
+  def: Readonly<Pick<BossDef, 'parts'>> | null | undefined,
+): SimEvent {
+  if (!def || !world.boss.active) return event;
+  let result: SimEvent | undefined;
+  for (const core of def.parts) {
+    if (core.role !== 'core' || core.armorGroup !== event.value) continue;
+    const live = world.pools.enemies.find(e => e.active && e.hpSub > 0 && e.bossPartId === core.id);
+    if (!live) continue;
+    if (result) return event;
+    result = { ...event, xFx: live.x, yFx: live.y };
+  }
+  return result ?? event;
+}
+
 /**
  * Determine boss hull presence (`0=live`, `1=hidden`, `2=warning`, `3=submerged`) from optional
  * v8 part presence fields without hiding live bosses that have no v8 presence tags.
  */
 export function resolveBossHullPresence(
   _boss: Readonly<WorldState['boss']> & V8BossRuntimeRead,
-  spec: BossVisualSpec,
+  spec: { readonly cores: readonly { readonly corePartId: string }[] },
   parts: ReadonlyMap<string, Readonly<EnemySlot>>,
 ): number {
   let coreCount = 0;

@@ -17,6 +17,7 @@ import { SfxRouter, type BossWreckFrame } from './sfx';
 import { Sequencer, type Arrangement, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
 import { CLASSIC_FM_PATCHES } from './tracks/classic/classicPatches';
 import { classicFallbackGain } from './tracks/classic/fallbackGain';
+import { CLASSIC_OST_OVERRIDES } from './tracks/classic/overrides';
 import { CLASSIC_PSG_DEFAULT_GAIN } from './fmCore';
 import { trackLoopMode, trackThenTrack } from './tracks/catalog';
 import { BGM_TITLE, loadTrackDef, peekLoadedTrack } from './tracks/loader';
@@ -93,7 +94,8 @@ export const STREAM_RESUME_FADE_S = 0.008;
 /** Hard limit on one streaming candidate's fetch + decode before falling back to FM (15 s). */
 export const STREAM_FETCH_TIMEOUT_MS = 15_000;
 
-const CLASSIC_ENDING_TRACKS: readonly TrackId[] = ['bgm_classic_victory', 'bgm_classic_gameover'];
+/** One-shot Classic endings (Victory, Game Over): the only streamed Classic tracks that never loop. */
+const CLASSIC_ENDING_TRACKS: readonly TrackId[] = CLASSIC_OST_OVERRIDES.filter(([, spec]) => !spec.loop).map(([id]) => id);
 
 const MAX_WORKLET_FAILURES = 3;
 const UNLOCK_EVENTS = ['pointerdown', 'mousedown', 'keydown', 'touchend'] as const;

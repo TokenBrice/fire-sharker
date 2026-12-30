@@ -10,6 +10,7 @@
 // structural legacy shapes it reads are embedded below, so Wave 3.3's 21-file deletion never touches
 // this file. `src-tauri/src/storage.rs` needs 0 edits — the v4 envelope is still one JSON object that
 // is replaced atomically.
+import { ALL_BOSS_ORDER, ALL_SECTOR_IDS, CAMPAIGN_FINAL_BOSS_BY_MODE, WEAPON_IDS } from '@content/campaignIds';
 import { DOCTRINE_KIT_ORDER } from '../content/doctrineKits';
 import type { DoctrineKitId } from '../content/doctrineKits';
 import {
@@ -53,7 +54,6 @@ import type {
 } from '../content/v07SimTypes';
 import { UPGRADE_MASK_ALL } from '../content/weaponUpgrades';
 import { WEAPON_PLANE_ORDER } from '../content/weaponPlanes';
-import { WEAPONS } from '../content/weapons';
 import { getTauriBridge, TauriStoreCommands, type TauriCoreBridge } from './tauriBridge';
 
 export { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 };
@@ -198,62 +198,11 @@ interface LegacyRunCheckpointLike {
 }
 
 /* ------------------------------------------------------------------ */
-/* ID tables (local: no runtime ID lists exist outside the retired modules) */
+/* ID tables                                                           */
 /* ------------------------------------------------------------------ */
 
-const BOSS_IDS_V4: readonly BossId[] = [
-  'boss_s1_colossus',
-  'boss_s2_dreadnought',
-  'boss_s3_rail_fortress',
-  'boss_s4_twin_leviathan',
-  'boss_s5_cryo_carrier',
-  'boss_s6_otakebi',
-  'boss_s7_magma_behemoth',
-  'boss_s8_storm_kraken',
-  'boss_s9_aegis_monolith',
-  'boss_s10_crimson_sovereign',
-  'boss_c2_gantry',
-  'boss_c3_battleship',
-  'boss_c4_rail_dome',
-  'boss_c5_hover_tank',
-  'boss_c6_super_bomber',
-  'boss_c7_bomber_trio',
-  'boss_c8_carrier',
-  'boss_c9_hovercraft_trio',
-  'boss_c10_mega_fortress',
-];
-const BOSS_ID_SET_V4: ReadonlySet<string> = new Set(BOSS_IDS_V4);
-/** Full-campaign bosses: clearing one is what a per-plane Threat clear badge is derived from. */
-const FINAL_BOSS_BY_CAMPAIGN: Record<V07CampaignMode, BossId> = {
-  core: 'boss_s10_crimson_sovereign',
-  classic: 'boss_c10_mega_fortress',
-};
-const CORE_SECTOR_IDS_V4: readonly CampaignSectorId[] = [
-  'sec_1_emerald_foothills',
-  'sec_2_azure_armada',
-  'sec_3_foundry_rail',
-  'sec_4_scorched_dune',
-  'sec_5_frostbound_perimeter',
-  'sec_6_sky_citadel',
-  'sec_7_volcanic_caldera',
-  'sec_8_tempest_trench',
-  'sec_9_iron_bastion',
-  'sec_10_apex_overlord',
-];
-const CLASSIC_SECTOR_IDS_V4: readonly CampaignSectorId[] = [
-  'classic_s1',
-  'classic_s2',
-  'classic_s3',
-  'classic_s4',
-  'classic_s5',
-  'classic_s6',
-  'classic_s7',
-  'classic_s8',
-  'classic_s9',
-  'classic_s10',
-];
-const CAMPAIGN_SECTOR_IDS_V4: readonly CampaignSectorId[] = [...CORE_SECTOR_IDS_V4, ...CLASSIC_SECTOR_IDS_V4];
-const CAMPAIGN_SECTOR_ID_SET_V4: ReadonlySet<string> = new Set(CAMPAIGN_SECTOR_IDS_V4);
+const BOSS_ID_SET_V4: ReadonlySet<string> = new Set(ALL_BOSS_ORDER);
+const CAMPAIGN_SECTOR_ID_SET_V4: ReadonlySet<string> = new Set(ALL_SECTOR_IDS);
 const SYSTEM_MODULE_ID_SET_V4: ReadonlySet<string> = new Set<string>(SYSTEM_MODULE_ORDER);
 const DOCTRINE_KIT_ID_SET_V4: ReadonlySet<string> = new Set<string>(DOCTRINE_KIT_ORDER);
 
@@ -324,7 +273,7 @@ function uniqueStrings(items: readonly unknown[]): string[] {
 export function migrateWeaponIdV4(raw: unknown): WeaponId | null {
   if (typeof raw !== 'string') return null;
   if (Object.hasOwn(LEGACY_WEAPON_ALIASES_V4, raw)) return LEGACY_WEAPON_ALIASES_V4[raw]!;
-  return Object.hasOwn(WEAPONS, raw) ? (raw as WeaponId) : null;
+  return (WEAPON_IDS as readonly string[]).includes(raw) ? (raw as WeaponId) : null;
 }
 
 function isBossIdV4(raw: unknown): raw is BossId {
@@ -346,7 +295,7 @@ function unionBossIdsV4(...lists: readonly unknown[]): BossId[] {
     if (!Array.isArray(list)) continue;
     for (const id of list) if (typeof id === 'string') present.add(id);
   }
-  return BOSS_IDS_V4.filter((id) => present.has(id));
+  return ALL_BOSS_ORDER.filter((id) => present.has(id));
 }
 
 function unionWeaponIdsV4(...lists: readonly unknown[]): WeaponId[] {
@@ -1037,7 +986,7 @@ export function settleRunIntoProfileV4(
         ? legacyZeroPlanes
         : undefined;
   // Historical kills unlock access, but only this sortie can earn its plane a higher rank.
-  if (settlement.clearedBossIds.includes(FINAL_BOSS_BY_CAMPAIGN[settlement.campaignMode])) {
+  if (settlement.clearedBossIds.includes(CAMPAIGN_FINAL_BOSS_BY_MODE[settlement.campaignMode])) {
     const prevRank = clampInt(maxThreatClearedByPlane[p1], 0, MAX_THREAT_RANK_V4, 0);
     maxThreatClearedByPlane = {
       ...maxThreatClearedByPlane,

@@ -6,6 +6,7 @@ import type { WeaponId } from '@content/types';
 import { MAX_SYSTEM_MODULES, SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, familyRank } from '@content/weaponUpgrades';
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
+import { ROMAN } from './format';
 
 export interface OverhaulFamilyPill {
   readonly familyIndex: 0 | 1 | 2;
@@ -15,8 +16,6 @@ export interface OverhaulFamilyPill {
   readonly rank: 0 | 1 | 2 | 3;
   readonly isCapstone: boolean;
 }
-
-const ROMAN = ['', 'I', 'II', 'III'] as const;
 
 /** One pill per Overhaul family of the plane (always 3, rank 0 when untouched). */
 export function overhaulFamilyPills(weaponId: WeaponId, upgradeMask: number): readonly OverhaulFamilyPill[] {

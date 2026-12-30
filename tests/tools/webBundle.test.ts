@@ -100,13 +100,13 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
     fs.symlinkSync(path.join(repoRoot, 'node_modules'), path.join(fixture.rootDir, 'node_modules'), 'junction');
     const run = spawnSync(process.execPath, [script], { cwd: fixture.rootDir, encoding: 'utf8' });
     expect(run.status).toBe(1);
-    for (const group of ['pixi', 'render-core', 'render-bakery', 'render-terrain', 'ui-online', 'ui-combat', 'audio-tracks', 'pack-']) {
+    for (const group of ['pixi', 'render-shared', 'render-core', 'render-bakery', 'render-terrain', 'ui-online', 'ui-combat', 'audio-tracks', 'pack-']) {
       expect(run.stderr).toContain(`missing expected async chunk group '${group}'`);
     }
   });
 
   it('checks for async chunk groups through requireAsyncGroups without a CLI run', () => {
-    const groups = ['pixi', 'render-core', 'render-bakery', 'render-terrain', 'ui-online', 'ui-combat', 'audio-tracks', 'pack-'];
+    const groups = ['pixi', 'render-shared', 'render-core', 'render-bakery', 'render-terrain', 'ui-online', 'ui-combat', 'audio-tracks', 'pack-'];
     const files = (names: string[]) => makeFixture({
       'index.html': '<script type="module" src="./index.js"></script>',
       'index.js': 'export {}',
@@ -156,8 +156,10 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
         <script type="module" src="./assets/index-a.js"></script>
         <link rel="modulepreload" href="./assets/pixi-123.js" />
         <link rel="modulepreload" href="./assets/ui-combat-456.js" />
+        <link rel="modulepreload" href="./assets/render-shared-789.js" />
       </head>`,
       'assets/index-a.js': 'console.log(1);',
+      'assets/render-shared-789.js': 'export const r = 1;',
       'assets/pixi-123.js': 'export const p = 1;',
       'assets/ui-combat-456.js': 'export const c = 1;',
     });
@@ -166,6 +168,7 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
     expect(res.violations.some((v) => v.includes('./missing-icon.png'))).toBe(true);
     expect(res.violations.some((v) => v.includes('pixi-123.js'))).toBe(true);
     expect(res.violations.some((v) => v.includes('ui-combat-456.js'))).toBe(true);
+    expect(res.violations.some((v) => v.includes('render-shared-789.js'))).toBe(true);
   });
 
   it('R5-Astra #8: detects side-effect ws/node:* imports, ws/* subpaths, and arbitrary node:* builtins via AST without string false positives', () => {

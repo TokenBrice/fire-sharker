@@ -25,7 +25,8 @@ import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, freeSlot } from '@sim/state/pools';
 import { createWorldState } from '@sim/state/world';
-import { ArcadeBannerSystem, BOSS_BANNER_SUBTITLES, SECTOR_BANNER_META } from '@render/arcadeBanners';
+import { BOSS_BANNER_SUBTITLES, SECTOR_BANNER_META } from '@content/bannerCopy';
+import { ArcadeBannerSystem } from '@render/arcadeBanners';
 import {
   type BossOverlaySprite,
   BOSS_C2_VISUAL_SPEC,
@@ -51,12 +52,41 @@ import {
 import { v8C8LiftDepth } from '@render/bossVisualsClassic/c8Carrier';
 import { resetV8C9OverlayMemo } from '@render/bossVisualsClassic/c9HovercraftTrio';
 import { BOSS_SHUTTER_ANIM_TICKS, huskKindForEnemyId } from '@render/livingWorld';
-import { hasGlyph, rasterizeText } from '@render/pixelFont';
+import { hasGlyph, measureText, rasterizeText } from '@render/pixelFont';
 import { PixiRenderer } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import type { SpriteId } from '@render/sprites/proceduralBakery';
 import { VfxSystem } from '@render/vfx';
 import { VictoryDanceController, isInBossVictoryGrace } from '@render/victoryDance';
+
+it('keeps all 19 BossDefs in step with their visual spec, because boot code reads only the BossDef', () => {
+  const defs = Object.values(CONTENT_REGISTRY.bosses);
+  expect(defs).toHaveLength(19);
+  for (const def of defs) {
+    const spec = getBossVisualSpec(def.id)!;
+    const armorGroups = Object.fromEntries(def.parts.map((p) => [p.id, p.armorGroup]));
+    expect(def.layer, def.id).toBe(spec.layer);
+    expect(def.parts.filter((p) => p.role === 'core').map((p) => p.id).sort(), def.id)
+      .toEqual(spec.cores.map((c) => c.corePartId).sort());
+    for (const core of spec.cores) expect(armorGroups[core.corePartId], core.corePartId).toBe(core.armorGroup);
+  }
+});
+
+it('keeps the static Classic banner copy equal to CLASSIC_STAGE_META', () => {
+  for (const m of CLASSIC_STAGE_META) expect(SECTOR_BANNER_META[m.sectorId]!.title, m.sectorId).toBe(m.displayName.toUpperCase());
+});
+
+it('draws every boss phase headline on the canvas banner without blank glyphs or overflow', () => {
+  const banners = new ArcadeBannerSystem();
+  for (const { id } of Object.values(CONTENT_REGISTRY.bosses)) {
+    for (const [phase, enrage] of [[1, 0], [2, 0], [1, 1], [1, 2]] as const) {
+      banners.triggerBossPhase(id, phase, enrage, '');
+      const { headline } = banners.getLayerBanner('L5_ExplosionsPickups', false)!;
+      expect([...headline].filter((ch) => ch !== ' ' && !hasGlyph(ch)), headline).toEqual([]);
+      expect(measureText(headline).width, headline).toBeLessThanOrEqual(270);
+    }
+  }
+});
 
 it('uses scaled C9 escort health and preserves the 18-tick spin delay across consecutive wreck frames', () => {
   const draw = (age: number) => {

@@ -6,6 +6,7 @@ import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { WeaponId } from '@content/types';
 import { useClickOnConfirm } from '../kit';
 import { useFocusNav, type FocusNavItemProps } from '../nav/useFocusNav';
+import '../styles/online.css';
 
 type Props = {
   snapshot: HudSnapshot;
