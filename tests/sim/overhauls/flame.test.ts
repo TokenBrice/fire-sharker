@@ -36,6 +36,7 @@ import {
   allocEnemy,
   allocEnemyBullet,
   allocHazard,
+  allocPlayerShot,
   enemyJammedAt,
   type EnemyBulletSlot,
   type EnemySlot,
@@ -958,6 +959,33 @@ describe('wpn_flame BASTION (2 ROLE) — Flak Screen / Counter-Battery / Aegis F
     expect(air.maxHpSub - air.hpSub).toBe(tierTotal(1) / 2);
     expect(farAir.hpSub).toBe(farAir.maxHpSub);
     expect(ground.hpSub).toBe(ground.maxHpSub);
+  });
+
+  it('a shell that meets a blast-wall corner first never cuts the mine beyond it', () => {
+    // A corner at (cornerX, cornerY); the shell flies straight up 100 Fx left of it and stops on the wall at cornerY + radius.
+    const cornerX = fxFromInt(120);
+    const cornerY = fxFromInt(160);
+    const cut = (mineDyFx: number, walled = true): boolean => {
+      const world = makeWorld(fam(BACKDRAFT, 1), 1);
+      if (walled) {
+        Object.assign(world.pools.hazards[allocHazard(world)]!, {
+          kind: 'solid_wall', shape: 'rect', x: cornerX - 6_144, y: cornerY - 2_816, halfWFx: 6_144, halfHFx: 2_816,
+          vx: 0, telegraphTicks: 0, remainingTicks: 600, maxTicks: 600, ownerUid: -1,
+        });
+      }
+      const mine = spawnOrdnance(world, 0, 0, 'mine');
+      Object.assign(mine, { x: cornerX + 2_950, y: cornerY + mineDyFx, radiusFx: 2_048 });
+      const shell = world.pools.playerShots[allocPlayerShot(world)]!;
+      Object.assign(shell, {
+        pilot: 0, weaponId: 'wpn_flame', x: cornerX - 100, prevX: cornerX - 100, prevY: cornerY + 1_500, y: cornerY - 1_572,
+        radiusFx: 1_024, damageSub: 3_000, maxAgeTicks: 9, ordnanceBreaker: true, upgradeMask: world.players[0].upgradeMask,
+      });
+      WEAPON_BEHAVIORS.wpn_flame.stepPilot(getLiveOverhaulContext(world, QUIET), world.players[0]);
+      return !mine.active;
+    };
+    expect(cut(-1_572, false), 'no wall').toBe(true);
+    expect(cut(-1_572), 'the wall is hit first').toBe(false);
+    expect(cut(1_200), 'in front of the wall').toBe(true);
   });
 
   it('Bunker Buster bursts once when a Counter-Battery pulse kills a fractured enemy', () => {

@@ -183,6 +183,8 @@ export class OnlineRoom {
   view: OnlineView;
   private socket: WebSocket | null = null;
   private token = '';
+  /** The current transport delivered a valid seat. A reconnect starts over, whatever the earlier one received. */
+  private connectionSeated = false;
   private cursor = 0;
   private seq = 0;
   private nextInput = 0;
@@ -300,6 +302,7 @@ export class OnlineRoom {
       return;
     }
     this.socket = ws;
+    this.connectionSeated = false;
     this.clearTimers();
     this.armHandshakeTimeout(ws);
     // The production chunk filename is content-hashed by Vite. Old tabs on the
@@ -351,7 +354,7 @@ export class OnlineRoom {
       }
       const packet = checked.packet;
       if (
-        (!this.token && (packet.type === 'state' || packet.type === 'event' || packet.type === 'ack')) ||
+        (!this.connectionSeated && (packet.type === 'state' || packet.type === 'event' || packet.type === 'ack')) ||
         (packet.type === 'seat' && this.token && (packet.pilot !== this.view.pilot || packet.code !== this.view.code)) ||
         (packet.type === 'ack' && packet.seq > this.seq) ||
         (packet.type === 'seat' && packet.received > this.seq)
@@ -372,6 +375,7 @@ export class OnlineRoom {
           clearTimeout(this.timeout);
           this.timeout = undefined;
           this.retryUntil = 0;
+          this.connectionSeated = true;
           this.token = packet.token;
           this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
           this.ack(packet.received);

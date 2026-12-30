@@ -745,8 +745,8 @@ function pilotOverlapsAnyTrench(world: WorldState, x: number, y: number, hitR: n
   return false;
 }
 
-/** Bound beams snap to their emitters after motion. Allow for the larger displacement at either end. */
-function beamMotionPad(world: WorldState, b: EnemyBulletSlot): number {
+/** How far a bound beam's muzzle may move before collisions, on either axis. 0 while its emitter stands still. */
+function beamMuzzlePad(world: WorldState, b: EnemyBulletSlot): number {
   if (!b.bindToSource) return 0;
   // A bound beam stores its last muzzle displacement in vx/vy, including articulated boss motion.
   let pad = fxHypot(b.vx, b.vy);
@@ -756,6 +756,13 @@ function beamMotionPad(world: WorldState, b: EnemyBulletSlot): number {
     const dy = source.y + b.bindOffsetYFx - b.y;
     pad = maxInt(pad, fxHypot(dx, dy) + fxHypot(source.vx, source.vy));
   }
+  return pad;
+}
+
+/** Bound beams snap to their emitters after motion. Allow for the larger displacement at either end. */
+function beamMotionPad(world: WorldState, b: EnemyBulletSlot): number {
+  if (!b.bindToSource) return 0;
+  let pad = beamMuzzlePad(world, b);
   const target = findEnemyByUid(world, b.secondarySourceEnemyUid);
   if (target !== null) {
     const dx = target.x - b.x - fxMul(fxCos(b.angleAng), b.lengthFx);
@@ -775,14 +782,20 @@ function beamHitsExit(b: EnemyBulletSlot, angle: number, x: number, y: number, r
 type WallPushTables = Pick<ContentRegistry, 'ordnance' | 'trophyBoons'>;
 
 /**
- * True when a wall that still stands at this tick's collisions crosses the segment: a warning on its last tick has
- * materialized by then, and a live wall on its last tick has expired (`stepHazards` runs in between).
+ * True when one wall that still stands at this tick's collisions crosses the segment from every possible start: a
+ * warning on its last tick has materialized by then, and a live wall on its last tick has expired (`stepHazards` runs
+ * in between). The start may lie up to `startPad` away on each axis. The points a box hides from (`x1`, `y1`) form a
+ * convex set, so a single wall that hides the four corners of that square hides all of it.
  */
-function survivingWallBlocks(world: WorldState, x0: number, y0: number, x1: number, y1: number): boolean {
+function survivingWallBlocks(world: WorldState, x0: number, y0: number, x1: number, y1: number, startPad = 0): boolean {
   for (const h of world.pools.hazards) {
     if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks > 1) continue;
     if (h.telegraphTicks === 0 && h.remainingTicks <= 1) continue;
-    if (segmentHitsBox(x0, y0, x1, y1, h.x - h.halfWFx, h.y - h.halfHFx, h.x + h.halfWFx, h.y + h.halfHFx)) return true;
+    const hides = (sx: number, sy: number): boolean =>
+      segmentHitsBox(sx, sy, x1, y1, h.x - h.halfWFx, h.y - h.halfHFx, h.x + h.halfWFx, h.y + h.halfHFx);
+    if (!hides(x0 - startPad, y0 - startPad)) continue;
+    if (startPad === 0) return true;
+    if (hides(x0 + startPad, y0 - startPad) && hides(x0 - startPad, y0 + startPad) && hides(x0 + startPad, y0 + startPad)) return true;
   }
   return false;
 }
@@ -798,7 +811,8 @@ function bulletSlowPossible(world: WorldState, registry?: WallPushTables): boole
  * True when standing at (`x`, `y`) is hit at this tick's collisions: Step 5 advances projectiles and warnings before
  * Step 7 checks the pushed pilot's stationary hit circle. Cover counts from where a round ends its step, exactly as
  * `bulletCoveredByWall` reads it. A round that may be slowed can end anywhere along that step, so it only counts as
- * covered when both ends are.
+ * covered when both ends are. A bound beam fires from wherever its emitter ends the step, so its cover has to hold for
+ * every muzzle position the emitter can reach.
  */
 export function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number, registry?: WallPushTables): boolean {
   const slowPossible = bulletSlowPossible(world, registry);
@@ -813,7 +827,7 @@ export function wallExitThreatened(world: WorldState, x: number, y: number, hitR
         if (b.telegraphTicks !== 0 || b.beamAngVelAng === 0) continue;
         if (!beamHitsExit(b, (b.angleAng + b.beamAngVelAng) & ANGLE_MASK, x, y, padded)) continue;
       }
-      if (!survivingWallBlocks(world, b.x, b.y, x, y)) return true;
+      if (!survivingWallBlocks(world, b.x, b.y, x, y, beamMuzzlePad(world, b))) return true;
     } else {
       // Include the incoming step so a needle cannot fly onto an apparently clear exit before collision.
       const wind = b.ordnanceKind === 'none' ? 0 : world.stageWindForceFx;
@@ -1080,17 +1094,86 @@ export function hasLiveSolidWall(world: WorldState): boolean {
   return false;
 }
 
+/** Exact first-contact fraction of a swept step: `(num - sqrt(rad)) / den`, with `den > 0`. */
+interface SweepContact {
+  readonly num: bigint;
+  readonly rad: bigint;
+  readonly den: bigint;
+}
+const CONTACT_AT_START: SweepContact = { num: 0n, rad: 0n, den: 1n };
+
+/** First contact of the segment A -> B with the circle (C, r), or null when it never touches. */
+function circleContact(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, rFx: number): SweepContact | null {
+  if (!fxSegmentHitsCircle(ax, ay, bx, by, cx, cy, rFx)) return null;
+  const dx = BigInt(bx - ax);
+  const dy = BigInt(by - ay);
+  const fx = BigInt(cx - ax);
+  const fy = BigInt(cy - ay);
+  const outside = fx * fx + fy * fy - BigInt(rFx) * BigInt(rFx);
+  if (outside <= 0n) return CONTACT_AT_START;
+  // Entry root of |A + t·d - C| = r. It exists and lies in (0, 1], because the segment touches and A is outside.
+  const den = dx * dx + dy * dy;
+  const num = fx * dx + fy * dy;
+  return { num, rad: num * num - den * outside, den };
+}
+
+/** First contact of the segment with an axis-aligned box (the later of the two slab entries), or null. */
+function boxContact(x0: number, y0: number, x1: number, y1: number, xmin: number, ymin: number, xmax: number, ymax: number): SweepContact | null {
+  if (!segmentHitsBox(x0, y0, x1, y1, xmin, ymin, xmax, ymax)) return null;
+  const adx = absInt(x1 - x0);
+  const ady = absInt(y1 - y0);
+  const loX = maxInt(0, x1 > x0 ? xmin - x0 : x0 - xmax);
+  const loY = maxInt(0, y1 > y0 ? ymin - y0 : y0 - ymax);
+  if (loX === 0 && loY === 0) return CONTACT_AT_START;
+  // An axis the path does not move along starts inside its slab (`lo` 0), so it never owns the entry.
+  const xLast = ady === 0 || loX * ady > loY * adx;
+  return { num: BigInt(xLast ? loX : loY), rad: 0n, den: BigInt(xLast ? adx : ady) };
+}
+
+/** Exact `a < b`: `k < sqrt(p) - sqrt(q)` over the common denominator, squared without ever taking a root. */
+function contactBefore(a: SweepContact, b: SweepContact): boolean {
+  const k = a.num * b.den - b.num * a.den;
+  const p = a.rad * b.den * b.den;
+  const q = b.rad * a.den * a.den;
+  if (k >= 0n) {
+    const m = p - q - k * k;
+    return m > 0n && m * m > 4n * k * k * q;
+  }
+  const m = q - p - k * k;
+  return m < 0n || 4n * k * k * p > m * m;
+}
+
 /**
- * True when a solid wall stops `shot` on this tick's step before it reaches the round at (`xFx`, `yFx`). Shots are
- * retired on the wall only in the later enemy pass, so ordnance cuts have to ask first. A round in front of the wall
- * stays reachable, and a Rail Cannon slug (`coreArmorBypass`) flies through walls (D-083).
+ * True when a solid wall stops `shot` on this tick's step before it touches the round of radius `targetRadiusFx` at
+ * (`xFx`, `yFx`). Shots are retired on the wall only in the later enemy pass, so ordnance cuts have to ask first. Both
+ * first contacts are taken along the shot's own path: only a round touched strictly before the wall is reachable. A
+ * Rail Cannon slug (`coreArmorBypass`) flies through walls (D-083).
  */
-export function shotStoppedShortByWall(world: WorldState, shot: Readonly<PlayerShotSlot>, xFx: number, yFx: number): boolean {
+export function shotStoppedShortByWall(world: WorldState, shot: Readonly<PlayerShotSlot>, xFx: number, yFx: number, targetRadiusFx: number): boolean {
   if (shot.coreArmorBypass) return false;
-  return (
-    solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx) &&
-    segmentHitsSolidWall(world, shot.prevX, shot.prevY, xFx, yFx)
-  );
+  const { prevX: ax, prevY: ay, x: bx, y: by, radiusFx: r } = shot;
+  const target = circleContact(ax, ay, bx, by, xFx, yFx, r + targetRadiusFx);
+  const stops = (wall: SweepContact | null): boolean => wall !== null && (target === null || !contactBefore(target, wall));
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks > 0) continue;
+    if (!segmentHitsRoundedBox(ax, ay, bx, by, h.x, h.y, h.halfWFx, h.halfHFx, r)) continue;
+    const x0 = h.x - h.halfWFx;
+    const x1 = h.x + h.halfWFx;
+    const y0 = h.y - h.halfHFx;
+    const y1 = h.y + h.halfHFx;
+    // The same six pieces as `segmentHitsRoundedBox`: the wall is reached with the first of them.
+    if (
+      stops(boxContact(ax, ay, bx, by, x0 - r, y0, x1 + r, y1)) ||
+      stops(boxContact(ax, ay, bx, by, x0, y0 - r, x1, y1 + r)) ||
+      stops(circleContact(ax, ay, bx, by, x0, y0, r)) ||
+      stops(circleContact(ax, ay, bx, by, x1, y0, r)) ||
+      stops(circleContact(ax, ay, bx, by, x1, y1, r)) ||
+      stops(circleContact(ax, ay, bx, by, x0, y1, r))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /* ------------------------------------------------------------------ */

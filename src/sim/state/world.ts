@@ -49,7 +49,7 @@ import {
   SYSTEM_MODULE_PARAMS,
   TICK_NEVER,
 } from '@sim/constants';
-import { ANGLE_UP, clampInt, divFloor, divTrunc, fxFromInt } from '@sim/math/fixed';
+import { ANGLE_UP, clampInt, divFloor, divTrunc, fxFromInt, maxInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, createRng, type RngState } from '@sim/math/rng';
 import { createEventRing, type SimEventRing } from './events';
 import {
@@ -61,6 +61,7 @@ import {
   SLOW_FIELD_DEFAULTS,
   createPools,
   createSlowFieldPool,
+  nextLiveBullet,
   type SimPools,
   type SlowFieldSlot,
 } from './pools';
@@ -71,6 +72,7 @@ import {
   applyPracticeSnapshotToPilot,
   createEmptyRefitOfferState,
   effectiveParModuleCountForThreat,
+  isPilotRefitEligible,
   type V07RefitTables,
 } from '@sim/systems/refitOffer';
 
@@ -1268,12 +1270,19 @@ function validateResumedOffer(world: WorldState, registry: ContentRegistry): voi
     resumeError(`phase '${world.phase}' does not match refitOffer.active = ${offer.active}`);
   }
   if (!offer.active) return;
+  // The bay closes only when an eligible pilot consumes the last open slot, so one must exist and none may be stuck.
+  let unfinished = 0;
   for (const [pilot, st] of offer.pilots.entries()) {
     requireRange(st.slotIndex, 0, st.slotQueue.length, `pilot ${pilot} refit slot index`);
+    if (st.slotIndex < st.slotQueue.length) {
+      unfinished += 1;
+      if (!isPilotRefitEligible(at(world.players, pilot))) resumeError(`pilot ${pilot} cannot finish its refit queue`);
+    }
     for (const id of st.overhaulOptions) requireKnownId(registry.weaponUpgrades, id, `pilot ${pilot} overhaul option`);
     for (const id of st.moduleOptions) requireKnownId(registry.systemModules, id, `pilot ${pilot} module option`);
     if (st.pendingSwapModuleId !== null) requireKnownId(registry.systemModules, st.pendingSwapModuleId, `pilot ${pilot} pending module`);
   }
+  if (unfinished === 0) resumeError('active Refit offer has no slot left to pick');
 }
 
 function validateResumedBoss(world: WorldState, registry: ContentRegistry): void {
@@ -1290,15 +1299,26 @@ function validateResumedBoss(world: WorldState, registry: ContentRegistry): void
   requireRange(boss.duelLagHead, 0, maxInt0(boss.duelLagXFx.length - 1), 'boss duel lag head');
 }
 
-/** Collects the live slots' uids into `seen`: each is positive and unique across every uid pool. Returns the highest. */
+/** Records one live slot's uid in `seen`: it must be positive and unique across every uid pool. */
+function requireFreshUid(uid: number, what: string, seen: Set<number>): number {
+  if (!Number.isSafeInteger(uid) || uid <= 0) resumeError(`live ${what} has a non-positive uid ${uid}`);
+  if (seen.has(uid)) resumeError(`live ${what} reuses uid ${uid}`);
+  seen.add(uid);
+  return uid;
+}
+
+/** Checks every live slot's uid and returns the highest. */
 function collectLiveUids(pool: readonly { readonly active: boolean; readonly uid: number }[], what: string, seen: Set<number>): number {
   let highest = 0;
-  for (const slot of pool) {
-    if (!slot.active) continue;
-    if (!Number.isSafeInteger(slot.uid) || slot.uid <= 0) resumeError(`live ${what} has a non-positive uid ${slot.uid}`);
-    if (seen.has(slot.uid)) resumeError(`live ${what} reuses uid ${slot.uid}`);
-    seen.add(slot.uid);
-    if (slot.uid > highest) highest = slot.uid;
+  for (const slot of pool) if (slot.active) highest = maxInt(highest, requireFreshUid(slot.uid, what, seen));
+  return highest;
+}
+
+/** `collectLiveUids` for the bullet pool, which is only ever walked through its live bits. */
+function collectLiveBulletUids(pool: SimPools['enemyBullets'], seen: Set<number>): number {
+  let highest = 0;
+  for (let i = nextLiveBullet(pool, 0); i < pool.length; i = nextLiveBullet(pool, i + 1)) {
+    highest = maxInt(highest, requireFreshUid(at(pool, i).uid, 'enemy bullet', seen));
   }
   return highest;
 }
@@ -1333,7 +1353,7 @@ export function validateResumedWorld(world: WorldState, registry: ContentRegistr
   const seen = new Set<number>();
   let maxUid = 0;
   for (const highest of [
-    collectLiveUids(enemyBullets, 'enemy bullet', seen),
+    collectLiveBulletUids(enemyBullets, seen),
     collectLiveUids(playerShots, 'player shot', seen),
     collectLiveUids(enemies, 'enemy', seen),
     collectLiveUids(pickups, 'pickup', seen),

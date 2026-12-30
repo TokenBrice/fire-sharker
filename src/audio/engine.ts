@@ -83,6 +83,11 @@ function decodedBytes(buffer: AudioBuffer): number {
   return (buffer.length ?? 0) * (buffer.numberOfChannels ?? 0) * Float32Array.BYTES_PER_ELEMENT;
 }
 
+/** Every URL that may supply `override`'s audio, in the order they are tried. */
+function candidateUrls(override: BaseOggTrackOverride): readonly string[] {
+  return [override.url, ...(override.fallbackUrls ?? [])];
+}
+
 function matchesUrl(override: BaseOggTrackOverride | null, url: string): boolean {
   return override?.url === url || !!override?.fallbackUrls?.includes(url);
 }
@@ -936,7 +941,10 @@ export class AudioEngine {
       this.restartOnResume = this.sequencer.isStreaming || next !== null;
       return;
     }
-    if (next.url !== prev.url) this.streamBuffer = null;
+    // The kept buffer may have come from any candidate, so it survives only while the whole ordered list does.
+    const urls = candidateUrls(next);
+    const prevUrls = candidateUrls(prev);
+    if (urls.length !== prevUrls.length || urls.some((url, i) => url !== prevUrls[i])) this.streamBuffer = null;
     this.streamOverride = next;
     this.restartOnResume = false;
   }
@@ -1211,7 +1219,7 @@ export class AudioEngine {
       if (!isActive()) return;
       const override = this.sequencer.getOggOverride(endingId) as OggTrackOverride | null;
       if (!override || this.getCachedOverrideBuffer(override)) continue;
-      const candidates = [override.url, ...(override.fallbackUrls ?? [])];
+      const candidates = candidateUrls(override);
       if (candidates.some((u) => this.prefetchedEncoded.has(u))) continue;
       for (const candidateUrl of candidates) {
         if (!isActive()) return;
@@ -1298,7 +1306,7 @@ export class AudioEngine {
   }
 
   private getCachedOverrideBuffer(override: OggTrackOverride): AudioBuffer | undefined {
-    const candidates = [override.url, ...(override.fallbackUrls ?? [])];
+    const candidates = candidateUrls(override);
     for (const url of candidates) {
       const cached = this.getCachedBuffer(url);
       if (cached) return cached;
@@ -1416,7 +1424,7 @@ export class AudioEngine {
     callerSignal?: AbortSignal,
     expectedClassicEpoch?: number,
   ): Promise<AudioBuffer> {
-    const candidates = [override.url, ...(override.fallbackUrls ?? [])];
+    const candidates = candidateUrls(override);
     let lastErr: unknown = new Error('No stream URL candidates');
     for (const candidateUrl of candidates) {
       if (callerSignal?.aborted || this.ctx !== ctx) throw abortError();

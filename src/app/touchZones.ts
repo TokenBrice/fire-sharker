@@ -1,5 +1,5 @@
 import { FX_SCALE, PLAYFIELD_H_PX, PLAYFIELD_W_PX } from '@sim/constants';
-import { enemyOnAirLayer, type HazardSlot } from '@sim/state/pools';
+import { enemyOnAirLayer, nextLiveBullet, type HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { computeCapsuleBeamEndpoints } from '@render/simGeometry';
 import type { TouchZone } from './hudStore';
@@ -25,6 +25,7 @@ function isThreatHazard(h: Readonly<HazardSlot>): boolean {
 // Guard a little beyond the silhouette so the button clears before contact,
 // including during shake, interpolation and high-speed needle fire.
 export function updateTouchZones(zones: readonly TouchZone[], world: Readonly<WorldState>, alpha: number): void {
+  const bullets = world.pools.enemyBullets;
   outer: for (const zone of zones) {
     const l = zone.left * PLAYFIELD_W_PX, r = zone.right * PLAYFIELD_W_PX;
     const t = zone.top * PLAYFIELD_H_PX, b = zone.bottom * PLAYFIELD_H_PX;
@@ -54,8 +55,8 @@ export function updateTouchZones(zones: readonly TouchZone[], world: Readonly<Wo
       zone.showOverlap('threat');
       continue outer;
     }
-    for (const shot of world.pools.enemyBullets) {
-      if (!shot.active) continue;
+    for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+      const shot = bullets[i]!;
       const pad = shot.radiusFx / FX_SCALE + 9;
       if (shot.isBeam || shot.lengthFx > 0) {
         const { x0, y0, x1, y1 } = computeCapsuleBeamEndpoints(shot, alpha);

@@ -3693,6 +3693,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   it.each<[string, (world: WorldState) => void]>([
     ['an unknown weapon', (w) => { (w.players[0] as { weaponId: string }).weaponId = 'wpn_ghost'; }],
     ['a Refit phase without an offer', (w) => { w.phase = 'RefitOffer'; w.refitOffer.active = false; }],
+    ['an exhausted Refit offer', (w) => { w.phase = 'RefitOffer'; w.refitOffer.active = true; }],
+    ['a Refit offer only an inactive pilot could finish', (w) => {
+      openSectorRefitOffer(w, CONTENT_REGISTRY, 0);
+      const [p1, p2] = w.refitOffer.pilots;
+      p2.slotQueue = [...p1.slotQueue];
+      p1.slotIndex = p1.slotQueue.length;
+    }],
     ['a stale nextUid', (w) => { Object.assign(w.pools.enemies[0]!, { active: true, enemyId: null, uid: 900 }); w.nextUid = 900; }],
     ['two enemies sharing a uid', (w) => {
       for (const slot of w.pools.enemies.slice(0, 2)) Object.assign(slot, { active: true, enemyId: null, uid: 900 });
@@ -3720,27 +3727,104 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(await storage.peekCheckpoint()).toBeNull();
   });
 
+  /** One request against the live store, behind the adapter's back. */
+  async function withProfileStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(PROFILE_DB_NAME);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const req = run(db.transaction(PROFILE_STORE_NAME, mode).objectStore(PROFILE_STORE_NAME));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  it.each(['first attempt', 'retry'])('a newer build that refuses the settlement for good (%s) frees the lease and drops Resume, but keeps the checkpoint bytes', async (when) => {
+    const setTimer = vi.spyOn(globalThis, 'setInterval');
+    const clearTimer = vi.spyOn(globalThis, 'clearInterval');
+    const c = await bootFresh({ disableRenderer: true });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1711 });
+    internal.stepWorldOnce(dbg().getWorldState()!, 0, 0);
+    internal.commitSectorCheckpoint(dbg().getWorldState()!);
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
+    const adapter = internal.storage as unknown as { lease: { runId: string } | null; heartbeat: unknown };
+    const storedLease = () => withProfileStore('readonly', (store) => store.get('run_checkpoint_lease'));
+    const storedCheckpoint = () => withProfileStore('readonly', (store) => store.get(RUN_CHECKPOINT_KEY));
+    expect(adapter.lease?.runId).toBe(internal.runId);
+    const heartbeat = adapter.heartbeat;
+    expect(setTimer.mock.results.map((r) => r.value)).toContain(heartbeat);
+    const checkpoint = await storedCheckpoint();
+    expect(checkpoint).toMatchObject({ ownerRunId: internal.runId });
+
+    if (when === 'retry') {
+      vi.spyOn(internal.storage!, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk offline'));
+      await internal.handleSortieEnd('victory');
+      // A disk error can still be retried, so nothing is given up yet.
+      expect(internal.pendingFailedSettlements.size).toBe(1);
+      expect(adapter.lease?.runId).toBe(internal.runId);
+      expect(clearTimer).not.toHaveBeenCalledWith(heartbeat);
+      expect(await storedLease()).toMatchObject({ runId: internal.runId });
+    }
+    const newer = { ...c.hudStore.getSnapshot().profileV4, schemaVersion: 5, fromTheFuture: true };
+    await withProfileStore('readwrite', (store) => store.put(newer, PROFILE_V4_KEY));
+    if (when === 'first attempt') await internal.handleSortieEnd('victory');
+    c.actions.openTitle();
+    await internal.storageQueue;
+    await settleTasks();
+
+    expect(internal.pendingFailedSettlements.size).toBe(0);
+    expect(c.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: false, runCheckpoint: null });
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('newer build');
+    expect(adapter.lease).toBeNull();
+    expect(clearTimer).toHaveBeenCalledWith(heartbeat);
+    expect(await storedLease()).toBeUndefined();
+    expect(await storedCheckpoint()).toEqual(checkpoint);
+    expect(await withProfileStore('readonly', (store) => store.get(PROFILE_V4_KEY))).toEqual(newer);
+  });
+
+  it.each(['abort settlement', 'Sector 3 checkpoint'])('an edit refused after an earlier %s is never saved by it', async (earlier) => {
+    const { c, internal, world } = await bootWithBankedCheckpoint({ seed: 1721 });
+    const storage = internal.storage!;
+    const write = vi.spyOn(storage, earlier === 'abort settlement' ? 'commitSortieSettlement' : 'commitSectorCheckpoint');
+    vi.spyOn(storage, 'commitProfileMutation').mockRejectedValueOnce(new Error('disk offline'));
+    if (earlier === 'abort settlement') {
+      c.actions.abortToFlightDeck();
+    } else {
+      initSectorTimeline(world, 'sec_3_foundry_rail', 2, CONTENT_REGISTRY);
+      internal.commitSectorCheckpoint(world);
+    }
+    c.actions.setCoopMode(true);
+    // The edit shows at once, before either write has run.
+    expect(c.hudStore.getSnapshot().profileV4.coopModeEnabled).toBe(true);
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await settleTasks();
+
+    expect(write).toHaveBeenCalledOnce();
+    expect(write.mock.calls[0]![0].profile.coopModeEnabled).toBe(false);
+    expect((await storage.loadProfile())?.coopModeEnabled).toBe(false);
+    expect(c.hudStore.getSnapshot().profileV4.coopModeEnabled).toBe(false);
+    expect(c.hudStore.getSnapshot().storageWarning).toContain('Failed to save profile');
+
+    // The same edit sticks once its own write lands.
+    c.actions.setCoopMode(true);
+    await internal.storageQueue;
+    expect((await storage.loadProfile())?.coopModeEnabled).toBe(true);
+  });
+
   it('BUG-46: a settlement refused by a newer build is final: not banked, not queued, and the newer save is untouched', async () => {
     const c = await bootFresh({ disableRenderer: true });
     const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1701 });
     addScore(dbg().getWorldState()!, 2_000, CONTENT_REGISTRY);
-    const withProfileStore = async <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open(PROFILE_DB_NAME);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-      try {
-        return await new Promise<T>((resolve, reject) => {
-          const req = run(db.transaction(PROFILE_STORE_NAME, mode).objectStore(PROFILE_STORE_NAME));
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error);
-        });
-      } finally {
-        db.close();
-      }
-    };
     const newer = { ...c.hudStore.getSnapshot().profileV4, schemaVersion: 5, fromTheFuture: true };
     await withProfileStore('readwrite', (store) => store.put(newer, PROFILE_V4_KEY));
 

@@ -1948,7 +1948,11 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (deleteOwn) await tx.delete(RUN_CHECKPOINT_KEY);
         return settledProfile;
       }),
-    );
+    ).catch((err: unknown) => {
+      // This refusal is final, so nothing later would stop the heartbeat. Disk errors keep the lease for a retry.
+      if (err instanceof NewerBuildDetectedError) this.releaseTabLock(req.runId);
+      throw err;
+    });
     this.releaseTabLock(req.runId);
     return settled;
   }
@@ -2179,6 +2183,9 @@ interface RunLease {
   token: string;
   // undefined means Web Locks are unavailable. null means another tab holds the lock.
   unlock?: (() => void) | null;
+  /** The current attempt wrote this claim's record; reset on every attempt, owned only after commit. */
+  written?: boolean;
+  /** The current attempt retired this run's stale checkpoint without taking a lease. */
   retired?: boolean;
   priorLock?: { runId: string; unlock: RunLease['unlock'] };
 }
@@ -2306,7 +2313,6 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
     if (this.lease?.runId === runId) return super.leaseTransaction(runId, body);
     const claim: RunLease = { runId, token: newLeaseToken() };
     this.pendingClaim = claim;
-    let committed = false;
     try {
       const unlock = await tryWebLock(runId);
       if (unlock !== undefined) claim.unlock = unlock;
@@ -2319,9 +2325,16 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
           claim.priorLock = { runId: prior.runId, unlock: await tryWebLock(prior.runId) };
         }
       }
-      const result = await super.leaseTransaction(runId, body);
-      committed = true;
-      if (this.lease === claim) {
+      const result = await super.leaseTransaction(runId, (tx) => {
+        // IndexedDB may rerun the body after a rollback: nothing the last attempt claimed survives.
+        claim.written = false;
+        claim.retired = false;
+        return body(tx);
+      });
+      // Ownership moves only now that the record, profile and checkpoint are all durable.
+      if (claim.written && this.lease) this.releaseTabLock(this.lease.runId);
+      if (claim.written && this.pendingClaim === claim) {
+        this.lease = claim;
         liveTokens.add(claim.token);
         pruneStaleSessionLeases(runId);
         if (typeof window !== 'undefined') {
@@ -2334,7 +2347,6 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       return result;
     } finally {
       this.pendingClaim = null;
-      if (!committed && this.lease === claim) this.lease = null;
       claim.priorLock?.unlock?.();
       delete claim.priorLock;
       if (this.lease !== claim) claim.unlock?.();
@@ -2380,7 +2392,7 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       claim.retired = true;
       return true;
     }
-    // Keep the previous lease intact if put fails and IndexedDB retries the body.
+    // Keep the previous lease until `leaseTransaction` sees the whole transaction commit.
     await this.writeLease(tx, claim);
     if (this.pendingClaim !== claim) {
       // releaseRunLock or pagehide cancelled the claim while the put was in flight.
@@ -2388,8 +2400,7 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       else await tx.put(RUN_LEASE_KEY, current);
       return false;
     }
-    if (this.lease) this.releaseTabLock(this.lease.runId);
-    this.lease = claim;
+    claim.written = true;
     return true;
   }
 
@@ -2416,7 +2427,7 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
   }
 
   protected override releaseTabLock(runId: string, unloading = false): void {
-    if (this.pendingClaim?.runId === runId) this.pendingClaim = null;
+    if (this.pendingClaim?.runId === runId) this.cancelPendingClaim();
     const lease = this.lease;
     if (!lease || lease.runId !== runId) return;
     this.lease = null;
@@ -2428,15 +2439,26 @@ export class IndexedDBStorageV4 extends BaseStorageAdapterV4 {
       try { window.sessionStorage.removeItem(leaseName(runId)); } catch { /* optional */ }
       pruneStaleSessionLeases();
     }
-    // Start synchronously before db.close(). A delayed release must never erase a successor.
+    this.deleteLeaseRecord(lease.token);
+  }
+
+  /** Drops an uncommitted claim. A record its open transaction already wrote is deleted right after it. */
+  private cancelPendingClaim(): void {
+    const claim = this.pendingClaim;
+    this.pendingClaim = null;
+    if (claim?.written) this.deleteLeaseRecord(claim.token);
+  }
+
+  /** Starts synchronously before db.close(). A delayed release must never erase a successor. */
+  private deleteLeaseRecord(token: string): void {
     void this.store.transaction('readwrite', async (tx) => {
       const current = await tx.get(RUN_LEASE_KEY);
-      if (isRecord(current) && current.token === lease.token) await tx.delete(RUN_LEASE_KEY);
+      if (isRecord(current) && current.token === token) await tx.delete(RUN_LEASE_KEY);
     }).catch(() => { /* A crashed or closing tab's record expires automatically. */ });
   }
 
   private releaseAll(unloading: boolean): void {
-    this.pendingClaim = null;
+    this.cancelPendingClaim();
     if (this.lease) this.releaseTabLock(this.lease.runId, unloading);
   }
 

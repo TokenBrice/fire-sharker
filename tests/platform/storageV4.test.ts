@@ -37,6 +37,7 @@ import {
   LEGACY_SQUADRON_BACKUP_V2_KEY,
   LEGACY_SQUADRON_SAVE_KEY,
   PROFILE_DB_NAME,
+  PROFILE_STORE_NAME,
   PROFILE_DB_VERSION,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
@@ -2389,21 +2390,96 @@ describe('Checkpoint retirement and lease races', () => {
     expect(await track(await IndexedDBStorageV4.open()).consumeCheckpointForResume('heartbeat')).toEqual(checkpoint);
   });
 
-  it('retries a failed lease put as a fresh claim without reporting a conflict', async () => {
-    const storage = track(await IndexedDBStorageV4.open());
-    storage.onTabLockConflict = vi.fn();
+  const CHECKPOINT_PUTS = ['run_checkpoint_lease', PROFILE_V4_KEY, RUN_CHECKPOINT_KEY] as const;
+  /** Fails the first `times` puts of `failKey` as a closed connection would; returns how often that key was put. */
+  function failPuts(failKey: string, times: number): () => number {
     const put = IDBObjectStore.prototype.put;
     let attempts = 0;
     vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
-      if (key === 'run_checkpoint_lease' && ++attempts === 1) throw new DOMException('closed', 'InvalidStateError');
+      if (key === failKey && ++attempts <= times) throw new DOMException('closed', 'InvalidStateError');
       return put.call(this, value, key);
     });
+    return () => attempts;
+  }
+  /** The stored lease record, which `readRawIndexedDb` leaves out. */
+  async function storedLease(): Promise<unknown> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(PROFILE_DB_NAME);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      return await new Promise<unknown>((resolve, reject) => {
+        const req = db.transaction(PROFILE_STORE_NAME, 'readonly').objectStore(PROFILE_STORE_NAME).get('run_checkpoint_lease');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+  const heldLease = (storage: IndexedDBStorageV4) => (storage as unknown as { lease: { runId: string; token: string } | null }).lease;
+
+  it.each(CHECKPOINT_PUTS)('retries a failed %s put as a fresh claim without reporting a conflict', async (failKey) => {
+    const storage = track(await IndexedDBStorageV4.open());
+    storage.onTabLockConflict = vi.fn();
+    const attempts = failPuts(failKey, 1);
     const checkpoint = makeCheckpointV4('recover');
     const result = await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint });
     expect(result.ok).toBe(true);
-    expect(attempts).toBe(2);
+    expect(attempts()).toBe(2);
     expect(storage.onTabLockConflict).not.toHaveBeenCalled();
     expect(await storage.peekCheckpoint()).toEqual(checkpoint);
+    // The claim that committed is the one held: it fences other tabs and renews.
+    expect(await storedLease()).toMatchObject({ runId: 'recover', token: heldLease(storage)!.token });
+    expect(await track(await IndexedDBStorageV4.open()).consumeCheckpointForResume('recover')).toBeNull();
+    expect(await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint })).toMatchObject({ ok: true });
+    expect(storage.onTabLockConflict).not.toHaveBeenCalled();
+  });
+
+  it.each(CHECKPOINT_PUTS)('an existing lease and its heartbeat survive a rolled-back %s put, and a retried one replaces them', async (failKey) => {
+    const setTimer = vi.spyOn(globalThis, 'setInterval');
+    const clearTimer = vi.spyOn(globalThis, 'clearInterval');
+    const storage = track(await IndexedDBStorageV4.open());
+    storage.onTabLockConflict = vi.fn();
+    const profile = createDefaultProfileV4();
+    const checkpoint = makeCheckpointV4('previous');
+    await storage.commitSectorCheckpoint({ profile, checkpoint });
+    const previous = heldLease(storage)!;
+    expect(setTimer).toHaveBeenCalledOnce();
+    const heartbeat = setTimer.mock.results[0]!.value;
+    await seedRawCheckpoint({ storage, mock: null }, { ...checkpoint, simSchemaVersion: 9 });
+    const before = [(await readRawIndexedDb()).records, await storedLease()];
+
+    failPuts(failKey, 2);
+    await expect(storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('next') }))
+      .rejects.toMatchObject({ name: 'InvalidStateError' });
+    vi.mocked(IDBObjectStore.prototype.put).mockRestore();
+    expect(heldLease(storage)).toBe(previous);
+    expect(clearTimer).not.toHaveBeenCalledWith(heartbeat);
+    expect([(await readRawIndexedDb()).records, await storedLease()]).toEqual(before);
+
+    failPuts(failKey, 1);
+    expect(await storage.commitSectorCheckpoint({ profile, checkpoint: makeCheckpointV4('next') })).toMatchObject({ ok: true });
+    await storage.loadProfile();
+    expect(heldLease(storage)!.runId).toBe('next');
+    expect(clearTimer).toHaveBeenCalledWith(heartbeat);
+    expect(await storedLease()).toMatchObject({ runId: 'next', token: heldLease(storage)!.token });
+    expect(storage.onTabLockConflict).not.toHaveBeenCalled();
+  });
+
+  it('a claim released after its record was written leaves no lease behind once the write commits', async () => {
+    const storage = track(await IndexedDBStorageV4.open());
+    const checkpoint = makeCheckpointV4('late_release');
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      const pending = put.call(this, value, key);
+      if (key === RUN_CHECKPOINT_KEY) pending.addEventListener('success', () => storage.releaseRunLock('late_release'));
+      return pending;
+    });
+    expect(await storage.commitSectorCheckpoint({ profile: createDefaultProfileV4(), checkpoint })).toMatchObject({ ok: true });
+    expect(heldLease(storage)).toBeNull();
+    expect(await track(await IndexedDBStorageV4.open()).consumeCheckpointForResume('late_release')).toEqual(checkpoint);
   });
 
   it('preserves the previous lease when switching runs fails during the lease put', async () => {

@@ -59,7 +59,7 @@ import {
 } from '@sim/state/pools';
 import { computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { spawnBoss } from '@sim/systems/boss';
+import { spawnBoss, syncBoundBossBeams } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnPickup } from '@sim/systems/economy';
 import { spawnEnemyAttack } from '@sim/systems/enemies';
@@ -2619,6 +2619,55 @@ describe('blast-wall exits are judged as Step 7 will see them', () => {
   });
 });
 
+describe('blast-wall exits covered from a bound rail', () => {
+  const REG = registryWith([enemy('sm_rail_tower', {})], sector([segment()]));
+
+  /** S9 wall and rail dimensions: the wall catches the pilot while a rail fires over its right-hand exit. */
+  function pushUnderRail(stepXFx: number): { world: WorldState; exit: readonly [number, number]; iFrames: number } {
+    const world = makeWorld(REG);
+    tick(world, REG, 1);
+    placePilot(world, 24_552, 51_230);
+    const p = pilotOf(world);
+    p.combatStats.hitboxRadiusFx = 448;
+    p.shieldCharges = 1;
+    p.iFrames = 0;
+    Object.assign(at(world.pools.hazards, allocHazard(world)), {
+      kind: 'solid_wall', shape: 'rect', x: 18_432, y: 51_200, halfWFx: 6_144, halfHFx: 2_816, vx: 0, telegraphTicks: 0, remainingTicks: 600, maxTicks: 600, ownerUid: -1,
+    });
+    const tower = spawnUnit(world, REG, 'sm_rail_tower' as EnemyId, 7_360, 15_360);
+    tower.vx = stepXFx;
+    tower.vy = 0;
+    const rail = at(world.pools.enemyBullets, allocEnemyBullet(world));
+    Object.assign(rail, {
+      x: 7_360, y: 15_360, vx: 0, vy: 0, angleAng: 178, lengthFx: 69_120, radiusFx: 1_024, damageSub: 100, isBeam: true, bindToSource: true,
+      sourceEnemyUid: tower.uid, telegraphTicks: 0, ageTicks: 10, maxAgeTicks: 600,
+    });
+    expect(segmentHitsSolidWall(world, rail.x, rail.y, 26_048, 51_230), 'covered from the old muzzle').toBe(true);
+    stepStageMechanics(world, REG);
+    const exit = [p.x, p.y] as const;
+    const iFrames = p.iFrames;
+    tower.x += stepXFx;
+    syncBoundBossBeams(world);
+    expect(rail.x).toBe(7_360 + stepXFx);
+    stepCollisionsShatterAndBeacons(world, REG);
+    return { world, exit, iFrames };
+  }
+
+  it('a rail whose muzzle steps out of the wall shadow this tick never costs the pushed pilot a shield', () => {
+    const { world, exit, iFrames } = pushUnderRail(192);
+    expect(segmentHitsSolidWall(world, 7_552, 15_360, 26_048, 51_230), 'the new muzzle sees the near exit').toBe(false);
+    expect(pilotOf(world).shieldCharges).toBe(1);
+    // Safe by another exit, or by the D-088 grace.
+    expect(exit[0] !== 26_048 || exit[1] !== 51_230 || iFrames > 0).toBe(true);
+  });
+
+  it('a standing rail leaves the covered exit alone: nearest side, no grace', () => {
+    const { world, exit, iFrames } = pushUnderRail(0);
+    expect([exit, iFrames]).toEqual([[26_048, 51_230], 0]);
+    expect(pilotOf(world).shieldCharges).toBe(1);
+  });
+});
+
 describe('solid walls against fast shots', () => {
   const REG = registryWith([], sector([segment()]));
   const X = 34_560;
@@ -2670,13 +2719,57 @@ describe('solid walls against fast shots', () => {
         pilot: 0, weaponId: 'wpn_spread', x: X, y: Y - 4_000, prevX: X, prevY: from, originX: X, originY: from, vx: 0, vy: -8_000,
         radiusFx: 256, damageSub: 5_000, pierceRemaining: 0, maxAgeTicks: 9, rangeFx: 200_000, ordnanceBreaker: true, coreArmorBypass,
       });
-      expect(shotStoppedShortByWall(world, shot, mine.x, mine.y)).toBe(mineY < Y && !coreArmorBypass);
+      expect(shotStoppedShortByWall(world, shot, mine.x, mine.y, mine.radiusFx)).toBe(mineY < Y && !coreArmorBypass);
       stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
       return !mine.active;
     };
     expect(cut(Y + 2_000), 'in front').toBe(true);
     expect(cut(Y - 2_500), 'behind').toBe(false);
     expect(cut(Y - 2_500, true), 'behind, Rail slug').toBe(true);
+  });
+
+  it.each([
+    ['a drone dart', 1_024, 2_950],
+    ['a normal breaker', 256, 2_150],
+  ])('%s that strikes a wall corner first never cuts the mine it would reach later in the step', (_who, radiusFx, mineDx) => {
+    const corner = { x: X + 6_144, y: Y + 2_816 };
+    const cut = (extra: Partial<ShotSlot> = {}, mineDy = -1_572, wallUp = true): boolean => {
+      const world = walled(6_144, 2_816);
+      if (!wallUp) clearSolidWalls(world);
+      const mine = at(world.pools.enemyBullets, allocEnemyBullet(world));
+      Object.assign(mine, { x: corner.x + mineDx, y: corner.y + mineDy, vx: 0, vy: 0, radiusFx: 2_048, ordnanceKind: 'mine', hpSub: 2_500, maxHpSub: 2_500, maxAgeTicks: 600 });
+      const shot = at(world.pools.playerShots, allocPlayerShot(world)) as ShotSlot;
+      Object.assign(shot, {
+        pilot: 0, weaponId: 'wpn_spread', x: corner.x - 100, prevX: corner.x - 100, prevY: corner.y + 1_500, y: corner.y - 1_572,
+        originX: corner.x - 100, originY: corner.y + 1_500, vx: 0, vy: -3_072, radiusFx, damageSub: 3_000, pierceRemaining: 0,
+        maxAgeTicks: 9, rangeFx: 200_000, ordnanceBreaker: true, ...extra,
+      });
+      if (wallUp) expect(solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, radiusFx)).toBe(true);
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      return !mine.active;
+    };
+    expect(cut({}, undefined, false), 'no wall').toBe(true);
+    expect(cut(), 'the wall is struck first').toBe(false);
+    expect(cut({ coreArmorBypass: true }), 'Rail slug').toBe(true);
+    // Level with the start of the step, the mine is touched before the wall.
+    expect(cut({}, 1_500), 'in front').toBe(true);
+  });
+
+  it('orders the two contacts exactly: one Fx decides, and a tie belongs to the wall', () => {
+    const world = walled(8_192, 256);
+    const shot = at(world.pools.playerShots, allocPlayerShot(world)) as ShotSlot;
+    Object.assign(shot, { x: X, prevX: X, prevY: Y + 4_000, y: Y - 4_000, radiusFx: 200, coreArmorBypass: false });
+    // The shot stops at Y + 456; it touches a radius-300 round on its path 500 Fx before the round's centre.
+    const stopped = (yFx: number, xFx = X, radiusFx = 300): boolean => shotStoppedShortByWall(world, shot, xFx, yFx, radiusFx);
+    expect([stopped(Y - 43), stopped(Y - 44), stopped(Y - 45)]).toEqual([false, true, true]);
+    // 3-4-5 offset: 300 aside, contact 400 before the centre. Then an irrational one just either side of the wall.
+    expect([stopped(Y + 57, X + 300), stopped(Y + 56, X + 300)]).toEqual([false, true]);
+    expect([stopped(Y + 157, X + 401), stopped(Y + 158, X + 401)]).toEqual([true, false]);
+    // A diagonal path past the corner compares two irrational contacts.
+    const cx = X + 8_192;
+    const cy = Y + 256;
+    Object.assign(shot, { prevX: cx + 3_000, prevY: cy + 3_100, x: cx - 3_000, y: cy - 2_900 });
+    expect([stopped(cy + 1, cx + 1, 0), stopped(cy, cx, 0), stopped(cy, cx, 1)]).toEqual([false, true, false]);
   });
 });
 

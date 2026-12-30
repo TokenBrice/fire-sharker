@@ -593,7 +593,7 @@ function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletS
     if (!shot.active || shot.pilot !== pilot || !shot.ordnanceBreaker || shot.genDepth > 0 || shot.isInterceptor) continue;
     if (shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR || !flameTouches(shot, b.x, b.y, b.radiusFx)) continue;
     // Shells stop on a solid blast wall later this tick; the orbiting flak ring is no shell and has no path.
-    if (solidWallLive && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT && shotStoppedShortByWall(ctx.world, shot, b.x, b.y)) continue;
+    if (solidWallLive && shot.shotBehavior !== SHOT_BEHAVIOR.ORBIT && shotStoppedShortByWall(ctx.world, shot, b.x, b.y, b.radiusFx)) continue;
     return shot;
   }
   return null;

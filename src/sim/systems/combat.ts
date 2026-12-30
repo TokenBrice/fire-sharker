@@ -2406,7 +2406,7 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry, ct
       // Re-check `b.active` in case an earlier shot or chain blast retired this slot in the same tick.
       if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0 || s.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
-      if (solidWallLive && shotStoppedShortByWall(world, s, b.x, b.y)) continue;
+      if (solidWallLive && shotStoppedShortByWall(world, s, b.x, b.y, b.radiusFx)) continue;
       if (isBastionPrimary && interceptBackdraft(ctx, at(world.players, s.pilot), b, s as V07ShotSlotView)) {
         pushHitUidRing(s as V07ShotSlotView, b.uid);
         if (spendPierce(s)) break;

@@ -140,6 +140,34 @@ describe('sim pools', () => {
     expect(nextLiveBullet([...pool], 2)).toBe(40);
   });
 
+  it('nextLiveBullet finds nothing from a start at or past the end', () => {
+    const { enemyBullets: indexed } = createPools();
+    indexed[0]!.active = true;
+    for (const pool of [indexed, [...indexed]]) {
+      expect(nextLiveBullet(pool, 0)).toBe(0);
+      for (const from of [pool.length, pool.length + 1, 2 ** 32]) expect(nextLiveBullet(pool, from), String(from)).toBe(pool.length);
+    }
+  });
+
+  it('a full pool recycles the oldest standard bullet, never a boss, beam or ordnance round', () => {
+    const world = makeWorld();
+    const pool = world.pools.enemyBullets;
+    for (let i = 0; i < MAX_ENEMY_BULLETS; i++) allocEnemyBullet(world);
+    pool[900]!.uid = -4;
+    pool[901]!.uid = -3;
+    pool[70]!.uid = -2;
+    pool[1_500]!.uid = -1;
+    pool[900]!.isBoss = true;
+    pool[901]!.isBeam = true;
+    pool[70]!.ordnanceKind = 'mine';
+    expect(allocEnemyBullet(world)).toBe(1_500);
+    expect(allocEnemyBullet(world)).toBe(0);
+    for (const b of pool) b.isBoss = true;
+    const before = computeStateHash(world);
+    expect(allocEnemyBullet(world)).toBe(-1);
+    expect(computeStateHash(world)).toBe(before);
+  });
+
   it('counts bullet occupancy through direct cuts, repeated frees, clone and restore without scanning idle slots', () => {
     const world = makeWorld();
     allocEnemyBullet(world);
@@ -1426,6 +1454,23 @@ describe('resuming a checkpoint', () => {
     }
   });
 
+  it('keeps a Refit Bay whose other pilot already finished or sat it out', () => {
+    for (const benched of [false, true]) {
+      const world = resumable();
+      if (benched) world.players[1].status = 'SittingOut';
+      expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
+      const partner = world.refitOffer.pilots[1];
+      if (benched) expect(partner.slotQueue).toHaveLength(0);
+      else partner.slotIndex = partner.slotQueue.length;
+      expect(() => validateResumedWorld(resumed(world), CONTENT_REGISTRY)).not.toThrow();
+    }
+  });
+
+  /** Opens the bay, then marks the listed pilots' queues as consumed. */
+  const openBay = (w: WorldState, ...finished: readonly (0 | 1)[]): void => {
+    expect(openSectorRefitOffer(w, CONTENT_REGISTRY, 0)).toBe(true);
+    for (const pilot of finished) w.refitOffer.pilots[pilot].slotIndex = w.refitOffer.pilots[pilot].slotQueue.length;
+  };
   const liveEnemies = (w: WorldState) => w.pools.enemies.filter((e) => e.active);
   const liveBullets = (w: WorldState) => w.pools.enemyBullets.filter((b) => b.active);
   it.each<[string, (w: WorldState) => void, RegExp]>([
@@ -1439,6 +1484,10 @@ describe('resuming a checkpoint', () => {
     ['a sector index past the campaign', (w) => void (w.timeline.sectorIndex = 99), /sector index 99 is outside/],
     ['a segment index past the stage', (w) => void (w.timeline.segmentIndex = 999), /segment index 999 is outside/],
     ['a Refit phase without an offer', (w) => void (w.phase = 'RefitOffer'), /refitOffer\.active = false/],
+    ['a Refit offer with empty queues', (w) => { w.phase = 'RefitOffer'; w.refitOffer.active = true; }, /no slot left/],
+    ['a Refit offer both pilots finished', (w) => openBay(w, 0, 1), /no slot left/],
+    ['a Refit offer only an inactive pilot can finish', (w) => { openBay(w, 0); w.players[1].active = false; }, /pilot 1 cannot finish/],
+    ['a Refit offer waiting on an eliminated partner', (w) => { openBay(w); w.players[1].status = 'Eliminated'; }, /pilot 1 cannot finish/],
     ['a terminal phase', (w) => void (w.phase = 'GameOver'), /cannot be resumed/],
     ['a weapon level past the cap', (w) => void (w.players[0].weaponLevel = 9 as never), /weapon level 9 is outside/],
     ['a bullet cursor outside the pool', (w) => void (w.bulletAllocCursor = MAX_ENEMY_BULLETS), /bullet alloc cursor/],
@@ -1511,6 +1560,7 @@ describe('enemy-bullet scans skip idle slots', () => {
     }
     const trapped = MAX_ENEMY_BULLETS - 1;
     Object.defineProperty(world.pools.enemyBullets, trapped, { get() { throw new Error('read an idle bullet slot'); } });
+    expect(() => validateResumedWorld(world, CONTENT_REGISTRY)).not.toThrow();
     // Every per-tick reader: slow fields, shots, enemy AI, bullet motion, bombs, collisions, damage, transitions.
     const run = (ticks: number, bombAt = -1): void => {
       for (let t = 0; t < ticks; t++) {

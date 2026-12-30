@@ -764,10 +764,12 @@ type LiveBitsPool = readonly EnemyBulletSlot[] & { readonly liveBits?: Int32Arra
  * Index of the first live bullet at or after `from`, or `pool.length` when there is none. Walks the live bits, so a
  * per-tick scan skips idle slots without touching them. Order matches a plain index scan, and each call reads the
  * current state, so bullets spawned or retired mid-loop behave as they do with an `active` check. A negative `from`
- * scans from slot 0.
+ * scans from slot 0, and one at or past the end finds nothing.
  */
 export function nextLiveBullet(pool: readonly EnemyBulletSlot[], from: number): number {
   const start = from < 0 ? 0 : from;
+  // Before the shift below, which would wrap a start of 2^32 back to slot 0.
+  if (start >= pool.length) return pool.length;
   const { liveBits } = pool as LiveBitsPool;
   if (liveBits === undefined) {
     // Hand-built pools carry no live bits.
@@ -949,7 +951,7 @@ export function allocEnemyBullet(host: PoolHost): number {
   if (chosen === -1) {
     let oldest = -1;
     let oldestUid = 0;
-    for (let i = 0; i < len; i++) {
+    for (let i = nextLiveBullet(pool, 0); i < len; i = nextLiveBullet(pool, i + 1)) {
       const slot = at(pool, i);
       if (isRecyclableBullet(slot) && (oldest === -1 || slot.uid < oldestUid)) {
         oldest = i;

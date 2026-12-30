@@ -341,6 +341,37 @@ it.each([playing, draft, { type: 'ack', seq: 0 }])('rejects $type before receivi
   expect(draftAvailable).not.toHaveBeenCalled();
 });
 
+it.each([playing, draft, { type: 'ack', seq: 0 }])('rejects $type on a reconnected transport before its own seat', (packet) => {
+  const { ws, room, ended, launch, draftAvailable } = startRoom();
+  launch.mockClear();
+  ws.close();
+  vi.advanceTimersByTime(1000);
+  const retry = Socket.latest;
+  expect(retry).not.toBe(ws);
+  retry.onopen();
+  retry.receive(packet);
+  expect(room.view.status).toBe('ended');
+  expect(room.blocked).toBe(true);
+  expect(ended).toHaveBeenCalledWith('Invalid room response.');
+  expect(launch).not.toHaveBeenCalled();
+  expect(draftAvailable).not.toHaveBeenCalled();
+});
+
+it('plays on once the reconnected transport is seated', () => {
+  const { ws, room, ended } = startRoom();
+  ws.close();
+  vi.advanceTimersByTime(1000);
+  Socket.latest.onopen();
+  Socket.latest.receive({ type: 'pong', t: 0 });
+  Socket.latest.receive(seat);
+  expect(room.blocked).toBe(true);
+  Socket.latest.receive(playing);
+  expect(room.view.status).toBe('playing');
+  expect(room.blocked).toBe(false);
+  expect(ended).not.toHaveBeenCalled();
+  room.close();
+});
+
 it.each([{ pilot: 0 }, { code: 'OTHER123' }])('refuses a changed seat after launch (%o)', (change) => {
   const { ws, room, ended } = startRoom();
   ws.receive({ ...seat, ...change });

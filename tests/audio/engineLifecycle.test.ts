@@ -1359,6 +1359,44 @@ describe('BUG-68: worklet crash, closed context, overrides and lazy tracks', () 
     await engine.dispose();
   });
 
+  it('replacing only the fallback list while blurred fetches the new fallback at the paused offset', async () => {
+    stubWorkletNode();
+    const fetched: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetched.push(url);
+      return url === '/s1.ogg' ? { ok: false, status: 404 } : okAudio();
+    });
+    const h = makeFakeContext({ decodeAudioData: async () => pcm() });
+    const engine = makeEngine(h);
+    await engine.unlock();
+    preloadAllTracks(engine);
+    engine.setTrackOverride('bgm_classic_s1', { url: '/s1.ogg', fallbackUrls: ['/old.m4a'] });
+    engine.playMusic('bgm_classic_s1');
+    await flushMicrotasks(20);
+    expect(fetched).toEqual(['/s1.ogg', '/old.m4a']);
+    h.rawCtx.currentTime += 5;
+
+    await engine.suspendForBlur();
+    engine.setTrackOverride('bgm_classic_s1', { url: '/s1.ogg', fallbackUrls: ['/new.m4a'] });
+    await engine.resumeFromBlur();
+    await flushMicrotasks(20);
+    expect(fetched).toEqual(['/s1.ogg', '/old.m4a', '/s1.ogg', '/new.m4a']);
+    expect(h.sources).toHaveLength(2);
+    expect(h.sources[1]!.buffer).not.toBe(h.sources[0]!.buffer);
+    expect(h.sources[1]!.startArgs).toEqual([[0, 5]]);
+
+    // Same candidates, new gain: the buffer is reused and nothing is fetched.
+    await engine.suspendForBlur();
+    engine.setTrackOverride('bgm_classic_s1', { url: '/s1.ogg', fallbackUrls: ['/new.m4a'], gain: 0.5 });
+    await engine.resumeFromBlur();
+    await flushMicrotasks(20);
+    expect(fetched).toHaveLength(4);
+    expect(h.sources).toHaveLength(3);
+    expect(h.sources[2]!.buffer).toBe(h.sources[1]!.buffer);
+    expect(h.sources[2]!.startArgs).toEqual([[0, 5]]);
+    await engine.dispose();
+  });
+
   it('setTrackOverride() starts the wanted Classic track when there is no worklet', async () => {
     vi.stubGlobal('fetch', async () => okAudio());
     const h = makeFakeContext({ audioWorklet: blockedWorklet() });

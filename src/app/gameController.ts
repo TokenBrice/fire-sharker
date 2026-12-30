@@ -757,7 +757,7 @@ export class GameController implements GameActions {
   private campaignMode: CampaignMode = 'core';
 
   private profile: ProfileSaveV4 = createDefaultProfileV4();
-  /** Last profile storage returned, without the pending optimistic edits. */
+  /** Last profile storage returned, without the pending optimistic edits. Run commits are always based on it. */
   private durableProfile: ProfileSaveV4 = this.profile;
   private profileLoadFailed = false;
   /** `true` once the saved profile and checkpoint were read, or that read failed for good. */
@@ -1167,9 +1167,11 @@ export class GameController implements GameActions {
   /**
    * Re-reads the stored profile before the first merge when `init()` fell back after a read
    * rejection, so stored weapon picks, co-op flags and settings are not overwritten by defaults.
+   * Returns the durable profile: an optimistic edit still in flight may be refused, so no other write
+   * may carry it to disk.
    */
   private async hydrateProfileBeforeMerge(storage: StorageV4Service): Promise<ProfileSaveV4> {
-    if (!this.profileLoadFailed) return this.profile;
+    if (!this.profileLoadFailed) return this.durableProfile;
     try {
       const stored = await storage.loadProfile();
       this.profileLoadFailed = false;
@@ -1182,7 +1184,14 @@ export class GameController implements GameActions {
     } catch {
       // Keep the epoch-stamped default so stored settings still win later merges.
     }
-    return this.profile;
+    return this.durableProfile;
+  }
+
+  /** A newer build owns the save: its checkpoint stays on disk, but this build can never resume `runId`. */
+  private forgetRefusedCheckpoint(runId: string): void {
+    if (this.checkpoint === null || (this.checkpoint.ownerRunId || this.checkpoint.runId) !== runId) return;
+    this.checkpointRefreshSeq++;
+    this.checkpoint = null;
   }
 
   private recoverLeaseConflict(runId: string): void {
@@ -1263,6 +1272,7 @@ export class GameController implements GameActions {
         this.pushSnapshot();
       } else if (err instanceof NewerBuildDetectedError) {
         this.pendingFailedSettlements.delete(failedRunId);
+        this.forgetRefusedCheckpoint(failedRunId);
         this.clearScopedStorageWarning(scope);
         this.setScopedStorageWarning('profile', NEWER_BUILD_SETTLEMENT_WARNING);
         this.pushSnapshot();
@@ -2946,7 +2956,7 @@ export class GameController implements GameActions {
     const settlementReq: SettlementCommitRequestV4 = {
       ...settlement,
       practiceBuilds: snapshots,
-      profile: this.profile,
+      profile: this.durableProfile,
       deleteCheckpointRunId: rewardsEnabled ? runId : null,
     };
     const scope: StorageErrorScope = `settlement:${runId}`;
@@ -2985,7 +2995,8 @@ export class GameController implements GameActions {
               this.pendingFailedSettlements.delete(runId);
             } catch (err) {
               if (err instanceof RunLeaseConflictError) this.recoverLeaseConflict(runId);
-              else if (!(err instanceof NewerBuildDetectedError)) this.pendingFailedSettlements.set(runId, req);
+              else if (err instanceof NewerBuildDetectedError) this.forgetRefusedCheckpoint(runId);
+              else this.pendingFailedSettlements.set(runId, req);
               throw err;
             }
             return this.profile;
@@ -4014,7 +4025,7 @@ export class GameController implements GameActions {
           clearedBossIds: [],
           maxSectorIndex: spec.maxSectorIndex,
         };
-        const res = await storage.commitSectorCheckpoint({ checkpoint, profile: this.profile });
+        const res = await storage.commitSectorCheckpoint({ checkpoint, profile: this.durableProfile });
         this.profile = this.mergeIncomingProfile(res.profile);
         if (res.ok) {
           // Seeding claims this tab's lease; release it so Resume can re-claim the run.
