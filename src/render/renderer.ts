@@ -169,7 +169,7 @@ import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit'
 // end a1
 import { isStageTileTerrain, StageTileField } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
 import { consumeStageTileData, prefetchStageTiles, releaseStageTileCaches, stageTileKit, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
-import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
+import { V8_C1_ENEMY_ID, v8C1Overlay, v8C1Reset, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
@@ -2434,6 +2434,7 @@ export class PixiRenderer {
     this.runtimeWarmupDrawHook = hooks?.onWarmupDraw ?? null;
 
     resetBossOverlayStates();
+    v8C1Reset();
     const sectorId = hooks?.initialSectorId ?? this.pendingSectorId ?? this.activeSectorId;
     const initialScroll = this.pendingSectorId !== null ? this.pendingInitialScrollPx : 0;
     const initialOriginScroll = this.pendingSectorId !== null ? this.pendingSectorOriginScrollPx : 0;
@@ -2829,6 +2830,7 @@ export class PixiRenderer {
     if (!atlas) return;
 
     resetBossOverlayStates();
+    v8C1Reset();
     // Step (a): Detach every affected SpritePool to Texture.EMPTY (cancels dynamic:true listeners)
     this.clearSectorSpritePools();
     if (rebuildCoreAtlas && this.hybridAtlas) {
@@ -3718,6 +3720,7 @@ export class PixiRenderer {
 
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
     resetBossOverlayStates();
+    v8C1Reset();
     this.vfx.reset(runSeed);
     this.dreadnoughtWake.reset();
     this.lastBossPartOffsets.clear();

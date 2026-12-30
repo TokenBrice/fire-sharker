@@ -1033,7 +1033,6 @@ import { BOSS_S7_VISUAL_SPEC } from './bossVisualsCore/s7MagmaBehemoth';
 import { BOSS_S8_VISUAL_SPEC } from './bossVisualsCore/s8StormKraken';
 import { BOSS_S9_VISUAL_SPEC } from './bossVisualsCore/s9AegisMonolith';
 import { BOSS_S10_VISUAL_SPEC } from './bossVisualsCore/s10CrimsonSovereign';
-import { v8C1Reset } from './bossVisualsClassic/c1MiniBoss';
 import { BOSS_C2_VISUAL_SPEC } from './bossVisualsClassic/c2Gantry';
 import { BOSS_C3_VISUAL_SPEC } from './bossVisualsClassic/c3Battleship';
 import { BOSS_C4_VISUAL_SPEC } from './bossVisualsClassic/c4RailDome';
@@ -1089,7 +1088,6 @@ const BUILTIN_BOSS_VISUAL_SPECS: ReadonlyMap<string, BossVisualSpec> = new Map<s
 const BOSS_VISUAL_REGISTRY = new Map<string, BossVisualSpec>(BUILTIN_BOSS_VISUAL_SPECS);
 
 export function resetBossOverlayStates(): void {
-  v8C1Reset();
   resetV8C7OverlayMemo();
   resetV8C8OverlayMemo();
   resetV8C9OverlayMemo();
