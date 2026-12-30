@@ -1,15 +1,8 @@
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getPathname } from './roomCore.mjs';
 import { attachRooms } from './rooms.mjs';
-
-function getPathname(url) {
-  try {
-    return new URL(url ?? '/', 'http://localhost').pathname;
-  } catch {
-    return '';
-  }
-}
 
 /** Returns the validated TCP port, or null when `raw` is not an integer in 0..65535. */
 function parsePort(raw) {

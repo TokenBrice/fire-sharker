@@ -11,13 +11,9 @@
  * Pattern grammar: see `TrackSection` (one token per triplet eighth, 12 per bar).
  */
 import { DRUM_KICK, DRUM_PSG, DRUM_SNARE as BASE_DRUM_SNARE } from './rockKit';
-import { midiToName, pitchIn } from '../sequencer';
+import { bassLo, join, midiToName as n } from './patternHelpers';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
-const n = midiToName;
-const join = (...bars: string[]): string => bars.join(' | ');
-/** Bass register: A1..G#2. */
-const bassLo = (root: string): number => pitchIn(root, 33);
 const hi = (root: string, semis: number): string => n(bassLo(root) + semis);
 
 /** Short-long octave gallop: root (staccato) → octave (dotted) ×3. */

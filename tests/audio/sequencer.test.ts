@@ -288,6 +288,21 @@ describe('Sequencer v2 — loopMode: once, stepsPerBar, channelPatches, tempoSca
     expect(rec.ons.length).toBeGreaterThan(4);
   });
 
+  it('leaves a registered successor stopped when the host defers the handoff', () => {
+    let now = 0;
+    const { sink } = detailedSink();
+    const handoffs: [TrackId, TrackId | null][] = [];
+    sink.handoff = (id, next) => handoffs.push([id, next]);
+    const seq = new Sequencer(sink, () => now, { timers: null });
+    seq.register(makeOneShot('bgm_debrief'));
+    seq.register(BGM_DEBRIEF);
+    seq.play('bgm_victory');
+    for (; now < 3; now += 0.025) seq.tick();
+    expect(handoffs).toEqual([['bgm_victory', 'bgm_debrief']]);
+    expect(seq.state).toBe('stopped');
+    expect(seq.currentTrack).toBeNull();
+  });
+
   it('supports stepsPerBar: 12 (12/8 triplet feel: stepDur = 60 / bpm / 3) vs default 16', () => {
     const tripletTrack: TrackData = {
       id: 'bgm_sector2',

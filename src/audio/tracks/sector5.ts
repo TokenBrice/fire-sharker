@@ -11,13 +11,8 @@
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
 import { DRUM_KICK, DRUM_PSG, DRUM_SNARE } from './rockKit';
-import { midiToName, pitchIn } from '../sequencer';
+import { bassLo, join, midiToName as n } from './patternHelpers';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
-
-const n = midiToName;
-const join = (...bars: string[]): string => bars.join(' | ');
-/** Bass register: A1..G#2. */
-const bassLo = (root: string): number => pitchIn(root, 33);
 
 /** C# Dorian pitch classes (C# D# E F# G# A# B). */
 const SCALE_PC: ReadonlySet<number> = new Set([1, 3, 4, 6, 8, 10, 11]);

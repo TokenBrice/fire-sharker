@@ -4,18 +4,15 @@
  * FM tine e-piano arpeggios, soft brass guide-tone pad, laid-back tactical lead and a light PSG hat shuffle.
  */
 import { DRUM_KICK, DRUM_PSG } from './rockKit';
-import { midiToName, pitchIn } from '../sequencer';
+import { bassLo, join, midiToName as n } from './patternHelpers';
 import type { TrackData, TrackSection } from '../types';
-
-const n = midiToName;
-const join = (...bars: string[]): string => bars.join(' | ');
 
 /** Chord-tone pickup above the root: b7 on Am7 / Dm7 / E7, major 6th on Fmaj7 (never a b7). */
 const PICKUP: Readonly<Record<string, number>> = { A: 10, F: 9, D: 10, E: 10 };
 
 /** Syncopated groove: root, octave, 5th and a chord-tone pickup. */
 function grooveBass(root: string): string {
-  const b = pitchIn(root, 33);
+  const b = bassLo(root);
   const [lo, hi, fifth, pick] = [n(b), n(b + 12), n(b + 7), n(b + (PICKUP[root] ?? 7))];
   return `${lo}! - . ${lo} . . ${hi} . . ${lo} . ${fifth} - . ${pick} .`;
 }

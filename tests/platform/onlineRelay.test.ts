@@ -305,6 +305,20 @@ it('acknowledges ping with pong without affecting input rate limits and closes s
   expect(state.reconnectMs).toBe(120_000);
 });
 
+it('sweeps an idle socket awaiting hello without disconnecting a seated pilot', async () => {
+  const host = await peer({});
+  await host.read('seat');
+  const idle = new WebSocket(url);
+  sockets.add(idle);
+  await once(idle, 'open');
+  const closed = once(idle, 'close');
+  clock += 10_001; // Past the hello deadline, before the seated pilot's watchdog.
+  roomsHandle.sweep();
+  await closed;
+  host.send({ type: 'ping', t: clock });
+  expect(await host.read('pong')).toMatchObject({ t: clock });
+});
+
 it('rejects binary WebSocket frames with 1008 and enforces maxSockets with HTTP 503', async () => {
   const binSocket = new WebSocket(url);
   sockets.add(binSocket);

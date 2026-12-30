@@ -17,7 +17,6 @@ export interface CoopWorkerEnv {
 }
 
 export interface CoopWorkerOptions {
-  readonly now?: (() => number) | undefined;
   readonly randomHex?: ((byteLength: number) => string) | undefined;
 }
 
@@ -41,6 +40,7 @@ export class CoopRooms {
     roomCount(): number;
     hasRoom(code: string): boolean;
     canReattach(reattach: unknown): boolean;
+    reconcileDisconnectedSeats(): boolean;
     sweep(): void;
     nextDeadline(): number | null;
     exportSnapshot(): unknown;

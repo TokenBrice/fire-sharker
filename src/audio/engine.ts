@@ -24,17 +24,11 @@ import {
   FM_PROCESSOR_NAME,
   type AudioSimEvent,
   type DuckSpec,
-  type OggTrackOverride as BaseOggTrackOverride,
+  type OggTrackOverride,
   type TrackId,
   type UiCueType,
   type WorkletInMessage,
 } from './types';
-
-/** Streaming override for a `TrackId` (`.ogg`/`.m4a` with optional loop points & linear gain trim). */
-export interface OggTrackOverride extends BaseOggTrackOverride {
-  /** Linear gain multiplier for this streaming track (`[0, 1.5]`, defaults to `1`). */
-  readonly gain?: number;
-}
 
 export interface AudioVolumes {
   readonly master: number;
@@ -84,11 +78,11 @@ function decodedBytes(buffer: AudioBuffer): number {
 }
 
 /** Every URL that may supply `override`'s audio, in the order they are tried. */
-function candidateUrls(override: BaseOggTrackOverride): readonly string[] {
+function candidateUrls(override: OggTrackOverride): readonly string[] {
   return [override.url, ...(override.fallbackUrls ?? [])];
 }
 
-function matchesUrl(override: BaseOggTrackOverride | null, url: string): boolean {
+function matchesUrl(override: OggTrackOverride | null, url: string): boolean {
   return override?.url === url || !!override?.fallbackUrls?.includes(url);
 }
 
@@ -274,8 +268,9 @@ export class AudioEngine {
         this.outbox.push({ type: 'allNotesOff', scope: 'music', clearQueue: true });
       },
       flush: () => this.flush(),
+      handoff: (endedId, nextTrack) => this.handleTrackEnded(endedId, nextTrack),
       playStream: (id, url, _when, override) => {
-        this.streamReady = this.startStream(id, (override as OggTrackOverride | undefined) ?? { url }, 0);
+        this.streamReady = this.startStream(id, override ?? { url }, 0);
       },
       stopStream: () => {
         this.clearStreamState();
@@ -284,7 +279,6 @@ export class AudioEngine {
     };
     const seqOptions: SequencerOptions = {
       ...(options.sequencerTimers === undefined ? {} : { timers: options.sequencerTimers }),
-      onTrackEnd: (endedId) => this.handleTrackEnded(endedId),
     };
     this.sequencer = new Sequencer(sink, () => this.ctx?.currentTime ?? 0, seqOptions);
     this.sequencer.register(BGM_TITLE);
@@ -833,10 +827,14 @@ export class AudioEngine {
     return this.desiredTrack;
   }
 
-  playMusic(id: TrackId, arrangement: Arrangement = 'full'): void {
+  private setDesiredTrack(id: TrackId | null): void {
     this.desiredTrack = id;
+    if (id && !isClassicTrackId(id)) this.evictClassicCache();
+  }
+
+  playMusic(id: TrackId, arrangement: Arrangement = 'full'): void {
+    this.setDesiredTrack(id);
     this.desiredArrangement = arrangement;
-    if (!isClassicTrackId(id)) this.evictClassicCache();
     // Warm non-streaming tracks even while locked/blurred so unlock/resume starts synchronously.
     if (
       !this.hasRegisteredTrack(id) &&
@@ -886,7 +884,7 @@ export class AudioEngine {
   }
 
   stopMusic(): void {
-    this.desiredTrack = null;
+    this.setDesiredTrack(null);
     this.userMusicPaused = false;
     this.deferredFmStart = false;
     this.trackLoadSeq++;
@@ -935,7 +933,7 @@ export class AudioEngine {
 
   /** Swap streams in place at the paused offset. Resume restarts when the source kind changed. */
   private replacePausedSource(id: TrackId): void {
-    const next = this.sequencer.getOggOverride(id) as OggTrackOverride | null;
+    const next = this.sequencer.getOggOverride(id);
     const prev = this.streamOverride;
     if (!next || !prev || !this.streamPaused || this.streamTrackId !== id) {
       this.restartOnResume = this.sequencer.isStreaming || next !== null;
@@ -953,7 +951,7 @@ export class AudioEngine {
   async prewarmTrack(id: TrackId): Promise<boolean> {
     const ctx = this.ctx;
     if (!ctx || ctx.state === 'closed') return false;
-    const override = this.sequencer.getOggOverride(id) as OggTrackOverride | null;
+    const override = this.sequencer.getOggOverride(id);
     if (!override) return false;
     try {
       if (this.getCachedOverrideBuffer(override)) return true;
@@ -968,13 +966,9 @@ export class AudioEngine {
     return Boolean(this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id));
   }
 
-  private handleTrackEnded(endedId: TrackId): void {
-    const registered = this.sequencer.getTrack(endedId) ?? this.sequencer.getStreamTrack(endedId);
-    const nextTrack = registered ? (registered.thenTrack ?? null) : trackThenTrack(endedId);
+  private handleTrackEnded(endedId: TrackId, nextTrack: TrackId | null): void {
     const wasDesired = this.desiredTrack === endedId;
-    if (wasDesired) {
-      this.desiredTrack = nextTrack;
-    }
+    if (wasDesired) this.setDesiredTrack(nextTrack);
     if (this.sequencer.isStreaming) {
       this.clearStreamState();
       this.sequencer.stop();
@@ -989,7 +983,6 @@ export class AudioEngine {
   private startDesiredMusic(): void {
     const id = this.desiredTrack;
     const arrangement = this.desiredArrangement;
-    if (id && !isClassicTrackId(id)) this.evictClassicCache();
     const ctx = this.ctx;
     if (!id || !ctx || this.blurred || this.userMusicPaused) return;
     if (ctx.state !== 'running') {
@@ -1200,7 +1193,7 @@ export class AudioEngine {
   private async prewarmClassicBackground(id: TrackId, epoch: number): Promise<void> {
     const ctx = this.ctx;
     if (!ctx || ctx.state === 'closed' || epoch !== this.classicEpoch) return;
-    const override = this.sequencer.getOggOverride(id) as OggTrackOverride | null;
+    const override = this.sequencer.getOggOverride(id);
     if (!override || this.getCachedOverrideBuffer(override)) return;
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (ctrl) this.backgroundFetchControllers.add(ctrl);
@@ -1217,7 +1210,7 @@ export class AudioEngine {
     const isActive = (): boolean => epoch === this.classicEpoch && this.ctx !== null && this.ctx.state !== 'closed';
     for (const endingId of CLASSIC_ENDING_TRACKS) {
       if (!isActive()) return;
-      const override = this.sequencer.getOggOverride(endingId) as OggTrackOverride | null;
+      const override = this.sequencer.getOggOverride(endingId);
       if (!override || this.getCachedOverrideBuffer(override)) continue;
       const candidates = candidateUrls(override);
       if (candidates.some((u) => this.prefetchedEncoded.has(u))) continue;
@@ -1448,6 +1441,7 @@ export class AudioEngine {
   ): void {
     this.stopStream(false);
     const trackDef = this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id);
+    const nextTrack = trackDef ? (trackDef.thenTrack ?? null) : trackThenTrack(id);
     const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : trackLoopMode(id) !== 'once');
     const dur = Number.isFinite(buffer.duration) && buffer.duration > 0 ? buffer.duration : 0;
     const finiteSec = (sec: number | undefined): number =>
@@ -1467,7 +1461,7 @@ export class AudioEngine {
     } else if (dur > 0 && startOffset >= dur) {
       this.clearStreamState();
       override.onended?.();
-      if (token === this.streamToken) this.handleTrackEnded(id);
+      if (token === this.streamToken) this.handleTrackEnded(id, nextTrack);
       return;
     }
 
@@ -1513,7 +1507,7 @@ export class AudioEngine {
       this.clearStreamState();
       override.onended?.();
       // `onended` may have started or stopped music itself.
-      if (!loop && token === this.streamToken) this.handleTrackEnded(id);
+      if (!loop && token === this.streamToken) this.handleTrackEnded(id, nextTrack);
     };
     if (startOffset > 0) src.start(0, startOffset);
     else src.start();
@@ -1663,10 +1657,6 @@ export class AudioEngine {
   }
 
   // ----- Mix ------------------------------------------------------------------
-
-  getVolumes(): AudioVolumes {
-    return { ...this.volumes };
-  }
 
   setVolumes(v: Partial<AudioVolumes>): void {
     this.volumes = {

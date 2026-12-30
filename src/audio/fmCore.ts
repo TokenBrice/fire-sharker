@@ -308,7 +308,6 @@ export class Voice {
   psgSusAmp = 0;
   psgRelK = 0;
   psgAmp = 0;
-  psgGain = 0;
   /** True when driven directly by hardware SN76489 attenuation updates (`psgNoise`). */
   psgDirect = false;
 
@@ -728,17 +727,7 @@ export class FmSynthCore {
     const nextMode: 'white' | 'periodic' = periodic ? 'periodic' : 'white';
     const nextRate = psgNoiseRate(finiteClamp(divider, 1, Infinity, CLASSIC_PSG_DEFAULT_DIVIDER));
     if (!v.active || v.kind !== 'psg' || !v.psgDirect) {
-      if (v.active || v.fadeFrames > 0) {
-        v.fadeFromL = v.lastL;
-        v.fadeFromR = v.lastR;
-        v.fadeFrames = this.stealFrames;
-      } else {
-        v.fadeFromL = 0;
-        v.fadeFromR = 0;
-        v.fadeFrames = 0;
-        v.lastL = 0;
-        v.lastR = 0;
-      }
+      this.armStealFade(v);
       v.active = true;
       v.released = false;
       v.kind = 'psg';
@@ -770,7 +759,6 @@ export class FmSynthCore {
     v.noiseStep = Math.min(8, v.psgFixedRate / this.sampleRate);
     v.psgAmp = PSG_VOLUME[clampedAtt] as number;
     v.psgEnv = v.psgAmp;
-    v.psgGain = 1;
     const g = finiteClamp(gain, 0, 1.5, CLASSIC_PSG_DEFAULT_GAIN) * Math.SQRT2;
     v.gainL = g * Math.cos(angle);
     v.gainR = g * Math.sin(angle);
@@ -799,20 +787,6 @@ export class FmSynthCore {
         ? { type: 'noteOn', time: 0, channel, patch, note, velocity }
         : { type: 'noteOn', time: 0, channel, patch, note, velocity, duration };
     this.apply(msg, this.frame);
-  }
-
-  noteOff(channel: number): void {
-    this.apply({ type: 'noteOff', time: 0, channel }, this.frame);
-  }
-
-  /** Immediate live pitch update on an active music voice (convenience for tests). */
-  setPitch(channel: number, note: number): void {
-    this.apply({ type: 'pitch', time: 0, channel, note }, this.frame);
-  }
-
-  /** Immediate SN76489 PSG3 noise update on music voice 6 (convenience for tests). */
-  psgNoise(att: number, divider = CLASSIC_PSG_DEFAULT_DIVIDER, periodic = false): void {
-    this.apply({ type: 'psgNoise', time: 0, att, divider, periodic }, this.frame);
   }
 
   private playSfxStep(def: SfxDef, step: SfxStep, gain: number, pitch: number, pan: number, now: number): number {
@@ -861,16 +835,7 @@ export class FmSynthCore {
 
   // ----- Voice control ----------------------------------------------------
 
-  private startVoice(
-    v: Voice,
-    patch: SynthPatch,
-    note: number,
-    velocity: number,
-    pan: number,
-    priority: number,
-    sfxId: SfxId | '',
-  ): void {
-    const sr = this.sampleRate;
+  private armStealFade(v: Voice): void {
     if (v.active || v.fadeFrames > 0) {
       v.fadeFromL = v.lastL;
       v.fadeFromR = v.lastR;
@@ -882,6 +847,19 @@ export class FmSynthCore {
       v.lastL = 0;
       v.lastR = 0;
     }
+  }
+
+  private startVoice(
+    v: Voice,
+    patch: SynthPatch,
+    note: number,
+    velocity: number,
+    pan: number,
+    priority: number,
+    sfxId: SfxId | '',
+  ): void {
+    const sr = this.sampleRate;
+    this.armStealFade(v);
     v.active = true;
     v.released = false;
     v.patchName = patch.name;
@@ -944,7 +922,6 @@ export class FmSynthCore {
     v.psgEnv = v.psgAtkK >= 1 ? 1 : 0;
     v.psgStage = v.psgAtkK >= 1 ? ST_DECAY : ST_ATTACK;
     v.psgAmp = 0;
-    v.psgGain = 1;
     v.psgDirect = false;
     const g = vel * patch.gain * Math.SQRT2;
     v.gainL = g * Math.cos(angle);

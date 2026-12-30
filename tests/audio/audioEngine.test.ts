@@ -3,9 +3,18 @@ import { AudioEngine, MAX_DECODED_STREAM_CACHE, STREAM_FADE_S, isClassicTrackId 
 import { PATCH_BANK } from '@audio/patches';
 import { compileStreamTrack, compileTrack } from '@audio/sequencer';
 import { CLASSIC_FM_PATCHES } from '@audio/tracks/classic';
-import { ALL_TRACK_IDS, CORE_TRACK_IDS, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
+import {
+  ALL_TRACK_IDS,
+  CORE_TRACK_IDS,
+  trackForBoss,
+  trackForSector,
+  trackLoopMode,
+  trackThenTrack,
+} from '@audio/tracks/catalog';
+import { TRACK_REGISTRY, getTrackDef } from '@audio/tracks/registry';
 import { BGM_BOSS_ACT } from '@audio/tracks/bosses';
 import { isStreamTrack, type OggTrackOverride, type WorkletInMessage } from '@audio/types';
+import { CONTENT_REGISTRY } from '@content/registry';
 import {
   SR,
   ev,
@@ -81,43 +90,31 @@ describe('AudioEngine StrictMode lifecycle recovery', () => {
 });
 
 describe('Track Registry — 18-Track Core + 8-Track Classic Catalog, Sector & Boss Mapping', () => {
-  it('maps all 10 Core sectors and all 10 Core bosses cleanly with safe fallbacks', () => {
-    expect(trackForSector('sec_1_emerald_foothills')).toBe('bgm_sector1');
-    expect(trackForSector('sec_2_azure_armada')).toBe('bgm_sector2');
-    expect(trackForSector('sec_3_foundry_rail')).toBe('bgm_sector3');
-    expect(trackForSector('sec_4_scorched_dune')).toBe('bgm_sector4');
-    expect(trackForSector('sec_5_frostbound_perimeter')).toBe('bgm_sector5');
-    expect(trackForSector('sec_6_sky_citadel')).toBe('bgm_sector6');
-    expect(trackForSector('sec_7_volcanic_caldera')).toBe('bgm_sector7');
-    expect(trackForSector('sec_8_tempest_trench')).toBe('bgm_sector8');
-    expect(trackForSector('sec_9_iron_bastion')).toBe('bgm_sector9');
-    expect(trackForSector('sec_10_apex_overlord')).toBe('bgm_sector10');
+  it('matches the loop mode and successor of every registered track in the lightweight catalog', () => {
+    expect(ALL_TRACK_IDS).toHaveLength(26);
+    expect([...ALL_TRACK_IDS].sort()).toEqual(Object.keys(TRACK_REGISTRY).sort());
+    for (const id of ALL_TRACK_IDS) {
+      const def = TRACK_REGISTRY[id];
+      expect(def.id).toBe(id);
+      expect(trackLoopMode(id), id).toBe(def.loopMode ?? 'loop');
+      expect(trackThenTrack(id), id).toBe(def.thenTrack ?? null);
+    }
+  });
+
+  it('matches every Core and Classic sector and boss theme, with safe fallbacks', () => {
+    const sectors = Object.values({ ...CONTENT_REGISTRY.sectors, ...CONTENT_REGISTRY.classicSectors });
+    expect(sectors).toHaveLength(20);
+    expect(sectors.filter((sector) => sector.bossId)).toHaveLength(19);
+    for (const sector of sectors) {
+      expect(trackForSector(sector.id), sector.id).toBe(sector.trackId);
+      if (sector.bossId) expect(trackForBoss(sector.bossId), sector.bossId).toBe(sector.bossTrackId);
+    }
     expect(trackForSector('unknown_sector')).toBe('bgm_sector1');
-
-    expect(trackForBoss('boss_s1_colossus')).toBe('bgm_boss1');
-    expect(trackForBoss('boss_s2_dreadnought')).toBe('bgm_boss_act');
-    expect(trackForBoss('boss_s3_rail_fortress')).toBe('bgm_boss1');
-    expect(trackForBoss('boss_s4_twin_leviathan')).toBe('bgm_boss_act');
-    expect(trackForBoss('boss_s5_cryo_carrier')).toBe('bgm_boss1');
-    expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
-    expect(trackForBoss('boss_s7_magma_behemoth')).toBe('bgm_boss_act');
-    expect(trackForBoss('boss_s8_storm_kraken')).toBe('bgm_boss_act');
-    expect(trackForBoss('boss_s9_aegis_monolith')).toBe('bgm_boss_otakebi');
-    expect(trackForBoss('boss_s10_crimson_sovereign')).toBe('bgm_boss_sovereign');
     expect(trackForBoss('unknown_boss')).toBe('bgm_boss1');
-
-    // Authentic 1990 Fire Shark Classic: stages and bosses share uninterrupted stage themes.
-    expect(trackForSector('classic_s1')).toBe('bgm_classic_s1');
-    expect(trackForSector('classic_s2')).toBe('bgm_classic_s2');
-    expect(trackForSector('classic_s10')).toBe('bgm_classic_s5');
-    expect(trackForBoss('boss_c2_gantry')).toBe('bgm_classic_s2');
-    expect(trackForBoss('boss_c6_super_bomber')).toBe('bgm_classic_s1');
-    expect(trackForBoss('boss_c10_mega_fortress')).toBe('bgm_classic_s5');
   });
 
   it('provides a valid compilable FmTrackDef for all 26 canonical TrackIds (18 Core + 8 Classic) with zero missing patches', () => {
     expect(CORE_TRACK_IDS).toHaveLength(18);
-    expect(ALL_TRACK_IDS).toHaveLength(26);
     for (const id of ALL_TRACK_IDS) {
       const def = getTrackDef(id);
       expect(def.id).toBe(id);

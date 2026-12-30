@@ -7,20 +7,13 @@ import {
   RELAY_WEAPONS,
   WATCHDOG_MS,
   createRoomHub,
+  getPathname,
   parseAllowedOrigins,
 } from './roomCore.mjs';
 
 export { GRACE_MS, IDLE_LOBBY_TTL_MS, MAX_SOCKETS, RELAY_WEAPONS, WATCHDOG_MS };
 
 const DEFAULT_SWEEP_INTERVAL_MS = 5_000;
-
-function getPathname(url) {
-  try {
-    return new URL(url ?? '/', 'http://localhost').pathname;
-  } catch {
-    return '';
-  }
-}
 
 export function attachRooms(server, allowedOrigins, options = {}) {
   const allowed = parseAllowedOrigins(allowedOrigins);

@@ -9,7 +9,7 @@
  */
 
 import type { TrackId, UiCueType } from '@content/types';
-export { BGM_BOSS_SECTOR, type TrackId, type UiCueType } from '@content/types';
+export type { TrackId, UiCueType } from '@content/types';
 
 // ---------------------------------------------------------------------------
 // Sim → Audio events
@@ -478,6 +478,8 @@ export interface OggTrackOverride {
   readonly loop?: boolean;
   readonly loopStartSec?: number;
   readonly loopEndSec?: number;
+  /** Linear gain multiplier for this streaming track (`[0, 1.5]`, defaults to `1`). */
+  readonly gain?: number;
   readonly onended?: () => void;
 }
 

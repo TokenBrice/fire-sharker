@@ -14,7 +14,6 @@ const DRAFT_ACTION = /^(pick_[0-2]|reroll|swap_([0-7]|cancel|skip))$/;
 export const GRACE_MS = 120_000;
 export const HELLO_TIMEOUT_MS = 10_000;
 export const IDLE_LOBBY_TTL_MS = 10 * 60_000;
-export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const WATCHDOG_MS = 20_000;
 export const MAX_SOCKETS = 2048;
 const MAX_ROOMS = 512;
@@ -52,6 +51,14 @@ function defaultRandomUint32() {
   const buf = new Uint32Array(1);
   globalThis.crypto.getRandomValues(buf);
   return buf[0];
+}
+
+export function getPathname(url) {
+  try {
+    return new URL(url ?? '/', 'http://localhost').pathname;
+  } catch {
+    return '';
+  }
 }
 
 export function parseAllowedOrigins(raw) {
@@ -123,16 +130,16 @@ export function createRoomHub(options = {}) {
     for (const p of room.slots) sendJson(p?.ws, packet);
   }
 
-  function isAllFinishedOffline(room) {
-    const occupied = room.slots.filter(Boolean);
-    return occupied.length === 0 || occupied.every((p) => p.finished && !p.ws);
+  // Only unfinished pilots in a started game need a reconnect window.
+  function canDiscardRoom(room) {
+    return room.slots.every((p) => !p || (!p.ws && (!room.start || p.finished)));
   }
 
   function disconnectSeat(room, targetSeat, t) {
     targetSeat.ws = null;
     targetSeat.disconnected = true;
     targetSeat.lastSeen = t;
-    if ((!room.start && room.slots.every((p) => !p?.ws)) || isAllFinishedOffline(room)) {
+    if (canDiscardRoom(room)) {
       rooms.delete(room.code);
       notifyStateChange();
       return;
@@ -160,7 +167,7 @@ export function createRoomHub(options = {}) {
         targetSeat.disconnected = true;
         targetSeat.lastSeen = t;
       }
-      if ((!room.start && room.slots.every((p) => !p?.ws)) || isAllFinishedOffline(room)) {
+      if (canDiscardRoom(room)) {
         rooms.delete(room.code);
         continue;
       }
@@ -174,14 +181,21 @@ export function createRoomHub(options = {}) {
     return changed;
   }
 
+  function removeUnseated(entry) {
+    unseated.delete(entry);
+    if (entry.timeout !== null) {
+      clearTimeout(entry.timeout);
+      entry.timeout = null;
+    }
+  }
+
   function sweep() {
     const t = now();
     let changed = false;
 
     for (const entry of Array.from(unseated)) {
       if (t - entry.connectedAt > HELLO_TIMEOUT_MS) {
-        unseated.delete(entry);
-        entry.cancelTimer();
+        removeUnseated(entry);
         entry.socket.terminate();
       }
     }
@@ -200,13 +214,7 @@ export function createRoomHub(options = {}) {
       }
       if (!rooms.has(room.code)) continue;
 
-      const occupied = room.slots.filter(Boolean);
-      if (occupied.length === 0 || occupied.every((p) => p.finished && !p.ws)) {
-        rooms.delete(room.code);
-        changed = true;
-        continue;
-      }
-      if (!room.start && occupied.every((p) => !p.ws)) {
+      if (canDiscardRoom(room)) {
         rooms.delete(room.code);
         changed = true;
         continue;
@@ -219,9 +227,7 @@ export function createRoomHub(options = {}) {
       const unfinishedOfflineExpired = room.slots.some(
         (p) => p && !p.finished && !p.ws && t - p.lastSeen > GRACE_MS,
       );
-      const allOfflineExpired =
-        occupied.every((p) => !p.ws) && occupied.every((p) => t - p.lastSeen > GRACE_MS);
-      if (unfinishedOfflineExpired || allOfflineExpired) {
+      if (unfinishedOfflineExpired) {
         end(room, 'Room expired after disconnection.');
         changed = true;
       }
@@ -241,31 +247,18 @@ export function createRoomHub(options = {}) {
     }
 
     for (const room of rooms.values()) {
-      const occupied = room.slots.filter(Boolean);
-      if (occupied.length === 0 || occupied.every((p) => p.finished && !p.ws)) {
+      if (canDiscardRoom(room)) {
         consider(now());
         continue;
       }
-      if (!room.start) {
-        if (occupied.every((p) => !p.ws)) {
-          consider(now());
-          continue;
-        }
-        consider(room.lastLobbyActivityAt + IDLE_LOBBY_TTL_MS + 1);
-      }
-      for (const p of occupied) {
+      if (!room.start) consider(room.lastLobbyActivityAt + IDLE_LOBBY_TTL_MS + 1);
+      for (const p of room.slots) {
+        if (!p) continue;
         if (p.ws) {
           consider(p.lastRx + WATCHDOG_MS + 1);
         } else if (!p.finished) {
           consider(p.lastSeen + GRACE_MS + 1);
         }
-      }
-      if (occupied.every((p) => !p.ws)) {
-        let maxLastSeen = 0;
-        for (const p of occupied) {
-          if (p.lastSeen > maxLastSeen) maxLastSeen = p.lastSeen;
-        }
-        consider(maxLastSeen + GRACE_MS + 1);
       }
     }
 
@@ -379,19 +372,8 @@ export function createRoomHub(options = {}) {
     let count = 0;
     let pingCount = 0;
     let since = now();
-    let timeout = null;
     const connectedAt = Number.isFinite(connOptions.connectedAt) ? connOptions.connectedAt : since;
-
-    const unseatedEntry = {
-      socket,
-      connectedAt,
-      cancelTimer() {
-        if (timeout !== null) {
-          clearTimeout(timeout);
-          timeout = null;
-        }
-      },
-    };
+    const unseatedEntry = { socket, connectedAt, timeout: null };
 
     if (connOptions.reattach && canReattach(connOptions.reattach)) {
       const { code, pilot: reattachPilot, lastRx } = connOptions.reattach;
@@ -409,18 +391,16 @@ export function createRoomHub(options = {}) {
       unseated.add(unseatedEntry);
       if (useInternalTimers) {
         const remaining = Math.max(0, connectedAt + HELLO_TIMEOUT_MS - since);
-        timeout = setTimeout(() => {
+        unseatedEntry.timeout = setTimeout(() => {
           unseated.delete(unseatedEntry);
-          timeout = null;
           if (!seat) socket.terminate();
         }, remaining);
-        if (typeof timeout === 'object' && typeof timeout.unref === 'function') timeout.unref();
+        unseatedEntry.timeout.unref?.();
       }
     }
 
     function reject(reason) {
-      unseated.delete(unseatedEntry);
-      unseatedEntry.cancelTimer();
+      removeUnseated(unseatedEntry);
       if (seat && seat.ws === socket && rooms.has(room.code)) {
         end(room, reason, socket, 1008);
         return;
@@ -483,12 +463,7 @@ export function createRoomHub(options = {}) {
             }
             code = connOptions.preferredCode;
           } else {
-            code =
-              typeof connOptions.preferredCode === 'string' &&
-              connOptions.preferredCode.length > 0 &&
-              !rooms.has(connOptions.preferredCode)
-                ? connOptions.preferredCode
-                : '';
+            code = '';
             for (let attempt = 0; !code && attempt < MAX_CODE_ATTEMPTS; attempt++) {
               const candidate = randomHex(4).toUpperCase();
               if (!rooms.has(candidate)) code = candidate;
@@ -543,8 +518,7 @@ export function createRoomHub(options = {}) {
           };
         }
         seat = room.slots[pilot];
-        unseated.delete(unseatedEntry);
-        unseatedEntry.cancelTimer();
+        removeUnseated(unseatedEntry);
         const old = seat.ws;
         seat.ws = socket;
         seat.disconnected = false;
@@ -661,8 +635,7 @@ export function createRoomHub(options = {}) {
     }
 
     function onClose() {
-      unseated.delete(unseatedEntry);
-      unseatedEntry.cancelTimer();
+      removeUnseated(unseatedEntry);
       if (seat && seat.ws === socket && rooms.has(room.code)) {
         disconnectSeat(room, seat, now());
       }

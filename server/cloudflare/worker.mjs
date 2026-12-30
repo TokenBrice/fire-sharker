@@ -150,9 +150,8 @@ export function createWorker(options = {}) {
 export default createWorker();
 
 export class CoopRooms {
-  constructor(ctx, env, options = {}) {
+  constructor(ctx, _env, options = {}) {
     this.ctx = ctx ?? null;
-    this.env = env ?? null;
     this.now = options.now ?? (() => Date.now());
     this.maxSockets = options.maxSockets ?? MAX_ROOM_SOCKETS;
     this.createWebSocketPair = options.createWebSocketPair ?? (() => new WebSocketPair());

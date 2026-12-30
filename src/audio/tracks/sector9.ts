@@ -14,9 +14,8 @@
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
 import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG } from './rockKit';
+import { join } from './patternHelpers';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
-
-const join = (...bars: string[]): string => bars.join(' | ');
 
 type BastionRoot = 'Bb' | 'Gb' | 'Ab' | 'Db' | 'Eb' | 'F';
 

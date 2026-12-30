@@ -17,6 +17,7 @@ import {
   sn76489NoiseDivider,
 } from './fmCore';
 import { refitScore } from './refitScore';
+import { parseNoteName } from './tracks/patternHelpers';
 import {
   isStreamTrack,
   type FmStreamTrackDef,
@@ -38,35 +39,7 @@ export const MAX_TEMPO_SCALE = 1.25;
 const NOTE_GATE_S = 0.012;
 const START_DELAY_S = 0.05;
 
-// ---------------------------------------------------------------------------
-// Note names
-// ---------------------------------------------------------------------------
-
-const PITCH_CLASS: Readonly<Record<string, number>> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'] as const;
-
-/** `C4` = 60, `F#3`, `Bb2`, … → MIDI number, or null if not a note. */
-export function parseNoteName(token: string): number | null {
-  const m = /^([A-G])(#|b)?(-?\d)$/.exec(token);
-  if (!m) return null;
-  const pc = PITCH_CLASS[m[1] as string];
-  if (pc === undefined) return null;
-  const acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0;
-  return (Number(m[3]) + 1) * 12 + pc + acc;
-}
-
-export function midiToName(midi: number): string {
-  const pc = ((midi % 12) + 12) % 12;
-  return `${NAMES[pc] as string}${Math.floor(midi / 12) - 1}`;
-}
-
-/** MIDI number of pitch class `name` (`D`, `Bb`, `F#`) placed in the octave window `[low, low + 11]`. */
-export function pitchIn(name: string, low: number): number {
-  const base = parseNoteName(`${name}0`);
-  if (base === null) throw new Error(`bad pitch class '${name}'`);
-  const pc = base % 12;
-  return low + ((pc - (low % 12) + 12) % 12);
-}
+export { parseNoteName };
 
 // ---------------------------------------------------------------------------
 // Compilation
@@ -549,6 +522,8 @@ export interface SequencerSink {
   flush?(): void;
   playStream?(trackId: TrackId, url: string, when: number, override?: OggTrackOverride): void;
   stopStream?(): void;
+  /** A host with lazy loading owns the handoff, even if playback must wait. */
+  handoff?(endedId: TrackId, nextTrack: TrackId | null): void;
 }
 
 export interface SequencerTimers {
@@ -748,6 +723,10 @@ export class Sequencer {
       if (this.streaming) this.sink.stopStream?.();
       this.sink.flush?.();
     }
+    this.resetTransport();
+  }
+
+  private resetTransport(): void {
     this.streaming = false;
     this.track = null;
     this.streamTrack = null;
@@ -1252,21 +1231,13 @@ export class Sequencer {
     }
     this.sink.psgNoise?.(15, handoffTime);
     this.sink.flush?.();
-    this.track = null;
-    this.streamTrack = null;
-    this.streamEventIdx = 0;
-    this.streamLoopCount = 0;
-    this.queuedTicks.length = 0;
-    this.pausedStreamLinearTick = null;
-    this.trackId = null;
-    this.step = 0;
-    this.lastNoteOffTime = -1;
-    this.finishedScheduling = false;
-    this._state = 'stopped';
+    this.resetTransport();
     this.onTrackEnd?.(endedId);
-    if (
+    if (this._state !== 'stopped') return;
+    if (this.sink.handoff) {
+      this.sink.handoff(endedId, nextTrack ?? null);
+    } else if (
       nextTrack &&
-      this._state === 'stopped' &&
       (this.tracks.has(nextTrack) || this.streamTracks.has(nextTrack) || this.oggOverrides.has(nextTrack))
     ) {
       this.play(nextTrack);

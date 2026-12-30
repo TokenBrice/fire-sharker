@@ -10,15 +10,8 @@
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
 import { DRUM_KICK, DRUM_PSG as BASE_DRUM_PSG, DRUM_SNARE as BASE_DRUM_SNARE } from './rockKit';
-import { midiToName, pitchIn } from '../sequencer';
+import { bassLo, chordLo, join, midiToName as n } from './patternHelpers';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
-
-const n = midiToName;
-const join = (...bars: string[]): string => bars.join(' | ');
-/** Bass register: A1..G#2. */
-const bassLo = (root: string): number => pitchIn(root, 33);
-/** Power-chord register (patch adds ×2 ×3 ×4): C2..B2. */
-const chordLo = (root: string): number => pitchIn(root, 36);
 
 /** Piston pickup intervals (b2 when in-scale, otherwise 2nd / b3) and b7 for each riff root. */
 const PISTON: Readonly<Record<string, readonly [number, number]>> = {

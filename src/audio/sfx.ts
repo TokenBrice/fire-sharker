@@ -21,8 +21,6 @@ import type { AudioSimEvent, DuckSpec, SfxCategory, SfxDef, SfxId, SfxStep } fro
 
 /** Backwards-compatible alias — all SFX ids are now unified in canonical `SfxId`. */
 export type SfxIdV2 = SfxId;
-/** Backwards-compatible alias — all SFX bank keys are canonical `SfxId`. */
-export type SfxBankId = SfxId;
 
 /** Canonical playfield width in Q24.8 fixed-point (`270 px × 256`), duplicated locally to stay `AUDIO_WORKLET_PURE`. */
 export const AUDIO_PLAYFIELD_W_FX = 69_120;
@@ -1055,9 +1053,6 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   },
 };
 
-/** Bank entry alias (canonical `SfxDef`). */
-export type SfxBankDef = SfxDef;
-
 function buildBank(): Readonly<Record<SfxId, SfxDef>> {
   const out = {} as Record<SfxId, SfxDef>;
   for (const id of Object.keys(SPECS) as SfxId[]) {
@@ -1207,8 +1202,7 @@ function resolveProc(kind: string | undefined): SfxResolve {
     case 'wildfire_arc': id = 'proc_wildfire_arc'; break;
     case 'arc_chain': id = 'proc_arc_chain'; break;
     case 'napalm_ignite': id = 'proc_napalm_ignite'; break;
-    case 'backdraft':
-    case 'backdraft_burst': id = 'evol_backdraft_burst'; break;
+    case 'backdraft': id = 'evol_backdraft_burst'; break;
     case 'buckshot':
     case 'buckshot_blast': id = 'evol_buckshot_blast'; break;
     case 'rail_pierce': id = 'evol_rail_pierce'; break;
@@ -1283,6 +1277,16 @@ export function bombSfxForKind(kind: string | undefined): SfxId {
   return 'bomb_detonate';
 }
 
+// Match in order: 'flamer' also contains 'flame'.
+const SHOT_BANDS = [
+  ['spread', ['shot_spread', 'shot_spread_hi', 'shot_spread_max']],
+  ['flamer', ['shot_flamer', 'shot_flamer_hi', 'shot_flamer_max']],
+  ['flame', ['shot_flame', 'shot_flame_hi', 'shot_flame_max']],
+  ['beam', ['shot_beam', 'shot_beam_hi', 'shot_beam_max']],
+  ['seeker', ['shot_seeker', 'shot_seeker_hi', 'shot_seeker_max']],
+  ['chakram', ['shot_chakram', 'shot_chakram_hi', 'shot_chakram_max']],
+] as const;
+
 /** Map one audio event to an SFX (or null when the event is silent). */
 export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
   switch (e.type) {
@@ -1290,43 +1294,13 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       const w = e.weapon ?? '';
       const level = e.value ?? 0;
       const band = level >= 5 ? 2 : level >= 3 ? 1 : 0;
-      const id: SfxId = w.includes('spread')
-        ? band === 2
-          ? 'shot_spread_max'
-          : band === 1
-            ? 'shot_spread_hi'
-            : 'shot_spread'
-        : w.includes('flamer')
-          ? band === 2
-            ? 'shot_flamer_max'
-            : band === 1
-              ? 'shot_flamer_hi'
-              : 'shot_flamer'
-          : w.includes('flame')
-            ? band === 2
-              ? 'shot_flame_max'
-              : band === 1
-                ? 'shot_flame_hi'
-                : 'shot_flame'
-            : w.includes('beam')
-              ? band === 2
-                ? 'shot_beam_max'
-                : band === 1
-                  ? 'shot_beam_hi'
-                  : 'shot_beam'
-              : w.includes('seeker')
-                ? band === 2
-                  ? 'shot_seeker_max'
-                  : band === 1
-                    ? 'shot_seeker_hi'
-                    : 'shot_seeker'
-                : w.includes('chakram')
-                  ? band === 2
-                    ? 'shot_chakram_max'
-                    : band === 1
-                      ? 'shot_chakram_hi'
-                      : 'shot_chakram'
-                  : 'shot_shark';
+      let id: SfxId = 'shot_shark';
+      for (const [weapon, shots] of SHOT_BANDS) {
+        if (w.includes(weapon)) {
+          id = shots[band];
+          break;
+        }
+      }
       return { id, pitch: e.pilot === 1 ? 2 : 0, gain: shotTierGain(level) };
     }
     case 'weapon_swapped':

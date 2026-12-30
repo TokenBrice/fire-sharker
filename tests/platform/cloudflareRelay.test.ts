@@ -7,25 +7,20 @@ import worker, {
   MAX_ROOM_SOCKETS,
   WATCHDOG_MS,
   createWorker,
-  type CoopWorker,
 } from '../../server/cloudflare/worker.mjs';
 
 interface FakeSocket {
-  accepted: boolean;
   readyState?: number | undefined;
   closedCode: number | null;
   closeCalls: Array<{ code: number; reason?: string | undefined }>;
-  sent: string[];
   attachment: unknown;
   throwOnSend: boolean;
   onSend?: (data: string | Uint8Array) => void;
-  accept(): void;
   send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   serializeAttachment(value: unknown): void;
   deserializeAttachment(): unknown;
   addEventListener(type: string, listener: (event: { data?: unknown }) => void): void;
-  emit(type: string, event?: { data?: unknown }): void;
 }
 
 interface FakeStorage {
@@ -98,15 +93,11 @@ function createHibernationPair(
   let server!: FakeSocket;
 
   client = {
-    accepted: true,
     closedCode: null,
     closeCalls: [],
-    sent: [],
     attachment: null,
     throwOnSend: false,
-    accept() {},
     send(data: string | Uint8Array) {
-      if (typeof data === 'string') client.sent.push(data);
       onServerMessage(server, data);
     },
     close(code = 1000, reason?: string) {
@@ -133,25 +124,16 @@ function createHibernationPair(
       }
       set.add(listener);
     },
-    emit(type, event = {}) {
-      for (const fn of clientListeners.get(type) ?? []) fn(event);
-    },
   };
 
   server = {
-    accepted: false,
     closedCode: null,
     closeCalls: [],
-    sent: [],
     attachment: null,
     throwOnSend: false,
-    accept() {
-      server.accepted = true;
-    },
     send(data: string | Uint8Array) {
       if (server.throwOnSend) throw new Error('Simulated broken peer socket');
       server.onSend?.(data);
-      if (typeof data === 'string') server.sent.push(data);
       for (const fn of clientListeners.get('message') ?? []) fn({ data });
     },
     close(code = 1000, reason?: string) {
@@ -170,7 +152,6 @@ function createHibernationPair(
       return structuredClone(server.attachment);
     },
     addEventListener() {},
-    emit() {},
   };
 
   return [client, server];
@@ -183,11 +164,9 @@ function createTestEnv(
     maxSockets?: number;
     createLimit?: number;
     createWindowMs?: number;
-    customWorker?: CoopWorker;
   } = {},
 ) {
-  let clockNow = opts.now ?? (() => Date.now());
-  const testWorker = opts.customWorker ?? createWorker({ now: () => clockNow(), randomHex: opts.randomHex });
+  const testWorker = createWorker({ randomHex: opts.randomHex });
   let doCalls = 0;
   const routedIds: string[] = [];
   const sockets = new Map<Response, FakeSocket>();
@@ -203,7 +182,7 @@ function createTestEnv(
   function makeDoInstance(name: string, ctx: FakeDoCtx): CoopRooms {
     const slotRef = { instance: null as unknown as CoopRooms };
     const instance = new CoopRooms(ctx, null, {
-      now: () => clockNow(),
+      now: opts.now,
       maxSockets: opts.maxSockets,
       createWebSocketPair() {
         const pair = createHibernationPair(
@@ -239,7 +218,6 @@ function createTestEnv(
         storage,
         hibernatedSockets,
         acceptWebSocket(ws: FakeSocket) {
-          ws.accepted = true;
           hibernatedSockets.add(ws);
         },
         getWebSockets() {
@@ -285,7 +263,6 @@ function createTestEnv(
   return {
     env,
     worker: testWorker,
-    doInstances,
     routedIds,
     flush,
     getDo(code: string) {
@@ -300,8 +277,8 @@ function createTestEnv(
       slot.instance = makeDoInstance(code, slot.ctx);
       return slot;
     },
-    async connect(hello: Record<string, unknown>, extra: { ip?: string; omitCodeQuery?: boolean } = {}) {
-      const code = typeof hello.code === 'string' && !extra.omitCodeQuery ? hello.code : '';
+    async connect(hello: Record<string, unknown>, extra: { ip?: string } = {}) {
+      const code = typeof hello.code === 'string' ? hello.code : '';
       const url = code
         ? `https://coop.example/coop?code=${encodeURIComponent(code)}`
         : 'https://coop.example/coop';
@@ -894,11 +871,9 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     // Inject stale open zombie sockets: (1) old token for pilot 1, (2) wrong room code, (3) CLOSING readyState for pilot 0.
     const slot = getDo(code);
     const zombieOldToken: FakeSocket = {
-      accepted: true,
       readyState: 1,
       closedCode: null,
       closeCalls: [],
-      sent: [],
       attachment: {
         mode: 'join',
         routedCode: code,
@@ -907,7 +882,6 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
         seat: { code, pilot: 1, token: guest1Seat.token, lastRx: clock + 5000 },
       },
       throwOnSend: false,
-      accept() {},
       send() {},
       close(c = 1000) {
         zombieOldToken.closedCode = c;
@@ -919,7 +893,6 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
         return structuredClone(zombieOldToken.attachment);
       },
       addEventListener() {},
-      emit() {},
     };
     const zombieWrongCode: FakeSocket = {
       ...zombieOldToken,
@@ -1014,8 +987,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
       createLimit: 2,
       createWindowMs: 60_000,
     });
-    const workerA = createWorker({ now: () => clock });
-    const workerB = createWorker({ now: () => clock });
+    const workerA = createWorker();
+    const workerB = createWorker();
 
     const reqFor = (ip: string) =>
       new Request('https://coop.example/coop', {
@@ -1073,14 +1046,11 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     // Non-sendable close codes (1005, 1006, 1015) normalize to 1000.
     for (const badCode of [1005, 1006, 1015]) {
       const dummy: FakeSocket = {
-        accepted: true,
         readyState: 2,
         closedCode: null,
         closeCalls: [],
-        sent: [],
         attachment: null,
         throwOnSend: false,
-        accept() {},
         send() {},
         close(c = 1000, r?: string) {
           dummy.closeCalls.push({ code: c, reason: r });
@@ -1091,7 +1061,6 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
           return null;
         },
         addEventListener() {},
-        emit() {},
       };
       await slot.instance.webSocketClose(dummy, badCode, 'abnormal', false);
       expect(dummy.closeCalls).toEqual([{ code: 1000, reason: 'abnormal' }]);
@@ -1099,14 +1068,11 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
 
     // Already CLOSED socket (readyState = 3) does not call ws.close again.
     const closedSock: FakeSocket = {
-      accepted: true,
       readyState: 3,
       closedCode: 1000,
       closeCalls: [],
-      sent: [],
       attachment: null,
       throwOnSend: false,
-      accept() {},
       send() {},
       close(c = 1000, r?: string) {
         closedSock.closeCalls.push({ code: c, reason: r });
@@ -1116,7 +1082,6 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
         return null;
       },
       addEventListener() {},
-      emit() {},
     };
     await slot.instance.webSocketClose(closedSock, 1000, 'done', true);
     expect(closedSock.closeCalls).toEqual([]);
