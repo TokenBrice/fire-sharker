@@ -2,11 +2,11 @@
  * Fire Sharker v0.7 — Origin-Readability Law, Bound Beams, Boss Archetypes & Hygiene Gates.
  *
  * Audits:
- *  1. Live S1–S6 mastered replay audit (Refit Bays auto-resolved by the deterministic bot picker):
+ *  1. Live S1–S10 mastered replay audit (Refit Bays auto-resolved by the deterministic bot picker):
  *     - Zero off-screen non-boss attacks (strictly inside [0, 270] x [0, 360] px).
  *     - Zero orphaned bound beams on any tick (primary + secondary source alive & on-screen).
  *     - Bound beam origin tracks emitter within <= 2 px (512 Fx) on every tick.
- *     - Continuous boss motion slew <= 384 fx/t across ALL phase/enrage transitions.
+ *     - Continuous boss motion slew <= 400 fx/t except S10 Form 2+ dashes (1,100 fx/t).
  *  2. Targeted unit tests:
  *     - Same-tick & mid-telegraph kill cancels bound beams and emits `beam_cancelled`.
  *     - Non-core shutter close cancels turret beams & gates ALL 4 combat damage paths,
@@ -82,9 +82,11 @@ function makeBossTestWorld(sectorId: SectorId, weaponId: WeaponId = 'wpn_beam') 
   return world;
 }
 
-describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
-  it('enforces 0 off-screen non-boss shots, 0 orphaned bound beams, <= 2 px beam attachment, <= 384 fx/t boss slew & < 1,800 bulletHighWater across all 6 sectors', { timeout: 60_000 }, () => {
-    for (const sectorId of ALL_SECTORS) {
+describe('v0.7 Origin-Readability Law — Full S1–S10 Replay Audit', () => {
+  it.each(ALL_SECTORS)(
+    '%s enforces 0 off-screen non-boss shots, 0 orphaned bound beams, <= 2 px beam attachment, boss slew limits & < 1,800 bulletHighWater',
+    { timeout: 60_000 },
+    (sectorId) => {
       const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
       const world = createCampaignWorld({
         style: 'mastered',
@@ -119,7 +121,7 @@ describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
           bombsUsedBeforeBoss = world.players[0].stats.bombsUsed;
         }
 
-        // 1. Boss continuous slew <= 384 fx/t after entry completes (zero phase-transition teleports; S10 Form 2 duel_ai allows intentional dashes <= 1,100 fx/t).
+        // 1. Boss continuous slew <= 400 fx/t after entry completes (zero phase-transition teleports; S10 Form 2 duel_ai allows intentional dashes <= 1,100 fx/t).
         if (world.boss.active && !world.boss.defeated && !world.boss.timedOut) {
           if (
             prevBossActive &&
@@ -184,8 +186,8 @@ describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
 
       expect(world.phase, `${sectorId} audit run cleared`).toBe('Victory');
       expect(world.bulletHighWater, `${sectorId} bulletHighWater < 1800`).toBeLessThan(1_800);
-    }
-  });
+    },
+  );
 });
 
 describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {

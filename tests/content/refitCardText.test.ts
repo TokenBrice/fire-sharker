@@ -4,7 +4,7 @@
 // 1280×720 in BOTH solo and 2P: no "…", no clamped summary line, nothing pushed under the card edge. The cabinet font
 // is a pixel font, so the limits are pixel widths: `refitCardTextFit.ts` sums the committed glyph advances and wraps
 // summaries the way Chromium does, against slot sizes measured by tests/e2e/refitTextFit.spec.ts, keeping about one
-// glyph (8 px) free on every line. Limits and character budgets: docs/plans/overhauls-v3.md §3 "Card text limits".
+// glyph (8 px) free on every line. Limits and character budgets: tests/content/refitCardTextFit.ts.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,7 +105,7 @@ describe('Refit Bay card text fits its slots at 1280×720 (solo and 2P)', () => 
         ].filter((x): x is string => x !== null),
       );
     }
-    expect(issues, 'Overhaul card text that the Refit Bay would cut — shorten it (limits: docs/plans/overhauls-v3.md §3)').toEqual([]);
+    expect(issues, 'Overhaul card text that the Refit Bay would cut — shorten it (limits: tests/content/refitCardTextFit.ts)').toEqual([]);
   });
 
   it('every Module card: name, summary, REPLACES line and SWAP drawer names', () => {
@@ -141,7 +141,7 @@ describe('Refit Bay card text fits its slots at 1280×720 (solo and 2P)', () => 
         ].filter((x): x is string => x !== null),
       );
     }
-    expect(issues, 'Module text that the Refit Bay would cut — shorten it (limits: docs/plans/overhauls-v3.md §3)').toEqual([]);
+    expect(issues, 'Module text that the Refit Bay would cut — shorten it (limits: tests/content/refitCardTextFit.ts)').toEqual([]);
   });
 
   it('the model never under-measures: wrapping only at spaces, unknown glyphs rejected', () => {

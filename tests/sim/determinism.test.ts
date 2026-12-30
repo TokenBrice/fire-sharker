@@ -425,9 +425,11 @@ describe('v0.7 Sector 1 timing gate', () => {
       const spreadBoss = bossFightTicks[0]!;
       const beamBoss = bossFightTicks[1]!;
       const flamerBoss = bossFightTicks[2]!;
-      console.log(
-        `[determinism] lowHold seed=${seed} stageKillRates=${stageKillRates.map((r) => r.toFixed(4)).join('/')} bossFightTicks spread=${spreadBoss} beam=${beamBoss} flamer=${flamerBoss}`,
-      );
+      if (process.env.TEST_TELEMETRY === '1') {
+        console.log(
+          `[determinism] lowHold seed=${seed} stageKillRates=${stageKillRates.map((r) => r.toFixed(4)).join('/')} bossFightTicks spread=${spreadBoss} beam=${beamBoss} flamer=${flamerBoss}`,
+        );
+      }
       expect(flamerBoss, `lowHold wide-flame Fire Shark clears Colossus inside 2_600 t seed ${seed}`).toBeLessThanOrEqual(2_600);
       expect(
         Math.abs(beamBoss - flamerBoss) / ((beamBoss + flamerBoss) / 2),
@@ -471,9 +473,11 @@ describe('v0.7 Sector 1 timing gate', () => {
     const medianSpread = Math.trunc((sortedSpread[7]! + sortedSpread[8]!) / 2);
     const maxSpread = sortedSpread[sortedSpread.length - 1]!;
     const over3600 = sortedSpread.filter((t) => t > 3_600).length;
-    console.log(
-      `[determinism] lowHold spread 16-seed gate: median=${medianSpread}t max=${maxSpread}t >3600=${over3600} ticks=[${spreadFights.join(',')}]`,
-    );
+    if (process.env.TEST_TELEMETRY === '1') {
+      console.log(
+        `[determinism] lowHold spread 16-seed gate: median=${medianSpread}t max=${maxSpread}t >3600=${over3600} ticks=[${spreadFights.join(',')}]`,
+      );
+    }
     expect(medianSpread, `lowHold spread 16-seed median ${medianSpread}t <= 3300t`).toBeLessThanOrEqual(3_300);
     expect(maxSpread, `lowHold spread 16-seed max ${maxSpread}t <= 3900t`).toBeLessThanOrEqual(3_900);
     expect(over3600, `lowHold spread 16-seed count > 3600t (${over3600}) <= 1`).toBeLessThanOrEqual(1);

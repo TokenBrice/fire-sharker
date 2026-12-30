@@ -11,7 +11,7 @@
  *   `hitUids ≤ 8` ring overwrite;
  *   Lv 1–2 every-Nth-micro / sweeping-pair fallbacks; Tesla Pylon every-10th-hit across targets;
  *   exact 60-tick boss DPS budget rollover (no 61-tick off-by-one);
- *   smoke firing of all 45 Overhauls across Lv 1..6 + 60 legal end builds with finite integer shots
+ *   smoke firing of all 54 Overhauls across Lv 1..6 + 72 legal end builds with finite integer shots
  *   and rail-bounded single-target boss DPS.
  */
 import { describe, expect, it } from 'vitest';
@@ -49,7 +49,8 @@ import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius, scaleBps } from '@sim/mat
 import { allocEnemy, allocEnemyBullet, allocBossEnemy, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
-import { createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
+import { createWorldState, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import {
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
@@ -288,7 +289,6 @@ function assertFiniteShot(shot: V07ShotSlotView, tick: number): void {
  */
 function stepHarness(world: WorldState, ctx: V07ShotEmitterContext, p: TestPilot): void {
   const handler = WEAPON_BEHAVIORS[p.weaponId];
-  world.tick += 1;
   stepPilotOverhaulShots(ctx, p, handler);
 
   let bossPart: EnemySlot | null = null;
@@ -378,11 +378,13 @@ function stepHarness(world: WorldState, ctx: V07ShotEmitterContext, p: TestPilot
       }
     }
   }
+  world.tick += 1;
 }
 
 /** Fires through the real handler whenever the cooldown elapses; returns the cadence-adjusted cooldown. */
 function fireIfReady(ctx: V07ShotEmitterContext, p: TestPilot, cooldown: number, volley: OverhaulVolleyState): number {
-  if (cooldown > 0) return cooldown - 1;
+  cooldown = Math.max(0, cooldown - 1);
+  if (cooldown > 0) return cooldown;
   const tierDef = TABLES.weapons[p.weaponId].tiers[p.weaponLevel - 1]!;
   WEAPON_BEHAVIORS[p.weaponId].fire(ctx, p, tierDef, BASE_PARAMS, volley);
   return applyOverhaulCadence(p, tierDef.cooldownTicks, volley.cadenceBonusBps);
@@ -1056,11 +1058,30 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 /* ------------------------------------------------------------------ */
 
 describe('1B smoke — 54 Overhauls across Lv 1..6 emit finite integer shots', () => {
-  it('every single card fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', { timeout: 120_000 }, () => {
+  it.each(WEAPON_IDS)('%s harness matches live volley timing for 60 ticks at each level', (weaponId) => {
+    for (const level of LEVELS) {
+      const { world, p, ctx } = makeWorld(weaponId, level, 0);
+      const live = makeWorld(weaponId, level, 0).world;
+      live.timeline.takeoffTicksRemaining = 0;
+      const volley = freshVolley(p, 0);
+      let cooldown = 0;
+      for (let tick = 0; tick < TICK_HZ; tick++) {
+        cooldown = fireIfReady(ctx, p, cooldown, volley);
+        stepHarness(world, ctx, p);
+        stepWorld(live, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY);
+        expect(p.volleyCounter, 'Lv' + level + ' tick ' + tick).toBe(live.players[0].volleyCounter);
+      }
+      expect(p.volleyCounter).toBeGreaterThan(0);
+    }
+  });
+
+  it('every card with its prerequisites fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', { timeout: 120_000 }, () => {
     for (const weaponId of WEAPON_IDS) {
       for (let bit = 0; bit < 9; bit++) {
         for (const level of LEVELS) {
-          const mask = 1 << bit;
+          const rank = (bit % 3) + 1;
+          const mask = ((1 << rank) - 1) << (bit + 1 - rank);
+          expect(isLegalUpgradeMask(mask)).toBe(true);
           const { world, p, ctx } = makeWorld(weaponId, level, mask);
           const boss = spawnBossPart(world, p.x, p.y + PROBE_DY_FX);
           spawnNonBoss(world, p.x - 12 * PX, p.y - 30 * PX, 50_000);

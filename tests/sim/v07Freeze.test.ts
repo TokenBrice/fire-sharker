@@ -437,13 +437,29 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
   return { callSites, browserGates, onlyCount };
 }
 
+// The bare tokens (especially "only") also occur frequently in prose. Limit AST work to
+// possible member accesses, bracket keys and option properties. A line start or block
+// comment end can separate the token from its punctuation, so keep those candidates too.
+const MODIFIER = /\b(?:skip|todo|fixme|fails|skipIf|runIf|only)\b/;
+const MEMBER = new RegExp(String.raw`(?:\.|^|\*\/)\s*${MODIFIER.source}`, 'm');
+const BRACKET = new RegExp(String.raw`(?:\[|^|\*\/)\s*['"\x60]${MODIFIER.source}['"\x60]`, 'm');
+const OPTION = new RegExp(String.raw`[{,]\s*['"\x60]?${MODIFIER.source}['"\x60]?\s*[:/,}=]`);
+
+function mayHaveModifier(source: string): boolean {
+  // Let TypeScript decode escaped identifiers and literal keys.
+  if (/\\u|(?:[{\[,]|\*\/|^)\s*['"\x60]\w*\\/m.test(source)) return true;
+  return MODIFIER.test(source) && (MEMBER.test(source) || BRACKET.test(source) || OPTION.test(source));
+}
+
 function scanQuarantineCallSites(): QuarantineScanResult {
   const callSites: QuarantinedCall[] = [];
   let browserGates = 0;
   let onlyCount = 0;
   for (const file of listTestSources(TESTS_DIR)) {
     const relative = path.relative(ROOT, file);
-    const res = scanSourceForQuarantine(readFileSync(file, 'utf8'), relative);
+    const source = readFileSync(file, 'utf8');
+    if (!mayHaveModifier(source)) continue;
+    const res = scanSourceForQuarantine(source, relative);
     callSites.push(...res.callSites);
     browserGates += res.browserGates;
     onlyCount += res.onlyCount;
@@ -468,10 +484,12 @@ function ledgerTitles(): string[] {
 }
 
 describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and zero `.only` modifiers', () => {
-  const scan = scanQuarantineCallSites();
+  let cached: QuarantineScanResult | undefined;
+  const getScan = (): QuarantineScanResult => cached ??= scanQuarantineCallSites();
   const titles = ledgerTitles();
 
   it('has zero `.only` / `.only.each` / `{ only: true }` call sites in tests/', () => {
+    const scan = getScan();
     expect(scan.onlyCount).toBe(0);
   });
 
@@ -520,7 +538,20 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
     ]);
   });
 
+  it('keeps every AST modifier spelling through the lexical prefilter', () => {
+    for (const source of [
+      "it['only']('x', fn)", "test.skipIf(flag)('x', fn)", "it.runIf(false)('x', fn)",
+      "test('x', { skip }, fn)", "it('x', { timeout: 1, 'todo': flag }, fn)",
+      "it('x', { /* note */ fails: true }, fn)", "test. // note\n fixme('x', fn)",
+      "test('x', (ctx) => ctx['skip']())", "it.\\u006fnly('x', fn)", "it['sk\\x69p']('x', fn)",
+    ]) {
+      expect(mayHaveModifier(source), source).toBe(true);
+    }
+    expect(mayHaveModifier("it('only checks a value', fn)")).toBe(false);
+  });
+
   it('every quarantined call site matches an exact ledger title (no untitled or unledgered skips)', () => {
+    const scan = getScan();
     expect(new Set(scan.callSites.map((c) => c.title)).size).toBe(scan.callSites.length);
     for (const call of scan.callSites) {
       expect(titles, `${call.kind} at ${call.file}:${call.line}`).toContain(call.title);
@@ -529,12 +560,14 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
   });
 
   it('every ledger row still corresponds to a live quarantined call site (no stale rows)', () => {
+    const scan = getScan();
     expect(new Set(titles).size).toBe(titles.length);
     const live = new Set(scan.callSites.map((c) => c.title));
     expect(titles.filter((t) => !live.has(t))).toEqual([]);
   });
 
   it('Golden Re-Freeze #1 cleared the ledger: ZERO quarantined call sites and ZERO ledger rows', () => {
+    const scan = getScan();
     expect(scan.callSites.map((c) => [c.file, c.kind, c.title])).toEqual([]);
     expect(titles).toEqual([]);
   });

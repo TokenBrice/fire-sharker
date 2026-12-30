@@ -8,6 +8,19 @@
 // `REFIT_TEXT_SLOTS` holds the slot geometry measured in Chromium by tests/e2e/refitTextFit.spec.ts (which also
 // asserts the rendered result). `tests/content/refitCardText.test.ts` replays every card through this model.
 
+// Practical character budgets at 1280×720. Check actual advances and wrapping with the model below.
+// The stat column appears for SHIELD, BOMBS, SPEED, CAP RATE, GRAZE or MAGNET changes.
+// | Slot | Solo | 2P | Practical budget |
+// | --- | --- | --- | --- |
+// | Overhaul title line: `title · subtitle`, one line | 288 px | 476 px | ≤ 34 characters in total |
+// | Overhaul summary | 4 lines × 224 px | 2 lines × 476 px | ≤ 95 characters |
+// | Overhaul family name (top-row badge) | 288 px row shared with pips, rank, CAPSTONE and primitive | 540 px | ≤ 9 capitals if a card uses ANCHOR, 10 with ORBIT, 12 with TUNE or FUSE |
+// | Module name | 288 px | 476 px; 266 px beside the stat column | ≤ 32 characters |
+// | Module summary | 4 lines × 224 px | 2 lines × 476 px; 2 × 266 px beside the stat column | ≤ 95 characters; ≤ 60 if the Module changes a listed stat |
+// | Active Module name in the `REPLACES …` line (11 px text) | 224 px | 476 px | ≤ 24 characters |
+// | Module name in the SWAP header | 480 px, one line | 2 lines × (192 px − category badge) = 128–160 px | ≤ 15 characters per line; no word wider than 128 px |
+// | Module name on a SWAP bay tile | 2 lines × 292 px | 2 lines × 168 px | ≤ 20 characters per line |
+
 /** Glyph advances in font pixels, read from the committed woff2 (`hmtx` / 125). Lowercase uses the capitals. */
 export const COMPACT_ADVANCE_FONT_PX: Readonly<Record<string, number>> = {
   ' ': 2, ' ': 2, '!': 2, '"': 4, '#': 6, $: 4, '%': 4, '&': 6, "'": 2, '(': 3, ')': 3, '*': 4, '+': 4, ',': 3,

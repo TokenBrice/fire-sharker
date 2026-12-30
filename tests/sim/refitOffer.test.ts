@@ -1403,6 +1403,6 @@ describe('Refit Bay — empty states & integer purity', () => {
     };
     visit(sf);
     expect(violations).toEqual([]);
-    expect(contentImports).toEqual(['@content/doctrineKits', '@content/systemModules', '@content/types', '@content/v07SimTypes', '@content/weaponPlanes', '@content/weaponUpgrades']);
+    expect(contentImports.sort()).toEqual(['@content/doctrineKits', '@content/systemModules', '@content/types', '@content/v07SimTypes', '@content/weaponPlanes', '@content/weaponUpgrades']);
   });
 });

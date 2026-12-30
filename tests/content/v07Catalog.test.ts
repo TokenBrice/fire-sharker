@@ -9,7 +9,7 @@
  *   - Refit schedules / par builds, 18 Doctrine Kits, `v07SimTypes` code tables,
  *   - `derivePilotStats` / `clampPilotResourcesToStats` caps across all 6 planes × all stat-mutating subsets + flag modules.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
@@ -412,28 +412,31 @@ function maskAt(m: PlaneMask, i: number, j: number): boolean {
   return i >= 0 && i < m.w && j >= 0 && j < m.h && m.data[j * m.w + i] === 1;
 }
 
-/** Silhouette IoU with both masks centred on their hitbox (sprite centre), `b` shifted by `(dx, dy)` 2× px. */
-function silhouetteIoU(a: PlaneMask, b: PlaneMask, dx: number, dy: number): number {
-  const halfW = PLANE_MAX_SIZE_2X + 16;
-  const halfH = PLANE_MAX_SIZE_2X + 16;
+// Translate the two centred masks into A's coordinates. Only the overlapping rectangle can
+// contribute to intersection. The total opaque area of each mask is translation invariant.
+function silhouetteIoU(a: PlaneMask, b: PlaneMask, dx: number, dy: number, totalArea: number): number {
+  const left = (a.w >> 1) - (b.w >> 1) + dx;
+  const top = (a.h >> 1) - (b.h >> 1) + dy;
+  const x0 = Math.max(0, left);
+  const x1 = Math.min(a.w, left + b.w);
+  const y1 = Math.min(a.h, top + b.h);
   let inter = 0;
-  let union = 0;
-  for (let y = -halfH; y < halfH; y++) {
-    for (let x = -halfW; x < halfW; x++) {
-      const av = maskAt(a, x + (a.w >> 1), y + (a.h >> 1));
-      const bv = maskAt(b, x - dx + (b.w >> 1), y - dy + (b.h >> 1));
-      if (av && bv) inter++;
-      if (av || bv) union++;
-    }
+  for (let y = Math.max(0, top); y < y1; y++) {
+    const ai = y * a.w;
+    const bi = (y - top) * b.w - left;
+    for (let x = x0; x < x1; x++) inter += a.data[ai + x]! & b.data[bi + x]!;
   }
-  return inter / union;
+  return inter / (totalArea - inter);
 }
 
 /** Best (worst-case) silhouette IoU over all integer translations within ±12 2× px. */
-function bestShiftIoU(a: PlaneMask, b: PlaneMask): number {
+function bestShiftIoU(a: PlaneMask, b: PlaneMask): { aligned: number; best: number } {
+  const area = a.data.reduce((sum, bit) => sum + bit, 0) + b.data.reduce((sum, bit) => sum + bit, 0);
   let best = 0;
-  for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) best = Math.max(best, silhouetteIoU(a, b, dx, dy));
-  return best;
+  for (let dy = -12; dy <= 12; dy++) {
+    for (let dx = -12; dx <= 12; dx++) best = Math.max(best, silhouetteIoU(a, b, dx, dy, area));
+  }
+  return { aligned: silhouetteIoU(a, b, 0, 0, area), best };
 }
 
 /** Raw AABB IoU of centred logical sprite rectangles. */
@@ -543,8 +546,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
       for (let j = i + 1; j < WEAPON_PLANE_ORDER.length; j++) {
         const a = WEAPON_PLANE_ORDER[i] as WeaponId;
         const b = WEAPON_PLANE_ORDER[j] as WeaponId;
-        const aligned = silhouetteIoU(masks.get(a) as PlaneMask, masks.get(b) as PlaneMask, 0, 0);
-        const best = bestShiftIoU(masks.get(a) as PlaneMask, masks.get(b) as PlaneMask);
+        const { aligned, best } = bestShiftIoU(masks.get(a)!, masks.get(b)!);
         const aabb = aabbIoU(a, b);
         rows.push(`${a.padEnd(11)} × ${b.padEnd(11)} aligned=${aligned.toFixed(3)} bestShift=${best.toFixed(3)} aabb=${aabb.toFixed(3)}`);
         expect(aligned, `${a}×${b} aligned`).toBeLessThanOrEqual(0.66);
@@ -556,9 +558,11 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
       }
     }
     expect(rows).toHaveLength(15);
-    console.log(
-      `[v07Catalog] plane IoU table (max aligned ${maxAligned.toFixed(3)}, best-shift ${maxBest.toFixed(3)}, aabb ${maxAabb.toFixed(3)}):\n  ${rows.join('\n  ')}`,
-    );
+    if (process.env.TEST_TELEMETRY === '1') {
+      console.log(
+        `[v07Catalog] plane IoU table (max aligned ${maxAligned.toFixed(3)}, best-shift ${maxBest.toFixed(3)}, aabb ${maxAabb.toFixed(3)}):\n  ${rows.join('\n  ')}`,
+      );
+    }
   });
 
   it('exports scanline spans and an SVG path consistent with the 2× mask', () => {
@@ -576,19 +580,6 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
     }
   });
 
-  it('planeHulls.ts is never imported by src/sim/** (unhashed render SSoT)', () => {
-    const offenders: string[] = [];
-    const walk = (dir: string): void => {
-      for (const name of readdirSync(dir)) {
-        const full = path.join(dir, name);
-        if (statSync(full).isDirectory()) walk(full);
-        else if (/\.tsx?$/.test(name) && /planeHulls/.test(readFileSync(full, 'utf8'))) offenders.push(full);
-      }
-    };
-    walk(path.join(ROOT, 'src', 'sim'));
-    expect(offenders).toEqual([]);
-    expect(Object.keys(CONTENT_REGISTRY)).not.toContain('planeHulls');
-  });
 });
 
 /* ------------------------------------------------------------------ */

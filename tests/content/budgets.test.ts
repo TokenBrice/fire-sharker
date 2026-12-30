@@ -141,6 +141,8 @@ const CONVERGENCE_RADIUS_PX: Readonly<Record<WeaponId, number>> = {
 /** Seeker flight distance: outside the launch-coast arc so the fixture exercises live missiles, not muzzle contact. */
 const SEEKER_PX = 110;
 
+const sampleCache = new Map<string, number>();
+
 /** Sim-delivered SubHp removed from a stationary target over the 600-tick window plus the in-flight drain. */
 function measureDps(opts: {
   readonly weaponId: WeaponId;
@@ -150,8 +152,12 @@ function measureDps(opts: {
   readonly focus?: boolean;
   readonly seed?: number;
 }): number {
-  const world = makeSoloWorld({ weaponId: opts.weaponId, level: opts.level, seed: opts.seed ?? 1 });
-  const target = spawnStationaryTarget(world, opts.distancePx ?? PB_PX, opts.radiusPx ?? TARGET_R_PX);
+  const { weaponId, level, distancePx = PB_PX, radiusPx = TARGET_R_PX, focus = false, seed = 1 } = opts;
+  const key = [weaponId, level, distancePx, radiusPx, focus, seed].join(':');
+  const cached = sampleCache.get(key);
+  if (cached !== undefined) return cached;
+  const world = makeSoloWorld({ weaponId, level, seed });
+  const target = spawnStationaryTarget(world, distancePx, radiusPx);
   const hp0 = target.hpSub;
   // INPUT_BIT.FOCUS is Precision Dodge only (zero weapon narrowing): FOCUS and UNFOC deliver identical volleys.
   const inputMask = INPUT_BIT.FIRE | (opts.focus ? INPUT_BIT.FOCUS : 0);
@@ -161,17 +167,13 @@ function measureDps(opts: {
     stepWorld(world, 0, 0, QUIET_REGISTRY);
   }
   expect(target.hpSub).toBeGreaterThan(0);
-  return hp0 - target.hpSub;
+  const removed = hp0 - target.hpSub;
+  sampleCache.set(key, removed);
+  return removed;
 }
 
-const sampleCache = new Map<string, number>();
 function baseSample(weaponId: WeaponId, level: WeaponLevel, distancePx: number = PB_PX, radiusPx: number = TARGET_R_PX): number {
-  const key = `base:${weaponId}:${level}:${distancePx}:${radiusPx}`;
-  const hit = sampleCache.get(key);
-  if (hit !== undefined) return hit;
-  const value = measureDps({ weaponId, level, distancePx, radiusPx });
-  sampleCache.set(key, value);
-  return value;
+  return measureDps({ weaponId, level, distancePx, radiusPx });
 }
 
 /** HP/s (100 SubHp = 1 HP) delivered over the window. */
@@ -309,12 +311,9 @@ describe('v0.7 W1 Exit Gate — 6 Weapons Lv 1->6, Tier Jumps & Emitted DPS', ()
       for (const weaponId of ALL_6_WEAPON_IDS) {
         const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
         for (let level = 1 as WeaponLevel; level < 6; level = (level + 1) as WeaponLevel) {
-          const current = focus
-            ? measureDps({ weaponId, level, distancePx: distPx, radiusPx: CONVERGENCE_RADIUS_PX[weaponId], focus })
-            : baseSample(weaponId, level, distPx, CONVERGENCE_RADIUS_PX[weaponId]);
-          const next = focus
-            ? measureDps({ weaponId, level: (level + 1) as WeaponLevel, distancePx: distPx, radiusPx: CONVERGENCE_RADIUS_PX[weaponId], focus })
-            : baseSample(weaponId, (level + 1) as WeaponLevel, distPx, CONVERGENCE_RADIUS_PX[weaponId]);
+          const sample = { weaponId, distancePx: distPx, radiusPx: CONVERGENCE_RADIUS_PX[weaponId], focus };
+          const current = measureDps({ ...sample, level });
+          const next = measureDps({ ...sample, level: (level + 1) as WeaponLevel });
           const jumpRatio = (next - current) / current;
           expect(
             jumpRatio,
@@ -328,7 +327,7 @@ describe('v0.7 W1 Exit Gate — 6 Weapons Lv 1->6, Tier Jumps & Emitted DPS', ()
   it('Precision Dodge (INPUT_BIT.FOCUS) delivers identical stationary DPS to Unfocused at every tier (D-023)', () => {
     for (const weaponId of ALL_6_WEAPON_IDS) {
       const distPx = weaponId === 'wpn_seeker' ? SEEKER_PX : PB_PX;
-      for (const level of [1, 3, 6] as const) {
+      for (const level of ALL_6_LEVELS) {
         const focused = measureDps({ weaponId, level, distancePx: distPx, radiusPx: CONVERGENCE_RADIUS_PX[weaponId], focus: true });
         expect(focused, `${weaponId} Lv${level} FOCUS`).toBe(baseSample(weaponId, level, distPx, CONVERGENCE_RADIUS_PX[weaponId]));
       }

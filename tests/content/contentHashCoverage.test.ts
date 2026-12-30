@@ -76,7 +76,7 @@ function listTsFiles(dir: string): string[] {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) out.push(...listTsFiles(full));
-    else if (entry.endsWith('.ts') && !entry.endsWith('.d.ts')) out.push(full);
+    else if (/\.tsx?$/.test(entry) && !entry.endsWith('.d.ts')) out.push(full);
   }
   return out;
 }
@@ -96,49 +96,69 @@ function resolveContentModule(specifier: string, fromFile: string): string | nul
   }
   const normalized = path.normalize(absolute);
   if (!normalized.startsWith(CONTENT_DIR + path.sep)) return null;
-  return normalized.slice(CONTENT_DIR.length + 1).replace(/\.ts$/, '').replace(/\/index$/, '');
+  return normalized.slice(CONTENT_DIR.length + 1).split(path.sep).join('/').replace(/\.tsx?$/, '').replace(/\/index$/, '');
 }
 
 interface ContentImport {
   readonly module: string;
   readonly typeOnly: boolean;
+  readonly names: readonly string[];
 }
 
-function isTypeOnlyImportClause(clause: ts.ImportClause | undefined, bindings: ts.NamedImportBindings | undefined): boolean {
+function isTypeOnlyImportClause(clause: ts.ImportClause | undefined): boolean {
   if (clause?.isTypeOnly) return true;
-  if (bindings === undefined) return true; // `import './x'` side-effect import: no bindings, nothing to hash
-  if (ts.isNamespaceImport(bindings)) return false;
-  return bindings.elements.every((el) => el.isTypeOnly);
+  // Side effects, a default binding (even alongside type specifiers), and namespaces are runtime imports.
+  if (!clause || clause.name) return false;
+  const bindings = clause.namedBindings;
+  return !!bindings && ts.isNamedImports(bindings) && bindings.elements.length > 0 && bindings.elements.every((el) => el.isTypeOnly);
 }
 
-/** Every `@content/*` (or relative `src/content`) import in a file, tagged type-only vs value-level. */
+/** Use the exported names, so local aliases cannot change the helper allowlist. */
 function contentImportsOfFile(file: string, sf: ts.SourceFile): ContentImport[] {
   const out: ContentImport[] = [];
-  for (const statement of sf.statements) {
-    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
-      const module = resolveContentModule(statement.moduleSpecifier.text, file);
-      if (module === null) continue;
-      out.push({ module, typeOnly: isTypeOnlyImportClause(statement.importClause, statement.importClause?.namedBindings) });
-      continue;
-    }
-    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined && ts.isStringLiteral(statement.moduleSpecifier)) {
-      const module = resolveContentModule(statement.moduleSpecifier.text, file);
-      if (module === null) continue;
-      const typeOnly = statement.isTypeOnly || (statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause) && statement.exportClause.elements.every((el) => el.isTypeOnly));
-      out.push({ module, typeOnly });
-    }
+  function add(specifier: ts.Expression, typeOnly: boolean, names: string[]): void {
+    if (!ts.isStringLiteralLike(specifier)) return;
+    const module = resolveContentModule(specifier.text, file);
+    if (module === null) return;
+    out.push({ module, typeOnly, names: typeOnly ? [] : names.length ? names : ['<side-effect>'] });
   }
+  function visit(node: ts.Node): void {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+      const names = clause?.name ? ['default'] : [];
+      if (bindings && ts.isNamespaceImport(bindings)) names.push('*');
+      else if (bindings) {
+        for (const el of bindings.elements) if (!el.isTypeOnly) names.push((el.propertyName ?? el.name).text);
+      }
+      add(node.moduleSpecifier, isTypeOnlyImportClause(clause), names);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      const clause = node.exportClause;
+      const elements = clause && ts.isNamedExports(clause) ? clause.elements : undefined;
+      const names = elements?.filter((el) => !el.isTypeOnly).map((el) => (el.propertyName ?? el.name).text) ?? ['*'];
+      add(node.moduleSpecifier, node.isTypeOnly || (!!elements?.length && names.length === 0), names);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      add(node.argument.literal, true, []);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0]) {
+      add(node.arguments[0], false, ['*']);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
   return out;
 }
 
-/** Value-level (runtime) content modules imported by `src/sim/**`. */
+function scanSimImports(): ContentImport[] {
+  return listTsFiles(SIM_DIR).flatMap((file) => contentImportsOfFile(file, parse(file, readFileSync(file, 'utf8'))));
+}
+
+let cachedImports: ContentImport[] | undefined;
+function simImports(): ContentImport[] {
+  return cachedImports ??= scanSimImports();
+}
+
 function simValueContentImports(): Set<string> {
-  const modules = new Set<string>();
-  for (const file of listTsFiles(SIM_DIR)) {
-    const sf = parse(file, readFileSync(file, 'utf8'));
-    for (const imp of contentImportsOfFile(file, sf)) if (!imp.typeOnly) modules.add(imp.module);
-  }
-  return modules;
+  return new Set(simImports().filter((imp) => !imp.typeOnly).map((imp) => imp.module));
 }
 
 interface BaseContentBinding {
@@ -155,8 +175,7 @@ interface RegistryAst {
   readonly keys: string[];
 }
 
-function registryAst(): RegistryAst {
-  const sf = parse(REGISTRY_PATH, readFileSync(REGISTRY_PATH, 'utf8'));
+function registryAst(sf: ts.SourceFile): RegistryAst {
   const importedLocals = new Map<string, string>();
   const localConsts = new Map<string, ts.VariableDeclaration>();
   const baseContent = new Map<string, ts.Expression>();
@@ -217,18 +236,15 @@ function simImportedTableModules(): string[] {
   return [...simValueContentImports()].filter((m) => !nonTables.has(m)).sort();
 }
 
-/** Every `src/content` module `registry.ts` imports (value or type), resolved to module keys. */
-function registryImportedModules(): Set<string> {
-  const sf = parse(REGISTRY_PATH, readFileSync(REGISTRY_PATH, 'utf8'));
-  return new Set(contentImportsOfFile(REGISTRY_PATH, sf).map((imp) => imp.module));
-}
+const registrySource = parse(REGISTRY_PATH, readFileSync(REGISTRY_PATH, 'utf8'));
+const ast = registryAst(registrySource);
+const registryImportedModules = new Set(contentImportsOfFile(REGISTRY_PATH, registrySource).map((imp) => imp.module));
 
 /* ------------------------------------------------------------------ */
 /* Binding-level AST checks                                            */
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
-  const ast = registryAst();
 
   it('BASE_CONTENT binds exactly the 20 live §2/v0.9 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables; Q4 hardened 4 tuning surfaces)', () => {
     expect(ast.keys).toEqual([
@@ -349,28 +365,16 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
     const keys = Object.keys(base);
     expect(keys).toEqual(ast.keys);
-    const mutatedKeys: string[] = [];
-    for (const key of keys) {
-      const clone = structuredClone(base) as unknown as Record<string, unknown>;
-      const table = clone[key];
-      if (isPrimitiveLeaf(table)) clone[key] = bumpLeaf(table);
-      else expect(mutateFirstLeaf(table), key).toBe(true);
-      const hash = computeContentHash(clone as unknown as Omit<ContentRegistry, 'contentHash'>);
-      expect(hash, key).not.toBe(CONTENT_HASH);
-      // Every other table is untouched: restoring the mutated table restores the hash.
-      expect(computeContentHash(base)).toBe(CONTENT_HASH);
-      mutatedKeys.push(key);
-    }
-    expect(mutatedKeys).toEqual(keys);
-    // Distinct tables mutate into distinct hashes (no table is shadowed by another).
     const hashes = new Set<number>();
     for (const key of keys) {
-      const clone = structuredClone(base) as unknown as Record<string, unknown>;
-      const table = clone[key];
-      if (isPrimitiveLeaf(table)) clone[key] = bumpLeaf(table);
-      else mutateFirstLeaf(table);
-      hashes.add(computeContentHash(clone as unknown as Omit<ContentRegistry, 'contentHash'>));
+      const table = structuredClone(base[key as keyof typeof base]);
+      if (!isPrimitiveLeaf(table)) expect(mutateFirstLeaf(table), key).toBe(true);
+      const hash = computeContentHash({ ...base, [key]: isPrimitiveLeaf(table) ? bumpLeaf(table) : table });
+      expect(hash, key).not.toBe(CONTENT_HASH);
+      hashes.add(hash);
     }
+    // The sweep must leave the shared registry intact and yield a distinct hash for every table.
+    expect(computeContentHash(base)).toBe(CONTENT_HASH);
     expect(hashes.size).toBe(keys.length);
   });
 
@@ -395,21 +399,18 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
     // Mutating any individual constant in each of the 4 surfaces shifts CONTENT_HASH.
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
     for (const k of Object.keys(SYSTEM_MODULE_PARAMS) as (keyof typeof SYSTEM_MODULE_PARAMS)[]) {
-      const clone = structuredClone(base);
-      (clone.systemModuleParams as Record<string, number>)[k] = SYSTEM_MODULE_PARAMS[k] + 1;
+      const clone = { ...base, systemModuleParams: { ...base.systemModuleParams, [k]: SYSTEM_MODULE_PARAMS[k] + 1 } };
       expect(computeContentHash(clone), `systemModuleParams.${k}`).not.toBe(CONTENT_HASH);
     }
     for (const k of expectedChassisKeys) {
-      const clone = structuredClone(base);
-      const rec = clone.chassisRuleParams as Record<string, number>;
-      rec[k] = rec[k]! + 1;
+      const value = base.chassisRuleParams[k as keyof typeof base.chassisRuleParams];
+      const clone = { ...base, chassisRuleParams: { ...base.chassisRuleParams, [k]: value + 1 } };
       expect(computeContentHash(clone), `chassisRuleParams.${k}`).not.toBe(CONTENT_HASH);
     }
-    const arcadeClone = structuredClone(base);
-    (arcadeClone as { arcadePureBossHpBps: number }).arcadePureBossHpBps = ARCADE_PURE_BOSS_HP_BPS + 1;
+    const arcadeClone = { ...base, arcadePureBossHpBps: ARCADE_PURE_BOSS_HP_BPS + 1 };
     expect(computeContentHash(arcadeClone), 'arcadePureBossHpBps').not.toBe(CONTENT_HASH);
 
-    const classicParClone = structuredClone(base);
+    const classicParClone = { ...base, classicParBuildByStage: structuredClone(base.classicParBuildByStage) };
     (classicParClone.classicParBuildByStage[0] as { parWeaponLevel: number }).parWeaponLevel += 1;
     expect(computeContentHash(classicParClone), 'classicParBuildByStage[0]').not.toBe(CONTENT_HASH);
   });
@@ -421,23 +422,26 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
     expect(computeContentHash(base)).toBe(CONTENT_HASH);
 
     // Mutating a single byte inside a Uint8Array tilemap changes the hash.
-    const byteClone = structuredClone(base);
-    const clonedTiles = byteClone.classicSectors!.classic_s1.tilemap!.tiles as Uint8Array;
+    const withTiles = (tiles: Uint8Array | readonly number[]) => {
+      const sectors = base.classicSectors!;
+      const stage = sectors.classic_s1;
+      return { ...base, classicSectors: { ...sectors, classic_s1: { ...stage, tilemap: { ...stage.tilemap!, tiles } } } };
+    };
+    const clonedTiles = tiles.slice() as Uint8Array;
+    const byteClone = withTiles(clonedTiles);
     clonedTiles[clonedTiles.length - 1] = (clonedTiles[clonedTiles.length - 1]! ^ 1) & 0xff;
     const hByte = computeContentHash(byteClone);
     expect(hByte).not.toBe(CONTENT_HASH);
     expect(computeContentHash(byteClone)).toBe(hByte);
 
     // Changing Uint8Array length changes the hash even when prefix bytes match.
-    const lenClone = structuredClone(base);
     const extended = new Uint8Array(clonedTiles.length + 1);
     extended.set(tiles);
-    (lenClone.classicSectors!.classic_s1.tilemap as { tiles: Uint8Array | readonly number[] }).tiles = extended;
+    const lenClone = withTiles(extended);
     expect(computeContentHash(lenClone)).not.toBe(CONTENT_HASH);
 
     // Uint8Array uses its own byte tag ('B'), distinct from a plain number[] ('A') with identical contents.
-    const arrClone = structuredClone(base);
-    (arrClone.classicSectors!.classic_s1.tilemap as { tiles: Uint8Array | readonly number[] }).tiles = Array.from(tiles);
+    const arrClone = withTiles(Array.from(tiles));
     expect(computeContentHash(arrClone)).not.toBe(CONTENT_HASH);
   });
 
@@ -450,6 +454,7 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
   it('render-only planeHulls is never imported by src/sim nor bound into BASE_CONTENT (hashed tables stay the only sim content surface)', () => {
     const imported = simValueContentImports();
     for (const module of RENDER_ONLY_CONTENT_MODULES) {
+      expect(simImports().some((imp) => imp.module === module), module + ' type or value import').toBe(false);
       expect(imported.has(module), `${module} sim import`).toBe(false);
       expect(ast.keys.includes(module), `${module} BASE_CONTENT key`).toBe(false);
       expect(Object.keys(CONTENT_REGISTRY).includes(module), `${module} CONTENT_REGISTRY key`).toBe(false);
@@ -462,8 +467,29 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 strict CONTENT_HASH gate', () => {
+  it.each([
+    ["import item from '@content/types'", ['default']],
+    ["import item, { type T } from '@content/types'", ['default']],
+    ["import * as items from '@content/types'", ['*']],
+    ["import '@content/types'", ['<side-effect>']],
+    ["import {} from '@content/types'", ['<side-effect>']],
+    ["async function load() { return import('../content/types.ts'); }", ['*']],
+    ["import { getWeaponTier as tier, type T } from '@content/types'", ['getWeaponTier']],
+    ["export { getWeaponTier as tier } from '@content/types'", ['getWeaponTier']],
+    ["import type T from '@content/types'", []],
+    ["import { type T } from '@content/types'", []],
+    ["type T = import('@content/types').T", []],
+  ] as const)('classifies %s', (source, names) => {
+    const file = path.join(SIM_DIR, 'fixture.tsx');
+    expect(contentImportsOfFile(file, parse(file, source))).toEqual([{ module: 'types', typeOnly: names.length === 0, names }]);
+  });
+
+  it('limits runtime imports from types to the four pure helpers', () => {
+    const names = simImports().filter((imp) => imp.module === 'types').flatMap((imp) => imp.names);
+    expect([...new Set(names)].sort()).toEqual(['getWeaponTier', 'isClassicSectorId', 'resolveCampaignOrder', 'resolveSectorDef']);
+  });
+
   it('v0.7 BASE_CONTENT hashes every sim-imported content table including flightPaths and threatRanks', () => {
-    const ast = registryAst();
     const imported = simValueContentImports();
     // Allowlist hygiene: every non-table entry must still exist as a sim runtime import, else prune it.
     for (const module of NON_TABLE_CONTENT_MODULES) {
@@ -472,7 +498,7 @@ describe('v0.7 strict CONTENT_HASH gate', () => {
     expect([...imported].sort()).toEqual([...NON_TABLE_CONTENT_MODULES]);
     for (const module of RENDER_ONLY_CONTENT_MODULES) {
       expect(imported.has(module), module).toBe(false);
-      expect(registryImportedModules().has(module), `${module} must stay out of registry.ts`).toBe(false);
+      expect(registryImportedModules.has(module), `${module} must stay out of registry.ts`).toBe(false);
       expect(ast.keys.includes(module), `${module} key`).toBe(false);
     }
     expect(simImportedTableModules().filter((m) => !ast.boundModules.has(m))).toEqual([]);

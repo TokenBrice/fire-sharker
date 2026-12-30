@@ -9,10 +9,7 @@
  *   Law 5 — Identity          a unique, non-empty `signature` verb tag
  *   Law 6 — D-084 Threat      every checked Core boss authors >= 1 Threat 3–5 mechanical escalation hook
  *
- * `validateBossAntiSlop`, `validateBossThreatEscalation`, `computeBossTopologyHash`, `findTopologyCollisions`,
- * `findSignatureCollisions` and `isBossAntiSlopChecked` are exported for sibling suites and the Wave 2–3 boss lanes.
- * A Core boss is exempt only while it sits in `PENDING_OVERHAUL_ALLOWLIST` AND declares no `antiSlop`; declaring
- * `antiSlop` opts any boss (Classic included) into Laws 1–5 (Law 6 is Core-only).
+ * All Core bosses are checked. Classic bosses opt into Laws 1–5 by declaring antiSlop.
  *
  * Law 2 / Law 3 / Law 4 accept a declared kind only when the boss rig contains the structure the sim actually reads
  * for it (`CONSEQUENCE_BACKING` / `ORIGIN_BACKING` / `SILHOUETTE_BACKING` spell out every mapping). Bare
@@ -43,10 +40,10 @@ import type {
 import { ENEMY_BULLET_MED_FX } from '@sim/constants';
 
 /* ------------------------------------------------------------------ */
-/* Scope: the 10 Core bosses, the Wave 0 pending allowlist & Classic   */
+/* Scope: the 10 Core bosses, Classic opt-ins                         */
 /* ------------------------------------------------------------------ */
 
-export const CORE_BOSS_IDS: readonly BossId[] = [
+const CORE_BOSS_IDS: readonly BossId[] = [
   'boss_s1_colossus',
   'boss_s2_dreadnought',
   'boss_s3_rail_fortress',
@@ -59,19 +56,12 @@ export const CORE_BOSS_IDS: readonly BossId[] = [
   'boss_s10_crimson_sovereign',
 ];
 
-/**
- * Wave 0: all 10 Core bosses started pending. Wave 2 removed S7–S10 and Wave 3A removed S1–S6.
- * All 10 Core bosses are now rebuilt on Boss Rig v2 and held strictly to Laws 1–6 — this set MUST stay empty!
- */
-export const PENDING_OVERHAUL_ALLOWLIST: ReadonlySet<BossId> = new Set<BossId>([]);
-
 function isCoreBossId(id: BossId): boolean {
   return CORE_BOSS_IDS.includes(id);
 }
 
-/** A boss is checked when it declares `antiSlop` or is a Core boss outside the pending allowlist. */
-export function isBossAntiSlopChecked(boss: BossDef, allowlist: ReadonlySet<BossId> = PENDING_OVERHAUL_ALLOWLIST): boolean {
-  return boss.antiSlop !== undefined || (isCoreBossId(boss.id) && !allowlist.has(boss.id));
+function isBossAntiSlopChecked(boss: BossDef): boolean {
+  return boss.antiSlop !== undefined || isCoreBossId(boss.id);
 }
 
 /* ------------------------------------------------------------------ */
@@ -199,7 +189,7 @@ function onDetachedBodyInPhase(part: BossPartDef, facts: BossRigFacts, holds: (p
  * the same causal machine under different names. Fields: motion kinds (root + per phase), body count, form count,
  * pose kinds, mechanic flags and the declared break-consequence set.
  */
-export function computeBossTopologyHash(boss: BossDef): string {
+function computeBossTopologyHash(boss: BossDef): string {
   const facts = computeRigFacts(boss);
   const consequences = sortedUnique(Object.values(boss.antiSlop?.consequences ?? {}).flat());
   return [
@@ -212,7 +202,7 @@ export function computeBossTopologyHash(boss: BossDef): string {
   ].join('|');
 }
 
-export interface AntiSlopCollision {
+interface AntiSlopCollision {
   readonly key: string;
   readonly bossIds: readonly BossId[];
 }
@@ -233,12 +223,12 @@ function findCollisions(bosses: readonly BossDef[], keyOf: (boss: BossDef) => st
 }
 
 /** Law 1: bosses sharing a topology signature. */
-export function findTopologyCollisions(bosses: readonly BossDef[]): AntiSlopCollision[] {
+function findTopologyCollisions(bosses: readonly BossDef[]): AntiSlopCollision[] {
   return findCollisions(bosses, computeBossTopologyHash);
 }
 
 /** Law 5: bosses declaring the same (trimmed) signature. Bosses without `antiSlop` are skipped. */
-export function findSignatureCollisions(bosses: readonly BossDef[]): AntiSlopCollision[] {
+function findSignatureCollisions(bosses: readonly BossDef[]): AntiSlopCollision[] {
   return findCollisions(bosses, (boss) => boss.antiSlop?.signature.trim() ?? null);
 }
 
@@ -513,13 +503,27 @@ function validateSilhouetteShifts(boss: BossDef, antiSlop: BossAntiSlopDef, fact
  * Law 6 (Core bosses only): at least one Threat 3–5 mechanical escalation hook — a part-break revenge, a
  * `minThreatRank >= 4` attack or a `threatTelegraph` tightening. Classic bosses that opt into `antiSlop` are exempt.
  */
-export function validateBossThreatEscalation(boss: BossDef): string[] {
+function validateBossThreatEscalation(boss: BossDef): string[] {
   if (!isCoreBossId(boss.id) || boss.antiSlop === undefined) return [];
+  const phases = [...boss.phases, ...(boss.enragePhases ?? [])];
   const attacks = [
     ...boss.parts.flatMap((part) => part.attacks),
-    ...[...boss.phases, ...(boss.enragePhases ?? [])].flatMap((phase) => phase.coreAttacks),
+    ...phases.flatMap((phase) => phase.coreAttacks),
   ];
+  // populateBeamFields discards telegraphs on ordinary bullets. Zones have their own resolver.
+  const invalid = attacks.filter((attack) =>
+    attack.threatTelegraph !== undefined && attack.zoneKind === undefined &&
+    attack.pattern !== 'beam' && attack.pattern !== 'rail_line' && attack.isBeam !== true,
+  );
+  if (invalid.length > 0) {
+    return invalid.map((attack) => '[Law 6/D-084] ' + boss.id + ': ignored threatTelegraph on ' + attack.pattern);
+  }
   const hook =
+    phases.some((phase) =>
+      phaseTetherEdges(phase).some((tether) => tether.threatTelegraph !== undefined) ||
+      phase.windEvent?.threatTelegraph !== undefined ||
+      phase.duel?.threatTelegraph !== undefined,
+    ) ||
     boss.parts.some((part) => part.onBreakRevenge !== undefined) ||
     attacks.some((attack) => (attack.minThreatRank ?? 0) >= 4) ||
     attacks.some((attack) => attack.threatTelegraph !== undefined);
@@ -538,7 +542,7 @@ export function validateBossThreatEscalation(boss: BossDef): string[] {
  * Returns every Law 2–6 violation of `boss` (empty = compliant). Law 1 is cross-boss: feed the checked bosses to
  * `findTopologyCollisions`; `findSignatureCollisions` covers the cross-boss half of Law 5.
  */
-export function validateBossAntiSlop(boss: BossDef): string[] {
+function validateBossAntiSlop(boss: BossDef): string[] {
   const antiSlop = boss.antiSlop;
   if (antiSlop === undefined) {
     return [`[D-079] ${boss.id}: declares no \`antiSlop\` metadata; signature, silhouetteShifts, consequences and origins are all missing`];
@@ -858,13 +862,10 @@ describe('D-079 Anti-Slop Laws — shipped boss content', () => {
   const allBosses: readonly BossDef[] = Object.values(BOSSES);
   const checkedBosses = (): readonly BossDef[] => allBosses.filter((boss) => isBossAntiSlopChecked(boss));
 
-  it('scopes the pending allowlist to existing Core boss ids only and keeps the Wave 2A bosses (S7–S9) out', () => {
+  it('requires all ten Core bosses to pass Laws 1–6', () => {
     expect(CORE_BOSS_IDS).toHaveLength(10);
-    // Wave 2 (S7–S10) and Wave 3A (S1–S6) completed the full Core overhaul: ZERO bosses remain allowlisted.
-    expect(PENDING_OVERHAUL_ALLOWLIST.size).toBe(0);
     for (const id of CORE_BOSS_IDS) {
       expect(BOSSES[id].id, `${id} must exist in BOSSES`).toBe(id);
-      expect(PENDING_OVERHAUL_ALLOWLIST.has(id), `${id} must not be allowlisted`).toBe(false);
       expect(isBossAntiSlopChecked(BOSSES[id]), `${id} must be held to Laws 1–6`).toBe(true);
     }
   });
@@ -895,14 +896,9 @@ describe('D-079 Anti-Slop Laws — shipped boss content', () => {
     }
   });
 
-  it('Laws 2–6: every checked boss (outside the allowlist, or declaring antiSlop) is compliant', () => {
+  it('Laws 2–6: every checked boss is compliant', () => {
     const violations = checkedBosses().flatMap((boss) => validateBossAntiSlop(boss));
     expect(violations).toEqual([]);
-  });
-
-  it('Law 6 / D-084: every checked Core boss outside the allowlist defines a Threat 3-5 escalation hook', () => {
-    const rewritten = checkedBosses().filter((boss) => isCoreBossId(boss.id) && !PENDING_OVERHAUL_ALLOWLIST.has(boss.id));
-    expect(rewritten.flatMap((boss) => validateBossThreatEscalation(boss))).toEqual([]);
   });
 
   it('Law 1 (Topology): no two checked bosses share a causal topology signature', () => {
@@ -919,17 +915,13 @@ describe('D-079 Anti-Slop Laws — shipped boss content', () => {
 /* ------------------------------------------------------------------ */
 
 describe('D-079 Anti-Slop Laws — validator proof on synthetic Boss Rig v2 bosses', () => {
-  it('checks a Core boss once it leaves the allowlist or declares antiSlop; Classic bosses opt in via antiSlop', () => {
+  it('always checks Core bosses and allows Classic bosses to opt in via antiSlop', () => {
     const minimal: BossAntiSlopDef = { signature: 'opt-in', silhouetteShifts: [], consequences: {}, origins: [] };
-    // Synthetic un-annotated Core boss tests allowlist exemption vs active enforcement.
     const { antiSlop: _omit, ...unannotatedCore } = BOSSES.boss_s1_colossus;
-    const syntheticAllowlist = new Set<BossId>(['boss_s1_colossus']);
-    expect(isBossAntiSlopChecked(unannotatedCore, syntheticAllowlist)).toBe(false);
-    expect(isBossAntiSlopChecked(unannotatedCore, new Set())).toBe(true);
-    expect(isBossAntiSlopChecked(patchBoss(unannotatedCore, { antiSlop: minimal }), syntheticAllowlist)).toBe(true);
+    expect(isBossAntiSlopChecked(unannotatedCore)).toBe(true);
+    expect(validateBossAntiSlop(unannotatedCore)).toHaveLength(1);
     const classic = BOSSES.boss_c10_mega_fortress;
     expect(isBossAntiSlopChecked(classic)).toBe(false);
-    expect(isBossAntiSlopChecked(classic, new Set())).toBe(false);
     expect(isBossAntiSlopChecked(patchBoss(classic, { antiSlop: minimal }))).toBe(true);
   });
 
@@ -1086,12 +1078,27 @@ describe('D-079 Anti-Slop Laws — validator proof on synthetic Boss Rig v2 boss
       parts: stripped.parts.map((part, index) => (index === 0 ? { ...part, attacks: [{ ...AIMED_VOLLEY, minThreatRank: 4 }] } : part)),
     });
     expect(validateBossThreatEscalation(withT4)).toEqual([]);
-    const withT5 = patchBoss(stripped, {
+    const withT5 = (attack: EnemyAttackDef) => patchBoss(stripped, {
       parts: stripped.parts.map((part, index) =>
-        index === 0 ? { ...part, attacks: [{ ...AIMED_VOLLEY, threatTelegraph: { bps: 6_000 } }] } : part,
+        index === 0 ? { ...part, attacks: [{ ...attack, threatTelegraph: { bps: 6_000 } }] } : part,
       ),
     });
-    expect(validateBossThreatEscalation(withT5)).toEqual([]);
+    expect(validateBossThreatEscalation(withT5(LOCKON_RAIL))).toEqual([]);
+    expect(validateBossThreatEscalation(withT5(MORTAR_ROUND))).toEqual([]);
+    expect(validateBossThreatEscalation(withT5(AIMED_VOLLEY))).toEqual([
+      '[Law 6/D-084] boss_s7_magma_behemoth: ignored threatTelegraph on aimed',
+    ]);
+
+    const threatTelegraph = { deltaTicks: 12 };
+    const tether = { ...syntheticPrismCage().phases.flatMap((phase) => phase.tethers ?? [])[0]!, threatTelegraph };
+    const windEvent = { ...wyrm.phases[1]!.windEvent!, threatTelegraph };
+    const duel = BOSSES.boss_s10_crimson_sovereign.phases.find((phase) => phase.duel)?.duel;
+    expect(duel).toBeDefined();
+    for (const extras of [{ tetherAttack: tether }, { tethers: [tether] }, { windEvent }, { duel: { ...duel!, threatTelegraph } }]) {
+      const enrage = { ...synthPhase(1_000, [], extras), survivingPartId: WYRM.core, variantIndex: 0 };
+      const boss = patchBoss(stripped, { enragePhases: [enrage] });
+      expect(validateBossThreatEscalation(boss)).toEqual([]);
+    }
     // Law 6 is Core-only: a Classic boss that opts into antiSlop is not forced into a Threat hook.
     const classic = patchBoss(BOSSES.boss_c10_mega_fortress, {
       antiSlop: { signature: 'classic-opt-in', silhouetteShifts: [], consequences: {}, origins: [] },

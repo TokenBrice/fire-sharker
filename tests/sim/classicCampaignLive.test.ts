@@ -604,7 +604,9 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I
     const { world } = first;
     const stage = first.stages[0]!;
     const summary = stageSummary(stage);
-    console.log(`[classicCampaignLive] stage1 ${STAGE1_WEAPON}: total=${world.tick}t ${summary} peakBullets=${stage.peakBullets}`);
+    if (process.env.TEST_TELEMETRY === '1') {
+      console.log(`[classicCampaignLive] stage1 ${STAGE1_WEAPON}: total=${world.tick}t ${summary} peakBullets=${stage.peakBullets}`);
+    }
     expect(world.phase, summary).toBe('Victory');
     expect(first.snapshotTick).toBe(-1);
     expect(first.stages, summary).toHaveLength(1);
@@ -726,7 +728,9 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
     it(`${weaponId}: clears classic_s1 -> ... -> classic_s10 -> Victory (trueClear), all 9 unique bosses (S1 no-boss), ZERO timeouts, all 9 Refit Bays auto-resolved, pure Score banked at every hand-over`, { timeout: 180_000 }, () => {
       const flight = flightFor(weaponId);
       const { world } = flight;
-      console.log(telemetryLine(weaponId, flight));
+      if (process.env.TEST_TELEMETRY === '1') {
+        console.log(telemetryLine(weaponId, flight));
+      }
       const summary = `${weaponId} [${flight.stages.map(stageSummary).join(' ')}]`;
       expect(world.phase, summary).toBe('Victory');
       expect(flight.snapshotTick).toBe(-1);
@@ -891,9 +895,11 @@ describe('Classic 10-Stage Campaign — (c) All-10-Stage Live Tilemap Alignment 
       expect(stats.weldedTicks, label).toBeGreaterThanOrEqual(60);
       expect(stats.maxActive, label).toBeGreaterThan(0);
       expect(smoke.world.boss.active, label).toBe(false);
-      console.log(
-        `[classicCampaignLive] smoke ${sectorId} (${meta.displayName}): tick=${smoke.world.tick} spawned=${stats.spawned} ground=${stats.groundSpawned} (sea=${stats.seaSpawned}, bridge=${stats.bridgeSpawned}) spline=${stats.splineSpawned} linkedHulls=${stats.linkedHulls} linkedMounts=${stats.linkedMounts} weldedTicks=${stats.weldedTicks} maxActive=${stats.maxActive}`,
-      );
+      if (process.env.TEST_TELEMETRY === '1') {
+        console.log(
+          `[classicCampaignLive] smoke ${sectorId} (${meta.displayName}): tick=${smoke.world.tick} spawned=${stats.spawned} ground=${stats.groundSpawned} (sea=${stats.seaSpawned}, bridge=${stats.bridgeSpawned}) spline=${stats.splineSpawned} linkedHulls=${stats.linkedHulls} linkedMounts=${stats.linkedMounts} weldedTicks=${stats.weldedTicks} maxActive=${stats.maxActive}`,
+        );
+      }
     });
   }
 
