@@ -658,6 +658,28 @@ it('keeps the Classic S2 practice approach through the entire clear and forgets 
   expect(stageRowAt(-0.5, 256)).toEqual(stageRowAt(-1, 256));
 });
 
+it('rejects malformed RGB strings, out-of-range palette references and unresolved sea codes', async () => {
+  const kit = stageTileKit('classic_s2')!;
+  const { tileset, map } = await kit.def.load();
+  const decode = (patch: Partial<StageTilesetJson>) => decodeStageTiles(kit, { tileset: { ...tileset, ...patch }, map });
+  for (const color of ['#abc', 'abcdef', '#gg0000', '#112233ff']) {
+    expect(() => decode({ colors: [color, ...tileset.colors.slice(1)] })).toThrow(/palette/);
+  }
+  const bytes = Buffer.from(tileset.tiles, 'base64');
+  for (const code of [tileset.colors.length + 1, SPECIAL_BASE + SEA_ZONES, SPECIAL_BASE + SPECIAL_COUNT]) {
+    bytes[0] = code;
+    expect(() => decode({ tiles: bytes.toString('base64') })).toThrow(/tile code/);
+  }
+  for (const value of [0, tileset.colors.length + 1, -SEA_ZONES - 1, 65535]) {
+    const lut = [...tileset.sea.lut];
+    lut[SEA_FRAMES - 1] = value;
+    expect(() => decode({ sea: { ...tileset.sea, lut } })).toThrow(/code/);
+  }
+  const patterns = Buffer.from(tileset.sea.patterns, 'base64');
+  patterns[0] = tileset.colors.length + 1;
+  expect(() => decode({ sea: { ...tileset.sea, patterns: patterns.toString('base64') } })).toThrow(/pattern/);
+});
+
 it('rejects malformed dimensions, truncated data and out-of-range tile indices without caching', async () => {
   const kit = stageTileKit('classic_s2')!;
   const { tileset, map } = await kit.def.load();

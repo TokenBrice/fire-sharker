@@ -13,7 +13,7 @@
 import type { SectorTilemapDef } from '@content/types';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { fetchAsset, withLoadTimeout } from '../../loadTimeout';
-import { GLINT_CELL, GLINT_CHANCE, MAP_COLS, SEA_FRAMES, SEA_ZONES, TILE, type SeaFx } from './geometry';
+import { GLINT_CELL, GLINT_CHANCE, MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, TILE, type SeaFx } from './geometry';
 import { EXTRA_SEA_BANDS, SEA_ARENAS } from './arenas';
 
 /** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
@@ -614,15 +614,35 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
     return cells;
   };
   const colors = tileset.colors;
+  if (!Array.isArray(colors) || !colors.length || colors.length >= SPECIAL_BASE) throw new Error('Invalid stage palette');
+  for (const color of colors) {
+    if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Invalid stage palette color');
+  }
   const palette32 = new Uint32Array(colors.length + 1);
   for (let i = 0; i < colors.length; i++) {
     const v = parseInt(colors[i]!.slice(1, 7), 16);
     palette32[i + 1] = (0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff)) >>> 0;
   }
   const sj = tileset.sea;
+  const patterns = b64(sj.patterns, sj.size * sj.size * sj.variants * SEA_FRAMES * SEA_ZONES);
+  if (!Array.isArray(sj.lut) || sj.lut.length !== SPECIAL_COUNT * SEA_FRAMES) throw new Error('Invalid sea lookup length');
+  // resolveSea reads a direct palette index or -(zone + 1) for every frame. Zero marks unused slots.
+  const validCodes = new Uint8Array(256);
+  validCodes.fill(1, 1, colors.length + 1);
+  for (let slot = 0; slot < SPECIAL_COUNT; slot++) {
+    let used = true;
+    for (let frame = 0; frame < SEA_FRAMES; frame++) {
+      const v = sj.lut[slot * SEA_FRAMES + frame]!;
+      if (!Number.isInteger(v) || v < -SEA_ZONES || v > colors.length) throw new Error('Invalid sea lookup code');
+      if (v === 0) used = false;
+    }
+    if (used) validCodes[SPECIAL_BASE + slot] = 1;
+  }
+  for (const code of tiles) if (!validCodes[code]) throw new Error('Invalid stage tile code');
+  for (const code of patterns) if (!code || code > colors.length) throw new Error('Invalid sea pattern code');
   const o = kit.options;
   const sea: SeaFx = {
-    size: sj.size, variants: sj.variants, patterns: b64(sj.patterns, sj.size * sj.size * sj.variants * SEA_FRAMES * SEA_ZONES), lut: Int16Array.from(sj.lut), glint: sj.glint,
+    size: sj.size, variants: sj.variants, patterns, lut: Int16Array.from(sj.lut), glint: sj.glint,
     glintCell: o.glintCell, glintChance: o.glintChance,
   };
   // b1: decode Core v4 chunk-map payload when present

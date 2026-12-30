@@ -223,11 +223,8 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   });
 
   const handoff = useRef<NavHandoff>({ handledKey: null }).current;
-  /** Set by the first real input, after which late-loading saved selections no longer replace the pilot's. */
+  /** Only aircraft choices and READY actions take precedence over the saved aircraft. */
   const userInteractedRef = useRef(false);
-  const noteInteraction = useCallback(() => {
-    userInteractedRef.current = true;
-  }, []);
 
   const deck = useDualCursorNav({
     itemCount: DECK_COUNT,
@@ -237,8 +234,10 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
     p2Sources: p2DeckSources,
     p1Active: p1DrivesDeck,
     handoff,
-    onInput: noteInteraction,
-    onConfirm: () => actions.playUiCue('ui_confirm'),
+    onConfirm: () => {
+      userInteractedRef.current = true;
+      actions.playUiCue('ui_confirm');
+    },
     onCancel: () => actions.playUiCue('ui_cancel'),
     onEdge: (player: PlayerSlot, dir: NavDir) => {
       if (player === 'p1' && (dir === 'up' || dir === 'down')) {
@@ -263,8 +262,18 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   const deckRef = useRef(deck);
   deckRef.current = deck;
 
+  // Detect actual cursor moves while loading, excluding the automatic hand-off on a mode change.
+  const deckDefaults = useRef({ p1: deck.state.p1.index, p2: deck.state.p2.index });
+  useEffect(() => {
+    const defaults = deckDefaults.current;
+    if (!storageReady && (deck.state.p1.index !== defaults.p1 || deck.state.p2.index !== defaults.p2)) {
+      userInteractedRef.current = true;
+    }
+  }, [storageReady, deck.state.p1.index, deck.state.p2.index]);
+
   // Seed both deck cursors from the saved planes once they have loaded.
   const seeded = useRef(false);
+  const seededAtRender = seeded.current;
   useEffect(() => {
     if (seeded.current || !storageReady) return;
     seeded.current = true;
@@ -401,7 +410,6 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
     enabled: navEnabled,
     suspended: p1DrivesDeck,
     handoff,
-    onInput: noteInteraction,
     ...(coop ? { sources: bindings.p1.sources } : {}),
     initialIndex: Math.max(0, indexOfKey(initialKey)),
     zoneLinks: coop ? TITLE_ZONES : TITLE_ZONES_SOLO,
@@ -414,8 +422,10 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
     },
     onAlt2: toggleMode,
     onBlocked: () => cue('ui_error'),
-    onFocusChange: () => {
-      if (!quietFocus.current) cue('ui_nav');
+    onFocusChange: index => {
+      if (quietFocus.current) return;
+      if (!coop && index < DECK_COUNT && index !== soloPick) userInteractedRef.current = true;
+      cue('ui_nav');
     },
   });
   const navRef = useRef(nav);
@@ -464,6 +474,8 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
 
   // Saved selections arrived after the first render: show them, unless the pilot already started choosing.
   const hydrated = useRef(storageReady);
+  // The effects below still see the old cursors during the commit that seeds the saved choices.
+  const hydratingNow = !hydrated.current && storageReady;
   useEffect(() => {
     if (hydrated.current || !storageReady) return;
     hydrated.current = true;
@@ -487,15 +499,19 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   // 2P hand-off: the single cursor entering the deck (DOWN from submode / UP from launch) gives P1 to the
   // dual cursor. `setIndex` is ignored for a READY-locked pilot, so a lock never detaches.
   useEffect(() => {
-    if (!coop || p1InDeck || !focusEnabled || focusedIndex >= DECK_COUNT) return;
+    if (hydratingNow || !coop || p1InDeck || !focusEnabled || focusedIndex >= DECK_COUNT) return;
+    deckDefaults.current.p1 = focusedIndex;
     deck.dispatch({ type: 'setIndex', player: 'p1', index: focusedIndex });
     setP1InDeck(true);
-  }, [coop, p1InDeck, focusEnabled, focusedIndex, deck]);
+  }, [hydratingNow, coop, p1InDeck, focusEnabled, focusedIndex, deck]);
 
   // While P1 drives the deck, mirror its card into the single cursor (zone memory / hand-back target).
   useEffect(() => {
-    if (coop && p1InDeck && deck.state.p1.index !== focusedIndex) setFocusedIndex(deck.state.p1.index);
-  }, [coop, p1InDeck, deck.state.p1.index, focusedIndex, setFocusedIndex]);
+    if (!seededAtRender || !coop || !p1InDeck || deck.state.p1.index === focusedIndex) return;
+    quietFocus.current = true;
+    setFocusedIndex(deck.state.p1.index);
+    quietFocus.current = false;
+  }, [seededAtRender, coop, p1InDeck, deck.state.p1.index, focusedIndex, setFocusedIndex]);
 
   // Leaving 2P: the single cursor owns everything again.
   useEffect(() => {
@@ -529,6 +545,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   };
 
   const toggleP1Ready = (): void => {
+    userInteractedRef.current = true;
     if (deck.state.p1.confirmed) {
       cue('ui_cancel');
       deck.dispatch({ type: 'cancel', player: 'p1' });
@@ -541,6 +558,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   const onDeckActivate = (i: number): void => {
     const weaponId = WEAPON_PLANE_ORDER[i] as WeaponId;
     if (!coop) {
+      userInteractedRef.current = true;
       setSoloPick(i);
       if (!touch) launch(weaponId);
       return;
@@ -552,6 +570,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
       return;
     }
     if (!deck.state.p1.confirmed) {
+      userInteractedRef.current = true;
       cue('ui_confirm');
       deck.dispatch({ type: 'batch', actions: [{ type: 'setIndex', player: 'p1', index: i }, { type: 'confirm', player: 'p1' }] });
     } else {
@@ -598,7 +617,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
       data-sortie-kind={kind}
       data-p1-in-deck={coop && p1InDeck ? 'true' : 'false'}
     >
-      <div className={cx('fs-frame fs-title-frame fs-fd-frame', touchDeck && 'fs-touch-deck')} ref={containerRef} onClickCapture={noteInteraction} data-testid="flight-deck">
+      <div className={cx('fs-frame fs-title-frame fs-fd-frame', touchDeck && 'fs-touch-deck')} ref={containerRef} data-testid="flight-deck">
         <V8TitleHeroBackdrop />
         <i className="fs-frame-corner is-tl" aria-hidden="true" />
         <i className="fs-frame-corner is-tr" aria-hidden="true" />
@@ -968,7 +987,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
                 blocked={!coop && launchBlocked}
                 reducedFlash={settings.reducedFlash}
                 previewPaused={attractOpen}
-                onBlocked={() => cue('ui_error')}
+                onBlocked={() => {
+                  // A different card can still be selected while launch is waiting for storage.
+                  if (!storageReady && i !== soloPick) setFocusedIndex(i);
+                  cue('ui_error');
+                }}
                 onHover={(on) => setHover((h) => (on ? i : h === i ? null : h))}
                 onActivate={() => onDeckActivate(i)}
               />

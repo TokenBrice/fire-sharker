@@ -29,6 +29,7 @@ import {
   consumeStageTileData,
   prefetchStageTiles,
   releaseStageTileCaches,
+  setStageTileRetryDelayMsForTest,
   stageTileKitPending,
   stageJsonLoader,
   decodedStageTileSector,
@@ -132,6 +133,7 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
 
   afterEach(() => {
     releaseStageTileCaches();
+    setStageTileRetryDelayMsForTest(null);
     setV8PackRetryDelayMsForTest(null);
     setV8PackLoaderForTest(null);
     resetV8PackCacheForTest();
@@ -197,6 +199,24 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
     expect(load).toHaveBeenCalledOnce();
     releaseStageTileCaches();
     expect(decodedStageTileSector()).toBeNull();
+  });
+
+  it('rejects an empty palette in both cache paths and retries the same sector with valid data', async () => {
+    const id = 'classic_s8';
+    const bad = { ...CLASSIC_S8_SOURCES, tileset: { ...CLASSIC_S8_SOURCES.tileset, colors: [] } };
+    const load = vi.fn<StageTileKitDef['load']>().mockResolvedValue(bad);
+    overrideKit(id, load);
+    setStageTileRetryDelayMsForTest(0);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    prefetchStageTiles(id);
+    expect(await loadStageTiles(id)).toBeNull();
+    expect(consumeStageTileData(id)).toBeNull();
+    expect(warn).toHaveBeenCalledOnce();
+
+    load.mockResolvedValue(CLASSIC_S8_SOURCES);
+    const recovered = await loadStageTiles(id);
+    expect(recovered?.palette32.length).toBe(CLASSIC_S8_SOURCES.tileset.colors.length + 1);
+    expect(peekStageTileData(id)).toBe(recovered);
   });
 
   it('ignores unknown kits and aborts the sibling fetch on a fast failure', async () => {

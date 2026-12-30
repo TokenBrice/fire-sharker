@@ -339,11 +339,16 @@ function inspectSprite(sheet: { width: number; data: Uint8Array }, e: Entry) {
 }
 
 describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSets (8/9/16), living rigs & dossiers', () => {
-  const dmgCountsByTier: Record<1 | 2 | 3, Set<number>> = { 1: new Set(), 2: new Set(), 3: new Set() };
+  const packs = new Map(CASES.map(c => [c, loadPack(c.dir)]));
+  function damageCounts(c: BossPackCase) {
+    const { sheet, byId } = packs.get(c)!;
+    const opaque = (tier: number) => inspectSprite(sheet, byId.get(`${c.dmgPrefix}${tier}`)!).opaque;
+    return [opaque(1), opaque(2), opaque(3)] as const;
+  }
 
   for (const c of CASES) {
     describe(`${c.dir} (${c.bossId} — ${c.canonicalName})`, () => {
-      const { packDir, manifestRaw, manifest, pngRaw, sheet, byId } = loadPack(c.dir);
+      const { packDir, manifestRaw, manifest, pngRaw, sheet, byId } = packs.get(c)!;
       const mapping = resolveV8Mapping([manifest], () => false);
       const hasResolvedSprite = (id: string): boolean => byId.has(id) || byId.has(mapping.aliases.get(id) ?? '');
 
@@ -465,16 +470,11 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
         }
 
         // Progressive damage tiers: cumulative growth, dmg_3 >= 450 px opening, unique per boss.
-        const d1 = inspectSprite(sheet, byId.get(`${c.dmgPrefix}1`)!).opaque;
-        const d2 = inspectSprite(sheet, byId.get(`${c.dmgPrefix}2`)!).opaque;
-        const d3 = inspectSprite(sheet, byId.get(`${c.dmgPrefix}3`)!).opaque;
+        const [d1, d2, d3] = damageCounts(c);
         expect(d1).toBeGreaterThan(200);
         expect(d2).toBeGreaterThan(d1);
         expect(d3).toBeGreaterThan(d2);
         expect(d3, `${c.dir} dmg_3 opening >= 450 px`).toBeGreaterThanOrEqual(450);
-        dmgCountsByTier[1].add(d1);
-        dmgCountsByTier[2].add(d2);
-        dmgCountsByTier[3].add(d3);
 
         // 6-frame smoke, soot, bigsoot + scorch + debris + sparks.
         for (let k = 0; k < 6; k++) {
@@ -622,9 +622,11 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
 
   it('cross-boss gates: distinct fracture slopes, unique damage counts, S9 carriage-wreck tracking & S10 3-form isolation + stateless purity', () => {
     expect(new Set(CASES.map((c) => c.fractureSlope)).size).toBe(4);
-    expect(dmgCountsByTier[1].size, 'unique dmg_1 px counts across S7-S10').toBe(4);
-    expect(dmgCountsByTier[2].size, 'unique dmg_2 px counts across S7-S10').toBe(4);
-    expect(dmgCountsByTier[3].size, 'unique dmg_3 px counts across S7-S10').toBe(4);
+    const counts = CASES.map(damageCounts);
+    for (const tier of [1, 2, 3]) {
+      const unique = new Set(counts.map(row => row[tier - 1]));
+      expect(unique.size, `unique dmg_${tier} px counts across S7-S10`).toBe(CASES.length);
+    }
 
     // S9 Gatekeeper side-trench carriage wreck tracks last-live offset from lastPartOffset (never snaps back to fallback).
     const s9Out: BossOverlaySprite[] = [];

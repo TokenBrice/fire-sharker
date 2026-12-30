@@ -18,6 +18,7 @@
 import type { BossId, SectorId } from '@content/types';
 import { SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import type { SimEvent } from '@sim/state/events';
+import { nextLiveBullet } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { V04_PRESENTATION, type RenderLayerId } from './palette';
 
@@ -372,10 +373,7 @@ interface InternalBannerSlot {
 /** True iff at least one active enemy projectile/beam/ordnance exists on the playfield. */
 export function hasActiveEnemyBullets(world: Readonly<WorldState>): boolean {
   const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
-    if (bullets[i]!.active) return true;
-  }
-  return false;
+  return nextLiveBullet(bullets, 0) < bullets.length;
 }
 
 function emptySlot(layer: BannerLayer): InternalBannerSlot {

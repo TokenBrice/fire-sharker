@@ -497,10 +497,23 @@ it('lets both pilots leave a finished run without a wingmate-left notice', async
   await waitUntil(() => roomsHandle.roomCount() === 0);
 });
 
-it('rejects a 17th draft in one tick window, so a flood cannot evict reconnect history', async () => {
+it('keeps both pilots playing after repeated Refit Bay picks and cancellations at a frozen tick', async () => {
   const { host, guest } = await launchedPair();
-  for (let seq = 1; seq <= 17; seq++) host.send({ type: 'draft', seq, tick: 0, action: 'reroll' });
-  for (let id = 1; id <= 16; id++) expect(await guest.read('event')).toMatchObject({ id, kind: 'draft' });
+  let seq = 0;
+  for (let cycle = 0; cycle < 12; cycle++) {
+    for (const action of ['pick_0', 'swap_cancel']) {
+      host.send({ type: 'draft', seq: ++seq, tick: 0, action });
+      expect(await guest.read('event')).toMatchObject({ id: seq, kind: 'draft', tick: 0, action });
+    }
+  }
+  host.send({ type: 'input', seq: ++seq, tick: 0, mask: 0 });
+  expect(await guest.read('event')).toMatchObject({ id: seq, kind: 'input', tick: 0 });
+});
+
+it('rejects a 129th draft in one tick window, so a flood cannot evict reconnect history', async () => {
+  const { host, guest } = await launchedPair();
+  for (let seq = 1; seq <= 129; seq++) host.send({ type: 'draft', seq, tick: 0, action: 'reroll' });
+  for (let id = 1; id <= 128; id++) expect(await guest.read('event')).toMatchObject({ id, kind: 'draft' });
   expect((await guest.read('end')).reason).toBe('Draft limit exceeded.');
 });
 

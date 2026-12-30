@@ -1252,6 +1252,49 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
       expect(guest.drain('event')).toMatchObject([{ id: 1, pilot: 0, mask: 4 }]);
     });
 
+    it('keeps the other pilot attached when deleting the room fails', async () => {
+      const { guest, storage, hostServer, guestServer, say, snapshot } = await launch(createTestEnv());
+      const attachment = guestServer.deserializeAttachment();
+      storage.beforeWrite = op => {
+        if (op === 'delete') throw new Error('Simulated delete failure');
+      };
+      await expect(say(hostServer, { type: 'leave' })).rejects.toThrow('delete failure');
+      expect(hostServer.deserializeAttachment()).toEqual({ closed: true });
+      expect(guestServer.deserializeAttachment()).toEqual(attachment);
+      expect(guest.drain('end')).toEqual([]);
+      storage.beforeWrite = undefined;
+      await say(guestServer, { type: 'ping', t: 1 });
+      expect(guest.next('pong')).toMatchObject({ t: 1 });
+      expect(guestServer.closeCalls).toEqual([]);
+      expect(snapshot().rooms[0]!.slots).toMatchObject([{ connected: false }, { connected: true }]);
+    });
+
+    it('closes a broken socket only once when its end packet fails', async () => {
+      const { host, guestServer } = await launch(createTestEnv());
+      guestServer.throwOnSend = true;
+      await host.send({ type: 'leave' });
+      expect(guestServer.closeCalls).toEqual([{ code: 1000 }]);
+      expect(guestServer.deserializeAttachment()).toEqual({ closed: true });
+    });
+
+    it.each(['error', 'close'])('sends one close frame when %s arrives first', async first => {
+      const t = createTestEnv();
+      const { code, host, guestServer } = await launch(t);
+      const { instance } = t.getDo(code);
+      guestServer.readyState = 2;
+      const close = () => instance.webSocketClose(guestServer, 1001, 'going away');
+      const error = () => instance.webSocketError(guestServer);
+      if (first === 'error') {
+        await error();
+        await close();
+      } else {
+        await close();
+        await error();
+      }
+      expect(guestServer.closeCalls).toEqual([first === 'error' ? { code: 1000 } : { code: 1001, reason: 'going away' }]);
+      expect(host.drain('state')).toMatchObject([{ connected: [true, false] }]);
+    });
+
     it('still delivers a saved event when scheduling the alarm fails, and schedules it on the next message', async () => {
       let clock = 100_000;
       const { host, guest, storage, hostServer, say } = await launch(createTestEnv({ now: () => clock }));
@@ -1479,17 +1522,17 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
       expect(storage.map.size).toBe(0);
     });
 
-    it('caps drafts at 16 per 32 accepted ticks, across eviction', async () => {
+    it('caps drafts at 128 per 32 accepted ticks, across eviction', async () => {
       const t = createTestEnv();
       const { host, guest, code } = await launch(t);
       let seq = 0;
       const draft = (tick: number) => host.send({ type: 'draft', seq: ++seq, tick, action: 'pick_0' });
-      for (let i = 0; i < 16; i++) await draft(0);
+      for (let i = 0; i < 128; i++) await draft(0);
       for (let tick = 0; tick < 32; tick++) {
         await host.send({ type: 'input', seq: ++seq, tick, mask: 0 });
       }
-      for (let i = 0; i < 16; i++) await draft(32 - i);
-      expect(guest.drain('event')).toHaveLength(64);
+      for (let i = 0; i < 128; i++) await draft(32 - (i % 32));
+      expect(guest.drain('event')).toHaveLength(288);
       t.evictDo(code);
       await draft(32);
       expect(guest.next('end').reason).toBe('Draft limit exceeded.');

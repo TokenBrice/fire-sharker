@@ -25,7 +25,8 @@ const MAX_CODE_ATTEMPTS = 8;
 // A pilot can lead its wingmate by at most 32 ticks, so capping drafts per 32 ticks of that pilot's own
 // input keeps a flood from evicting the inputs a disconnected wingmate still has to replay.
 const DRAFT_WINDOW_TICKS = 32;
-const MAX_DRAFTS_PER_WINDOW = 16;
+// Refit Bay freezes the tick while pilots can repeatedly pick and cancel a swap.
+const MAX_DRAFTS_PER_WINDOW = 128;
 export const MAX_PAYLOAD_BYTES = 2048;
 const utf8 = new TextEncoder();
 

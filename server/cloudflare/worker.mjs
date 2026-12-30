@@ -27,18 +27,6 @@ const INTERNAL_HEADER_CODE = 'x-coop-room-code';
 const INTERNAL_HEADER_LIMIT = 'x-coop-create-limit';
 const INTERNAL_HEADER_WINDOW = 'x-coop-create-window-ms';
 
-function safeClose(ws, code) {
-  try {
-    if (code === 1000 || code === 1008 || (typeof code === 'number' && code >= 3000 && code <= 4999)) {
-      ws.close(code);
-    } else {
-      ws.close(1000);
-    }
-  } catch {
-    /* Already closed or closing. */
-  }
-}
-
 function textResponse(body, status, extraHeaders = undefined) {
   return new Response(body, {
     status,
@@ -249,8 +237,20 @@ export class CoopRooms {
     this.hydrated = false;
     this.hub = this.createHub();
     for (const server of offender ? new Set([offender, ...orphaned]) : orphaned) {
-      this.markAttachmentClosed(server);
-      safeClose(server, 1000);
+      this.closeOnce(server);
+    }
+  }
+
+  // A CLOSING socket can still need its first reciprocal close, even after hibernation.
+  closeOnce(ws, code = 1000, reason = undefined) {
+    if (this.closingSockets.has(ws)) return;
+    this.closingSockets.add(ws);
+    this.markAttachmentClosed(ws);
+    if (ws.readyState === 3) return;
+    try {
+      ws.close(code, reason);
+    } catch {
+      /* Already closed or closing. */
     }
   }
 
@@ -258,8 +258,9 @@ export class CoopRooms {
     const broken = new Set();
     for (const op of outbox) {
       if (op.kind === 'close') {
+        broken.delete(op.server);
         op.entry.wireClosed = true;
-        safeClose(op.server, op.code);
+        this.closeOnce(op.server, op.code);
       } else if (!op.entry.wireClosed) {
         try {
           op.server.send(op.text);
@@ -272,7 +273,7 @@ export class CoopRooms {
     }
     // Only after the whole batch, so the resulting disconnect state follows it on every other socket.
     for (const server of broken) {
-      safeClose(server, 1000);
+      this.closeOnce(server);
       await this.cleanupConnection(server);
     }
   }
@@ -292,6 +293,7 @@ export class CoopRooms {
     const close = (code) => {
       entry.open = false;
       this.activeOutbox.push({ kind: 'close', server, entry, code });
+      // Detach from the provisional hub now. Its attachment stays live until the outbox commits.
       this.detachConnectionSync(server);
     };
     const adapter = {
@@ -333,9 +335,7 @@ export class CoopRooms {
     return false;
   }
 
-  /** `closingWs` is the socket whose close event is being handled; hydration must not close or reattach it. */
-  async ensureHydrated(closingWs = null) {
-    if (closingWs) this.closingSockets.add(closingWs);
+  async ensureHydrated() {
     if (this.hydrated) return;
     if (this.hydrating) return this.hydrating;
     this.hydrating = (async () => {
@@ -364,7 +364,7 @@ export class CoopRooms {
         const attachment =
           typeof ws.deserializeAttachment === 'function' ? ws.deserializeAttachment() : null;
         if (attachment?.closed === true) {
-          safeClose(ws, 1000);
+          this.closeOnce(ws);
           continue;
         }
         const mode = attachment?.mode ?? null;
@@ -380,7 +380,7 @@ export class CoopRooms {
       seatedCandidates.sort((a, b) => (Number(b.seatInfo?.lastRx) || 0) - (Number(a.seatInfo?.lastRx) || 0));
       for (const cand of seatedCandidates) {
         if (!this.hub.canReattach(cand.seatInfo)) {
-          safeClose(cand.ws, 1000);
+          this.closeOnce(cand.ws);
           continue;
         }
         this.createEntry(cand.ws, {
@@ -479,7 +479,6 @@ export class CoopRooms {
     entry.cleaned = true;
     entry.open = false;
     this.connections.delete(server);
-    this.markAttachmentClosed(server);
     entry.conn?.onClose();
     return true;
   }
@@ -656,24 +655,16 @@ export class CoopRooms {
         ? code
         : 1000;
     return this.runExclusive(async () => {
-      await this.ensureHydrated(ws);
-      const entry = this.connections.get(ws);
-      if (entry) entry.wireClosed = true;
-      if (ws.readyState !== 3) {
-        try {
-          ws.close(replyCode, typeof reason === 'string' ? reason : '');
-        } catch {
-          /* Already closed. */
-        }
-      }
+      this.closeOnce(ws, replyCode, typeof reason === 'string' ? reason : '');
+      await this.ensureHydrated();
       await this.cleanupConnection(ws);
     });
   }
 
   webSocketError(ws) {
     return this.runExclusive(async () => {
-      await this.ensureHydrated(ws);
-      safeClose(ws, 1000);
+      this.closeOnce(ws);
+      await this.ensureHydrated();
       await this.cleanupConnection(ws);
     });
   }

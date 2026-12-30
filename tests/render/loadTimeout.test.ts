@@ -8,7 +8,7 @@ import {
   unregisterStageTileKit,
   type StageTileSources,
 } from '@render/terrain/stageTiles/registry';
-import { MAP_COLS, SEA_FRAMES, SEA_ZONES, TILE } from '@render/terrain/stageTiles/geometry';
+import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_COUNT, TILE } from '@render/terrain/stageTiles/geometry';
 
 const id = 'test_stalled_kit';
 /** Base64 of `bytes` zero bytes, the exact length `decodeStageTiles` demands. */
@@ -17,8 +17,11 @@ const zeros = (bytes: number): string => btoa('\0'.repeat(bytes));
 const mapOf = (rows: number): StageTileSources['map'] => ({ rows, cells: zeros(rows * MAP_COLS * 2), landmarks: [] });
 const tileSources: StageTileSources = {
   tileset: {
-    tileCount: 1, tiles: zeros(TILE * TILE), colors: [],
-    sea: { size: 1, variants: 1, patterns: zeros(SEA_FRAMES * SEA_ZONES), lut: [], glint: [] },
+    tileCount: 1, tiles: btoa('\x01'.repeat(TILE * TILE)), colors: ['#123456'],
+    sea: {
+      size: 1, variants: 1, patterns: btoa('\x01'.repeat(SEA_FRAMES * SEA_ZONES)),
+      lut: Array(SPECIAL_COUNT * SEA_FRAMES).fill(1), glint: [1, 1, 1],
+    },
   },
   map: mapOf(1),
 };

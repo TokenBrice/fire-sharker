@@ -1531,9 +1531,13 @@ describe('Flight Deck before and after the save loads', () => {
   it('BUG-01: launching early does nothing, and hydration focuses Resume when a checkpoint loads', () => {
     const actions = createMockActions();
     const c = mount(deckEl(createHudFixture(), actions, false));
-    pads[0] = null;
+    click(c, 'launch-sortie');
+    tap('Enter');
+    expect(actions.startSortie).not.toHaveBeenCalled();
     act(() => root!.render(deckEl(createHudFixture({ profileV4: savedProfile(), hasCheckpoint: true, runCheckpoint: SOLO_CHECKPOINT }), actions, true)));
     expect(document.activeElement).toBe(byId(c, 'resume-checkpoint'));
+    click(c, 'launch-sortie');
+    expect(actions.startSortie).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ weapons: ['wpn_beam', null] }));
   });
 
   it('BUG-01: keeps a choice the pilot already made while loading', () => {
@@ -1541,9 +1545,10 @@ describe('Flight Deck before and after the save loads', () => {
     const c = mount(deckEl(createHudFixture(), actions, false));
     click(c, 'weapon-wpn_flamer');
     expect(actions.startSortie).not.toHaveBeenCalled();
-    act(() => byId(c, 'weapon-wpn_flamer').focus());
     act(() => root!.render(deckEl(createHudFixture({ profileV4: savedProfile() }), actions, true)));
     expect(document.activeElement).toBe(byId(c, 'weapon-wpn_flamer'));
+    click(c, 'launch-sortie');
+    expect(actions.startSortie).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ weapons: ['wpn_flamer', null] }));
   });
 
   it('BUG-01: both saved 2P planes survive StrictMode', () => {
@@ -1557,6 +1562,34 @@ describe('Flight Deck before and after the save loads', () => {
   const coopSnapshot = (patch: Partial<HudSnapshot> = {}): HudSnapshot =>
     createHudFixture({ mode: 'coop', coopInputStatus: VALID_KB_PAD, hasCheckpoint: true, runCheckpoint: COOP_CHECKPOINT, ...patch });
   const deckList = (c: HTMLElement): HTMLElement => c.querySelector<HTMLElement>('[role="listbox"]')!;
+
+  it.each([false, true])('hydrates both 2P cursors with checkpoint %s', hasCheckpoint => {
+    const actions = createMockActions();
+    const c = mount(deckEl(createHudFixture(), actions, false));
+    const snapshot = coopSnapshot({ profileV4: savedProfile(), hasCheckpoint, runCheckpoint: hasCheckpoint ? COOP_CHECKPOINT : null });
+    act(() => root!.render(deckEl(snapshot, actions, true)));
+    expect(byId(c, 'plane-card-wpn_beam').getAttribute('data-p1-cursor')).toBe('true');
+    expect(byId(c, 'plane-card-wpn_chakram').getAttribute('data-p2-cursor')).toBe('true');
+    expect(document.activeElement).toBe(hasCheckpoint ? byId(c, 'resume-checkpoint') : deckList(c));
+  });
+
+  it('still seeds saved aircraft and Resume after switching modes during loading', () => {
+    const actions = createMockActions();
+    const c = mount(deckEl(createHudFixture(), actions, false));
+    click(c, 'mode-toggle');
+    act(() => root!.render(deckEl(coopSnapshot({ hasCheckpoint: false, runCheckpoint: null }), actions, false)));
+    act(() => root!.render(deckEl(coopSnapshot({ profileV4: savedProfile() }), actions, true)));
+    expect(byId(c, 'plane-card-wpn_beam').getAttribute('data-p1-cursor')).toBe('true');
+    expect(document.activeElement).toBe(byId(c, 'resume-checkpoint'));
+  });
+
+  it('seeds an already loaded 2P deck without navigation cues', () => {
+    const actions = createMockActions();
+    const snapshot = coopSnapshot({ profileV4: savedProfile(), hasCheckpoint: false, runCheckpoint: null });
+    const c = mount(deckEl(snapshot, actions, true));
+    expect(byId(c, 'plane-card-wpn_beam').getAttribute('data-p1-cursor')).toBe('true');
+    expect(actions.playUiCue).not.toHaveBeenCalledWith('ui_nav');
+  });
 
   it('BUG-27: focus landing on the 2P deck hands P1 over, so Enter readies a plane instead of discarding', async () => {
     const actions = createMockActions();
