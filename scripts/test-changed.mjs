@@ -96,6 +96,7 @@ const rules = [
   [/^assets\/sprites\//, 'render/v8PackMapping render/v07Baselines'],
   [/^assets\/sprites\/(?!.*(?:-landmarks|v7-planes))/, 'content/enemyHitGeometry', 'node tools/simsize/enemyHitGeometry.mjs --check'],
   [/^assets\/(tiles|maps)\/classic_s/, 'render/stageTiles render/classicArenas render/seaLight'],
+  [/^assets\/(tiles|maps)\/classic_s(?:[135689]|10)\b/, 'render/artBibleClassicKits'],
   [/^assets\/(tiles|maps)\/classic_s[25]\b/, 'render/arenaHarbor'],
   [/^assets\/(tiles|maps)\/classic_s[46]\b/, 'render/arenaRail'],
   [/^assets\/(tiles|maps)\/classic_s[79]\b/, 'render/arenaNorth'],
@@ -104,17 +105,17 @@ const rules = [
   [/^assets\/(tiles|maps)\/core_s2\b/, 'render/seaLight'],
   [/^assets\/(tiles|maps)\/core_s3\b/, 'render/foundryVista'],
   [/^assets\/tiles\/(pilot-p|sources)\//, 'render/stageTiles render/coreStageTiles tools/tilegen*'],
-  [/^assets\/palettes\//, 'render/paletteBakery render/bulletContrast render/artBible render/coreS7toS10BossArtBible render/coreS7toS10UnitsArtBible'],
+  [/^assets\/palettes\//, 'render/paletteBakery render/bulletContrast render/artBible*'],
   [/^assets\/ui\//, 'ui/titleArtManifest ui/refitBayIcons ui/v8PolishP6 ui/r2Presentation platform/appIcons', 'node tools/uiart/build_r2_presentation.mjs --check'],
-  [/^assets\/ui\/bosses\/dossier_[^/]+\.png$/, 'render/coreS7toS10BossArtBible'],
+  [/^assets\/ui\/bosses\/dossier_[^/]+\.png$/, 'render/artBibleCoreS7toS10Bosses'],
   [/^assets\/vfx\//, 'render/v8Fx render/v8FxBeamSeeker render/v8TorchFx render/v07Baselines tools/nb3Bridge'],
   [/^public\/audio\/classic\//, 'audio/classicOst audio/musicMemory', audit],
   [/^(?:public\/[^/]+|src-tauri\/icons\/icon\.ico|src-tauri\/tauri\.conf\.json|index\.html)$/, 'platform/appIcons'],
   [/^tools\/tilegen\//, 'tools/tilegen*', 'node tools/tilegen/stage/build.mjs <stage> --check'],
   // Require the regeneration suite even if other tilegen* suites still match.
   [/^tools\/tilegen\/stage\//, 'tools/tilegenClassic'],
-  [/^tools\/tilegen\/stage\/configs\/classic_s8\.mjs$/, 'render/kitClassicS8'],
-  [/^tools\/(spritegen|pixelmask)\//, 'render/artBible tools/nb3Bridge', 'Run the owning sprite build with --check'],
+  [/^tools\/tilegen\/stage\/configs\/classic_s8\.mjs$/, 'render/artBibleClassicKits'],
+  [/^tools\/(spritegen|pixelmask)\//, 'render/artBible* tools/nb3Bridge', 'Run the owning sprite build with --check'],
   [/^tools\/spritegen\/buildCoreBossDossiers7to10\.ts$/, 'ui/arcadeUi'],
   [/^tools\/gfx\/capture\.mjs$/, 'tools/gfxCapture tools/arenaCapture'],
   [/^tools\/(artgen|uiart|gfx|simsize|reference|p1e)\//, 'tools/nb3Bridge tools/gfxMetrics', 'Run the owning generator with --check where supported'],
@@ -161,12 +162,8 @@ function planner(files) {
     if (/^tests\//.test(file) && !selected.size) add(freeze);
     const pack = /^assets\/sprites\/([^/]+)\//.exec(file)?.[1];
     if (pack && !pack.endsWith('-landmarks')) notes.add('pnpm freeze:art -- --pack ' + pack);
-    const stage = /^assets\/(?:tiles|maps)\/((classic|core)_s(\d+))\b/.exec(file);
-    if (stage) {
-      notes.add('node tools/tilegen/stage/build.mjs ' + stage[1] + ' --check');
-      const kit = 'render/kitClassicS' + stage[3];
-      if (stage[2] === 'classic' && tests.has(kit)) add(kit);
-    }
+    const stage = /^assets\/(?:tiles|maps)\/((?:classic|core)_s\d+)\b/.exec(file);
+    if (stage) notes.add('node tools/tilegen/stage/build.mjs ' + stage[1] + ' --check');
     if (!selected.size && !/^(docs\/|[^/]+\.md$|\.gitignore$|\.ignore$)/.test(file)) throw Error('Unmapped path: ' + file);
     return { selected, notes };
   };

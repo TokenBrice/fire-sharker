@@ -24,7 +24,7 @@ describe('test:changed', () => {
 
   it('selects pack readers, table-driven pins and VFX with no direct readers', () => {
     const output = plan('assets/sprites/c1-boss/sheet.png', 'assets/sprites/core-s9-units/manifest.json', 'assets/vfx/flash.png');
-    for (const test of ['c1BossArtBible', 'coreS7toS10UnitsArtBible', 'enemyHitGeometry', 'v8PackMapping', 'v07Baselines', 'v8Fx', 'v8FxBeamSeeker', 'v8TorchFx', 'nb3Bridge']) {
+    for (const test of ['artBibleClassicBosses', 'artBibleUnitPacks', 'enemyHitGeometry', 'v8PackMapping', 'v07Baselines', 'v8Fx', 'v8FxBeamSeeker', 'v8TorchFx', 'nb3Bridge']) {
       expect(output).toContain('/' + test + '.test.ts');
     }
     expect(output).not.toContain('pnpm typecheck');
@@ -33,14 +33,14 @@ describe('test:changed', () => {
   it('covers stage-specific checks, UI, palettes, icons and streamed audio', () => {
     const output = plan('assets/maps/classic_s6.json', 'assets/tiles/core_s3/tileset.json', 'assets/ui/icon.png',
       'assets/palettes/core_s3.json', 'public/favicon.svg', 'public/audio/classic/bgm_classic_s1.ogg');
-    for (const test of ['stageTiles', 'kitClassicS6', 'coreStageTiles', 'foundryVista', 'titleArtManifest', 'paletteBakery', 'appIcons', 'classicOst', 'musicMemory']) {
+    for (const test of ['stageTiles', 'artBibleClassicKits', 'coreStageTiles', 'foundryVista', 'titleArtManifest', 'paletteBakery', 'appIcons', 'classicOst', 'musicMemory']) {
       expect(output).toContain('/' + test + '.test.ts');
     }
     expect(output).toContain('stage/build.mjs classic_s6 --check');
   });
 
   it.each([
-    ['assets/ui/bosses/dossier_boss_s8_storm_kraken.png', ['render/coreS7toS10BossArtBible']],
+    ['assets/ui/bosses/dossier_boss_s8_storm_kraken.png', ['render/artBibleCoreS7toS10Bosses']],
     ['src-tauri/icons/icon.ico', ['platform/appIcons']],
     ['src-tauri/tauri.conf.json', ['platform/appIcons']],
     ['index.html', ['platform/appIcons']],
@@ -51,7 +51,7 @@ describe('test:changed', () => {
     ['tools/tilegen/stage/configs/classic_s3.mjs', ['tools/tilegenClassic']],
     ['tools/tilegen/stage/configs/classic_s5.mjs', ['tools/tilegenClassic']],
     ['tools/tilegen/stage/configs/classic_s7.mjs', ['tools/tilegenClassic']],
-    ['tools/tilegen/stage/configs/classic_s8.mjs', ['render/kitClassicS8', 'tools/tilegenClassic']],
+    ['tools/tilegen/stage/configs/classic_s8.mjs', ['render/artBibleClassicKits', 'tools/tilegenClassic']],
     ['tools/tilegen/stage/assemble.mjs', ['tools/tilegenClassic']],
     ['scripts/balance-sweep.mjs', ['tools/buildProbe']],
     ['scripts/probe-options.mjs', ['tools/testChanged']],
@@ -98,7 +98,7 @@ describe('test:changed', () => {
     expect(output).toContain('pnpm exec tsc -p tsconfig.server.json --noEmit');
     expect(output).toContain('pnpm test:rust');
     expect(output).toContain('pnpm check:boundaries');
-    for (const test of ['onlineRoom', 'onlineRelay', 'cloudflareRelay', 'tauriHost', 'v07Freeze', 'c1BossArtBible', 'tilegenCore', 'gfxMetrics', 'checkBoundaries']) {
+    for (const test of ['onlineRoom', 'onlineRelay', 'cloudflareRelay', 'tauriHost', 'v07Freeze', 'artBibleClassicBosses', 'tilegenCore', 'gfxMetrics', 'checkBoundaries']) {
       expect(output).toContain('/' + test + '.test.ts');
     }
   });

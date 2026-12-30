@@ -32,7 +32,7 @@ interface StageExpect {
   readonly palette: string;
   readonly subPalettes: readonly string[];
   readonly landmarkPack: string;
-  /** sha256 of tileset.png, tileset.json, map json, landmark png, landmark manifest */
+  /** sha256 of tileset.png, tileset.json, map json, landmark png, landmark manifest. This table is their only pin. */
   readonly hashes: readonly [string, string, string, string, string];
   readonly landmarks: { readonly min: number; readonly max: number; readonly types: number };
   /** worldRow2x of a 160-row band that crosses several materials (runtime blit test). */

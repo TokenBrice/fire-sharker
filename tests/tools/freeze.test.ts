@@ -47,57 +47,41 @@ describe('freeze art pins', () => {
   const digest = 'a'.repeat(64);
   const next = 'b'.repeat(64);
 
-  it('keeps comments, quotes, and neighboring pack pins when a digest is shared', () => {
-    const source = `
-const PINNED: Record<string, { manifest: string; image: string }> = {
-  's2-small': { manifest: '${digest}', image: '${digest}' },
-  'c-small': { image: '${digest}', manifest: "${digest}" }, // ${digest}
-};
+  const source = `
+const PACKS: readonly BossRow[] = [
+  { dir: 'core-s7-boss', manifest: '${digest}', image: '${digest}', big: (e) => e.id === 'hull' },
+  // re-pinned from ${digest}
+  { dir: 'c-small', image: '${digest}', manifest: "${digest}" }, // ${digest}
+  { dir: 'core-s7-units', manifest: '${digest}', image: '${digest}', size: { hull: [1, 2] } },
+];
 `;
-    const [manifest, image] = readArtPins(source, 'c-small');
-    expect(manifest?.value).toBe(digest);
+
+  it('changes one row and keeps comments, quotes, and neighboring pack pins when a digest is shared', () => {
+    const pins = readArtPins(source, 'c-small');
+    expect(pins.map(({ name, value }) => [name, value])).toEqual([['manifest', digest], ['image', digest]]);
     expect(rewritePins(source, [
-      { pin: manifest!, current: next },
-      { pin: image!, current: digest },
+      { pin: pins[0]!, current: next },
+      { pin: pins[1]!, current: digest },
     ])).toBe(source.replace(`"${digest}"`, `"${next}"`));
   });
 
-  it('reads standalone immutable pin objects and rejects malformed digests', () => {
-    const source = `const PINNED = { manifest: '${digest}', image: '${next}' } as const;`;
-    expect(rewritePins(source, [{ pin: readArtPins(source, 'core-s1-boss')[1]!, current: digest }])).toBe(
-      source.replace(next, digest),
-    );
-    expect(() => readArtPins(source.replace(next, '123'), 'core-s1-boss')).toThrow(/SHA-256/);
+  it.each(['core-s7-boss', 'core-s7-units'])('reads and rewrites both pins of %s through the same table', (pack) => {
+    const pins = readArtPins(source, pack);
+    expect(pins.map(({ name }) => name)).toEqual(['manifest', 'image']);
+    expect(rewritePins(source, pins.map((pin) => ({ pin, current: next })))).toBe(source.replace(
+      `'${pack}', manifest: '${digest}', image: '${digest}'`,
+      `'${pack}', manifest: '${next}', image: '${next}'`,
+    ));
   });
-});
 
-it('rewrites only the selected Core table row and reads manifest and image pins for bosses and units', () => {
-  const old = 'a'.repeat(64);
-  const current = 'b'.repeat(64);
-  const source = `
-const CASES = [
-  { dir: 'core-s7-boss', manifestSha: '${old}', imageSha: '${old}' },
-  { dir: 'core-s10-boss', manifestSha: '${old}', imageSha: '${old}' },
-];
-const UNIT_PACKS = [
-  { dir: 'core-s7-units', manifestSha: '${old}', expectedImageSha: '${old}' },
-  { dir: 'core-s8-units', manifestSha: '${old}', expectedImageSha: '${old}' },
-];
-`;
-  const boss = readArtPins(source, 'core-s10-boss');
-  expect(boss.map(p => p.name)).toEqual(['manifest', 'image']);
-  expect(rewritePins(source, [{ pin: boss[0]!, current }])).toBe(
-    source.replace(`'core-s10-boss', manifestSha: '${old}'`, `'core-s10-boss', manifestSha: '${current}'`),
-  );
-  const units = readArtPins(source, 'core-s7-units');
-  expect(units.map(p => p.name)).toEqual(['manifest', 'image']);
-  expect(rewritePins(source, units.map(pin => ({ pin, current })))).toBe(source.replace(
-    `'core-s7-units', manifestSha: '${old}', expectedImageSha: '${old}'`,
-    `'core-s7-units', manifestSha: '${current}', expectedImageSha: '${current}'`,
-  ));
-  expect(() => readArtPins(source.replace(`'core-s8-units', manifestSha: '${old}', `, "'core-s8-units', "), 'core-s8-units'))
-    .toThrow(/core-s8-units\/manifest/);
-  expect(() => readArtPins(source, 'core-s9-units')).toThrow(/one row/);
+  it('rejects malformed digests, missing pins, absent or repeated rows, and other tables', () => {
+    const row = `dir: 'core-s7-units', manifest: '${digest}'`;
+    expect(() => readArtPins(source.replace(row, "dir: 'core-s7-units', manifest: '123'"), 'core-s7-units')).toThrow(/SHA-256/);
+    expect(() => readArtPins(source.replace(row, "dir: 'core-s7-units'"), 'core-s7-units')).toThrow(/core-s7-units\/manifest/);
+    expect(() => readArtPins(source, 'core-s9-units')).toThrow(/one row/);
+    expect(() => readArtPins(source.replace("'core-s7-units'", "'c-small'"), 'c-small')).toThrow(/one row/);
+    expect(() => readArtPins(source.replace('PACKS', 'STAGES'), 'c-small')).toThrow(/PACKS/);
+  });
 });
 
 describe('freeze CLI', () => {
@@ -128,9 +112,9 @@ describe('freeze CLI', () => {
       writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ image: 'sheet.png' }));
       writeFileSync(join(dir, 'sheet.png'), 'fixture');
       mkdirSync(join(cwd, 'tests/render'), { recursive: true });
-      const target = join(cwd, 'tests/render/coreS7toS10UnitsArtBible.test.ts');
+      const target = join(cwd, 'tests/render/artBibleUnitPacks.test.ts');
       const old = 'a'.repeat(64);
-      const source = `const UNIT_PACKS = [{ dir: '${pack}', manifestSha: '${old}', expectedImageSha: '${old}' }];`;
+      const source = `const PACKS = [{ dir: '${pack}', manifest: '${old}', image: '${old}' }];`;
       writeFileSync(target, source);
       const result = spawnSync(process.execPath, ['scripts/freeze.mjs', 'art', '--pack', pack, '--write'], { cwd, encoding: 'utf8' });
       if (result.error) throw result.error;

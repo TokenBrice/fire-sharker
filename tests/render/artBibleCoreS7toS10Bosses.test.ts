@@ -1,10 +1,9 @@
-// Art-bible + asset-hash + Wave 2A living-rig + dossier QA gate for Core Sectors 7–10 NB3 boss packs:
-//   - core-s7-boss  (`boss_s7_magma_behemoth`    — S-7 OBSIDIAN OUROBOROS)
-//   - core-s8-boss  (`boss_s8_storm_kraken`      — S-8 TEMPEST MAW)
-//   - core-s9-boss  (`boss_s9_aegis_monolith`    — S-9 THE GATEKEEPER)
-//   - core-s10-boss (`boss_s10_crimson_sovereign` — S-10 CRIMSON SOVEREIGN)
+// Art-bible, living-rig and dossier suite for the Core Sector 7-10 NB3 boss packs (D-081):
+//   - core-s7-boss  (`boss_s7_magma_behemoth`     S-7 OBSIDIAN OUROBOROS)
+//   - core-s8-boss  (`boss_s8_storm_kraken`       S-8 TEMPEST MAW)
+//   - core-s9-boss  (`boss_s9_aegis_monolith`     S-9 THE GATEKEEPER)
+//   - core-s10-boss (`boss_s10_crimson_sovereign` S-10 CRIMSON SOVEREIGN)
 
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -24,69 +23,18 @@ import { S7_FRACTURE_SLOPE } from '@render/bossVisualsCore/s7MagmaBehemoth';
 import { S8_FRACTURE_SLOPE } from '@render/bossVisualsCore/s8StormKraken';
 import { S9_FRACTURE_SLOPE } from '@render/bossVisualsCore/s9AegisMonolith';
 import { S10_FRACTURE_SLOPE, v8S10Overlay } from '@render/bossVisualsCore/s10CrimsonSovereign';
-import { HIGH_CONTRAST_MATRIX } from '@render/filters';
-import {
-  COLOR_BLIND_MATRICES,
-  COLOR_BLIND_MODES,
-  RENDER_LAYERS,
-  applyColorMatrix,
-  isInForbiddenBulletBand,
-  type ColorMatrix,
-} from '@render/palette';
 import { resolveV8Mapping } from '@render/sprites/v8Packs';
 import { decodePng } from '../../tools/gfx/png.mjs';
+import {
+  dirIds, expectOverlay, expectPaletteLaw, expectPins, expectSchema, hex, loadPack, type PackPins, rampSet, ROOT, tagged,
+} from './support/artBible';
 
-const ROOT = resolve(__dirname, '../..');
-const UNITS = JSON.parse(readFileSync(resolve(ROOT, 'assets/palettes/units.json'), 'utf8')) as Record<string, unknown>;
-const OUTLINE = (UNITS.shared as { outline: string }).outline.toLowerCase();
-const ALLOWED = new Set<string>([OUTLINE]);
-for (const v of Object.values(UNITS)) {
-  if (Array.isArray(v)) for (const c of v as string[]) ALLOWED.add(c.toLowerCase());
-}
-
-const rampSet = (names: readonly string[]): Set<string> => {
-  const s = new Set<string>();
-  for (const n of names) for (const c of UNITS[n] as string[]) s.add(c.toLowerCase());
-  return s;
-};
-
-const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
-  ['raw', null],
-  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
-  ['high_contrast', HIGH_CONTRAST_MATRIX],
-];
-
-interface Entry {
-  id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  anchorX: number;
-  anchorY: number;
-  layer: string;
-  pixelScale: number;
-  silhouette: boolean;
-  tags: string[];
-}
-interface Manifest {
-  version: number;
-  generator: string;
-  image: string;
-  imageSha256: string;
-  dirSets: { base: string; count: 8 | 9 | 16; replaces: string }[];
-  sprites: Entry[];
-}
-
-interface BossPackCase {
+interface BossPackCase extends PackPins {
   readonly stage: 7 | 8 | 9 | 10;
-  readonly dir: string;
   readonly prefix: string;
   readonly bossId: BossId;
   readonly canonicalName: string;
   readonly spec: BossVisualSpec;
-  readonly manifestSha: string;
-  readonly imageSha: string;
   readonly minSpriteCount: number;
   readonly maxSheetHeight?: number;
   readonly requiredRuntimeSprites?: readonly string[];
@@ -100,7 +48,7 @@ interface BossPackCase {
   readonly requiredOverlayFamilies: readonly string[];
 }
 
-const CASES: readonly BossPackCase[] = [
+const PACKS: readonly BossPackCase[] = [
   {
     stage: 7,
     dir: 'core-s7-boss',
@@ -108,8 +56,8 @@ const CASES: readonly BossPackCase[] = [
     bossId: 'boss_s7_magma_behemoth',
     canonicalName: 'S-7 OBSIDIAN OUROBOROS',
     spec: BOSS_S7_VISUAL_SPEC,
-    manifestSha: '10acdca92a9d84b06db1dec99735a4256118209750ced7217e8f351b8aaaa6e7',
-    imageSha: 'b0fa49d3c6b4d91c6d11e3a4b87338647a97fdefe075a775423427f8d4a37937',
+    manifest: '10acdca92a9d84b06db1dec99735a4256118209750ced7217e8f351b8aaaa6e7',
+    image: 'b0fa49d3c6b4d91c6d11e3a4b87338647a97fdefe075a775423427f8d4a37937',
     minSpriteCount: 120,
     maxSheetHeight: 400,
     requiredRuntimeSprites: [
@@ -157,8 +105,8 @@ const CASES: readonly BossPackCase[] = [
     bossId: 'boss_s8_storm_kraken',
     canonicalName: 'S-8 TEMPEST MAW',
     spec: BOSS_S8_VISUAL_SPEC,
-    manifestSha: 'f71caba035a2f9f0092ebd8f8aae07e819bd06e3058cd640d5cdb5268d9904f3',
-    imageSha: '8dc9dee0274f48ca97ab3376d4dceefe73e32d3389fdacd958451e76e53fa714',
+    manifest: 'f71caba035a2f9f0092ebd8f8aae07e819bd06e3058cd640d5cdb5268d9904f3',
+    image: '8dc9dee0274f48ca97ab3376d4dceefe73e32d3389fdacd958451e76e53fa714',
     minSpriteCount: 80,
     primaryHullSpriteId: 'v8b_s8_kraken_mantle',
     dmgPrefix: 'v8b_s8_dmg_',
@@ -186,8 +134,8 @@ const CASES: readonly BossPackCase[] = [
     bossId: 'boss_s9_aegis_monolith',
     canonicalName: 'S-9 THE GATEKEEPER',
     spec: BOSS_S9_VISUAL_SPEC,
-    manifestSha: '717cf9d5bbf01a41b48caf77965d07d972a8e2cebe40c641a4770f7ea6214733',
-    imageSha: 'fa394608c20b84af9fe6a561c4287beabbfb10b02a1ec019d020c68deac61122',
+    manifest: '717cf9d5bbf01a41b48caf77965d07d972a8e2cebe40c641a4770f7ea6214733',
+    image: 'fa394608c20b84af9fe6a561c4287beabbfb10b02a1ec019d020c68deac61122',
     minSpriteCount: 70,
     primaryHullSpriteId: 'v8b_s9_reactor_vault',
     dmgPrefix: 'v8b_s9_dmg_',
@@ -214,8 +162,8 @@ const CASES: readonly BossPackCase[] = [
     bossId: 'boss_s10_crimson_sovereign',
     canonicalName: 'S-10 CRIMSON SOVEREIGN',
     spec: BOSS_S10_VISUAL_SPEC,
-    manifestSha: '2a5a83ab1ac9671bd889fbc19c5a35aa10f67bc602d664b3b4df88d3634b090b',
-    imageSha: 'bfd3e40f118c871b8583c15ae629209434805def0dfeb664d15c444978df89ba',
+    manifest: '2a5a83ab1ac9671bd889fbc19c5a35aa10f67bc602d664b3b4df88d3634b090b',
+    image: 'bfd3e40f118c871b8583c15ae629209434805def0dfeb664d15c444978df89ba',
     minSpriteCount: 130,
     primaryHullSpriteId: 'v8b_s10_dread_mid',
     dmgPrefix: 'v8b_s10_dmg_',
@@ -265,99 +213,25 @@ const LOCKED_S10_FORM_CORES: readonly string[] = [
   'boss_s10_sovereign_ace',
 ];
 
-const hex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-const luma601 = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
-const valV = (r: number, g: number, b: number) => Math.max(r, g, b) / 255;
-
-function loadPack(dir: string) {
-  const packDir = resolve(ROOT, 'assets/sprites', dir);
-  const manifestRaw = readFileSync(resolve(packDir, 'manifest.json'));
-  const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
-  const pngRaw = readFileSync(resolve(packDir, manifest.image));
-  const sheet = decodePng(pngRaw);
-  const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
-  return { packDir, manifestRaw, manifest, pngRaw, sheet, byId };
-}
-
-function inspectSprite(sheet: { width: number; data: Uint8Array }, e: Entry) {
-  const px = (x: number, y: number): [number, number, number, number] => {
-    if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
-    const i = ((e.y + y) * sheet.width + e.x + x) * 4;
-    return [sheet.data[i]!, sheet.data[i + 1]!, sheet.data[i + 2]!, sheet.data[i + 3]!];
-  };
-  const colours = new Map<string, { r: number; g: number; b: number; x: number; y: number }>();
-  const lumas: number[] = [];
-  const vs: number[] = [];
-  let semi = 0, orphans = 0, edge = 0, darkEdge = 0, litN = 0, litV = 0, shN = 0, shV = 0, vMin = 1, vMax = 0;
-  let x0 = e.w, y0 = e.h, x1 = -1, y1 = -1;
-  for (let y = 0; y < e.h; y++) {
-    for (let x = 0; x < e.w; x++) {
-      const [r, g, b, a] = px(x, y);
-      if (!a) continue;
-      if (a !== 255) semi++;
-      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-      const hx = hex(r, g, b);
-      if (!colours.has(hx)) colours.set(hx, { r, g, b, x, y });
-      lumas.push(luma601(r, g, b));
-      const v = valV(r, g, b);
-      vs.push(v);
-      let same = false;
-      for (let oy = -1; oy <= 1 && !same; oy++) for (let ox = -1; ox <= 1; ox++) {
-        if (!ox && !oy) continue;
-        const q = px(x + ox, y + oy);
-        if (q[3] && q[0] === r && q[1] === g && q[2] === b) { same = true; break; }
-      }
-      if (!same) orphans++;
-      const open = (dx: number, dy: number) => px(x + dx, y + dy)[3] === 0;
-      const lit = open(-1, 0) || open(0, -1);
-      const sh = open(1, 0) || open(0, 1);
-      if (hx !== OUTLINE) { vMin = Math.min(vMin, v); vMax = Math.max(vMax, v); }
-      if (lit || sh) { edge++; if (v < 0.3) darkEdge++; }
-      if (lit && !sh) { litN++; litV += v; }
-      if (sh && !lit) { shN++; shV += v; }
-    }
-  }
-  lumas.sort((a, b) => a - b);
-  vs.sort((a, b) => a - b);
-  const meanLuma = lumas.reduce((acc, v) => acc + v, 0) / Math.max(1, lumas.length);
-  const top10 = lumas.slice(Math.floor(lumas.length * 0.9));
-  const brightest10Luma = top10.reduce((acc, v) => acc + v, 0) / Math.max(1, top10.length);
-  return {
-    colours,
-    opaque: lumas.length,
-    semi,
-    orphans,
-    meanLuma,
-    brightest10Luma,
-    medianV: vs[vs.length >> 1] ?? 0,
-    vSpan: vMax - vMin,
-    darkEdgeFrac: edge ? darkEdge / edge : 0,
-    litDelta: (litN ? litV / litN : 0) - (shN ? shV / shN : 0),
-    bbox: [x1 - x0 + 1, y1 - y0 + 1] as const,
-    box: [x0, y0, x1, y1] as const,
-  };
-}
-
 describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSets (8/9/16), living rigs & dossiers', () => {
-  const packs = new Map(CASES.map(c => [c, loadPack(c.dir)]));
   function damageCounts(c: BossPackCase) {
-    const { sheet, byId } = packs.get(c)!;
-    const opaque = (tier: number) => inspectSprite(sheet, byId.get(`${c.dmgPrefix}${tier}`)!).opaque;
+    const { byId, inspect } = loadPack(c.dir);
+    const opaque = (tier: number) => inspect(byId.get(`${c.dmgPrefix}${tier}`)!).opaque;
     return [opaque(1), opaque(2), opaque(3)] as const;
   }
 
-  for (const c of CASES) {
+  for (const c of PACKS) {
     describe(`${c.dir} (${c.bossId} — ${c.canonicalName})`, () => {
-      const { packDir, manifestRaw, manifest, pngRaw, sheet, byId } = packs.get(c)!;
+      const pack = loadPack(c.dir);
+      const { packDir, manifest, sheet, byId, inspect } = pack;
       const mapping = resolveV8Mapping([manifest], () => false);
       const hasResolvedSprite = (id: string): boolean => byId.has(id) || byId.has(mapping.aliases.get(id) ?? '');
+      const aliasIds = new Set([...mapping.aliases.keys()].filter(hasResolvedSprite));
 
       it('matches pinned NB3 SHA-256 hashes, valid v1 manifest schema, dirSets (8|9|16) & MAPPING.md', () => {
         expect(existsSync(resolve(packDir, 'MAPPING.md')), `${c.dir}/MAPPING.md exists`).toBe(true);
-        expect(createHash('sha256').update(manifestRaw).digest('hex')).toBe(c.manifestSha);
-        expect(createHash('sha256').update(pngRaw).digest('hex')).toBe(c.imageSha);
-        expect(manifest.imageSha256).toBe(c.imageSha);
-        expect(manifest.version).toBe(1);
+        expectPins(c);
+        expectSchema(pack, c.prefix);
         expect(sheet.width).toBeLessThanOrEqual(1024);
         expect(sheet.height).toBeLessThanOrEqual(c.maxSheetHeight ?? 1024);
         expect(manifest.sprites.length).toBeGreaterThanOrEqual(c.minSpriteCount);
@@ -373,27 +247,11 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
           expect(manifest.dirSets).toHaveLength(c.expectedDirSets.length);
         }
 
-        const ids = new Set<string>();
-        for (const e of manifest.sprites) {
-          expect(e.id.startsWith(c.prefix), e.id).toBe(true);
-          expect(ids.has(e.id), `duplicate ${e.id}`).toBe(false);
-          ids.add(e.id);
-          expect(e.pixelScale).toBe(1);
-          expect(RENDER_LAYERS as readonly string[], `${e.id} layer ${e.layer}`).toContain(e.layer);
-          expect(Number.isInteger(e.anchorX) && Number.isInteger(e.anchorY), e.id).toBe(true);
-          expect(e.x).toBeGreaterThanOrEqual(0);
-          expect(e.y).toBeGreaterThanOrEqual(0);
-          expect(e.x + e.w).toBeLessThanOrEqual(sheet.width);
-          expect(e.y + e.h).toBeLessThanOrEqual(sheet.height);
-        }
-
         for (const ds of manifest.dirSets) {
           expect([8, 9, 16]).toContain(ds.count);
           expect(mapping.dirSets.get(ds.replaces), `dirSet replaces ${ds.replaces}`).toEqual({ base: ds.base, count: ds.count });
           expect(hasResolvedSprite(ds.replaces), `dirSet alias ${ds.replaces}`).toBe(true);
-          for (let i = 0; i < ds.count; i++) {
-            expect(byId.has(`${ds.base}_d${String(i).padStart(2, '0')}`), `${ds.base} frame ${i}`).toBe(true);
-          }
+          for (const id of dirIds(ds.base, ds.count)) expect(byId.has(id), id).toBe(true);
         }
         for (const exp of c.expectedDirSets) {
           expect(mapping.dirSets.get(exp.replaces), `${c.dir} expected dirSet ${exp.replaces}`).toEqual({
@@ -406,23 +264,11 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
       it('passes pixel-art palette law, color caps, zero orphans & 5-path CVD forbidden bullet-band audit', () => {
         const machine = new Set<string>();
         for (const e of manifest.sprites) {
-          const st = inspectSprite(sheet, e);
+          const st = inspect(e);
           expect(st.opaque, `${e.id} non-empty`).toBeGreaterThan(0);
-          expect(st.semi, `${e.id} semi-alpha`).toBe(0);
           expect(st.orphans, `${e.id} orphans`).toBe(0);
-          const big = e.tags.some((t) => ['hull', 'hulk', 'scar', 'piece'].includes(t));
-          expect(st.colours.size, `${e.id} colour cap`).toBeLessThanOrEqual(big ? 24 : 16);
-          if (!e.tags.some((t) => ['fx', 'hulk', 'piece'].includes(t))) {
-            for (const col of st.colours.keys()) machine.add(col);
-          }
-          // CVD is pointwise. Retain the first occurrence of each colour for diagnostics.
-          for (const [col, { r, g, b, x, y }] of st.colours) {
-            expect(ALLOWED.has(col), `${e.id} off-palette ${col}`).toBe(true);
-            for (const [pathName, mat] of AUDIT_PATHS) {
-              const [mr, mg, mb] = mat ? applyColorMatrix(mat, r, g, b) : [r, g, b];
-              expect(isInForbiddenBulletBand(mr, mg, mb), `${e.id} ${pathName} (${x},${y})`).toBe(false);
-            }
-          }
+          expectPaletteLaw(e, st, tagged('hull', 'hulk', 'scar', 'piece')(e) ? 24 : 16);
+          if (!tagged('fx', 'hulk', 'piece')(e)) for (const col of st.colours) machine.add(col);
         }
         expect(machine.size, `${c.dir} machine colour count`).toBeLessThanOrEqual(32);
       });
@@ -430,17 +276,17 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
       it('meets primary hull value structure, NW top-left lighting & darker charred wrecks', () => {
         const hullEntry = byId.get(c.primaryHullSpriteId)!;
         expect(hullEntry, `${c.dir} has primary hull ${c.primaryHullSpriteId}`).toBeDefined();
-        const hull = inspectSprite(sheet, hullEntry);
+        const hull = inspect(hullEntry);
         expect(hull.opaque, `${c.dir} hull opaque px >= ${c.minHullOpaquePx}`).toBeGreaterThanOrEqual(c.minHullOpaquePx);
         expect(hull.medianV, `${c.dir} hull median V`).toBeLessThanOrEqual(0.42);
-        expect(hull.vSpan, `${c.dir} hull V span`).toBeGreaterThanOrEqual(0.55);
+        expect(hull.vMax - hull.vMin, `${c.dir} hull V span`).toBeGreaterThanOrEqual(0.55);
         expect(hull.litDelta, `${c.dir} hull top-left light`).toBeGreaterThan(0.05);
         expect(hull.darkEdgeFrac, `${c.dir} hull dark edge`).toBeGreaterThanOrEqual(0.45);
         expect(hull.darkEdgeFrac, `${c.dir} hull dark edge`).toBeLessThanOrEqual(0.75);
 
         for (const [liveId, wreckId] of c.liveWreckPairs) {
-          const live = inspectSprite(sheet, byId.get(liveId)!);
-          const wreck = inspectSprite(sheet, byId.get(wreckId)!);
+          const live = inspect(byId.get(liveId)!);
+          const wreck = inspect(byId.get(wreckId)!);
           expect(wreck.meanLuma, `${wreckId} darker than ${liveId}`).toBeLessThan(live.meanLuma);
         }
       });
@@ -461,9 +307,9 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
             expect(byId.get(`v8b_s10_piece_crown_${k}`)?.silhouette, `piece_crown_${k} silhouette`).toBe(true);
             expect(byId.get(`v8b_s10_piece_shell_${k}`)?.silhouette, `piece_shell_${k} silhouette`).toBe(true);
           }
-          const c1 = inspectSprite(sheet, byId.get('v8b_s10_aegis_core_dmg_1')!).opaque;
-          const c2 = inspectSprite(sheet, byId.get('v8b_s10_aegis_core_dmg_2')!).opaque;
-          const c3 = inspectSprite(sheet, byId.get('v8b_s10_aegis_core_dmg_3')!).opaque;
+          const c1 = inspect(byId.get('v8b_s10_aegis_core_dmg_1')!).opaque;
+          const c2 = inspect(byId.get('v8b_s10_aegis_core_dmg_2')!).opaque;
+          const c3 = inspect(byId.get('v8b_s10_aegis_core_dmg_3')!).opaque;
           expect(c1).toBeGreaterThan(200);
           expect(c2).toBeGreaterThan(c1);
           expect(c3).toBeGreaterThan(c2);
@@ -593,21 +439,10 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
             const sprites: BossOverlaySprite[] = [];
             c.spec.overlay!(state, sprites);
             expect(sprites.length, `${c.bossId} scenario ${sIdx} emits sprites`).toBeGreaterThan(0);
+            expectOverlay(pack, sprites, { known: aliasIds });
             for (const o of sprites) {
-              expect(hasResolvedSprite(o.id), `${c.bossId} overlay sprite ${o.id}`).toBe(true);
-              expect(Number.isFinite(o.x) && Number.isFinite(o.y) && o.alpha >= 0 && o.alpha <= 1, o.id).toBe(true);
-              if (o.layer === 'shadow') {
-                expect(byId.get(o.id)?.silhouette, `${o.id} shadow requires silhouette`).toBe(true);
-              }
-              if (o.dir16Base) {
-                for (let d = 0; d < 16; d++) {
-                  expect(byId.has(`${o.dir16Base}_d${String(d).padStart(2, '0')}`), `${o.dir16Base} d${d}`).toBe(true);
-                }
-              }
-              if (o.dir8Base) {
-                for (let d = 0; d < 8; d++) {
-                  expect(byId.has(`${o.dir8Base}_d${String(d).padStart(2, '0')}`), `${o.dir8Base} d${d}`).toBe(true);
-                }
+              for (const id of [...(o.dir16Base ? dirIds(o.dir16Base, 16) : []), ...(o.dir8Base ? dirIds(o.dir8Base, 8) : [])]) {
+                expect(byId.has(id), id).toBe(true);
               }
               seenFamilies.add(o.id.replace(/_\d+$/, ''));
             }
@@ -621,11 +456,11 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
   }
 
   it('cross-boss gates: distinct fracture slopes, unique damage counts, S9 carriage-wreck tracking & S10 3-form isolation + stateless purity', () => {
-    expect(new Set(CASES.map((c) => c.fractureSlope)).size).toBe(4);
-    const counts = CASES.map(damageCounts);
+    expect(new Set(PACKS.map((c) => c.fractureSlope)).size).toBe(4);
+    const counts = PACKS.map(damageCounts);
     for (const tier of [1, 2, 3]) {
       const unique = new Set(counts.map(row => row[tier - 1]));
-      expect(unique.size, `unique dmg_${tier} px counts across S7-S10`).toBe(CASES.length);
+      expect(unique.size, `unique dmg_${tier} px counts across S7-S10`).toBe(PACKS.length);
     }
 
     // S9 Gatekeeper side-trench carriage wreck tracks last-live offset from lastPartOffset (never snaps back to fallback).
@@ -687,9 +522,9 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
       dossiers: Array<{ bossId: string; name: string; uniqueColors: number; orphans: number }>;
     };
     const bgCols = new Set(['#0b0d1a', '#11151e', '#1a2030', '#252c39', '#38445a', '#e2483a']);
-    const goldCols = rampSet(['brass_bronze', 'livery_ochre', 'pickup_gold', 'marking_yellow']);
+    const goldCols = rampSet('brass_bronze', 'livery_ochre', 'pickup_gold', 'marking_yellow');
 
-    for (const c of CASES) {
+    for (const c of PACKS) {
       const entry = manifest.dossiers.find((d) => d.bossId === c.bossId)!;
       expect(entry.name, `${c.bossId} canonical manifest label`).toBe(c.canonicalName);
       expect(entry.uniqueColors, `${c.bossId} <= 16 colors`).toBeLessThanOrEqual(16);

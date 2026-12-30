@@ -12,7 +12,6 @@ const GOLDEN_TEST = 'tests/sim/bots/campaignBots.ts';
 const RENDER_TESTS = 'tests/render';
 // Pinned by G-doc-pins in CONTENT_TEST. `--write` never edits Markdown.
 const CONTENT_HASH_DOCS = ['ARCHITECTURE.md', 'docs/verification.md', 'CORE_DESIGN.md'];
-const ART_BIBLE_PACKS = ['s2-small', 'c-small', 'v7-planes-jets', 'v7-planes-props'];
 
 function parse(source) {
   const file = ts.createSourceFile('pins.ts', source, ts.ScriptTarget.Latest, true);
@@ -68,36 +67,17 @@ export function readSimPins(contentText, goldenText) {
   return { content, sectors: goldens[0], classicStages: goldens[1] };
 }
 
-function coreTable(pack) {
-  if (!/^core-s(?:[789]|10)-(boss|units)$/.test(pack)) return null;
-  return pack.endsWith('-units')
-    ? { file: 'coreS7toS10UnitsArtBible', table: 'UNIT_PACKS', fields: { manifest: 'manifestSha', image: 'expectedImageSha' } }
-    : { file: 'coreS7toS10BossArtBible', table: 'CASES', fields: { manifest: 'manifestSha', image: 'imageSha' } };
-}
-
+/** Pins of one pack: the row with `dir: '<pack>'` in the suite's single `PACKS` array literal. */
 export function readArtPins(sourceText, pack) {
-  const source = parse(sourceText);
-  let block;
-  const table = coreTable(pack);
-  if (table) {
-    const rows = initializer(source, table.table);
-    if (!ts.isArrayLiteralExpression(rows)) throw new Error('Expected a pack table');
-    const matches = rows.elements.filter(row => {
-      const dir = properties(row).get('dir');
-      return dir && ts.isStringLiteral(dir) && dir.text === pack;
-    });
-    if (matches.length !== 1) throw new Error(`Expected one row for ${pack}`);
-    block = matches[0];
-  } else if (pack === 'v7-planes-jets') block = initializer(source, 'PIN');
-  else if (pack === 'v7-planes-props') block = initializer(source, 'P2_PINNED');
-  else {
-    block = initializer(source, 'PINNED');
-    if (pack === 's2-small' || pack === 'c-small') block = properties(block).get(pack);
-  }
-  const entries = properties(block);
-  const fields = table?.fields ?? { manifest: 'manifest', image: 'image' };
-  return Object.entries(fields).map(([name, key]) => {
-    const node = entries.get(key);
+  const table = initializer(parse(sourceText), 'PACKS');
+  if (!ts.isArrayLiteralExpression(table)) throw new Error('Expected a PACKS array literal');
+  const rows = table.elements.map(properties).filter((row) => {
+    const dir = row.get('dir');
+    return dir && ts.isStringLiteral(dir) && dir.text === pack;
+  });
+  if (rows.length !== 1) throw new Error(`Expected one row for ${pack}`);
+  return ['manifest', 'image'].map((name) => {
+    const node = rows[0].get(name);
     if (!node || !ts.isStringLiteral(node) || !/^[0-9a-f]{64}$/.test(node.getText().slice(1, -1))) {
       throw new Error(`Expected a SHA-256 literal for ${pack}/${name}`);
     }
@@ -241,28 +221,14 @@ async function freezeSim(write, reason) {
   }
 }
 
-/** True when the test declares `const DIR|PACK_DIR = resolve(ROOT, 'assets/sprites/<pack>')` in code (comments are ignored). */
-function ownsPack(text, pack) {
-  // Skip the AST parse for tests that never name the pack.
-  if (!text.includes(`assets/sprites/${pack}`)) return false;
-  let owns = false;
-  (function visit(node) {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && ['DIR', 'PACK_DIR'].includes(node.name.text)
-      && node.initializer && ts.isCallExpression(node.initializer)
-      && node.initializer.arguments.some((arg) => ts.isStringLiteral(arg) && arg.text === `assets/sprites/${pack}`)) owns = true;
-    ts.forEachChild(node, visit);
-  })(parse(text));
-  return owns;
-}
-
 function findArtTest(pack) {
-  const table = coreTable(pack);
-  if (table) return `${RENDER_TESTS}/${table.file}.test.ts`;
-  if (ART_BIBLE_PACKS.includes(pack)) return `${RENDER_TESTS}/artBible.test.ts`;
   const matches = readdirSync(resolve(ROOT, RENDER_TESTS))
-    .filter((name) => name.endsWith('.test.ts'))
+    .filter((name) => /^artBible.*\.test\.ts$/.test(name))
     .map((name) => `${RENDER_TESTS}/${name}`)
-    .filter((path) => ownsPack(read(path), pack));
+    .filter((path) => {
+      const source = read(path);
+      return source.includes('const PACKS') && source.includes(`dir: '${pack}'`);
+    });
   if (matches.length !== 1) {
     throw new Error(`No unique art pin test for ${pack}. Use a boss or unit pack with manifest/image pins; review stage and landmark pins manually.`);
   }
