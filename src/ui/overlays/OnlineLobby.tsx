@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import qrcode from 'qrcode-generator';
 import type { HudSnapshot } from '@app/hudStore';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
@@ -263,7 +264,8 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
                 className="fs-btn-cta"
                 disabled={localReady}
                 onClick={() => {
-                  setPending(true);
+                  if (localReady) return;
+                  flushSync(() => setPending(true));
                   ready(weapon);
                 }}
               >
