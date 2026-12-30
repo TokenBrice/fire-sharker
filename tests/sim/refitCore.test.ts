@@ -1,6 +1,6 @@
 /**
  * Fire Sharker Refit v2 Wave 1 (Seat F1b) — Overhaul core primitives (docs/plans/refit-v2.md §4,
- * docs/plans/refit-v2-w2-contract.md):
+ * docs/archive/plans/refit-v2-w2-contract.md):
  *
  *   Focus / stillness / steer bookkeeping; JAM (non-boss freeze + half rate, boss-part reduced duration +
  *   immunity, cores immune, beams already firing finish); MARK expiry; per-tick slow fields (integration + floor);

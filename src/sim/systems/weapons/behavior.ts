@@ -355,7 +355,7 @@ export interface V07ShotEmitterContext {
   procAllowed(p: V07PilotWeaponView, key: number, maxPerTick: number): boolean;
   /** Emits an `evolution_proc` VFX event. */
   emitProc(p: V07PilotWeaponView, kind: string, xFx: number, yFx: number): void;
-  /* ---- Refit v2 shared primitives (refit-v2.md §4.3; contract in docs/plans/refit-v2-w2-contract.md) ---- */
+  /* ---- Refit v2 shared primitives (refit-v2.md §4.3; contract in docs/archive/plans/refit-v2-w2-contract.md) ---- */
   /**
    * JAMs `e` for `ticks` at `scaleBps` (0 = no fire, 5_000 = half rate). Boss turrets / hardpoints / mini-bosses
    * take 37.5% of the duration and turn immune for 120 ticks after; cores never jam. Returns true when it took.

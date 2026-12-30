@@ -16,7 +16,6 @@ import type { AudioSimEvent, SfxId } from '@audio/types';
 const effects = {
   flak_burst: 'proc_flak_burst',
   ordnance_cut: 'wingman_pd_zap',
-  overhaul_splash: 'aoe_breach_blast',
   rail_slug: 'evol_rail_pierce',
   prism_refract: 'shot_beam_max',
   tesla_node: 'proc_arc_chain',

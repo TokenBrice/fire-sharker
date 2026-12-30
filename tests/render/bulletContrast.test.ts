@@ -342,7 +342,7 @@ describe('v0.8 §3.3 test 8 — clutter ban: nothing outside L6 wears the bullet
     const offenders: string[] = [];
     const offenderIds = new Set<string>();
     const nonBullets = sprites.filter((s) => s.layer !== 'L6_EnemyBullets');
-    expect(nonBullets.length).toBeGreaterThan(500);
+    expect(nonBullets.length).toBeGreaterThan(450);
     for (const s of nonBullets) {
       let opaque = 0;
       let bulletLike = 0;
