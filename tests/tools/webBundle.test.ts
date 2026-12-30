@@ -1,31 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
-
-interface WebBundleCheckResult {
-  readonly ok: boolean;
-  readonly violations: readonly string[];
-  readonly textFilesCount: number;
-  readonly bytesScanned: number;
-  readonly startupGzipBytes: number;
-  readonly startupFiles: readonly { readonly ref: string; readonly rawBytes: number; readonly gzipBytes: number }[];
-}
-
-interface WebBundleModule {
-  readonly MAX_STARTUP_GZIP_BYTES: number;
-  readonly checkWebBundle: (options?: {
-    readonly rootDir?: string;
-    readonly distDir?: string;
-    readonly postStrip?: boolean;
-    readonly maxStartupGzipBytes?: number;
-  }) => WebBundleCheckResult;
-}
-
-const { checkWebBundle, MAX_STARTUP_GZIP_BYTES } = (await import(
-  new URL('../../scripts/check-web-bundle.mjs', import.meta.url).href
-)) as WebBundleModule;
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { checkWebBundle, MAX_STARTUP_GZIP_BYTES } from '../../scripts/check-web-bundle.mjs';
+import { stripTilesetBuildMetadataPlugin } from '../../vite.config';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const tempDirs: string[] = [];
@@ -49,6 +29,7 @@ function makeFixture(files: Record<string, string>, pkgOverride?: Record<string,
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -187,12 +168,84 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
     expect(pkg.packageManager).toBe('pnpm@10.28.2');
 
     const pagesYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
-    expect(pagesYml).toContain('cache: pnpm');
+    const setup = pagesYml.indexOf('uses: actions/setup-node@');
+    const install = pagesYml.indexOf('npm install --global ' + pkg.packageManager);
+    expect(setup).toBeGreaterThan(-1);
+    expect(install).toBeGreaterThan(setup);
+    expect(pagesYml.indexOf('cache: pnpm')).toBeGreaterThan(install);
+    expect(pagesYml.indexOf('pnpm install --frozen-lockfile')).toBeGreaterThan(install);
     expect(pagesYml).toContain('node scripts/check-web-bundle.mjs --post-strip');
 
     const viteCfg = fs.readFileSync(path.join(repoRoot, 'vite.config.ts'), 'utf8');
     expect(viteCfg).toContain('TAURI_ENV_PLATFORM');
     expect(viteCfg).toContain('strip-tileset-build-metadata');
     expect(viteCfg).toContain('Content-Security-Policy');
+  });
+});
+
+describe('production artifact transforms', () => {
+  it('removes build fields only from hashed tileset assets, keeping runtime data', () => {
+    const plugin = stripTilesetBuildMetadataPlugin();
+    expect(plugin.apply).toBe('build');
+    const raw = JSON.stringify({ names: [], sources: [], palette: {}, generator: 'g', image: 'kit.png', tiles: 'abc', colors: [1] });
+    const bundle = {
+      'assets/tileset-abc.json': { type: 'asset', source: Buffer.from(raw) },
+      'tileset-def.json': { type: 'asset', source: raw },
+      'assets/other.json': { type: 'asset', source: raw },
+      'tileset-untouched.json': { type: 'asset', source: '{ "tiles": [] }' },
+      'tileset-chunk.json': { type: 'chunk', source: raw },
+    };
+    const hook = plugin.generateBundle;
+    if (typeof hook !== 'function') throw new Error('Missing bundle hook');
+    Reflect.apply(hook, {}, [{}, bundle, false]);
+    const expected = JSON.stringify({ tiles: 'abc', colors: [1] });
+    expect(bundle['assets/tileset-abc.json'].source).toBe(expected);
+    expect(bundle['tileset-def.json'].source).toBe(expected);
+    expect(bundle['assets/other.json'].source).toBe(raw);
+    expect(bundle['tileset-untouched.json'].source).toBe('{ "tiles": [] }');
+    expect(bundle['tileset-chunk.json'].source).toBe(raw);
+  });
+
+  it.each([undefined, 'linux'])('injects CSP only for the web (TAURI_ENV_PLATFORM=%s)', async platform => {
+    vi.stubEnv('TAURI_ENV_PLATFORM', platform);
+    vi.resetModules();
+    const { webCspMetaPlugin } = await import('../../vite.config');
+    const plugin = webCspMetaPlugin();
+    expect(plugin.apply).toBe('build');
+    const hook = plugin.transformIndexHtml;
+    if (typeof hook !== 'function') throw new Error('Missing HTML hook');
+    const html = '<html><head></head></html>';
+    const result = await Reflect.apply(hook, {}, [html, {}]);
+    expect(result).toEqual(platform ? html : {
+      html,
+      tags: [{
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: expect.stringContaining("default-src 'self'") },
+        injectTo: 'head-prepend',
+      }],
+    });
+  });
+
+  it('runs the Pages stripper before verification, preserving code beside inline and block trailers', () => {
+    const pages = fs.readFileSync(path.join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
+    const strip = /node -e '([\s\S]+?)'/.exec(pages);
+    if (!strip) throw new Error('Missing Pages strip step');
+    expect(strip.index).toBeGreaterThan(pages.indexOf('run: pnpm build'));
+    expect(pages.indexOf('check-web-bundle.mjs --post-strip')).toBeGreaterThan(strip.index);
+    const { rootDir, distDir } = makeFixture({
+      'index.html': '<script type="module" src="./assets/index.js"></script>',
+      'assets/index.js': 'const a=1;//# sourceMappingURL=index.js.map\r\n',
+      'assets/index.js.map': '{}',
+      'assets/deep/lib.mjs': 'export default 2;//@sourceMappingURL=data:application/json;base64,AA==',
+      'assets/other.cjs': 'module.exports=3;/*# sourceMappingURL=other.cjs.map\n*/exports.b=4;',
+      'a.css': 'body{}/*@ sourceMappingURL=a.css.map */',
+    });
+    execFileSync(process.execPath, ['-e', strip[1]!], { cwd: rootDir });
+    const read = (file: string) => fs.readFileSync(path.join(distDir, file), 'utf8');
+    expect(read('assets/index.js')).toBe('const a=1;');
+    expect(read('assets/deep/lib.mjs')).toBe('export default 2;');
+    expect(read('assets/other.cjs')).toBe('module.exports=3;exports.b=4;');
+    expect(read('a.css')).toBe('body{}');
+    expect(checkWebBundle({ rootDir, distDir, postStrip: true }).violations).toEqual([]);
   });
 });

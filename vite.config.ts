@@ -1,10 +1,9 @@
 import { attachRooms } from './server/rooms.mjs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const rootDir = fileURLToPath(new URL('.', import.meta.url));
+export const { pathAliases }: { pathAliases: Record<string, string> } =
+  await import(new URL('./scripts/path-aliases.mjs', import.meta.url).href);
 const isTauriBuild = Boolean(process.env.TAURI_ENV_PLATFORM);
 
 const TILESET_BUILD_ONLY_KEYS = ['names', 'sources', 'palette', 'generator', 'image'] as const;
@@ -24,7 +23,7 @@ const WEB_CSP_POLICY = [
   "form-action 'self'",
 ].join('; ');
 
-function stripTilesetBuildMetadataPlugin(): Plugin {
+export function stripTilesetBuildMetadataPlugin(): Plugin {
   return {
     name: 'strip-tileset-build-metadata',
     apply: 'build',
@@ -48,7 +47,7 @@ function stripTilesetBuildMetadataPlugin(): Plugin {
   };
 }
 
-function webCspMetaPlugin(): Plugin {
+export function webCspMetaPlugin(): Plugin {
   return {
     name: 'web-csp-meta',
     apply: 'build',
@@ -69,16 +68,6 @@ function webCspMetaPlugin(): Plugin {
     },
   };
 }
-
-export const pathAliases = {
-  '@sim': resolve(rootDir, 'src/sim'),
-  '@content': resolve(rootDir, 'src/content'),
-  '@render': resolve(rootDir, 'src/render'),
-  '@audio': resolve(rootDir, 'src/audio'),
-  '@platform': resolve(rootDir, 'src/platform'),
-  '@app': resolve(rootDir, 'src/app'),
-  '@ui': resolve(rootDir, 'src/ui'),
-};
 
 export default defineConfig({
   base: './',

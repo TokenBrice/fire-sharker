@@ -17,9 +17,9 @@
 - [src/platform](src/platform) owns input, the fixed-step loop and host integration. [storageV4.ts](src/platform/storageV4.ts) owns saves and checkpoints.
 - [src/app](src/app) wires the layers in [gameController.ts](src/app/gameController.ts). [debugBridge.ts](src/app/debugBridge.ts) exposes `window.__FIRE_SHARKER__` for diagnostics and E2E.
 - [server/](server) owns the online co-op relay (shared room protocol, Node WebSocket server, Cloudflare Durable Object adapter).
-- [src-tauri/](src-tauri) is the optional Tauri v2 desktop shell and its Rust file storage. Verify it with `cargo test --manifest-path src-tauri/Cargo.toml`.
+- [src-tauri/](src-tauri) is the optional Tauri v2 desktop shell and its Rust file storage. Run `pnpm test:rust` for library tests and `cargo test --manifest-path src-tauri/Cargo.toml` for the full shell.
 - [public/](public) holds icons, the web manifest and the streamed Classic soundtrack.
-- [tools/](tools) contains offline generators and capture tools: `spritegen` (3D-rendered sprites), `pixelmask` (`.pm` sprite sources), `artgen` (cleanup and NB3 overlays), `tilegen` (stage tiles and maps), `uiart` (cabinet, title and font art), `simsize` (hit geometry) and `gfx` (capture and metrics). Read the [gfx](tools/gfx/README.md), [tilegen](tools/tilegen/README.md) or [spritegen](tools/spritegen/README.md) README before using that pipeline.
+- [tools/](tools) contains offline generators and capture tools: `spritegen` (3D-rendered sprites), `pixelmask` (`.pm` sprite sources), `artgen` (cleanup and NB3 overlays), `tilegen` (stage tiles and maps), `uiart` (cabinet, title and font art), `simsize` (hit geometry) and `gfx` (capture and metrics). Read the [artgen](tools/artgen/README.md), [pixelmask](tools/pixelmask/README.md), [gfx](tools/gfx/README.md), [tilegen](tools/tilegen/README.md) or [spritegen](tools/spritegen/README.md) README before using that pipeline.
 - [assets/sprites](assets/sprites) contains committed sprite packs. Read `assets/sprites/<pack>/MAPPING.md` where present and check the pack manifest before changing sprites, aliases or rigs.
 - [tests/](tests) mirrors runtime areas under `tests/<area>/` and also covers tools and E2E.
 
@@ -34,9 +34,9 @@
 
 ## Verify
 
-Pick the owning checks for every changed area from the [verification map](docs/verification.md#choose-checks-by-changed-area).
+Use `pnpm test:changed --plan` to preview affected checks, including asset readers. Run `pnpm test:changed` and consult the [verification map](docs/verification.md#choose-checks-by-changed-area) for additional gates. [classicStages.test.ts](tests/content/classicStages.test.ts) covers authored Classic stages.
 
-Run `pnpm verify:fast` per wave, `pnpm verify:v1` before landing or pushing, and `pnpm verify:release` for a release. GitHub Pages CI ([pages.yml](.github/workflows/pages.yml)) is intentionally minimal (`v07Freeze` + `pnpm build` only — no full Vitest or Playwright), so never push code, content, asset, tool, or test changes to `main` without running `pnpm verify:v1` locally on the exact commit being pushed (with a free `PLAYWRIGHT_PORT`). For docs-only or workflow-only commits, run `v07Freeze` + `pnpm build` when build-adjacent and state what was skipped and why. Full Vitest takes about four minutes. Select asset checks explicitly because `vitest related` and `--changed` miss asset-only changes. Preserve exit codes when filtering output with `set -o pipefail` or by saving the log and reporting the gate's exit status.
+Run `pnpm verify:fast` per wave, `pnpm verify:v1` before landing or pushing, and `pnpm verify:release` for a release. GitHub Pages CI ([pages.yml](.github/workflows/pages.yml)) is intentionally minimal (`v07Freeze` + `pnpm build` only — no full Vitest or Playwright), so never push code, content, asset, tool, or test changes to `main` without running `pnpm verify:v1` locally on the exact commit being pushed (with a free `PLAYWRIGHT_PORT`). For docs-only or workflow-only commits, run `v07Freeze` + `pnpm build` when build-adjacent and state what was skipped and why. Full Vitest takes about four minutes. Preserve exit codes when filtering output with `set -o pipefail` or by saving the log and reporting the gate's exit status.
 
 ## Probes and visuals
 

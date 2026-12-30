@@ -23,7 +23,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
       - run: npm install --global pnpm@10.28.2
+      # Cache discovery runs pnpm store path, so enable it only after installing pnpm.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
@@ -36,8 +40,24 @@ jobs:
           VITE_COOP_URL: ${{ vars.VITE_COOP_URL }}
       - name: Strip source maps from the Pages artifact
         run: |
-          find dist -type f -name '*.map' -delete
-          find dist -type f \( -name '*.js' -o -name '*.css' \) -exec sed -i '/^\/[*\/]# sourceMappingURL=/d' {} +
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const exts = new Set([".js", ".mjs", ".cjs", ".css"]);
+            const re = /(?:\/\/[#@]\s*sourceMappingURL=[^\r\n]*|\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\/)\r?\n?/g;
+            const walk = (d) => {
+              for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                const p = path.join(d, e.name);
+                if (e.isDirectory()) walk(p);
+                else if (e.name.endsWith(".map")) fs.rmSync(p);
+                else if (exts.has(path.extname(e.name))) {
+                  const raw = fs.readFileSync(p, "utf8");
+                  const out = raw.replace(re, "");
+                  if (out !== raw) fs.writeFileSync(p, out, "utf8");
+                }
+              }
+            };
+            walk("dist");
+          '
       - name: Verify stripped Pages bundle
         run: node scripts/check-web-bundle.mjs --post-strip
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

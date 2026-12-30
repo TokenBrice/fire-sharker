@@ -10,7 +10,7 @@ Run the owning checks while editing. Run `pnpm verify:fast` per wave (fast contr
 
 ## Release and browser checks
 
-Use a free port for every run. The release command is `PLAYWRIGHT_PORT=4195 pnpm verify:release`. It runs `pnpm verify:v1` and then the full Chromium suite. Keep the timing dependency enabled.
+Use a free port for every run. The release command is `PLAYWRIGHT_PORT=4195 pnpm verify:release`. It runs boundaries, typecheck, full Vitest, `pnpm build:bundle` and the full Chromium suite once each. Keep the timing dependency enabled.
 
 [Playwright](../playwright.config.ts) runs `v01a.spec.ts` first in `chromium-timing` with one worker. Chromium excludes that spec from its regular workers. The input latency limit remains p95 ≤ 2.0 frames (D-066). Diagnose timing alone with `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium-timing`.
 
@@ -21,8 +21,14 @@ For release, check that the Pages upload excludes `*.map`. Test production debug
 - `pnpm check:boundaries && pnpm typecheck` checks the import law and strict types, including the sim-only `tsconfig.sim.json`.
 - `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins `SIM_SCHEMA_VERSION = 10`, `REPLAY_FORMAT_VERSION = 4` and `CONTENT_HASH = 2_607_620_420`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.
 - Keep retired mechanics out of live code. For cleanup touching legacy symbols, search `src/` for the specific identifiers and inspect the storage migration references. The registry freeze and UI polish suites guard the retired tables and rendered vocabulary.
-- Full Vitest takes about four minutes, with `classicCampaignLive` usually the longest suite. For assets, select tests explicitly. `vitest related` and `--changed` miss asset-only changes because tests read the files at runtime.
+- Full Vitest takes about four minutes, with `classicCampaignLive` usually the longest suite. Use `pnpm test:changed` for focused work. It includes asset readers that `vitest related` and `--changed` miss.
 - Preserve the gate's exit code. Set `set -o pipefail` before piping output or save the log and capture the gate's exit status before printing it.
+
+## Focused checks
+
+Run `pnpm test:changed --plan` (or `--dry-run`) to preview the static checks, Vitest commands, deferred suites and suggested follow-ups. Run `pnpm test:changed` to execute the selected checks for staged, unstaged and untracked files. Use `--base main` to include branch changes since the merge base, or `--files assets/maps/classic_s6.json,src/ui/kit.tsx` to select only those paths.
+
+By default the runner defers slow suites and runs affected determinism goldens separately. Use `--full` to include the deferred suites or `--no-static` to omit static checks. `pnpm test:changed --check-coverage` checks every tracked implementation and asset path against existing tests. Unmapped paths and missing tests fail selection. These focused checks supplement the wave and pre-push gates.
 
 ## Choose checks by changed area
 
@@ -31,19 +37,21 @@ Use the paths below with `pnpm exec vitest run`.
 | Changed | Targeted checks |
 | --- | --- |
 | `src/sim` | Owning `tests/sim/` suite (survival, hit-stop, boss dismantle, co-op, refits or Overhaul primitives). For step or state changes, run `tests/sim/replay.test.ts` and the golden cases. For cross-stage timing, cover `campaignClear`, `pacingInvariants`, and `classicCampaignLive` as relevant. Use `v07Balance` for end-build balance. Check ten Core sectors with `v06Balance` and all 19 end bosses with `bossBudgets`. |
-| `src/content` | `tests/content/contentHashCoverage.test.ts`, `tests/sim/v07Freeze.test.ts` and affected goldens. Use `v07Catalog` for the Overhaul, Module, kit and hull contracts, `budgets` / `v07TtkEnvelope` for balance, and `classicStages1to5` / `classicStages6to10` for affected Classic stages. |
+| `src/content` | `tests/content/contentHashCoverage.test.ts`, `tests/sim/v07Freeze.test.ts` and affected goldens. Use `v07Catalog` for the Overhaul, Module, kit and hull contracts, `budgets` / `v07TtkEnvelope` for balance, [classicStages.test.ts](../tests/content/classicStages.test.ts) for authored tables and geometry, and `classicStages1to5` / `classicStages6to10` for live runs. |
 | `src/render` | Owning `tests/render/` suite. Use `shaders` / `crtPresent` for filters, `readability` / `v07Baselines` for opaque-core coverage, `bulletContrast` for OKLab separation and clutter, `stagePackRace` / `assetFailurePaths` for loading, and `v8Fx` / `v8FxBeamSeeker` / `v8TorchFx` for effects. |
 | `src/ui`, `src/app` | Owning `tests/ui/` suite for overlays, navigation or layout. Use `crtSettingRow`, `titleArtManifest` or `v8PolishP6` for presentation, and add `tests/render/overhaulPreview.test.ts` for `src/ui/viz/`. For `src/app`, run `tests/app/gameController.test.ts` for launch, checkpoint and controller flows, `classicRomController` for Classic flows, `touchZones` for touch layout, and `rendererRecovery` with `tests/ui/appLazyRecovery.test.tsx` for renderer loading and recovery. |
 | `src/audio` | `tests/audio/`: the engine suites for synthesis and scheduling, `engineLifecycle` for start, stop and loading, `effectRouting`, `weaponMix` and `destruction` for SFX, `refitScore` for the Refit arrangements, `musicMemory` for the streaming cache, and `classicOst` / `classicMix` for Classic tracks. |
 | `src/platform` | `tests/platform/` suites for input, loop, Storage V4 (including display-scale migration, opacity and CRT settings), legacy fixtures and Tauri. |
-| `src-tauri` | `cargo test --manifest-path src-tauri/Cargo.toml`, plus `tests/platform/{tauriHost,tauriBridge}.test.ts` for the packaging and command contracts. |
+| `src-tauri` | `pnpm test:rust` for the library, `cargo test --manifest-path src-tauri/Cargo.toml` for the full shell, plus `tests/platform/tauriHost.test.ts` for the packaging and command contracts. |
 | `public` | `tests/platform/appIcons.test.ts` for icons and the web manifest, `tests/audio/{classicOst,classicMix}.test.ts` for the streamed soundtrack. |
-| `server`, online co-op | `tests/platform/{onlineRoom,onlineRelay,cloudflareRelay}.test.ts` cover client and relay behavior. `onlineRelay` opens loopback TCP ports, so it needs a sandbox that allows local sockets. Run `tests/e2e/onlineCoop.spec.ts` in Chromium. |
+| `server`, online co-op | `pnpm exec tsc -p tsconfig.server.json --noEmit` checks the relay implementations and declarations. `tests/platform/{onlineRoom,onlineRelay,cloudflareRelay}.test.ts` cover client and relay behavior. `onlineRelay` opens loopback TCP ports, so it needs a sandbox that allows local sockets. Run `tests/e2e/onlineCoop.spec.ts` in Chromium. |
 | Recovery | Check durable lease fencing in `tests/platform/storageV4.test.ts`, controller recovery in `tests/app/gameController.test.ts` and WebGL context loss in `tests/e2e/rendererRecovery.spec.ts`. |
 | `assets/sprites` | Owning `*Pack` / `*ArtBible` suite and `v8PackMapping`. Check atlas and VRAM limits with `v07Baselines` and the matching pack budgets. For enemy art, run `tests/content/enemyHitGeometry.test.ts` for sprite-to-sim geometry, socket parity and lead-ins, plus `node tools/simsize/enemyHitGeometry.mjs --check`. |
 | `assets/tiles`, `assets/maps` | Matching `stageTiles` / `coreStageTiles` and stage-specific tests for RAM budgets, hashes and water/solid agreement. Run `node tools/tilegen/stage/build.mjs <stage> --check`, which compares without writing. Omit `--check` only to regenerate the stage. |
-| `tools`, `scripts` | Owning `tests/tools/` suite (for example `gfxMetrics` or `tilegen*`) and the touched generator's `--check` where supported. Some suites already run generators in `--check` mode; none regenerate art. A generator without `--check` writes on every run, so review its asset diff. |
+| `tools`, `scripts` | See the [artgen](../tools/artgen/README.md) and [pixelmask](../tools/pixelmask/README.md) guides. Run the owning `tests/tools/` suite (for example `gfxMetrics` or `tilegen*`) and the touched generator's `--check` where supported. Some suites already run generators in `--check` mode; none regenerate art. A generator without `--check` writes on every run, so review its asset diff. |
 | Player-visible changes | `pnpm test:smoke` for Chromium boot-to-gameplay. Use the owning `tests/e2e/` Playwright spec for layout at `1280×720` and other supported viewports. Use the assigned `PLAYWRIGHT_PORT` and `--project=chromium` for direct Playwright runs. |
+
+The server typecheck currently reports eight errors. W2.1 needs Cloudflare types for `WebSocketPair` and `ResponseInit.webSocket`, a matching `webSocketClose` signature, a type for the Node socket heartbeat field `alive`, and an address check before reading `server.address().port`. The focused server gate surfaces these errors until those fixes land.
 
 For campaign changes, build and run `PLAYWRIGHT_PORT=4195 pnpm exec playwright test tests/e2e/v10.spec.ts --project=chromium`. It compares all ten Core replay hashes, walks the ten-boss Practice roster and checks each biome in WebGL. C1 has no end boss. Classic C2–C10 supply the other nine boss budgets.
 
