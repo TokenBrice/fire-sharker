@@ -45,7 +45,6 @@ import { DreadnoughtWake } from './bossVisualsCore/dreadnoughtWake';
 import {
   RENDER_H,
   RENDER_SCALE,
-  RENDER_TILE_SIZE,
   RENDER_W,
   type EffectiveGraphicsQuality,
   type RenderDiagnostics,
@@ -113,7 +112,6 @@ import {
   PLAYFIELD_H,
   PLAYFIELD_W,
   RENDER_LAYERS,
-  TILE_SIZE,
   V03_LIVING,
   V04_PRESENTATION,
   WEAPON,
@@ -179,7 +177,7 @@ import {
   type HybridSpriteAtlas,
   type SpriteAtlas,
 } from './sprites/atlas';
-import { bakeCoreAtlasSprites, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
+import { bakeCoreSprites, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
 import {
   PLANE_PROPULSION,
   PLANE_WING_POD_SOCKETS,
@@ -288,10 +286,6 @@ function getDirFrameId(base: string, idx: number): SpriteId {
 // Pure helpers (headless-testable)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Toroidal terrain grid: 9 columns × 13 rows (one spare row for sub-tile scrolling). */
-export const TERRAIN_GRID_COLS = PLAYFIELD_W / TILE_SIZE; // 9
-export const TERRAIN_GRID_ROWS = PLAYFIELD_H / TILE_SIZE + 1; // 13
-
 /** Clamp user-configured player-fire opacity multiplier into `[0.5, 1.0]` (default `1.0`). */
 export function clampPlayerFireOpacity(opacity: number | undefined): number {
   if (opacity === undefined || !Number.isFinite(opacity)) return PLAYER_FIRE_OPACITY_RANGE.default;
@@ -344,32 +338,6 @@ export function enemyBulletSpriteId(
 ): SpriteId {
   const key = shape === 'orb' && radiusFx >= MEDIUM_ORB_RADIUS_FX ? 'med' : shape;
   return BULLET_SPRITES[key][highContrast ? 1 : 0][frame];
-}
-
-function hash2(a: number, b: number): number {
-  let h = Math.imul(a ^ 0x27d4eb2d, 0x165667b1) ^ Math.imul(b ^ 0x9e3779b9, 0x85ebca77);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h ^= h >>> 12;
-  return (h >>> 0) / 0x1_0000_0000;
-}
-
-const RIVER_COL = 1;
-const ROAD_COL = 6;
-const BRIDGE_PERIOD_ROWS = 18;
-
-/** Deterministic Sector 1 terrain tile at grid column / world row (row grows "ahead"). */
-export function terrainTileAt(col: number, worldRow: number, animTick = 0): SpriteId {
-  if (col === RIVER_COL) {
-    if (((worldRow % BRIDGE_PERIOD_ROWS) + BRIDGE_PERIOD_ROWS) % BRIDGE_PERIOD_ROWS === 7) return 'tile_s1_bridge';
-    return ((animTick >> 4) & 1) === 0 ? 'tile_s1_river_0' : 'tile_s1_river_1';
-  }
-  if (col === ROAD_COL) return 'tile_s1_road_v';
-  // forest clusters: low-frequency cell noise + per-tile jitter
-  const cluster = hash2(col >> 1, Math.floor(worldRow / 3));
-  const jitter = hash2(col, worldRow);
-  if (cluster > 0.62 && jitter > 0.2) return 'tile_s1_grass_1';
-  if (jitter > 0.86) return 'tile_s1_grass_2';
-  return 'tile_s1_grass_0';
 }
 
 export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
@@ -1065,56 +1033,6 @@ export function resolveSubsurfaceCueMode(sectorId: string): SubsurfaceCueMode {
     : 'water';
 }
 
-/** Slim top D-045 boss bar height budget in logical px (form pips sit strictly inside `0..28`). */
-export const BOSS_FORM_PIP_BAND_MAX_Y_LOGICAL = 28;
-
-/**
- * Draw crisp multi-form boss HP pip segments strictly inside the existing slim `D-045` top boss bar
- * (`y = 24..27` logical px, zero added bar height). No-op for single-form bosses (`formCount <= 1`).
- */
-export function drawBossFormPips(
-  g: Graphics,
-  formIndex: number,
-  formCount: number,
-  hpFrac: number,
-  reducedFlash: boolean,
-  vfxTick: number,
-): void {
-  const total = Math.max(1, Math.min(8, Math.trunc(formCount)));
-  if (total <= 1) return;
-  const active = Math.max(0, Math.min(total - 1, Math.trunc(formIndex)));
-  const clampedHp = Math.max(0, Math.min(1, Number.isFinite(hpFrac) ? hpFrac : 1));
-  const pipW = 10 * RENDER_SCALE;
-  const pipH = 3 * RENDER_SCALE;
-  const gap = 3 * RENDER_SCALE;
-  const totalW = total * pipW + (total - 1) * gap;
-  const startX = Math.round((PLAYFIELD_W * RENDER_SCALE - totalW) / 2);
-  const topY = 24 * RENDER_SCALE;
-  const pulse = reducedFlash ? 0.85 : 0.72 + 0.28 * (0.5 + 0.5 * Math.sin((vfxTick * TWO_PI) / 18));
-
-  for (let i = 0; i < total; i++) {
-    const px = startX + i * (pipW + gap);
-    // Crisp dark outline bezel
-    g.rect(px - RENDER_SCALE, topY - RENDER_SCALE, pipW + 2 * RENDER_SCALE, pipH + 2 * RENDER_SCALE).fill(
-      gfxFill(HUD.pipOutline, 0.92),
-    );
-    if (i < active) {
-      // Defeated form pip
-      g.rect(px, topY, pipW, pipH).fill(gfxFill(HUD.pipDead, 0.55));
-    } else if (i === active) {
-      // Active form pip: crimson fill proportional to current form HP + highlight glint
-      g.rect(px, topY, pipW, pipH).fill(gfxFill(HUD.pipDead, 0.7));
-      const fillW = Math.max(RENDER_SCALE, Math.round(pipW * clampedHp));
-      g.rect(px, topY, fillW, pipH).fill(gfxFill(V04_PRESENTATION.warningVermilion, 0.96));
-      g.rect(px, topY, fillW, RENDER_SCALE).fill(gfxFill(HUD.pipAliveHi, 0.65 * pulse));
-    } else {
-      // Remaining future form pip: solid gold with crisp top specular
-      g.rect(px, topY, pipW, pipH).fill(gfxFill(HUD.pipAlive, 0.95));
-      g.rect(px, topY, pipW, RENDER_SCALE).fill(gfxFill(HUD.pipAliveHi, 0.72));
-    }
-  }
-}
-
 /**
  * Boss turret barrel rotation toward a target `(dx, dy)` px away. The barrel is authored
  * pointing DOWN (rest = `π/2` world angle), so the aim is taken relative to that rest
@@ -1245,42 +1163,18 @@ export function bossSplitHalfPositions(
   return [wx - halfLogicalW / 2 - splitGapPx, wx + halfLogicalW / 2 + splitGapPx];
 }
 
-/** Escort pod kinds still rendered by v0.7 (only the Point-Defense Drone System Module is live). */
-export type WingmanPodKind = 'flank_turrets' | 'micro_missile' | 'point_defense';
-
 export interface WingmanPodLayout {
-  readonly kind: WingmanPodKind;
+  readonly kind: 'point_defense';
   readonly spriteId: SpriteId;
   /** Logical offsets `(dx, dy)` relative to the pilot's anchor. */
   readonly offsets: readonly (readonly [number, number])[];
 }
 
-const WINGMAN_POD_LAYOUTS: Readonly<Record<WingmanPodKind, WingmanPodLayout>> = {
-  flank_turrets: {
-    kind: 'flank_turrets',
-    spriteId: 'drone_flank',
-    offsets: [
-      [-15, 8],
-      [15, 8],
-    ],
-  },
-  micro_missile: {
-    kind: 'micro_missile',
-    spriteId: 'drone_micro_missile',
-    offsets: [
-      [-22, 12],
-      [22, 12],
-    ],
-  },
-  point_defense: {
-    kind: 'point_defense',
-    spriteId: 'drone_point_defense',
-    offsets: [[0, 16]],
-  },
-};
-
 const NO_WINGMAN_PODS: readonly WingmanPodLayout[] = Object.freeze([]);
-const POINT_DEFENSE_PODS: readonly WingmanPodLayout[] = Object.freeze([WINGMAN_POD_LAYOUTS.point_defense]);
+/** The Point-Defense Drone System Module is the only live escort pod. */
+const POINT_DEFENSE_PODS: readonly WingmanPodLayout[] = Object.freeze([
+  { kind: 'point_defense', spriteId: 'drone_point_defense', offsets: [[0, 16]] },
+]);
 
 /**
  * Resolve the escort pod layouts for a v0.7 pilot: the `sys_tac_point_defense` System Module
@@ -1379,11 +1273,6 @@ function detectSoftwareWebGL(app: Application): boolean {
 // ─────────────────────────────────────────────────────────────────────────────
 // Sprite pooling
 // ─────────────────────────────────────────────────────────────────────────────
-
-/** Weapon-bound aircraft id of a pilot (v0.7: picking the weapon IS picking the plane). */
-export function resolvePilotActiveWeaponId(pilot: Readonly<Pick<PlayerState, 'weaponId'>>): WeaponId {
-  return pilot.weaponId;
-}
 
 /**
  * Area-based hit-flash attenuation (O10-1): small enemies/turrets (<= 40×40 logical px) keep full 1.0
@@ -1543,17 +1432,6 @@ class SpritePool {
     }
   }
 
-  /** Detach only pooled sprites backed by `source` without resetting `used` mid-frame. */
-  detachTextureSource(source: unknown): void {
-    for (const s of this.sprites) {
-      if (s.destroyed || s.texture == null) continue;
-      if (s.texture.source === source) {
-        s.texture = Texture.EMPTY;
-        s.visible = false;
-      }
-    }
-  }
-
   /** Detach every pooled sprite from its texture (PixiJS v8 safe teardown before destroying TextureSources). */
   clearTextures(): void {
     this.used = 0;
@@ -1706,7 +1584,6 @@ export class PixiRenderer {
   /** Per-renderer decoded stage tile kit paired with `prepareSector` so stale loads never clobber the active stage. */
   private stageTileData: StageTileData | null = null;
   private stageTileSectorId: string | null = null;
-  private readonly baked = new Map<SpriteId, RawBakedSprite>();
   private readonly host: HTMLElement | null;
   private settings: RenderAccessibilitySettings;
   private readonly a11y: AccessibilityFilterController;
@@ -1814,8 +1691,6 @@ export class PixiRenderer {
   // L0 — altitude-separated terrain sub-containers
   private readonly l0Terrace: Container;
   private readonly l0CanopyAndBridges: Container;
-  private readonly fallbackTerrainContainer: Container;
-  private readonly terrainPool: SpritePool;
   private readonly cloudPool: SpritePool;
   private terrainField: BiomeTerrainField;
   private terrainOriginPx = 0;
@@ -1972,10 +1847,7 @@ export class PixiRenderer {
     this.requestPaint = options.requestPaint;
     this.host = options.host ?? null;
     this.customBaked = options.baked ?? null;
-    this.bakedCore = options.baked ?? bakeCoreAtlasSprites({ includeNormals: false });
-    for (const [id, raw] of this.bakedCore) {
-      this.baked.set(id, raw);
-    }
+    this.bakedCore = options.baked ?? bakeCoreSprites();
     this.settings = { ...(options.accessibility ?? DEFAULT_RENDER_ACCESSIBILITY) };
     this.latencyMarkerEnabled = options.latencyMarker ?? readLatencyMarkerFlag();
     this.urlGraphicsOverride = readGraphicsQualityOverride();
@@ -2038,9 +1910,6 @@ export class PixiRenderer {
     // L0_Terrain: L0c_Terrace, L0d_CanopyAndBridges, L0e_RegionalAir
     this.l0Terrace = addSub(layers.L0_Terrain, 'L0c_Terrace');
     this.l0CanopyAndBridges = addSub(layers.L0_Terrain, 'L0d_CanopyAndBridges');
-    this.fallbackTerrainContainer = new Container({ label: 'tiles' });
-    this.l0Terrace.addChild(this.fallbackTerrainContainer);
-    this.terrainPool = new SpritePool(this.fallbackTerrainContainer);
     this.cloudPool = new SpritePool(addSub(layers.L0_Terrain, 'L0e_RegionalAir'));
 
     // L1_GroundFX: L1a_ContactShadows, L1b_GroundDecals, L1c_GroundSmoke
@@ -2191,14 +2060,7 @@ export class PixiRenderer {
     if (this.terrainHook === hook) return;
     this.terrainHook?.destroy?.();
     this.terrainHook = hook;
-    if (hook) {
-      this.terrainPool.begin();
-      this.terrainPool.end();
-      this.fallbackTerrainContainer.visible = false;
-      hook.attach?.(this.getTerrainContainers());
-    } else {
-      this.fallbackTerrainContainer.visible = true;
-    }
+    hook?.attach?.(this.getTerrainContainers());
   }
 
   get ready(): boolean {
@@ -2445,7 +2307,6 @@ export class PixiRenderer {
 
     if (this.customBaked) {
       this.atlas = createPixiAtlas(this.customBaked, {
-        includeNormals: false,
         emissiveMode: 'runtime',
         buildSilhouettes: true,
         labelPrefix: 'custom',
@@ -2455,13 +2316,13 @@ export class PixiRenderer {
       const coreBaked = this.v8CoreBundle
         ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8CoreBundle.sprites])
         : this.bakedCore;
-      const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+      const hybrid = createHybridSpriteAtlas(coreBaked);
       const stageBundle = this.v8StageSectorId === sectorId ? this.v8StageBundle : consumeV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(hybrid, sectorId, stageBundle);
       if (isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
-      this.syncMergedBakedView();
+      this.coverageDirty = true;
       this.hybridAtlas = hybrid;
       this.atlas = hybrid;
     }
@@ -2834,7 +2695,6 @@ export class PixiRenderer {
     // Step (a): Detach every affected SpritePool to Texture.EMPTY (cancels dynamic:true listeners)
     this.clearSectorSpritePools();
     if (rebuildCoreAtlas && this.hybridAtlas) {
-      this.terrainPool.clearTextures();
       this.cloudPool.clearTextures();
       this.playerPool.clearTextures();
       this.playerShotPool.clearTextures();
@@ -2859,7 +2719,7 @@ export class PixiRenderer {
       const coreBaked = this.v8CoreBundle
         ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8CoreBundle.sprites])
         : this.bakedCore;
-      const rebuilt = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+      const rebuilt = createHybridSpriteAtlas(coreBaked);
       if (isV8AuditQueryEnabled()) rebuilt.setLegacyLookupTracking(true);
       this.hybridAtlas = rebuilt;
       this.atlas = rebuilt;
@@ -2886,7 +2746,7 @@ export class PixiRenderer {
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, stageBundle);
-      this.syncMergedBakedView();
+      this.coverageDirty = true;
     }
 
     this.initBossDynamicTextures(atlas, bossSpec);
@@ -2960,14 +2820,6 @@ export class PixiRenderer {
     clearGraphicsIfNonEmpty(this.l5BannerGraphics);
     this.l5BannerPool.clearTextures();
     clearGraphicsIfNonEmpty(this.windGraphics);
-  }
-
-  private syncMergedBakedView(): void {
-    this.baked.clear();
-    for (const [id, raw] of this.bakedCore) {
-      this.baked.set(id, raw);
-    }
-    this.coverageDirty = true;
   }
 
   /** Destroy & null all dynamic boss sub-textures (PixiJS v8 teardown step b — NEVER destroys shared atlas sources). */
@@ -3510,7 +3362,7 @@ export class PixiRenderer {
   /** Last measured L4 coverage (recomputed on demand when the F3 overlay is off). */
   getLastCoverageStats(): CoverageReadout {
     if (this.coverageDirty) {
-      const s = measurePlayerVfxCoverage(this.shotSamples, this.baked);
+      const s = measurePlayerVfxCoverage(this.shotSamples, this.bakedCore);
       this.lastCoverage = { coveredPx: s.coveredPx, coverageRatio: s.coverageRatio };
       this.coverageDirty = false;
     }
@@ -3687,7 +3539,7 @@ export class PixiRenderer {
     this.armorResponse.observe(world);
     this.vfx.ingestEvents(world.events, world);
     this.handleSquadronWipedEvents(world);
-    this.vfx.observeWorld(world, this.isV8PlaneDrawn);
+    this.vfx.observeWorld(world);
     this.vfx.step();
   }
 
@@ -3950,7 +3802,7 @@ export class PixiRenderer {
 
   private spritePixelScale(id: SpriteId): 1 | 2 {
     const entry = this.atlas?.entry(id) as ({ readonly pixelScale?: 1 | 2 } | undefined);
-    return entry?.pixelScale ?? this.baked.get(id)?.pixelScale ?? 1;
+    return entry?.pixelScale ?? this.bakedCore.get(id)?.pixelScale ?? 1;
   }
 
   /**
@@ -4120,29 +3972,7 @@ export class PixiRenderer {
     const scrollPx = this.scrollPxScratch;
     const biome = biomeForSector(world.timeline.sectorId);
     this.l0Terrace.tint = world.boss.bossId !== null ? bossBackdropTint(biome.id, world.boss.entryRemainingTicks) : 0xffffff;
-    if (this.terrainHook) {
-      this.terrainHook.update(world, scrollPx, alpha, atlas);
-    } else {
-      const baseRow = Math.floor(scrollPx / TILE_SIZE);
-      const offsetRenderPx = Math.round((scrollPx - baseRow * TILE_SIZE) * RENDER_SCALE);
-      const pool = this.terrainPool;
-      pool.begin();
-      for (let j = 0; j < TERRAIN_GRID_ROWS; j++) {
-        const worldRow = baseRow + (TERRAIN_GRID_ROWS - 1 - j);
-        const yRenderPx = (j - 1) * RENDER_TILE_SIZE + offsetRenderPx;
-        for (let col = 0; col < TERRAIN_GRID_COLS; col++) {
-          const id = terrainTileAt(col, worldRow, world.tick);
-          const e = this.safeAtlasEntry(atlas, id);
-          if (!e) continue;
-          const s = pool.next(e.texture);
-          const sc = RENDER_SCALE / this.spritePixelScale(atlas.has(id) ? id : MISSING_SPRITE_PLACEHOLDER_ID);
-          s.anchor.set(e.anchorX, e.anchorY);
-          s.scale.set(sc, sc);
-          s.position.set(col * RENDER_TILE_SIZE, yRenderPx);
-        }
-      }
-      pool.end();
-    }
+    this.terrainHook?.update(world, scrollPx, alpha, atlas);
 
     const tick = world.tick + alpha;
     const wind = resolveWindCue(world, this.vfx.living.boss.lastWindCueSign);
@@ -5926,15 +5756,12 @@ export class PixiRenderer {
         const ry = Math.round(sa.y * RENDER_SCALE);
         const ex = Math.round(sa.endX * RENDER_SCALE);
         const ey = Math.round(sa.endY * RENDER_SCALE);
-        const isWildfire = sa.color === RUNTIME_COLORS.wildfireOuter.color;
-        const mx = Math.round((rx + ex) * 0.5 + (((sa.ageTicks & 1) === 0 ? 1 : -1) * (isWildfire ? 5 : 4)));
-        const my = Math.round(
-          (ry + ey) * 0.5 - (isWildfire ? 6 * RENDER_SCALE : 0) + (((sa.ageTicks & 2) === 0 ? 1 : -1) * 4),
-        );
+        const mx = Math.round((rx + ex) * 0.5 + ((sa.ageTicks & 1) === 0 ? 4 : -4));
+        const my = Math.round((ry + ey) * 0.5 + ((sa.ageTicks & 2) === 0 ? 4 : -4));
         g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey).stroke(
           gfxStroke(Math.max(2, sa.width * RENDER_SCALE), sa.color, 0.85 * fade),
         );
-        g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey).stroke(gfxStroke(isWildfire ? 2 : 1.5, sa.coreColor, 0.95 * fade));
+        g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey).stroke(gfxStroke(1.5, sa.coreColor, 0.95 * fade));
       } else {
         const steamIdx = Math.min(2, Math.floor(t * 3));
         const steamId: SpriteId = V8_STEAM_JET_IDS[steamIdx]!;
@@ -7333,7 +7160,7 @@ export class PixiRenderer {
         g.circle(rx, ry, Math.max(1, radius - 3) * RENDER_SCALE).stroke(
           gfxStroke(RENDER_SCALE, RUNTIME_COLORS.bombRing.color, ra),
         );
-      } else if (r.kind !== 'shatter' && r.kind !== 'emp') {
+      } else if (r.kind !== 'shatter') {
         this.drawPowerRing(r);
       }
     }
@@ -7572,10 +7399,6 @@ export class PixiRenderer {
     }
   }
 
-  /**
-   * L5 per-enemy burn embers (`e.burnTicks > 0`), beam target-lock resonance tightening emerald-gold
-   * target halo rings, and Seeker Salvo lime-gold lock-reticle brackets.
-   */
   /** Refit v2: clears the L4d overhaul layer and runs every weapon seat's draw hook once. */
   private drawOverhaulHooks(world: Readonly<WorldState>, alpha: number): void {
     const g = this.overhaulFxGraphics;
@@ -7734,62 +7557,6 @@ export class PixiRenderer {
       const rPx = fx(en.radiusFx);
       if (jammed) drawJamSparks(g, rx, ry, rPx, RENDER_SCALE, tick, en.uid, reduced);
       if (marked) drawMarkReticle(g, rx, ry, rPx, RENDER_SCALE, tick, this.settings.screenShake === 'off');
-    }
-
-    // 2. Pilot-driven Hammer target telemetry (`ham2_beam_resonance` & `ham2_seeker_focus_overclock`)
-    for (const p of world.players) {
-      if (!isDrawnPilot(p)) continue;
-      const activeWeaponId = resolvePilotActiveWeaponId(p);
-
-      // 2a. Beam target-lock resonance (Harmonic Lock ramp): tightening emerald-gold halo rings around the
-      //     locked target, read straight from the typed v0.7 `beamResonanceTargetUid` / `beamResonanceHits`.
-      if (activeWeaponId === 'wpn_beam' && p.beamResonanceTargetUid > 0 && p.beamResonanceHits > 0) {
-        const targetUid = p.beamResonanceTargetUid;
-        const hits = p.beamResonanceHits;
-        {
-          let target: Readonly<EnemySlot> | null = null;
-          for (const en of world.pools.enemies) {
-            if (en.active && en.hpSub > 0 && en.uid === targetUid && !enemyIntangible(en)) {
-              target = en;
-              break;
-            }
-          }
-          if (target !== null) {
-            const motion = this.enemyMotion.sample(target, world.tick);
-            const ex = interpEnemyX(target, alpha, motion);
-            const ey = interpEnemyY(target, scrollSpeedFx, alpha, motion);
-            const rx = Math.round(ex * RENDER_SCALE);
-            const ry = Math.round(ey * RENDER_SCALE);
-            const stacks = Math.min(6, Math.floor(hits / 20));
-            const rampT = Math.min(1, hits / 120);
-            const baseR = Math.max(8, Math.min(28, fx(target.radiusFx)));
-            const outerR = Math.round((baseR + 10 - 6 * rampT) * RENDER_SCALE);
-            const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin((tick * 2 * Math.PI) / 14);
-            const ringCol = stacks >= 3 ? RUNTIME_COLORS.resonanceGold.color : RUNTIME_COLORS.resonanceEmerald.color;
-            const ringAlpha = reduced ? 0.42 : 0.45 + 0.35 * pulse;
-            g.circle(rx, ry, outerR).stroke(gfxStroke(RENDER_SCALE, ringCol, ringAlpha));
-            if (stacks >= 2) {
-              const innerR = Math.max(4 * RENDER_SCALE, outerR - 4 * RENDER_SCALE);
-              g.circle(rx, ry, innerR).stroke(
-                gfxStroke(
-                  RENDER_SCALE,
-                  stacks >= 5 ? RUNTIME_COLORS.resonanceGold.color : RUNTIME_COLORS.resonanceEmerald.color,
-                  ringAlpha * 0.72,
-                ),
-              );
-            }
-            const rot = (tick * 0.06) % TWO_PI;
-            const tickLen = 3 * RENDER_SCALE;
-            for (let k = 0; k < 4; k++) {
-              const ang = rot + k * QUARTER_TURN;
-              const ca = Math.cos(ang);
-              const sa = Math.sin(ang);
-              g.moveTo(rx + ca * (outerR - 2), ry + sa * (outerR - 2)).lineTo(rx + ca * (outerR + tickLen), ry + sa * (outerR + tickLen));
-            }
-            g.stroke(gfxStroke(RENDER_SCALE, RUNTIME_COLORS.resonanceGold.color, ringAlpha));
-          }
-        }
-      }
     }
   }
 
@@ -8375,7 +8142,6 @@ export class PixiRenderer {
     this.bulletPool.clearTextures();
     this.hudPool.clearTextures();
     this.cloudPool.clearTextures();
-    this.terrainPool.clearTextures();
     this.destroyBossDynamicTextures();
     this.slagFragments.clear();
     this.napalmHazardScroll.clear();

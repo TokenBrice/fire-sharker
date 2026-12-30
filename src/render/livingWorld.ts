@@ -30,7 +30,6 @@ import { v8JetAttachments } from './sprites/v8PlaneRigs';
 import type {
   SurfaceKind,
   TerrainBridgeAnchor,
-  TerrainCanopyStamp,
   TerrainSurfaceSampler,
 } from './terrain/types';
 
@@ -297,10 +296,8 @@ export interface BossWreckState {
 export interface GroundDestroyedResult {
   readonly surface: SurfaceKind;
   readonly waterKill: boolean;
-  readonly slagSplash: boolean;
   readonly spawnCrater: boolean;
   readonly huskKind: HuskKind;
-  readonly collapsedBridgeId: number | null;
 }
 
 /** Minimal VFX sink implemented by `VfxSystem` (keeps `livingWorld.ts` cleanly acyclic). */
@@ -396,7 +393,6 @@ export const RECOIL_MAX_PX = 4;
 export const RECOIL_DURATION_TICKS = 6;
 export const ENEMY_MUZZLE_MAX_TICKS = 3; // strictly <= 4
 export const BRIDGE_COLLAPSE_PAD_PX = 34;
-export const CANOPY_CHAR_RADIUS_PX = 24;
 export const OFFSCREEN_PRUNE_MARGIN_PX = 120;
 export const CONTRAIL_NODES = 14;
 export const CONTRAIL_DRIFT_PX = 1.15;
@@ -442,9 +438,6 @@ export const DEFAULT_TERRAIN_SAMPLER: TerrainSurfaceSampler = {
   },
   findBridgeNear(): TerrainBridgeAnchor | null {
     return null;
-  },
-  queryCanopiesNear(): number {
-    return 0;
   },
   observeTimeline(): void {
     // no-op
@@ -769,10 +762,6 @@ export class LivingWorldSystem {
   readonly destroyedBridgeIds = new Set<number>();
   private readonly destroyedBridgeWorldY = new Map<number, number>();
 
-  /** Charred pine canopy stamp IDs (pruned once `worldY < scrollPx - 120`). */
-  readonly charredCanopyIds = new Set<number>();
-  private readonly charredCanopyWorldY = new Map<number, number>();
-
   /** Active barrel recoil offsets keyed by `sourceEnemyUid`. */
   readonly recoil = new Map<number, RecoilState>();
   private readonly recoilReturnScratch = { x: 0, y: 0 };
@@ -849,7 +838,6 @@ export class LivingWorldSystem {
   private readonly lastSeenBulletUid = new Int32Array(MAX_ENEMY_BULLETS);
   private readonly bulletGroupPool: BulletGroupScratch[];
   private readonly bulletGroupByUid = new Map<number, BulletGroupScratch>();
-  private readonly canopyScratch: TerrainCanopyStamp[] = [];
   private readonly liveBossParts = new Map<string, Readonly<EnemySlot>>();
   private readonly prevShutteredPartIds = new Set<string>();
 
@@ -937,38 +925,16 @@ export class LivingWorldSystem {
     return this.sampler.sampleSurface(screenX, screenY, scrollPx);
   }
 
-  /** Full reset: clears all slot caches, ring buffers, bridges, canopies, train, contrails, and boss state. */
+  /** Full reset: clears all slot caches, ring buffers, bridges, train, contrails, and boss state. */
   reset(): void {
     this.lastObservedTick = -1;
     this.lastScrollPx = 0;
-    this.huskCursor = 0;
-    for (const h of this.husks) {
-      h.active = false;
-      h.ageTicks = 0;
-      h.smokePhase = 0;
-    }
-    for (const c of this.enemyCache) {
-      c.active = false;
-      c.uid = 0;
-      c.enemyId = null;
-    }
-    this.seenInactiveSlotUid.fill(0);
-    this.consumedDeadSlotTick = -1;
-    this.consumedDeadSlotUids.clear();
     this.lastSeenBulletUid.fill(0);
-    this.recoil.clear();
     this.bulletGroupByUid.clear();
-    this.destroyedBridgeIds.clear();
-    this.destroyedBridgeWorldY.clear();
-    this.syncDestroyedBridges();
-    this.charredCanopyIds.clear();
-    this.charredCanopyWorldY.clear();
 
-    this.train.active = false;
     this.train.x = TRAIN_TRACK_X;
     this.train.worldY = 0;
     this.train.cars = TRAIN_CARS;
-    this.train.steamPhase = 0;
 
     this.bankSmooth[0] = 0;
     this.bankSmooth[1] = 0;
@@ -980,44 +946,12 @@ export class LivingWorldSystem {
     clearContrailRibbon(this.contrails[1][1]);
 
     this.liveBossParts.clear();
-    this.boss.bossId = null;
-    this.boss.layer = 'ground';
-    this.boss.armorBroken = false;
-    this.boss.shutterOpenT = 0;
-    this.boss.shutterAnimRemainingTicks = 0;
-    this.boss.scarTier = 0;
-    this.boss.cores.length = 0;
-    this.boss.wreckedPartIds.clear();
-    this.boss.wreckedSockets[0] = false;
-    this.boss.wreckedSockets[1] = false;
-    this.boss.wreckedSockets[2] = false;
-    this.boss.wreckedSockets[3] = false;
-    this.boss.shutteredPartIds.clear();
-    this.prevShutteredPartIds.clear();
-    this.boss.lungeExhaustActive = false;
-    this.boss.lungeWarningTicks = 0;
-    this.boss.lastWindCueSign = 0;
-    this.lungeExhaustLastEmitTick = -999;
-    this.boss.jetOverdriveTier = 0;
-    this.boss.enrageVariant = 0;
-    this.boss.aliveHardpoints = 0;
-
-    this.resetBossWreck();
-    this.lastLiveBoss.valid = false;
-    this.lastLiveBoss.bossId = null;
-    this.lastLiveBoss.layer = 'ground';
-    this.lastLiveBoss.rootAng1024 = 0;
-    this.lastLiveBoss.wreckedPartIds.clear();
-    this.lastLiveBoss.wreckedSockets[0] = false;
-    this.lastLiveBoss.wreckedSockets[1] = false;
-    this.lastLiveBoss.wreckedSockets[2] = false;
-    this.lastLiveBoss.wreckedSockets[3] = false;
-    this.lastLiveBoss.fullDismantled = false;
+    this.clearSectorAftermath();
   }
 
   /**
    * Purge all sector-scoped visual aftermath before swapping Sector Packs (PixiJS v8 teardown step c):
-   * husks, bossWreck, freight train, destroyed bridges, charred canopies, enemy recoils & enemy cache.
+   * husks, bossWreck, freight train, destroyed bridges, enemy recoils & enemy cache.
    */
   clearSectorAftermath(): void {
     this.huskCursor = 0;
@@ -1038,8 +972,6 @@ export class LivingWorldSystem {
     this.destroyedBridgeIds.clear();
     this.destroyedBridgeWorldY.clear();
     this.syncDestroyedBridges();
-    this.charredCanopyIds.clear();
-    this.charredCanopyWorldY.clear();
 
     this.train.active = false;
     this.train.steamPhase = 0;
@@ -1160,9 +1092,9 @@ export class LivingWorldSystem {
 
   /**
    * Handle `enemy_destroyed` for `e.kind === 'ground'`:
-   * - Collapse any intact bridge within `34 px` & char canopies within `24 px`.
+   * - Collapse any intact bridge within `34 px`.
    * - Route surface through `sampler.sampleSurface()`: over `'water'`, suppress craters/husks
-   *   and emit muted cyan-grey geyser + concentric ripple when `biome.waterKillGeysers`.
+   *   and emit muted cyan-grey geyser + concentric ripple.
    * - Otherwise match newly inactive settled ground slot by exact fixed-point coordinates
    *   (consuming each match once, falling back by `e.size` on same-tick spawn+kill) and
    *   record the charred husk in the dedicated 48-slot ring buffer.
@@ -1176,10 +1108,7 @@ export class LivingWorldSystem {
     dead: DeadEnemy | null = this.resolveDeadEnemy(e, world),
   ): GroundDestroyedResult {
     const biome = world ? biomeForSector(world.timeline.sectorId) : BIOME_THEMES.emerald_foothills;
-    const collapsedBridgeId = biome.hasDestructibleBridges
-      ? this.tryCollapseBridgeNear(x, y, scrollPx, biome.waterMode)
-      : null;
-    this.charCanopiesNear(x, y, scrollPx);
+    if (biome.hasDestructibleBridges) this.tryCollapseBridgeNear(x, y, scrollPx, biome.waterMode);
 
     const surface = this.sampler.sampleSurface(x, y, scrollPx);
     if (surface === 'water') {
@@ -1189,10 +1118,8 @@ export class LivingWorldSystem {
       return {
         surface,
         waterKill: true,
-        slagSplash: false,
         spawnCrater: false,
         huskKind: 'none',
-        collapsedBridgeId,
       };
     }
 
@@ -1201,10 +1128,8 @@ export class LivingWorldSystem {
       return {
         surface,
         waterKill: false,
-        slagSplash: true,
         spawnCrater: false,
         huskKind: 'none',
-        collapsedBridgeId,
       };
     }
 
@@ -1212,10 +1137,8 @@ export class LivingWorldSystem {
       return {
         surface,
         waterKill: false,
-        slagSplash: false,
         spawnCrater: false,
         huskKind: 'none',
-        collapsedBridgeId,
       };
     }
 
@@ -1227,37 +1150,17 @@ export class LivingWorldSystem {
     return {
       surface,
       waterKill: false,
-      slagSplash: false,
       spawnCrater: true,
       huskKind,
-      collapsedBridgeId,
     };
   }
 
-  /** Collapse nearby bridge (if biome allows) and char canopies within `24 px` on bombs. */
+  /** Collapse a nearby bridge on bombs (if the biome allows). */
   handleBombBlast(x: number, y: number, scrollPx: number, world?: Readonly<WorldState>): void {
     const biome = world ? biomeForSector(world.timeline.sectorId) : BIOME_THEMES.emerald_foothills;
     if (biome.hasDestructibleBridges) {
       this.tryCollapseBridgeNear(x, y, scrollPx, biome.waterMode);
     }
-    this.charCanopiesNear(x, y, scrollPx);
-  }
-
-  /** Char pine canopies within `24 px` of an explosion. */
-  charCanopiesNear(x: number, y: number, scrollPx: number): number {
-    this.canopyScratch.length = 0;
-    const count = this.sampler.queryCanopiesNear(x, y, scrollPx, CANOPY_CHAR_RADIUS_PX, this.canopyScratch);
-    let newlyCharred = 0;
-    for (let i = 0; i < count; i++) {
-      const stamp = this.canopyScratch[i];
-      if (!stamp) continue;
-      if (!this.charredCanopyIds.has(stamp.id)) {
-        this.charredCanopyIds.add(stamp.id);
-        this.charredCanopyWorldY.set(stamp.id, stamp.worldY);
-        newlyCharred++;
-      }
-    }
-    return newlyCharred;
   }
 
   /** Handle `boss_attack_cue` events (arms 48t pre-surge lunge exhaust on `'charge_warn'` / `'charge_lunge_warning'`). */
@@ -2367,12 +2270,6 @@ export class LivingWorldSystem {
     }
     if (bridgeChanged) {
       this.syncDestroyedBridges();
-    }
-    for (const [id, wy] of this.charredCanopyWorldY) {
-      if (wy < cutoff) {
-        this.charredCanopyWorldY.delete(id);
-        this.charredCanopyIds.delete(id);
-      }
     }
   }
 

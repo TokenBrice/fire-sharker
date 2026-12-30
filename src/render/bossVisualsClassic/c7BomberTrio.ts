@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter, HULK_AGE, ENTRY_TICKS, fireWriter, lampWriter, makeChainBlastPoints } from '../bossVisualsCore/overlay';
 import type {
   BossCoreVisualSpec,
   BossOverlayLayer,
@@ -8,7 +8,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from './shared';
 
 // Stage 7 — Polished-Silver & Yellow Twin-Prop Heavy Bomber Squadron (`boss_c7_bomber_trio`, `boss_s7.png`).
 // Lead command bomber 168×144 logical (336×288 2×) + two full 74×68 logical (148×136 2×) wing bombers
@@ -66,12 +65,8 @@ export const V8_C7_FALL_TICKS = 108;
 /** Lateral speed (px/tick) that banks a ship, and the speed below which it levels out again. */
 const BANK_IN = 0.2;
 const BANK_OUT = 0.11;
-/** Split-hulk fade (renderer: 125..155) and the defeat sequence age when wingmen still flying go down. */
-const HULK_AGE = 82;
 const FADE_END = 155;
 const WING_DIE_AGE = 18;
-/** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
-const ENTRY_TICKS = 120;
 
 const BANK_SUFFIX = ['bm1', 'b0', 'bp1'] as const;
 const shipScale = (s: Ship): number => (s === 'lead' ? 1 : V8_C7_WING_SCALE);
@@ -138,21 +133,9 @@ function trail(out: BossOverlaySprite[], prefix: string, x: number, y: number, t
   }
 }
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
-  if (alpha <= 0) return;
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c7_glow_amber', x, y - 3, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(out, `v8b_c7_${big ? 'bigfire' : 'fire'}_${k}`, x, y + (big ? 4 : 3), layer, alpha);
-}
+const fire = fireWriter(emit, { id: 'v8b_c7_', glowDy: 3, drop: [4, 3], skipHidden: true });
 
-function lamp(out: BossOverlaySprite[], kind: 'red' | 'white' | 'green', x: number, y: number, on: boolean, layer: BossOverlayLayer, glow = 1): void {
-  if (!on) {
-    emit(out, 'v8b_c7_lamp_off', x, y, layer);
-    return;
-  }
-  emit(out, `v8b_c7_lamp_${kind}_on`, x, y, layer);
-  emit(out, kind === 'red' ? 'v8b_c7_glow_red' : 'v8b_c7_glow_lamp', x, y, layer, 0.45 * glow, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.45], white: ['glow_lamp', 0.45], green: ['glow_lamp', 0.45] }, { id: 'v8b_c7_' });
 
 /** Direction frame (0 west .. 4 south .. 8 east) sweeping back and forth. */
 function sweep9(t: number, period: number, phase: number, lo = 0, hi = 8): number {
@@ -189,11 +172,11 @@ function shipLife(out: BossOverlaySprite[], s: Ship, ox: number, oy: number, ban
   const [rx, ry] = proj(s, bank, V8_C7_TIP[0], V8_C7_TIP[1], 4);
   const [lx, ly] = proj(s, bank, -V8_C7_TIP[0], V8_C7_TIP[1], 4);
   const blink = entering ? (t % 10) < 5 : (t + seed * 11) % 64 < 40;
-  lamp(out, 'red', ox + rx, oy + ry, blink, layer, entering ? 1.1 : 0.45);
-  lamp(out, 'green', ox + lx, oy + ly, entering ? !blink : blink, layer, entering ? 1.1 : 0.4);
+  lamp(out, 'red', ox + rx, oy + ry, blink, entering ? 1.1 : 0.45, 1, layer);
+  lamp(out, 'green', ox + lx, oy + ly, entering ? !blink : blink, entering ? 1.1 : 0.4, 1, layer);
   if (s === 'lead') {
     const [bx2, by2] = proj(s, bank, 0, -34, 12);
-    lamp(out, 'red', ox + bx2, oy + by2, (t % 48) < 8, layer, 0.75);
+    lamp(out, 'red', ox + bx2, oy + by2, (t % 48) < 8, 0.75, 1, layer);
   }
   // damage: tier 1 wisps from the engine that is failing, tier 2 it burns and trails soot, tier 3 a second one too
   if (tier >= 1) {

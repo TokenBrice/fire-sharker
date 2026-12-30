@@ -44,7 +44,6 @@ import {
   V8_FLAMER_MUZZLE_T1_IDS,
   V8_FLAMER_MUZZLE_T2_IDS,
   V8_FLAMER_MUZZLE_T3_IDS,
-  V8_FLAMER_THIN_IDS,
   V8_FLAMER_WIDE_IDS,
   V8_FX_SPRITE_IDS,
   V8_HIT_FLASH_IDS,
@@ -159,16 +158,16 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     const vfx = new VfxSystem(23);
     const [sample] = samplePlayerShots([shot], 1, [], world.players, true, () => true);
     expect(sample!.y).toBe(260);
-    vfx.observeWorld(world, () => true);
+    vfx.observeWorld(world);
     vfx.step();
-    vfx.observeWorld(world, () => true);
+    vfx.observeWorld(world);
     expect(vfx.seekerTrails.some(p => p.active)).toBe(false);
 
     // Kinetic Chakram returning disc (`returnPhase === 2`) leaves crisp cyan-white trail pips.
     Object.assign(shot, { weaponId: 'wpn_chakram', returnPhase: 2, vx: 0, vy: 5 * 256 });
-    vfx.observeWorld(world, () => true);
+    vfx.observeWorld(world);
     vfx.step();
-    vfx.observeWorld(world, () => true);
+    vfx.observeWorld(world);
     expect(vfx.seekerTrails.some(p => p.active)).toBe(true);
   });
 
@@ -278,8 +277,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
       }
     };
 
-    // p1: tamed flamer ribbons (9 px side ~half center 11–13 px), compact crowns (14/18/24) & <= 6 px muzzles
-    checkGroup(V8_FLAMER_THIN_IDS, 9, 44, 'L4_PlayerFire');
+    // p1: tamed flamer ribbons (11–13 px), compact crowns (14/18/24) & <= 6 px muzzles
     checkGroup(V8_FLAMER_MED_IDS, 11, 44, 'L4_PlayerFire');
     checkGroup(V8_FLAMER_WIDE_IDS, 12, 44, 'L4_PlayerFire');
     checkGroup(V8_FLAMER_MAX_IDS, 13, 44, 'L4_PlayerFire');
@@ -351,7 +349,6 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
 
   it('has ZERO internal alpha holes in all flamethrower body frames and boiling crowns', () => {
     const solidIds = [
-      ...V8_FLAMER_THIN_IDS,
       ...V8_FLAMER_MED_IDS,
       ...V8_FLAMER_WIDE_IDS,
       ...V8_FLAMER_MAX_IDS,
@@ -589,9 +586,9 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
   });
 
   it('wires native 24/44/72 explosions (scale 1, never 2×-upscaled)', () => {
-    const sm = resolveExplosionSpec('small', true);
-    const md = resolveExplosionSpec('medium', true);
-    const lg = resolveExplosionSpec('large', true);
+    const sm = resolveExplosionSpec('small');
+    const md = resolveExplosionSpec('medium');
+    const lg = resolveExplosionSpec('large');
     expect(sm.frames).toEqual(V8_EXP_SM_IDS);
     expect(sm.scale).toBe(1);
     expect(sm.ticksPerFrame).toBe(2);

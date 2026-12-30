@@ -25,8 +25,6 @@ export { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W };
 export const PLAYFIELD_W = 270;
 export const PLAYFIELD_H = 360;
 export const TILE_SIZE = 30;
-export const TILE_COLS = PLAYFIELD_W / TILE_SIZE; // 9
-export const TILE_ROWS = PLAYFIELD_H / TILE_SIZE; // 12
 
 /** Strict bottom→top draw order (CORE_DESIGN §8.1). */
 export const RENDER_LAYERS = [
@@ -122,12 +120,6 @@ export function isInForbiddenBulletBand(r: number, g: number, b: number): boolea
 export function isInAmberBand(r: number, g: number, b: number): boolean {
   const { h, s, v } = rgbToHsv(r, g, b);
   return h >= AMBER_BAND.hueMin && h <= AMBER_BAND.hueMax && s >= AMBER_BAND.minS && v >= AMBER_BAND.minV;
-}
-
-/** True if the pixel obeys the terrain colour law. */
-export function isTerrainSafe(r: number, g: number, b: number): boolean {
-  const { s, v } = rgbToHsv(r, g, b);
-  return s <= TERRAIN_LIMITS.maxS + 1e-9 && v <= TERRAIN_LIMITS.maxV + 1e-9;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -1,8 +1,7 @@
-import { h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
+import { h01, mod, spriteWriter, HULK_AGE, clamp01, fireWriter, lampWriter } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossScarLayerSpec,
@@ -52,8 +51,6 @@ export const V8_C6_BAY = [0, -31] as const;
 const WINGTIP_X = 114;
 const OUTER = ['boss_c6_super_bomber_wing_fl', 'boss_c6_super_bomber_wing_fr'] as const;
 const INNER = ['boss_c6_super_bomber_wing_rl', 'boss_c6_super_bomber_wing_rr'] as const;
-/** Whole-hulk pass window (renderer `computeSplitHulkAlpha`: visible from 82, fading 125 → 155). */
-const HULK_AGE = 82;
 const hulkAlpha = (age: number) => (age < HULK_AGE ? 0 : age <= 125 ? 1 : age >= 155 ? 0 : (155 - age) / 30);
 
 const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
@@ -83,7 +80,6 @@ const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
 
 const emit = spriteWriter('', alpha => alpha, { round: false });
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Smoke trail: `n` puffs streaming aft (up-screen) on the airflow from (x, y), growing through `frames` frames. */
 function trail(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, alpha: number, speed: number): void {
@@ -96,20 +92,9 @@ function trail(out: BossOverlaySprite[], prefix: string, frames: number, x: numb
   }
 }
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c6_glow_amber', x, y - 6, 'top', ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(out, `v8b_c6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
-}
+const fire = fireWriter(emit, { id: 'v8b_c6_', glowLayer: 'top', glowDy: 6 });
 
-function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
-  if (!on) {
-    emit(out, 'v8b_c6_lamp_off', x, y, 'top');
-    return;
-  }
-  emit(out, `v8b_c6_lamp_${id}_on`, x, y, 'top');
-  emit(out, id === 'red' ? 'v8b_c6_glow_red' : id === 'green' ? 'v8b_c6_glow_green' : 'v8b_c6_glow_lamp', x, y, 'top', 0.45 * glow, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.45], white: ['glow_lamp', 0.45], green: ['glow_green', 0.45] }, { id: 'v8b_c6_' });
 
 /**
  * Engine state (0 running, 1 smoking, 2 feathered and smoking, 3 feathered and burning): the outer engines next to a

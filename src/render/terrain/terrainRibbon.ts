@@ -19,7 +19,6 @@ import {
   worldYToScreenY,
 } from './sectorTerrainField';
 import {
-  RIVER_ENVELOPE_MAX_X_2X,
   TERRACE_BUF_H,
   ihash,
   writePx,
@@ -29,7 +28,7 @@ import {
   type TerrainBridgeAnchor,
 } from './types';
 
-export { RIVER_ENVELOPE_MAX_X_2X, TERRACE_BUF_H };
+export { TERRACE_BUF_H };
 
 const BRIDGE_SHADOW_HEX = 0x10181b;
 const TERRACE_LOOKAHEAD_ROWS_2X = 4;
@@ -304,8 +303,6 @@ interface BridgeStampPair {
 export interface TerrainRibbonUpdateOptions {
   /** Accumulated logical scroll position (`scrollPx`). */
   readonly scrollPx: number;
-  /** Optional set of canopy stamp IDs charred into burnt stumps by combat (kept for caller compat). */
-  readonly charredCanopyIds?: ReadonlySet<number>;
   /** Optional set of bridge anchor IDs snapped into ruins by combat. */
   readonly destroyedBridgeIds?: ReadonlySet<number>;
   /** Non-owning `SpriteAtlas` for stage-tile landmark lookups. */
@@ -362,8 +359,6 @@ export class TerrainRibbon {
     field: BiomeTerrainField,
     theme: BiomeThemeDef,
     existingContainers?: {
-      readonly deepGorge?: Container;
-      readonly water?: Container;
       readonly terrace: Container;
       readonly canopyAndBridges: Container;
     },
@@ -424,14 +419,6 @@ export class TerrainRibbon {
     this.pilotOverlay = field ? new StageTileOverlay(field) : null;
     this.pilotOverlay?.setVision(this.visionMode);
     if (this.pilotOverlay) this.terraceContainer.addChild(this.pilotOverlay.container);
-  }
-
-  get currentField(): BiomeTerrainField {
-    return this.field;
-  }
-
-  get currentTheme(): BiomeThemeDef {
-    return this.theme;
   }
 
   setFieldAndTheme(field: BiomeTerrainField, theme: BiomeThemeDef, initialScrollPx = 0, atlas: SpriteAtlas | null = null): void {

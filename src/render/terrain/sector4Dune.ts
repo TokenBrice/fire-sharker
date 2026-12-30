@@ -7,8 +7,7 @@
  *    `x ≈ 68` and `x ≈ 202` (`'road'`, tire ruts & mile markers under `enemy_desert_convoy`)
  *  - Multi-tiered stepped sandstone mesas with cast SE shadows, sandbag trench networks & tank traps
  *  - Central `'water'` oasis river corridor strictly inside `x ∈ [114, 156] px` on oasis segments `1..4`
- *    (`waterCorridorBounds2x() = { minX2x: 228, maxX2x: 312 }`), returning `null` on dry bastion
- *    segments `0, 5, 6, 7`.
+ *    (segments `0, 5, 6, 7` are dry).
  *  - Guaranteed dry land flanks `x ∈ [28, 98]` and `x ∈ [172, 242]` (NEVER `'water'` across all segments).
  *  - Upgraded Seg 5–7 central bastion (`x ∈ [80, 190]`, `'concrete'`): blast-scarred fortress airstrip
  *    with runway chevrons, aircraft revetments, fuel manifolds & encroaching sand drifts.
@@ -16,7 +15,6 @@
  *  - Emits real date `'island_palm'` stamps along oasis banks AND sandstone `'desert_ruin'` pillars/boulders.
  *  - `hasDecorativeTrain: false`.
  */
-import { RENDER_SCALE } from '@content/display';
 import type { BiomeSectorId } from '../biomes';
 import { PLAYFIELD_H } from '../palette';
 import {
@@ -34,7 +32,6 @@ import {
   type TerrainBridgeAnchor,
   type TerrainStamp,
   type TerrainTransitionRecord,
-  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -51,11 +48,6 @@ export const S4_OASIS_TRANSITION_PX = 48;
 /** Twin compacted desert supply convoy roads aligned under `enemy_desert_convoy` lanes. */
 export const S4_CONVOY_ROAD_CENTERS: readonly [68, 202] = [68, 202];
 export const S4_CONVOY_ROAD_HALF_W = 8.5;
-
-const S4_OASIS_CORRIDOR_2X: WaterCorridorBounds2x = {
-  minX2x: S4_OASIS_MIN_X * RENDER_SCALE, // 228
-  maxX2x: S4_OASIS_MAX_X * RENDER_SCALE, // 312
-};
 
 const S4_BRIDGE_KINDS: readonly BridgeKind[] = ['road'];
 
@@ -96,17 +88,6 @@ export class Sector4DuneField implements BiomeTerrainField {
 
   get supportedBridgeKinds(): readonly BridgeKind[] {
     return S4_BRIDGE_KINDS;
-  }
-
-  /**
-   * Returns central oasis bounds `{ minX2x: 228, maxX2x: 312 }` on oasis segments `1..4`,
-   * and `null` on dry bastion segments `0, 5, 6, 7`.
-   */
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    if (this.lastSegmentIndex >= S4_OASIS_START_SEG && this.lastSegmentIndex <= S4_OASIS_END_SEG) {
-      return S4_OASIS_CORRIDOR_2X;
-    }
-    return null;
   }
 
   /**
@@ -285,29 +266,6 @@ export class Sector4DuneField implements BiomeTerrainField {
       if (anchor === null) continue;
       if (anchor.worldY + halfH < minWorldY || anchor.worldY - halfH > maxWorldY) continue;
       out.push(anchor);
-    }
-    return out.length;
-  }
-
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainStamp[],
-  ): number {
-    out.length = 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const minY = worldY - radiusPx - 14;
-    const maxY = worldY + radiusPx + 14;
-    const tmp: TerrainStamp[] = [];
-    this.queryCanopiesInWorldYRange(minY, maxY, tmp);
-    for (let i = 0; i < tmp.length; i++) {
-      const s = tmp[i]!;
-      const dx = s.x - screenX;
-      const dy = s.worldY - worldY;
-      const rSum = radiusPx + s.radius;
-      if (dx * dx + dy * dy <= rSum * rSum) out.push(s);
     }
     return out.length;
   }

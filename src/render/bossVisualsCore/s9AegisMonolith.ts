@@ -1,6 +1,5 @@
-import { h01, mod, spriteWriter } from './overlay';
+import { h01, mod, spriteWriter, HULK_AGE, clamp01, puffWriter, fireWriter, lampWriter } from './overlay';
 import type {
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossPartPose,
@@ -11,7 +10,6 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 const sid = (id: string): SpriteId => id as SpriteId;
 const ID = 'boss_s9_aegis_monolith';
 const CORE_ID = 'boss_s9_aegis_monolith_core';
-const HULK_AGE = 82;
 
 /** Vault damage spots [x, y, radius, tier, shape, angle] across the 96x92 obsidian reactor keep. */
 export const S9_DAMAGE = [
@@ -103,73 +101,14 @@ const cores: BossVisualSpec['cores'] = [
   },
 ];
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const pushSprite = spriteWriter('v8b_s9_');
 
-function emitPuffs(
-  out: BossOverlaySprite[],
-  prefix: 'smoke' | 'soot' | 'bigsoot',
-  x: number,
-  y: number,
-  time: number,
-  count: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  rise: number,
-  drift: number,
-): void {
-  const frames = 6;
-  const life = frames * ticksPer;
-  for (let i = 0; i < count; i++) {
-    const raw = time + (i * life) / count + seed * 7;
-    const age = mod(raw, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor(raw / life) * 13);
-    pushSprite(
-      out,
-      `${prefix}_${k}`,
-      x + age * drift + (j - 0.5) * 4,
-      y - age * rise,
-      layer,
-      { alpha: alpha * (k >= frames - 2 ? 0.68 : 1) },
-    );
-  }
-}
+const emitPuffs = puffWriter(pushSprite, { tail: 0.68 });
 
-function emitFire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'top',
-  alpha = 1,
-): void {
-  const k = big ? (Math.floor(time / 3) + seed) & 3 : mod(Math.floor(time / 3) + seed, 6);
-  pushSprite(out, 'glow_amber', x, y - 4, layer, { alpha: (big ? 0.48 : 0.34) * alpha, additive: true });
-  pushSprite(out, `${big ? 'blaze' : 'fire'}_${k}`, x, y, layer, { alpha });
-}
+const emitFire = fireWriter(pushSprite, { layer: 'top', glow: [0.48, 0.34, 0], big: 'blaze', frames: 6 });
 
-function emitLamp(
-  out: BossOverlaySprite[],
-  kind: 'red' | 'amber' | 'cyan' | 'white',
-  x: number,
-  y: number,
-  on: boolean,
-  glowScale = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `lamp_${kind}_on`, x, y, 'top');
-  const glowName = kind === 'cyan' ? 'glow_cyan' : kind === 'red' ? 'glow_red' : 'glow_amber';
-  pushSprite(out, glowName, x, y, 'top', { alpha: 0.38 * glowScale, additive: true });
-}
+const emitLamp = lampWriter(pushSprite, { red: ['glow_red', 0.38], amber: ['glow_amber', 0.38], cyan: ['glow_cyan', 0.38], white: ['glow_amber', 0.38] });
 
 function isPartHidden(s: Readonly<BossOverlayState>, partId: string): boolean {
   const p = s.partPresence?.(partId) ?? 0;
@@ -270,7 +209,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       }
     } else if (!coreAlive) {
       emitFire(out, cx, cy, t, 11, true, 'top');
-      emitPuffs(out, 'bigsoot', cx + 2, cy - 8, t, 2, 7, 13, 'top', 0.88, 0.36, 0.18);
+      emitPuffs(out, 'bigsoot', 6, cx + 2, cy - 8, t, 2, 7, 13, 'top', 0.88, 0.36, 0.18);
     }
 
     // ── Side-Trench Rail Carriages (`boss_s9_carriage_l`, `boss_s9_carriage_r`)
@@ -286,13 +225,13 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         pushSprite(out, 'rail_carriage', px, py, 'top', { flashPartId: c.partId });
         if (hpFrac <= 0.38) {
           pushSprite(out, 'rail_carriage_dmg_2', px, py, 'top');
-          emitPuffs(out, 'soot', px + c.side * 3, py - 8, t, 2, 7, 21 + i, 'top', 0.78, 0.32, c.side * 0.14);
+          emitPuffs(out, 'soot', 6, px + c.side * 3, py - 8, t, 2, 7, 21 + i, 'top', 0.78, 0.32, c.side * 0.14);
           if (((tick + i * 7) % 14) < 5) {
             pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py + 4, 'top', { alpha: 0.9, additive: true });
           }
         } else if (hpFrac <= 0.72) {
           pushSprite(out, 'rail_carriage_dmg_1', px, py, 'top');
-          emitPuffs(out, 'smoke', px + c.side * 2, py - 6, t, 1, 7, 25 + i, 'top', 0.56, 0.34, c.side * 0.1);
+          emitPuffs(out, 'smoke', 6, px + c.side * 2, py - 6, t, 1, 7, 25 + i, 'top', 0.56, 0.34, c.side * 0.1);
         }
         // Capacitor coil shimmer + animated wheel-rail contact sparks along both bogies
         pushSprite(out, 'glow_cyan', px, py - 4, 'top', {
@@ -308,7 +247,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       } else {
         pushSprite(out, 'rail_carriage_wreck', px, py, 'over');
         emitFire(out, px, py - 2, t, 31 + i, true, 'top');
-        emitPuffs(out, 'soot', px + 2, py - 10, t, 3, 7, 35 + i, 'top', 0.84, 0.36, 0.16);
+        emitPuffs(out, 'soot', 6, px + 2, py - 10, t, 3, 7, 35 + i, 'top', 0.84, 0.36, 0.16);
       }
     }
 
@@ -342,7 +281,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
           pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py - 2, 'top', { alpha: 0.9, additive: true });
         }
         emitFire(out, px, py + 2, t, 41 + i, false, 'top', 0.9);
-        emitPuffs(out, 'soot', px + 1, py - 6, t, 2, 7, 45 + i, 'top', 0.78, 0.34, 0.14);
+        emitPuffs(out, 'soot', 6, px + 1, py - 6, t, 2, 7, 45 + i, 'top', 0.78, 0.34, 0.14);
       }
     }
 
@@ -387,7 +326,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         if (((tick + i * 9) % 20) < 6) {
           pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py, 'top', { alpha: 0.86, additive: true });
         }
-        emitPuffs(out, 'smoke', px, py - 4, t, 1, 7, 51 + i, 'top', 0.58, 0.32, sp.side * 0.1);
+        emitPuffs(out, 'smoke', 6, px, py - 4, t, 1, 7, 51 + i, 'top', 0.58, 0.32, sp.side * 0.1);
       }
     }
 
@@ -396,7 +335,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < VAULT_STACKS.length; i++) {
       const [sx, sy] = VAULT_STACKS[i]!;
       const plume = tier >= 2 || alarm ? 'soot' : 'smoke';
-      emitPuffs(out, plume, sx, sy, t, tier >= 2 ? 3 : 2, 7, 55 + i, 'over', tier >= 2 ? 0.78 : 0.54, 0.36, 0.14);
+      emitPuffs(out, plume, 6, sx, sy, t, tier >= 2 ? 3 : 2, 7, 55 + i, 'over', tier >= 2 ? 0.78 : 0.54, 0.36, 0.14);
     }
     for (let i = 0; i < S9_BEACONS.length; i++) {
       const [bx, by] = S9_BEACONS[i]!;
@@ -410,8 +349,8 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const [dx, dy, r, k] = S9_DAMAGE[i]!;
       if (k > tier) continue;
       if (k === 3) emitFire(out, dx, dy, t, 60 + i, r >= 9, 'over');
-      if (k >= 2) emitPuffs(out, 'soot', dx + 2, dy - 4, t, 2, 7, 70 + i, 'over', 0.78, 0.34, 0.16);
-      else emitPuffs(out, 'smoke', dx, dy - 2, t, 2, 6, 80 + i, 'over', 0.54, 0.36, 0.12);
+      if (k >= 2) emitPuffs(out, 'soot', 6, dx + 2, dy - 4, t, 2, 7, 70 + i, 'over', 0.78, 0.34, 0.16);
+      else emitPuffs(out, 'smoke', 6, dx, dy - 2, t, 2, 6, 80 + i, 'over', 0.54, 0.36, 0.12);
     }
   } else {
     // ── Defeat Sequence: Cracking Bastion Collapse, Tumbling Chunks & Roaring Vault Fires
@@ -451,7 +390,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const [dx, dy] = S9_DAMAGE[i]!;
       if (age < i * 4) continue;
       emitFire(out, dx, dy, t, 95 + i, i % 2 === 0, 'top', fade);
-      if (i % 2 === 0) emitPuffs(out, 'bigsoot', dx + 3, dy - 8, t, 2, 7, 105 + i, 'top', 0.88 * fade, 0.36, 0.2);
+      if (i % 2 === 0) emitPuffs(out, 'bigsoot', 6, dx + 3, dy - 8, t, 2, 7, 105 + i, 'top', 0.88 * fade, 0.36, 0.2);
     }
     const cyc = Math.floor(t / 5);
     if (h01(cyc + 77) < 0.7) {

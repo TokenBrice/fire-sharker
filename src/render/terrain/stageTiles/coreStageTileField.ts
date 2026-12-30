@@ -2,17 +2,15 @@
  * v0.8 Core sector stage tile terrain (plan §5.3, report G P1-3, task b1).
  *
  * Wraps a Core sector's analytic `BiomeTerrainField` (e.g. `Sector2OceanField`):
- *  - Every gameplay / living-world query (`sampleSurface`, `findBridgeNear`, `queryCanopiesNear`,
+ *  - Every gameplay / living-world query (`sampleSurface`, `findBridgeNear`,
  *    `queryBridgesInWorldYRange`, `setDestroyedBridges`, `observeTimeline`, `reset`, ...) delegates
  *    to the analytic field, excluding bridges suppressed by the authored span.
  *  - Rendering (`paintTerraceRows` + `StageTileOverlay`) stitches the committed Core chunk maps
  *    (`assets/maps/<stage>.json`, v4) dynamically from `inner.getTransitions()` according to the live
  *    timeline — same 1 art px = 1 logical px blit path, whole-pixel scroll, and animated sea overlay.
- *  - Legacy procedural terrain props (`queryCanopiesInWorldYRange`) are suppressed unless opted in via
- *    `kit.options.legacyCanopySprites`, preventing legacy baked props from doubling up with the new
- *    tiles and Track L landmarks while keeping `queryCanopiesNear` charring queries intact.
+ *  - Legacy procedural terrain props (`queryCanopiesInWorldYRange`) are suppressed so they never double up
+ *    with the committed tiles and landmarks.
  */
-import { RENDER_W } from '@content/display';
 import type { BiomeSectorId } from '../../biomes';
 import type { ColorBlindMode } from '../../filters';
 import type {
@@ -23,7 +21,6 @@ import type {
   TerrainBridgeAnchor,
   TerrainStamp,
   TerrainTransitionRecord,
-  WaterCorridorBounds2x,
 } from '../types';
 import { screenYToWorldY } from '../types';
 import { paintFoundryYard } from './foundryVista';
@@ -37,7 +34,6 @@ import {
   SPECIAL_BASE,
   SPECIAL_COUNT,
   TILE,
-  resolveSea,
 } from './geometry';
 import type {
   CoreSegmentStitchDef,
@@ -47,7 +43,7 @@ import type {
   StageTileData,
   StageTileKit,
 } from './registry';
-import type { StageTileTerrain } from './stageTileField';
+import { TerraceBlitter, type StageTileTerrain } from './stageTileField';
 import { terrainPalette } from './visibility';
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per logical row (1 px cropped each side)
@@ -89,7 +85,7 @@ export class CoreStageTileField implements StageTileTerrain {
   private readonly lineKeys = new Int32Array(LINE_CACHE).fill(EMPTY_LINE);
   private readonly lineBufs: Uint8Array[] = [];
   private readonly overlayScratch = new Uint8Array(ROW_W);
-  private u32Out: Uint32Array | null = null;
+  private readonly blitter = new TerraceBlitter();
 
   private vision: ColorBlindMode = 'off';
   displayPalette: Uint32Array;
@@ -148,10 +144,6 @@ export class CoreStageTileField implements StageTileTerrain {
   get supportedBridgeKinds(): readonly BridgeKind[] {
     if (this.core.segments.every(segment => segment.suppressBridges)) return [];
     return this.inner.supportedBridgeKinds ?? [];
-  }
-
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    return this.inner.waterCorridorBounds2x();
   }
 
   getLedgerRevision(): number {
@@ -222,11 +214,6 @@ export class CoreStageTileField implements StageTileTerrain {
     }
     out.length = keep;
     return keep;
-  }
-
-  /** Gameplay charring queries still answer identically from the analytic field. */
-  queryCanopiesNear(screenX: number, screenY: number, scrollPx: number, radiusPx: number, out: TerrainStamp[]): number {
-    return this.inner.queryCanopiesNear(screenX, screenY, scrollPx, radiusPx, out);
   }
 
   /** Legacy procedural props are suppressed so they do not double up with the committed stage tiles. */
@@ -613,28 +600,6 @@ export class CoreStageTileField implements StageTileTerrain {
 
   /** Blit stitched chunk rows as crisp 2×2 blocks on whole logical px (same path as `StageTileField`). */
   paintTerraceRows(params: PaintTerraceRowsParams): void {
-    const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
-    if (width !== RENDER_W) return;
-    if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset || this.u32Out.byteLength !== out.byteLength) {
-      this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
-    }
-    const u32 = this.u32Out;
-    const pal = this.displayPalette;
-    const sea = this.data.sea;
-    for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
-      const bufRow = toroidal
-        ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight
-        : maxWorldRow2x - worldRow2x;
-      if (bufRow < 0 || bufRow >= bufferHeight) continue;
-      const wy = Math.floor(worldRow2x / 2);
-      const line = this.rowCodesAt(wy);
-      let dst = bufRow * width;
-      for (let x = 0; x < width >> 1; x++) {
-        const code = line[x + 1]!;
-        const c = pal[code >= SPECIAL_BASE ? resolveSea(sea, code, x + 1, wy, 0) : code]!;
-        u32[dst++] = c;
-        u32[dst++] = c;
-      }
-    }
+    this.blitter.blit(params, this, 0);
   }
 }

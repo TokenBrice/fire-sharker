@@ -14,25 +14,24 @@ import {
   type PlayerShotRenderSample,
 } from '@render/vfx';
 
-describe('Wave 2 Prep — Px2x triple-buffer toolkit & 1×/2× L4 coverage math', () => {
-  it('bakes directional normal-to-ramp shading with >= 4 brightness levels, >= 0.12 delta & valid normal/emissive maps', () => {
+describe('Wave 2 Prep — Px2x bakery toolkit & 1×/2× L4 coverage math', () => {
+  it('bakes directional normal-to-ramp shading with >= 4 brightness levels, >= 0.12 delta & a valid emissive map', () => {
     const px = new Px2x(32, 32);
     const ramp = [ENEMY.oliveDark, ENEMY.olive, ENEMY.oliveLight, ENEMY.oliveHi, ENEMY.steelHi];
-    px.bevelPlate(4, 4, 24, 24, ramp, 4, 0.7, 16);
-    px.dome(16, 16, 7, 7, ramp, 0.85, 22, 0xffaa22);
+    px.bevelPlate(4, 4, 24, 24, ramp, 4, 16);
+    px.dome(16, 16, 7, 7, ramp, 22);
+    px.setEmissive(16, 16, 0xffaa22, 240);
     px.outline(ENEMY.outline, 1);
 
     const baked = px.finalize('test_tank', 'L2_GroundUnits', 0.5, 0.5, 2);
     expect(baked.width).toBe(32);
     expect(baked.height).toBe(32);
     expect(baked.pixelScale).toBe(2);
-    expect(baked.normalRgba?.length).toBe(32 * 32 * 4);
     expect(baked.emissiveRgba?.length).toBe(32 * 32 * 4);
 
     const brightnessSteps = new Set<number>();
     let minV = 1;
     let maxV = 0;
-    let normalNonDefault = 0;
     for (let i = 0; i < 32 * 32; i++) {
       const a = baked.rgba[i * 4 + 3]!;
       if (a === 0) continue;
@@ -40,11 +39,9 @@ describe('Wave 2 Prep — Px2x triple-buffer toolkit & 1×/2× L4 coverage math'
       brightnessSteps.add(Math.round(v * 100));
       if (v < minV) minV = v;
       if (v > maxV) maxV = v;
-      if (baked.normalRgba![i * 4]! !== 128 || baked.normalRgba![i * 4 + 1]! !== 128) normalNonDefault++;
     }
     expect(brightnessSteps.size).toBeGreaterThanOrEqual(4);
     expect(maxV - minV).toBeGreaterThanOrEqual(0.12);
-    expect(normalNonDefault).toBeGreaterThan(200);
   });
 
   it('computes exact 2× L4 coverage unit conversion for 5 px, 136_080 (budget), 136_081 (over), and mixed 1×/2×', () => {
@@ -133,7 +130,7 @@ describe('Wave 2 Prep — Px2x triple-buffer toolkit & 1×/2× L4 coverage math'
     expect(spritePixelScale('unknown_sprite_id' as SpriteId)).toBe(1);
   });
 
-  it('clamps alpha to [0, 255], draws genuine 2px thickness=2 lines, clears analytic normals on rect/panelSeam, and obeys Y-down normals (ny < 128 = up)', () => {
+  it('clamps alpha to [0, 255], draws genuine 2px thickness=2 lines, and lights domes from the top left', () => {
     // 1. Alpha clamping (no & 255 wraparound)
     const pa = new Px2x(4, 4);
     pa.set(0, 0, 0xff8800, 300);
@@ -162,45 +159,13 @@ describe('Wave 2 Prep — Px2x triple-buffer toolkit & 1×/2× L4 coverage math'
     }
     expect(vColsLit).toBe(2);
 
-    // 3. Normal-map Y-down convention: ny < 128 = facing UP (-Y), ny > 128 = facing DOWN (+Y)
+    // 3. Bake-time shading follows the top-left key light: the upper dome flank is brighter than the lower one
     const pn = new Px2x(20, 20);
-    pn.dome(9.5, 9.5, 7, 7, [ENEMY.oliveDark, ENEMY.olive, ENEMY.oliveLight], 0.8, 16);
-    const domeBaked = pn.finalize('test_dome_norm', 'L2_GroundUnits', 0.5, 0.5, 2, true);
-    const topNy = domeBaked.normalRgba![(4 * 20 + 9) * 4 + 1]!;
-    const botNy = domeBaked.normalRgba![(15 * 20 + 9) * 4 + 1]!;
-    expect(topNy).toBeLessThan(128);
-    expect(botNy).toBeGreaterThan(128);
-
-    // Sobel height-gradient normal also obeys Y-down (height rising downward => slope faces UP => ny < 128)
-    const ps = new Px2x(12, 12);
-    for (let y = 0; y < 12; y++) {
-      for (let x = 0; x < 12; x++) {
-        ps.set(x, y, ENEMY.olive, 255, y / 11);
-      }
-    }
-    const sobelBaked = ps.finalize('test_sobel_norm', 'L2_GroundUnits', 0.5, 0.5, 2, true);
-    const midNy = sobelBaked.normalRgba![(6 * 12 + 6) * 4 + 1]!;
-    expect(midNy).toBeLessThan(128);
-
-    // 4. rect() / panelSeam() clear stale analytic normals when overwriting an analytic plate
-    const pr = new Px2x(20, 20);
-    pr.bevelPlate(0, 0, 20, 20, [ENEMY.oliveDark, ENEMY.olive, ENEMY.oliveLight], 6, 0.8, 14);
-    // Overwrite top-left sloped bevel (which had strong analytic nx < 0, ny < 0) with a flat-height rect
-    pr.rect(0, 0, 10, 10, ENEMY.steelDark, 255, 0.5);
-    const flatBaked = pr.finalize('test_rect_clear', 'L2_GroundUnits', 0.5, 0.5, 2, true);
-    // Interior pixel (3, 3) of the flat rect has zero height gradient -> neutral (128, 128, 255) instead of stale bevel normal!
-    const oFlat = (3 * 20 + 3) * 4;
-    expect(flatBaked.normalRgba![oFlat]).toBe(128);
-    expect(flatBaked.normalRgba![oFlat + 1]).toBe(128);
-
-    // panelSeam over analytic bevelPlate clears analytic normal and generates a vertical crease Sobel normal
-    const pp = new Px2x(20, 20);
-    pp.bevelPlate(0, 0, 20, 20, [ENEMY.oliveDark, ENEMY.olive, ENEMY.oliveLight], 3, 0.6, 14);
-    const beforeSeam = pp.finalize('before_seam', 'L2_GroundUnits', 0.5, 0.5, 2, true);
-    pp.panelSeam(2, 10, 17, 10, ENEMY.oliveDeep, ENEMY.oliveHi);
-    const afterSeam = pp.finalize('after_seam', 'L2_GroundUnits', 0.5, 0.5, 2, true);
-    const oSeam = (10 * 20 + 10) * 4;
-    // Height at y=9 is ~0.6, y=10 is 0.25, y=11 is 0.82 => gy > 0 => ny < 128 (distinct from flat plate interior!)
-    expect(afterSeam.normalRgba![oSeam + 1]!).toBeLessThan(beforeSeam.normalRgba![oSeam + 1]!);
+    pn.dome(9.5, 9.5, 7, 7, [ENEMY.oliveDark, ENEMY.olive, ENEMY.oliveLight], 16);
+    const valueAt = (x: number, y: number): number => {
+      const o = (y * 20 + x) * 4;
+      return rgbToHsv(pn.rgba[o]!, pn.rgba[o + 1]!, pn.rgba[o + 2]!).v;
+    };
+    expect(valueAt(7, 5)).toBeGreaterThan(valueAt(12, 14));
   });
 });

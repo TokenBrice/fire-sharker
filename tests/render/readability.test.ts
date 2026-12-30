@@ -94,7 +94,6 @@ import {
   V8_FLAMER_MUZZLE_T1_IDS,
   V8_FLAMER_MUZZLE_T2_IDS,
   V8_FLAMER_MUZZLE_T3_IDS,
-  V8_FLAMER_THIN_IDS,
   V8_ORDNANCE_IDS,
   V8_SEEKER_MUZZLE_T1_IDS,
   V8_SEEKER_MUZZLE_T2_IDS,
@@ -111,7 +110,6 @@ import {
   V8_SPREAD_SIDE_IDS,
   V8_TORCH_BACKDRAFT_IDS,
   V8_TORCH_GOUT_IDS,
-  V8_TORCH_LANCE_IDS,
   V8_TORCH_MUZZLE_T1_IDS,
   V8_TORCH_MUZZLE_T2_IDS,
   V8_TORCH_MUZZLE_T3_IDS,
@@ -132,7 +130,6 @@ import {
 import {
   ARC_BOLT_TTL_TICKS,
   BOMB_RING_TICKS,
-  EMP_RING_TICKS,
   HIT_FLASH_TICKS,
   KILL_SPARK_SCALE_BY_TIER,
   LEVEL_FLASH_TICKS,
@@ -146,7 +143,6 @@ import {
   MAX_POWER_SPARKS,
   MAX_POWER_TRAUMA,
   MUZZLE_NOSE_DY,
-  NAPALM_PLUME_MAX_TTL_TICKS,
   POWER_CALLOUT_DY,
   POWER_STEP_RING_R,
   RUNTIME_COLORS,
@@ -949,9 +945,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       V8_BEAM_RAIL_IDS[6][0],
       V8_SPREAD_CENTER_IDS[5][0],
       V8_SPREAD_CENTER_IDS[6][0],
-      V8_FLAMER_THIN_IDS[0],
       V8_FLAMER_MAX_IDS[0],
-      V8_TORCH_LANCE_IDS[0],
     ] as const) {
       expect(countInteriorHoles(baked.get(id)!), `${id} interior holes`).toBe(0);
     }
@@ -1746,11 +1740,11 @@ describe('v05 HG-9 Iron Bastion Breach Flak: drawn leading edge never passes per
     expect(clampedFrames).toBeGreaterThan(0);
   });
 
-  it('rotated v8_shot_torch_lance_0 strictly obeys minTop clamp in rasterizePlayerVfxMask (0 pixels above minTop)', () => {
+  it('rotated v8_shot_beam_lance_0 strictly obeys minTop clamp in rasterizePlayerVfxMask (0 pixels above minTop)', () => {
     const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
     const minTop = 120;
     const sample: PlayerShotRenderSample = {
-      spriteId: V8_TORCH_LANCE_IDS[0],
+      spriteId: V8_BEAM_LANCE_IDS[0],
       pilot: 0,
       x: 135,
       y: 124,
@@ -1768,7 +1762,7 @@ describe('v05 HG-9 Iron Bastion Breach Flak: drawn leading edge never passes per
         aboveCap += mask[y * PLAYFIELD_W + x] ?? 0;
       }
     }
-    expect(aboveCap, 'rotated v8_shot_torch_lance_0 must emit 0 pixels above minTop').toBe(0);
+    expect(aboveCap, 'rotated v8_shot_beam_lance_0 must emit 0 pixels above minTop').toBe(0);
   });
 
   it('downward Prism Nova (wu_beam_arc_2) radial shrapnel shard is exempt from beam nose-clip (maxBottom === null & visible)', () => {
@@ -1968,7 +1962,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     expect(rotSamples[1]!.rotation).toBeCloseTo(Math.atan2(-1024, -1024) + Math.PI / 2, 5);
   });
 
-  it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, napalm_ignite <= 18t TTL on L5, flak_burst, backdraft), Score-EMP ring & napalm barrage', () => {
+  it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, flak_burst)', () => {
     const world = coopWorld(2027);
     const vfx = new VfxSystem(2027);
 
@@ -2009,60 +2003,15 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     vfx.step();
     expect(vfx.arcBolts.some((b) => b.active)).toBe(false);
 
-    // 2. napalm_ignite, flak_burst, backdraft evolution_proc events
+    // 2. flak_burst evolution_proc event
     world.events.count = 0;
-    const eNap = pushEvent(world.events, 'evolution_proc', 10, 0)!;
-    eNap.kind = 'napalm_ignite';
-    eNap.xFx = 100 * FX_SCALE;
-    eNap.yFx = 160 * FX_SCALE;
     const eFlak = pushEvent(world.events, 'evolution_proc', 10, 0)!;
     eFlak.kind = 'flak_burst';
     eFlak.xFx = 140 * FX_SCALE;
     eFlak.yFx = 150 * FX_SCALE;
-    const eBack = pushEvent(world.events, 'evolution_proc', 10, 1)!;
-    eBack.kind = 'backdraft';
-    eBack.xFx = 180 * FX_SCALE;
-    eBack.yFx = 140 * FX_SCALE;
     vfx.ingestEvents(world.events, world);
 
-    const plumes = vfx.napalmPlumes.filter((p) => p.active);
-    expect(plumes).toHaveLength(1);
-    expect(plumes[0]!.maxTicks).toBeLessThanOrEqual(NAPALM_PLUME_MAX_TTL_TICKS);
-    expect(NAPALM_PLUME_MAX_TTL_TICKS).toBe(18);
-    expect(vfx.sparks.filter((s) => s.active).length).toBeGreaterThanOrEqual(18);
-    for (let t = 0; t < NAPALM_PLUME_MAX_TTL_TICKS; t++) vfx.step();
-    expect(vfx.napalmPlumes.some((p) => p.active)).toBe(false);
-
-    // 3. v0.7 `sys_ord_score_emp` bomb (`score_emp`) -> spawns L5 'emp' ring (fx_emp_ring), Napalm Barrage -> 4 spaced plumes <= 18t TTL
-    world.events.count = 0;
-    const empEv = pushEvent(world.events, 'bomb_detonated', 30, 0)!;
-    empEv.kind = 'score_emp';
-    empEv.xFx = 135 * FX_SCALE;
-    empEv.yFx = 200 * FX_SCALE;
-    vfx.ingestEvents(world.events, world);
-    const empRing = vfx.rings.find((r) => r.active && r.kind === 'emp');
-    expect(empRing).toBeDefined();
-    expect(empRing!.maxTicks).toBe(EMP_RING_TICKS);
-
-    // The retired `salvage_emp` kind no longer spawns an EMP ring (plain bomb ring only).
-    const legacyVfx = new VfxSystem(2028);
-    world.events.count = 0;
-    const legacyEv = pushEvent(world.events, 'bomb_detonated', 30, 0)!;
-    legacyEv.kind = 'salvage_emp';
-    legacyEv.xFx = 135 * FX_SCALE;
-    legacyEv.yFx = 200 * FX_SCALE;
-    legacyVfx.ingestEvents(world.events, world);
-    expect(legacyVfx.rings.some((r) => r.active && r.kind === 'emp')).toBe(false);
-
-    world.events.count = 0;
-    const barEv = pushEvent(world.events, 'bomb_detonated', 31, 1)!;
-    barEv.kind = 'napalm_barrage';
-    barEv.xFx = 135 * FX_SCALE;
-    barEv.yFx = 180 * FX_SCALE;
-    vfx.ingestEvents(world.events, world);
-    const barPlumes = vfx.napalmPlumes.filter((p) => p.active);
-    expect(barPlumes).toHaveLength(4);
-    for (const bp of barPlumes) expect(bp.maxTicks).toBeLessThanOrEqual(18);
+    expect(vfx.sparks.some((s) => s.active)).toBe(true);
   });
 
   it('bounds every decoded scorch mask and rejects overlapping placements at both scales', () => {

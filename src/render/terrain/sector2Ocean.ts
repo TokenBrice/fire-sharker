@@ -3,7 +3,7 @@
  *
  * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
  * Implements `BiomeTerrainField` with:
- *  - Open animated ocean (`'water'` everywhere, `waterCorridorBounds2x() === null` for full width)
+ *  - Open animated ocean (`'water'` everywhere)
  *  - Guaranteed open sea shipping lane `x ∈ [88, 182] px` (ALWAYS `'water'` across all segments)
  *  - `transitionWorldY`-anchored coastal island set-pieces on segments `1, 3, 5` at:
  *      - Left island:  `x ∈ [18, 72] px`, `+30..+240 px` past `transitionWorldY`
@@ -37,7 +37,6 @@ import {
   type TerrainStamp,
   type TerrainStampKind,
   type TerrainTransitionRecord,
-  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -222,11 +221,6 @@ export class Sector2OceanField implements BiomeTerrainField {
     return S2_BRIDGE_KINDS;
   }
 
-  /** Full-width animated ocean backdrop (`null` spans full `RENDER_W`). */
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    return null;
-  }
-
   getLedgerRevision(): number {
     return this.ledgerRevision;
   }
@@ -380,27 +374,6 @@ export class Sector2OceanField implements BiomeTerrainField {
       if (anchor === null) continue;
       if (anchor.worldY + halfH < minWorldY || anchor.worldY - halfH > maxWorldY) continue;
       out.push(anchor);
-    }
-    return out.length;
-  }
-
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainStamp[],
-  ): number {
-    out.length = 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const tmp: TerrainStamp[] = [];
-    this.queryCanopiesInWorldYRange(worldY - radiusPx - 16, worldY + radiusPx + 16, tmp);
-    for (let i = 0; i < tmp.length; i++) {
-      const s = tmp[i]!;
-      const dx = s.x - screenX;
-      const dy = s.worldY - worldY;
-      const rSum = radiusPx + s.radius;
-      if (dx * dx + dy * dy <= rSum * rSum) out.push(s);
     }
     return out.length;
   }

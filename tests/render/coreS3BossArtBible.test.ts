@@ -19,7 +19,6 @@ import {
   V8_CS3_TICKS_PER_DRIVE_FRAME,
   V8_CS3_TURRETS,
   V8_CS3_WHEEL_X,
-  installCoreS3V8Art,
   v8CoreS3Overlay,
 } from '@render/bossVisualsCore/s3FoundryEngine';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
@@ -289,13 +288,8 @@ describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => 
     expect(s.shadowParts).toEqual([]);
     expect(s.scarLayers).toEqual([{ tierSprites: ['v8b_cs3_dmg_1', 'v8b_cs3_dmg_2', 'v8b_cs3_dmg_3'], offsetX: 0, offsetY: 0 }]);
     expect(s.cores[0]!.shutter).toMatchObject({ pocketHalfWPx: 18, maxVisibleH2x: 72, retractFactor: 0.94 });
-    expect(s.cores[0]!.coreLightRgb).toEqual([1.0, 0.5, 0.12]);
-  });
-
-  it('install is idempotent', () => {
-    const before = BOSS_S3_VISUAL_SPEC.cores;
-    installCoreS3V8Art(BOSS_S3_VISUAL_SPEC);
-    expect(BOSS_S3_VISUAL_SPEC.cores).toBe(before);
+    expect(s.cores[0]!).toMatchObject({ coreLightRgb: [1.0, 0.5, 0.12], coreLightRadius2x: 124, coreLightIntensity: 0.4 });
+    expect(s.turretShutterCue).toMatchObject({ minPhaseIndex: 0, steamJetLengthPx: 18 });
   });
 
   it('sim sockets are untouched: visual parts, rig and generator sockets sit exactly on the sim part offsets', async () => {

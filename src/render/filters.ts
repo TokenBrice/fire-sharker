@@ -6,7 +6,7 @@
  *   their reserved magenta band and stay razor-sharp regardless of the player's settings.
  * - Pure helpers (shake multiplier, bomb flash alpha, HC bullets, terrain dim tint) are side-effect free.
  */
-import { ColorMatrixFilter, type Container, type Filter } from 'pixi.js';
+import { ColorMatrixFilter } from 'pixi.js';
 import type { CrtMode, DisplayScaleMode, GraphicsQuality } from '@content/display';
 import { COLOR_BLIND_MATRICES, RENDER_LAYERS, type ColorMatrix, type RenderLayerId } from '@render/palette';
 
@@ -96,23 +96,11 @@ export function getTerrainDimTint(mode: ColorBlindMode): 0xcccccc | 0xffffff {
   return mode === 'high_contrast' ? 0xcccccc : 0xffffff;
 }
 
-/** Minimal structural view of a Pixi v8 container's filter slot (lets tests pass plain objects). */
-export interface FilterSlot {
-  get filters(): readonly Filter[] | null | undefined;
-  set filters(value: Filter | Filter[] | null | undefined);
-}
-
-export type AccessibilityLayerMap = Partial<Record<RenderLayerId, Container | FilterSlot>>;
-
 export interface AccessibilityFilterController {
-  /** Bind the stage layers. Unfiltered layers (L6+) in the map are recorded but never modified. */
-  attach(layers: AccessibilityLayerMap): void;
   /** Apply (or update) the full settings block. Idempotent. */
   apply(settings: Readonly<RenderAccessibilitySettings>): void;
   /** Switch only the colour mode. */
   setColorBlindMode(mode: ColorBlindMode): void;
-  /** Remove our filter from every attached layer and forget them. Foreign filters are preserved. */
-  detach(): void;
   /** Release the GPU filter. */
   destroy(): void;
   readonly colorBlindMode: ColorBlindMode;
@@ -129,66 +117,19 @@ export function createAccessibilityFilterController(
 ): AccessibilityFilterController {
   let settings: RenderAccessibilitySettings = { ...initial };
   let filter: ColorMatrixFilter | null = null;
-  let layers: Partial<Record<FilteredLayerId, FilterSlot>> = {};
 
-  const ensureFilter = (): ColorMatrixFilter => {
+  /** Create the shared filter on first use and load the active mode's matrix; the renderer attaches it. */
+  const sync = (): void => {
+    const matrix = getColorMatrixForMode(settings.colorBlindMode);
+    if (matrix === null) return;
     filter ??= new ColorMatrixFilter({ resolution: 1, antialias: false, padding: 0 });
     filter.resolution = 1;
     filter.antialias = 'off';
     filter.padding = 0;
-    return filter;
-  };
-
-  const stripOurs = (slot: FilterSlot): void => {
-    if (!filter) return;
-    const current = slot.filters ?? [];
-    if (!current.includes(filter)) return;
-    const rest = current.filter((f) => f !== filter);
-    slot.filters = rest.length > 0 ? rest : null;
-  };
-
-  const addOurs = (slot: FilterSlot, f: ColorMatrixFilter): void => {
-    const current = slot.filters ?? [];
-    if (current.includes(f)) return;
-    slot.filters = [...current, f];
-  };
-
-  const sync = (): void => {
-    const matrix = getColorMatrixForMode(settings.colorBlindMode);
-    if (matrix === null) {
-      for (const id of FILTERED_LAYERS) {
-        const slot = layers[id];
-        if (slot) stripOurs(slot);
-      }
-      return;
-    }
-    const f = ensureFilter();
-    f.matrix = [...matrix] as ColorMatrixFilter['matrix'];
-    for (const id of FILTERED_LAYERS) {
-      const slot = layers[id];
-      if (slot) addOurs(slot, f);
-    }
-  };
-
-  const detach = (): void => {
-    for (const id of FILTERED_LAYERS) {
-      const slot = layers[id];
-      if (slot) stripOurs(slot);
-    }
-    layers = {};
+    filter.matrix = [...matrix] as ColorMatrixFilter['matrix'];
   };
 
   return {
-    attach(map) {
-      detach();
-      const next: Partial<Record<FilteredLayerId, FilterSlot>> = {};
-      for (const id of FILTERED_LAYERS) {
-        const slot = map[id];
-        if (slot) next[id] = slot as FilterSlot;
-      }
-      layers = next;
-      sync();
-    },
     apply(next) {
       settings = { ...next };
       sync();
@@ -197,9 +138,7 @@ export function createAccessibilityFilterController(
       settings = { ...settings, colorBlindMode: mode };
       sync();
     },
-    detach,
     destroy() {
-      detach();
       filter?.destroy();
       filter = null;
     },

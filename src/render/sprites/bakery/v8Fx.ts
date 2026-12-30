@@ -3,7 +3,7 @@
  *
  * Code-painted v0.8 1× FX sprites (IMPLEMENTATION_PLAN_V0.8.md §6 steps 1.4–1.5):
  *  1. 1989 Fire Shark Flamer (`wpn_flamer`) at full spec:
- *     - 4 width classes (`thin` 12×44, `med` 14×44, `wide` 17×44, `max` 20×44) × 8 scrolling body frames
+ *     - 3 width classes (`med` 11×44, `wide` 12×44, `max` 13×44) × 8 scrolling body frames
  *       (14–20 logical px wide at Lv 4–6, solid scalloped crimson→orange→yellow→white-hot ribbon, zero alpha holes)
  *     - 4-frame boiling tip crowns (`lo` 22×22, `hi` 28×28, `super` 32×32)
  *     - 3-frame aircraft nozzle flares (`t1` 16×14, `t2` 22×18, `t3` 28×22) & 3-frame wingtip ignition bulbs (`14×14`)
@@ -86,16 +86,10 @@ const SPREAD_HOT_MID = 0xe89614;
 const SPREAD_HOT_BODY = 0xffdc38;
 const SPREAD_HOT_CREAM = 0xfff7c4;
 
-export const V8_FLAMER_THIN_IDS = [
-  'v8_shot_flamer_thin_0',
-  'v8_shot_flamer_thin_1',
-  'v8_shot_flamer_thin_2',
-  'v8_shot_flamer_thin_3',
-  'v8_shot_flamer_thin_4',
-  'v8_shot_flamer_thin_5',
-  'v8_shot_flamer_thin_6',
-  'v8_shot_flamer_thin_7',
-] as const;
+const frames2 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`] as const;
+const frames3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
+const frames4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
+const frames6 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`, `${p}_4`, `${p}_5`] as const;
 
 export const V8_FLAMER_MED_IDS = [
   'v8_shot_flamer_med_0',
@@ -176,12 +170,9 @@ export const V8_FLAMER_BULB_IDS = [
 ] as const;
 
 // ── x2 BEGIN: HG-9 Torch Bulwark (`wpn_flame`) napalm gouts + v0.7 Overhaul variants for flame/flamer/spread ──
-// (wave4 x2). Rolling fireball gouts (4 size classes x 6 frames, + Backdraft sear rims), jet lance, Plasma Bolt orb,
+// (wave4 x2). Rolling fireball gouts (4 size classes x 6 frames, + Backdraft sear rims), Plasma Bolt orb,
 // cinder darts, Thermal Aegis cutters, nozzle blasts, opaque range-wall scorch decals, slag / solar anchors,
 // Flamer ember darts / orbit fireballs / nova fragments, Spread fused shells / orbit blades / flak airburst.
-const x2f6 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`, `${p}_4`, `${p}_5`] as const;
-const x2f4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
-const x2f3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
 /** p1: directional teardrop/crescent Torch gout dimensions `[width, height]` per size class 0..3 (swept crescent wave crest + pointed flame tail). */
 export const V8_TORCH_GOUT_DIMS = [
   [12, 16],
@@ -190,40 +181,38 @@ export const V8_TORCH_GOUT_DIMS = [
   [21, 25],
 ] as const;
 export const V8_TORCH_GOUT_IDS = [
-  x2f6('v8_shot_torch_gout_c0'),
-  x2f6('v8_shot_torch_gout_c1'),
-  x2f6('v8_shot_torch_gout_c2'),
-  x2f6('v8_shot_torch_gout_c3'),
+  frames6('v8_shot_torch_gout_c0'),
+  frames6('v8_shot_torch_gout_c1'),
+  frames6('v8_shot_torch_gout_c2'),
+  frames6('v8_shot_torch_gout_c3'),
 ] as const;
 export const V8_TORCH_BACKDRAFT_IDS = [
-  x2f6('v8_shot_torch_bd_c0'),
-  x2f6('v8_shot_torch_bd_c1'),
-  x2f6('v8_shot_torch_bd_c2'),
-  x2f6('v8_shot_torch_bd_c3'),
+  frames6('v8_shot_torch_bd_c0'),
+  frames6('v8_shot_torch_bd_c1'),
+  frames6('v8_shot_torch_bd_c2'),
+  frames6('v8_shot_torch_bd_c3'),
 ] as const;
-export const V8_TORCH_LANCE_IDS = x2f3('v8_shot_torch_lance');
-export const V8_TORCH_ORB_IDS = x2f4('v8_shot_torch_orb');
-export const V8_TORCH_CINDER_IDS = x2f3('v8_shot_torch_cinder');
-export const V8_TORCH_AEGIS_IDS = x2f4('v8_shot_torch_aegis');
-export const V8_TORCH_MUZZLE_T1_IDS = x2f3('v8_fx_muzzle_torch_t1');
-export const V8_TORCH_MUZZLE_T2_IDS = x2f3('v8_fx_muzzle_torch_t2');
-export const V8_TORCH_MUZZLE_T3_IDS = x2f3('v8_fx_muzzle_torch_t3');
-export const V8_TORCH_SCORCH_IDS = x2f3('v8_fx_torch_scorch');
-export const V8_TORCH_SLAG_IDS = x2f4('v8_fx_torch_slag');
-export const V8_TORCH_SLAG_LG_IDS = x2f4('v8_fx_torch_slag_lg');
-export const V8_FLAMER_SOLAR_IDS = x2f4('v8_fx_flamer_solar');
-export const V8_FLAMER_DART_IDS = x2f3('v8_shot_flamer_dart');
-export const V8_FLAMER_ORBIT_IDS = x2f4('v8_shot_flamer_orbit');
-export const V8_FLAMER_NOVA_FRAG_IDS = x2f4('v8_shot_flamer_novafrag');
-export const V8_SPREAD_FUSE_C_IDS = x2f3('v8_shot_spread_fuse_c');
-export const V8_SPREAD_FUSE_S_IDS = x2f3('v8_shot_spread_fuse_s');
-export const V8_SPREAD_BLADE_IDS = x2f4('v8_shot_spread_blade');
-export const V8_SPREAD_BURST_IDS = x2f4('v8_fx_spread_burst');
+export const V8_TORCH_ORB_IDS = frames4('v8_shot_torch_orb');
+export const V8_TORCH_CINDER_IDS = frames3('v8_shot_torch_cinder');
+export const V8_TORCH_AEGIS_IDS = frames4('v8_shot_torch_aegis');
+export const V8_TORCH_MUZZLE_T1_IDS = frames3('v8_fx_muzzle_torch_t1');
+export const V8_TORCH_MUZZLE_T2_IDS = frames3('v8_fx_muzzle_torch_t2');
+export const V8_TORCH_MUZZLE_T3_IDS = frames3('v8_fx_muzzle_torch_t3');
+export const V8_TORCH_SCORCH_IDS = frames3('v8_fx_torch_scorch');
+export const V8_TORCH_SLAG_IDS = frames4('v8_fx_torch_slag');
+export const V8_TORCH_SLAG_LG_IDS = frames4('v8_fx_torch_slag_lg');
+export const V8_FLAMER_SOLAR_IDS = frames4('v8_fx_flamer_solar');
+export const V8_FLAMER_DART_IDS = frames3('v8_shot_flamer_dart');
+export const V8_FLAMER_ORBIT_IDS = frames4('v8_shot_flamer_orbit');
+export const V8_FLAMER_NOVA_FRAG_IDS = frames4('v8_shot_flamer_novafrag');
+export const V8_SPREAD_FUSE_C_IDS = frames3('v8_shot_spread_fuse_c');
+export const V8_SPREAD_FUSE_S_IDS = frames3('v8_shot_spread_fuse_s');
+export const V8_SPREAD_BLADE_IDS = frames4('v8_shot_spread_blade');
+export const V8_SPREAD_BURST_IDS = frames4('v8_fx_spread_burst');
 /** Every sprite id baked by the x2 block (appended to `V8_FX_SPRITE_IDS`). */
 export const X2_V8_FX_IDS = [
   ...V8_TORCH_GOUT_IDS.flat(),
   ...V8_TORCH_BACKDRAFT_IDS.flat(),
-  ...V8_TORCH_LANCE_IDS,
   ...V8_TORCH_ORB_IDS,
   ...V8_TORCH_CINDER_IDS,
   ...V8_TORCH_AEGIS_IDS,
@@ -489,72 +478,50 @@ export const V8_SPREAD_MUZZLE_T3_IDS = [
 // x1 BEGIN — PL-7 Prism Lancer (`wpn_beam`) + VX-5 Volt Wasp (`wpn_seeker`) sprite ids (wave 4, task x1)
 // ═════════════════════════════════════════════════════════════════════════════
 
-const x1Frames2 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`] as const;
-const x1Frames3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
-const x1Frames4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
-
 /** Beam core column per level (4-frame scrolling energy, 52 px tall; widths 7/5+5/9/13/15/19). */
 export const V8_BEAM_CORE_IDS = {
-  1: x1Frames4('v8_shot_beam_lv1'),
-  2: x1Frames4('v8_shot_beam_lv2'),
-  3: x1Frames4('v8_shot_beam_lv3'),
-  4: x1Frames4('v8_shot_beam_lv4'),
-  5: x1Frames4('v8_shot_beam_lv5'),
-  6: x1Frames4('v8_shot_beam_lv6'),
+  1: frames4('v8_shot_beam_lv1'),
+  2: frames4('v8_shot_beam_lv2'),
+  3: frames4('v8_shot_beam_lv3'),
+  4: frames4('v8_shot_beam_lv4'),
+  5: frames4('v8_shot_beam_lv5'),
+  6: frames4('v8_shot_beam_lv6'),
 } as const;
 /** RAILBEAM family core (Shock-Rail / Harmonic Lock / Rail Cannon): +2 px, twin hot rail lines inside the rim. */
 export const V8_BEAM_RAIL_IDS = {
-  1: x1Frames4('v8_shot_beam_rail_lv1'),
-  2: x1Frames4('v8_shot_beam_rail_lv2'),
-  3: x1Frames4('v8_shot_beam_rail_lv3'),
-  4: x1Frames4('v8_shot_beam_rail_lv4'),
-  5: x1Frames4('v8_shot_beam_rail_lv5'),
-  6: x1Frames4('v8_shot_beam_rail_lv6'),
+  1: frames4('v8_shot_beam_rail_lv1'),
+  2: frames4('v8_shot_beam_rail_lv2'),
+  3: frames4('v8_shot_beam_rail_lv3'),
+  4: frames4('v8_shot_beam_rail_lv4'),
+  5: frames4('v8_shot_beam_rail_lv5'),
+  6: frames4('v8_shot_beam_rail_lv6'),
 } as const;
 /** Inner prism rails (`shotClass 2`): 4 px Lv 3–4, 5 px Lv 5–6. */
-export const V8_BEAM_PRISM_LO_IDS = x1Frames4('v8_shot_beam_prism_lo');
-export const V8_BEAM_PRISM_HI_IDS = x1Frames4('v8_shot_beam_prism_hi');
+export const V8_BEAM_PRISM_LO_IDS = frames4('v8_shot_beam_prism_lo');
+export const V8_BEAM_PRISM_HI_IDS = frames4('v8_shot_beam_prism_hi');
 /** Outer harmonic wings (`shotClass 3`) and REFRACTION flank beams: 3 px. */
-export const V8_BEAM_WING_IDS = x1Frames4('v8_shot_beam_wing');
+export const V8_BEAM_WING_IDS = frames4('v8_shot_beam_wing');
 /** Rail Cannon lance slug (28 px/t). */
-export const V8_BEAM_LANCE_IDS = x1Frames2('v8_shot_beam_lance');
+export const V8_BEAM_LANCE_IDS = frames2('v8_shot_beam_lance');
 /** Prism shards: Prism Split rays, Prism Nova kill sparks, Harmonic wave-pulse rays. */
-export const V8_BEAM_SHARD_IDS = x1Frames2('v8_shot_beam_shard');
+export const V8_BEAM_SHARD_IDS = frames2('v8_shot_beam_shard');
 /** ARC family chain lightning (`fx_arc_bolt` replacement, stretched along the hop). */
-export const V8_BEAM_ARC_IDS = x1Frames2('v8_fx_beam_arc');
+export const V8_BEAM_ARC_IDS = frames2('v8_fx_beam_arc');
 /** 3-frame nose emitter flare per tier. */
-export const V8_BEAM_MUZZLE_T1_IDS = x1Frames3('v8_fx_muzzle_beam_t1');
-export const V8_BEAM_MUZZLE_T2_IDS = x1Frames3('v8_fx_muzzle_beam_t2');
-export const V8_BEAM_MUZZLE_T3_IDS = x1Frames3('v8_fx_muzzle_beam_t3');
+export const V8_BEAM_MUZZLE_T1_IDS = frames3('v8_fx_muzzle_beam_t1');
+export const V8_BEAM_MUZZLE_T2_IDS = frames3('v8_fx_muzzle_beam_t2');
+export const V8_BEAM_MUZZLE_T3_IDS = frames3('v8_fx_muzzle_beam_t3');
 /** 4-frame molten contact weld where the column hits (L5). */
-export const V8_BEAM_WELD_IDS = x1Frames4('v8_fx_beam_weld');
+export const V8_BEAM_WELD_IDS = frames4('v8_fx_beam_weld');
 
-/** Seeker missile families, each baked in 16 headings × 2 thruster frames (never runtime-rotated). */
-export const V8_SEEKER_KINDS = ['micro_s', 'micro_m', 'micro_l', 'cruise_lo', 'cruise_hi', 'breach', 'wasp'] as const;
-export type V8SeekerKind = (typeof V8_SEEKER_KINDS)[number];
-type X1Dir16 = '00' | '01' | '02' | '03' | '04' | '05' | '06' | '07' | '08' | '09' | '10' | '11' | '12' | '13' | '14' | '15';
-export type V8SeekerDirSpriteId = `v8_shot_seeker_${V8SeekerKind}_d${X1Dir16}_${0 | 1}`;
-/** `V8_SEEKER_DIR_IDS[kind][dir][thrusterFrame]`, dir 0 = nose up, clockwise in 22.5° steps. */
-export const V8_SEEKER_DIR_IDS: Readonly<Record<V8SeekerKind, readonly (readonly [V8SeekerDirSpriteId, V8SeekerDirSpriteId])[]>> =
-  Object.fromEntries(
-    V8_SEEKER_KINDS.map((k) => [
-      k,
-      Array.from({ length: 16 }, (_, d) => {
-        const dd = String(d).padStart(2, '0');
-        return [`v8_shot_seeker_${k}_d${dd}_0`, `v8_shot_seeker_${k}_d${dd}_1`] as unknown as readonly [V8SeekerDirSpriteId, V8SeekerDirSpriteId];
-      }),
-    ]),
-  ) as unknown as Readonly<Record<V8SeekerKind, readonly (readonly [V8SeekerDirSpriteId, V8SeekerDirSpriteId])[]>>;
-const X1_SEEKER_DIR_ID_LIST: readonly V8SeekerDirSpriteId[] = V8_SEEKER_KINDS.flatMap((k) => V8_SEEKER_DIR_IDS[k].flat());
-export const V8_SEEKER_DIR_ID_SET: ReadonlySet<string> = new Set<string>(X1_SEEKER_DIR_ID_LIST);
 /** Seeker trail: 4-frame vapor puff (micro) and 4-frame volt ion puff (cruise / every 4th micro pip). */
-export const V8_SEEKER_PUFF_IDS = x1Frames4('v8_fx_seeker_puff');
-export const V8_SEEKER_ION_IDS = x1Frames4('v8_fx_seeker_ion');
+export const V8_SEEKER_PUFF_IDS = frames4('v8_fx_seeker_puff');
+export const V8_SEEKER_ION_IDS = frames4('v8_fx_seeker_ion');
 /** Compact 4-frame lock/impact burst (L5). */
-export const V8_SEEKER_BURST_IDS = x1Frames4('v8_fx_seeker_burst');
-export const V8_SEEKER_MUZZLE_T1_IDS = x1Frames3('v8_fx_muzzle_seeker_t1');
-export const V8_SEEKER_MUZZLE_T2_IDS = x1Frames3('v8_fx_muzzle_seeker_t2');
-export const V8_SEEKER_MUZZLE_T3_IDS = x1Frames3('v8_fx_muzzle_seeker_t3');
+export const V8_SEEKER_BURST_IDS = frames4('v8_fx_seeker_burst');
+export const V8_SEEKER_MUZZLE_T1_IDS = frames3('v8_fx_muzzle_seeker_t1');
+export const V8_SEEKER_MUZZLE_T2_IDS = frames3('v8_fx_muzzle_seeker_t2');
+export const V8_SEEKER_MUZZLE_T3_IDS = frames3('v8_fx_muzzle_seeker_t3');
 
 export const V8_BEAM_SEEKER_SPRITE_IDS = [
   ...V8_BEAM_CORE_IDS[1],
@@ -579,7 +546,6 @@ export const V8_BEAM_SEEKER_SPRITE_IDS = [
   ...V8_BEAM_MUZZLE_T2_IDS,
   ...V8_BEAM_MUZZLE_T3_IDS,
   ...V8_BEAM_WELD_IDS,
-  ...X1_SEEKER_DIR_ID_LIST,
   ...V8_SEEKER_PUFF_IDS,
   ...V8_SEEKER_ION_IDS,
   ...V8_SEEKER_BURST_IDS,
@@ -621,17 +587,17 @@ export const P1_V8_FX_IDS = [
 // p1 END
 
 // Roster v2 BEGIN: VX-5 Volt Wing-Pod (`wpn_seeker`) + KX-6 Kinetic Chakram (`wpn_chakram`) 1× FX sprites
-export const V8_WASP_POD_IDS = x1Frames4('v8_fx_wasp_pod');
+export const V8_WASP_POD_IDS = frames4('v8_fx_wasp_pod');
 export const V8_WASP_BOLT_HULL_ID = 'v8_fx_wasp_bolt_hull' as const;
 export const V8_WASP_BOLT_POD_ID = 'v8_fx_wasp_bolt_pod' as const;
 export const V8_WASP_BOLT_LATTICE_ID = 'v8_fx_wasp_bolt_lattice' as const;
-export const V8_WASP_POD_MUZZLE_IDS = x1Frames3('v8_fx_wasp_pod_muzzle');
-export const V8_CHAKRAM_DISC_IDS = x1Frames4('v8_fx_chakram_disc');
-export const V8_CHAKRAM_RET_IDS = x1Frames4('v8_fx_chakram_ret');
-export const V8_CHAKRAM_GRAND_IDS = x1Frames4('v8_fx_chakram_grand');
-export const V8_CHAKRAM_SAW_IDS = x1Frames4('v8_fx_chakram_saw');
-export const V8_CHAKRAM_CATCH_IDS = x1Frames4('v8_fx_chakram_catch');
-export const V8_CHAKRAM_MUZZLE_IDS = x1Frames3('v8_fx_muzzle_chakram');
+export const V8_WASP_POD_MUZZLE_IDS = frames3('v8_fx_wasp_pod_muzzle');
+export const V8_CHAKRAM_DISC_IDS = frames4('v8_fx_chakram_disc');
+export const V8_CHAKRAM_RET_IDS = frames4('v8_fx_chakram_ret');
+export const V8_CHAKRAM_GRAND_IDS = frames4('v8_fx_chakram_grand');
+export const V8_CHAKRAM_SAW_IDS = frames4('v8_fx_chakram_saw');
+export const V8_CHAKRAM_CATCH_IDS = frames4('v8_fx_chakram_catch');
+export const V8_CHAKRAM_MUZZLE_IDS = frames3('v8_fx_muzzle_chakram');
 export const ROSTER_V2_FX_IDS = [
   ...V8_WASP_POD_IDS,
   V8_WASP_BOLT_HULL_ID,
@@ -651,7 +617,6 @@ export const ROSTER_V2_FX_IDS = [
 export function isV8BeamSeekerEmissiveId(id: string): boolean {
   return (
     id.startsWith('v8_shot_beam_') ||
-    id.startsWith('v8_shot_seeker_') ||
     id.startsWith('v8_fx_muzzle_beam_') ||
     id.startsWith('v8_fx_muzzle_seeker_') ||
     id.startsWith('v8_fx_muzzle_chakram_') ||
@@ -668,7 +633,6 @@ export function isV8BeamSeekerEmissiveId(id: string): boolean {
 // x1 END (sprite ids)
 
 export const V8_FX_SPRITE_IDS = [
-  ...V8_FLAMER_THIN_IDS,
   ...V8_FLAMER_MED_IDS,
   ...V8_FLAMER_WIDE_IDS,
   ...V8_FLAMER_MAX_IDS,
@@ -869,7 +833,7 @@ function pruneOrphans(px: Px2x): void {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Paint one of 8 scrolling 1× flamethrower body frames (`12/14/17/20 × 44` logical px).
+ * Paint one of 8 scrolling 1× flamethrower body frames (`11/12/13 × 44` logical px).
  *
  * Pass 3 craft upgrades:
  *  - Smooth rounded flame-bulb end taper over top/bottom 5 px (so rotated curved sweeping flanks
@@ -878,14 +842,13 @@ function pruneOrphans(px: Px2x): void {
  *  - Deeper, chunkier Fire Shark billowing scallops (`0.72..1.0`) along both edges for lively
  *    roaring fire texture even on long straight vertical columns!
  */
-function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 3): void {
+function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 1 | 2 | 3): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
   const maxHalfW = w * 0.5 - 0.35;
   const phase = (frame / 8) * Math.PI * 2; // scrolls upward (-y) as frame advances 0..7
   const cycles = 2.0; // 2 full billowing scallop periods per 44 px segment
-  const isSideThin = widthClass === 0;
 
   const leftEdge = new Float32Array(h);
   const rightEdge = new Float32Array(h);
@@ -895,11 +858,10 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
   for (let y = 0; y < h; y++) {
     const t = (y + 0.5) / h; // 0 = leading top, 1 = trailing bottom
     // Smooth elliptical end rounding over outermost 5 px so curved tangent-stitched flanks melt cleanly
-    // p1 R3: taper `thin` side ribbons slightly more at their ends so roots & tips never look squared off
     let endEnv = 1.0;
     if (t < 0.12) {
       const u = t / 0.12;
-      endEnv = (isSideThin ? 0.36 : 0.52) + (isSideThin ? 0.64 : 0.48) * Math.sqrt(Math.max(0, 2 * u - u * u));
+      endEnv = 0.52 + 0.48 * Math.sqrt(Math.max(0, 2 * u - u * u));
     }
 
     const theta = t * Math.PI * 2 * cycles + phase;
@@ -939,7 +901,7 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
       const lightBias = xc < sx ? -0.04 : 0.05;
       const u = Math.max(0, Math.min(1, distSide + lightBias));
 
-      const hotBoost = (isSideThin ? -0.04 : 0.04 * widthClass) + 0.14 * knot;
+      const hotBoost = 0.04 * widthClass + 0.14 * knot;
 
       let col: number;
       if (u > 0.78) {
@@ -955,16 +917,16 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
       } else if (u > 0.08) {
         col = FLAME_CREAM;
       } else {
-        col = !isSideThin || knot > 0.48 ? FLAME_WHITE : FLAME_CREAM;
+        col = FLAME_WHITE;
       }
 
       px.set(x, y, col, 255);
       if (col === FLAME_WHITE) {
-        px.setEmissive(x, y, FLAME_WHITE, isSideThin ? 165 : 230);
+        px.setEmissive(x, y, FLAME_WHITE, 230);
       } else if (col === FLAME_CREAM) {
-        px.setEmissive(x, y, FLAME_CREAM, isSideThin ? 110 : 160);
+        px.setEmissive(x, y, FLAME_CREAM, 160);
       } else if (col === FLAME_YELLOW) {
-        px.setEmissive(x, y, FLAME_YELLOW, isSideThin ? 45 : 75);
+        px.setEmissive(x, y, FLAME_YELLOW, 75);
       }
     }
   }
@@ -976,11 +938,11 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
     const py = tPeak * h;
     const row = Math.max(0, Math.min(h - 1, Math.floor(py)));
     const sx = spineX[row]!;
-    const rx = Math.max(0.85, (w - 4) * (isSideThin ? 0.11 : 0.13 + widthClass * 0.01));
+    const rx = Math.max(0.85, (w - 4) * (0.13 + widthClass * 0.01));
     const ry = 4.4 + widthClass * 0.35;
-    fillEllipse(px, sx, py, rx + 0.55, ry + 0.9, FLAME_YELLOW, isSideThin ? 45 : 80);
-    fillEllipse(px, sx, py, rx + 0.05, ry * 0.76, FLAME_CREAM, isSideThin ? 110 : 165);
-    fillEllipse(px, sx, py - 0.3, Math.max(0.65, rx * 0.6), ry * 0.5, FLAME_WHITE, isSideThin ? 170 : 235);
+    fillEllipse(px, sx, py, rx + 0.55, ry + 0.9, FLAME_YELLOW, 80);
+    fillEllipse(px, sx, py, rx + 0.05, ry * 0.76, FLAME_CREAM, 165);
+    fillEllipse(px, sx, py - 0.3, Math.max(0.65, rx * 0.6), ry * 0.5, FLAME_WHITE, 235);
   }
 
   // Crisp dark-red rim (`FLAME_RIM` = #520b05) on BOTH scalloped edges (zero horizontal seam lines!)
@@ -1376,53 +1338,6 @@ function paintX2TorchGout1x(px: Px2x, frame: number, cls: number, backdraft = fa
   }
 }
 
-/** 3-frame Shaped-Charge Sabot Penetrator (`8×18`): armor-piercing titanium spike, gunmetal jacket, solar-brass charge rings. */
-function paintX2TorchLance1x(px: Px2x, frame: number): void {
-  const w = px.w;
-  const h = px.h;
-  const cx = w * 0.5;
-  const ph = frame * 2.1;
-  for (let y = 0; y < h; y++) {
-    const t = (y + 0.5) / h;
-    let env: number;
-    if (t < 0.26) env = 0.22 + 0.78 * Math.pow(t / 0.26, 0.72);
-    else if (t < 0.68) env = 0.94;
-    else env = Math.max(0.24, 0.88 * (1 - ((t - 0.68) / 0.32) * 0.72) + 0.08 * Math.sin(t * 14 + ph));
-    const hw = Math.max(0.7, (w * 0.5 - 0.4) * Math.min(1, env));
-    for (let x = 0; x < w; x++) {
-      const dx = x + 0.5 - cx;
-      if (Math.abs(dx) > hw) continue;
-      const nx = Math.abs(dx) / Math.max(0.7, hw);
-      let col: number;
-      let em = 0;
-      if (t < 0.24) {
-        col = nx < 0.45 ? TCH_WHITE : TCH_TITANIUM;
-        em = nx < 0.45 ? 235 : 95;
-      } else if ((t >= 0.3 && t <= 0.42) || (t >= 0.54 && t <= 0.64)) {
-        col = nx < 0.4 ? TCH_CREAM : dx <= 0 ? TCH_BRASS : TCH_BRASS_DARK;
-        em = nx < 0.4 ? 175 : 85;
-      } else if (t > 0.68) {
-        col = nx < 0.45 ? TCH_GOLD : TCH_BRASS;
-        em = nx < 0.45 ? 160 : 80;
-      } else {
-        col = dx < -0.5 ? TCH_TITANIUM : dx < 1.0 ? TCH_STEEL : TCH_STEEL_DARK;
-      }
-      px.set(x, y, col, 255);
-      if (em > 0) px.setEmissive(x, y, col, em);
-    }
-  }
-  for (let y = 2; y < Math.floor(h * (0.44 + 0.04 * frame)); y++) {
-    const x = Math.floor(cx - 0.5);
-    if (px.alphaAt(x, y) > 0) {
-      px.set(x, y, TCH_WHITE, 255);
-      px.setEmissive(x, y, TCH_WHITE, 235);
-    }
-  }
-  x2FillHoles(px, TCH_STEEL_DARK);
-  applySelectiveRim(px, TCH_RIM, TCH_STEEL_DARK);
-  pruneOrphans(px);
-}
-
 /** 4-frame Tungsten Flak Burst Orb (`13×13`): riveted steel core erupting with 4 brass-gold shrapnel spikes. */
 function paintX2TorchOrb1x(px: Px2x, frame: number): void {
   const cx = px.w * 0.5;
@@ -1612,21 +1527,21 @@ function paintX2TorchSlag1x(px: Px2x, frame: number): void {
     const rx = cx + Math.cos(a) * R * 0.77;
     const ry = cy + Math.sin(a) * R * 0.77;
     fillEllipse(px, rx, ry, R * 0.09, R * 0.09, TCH_BRASS_DARK);
-    fillEllipse(px, rx - 0.4, ry - 0.4, R * 0.055, R * 0.055, TCH_BRASS, 70);
+    fillEllipse(px, rx - 0.4, ry - 0.4, R * 0.055, R * 0.055, TCH_BRASS);
   }
 
   // 3. Recessed brass-gold concussive flak emitter core + 4 rotating tungsten pulse bars
   fillEllipse(px, cx, cy, R * 0.52 * pulse, R * 0.52 * pulse, TCH_BRASS_DARK);
-  fillEllipse(px, cx, cy, R * 0.4 * pulse, R * 0.4 * pulse, TCH_BRASS, 95);
-  fillEllipse(px, cx - 0.6, cy - 0.6, R * 0.26 * pulse, R * 0.26 * pulse, TCH_GOLD, 160);
-  fillEllipse(px, cx - 0.8, cy - 0.8, R * 0.13 * pulse, R * 0.13 * pulse, TCH_WHITE, 230);
+  fillEllipse(px, cx, cy, R * 0.4 * pulse, R * 0.4 * pulse, TCH_BRASS);
+  fillEllipse(px, cx - 0.6, cy - 0.6, R * 0.26 * pulse, R * 0.26 * pulse, TCH_GOLD);
+  fillEllipse(px, cx - 0.8, cy - 0.8, R * 0.13 * pulse, R * 0.13 * pulse, TCH_WHITE);
 
   const rot = frame * (Math.PI / 8);
   for (let k = 0; k < 4; k++) {
     const a = rot + k * (Math.PI / 2);
     const bx = cx + Math.cos(a) * R * 0.46;
     const by = cy + Math.sin(a) * R * 0.46;
-    fillEllipse(px, bx, by, R * 0.08, R * 0.08, TCH_CREAM, 145);
+    fillEllipse(px, bx, by, R * 0.08, R * 0.08, TCH_CREAM);
   }
 
   x2FillHoles(px, TCH_RIM);
@@ -1719,7 +1634,6 @@ function bakeX2V8FxSprites1x(out: Map<string, BakedSprite2x>): void {
     }
   }
   for (let f = 0; f < 3; f++) {
-    bake1x(out, V8_TORCH_LANCE_IDS[f]!, 8, 18, 'L4_PlayerFire', (px) => paintX2TorchLance1x(px, f));
     bake1x(out, V8_TORCH_CINDER_IDS[f]!, 5, 9, 'L4_PlayerFire', (px) => paintX2EmberDart1x(px, f, X2_TORCH_EMBER));
     bake1x(out, V8_FLAMER_DART_IDS[f]!, 5, 9, 'L4_PlayerFire', (px) => paintX2EmberDart1x(px, f, X2_FLAMER_EMBER));
     bake1x(out, V8_TORCH_MUZZLE_T1_IDS[f]!, 10, 6, 'L4_PlayerFire', (px) => paintX2TorchMuzzle1x(px, f, 1), 0.5, 1);
@@ -2591,19 +2505,18 @@ function bake1x(
   anchorX = 0.5,
   anchorY = 0.5,
 ): void {
-  const px = new Px2x(w, h, false);
+  const px = new Px2x(w, h);
   paint(px);
-  out.set(id, px.finalize(id, layer, anchorX, anchorY, 1, false));
+  out.set(id, px.finalize(id, layer, anchorX, anchorY, 1));
 }
 
 /** Bake all v0.8 1× FX & player spread sprites (flamer, explosions, aftermath, small FX, spread bolts). */
 export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
   const out = new Map<string, BakedSprite2x>();
 
-  // 1. Flamethrower 8-frame scrolling scalloped ribbons (p1 R2: thin 9 px side streams ~half of Lv6 twin center,
-  // clean 11/12/13 px center tiers so twin Lv6 center streams kiss cleanly without slicing a dark seam through the white core)
+  // 1. Flamethrower 8-frame scrolling scalloped ribbons (clean 11/12/13 px center tiers
+  // so twin Lv6 center streams kiss cleanly without slicing a dark seam through the white core)
   for (let f = 0; f < 8; f++) {
-    bake1x(out, V8_FLAMER_THIN_IDS[f]!, 9, 44, 'L4_PlayerFire', (px) => paintV8FlamerRibbon1x(px, f, 0));
     bake1x(out, V8_FLAMER_MED_IDS[f]!, 11, 44, 'L4_PlayerFire', (px) => paintV8FlamerRibbon1x(px, f, 1));
     bake1x(out, V8_FLAMER_WIDE_IDS[f]!, 12, 44, 'L4_PlayerFire', (px) => paintV8FlamerRibbon1x(px, f, 2));
     bake1x(out, V8_FLAMER_MAX_IDS[f]!, 13, 44, 'L4_PlayerFire', (px) => paintV8FlamerRibbon1x(px, f, 3));
@@ -3041,8 +2954,7 @@ function bakeP1V8FxSprites1x(out: Map<string, BakedSprite2x>): void {
 //   The energy pulse pattern has period 24 px and steps 6 px per frame with `frame = ageTicks & 3`: adjacent
 //   segments (3 ticks apart, 42 px apart) are then exactly in phase (42 + 6 ≡ 0 mod 24), so the column reads as one
 //   unbroken stream whose chevrons climb ~8 px/tick on screen.
-// SEEKER: missiles rasterised per heading (16 × 22.5°) so the key light stays top-left and the dark outline stays
-//   on the lower-right whatever the heading; 2 thruster frames; sprite trail puffs; compact lock/impact burst.
+// SEEKER: sprite trail puffs, launch flashes and a compact lock/impact burst.
 // ═════════════════════════════════════════════════════════════════════════════
 
 const X1_BM_RIM = OUTLINE_DARK; // #0b0d1a shadow-side rim
@@ -3294,190 +3206,9 @@ const X1_SK_BODY = WEAPON.seeker.bright; // #a8f000 saturated volt lime (ΔE00 �
 const X1_SK_LIT = WEAPON.seeker.core; // #d2ff38
 const X1_SK_NOSE = WEAPON.seeker.hot; // #eeff96
 const X1_SK_WHITE = 0xffffff;
-const X1_SK_STEEL_DK = 0x5f7488; // breach penetrator cone (shadow)
-const X1_SK_STEEL = 0x8ea3b4;
-const X1_SK_STEEL_HI = 0xc3d1d8;
 const X1_VAPOR_LIT = 0xeef2f4;
 const X1_VAPOR_MID = 0xc2ccd4;
 const X1_VAPOR_SHADOW = 0x8995a0;
-
-interface X1SeekerSpec {
-  readonly len: number;
-  readonly bodyHW: number;
-  readonly noseLen: number;
-  readonly tipLen: number;
-  readonly finLen: number;
-  readonly finHW: number;
-  readonly flame: readonly [number, number];
-  readonly flameHW: number;
-  /** Dark band centres along the axis (`a`, from the body centre toward the nose). */
-  readonly bands: readonly number[];
-  readonly steelNose?: boolean;
-  readonly delta?: boolean;
-}
-
-const X1_SEEKER_SPECS: Readonly<Record<V8SeekerKind, X1SeekerSpec>> = {
-  // p1 R2: larger, punchy outlined missiles with bright warhead nose & bold short thruster trail
-  micro_s: { len: 10, bodyHW: 1.4, noseLen: 3.4, tipLen: 2.0, finLen: 3.0, finHW: 2.9, flame: [4, 2], flameHW: 1.25, bands: [] },
-  micro_m: { len: 11, bodyHW: 1.6, noseLen: 3.7, tipLen: 2.2, finLen: 3.2, finHW: 3.3, flame: [4, 2], flameHW: 1.35, bands: [1.0] },
-  micro_l: { len: 13, bodyHW: 1.8, noseLen: 4.2, tipLen: 2.4, finLen: 3.6, finHW: 3.7, flame: [5, 3], flameHW: 1.45, bands: [1.3] },
-  cruise_lo: { len: 15, bodyHW: 2.2, noseLen: 4.8, tipLen: 2.6, finLen: 4.2, finHW: 4.4, flame: [5, 3], flameHW: 1.65, bands: [1.8, -1.6] },
-  cruise_hi: { len: 17, bodyHW: 2.4, noseLen: 5.2, tipLen: 2.9, finLen: 4.6, finHW: 4.8, flame: [6, 4], flameHW: 1.75, bands: [2.4, -1.8] },
-  breach: { len: 15, bodyHW: 2.2, noseLen: 5.0, tipLen: 1.8, finLen: 4.0, finHW: 4.2, flame: [5, 3], flameHW: 1.6, bands: [2.0], steelNose: true },
-  wasp: { len: 11, bodyHW: 1.1, noseLen: 2.6, tipLen: 1.5, finLen: 0, finHW: 4.6, flame: [3, 2], flameHW: 1.0, bands: [], delta: true },
-};
-
-/** Square canvas side (odd, so the body axis sits on a pixel centre) for one seeker kind. */
-export function v8SeekerCanvasSize(kind: V8SeekerKind): number {
-  const s = X1_SEEKER_SPECS[kind];
-  return 2 * Math.ceil(s.len * 0.5 + s.flame[0] + 1.5) + 1;
-}
-
-const X1_M_EMPTY = 0;
-const X1_M_FIN = 1;
-const X1_M_BODY = 2;
-const X1_M_NOSE = 3;
-const X1_M_TIP = 4;
-const X1_M_BAND = 5;
-const X1_M_FLAME = 6;
-const X1_M_FLAME_CORE = 7;
-
-/** One seeker missile/drone sprite at heading `dir × 22.5°` (clockwise from nose-up), thruster `frame` 0 long / 1 short. */
-function x1PaintSeeker(px: Px2x, kind: V8SeekerKind, dir: number, frame: number): void {
-  const s = X1_SEEKER_SPECS[kind];
-  const w = px.w;
-  const h = px.h;
-  const C = w * 0.5;
-  const th = (dir * Math.PI) / 8;
-  const fx = Math.sin(th);
-  const fy = -Math.cos(th);
-  const rx = Math.cos(th);
-  const ry = Math.sin(th);
-  const half = s.len * 0.5;
-  const flame = s.flame[frame === 0 ? 0 : 1];
-  const mat = new Uint8Array(w * h);
-  const side = new Float32Array(w * h); // signed cross-axis offset (for lit / shadow sides)
-  const eps = 1e-6;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const sx = x + 0.5 - C;
-      const sy = y + 0.5 - C;
-      const a = sx * fx + sy * fy;
-      const c = sx * rx + sy * ry;
-      const ac = Math.abs(c);
-      const idx = y * w + x;
-      side[idx] = c;
-      let m = X1_M_EMPTY;
-      if (a <= half + eps && a >= -half - eps) {
-        const tn = half - a;
-        if (s.delta) {
-          const span = Math.max(0.6, s.finHW * (tn / s.len));
-          if (ac <= s.bodyHW + eps && tn < s.len) m = tn < s.tipLen ? X1_M_TIP : X1_M_BODY;
-          else if (ac <= span + eps && tn > 1.2) m = X1_M_FIN;
-        } else {
-          let hw = s.bodyHW;
-          if (tn < s.noseLen) hw = s.steelNose ? s.bodyHW * (0.45 + 0.55 * (tn / s.noseLen)) : s.bodyHW * Math.sqrt(Math.max(0, tn / s.noseLen));
-          if (ac <= Math.max(0.45, hw) + eps) {
-            if (tn < s.tipLen) m = X1_M_TIP;
-            else if (s.steelNose ? tn < s.noseLen : tn < s.tipLen + 0.9 && s.len >= 12) m = X1_M_NOSE;
-            else if (s.bands.some((b) => Math.abs(a - b) < 0.55)) m = X1_M_BAND;
-            else m = X1_M_BODY;
-          }
-          const tt = a + half;
-          if (m === X1_M_EMPTY && tt < s.finLen && ac <= s.finHW * (1 - 0.4 * (tt / s.finLen)) + eps) m = X1_M_FIN;
-        }
-      } else if (a < -half && a >= -half - flame - eps) {
-        const ft = (-half - a) / Math.max(1, flame);
-        const fw = s.flameHW * (1 - ft * 0.6);
-        if (ac <= fw + eps) m = ft < 0.5 && ac < fw * 0.6 + 0.2 ? X1_M_FLAME_CORE : X1_M_FLAME;
-      }
-      mat[idx] = m;
-    }
-  }
-  // Screen-space key light from the top-left: a side whose outward normal faces (-1,-1) is lit.
-  const litSign = -(rx + ry); // > 0: the +c side faces the light
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const idx = y * w + x;
-      const m = mat[idx]!;
-      if (m === X1_M_EMPTY) continue;
-      const c = side[idx]!;
-      const facing = Math.abs(c) < 0.45 ? 0 : Math.sign(c) * litSign;
-      let col: number;
-      let em = 0;
-      let emCol = 0;
-      switch (m) {
-        case X1_M_FIN:
-          col = facing > 0.3 ? X1_SK_SHADOW : X1_SK_FIN;
-          break;
-        case X1_M_BODY:
-          col = facing > 0.3 ? X1_SK_LIT : facing < -0.3 ? X1_SK_SHADOW : X1_SK_BODY;
-          break;
-        case X1_M_NOSE:
-          if (s.steelNose) col = facing > 0.3 ? X1_SK_STEEL_HI : facing < -0.3 ? X1_SK_STEEL_DK : X1_SK_STEEL;
-          else col = facing < -0.3 ? X1_SK_BODY : X1_SK_LIT;
-          break;
-        case X1_M_TIP:
-          col = s.steelNose ? X1_SK_STEEL_HI : s.delta && frame === 1 ? X1_SK_BODY : X1_SK_NOSE;
-          if (!s.steelNose) {
-            em = 150;
-            emCol = X1_SK_LIT;
-          }
-          break;
-        case X1_M_BAND:
-          col = X1_SK_RIM;
-          break;
-        case X1_M_FLAME_CORE:
-          col = X1_SK_WHITE;
-          em = 230;
-          emCol = X1_SK_WHITE;
-          break;
-        default:
-          col = X1_SK_LIT;
-          em = 130;
-          emCol = X1_SK_LIT;
-          break;
-      }
-      px.set(x, y, col, 255);
-      if (em > 0) px.setEmissive(x, y, emCol, em);
-    }
-  }
-  // Full crisp 8-connected 1 px dark outline (#0b0d1a) around the entire hull (including diagonal nose & fin tips)
-  // plus dark rim around the thruster trail so seekers pop cleanly on snow (C9), sand (C6), grass, sea, and city.
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const idx = y * w + x;
-      if (mat[idx] !== X1_M_EMPTY) continue;
-      const isHull = (m: number) => m >= X1_M_FIN && m <= X1_M_BAND;
-      const isFlame = (m: number) => m === X1_M_FLAME || m === X1_M_FLAME_CORE;
-      let nearHull = false;
-      let nearFlame = false;
-      for (let oy = -1; oy <= 1 && !nearHull; oy++) {
-        const ny = y + oy;
-        if (ny < 0 || ny >= h) continue;
-        for (let ox = -1; ox <= 1; ox++) {
-          if (ox === 0 && oy === 0) continue;
-          const nx = x + ox;
-          if (nx < 0 || nx >= w) continue;
-          const nm = mat[ny * w + nx]!;
-          if (isHull(nm)) {
-            nearHull = true;
-            break;
-          }
-          if (ox === 0 || oy === 0) {
-            if (isFlame(nm)) nearFlame = true;
-          }
-        }
-      }
-      if (nearHull) {
-        px.set(x, y, X1_SK_RIM, 255);
-      } else if (nearFlame) {
-        px.set(x, y, X1_SK_RIM, 255);
-      }
-    }
-  }
-  pruneOrphans(px);
-}
 
 /** p1: Compact, light contrail wisp (`7×7`, L5) — ~60% smaller footprint than the old smoke puff, with subtle dark edge for snow readability. */
 function x1PaintSeekerPuff(px: Px2x, frame: number): void {
@@ -3590,62 +3321,39 @@ function x1PaintSeekerMuzzle(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
   pruneOrphans(px);
 }
 
-function x1Bake(
-  out: Map<string, BakedSprite2x>,
-  id: V8FxSpriteId,
-  w: number,
-  h: number,
-  layer: RenderLayerId,
-  paint: (px: Px2x) => void,
-  anchorX = 0.5,
-  anchorY = 0.5,
-): void {
-  const px = new Px2x(w, h, false);
-  paint(px);
-  out.set(id, px.finalize(id, layer, anchorX, anchorY, 1, false));
-}
-
 /** Bake every x1 beam + seeker sprite into `out` (called from `bakeV8FxSprites1x`). */
 export function bakeV8BeamSeekerSprites1x(out: Map<string, BakedSprite2x>): void {
   const H = V8_BEAM_SEGMENT_H;
   for (const lv of [1, 2, 3, 4, 5, 6] as const) {
     const w = V8_BEAM_CORE_WIDTHS[lv];
     for (let f = 0; f < 4; f++) {
-      x1Bake(out, V8_BEAM_CORE_IDS[lv][f]!, w, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
-      x1Bake(out, V8_BEAM_RAIL_IDS[lv][f]!, w + 2, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'rail'));
+      bake1x(out, V8_BEAM_CORE_IDS[lv][f]!, w, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
+      bake1x(out, V8_BEAM_RAIL_IDS[lv][f]!, w + 2, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'rail'));
     }
   }
   for (let f = 0; f < 4; f++) {
-    x1Bake(out, V8_BEAM_PRISM_LO_IDS[f]!, 3, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
-    x1Bake(out, V8_BEAM_PRISM_HI_IDS[f]!, 5, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
-    x1Bake(out, V8_BEAM_WING_IDS[f]!, 3, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'soft'));
-    x1Bake(out, V8_BEAM_WELD_IDS[f]!, 20, 20, 'L5_ExplosionsPickups', (px) => x1PaintBeamWeld(px, f));
+    bake1x(out, V8_BEAM_PRISM_LO_IDS[f]!, 3, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
+    bake1x(out, V8_BEAM_PRISM_HI_IDS[f]!, 5, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
+    bake1x(out, V8_BEAM_WING_IDS[f]!, 3, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'soft'));
+    bake1x(out, V8_BEAM_WELD_IDS[f]!, 20, 20, 'L5_ExplosionsPickups', (px) => x1PaintBeamWeld(px, f));
   }
   for (let f = 0; f < 2; f++) {
-    x1Bake(out, V8_BEAM_LANCE_IDS[f]!, 9, 36, 'L4_PlayerFire', (px) => x1PaintBeamLance(px, f));
-    x1Bake(out, V8_BEAM_SHARD_IDS[f]!, 5, 11, 'L4_PlayerFire', (px) => x1PaintBeamShard(px, f));
-    x1Bake(out, V8_BEAM_ARC_IDS[f]!, 5, 24, 'L4_PlayerFire', (px) => x1PaintBeamArc(px, f));
+    bake1x(out, V8_BEAM_LANCE_IDS[f]!, 9, 36, 'L4_PlayerFire', (px) => x1PaintBeamLance(px, f));
+    bake1x(out, V8_BEAM_SHARD_IDS[f]!, 5, 11, 'L4_PlayerFire', (px) => x1PaintBeamShard(px, f));
+    bake1x(out, V8_BEAM_ARC_IDS[f]!, 5, 24, 'L4_PlayerFire', (px) => x1PaintBeamArc(px, f));
   }
   for (let f = 0; f < 3; f++) {
-    x1Bake(out, V8_BEAM_MUZZLE_T1_IDS[f]!, 12, 8, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 1), 0.5, 1);
-    x1Bake(out, V8_BEAM_MUZZLE_T2_IDS[f]!, 16, 10, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 2), 0.5, 1);
-    x1Bake(out, V8_BEAM_MUZZLE_T3_IDS[f]!, 22, 12, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 3), 0.5, 1);
-    x1Bake(out, V8_SEEKER_MUZZLE_T1_IDS[f]!, 6, 5, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 1), 0.5, 1);
-    x1Bake(out, V8_SEEKER_MUZZLE_T2_IDS[f]!, 8, 6, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 2), 0.5, 1);
-    x1Bake(out, V8_SEEKER_MUZZLE_T3_IDS[f]!, 10, 7, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 3), 0.5, 1);
-  }
-  for (const kind of V8_SEEKER_KINDS) {
-    const size = v8SeekerCanvasSize(kind);
-    for (let d = 0; d < 16; d++) {
-      for (let f = 0; f < 2; f++) {
-        x1Bake(out, V8_SEEKER_DIR_IDS[kind][d]![f]!, size, size, 'L4_PlayerFire', (px) => x1PaintSeeker(px, kind, d, f));
-      }
-    }
+    bake1x(out, V8_BEAM_MUZZLE_T1_IDS[f]!, 12, 8, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 1), 0.5, 1);
+    bake1x(out, V8_BEAM_MUZZLE_T2_IDS[f]!, 16, 10, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 2), 0.5, 1);
+    bake1x(out, V8_BEAM_MUZZLE_T3_IDS[f]!, 22, 12, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 3), 0.5, 1);
+    bake1x(out, V8_SEEKER_MUZZLE_T1_IDS[f]!, 6, 5, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 1), 0.5, 1);
+    bake1x(out, V8_SEEKER_MUZZLE_T2_IDS[f]!, 8, 6, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 2), 0.5, 1);
+    bake1x(out, V8_SEEKER_MUZZLE_T3_IDS[f]!, 10, 7, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 3), 0.5, 1);
   }
   for (let f = 0; f < 4; f++) {
-    x1Bake(out, V8_SEEKER_PUFF_IDS[f]!, 7, 7, 'L5_ExplosionsPickups', (px) => x1PaintSeekerPuff(px, f));
-    x1Bake(out, V8_SEEKER_ION_IDS[f]!, 5, 5, 'L5_ExplosionsPickups', (px) => x1PaintSeekerIon(px, f));
-    x1Bake(out, V8_SEEKER_BURST_IDS[f]!, 14, 14, 'L5_ExplosionsPickups', (px) => x1PaintSeekerBurst(px, f));
+    bake1x(out, V8_SEEKER_PUFF_IDS[f]!, 7, 7, 'L5_ExplosionsPickups', (px) => x1PaintSeekerPuff(px, f));
+    bake1x(out, V8_SEEKER_ION_IDS[f]!, 5, 5, 'L5_ExplosionsPickups', (px) => x1PaintSeekerIon(px, f));
+    bake1x(out, V8_SEEKER_BURST_IDS[f]!, 14, 14, 'L5_ExplosionsPickups', (px) => x1PaintSeekerBurst(px, f));
   }
 }
 // x1 END (painters & baker)
@@ -3925,19 +3633,19 @@ function paintRosterV2ChakramMuzzle1x(px: Px2x, frame: number): void {
 
 function bakeRosterV2FxSprites1x(out: Map<string, BakedSprite2x>): void {
   for (let f = 0; f < 4; f++) {
-    x1Bake(out, V8_WASP_POD_IDS[f]!, 11, 11, 'L3_AirUnits', (px) => paintRosterV2WaspPod1x(px, f));
-    x1Bake(out, V8_CHAKRAM_DISC_IDS[f]!, 13, 13, 'L4_PlayerFire', (px) => paintRosterV2ChakramDisc1x(px, f, 'disc'));
-    x1Bake(out, V8_CHAKRAM_RET_IDS[f]!, 13, 13, 'L4_PlayerFire', (px) => paintRosterV2ChakramDisc1x(px, f, 'ret'));
-    x1Bake(out, V8_CHAKRAM_GRAND_IDS[f]!, 21, 21, 'L4_PlayerFire', (px) => paintRosterV2ChakramDisc1x(px, f, 'grand'));
-    x1Bake(out, V8_CHAKRAM_SAW_IDS[f]!, 15, 15, 'L5_ExplosionsPickups', (px) => paintRosterV2ChakramSaw1x(px, f));
-    x1Bake(out, V8_CHAKRAM_CATCH_IDS[f]!, 19, 19, 'L5_ExplosionsPickups', (px) => paintRosterV2ChakramCatch1x(px, f));
+    bake1x(out, V8_WASP_POD_IDS[f]!, 11, 11, 'L3_AirUnits', (px) => paintRosterV2WaspPod1x(px, f));
+    bake1x(out, V8_CHAKRAM_DISC_IDS[f]!, 13, 13, 'L4_PlayerFire', (px) => paintRosterV2ChakramDisc1x(px, f, 'disc'));
+    bake1x(out, V8_CHAKRAM_RET_IDS[f]!, 13, 13, 'L4_PlayerFire', (px) => paintRosterV2ChakramDisc1x(px, f, 'ret'));
+    bake1x(out, V8_CHAKRAM_GRAND_IDS[f]!, 21, 21, 'L4_PlayerFire', (px) => paintRosterV2ChakramDisc1x(px, f, 'grand'));
+    bake1x(out, V8_CHAKRAM_SAW_IDS[f]!, 15, 15, 'L5_ExplosionsPickups', (px) => paintRosterV2ChakramSaw1x(px, f));
+    bake1x(out, V8_CHAKRAM_CATCH_IDS[f]!, 19, 19, 'L5_ExplosionsPickups', (px) => paintRosterV2ChakramCatch1x(px, f));
   }
-  x1Bake(out, V8_WASP_BOLT_HULL_ID, 5, 11, 'L4_PlayerFire', (px) => paintRosterV2WaspBolt1x(px, 'hull'));
-  x1Bake(out, V8_WASP_BOLT_POD_ID, 5, 9, 'L4_PlayerFire', (px) => paintRosterV2WaspBolt1x(px, 'pod'));
-  x1Bake(out, V8_WASP_BOLT_LATTICE_ID, 7, 12, 'L4_PlayerFire', (px) => paintRosterV2WaspBolt1x(px, 'lattice'));
+  bake1x(out, V8_WASP_BOLT_HULL_ID, 5, 11, 'L4_PlayerFire', (px) => paintRosterV2WaspBolt1x(px, 'hull'));
+  bake1x(out, V8_WASP_BOLT_POD_ID, 5, 9, 'L4_PlayerFire', (px) => paintRosterV2WaspBolt1x(px, 'pod'));
+  bake1x(out, V8_WASP_BOLT_LATTICE_ID, 7, 12, 'L4_PlayerFire', (px) => paintRosterV2WaspBolt1x(px, 'lattice'));
   for (let f = 0; f < 3; f++) {
-    x1Bake(out, V8_WASP_POD_MUZZLE_IDS[f]!, 7, 6, 'L4_PlayerFire', (px) => paintRosterV2WaspPodMuzzle1x(px, f), 0.5, 1);
-    x1Bake(out, V8_CHAKRAM_MUZZLE_IDS[f]!, 10, 6, 'L4_PlayerFire', (px) => paintRosterV2ChakramMuzzle1x(px, f), 0.5, 1);
+    bake1x(out, V8_WASP_POD_MUZZLE_IDS[f]!, 7, 6, 'L4_PlayerFire', (px) => paintRosterV2WaspPodMuzzle1x(px, f), 0.5, 1);
+    bake1x(out, V8_CHAKRAM_MUZZLE_IDS[f]!, 10, 6, 'L4_PlayerFire', (px) => paintRosterV2ChakramMuzzle1x(px, f), 0.5, 1);
   }
 }
 // Roster v2 END

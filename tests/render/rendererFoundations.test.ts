@@ -355,7 +355,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       renderer.vfx.living.husks[0]!.active = true;
       renderer.vfx.living.husks[0]!.kind = 'husk_tank_heavy';
       renderer.vfx.living.destroyedBridgeIds.add(42);
-      renderer.vfx.living.charredCanopyIds.add(99);
       renderer.vfx.living.train.active = true;
       expect(renderer.vfx.decals.some((d) => d.active)).toBe(true);
       expect(renderer.vfx.living.activeHuskCount()).toBe(1);
@@ -370,7 +369,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(renderer.vfx.decals.some((d) => d.active)).toBe(false);
       expect(renderer.vfx.living.activeHuskCount()).toBe(0);
       expect(renderer.vfx.living.destroyedBridgeIds.size).toBe(0);
-      expect(renderer.vfx.living.charredCanopyIds.size).toBe(0);
       expect(renderer.vfx.living.train.active).toBe(false);
 
       // (d) All old S1 Sector Pack BufferImageSources were destroyed(true), while Core remained 100% live!
@@ -588,7 +586,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
       const vram = renderer.getVramMetrics();
       expect((vram as unknown as Record<string, unknown>).liveryAtlasVramBytes).toBeUndefined();
-      expect(vram.coreAtlasVramBytes).toBe(7 * MB);
+      expect(vram.coreAtlasVramBytes).toBe(6 * MB);
       expect(vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
       expect(vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
     } finally {

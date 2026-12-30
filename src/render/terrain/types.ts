@@ -15,9 +15,6 @@ export type { SectorTilemapDef, SemanticTileKind };
 /** Toroidal buffer height in native 2× pixels (`720 + 60` spare rows for shake + scroll). */
 export const TERRACE_BUF_H = 780;
 
-/** Full 2× pixel horizontal span for the west river gorge envelope (`x ∈ [0..140]` 2× px). */
-export const RIVER_ENVELOPE_MAX_X_2X = 140;
-
 /** Deterministic hash in `[0, 1)` for analytic canopy/stamp placement. */
 export function ihash(x: number, y: number): number {
   let h = Math.imul((x | 0) ^ 0x27d4eb2d, 0x165667b1) ^ Math.imul((y | 0) ^ 0x9e3779b9, 0x85ebca77);
@@ -147,12 +144,6 @@ export interface TerrainStamp {
 /** Backwards-compatible alias for Sector 1 pine canopy stamps. */
 export type TerrainCanopyStamp = TerrainStamp;
 
-/**
- * Horizontal 2× pixel bounds of the active L0a/L0b water/slag/abyss corridor, or `null`
- * when the backdrop spans the full `RENDER_W` playfield width.
- */
-export type WaterCorridorBounds2x = { readonly minX2x: number; readonly maxX2x: number } | null;
-
 export interface PaintTerraceRowsParams {
   readonly out: Uint8ClampedArray;
   readonly width: number;
@@ -180,8 +171,6 @@ export interface TerrainSurfaceSampler {
   sampleSurface(screenX: number, screenY: number, scrollPx: number): SurfaceKind;
   /** Query the active bridge anchor overlapping `(screenX, screenY, scrollPx)` within `padPx`, if any. */
   findBridgeNear(screenX: number, screenY: number, scrollPx: number, padPx?: number): TerrainBridgeAnchor | null;
-  /** Return canopy/prop stamps within `radiusPx` of `(screenX, screenY)` at `scrollPx` (zero-GC out array). */
-  queryCanopiesNear(screenX: number, screenY: number, scrollPx: number, radiusPx: number, out: TerrainStamp[]): number;
   /** Observe live sector/segment/scroll progression to record elastic-transit seam crossings without popping. */
   observeTimeline(sectorId: BiomeSectorId | (string & {}), segmentIndex: number, scrollPx: number): void;
   /** Reset transition ledger on sortie restart / sector switch. */
@@ -199,8 +188,6 @@ export interface BiomeTerrainField extends TerrainSurfaceSampler {
   readonly hasDecorativeTrain: boolean;
   /** Bridge kinds used by this field (only active sector's bridge stamps are baked). */
   readonly supportedBridgeKinds?: readonly BridgeKind[];
-  /** Active L0a/L0b water corridor horizontal bounds in 2× pixels, or `null` for full width. */
-  waterCorridorBounds2x(): WaterCorridorBounds2x;
   /** Paint L0c terrace rows into `params.out` (omitted by non-tile-kit fields, which get neutral mid-tone ground). */
   paintTerraceRows?(params: PaintTerraceRowsParams): void;
   /** Monotonic counter bumped whenever the transition ledger changes or resets. */

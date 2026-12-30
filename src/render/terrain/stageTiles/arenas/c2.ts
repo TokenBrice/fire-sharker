@@ -17,6 +17,15 @@ function rail(row: Uint8Array, x: number, y: number): void {
   if (foot >= 6) row.fill(SHADE, x + 5, x + 8);
 }
 
+// Darken one pixel under the crane: shaded sea, or a deeper concrete tone. Returns false for any other material.
+function shade(row: Uint8Array, x: number): boolean {
+  const c = row[x]!;
+  if (c >= SPECIAL_BASE) row[x] = SPECIAL_BASE + SEA_ZONE.DEEP_SH;
+  else if (c >= 14 && c <= 22) row[x] = Math.max(14, c - 3);
+  else return false;
+  return true;
+}
+
 // Project a lattice boom, underslung trolley and hoist lines across the quay.
 function boom(row: Uint8Array, x: number, y: number): void {
   const reach = y < 336 ? x : 271 - x;
@@ -27,9 +36,7 @@ function boom(row: Uint8Array, x: number, y: number): void {
   const truss = v >= 0 && v <= 22 && (v < 4 || v > 18 || Math.abs(brace - v) < 3 || reach >= length - 5);
   if (truss || v === 31 || v === 35 || (reach >= 66 && reach < 94 && v >= -7 && v <= 30)) {
     const c = row[x]!;
-    if (c >= SPECIAL_BASE) row[x] = SPECIAL_BASE + SEA_ZONE.DEEP_SH;
-    else if (c >= 14 && c <= 22) row[x] = Math.max(14, c - 3);
-    else if (c >= INK) row[x] = c >= STEEL ? SHADE : INK;
+    if (!shade(row, x) && c >= INK) row[x] = c >= STEEL ? SHADE : INK;
   }
 }
 
@@ -40,10 +47,7 @@ function footing(row: Uint8Array, x: number, y: number): void {
   const shStart = Math.max(0, x - wide + 6);
   const shEnd = Math.min(row.length, x + wide + 6);
   for (let sx = shStart; sx < shEnd; sx++) {
-    const c = row[sx]!;
-    if (c >= SPECIAL_BASE) row[sx] = SPECIAL_BASE + SEA_ZONE.DEEP_SH;
-    else if (c >= 14 && c <= 22) row[sx] = Math.max(14, c - 3);
-    else row[sx] = SHADE;
+    if (!shade(row, sx)) row[sx] = SHADE;
   }
   if (y < -28) return;
   row.fill(y === 28 ? LIP : INK, x - wide, x + wide);

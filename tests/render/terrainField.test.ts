@@ -423,14 +423,6 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       // Never placed on concrete apron
       expect(fieldA.apronBlendAt(c.worldY)).toBeLessThan(0.2);
     }
-
-    // Zero-GC reuse of caller's out array in queryCanopiesNear
-    const nearOut: TerrainCanopyStamp[] = [];
-    const first = canopiesA[0]!;
-    const scroll = first.worldY - 180;
-    const count = fieldA.queryCanopiesNear(first.x, worldYToScreenY(first.worldY, scroll), scroll, 16, nearOut);
-    expect(count).toBeGreaterThanOrEqual(1);
-    expect(nearOut.some((s) => s.id === first.id)).toBe(true);
   });
 
   it('Palette Law Audit: every painted pixel in L0d steel bridge stamps (road/rail, intact + destroyed) obeys the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden-band hits raw + 4 CVD/HC', () => {
@@ -457,14 +449,13 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       'L0d_CanopyAndBridges',
     ]);
 
-    const charred = new Set<number>([1]);
     const destroyed = new Set<number>([1]);
 
     // Scroll continuously across 120 frames (covering Seg 1 -> bridge -> canopies -> Seg 7 jump)
     for (let frame = 0; frame < 120; frame++) {
       const scrollPx = frame * 3;
       field.observeTimeline('sec_1_emerald_foothills', 0, scrollPx);
-      ribbon.update({ scrollPx, charredCanopyIds: charred, destroyedBridgeIds: destroyed });
+      ribbon.update({ scrollPx, destroyedBridgeIds: destroyed });
     }
 
     expect(ribbon.terraceContainer.children).toHaveLength(2);
@@ -473,7 +464,7 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     ribbon.setTheme(BIOME_THEMES.ocean_fleet);
     ribbon.setTheme(BIOME_THEMES.emerald_foothills);
     field.observeTimeline('sec_1_emerald_foothills', 6, 400);
-    ribbon.update({ scrollPx: 400, charredCanopyIds: charred, destroyedBridgeIds: destroyed });
+    ribbon.update({ scrollPx: 400, destroyedBridgeIds: destroyed });
 
     ribbon.destroy();
   });
@@ -603,8 +594,6 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       const fieldS2 = getTerrainFieldForSector(customSector);
       expect(fieldS1.hasDecorativeTrain).toBe(true);
       expect(fieldS2.hasDecorativeTrain).toBe(false);
-      expect(fieldS1.waterCorridorBounds2x()).not.toBeNull();
-      expect(fieldS2.waterCorridorBounds2x()).toBeNull();
 
       const parentL0 = new Container({ label: 'L0_Terrain_swap' });
       const ribbon = new TerrainRibbon(parentL0, fieldS1, BIOME_THEMES.emerald_foothills);
@@ -654,7 +643,6 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
   it('S2 Azure Armada (ocean_fleet): transitionWorldY-anchored islands on segs 1,3,5, open sea [88..182] always water, sea_causeway P1-2, elastic continuity & Palette Law', () => {
     const theme = BIOME_THEMES.ocean_fleet;
     expect(theme.hasDestructibleBridges).toBe(true);
-    expect(theme.waterKillGeysers).toBe(true);
 
     // Randomized elastic-transit scroll lengths across 3 distinct pacing profiles
     const profiles = [
@@ -665,7 +653,6 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
 
     for (const scrolls of profiles) {
       const field = new Sector2OceanField('sec_2_azure_armada');
-      expect(field.waterCorridorBounds2x()).toBeNull();
       expect(field.supportedBridgeKinds).toEqual(['sea_causeway']);
 
       field.observeTimeline('sec_2_azure_armada', 0, scrolls[0]!);
@@ -727,10 +714,6 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
   it('S3 Foundry Rail (iron_rail): 3 rail tracks {68,135,202}, dual slag troughs [0..34]/[236..270], land [44..226], slag_gantry P1-2', () => {
     const field = new Sector3FoundryField('sec_3_foundry_rail');
     expect(field.supportedBridgeKinds).toEqual(['slag_gantry']);
-    const bounds = field.waterCorridorBounds2x();
-    expect(bounds).not.toBeNull();
-    expect(bounds!.minX2x).toBe(0);
-    expect(bounds!.maxX2x).toBe(RENDER_W);
 
     field.observeTimeline('sec_3_foundry_rail', 0, 0);
     for (let seg = 1; seg <= 7; seg++) {
@@ -779,7 +762,6 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
     for (const scrolls of profiles) {
       const field = new Sector4DuneField('sec_4_scorched_dune');
       field.observeTimeline('sec_4_scorched_dune', 0, scrolls[0]!);
-      expect(field.waterCorridorBounds2x()).toBeNull();
       // Dry segment 0 has zero water anywhere
       for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
         expect(field.sampleSurface(sx, 180, scrolls[0]!)).not.toBe('water');
@@ -803,10 +785,6 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
         }
 
         if (seg >= 1 && seg <= 4) {
-          expect(field.waterCorridorBounds2x()).toEqual({
-            minX2x: S4_OASIS_MIN_X * RENDER_SCALE,
-            maxX2x: S4_OASIS_MAX_X * RENDER_SCALE,
-          });
           // Well past oasis transition, central oasis centerline is 'water' (or 'bridge' on a crossing)
           const wy = scrollPx + PLAYFIELD_H + S4_OASIS_TRANSITION_PX + 80;
           const cx = oasisCenterX(wy);
@@ -815,8 +793,7 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
           const midSurf = field.sampleSurfaceAtWorld(cx, wy);
           expect(midSurf === 'water' || midSurf === 'bridge').toBe(true);
         } else {
-          // Dry bastion segments 5, 6, 7 return null corridor bounds & zero water once past transition
-          expect(field.waterCorridorBounds2x()).toBeNull();
+          // Dry bastion segments 5, 6, 7 have zero water once past transition
           const dryWy = scrollPx + PLAYFIELD_H + S4_OASIS_TRANSITION_PX + 80;
           for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
             expect(field.sampleSurfaceAtWorld(sx, dryWy), `S4 dry bastion seg=${seg} x=${sx}`).not.toBe('water');
@@ -837,25 +814,12 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
     }
   });
 
-  it('P0-5 S4 Bastion Transition: waterCorridorBounds2x() drops to null and bastionStartWorldY anchors cleanly on Seg 4 -> 5', () => {
+  it('P0-5 S4 Bastion Transition: bastionStartWorldY anchors cleanly on Seg 4 -> 5', () => {
     const field = new Sector4DuneField('sec_4_scorched_dune');
     field.observeTimeline('sec_4_scorched_dune', 0, 0);
-    expect(field.waterCorridorBounds2x()).toBeNull();
-
     field.observeTimeline('sec_4_scorched_dune', 1, 500);
-    expect(field.waterCorridorBounds2x()).toEqual({
-      minX2x: S4_OASIS_MIN_X * RENDER_SCALE,
-      maxX2x: S4_OASIS_MAX_X * RENDER_SCALE,
-    });
-
     field.observeTimeline('sec_4_scorched_dune', 4, 2_200);
-    expect(field.waterCorridorBounds2x()).toEqual({
-      minX2x: 228,
-      maxX2x: S4_OASIS_MAX_X * RENDER_SCALE,
-    });
-
     field.observeTimeline('sec_4_scorched_dune', 5, 2_800);
-    expect(field.waterCorridorBounds2x()).toBeNull();
     expect(field.getBastionStartWorldY()).toBe(2_800 + PLAYFIELD_H);
   });
 
@@ -1120,7 +1084,6 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       const field = new Sector5ArcticField('sec_5_frostbound_perimeter');
       expect(field.hasDecorativeTrain).toBe(false);
       expect(field.supportedBridgeKinds).toEqual(['ice_truss']);
-      expect(field.waterCorridorBounds2x()).toEqual({ minX2x: 224, maxX2x: 316 });
 
       field.observeTimeline('sec_5_frostbound_perimeter', 0, scrolls[0]!);
 
@@ -1172,8 +1135,6 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
 
   it('S6 Sky Citadel (sky_armada): dual-depth sky, seg 0..1 & 6..7 cloud_abyss, seg 2..5 transitionWorldY-anchored deck [28..242] & elastic continuity', () => {
     const theme = BIOME_THEMES.sky_armada;
-    expect(theme.deepBackdropParallaxRatio).toBe(0.55);
-    expect(theme.waterParallaxRatio).toBe(0.65);
     expect(theme.waterMode).toBe('cloud_sea');
     expect(theme.hasDestructibleBridges).toBe(false);
 
@@ -1187,7 +1148,6 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       const field = new Sector6SkyField('sec_6_sky_citadel');
       expect(field.hasDecorativeTrain).toBe(false);
       expect(field.supportedBridgeKinds).toEqual([]);
-      expect(field.waterCorridorBounds2x()).toBeNull();
 
       field.observeTimeline('sec_6_sky_citadel', 0, scrolls[0]!);
 
@@ -1426,7 +1386,6 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     const makeField = (): BiomeTerrainField => ({
       currentSectorId: 'sec_1_emerald_foothills',
       hasDecorativeTrain: false,
-      waterCorridorBounds2x: () => null,
       getLedgerRevision: () => rev,
       getResetGeneration: () => 0,
       wasLastTransitionJump: () => false,
@@ -1436,10 +1395,6 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       sampleSurface: () => 'turf',
       findBridgeNear: () => null,
       queryBridgesInWorldYRange: (_a, _b, out) => {
-        out.length = 0;
-        return 0;
-      },
-      queryCanopiesNear: (_x, _y, _s, _r, out) => {
         out.length = 0;
         return 0;
       },

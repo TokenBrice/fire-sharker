@@ -5,31 +5,25 @@
 // with two stacks, an offset bridge tower and an AA platform. The visual reaches far beyond the collision parts; every
 // sim part stays exactly where the sim puts it.
 //
-// The Core bosses keep their legacy data in the main `BossVisualSpec` table (src/render/bossVisuals.ts).
-// `withCoreS1V8` wraps that legacy spec: with the flag off every field is the legacy value (byte-identical); with the
-// flag on the layered fields switch to this rig's data and the render-only overlay below. Legacy sprite ids keep
-// resolving through the pack's `replaces` / `dirSets`, so most v8 entries only move offsets.
+// `boss_s1_*` sprite ids resolve through the pack's `replaces` / `dirSets`.
 //
 // Overlay (pure function of the frame's boss state): ground shadow that leads the hull in during the entrance, track
 // dust, stack exhaust (black and heavy in the charge phase), the traversing AA mount, lamps (mast beacon, bow
 // blinkers, headlights on entry, alarm beacons once the armour is broken), smoke / soot / fires by damage tier,
 // burning barbettes, and the defeat sequence (fires, sparks, debris, scorch under the hulk).
 
-import { h01, mod, spriteWriter } from './overlay';
+import { h01, mod, spriteWriter, HULK_AGE, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from './overlay';
 import type {
   BossAnimatedLayerSpec,
-  BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
-  BossPartVisualSpec,
   BossScarLayerSpec,
   BossShadowPartSpec,
   BossTrackRutSpec,
   BossVisualSpec,
 } from '../bossVisuals';
+import { FX } from '../palette';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids (assets/sprites/core-s1-boss) are outside the legacy `SpriteId` union. */
 
@@ -59,8 +53,6 @@ export const V8_S1_TURRETS = [
   'boss_s1_colossus_turret_fl', 'boss_s1_colossus_turret_fr', 'boss_s1_colossus_turret_rl', 'boss_s1_colossus_turret_rr',
 ] as const;
 const TURRET_XY: readonly (readonly [number, number])[] = [[-24, 14], [23, 14], [-24, -16], [23, -16]];
-/** Defeat-sequence age at which the hulk replaces the hull. */
-const HULK_AGE = 82;
 /** Ticks per tread frame shift (`tickShift` 1 = 2 ticks per frame). */
 export const V8_S1_TREAD_SHIFT = 1;
 
@@ -79,90 +71,15 @@ const V8_RUTS: readonly BossTrackRutSpec[] = [
 const V8_ARCS: readonly (readonly [number, number])[] = [...TURRET_XY, [0, 0], [-60, -8], [60, -8]];
 const V8_BLASTS = makeChainBlastPoints(88, 76);
 
-function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisualSpec[] {
-  return legacy.map((c) => ({
-    ...c,
-    ...(c.shutter ? { shutter: { ...c.shutter, pocketHalfWPx: 12, maxVisibleH2x: 44, retractFactor: 0.88 } } : {}),
-    coreLightRadius2x: 120,
-    coreLightIntensity: 0.5,
-  }));
-}
-function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisualSpec[] {
-  return legacy.map((p) => ({ ...p, aimsAtPlayer: true }));
-}
-
 // ── Overlay (pure stateless function of the frame's boss state; zero module-level mutable state) ──────────────────
 
 const pushSprite = spriteWriter('');
 
-/** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising (-y) and drifting right. */
-function puffs(
-  out: BossOverlaySprite[],
-  prefix: string,
-  x: number,
-  y: number,
-  time: number,
-  n: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  rise: number,
-  drift: number,
-  tint = 0xffffff,
-): void {
-  const frames = 6;
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    pushSprite(out, `${prefix}_${k}`, x + age * drift + (j - 0.5) * 4, y - age * rise, layer, {
-      alpha: alpha * (k >= frames - 2 ? 0.7 : 1),
-      tint,
-    });
-  }
-}
+const puffs = puffWriter(pushSprite);
 
-function fire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'top',
-): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'v8b_s1_glow_amber', x, y - 4, layer, {
-    alpha: (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed),
-    additive: true,
-  });
-  pushSprite(out, `v8b_s1_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
-}
+const fire = fireWriter(pushSprite, { id: 'v8b_s1_', layer: 'top' });
 
-function lamp(
-  out: BossOverlaySprite[],
-  id: 'red' | 'white' | 'amber',
-  x: number,
-  y: number,
-  on: boolean,
-  glow = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'v8b_s1_lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `v8b_s1_lamp_${id}_on`, x, y, 'top');
-  pushSprite(
-    out,
-    id === 'red' ? 'v8b_s1_glow_red' : id === 'amber' ? 'v8b_s1_glow_amber' : 'v8b_s1_glow_lamp',
-    x,
-    y,
-    'top',
-    { alpha: (id === 'amber' ? 0.22 : 0.4) * glow, additive: true },
-  );
-}
+const lamp = lampWriter(pushSprite, { red: ['glow_red', 0.4], white: ['glow_lamp', 0.4], amber: ['glow_amber', 0.22] }, { id: 'v8b_s1_' });
 
 /** AA mount direction (16 frames): a slow scan across the northern sky arc, with pauses. */
 function aaDir(t: number): number {
@@ -215,7 +132,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       puffs(
         out,
         'v8b_s1_dust',
-        x + (i & 1 ? 3 : -3),
+        6, x + (i & 1 ? 3 : -3),
         y + V8_S1_TRACK_L / 2 + 2,
         t,
         heavy ? 3 : 2,
@@ -281,7 +198,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         });
         if (tenderWrecked) {
           fire(out, b1x - cosB * 10, b1y - sinB * 10, t, 41, false, 'under');
-          puffs(out, 'v8b_s1_bigsoot', b1x + cosB * 6, b1y + sinB * 6 - 6, t, 3, 7, 43, 'top', 0.7, 0.4, 0.12);
+          puffs(out, 'v8b_s1_bigsoot', 6, b1x + cosB * 6, b1y + sinB * 6 - 6, t, 3, 7, 43, 'top', 0.7, 0.4, 0.12);
         }
 
         if (!dead && !detached) {
@@ -317,7 +234,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
             alpha: 0.28 + 0.16 * pulse,
             additive: true,
           });
-          puffs(out, 'v8b_s1_dust', b1x, b1y + 14, t, 2, 7, 141, 'under', 0.36, -0.35, b1x >= 0 ? 0.14 : -0.14);
+          puffs(out, 'v8b_s1_dust', 6, b1x, b1y + 14, t, 2, 7, 141, 'under', 0.36, -0.35, b1x >= 0 ? 0.14 : -0.14);
           lamp(out, 'amber', b1x, b1y - 10, t % 24 < 12, 1.25);
         } else if (!dead) {
           // Detached ammo tender: twin rear stack flares, heavy tread dust & bright ammo-hopper glow at (b1x, b1y)
@@ -326,8 +243,8 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
           const rearY = b1y - sinB * 26;
           pushSprite(out, `v8b_s1_exhaust_${exFrame}`, rearX + sinB * 8, rearY - cosB * 8, 'under', { alpha: 0.94 });
           pushSprite(out, `v8b_s1_exhaust_${mod(exFrame + 1, 3)}`, rearX - sinB * 8, rearY + cosB * 8, 'under', { alpha: 0.94 });
-          puffs(out, 'v8b_s1_dust', b1x - 10, b1y + 16, t, 3, 5, 151, 'under', 0.58, -0.45, -0.16);
-          puffs(out, 'v8b_s1_dust', b1x + 10, b1y + 16, t, 3, 5, 152, 'under', 0.58, -0.45, 0.16);
+          puffs(out, 'v8b_s1_dust', 6, b1x - 10, b1y + 16, t, 3, 5, 151, 'under', 0.58, -0.45, -0.16);
+          puffs(out, 'v8b_s1_dust', 6, b1x + 10, b1y + 16, t, 3, 5, 152, 'under', 0.58, -0.45, 0.16);
           pushSprite(out, `v8b_s1_bigdust_${mod(Math.floor(t / 6), 6)}`, rearX, rearY + 6, 'under', { alpha: 0.4 });
           // Snapped-hitch spark bursts on Body 0 stern & Body 1 nose
           const cyc = Math.floor(t / 4);
@@ -364,7 +281,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const last = s.lastPartOffset?.(partId);
         const [wx, wy] = last ?? [defX, defY];
         pushSprite(out, `${plowId}_wreck`, wx, wy + plowDy, 'over');
-        puffs(out, 'v8b_s1_soot', wx + side * 6, wy + plowDy + 4, t, 2, 7, 180 + i, 'over', 0.55, 0.4, side * 0.1);
+        puffs(out, 'v8b_s1_soot', 6, wx + side * 6, wy + plowDy + 4, t, 2, 7, 180 + i, 'over', 0.55, 0.4, side * 0.1);
         continue;
       }
       const info = s.partInfo?.(partId);
@@ -421,7 +338,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
       // Forward-advancing plow earth-gouge trail (dust, ground-scrape sparks & debris)
       if (advancing) {
-        puffs(out, 'v8b_s1_dust', px, bladeY + 16, t, 2, 5, 160 + i, 'under', 0.48, -0.55, side * 0.22);
+        puffs(out, 'v8b_s1_dust', 6, px, bladeY + 16, t, 2, 5, 160 + i, 'under', 0.48, -0.55, side * 0.22);
         if (h01(cyc * 3 + i + 41) < 0.65) {
           pushSprite(out, `v8b_s1_debris_${mod(cyc + i, 4)}`, px + side * 8, bladeY + 16, 'under', {
             alpha: 0.78,
@@ -435,7 +352,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
       // Strained armor feedback when a shot-blocking plow drops below 50% HP
       if (hpFrac < 0.5) {
-        puffs(out, 'v8b_s1_smoke', px, py, t, 2, 6, 170 + i, 'over', 0.6, 0.35, side * 0.14);
+        puffs(out, 'v8b_s1_smoke', 6, px, py, t, 2, 6, 170 + i, 'over', 0.6, 0.35, side * 0.14);
         if (h01(cyc * 9 + i + 5) < 0.75) {
           pushSprite(out, `v8b_s1_spark_${mod(cyc + 2, 3)}`, px, py + 4, 'top', {
             alpha: 0.9,
@@ -454,7 +371,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       puffs(
         out,
         charge || tier >= 2 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot',
-        x + 1,
+        6, x + 1,
         y - 4,
         t,
         charge ? 4 : 3,
@@ -469,7 +386,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     // ── AA mount scans the sky (knocked out at tier 3: stuck, smoking)
     const [ax, ay] = V8_S1_MACHINE.aa;
     pushSprite(out, `v8b_s1_aa_d${String(tier >= 3 ? 6 : aaDir(t)).padStart(2, '0')}`, ax, ay, 'over');
-    if (tier >= 3) puffs(out, 'v8b_s1_soot', ax + 2, ay - 4, t, 2, 7, 31, 'top', 0.8, 0.3, 0.16);
+    if (tier >= 3) puffs(out, 'v8b_s1_soot', 6, ax + 2, ay - 4, t, 2, 7, 31, 'top', 0.8, 0.3, 0.16);
   }
 
   // ── Progressive damage: smoulder (tier 1), soot (tier 2), open fires (tier 3); destroyed turrets burn in their
@@ -479,8 +396,8 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const [x, y, r, k] = V8_S1_DAMAGE_SPOTS[i]!;
       if (k > tier) continue;
       if (k === 3) fire(out, x, y, t, i, r >= 7);
-      if (k >= 2) puffs(out, 'v8b_s1_soot', x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
-      else puffs(out, 'v8b_s1_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
+      if (k >= 2) puffs(out, 'v8b_s1_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
+      else puffs(out, 'v8b_s1_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
     }
     for (let i = 0; i < V8_S1_TURRETS.length; i++) {
       // Rear ammo tender parts (`turret_rl`/`turret_rr`, i >= 2) are staged to Phase 2 (`activeFromPhase: 1`); never burn while dormant!
@@ -491,7 +408,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const [x, y] = last ?? TURRET_XY[i]!;
       // two barbettes burn, the other two smoke (the wreck sprites already glow in their pits)
       if (i === 0 || i === 3) fire(out, x - 1, y + 1, t, 60 + i, i === 3);
-      puffs(out, i === 0 || i === 3 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot', x + 3, y - 8, t, 2, 7, 70 + i, 'top', 0.85, 0.32, 0.18);
+      puffs(out, i === 0 || i === 3 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot', 6, x + 3, y - 8, t, 2, 7, 70 + i, 'top', 0.85, 0.32, 0.18);
     }
     if (turretsUp > 0) {
       pushSprite(out, 'v8b_s1_glow_core', 0, 0, 'top', {
@@ -534,7 +451,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
         fire(out, x, y, t, 90 + i, i % 2 === 0);
-        if (i % 2 === 0) puffs(out, 'v8b_s1_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
+        if (i % 2 === 0) puffs(out, 'v8b_s1_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);
       if (h01(cyc + 77) < 0.55) {
@@ -553,22 +470,68 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
 // ── Spec builder: v0.8 land-battleship data ────────────────────────────────────────────────────────────────────────
 
-export function withCoreS1V8(base: BossVisualSpec): BossVisualSpec {
-  const cores = v8Cores(base.cores);
-  const parts = v8Parts(base.parts);
-  const lunge = { ...base.lungeExhaust!, nozzleOffsets: V8_S1_MACHINE.stacks.map(([x, y]) => [x, y - 6] as const) };
-  return {
-    ...base,
-    animatedLayers: V8_ANIMATED,
-    scarLayers: V8_SCARS,
-    cores,
-    parts,
-    shadowParts: V8_SHADOWS,
-    trackRuts: V8_RUTS,
-    arcSocketOffsets: V8_ARCS,
-    chainBlastPoints: V8_BLASTS,
-    lungeExhaust: lunge,
-    overlay: v8S1Overlay,
-    hulkWhole: true,
-  };
-}
+/** Sector 1 siege-tank Colossus (land battleship on four track units). */
+export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s1_colossus',
+  sectorId: 'sec_1_emerald_foothills',
+  layer: 'ground',
+  hullSpriteId: 'boss_s1_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s1_hulk_split',
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: [
+    {
+      corePartId: 'boss_s1_colossus_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s1_core_locked',
+      baySpriteId: 'boss_s1_core_bay',
+      exposedSpriteId: 'boss_s1_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s1_shutter_left',
+        rightSpriteId: 'boss_s1_shutter_right',
+        pocketHalfWPx: 12,
+        maxVisibleH2x: 44,
+        retractFactor: 0.88,
+      },
+      coreLightRgb: [1, 0.62, 0.14],
+      coreLightRadius2x: 120,
+      coreLightIntensity: 0.5,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s1_colossus_turret_fl', armorGroup: 0, activeFromPhase: 0, offsetX: -24, offsetY: 14,
+      liveSpriteId: 'boss_s1_turret_fl', wreckedSpriteId: 'boss_s1_turret_wreck', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s1_colossus_turret_fr', armorGroup: 0, activeFromPhase: 0, offsetX: 23, offsetY: 14,
+      liveSpriteId: 'boss_s1_turret_fr', wreckedSpriteId: 'boss_s1_turret_wreck_1', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s1_colossus_turret_rl', armorGroup: 0, activeFromPhase: 1, offsetX: -24, offsetY: -16,
+      liveSpriteId: 'boss_s1_turret_rl', wreckedSpriteId: 'boss_s1_turret_wreck_1', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s1_colossus_turret_rr', armorGroup: 0, activeFromPhase: 1, offsetX: 23, offsetY: -16,
+      liveSpriteId: 'boss_s1_turret_rr', wreckedSpriteId: 'boss_s1_turret_wreck', aimsAtPlayer: true,
+    },
+  ],
+  shadowParts: V8_SHADOWS,
+  trackRuts: V8_RUTS,
+  arcSocketOffsets: V8_ARCS,
+  chainBlastPoints: V8_BLASTS,
+  lungeExhaust: {
+    minPhaseIndex: 1,
+    warningTicks: 66,
+    nozzleOffsets: V8_S1_MACHINE.stacks.map(([x, y]) => [x, y - 6] as const),
+    glowColor: FX.fireOrange,
+    coreColor: FX.fireYellow,
+  },
+  overlay: v8S1Overlay,
+  hulkWhole: true,
+};

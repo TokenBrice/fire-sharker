@@ -4,7 +4,7 @@
  * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
  * Implements `BiomeTerrainField` with:
  *  - Dual side `'slag'` lava troughs strictly confined to `x ∈ [0, 34]` and `[236, 270] px`
- *    (post-shader & raw slag `S <= 0.44, V <= 0.48`, `waterCorridorBounds2x` covering both troughs)
+ *    (post-shader & raw slag `S <= 0.44, V <= 0.48`)
  *  - 3 continuous vertical steel `'rail'` tracks across ALL segments at:
  *      - Track 0: `x = 68`  (`[60, 76]`)
  *      - Track 1: `x = 135` (`[127, 143]`)
@@ -20,7 +20,6 @@
  *  - Emits `'foundry_gantry'` & `'foundry_vat'` `L0d` biome prop stamps along foundry walls & spans.
  *  - `hasDecorativeTrain: false` (actual combat train cars spawn as sim enemies!).
  */
-import { RENDER_W } from '@content/display';
 import type { BiomeSectorId } from '../biomes';
 import { PLAYFIELD_H } from '../palette';
 import {
@@ -30,14 +29,12 @@ import {
   BRIDGE_SPACING_Y,
   SCROLL_REWIND_TOLERANCE_PX,
   screenYToWorldY,
-  smoothstep,
   type BiomeTerrainField,
   type BridgeKind,
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainStamp,
   type TerrainTransitionRecord,
-  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,24 +47,15 @@ export const S3_SLAG_RIGHT_MIN_X = 236;
 export const S3_RAIL_TRACK_CENTERS: readonly [68, 135, 202] = [68, 135, 202];
 export const S3_RAIL_HALF_WIDTH = 8; // [60..76], [127..143], [194..210]
 
-export const S3_ACT2_START_SEG = 2;
-export const S3_ACT3_START_SEG = 5;
-const S3_ACT_TRANSITION_PX = 48;
-
 /** Slag gantry bridge centers over left [0..38] and right [232..270] slag channels (disjoint from [44..226]). */
 const S3_GANTRY_LEFT_X = 19;
 const S3_GANTRY_RIGHT_X = 251;
 
 const S3_BRIDGE_KINDS: readonly BridgeKind[] = ['slag_gantry'];
-const S3_WATER_CORRIDOR_2X: WaterCorridorBounds2x = { minX2x: 0, maxX2x: RENDER_W };
-
-/** Audited foundry furnace grate ember & frame tones (`S <= 0.43, V <= 0.45`, zero forbidden-band hits). */
 
 export class Sector3FoundryField implements BiomeTerrainField {
   private sectorId: BiomeSectorId | (string & {});
   private readonly transitions: TerrainTransitionRecord[] = [];
-  private act2StartWorldY: number | null = null;
-  private act3StartWorldY: number | null = null;
   private lastSegmentIndex = -1;
   private lastScrollPx = -1;
   private ledgerRevision = 0;
@@ -90,11 +78,6 @@ export class Sector3FoundryField implements BiomeTerrainField {
 
   get supportedBridgeKinds(): readonly BridgeKind[] {
     return S3_BRIDGE_KINDS;
-  }
-
-  /** Covers both left `[0..68]` and right `[472..540]` 2× slag troughs cleanly. */
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    return S3_WATER_CORRIDOR_2X;
   }
 
   getLedgerRevision(): number {
@@ -120,8 +103,6 @@ export class Sector3FoundryField implements BiomeTerrainField {
   reset(sectorId?: BiomeSectorId | (string & {})): void {
     if (sectorId !== undefined) this.sectorId = sectorId;
     this.transitions.length = 0;
-    this.act2StartWorldY = null;
-    this.act3StartWorldY = null;
     this.lastSegmentIndex = -1;
     this.lastScrollPx = -1;
     this.resetGeneration += 1;
@@ -165,18 +146,6 @@ export class Sector3FoundryField implements BiomeTerrainField {
     }
 
     this.lastScrollPx = effectiveScrollPx;
-  }
-
-  /** Smooth `0..1` Act 2 (Smelter Furnace Core, Seg 2..4) blend. */
-  act2BlendAt(worldY: number): number {
-    if (this.act2StartWorldY === null || worldY <= this.act2StartWorldY) return 0;
-    return smoothstep(this.act2StartWorldY, this.act2StartWorldY + S3_ACT_TRANSITION_PX, worldY);
-  }
-
-  /** Smooth `0..1` Act 3 (Rail-Fortress Staging Deck, Seg 5..7) blend. */
-  act3BlendAt(worldY: number): number {
-    if (this.act3StartWorldY === null || worldY <= this.act3StartWorldY) return 0;
-    return smoothstep(this.act3StartWorldY, this.act3StartWorldY + S3_ACT_TRANSITION_PX, worldY);
   }
 
   sampleSurface(screenX: number, screenY: number, scrollPx: number): SurfaceKind {
@@ -240,27 +209,6 @@ export class Sector3FoundryField implements BiomeTerrainField {
     return out.length;
   }
 
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainStamp[],
-  ): number {
-    out.length = 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const tmp: TerrainStamp[] = [];
-    this.queryCanopiesInWorldYRange(worldY - radiusPx - 20, worldY + radiusPx + 20, tmp);
-    for (let i = 0; i < tmp.length; i++) {
-      const s = tmp[i]!;
-      const dx = s.x - screenX;
-      const dy = s.worldY - worldY;
-      const rSum = radiusPx + s.radius;
-      if (dx * dx + dy * dy <= rSum * rSum) out.push(s);
-    }
-    return out.length;
-  }
-
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
     // Deterministic foundry L0d props:
@@ -290,12 +238,6 @@ export class Sector3FoundryField implements BiomeTerrainField {
 
   private recordTransition(segmentIndex: number, transitionWorldY: number, isJump: boolean): void {
     this.transitions.push({ segmentIndex, transitionWorldY });
-    if (segmentIndex >= S3_ACT2_START_SEG && this.act2StartWorldY === null) {
-      this.act2StartWorldY = transitionWorldY;
-    }
-    if (segmentIndex >= S3_ACT3_START_SEG && this.act3StartWorldY === null) {
-      this.act3StartWorldY = transitionWorldY;
-    }
     this.lastTransitionWasJump = isJump;
     this.ledgerRevision += 1;
   }

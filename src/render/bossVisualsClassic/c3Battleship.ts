@@ -1,8 +1,7 @@
-import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter, ENTRY_TICKS, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossScarLayerSpec,
@@ -10,7 +9,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from './shared';
 
 // Stage 3 — Gargantuan Vertical Emerald Sea-Fortress Dreadnought (`boss_c3_battleship`, 148×208 logical / 296×416 2×).
 // Ground truth: 1990 Fire Shark `boss_s3.png`. Stern cannon-bridge at the top (-Y), bow cutwater at the bottom (+Y).
@@ -50,8 +48,6 @@ const MAIN_TURRETS: readonly (readonly [string, number, number])[] = [
   ['boss_c3_battleship_flak_fl', -50, 58], ['boss_c3_battleship_flak_fr', 50, 58],
   ['boss_c3_battleship_flak_rl', -50, -58], ['boss_c3_battleship_flak_rr', 50, -58],
 ];
-/** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
-const ENTRY_TICKS = 120;
 
 const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
 const V8_SCARS: readonly BossScarLayerSpec[] = [
@@ -84,32 +80,11 @@ const V8_BLASTS = makeChainBlastPoints(60, 230);
 
 const emit = spriteWriter('', alpha => alpha, { round: false });
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
-function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.55), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
-  }
-}
+const puffs = puffWriter(emit, { sink: 0.55 });
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
-  if (alpha <= 0) return;
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c3_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(out, `v8b_c3_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
-}
+const fire = fireWriter(emit, { id: 'v8b_c3_', skipHidden: true });
 
-function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
-  if (!on) {
-    emit(out, 'v8b_c3_lamp_off', x, y, 'top');
-    return;
-  }
-  emit(out, `v8b_c3_lamp_${id}_on`, x, y, 'top');
-  emit(out, id === 'red' ? 'v8b_c3_glow_red' : 'v8b_c3_glow_lamp', x, y, 'top', 0.4 * glow, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.4], white: ['glow_lamp', 0.4], green: ['glow_lamp', 0.4] }, { id: 'v8b_c3_' });
 
 /** Direction frame (0 west .. 4 south .. 8 east) for a slow render-only sweep over one beam. */
 function sweepDir(t: number, i: number, side: -1 | 1): number {

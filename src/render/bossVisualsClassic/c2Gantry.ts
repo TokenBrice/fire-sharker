@@ -1,8 +1,7 @@
-import { computeSplitHulkAlpha, h01, spriteWriter } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, spriteWriter, ENTRY_TICKS, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossScarLayerSpec,
@@ -11,7 +10,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from './shared';
 
 // Stage 2 — Harbor Hollow-Arch Gantry-Crawler Fortress + forward Crimson Missile-Crawler
 // (`boss_c2_gantry`, 160×144 logical / 320×288 2×; ground truth `boss_s2.png`).
@@ -50,8 +48,6 @@ const STACKS: readonly (readonly [number, number])[] = [[26, -57], [38, -57]];
 const RADAR: readonly [number, number] = [73, -57];
 /** Parts whose destruction breaks the core armour (every non-core part of the sim layout). */
 const ARMOUR_PARTS: readonly string[] = ['boss_c2_gantry_turret_l', 'boss_c2_gantry_turret_r', 'boss_c2_gantry_tread_l', 'boss_c2_gantry_tread_r', 'boss_c2_gantry_crawler'];
-/** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
-const ENTRY_TICKS = 120;
 
 const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [
   { frames: [sid('v8b_c2_track_l_0'), sid('v8b_c2_track_l_1'), sid('v8b_c2_track_l_2'), sid('v8b_c2_track_l_3')], offsetX: -V8_C2_TRACK_X, offsetY: 0, tickShift: 2, placement: 'under_hull' },
@@ -106,33 +102,11 @@ export function v8C2TrolleyY(time: number, stuck: boolean): number {
   return near;
 }
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and drifting with the wind. */
-function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = (((time + (i * life) / n + seed * 7) % life) + life) % life;
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.35), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
-  }
-}
+const puffs = puffWriter(emit, { sink: 0.35 });
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
-  if (alpha <= 0) return;
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c2_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.36) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(out, `v8b_c2_fire_${k}`, x, y, layer, alpha);
-  if (big) emit(out, `v8b_c2_fire_${(k + 2) & 3}`, x + 5, y + 2, layer, alpha);
-}
+const fire = fireWriter(emit, { id: 'v8b_c2_', glow: [0.5, 0.36, 0.12], big: [5, 2], skipHidden: true });
 
-function lamp(out: BossOverlaySprite[], x: number, y: number, on: boolean, red: boolean, glowScale = 1): void {
-  if (!on) {
-    emit(out, 'v8b_c2_lamp_red_off', x, y, 'top');
-    return;
-  }
-  emit(out, red ? 'v8b_c2_lamp_red_on' : 'v8b_c2_lamp_amber_on', x, y, 'top');
-  emit(out, red ? 'v8b_c2_glow_red' : 'v8b_c2_glow_lamp', x, y, 'top', 0.4 * glowScale, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.4], amber: ['glow_lamp', 0.4] }, { id: 'v8b_c2_', off: 'lamp_red_off' });
 
 export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
   emit.reset(out);
@@ -238,10 +212,10 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   if (!dead) {
     const slow = (t % 60) < 14;
     const alt = (t % 40) < 20;
-    if (!stuck) lamp(out, V8_C2_BOOM_X, V8_C2_BOOM_TIP_Y - 4, slow, true);
-    lamp(out, -96, -91, (t + 30) % 60 < 14, true);
-    lamp(out, -60, -91, (t + 30) % 60 < 14, true);
-    lamp(out, RADAR[0], RADAR[1] - 9, slow, true);
+    if (!stuck) lamp(out, 'red', V8_C2_BOOM_X, V8_C2_BOOM_TIP_Y - 4, slow);
+    lamp(out, 'red', -96, -91, (t + 30) % 60 < 14);
+    lamp(out, 'red', -60, -91, (t + 30) % 60 < 14);
+    lamp(out, 'red', RADAR[0], RADAR[1] - 9, slow);
     // entrance warning sweep: a chase of amber beacons running across the deck front, fast and bright
     if (entering || entryT < 1) {
       const n = 8;
@@ -249,13 +223,13 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       for (let i = 0; i < n; i++) {
         const x = -70 + (140 * i) / (n - 1);
         const on = Math.abs(i - head) <= 1;
-        lamp(out, Math.round(x), 50, on, false, 1.8);
+        lamp(out, 'amber', Math.round(x), 50, on, 1.8);
       }
     } else {
-      lamp(out, -77, -57, alt, false);
-      lamp(out, 77, -57, !alt, false);
-      lamp(out, -76, 46, !alt, false);
-      lamp(out, 76, 46, alt, false);
+      lamp(out, 'amber', -77, -57, alt);
+      lamp(out, 'amber', 77, -57, !alt);
+      lamp(out, 'amber', -76, 46, !alt);
+      lamp(out, 'amber', 76, 46, alt);
     }
   }
 }

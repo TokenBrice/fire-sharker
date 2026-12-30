@@ -3,8 +3,7 @@
  *
  * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
  * Implements `BiomeTerrainField` with:
- *  - Dual-depth sky (`deepBackdropParallaxRatio: 0.55`, `waterParallaxRatio: 0.65`, `cloud_sea`,
- *    `hasDecorativeTrain: false`, `hasDestructibleBridges: false`, `waterCorridorBounds2x() === null`).
+ *  - Open sky (`cloud_sea`, `hasDecorativeTrain: false`, `hasDestructibleBridges: false`).
  *  - `seg 0..1`: Open parting cloud sea returning `'cloud_abyss'` everywhere (`alpha === 0` everywhere on
  *    `L0c_Terrace` so `L0a` deep sky strata + distant airships & `L0b` billowing `cloud_sea` shine through!).
  *  - `seg 2..4`: Monumental `transitionWorldY`-anchored Sky Citadel Armored Flight `'deck'` spanning
@@ -31,7 +30,6 @@ import {
   type TerrainBridgeAnchor,
   type TerrainStamp,
   type TerrainTransitionRecord,
-  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -74,11 +72,6 @@ export class Sector6SkyField implements BiomeTerrainField {
 
   get supportedBridgeKinds(): readonly BridgeKind[] {
     return S6_BRIDGE_KINDS;
-  }
-
-  /** Full-width dual-depth sky & billowing cloud sea (`null` spans full `RENDER_W`). */
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    return null;
   }
 
   getLedgerRevision(): number {
@@ -215,27 +208,6 @@ export class Sector6SkyField implements BiomeTerrainField {
   ): number {
     out.length = 0;
     return 0;
-  }
-
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainStamp[],
-  ): number {
-    out.length = 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const tmp: TerrainStamp[] = [];
-    this.queryCanopiesInWorldYRange(worldY - radiusPx - 20, worldY + radiusPx + 20, tmp);
-    for (let i = 0; i < tmp.length; i++) {
-      const s = tmp[i]!;
-      const dx = s.x - screenX;
-      const dy = s.worldY - worldY;
-      const rSum = radiusPx + s.radius;
-      if (dx * dx + dy * dy <= rSum * rSum) out.push(s);
-    }
-    return out.length;
   }
 
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {

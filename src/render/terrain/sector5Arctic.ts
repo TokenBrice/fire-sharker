@@ -8,7 +8,7 @@
  *    leaving `pal.baseHi` (`V <= 0.48`) strictly for thin glacial crevasse cliff rims!
  *  - Upgraded Seg 5–7 cryo-citadel staging pads (`[30..98]` & `[172..240]`, `'concrete'`) with
  *    recessed de-icing heat grates, armored blast doors & frost-rimmed power conduits.
- *  - Central dark-cobalt glacial crevasse corridor (`'water'`, `waterCorridorBounds2x = { minX2x: 224, maxX2x: 316 }`)
+ *  - Central dark-cobalt glacial crevasse corridor (`'water'`)
  *    strictly inside `x ∈ [112, 158] px` — completely disjoint from all S5 ground spawn lanes
  *    `x ∈ [32, 96]` and `[174, 238] px` and S5 Cryo-Carrier treads (`±48 px`).
  *  - Destructible `ice_truss` steel/frost bridges spanning the central crevasse (intact → `'bridge'`,
@@ -16,7 +16,6 @@
  *  - Emits crystalline `'ice_spire'` `L0d` biome prop stamps (which shatter into jagged ice rubble!).
  *  - `hasDecorativeTrain: false`.
  */
-import { RENDER_SCALE } from '@content/display';
 import type { BiomeSectorId } from '../biomes';
 import { PLAYFIELD_H } from '../palette';
 import {
@@ -34,7 +33,6 @@ import {
   type TerrainBridgeAnchor,
   type TerrainStamp,
   type TerrainTransitionRecord,
-  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,11 +47,6 @@ export const S5_RIGHT_SHELF_MIN_X = 168;
 export const S5_RIGHT_SHELF_MAX_X = 250;
 export const S5_CITADEL_START_SEG = 5;
 export const S5_CITADEL_TRANSITION_PX = 48;
-
-const S5_CREVASSE_CORRIDOR_2X: WaterCorridorBounds2x = {
-  minX2x: S5_CREVASSE_MIN_X * RENDER_SCALE, // 224
-  maxX2x: S5_CREVASSE_MAX_X * RENDER_SCALE, // 316
-};
 
 const S5_BRIDGE_KINDS: readonly BridgeKind[] = ['ice_truss'];
 
@@ -93,11 +86,6 @@ export class Sector5ArcticField implements BiomeTerrainField {
 
   get supportedBridgeKinds(): readonly BridgeKind[] {
     return S5_BRIDGE_KINDS;
-  }
-
-  /** Central dark-cobalt glacial crevasse bounds `{ minX2x: 224, maxX2x: 316 }`. */
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    return S5_CREVASSE_CORRIDOR_2X;
   }
 
   /**
@@ -254,29 +242,6 @@ export class Sector5ArcticField implements BiomeTerrainField {
       if (anchor === null) continue;
       if (anchor.worldY + halfH < minWorldY || anchor.worldY - halfH > maxWorldY) continue;
       out.push(anchor);
-    }
-    return out.length;
-  }
-
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainStamp[],
-  ): number {
-    out.length = 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const minY = worldY - radiusPx - 14;
-    const maxY = worldY + radiusPx + 14;
-    const tmp: TerrainStamp[] = [];
-    this.queryCanopiesInWorldYRange(minY, maxY, tmp);
-    for (let i = 0; i < tmp.length; i++) {
-      const s = tmp[i]!;
-      const dx = s.x - screenX;
-      const dy = s.worldY - worldY;
-      const rSum = radiusPx + s.radius;
-      if (dx * dx + dy * dy <= rSum * rSum) out.push(s);
     }
     return out.length;
   }

@@ -31,8 +31,6 @@ import {
   V8_CHAKRAM_RET_IDS,
   V8_CHAKRAM_SAW_IDS,
   V8_SEEKER_BURST_IDS,
-  V8_SEEKER_DIR_IDS,
-  V8_SEEKER_KINDS,
   V8_WASP_BOLT_HULL_ID,
   V8_WASP_BOLT_LATTICE_ID,
   V8_WASP_BOLT_POD_ID,
@@ -43,7 +41,7 @@ import {
 } from '@render/sprites/bakery/v8Fx';
 import { bakeCoreSprites, type RawBakedSprite, type SpriteId } from '@render/sprites/proceduralBakery';
 import { OVERHAUL_BITS, overhaulBit } from '@render/overhaulVisuals';
-import { isV8DirectionalSprite, v8Dir16FromVelocity, v8SeekerTrailSpriteId } from '@render/v8BeamSeeker';
+import { v8Dir16FromVelocity, v8SeekerTrailSpriteId } from '@render/v8BeamSeeker';
 import {
   VfxSystem,
   appendArcBoltSamples,
@@ -215,7 +213,7 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
       const fx = id.startsWith('v8_fx_beam_weld') || id.startsWith('v8_fx_seeker_');
       expect(s!.layer, id).toBe(fx ? 'L5_ExplosionsPickups' : 'L4_PlayerFire');
     }
-    for (const id of [V8_BEAM_CORE_IDS[6][0], V8_BEAM_LANCE_IDS[0], V8_SEEKER_DIR_IDS.micro_m[3]![0], 'v8_fx_muzzle_beam_t3_0', V8_BEAM_WELD_IDS[0], V8_SEEKER_BURST_IDS[0]]) {
+    for (const id of [V8_BEAM_CORE_IDS[6][0], V8_BEAM_LANCE_IDS[0], 'v8_fx_muzzle_beam_t3_0', V8_BEAM_WELD_IDS[0], V8_SEEKER_BURST_IDS[0]]) {
       expect(isRuntimeEmissiveSpriteId(id), `${id} emissive`).toBe(true);
     }
   });
@@ -342,7 +340,6 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     ).toBe(V8_WASP_BOLT_LATTICE_ID);
     const orbiter = shot({ weaponId: 'wpn_seeker', shotBehavior: SHOT_BEHAVIOR.ORBIT, vx: 0, vy: 0, orbitAngleAng: 256, orbitAngVelAng: 12 });
     expect(playerShotSpriteId(orbiter)).toMatch(/^v8_fx_wasp_pod_\d$/);
-    expect(isV8DirectionalSprite(V8_WASP_BOLT_HULL_ID)).toBe(false);
 
     // Kinetic Chakram shot routing (outbound, apex hover, return, Grand Glaive, Wingmate Relay orbiter, Blade Parry shrapnel)
     expect(playerShotSpriteId(shot({ weaponId: 'wpn_chakram', shotClass: 1, returnPhase: 0 }))).toMatch(/^v8_fx_chakram_disc_\d$/);
@@ -373,12 +370,8 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
       const a = (d * Math.PI) / 8;
       expect(v8Dir16FromVelocity(Math.round(Math.sin(a) * 1920), Math.round(-Math.cos(a) * 1920))).toBe(d);
     }
-    for (const k of V8_SEEKER_KINDS) {
-      for (let d = 0; d < 16; d++) {
-        const s = sprites.get(V8_SEEKER_DIR_IDS[k][d]![0])!;
-        expect(s).toBeDefined();
-      }
-    }
+    // The pre-rotated 16-heading missile sheet is retired (every seeker shot is a rotated Wing-Pod bolt)
+    expect([...sprites.keys()].filter((id) => id.startsWith('v8_shot_seeker_'))).toEqual([]);
   });
 
   it('sprite trail puffs replace seeker trail squares; hits spawn the beam weld and the seeker burst', () => {

@@ -14,11 +14,6 @@ export function overhaulBit(id: WeaponUpgradeId): number {
   return 1 << WEAPON_UPGRADES[id].bit;
 }
 
-/** True when `mask` (a pilot's or shot's `upgradeMask`) carries the Overhaul card `id`. */
-export function hasOverhaul(mask: number, id: WeaponUpgradeId): boolean {
-  return (mask & overhaulBit(id)) !== 0;
-}
-
 /** Pre-resolved card bits used on hot render paths (zero per-frame table lookups). */
 export const OVERHAUL_BITS = {
   flameRecoilDrive: overhaulBit('wu_flame_napalm_1'),

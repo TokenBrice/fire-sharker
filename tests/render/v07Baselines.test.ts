@@ -1,5 +1,5 @@
 /**
- * The procedural Core atlas packs 769 sprites into 7 MiB. The maximum frame bottom
+ * The procedural Core atlas packs 522 sprites into 6 MiB. The maximum frame bottom
  * plus its gutter gives the shelf cursor because the packer stacks shelves top-down.
  * L4 coverage uses real co-op volleys, muzzle flares and arc bolts at fixed positions
  * for all six mirror pairings and Iron Bastion + Fire Shark.
@@ -42,11 +42,10 @@ import { stepWorld } from '@sim/step';
 import { FX_SCALE } from '@sim/constants';
 import { PLANE_SPRITE_IDS } from '@render/sprites/bakery/weaponPlanes';
 
-// Full runtime code-painted Core sprite set (65 Core 2× + 704 v8Fx 1× = 769 sprites; Roster v2 adds
-// 10 procedural plane_chakram_* fallback banks + 33 Wing-Pod & Kinetic Chakram 1× FX sprites).
+// Full runtime code-painted Core sprite set (53 Core 2× + 469 v8Fx 1× = 522 sprites).
 const baked = bakeProceduralSprites();
 
-const CORE_SPRITE_COUNT_V08 = 769;
+const CORE_SPRITE_COUNT_V08 = 522;
 /** Sprites retired from the procedural Core bakery — none may survive in any Core manifest. */
 const RETIRED_CORE_SPRITE = (id: string): boolean =>
   id.startsWith('airframe_') ||
@@ -54,7 +53,10 @@ const RETIRED_CORE_SPRITE = (id: string): boolean =>
   id === 'hitbox_p1' ||
   id === 'hitbox_p2' ||
   id === 'graze_ring' ||
-  id === 'pickup_salvage';
+  id === 'pickup_salvage' ||
+  id === 'fx_emp_ring' ||
+  id === 'fx_napalm_barrage_plume' ||
+  /^(plane_chakram_|v8_shot_seeker_|v8_shot_flamer_thin_|v8_shot_torch_lance_)/.test(id);
 
 function shelfCursorY(frames: Iterable<Rectangle>): number {
   let cursorY = 0;
@@ -63,7 +65,7 @@ function shelfCursorY(frames: Iterable<Rectangle>): number {
 }
 
 describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy enemies/planes/2× shots)', () => {
-  it('packs all 769 runtime code-painted Core sprites into <= 8.00 MB (1 Albedo + 1 Silhouette + 2 Emissive, 0 Normals)', () => {
+  it('packs all 522 runtime code-painted Core sprites into 6.00 MiB (1 Albedo + 1 Silhouette + 1 Emissive, 0 Normals)', () => {
     const core = bakeCoreAtlasSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -78,11 +80,11 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
       expect(silhouettePages).toHaveLength(1);
       expect([silhouettePages[0]!.width, silhouettePages[0]!.height]).toEqual([SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H]);
       expect(coreSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
-      expect(emissivePages).toHaveLength(2);
+      expect(emissivePages).toHaveLength(1);
       for (const ep of emissivePages) {
         expect([ep.width, ep.height]).toEqual([CORE_EMISSIVE_PAGE_W, CORE_EMISSIVE_PAGE_H]);
       }
-      expect(hybrid.coreVramBytes).toBe(7 * 1024 * 1024);
+      expect(hybrid.coreVramBytes).toBe(6 * 1024 * 1024);
       expect(hybrid.coreVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
       const ids = [...core.keys()];
@@ -98,7 +100,7 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
     }
   });
 
-  it('maps all 60 weapon-bound plane sprites via committed v7-planes-{jets,props} packs or procedural fallback and keeps zero retired Core ids', () => {
+  it('maps all 60 weapon-bound plane sprites via committed v7-planes-{jets,props} packs and keeps zero retired Core ids', () => {
     const root = resolve(__dirname, '../..');
     const replaced = new Set<string>();
     for (const dir of ['v7-planes-jets', 'v7-planes-props'] as const) {
@@ -112,7 +114,7 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
     for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id), id).toBe(true);
 
     expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
-    expect(CORE_SPRITE_IDS).toHaveLength(65);
+    expect(CORE_SPRITE_IDS).toHaveLength(53);
     expect(CORE_SPRITE_IDS.filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...bakeCoreAtlasSprites({ includeNormals: false }).keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...baked.keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);

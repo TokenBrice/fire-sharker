@@ -8,83 +8,23 @@
  *    `fx_l2c_ember`, `fx_l2c_dust_streak`, `fx_l2c_snow_mote`, `fx_l2c_mach_cirrus`
  *  - L1 Ground/Sea FX (5): `napalm_scorch_{0,1,2}` (W3C PixelLab scorches), `fx_sea_wake_{0,1}`
  *  - L2 Fallback (1): `sprite_missing_placeholder` (code-painted hazard-striped box for unresolved sprite ids)
- *  - L5 Special FX (2): `fx_emp_ring`, `fx_napalm_barrage_plume`
  *  - L6 Sovereign Enemy Bullets (32): `bullet_enemy_{orb,med,diamond,needle}{,_1,_2,_3,_hc,_hc_1,_hc_2,_hc_3}`
  *    (code-painted by design per IMPLEMENTATION_PLAN_V0.8.md §5.2; UNLIT, pure-white strobing core + `#160520` rim).
  */
 import {
   ENEMY,
   ENEMY_BULLET,
-  FX,
   TERRAIN_S1,
   V03_LIVING,
   WEAPON,
 } from '../../palette';
 import { decodePlDecal, PL_DECALS, type PlDecalId } from './plDecalsData';
-import { Px2x, bayer4, clamp, hash2d, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './px2x';
+import { Px2x, bayer4, hash2d, type BakedSprite2x, type MaterialRamp } from './px2x';
 
 const T = TERRAIN_S1;
 const V = V03_LIVING;
 const FM = WEAPON.flamer;
 const WAKE_FOAM_RAMP: MaterialRamp = [V.geyserBase, V.geyserMid, V.geyserFoam];
-const PYRO_RAMP: MaterialRamp = [
-  FX.smokeDark,
-  FX.smoke,
-  FX.fireDeep,
-  FX.fireRed,
-  FX.fireOrange,
-  FX.fireYellow,
-  FX.flashCream,
-  FX.flashWhite,
-];
-
-function mod(a: number, n: number): number {
-  return ((a % n) + n) % n;
-}
-
-function vnoise(x: number, y: number, cell: number, period: number, seed: number): number {
-  const gx = x / cell;
-  const gy = y / cell;
-  const x0 = Math.floor(gx);
-  const y0 = Math.floor(gy);
-  const fx = gx - x0;
-  const fy = gy - y0;
-  const sx = fx * fx * (3 - 2 * fx);
-  const sy = fy * fy * (3 - 2 * fy);
-  const s = seed + cell * 131;
-  let a: number;
-  let b: number;
-  let c: number;
-  let d: number;
-  if (period > 0) {
-    const n = Math.max(1, Math.round(period / cell));
-    const ix0 = mod(x0, n);
-    const ix1 = mod(x0 + 1, n);
-    const iy0 = mod(y0, n);
-    const iy1 = mod(y0 + 1, n);
-    a = hash2d(ix0, iy0, s);
-    b = hash2d(ix1, iy0, s);
-    c = hash2d(ix0, iy1, s);
-    d = hash2d(ix1, iy1, s);
-  } else {
-    a = hash2d(x0, y0, s);
-    b = hash2d(x0 + 1, y0, s);
-    c = hash2d(x0, y0 + 1, s);
-    d = hash2d(x0 + 1, y0 + 1, s);
-  }
-  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
-}
-
-function pickDither(ramp: MaterialRamp, t: number, x: number, y: number, dither = 0.28): number {
-  const last = ramp.length - 1;
-  if (last <= 0) return ramp[0] ?? 0;
-  const pos = clamp(t, 0, 1) * last;
-  const lo = Math.floor(pos);
-  const hi = Math.min(last, lo + 1);
-  const frac = pos - lo;
-  const thr = 0.5 + (bayer4(x, y) - 0.5) * dither;
-  return ramp[frac > thr ? hi : lo]!;
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // L0 — Clouds & Biome L2c Ambient Particles
@@ -261,122 +201,12 @@ function paintSeaWake2x(px: Px2x, frame: 0 | 1): void {
         const alpha = Math.round(t * (1 - y / 22) * (175 + wave * 35));
         if (alpha > 20) {
           const hex = distToArm < 1.1 ? WAKE_FOAM_RAMP[2]! : distToArm < 1.9 ? WAKE_FOAM_RAMP[1]! : WAKE_FOAM_RAMP[0]!;
-          px.set(x, y, hex, alpha, 0.25);
+          px.set(x, y, hex, alpha);
         }
       } else if (dx < spread - 2 && ((y + phase) % 6) < 2 && hash2d(x, y, 210 + frame) > 0.68) {
-        px.set(x, y, WAKE_FOAM_RAMP[0]!, Math.round((1 - y / 21) * 110), 0.2);
+        px.set(x, y, WAKE_FOAM_RAMP[0]!, Math.round((1 - y / 21) * 110));
       }
     }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// L5 — Special FX (`fx_emp_ring`, `fx_napalm_barrage_plume`)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function paintEmpRing2x(px: Px2x): void {
-  const c = px.w * 0.5;
-  const minD2 = 37.6 * 37.6;
-  const maxD2 = 63.4 * 63.4;
-  for (let y = 0; y < px.h; y++) {
-    const dy = y + 0.5 - c;
-    const dy2 = dy * dy;
-    if (dy2 > maxD2) continue;
-    for (let x = 0; x < px.w; x++) {
-      const dx = x + 0.5 - c;
-      const d2 = dx * dx + dy2;
-      if (d2 < minD2 || d2 > maxD2) continue;
-      const d = Math.sqrt(d2);
-      const ang = Math.atan2(dy, dx);
-      const jag = Math.sin(ang * 16) * 1.4 + Math.cos(ang * 9) * 0.9;
-      const u = d - (56.0 + jag);
-      if (u >= 5.0 || u <= -16) continue;
-      if (Math.abs(u) < 1.9) {
-        px.set(x, y, FX.flashWhite, 255);
-        px.setEmissive(x, y, FX.flashWhite, 255);
-      } else if (Math.abs(u) < 4.4) {
-        const col = u > 0 ? WEAPON.spread.bright : WEAPON.spread.core;
-        px.set(x, y, col, 236);
-        px.setEmissive(x, y, col, 210);
-      } else if (u < 0 && bayer4(x, y) < (1 + u / 16) * 0.42) {
-        px.set(x, y, V.arcOuter, 125);
-      }
-    }
-  }
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2;
-    const r0 = 51;
-    const r1 = 60;
-    const x0 = Math.round(c + Math.cos(a - 0.08) * r0);
-    const y0 = Math.round(c + Math.sin(a - 0.08) * r0);
-    const x1 = Math.round(c + Math.cos(a + 0.06) * r1);
-    const y1 = Math.round(c + Math.sin(a + 0.06) * r1);
-    px.line(x0, y0, x1, y1, V.arcCore, 240, 2);
-  }
-}
-
-function paintNapalmBarragePlume2x(px: Px2x): void {
-  const w = px.w;
-  const h = px.h;
-  const cx = w * 0.5;
-  const cy = h * 0.54;
-  const maxR = 21;
-
-  const lobes: readonly (readonly [number, number, number, number])[] = [
-    [cx, cy, 11.5, 0.36],
-    [cx - 8, cy + 4, 8.5, 0.14],
-    [cx + 8, cy + 4, 8.5, 0.14],
-    [cx - 5, cy - 8, 8.0, 0.22],
-    [cx + 5, cy - 7, 8.2, 0.2],
-    [cx, cy - 12, 6.4, 0.18],
-    [cx - 11, cy - 2, 6.2, 0.05],
-    [cx + 11, cy - 1, 6.2, 0.05],
-  ];
-
-  const invMaxR = 1 / maxR;
-  const lobeLen = lobes.length;
-  for (let y = 0; y < h; y++) {
-    const yc = y + 0.5;
-    const dyC = yc - cy;
-    const dyC2 = dyC * dyC;
-    for (let x = 0; x < w; x++) {
-      const xc = x + 0.5;
-      const dxC = xc - cx;
-      const dCenter = Math.sqrt(dxC * dxC + dyC2);
-      const turb = (vnoise(x, y, 6, 0, 741) - 0.5) * 0.32;
-      const turbScale = 1 + turb;
-      let bestCover = -1;
-      let bestHeat = 0;
-      const centerHeat = (1 - dCenter * invMaxR) * 0.45;
-      for (let li = 0; li < lobeLen; li++) {
-        const lobe = lobes[li]!;
-        const effR = lobe[2] * turbScale;
-        const ldx = xc - lobe[0];
-        const ldy = yc - lobe[1];
-        const lDist2 = ldx * ldx + ldy * ldy;
-        if (lDist2 > effR * effR) continue;
-        const lDist = Math.sqrt(lDist2);
-        const cover = 1 - lDist / (effR > 1 ? effR : 1);
-        if (cover > bestCover) {
-          bestCover = cover;
-          bestHeat = cover * 0.72 + centerHeat + lobe[3];
-        }
-      }
-      if (bestCover < 0) continue;
-      const col = bestCover < 0.14 && bestHeat < 0.52 ? FX.fireDeep : pickDither(PYRO_RAMP, bestHeat, x, y, 0.24);
-      const alpha = bestCover < 0.18 ? 225 : 255;
-      px.set(x, y, col, alpha);
-      if (col === FX.flashWhite || col === FX.flashCream || col === FX.fireYellow) {
-        px.setEmissive(x, y, col, col === FX.flashWhite ? 255 : 210);
-      }
-    }
-  }
-  for (let k = 0; k < 8; k++) {
-    const sx = Math.round(cx + (hash2d(k, 1, 742) - 0.5) * 32);
-    const sy = Math.round(6 + hash2d(k, 2, 742) * 14);
-    const sc = (k & 1) === 0 ? FX.spark : FX.fireOrange;
-    px.rect(sx, sy, 2, 2, sc, 240);
-    px.setEmissive(sx, sy, sc, 210);
   }
 }
 
@@ -463,43 +293,32 @@ function bake(
   h: number,
   layer: BakedSprite2x['layer'],
   paint: (px: Px2x) => void,
-  opts?: { readonly anchorX?: number; readonly anchorY?: number; readonly includeNormals?: boolean },
-  globalOpts?: BakeOptions,
+  anchorY = 0.5,
 ): void {
-  if (globalOpts?.onlyIds && !globalOpts.onlyIds.has(id)) return;
-  if (globalOpts?.excludeIds?.has(id)) return;
-  const ax = opts?.anchorX ?? 0.5;
-  const ay = opts?.anchorY ?? 0.5;
-  const normals = globalOpts?.includeNormals === false ? false : (opts?.includeNormals ?? true);
-  const px = new Px2x(w, h, normals);
+  const px = new Px2x(w, h);
   paint(px);
-  out.set(id, px.finalize(id, layer, ax, ay, 2, normals));
+  out.set(id, px.finalize(id, layer, 0.5, anchorY, 2));
 }
 
-export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string, BakedSprite2x> {
+export function bakeTerrainAndFxSprites2x(): Map<string, BakedSprite2x> {
   const out = new Map<string, BakedSprite2x>();
-  const unlit = { includeNormals: false } as const;
 
   // L0 — Clouds & Biome L2c Ambient Particles
-  bake(out, 'cloud_shadow_0', 128, 96, 'L0_Terrain', paintCloudShadow2x, unlit, globalOpts);
-  for (const id of CLOUD_WISP_IDS) bake(out, id, 128, 96, 'L0_Terrain', (px) => paintPlDecal2x(px, id), unlit, globalOpts);
-  bake(out, 'fx_l2c_sea_spray', 32, 16, 'L0_Terrain', paintL2cSeaSpray2x, unlit, globalOpts);
-  bake(out, 'fx_l2c_ember', 12, 12, 'L0_Terrain', paintL2cEmber2x, unlit, globalOpts);
-  bake(out, 'fx_l2c_dust_streak', 48, 12, 'L0_Terrain', paintL2cDustStreak2x, unlit, globalOpts);
-  bake(out, 'fx_l2c_snow_mote', 16, 16, 'L0_Terrain', paintL2cSnowMote2x, unlit, globalOpts);
-  bake(out, 'fx_l2c_mach_cirrus', 64, 20, 'L0_Terrain', paintL2cMachCirrus2x, unlit, globalOpts);
+  bake(out, 'cloud_shadow_0', 128, 96, 'L0_Terrain', paintCloudShadow2x);
+  for (const id of CLOUD_WISP_IDS) bake(out, id, 128, 96, 'L0_Terrain', (px) => paintPlDecal2x(px, id));
+  bake(out, 'fx_l2c_sea_spray', 32, 16, 'L0_Terrain', paintL2cSeaSpray2x);
+  bake(out, 'fx_l2c_ember', 12, 12, 'L0_Terrain', paintL2cEmber2x);
+  bake(out, 'fx_l2c_dust_streak', 48, 12, 'L0_Terrain', paintL2cDustStreak2x);
+  bake(out, 'fx_l2c_snow_mote', 16, 16, 'L0_Terrain', paintL2cSnowMote2x);
+  bake(out, 'fx_l2c_mach_cirrus', 64, 20, 'L0_Terrain', paintL2cMachCirrus2x);
 
   // L1 — Napalm scorch decals & Naval sea wakes
-  for (const id of NAPALM_SCORCH_IDS) bake(out, id, 48, 48, 'L1_GroundFX', (px) => paintPlDecal2x(px, id), unlit, globalOpts);
-  bake(out, 'fx_sea_wake_0', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 0), { anchorX: 0.5, anchorY: 0.85 }, globalOpts);
-  bake(out, 'fx_sea_wake_1', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 1), { anchorX: 0.5, anchorY: 0.85 }, globalOpts);
+  for (const id of NAPALM_SCORCH_IDS) bake(out, id, 48, 48, 'L1_GroundFX', (px) => paintPlDecal2x(px, id));
+  bake(out, 'fx_sea_wake_0', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 0), 0.85);
+  bake(out, 'fx_sea_wake_1', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 1), 0.85);
 
   // L2 — Missing-sprite hazard-striped fallback placeholder (16×16 logical @ 2×)
-  bake(out, 'sprite_missing_placeholder', 32, 32, 'L2_GroundUnits', paintMissingSpritePlaceholder2x, unlit, globalOpts);
-
-  // L5 — Special FX
-  bake(out, 'fx_emp_ring', 128, 128, 'L5_ExplosionsPickups', paintEmpRing2x, undefined, globalOpts);
-  bake(out, 'fx_napalm_barrage_plume', 48, 48, 'L5_ExplosionsPickups', paintNapalmBarragePlume2x, undefined, globalOpts);
+  bake(out, 'sprite_missing_placeholder', 32, 32, 'L2_GroundUnits', paintMissingSpritePlaceholder2x);
 
   // L6 — Sovereign UNLIT 2× Enemy Bullets (32 sprites)
   const bulletSpecs: readonly (readonly [BulletShape, number, number, number, number])[] = [
@@ -511,8 +330,8 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   for (const [shape, w, h, hcW, hcH] of bulletSpecs) {
     for (const f of [0, 1, 2, 3] as const) {
       const suffix = f === 0 ? '' : `_${f}`;
-      bake(out, `bullet_enemy_${shape}${suffix}`, w, h, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, shape, 2, f), unlit, globalOpts);
-      bake(out, `bullet_enemy_${shape}_hc${suffix}`, hcW, hcH, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, shape, 4, f), unlit, globalOpts);
+      bake(out, `bullet_enemy_${shape}${suffix}`, w, h, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, shape, 2, f));
+      bake(out, `bullet_enemy_${shape}_hc${suffix}`, hcW, hcH, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, shape, 4, f));
     }
   }
 

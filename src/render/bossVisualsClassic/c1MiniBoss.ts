@@ -1,4 +1,4 @@
-import { h01, spriteWriter } from '../bossVisualsCore/overlay';
+import { h01, spriteWriter, puffWriter, fireWriter, lampWriter } from '../bossVisualsCore/overlay';
 import type { BossOverlayLayer, BossOverlaySprite } from '../bossVisuals';
 import { v8DirIndex, v8Frame } from '../sprites/v8Packs';
 
@@ -70,33 +70,11 @@ const wrap = (a: number): number => {
   return r;
 };
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and drifting with the wind. */
-function puffs(out: V8C1Sprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const t = time + (i * life) / n + seed * 7;
-    const age = ((t % life) + life) % life;
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor(t / life) * 13);
-    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 3), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
-  }
-}
+const puffs = puffWriter(emit, { jitter: 3 });
 
-function fire(out: V8C1Sprite[], x: number, y: number, time: number, seed: number, big: boolean): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c1_glow_amber', x, y - 3, 'top', (big ? 0.36 : 0.24) + 0.1 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(out, `v8b_c1_fire_${k}`, x, y, 'top');
-  if (big) emit(out, `v8b_c1_fire_${(k + 2) & 3}`, x + 4, y + 2, 'top');
-}
+const fire = fireWriter(emit, { id: 'v8b_c1_', layer: 'top', glowDy: 3, glow: [0.36, 0.24, 0.1], big: [4, 2] });
 
-function lamp(out: V8C1Sprite[], x: number, y: number, on: boolean, red: boolean): void {
-  if (!on) {
-    emit(out, 'v8b_c1_lamp_red_off', x, y, 'top');
-    return;
-  }
-  emit(out, red ? 'v8b_c1_lamp_red_on' : 'v8b_c1_lamp_amber_on', x, y, 'top');
-  emit(out, red ? 'v8b_c1_glow_red' : 'v8b_c1_glow_lamp', x, y, 'top', 0.4, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.4], amber: ['glow_lamp', 0.4] }, { id: 'v8b_c1_', off: 'lamp_red_off' });
 
 export function v8C1Tier(hpFrac: number): 0 | 1 | 2 | 3 {
   return hpFrac < TIER_HP[2] ? 3 : hpFrac < TIER_HP[1] ? 2 : hpFrac < TIER_HP[0] ? 1 : 0;
@@ -205,9 +183,9 @@ export function v8C1Overlay(s: Readonly<V8C1Input>, out: V8C1Sprite[]): void {
 
   // ── lamps: slow red beacons on the rear mudguards, amber headlights steady (they blink once damaged)
   const slow = t % 60 < 14;
-  lamp(out, -31, -45, slow, true);
-  lamp(out, 31, -45, (t + 30) % 60 < 14, true);
+  lamp(out, 'red', -31, -45, slow);
+  lamp(out, 'red', 31, -45, (t + 30) % 60 < 14);
   const lights = tier < 2 || t % 16 < 11;
-  lamp(out, -20, 16, lights, false);
-  lamp(out, 20, 16, lights && (tier < 3 || t % 22 < 15), false);
+  lamp(out, 'amber', -20, 16, lights);
+  lamp(out, 'amber', 20, 16, lights && (tier < 3 || t % 22 < 15));
 }

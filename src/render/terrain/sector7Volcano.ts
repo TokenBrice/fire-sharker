@@ -37,8 +37,6 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
   getResetGeneration(): number { return this.generation; }
   wasLastTransitionJump(): boolean { return this.jump; }
   getTransitions(): readonly TerrainTransitionRecord[] { return this.transitions; }
-  waterCorridorBounds2x(): null { return null; }
-
   /** Set the cumulative scroll offset (`world.timeline.sectorStartScrollPxFx`) where segment 0 begins. */
   setScrollOriginPx(originPx: number): boolean {
     const normalized = Number.isFinite(originPx) ? originPx : 0;
@@ -130,10 +128,6 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
     return 0;
   }
 
-  queryCanopiesNear(_x: number, _y: number, _scrollPx: number, _radius: number, out: TerrainStamp[]): number {
-    out.length = 0;
-    return 0;
-  }
 }
 
 export const S7_SLAG_LEFT_MAX_X = 38;

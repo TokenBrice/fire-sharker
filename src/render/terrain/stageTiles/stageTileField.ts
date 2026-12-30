@@ -3,7 +3,7 @@
  * tileset (`assets/tiles/<stage>/tileset.json`) and visual map (`assets/maps/<stage>.json`) made by
  * `tools/tilegen/stage/build.mjs`, instead of the per-pixel `sample*Hex` painters. Classic Stage 2 is the first kit.
  *
- * Gameplay queries (`sampleSurface`, `queryCanopiesNear`, …) are inherited unchanged from
+ * Gameplay queries (`sampleSurface`, …) are inherited unchanged from
  * `AuthoredTileTerrainField`: the semantic grid stays the gameplay truth. Only `paintTerraceRows` changes.
  * Each map cell is one opaque code tile; each logical pixel is written as a 2×2 block, so the art sits on whole
  * logical pixels. Sea codes (>= SPECIAL_BASE) resolve per pixel against world-space weave patterns (`resolveSea`);
@@ -31,8 +31,11 @@ export interface StageTileTerrain extends BiomeTerrainField {
   readonly displayPalette?: Uint32Array;
   /** Composed 272-byte logical row of palette/sea codes at stage-local worldY `wy`. */
   rowCodesAt(wy: number): Uint8Array;
-  /** Visible decorative landmarks in stage-local world coordinates overlapping `[minWy, maxWy]`. */
-  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[]): number;
+  /**
+   * Visible decorative landmarks in stage-local world coordinates overlapping `[minWy, maxWy]`. With `reuse`, `out`
+   * may hold pooled entries that are only valid until the next query.
+   */
+  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[], reuse?: boolean): number;
 }
 
 export function isStageTileTerrain(field: BiomeTerrainField | null | undefined): field is StageTileTerrain {
@@ -41,11 +44,6 @@ export function isStageTileTerrain(field: BiomeTerrainField | null | undefined):
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per row (1 px cropped each side)
 const ROW_CACHE = 8;
-
-/** Stage-local worldY of local row `ly` (0 = north) of map row `row`. */
-export function stageWorldY(row: number, ly: number): number {
-  return (row + FIRST_TILE_ROW) * TILE + ORIGIN_Y + TILE - 1 - ly;
-}
 
 /** Palette code of composed-row code `code` at composed column `px` and worldY `wy`, animation frame `frame`. */
 export function stageCode(data: StageTileData, code: number, px: number, wy: number, frame: number): number {
@@ -69,6 +67,39 @@ export function composeStageRow(data: StageTileData, row: number, out: Uint8Arra
   }
 }
 
+/** Rows a `TerraceBlitter` can draw: the composed codes plus the palette and sea patterns that colour them. */
+type TerraceRowSource = Pick<StageTileTerrain, 'rowCodesAt' | 'data'> & { readonly displayPalette: Uint32Array };
+
+/** Writes composed code rows into the terrace strip as crisp 2×2 blocks on whole logical px, sea at frame 0. */
+export class TerraceBlitter {
+  /** 32-bit view of the last strip buffer, kept so steady scrolling allocates nothing here. */
+  private view: Uint32Array | null = null;
+
+  blit(params: PaintTerraceRowsParams, source: TerraceRowSource, originPx: number): void {
+    const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
+    if (width !== RENDER_W) return;
+    let u32 = this.view;
+    if (!u32 || u32.buffer !== out.buffer || u32.byteOffset !== out.byteOffset || u32.byteLength !== out.byteLength) {
+      u32 = this.view = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
+    }
+    const pal = source.displayPalette;
+    const sea = source.data.sea;
+    for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
+      const bufRow = toroidal ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight : maxWorldRow2x - worldRow2x;
+      if (bufRow < 0 || bufRow >= bufferHeight) continue;
+      const wy = Math.floor(worldRow2x / 2) - originPx;
+      const line = source.rowCodesAt(wy);
+      let dst = bufRow * width;
+      for (let x = 1; x <= width >> 1; x++) {
+        const code = line[x]!;
+        const c = pal[code >= SPECIAL_BASE ? resolveSea(sea, code, x, wy, 0) : code]!;
+        u32[dst++] = c;
+        u32[dst++] = c;
+      }
+    }
+  }
+}
+
 export class StageTileField extends AuthoredTileTerrainField implements StageTileTerrain {
   readonly isStageTileTerrain = true as const;
   readonly data: StageTileData;
@@ -76,7 +107,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   private readonly rowKeys: Int32Array;
   readonly dryFromY: number;
   private readonly rowBufs: Uint8Array[] = [];
-  private u32Out: Uint32Array | null = null;
+  private readonly blitter = new TerraceBlitter();
   private readonly arena: ArenaRow | undefined;
   private bossLeadIn = 0;
   private vision: ColorBlindMode = 'off';
@@ -166,36 +197,13 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
     return out.length;
   }
 
-  /** Painted forest is part of the tiles: no procedural canopy sprites on top (charring queries still work). */
+  /** Painted forest is part of the tiles: no procedural canopy sprites on top. */
   override queryCanopiesInWorldYRange(_minWorldY: number, _maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
     return 0;
   }
 
   paintTerraceRows(params: PaintTerraceRowsParams): void {
-    const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
-    if (width !== RENDER_W) return;
-    if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset || this.u32Out.byteLength !== out.byteLength) {
-      this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
-    }
-    const u32 = this.u32Out;
-    const pal = this.displayPalette;
-    const originL = this.originLogicalPx;
-    for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
-      const bufRow = toroidal ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight : maxWorldRow2x - worldRow2x;
-      if (bufRow < 0 || bufRow >= bufferHeight) continue;
-      const wy = Math.floor(worldRow2x / 2) - originL;
-      const { row, ly } = stageRowAt(wy, this.arena ? Infinity : this.data.rows);
-      const line = this.composedRow(row);
-      const src = ly * ROW_W + 1;
-      const data = this.data;
-      let dst = bufRow * width;
-      for (let x = 0; x < width >> 1; x++) {
-        const code = line[src + x]!;
-        const c = pal[code >= SPECIAL_BASE ? resolveSea(data.sea, code, x + 1, wy, 0) : code]!;
-        u32[dst++] = c;
-        u32[dst++] = c;
-      }
-    }
+    this.blitter.blit(params, this, this.originLogicalPx);
   }
 }

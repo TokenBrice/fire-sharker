@@ -106,7 +106,6 @@ import {
   V8_BEAM_HIT_FRAMES,
   V8_SEEKER_HIT_FRAMES,
   WASP_MUZZLE_DY,
-  isV8DirectionalSprite,
   v8BeamArcId,
   v8BeamSeekerMuzzleId,
   v8BeamShotSpriteId,
@@ -244,8 +243,6 @@ export const RUNTIME_COLORS = {
   wildfireCore: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
   burnEmber: { color: WEAPON.flamer.core, layer: 'L5_ExplosionsPickups' },
   burnEmberHot: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
-  resonanceEmerald: { color: WEAPON.beam.mid, layer: 'L5_ExplosionsPickups' },
-  resonanceGold: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
   lockBracket: { color: WEAPON.seeker.bright, layer: 'L5_ExplosionsPickups' },
   lockBracketGold: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
   // Refit v2 shared status cues (JAM sparks, MARK reticle, slowed-bullet underlay).
@@ -776,7 +773,7 @@ export function samplePlayerShots(
         ? flamerClipAnchorY - flamerNoseLift
         : null;
     // end p1
-    // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
+    // Rotate angled Spread chevrons/crescents, angled Beam refraction, Volt-Seekers,
     // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
     let rotation = 0;
     const isHomingMissile = isCompactDroneShot(s) && (s.homingTargetUid >= 0 || s.retargetTimerTicks > 0);
@@ -784,7 +781,6 @@ export function samplePlayerShots(
     const isAngledSpread = !isWingman && s.weaponId === 'wpn_spread' && (s.vx !== 0 || isShrapnel);
     const isAngledFlamer = !isWingman && s.weaponId === 'wpn_flamer' && (s.vx !== 0 || isShrapnel);
     const isFlameShrapnel = !isWingman && s.weaponId === 'wpn_flame' && isShrapnel;
-    const isAngledJetLance = false;
     const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && (s.vx !== 0 || isShrapnel);
     const isRicochet = !isWingman && s.ricochetRemaining > 0 && s.vx !== 0;
     if (orbiter) {
@@ -795,7 +791,6 @@ export function samplePlayerShots(
         isAngledSpread ||
         isAngledFlamer ||
         isFlameShrapnel ||
-        isAngledJetLance ||
         isAngledBeam ||
         isHomingMissile ||
         isRicochet) &&
@@ -804,7 +799,6 @@ export function samplePlayerShots(
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
-    if (isV8DirectionalSprite(spriteId)) rotation = 0; // heading is baked into the sprite (16 directions)
     // Jet Lance gouts and directional Torch teardrop gouts fly nose-first on angled lanes.
     if (rotation === 0 && (s.vx !== 0 || s.vy !== 0) && x2V8RotatesAlongVelocity(spriteId)) {
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
@@ -1370,7 +1364,6 @@ export function shotRenderRect(
 // Headless Player-Fire Coverage Measurer
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const PLAYFIELD_AREA_PX = PLAYFIELD_W * PLAYFIELD_H;
 export const RENDER_AREA_PX = RENDER_W * RENDER_H;
 export const PLAYER_FIRE_MAX_COVERAGE_RENDER_PX = Math.floor(RENDER_AREA_PX * PLAYER_FIRE_MAX_COVERAGE);
 
@@ -1580,7 +1573,6 @@ export interface SparkFx {
 export type RingKind =
   | 'shatter'
   | 'bomb'
-  | 'emp'
   | 'power_step'
   | 'power_level'
   | 'power_max'
@@ -1957,24 +1949,8 @@ export interface ArcBoltFx {
   flip: boolean;
 }
 
-/** L5 `fx_napalm_barrage_plume` brief ignition flash (strictly `<= 18t` TTL). */
-export interface NapalmPlumeFx {
-  active: boolean;
-  x: number;
-  y: number;
-  ageTicks: number;
-  maxTicks: number;
-  scale: number;
-  groundAnchored: boolean;
-  scrollAtSpawnPx: number;
-}
-
 export const MAX_ARC_BOLTS_PER_PILOT = 6;
 export const ARC_BOLT_TTL_TICKS = 4;
-export const EMP_RING_RADIUS_PX = 190;
-export const EMP_RING_TICKS = 28;
-export const NAPALM_PLUME_TTL_TICKS = 16;
-export const NAPALM_PLUME_MAX_TTL_TICKS = 18;
 
 export const HIT_FLASH_TICKS = 4;
 export const SHATTER_RING_RADIUS_PX = SHATTER_PULSE_R_FX / FX_SCALE; // 36
@@ -2118,13 +2094,11 @@ const MAX_WATER_FX = 32;
 const MAX_CASINGS = 96;
 const MAX_STEAM_ARCS = 32;
 const MAX_ENEMY_MUZZLES = 32;
-const MAX_NAPALM_PLUMES = 24;
 const MAX_SEEKER_TRAILS = 256;
 
 /** Resolve explosion frame sheet, scale, and cadence for v0.8 native 1× sheets (`24/44/72`, never 2×-upscaled). */
 export function resolveExplosionSpec(
   stage: ExplosionStage,
-  _v8Art = true,
 ): { readonly frames: readonly SpriteId[]; readonly scale: number; readonly ticksPerFrame: number } {
   if (stage === 'small') return { frames: V8_EXP_SM_IDS, scale: 1, ticksPerFrame: 2 };
   if (stage === 'medium') return { frames: V8_EXP_MD_IDS, scale: 1, ticksPerFrame: 2.4 };
@@ -2148,6 +2122,9 @@ function claimSlot<T extends { active: boolean; ageTicks: number }>(pool: T[]): 
     if (s.ageTicks > oldest.ageTicks) oldest = s;
   }
   return oldest;
+}
+function deactivatePool(pool: readonly { active: boolean }[]): void {
+  for (const slot of pool) slot.active = false;
 }
 
 export class VfxSystem implements LivingWorldVfxSink {
@@ -2173,8 +2150,6 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly enemyMuzzles: EnemyMuzzleFlashFx[];
   /** L4 `fx_arc_bolt` chains partitioned strictly `6` slots per pilot (`0..5` P1, `6..11` P2). */
   readonly arcBolts: ArcBoltFx[];
-  /** L5 `fx_napalm_barrage_plume` ignition flashes (strictly `<= 18t` TTL). */
-  readonly napalmPlumes: NapalmPlumeFx[];
   /** L5 curved Macross vapor contrail pips for Volt-Seeker missiles (zero L4 coverage cost, zero GC). */
   readonly seekerTrails: SeekerTrailFx[];
   /** Headless living-world & boss chain-detonation observer (seeded strictly by `this.rng`). */
@@ -2185,6 +2160,8 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly victoryDance: VictoryDanceController;
   /** One muzzle flare per pilot (L4, refreshed by `player_shot_fired`). */
   readonly muzzles: readonly [MuzzleFx, MuzzleFx];
+  /** Every pool as `[pool, sectorScoped]`; sector-scoped pools are also emptied on a sector swap. */
+  private readonly pools: readonly (readonly [pool: readonly { active: boolean }[], sectorScoped: boolean])[];
   /** Per-pilot level-up white-silhouette flash (remaining ticks). */
   readonly pilotFlash: [number, number] = [0, 0];
   /** Remaining ticks of each pilot's 45-tick L7 hitbox calibration pulse (`status → 'Alive'` edge / `sector_start`). */
@@ -2398,16 +2375,6 @@ export class VfxSystem implements LivingWorldVfxSink {
       maxTicks: ARC_BOLT_TTL_TICKS,
       flip: false,
     }));
-    this.napalmPlumes = makePool(MAX_NAPALM_PLUMES, () => ({
-      active: false,
-      x: 0,
-      y: 0,
-      ageTicks: 0,
-      maxTicks: NAPALM_PLUME_TTL_TICKS,
-      scale: 1,
-      groundAnchored: false,
-      scrollAtSpawnPx: 0,
-    }));
     this.seekerTrails = makePool(MAX_SEEKER_TRAILS, () => ({
       active: false,
       x: 0,
@@ -2419,6 +2386,25 @@ export class VfxSystem implements LivingWorldVfxSink {
       maxTicks: 9,
       color: RUNTIME_COLORS.seekerVapor.color,
     }));
+    this.pools = [
+      [this.explosions, false],
+      [this.coronas, true],
+      [this.sparks, false],
+      [this.rings, false],
+      [this.callouts, false],
+      [this.decals, true],
+      [this.shockwaves, true],
+      [this.deathFlashes, true],
+      [this.muzzles, false],
+      [this.debris, true],
+      [this.smokePuffs, true],
+      [this.waterFx, true],
+      [this.casings, true],
+      [this.steamArcs, true],
+      [this.enemyMuzzles, true],
+      [this.arcBolts, true],
+      [this.seekerTrails, true],
+    ];
     this.living = new LivingWorldSystem(this, terrainSampler);
     this.banners = new ArcadeBannerSystem();
     this.victoryDance = new VictoryDanceController();
@@ -2435,28 +2421,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     const fresh = createRng(runSeed, VFX_RNG_SALT);
     this.rng.state = fresh.state;
     this.hitFlashMap.clear();
-    for (const p of [
-      this.explosions,
-      this.coronas,
-      this.sparks,
-      this.rings,
-      this.callouts,
-      this.decals,
-      this.shockwaves,
-      this.deathFlashes,
-      this.muzzles,
-      this.debris,
-      this.smokePuffs,
-      this.waterFx,
-      this.casings,
-      this.steamArcs,
-      this.enemyMuzzles,
-      this.arcBolts,
-      this.napalmPlumes,
-      this.seekerTrails,
-    ] as { active: boolean }[][]) {
-      for (const s of p) s.active = false;
-    }
+    for (const [pool] of this.pools) deactivatePool(pool);
     this.pilotFlash[0] = 0;
     this.pilotFlash[1] = 0;
     this.hitboxPulse[0] = 0;
@@ -2486,23 +2451,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    * without resetting run RNG or pilot contrails/hit-flash timers.
    */
   clearSectorAftermath(): void {
-    for (const p of [
-      this.coronas,
-      this.decals,
-      this.shockwaves,
-      this.deathFlashes,
-      this.debris,
-      this.smokePuffs,
-      this.waterFx,
-      this.casings,
-      this.steamArcs,
-      this.enemyMuzzles,
-      this.arcBolts,
-      this.napalmPlumes,
-      this.seekerTrails,
-    ] as { active: boolean }[][]) {
-      for (const s of p) s.active = false;
-    }
+    for (const [pool, sectorScoped] of this.pools) if (sectorScoped) deactivatePool(pool);
     this.flamerBurnLastTick.clear();
     this.x2ScorchTick.fill(-9999);
     this.living.clearSectorAftermath();
@@ -2525,10 +2474,6 @@ export class VfxSystem implements LivingWorldVfxSink {
     if (this.bombFlashAlpha > getBombFlashMaxAlpha(this.settings.reducedFlash)) {
       this.bombFlashAlpha = getBombFlashMaxAlpha(this.settings.reducedFlash);
     }
-  }
-
-  get currentSettings(): Readonly<VfxSettings> {
-    return this.settings;
   }
 
   /** Uniform `[0, 1)` from the isolated VFX stream. */
@@ -2685,28 +2630,6 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.spawnPowerRing('power_step', x, y, 7, 6, RUNTIME_COLORS.torchRing.color, 0, -1, 2);
   }
 
-  /** One rising ember at the range wall (`brass = true` for Iron Bastion brass-tungsten sparks; default warm fire). */
-  spawnEmber(x: number, y: number, brass = false): void {
-    const s = claimSlot(this.sparks);
-    const roll = this.rand();
-    s.active = true;
-    s.ageTicks = 0;
-    s.x = x + Math.round(this.srand() * 4);
-    s.y = y;
-    s.vx = this.srand() * 0.5;
-    s.vy = -0.6 - this.rand() * 0.8;
-    s.maxLife = 10 + Math.round(this.rand() * 6);
-    s.life = s.maxLife;
-    s.color = brass
-      ? roll < 0.4
-        ? RUNTIME_COLORS.torchEmberHot.color
-        : RUNTIME_COLORS.torchEmber.color
-      : roll < 0.4
-        ? RUNTIME_COLORS.flameEmberHot.color
-        : RUNTIME_COLORS.flameEmber.color;
-    s.size = 1;
-  }
-
   /** Short sprite-frame effect (weapon impact/burn coronas) on L5, isolated in `this.coronas` (no explosion lights / sparks / shake). */
   spawnFrames(frames: readonly SpriteId[], x: number, y: number, ticksPerFrame: number, scale = 1): void {
     const e = claimSlot(this.coronas);
@@ -2725,7 +2648,7 @@ export class VfxSystem implements LivingWorldVfxSink {
 
   /** Power escalation ring (`power_*` kinds); `pilot` makes it follow that ship. */
   spawnPowerRing(
-    kind: Exclude<RingKind, 'shatter' | 'bomb' | 'emp' | 'boss_shockwave' | 'aoe_pulse'>,
+    kind: Exclude<RingKind, 'shatter' | 'bomb' | 'boss_shockwave' | 'aoe_pulse'>,
     x: number,
     y: number,
     radius: number,
@@ -2968,41 +2891,6 @@ export class VfxSystem implements LivingWorldVfxSink {
     slot.flip = this.rand() < 0.5;
   }
 
-  /** Spawn an L5 Score EMP expanding ring (`fx_emp_ring`). */
-  spawnEmpRing(x: number, y: number): void {
-    const r = claimSlot(this.rings);
-    r.active = true;
-    r.kind = 'emp';
-    r.x = x;
-    r.y = y;
-    r.ageTicks = 0;
-    r.maxTicks = EMP_RING_TICKS;
-    r.startRadius = 0;
-    r.maxRadius = EMP_RING_RADIUS_PX;
-    r.delayTicks = 0;
-    r.color = RUNTIME_COLORS.empRing.color;
-    r.pilot = -1;
-  }
-
-  /** Spawn an L5 `fx_napalm_barrage_plume` ignition flash (strictly clamped to `<= 18t` TTL). */
-  spawnNapalmPlume(
-    x: number,
-    y: number,
-    groundScrollPx: number | null = null,
-    scale = 1,
-    ttlTicks = NAPALM_PLUME_TTL_TICKS,
-  ): void {
-    const p = claimSlot(this.napalmPlumes);
-    p.active = true;
-    p.x = x;
-    p.y = y;
-    p.ageTicks = 0;
-    p.maxTicks = Math.min(NAPALM_PLUME_MAX_TTL_TICKS, Math.max(1, ttlTicks));
-    p.scale = scale;
-    p.groundAnchored = groundScrollPx !== null;
-    p.scrollAtSpawnPx = groundScrollPx ?? 0;
-  }
-
   /** Trigger a flash clamped by both `maxAlpha` and `reducedFlash` accessibility cap. */
   triggerControlledFlash(maxAlpha: number): void {
     const cap = Math.min(maxAlpha, getBombFlashMaxAlpha(this.settings.reducedFlash));
@@ -3072,21 +2960,16 @@ export class VfxSystem implements LivingWorldVfxSink {
       return;
     }
     switch (e.kind) {
-      // N1 FUSE detonations (cluster / MIRV / splitting orbs / plasma plumes / kill shard rings)
-      case 'mirv_split':
+      // N1 FUSE detonations (splitting orbs / plasma plumes / kill shard rings)
       case 'supernova_split':
       case 'plasma_burst':
       case 'cinder_burst':
       case 'crown_nova':
-      case 'prism_nova':
-      case 'swarm_echo':
         this.spawnAoePulseRing(x, y, 14, hue);
         this.spawnSparks(x, y, 6, 2.1, 11, false, hue, hot);
         break;
-      // N2 ANCHOR plants (Napalm Slag pools, Solar Flare anchors, Tesla Pylons, Breach Beacons)
+      // N2 ANCHOR plants (Tesla nodes; slag / solar anchors return above)
       case 'tesla_node':
-      case 'tesla_pylon':
-      case 'breach_beacon':
         this.spawnPowerRing('power_step', x, y, 18, 12, hue);
         this.spawnSparks(x, y, 5, 1.6, 12, false, hue, hot);
         break;
@@ -3096,8 +2979,6 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       case 'prism_refract':
       case 'rail_slug':
-      case 'shock_wake':
-      case 'harmonic_pulse':
       case 'overhaul_splash':
       case 'pod_cutter':
         this.spawnSparks(x, y, 3, 1.5, 9, false, hue, hot);
@@ -3146,7 +3027,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    *  - Shark Plasma Torch plumes at their hard range wall shed cobalt+gold sparks every ~4 ticks.
    *  - Volt-Seeker missiles leave curved Macross vapor contrail pips on L5 (`0` L4 coverage cost).
    */
-  observeWorld(world: Readonly<WorldState>, _v8PlaneDrawn?: V8PlaneDrawnCheck): void {
+  observeWorld(world: Readonly<WorldState>): void {
     this.checkTickRewind(world);
     this.lastScrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
     this.observePilotEdges(world);
@@ -3550,8 +3431,6 @@ export class VfxSystem implements LivingWorldVfxSink {
             const slickId = resolveV8WaterSlickId(stage);
             this.spawnDecal(slickId, x, y, scrollPx, stage === 'large' ? 120 : 0, true, 3600);
           }
-        } else if (e.kind !== '') {
-          this.living.charCanopiesNear(x, y, scrollPx);
         }
         if (profile.debrisCount > 0) {
           const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
@@ -3601,7 +3480,6 @@ export class VfxSystem implements LivingWorldVfxSink {
       }
       case 'boss_hardpoint_destroyed': {
         this.spawnExplosion('large', x, y);
-        this.living.charCanopiesNear(x, y, scrollPx);
         const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
         for (let i = 0; i < 6; i++) {
           const ang = (i / 6) * Math.PI * 2 + this.srand() * 0.35;
@@ -3662,27 +3540,10 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       // A deathbomb also emits bomb_detonated with the actual charge type and position.
       case 'bomb_detonated': {
-        // Legacy v0.7 bomb kinds (`score_emp` / `napalm_barrage`) retired in Refit v2; the sim emits `standard`, `split`
-        // (a half-charge) or `carpet` (a Carpet Run, whose blasts arrive as `aoe_pulse` `carpet_blast`).
-        const isEmp = e.kind === 'score_emp';
-        const isNapalmBarrage = e.kind === 'napalm_barrage';
-        if (isEmp) {
-          this.spawnEmpRing(x, y);
-        } else if (e.kind !== 'carpet') {
+        // The sim emits `standard`, `split` (a half-charge) or `carpet` (a Carpet Run, whose blasts arrive as
+        // `aoe_pulse` `carpet_blast`).
+        if (e.kind !== 'carpet') {
           this.spawnRing('bomb', x, y, e.kind === 'split' ? SYSTEM_MODULE_PARAMS.splitBlastRadiusFx / FX_SCALE : BOMB_RING_RADIUS_PX);
-        }
-        if (isNapalmBarrage) {
-          const offsets: readonly (readonly [number, number])[] = [
-            [-44, -22],
-            [44, -22],
-            [-44, 26],
-            [44, 26],
-          ];
-          for (const [ox, oy] of offsets) {
-            const px = Math.min(PLAYFIELD_W - 18, Math.max(18, x + ox));
-            const py = Math.min(PLAYFIELD_H - 18, Math.max(18, y + oy));
-            this.spawnNapalmPlume(px, py, scrollPx, 1, NAPALM_PLUME_MAX_TTL_TICKS);
-          }
         }
         this.triggerBombFlash();
         this.addShake(0.55);
@@ -3696,33 +3557,9 @@ export class VfxSystem implements LivingWorldVfxSink {
           const fromY = hasFrom ? e.fromYFx / FX_SCALE : Math.max(0, y - 18);
           this.spawnArcBolt(e.pilot, fromX, fromY, x, y);
           this.spawnSparks(x, y, 2, 1.5, 8, false, RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color);
-        } else if (e.kind === 'wildfire_arc') {
-          const hasFrom = e.fromXFx !== 0 || e.fromYFx !== 0;
-          const fromX = hasFrom ? e.fromXFx / FX_SCALE : x;
-          const fromY = hasFrom ? e.fromYFx / FX_SCALE : Math.max(0, y - 16);
-          this.spawnSteamArc(
-            'electric_arc',
-            fromX,
-            fromY,
-            x,
-            y,
-            0,
-            0,
-            2.2,
-            RUNTIME_COLORS.wildfireOuter.color,
-            RUNTIME_COLORS.wildfireCore.color,
-            10,
-          );
-          this.spawnSparks(x, y, 4, 1.6, 10, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
-        } else if (e.kind === 'napalm_ignite') {
-          this.spawnNapalmPlume(x, y, scrollPx, 0.9, NAPALM_PLUME_TTL_TICKS);
-          this.spawnSparks(x, y, 4, 1.5, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
         } else if (e.kind === 'flak_burst') {
           this.spawnFrames(X2_V8_SPREAD_BURST_FRAMES, x, y, 2, 1);
           this.spawnSparks(x, y, 2, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color);
-        } else if (e.kind === 'backdraft') {
-          this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color);
-          this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.torchRing.color);
         } else {
           this.spawnOverhaulProc(e, x, y);
         }
@@ -3769,16 +3606,6 @@ export class VfxSystem implements LivingWorldVfxSink {
           sparkColor = RUNTIME_COLORS.sparkSpread.color;
           sparkHot = RUNTIME_COLORS.sparkHot.color;
           sparkCount = 5;
-        } else if (e.kind === 'breach_blast') {
-          ringColor = RUNTIME_COLORS.sparkSeeker.color;
-          sparkColor = RUNTIME_COLORS.sparkSeeker.color;
-          sparkHot = RUNTIME_COLORS.powerRing.color;
-          sparkCount = 6;
-        } else if (e.kind === 'buckshot_blast') {
-          ringColor = RUNTIME_COLORS.sparkSpread.color;
-          sparkColor = RUNTIME_COLORS.sparkSpread.color;
-          sparkHot = RUNTIME_COLORS.spark.color;
-          sparkCount = 4;
         } else if (e.kind === 'carpet_blast') {
           // Carpet Run blast: one ring per step, including the first blast.
           ringColor = RUNTIME_COLORS.bombRing.color;
@@ -4084,13 +3911,6 @@ export class VfxSystem implements LivingWorldVfxSink {
       b.ageTicks++;
       if (b.ageTicks >= b.maxTicks) b.active = false;
     }
-    const napalmPlumes = this.napalmPlumes;
-    for (let i = 0; i < napalmPlumes.length; i++) {
-      const np = napalmPlumes[i]!;
-      if (!np.active) continue;
-      np.ageTicks++;
-      if (np.ageTicks >= np.maxTicks) np.active = false;
-    }
     const seekerTrails = this.seekerTrails;
     for (let i = 0; i < seekerTrails.length; i++) {
       const st = seekerTrails[i]!;
@@ -4146,28 +3966,7 @@ export class VfxSystem implements LivingWorldVfxSink {
 
   activeCount(): number {
     let n = this.hitFlashMap.size + this.living.activeHuskCount();
-    for (const p of [
-      this.explosions,
-      this.coronas,
-      this.sparks,
-      this.rings,
-      this.callouts,
-      this.decals,
-      this.shockwaves,
-      this.deathFlashes,
-      this.muzzles,
-      this.debris,
-      this.smokePuffs,
-      this.waterFx,
-      this.casings,
-      this.steamArcs,
-      this.enemyMuzzles,
-      this.arcBolts,
-      this.napalmPlumes,
-      this.seekerTrails,
-    ] as { active: boolean }[][]) {
-      for (const s of p) if (s.active) n++;
-    }
+    for (const [pool] of this.pools) for (const slot of pool) if (slot.active) n++;
     return n;
   }
 }
@@ -4188,18 +3987,11 @@ const OVERHAUL_PROC_WEAPON: Readonly<Record<string, string>> = {
   slag_anchor: 'wpn_flame',
   plasma_burst: 'wpn_flame',
   rail_slug: 'wpn_beam',
-  harmonic_pulse: 'wpn_beam',
-  shock_wake: 'wpn_beam',
-  tesla_pylon: 'wpn_beam',
   tesla_node: 'wpn_beam',
   prism_refract: 'wpn_beam',
-  prism_nova: 'wpn_beam',
   crown_nova: 'wpn_flamer',
   supernova_split: 'wpn_flamer',
   solar_flare: 'wpn_flamer',
-  swarm_echo: 'wpn_seeker',
-  breach_beacon: 'wpn_seeker',
-  mirv_split: 'wpn_seeker',
   focus_array: 'wpn_seeker',
   brake_snap: 'wpn_seeker',
   volt_overdrive: 'wpn_seeker',

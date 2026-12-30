@@ -1,6 +1,5 @@
-import { h01, mod, spriteWriter } from './overlay';
+import { h01, mod, spriteWriter, HULK_AGE, clamp01, puffWriter, fireWriter, lampWriter } from './overlay';
 import type {
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossPartVisualSpec,
@@ -11,7 +10,6 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 const sid = (id: string): SpriteId => id as SpriteId;
 const ID = 'boss_s7_magma_behemoth';
 const CORE_ID = `${ID}_core`;
-const HULK_AGE = 82;
 
 /** Locked Obsidian Ouroboros articulated vertebra part IDs (front-to-back, `chain_follow`). */
 export const S7_WYRM_SEGMENTS = [
@@ -69,7 +67,6 @@ export const S7_FISSURES: readonly (readonly (readonly [number, number])[])[] = 
 
 export const S7_TRACKS = [[-86, -41], [86, -41], [-86, 41], [86, 41]] as const;
 export const S7_GRATES = [[-21, -51], [21, -51], [-12, 42], [12, 42]] as const;
-export const S7_BEACONS = [[-77, 41], [77, 41]] as const;
 export const S7_FRACTURE_SLOPE = -0.58;
 
 // ── BossVisualSpec parts table (exact locked Ouroboros part IDs, verbatim manifest sprite IDs) ──
@@ -99,7 +96,6 @@ const parts: readonly BossPartVisualSpec[] = [
 
 // ── Deterministic stateless overlay helpers (zero module-level mutable state) ──
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
  * Convert sim `Angle1024` (`0` = East, `256` = South, `512` = West, `768` = North)
@@ -111,73 +107,11 @@ function ang1024ToPixiRot(ang1024: number): number {
 
 const pushSprite = spriteWriter('v8b_s7_');
 
-function emitPuffs(
-  out: BossOverlaySprite[],
-  prefix: 'smoke' | 'soot' | 'bigsoot' | 'ash',
-  x: number,
-  y: number,
-  time: number,
-  count: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  rise: number,
-  drift: number,
-): void {
-  const frames = 6;
-  const life = frames * ticksPer;
-  for (let i = 0; i < count; i++) {
-    const raw = time + (i * life) / count + seed * 7;
-    const age = mod(raw, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor(raw / life) * 13);
-    pushSprite(
-      out,
-      `${prefix}_${k}`,
-      x + age * drift + (j - 0.5) * 4,
-      y - age * rise,
-      layer,
-      alpha * (k >= frames - 2 ? 0.68 : 1),
-    );
-  }
-}
+const emitPuffs = puffWriter(pushSprite, { tail: 0.68 });
 
-function emitVolcanicFire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'top',
-  alpha = 1,
-): void {
-  pushSprite(out, 'glow_amber', x, y - 4, layer, (big ? 0.5 : 0.34) * alpha, true);
-  if (big) {
-    const k = (Math.floor(time / 3) + seed) & 3;
-    pushSprite(out, `blaze_${k}`, x, y, layer, alpha);
-  } else {
-    const k = mod(Math.floor(time / 3) + seed, 6);
-    pushSprite(out, `fire_${k}`, x, y, layer, alpha);
-  }
-}
+const emitVolcanicFire = fireWriter(pushSprite, { layer: 'top', glow: [0.5, 0.34, 0], big: 'blaze', frames: 6 });
 
-function emitLamp(
-  out: BossOverlaySprite[],
-  kind: 'amber' | 'red',
-  x: number,
-  y: number,
-  on: boolean,
-  glowScale = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `lamp_${kind}_on`, x, y, 'top');
-  pushSprite(out, kind === 'red' ? 'glow_red' : 'glow_amber', x, y, 'top', 0.38 * glowScale, true);
-}
+const emitLamp = lampWriter(pushSprite, { red: ['glow_red', 0.38], amber: ['glow_amber', 0.38] });
 
 function emitBreachRing(
   out: BossOverlaySprite[],
@@ -334,7 +268,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         true,
       );
       if (k % 24 === 6 && (headPresence === 3 || phase >= 1)) {
-        emitPuffs(out, 'ash', trailPt[0], trailPt[1], t, 1, 8, 120 + k, 'under', 0.36 * distFade * fade, 0.26, 0.08);
+        emitPuffs(out, 'ash', 6, trailPt[0], trailPt[1], t, 1, 8, 120 + k, 'under', 0.36 * distFade * fade, 0.26, 0.08);
       }
     }
   }
@@ -440,7 +374,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       pushSprite(out, 'tail_stinger_wreck', stingerX, stingerY, 'under', fade, false, deadTint, {
         rotation: stingerRot,
       });
-      emitPuffs(out, 'soot', stingerX + 2, stingerY - 4, t, 2, 7, 99, 'under', 0.8 * fade, 0.34, 0.16);
+      emitPuffs(out, 'soot', 6, stingerX + 2, stingerY - 4, t, 2, 7, 99, 'under', 0.8 * fade, 0.34, 0.16);
       const eAge = mod(t + 29, 26);
       pushSprite(out, 'ember', stingerX + Math.sin(eAge * 0.35) * 4, stingerY - eAge * 0.55, 'under', (1 - eAge / 26) * 0.85 * fade, true);
     }
@@ -512,7 +446,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         }
 
         if (info !== null && info.hpFrac < 0.45) {
-          emitPuffs(out, 'smoke', dx, dy - 4, t, 1, 7, 30 + i, 'under', 0.56 * fade, 0.34, 0.12);
+          emitPuffs(out, 'smoke', 6, dx, dy - 4, t, 1, 7, 30 + i, 'under', 0.56 * fade, 0.34, 0.12);
         }
       } else if (alive && presence === 2) {
         emitBreachRing(out, dx, dy, tick, t, i + 1, fade);
@@ -532,7 +466,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
           dir16Base: 'v8b_s7_seg_wreck',
           rotation: rot,
         });
-        emitPuffs(out, 'soot', dx + 2, dy - 5, t, 2, 7, 50 + i, 'under', 0.82 * fade, 0.34, 0.16);
+        emitPuffs(out, 'soot', 6, dx + 2, dy - 5, t, 2, 7, 50 + i, 'under', 0.82 * fade, 0.34, 0.16);
         const eAge = mod(t + i * 13, 24);
         pushSprite(out, 'ember', dx + Math.sin(eAge * 0.36 + i) * 4, dy - eAge * 0.6, 'under', (1 - eAge / 24) * 0.9 * fade, true);
         if ((i & 1) === 0) {
@@ -611,7 +545,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (entering || phase >= 1) {
         const noseX = -36 * headSin;
         const noseY = 36 * headCos;
-        emitPuffs(out, 'ash', noseX, noseY, t, entering ? 3 : 2, 6, 17, 'over', entering ? 0.62 : 0.42, -0.42, 0);
+        emitPuffs(out, 'ash', 6, noseX, noseY, t, entering ? 3 : 2, 6, 17, 'over', entering ? 0.62 : 0.42, -0.42, 0);
         const noseEmberAge = mod(t + 7, 20);
         pushSprite(out, 'ember', noseX + Math.sin(noseEmberAge * 0.5) * 8, noseY - noseEmberAge * 0.5, 'top', 1 - noseEmberAge / 20, true);
       }
@@ -621,8 +555,8 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const [sx, sy, r, k] = S7_WYRM_HEAD_SCARS[i]!;
         if (k > tier) continue;
         if (k === 3) emitVolcanicFire(out, sx, sy, t, 40 + i, r >= 7, 'top');
-        if (k >= 2) emitPuffs(out, 'soot', sx + 2, sy - 4, t, 2, 7, 60 + i, 'top', 0.8, 0.34, 0.16);
-        else emitPuffs(out, 'smoke', sx, sy - 2, t, 1, 6, 80 + i, 'top', 0.54, 0.36, 0.12);
+        if (k >= 2) emitPuffs(out, 'soot', 6, sx + 2, sy - 4, t, 2, 7, 60 + i, 'top', 0.8, 0.34, 0.16);
+        else emitPuffs(out, 'smoke', 6, sx, sy - 2, t, 1, 6, 80 + i, 'top', 0.54, 0.36, 0.12);
       }
     }
   } else {
@@ -663,7 +597,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const trot = 0.55 + u * 0.018;
       pushSprite(out, 'tail_stinger_wreck', tx + 5, ty + 7, 'shadow', 0.62 * fade, false, 0xffffff, { rotation: trot });
       pushSprite(out, 'tail_stinger_wreck', tx, ty, 'under', fade, false, 0xffffff, { rotation: trot });
-      emitPuffs(out, 'bigsoot', tx, ty - 6, t, 2, 7, 114, 'over', 0.84 * fade, 0.36, 0.18);
+      emitPuffs(out, 'bigsoot', 6, tx, ty - 6, t, 2, 7, 114, 'over', 0.84 * fade, 0.36, 0.18);
     }
 
     for (let i = 0; i < S7_WYRM_HEAD_SCARS.length; i++) {
@@ -671,7 +605,7 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (age < i * 4) continue;
       emitVolcanicFire(out, sx, sy, t, 100 + i, (i & 1) === 0, 'top', fade);
       if ((i & 1) === 0) {
-        emitPuffs(out, 'bigsoot', sx + 2, sy - 6, t, 2, 7, 110 + i, 'top', 0.88 * fade, 0.38, 0.18);
+        emitPuffs(out, 'bigsoot', 6, sx + 2, sy - 6, t, 2, 7, 110 + i, 'top', 0.88 * fade, 0.38, 0.18);
       }
     }
 

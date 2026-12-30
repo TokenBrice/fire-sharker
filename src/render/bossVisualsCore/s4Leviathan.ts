@@ -8,24 +8,19 @@
 // the bridge breaks at that hull's joint and the dead hull becomes a dragged, burning wreck (yawed, tracks stopped, one
 // thrown, ploughing sand) while the other fights on; the final wreck is both hulls broken with the bridge down between
 // them, drawn whole as the hulk. Sim part offsets, phases and dismantle order are untouched.
-//
-// Flag off: `withV8CoreS4(legacy)` returns the legacy data unchanged (every getter falls through to the legacy spec).
 
-import { h01, mod, spriteWriter, type SpriteExtra } from './overlay';
+import { h01, mod, spriteWriter, type SpriteExtra, HULK_AGE, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from './overlay';
 import type {
   BossAnimatedLayerSpec,
-  BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
-  BossPartVisualSpec,
   BossScarLayerSpec,
   BossShadowPartSpec,
   BossTrackRutSpec,
   BossVisualSpec,
 } from '../bossVisuals';
+import { V04_PRESENTATION } from '../palette';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -64,8 +59,6 @@ export const V8_S4_PROWS = [
 ] as const;
 /** The Hammer's dorsal fin (base anchor) cuts the sand at its burrow while submerged: base y below the hull centre. */
 export const V8_S4_FIN_Y = 6;
-/** Defeat-sequence age at which the renderer swaps to the whole hulk. */
-const HULK_AGE = 82;
 const CORE_X = 34;
 
 // ── Spec data ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -95,73 +88,15 @@ const V8_RUTS: readonly BossTrackRutSpec[] = [
 ];
 const V8_BLASTS = makeChainBlastPoints(92, 120);
 
-function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisualSpec[] {
-  return legacy.map((c) => ({
-    ...c,
-    shutter: { leftSpriteId: 'boss_s4_shutter_left', rightSpriteId: 'boss_s4_shutter_right', pocketHalfWPx: 9, maxVisibleH2x: 36, retractFactor: 0.9 },
-    coreLightRgb: [1.0, 0.64, 0.2] as const,
-    coreLightRadius2x: 104,
-    coreLightIntensity: 0.48,
-  }));
-}
-/** Live turrets aim through their 16-direction frames (the renderer adds recoil); wrecks are drawn by the overlay so
- *  they ride a dragged dead hull. */
-function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisualSpec[] {
-  return legacy.map((p) => ({ ...p, aimsAtPlayer: true, hideWhenWrecked: true }));
-}
-
 // ── Overlay (render-only; pure stateless function of the frame's boss state) ─────────────────────────────────────────
 
 const pushSprite = spriteWriter('');
 
-/** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising north and drifting east. */
-function puffs(
-  out: BossOverlaySprite[],
-  prefix: string,
-  x: number,
-  y: number,
-  time: number,
-  n: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  rise: number,
-  drift: number,
-): void {
-  const frames = 6;
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const raw = time + (i * life) / n + seed * 7;
-    const age = mod(raw, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor(raw / life) * 13);
-    pushSprite(out, `${prefix}_${k}`, x + age * drift + (j - 0.5) * 4, y - age * rise, layer, alpha * (k >= frames - 2 ? 0.7 : 1));
-  }
-}
+const puffs = puffWriter(pushSprite);
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'v8b_s4_glow_amber', x, y - 4, 'top', (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  pushSprite(out, `v8b_s4_${big ? 'bigfire' : 'fire'}_${k}`, x, y, 'top');
-}
+const fire = fireWriter(pushSprite, { id: 'v8b_s4_', layer: 'top' });
 
-function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
-  if (!on) {
-    pushSprite(out, 'v8b_s4_lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `v8b_s4_lamp_${id}_on`, x, y, 'top');
-  pushSprite(
-    out,
-    id === 'red' ? 'v8b_s4_glow_red' : id === 'amber' ? 'v8b_s4_glow_amber' : 'v8b_s4_glow_lamp',
-    x,
-    y,
-    'top',
-    (id === 'amber' ? 0.22 : 0.4) * glow,
-    true,
-  );
-}
+const lamp = lampWriter(pushSprite, { red: ['glow_red', 0.4], white: ['glow_lamp', 0.4], amber: ['glow_amber', 0.22] }, { id: 'v8b_s4_' });
 
 /** Swirling desert sand-vortex dust, crater scorch & heat-plume cue for Hammer's burrow / breach cycle. */
 function emitHammerSandVortex(
@@ -206,7 +141,7 @@ function emitHammerSandVortex(
   });
   pushSprite(out, `v8b_s4_spray_${((tick >> 2) + 2) & 3}`, cx, cy + 20, 'over', warning ? 0.92 : 0.74, false, 0xf6e6cc);
   // Rising desert dust/heat haze + subterranean thermal glow
-  puffs(out, 'v8b_s4_smoke', cx, cy - 6, t, 3, 6, 141, 'top', warning ? 0.7 : 0.56, 0.36, 0.08);
+  puffs(out, 'v8b_s4_smoke', 6, cx, cy - 6, t, 3, 6, 141, 'top', warning ? 0.7 : 0.56, 0.36, 0.08);
   pushSprite(out, 'v8b_s4_glow_amber', cx, cy, 'top', (warning ? 0.44 : 0.28) + 0.16 * pulse, true, 0xffc864, {
     scaleX: warning ? 1.55 : 1.25,
     scaleY: warning ? 1.55 : 1.25,
@@ -316,7 +251,7 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
         fire(out, x, y, t, 90 + i, i % 2 === 0);
-        if (i % 2 === 0) puffs(out, 'v8b_s4_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
+        if (i % 2 === 0) puffs(out, 'v8b_s4_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
     }
     return;
@@ -357,7 +292,7 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       pushSprite(out, `v8b_s4_plume_${mod((tick >> 1) + i * 3, V8_S4_PLUME_FRAMES)}`, ox + h.s * V8_S4_TRACK_X[0], oy + TRACK_END_Y, 'under', a);
       pushSprite(out, `v8b_s4_plume_${mod((tick >> 1) + i * 3 + 2, V8_S4_PLUME_FRAMES)}`, ox + h.s * V8_S4_TRACK_X[1], oy + TRACK_END_Y, 'under', a * 0.7);
       // big billows of churned sand rolling off the outer runs, falling behind (south) and spreading outboard
-      puffs(out, 'v8b_s4_bigdust', ox + h.s * (V8_S4_TRACK_X[0] + 2), oy + TRACK_END_Y + 4, t, 3, 5, 3 + i, 'under', a * 0.75, -0.55, h.s * 0.12);
+      puffs(out, 'v8b_s4_bigdust', 6, ox + h.s * (V8_S4_TRACK_X[0] + 2), oy + TRACK_END_Y + 4, t, 3, 5, 3 + i, 'under', a * 0.75, -0.55, h.s * 0.12);
       // tread plates advance one px per tick (the machine reverses north at the scroll speed; slower on the entrance)
       const f = mod(entering ? -(tick >> 1) : tick, V8_S4_TRACK_FRAMES);
       const trackExtra = i === 1 && harpoonBankRad !== 0 ? { rotation: harpoonBankRad } : undefined;
@@ -464,8 +399,8 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const [ox, oy] = hullOffsets[i]!;
     for (let j = 0; j < V8_S4_STACKS.length; j++) {
       const [sx, sy] = V8_S4_STACKS[j]!;
-      if (tiers[i]! >= 2) puffs(out, 'v8b_s4_soot', ox + h.s * sx, oy + sy - 3, t, 2, 7, 10 + i * 4 + j, 'top', 0.85, 0.32, 0.12);
-      else puffs(out, 'v8b_s4_smoke', ox + h.s * sx, oy + sy - 3, t, 2, 6, 10 + i * 4 + j, 'top', entering ? 0.7 : 0.5, 0.35, 0.1);
+      if (tiers[i]! >= 2) puffs(out, 'v8b_s4_soot', 6, ox + h.s * sx, oy + sy - 3, t, 2, 7, 10 + i * 4 + j, 'top', 0.85, 0.32, 0.12);
+      else puffs(out, 'v8b_s4_smoke', 6, ox + h.s * sx, oy + sy - 3, t, 2, 6, 10 + i * 4 + j, 'top', entering ? 0.7 : 0.5, 0.35, 0.1);
     }
   }
   for (let i = 0; i < V8_S4_DAMAGE_SPOTS.length; i++) {
@@ -476,14 +411,14 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (alive[hi]) {
       if (k > tiers[hi]!) continue;
       if (k === 3) fire(out, ox + x, oy + y, t, i, r >= 7);
-      if (k >= 2) puffs(out, 'v8b_s4_soot', ox + x + 2, oy + y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
-      else puffs(out, 'v8b_s4_smoke', ox + x, oy + y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
+      if (k >= 2) puffs(out, 'v8b_s4_soot', 6, ox + x + 2, oy + y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
+      else puffs(out, 'v8b_s4_smoke', 6, ox + x, oy + y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
     } else if (k === 3) {
       // the dead hull burns along its length, black smoke off the other wounds
       if (r >= 6) fire(out, ox + x, oy + y + drag(hi), t, 60 + i, r >= 7);
-      puffs(out, 'v8b_s4_bigsoot', ox + x + 4, oy + y - 10 + drag(hi), t, 2, 7, 70 + i, 'top', 0.9, 0.3, 0.2);
+      puffs(out, 'v8b_s4_bigsoot', 6, ox + x + 4, oy + y - 10 + drag(hi), t, 2, 7, 70 + i, 'top', 0.9, 0.3, 0.2);
     } else if (k === 2) {
-      puffs(out, 'v8b_s4_soot', ox + x + 2, oy + y - 4 + drag(hi), t, 2, 7, 80 + i, 'top', 0.8, 0.3, 0.16);
+      puffs(out, 'v8b_s4_soot', 6, ox + x + 2, oy + y - 4 + drag(hi), t, 2, 7, 80 + i, 'top', 0.8, 0.3, 0.16);
     }
   }
 
@@ -525,7 +460,7 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   if (dead) {
     // (both hulls already burn through the dead-hull damage spots above) the fallen bridge burns between them
     fire(out, -4, -20, t, 90, true);
-    puffs(out, 'v8b_s4_bigsoot', 0, -30, t, 2, 7, 100, 'top', 0.9, 0.3, 0.2);
+    puffs(out, 'v8b_s4_bigsoot', 6, 0, -30, t, 2, 7, 100, 'top', 0.9, 0.3, 0.2);
     const cyc = Math.floor(t / 6);
     if (h01(cyc + 77) < 0.55) pushSprite(out, `v8b_s4_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 170), Math.round((h01(cyc * 11) - 0.5) * 120), 'top');
     if (h01(cyc + 31) < 0.4) pushSprite(out, `v8b_s4_debris_${mod(cyc, 4)}`, Math.round((h01(cyc * 3) - 0.5) * 220), Math.round((h01(cyc * 5) - 0.5) * 170), 'under');
@@ -535,19 +470,82 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 /** Id with no atlas entry: with the art on the overlay draws the hulls, so the renderer's single hull pass is skipped. */
 export const V8_S4_NO_HULL = sid('v8b_s4_hull_none');
 
-/** v0.8 twin-hull leviathan rig spec builder. */
-export function withV8CoreS4(base: BossVisualSpec): BossVisualSpec {
-  return {
-    ...base,
-    hullSpriteId: V8_S4_NO_HULL,
-    animatedLayers: V8_ANIMATED,
-    scarLayers: V8_SCARS,
-    cores: v8Cores(base.cores),
-    parts: v8Parts(base.parts),
-    shadowParts: V8_SHADOWS,
-    trackRuts: V8_RUTS,
-    chainBlastPoints: V8_BLASTS,
-    overlay: v8S4Overlay,
-    hulkWhole: true,
-  };
-}
+/** Sector 4 Twin-Hull Leviathan (two independent crawlers; the overlay draws both hulls). */
+export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s4_twin_leviathan',
+  sectorId: 'sec_4_scorched_dune',
+  layer: 'ground',
+  hullSpriteId: V8_S4_NO_HULL,
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s4_hulk_split',
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: [
+    {
+      corePartId: 'boss_s4_twin_leviathan_core_l',
+      armorGroup: 0,
+      offsetX: -34,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s4_core_locked',
+      baySpriteId: 'boss_s4_core_bay',
+      exposedSpriteId: 'boss_s4_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s4_shutter_left',
+        rightSpriteId: 'boss_s4_shutter_right',
+        pocketHalfWPx: 9,
+        maxVisibleH2x: 36,
+        retractFactor: 0.9,
+      },
+      coreLightRgb: [1, 0.64, 0.2],
+      coreLightRadius2x: 104,
+      coreLightIntensity: 0.48,
+      emitsTelegraph: true,
+    },
+    {
+      corePartId: 'boss_s4_twin_leviathan_core_r',
+      armorGroup: 1,
+      offsetX: 34,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s4_core_locked',
+      baySpriteId: 'boss_s4_core_bay',
+      exposedSpriteId: 'boss_s4_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s4_shutter_left',
+        rightSpriteId: 'boss_s4_shutter_right',
+        pocketHalfWPx: 9,
+        maxVisibleH2x: 36,
+        retractFactor: 0.9,
+      },
+      coreLightRgb: [1, 0.64, 0.2],
+      coreLightRadius2x: 104,
+      coreLightIntensity: 0.48,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s4_twin_leviathan_turret_fl', armorGroup: 0, activeFromPhase: 0, offsetX: -46, offsetY: 18,
+      liveSpriteId: 'boss_s4_turret_fl', wreckedSpriteId: 'boss_s4_turret_wreck', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s4_twin_leviathan_turret_rl', armorGroup: 0, activeFromPhase: 1, offsetX: -46, offsetY: -18,
+      liveSpriteId: 'boss_s4_turret_rl', wreckedSpriteId: 'boss_s4_turret_wreck_1', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s4_twin_leviathan_turret_fr', armorGroup: 1, activeFromPhase: 0, offsetX: 46, offsetY: 18,
+      liveSpriteId: 'boss_s4_turret_fr', wreckedSpriteId: 'boss_s4_turret_wreck_1', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s4_twin_leviathan_turret_rr', armorGroup: 1, activeFromPhase: 1, offsetX: 46, offsetY: -18,
+      liveSpriteId: 'boss_s4_turret_rr', wreckedSpriteId: 'boss_s4_turret_wreck', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+  ],
+  shadowParts: V8_SHADOWS,
+  trackRuts: V8_RUTS,
+  arcSocketOffsets: [[-46, 18], [-46, -18], [46, 18], [46, -18], [-34, 0], [34, 0]],
+  chainBlastPoints: V8_BLASTS,
+  enragePalette: { leftSurvivorRgb: [1, 0.52, 0.16], rightSurvivorRgb: [1, 0.78, 0.24], auraColor: V04_PRESENTATION.phaseAmber },
+  overlay: v8S4Overlay,
+  hulkWhole: true,
+};

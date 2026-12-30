@@ -1,12 +1,9 @@
-import { h01, mod, spriteWriter, type SpriteExtra } from './overlay';
+import { h01, mod, spriteWriter, type SpriteExtra, ENTRY_TICKS, HULK_AGE, clamp01, fireWriter, lampWriter } from './overlay';
 import type {
   BossAnimatedLayerSpec,
-  BossCoreVisualSpec,
-  BossJetOverdriveSpec,
   BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
-  BossPartVisualSpec,
   BossScarLayerSpec,
   BossShadowPartSpec,
   BossVisualSpec,
@@ -23,7 +20,7 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 // boom thrusters switch from blue cruise cones to long afterburners), engines failing one by one (smoking,
 // sputtering, flaming out and burning) as batteries, pylons and core damage tiers fall, contrails, lamps, the pylon
 // deck hatches opening, and the break-up: both booms and the citadel crown tear away and fall through the clouds.
-// Every sim part offset is unchanged; `k6InstallV8` swaps the spec's data behind the flag (flag off: the legacy data).
+// Every sim part offset is unchanged.
 
 /** v0.8 pack sprite ids are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -67,14 +64,10 @@ const BATTERIES: readonly (readonly [string, number, number])[] = [
   [FRONT[0], -52, 16], [FRONT[1], 52, 16], [REAR[0], -50, -18], [REAR[1], 50, -18],
 ];
 
-/** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
-const ENTRY_TICKS = 120;
 /** Jet-mode transformation: the wings sweep through their frames over this many ticks after phase 2 begins. */
 const SWEEP_TICKS = 30;
 /** The pylon deck hatches slide open over this many ticks. */
 const HATCH_TICKS = 20;
-/** Whole-hulk pass window (renderer `computeSplitHulkAlpha`: visible from 82, fading 125 → 155). */
-const HULK_AGE = 82;
 
 // ── v8 spec data ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -90,38 +83,8 @@ const V8_CHAIN_BLASTS: readonly (readonly [number, number])[] = [
   [-18, 52], [14, 64], [0, 20], [-16, -36], [18, -44], [0, -58], [-108, -4], [108, 0],
 ];
 
-function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisualSpec[] {
-  return legacy.map((c): BossCoreVisualSpec => ({
-    ...c,
-    ...(c.shutter ? { shutter: { ...c.shutter, pocketHalfWPx: 15, maxVisibleH2x: 56, retractFactor: 0.8 } } : {}),
-    coreLightRgb: [1.0, 0.7, 0.34],
-    coreLightRadius2x: 156,
-    coreLightIntensity: 0.56,
-  }));
-}
-const WING_PART_IDS: ReadonlySet<string> = new Set([...FRONT, ...REAR]);
-/** Same sockets; dead pylons leave their own snapped-mast wrecks, and detached wing guns hide once wrecked. */
-function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisualSpec[] {
-  return legacy.map((p) =>
-    p.partId === PYLONS[0] ? { ...p, wreckedSpriteId: sid('v8b_s6_pylon_wreck_l') }
-      : p.partId === PYLONS[1] ? { ...p, wreckedSpriteId: sid('v8b_s6_pylon_wreck_r') }
-        : WING_PART_IDS.has(p.partId) ? { ...p, hideWhenWrecked: true }
-          : p,
-  );
-}
-function v8Jet(legacy: BossJetOverdriveSpec | undefined): BossJetOverdriveSpec | undefined {
-  if (!legacy) return legacy;
-  return {
-    ...legacy,
-    overdriveLightRgb: [1.0, 0.6, 0.26],
-    overdriveLightIntensity: 0.62,
-    afterburnerOffsets: V8_S6_BOOMS.map(([x, y]) => [x, y - 4] as const),
-  };
-}
-
 // ── Overlay (render-only; pure stateless function of the frame's boss state) ───────────────────────────────────
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const a01 = (v: number): number => Math.round(clamp01(v) * 1000) / 1000;
 
 const pushSprite = spriteWriter('', a01);
@@ -151,45 +114,9 @@ function trail(
   }
 }
 
-function fire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'over',
-  alpha = 1,
-): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'v8b_s6_glow_amber', x, y - 6, 'top', ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  pushSprite(out, `v8b_s6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
-}
+const fire = fireWriter(pushSprite, { id: 'v8b_s6_', glowLayer: 'top', glowDy: 6 });
 
-function lamp(
-  out: BossOverlaySprite[],
-  id: 'red' | 'white' | 'green',
-  x: number,
-  y: number,
-  on: boolean,
-  glow = 1,
-  alpha = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'v8b_s6_lamp_off', x, y, 'top', alpha);
-    return;
-  }
-  pushSprite(out, `v8b_s6_lamp_${id}_on`, x, y, 'top', alpha);
-  pushSprite(
-    out,
-    id === 'red' ? 'v8b_s6_glow_red' : id === 'green' ? 'v8b_s6_glow_green' : 'v8b_s6_glow_lamp',
-    x,
-    y,
-    'top',
-    0.45 * glow * alpha,
-    true,
-  );
-}
+const lamp = lampWriter(pushSprite, { red: ['glow_red', 0.45], white: ['glow_lamp', 0.45], green: ['glow_green', 0.45] }, { id: 'v8b_s6_' });
 
 /**
  * Engine states [boom L, boom R, pod L, pod R]. Booms: 0 running, 1 smoking, 2 sputtering, 3 flamed out and burning.
@@ -788,23 +715,82 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
 // ── Install: v0.8 sky-dreadnought data ─────────────────────────────────────────────────────────────────────────────
 
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-
-/** Install the v0.8 Core S6 sky-dreadnought art fields onto `spec`. */
-export function k6InstallV8(spec: BossVisualSpec): void {
-  const s = spec as Mutable<BossVisualSpec>;
-  s.subsurfaceCue = false;
-  s.submergedHullAlpha = UNDERPASS_ALPHA;
-  s.submergedHullTint = UNDERPASS_TINT;
-  s.submergedHullScale = UNDERPASS_SCALE;
-  s.animatedLayers = V8_ANIMATED;
-  s.scarLayers = V8_SCARS;
-  s.cores = v8Cores(spec.cores);
-  s.parts = v8Parts(spec.parts);
-  s.shadowParts = V8_SHADOWS;
-  s.chainBlastPoints = V8_CHAIN_BLASTS;
-  const jet = v8Jet(spec.jetOverdrive);
-  if (jet !== undefined) s.jetOverdrive = jet;
-  s.overlay = v8S6Overlay;
-  s.hulkWhole = true;
-}
+/** Sector 6 airborne Otakebi. */
+export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s6_otakebi',
+  sectorId: 'sec_6_sky_citadel',
+  layer: 'air',
+  subsurfaceCue: false,
+  submergedHullAlpha: UNDERPASS_ALPHA,
+  submergedHullTint: UNDERPASS_TINT,
+  submergedHullScale: UNDERPASS_SCALE,
+  hullSpriteId: 'boss_s6_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s6_hulk_split',
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: [
+    {
+      corePartId: 'boss_s6_otakebi_core',
+      armorGroup: 0,
+      activeFromPhase: 2,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s6_core_locked',
+      baySpriteId: 'boss_s6_core_bay',
+      exposedSpriteId: 'boss_s6_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s6_shutter_left',
+        rightSpriteId: 'boss_s6_shutter_right',
+        pocketHalfWPx: 15,
+        maxVisibleH2x: 56,
+        retractFactor: 0.8,
+      },
+      coreLightRgb: [1, 0.7, 0.34],
+      coreLightRadius2x: 156,
+      coreLightIntensity: 0.56,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s6_otakebi_wing_fl', armorGroup: 0, activeFromPhase: 1, offsetX: -52, offsetY: 16,
+      liveSpriteId: 'boss_s6_wing_fl', wreckedSpriteId: 'boss_s6_turret_wreck', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_wing_fr', armorGroup: 0, activeFromPhase: 1, offsetX: 52, offsetY: 16,
+      liveSpriteId: 'boss_s6_wing_fr', wreckedSpriteId: 'boss_s6_turret_wreck_1', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_wing_rl', armorGroup: 0, activeFromPhase: 1, offsetX: -50, offsetY: -18,
+      liveSpriteId: 'boss_s6_wing_rl', wreckedSpriteId: 'boss_s6_turret_wreck_1', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_wing_rr', armorGroup: 0, activeFromPhase: 1, offsetX: 50, offsetY: -18,
+      liveSpriteId: 'boss_s6_wing_rr', wreckedSpriteId: 'boss_s6_turret_wreck', aimsAtPlayer: true, hideWhenWrecked: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_pylon_l', armorGroup: 0, activeFromPhase: 0, offsetX: -26, offsetY: 6,
+      liveSpriteId: 'boss_s6_pylon_l', wreckedSpriteId: 'v8b_s6_pylon_wreck_l', aimsAtPlayer: false,
+    },
+    {
+      partId: 'boss_s6_otakebi_pylon_r', armorGroup: 0, activeFromPhase: 0, offsetX: 26, offsetY: 6,
+      liveSpriteId: 'boss_s6_pylon_r', wreckedSpriteId: 'v8b_s6_pylon_wreck_r', aimsAtPlayer: false,
+    },
+  ],
+  shadowParts: V8_SHADOWS,
+  trackRuts: [],
+  arcSocketOffsets: [[-52, 16], [52, 16], [-50, -18], [50, -18], [-26, 6], [26, 6]],
+  chainBlastPoints: V8_CHAIN_BLASTS,
+  jetOverdrive: {
+    jetPhaseIndex: 1,
+    overdrivePhaseIndex: 2,
+    thrusterTickShift: 0,
+    overdriveLightRgb: [1, 0.6, 0.26],
+    overdriveLightIntensity: 0.62,
+    afterburnerOffsets: V8_S6_BOOMS.map(([x, y]) => [x, y - 4] as const),
+  },
+  overlay: v8S6Overlay,
+  hulkWhole: true,
+};

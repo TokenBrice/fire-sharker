@@ -5,10 +5,9 @@
  * Visual tile blitting is performed by `StageTileField` (subclass) from committed
  * stage tilesets & visual maps (`assets/tiles/<stage>/`, `assets/maps/<stage>.json`);
  * this base class retains all gameplay-facing semantic queries (`sampleSurface`,
- * `sampleSurfaceAtWorld`, `queryCanopiesNear`, `rawTileAt`, `waterCorridorBounds2x`,
- * scroll origin, and timeline observation).
+ * `sampleSurfaceAtWorld`, `rawTileAt`, scroll origin, and timeline observation).
  */
-import { RENDER_SCALE, RENDER_W } from '@content/display';
+import { RENDER_W } from '@content/display';
 import type { SectorTilemapDef, SemanticTileKind } from '@content/types';
 import type { BiomeSectorId, BiomeThemeDef } from '../biomes';
 import { PLAYFIELD_W } from '../palette';
@@ -21,7 +20,6 @@ import {
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainStamp,
-  type WaterCorridorBounds2x,
 } from './types';
 
 export const TILEMAP_COLS = 20;
@@ -33,34 +31,6 @@ export const DEFAULT_TILE_ROW_HEIGHT_PX = 16;
 export const TILE_FLIP_H_BIT = 0x80;
 export const TILE_KIND_MASK = 0x7f;
 export const MAX_SEMANTIC_TILE_KIND = 24;
-
-export const SEMANTIC_TILE_KIND = {
-  WATER_DEEP: 0,
-  WATER_SHALLOW: 1,
-  COAST_SAND: 2,
-  GRASS: 3,
-  FOREST: 4,
-  ROAD_V: 5,
-  ROAD_H: 6,
-  BRIDGE: 7,
-  CLIFF: 8,
-  TARMAC: 9,
-  RUNWAY: 10,
-  CITY_BLOCK: 11,
-  DESERT_SAND: 12,
-  ICE_SHEET: 13,
-  STEEL_DECK: 14,
-  FOUNDRY_FLOOR: 15,
-  FORTRESS_WALL: 16,
-  HANGAR_BLUE: 17,
-  OVERPASS: 18,
-  ROCK_RUBBLE: 19,
-  CHASM: 20,
-  RAIL_TRACK: 21,
-  DIRT: 22,
-  BUNKER: 23,
-  PIPELINE: 24,
-} as const satisfies Record<string, SemanticTileKind>;
 
 const EMPTY_BRIDGE_KINDS: readonly BridgeKind[] = [];
 const FOREST_CANOPY_CACHE_SIZE = 64;
@@ -136,8 +106,6 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
   readonly tilemap: SectorTilemapDef;
   readonly rows: number;
   readonly rowHeightPx: number;
-  readonly tileH2x: number;
-  readonly hasWaterTiles: boolean;
   readonly waterSurface: SurfaceKind;
 
   private readonly tiles: Uint8Array | readonly number[];
@@ -166,19 +134,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
       Number.isFinite(tilemap.rowHeightPx) && tilemap.rowHeightPx > 0
         ? Math.max(1, Math.round(tilemap.rowHeightPx))
         : DEFAULT_TILE_ROW_HEIGHT_PX;
-    this.tileH2x = this.rowHeightPx * RENDER_SCALE;
     this.tiles = tilemap.tiles;
-
-    let foundWater = false;
-    const totalCells = Math.min(this.rows * TILEMAP_COLS, this.tiles.length);
-    for (let i = 0; i < totalCells; i++) {
-      const k = decodeTileKind(this.tiles[i] ?? 0);
-      if (k === 0 || k === 1) {
-        foundWater = true;
-        break;
-      }
-    }
-    this.hasWaterTiles = foundWater;
 
     this.canopyCache = new Array<ForestCanopyRowCache>(FOREST_CANOPY_CACHE_SIZE);
     for (let i = 0; i < FOREST_CANOPY_CACHE_SIZE; i++) {
@@ -196,10 +152,6 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
 
   get supportedBridgeKinds(): readonly BridgeKind[] {
     return EMPTY_BRIDGE_KINDS;
-  }
-
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    return null;
   }
 
   getLedgerRevision(): number {
@@ -326,37 +278,6 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
   ): number {
     out.length = 0;
     return 0;
-  }
-
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainStamp[],
-  ): number {
-    out.length = 0;
-    if (this.rows <= 0) return 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const localWorldY = worldY - this.scrollOriginPx;
-    const searchPad = Math.max(0, radiusPx) + MAX_FOREST_CANOPY_RADIUS;
-    const minRow = Math.max(0, Math.floor((localWorldY - searchPad) / this.rowHeightPx));
-    const maxRow = Math.min(this.rows - 1, Math.floor((localWorldY + searchPad) / this.rowHeightPx));
-    if (minRow > maxRow) return 0;
-
-    for (let row = minRow; row <= maxRow; row++) {
-      const stamps = this.getForestCanopyRow(row);
-      for (let i = 0; i < stamps.length; i++) {
-        const s = stamps[i]!;
-        const dx = s.x - screenX;
-        const dy = s.worldY - worldY;
-        const rSum = radiusPx + s.radius;
-        if (dx * dx + dy * dy <= rSum * rSum) {
-          out.push(s);
-        }
-      }
-    }
-    return out.length;
   }
 
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {

@@ -9,19 +9,24 @@ import { paintC10 } from './c10';
 
 export type ArenaRow = (row: Uint8Array, y: number) => void;
 
-export const CLASSIC_ARENAS: Readonly<Partial<Record<string, ArenaRow>>> = {
-  classic_s2: paintC2,
-  classic_s3: paintC3,
-  classic_s4: paintC4,
-  classic_s5: paintC5,
-  classic_s6: paintC6,
-  classic_s7: paintC7,
-  classic_s8: paintC8,
-  classic_s9: paintC9,
-  classic_s10: paintC10,
-};
+/** Every authored Classic boss arena. `sea` marks a floor with animated water, which the sea overlay revisits. */
+const ARENAS: readonly { readonly stageId: string; readonly paint: ArenaRow; readonly sea: boolean }[] = [
+  { stageId: 'classic_s2', paint: paintC2, sea: true },
+  { stageId: 'classic_s3', paint: paintC3, sea: true },
+  { stageId: 'classic_s4', paint: paintC4, sea: true },
+  { stageId: 'classic_s5', paint: paintC5, sea: false },
+  { stageId: 'classic_s6', paint: paintC6, sea: false },
+  { stageId: 'classic_s7', paint: paintC7, sea: true },
+  { stageId: 'classic_s8', paint: paintC8, sea: true },
+  { stageId: 'classic_s9', paint: paintC9, sea: false },
+  { stageId: 'classic_s10', paint: paintC10, sea: false },
+];
+
+export const CLASSIC_ARENAS: Readonly<Partial<Record<string, ArenaRow>>> = Object.fromEntries(
+  ARENAS.map(({ stageId, paint }) => [stageId, paint]),
+);
 
 // The sea overlay revisits 376 logical rows whenever the weave changes.
 // Keep those bands hot, including partially visible tiles at both ends.
-export const SEA_ARENAS = new Set(['classic_s2', 'classic_s3', 'classic_s4', 'classic_s7', 'classic_s8']);
+export const SEA_ARENAS: ReadonlySet<string> = new Set(ARENAS.filter(({ sea }) => sea).map(({ stageId }) => stageId));
 export const EXTRA_SEA_BANDS = 18;

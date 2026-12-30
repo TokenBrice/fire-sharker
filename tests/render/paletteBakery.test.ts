@@ -116,8 +116,8 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('code-painted Core bakery & geometry contracts', () => {
-  it('bakes all 65 surviving Core 2× sprites + v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
-    expect(CORE_SPRITE_IDS).toHaveLength(65);
+  it('bakes all 53 surviving Core 2× sprites + v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
+    expect(CORE_SPRITE_IDS).toHaveLength(53);
     expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 
     const coreOnly = bakeCoreSprites({ includeNormals: false, includeV8Fx: false });
@@ -156,8 +156,6 @@ describe('code-painted Core bakery & geometry contracts', () => {
       napalm_scorch_1: [48, 48],
       fx_sea_wake_0: [44, 20],
       fx_sea_wake_1: [44, 20],
-      fx_emp_ring: [128, 128],
-      fx_napalm_barrage_plume: [48, 48],
       bullet_enemy_orb: [16, 16],
       bullet_enemy_orb_hc: [20, 20],
       bullet_enemy_med: [20, 20],
@@ -198,17 +196,6 @@ describe('code-painted Core bakery & geometry contracts', () => {
     expect(BANK_TRANSFORMS[0]).toEqual({ leftScale: 1, rightScale: 1, rollTilt: 0 });
     expect(bankSideScale(-1, -2)).toBeLessThan(bankSideScale(1, -2));
     expect(bankSideScale(1, 2)).toBeLessThan(bankSideScale(-1, 2));
-
-    // Procedural KX-6 Cobalt Glaive fallback banks (56×22 native 2× = 28×11 logical) with exact 0-px P1/P2 alpha parity (D-059).
-    for (const bank of banks) {
-      const p1 = baked.get(planeSpriteId('wpn_chakram', 0, bank))!;
-      const p2 = baked.get(planeSpriteId('wpn_chakram', 1, bank))!;
-      expect([p1.width, p1.height, p1.pixelScale, p1.layer]).toEqual([56, 22, 2, 'L3_AirUnits']);
-      expect([p2.width, p2.height, p2.pixelScale, p2.layer]).toEqual([56, 22, 2, 'L3_AirUnits']);
-      let alphaDiffs = 0;
-      for (let i = 3; i < p1.rgba.length; i += 4) if (p1.rgba[i] !== p2.rgba[i]) alphaDiffs++;
-      expect(alphaDiffs, `plane_chakram bank ${bank} P1/P2 alpha parity`).toBe(0);
-    }
 
     for (const weaponId of WEAPON_PLANE_ORDER) {
       expect(PLANE_PROPULSION[weaponId].kind).toBe(PLANE_HULLS[weaponId].propulsion.kind);
@@ -353,7 +340,6 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
     }
     expect(bullets.map((b) => b.id).sort()).toEqual(expectedBulletIds.sort());
     for (const b of bullets) {
-      expect(b.normalRgba, `${b.id} unlit`).toBeUndefined();
       expect(b.emissiveRgba, `${b.id} unlit`).toBeUndefined();
       let white = 0;
       let magenta = 0;

@@ -1,9 +1,8 @@
-import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter, ENTRY_TICKS, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from '../bossVisualsCore/overlay';
 import { BOSS_C8_CARRIER } from '@content/classic/bosses/c8Carrier';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossScarLayerSpec,
@@ -12,7 +11,6 @@ import type {
 } from '../bossVisuals';
 import { V03_LIVING } from '../palette';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from './shared';
 
 /** v0.8 pack sprite ids (assets/sprites/c8-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -48,8 +46,6 @@ export const V8_C8_LIFTS: readonly (readonly [string, number, number])[] = [
   ['boss_c8_carrier_hatch_fl', -46, 58], ['boss_c8_carrier_hatch_fr', 46, 58],
   ['boss_c8_carrier_hatch_rl', -46, -58], ['boss_c8_carrier_hatch_rr', 46, -58],
 ];
-/** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
-const ENTRY_TICKS = 120;
 
 const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
 const V8_SCARS: readonly BossScarLayerSpec[] = [
@@ -80,32 +76,11 @@ const V8_BLASTS = makeChainBlastPoints(62, 240);
 
 const emit = spriteWriter('', alpha => alpha, { round: false });
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
-function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.55), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
-  }
-}
+const puffs = puffWriter(emit, { sink: 0.55 });
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
-  if (alpha <= 0) return;
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c8_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(out, `v8b_c8_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
-}
+const fire = fireWriter(emit, { id: 'v8b_c8_', skipHidden: true });
 
-function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
-  if (!on) {
-    emit(out, 'v8b_c8_lamp_off', x, y, 'top');
-    return;
-  }
-  emit(out, `v8b_c8_lamp_${id}_on`, x, y, 'top');
-  emit(out, id === 'red' ? 'v8b_c8_glow_red' : id === 'amber' ? 'v8b_c8_glow_amber' : 'v8b_c8_glow_lamp', x, y, 'top', (id === 'amber' ? 0.3 : 0.4) * glow, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.4], white: ['glow_lamp', 0.4], green: ['glow_lamp', 0.4], amber: ['glow_amber', 0.3] }, { id: 'v8b_c8_' });
 
 /** Render-side memory of each elevator's last shutter flip: [open, time of the flip]. */
 const liftMemory = new Map<string, { open: boolean; since: number }>();

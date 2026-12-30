@@ -64,9 +64,7 @@ import {
 } from '@render/palette';
 import {
   AIR_SHADOW_ALPHA,
-  BOSS_FORM_PIP_BAND_MAX_Y_LOGICAL,
   PixiRenderer,
-  drawBossFormPips,
   resolveBossOverlaySpriteFrame,
   type V8BossRuntimeRead,
 } from '@render/renderer';
@@ -130,25 +128,6 @@ function collectPathLineTos(path: PathLike | undefined): [number, number][] {
     }
   }
   return out;
-}
-
-function maxDrawY(g: Graphics): number {
-  let maxY = -Infinity;
-  for (const ins of g.context.instructions) {
-    if (ins.action !== 'fill' && ins.action !== 'stroke') continue;
-    const path = (ins.data as { path?: { instructions?: readonly { action: string; data: readonly number[] }[] } })?.path;
-    if (!path?.instructions) continue;
-    for (const cmd of path.instructions) {
-      if (cmd.action === 'rect') {
-        const y = cmd.data[1] ?? 0;
-        const h = cmd.data[3] ?? 0;
-        maxY = Math.max(maxY, y + h);
-      } else if (cmd.action === 'moveTo' || cmd.action === 'lineTo') {
-        maxY = Math.max(maxY, cmd.data[1] ?? 0);
-      }
-    }
-  }
-  return maxY;
 }
 
 function makeSprite(id: string, w = 16, h = 16, layer: 'L2_GroundUnits' | 'L3_AirUnits' = 'L2_GroundUnits'): RawBakedSprite {
@@ -632,18 +611,8 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
     }
   });
 
-  it('keeps pure drawBossFormPips helper valid and removes occluded canvas pip rendering from L8_InWorldHUD', () => {
+  it('draws no occluded canvas form pips in L8_InWorldHUD', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const g = new Graphics();
-    drawBossFormPips(g, 0, 1, 1, false, 0);
-    expect(collectDrawStyles(g)).toHaveLength(0);
-
-    drawBossFormPips(g, 1, 3, 0.5, false, 12);
-    const styles = collectDrawStyles(g);
-    expect(styles.length).toBeGreaterThanOrEqual(6);
-    for (const st of styles) assertZeroForbiddenMagenta(st.color, 'multi-form boss pip');
-    expect(maxDrawY(g)).toBeLessThanOrEqual(BOSS_FORM_PIP_BAND_MAX_Y_LOGICAL * S);
-
     // Live PixiRenderer L8_InWorldHUD must NOT draw occluded canvas form pips behind DOM .fs-boss-strip
     const sectorId: SectorId = 'sec_1_emerald_foothills';
     const renderer = createHeadlessRenderer(sectorId, [makeSprite('boss_s1_hull', 32, 32)]);

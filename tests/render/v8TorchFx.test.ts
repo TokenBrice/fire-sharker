@@ -24,7 +24,6 @@ import {
   V8_TORCH_CINDER_IDS,
   V8_TORCH_GOUT_DIMS,
   V8_TORCH_GOUT_IDS,
-  V8_TORCH_LANCE_IDS,
   V8_TORCH_MUZZLE_T1_IDS,
   V8_TORCH_MUZZLE_T2_IDS,
   V8_TORCH_MUZZLE_T3_IDS,
@@ -164,7 +163,6 @@ describe('wave4 x2 — D-098 Iron Bastion gunmetal+brass FX & Overhaul variants'
       // p1: directional teardrop/crescent gouts are never square/circular (taller than wide)
       expect(gh).toBeGreaterThan(gw);
     });
-    check(V8_TORCH_LANCE_IDS, 8, 18, 'L4_PlayerFire');
     check(V8_TORCH_ORB_IDS, 13, 13, 'L4_PlayerFire');
     check(V8_TORCH_CINDER_IDS, 5, 9, 'L4_PlayerFire');
     check(V8_TORCH_AEGIS_IDS, 11, 13, 'L4_PlayerFire');
@@ -191,7 +189,7 @@ describe('wave4 x2 — D-098 Iron Bastion gunmetal+brass FX & Overhaul variants'
       // Ignition frame is compact; the rolling frames are at least 2× its mass.
       expect(opaqueCount(baked.get(ids[3]!)!)).toBeGreaterThanOrEqual(2 * opaqueCount(baked.get(ids[0]!)!));
     }
-    for (const id of [...V8_TORCH_LANCE_IDS, ...V8_TORCH_ORB_IDS, ...V8_TORCH_MUZZLE_T3_IDS, ...V8_SPREAD_FUSE_C_IDS]) {
+    for (const id of [...V8_TORCH_ORB_IDS, ...V8_TORCH_MUZZLE_T3_IDS, ...V8_SPREAD_FUSE_C_IDS]) {
       expect(alphaHoles(baked.get(id)!), `${id} holes`).toBe(0);
     }
     // Hot frames carry a pure-white core; the cooled frame does not (reads Iron Bastion gunmetal+brass smoke/cinder).

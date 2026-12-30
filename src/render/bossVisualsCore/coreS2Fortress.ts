@@ -1,22 +1,17 @@
-import { h01, mod, spriteWriter } from './overlay';
+import { h01, mod, spriteWriter, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from './overlay';
 import type {
   BossAnimatedLayerSpec,
-  BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
-  BossPartVisualSpec,
   BossScarLayerSpec,
   BossShadowPartSpec,
   BossVisualSpec,
 } from '../bossVisuals';
-import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 import type { SpriteId } from '../sprites/proceduralBakery';
 
 // v0.8 k2 — Core Sector 2 boss `boss_s2_dreadnought` ("S-2 Dreadnought", Azure Armada) rebuilt as a brutal armoured sea
 // fortress / monitor (assets/sprites/core-s2-boss, tools/spritegen/buildCoreS2Boss.ts):
-// `withCoreS2V8` wraps the legacy spec in src/render/bossVisuals.ts with getters that return the legacy data unchanged
-// while the flag is off (byte-identical) and this rig while it is on. Sim part offsets are never moved:
+// Sim part offsets are never moved:
 //   core (0,0) · twin turrets fl/fr (±36,18), rl/rr (±38,-16) · missile batteries aa_l/aa_r (±18,-22).
 // The render-only overlay adds the wash (bow wave, side wash, twin-screw and pontoon wakes), mast radar, secondary
 // mounts traversing, missile hatch doors cycling, navigation and warning lamps, uptake smoke, damage fires by tier,
@@ -73,88 +68,15 @@ const V8_SHADOWS: readonly BossShadowPartSpec[] = [
 ];
 const V8_BLASTS = makeChainBlastPoints(90, 100);
 
-function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisualSpec[] {
-  return legacy.map((c) => ({
-    ...c,
-    shutter: { leftSpriteId: 'boss_s2_shutter_left', rightSpriteId: 'boss_s2_shutter_right', pocketHalfWPx: 14, maxVisibleH2x: 48, retractFactor: 0.84 },
-    // reactor-orange instead of the legacy cyan (cyan would sit inside the pilot's aqua shot colour)
-    coreLightRgb: [1.0, 0.56, 0.2] as const,
-    coreLightRadius2x: 140,
-    coreLightIntensity: 0.58,
-  }));
-}
-/** The missile batteries are fixed launchers (their hatch doors animate in the overlay); the turrets keep aiming. */
-function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisualSpec[] {
-  return legacy.map((p) => (V8_CS2_BATTERIES.some(([id]) => id === p.partId)
-    ? { ...p, aimsAtPlayer: false, wreckedSpriteId: sid(`${P}battery_wreck`) }
-    : p));
-}
-
 // ── Overlay (render-only; pure stateless function of the frame's boss state; zero module-level mutable state) ─────
 
 const pushSprite = spriteWriter(P);
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
-function puffs(
-  out: BossOverlaySprite[],
-  prefix: string,
-  frames: number,
-  x: number,
-  y: number,
-  time: number,
-  n: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  rise: number,
-  drift: number,
-  tint = 0xffffff,
-): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    pushSprite(out, `${prefix}_${k}`, x + age * drift + (j - 0.5) * 4, y - age * rise + age * 0.55, layer, {
-      alpha: alpha * (k >= frames - 2 ? 0.7 : 1),
-      tint,
-    });
-  }
-}
+const puffs = puffWriter(pushSprite, { sink: 0.55 });
 
-function fire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'over',
-): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'glow_amber', x, y - 4, layer, {
-    alpha: (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed),
-    additive: true,
-  });
-  pushSprite(out, `${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
-}
+const fire = fireWriter(pushSprite);
 
-function lamp(
-  out: BossOverlaySprite[],
-  id: 'red' | 'white' | 'green',
-  x: number,
-  y: number,
-  on: boolean,
-  glow = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `lamp_${id}_on`, x, y, 'top');
-  pushSprite(out, id === 'red' ? 'glow_red' : 'glow_lamp', x, y, 'top', { alpha: 0.4 * glow, additive: true });
-}
+const lamp = lampWriter(pushSprite, { red: ['glow_red', 0.4], white: ['glow_lamp', 0.4], green: ['glow_lamp', 0.4] });
 
 /** Direction frame (0 west .. 4 south .. 8 east) for a slow render-only sweep over one beam. */
 function sweepDir(t: number, i: number, side: -1 | 1): number {
@@ -586,24 +508,70 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
 
 // ── Spec builder: v0.8 sea-fortress data ───────────────────────────────────────────────────────────────────────────
 
-export function withCoreS2V8(base: BossVisualSpec): BossVisualSpec {
-  return {
-    bossId: base.bossId,
-    sectorId: base.sectorId,
-    layer: base.layer,
-    hullSpriteId: base.hullSpriteId,
-    hullOffsetX: base.hullOffsetX,
-    hullOffsetY: base.hullOffsetY,
-    splitHulkSpriteId: base.splitHulkSpriteId,
-    animatedLayers: V8_ANIMATED,
-    scarLayers: V8_SCARS,
-    cores: v8Cores(base.cores),
-    parts: v8Parts(base.parts),
-    shadowParts: V8_SHADOWS,
-    trackRuts: base.trackRuts,
-    arcSocketOffsets: base.arcSocketOffsets,
-    chainBlastPoints: V8_BLASTS,
-    overlay: v8CoreS2Overlay,
-    hulkWhole: true,
-  };
-}
+/** Sector 2 Azure Armada sea fortress. */
+export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s2_dreadnought',
+  sectorId: 'sec_2_azure_armada',
+  layer: 'ground',
+  hullSpriteId: 'boss_s2_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s2_hulk_split',
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: [
+    {
+      corePartId: 'boss_s2_dreadnought_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s2_core_locked',
+      baySpriteId: 'boss_s2_core_bay',
+      exposedSpriteId: 'boss_s2_core_exposed',
+      // reactor-orange light (cyan would sit inside the pilot's aqua shot colour)
+      shutter: {
+        leftSpriteId: 'boss_s2_shutter_left',
+        rightSpriteId: 'boss_s2_shutter_right',
+        pocketHalfWPx: 14,
+        maxVisibleH2x: 48,
+        retractFactor: 0.84,
+      },
+      coreLightRgb: [1, 0.56, 0.2],
+      coreLightRadius2x: 140,
+      coreLightIntensity: 0.58,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s2_dreadnought_turret_fl', armorGroup: 0, activeFromPhase: 0, offsetX: -36, offsetY: 18,
+      liveSpriteId: 'boss_s2_turret_fl', wreckedSpriteId: 'boss_s2_turret_wreck', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_turret_fr', armorGroup: 0, activeFromPhase: 0, offsetX: 36, offsetY: 18,
+      liveSpriteId: 'boss_s2_turret_fr', wreckedSpriteId: 'boss_s2_turret_wreck_1', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_turret_rl', armorGroup: 0, activeFromPhase: 1, offsetX: -38, offsetY: -16,
+      liveSpriteId: 'boss_s2_turret_rl', wreckedSpriteId: 'boss_s2_turret_wreck_1', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_turret_rr', armorGroup: 0, activeFromPhase: 1, offsetX: 38, offsetY: -16,
+      liveSpriteId: 'boss_s2_turret_rr', wreckedSpriteId: 'boss_s2_turret_wreck', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_aa_l', armorGroup: 0, activeFromPhase: 2, offsetX: -18, offsetY: -22,
+      liveSpriteId: 'boss_s2_aa_l', wreckedSpriteId: 'v8b_cs2_battery_wreck', aimsAtPlayer: false,
+    },
+    {
+      partId: 'boss_s2_dreadnought_aa_r', armorGroup: 0, activeFromPhase: 2, offsetX: 18, offsetY: -22,
+      liveSpriteId: 'boss_s2_aa_r', wreckedSpriteId: 'v8b_cs2_battery_wreck', aimsAtPlayer: false,
+    },
+  ],
+  shadowParts: V8_SHADOWS,
+  trackRuts: [],
+  arcSocketOffsets: [[-36, 18], [36, 18], [-38, -16], [38, -16], [-18, -22], [18, -22]],
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8CoreS2Overlay,
+  hulkWhole: true,
+};

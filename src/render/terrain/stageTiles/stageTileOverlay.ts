@@ -35,22 +35,9 @@ export function landmarkSpriteId(mapId: string, prefix = 'v8p_lm_'): string {
 }
 
 /**
- * Landmark art lookup by map id: the sprite-pack entry loaded into the atlas wins (the v0.8 pack loader), otherwise
- * the overlay's own copy of the kit's landmark pack once it has loaded.
+ * Landmark art lookup by pack sprite id into `out`: the sprite-pack entry loaded into the atlas wins (the v0.8 pack
+ * loader), otherwise the overlay's own copy of the kit's landmark pack once it has loaded.
  */
-export function resolveLandmarkTexture(
-  mapId: string,
-  atlas: SpriteAtlas | null,
-  ownPack: (spriteId: string) => Texture | null,
-  prefix?: string,
-): { texture: Texture; scale: number } | null {
-  const id = landmarkSpriteId(mapId, prefix);
-  if (atlas?.has(id)) return { texture: atlas.get(id), scale: RENDER_SCALE / atlas.entry(id).pixelScale };
-  const t = ownPack(id);
-  return t ? { texture: t, scale: RENDER_SCALE } : null;
-}
-
-/** Zero-allocation scratch-writing variant of `resolveLandmarkTexture` for the per-frame overlay loop. */
 function resolveLandmarkTextureInto(
   spriteId: string,
   atlas: SpriteAtlas | null,
@@ -105,10 +92,6 @@ function convertLandmarkAlpha(pixels: Uint8ClampedArray, premultiply: boolean): 
     for (let c = i; c < i + 3; c++) pixels[c] = pixels[c]! * factor;
   }
 }
-
-type ReusableLandmarkField = {
-  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[], reuse?: boolean): number;
-};
 
 export class StageTileOverlay {
   readonly container = new Container({ label: 'L0c_StageTileOverlay' });
@@ -529,7 +512,7 @@ export class StageTileOverlay {
     const top = scrollPx - this.field.originLogicalPx; // stage-local worldY at the bottom edge of the screen
     this.updateSea(top, tick);
 
-    const visibleCount = (this.field as unknown as ReusableLandmarkField).queryVisibleLandmarks(
+    const visibleCount = this.field.queryVisibleLandmarks(
       top - 8,
       top + PLAYFIELD_H + 8,
       this.landmarkScratch,

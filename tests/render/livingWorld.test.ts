@@ -72,7 +72,6 @@ import {
 import type {
   SurfaceKind,
   TerrainBridgeAnchor,
-  TerrainCanopyStamp,
   TerrainSurfaceSampler,
 } from '@render/terrain/types';
 import { RUNTIME_COLORS, VfxSystem } from '@render/vfx';
@@ -122,12 +121,10 @@ function deepFreeze<T>(obj: T, seen = new WeakSet<object>()): T {
 interface MockSamplerOptions {
   surfaceAt?: (x: number, y: number, scrollPx: number) => SurfaceKind;
   bridges?: TerrainBridgeAnchor[];
-  canopies?: TerrainCanopyStamp[];
 }
 
 function createMockSampler(opts: MockSamplerOptions = {}): TerrainSurfaceSampler {
   const bridges = opts.bridges ?? [];
-  const canopies = opts.canopies ?? [];
   return {
     sampleSurface(x, y, scrollPx): SurfaceKind {
       return opts.surfaceAt ? opts.surfaceAt(x, y, scrollPx) : 'turf';
@@ -142,20 +139,6 @@ function createMockSampler(opts: MockSamplerOptions = {}): TerrainSurfaceSampler
         }
       }
       return null;
-    },
-    queryCanopiesNear(x, y, scrollPx, radiusPx, out): number {
-      let n = 0;
-      for (const c of canopies) {
-        const screenY = scrollPx + PLAYFIELD_H - c.worldY;
-        const dx = x - c.x;
-        const dy = y - screenY;
-        const maxR = radiusPx + c.radius;
-        if (dx * dx + dy * dy <= maxR * maxR) {
-          out[n++] = c;
-        }
-      }
-      out.length = n;
-      return n;
     },
     observeTimeline(): void {
       // no-op
@@ -280,7 +263,6 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
 
     const sampler = createMockSampler({
       bridges: [{ id: 1, worldY: 600 + PLAYFIELD_H - 160, centerX: 180, spanW: 36, spanH: 20, kind: 'road' }],
-      canopies: [{ id: 11, worldY: 600 + PLAYFIELD_H - 160, x: 185, radius: 10, variant: 0 }],
     });
     const vfx = new VfxSystem(world.runSeed, {}, sampler);
     const vfxRngBefore = vfx.rng.state;
@@ -291,7 +273,6 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
 
     expect(vfx.rng.state).not.toBe(vfxRngBefore);
     expect(vfx.living.destroyedBridgeIds.has(1)).toBe(true);
-    expect(vfx.living.charredCanopyIds.has(11)).toBe(true);
     expect(vfx.living.recoil.has(enemyUid)).toBe(false); // decayed after 30 steps
     expect(computeStateHash(world)).toBe(hashBefore);
     expect(JSON.stringify(serializeWorldState(world))).toBe(serialBefore);
@@ -304,7 +285,6 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
     const world = makeWorld(7);
     const sampler = createMockSampler({
       bridges: [{ id: 9, worldY: PLAYFIELD_H - 120, centerX: 90, spanW: 32, spanH: 18, kind: 'road' }],
-      canopies: [{ id: 21, worldY: PLAYFIELD_H - 120, x: 92, radius: 8, variant: 0 }],
     });
     const vfx = new VfxSystem(world.runSeed, {}, sampler);
 
@@ -325,7 +305,6 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
 
     expect(vfx.living.activeHuskCount()).toBe(1);
     expect(vfx.living.destroyedBridgeIds.size).toBe(1);
-    expect(vfx.living.charredCanopyIds.size).toBe(1);
     expect(vfx.living.train.active).toBe(true);
     expect(vfx.debris.some((d) => d.active)).toBe(true);
     expect(vfx.waterFx.some((w) => w.active)).toBe(true);
@@ -341,7 +320,6 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
 
     expect(vfx.living.activeHuskCount()).toBe(0);
     expect(vfx.living.destroyedBridgeIds.size).toBe(0);
-    expect(vfx.living.charredCanopyIds.size).toBe(0);
     expect(vfx.living.train.active).toBe(false);
     // Outer VFX pools are 100% cleared with zero leaked particles from the previous sortie
     expect(vfx.debris.some((d) => d.active)).toBe(false);
@@ -554,10 +532,10 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     }
   });
 
-  it('spawns cyan-grey water geyser + concentric ripple instead of crater/husk over water when biome.waterKillGeysers is true', () => {
+  it('spawns cyan-grey water geyser + concentric ripple instead of crater/husk over water', () => {
     const waterSampler = createMockSampler({ surfaceAt: () => 'water' });
 
-    // Sector 1 (`emerald_foothills`): waterKillGeysers === true
+    // Sector 1 (`emerald_foothills`)
     const w1 = makeWorld(14, 'sec_1_emerald_foothills');
     const vfx1 = new VfxSystem(w1.runSeed, {}, waterSampler);
     const ev1 = pushEvent(w1.events, 'enemy_destroyed', w1.tick, 0)!;
@@ -579,7 +557,7 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
       expect(w.foamColor).toBe(V03_LIVING.geyserFoam);
     }
 
-    // Sector 2 (`ocean_fleet`): waterKillGeysers === true -> spawns geyser + ripple, still no crater/husk
+    // Sector 2 (`ocean_fleet`): spawns geyser + ripple, still no crater/husk
     const w2 = makeWorld(14, 'sec_2_azure_armada');
     const vfx2 = new VfxSystem(w2.runSeed, {}, waterSampler);
     const ev2 = pushEvent(w2.events, 'enemy_destroyed', w2.tick, 0)!;
@@ -833,18 +811,12 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     expect(debris.every((d) => d.y >= 6 && d.y <= 14)).toBe(true);
   });
 
-  it('collapses intact bridges (4 girders + twin water geysers & ripples), chars canopies within 24px, and prunes off-screen', () => {
+  it('collapses intact bridges (4 girders + twin water geysers & ripples), and prunes off-screen', () => {
     const scroll0 = 400;
     const bridgeWorldY = scroll0 + PLAYFIELD_H - 180; // screenY = 180
-    const nearCanopyWorldY = scroll0 + PLAYFIELD_H - 170; // screenY = 170 (10px away)
-    const farCanopyWorldY = scroll0 + PLAYFIELD_H - 100; // screenY = 100 (80px away)
 
     const sampler = createMockSampler({
       bridges: [{ id: 101, worldY: bridgeWorldY, centerX: 40, spanW: 36, spanH: 18, kind: 'road' }],
-      canopies: [
-        { id: 201, worldY: nearCanopyWorldY, x: 46, radius: 8, variant: 0 },
-        { id: 202, worldY: farCanopyWorldY, x: 200, radius: 8, variant: 1 },
-      ],
     });
 
     const world = makeWorld(30);
@@ -860,8 +832,6 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     vfx.ingestEvents(world.events, world);
 
     expect(vfx.living.destroyedBridgeIds.has(101)).toBe(true);
-    expect(vfx.living.charredCanopyIds.has(201)).toBe(true);
-    expect(vfx.living.charredCanopyIds.has(202)).toBe(false);
 
     // 4 spinning steel bridge girders + 1 large-kill debris girder shard + twin geysers + twin concentric ripples
     const girders = vfx.debris.filter((d) => d.active && d.kind === 'girder');
@@ -882,14 +852,12 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     world.timeline.totalScrollPxFx = (bridgeWorldY + 119) * FX_SCALE;
     vfx.observeWorld(world);
     expect(vfx.living.destroyedBridgeIds.has(101)).toBe(true);
-    expect(vfx.living.charredCanopyIds.has(201)).toBe(true);
 
     // Pruned once worldY < scrollPx - 120
     world.tick = 3;
-    world.timeline.totalScrollPxFx = (nearCanopyWorldY + 125) * FX_SCALE;
+    world.timeline.totalScrollPxFx = (bridgeWorldY + 125) * FX_SCALE;
     vfx.observeWorld(world);
     expect(vfx.living.destroyedBridgeIds.has(101)).toBe(false);
-    expect(vfx.living.charredCanopyIds.has(201)).toBe(false);
   });
 
   it('drives the decorative Armored Freight Train in Sector 1 Seg 5–6 and emits gentle locomotive steam puffs', () => {
@@ -1377,11 +1345,10 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     expect(vfxCloud.living.activeHuskCount()).toBe(0);
     expect(vfxCloud.waterFx.filter((w) => w.active)).toHaveLength(0);
 
-    // 3. Ocean Fleet (`hasRiverGorge: false`, `hasDestructibleBridges: true`, `waterKillGeysers: true`):
+    // 3. Ocean Fleet (`hasRiverGorge: false`, `hasDestructibleBridges: true`):
     //    sea_causeway bridges still collapse cleanly and spawn water geysers + girders
     expect(BIOME_THEMES.ocean_fleet.hasRiverGorge).toBe(false);
     expect(BIOME_THEMES.ocean_fleet.hasDestructibleBridges).toBe(true);
-    expect(BIOME_THEMES.ocean_fleet.waterKillGeysers).toBe(true);
     const seaSampler = createMockSampler({
       surfaceAt: () => 'water',
       bridges: [{ id: 501, worldY: PLAYFIELD_H - 160, centerX: 135, spanW: 38, spanH: 20, kind: 'sea_causeway' }],

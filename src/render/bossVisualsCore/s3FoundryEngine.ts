@@ -10,23 +10,18 @@
 // The sim parts never move: the core sits at (0,0) and the turrets at (±28, ±20) exactly as src/content/bosses.ts
 // puts them. Everything else is render-only. The boss keeps station while the ground scrolls under it, so the engine
 // is drawn as driving along the rails: wheels roll, rods and pistons stroke, its slag trail and smoke drift astern.
-//
-// `installCoreS3V8Art(spec)` turns the art fields of the legacy S3 spec into getters that return the legacy data with
-// this v0.8 rig's data directly. New fields are non-enumerable.
 
-import { h01, mod, spriteWriter } from './overlay';
+import { h01, mod, spriteWriter, puffWriter, fireWriter, makeChainBlastPoints } from './overlay';
 import type {
   BossAnimatedLayerSpec,
-  BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossScarLayerSpec,
   BossShadowPartSpec,
   BossVisualSpec,
 } from '../bossVisuals';
+import { V03_LIVING } from '../palette';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids (assets/sprites/core-s3-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -66,7 +61,7 @@ export const V8_CS3_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 
 /** Crucibles crack and spill at these tiers (`CRUCIBLE_CRACK_TIER`). */
 const CRUCIBLE_CRACK_TIER = [2, 3] as const;
 
-// ── Spec data (flag on) ────────────────────────────────────────────────────────────────────────────────────────────
+// ── Spec data ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = []; // the wheels are overlay sprites (they roll with the ground)
 const V8_SCARS: readonly BossScarLayerSpec[] = [
@@ -75,65 +70,13 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 const V8_SHADOWS: readonly BossShadowPartSpec[] = []; // ground shadows are overlay sprites (hull, tall works, wheels)
 const V8_BLASTS = makeChainBlastPoints(72, 150);
 
-function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisualSpec[] {
-  return legacy.map((c) => ({
-    ...c,
-    // the furnace hatch leaves (aliased from the legacy shutter ids) slide fully into the hearth rim
-    ...(c.shutter ? { shutter: { ...c.shutter, pocketHalfWPx: 18, maxVisibleH2x: 72, retractFactor: 0.94 } } : {}),
-    coreLightRgb: [1.0, 0.5, 0.12] as const,
-    coreLightRadius2x: 124,
-    coreLightIntensity: 0.4,
-  }));
-}
-
 // ── Overlay (render-only; pure stateless function of the frame's boss state; zero module-level mutable state) ──────
 
 const pushSprite = spriteWriter(P);
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks; `vy` px/tick (negative = up), `vx` drift. */
-function puffs(
-  out: BossOverlaySprite[],
-  prefix: string,
-  frames: number,
-  x: number,
-  y: number,
-  time: number,
-  n: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  vy: number,
-  vx: number,
-): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    pushSprite(out, `${prefix}_${k}`, x + age * vx + (j - 0.5) * 4, y + age * vy, layer, {
-      alpha: alpha * (k >= frames - 2 ? 0.7 : 1),
-    });
-  }
-}
+const puffs = puffWriter(pushSprite, { falling: true });
 
-function fire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'over',
-  alpha = 1,
-): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'glow_amber', x, y - 4, layer, {
-    alpha: ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha,
-    additive: true,
-  });
-  pushSprite(out, `${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, { alpha });
-}
+const fire = fireWriter(pushSprite);
 
 /** Embers rising from (x, y): `n` specks drifting up-screen and east, cooling through 3 frames. */
 function embers(
@@ -596,19 +539,64 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
 
 // ── Install: v0.8 foundry war-engine data ──────────────────────────────────────────────────────────────────────────
 
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-
-/** Install the v0.8 foundry war-engine art fields onto `spec` (idempotent). */
-export function installCoreS3V8Art(spec: BossVisualSpec): void {
-  const s = spec as Mutable<BossVisualSpec> & { __k3?: true };
-  if (s.__k3) return;
-  s.animatedLayers = V8_ANIMATED;
-  s.scarLayers = V8_SCARS;
-  s.cores = v8Cores(spec.cores);
-  s.shadowParts = V8_SHADOWS;
-  s.chainBlastPoints = V8_BLASTS;
-  s.overlay = v8CoreS3Overlay;
-  s.hulkWhole = true;
-  s.overlayDrawsShutteredParts = true;
-  Object.defineProperty(s, '__k3', { enumerable: false, configurable: true, value: true });
-}
+/** Sector 3 foundry war-engine. */
+export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s3_rail_fortress',
+  sectorId: 'sec_3_foundry_rail',
+  layer: 'ground',
+  hullSpriteId: 'boss_s3_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s3_hulk_split',
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: [
+    {
+      corePartId: 'boss_s3_rail_fortress_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s3_core_locked',
+      baySpriteId: 'boss_s3_core_bay',
+      exposedSpriteId: 'boss_s3_core_exposed',
+      // the furnace hatch leaves slide fully into the hearth rim
+      shutter: {
+        leftSpriteId: 'boss_s3_shutter_left',
+        rightSpriteId: 'boss_s3_shutter_right',
+        pocketHalfWPx: 18,
+        maxVisibleH2x: 72,
+        retractFactor: 0.94,
+      },
+      coreLightRgb: [1, 0.5, 0.12],
+      coreLightRadius2x: 124,
+      coreLightIntensity: 0.4,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s3_rail_fortress_turret_fl', armorGroup: 0, activeFromPhase: 0, offsetX: -28, offsetY: 20,
+      liveSpriteId: 'boss_s3_turret_fl', wreckedSpriteId: 'boss_s3_turret_wreck', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s3_rail_fortress_turret_fr', armorGroup: 0, activeFromPhase: 1, offsetX: 28, offsetY: 20,
+      liveSpriteId: 'boss_s3_turret_fr', wreckedSpriteId: 'boss_s3_turret_wreck_1', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s3_rail_fortress_turret_rl', armorGroup: 0, activeFromPhase: 1, offsetX: -28, offsetY: -20,
+      liveSpriteId: 'boss_s3_turret_rl', wreckedSpriteId: 'boss_s3_turret_wreck_1', aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s3_rail_fortress_turret_rr', armorGroup: 0, activeFromPhase: 0, offsetX: 28, offsetY: -20,
+      liveSpriteId: 'boss_s3_turret_rr', wreckedSpriteId: 'boss_s3_turret_wreck', aimsAtPlayer: true,
+    },
+  ],
+  shadowParts: V8_SHADOWS,
+  trackRuts: [],
+  arcSocketOffsets: [[-28, 20], [28, 20], [-28, -20], [28, -20]],
+  chainBlastPoints: V8_BLASTS,
+  turretShutterCue: { minPhaseIndex: 0, closedTint: 0x6f757c, ventColor: V03_LIVING.steamMid, steamJetLengthPx: 18 },
+  overlay: v8CoreS3Overlay,
+  hulkWhole: true,
+  overlayDrawsShutteredParts: true,
+};

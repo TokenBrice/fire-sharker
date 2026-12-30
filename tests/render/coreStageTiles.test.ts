@@ -452,10 +452,6 @@ describe.each(CORE_STAGES)('$stage ($sectorId)', (spec) => {
           const hidden = stage === 'core_s5';
           expect(wrapped.sampleSurface(sx, sy, scrollPx)).toBe(hidden && surface === 'bridge' ? 'water' : surface);
           expect(wrapped.findBridgeNear(sx, sy, scrollPx, 4)).toEqual(hidden ? null : raw.findBridgeNear(sx, sy, scrollPx, 4));
-          const a: TerrainStamp[] = [];
-          const b: TerrainStamp[] = [];
-          expect(wrapped.queryCanopiesNear(sx, sy, scrollPx, 24, a)).toBe(raw.queryCanopiesNear(sx, sy, scrollPx, 24, b));
-          expect(a).toEqual(b);
         }
       }
       const ba: TerrainBridgeAnchor[] = [];

@@ -30,7 +30,6 @@ import {
   V8_BEAM_WELD_IDS,
   V8_BEAM_WING_IDS,
   V8_SEEKER_BURST_IDS,
-  V8_SEEKER_DIR_ID_SET,
   V8_SEEKER_ION_IDS,
   V8_SEEKER_MUZZLE_T1_IDS,
   V8_SEEKER_MUZZLE_T2_IDS,
@@ -131,11 +130,6 @@ export function v8SeekerShotSpriteId(shot: ShotView): V8FxSpriteId {
 /** Wingmate Link N3 orbit escort pod (`v8_fx_wasp_pod_0..3`, rotated along orbit tangent by `samplePlayerShots`). */
 export function v8SeekerWaspSpriteId(shot: ShotView & Readonly<Pick<PlayerShotSlot, 'orbitAngleAng' | 'orbitAngVelAng'>>): V8FxSpriteId {
   return V8_WASP_POD_IDS[(shot.uid + (shot.ageTicks >> 2)) & 3]!;
-}
-
-/** True for sprites whose heading is baked in (the renderer must not rotate them again). */
-export function isV8DirectionalSprite(id: string): boolean {
-  return V8_SEEKER_DIR_ID_SET.has(id);
 }
 
 /** Beam nose emitter flare / seeker launch flash (`t1` Lv 1–2, `t2` Lv 3–4, `t3` Lv 5–6), 3 frames 2 ticks each. */

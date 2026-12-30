@@ -14,7 +14,6 @@
  *  - Deterministic steel river bridges (`road` in Seg 1–3, `rail` in Seg 4–6) and
  *    organic circular pine canopy clusters placed strictly on `'turf'`.
  */
-import { RENDER_W } from '@content/display';
 import { biomeForSector, type BiomeSectorId, type WaterShaderMode } from '../biomes';
 import { PLAYFIELD_H, PLAYFIELD_W } from '../palette';
 import {
@@ -22,7 +21,6 @@ import {
   BRIDGE_SPACING_Y,
   BRIDGE_SPAN_H,
   BRIDGE_SPAN_W,
-  RIVER_ENVELOPE_MAX_X_2X,
   SCROLL_REWIND_TOLERANCE_PX,
   screenYToWorldY,
   smoothstep,
@@ -34,7 +32,6 @@ import {
   type TerrainBridgeAnchor,
   type TerrainCanopyStamp,
   type TerrainTransitionRecord,
-  type WaterCorridorBounds2x,
 } from './types';
 export {
   BRIDGE_OFFSET_Y,
@@ -80,7 +77,6 @@ export const ROAD_SHOULDER_HALF_WIDTH = 14.5;
 /** Dual-track railway corridor bounds on the east shoulder (logical px). */
 export const RAIL_LEFT_X = 214;
 export const RAIL_RIGHT_X = 236;
-export const RAIL_CENTER_X = (RAIL_LEFT_X + RAIL_RIGHT_X) * 0.5; // 225
 export const RAIL_TRACK_1_X = 220;
 export const RAIL_TRACK_2_X = 230;
 
@@ -287,14 +283,6 @@ export class Sector1TerrainField implements BiomeTerrainField {
     if (this.biomeWaterMode === 'ocean') return OCEAN_BRIDGE_KINDS;
     if (this.biomeWaterMode === 'slag') return SLAG_BRIDGE_KINDS;
     return S1_BRIDGE_KINDS;
-  }
-
-  waterCorridorBounds2x(): WaterCorridorBounds2x {
-    if (!this.hasRiverGorge) return null;
-    return {
-      minX2x: 0,
-      maxX2x: Math.min(RENDER_W, RIVER_ENVELOPE_MAX_X_2X + 12),
-    };
   }
 
   /** Monotonically incremented whenever the transition ledger changes or resets. */
@@ -548,33 +536,6 @@ export class Sector1TerrainField implements BiomeTerrainField {
       if (anchor === null) continue;
       if (anchor.worldY + halfH < minWorldY || anchor.worldY - halfH > maxWorldY) continue;
       out.push(anchor);
-    }
-    return out.length;
-  }
-
-  queryCanopiesNear(
-    screenX: number,
-    screenY: number,
-    scrollPx: number,
-    radiusPx: number,
-    out: TerrainCanopyStamp[],
-  ): number {
-    out.length = 0;
-    const worldY = screenYToWorldY(screenY, scrollPx);
-    const searchPad = radiusPx + MAX_CANOPY_RADIUS;
-    const minRow = Math.floor((worldY - searchPad) / CANOPY_CELL_H);
-    const maxRow = Math.floor((worldY + searchPad) / CANOPY_CELL_H);
-    for (let row = minRow; row <= maxRow; row++) {
-      const stamps = this.getCanopyRow(row);
-      for (let i = 0; i < stamps.length; i++) {
-        const s = stamps[i]!;
-        const dx = s.x - screenX;
-        const dy = s.worldY - worldY;
-        const rSum = radiusPx + s.radius;
-        if (dx * dx + dy * dy <= rSum * rSum) {
-          out.push(s);
-        }
-      }
     }
     return out.length;
   }

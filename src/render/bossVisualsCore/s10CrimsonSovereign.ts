@@ -1,4 +1,4 @@
-import { computeBossScarTier, h01, mod, spriteWriter } from './overlay';
+import { computeBossScarTier, h01, mod, spriteWriter, HULK_AGE, clamp01, fireWriter, lampWriter } from './overlay';
 import type {
   BossOverlayLayer,
   BossOverlaySprite,
@@ -12,7 +12,6 @@ const sid = (id: string): SpriteId => id as SpriteId;
 /** Empty sprite id: skips renderer's single-form static hull/part/core passes so Form 0/1/2 never bleed into each other. */
 const NO_STATIC_SPRITE = '' as SpriteId;
 const ID = 'boss_s10_crimson_sovereign';
-const HULK_AGE = 82;
 
 // ── Locked 3-Form Part IDs (matching src/content/types.ts) ───────────────────────────────────────────────────────
 const F0_CORE_ID = 'boss_s10_crimson_sovereign_core';
@@ -174,7 +173,6 @@ const cores: BossVisualSpec['cores'] = [
   },
 ];
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const pushSprite = spriteWriter('v8b_s10_');
 
@@ -209,37 +207,9 @@ function emitTrail(
   }
 }
 
-function emitFire(
-  out: BossOverlaySprite[],
-  x: number,
-  y: number,
-  time: number,
-  seed: number,
-  big: boolean,
-  layer: BossOverlayLayer = 'over',
-  alpha = 1,
-): void {
-  const k = big ? (Math.floor(time / 3) + seed) & 3 : mod(Math.floor(time / 3) + seed, 6);
-  pushSprite(out, 'glow_amber', x, y - 5, 'top', { alpha: (big ? 0.48 : 0.34) * alpha, additive: true });
-  pushSprite(out, `${big ? 'blaze' : 'fire'}_${k}`, x, y, layer, { alpha });
-}
+const emitFire = fireWriter(pushSprite, { glowLayer: 'top', glowDy: 5, glow: [0.48, 0.34, 0], big: 'blaze', frames: 6 });
 
-function emitLamp(
-  out: BossOverlaySprite[],
-  kind: 'red' | 'amber' | 'cyan' | 'white',
-  x: number,
-  y: number,
-  on: boolean,
-  glowScale = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `lamp_${kind}_on`, x, y, 'top');
-  const glowName = kind === 'red' ? 'glow_red' : kind === 'cyan' ? 'glow_cyan' : 'glow_amber';
-  pushSprite(out, glowName, x, y, 'top', { alpha: 0.38 * glowScale, additive: true });
-}
+const emitLamp = lampWriter(pushSprite, { red: ['glow_red', 0.38], amber: ['glow_amber', 0.38], cyan: ['glow_cyan', 0.38], white: ['glow_amber', 0.38] });
 
 function isPartHidden(s: Readonly<BossOverlayState>, partId: string): boolean {
   const p = s.partPresence?.(partId) ?? 0;

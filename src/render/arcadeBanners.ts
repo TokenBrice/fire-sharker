@@ -63,9 +63,6 @@ export interface ActiveBannerView {
   readonly chevronSecondaryColor: number;
   /** Deterministic horizontal scroll offset (logical px) for chevron tapes (0 when `reducedFlash`). */
   readonly chevronOffsetPx: number;
-  /** Background band fill & border. */
-  readonly bgColor: number;
-  readonly borderColor: number;
   /** Always `true` when `reducedFlash` is enabled; never strobes! */
   readonly blinkVisible: boolean;
   /** Subtle pulse intensity `[0, 1]` (`0` when `reducedFlash` is enabled). */
@@ -105,7 +102,6 @@ export function v8FloatingBanner(view: ActiveBannerView): ActiveBannerView {
     floating: true,
     kickerColor: view.kickerColor === V04_PRESENTATION.sectorCyan ? V04_PRESENTATION.clearCream : view.kickerColor,
     chevronPrimaryColor: view.chevronPrimaryColor === V04_PRESENTATION.sectorCyan ? V04_PRESENTATION.sectorGold : view.chevronPrimaryColor,
-    borderColor: view.borderColor === V04_PRESENTATION.sectorCyan ? V04_PRESENTATION.sectorGold : view.borderColor,
     slideX,
     kickerSlideX: -slideX,
   };
@@ -736,8 +732,6 @@ export class ArcadeBannerSystem {
           chevronPrimaryColor: V04_PRESENTATION.sectorCyan,
           chevronSecondaryColor: V04_PRESENTATION.bannerBg,
           chevronOffsetPx: 0,
-          bgColor: V04_PRESENTATION.bannerBg,
-          borderColor: V04_PRESENTATION.sectorCyan,
           blinkVisible: true,
           flashPulse: 0,
         };
@@ -762,8 +756,6 @@ export class ArcadeBannerSystem {
           chevronPrimaryColor: V04_PRESENTATION.cautionAmber,
           chevronSecondaryColor: V04_PRESENTATION.cautionDark,
           chevronOffsetPx: reducedFlash ? 0 : (age * 2) % 16,
-          bgColor: V04_PRESENTATION.cautionDark,
-          borderColor: V04_PRESENTATION.cautionAmber,
           blinkVisible: true,
           flashPulse: pulse,
         };
@@ -788,8 +780,6 @@ export class ArcadeBannerSystem {
           chevronPrimaryColor: V04_PRESENTATION.warningVermilion,
           chevronSecondaryColor: V04_PRESENTATION.warningAmber,
           chevronOffsetPx: reducedFlash ? 0 : (age * 2) % 16,
-          bgColor: V04_PRESENTATION.bannerBg,
-          borderColor: V04_PRESENTATION.warningVermilion,
           // Strictly zero blink/strobe when reducedFlash === true!
           blinkVisible: reducedFlash ? true : ((age >> 3) & 1) === 0 || age < 16,
           flashPulse: pulse,
@@ -815,8 +805,6 @@ export class ArcadeBannerSystem {
           chevronPrimaryColor: V04_PRESENTATION.phaseAmber,
           chevronSecondaryColor: V04_PRESENTATION.bannerBg,
           chevronOffsetPx: 0,
-          bgColor: V04_PRESENTATION.bannerBg,
-          borderColor: V04_PRESENTATION.phaseAmber,
           blinkVisible: true,
           flashPulse: pulse * 0.5,
         };
@@ -828,7 +816,6 @@ export class ArcadeBannerSystem {
         if (age <= 62) {
           const localAlpha = Math.min(1, (age - 11) / 6, (63 - age) / 8);
           const accent = slot.timedOut ? V04_PRESENTATION.clearCream : V04_PRESENTATION.clearGold;
-          const border = slot.timedOut ? V04_PRESENTATION.bannerBorder : V04_PRESENTATION.clearGold;
           return {
             kind: 'sector_clear',
             layer: 'L8_InWorldHUD',
@@ -852,15 +839,12 @@ export class ArcadeBannerSystem {
             chevronPrimaryColor: accent,
             chevronSecondaryColor: V04_PRESENTATION.bannerBg,
             chevronOffsetPx: 0,
-            bgColor: V04_PRESENTATION.bannerBg,
-            borderColor: border,
             blinkVisible: true,
             flashPulse: 0,
           };
         }
         const localAlpha = Math.min(1, (age - 75) / 8, (177 - age) / 10);
         const accent = slot.timedOut ? V04_PRESENTATION.clearCream : V04_PRESENTATION.clearGold;
-        const border = slot.timedOut ? V04_PRESENTATION.bannerBorder : V04_PRESENTATION.clearGold;
         return {
           kind: 'sector_clear',
           layer: 'L8_InWorldHUD',
@@ -880,8 +864,6 @@ export class ArcadeBannerSystem {
           chevronPrimaryColor: accent,
           chevronSecondaryColor: V04_PRESENTATION.bannerBg,
           chevronOffsetPx: 0,
-          bgColor: V04_PRESENTATION.bannerBg,
-          borderColor: border,
           blinkVisible: true,
           flashPulse: 0,
         };

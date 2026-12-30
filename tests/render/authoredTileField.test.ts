@@ -18,7 +18,6 @@ import {
 import {
   Sector1TerrainField,
   createTerrainFieldForSector,
-  worldYToScreenY,
 } from '@render/terrain/sectorTerrainField';
 import { Sector2OceanField } from '@render/terrain/sector2Ocean';
 import { Sector3FoundryField } from '@render/terrain/sector3Foundry';
@@ -264,7 +263,7 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     expect(fieldA.sampleSurface(PLAYFIELD_W + 100, 0, 99_999)).toBe('concrete'); // col 19 of row 43 is 16
   });
 
-  it('emits deterministic circular canopy stamps strictly on forest (4) tiles via queryCanopiesNear & queryCanopiesInWorldYRange', () => {
+  it('emits deterministic circular canopy stamps strictly on forest (4) tiles via queryCanopiesInWorldYRange', () => {
     const tiles = new Uint8Array(TILEMAP_COLS * 6).fill(3); // grass everywhere
     // Place 3 forest tiles on row 2
     tiles[2 * TILEMAP_COLS + 4] = 4;
@@ -292,6 +291,7 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     const countB = fieldB.queryCanopiesInWorldYRange(0, 6 * 16, stampsB);
 
     expect(countA).toBe(3);
+    expect(stampsA.map((s) => s.id)).toContain(2 * TILEMAP_COLS + 10 + 1);
     expect(countB).toBe(3);
     expect(stampsA).toEqual(stampsB);
     for (const s of stampsA) {
@@ -299,19 +299,6 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
       expect(s.radius).toBeGreaterThanOrEqual(7);
       expect(s.radius).toBeLessThanOrEqual(11);
     }
-
-    // queryCanopiesNear locates the forest canopy at col 10, row 2 (worldY ≈ 40) and reuses out array
-    const nearOut: TerrainStamp[] = [];
-    const scrollPx = 0;
-    const screenY = worldYToScreenY(2.5 * 16, scrollPx);
-    const nearForest = fieldA.queryCanopiesNear(10.5 * TILE_W_LOGICAL, screenY, scrollPx, 8, nearOut);
-    expect(nearForest).toBeGreaterThanOrEqual(1);
-    expect(nearOut[0]!.id).toBe(2 * TILEMAP_COLS + 10 + 1);
-
-    // Far away on grass (row 5, col 2) emits 0 canopies
-    const nearGrass = fieldA.queryCanopiesNear(2.5 * TILE_W_LOGICAL, worldYToScreenY(5.5 * 16, scrollPx), scrollPx, 4, nearOut);
-    expect(nearGrass).toBe(0);
-    expect(nearOut).toHaveLength(0);
   });
 
   it('createTerrainFieldForSector() instantiates AuthoredTileTerrainField when tilemap is provided and preserves all S1–S6 procedural fields otherwise', () => {
@@ -319,7 +306,6 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     const authored = createTerrainFieldForSector('sec_2_azure_armada', tilemap);
     expect(authored).toBeInstanceOf(AuthoredTileTerrainField);
     expect(authored.currentSectorId).toBe('sec_2_azure_armada');
-    expect(authored.waterCorridorBounds2x()).toBeNull();
     expect(authored.hasDecorativeTrain).toBe(false);
     expect(authored.findBridgeNear(100, 100, 0)).toBeNull();
 
@@ -433,13 +419,6 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     expect(stage1.queryCanopiesInWorldYRange(0, 32, c1)).toBe(8);
     expect(stage2.queryCanopiesInWorldYRange(originPx, originPx + 32, c2)).toBe(8);
     expect(c2.map((s) => ({ ...s, worldY: s.worldY - originPx }))).toEqual(c1);
-
-    const near1: TerrainStamp[] = [];
-    const near2: TerrainStamp[] = [];
-    const screenY = worldYToScreenY(8, 0);
-    expect(stage1.queryCanopiesNear(15.5 * TILE_W_LOGICAL, screenY, 0, 8, near1)).toBeGreaterThanOrEqual(1);
-    expect(stage2.queryCanopiesNear(15.5 * TILE_W_LOGICAL, screenY, originPx, 8, near2)).toBe(near1.length);
-    expect(near2[0]!.worldY).toBe(near1[0]!.worldY + originPx);
 
     // reset() restores scrollOriginPx to 0
     stage2.reset();

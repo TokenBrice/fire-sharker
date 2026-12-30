@@ -1,4 +1,4 @@
-import { h01, mod, spriteWriter } from './overlay';
+import { h01, mod, spriteWriter, HULK_AGE, clamp01, puffWriter, lampWriter } from './overlay';
 import type {
   BossOverlayLayer,
   BossOverlaySprite,
@@ -11,7 +11,6 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 const sid = (id: string): SpriteId => id as SpriteId;
 const ID = 'boss_s8_storm_kraken';
 const CORE_ID = `${ID}_core`;
-const HULK_AGE = 82;
 
 type KrakenArmKind = 'lasher' | 'grappler' | 'siphon';
 
@@ -93,7 +92,6 @@ export const S8_FISSURES: readonly (readonly (readonly [number, number])[])[] = 
 ];
 
 export const S8_BEACONS = [[-94, -44], [94, -44], [-53, 54], [53, 54]] as const;
-export const S8_MASTS = [[-79, -66], [79, -66]] as const;
 export const S8_RADAR = [0, -46] as const;
 export const S8_FRACTURE_SLOPE = 0.44;
 
@@ -118,41 +116,10 @@ const parts: readonly BossPartVisualSpec[] = S8_TENTACLE_ARMS.map((arm): BossPar
 
 // ── Deterministic stateless overlay helpers (zero module-level mutable state) ──
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const pushSprite = spriteWriter('v8b_s8_');
 
-function emitPuffs(
-  out: BossOverlaySprite[],
-  prefix: 'smoke' | 'soot' | 'bigsoot',
-  x: number,
-  y: number,
-  time: number,
-  count: number,
-  ticksPer: number,
-  seed: number,
-  layer: BossOverlayLayer,
-  alpha: number,
-  rise: number,
-  drift: number,
-): void {
-  const frames = 6;
-  const life = frames * ticksPer;
-  for (let i = 0; i < count; i++) {
-    const raw = time + (i * life) / count + seed * 7;
-    const age = mod(raw, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor(raw / life) * 13);
-    pushSprite(
-      out,
-      `${prefix}_${k}`,
-      x + age * drift + (j - 0.5) * 4,
-      y - age * rise,
-      layer,
-      alpha * (k >= frames - 2 ? 0.68 : 1),
-    );
-  }
-}
+const emitPuffs = puffWriter(pushSprite, { tail: 0.68 });
 
 function emitFire(
   out: BossOverlaySprite[],
@@ -175,22 +142,7 @@ function emitFire(
   });
 }
 
-function emitLamp(
-  out: BossOverlaySprite[],
-  kind: 'cyan' | 'red' | 'amber',
-  x: number,
-  y: number,
-  on: boolean,
-  glowScale = 1,
-): void {
-  if (!on) {
-    pushSprite(out, 'lamp_off', x, y, 'top');
-    return;
-  }
-  pushSprite(out, `lamp_${kind}_on`, x, y, 'top');
-  const glowName = kind === 'cyan' ? 'glow_cyan' : kind === 'red' ? 'glow_red' : 'glow_amber';
-  pushSprite(out, glowName, x, y, 'top', 0.38 * glowScale, true);
-}
+const emitLamp = lampWriter(pushSprite, { red: ['glow_red', 0.38], amber: ['glow_amber', 0.38], cyan: ['glow_cyan', 0.38] });
 
 /** Emit concentric expanding sonar ping rings (`v8b_s8_sonar_ring_0..2`) during diving/surfacing. */
 function emitSonarRings(
@@ -419,7 +371,7 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
             pushSprite(out, `spark_${mod(Math.floor(t / 3) + i, 3)}`, arm.shoulderX, arm.shoulderY, 'top', 0.92 * fade, true);
             pushSprite(out, 'glow_cyan', arm.shoulderX, arm.shoulderY, 'top', 0.45 * fade, true);
           }
-          emitPuffs(out, 'soot', arm.shoulderX + arm.side * 2, arm.shoulderY - 5, t, 2, 7, 30 + i, 'top', 0.82 * fade, 0.34, arm.side * 0.14);
+          emitPuffs(out, 'soot', 6, arm.shoulderX + arm.side * 2, arm.shoulderY - 5, t, 2, 7, 30 + i, 'top', 0.82 * fade, 0.34, arm.side * 0.14);
           if ((i & 1) === 0) {
             emitFire(out, arm.shoulderX, arm.shoulderY, t, 20 + i, false, 'top', 0.88 * fade);
           }
@@ -497,8 +449,8 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
             pushSprite(out, `spark_${mod(Math.floor(t / 3) + i, 3)}`, dx, dy, 'top', 0.88, true);
           }
         }
-        if (k >= 2) emitPuffs(out, 'soot', dx + 2, dy - 4, t, 2, 7, 60 + i, 'over', 0.78, 0.34, 0.16);
-        else emitPuffs(out, 'smoke', dx, dy - 2, t, 2, 6, 70 + i, 'over', 0.54, 0.36, 0.12);
+        if (k >= 2) emitPuffs(out, 'soot', 6, dx + 2, dy - 4, t, 2, 7, 60 + i, 'over', 0.78, 0.34, 0.16);
+        else emitPuffs(out, 'smoke', 6, dx, dy - 2, t, 2, 6, 70 + i, 'over', 0.54, 0.36, 0.12);
       }
     }
   } else {
@@ -514,7 +466,7 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const arm = S8_TENTACLE_ARMS[i]!;
         pushSprite(out, 'stump_wreck', arm.shoulderX, arm.shoulderY, 'over', fade);
         if (age >= i * 6) {
-          emitPuffs(out, 'soot', arm.shoulderX, arm.shoulderY - 4, t, 1, 7, 80 + i, 'top', 0.78 * fade, 0.36, arm.side * 0.14);
+          emitPuffs(out, 'soot', 6, arm.shoulderX, arm.shoulderY - 4, t, 1, 7, 80 + i, 'top', 0.78 * fade, 0.36, arm.side * 0.14);
         }
       }
     } else {
@@ -539,8 +491,8 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       pushSprite(out, 'piece_crown', crX, crY, 'over', fade, false, 0xffffff, { rotation: crRot });
 
       // Rising ocean steam & breakup fire off tumbling mantle halves.
-      emitPuffs(out, 'smoke', mlX, mlY - 6, t, 2, 6, 121, 'over', 0.68 * fade, 0.44, -0.12);
-      emitPuffs(out, 'smoke', mrX, mrY - 6, t, 2, 6, 122, 'over', 0.68 * fade, 0.44, 0.12);
+      emitPuffs(out, 'smoke', 6, mlX, mlY - 6, t, 2, 6, 121, 'over', 0.68 * fade, 0.44, -0.12);
+      emitPuffs(out, 'smoke', 6, mrX, mrY - 6, t, 2, 6, 122, 'over', 0.68 * fade, 0.44, 0.12);
       emitFire(out, crX, crY, t, 123, false, 'top', fade);
     }
 
@@ -549,9 +501,9 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (age < i * 4) continue;
       emitFire(out, dx, dy, t, 90 + i, (i & 1) === 0, 'top', fade);
       if ((i & 1) === 0) {
-        emitPuffs(out, 'bigsoot', dx + 3, dy - 8, t, 2, 7, 100 + i, 'top', 0.86 * fade, 0.38, 0.2);
+        emitPuffs(out, 'bigsoot', 6, dx + 3, dy - 8, t, 2, 7, 100 + i, 'top', 0.86 * fade, 0.38, 0.2);
       } else {
-        emitPuffs(out, 'smoke', dx - 2, dy - 6, t, 2, 6, 110 + i, 'over', 0.62 * fade, 0.44, -0.1);
+        emitPuffs(out, 'smoke', 6, dx - 2, dy - 6, t, 2, 6, 110 + i, 'over', 0.62 * fade, 0.44, -0.1);
       }
     }
 

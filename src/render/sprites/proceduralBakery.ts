@@ -2,26 +2,20 @@
  * Fire Sharker — Code-Painted Core Sprite Bakery.
  *
  * ZERO PixiJS / DOM imports. Bakes ONLY the surviving code-painted Core sprites
- * (55 Core 2× sprites: 3 wingman drones, 1 hazard placeholder, 12 L0/L2c atmosphere/clouds, 3 napalm scorches,
- * 2 naval wakes, 2 L5 special FX, and 32 sovereign L6 enemy bullets) plus the 671 v0.8
- * 1× FX sprites (`bakery/v8Fx.ts`). All planes, enemies, bosses, pickups, wrecks, and
- * landmarks are served by the committed sprite packs (`assets/sprites/packs.json`).
+ * (53 Core 2× sprites: 3 wingman drones, 1 hazard placeholder, 12 L0/L2c atmosphere/clouds, 3 napalm scorches,
+ * 2 naval wakes, and 32 sovereign L6 enemy bullets) plus the v0.8 1× FX sprites (`bakery/v8Fx.ts`). All planes,
+ * enemies, bosses, pickups, wrecks, and landmarks are served by the committed sprite packs (`assets/sprites/packs.json`).
  */
-import { PLANE_HULLS } from '@content/planeHulls';
-import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { RenderLayerId } from '../palette';
-import type { BakeOptions, BakedSprite2x } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
 import { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpriteId } from './bakery/v8Fx';
 import {
   BANK_SUFFIX,
   BANK_TRANSFORMS,
-  CHAKRAM_PLANE_SPRITE_IDS,
   DRONE_SPRITE_IDS,
   PLANE_PROPULSION,
   PLANE_SPRITE_IDS,
   PLANE_WING_POD_SOCKETS,
-  bakeChakramPlaneSprites2x,
   bakeDroneSprites2x,
   bankSideScale,
   planeSpriteId,
@@ -39,15 +33,12 @@ export { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpri
 export {
   BANK_SUFFIX,
   BANK_TRANSFORMS,
-  CHAKRAM_PLANE_SPRITE_IDS,
   DRONE_SPRITE_IDS,
   PLANE_PROPULSION,
   PLANE_SPRITE_IDS,
   PLANE_WING_POD_SOCKETS,
-  bakeChakramPlaneSprites2x,
   bankSideScale,
   planeSpriteId,
-  type BakeOptions,
   type BankIdx,
   type BankSuffix,
   type BankTransform,
@@ -57,11 +48,10 @@ export {
   type PlaneSpriteId,
 };
 
-/** Code-painted 2× Core Atlas sprites still drawn at runtime (65 sprites: 55 Core + 10 Chakram fallback banks). */
+/** Code-painted 2× Core Atlas sprites still drawn at runtime (53 sprites). */
 export const CORE_SPRITE_IDS = [
-  // L3 — Wingman Drones (3) & KX-6 Cobalt Glaive Procedural Fallback Banks (10)
+  // L3 — Wingman Drones (3)
   ...DRONE_SPRITE_IDS,
-  ...CHAKRAM_PLANE_SPRITE_IDS,
   // L2 — Always-present hazard-striped placeholder for unresolved sprite ids (1)
   'sprite_missing_placeholder',
   // L0 — Clouds & Biome L2c Ambient Particles (12)
@@ -83,9 +73,6 @@ export const CORE_SPRITE_IDS = [
   'napalm_scorch_2',
   'fx_sea_wake_0',
   'fx_sea_wake_1',
-  // L5 — Special FX (2)
-  'fx_emp_ring',
-  'fx_napalm_barrage_plume',
   // L6 — Sovereign UNLIT 2× Enemy Bullets (32: 4 shapes × 4 frames × base + _hc)
   'bullet_enemy_orb',
   'bullet_enemy_orb_1',
@@ -137,158 +124,66 @@ export interface RawBakedSprite {
   readonly pixelScale?: 1 | 2;
   /** Straight (non-premultiplied) RGBA8, row-major, `width * height * 4` bytes. */
   readonly rgba: Uint8ClampedArray;
-  /** Optional tangent-space normal map RGBA8 (`width * height * 4` bytes). */
-  readonly normalRgba?: Uint8ClampedArray;
   /** Optional emissive mask RGBA8 (`width * height * 4` bytes). */
   readonly emissiveRgba?: Uint8ClampedArray;
 }
 
-const coreSpritesCache = new Map<number, ReadonlyMap<SpriteId, RawBakedSprite>>();
+export interface CoreBakeOptions {
+  /** Include the v0.8 1× FX sprites (default `true`). */
+  readonly includeV8Fx?: boolean;
+  /** Accepted for older callers and ignored: normal maps are no longer baked. */
+  readonly includeNormals?: false;
+}
+
+const coreSpritesCache = new Map<boolean, ReadonlyMap<SpriteId, RawBakedSprite>>();
+
+function cachedCoreSprites(includeV8Fx: boolean): ReadonlyMap<SpriteId, RawBakedSprite> {
+  const cached = coreSpritesCache.get(includeV8Fx);
+  if (cached) return cached;
+  const core = new Map<string, RawBakedSprite>([...bakeDroneSprites2x(), ...bakeTerrainAndFxSprites2x()]);
+  const out = new Map<SpriteId, RawBakedSprite>();
+  for (const id of CORE_SPRITE_IDS) {
+    const raw = core.get(id);
+    if (!raw) throw new Error(`proceduralBakery: missing Core sprite '${id}'`);
+    out.set(id, raw);
+  }
+  if (includeV8Fx) for (const [id, raw] of bakeV8FxSprites1x()) out.set(id, raw);
+  coreSpritesCache.set(includeV8Fx, out);
+  return out;
+}
 
 /**
- * Bake the 55 code-painted 2× Core sprites plus (by default) the 671 v0.8 1× FX sprites.
- * Memoized at module scope by `{ includeNormals, includeV8Fx }` (returns a fresh Map view
- * over shared immutable `RawBakedSprite` entries so callers cannot corrupt the cache).
+ * Bake the 53 code-painted 2× Core sprites plus (by default) the v0.8 1× FX sprites (deterministic).
+ * Memoized at module scope by `includeV8Fx` (returns a fresh Map view over shared immutable `RawBakedSprite`
+ * entries so callers cannot corrupt the cache).
  */
-export function bakeCoreSprites(opts?: {
-  readonly includeNormals?: boolean;
-  readonly includeV8Fx?: boolean;
-}): Map<SpriteId, RawBakedSprite> {
-  const includeNormals = opts?.includeNormals ?? false;
-  const includeV8Fx = opts?.includeV8Fx ?? true;
-  const cacheKey = (includeNormals ? 2 : 0) | (includeV8Fx ? 1 : 0);
-  let cached = coreSpritesCache.get(cacheKey);
-  if (!cached) {
-    const merged = new Map<string, BakedSprite2x>();
-    for (const map of [
-      bakeDroneSprites2x({ includeNormals }),
-      bakeChakramPlaneSprites2x({ includeNormals }),
-      bakeTerrainAndFxSprites2x({ includeNormals }),
-    ]) {
-      for (const [k, v] of map) merged.set(k, v);
-    }
-    const out = new Map<SpriteId, RawBakedSprite>();
-    for (const id of CORE_SPRITE_IDS) {
-      const raw = merged.get(id);
-      if (!raw) throw new Error(`proceduralBakery: missing Core sprite '${id}'`);
-      out.set(id, { ...raw, id });
-    }
-    if (includeV8Fx) {
-      for (const [id, raw] of bakeV8FxSprites1x()) {
-        out.set(id as SpriteId, { ...raw, id: id as SpriteId });
-      }
-    }
-    recordCoreMetadata(out, includeV8Fx);
-    coreSpritesCache.set(cacheKey, out);
-    cached = out;
-  }
-  return new Map(cached);
+export function bakeCoreSprites(opts?: CoreBakeOptions): Map<SpriteId, RawBakedSprite> {
+  return new Map(cachedCoreSprites(opts?.includeV8Fx ?? true));
 }
 
-/** Runtime Core Atlas sprites mounted by `PixiRenderer` (55 Core 2× + 671 v0.8 1× FX). */
-export function bakeCoreAtlasSprites(opts?: {
-  readonly includeNormals?: boolean;
-  readonly includeV8Fx?: boolean;
-}): Map<SpriteId, RawBakedSprite> {
-  return bakeCoreSprites(opts);
-}
+const spriteSizeCache = new Map<SpriteId, { readonly width: number; readonly height: number }>();
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Metadata Cache & Procedural Audit Entrypoint
-// ─────────────────────────────────────────────────────────────────────────────
-
-let cachedCoreMetaMap: Map<
-  SpriteId,
-  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
-> | null = null;
-let cachedV8FxMetaMap: Map<
-  SpriteId,
-  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
-> | null = null;
-
-function cachedV8FxMeta(): Map<
-  SpriteId,
-  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
-> {
-  if (cachedV8FxMetaMap === null) {
-    const meta = new Map<
-      SpriteId,
-      { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
-    >();
-    for (const [id, s] of bakeV8FxSprites1x()) {
-      meta.set(id as SpriteId, {
-        size: { width: s.width, height: s.height },
-        pixelScale: s.pixelScale ?? 1,
-        layer: s.layer,
-      });
-    }
-    cachedV8FxMetaMap = meta;
-  }
-  return cachedV8FxMetaMap;
-}
-
-function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>, hasFx: boolean): void {
-  if (cachedCoreMetaMap !== null && (!hasFx || cachedV8FxMetaMap !== null)) return;
-  const meta = new Map<
-    SpriteId,
-    { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
-  >();
-  for (const [id, s] of coreMap) {
-    meta.set(id, {
-      size: { width: s.width, height: s.height },
-      pixelScale: s.pixelScale ?? 1,
-      layer: s.layer,
-    });
-  }
-  for (const weaponId of WEAPON_PLANE_ORDER) {
-    const [w, h] = PLANE_HULLS[weaponId].size2x;
-    for (const pilot of [0, 1] as const) {
-      for (const bank of [-2, -1, 0, 1, 2] as const) {
-        meta.set(planeSpriteId(weaponId, pilot, bank), { size: { width: w, height: h }, pixelScale: 2, layer: 'L3_AirUnits' });
-      }
-    }
-  }
-  cachedCoreMetaMap = meta;
-  if (hasFx) cachedV8FxMetaMap = meta;
-}
-
-function cachedCoreMeta(): Map<
-  SpriteId,
-  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
-> {
-  if (cachedCoreMetaMap === null) {
-    bakeCoreSprites({ includeNormals: false });
-  }
-  return cachedCoreMetaMap!;
-}
-
-/** Fast Core-only metadata query (cached once from `bakeCoreSprites({ includeNormals: false })`). */
+/** Baked size of a code-painted sprite (stable reference, no allocation per repeated call). */
 export function coreSpriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
-  const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
-  if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
-  return entry.size;
+  let size = spriteSizeCache.get(id);
+  if (!size) {
+    const entry = cachedCoreSprites(true).get(id);
+    if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
+    size = { width: entry.width, height: entry.height };
+    spriteSizeCache.set(id, size);
+  }
+  return size;
 }
 
-/** Fast Core-only pixelScale query (cached once from `bakeCoreSprites({ includeNormals: false })`). */
+/** Baked pixel density of a code-painted sprite (`1` for unknown ids). */
 export function coreSpritePixelScale(id: SpriteId): 1 | 2 {
-  const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
-  if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
-  return entry.pixelScale;
+  return cachedCoreSprites(true).get(id)?.pixelScale ?? 1;
 }
 
-export function spriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
-  return coreSpriteSize(id);
-}
-
-export function spritePixelScale(id: SpriteId): 1 | 2 {
-  const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
-  return entry?.pixelScale ?? 1;
-}
-
-/** Bake all surviving code-painted Core + v0.8 FX sprites (deterministic). */
-export function bakeProceduralSprites(opts?: {
-  readonly includeNormals?: boolean;
-  readonly includeV8Fx?: boolean;
-}): Map<SpriteId, RawBakedSprite> {
-  return bakeCoreSprites(opts);
-}
+/** Aliases kept for existing callers. */
+export {
+  bakeCoreSprites as bakeCoreAtlasSprites,
+  bakeCoreSprites as bakeProceduralSprites,
+  coreSpriteSize as spriteSize,
+  coreSpritePixelScale as spritePixelScale,
+};

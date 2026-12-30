@@ -1,8 +1,7 @@
-import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter, ENTRY_TICKS, puffWriter, fireWriter, lampWriter, makeChainBlastPoints } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
-  BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossPartVisualSpec,
@@ -11,7 +10,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { makeChainBlastPoints } from './shared';
 
 // Stage 4 — Dual-Track Rail Siege Fortress (`boss_c4_rail_dome`, 100×154 logical / 200×308 2×)
 // + independent right-track steel-emerald Armored Gun-Train Car (42×74 logical / 84×148 2×).
@@ -61,8 +59,6 @@ const PART_SOCKETS: readonly (readonly [string, number, number])[] = [
   ['boss_c4_rail_dome_cannon_l', -26, 44], ['boss_c4_rail_dome_cannon_r', 26, 44],
 ];
 const GUN_CAR = 'boss_c4_rail_dome_gun_car';
-/** Sim entry glide (src/sim/systems/boss.ts: 120 ticks from y -48 px at the boss def's 1.5 px/tick, holding at hover 96). */
-const ENTRY_TICKS = 120;
 const ENTRY_Y0 = -48;
 const ENTRY_SPEED = 1.5;
 const HOVER_Y = 96;
@@ -150,31 +146,11 @@ const V8_BLASTS = makeChainBlastPoints(62, 120);
 
 const emit = spriteWriter('', alpha => alpha, { round: false });
 
-/** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising (north) and drifting east. */
-function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
-  const life = frames * ticksPer;
-  for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
-    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
-  }
-}
+const puffs = puffWriter(emit);
 
-function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  emit(out, 'v8b_c4_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(out, `v8b_c4_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
-}
+const fire = fireWriter(emit, { id: 'v8b_c4_' });
 
-function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
-  if (!on) {
-    emit(out, 'v8b_c4_lamp_off', x, y, 'top');
-    return;
-  }
-  emit(out, `v8b_c4_lamp_${id}_on`, x, y, 'top');
-  emit(out, id === 'red' ? 'v8b_c4_glow_red' : 'v8b_c4_glow_lamp', x, y, 'top', 0.4 * glow, true);
-}
+const lamp = lampWriter(emit, { red: ['glow_red', 0.4], white: ['glow_lamp', 0.4], green: ['glow_lamp', 0.4] }, { id: 'v8b_c4_' });
 
 /** Crown frame: the petals open one step per fortress part lost and one more in phase 2; wide open once exposed. */
 export function v8C4CrownFrame(s: Readonly<BossOverlayState>): number {

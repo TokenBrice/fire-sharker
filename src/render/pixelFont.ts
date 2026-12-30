@@ -86,7 +86,7 @@ export interface RasterText {
 /**
  * v0.8 (task h1): shaded two-tone lettering. Glyph rows 0..SHADE_SPLIT-1 take a lifted tint of
  * the fill, the rest a deepened tint, and a 1 px dark drop edge sits below-right of the outline (one key
- * light top-left), so callouts and banners read on every terrain. Flag off: the flat v0.4 raster, unchanged.
+ * light top-left), so callouts and banners read on every terrain.
  */
 export const V8_SHADE_SPLIT = 3;
 const V8_DROP = 1;
@@ -104,7 +104,7 @@ export function v8ShadeTones(fill: number): { readonly hi: number; readonly lo: 
   return { hi: mixRgb(fill, 0xfffaf0, 0.38), lo: mixRgb(fill, 0x2a1408, 0.22) };
 }
 
-export function measureText(text: string, scale = 1, _shaded = true): { readonly width: number; readonly height: number } {
+export function measureText(text: string, scale = 1): { readonly width: number; readonly height: number } {
   const s = Math.max(1, Math.floor(scale));
   const n = Math.max(1, text.length);
   return { width: (n * ADVANCE - 1 + PAD * 2 + V8_DROP) * s, height: (GLYPH_H + PAD * 2 + V8_DROP) * s };
@@ -114,7 +114,7 @@ export function measureText(text: string, scale = 1, _shaded = true): { readonly
  * Rasterize `text` with shaded two-tone lettering, a 1 px (in base glyph space) 8-neighbour dark outline,
  * and a 1 px lower-right drop edge (always crisp, no AA). Pass `scale = RENDER_SCALE` (2) for native 540×720 callouts.
  */
-export function rasterizeText(text: string, fill: number, outline: number, scale = 1, _shaded = true): RasterText {
+export function rasterizeText(text: string, fill: number, outline: number, scale = 1): RasterText {
   const s = Math.max(1, Math.floor(scale));
   const base = measureText(text, 1);
   const tones = v8ShadeTones(fill);
