@@ -24,7 +24,6 @@ export const BOSS_C7_BOMBER_TRIO: BossDef = classicBoss({
   /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
   timeoutTicks: 6_000,
   layer: 'air',
-  maxHpSub: 840_000,
   extendOnDefeat: false,
   // Graceful high-altitude patrol: narrow sway so the 3-plane formation stays inside the playfield.
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720, verticalAmpFx: 3_072 },

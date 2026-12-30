@@ -31,7 +31,6 @@ export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
    */
   timeoutTicks: 7_200,
   layer: 'ground',
-  maxHpSub: 1_150_000,
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720 },
   hoverYPx: 114,

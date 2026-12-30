@@ -21,6 +21,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES, ORDNANCE } from '@content/enemies';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { WEAPON_IDS as ALL_6_WEAPON_IDS } from '@content/campaignIds';
 import type { ContentRegistry, OrdnanceKind, SectorDef, WeaponId, WeaponLevel } from '@content/types';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import {
@@ -66,7 +67,6 @@ const TARGET_R_PX = 16;
 const TARGET_HP_SUB = 2_000_000_000;
 const DRAIN_MAX_TICKS = 400;
 
-const ALL_6_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer', 'wpn_chakram'];
 const ALL_6_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 
 /** Sector 1 with every scripted spawn removed so only the fixture target exists. */

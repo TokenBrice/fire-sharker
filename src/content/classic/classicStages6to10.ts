@@ -16,28 +16,15 @@
 //     solid land for wide `enemy_heavy_landship` / `enemy_destructible_hangar`), every naval unit spawns on
 //     `isClassicWaterTile(tile)` (with `col-1..col+1` water for wide `enemy_heavy_cruiser`).
 //   - Every `enemy_heavy_landship` / `enemy_heavy_cruiser` carries its 2 welded `linkedTurrets` (`enemy_heavy_turret`).
-//   - Brisk, arcade-snappy `hpScaleBps` escalation (`13_500 -> 15_000 -> 16_500 -> 18_000 -> 19_500` bps; `10_000`
+//   - Brisk, arcade-snappy `hpScaleBps` escalation (`11_500 -> 12_500 -> 13_500 -> 14_500 -> 15_500` bps; `10_000`
 //     exemptions on Red Blimps, Armored Zeppelins, Fuel/Bomb Depots, and supply convoys) so even a Lv 3–5 Starter
 //     weapon cuts cleanly through late waves with zero bullet-sponge drag.
 //   - Pacing: first solo spawn `<= 48 px`, max inter-spawn gap `<= 120 px`, tail before boss `<= 140 px`;
 //     6–7 tracked air squadrons (`medal_cache`), 1 mid-stage Elite Mini-Boss (~66–70% scroll), 2–3 co-op flanks,
 //     1–2 Threat-Rank-1 air waves, and 1 `retrofit_crate` Zeppelin on Stage 6 & Stage 8 (~52% scroll).
-import { SCROLL_BASE_FX } from '../../sim/constants';
-import {
-  CLASSIC_TILEMAPS,
-  classicColCenterBps,
-  classicRowToScrollPx,
-  classicStageTotalScrollPx,
-} from './classicTilemaps';
-import type {
-  BossId,
-  ClassicSectorId,
-  EnemyId,
-  GuaranteedDropKind,
-  LinkedTurretMountDef,
-  ScrollSpawnEventDef,
-  SectorDef,
-} from '../types';
+import { classicBossStage, CRUISER_MOUNTS, LANDSHIP_MOUNTS } from './classicStages1to5';
+import { classicColCenterBps, classicRowToScrollPx } from './classicTilemaps';
+import type { EnemyId, GuaranteedDropKind, LinkedTurretMountDef, ScrollSpawnEventDef } from '../types';
 
 /* ------------------------------------------------------------------ */
 /* Authoring helpers (pure integers)                                   */
@@ -47,17 +34,6 @@ import type {
 const R = classicRowToScrollPx;
 /** Exact horizontal center (bps) of tilemap column `col`. */
 const C = classicColCenterBps;
-
-/** Barbette mounts welded onto `enemy_heavy_landship` (v0.8 R1: rig sockets (0,-15) / (0,11) px). */
-const LANDSHIP_MOUNTS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 0, offsetYFx: -3_840 },
-  { offsetXFx: 0, offsetYFx: 2_816 },
-];
-/** Barbette mounts welded onto `enemy_heavy_cruiser` (v0.8 R1: rig sockets (0,-47) / (0,41) px). */
-const CRUISER_MOUNTS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 0, offsetYFx: -12_032 },
-  { offsetXFx: 0, offsetYFx: 10_496 },
-];
 
 /** Supply / reward carriers and depots never scale with stage HP. */
 const ECONOMY_HP = 10_000;
@@ -796,113 +772,55 @@ function buildStage10Events(): ScrollSpawnEventDef[] {
 /* Sector definitions                                                  */
 /* ------------------------------------------------------------------ */
 
-function scrollMap(events: readonly ScrollSpawnEventDef[], totalScrollPx: number): SectorDef<ClassicSectorId>['segments'][number] {
-  return {
-    kind: 'scroll_map',
-    index: 0,
-    totalScrollPx,
-    scrollSpeedFx: SCROLL_BASE_FX,
-    events: [...events].sort((a, b) => a.atScrollPx - b.atScrollPx),
-  };
+// Late-stage scripts group spawns by encounter. Keep the authored order within a scroll row.
+function inScrollOrder(events: ScrollSpawnEventDef[]): ScrollSpawnEventDef[] {
+  return events.sort((a, b) => a.atScrollPx - b.atScrollPx);
 }
 
-function bossSegment(bossId: BossId): SectorDef<ClassicSectorId>['segments'][number] {
-  return { kind: 'boss', index: 1, bossId, entryTicks: 120 };
-}
-
-export const CLASSIC_STAGE_6: SectorDef<'classic_s6'> = {
-  id: 'classic_s6',
-  index: 5,
+const CLASSIC_STAGE_6 = classicBossStage('classic_s6', inScrollOrder(buildStage6Events()), {
+  displayName: 'DUNES & TRENCH MAZE',
   actIndex: 2,
   trackId: 'bgm_classic_s1',
-  bossTrackId: 'bgm_classic_s1',
-  techTier: 2,
-  bossId: 'boss_c6_super_bomber',
-  /** v0.9 c1 (was 11_400 on main; 19_400 at the v0.9 b1 interim): effective Refit boss HP `20_972.8`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~44 s. */
-  bossHpMultBps: 22_600,
-  clearNoHitBonusScore: 10,
   clearXpReward: 220,
-  displayName: 'DUNES & TRENCH MAZE',
-  actLabel: 'CLASSIC // STAGE 06',
-  segments: [scrollMap(buildStage6Events(), classicStageTotalScrollPx('classic_s6')), bossSegment('boss_c6_super_bomber')],
-  tilemap: CLASSIC_TILEMAPS.classic_s6,
-};
+  bossHpMultBps: 22_600,
+});
 
-export const CLASSIC_STAGE_7: SectorDef<'classic_s7'> = {
-  id: 'classic_s7',
-  index: 6,
+export const CLASSIC_STAGE_7 = classicBossStage('classic_s7', inScrollOrder(buildStage7Events()), {
+  displayName: 'METROPOLIS & CANAL',
   actIndex: 2,
   trackId: 'bgm_classic_s2',
-  bossTrackId: 'bgm_classic_s2',
-  techTier: 2,
-  bossId: 'boss_c7_bomber_trio',
-  /** v0.9 c1 (was 11_700 on main; 20_500 at the v0.9 b1 interim): effective Refit boss HP `21_120`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~40 s. */
-  bossHpMultBps: 22_000,
-  clearNoHitBonusScore: 10,
   clearXpReward: 240,
-  displayName: 'METROPOLIS & CANAL',
-  actLabel: 'CLASSIC // STAGE 07',
-  segments: [scrollMap(buildStage7Events(), classicStageTotalScrollPx('classic_s7')), bossSegment('boss_c7_bomber_trio')],
-  tilemap: CLASSIC_TILEMAPS.classic_s7,
-};
+  bossHpMultBps: 22_000,
+});
 
-export const CLASSIC_STAGE_8: SectorDef<'classic_s8'> = {
-  id: 'classic_s8',
-  index: 7,
+const CLASSIC_STAGE_8 = classicBossStage('classic_s8', inScrollOrder(buildStage8Events()), {
+  displayName: 'REEF ARMADA',
   actIndex: 3,
   trackId: 'bgm_classic_s3',
-  bossTrackId: 'bgm_classic_s3',
-  techTier: 3,
-  bossId: 'boss_c8_carrier',
-  /** v0.9 c1 (was 14_500 on main; 24_200 at the v0.9 b1 interim): effective Refit boss HP `21_216`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~46 s. */
-  bossHpMultBps: 26_000,
-  clearNoHitBonusScore: 10,
   clearXpReward: 260,
-  displayName: 'REEF ARMADA',
-  actLabel: 'CLASSIC // STAGE 08',
-  segments: [scrollMap(buildStage8Events(), classicStageTotalScrollPx('classic_s8')), bossSegment('boss_c8_carrier')],
-  tilemap: CLASSIC_TILEMAPS.classic_s8,
-};
+  bossHpMultBps: 26_000,
+});
 
-export const CLASSIC_STAGE_9: SectorDef<'classic_s9'> = {
-  id: 'classic_s9',
-  index: 8,
+const CLASSIC_STAGE_9 = classicBossStage('classic_s9', inScrollOrder(buildStage9Events()), {
+  displayName: 'GLACIER & PIPELINES',
   actIndex: 3,
   trackId: 'bgm_classic_s4',
-  bossTrackId: 'bgm_classic_s4',
-  techTier: 3,
-  bossId: 'boss_c9_hovercraft_trio',
-  /** v0.9 c1 (was 7_500 on main; 12_400 at the v0.9 b1 interim): effective Refit boss HP `21_299.2`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~45 s. */
-  bossHpMultBps: 12_800,
-  clearNoHitBonusScore: 10,
   clearXpReward: 280,
-  displayName: 'GLACIER & PIPELINES',
-  actLabel: 'CLASSIC // STAGE 09',
-  segments: [scrollMap(buildStage9Events(), classicStageTotalScrollPx('classic_s9')), bossSegment('boss_c9_hovercraft_trio')],
-  tilemap: CLASSIC_TILEMAPS.classic_s9,
-};
+  bossHpMultBps: 12_800,
+});
 
-export const CLASSIC_STAGE_10: SectorDef<'classic_s10'> = {
-  id: 'classic_s10',
-  index: 9,
+export const CLASSIC_STAGE_10 = classicBossStage('classic_s10', inScrollOrder(buildStage10Events()), {
+  displayName: 'CITADEL STRONGHOLD',
   actIndex: 3,
   trackId: 'bgm_classic_s5',
-  bossTrackId: 'bgm_classic_s5',
-  techTier: 3,
-  bossId: 'boss_c10_mega_fortress',
+  clearXpReward: 320,
   /**
    * v0.9 g1 (was 22_300 in c1, 10_700 on main): effective Refit boss HP `32_680.8`, sized by fight length (owner call):
    * with the quad turret off the core's column, `average` human-bot Fire Shark fights 65.1 s (96 seeds; 54.3 s at 22_300).
    * 3-phase finale; exempt from the C2–C9 HP ladder and the 70 s analytic band.
    */
   bossHpMultBps: 26_700,
-  clearNoHitBonusScore: 10,
-  clearXpReward: 320,
-  displayName: 'CITADEL STRONGHOLD',
-  actLabel: 'CLASSIC // STAGE 10',
-  segments: [scrollMap(buildStage10Events(), classicStageTotalScrollPx('classic_s10')), bossSegment('boss_c10_mega_fortress')],
-  tilemap: CLASSIC_TILEMAPS.classic_s10,
-};
+});
 
 export const CLASSIC_STAGES_6_TO_10 = {
   classic_s6: CLASSIC_STAGE_6,

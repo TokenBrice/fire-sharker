@@ -25,6 +25,7 @@
 //      Chasm canyon interceptor gauntlet -> armored rail marshalling yards, locomotives, crawlers & bunkers.
 //   5  OLIVE MILITARY COMPLEX (`classic_s5`, 272 rows = 4_352 px, `boss_c5_hover_tank`):
 //      Fortified olive tarmac complex, twin destructible moat bridges (tile 7), moat fleet & heavy bomber raids.
+import { CLASSIC_BOSS_ORDER, CLASSIC_SECTOR_ORDER } from '../campaignIds';
 import { SCROLL_BASE_FX } from '../../sim/constants';
 import {
   CLASSIC_TILEMAPS,
@@ -33,11 +34,11 @@ import {
   classicStageTotalScrollPx,
 } from './classicTilemaps';
 import type {
+  ClassicSectorId,
   LinkedTurretMountDef,
   ScrollMapSegmentDef,
   ScrollSpawnEventDef,
   SectorDef,
-  SectorTilemapDef,
 } from '../types';
 
 /* ------------------------------------------------------------------ */
@@ -55,13 +56,13 @@ function rowPx(row: number): number {
 }
 
 /** Barbette pods welded onto `enemy_heavy_landship` (rear / front; v0.8 R1: rig sockets (0,-15) / (0,11) px). */
-const LANDSHIP_TURRETS: readonly LinkedTurretMountDef[] = [
+export const LANDSHIP_MOUNTS: readonly LinkedTurretMountDef[] = [
   { offsetXFx: 0, offsetYFx: -3_840 },
   { offsetXFx: 0, offsetYFx: 2_816 },
 ];
 
 /** Barbette pods welded onto `enemy_heavy_cruiser` (stern / bow; v0.8 R1: rig sockets (0,-47) / (0,41) px). */
-const CRUISER_TURRETS: readonly LinkedTurretMountDef[] = [
+export const CRUISER_MOUNTS: readonly LinkedTurretMountDef[] = [
   { offsetXFx: 0, offsetYFx: -12_032 },
   { offsetXFx: 0, offsetYFx: 10_496 },
 ];
@@ -255,6 +256,32 @@ function scrollMap(totalScrollPx: number, events: readonly ScrollSpawnEventDef[]
   return { kind: 'scroll_map', index: 0, scrollSpeedFx: SCROLL_BASE_FX, totalScrollPx, events };
 }
 
+// C1 has only mini-bosses. Every later stage uses its campaign boss for both the HUD and the final segment.
+export function classicBossStage<Id extends Exclude<ClassicSectorId, 'classic_s1'>>(
+  id: Id,
+  events: readonly ScrollSpawnEventDef[],
+  stage: Required<Pick<SectorDef<Id>, 'displayName' | 'trackId' | 'actIndex' | 'bossHpMultBps' | 'clearXpReward'>>,
+): SectorDef<Id> {
+  const index = CLASSIC_SECTOR_ORDER.indexOf(id);
+  const bossId = CLASSIC_BOSS_ORDER[index - 1];
+  if (!bossId) throw new Error(`Missing Classic boss for ${id}`);
+  return {
+    ...stage,
+    id,
+    index,
+    bossId,
+    bossTrackId: stage.trackId,
+    techTier: stage.actIndex,
+    clearNoHitBonusScore: 10,
+    segments: [
+      scrollMap(classicStageTotalScrollPx(id), events),
+      { kind: 'boss', index: 1, bossId, entryTicks: 120 },
+    ],
+    tilemap: CLASSIC_TILEMAPS[id],
+    actLabel: `CLASSIC // STAGE ${String(index + 1).padStart(2, '0')}`,
+  };
+}
+
 /** Squadron-Wipe Bonus tag for a tracked air formation. */
 const SQUADRON = { formationBonusDrop: 'medal_cache' } as const;
 
@@ -298,7 +325,7 @@ const S1_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(1_184, 'enemy_scout_fighter', 'dive_hook_right', 2, 14, X_STEP_LEFT, H_S1),
   ground(rowPx(100), 'enemy_destructible_hangar', colX(5), H_S1),
   ground(rowPx(104), 'enemy_aa_turret', colX(15), H_S1),
-  ground(rowPx(108), 'enemy_heavy_landship', colX(13), H_S1, { linkedTurrets: LANDSHIP_TURRETS }),
+  ground(rowPx(108), 'enemy_heavy_landship', colX(13), H_S1, { linkedTurrets: LANDSHIP_MOUNTS }),
   flock(1_424, 'enemy_scout_fighter', 'sweep_right_low', 2, 16, X_STEP_RIGHT, H_S1),
   ground(rowPx(114), 'enemy_supply_convoy_truck', colX(9), H_ECONOMY),
   flock(1_520, 'enemy_scout_fighter', 'rear_climb_left', 2, 20, 0, H_S1, { coopOnly: true }),
@@ -366,7 +393,7 @@ export const CLASSIC_STAGE_1: SectorDef<'classic_s1'> = {
     endYFx: 272 * 256,
   },
   segments: [scrollMap(classicStageTotalScrollPx('classic_s1'), S1_EVENTS)],
-  tilemap: CLASSIC_TILEMAPS.classic_s1 as SectorTilemapDef,
+  tilemap: CLASSIC_TILEMAPS.classic_s1,
   displayName: 'AIRBASE ASSAULT',
   actLabel: 'CLASSIC // STAGE 01',
 };
@@ -375,7 +402,7 @@ export const CLASSIC_STAGE_1: SectorDef<'classic_s1'> = {
 /* Stage 2 — SWAMP & HARBOR BASE (`classic_s2`, 256 rows = 4_096 px)   */
 /* ------------------------------------------------------------------ */
 /*
- * Corridors (see `CLASSIC_LANDMARK_CORRIDORS.classic_s2`):
+ * Landmark corridors:
  *   r22..95   Swamp grassland & diagonal forest belts (100% solid land; tarmac pad r24..29 c13..18)
  *   r100..162 Open ocean crossing (strictly water; avoids tiny rock islets r120 c19, r125 c13..14, r127..128 c11, r160 c0)
  *   r168..219 Grassland & concrete harbor base (100% solid land; apron pads r198..219)
@@ -416,7 +443,7 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(1_680, 'enemy_scout_fighter', 'dive_hook_right', 2, 14, X_STEP_LEFT, H_S2),
   sea(rowPx(131), 'enemy_destroyer', colX(6), H_S2),
   // Twin-turret Heavy Cruiser patrolling the ocean lane (r136, cols 8..10 all deep water).
-  sea(rowPx(136), 'enemy_heavy_cruiser', colX(9), H_S2, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(136), 'enemy_heavy_cruiser', colX(9), H_S2, { linkedTurrets: CRUISER_MOUNTS }),
   hover(1_888, 'enemy_red_blimp', colX(14), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(1_920, 'enemy_flank_interceptor', 'pincer_dive_left', 2, 16, X_STEP_LEFT, H_S2),
   seaColumn(rowPx(145), 'enemy_gunboat', 2, 24, colX(14), -1_000, H_S2),
@@ -437,7 +464,7 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   // S2 Elite Mini-Boss: Harbor Command Gunship (67.6% scroll, par TTK <= 12 s at Lv 3 Spread).
   hover(2_768, 'enemy_heavy_gunship', colX(9), 30_000, ENTRY_GUNSHIP_FX, { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
   // Twin-turret Siege Landship holding the concrete harbor apron (r198, cols 8..10 all TARMAC 9).
-  ground(rowPx(198), 'enemy_heavy_landship', colX(9), H_S2, { linkedTurrets: LANDSHIP_TURRETS }),
+  ground(rowPx(198), 'enemy_heavy_landship', colX(9), H_S2, { linkedTurrets: LANDSHIP_MOUNTS }),
   flock(2_864, 'enemy_super_bomber', 'bomber_cruise_sweep', 1, 0, 0, H_S2),
   // Harbor base hangar #2 (r204, cols 6..8 all TARMAC 9; 2_832 px after hangar #1).
   ground(rowPx(204), 'enemy_destructible_hangar', colX(7), H_S2),
@@ -464,32 +491,19 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(3_984, 'enemy_scout_fighter', 'dive_hook_left', 2, 14, X_STEP_RIGHT, H_S2),
 ];
 
-export const CLASSIC_STAGE_2: SectorDef<'classic_s2'> = {
-  id: 'classic_s2',
-  index: 1,
+export const CLASSIC_STAGE_2 = classicBossStage('classic_s2', S2_EVENTS, {
+  displayName: 'SWAMP & HARBOR BASE',
   actIndex: 1,
   trackId: 'bgm_classic_s2',
-  bossTrackId: 'bgm_classic_s2',
-  techTier: 1,
-  bossId: 'boss_c2_gantry',
-  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `7_902.72` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
-  bossHpMultBps: 7_840,
-  clearNoHitBonusScore: 10,
   clearXpReward: 140,
-  segments: [
-    scrollMap(classicStageTotalScrollPx('classic_s2'), S2_EVENTS),
-    { kind: 'boss', index: 1, bossId: 'boss_c2_gantry', entryTicks: 120 },
-  ],
-  tilemap: CLASSIC_TILEMAPS.classic_s2 as SectorTilemapDef,
-  displayName: 'SWAMP & HARBOR BASE',
-  actLabel: 'CLASSIC // STAGE 02',
-};
+  bossHpMultBps: 7_840,
+});
 
 /* ------------------------------------------------------------------ */
 /* Stage 3 — AZURE ARCHIPELAGO (`classic_s3`, 272 rows = 4_352 px)     */
 /* ------------------------------------------------------------------ */
 /*
- * Corridors (see `CLASSIC_LANDMARK_CORRIDORS.classic_s3`):
+ * Landmark corridors:
  *   r22..126  Open ocean armada (100% water across all 20 cols)
  *   r136..156 Diagonal Beach & Jungle Island 1 (solid land; r136..137, r139, r147, r151, r153..156 are 100% land)
  *   r157..162 Inter-island strait (100% water across all 20 cols)
@@ -516,7 +530,7 @@ const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
   sea(rowPx(80), 'enemy_destroyer', colX(6), H_S3),
   flock(992, 'enemy_flank_interceptor', 'pincer_right_to_left', 3, 14, X_STEP_RIGHT, H_S3, { minThreatRank: 1 }),
   // Twin-turret Heavy Cruiser #1 leading the northern flotilla (r90, cols 8..10 all deep water).
-  sea(rowPx(90), 'enemy_heavy_cruiser', colX(9), H_S3, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(90), 'enemy_heavy_cruiser', colX(9), H_S3, { linkedTurrets: CRUISER_MOUNTS }),
   flock(1_152, 'enemy_carrier_ace', 'uturn_center_right', 2, 16, X_STEP_RIGHT, H_S3),
   seaColumn(rowPx(98), 'enemy_gunboat', 2, 24, colX(4), 2_000, H_S3),
   sea(rowPx(105), 'enemy_destroyer', colX(14), H_S3),
@@ -559,7 +573,7 @@ const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(3_088, 'enemy_flank_interceptor', 'pincer_right_to_left', 2, 16, 1_024, H_S3, { formationId: 6, ...SQUADRON }),
   seaColumn(rowPx(218), 'enemy_gunboat', 2, 24, colX(14), -2_000, H_S3),
   // Twin-turret Heavy Cruiser #2 escorting the dreadnought approach (r225, cols 9..11 all deep water).
-  sea(rowPx(225), 'enemy_heavy_cruiser', colX(10), H_S3, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(225), 'enemy_heavy_cruiser', colX(10), H_S3, { linkedTurrets: CRUISER_MOUNTS }),
   hover(3_308, 'enemy_red_blimp', colX(7), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   flock(3_360, 'enemy_scout_fighter', 'dive_hook_left', 2, 14, X_STEP_RIGHT, H_S3),
   seaColumn(rowPx(236), 'enemy_gunboat', 2, 24, colX(5), 2_000, H_S3),
@@ -575,32 +589,19 @@ const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(4_240, 'enemy_scout_fighter', 'sweep_left_low', 2, 16, X_STEP_LEFT, H_S3),
 ];
 
-export const CLASSIC_STAGE_3: SectorDef<'classic_s3'> = {
-  id: 'classic_s3',
-  index: 2,
+export const CLASSIC_STAGE_3 = classicBossStage('classic_s3', S3_EVENTS, {
+  displayName: 'AZURE ARCHIPELAGO',
   actIndex: 1,
   trackId: 'bgm_classic_s3',
-  bossTrackId: 'bgm_classic_s3',
-  techTier: 1,
-  bossId: 'boss_c3_battleship',
-  /** v0.9 c1 (was 14_500 on main): effective Refit boss HP `8_892.48`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~39 s. */
-  bossHpMultBps: 15_700,
-  clearNoHitBonusScore: 10,
   clearXpReward: 160,
-  segments: [
-    scrollMap(classicStageTotalScrollPx('classic_s3'), S3_EVENTS),
-    { kind: 'boss', index: 1, bossId: 'boss_c3_battleship', entryTicks: 120 },
-  ],
-  tilemap: CLASSIC_TILEMAPS.classic_s3 as SectorTilemapDef,
-  displayName: 'AZURE ARCHIPELAGO',
-  actLabel: 'CLASSIC // STAGE 03',
-};
+  bossHpMultBps: 15_700,
+});
 
 /* ------------------------------------------------------------------ */
 /* Stage 4 — CHASM & RAIL YARDS (`classic_s4`, 272 rows = 4_352 px)    */
 /* ------------------------------------------------------------------ */
 /*
- * Corridors (see `CLASSIC_LANDMARK_CORRIDORS.classic_s4`):
+ * Landmark corridors:
  *   r22..73   Chasm canyon over sand & scrub (100% solid land; authentic dense air-interceptor gauntlet)
  *   r74..191  Countryside & outer rail yards (100% solid land; fortress pads r74..84 & r131..159)
  *   r192..265 Armored railway marshalling yards & bunkers (100% solid land; pads r204..220 & r264..265)
@@ -636,7 +637,7 @@ const S4_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(117), 'enemy_shutter_bunker', colX(5), H_S4),
   railColumn(rowPx(123), 'enemy_rail_flak_car', 2, 20, colX(13), -1_000, H_S4),
   // Twin-turret Siege Landship holding the central fortress pad (r132, cols 5..7 all fortress pad 16).
-  ground(rowPx(132), 'enemy_heavy_landship', colX(6), H_S4, { linkedTurrets: LANDSHIP_TURRETS }),
+  ground(rowPx(132), 'enemy_heavy_landship', colX(6), H_S4, { linkedTurrets: LANDSHIP_MOUNTS }),
   flock(1_808, 'enemy_scout_fighter', 'dive_hook_left', 2, 14, X_STEP_RIGHT, H_S4),
   rail(rowPx(140), 'enemy_rail_cannon_car', colX(10), H_S4),
   ground(rowPx(146), 'enemy_heavy_tank', colX(14), H_S4),
@@ -679,32 +680,19 @@ const S4_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(4_224, 'enemy_scout_fighter', 'dive_hook_right', 4, 14, X_STEP_LEFT, H_S4, { formationId: 7, ...SQUADRON }),
 ];
 
-export const CLASSIC_STAGE_4: SectorDef<'classic_s4'> = {
-  id: 'classic_s4',
-  index: 3,
+export const CLASSIC_STAGE_4 = classicBossStage('classic_s4', S4_EVENTS, {
+  displayName: 'CHASM & RAIL YARDS',
   actIndex: 1,
   trackId: 'bgm_classic_s4',
-  bossTrackId: 'bgm_classic_s4',
-  techTier: 1,
-  bossId: 'boss_c4_rail_dome',
-  /** v0.9 c1 (was 6_800 on main; 8_000 at the v0.9 b1 interim): effective Refit boss HP `13_843.2`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~39 s. */
-  bossHpMultBps: 10_300,
-  clearNoHitBonusScore: 10,
   clearXpReward: 180,
-  segments: [
-    scrollMap(classicStageTotalScrollPx('classic_s4'), S4_EVENTS),
-    { kind: 'boss', index: 1, bossId: 'boss_c4_rail_dome', entryTicks: 120 },
-  ],
-  tilemap: CLASSIC_TILEMAPS.classic_s4 as SectorTilemapDef,
-  displayName: 'CHASM & RAIL YARDS',
-  actLabel: 'CLASSIC // STAGE 04',
-};
+  bossHpMultBps: 10_300,
+});
 
 /* ------------------------------------------------------------------ */
 /* Stage 5 — OLIVE MILITARY COMPLEX (`classic_s5`, 272 rows = 4_352)   */
 /* ------------------------------------------------------------------ */
 /*
- * Corridors (see `CLASSIC_LANDMARK_CORRIDORS.classic_s5`):
+ * Landmark corridors:
  *   r22..74   Outer concrete tarmac complex & grassland (100% solid land)
  *   r75..77   Moat Crossing #1: BRIDGE (7) cols 8..11 · moat water cols 0..7 & 12..19
  *   r78..85   Concrete island pad 1 (100% solid land) · r86..88 Moat canal (100% water)
@@ -749,7 +737,7 @@ const S5_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(1_472, 'enemy_scout_fighter', 'pincer_right_to_left', 2, 16, 1_024, H_S5, { formationId: 3, ...SQUADRON }),
   ground(rowPx(116), 'enemy_supply_convoy_truck', colX(14), H_ECONOMY),
   // Twin-turret Heavy Cruiser patrolling the west moat channel (r122, cols 3..5 all WATER_DEEP).
-  sea(rowPx(122), 'enemy_heavy_cruiser', colX(4), H_S5, { linkedTurrets: CRUISER_TURRETS }),
+  sea(rowPx(122), 'enemy_heavy_cruiser', colX(4), H_S5, { linkedTurrets: CRUISER_MOUNTS }),
   ground(rowPx(126), 'enemy_heavy_tank', colX(14), H_S5),
   flock(1_712, 'enemy_torpedo_bomber', 'bomber_pause_broadside', 1, 0, 0, H_S5),
   seaColumn(rowPx(131), 'enemy_gunboat', 2, 24, colX(6), -1_000, H_S5),
@@ -769,7 +757,7 @@ const S5_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(166), 'enemy_destructible_hangar', colX(12), H_S5),
   flock(2_368, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S5, { formationId: 5, ...SQUADRON }),
   // Twin-turret Siege Landship defending the inner tarmac (r174, cols 6..8 all TARMAC 9).
-  ground(rowPx(174), 'enemy_heavy_landship', colX(7), H_S5, { linkedTurrets: LANDSHIP_TURRETS }),
+  ground(rowPx(174), 'enemy_heavy_landship', colX(7), H_S5, { linkedTurrets: LANDSHIP_MOUNTS }),
   ground(rowPx(180), 'enemy_aa_turret', colX(15), H_S5),
   flock(2_608, 'enemy_scout_fighter', 'rear_climb_left', 2, 20, 0, H_S5, { coopOnly: true }),
   ground(rowPx(186), 'enemy_shutter_bunker', colX(5), H_S5),
@@ -798,26 +786,13 @@ const S5_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(4_224, 'enemy_scout_fighter', 'dive_hook_right', 2, 14, X_STEP_LEFT, H_S5),
 ];
 
-export const CLASSIC_STAGE_5: SectorDef<'classic_s5'> = {
-  id: 'classic_s5',
-  index: 4,
+export const CLASSIC_STAGE_5 = classicBossStage('classic_s5', S5_EVENTS, {
+  displayName: 'OLIVE MILITARY COMPLEX',
   actIndex: 2,
   trackId: 'bgm_classic_s5',
-  bossTrackId: 'bgm_classic_s5',
-  techTier: 2,
-  bossId: 'boss_c5_hover_tank',
-  /** v0.9 c1 (was 14_200 on main; 15_500 at the v0.9 b1 interim): effective Refit boss HP `14_080`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~50 s. */
-  bossHpMultBps: 20_000,
-  clearNoHitBonusScore: 10,
   clearXpReward: 200,
-  segments: [
-    scrollMap(classicStageTotalScrollPx('classic_s5'), S5_EVENTS),
-    { kind: 'boss', index: 1, bossId: 'boss_c5_hover_tank', entryTicks: 120 },
-  ],
-  tilemap: CLASSIC_TILEMAPS.classic_s5 as SectorTilemapDef,
-  displayName: 'OLIVE MILITARY COMPLEX',
-  actLabel: 'CLASSIC // STAGE 05',
-};
+  bossHpMultBps: 20_000,
+});
 
 /* ------------------------------------------------------------------ */
 /* Built-in Classic Stages 1–5 library                                 */

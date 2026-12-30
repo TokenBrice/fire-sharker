@@ -17,6 +17,7 @@ import {
   ENEMY_BULLET_SLOW_FX,
   SECTOR1_BOSS_TIMEOUT_TICKS,
 } from '../../sim/constants';
+import { powerBlimp } from './shared';
 import type { BossDef, BossPartDef, BossPartId, EnemyAttackDef } from '../types';
 
 /* ------------------------------------------------------------------ */
@@ -329,9 +330,7 @@ export const BOSS_S1_COLOSSUS: BossDef = {
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
           path: 'hover_then_leave' },
         // Phase-2 recovery Red Blimp spawns on phase entry on the left flank so fast clears never skip it.
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
+        powerBlimp(0, 2_200),
         { atTick: 320, enemyId: 'enemy_boss_drone', count: 2, spacingTicks: 24,
           xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
           path: 'straight' },

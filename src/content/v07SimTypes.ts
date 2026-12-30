@@ -1,5 +1,6 @@
 // Fire Sharker — shared integer-safe simulation & persistence contract types.
 // Pure types + frozen integer code tables — zero floats, zero `Math.*`, zero raw `/`.
+import type { CAMPAIGN_MODES } from './campaignIds';
 import type { BossId, CampaignSectorId, WeaponId, WeaponLevel } from './types';
 import type { DoctrineKitId } from './doctrineKits';
 import type { SystemModuleDef, SystemModuleId } from './systemModules';
@@ -25,7 +26,6 @@ export interface V07PilotStatTables {
 /* ------------------------------------------------------------------ */
 
 export const V07_SIM_SCHEMA_VERSION = 10 as const;
-export const V07_REPLAY_FORMAT_VERSION = 4 as const;
 export const V07_RUN_CHECKPOINT_SCHEMA_VERSION = 4 as const;
 
 /* ------------------------------------------------------------------ */
@@ -39,7 +39,6 @@ export const SHOT_BEHAVIOR = {
   ANCHOR: 2,
   ORBIT: 3,
 } as const;
-export type ShotBehaviorKind = (typeof SHOT_BEHAVIOR)[keyof typeof SHOT_BEHAVIOR];
 
 /** `PlayerShotSlot.fuseMode` bitmask (N1 `FUSE`). */
 export const FUSE_MODE = {
@@ -53,7 +52,6 @@ export const FUSE_MODE = {
   /** Trigger on first impact. */
   ON_HIT: 8,
 } as const;
-export type FuseModeBit = (typeof FUSE_MODE)[keyof typeof FUSE_MODE];
 
 /** `PlayerShotSlot.fusePayloadKind` — what a triggered fuse spawns (children always `genDepth = 1`). */
 export const FUSE_PAYLOAD = {
@@ -67,14 +65,12 @@ export const FUSE_PAYLOAD = {
   /** Plants an N2 `ANCHOR` at the trigger point (Anchored Slag, Solar Flare, Breach Beacon). */
   ANCHOR: 4,
 } as const;
-export type FusePayloadKind = (typeof FUSE_PAYLOAD)[keyof typeof FUSE_PAYLOAD];
 
 /** `PlayerShotSlot.anchorState` (N2 `ANCHOR`). */
 export const ANCHOR_STATE = {
   FLYING: 0,
   PLANTED: 1,
 } as const;
-export type AnchorStateKind = (typeof ANCHOR_STATE)[keyof typeof ANCHOR_STATE];
 
 /** Primitive concurrency caps (per pilot). */
 export const MAX_ANCHORS_PER_PILOT = 4;
@@ -209,7 +205,7 @@ export interface PilotRefitState {
   moduleOptions: SystemModuleId[];
   /** Rerolls consumed this pick (feeds the per-pilot RNG sub-stream key). */
   moduleRerollCount: number;
-  /** Module awaiting an inline SWAP decision when all 8 bays are full. */
+  /** Module awaiting an inline SWAP decision when all 6 bays are full. */
   pendingSwapModuleId: SystemModuleId | null;
 }
 
@@ -231,7 +227,7 @@ export type V07RunPhase = 'Playing' | 'RefitOffer' | 'SectorClear' | 'Victory' |
 /* ------------------------------------------------------------------ */
 
 export type V07RunMode = 'solo' | 'coop';
-export type V07CampaignMode = 'core' | 'classic';
+export type V07CampaignMode = (typeof CAMPAIGN_MODES)[number];
 export type V07RunKind = 'campaign' | 'boss_practice' | 'drop_in';
 
 /** Boss Practice "My Last Build" snapshot (also used by Doctrine Kit resolution). */

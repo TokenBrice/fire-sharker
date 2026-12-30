@@ -12,37 +12,14 @@ import { SYS_FLAG, SYSTEM_MODULE_PARAMS } from '../sim/constants';
 import type { WeaponId } from './types';
 import { WEAPON_PLANES } from './weaponPlanes';
 
-export type SystemModuleId =
-  | 'sys_active_afterburner'
-  | 'sys_active_echo'
-  | 'sys_active_stasis'
-  | 'sys_active_hijack'
-  | 'sys_focus_strafe_rails'
-  | 'sys_focus_knife_edge'
-  | 'sys_focus_tractor'
-  | 'sys_hull_heavy_plating'
-  | 'sys_hull_reactive_armor'
-  | 'sys_hull_ram_prow'
-  | 'sys_hull_graze_battery'
-  | 'sys_hull_vector_thrusters'
-  | 'sys_warhead_carpet_run'
-  | 'sys_warhead_split_charges'
-  | 'sys_warhead_demolition'
-  | 'sys_tac_point_defense'
-  | 'sys_tac_salvage_rig'
-  | 'sys_tac_gold_rush'
-  | 'sys_tac_sabot_core'
-  | 'sys_focus_dive_planes'
-  | 'sys_focus_flywheel'
-  | 'sys_hull_breakaway'
-  | 'sys_warhead_reserve_pump';
+export type SystemModuleId = (typeof SYSTEM_MODULE_ORDER)[number];
 
 export type SystemModuleCategory = 'active' | 'focus' | 'hull' | 'warhead' | 'tactical';
 
 /** Offer / UI order of the 5 categories. */
 export const SYSTEM_MODULE_CATEGORIES: readonly SystemModuleCategory[] = ['active', 'focus', 'hull', 'warhead', 'tactical'];
 
-export type SystemModuleEligibility = 'any' | 'requires_bomb_bay' | 'requires_shield_room';
+type SystemModuleEligibility = 'any' | 'requires_bomb_bay' | 'requires_shield_room';
 
 /**
  * Behavior flags OR-ed into `PilotStatBlock.systemFlags` (one per Module mechanic; Heavy Plating and Vector
@@ -50,7 +27,6 @@ export type SystemModuleEligibility = 'any' | 'requires_bomb_bay' | 'requires_sh
  * hashes these re-exports, so `CONTENT_HASH` covers the exact values the sim reads.
  */
 export { SYS_FLAG, SYSTEM_MODULE_PARAMS };
-export type SysFlag = (typeof SYS_FLAG)[keyof typeof SYS_FLAG];
 
 /* ------------------------------------------------------------------ */
 /* Safety caps (enforced by `derivePilotStats`)                         */
@@ -128,7 +104,7 @@ function mod(seed: ModuleSeed): SystemModuleDef {
 }
 
 /** Canonical ordinal order (`index === ordinal`). */
-export const SYSTEM_MODULE_ORDER: readonly SystemModuleId[] = [
+export const SYSTEM_MODULE_ORDER = [
   'sys_active_afterburner',
   'sys_active_echo',
   'sys_active_stasis',
@@ -152,7 +128,7 @@ export const SYSTEM_MODULE_ORDER: readonly SystemModuleId[] = [
   'sys_focus_flywheel',
   'sys_hull_breakaway',
   'sys_warhead_reserve_pump',
-];
+] as const;
 
 export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> = {
   sys_active_afterburner: mod({
@@ -366,10 +342,6 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     flags: SYS_FLAG.RESERVE_PUMP,
   }),
 };
-
-export function getSystemModule(modId: SystemModuleId): SystemModuleDef {
-  return SYSTEM_MODULES[modId];
-}
 
 /** `1 << ordinal` (`u32` module mask bit). */
 export function moduleMaskBit(modId: SystemModuleId): number {

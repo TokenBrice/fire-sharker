@@ -3,23 +3,13 @@
 // Pure deterministic integer-only authored content: zero external imports, zero `Math.*`, zero DOM/PixiJS.
 // Combines the 20-column landmark tilemaps (`classicTilemaps.ts`) with the hand-crafted, balanced
 // 10-stage Toaplan encounter scripts (`classicStages1to5.ts` & `classicStages6to10.ts`).
+import { CLASSIC_SECTOR_ORDER } from '../campaignIds';
 import { CLASSIC_STAGES_1_TO_5 } from './classicStages1to5';
 import { CLASSIC_STAGES_6_TO_10 } from './classicStages6to10';
 import type { ParBuild } from '../draftSchedule';
 import type { BossId, CampaignSectorId, ClassicSectorId, SectorDef, TrackId } from '../types';
 
-export const CLASSIC_SECTOR_ORDER: readonly ClassicSectorId[] = [
-  'classic_s1',
-  'classic_s2',
-  'classic_s3',
-  'classic_s4',
-  'classic_s5',
-  'classic_s6',
-  'classic_s7',
-  'classic_s8',
-  'classic_s9',
-  'classic_s10',
-] as const;
+export { CLASSIC_SECTOR_ORDER };
 
 export const CLASSIC_SECTORS: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>> = {
   ...CLASSIC_STAGES_1_TO_5,
@@ -38,18 +28,11 @@ export interface ClassicStageMeta {
   readonly bossId: BossId | null;
 }
 
-export const CLASSIC_STAGE_META: readonly ClassicStageMeta[] = [
-  { sectorId: 'classic_s1', displayName: 'AIRBASE ASSAULT', biomeId: 'classic_s1', trackId: 'bgm_classic_s1', bossId: null },
-  { sectorId: 'classic_s2', displayName: 'SWAMP & HARBOR BASE', biomeId: 'classic_s2', trackId: 'bgm_classic_s2', bossId: 'boss_c2_gantry' },
-  { sectorId: 'classic_s3', displayName: 'AZURE ARCHIPELAGO', biomeId: 'classic_s3', trackId: 'bgm_classic_s3', bossId: 'boss_c3_battleship' },
-  { sectorId: 'classic_s4', displayName: 'CHASM & RAIL YARDS', biomeId: 'classic_s4', trackId: 'bgm_classic_s4', bossId: 'boss_c4_rail_dome' },
-  { sectorId: 'classic_s5', displayName: 'OLIVE MILITARY COMPLEX', biomeId: 'classic_s5', trackId: 'bgm_classic_s5', bossId: 'boss_c5_hover_tank' },
-  { sectorId: 'classic_s6', displayName: 'DUNES & TRENCH MAZE', biomeId: 'classic_s6', trackId: 'bgm_classic_s1', bossId: 'boss_c6_super_bomber' },
-  { sectorId: 'classic_s7', displayName: 'METROPOLIS & CANAL', biomeId: 'classic_s7', trackId: 'bgm_classic_s2', bossId: 'boss_c7_bomber_trio' },
-  { sectorId: 'classic_s8', displayName: 'REEF ARMADA', biomeId: 'classic_s8', trackId: 'bgm_classic_s3', bossId: 'boss_c8_carrier' },
-  { sectorId: 'classic_s9', displayName: 'GLACIER & PIPELINES', biomeId: 'classic_s9', trackId: 'bgm_classic_s4', bossId: 'boss_c9_hovercraft_trio' },
-  { sectorId: 'classic_s10', displayName: 'CITADEL STRONGHOLD', biomeId: 'classic_s10', trackId: 'bgm_classic_s5', bossId: 'boss_c10_mega_fortress' },
-] as const;
+export const CLASSIC_STAGE_META: readonly ClassicStageMeta[] = CLASSIC_SECTOR_ORDER.map((sectorId) => {
+  const { displayName, tilemap, trackId, bossId } = CLASSIC_SECTORS[sectorId];
+  if (displayName === undefined || tilemap === undefined) throw new Error(`Missing Classic stage metadata for ${sectorId}`);
+  return { sectorId, displayName, biomeId: tilemap.biomeId, trackId, bossId };
+});
 
 /**
  * Classic C1–C10 par builds entering each stage's boss (index = stage index; IMPLEMENTATION_PLAN_V0.7 §2.4).
@@ -74,18 +57,4 @@ export const CLASSIC_PAR_BUILD_BY_STAGE: readonly ParBuild[] = [
   { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 4 },
 ] as const;
 
-export { CLASSIC_STAGES_1_TO_5 } from './classicStages1to5';
-export { CLASSIC_STAGES_6_TO_10 } from './classicStages6to10';
-export {
-  CLASSIC_LANDMARK_CORRIDORS,
-  CLASSIC_STAGE_ROWS,
-  CLASSIC_TILEMAPS,
-  CLASSIC_TILEMAP_BIOME_IDS,
-  CLASSIC_TILEMAP_COLS,
-  CLASSIC_TILEMAP_ROW_HEIGHT_PX,
-  classicColCenterBps,
-  classicRowToScrollPx,
-  classicTileAtScroll,
-  isClassicSolidLandTile,
-  isClassicWaterTile,
-} from './classicTilemaps';
+export { classicTileAtScroll, isClassicSolidLandTile, isClassicWaterTile } from './classicTilemaps';

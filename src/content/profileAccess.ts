@@ -1,29 +1,16 @@
-// Fire Sharker v0.7 — Derived Profile Access Rules (IMPLEMENTATION_PLAN_V0.7.md §1, §2.4, §3.3, Phase 2B).
-//
-// Pure read-only derivations over `ProfileSaveV4` (SSoT: `saveTypes.ts` + `platform/storageV4.ts`).
-// The Flight Deck, Boss Practice and Drop-In launch paths read these rules instead of re-deriving
-// unlocks from raw id lists:
-//   - Boss Practice roster   ← `reachedBossIds`, exactly `unlockRules.applyMilestoneUnlocks` (every
-//                               `storageV4` write path unions `clearedBossIds` into `reachedBossIds`,
-//                               so a Campaign clear is always reachable too).
-//   - Drop-In Acts           ← `clearedBossIds` (Campaign-only clears): S2 → Act II, S4 → Act III,
-//                               S6 → Act IV, S8 → Act V.
-//   - Threat Rank selection  ← `clearedBossIds ∋ boss_s10_crimson_sovereign` (or an explicit
-//                               persisted `legacyThreatUnlocked: true` flag from a pre-expansion
-//                               legacy save that cleared `boss_s6_otakebi`): ONE gate that unlocks
-//                               every rank 0..5 at once. Per-plane clears are badge telemetry, never a gate.
-//   - 36-badge Threat grid   ← `maxThreatClearedByPlane` (6 planes × ranks 0..5).
-//   - "My Last Build"        ← `practiceSnapshots[weaponId]`.
-//
-// `maxThreatClearedByPlane` keeps `storageV4.ts` semantics: an integer clamped to `0..5` whose fresh
-// default (`createDefaultThreatByPlane`) is `0` — there is NO `-1` / `null` "never cleared" sentinel.
-// `storageV4` only bumps the table when a full-campaign boss (`boss_s10_crimson_sovereign` /
-// `boss_c10_mega_fortress`) is cleared and guards its legacy grandfather on `legacyThreatUnlocked`,
-// so the grid also needs a campaign clear on record. clearedCampaignPlanes distinguishes
-// a Threat 0 clear from a plane that has never cleared a campaign.
-//
-// Pure deterministic TypeScript: zero `Math.*`, zero float literals, zero raw `/`, zero DOM/PixiJS,
-// zero imports of retired V1–V3 modules.
+// Profile access is derived from persisted milestones. Boss Practice uses reached bosses,
+// while Drop-In and Threat unlocks require campaign clears. A per-plane Threat 0 badge
+// needs a recorded clear because the default highest rank is also 0.
+import {
+  ALL_BOSS_ORDER,
+  CAMPAIGN_FINAL_BOSS_BY_MODE,
+  CAMPAIGN_MODES,
+  CLASSIC_BOSS_ORDER,
+  CLASSIC_SECTOR_ORDER,
+  CORE_BOSS_ORDER,
+  CORE_SECTOR_ORDER,
+  type CoreBossId,
+} from './campaignIds';
 import { MAX_THREAT_RANK_V4, type PracticeBuildSnapshot, type ProfileSaveV4 } from './saveTypes';
 import type { BossId, CampaignSectorId, SectorId, WeaponId } from './types';
 import { WEAPON_PLANE_ORDER } from './weaponPlanes';
@@ -43,68 +30,21 @@ export type ProfileAccessProfile = Readonly<
 /* Boss → sector canon                                                 */
 /* ------------------------------------------------------------------ */
 
-/** The 10 Core bosses in canonical Sector order. */
-export const CORE_BOSS_ORDER = [
-  'boss_s1_colossus',
-  'boss_s2_dreadnought',
-  'boss_s3_rail_fortress',
-  'boss_s4_twin_leviathan',
-  'boss_s5_cryo_carrier',
-  'boss_s6_otakebi',
-  'boss_s7_magma_behemoth',
-  'boss_s8_storm_kraken',
-  'boss_s9_aegis_monolith',
-  'boss_s10_crimson_sovereign',
-] as const;
-export type CoreBossId = (typeof CORE_BOSS_ORDER)[number];
-
-/** The 9 unique Classic bosses in canonical Stage order (Classic Stage 1 has no end boss). */
-export const CLASSIC_BOSS_ORDER = [
-  'boss_c2_gantry',
-  'boss_c3_battleship',
-  'boss_c4_rail_dome',
-  'boss_c5_hover_tank',
-  'boss_c6_super_bomber',
-  'boss_c7_bomber_trio',
-  'boss_c8_carrier',
-  'boss_c9_hovercraft_trio',
-  'boss_c10_mega_fortress',
-] as const;
-export type ClassicBossId = (typeof CLASSIC_BOSS_ORDER)[number];
-
-/** Every practice-able boss: Core first, then Classic, each in canonical order. */
-export const ALL_BOSS_ORDER: readonly BossId[] = [...CORE_BOSS_ORDER, ...CLASSIC_BOSS_ORDER];
+export { ALL_BOSS_ORDER, CLASSIC_BOSS_ORDER, CORE_BOSS_ORDER, type CoreBossId };
 
 /**
  * Canonical home Sector of each Core boss. Boss Practice resolves `bossHpMultBps` for a boss from
  * THIS Sector (plan §2.4), regardless of the Campaign the practice sortie was launched from.
  */
-export const BOSS_TO_CORE_SECTOR: Readonly<Record<CoreBossId, SectorId>> = {
-  boss_s1_colossus: 'sec_1_emerald_foothills',
-  boss_s2_dreadnought: 'sec_2_azure_armada',
-  boss_s3_rail_fortress: 'sec_3_foundry_rail',
-  boss_s4_twin_leviathan: 'sec_4_scorched_dune',
-  boss_s5_cryo_carrier: 'sec_5_frostbound_perimeter',
-  boss_s6_otakebi: 'sec_6_sky_citadel',
-  boss_s7_magma_behemoth: 'sec_7_volcanic_caldera',
-  boss_s8_storm_kraken: 'sec_8_tempest_trench',
-  boss_s9_aegis_monolith: 'sec_9_iron_bastion',
-  boss_s10_crimson_sovereign: 'sec_10_apex_overlord',
-};
+export const BOSS_TO_CORE_SECTOR = Object.fromEntries(
+  CORE_BOSS_ORDER.map((id, index) => [id, CORE_SECTOR_ORDER[index]]),
+) as Readonly<Record<CoreBossId, SectorId>>;
 
-/** Home stage of every boss in the game: the 10 Core bosses (above) + the 9 Classic bosses (`classic_s2..classic_s10`). */
-export const BOSS_TO_CAMPAIGN_SECTOR: Readonly<Record<BossId, CampaignSectorId>> = {
+/** Classic Stage 1 has no end boss, so Classic boss index 0 belongs to Stage 2. */
+export const BOSS_TO_CAMPAIGN_SECTOR = {
   ...BOSS_TO_CORE_SECTOR,
-  boss_c2_gantry: 'classic_s2',
-  boss_c3_battleship: 'classic_s3',
-  boss_c4_rail_dome: 'classic_s4',
-  boss_c5_hover_tank: 'classic_s5',
-  boss_c6_super_bomber: 'classic_s6',
-  boss_c7_bomber_trio: 'classic_s7',
-  boss_c8_carrier: 'classic_s8',
-  boss_c9_hovercraft_trio: 'classic_s9',
-  boss_c10_mega_fortress: 'classic_s10',
-};
+  ...Object.fromEntries(CLASSIC_BOSS_ORDER.map((id, index) => [id, CLASSIC_SECTOR_ORDER[index + 1]])),
+} as Readonly<Record<BossId, CampaignSectorId>>;
 
 /* ------------------------------------------------------------------ */
 /* Boss Practice (derived from `reachedBossIds`)                       */
@@ -141,13 +81,12 @@ export interface DropInActDef {
 }
 
 /** The five Drop-In Acts in act order (S2 -> Act II, S4 -> Act III, S6 -> Act IV, S8 -> Act V). */
-export const DROP_IN_ACTS: readonly DropInActDef[] = [
-  { act: 1, sectorId: 'sec_1_emerald_foothills', sectorIndex: 0, requiresBossId: null },
-  { act: 2, sectorId: 'sec_3_foundry_rail', sectorIndex: 2, requiresBossId: 'boss_s2_dreadnought' },
-  { act: 3, sectorId: 'sec_5_frostbound_perimeter', sectorIndex: 4, requiresBossId: 'boss_s4_twin_leviathan' },
-  { act: 4, sectorId: 'sec_7_volcanic_caldera', sectorIndex: 6, requiresBossId: 'boss_s6_otakebi' },
-  { act: 5, sectorId: 'sec_9_iron_bastion', sectorIndex: 8, requiresBossId: 'boss_s8_storm_kraken' },
-];
+export const DROP_IN_ACTS: readonly DropInActDef[] = ([0, 2, 4, 6, 8] as const).map((sectorIndex, index) => ({
+  act: (index + 1) as DropInActNumber,
+  sectorId: CORE_SECTOR_ORDER[sectorIndex],
+  sectorIndex,
+  requiresBossId: sectorIndex === 0 ? null : CORE_BOSS_ORDER[sectorIndex - 1]!,
+}));
 
 /** True iff the Act's prerequisite boss is in `clearedBossIds` (Act I has none). */
 export function isDropInActUnlocked(profile: ProfileAccessProfile, act: DropInActNumber): boolean {
@@ -168,8 +107,8 @@ export function getUnlockedDropInActs(profile: ProfileAccessProfile): readonly D
 /* ------------------------------------------------------------------ */
 
 /** Clearing Core S10 is the canonical Threat Rank gate; legacy pre-expansion saves that cleared S6 are grandfathered via `legacyThreatUnlocked`. */
-export const THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s10_crimson_sovereign';
-export const LEGACY_THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s6_otakebi';
+export const THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = CAMPAIGN_FINAL_BOSS_BY_MODE.core;
+const LEGACY_THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s6_otakebi';
 
 /** True iff Core S10 has been cleared, OR a migrated legacy save holds `legacyThreatUnlocked` with S6 cleared. */
 export function isThreatRankSelectionUnlocked(profile: ProfileAccessProfile): boolean {
@@ -192,10 +131,7 @@ export function getMaxSelectableThreatRank(profile: ProfileAccessProfile): 0 | t
 /* ------------------------------------------------------------------ */
 
 /** Full-campaign bosses whose clear records a per-plane Threat clear (`storageV4` settlement). */
-export const CAMPAIGN_FINAL_BOSS_ORDER: readonly BossId[] = [
-  'boss_s10_crimson_sovereign',
-  'boss_c10_mega_fortress',
-];
+export const CAMPAIGN_FINAL_BOSS_ORDER: readonly BossId[] = CAMPAIGN_MODES.map((mode) => CAMPAIGN_FINAL_BOSS_BY_MODE[mode]);
 
 /** `cleared[plane][rank]` — one 6-cell row (Threat Ranks 0..5) per plane, in `WEAPON_PLANE_ORDER`. */
 export type ThreatBadgeRows = Readonly<Record<WeaponId, readonly boolean[]>>;

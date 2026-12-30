@@ -18,7 +18,6 @@ export const BOSS_C9_HOVERCRAFT_TRIO: BossDef = classicBoss({
   /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
   timeoutTicks: 6_000,
   layer: 'ground',
-  maxHpSub: 1_560_000,
   extendOnDefeat: false,
   motion: { kind: 'twin_orbit', amplitudeFx: 6_144, periodTicks: 600, separationFx: 0 },
   hoverYPx: 100,

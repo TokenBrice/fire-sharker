@@ -32,7 +32,6 @@ export const BOSS_C8_CARRIER: BossDef = classicBoss({
   /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
   timeoutTicks: 6_000,
   layer: 'ground',
-  maxHpSub: 820_000,
   extendOnDefeat: false,
   // Majestic slow supercarrier sway: ±24 px lateral, ±6 px heave over a 12 s swell.
   motion: { kind: 'patrol_sine', amplitudeFx: 6_144, periodTicks: 720, verticalAmpFx: 1_536 },

@@ -9,7 +9,7 @@
 //   - ROM "rail cannon"               -> bound `rail_line` beam with a readable telegraph
 // Part ids & logical offsets are locked with the 2× boss sprites (`offsetFx = offsetPx * 256`).
 //
-// Tuning targets: 25–50 s TTK at Starter Lv 2–6, generous 120 s (`7_200` tick) timeouts, every pattern
+// Tuning targets: 25–50 s TTK at Starter Lv 2–6, 90 s default timeout, every pattern
 // telegraphed by a `firstShotDelayTicks` lead-in and gapped wide enough to dodge at cruise speed.
 //
 // Pure deterministic integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
@@ -19,6 +19,7 @@ import {
   ENEMY_BULLET_MED_FX,
 } from '../../../sim/constants';
 import { divTrunc } from '../../../sim/math/fixed';
+import type { ClassicBossId } from '../../campaignIds';
 import type {
   BossDef,
   BossMotionDef,
@@ -29,38 +30,26 @@ import type {
   EnemyAttackDef,
   EnemyAttackPattern,
   EnemyBulletShape,
-  SpawnEventDef,
 } from '../../types';
-
-export type ClassicBossId =
-  | 'boss_c2_gantry'
-  | 'boss_c3_battleship'
-  | 'boss_c4_rail_dome'
-  | 'boss_c5_hover_tank'
-  | 'boss_c6_super_bomber'
-  | 'boss_c7_bomber_trio'
-  | 'boss_c8_carrier'
-  | 'boss_c9_hovercraft_trio'
-  | 'boss_c10_mega_fortress';
 
 /**
  * Canonical 90 s Classic boss timeout. v0.9 b1: bosses whose `average` human-bot fights run long override it via
  * `ClassicBossOpts.timeoutTicks` (v0.9 b1/c1: C3 8_100, C5–C9 6_000, C10 7_200 since v0.9 g1) for >= 40% headroom over the slowest plane.
  */
-export const CLASSIC_BOSS_TIMEOUT_TICKS = 5_400;
-/** Classic boss HP pacing scale (80% of raw table so every boss clears briskly in 25–52 s with zero timeouts). */
+const CLASSIC_BOSS_TIMEOUT_TICKS = 5_400;
+/** Scale every part to 80% of authored HP before applying the stage multiplier. */
 const CLASSIC_BOSS_HP_PACING_NUM = 8;
 const CLASSIC_BOSS_HP_PACING_DEN = 10;
 
 /** One logical px in Q24.8 fixed point. */
 export const PX = 256;
-export const RANGE_FX = 92_160;
+const RANGE_FX = 92_160;
 
 /* ------------------------------------------------------------------ */
 /* Compact integer builders                                            */
 /* ------------------------------------------------------------------ */
 
-export interface AttackOpts {
+interface AttackOpts {
   readonly cd: number;
   readonly delay: number;
   readonly count: number;
@@ -68,7 +57,6 @@ export interface AttackOpts {
   readonly speed?: number;
   readonly shape?: EnemyBulletShape;
   readonly radius?: number;
-  readonly damage?: number;
   readonly spiralAng?: number;
   readonly spiralDir?: 1 | -1;
 }
@@ -80,7 +68,7 @@ export function atk(pattern: EnemyAttackPattern, o: AttackOpts): EnemyAttackDef 
     firstShotDelayTicks: o.delay,
     rangeFx: RANGE_FX,
     bulletShape: o.shape ?? 'orb',
-    bulletDamageSub: o.damage ?? 100,
+    bulletDamageSub: 100,
     bulletSpeedFx: o.speed ?? ENEMY_BULLET_MED_FX,
     bulletCount: o.count,
     spreadAng: o.spread,
@@ -117,14 +105,13 @@ export function railBeam(cd: number, delay: number, lengthPx: number): EnemyAtta
   };
 }
 
-export interface PartOpts {
+interface PartOpts {
   readonly armorGroup?: number;
   readonly armorBps?: number;
   readonly radiusPx?: number;
   readonly score?: number;
   readonly slidePx?: number;
   readonly slidePeriodTicks?: number;
-  readonly activeFromPhase?: number;
   readonly slideYPx?: number;
   readonly slidePhaseTicks?: number;
 }
@@ -153,14 +140,7 @@ export function part(
     capacitorValue: isCore ? 70_000 : 24_000,
     attacks,
   };
-  if (
-    o.slidePx === undefined &&
-    o.slideYPx === undefined &&
-    o.slidePhaseTicks === undefined &&
-    o.activeFromPhase === undefined
-  ) {
-    return def;
-  }
+  if (o.slidePx === undefined && o.slideYPx === undefined && o.slidePhaseTicks === undefined) return def;
   return {
     ...def,
     ...(o.slidePx !== undefined ? { slideOffsetXFx: o.slidePx * PX } : {}),
@@ -169,56 +149,42 @@ export function part(
       ? { slidePeriodTicks: o.slidePeriodTicks ?? 240 }
       : {}),
     ...(o.slidePhaseTicks !== undefined ? { slidePhaseOffsetTicks: o.slidePhaseTicks } : {}),
-    ...(o.activeFromPhase !== undefined ? { activeFromPhase: o.activeFromPhase } : {}),
   };
 }
 
-/** Phase-2 recovery power carrier (one guaranteed P per boss, matching the Core boss convention). */
-export function powerBlimp(atTick: number, xFracBps: number): SpawnEventDef {
-  return {
-    atTick,
-    enemyId: 'enemy_red_blimp',
-    count: 1,
-    spacingTicks: 0,
-    xFracBps,
-    xStepBps: 0,
-    entryOffsetFx: 4_096,
-    hpScaleBps: 10_000,
-    path: 'hover_then_leave',
-    guaranteedDrop: 'power',
-  };
-}
+export { powerBlimp } from '../../bosses/shared';
 
-export interface ClassicBossOpts {
+interface ClassicBossOpts {
   readonly id: ClassicBossId;
   readonly layer: 'ground' | 'air';
-  readonly maxHpSub: number;
   readonly extendOnDefeat: boolean;
   readonly motion: BossMotionDef;
   readonly hoverYPx: number;
   readonly parts: readonly BossPartDef[];
   readonly phases: readonly BossPhaseDef[];
   readonly scoreReward: number;
-  readonly hullHalfWPx?: number;
-  readonly hullHalfHPx?: number;
+  readonly hullHalfWPx: number;
+  readonly hullHalfHPx: number;
   /** Per-boss timeout override (default `CLASSIC_BOSS_TIMEOUT_TICKS`). */
   readonly timeoutTicks?: number;
 }
 
 export function classicBoss(o: ClassicBossOpts): BossDef {
-  const pacedMaxHp = divTrunc(o.maxHpSub * CLASSIC_BOSS_HP_PACING_NUM, CLASSIC_BOSS_HP_PACING_DEN);
   const pacedParts: readonly BossPartDef[] = o.parts.map((p) => ({
     ...p,
     maxHpSub: divTrunc(p.maxHpSub * CLASSIC_BOSS_HP_PACING_NUM, CLASSIC_BOSS_HP_PACING_DEN),
   }));
-  const def: BossDef = {
+  // The health bar and bomb cap use the same integer HP as the damageable core.
+  const maxHpSub = pacedParts.reduce((hp, part) => part.role === 'core' ? hp + part.maxHpSub : hp, 0);
+  if (maxHpSub === 0) throw new Error(`Missing core for ${o.id}`);
+  return {
     id: o.id,
     layer: o.layer,
-    maxHpSub: pacedMaxHp,
+    maxHpSub,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: o.timeoutTicks ?? CLASSIC_BOSS_TIMEOUT_TICKS,
-    bombDamageCapSub: divTrunc(pacedMaxHp * 35, 1_000),
+    bombDamageCapSub: divTrunc(maxHpSub * 35, 1_000),
     extendOnDefeat: o.extendOnDefeat,
     motion: o.motion,
     phaseTrigger: 'core_hp',
@@ -232,7 +198,6 @@ export function classicBoss(o: ClassicBossOpts): BossDef {
     timeoutScoreReward: divTrunc(o.scoreReward, 2),
     fullDismantleBonusScore: 10,
     phaseAddScoreCap: 4,
+    hullContactBox: { halfW: o.hullHalfWPx * PX, halfH: o.hullHalfHPx * PX },
   };
-  if (o.hullHalfWPx === undefined || o.hullHalfHPx === undefined) return def;
-  return { ...def, hullContactBox: { halfW: o.hullHalfWPx * PX, halfH: o.hullHalfHPx * PX } };
 }

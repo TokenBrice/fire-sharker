@@ -8,9 +8,10 @@
 //   *Ticks  simulation ticks (60 Hz)
 //   *Gauge  Capacitor / Bomb-Fragment gauge units (600_000 = full)
 
+import { CLASSIC_SECTOR_ORDER, type ALL_BOSS_ORDER, type ALL_SECTOR_IDS, type CORE_SECTOR_ORDER, type WEAPON_IDS } from './campaignIds';
 import type { DoctrineKitDef, DoctrineKitId } from './doctrineKits';
 import type { ParBuild, RefitScheduleEntry } from './draftSchedule';
-import type { BUILTIN_FLIGHT_PATHS } from './flightPaths';
+import type { BUILTIN_FLIGHT_PATHS, SplinePathDef } from './flightPaths';
 import type { SYSTEM_MODULE_PARAMS, SystemModuleDef, SystemModuleId } from './systemModules';
 import type { THREAT_RANKS } from './threatRanks';
 import type { TrophyBoonDef, TrophyBoonId } from './trophyBoons';
@@ -21,7 +22,7 @@ import type { WeaponUpgradeDef, WeaponUpgradeId } from './weaponUpgrades';
 /* Identity unions                                                     */
 /* ------------------------------------------------------------------ */
 
-export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer' | 'wpn_chakram';
+export type WeaponId = (typeof WEAPON_IDS)[number];
 
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -121,27 +122,7 @@ export type EnemyId =
   | 'enemy_triarchy_ace'
   | 'enemy_deck_supercannon';
 
-export type BossId =
-  | 'boss_s1_colossus'
-  | 'boss_s2_dreadnought'
-  | 'boss_s3_rail_fortress'
-  | 'boss_s4_twin_leviathan'
-  | 'boss_s5_cryo_carrier'
-  | 'boss_s6_otakebi'
-  | 'boss_s7_magma_behemoth'
-  | 'boss_s8_storm_kraken'
-  | 'boss_s9_aegis_monolith'
-  | 'boss_s10_crimson_sovereign'
-  // Unique Classic 10-Stage Campaign Bosses (Stages 2..10; Stage 1 has 2 mini-bosses & no end boss)
-  | 'boss_c2_gantry'
-  | 'boss_c3_battleship'
-  | 'boss_c4_rail_dome'
-  | 'boss_c5_hover_tank'
-  | 'boss_c6_super_bomber'
-  | 'boss_c7_bomber_trio'
-  | 'boss_c8_carrier'
-  | 'boss_c9_hovercraft_trio'
-  | 'boss_c10_mega_fortress';
+export type BossId = (typeof ALL_BOSS_ORDER)[number];
 
 export type BossPartId =
   | 'boss_s1_colossus_core'
@@ -277,31 +258,9 @@ export type BossPartId =
   | 'boss_c10_mega_fortress_rl'
   | 'boss_c10_mega_fortress_rr';
 
-export type SectorId =
-  | 'sec_1_emerald_foothills'
-  | 'sec_2_azure_armada'
-  | 'sec_3_foundry_rail'
-  | 'sec_4_scorched_dune'
-  | 'sec_5_frostbound_perimeter'
-  | 'sec_6_sky_citadel'
-  | 'sec_7_volcanic_caldera'
-  | 'sec_8_tempest_trench'
-  | 'sec_9_iron_bastion'
-  | 'sec_10_apex_overlord';
-
-export type ClassicSectorId =
-  | 'classic_s1'
-  | 'classic_s2'
-  | 'classic_s3'
-  | 'classic_s4'
-  | 'classic_s5'
-  | 'classic_s6'
-  | 'classic_s7'
-  | 'classic_s8'
-  | 'classic_s9'
-  | 'classic_s10';
-
-export type CampaignSectorId = SectorId | ClassicSectorId;
+export type SectorId = (typeof CORE_SECTOR_ORDER)[number];
+export type ClassicSectorId = (typeof CLASSIC_SECTOR_ORDER)[number];
+export type CampaignSectorId = (typeof ALL_SECTOR_IDS)[number];
 
 export type SemanticTileKind =
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
@@ -318,20 +277,7 @@ export interface SectorTilemapDef {
   readonly biomeId: CampaignSectorId;
 }
 
-export interface SplineStepDef {
-  readonly angle1024: number;
-  readonly durationTicks: number;
-  readonly fireActive?: boolean;
-  readonly pause?: boolean;
-  readonly speedBps?: number;
-}
-
-export interface SplinePathDef {
-  readonly id: string;
-  readonly startXFx?: number;
-  readonly startYFx?: number;
-  readonly steps: readonly SplineStepDef[];
-}
+export type { SplinePathDef, SplineStepDef } from './flightPaths';
 
 export interface LinkedTurretMountDef {
   readonly offsetXFx: number;
@@ -435,9 +381,7 @@ export interface RangeFalloffDef {
   readonly farBps: number;
 }
 
-export type WeaponTierTuple =
-  | readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef]
-  | readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef];
+export type WeaponTierTuple = readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef];
 
 export interface WeaponDef {
   readonly id: WeaponId;
@@ -449,8 +393,7 @@ export interface WeaponDef {
 }
 
 /**
- * Safe tier lookup supporting both 4-tier (W0 transition) and 6-tier (v0.4) weapon definitions. Levels `<= 1` and
- * non-finite ones clamp to tier 1, levels past the last tier to the last one; fractions truncate.
+ * Non-finite and low levels clamp to tier 1, high levels to the last tier. Fractions truncate.
  */
 export function getWeaponTier(def: WeaponDef, level: WeaponLevel): WeaponTierDef {
   if (!Number.isFinite(level) || level <= 1) return def.tiers[0];
@@ -710,8 +653,7 @@ export type EnemyPathKind =
   | 'sea_drift'
   | 'spline';
 
-export interface SpawnEventDef {
-  readonly atTick: number;
+interface SpawnWaveDef {
   readonly enemyId: EnemyId;
   readonly count: number;
   readonly spacingTicks: number;
@@ -730,25 +672,13 @@ export interface SpawnEventDef {
   readonly isMiniBoss?: boolean;
 }
 
-export interface ScrollSpawnEventDef {
+export interface SpawnEventDef extends SpawnWaveDef {
+  readonly atTick: number;
+}
+
+export interface ScrollSpawnEventDef extends SpawnWaveDef {
   /** Scroll distance in logical px into this segment when the wave triggers. */
   readonly atScrollPx: number;
-  readonly enemyId: EnemyId;
-  readonly count: number;
-  readonly spacingTicks: number;
-  readonly xFracBps: number;
-  readonly xStepBps: number;
-  readonly entryOffsetFx: number;
-  readonly hpScaleBps: number;
-  readonly path: EnemyPathKind;
-  readonly splineId?: string;
-  readonly formationId?: number;
-  readonly formationBonusDrop?: GuaranteedDropKind;
-  readonly linkedTurrets?: readonly LinkedTurretMountDef[];
-  readonly coopOnly?: boolean;
-  readonly minThreatRank?: number;
-  readonly guaranteedDrop?: GuaranteedDropKind;
-  readonly isMiniBoss?: boolean;
 }
 
 export interface ScrollMapSegmentDef {
@@ -1396,22 +1326,11 @@ export interface ContentRegistry {
   readonly trophyBoons: Readonly<Record<TrophyBoonId, TrophyBoonDef>>;
 }
 
-const CLASSIC_SECTOR_IDS: Readonly<Record<ClassicSectorId, true>> = {
-  classic_s1: true,
-  classic_s2: true,
-  classic_s3: true,
-  classic_s4: true,
-  classic_s5: true,
-  classic_s6: true,
-  classic_s7: true,
-  classic_s8: true,
-  classic_s9: true,
-  classic_s10: true,
-};
+const CLASSIC_SECTOR_IDS: ReadonlySet<string> = new Set(CLASSIC_SECTOR_ORDER);
 
 /** Exact membership in the 10 canonical Classic stage ids. */
 export function isClassicSectorId(id: string): id is ClassicSectorId {
-  return Object.hasOwn(CLASSIC_SECTOR_IDS, id);
+  return CLASSIC_SECTOR_IDS.has(id);
 }
 
 export function resolveSectorDef(registry: ContentRegistry, id: CampaignSectorId): SectorDef<CampaignSectorId> {

@@ -11,6 +11,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp } from './shared';
 import type { BossDef, BossPartId, BossTetherAttackDef, EnemyAttackDef, SolidWallDef } from '../types';
 
 const FULL_FIELD_FX = 92_160;
@@ -310,11 +311,7 @@ export const BOSS_S9_AEGIS_MONOLITH: BossDef = {
       tethers: [GATE_EDGE_LC, GATE_EDGE_CR],
       partShutterCycle: GATE_SHUTTER_CYCLE,
       solidWalls: P2_BLAST_WALLS,
-      spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
-      ],
+      spawnEvents: [powerBlimp(0, 5_000)],
     },
     // Phase 3 (30%–0%): Vault Overpressure — the gate is blown wide open, three fast blast walls cross the
     // arena, and the pistons cycle sweeping curtains + spirals. Any leaf still standing keeps its arcs.

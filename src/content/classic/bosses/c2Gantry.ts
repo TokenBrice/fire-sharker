@@ -22,7 +22,6 @@ const B710_FAN_SPREAD = 384;
 export const BOSS_C2_GANTRY: BossDef = classicBoss({
   id: 'boss_c2_gantry',
   layer: 'ground',
-  maxHpSub: 760_000,
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 10_240, periodTicks: 540 },
   hoverYPx: 96,

@@ -2,11 +2,11 @@
  * Fire Sharker v0.7 — Phase 2 Seat 2B Derived Profile Access Rules (IMPLEMENTATION_PLAN_V0.7.md §2.4, §3.3, §4 Phase 2B).
  *
  * Exhaustive unit matrix over `src/content/profileAccess.ts`:
- *   - fresh profile (Boss Practice / Drop-In / Threat / 30-badge grid / "My Last Build" all empty),
+ *   - fresh profile (Boss Practice / Drop-In / Threat / 36-badge grid / "My Last Build" all empty),
  *   - Drop-In Act II / III derivation strictly from `clearedBossIds` (independent S2 / S4 gates),
  *   - Boss Practice derivation strictly from `reachedBossIds` (canonical order, dedup, Core + Classic),
- *   - Threat Rank single-gate derivation after `boss_s6_otakebi`, pinned to `unlockRules.BOSS_MILESTONES`,
- *   - 30-badge grid counting with `storageV4` `maxThreatClearedByPlane` semantics (0..5, no sentinel),
+ *   - Threat Rank single-gate derivation after S10, with grandfathered S6 clears,
+ *   - 36-badge grid counting with `storageV4` `maxThreatClearedByPlane` semantics (0..5, no sentinel),
  *   - `BOSS_TO_CORE_SECTOR` / `BOSS_TO_CAMPAIGN_SECTOR` completeness against the live content registry,
  *   - integer purity + import allowlist of the module source itself.
  */
@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
+import { ALL_SECTOR_IDS, CLASSIC_SECTOR_ORDER, CORE_SECTOR_ORDER, WEAPON_IDS } from '@content/campaignIds';
 import { CLASSIC_SECTORS, CLASSIC_STAGE_META } from '@content/classic';
 import { CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import {
@@ -114,7 +115,7 @@ describe('v0.7 Phase 2B — fresh profile', () => {
     expect(getMaxSelectableThreatRank(fresh)).toBe(0);
   });
 
-  it('30-badge grid: 5 planes × 6 cells, nothing lit, total 0, every plane at the storage floor 0', () => {
+  it('36-badge grid: 6 planes × 6 cells, nothing lit, total 0, every plane at the storage floor 0', () => {
     const grid = getAllThreatClearBadges(fresh);
     expect(Object.keys(grid.cleared)).toEqual([...PLANES]);
     expect(Object.keys(grid.highestRankByPlane)).toEqual([...PLANES]);
@@ -321,10 +322,10 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s10_crimson_soverei
 });
 
 /* ------------------------------------------------------------------ */
-/* 30-badge Threat grid                                                */
+/* 36-badge Threat grid                                                */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)', () => {
+describe('v0.7 Phase 2B — 36-badge Threat grid (6 planes × Threat Ranks 0..5)', () => {
   it.each([S10, C10])('credits only the recorded plane for a Threat 0 clear of %s', (boss) => {
     const profile = makeProfile({ clearedBossIds: [boss], clearedCampaignPlanes: ['wpn_beam'], lastP1Weapon: 'wpn_flame' });
     const grid = getAllThreatClearBadges(profile);
@@ -564,7 +565,23 @@ describe('v0.7 Phase 2B — profileAccess module purity', () => {
     expect(violations).toEqual([]);
   });
 
-  it('imports only the live V4 SSoT modules (./types, ./saveTypes, ./weaponPlanes) — never a retired V1–V3 module', () => {
+  it('keeps the persistence ID tables free of runtime imports and re-exports', () => {
+    const file = 'src/content/campaignIds.ts';
+    const ids = ts.createSourceFile(file, readFileSync(path.join(ROOT, file), 'utf8'), ts.ScriptTarget.ES2022, true);
+    for (const statement of ids.statements) {
+      if (ts.isImportDeclaration(statement)) expect(statement.importClause?.isTypeOnly).toBe(true);
+      if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) expect(statement.isTypeOnly).toBe(true);
+    }
+  });
+
+  it('exposes the same ordered sectors and weapon membership as the live registry', () => {
+    expect(CONTENT_REGISTRY.sectorOrder).toBe(CORE_SECTOR_ORDER);
+    expect(CONTENT_REGISTRY.classicSectorOrder).toBe(CLASSIC_SECTOR_ORDER);
+    expect(ALL_SECTOR_IDS).toEqual([...Object.keys(CONTENT_REGISTRY.sectors), ...Object.keys(CLASSIC_SECTORS)]);
+    expect([...WEAPON_IDS].sort()).toEqual(Object.keys(CONTENT_REGISTRY.weapons).sort());
+  });
+
+  it('imports only the live V4 SSoT modules (./campaignIds, ./types, ./saveTypes, ./weaponPlanes) — never a retired V1–V3 module', () => {
     const specs: string[] = [];
     for (const statement of sf.statements) {
       if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) specs.push(statement.moduleSpecifier.text);
@@ -572,7 +589,7 @@ describe('v0.7 Phase 2B — profileAccess module purity', () => {
         specs.push(statement.moduleSpecifier.text);
       }
     }
-    expect(specs.sort()).toEqual(['./saveTypes', './types', './weaponPlanes']);
+    expect(specs.sort()).toEqual(['./campaignIds', './saveTypes', './types', './weaponPlanes']);
   });
 });
 

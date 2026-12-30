@@ -22,6 +22,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp, STANDARD_POINT_BLANK_HAZARD } from './shared';
 import type { BossDef, BossPartId, BossTetherAttackDef, EnemyAttackDef } from '../types';
 
 const FULL_FIELD_FX = 92_160;
@@ -383,9 +384,7 @@ export const BOSS_S3_RAIL_FORTRESS: BossDef = {
       partShutterCycle: { ...CAR_SHUTTER_CYCLE, periodTicks: 180 },
       summons: [...JUNCTION_SUMMONS],
       spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
+        powerBlimp(0, 2_500),
         { atTick: 120, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000,
           path: 'strafe_h' },
@@ -425,18 +424,7 @@ export const BOSS_S3_RAIL_FORTRESS: BossDef = {
       ],
     },
   ],
-  pointBlankHazard: {
-    triggerRadiusFx: 9_728,
-    warningRadiusFx: 9_728,
-    burnRadiusFx: 6_144,
-    warningTicks: 45,
-    burnTicks: 30,
-    orbCount: 8,
-    orbDamageSub: 100,
-    orbSpeedFx: 512,
-    cooldownTicks: 120,
-    grazeEligible: false,
-  },
+  pointBlankHazard: STANDARD_POINT_BLANK_HAZARD,
   scoreReward: 18,
   timeoutScoreReward: 9,
   fullDismantleBonusScore: 10,

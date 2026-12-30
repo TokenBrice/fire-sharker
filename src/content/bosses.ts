@@ -1,19 +1,6 @@
 // Fire Sharker v0.5 — declarative boss content tables (10 unique Core boss archetypes + 9 Classic).
 //
-// Mathematically derived solo HP curve (3.5% bombDamageCapSub per boss):
-//   S1 Colossus:           6,800 HP (4,200 core + 4 x 650)                -> bomb cap  23,800 SubHp
-//   S2 Azure Dreadnought: 10,400 HP (5,800 core + 4 x 800 + 2 x 700)      -> bomb cap  36,400 SubHp
-//   S3 Rail-Fortress:     14,400 HP (8,400 core + 4 x 1,500)              -> bomb cap  50,400 SubHp
-//   S4 Twin Leviathan:    16,200 HP (2 x 5,100 cores + 4 x 1,500)         -> bomb cap  56,700 SubHp
-//   S5 Cryo-Carrier:      20,400 HP (11,600 core + 4 x 1,400 + 2 x 1,600) -> bomb cap  71,400 SubHp
-//   S6 Airborne Otakebi:  24,800 HP (12,400 core + 4 x 1,600 + 2 x 3,000) -> bomb cap  86,800 SubHp
-//   S7 Caldera Behemoth:  26,400 HP (14,400 core + 4 x 3,000)             -> bomb cap  92,400 SubHp
-//   S8 Tempest Supercarrier: 28,000 HP (14,800 core + 6 x 2,200)          -> bomb cap  98,000 SubHp
-//   S9 Aegis Monolith:    29,600 HP (2 x 8,800 cores + 4 x 3,000)         -> bomb cap 103,600 SubHp
-//
-// Core V2 Wave 0 (D-079/D-080): the ten Core bosses live in per-sector modules so the Wave 2–3 sector lanes
-// never share a file — `bosses/coreS1.ts` … `bosses/coreS10.ts`, one per sector. This barrel is
-// the single `BASE_CONTENT.bosses` binding (key order and values are identical to the pre-split table).
+// HP and bomb caps are authored per boss. See tests/content/v07TtkEnvelope.test.ts for the pacing checks.
 import type { BossDef, BossId } from './types';
 import { CLASSIC_BOSSES } from './classic/classicBosses';
 import { BOSS_S1_COLOSSUS } from './bosses/coreS1';

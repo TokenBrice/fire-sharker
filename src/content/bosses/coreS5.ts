@@ -17,6 +17,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp, STANDARD_POINT_BLANK_HAZARD } from './shared';
 import type {
   BossDef,
   BossPartDef,
@@ -421,9 +422,7 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
       tethers: [turbineTether(300, 54)],
       summons: [CRYO_MINE_LAUNCH],
       spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
+        powerBlimp(0, 2_200),
         { atTick: 320, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
           xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
           path: 'ace_loop', minThreatRank: 1 },
@@ -449,18 +448,7 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
       ],
     },
   ],
-  pointBlankHazard: {
-    triggerRadiusFx: 9_728,
-    warningRadiusFx: 9_728,
-    burnRadiusFx: 6_144,
-    warningTicks: 45,
-    burnTicks: 30,
-    orbCount: 8,
-    orbDamageSub: 100,
-    orbSpeedFx: 512,
-    cooldownTicks: 120,
-    grazeEligible: false,
-  },
+  pointBlankHazard: STANDARD_POINT_BLANK_HAZARD,
   scoreReward: 18,
   timeoutScoreReward: 9,
   fullDismantleBonusScore: 10,

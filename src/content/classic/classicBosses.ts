@@ -1,7 +1,7 @@
 // Fire Sharker v0.6 — Unique Classic 10-Stage Campaign Bosses Registry (Stages 2–10).
 // Pure deterministic integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
-import type { BossDef, BossId } from '../types';
-import { CLASSIC_BOSS_TIMEOUT_TICKS, type ClassicBossId } from './bosses/shared';
+import type { BossDef } from '../types';
+import type { ClassicBossId } from '../campaignIds';
 import { BOSS_C2_GANTRY } from './bosses/c2Gantry';
 import { BOSS_C3_BATTLESHIP } from './bosses/c3Battleship';
 import { BOSS_C4_RAIL_DOME } from './bosses/c4RailDome';
@@ -12,7 +12,7 @@ import { BOSS_C8_CARRIER } from './bosses/c8Carrier';
 import { BOSS_C9_HOVERCRAFT_TRIO } from './bosses/c9HovercraftTrio';
 import { BOSS_C10_MEGA_FORTRESS } from './bosses/c10MegaFortress';
 
-export { CLASSIC_BOSS_TIMEOUT_TICKS, type ClassicBossId };
+export type { ClassicBossId };
 
 export const CLASSIC_BOSSES: Readonly<Record<ClassicBossId, BossDef>> = {
   boss_c2_gantry: BOSS_C2_GANTRY,
@@ -25,7 +25,3 @@ export const CLASSIC_BOSSES: Readonly<Record<ClassicBossId, BossDef>> = {
   boss_c9_hovercraft_trio: BOSS_C9_HOVERCRAFT_TRIO,
   boss_c10_mega_fortress: BOSS_C10_MEGA_FORTRESS,
 };
-
-export function isClassicBossId(id: BossId): id is ClassicBossId {
-  return id in CLASSIC_BOSSES;
-}

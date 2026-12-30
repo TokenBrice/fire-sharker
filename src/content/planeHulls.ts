@@ -28,7 +28,7 @@ export const PLANE_MAX_HALF_SPAN_PX = 14;
 
 export type PlanePropulsionKind = 'jet' | 'prop';
 
-export interface PlanePropulsionSpec {
+interface PlanePropulsionSpec {
   readonly kind: PlanePropulsionKind;
   /** Exhaust / prop-disc centres in schematic units (full list, both sides). */
   readonly offsets: readonly HullPoint[];
@@ -487,10 +487,6 @@ export const PLANE_HULLS: Readonly<Record<WeaponId, PlaneHullSpec>> = {
     muzzle: [0, -16],
   },
 };
-
-export function getPlaneHull(weaponId: WeaponId): PlaneHullSpec {
-  return PLANE_HULLS[weaponId];
-}
 
 /** Muzzle nose lift above the ship centre in logical px (`noseOffsetFx >> 8`; VFX only). */
 export function muzzleNoseDyPx(weaponId: WeaponId): number {

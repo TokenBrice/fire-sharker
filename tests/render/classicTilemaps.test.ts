@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { CLASSIC_SECTOR_ORDER as ALL_CLASSIC_SECTORS } from '@content/campaignIds';
+import { CLASSIC_SECTORS, CLASSIC_STAGE_META } from '@content/classic';
 import {
-  CLASSIC_LANDMARK_CORRIDORS,
-  CLASSIC_S1_TAKEOFF,
   CLASSIC_STAGE_ROWS,
   CLASSIC_TILEMAPS,
-  CLASSIC_TILEMAP_BIOME_IDS,
   CLASSIC_TILEMAP_COLS,
   CLASSIC_TILEMAP_ROW_HEIGHT_PX,
   classicColCenterBps,
   classicRowToScrollPx,
   classicStageTotalScrollPx,
   classicTileAtScroll,
-  classicTilemapForStage,
   isClassicSolidLandTile,
   isClassicWaterTile,
 } from '@content/classic/classicTilemaps';
@@ -25,18 +23,130 @@ import {
 } from '@render/terrain/authoredTileField';
 import { isNonSolidSurface } from '@render/terrain/types';
 
-const ALL_CLASSIC_SECTORS: readonly ClassicSectorId[] = [
-  'classic_s1',
-  'classic_s2',
-  'classic_s3',
-  'classic_s4',
-  'classic_s5',
-  'classic_s6',
-  'classic_s7',
-  'classic_s8',
-  'classic_s9',
-  'classic_s10',
+/** Stage 1 takeoff landmarks (rows/cols of `classic_s1`, inclusive). */
+const CLASSIC_S1_TAKEOFF = {
+  overpassRows: [0, 2],
+  overpassCols: [2, 17],
+  runwayCols: [5, 14],
+  runwayRows: [3, 24],
+  bombedGapRows: [25, 28],
+  resumedRunwayRows: [29, 35],
+  hangarWestCol: 0,
+  hangarEastCols: [18, 19],
+  hangarRows: [0, 7],
+  bunkerRows: [20, 22],
+} as const;
+
+type Corridor = readonly [
+  label: string, rowStart: number, rowEnd: number, colStart: number, colEnd: number,
+  surface: 'land' | 'water' | 'bridge' | 'airfield' | 'deck',
 ];
+
+const CLASSIC_LANDMARK_CORRIDORS: Readonly<Record<ClassicSectorId, readonly Corridor[]>> = {
+  classic_s1: [
+    ['Dirt Flats 1', 0, 36, 0, 4, 'land'],
+    ['Dirt Flats 2', 0, 37, 15, 19, 'land'],
+    ['Runway', 3, 24, 5, 14, 'airfield'],
+    ['Dirt Flats 3', 38, 85, 0, 19, 'land'],
+    ['Rubble Canyon 1', 86, 99, 0, 19, 'land'],
+    ['Rubble Canyon 2', 112, 119, 0, 19, 'land'],
+    ['Dirt Flats 4', 122, 144, 0, 19, 'land'],
+    ['Dirt Flats 5', 146, 193, 0, 19, 'land'],
+    ['Dirt Flats 6', 203, 250, 0, 19, 'land'],
+  ],
+  classic_s2: [
+    ['Forest 1', 0, 7, 0, 19, 'land'],
+    ['Grassland 1', 10, 23, 0, 19, 'land'],
+    ['Forest 2', 30, 77, 0, 19, 'land'],
+    ['Forest 3', 78, 95, 0, 19, 'land'],
+    ['Open Sea 1', 100, 124, 0, 18, 'water'],
+    ['Open Sea 2', 129, 162, 1, 19, 'water'],
+    ['Grassland 2', 168, 184, 0, 19, 'land'],
+    ['Concrete Apron 1', 198, 203, 4, 19, 'airfield'],
+    ['Concrete Apron 2', 206, 249, 5, 14, 'airfield'],
+  ],
+  classic_s3: [
+    ['Beach 1', 0, 5, 0, 19, 'land'],
+    ['Open Sea 1', 11, 58, 0, 19, 'water'],
+    ['Open Sea 2', 59, 106, 0, 19, 'water'],
+    ['Open Sea 3', 107, 126, 0, 19, 'water'],
+    ['Beach 2', 145, 156, 0, 8, 'land'],
+    ['Open Sea 4', 157, 162, 0, 19, 'water'],
+    ['Beach 3', 166, 176, 2, 7, 'land'],
+    ['Open Sea 5', 182, 229, 0, 19, 'water'],
+    ['Open Sea 6', 230, 271, 0, 19, 'water'],
+  ],
+  classic_s4: [
+    ['Desert Dunes', 0, 47, 0, 19, 'land'],
+    ['Dirt Flats 1', 48, 95, 0, 19, 'land'],
+    ['Dirt Flats 2', 96, 143, 0, 19, 'land'],
+    ['Dirt Flats 3', 144, 191, 0, 19, 'land'],
+    ['Rail Yard 1', 192, 239, 0, 19, 'land'],
+    ['Dirt Flats 4', 240, 265, 0, 19, 'land'],
+    ['Rail Yard 2', 266, 271, 0, 9, 'land'],
+  ],
+  classic_s5: [
+    ['Concrete Apron 1', 0, 7, 0, 19, 'airfield'],
+    ['Concrete Apron 2', 12, 38, 0, 9, 'airfield'],
+    ['Grassland', 17, 64, 11, 13, 'land'],
+    ['Concrete Apron 3', 48, 74, 0, 10, 'airfield'],
+    ['Open Sea', 106, 147, 0, 9, 'water'],
+    ['Concrete Apron 4', 106, 144, 10, 12, 'airfield'],
+    ['Concrete Apron 5', 158, 174, 0, 19, 'airfield'],
+    ['Concrete Apron 6', 181, 208, 4, 14, 'airfield'],
+    ['Concrete Apron 7', 209, 256, 4, 15, 'airfield'],
+  ],
+  classic_s6: [
+    ['Desert Dunes 1', 0, 47, 0, 19, 'land'],
+    ['Desert Dunes 2', 48, 95, 0, 19, 'land'],
+    ['Desert Dunes 3', 96, 143, 0, 19, 'land'],
+    ['Desert Dunes 4', 144, 191, 0, 19, 'land'],
+    ['Desert Dunes 5', 192, 239, 0, 19, 'land'],
+    ['Desert Dunes 6', 240, 287, 0, 19, 'land'],
+  ],
+  classic_s7: [
+    ['City Blocks 1', 20, 40, 15, 19, 'land'],
+    ['City Blocks 2', 28, 33, 0, 9, 'land'],
+    ['Highway 1', 92, 100, 13, 19, 'land'],
+    ['Highway 2', 97, 105, 4, 12, 'land'],
+    ['City Blocks 3', 194, 202, 4, 12, 'land'],
+    ['Open Sea 1', 215, 262, 4, 10, 'water'],
+    ['Open Sea 2', 215, 262, 17, 19, 'water'],
+    ['Open Sea 3', 263, 287, 4, 10, 'water'],
+    ['Open Sea 4', 263, 287, 17, 19, 'water'],
+  ],
+  classic_s8: [
+    ['Open Sea 1', 0, 7, 0, 19, 'water'],
+    ['Open Sea 2', 12, 59, 0, 19, 'water'],
+    ['Open Sea 3', 70, 117, 0, 19, 'water'],
+    ['Open Sea 4', 118, 152, 0, 19, 'water'],
+    ['Open Sea 5', 153, 167, 10, 19, 'water'],
+    ['Shoal Water', 167, 195, 0, 6, 'water'],
+    ['Open Sea 6', 171, 218, 7, 19, 'water'],
+    ['Open Sea 7', 221, 268, 0, 19, 'water'],
+    ['Open Sea 8', 269, 287, 0, 19, 'water'],
+  ],
+  classic_s9: [
+    ['Ice Field 1', 0, 47, 0, 19, 'land'],
+    ['Ice Field 2', 48, 95, 0, 19, 'land'],
+    ['Ice Field 3', 96, 143, 0, 19, 'land'],
+    ['Ice Field 4', 144, 191, 0, 19, 'land'],
+    ['Ice Field 5', 192, 239, 0, 19, 'land'],
+    ['Ice Field 6', 240, 287, 0, 19, 'land'],
+    ['Ice Field 7', 288, 299, 0, 19, 'land'],
+  ],
+  classic_s10: [
+    ['Open Sea', 0, 8, 0, 19, 'water'],
+    ['Bridge', 12, 19, 8, 11, 'bridge'],
+    ['Armour Deck 1', 20, 44, 3, 12, 'deck'],
+    ['Armour Deck 2', 53, 100, 9, 19, 'deck'],
+    ['Armour Deck 3', 102, 112, 5, 19, 'deck'],
+    ['Armour Deck 4', 199, 211, 6, 14, 'deck'],
+    ['Armour Deck 5', 212, 259, 3, 17, 'deck'],
+    ['Armour Deck 6', 260, 285, 3, 17, 'deck'],
+    ['Steel Deck', 289, 299, 0, 19, 'deck'],
+  ],
+};
 
 const EXPECTED_STAGE_ROWS: Readonly<Record<ClassicSectorId, number>> = {
   classic_s1: 256,
@@ -74,7 +184,8 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stag
       expect(map.tiles.length, `${sectorId} tile count`).toBe(20 * EXPECTED_STAGE_ROWS[sectorId]);
 
       // Biome matches SECTOR_BIOME_MAP cleanly
-      expect(CLASSIC_TILEMAP_BIOME_IDS[sectorId]).toBe(map.biomeId);
+      expect(map.biomeId).toBe(sectorId);
+      expect(CLASSIC_STAGE_META.find((stage) => stage.sectorId === sectorId)?.biomeId).toBe(map.biomeId);
       expect(biomeForSector(map.biomeId).id, `${sectorId} biome match`).toBe(SECTOR_BIOME_MAP[sectorId]);
       // Every tile byte encodes a valid SemanticTileKind (0..24) with optional 0x80 flip bit
       for (let i = 0; i < map.tiles.length; i++) {
@@ -82,7 +193,7 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stag
         expect(kind, `${sectorId} idx=${i}`).toBeGreaterThanOrEqual(0);
         expect(kind, `${sectorId} idx=${i}`).toBeLessThanOrEqual(24);
       }
-      expect(classicTilemapForStage(sectorId)).toBe(map);
+      expect(CLASSIC_SECTORS[sectorId].tilemap).toBe(map);
       expect(classicStageTotalScrollPx(sectorId)).toBe(map.rows * 16);
       expect(classicStageTotalScrollPx(sectorId)).toBeGreaterThanOrEqual(4_096);
       expect(classicStageTotalScrollPx(sectorId)).toBeLessThanOrEqual(4_864);
@@ -232,25 +343,22 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stag
     }
   });
 
-  it('verifies every exported CLASSIC_LANDMARK_CORRIDORS entry matches the actual tilemap surface 100%', () => {
+  it('checks every landmark corridor against the authored tilemap surface', () => {
     for (const sectorId of ALL_CLASSIC_SECTORS) {
       const corridors = CLASSIC_LANDMARK_CORRIDORS[sectorId];
       expect(corridors.length, `${sectorId} corridor count`).toBeGreaterThanOrEqual(6);
-      for (const corr of corridors) {
-        expect(corr.rowEnd, `${sectorId} "${corr.label}" rows`).toBeLessThan(CLASSIC_STAGE_ROWS[sectorId]);
-        expect(corr.colEnd, `${sectorId} "${corr.label}" cols`).toBeLessThan(20);
-      }
-
-      for (const corr of corridors) {
-        for (let r = corr.rowStart; r <= corr.rowEnd; r++) {
-          for (let c = corr.colStart; c <= corr.colEnd; c++) {
+      for (const [label, rowStart, rowEnd, colStart, colEnd, surface] of corridors) {
+        expect(rowEnd, `${sectorId} "${label}" rows`).toBeLessThan(CLASSIC_STAGE_ROWS[sectorId]);
+        expect(colEnd, `${sectorId} "${label}" cols`).toBeLessThan(20);
+        for (let r = rowStart; r <= rowEnd; r++) {
+          for (let c = colStart; c <= colEnd; c++) {
             const k = tileAt(sectorId, r, c);
-            if (corr.surface === 'water') {
-              expect(isClassicWaterTile(k), `${sectorId} "${corr.label}" (${r},${c}) kind=${k} expected water`).toBe(true);
-            } else if (corr.surface === 'bridge') {
-              expect(k, `${sectorId} "${corr.label}" (${r},${c}) expected BRIDGE (7)`).toBe(7);
+            if (surface === 'water') {
+              expect(isClassicWaterTile(k), `${sectorId} "${label}" (${r},${c}) kind=${k} expected water`).toBe(true);
+            } else if (surface === 'bridge') {
+              expect(k, `${sectorId} "${label}" (${r},${c}) expected BRIDGE (7)`).toBe(7);
             } else {
-              expect(isClassicSolidLandTile(k), `${sectorId} "${corr.label}" (${r},${c}) kind=${k} expected solid land`).toBe(true);
+              expect(isClassicSolidLandTile(k), `${sectorId} "${label}" (${r},${c}) kind=${k} expected solid land`).toBe(true);
             }
           }
         }

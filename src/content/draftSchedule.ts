@@ -8,6 +8,7 @@
 // Classic 10-Stage cadence: post-stage Refit after C1–C9 (odd stages Overhaul, even stages Module; C1 has no
 // end boss and opens on `stageClearedCleanly`) → 9 short pauses.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
+import { CLASSIC_SECTOR_ORDER, CORE_SECTOR_ORDER } from './campaignIds';
 import { MAX_SYSTEM_MODULES } from './systemModules';
 import { getThreatRankDef } from './threatRanks';
 import type { CampaignSectorId, ClassicSectorId, SectorId, WeaponLevel } from './types';
@@ -36,121 +37,31 @@ export interface RefitScheduleEntry<Id extends CampaignSectorId = CampaignSector
   readonly zeppelinCrateModule: boolean;
 }
 
-export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
-  {
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    postBossSlots: ['overhaul'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: true,
-  },
-  {
-    sectorId: 'sec_2_azure_armada',
-    sectorIndex: 1,
-    postBossSlots: ['module'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
-  {
-    sectorId: 'sec_3_foundry_rail',
-    sectorIndex: 2,
-    postBossSlots: ['overhaul'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
-  {
-    sectorId: 'sec_4_scorched_dune',
-    sectorIndex: 3,
-    postBossSlots: ['module'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: true,
-  },
-  {
-    sectorId: 'sec_5_frostbound_perimeter',
-    sectorIndex: 4,
-    postBossSlots: ['overhaul', 'overhaul'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
-  {
-    sectorId: 'sec_6_sky_citadel',
-    sectorIndex: 5,
-    postBossSlots: ['module'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: true,
-  },
-  {
-    sectorId: 'sec_7_volcanic_caldera',
-    sectorIndex: 6,
-    postBossSlots: ['overhaul'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
-  {
-    sectorId: 'sec_8_tempest_trench',
-    sectorIndex: 7,
-    postBossSlots: ['module'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: true,
-  },
-  {
-    sectorId: 'sec_9_iron_bastion',
-    sectorIndex: 8,
-    postBossSlots: [],
-    deferCrateToPostBoss: false,
-    refitTrigger: 'none',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
-  {
-    sectorId: 'sec_10_apex_overlord',
-    sectorIndex: 9,
-    postBossSlots: [],
-    deferCrateToPostBoss: false,
-    refitTrigger: 'none',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
+export { CORE_SECTOR_ORDER };
+
+/** One row per Core sector. S5 grants two Overhauls, and S9–S10 have no post-boss bay. */
+const CORE_POST_BOSS_SLOTS: readonly (readonly RefitSlotKind[])[] = [
+  ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul', 'overhaul'],
+  ['module'], ['overhaul'], ['module'], [], [],
+];
+const CORE_CRATE_MODULE_STAGES: readonly SectorId[] = [
+  'sec_1_emerald_foothills', 'sec_4_scorched_dune', 'sec_6_sky_citadel', 'sec_8_tempest_trench',
 ];
 
-const CLASSIC_IDS: readonly ClassicSectorId[] = [
-  'classic_s1',
-  'classic_s2',
-  'classic_s3',
-  'classic_s4',
-  'classic_s5',
-  'classic_s6',
-  'classic_s7',
-  'classic_s8',
-  'classic_s9',
-  'classic_s10',
-];
+export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = CORE_SECTOR_ORDER.map((sectorId, sectorIndex) => {
+  const postBossSlots = CORE_POST_BOSS_SLOTS[sectorIndex]!;
+  const hasBay = postBossSlots.length > 0;
+  return {
+    sectorId,
+    sectorIndex,
+    postBossSlots,
+    deferCrateToPostBoss: hasBay,
+    refitTrigger: hasBay ? 'boss_defeat' : 'none',
+    hasEndBoss: true,
+    zeppelinAuthored: true,
+    zeppelinCrateModule: CORE_CRATE_MODULE_STAGES.includes(sectorId),
+  };
+});
 
 /** Classic stages that author an Armored Zeppelin (C1, C2, C5, C6, C8). */
 const CLASSIC_ZEPPELIN_STAGES: readonly ClassicSectorId[] = ['classic_s1', 'classic_s2', 'classic_s5', 'classic_s6', 'classic_s8'];
@@ -161,9 +72,8 @@ const CLASSIC_ZEPPELIN_STAGES: readonly ClassicSectorId[] = ['classic_s1', 'clas
  */
 const CLASSIC_CRATE_MODULE_STAGES: readonly ClassicSectorId[] = ['classic_s1', 'classic_s5', 'classic_s6', 'classic_s8'];
 
-function classicEntry(index: number): RefitScheduleEntry<ClassicSectorId> {
-  const sectorId = CLASSIC_IDS[index] as ClassicSectorId;
-  const isFinal = index === 9;
+export const CLASSIC_REFIT_SCHEDULE: readonly RefitScheduleEntry<ClassicSectorId>[] = CLASSIC_SECTOR_ORDER.map((sectorId, index) => {
+  const isFinal = index === CLASSIC_SECTOR_ORDER.length - 1;
   const slots: readonly RefitSlotKind[] = isFinal ? [] : (index & 1) === 0 ? ['overhaul'] : ['module'];
   return {
     sectorId,
@@ -175,20 +85,7 @@ function classicEntry(index: number): RefitScheduleEntry<ClassicSectorId> {
     zeppelinAuthored: CLASSIC_ZEPPELIN_STAGES.includes(sectorId),
     zeppelinCrateModule: CLASSIC_CRATE_MODULE_STAGES.includes(sectorId),
   };
-}
-
-export const CLASSIC_REFIT_SCHEDULE: readonly RefitScheduleEntry<ClassicSectorId>[] = [
-  classicEntry(0),
-  classicEntry(1),
-  classicEntry(2),
-  classicEntry(3),
-  classicEntry(4),
-  classicEntry(5),
-  classicEntry(6),
-  classicEntry(7),
-  classicEntry(8),
-  classicEntry(9),
-];
+});
 
 /** Core modal ceiling (S1–S8 post-boss Refit Bays). */
 export const CORE_MAX_REFIT_MODALS = 8;

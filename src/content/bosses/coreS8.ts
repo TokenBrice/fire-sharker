@@ -16,6 +16,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp, STANDARD_POINT_BLANK_HAZARD } from './shared';
 import type { BossDef } from '../types';
 
 /* ------------------------------------------------------------------ */
@@ -28,6 +29,42 @@ import type { BossDef } from '../types';
  * span is invulnerable (17.4 % of the lap), so a Spread pilot never stares at an empty trench for 4 s.
  */
 const SONAR_DIVE_CYCLE = { surfaceTicks: 330, warningTicks: 48, submergedTicks: 90 } as const;
+
+const ARM_REVENGE = {
+  minThreatRank: 3,
+  attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
+    bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+    bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true },
+} as const;
+
+const MINE_GRAB = {
+  attack: { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 0, rangeFx: 92_160,
+    bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
+    bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: true, ordnanceKind: 'mine' },
+  damageSub: 30_000, holdTicks: 240, cooldownTicks: 150,
+} as const;
+
+const TENTACLE_IDS = [
+  'boss_s8_arm_lasher_l',
+  'boss_s8_arm_lasher_r',
+  'boss_s8_arm_grappler_l',
+  'boss_s8_arm_grappler_r',
+  'boss_s8_arm_siphon_l',
+  'boss_s8_arm_siphon_r',
+] as const;
+
+const SKIFF_ESCORTS = [
+  {
+    enemyId: 'enemy_storm_skiff', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
+    intervalTicks: 420, initialDelayTicks: 60, maxAlive: 2, phaseAddScoreCap: 6,
+    requiresPartId: 'boss_s8_arm_siphon_l', spawnFromPart: true,
+  },
+  {
+    enemyId: 'enemy_storm_skiff', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
+    intervalTicks: 420, initialDelayTicks: 210, maxAlive: 2, phaseAddScoreCap: 6,
+    requiresPartId: 'boss_s8_arm_siphon_r', spawnFromPart: true,
+  },
+] as const;
 
 export const BOSS_S8_STORM_KRAKEN: BossDef = {
   id: 'boss_s8_storm_kraken',
@@ -73,9 +110,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
       },
       presence: SONAR_DIVE_CYCLE,
       layerOverride: 'air',
-      onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
+      onBreakRevenge: ARM_REVENGE,
     },
     {
       id: 'boss_s8_arm_lasher_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 280_000, armorBps: 0,
@@ -97,9 +132,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
       },
       presence: SONAR_DIVE_CYCLE,
       layerOverride: 'air',
-      onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
+      onBreakRevenge: ARM_REVENGE,
     },
     // Mine-grappler claws: each holds a destructible storm mine; shooting it detonates ×3 on the holder.
     {
@@ -113,15 +146,8 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         bulgeAng: 56, bulgePeriodTicks: 210, bulgePhaseStepAng: 48,
       },
       presence: SONAR_DIVE_CYCLE,
-      grabOrdnance: {
-        attack: { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 0, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: true, ordnanceKind: 'mine' },
-        damageSub: 30_000, holdTicks: 240, cooldownTicks: 150,
-      },
-      onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
+      grabOrdnance: MINE_GRAB,
+      onBreakRevenge: ARM_REVENGE,
     },
     {
       id: 'boss_s8_arm_grappler_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 320_000, armorBps: 0,
@@ -134,15 +160,8 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         bulgeAng: 56, bulgePeriodTicks: 210, bulgePhaseStepAng: 48,
       },
       presence: SONAR_DIVE_CYCLE,
-      grabOrdnance: {
-        attack: { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 0, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: true, ordnanceKind: 'mine' },
-        damageSub: 30_000, holdTicks: 240, cooldownTicks: 150,
-      },
-      onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
+      grabOrdnance: MINE_GRAB,
+      onBreakRevenge: ARM_REVENGE,
     },
     // Maelstrom siphons: power the twin storm-arc tethers across the mantle and summon storm-skiff escorts.
     {
@@ -156,9 +175,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         bulgeAng: 48, bulgePeriodTicks: 240, bulgePhaseStepAng: 40,
       },
       presence: SONAR_DIVE_CYCLE,
-      onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
+      onBreakRevenge: ARM_REVENGE,
     },
     {
       id: 'boss_s8_arm_siphon_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 300_000, armorBps: 0,
@@ -171,9 +188,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         bulgeAng: 48, bulgePeriodTicks: 240, bulgePhaseStepAng: 40,
       },
       presence: SONAR_DIVE_CYCLE,
-      onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
+      onBreakRevenge: ARM_REVENGE,
     },
   ],
   phases: [
@@ -185,14 +200,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
           bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
           bulletCount: 3, spreadAng: 64, bulletRadiusFx: 448, grazeEligible: true },
       ],
-      activePartIds: [
-        'boss_s8_arm_lasher_l',
-        'boss_s8_arm_lasher_r',
-        'boss_s8_arm_grappler_l',
-        'boss_s8_arm_grappler_r',
-        'boss_s8_arm_siphon_l',
-        'boss_s8_arm_siphon_r',
-      ],
+      activePartIds: TENTACLE_IDS,
       spawnEvents: [],
       tethers: [
         // Telecast storm-arc across the lower mantle; the siphon tips carry it while both stand.
@@ -216,14 +224,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
           bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
           bulletCount: 5, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true },
       ],
-      activePartIds: [
-        'boss_s8_arm_lasher_l',
-        'boss_s8_arm_lasher_r',
-        'boss_s8_arm_grappler_l',
-        'boss_s8_arm_grappler_r',
-        'boss_s8_arm_siphon_l',
-        'boss_s8_arm_siphon_r',
-      ],
+      activePartIds: TENTACLE_IDS,
       tethers: [
         { partAId: 'boss_s8_arm_siphon_l', partBId: 'boss_s8_arm_siphon_r',
           damageSub: 150, widthFx: 1_024, telegraphTicks: 48, durationTicks: 90, cooldownTicks: 280,
@@ -232,23 +233,8 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
           damageSub: 150, widthFx: 896, telegraphTicks: 48, durationTicks: 70, cooldownTicks: 340,
           threatTelegraph: { deltaTicks: 20 } },
       ],
-      summons: [
-        {
-          enemyId: 'enemy_storm_skiff', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
-          intervalTicks: 420, initialDelayTicks: 60, maxAlive: 2, phaseAddScoreCap: 6,
-          requiresPartId: 'boss_s8_arm_siphon_l', spawnFromPart: true,
-        },
-        {
-          enemyId: 'enemy_storm_skiff', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
-          intervalTicks: 420, initialDelayTicks: 210, maxAlive: 2, phaseAddScoreCap: 6,
-          requiresPartId: 'boss_s8_arm_siphon_r', spawnFromPart: true,
-        },
-      ],
-      spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
-      ],
+      summons: SKIFF_ESCORTS,
+      spawnEvents: [powerBlimp(0, 2_200)],
     },
     {
       // Phase 3 — Maelstrom Eye (30%–0%): alternating hurricane every 200 t (first cue 6 t in), spiral torrents, mine-feed frenzy.
@@ -274,14 +260,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
           isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 48, durationTicks: 36,
           minThreatRank: 4 },
       ],
-      activePartIds: [
-        'boss_s8_arm_lasher_l',
-        'boss_s8_arm_lasher_r',
-        'boss_s8_arm_grappler_l',
-        'boss_s8_arm_grappler_r',
-        'boss_s8_arm_siphon_l',
-        'boss_s8_arm_siphon_r',
-      ],
+      activePartIds: TENTACLE_IDS,
       tethers: [
         { partAId: 'boss_s8_arm_siphon_l', partBId: 'boss_s8_arm_siphon_r',
           damageSub: 150, widthFx: 1_024, telegraphTicks: 44, durationTicks: 90, cooldownTicks: 260,
@@ -290,33 +269,11 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
           damageSub: 150, widthFx: 896, telegraphTicks: 44, durationTicks: 70, cooldownTicks: 300,
           threatTelegraph: { deltaTicks: 20 } },
       ],
-      summons: [
-        {
-          enemyId: 'enemy_storm_skiff', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
-          intervalTicks: 420, initialDelayTicks: 60, maxAlive: 2, phaseAddScoreCap: 6,
-          requiresPartId: 'boss_s8_arm_siphon_l', spawnFromPart: true,
-        },
-        {
-          enemyId: 'enemy_storm_skiff', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
-          intervalTicks: 420, initialDelayTicks: 210, maxAlive: 2, phaseAddScoreCap: 6,
-          requiresPartId: 'boss_s8_arm_siphon_r', spawnFromPart: true,
-        },
-      ],
+      summons: SKIFF_ESCORTS,
       spawnEvents: [],
     },
   ],
-  pointBlankHazard: {
-    triggerRadiusFx: 9_728,
-    warningRadiusFx: 9_728,
-    burnRadiusFx: 6_144,
-    warningTicks: 45,
-    burnTicks: 30,
-    orbCount: 8,
-    orbDamageSub: 100,
-    orbSpeedFx: 512,
-    cooldownTicks: 120,
-    grazeEligible: false,
-  },
+  pointBlankHazard: STANDARD_POINT_BLANK_HAZARD,
   scoreReward: 22,
   timeoutScoreReward: 11,
   fullDismantleBonusScore: 10,

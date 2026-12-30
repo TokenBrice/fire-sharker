@@ -32,7 +32,6 @@ export const BOSS_C3_BATTLESHIP: BossDef = classicBoss({
   /** v0.9 b1: 8_100 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
   timeoutTicks: 8_100,
   layer: 'ground',
-  maxHpSub: 420_000,
   extendOnDefeat: true,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 840 },
   hoverYPx: 112,

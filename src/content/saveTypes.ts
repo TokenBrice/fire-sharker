@@ -49,13 +49,9 @@ export interface UserSettingsSave {
 /* ================================================================== */
 
 export type {
-  DraftCommand,
   LaunchRunSpecV4,
   PracticeBuildSnapshot,
   RunCheckpointV4,
-  V07CampaignMode,
-  V07RunKind,
-  V07RunMode,
 } from './v07SimTypes';
 
 /** `ProfileSaveV4.schemaVersion` (IndexedDB `PROFILE_DB_VERSION` and Tauri envelope version are the same number). */

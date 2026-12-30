@@ -1,6 +1,6 @@
 // Fire Sharker Refit v2 — Build-Defining Weapon Overhauls (docs/plans/refit-v2.md §4.1, §6).
 //
-// 45 cards = 5 weapons × 3 families × 3 ranks (I → II → III Capstone), stored per pilot in a
+// 54 cards = 6 weapons × 3 families × 3 ranks (I → II → III Capstone), stored per pilot in a
 // `u16` local bitmask: `bit = familyIndex * 3 + (rank - 1)` (`0..8`). Offers are deterministic (0 RNG):
 // the next rank of every unexhausted family. 5 picks with ≤ 1 Capstone → 12 distinct end builds/plane.
 // Family order is the grammar: 0 = FOCUS (owns focused fire), 1 = FLIGHT (unfocused fire / movement),
@@ -13,6 +13,7 @@
 // (`overhaulBossTargetBps` in `src/sim/systems/weapons/shared.ts`). `params` carries every structured integer
 // tuning value the weapon behaviors consume.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
+import { WEAPON_IDS } from './campaignIds';
 import { BEAM_BOSS_TARGET_CEILING_BPS, BEAM_OVERHAUL_SEEDS } from './overhauls/beam';
 import { CHAKRAM_BOSS_TARGET_CEILING_BPS, CHAKRAM_OVERHAUL_SEEDS } from './overhauls/chakram';
 import { FLAME_BOSS_TARGET_CEILING_BPS, FLAME_OVERHAUL_SEEDS } from './overhauls/flame';
@@ -24,7 +25,7 @@ import type { WeaponId } from './types';
 export type UpgradeRank = 1 | 2 | 3;
 export type UpgradeFamilyIndex = 0 | 1 | 2;
 /** Family grammar by index: 0 FOCUS, 1 FLIGHT, 2 ROLE. */
-export type UpgradeFamilyKind = 'focus' | 'flight' | 'role';
+type UpgradeFamilyKind = 'focus' | 'flight' | 'role';
 
 export type WeaponUpgradeFamilyId =
   | 'spread_buckshot'
@@ -46,61 +47,7 @@ export type WeaponUpgradeFamilyId =
   | 'chakram_slingshot'
   | 'chakram_aegis';
 
-export type WeaponUpgradeId =
-  | 'wu_spread_buckshot_1'
-  | 'wu_spread_buckshot_2'
-  | 'wu_spread_buckshot_3'
-  | 'wu_spread_slipstream_1'
-  | 'wu_spread_slipstream_2'
-  | 'wu_spread_slipstream_3'
-  | 'wu_spread_flak_1'
-  | 'wu_spread_flak_2'
-  | 'wu_spread_flak_3'
-  | 'wu_flame_lance_1'
-  | 'wu_flame_lance_2'
-  | 'wu_flame_lance_3'
-  | 'wu_flame_napalm_1'
-  | 'wu_flame_napalm_2'
-  | 'wu_flame_napalm_3'
-  | 'wu_flame_backdraft_1'
-  | 'wu_flame_backdraft_2'
-  | 'wu_flame_backdraft_3'
-  | 'wu_beam_rail_1'
-  | 'wu_beam_rail_2'
-  | 'wu_beam_rail_3'
-  | 'wu_beam_refr_1'
-  | 'wu_beam_refr_2'
-  | 'wu_beam_refr_3'
-  | 'wu_beam_arc_1'
-  | 'wu_beam_arc_2'
-  | 'wu_beam_arc_3'
-  | 'wu_seeker_vector_1'
-  | 'wu_seeker_vector_2'
-  | 'wu_seeker_vector_3'
-  | 'wu_seeker_whip_1'
-  | 'wu_seeker_whip_2'
-  | 'wu_seeker_whip_3'
-  | 'wu_seeker_escort_1'
-  | 'wu_seeker_escort_2'
-  | 'wu_seeker_escort_3'
-  | 'wu_flamer_dragon_1'
-  | 'wu_flamer_dragon_2'
-  | 'wu_flamer_dragon_3'
-  | 'wu_flamer_hydra_1'
-  | 'wu_flamer_hydra_2'
-  | 'wu_flamer_hydra_3'
-  | 'wu_flamer_nova_1'
-  | 'wu_flamer_nova_2'
-  | 'wu_flamer_nova_3'
-  | 'wu_chakram_sawlance_1'
-  | 'wu_chakram_sawlance_2'
-  | 'wu_chakram_sawlance_3'
-  | 'wu_chakram_slingshot_1'
-  | 'wu_chakram_slingshot_2'
-  | 'wu_chakram_slingshot_3'
-  | 'wu_chakram_aegis_1'
-  | 'wu_chakram_aegis_2'
-  | 'wu_chakram_aegis_3';
+export type WeaponUpgradeId = `wu_${WeaponUpgradeFamilyId}_${UpgradeRank}`;
 
 /** Shot primitive a card introduces (mirrors `SHOT_BEHAVIOR` in `v07SimTypes.ts`: 0/1/2/3). */
 export type OverhaulPrimitive = 'standard' | 'fuse' | 'anchor' | 'orbit';
@@ -110,8 +57,6 @@ export type OverhaulPrimitive = 'standard' | 'fuse' | 'anchor' | 'orbit';
  * Units follow the suffix: Fx (Q24.8), Ticks (60 Hz), Bps (10_000 = 1.0×), Ang (Angle1024), Sub (HP ×100).
  */
 export interface OverhaulParams {
-  /** `FUSE_MODE` bitmask (`PROXY=1 | TIMER=2 | RANGE_END=4 | ON_HIT=8`). */
-  readonly fuseMode?: number;
   /** N1 proximity trigger radius (non-boss enemies only). */
   readonly fuseTriggerRadiusFx?: number;
   /** N1 timer trigger. */
@@ -122,8 +67,6 @@ export interface OverhaulParams {
   readonly childSpreadAng?: number;
   /** Per-pilot cap on live sub-shots from this card (overflow flies unsplit deterministically). */
   readonly subShotCap?: number;
-  /** Primary projectile keeps hitting boss parts normally after a non-boss fuse trigger. */
-  readonly primaryContinuesToBoss?: boolean;
   /** Non-boss area radius (splash / blast / pool / shock-wake). */
   readonly splashRadiusFx?: number;
   /** Secondary area radius (burn leap / heavy cruise blast). */
@@ -132,9 +75,6 @@ export interface OverhaulParams {
   readonly closeRangeFx?: number;
   /** Absolute travel range for a range-end trigger / burst. */
   readonly rangeFx?: number;
-  /** Minimum / maximum distance band covered by a timer trigger. */
-  readonly rangeMinFx?: number;
-  readonly rangeMaxFx?: number;
   /** Extra pierce granted (non-boss unless noted). */
   readonly pierceBonus?: number;
   /** Side-wall bounces. */
@@ -149,8 +89,6 @@ export interface OverhaulParams {
   readonly speedBps?: number;
   /** Fire cadence bonus (via `cadenceAccumBps`). */
   readonly cadenceBonusBps?: number;
-  /** Far-distance damage falloff (`0` = none). */
-  readonly farFalloffBps?: number;
   /** Fires on every Nth volley / micro / hit. */
   readonly everyNth?: number;
   /** Fires every N ticks. */
@@ -163,19 +101,13 @@ export interface OverhaulParams {
   readonly sweepArcBonusAng?: number;
   /** Seeker turn-rate bonus (Angle1024 per tick). */
   readonly turnRateBonusAng?: number;
-  /** Seeker launch coast override. */
-  readonly coastTicks?: number;
-  /** Beam core width bonus. */
-  readonly coreWidthBonusFx?: number;
   /** Target-lock damage ramp ceiling. */
   readonly rampMaxBps?: number;
   /** Projectile speed (absolute). */
   readonly projectileSpeedFx?: number;
-  /** Arc-chain hop count / hop range / boss hop limits. */
+  /** Arc-chain hop count and range. */
   readonly arcHops?: number;
   readonly arcRangeFx?: number;
-  readonly arcBossHopsMax?: number;
-  readonly arcBossHopBps?: number;
   /** Dedicated per-tick arc bolt budget. */
   readonly arcBoltsPerTick?: number;
   /** Fraction of `e.armorBps` shredded / penetrated. */
@@ -202,8 +134,6 @@ export interface OverhaulParams {
   readonly cutsOrdnance?: boolean;
   /** Per-tick, per-pilot proc limit. */
   readonly procsPerTick?: number;
-  /** Signed change to outer nozzle pairs (Sunspear trades −1 pair for L4 budget). */
-  readonly nozzlePairDelta?: number;
   /* ---- Refit v2 superset (W1; W2 seats reuse these before asking for new fields) ---- */
   /** Absolute fan width while the card's mode is active (Choke 15° = 43). */
   readonly coneAng?: number;
@@ -211,9 +141,6 @@ export interface OverhaulParams {
   readonly steerMaxAng?: number;
   /** Reach multiplier (range / lane life). */
   readonly reachBps?: number;
-  /** Flat reach bonus per step and its ceiling. */
-  readonly reachBonusFx?: number;
-  readonly reachBonusMaxFx?: number;
   /** Distance-banded damage: `nearDamageBps` inside `nearRangeFx`, `farDamageBps` beyond `farRangeFx` (from the shot origin). */
   readonly nearRangeFx?: number;
   readonly nearDamageBps?: number;
@@ -234,15 +161,10 @@ export interface OverhaulParams {
   /** JAM duration and fire-rate scale (0 = no fire, 5_000 = half rate); boss parts follow the §4.3 rule. */
   readonly jamTicks?: number;
   readonly jamScaleBps?: number;
-  /** MARK / beacon duration. */
-  readonly markTicks?: number;
-  /** Guidance reticle distance ahead of the pilot and its held-Focus ceiling. */
+  /** Guidance reticle distance ahead of the pilot. */
   readonly reticleRangeFx?: number;
-  readonly reticleMaxRangeFx?: number;
   /** Ordnance-intercept radius around either pilot. */
   readonly interceptRangeFx?: number;
-  /** Loiter offset ahead of the pilot (Picket Line). */
-  readonly loiterOffsetFx?: number;
   /** Partner proximity gate (co-op cards). */
   readonly partnerRangeFx?: number;
   /** Orbiters handed to the partner while inside `partnerRangeFx`. */
@@ -267,7 +189,7 @@ export interface OverhaulParams {
   readonly bypassHardpointShield?: boolean;
 }
 
-export interface WeaponUpgradeFamilyDef {
+interface WeaponUpgradeFamilyDef {
   readonly id: WeaponUpgradeFamilyId;
   readonly weaponId: WeaponId;
   readonly familyIndex: UpgradeFamilyIndex;
@@ -318,15 +240,13 @@ export const OVERHAUL_BOSS_BAND_MAX_BPS = 16_000;
 /** Overhaul picks per full run (Core S1–S5 / Classic odd stages 1/3/5/7/9). */
 export const MAX_OVERHAUL_PICKS = 5;
 export const MAX_CAPSTONES_PER_RUN = 1;
-export const UPGRADE_FAMILIES_PER_WEAPON = 3;
-export const UPGRADE_RANKS_PER_FAMILY = 3;
 /** Bits `0..8` populated. */
 export const UPGRADE_MASK_ALL = 0x1ff;
 /** Capstone bits (rank III of each family): 2, 5, 8. */
 export const UPGRADE_CAPSTONE_MASK = 0b100_100_100;
 
 /** One card seed (`./overhauls/<weapon>.ts`); ids, bits and ranks are derived by the assembly. */
-export interface OverhaulCardSeed {
+interface OverhaulCardSeed {
   readonly title: string;
   readonly subtitle: string;
   readonly summary: string;
@@ -339,7 +259,7 @@ export interface OverhaulCardSeed {
 }
 
 /** One family seed: `key` builds `<weapon>_<key>` and the card ids. */
-export interface OverhaulFamilySeed {
+interface OverhaulFamilySeed {
   readonly key: string;
   readonly name: string;
   readonly summary: string;
@@ -369,26 +289,9 @@ export const OVERHAUL_BOSS_TARGET_CEILING_BPS: Readonly<Record<WeaponId, number>
 };
 
 /** Family grammar by index. */
-export const UPGRADE_FAMILY_KINDS: readonly [UpgradeFamilyKind, UpgradeFamilyKind, UpgradeFamilyKind] = ['focus', 'flight', 'role'];
+const UPGRADE_FAMILY_KINDS: readonly [UpgradeFamilyKind, UpgradeFamilyKind, UpgradeFamilyKind] = ['focus', 'flight', 'role'];
 
-const WEAPON_KEY: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: 'spread',
-  wpn_flame: 'flame',
-  wpn_beam: 'beam',
-  wpn_seeker: 'seeker',
-  wpn_flamer: 'flamer',
-  wpn_chakram: 'chakram',
-};
-
-/** Weapon order used when flattening the 54-card catalog. */
-export const WEAPON_UPGRADE_WEAPON_ORDER: readonly WeaponId[] = [
-  'wpn_spread',
-  'wpn_flame',
-  'wpn_beam',
-  'wpn_seeker',
-  'wpn_flamer',
-  'wpn_chakram',
-];
+export { WEAPON_IDS as WEAPON_UPGRADE_WEAPON_ORDER };
 
 const RANKS: readonly UpgradeRank[] = [1, 2, 3];
 const FAMILY_INDICES: readonly UpgradeFamilyIndex[] = [0, 1, 2];
@@ -401,8 +304,8 @@ function buildCatalog(): {
   const upgrades: Record<string, WeaponUpgradeDef> = {};
   const byWeapon: Record<string, WeaponUpgradeId[]> = {};
   const families: Record<string, WeaponUpgradeFamilyDef[]> = {};
-  for (const weaponId of WEAPON_UPGRADE_WEAPON_ORDER) {
-    const wKey = WEAPON_KEY[weaponId];
+  for (const weaponId of WEAPON_IDS) {
+    const wKey = weaponId.slice('wpn_'.length);
     const seeds = FAMILY_SEEDS[weaponId];
     const ids: WeaponUpgradeId[] = [];
     const fams: WeaponUpgradeFamilyDef[] = [];
@@ -412,7 +315,7 @@ function buildCatalog(): {
       const cardIds: WeaponUpgradeId[] = [];
       for (const rank of RANKS) {
         const seed = fam.cards[rank - 1] as OverhaulCardSeed;
-        const id = `wu_${familyId}_${rank}` as WeaponUpgradeId;
+        const id: WeaponUpgradeId = `wu_${familyId}_${rank}`;
         const bit = upgradeBit(familyIndex, rank);
         upgrades[id] = {
           id,
@@ -476,10 +379,6 @@ export const WEAPON_UPGRADES_BY_WEAPON: Readonly<Record<WeaponId, readonly Weapo
 export const WEAPON_FAMILIES_BY_WEAPON: Readonly<
   Record<WeaponId, readonly [WeaponUpgradeFamilyDef, WeaponUpgradeFamilyDef, WeaponUpgradeFamilyDef]>
 > = CATALOG.families as unknown as Record<WeaponId, readonly [WeaponUpgradeFamilyDef, WeaponUpgradeFamilyDef, WeaponUpgradeFamilyDef]>;
-
-export function getWeaponUpgrade(id: WeaponUpgradeId): WeaponUpgradeDef {
-  return WEAPON_UPGRADES[id];
-}
 
 /** Card owning `bit` for `weaponId` (`null` when out of range). */
 export function upgradeForBit(weaponId: WeaponId, bit: number): WeaponUpgradeDef | null {

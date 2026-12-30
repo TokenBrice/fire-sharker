@@ -24,6 +24,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp, STANDARD_POINT_BLANK_HAZARD } from './shared';
 import type {
   BossDef,
   BossPartId,
@@ -315,11 +316,7 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
       tethers: [DUNE_LANCE_UPPER],
       activePartIds: [HAMMER_PROW_ID, HAMMER_VENT_ID, HARPOON_GUN_ID, HARPOON_CATAPULT_ID],
       summons: [duneSkimmerWing(360, 120)],
-      spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
-      ],
+      spawnEvents: [powerBlimp(0, 2_200)],
     },
   ],
   enragePhases: [
@@ -368,18 +365,7 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
       ],
     },
   ],
-  pointBlankHazard: {
-    triggerRadiusFx: 9_728,
-    warningRadiusFx: 9_728,
-    burnRadiusFx: 6_144,
-    warningTicks: 45,
-    burnTicks: 30,
-    orbCount: 8,
-    orbDamageSub: 100,
-    orbSpeedFx: 512,
-    cooldownTicks: 120,
-    grazeEligible: false,
-  },
+  pointBlankHazard: STANDARD_POINT_BLANK_HAZARD,
   scoreReward: 18,
   timeoutScoreReward: 9,
   fullDismantleBonusScore: 10,

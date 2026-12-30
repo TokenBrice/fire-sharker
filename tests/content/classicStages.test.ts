@@ -6,7 +6,6 @@ import { CLASSIC_STAGES_6_TO_10 } from '@content/classic/classicStages6to10';
 import {
   classicColCenterBps,
   classicRowToScrollPx,
-  CLASSIC_LANDMARK_CORRIDORS,
   CLASSIC_STAGE_ROWS,
   CLASSIC_TILEMAPS,
   classicStageTotalScrollPx,
@@ -204,7 +203,6 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
       expect(sector.actLabel, label).toBe(row.actLabel);
       expect(sector.tilemap, label).toBe(CLASSIC_TILEMAPS[row.id]);
       expect(sector.tilemap?.rows, label).toBe(CLASSIC_STAGE_ROWS[row.id]);
-      expect(CLASSIC_LANDMARK_CORRIDORS[row.id].length, label).toBeGreaterThan(0);
 
       const map = sector.segments[0];
       expect(map?.kind, label).toBe('scroll_map');

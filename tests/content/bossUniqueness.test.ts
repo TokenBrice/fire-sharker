@@ -18,6 +18,7 @@
  * reference: it exercises a backed example of every consequence and silhouette kind.
  */
 import { describe, expect, it } from 'vitest';
+import { CORE_BOSS_ORDER } from '@content/campaignIds';
 import { BOSSES } from '@content/bosses';
 import { CLASSIC_BOSSES } from '@content/classic/classicBosses';
 import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -43,18 +44,7 @@ import { ENEMY_BULLET_MED_FX } from '@sim/constants';
 /* Scope: the 10 Core bosses, Classic opt-ins                         */
 /* ------------------------------------------------------------------ */
 
-const CORE_BOSS_IDS: readonly BossId[] = [
-  'boss_s1_colossus',
-  'boss_s2_dreadnought',
-  'boss_s3_rail_fortress',
-  'boss_s4_twin_leviathan',
-  'boss_s5_cryo_carrier',
-  'boss_s6_otakebi',
-  'boss_s7_magma_behemoth',
-  'boss_s8_storm_kraken',
-  'boss_s9_aegis_monolith',
-  'boss_s10_crimson_sovereign',
-];
+const CORE_BOSS_IDS: readonly BossId[] = CORE_BOSS_ORDER;
 
 function isCoreBossId(id: BossId): boolean {
   return CORE_BOSS_IDS.includes(id);

@@ -7,7 +7,7 @@
 // sim-imported table: `weaponPlanes`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`,
 // `threatRanks`, `flightPaths`, `classicSectors`, `classicSectorOrder`, ...).
 import { CONTENT_REGISTRY, computeContentHash } from '@content/registry';
-import { SECTOR_2_FIXTURE, type TestFixtureSectorId } from '@content/sectors/sector2Fixture';
+import { SECTOR_2_FIXTURE, type TestFixtureSectorId } from './sector2Fixture';
 import type { ContentRegistry, SectorDef, SectorId } from '@content/types';
 
 export const SEC_2_TEST_FIXTURE_ID: SectorId = SECTOR_2_FIXTURE.id as unknown as SectorId;

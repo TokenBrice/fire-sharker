@@ -11,6 +11,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp } from './shared';
 import type { BossDef, BossPartDef, BossPartId, BossPresenceCycleDef, EnemyAttackDef } from '../types';
 
 /* ------------------------------------------------------------------ */
@@ -298,9 +299,7 @@ export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
           requiresPartId: STINGER_ID, spawnFromPart: true },
       ],
       spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
+        powerBlimp(0, 2_200),
         { atTick: 120, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000,
           path: 'strafe_h' },

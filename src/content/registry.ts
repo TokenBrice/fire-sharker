@@ -4,7 +4,7 @@
 import { BOSSES } from './bosses';
 import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from './classic';
 import { DOCTRINE_KITS } from './doctrineKits';
-import { ARCADE_PURE_BOSS_HP_BPS, CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from './draftSchedule';
+import { ARCADE_PURE_BOSS_HP_BPS, CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, CORE_SECTOR_ORDER, PAR_BUILD_BY_SECTOR } from './draftSchedule';
 import { ENEMIES, ORDNANCE } from './enemies';
 import { BUILTIN_FLIGHT_PATHS } from './flightPaths';
 import { SECTOR_1 } from './sectors/sector1';
@@ -107,18 +107,7 @@ const SECTORS = {
   sec_10_apex_overlord: SECTOR_10,
 } as const;
 
-const SECTOR_ORDER: readonly SectorId[] = [
-  'sec_1_emerald_foothills',
-  'sec_2_azure_armada',
-  'sec_3_foundry_rail',
-  'sec_4_scorched_dune',
-  'sec_5_frostbound_perimeter',
-  'sec_6_sky_citadel',
-  'sec_7_volcanic_caldera',
-  'sec_8_tempest_trench',
-  'sec_9_iron_bastion',
-  'sec_10_apex_overlord',
-] as const;
+const SECTOR_ORDER: readonly SectorId[] = CORE_SECTOR_ORDER;
 
 /** v0.7 Refit schedules grouped into one hashed table (core cadence, classic cadence, par builds). */
 const DRAFT_SCHEDULE: DraftScheduleTables = {

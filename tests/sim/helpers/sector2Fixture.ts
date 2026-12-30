@@ -3,8 +3,8 @@
 // Deliberately tiny (one 300t fixed set piece, no boss) so 2-sector checkpoint,
 // mid-sector abort and 0-life sit-out -> Sector 2 emergency redeploy tests stay
 // fast and deterministic.
-import { SCROLL_BASE_FX } from '../../sim/constants';
-import type { SectorDef } from '../types';
+import { SCROLL_BASE_FX } from '@sim/constants';
+import type { SectorDef } from '@content/types';
 
 export type TestFixtureSectorId = 'sec_2_test_fixture';
 

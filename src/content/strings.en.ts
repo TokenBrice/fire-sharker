@@ -10,31 +10,16 @@ interface Entry {
 
 export const STRINGS_EN = {
   weapons: {
-    wpn_beam: {
-      name: 'Emerald Prism Laser',
-      desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 194–1,078 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
-    },
-    wpn_flame: {
-      name: 'Breach Flak Cannon',
-      desc: 'Heavy close-quarters flak howitzer hard-capped at 150–180 px (3–9 shells, 1–4 pierce, 264–1,545 close DPS, 80% edge falloff). Airburst Wall widens the focused arc 35% and strips 35% stage armor without extending range.',
-    },
     wpn_spread: {
-      name: 'Cyan Storm Fan',
       desc: '3-class ballistic fan (3–17 shots across a 12°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). With Choke, FOCUS narrows the fan at any range.',
     },
     wpn_seeker: {
-      name: 'Volt Wing-Pods',
       desc: 'Hull twin cannon plus 1–4 trailing swivel wing-pods (240–1,200 DPS, 0% falloff, 360 px reach). Focus locks pod formation for micro-dodging. NO BOMB BAY (0/0): bomb pickups convert to Score & Capacitor.',
     },
     wpn_flamer: {
-      name: 'Fire Shark Flamer',
       desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (3–6 streams, 219–1,366 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
     },
-    wpn_chakram: {
-      name: 'Kinetic Chakram',
-      desc: 'One-pass piercing boomerang blades (1–6 discs, 180–1,056 cold / 248–1,452 max Tempo DPS, 45% outbound / 55% return). Blades return straight to your apex position; catch core blades within 18 px to stack Kinetic Tempo (up to +25% dmg, +10% rate, +20% speed for 2 s) + Capacitor & Score; dropped cores lose Tempo.',
-    },
-  } satisfies Record<WeaponId, Entry>,
+  } satisfies Partial<Record<WeaponId, Pick<Entry, 'desc'>>>,
 
   sectors: {
     sec_1_emerald_foothills: { name: 'Emerald Foothills', desc: 'Sector 1. Act I. Boss: S-1 Colossus.' },
@@ -130,35 +115,17 @@ export const STRINGS_EN = {
 
   hud: {
     score: 'SCORE',
-    highScore: 'HI-SCORE',
-    medals: 'MEDALS',
     lives: 'SHIPS',
     bombs: 'BOMBS',
-    power: 'POWER',
     shield: 'SHIELD',
     capacitor: 'GAUGE CHARGE',
-    graze: 'GRAZE',
-    chain: 'CHAIN',
     sector: 'SECTOR',
-    act: 'ACT',
-    bossTimer: 'TIME',
-    swap: 'SWAP',
-    player1: '1P',
-    player2: '2P',
-    ready: 'READY',
-    stageClear: 'SECTOR CLEAR',
-    extend: 'EXTEND',
-    shieldLost: 'SHIELD DOWN',
-    shieldReady: 'SHIELD READY',
   } satisfies Record<string, string>,
 
   pause: {
     title: 'PAUSED',
     resume: 'RESUME',
     restart: 'RESTART SORTIE',
-    options: 'OPTIONS',
-    controls: 'CONTROLS',
-    loadout: 'LOADOUT',
     confirmQuit: 'Quit? Sortie progress will be lost.',
     confirmRestart: 'Restart? Current sortie progress will be lost.',
     yes: 'YES',
@@ -168,22 +135,13 @@ export const STRINGS_EN = {
 
   debrief: {
     title: 'DEBRIEF',
-    sectorClear: 'SECTOR CLEAR',
-    shotDown: 'SHOT DOWN',
-    timeout: 'BOSS TIMEOUT',
     score: 'SCORE',
-    noHitBonus: 'NO-HIT BONUS',
     grazeCount: 'GRAZES',
     maxChain: 'MAX CHAIN',
-    bombsUsed: 'BOMBS USED',
-    fullDismantleBonus: 'FULL DISMANTLE BONUS',
-    continue: 'CONTINUE',
-    retrySector: 'RETRY SECTOR',
   } satisfies Record<string, string>,
 
   warnings: {
     sharedKeyboard2P: '2P ON ONE KEYBOARD: KEY GHOSTING MAY DROP INPUTS ON SOME BOARDS. A SECOND GAMEPAD IS RECOMMENDED.',
-    memoryStorage: 'STORAGE UNAVAILABLE: PROGRESS WILL NOT BE SAVED THIS SESSION.',
     gamepadAudioUnlock: 'PRESS KEY / CLICK TO ENABLE AUDIO',
   } satisfies Record<string, string>,
 
@@ -209,22 +167,7 @@ export const STRINGS_EN = {
     boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS TANK',
   } satisfies Record<BossId, string>,
 
-  // Roster v2 Threat 36-badge grid (6 aircraft x Threat Ranks 0..5 = 36 cells; one full-campaign clear per cell).
   threatBadges: {
-    title: 'THREAT CLEAR BADGES',
-    subtitle: 'FULL-CAMPAIGN CLEARS PER AIRCRAFT',
-    grid: '6 AIRCRAFT x 6 THREAT RANKS',
-    badgeCount: 'BADGES',
-    badgeCountOf: '/36',
-    empty: 'NO THREAT CLEARS ON RECORD',
-    emptyHint: 'Beat the final boss on any Threat Rank to light your first badge.',
-    locked: 'THREAT RANKS LOCKED',
     lockedHint: 'Defeat S-10 Crimson Sovereign to unlock Threat Rank selection.',
-    legend: 'Each cell is one aircraft at one Threat Rank. Clearing rank K lights ranks 0 to K.',
-    highestRank: 'HIGHEST CLEARED',
-    threatSelect: 'SELECT THREAT RANK',
-    threatSelectHint: 'Higher ranks add boss HP, bullet speed and shorter attack cooldowns.',
-    narrowOffers: '2-card module offers',
-    revenge: 'Revenge bullets',
   } satisfies Record<string, string>,
 };

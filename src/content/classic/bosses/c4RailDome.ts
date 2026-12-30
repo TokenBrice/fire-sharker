@@ -15,7 +15,6 @@ const C4_GUN_CAR: BossPartId = 'boss_c4_rail_dome_gun_car';
 export const BOSS_C4_RAIL_DOME: BossDef = classicBoss({
   id: 'boss_c4_rail_dome',
   layer: 'ground',
-  maxHpSub: 1_000_000,
   extendOnDefeat: false,
   // Fortress cruises the left/centre track; the gun car (+72 px) stays inside the 270 px playfield (166..200 px).
   motion: { kind: 'rail_traverse', trackXsFx: [94 * PX, 114 * PX, 128 * PX, 110 * PX], speedFx: 160, dwellTicks: 120 },

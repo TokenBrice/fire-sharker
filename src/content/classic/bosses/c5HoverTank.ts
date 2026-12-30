@@ -40,7 +40,6 @@ export const BOSS_C5_HOVER_TANK: BossDef = classicBoss({
   /** v0.9 c1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
   timeoutTicks: 6_000,
   layer: 'ground',
-  maxHpSub: 640_000,
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 12_288, periodTicks: 480 },
   hoverYPx: 96,

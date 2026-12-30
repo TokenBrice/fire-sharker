@@ -21,6 +21,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
+import { powerBlimp } from './shared';
 import type { BossDef, BossPartDef, BossPartId, BossTrackPointDef, BossTetherAttackDef, EnemyAttackDef } from '../types';
 
 const FULL_FIELD_FX = 92_160;
@@ -526,11 +527,7 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
       motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 420 },
       coreAttacks: [AEGIS_FAN, AEGIS_SPIRAL],
       activePartIds: PRISM_IDS,
-      spawnEvents: [
-        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'power' },
-      ],
+      spawnEvents: [powerBlimp(0, 2_200)],
       tethers: [
         hexEdge(PRISM_0, PRISM_1, 330),
         hexEdge(PRISM_1, PRISM_2, 350),

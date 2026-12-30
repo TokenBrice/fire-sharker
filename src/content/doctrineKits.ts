@@ -10,25 +10,7 @@ import type { WeaponId } from './types';
 import { moduleMaskBit, type SystemModuleId } from './systemModules';
 import type { UpgradeFamilyIndex } from './weaponUpgrades';
 
-export type DoctrineKitId =
-  | 'kit_seeker_vector'
-  | 'kit_seeker_whip'
-  | 'kit_seeker_escort'
-  | 'kit_beam_rail'
-  | 'kit_beam_refr'
-  | 'kit_beam_arc'
-  | 'kit_spread_buckshot'
-  | 'kit_spread_slipstream'
-  | 'kit_spread_flak'
-  | 'kit_flame_lance'
-  | 'kit_flame_napalm'
-  | 'kit_flame_backdraft'
-  | 'kit_flamer_dragon'
-  | 'kit_flamer_hydra'
-  | 'kit_flamer_nova'
-  | 'kit_chakram_sawlance'
-  | 'kit_chakram_slingshot'
-  | 'kit_chakram_aegis';
+export type DoctrineKitId = (typeof DOCTRINE_KIT_ORDER)[number];
 
 export interface DoctrineKitDef {
   readonly id: DoctrineKitId;
@@ -54,7 +36,7 @@ const F2R1 = 6;
 const F2R2 = 7;
 const F2R3 = 8;
 
-export const DOCTRINE_KIT_ORDER: readonly DoctrineKitId[] = [
+export const DOCTRINE_KIT_ORDER = [
   'kit_seeker_vector',
   'kit_seeker_whip',
   'kit_seeker_escort',
@@ -73,7 +55,7 @@ export const DOCTRINE_KIT_ORDER: readonly DoctrineKitId[] = [
   'kit_chakram_sawlance',
   'kit_chakram_slingshot',
   'kit_chakram_aegis',
-];
+] as const;
 
 export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
   /* ---- VX-5 Volt Wasp (no bomb bay: zero sys_warhead_*) ---- */
@@ -372,14 +354,7 @@ export const DOCTRINE_KITS: Readonly<Record<DoctrineKitId, DoctrineKitDef>> = {
   },
 };
 
-/** Capstone (Rank III) bits of families 0 / 1 / 2. */
-export const DOCTRINE_CAPSTONE_BITS: readonly number[] = [F0R3, F1R3, F2R3];
-
-export function getDoctrineKit(kitId: DoctrineKitId): DoctrineKitDef {
-  return DOCTRINE_KITS[kitId];
-}
-
-export interface ResolvedDoctrineBuild {
+interface ResolvedDoctrineBuild {
   readonly kitId: DoctrineKitId;
   readonly weaponId: WeaponId;
   /** `u16` Overhaul mask from the first `parOverhaulCount` bits. */
