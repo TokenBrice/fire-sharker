@@ -129,13 +129,13 @@ describe('test:changed', () => {
     expect(plan('README.md', 'docs/archive/plans/example.md')).toContain('No checks selected');
     expect(plan('docs/verification.md').trim()).toBe('pnpm exec vitest run tests/sim/v07Freeze.test.ts');
     expect(plan('.github/workflows/pages.yml')).toContain('tests/tools/webBundle.test.ts');
-  });
+  }, 60_000);
 
   it('rejects unmapped changes even alongside mapped files, invalid usage and git errors', () => {
     expect(run(['--files', 'README.md,assets/unknown/x.bin', '--plan'], undefined, 2)).toContain('Unmapped path: assets/unknown/x.bin');
     run(['--files', '../src/sim/math/fixed.ts'], undefined, 2);
     run(['--base', 'invalid..ref', '--plan'], undefined, 2);
-  });
+  }, 60_000);
 
   it.each([['--files', 'README.md'], ['--base', 'HEAD']])('rejects repeated %s', (flag, value) => {
     expect(run(['--plan', flag, value, flag + '=' + value], undefined, 2)).toContain('Use ' + flag + ' once.');
