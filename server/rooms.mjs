@@ -31,7 +31,12 @@ export function attachRooms(server, allowedOrigins, options = {}) {
     randomHex: options.randomHex,
     randomUint32: options.randomUint32,
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES, perMessageDeflate: false });
+  // Leave headroom above the protocol limit so roomCore, not `ws`, rejects slightly oversized frames.
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_PAYLOAD_BYTES + 256,
+    perMessageDeflate: false,
+  });
   let closed = false;
 
   function upgrade(req, socket, head) {
@@ -41,8 +46,10 @@ export function attachRooms(server, allowedOrigins, options = {}) {
       return;
     }
     if (wss.clients.size >= maxSockets) {
-      socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
-      socket.destroy();
+      // `end` flushes the response before closing; destroying straight away could drop it.
+      socket.on('error', () => socket.destroy());
+      socket.once('finish', () => socket.destroy());
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
@@ -70,8 +77,6 @@ export function attachRooms(server, allowedOrigins, options = {}) {
     ws.on('pong', () => {
       ws.alive = true;
     });
-    ws.on('error', () => ws.terminate());
-
     const adapter = {
       isOpen: () => ws.readyState === WebSocket.OPEN,
       send(text) {
@@ -84,6 +89,13 @@ export function attachRooms(server, allowedOrigins, options = {}) {
     };
 
     const conn = hub.attachConnection(adapter);
+    ws.on('error', (err) => {
+      // Frames beyond `maxPayload` never reach `message`; end the room as roomCore does for smaller ones.
+      if (/** @type {NodeJS.ErrnoException} */ (err).code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') {
+        conn.onMessage(null);
+      }
+      ws.terminate();
+    });
     ws.on('message', (raw, isBinary) => conn.onMessage(isBinary ? null : raw.toString()));
     ws.on('close', () => conn.onClose());
   });
@@ -93,6 +105,7 @@ export function attachRooms(server, allowedOrigins, options = {}) {
     closed = true;
     clearInterval(timer);
     server.off('upgrade', upgrade);
+    server.off('close', close);
     for (const ws of wss.clients) ws.terminate();
     wss.close();
   }

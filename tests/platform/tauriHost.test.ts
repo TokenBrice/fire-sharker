@@ -555,6 +555,12 @@ describe('desktop packaging contract — src-tauri/tauri.conf.json', () => {
     expect(csp.get('script-src-elem')).toEqual(["'self'", 'blob:']);
     expect(csp.get('worker-src')).toEqual(["'self'", 'blob:']);
     expect(conf.app.security.csp).not.toContain('unsafe-eval');
+    // These three do not inherit from default-src.
+    expect(csp.get('object-src')).toEqual(["'none'"]);
+    expect(csp.get('base-uri')).toEqual(["'self'"]);
+    expect(csp.get('form-action')).toEqual(["'self'"]);
+    expect(csp.get('media-src')).toEqual(["'self'", 'blob:']);
+    expect(conf.app.security.csp).not.toContain('asset');
   });
 
   it('passes dev flags directly in beforeDevCommand (no stray --) and paints the dark window background', () => {

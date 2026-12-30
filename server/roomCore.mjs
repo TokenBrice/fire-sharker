@@ -21,9 +21,21 @@ const MAX_ROOMS = 512;
 const MAX_HISTORY = 512;
 const MAX_MSG_PER_SEC = 360;
 const MAX_PING_PER_SEC = 10;
+const MAX_CODE_ATTEMPTS = 8;
+// A pilot can lead its wingmate by at most 32 ticks, so capping drafts per 32 ticks of that pilot's own
+// input keeps a flood from evicting the inputs a disconnected wingmate still has to replay.
+const DRAFT_WINDOW_TICKS = 32;
+const MAX_DRAFTS_PER_WINDOW = 16;
 export const MAX_PAYLOAD_BYTES = 2048;
+const utf8 = new TextEncoder();
 
 const integer = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+
+function exceedsPayloadLimit(text) {
+  // A UTF-16 code unit encodes to at most 3 UTF-8 bytes, so ordinary packets skip the encoder.
+  if (text.length * 3 <= MAX_PAYLOAD_BYTES) return false;
+  return text.length > MAX_PAYLOAD_BYTES || utf8.encode(text).length > MAX_PAYLOAD_BYTES;
+}
 
 export function defaultRandomHex(byteLength) {
   const bytes = new Uint8Array(byteLength);
@@ -44,7 +56,7 @@ function defaultRandomUint32() {
 export function parseAllowedOrigins(raw) {
   if (!raw) return [];
   const list = Array.isArray(raw) ? raw : String(raw).split(',');
-  return list.map((s) => s.trim()).filter(Boolean);
+  return list.map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 }
 
 /**
@@ -198,7 +210,7 @@ export function createRoomHub(options = {}) {
         changed = true;
         continue;
       }
-      if (!room.start && t - room.createdAt > IDLE_LOBBY_TTL_MS) {
+      if (!room.start && t - room.lastLobbyActivityAt > IDLE_LOBBY_TTL_MS) {
         end(room, 'Room expired due to inactivity.');
         changed = true;
         continue;
@@ -238,7 +250,7 @@ export function createRoomHub(options = {}) {
           consider(now());
           continue;
         }
-        consider(room.createdAt + IDLE_LOBBY_TTL_MS + 1);
+        consider(room.lastLobbyActivityAt + IDLE_LOBBY_TTL_MS + 1);
       }
       for (const p of occupied) {
         if (p.ws) {
@@ -268,6 +280,7 @@ export function createRoomHub(options = {}) {
         code: room.code,
         version: room.version,
         createdAt: room.createdAt,
+        lastLobbyActivityAt: room.lastLobbyActivityAt,
         start: room.start,
         campaign: room.campaign,
         serial: room.serial,
@@ -280,6 +293,8 @@ export function createRoomHub(options = {}) {
                 choice: p.choice,
                 next: p.next,
                 received: p.received,
+                draftWindow: p.draftWindow,
+                draftCount: p.draftCount,
                 held: p.held,
                 finished: p.finished,
                 connected: Boolean(p.ws),
@@ -299,10 +314,12 @@ export function createRoomHub(options = {}) {
     for (const raw of snapshot.rooms) {
       if (!raw || typeof raw.code !== 'string' || !Array.isArray(raw.slots) || raw.slots.length !== 2) continue;
       if (rooms.has(raw.code)) continue;
+      const createdAt = Number.isFinite(raw.createdAt) ? raw.createdAt : fallbackNow;
       const room = {
         code: raw.code,
         version: String(raw.version ?? ''),
-        createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : fallbackNow,
+        createdAt,
+        lastLobbyActivityAt: Number.isFinite(raw.lastLobbyActivityAt) ? raw.lastLobbyActivityAt : createdAt,
         slots: raw.slots.map((p) =>
           p
             ? {
@@ -310,6 +327,8 @@ export function createRoomHub(options = {}) {
                 choice: p.choice ?? null,
                 next: Number.isInteger(p.next) ? p.next : 0,
                 received: Number.isInteger(p.received) ? p.received : 0,
+                draftWindow: Number.isInteger(p.draftWindow) ? p.draftWindow : 0,
+                draftCount: Number.isInteger(p.draftCount) ? p.draftCount : 0,
                 held: Boolean(p.held),
                 finished: p.finished,
                 disconnected: p.connected === false,
@@ -411,7 +430,7 @@ export function createRoomHub(options = {}) {
 
     function onMessage(raw) {
       if (seat && (seat.ws !== socket || !rooms.has(room.code))) return;
-      if (typeof raw !== 'string' || raw.length > MAX_PAYLOAD_BYTES) {
+      if (typeof raw !== 'string' || exceedsPayloadLimit(raw)) {
         return reject('Invalid room message.');
       }
       let m;
@@ -469,14 +488,17 @@ export function createRoomHub(options = {}) {
               !rooms.has(connOptions.preferredCode)
                 ? connOptions.preferredCode
                 : '';
-            while (!code || rooms.has(code)) {
-              code = randomHex(4).toUpperCase();
+            for (let attempt = 0; !code && attempt < MAX_CODE_ATTEMPTS; attempt++) {
+              const candidate = randomHex(4).toUpperCase();
+              if (!rooms.has(candidate)) code = candidate;
             }
+            if (!code) return reject('All rooms are busy. Try again later.');
           }
           room = {
             code,
             version: m.version,
             createdAt: t,
+            lastLobbyActivityAt: t,
             slots: [null, null],
             start: null,
             campaign: m.campaign === 'classic' ? 'classic' : 'core',
@@ -486,7 +508,7 @@ export function createRoomHub(options = {}) {
           };
           rooms.set(code, room);
         } else {
-          room = rooms.get(m.code);
+          room = typeof m.code === 'string' ? rooms.get(m.code.trim().toUpperCase()) : undefined;
           if (!room) return reject('Room not found or expired.');
           if (room.version !== m.version) return reject('Game versions differ. Refresh both devices.');
         }
@@ -510,6 +532,8 @@ export function createRoomHub(options = {}) {
             choice: null,
             next: 0,
             received: 0,
+            draftWindow: 0,
+            draftCount: 0,
             held: false,
             disconnected: false,
             lastSeen: t,
@@ -524,6 +548,7 @@ export function createRoomHub(options = {}) {
         seat.ws = socket;
         seat.disconnected = false;
         seat.lastRx = t;
+        room.lastLobbyActivityAt = t;
         old?.close();
         sendJson(socket, { type: 'seat', pilot, code: room.code, token: seat.token, received: seat.received });
         if (m.token) {
@@ -557,7 +582,8 @@ export function createRoomHub(options = {}) {
         notifyStateChange();
         return;
       }
-      if (m.type === 'leave' && seat.finished && !room.slots.every((p) => p?.finished)) {
+      // Leaving after a finished run is not a desertion, so the wingmate gets no alarming end reason.
+      if (m.type === 'leave' && seat.finished) {
         socket.close();
         return;
       }
@@ -566,6 +592,7 @@ export function createRoomHub(options = {}) {
       if (m.type === 'ready') {
         if (!WEAPONS.has(m.weapon) || typeof m.autofire !== 'boolean') return reject('Invalid aircraft.');
         seat.choice = { weapon: m.weapon, autofire: m.autofire };
+        room.lastLobbyActivityAt = t;
         state(room);
         notifyStateChange();
         return;
@@ -573,6 +600,7 @@ export function createRoomHub(options = {}) {
       if (!room.start) return;
       if (m.type === 'hold' && typeof m.value === 'boolean') {
         if (room.slots.some((p) => p.finished)) return;
+        if (seat.held === m.value) return;
         seat.held = m.value;
         state(room);
         notifyStateChange();
@@ -600,6 +628,13 @@ export function createRoomHub(options = {}) {
         typeof m.action === 'string' &&
         DRAFT_ACTION.test(m.action)
       ) {
+        // Keyed on accepted inputs, not `m.tick`, which the sender may pick freely inside the 32-tick range.
+        const draftWindow = Math.floor(seat.next / DRAFT_WINDOW_TICKS);
+        if (seat.draftWindow !== draftWindow) {
+          seat.draftWindow = draftWindow;
+          seat.draftCount = 0;
+        }
+        if (++seat.draftCount > MAX_DRAFTS_PER_WINDOW) return reject('Draft limit exceeded.');
         broadcast(room, { kind: 'draft', pilot, tick: m.tick, action: m.action });
       } else if (
         m.type === 'hash' &&

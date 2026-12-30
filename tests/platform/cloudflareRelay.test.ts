@@ -3,6 +3,8 @@ import worker, {
   CoopRooms,
   GRACE_MS,
   HELLO_TIMEOUT_MS,
+  IDLE_LOBBY_TTL_MS,
+  MAX_ROOM_SOCKETS,
   WATCHDOG_MS,
   createWorker,
   type CoopWorker,
@@ -10,7 +12,7 @@ import worker, {
 
 interface FakeSocket {
   accepted: boolean;
-  readyState?: number;
+  readyState?: number | undefined;
   closedCode: number | null;
   closeCalls: Array<{ code: number; reason?: string | undefined }>;
   sent: string[];
@@ -30,6 +32,10 @@ interface FakeStorage {
   map: Map<string, unknown>;
   alarmAt: number | null;
   onPut?: (key: string, value: unknown) => void;
+  puts: string[];
+  setAlarmCalls: number;
+  /** Runs before each write takes effect; await for latency, throw to fail the write. */
+  beforeWrite?: ((op: 'put' | 'delete' | 'setAlarm') => void | Promise<void>) | undefined;
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<boolean>;
@@ -51,21 +57,29 @@ function createFakeStorage(): FakeStorage {
   const storage: FakeStorage = {
     map,
     alarmAt: null,
+    puts: [],
+    setAlarmCalls: 0,
     async get(key: string) {
       const v = map.get(key);
       return v === undefined ? undefined : structuredClone(v);
     },
     async put(key: string, value: unknown) {
-      map.set(key, structuredClone(value));
+      const saved = structuredClone(value);
+      await storage.beforeWrite?.('put');
+      storage.puts.push(key);
+      map.set(key, saved);
       storage.onPut?.(key, value);
     },
     async delete(key: string) {
+      await storage.beforeWrite?.('delete');
       return map.delete(key);
     },
     async getAlarm() {
       return storage.alarmAt;
     },
     async setAlarm(ts: number) {
+      storage.setAlarmCalls++;
+      await storage.beforeWrite?.('setAlarm');
       storage.alarmAt = ts;
     },
     async deleteAlarm() {
@@ -417,9 +431,9 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     expect(guest1.next('seat').code).toBe(code1);
     expect(routedIds.at(-1)).toBe(code1);
 
-    // Passing ?code=FAKE cannot bypass create rate-limiting to create a room with code: null.
+    // Passing an unused ?code= cannot bypass create rate-limiting to create a room with code: null.
     const bypassRes = await testWorker.fetch(
-      new Request('https://coop.example/coop?code=FAKE1234', {
+      new Request('https://coop.example/coop?code=DEADBEEF', {
         headers: {
           origin: 'https://tokenbrice.github.io',
           upgrade: 'websocket',
@@ -950,7 +964,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     // Sanity check old closed server socket had its attachment invalidated.
     expect(guest1Server.deserializeAttachment()).toEqual({ closed: true });
 
-    // Wake DO: stale/closing sockets are rejected/closed, while real host & guest2 stay bound!
+    // Wake DO: stale sockets are closed, while real host & guest2 stay bound. The CLOSING socket is ignored
+    // so webSocketClose can still answer it with its real close code.
     evictDo(code);
     await host.send({ type: 'ping', t: 1 });
     expect(host.next('pong')).toEqual({ type: 'pong', t: 1 });
@@ -958,7 +973,7 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     expect(guest2.next('pong')).toEqual({ type: 'pong', t: 2 });
     expect(zombieOldToken.closedCode).toBe(1000);
     expect(zombieWrongCode.closedCode).toBe(1000);
-    expect(closingPilot0.closedCode).toBe(1000);
+    expect(closingPilot0.closedCode).toBeNull();
 
     // Scenario B: Start game, disconnect guest2, inject open zombie carrying guest2's token -> must NOT resurrect disconnected pilot!
     await host.send(ready);
@@ -1159,5 +1174,325 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     await woken.instance.alarm();
     expect(woken.instance.hub.roomCount()).toBe(0);
     expect(host.next('end').reason).toMatch(/expired after disconnection/);
+  });
+
+  const SNAPSHOT_KEY = 'room_snapshot_v1';
+  type Snapshot = { rooms: { serial: number; slots: ({ connected: boolean; received: number } | null)[] }[] };
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const upgrade = (query = '', headers: Record<string, string> = {}) =>
+    new Request('https://coop.example/coop' + query, {
+      headers: { origin: 'https://tokenbrice.github.io', upgrade: 'websocket', ...headers },
+    });
+
+  /** Two launched pilots with drained queues, plus direct access to their DO and server sockets. */
+  async function launch(t: ReturnType<typeof createTestEnv>) {
+    const host = await t.connect({});
+    const hostSeat = host.next('seat');
+    const code = String(hostSeat.code);
+    const guest = await t.connect({ code });
+    const guestSeat = guest.next('seat');
+    await host.send(ready);
+    await guest.send(ready);
+    host.drain('state');
+    guest.drain('state');
+    const slot = t.getDo(code);
+    return {
+      host,
+      guest,
+      code,
+      hostToken: String(hostSeat.token),
+      guestToken: String(guestSeat.token),
+      storage: slot.ctx.storage,
+      hostServer: t.serverOf(host.client),
+      guestServer: t.serverOf(guest.client),
+      say: (server: FakeSocket, msg: object) => t.getDo(code).instance.webSocketMessage(server, JSON.stringify(msg)),
+      snapshot: () => slot.ctx.storage.map.get(SNAPSHOT_KEY) as Snapshot,
+    };
+  }
+
+  describe('durability and ordering (BUG-16)', () => {
+    it('keeps event ids monotone when both pilots send while the first save is still pending', async () => {
+      const { host, guest, storage, hostServer, guestServer, say, snapshot } = await launch(createTestEnv());
+      let writes = 0;
+      storage.beforeWrite = () => sleep(writes++ === 0 ? 15 : 0);
+      await Promise.all([
+        say(hostServer, { type: 'input', seq: 1, tick: 0, mask: 4 }),
+        say(guestServer, { type: 'input', seq: 1, tick: 0, mask: 8 }),
+      ]);
+      for (const peer of [host, guest]) {
+        expect(peer.drain('event')).toMatchObject([{ id: 1, pilot: 0 }, { id: 2, pilot: 1 }]);
+      }
+      expect(snapshot().rooms[0]!.serial).toBe(2);
+    });
+
+    it('never acknowledges a command whose save failed, and accepts it again after a reconnect', async () => {
+      const t = createTestEnv();
+      const { host, guest, code, hostToken, storage, hostServer, guestServer, say, snapshot } = await launch(t);
+      const input = { type: 'input', seq: 1, tick: 0, mask: 4 };
+      storage.beforeWrite = async (op) => {
+        await sleep(1);
+        if (op === 'put') throw new Error('Simulated storage failure');
+      };
+      const failed = say(hostServer, input);
+      const queuedRetry = say(hostServer, input);
+      await expect(failed).rejects.toThrow('Simulated storage failure');
+      await expect(queuedRetry).rejects.toThrow('Simulated storage failure');
+      storage.beforeWrite = undefined;
+      await say(hostServer, input);
+      expect(host.drain('ack')).toEqual([]);
+      expect(guest.drain('event')).toEqual([]);
+      expect(hostServer.closedCode).toBe(1000);
+      expect(guestServer.closedCode).toBeNull();
+      expect(snapshot().rooms[0]!.serial).toBe(0);
+
+      const resumed = await t.connect({ code, token: hostToken, cursor: 0 });
+      expect(resumed.next('seat')).toMatchObject({ pilot: 0, received: 0 });
+      await resumed.send(input);
+      expect(resumed.next('ack')).toEqual({ type: 'ack', seq: 1 });
+      expect(guest.drain('event')).toMatchObject([{ id: 1, pilot: 0, mask: 4 }]);
+    });
+
+    it('still delivers a saved event when scheduling the alarm fails, and schedules it on the next message', async () => {
+      let clock = 100_000;
+      const { host, guest, storage, hostServer, say } = await launch(createTestEnv({ now: () => clock }));
+      clock = storage.alarmAt! + 1;
+      const staleAlarm = storage.alarmAt;
+      storage.beforeWrite = (op) => {
+        if (op === 'setAlarm') throw new Error('Simulated alarm failure');
+      };
+      await expect(say(hostServer, { type: 'input', seq: 1, tick: 0, mask: 4 })).rejects.toThrow('alarm failure');
+      expect(guest.drain('event')).toMatchObject([{ id: 1 }]);
+      expect(host.next('ack')).toEqual({ type: 'ack', seq: 1 });
+      expect(storage.alarmAt).toBe(staleAlarm);
+      storage.beforeWrite = undefined;
+      await say(hostServer, { type: 'ping', t: 1 });
+      expect(storage.alarmAt).toBeGreaterThanOrEqual(clock);
+    });
+
+    it.each([2, undefined])('answers a close that wakes the DO only with its own code (readyState %s)', async (state) => {
+      const t = createTestEnv();
+      const { code, host, guestServer } = await launch(t);
+      guestServer.readyState = state;
+      await t.evictDo(code).instance.webSocketClose(guestServer, 1001, 'going away', true);
+      expect(guestServer.closeCalls).toEqual([{ code: 1001, reason: 'going away' }]);
+      expect(host.drain('state')).toMatchObject([{ connected: [true, false], held: [false, true] }]);
+    });
+
+    it('saves a send-error disconnect before webSocketMessage settles', async () => {
+      const { guest, storage, hostServer, guestServer, say, snapshot } = await launch(createTestEnv());
+      storage.beforeWrite = () => sleep(2);
+      hostServer.throwOnSend = true;
+      await say(guestServer, { type: 'input', seq: 1, tick: 0, mask: 8 });
+      expect(snapshot().rooms[0]!.slots).toMatchObject([{ connected: false }, { connected: true, received: 1 }]);
+      expect(guest.next('event')).toMatchObject({ id: 1 });
+      expect(guest.next('state')).toMatchObject({ connected: [false, true] });
+    });
+
+    it('saves alarm() changes before broadcasting them and finishes cleanup before it settles', async () => {
+      let clock = 100_000;
+      const t = createTestEnv({ now: () => clock });
+      const { code, host, storage, hostServer, guestServer, say, snapshot } = await launch(t);
+      clock += WATCHDOG_MS - 1;
+      await say(hostServer, { type: 'ping', t: clock });
+      clock += 2;
+      const connectedWhenSent: boolean[] = [];
+      hostServer.onSend = () => connectedWhenSent.push(snapshot().rooms[0]!.slots[1]!.connected);
+      storage.beforeWrite = () => sleep(2);
+      await t.getDo(code).instance.alarm();
+      expect(guestServer.closedCode).toBe(1000);
+      expect(host.drain('state')).toMatchObject([{ connected: [true, false] }]);
+      expect(connectedWhenSent).toEqual([false]);
+
+      // The surviving socket breaks while the expiry notice is sent; the alarm must still settle cleanly.
+      clock += GRACE_MS + 1;
+      hostServer.throwOnSend = true;
+      await t.getDo(code).instance.alarm();
+      expect(storage.map.size).toBe(0);
+      expect(storage.alarmAt).toBeNull();
+    });
+  });
+
+  describe('write amplification and quotas (BUG-17)', () => {
+    it('sets at most 2 alarms across 600 steady ticks', async () => {
+      let clock = 100_000;
+      const { host, guest, storage } = await launch(createTestEnv({ now: () => clock }));
+      storage.setAlarmCalls = 0;
+      for (let tick = 0; tick < 600; tick++) {
+        clock += 17;
+        await host.send({ type: 'input', tick, mask: 4, seq: tick + 1 });
+        await guest.send({ type: 'input', tick, mask: 5, seq: tick + 1 });
+      }
+      expect(guest.drain('event').at(-1)).toMatchObject({ id: 1200 });
+      expect(storage.setAlarmCalls).toBeLessThanOrEqual(2);
+      expect(storage.alarmAt).not.toBeNull();
+    });
+
+    it('writes nothing for repeated 429s until an old entry expires', async () => {
+      let clock = 100_000;
+      const t = createTestEnv({ now: () => clock, createLimit: 1 });
+      const request = () => t.worker.fetch(upgrade('', { 'cf-connecting-ip': '203.0.113.5' }), t.env);
+      expect((await request()).status).toBe(200);
+      const { storage } = t.getDo('ip:203.0.113.5').ctx;
+      storage.puts.length = 0;
+      storage.setAlarmCalls = 0;
+      for (let i = 0; i < 5; i++) expect((await request()).status).toBe(429);
+      expect(storage.puts).toEqual([]);
+      expect(storage.setAlarmCalls).toBe(0);
+      clock += 60_000;
+      expect((await request()).status).toBe(200);
+    });
+
+    it('ignores a hold that changes nothing', async () => {
+      const { host, guest, storage } = await launch(createTestEnv());
+      await host.send({ type: 'hold', value: true });
+      expect(guest.drain('state')).toHaveLength(1);
+      storage.puts.length = 0;
+      for (let i = 0; i < 5; i++) await host.send({ type: 'hold', value: true });
+      expect(guest.drain('state')).toEqual([]);
+      expect(storage.puts).toEqual([]);
+      await host.send({ type: 'hold', value: false });
+      expect(guest.drain('state')).toMatchObject([{ held: [false, false] }]);
+    });
+
+    it('accepts only 8-digit hex codes and never writes to the DO behind an unused one', async () => {
+      const t = createTestEnv();
+      for (const bad of ['ABCD', 'ABCDEFGH', 'DEADBEEF0']) {
+        expect((await t.worker.fetch(upgrade('?code=' + bad), t.env)).status).toBe(400);
+      }
+      expect(t.getDoCalls()).toBe(0);
+      const ghost = createPeer(t.socketOf(await t.worker.fetch(upgrade('?code=deadbeef'), t.env)), t.flush);
+      const { storage } = t.getDo('DEADBEEF').ctx;
+      await ghost.send({ type: 'hello', version: 'cf-test', code: 'DEADBEEF' });
+      expect(ghost.next('end').reason).toMatch(/not found or expired/);
+      expect(storage.setAlarmCalls).toBe(0);
+      expect(storage.puts).toEqual([]);
+    });
+
+    it('caps a room at 16 sockets by default', async () => {
+      const t = createTestEnv();
+      const code = String((await t.connect({})).next('seat').code);
+      expect(MAX_ROOM_SOCKETS).toBe(16);
+      for (let i = 1; i < MAX_ROOM_SOCKETS; i++) {
+        expect((await t.worker.fetch(upgrade('?code=' + code), t.env)).status).toBe(200);
+      }
+      expect((await t.worker.fetch(upgrade('?code=' + code), t.env)).status).toBe(503);
+    });
+
+    it.each([
+      ['2001:db8:1:2::1', '2001:db8:1:2::/64'],
+      ['2001:0DB8:0001:0002:ffff:eeee:dddd:cccc', '2001:db8:1:2::/64'],
+      ['2001:db8:1:3::1', '2001:db8:1:3::/64'],
+      ['2001:db8::1', '2001:db8:0:0::/64'],
+      ['::1', '0:0:0:0::/64'],
+      ['64:ff9b::192.0.2.1', '64:ff9b:0:0::/64'],
+      ['::ffff:192.0.2.1', '192.0.2.1'],
+      ['192.0.2.1', '192.0.2.1'],
+    ])('keys the quota of %s as %s', async (ip, key) => {
+      const t = createTestEnv();
+      await t.worker.fetch(upgrade('', { 'cf-connecting-ip': ip }), t.env);
+      expect(t.routedIds[0]).toBe('ip:' + key);
+    });
+
+    it('shares one quota across an IPv6 /64', async () => {
+      const t = createTestEnv({ createLimit: 1 });
+      const from = async (ip: string) => (await t.worker.fetch(upgrade('', { 'cf-connecting-ip': ip }), t.env)).status;
+      expect(await from('2001:db8:1:2::1')).toBe(200);
+      expect(await from('2001:db8:1:2:aaaa::9')).toBe(429);
+      expect(await from('2001:db8:1:3::1')).toBe(200);
+    });
+
+    it('trusts x-forwarded-for only with TRUST_XFF=1 and treats an empty header as unknown', async () => {
+      const t = createTestEnv();
+      const key = async (headers: Record<string, string>, trust?: string) => {
+        t.routedIds.length = 0;
+        await t.worker.fetch(upgrade('', headers), { ...t.env, TRUST_XFF: trust });
+        return t.routedIds[0];
+      };
+      const forwarded = { 'x-forwarded-for': '198.51.100.1, 10.0.0.1' };
+      expect(await key(forwarded)).toBe('ip:unknown');
+      expect(await key(forwarded, '1')).toBe('ip:198.51.100.1');
+      expect(await key({ 'x-forwarded-for': '' }, '1')).toBe('ip:unknown');
+      expect(await key({ ...forwarded, 'cf-connecting-ip': '203.0.113.9' }, '1')).toBe('ip:203.0.113.9');
+    });
+  });
+
+  describe('protocol parity with the Node relay (BUG-56)', () => {
+    it('accepts a configured origin with a trailing slash', async () => {
+      const t = createTestEnv();
+      const env = { ...t.env, COOP_ORIGINS: 'https://other.example/, https://tokenbrice.github.io/' };
+      expect((await t.worker.fetch(upgrade(), env)).status).toBe(200);
+    });
+
+    it('accepts a lowercase padded room code in hello', async () => {
+      const t = createTestEnv({ randomHex: () => 'cafebabe' });
+      const code = String((await t.connect({})).next('seat').code);
+      expect(code).toBe('CAFEBABE');
+      const guest = createPeer(t.socketOf(await t.worker.fetch(upgrade('?code=' + code), t.env)), t.flush);
+      await guest.send({ type: 'hello', version: 'cf-test', code: ' cafebabe ' });
+      expect(guest.next('seat')).toMatchObject({ code, pilot: 1 });
+    });
+
+    it('measures the frame limit in UTF-8 bytes and ends the room for both pilots', async () => {
+      const { host, guest } = await launch(createTestEnv());
+      await host.send({ type: 'ping', pad: 'é'.repeat(900) });
+      expect(host.next('pong').type).toBe('pong');
+      await host.send({ type: 'ping', pad: 'é'.repeat(1100) });
+      expect(host.next('end').reason).toBe('Invalid room message.');
+      expect(guest.next('end').reason).toBe('Invalid room message.');
+    });
+
+    it('extends the lobby on a join but not on pings, across eviction', async () => {
+      let clock = 100_000;
+      const t = createTestEnv({ now: () => clock });
+      const host = await t.connect({});
+      const code = String(host.next('seat').code);
+      const pilots = [host];
+      const idle = async (until: number) => {
+        // The relay sweeps only on alarm(), so one ping after the jump keeps the watchdog satisfied.
+        clock = until;
+        for (const pilot of pilots) await pilot.send({ type: 'ping', t: clock });
+      };
+      await idle(clock + 9 * 60_000);
+      const guest = await t.connect({ code });
+      expect(guest.next('seat').pilot).toBe(1);
+      pilots.push(guest);
+      const joinedAt = clock;
+      t.evictDo(code);
+      await idle(joinedAt + IDLE_LOBBY_TTL_MS);
+      await t.getDo(code).instance.alarm();
+      expect(host.drain('end')).toEqual([]);
+      clock += 1;
+      await t.getDo(code).instance.alarm();
+      expect(host.next('end').reason).toMatch(/inactivity/);
+    });
+
+    it('lets both pilots leave a finished run without a wingmate-left notice', async () => {
+      const { host, guest, storage } = await launch(createTestEnv());
+      const result = { type: 'finished', tick: 0, finalStateHash: 1 };
+      await host.send(result);
+      await guest.send(result);
+      await host.send({ type: 'leave' });
+      expect(host.client.closedCode).toBe(1000);
+      expect(guest.client.closedCode).toBeNull();
+      await guest.send({ type: 'leave' });
+      for (const peer of [host, guest]) expect(peer.drain('end')).toEqual([]);
+      expect(storage.map.size).toBe(0);
+    });
+
+    it('caps drafts at 16 per 32 accepted ticks, across eviction', async () => {
+      const t = createTestEnv();
+      const { host, guest, code } = await launch(t);
+      let seq = 0;
+      const draft = (tick: number) => host.send({ type: 'draft', seq: ++seq, tick, action: 'pick_0' });
+      for (let i = 0; i < 16; i++) await draft(0);
+      for (let tick = 0; tick < 32; tick++) {
+        await host.send({ type: 'input', seq: ++seq, tick, mask: 0 });
+      }
+      for (let i = 0; i < 16; i++) await draft(32 - i);
+      expect(guest.drain('event')).toHaveLength(64);
+      t.evictDo(code);
+      await draft(32);
+      expect(guest.next('end').reason).toBe('Draft limit exceeded.');
+    });
   });
 });

@@ -8,7 +8,7 @@
 //! its in-memory candidate instead of publishing a write the disk never acknowledged.
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -18,6 +18,10 @@ use tempfile::NamedTempFile;
 pub const STORE_FILE_NAME: &str = "fire_sharker_store.json";
 const BACKUP_SUFFIX: &str = ".bak";
 const EXPORTS_DIR_NAME: &str = "exports";
+const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_EXPORT_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_EXPORT_NAME_BYTES: usize = 128;
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// Managed Tauri state: the resolved data directory plus the single-writer lock.
 pub struct StoreLock {
@@ -52,6 +56,16 @@ impl StoreLock {
     }
 }
 
+/// A positive integer as JavaScript sees it: `5`, `5.0` and `5e0` are the same number there, so all
+/// three must read as the same version here. Fractions are not versions.
+fn json_positive_safe_int(v: &Value) -> Option<u64> {
+    v.as_u64().filter(|n| *n > 0).or_else(|| {
+        v.as_f64()
+            .filter(|f| f.is_finite() && *f >= 1.0 && f.fract() == 0.0 && *f <= MAX_SAFE_INTEGER)
+            .map(|f| f as u64)
+    })
+}
+
 /// Mirror decodeFileStoreV4: raw saves and exports are valid migration inputs.
 /// A newer version must reach the TypeScript rollback guard intact.
 fn is_valid_store(raw: &str) -> bool {
@@ -59,10 +73,10 @@ fn is_valid_store(raw: &str) -> bool {
         return false;
     };
     let versioned = |record: &Value| {
-        record.get("schemaVersion").and_then(Value::as_u64).is_some_and(|v| v > 0)
+        record.get("schemaVersion").and_then(json_positive_safe_int).is_some()
     };
     if let Some(version) = doc.get("formatVersion") {
-        let Some(version) = version.as_u64() else { return false };
+        let Some(version) = json_positive_safe_int(version) else { return false };
         if version > 4 {
             return true;
         }
@@ -83,15 +97,41 @@ enum StoredDoc {
     Text(String),
 }
 
-/// Reads a store file, distinguishing `NotFound` and `InvalidData` (corrupt non-UTF-8
-/// bytes) from unexpected I/O errors so callers can fall back to `.bak`.
-fn read_optional(path: &Path) -> Result<StoredDoc, String> {
-    match fs::read_to_string(path) {
-        Ok(raw) => Ok(StoredDoc::Text(raw)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StoredDoc::Missing),
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Ok(StoredDoc::InvalidUtf8),
-        Err(e) => Err(format!("failed to read {}: {e}", path.display())),
+/// `Ok(false)` when nothing exists at `path`. Symlinks, directories, FIFOs and devices are errors:
+/// following one could read, replace or block on something outside the data directory.
+fn is_regular_file(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => Ok(true),
+        Ok(_) => Err(format!("refusing to use {}: not a regular file", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("failed to inspect {}: {e}", path.display())),
     }
+}
+
+fn check_size(what: &str, len: u64, cap: u64) -> Result<(), String> {
+    if len > cap {
+        return Err(format!("{what} is larger than the {cap}-byte limit"));
+    }
+    Ok(())
+}
+
+/// Reads a store file, distinguishing a missing file and corrupt non-UTF-8 bytes from
+/// unexpected I/O errors so callers can fall back to `.bak`. The read itself is bounded,
+/// so a file that grows after it was opened cannot exhaust memory.
+fn read_optional(path: &Path) -> Result<StoredDoc, String> {
+    if !is_regular_file(path)? {
+        return Ok(StoredDoc::Missing);
+    }
+    let failed = |e: std::io::Error| format!("failed to read {}: {e}", path.display());
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(StoredDoc::Missing),
+        Err(e) => return Err(failed(e)),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_STORE_BYTES + 1).read_to_end(&mut bytes).map_err(failed)?;
+    check_size(&path.display().to_string(), bytes.len() as u64, MAX_STORE_BYTES)?;
+    Ok(String::from_utf8(bytes).map_or(StoredDoc::InvalidUtf8, StoredDoc::Text))
 }
 
 fn backup_path(primary: &Path) -> PathBuf {
@@ -142,9 +182,11 @@ fn read_store(dir: &Path) -> Result<Option<String>, String> {
 /// Primary temp file → fsync → atomic fsynced `.bak` replacement of the validated
 /// primary → atomic primary replace → dir sync.
 fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
+    check_size("store payload", payload.len() as u64, MAX_STORE_BYTES)?;
     if !is_valid_store(payload) {
         return Err("refusing to write a store payload with an invalid envelope".to_string());
     }
+    fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
     let target = dir.join(STORE_FILE_NAME);
     // Write and fsync the new primary temp file first so a write failure never
     // disturbs either the existing primary or the last known-good backup.
@@ -160,6 +202,7 @@ fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
     if let StoredDoc::Text(existing) = read_optional(&target)? {
         if is_valid_store(&existing) {
             let backup = backup_path(&target);
+            is_regular_file(&backup)?;
             let mut bak_temp = NamedTempFile::new_in(dir)
                 .map_err(|e| format!("failed to create backup temp file in {}: {e}", dir.display()))?;
             bak_temp
@@ -182,9 +225,16 @@ fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
 }
 
 fn export_file(dir: &Path, name: &str, contents: &str) -> Result<String, String> {
+    check_size("export", contents.len() as u64, MAX_EXPORT_BYTES)?;
     let exports = dir.join(EXPORTS_DIR_NAME);
     fs::create_dir_all(&exports).map_err(|e| format!("failed to create {}: {e}", exports.display()))?;
+    let meta = fs::symlink_metadata(&exports)
+        .map_err(|e| format!("failed to inspect {}: {e}", exports.display()))?;
+    if !meta.file_type().is_dir() {
+        return Err(format!("refusing to use {}: not a real directory", exports.display()));
+    }
     let target = exports.join(name);
+    is_regular_file(&target)?;
     let mut temp = NamedTempFile::new_in(&exports)
         .map_err(|e| format!("failed to create temp file in {}: {e}", exports.display()))?;
     temp.write_all(contents.as_bytes())
@@ -198,23 +248,24 @@ fn export_file(dir: &Path, name: &str, contents: &str) -> Result<String, String>
     Ok(target.to_string_lossy().into_owned())
 }
 
+/// Windows also reserves the superscript digits `¹²³` after `COM` and `LPT`.
 fn is_windows_reserved_stem(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
     let upper = stem.to_ascii_uppercase();
-    match upper.as_str() {
-        "CON" | "PRN" | "AUX" | "NUL" => true,
-        s if s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) => {
-            matches!(s.as_bytes()[3], b'1'..=b'9')
-        }
-        _ => false,
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return true;
     }
+    upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+        .is_some_and(|port| matches!(port, "¹" | "²" | "³") || matches!(port.as_bytes(), [b'1'..=b'9']))
 }
 
 /// Accepts a bare file name only. `Path::file_name` strips any POSIX directory
 /// component so the result is always written inside `exports/`; backslashes,
 /// colons (drive / ADS), Windows-illegal characters, trailing dots/spaces,
-/// control characters and Windows reserved device stems are rejected on every
-/// host so the rule is identical on Windows and POSIX.
+/// control characters, Windows reserved device stems and names over
+/// `MAX_EXPORT_NAME_BYTES` are rejected on every host so the rule is identical on Windows and POSIX.
 fn sanitize_basename(filename: &str) -> Result<String, String> {
     if filename.is_empty()
         || filename.contains(['\\', ':'])
@@ -225,6 +276,7 @@ fn sanitize_basename(filename: &str) -> Result<String, String> {
     match Path::new(filename).file_name().and_then(|s| s.to_str()) {
         Some(name)
             if !name.is_empty()
+                && name.len() <= MAX_EXPORT_NAME_BYTES
                 && !name.ends_with(['.', ' '])
                 && !name.chars().any(|c| {
                     c.is_control()
@@ -245,8 +297,22 @@ mod tests {
     const V1: &str = r#"{"schemaVersion":1,"salvage":10}"#;
     const V2: &str = r#"{"schemaVersion":1,"salvage":20}"#;
 
-    fn temp_store() -> StoreLock {
-        StoreLock::new(tempfile::tempdir().unwrap().keep())
+    /// Owns the temp directory so it is deleted when the test ends.
+    struct TestStore {
+        store: StoreLock,
+        _temp: tempfile::TempDir,
+    }
+
+    impl std::ops::Deref for TestStore {
+        type Target = StoreLock;
+        fn deref(&self) -> &StoreLock {
+            &self.store
+        }
+    }
+
+    fn temp_store() -> TestStore {
+        let temp = tempfile::tempdir().unwrap();
+        TestStore { store: StoreLock::new(temp.path().to_path_buf()), _temp: temp }
     }
 
     #[test]
@@ -384,7 +450,8 @@ mod tests {
         let reserved = [
             "CON", "con", "Con.json", "PRN", "prn.txt", "AUX", "aux.log", "NUL", "nul.json",
             "NUL.foo.bar", "CON .txt", "COM1", "com5.json", "COM9", "LPT1", "lpt4.txt",
-            "LPT9.json", "../../etc/CON.json",
+            "LPT9.json", "../../etc/CON.json", "CONIN$", "conout$.txt", "COM¹", "com².json", "COM³",
+            "LPT¹.txt", "lpt²", "LPT³",
         ];
         for bad in reserved {
             assert!(store.export_file(bad, "{}").is_err(), "reserved stem {bad:?} must be rejected");
@@ -396,9 +463,107 @@ mod tests {
         for bad in illegal {
             assert!(store.export_file(bad, "{}").is_err(), "illegal name {bad:?} must be rejected");
         }
-        for ok in ["console.json", "null.json", "COM0.json", "COM10.json", "LPT0.json", "LPT10.json"] {
+        for ok in ["console.json", "null.json", "CONIN.json", "COM¹0.json", "COM0.json", "COM10.json", "LPT0.json", "LPT10.json"] {
             let saved = store.export_file(ok, "{}").unwrap();
             assert!(saved.ends_with(&format!("{EXPORTS_DIR_NAME}/{ok}")), "{saved}");
         }
+    }
+
+    #[test]
+    fn whole_number_floats_are_versions_and_never_fall_back_to_an_older_backup() {
+        for version in ["5", "5.0", "5e0", "4.0"] {
+            for doc in [
+                format!(r#"{{"formatVersion":{version},"profile":{{"schemaVersion":{version}}}}}"#),
+                format!(r#"{{"format":"fire_sharker_save","save":{{"schemaVersion":{version}}}}}"#),
+                format!(r#"{{"schemaVersion":{version}}}"#),
+            ] {
+                let store = temp_store();
+                store.write_atomic(V1).unwrap();
+                store.write_atomic(V2).unwrap();
+                fs::write(store.dir.join(STORE_FILE_NAME), &doc).unwrap();
+                assert_eq!(store.read(), Ok(Some(doc)));
+            }
+        }
+        for bad in ["4.5", "0", "0.0", "-5.0", "0.5", "1e300", "\"5\"", "null"] {
+            assert!(!is_valid_store(&format!(r#"{{"schemaVersion":{bad}}}"#)), "{bad}");
+            assert!(!is_valid_store(&format!(r#"{{"formatVersion":{bad},"profile":{V1}}}"#)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn write_recreates_a_missing_data_directory() {
+        let store = temp_store();
+        fs::remove_dir(&store.dir).unwrap();
+        store.write_atomic(V1).unwrap();
+        assert_eq!(store.read(), Ok(Some(V1.to_string())));
+    }
+
+    #[test]
+    fn oversized_stores_and_exports_are_rejected() {
+        let store = temp_store();
+        store.write_atomic(V1).unwrap();
+        // Whitespace padding keeps the JSON valid, so only the size can reject it.
+        let at_cap = format!("{V2}{}", " ".repeat(MAX_STORE_BYTES as usize - V2.len()));
+        let over_cap = format!("{at_cap} ");
+        assert!(store.write_atomic(&over_cap).unwrap_err().contains("limit"));
+        assert_eq!(store.read(), Ok(Some(V1.to_string())));
+        store.write_atomic(&at_cap).unwrap();
+        assert!(store.read() == Ok(Some(at_cap)));
+
+        fs::write(store.dir.join(STORE_FILE_NAME), &over_cap).unwrap();
+        assert!(store.read().unwrap_err().contains("limit"));
+
+        let export = " ".repeat(MAX_EXPORT_BYTES as usize + 1);
+        assert!(store.export_file("big.json", &export).unwrap_err().contains("limit"));
+        assert!(!store.dir.join(EXPORTS_DIR_NAME).exists());
+    }
+
+    #[test]
+    fn export_names_are_capped_at_128_bytes() {
+        let store = temp_store();
+        store.export_file(&"a".repeat(MAX_EXPORT_NAME_BYTES), "{}").unwrap();
+        for bad in ["a".repeat(MAX_EXPORT_NAME_BYTES + 1), "a".repeat(300), "é".repeat(65)] {
+            assert!(store.export_file(&bad, "{}").is_err(), "{} bytes", bad.len());
+        }
+    }
+
+    #[test]
+    fn directories_are_not_store_files() {
+        let store = temp_store();
+        fs::create_dir(store.dir.join(STORE_FILE_NAME)).unwrap();
+        assert!(store.read().unwrap_err().contains("not a regular file"));
+        assert!(store.write_atomic(V1).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_primary_backup_and_exports_are_rejected_and_their_targets_untouched() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim.json");
+        fs::write(&victim, V1).unwrap();
+
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        symlink(&victim, &primary).unwrap();
+        assert!(store.read().unwrap_err().contains("not a regular file"));
+        assert!(store.write_atomic(V2).is_err());
+
+        let store = temp_store();
+        symlink(&victim, backup_path(&store.dir.join(STORE_FILE_NAME))).unwrap();
+        assert!(store.read().unwrap_err().contains("not a regular file"));
+        store.write_atomic(V2).unwrap();
+        assert!(store.write_atomic(V2).is_err());
+
+        let store = temp_store();
+        symlink(outside.path(), store.dir.join(EXPORTS_DIR_NAME)).unwrap();
+        assert!(store.export_file("victim.json", "{}").unwrap_err().contains("not a real directory"));
+
+        let store = temp_store();
+        store.export_file("other.json", "{}").unwrap();
+        symlink(&victim, store.dir.join(EXPORTS_DIR_NAME).join("victim.json")).unwrap();
+        assert!(store.export_file("victim.json", "{}").unwrap_err().contains("not a regular file"));
+
+        assert_eq!(fs::read_to_string(&victim).unwrap(), V1);
     }
 }

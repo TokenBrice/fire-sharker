@@ -2,12 +2,14 @@ export const GRACE_MS: number;
 export const HELLO_TIMEOUT_MS: number;
 export const IDLE_LOBBY_TTL_MS: number;
 export const WATCHDOG_MS: number;
-export const MAX_SOCKETS: number;
+export const MAX_ROOM_SOCKETS: number;
 
 export interface CoopWorkerEnv {
   readonly COOP_ORIGINS?: string | undefined;
   readonly COOP_CREATE_LIMIT?: string | number | undefined;
   readonly COOP_CREATE_WINDOW_MS?: string | number | undefined;
+  /** Set to `1` only behind a proxy that overwrites `x-forwarded-for`. */
+  readonly TRUST_XFF?: string | undefined;
   readonly COOP_ROOMS: {
     idFromName(name: string): unknown;
     get(id: unknown): { fetch(request: Request): Promise<Response> };

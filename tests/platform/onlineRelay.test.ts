@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { once, on } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -373,4 +373,168 @@ it('serves /health?check=1 and exits cleanly on SIGTERM in server/start.mjs', as
   } finally {
     if (child.exitCode === null) child.kill('SIGKILL');
   }
+});
+
+async function launchedPair() {
+  const host = await peer({});
+  const { code } = await host.read('seat');
+  const guest = await peer({ code });
+  await guest.read('seat');
+  for (const p of [host, guest]) p.send({ type: 'ready', weapon: 'wpn_spread', autofire: true });
+  for (const p of [host, guest]) {
+    while (!(await p.read('state')).start) {
+      /* wait for launch */
+    }
+  }
+  return { host, guest };
+}
+
+it('removes every server listener on close so an HTTP server can be reused', () => {
+  const reused = createServer();
+  const count = () => ['upgrade', 'close'].map((event) => reused.listenerCount(event));
+  const baseline = count();
+  for (let i = 0; i < 3; i++) {
+    const relay = attachRooms(reused);
+    expect(count()).not.toEqual(baseline);
+    relay.close();
+    expect(count()).toEqual(baseline);
+  }
+});
+
+it('accepts a configured origin with a trailing slash and answers a full relay with a complete 503', async () => {
+  const slashServer = createServer();
+  const slashRooms = attachRooms(slashServer, 'https://allowed.example/', { maxSockets: 1 });
+  slashServer.listen(0, '127.0.0.1');
+  await once(slashServer, 'listening');
+  try {
+    const addr = slashServer.address();
+    if (!addr || typeof addr === 'string') throw new Error('Expected TCP port');
+    const first = new WebSocket(`ws://127.0.0.1:${addr.port}/coop`, { headers: { origin: 'https://allowed.example' } });
+    sockets.add(first);
+    await once(first, 'open');
+
+    const overflow = request({
+      port: addr.port,
+      host: '127.0.0.1',
+      path: '/coop',
+      headers: { origin: 'https://allowed.example', connection: 'Upgrade', upgrade: 'websocket' },
+    }).end();
+    const [response] = await once(overflow, 'response');
+    expect(response.statusCode).toBe(503);
+    response.resume();
+    await once(response, 'end');
+    expect(response.complete).toBe(true);
+  } finally {
+    slashRooms.close();
+    await closeServer(slashServer);
+  }
+});
+
+it('accepts a lowercase padded room code in hello', async () => {
+  const host = await peer({});
+  const { code } = await host.read('seat');
+  const guest = await peer({ code: ` ${String(code).toLowerCase()} ` });
+  expect(await guest.read('seat')).toMatchObject({ code, pilot: 1 });
+});
+
+it.each([
+  ['a multibyte frame over 2048 bytes', 'é'.repeat(1100)],
+  ['a frame beyond the ws payload limit', 'x'.repeat(5000)],
+])('ends the room for the wingmate on %s', async (_label, pad) => {
+  const { host, guest } = await launchedPair();
+  host.send({ type: 'ping', pad });
+  expect((await guest.read('end')).reason).toBe('Invalid room message.');
+  await waitUntil(() => roomsHandle.roomCount() === 0);
+});
+
+it('extends the lobby on a join or Ready but not on pings', async () => {
+  const host = await peer({});
+  const { code } = await host.read('seat');
+  const pilots = [host];
+  const idle = async (ms: number) => {
+    // Only the explicit sweep below checks the watchdog, so one ping after the jump is enough.
+    clock += ms;
+    for (const pilot of pilots) {
+      pilot.send({ type: 'ping', t: clock });
+      await pilot.read('pong');
+    }
+    roomsHandle.sweep();
+  };
+  const nineMinutes = IDLE_LOBBY_TTL_MS - 60_000;
+  await idle(nineMinutes);
+  const guest = await peer({ code });
+  await guest.read('seat');
+  pilots.push(guest);
+  await idle(nineMinutes);
+  expect(roomsHandle.roomCount()).toBe(1);
+  host.send({ type: 'ready', weapon: 'wpn_spread', autofire: true });
+  while (!((await host.read('state')).ready as unknown[])[0]) {
+    /* The relay must stamp Ready before the clock moves again. */
+  }
+  await idle(IDLE_LOBBY_TTL_MS);
+  expect(roomsHandle.roomCount()).toBe(1);
+  await idle(1);
+  expect((await host.read('end')).reason).toMatch(/inactivity/);
+  expect(roomsHandle.roomCount()).toBe(0);
+});
+
+it('lets both pilots leave a finished run without a wingmate-left notice', async () => {
+  const { host, guest } = await launchedPair();
+  const seen: string[] = [];
+  for (const p of [host, guest]) p.socket.on('message', (raw) => seen.push(JSON.parse(String(raw)).type));
+  for (const p of [host, guest]) p.send({ type: 'finished', tick: 0, finalStateHash: 1 });
+  while (!((await guest.read('state')).finished as boolean[]).every(Boolean)) {
+    /* wait for both results */
+  }
+  const hostClosed = once(host.socket, 'close');
+  host.send({ type: 'leave' });
+  await hostClosed;
+  expect(guest.socket.readyState).toBe(WebSocket.OPEN);
+  const guestClosed = once(guest.socket, 'close');
+  guest.send({ type: 'leave' });
+  await guestClosed;
+  expect(seen).not.toContain('end');
+  await waitUntil(() => roomsHandle.roomCount() === 0);
+});
+
+it('rejects a 17th draft in one tick window, so a flood cannot evict reconnect history', async () => {
+  const { host, guest } = await launchedPair();
+  for (let seq = 1; seq <= 17; seq++) host.send({ type: 'draft', seq, tick: 0, action: 'reroll' });
+  for (let id = 1; id <= 16; id++) expect(await guest.read('event')).toMatchObject({ id, kind: 'draft' });
+  expect((await guest.read('end')).reason).toBe('Draft limit exceeded.');
+});
+
+it('gives up after 8 room-code collisions', async () => {
+  const collidingServer = createServer();
+  const randomHex = vi.fn(() => 'aaaa1111');
+  const collidingRooms = attachRooms(collidingServer, undefined, { randomHex });
+  collidingServer.listen(0, '127.0.0.1');
+  await once(collidingServer, 'listening');
+  try {
+    const addr = collidingServer.address();
+    if (!addr || typeof addr === 'string') throw new Error('Expected TCP port');
+    const target = `ws://127.0.0.1:${addr.port}/coop`;
+    const first = await peer({}, target);
+    expect((await first.read('seat')).code).toBe('AAAA1111');
+    randomHex.mockClear();
+    const second = await peer({}, target);
+    expect((await second.read('end')).reason).toMatch(/rooms are busy/);
+    expect(randomHex).toHaveBeenCalledTimes(8);
+  } finally {
+    collidingRooms.close();
+    await closeServer(collidingServer);
+  }
+});
+
+it.each(['abc', '65536', '-1', '80.5', '0x50'])('refuses to start with PORT=%s', async (port) => {
+  const startScript = fileURLToPath(new URL('../../server/start.mjs', import.meta.url));
+  const child = spawn(process.execPath, [startScript], {
+    env: { ...process.env, PORT: port, HOST: '127.0.0.1' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  const [exitCode] = await once(child, 'close');
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain(`Invalid PORT "${port}"`);
 });

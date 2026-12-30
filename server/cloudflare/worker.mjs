@@ -5,18 +5,20 @@ import {
   GRACE_MS,
   HELLO_TIMEOUT_MS,
   IDLE_LOBBY_TTL_MS,
-  MAX_SOCKETS,
   WATCHDOG_MS,
   createRoomHub,
   defaultRandomHex,
   parseAllowedOrigins,
 } from '../roomCore.mjs';
 
-export { GRACE_MS, HELLO_TIMEOUT_MS, IDLE_LOBBY_TTL_MS, MAX_SOCKETS, WATCHDOG_MS };
+export { GRACE_MS, HELLO_TIMEOUT_MS, IDLE_LOBBY_TTL_MS, WATCHDOG_MS };
+
+/** Per-room cap: two pilots plus reconnects and refreshes still waiting on hello. */
+export const MAX_ROOM_SOCKETS = 16;
 
 const SNAPSHOT_KEY = 'room_snapshot_v1';
 const QUOTA_KEY = 'create_quota_v1';
-const ROOM_CODE_RE = /^[0-9A-Z]{4,16}$/;
+const ROOM_CODE_RE = /^[0-9A-F]{8}$/;
 const DEFAULT_CREATE_LIMIT = 10;
 const DEFAULT_CREATE_WINDOW_MS = 60_000;
 const MAX_CREATE_ATTEMPTS = 8;
@@ -49,11 +51,37 @@ function parsePositiveInt(raw, fallback) {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
+/** Collapses an IPv6 address to its /64, the block one subscriber controls. Other values pass through. */
+function quotaKeyForIp(ip) {
+  const address = ip.toLowerCase().split('%')[0];
+  if (!address.includes(':')) return address;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+  if (mapped) return mapped[1];
+  const halves = address.split('::');
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves[1] ? halves[1].split(':') : [];
+  // A trailing dotted quad (`64:ff9b::192.0.2.1`) fills two groups.
+  const tailGroups = tail.length + (tail.at(-1)?.includes('.') ? 1 : 0);
+  const zeros = halves.length === 2 ? Math.max(0, 8 - head.length - tailGroups) : 0;
+  const prefix = [...head, ...Array(zeros).fill('0'), ...tail].slice(0, 4);
+  if (halves.length > 2 || prefix.length < 4 || !prefix.every((g) => /^[0-9a-f]{1,4}$/.test(g))) {
+    return address;
+  }
+  return prefix.map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+/** `x-forwarded-for` is client-controlled unless a trusted proxy sets it, so it needs `TRUST_XFF=1`. */
+function clientQuotaKey(request, env) {
+  const forwarded =
+    env?.TRUST_XFF === '1' ? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() : '';
+  return quotaKeyForIp(request.headers.get('cf-connecting-ip')?.trim() || forwarded || 'unknown');
+}
+
 export function createWorker(options = {}) {
   const randomHex = options.randomHex ?? defaultRandomHex;
 
-  function checkCreateQuota(env, ip, limit, windowMs) {
-    const id = env.COOP_ROOMS.idFromName('ip:' + ip);
+  function checkCreateQuota(env, quotaKey, limit, windowMs) {
+    const id = env.COOP_ROOMS.idFromName('ip:' + quotaKey);
     const stub = env.COOP_ROOMS.get(id);
     const quotaReq = new Request('https://coop.internal/quota', {
       method: 'POST',
@@ -111,11 +139,7 @@ export function createWorker(options = {}) {
 
       const limit = parsePositiveInt(env?.COOP_CREATE_LIMIT, DEFAULT_CREATE_LIMIT);
       const windowMs = parsePositiveInt(env?.COOP_CREATE_WINDOW_MS, DEFAULT_CREATE_WINDOW_MS);
-      const ip =
-        request.headers.get('cf-connecting-ip') ??
-        request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-        'unknown';
-      const quotaRes = await checkCreateQuota(env, ip, limit, windowMs);
+      const quotaRes = await checkCreateQuota(env, clientQuotaKey(request, env), limit, windowMs);
       if (quotaRes.status === 429) {
         return textResponse('Too many room creations. Try again later.\n', 429, {
           'retry-after': quotaRes.headers.get('retry-after') ?? '1',
@@ -142,7 +166,7 @@ export class CoopRooms {
     this.ctx = ctx ?? null;
     this.env = env ?? null;
     this.now = options.now ?? (() => Date.now());
-    this.maxSockets = options.maxSockets ?? MAX_SOCKETS;
+    this.maxSockets = options.maxSockets ?? MAX_ROOM_SOCKETS;
     this.createWebSocketPair = options.createWebSocketPair ?? (() => new WebSocketPair());
     this.createUpgradeResponse =
       options.createUpgradeResponse ?? ((client) => new Response(null, { status: 101, webSocket: client }));
@@ -151,49 +175,105 @@ export class CoopRooms {
     this.hydrating = null;
     this.snapshotDirty = false;
     this.alarmAt = null;
-    this.activeOutbox = null;
-    this.quotaLock = Promise.resolve();
+    this.closingSockets = new WeakSet();
+    // Everything the hub emits queues here and reaches the wire only after `commit` persists it.
+    this.activeOutbox = [];
+    this.opLock = Promise.resolve();
     this.quotaExpiry = null;
     this.quotaFallback = null;
-    this.hub = createRoomHub({
-      ...options,
-      now: this.now,
-      useInternalTimers: false,
-      strictRoutedCode: true,
-      onStateChange: () => {
-        this.snapshotDirty = true;
-      },
-    });
+    this.createHub = () =>
+      createRoomHub({
+        ...options,
+        now: this.now,
+        useInternalTimers: false,
+        strictRoutedCode: true,
+        onStateChange: () => {
+          this.snapshotDirty = true;
+        },
+      });
+    this.hub = this.createHub();
     if (typeof this.ctx?.blockConcurrencyWhile === 'function') {
       this.ctx.blockConcurrencyWhile(() => this.ensureHydrated());
     }
   }
 
-  deliverSend(server, entry, text) {
-    if (entry.wireClosed) return;
+  /** Runs `op` after every earlier operation on this Durable Object has settled. */
+  runExclusive(op) {
+    const next = this.opLock.then(op);
+    this.opLock = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  /**
+   * Applies a synchronous hub mutation, persists it, then releases the packets it produced.
+   * Must run inside `runExclusive` (or hydration), so no other operation can interleave.
+   */
+  async commit(work, { reschedule = false, forceAlarm = false, offender = null } = {}) {
+    let outbox;
+    let stateChanged;
     try {
-      server.send(text);
-    } catch {
-      entry.open = false;
-      entry.wireClosed = true;
-      if (!entry.cleanupScheduled) {
-        entry.cleanupScheduled = true;
-        queueMicrotask(() => {
-          safeClose(server, 1000);
-          void this.cleanupConnection(server);
-        });
-      }
+      work();
+      outbox = this.activeOutbox;
+      this.activeOutbox = [];
+      stateChanged = await this.flushState();
+    } catch (err) {
+      this.discardUnsaved(offender);
+      throw err;
+    }
+    try {
+      await this.syncAlarm(forceAlarm || (reschedule && stateChanged), forceAlarm);
+    } finally {
+      // The snapshot is saved, so its packets must go out even if scheduling the alarm failed.
+      await this.flushOutbox(outbox);
     }
   }
 
-  flushOutbox(outbox) {
+  /**
+   * After a failed save the hub is ahead of storage, and acknowledging a retry would lose the command.
+   * Drop the in-memory room so the next event reloads the last saved snapshot, and close the socket whose
+   * command was refused so its client reconnects and retransmits.
+   */
+  discardUnsaved(offender) {
+    const orphaned = typeof this.ctx?.getWebSockets === 'function' ? [] : [...this.connections.keys()];
+    for (const entry of this.connections.values()) {
+      entry.open = false;
+      entry.wireClosed = true;
+      entry.cleaned = true;
+    }
+    this.connections.clear();
+    this.activeOutbox = [];
+    this.snapshotDirty = false;
+    this.hydrated = false;
+    this.hub = this.createHub();
+    for (const server of offender ? new Set([offender, ...orphaned]) : orphaned) {
+      this.markAttachmentClosed(server);
+      safeClose(server, 1000);
+    }
+  }
+
+  async flushOutbox(outbox) {
+    const broken = new Set();
     for (const op of outbox) {
-      if (op.kind === 'send') {
-        this.deliverSend(op.server, op.entry, op.text);
-      } else {
+      if (op.kind === 'close') {
         op.entry.wireClosed = true;
         safeClose(op.server, op.code);
+      } else if (!op.entry.wireClosed) {
+        try {
+          op.server.send(op.text);
+        } catch {
+          op.entry.open = false;
+          op.entry.wireClosed = true;
+          broken.add(op.server);
+        }
       }
+    }
+    // Only after the whole batch, so the resulting disconnect state follows it on every other socket.
+    for (const server of broken) {
+      safeClose(server, 1000);
+      await this.cleanupConnection(server);
     }
   }
 
@@ -203,45 +283,24 @@ export class CoopRooms {
       open: true,
       wireClosed: false,
       cleaned: false,
-      cleanupScheduled: false,
       conn: null,
       mode: connOptions.mode ?? null,
       routedCode: connOptions.preferredCode ?? null,
       connectedAt,
     };
 
+    const close = (code) => {
+      entry.open = false;
+      this.activeOutbox.push({ kind: 'close', server, entry, code });
+      this.detachConnectionSync(server);
+    };
     const adapter = {
       isOpen: () => entry.open,
       send: (text) => {
-        if (!entry.open) return;
-        if (this.activeOutbox) {
-          this.activeOutbox.push({ kind: 'send', server, entry, text });
-        } else {
-          this.deliverSend(server, entry, text);
-        }
+        if (entry.open) this.activeOutbox.push({ kind: 'send', server, entry, text });
       },
-      close: (code) => {
-        entry.open = false;
-        if (this.activeOutbox) {
-          this.activeOutbox.push({ kind: 'close', server, entry, code });
-          this.detachConnectionSync(server);
-        } else {
-          entry.wireClosed = true;
-          safeClose(server, code);
-          void this.cleanupConnection(server);
-        }
-      },
-      terminate: () => {
-        entry.open = false;
-        if (this.activeOutbox) {
-          this.activeOutbox.push({ kind: 'close', server, entry, code: 1000 });
-          this.detachConnectionSync(server);
-        } else {
-          entry.wireClosed = true;
-          safeClose(server, 1000);
-          void this.cleanupConnection(server);
-        }
-      },
+      close,
+      terminate: () => close(1000),
     };
 
     entry.conn = this.hub.attachConnection(adapter, { ...connOptions, connectedAt });
@@ -274,7 +333,9 @@ export class CoopRooms {
     return false;
   }
 
-  async ensureHydrated() {
+  /** `closingWs` is the socket whose close event is being handled; hydration must not close or reattach it. */
+  async ensureHydrated(closingWs = null) {
+    if (closingWs) this.closingSockets.add(closingWs);
     if (this.hydrated) return;
     if (this.hydrating) return this.hydrating;
     this.hydrating = (async () => {
@@ -296,8 +357,8 @@ export class CoopRooms {
       const unseatedCandidates = [];
       for (const ws of existingSockets) {
         if (this.connections.has(ws)) continue;
-        if (typeof ws.readyState === 'number' && ws.readyState !== 1) {
-          safeClose(ws, 1000);
+        // A socket that is already closing gets its real close code from `webSocketClose`.
+        if (this.closingSockets.has(ws) || (typeof ws.readyState === 'number' && ws.readyState !== 1)) {
           continue;
         }
         const attachment =
@@ -343,11 +404,10 @@ export class CoopRooms {
           connectedAt: cand.connectedAt,
         });
       }
-      const reconciled = this.hub.reconcileDisconnectedSeats();
-      this.hydrated = true;
-      if (reconciled) {
-        await this.flushState();
+      if (this.hub.reconcileDisconnectedSeats()) {
+        await this.commit(() => undefined, { reschedule: true });
       }
+      this.hydrated = true;
     })();
     try {
       await this.hydrating;
@@ -356,7 +416,12 @@ export class CoopRooms {
     }
   }
 
-  async syncAlarm(force = false) {
+  /**
+   * Keeps one alarm at or before the next deadline. During steady flight the deadline only moves later, so
+   * the pending alarm stays put and `alarm()` reschedules it. `reschedule` also moves it later, and
+   * `force` clears it even when no alarm is known to be pending.
+   */
+  async syncAlarm(reschedule = false, force = false) {
     const storage = this.ctx?.storage;
     if (!storage || typeof storage.setAlarm !== 'function') return;
     let next = this.hub.nextDeadline();
@@ -365,24 +430,29 @@ export class CoopRooms {
     }
     if (next === null) {
       if (this.alarmAt !== null || force) {
-        this.alarmAt = null;
         if (typeof storage.deleteAlarm === 'function') await storage.deleteAlarm();
+        this.alarmAt = null;
       }
       return;
     }
     const t = this.now();
     const scheduled = Math.max(next, t);
-    if (this.alarmAt === null || scheduled < this.alarmAt || this.alarmAt <= t || (force && scheduled !== this.alarmAt)) {
-      this.alarmAt = scheduled;
+    if (
+      this.alarmAt === null ||
+      scheduled < this.alarmAt ||
+      this.alarmAt <= t ||
+      (reschedule && scheduled !== this.alarmAt)
+    ) {
       await storage.setAlarm(scheduled);
+      this.alarmAt = scheduled;
     }
   }
 
-  async flushState(forceAlarm = false) {
+  /** Saves the room if it changed. `snapshotDirty` clears only once storage has accepted the write. */
+  async flushState() {
+    if (!this.snapshotDirty) return false;
     const storage = this.ctx?.storage;
-    const stateChanged = this.snapshotDirty;
-    if (storage && stateChanged) {
-      this.snapshotDirty = false;
+    if (storage) {
       const snap = this.hub.exportSnapshot();
       if (snap) {
         await storage.put(SNAPSHOT_KEY, snap);
@@ -390,7 +460,17 @@ export class CoopRooms {
         await storage.delete(SNAPSHOT_KEY);
       }
     }
-    await this.syncAlarm(stateChanged || forceAlarm);
+    this.snapshotDirty = false;
+    return true;
+  }
+
+  markAttachmentClosed(server) {
+    if (typeof server.serializeAttachment !== 'function') return;
+    try {
+      server.serializeAttachment({ closed: true });
+    } catch {
+      /* Already closed. */
+    }
   }
 
   detachConnectionSync(server) {
@@ -399,24 +479,19 @@ export class CoopRooms {
     entry.cleaned = true;
     entry.open = false;
     this.connections.delete(server);
-    if (typeof server.serializeAttachment === 'function') {
-      try {
-        server.serializeAttachment({ closed: true });
-      } catch {
-        /* Already closed. */
-      }
-    }
+    this.markAttachmentClosed(server);
     entry.conn?.onClose();
     return true;
   }
 
   async cleanupConnection(server) {
-    if (!this.detachConnectionSync(server)) return;
-    await this.flushState();
+    if (!this.connections.has(server)) return;
+    await this.commit(() => this.detachConnectionSync(server), { reschedule: true });
   }
 
   handleQuotaRequest(request) {
-    const run = async () => {
+    return this.runExclusive(async () => {
+      await this.ensureHydrated();
       const limit = parsePositiveInt(request.headers.get(INTERNAL_HEADER_LIMIT), DEFAULT_CREATE_LIMIT);
       const windowMs = parsePositiveInt(request.headers.get(INTERNAL_HEADER_WINDOW), DEFAULT_CREATE_WINDOW_MS);
       const t = this.now();
@@ -435,12 +510,9 @@ export class CoopRooms {
       if (timestamps.length >= limit) {
         const oldest = timestamps[0] ?? t;
         const remainingMs = Math.max(1000, windowMs - (t - oldest));
+        // A refusal changes nothing unless old entries expired, so a blocked client cannot force writes.
+        if (timestamps.length !== rawTimestamps.length) await this.saveQuota(timestamps, windowMs);
         this.quotaExpiry = oldest + windowMs + 1;
-        if (storage && typeof storage.put === 'function') {
-          await storage.put(QUOTA_KEY, { timestamps, windowMs });
-        } else {
-          this.quotaFallback = { timestamps, windowMs };
-        }
         await this.syncAlarm();
         return textResponse('Too many room creations. Try again later.\n', 429, {
           'retry-after': String(Math.ceil(remainingMs / 1000)),
@@ -448,21 +520,20 @@ export class CoopRooms {
       }
 
       timestamps.push(t);
+      await this.saveQuota(timestamps, windowMs);
       this.quotaExpiry = timestamps[0] + windowMs + 1;
-      if (storage && typeof storage.put === 'function') {
-        await storage.put(QUOTA_KEY, { timestamps, windowMs });
-      } else {
-        this.quotaFallback = { timestamps, windowMs };
-      }
       await this.syncAlarm();
       return textResponse('ok\n', 200);
-    };
-    const next = this.quotaLock.then(run, run);
-    this.quotaLock = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
+    });
+  }
+
+  async saveQuota(timestamps, windowMs) {
+    const storage = this.ctx?.storage;
+    if (storage && typeof storage.put === 'function') {
+      await storage.put(QUOTA_KEY, { timestamps, windowMs });
+    } else {
+      this.quotaFallback = { timestamps, windowMs };
+    }
   }
 
   async pruneQuotaStorage() {
@@ -491,12 +562,8 @@ export class CoopRooms {
       }
       return;
     }
+    if (active.length !== stored.timestamps.length) await this.saveQuota(active, windowMs);
     this.quotaExpiry = active[0] + windowMs + 1;
-    if (storage && typeof storage.put === 'function') {
-      await storage.put(QUOTA_KEY, { timestamps: active, windowMs });
-    } else {
-      this.quotaFallback = { timestamps: active, windowMs };
-    }
   }
 
   async fetch(request) {
@@ -504,7 +571,10 @@ export class CoopRooms {
     if (url.pathname === '/quota' && request.headers.get(INTERNAL_HEADER_MODE) === 'quota') {
       return this.handleQuotaRequest(request);
     }
+    return this.runExclusive(() => this.handleUpgrade(request));
+  }
 
+  async handleUpgrade(request) {
     await this.ensureHydrated();
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return textResponse('Expected WebSocket upgrade\n', 426);
@@ -517,8 +587,7 @@ export class CoopRooms {
         return textResponse('Missing room code\n', 400);
       }
       if (this.hub.hasRoom(routedCode) || this.hasPendingCreate(routedCode)) {
-        this.hub.sweep();
-        await this.flushState();
+        await this.commit(() => this.hub.sweep(), { reschedule: true });
         if (this.hub.hasRoom(routedCode) || this.hasPendingCreate(routedCode)) {
           return textResponse('Room code conflict\n', 409);
         }
@@ -555,31 +624,27 @@ export class CoopRooms {
 
     const entry = this.createEntry(server, connOptions);
     this.syncAttachment(server, entry);
-    await this.syncAlarm();
+    // A guessed code reaches an empty Durable Object; do not let it write an alarm there.
+    if (mode !== 'join' || this.hub.hasRoom(routedCode)) await this.syncAlarm();
     return this.createUpgradeResponse(client);
   }
 
-  async webSocketMessage(ws, message) {
-    await this.ensureHydrated();
-    const entry = this.connections.get(ws);
-    if (!entry) return;
-    const raw = typeof message === 'string' ? message : null;
-    const outbox = [];
-    this.activeOutbox = outbox;
-    try {
-      entry.conn?.onMessage(raw);
-    } finally {
-      this.activeOutbox = null;
-    }
-    if (this.connections.has(ws)) {
-      this.syncAttachment(ws, entry);
-    }
-    await this.flushState();
-    this.flushOutbox(outbox);
+  webSocketMessage(ws, message) {
+    return this.runExclusive(async () => {
+      await this.ensureHydrated();
+      const entry = this.connections.get(ws);
+      if (!entry) return;
+      await this.commit(
+        () => {
+          entry.conn.onMessage(typeof message === 'string' ? message : null);
+          if (this.connections.has(ws)) this.syncAttachment(ws, entry);
+        },
+        { offender: ws },
+      );
+    });
   }
 
-  async webSocketClose(ws, code, reason) {
-    await this.ensureHydrated();
+  webSocketClose(ws, code, reason) {
     const replyCode =
       typeof code === 'number' &&
       Number.isInteger(code) &&
@@ -590,27 +655,35 @@ export class CoopRooms {
       code !== 1015
         ? code
         : 1000;
-    if (ws.readyState !== 3) {
-      try {
-        ws.close(replyCode, typeof reason === 'string' ? reason : '');
-      } catch {
-        /* Already closed. */
+    return this.runExclusive(async () => {
+      await this.ensureHydrated(ws);
+      const entry = this.connections.get(ws);
+      if (entry) entry.wireClosed = true;
+      if (ws.readyState !== 3) {
+        try {
+          ws.close(replyCode, typeof reason === 'string' ? reason : '');
+        } catch {
+          /* Already closed. */
+        }
       }
-    }
-    await this.cleanupConnection(ws);
+      await this.cleanupConnection(ws);
+    });
   }
 
-  async webSocketError(ws) {
-    await this.ensureHydrated();
-    safeClose(ws, 1000);
-    await this.cleanupConnection(ws);
+  webSocketError(ws) {
+    return this.runExclusive(async () => {
+      await this.ensureHydrated(ws);
+      safeClose(ws, 1000);
+      await this.cleanupConnection(ws);
+    });
   }
 
-  async alarm() {
-    await this.ensureHydrated();
-    this.alarmAt = null;
-    this.hub.sweep();
-    await this.pruneQuotaStorage();
-    await this.flushState(true);
+  alarm() {
+    return this.runExclusive(async () => {
+      await this.ensureHydrated();
+      this.alarmAt = null;
+      await this.pruneQuotaStorage();
+      await this.commit(() => this.hub.sweep(), { forceAlarm: true });
+    });
   }
 }

@@ -11,6 +11,14 @@ function getPathname(url) {
   }
 }
 
+/** Returns the validated TCP port, or null when `raw` is not an integer in 0..65535. */
+function parsePort(raw) {
+  const text = raw?.trim();
+  if (!text) return 8787;
+  const port = Number(text);
+  return /^\d+$/.test(text) && port <= 65535 ? port : null;
+}
+
 export function createRelayServer(allowedOrigins = process.env.COOP_ORIGINS, options) {
   const server = createServer((req, res) => {
     const ok = getPathname(req.url) === '/health';
@@ -25,6 +33,11 @@ export function createRelayServer(allowedOrigins = process.env.COOP_ORIGINS, opt
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = parsePort(process.env.PORT);
+  if (port === null) {
+    console.error(`Invalid PORT "${process.env.PORT}". Use an integer from 0 to 65535.`);
+    process.exit(1);
+  }
   const { server, rooms } = createRelayServer(process.env.COOP_ORIGINS);
   let shuttingDown = false;
   function shutdown() {
@@ -39,7 +52,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  server.listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? '0.0.0.0', () => {
+  server.listen(port, process.env.HOST ?? '0.0.0.0', () => {
     console.info('Co-op relay listening on port', /** @type {import('node:net').AddressInfo} */ (server.address()).port);
   });
 }
