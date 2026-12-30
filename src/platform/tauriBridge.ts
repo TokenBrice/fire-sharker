@@ -60,20 +60,25 @@ function withMethods<T extends object>(obj: unknown, methods: readonly (keyof T 
  * Web build, under Node, or when the global is incomplete — callers then use DOM APIs.
  */
 export function getTauriBridge(win: unknown = globalThis): TauriRuntimeBridge | null {
-  if (!isRecord(win)) return null;
-  const api: unknown = win.__TAURI__;
-  if (!isRecord(api)) return null;
-  const core = withMethods<TauriCoreBridge>(api.core, ['invoke']);
-  const windowNs = withMethods<TauriGlobal['window']>(api.window, ['getCurrentWindow']);
-  if (core === null || windowNs === null) return null;
-  const current = withMethods<TauriWindowBridge>(windowNs.getCurrentWindow(), [
-    'setFullscreen',
-    'isFullscreen',
-    'destroy',
-    'close',
-    'onCloseRequested',
-  ]);
-  return current === null ? null : { core, window: current };
+  try {
+    if (!isRecord(win)) return null;
+    const api: unknown = win.__TAURI__;
+    if (!isRecord(api)) return null;
+    const core = withMethods<TauriCoreBridge>(api.core, ['invoke']);
+    const windowNs = withMethods<TauriGlobal['window']>(api.window, ['getCurrentWindow']);
+    if (core === null || windowNs === null) return null;
+    const current = withMethods<TauriWindowBridge>(windowNs.getCurrentWindow(), [
+      'setFullscreen',
+      'isFullscreen',
+      'destroy',
+      'close',
+      'onCloseRequested',
+    ]);
+    return current === null ? null : { core, window: current };
+  } catch {
+    // Runtime getters and getCurrentWindow() can throw during startup.
+    return null;
+  }
 }
 
 export function isTauriRuntime(win?: unknown): boolean {

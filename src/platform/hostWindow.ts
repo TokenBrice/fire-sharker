@@ -65,7 +65,7 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
 
   return {
     async isFullscreen(): Promise<boolean> {
-      return bridge === null ? requireDoc().fullscreenElement !== null : bridge.window.isFullscreen();
+      return bridge === null ? Boolean(requireDoc().fullscreenElement) : bridge.window.isFullscreen();
     },
 
     async toggleFullscreen(): Promise<boolean> {
@@ -75,7 +75,7 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
         return next;
       }
       const d = requireDoc();
-      if (d.fullscreenElement !== null) {
+      if (Boolean(d.fullscreenElement)) {
         await d.exitFullscreen();
         return false;
       }
@@ -88,13 +88,16 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
         await bridge.core.invoke(TauriStoreCommands.exportFile, { filename, contents });
         return;
       }
-      const d = requireDoc();
+      const anchor = requireDoc().createElement('a');
       const url = URL.createObjectURL(new Blob([contents], { type: mimeType }));
-      const anchor = d.createElement('a');
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      try {
+        anchor.href = url;
+        anchor.download = filename;
+        anchor.click();
+      } finally {
+        URL.revokeObjectURL(url);
+        anchor.remove();
+      }
     },
 
     bindCloseFlush(flushFn, timeoutMs = CLOSE_FLUSH_TIMEOUT_MS, onFlushTimeout, onFlushError) {
@@ -105,6 +108,7 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
       let forceCloseOnNext = false;
       let flushSeq = 0;
       const handler = async (event: TauriCloseRequestedEvent): Promise<void> => {
+        if (disposed) return;
         event.preventDefault();
         if (inFlight) return;
         inFlight = true;
@@ -137,7 +141,7 @@ export function createHostWindowAdapter(options: HostWindowOptions = {}): HostWi
           }
         }
         try {
-          if (shouldDestroy) await bridge.window.destroy();
+          if (shouldDestroy && !disposed) await bridge.window.destroy();
         } catch (err: unknown) {
           if (!forceClose) {
             forceCloseOnNext = true;

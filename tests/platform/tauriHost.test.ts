@@ -128,10 +128,10 @@ function createMockDoc() {
   const exitFullscreen = vi.fn<() => Promise<void>>(async () => undefined);
   const addEventListener = vi.fn<(type: string) => void>();
   const removeEventListener = vi.fn<(type: string) => void>();
-  const anchor = { href: '', download: '', click: vi.fn<() => void>() };
+  const anchor = { href: '', download: '', click: vi.fn<() => void>(), remove: vi.fn<() => void>() };
   const createElement = vi.fn<() => typeof anchor>(() => anchor);
   const raw = {
-    fullscreenElement: null as Element | null,
+    fullscreenElement: null as Element | null | undefined,
     documentElement: { requestFullscreen },
     exitFullscreen,
     createElement,
@@ -164,6 +164,30 @@ describe('tauriBridge', () => {
     expect(resolved?.window).toBe(bridge.window);
     expect(mocks.getCurrentWindow).toHaveBeenCalledTimes(1);
     expect(isTauriRuntime({ __TAURI__: tauriGlobal })).toBe(true);
+  });
+
+  it('falls back to Web APIs when getCurrentWindow throws', async () => {
+    const { tauriGlobal, mocks } = createMockBridge();
+    mocks.getCurrentWindow.mockImplementation(() => {
+      throw new Error('window unavailable');
+    });
+    const win = { __TAURI__: tauriGlobal };
+    expect(getTauriBridge(win)).toBeNull();
+    expect(isTauriRuntime(win)).toBe(false);
+    const { doc, requestFullscreen } = createMockDoc();
+    await createHostWindowAdapter({ win, doc }).toggleFullscreen();
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns null when reading the window namespace throws', () => {
+    const { bridge } = createMockBridge();
+    const api = {
+      core: bridge.core,
+      get window() {
+        throw new Error('window API unavailable');
+      },
+    };
+    expect(getTauriBridge({ __TAURI__: api })).toBeNull();
   });
 
   it('reads globalThis by default so detection needs no imports', () => {
@@ -223,6 +247,16 @@ describe('createHostWindowAdapter — fullscreen', () => {
     expect(exitFullscreen).toHaveBeenCalledTimes(1);
   });
 
+  it('requests fullscreen when fullscreenElement is undefined', async () => {
+    const { raw, doc, requestFullscreen, exitFullscreen } = createMockDoc();
+    raw.fullscreenElement = undefined;
+    const adapter = createHostWindowAdapter({ bridge: null, doc });
+    expect(await adapter.isFullscreen()).toBe(false);
+    expect(await adapter.toggleFullscreen()).toBe(true);
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(exitFullscreen).not.toHaveBeenCalled();
+  });
+
   it('auto-detects the runtime from win.__TAURI__ when bridge is omitted', async () => {
     const { tauriGlobal, mocks } = createMockBridge();
     const adapter = createHostWindowAdapter({ win: { __TAURI__: tauriGlobal }, doc: null });
@@ -264,7 +298,21 @@ describe('createHostWindowAdapter — saveTextFile', () => {
     expect(anchor.href).toBe('blob:mock-1');
     expect(anchor.download).toBe('replay.json');
     expect(anchor.click).toHaveBeenCalledTimes(1);
+    expect(anchor.remove).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-1');
+  });
+
+  it('removes the anchor and revokes the Blob URL even when click throws', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:failed');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const { doc, anchor } = createMockDoc();
+    anchor.click.mockImplementation(() => {
+      throw new Error('download blocked');
+    });
+    const adapter = createHostWindowAdapter({ bridge: null, doc });
+    await expect(adapter.saveTextFile('notes.txt', 'pilot log')).rejects.toThrow('download blocked');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:failed');
+    expect(anchor.remove).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -290,6 +338,28 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     expect(onFlushTimeout).not.toHaveBeenCalled();
     cleanup();
     expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not destroy the window when unbound during a close flush', async () => {
+    const { adapter, mocks, dispatchClose } = createTauriHost();
+    const flush = vi.fn(async () => undefined);
+    const unbind = adapter.bindCloseFlush(flush);
+    const closing = dispatchClose({ preventDefault: vi.fn() });
+    expect(flush).toHaveBeenCalledTimes(1);
+    unbind();
+    await closing;
+    expect(mocks.destroy).not.toHaveBeenCalled();
+  });
+
+  it('ignores a stale close handler after unbinding', async () => {
+    const { adapter, mocks, dispatchClose } = createTauriHost();
+    const flush = vi.fn(async () => undefined);
+    adapter.bindCloseFlush(flush)();
+    const event = { preventDefault: vi.fn() };
+    await dispatchClose(event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
+    expect(mocks.destroy).not.toHaveBeenCalled();
   });
 
   it('keeps the window open and surfaces onFlushTimeout when the flush exceeds the 1500 ms default', async () => {
