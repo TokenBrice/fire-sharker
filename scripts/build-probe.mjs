@@ -8,9 +8,7 @@
  * distinct damaging projectiles, hits include repeat impacts. Condition samples count calibrated boss hits,
  * conditionHitTicks counts ticks with any positive contribution. Flat builds have a null meanConditionBps.
  */
-import { fileURLToPath } from 'node:url';
-import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
-import { createServer } from 'vite';
+import { choice, integer, loadProbeCatalog, parseOptions, UsageError, withSimViteServer } from './probe-options.mjs';
 
 function readOptions(args) {
   const string = { type: 'string' };
@@ -21,7 +19,7 @@ function readOptions(args) {
   return parseOptions(args, options);
 }
 
-function schedule(flags, catalog, defaults) {
+export function schedule(flags, catalog, defaults) {
   function list(key, parse) {
     if (flags[key] === undefined) return defaults[key];
     const items = flags[key].split(',').map(parse);
@@ -45,17 +43,14 @@ function schedule(flags, catalog, defaults) {
 }
 
 async function probe(flags) {
-  const server = await createServer({
-    root: fileURLToPath(new URL('../', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error',
-  });
-  try {
-    const { catalog, defaults, buildSchedule, runBuildProbe } = await server.ssrLoadModule('/tests/sim/bots/buildProbe.ts');
-    if (flags.list) {
-      console.log(JSON.stringify({ ...catalog, defaults }));
-      return;
-    }
-    const options = schedule(flags, catalog, defaults);
+  const { catalog, defaults } = await loadProbeCatalog();
+  if (flags.list) {
+    console.log(JSON.stringify({ ...catalog, defaults }));
+    return;
+  }
+  const options = schedule(flags, catalog, defaults);
+  await withSimViteServer(async server => {
+    const { buildSchedule, runBuildProbe } = await server.ssrLoadModule('/tests/sim/bots/buildProbe.ts');
     const cells = new Map();
     for (const c of buildSchedule(options)) {
       const row = runBuildProbe(c);
@@ -77,15 +72,15 @@ async function probe(flags) {
       const mean = cell.wins ? (cell.seconds / cell.wins).toFixed(1) : '—';
       console.error(`${key} | clears ${cell.clears}/${cell.attempts} | mean boss s ${mean} | deaths ${cell.deaths} | boss timeouts ${cell.timeouts} | caps ${cell.caps}`);
     }
-  } finally {
-    await server.close();
-  }
+  });
 }
 
-try {
-  await probe(readOptions(process.argv.slice(2)));
-} catch (err) {
-  if (!(err instanceof UsageError)) throw err;
-  console.error(err.message);
-  process.exitCode = 2;
+if (import.meta.main) {
+  try {
+    await probe(readOptions(process.argv.slice(2)));
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    console.error(err.message);
+    process.exitCode = 2;
+  }
 }

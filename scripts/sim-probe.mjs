@@ -5,9 +5,7 @@
  * Writes one JSON line per independent stage/seed run, in the requested order.
  * Each stage starts at its arrival par (level 1 for stage one).
  */
-import { fileURLToPath } from 'node:url';
-import { choice, integer, parseOptions, UsageError } from './probe-options.mjs';
-import { createServer } from 'vite';
+import { choice, integer, loadProbeCatalog, parseOptions, UsageError, withSimViteServer } from './probe-options.mjs';
 
 function readOptions(args) {
   const string = { type: 'string' };
@@ -29,37 +27,38 @@ function outcome(phase, bossTimedOut) {
   return 'cap';
 }
 
+export function resolveOptions(flags, { catalog, orders }) {
+  const stages = [...orders.core, ...orders.classic];
+  const bots = ['baseline', 'mastered', ...catalog.presets];
+  if (flags.list) return { stages, weapons: catalog.planes, bots };
+
+  const selected = flags.stage === undefined
+    ? orders[choice('--campaign', flags.campaign, Object.keys(orders))]
+    : flags.stage.split(',').map(id => choice('--stage', id, stages));
+  const seedValues = flags.seeds === undefined ? [flags.seed ?? '7'] : flags.seeds.split(',');
+  const seedFlag = flags.seeds === undefined ? '--seed' : '--seeds';
+  const seeds = new Set(seedValues.map(s => integer(seedFlag, s, 0, 0xffffffff)));
+  const maxTicks = flags.ticks === undefined ? undefined : integer('--ticks', flags.ticks, 1, Number.MAX_SAFE_INTEGER);
+  const bot = choice('--bot', flags.bot ?? 'baseline', bots);
+  const weapon = choice('--weapon', flags.weapon ?? 'wpn_spread', catalog.planes);
+  return { stages: new Set(selected), seeds, maxTicks, bot, weapon };
+}
+
 async function probe(flags) {
-  const server = await createServer({
-    root: fileURLToPath(new URL('../', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-    appType: 'custom',
-    logLevel: 'error',
-  });
-  try {
-    const { CONTENT_HASH, CONTENT_REGISTRY } = await server.ssrLoadModule('/src/content/registry.ts');
+  const data = await loadProbeCatalog();
+  const options = resolveOptions(flags, data);
+  if (flags.list) {
+    console.log(JSON.stringify(options));
+    return;
+  }
+  const { stages, seeds, maxTicks, bot, weapon } = options;
+  await withSimViteServer(async server => {
+    const { CONTENT_HASH } = await server.ssrLoadModule('/src/content/registry.ts');
     const { SIM_SCHEMA_VERSION } = await server.ssrLoadModule('/src/sim/constants.ts');
     const { runCampaignBot } = await server.ssrLoadModule('/tests/sim/bots/campaignBots.ts');
-    const { ALL_PRESETS, ALL_WEAPONS, buildParSnapshot, runHumanTelemetry } = await server.ssrLoadModule('/tests/sim/bots/balanceHarness.ts');
-    const orders = { core: CONTENT_REGISTRY.sectorOrder, classic: CONTENT_REGISTRY.classicSectorOrder };
-    const stages = [...orders.core, ...orders.classic];
-    const bots = ['baseline', 'mastered', ...ALL_PRESETS];
-    if (flags.list) {
-      console.log(JSON.stringify({ stages, weapons: ALL_WEAPONS, bots }));
-      return;
-    }
-
-    const selected = flags.stage === undefined
-      ? orders[choice('--campaign', flags.campaign, Object.keys(orders))]
-      : flags.stage.split(',').map(id => choice('--stage', id, stages));
-    const seedValues = flags.seeds === undefined ? [flags.seed ?? '7'] : flags.seeds.split(',');
-    const seedFlag = flags.seeds === undefined ? '--seed' : '--seeds';
-    const seeds = new Set(seedValues.map(s => integer(seedFlag, s, 0, 0xffffffff)));
-    const maxTicks = flags.ticks === undefined ? undefined : integer('--ticks', flags.ticks, 1, Number.MAX_SAFE_INTEGER);
-    const bot = choice('--bot', flags.bot ?? 'baseline', bots);
-    const weapon = choice('--weapon', flags.weapon ?? 'wpn_spread', ALL_WEAPONS);
-    for (const stage of new Set(selected)) {
-      const campaign = orders.core.includes(stage) ? 'core' : 'classic';
+    const { buildParSnapshot, runHumanTelemetry } = await server.ssrLoadModule('/tests/sim/bots/balanceHarness.ts');
+    for (const stage of stages) {
+      const campaign = data.orders.core.includes(stage) ? 'core' : 'classic';
       const practiceSnapshot = [buildParSnapshot(stage, weapon), null];
       for (const seed of seeds) {
         const options = { startSectorId: stage, seed, p1WeaponId: weapon, maxTicks, practiceSnapshot };
@@ -67,7 +66,7 @@ async function probe(flags) {
           probeFormat: 1, simSchemaVersion: SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH, campaign, stage, seed, bot, weapon,
           maxTicks: maxTicks ?? null,
         };
-        if (ALL_PRESETS.includes(bot)) {
+        if (data.catalog.presets.includes(bot)) {
           const run = runHumanTelemetry({ ...options, preset: bot });
           console.log(JSON.stringify({
             ...row, outcome: outcome(run.outcome, run.stages.some(stage => stage.bossTimedOut)), ticks: run.totalTicks, score: run.score,
@@ -82,17 +81,17 @@ async function probe(flags) {
         }
       }
     }
-  } finally {
-    await server.close();
-  }
+  });
 }
 
-try {
-  const start = performance.now();
-  await probe(readOptions(process.argv.slice(2)));
-  console.error(`sim-probe completed in ${Math.round(performance.now() - start)} ms`);
-} catch (err) {
-  if (!(err instanceof UsageError)) throw err;
-  console.error(err.message);
-  process.exitCode = 2;
+if (import.meta.main) {
+  try {
+    const start = performance.now();
+    await probe(readOptions(process.argv.slice(2)));
+    console.error(`sim-probe completed in ${Math.round(performance.now() - start)} ms`);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    console.error(err.message);
+    process.exitCode = 2;
+  }
 }

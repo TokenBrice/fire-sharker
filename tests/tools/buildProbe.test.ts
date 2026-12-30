@@ -4,7 +4,7 @@ import { isLegalUpgradeMask, upgradeCount } from '@content/weaponUpgrades';
 import { FX_SCALE, INPUT_BIT, TICK_HZ } from '@sim/constants';
 import { WEAPON_BEHAVIORS } from '@sim/systems/weapons/index';
 import { runHumanTelemetry } from '../sim/bots/balanceHarness';
-import { buildSchedule, defaults, runBuildProbe } from '../sim/bots/buildProbe';
+import { buildSchedule, catalog, defaults, runBuildProbe } from '../sim/bots/buildProbe';
 
 function probe(...args: string[]) {
   const result = spawnSync(process.execPath, ['scripts/build-probe.mjs', '--', ...args], { encoding: 'utf8' });
@@ -23,6 +23,16 @@ describe('flight review build probe', () => {
     expect(defaults.seeds).toEqual([101, 202, 303, 404, 505, 606]);
     expect(defaults.y).toEqual([272, 190]);
     expect(defaults.fire).toEqual(['ordinary', 'continuous']);
+  });
+
+  it('validates ranges, duplicate values and policies before scheduling', async () => {
+    const { schedule } = await import(new URL('../../scripts/build-probe.mjs', import.meta.url).href);
+    expect(schedule({}, catalog, defaults)).toEqual(defaults);
+    for (const [key, value] of Object.entries({
+      seeds: '7,07', y: String(catalog.maxY + 1), ticks: '0', start: 'middle', fire: 'hold', masks: '31,31',
+    })) {
+      expect(() => schedule({ [key]: value }, catalog, defaults)).toThrow(`--${key}`);
+    }
   });
 
   it('keeps the default controller trace and applies continuous FIRE after every decision', () => {
@@ -65,7 +75,7 @@ describe('flight review build probe', () => {
     expect(row.meanConditionBps).toBeLessThanOrEqual(10_000);
   });
 
-  it('emits one compact JSON line per position and policy, with caps separate from boss timeouts', () => {
+  it('emits one compact JSON line per position and policy, with caps separate from boss timeouts', { timeout: 60_000 }, () => {
     const result = probe('--planes', 'wpn_spread', '--masks', '31', '--seeds', '101', '--ticks', '450');
     expect(result.status, result.stderr).toBe(0);
     const rows = result.stdout.trim().split('\n').map(line => JSON.parse(line));
@@ -90,7 +100,7 @@ describe('flight review build probe', () => {
     expect(result.stderr).toContain('caps 1');
   });
 
-  it('allows a bossless stage only from its stage start', () => {
+  it('allows a bossless stage only from its stage start', { timeout: 60_000 }, () => {
     const args = ['--stage', 'classic_s1', '--planes', 'wpn_beam', '--masks', '31', '--seeds', '7', '--ticks', '10'];
     const invalid = probe(...args);
     expect(invalid.status).toBe(2);
@@ -116,10 +126,13 @@ it.each([
   expect(run.stdout).toBe('');
 });
 
-it.each([['--planes', 'wpn_missing'], ['--preset', 'expert'], ['--seeds', '7,-1']])(
+it.each([
+  ['--planes', 'wpn_missing'], ['--preset', 'expert'], ['--seeds', '7,-1'], ['--list', '--start=stage'],
+])(
   'rejects invalid build probe input %s %s', (flag, value) => {
     const run = probe(flag, value);
     expect(run.status).toBe(2);
     expect(run.stderr).toContain(flag);
+    expect(run.stdout).toBe('');
   },
 );

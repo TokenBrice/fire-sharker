@@ -1,10 +1,32 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 const check = (cwd: string) => spawnSync(process.execPath, ['scripts/check-boundaries.mjs'], { cwd, encoding: 'utf8' });
+
+it('keeps the standalone checker, TypeScript and probe aliases in sync', async () => {
+  const { pathAliases, createPathAliases } = await import(new URL('../../scripts/path-aliases.mjs', import.meta.url).href);
+  const layers = ['sim', 'content', 'render', 'audio', 'platform', 'app', 'ui'];
+  const aliases = Object.fromEntries(layers.map(layer => [`@${layer}`, resolve('src', layer)]));
+  expect(pathAliases).toEqual(aliases);
+  expect(createPathAliases('fixture')).toEqual(
+    Object.fromEntries(layers.map(layer => [`@${layer}`, resolve('fixture', 'src', layer)])),
+  );
+
+  const { paths } = JSON.parse(readFileSync('tsconfig.json', 'utf8')).compilerOptions;
+  const tsPaths = Object.entries<string[]>(paths).map(([key, targets]) => [key, targets.map(target => resolve(target))]);
+  expect(Object.fromEntries(tsPaths)).toEqual(
+    Object.fromEntries(layers.map(layer => [`@${layer}/*`, [resolve('src', layer, '*')]])),
+  );
+
+  // Fixtures copy only the checker. Inspect its inline map without executing the CLI.
+  const checker = readFileSync('scripts/check-boundaries.mjs', 'utf8');
+  const body = /const ALIAS_MAP\s*=\s*\{([^}]+)\}/.exec(checker)?.[1];
+  const entries = body?.trim().split('\n').map(line => line.trim().replace(/,$/, '')).sort();
+  expect(entries).toEqual(layers.map(layer => `'@${layer}/': path.join(srcDir, '${layer}') + path.sep`).sort());
+});
 
 it('accepts the live source tree', () => {
   const result = check(process.cwd());

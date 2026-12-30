@@ -1,4 +1,52 @@
+import { existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import pathAliases from './path-aliases.mjs';
+
+// Read the live catalog with Node's TypeScript support, including for --list.
+// Resolve extensionless imports only while loading it, never during Vite SSR.
+export async function loadProbeCatalog() {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const [prefix] = specifier.split('/', 1);
+      if (Object.hasOwn(pathAliases, prefix)) {
+        specifier = pathToFileURL(pathAliases[prefix] + specifier.slice(prefix.length)).href;
+      } else if (!specifier.startsWith('.')) {
+        return next(specifier, context);
+      }
+      const base = new URL(specifier, context.parentURL).href;
+      if (existsSync(new URL(base + '.ts'))) return next(base + '.ts', context);
+      if (existsSync(new URL(base + '/index.ts'))) return next(base + '/index.ts', context);
+      return next(specifier, context);
+    },
+  });
+  try {
+    const { catalog, defaults } = await import('../tests/sim/bots/buildProbe.ts');
+    const { CONTENT_REGISTRY } = await import('../src/content/registry.ts');
+    const orders = { core: CONTENT_REGISTRY.sectorOrder, classic: CONTENT_REGISTRY.classicSectorOrder };
+    return { catalog, defaults, orders };
+  } finally {
+    hooks.deregister();
+  }
+}
+
+export async function withSimViteServer(run) {
+  const { createServer } = await import('vite');
+  const server = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    resolve: { alias: pathAliases },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    appType: 'custom',
+    logLevel: 'error',
+  });
+  try {
+    return await run(server);
+  } finally {
+    await server.close();
+  }
+}
 
 export class UsageError extends Error {}
 

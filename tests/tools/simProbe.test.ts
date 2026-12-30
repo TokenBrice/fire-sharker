@@ -8,7 +8,7 @@ function probe(...args: string[]) {
 }
 
 describe('sim probe CLI', () => {
-  it('writes byte-identical JSONL for each stage and seed', () => {
+  it('writes byte-identical JSONL for each stage and seed', { timeout: 60_000 }, () => {
     const args = ['--stage', 'classic_s1,classic_s2', '--seeds', '7,8', '--ticks', '300'];
     const first = probe(...args);
     const second = probe(...args);
@@ -49,6 +49,29 @@ describe('sim probe CLI', () => {
     expect(run.stderr).toContain('no-such-stage');
     expect(run.stderr).toContain('classic_s10');
   });
+});
+
+// Block Vite instead of imposing a machine-dependent wall-clock limit.
+it.each(['sim', 'build'])('%s probe lists its catalog and rejects invalid input without Vite', { timeout: 60_000 }, name => {
+  const guard = `import { registerHooks } from 'node:module';
+    registerHooks({ resolve(id, context, next) {
+      if (id === 'vite') throw new Error('Unexpected Vite import');
+      return next(id, context);
+    } });`;
+  const run = (...args: string[]) => spawnSync(process.execPath, [
+    '--import', 'data:text/javascript,' + encodeURIComponent(guard), `scripts/${name}-probe.mjs`, ...args,
+  ], { encoding: 'utf8' });
+  const list = run('--list');
+  expect(list.status, list.stderr).toBe(0);
+  const catalog = JSON.parse(list.stdout);
+  expect(catalog.stages).toContainEqual(name === 'sim' ? 'classic_s1' : expect.objectContaining({ stage: 'classic_s1' }));
+  expect(catalog.weapons ?? catalog.planes).toContain('wpn_spread');
+  expect(catalog.bots ?? catalog.presets).toContain('average');
+
+  const invalid = run('--stage', 'no-such-stage');
+  expect(invalid.status, invalid.stderr).toBe(2);
+  expect(invalid.stdout).toBe('');
+  expect(invalid.stderr).toContain('no-such-stage');
 });
 
 it.each([['--typo', '1'], ['--weapon', 'wpn_missing'], ['--bot', 'expert'], ['--seeds', '7,4294967296']])(
