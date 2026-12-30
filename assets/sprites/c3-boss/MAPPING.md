@@ -1,7 +1,8 @@
 # `assets/sprites/c3-boss/`: Classic Stage 3 boss `boss_c3_battleship` (v0.8 b3, Track L)
 
 A dreadnought seen from above, steaming north (bow up) against the down-scrolling sea, with its wake trailing toward the
-player. Built by `node tools/spritegen/buildC3Boss.ts` from `tools/spritegen/units/bossC3/`:
+player. Built by `node tools/spritegen/buildC3Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c3-boss`
+(mandatory: a plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC3/`:
 
 | Source | Contents |
 |---|---|
@@ -55,13 +56,11 @@ These are drawn by `v8C3Overlay` in `src/render/bossVisualsClassic/c3Battleship.
 
 ## Renderer contract
 
-- **`overlay` hook** (`BossVisualSpec.overlay`, layers `shadow | under | over | top`). `drawBoss` calls it only when the spec provides it. This spec provides it only behind `isV8ArtEnabled()`.
+- **`overlay` hook** (`BossVisualSpec.overlay`, layers `shadow | under | over | top`). `drawBoss` calls it only when the spec provides it.
 - **`hulkWhole`** (new optional field on `BossVisualSpec`, v0.8 b3). When it is set, the renderer:
   - does not pre-split `splitHulkSpriteId` into left and right halves;
   - draws the hulk whole in the split-hulk pass, drifting and fading as usual;
   - keeps calling `overlay` during that pass, so the wake, oil slick, fires and smoke continue while the wreck sinks.
-
-  With the flag off the field is `false`, so legacy output is byte-identical.
 - **Hull shadow:** the rig sets `shadowDx/Dy = 10,12` and alpha 0.95. This is the darker water shadow to the lower-right.
 
 ## f5 (wave 4) fixes

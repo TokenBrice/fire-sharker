@@ -1,7 +1,9 @@
 # `assets/sprites/c6-boss/`: Classic Stage 6 boss `boss_c6_super_bomber` (v0.8 b6, Track L)
 
 A gigantic six-engine super bomber seen from far above, nose down-screen toward the player. It fills almost the whole
-270 px field (wingspan 262 px). Built by `node tools/spritegen/buildC6Boss.ts` from `tools/spritegen/units/bossC6/`:
+270 px field (wingspan 262 px). Built by `node tools/spritegen/buildC6Boss.ts`, then
+`node tools/artgen/bosses/apply_nb3_boss.mjs c6-boss` (mandatory: a plain build drops the `nb3_sources/` art), from
+`tools/spritegen/units/bossC6/`:
 
 | Source | Contents |
 |---|---|
@@ -48,6 +50,6 @@ inner trailing-edge guns (±48,-16). The test checks them against both the sim d
 
 ## Renderer contract
 
-Uses the existing `overlay` hook and `hulkWhole` flag (no renderer changes). With the flag on the rig sets
+Uses the existing `overlay` hook and `hulkWhole` flag (no renderer changes). The rig sets
 `shadowParts: []` and draws the ground shadow itself on the `shadow` layer at (28,54) ± a 1-2 px altitude breathing, so it
-can close in as the wreck falls. With the flag off every field returns the legacy data.
+can close in as the wreck falls.

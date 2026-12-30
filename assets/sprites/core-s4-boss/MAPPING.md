@@ -33,7 +33,7 @@ The hulls draw from x = -96..+96, and the tracks sit at x = ±82 (outer) and ±1
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|
-| `boss_s4_hull` | `v8b_s4_hull_l` | 100×138. With the flag on, the runtime overlay draws both hulls, the bridge and the tracks, and the spec's hull id becomes a non-atlas id. |
+| `boss_s4_hull` | `v8b_s4_hull_l` | 100×138. The runtime overlay draws both hulls, the bridge and the tracks, and the spec's hull id becomes a non-atlas id. |
 | `boss_s4_hull_scar_1..3` | `v8b_s4_dmg_l_1..3` | Diff-only overlays. The right hull uses `v8b_s4_dmg_r_1..3`. Each hull has its own tier: the count of turrets lost on it, or 3 once its core falls below 40 % HP. |
 | `boss_s4_treads_0..3` | `v8b_s4_track_lo_0..3` | Outer-left track. `track_{l,r}{o,i}_0..3` cover all four tracks. |
 | `boss_s4_turret_fl`, `_fr` | `v8b_s4_tf_d00..d15` | `dirSets` 16-direction set (d00 north, d08 south). Aims at the player, with recoil. |
@@ -71,4 +71,4 @@ colours (machine total stays 24).
 The hammer and the harpoon read differently at a glance: a wide blunt block against a narrow fork. Offsets are
 `V8_S4_PROWS` / `V8_S4_FIN_Y` in the rig.
 
-Runtime rig: `src/render/bossVisualsCore/s4Leviathan.ts` (`withV8CoreS4`). It sits behind `isV8ArtEnabled()`, and every field falls through to the legacy spec when the flag is off.
+Runtime rig: `src/render/bossVisualsCore/s4Leviathan.ts` (`withV8CoreS4`). It always wraps the legacy spec.

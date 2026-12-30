@@ -2,23 +2,24 @@
 // Fire Sharker (Wave B1 + Roster v2) — 54 Bespoke Weapon Overhaul Icons Builder (18 families x 3 ranks = 54 28x28 PNGs).
 //
 // Pipeline:
-//   1. (--extract) Extracts 15 borderless 24x24 1x family sources (`assets/ui/refit/sources/family_<familyId>.png`)
-//      from the 5 gitignored Nano Banana 3 3x1 raw sheets (`agents/graphics-review/nb3-raw/wB-overhaul-icons/sheet_<w>.jpg`)
+//   1. (--extract) Extracts 18 borderless 24x24 1x family sources (`assets/ui/refit/sources/family_<familyId>.png`)
+//      from the 6 gitignored Nano Banana 3 3x1 raw sheets (`agents/graphics-review/nb3-raw/wB-overhaul-icons/sheet_<w>.jpg`)
 //      via `tools/artgen/nb3.mjs` (`decodeImageAny`, `cropRect`, `floodKeyBackground`, `cropToAlpha`, `chromaSalientSnap`).
-//   2. (default / --check) Deterministically builds all 45 28x28 binary-alpha Overhaul icons
+//   2. (default / --check) Deterministically builds all 54 28x28 binary-alpha Overhaul icons
 //      (`assets/ui/refit/overhaul_wu_<familyId>_{1,2,3}.png`) + `assets/ui/refit/overhauls.manifest.json`
-//      from the 15 committed 24x24 sources with clear visual rank escalation:
+//      from the 18 committed 24x24 family sources, or the bespoke
+//      `family_<familyId>_r{2,3}.png` rank source where one is committed (24 today), with clear visual rank escalation:
 //        - Rank 1 (_1): steel riveted bezel (`wrapRivetedBezel(..., { theme: 'steel', rank: 1 })`) + 1 rank pip
 //        - Rank 2 (_2): brass riveted bezel (`theme: 'brass', rank: 2`) + warm inner glow rim + 2 rank pips
 //        - Rank 3 (_3): gold Capstone bezel (`theme: 'gold', rank: 3`) + incandescent weapon-accent core boost
 //                       + glowing weapon-accent aura + golden corner flares + 3 gold rank pips
-//   3. (--contact) Writes a 4x nearest-neighbor contact sheet of all 45 icons (+ 6x sources sheet) to
+//   3. (--contact) Writes a 4x nearest-neighbor contact sheet of all 54 icons (+ 6x sources sheet) to
 //      gitignored `agents/graphics-review/nb3-raw/wB-overhaul-icons/contact_4x.png` for visual review.
 //
 // Usage:
-//   node tools/uiart/build_overhaul_icons.mjs             # deterministic rebuild of 45 icons + manifest
-//   node tools/uiart/build_overhaul_icons.mjs --check     # verify 15 sources + 45 icons + manifest byte-for-byte
-//   node tools/uiart/build_overhaul_icons.mjs --extract   # re-extract 15 24x24 sources from raw NB3 sheets + rebuild
+//   node tools/uiart/build_overhaul_icons.mjs             # deterministic rebuild of 54 icons + manifest
+//   node tools/uiart/build_overhaul_icons.mjs --check     # verify 42 sources + 54 icons + manifest byte-for-byte
+//   node tools/uiart/build_overhaul_icons.mjs --extract   # re-extract 18 24x24 sources from raw NB3 sheets + rebuild
 //   node tools/uiart/build_overhaul_icons.mjs --contact   # rebuild + write 4x inspection contact sheet
 
 import { createHash } from 'node:crypto';

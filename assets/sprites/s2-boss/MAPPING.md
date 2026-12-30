@@ -1,10 +1,12 @@
 # `assets/sprites/s2-boss/` — Classic Stage 2 boss `boss_c2_gantry` (v0.8 r1b, Track L)
 
-Harbour crane-fortress on twin crawler bogies. Built by `node tools/spritegen/buildS2Boss.ts` from
-`tools/spritegen/units/bossC2Crane.ts` (geometry) and `bossC2CraneFx.ts` (damage overlays and code-painted FX).
-All sprites `pixelScale: 1`, key light top-left, selective `#0b0d1a` outline, ramps from `assets/palettes/units.json`
-(`crane_gunmetal`, `crane_oxide`, `dark_metal`, `marking_yellow`, `core_amber`, `glass`, `livery_red`, `livery_ivory`, `desert_tan`).
-Rendered with an oblique lift (0.4 screen px per model px of height), so roofs sit on their sim sockets and the south walls show.
+Harbour crane-fortress on twin crawler bogies. Built by `node tools/spritegen/buildS2Boss.ts`, then
+`node tools/artgen/bosses/apply_nb3_boss.mjs s2-boss` (mandatory: a plain build drops the `nb3_sources/` art), from
+`tools/spritegen/units/bossC2Crane.ts` (geometry) and `bossC2CraneFx.ts` (damage overlays and code-painted FX). All
+sprites `pixelScale: 1`, key light top-left, selective `#0b0d1a` outline, ramps from `assets/palettes/units.json`
+(`crane_gunmetal`, `crane_oxide`, `dark_metal`, `marking_yellow`, `core_amber`, `glass`, `livery_red`, `livery_ivory`,
+`desert_tan`). Rendered with an oblique lift (0.4 screen px per model px of height), so roofs sit on their sim sockets
+and the south walls show.
 
 Sim sockets (read-only, `src/content/classic/bosses/c2Gantry.ts`): core (0,-16), turrets (±52,-30), lower casemates (±52,42), crawler (0,72).
 
@@ -31,7 +33,7 @@ Sim sockets (read-only, `src/content/classic/bosses/c2Gantry.ts`): core (0,-16),
 `v8b_c2_glow_red|amber|lamp` (additive).
 
 The overlay hook (`BossVisualSpec.overlay`, layers `shadow | under | over | top`) is called by `drawBoss` in
-`src/render/renderer.ts` only when the spec provides it, which this spec does only behind `isV8ArtEnabled()`.
+`src/render/renderer.ts` only when the spec provides it, as this one does.
 
 ## f5 (wave 4) fixes
 

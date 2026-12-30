@@ -5,7 +5,8 @@ player. A long armoured keel with a brass ram beak, an armoured glove carrying t
 enormous black engine booms with crimson bands and brass intake lips, swept outer wings with wingtip booster pods, and
 a towering stepped citadel with gilded eave horns and a glazed bridge. Regal navy-black with brass and crimson trim.
 Span 254 px at rest (hull 204×172 plus the outer wings), narrower in jet mode. Built by
-`node tools/spritegen/buildCoreS6Boss.ts` from `tools/spritegen/units/bossS6/`:
+`node tools/spritegen/buildCoreS6Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs core-s6-boss` (mandatory: a
+plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossS6/`:
 
 | Source | Contents |
 |---|---|

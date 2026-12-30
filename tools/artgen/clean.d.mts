@@ -32,10 +32,18 @@ export function snapDownscale(
 ): CleanRgbaImg;
 export function measureSeamError(img: CleanRgbaImg): Record<string, number>;
 export function repairTileSeams(img: CleanRgbaImg, blendPx?: number): CleanRgbaImg;
+export interface QuantiseOptions {
+  /** Per-pixel index into `maskPalettes`. */
+  materialMask?: Uint8Array | null;
+  maskPalettes?: readonly (readonly PaletteEntry[] | null)[] | null;
+  normalizeL?: boolean;
+  lWeight?: number;
+  maxColors?: number | null;
+}
 export function quantiseToPalette(
   img: CleanRgbaImg,
   paletteEntries: readonly PaletteEntry[],
-  opts?: Record<string, unknown>,
+  opts?: QuantiseOptions,
 ): CleanRgbaImg;
 export function countOrphanPixels(img: CleanRgbaImg, opts?: { wrap?: boolean }): number;
 export function removeOrphanPixels(
@@ -57,4 +65,23 @@ export function analyzeImage(
   allowedPalette?: readonly PaletteEntry[] | null,
   opts?: { wrap?: boolean },
 ): Record<string, unknown>;
-export function cleanImage(img: CleanRgbaImg, opts?: Record<string, unknown>): CleanRgbaImg;
+export interface CleanImageOptions extends QuantiseOptions {
+  /** Required: `cleanImage` quantises to these entries. */
+  paletteEntries: readonly PaletteEntry[];
+  targetW?: number | null;
+  targetH?: number | null;
+  autoUnscale?: boolean;
+  trimBBox?: boolean;
+  padPx?: number;
+  seamless?: boolean;
+  seamBlendPx?: number;
+  orphanPasses?: number;
+  removeStraySpecks?: boolean;
+  selectiveOutline?: boolean;
+  outlineHex?: string;
+  shadowThreshold?: number;
+}
+export function cleanImage(
+  img: CleanRgbaImg,
+  opts: CleanImageOptions,
+): { image: CleanRgbaImg; report: Record<string, unknown> };

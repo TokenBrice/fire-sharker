@@ -4,10 +4,14 @@ Deterministic Node ESM. One config module per stage → `assets/tiles/<stage>/ti
 drawn at runtime by `src/render/terrain/stageTiles/` (the legacy procedural terrain path and `?v8art=0` opt-out were removed in Phase 6). Classic Stage 2 is the first config and the style reference.
 ```
 node tools/tilegen/stage/build.mjs <stage> [--check] [--preview <dir>] [--frame 0-3] [--weave A|B|C]
-node tools/tilegen/stage/build.mjs classic_s2 --check     # must print "identical" x3 (byte-identical regeneration)
+node tools/tilegen/stage/build.mjs classic_s2 --check     # must print "identical" x3; writes nothing
 node tools/tilegen/stage/seaRamps.mjs <dir>               # the woven sea in each preset tone ramp
 node tools/tilegen/stage/smoke.mjs <stage> <ramp> --preview <dir>   # template config on a synthetic kit
 ```
+`--check` compares the tileset JSON and the map JSON byte for byte. It compares the PNG by decoded pixels (`pngPixelsEqual`), so a different zlib
+encoding of the same image still passes. **`--preview` is not a dry run:** without `--check` it also overwrites `assets/tiles/<stage>/tileset.{png,json}`
+and `assets/maps/<stage>.json`. With `--check` the build exits before writing anything, previews included.
+
 Pipeline (`stage/assemble.mjs`): palette → kit tiles locked to it (`kit.mjs`) → tile library (bases, Wang corner sets, coded
 extras) → semantic grid (`classicTilemaps.ts`) smoothed onto the 16 px vertex lattice → derived materials + repair
 (`lattice.mjs`) → tile selection → pinning (every semantic cell centre keeps its water/solid class, 100%) → landmarks
@@ -22,6 +26,17 @@ extras) → semantic grid (`classicTilemaps.ts`) smoothed onto the 16 px vertex 
   with NW=1 NE=2 SW=4 SE=8, set = upper). Colours must be exact palette colours (or set `kit.nearest: true`). Sea pixels
   of any sea-ramp colour become plain water; the woven sea repaints all water.
 - `assets/sprites/<stage>-landmarks/` (manifest v1, top-left anchored, baked shadow alpha < 255) — optional.
+
+## NB3 biome overlays
+Most stages texture their land or sea from committed 1× sources, `assets/tiles/sources/nb3_*.png`. The stage configs load them during
+`build.mjs` (`nb3_biome_tiles.mjs`, `nb3_classic_biomes_build.mjs`, `nb3_sea_build.mjs`), so tiles have no separate apply step, unlike sprite packs.
+To change a texture, update its source first, then rebuild every stage whose config loads it:
+```
+node tools/tilegen/stage/nb3_core_biomes_build.mjs --check      # also nb3_classic_biomes_build.mjs, nb3_sea_build.mjs (offline)
+node tools/tilegen/stage/build.mjs <stage>                      # bakes the sources into the tileset and map
+node tools/tilegen/stage/build.mjs <stage> --check
+```
+`--generate` on those three scripts calls the online NB3 API (`GEMINI_API_KEY_FILE`) and replaces the sources.
 
 ## Config format (`stage/configs/<stage>.mjs`)
 Exports `stage`, `palette: { file, order }`, `materials: [names]` (lattice ids = index) and `define({ P })` returning:
@@ -60,7 +75,7 @@ Without `layers` the sea is Stage 2's, byte for byte (`tests/tools/tilegenClassi
    order, materials, kit material names and `transitionPair`s, the stage's semantic kinds (`classicTilemaps.ts` letters
    a..y = kinds 0..24), derived rules (beach belts, glades, clearings, quays), `landPass` codes, landmark rules.
    Every material pair that can meet inside one tile needs a Wang set, or `repair` must keep them apart.
-3. `node tools/tilegen/stage/build.mjs <stage> --preview /tmp/<stage>`; judge `stage-full.png` at 1× and 3× beside the
+3. `node tools/tilegen/stage/build.mjs <stage> --preview /tmp/<stage>` (this also writes the stage's tileset and map); judge `stage-full.png` at 1× and 3× beside the
    Stage 2 result; iterate (≥ 3 rounds). The build fails loudly if a semantic centre cannot keep its class.
 4. Register the kit in `src/render/terrain/stageTiles/registry.ts` (`BUILTIN_KITS`: `stageJsonLoader(new URL(...))`,
    landmark `spritePrefix`/`imageUrl`/`manifest`, `options` such as `legacyWaterFilter`, `glints`, `seaTicksPerFrame`).

@@ -76,6 +76,3 @@ unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains o
 | `v8b_cs3_car_crane_wreck` | 46×26, (23,13) | Crane car wreck. |
 | `v8b_cs3_coupler` | 24×16, (12,8) | Live armoured knuckle coupler on the drawbar just past the car's buffer beam, turned to the link (replaces the 0.72×0.55 `glow_vent` spark-rail nodes; the embers stay). |
 | `v8b_cs3_coupler_snapped` | 24×16, (12,8) | Snapped drawbar on an uncoupled runaway car (toward its lost anchor) and beside every car wreck. |
-
-Flag off (`?v8art=1` absent), the spec's art fields resolve to the legacy values. Boss pixels are then byte-identical:
-the k3 captures `full` and `full-b` match the pre-change set exactly.

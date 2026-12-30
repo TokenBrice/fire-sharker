@@ -9,8 +9,10 @@ pnpm gfx:capture -- --label after-0.4                          # 20 stages x sta
 pnpm gfx:capture -- --stages classic-s6,core-s5 --checkpoints mid --viewport 1280x720
 pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 4   # 12 frames, 4 sim ticks apart
 ```
-Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--no-iframes` (clear invuln frames before screenshots so planes render without invuln-blink dim), `--fast-forward`
+Flags: `--out dir`, `--port 4195` (see below), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--no-iframes` (clear invuln frames before screenshots so planes render without invuln-blink dim), `--fast-forward`
 (legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark), `--p2-weapon <id>`, `--level 1..4`, `--upgrade-mask <int>`. Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s10`.
+`--port` sets the port of capture's own `vite preview`. The default is `4195`, and `4173` is refused because Playwright uses it by default.
+Capture never reads `PLAYWRIGHT_PORT`: that variable only moves the Playwright suites (`pnpm test:smoke`, `pnpm verify:fast`). For parallel captures, give each its own `--port`.
 With `--terrain-only`, capture also writes `<stage>-<cp>-terrain.png` and `-film-NN-terrain.png` beside the usual images.
 The renderer hides combat and redraws at the same frozen tick, then restores combat before the page screenshot or next step.
 The manifest records `terrainOnlyCompanions` and `holdFire`. A missing bridge method, changed tick or missing companion fails capture.
@@ -18,7 +20,7 @@ Use a fresh label for each run and check the manifest for failures before measur
 
 Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (tick, segment, scroll).
 
-Capture requires a free preview port and a build at least as recent as every file in `src/` and `assets/`.
+Capture requires a free preview port and a build (`dist/index.html`) at least as recent as `index.html`, `vite.config.ts` and every file in `src/`, `assets/` and `public/`.
 Run `pnpm build` to refresh it, or pass `--allow-stale` to inspect an older build deliberately.
 Capture continues after a checkpoint error and records errors in the manifest's `failures` array.
 It exits 1 if any checkpoint fails, any requested canvas, page, or filmstrip PNG is missing, or the selection has no applicable checkpoints (Classic S1 has no boss capture).
@@ -30,9 +32,9 @@ The pilot is invulnerable and auto-picks the first card of any Refit Bay draft. 
 ### Core segments and mechanics
 
 ```
-PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label mechanics --stages core-s8,core-s9 --checkpoints mech --hold-fire
-PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label setpieces --stages core --checkpoints start,mid,late,boss,setpieces
-PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label storm --stages core-s8 --checkpoints seg2,seg2@290 --filmstrip-at seg2@290 --filmstrip 8 --step 3
+pnpm gfx:capture -- --port 4950 --label mechanics --stages core-s8,core-s9 --checkpoints mech --hold-fire
+pnpm gfx:capture -- --port 4950 --label setpieces --stages core --checkpoints start,mid,late,boss,setpieces
+pnpm gfx:capture -- --port 4950 --label storm --stages core-s8 --checkpoints seg2,seg2@290 --filmstrip-at seg2@290 --filmstrip 8 --step 3
 ```
 
 `seg0` through `seg7` launch the zero-based Core segment directly through the debug bridge. They default to segment tick 150.
@@ -46,8 +48,8 @@ Classic stages skip Core segment, `setpieces`, and `mech` checkpoints.
 ### Classic boss arrival
 
 ```
-PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label c10 --stages classic-s10 --checkpoints arena,boss --terrain-only --viewport 1280x720
-PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label arenas --stages classic --checkpoints arena --terrain-only --viewport 1280x720
+pnpm gfx:capture -- --port 4950 --label c10 --stages classic-s10 --checkpoints arena,boss --terrain-only --viewport 1280x720
+pnpm gfx:capture -- --port 4950 --label arenas --stages classic --checkpoints arena --terrain-only --viewport 1280x720
 ```
 
 `arena` runs one continuous approach and fight per Classic stage from C2 through C10. It skips Core and C1.
@@ -79,6 +81,10 @@ Per frame on the playfield resampled to 270x360 (refs: 240x210 native crop): S m
 unique colours, macro/micro σV and ratio, macro chroma σ. `--match` selects files (default `canvas`). Frame tags for `--assert`
 (mixed-land / open-sea / industrial / bright) live in `STAGE_TAGS` and `OPEN_SEA` in `metrics.mjs`; boss frames are skipped.
 `--assert` exits 1 if no matching, tagged non-boss frame is available to check.
+Only `start`, `mid` and `late` frames (and their filmstrips) carry tags. `--assert` skips `arena` (`<stage>-boss-*`), `setpieces`, `seg<N>` and `mech` frames,
+so a directory holding only those exits 1 with "no applicable tagged frames found". Capture `start,mid,late` alongside them, or run metrics without `--assert`.
+For `arena` and `setpieces` the automatic check is capture itself, which exits 1 on a missed tick or a missing frame. Review the art by eye.
+
 ### Separating terrain from combat
 
 ```

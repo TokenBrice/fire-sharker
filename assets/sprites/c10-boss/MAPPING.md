@@ -4,7 +4,8 @@ A citadel seen from above that fills the top of the screen edge to edge: terraco
 riveted gunmetal, a keep stepping up in tiers to a colossal siege cannon on its crown, four drum bastions with
 triple-barrel casemate guns, star-point outworks with gun galleries and searchlight towers, two tall smoke stacks, a
 slag trench under the front wall, and a furnace core behind an armoured iris. Built by
-`node tools/spritegen/buildC10Boss.ts` from `tools/spritegen/units/bossC10/`:
+`node tools/spritegen/buildC10Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c10-boss` (mandatory: a plain
+build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC10/`:
 
 | Source | Contents |
 |---|---|
@@ -58,6 +59,5 @@ Core attacks leave the origin, which is where the furnace grate sits, at the foo
 
 ## Renderer contract
 
-- The `overlay` and `hulkWhole` hooks are used as in b3 (Stage 3), only behind `isV8ArtEnabled()`.
+- The `overlay` and `hulkWhole` hooks are used as in b3 (Stage 3).
 - **v0.8 b10 addition:** `BossOverlayState.targetDx/targetDy` (optional) give the offset from the boss origin to the nearest drawn pilot. `drawBoss` sets them only for specs with an overlay, from the same `nearestPlayer` query the part aiming uses.
-- With the flag off, every getter returns the legacy data unchanged (see `tests/render/c10BossArtBible.test.ts` and `tests/render/classicBossVisuals.test.ts`).

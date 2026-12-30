@@ -1,9 +1,10 @@
 # `assets/sprites/c-seaair/` — Sprite Mapping (v0.8 task u3, Track L)
 
-Classic roll-out: the remaining SEA and LARGE AIR enemies. Built by `node tools/spritegen/buildCSeaAir.ts` from
-`tools/spritegen/units/c/*.ts` (one model per unit, `contrast: 'punchy'`, plus a bright lit-side rim and a final
-orphan pass from `units/c/common.ts`). All sprites `pixelScale: 1`, authored facing DOWN (+y), key light top-left,
-`#0b0d1a` outline on the shadow side, ramps only from `assets/palettes/units.json` (no new ramps). Contact sheets:
+Classic roll-out: the remaining SEA and LARGE AIR enemies. Built by `node tools/spritegen/buildCSeaAir.ts`, then
+`node tools/artgen/apply_nb3_pack.mjs --pack c-seaair` (mandatory: a plain build drops the `nb3_sources/` art), from
+`tools/spritegen/units/c/*.ts` (one model per unit, `contrast: 'punchy'`, plus a bright lit-side rim and a final orphan
+pass from `units/c/common.ts`). All sprites `pixelScale: 1`, authored facing DOWN (+y), key light top-left, `#0b0d1a`
+outline on the shadow side, ramps only from `assets/palettes/units.json` (no new ramps). Contact sheets:
 `node tools/spritegen/sheetCSeaAir.ts` → `agents/graphics-review/rollout/u3/`. Test: `tests/render/cSeaAirPack.test.ts`.
 
 16-direction sets: `d00` = facing up, clockwise, `d08` = facing down (toward the player).

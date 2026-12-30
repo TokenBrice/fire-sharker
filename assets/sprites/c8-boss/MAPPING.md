@@ -3,7 +3,8 @@
 An enormous fleet aircraft carrier seen from above, steaming north (bow up) against the down-scrolling sea, with its
 wake trailing toward the player. The island stands on a port sponson, so its long hard shadow falls to the lower-right
 across the pale flight deck. That asymmetry is the silhouette, and it keeps the boss distinct from the Stage 3
-dreadnought. Built by `node tools/spritegen/buildC8Boss.ts` from `tools/spritegen/units/bossC8/`:
+dreadnought. Built by `node tools/spritegen/buildC8Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c8-boss`
+(mandatory: a plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC8/`:
 
 | Source | Contents |
 |---|---|

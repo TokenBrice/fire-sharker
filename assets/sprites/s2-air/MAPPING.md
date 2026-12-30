@@ -2,6 +2,8 @@
 
 All sprites are `pixelScale: 1` (1 art px = 1 logical px), authored facing DOWN (`+y`), key light top-left, selective `#0b0d1a` shadow-side outline, ramps strictly from `assets/palettes/units.json`.
 
+Built by `node tools/spritegen/buildS2Air.ts`, then `node tools/artgen/apply_nb3_pack.mjs --pack s2-air` (mandatory: a plain build drops the `nb3_sources/` art).
+
 ## Part 1 — Stage 2 Large Air Units
 
 | Legacy Enemy ID | Legacy Sprite ID | Pack Sprite ID(s) | Size (w×h) | Anchor (x,y) | Layer | `replaces` / Notes |

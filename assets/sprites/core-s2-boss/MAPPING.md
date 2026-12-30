@@ -66,6 +66,5 @@ unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains o
 
 ## Wiring
 
-`src/render/bossVisuals.ts` wraps the legacy `BOSS_S2_VISUAL_SPEC` literal in `withCoreS2V8(...)` (marked `k2`). Every
-v0.8 difference is a getter on `isV8ArtEnabled()`; with the flag off each getter returns the legacy value, so the
-spec, the renderer path and the frames are unchanged.
+`src/render/bossVisuals.ts` wraps the legacy `BOSS_S2_VISUAL_SPEC` literal in `withCoreS2V8(...)` (marked `k2`),
+which always applies the v0.8 rig.

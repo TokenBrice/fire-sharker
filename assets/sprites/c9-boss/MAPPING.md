@@ -7,7 +7,8 @@ twin thrust fans in steel-lipped shrouds at the stern, missile racks, and signal
 - the **port escort** is amber;
 - the **starboard escort** is green.
 
-Built by `node tools/spritegen/buildC9Boss.ts` from `tools/spritegen/units/bossC9/`:
+Built by `node tools/spritegen/buildC9Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c9-boss` (mandatory: a
+plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC9/`:
 
 | Source | Contents |
 |---|---|
@@ -68,7 +69,7 @@ These are drawn by `v8C9Overlay` in `src/render/bossVisualsClassic/c9HovercraftT
 
 ## Renderer contract
 
-- **`overlay` hook** (layers `shadow | under | over | top`). This spec provides it only behind `isV8ArtEnabled()`.
+- **`overlay` hook** (layers `shadow | under | over | top`).
 - **b9 additions to `BossOverlayState`** (both optional): `y` (boss y) and `partPose(partId, out)` (a live part's offset and HP).
   - The renderer fills them from its existing per-frame part index.
   - The overlay uses them to put shadows, plume, fans, turrets and damage on the gliding escorts.

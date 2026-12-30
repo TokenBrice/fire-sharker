@@ -2,12 +2,13 @@
 
 Heavy desert siege tank: wide twin tracks, a dark gunmetal hull, one big red-oxide turret carrying a single long main
 gun, hazard chevrons on the glacis, an amber reactor vent on the turret roof (the weak point).
-Built by `node tools/spritegen/buildC1Boss.ts` from `tools/spritegen/units/bossC1/tank.ts` (geometry), `fx.ts` (damage
+Built by `node tools/spritegen/buildC1Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c1-boss` (mandatory: a
+plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC1/tank.ts` (geometry), `fx.ts` (damage
 overlays, wreck breach, muzzle flashes; smoke/fire/dust/spark/lamp/glow painters shared with the Stage 2 boss) and
-`parts.ts`. Design studies: `tools/spritegen/units/bossC1/studies.ts`.
-All sprites have `pixelScale: 1`, key light top-left, selective `#0b0d1a` outline, and ramps from `assets/palettes/units.json`
-(`crane_gunmetal`, `crane_oxide`, `dark_metal`, `marking_yellow`, `core_amber`, plus `livery_red` / `livery_ivory` / `desert_tan`
-in the FX). No new ramps. Oblique lift is 0.4 screen px per model px of height, so the south walls show.
+`parts.ts`. Design studies: `tools/spritegen/units/bossC1/studies.ts`. All sprites have `pixelScale: 1`, key light
+top-left, selective `#0b0d1a` outline, and ramps from `assets/palettes/units.json` (`crane_gunmetal`, `crane_oxide`,
+`dark_metal`, `marking_yellow`, `core_amber`, plus `livery_red` / `livery_ivory` / `desert_tan` in the FX). No new
+ramps. Oblique lift is 0.4 screen px per model px of height, so the south walls show.
 
 Sim truth (read-only, `src/content/enemies.ts`): one hitbox of radius 18 px around the unit centre, and every bullet
 spawns at the unit centre. So the **turret pivot is the unit centre** and every direction frame is anchored on it.
@@ -39,7 +40,7 @@ The legacy tank has no separate turret id, so each set "replaces" its own base i
 - Lamps and glows: `v8b_c1_lamp_red_on|off`, `v8b_c1_lamp_amber_on`, `v8b_c1_glow_red|amber|lamp` (the glows are additive).
 
 The enemy path in `src/render/renderer.ts` (edits marked `b1`) asks for this overlay only when a v8 pack is loaded
-(`?v8art=1`) and the pack has the turret frames. The overlay draws in three layers:
+and the pack has the turret frames. The overlay draws in three layers:
 
 - `under`, before the hull: track dust.
 - `over`, after the hull: treads, damage, and the turret and gun shadow cast onto the deck and the ground.

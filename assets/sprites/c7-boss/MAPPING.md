@@ -6,7 +6,8 @@ orange (left) and a yellow (right) band on the nose, aft fuselage, tailplane and
 maroon airframe (`c7_maroon` ramp) with gunmetal nacelles, a glazed nose, a dorsal turret, a tail turret, twin fins
 and four engines each.
 
-Built by `node tools/spritegen/buildC7Boss.ts` from `tools/spritegen/units/bossC7/`:
+Built by `node tools/spritegen/buildC7Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c7-boss` (mandatory: a
+plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC7/`:
 
 | Source | Contents |
 |---|---|

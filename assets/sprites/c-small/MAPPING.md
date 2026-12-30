@@ -3,7 +3,7 @@
 Hand-authored, palette-indexed 1× logical-pixel grids (`tools/pixelmask/c-small/*.pm`), compiled by
 `node tools/pixelmask/compile-c-small.mjs`. Every entry has `pixelScale: 1`, an id prefixed `v8s_`, layer
 `L3_AirUnits`, `silhouette: true` (air shadow + hit flash), and colours taken only from `assets/palettes/units.json`.
-Loaded only with `?v8art=1` (listed in `assets/sprites/packs.json`).
+Listed in `assets/sprites/packs.json`.
 
 ## Authoring method
 
@@ -57,7 +57,7 @@ in the enemy-bullet band (hue 280–340 at S > 0.55, V > 0.55).
 
 ## q2 in-game pass (agents/graphics-review/wave3/q2/NOTES.md)
 
-Judged in game with `?v8art=1` and against the new-style terrain palettes. Three new ramps (appended to
+Judged in game and against the new-style terrain palettes. Three new ramps (appended to
 `assets/palettes/units.json`) replace the original body ramps; the masks are unchanged:
 - carrier ace `ace_navy` → `ace_cobalt`: navy was blue-on-blue on the Stage 3/7/8 dark sea weave.
 - aegis ace `aegis_obsidian` → `aegis_slate`: the obsidian field sank into the dark Stage 10 citadel ground.

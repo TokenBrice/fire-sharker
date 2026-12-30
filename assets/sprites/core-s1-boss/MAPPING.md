@@ -83,11 +83,7 @@ unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains o
 
 ## Renderer contract
 
-`BOSS_S1_VISUAL_SPEC` in `src/render/bossVisuals.ts` is `withCoreS1V8(legacy)`. With the flag off, every getter
-returns the legacy data unchanged; in-game captures with the flag off are byte-identical to the build before this
-pack.
-
-With `?v8art=1`:
+`BOSS_S1_VISUAL_SPEC` in `src/render/bossVisuals.ts` is `withCoreS1V8(legacy)`, which always applies this rig:
 - The turrets aim (`aimsAtPlayer: true`).
 - The rig has no hull-bound shadow pieces: the overlay draws the shadow.
 - Track ruts are drawn at ±92.

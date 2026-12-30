@@ -4,7 +4,8 @@ An armoured railway fortress traversing the chasm east-west on two trestles. Its
 segmented dome (lit crown top-left, deep shadow lower-right) on a low gunmetal chassis with red-oxide wing plates and
 engine house, hazard-striped buffer beams, two louvred radiator banks on the dome's shoulders, twin rail cannons on the
 gun deck, and on the right an outrigger cradle carrying the spur the gun-train car shuttles along.
-Built by `node tools/spritegen/buildC4Boss.ts` from `tools/spritegen/units/bossC4/`:
+Built by `node tools/spritegen/buildC4Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c4-boss` (mandatory: a
+plain build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC4/`:
 
 | Source | Contents |
 |---|---|

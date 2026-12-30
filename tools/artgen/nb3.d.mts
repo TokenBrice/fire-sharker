@@ -24,7 +24,7 @@ export function decodeImageAny(filePath: string): RgbaImg;
 export function cropToAlpha(img: RgbaImg, opts?: { alphaThreshold?: number; pad?: number }): RgbaImg;
 export function cropRect(img: RgbaImg, x: number, y: number, w: number, h: number): RgbaImg;
 export function floodKeyBackground(img: RgbaImg, opts?: { tol?: number; seedRgb?: readonly [number, number, number] | null }): RgbaImg;
-export function eliminateAllOrphans(img: RgbaImg, opts?: { maxPasses?: number }): RgbaImg;
+export function eliminateAllOrphans(img: RgbaImg, opts?: { maxPasses?: number; protectedMask?: ArrayLike<number | boolean> | null }): RgbaImg;
 export function chromaSalientSnap(
   img: RgbaImg,
   targetW: number,
@@ -61,7 +61,6 @@ export function fuseTrackLBossHull(
     maxColors?: number;
     lWeight?: number;
     chromaWeight?: number;
-    keepHoles?: boolean;
   },
 ): AssetAudit & { img: RgbaImg; rawIoU: number };
 export function extractDiffScarOverlay(
@@ -105,4 +104,14 @@ export function snapSeamlessPalette(
   },
 ): AssetAudit & { img: RgbaImg };
 export function recolorSpriteByRamps(img: RgbaImg, hexMap: Readonly<Record<string, string>>): RgbaImg;
-export function callNanoBanana3Api(opts?: Record<string, unknown>): Promise<{ images: { mimeType: string; buffer: Buffer }[]; rawMeta: { model: string; count: number } }>;
+export function callNanoBanana3Api(opts?: {
+  prompt?: string;
+  model?: string;
+  background?: string;
+  aspectRatio?: string;
+  imageSize?: string;
+  /** File paths, or in-memory images (default `image/png`). */
+  referenceImages?: readonly (string | { buffer: Uint8Array; mimeType?: string })[];
+  includeVisualMaps?: readonly string[];
+  timeoutMs?: number;
+}): Promise<{ images: { mimeType: string; buffer: Buffer }[]; rawMeta: { model: string; count: number } }>;

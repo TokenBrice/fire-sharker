@@ -9,12 +9,12 @@
 //      source `assets/ui/sources/wing-plaque-wpn_seeker.png` left-well feathers, mirrored symmetrically
 //      and 4-connected orphan-cleaned to 0 orphans!).
 //   3. Crisp per-weapon energy crest signature + the aircraft's ACTUAL 1x top-down in-game pixel sprite
-//      (`assets/ui/title/planes/wpn_*_p1.png`) centered with hard `#0b0d1a` drop-shadow lift so all 5
+//      (`assets/ui/title/planes/wpn_*_p1.png`) centered with hard `#0b0d1a` drop-shadow lift so all 6
 //      aircraft share one unified camera angle, frame template, and unmistakable in-game silhouette.
 //
 // Usage:
 //   node tools/uiart/build_wing_plaques.mjs          # deterministic rebuild + manifest
-//   node tools/uiart/build_wing_plaques.mjs --check  # verify committed PNGs + manifest byte-for-byte
+//   node tools/uiart/build_wing_plaques.mjs --check  # verify committed PNG pixels + manifest (no writes)
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

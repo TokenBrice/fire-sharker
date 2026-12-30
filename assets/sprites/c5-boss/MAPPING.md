@@ -2,7 +2,8 @@
 
 A giant armoured hovercraft fortress seen from above, riding a black rubber skirt on an air cushion. It is painted deep
 blue-grey, bone white and signal orange, so it stands clear of the olive military complex it fights over. Built by
-`node tools/spritegen/buildC5Boss.ts` from `tools/spritegen/units/bossC5/`:
+`node tools/spritegen/buildC5Boss.ts`, then `node tools/artgen/bosses/apply_nb3_boss.mjs c5-boss` (mandatory: a plain
+build drops the `nb3_sources/` art), from `tools/spritegen/units/bossC5/`:
 
 | Source | Contents |
 |---|---|
@@ -54,10 +55,9 @@ their travel. The test pins all of these against the sim definition.
 
 ## Renderer contract
 
-The overlay hook and `hulkWhole` are the ones introduced by b3, and this pack changes neither. With the flag off,
-the spec getters return the legacy data unchanged.
+The overlay hook and `hulkWhole` are the ones introduced by b3, and this pack changes neither.
 
-With `?v8art=1`:
+In this rig:
 - The pods aim (`aimsAtPlayer: true`).
 - The rig has no hull-bound shadow pieces: the overlay draws the shadow.
 - The core light is amber rather than cyan, because cyan would blend into the pilot's aqua shots.

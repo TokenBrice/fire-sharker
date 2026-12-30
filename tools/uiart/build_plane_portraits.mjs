@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Fire Sharker — Round 2 Shard R2-1A: 5 Heroic 3/4 Flight Deck Hangar Portraits Builder (56x38 1x RGBA).
+// Fire Sharker — Round 2 Shard R2-1A: 6 Heroic 3/4 Flight Deck Hangar Portraits Builder (56x38 1x RGBA).
 //
-// Generates & deterministically builds 5 bespoke 16-bit Japanese arcade 3/4 front-above hangar portraits
-// (plus deterministic P2 white/pale-steel + cyan-teal livery variants with exact 0-px alpha parity)
+// Generates & deterministically builds 6 bespoke 16-bit Japanese arcade 3/4 front-above hangar portraits
+// (one per weapon plane, plus deterministic D-100 P2 wingman livery variants with exact 0-px alpha parity)
 // sized at 56x38 1x so they render at exact integer `--px` scale (112x76 at 720p, 168x114 at 1080p)
 // inside `.fs-v8-plane-bay` (`height: calc(40 * var(--px))`) with ZERO clipping and ZERO overflow.
 //
@@ -13,16 +13,16 @@
 //   - `--snap`: Aspect-preserving snaps raw 1K NB3 portraits onto 56x38 1x transparent RGBA locked
 //     strictly to curated `units.json` ramps (<=32 colors, crisp #0b0d1a outer outline, 0 semi-alpha,
 //     0 forbidden magenta, 0 4-connected orphans), writes committed 1x P1 sources into
-//     `assets/ui/hangar/sources/`, rebuilds final P1 + P2 PNGs + `hangar.manifest.json`, and renders
+//     `assets/ui/portraits/sources/`, rebuilds final P1 + P2 PNGs + `portraits.manifest.json`, and renders
 //     a 4x QA contact sheet to `agents/graphics-review/nb3-raw/r2-w1-planes/qa_hangar_portraits.png`.
-//   - Default: Offline deterministic rebuild from committed `assets/ui/hangar/sources/` -> final PNGs
-//     + `hangar.manifest.json`.
-//   - `--check`: Offline byte-for-byte verification (never writes files, exits non-zero on mismatch).
+//   - Default: Offline deterministic rebuild from committed `assets/ui/portraits/sources/` -> final
+//     PNGs + `portraits.manifest.json`.
+//   - `--check`: Offline verification of decoded pixels + manifest (never writes files, exits non-zero on mismatch).
 //
 // Usage:
-//   GEMINI_API_KEY_FILE=... node tools/uiart/build_hangar_portraits.mjs --generate --snap
-//   node tools/uiart/build_hangar_portraits.mjs
-//   node tools/uiart/build_hangar_portraits.mjs --check
+//   GEMINI_API_KEY_FILE=... node tools/uiart/build_plane_portraits.mjs --generate --snap
+//   node tools/uiart/build_plane_portraits.mjs
+//   node tools/uiart/build_plane_portraits.mjs --check
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
