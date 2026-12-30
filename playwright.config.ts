@@ -1,4 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { requireDistIndex } from './tests/e2e/globalSetup';
+
+requireDistIndex();
 
 // `PLAYWRIGHT_PORT` lets parallel worktrees run the suite against their own `vite preview` server.
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 4173);

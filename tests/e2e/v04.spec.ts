@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { attachStrictCollectors } from './helpers';
 import type { SectorId } from '../../src/content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
 
@@ -7,45 +8,6 @@ const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 40 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 56 * 1024 * 1024;
 const FX_SCALE = 256;
-
-interface StrictCollectors {
-  readonly pageErrors: string[];
-  readonly consoleErrors: string[];
-  readonly failedRequests: string[];
-  readonly httpErrors: string[];
-  assertClean(): void;
-}
-
-function attachStrictCollectors(page: Page): StrictCollectors {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('requestfailed', (req) => {
-    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
-  });
-  page.on('response', (res) => {
-    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
-  });
-
-  return {
-    pageErrors,
-    consoleErrors,
-    failedRequests,
-    httpErrors,
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
-    },
-  };
-}
 
 async function waitForLayoutFrames(page: Page, frames = 2): Promise<void> {
   await page.evaluate(
@@ -134,7 +96,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   test('v04-P1: 5-Plane Flight Deck (1280x720 zero-scroll, weapon-bound plane cards, chassis rules, keyboard deck nav, zero Hangar & reducedFlash)', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -223,7 +185,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   test('v06-Flamer-Dodge: Launching sortie with wpn_flamer renders live combat (0 errors) & holding Shift activates HUD DODGE pill', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
@@ -258,7 +220,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   test('v04-P2: Flight Deck ProfileSaveV4 persistence (plane pick, 2P mode, Classic campaign, Arcade Pure) across reload & zero Hangar meta', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
@@ -331,7 +293,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   test('v04-P3: Clean Settings-Preserving V2->V4 IndexedDB Upgrade (legacy squadron_save archived verbatim, legacy checkpoint retired, settings verbatim)', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     // Serve a same-origin inert seed page so no app connection holds fire_sharker_db open while seeding DB-v2!
     await page.route('**/__seed_idb_v2', (route) =>
@@ -540,7 +502,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   }) => {
     test.skip(browserName !== 'chromium', 'Live WebGL2 combat buildcraft & 2P Refit Bay layout verified on Chromium');
     test.setTimeout(90_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -804,7 +766,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   }) => {
     test.skip(browserName !== 'chromium', 'Drop-In & Boss Practice live combat verification runs on Chromium');
     test.setTimeout(90_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -937,7 +899,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
   }) => {
     test.skip(browserName !== 'chromium', 'WebGL2 biome, VRAM, banner & Victory Dance gates run on Chromium');
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');

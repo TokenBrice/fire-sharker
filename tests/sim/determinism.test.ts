@@ -94,8 +94,49 @@ function expectRegularCheckpoints(result: Sector1BotResult): void {
   expect(result.replay.launchSpec.campaignMode).toBe('core');
 }
 
+function advanceDriver(driver: Sector1BotDriver, seed: number): void {
+  const { world } = driver;
+  if (world.phase === 'Playing') {
+    driver.step();
+    return;
+  }
+  // A full bay can enter the inline SWAP step without advancing the slot.
+  const pilot = world.refitOffer.pilots[0];
+  const { slotIndex, pendingSwapModuleId } = pilot;
+  const applied = driver.resolveOffer();
+  const stalled = world.phase === 'RefitOffer' && pilot.slotIndex === slotIndex && pilot.pendingSwapModuleId === pendingSwapModuleId;
+  if (!applied || stalled) {
+    throw new Error(`Stalled RefitOffer: ${world.players[0].weaponId} seed=${seed} tick=${world.tick} slot=${slotIndex}`);
+  }
+}
+
+function runLowHold(seed: number, weaponId: WeaponId) {
+  const driver = new Sector1BotDriver('lowHold', seed, weaponId);
+  const { world } = driver;
+  let minSeenY = Number.MAX_SAFE_INTEGER;
+  let stageKills = 0;
+  let stageTicks = 0;
+  let bossDefeatTick = 0;
+  while (world.tick < 20_000 && (world.phase === 'Playing' || world.phase === 'RefitOffer')) {
+    advanceDriver(driver, seed);
+    minSeenY = Math.min(minSeenY, world.players[0].y);
+    if (stageTicks === 0 && world.boss.active) {
+      stageTicks = world.tick;
+      stageKills = world.players[0].stats.kills;
+    }
+    if (bossDefeatTick === 0 && world.boss.defeated) bossDefeatTick = world.tick;
+  }
+  return { world, minSeenY, stageKills, stageTicks, bossDefeatTick };
+}
+
 describe('v0.7 determinism gate', () => {
-  it('produces bit-identical checkpoint hashes and finalStateHash across independent runs of the same seed', () => {
+  it('rejects a frozen RefitOffer with no applicable command', () => {
+    const driver = new Sector1BotDriver('lowHold', SEED);
+    driver.world.phase = 'RefitOffer';
+    expect(() => advanceDriver(driver, SEED)).toThrow('Stalled RefitOffer');
+  });
+
+  it('produces bit-identical checkpoint hashes and finalStateHash across independent runs of the same seed', { timeout: 120_000 }, () => {
     for (const run of [runBaselineBot, runMasteredBot]) {
       const first = run(SEED);
       const second = run(SEED);
@@ -111,7 +152,7 @@ describe('v0.7 determinism gate', () => {
     }
   });
 
-  it('JSON and FSHK binary codecs round-trip and verify against a fresh re-simulation', () => {
+  it('JSON and FSHK binary codecs round-trip and verify against a fresh re-simulation', { timeout: 120_000 }, () => {
     for (const run of [runBaselineBot, runMasteredBot]) {
       const { replay } = run(SEED);
       expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
@@ -253,7 +294,7 @@ describe('v0.7 determinism gate', () => {
     expect(replayC.refitOffer.pilots[0].moduleOptions).toEqual(offerC.refitOffer.pilots[0].moduleOptions);
   });
 
-  it('exports a compact golden replay JSON that re-verifies to the Node finalStateHash', () => {
+  it('exports a compact golden replay JSON that re-verifies to the Node finalStateHash', { timeout: 120_000 }, () => {
     const json = generateGoldenReplayJson();
     expect(generateGoldenReplayJson()).toBe(json);
     expect(json.length).toBeLessThan(120_000);
@@ -328,7 +369,7 @@ describe('v0.7 Sector 1 timing gate', () => {
         const driver = new Sector1BotDriver('mastered', seed, weaponId);
         while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer')) {
           driver.recordCheckpointDue();
-          if (!driver.resolveOffer()) driver.step();
+          advanceDriver(driver, seed);
         }
         expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
         // Guaranteed 5 stage Red Blimps (5 P icons, v0.9 e3) -> Lv 3+2 before Boss Colossus on the [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 4).
@@ -373,26 +414,7 @@ describe('v0.7 Sector 1 timing gate', () => {
       const stageKillRates: number[] = [];
       const bossFightTicks: number[] = [];
       for (const weaponId of FULL_SCREEN_TRINITY) {
-        const driver = new Sector1BotDriver('lowHold', seed, weaponId);
-        let minSeenY = Number.MAX_SAFE_INTEGER;
-        let stageKills = 0;
-        let stageTicks = 0;
-        let bossDefeatTick = 0;
-        while (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer') {
-          if (!driver.resolveOffer()) {
-            driver.step();
-            if (driver.world.players[0].y < minSeenY) minSeenY = driver.world.players[0].y;
-            if (stageTicks === 0 && driver.world.boss.active) {
-              stageTicks = driver.world.tick;
-              stageKills = driver.world.players[0].stats.kills;
-            }
-            if (bossDefeatTick === 0 && driver.world.boss.defeated) {
-              bossDefeatTick = driver.world.tick;
-            }
-          }
-          if (driver.world.tick >= 20_000) break;
-        }
-        const world = driver.world;
+        const { world, minSeenY, stageKills, stageTicks, bossDefeatTick } = runLowHold(seed, weaponId);
         const stageRate = stageKills / Math.max(1, stageTicks);
         stageKillRates.push(stageRate);
         bossFightTicks.push(Math.max(1, bossDefeatTick - stageTicks));
@@ -450,23 +472,11 @@ describe('v0.7 Sector 1 timing gate', () => {
     const LOW_HOLD_SPREAD_SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 777] as const;
     const spreadFights: number[] = [];
     for (const seed of LOW_HOLD_SPREAD_SEEDS) {
-      const driver = new Sector1BotDriver('lowHold', seed, 'wpn_spread');
-      let minSeenY = Number.MAX_SAFE_INTEGER;
-      let stageTicks = 0;
-      let bossDefeatTick = 0;
-      while (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer') {
-        if (!driver.resolveOffer()) {
-          driver.step();
-          if (driver.world.players[0].y < minSeenY) minSeenY = driver.world.players[0].y;
-          if (stageTicks === 0 && driver.world.boss.active) stageTicks = driver.world.tick;
-          if (bossDefeatTick === 0 && driver.world.boss.defeated) bossDefeatTick = driver.world.tick;
-        }
-        if (driver.world.tick >= 20_000) break;
-      }
+      const { world, minSeenY, stageTicks, bossDefeatTick } = runLowHold(seed, 'wpn_spread');
       expect(minSeenY, `lowHold spread seed ${seed} floor`).toBeGreaterThanOrEqual(LOW_HOLD_MIN_Y_FX);
-      expect(driver.world.phase, `lowHold spread seed ${seed}`).toBe('Victory');
-      expect(driver.world.boss.defeated, `lowHold spread seed ${seed}`).toBe(true);
-      expect(driver.world.boss.timedOut, `lowHold spread seed ${seed}`).toBe(false);
+      expect(world.phase, `lowHold spread seed ${seed}`).toBe('Victory');
+      expect(world.boss.defeated, `lowHold spread seed ${seed}`).toBe(true);
+      expect(world.boss.timedOut, `lowHold spread seed ${seed}`).toBe(false);
       spreadFights.push(Math.max(1, bossDefeatTick - stageTicks));
     }
     const sortedSpread = [...spreadFights].sort((a, b) => a - b);
@@ -492,13 +502,17 @@ describe('v0.7 Sector 1 timing gate', () => {
 
   // Golden Re-Freeze #2 (Phase 4D balance lock): the v0.7 `CONTENT_HASH` / `SIM_SCHEMA_VERSION = 6` / `ReplayFileV4`
   // trajectories, generated twice per sector for byte-exact repeatability before the frozen comparison.
-  it('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (Golden Re-Freeze #2)', () => {
+  it('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (Golden Re-Freeze #2)', { timeout: 120_000 }, () => {
     const actual: Record<string, number> = {};
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
       const jsonA = generateSectorGoldenReplayJson(sectorId);
       const jsonB = generateSectorGoldenReplayJson(sectorId);
       expect(jsonA, `${sectorId} byte-exact cross-run repeatability`).toBe(jsonB);
-      actual[sectorId] = decodeReplayJson(jsonA).finalStateHash;
+      const replay = decodeReplayJson(jsonA);
+      expect(replay.launchSpec.startSectorId, sectorId).toBe(sectorId);
+      expect(replay.launchSpec.campaignMode, sectorId).toBe('core');
+      expect(replay.inputs, `${sectorId} two inputs per tick for 1,000 ticks`).toHaveLength(2 * 1_000);
+      actual[sectorId] = replay.finalStateHash;
     }
     expect(Object.keys(actual)).toHaveLength(10);
     expect(actual).toEqual(GOLDEN_SECTOR_HASHES);
@@ -515,7 +529,7 @@ describe('v0.7 Sector 1 timing gate', () => {
       const replay = decodeReplayJson(jsonA);
       expect(replay.launchSpec.startSectorId, stageId).toBe(stageId);
       expect(replay.launchSpec.campaignMode, stageId).toBe('classic');
-      expect(replay.inputs.length, `${stageId} flew the full golden window`).toBeGreaterThan(0);
+      expect(replay.inputs, `${stageId} two inputs per tick for 1,000 ticks`).toHaveLength(2 * 1_000);
       actual[stageId] = replay.finalStateHash;
     }
     expect(actual).toEqual(GOLDEN_CLASSIC_STAGE_HASHES);

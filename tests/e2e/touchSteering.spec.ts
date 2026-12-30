@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { strictTest as test } from './helpers';
 import { INPUT_BIT as BIT, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '../../src/sim/constants';
 import { MAX_TRAVEL_TICKS } from '../../src/ui/hud/touchStickMath';
 

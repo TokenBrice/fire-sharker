@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { strictTest as test } from './helpers';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '../../src/content/weaponPlanes';
 
 test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 344, height: 720 } });

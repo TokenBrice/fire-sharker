@@ -52,6 +52,7 @@ import { NO_BAY_BOMB_CAPACITOR, NO_BAY_BOMB_SCORE, NO_BAY_BOMB_SCORE_SHIELD_FULL
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { spawnLeadIn, spawnEnemyFromEvent, type AnySpawnEventDef } from '@sim/systems/timeline';
+import { runHumanTelemetry } from './bots/balanceHarness';
 import { createCampaignWorld, createV07WorldInit } from './bots/campaignBots';
 
 /* ------------------------------------------------------------------ */
@@ -790,4 +791,17 @@ describe('v0.7 Release invariants — enemy_destructible_hangar radial fan & spl
     expect(membersChecked).toBeGreaterThan(300);
     expect(violations).toEqual([]);
   });
+});
+
+it('records one hit-to-kill duration per kill, including lethal first hits', () => {
+  const run = runHumanTelemetry({
+    preset: 'skilled',
+    seed: 7,
+    startSectorId: 'sec_1_emerald_foothills',
+    p1WeaponId: 'wpn_beam',
+    startWeaponLevel: 6,
+  });
+  const stats = Object.values(run.stages[0]!.enemyStats);
+  for (const stat of stats) expect(stat.hitToKillTicks, stat.enemyId).toHaveLength(stat.killed);
+  expect(stats.some((stat) => stat.hitToKillTicks.includes(1))).toBe(true);
 });

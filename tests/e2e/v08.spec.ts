@@ -154,7 +154,7 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     expect(s2Diag.atlasVramBytes, 'classic_s2 atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
     expect(s2Diag.totalVramBytes, 'classic_s2 total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
     expect(nonBulletLegacyLookups(s2Legacy), 'classic_s2 zero non-bullet legacy lookups on L1-L6').toEqual({});
-    const s2Shot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-classic-s2-canvas.png' });
+    const s2Shot = await page.locator(COMBAT_CANVAS).screenshot({ path: testInfo.outputPath('v08-classic-s2-canvas.png') });
     assertNonBlankPng(s2Shot, 'Classic Stage 2 canvas');
 
     // 4. Core Sector 1: stage tile terrain, zero legacy lookups, VRAM envelope, non-blank canvas screenshot.
@@ -196,7 +196,7 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     expect(coreDiag.atlasVramBytes, 'sec_1_emerald_foothills atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
     expect(coreDiag.totalVramBytes, 'sec_1_emerald_foothills total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
     expect(nonBulletLegacyLookups(coreLegacy), 'sec_1_emerald_foothills zero non-bullet legacy lookups on L1-L6').toEqual({});
-    const coreShot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-core-s1-canvas.png' });
+    const coreShot = await page.locator(COMBAT_CANVAS).screenshot({ path: testInfo.outputPath('v08-core-s1-canvas.png') });
     assertNonBlankPng(coreShot, 'Core Sector 1 canvas');
 
     // 5. Core Sector 1 boss segment: boss active, exact lazy packs, VRAM <= 40/56 MB, zero non-bullet legacy lookups.

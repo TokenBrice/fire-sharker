@@ -7,8 +7,9 @@
  *     finish AFTER Core S5's packs and BEFORE Core S5's tile-kit map JSON lands.
  *  2. Abort-to-title -> new sortie & Core <-> Classic switch while an outgoing stage's PNGs resolve late.
  */
-import { readFileSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, type Page } from '@playwright/test';
+import { strictTest as test } from './helpers';
 
 const PACKS_JSON = JSON.parse(
   readFileSync(new URL('../../assets/sprites/packs.json', import.meta.url), 'utf8'),
@@ -18,17 +19,68 @@ function expectedPacks(sectorId: string): string[] {
   return [...PACKS_JSON.corePacks, ...(PACKS_JSON.stagePacks[sectorId] ?? [])].sort();
 }
 
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  resolve(value: T): void;
+// Vite emits generic sheet/landmarks filenames. Resolve the hash from each pack's own chunk.
+const assets = new URL('../../dist/assets/', import.meta.url);
+const files = readdirSync(assets);
+function packPng(pack: string): string {
+  const chunk = files.find((name) => name.startsWith(`pack-${pack}-`) && name.endsWith('.js'));
+  const png = chunk && readFileSync(new URL(chunk, assets), 'utf8').match(/(?:sheet|landmarks)-[\w-]+\.png/)?.[0];
+  if (!png) throw new Error(`Missing built PNG for ${pack}`);
+  return '/assets/' + png;
 }
 
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+const S8 = [packPng('c8-boss'), packPng('classic_s8-landmarks')];
+const S5 = [packPng('core-s5-boss'), packPng('core_s5-landmarks')];
+
+async function holdRequests(page: Page, matches: (url: URL) => boolean) {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Set<string>();
+  await page.route(matches, async (route) => {
+    held.add(new URL(route.request().url()).pathname);
+    await pending;
+    await route.fallback();
   });
-  return { promise, resolve };
+  return { held, release };
+}
+
+type DecodeWindow = Window & { decodedPngs?: Set<string> };
+
+// Observe the actual renderer's Response.blob -> createImageBitmap path without re-fetching the PNGs.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const decoded = new Set<string>();
+    (window as DecodeWindow).decodedPngs = decoded;
+    const paths = new WeakMap<Blob, string>();
+    const blob = Response.prototype.blob;
+    Response.prototype.blob = async function () {
+      const data = await blob.call(this);
+      if (this.url) paths.set(data, new URL(this.url).pathname);
+      return data;
+    };
+    window.createImageBitmap = new Proxy(window.createImageBitmap, {
+      async apply(target, receiver, args) {
+        const bitmap = await Reflect.apply(target, receiver, args);
+        const path = paths.get(args[0]);
+        if (path) decoded.add(path);
+        return bitmap;
+      },
+    });
+  });
+});
+
+async function waitForPngs(page: Page, paths: string[], start: () => void | Promise<void>): Promise<void> {
+  const responses = paths.map(async (path) => {
+    const response = await page.waitForResponse(path, { timeout: 10_000 });
+    expect(response.ok(), path).toBe(true);
+    expect(await response.finished(), path).toBeNull();
+  });
+  await Promise.all([...responses, start()]);
+  await page.waitForFunction(
+    (expected) => expected.every((path) => (window as DecodeWindow).decodedPngs?.has(path)),
+    paths,
+    { timeout: 10_000 },
+  );
 }
 
 async function waitForCombat(page: Page, sectorId: string, minTick = 10): Promise<void> {
@@ -46,53 +98,11 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
   test('overlapping Classic S8 -> Core S5 load with late S8 PNGs still mounts every Core S5 pack, tile kit, and 0 errors', async ({
     page,
   }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-    });
-
-    let phase: 'warm' | 'A' | 'C' | 'done' = 'warm';
-    const releaseA = deferred<void>();
-    const releaseCMap = deferred<void>();
-    const aRoutesIntercepted: string[] = [];
-    const cMapIntercepted = deferred<void>();
-    const cPngsDone = deferred<void>();
-    let cPngCount = 0;
-    let aFinishedCount = 0;
-    const allAFinished = deferred<void>();
-
-    await page.route('**/assets/**', async (route) => {
-      const url = route.request().url();
-      const file = url.split('/').pop() ?? url;
-      if (phase === 'A' && /^(sheet|landmarks)-[^/]+\.png$/.test(file)) {
-        aRoutesIntercepted.push(file);
-        await releaseA.promise;
-        await route.continue();
-        aFinishedCount++;
-        if (aFinishedCount >= aRoutesIntercepted.length) allAFinished.resolve();
-        return;
-      }
-      if (phase === 'C' && /^core_s5-[^/]+\.json$/.test(file)) {
-        cMapIntercepted.resolve();
-        await releaseCMap.promise;
-        await route.continue();
-        return;
-      }
-      if (phase === 'C' && /^(sheet|landmarks)-[^/]+\.png$/.test(file)) {
-        await route.continue();
-        cPngCount++;
-        if (cPngCount >= 2) cPngsDone.resolve();
-        return;
-      }
-      await route.continue();
-    });
-
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__), undefined, { timeout: 20_000 });
 
-    // Warm shared packs on classic_s10 so only classic_s8's unique boss/landmark PNGs are fetched in phase A.
+    // Warm shared packs before stalling Classic S8's unique boss and landmark PNGs.
     await page.evaluate(() => {
       window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
@@ -104,42 +114,36 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
     });
     await waitForCombat(page, 'classic_s10', 8);
 
-    // Phase A: request classic_s8 (its unique PNGs are held by releaseA).
-    phase = 'A';
-    await page.evaluate(() => {
-      window.__FIRE_SHARKER__!.startDirectCombat({
-        mode: 'solo',
-        weapon: 'wpn_spread',
-        sectorId: 'classic_s8',
-        maxSectorIndex: 9,
-        seed: 7,
+    const s8 = await holdRequests(page, (url) => S8.includes(url.pathname));
+    const map = await holdRequests(page, (url) => /^\/assets\/core_s5-[\w-]+\.json$/.test(url.pathname));
+    try {
+      await page.evaluate(() => {
+        window.__FIRE_SHARKER__!.startDirectCombat({
+          mode: 'solo',
+          weapon: 'wpn_spread',
+          sectorId: 'classic_s8',
+          maxSectorIndex: 9,
+          seed: 7,
+        });
       });
-    });
-    await expect.poll(() => aRoutesIntercepted.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+      await expect.poll(() => s8.held, { timeout: 10_000 }).toEqual(new Set(S8));
 
-    // Phase C: immediately supersede with Core S5 while A's PNGs are still in flight.
-    phase = 'C';
-    await page.evaluate(() => {
-      window.__FIRE_SHARKER__!.startDirectCombat({
-        mode: 'solo',
-        weapon: 'wpn_spread',
-        sectorId: 'sec_5_frostbound_perimeter',
-        maxSectorIndex: 4,
-        seed: 7,
-      });
-    });
-
-    // Wait for C's map JSON to be intercepted and both of C's unique PNGs to finish first.
-    await cMapIntercepted.promise;
-    await cPngsDone.promise;
-    // Flush two animation frames so C's pack decode microtasks settle, then release A's PNGs so A completes AFTER C's packs.
-    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-    releaseA.resolve();
-    await allAFinished.promise;
-    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-    // Now let C's tile-kit map JSON complete so C's executeSectorSwap runs AFTER A finished!
-    phase = 'done';
-    releaseCMap.resolve();
+      // S5 decodes first. Keep its tile map pending until both superseded S8 packs finish.
+      await waitForPngs(page, S5, () => page.evaluate(() => {
+        window.__FIRE_SHARKER__!.startDirectCombat({
+          mode: 'solo',
+          weapon: 'wpn_spread',
+          sectorId: 'sec_5_frostbound_perimeter',
+          maxSectorIndex: 4,
+          seed: 7,
+        });
+      }));
+      await expect.poll(() => map.held.size, { timeout: 10_000 }).toBe(1);
+      await waitForPngs(page, S8, s8.release);
+    } finally {
+      s8.release();
+      map.release();
+    }
 
     await waitForCombat(page, 'sec_5_frostbound_perimeter', 10);
     await page.evaluate(() => {
@@ -161,7 +165,6 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
       };
     });
 
-    expect(errors, 'zero pageerror / console.error').toEqual([]);
     expect(diag.activeSectorId).toBe('sec_5_frostbound_perimeter');
     expect(diag.stageTileTerrainActive).toBe(true);
     expect(diag.v8LoadedPacks).toEqual(expectedPacks('sec_5_frostbound_perimeter'));
@@ -172,25 +175,6 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
   test('abort-to-title -> new sortie and Core <-> Classic switch while outgoing loads complete late', async ({
     page,
   }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-    });
-
-    let delayS8 = false;
-    const releaseS8 = deferred<void>();
-    let s8Intercepted = 0;
-
-    await page.route('**/assets/**', async (route) => {
-      const file = route.request().url().split('/').pop() ?? '';
-      if (delayS8 && /^(sheet|landmarks)-[^/]+\.png$/.test(file)) {
-        s8Intercepted++;
-        await releaseS8.promise;
-      }
-      await route.continue();
-    });
-
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__), undefined, { timeout: 20_000 });
@@ -207,38 +191,41 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
     });
     await waitForCombat(page, 'classic_s1', 8);
 
-    delayS8 = true;
-    await page.evaluate(() => {
-      window.__FIRE_SHARKER__!.startDirectCombat({
-        mode: 'solo',
-        weapon: 'wpn_flamer',
-        sectorId: 'classic_s8',
-        maxSectorIndex: 9,
-        seed: 7,
+    const s8 = await holdRequests(page, (url) => S8.includes(url.pathname));
+    try {
+      await page.evaluate(() => {
+        window.__FIRE_SHARKER__!.startDirectCombat({
+          mode: 'solo',
+          weapon: 'wpn_flamer',
+          sectorId: 'classic_s8',
+          maxSectorIndex: 9,
+          seed: 7,
+        });
       });
-    });
-    await expect.poll(() => s8Intercepted, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
-    delayS8 = false;
+      await expect.poll(() => s8.held, { timeout: 10_000 }).toEqual(new Set(S8));
 
-    // Abort to Flight Deck via Pause menu (disposes renderer while S8 PNGs are still pending).
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
-    await page.getByTestId('pause-abort').click();
-    await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
-    await page.getByTestId('pause-confirm-yes').click();
-    await expect(page.getByTestId('flight-deck')).toBeVisible({ timeout: 10_000 });
+      // Abort to Flight Deck via Pause menu (disposes renderer while S8 PNGs are still pending).
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
+      await page.getByTestId('pause-abort').click();
+      await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
+      await page.getByTestId('pause-confirm-yes').click();
+      await expect(page.getByTestId('flight-deck')).toBeVisible({ timeout: 10_000 });
 
-    // 2. Start a fresh Core S2 sortie while releasing S8's stale PNGs mid-boot.
-    await page.evaluate(() => {
-      window.__FIRE_SHARKER__!.startDirectCombat({
-        mode: 'solo',
-        weapon: 'wpn_spread',
-        sectorId: 'sec_2_azure_armada',
-        maxSectorIndex: 5,
-        seed: 7,
+      // 2. Start a fresh Core S2 sortie while releasing S8's stale PNGs mid-boot.
+      await page.evaluate(() => {
+        window.__FIRE_SHARKER__!.startDirectCombat({
+          mode: 'solo',
+          weapon: 'wpn_spread',
+          sectorId: 'sec_2_azure_armada',
+          maxSectorIndex: 5,
+          seed: 7,
+        });
       });
-    });
-    releaseS8.resolve();
+      await waitForPngs(page, S8, s8.release);
+    } finally {
+      s8.release();
+    }
     await waitForCombat(page, 'sec_2_azure_armada', 15);
 
     const coreDiag = await page.evaluate(() => {
@@ -276,6 +263,5 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
     expect(classicDiag.active).toBe('classic_s2');
     expect(classicDiag.tile).toBe(true);
     expect(classicDiag.packs).toEqual(expectedPacks('classic_s2'));
-    expect(errors, 'zero pageerror / console.error').toEqual([]);
   });
 });

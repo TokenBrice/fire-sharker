@@ -11,6 +11,7 @@
  *   - Pause -> Abort returns straight to the Flight Deck (zero Hangar).
  */
 import { test, expect, type Page } from '@playwright/test';
+import { attachStrictCollectors } from './helpers';
 import { WEAPON_PLANES } from '../../src/content/weaponPlanes';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
@@ -32,49 +33,6 @@ const ROM_CONTROL_TEST_IDS: readonly string[] = [
   'classic-rom-ext-hint',
   'classic-rom-status',
 ];
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Strict collectors (0 pageerror / 0 console.error / 0 failed requests / 0 HTTP >= 400)
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface StrictCollectors {
-  readonly pageErrors: string[];
-  readonly consoleErrors: string[];
-  readonly failedRequests: string[];
-  readonly httpErrors: string[];
-  assertClean(): void;
-}
-
-function attachStrictCollectors(page: Page): StrictCollectors {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('requestfailed', (req) => {
-    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
-  });
-  page.on('response', (res) => {
-    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
-  });
-
-  return {
-    pageErrors,
-    consoleErrors,
-    failedRequests,
-    httpErrors,
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
-    },
-  };
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Layout helpers
@@ -411,7 +369,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
   test('v06-P1: Flight Deck zero-overflow @1280x800 & 820x640 · Volt Wasp NO BAY chassis · live combat 0/0 NO BAY · Shift DODGE · Pause PRECISION DODGE', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await bootFlightDeck(page);
@@ -495,7 +453,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
   test('v06-P2: Flight Deck boots with Classic 10-Stage immediately UNLOCKED (zero ROM controls) · Enter on either campaign pill switches campaignMode without a sortie · active pill, zero overflow & >= 11px typography @1280x720 / 1920x1080 / 820x640', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await page.setViewportSize({ width: 1280, height: 720 });
     await bootFlightDeck(page);
 
@@ -557,7 +515,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     page,
   }) => {
     test.setTimeout(90_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await page.setViewportSize({ width: 1280, height: 720 });
     await bootFlightDeck(page);
     await assertClassicAlwaysUnlocked(page);
@@ -628,7 +586,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     page,
   }) => {
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await page.setViewportSize({ width: 1280, height: 720 });
     await bootFlightDeck(page);
 

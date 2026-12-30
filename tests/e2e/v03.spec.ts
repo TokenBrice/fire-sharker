@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { strictTest as test } from './helpers';
 import type { WeaponId } from '../../src/content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
 import type { ColorBlindMode } from '../../src/content/saveTypes';
@@ -18,12 +19,6 @@ const PLANE_MIN_DIFF_PIXELS = 120;
 const AIR_SHADOW_OFFSET_X = 22;
 const AIR_SHADOW_OFFSET_Y = 26;
 
-interface ErrorCollector {
-  readonly pageErrors: string[];
-  readonly consoleErrors: string[];
-  assertClean(): void;
-}
-
 interface CanvasPixelAudit {
   readonly width: number;
   readonly height: number;
@@ -33,25 +28,6 @@ interface CanvasPixelAudit {
 
 interface PatchAudit extends CanvasPixelAudit {
   readonly bytes: readonly number[];
-}
-
-function attachErrorCollector(page: Page): ErrorCollector {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      consoleErrors.push(msg.text());
-    }
-  });
-  return {
-    pageErrors,
-    consoleErrors,
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-    },
-  };
 }
 
 async function waitForLayoutFrames(page: Page, frames = 2): Promise<void> {
@@ -254,13 +230,7 @@ async function cycleSettingRowTo(page: Page, rowTestId: string, expectedLabel: s
 }
 
 test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates', () => {
-  test('v03-G1: Organic Gorge, Shark Fire, HUD Swap Cue & Multi-Resolution Fit (1280x720 & 1920x1080)', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
-    const errors = attachErrorCollector(page);
-
+  test('v03-G1: Organic Gorge, Shark Fire, HUD Swap Cue & Multi-Resolution Fit (1280x720 & 1920x1080)', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1&graphics=high');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
@@ -318,7 +288,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     await expect(page.getByTestId('hud-swap-cue-p1')).toHaveCount(0);
     await expect(page.getByTestId('hud-loadout-p1')).not.toContainText('NO SECONDARY');
 
-    await page.screenshot({ path: 'test-results/v03-gorge-flame-1280x720.png' });
+    await page.screenshot({ path: testInfo.outputPath('v03-gorge-flame-1280x720.png') });
 
     // Keep P1 invulnerable during the deterministic capture sequence.
     await page.evaluate(() => {
@@ -366,23 +336,16 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     });
     await waitForLayoutFrames(page, 1);
 
-    await page.screenshot({ path: 'test-results/v03-gorge-flame-1920x1080.png' });
+    await page.screenshot({ path: testInfo.outputPath('v03-gorge-flame-1920x1080.png') });
 
     await page.evaluate(() => {
       window.__FIRE_SHARKER__!.dispatchTestKey('KeyZ', false);
     });
     await waitForLayoutFrames(page, 2);
-
-    errors.assertClean();
   });
 
-  test('v03-G2: Boss Colossus, Emerald Beam, Air Shadow Over Deck & ARMOR BROKEN! Molten Reactor (1280x720 & 1920x1080)', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
+  test('v03-G2: Boss Colossus, Emerald Beam, Air Shadow Over Deck & ARMOR BROKEN! Molten Reactor (1280x720 & 1920x1080)', async ({ page }, testInfo) => {
     test.setTimeout(90_000);
-    const errors = attachErrorCollector(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1&graphics=high');
@@ -501,7 +464,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G2 Boss beam shadow @ 1280x720');
     await pinAndAssertBossDeckShadow('v03-G2 @ 1280x720');
-    await page.screenshot({ path: 'test-results/v03-boss-beam-shadow-1280x720.png' });
+    await page.screenshot({ path: testInfo.outputPath('v03-boss-beam-shadow-1280x720.png') });
 
     // Capture the same Boss shadow + Emerald Beam showcase at 1920x1080.
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -514,7 +477,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G2 Boss beam shadow @ 1920x1080');
     await pinAndAssertBossDeckShadow('v03-G2 @ 1920x1080');
-    await page.screenshot({ path: 'test-results/v03-boss-beam-shadow-1920x1080.png' });
+    await page.screenshot({ path: testInfo.outputPath('v03-boss-beam-shadow-1920x1080.png') });
 
     // Return to 1280x720, dismantle all 4 Boss turrets + damage core to 35% HP -> ARMOR BROKEN!
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -612,15 +575,10 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     expect(diagBroken.shaderFallback).toBe(false);
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G2 Boss armor broken @ 1280x720');
-    await page.screenshot({ path: 'test-results/v03-boss-armor-broken-1280x720.png' });
-
-    errors.assertClean();
+    await page.screenshot({ path: testInfo.outputPath('v03-boss-armor-broken-1280x720.png') });
   });
 
-  test('v03-G3: All 6 Distinct Weapon-Bound Planes at Fixed Pose (1280x720)', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
-    const errors = attachErrorCollector(page);
-
+  test('v03-G3: All 6 Distinct Weapon-Bound Planes at Fixed Pose (1280x720)', async ({ page }, testInfo) => {
     // Picking the weapon IS picking the plane: every plane has its own chassis sprite + callsign.
     const planes: ReadonlyArray<{
       readonly id: WeaponId;
@@ -712,7 +670,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       expect(patch.brightPixels, `${plane.shortName} patch bright pixels`).toBeGreaterThan(20);
       patches.set(plane.shortName, patch);
 
-      await page.screenshot({ path: `test-results/v03-plane-${plane.shortName}-1280x720.png` });
+      await page.screenshot({ path: testInfo.outputPath(`v03-plane-${plane.shortName}-1280x720.png`) });
     }
 
     // Confirm ALL 6 planes produce substantially distinct 64x64 ship-centered crops
@@ -730,17 +688,10 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
         ).toBeGreaterThanOrEqual(PLANE_MIN_DIFF_PIXELS);
       }
     }
-
-    errors.assertClean();
   });
 
-  test('v03-G4: Default Auto->Balanced SwiftShader Cap, Graphics/Scaling Persistence & URL Precedence, and All 4 CVD/HC Modes Over Live Boss (1280x720)', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
+  test('v03-G4: Default Auto->Balanced SwiftShader Cap, Graphics/Scaling Persistence & URL Precedence, and All 4 CVD/HC Modes Over Live Boss (1280x720)', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
-    const errors = attachErrorCollector(page);
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
@@ -778,7 +729,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     expect(defaultDiag.shaderFallback).toBe(false);
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G4 default auto/balanced Boss');
-    await page.screenshot({ path: 'test-results/v03-default-balanced-1280x720.png' });
+    await page.screenshot({ path: testInfo.outputPath('v03-default-balanced-1280x720.png') });
 
     // 2. Open Pause settings, switch GRAPHICS -> RETRO and SCALING -> INTEGER, reload & verify persistence.
     await page.getByTestId('btn-pause').click();
@@ -909,10 +860,10 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       readonly label: string;
       readonly screenshotPath: string | null;
     }> = [
-      { mode: 'deuteranopia', label: 'DEUTERANOPIA', screenshotPath: 'test-results/v03-boss-deuteranopia-1280x720.png' },
+      { mode: 'deuteranopia', label: 'DEUTERANOPIA', screenshotPath: testInfo.outputPath('v03-boss-deuteranopia-1280x720.png') },
       { mode: 'protanopia', label: 'PROTANOPIA', screenshotPath: null },
       { mode: 'tritanopia', label: 'TRITANOPIA', screenshotPath: null },
-      { mode: 'high_contrast', label: 'HIGH CONTRAST', screenshotPath: 'test-results/v03-boss-highcontrast-1280x720.png' },
+      { mode: 'high_contrast', label: 'HIGH CONTRAST', screenshotPath: testInfo.outputPath('v03-boss-highcontrast-1280x720.png') },
     ];
 
     for (const entry of cvdModes) {
@@ -959,17 +910,10 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
         window.__FIRE_SHARKER__!.dispatchTestKey('KeyZ', false);
       });
     }
-
-    errors.assertClean();
   });
 
-  test('v08-P0.5: presentation policy table at every listed viewport on software WebGL (default auto -> balanced)', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'presentation gates run in Chromium WebGL2 (SwiftShader)');
+  test('v08-P0.5: presentation policy table at every listed viewport on software WebGL (default auto -> balanced)', async ({ page }) => {
     test.setTimeout(90_000);
-    const errors = attachErrorCollector(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');
@@ -1014,7 +958,5 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       expect(pres.rendering, `${w}x${h} CSS scaling`).toBe(Number.isInteger(scale) ? 'pixelated' : 'auto');
       await assertNoDocumentOverflow(page);
     }
-
-    errors.assertClean();
   });
 });

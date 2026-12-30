@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
+import { strictTest as test } from './helpers';
 import { INPUT_BIT } from '../../src/sim/constants';
 
 test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 344, height: 720 } });

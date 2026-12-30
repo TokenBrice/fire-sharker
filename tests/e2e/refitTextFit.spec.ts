@@ -12,7 +12,8 @@
 // bay screenshots there). The fast Vitest guard (`tests/content/refitCardText.test.ts`) replays every card against
 // these limits with the pixel font's glyph advances (`REFIT_TEXT_SLOTS` in tests/content/refitCardTextFit.ts).
 import { writeFileSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { strictTest as test } from './helpers';
 import { WEAPON_UPGRADES, type WeaponUpgradeId } from '../../src/content/weaponUpgrades';
 import { SYSTEM_MODULE_ORDER, MAX_SYSTEM_MODULES, type SystemModuleId } from '../../src/content/systemModules';
 

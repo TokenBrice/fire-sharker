@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { attachStrictCollectors } from './helpers';
 import type { SectorId } from '../../src/content/types';
 import { decodeReplayJson } from '../../src/sim/replay';
 import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from '../sim/bots/campaignBots';
@@ -55,49 +56,6 @@ const ALL_SECTORS: readonly SectorId[] = [
   'sec_9_iron_bastion',
   'sec_10_apex_overlord',
 ];
-
-interface StrictCollectors {
-  readonly pageErrors: string[];
-  readonly consoleErrors: string[];
-  readonly failedRequests: string[];
-  readonly httpErrors: string[];
-  assertClean(): void;
-}
-
-function attachStrictCollectors(page: Page): StrictCollectors {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      consoleErrors.push(msg.text());
-    }
-  });
-  page.on('requestfailed', (req) => {
-    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
-  });
-  page.on('response', (res) => {
-    if (res.status() >= 400) {
-      httpErrors.push(`${res.status()} ${res.url()}`);
-    }
-  });
-
-  return {
-    pageErrors,
-    consoleErrors,
-    failedRequests,
-    httpErrors,
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
-    },
-  };
-}
 
 async function waitForLayoutFrames(page: Page, frames = 2): Promise<void> {
   await page.evaluate(
@@ -237,7 +195,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     });
   });
   test('v10-G1: Cross-engine 10-sector bit-identical determinism (Node vs Chromium & Firefox)', async ({ page }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     const sectorReplays = buildSectorReplays();
 
     await page.goto('/');
@@ -268,7 +226,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
   // Expected values are read live from `GOLDEN_SECTOR_HASHES`, so Golden Re-Freeze #1 (Wave 3.3) only has
   // to update `tests/sim/bots/campaignBots.ts` — nothing in this spec.
   test('v10-G1-Frozen: All 10 sectors match the frozen GOLDEN_SECTOR_HASHES in Node, Chromium & Firefox', async ({ page }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     const sectorReplays = buildSectorReplays();
 
     await page.goto('/');
@@ -293,10 +251,10 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
   test('v10-G3: Flight Deck SORTIE TYPE, Threat 3 launch, Abort to Flight Deck & six-zone keyboard navigation', async ({
     page,
     browserName,
-  }) => {
+  }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Flight Deck layout/interaction gates run on Chromium');
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -347,7 +305,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
     await assertMinVisibleFontSize(page, 11);
-    await page.screenshot({ path: 'test-results/v10-flightdeck-sortie-types.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-flightdeck-sortie-types.png') });
 
     // Check 1920x1080 Flight Deck fit with Threat Rank 3 selected too.
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -413,9 +371,9 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
   test('v10-G4: Drop-In Act III par build (Doctrine Kit at tick 0, zero modals, Sector 5, maxWeaponLevel=6)', async ({
     page,
     browserName,
-  }) => {
+  }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Drop-In par build & HUD verification runs on Chromium');
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -439,7 +397,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     await page.evaluate(() => window.__FIRE_SHARKER__!.selectWeapon(0, 'wpn_spread'));
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
-    await page.screenshot({ path: 'test-results/v10-dropin-flightdeck.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-dropin-flightdeck.png') });
     await page.getByTestId('weapon-wpn_spread').click();
 
     // Zero tick-0 modals: the par build + Doctrine Kit are injected, combat starts immediately.
@@ -493,10 +451,10 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
   test('v10-G5: Boss Practice Phase 2 zero-profile-diff & banked Campaign checkpoint preservation', async ({
     page,
     browserName,
-  }) => {
+  }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Boss Practice persistence & debrief verification runs on Chromium');
     test.setTimeout(90_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -616,7 +574,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     await assertNoDocumentOverflow(page);
     await assertNoModalOverflow(page, '[data-testid="debrief-overlay"]', 'boss practice debrief overlay');
     await assertNoModalOverflow(page, '[data-testid="debrief-overlay"] .fs-modal-card', 'boss practice debrief card');
-    await page.screenshot({ path: 'test-results/v10-boss-practice-debrief.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-boss-practice-debrief.png') });
 
     // Return to the Flight Deck, reload, and assert a byte-identical reward profile + intact checkpoint!
     await page.getByTestId('debrief-flight-deck').click();
@@ -636,10 +594,10 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
   test('v10-G2: All 10 biomes live WebGL2 smoke, VRAM <= 40/56 MB (v0.8 sentinel), S4 Dual-Core Boss & S6 Airborne Otakebi', async ({
     page,
     browserName,
-  }) => {
+  }, testInfo) => {
     test.skip(browserName !== 'chromium', 'WebGL2 biome, VRAM & boss visual gates run on Chromium');
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');
@@ -754,7 +712,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
       waitForBoss: false,
       label: 'S2 Azure Armada',
     });
-    await page.screenshot({ path: 'test-results/v10-s2-ocean.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-s2-ocean.png') });
 
     // 2. Sector 3 — Foundry Rail Corridor (steel tracks, slag troughs, rail corridor).
     await mountSector({
@@ -764,7 +722,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
       waitForBoss: false,
       label: 'S3 Foundry Rail Corridor',
     });
-    await page.screenshot({ path: 'test-results/v10-s3-foundry.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-s3-foundry.png') });
 
     // 3. Sector 4 — Scorched Dune Bastion + Dual-Core Twin-Hull Leviathan.
     const s4Diag = await mountSector({
@@ -806,7 +764,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     await expect(core0).toHaveAttribute('data-armor', 'broken', { timeout: 5_000 });
     await expect(core1).toHaveAttribute('data-armor', 'active');
     await waitForLayoutFrames(page, 2);
-    await page.screenshot({ path: 'test-results/v10-s4-dune-boss.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-s4-dune-boss.png') });
 
     // 4. Sector 5 — Frostbound Perimeter + Cryo-Carrier.
     const s5Diag = await mountSector({
@@ -819,7 +777,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     expect(s5Diag.airBossVisibleSprites, 'S5 ground boss must not render on L3_AirBoss').toBe(0);
     await expect(page.getByTestId('boss-bar')).toBeVisible();
     await expect(page.getByTestId('boss-core-hp')).toBeVisible();
-    await page.screenshot({ path: 'test-results/v10-s5-arctic.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-s5-arctic.png') });
 
     // 5. Sector 6 — Sky Citadel + Airborne Otakebi (`L3_AirBoss` active, dormant `PH2` pills, in-field boss bar).
     const s6Diag = await mountSector({
@@ -844,7 +802,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
     await expect(dormantPills.nth(1)).toHaveAttribute('data-state', 'dormant');
     await expect(dormantPills.nth(1)).toContainText('PH2');
 
-    await page.screenshot({ path: 'test-results/v10-s6-otakebi.png' });
+    await page.screenshot({ path: testInfo.outputPath('v10-s6-otakebi.png') });
 
     // Jump directly to the boss segment for the remaining biomes.
     for (const [index, sectorId] of ALL_SECTORS.entries()) {

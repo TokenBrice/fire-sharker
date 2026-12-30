@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { strictTest as test } from './helpers';
 import type { WeaponId } from '../../src/content/types';
 import { FX_SCALE, INPUT_BIT, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '../../src/sim/constants';
 

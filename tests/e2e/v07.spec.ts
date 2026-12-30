@@ -8,6 +8,7 @@
 //   v07-E6  Arcade Pure suppresses every Refit (crate + post-boss bay)
 //   v07-E7  Classic 10-Stage boots Stage 1 AIRBASE ASSAULT takeoff (9 Refit pauses)
 import { test, expect, type Page } from '@playwright/test';
+import { attachStrictCollectors } from './helpers';
 import type { WeaponId } from '../../src/content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
 import { MAX_SYSTEM_MODULES, SYSTEM_MODULE_ORDER, SYSTEM_MODULES, isActiveModule, moduleMaskBit, type SystemModuleId } from '../../src/content/systemModules';
@@ -36,33 +37,6 @@ const TITLE_ZONE_ORDER = ['top', 'mode', 'campaign', 'submode', 'deck', 'launch'
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
 /* ------------------------------------------------------------------ */
-
-interface StrictCollectors {
-  assertClean(): void;
-}
-
-function attachStrictCollectors(page: Page): StrictCollectors {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('requestfailed', (req) => failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`));
-  page.on('response', (res) => {
-    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
-  });
-  return {
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
-    },
-  };
-}
 
 async function waitForLayoutFrames(page: Page, frames = 2): Promise<void> {
   await page.evaluate(
@@ -327,7 +301,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     test(`v07-E1-V${legacy.version}: non-destructive V${legacy.version} -> V4 IndexedDB upgrade (profile_v4 written, squadron_save archived, legacy checkpoint retired with notice, settings & bosses kept)`, async ({
       page,
     }) => {
-      const collectors = attachStrictCollectors(page);
+      const collectors = await attachStrictCollectors(page);
       // Inert same-origin page so no app connection holds `fire_sharker_db` open while seeding.
       await page.route('**/__seed_idb_v07', (route) =>
         route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>seed</body></html>' }),
@@ -499,7 +473,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
   test('v07-E2: 1P & 2P Flight Deck at 1280x720 (frame <= 696 px, zero scroll, 6 TITLE_ZONES, SWAP P1/P2 INPUTS, zero retired text)', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await installFakeGamepad(page);
     await bootFlightDeck(page);
     await waitForLayoutFrames(page, 2);
@@ -597,7 +571,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     page,
   }) => {
     test.setTimeout(150_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await bootFlightDeck(page);
 
     const expectedCallsigns = [
@@ -660,7 +634,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     page,
   }) => {
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await bootFlightDeck(page);
 
     // P1 = MK-I Fire Shark with all 6 bays pre-filled (chassis-legal `any` Passives, no Active); P2 = PL-7 Prism Lancer, empty bays.
@@ -839,7 +813,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
 
   test('v07-E5: Drop-In Doctrine Kit & Boss Practice "My Last Build" inject at tick 0 with 0 tick-0 modals', async ({ page }) => {
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await bootFlightDeck(page);
 
     const beamKit = DOCTRINE_KITS[kitsForPlane('wpn_beam')[0]!];
@@ -959,7 +933,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
 
   test('v07-E6: Arcade Pure toggle hides Kits / My Last Build and suppresses every Refit (crate + post-boss bay)', async ({ page }) => {
     test.setTimeout(120_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await bootFlightDeck(page);
     await page.evaluate(async () => {
       await window.__FIRE_SHARKER__!.setProfileV4({
@@ -1048,7 +1022,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
 
   test('v07-E7: Classic 10-Stage campaign (9 Refit pauses) boots into Stage 1 AIRBASE ASSAULT takeoff cleanly', async ({ page }) => {
     test.setTimeout(90_000);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
 
     // Classic schedule: one Refit pause after each of C1..C9, none after C10.
     expect(CLASSIC_REFIT_PAUSES).toBe(9);

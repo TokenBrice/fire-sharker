@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
+import { attachStrictCollectors } from './helpers';
 import { WEAPON_UPGRADES, WEAPON_UPGRADES_BY_WEAPON } from '../../src/content/weaponUpgrades';
 
 /** Torch Bulwark rank I ordnance-cutter Overhaul bit (BACKDRAFT), looked up so a family reorder can't stale it. */
@@ -8,36 +9,11 @@ const BACKDRAFT_RANK1 = WEAPON_UPGRADES_BY_WEAPON.wpn_flame
 if (!BACKDRAFT_RANK1) throw new Error('wpn_flame has no rank I ordnance-cutter Overhaul');
 const BACKDRAFT_RANK1_MASK = 1 << BACKDRAFT_RANK1.bit;
 
-function attachStrictCollectors(page: Page) {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('requestfailed', (req) => {
-    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
-  });
-  page.on('response', (res) => {
-    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
-  });
-  return {
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
-    },
-  };
-}
-
 test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Overhaul & 2P Readability Gates', () => {
   test('v0.1b-G1: fresh Sector 1 clear -> reload -> IndexedDB ProfileSaveV4 restore -> Flight Deck plane pick -> Backdraft Overhaul shreds ordnance', async ({
     page,
   }) => {
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page);
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
@@ -179,8 +155,8 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
 
   test('v0.1b-G2: 2P input guard blocks launch + 2P peak-boss Lv 6 Shark Fire coverage > 0 and <= 50% (v0.8 §4) in live Chromium', async ({
     page,
-  }) => {
-    const collectors = attachStrictCollectors(page);
+  }, testInfo) => {
+    const collectors = await attachStrictCollectors(page);
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
@@ -261,6 +237,6 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
     expect(result.coverageRatio).toBeLessThanOrEqual(0.5);
     expect(result.coverageRatio).toBeLessThanOrEqual(0.36);
 
-    await page.screenshot({ path: 'test-results/v01b-2p-peak-boss.png' });
+    await page.screenshot({ path: testInfo.outputPath('v01b-2p-peak-boss.png') });
   });
 });

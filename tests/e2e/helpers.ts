@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 interface Collectors {
@@ -6,24 +6,27 @@ interface Collectors {
   assertClean(): void;
 }
 
-export async function attachStrictCollectors(page: Page): Promise<Collectors> {
+export async function attachStrictCollectors(page: Page, { blockExternal = true } = {}): Promise<Collectors> {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   const failedRequests: string[] = [];
   const httpErrors: string[] = [];
   const blockedExternal: string[] = [];
 
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    const local =
-      url.hostname === 'localhost' ||
-      url.hostname === '127.0.0.1' ||
-      url.protocol === 'data:' ||
-      url.protocol === 'blob:';
-    if (local) return route.continue();
-    blockedExternal.push(route.request().url());
-    return route.abort('blockedbyclient');
-  });
+  // D-066 keeps the latency project free of request interception.
+  if (blockExternal) {
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      const local =
+        url.hostname === 'localhost' ||
+        url.hostname === '127.0.0.1' ||
+        url.protocol === 'data:' ||
+        url.protocol === 'blob:';
+      if (local) return route.continue();
+      blockedExternal.push(route.request().url());
+      return route.abort('blockedbyclient');
+    });
+  }
 
   page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('console', (msg) => {
@@ -47,6 +50,15 @@ export async function attachStrictCollectors(page: Page): Promise<Collectors> {
     },
   };
 }
+
+// Wrap the page fixture so every test in the spec is monitored from before navigation through teardown.
+export const strictTest = base.extend({
+  page: async ({ page }, use) => {
+    const collectors = await attachStrictCollectors(page);
+    await use(page);
+    collectors.assertClean();
+  },
+});
 
 /** Verify a canvas PNG screenshot is non-blank with genuine multi-colour rendered content. */
 export function assertNonBlankPng(pngBytes: Buffer, label: string): void {

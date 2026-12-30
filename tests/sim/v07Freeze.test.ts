@@ -238,14 +238,16 @@ function directPropertyChain(expr: ts.Expression): string[] {
   return props;
 }
 
-function isBrowserGateArg(arg: ts.Expression | undefined): boolean {
-  if (!arg) return false;
+function isBrowserGateArg(arg: ts.Expression | undefined, relativePath: string): boolean {
+  if (!arg || !relativePath.replaceAll('\\', '/').startsWith('tests/e2e/')) return false;
   const inner = unwrapExpr(arg);
   return (
     ts.isBinaryExpression(inner) &&
     inner.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
     ts.isIdentifier(inner.left) &&
-    inner.left.text === 'browserName'
+    inner.left.text === 'browserName' &&
+    ts.isStringLiteral(inner.right) &&
+    ['chromium', 'firefox', 'webkit'].includes(inner.right.text)
   );
 }
 
@@ -300,14 +302,32 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
 
   /** Tracks nested test-callback titles and active test-context parameter names (with inner-function shadowing). */
   const titleStack: (string | null)[] = [];
-  const paramScopes: Map<string, boolean>[] = [];
+  type Binding = 'context' | 'skip' | 'other';
+  const paramScopes: Map<string, Binding>[] = [];
 
-  function isActiveTestContextParam(name: string): boolean {
+  function parameterScope(params: readonly ts.ParameterDeclaration[], testCallback: boolean): Map<string, Binding> {
+    const scope = new Map<string, Binding>();
+    for (const { name } of params) {
+      if (ts.isIdentifier(name)) {
+        scope.set(name.text, testCallback ? 'context' : 'other');
+      } else if (ts.isObjectBindingPattern(name)) {
+        for (const element of name.elements) {
+          if (!ts.isIdentifier(element.name)) continue;
+          const key = element.propertyName ?? element.name;
+          const isSkip = (ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === 'skip';
+          scope.set(element.name.text, testCallback && isSkip ? 'skip' : 'other');
+        }
+      }
+    }
+    return scope;
+  }
+
+  function bindingOf(name: string): Binding | undefined {
     for (let i = paramScopes.length - 1; i >= 0; i--) {
       const state = paramScopes[i]!.get(name);
       if (state !== undefined) return state;
     }
-    return false;
+    return undefined;
   }
 
   function currentTestTitle(): string | null {
@@ -317,26 +337,22 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
     return null;
   }
 
-  function visit(node: ts.Node, testCallbackNodes?: ReadonlyMap<ts.Node, { title: string | null; params: readonly string[] }>): void {
+  type Callback = { title: string | null; params: readonly ts.ParameterDeclaration[] };
+  function visit(node: ts.Node, testCallbackNodes?: ReadonlyMap<ts.Node, Callback>): void {
     // Check if this function node is a registered test callback or an inner non-test function that may shadow params.
     const cbMeta = testCallbackNodes?.get(node);
     const isFuncLike =
       ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node);
     if (cbMeta) {
-      const scope = new Map<string, boolean>();
-      for (const p of cbMeta.params) scope.set(p, true);
       titleStack.push(cbMeta.title);
-      paramScopes.push(scope);
+      paramScopes.push(parameterScope(cbMeta.params, true));
       ts.forEachChild(node, (child) => visit(child));
       paramScopes.pop();
       titleStack.pop();
       return;
     }
     if (isFuncLike && paramScopes.length > 0) {
-      const shadow = new Map<string, boolean>();
-      for (const param of node.parameters) {
-        if (ts.isIdentifier(param.name)) shadow.set(param.name.text, false);
-      }
+      const shadow = parameterScope(node.parameters, false);
       if (shadow.size > 0) {
         paramScopes.push(shadow);
         ts.forEachChild(node, (child) => visit(child));
@@ -345,7 +361,7 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
       }
     }
 
-    let childCallbacks: Map<ts.Node, { title: string | null; params: readonly string[] }> | undefined;
+    let childCallbacks: Map<ts.Node, Callback> | undefined;
 
     if (ts.isCallExpression(node)) {
       const root = rootTestIdentifier(node.expression);
@@ -357,7 +373,7 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
         }
         for (const prop of props) {
           if (SKIP_MODIFIERS.has(prop)) {
-            if (prop === 'skip' && isBrowserGateArg(node.arguments[0])) {
+            if (prop === 'skip' && isBrowserGateArg(node.arguments[0], relativePath)) {
               browserGates += 1;
             } else {
               const kind = props.includes('each') ? `${prop}.each` : prop;
@@ -397,18 +413,17 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
           for (const arg of node.arguments) {
             const inner = unwrapExpr(arg);
             if (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner)) {
-              const params: string[] = [];
-              for (const p of inner.parameters) {
-                if (ts.isIdentifier(p.name)) params.push(p.name.text);
-              }
               childCallbacks ??= new Map();
-              childCallbacks.set(inner, { title: callTitle, params });
+              childCallbacks.set(inner, { title: callTitle, params: inner.parameters });
             }
           }
         }
       } else {
         // 3. Runtime context skip calls: `ctx.skip()`, `testInfo.skip()`, `t.skip()` (and bracket equivalents).
         const callee = unwrapExpr(node.expression);
+        if (ts.isIdentifier(callee) && bindingOf(callee.text) === 'skip') {
+          recordQuarantine(node, 'skip', currentTestTitle());
+        }
         let targetIdent: ts.Identifier | null = null;
         if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'skip') {
           const recv = unwrapExpr(callee.expression);
@@ -424,7 +439,7 @@ function scanSourceForQuarantine(sourceText: string, relativePath: string): Quar
         if (
           targetIdent !== null &&
           !TEST_ROOT_IDENTIFIERS.has(targetIdent.text) &&
-          (isActiveTestContextParam(targetIdent.text) || TEST_CONTEXT_NAMES.has(targetIdent.text))
+          (bindingOf(targetIdent.text) === 'context' || TEST_CONTEXT_NAMES.has(targetIdent.text))
         ) {
           recordQuarantine(node, `${targetIdent.text}.skip`, currentTestTitle());
         }
@@ -520,7 +535,7 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
       "it('non-test helper ok', () => { const reader = { skip() {} }; reader.skip(); });",
       "test.skip(browserName !== 'chromium', 'browser filter');",
     ].join('\n');
-    const res = scanSourceForQuarantine(sample, 'synthetic.test.ts');
+    const res = scanSourceForQuarantine(sample, 'tests/e2e/synthetic.spec.ts');
     expect(res.onlyCount).toBe(4);
     expect(res.browserGates).toBe(1);
     expect(res.callSites.map((c) => [c.kind, c.title])).toEqual([
@@ -538,6 +553,26 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
       ['testInfo.skip', 'testInfo skip'],
       ['t.skip', 't skip'],
     ]);
+  });
+
+  it('exempts only known Playwright browsers in E2E files', () => {
+    const gate = (name: string) => `test.skip(browserName !== '${name}', 'browser filter')`;
+    const e2e = 'tests/e2e/synthetic.spec.ts';
+    for (const browser of ['chromium', 'firefox', 'webkit']) {
+      expect(scanSourceForQuarantine(gate(browser), e2e).browserGates).toBe(1);
+    }
+    expect(() => scanSourceForQuarantine(gate('typo'), e2e)).toThrow('untitled skip');
+    expect(() => scanSourceForQuarantine(gate('chromium'), 'tests/sim/synthetic.test.ts')).toThrow('untitled skip');
+  });
+
+  it('tracks destructured skip callbacks including aliases and inner shadowing', () => {
+    const source = [
+      "it('x', ({ skip }) => skip())",
+      "it('alias', ({ skip: omit }) => omit())",
+      "it('shadow', ({ skip }) => { function helper(skip) { skip(); } })",
+    ].join(';');
+    expect(mayHaveModifier(source)).toBe(true);
+    expect(scanSourceForQuarantine(source, 'synthetic.test.ts').callSites.map((c) => c.title)).toEqual(['x', 'alias']);
   });
 
   it('keeps every AST modifier spelling through the lexical prefilter', () => {
@@ -575,7 +610,6 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
     for (const call of scan.callSites) {
       expect(titles, `${call.kind} at ${call.file}:${call.line}`).toContain(call.title);
     }
-    expect(scan.browserGates).toBeGreaterThan(0);
   });
 
   it('every ledger row still corresponds to a live quarantined call site (no stale rows)', () => {
@@ -592,6 +626,19 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
   });
 });
 
+function cargoPackageVersion(toml: string): string | undefined {
+  let inPackage = false;
+  for (const raw of toml.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('[')) inPackage = /^\[package\]\s*(?:#.*)?$/.test(line);
+    if (inPackage && line.startsWith('version')) {
+      const version = line.match(/^version\s*=\s*"([^"]+)"/);
+      if (version) return version[1];
+    }
+  }
+  return undefined;
+}
+
 describe('G-doc-pins — root docs & desktop manifests match live schema, CONTENT_HASH and release version (O20-4 / Q6)', () => {
   const formattedHash = String(CONTENT_HASH).replace(/\B(?=(\d{3})+(?!\d))/g, '_');
 
@@ -607,19 +654,24 @@ describe('G-doc-pins — root docs & desktop manifests match live schema, CONTEN
     }
   });
 
+  it('ignores dependency versions before and after the Cargo package section', () => {
+    const toml = '[dependencies]\nversion = "9.9.9"\n[package]\nversion = "1.2.3"\n[dependencies.other]\nversion = "4.5.6"';
+    expect(cargoPackageVersion(toml)).toBe('1.2.3');
+    expect(cargoPackageVersion(toml.replace('version = "1.2.3"', ''))).toBeUndefined();
+  });
+
   it('package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml, and src-tauri/Cargo.lock declare the exact same release version', () => {
     const pkgVersion = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
     const tauriVersion = (
       JSON.parse(readFileSync(path.join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8')) as { version: string }
     ).version;
     const cargoToml = readFileSync(path.join(ROOT, 'src-tauri/Cargo.toml'), 'utf8');
-    const cargoMatch = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
     const cargoLock = readFileSync(path.join(ROOT, 'src-tauri/Cargo.lock'), 'utf8');
     const lockBlock = cargoLock
       .split(/^\[\[package\]\]\s*$/m)
       .find((block) => /^name\s*=\s*"fire-sharker"\s*$/m.test(block));
     const lockMatch = lockBlock?.match(/^version\s*=\s*"([^"]+)"\s*$/m);
-    expect(cargoMatch?.[1]).toBe(pkgVersion);
+    expect(cargoPackageVersion(cargoToml)).toBe(pkgVersion);
     expect(lockMatch?.[1]).toBe(pkgVersion);
     expect(tauriVersion).toBe(pkgVersion);
     expect(pkgVersion).toMatch(/^\d+\.\d+\.\d+$/);

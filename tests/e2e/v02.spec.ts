@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { strictTest as test } from './helpers';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 /** v0.8 §4 opaque-core player-fire ceiling (`PLAYER_FIRE_MAX_COVERAGE_PX`, 50%); flag-off sentinel <= 36% (MERGE_REVIEW P2-6). */
@@ -176,34 +177,7 @@ async function assertCanvasNonBlank(page: Page, selector: string): Promise<void>
 }
 
 test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gates', () => {
-  test('v0.2-UI1: FLIGHT DECK Title & Options at 1920x1080 and 1280x720 (100% offline bundled fonts)', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.2 visual/layout suite runs on Chromium');
-
-    const errors: string[] = [];
-    const blockedExternal: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
-    });
-
-    // Block every external HTTP(S) request to prove Fontsource Chakra Petch + JetBrains Mono load 100% offline.
-    await page.route('**/*', (route) => {
-      const url = new URL(route.request().url());
-      const local =
-        url.hostname === 'localhost' ||
-        url.hostname === '127.0.0.1' ||
-        url.protocol === 'data:' ||
-        url.protocol === 'blob:';
-      if (local) {
-        return route.continue();
-      }
-      blockedExternal.push(route.request().url());
-      return route.abort('blockedbyclient');
-    });
-
+  test('v0.2-UI1: FLIGHT DECK Title & Options at 1920x1080 and 1280x720 (100% offline bundled fonts)', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
@@ -222,7 +196,6 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     });
     expect(loadedFonts).toContain('Sharker Pixel');
     expect(loadedFonts).toContain('Sharker Pixel Compact');
-    expect(blockedExternal).toEqual([]);
 
     const checkTitleAtViewport = async (width: number, height: number, screenshotPath: string): Promise<void> => {
       await page.setViewportSize({ width, height });
@@ -264,8 +237,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
       await page.screenshot({ path: screenshotPath });
     };
 
-    await checkTitleAtViewport(1920, 1080, 'test-results/v02-title-1920x1080.png');
-    await checkTitleAtViewport(1280, 720, 'test-results/v02-title-1280x720.png');
+    await checkTitleAtViewport(1920, 1080, testInfo.outputPath('v02-title-1920x1080.png'));
+    await checkTitleAtViewport(1280, 720, testInfo.outputPath('v02-title-1280x720.png'));
 
     // Open Options modal from Title at 1280x720, verify all 10 settings rows + close fit viewport with zero scroll.
     await page.getByTestId('open-options').click();
@@ -285,17 +258,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     await assertMinVisibleFontSize(page, 11);
     await page.getByTestId('options-close').click();
     await expect(page.getByTestId('options-overlay')).toBeHidden();
-    expect(errors).toEqual([]);
   });
 
-  test('v0.2-UI2: Flight Deck zone layout fit at 1920x1080 and 1280x720 after a banked Sector 1 clear (Solo + 2P warning)', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.2 visual/layout suite runs on Chromium');
-
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+  test('v0.2-UI2: Flight Deck zone layout fit at 1920x1080 and 1280x720 after a banked Sector 1 clear (Solo + 2P warning)', async ({ page }, testInfo) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
@@ -364,7 +329,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
 
     // 1920x1080 Solo layout fit + capture.
     await checkFlightDeckFit(1920, 1080);
-    await page.screenshot({ path: 'test-results/v02-flightdeck-1920x1080.png' });
+    await page.screenshot({ path: testInfo.outputPath('v02-flightdeck-1920x1080.png') });
 
     // 1280x720 Solo layout fit.
     await checkFlightDeckFit(1280, 720);
@@ -384,19 +349,10 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     await waitForLayoutFrames(page);
     await expect(page.getByTestId('launch-sortie')).toBeEnabled();
     await expect(page.getByTestId('coop-warning')).toHaveCount(0);
-    await page.screenshot({ path: 'test-results/v02-flightdeck-1280x720.png' });
-
-    expect(errors).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath('v02-flightdeck-1280x720.png') });
   });
 
-  test('v0.2-UI3: Redesigned Pause, Refit Bay Module Card Draft & Pure-Arcade Score Debrief (+ Flight Deck return) at 1280x720', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.2 visual/layout suite runs on Chromium');
-
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+  test('v0.2-UI3: Redesigned Pause, Refit Bay Module Card Draft & Pure-Arcade Score Debrief (+ Flight Deck return) at 1280x720', async ({ page }, testInfo) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
@@ -430,7 +386,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
       await assertInViewport(page, `[data-testid="${rowId}"]`, `${rowId} (solo) @ 1280x720`);
     }
     await assertMinVisibleFontSize(page, 11);
-    await page.screenshot({ path: 'test-results/v02-pause-1280x720.png' });
+    await page.screenshot({ path: testInfo.outputPath('v02-pause-1280x720.png') });
 
     // Resume cleanly.
     await page.getByTestId('pause-resume').click();
@@ -492,7 +448,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     expect(refitAudit.fullText).not.toMatch(/\b(?:wpn_|wu_|sys_|rf_|mod_|boon_|ham1_|ham2_)/i);
     await assertMinVisibleFontSize(page, 11);
 
-    await page.screenshot({ path: 'test-results/v02-refit-bay-1280x720.png' });
+    await page.screenshot({ path: testInfo.outputPath('v02-refit-bay-1280x720.png') });
 
     // Pick card 0 with the Refit Bay keyboard binding (Z/A PICK) and verify combat resumes cleanly with
     // the drafted System Module equipped.
@@ -529,7 +485,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     const debriefText = await page.getByTestId('debrief-overlay').innerText();
     expect(debriefText).not.toMatch(/SALVAGE|SQUADRON XP|HANGAR|BLUEPRINT/i);
 
-    await page.screenshot({ path: 'test-results/v02-debrief-1280x720.png' });
+    await page.screenshot({ path: testInfo.outputPath('v02-debrief-1280x720.png') });
 
     // Return from the Debrief straight to the Flight Deck.
     await page.getByTestId('debrief-flight-deck').click();
@@ -565,18 +521,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
       await assertInViewport(page, `[data-testid="${rowId}"]`, `${rowId} (coop) @ 1280x720`);
     }
     await assertMinVisibleFontSize(page, 11);
-
-    expect(errors).toEqual([]);
   });
 
-  test('v0.2-COMBAT: live feel — P-icon Lv 1->2', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'v0.2 live combat visual verification runs on Chromium');
-
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+  test('v0.2-COMBAT: live feel — P-icon Lv 1->2', async ({ page }, testInfo) => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
@@ -653,25 +600,20 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
       { timeout: 5_000 },
     );
     await waitForLayoutFrames(page);
-    await page.screenshot({ path: 'test-results/v02-combat-levelup.png' });
+    await page.screenshot({ path: testInfo.outputPath('v02-combat-levelup.png') });
     await page.keyboard.up('KeyZ');
-
-    expect(errors).toEqual([]);
   });
 
   // One independent timeout per plane. Flamer spans a full sweeping-inferno cycle.
   for (const opts of [
     { weapon: 'wpn_spread', seed: 20260410, sampleCount: 6, spanTicks: 60 },
-    { weapon: 'wpn_flame', seed: 20260411, sampleCount: 6, spanTicks: 60, screenshotPath: 'test-results/v02-combat-flame-lv6.png' },
-    { weapon: 'wpn_beam', seed: 20260412, sampleCount: 6, spanTicks: 60, screenshotPath: 'test-results/v02-combat-beam-lv6.png' },
+    { weapon: 'wpn_flame', seed: 20260411, sampleCount: 6, spanTicks: 60, screenshotPath: 'v02-combat-flame-lv6.png' },
+    { weapon: 'wpn_beam', seed: 20260412, sampleCount: 6, spanTicks: 60, screenshotPath: 'v02-combat-beam-lv6.png' },
     { weapon: 'wpn_seeker', seed: 20260413, sampleCount: 6, spanTicks: 60 },
     { weapon: 'wpn_flamer', seed: 20260414, sampleCount: 8, spanTicks: 150 },
     { weapon: 'wpn_chakram', seed: 20260415, sampleCount: 6, spanTicks: 60 },
   ] as const) {
-    test(`v0.2-COMBAT: 2P Lv 6 ${opts.weapon} sustained peak-boss coverage <= 50% (v0.8 §4)`, async ({ page, browserName }) => {
-      test.skip(browserName !== 'chromium', 'v0.2 live combat visual verification runs on Chromium');
-      const errors: string[] = [];
-      page.on('pageerror', (err) => errors.push(err.message));
+    test(`v0.2-COMBAT: 2P Lv 6 ${opts.weapon} sustained peak-boss coverage <= 50% (v0.8 §4)`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/');
       await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
@@ -819,8 +761,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
         FLAG_OFF_MAX_VFX_COVERAGE_RATIO,
       );
 
-      if ('screenshotPath' in opts) await page.screenshot({ path: opts.screenshotPath });
-      expect(errors).toEqual([]);
+      if ('screenshotPath' in opts) await page.screenshot({ path: testInfo.outputPath(opts.screenshotPath) });
     });
   }
 });

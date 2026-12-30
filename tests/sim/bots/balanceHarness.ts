@@ -529,7 +529,8 @@ export function runHumanTelemetry(
         if (killed) {
           activeStage.enemiesKilled += 1;
           stat.killed += 1;
-          if (tr.firstHitTick >= 0) stat.hitToKillTicks.push(Math.max(1, nowTick - tr.firstHitTick));
+          // A lethal first hit removes the slot before the next live-enemy scan.
+          stat.hitToKillTicks.push(tr.firstHitTick < 0 ? 1 : Math.max(1, nowTick - tr.firstHitTick));
           if (tr.visTick >= 0) stat.visToKillTicks.push(Math.max(1, nowTick - tr.visTick));
         } else {
           activeStage.enemiesLeaked += 1;

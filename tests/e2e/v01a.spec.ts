@@ -1,37 +1,13 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
+import { attachStrictCollectors } from './helpers';
 import { decodeReplayJson } from '../../src/sim/replay';
 import { generateGoldenReplayJson, GOLDEN_REPLAY_SEED } from '../sim/bots/sector1Bots';
-
-function attachStrictCollectors(page: Page) {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('requestfailed', (req) => {
-    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
-  });
-  page.on('response', (res) => {
-    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
-  });
-  return {
-    assertClean(): void {
-      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
-      expect(consoleErrors, 'zero console.error logs').toEqual([]);
-      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
-    },
-  };
-}
 
 test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
   test('v0.1a-G1: browser replay matches Node golden finalStateHash bit-identically', async ({ page }) => {
     const GOLDEN_JSON = generateGoldenReplayJson(GOLDEN_REPLAY_SEED);
     const GOLDEN_REPLAY = decodeReplayJson(GOLDEN_JSON);
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page, { blockExternal: false });
 
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
@@ -52,11 +28,11 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
   test('v0.1a-G3 & G5: live combat smoke, latency probe <= 2 frames p95, and peak-boss capture', async ({
     page,
     browserName,
-  }) => {
+  }, testInfo) => {
     // Full WebGL canvas + latency probe verified on Chromium (Firefox/WebKit run G1 determinism above).
     test.skip(browserName !== 'chromium', 'WebGL canvas & software latency probe verified on Chromium');
 
-    const collectors = attachStrictCollectors(page);
+    const collectors = await attachStrictCollectors(page, { blockExternal: false });
 
     await page.goto('/?latencyProbe=1&latencyMarker=1');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
@@ -120,7 +96,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
 
     // Capture a live Sector 1 combat screenshot. `data-scale` is screen px per LOGICAL 270×360 px:
     // the default 'auto' policy gives an 800 px-tall window exactly 2× (540×720, 80 px spare).
-    await page.screenshot({ path: 'test-results/v01a-solo-combat.png' });
+    await page.screenshot({ path: testInfo.outputPath('v01a-solo-combat.png') });
     const scaleAttr = await page.getByTestId('playfield-mount').getAttribute('data-scale');
     expect(Number(scaleAttr)).toBe(2);
 
@@ -164,7 +140,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     // S1 Colossus fields 2 active front plows in Phase 1 (2 rear tender turrets are staged to Phase 2).
     expect(bossSnapshot.aliveHardpoints).toBe(2);
     expect(bossSnapshot.liveBullets).toBeGreaterThanOrEqual(5);
-    await page.screenshot({ path: 'test-results/v01a-peak-boss.png' });
+    await page.screenshot({ path: testInfo.outputPath('v01a-peak-boss.png') });
     collectors.assertClean();
   });
 });

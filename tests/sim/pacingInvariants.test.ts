@@ -579,6 +579,7 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
   for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
     for (const sector of SECTORS) {
       it(`mastered Lv 6 ${weaponId} · ${sector.id} stays below the empty-streak and dead-air caps across 8 seeds`, { timeout: 180_000 }, () => {
+        let sampled = 0;
         let worstStreak = 0;
         let worstStreakSeed = 0;
         let worstDeadAir = 0;
@@ -595,6 +596,7 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
             startWeaponLevel: 6,
           });
 
+          let termination = 'tick limit';
           let deadAirTicks = 0;
           let deadAirEmptyTicks = 0;
           let currentEmptyStreak = 0;
@@ -603,15 +605,24 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
           for (let t = 0; t < 12_000; t++) {
             if (world.phase === 'RefitOffer' && world.refitOffer.active) {
               // S1–S10 single-sector sorties never open a bay before the boss; guard anyway.
-              if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) break;
+              if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) {
+                termination = 'stalled RefitOffer';
+                break;
+              }
               continue;
             }
-            if (world.phase !== 'Playing' || world.timeline.isBossSegment || world.boss.active) break;
+            if (world.phase !== 'Playing') {
+              termination = world.phase;
+              break;
+            }
 
             const mask = campaignBotInput('mastered', world, 0, 0);
             stepWorld(world, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: sector.index });
 
-            if (world.timeline.isBossSegment || world.boss.active) break;
+            if (world.timeline.isBossSegment || world.boss.active) {
+              termination = 'boss';
+              break;
+            }
             // Do not count the deterministic runway takeoff rollout (e.g. Core S1's 180t takeoff) as combat dead air.
             if (world.timeline.takeoffTicksRemaining > 0) continue;
 
@@ -632,7 +643,12 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
             if (!anyVisible) deadAirEmptyTicks += 1;
           }
 
-          const deadAirRatio = deadAirEmptyTicks / Math.max(1, deadAirTicks);
+          const bossArrived = termination === 'boss' && world.phase === 'Playing';
+          const context = `${weaponId} ${sector.id} seed=${seed} tick=${world.tick} phase=${world.phase} end=${termination} sampledTicks=${deadAirTicks}`;
+          expect(deadAirTicks, context).toBeGreaterThan(0);
+          expect(bossArrived, context).toBe(true);
+          sampled++;
+          const deadAirRatio = deadAirEmptyTicks / deadAirTicks;
           if (maxEmptyStreak > worstStreak) {
             worstStreak = maxEmptyStreak;
             worstStreakSeed = seed;
@@ -643,6 +659,7 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
           }
         }
 
+        expect(sampled, `${weaponId} ${sector.id} sampled seeds`).toBeGreaterThan(0);
         expect(
           worstStreak,
           `${weaponId} ${sector.id} maxEmptyStreak=${worstStreak}t on seed ${worstStreakSeed} (worst deadAir=${(worstDeadAir * 100).toFixed(1)}%)`,

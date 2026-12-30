@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { strictTest as test } from './helpers';
 
 test.describe('portrait cabinet', () => {
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
