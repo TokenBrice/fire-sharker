@@ -14,7 +14,7 @@
 import { PLANE_HULLS, muzzleNoseDyPx } from '@content/planeHulls';
 import type { WeaponId } from '@content/types';
 import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
-import { FX_SCALE, INPUT_BIT, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
+import { FX_SCALE, INPUT_BIT, MAX_PLAYER_SHOTS, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
 import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
 import type { PlayerShotSlot } from '@sim/state/pools';
@@ -486,7 +486,7 @@ export function playerShotSpriteId(
 const flamerTipAge = new Int32Array(12);
 const flamerTipSlotIdx = new Int32Array(12);
 const flamerTipSampleIdx = new Int32Array(12);
-const p1SlotToSample = new Int32Array(512);
+const p1SlotToSample = new Int32Array(MAX_PLAYER_SHOTS);
 /** Extra vertical nose clearance (px) added above `v8PlaneRig('wpn_flamer').nozzleDy` (12) so flames start >= 8 px above the -16 px nose in every bank frame. */
 export const V8_FLAMER_NOSE_CLEAR_EXTRA_PX = 12;
 
@@ -659,6 +659,13 @@ function p1FlamerSegmentStyle(
 const p1FlamerStyleScratch = { scaleX: 1, alpha: 1 };
 // end p1
 
+// Keep high-water storage separate from the visible range. Tail samples (stitches,
+// crowns and muzzle flashes) survive frames where their output shrinks to zero.
+const samplePools = new WeakMap<PlayerShotRenderSample[], MutableSample[]>();
+
+/** Defer trimming until all passes have populated a frame, so each pass can reuse the next one's tail. */
+interface SampleCursor { count: number }
+
 function writeSample(
   out: PlayerShotRenderSample[],
   n: number,
@@ -675,7 +682,12 @@ function writeSample(
 ): MutableSample {
   let sample = out[n] as MutableSample | undefined;
   if (!sample) {
-    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom, rotation, alpha };
+    let pool = samplePools.get(out);
+    if (!pool) {
+      pool = [];
+      samplePools.set(out, pool);
+    }
+    sample = pool[n] ??= { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom, rotation, alpha };
     out[n] = sample;
   }
   sample.spriteId = spriteId;
@@ -703,6 +715,7 @@ export function samplePlayerShots(
   _v8Art = true,
   v8PlaneDrawn?: V8PlaneDrawnCheck,
   poses?: readonly Readonly<{ hideHitboxAndRings?: boolean }>[],
+  cursor?: SampleCursor,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   flamerTipAge.fill(-1);
@@ -893,7 +906,8 @@ export function samplePlayerShots(
     writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, crownScale, crownScale, -Infinity, crownMaxBottom, tipSample.rotation ?? 0, crownAlpha);
     n++;
   }
-  out.length = n;
+  if (cursor) cursor.count = n;
+  else out.length = n;
   return out;
 }
 
@@ -919,6 +933,7 @@ export function appendV8FlamerRibbonStitches(
   players: readonly Readonly<Pick<PlayerState, 'active' | 'status' | 'x' | 'y' | 'prevX' | 'prevY' | 'prevInputMask'> & Partial<Pick<PlayerState, 'echoTicks' | 'echoX' | 'echoY'>>>[],
   alpha: number,
   out: PlayerShotRenderSample[],
+  cursor?: SampleCursor,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   v8StitchCount.fill(0);
@@ -928,7 +943,7 @@ export function appendV8FlamerRibbonStitches(
     const s = slots[i]!;
     if (!s.active || isPlantedAnchor(s)) continue;
     const sampleIdx = i < p1SlotToSample.length ? p1SlotToSample[i]! : -1;
-    if (sampleIdx < 0 || sampleIdx >= out.length) continue;
+    if (sampleIdx < 0 || sampleIdx >= (cursor?.count ?? out.length)) continue;
     if (isCompactDroneShot(s) || isOrbiter(s) || s.isShrapnel || s.genDepth > 0 || isSupernovaCrownShot(s) || s.weaponId !== 'wpn_flamer') {
       continue;
     }
@@ -959,7 +974,7 @@ export function appendV8FlamerRibbonStitches(
     v8StitchCount[k] = count + 1;
   }
 
-  let n = out.length;
+  let n = cursor?.count ?? out.length;
   const segH = 44; // logical height of v8_shot_flamer_*_0..7
 
   for (let k = 0; k < 12; k++) {
@@ -1086,7 +1101,8 @@ export function appendV8FlamerRibbonStitches(
       n++;
     }
   }
-  out.length = n;
+  if (cursor) cursor.count = n;
+  else out.length = n;
   return out;
 }
 
@@ -1140,9 +1156,10 @@ export function appendMuzzleSamples(
   out: PlayerShotRenderSample[],
   _v8Art = true,
   v8PlaneDrawn?: V8PlaneDrawnCheck,
+  cursor?: SampleCursor,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
-  let n = out.length;
+  let n = cursor?.count ?? out.length;
   for (const m of vfx.muzzles) {
     if (!m.active) continue;
     const p = world.players[m.pilot];
@@ -1205,7 +1222,8 @@ export function appendMuzzleSamples(
       n++;
     }
   }
-  out.length = n;
+  if (cursor) cursor.count = n;
+  else out.length = n;
   return out;
 }
 
@@ -1240,8 +1258,9 @@ export function appendArcBoltSamples(
   vfx: Readonly<Pick<VfxSystem, 'arcBolts'>>,
   out: PlayerShotRenderSample[],
   _v8Art = true,
+  start = out.length,
 ): PlayerShotRenderSample[] {
-  let n = out.length;
+  let n = start;
   const arcRefId: SpriteId = v8BeamArcId(0, false);
   const logicalH = coreSpriteSize(arcRefId).height / coreSpritePixelScale(arcRefId);
   for (const b of vfx.arcBolts) {
@@ -3329,28 +3348,6 @@ export class VfxSystem implements LivingWorldVfxSink {
     f.maxTicks = maxTicks;
   }
 
-  /** Match the newly-inactive enemy slot that emitted `enemy_destroyed` at `(e.xFx, e.yFx)`. */
-  private findDeadEnemySlot(
-    e: Readonly<SimEvent>,
-    world: Readonly<WorldState> | undefined,
-  ): { enemyId: string; vx: number; vy: number } | undefined {
-    if (!world) return undefined;
-    const targetLayer = e.kind === 'ground' ? 'ground' : 'air';
-    let best: { enemyId: string; vx: number; vy: number } | undefined;
-    let bestD = Infinity;
-    for (const en of world.pools.enemies) {
-      if (en.active || en.enemyId === null || en.bossPartId !== null) continue;
-      if (en.layer !== targetLayer) continue;
-      const d = Math.abs(en.x - e.xFx) + Math.abs(en.y - e.yFx);
-      if (d === 0) return { enemyId: en.enemyId, vx: en.vx, vy: en.vy };
-      if (d < bestD && d <= 2048) {
-        bestD = d;
-        best = { enemyId: en.enemyId, vx: en.vx, vy: en.vy };
-      }
-    }
-    return best;
-  }
-
   // x2 BEGIN: opaque napalm scorch where a v0.8 Torch gout bursts at its range wall over solid ground
   private readonly x2ScorchTick: [number, number] = [-9999, -9999];
   private x2TorchWallScorch(s: Readonly<PlayerShotSlot>): void {
@@ -3415,6 +3412,11 @@ export class VfxSystem implements LivingWorldVfxSink {
     const scrollPx = world ? world.timeline.totalScrollPxFx / FX_SCALE : 0;
     if (e.tick !== this.eventTick) {
       this.eventTick = e.tick;
+      if (this.flamerBurnLastTick.size >= 64) {
+        for (const [uid, tick] of this.flamerBurnLastTick) {
+          if (e.tick - tick >= FLAMER_BURN_CORONA_THROTTLE_TICKS) this.flamerBurnLastTick.delete(uid);
+        }
+      }
       this.hitBurstUids.clear();
       this.tickHitTier = 0;
     }
@@ -3481,7 +3483,6 @@ export class VfxSystem implements LivingWorldVfxSink {
           const lastTick = uid > 0 ? this.flamerBurnLastTick.get(uid) : undefined;
           if (lastTick === undefined || e.tick - lastTick >= FLAMER_BURN_CORONA_THROTTLE_TICKS) {
             if (uid > 0) {
-              if (this.flamerBurnLastTick.size >= 64) this.flamerBurnLastTick.clear();
               this.flamerBurnLastTick.set(uid, e.tick);
             }
             this.spawnFrames(V8_FLAMER_CROWN_LO_IDS, x, y, 2, Math.min(1, tierScale));
@@ -3506,7 +3507,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         const rawScale = killTier >= 1 ? (KILL_SPARK_SCALE_BY_TIER[tierOf(killTier) - 1] ?? 1) : 1;
         const sparkScale = this.settings.reducedFlash ? Math.min(1.15, rawScale) : rawScale;
         const groundScroll = ground ? scrollPx : null;
-        const dead = this.findDeadEnemySlot(e, world);
+        const dead = this.living.resolveDeadEnemy(e, world);
         const profile = resolveV8KillProfile(dead?.enemyId, fallbackStage);
         const stage = profile.mainStage;
         const blastDelay = profile.deathFlashTicks;
@@ -3539,7 +3540,7 @@ export class VfxSystem implements LivingWorldVfxSink {
           this.addShake(profile.extraTrauma);
         }
         if (ground) {
-          const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
+          const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx, dead);
           if (res.spawnCrater) {
             // Deterministic variant by kill position parity (no extra RNG draw, so later VFX rolls stay unchanged).
             const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand(), Math.round(x) + Math.round(y));

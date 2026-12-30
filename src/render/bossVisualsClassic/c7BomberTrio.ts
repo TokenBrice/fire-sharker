@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import type {
   BossCoreVisualSpec,
   BossOverlayLayer,
@@ -89,7 +89,7 @@ function proj(s: Ship, bank: -1 | 0 | 1, x: number, y: number, z: number): [numb
   return [xr * p, y * k * p];
 }
 
-// ── Per-ship render state (frame chosen by the overlay, read by the wingman part getters) ────────────────────────
+// ── Per-ship render state (frame chosen by the overlay for the current composition) ────────────────────────
 
 interface ShipMemo {
   bank: -1 | 0 | 1;
@@ -109,7 +109,8 @@ const freshMemo = (dx: number, dy: number): ShipMemo => ({ bank: 0, tier: 0, dx,
 const MEMO: Record<'wl' | 'wr', ShipMemo> = { wl: freshMemo(-76, -22), wr: freshMemo(76, -22) };
 let leadBank: -1 | 0 | 1 = 0;
 let lastTime = -1;
-function resetMemos(): void {
+export function resetV8C7OverlayMemo(): void {
+  lastTime = -1;
   MEMO.wl = freshMemo(-76, -22);
   MEMO.wr = freshMemo(76, -22);
   leadBank = 0;
@@ -122,24 +123,10 @@ function nextBank(cur: -1 | 0 | 1, v: number): -1 | 0 | 1 {
 
 // ── Overlay output ──────────────────────────────────────────────────────────────────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false): void {
-  const existing = POOL[used];
-  const a = Math.max(0, Math.min(1, alpha));
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha: a, additive, tint: 0xffffff };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = a; o.additive = additive; o.tint = 0xffffff;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', undefined, { round: false });
 
 /** Smoke trail streaming aft (up-screen) from (x, y): `n` puffs over `life` ticks, growing through 6 frames. */
-function trail(prefix: string, x: number, y: number, time: number, n: number, life: number, seed: number, layer: BossOverlayLayer, alpha: number, speed: number): void {
+function trail(out: BossOverlaySprite[], prefix: string, x: number, y: number, time: number, n: number, life: number, seed: number, layer: BossOverlayLayer, alpha: number, speed: number): void {
   for (let i = 0; i < n; i++) {
     const t = time + (i * life) / n + seed * 5;
     const age = mod(t, life);
@@ -147,24 +134,24 @@ function trail(prefix: string, x: number, y: number, time: number, n: number, li
     const k = Math.min(5, Math.floor((age / life) * 6));
     const j = h01(seed * 31 + i * 7 + cyc * 13);
     const fade = age > life * 0.7 ? 1 - (age - life * 0.7) / (life * 0.3) : 1;
-    emit(`${prefix}_${k}`, Math.round(x + (j - 0.5) * 3 + age * 0.06), Math.round(y - age * speed), layer, alpha * fade);
+    emit(out, `${prefix}_${k}`, Math.round(x + (j - 0.5) * 3 + age * 0.06), Math.round(y - age * speed), layer, alpha * fade);
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
   if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c7_glow_amber', x, y - 3, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c7_${big ? 'bigfire' : 'fire'}_${k}`, x, y + (big ? 4 : 3), layer, alpha);
+  emit(out, 'v8b_c7_glow_amber', x, y - 3, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c7_${big ? 'bigfire' : 'fire'}_${k}`, x, y + (big ? 4 : 3), layer, alpha);
 }
 
-function lamp(kind: 'red' | 'white' | 'green', x: number, y: number, on: boolean, layer: BossOverlayLayer, glow = 1): void {
+function lamp(out: BossOverlaySprite[], kind: 'red' | 'white' | 'green', x: number, y: number, on: boolean, layer: BossOverlayLayer, glow = 1): void {
   if (!on) {
-    emit('v8b_c7_lamp_off', x, y, layer);
+    emit(out, 'v8b_c7_lamp_off', x, y, layer);
     return;
   }
-  emit(`v8b_c7_lamp_${kind}_on`, x, y, layer);
-  emit(kind === 'red' ? 'v8b_c7_glow_red' : 'v8b_c7_glow_lamp', x, y, layer, 0.45 * glow, true);
+  emit(out, `v8b_c7_lamp_${kind}_on`, x, y, layer);
+  emit(out, kind === 'red' ? 'v8b_c7_glow_red' : 'v8b_c7_glow_lamp', x, y, layer, 0.45 * glow, true);
 }
 
 /** Direction frame (0 west .. 4 south .. 8 east) sweeping back and forth. */
@@ -174,7 +161,7 @@ function sweep9(t: number, period: number, phase: number, lo = 0, hi = 8): numbe
 }
 
 /** One flying ship's machinery: props, gunners, lamps, engine fires and smoke by tier. */
-function shipLife(s: Ship, ox: number, oy: number, bank: -1 | 0 | 1, tier: number, t: number, tick: number, layer: BossOverlayLayer, entering: boolean, seed: number): void {
+function shipLife(out: BossOverlaySprite[], s: Ship, ox: number, oy: number, bank: -1 | 0 | 1, tier: number, t: number, tick: number, layer: BossOverlayLayer, entering: boolean, seed: number): void {
   const small = s !== 'lead';
   const [e2, e3] = V8_C7_DEAD_ENGINES[s];
   const dead2 = tier >= 2, dead3 = tier >= 3;
@@ -187,40 +174,40 @@ function shipLife(s: Ship, ox: number, oy: number, bank: -1 | 0 | 1, tier: numbe
       const stopped = (dead2 && e2[0] === x) || (dead3 && e3[0] === x);
       const [px, py] = proj(s, bank, x, ey + 2.2, 4.2);
       const id = stopped ? (small ? 'v8b_c7_prop_s_stop' : 'v8b_c7_prop_stop') : `v8b_c7_prop${small ? '_s' : ''}_${(tick + i * 2 + (side > 0 ? 1 : 0) + seed) & 3}`;
-      emit(id, ox + px, oy + py, layer, stopped ? 1 : 0.85);
+      emit(out, id, ox + px, oy + py, layer, stopped ? 1 : 0.85);
     }
   }
   // gunners: the dorsal turret sweeps the sky ahead, the tail gun covers the aft arc
   const [dx, dy] = V8_C7_DORSAL[s];
   const [gx, gy] = proj(s, bank, dx, dy, 12.6);
   const dDir = s === 'lead' ? sweep9(t, 260, seed, 1, 7) : sweep9(t, 150, seed);
-  emit(`v8b_c7_dorsal${small ? '_s' : ''}_d0${dDir}`, ox + gx, oy + gy, layer);
+  emit(out, `v8b_c7_dorsal${small ? '_s' : ''}_d0${dDir}`, ox + gx, oy + gy, layer);
   const tailY = small ? -43 : V8_C7_TAIL[1];
   const [tx, ty] = proj(s, bank, V8_C7_TAIL[0], tailY, 3.4);
-  emit(`v8b_c7_tail${small ? '_s' : ''}_d0${sweep9(t, 210, seed + 1.3, 0, V8_C7_TAIL_DIRS - 1)}`, ox + tx, oy + ty, layer);
+  emit(out, `v8b_c7_tail${small ? '_s' : ''}_d0${sweep9(t, 210, seed + 1.3, 0, V8_C7_TAIL_DIRS - 1)}`, ox + tx, oy + ty, layer);
   // navigation lamps: red port / green starboard tips; lead gets a crisp red dorsal beacon (no blurry white tail blob)
   const [rx, ry] = proj(s, bank, V8_C7_TIP[0], V8_C7_TIP[1], 4);
   const [lx, ly] = proj(s, bank, -V8_C7_TIP[0], V8_C7_TIP[1], 4);
   const blink = entering ? (t % 10) < 5 : (t + seed * 11) % 64 < 40;
-  lamp('red', ox + rx, oy + ry, blink, layer, entering ? 1.1 : 0.45);
-  lamp('green', ox + lx, oy + ly, entering ? !blink : blink, layer, entering ? 1.1 : 0.4);
+  lamp(out, 'red', ox + rx, oy + ry, blink, layer, entering ? 1.1 : 0.45);
+  lamp(out, 'green', ox + lx, oy + ly, entering ? !blink : blink, layer, entering ? 1.1 : 0.4);
   if (s === 'lead') {
     const [bx2, by2] = proj(s, bank, 0, -34, 12);
-    lamp('red', ox + bx2, oy + by2, (t % 48) < 8, layer, 0.75);
+    lamp(out, 'red', ox + bx2, oy + by2, (t % 48) < 8, layer, 0.75);
   }
   // damage: tier 1 wisps from the engine that is failing, tier 2 it burns and trails soot, tier 3 a second one too
   if (tier >= 1) {
     const [ax, ay] = proj(s, bank, e2[0], e2[1], 8);
-    if (tier === 1) trail('v8b_c7_smoke', ox + ax, oy + ay, t, 3, 30, seed + 3, layer, 0.6, 1.1);
+    if (tier === 1) trail(out, 'v8b_c7_smoke', ox + ax, oy + ay, t, 3, 30, seed + 3, layer, 0.6, 1.1);
     else {
-      trail('v8b_c7_bigsoot', ox + ax, oy + ay - 2, t, 5, 44, seed + 5, layer, 0.85, 1.4);
-      fire(ox + ax, oy + ay, t, seed + 7, dead3, layer);
+      trail(out, 'v8b_c7_bigsoot', ox + ax, oy + ay - 2, t, 5, 44, seed + 5, layer, 0.85, 1.4);
+      fire(out, ox + ax, oy + ay, t, seed + 7, dead3, layer);
     }
   }
   if (tier >= 3) {
     const [ax, ay] = proj(s, bank, e3[0], e3[1], 8);
-    trail('v8b_c7_soot', ox + ax, oy + ay - 2, t, 4, 36, seed + 9, layer, 0.8, 1.3);
-    fire(ox + ax, oy + ay, t, seed + 11, false, layer);
+    trail(out, 'v8b_c7_soot', ox + ax, oy + ay - 2, t, 4, 36, seed + 9, layer, 0.8, 1.3);
+    fire(out, ox + ax, oy + ay, t, seed + 11, false, layer);
   }
 }
 
@@ -228,7 +215,7 @@ function shipLife(s: Ship, ox: number, oy: number, bank: -1 | 0 | 1, tier: numbe
  * A shot-down ship's break-up, `a` ticks after the hit: a burst, the outer wing snapping away, the body spiralling
  * down and shrinking toward its converging shadow, a soot trail, then the impact on the city.
  */
-function fallSequence(s: Ship, x0: number, y0: number, a: number, side: -1 | 1, seed: number, alphaK: number): void {
+function fallSequence(out: BossOverlaySprite[], s: Ship, x0: number, y0: number, a: number, side: -1 | 1, seed: number, alphaK: number): void {
   const L = V8_C7_FALL_TICKS;
   if (a < 0 || a > L + 26) return;
   const k = shipScale(s);
@@ -239,57 +226,56 @@ function fallSequence(s: Ship, x0: number, y0: number, a: number, side: -1 | 1, 
     const ang = mod(Math.floor((a * side) / 6), V8_C7_FALL_ANGLES);
     const [x, y] = pos(a);
     const sh = 1 - u;
-    emit(`v8b_c7_${s}_fall_s${si}_a${ang}`, x + V8_C7_AIR_SHADOW[0] * sh, y + V8_C7_AIR_SHADOW[1] * sh, 'shadow', alphaK * (0.6 + 0.4 * u));
+    emit(out, `v8b_c7_${s}_fall_s${si}_a${ang}`, x + V8_C7_AIR_SHADOW[0] * sh, y + V8_C7_AIR_SHADOW[1] * sh, 'shadow', alphaK * (0.6 + 0.4 * u));
     // soot trail along the path already flown
     for (let j = 1; j <= 6; j++) {
       const b = a - j * 5;
       if (b < 0) break;
       const [px, py] = pos(b);
-      emit(`v8b_c7_${j < 3 ? 'bigsoot' : 'soot'}_${Math.min(5, j - 1)}`, Math.round(px - 2 * side), Math.round(py - 6 - j * 2), 'under', alphaK * 0.85 * (1 - j / 8));
+      emit(out, `v8b_c7_${j < 3 ? 'bigsoot' : 'soot'}_${Math.min(5, j - 1)}`, Math.round(px - 2 * side), Math.round(py - 6 - j * 2), 'under', alphaK * 0.85 * (1 - j / 8));
     }
-    emit(`v8b_c7_${s}_fall_s${si}_a${ang}`, x, y, 'under', alphaK);
-    fire(Math.round(x - 3 * side * k), Math.round(y - 2), a, seed, si === 0, 'under', alphaK);
+    emit(out, `v8b_c7_${s}_fall_s${si}_a${ang}`, x, y, 'under', alphaK);
+    fire(out, Math.round(x - 3 * side * k), Math.round(y - 2), a, seed, si === 0, 'under', alphaK);
     // the snapped outer wing tumbles off the other way and is gone by two thirds of the fall
     if (a < 72) {
       const ps = 'l';
       const pa = mod(Math.floor(a / 3) * (side < 0 ? 1 : -1), V8_C7_FALL_ANGLES);
       const px = x0 - side * (34 * k + a * 0.7), py = y0 + 12 * k + a * 0.9;
       const fa = alphaK * (a < 52 ? 1 : 1 - (a - 52) / 20);
-      emit(`v8b_c7_${s}_piece_${ps}_a${pa}`, px + V8_C7_AIR_SHADOW[0] * (1 - a / 72), py + V8_C7_AIR_SHADOW[1] * (1 - a / 72), 'shadow', fa * 0.8);
-      emit(`v8b_c7_${s}_piece_${ps}_a${pa}`, px, py, 'under', fa);
-      if (a < 40) emit(`v8b_c7_soot_${Math.min(5, Math.floor(a / 7))}`, Math.round(px + 2), Math.round(py - 5), 'under', fa * 0.8);
+      emit(out, `v8b_c7_${s}_piece_${ps}_a${pa}`, px + V8_C7_AIR_SHADOW[0] * (1 - a / 72), py + V8_C7_AIR_SHADOW[1] * (1 - a / 72), 'shadow', fa * 0.8);
+      emit(out, `v8b_c7_${s}_piece_${ps}_a${pa}`, px, py, 'under', fa);
+      if (a < 40) emit(out, `v8b_c7_soot_${Math.min(5, Math.floor(a / 7))}`, Math.round(px + 2), Math.round(py - 5), 'under', fa * 0.8);
     }
     // the burst when it is hit: flash, fire and shards thrown out
     if (a < 14) {
-      emit('v8b_c7_glow_amber', x0, y0, 'top', alphaK * (1 - a / 14), true);
-      emit(`v8b_c7_bigfire_${Math.floor(a / 3) & 3}`, x0 - 4 * side, y0 + 4, 'top', alphaK);
+      emit(out, 'v8b_c7_glow_amber', x0, y0, 'top', alphaK * (1 - a / 14), true);
+      emit(out, `v8b_c7_bigfire_${Math.floor(a / 3) & 3}`, x0 - 4 * side, y0 + 4, 'top', alphaK);
       for (let i = 0; i < 5; i++) {
         const ang2 = h01(seed * 9 + i) * Math.PI * 2;
         const r = 4 + a * (1.2 + h01(seed + i * 3));
-        emit(`v8b_c7_shard_${i % 3}_${(Math.floor(a / 2) + i) & 3}`, Math.round(x0 + Math.cos(ang2) * r), Math.round(y0 + Math.sin(ang2) * r), 'top', alphaK);
+        emit(out, `v8b_c7_shard_${i % 3}_${(Math.floor(a / 2) + i) & 3}`, Math.round(x0 + Math.cos(ang2) * r), Math.round(y0 + Math.sin(ang2) * r), 'top', alphaK);
       }
-      if (a < 6) emit(`v8b_c7_spark_${Math.floor(a) % 3}`, x0, y0, 'top', alphaK);
+      if (a < 6) emit(out, `v8b_c7_spark_${Math.floor(a) % 3}`, x0, y0, 'top', alphaK);
     }
   } else {
     // impact on the city far below: a fireball and a rising smoke column
     const b = a - L;
     const [x, y] = pos(L);
-    emit('v8b_c7_glow_amber', x, y, 'under', alphaK * Math.max(0, 0.8 - b / 30), true);
-    if (b < 16) emit(`v8b_c7_bigfire_${Math.floor(b / 3) & 3}`, x, y + 4, 'under', alphaK);
-    emit(`v8b_c7_bigsoot_${Math.min(5, Math.floor(b / 5))}`, Math.round(x + 2), Math.round(y - 4 - b * 0.4), 'under', alphaK * (1 - b / 27));
+    emit(out, 'v8b_c7_glow_amber', x, y, 'under', alphaK * Math.max(0, 0.8 - b / 30), true);
+    if (b < 16) emit(out, `v8b_c7_bigfire_${Math.floor(b / 3) & 3}`, x, y + 4, 'under', alphaK);
+    emit(out, `v8b_c7_bigsoot_${Math.min(5, Math.floor(b / 5))}`, Math.round(x + 2), Math.round(y - 4 - b * 0.4), 'under', alphaK * (1 - b / 27));
   }
 }
 
 export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
   const age = dead ? s.wreckAge : 0;
   const fade = age < HULK_AGE ? 1 : computeSplitHulkAlpha(age);
   const entering = !dead && s.entryTicksLeft > 0;
-  if (t < lastTime - 2 || (!dead && s.entryTicksLeft >= ENTRY_TICKS - 1)) resetMemos();
+  if (t < lastTime - 2 || (!dead && s.entryTicksLeft >= ENTRY_TICKS - 1)) resetV8C7OverlayMemo();
   lastTime = t;
 
   // ── Wingmen: live position, lateral speed (bank), damage tier; shot down → break-up from where they were hit
@@ -302,22 +288,25 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (tick !== m.seenTick) { m.dx = info.dx; m.dy = info.dy; m.seenTick = tick; }
       m.tier = tierOfHp(info.hpFrac);
       m.bank = nextBank(m.bank, (s.bossVx?.() ?? 0) + m.vRel);
-      wingFrame[key] = frameId(key, m.tier, m.bank);
-      emit(wingFrame[key], m.dx + V8_C7_AIR_SHADOW[0], m.dy + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
-      shipLife(key, m.dx, m.dy, m.bank, m.tier, t, tick, 'top', entering, key === 'wl' ? 3 : 5);
+      const frame = frameId(key, m.tier, m.bank);
+      s.setPartFrame?.(partId, sid(frame));
+      emit(out, frame, m.dx + V8_C7_AIR_SHADOW[0], m.dy + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
+      shipLife(out, key, m.dx, m.dy, m.bank, m.tier, t, tick, 'top', entering, key === 'wl' ? 3 : 5);
     } else if (!dead && !s.partAlive(partId)) {
       if (m.alive && m.seenTick >= 0) { m.alive = false; m.deathTime = t; m.deathX = m.dx; m.deathY = m.dy; }
-      if (!m.alive && m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
+      if (!m.alive && m.deathTime >= 0) fallSequence(out, key, m.deathX, m.deathY, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
     } else if (dead) {
       // the defeat sequence: anchor age < 18 shadow & bank frame and age = 18 break-up to last live offset (no teleport)
       const drift = age > HULK_AGE ? (age - HULK_AGE) * 0.65 : 0;
       const last = s.lastPartOffset?.(partId);
       const ox = last ? last[0] : m.dx;
       const oy = last ? last[1] : m.dy;
-      if (m.alive) fallSequence(key, ox, oy - drift, age - WING_DIE_AGE, side, key === 'wl' ? 17 : 29, fade);
-      else if (m.deathTime >= 0) fallSequence(key, m.deathX, m.deathY - drift, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
+      if (m.alive) fallSequence(out, key, ox, oy - drift, age - WING_DIE_AGE, side, key === 'wl' ? 17 : 29, fade);
+      else if (m.deathTime >= 0) fallSequence(out, key, m.deathX, m.deathY - drift, t - m.deathTime, side, key === 'wl' ? 17 : 29, fade);
       if (m.alive && age < WING_DIE_AGE) {
-        emit(frameId(key, m.tier, m.bank), ox + V8_C7_AIR_SHADOW[0], oy + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
+        const frame = frameId(key, m.tier, m.bank);
+        s.setPartFrame?.(partId, sid(frame));
+        emit(out, frame, ox + V8_C7_AIR_SHADOW[0], oy + V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
       }
     }
   }
@@ -327,34 +316,34 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     leadBank = nextBank(leadBank, s.bossVx?.() ?? 0);
     const tier = Math.min(3, s.scarTier);
     const id = frameId('lead', tier, leadBank);
-    emit(id, V8_C7_AIR_SHADOW[0], V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
-    emit(id, 0, 0, 'over');
+    emit(out, id, V8_C7_AIR_SHADOW[0], V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
+    emit(out, id, 0, 0, 'over');
     // shot-out glove turrets: a blasted pit burning in the wing root
     for (const [pid, x, v] of [[TURRET_L, -24, 1], [TURRET_R, 24, 0]] as const) {
       if (s.partAlive(pid)) continue;
       const [px, py] = proj('lead', leadBank, x, 34, 6.6);
-      emit(`v8b_c7_glove_wreck_${v}`, px, py, 'over');
-      fire(px, py - 1, t, 50 + v, false, 'top');
-      trail('v8b_c7_soot', px, py - 4, t, 3, 30, 60 + v, 'top', 0.75, 1.2);
+      emit(out, `v8b_c7_glove_wreck_${v}`, px, py, 'over');
+      fire(out, px, py - 1, t, 50 + v, false, 'top');
+      trail(out, 'v8b_c7_soot', px, py - 4, t, 3, 30, 60 + v, 'top', 0.75, 1.2);
     }
-    shipLife('lead', 0, 0, leadBank, tier, t, tick, 'over', entering, 0);
+    shipLife(out, 'lead', 0, 0, leadBank, tier, t, tick, 'over', entering, 0);
     // the bomb bay glows through its door seams while it is still sealed
     if (s.partAlive(WING_L) || s.partAlive(WING_R) || s.partAlive(TURRET_L) || s.partAlive(TURRET_R)) {
       const core = s.partInfo?.(V8_CORES[0]!.corePartId);
-      emit('v8b_c7_glow_core', core?.dx ?? 0, core?.dy ?? 6, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+      emit(out, 'v8b_c7_glow_core', core?.dx ?? 0, core?.dy ?? 6, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
     }
   } else {
     // ── Defeat: the lead burns in place under the chain blasts, then breaks in three (age 82): the fuselage spirals
     //    down, the outer wings tumble away left and right, shadows converging on the city as they fall.
     if (age < HULK_AGE) {
       const id = frameId('lead', 3, 0);
-      emit(id, V8_C7_AIR_SHADOW[0], V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
-      emit(id, 0, 0, 'over');
+      emit(out, id, V8_C7_AIR_SHADOW[0], V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
+      emit(out, id, 0, 0, 'over');
       const spots: readonly (readonly [number, number])[] = [[-42, 23], [33, 29], [-33, 29], [42, 23], [0, -10], [-18, 20]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i < 4, 'top');
-        if (i < 4) trail('v8b_c7_bigsoot', x, y - 3, t, 4, 40, 100 + i, 'top', 0.9, 1.4);
+        fire(out, x, y, t, 90 + i, i < 4, 'top');
+        if (i < 4) trail(out, 'v8b_c7_bigsoot', x, y - 3, t, 4, 40, 100 + i, 'top', 0.9, 1.4);
       }
     } else {
       const a = age - HULK_AGE;
@@ -362,33 +351,29 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const si = Math.min(V8_C7_FALL_SCALES - 1, Math.floor(u * 2.2));
       const ang = mod(Math.floor(a / 9), V8_C7_FALL_ANGLES);
       const sh = 1 - u;
-      emit(`v8b_c7_lead_fall_s${si}_a${ang}`, V8_C7_AIR_SHADOW[0] * sh, V8_C7_AIR_SHADOW[1] * sh, 'shadow', fade * 0.9);
-      emit(`v8b_c7_lead_fall_s${si}_a${ang}`, 0, 0, 'over', fade);
-      fire(-3, -6, t, 120, true, 'top', fade);
-      fire(5, 14, t, 121, si < 2, 'top', fade);
-      trail('v8b_c7_bigsoot', 0, -10, t, 5, 40, 122, 'top', 0.9 * fade, 1.2);
+      emit(out, `v8b_c7_lead_fall_s${si}_a${ang}`, V8_C7_AIR_SHADOW[0] * sh, V8_C7_AIR_SHADOW[1] * sh, 'shadow', fade * 0.9);
+      emit(out, `v8b_c7_lead_fall_s${si}_a${ang}`, 0, 0, 'over', fade);
+      fire(out, -3, -6, t, 120, true, 'top', fade);
+      fire(out, 5, 14, t, 121, si < 2, 'top', fade);
+      trail(out, 'v8b_c7_bigsoot', 0, -10, t, 5, 40, 122, 'top', 0.9 * fade, 1.2);
       for (const sd of [-1, 1] as const) {
         const pa = mod(Math.floor(a / 3) * -sd, V8_C7_FALL_ANGLES);
         const px = sd * (46 + a * 0.9), py = 22 + a * 0.5;
         const pf = fade * (a < 50 ? 1 : Math.max(0, 1 - (a - 50) / 20));
         if (pf <= 0) continue;
-        emit(`v8b_c7_lead_piece_${sd < 0 ? 'l' : 'r'}_a${pa}`, px + V8_C7_AIR_SHADOW[0] * (1 - a / 70), py + V8_C7_AIR_SHADOW[1] * (1 - a / 70), 'shadow', pf * 0.8);
-        emit(`v8b_c7_lead_piece_${sd < 0 ? 'l' : 'r'}_a${pa}`, px, py, 'over', pf);
-        if (a < 36) emit(`v8b_c7_bigsoot_${Math.min(5, Math.floor(a / 6))}`, Math.round(px), Math.round(py - 6), 'top', pf * 0.8);
+        emit(out, `v8b_c7_lead_piece_${sd < 0 ? 'l' : 'r'}_a${pa}`, px + V8_C7_AIR_SHADOW[0] * (1 - a / 70), py + V8_C7_AIR_SHADOW[1] * (1 - a / 70), 'shadow', pf * 0.8);
+        emit(out, `v8b_c7_lead_piece_${sd < 0 ? 'l' : 'r'}_a${pa}`, px, py, 'over', pf);
+        if (a < 36) emit(out, `v8b_c7_bigsoot_${Math.min(5, Math.floor(a / 6))}`, Math.round(px), Math.round(py - 6), 'top', pf * 0.8);
       }
       if (a < 14) {
         for (const x of [-30, 30]) {
-          emit('v8b_c7_glow_amber', x, 22, 'top', 1 - a / 14, true);
-          emit(`v8b_c7_bigfire_${Math.floor(a / 3) & 3}`, x, 26, 'top');
+          emit(out, 'v8b_c7_glow_amber', x, 22, 'top', 1 - a / 14, true);
+          emit(out, `v8b_c7_bigfire_${Math.floor(a / 3) & 3}`, x, 26, 'top');
         }
       }
     }
   }
-  target = [];
 }
-
-/** Current wingman frames (set by the overlay each frame, read by the part getters below). */
-const wingFrame: Record<'wl' | 'wr', string> = { wl: frameId('wl', 0, 0), wr: frameId('wr', 0, 0) };
 
 // ── v0.8 spec data ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -418,7 +403,7 @@ const V8_PARTS: readonly BossPartVisualSpec[] = [
     armorGroup: 0,
     offsetX: -76,
     offsetY: -22,
-    get liveSpriteId(): SpriteId { return sid(wingFrame.wl); },
+    liveSpriteId: sid(frameId('wl', 0, 0)),
     wreckedSpriteId: 'boss_c7_turret_wreck',
     aimsAtPlayer: false,
     hideWhenWrecked: true,
@@ -428,7 +413,7 @@ const V8_PARTS: readonly BossPartVisualSpec[] = [
     armorGroup: 0,
     offsetX: 76,
     offsetY: -22,
-    get liveSpriteId(): SpriteId { return sid(wingFrame.wr); },
+    liveSpriteId: sid(frameId('wr', 0, 0)),
     wreckedSpriteId: 'boss_c7_turret_wreck_1',
     aimsAtPlayer: false,
     hideWhenWrecked: true,

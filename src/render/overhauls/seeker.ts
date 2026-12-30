@@ -74,7 +74,9 @@ function activePodCount(p: Readonly<PlayerState>): number {
 const POD_MIN_X_PX = 4;
 const POD_MAX_X_PX = 266;
 
-function podX(p: Readonly<PlayerState>, k: number, shipX: number): number {
+function podX(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, k: number, shipX: number): number {
+  const rendered = frame.pods?.[p.pilot];
+  if (rendered) return rendered.x[k]!;
   const rx = p.podPosX[k] ?? 0;
   const ry = p.podPosY[k] ?? 0;
   if (rx === 0 && ry === 0) return shipX;
@@ -84,7 +86,9 @@ function podX(p: Readonly<PlayerState>, k: number, shipX: number): number {
   return Math.max(POD_MIN_X_PX, Math.min(POD_MAX_X_PX, x + (shipX - px(p.x))));
 }
 
-function podY(p: Readonly<PlayerState>, k: number, shipY: number): number {
+function podY(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, k: number, shipY: number): number {
+  const rendered = frame.pods?.[p.pilot];
+  if (rendered) return rendered.y[k]!;
   const rx = p.podPosX[k] ?? 0;
   const ry = p.podPosY[k] ?? 0;
   if (rx === 0 && ry === 0) return shipY + (k + 1) * 12;
@@ -151,7 +155,8 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
       LATTICE_STROKE.width = scale;
       for (let k = 0; k < podCount; k++) {
         const tx = latticeTargetX(focusX, k, podCount) * scale;
-        g.moveTo((podX(p, k, sx) + echoDx) * scale, (podY(p, k, sy) + echoDy) * scale).lineTo(tx, fyScreen);
+        const startX = Math.max(POD_MIN_X_PX, Math.min(POD_MAX_X_PX, podX(frame, p, k, sx) + echoDx));
+        g.moveTo(startX * scale, (podY(frame, p, k, sy) + echoDy) * scale).lineTo(tx, fyScreen);
       }
       g.stroke(LATTICE_STROKE);
     }
@@ -176,8 +181,8 @@ function drawVector(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
     let prevX = sx * scale;
     let prevY = sy * scale;
     for (let k = 0; k < podCount; k++) {
-      const kx = podX(p, k, sx) * scale;
-      const ky = podY(p, k, sy) * scale;
+      const kx = podX(frame, p, k, sx) * scale;
+      const ky = podY(frame, p, k, sy) * scale;
       g.moveTo(prevX, prevY).lineTo(kx, ky);
       g.moveTo(kx, ky).lineTo(realFocusXScreen, realFocusYScreen);
       prevX = kx;
@@ -240,8 +245,8 @@ function drawEscort(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, sx: nu
     let prevX = sx * scale;
     let prevY = sy * scale;
     for (let k = 0; k < podCount; k++) {
-      const kx = podX(p, k, sx) * scale;
-      const ky = podY(p, k, sy) * scale;
+      const kx = podX(frame, p, k, sx) * scale;
+      const ky = podY(frame, p, k, sy) * scale;
       g.moveTo(prevX, prevY).lineTo(kx, ky);
       prevX = kx;
       prevY = ky;

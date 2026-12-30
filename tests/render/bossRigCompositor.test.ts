@@ -2138,3 +2138,29 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
     }
   });
 });
+
+it('draws both glow strokes and both endpoint nodes for every edge of a three-core tether', () => {
+  const world = createWorldState(createV07WorldInit({ seed: 9, sectorId: 'sec_2_azure_armada' }));
+  const renderer = new PixiRenderer({ baked: new Map() });
+  try {
+    world.boss.active = true;
+    const parts = [50, 135, 220].map(x => {
+      const slot = world.pools.enemies[allocBossEnemy(world)]!;
+      Object.assign(slot, { x: x * F, y: 80 * F, hpSub: 10 });
+      return slot;
+    });
+    for (const [i, index] of [0, 35, 2047].entries()) {
+      Object.assign(world.pools.enemyBullets[index]!, {
+        active: true, isBeam: true, telegraphTicks: i === 1 ? 12 : 0,
+        sourceEnemyUid: parts[i]!.uid, secondarySourceEnemyUid: parts[(i + 1) % 3]!.uid,
+      });
+    }
+    const strokes = vi.spyOn(renderer['flakGraphics'], 'stroke');
+    const nodes = vi.spyOn(renderer['flakGraphics'], 'circle');
+    renderer['drawThermalFlak'](world, 1);
+    expect(strokes).toHaveBeenCalledTimes(6);
+    expect(nodes.mock.calls.map(([x]) => x)).toEqual([50, 135, 135, 220, 220, 50].map(x => x * S));
+  } finally {
+    renderer.dispose();
+  }
+});

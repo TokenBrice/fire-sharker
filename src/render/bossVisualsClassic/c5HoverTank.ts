@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -107,47 +107,34 @@ const V8_BLASTS = makeChainBlastPoints(78, 70);
 
 // ── Overlay (render-only; pure function of the frame's boss state) ──────────────────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', alpha => alpha, { round: false });
 
 /** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising and drifting down-right. */
-function puffs(prefix: string, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(out: BossOverlaySprite[], prefix: string, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const frames = 6;
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.4), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.4), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'top', alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'top', alpha = 1): void {
   if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c5_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c5_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  emit(out, 'v8b_c5_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c5_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(id: 'red' | 'white' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
   if (!on) {
-    emit('v8b_c5_lamp_off', x, y, 'top');
+    emit(out, 'v8b_c5_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_c5_lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'v8b_c5_glow_red' : id === 'amber' ? 'v8b_c5_glow_amber' : 'v8b_c5_glow_lamp', x, y, 'top', (id === 'amber' ? 0.22 : 0.4) * glow, true);
+  emit(out, `v8b_c5_lamp_${id}_on`, x, y, 'top');
+  emit(out, id === 'red' ? 'v8b_c5_glow_red' : id === 'amber' ? 'v8b_c5_glow_amber' : 'v8b_c5_glow_lamp', x, y, 'top', (id === 'amber' ? 0.22 : 0.4) * glow, true);
 }
 
 /** Direction frame (0 west .. 4 south .. 8 east) for a slow render-only sweep over one bow quarter. */
@@ -157,8 +144,7 @@ function sweepDir(t: number, i: number, side: -1 | 1): number {
 }
 
 export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -182,17 +168,17 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const bob = Math.round(Math.sin((t * Math.PI * 2) / 96));
       dx += bob; dy += bob;
     }
-    emit('v8b_c5_shadow_soft', dx, dy, 'shadow', 0.25);
-    emit('v8b_c5_shadow', dx, dy, 'shadow', 0.7);
+    emit(out, 'v8b_c5_shadow_soft', dx, dy, 'shadow', 0.25);
+    emit(out, 'v8b_c5_shadow', dx, dy, 'shadow', 0.7);
   }
 
   // ── Dust ring blown out from under the skirt (heavier on entry, ragged once the cushion is failing), a dust
   //    burst as the dead hull slams down, then scorch marks under the hulk.
   if (!dead) {
     const a = entering ? 1 : tier >= 3 ? 0.65 + 0.3 * h01(tick >> 2) : 0.85;
-    emit(`v8b_c5_dust_${(tick >> 1) % V8_C5_DUST_FRAMES}`, 0, 0, 'under', a * 0.75);
+    emit(out, `v8b_c5_dust_${(tick >> 1) % V8_C5_DUST_FRAMES}`, 0, 0, 'under', a * 0.75);
   } else if (age < 60) {
-    emit(`v8b_c5_dust_${(tick >> 2) % V8_C5_DUST_FRAMES}`, 0, 0, 'under', 0.8 * (1 - age / 60));
+    emit(out, `v8b_c5_dust_${(tick >> 2) % V8_C5_DUST_FRAMES}`, 0, 0, 'under', 0.8 * (1 - age / 60));
   }
   if (dead && age >= 56 && age < 140) {
     // the cushion dies: a ring of dust bursts out as the hull slams onto the ground
@@ -201,12 +187,12 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + 0.3;
       const r = 84 + (age - 56) * 0.3 + (i & 1) * 5;
-      emit(`v8b_c5_bigdust_${mod(k + (i & 1), 6)}`, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r * 0.82), 'under', 0.6 * fade);
+      emit(out, `v8b_c5_bigdust_${mod(k + (i & 1), 6)}`, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r * 0.82), 'under', 0.6 * fade);
     }
   }
   if (hulk) {
-    emit('v8b_c5_scorch_1', -30, 20, 'under', 0.85);
-    emit('v8b_c5_scorch_0', 42, -22, 'under', 0.85);
+    emit(out, 'v8b_c5_scorch_1', -30, 20, 'under', 0.85);
+    emit(out, 'v8b_c5_scorch_0', 42, -22, 'under', 0.85);
   }
 
   if (!dead) {
@@ -214,7 +200,7 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < V8_C5_NOZZLES.length; i++) {
       const [x, y] = V8_C5_NOZZLES[i]!;
       if (tier >= 3 && i === 0) continue; // port jet out
-      emit(`v8b_c5_exhaust_${mod((tick >> 1) + i, 3)}`, x, y, 'over', entering ? 1 : 0.85);
+      emit(out, `v8b_c5_exhaust_${mod((tick >> 1) + i, 3)}`, x, y, 'over', entering ? 1 : 0.85);
     }
     // ── Lift fans: blades spin in the ducts; the port fan stalls at tier 2 (smoking) and burns at tier 3, the
     //    starboard fan slows as the cushion bleeds out
@@ -223,17 +209,17 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const stalled = tier >= 2 && i === 0;
       const shift = tier >= 3 ? 2 : 0;
       const f = stalled ? 2 : mod((tick >> shift) * (i === 0 ? 1 : -1) + i * 3, V8_C5_FAN_FRAMES);
-      emit(`v8b_c5_fan_${f}`, x, y, 'over');
+      emit(out, `v8b_c5_fan_${f}`, x, y, 'over');
       if (stalled) {
-        puffs('v8b_c5_bigsoot', x + 2, y - 4, t, 3, 7, 3 + i, 'top', 0.85, 0.3, 0.18);
-        if (tier >= 3) fire(x - 2, y + 3, t, 5 + i, true);
+        puffs(out, 'v8b_c5_bigsoot', x + 2, y - 4, t, 3, 7, 3 + i, 'top', 0.85, 0.3, 0.18);
+        if (tier >= 3) fire(out, x - 2, y + 3, t, 5 + i, true);
       }
     }
     // ── Secondary mounts traverse slowly over the bow quarters (the starboard one is knocked out at tier 3)
     for (let i = 0; i < V8_C5_SECONDARIES.length; i++) {
       const [x, y, side] = V8_C5_SECONDARIES[i]!;
       const d = tier >= 3 && i === 1 ? 6 : sweepDir(t, i, side);
-      emit(`v8b_c5_sec_d0${d}`, x, y, 'over');
+      emit(out, `v8b_c5_sec_d0${d}`, x, y, 'over');
     }
   }
 
@@ -242,31 +228,31 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < V8_C5_DAMAGE_SPOTS.length; i++) {
       const [x, y, r, k] = V8_C5_DAMAGE_SPOTS[i]!;
       if (k > tier) continue;
-      if (k === 3) fire(x, y, t, i, r >= 7);
-      if (k >= 2) puffs('v8b_c5_soot', x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
-      else puffs('v8b_c5_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
+      if (k === 3) fire(out, x, y, t, i, r >= 7);
+      if (k >= 2) puffs(out, 'v8b_c5_soot', x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
+      else puffs(out, 'v8b_c5_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
     }
     for (let i = 0; i < PODS.length; i++) {
       if (s.partAlive(PODS[i]!)) continue;
       const pod = V8_PARTS[i]!;
       const [x, y] = s.lastPartOffset?.(pod.partId) ?? [pod.offsetX, pod.offsetY];
-      fire(x - 1, y + 2, t, 60 + i, false);
-      puffs('v8b_c5_bigsoot', x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.18);
+      fire(out, x - 1, y + 2, t, 60 + i, false);
+      puffs(out, 'v8b_c5_bigsoot', x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.18);
     }
     // the sealed reactor hatch glows through its slits while both shield pods stand
     let armour = false;
     for (let i = 0; i < PODS.length; i++) if (s.partAlive(PODS[i]!)) armour = true;
-    if (armour) emit('v8b_c5_glow_core', 0, 2, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+    if (armour) emit(out, 'v8b_c5_glow_core', 0, 2, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
   }
 
   // ── Lamps: red mast beacon, amber hazard blinkers on the bow corners (fast during the entrance), white tail lights
   if (!dead) {
-    lamp('red', MAST_LAMP[0], MAST_LAMP[1], (t % 60) < 14);
+    lamp(out, 'red', MAST_LAMP[0], MAST_LAMP[1], (t % 60) < 14);
     const fast = entering ? (t % 10) < 5 : (t % 40) < 8;
-    lamp('amber', -64, 52, fast, entering ? 1.6 : 1);
-    lamp('amber', 64, 52, entering ? !fast : (t + 20) % 40 < 8, entering ? 1.6 : 1);
-    lamp('white', -44, -66, (t + 15) % 90 < 50, 0.35);
-    lamp('white', 44, -66, (t + 15) % 90 < 50, 0.35);
+    lamp(out, 'amber', -64, 52, fast, entering ? 1.6 : 1);
+    lamp(out, 'amber', 64, 52, entering ? !fast : (t + 20) % 40 < 8, entering ? 1.6 : 1);
+    lamp(out, 'white', -44, -66, (t + 15) % 90 < 50, 0.35);
+    lamp(out, 'white', 44, -66, (t + 15) % 90 < 50, 0.35);
   }
 
   // ── Defeat: fires all over the hull as the cushion dies, sparks; once the hulk shows it keeps burning in the crack
@@ -278,15 +264,14 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         : [[-6, 10], [24, -2], [-40, 20], [46, -12], [-62, 30]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
-        if (i % 2 === 0) puffs('v8b_c5_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
+        fire(out, x, y, t, 90 + i, i % 2 === 0, 'top', fade);
+        if (i % 2 === 0) puffs(out, 'v8b_c5_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);
-      if (h01(cyc + 77) < 0.55) emit(`v8b_c5_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 150), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', fade);
-      if (h01(cyc + 31) < 0.4) emit(`v8b_c5_debris_${mod(cyc, 4)}`, Math.round((h01(cyc * 3) - 0.5) * 200), Math.round((h01(cyc * 5) - 0.5) * 170), 'under', fade);
+      if (h01(cyc + 77) < 0.55) emit(out, `v8b_c5_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 150), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', fade);
+      if (h01(cyc + 31) < 0.4) emit(out, `v8b_c5_debris_${mod(cyc, 4)}`, Math.round((h01(cyc * 3) - 0.5) * 200), Math.round((h01(cyc * 5) - 0.5) * 170), 'under', fade);
     }
   }
-  target = [];
 }
 
 // ── v0.8 hover-fortress boss visual spec ────────────────────────────────────────────────────────────────────────

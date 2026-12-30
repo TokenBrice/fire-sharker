@@ -32,6 +32,10 @@ describe('Azure Armada screw wash', () => {
     wake.sample(8, 80);
     wake.draw(id, pool, 80, 90, 0.4, 0.25);
     expect(sprites.every((s) => s.x === 160 && s.alpha === 0.4)).toBe(true);
+    const prior = sprites.map(s => s.texture);
+    wake.mount(atlas as unknown as SpriteAtlas);
+    expect(prior.every(t => t.destroyed)).toBe(true);
+    expect(source.destroyed).toBe(false);
     wake.dispose();
     expect(source.destroyed).toBe(false);
     expect(wake.draw(id, pool, 80, 90, 1, 1)).toBe(false);

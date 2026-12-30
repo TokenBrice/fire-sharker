@@ -8,7 +8,7 @@
  *  - Nothing for a bare Wasp, translucent strokes only (`fills === 0`, `alpha < 1`), `RUNTIME_COLORS` only.
  */
 import type { Graphics } from 'pixi.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { FX_SCALE } from '@sim/constants';
@@ -235,4 +235,35 @@ describe('drawSeekerOverhauls (Roster v2 Volt Wing-Pods)', () => {
     expect(array.segs[1]![2]).toBeCloseTo(135, 5);
     expect(array.segs[1]![3]).toBeCloseTo(140, 5);
   });
+});
+
+it('uses the rendered pod positions for both Focus Array and Static Screen links', () => {
+  const world = makeWorld(V123 | E12);
+  const p = world.players[0];
+  p.overhaulRegs[SEEKER_REG.ARRAY_TICKS] = 60;
+  p.overhaulRegs[SEEKER_REG.LAST_SYNC_TICK] = 1;
+  const f = frame(world, recorder());
+  const x = Float64Array.of(111.25, 122, 133.5, 144);
+  const y = Float64Array.of(300.75, 310, 320, 330);
+  f.pods = [{ x, y }];
+  const lines = vi.spyOn(f.g, 'lineTo');
+  drawSeekerOverhauls(f);
+  for (let i = 0; i < 4; i++) {
+    expect(lines.mock.calls.filter(([a, b]) => a === x[i]! * f.scale && b === y[i]! * f.scale)).toHaveLength(2);
+  }
+});
+
+it.each([[250, 265, 263, 266], [20, 5, 7, 4]])('clamps lattice launch after Echo translation at x=%i', (ship, echo, pod, clamped) => {
+  const world = makeWorld(V12);
+  const p = world.players[0];
+  p.focused = true;
+  p.x = p.prevX = ship * FX_SCALE;
+  p.echoTicks = 60;
+  p.echoX = echo * FX_SCALE;
+  p.echoY = p.y;
+  p.podPosX.fill(pod * FX_SCALE);
+  const f = frame(world, recorder());
+  const moves = vi.spyOn(f.g, 'moveTo');
+  drawSeekerOverhauls(f);
+  expect(moves.mock.calls.slice(-4).map(([x]) => x / f.scale)).toEqual(Array(4).fill(clamped));
 });

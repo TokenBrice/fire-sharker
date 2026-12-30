@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01 } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, spriteWriter } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -91,20 +91,7 @@ const V8_BLASTS = makeChainBlastPoints(98, 84);
 
 // ── Overlay (render-only; pure function of the frame's boss state) ──────────────────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', alpha => alpha, { round: false });
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
@@ -120,36 +107,35 @@ export function v8C2TrolleyY(time: number, stuck: boolean): number {
 }
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and drifting with the wind. */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = (((time + (i * life) / n + seed * 7) % life) + life) % life;
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.35), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.35), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
   if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c2_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.36) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c2_fire_${k}`, x, y, layer, alpha);
-  if (big) emit(`v8b_c2_fire_${(k + 2) & 3}`, x + 5, y + 2, layer, alpha);
+  emit(out, 'v8b_c2_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.36) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c2_fire_${k}`, x, y, layer, alpha);
+  if (big) emit(out, `v8b_c2_fire_${(k + 2) & 3}`, x + 5, y + 2, layer, alpha);
 }
 
-function lamp(x: number, y: number, on: boolean, red: boolean, glowScale = 1): void {
+function lamp(out: BossOverlaySprite[], x: number, y: number, on: boolean, red: boolean, glowScale = 1): void {
   if (!on) {
-    emit('v8b_c2_lamp_red_off', x, y, 'top');
+    emit(out, 'v8b_c2_lamp_red_off', x, y, 'top');
     return;
   }
-  emit(red ? 'v8b_c2_lamp_red_on' : 'v8b_c2_lamp_amber_on', x, y, 'top');
-  emit(red ? 'v8b_c2_glow_red' : 'v8b_c2_glow_lamp', x, y, 'top', 0.4 * glowScale, true);
+  emit(out, red ? 'v8b_c2_lamp_red_on' : 'v8b_c2_lamp_amber_on', x, y, 'top');
+  emit(out, red ? 'v8b_c2_glow_red' : 'v8b_c2_glow_lamp', x, y, 'top', 0.4 * glowScale, true);
 }
 
 export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -162,14 +148,14 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Entrance: the shadow arrives first, sweeping in far ahead of the hull, and settles under it.
   if (entering) {
     const lead = 170 * (1 - smooth(Math.min(1, entryT * 1.1)));
-    emit('boss_c2_hull', V8_C2_SHADOW.hull[0], V8_C2_SHADOW.hull[1] + lead, 'shadow', 0.55 + 0.4 * entryT);
+    emit(out, 'boss_c2_hull', V8_C2_SHADOW.hull[0], V8_C2_SHADOW.hull[1] + lead, 'shadow', 0.55 + 0.4 * entryT);
   }
 
   // ── Track dust: puffs kicked up at the rear of each bogie (heavier while the fortress drives in).
   if (!dead || s.wreckAge < 20) {
     const n = entering ? 5 : 1;
     for (const sx of [-1, 1] as const) {
-      for (const bx of [-9, 9]) puffs('v8b_c2_dust', 5, sx * V8_C2_TRACK_X + bx, 64, t * (entering ? 1.6 : 1), n, 6, sx * 3 + bx, 'under', entering ? 0.8 : 0.45, -0.7, sx * 0.1);
+      for (const bx of [-9, 9]) puffs(out, 'v8b_c2_dust', 5, sx * V8_C2_TRACK_X + bx, 64, t * (entering ? 1.6 : 1), n, 6, sx * 3 + bx, 'under', entering ? 0.8 : 0.45, -0.7, sx * 0.1);
     }
   }
 
@@ -177,15 +163,15 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const showBoom = !dead || s.wreckAge < 40;
   const sag = dead ? Math.min(1, s.wreckAge / 40) : 0;
   if (showBoom) {
-    emit(`v8b_c2_boom_${boomState}`, V8_C2_SHADOW.boom[0], V8_C2_SHADOW.boom[1] - sag * 30, 'shadow', 0.62 * (1 - sag * 0.5));
+    emit(out, `v8b_c2_boom_${boomState}`, V8_C2_SHADOW.boom[0], V8_C2_SHADOW.boom[1] - sag * 30, 'shadow', 0.62 * (1 - sag * 0.5));
   }
   const stuck = boomState === 'buckled';
   const ty = v8C2TrolleyY(t, stuck);
   const sway = Math.round(Math.sin(t / 23) * 1.2);
   if (showBoom) {
     // trolley + hook shadows on the ground
-    emit('v8b_c2_trolley', V8_C2_BOOM_X + V8_C2_SHADOW.boom[0], ty + V8_C2_SHADOW.boom[1], 'shadow', 0.8);
-    emit('v8b_c2_hook', V8_C2_BOOM_X + sway + V8_C2_SHADOW.hook[0], ty + 14 + V8_C2_SHADOW.hook[1], 'shadow', 0.8);
+    emit(out, 'v8b_c2_trolley', V8_C2_BOOM_X + V8_C2_SHADOW.boom[0], ty + V8_C2_SHADOW.boom[1], 'shadow', 0.8);
+    emit(out, 'v8b_c2_hook', V8_C2_BOOM_X + sway + V8_C2_SHADOW.hook[0], ty + 14 + V8_C2_SHADOW.hook[1], 'shadow', 0.8);
   }
 
   // ── Deck-level life (over the hull and its damage overlays, under the turrets and core)
@@ -193,15 +179,15 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     // exhaust smoke: grey idle puffs, blacker and denser with damage
     for (let i = 0; i < STACKS.length; i++) {
       const [x, y] = STACKS[i]!;
-      puffs(tier >= 2 ? 'v8b_c2_soot' : 'v8b_c2_smoke', 6, x, y, t, tier >= 2 ? 4 : 3, tier >= 2 ? 6 : 8, i * 5 + 1, 'top', (tier >= 2 ? 0.92 : 0.8) * fade, 0.25, 0.12);
+      puffs(out, tier >= 2 ? 'v8b_c2_soot' : 'v8b_c2_smoke', 6, x, y, t, tier >= 2 ? 4 : 3, tier >= 2 ? 6 : 8, i * 5 + 1, 'top', (tier >= 2 ? 0.92 : 0.8) * fade, 0.25, 0.12);
     }
     // progressive damage: fires that stay lit at every spot of the current tier and below (fading with split hulk)
     for (let i = 0; i < V8_C2_DAMAGE_SPOTS.length; i++) {
       const [x, y, r, k] = V8_C2_DAMAGE_SPOTS[i]!;
       if (k > tier) continue;
-      if (k >= 2 || tier >= 3) fire(x, y, t, i, r >= 9 && tier >= 3, 'over', fade);
-      if (k >= 2) puffs('v8b_c2_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.75 * fade, 0.3, 0.14);
-      else puffs('v8b_c2_steam', 4, x, y - 2, t, 2, 6, 40 + i, 'over', 0.6 * fade, 0.35, 0.1);
+      if (k >= 2 || tier >= 3) fire(out, x, y, t, i, r >= 9 && tier >= 3, 'over', fade);
+      if (k >= 2) puffs(out, 'v8b_c2_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.75 * fade, 0.3, 0.14);
+      else puffs(out, 'v8b_c2_steam', 4, x, y - 2, t, 2, 6, 40 + i, 'over', 0.6 * fade, 0.35, 0.1);
     }
   }
   // destroyed parts burn in their sockets
@@ -213,18 +199,18 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < wrecked.length; i++) {
       const [id, x, y] = wrecked[i]!;
       if (s.partAlive(id)) continue;
-      fire(x - 2, y + 2, t, 60 + i, true, 'top');
-      puffs('v8b_c2_soot', 6, x + 3, y - 6, t, 3, 6, 70 + i, 'top', 0.9, 0.3, 0.15);
+      fire(out, x - 2, y + 2, t, 60 + i, true, 'top');
+      puffs(out, 'v8b_c2_soot', 6, x + 3, y - 6, t, 3, 6, 70 + i, 'top', 0.9, 0.3, 0.15);
     }
   }
   // sparks: buckle point of the boom and torn sections near death
   if ((tier >= 3 || stuck) && fade > 0) {
     const cyc = Math.floor(t / 9);
     const k = Math.floor(t / 3) % 3;
-    if (h01(cyc) < 0.55) emit(`v8b_c2_spark_${k}`, V8_C2_BOOM_X + Math.round((h01(cyc * 5) - 0.5) * 10), 44 - 22 + Math.round(h01(cyc * 3) * 8), 'top', fade);
+    if (h01(cyc) < 0.55) emit(out, `v8b_c2_spark_${k}`, V8_C2_BOOM_X + Math.round((h01(cyc * 5) - 0.5) * 10), 44 - 22 + Math.round(h01(cyc * 3) * 8), 'top', fade);
     if (h01(cyc + 99) < 0.4) {
       const spot = V8_C2_DAMAGE_SPOTS[6 + (cyc % 4)]!;
-      emit(`v8b_c2_spark_${(k + 1) % 3}`, spot[0] + Math.round((h01(cyc * 7) - 0.5) * 8), spot[1] - 4, 'top', fade);
+      emit(out, `v8b_c2_spark_${(k + 1) % 3}`, spot[0] + Math.round((h01(cyc * 7) - 0.5) * 8), spot[1] - 4, 'top', fade);
     }
   }
 
@@ -232,19 +218,19 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   if (!dead) {
     let armour = false;
     for (let i = 0; i < ARMOUR_PARTS.length; i++) if (s.partAlive(ARMOUR_PARTS[i]!)) armour = true;
-    if (armour) emit('v8b_c2_glow_amber', 0, -16, 'top', 0.22 + 0.16 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 18)), true);
+    if (armour) emit(out, 'v8b_c2_glow_amber', 0, -16, 'top', 0.22 + 0.16 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 18)), true);
   }
 
   // ── High machinery (on top of the turrets & core): radar, boom, trolley, cable, hook
-  if (!dead) emit(`v8b_c2_radar_${(tick >> 2) & 7}`, RADAR[0], RADAR[1], 'top');
+  if (!dead) emit(out, `v8b_c2_radar_${(tick >> 2) & 7}`, RADAR[0], RADAR[1], 'top');
   if (showBoom) {
-    emit(`v8b_c2_boom_${boomState}`, 0, Math.round(sag * 26), 'top', 1);
+    emit(out, `v8b_c2_boom_${boomState}`, 0, Math.round(sag * 26), 'top', 1);
     if (!dead) {
       // trolley shadow on the deck below it, then cable, hook and trolley
-      emit('v8b_c2_trolley', V8_C2_BOOM_X + 11, ty + 15, 'top', 0.38, false, 0x000000);
-      emit('v8b_c2_cable', V8_C2_BOOM_X + sway, ty + 2, 'top');
-      emit('v8b_c2_hook', V8_C2_BOOM_X + sway, ty + 14, 'top');
-      emit('v8b_c2_trolley', V8_C2_BOOM_X, Math.round(ty), 'top');
+      emit(out, 'v8b_c2_trolley', V8_C2_BOOM_X + 11, ty + 15, 'top', 0.38, false, 0x000000);
+      emit(out, 'v8b_c2_cable', V8_C2_BOOM_X + sway, ty + 2, 'top');
+      emit(out, 'v8b_c2_hook', V8_C2_BOOM_X + sway, ty + 14, 'top');
+      emit(out, 'v8b_c2_trolley', V8_C2_BOOM_X, Math.round(ty), 'top');
     }
   }
 
@@ -252,10 +238,10 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   if (!dead) {
     const slow = (t % 60) < 14;
     const alt = (t % 40) < 20;
-    if (!stuck) lamp(V8_C2_BOOM_X, V8_C2_BOOM_TIP_Y - 4, slow, true);
-    lamp(-96, -91, (t + 30) % 60 < 14, true);
-    lamp(-60, -91, (t + 30) % 60 < 14, true);
-    lamp(RADAR[0], RADAR[1] - 9, slow, true);
+    if (!stuck) lamp(out, V8_C2_BOOM_X, V8_C2_BOOM_TIP_Y - 4, slow, true);
+    lamp(out, -96, -91, (t + 30) % 60 < 14, true);
+    lamp(out, -60, -91, (t + 30) % 60 < 14, true);
+    lamp(out, RADAR[0], RADAR[1] - 9, slow, true);
     // entrance warning sweep: a chase of amber beacons running across the deck front, fast and bright
     if (entering || entryT < 1) {
       const n = 8;
@@ -263,16 +249,15 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       for (let i = 0; i < n; i++) {
         const x = -70 + (140 * i) / (n - 1);
         const on = Math.abs(i - head) <= 1;
-        lamp(Math.round(x), 50, on, false, 1.8);
+        lamp(out, Math.round(x), 50, on, false, 1.8);
       }
     } else {
-      lamp(-77, -57, alt, false);
-      lamp(77, -57, !alt, false);
-      lamp(-76, 46, !alt, false);
-      lamp(76, 46, alt, false);
+      lamp(out, -77, -57, alt, false);
+      lamp(out, 77, -57, !alt, false);
+      lamp(out, -76, 46, !alt, false);
+      lamp(out, 76, 46, alt, false);
     }
   }
-  target = [];
 }
 
 // ── v0.8 crane-fortress boss visual spec ────────────────────────────────────────────────────────────────────────

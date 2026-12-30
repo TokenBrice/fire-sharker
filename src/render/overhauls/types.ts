@@ -27,6 +27,8 @@ export interface OverhaulRenderFrame {
   reducedMotion: boolean;
   /** Bit `p` set when pilot `p` is played on this screen (local co-op: both; online co-op: own seat). */
   localPilotMask: number;
+  /** Logical Wing-Pod positions used by the player sprites, indexed by pilot. */
+  pods?: readonly ({ x: Float64Array; y: Float64Array } | undefined)[];
 }
 
 /** One weapon seat's per-frame Overhaul draw; it filters `frame.world.players` to the pilots flying its weapon. */

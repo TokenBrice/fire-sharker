@@ -5,6 +5,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
+import { settleBossOutcome } from '@sim/systems/boss';
+import { stepWorld } from '@sim/step';
+import { createWorldFromV07Init, createV07WorldInit } from '../sim/bots/campaignBots';
 import { RENDER_W } from '@content/display';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { CLASSIC_SECTORS } from '@content/classic/index';
@@ -16,10 +21,10 @@ import { AuthoredTileTerrainField } from '@render/terrain/authoredTileField';
 import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, forEachGlint, locatePixel, resolveSea } from '@render/terrain/stageTiles/geometry';
 import {
   STAGE_TILE_RAM_CAP, decodeStageTiles, decodedStageTileSector, loadStageTiles, peekStageTileData, registerStageTileKit, registeredStageTileKits,
-  stageTileKit, stageTileKitPending, stageTileRamBytes, unregisterStageTileKit, type StageMapJson, type StageTilesetJson,
+  setStageTileRetryDelayMsForTest, stageTileKit, stageTileKitPending, stageTileRamBytes, unregisterStageTileKit, type StageMapJson, type StageTilesetJson,
 } from '@render/terrain/stageTiles/registry';
-import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
-import { landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
+import { StageTileField, stageRowAt } from '@render/terrain/stageTiles/stageTileField';
+import { StageTileOverlay, landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 interface StageExpect {
@@ -620,4 +625,75 @@ it('separates Classic S8 Platform 1 AA pad (62,48) cleanly from its helipad ring
   expect(ringTotal).toBeGreaterThan(80);
   expect(aaOverlap).toBe(0);
   expect(ringIntact).toBe(ringTotal);
+});
+
+it('keeps the Classic S2 practice approach through the entire clear and forgets it on reset', async () => {
+  const id = 'classic_s2';
+  const field = new StageTileField(id, CLASSIC_TILEMAPS[id], (await loadStageTiles(id))!);
+  const world = createWorldFromV07Init(createV07WorldInit({
+    seed: 5, sectorId: id, runKind: 'boss_practice',
+    rules: { startSegmentIndex: 1, practiceBossId: 'boss_c2_gantry' },
+  }));
+  const t = world.timeline;
+  const sync = () => field.alignBossOrigin(t.isBossSegment, t.segmentTick, t.totalScrollPxFx / FX_SCALE,
+    t.sectorClearGraceTicks > 0 || t.sectorClearInvuln);
+  stepWorld(world, 0, 0, CONTENT_REGISTRY);
+  sync();
+  const approach = field.originLogicalPx;
+  expect(approach).toBeLessThan(-4000);
+  for (const slot of world.pools.enemies) if (slot.active && slot.bossPartId) slot.hpSub = 0;
+  settleBossOutcome(world, CONTENT_REGISTRY);
+  expect(world.boss.defeated).toBe(true);
+  expect(t.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+  for (let i = 0; i < 300 && t.sectorClearGraceTicks > 0; i++) {
+    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    sync();
+    expect(field.originLogicalPx).toBe(approach);
+  }
+  expect(t.sectorClearGraceTicks).toBe(0);
+  field.alignBossOrigin(false, 0, 0, true);
+  expect(field.originLogicalPx).toBe(approach);
+  field.reset();
+  expect(field.originLogicalPx).toBe(0);
+  expect(stageRowAt(-0.5, 256)).toEqual(stageRowAt(-1, 256));
+});
+
+it('rejects malformed dimensions, truncated data and out-of-range tile indices without caching', async () => {
+  const kit = stageTileKit('classic_s2')!;
+  const { tileset, map } = await kit.def.load();
+  if (map.mode === 'core') throw new Error('expected Classic map');
+  const bytes = Buffer.from(map.cells, 'base64');
+  bytes.writeUInt16LE(tileset.tileCount, 0);
+  const bad = { tileset, map: { ...map, cells: bytes.toString('base64') } };
+  expect(() => decodeStageTiles(kit, bad)).toThrow(/index/);
+  expect(() => decodeStageTiles(kit, { tileset, map: { ...map, rows: 0 } })).toThrow();
+  expect(() => decodeStageTiles(kit, { tileset: { ...tileset, tiles: tileset.tiles.slice(4) }, map })).toThrow();
+  expect(() => decodeStageTiles(stageTileKit('sec_3_foundry_rail')!, { tileset, map })).toThrow(/mode/);
+  const id = 'invalid_tile_indices';
+  registerStageTileKit({ sectorId: id, load: async () => bad });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  setStageTileRetryDelayMsForTest(0);
+  try {
+    expect(await loadStageTiles(id)).toBeNull();
+    expect(peekStageTileData(id)).toBeNull();
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    setStageTileRetryDelayMsForTest(null);
+    unregisterStageTileKit(id);
+    warn.mockRestore();
+  }
+});
+
+it.each(['classic_s1', 'classic_s2'] as const)('allocates sea resources only for animated water on %s', async id => {
+  const field = new StageTileField(id, CLASSIC_TILEMAPS[id], (await loadStageTiles(id))!);
+  const overlay = new StageTileOverlay(field);
+  try {
+    const wet = id === 'classic_s2';
+    expect(overlay['seaSource'] !== null).toBe(wet);
+    expect(overlay['seaPx'] !== null).toBe(wet);
+    expect(overlay['glintUndoIdx'] !== null).toBe(wet);
+    expect(overlay.getGpuSources()).toHaveLength(wet ? 1 : 0);
+  } finally {
+    overlay.destroy();
+  }
 });

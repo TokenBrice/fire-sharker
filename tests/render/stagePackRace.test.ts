@@ -12,6 +12,10 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PixiRenderer } from '@render/renderer';
 import {
+  consumeV8StagePackBundle,
+  prefetchV8StagePacks,
+  setV8PackRetryDelayMsForTest,
+  v8StagePacksPending,
   loadV8CorePacks,
   loadV8StagePacks,
   peekV8StagePackBundle,
@@ -22,6 +26,11 @@ import {
 } from '@render/sprites/v8Packs';
 import type { AtlasBakedInput, SpriteManifestV1 } from '@render/sprites/atlas';
 import {
+  consumeStageTileData,
+  prefetchStageTiles,
+  releaseStageTileCaches,
+  stageTileKitPending,
+  stageJsonLoader,
   decodedStageTileSector,
   loadStageTiles,
   peekStageTileData,
@@ -122,11 +131,107 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
   }
 
   afterEach(() => {
+    releaseStageTileCaches();
+    setV8PackRetryDelayMsForTest(null);
     setV8PackLoaderForTest(null);
     resetV8PackCacheForTest();
     for (const [, def] of savedKits) registerStageTileKit(def);
     savedKits.clear();
     vi.restoreAllMocks();
+  });
+
+  it.each(['consume', 'pending'])('keeps promoted packs after a delayed stage resolves via %s', async mode => {
+    const gate = deferred<void>();
+    setV8PackLoaderForTest(async dir => {
+      if (dir === 'c8-boss') await gate.promise;
+      return makeSyntheticPack(dir);
+    });
+    const slow = loadV8StagePacks('classic_s8');
+    const id = 'classic_s3';
+    prefetchV8StagePacks(id);
+    await vi.waitFor(() => expect(peekV8StagePackBundle(id)).not.toBeNull());
+    const warm = peekV8StagePackBundle(id);
+    if (mode === 'consume') expect(consumeV8StagePackBundle(id)).toBe(warm);
+    else expect(v8StagePacksPending(id)).toBeNull();
+    gate.resolve();
+    await slow;
+    expect(peekV8StagePackBundle(id)).toBe(warm);
+    const renderer = new PixiRenderer({ baked: new Map() });
+    renderer.dispose();
+    expect(peekV8StagePackBundle(id)).toBeNull();
+  });
+
+  it('reuses successful non-shared sheets when a partial prefetch needs a retry', async () => {
+    const calls = new Map<string, number>();
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async dir => {
+      const n = (calls.get(dir) ?? 0) + 1;
+      calls.set(dir, n);
+      return dir === 'c8-boss' && n <= 3 ? null : makeSyntheticPack(dir);
+    });
+    prefetchV8StagePacks('classic_s8');
+    const bundle = await loadV8StagePacks('classic_s8');
+    expect(bundle?.dirs).toEqual(stagePackDirsForSector('classic_s8'));
+    expect(calls.get('c8-boss')).toBe(4);
+    expect(calls.get('classic_s8-landmarks')).toBe(1);
+  });
+
+  it('promotes prefetched terrain, evicts outgoing data, and blocks superseded retries', async () => {
+    const gate = deferred<StageTileSources>();
+    const slow = vi.fn(() => gate.promise);
+    const load = vi.fn(async () => CORE_S2_SOURCES);
+    const id = 'sec_2_azure_armada';
+    overrideKit('classic_s8', async () => CLASSIC_S8_SOURCES);
+    overrideKit('sec_5_frostbound_perimeter', slow);
+    overrideKit(id, load);
+    await loadStageTiles('classic_s8');
+    const delayed = loadStageTiles('sec_5_frostbound_perimeter');
+    prefetchStageTiles(id);
+    await vi.waitFor(() => expect(consumeStageTileData(id)).not.toBeNull());
+    expect(stageTileKitPending(id)).toBeNull();
+    expect(peekStageTileData('classic_s8')).toBeNull();
+    gate.reject(new Error('superseded'));
+    expect(await delayed).toBeNull();
+    expect(slow).toHaveBeenCalledOnce();
+    expect(await loadStageTiles(id)).toBe(peekStageTileData(id));
+    expect(load).toHaveBeenCalledOnce();
+    releaseStageTileCaches();
+    expect(decodedStageTileSector()).toBeNull();
+  });
+
+  it('ignores unknown kits and aborts the sibling fetch on a fast failure', async () => {
+    overrideKit('classic_s8', async () => CLASSIC_S8_SOURCES);
+    const pending = loadStageTiles('classic_s8');
+    await loadStageTiles('unknown');
+    expect(await pending).toBe(peekStageTileData('classic_s8'));
+    const fetchMock = vi.fn((url: string, _opts: RequestInit) => url === '/bad'
+      ? Promise.resolve({ ok: false, status: 404 }) : new Promise<never>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(stageJsonLoader('/bad', '/pending')()).rejects.toThrow('HTTP 404');
+      expect(fetchMock.mock.calls[1]![1].signal!.aborted).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not let a released stage request overwrite a new renderer loading the same ID', async () => {
+    const id = 'classic_s8';
+    const gate = deferred<void>();
+    let old = true;
+    setV8PackLoaderForTest(async dir => {
+      if (old) await gate.promise;
+      return makeSyntheticPack(dir);
+    });
+    const delayed = loadV8StagePacks(id);
+    const renderer = new PixiRenderer({ baked: new Map() });
+    renderer.dispose();
+    old = false;
+    const winner = await loadV8StagePacks(id);
+    gate.resolve();
+    await delayed;
+    expect(winner).not.toBeNull();
+    expect(peekV8StagePackBundle(id)).toBe(winner);
   });
 
   it('v8Packs: out-of-order loadV8StagePacks(A) finishing after loadV8StagePacks(C) does not overwrite C', async () => {

@@ -40,7 +40,7 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
   waterCorridorBounds2x(): null { return null; }
 
   /** Set the cumulative scroll offset (`world.timeline.sectorStartScrollPxFx`) where segment 0 begins. */
-  setScrollOriginPx(originPx: number): void {
+  setScrollOriginPx(originPx: number): boolean {
     const normalized = Number.isFinite(originPx) ? originPx : 0;
     const rounded = Math.round(normalized);
     const sameOrigin = this.hasExplicitScrollOrigin && this.scrollOriginPx === normalized;
@@ -51,12 +51,13 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
       this.transitions[0] = { segmentIndex: 0, transitionWorldY: rounded };
       this.jump = true;
       this.revision++;
-      return;
+      return true;
     }
     if (!sameOrigin) {
       this.jump = true;
       this.revision++;
     }
+    return !sameOrigin;
   }
 
   /** Active sector-start scroll origin (logical px) used to anchor segment 0 in campaign play. */

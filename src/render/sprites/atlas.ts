@@ -554,6 +554,7 @@ export function createSilhouetteAtlas(
     }
   });
 
+  const uniqueShapeCount = uniqueShapes.length;
   let destroyed = false;
   return {
     get(id: string): Texture | null {
@@ -570,7 +571,7 @@ export function createSilhouetteAtlas(
       return totalSprites;
     },
     get uniqueShapeCount(): number {
-      return uniqueShapes.length;
+      return uniqueShapeCount;
     },
     get vramBytes(): number {
       return computeSourcesVramBytes(pageSources);
@@ -1026,10 +1027,7 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
       if (this.sector?.has(alias)) return this.sector.silhouette(alias as SpriteId);
       return this.core.silhouette(alias as SpriteId);
     }
-    if (this.sector) {
-      const s = this.sector.silhouette(id);
-      if (s) return s;
-    }
+    if (this.sector?.has(id)) return this.sector.silhouette(id);
     return this.core.silhouette(id);
   }
 
@@ -1122,9 +1120,14 @@ export function sliceManifestSprites(
   sheetRgba: Uint8ClampedArray,
   sheetW: number,
 ): Map<string, AtlasBakedInput> {
+  const sheetH = sheetRgba.length / (4 * sheetW);
+  if (!Number.isInteger(sheetW) || sheetW <= 0 || !Number.isInteger(sheetH)) throw new RangeError('Invalid sprite sheet');
   const out = new Map<string, AtlasBakedInput>();
   for (let i = 0; i < manifest.sprites.length; i++) {
     const s = manifest.sprites[i]!;
+    const { x, y, w, h } = s;
+    if (![x, y, w, h].every(Number.isInteger) || w <= 0 || h <= 0 || x < 0 || y < 0 ||
+        x + w > sheetW || y + h > sheetH) throw new RangeError(`Invalid manifest frame: ${s.id}`);
     out.set(s.id, {
       id: s.id,
       width: s.w,

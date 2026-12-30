@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -148,45 +148,32 @@ const V8_BLASTS = makeChainBlastPoints(62, 120);
 
 // ── Overlay (render-only; pure function of the frame's boss state) ──────────────────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', alpha => alpha, { round: false });
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising (north) and drifting east. */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c4_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c4_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  emit(out, 'v8b_c4_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c4_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
   if (!on) {
-    emit('v8b_c4_lamp_off', x, y, 'top');
+    emit(out, 'v8b_c4_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_c4_lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'v8b_c4_glow_red' : 'v8b_c4_glow_lamp', x, y, 'top', 0.4 * glow, true);
+  emit(out, `v8b_c4_lamp_${id}_on`, x, y, 'top');
+  emit(out, id === 'red' ? 'v8b_c4_glow_red' : 'v8b_c4_glow_lamp', x, y, 'top', 0.4 * glow, true);
 }
 
 /** Crown frame: the petals open one step per fortress part lost and one more in phase 2; wide open once exposed. */
@@ -199,8 +186,7 @@ export function v8C4CrownFrame(s: Readonly<BossOverlayState>): number {
 }
 
 export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -220,21 +206,21 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Ground: transverse gantry trestles seated onto the scrolling viaduct deck + fortress traverse bogies + viaduct end-trucks
   if (fade > 0) {
     for (const ty of V8_C4_TRESTLE_YS) {
-      emit('v8b_c4_trestle_sil', tx + 4, ty + dy + 6, 'under', 0.36 * fade);
-      emit('v8b_c4_trestle', tx, ty + dy, 'under', fade);
+      emit(out, 'v8b_c4_trestle_sil', tx + 4, ty + dy + 6, 'under', 0.36 * fade);
+      emit(out, 'v8b_c4_trestle', tx, ty + dy, 'under', fade);
     }
     if (!hulk) {
       const f = mod(Math.floor(s.x / V8_C4_BOGIE_PX), V8_C4_BOGIE_FRAMES);
-      for (const [x, y] of V8_C4_BOGIES) emit(`v8b_c4_bogie_${f}`, x, y, 'under');
-      emit('v8b_c4_hull_sil', V8_C4_HULL_SHADOW[0], V8_C4_HULL_SHADOW[1], 'under', 0.5);
+      for (const [x, y] of V8_C4_BOGIES) emit(out, `v8b_c4_bogie_${f}`, x, y, 'under');
+      emit(out, 'v8b_c4_hull_sil', V8_C4_HULL_SHADOW[0], V8_C4_HULL_SHADOW[1], 'under', 0.5);
     } else {
-      emit('v8b_c4_wreck_sil', V8_C4_HULL_SHADOW[0] - 4, V8_C4_HULL_SHADOW[1] - 6, 'under', 0.5 * fade);
+      emit(out, 'v8b_c4_wreck_sil', V8_C4_HULL_SHADOW[0] - 4, V8_C4_HULL_SHADOW[1] - 6, 'under', 0.5 * fade);
     }
     // End-bogie rail trucks anchoring both gantry trestles onto the scrolling viaduct main tracks (x = 68 & 204)
     const vf = mod(Math.floor(t / V8_C4_BOGIE_PX), V8_C4_BOGIE_FRAMES);
     for (const ty of V8_C4_TRESTLE_YS) {
-      emit(`v8b_c4_bogie_${vf}`, tx - 67, ty + dy, 'under', fade);
-      emit(`v8b_c4_bogie_${vf}`, tx + 69, ty + dy, 'under', fade);
+      emit(out, `v8b_c4_bogie_${vf}`, tx - 67, ty + dy, 'under', fade);
+      emit(out, `v8b_c4_bogie_${vf}`, tx + 69, ty + dy, 'under', fade);
     }
   }
 
@@ -243,9 +229,9 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const [x, y, r, k] = V8_C4_DAMAGE_SPOTS[i]!;
     if (k > tier || hulk) continue;
     // a few big flames, not a rash of them: only the large tier-3 hits burn, the rest pour soot
-    if (k === 3 && (r >= 9 || i === 9)) fire(x, y, t, i, r >= 8);
-    if (k >= 2) puffs('v8b_c4_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.32, 0.14);
-    else puffs('v8b_c4_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.36, 0.1);
+    if (k === 3 && (r >= 9 || i === 9)) fire(out, x, y, t, i, r >= 8);
+    if (k >= 2) puffs(out, 'v8b_c4_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.32, 0.14);
+    else puffs(out, 'v8b_c4_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.36, 0.1);
   }
   // destroyed hardpoints burn in their sockets; the derailed gun car burns in its cradle
   if (!dead) {
@@ -254,44 +240,44 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const [x, y] = s.lastPartOffset?.(id) ?? [ox, oy];
       if (s.partAlive(id)) continue;
       // the cannon magazines burn in their open barbettes; the torn radiator banks vent steam and soot
-      if (i >= 2) fire(x - 1, y + 1, t, 60 + i, false, 'top');
-      else puffs('v8b_c4_steam', 6, x, y - 4, t, 2, 5, 66 + i, 'top', 0.7, 0.5, x < 0 ? -0.12 : 0.12);
-      puffs('v8b_c4_bigsoot', 6, x + 3, y - 6, t, 2, 8, 70 + i, 'top', 0.85, 0.34, 0.16);
+      if (i >= 2) fire(out, x - 1, y + 1, t, 60 + i, false, 'top');
+      else puffs(out, 'v8b_c4_steam', 6, x, y - 4, t, 2, 5, 66 + i, 'top', 0.7, 0.5, x < 0 ? -0.12 : 0.12);
+      puffs(out, 'v8b_c4_bigsoot', 6, x + 3, y - 6, t, 2, 8, 70 + i, 'top', 0.85, 0.34, 0.16);
     }
     if (!s.partAlive(GUN_CAR)) {
       const [x, y] = s.lastPartOffset?.(GUN_CAR) ?? [72, 8];
-      fire(x - 2, y + 2, t, 80, true, 'top');
-      fire(x + 4, y - 12, t, 81, false, 'top');
-      puffs('v8b_c4_bigsoot', 6, x + 2, y - 14, t, 4, 7, 82, 'top', 0.9, 0.34, 0.18);
+      fire(out, x - 2, y + 2, t, 80, true, 'top');
+      fire(out, x + 4, y - 12, t, 81, false, 'top');
+      puffs(out, 'v8b_c4_bigsoot', 6, x + 2, y - 14, t, 4, 7, 82, 'top', 0.9, 0.34, 0.18);
     }
   }
 
   // ── The dome crown: petals open by phase and losses; a reactor glow leaks through the opening seams
   if (!hulk) {
     const k = v8C4CrownFrame(s);
-    if (k >= 1 && k < V8_C4_CROWN_FRAMES - 1) emit('v8b_c4_glow_core', 0, -6, 'top', 0.14 + 0.06 * k * (0.6 + 0.4 * Math.sin((t * Math.PI) / 18)), true);
-    emit(`v8b_c4_crown_${k}`, 0, -8, 'top');
+    if (k >= 1 && k < V8_C4_CROWN_FRAMES - 1) emit(out, 'v8b_c4_glow_core', 0, -6, 'top', 0.14 + 0.06 * k * (0.6 + 0.4 * Math.sin((t * Math.PI) / 18)), true);
+    emit(out, `v8b_c4_crown_${k}`, 0, -8, 'top');
   }
 
   // ── Stack smoke (grey idle, black and heavy with damage) and exhaust steam; relief valves vent in phase 2
   if (!dead) {
     const heavy = tier >= 2;
-    puffs(heavy ? 'v8b_c4_bigsoot' : 'v8b_c4_bigsmoke', 6, V8_C4_STACK[0], V8_C4_STACK[1], t, heavy ? 6 : 5, heavy ? 8 : 10, 1, 'top', heavy ? 0.92 : 0.85, 0.42, 0.2);
+    puffs(out, heavy ? 'v8b_c4_bigsoot' : 'v8b_c4_bigsmoke', 6, V8_C4_STACK[0], V8_C4_STACK[1], t, heavy ? 6 : 5, heavy ? 8 : 10, 1, 'top', heavy ? 0.92 : 0.85, 0.42, 0.2);
     for (let i = 0; i < EXHAUSTS.length; i++) {
       const [x, y] = EXHAUSTS[i]!;
       if ((Math.floor(t / 50) + i) % 3 === 0) continue; // the engine breathes: steam in bursts
-      puffs('v8b_c4_steam', 6, x, y, t, 2, 5, 5 + i, 'top', 0.75, 0.5, 0.16);
+      puffs(out, 'v8b_c4_steam', 6, x, y, t, 2, 5, 5 + i, 'top', 0.75, 0.5, 0.16);
     }
-    if (s.phaseIndex >= 1) for (const [i, x] of [-30, 30].entries()) if ((Math.floor(t / 36) + i) % 2 === 0) puffs('v8b_c4_steam', 6, x, 20, t, 2, 4, 9 + i, 'over', 0.7, 0.45, x < 0 ? -0.2 : 0.2);
+    if (s.phaseIndex >= 1) for (const [i, x] of [-30, 30].entries()) if ((Math.floor(t / 36) + i) % 2 === 0) puffs(out, 'v8b_c4_steam', 6, x, 20, t, 2, 4, 9 + i, 'over', 0.7, 0.45, x < 0 ? -0.2 : 0.2);
   }
 
   // ── Signal lamps: red mast beacon, buffer-beam crossing lamps alternating; fast flashing during the entrance
   if (!dead) {
-    lamp('red', MAST[0], MAST[1], (t % 60) < 16);
+    lamp(out, 'red', MAST[0], MAST[1], (t % 60) < 16);
     const fast = entering ? (t % 10) < 5 : (t % 40) < 20;
-    lamp('red', -40, 62, fast, 0.9);
-    lamp('red', 40, 62, !fast, 0.9);
-    lamp(entering ? 'white' : 'green', MAST[0] - 6, MAST[1] + 1, entering ? !fast : (t + 30) % 80 < 18, 0.8);
+    lamp(out, 'red', -40, 62, fast, 0.9);
+    lamp(out, 'red', 40, 62, !fast, 0.9);
+    lamp(out, entering ? 'white' : 'green', MAST[0] - 6, MAST[1] + 1, entering ? !fast : (t + 30) % 80 < 18, 0.8);
   }
 
   // ── Defeat: fires across the fortress, secondary blasts, black columns; the broken hulk keeps burning as it fades
@@ -301,15 +287,14 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       : [[-6, 26], [20, -2], [-30, 34], [70, 20], [-22, -46]];
     for (let i = 0; i < spots.length; i++) {
       const [x, y] = spots[i]!;
-      fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
-      if (i % 2 === 0) puffs('v8b_c4_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.36, 0.18);
+      fire(out, x, y, t, 90 + i, i % 2 === 0, 'top', fade);
+      if (i % 2 === 0) puffs(out, 'v8b_c4_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.36, 0.18);
     }
     if (!hulk) {
       const cyc = Math.floor(t / 6);
-      if (h01(cyc + 77) < 0.7) emit(`v8b_c4_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 120), Math.round((h01(cyc * 11) - 0.5) * 110), 'top', fade);
+      if (h01(cyc + 77) < 0.7) emit(out, `v8b_c4_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 120), Math.round((h01(cyc * 11) - 0.5) * 110), 'top', fade);
     }
   }
-  target = [];
 }
 
 // ── v0.8 railway-fortress boss visual spec ────────────────────────────────────────────────────────────────────────

@@ -72,6 +72,7 @@ export function resolveV8Mapping(manifests: readonly V8MappingManifest[], isEnem
   const dirSets = new Map<string, V8DirSet>();
   const wrecks = new Map<string, string>();
   for (const m of manifests) {
+    const validDirSetReplaces = new Set<string>();
     const ids = new Set(m.sprites.map((s) => s.id));
     for (const d of m.dirSets ?? []) {
       const { base, count, replaces } = d;
@@ -79,13 +80,14 @@ export function resolveV8Mapping(manifests: readonly V8MappingManifest[], isEnem
       let complete = true;
       for (let k = 0; k < count; k++) if (!ids.has(`${base}_d${v8Frame(k)}`)) complete = false;
       if (!complete) continue;
+      validDirSetReplaces.add(replaces);
       dirSets.set(replaces, { base, count });
       aliases.set(replaces, `${base}_d${v8Frame(count === 16 ? 8 : 4)}`);
     }
     for (const s of m.sprites) {
       if (typeof s.replaces === 'string') {
         aliases.set(s.replaces, s.id);
-        if (!m.dirSets?.some((d) => d.replaces === s.replaces)) dirSets.delete(s.replaces);
+        if (!validDirSetReplaces.has(s.replaces)) dirSets.delete(s.replaces);
       }
       if (typeof s.wreckOf === 'string') {
         if (isEnemyId(s.wreckOf)) wrecks.set(s.wreckOf, s.id);
@@ -120,7 +122,9 @@ function dataUrlToBlob(url: string): Blob {
   const header = comma >= 0 ? url.slice(5, comma) : '';
   const mime = header.split(';')[0] || 'image/png';
   const body = comma >= 0 ? url.slice(comma + 1) : '';
-  const bin = atob(body);
+  const bin = /;base64$/i.test(header)
+    ? atob(body)
+    : body.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: mime });
@@ -205,6 +209,7 @@ let prefetchedStagePromise: Promise<V8LoadedPackBundle | null> | null = null;
 let latestStageRequestSeq = 0;
 const stageLatestReqSeq = new Map<string, number>();
 let packCacheEpoch = 0;
+let stageCacheEpoch = 0;
 const stageBundleLoading = new Map<string, Promise<V8LoadedPackBundle | null>>();
 let packLoaderOverride: ((dir: string, signal?: AbortSignal) => Promise<V8LoadedPack | null>) | null = null;
 
@@ -219,12 +224,18 @@ export function resetV8PackCacheForTest(): void {
   sharedPackCache.clear();
   coreBundlePromise = null;
   decodedCoreBundle = null;
+  releaseV8StagePackCaches();
+}
+
+export function releaseV8StagePackCaches(): void {
+  stageCacheEpoch++;
+  for (const dir of sharedPackCache.keys()) if (!CORE_PACK_DIRS.includes(dir)) sharedPackCache.delete(dir);
   decodedStageSectorId = null;
   decodedStageBundle = null;
   prefetchedStageSectorId = null;
   prefetchedStageBundle = null;
   prefetchedStagePromise = null;
-  latestStageRequestSeq = 0;
+  latestStageRequestSeq++;
   stageLatestReqSeq.clear();
   stageBundleLoading.clear();
 }
@@ -265,53 +276,56 @@ async function delayMs(ms: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-async function loadPackRawOnce(dir: string, signal?: AbortSignal): Promise<V8LoadedPack | null> {
-  if (signal?.aborted) return null;
+class InvalidManifest extends Error {}
+
+async function loadPackRawOnce(dir: string, signal: AbortSignal): Promise<V8LoadedPack | null> {
   if (packLoaderOverride) {
-    try {
-      return await packLoaderOverride(dir, signal);
-    } catch (err) {
-      console.warn(`v8 sprite pack ${dir} failed to load`, err);
-      return null;
-    }
+    const pack = await packLoaderOverride(dir, signal);
+    if (pack && pack.manifest.version !== 1) throw new InvalidManifest('Unsupported manifest version');
+    return pack;
   }
   const key = manifestKey(dir);
-  if (!key) return null;
+  if (!key) throw new InvalidManifest('Missing manifest');
+  const manifest = await MANIFESTS[key]!();
+  signal.throwIfAborted();
+  const loadUrl = IMAGES[`../../../assets/sprites/${dir}/${manifest.image}`];
+  if (manifest.version !== 1 || !loadUrl) throw new InvalidManifest('Unsupported manifest version or missing image');
+  const url = await loadUrl();
+  signal.throwIfAborted();
+  const png = await decodePngSheet(url, signal);
+  signal.throwIfAborted();
   try {
-    const manifest = await MANIFESTS[key]!();
-    if (signal?.aborted) return null;
-    const loadUrl = IMAGES[`../../../assets/sprites/${dir}/${manifest.image}`];
-    if (manifest.version !== 1 || !loadUrl) return null;
-    const url = await loadUrl();
-    if (signal?.aborted) return null;
-    const png = await decodePngSheet(url, signal);
-    if (signal?.aborted) return null;
     return { dir, manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
   } catch (err) {
-    console.warn(`v8 sprite pack ${dir} failed to load`, err);
-    return null;
+    throw new InvalidManifest('Invalid sprite manifest', { cause: err });
   }
 }
 
 async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
-  const epoch = packCacheEpoch;
+  const core = CORE_PACK_DIRS.includes(dir);
+  const epoch = core ? packCacheEpoch : stageCacheEpoch;
   // In headless Node/jsdom without createImageBitmap and without a test loader override,
   // avoid waiting on retry backoffs for an unavailable browser API.
   const maxAttempts = hasV8PackLoaderAvailable() ? V8_PACK_MAX_RETRIES + 1 : 1;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (epoch !== packCacheEpoch) return null;
+    if (epoch !== (core ? packCacheEpoch : stageCacheEpoch)) return null;
     if (attempt > 0) {
       await delayMs(packRetryBaseDelayMs * (1 << (attempt - 1)));
-      if (epoch !== packCacheEpoch) return null;
+      if (epoch !== (core ? packCacheEpoch : stageCacheEpoch)) return null;
     }
-    const pack = await withLoadTimeout((signal) => loadPackRawOnce(dir, signal)).catch(() => null);
-    if (pack !== null) return pack;
+    try {
+      const pack = await withLoadTimeout((signal) => loadPackRawOnce(dir, signal));
+      if (pack !== null) return pack;
+    } catch (err) {
+      console.warn(`v8 sprite pack ${dir} failed to load`, err);
+      if (err instanceof InvalidManifest || err instanceof SyntaxError) return null;
+    }
   }
   return null;
 }
 
 function loadPack(dir: string): Promise<V8LoadedPack | null> {
-  if (SHARED_STAGE_PACK_DIRS.has(dir)) {
+  if (SHARED_STAGE_PACK_DIRS.has(dir) || CORE_PACK_DIRS.includes(dir)) {
     const epoch = packCacheEpoch;
     let cached = sharedPackCache.get(dir);
     if (!cached) {
@@ -358,7 +372,7 @@ export async function loadV8CorePacks(): Promise<V8LoadedPackBundle | null> {
   if (decodedCoreBundle) return decodedCoreBundle;
   if (!coreBundlePromise) {
     const epoch = packCacheEpoch;
-    const req = Promise.all(CORE_PACK_DIRS.map(loadPackRaw)).then((list) => {
+    const req = Promise.all(CORE_PACK_DIRS.map(loadPack)).then((list) => {
       const loaded = list.filter((p): p is V8LoadedPack => p !== null);
       const bundle = packBundleFrom(loaded);
       if (epoch === packCacheEpoch) {
@@ -379,7 +393,9 @@ export async function loadV8CorePacks(): Promise<V8LoadedPackBundle | null> {
 /** Currently decoded stage pack bundle if it matches `sectorId`, else `null`. */
 export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | null {
   if (decodedStageSectorId === sectorId) return decodedStageBundle;
-  if (prefetchedStageSectorId === sectorId) return prefetchedStageBundle;
+  if (prefetchedStageSectorId === sectorId && prefetchedStageBundle?.dirs.length === stagePackDirsForSector(sectorId).length) {
+    return prefetchedStageBundle;
+  }
   return null;
 }
 
@@ -389,6 +405,8 @@ export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | nu
  * the outgoing stage's boss/landmark RGBA sheets are released from CPU RAM immediately.
  */
 export function consumeV8StagePackBundle(sectorId: string): V8LoadedPackBundle | null {
+  if (!peekV8StagePackBundle(sectorId)) return null;
+  stageLatestReqSeq.set(sectorId, ++latestStageRequestSeq);
   if (decodedStageSectorId === sectorId) return decodedStageBundle;
   if (prefetchedStageSectorId === sectorId && prefetchedStageBundle !== null) {
     const bundle = prefetchedStageBundle;
@@ -414,16 +432,16 @@ export function prefetchV8StagePacks(sectorId: string): void {
   if (decodedStageSectorId === sectorId && decodedStageBundle !== null) return;
   if (prefetchedStageSectorId === sectorId && (prefetchedStageBundle !== null || prefetchedStagePromise !== null)) return;
   if (stageBundleLoading.has(sectorId)) return;
-  const epoch = packCacheEpoch;
+  const epoch = stageCacheEpoch;
   prefetchedStageSectorId = sectorId;
   prefetchedStageBundle = null;
   const req = Promise.all(dirs.map(loadPack))
     .then((list) => {
       const loaded = list.filter((x): x is V8LoadedPack => x !== null);
       const bundle = packBundleFrom(loaded);
-      if (epoch === packCacheEpoch && prefetchedStageSectorId === sectorId && prefetchedStagePromise === req) {
+      if (epoch === stageCacheEpoch && prefetchedStageSectorId === sectorId && prefetchedStagePromise === req) {
         prefetchedStagePromise = null;
-        if (bundle !== null && loaded.length === dirs.length) {
+        if (bundle !== null) {
           prefetchedStageBundle = bundle;
         } else {
           prefetchedStageSectorId = null;
@@ -432,7 +450,7 @@ export function prefetchV8StagePacks(sectorId: string): void {
       return bundle;
     })
     .catch(() => {
-      if (epoch === packCacheEpoch && prefetchedStagePromise === req) {
+      if (epoch === stageCacheEpoch && prefetchedStagePromise === req) {
         prefetchedStagePromise = null;
         prefetchedStageSectorId = null;
       }
@@ -443,37 +461,39 @@ export function prefetchV8StagePacks(sectorId: string): void {
 
 /** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
 export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle | null> {
-  const epoch = packCacheEpoch;
+  const epoch = stageCacheEpoch;
   const dirs = stagePackDirsForSector(sectorId);
   if (!dirs.length) return Promise.resolve(null);
-  const reqSeq = ++latestStageRequestSeq;
-  stageLatestReqSeq.set(sectorId, reqSeq);
   const hit = consumeV8StagePackBundle(sectorId);
-  if (hit) {
-    return Promise.resolve(hit);
-  }
+  if (hit) return Promise.resolve(hit);
+  stageLatestReqSeq.set(sectorId, ++latestStageRequestSeq);
   let p = stageBundleLoading.get(sectorId);
   if (!p) {
-    const inflightPrefetch = prefetchedStageSectorId === sectorId ? prefetchedStagePromise : null;
-    if (inflightPrefetch !== null) {
+    const warm = prefetchedStageSectorId === sectorId;
+    const inflight = warm ? prefetchedStagePromise : null;
+    const partial = warm ? prefetchedStageBundle : null;
+    if (warm) {
       prefetchedStageSectorId = null;
       prefetchedStageBundle = null;
       prefetchedStagePromise = null;
     }
-    const basePromise = inflightPrefetch
-      ? inflightPrefetch.then((bundle) => (bundle && bundle.dirs.length === dirs.length ? bundle : Promise.all(dirs.map(loadPack)).then((list) => packBundleFrom(list.filter((x): x is V8LoadedPack => x !== null)))))
-      : Promise.all(dirs.map(loadPack)).then((list) => {
-          const loaded = list.filter((x): x is V8LoadedPack => x !== null);
-          return packBundleFrom(loaded);
-        });
+    const basePromise = (async () => {
+      const previous = inflight ? await inflight : partial;
+      if (epoch !== stageCacheEpoch) return null;
+      const missing = missingPackDirs(dirs, previous);
+      if (!missing.length) return previous;
+      const loaded = await Promise.all(missing.map(loadPack));
+      const retry = packBundleFrom(loaded.filter((x): x is V8LoadedPack => x !== null));
+      return retry && previous ? mergePackBundles(previous, retry) : retry ?? previous;
+    })();
     const req = basePromise.then((bundle) => {
-      if (epoch === packCacheEpoch && stageBundleLoading.get(sectorId) === req) {
+      if (epoch === stageCacheEpoch && stageBundleLoading.get(sectorId) === req) {
         stageBundleLoading.delete(sectorId);
       }
       // Commit to the shared decoded-stage cache only for complete loads of the latest requested sector so
       // superseded loads never clobber a newer stage and transient failures are never pinned for the session.
       if (
-        epoch === packCacheEpoch &&
+        epoch === stageCacheEpoch &&
         bundle !== null &&
         bundle.dirs.length === dirs.length &&
         stageLatestReqSeq.get(sectorId) === latestStageRequestSeq
@@ -499,7 +519,7 @@ export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle |
  * (flag off or `sectorId`'s packs are already decoded). Mirrors `stageTileKitPending`.
  */
 export function v8StagePacksPending(sectorId: string): Promise<V8LoadedPackBundle | null> | null {
-  if (peekV8StagePackBundle(sectorId) !== null) return null;
+  if (consumeV8StagePackBundle(sectorId) !== null) return null;
   return loadV8StagePacks(sectorId);
 }
 

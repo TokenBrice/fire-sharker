@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import type { BossDef, BossId } from '@content/types';
-import { getBossVisualSpec } from '@render/bossVisuals';
+import { getBossVisualSpec, getBossVisualSpecForSector, registerBossVisualSpec, unregisterBossVisualSpec } from '@render/bossVisuals';
 
 const ALL_BOSSES: readonly BossDef[] = Object.values(BOSSES);
 
@@ -82,5 +82,21 @@ describe('BossVisualSpec <-> BossDef armorGroup & activeFromPhase parity (all 19
 
       expect(drifts, `${bossId} visual/sim spec drift`).toEqual([]);
     });
+  }
+});
+
+it('gives a re-registered override precedence over earlier overrides in the same sector', () => {
+  const spec = getBossVisualSpec(ALL_BOSSES[0]!.id)!;
+  const a = { ...spec, bossId: 'test_a' };
+  const b = { ...spec, bossId: 'test_b' };
+  try {
+    registerBossVisualSpec(a);
+    registerBossVisualSpec(b);
+    expect(getBossVisualSpecForSector(spec.sectorId)).toBe(b);
+    registerBossVisualSpec(a);
+    expect(getBossVisualSpecForSector(spec.sectorId)).toBe(a);
+  } finally {
+    unregisterBossVisualSpec(a.bossId);
+    unregisterBossVisualSpec(b.bossId);
   }
 });

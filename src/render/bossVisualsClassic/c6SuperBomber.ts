@@ -1,4 +1,4 @@
-import { h01, mod } from '../bossVisualsCore/overlay';
+import { h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -81,47 +81,34 @@ const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
 
 // ── Overlay (render-only; pure function of the frame's boss state) ──────────────────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', alpha => alpha, { round: false });
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Smoke trail: `n` puffs streaming aft (up-screen) on the airflow from (x, y), growing through `frames` frames. */
-function trail(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, alpha: number, speed: number): void {
+function trail(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, alpha: number, speed: number): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + (j - 0.5) * 3 + age * 0.06), Math.round(y - age * speed), 'over', alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + (j - 0.5) * 3 + age * 0.06), Math.round(y - age * speed), 'over', alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c6_glow_amber', x, y - 6, 'top', ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  emit(out, 'v8b_c6_glow_amber', x, y - 6, 'top', ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
   if (!on) {
-    emit('v8b_c6_lamp_off', x, y, 'top');
+    emit(out, 'v8b_c6_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_c6_lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'v8b_c6_glow_red' : id === 'green' ? 'v8b_c6_glow_green' : 'v8b_c6_glow_lamp', x, y, 'top', 0.45 * glow, true);
+  emit(out, `v8b_c6_lamp_${id}_on`, x, y, 'top');
+  emit(out, id === 'red' ? 'v8b_c6_glow_red' : id === 'green' ? 'v8b_c6_glow_green' : 'v8b_c6_glow_lamp', x, y, 'top', 0.45 * glow, true);
 }
 
 /**
@@ -148,8 +135,7 @@ const sweep16 = (t: number, i: number, centre: number): number => mod(centre + M
 const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
 
 export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -168,29 +154,29 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   if (!split) {
     // Single clean 45° lower-right silhouette shadow (no overlapping nacelle/prop oval shadows)
-    emit('v8b_c6_hull', sdx, sdy, 'shadow', 0.95);
+    emit(out, 'v8b_c6_hull', sdx, sdy, 'shadow', 0.95);
     // wingtip vapour trails streaming aft
-    if (!dead) for (const side of [-1, 1] as const) emit(`v8b_c6_trail_${(tick >> 1) & 3}`, side * WINGTIP_X, -6, 'under', 0.5);
+    if (!dead) for (const side of [-1, 1] as const) emit(out, `v8b_c6_trail_${(tick >> 1) & 3}`, side * WINGTIP_X, -6, 'under', 0.5);
 
     // ── Props: spinning discs (slower when the engine is sick), feathered still blades on dead engines
     for (let i = 0; i < 6; i++) {
       const [x, py] = V8_C6_ENGINES[i]!;
       const st = engines ? engines[i]! : age < 12 + i * 6 ? 1 : 2;
-      if (st >= 2) emit(`v8b_c6_prop_${PROP_KEY[i]}_x`, x, py, 'over');
-      else emit(`v8b_c6_prop_${PROP_KEY[i]}_${((tick + i * 3) >> (st ? 2 : 1)) & 3}`, x, py, 'over', 0.72);
+      if (st >= 2) emit(out, `v8b_c6_prop_${PROP_KEY[i]}_x`, x, py, 'over');
+      else emit(out, `v8b_c6_prop_${PROP_KEY[i]}_${((tick + i * 3) >> (st ? 2 : 1)) & 3}`, x, py, 'over', 0.72);
     }
 
     // ── Bomb bay: doors fold open for the phase-2 carpet bombing (and hang open on the burning wreck)
     if (s.phaseIndex >= 1 || dead) {
-      emit('v8b_c6_bay_2', V8_C6_BAY[0], V8_C6_BAY[1], 'over');
-      if (!dead && (t % 40) < 20) emit('v8b_c6_glow_red', V8_C6_BAY[0], V8_C6_BAY[1] - 14, 'top', 0.35, true);
+      emit(out, 'v8b_c6_bay_2', V8_C6_BAY[0], V8_C6_BAY[1], 'over');
+      if (!dead && (t % 40) < 20) emit(out, 'v8b_c6_glow_red', V8_C6_BAY[0], V8_C6_BAY[1] - 14, 'top', 0.35, true);
     }
 
     // ── Dorsal turrets: slow traverse (front one covers the nose sector, rear one the tail), frozen once she burns
     for (let i = 0; i < V8_C6_DORSAL.length; i++) {
       const [x, y] = V8_C6_DORSAL[i]!;
       const d = dead ? (i ? 2 : 10) : sweep16(t, i, i ? 0 : 8);
-      emit(`v8b_c6_dorsal_d${pad2(d)}`, x, y, 'over');
+      emit(out, `v8b_c6_dorsal_d${pad2(d)}`, x, y, 'over');
     }
 
     // ── Engines: smoke trails, feathering, fires (the airflow drags everything aft, up-screen)
@@ -199,24 +185,24 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const st = engines ? engines[i]! : age >= ([8, 0, 24, 32, 4, 16] as const)[i]! ? 3 : 2;
       if (st === 0) continue;
       if (st === 3) {
-        fire(x, fy, t, i, true);
-        trail('v8b_c6_bigsoot', 6, x, ey, t, 6, 5, 10 + i, 0.92, 1.4);
-      } else if (st === 2) trail('v8b_c6_soot', 6, x, ey, t, 5, 5, 20 + i, 0.85, 1.3);
-      else trail('v8b_c6_smoke', 6, x, ey, t, 5, 5, 30 + i, 0.7, 1.3);
+        fire(out, x, fy, t, i, true);
+        trail(out, 'v8b_c6_bigsoot', 6, x, ey, t, 6, 5, 10 + i, 0.92, 1.4);
+      } else if (st === 2) trail(out, 'v8b_c6_soot', 6, x, ey, t, 5, 5, 20 + i, 0.85, 1.3);
+      else trail(out, 'v8b_c6_smoke', 6, x, ey, t, 5, 5, 30 + i, 0.7, 1.3);
     }
     // holed panels: tier-3 holes burn, tier-2 holes stream soot
     for (let i = 0; i < V8_C6_DAMAGE_SPOTS.length; i++) {
       const [x, y, , k] = V8_C6_DAMAGE_SPOTS[i]!;
       if (k > tier || k < 2) continue;
       // a couple of holes burn; the rest only stream smoke (a rash of identical fires reads as noise)
-      if (k === 3 && (i === 7 || i === 8)) fire(x, y + 2, t, 40 + i, false);
-      trail(k === 3 ? 'v8b_c6_soot' : 'v8b_c6_smoke', 6, x, y - 3, t, 1, 8, 50 + i, 0.7, 1.1);
+      if (k === 3 && (i === 7 || i === 8)) fire(out, x, y + 2, t, 40 + i, false);
+      trail(out, k === 3 ? 'v8b_c6_soot' : 'v8b_c6_smoke', 6, x, y - 3, t, 1, 8, 50 + i, 0.7, 1.1);
     }
     // destroyed wing guns burn in their torn collars
     if (!dead) {
       for (const [id, x, y] of [[OUTER[0], -84, 14], [OUTER[1], 84, 14], [INNER[0], -48, -16], [INNER[1], 48, -16]] as const) {
         if (s.partAlive(id)) continue;
-        trail('v8b_c6_soot', 6, x + 1, y - 6, t, 2, 7, 70 + x, 0.85, 1.2);
+        trail(out, 'v8b_c6_soot', 6, x + 1, y - 6, t, 2, 7, 70 + x, 0.85, 1.2);
       }
     }
 
@@ -224,28 +210,28 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (!dead) {
       let armour = false;
       for (const id of [...OUTER, ...INNER]) if (s.partAlive(id)) armour = true;
-      if (armour) emit('v8b_c6_glow_core', 0, 10, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+      if (armour) emit(out, 'v8b_c6_glow_core', 0, 10, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
     }
 
     // ── Lamps: red port / green starboard wingtips, white tail light, red fin beacon; fast flashing on the entry run
     if (!dead) {
       const fast = (t % 10) < 5;
-      lamp('red', -WINGTIP_X + 1, -4, entering ? fast : true, entering ? 1.5 : 0.8);
-      lamp('green', WINGTIP_X - 1, -4, entering ? !fast : true, entering ? 1.5 : 0.8);
-      lamp('white', 0, -86, (t + 15) % 70 < 35, 0.7);
-      lamp('red', 0, -84, (t % 48) < 8, 1.2);
+      lamp(out, 'red', -WINGTIP_X + 1, -4, entering ? fast : true, entering ? 1.5 : 0.8);
+      lamp(out, 'green', WINGTIP_X - 1, -4, entering ? !fast : true, entering ? 1.5 : 0.8);
+      lamp(out, 'white', 0, -86, (t + 15) % 70 < 35, 0.7);
+      lamp(out, 'red', 0, -84, (t % 48) < 8, 1.2);
     }
 
     // ── Death throes: sparks and flame bursts where the wings are about to snap; debris shed into the slipstream
     if (dead) {
       const cyc = Math.floor(t / 4);
       if (age > 30) for (const side of [-1, 1] as const) {
-        if (h01(cyc * 3 + side) < 0.7) emit(`v8b_c6_spark_${mod(cyc + side, 3)}`, side * 54 + Math.round((h01(cyc * 5 + side) - 0.5) * 6), Math.round((h01(cyc * 7 + side) - 0.5) * 50), 'top');
-        if (age > 62) fire(side * 54, 6 - (side > 0 ? 8 : 0), t, 90 + side, true, 'top');
+        if (h01(cyc * 3 + side) < 0.7) emit(out, `v8b_c6_spark_${mod(cyc + side, 3)}`, side * 54 + Math.round((h01(cyc * 5 + side) - 0.5) * 6), Math.round((h01(cyc * 7 + side) - 0.5) * 50), 'top');
+        if (age > 62) fire(out, side * 54, 6 - (side > 0 ? 8 : 0), t, 90 + side, true, 'top');
       }
       for (let i = 0; i < 3; i++) {
         const u = mod(t * 2 + i * 23, 70);
-        emit(`v8b_c6_debris_${(i + cyc) & 3}`, Math.round((h01(i * 17 + Math.floor((t * 2 + i * 23) / 70)) - 0.5) * 220), Math.round(-u), 'top');
+        emit(out, `v8b_c6_debris_${(i + cyc) & 3}`, Math.round((h01(i * 17 + Math.floor((t * 2 + i * 23) / 70)) - 0.5) * 220), Math.round(-u), 'top');
       }
     }
   } else {
@@ -254,11 +240,10 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const u = age - HULK_AGE;
     const a = hulkAlpha(age);
     if (a <= 0) {
-      target = [];
       return;
     }
     const fall = clamp01(u / 60);
-    emit('v8b_c6_wreck_sh', Math.round(sdx * (1 - fall) + 4 * fall), Math.round(sdy * (1 - fall) + 7 * fall), 'shadow', 0.95 * a);
+    emit(out, 'v8b_c6_wreck_sh', Math.round(sdx * (1 - fall) + 4 * fall), Math.round(sdy * (1 - fall) + 7 * fall), 'shadow', 0.95 * a);
     for (let p = 0; p < V8_C6_PIECES.length; p++) {
       const [name, cx, cy] = V8_C6_PIECES[p]!;
       const side = name === 'wingl' ? -1 : name === 'wingr' ? 1 : 0;
@@ -271,25 +256,24 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (u < hit) {
         const g = 1 - u / hit;
         // its shadow closes in as it drops
-        emit(`v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95 * a);
-        emit(`v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px, py, 'under', a);
-        fire(px - side * 18, py + 2, t, 100 + p, true, 'under', a);
-        trail('v8b_c6_bigsoot', 6, px - side * 16, py - 6, t, 3, 6, 110 + p, 0.9 * a, 1.0);
+        emit(out, `v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95 * a);
+        emit(out, `v8b_c6_piece_${name}_${Math.min(3, Math.floor(u / 9))}`, px, py, 'under', a);
+        fire(out, px - side * 18, py + 2, t, 100 + p, true, 'under', a);
+        trail(out, 'v8b_c6_bigsoot', 6, px - side * 16, py - 6, t, 3, 6, 110 + p, 0.9 * a, 1.0);
       } else if (u < hit + 36) {
-        emit(`v8b_c6_impact_${Math.min(5, Math.floor((u - hit) / 6))}`, px, py, 'under', a);
+        emit(out, `v8b_c6_impact_${Math.min(5, Math.floor((u - hit) / 6))}`, px, py, 'under', a);
       }
     }
     // the centre section keeps burning while it falls
     const spots: readonly (readonly [number, number])[] = [[-30, 14], [24, -14], [0, 30], [-12, -34], [40, 22], [-48, -6]];
     for (let i = 0; i < spots.length; i++) {
       const [x, y] = spots[i]!;
-      fire(x, y, t, 120 + i, i % 2 === 0, 'top', a);
-      if (i % 2 === 0) trail('v8b_c6_bigsoot', 6, x + 2, y - 8, t, 2, 7, 130 + i, 0.9 * a, 1.0);
+      fire(out, x, y, t, 120 + i, i % 2 === 0, 'top', a);
+      if (i % 2 === 0) trail(out, 'v8b_c6_bigsoot', 6, x + 2, y - 8, t, 2, 7, 130 + i, 0.9 * a, 1.0);
     }
     const cyc = Math.floor(t / 5);
-    if (h01(cyc + 77) < 0.5 * a) emit(`v8b_c6_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', a);
+    if (h01(cyc + 77) < 0.5 * a) emit(out, `v8b_c6_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', a);
   }
-  target = [];
 }
 
 // ── v0.8 super-bomber boss visual spec ────────────────────────────────────────────────────────────────────────────

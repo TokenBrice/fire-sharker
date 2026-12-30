@@ -74,17 +74,18 @@ import {
 } from '@sim/state/pilotStats';
 import { fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import {
-  enemyIntangible, enemyJammedAt, enemyMarkedByAt, SLOW_FIELD_MIN_SCALE_BPS, slowFieldScaleAt,
+  nextLiveBullet, enemyIntangible, enemyJammedAt, enemyMarkedByAt, SLOW_FIELD_MIN_SCALE_BPS, slowFieldScaleAt,
   type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PickupKind, type PlayerShotSlot,
 } from '@sim/state/pools';
 import { setFireRingTrack } from './overhauls/flamer';
 import { drawJamSparks, drawMarkReticle, drawSlowedBulletUnderlay, drawWeaponOverhauls, type OverhaulRenderFrame } from './overhauls/index';
 import type { PlayerState, WorldState } from '@sim/state/world';
-import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
+import type { ActiveBannerView } from './arcadeBanners';
 import { drawRegionalAir, type AirStamp } from './regionalAir';
 import { biomeForSector, bossBackdropTint, type BiomeSectorId } from './biomes';
 import {
   getBossVisualSpec,
+  resetBossOverlayStates,
   getBossVisualSpecForSector,
   type BossOverlayLayer,
   type BossOverlaySprite,
@@ -146,7 +147,7 @@ import {
   loadV8CorePacks,
   mergePackBundles,
   missingPackDirs,
-  peekV8StagePackBundle,
+  releaseV8StagePackCaches,
   prefetchV8StagePacks,
   resolveMergedV8Mapping,
   stagePackDirsForSector,
@@ -158,7 +159,6 @@ import {
   type V8SpritePack,
   type V8UnitRig,
 } from './sprites/v8Packs';
-import { withLoadTimeout } from './loadTimeout';
 import { v8JetAttachments, v8PlaneRig, type JetAttachments } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { WASP_MUZZLE_DY, v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
@@ -168,7 +168,7 @@ import { resolveHitFlashStyle } from './v8HitFlash';
 import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit';
 // end a1
 import { isStageTileTerrain, StageTileField } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
-import { decodeStageTiles, peekStageTileData, stageTileKit, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
+import { consumeStageTileData, prefetchStageTiles, releaseStageTileCaches, stageTileKit, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
@@ -885,6 +885,18 @@ export interface TakeoffVisualState {
   readonly overpassY: number;
 }
 
+const IDLE_TAKEOFF_STATE: TakeoffVisualState = Object.freeze({
+  inTakeoff: false,
+  climbT: 1,
+  playerScale: 1,
+  shadowOffsetX: AIR_SHADOW_OFFSET_X,
+  shadowOffsetY: AIR_SHADOW_OFFSET_Y,
+  afterburnerScale: 1,
+  afterburnerAlpha: 1,
+  overpassVisible: false,
+  overpassY: TAKEOFF_OVERPASS_Y,
+});
+
 /**
  * Pure headless computation of Stage 1 runway takeoff climb scale (`0.76× -> 1.00×`),
  * shadow separation (`(2, 3) -> (AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y)`),
@@ -900,19 +912,7 @@ export function computeTakeoffVisualState(
   intro: SectorTakeoffIntroDef | undefined,
   localScrollPxOverride?: number,
 ): TakeoffVisualState {
-  if (intro === undefined) {
-    return {
-      inTakeoff: false,
-      climbT: 1,
-      playerScale: 1,
-      shadowOffsetX: AIR_SHADOW_OFFSET_X,
-      shadowOffsetY: AIR_SHADOW_OFFSET_Y,
-      afterburnerScale: 1,
-      afterburnerAlpha: 1,
-      overpassVisible: false,
-      overpassY: TAKEOFF_OVERPASS_Y,
-    };
-  }
+  if (intro === undefined) return IDLE_TAKEOFF_STATE;
   const localScrollPx =
     localScrollPxOverride !== undefined
       ? localScrollPxOverride
@@ -1706,10 +1706,6 @@ export class PixiRenderer {
   /** Per-renderer decoded stage tile kit paired with `prepareSector` so stale loads never clobber the active stage. */
   private stageTileData: StageTileData | null = null;
   private stageTileSectorId: string | null = null;
-  /** Single-slot non-blocking next-sector prefetch (fetch/decode only; never evicts active VRAM). */
-  private prefetchedSectorId: string | null = null;
-  private prefetchedTileData: StageTileData | null = null;
-  private prefetchedTilePromise: Promise<StageTileData | null> | null = null;
   private readonly baked = new Map<SpriteId, RawBakedSprite>();
   private readonly host: HTMLElement | null;
   private settings: RenderAccessibilitySettings;
@@ -1758,6 +1754,7 @@ export class PixiRenderer {
   private rendererBackW: number = RENDER_W;
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
+  private anyLightFilterAttached = false;
   private l0ShaderActive = false;
   /** Unique negative virtual-screen UID registering the native `540×720` `sceneRT` size in Pixi's `TexturePool`. */
   private static nextSceneScreenUid = -1000;
@@ -1821,6 +1818,7 @@ export class PixiRenderer {
   private readonly terrainPool: SpritePool;
   private readonly cloudPool: SpritePool;
   private terrainField: BiomeTerrainField;
+  private terrainOriginPx = 0;
   private terrainRibbon: TerrainRibbon | null = null;
   private activeSectorId: BiomeSectorId | (string & {}) = 'sec_1_emerald_foothills';
   /** Per-sector authored/imported 20-column tilemaps (`classic_s1..classic_s10` & Wave 3 core maps). */
@@ -1867,6 +1865,9 @@ export class PixiRenderer {
   // L4 (direct container in Solo 1.0 opacity; lazily allocated offscreen RT when groupAlpha < 0.999)
   private readonly playerFireComposite = new Container({ label: 'playerFireComposite' });
   private readonly playerFireContainer = new Container({ label: 'playerFire' });
+  private readonly playerFireRenderOpts = {
+    container: this.playerFireContainer, target: Texture.EMPTY, clear: true, clearColor: TRANSPARENT_CLEAR,
+  };
   private readonly playerShotPool: SpritePool;
   private playerFireRT: RenderTexture | null = null;
   private playerFireCropTex: Texture | null = null;
@@ -1920,6 +1921,8 @@ export class PixiRenderer {
   private readonly shotRectScratch = { left: 0, top: 0, width: 0, height: 0 };
   private readonly shotSamples: PlayerShotRenderSample[] = [];
   private readonly muzzleSamples: PlayerShotRenderSample[] = [];
+  private readonly shotCursor = { count: 0 };
+  private readonly muzzleCursor = { count: 0 };
   private coverageOverlay = false;
   private lastCoverage: CoverageReadout = { coveredPx: 0, coverageRatio: 0 };
   private coverageDirty = true;
@@ -1955,8 +1958,13 @@ export class PixiRenderer {
   private readonly podPrevY: readonly [Float64Array, Float64Array] = [new Float64Array(4), new Float64Array(4)];
   private readonly podCurrX: readonly [Float64Array, Float64Array] = [new Float64Array(4), new Float64Array(4)];
   private readonly podCurrY: readonly [Float64Array, Float64Array] = [new Float64Array(4), new Float64Array(4)];
-  private readonly podInterpX = new Float64Array(4);
-  private readonly podInterpY = new Float64Array(4);
+  private readonly podPositions = [
+    { x: new Float64Array(4), y: new Float64Array(4) },
+    { x: new Float64Array(4), y: new Float64Array(4) },
+  ] as const;
+  private readonly framePods: (typeof this.podPositions[number] | undefined)[] = [undefined, undefined];
+  private readonly ringGeometry = new WeakMap<object, PlayerRingGeometry>();
+  private readonly wreckOffsets = new WeakMap<object, ReturnType<typeof v8WreckFireOffsets>>();
 
   private readonly requestPaint: (() => void) | undefined;
 
@@ -2207,7 +2215,10 @@ export class PixiRenderer {
    * is returned.
    */
   init(): Promise<boolean> {
-    this.initPromise ??= this.doInit();
+    this.initPromise ??= this.doInit().catch(err => {
+      this.initPromise = null;
+      throw err;
+    });
     return this.initPromise;
   }
 
@@ -2273,9 +2284,9 @@ export class PixiRenderer {
       const initSector = this.pendingSectorId ?? this.activeSectorId;
       const initSeq = this.prepareSectorSeq;
       const existingStageBundle =
-        this.v8StageSectorId === initSector ? this.v8StageBundle : peekV8StagePackBundle(initSector);
+        this.v8StageSectorId === initSector ? this.v8StageBundle : consumeV8StagePackBundle(initSector);
       const existingTileData =
-        this.stageTileSectorId === initSector ? this.stageTileData : peekStageTileData(initSector);
+        this.stageTileSectorId === initSector ? this.stageTileData : consumeStageTileData(initSector);
       this.v8CoreLoadAttempted = true;
       const [coreBundle, stageBundle, tileData] = await Promise.all([
         loadV8CorePacks(),
@@ -2323,9 +2334,9 @@ export class PixiRenderer {
       this.pendingInitialScrollPx = 0;
       this.pendingSectorOriginScrollPx = 0;
       const stageBundle =
-        this.v8StageSectorId === pendingSector ? this.v8StageBundle : peekV8StagePackBundle(pendingSector);
+        this.v8StageSectorId === pendingSector ? this.v8StageBundle : consumeV8StagePackBundle(pendingSector);
       const tileData =
-        this.stageTileSectorId === pendingSector ? this.stageTileData : peekStageTileData(pendingSector);
+        this.stageTileSectorId === pendingSector ? this.stageTileData : consumeStageTileData(pendingSector);
       this.executeSectorSwap(pendingSector, pendingScroll, false, pendingOrigin, stageBundle, tileData);
     }
 
@@ -2370,7 +2381,7 @@ export class PixiRenderer {
 
     this.sharedLights.clear();
     this.sharedLights.push(64, 64, 80, 0, 1.0, 0.67, 0.27, 0.5);
-    this.l0LightFilter?.update({
+    if (this.anyLightFilterAttached) this.l0LightFilter?.update({
       lightCount: 1,
       sunTintHex: 0xffe4a8,
       sunStrength: 0.25,
@@ -2422,6 +2433,7 @@ export class PixiRenderer {
     this.runtimeInitSourceHook = hooks?.initSource ?? null;
     this.runtimeWarmupDrawHook = hooks?.onWarmupDraw ?? null;
 
+    resetBossOverlayStates();
     const sectorId = hooks?.initialSectorId ?? this.pendingSectorId ?? this.activeSectorId;
     const initialScroll = this.pendingSectorId !== null ? this.pendingInitialScrollPx : 0;
     const initialOriginScroll = this.pendingSectorId !== null ? this.pendingSectorOriginScrollPx : 0;
@@ -2443,7 +2455,7 @@ export class PixiRenderer {
         ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8CoreBundle.sprites])
         : this.bakedCore;
       const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
-      const stageBundle = this.v8StageSectorId === sectorId ? this.v8StageBundle : peekV8StagePackBundle(sectorId);
+      const stageBundle = this.v8StageSectorId === sectorId ? this.v8StageBundle : consumeV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(hybrid, sectorId, stageBundle);
@@ -2456,15 +2468,11 @@ export class PixiRenderer {
     this.initBossDynamicTextures(this.atlas, getBossVisualSpecForSector(resolveSectorPackId(sectorId)));
 
     if (!this.terrainHook) {
-      const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : peekStageTileData(sectorId);
+      const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : consumeStageTileData(sectorId);
       this.stageTileData = tileData;
       this.stageTileSectorId = tileData ? sectorId : null;
       this.terrainField = this.buildTerrainField(sectorId, tileData);
-      if (this.terrainField instanceof AuthoredTileTerrainField) {
-        this.terrainField.setScrollOriginPx(initialOriginScroll);
-      } else if (this.terrainField instanceof CoreStageTileField) {
-        this.terrainField.setFoundryOrigin(initialOriginScroll);
-      }
+      this.applyTerrainScrollOrigin(this.terrainField, initialOriginScroll);
       this.vfx.setTerrainSampler(this.terrainField);
       const ribbon = new TerrainRibbon(
         this.layers.L0_Terrain,
@@ -2541,15 +2549,9 @@ export class PixiRenderer {
       this.sectorTilemaps.delete(sectorId);
     }
     if (this.disposed || sectorId !== this.activeSectorId) return;
-    const prevOriginPx =
-      this.terrainField instanceof AuthoredTileTerrainField
-        ? this.terrainField.getScrollOriginPx()
-        : this.pendingSectorOriginScrollPx;
-    const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : peekStageTileData(sectorId);
+    const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : consumeStageTileData(sectorId);
     this.terrainField = this.buildTerrainField(sectorId, tileData);
-    if (this.terrainField instanceof AuthoredTileTerrainField) {
-      this.terrainField.setScrollOriginPx(prevOriginPx);
-    }
+    this.applyTerrainScrollOrigin(this.terrainField, this.terrainOriginPx);
     this.vfx.setTerrainSampler(this.terrainField);
     if (this.terrainRibbon) {
       const scrollPx = this.hasScrollSample ? this.currActualScrollPx : this.pendingInitialScrollPx;
@@ -2634,34 +2636,9 @@ export class PixiRenderer {
    */
   prefetchSector(sectorId: CampaignSectorId): void {
     if (this.disposed || this.customBaked !== null) return;
-    if (sectorId === this.activeSectorId || sectorId === this.prefetchedSectorId) return;
-    this.prefetchedSectorId = sectorId;
-    this.prefetchedTileData = null;
-    this.prefetchedTilePromise = null;
+    if (sectorId === this.activeSectorId) return;
     prefetchV8StagePacks(sectorId);
-    if (!peekStageTileData(sectorId)) {
-      const kit = stageTileKit(sectorId);
-      if (kit) {
-        const req = withLoadTimeout((signal) => kit.def.load(signal))
-          .then((src) => {
-            if (this.disposed || stageTileKit(sectorId) !== kit) return null;
-            const decoded = decodeStageTiles(kit, src);
-            if (this.prefetchedSectorId === sectorId && this.prefetchedTilePromise === req) {
-              this.prefetchedTileData = decoded;
-              this.prefetchedTilePromise = null;
-            }
-            return decoded;
-          })
-          .catch(() => {
-            if (this.prefetchedTilePromise === req) {
-              this.prefetchedTilePromise = null;
-              this.prefetchedSectorId = null;
-            }
-            return null;
-          });
-        this.prefetchedTilePromise = req;
-      }
-    }
+    prefetchStageTiles(sectorId);
   }
 
   prepareSector(
@@ -2673,21 +2650,10 @@ export class PixiRenderer {
     // t0 + Phase 6: v0.8 stage tile kits and per-stage sprite packs load lazily in parallel; each call carries
     // its own awaited results and guards completion with `prepareSectorSeq` so out-of-order loads are ignored.
     const seq = ++this.prepareSectorSeq;
-    const prefetchedTile = this.prefetchedSectorId === sectorId ? this.prefetchedTileData : null;
-    const prefetchedTileInflight =
-      prefetchedTile === null && this.prefetchedSectorId === sectorId ? this.prefetchedTilePromise : null;
-    if (this.prefetchedSectorId === sectorId) {
-      this.prefetchedSectorId = null;
-      this.prefetchedTileData = null;
-      this.prefetchedTilePromise = null;
-    }
-    let loadedTileData: StageTileData | null =
-      this.stageTileSectorId === sectorId ? this.stageTileData : (prefetchedTile ?? peekStageTileData(sectorId));
-    let loadedPackBundle: V8LoadedPackBundle | null = this.customBaked
-      ? null
-      : this.v8StageSectorId === sectorId
-        ? this.v8StageBundle
-        : consumeV8StagePackBundle(sectorId);
+    let loadedTileData = consumeStageTileData(sectorId) ??
+      (this.stageTileSectorId === sectorId ? this.stageTileData : null);
+    let loadedPackBundle = this.customBaked ? null : consumeV8StagePackBundle(sectorId) ??
+      (this.v8StageSectorId === sectorId ? this.v8StageBundle : null);
     const coreMissingBefore =
       !this.customBaked &&
       hasV8PackLoaderAvailable() &&
@@ -2695,11 +2661,7 @@ export class PixiRenderer {
       missingPackDirs(corePackDirs(), this.v8CoreBundle).length > 0;
     let loadedCoreBundle: V8LoadedPackBundle | null = this.v8CoreBundle;
     let coreUpdated = false;
-    const kitLoad = loadedTileData
-      ? null
-      : prefetchedTileInflight
-        ? prefetchedTileInflight.then((d) => d ?? (stageTileKitPending(sectorId) ?? null))
-        : stageTileKitPending(sectorId);
+    const kitLoad = loadedTileData ? null : stageTileKitPending(sectorId);
     const packLoad =
       this.customBaked ||
       (loadedPackBundle !== null && missingPackDirs(stagePackDirsForSector(sectorId), loadedPackBundle).length === 0)
@@ -2752,7 +2714,14 @@ export class PixiRenderer {
         this.stageTileSectorId = sectorId;
       }
       this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
-      if (!this.runtimeMounted || !this.atlas) return;
+      if (!this.runtimeMounted || !this.atlas) {
+        if (loadedTileData && !isStageTileTerrain(this.terrainField)) {
+          this.terrainField = this.buildTerrainField(sectorId, loadedTileData);
+          this.applyTerrainScrollOrigin(this.terrainField, sectorOriginScrollPx);
+          this.vfx.setTerrainSampler(this.terrainField);
+        }
+        return;
+      }
       const tileReady = loadedTileData === null || isStageTileTerrain(this.terrainField);
       const packsReady = this.customBaked !== null || loadedPackBundle === null || covered;
       if (!coreUpdated && this.activeSectorId === sectorId && tileReady && packsReady) return;
@@ -2781,9 +2750,7 @@ export class PixiRenderer {
         this.stageTileSectorId = sectorId;
       }
       this.terrainField = this.buildTerrainField(sectorId, loadedTileData);
-      if (this.terrainField instanceof AuthoredTileTerrainField) {
-        this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
-      }
+      this.applyTerrainScrollOrigin(this.terrainField, sectorOriginScrollPx);
       this.vfx.setTerrainSampler(this.terrainField);
       if (!asyncLoad) this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
       return asyncLoad ? asyncLoad.then(afterLoad) : undefined;
@@ -2824,35 +2791,29 @@ export class PixiRenderer {
     }
   }
 
-  private resolveChunkTerrainField(): ChunkTerrainField | null {
-    if (this.terrainField instanceof ChunkTerrainField) return this.terrainField;
-    if (this.terrainField instanceof CoreStageTileField && this.terrainField.inner instanceof ChunkTerrainField) {
-      return this.terrainField.inner;
+  private applyTerrainScrollOrigin(field: BiomeTerrainField, originPx: number): boolean {
+    this.terrainOriginPx = originPx;
+    const inner = field instanceof CoreStageTileField ? field.inner : field;
+    let changed = false;
+    if (inner instanceof ChunkTerrainField) changed = inner.setScrollOriginPx(originPx);
+    else if (inner instanceof AuthoredTileTerrainField) {
+      changed = inner.getScrollOriginPx() !== originPx;
+      inner.setScrollOriginPx(originPx);
     }
-    return null;
+    if (field instanceof CoreStageTileField) changed = field.setFoundryOrigin(originPx) || changed;
+    return changed;
   }
 
   private syncAuthoredTerrainScrollOrigin(world: Readonly<WorldState>): void {
-    const originPx = fx(world.timeline.sectorStartScrollPxFx);
-    const chunkField = this.resolveChunkTerrainField();
-    if (chunkField || this.terrainField instanceof CoreStageTileField) {
-      const recolored = this.terrainField instanceof CoreStageTileField &&
-        this.terrainField.setVision(this.settings.colorBlindMode);
-      const foundryChanged = this.terrainField instanceof CoreStageTileField && this.terrainField.setFoundryOrigin(originPx);
-      const changed = chunkField !== null && chunkField.getScrollOriginPx() !== originPx;
-      if (changed) chunkField.setScrollOriginPx(originPx);
-      if (changed || foundryChanged || recolored) this.terrainRibbon?.invalidate();
-      return;
-    }
-    if (!(this.terrainField instanceof AuthoredTileTerrainField)) return;
-    const changed = this.terrainField.getScrollOriginPx() !== originPx;
-    if (changed) this.terrainField.setScrollOriginPx(originPx);
     const t = world.timeline;
-    if (this.terrainField instanceof StageTileField) {
-      const aligned = this.terrainField.alignBossOrigin(t.isBossSegment, t.segmentTick, fx(t.totalScrollPxFx));
-      const recolored = this.terrainField.setVision(this.settings.colorBlindMode);
-      if (changed || aligned || recolored) this.terrainRibbon?.invalidate();
-    } else if (changed) this.terrainRibbon?.invalidate();
+    const field = this.terrainField;
+    const changed = this.applyTerrainScrollOrigin(field, fx(t.sectorStartScrollPxFx));
+    const aligned = field instanceof StageTileField && field.alignBossOrigin(
+      t.isBossSegment, t.segmentTick, fx(t.totalScrollPxFx), t.sectorClearGraceTicks > 0 || t.sectorClearInvuln,
+    );
+    const recolored = (field instanceof StageTileField || field instanceof CoreStageTileField) &&
+      field.setVision(this.settings.colorBlindMode);
+    if (changed || aligned || recolored) this.terrainRibbon?.invalidate();
   }
 
   private executeSectorSwap(
@@ -2867,6 +2828,7 @@ export class PixiRenderer {
     let atlas = this.atlas;
     if (!atlas) return;
 
+    resetBossOverlayStates();
     // Step (a): Detach every affected SpritePool to Texture.EMPTY (cancels dynamic:true listeners)
     this.clearSectorSpritePools();
     if (rebuildCoreAtlas && this.hybridAtlas) {
@@ -2918,7 +2880,7 @@ export class PixiRenderer {
           ? explicitStageBundle
           : this.v8StageSectorId === sectorId
             ? this.v8StageBundle
-            : peekV8StagePackBundle(sectorId);
+            : consumeV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, stageBundle);
@@ -2932,16 +2894,11 @@ export class PixiRenderer {
         ? explicitTileData
         : this.stageTileSectorId === sectorId
           ? this.stageTileData
-          : peekStageTileData(sectorId);
+          : consumeStageTileData(sectorId);
     this.stageTileData = tileData;
     this.stageTileSectorId = tileData ? sectorId : null;
     this.terrainField = this.buildTerrainField(sectorId, tileData);
-    if (this.terrainField instanceof AuthoredTileTerrainField) {
-      this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
-    } else {
-      this.resolveChunkTerrainField()?.setScrollOriginPx(sectorOriginScrollPx);
-      if (this.terrainField instanceof CoreStageTileField) this.terrainField.setFoundryOrigin(sectorOriginScrollPx);
-    }
+    this.applyTerrainScrollOrigin(this.terrainField, sectorOriginScrollPx);
     this.vfx.setTerrainSampler(this.terrainField);
     if (this.terrainRibbon) {
       this.terrainRibbon.setFieldAndTheme(this.terrainField, biome, initialScrollPx, atlas);
@@ -3125,7 +3082,9 @@ export class PixiRenderer {
     if (!this.contextLost) return;
     this.contextLost = false;
     // Pixi restores texture sources. Rebind our cached passes to the new screen target.
-    this.rendererBackW = this.rendererBackH = 0;
+    const resize = this.app && this.lastHostDevW > 0 && this.lastHostDevH > 0;
+    this.rendererBackW = resize ? 0 : this.app?.canvas.width ?? RENDER_W;
+    this.rendererBackH = resize ? 0 : this.app?.canvas.height ?? RENDER_H;
     this.sceneRenderOpts.target = this.sceneRT;
     delete this.presentRenderOpts.target;
     this.terrainRibbon?.invalidate();
@@ -3238,6 +3197,7 @@ export class PixiRenderer {
     const useL2aLight = highTier && this.l2aLightFilter !== null;
     const useL3Light = highTier && this.l3LightFilter !== null;
 
+    this.anyLightFilterAttached = useL0Light || useL2aLight || useL3Light;
     const useShaderClouds = useL0Light && (highTier || !this.isSoftwareWebGL);
     this.l0ShaderActive = useShaderClouds;
 
@@ -3698,6 +3658,24 @@ export class PixiRenderer {
       this.prepareSector(world.timeline.sectorId, actualScrollPx, fx(world.timeline.sectorStartScrollPxFx));
     }
     this.enemyMotion.observe(world);
+    for (const p of world.players) {
+      const pi = p.pilot;
+      if (!p.active || p.weaponId !== 'wpn_seeker' || p.status !== 'Alive') {
+        this.podInterpTick[pi] = -1;
+        continue;
+      }
+      const consecutive = this.podInterpTick[pi] >= 0 && this.podInterpTick[pi] === world.tick - 1;
+      const currX = this.podCurrX[pi], currY = this.podCurrY[pi];
+      for (let k = 0; k < 4; k++) {
+        const x = fx(p.podPosX[k] ?? 0), y = fx(p.podPosY[k] ?? 0);
+        const valid = consecutive && (currX[k] !== 0 || currY[k] !== 0);
+        this.podPrevX[pi][k] = valid ? currX[k]! : x;
+        this.podPrevY[pi][k] = valid ? currY[k]! : y;
+        currX[k] = x;
+        currY[k] = y;
+      }
+      this.podInterpTick[pi] = world.tick;
+    }
     this.slagFragments.observe(world);
     this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
     this.syncAuthoredTerrainScrollOrigin(world);
@@ -3739,6 +3717,7 @@ export class PixiRenderer {
   }
 
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
+    resetBossOverlayStates();
     this.vfx.reset(runSeed);
     this.dreadnoughtWake.reset();
     this.lastBossPartOffsets.clear();
@@ -3898,7 +3877,7 @@ export class PixiRenderer {
     this.fullPlayfieldFilterArea.height = RENDER_H;
 
     const eff = this.effectiveGraphicsQuality();
-    if (this.shaderFallback || eff === 'retro') {
+    if (!this.anyLightFilterAttached || this.shaderFallback || eff === 'retro') {
       this.activeLightsCount = 0;
       return;
     }
@@ -3980,7 +3959,12 @@ export class PixiRenderer {
     if (!atlas || !atlas.has(shipId)) return null;
     const e = atlas.entry(shipId);
     const ps = this.spritePixelScale(shipId);
-    return computePlayerRingGeometry(e.width / ps, e.height / ps);
+    let geometry = this.ringGeometry.get(e);
+    if (!geometry) {
+      geometry = computePlayerRingGeometry(e.width / ps, e.height / ps);
+      this.ringGeometry.set(e, geometry);
+    }
+    return geometry;
   }
 
   /**
@@ -4616,7 +4600,9 @@ export class PixiRenderer {
   // ── end b1
 
   private readonly bossOverlayOut: BossOverlaySprite[] = [];
+  private readonly bossPartFrames = new Map<string, SpriteId>();
   private readonly bossOverlayState: BossOverlayState = {
+    setPartFrame: (id, frame) => this.bossPartFrames.set(id, frame),
     time: 0, tick: 0, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 0,
     partAlive: (id) => this.bossPartsScratch.has(id),
     partInfo: (id) => this.b7PartInfo(id), // b7
@@ -4660,6 +4646,7 @@ export class PixiRenderer {
       return true;
     },
   };
+  private readonly wallRects: ReturnType<typeof resolveSolidWallRectPx>[] = [];
   private readonly solidWallScratch: SearchlightOccluderBox[] = [];
   private readonly v8BodyPoseScratch: readonly [number, number, number][] = [
     [0, 0, 0],
@@ -4765,6 +4752,7 @@ export class PixiRenderer {
     bossV8: V8BossRuntimeRead | null = null,
     hullPresence = 0,
   ): readonly BossOverlaySprite[] {
+    this.bossPartFrames.clear();
     const out = this.bossOverlayOut;
     out.length = 0;
     if (!spec.overlay) return out;
@@ -5113,17 +5101,18 @@ export class PixiRenderer {
               part.shutterOpen,
             );
             const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
-            if (!spec.overlayDrawsLiveParts && atlas.has(partSpec.liveSpriteId) && (!isShuttered || !spec.overlayDrawsShutteredParts)) {
+            const liveId = this.bossPartFrames.get(partSpec.partId) ?? partSpec.liveSpriteId;
+            if (!spec.overlayDrawsLiveParts && atlas.has(liveId) && (!isShuttered || !spec.overlayDrawsShutteredParts)) {
               const rec = this.vfx.living.getRecoilOffset(part.uid);
               const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && this.nearestPlayer(world, tx, ty);
               const placed = this.placeDir(
                 pool,
                 atlas,
-                partSpec.liveSpriteId,
+                liveId,
                 tx + rec.x,
                 ty + rec.y,
                 aims ? turretBarrelRotation(
-                  this.aimX - tx, this.aimY - ty, this.v8Pack?.dirSets.get(partSpec.liveSpriteId)?.count === 16,
+                  this.aimX - tx, this.aimY - ty, this.v8Pack?.dirSets.get(liveId)?.count === 16,
                 ) : rootRot,
               );
               const s = placed.s;
@@ -5480,7 +5469,7 @@ export class PixiRenderer {
             const partSpec = spec.parts[i]!;
             const isWrecked = wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(partSpec.partId);
             if (isWrecked && partSpec.hideWhenWrecked) continue;
-            const partSpriteId = isWrecked ? partSpec.wreckedSpriteId : partSpec.liveSpriteId;
+            const partSpriteId = isWrecked ? partSpec.wreckedSpriteId : this.bossPartFrames.get(partSpec.partId) ?? partSpec.liveSpriteId;
             if (!atlas.has(partSpriteId)) continue;
             const pose = hasPoses ? this.bossPartOffset(partSpec.partId, wreckAng1024, wreckV8) : undefined;
             const px = pose?.dx ?? (partSpec.offsetX * cosWreck - partSpec.offsetY * sinWreck);
@@ -5669,10 +5658,10 @@ export class PixiRenderer {
           const t = (sy + h * 0.5 - startY) / maxLen;
           const fade = Math.max(0, 1 - t * t);
           const stripAlpha = 0.38 * fade;
-          ruts.rect(leftX, sy, treadW, h).fill({ color: V03_LIVING.concreteSeam, alpha: stripAlpha });
+          ruts.rect(leftX, sy, treadW, h).fill(gfxFill(V03_LIVING.concreteSeam, stripAlpha));
           const edgeAlpha = stripAlpha * 0.85;
-          ruts.rect(leftX, sy, 3, h).fill({ color: V03_LIVING.huskDark, alpha: edgeAlpha });
-          ruts.rect(leftX + treadW - 3, sy, 3, h).fill({ color: V03_LIVING.huskDark, alpha: edgeAlpha });
+          ruts.rect(leftX, sy, 3, h).fill(gfxFill(V03_LIVING.huskDark, edgeAlpha));
+          ruts.rect(leftX + treadW - 3, sy, 3, h).fill(gfxFill(V03_LIVING.huskDark, edgeAlpha));
         }
         const startMod = ((startY % cleatPitch) + cleatPitch) % cleatPitch;
         const firstCleat = startY + ((scrollMod - startMod + cleatPitch) % cleatPitch);
@@ -5681,7 +5670,7 @@ export class PixiRenderer {
           const fade = Math.max(0, 1 - t * t);
           const cleatAlpha = 0.34 * fade;
           if (cleatAlpha <= 0.02) continue;
-          ruts.rect(leftX + 4, y, treadW - 8, 3).fill({ color: V03_LIVING.huskDark, alpha: cleatAlpha });
+          ruts.rect(leftX + 4, y, treadW - 8, 3).fill(gfxFill(V03_LIVING.huskDark, cleatAlpha));
         }
       }
     }
@@ -5706,7 +5695,11 @@ export class PixiRenderer {
       if (!h.sinking && h.ageTicks < V8_WRECK_BURN_TICKS && atlas.has(V8_FIRE_IDS[0])) {
         const entry = atlas.entry(huskId);
         const ps = this.spritePixelScale(huskId);
-        const offsets = v8WreckFireOffsets(entry.width / ps, entry.height / ps);
+        let offsets = this.wreckOffsets.get(entry);
+        if (!offsets) {
+          offsets = v8WreckFireOffsets(entry.width / ps, entry.height / ps);
+          this.wreckOffsets.set(entry, offsets);
+        }
         const fade = h.ageTicks > V8_WRECK_BURN_TICKS - 40 ? (V8_WRECK_BURN_TICKS - h.ageTicks) / 40 : 1;
         const firstFire = gsp.count;
         for (let oi = 0; oi < offsets.length; oi++) {
@@ -6010,7 +6003,9 @@ export class PixiRenderer {
         this.solidWallScratch.push(h);
       }
     }
-    for (const h of world.pools.hazards) {
+    const hazards = world.pools.hazards;
+    for (let hIdx = 0; hIdx < hazards.length; hIdx++) {
+      const h = hazards[hIdx]!;
       if (!h.active) continue;
       if (h.kind === 'mortar_zone' || h.kind === 'slag_pool') {
         drawDamageZone(g, h, pulse, reducedMotion);
@@ -6021,8 +6016,6 @@ export class PixiRenderer {
         // Unified 1 px frost perimeter (no inner ring, no crossing arcs over the player)
         const steps = 48;
         const stepAng = TWO_PI / steps;
-        const hazards = world.pools.hazards;
-        const hIdx = hazards.indexOf(h);
         if (h.telegraphTicks > 0) {
           const teleAlpha = 0.42 + 0.14 * pulse;
           for (let i = 0; i < steps; i += 2) {
@@ -6129,6 +6122,7 @@ export class PixiRenderer {
         const shH = Math.max(1, shadowEntry.height);
         for (let i = 0; i < this.solidWallScratch.length; i++) {
           const rect = resolveSolidWallRectPx(this.solidWallScratch[i]!);
+          this.wallRects[i] = rect;
           const sh = this.hazardWallPool.next(shadowTex);
           sh.anchor.set(shadowEntry.anchorX, shadowEntry.anchorY);
           sh.scale.set(rect.widthPx / shW, rect.heightPx / shH);
@@ -6143,7 +6137,7 @@ export class PixiRenderer {
       const slabW = Math.max(1, slabEntry.width);
       const slabH = Math.max(1, slabEntry.height);
       for (let i = 0; i < this.solidWallScratch.length; i++) {
-        const rect = resolveSolidWallRectPx(this.solidWallScratch[i]!);
+        const rect = shadowTex ? this.wallRects[i]! : resolveSolidWallRectPx(this.solidWallScratch[i]!);
         const slab = this.hazardWallPool.next(slabEntry.texture);
         slab.anchor.set(slabEntry.anchorX, slabEntry.anchorY);
         slab.scale.set(rect.widthPx / slabW, rect.heightPx / slabH);
@@ -6181,17 +6175,12 @@ export class PixiRenderer {
       }
     }
 
-    // 3. S4 Twin-Hull Leviathan live dual-core Energy Tether glow (L5 aura under L6b_EnemyBeams)
-    // Strictly gated on an active dual-source tether bullet (dark during safe cooldown; dim vs bright for telegraph vs active!).
+    // Each live boss tether edge has its own L5 halo, including telegraphs.
     if (boss.active) {
-      let tetherBullet: Readonly<EnemyBulletSlot> | null = null;
-      for (const b of world.pools.enemyBullets) {
-        if (b.active && b.secondarySourceEnemyUid >= 0) {
-          tetherBullet = b;
-          break;
-        }
-      }
-      if (tetherBullet !== null) {
+      const bullets = world.pools.enemyBullets;
+      for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+        const tetherBullet = bullets[i]!;
+        if (tetherBullet.secondarySourceEnemyUid < 0) continue;
         let c0: Readonly<EnemySlot> | null = null;
         let c1: Readonly<EnemySlot> | null = null;
         for (const en of world.pools.enemies) {
@@ -6337,6 +6326,7 @@ export class PixiRenderer {
     const pool = this.playerPool;
     pool.begin();
     clearGraphicsIfNonEmpty(this.podLinkGraphics);
+    this.framePods.fill(undefined);
     this.shipDrawn[0] = false;
     this.shipDrawn[1] = false;
     const propFrame = (this.vfx.vfxTick >> 1) % 3;
@@ -6347,7 +6337,9 @@ export class PixiRenderer {
         ? this.prevActualScrollPx + (this.currActualScrollPx - this.prevActualScrollPx) * alpha
         : interpScrollPx(world.timeline, alpha);
     const localScrollPx = totalScrollPx - fx(world.timeline.sectorStartScrollPxFx);
-    const takeoff = computeTakeoffVisualState(world.timeline, takeoffIntro, localScrollPx);
+    const takeoff = world.timeline.takeoffTicksRemaining <= 0 && localScrollPx >= TAKEOFF_OVERPASS_MAX_SCROLL_PX
+      ? IDLE_TAKEOFF_STATE
+      : computeTakeoffVisualState(world.timeline, takeoffIntro, localScrollPx);
     if (takeoff.overpassVisible) {
       this.ensureTakeoffOverpassGraphics();
       this.takeoffOverpassGraphics.visible = true;
@@ -6598,41 +6590,26 @@ export class PixiRenderer {
         const pi = p.pilot;
         const prevXArr = this.podPrevX[pi];
         const prevYArr = this.podPrevY[pi];
-        const currXArr = this.podCurrX[pi];
-        const currYArr = this.podCurrY[pi];
-        const interpX = this.podInterpX;
-        const interpY = this.podInterpY;
-        const tickAdvanced = this.podInterpTick[pi] !== world.tick;
-        const consecutiveTick = this.podInterpTick[pi] === world.tick - 1;
+        const positions = this.podPositions[pi];
+        this.framePods[pi] = positions;
+        const interpX = positions.x;
+        const interpY = positions.y;
+        const sampled = this.podInterpTick[pi] === world.tick;
         const hullDx = x - fx(p.x);
         const hullDy = y - fx(p.y);
         for (let k = 0; k < podCount; k++) {
-          const rawX = p.podPosX[k] ?? 0;
-          const rawY = p.podPosY[k] ?? 0;
-          const isFallback = rawX === 0 && rawY === 0;
-          const curX = isFallback ? x : fx(rawX);
-          const curY = isFallback ? y + (k + 1) * 12 : fx(rawY);
-          if (tickAdvanced) {
-            if (consecutiveTick) {
-              prevXArr[k] = currXArr[k]!;
-              prevYArr[k] = currYArr[k]!;
-            } else {
-              prevXArr[k] = curX;
-              prevYArr[k] = curY;
-            }
-            currXArr[k] = curX;
-            currYArr[k] = curY;
-          }
-          if (isFallback) {
-            interpX[k] = curX;
-            interpY[k] = curY;
+          const curX = sampled ? this.podCurrX[pi][k]! : fx(p.podPosX[k] ?? 0);
+          const curY = sampled ? this.podCurrY[pi][k]! : fx(p.podPosY[k] ?? 0);
+          if (curX === 0 && curY === 0) {
+            interpX[k] = x;
+            interpY[k] = y + (k + 1) * 12;
           } else if (p.focused) {
             // Focus Lock holds pod offsets rigid to the hull: carry hull interpolation offset directly.
             interpX[k] = Math.max(4, Math.min(266, curX + hullDx));
             interpY[k] = curY + hullDy;
           } else {
-            const pxPrev = prevXArr[k]!;
-            const pyPrev = prevYArr[k]!;
+            const pxPrev = sampled ? prevXArr[k]! : curX;
+            const pyPrev = sampled ? prevYArr[k]! : curY;
             const jumpSq = (curX - pxPrev) * (curX - pxPrev) + (curY - pyPrev) * (curY - pyPrev);
             if (jumpSq > 48 * 48) {
               interpX[k] = curX;
@@ -6643,7 +6620,6 @@ export class PixiRenderer {
             }
           }
         }
-        if (tickAdvanced) this.podInterpTick[pi] = world.tick;
 
         const gLinks = this.podLinkGraphics;
         const invSy = 1 / this.root.scale.y;
@@ -6733,8 +6709,6 @@ export class PixiRenderer {
           pool.fitActors(this.root.scale.y, podFirstSprite, podAnchorY);
           this.airShadowPool.fitActors(this.root.scale.y, podFirstShadow, podAnchorY);
         }
-      } else {
-        this.podInterpTick[p.pilot] = -1;
       }
     }
     pool.end();
@@ -6807,17 +6781,17 @@ export class PixiRenderer {
   // L4 group-composited player fire + un-dimmed muzzles + additive emissive cores ────
   private drawPlayerFire(world: Readonly<WorldState>, shotAlpha: number, atlas: SpriteAtlas, app: Application): void {
     const dancePoses = this.pilotPoses(world, shotAlpha);
-    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn, dancePoses);
-    appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
-    appendArcBoltSamples(this.vfx, samples);
+    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn, dancePoses, this.shotCursor);
+    appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples, this.shotCursor);
+    appendArcBoltSamples(this.vfx, samples, true, this.shotCursor.count);
     const thermalPair = world.mode === 'coop' && (
       (world.players[0].weaponId === 'wpn_flame' && world.players[1].weaponId === 'wpn_flamer') ||
       (world.players[1].weaponId === 'wpn_flame' && world.players[0].weaponId === 'wpn_flamer')
     );
     if (thermalPair) this.thermalCrossings.markTorch(samples);
     // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
-    this.muzzleSamples.length = 0;
-    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, true, this.isV8PlaneDrawn);
+    this.muzzleCursor.count = 0;
+    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, true, this.isV8PlaneDrawn, this.muzzleCursor);
     this.coverageDirty = true;
 
     const userOpacity = clampPlayerFireOpacity(this.settings.playerFireOpacity);
@@ -6949,7 +6923,7 @@ export class PixiRenderer {
 
     // Muzzle flares render ABOVE the player-fire RT at full opacity (scaled by user opacity) + additive emissive core!
     const muzzleList = this.muzzleSamples;
-    for (let mi = 0; mi < muzzleList.length; mi++) {
+    for (let mi = 0; mi < this.muzzleCursor.count; mi++) {
       const ms = muzzleList[mi]!;
       const e = this.safeAtlasEntry(atlas, ms.spriteId);
       if (!e) continue;
@@ -7059,7 +7033,8 @@ export class PixiRenderer {
         this.playerFireContainer.alpha = 1;
         this.playerFireContainer.visible = true;
         this.playerFireSprite.visible = true;
-        app.renderer.render({ container: this.playerFireContainer, target: rt, clear: true, clearColor: TRANSPARENT_CLEAR });
+        this.playerFireRenderOpts.target = rt;
+        app.renderer.render(this.playerFireRenderOpts);
         if (this.playerFireCropTex) {
           this.playerFireCropTex.frame.set(bx0, by0, bx1 - bx0, by1 - by0);
           this.playerFireCropTex.update();
@@ -7303,7 +7278,8 @@ export class PixiRenderer {
     // A dark 1 px silhouette outline (the sprite tinted dark at 4 cardinal offsets) goes down first so the light
     // gunmetal round reads over dark sea by its body and over pale ground by its contour (ordnanceContrast.test.ts).
     const enemyBullets = world.pools.enemyBullets;
-    for (let bi = 0; bi < enemyBullets.length; bi++) {
+    const firstBullet = nextLiveBullet(enemyBullets, 0);
+    for (let bi = firstBullet; bi < enemyBullets.length; bi = nextLiveBullet(enemyBullets, bi + 1)) {
       const b = enemyBullets[bi]!;
       if (!b.active || b.ordnanceKind === 'none') continue;
       const id: SpriteId = V8_ORDNANCE_IDS[b.ordnanceKind];
@@ -7382,7 +7358,7 @@ export class PixiRenderer {
     // strictly on L5 (under L6 bullets!) with dedicated backdrop Graphics strictly BEFORE banner text sprites!
     clearGraphicsIfNonEmpty(this.l5BannerGraphics);
     this.l5BannerPool.begin();
-    const hasLiveBullets = hasActiveEnemyBullets(world);
+    const hasLiveBullets = firstBullet < enemyBullets.length;
     const l5Banner = this.vfx.banners.getLayerBanner('L5_ExplosionsPickups', this.settings.reducedFlash, hasLiveBullets);
     if (l5Banner) {
       this.drawArcadeBanner(l5Banner, this.l5BannerGraphics, this.l5BannerPool);
@@ -7617,6 +7593,7 @@ export class PixiRenderer {
         reducedFlash: false,
         reducedMotion: false,
         localPilotMask: 0b11,
+        pods: this.framePods,
       };
       this.overhaulFrame = f;
     }
@@ -7872,7 +7849,9 @@ export class PixiRenderer {
     // Hand-built test worlds may predate the v7 slow-field pool.
     const slowFields = (world.slowFields as Readonly<WorldState>['slowFields'] | undefined) ?? NO_SLOW_FIELDS;
     collectThermalZones(world, this.thermalZones, this.thermalScales);
-    for (const b of world.pools.enemyBullets) {
+    const bullets = world.pools.enemyBullets;
+    for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+      const b = bullets[i]!;
       if (!b.active || b.ordnanceKind !== 'none') continue;
       if (b.isBeam || b.lengthFx > 0) {
         // Telegraphed beams render their warning line in `drawTelegraphs`; active beams render oriented capsules + emitter muzzle orb here!
@@ -7974,7 +7953,9 @@ export class PixiRenderer {
     // Origin-Readability Law: oriented beam telegraphs, pulsing emitter muzzle/charge halos & sweep-arc indicators
     // ALWAYS render ABOVE `!shipDrawn` so players never miss a charging beam during respawn or death!
     const chargePulse = this.settings.reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 10);
-    for (const b of world.pools.enemyBullets) {
+    const bullets = world.pools.enemyBullets;
+    for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
+      const b = bullets[i]!;
       if (!b.active || b.ordnanceKind !== 'none' || b.telegraphTicks <= 0) continue;
       if (!b.isBeam && b.lengthFx <= 0) continue;
       const geom = computeCapsuleBeamEndpoints(b, alpha);
@@ -8245,9 +8226,11 @@ export class PixiRenderer {
     }
   }
 
+  private readonly resolveTextTexture = this.textTexture.bind(this);
+
   /** Draw a floating stencil arcade banner (L5 combat alerts or L8 WARNING!/SECTOR CLEAR). */
   private drawArcadeBanner(view: ActiveBannerView, g: Graphics, pool: SpritePool): void {
-    drawV8FloatBanner(view, g, pool, (text, color, scale) => this.textTexture(text, color, scale));
+    drawV8FloatBanner(view, g, pool, this.resolveTextTexture);
   }
 
   // L8 (UNFILTERED, UNSHAKEN) ────────────────────────────────────────
@@ -8271,7 +8254,8 @@ export class PixiRenderer {
       );
     }
     // Zero-bullet ceremonial arcade banners (`boss_warning` ONLY when bullet-clear, `sector_clear`) on L8 upper-mid band
-    const hasLiveBullets = hasActiveEnemyBullets(frame.world);
+    const bullets = frame.world.pools.enemyBullets;
+    const hasLiveBullets = nextLiveBullet(bullets, 0) < bullets.length;
     const l8Banner = this.vfx.banners.getLayerBanner('L8_InWorldHUD', this.settings.reducedFlash, hasLiveBullets);
     if (l8Banner) {
       this.drawArcadeBanner(l8Banner, g, pool);
@@ -8334,9 +8318,8 @@ export class PixiRenderer {
     this.v8Pack = null;
     this.stageTileData = null;
     this.stageTileSectorId = null;
-    this.prefetchedSectorId = null;
-    this.prefetchedTileData = null;
-    this.prefetchedTilePromise = null;
+    releaseV8StagePackCaches();
+    releaseStageTileCaches();
     this.terrainHook?.destroy?.();
     this.terrainHook = null;
     this.resizeObserver?.disconnect();
@@ -8373,6 +8356,7 @@ export class PixiRenderer {
     // end c1
     this.sceneRT?.destroy(true);
     this.sceneRT = null;
+    this.presentSprite.destroy();
     this.presentStage.destroy({ children: true });
     this.a11y.destroy();
     const app = this.app;
@@ -8381,17 +8365,10 @@ export class PixiRenderer {
       app.stage.removeChild(this.root);
     }
     this.clearSectorSpritePools();
-    this.groundFxPool.clearTextures();
-    this.groundSmokePool.clearTextures();
     this.playerPool.clearTextures();
     this.playerShotPool.clearTextures();
     this.playerMuzzlePool.clearTextures();
     this.playerFireEmissivePool.clearTextures();
-    this.waterDebrisPool.clearTextures();
-    this.hazardWallPool.clearTextures();
-    this.fxPool.clearTextures();
-    this.fxEmissivePool.clearTextures();
-    this.l5BannerPool.clearTextures();
     this.bulletPool.clearTextures();
     this.hudPool.clearTextures();
     this.cloudPool.clearTextures();
@@ -8402,6 +8379,7 @@ export class PixiRenderer {
     this.playerFireSprite.texture = Texture.EMPTY;
     this.playerFireCropTex?.destroy(false);
     this.playerFireCropTex = null;
+    this.playerFireRenderOpts.target = Texture.EMPTY;
     this.playerFireRT?.destroy(true);
     this.playerFireRT = null;
     this.playerFireContainer.removeFromParent();

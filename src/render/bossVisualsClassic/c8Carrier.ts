@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import { BOSS_C8_CARRIER } from '@content/classic/bosses/c8Carrier';
 import type {
   BossAnimatedLayerSpec,
@@ -78,50 +78,41 @@ const V8_BLASTS = makeChainBlastPoints(62, 240);
 
 // ── Overlay (render-only; the frame's boss state plus a small render-side memory of elevator moves) ───────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', alpha => alpha, { round: false });
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.55), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.55), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
   if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c8_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c8_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  emit(out, 'v8b_c8_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c8_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(id: 'red' | 'white' | 'green' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(out: BossOverlaySprite[], id: 'red' | 'white' | 'green' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
   if (!on) {
-    emit('v8b_c8_lamp_off', x, y, 'top');
+    emit(out, 'v8b_c8_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_c8_lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'v8b_c8_glow_red' : id === 'amber' ? 'v8b_c8_glow_amber' : 'v8b_c8_glow_lamp', x, y, 'top', (id === 'amber' ? 0.3 : 0.4) * glow, true);
+  emit(out, `v8b_c8_lamp_${id}_on`, x, y, 'top');
+  emit(out, id === 'red' ? 'v8b_c8_glow_red' : id === 'amber' ? 'v8b_c8_glow_amber' : 'v8b_c8_glow_lamp', x, y, 'top', (id === 'amber' ? 0.3 : 0.4) * glow, true);
 }
 
 /** Render-side memory of each elevator's last shutter flip: [open, time of the flip]. */
 const liftMemory = new Map<string, { open: boolean; since: number }>();
+
+export function resetV8C8OverlayMemo(): void {
+  liftMemory.clear();
+}
 
 /** Lowered-lift frame (0 shallow .. 3 deep) for a shut elevator, or -1 when it stands raised. */
 export function v8C8LiftDepth(partId: string, open: boolean, time: number, phaseIndex: number): number {
@@ -147,8 +138,7 @@ export function v8C8LiftDepth(partId: string, open: boolean, time: number, phase
 }
 
 export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -158,8 +148,8 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entryT = entering ? 1 - s.entryTicksLeft / ENTRY_TICKS : 1;
 
   // ── Water: wash while she steams, oil slicks and debris trailing aft by damage tier, a spreading slick once dead
-  if (!dead) emit(`v8b_c8_wash_${(tick >> 1) % V8_C8_WASH_FRAMES}`, 0, 0, 'under');
-  else if (age < 40) emit(`v8b_c8_wash_${(tick >> 2) % V8_C8_WASH_FRAMES}`, 0, 0, 'under', 1 - age / 40);
+  if (!dead) emit(out, `v8b_c8_wash_${(tick >> 1) % V8_C8_WASH_FRAMES}`, 0, 0, 'under');
+  else if (age < 40) emit(out, `v8b_c8_wash_${(tick >> 2) % V8_C8_WASH_FRAMES}`, 0, 0, 'under', 1 - age / 40);
   if (tier >= 2 || dead) {
     const n = dead ? 6 : tier >= 3 ? 5 : 3;
     for (let i = 0; i < n; i++) {
@@ -167,15 +157,15 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const u = mod(t + i * (span / n) + i * 17, span);
       const x = Math.round((h01(i * 7 + Math.floor((t + i * (span / n) + i * 17) / span) * 3) - 0.5) * 60);
       const a = Math.min(1, (span - u) / 60) * (dead ? 0.9 : 0.8);
-      emit(`v8b_c8_oil_${i % 3}`, x, STERN_Y + Math.round(u), 'under', a * 0.62);
-      emit(`v8b_c8_debris_${i & 3}`, x + ((i & 1) ? 9 : -8), STERN_Y + 6 + Math.round(u), 'under', a);
+      emit(out, `v8b_c8_oil_${i % 3}`, x, STERN_Y + Math.round(u), 'under', a * 0.62);
+      emit(out, `v8b_c8_debris_${i & 3}`, x + ((i & 1) ? 9 : -8), STERN_Y + 6 + Math.round(u), 'under', a);
     }
   }
   if (dead) {
     const g = Math.min(1, age / 90);
     for (const [i, [x, y]] of ([[-50, -30], [40, 40], [-30, 90], [36, -80], [0, 130], [-64, 50]] as const).entries()) {
       if (g * 6 < i) continue;
-      emit(`v8b_c8_oil_${i % 3}`, x, y, 'under', 0.62);
+      emit(out, `v8b_c8_oil_${i % 3}`, x, y, 'under', 0.62);
     }
   }
 
@@ -185,18 +175,18 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < V8_C8_LIFTS.length; i++) {
       const [id, x, y] = V8_C8_LIFTS[i]!;
       if (!s.partAlive(id)) {
-        fire(x - 1, y + 2, t, 60 + i, true, 'top');
-        puffs('v8b_c8_bigsoot', 6, x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.18);
+        fire(out, x - 1, y + 2, t, 60 + i, true, 'top');
+        puffs(out, 'v8b_c8_bigsoot', 6, x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.18);
         continue;
       }
       const open = s.partShutterOpen ? s.partShutterOpen(id) : true;
       const k = v8C8LiftDepth(id, open, t, s.phaseIndex);
       if (k < 0) continue;
-      emit(`v8b_c8_pit_${k}`, x, y, 'over');
+      emit(out, `v8b_c8_pit_${k}`, x, y, 'over');
       const moving = k < V8_C8_PIT_FRAMES - 1;
       const blink = (Math.floor(t / 6) + i) & 1;
-      lamp('amber', x - 13, y - 13, moving ? blink === 0 : false, 1.2);
-      lamp('amber', x + 13, y + 13, moving ? blink === 1 : false, 1.2);
+      lamp(out, 'amber', x - 13, y - 13, moving ? blink === 0 : false, 1.2);
+      lamp(out, 'amber', x + 13, y + 13, moving ? blink === 1 : false, 1.2);
     }
   }
 
@@ -204,38 +194,38 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   for (let i = 0; age < 82 && i < V8_C8_DAMAGE_SPOTS.length; i++) {
     const [x, y, r, k] = V8_C8_DAMAGE_SPOTS[i]!;
     if (k > tier) continue;
-    if (k === 3) fire(x, y, t, i, r >= 9);
-    if (k >= 2) puffs('v8b_c8_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
-    else puffs('v8b_c8_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
+    if (k === 3) fire(out, x, y, t, i, r >= 9);
+    if (k >= 2) puffs(out, 'v8b_c8_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
+    else puffs(out, 'v8b_c8_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
   }
 
   // ── The centre lift glows through its seam until the four elevators are gone
   if (!dead) {
     let armour = false;
     for (let i = 0; i < V8_C8_LIFTS.length; i++) if (s.partAlive(V8_C8_LIFTS[i]![0])) armour = true;
-    if (armour) emit('v8b_c8_glow_core', 0, 2, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+    if (armour) emit(out, 'v8b_c8_glow_core', 0, 2, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
   }
 
   // ── Island: search radar turning, funnel smoke streaming aft and to starboard across the deck
   if (!dead) {
-    emit(`v8b_c8_radar_${(tick >> 2) & 7}`, V8_C8_RADAR[0], V8_C8_RADAR[1], 'top');
+    emit(out, `v8b_c8_radar_${(tick >> 2) & 7}`, V8_C8_RADAR[0], V8_C8_RADAR[1], 'top');
     const heavy = tier >= 2;
-    puffs(heavy ? 'v8b_c8_bigsoot' : 'v8b_c8_bigsmoke', 6, V8_C8_FUNNEL[0], V8_C8_FUNNEL[1], t, 8, heavy ? 9 : 12, 1, 'top', heavy ? 0.95 : 0.9, -0.12, 0.5);
+    puffs(out, heavy ? 'v8b_c8_bigsoot' : 'v8b_c8_bigsmoke', 6, V8_C8_FUNNEL[0], V8_C8_FUNNEL[1], t, 8, heavy ? 9 : 12, 1, 'top', heavy ? 0.95 : 0.9, -0.12, 0.5);
   }
 
   // ── Lamps: red masthead beacon; the stern deck-edge lights chase toward the round-down (landing guide);
   //    the bridge signals white; during the entrance the whole stern row flashes together.
   if (!dead) {
-    lamp('red', V8_C8_RADAR[0], V8_C8_RADAR[1] - 1, (t % 60) < 14);
+    lamp(out, 'red', V8_C8_RADAR[0], V8_C8_RADAR[1] - 1, (t % 60) < 14);
     const chase = Math.floor(t / 5) % 12;
     for (let j = 0; j < 9; j++) {
       const x = -48 + j * 12;
       const on = entering || entryT < 1 ? (t % 12) < 6 : chase === j || chase === j + 1;
-      lamp(j === 4 ? 'red' : 'green', x, STERN_Y - 2, on, 0.7);
+      lamp(out, j === 4 ? 'red' : 'green', x, STERN_Y - 2, on, 0.7);
     }
     const morse = [1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0];
-    lamp('white', -62, -36, morse[Math.floor(t / 8) % morse.length] === 1);
-    lamp('green', -20, -104, (t % 90) < 50, 0.8); // catapult ready light beside the launch-ready fighter
+    lamp(out, 'white', -62, -36, morse[Math.floor(t / 8) % morse.length] === 1);
+    lamp(out, 'green', -20, -104, (t % 90) < 50, 0.8); // catapult ready light beside the launch-ready fighter
   }
 
   // ── Defeat: fires all over the burning deck, a black column from the funnel, splashes from secondary blasts;
@@ -248,18 +238,17 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         : [[-12, 30], [14, 36], [-40, -30], [26, -70], [-4, -110]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
-        if (i % 2 === 0) puffs('v8b_c8_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
+        fire(out, x, y, t, 90 + i, i % 2 === 0, 'top', fade);
+        if (i % 2 === 0) puffs(out, 'v8b_c8_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);
       if (h01(cyc) < 0.6) {
         const k = mod(Math.floor(t / 3), 4);
-        emit(`v8b_c8_splash_${k}`, Math.round((h01(cyc * 3) - 0.5) * 190), Math.round((h01(cyc * 5) - 0.5) * 280), 'under', fade);
+        emit(out, `v8b_c8_splash_${k}`, Math.round((h01(cyc * 3) - 0.5) * 190), Math.round((h01(cyc * 5) - 0.5) * 280), 'under', fade);
       }
-      if (h01(cyc + 77) < 0.5) emit(`v8b_c8_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 160), 'top', fade);
+      if (h01(cyc + 77) < 0.5) emit(out, `v8b_c8_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 160), 'top', fade);
     }
   }
-  target = [];
 }
 
 // ── v0.8 fleet-carrier boss visual spec ─────────────────────────────────────────────────────────────────────────

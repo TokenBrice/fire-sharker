@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import { BOSS_C9_HOVERCRAFT_TRIO } from '@content/classic/bosses/c9HovercraftTrio';
 import type {
   BossAnimatedLayerSpec,
@@ -113,56 +113,42 @@ const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
 
 // ── Overlay (render-only) ───────────────────────────────────────────────────────────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false): void {
-  const existing = POOL[used];
-  const a = Math.max(0, Math.min(1, alpha));
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha: a, additive, tint: 0xffffff };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = a; o.additive = additive; o.tint = 0xffffff;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
-}
+const emit = spriteWriter('', undefined, { round: false });
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** Smoke column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising and blown aft (down-right). */
-function puffs(prefix: string, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number): void {
+function puffs(out: BossOverlaySprite[], prefix: string, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number): void {
   const life = 6 * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(5, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * 0.16 + (j - 0.5) * 4), Math.round(y - age * 0.25 + age * 0.55), layer, alpha * (k >= 4 ? 0.75 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * 0.16 + (j - 0.5) * 4), Math.round(y - age * 0.25 + age * 0.55), layer, alpha * (k >= 4 ? 0.75 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer, alpha = 1): void {
   if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c9_glow_amber', x, y - 4, layer, ((big ? 0.42 : 0.3) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c9_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  emit(out, 'v8b_c9_glow_amber', x, y - 4, layer, ((big ? 0.42 : 0.3) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c9_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(color: 'red' | 'white' | 'amber' | 'green', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(out: BossOverlaySprite[], color: 'red' | 'white' | 'amber' | 'green', x: number, y: number, on: boolean, glow = 1): void {
   if (!on) {
-    emit('v8b_c9_lamp_off', x, y, 'top');
+    emit(out, 'v8b_c9_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_c9_lamp_${color}`, x, y, 'top');
-  emit(color === 'red' ? 'v8b_c9_glow_red' : 'v8b_c9_glow_lamp', x, y, 'top', 0.38 * glow, true);
+  emit(out, `v8b_c9_lamp_${color}`, x, y, 'top');
+  emit(out, color === 'red' ? 'v8b_c9_glow_red' : 'v8b_c9_glow_lamp', x, y, 'top', 0.38 * glow, true);
 }
 
 /**
  * Blown-snow plume behind a craft at (cx, cy): puffs leave the stern skirt and the rear flanks, spraying outward and
  * aft (down-screen, toward the player) as they grow and break up. `sz` scales the craft (command 1, escorts 0.68).
  */
-function plume(cx: number, cy: number, sz: number, time: number, seed: number, strength: number): void {
+function plume(out: BossOverlaySprite[], cx: number, cy: number, sz: number, time: number, seed: number, strength: number): void {
   const N = 10, life = 30;
   for (let i = 0; i < N; i++) {
     const cyc = Math.floor((time + (i * life) / N + seed * 11) / life);
@@ -173,22 +159,22 @@ function plume(cx: number, cy: number, sz: number, time: number, seed: number, s
     // emission point round the rear half of the skirt: stern (j small) to the rear flank (j large)
     const a = (0.15 + j * 0.85) * (Math.PI / 2);
     const ex = side * Math.sin(a) * 44 * sz, ey = (Math.cos(a) * 54 + 6) * sz;
-    const out = 0.35 + 0.5 * Math.sin(a);
-    const x = cx + ex + side * age * out * sz * 1.2;
+    const outward = 0.35 + 0.5 * Math.sin(a);
+    const x = cx + ex + side * age * outward * sz * 1.2;
     const y = cy + ey + age * (1.25 - 0.4 * Math.sin(a)) * (0.8 + 0.2 * sz);
     const k = Math.min(V8_C9_FRAMES.snow - 1, Math.floor((age / life) * V8_C9_FRAMES.snow));
-    emit(`v8b_c9_snow_${k}`, Math.round(x), Math.round(y), 'under', 0.95);
+    emit(out, `v8b_c9_snow_${k}`, Math.round(x), Math.round(y), 'under', 0.95);
   }
 }
 
 /** Fan rotor at (x, y): spinning (fast or idling) or stopped and burning. */
-function fan(prefix: 'fan' | 'efan', x: number, y: number, tick: number, mode: 'fast' | 'slow' | 'dead', layer: BossOverlayLayer, seed: number): void {
+function fan(out: BossOverlaySprite[], prefix: 'fan' | 'efan', x: number, y: number, tick: number, mode: 'fast' | 'slow' | 'dead', layer: BossOverlayLayer, seed: number): void {
   if (mode === 'dead') {
-    emit(`v8b_c9_${prefix}_dead`, x, y, layer);
+    emit(out, `v8b_c9_${prefix}_dead`, x, y, layer);
     return;
   }
   const f = mode === 'fast' ? tick + seed : (tick >> 2) + seed;
-  emit(`v8b_c9_${prefix}_${mod(f, V8_C9_FRAMES.fan)}`, x, y, layer);
+  emit(out, `v8b_c9_${prefix}_${mod(f, V8_C9_FRAMES.fan)}`, x, y, layer);
 }
 
 // Per-escort memory of the last live pose and the moment it went down (render-only; reset on a new fight).
@@ -207,7 +193,7 @@ export function resetV8C9OverlayMemo(): void {
 const ease = (u: number): number => 1 - (1 - u) * (1 - u);
 
 /** A downed escort: spin-out, crash into the ice, then a burning wreck the glacier carries away. */
-function downedEscort(e: Escort, m: EscortMemo, s: Readonly<BossOverlayState>, t: number): void {
+function downedEscort(out: BossOverlaySprite[], e: Escort, m: EscortMemo, s: Readonly<BossOverlayState>, t: number): void {
   const u = t - m.deathT;
   if (!(u >= 0)) return;
   const by = s.y ?? 0;
@@ -225,30 +211,29 @@ function downedEscort(e: Escort, m: EscortMemo, s: Readonly<BossOverlayState>, t
     const id = `v8b_c9_spin_${e.key}_r${pad(r)}`;
     // the shadow closes in under the craft as it loses its air cushion
     const sh = 1 - p;
-    emit(id, x + Math.round(2 + 6 * sh), y + Math.round(3 + 8 * sh), 'shadow', 0.75);
-    emit(id, x, y, 'top');
-    fire(x + 2, y + 2, t, 140 + e.side, true, 'top');
-    puffs('v8b_c9_bigsoot', x + 4, y - 6, t, 3, 4, 150 + e.side, 'top', 0.9);
-    if (h01(Math.floor(t / 3) + e.side * 5) < 0.6) emit(`v8b_c9_spark_${mod(Math.floor(t / 3), V8_C9_FRAMES.spark)}`, x + Math.round((h01(Math.floor(t / 3)) - 0.5) * 30), y + Math.round((h01(Math.floor(t / 3) + 9) - 0.5) * 30), 'top');
+    emit(out, id, x + Math.round(2 + 6 * sh), y + Math.round(3 + 8 * sh), 'shadow', 0.75);
+    emit(out, id, x, y, 'top');
+    fire(out, x + 2, y + 2, t, 140 + e.side, true, 'top');
+    puffs(out, 'v8b_c9_bigsoot', x + 4, y - 6, t, 3, 4, 150 + e.side, 'top', 0.9);
+    if (h01(Math.floor(t / 3) + e.side * 5) < 0.6) emit(out, `v8b_c9_spark_${mod(Math.floor(t / 3), V8_C9_FRAMES.spark)}`, x + Math.round((h01(Math.floor(t / 3)) - 0.5) * 30), y + Math.round((h01(Math.floor(t / 3) + 9) - 0.5) * 30), 'top');
     return;
   }
   // crashed: scorched crater, the wreck, a fire that dies down, a soot column, the impact burst
   const w = u - T;
   const fade = s.wreckAge < 82 ? 1 : computeSplitHulkAlpha(s.wreckAge);
   if (fade <= 0) return;
-  emit('v8b_c9_scar_esc', x, y, 'under', 0.9 * fade);
-  emit(`v8b_c9_ewreck_${e.key}`, x, y, 'under', fade);
+  emit(out, 'v8b_c9_scar_esc', x, y, 'under', 0.9 * fade);
+  emit(out, `v8b_c9_ewreck_${e.key}`, x, y, 'under', fade);
   if (w < 240) {
-    fire(x - 4, y + 2, t, 160 + e.side, w < 120, 'over', fade);
-    fire(x + 8, y - 6, t, 170 + e.side, false, 'over', fade);
+    fire(out, x - 4, y + 2, t, 160 + e.side, w < 120, 'over', fade);
+    fire(out, x + 8, y - 6, t, 170 + e.side, false, 'over', fade);
   }
-  puffs(w < 160 ? 'v8b_c9_bigsoot' : 'v8b_c9_soot', x + 2, y - 10, t, 4, 7, 180 + e.side, 'top', (w < 300 ? 0.9 : 0.6) * fade);
-  if (w < V8_C9_FRAMES.crash * 3) emit(`v8b_c9_crash_${Math.floor(w / 3)}`, x, y, 'top');
+  puffs(out, w < 160 ? 'v8b_c9_bigsoot' : 'v8b_c9_soot', x + 2, y - 10, t, 4, 7, 180 + e.side, 'top', (w < 300 ? 0.9 : 0.6) * fade);
+  if (w < V8_C9_FRAMES.crash * 3) emit(out, `v8b_c9_crash_${Math.floor(w / 3)}`, x, y, 'top');
 }
 
 export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -295,41 +280,41 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   // ── Ground: crashed escorts first (they lie on the ice under everything else)
   for (let i = 0; i < ESCORTS.length; i++) {
     const m = MEMO[i]!;
-    if (!Number.isNaN(m.deathT) && t - m.deathT >= V8_C9_SPIN_TICKS) downedEscort(ESCORTS[i]!, m, s, t);
+    if (!Number.isNaN(m.deathT) && t - m.deathT >= V8_C9_SPIN_TICKS) downedEscort(out, ESCORTS[i]!, m, s, t);
   }
 
   // ── Command craft & live escorts: emit snow plumes first, then live hover shadows on `'shadow'` (scaled for
   //    AIR_SHADOW_ALPHA = 0.62) plus feathered penumbra on `'under'` so snow plumes never occlude hover shadows.
   const hulk = dead && age >= 82;
   if (!dead) {
-    plume(0, 0, 1, t, 1, 1);
+    plume(out, 0, 0, 1, t, 1, 1);
   } else if (!hulk && age < 30) {
-    plume(0, 0, 1, t, 1, 1 - age / 30);
+    plume(out, 0, 0, 1, t, 1, 1 - age / 30);
   }
   for (let i = 0; i < ESCORTS.length; i++) {
     if (!MEMO[i]!.alive) continue;
     const p = ESCORT_INFO[i]!;
-    plume(Math.round(p.dx), Math.round(p.dy), 0.68, t, 3 + i, 0.85);
+    plume(out, Math.round(p.dx), Math.round(p.dy), 0.68, t, 3 + i, 0.85);
   }
 
   if (!dead) {
     const bob = Math.round(Math.sin(t / 19));
-    emit('v8b_c9_hull', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'shadow', 0.36);
-    emit('v8b_c9_shadow_cmd', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'under', 0.2);
-    emit(`v8b_c9_cushion_cmd_${(tick >> 2) % V8_C9_FRAMES.cushion}`, 0, 0, 'under');
-    emit(`v8b_c9_ripple_cmd_${(tick >> 1) % V8_C9_FRAMES.ripple}`, 0, 0, 'over');
+    emit(out, 'v8b_c9_hull', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'shadow', 0.36);
+    emit(out, 'v8b_c9_shadow_cmd', V8_C9_CMD_SHADOW[0], V8_C9_CMD_SHADOW[1] + bob, 'under', 0.2);
+    emit(out, `v8b_c9_cushion_cmd_${(tick >> 2) % V8_C9_FRAMES.cushion}`, 0, 0, 'under');
+    emit(out, `v8b_c9_ripple_cmd_${(tick >> 1) % V8_C9_FRAMES.ripple}`, 0, 0, 'over');
   } else if (!hulk) {
     // settling: the cushion dies and the shadow closes in as the hull drops onto the ice
     const p = Math.min(1, age / 70);
     const sx = Math.round(V8_C9_CMD_SHADOW[0] - 7 * p);
     const sy = Math.round(V8_C9_CMD_SHADOW[1] - 9 * p);
-    emit('v8b_c9_hull', sx, sy, 'shadow', 0.36);
-    emit('v8b_c9_shadow_cmd', sx, sy, 'under', 0.2);
+    emit(out, 'v8b_c9_hull', sx, sy, 'shadow', 0.36);
+    emit(out, 'v8b_c9_shadow_cmd', sx, sy, 'under', 0.2);
   } else {
     const hulkFade = computeSplitHulkAlpha(age);
     if (hulkFade > 0) {
-      emit('v8b_c9_scar_cmd', 0, 4, 'under', 0.9 * hulkFade);
-      emit('v8b_c9_shadow_cmd', 3, 4, 'under', 0.34 * hulkFade);
+      emit(out, 'v8b_c9_scar_cmd', 0, 4, 'under', 0.9 * hulkFade);
+      emit(out, 'v8b_c9_shadow_cmd', 3, 4, 'under', 0.34 * hulkFade);
     }
   }
 
@@ -340,37 +325,37 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const p = ESCORT_INFO[i]!;
     const x = Math.round(p.dx), y = Math.round(p.dy);
     const bob = Math.round(Math.sin(t / 17 + i * 2.1));
-    emit(`v8b_c9_escort_${e.key}`, x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'shadow', 0.36);
-    emit('v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.2);
-    emit(`v8b_c9_cushion_esc_${((tick >> 2) + i * 2) % V8_C9_FRAMES.cushion}`, x, y, 'under');
+    emit(out, `v8b_c9_escort_${e.key}`, x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'shadow', 0.36);
+    emit(out, 'v8b_c9_shadow_esc', x + V8_C9_ESC_SHADOW[0], y + V8_C9_ESC_SHADOW[1] + bob, 'under', 0.2);
+    emit(out, `v8b_c9_cushion_esc_${((tick >> 2) + i * 2) % V8_C9_FRAMES.cushion}`, x, y, 'under');
   }
   // (the command fans and damage go 'over' the command hull; escort furniture goes 'top', over the escort parts)
   if (!dead || !hulk) {
     for (let k = 0; k < V8_C9_CMD_FANS.length; k++) {
       const [fx, fy] = V8_C9_CMD_FANS[k]!;
       const mode = dead ? 'dead' : tier >= 3 && k === 0 ? 'dead' : tier >= 3 ? 'slow' : 'fast';
-      fan('fan', fx, fy, tick, mode, 'over', k * 3);
+      fan(out, 'fan', fx, fy, tick, mode, 'over', k * 3);
     }
   }
   for (let k = 0; k < V8_C9_CMD_DAMAGE.length && !hulk; k++) {
     const [x, y, r, sp] = V8_C9_CMD_DAMAGE[k]!;
     if (sp > tier) continue;
-    if (sp === 3) fire(x, y, t, k, r >= 7, 'over');
-    if (sp >= 2) puffs('v8b_c9_soot', x + 2, y - 4, t, 2, 7, 20 + k, 'top', 0.8);
-    else puffs('v8b_c9_smoke', x, y - 2, t, 2, 6, 40 + k, 'over', 0.55);
+    if (sp === 3) fire(out, x, y, t, k, r >= 7, 'over');
+    if (sp >= 2) puffs(out, 'v8b_c9_soot', x + 2, y - 4, t, 2, 7, 20 + k, 'top', 0.8);
+    else puffs(out, 'v8b_c9_smoke', x, y - 2, t, 2, 6, 40 + k, 'over', 0.55);
   }
   if (!dead && tier >= 2) {
     // the port fan pours smoke from tier 2 and burns from tier 3
     const [fx, fy] = V8_C9_CMD_FANS[0]!;
-    if (tier >= 3) fire(fx, fy + 2, t, 60, true, 'top');
-    puffs(tier >= 3 ? 'v8b_c9_bigsoot' : 'v8b_c9_soot', fx + 3, fy - 4, t, 3, 7, 61, 'top', 0.9);
+    if (tier >= 3) fire(out, fx, fy + 2, t, 60, true, 'top');
+    puffs(out, tier >= 3 ? 'v8b_c9_bigsoot' : 'v8b_c9_soot', fx + 3, fy - 4, t, 3, 7, 61, 'top', 0.9);
   }
   if (!dead) {
     for (let g = 0; g < GUNS.length; g++) {
       if (s.partAlive(GUNS[g]!)) continue;
       const x = g === 0 ? -22 : 22;
-      fire(x - 1, -29, t, 70 + g, false, 'top');
-      puffs('v8b_c9_soot', x + 3, -36, t, 2, 7, 72 + g, 'top', 0.85);
+      fire(out, x - 1, -29, t, 70 + g, false, 'top');
+      puffs(out, 'v8b_c9_soot', x + 3, -36, t, 2, 7, 72 + g, 'top', 0.85);
     }
   }
 
@@ -380,53 +365,53 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const p = ESCORT_INFO[i]!;
     const x = Math.round(p.dx), y = Math.round(p.dy);
     const et = v8C9EscortTier(p.hpFrac, 1);
-    emit(`v8b_c9_ripple_esc_${((tick >> 1) + i) % V8_C9_FRAMES.ripple}`, x, y, 'top');
-    if (et > 0) emit(`v8b_c9_edmg_${e.key}_${et}`, x, y, 'top');
+    emit(out, `v8b_c9_ripple_esc_${((tick >> 1) + i) % V8_C9_FRAMES.ripple}`, x, y, 'top');
+    if (et > 0) emit(out, `v8b_c9_edmg_${e.key}_${et}`, x, y, 'top');
     for (let k = 0; k < V8_C9_ESC_FANS.length; k++) {
       const [fx, fy] = V8_C9_ESC_FANS[k]!;
       // the outboard fan is the one that dies first
       const outboard = (k === 0) === (e.side < 0);
-      fan('efan', x + fx, y + fy, tick, et >= 3 && outboard ? 'dead' : et >= 3 ? 'slow' : 'fast', 'top', i * 2 + k);
+      fan(out, 'efan', x + fx, y + fy, tick, et >= 3 && outboard ? 'dead' : et >= 3 ? 'slow' : 'fast', 'top', i * 2 + k);
     }
     // forward turret: a slow render-only traverse across the southern arc (it lays the V-sweep fans)
     const d = 8 + Math.round(2.4 * Math.sin(t / 47 + i * 2.3));
-    emit(`v8b_c9_eturret_${e.key}_d${pad(d)}`, x + V8_C9_ESC_TURRET[0], y + V8_C9_ESC_TURRET[1], 'top');
+    emit(out, `v8b_c9_eturret_${e.key}_d${pad(d)}`, x + V8_C9_ESC_TURRET[0], y + V8_C9_ESC_TURRET[1], 'top');
     for (let k = 0; k < V8_C9_ESC_DAMAGE.length; k++) {
       const [sx, sy, r, sp] = V8_C9_ESC_DAMAGE[k]!;
       if (sp > et) continue;
-      if (sp === 3) fire(x + sx, y + sy, t, 90 + i * 10 + k, r >= 6, 'top');
-      else if (sp === 2) puffs('v8b_c9_soot', x + sx + 2, y + sy - 4, t, 2, 7, 100 + i * 10 + k, 'top', 0.8);
-      else puffs('v8b_c9_smoke', x + sx, y + sy - 2, t, 2, 6, 110 + i * 10 + k, 'top', 0.55);
+      if (sp === 3) fire(out, x + sx, y + sy, t, 90 + i * 10 + k, r >= 6, 'top');
+      else if (sp === 2) puffs(out, 'v8b_c9_soot', x + sx + 2, y + sy - 4, t, 2, 7, 100 + i * 10 + k, 'top', 0.8);
+      else puffs(out, 'v8b_c9_smoke', x + sx, y + sy - 2, t, 2, 6, 110 + i * 10 + k, 'top', 0.55);
     }
     if (et >= 3) {
       const [fx, fy] = V8_C9_ESC_FANS[e.side < 0 ? 0 : 1]!;
-      fire(x + fx, y + fy + 1, t, 120 + i, true, 'top');
-      puffs('v8b_c9_bigsoot', x + fx + 3, y + fy - 4, t, 3, 7, 125 + i, 'top', 0.9);
+      fire(out, x + fx, y + fy + 1, t, 120 + i, true, 'top');
+      puffs(out, 'v8b_c9_bigsoot', x + fx + 3, y + fy - 4, t, 3, 7, 125 + i, 'top', 0.9);
     }
-    lamp(e.lamp, x, y - 6, (t + i * 23) % 50 < 12);
+    lamp(out, e.lamp, x, y - 6, (t + i * 23) % 50 < 12);
   }
 
   // ── Spinning-out escorts (airborne, over everything)
   for (let i = 0; i < ESCORTS.length; i++) {
     const m = MEMO[i]!;
-    if (!Number.isNaN(m.deathT) && t - m.deathT < V8_C9_SPIN_TICKS) downedEscort(ESCORTS[i]!, m, s, t);
+    if (!Number.isNaN(m.deathT) && t - m.deathT < V8_C9_SPIN_TICKS) downedEscort(out, ESCORTS[i]!, m, s, t);
   }
 
   // ── Command lamps and the core glowing through its iris while the escorts and guns still guard it
   if (!dead) {
-    lamp('red', 0, -42, (t % 60) < 14);
+    lamp(out, 'red', 0, -42, (t % 60) < 14);
     if (entering) {
       const fast = (t % 10) < 5;
-      lamp('white', -10, -55, fast, 1.6);
-      lamp('white', 10, -55, !fast, 1.6);
+      lamp(out, 'white', -10, -55, fast, 1.6);
+      lamp(out, 'white', 10, -55, !fast, 1.6);
     } else {
-      lamp('white', -10, -55, true, 0.6);
-      lamp('white', 10, -55, true, 0.6);
+      lamp(out, 'white', -10, -55, true, 0.6);
+      lamp(out, 'white', 10, -55, true, 0.6);
     }
     let armour = false;
     for (const e of ESCORTS) if (s.partAlive(e.id)) armour = true;
     for (const g of GUNS) if (s.partAlive(g)) armour = true;
-    if (armour) emit('v8b_c9_glow_core', 0, 6, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+    if (armour) emit(out, 'v8b_c9_glow_core', 0, 6, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
   }
 
   // ── Defeat: fires over the settling hull, then the crash (impact burst as the wreck appears) and a burning hulk
@@ -437,16 +422,15 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       : [[-10, -6], [18, 14], [-22, 30], [4, -30]];
     for (let i = 0; i < spots.length; i++) {
       const [x, y] = spots[i]!;
-      fire(x, y, t, 200 + i, i % 2 === 0, 'top', fade);
-      if (i % 2 === 0) puffs('v8b_c9_bigsoot', x + 4, y - 10, t, 2, 7, 210 + i, 'top', 0.9 * fade);
+      fire(out, x, y, t, 200 + i, i % 2 === 0, 'top', fade);
+      if (i % 2 === 0) puffs(out, 'v8b_c9_bigsoot', x + 4, y - 10, t, 2, 7, 210 + i, 'top', 0.9 * fade);
     }
-    if (age >= 82 && age < 82 + V8_C9_FRAMES.crash * 3) emit(`v8b_c9_crash_${Math.floor((age - 82) / 3)}`, 0, 8, 'top');
+    if (age >= 82 && age < 82 + V8_C9_FRAMES.crash * 3) emit(out, `v8b_c9_crash_${Math.floor((age - 82) / 3)}`, 0, 8, 'top');
     if (age < 82) {
       const cyc = Math.floor(t / 4);
-      if (h01(cyc + 77) < 0.6) emit(`v8b_c9_spark_${mod(Math.floor(t / 3), V8_C9_FRAMES.spark)}`, Math.round((h01(cyc * 9) - 0.5) * 70), Math.round((h01(cyc * 11) - 0.5) * 90), 'top');
+      if (h01(cyc + 77) < 0.6) emit(out, `v8b_c9_spark_${mod(Math.floor(t / 3), V8_C9_FRAMES.spark)}`, Math.round((h01(cyc * 9) - 0.5) * 70), Math.round((h01(cyc * 11) - 0.5) * 90), 'top');
     }
   }
-  target = [];
 }
 
 // ── v0.8 hovercraft boss visual spec ────────────────────────────────────────────────────────────────────────────

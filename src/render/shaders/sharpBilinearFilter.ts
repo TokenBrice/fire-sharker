@@ -73,8 +73,8 @@ void main(void) {
 `;
 
 export class SharpBilinearFilter extends Filter {
-  private readonly sourceSizeArr = new Float32Array([540, 720]);
-  private readonly destSizeArr = new Float32Array([540, 720]);
+  private readonly sourceSizeArr: Float32Array;
+  private readonly destSizeArr: Float32Array;
   private readonly presentUniforms: UniformGroup<{
     uSourceSize: { value: Float32Array; type: 'vec2<f32>' };
     uDestSize: { value: Float32Array; type: 'vec2<f32>' };

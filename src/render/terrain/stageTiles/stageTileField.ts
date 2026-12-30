@@ -54,7 +54,7 @@ export function stageCode(data: StageTileData, code: number, px: number, wy: num
 
 /** Map row and local row (0 = north) of the logical pixel row at stage-local worldY `w`. */
 export function stageRowAt(w: number, rows: number): { row: number; ly: number } {
-  const wy = w - ORIGIN_Y;
+  const wy = Math.floor(w) - ORIGIN_Y;
   const raw = Math.floor(wy / TILE) - FIRST_TILE_ROW;
   return { row: raw < 0 ? 0 : raw >= rows ? rows - 1 : raw, ly: TILE - 1 - (((wy % TILE) + TILE) % TILE) };
 }
@@ -94,6 +94,11 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
     for (let i = 0; i < this.rowKeys.length; i++) this.rowBufs.push(new Uint8Array(ROW_W * TILE));
   }
 
+  override reset(sectorId?: BiomeSectorId | (string & {})): void {
+    super.reset(sectorId);
+    this.bossLeadIn = 0;
+  }
+
   /** Stage-local scroll origin snapped to whole logical px (the strip moves in whole logical px). */
   get originLogicalPx(): number {
     return Math.round(this.getScrollOriginPx()) - this.bossLeadIn;
@@ -113,7 +118,8 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
    * continuous run the same distance has already scrolled. The boss segment
    * advances exactly one logical pixel per unfrozen tick, including entry.
    */
-  alignBossOrigin(inBoss: boolean, segmentTick: number, scrollPx: number): boolean {
+  alignBossOrigin(inBoss: boolean, segmentTick: number, scrollPx: number, holdClear = false): boolean {
+    if (holdClear) return false;
     const local = scrollPx - this.getScrollOriginPx();
     const next = inBoss ? Math.max(0, (this.data.rows - 1) * TILE + segmentTick - Math.round(local)) : 0;
     if (next === this.bossLeadIn) return false;
@@ -169,7 +175,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   paintTerraceRows(params: PaintTerraceRowsParams): void {
     const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
     if (width !== RENDER_W) return;
-    if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset) {
+    if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset || this.u32Out.byteLength !== out.byteLength) {
       this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
     }
     const u32 = this.u32Out;

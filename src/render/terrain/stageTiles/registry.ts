@@ -7,18 +7,18 @@
  * the flag off.
  *
  * Loading is lazy and per stage: the JSON (a plain build asset) is fetched the first time the stage is prepared
- * (`stageTileKitPending`, awaited by `PixiRenderer.prepareSector`), and only the most recently loaded stage stays
- * decoded (≤ 2 MB decoded per active stage, plan §5.3). A field keeps its own reference, so the outgoing stage's
- * data lives exactly as long as its field.
+ * (`stageTileKitPending`, awaited by `PixiRenderer.prepareSector`), with one decoded active kit and one optional upcoming kit.
+ * Promoting the upcoming kit releases the outgoing registry reference.
  */
 import type { SectorTilemapDef } from '@content/types';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { fetchAsset, withLoadTimeout } from '../../loadTimeout';
-import { GLINT_CELL, GLINT_CHANCE, MAP_COLS, TILE, type SeaFx } from './geometry';
+import { GLINT_CELL, GLINT_CHANCE, MAP_COLS, SEA_FRAMES, SEA_ZONES, TILE, type SeaFx } from './geometry';
 import { EXTRA_SEA_BANDS, SEA_ARENAS } from './arenas';
 
 /** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
 export interface StageTilesetJson {
+  readonly tileSize?: number;
   readonly tileCount: number;
   readonly colors: readonly string[];
   /** base64, tileCount × 256 codes */
@@ -40,6 +40,7 @@ export interface StageLandmark {
 
 /** Committed `assets/maps/<stage>.json` (fields the runtime reads). */
 export interface StageMapJson {
+  readonly cols?: number;
   readonly mode?: 'classic'; // b1: discriminates Classic vs CoreStageMapJson
   readonly rows: number;
   /** base64 little-endian Uint16 tile ids, row-major, map row 0 = south */
@@ -149,36 +150,6 @@ export const DEFAULT_STAGE_TILE_OPTIONS: StageTileKitOptions = {
 
 const def = <T>(m: { default: T }): T => m.default;
 
-async function fetchAssetWithSignal<T>(
-  url: string,
-  read: (response: Response) => Promise<T>,
-  outerSignal?: AbortSignal,
-): Promise<T> {
-  if (!outerSignal) return fetchAsset(url, read);
-  if (outerSignal.aborted) throw outerSignal.reason ?? new Error('Aborted');
-  return withLoadTimeout(async (timeoutSignal) => {
-    const controller = new AbortController();
-    const onAbort = () => controller.abort();
-    if (outerSignal.aborted || timeoutSignal.aborted) {
-      controller.abort();
-    } else {
-      outerSignal.addEventListener('abort', onAbort, { once: true });
-      timeoutSignal.addEventListener('abort', onAbort, { once: true });
-    }
-    try {
-      const response = await fetch(url, { signal: controller.signal });
-      if (controller.signal.aborted) {
-        throw outerSignal.aborted ? (outerSignal.reason ?? new Error('Aborted')) : timeoutSignal.reason;
-      }
-      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-      return await read(response);
-    } finally {
-      outerSignal.removeEventListener('abort', onAbort);
-      timeoutSignal.removeEventListener('abort', onAbort);
-    }
-  }, 5_000);
-}
-
 /**
  * Fetch a committed JSON asset by URL (`new URL(<path>, import.meta.url)` makes each stage's JSON its own build asset,
  * outside every chunk, so a stage is downloaded and parsed only when it is prepared). Node (tests) imports the file.
@@ -192,18 +163,29 @@ export async function fetchJsonAsset<T>(url: string, signal?: AbortSignal): Prom
     const text = meta.includes(';base64') ? atob(body) : decodeURIComponent(body);
     return JSON.parse(text) as T;
   }
-  return fetchAssetWithSignal(url, (response) => response.json() as Promise<T>, signal);
+  return fetchAsset(url, (response) => response.json() as Promise<T>, undefined, signal);
 }
 
 /** Loader for `assets/tiles/<stage>/tileset.json` + `assets/maps/<stage>.json` given their URLs. */
 export const stageJsonLoader =
   (tilesetUrl: string, mapUrl: string) =>
   async (signal?: AbortSignal): Promise<StageTileSources> => {
-    const [tileset, map] = await Promise.all([
-      fetchJsonAsset<StageTilesetJson>(tilesetUrl, signal),
-      fetchJsonAsset<StageMapJson>(mapUrl, signal),
-    ]);
-    return { tileset, map };
+    const pair = new AbortController();
+    const abort = () => pair.abort(signal?.reason);
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const [tileset, map] = await Promise.all([
+        fetchJsonAsset<StageTilesetJson>(tilesetUrl, pair.signal),
+        fetchJsonAsset<StageMapJson | CoreStageMapJson>(mapUrl, pair.signal),
+      ]);
+      return { tileset, map };
+    } catch (err) {
+      pair.abort(err);
+      throw err;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
   };
 
 const BUILTIN_KITS: readonly StageTileKitDef[] = [
@@ -521,6 +503,25 @@ let decoded: StageTileData | null = null;
 let latestTileRequestSeq = 0;
 const tileLatestReqSeq = new Map<string, number>();
 const loading = new Map<string, Promise<StageTileData | null>>();
+let prefetched: StageTileData | null = null;
+let prefetch: { sectorId: string; promise: Promise<StageTileData | null> } | null = null;
+
+export function releaseStageTileCaches(): void {
+  latestTileRequestSeq++;
+  tileLatestReqSeq.clear();
+  loading.clear();
+  decoded = null;
+  prefetched = null;
+  prefetch = null;
+}
+
+function invalidateKit(sectorId: string): void {
+  if (decoded?.sectorId === sectorId) decoded = null;
+  if (prefetched?.sectorId === sectorId) prefetched = null;
+  if (prefetch?.sectorId === sectorId) prefetch = null;
+  loading.delete(sectorId);
+  tileLatestReqSeq.delete(sectorId);
+}
 
 /** Bounded retry attempts for transient tile-kit load failures (total attempts = 1 + STAGE_TILE_MAX_RETRIES). */
 export const STAGE_TILE_MAX_RETRIES = 2;
@@ -540,16 +541,12 @@ async function tileDelayMs(ms: number): Promise<void> {
 /** Register (or replace) a stage kit. Built-in kits are registered at module load; tests may add their own. */
 export function registerStageTileKit(kitDef: StageTileKitDef): void {
   KITS.set(kitDef.sectorId, { def: kitDef, options: { ...DEFAULT_STAGE_TILE_OPTIONS, ...kitDef.options } });
-  if (decoded?.sectorId === kitDef.sectorId) decoded = null;
-  loading.delete(kitDef.sectorId);
-  tileLatestReqSeq.delete(kitDef.sectorId);
+  invalidateKit(kitDef.sectorId);
 }
 
 export function unregisterStageTileKit(sectorId: string): void {
   KITS.delete(sectorId);
-  if (decoded?.sectorId === sectorId) decoded = null;
-  loading.delete(sectorId);
-  tileLatestReqSeq.delete(sectorId);
+  invalidateKit(sectorId);
 }
 
 for (const k of BUILTIN_KITS) registerStageTileKit(k);
@@ -590,8 +587,10 @@ export interface StageTileData {
   readonly core?: CoreStageMapData;
 }
 
-function b64(s: string): Uint8Array {
+function b64(s: string, bytes: number): Uint8Array {
+  if (typeof s !== 'string' || s.length !== 4 * Math.ceil(bytes / 3)) throw new Error('Invalid tile base64 length');
   const bin = atob(s);
+  if (bin.length !== bytes) throw new Error('Invalid tile byte length');
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -600,6 +599,20 @@ function b64(s: string): Uint8Array {
 /** Decode one stage's committed JSON (pure; no caching). */
 export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): StageTileData {
   const { tileset, map } = src;
+  const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
+  if ((map.mode ?? 'classic') !== (kit.def.core ? 'core' : 'classic')) throw new Error('Invalid stage map mode');
+  if (!positive(tileset.tileCount) || tileset.tileCount > 65536 ||
+      (tileset.tileSize !== undefined && tileset.tileSize !== TILE) ||
+      (map.cols !== undefined && map.cols !== MAP_COLS) ||
+      !positive(tileset.sea.size) || !positive(tileset.sea.variants)) throw new Error('Invalid stage dimensions');
+  const tiles = b64(tileset.tiles, tileset.tileCount * TILE * TILE);
+  const cellsFor = (chunk: CoreChunkJson | StageMapJson) => {
+    if (!positive(chunk.rows) || !Array.isArray(chunk.landmarks)) throw new Error('Invalid stage rows or landmarks');
+    const bytes = b64(chunk.cells, chunk.rows * MAP_COLS * 2);
+    const cells = new Uint16Array(bytes.buffer);
+    for (const id of cells) if (id >= tileset.tileCount) throw new Error('Stage tile index out of bounds');
+    return cells;
+  };
   const colors = tileset.colors;
   const palette32 = new Uint32Array(colors.length + 1);
   for (let i = 0; i < colors.length; i++) {
@@ -609,22 +622,30 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
   const sj = tileset.sea;
   const o = kit.options;
   const sea: SeaFx = {
-    size: sj.size, variants: sj.variants, patterns: b64(sj.patterns), lut: Int16Array.from(sj.lut), glint: sj.glint,
+    size: sj.size, variants: sj.variants, patterns: b64(sj.patterns, sj.size * sj.size * sj.variants * SEA_FRAMES * SEA_ZONES), lut: Int16Array.from(sj.lut), glint: sj.glint,
     glintCell: o.glintCell, glintChance: o.glintChance,
   };
   // b1: decode Core v4 chunk-map payload when present
   if ('mode' in map && map.mode === 'core') {
     const chunks = new Map<string, DecodedCoreChunk>();
     for (const [id, ch] of Object.entries(map.chunks)) {
-      const cs = b64(ch.cells);
       chunks.set(id, {
         id,
         rows: ch.rows,
         loop: Boolean(ch.loop),
         worldOriginY: ch.worldOriginY ?? 0,
-        cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
+        cells: cellsFor(ch),
         landmarks: ch.landmarks,
       });
+    }
+    if (map.version !== 4 || map.cols !== MAP_COLS || !Array.isArray(map.segments) || !map.segments.length) {
+      throw new Error('Invalid Core stage map');
+    }
+    for (const segment of map.segments) {
+      if (!chunks.has(segment.filler)) throw new Error('Missing filler chunk');
+      for (const ref of [segment.body, segment.seam, segment.overlaySeam]) {
+        if (ref !== undefined && !chunks.has(ref)) throw new Error('Missing stage chunk');
+      }
     }
     // g6: decode optional overlayShadow remap into a 256-entry LUT
     let overlayShadow: CoreStageMapData['overlayShadow'];
@@ -637,7 +658,7 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
     return {
       sectorId: kit.def.sectorId,
       kit,
-      tiles: b64(tileset.tiles),
+      tiles,
       tileCount: tileset.tileCount,
       palette32,
       rows: 0,
@@ -653,15 +674,14 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
     };
   }
   // end b1
-  const cs = b64(map.cells);
   return {
     sectorId: kit.def.sectorId,
     kit,
-    tiles: b64(tileset.tiles),
+    tiles,
     tileCount: tileset.tileCount,
     palette32,
     rows: map.rows,
-    cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
+    cells: cellsFor(map),
     sea,
     landmarks: map.landmarks,
   };
@@ -690,24 +710,65 @@ export function decodedStageTileSector(): string | null {
   return decoded?.sectorId ?? null;
 }
 
-/** Load and decode `sectorId`'s kit (dropping the previously decoded stage). Retries transient errors; never caches failure. */
+/** Warm one upcoming stage without displacing the active stage. */
+export function prefetchStageTiles(sectorId: string): void {
+  const kit = KITS.get(sectorId);
+  if (!kit || decoded?.sectorId === sectorId || prefetched?.sectorId === sectorId ||
+      prefetch?.sectorId === sectorId || loading.has(sectorId)) return;
+  prefetched = null;
+  const promise = withLoadTimeout(signal => kit.def.load(signal))
+    .then(src => KITS.get(sectorId) === kit ? decodeStageTiles(kit, src) : null)
+    .catch(() => null)
+    .then(data => {
+      if (prefetch?.promise === promise) {
+        prefetched = data;
+        prefetch = null;
+      }
+      return data;
+    });
+  prefetch = { sectorId, promise };
+}
+
+export function consumeStageTileData(sectorId: string): StageTileData | null {
+  if (prefetched?.sectorId === sectorId) {
+    decoded = prefetched;
+    prefetched = null;
+  }
+  if (decoded?.sectorId !== sectorId) return null;
+  tileLatestReqSeq.set(sectorId, ++latestTileRequestSeq);
+  return decoded;
+}
+
+/** Load and decode a registered stage. Only the latest request can replace the active kit. */
 export function loadStageTiles(sectorId: string): Promise<StageTileData | null> {
-  const reqSeq = ++latestTileRequestSeq;
-  tileLatestReqSeq.set(sectorId, reqSeq);
-  const hit = peekStageTileData(sectorId);
-  if (hit) return Promise.resolve(hit);
   const kit = KITS.get(sectorId);
   if (!kit) return Promise.resolve(null);
+  const hit = consumeStageTileData(sectorId);
+  if (hit) return Promise.resolve(hit);
+  tileLatestReqSeq.set(sectorId, ++latestTileRequestSeq);
   let p = loading.get(sectorId);
   if (!p) {
-    const req = (async (): Promise<StageTileData | null> => {
+    const warm = prefetch?.sectorId === sectorId ? prefetch.promise : null;
+    if (warm) prefetch = null;
+    const current = () => KITS.get(sectorId) === kit && tileLatestReqSeq.get(sectorId) === latestTileRequestSeq &&
+      loading.get(sectorId) === req;
+    const req: Promise<StageTileData | null> = (async (): Promise<StageTileData | null> => {
+      if (warm) {
+        const data = await warm;
+        if (!current()) return data;
+        if (data) {
+          decoded = data;
+          return data;
+        }
+      }
       let lastErr: unknown;
       const maxAttempts = STAGE_TILE_MAX_RETRIES + 1;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (KITS.get(sectorId) !== kit) return null; // re-registered while loading
         if (attempt > 0) {
+          if (!current()) return null;
           await tileDelayMs(tileRetryBaseDelayMs * (1 << (attempt - 1)));
-          if (KITS.get(sectorId) !== kit) return null;
+          if (!current()) return null;
         }
         try {
           const src = await withLoadTimeout((signal) => kit.def.load(signal));
@@ -715,7 +776,7 @@ export function loadStageTiles(sectorId: string): Promise<StageTileData | null> 
           const data = decodeStageTiles(kit, src);
           // Only commit to the module-global decoded slot for the latest requested stage so an older, slower
           // load finishing last cannot overwrite a newer stage's decoded tile data.
-          if (tileLatestReqSeq.get(sectorId) === latestTileRequestSeq) {
+          if (current()) {
             decoded = data;
           }
           return data;
@@ -750,6 +811,6 @@ export function stageTilesApply(sectorId: string, tilemap: SectorTilemapDef): bo
  * or already decoded). Failed loads are never cached, so a subsequent retry or re-entry attempts again.
  */
 export function stageTileKitPending(sectorId: string): Promise<StageTileData | null> | null {
-  if (!KITS.has(sectorId) || peekStageTileData(sectorId)) return null;
+  if (!KITS.has(sectorId) || consumeStageTileData(sectorId)) return null;
   return loadStageTiles(sectorId);
 }

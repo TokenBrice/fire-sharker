@@ -219,6 +219,8 @@ export interface BossOverlaySprite {
 
 /** Read-only boss state handed to `BossVisualSpec.overlay` (render-side values only; never written back to the sim). */
 export interface BossOverlayState {
+  /** Select a live part frame for this composition only, preserving part placement and hit flashes. */
+  setPartFrame?: (partId: string, frame: SpriteId) => void;
   /** Resolved hull presence: 0 live, 1 hidden, 2 warning, 3 submerged. */
   hullPresence?: number;
   /** Sim tick plus the interpolation alpha. */
@@ -1031,15 +1033,16 @@ import { BOSS_S7_VISUAL_SPEC } from './bossVisualsCore/s7MagmaBehemoth';
 import { BOSS_S8_VISUAL_SPEC } from './bossVisualsCore/s8StormKraken';
 import { BOSS_S9_VISUAL_SPEC } from './bossVisualsCore/s9AegisMonolith';
 import { BOSS_S10_VISUAL_SPEC } from './bossVisualsCore/s10CrimsonSovereign';
+import { v8C1Reset } from './bossVisualsClassic/c1MiniBoss';
 import { BOSS_C2_VISUAL_SPEC } from './bossVisualsClassic/c2Gantry';
 import { BOSS_C3_VISUAL_SPEC } from './bossVisualsClassic/c3Battleship';
 import { BOSS_C4_VISUAL_SPEC } from './bossVisualsClassic/c4RailDome';
 import { BOSS_C5_VISUAL_SPEC } from './bossVisualsClassic/c5HoverTank';
 import { BOSS_C6_VISUAL_SPEC } from './bossVisualsClassic/c6SuperBomber';
-import { BOSS_C7_VISUAL_SPEC } from './bossVisualsClassic/c7BomberTrio';
-import { BOSS_C8_VISUAL_SPEC } from './bossVisualsClassic/c8Carrier';
-import { BOSS_C9_VISUAL_SPEC } from './bossVisualsClassic/c9HovercraftTrio';
-import { BOSS_C10_VISUAL_SPEC } from './bossVisualsClassic/c10MegaFortress';
+import { BOSS_C7_VISUAL_SPEC, resetV8C7OverlayMemo } from './bossVisualsClassic/c7BomberTrio';
+import { BOSS_C8_VISUAL_SPEC, resetV8C8OverlayMemo } from './bossVisualsClassic/c8Carrier';
+import { BOSS_C9_VISUAL_SPEC, resetV8C9OverlayMemo } from './bossVisualsClassic/c9HovercraftTrio';
+import { BOSS_C10_VISUAL_SPEC, resetV8C10OverlayMemo } from './bossVisualsClassic/c10MegaFortress';
 
 export {
   BOSS_S7_VISUAL_SPEC,
@@ -1085,8 +1088,17 @@ const BUILTIN_BOSS_VISUAL_SPECS: ReadonlyMap<string, BossVisualSpec> = new Map<s
 
 const BOSS_VISUAL_REGISTRY = new Map<string, BossVisualSpec>(BUILTIN_BOSS_VISUAL_SPECS);
 
+export function resetBossOverlayStates(): void {
+  v8C1Reset();
+  resetV8C7OverlayMemo();
+  resetV8C8OverlayMemo();
+  resetV8C9OverlayMemo();
+  resetV8C10OverlayMemo();
+}
+
 /** Register (or replace) a data-driven `BossVisualSpec`. */
 export function registerBossVisualSpec(spec: BossVisualSpec): void {
+  BOSS_VISUAL_REGISTRY.delete(spec.bossId);
   BOSS_VISUAL_REGISTRY.set(spec.bossId, spec);
 }
 

@@ -14,7 +14,7 @@
 import type { WeaponId } from '@content/types';
 import { Filter, GlProgram, UniformGroup } from 'pixi.js';
 import { RENDER_SCALE } from '@content/display';
-import { FX_SCALE } from '@sim/constants';
+import { BOSS_RESERVED_SLOTS, FX_SCALE } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import { WEAPON } from '@render/palette';
 import { getBossVisualSpec, resolveBossCoreLightOverride } from '@render/bossVisuals';
@@ -197,7 +197,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
         const coreLight = resolveBossCoreLightOverride(bossSpec, c, boss.phaseIndex, boss.enrageVariant);
         let coreXLogical = bxLogical + coreSpec.offsetX;
         let coreYLogical = byLogical + coreSpec.offsetY;
-        for (let i = 0; i < enemies.length; i++) {
+        for (let i = 0; i < Math.min(BOSS_RESERVED_SLOTS, enemies.length); i++) {
           const en = enemies[i]!;
           if (en.active && en.bossPartId === coreSpec.corePartId) {
             coreXLogical = bxLogical + (en.x - boss.x) / FX_SCALE;
@@ -707,10 +707,10 @@ export interface AtmosphereLightUpdate {
 
 export class AtmosphereLightFilter extends Filter {
   readonly layerMode: LightLayerMode;
-  private readonly sunTintArr = new Float32Array(4);
-  private readonly hazeTintArr = new Float32Array(4);
-  private readonly cloudParamsArr = new Float32Array(4);
-  private readonly capsArr = new Float32Array(4);
+  private readonly sunTintArr: Float32Array;
+  private readonly hazeTintArr: Float32Array;
+  private readonly cloudParamsArr: Float32Array;
+  private readonly capsArr: Float32Array;
   private readonly lightUniforms: UniformGroup<{
     uLightsPosRad: { value: Float32Array; type: 'vec4<f32>'; size: number };
     uLightsColorInt: { value: Float32Array; type: 'vec4<f32>'; size: number };

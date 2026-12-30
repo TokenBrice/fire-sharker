@@ -13,7 +13,7 @@ import { ColorMatrixFilter } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
-import { FX_SCALE } from '@sim/constants';
+import { BOSS_RESERVED_SLOTS, FX_SCALE } from '@sim/constants';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import {
   BOSS_S1_VISUAL_SPEC,
@@ -343,6 +343,28 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     };
   }
 
+  it('skips light uploads on software balanced while keeping accessible filter bounds current', () => {
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ baked: new Map() });
+    try {
+      Object.assign(renderer, { isSoftwareWebGL: true });
+      renderer.initLightingFilters();
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, colorBlindMode: 'high_contrast', graphicsQuality: 'balanced' });
+      const update = vi.spyOn(renderer['l0LightFilter']!, 'update');
+      const world = makeTestWorld('solo', 7);
+      world.boss.active = true;
+      world.boss.bossId = 'boss_s1_colossus';
+      renderer['vfx'].explosions[0] = makeExplosion();
+      renderer['updateShaders'](world, 0.5, 6, -3);
+      expect(renderer.getRenderDiagnostics().activeLights).toBe(0);
+      expect(update).not.toHaveBeenCalled();
+      expect(renderer['fullPlayfieldFilterArea']).toMatchObject({ x: -6, y: 3 });
+    } finally {
+      renderer.dispose();
+      canvas.mockRestore();
+    }
+  });
+
   it('packs Boss exposed reactor light with screen render coords, shake offset, and pulse', () => {
     const world = makeTestWorld('solo', 1);
     world.boss.active = true;
@@ -354,6 +376,10 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     world.boss.totalHardpoints = 4;
     world.boss.destroyedHardpoints = 4;
 
+    // Any lookup beyond the boss reservation would touch this slot.
+    Object.defineProperty(world.pools.enemies, BOSS_RESERVED_SLOTS, {
+      get() { throw new Error('core light scanned a non-boss slot'); },
+    });
     const buf = new SharedLightBuffer();
     const count = packDynamicLights(buf, {
       world,

@@ -1,6 +1,5 @@
-import { h01 } from '../bossVisualsCore/overlay';
+import { h01, spriteWriter } from '../bossVisualsCore/overlay';
 import type { BossOverlayLayer, BossOverlaySprite } from '../bossVisuals';
-import type { SpriteId } from '../sprites/proceduralBakery';
 import { v8DirIndex, v8Frame } from '../sprites/v8Packs';
 
 // Classic Stage 1 mini-boss `enemy_classic_heavy_tank` ("Heavy Super-Tank") — v0.8 roll-out task b1.
@@ -58,20 +57,10 @@ export interface V8C1Sprite extends BossOverlaySprite {
 interface Memory { timers: number[]; mainAt: number; coaxAt: number; angle: number; time: number }
 const MEMORY = new Map<number, Memory>();
 
-const sid = (id: string): SpriteId => id as SpriteId;
-const POOL: V8C1Sprite[] = [];
-let used = 0;
-let target: V8C1Sprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff, flash = false): void {
-  let o = POOL[used];
-  if (!o) {
-    o = { id: sid(id), x, y, layer, alpha, additive, tint, flash };
-    POOL.push(o);
-  } else {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint; o.flash = flash;
-  }
-  used++;
-  target.push(o);
+const write = spriteWriter('', alpha => alpha, { round: false });
+function emit(out: V8C1Sprite[], id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff, flash = false): void {
+  write(out, id, x, y, layer, alpha, additive, tint);
+  out[out.length - 1]!.flash = flash;
 }
 
 const wrap = (a: number): number => {
@@ -82,31 +71,31 @@ const wrap = (a: number): number => {
 };
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and drifting with the wind. */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(out: V8C1Sprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const t = time + (i * life) / n + seed * 7;
     const age = ((t % life) + life) % life;
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor(t / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 3), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 3), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean): void {
+function fire(out: V8C1Sprite[], x: number, y: number, time: number, seed: number, big: boolean): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c1_glow_amber', x, y - 3, 'top', (big ? 0.36 : 0.24) + 0.1 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_c1_fire_${k}`, x, y, 'top');
-  if (big) emit(`v8b_c1_fire_${(k + 2) & 3}`, x + 4, y + 2, 'top');
+  emit(out, 'v8b_c1_glow_amber', x, y - 3, 'top', (big ? 0.36 : 0.24) + 0.1 * h01(Math.floor(time / 3) * 7 + seed), true);
+  emit(out, `v8b_c1_fire_${k}`, x, y, 'top');
+  if (big) emit(out, `v8b_c1_fire_${(k + 2) & 3}`, x + 4, y + 2, 'top');
 }
 
-function lamp(x: number, y: number, on: boolean, red: boolean): void {
+function lamp(out: V8C1Sprite[], x: number, y: number, on: boolean, red: boolean): void {
   if (!on) {
-    emit('v8b_c1_lamp_red_off', x, y, 'top');
+    emit(out, 'v8b_c1_lamp_red_off', x, y, 'top');
     return;
   }
-  emit(red ? 'v8b_c1_lamp_red_on' : 'v8b_c1_lamp_amber_on', x, y, 'top');
-  emit(red ? 'v8b_c1_glow_red' : 'v8b_c1_glow_lamp', x, y, 'top', 0.4, true);
+  emit(out, red ? 'v8b_c1_lamp_red_on' : 'v8b_c1_lamp_amber_on', x, y, 'top');
+  emit(out, red ? 'v8b_c1_glow_red' : 'v8b_c1_glow_lamp', x, y, 'top', 0.4, true);
 }
 
 export function v8C1Tier(hpFrac: number): 0 | 1 | 2 | 3 {
@@ -123,8 +112,7 @@ export function v8C1Reset(): void {
  * hull), `over` (treads, damage, turret shadow: after the hull) and `top` (gun, turret, glow, FX).
  */
 export function v8C1Overlay(s: Readonly<V8C1Input>, out: V8C1Sprite[]): void {
-  used = 0;
-  target = out;
+  write.reset(out);
   const t = s.time;
   // ── render-side memory: fire events from the attack timers, the slewed turret angle
   for (const [uid, m] of MEMORY) if (t - m.time > 240 || m.time > t + 1) MEMORY.delete(uid); // gone, or a new run
@@ -153,48 +141,48 @@ export function v8C1Overlay(s: Readonly<V8C1Input>, out: V8C1Sprite[]): void {
 
   // ── under the hull: track dust kicked up behind both tracks (more when the ground speed is high)
   const phase = Math.floor(((s.groundY % TREAD_PERIOD) + TREAD_PERIOD) % TREAD_PERIOD);
-  for (const x of [-31, 31]) puffs('v8b_c1_dust', 5, x, -50, t, 2, 7, x > 0 ? 3 : 1, 'under', 0.42, 0.15, x * 0.004);
+  for (const x of [-31, 31]) puffs(out, 'v8b_c1_dust', 5, x, -50, t, 2, 7, x > 0 ? 3 : 1, 'under', 0.42, 0.15, x * 0.004);
 
   // ── over the hull: rolling treads, cumulative damage, the turret + gun shadow on the deck and the ground
-  if (phase > 0) emit(`v8b_c1_tread_${phase}`, 0, 0, 'over');
-  if (tier > 0) emit(`v8b_c1_dmg_${tier}`, 0, 0, 'over');
+  if (phase > 0) emit(out, `v8b_c1_tread_${phase}`, 0, 0, 'over');
+  if (tier > 0) emit(out, `v8b_c1_dmg_${tier}`, 0, 0, 'over');
   const recoil = mainAge < 10 ? Math.round(4 * (1 - mainAge / 10)) : coaxAge < 3 ? 1 : 0;
   const gunId = `v8b_c1_gun_d${v8Frame(dir)}`;
   const turretId = `${tier >= 2 ? 'v8b_c1_turretx' : 'v8b_c1_turret'}_d${v8Frame(dir)}`;
   const gx = Math.round(-dx * recoil) || 0, gy = Math.round(-dy * recoil) || 0; // `|| 0`: no -0
   const tk = mainAge < 4 ? 1 : 0;
   const tx = Math.round(-dx * tk) || 0, ty = Math.round(-dy * tk) || 0;
-  emit(gunId, gx + TURRET_SHADOW[0], gy + TURRET_SHADOW[1], 'over', 0.42, false, 0x000000);
-  emit(turretId, tx + TURRET_SHADOW[0], ty + TURRET_SHADOW[1], 'over', 0.42, false, 0x000000);
+  emit(out, gunId, gx + TURRET_SHADOW[0], gy + TURRET_SHADOW[1], 'over', 0.42, false, 0x000000);
+  emit(out, turretId, tx + TURRET_SHADOW[0], ty + TURRET_SHADOW[1], 'over', 0.42, false, 0x000000);
 
   // ── exhaust: idle grey puffs; a black blast when the main gun fires; soot once damaged
   const sooty = tier >= 2 || mainAge < 24;
   for (let i = 0; i < STACKS.length; i++) {
     const [x, y] = STACKS[i]!;
-    puffs(sooty ? 'v8b_c1_soot' : 'v8b_c1_smoke', 6, x, y, t, sooty ? 3 : 2, sooty ? 6 : 8, i * 5 + 1, 'top', sooty ? 0.9 : 0.72, 0.3, 0.1);
+    puffs(out, sooty ? 'v8b_c1_soot' : 'v8b_c1_smoke', 6, x, y, t, sooty ? 3 : 2, sooty ? 6 : 8, i * 5 + 1, 'top', sooty ? 0.9 : 0.72, 0.3, 0.1);
   }
 
   // ── gun (under the turret so it slides into the mantlet on recoil), turret, weak point
-  emit(gunId, gx, gy, 'top', 1, false, 0xffffff, true);
-  emit(turretId, tx, ty, 'top', 1, false, 0xffffff, true);
+  emit(out, gunId, gx, gy, 'top', 1, false, 0xffffff, true);
+  emit(out, turretId, tx, ty, 'top', 1, false, 0xffffff, true);
   const vx = VENT[0] * Math.cos(a) - VENT[1] * Math.sin(a) + tx;
   const vy = VENT[0] * Math.sin(a) + VENT[1] * Math.cos(a) + ty;
   const beat = 0.5 + 0.5 * Math.sin((t * Math.PI) / (tier >= 3 ? 7 : tier >= 2 ? 11 : 18));
   const flicker = tier >= 3 && h01(Math.floor(t / 2)) < 0.25 ? 0.35 : 0;
-  emit('v8b_c1_glow_amber', Math.round(vx), Math.round(vy), 'top', 0.2 + 0.18 * beat + 0.08 * tier + flicker, true);
+  emit(out, 'v8b_c1_glow_amber', Math.round(vx), Math.round(vy), 'top', 0.2 + 0.18 * beat + 0.08 * tier + flicker, true);
 
   // ── muzzle: main-gun blast (3 frames) at the barrel tip, coaxial flicker beside the mantlet
   if (mainAge >= 0 && mainAge < 9) {
     const k = Math.min(2, Math.floor(mainAge / 3));
     const mx = Math.round(dx * MUZZLE + gx), my = Math.round(dy * MUZZLE + gy);
-    emit(`v8b_c1_muzzle_${k}`, mx, my, 'top');
-    emit('v8b_c1_glow_amber', mx, my, 'top', 0.55 - k * 0.15, true);
-    if (mainAge < 6) emit('v8b_c1_glow_amber', 0, 0, 'top', 0.25, true);
+    emit(out, `v8b_c1_muzzle_${k}`, mx, my, 'top');
+    emit(out, 'v8b_c1_glow_amber', mx, my, 'top', 0.55 - k * 0.15, true);
+    if (mainAge < 6) emit(out, 'v8b_c1_glow_amber', 0, 0, 'top', 0.25, true);
   }
   if (coaxAge >= 0 && coaxAge < 5) {
     const k = Math.min(2, Math.floor(coaxAge / 2));
     const px = -dy * 7, py = dx * 7; // coaxial gun beside the mantlet
-    emit(`v8b_c1_coax_${k}`, Math.round(dx * 21 + px), Math.round(dy * 21 + py), 'top');
+    emit(out, `v8b_c1_coax_${k}`, Math.round(dx * 21 + px), Math.round(dy * 21 + py), 'top');
   }
 
   // ── damage: steam from light hits, fires and black smoke from tier-2/3 holes, sparks near death
@@ -203,24 +191,23 @@ export function v8C1Overlay(s: Readonly<V8C1Input>, out: V8C1Sprite[]): void {
     if (k > tier) continue;
     // a few fires, never a bonfire: the tier-2 holes burn, plus the two biggest tier-3 holes near death
     const burns = k === 2 || (k === 3 && (i === 8 || i === 6));
-    if (burns) fire(x, y, t, i, k === 2 && tier >= 3);
-    if (k >= 2) puffs('v8b_c1_soot', 6, x + 2, y - 3, t, burns ? 2 : 1, 7, 20 + i, 'top', 0.8, 0.3, 0.14);
-    else puffs('v8b_c1_steam', 4, x, y - 2, t, 1, 6, 40 + i, 'top', 0.5, 0.35, 0.1);
+    if (burns) fire(out, x, y, t, i, k === 2 && tier >= 3);
+    if (k >= 2) puffs(out, 'v8b_c1_soot', 6, x + 2, y - 3, t, burns ? 2 : 1, 7, 20 + i, 'top', 0.8, 0.3, 0.14);
+    else puffs(out, 'v8b_c1_steam', 4, x, y - 2, t, 1, 6, 40 + i, 'top', 0.5, 0.35, 0.1);
   }
   if (tier >= 3) {
     const cyc = Math.floor(t / 8);
     if (h01(cyc) < 0.6) {
       const spot = V8_C1_DAMAGE_SPOTS[(cyc % 4) + 6]!;
-      emit(`v8b_c1_spark_${Math.floor(t / 3) % 3}`, spot[0] + Math.round((h01(cyc * 7) - 0.5) * 8), spot[1] - 3, 'top');
+      emit(out, `v8b_c1_spark_${Math.floor(t / 3) % 3}`, spot[0] + Math.round((h01(cyc * 7) - 0.5) * 8), spot[1] - 3, 'top');
     }
   }
 
   // ── lamps: slow red beacons on the rear mudguards, amber headlights steady (they blink once damaged)
   const slow = t % 60 < 14;
-  lamp(-31, -45, slow, true);
-  lamp(31, -45, (t + 30) % 60 < 14, true);
+  lamp(out, -31, -45, slow, true);
+  lamp(out, 31, -45, (t + 30) % 60 < 14, true);
   const lights = tier < 2 || t % 16 < 11;
-  lamp(-20, 16, lights, false);
-  lamp(20, 16, lights && (tier < 3 || t % 22 < 15), false);
-  target = [];
+  lamp(out, -20, 16, lights, false);
+  lamp(out, 20, 16, lights && (tier < 3 || t % 22 < 15), false);
 }

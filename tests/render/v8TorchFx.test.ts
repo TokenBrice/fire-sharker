@@ -38,8 +38,9 @@ import {
 import { bakeCoreSprites, coreSpritePixelScale, coreSpriteSize } from '@render/sprites/proceduralBakery';
 import { OVERHAUL_BITS, overhaulBit } from '@render/overhaulVisuals';
 import { torchGoutClass, torchGoutFrame, x2V8AnchorSpriteId, x2V8ShotSpriteId } from '@render/v8OverhaulFx';
-import { VfxSystem, appendMuzzleSamples, measurePlayerVfxCoverage, playerShotSpriteId, samplePlayerShots } from '@render/vfx';
+import { VfxSystem, appendV8FlamerRibbonStitches, appendMuzzleSamples, measurePlayerVfxCoverage, playerShotSpriteId, samplePlayerShots } from '@render/vfx';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
+import { pushEvent } from '@sim/state/events';
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { PLAYER_SHOT_DEFAULTS, type PlayerShotSlot } from '@sim/state/pools';
@@ -320,4 +321,65 @@ describe('wave4 x2 — D-098 Iron Bastion gunmetal+brass FX & Overhaul variants'
     expect(coop6.peakPx).toBeGreaterThan(2_000);
     expect(coop6.peakPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
+});
+
+it('stitches a high-slot Flamer shot and reuses its samples after an empty frame', () => {
+  const world = createWorldState(createV07WorldInit({ seed: 1, sectorId: 'classic_s1', weapons: ['wpn_flamer', null] }));
+  const p = world.players[0];
+  p.prevY = p.y = 300 * 256;
+  p.prevX = p.x = 135 * 256;
+  const slots = world.pools.playerShots;
+  const high = slots[600]!;
+  Object.assign(high, shot({ active: true, weaponId: 'wpn_flamer', tendrilIdx: 0, shotClass: 1, ageTicks: 2, y: 244 * 256 }));
+  const out = samplePlayerShots(slots, 1, [], world.players);
+  expect(out).toHaveLength(1);
+  appendV8FlamerRibbonStitches(slots, world.players, 1, out);
+  expect(out).toHaveLength(2);
+  const stitch = out[1];
+  high.active = false;
+  samplePlayerShots(slots, 1, out, world.players);
+  expect(out).toHaveLength(0);
+  high.active = true;
+  samplePlayerShots(slots, 1, out, world.players);
+  appendV8FlamerRibbonStitches(slots, world.players, 1, out);
+  expect(out[1]).toBe(stitch);
+});
+
+it('preserves active burn cooldowns after 65 distinct hits and prunes expired UIDs', () => {
+  const world = createWorldState(createV07WorldInit({ seed: 7, sectorId: 'classic_s1' }));
+  const vfx = new VfxSystem(world.runSeed);
+  const hit = pushEvent(world.events, 'enemy_hit', 10, 0)!;
+  hit.weapon = 'wpn_flamer';
+  for (let uid = 1; uid <= 65; uid++) {
+    hit.value = uid;
+    vfx.ingestEvent(hit, world);
+  }
+  const cooldowns = vfx['flamerBurnLastTick'];
+  expect(cooldowns.size).toBe(65);
+  hit.value = 1;
+  hit.tick++;
+  vfx.ingestEvent(hit, world);
+  expect(cooldowns.get(1)).toBe(10);
+  hit.tick += 100;
+  vfx.ingestEvent(hit, world);
+  expect(cooldowns.size).toBe(1);
+});
+
+it('keeps pooled muzzle storage while the frame has no active muzzle', () => {
+  const world = createWorldState(createV07WorldInit({ seed: 7, sectorId: 'classic_s1' }));
+  const vfx = new VfxSystem(world.runSeed);
+  const cursor = { count: 0 };
+  vfx.muzzles[0].active = true;
+  const samples = appendMuzzleSamples(vfx, world, 1, [], true, undefined, cursor);
+  expect(cursor.count).toBeGreaterThan(0);
+  const first = samples[0];
+  cursor.count = 0;
+  vfx.muzzles[0].active = false;
+  appendMuzzleSamples(vfx, world, 1, samples, true, undefined, cursor);
+  expect(cursor.count).toBe(0);
+  expect(samples[0]).toBe(first);
+  vfx.muzzles[0].active = true;
+  appendMuzzleSamples(vfx, world, 1, samples, true, undefined, cursor);
+  expect(cursor.count).toBeGreaterThan(0);
+  expect(samples[0]).toBe(first);
 });

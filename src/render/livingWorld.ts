@@ -658,7 +658,6 @@ export function wingtipContrails(
 
 /** Optional `BiomeTerrainField` / `Sector1TerrainField` extensions consumed cleanly. */
 interface TerrainFieldExt extends TerrainSurfaceSampler {
-  queryBridgesInWorldYRange?(min: number, max: number, out: TerrainBridgeAnchor[]): number;
   readonly hasDecorativeTrain?: boolean;
   setDestroyedBridges?(ids: ReadonlySet<number> | null): void;
   getRailStartWorldY?(): number | null;
@@ -666,9 +665,16 @@ interface TerrainFieldExt extends TerrainSurfaceSampler {
   railBlendAt?(worldY: number): number;
 }
 
-interface CachedGroundSlot {
+interface DeadEnemy {
+  readonly uid: number;
+  readonly enemyId: EnemyId;
+  readonly vx: number;
+  readonly vy: number;
+}
+
+interface CachedEnemySlot {
+  layer: 'ground' | 'air';
   active: boolean;
-  consumed: boolean;
   uid: number;
   enemyId: EnemyId | null;
   x: number;
@@ -836,7 +842,7 @@ export class LivingWorldSystem {
   };
 
   // Preallocated slot caches (zero per-tick allocations)
-  private readonly groundCache: CachedGroundSlot[];
+  private readonly enemyCache: CachedEnemySlot[];
   private readonly seenInactiveSlotUid = new Int32Array(MAX_ENEMIES);
   private consumedDeadSlotTick = -1;
   private readonly consumedDeadSlotUids = new Set<number>();
@@ -884,11 +890,11 @@ export class LivingWorldSystem {
       });
     }
 
-    this.groundCache = [];
+    this.enemyCache = [];
     for (let i = 0; i < MAX_ENEMIES; i++) {
-      this.groundCache.push({
+      this.enemyCache.push({
+        layer: 'ground',
         active: false,
-        consumed: false,
         uid: 0,
         enemyId: null,
         x: 0,
@@ -941,9 +947,8 @@ export class LivingWorldSystem {
       h.ageTicks = 0;
       h.smokePhase = 0;
     }
-    for (const c of this.groundCache) {
+    for (const c of this.enemyCache) {
       c.active = false;
-      c.consumed = false;
       c.uid = 0;
       c.enemyId = null;
     }
@@ -1012,7 +1017,7 @@ export class LivingWorldSystem {
 
   /**
    * Purge all sector-scoped visual aftermath before swapping Sector Packs (PixiJS v8 teardown step c):
-   * husks, bossWreck, freight train, destroyed bridges, charred canopies, enemy recoils & ground cache.
+   * husks, bossWreck, freight train, destroyed bridges, charred canopies, enemy recoils & enemy cache.
    */
   clearSectorAftermath(): void {
     this.huskCursor = 0;
@@ -1021,13 +1026,13 @@ export class LivingWorldSystem {
       h.ageTicks = 0;
       h.smokePhase = 0;
     }
-    for (const c of this.groundCache) {
+    for (const c of this.enemyCache) {
       c.active = false;
-      c.consumed = false;
       c.uid = 0;
       c.enemyId = null;
     }
     this.seenInactiveSlotUid.fill(0);
+    this.consumedDeadSlotTick = -1;
     this.consumedDeadSlotUids.clear();
     this.recoil.clear();
     this.destroyedBridgeIds.clear();
@@ -1168,6 +1173,7 @@ export class LivingWorldSystem {
     x: number,
     y: number,
     scrollPx: number,
+    dead: DeadEnemy | null = this.resolveDeadEnemy(e, world),
   ): GroundDestroyedResult {
     const biome = world ? biomeForSector(world.timeline.sectorId) : BIOME_THEMES.emerald_foothills;
     const collapsedBridgeId = biome.hasDestructibleBridges
@@ -1178,7 +1184,7 @@ export class LivingWorldSystem {
     const surface = this.sampler.sampleSurface(x, y, scrollPx);
     if (surface === 'water') {
       this.emitWaterGeyserAndRipple(x, y, scrollPx);
-      const enemyId = this.resolveDeadGroundEnemyId(e, world);
+      const enemyId = dead?.enemyId;
       if (enemyId) this.spawnHusk(huskKindForEnemyId(enemyId), x, y, scrollPx, enemyId, true);
       return {
         surface,
@@ -1213,7 +1219,7 @@ export class LivingWorldSystem {
       };
     }
 
-    const deadEnemyId = this.resolveDeadGroundEnemyId(e, world);
+    const deadEnemyId = dead?.enemyId;
     const huskKind = deadEnemyId !== undefined ? huskKindForEnemyId(deadEnemyId) : huskKindForFallbackSize(e.size);
     if (huskKind !== 'none' || (deadEnemyId != null && hasPerEnemyWreck(deadEnemyId))) {
       this.spawnHusk(huskKind, x, y, scrollPx, deadEnemyId ?? null);
@@ -1345,73 +1351,40 @@ export class LivingWorldSystem {
     }
   }
 
-  // ── Exact Settled-Slot Ground Husk Matching ────────────────────────────────
-
-  /** Enemy id of the ground slot that died at `e` (`null` when its slot recorded none), or `undefined` when unmatched. */
-  private resolveDeadGroundEnemyId(e: Readonly<SimEvent>, world?: Readonly<WorldState>): string | null | undefined {
+  /** Resolve a kill once, before the explosion and ground aftermath are emitted. */
+  resolveDeadEnemy(e: Readonly<SimEvent>, world?: Readonly<WorldState>): DeadEnemy | null {
+    if (!world || (e.kind !== 'ground' && e.kind !== 'air')) return null;
     if (e.tick !== this.consumedDeadSlotTick) {
       this.consumedDeadSlotTick = e.tick;
       this.consumedDeadSlotUids.clear();
     }
-
-    if (world) {
-      const scrollSpeedFx = world.timeline.scrollSpeedFx;
-      const enemies = world.pools.enemies;
-      const limit = Math.min(this.groundCache.length, enemies.length);
-
-      // Pass 1: exact moved fixed-point coordinates (`cached.x + cached.vx`, `cached.y + cached.vy + scrollSpeedFx`).
-      for (let i = 0; i < limit; i++) {
-        const cached = this.groundCache[i]!;
-        if (!cached.active || cached.consumed) continue;
-        const slot = enemies[i]!;
-        // Must be newly inactive (or recycled with a different uid) this tick.
-        if (slot.active && slot.uid === cached.uid) continue;
-        const moveY = cached.path === 'scroll_ground' ? cached.vy + scrollSpeedFx : cached.vy;
-        if (cached.x + cached.vx === e.xFx && cached.y + moveY === e.yFx) {
-          cached.consumed = true;
-          this.consumedDeadSlotUids.add(cached.uid);
-          return cached.enemyId;
-        }
-      }
-
-      // Pass 2: exact unmoved coordinates (covers kills on ticks where slot did not step before death).
-      for (let i = 0; i < limit; i++) {
-        const cached = this.groundCache[i]!;
-        if (!cached.active || cached.consumed) continue;
-        const slot = enemies[i]!;
-        if (slot.active && slot.uid === cached.uid) continue;
-        if (cached.x === e.xFx && cached.y === e.yFx) {
-          cached.consumed = true;
-          this.consumedDeadSlotUids.add(cached.uid);
-          return cached.enemyId;
-        }
-      }
-
-      // Pass 3: exact spawn-tick kills — `freeSlot()` retains `enemyId`, `uid`, `x`, `y`, `layer`
-      // on newly inactive slots; match exact `(xFx, yFx)` once per slot UID per tick before size fallback.
-      for (let i = 0; i < limit; i++) {
-        const slot = enemies[i]!;
-        if (
-          slot.active ||
-          slot.bossPartId !== null ||
-          slot.layer !== 'ground' ||
-          slot.uid <= 0 ||
-          slot.enemyId === null
-        ) {
-          continue;
-        }
-        if (slot.uid === this.seenInactiveSlotUid[i] || this.consumedDeadSlotUids.has(slot.uid)) {
-          continue;
-        }
-        if (slot.x === e.xFx && slot.y === e.yFx) {
-          this.consumedDeadSlotUids.add(slot.uid);
-          return slot.enemyId;
-        }
+    const enemies = world.pools.enemies;
+    const limit = Math.min(this.enemyCache.length, enemies.length);
+    // freeSlot preserves the final position, including path changes and same-tick spawns.
+    for (let i = 0; i < limit; i++) {
+      const slot = enemies[i]!;
+      if (slot.active || slot.bossPartId !== null || slot.layer !== e.kind || slot.enemyId === null ||
+          slot.uid <= 0 || slot.uid === this.seenInactiveSlotUid[i] || this.consumedDeadSlotUids.has(slot.uid)) continue;
+      if (slot.x === e.xFx && slot.y === e.yFx) {
+        this.consumedDeadSlotUids.add(slot.uid);
+        return slot as DeadEnemy;
       }
     }
 
-    // Fallback when no live or newly inactive slot matches (e.g. recycled slot or synthetic event).
-    return undefined;
+    // A recycled slot may have lost its final position. Try its predicted pose, then its last observed pose.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < limit; i++) {
+        const cached = this.enemyCache[i]!;
+        if (!cached.active || cached.layer !== e.kind || this.consumedDeadSlotUids.has(cached.uid)) continue;
+        const slot = enemies[i]!;
+        if (slot.active && slot.uid === cached.uid) continue;
+        const dy = cached.vy + (cached.path === 'scroll_ground' ? world.timeline.scrollSpeedFx : 0);
+        if (cached.x + (pass ? 0 : cached.vx) !== e.xFx || cached.y + (pass ? 0 : dy) !== e.yFx) continue;
+        this.consumedDeadSlotUids.add(cached.uid);
+        return cached as DeadEnemy;
+      }
+    }
+    return null;
   }
 
   private spawnHusk(kind: HuskKind, x: number, y: number, scrollPx: number, enemyId: string | null = null, sinking = false): void {
@@ -1431,7 +1404,6 @@ export class LivingWorldSystem {
 
   // ── Bridges & Water Geysers ────────────────────────────────────────────────
 
-  private readonly visibleBridges: TerrainBridgeAnchor[] = [];
 
   private tryCollapseBridgeNear(
     x: number,
@@ -1442,19 +1414,8 @@ export class LivingWorldSystem {
     const bridge = this.sampler.findBridgeNear(x, y, scrollPx, BRIDGE_COLLAPSE_PAD_PX);
     if (!bridge || this.destroyedBridgeIds.has(bridge.id)) return null;
 
-    // The analytic field also reports trusses suppressed by the authored tile span.
-    // Only collapse bridges the terrain actually draws, once their centre is on screen.
-    const field = this.sampler as TerrainFieldExt;
     const screenY = scrollPx + PLAYFIELD_H - bridge.worldY;
-    if (bridge.kind === 'ice_truss') {
-      if (screenY < 0 || screenY > PLAYFIELD_H) return null;
-      if (field.queryBridgesInWorldYRange) {
-        const count = field.queryBridgesInWorldYRange(bridge.worldY, bridge.worldY, this.visibleBridges);
-        let i = 0;
-        while (i < count && this.visibleBridges[i]!.id !== bridge.id) i++;
-        if (i === count) return null;
-      }
-    }
+    if (screenY < 0 || screenY > PLAYFIELD_H) return null;
     this.destroyedBridgeIds.add(bridge.id);
     this.destroyedBridgeWorldY.set(bridge.id, bridge.worldY);
     this.syncDestroyedBridges();
@@ -1514,7 +1475,7 @@ export class LivingWorldSystem {
     this.syncDestroyedBridges();
 
     this.observeBulletSpawns(world, isFirstAttach);
-    this.refreshGroundCache(world);
+    this.refreshEnemyCache(world);
     this.observePilots(world, tickAdvanced);
     this.observeFreightTrain(world, scrollPx, tickAdvanced);
     this.observeBoss(world, isFirstAttach, tickAdvanced);
@@ -1633,15 +1594,15 @@ export class LivingWorldSystem {
     }
   }
 
-  private refreshGroundCache(world: Readonly<WorldState>): void {
+  private refreshEnemyCache(world: Readonly<WorldState>): void {
     const enemies = world.pools.enemies;
-    const limit = Math.min(this.groundCache.length, enemies.length);
+    const limit = Math.min(this.enemyCache.length, enemies.length);
     for (let i = 0; i < limit; i++) {
       const en = enemies[i]!;
-      const cached = this.groundCache[i]!;
-      if (en.active && en.bossPartId === null && en.layer === 'ground' && en.enemyId !== null) {
+      const cached = this.enemyCache[i]!;
+      if (en.active && en.bossPartId === null && en.enemyId !== null) {
+        cached.layer = en.layer;
         cached.active = true;
-        cached.consumed = false;
         cached.uid = en.uid;
         cached.enemyId = en.enemyId;
         cached.x = en.x;
@@ -1651,7 +1612,6 @@ export class LivingWorldSystem {
         cached.path = en.path;
       } else {
         cached.active = false;
-        cached.consumed = false;
         cached.uid = 0;
         cached.enemyId = null;
       }

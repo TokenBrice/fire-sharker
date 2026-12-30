@@ -31,6 +31,10 @@ import {
   unregisterBossVisualSpec,
   type BossVisualSpec,
 } from '@render/bossVisuals';
+import { Sector2OceanField } from '@render/terrain/sector2Ocean';
+import { Sector3FoundryField } from '@render/terrain/sector3Foundry';
+import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
+import { loadStageTiles } from '@render/terrain/stageTiles/registry';
 import { Sector5ArcticField } from '@render/terrain/sector5Arctic';
 import { Sector6SkyField } from '@render/terrain/sector6Sky';
 import {
@@ -808,12 +812,11 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     const world = makeWorld(203, 'sec_5_frostbound_perimeter');
     const bridge: TerrainBridgeAnchor = { id: 1, worldY: PLAYFIELD_H + 12, centerX: 135, spanW: 40, spanH: 20, kind: 'ice_truss' };
     let visible = true;
+    const sampler = createMockSampler({ bridges: [bridge] });
     const field = {
-      ...createMockSampler({ bridges: [bridge] }),
-      queryBridgesInWorldYRange(_min: number, _max: number, out: TerrainBridgeAnchor[]) {
-        out.length = 0;
-        if (visible) out.push(bridge);
-        return out.length;
+      ...sampler,
+      findBridgeNear(x: number, y: number, scroll: number, pad?: number) {
+        return visible ? sampler.findBridgeNear(x, y, scroll, pad) : null;
       },
     };
     const vfx = new VfxSystem(world.runSeed, {}, field);
@@ -1996,4 +1999,35 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     for (let t = 0; t < 40; t++) vfxExcl.living.step();
     expect(vfxExcl.smokePuffs.filter((p) => p.active)).toHaveLength(0);
   });
+});
+
+it.each(['ground', 'air'] as const)('matches a fresh %s kill over an old inactive slot only once', layer => {
+  const world = makeWorld(120);
+  const vfx = new VfxSystem(world.runSeed);
+  const old = spawnGroundUnit(world, 'enemy_aa_turret', 100, 140);
+  const fresh = spawnGroundUnit(world, 'enemy_fuel_depot', 100, 140);
+  world.pools.enemies[old]!.layer = world.pools.enemies[fresh]!.layer = layer;
+  freeSlot(world.pools.enemies, old);
+  vfx.observeWorld(world);
+  world.tick++;
+  freeSlot(world.pools.enemies, fresh);
+  const event = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+  Object.assign(event, { kind: layer, xFx: 100 * FX_SCALE, yFx: 140 * FX_SCALE });
+  vfx.ingestEvent(event, world);
+  expect(vfx.deathFlashes.find(f => f.active)?.enemyId).toBe('enemy_fuel_depot');
+  if (layer === 'ground') expect(vfx.living.husks.find(h => h.active)?.enemyId).toBe('enemy_fuel_depot');
+  expect(vfx.living.resolveDeadEnemy(event, world)).toBeNull();
+});
+
+it.each([new Sector2OceanField(), new Sector3FoundryField()])('ignores bomb blasts on suppressed boss bridges', async inner => {
+  const id = inner.currentSectorId;
+  const world = makeWorld(15, id);
+  const field = new CoreStageTileField(inner, (await loadStageTiles(id))!);
+  field.observeTimeline(id, 7, 0);
+  const anchors: TerrainBridgeAnchor[] = [];
+  inner.queryBridgesInWorldYRange(200, 5000, anchors);
+  const bridge = anchors[0]!;
+  const vfx = new VfxSystem(world.runSeed, {}, field);
+  vfx.living.handleBombBlast(bridge.centerX, 180, bridge.worldY - 180, world);
+  expect(vfx.living.destroyedBridgeIds.size).toBe(0);
 });

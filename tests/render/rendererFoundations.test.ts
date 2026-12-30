@@ -15,6 +15,9 @@ import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { clearEvents, pushEvent } from '@sim/state/events';
+import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
+import { Sector7VolcanoField } from '@render/terrain/sector7Volcano';
+import { stageTileKit, registerStageTileKit, type StageTilesetJson, type CoreStageMapJson } from '@render/terrain/stageTiles/registry';
 import { spriteWriter } from '@render/bossVisualsCore/overlay';
 import {
   BOSS_S1_VISUAL_SPEC,
@@ -2044,12 +2047,14 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
         drawPlayers(state: typeof world, alpha: number, atlas: unknown): void;
       };
       // Tick 0: prime pod cache at (100, 220).
+      renderer.onSimTick(world);
       view.drawPlayers(world, 1, atlas);
       // Tick 1 unfocused: pod moves to (110, 230); at alpha = 0.5 pod renders at (105, 225).
       world.tick = 1;
       p.focused = false;
       p.podPosX[0] = 110 * FX_SCALE;
       p.podPosY[0] = 230 * FX_SCALE;
+      renderer.onSimTick(world);
       view.drawPlayers(world, 0.5, atlas);
       const unfoc = view.playerPool.sprites[view.playerPool.count - 1]!;
       expect(unfoc.x).toBe(105 * RENDER_SCALE);
@@ -2063,6 +2068,7 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       p.x = 120 * FX_SCALE;
       p.podPosX[0] = 130 * FX_SCALE;
       p.podPosY[0] = 230 * FX_SCALE;
+      renderer.onSimTick(world);
       view.drawPlayers(world, 0.5, atlas);
       const foc = view.playerPool.sprites[view.playerPool.count - 1]!;
       expect(foc.x).toBe(120 * RENDER_SCALE);
@@ -2073,6 +2079,7 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       p.prevX = 8 * FX_SCALE;
       p.x = 28 * FX_SCALE;
       p.podPosX[0] = 6 * FX_SCALE;
+      renderer.onSimTick(world);
       view.drawPlayers(world, 0.5, atlas); // curX + hullDx = 6 - 10 = -4 -> clamped to 4
       expect(view.playerPool.sprites[view.playerPool.count - 1]!.x).toBe(4 * RENDER_SCALE);
 
@@ -2080,8 +2087,28 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       p.prevX = 264 * FX_SCALE;
       p.x = 244 * FX_SCALE;
       p.podPosX[0] = 264 * FX_SCALE;
+      renderer.onSimTick(world);
       view.drawPlayers(world, 0.5, atlas); // curX + hullDx = 264 + 10 = 274 -> clamped to 266
       expect(view.playerPool.sprites[view.playerPool.count - 1]!.x).toBe(266 * RENDER_SCALE);
+
+      p.focused = false;
+      for (const [ticks, alpha] of [[2, 0.25], [3, 0.5]] as const) {
+        for (let i = 0; i < ticks; i++) {
+          world.tick++;
+          p.podPosX[0] = (200 + world.tick * 4) * FX_SCALE;
+          p.podPosY[0] = (210 + world.tick * 4) * FX_SCALE;
+          renderer.onSimTick(world);
+        }
+        view.drawPlayers(world, alpha, atlas);
+        const sprite = view.playerPool.sprites[view.playerPool.count - 1]!;
+        const step = (world.tick - 1 + alpha) * 4;
+        expect(sprite.x).toBe((200 + step) * RENDER_SCALE);
+        expect(sprite.y).toBe((210 + step) * RENDER_SCALE);
+        renderer['drawOverhaulHooks'](world, alpha);
+        const pods = renderer['overhaulFrame']!.pods![0]!;
+        expect(pods.x[0]).toBe(sprite.x / RENDER_SCALE);
+        expect(pods.y[0]).toBe(sprite.y / RENDER_SCALE);
+      }
     } finally {
       renderer.dispose();
       atlas.destroy();
@@ -2574,4 +2601,96 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
       getContextSpy.mockRestore();
     }
   });
+});
+
+it('retries a rejected init, restores unmounted dimensions and disposes the unattached present sprite', async () => {
+  const renderer = new PixiRenderer({ baked: new Map() });
+  const init = vi.fn().mockRejectedValueOnce(new Error('context')).mockResolvedValueOnce(true);
+  Object.assign(renderer, { doInit: init });
+  try {
+    await expect(renderer.init()).rejects.toThrow('context');
+    await expect(renderer.init()).resolves.toBe(true);
+    expect(init).toHaveBeenCalledTimes(2);
+    renderer['onContextLost'](new Event('webglcontextlost'));
+    renderer['onContextRestored']();
+    expect([renderer['rendererBackW'], renderer['rendererBackH']]).toEqual([RENDER_W, RENDER_H]);
+  } finally {
+    renderer.dispose();
+  }
+  expect(renderer['presentSprite'].destroyed).toBe(true);
+});
+
+it('applies pre-mount Foundry origins and restores an explicit zero on reset chunk terrain', async () => {
+  const id = 'sec_3_foundry_rail';
+  const kit = stageTileKit(id)!.def;
+  registerStageTileKit({ ...kit, load: async () => ({
+    tileset: JSON.parse(readFileSync(resolve(__dirname, '../../assets/tiles/core_s3/tileset.json'), 'utf8')) as StageTilesetJson,
+    map: JSON.parse(readFileSync(resolve(__dirname, '../../assets/maps/core_s3.json'), 'utf8')) as CoreStageMapJson,
+  }) });
+  const renderer = new PixiRenderer({ baked: bakeCoreSprites({ includeNormals: false }) });
+  try {
+    await renderer.prepareSector(id, 1850, 1200);
+    expect((renderer.getTerrainField() as CoreStageTileField)['foundryOrigin']).toBe(1200);
+    renderer.mountRuntimeResources();
+    const field = renderer.getTerrainField();
+    expect(field).toBeInstanceOf(CoreStageTileField);
+    expect((field as CoreStageTileField)['foundryOrigin']).toBe(1200);
+    const chunk = new Sector7VolcanoField();
+    chunk.reset();
+    expect(renderer['applyTerrainScrollOrigin'](chunk, 0)).toBe(true);
+    expect(renderer['applyTerrainScrollOrigin'](chunk, 0)).toBe(false);
+    chunk.observeTimeline(chunk.currentSectorId, 0, 80);
+    expect(chunk.getTransitions()[0]!.transitionWorldY).toBe(0);
+  } finally {
+    renderer.dispose();
+    registerStageTileKit(kit);
+  }
+});
+
+it('matches tether, ordnance, beam, and telegraph draw commands with and without the live bitmap', () => {
+  const world = createWorldState(createV07WorldInit({ seed: 2, sectorId: 'sec_1_emerald_foothills' }));
+  world.boss.active = true;
+  const from = world.pools.enemies[allocBossEnemy(world)]!;
+  const to = world.pools.enemies[allocBossEnemy(world)]!;
+  Object.assign(from, { x: 20 * FX_SCALE, y: 60 * FX_SCALE, hpSub: 1 });
+  Object.assign(to, { x: 200 * FX_SCALE, y: 60 * FX_SCALE, hpSub: 1 });
+  const bullets = world.pools.enemyBullets;
+  for (const i of [31, 65, 2047]) {
+    Object.assign(bullets[i]!, {
+      active: true, x: 100 * FX_SCALE, y: 80 * FX_SCALE, radiusFx: 3 * FX_SCALE,
+      isBeam: i !== 65, lengthFx: i === 65 ? 0 : 80 * FX_SCALE, telegraphTicks: i === 2047 ? 6 : 0,
+      ordnanceKind: i === 65 ? 'mine' : 'none', sourceEnemyUid: from.uid, secondarySourceEnemyUid: i === 31 ? to.uid : -1,
+    });
+  }
+  const renderer = new PixiRenderer({ latencyMarker: false });
+  const atlas = { has: () => true, entry: () => ({ texture: Texture.WHITE, anchorX: 0.5, anchorY: 0.5 }) } as unknown as SpriteAtlas;
+  const flak = vi.spyOn(renderer['flakGraphics'], 'lineTo');
+  const beams = vi.spyOn(renderer['enemyBeamGraphics'], 'lineTo');
+  const warnings = vi.spyOn(renderer['telegraphGraphics'], 'lineTo');
+  const draw = () => {
+    flak.mockClear();
+    beams.mockClear();
+    warnings.mockClear();
+    renderer['drawThermalFlak'](world, 0.5, atlas);
+    renderer['drawFxAndPickups'](world, 0.5, atlas);
+    renderer['drawEnemyBullets'](world, 0.5, atlas);
+    const mines = renderer['fxPool'].parent.children.filter(s => s.visible && 'texture' in s).map(s => [s.x, s.y]);
+    return [flak.mock.calls, beams.mock.calls, warnings.mock.calls, mines];
+  };
+  try {
+    const plain = bullets.slice();
+    const active = new Set([31, 65, 2047]);
+    Object.assign(world.pools, { enemyBullets: new Proxy(bullets, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key) && !active.has(Number(key))) throw new Error('inactive read');
+        return Reflect.get(target, key, receiver);
+      },
+    }) });
+    const bitmap = draw();
+    expect(bitmap.every(commands => commands.length > 0)).toBe(true);
+    Object.assign(world.pools, { enemyBullets: plain });
+    expect(draw()).toEqual(bitmap);
+  } finally {
+    renderer.dispose();
+  }
 });

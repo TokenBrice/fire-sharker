@@ -34,6 +34,7 @@ import {
   BOSS_C5_VISUAL_SPEC,
   BOSS_C6_VISUAL_SPEC,
   BOSS_C7_VISUAL_SPEC,
+  resetBossOverlayStates,
   BOSS_C8_VISUAL_SPEC,
   BOSS_C9_VISUAL_SPEC,
   BOSS_C10_VISUAL_SPEC,
@@ -671,4 +672,28 @@ describe('Classic Fire Shark 10-Stage Boss Visual Specs & Runtime Contracts', ()
     expect(vfx8.living.boss.shutteredPartIds.has('boss_c8_carrier_hatch_fl')).toBe(true);
     expect(vfx8.steamArcs.some((a) => a.active && a.kind === 'steam_jet')).toBe(true);
   });
+});
+
+it('isolates retained Classic overlay lists and selects C7 wing frames without mutating the spec', () => {
+  resetBossOverlayStates();
+  const spec = BOSS_C7_VISUAL_SPEC;
+  const part = spec.parts[0]!;
+  const live = part.liveSpriteId;
+  const frames = new Map<string, string>();
+  const state = {
+    tick: 50, time: 50.5, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1,
+    x: 135, y: 96, partAlive: () => true, bossVx: () => 2,
+    partInfo: () => ({ dx: -80, dy: -12, hpFrac: 0.35 }),
+    setPartFrame: (id: string, frame: string) => frames.set(id, frame),
+  };
+  const first: BossOverlaySprite[] = [];
+  spec.overlay!(state, first);
+  expect(frames.get(part.partId)).toBe('v8b_c7_wl_t2_bp1');
+  expect(part.liveSpriteId).toBe(live);
+  const copy = first.map(sprite => ({ ...sprite }));
+  const second: BossOverlaySprite[] = [];
+  spec.overlay!({ ...state, time: 90, tick: 90, wreckAge: 32 }, second);
+  expect(first).toEqual(copy);
+  expect(second[0]).not.toBe(first[0]);
+  resetBossOverlayStates();
 });

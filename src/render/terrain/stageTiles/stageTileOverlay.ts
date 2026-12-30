@@ -115,13 +115,13 @@ export class StageTileOverlay {
   readonly field: StageTileTerrain;
   private readonly data: StageTileData;
   private readonly kit: StageTileKit;
-  private readonly seaPx = new Uint32Array(BUF_W * BUF_H);
+  private readonly seaPx: Uint32Array | null = null;
   private light: SeaLight | null;
   private palette: Uint32Array;
-  private readonly seaSource: BufferImageSource;
-  private readonly seaTexture: Texture;
-  private readonly seaSprite: Sprite;
-  private readonly seaSpriteWrap: Sprite;
+  private readonly seaSource: BufferImageSource | null = null;
+  private readonly seaTexture: Texture | null = null;
+  private readonly seaSprite: Sprite | null = null;
+  private readonly seaSpriteWrap: Sprite | null = null;
   private readonly landmarkSprites: Sprite[] = [];
   private readonly landmarkScratch: StageLandmark[] = []; // b1: dynamic visible landmark query
   private readonly landmarkIdCache = new Map<string, string>();
@@ -146,9 +146,9 @@ export class StageTileOverlay {
   private stampLoWy = 0;
   private stampHiWy = -1;
   /** Compact undo log of currently stamped glint pixels so glint-only steps restamp ONLY glint pixels. */
-  private glintUndoIdx = new Int32Array(128);
-  private glintUndoWy = new Int32Array(128);
-  private glintUndoColor = new Uint32Array(128);
+  private glintUndoIdx: Int32Array | null = null;
+  private glintUndoWy: Int32Array | null = null;
+  private glintUndoColor: Uint32Array | null = null;
   private glintUndoCount = 0;
   private glintDirtyMinIdx = BUF_W * BUF_H;
   private glintDirtyMaxIdx = -1;
@@ -158,27 +158,34 @@ export class StageTileOverlay {
     const data = (this.data = field.data);
     this.kit = field.kit;
     this.palette = field.displayPalette ?? data.palette32;
-    this.light = stageSeaLight(data.sectorId, this.palette);
-    this.seaSource = new BufferImageSource({
-      resource: new Uint8Array(this.seaPx.buffer),
-      width: BUF_W,
-      height: BUF_H,
-      format: 'rgba8unorm',
-      alphaMode: 'premultiplied-alpha',
-      scaleMode: 'nearest',
-      antialias: false,
-      autoGenerateMipmaps: false,
-      label: `terrain:${data.sectorId}:sea`,
-    });
-    this.seaTexture = new Texture({ source: this.seaSource });
-    this.seaSprite = new Sprite({ texture: this.seaTexture, roundPixels: true });
-    this.seaSprite.scale.set(RENDER_SCALE, RENDER_SCALE);
-    this.seaSprite.position.set(ORIGIN_X * RENDER_SCALE, -PAD * RENDER_SCALE);
-    this.seaSprite.visible = this.kit.options.animateSea;
-    this.seaSpriteWrap = new Sprite({ texture: this.seaTexture, roundPixels: true });
-    this.seaSpriteWrap.scale.set(RENDER_SCALE, RENDER_SCALE);
-    this.seaSpriteWrap.position.set(ORIGIN_X * RENDER_SCALE, -PAD * RENDER_SCALE);
-    this.seaSpriteWrap.visible = false;
+    this.light = null;
+    if (this.kit.options.animateSea) {
+      this.seaPx = new Uint32Array(BUF_W * BUF_H);
+      this.glintUndoIdx = new Int32Array(128);
+      this.glintUndoWy = new Int32Array(128);
+      this.glintUndoColor = new Uint32Array(128);
+      this.light = stageSeaLight(data.sectorId, this.palette);
+      this.seaSource = new BufferImageSource({
+        resource: new Uint8Array(this.seaPx.buffer),
+        width: BUF_W,
+        height: BUF_H,
+        format: 'rgba8unorm',
+        alphaMode: 'premultiplied-alpha',
+        scaleMode: 'nearest',
+        antialias: false,
+        autoGenerateMipmaps: false,
+        label: `terrain:${data.sectorId}:sea`,
+      });
+      this.seaTexture = new Texture({ source: this.seaSource });
+      this.seaSprite = new Sprite({ texture: this.seaTexture, roundPixels: true });
+      this.seaSprite.scale.set(RENDER_SCALE, RENDER_SCALE);
+      this.seaSprite.position.set(ORIGIN_X * RENDER_SCALE, -PAD * RENDER_SCALE);
+      this.seaSpriteWrap = new Sprite({ texture: this.seaTexture, roundPixels: true });
+      this.seaSpriteWrap.scale.set(RENDER_SCALE, RENDER_SCALE);
+      this.seaSpriteWrap.position.set(ORIGIN_X * RENDER_SCALE, -PAD * RENDER_SCALE);
+      this.seaSpriteWrap.visible = false;
+      this.container.addChild(this.seaSprite, this.seaSpriteWrap);
+    }
     const initialPool = Math.max(data.landmarks.length, data.core ? 16 : 0);
     for (let i = 0; i < initialPool; i++) {
       const sp = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
@@ -186,13 +193,13 @@ export class StageTileOverlay {
       sp.visible = false;
       this.landmarkSprites.push(sp);
     }
-    this.container.addChild(this.seaSprite, this.seaSpriteWrap, ...this.landmarkSprites);
+    if (initialPool) this.container.addChild(...this.landmarkSprites);
   }
 
   /** Paint base sea pixels (no glints) for inclusive world-row range `[wyLo, wyHi]` into canonical toroidal buffer rows. */
   private paintBaseWorldRows(wyLo: number, wyHi: number, frame: number): void {
     const data = this.data;
-    const px = this.seaPx;
+    const px = this.seaPx!;
     const pal = this.palette;
     const dryFromY = this.field.dryFromY ?? Infinity;
     for (let wy = wyLo; wy <= wyHi; wy++) {
@@ -216,21 +223,21 @@ export class StageTileOverlay {
 
   private pushGlintUndo(idx: number, wy: number, origColor: number): void {
     const n = this.glintUndoCount;
-    if (n >= this.glintUndoIdx.length) {
-      const nextCap = this.glintUndoIdx.length << 1;
+    if (n >= this.glintUndoIdx!.length) {
+      const nextCap = this.glintUndoIdx!.length << 1;
       const nextIdx = new Int32Array(nextCap);
       const nextWy = new Int32Array(nextCap);
       const nextCol = new Uint32Array(nextCap);
-      nextIdx.set(this.glintUndoIdx);
-      nextWy.set(this.glintUndoWy);
-      nextCol.set(this.glintUndoColor);
+      nextIdx.set(this.glintUndoIdx!);
+      nextWy.set(this.glintUndoWy!);
+      nextCol.set(this.glintUndoColor!);
       this.glintUndoIdx = nextIdx;
       this.glintUndoWy = nextWy;
       this.glintUndoColor = nextCol;
     }
-    this.glintUndoIdx[n] = idx;
-    this.glintUndoWy[n] = wy;
-    this.glintUndoColor[n] = origColor;
+    this.glintUndoIdx![n] = idx;
+    this.glintUndoWy![n] = wy;
+    this.glintUndoColor![n] = origColor;
     this.glintUndoCount = n + 1;
   }
 
@@ -240,9 +247,9 @@ export class StageTileOverlay {
     if (gx < 0 || gx >= BUF_W) return;
     if (!GLINT_ZONES.has(this.field.rowCodesAt(gwy)[gx]!)) return;
     const idx = mod(-gwy, BUF_H) * BUF_W + gx;
-    const prev = this.seaPx[idx]!;
+    const prev = this.seaPx![idx]!;
     this.pushGlintUndo(idx, gwy, prev);
-    this.seaPx[idx] = this.palette[code]!;
+    this.seaPx![idx] = this.palette[code]!;
     if (idx < this.glintDirtyMinIdx) this.glintDirtyMinIdx = idx;
     if (idx > this.glintDirtyMaxIdx) this.glintDirtyMaxIdx = idx;
   };
@@ -258,12 +265,12 @@ export class StageTileOverlay {
     let write = 0;
     const count = this.glintUndoCount;
     for (let i = 0; i < count; i++) {
-      const wy = this.glintUndoWy[i]!;
+      const wy = this.glintUndoWy![i]!;
       if (wy < visBotWy || wy > visTopWy) continue;
       if (write !== i) {
-        this.glintUndoIdx[write] = this.glintUndoIdx[i]!;
-        this.glintUndoWy[write] = wy;
-        this.glintUndoColor[write] = this.glintUndoColor[i]!;
+        this.glintUndoIdx![write] = this.glintUndoIdx![i]!;
+        this.glintUndoWy![write] = wy;
+        this.glintUndoColor![write] = this.glintUndoColor![i]!;
       }
       write++;
     }
@@ -273,38 +280,38 @@ export class StageTileOverlay {
   private uploadWorldRowRange(wyLo: number, wyHi: number): void {
     if (wyHi < wyLo) return;
     if (wyHi - wyLo + 1 >= BUF_H) {
-      this.seaSource.update();
+      this.seaSource!.update();
       return;
     }
     const bufLo = mod(-wyHi, BUF_H);
     const bufHi = mod(-wyLo, BUF_H);
     if (bufLo <= bufHi) {
-      this.seaSource.update(bufLo * BUF_W, (bufHi + 1) * BUF_W);
+      this.seaSource!.update(bufLo * BUF_W, (bufHi + 1) * BUF_W);
     } else {
-      this.seaSource.update(0, (bufHi + 1) * BUF_W);
-      this.seaSource.update(bufLo * BUF_W, BUF_H * BUF_W);
+      this.seaSource!.update(0, (bufHi + 1) * BUF_W);
+      this.seaSource!.update(bufLo * BUF_W, BUF_H * BUF_W);
     }
   }
 
   private positionSeaSprites(top: number): void {
     const topWy = top + PLAYFIELD_H - 1 + PAD;
     const topBufRow = mod(-topWy, BUF_H);
-    this.seaSprite.position.set(ORIGIN_X * RENDER_SCALE, (-PAD - topBufRow) * RENDER_SCALE);
+    this.seaSprite!.position.set(ORIGIN_X * RENDER_SCALE, (-PAD - topBufRow) * RENDER_SCALE);
     if (topBufRow > 0) {
-      this.seaSpriteWrap.position.set(ORIGIN_X * RENDER_SCALE, (-PAD + BUF_H - topBufRow) * RENDER_SCALE);
-      this.seaSpriteWrap.visible = true;
+      this.seaSpriteWrap!.position.set(ORIGIN_X * RENDER_SCALE, (-PAD + BUF_H - topBufRow) * RENDER_SCALE);
+      this.seaSpriteWrap!.visible = true;
     } else {
-      this.seaSpriteWrap.visible = false;
+      this.seaSpriteWrap!.visible = false;
     }
   }
 
   /** Bring the toroidal sea ring buffer to (`top`, `tick`): incremental row paint+upload on scroll, glint-only restamp on glint steps. */
   private updateSea(top: number, tick: number): void {
-    if (!this.kit.options.animateSea) return;
+    if (!this.seaSource || !this.seaSprite || !this.seaSpriteWrap || !this.seaPx) return;
     const palette = this.field.displayPalette ?? this.data.palette32;
     if (palette !== this.palette) {
       this.palette = palette;
-      this.light = stageSeaLight(this.data.sectorId, palette);
+      this.light = stageSeaLight(this.data.sectorId, palette, this.light);
       this.paintedTop = Number.NaN;
     }
     const visible = top - PAD < (this.field.dryFromY ?? Infinity);
@@ -338,8 +345,8 @@ export class StageTileOverlay {
       this.glintDirtyMinIdx = BUF_W * BUF_H;
       this.glintDirtyMaxIdx = -1;
       for (let i = this.glintUndoCount - 1; i >= 0; i--) {
-        const idx = this.glintUndoIdx[i]!;
-        this.seaPx[idx] = this.glintUndoColor[i]!;
+        const idx = this.glintUndoIdx![i]!;
+        this.seaPx[idx] = this.glintUndoColor![i]!;
         if (idx < this.glintDirtyMinIdx) this.glintDirtyMinIdx = idx;
         if (idx > this.glintDirtyMaxIdx) this.glintDirtyMaxIdx = idx;
       }
@@ -557,6 +564,7 @@ export class StageTileOverlay {
 
   /** Drop references to atlas-owned textures (sector pack unmount). */
   detachAtlasTextures(): void {
+    this.landmarkArtScratch.texture = Texture.EMPTY;
     for (const sp of this.landmarkSprites) {
       sp.texture = Texture.EMPTY;
       sp.visible = false;
@@ -566,7 +574,7 @@ export class StageTileOverlay {
   }
 
   getGpuSources(): BufferImageSource[] {
-    const sources = [this.seaSource];
+    const sources = this.seaSource ? [this.seaSource] : [];
     if (this.packSource) sources.push(this.packSource);
     for (const texture of this.remapped.values()) if (texture) sources.push(texture.source);
     return sources;
@@ -577,9 +585,9 @@ export class StageTileOverlay {
     this.destroyed = true;
     this.destroyAbort.abort();
     this.detachAtlasTextures();
-    this.seaSprite.texture = Texture.EMPTY;
-    this.seaSpriteWrap.texture = Texture.EMPTY;
-    this.seaTexture.destroy(true);
+    if (this.seaSprite) this.seaSprite.texture = Texture.EMPTY;
+    if (this.seaSpriteWrap) this.seaSpriteWrap.texture = Texture.EMPTY;
+    this.seaTexture?.destroy(true);
     this.container.destroy({ children: true });
     if (this.packTextures) {
       for (const t of this.packTextures.values()) t.destroy(false);
@@ -587,6 +595,6 @@ export class StageTileOverlay {
     }
     this.packSource?.destroy();
     this.packSource = null;
-    if (!this.seaSource.destroyed) this.seaSource.destroy();
+    if (this.seaSource && !this.seaSource.destroyed) this.seaSource.destroy();
   }
 }

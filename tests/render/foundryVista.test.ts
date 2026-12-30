@@ -124,3 +124,14 @@ describe('Foundry Rail Corridor yard passes', () => {
     }
   });
 });
+
+it('reanchors the yard after a rewind inside the analytic field', () => {
+  const view = field();
+  view.observeTimeline(id, 0, 4700);
+  view.observeTimeline(id, 1, 5500);
+  view.observeTimeline(id, 0, 100);
+  expect(view['foundryOrigin']).toBe(100);
+  const fresh = field();
+  fresh.observeTimeline(id, 0, 100);
+  expect(view.rowCodesAt(centreY + 100)).toEqual(fresh.rowCodesAt(centreY + 100));
+});

@@ -39,7 +39,7 @@ function siding(row: Uint8Array, t: number, main: number, side: number, length =
 // Copper standing-seam roof, shaded windows and a corbelled steel footing.
 function signalBox(row: Uint8Array, x: number, h: number): void {
   if (h < -7 || h > 41) return;
-  if (h <= 34) row.fill(40, x + Math.max(0, -h), x + 36);
+  if (h <= 34) row.fill(40, Math.max(0, x + Math.max(0, -h)), Math.min(row.length, x + 36));
   if (h < 0) return;
   row.fill(40, x, x + 30);
   row.fill(h === 0 ? 41 : h < 4 ? 42 : 43, x + 1, x + 29);

@@ -47,6 +47,7 @@ import {
   setStageTileRetryDelayMsForTest,
   stageTileKit,
   type StageMapJson,
+  type CoreStageMapJson,
   type StageTileKitDef,
   type StageTileSources,
   type StageTilesetJson,
@@ -235,6 +236,33 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
     }
   });
 
+  it('rejects an invalid manifest version without a backoff retry', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const dir = stagePackDirsForSector('classic_s8')[0]!;
+    let calls = 0;
+    setV8PackLoaderForTest(async name => {
+      const pack = makeSyntheticPack(name);
+      if (name === dir) {
+        calls++;
+        Object.assign(pack.manifest, { version: 2 });
+      }
+      return pack;
+    });
+    const bundle = await loadV8StagePacks('classic_s8');
+    expect(calls).toBe(1);
+    expect(bundle?.dirs).not.toContain(dir);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(dir), expect.objectContaining({ message: 'Unsupported manifest version' }));
+  });
+
+  it('rejects zero-size and out-of-sheet frames before creating atlas inputs', () => {
+    const { manifest } = makeSyntheticPack('test');
+    const bytes = new Uint8ClampedArray(4 * 4 * 4);
+    for (const invalid of [{ w: 0 }, { h: 0 }, { x: -1 }, { y: -1 }, { x: 1 }, { y: 1 }, { h: NaN }]) {
+      const sprites = [{ ...manifest.sprites[0]!, ...invalid }];
+      expect(() => sliceManifestSprites({ ...manifest, sprites }, bytes, 4)).toThrow(/manifest frame/);
+    }
+  });
+
   it('P1-A: transient first-attempt pack failure retries and succeeds without raising an error', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setV8PackRetryDelayMsForTest(0);
@@ -302,7 +330,7 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
       expect(fallback.source.resource).toEqual(mapped.source.resource);
       expect(draw(null)).toBe(fallback);
       expect(drawImage).toHaveBeenCalledExactlyOnceWith(image, 1, 0, 1, 1, 0, 0, 1, 1);
-      const sources = overlay.getGpuSources().slice(1);
+      const sources = overlay.getGpuSources();
       expect(sources).toHaveLength(2);
       overlay.setVision('off');
       expect(sources.every(source => source.destroyed)).toBe(true);
@@ -346,14 +374,16 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
     }
   });
 
-  it('unites alternating core successes in canonical order and refreshes overlapping packs', async () => {
+  it('retries only missing core packs and preserves earlier successes in canonical order', async () => {
     const dirs = corePackDirs();
     let missing = dirs[0];
-    const newest = makeSyntheticPack(dirs[2]!);
+    const resident = makeSyntheticPack(dirs[2]!);
+    const calls: string[] = [];
     setV8PackRetryDelayMsForTest(0);
     setV8PackLoaderForTest(async dir => {
+      calls.push(dir);
       if (dir === missing) return null;
-      return dir === newest.dir && missing === dirs[1] ? newest : makeSyntheticPack(dir);
+      return dir === resident.dir ? resident : makeSyntheticPack(dir);
     });
     overrideKit('classic_s3', async () => CLASSIC_S3_SOURCES);
     const renderer = new PixiRenderer({ latencyMarker: false });
@@ -368,8 +398,9 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
       expect(renderer.getLastSectorLoadError()).toBeNull();
       expect(new Set(priv.v8CoreBundle.dirs)).toEqual(new Set(dirs));
       expect(priv.v8CoreBundle.dirs).toHaveLength(dirs.length);
-      expect(priv.v8CoreBundle.packs.find(p => p.dir === newest.dir)).toBe(newest);
-      for (const [id, sprite] of newest.sprites) expect(priv.v8CoreBundle.sprites.get(id)).toBe(sprite);
+      for (const dir of dirs) expect(calls.filter(d => d === dir)).toHaveLength(dir === dirs[0] ? 4 : 1);
+      expect(priv.v8CoreBundle.packs.find(p => p.dir === resident.dir)).toBe(resident);
+      for (const [id, sprite] of resident.sprites) expect(priv.v8CoreBundle.sprites.get(id)).toBe(sprite);
       for (const dir of dirs) expect(renderer.getHybridAtlas()!.has(`v8_failtest_${dir}`)).toBe(true);
     } finally {
       renderer.dispose();
@@ -383,7 +414,10 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
     let missing = first!;
     setV8PackRetryDelayMsForTest(0);
     setV8PackLoaderForTest(async (dir) => (dir === missing ? null : makeSyntheticPack(dir)));
-    overrideKit(sector, async () => CLASSIC_S3_SOURCES);
+    overrideKit(sector, async () => ({
+      tileset: readJson<StageTilesetJson>('assets/tiles/core_s6/tileset.json'),
+      map: readJson<CoreStageMapJson>('assets/maps/core_s6.json'),
+    }));
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });

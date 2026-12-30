@@ -436,3 +436,29 @@ it.each(['unmapped', 'constructor', '__proto__'])('ignores unknown sector %s wit
   expect(stagePackDirsForSector(id)).toEqual([]);
   await expect(loadV8StagePacks(id)).resolves.toBeNull();
 });
+
+it('clears a previous direction set when only a static replacement is valid', () => {
+  const replaces = 'enemy_tank_light_turret';
+  const resolved = resolveV8Mapping([PACK_A, {
+    sprites: [{ id: 'static_turret', replaces }],
+    dirSets: [{ base: 'incomplete', count: 8, replaces }],
+  }], isEnemyId);
+  expect(resolved.aliases.get(replaces)).toBe('static_turret');
+  expect(resolved.dirSets.has(replaces)).toBe(false);
+});
+
+it('honours a sector sprite that disables its matching core silhouette', () => {
+  const id = 'enemy_tank_light' as SpriteId;
+  const sprite: AtlasBakedInput = {
+    id, width: 4, height: 4, pixelScale: 1, anchorX: 0.5, anchorY: 0.5,
+    layer: 'L2_GroundUnits', silhouette: true, rgba: new Uint8ClampedArray(64).fill(255),
+  };
+  const atlas = createHybridSpriteAtlas(new Map([[id, sprite]]), { includeNormals: false });
+  try {
+    expect(atlas.silhouette(id)).not.toBeNull();
+    atlas.mountSectorPack('classic_s2', new Map([[id, { ...sprite, silhouette: false }]]));
+    expect(atlas.silhouette(id)).toBeNull();
+  } finally {
+    atlas.destroy();
+  }
+});

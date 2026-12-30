@@ -28,6 +28,7 @@ export class DreadnoughtWake {
 
   /** Pre-cut texture views share the sector atlas. No per-frame allocation or uploads. */
   mount(atlas: SpriteAtlas): void {
+    this.dispose();
     for (let i = 0; i < V8_CS2_WASH_FRAMES; i++) {
       const id = PREFIX + i;
       if (!atlas.has(id)) continue;

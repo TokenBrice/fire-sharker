@@ -67,19 +67,22 @@ const CLASSIC_SEAS: Readonly<Record<string, number>> = {
   classic_s2: 96, classic_s3: 256, classic_s5: 432, classic_s8: 544,
 };
 
-export function stageSeaLight(sectorId: string, palette: Uint32Array): SeaLight | null {
-  if (sectorId === 'sec_2_azure_armada') return new SeaLight(AZURE_LIGHT);
-  if (sectorId === 'sec_8_tempest_trench') return new SeaLight(TEMPEST_LIGHT, 192, 1);
+export function stageSeaLight(sectorId: string, palette: Uint32Array, existing?: SeaLight | null): SeaLight | null {
+  if (sectorId === 'sec_2_azure_armada') return existing ?? new SeaLight(AZURE_LIGHT);
+  if (sectorId === 'sec_8_tempest_trench') return existing ?? new SeaLight(TEMPEST_LIGHT, 192, 1);
   const phase = CLASSIC_SEAS[sectorId];
   if (phase === undefined) return null;
   const rgb = (index: number) => {
     const abgr = palette[index]!;
     return ((abgr & 0xff) << 16) | (abgr & 0xff00) | ((abgr >>> 16) & 0xff);
   };
-  return new SeaLight([
+  const ramp = [
     rgb(2), rgb(3), rgb(3), rgb(4), rgb(4), rgb(5),
     rgb(6), rgb(6), rgb(7), rgb(10), rgb(11), rgb(12),
-  ], phase, 1);
+  ] as const;
+  if (!existing) return new SeaLight(ramp, phase, 1);
+  existing.setRamp(ramp);
+  return existing;
 }
 
 const WIDTH = MAP_COLS * TILE;
@@ -111,16 +114,7 @@ export class SeaLight {
     // Pair horizontal light samples, keeping the weave, foam and animation at 1×.
     this.stride = WIDTH >> xShift;
     this.levels = new Uint8Array(this.stride * HEIGHT);
-    // The animated weave supplies half-steps of relief. Only lift a crest
-    // through a lit swell, with the rarest ticks catching light further out.
-    for (let level = 0; level < 32; level++) {
-      for (let weave = 0; weave < 16; weave++) {
-        const crest = (weave === 7 && level >= 19) || (weave === 8 && level >= 11);
-        const shade = Math.min(10, Math.max(0, (level + weave - 4) >> 1));
-        const c = ramp[crest ? 11 : shade]!;
-        this.colours[level * 16 + weave] = 0xff000000 | ((c & 255) << 16) | (c & 0xff00) | (c >>> 16);
-      }
-    }
+    this.setRamp(ramp);
     const noise = new Uint8Array(NOISE_WIDTH * 256);
     for (let i = 0; i < noise.length; i++) noise[i] = seaVariant(i % NOISE_WIDTH, Math.floor(i / NOISE_WIDTH)) >>> 24;
     const rows = SWELL.map(row => Uint8Array.from(row, c => parseInt(c, 16)));
@@ -137,6 +131,19 @@ export class SeaLight {
         const strength = Math.min(1, Math.abs(x - WIDTH / 2) / 80);
         const level = light + wave * (1.1 + 1.4 * strength) - (1 - strength) * 0.7;
         this.levels[y * this.stride + (x >> xShift)] = Math.max(0, Math.round(level * 2));
+      }
+    }
+  }
+
+  setRamp(ramp: readonly number[] & { length: 12 }): void {
+    // The animated weave supplies half-steps of relief. Only lift a crest
+    // through a lit swell, with the rarest ticks catching light further out.
+    for (let level = 0; level < 32; level++) {
+      for (let weave = 0; weave < 16; weave++) {
+        const crest = (weave === 7 && level >= 19) || (weave === 8 && level >= 11);
+        const shade = Math.min(10, Math.max(0, (level + weave - 4) >> 1));
+        const c = ramp[crest ? 11 : shade]!;
+        this.colours[level * 16 + weave] = 0xff000000 | ((c & 255) << 16) | (c & 0xff00) | (c >>> 16);
       }
     }
   }

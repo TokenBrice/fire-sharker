@@ -21,30 +21,30 @@ interface WriterPoolState {
 }
 
 /** Bind the pack prefix once. Support both the positional and object styles used by the rigs. */
-export function spriteWriter(prefix: string, opacity = clamp01) {
+export function spriteWriter(prefix: string, opacity = clamp01, { round = true }: { round?: boolean } = {}) {
   const pools = new WeakMap<BossOverlaySprite[], WriterPoolState>();
-  return function pushSprite(
+  function pushSprite(
     out: BossOverlaySprite[], name: string, x: number, y: number, layer: BossOverlayLayer,
     options: SpriteOpts | number = 1, additive = false, tint = 0xffffff, extra?: SpriteExtra,
   ): void {
     let state = pools.get(out);
     if (!state) {
-      state = { items: [], used: 0 };
+      state = { items: [], used: out.length };
       pools.set(out, state);
-    } else if (out.length === 0) {
-      state.used = 0;
+    } else if (out.length !== state.used) {
+      state.used = out.length;
     }
     const opts = typeof options === 'number' ? extra : options;
     const id = (prefix + name) as SpriteId;
-    const rx = Math.round(x);
-    const ry = Math.round(y);
+    const rx = round ? Math.round(x) : x;
+    const ry = round ? Math.round(y) : y;
     const alpha = opacity(typeof options === 'number' ? options : options.alpha ?? 1);
     const isAdd = typeof options === 'number' ? additive : options.additive ?? false;
     const col = typeof options === 'number' ? tint : options.tint ?? 0xffffff;
     let sprite = state.items[state.used];
     if (!sprite) {
       sprite = { id, x: rx, y: ry, layer, alpha, additive: isAdd, tint: col };
-      state.items.push(sprite);
+      state.items[state.used] = sprite;
     } else {
       sprite.id = id;
       sprite.x = rx;
@@ -68,7 +68,13 @@ export function spriteWriter(prefix: string, opacity = clamp01) {
     else if (sprite.flashPartId !== undefined) delete sprite.flashPartId;
     state.used++;
     out.push(sprite);
+  }
+  // Preserve any prefix already emitted by the caller.
+  pushSprite.reset = (out: BossOverlaySprite[]): void => {
+    const state = pools.get(out);
+    if (state) state.used = out.length;
   };
+  return pushSprite;
 }
 
 export const SPLIT_HULK_FADE_START_AGE = 125;

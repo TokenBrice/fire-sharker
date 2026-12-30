@@ -4,7 +4,7 @@
  * Wraps a Core sector's analytic `BiomeTerrainField` (e.g. `Sector2OceanField`):
  *  - Every gameplay / living-world query (`sampleSurface`, `findBridgeNear`, `queryCanopiesNear`,
  *    `queryBridgesInWorldYRange`, `setDestroyedBridges`, `observeTimeline`, `reset`, ...) delegates
- *    directly to `inner`, so the analytic field remains the 100% exact source of truth.
+ *    to the analytic field, excluding bridges suppressed by the authored span.
  *  - Rendering (`paintTerraceRows` + `StageTileOverlay`) stitches the committed Core chunk maps
  *    (`assets/maps/<stage>.json`, v4) dynamically from `inner.getTransitions()` according to the live
  *    timeline — same 1 art px = 1 logical px blit path, whole-pixel scroll, and animated sea overlay.
@@ -25,6 +25,7 @@ import type {
   TerrainTransitionRecord,
   WaterCorridorBounds2x,
 } from '../types';
+import { screenYToWorldY } from '../types';
 import { paintFoundryYard } from './foundryVista';
 import {
   FOAM_STEPS,
@@ -63,6 +64,8 @@ interface PlacedSpan {
   readonly chunk: DecodedCoreChunk;
   readonly startWy: number;
   readonly endWy: number;
+  /** Optional upper bound of roofs above a clipped non-looping deck. */
+  roofTopWy?: number;
   readonly anchorWy: number;
   readonly worldAnchored: boolean;
   readonly suppressBridges: boolean;
@@ -90,6 +93,7 @@ export class CoreStageTileField implements StageTileTerrain {
 
   private vision: ColorBlindMode = 'off';
   displayPalette: Uint32Array;
+  private syncedResetGen: number;
   private syncedRevision = -1;
   private foundryOrigin: number | null = null;
 
@@ -101,6 +105,7 @@ export class CoreStageTileField implements StageTileTerrain {
   constructor(inner: TransitionReadableField, data: StageTileData) {
     if (!data.core) throw new Error(`CoreStageTileField requires Core chunk map data (${data.sectorId})`);
     this.inner = inner;
+    this.syncedResetGen = inner.getResetGeneration();
     this.data = data;
     this.displayPalette = data.palette32;
     this.core = data.core;
@@ -141,6 +146,7 @@ export class CoreStageTileField implements StageTileTerrain {
   }
 
   get supportedBridgeKinds(): readonly BridgeKind[] {
+    if (this.core.segments.every(segment => segment.suppressBridges)) return [];
     return this.inner.supportedBridgeKinds ?? [];
   }
 
@@ -166,13 +172,13 @@ export class CoreStageTileField implements StageTileTerrain {
 
   reset(sectorId?: BiomeSectorId | (string & {})): void {
     this.inner.reset(sectorId);
+    this.syncedResetGen = this.inner.getResetGeneration();
     this.foundryOrigin = null;
     this.fallbackTransitions.length = 0;
     this.syncedRevision = -1;
   }
 
   observeTimeline(sectorId: BiomeSectorId | (string & {}), segmentIndex: number, scrollPx: number): void {
-    if (this.foundryOrigin === null && segmentIndex === 0) this.setFoundryOrigin(scrollPx);
     this.inner.observeTimeline(sectorId, segmentIndex, scrollPx);
     if (!this.inner.getTransitions) {
       const last = this.fallbackTransitions[this.fallbackTransitions.length - 1];
@@ -181,32 +187,38 @@ export class CoreStageTileField implements StageTileTerrain {
       }
     }
     this.syncStitchPlan();
+    if (this.foundryOrigin === null && segmentIndex === 0) this.setFoundryOrigin(scrollPx);
+  }
+
+  private isBridgeSuppressedAt(worldY: number): boolean {
+    this.syncStitchPlan();
+    for (let i = this.baseSpans.length - 1; i >= 0; i--) {
+      const span = this.baseSpans[i]!;
+      if (worldY >= span.startWy && worldY < span.endWy) return span.suppressBridges;
+    }
+    return false;
   }
 
   sampleSurface(screenX: number, screenY: number, scrollPx: number): SurfaceKind {
-    return this.inner.sampleSurface(screenX, screenY, scrollPx);
+    const surface = this.inner.sampleSurface(screenX, screenY, scrollPx);
+    if (surface === 'bridge' && this.isBridgeSuppressedAt(screenYToWorldY(screenY, scrollPx))) {
+      return this.data.sectorId === 'sec_3_foundry_rail' ? 'slag' : 'water';
+    }
+    return surface;
   }
 
   findBridgeNear(screenX: number, screenY: number, scrollPx: number, padPx = 0): TerrainBridgeAnchor | null {
-    return this.inner.findBridgeNear(screenX, screenY, scrollPx, padPx);
+    const bridge = this.inner.findBridgeNear(screenX, screenY, scrollPx, padPx);
+    return bridge && this.isBridgeSuppressedAt(bridge.worldY) ? null : bridge;
   }
 
   queryBridgesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainBridgeAnchor[]): number {
     const count = this.inner.queryBridgesInWorldYRange(minWorldY, maxWorldY, out);
     if (count === 0) return 0;
-    this.syncStitchPlan();
     let keep = 0;
     for (let i = 0; i < count; i++) {
       const b = out[i]!;
-      let suppressed = false;
-      for (let s = this.baseSpans.length - 1; s >= 0; s--) {
-        const sp = this.baseSpans[s]!;
-        if (b.worldY >= sp.startWy && b.worldY < sp.endWy) {
-          suppressed = sp.suppressBridges;
-          break;
-        }
-      }
-      if (!suppressed) out[keep++] = b;
+      if (!this.isBridgeSuppressedAt(b.worldY)) out[keep++] = b;
     }
     out.length = keep;
     return keep;
@@ -237,6 +249,12 @@ export class CoreStageTileField implements StageTileTerrain {
 
   /** Rebuild the active chunk span list whenever the analytic field's transition ledger changes. */
   private syncStitchPlan(): void {
+    const generation = this.inner.getResetGeneration();
+    if (generation !== this.syncedResetGen) {
+      this.syncedResetGen = generation;
+      this.foundryOrigin = null;
+      this.syncedRevision = -1;
+    }
     const rev = this.inner.getLedgerRevision();
     if (rev === this.syncedRevision && this.baseSpans.length > 0) return;
     this.syncedRevision = rev;
@@ -255,6 +273,7 @@ export class CoreStageTileField implements StageTileTerrain {
       const nextAnchorWy = k + 1 < list.length ? Math.round(list[k + 1]!.transitionWorldY) : Number.POSITIVE_INFINITY;
       const spanStart = k === 0 ? Number.NEGATIVE_INFINITY : anchorWy;
 
+      if (nextAnchorWy <= spanStart) continue;
       const filler = this.core.chunks.get(segDef.filler);
       if (!filler) throw new Error(`Core stage ${this.data.sectorId}: missing filler chunk "${segDef.filler}"`);
 
@@ -294,7 +313,7 @@ export class CoreStageTileField implements StageTileTerrain {
           const body = this.core.chunks.get(segDef.body);
           if (!body) throw new Error(`Core stage ${this.data.sectorId}: missing body chunk "${segDef.body}"`);
           const bodyStart = hasOvSeam ? ovCursor : anchorWy + body.worldOriginY; // g6
-          const bodyEnd = segDef.overlayLoop ? nextAnchorWy : bodyStart + body.rows * TILE; // g6
+          const bodyEnd = segDef.overlayLoop ? nextAnchorWy : Math.min(bodyStart + body.rows * TILE, nextAnchorWy); // g6
           if (segDef.bodyMode === 'overlay') {
             if (bodyEnd > bodyStart) {
               this.overlaySpans.push({
@@ -306,11 +325,11 @@ export class CoreStageTileField implements StageTileTerrain {
                 suppressBridges,
               });
             }
-          } else {
+          } else if (bodyEnd > bodyStart) {
             this.baseSpans.push({
               chunk: body,
               startWy: bodyStart,
-              endWy: Math.min(bodyEnd, nextAnchorWy),
+              endWy: bodyEnd,
               anchorWy: bodyStart,
               worldAnchored: false,
               suppressBridges,
@@ -334,13 +353,12 @@ export class CoreStageTileField implements StageTileTerrain {
       if (segDef.body) {
         const body = this.core.chunks.get(segDef.body);
         if (!body) throw new Error(`Core stage ${this.data.sectorId}: missing body chunk "${segDef.body}"`);
-        const bodyEnd = cursor + body.rows * TILE;
-        if (segDef.bodyMode === 'overlay') {
+        const bodyEnd = Math.min(cursor + body.rows * TILE, nextAnchorWy);
+        if (bodyEnd > cursor && segDef.bodyMode === 'overlay') {
           this.overlaySpans.push({ chunk: body, startWy: cursor, endWy: bodyEnd, anchorWy: cursor, worldAnchored: false, suppressBridges });
         } else if (bodyEnd > cursor) {
-          const clipped = Math.min(bodyEnd, nextAnchorWy);
-          this.baseSpans.push({ chunk: body, startWy: cursor, endWy: clipped, anchorWy: cursor, worldAnchored: false, suppressBridges });
-          cursor = clipped;
+          this.baseSpans.push({ chunk: body, startWy: cursor, endWy: bodyEnd, anchorWy: cursor, worldAnchored: false, suppressBridges });
+          cursor = bodyEnd;
         }
       }
       if (cursor < nextAnchorWy) {
@@ -352,6 +370,16 @@ export class CoreStageTileField implements StageTileTerrain {
           worldAnchored: false,
           suppressBridges,
         });
+      }
+    }
+
+    // Compute this once per stitch plan. A roof can outlive the supporting span at a seam.
+    for (const sp of this.baseSpans) {
+      if (sp.chunk.loop || !Number.isFinite(sp.endWy)) continue;
+      for (const lm of sp.chunk.landmarks) {
+        const top = sp.anchorWy + lm.y;
+        const foot = top - lm.h + 1;
+        if (foot >= sp.startWy && foot < sp.endWy && top > (sp.roofTopWy ?? sp.endWy)) sp.roofTopWy = top;
       }
     }
   }
@@ -493,7 +521,7 @@ export class CoreStageTileField implements StageTileTerrain {
     // 1. Overlay chunk landmarks (e.g. Core S2 island landmarks, Core S6/S10 looping deck landmarks)
     for (let i = 0; i < this.overlaySpans.length; i++) {
       const ov = this.overlaySpans[i]!;
-      if (ov.startWy > maxWy || ov.endWy <= ov.startWy) continue;
+      if (ov.startWy > maxWy || ov.endWy < minWy || ov.endWy <= ov.startWy) continue;
       const lms = ov.chunk.landmarks;
       if (lms.length === 0) continue;
       // g6: support looping overlay chunk landmarks clipped to the overlay span by foot ownership
@@ -528,7 +556,7 @@ export class CoreStageTileField implements StageTileTerrain {
     // A single copy can straddle several consecutive world-filler segments.
     for (let i = 0; i < this.baseSpans.length; i++) {
       const sp = this.baseSpans[i]!;
-      if (sp.startWy > maxWy || sp.endWy <= sp.startWy) continue;
+      if (sp.startWy > maxWy || (sp.roofTopWy ?? sp.endWy) < minWy || sp.endWy <= sp.startWy) continue;
       const ch = sp.chunk;
       if (ch.landmarks.length === 0) continue;
       const chH = ch.rows * TILE;
@@ -587,7 +615,7 @@ export class CoreStageTileField implements StageTileTerrain {
   paintTerraceRows(params: PaintTerraceRowsParams): void {
     const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
     if (width !== RENDER_W) return;
-    if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset) {
+    if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset || this.u32Out.byteLength !== out.byteLength) {
       this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
     }
     const u32 = this.u32Out;

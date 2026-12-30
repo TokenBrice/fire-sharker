@@ -448,8 +448,10 @@ describe.each(CORE_STAGES)('$stage ($sectorId)', (spec) => {
       wrapped.observeTimeline(sectorId, seg, scrollPx);
       for (let sy = 0; sy <= PLAYFIELD_H; sy += 24) {
         for (let sx = 10; sx < PLAYFIELD_W; sx += 25) {
-          expect(wrapped.sampleSurface(sx, sy, scrollPx)).toBe(raw.sampleSurface(sx, sy, scrollPx));
-          expect(wrapped.findBridgeNear(sx, sy, scrollPx, 4)).toEqual(raw.findBridgeNear(sx, sy, scrollPx, 4));
+          const surface = raw.sampleSurface(sx, sy, scrollPx);
+          const hidden = stage === 'core_s5';
+          expect(wrapped.sampleSurface(sx, sy, scrollPx)).toBe(hidden && surface === 'bridge' ? 'water' : surface);
+          expect(wrapped.findBridgeNear(sx, sy, scrollPx, 4)).toEqual(hidden ? null : raw.findBridgeNear(sx, sy, scrollPx, 4));
           const a: TerrainStamp[] = [];
           const b: TerrainStamp[] = [];
           expect(wrapped.queryCanopiesNear(sx, sy, scrollPx, 24, a)).toBe(raw.queryCanopiesNear(sx, sy, scrollPx, 24, b));
@@ -1335,4 +1337,56 @@ describe('landmark visibility at stitched segment boundaries', () => {
     s3Field.queryVisibleLandmarks(300, 740, pooled, true);
     expect(pooled[0]).toBe(firstPooledObj);
   });
+});
+
+it.each([
+  ['sec_2_azure_armada', new Sector2OceanField(), 'water'],
+  ['sec_3_foundry_rail', new Sector3FoundryField(), 'slag'],
+  ['sec_5_frostbound_perimeter', new Sector5ArcticField(), 'water'],
+] as const)('suppresses bridge geometry and surface consistently in %s', async (id, inner, surface) => {
+  const field = new CoreStageTileField(inner, (await loadStageTiles(id))!);
+  field.observeTimeline(id, 7, 0);
+  const anchors: TerrainBridgeAnchor[] = [];
+  expect(inner.queryBridgesInWorldYRange(200, 5000, anchors)).toBeGreaterThan(0);
+  const { centerX, worldY } = anchors[0]!;
+  const scroll = worldY - 180;
+  expect(inner.findBridgeNear(centerX, 180, scroll)).not.toBeNull();
+  // S2's analytic surface already knows about the ocean, but still returns a causeway anchor.
+  expect(inner.sampleSurface(centerX, 180, scroll)).toBe(id === 'sec_2_azure_armada' ? 'water' : 'bridge');
+  expect(field.sampleSurface(centerX, 180, scroll)).toBe(surface);
+  expect(field.findBridgeNear(centerX, 180, scroll)).toBeNull();
+  expect(field.queryBridgesInWorldYRange(200, 5000, anchors)).toBe(0);
+  if (id === 'sec_5_frostbound_perimeter') expect(field.supportedBridgeKinds).toEqual([]);
+});
+
+it('clips skipped S2 atoll overlays at the boss sea without inverted spans', async () => {
+  const id = 'sec_2_azure_armada';
+  const data = (await loadStageTiles(id))!;
+  const field = new CoreStageTileField(new Sector2OceanField(), data);
+  field.observeTimeline(id, 0, 0);
+  field.observeTimeline(id, 7, 0);
+  const spans = [...field['baseSpans'], ...field['overlaySpans']];
+  expect(spans.every(span => span.startWy < span.endWy)).toBe(true);
+  const boss = spans.find(span => span.chunk.id === 'boss_sea')!;
+  expect(field['overlaySpans'].every(span => span.endWy <= boss.startWy)).toBe(true);
+  const landmarks: StageLandmark[] = [];
+  field.queryVisibleLandmarks(boss.startWy + 1, boss.startWy + 360, landmarks);
+  expect(landmarks).toEqual([]);
+  const src = await data.kit.def.load();
+  if (src.map.mode !== 'core') throw new Error('expected Core map');
+  expect(() => decodeStageTiles(data.kit, {
+    tileset: src.tileset, map: { ...src.map, segments: [{ filler: 'missing' }] } as CoreStageMapJson,
+  })).toThrow(/chunk/);
+});
+
+it('keeps static sky tile codes without an animated sea texture', async () => {
+  const data = (await loadStageTiles('sec_6_sky_citadel'))!;
+  const overlay = new StageTileOverlay(new CoreStageTileField(new Sector6SkyField(), data));
+  try {
+    expect(overlay['seaSource']).toBeNull();
+    expect(overlay.getGpuSources()).toEqual([]);
+    expect(data.sea.patterns.length).toBeGreaterThan(0);
+  } finally {
+    overlay.destroy();
+  }
 });

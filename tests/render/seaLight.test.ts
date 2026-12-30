@@ -8,7 +8,7 @@ import { Sector2OceanField } from '@render/terrain/sector2Ocean';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
 import { MAP_COLS, SEA_FRAMES, SEA_ZONE, SPECIAL_BASE, TILE, rowSouthWorldY, resolveSea } from '@render/terrain/stageTiles/geometry';
 import { loadStageTiles, registeredStageTileKits, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
-import { AZURE_LIGHT, SeaLight, stageSeaLight } from '@render/terrain/stageTiles/seaLight';
+import { AZURE_LIGHT, TEMPEST_LIGHT, SeaLight, stageSeaLight } from '@render/terrain/stageTiles/seaLight';
 import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
@@ -230,4 +230,14 @@ describe('Classic maritime lighting', () => {
     expect(stageSeaLight('sec_3_foundry_rail', data.palette32)).toBeNull();
     expect(stageSeaLight('classic_s9', data.palette32)).toBeNull();
   });
+});
+
+it('updates a sea ramp in place without rebuilding the swell or changing painted colours', () => {
+  const reused = new SeaLight(AZURE_LIGHT);
+  const levels = reused['levels'];
+  reused.setRamp(TEMPEST_LIGHT);
+  expect(reused['levels']).toBe(levels);
+  const fresh = new SeaLight(TEMPEST_LIGHT);
+  expect(reused['colours']).toEqual(fresh['colours']);
+  expect(stageSeaLight(id, data.palette32, light)).toBe(light);
 });

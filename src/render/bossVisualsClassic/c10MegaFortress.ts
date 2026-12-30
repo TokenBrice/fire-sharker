@@ -1,4 +1,4 @@
-import { computeSplitHulkAlpha, h01, mod } from '../bossVisualsCore/overlay';
+import { computeSplitHulkAlpha, h01, mod, spriteWriter } from '../bossVisualsCore/overlay';
 import type {
   BossAnimatedLayerSpec,
   BossCoreVisualSpec,
@@ -140,66 +140,57 @@ const V8_BLASTS = makeChainBlastPoints(104, 96);
 
 // ── Overlay (render-only; a function of the frame's boss state plus the remembered end of the entrance) ─────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
 /** Sim time at which the current entrance ends (render-only memory; drives the searchlights' hand-over). */
 let entryEndTime = -1e9;
 let lastTime = -1e9;
 
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
+export function resetV8C10OverlayMemo(): void {
+  entryEndTime = lastTime = -1e9;
 }
+
+const emit = spriteWriter('', alpha => alpha, { round: false });
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const pad2 = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and drifting down-right. */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(out: BossOverlaySprite[], prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.4), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    emit(out, `${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.4), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(out: BossOverlaySprite[], x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
   if (alpha <= 0) return;
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_c10_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`v8b_c10_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  emit(out, 'v8b_c10_glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  emit(out, `v8b_c10_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(id: 'red' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(out: BossOverlaySprite[], id: 'red' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
   if (!on) {
-    emit('v8b_c10_lamp_off', x, y, 'top');
+    emit(out, 'v8b_c10_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_c10_lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'v8b_c10_glow_red' : 'v8b_c10_glow_amber', x, y, 'top', 0.4 * glow, true);
+  emit(out, `v8b_c10_lamp_${id}_on`, x, y, 'top');
+  emit(out, id === 'red' ? 'v8b_c10_glow_red' : 'v8b_c10_glow_amber', x, y, 'top', 0.4 * glow, true);
 }
 
 /** Masonry chunk breaking off `(x, y)`, falling `fall` px down the wall face, then a dust burst (cycle `period`). */
-function masonry(x: number, y: number, fall: number, time: number, seed: number, period: number, layer: BossOverlayLayer, alpha = 1): void {
+function masonry(out: BossOverlaySprite[], x: number, y: number, fall: number, time: number, seed: number, period: number, layer: BossOverlayLayer, alpha = 1): void {
   if (alpha <= 0) return;
   const cyc = Math.floor((time + seed * 13) / period);
   const u = mod(time + seed * 13, period);
   const jx = Math.round((h01(cyc * 7 + seed) - 0.5) * 8);
   if (u < 10) {
     const f = u / 10;
-    emit(`v8b_c10_masonry_${(cyc + seed) & 3}`, x + jx + Math.round(f * 2), Math.round(y + fall * f * f), layer, alpha);
+    emit(out, `v8b_c10_masonry_${(cyc + seed) & 3}`, x + jx + Math.round(f * 2), Math.round(y + fall * f * f), layer, alpha);
   } else if (u < 22) {
-    emit(`v8b_c10_dust_${Math.min(3, Math.floor((u - 10) / 3))}`, x + jx + 2, y + fall, layer, 0.85 * alpha);
+    emit(out, `v8b_c10_dust_${Math.min(3, Math.floor((u - 10) / 3))}`, x + jx + 2, y + fall, layer, 0.85 * alpha);
   }
 }
 
@@ -210,8 +201,7 @@ function beamFrame(deg: number): number {
 }
 
 export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
+  emit.reset(out);
   const t = s.time;
   const dead = s.wreckAge >= 0;
   const age = dead ? s.wreckAge : 0;
@@ -246,9 +236,9 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
       }
       const k = beamFrame(deg);
       // brightest while locked on during the entrance (no bullets yet); faint once the shooting starts
-      emit(`v8b_c10_beam_${pad2(k)}`, lx, ly, 'top', 0.14 + 0.2 * lock, true);
-      emit('v8b_c10_glow_lamp', lx, ly, 'top', 0.55, true);
-      if (hasTarget && lock > 0.2) emit('v8b_c10_pool', Math.round(s.targetDx!), Math.round(s.targetDy!), 'top', 0.36 * lock, true);
+      emit(out, `v8b_c10_beam_${pad2(k)}`, lx, ly, 'top', 0.14 + 0.2 * lock, true);
+      emit(out, 'v8b_c10_glow_lamp', lx, ly, 'top', 0.55, true);
+      if (hasTarget && lock > 0.2) emit(out, 'v8b_c10_pool', Math.round(s.targetDx!), Math.round(s.targetDy!), 'top', 0.36 * lock, true);
     }
 
     // ── Gun galleries: their shutters grind open during the entrance (staggered, sliding up into the casemate)
@@ -256,30 +246,30 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
       const [x, y] = V8_C10_GALLERIES[i]!;
       if (tier >= (x > 0 ? 2 : 3)) continue;
       const open = entering ? clamp01((entryT - 0.45 - (i % 3) * 0.08) / 0.25) : 1;
-      if (open < 1) emit('v8b_c10_gallery_shut', x, y - Math.round(open * 4), 'over', 1 - open * 0.6);
+      if (open < 1) emit(out, 'v8b_c10_gallery_shut', x, y - Math.round(open * 4), 'over', 1 - open * 0.6);
       const p = 0.5 + 0.5 * Math.sin((t * Math.PI) / 23 + i * 1.3);
-      emit('v8b_c10_glow_slot', x, y, 'over', open * (0.32 + 0.22 * p), true);
+      emit(out, 'v8b_c10_glow_slot', x, y, 'over', open * (0.32 + 0.22 * p), true);
     }
 
     // ── Furnace glow: grates in the front wall and the slag trench breathe slowly
     const breath = 0.5 + 0.5 * Math.sin((t * Math.PI) / 36);
     for (let i = 0; i < V8_C10_GRATES.length; i++) {
       const [x] = V8_C10_GRATES[i]!;
-      emit('v8b_c10_glow_slot', x, 72, 'over', 0.36 + 0.24 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 36 + i * 0.9)), true);
+      emit(out, 'v8b_c10_glow_slot', x, 72, 'over', 0.36 + 0.24 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 36 + i * 0.9)), true);
     }
-    emit('v8b_c10_glow_trench', 0, 81, 'over', 0.22 + 0.16 * breath, true);
+    emit(out, 'v8b_c10_glow_trench', 0, 81, 'over', 0.22 + 0.16 * breath, true);
     // the spiral battery's vent flickers (core attacks leave the origin)
-    emit(`v8b_c10_vent_${(s.tick >> 3) & 1}`, V8_C10_BATTERY[0], V8_C10_BATTERY[1], 'over', 0.7, true);
+    emit(out, `v8b_c10_vent_${(s.tick >> 3) & 1}`, V8_C10_BATTERY[0], V8_C10_BATTERY[1], 'over', 0.7, true);
 
     // ── The sealed core glows through the iris seams until the four bastions are down
     let armour = false;
     for (let i = 0; i < BASTIONS.length; i++) if (s.partAlive(BASTIONS[i]![0])) armour = true;
-    if (armour) emit('v8b_c10_glow_core', 0, 36, 'top', 0.1 + 0.12 * breath, true);
+    if (armour) emit(out, 'v8b_c10_glow_core', 0, 36, 'top', 0.1 + 0.12 * breath, true);
     // the keep fissure pulses once the keep has cracked open (tier 3)
     if (tier >= 3) {
       for (let i = 1; i < V8_C10_FISSURE.length; i += 2) {
         const [x, y] = V8_C10_FISSURE[i]!;
-        emit('v8b_c10_glow_slot', x, y, 'over', 0.3 + 0.25 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 14 + i)), true);
+        emit(out, 'v8b_c10_glow_slot', x, y, 'over', 0.3 + 0.25 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 14 + i)), true);
       }
     }
 
@@ -288,10 +278,10 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
       const [x, y] = V8_C10_STACKS[i]!;
       const fallen = tier >= (i === 0 ? 2 : 3);
       if (fallen) {
-        fire(x, y + 2, t, 10 + i, false, 'top');
-        puffs('v8b_c10_bigsoot', 6, x + 2, y - 6, t, 3, 8, 12 + i, 'top', 0.9, 0.32, 0.14);
+        fire(out, x, y + 2, t, 10 + i, false, 'top');
+        puffs(out, 'v8b_c10_bigsoot', 6, x + 2, y - 6, t, 3, 8, 12 + i, 'top', 0.9, 0.32, 0.14);
       } else {
-        puffs(tier >= 1 ? 'v8b_c10_soot' : 'v8b_c10_smoke', 6, x, y - 4, t, 4, 9, 1 + i, 'top', 0.85, 0.42, 0.12);
+        puffs(out, tier >= 1 ? 'v8b_c10_soot' : 'v8b_c10_smoke', 6, x, y - 4, t, 4, 9, 1 + i, 'top', 0.85, 0.42, 0.12);
       }
     }
 
@@ -300,38 +290,38 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
     for (let i = 0; i < V8_C10_ALARMS.length; i++) {
       const [x, y] = V8_C10_ALARMS[i]!;
       const on = fast ? mod(t + i * 5, 12) < 6 : mod(t + i * 20, 70) < 14;
-      lamp(i === 2 ? 'amber' : 'red', x, y, on, fast ? 1.4 : 1);
+      lamp(out, i === 2 ? 'amber' : 'red', x, y, on, fast ? 1.4 : 1);
     }
 
     // ── Progressive damage: fires stay lit at every spot of the current tier and below, smoke / soot above them
     for (let i = 0; i < V8_C10_DAMAGE_SPOTS.length; i++) {
       const [x, y, r, k] = V8_C10_DAMAGE_SPOTS[i]!;
       if (k > tier) continue;
-      if (k === 3) fire(x, y, t, i, r >= 6);
-      if (k >= 2) puffs('v8b_c10_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.14);
-      else puffs('v8b_c10_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.1);
+      if (k === 3) fire(out, x, y, t, i, r >= 6);
+      if (k >= 2) puffs(out, 'v8b_c10_soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.14);
+      else puffs(out, 'v8b_c10_smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.1);
     }
     // masonry keeps breaking off the breached front wall and the shattered works (more of it every tier)
     if (tier >= 1) {
       for (let i = 0; i < V8_C10_BREACHES.length; i++) {
         const [x, , k] = V8_C10_BREACHES[i]!;
-        if (k <= tier) masonry(x, 64, 12, t, 30 + i, 64 - tier * 8, 'over');
+        if (k <= tier) masonry(out, x, 64, 12, t, 30 + i, 64 - tier * 8, 'over');
       }
-      if (tier >= 2) masonry(78, -18, 10, t, 40, 52, 'over');
+      if (tier >= 2) masonry(out, 78, -18, 10, t, 40, 52, 'over');
       if (tier >= 3) {
-        masonry(-78, -18, 10, t, 41, 46, 'over');
-        masonry(-24, -6, 9, t, 42, 40, 'over');
-        masonry(26, -8, 9, t, 43, 44, 'over');
+        masonry(out, -78, -18, 10, t, 41, 46, 'over');
+        masonry(out, -24, -6, 9, t, 42, 40, 'over');
+        masonry(out, 26, -8, 9, t, 43, 44, 'over');
       }
     }
     // destroyed bastion guns burn in their open gun-wells, throwing black smoke
     for (let i = 0; i < BASTIONS.length; i++) {
       const [id, x, y] = BASTIONS[i]!;
       if (s.partAlive(id)) continue;
-      fire(x - 1, y + 1, t, 60 + i, false, 'top');
-      puffs('v8b_c10_bigsoot', 6, x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.16);
+      fire(out, x - 1, y + 1, t, 60 + i, false, 'top');
+      puffs(out, 'v8b_c10_bigsoot', 6, x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.16);
     }
-    if (!s.partAlive('boss_c10_mega_fortress_quad')) fire(30, -34, t, 80, true, 'top');
+    if (!s.partAlive('boss_c10_mega_fortress_quad')) fire(out, 30, -34, t, 80, true, 'top');
   }
 
   // ── Defeat: fires all over the burning shell, black columns, sparks and falling masonry; once the hulk shows
@@ -344,15 +334,14 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
         : [[-6, -30], [12, -24], [-58, 60], [60, -52], [-78, -14], [0, 34]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
-        if (i % 2 === 0) puffs('v8b_c10_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.18);
+        fire(out, x, y, t, 90 + i, i % 2 === 0, 'top', fade);
+        if (i % 2 === 0) puffs(out, 'v8b_c10_bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.18);
       }
       const cyc = Math.floor(t / 6);
-      if (h01(cyc + 77) < 0.6) emit(`v8b_c10_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 200), Math.round((h01(cyc * 11) - 0.5) * 150), 'top', fade);
-      for (let i = 0; i < 4; i++) masonry(Math.round((h01(i * 5 + 3) - 0.5) * 200), Math.round((h01(i * 7 + 1) - 0.5) * 120), 11, t, 50 + i, 34, 'top', fade);
+      if (h01(cyc + 77) < 0.6) emit(out, `v8b_c10_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 200), Math.round((h01(cyc * 11) - 0.5) * 150), 'top', fade);
+      for (let i = 0; i < 4; i++) masonry(out, Math.round((h01(i * 5 + 3) - 0.5) * 200), Math.round((h01(i * 7 + 1) - 0.5) * 120), 11, t, 50 + i, 34, 'top', fade);
     }
   }
-  target = [];
 }
 
 // ── v0.8 citadel boss visual spec ───────────────────────────────────────────────────────────────────────────────
