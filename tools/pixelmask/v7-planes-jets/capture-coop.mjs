@@ -17,7 +17,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CANVAS = '[data-testid="playfield-mount"] canvas';
 const o = { port: 4301, weapon: 'wpn_seeker', out: 'agents/graphics-review/captures/p1-coop', at: 1600, y: 300, x0: 110, dx: 50, wait: 90, steer: '', name: '' };
 
-if (isMain(import.meta.url)) {
+if (isMain(import.meta.url, { flags: ['--focus'], values: ['--port', '--weapon', '--out', '--at', '--y', '--x0', '--dx', '--wait', '--steer', '--name'] })) {
   const argv = process.argv.slice(2).filter((a) => a !== '--');
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].slice(2);

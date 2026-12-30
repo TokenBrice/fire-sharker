@@ -27,6 +27,8 @@ export function computeMetrics(img: RgbaImage, opts?: { block?: number; mask?: U
 export function checkFrame(m: FrameMetrics, tag: { type: string; bright?: boolean; industrial?: boolean }, lit?: boolean): string[];
 export function frameTag(name: string): FrameTag;
 export function loadPlayfield(path: string, kind: 'ours' | 'ref'): RgbaImage;
+/** Problems that make `files` unfit for `--assert`, from the capture manifests next to them. */
+export function manifestProblems(files: readonly string[], dirs: readonly string[], selects: (name: string) => boolean): string[];
 export function measureFiles(files: readonly string[], kind: 'ours' | 'ref', paired?: boolean): MetricRow[];
 export function metricCells(m: FrameMetrics): string[];
 export function summaryRows(rows: readonly { name: string; kind: string; metrics: FrameMetrics }[]): SummaryRow[];

@@ -5,14 +5,17 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * First problem with `argv` under `spec`, or null. `flags` take no value, `values` require one and `optional` may take
- * one (`--flag value` or `--flag=value`; the tool decides which form it reads). Positional arguments are refused unless `positionals` is set. A bare `--` (pnpm's separator) is ignored.
+ * one, both written `--flag value`. `inline` lists the flags the tool reads as `--flag=value`; that form is refused for
+ * every other flag, because a tool that looks for `--flag` would silently ignore it. Positional arguments are refused
+ * unless `positionals` is set. A bare `--` (pnpm's separator) is ignored.
  */
-export function flagProblem(argv, { flags = [], values = [], optional = [], positionals = false } = {}) {
+export function flagProblem(argv, { flags = [], values = [], optional = [], inline = [], positionals = false } = {}) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--' || flags.includes(arg)) continue;
-    const inline = /^(--[^=]+)=./.exec(arg);
-    if (inline && (values.includes(inline[1]) || optional.includes(inline[1]))) continue;
+    const [, name, value] = /^(--[^=]+)=(.*)$/s.exec(arg) ?? [];
+    if (value && inline.includes(name)) continue;
+    if (values.includes(name) || optional.includes(name)) return `write ${name} <value>, not ${arg}`;
     const next = argv[i + 1];
     const hasValue = next !== undefined && !next.startsWith('--');
     if (values.includes(arg)) {
@@ -20,6 +23,8 @@ export function flagProblem(argv, { flags = [], values = [], optional = [], posi
       i++;
     } else if (optional.includes(arg)) {
       if (hasValue) i++;
+    } else if (inline.includes(name ?? arg)) {
+      return `${name ?? arg} needs a value: write ${name ?? arg}=<value>`;
     } else if (arg.startsWith('-')) {
       return arg === '--check' ? '--check is not supported by this tool (it always writes)' : `unknown flag ${arg}`;
     } else if (!positionals) return `unexpected argument ${arg}`;

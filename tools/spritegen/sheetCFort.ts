@@ -13,7 +13,7 @@ import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
+if (isMain(import.meta.url, { values: ['--out', '--tag', '--grounds'] })) { // body not indented, to keep blame on this one-off script
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const opt: Record<string, string> = {};
 for (let i = 0; i < args.length; i++) if (args[i]!.startsWith('--')) opt[args[i]!.slice(2)] = args[++i] ?? '';

@@ -15,7 +15,7 @@ import { render, silhouette, type RenderSpec } from '../../render.ts';
 import { M, disc, sbox, slab } from './parts.ts';
 import { isMain } from '../../../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url);
+const MAIN = isMain(import.meta.url, { positionals: true });
 
 const GM = M('crane_gunmetal');
 const OX = M('crane_oxide');

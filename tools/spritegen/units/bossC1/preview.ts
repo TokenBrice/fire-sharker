@@ -8,7 +8,7 @@ import { render, type Frame, type RenderSpec } from '../../render.ts';
 import { GUN_SPEC, HULL_SPEC, TURRET_SPEC, WRECK_SPEC, dirRad, gunBody, hullDecals, hullMesh, turretBody, turretFrame, wreckMesh } from './tank.ts';
 import { isMain } from '../../../gfx/cli.mjs';
 
-if (isMain(import.meta.url)) {
+if (isMain(import.meta.url, { positionals: true })) {
   const out = resolve(process.argv[2] ?? '.');
   mkdirSync(out, { recursive: true });
   const W = 124, H = 136, CX = 62, CY = 64;

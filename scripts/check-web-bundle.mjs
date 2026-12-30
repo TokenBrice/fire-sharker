@@ -152,13 +152,14 @@ function parseIndexHtmlRefs(html) {
 
 /**
  * Validate a built `dist/` directory.
- * @param {{ rootDir?: string, distDir?: string, postStrip?: boolean, maxStartupGzipBytes?: number }} [options]
+ * @param {{ rootDir?: string, distDir?: string, postStrip?: boolean, maxStartupGzipBytes?: number, requireAsyncGroups?: boolean }} [options]
  */
 export function checkWebBundle(options = {}) {
   const rootDir = options.rootDir ?? defaultRootDir;
   const distDir = options.distDir ?? path.join(rootDir, 'dist');
   const postStrip = options.postStrip ?? false;
   const maxStartupGzipBytes = options.maxStartupGzipBytes ?? MAX_STARTUP_GZIP_BYTES;
+  const requireAsyncGroups = options.requireAsyncGroups ?? isDirectRun;
   const packageJsonPath = path.join(rootDir, 'package.json');
 
   /** @type {string[]} */
@@ -224,7 +225,7 @@ export function checkWebBundle(options = {}) {
     violations.push('dist/ contains no JavaScript chunks (empty or incomplete build)');
   }
   // A renamed Vite group would otherwise silently disable its eager-load check.
-  if (isDirectRun) {
+  if (requireAsyncGroups) {
     const groups = new Set([...jsSpecifiersByPath.keys()].map(file => matchingForbiddenChunkPrefix(path.basename(file))));
     for (const prefix of FORBIDDEN_STARTUP_CHUNK_PREFIXES) {
       if (!groups.has(prefix)) violations.push(`dist/ missing expected async chunk group '${prefix}'`);

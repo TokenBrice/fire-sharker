@@ -19,4 +19,6 @@ export function checkWebBundle(options?: {
   readonly distDir?: string;
   readonly postStrip?: boolean;
   readonly maxStartupGzipBytes?: number;
+  /** Report async chunk groups that the build no longer emits. Defaults to true only when the script is run directly. */
+  readonly requireAsyncGroups?: boolean;
 }): WebBundleCheckResult;

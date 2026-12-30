@@ -1,7 +1,8 @@
 // Thin PixelLab API v2 client with runtime credential loading, disk caching, and usage ledger.
 // Never logs, prints, commits, or saves auth headers or secrets.
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../gfx/cli.mjs';
@@ -241,18 +242,33 @@ const readJson = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'ut
 
 const decodeBase64 = (b64) => Buffer.from(b64.includes(',') ? b64.split(',').pop() : b64, 'base64');
 
+const imageValue = (item) => (typeof item === 'string' ? item : (item?.base64 ?? item?.url));
+
 /** PNG bytes from any shape the API uses for an image: base64 string, URL string, `{ base64 }` or `{ url }`. */
 async function imageBytes(item) {
-  const value = typeof item === 'string' ? item : (item?.base64 ?? item?.url);
+  const value = imageValue(item);
   if (typeof value !== 'string' || !value) throw new Error('PixelLab response has an empty image');
   const bytes = /^https?:/i.test(value) ? await downloadBinary(value) : decodeBase64(value);
   if (!bytes.length) throw new Error('PixelLab response has an empty image');
   return bytes;
 }
 
+/** Images of a synchronous response, which is the whole result: there is nothing further to fetch from the API. */
+const syncImages = (initial) => (initial.image ? [initial.image] : Array.isArray(initial.images) ? initial.images : []);
+
+/** A synchronous result that can never produce its files: an image is missing or empty and no job ID can be resumed. */
+function isEmptySyncResult(mode, initial) {
+  if (mode !== 'sync-image' || initial.background_job_id) return false;
+  const images = syncImages(initial);
+  return !images.length || images.some((item) => {
+    const value = imageValue(item);
+    return typeof value !== 'string' || (!/^https?:/i.test(value) && !decodeBase64(value).length);
+  });
+}
+
 /**
- * What is on disk for a request: `meta` when it is finished, `job` when it was POSTed but not finished. Neither one
- * needs another paid POST. Entries for a different request body are ignored.
+ * What is on disk for a request: `meta` when it is finished and all its files are there, `job` when it was POSTed but
+ * not finished. Neither one needs another paid POST. Entries for a different request body are ignored.
  */
 export function cacheState({ cacheKey, endpoint, body, rawDir = DEFAULT_RAW_DIR }) {
   const dir = keyedPath(rawDir, cacheKey);
@@ -265,7 +281,9 @@ export function cacheState({ cacheKey, endpoint, body, rawDir = DEFAULT_RAW_DIR 
     const entryHash = entry.requestHash ?? (request ? requestHash(request.endpoint, request.body) : hash);
     return entryHash === hash ? entry : null;
   };
-  const meta = matching('meta.json');
+  let meta = matching('meta.json');
+  const complete = Array.isArray(meta?.files) && meta.files.length > 0 && meta.files.every((f) => typeof f === 'string' && existsSync(f));
+  if (!complete) meta = null;
   const job = matching('job.json');
   // Lane scripts leave `{ jobId }` behind after finishing, so next to a finished entry it is not pending.
   return { dir, hash, meta, job: meta && job && !job.initial ? null : job };
@@ -273,6 +291,98 @@ export function cacheState({ cacheKey, endpoint, body, rawDir = DEFAULT_RAW_DIR 
 
 const GENERATE_MODES = new Set(['sync-image', 'async-image', 'tileset', 'tiles-pro', 'map-object', 'object-8dir']);
 const inFlight = new Map();
+
+const LOCK_NAME = 'generate.lock';
+/** Longer than a POST plus the default job poll. */
+const LOCK_TIMEOUT_MS = 20 * 60_000;
+
+/** Creates `path` only if nobody holds it. Returns false when it already exists. */
+function createExclusive(path, text) {
+  let fd;
+  try {
+    fd = openSync(path, 'wx');
+  } catch (err) {
+    if (err.code === 'EEXIST') return false;
+    throw err;
+  }
+  try {
+    writeFileSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+  return true;
+}
+
+/** The lock's metadata, or null when it is gone or its owner has not finished writing it. */
+function readLock(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT' || err instanceof SyntaxError) return null;
+    throw err;
+  }
+}
+
+/** True only when the owner is known to be gone. A lock from another host cannot be checked, so it counts as held. */
+function ownerIsDead(lock) {
+  if (lock?.host !== hostname() || !Number.isInteger(lock.pid) || lock.pid <= 0) return false;
+  try {
+    process.kill(lock.pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === 'ESRCH';
+  }
+}
+
+/**
+ * Removes the lock of a dead process. If that process died between sending its POST and saving the receipt, PixelLab
+ * may have accepted (and charged for) the job, so the lock stays and a person has to decide.
+ */
+function clearOrphan(path, orphan) {
+  // One process at a time, and only while the orphan is still in place, so a new owner's lock is never removed.
+  const guard = `${path}.takeover`;
+  if (!createExclusive(guard, JSON.stringify({ pid: process.pid, host: hostname(), createdAt: new Date().toISOString() }))) return;
+  try {
+    const lock = readLock(path);
+    if (lock?.token !== orphan.token) return;
+    if (lock.submittingAt && readJson(join(dirname(path), 'job.json'))?.lockToken !== lock.token) {
+      throw new Error(`PixelLab process ${lock.pid} died while submitting ${lock.endpoint} at ${lock.submittingAt}, so that job may already be paid for. Check the PixelLab account, then delete ${path} to submit again`);
+    }
+    rmSync(path, { force: true });
+  } finally {
+    rmSync(guard, { force: true });
+  }
+}
+
+/** Takes the lock file of one cache directory, shared by every process on this checkout. Waits while its owner lives. */
+async function acquireLock(dir, endpoint, { intervalMs = 250, timeoutMs = LOCK_TIMEOUT_MS } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, LOCK_NAME);
+  const owner = { token: randomUUID(), pid: process.pid, host: hostname(), endpoint, createdAt: new Date().toISOString() };
+  const deadline = Date.now() + timeoutMs;
+  while (!createExclusive(path, JSON.stringify(owner))) {
+    const lock = readLock(path);
+    if (ownerIsDead(lock)) {
+      clearOrphan(path, lock);
+      if (!existsSync(path)) continue;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out after ${timeoutMs}ms waiting for ${path} (held by process ${lock?.pid ?? 'unknown'}). If no PixelLab run is active, delete it and ${LOCK_NAME}.takeover`);
+    }
+    await sleep(intervalMs);
+  }
+  return {
+    token: owner.token,
+    /** Marks the time from sending the POST until its receipt is on disk. */
+    setSubmitting(active) {
+      if (readLock(path)?.token !== owner.token) throw new Error(`Lost ${path}: another process removed it`);
+      writeJson(path, active ? { ...owner, submittingAt: new Date().toISOString() } : owner);
+    },
+    release: () => {
+      if (readLock(path)?.token === owner.token) rmSync(path, { force: true });
+    },
+  };
+}
 
 /**
  * Generate or load a cached asset from PixelLab.
@@ -286,14 +396,25 @@ const inFlight = new Map();
  * - 'object-8dir': POST /create-8-direction-object returns `{ background_job_id, object_id }`, then GET /objects/{object_id}
  *
  * An accepted POST is recorded in `job.json` before anything else, so a later failure never pays twice: calling again
- * with the same body resumes that job with GETs. A different body starts a new job. `poll` overrides the
- * `pollBackgroundJob` interval and timeout.
+ * with the same body resumes that job with GETs. A different body starts a new job. `force` pays again for a finished
+ * entry or for a synchronous result that came back without images, never for a job that is still pending. `poll` and
+ * `lock` override the interval and timeout of `pollBackgroundJob` and of waiting for another process.
  */
 export async function generateCached(options) {
-  const dir = keyedPath(options.rawDir ?? DEFAULT_RAW_DIR, options.cacheKey);
-  // Calls for one key run one after another, so the second sees the first one's cache instead of paying again.
+  const { cacheKey, rawDir = DEFAULT_RAW_DIR, mode = 'sync-image' } = options;
+  const dir = keyedPath(rawDir, cacheKey);
+  if (!GENERATE_MODES.has(mode)) throw new Error(`Unknown generateCached mode: ${mode}`);
+  // Calls for one key run one after another, so the second sees the first one's cache instead of paying again. The
+  // queue covers this process and the lock file covers the others.
   const previous = inFlight.get(dir) ?? Promise.resolve();
-  const run = previous.then(() => generateOnce(options));
+  const run = previous.then(async () => {
+    const lock = await acquireLock(dir, options.endpoint, options.lock);
+    try {
+      return await generateOnce(options, lock);
+    } finally {
+      lock.release();
+    }
+  });
   const settled = run.catch(() => {});
   inFlight.set(dir, settled);
   try {
@@ -311,8 +432,7 @@ async function generateOnce({
   rawDir = DEFAULT_RAW_DIR,
   force = false,
   poll = {},
-}) {
-  if (!GENERATE_MODES.has(mode)) throw new Error(`Unknown generateCached mode: ${mode}`);
+}, lock) {
   const { dir, hash, meta: cached, job: pending } = cacheState({ cacheKey, endpoint, body, rawDir });
   if (!force && cached) return cached;
 
@@ -322,20 +442,34 @@ async function generateOnce({
     // job.json from a lane script's own runner: `{ jobId, postedAt }`.
     state = { ...state, requestHash: hash, initial: { background_job_id: state.jobId } };
   }
+  // Kept under its own name: the next plain call must not pay again by itself, and there is no job for it to resume.
+  const emptyPath = join(dir, `job.empty.${hash.slice(0, 16)}.json`);
+  const emptyResult = () => new Error(`PixelLab ${mode} response for ${cacheKey} has no images (receipt: ${emptyPath}); pass force to pay for a new one`);
+  if (state && isEmptySyncResult(mode, state.initial)) {
+    renameSync(jobPath, emptyPath);
+    state = null;
+  }
+  if (!state && !force && existsSync(emptyPath)) throw emptyResult();
   if (!state) {
-    mkdirSync(dir, { recursive: true });
     // An unfinished job for another request body may already be paid for, so keep its ID.
     if (existsSync(jobPath)) renameSync(jobPath, join(dir, `job.${Date.now()}.json`));
+    lock.setSubmitting(true);
     const initial = await apiFetch(endpoint, { method: 'POST', body });
     if (!initial) throw new Error(`PixelLab API POST ${endpoint} returned no JSON`);
-    state = { requestHash: hash, endpoint, mode, postedAt: new Date().toISOString(), initial };
+    state = { requestHash: hash, endpoint, mode, postedAt: new Date().toISOString(), lockToken: lock.token, initial };
     // First thing after acceptance: from here on a retry or a new process resumes with GETs.
     writeJson(jobPath, state);
+    lock.setSubmitting(false);
+    if (existsSync(emptyPath)) renameSync(emptyPath, join(dir, `job.empty.${hash.slice(0, 16)}.${Date.now()}.json`));
     // `request.json` identifies entries that have no hash, so it must not name this request while a stale one is there.
     if (!cached) rmSync(join(dir, 'meta.json'), { force: true });
     writeJson(join(dir, 'request.json'), sanitizeRequestForDisk(endpoint, body));
     if (initial.usage) recordUsage(rawDir, cacheKey, endpoint, initial.usage);
     if (initial.enhance_usage) recordUsage(rawDir, cacheKey, `${endpoint}:enhance`, initial.enhance_usage);
+    if (isEmptySyncResult(mode, initial)) {
+      renameSync(jobPath, emptyPath);
+      throw emptyResult();
+    }
   }
 
   const { initial } = state;
@@ -395,7 +529,8 @@ async function generateOnce({
     for (let i = 0; i < tiles.length; i++) {
       const t = tiles[i];
       const p = join(dir, `tile_${String(i).padStart(2, '0')}.png`);
-      if (t.image?.base64) await save(p, t.image);
+      // Throws when the image is missing, which keeps job.json: a tileset without all its tiles is not finished.
+      await save(p, t?.image);
       tilesMeta.push({
         index: i,
         id: t.id ?? null,

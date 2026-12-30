@@ -105,6 +105,19 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
     }
   });
 
+  it('checks for async chunk groups through requireAsyncGroups without a CLI run', () => {
+    const groups = ['pixi', 'render-core', 'render-bakery', 'render-terrain', 'ui-online', 'ui-combat', 'audio-tracks', 'pack-'];
+    const files = (names: string[]) => makeFixture({
+      'index.html': '<script type="module" src="./index.js"></script>',
+      'index.js': 'export {}',
+      ...Object.fromEntries(names.map((name) => [`assets/${name.replace(/-$/, '')}-abc.js`, 'export {}'])),
+    });
+    expect(checkWebBundle({ ...files(groups), requireAsyncGroups: true }).violations).toEqual([]);
+    expect(checkWebBundle({ ...files(groups.slice(1)), requireAsyncGroups: true }).violations).toEqual(["dist/ missing expected async chunk group 'pixi'"]);
+    expect(checkWebBundle({ ...files([]), requireAsyncGroups: true }).violations).toHaveLength(groups.length);
+    expect(checkWebBundle({ ...files([]), requireAsyncGroups: false }).ok).toBe(true);
+  });
+
   it('passes a clean fixture and allows ws:// / wss:// URLs without false positives', () => {
     const { rootDir, distDir } = makeFixture({
       'index.html': `<!doctype html><html><head>

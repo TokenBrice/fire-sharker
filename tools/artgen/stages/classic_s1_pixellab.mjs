@@ -52,7 +52,8 @@ const image = (key, subject, w, h, colors, seed) => ({
   },
 });
 
-const JOBS = [
+// Reads the reference tiles, so only a real run builds the list.
+const buildJobs = () => [
   tileset('sand_rock', 15, {
     upper_description: 'top-down 16-bit arcade pixel art raised flat-topped plateau of terracotta ochre sandstone rock, large flat angular slabs with straight fractured edges, flat sunlit top surface',
     transition_description: 'stepped vertical sandstone cliff wall dropping down to the sand, bright lit rim along the top edge, dark terracotta cliff face below, hard dark shadow cast onto the sand to the lower right',
@@ -126,11 +127,11 @@ function spentSoFar() {
   return n;
 }
 
-export { JOBS, image, spentSoFar };
+export { buildJobs, image, spentSoFar };
 
 if (isMain(import.meta.url, { positionals: true })) {
   const only = process.argv.slice(2);
-  const todo = JOBS.filter((j) => (!only.length || only.includes(j.cacheKey)));
+  const todo = buildJobs().filter((j) => (!only.length || only.includes(j.cacheKey)));
   // Reserve budget for every requested job up front, then run them concurrently.
   let reserved = spentSoFar();
   const runs = [];

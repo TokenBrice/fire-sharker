@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { checkFrame, computeMetrics, frameTag, type RgbaImage } from '../../tools/gfx/metrics.mjs';
+import { checkFrame, computeMetrics, frameTag, manifestProblems, type RgbaImage } from '../../tools/gfx/metrics.mjs';
 import { decodePng, encodePng, resampleNearest } from '../../tools/gfx/png.mjs';
 
 /** Build a w×h image from a per-pixel colour function. */
@@ -123,6 +123,26 @@ describe('gfx --assert checks (plan §3.3 tests 1-4)', () => {
     }
   });
 
+  it('refuses --match=value instead of dropping --assert', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gfx-inline-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'core-s2-mid-canvas.png'), encodePng(image(1, 1, () => WHITE)));
+    const run = (...args: string[]) => spawnSync(process.execPath,
+      ['--no-warnings', '--permission', '--allow-fs-read=*', 'tools/gfx/metrics.mjs', dir, ...args], { encoding: 'utf8' });
+    const inline = run('--match=mid-canvas', '--assert');
+    expect(inline.status, inline.stderr).toBe(2);
+    expect(inline.stderr).toContain('write --match <value>');
+    expect(run('--match', 'mid-canvas', '--assert').status).toBe(1);
+  });
+
+  it('manifestProblems reports nothing for a directory without a manifest', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gfx-problems-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    expect(manifestProblems([join(dir, 'a-canvas.png')], [dir], () => true)).toEqual([]);
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ frames: [{ name: 'b', files: ['b-canvas.png'] }] }));
+    expect(manifestProblems([join(dir, 'a-canvas.png')], [dir], () => true)).toHaveLength(2);
+  });
+
   it('--assert holds a captured directory to its manifest', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gfx-manifest-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
@@ -238,6 +258,7 @@ describe('sheet and compare command lines', () => {
     for (const pairs of ['../x', '../x:y', 'x:../y', 'a/b:c', 'x']) expect(run('--pairs', pairs).status, pairs).toBe(2);
     expect(run('--pairs', '../x:y').stderr).toContain('invalid --pairs entry');
     expect(run('--piars', 'a:b').status).toBe(2);
+    expect(run('--title=x').stderr).toContain('write --title <value>');
   });
 
   it('sheet slices a committed pack without loading Vite and validates --bg', () => {

@@ -1928,7 +1928,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
 // CLI Entry (guarded with fileURLToPath)
 // ─────────────────────────────────────────────────────────────────────────────
 
-if (isMain(import.meta.url, { flags: ['--check', '--generate', '--compose-bosses', '--qa', '--force'], values: ['--only'] })) {
+if (isMain(import.meta.url, { flags: ['--check', '--generate', '--compose-bosses', '--qa', '--force'], inline: ['--only'] })) {
   const args = new Set(process.argv.slice(2));
   const check = args.has('--check');
   const generate = args.has('--generate');

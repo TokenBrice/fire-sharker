@@ -16,7 +16,7 @@ const palette = loadUnitsPalette(resolve(ROOT, 'assets/palettes/units.json'));
 
 const args = { out: resolve(ROOT, 'agents/graphics-review/rollout/u4'), prefix: '', only: 'all' };
 
-if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
+if (isMain(import.meta.url, { values: ['--out', '--prefix', '--only'] })) { // body not indented, to keep blame on this one-off script
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--out') args.out = resolve(process.argv[++i]);

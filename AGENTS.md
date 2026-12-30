@@ -42,7 +42,7 @@ Run `pnpm verify:fast` per wave, `pnpm verify:v1` before landing or pushing, and
 
 - Run `pnpm sim:probe` for headless stage metrics (JSONL, deterministic). `-- --list` prints valid ids; e.g. `pnpm sim:probe -- --stage classic_s1 --seeds 7,8 --bot average --weapon wpn_flamer`, or `--campaign core|classic --ticks 2000` to sweep stages. Run `node scripts/sim-probe.mjs` directly when piping JSONL, because pnpm prints a banner to stdout. Never create throwaway Vitest configs.
 - Run `pnpm balance:sweep` for any balance change (D-078) and `pnpm balance:probe` for boss build comparisons. See the [required arguments](docs/verification.md#probes-visuals-and-freezes).
-- Run `pnpm build` then `pnpm gfx:capture` for rendered evidence. See the [gfx README](tools/gfx/README.md). Capture ignores `PLAYWRIGHT_PORT`: pass its own `--port` (default `4195`; `4173` is refused). It exits non-zero on a busy port, a missing frame or a `dist/` older than `index.html`, `vite.config.ts`, `src/`, `assets/` or `public/`; read the `manifest.json` it writes.
+- Run `pnpm build` then `pnpm gfx:capture` for rendered evidence. See the [gfx README](tools/gfx/README.md). Capture uses `--port`, then `PLAYWRIGHT_PORT`, then `4195` (`4173` is always refused); give parallel captures distinct `--port`s. It exits non-zero on a busy port, a missing frame or a `dist/` older than `index.html`, `vite.config.ts`, `src/`, `assets/` or `public/`; read the `manifest.json` it writes.
 - Set `PLAYWRIGHT_PORT` to the port from your brief (or another free one) for every Playwright run, including `pnpm test:smoke` and `pnpm verify:fast`. Use `--project=chromium` when calling Playwright directly.
 
 ## Scratch, decisions and plans

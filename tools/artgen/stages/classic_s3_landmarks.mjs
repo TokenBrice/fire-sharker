@@ -319,7 +319,8 @@ function pixellab(type, rawRel, pal, shadow) {
 }
 
 const coded = (type, img) => ({ type, img, rawSource: 'coded:tools/artgen/stages/classic_s3_landmarks.mjs' });
-export const LANDMARKS = [
+// Reads the raw PixelLab cache, so only a real run builds the list.
+export const buildLandmarks = () => [
   pixellab('stilt_huts', 'k3_lm_huts/raw_2.png', 'huts', LANDMARK_SHADOW_TIERS.medium),
   pixellab('palms_a', 'k3_lm_palms/raw_0.png', 'palms', LANDMARK_SHADOW_TIERS.lowMed),
   pixellab('palms_b', 'k3_lm_palms/raw_9.png', 'palms', LANDMARK_SHADOW_TIERS.lowMed),
@@ -334,9 +335,10 @@ export const LANDMARKS = [
 
 // ── pack ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 if (isMain(import.meta.url, {})) {
+  const landmarks = buildLandmarks();
   const PAD = 2;
   let x = PAD, y = PAD, rowH = 0, W = 0;
-  const placed = LANDMARKS.map((s) => {
+  const placed = landmarks.map((s) => {
     if (x + s.img.width + PAD > 256) { x = PAD; y += rowH + PAD; rowH = 0; }
     const at = { x, y };
     x += s.img.width + PAD; rowH = Math.max(rowH, s.img.height); W = Math.max(W, x);
@@ -344,7 +346,7 @@ if (isMain(import.meta.url, {})) {
   });
   const H = y + rowH + PAD;
   const sheet = canvas(W, H);
-  LANDMARKS.forEach((s, k) => {
+  landmarks.forEach((s, k) => {
     for (let r = 0; r < s.img.height; r++) sheet.data.set(s.img.data.subarray(r * s.img.width * 4, (r + 1) * s.img.width * 4), ((placed[k].y + r) * W + placed[k].x) * 4);
   });
   const colours = (im) => { const set = new Set(); for (let i = 0; i < im.data.length; i += 4) if (im.data[i + 3] === 255) set.add(im.data[i] << 16 | im.data[i + 1] << 8 | im.data[i + 2]); return set.size; };
@@ -353,7 +355,7 @@ if (isMain(import.meta.url, {})) {
     generator: 'tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded)',
     image: 'landmarks.png',
     note: 'Decorative Classic Stage 3 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150) toward the lower-right; sea pieces carry a baked foam ring. Not wired yet: map anchors v8_landmark_s3_<type> are expected to resolve to v8p_lm_s3_<type>.',
-    sprites: LANDMARKS.map((s, k) => ({
+    sprites: landmarks.map((s, k) => ({
       id: `v8p_lm_s3_${s.type}`, x: placed[k].x, y: placed[k].y, w: s.img.width, h: s.img.height, anchorX: 0, anchorY: 0,
       layer: 'L0_Terrain', pixelScale: 1, silhouette: false, tags: ['landmark', 'decorative', 'classic_s3', s.type],
       rawSource: s.rawSource, colors: colours(s.img),

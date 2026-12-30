@@ -1,3 +1,5 @@
+import type { RgbaImage } from '../../gfx/metrics.mjs';
+
 export interface ApplyNb3BossOptions {
   checkOnly?: boolean;
   maxHullColors?: number;
@@ -13,3 +15,17 @@ export interface ApplyNb3BossResult {
 }
 
 export function applyNb3BossPack(packName: string, opts?: ApplyNb3BossOptions): ApplyNb3BossResult;
+
+export interface OverlaidPack {
+  png: Buffer;
+  manifestText: string;
+  manifest: {
+    imageSha256: string;
+    sprites: Array<{ id: string; x: number; y: number; w: number; h: number; [field: string]: unknown }>;
+    [field: string]: unknown;
+  };
+  sheet: RgbaImage;
+}
+
+/** Paints the committed `nb3_sources` into a boss builder's `buildPack()` result, in memory. */
+export function overlayNb3Sources(packName: string, pack: { png: Uint8Array; manifestText: string }): OverlaidPack;

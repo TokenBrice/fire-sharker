@@ -91,7 +91,7 @@ describe('generator command lines', () => {
 
   it('finds unknown flags, missing values and stray arguments', () => {
     const spec = { flags: ['--build'], values: ['--only'], optional: ['--preview'] };
-    expect(flagProblem(['--build', '--only', 'a', '--preview', '--', '--only=b'], spec)).toBeNull();
+    expect(flagProblem(['--build', '--only', 'a', '--preview', '--', '--only', 'b'], spec)).toBeNull();
     expect(flagProblem(['--check'], spec)).toContain('--check is not supported');
     expect(flagProblem(['--biuld'], spec)).toBe('unknown flag --biuld');
     expect(flagProblem(['--only', '--build'], spec)).toBe('--only needs a value');
@@ -99,10 +99,40 @@ describe('generator command lines', () => {
     expect(flagProblem(['stray'], { positionals: true })).toBeNull();
   });
 
+  it('accepts --flag=value only for flags listed as inline', () => {
+    const spec = { flags: ['--build'], values: ['--only'], optional: ['--preview'], inline: ['--group'] };
+    expect(flagProblem(['--group=a=b', '--build'], spec)).toBeNull();
+    expect(flagProblem(['--group=a', '--only=b'], spec)).toBe('write --only <value>, not --only=b');
+    expect(flagProblem(['--preview=b'], spec)).toBe('write --preview <value>, not --preview=b');
+    expect(flagProblem(['--only='], spec)).toBe('write --only <value>, not --only=');
+    for (const args of [['--group', 'a'], ['--group='], ['--group']]) expect(flagProblem(args, spec)).toBe('--group needs a value: write --group=<value>');
+    expect(flagProblem(['--build=1'], spec)).toBe('unknown flag --build=1');
+    expect(flagProblem(['--group=a'], { inline: ['--group'], values: ['--group'] })).toBeNull();
+  });
+
+  it('refuses the flag form a tool does not read, before writing anything', () => {
+    for (const [tool, ...args] of [
+      ['tools/spritegen/buildC5Boss.ts', '--studies=/tmp/x'],
+      ['tools/spritegen/buildCoreS5Boss.ts', '--sheet=/tmp/x'],
+      ['tools/uiart/build_r2_presentation.mjs', '--check', '--only', 'bezels'],
+    ] as const) {
+      const result = readOnly(tool, ...args);
+      expect(result.status, `${tool}: ${result.stderr}`).toBe(2);
+      expect(result.stderr).toContain('write --');
+    }
+    const only = readOnly('tools/uiart/build_r2_presentation.mjs', '--check', '--only=bezels');
+    expect(only.status, only.stderr).toBe(0);
+  }, 60_000);
+
   it('refuses an unsupported --check before writing anything', () => {
     const tools = [
       'tools/artgen/pixellab_w1a_core_s1.mjs', 'tools/uiart/build_ui_art.mjs',
       'tools/spritegen/buildS2Air.ts', 'tools/spritegen/buildC8Boss.ts',
+      'tools/artgen/build_app_icons.mjs', 'tools/artgen/stages/classic_s1_pixellab.mjs', 'tools/artgen/stages/classic_s3_landmarks.mjs',
+      'tools/pixelmask/render-sheets.mjs', 'tools/pixelmask/render-c-small-sheets.mjs', 'tools/pixelmask/render-s2-small-sheets.mjs',
+      'tools/pixelmask/v7-planes-jets/capture-coop.mjs', 'tools/pixelmask/v7-planes-jets/sheets.mjs',
+      'tools/spritegen/sheetCFort.ts', 'tools/spritegen/sheetCRail.ts', 'tools/spritegen/sheetCSeaAir.ts',
+      'tools/spritegen/units/bossC1/preview.ts', 'tools/spritegen/units/bossC1/studies.ts',
       ...readdirSync('tools/pixelmask').filter((f) => /^compile.*\.mjs$/.test(f)).map((f) => `tools/pixelmask/${f}`),
     ];
     for (const tool of tools) {
@@ -120,7 +150,8 @@ describe('generator command lines', () => {
 
   it('imports generators without running them', () => {
     const urls = ['spritegen/buildS2Air.ts', 'spritegen/buildC8Boss.ts', 'pixelmask/compile.mjs', 'pixelmask/compile-v7-planes-props.mjs',
-      'uiart/build_ui_art.mjs', 'uiart/build_title_art.mjs', 'uiart/build_overhaul_icons.mjs', 'tilegen/stage/build.mjs', 'gfx/sheet.mjs', 'gfx/compare.mjs']
+      'uiart/build_ui_art.mjs', 'uiart/build_title_art.mjs', 'uiart/build_overhaul_icons.mjs', 'tilegen/stage/build.mjs', 'gfx/sheet.mjs', 'gfx/compare.mjs',
+      'artgen/stages/classic_s1_pixellab.mjs', 'artgen/stages/classic_s3_landmarks.mjs', 'artgen/build_app_icons.mjs']
       .map((f) => new URL(`../../tools/${f}`, import.meta.url).href);
     const result = readOnly('--input-type=module', '-e', `for (const u of ${JSON.stringify(urls)}) await import(u);`);
     expect(result.status, result.stderr).toBe(0);

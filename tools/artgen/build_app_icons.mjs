@@ -29,7 +29,7 @@ const MASTER_RGBA = resolve(MASTER_DIR, 'icon-1024.png');
 const MASTER_MASKABLE = resolve(MASTER_DIR, 'icon-maskable-1024.png');
 const MASTER_SVG = resolve(MASTER_DIR, 'icon.svg');
 
-if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 for (const req of [MASTER_RGBA, MASTER_MASKABLE, MASTER_SVG]) {
   if (!existsSync(req)) {
     throw new Error(`Missing master icon asset: ${req}`);

@@ -230,7 +230,7 @@ function parseArgs(argv) {
   return args;
 }
 
-if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
+if (isMain(import.meta.url, { values: ['--out', '--family', '--compare-out', '--ref-dir'] })) { // body not indented, to keep blame on this one-off script
 const args = parseArgs(process.argv);
 mkdirSync(args.outDir, { recursive: true });
 const palette = loadUnitsPalette(PALETTE_PATH);
