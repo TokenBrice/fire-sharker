@@ -118,9 +118,9 @@
   display: grid;
   justify-items: start;
   gap: 4px;
+  /* Never steal left-thumb steering drags; AudioEngine unlocks via window capture on any touch. */
   pointer-events: none;
 }
-.fs-slim-alerts button { pointer-events: auto; }
 .fs-slim-hud:is([data-near=threat],[data-near=plane]) { opacity: .48; transition: none; }
 
 /* A gesture owns its pointer until lift, even after crossing a button. */

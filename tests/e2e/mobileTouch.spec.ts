@@ -118,7 +118,7 @@ test('cover screen supports manual fire and refit picks', async ({ page }) => {
   await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
   await page.getByTestId('open-options').tap();
   await page.getByTestId('options-autofire').tap();
-  await expect(page.getByTestId('options-autofire')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('options-autofire')).toHaveAttribute('aria-checked', 'false');
   await page.getByTestId('options-close').tap();
   await page.evaluate(() => {
     const game = window.__FIRE_SHARKER__!;
