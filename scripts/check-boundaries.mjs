@@ -96,6 +96,8 @@ const READONLY_SIM_VALUE_ALLOWLIST = new Set([
   ...CONTENT_SIM_VALUES,
   'src/sim/math/rng.ts',
   'src/sim/state/pilotStats.ts',
+  'src/sim/state/poolQueries.ts',
+  'src/sim/state/worldTypes.ts',
 ]);
 
 const READONLY_POOL_VALUES = new Set([
