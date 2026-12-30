@@ -97,7 +97,7 @@ describe('freeze CLI', () => {
     expect(result.status).toBe(2);
   });
 
-  it('refuses to write changed pins when the manifest omits imageSha256', () => {
+  it.each(["dir: 'core-s7-units'", '"dir"  :\n    "core-s7-units"'])('finds the owner for %s and refuses writes without imageSha256', dirProperty => {
     // The CLI resolves the repository relative to its own URL, independent of cwd.
     const cwd = mkdtempSync(join(tmpdir(), 'fs-freeze-'));
     try {
@@ -114,7 +114,8 @@ describe('freeze CLI', () => {
       mkdirSync(join(cwd, 'tests/render'), { recursive: true });
       const target = join(cwd, 'tests/render/artBibleUnitPacks.test.ts');
       const old = 'a'.repeat(64);
-      const source = `const PACKS = [{ dir: '${pack}', manifest: '${old}', image: '${old}' }];`;
+      const source = `const PACKS = [{ ${dirProperty}, manifest: '${old}', image: '${old}' }];`;
+      writeFileSync(join(cwd, 'tests/render/artBibleOther.test.ts'), `const PACKS = []; // dir: '${pack}'`);
       writeFileSync(target, source);
       const result = spawnSync(process.execPath, ['scripts/freeze.mjs', 'art', '--pack', pack, '--write'], { cwd, encoding: 'utf8' });
       if (result.error) throw result.error;

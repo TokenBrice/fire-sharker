@@ -30,7 +30,7 @@ Sim sockets (read-only, `src/content/classic/bosses/c10MegaFortress.ts`):
 
 Core attacks leave the origin, which is where the furnace grate sits, at the foot of the keep's front wall. The test checks these sockets against both the sim definition and the generator's `SOCKETS`.
 
-## Legacy mapping (all 17 `CLASSIC_C10_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 17 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

@@ -31,7 +31,7 @@ Sim sockets (read-only, `src/content/classic/bosses/c9HovercraftTrio.ts`):
 
 The test pins all of these against the sim and the generator.
 
-## Legacy mapping (all 18 `CLASSIC_C9_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 18 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

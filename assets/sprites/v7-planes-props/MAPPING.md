@@ -31,7 +31,7 @@ Hull sprites carry `silhouette: true` (solid air shadow); prop sprites do not.
   highlights to `#d8d6cc`) with gleaming solar-brass engine cowls, dorsal spine, canisters, and warm amber visor
   (`brass_bronze`, `marking_yellow`, 0 blue pixels matching D-098). P2 is pale naval-steel armor with rich teal-cyan
   engine cowls/trim and a darkened outer keyline (`#0b0d1a` / `#303d52` / `#1a4a64`) for C9 snow contrast (D-104).
-- Both aircraft keep exact 0-px P1↔P2 alpha parity (verified by `artBible.test.ts` and `build_nb3_planes.mjs --check`).
+- Both aircraft keep exact 0-px P1↔P2 alpha parity (verified by `artBibleUnitPacks.test.ts` and `build_nb3_planes.mjs --check`).
 
 ## Prop discs (attach points, px from hull anchor, per bank)
 

@@ -24,7 +24,7 @@ Pack-wide properties:
 Sim sockets (read-only, `src/content/classic/bosses/c4RailDome.ts`): core (0,-8) · radiator banks (sim `armor_*`) (±36,-10) ·
 rail cannons (±26,44) · gun car (72,8), sliding 0–34 px south. The test checks them against the sim and the generator.
 
-## Legacy mapping (all 21 `CLASSIC_C4_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 21 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|
@@ -44,4 +44,4 @@ Rig-only sprites: `v8b_c4_crown_0..4`, `v8b_c4_bank_wreck_l/_r`, `v8b_c4_gun_car
 `v8b_c4_trestle`, `v8b_c4_{hull,trestle,wreck}_sil` and the FX frames (`smoke`, `soot`, `bigsmoke`, `bigsoot`, `steam`, `fire`,
 `bigfire`, `spark`, `lamp_*`, `glow_*`).
 
-QA gate: `tests/render/c4BossArtBible.test.ts` (pinned manifest and sheet hashes).
+QA gate: `tests/render/artBibleClassicBosses.test.ts` (pinned manifest and sheet hashes).

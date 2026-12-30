@@ -10,7 +10,7 @@ and the south walls show.
 
 Sim sockets (read-only, `src/content/classic/bosses/c2Gantry.ts`): core (0,-16), turrets (±52,-30), lower casemates (±52,42), crawler (0,72).
 
-## Legacy mapping (all 19 `CLASSIC_C2_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 19 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

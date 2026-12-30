@@ -59,7 +59,7 @@ Sector 5 has a central crevasse at x 112..158. The tracks sit at x ±87, so they
 | boss_s5_shutter_left / _right | v8b_s5_shutter_l / _r | 18×32 |
 | boss_s5_hulk_split | v8b_s5_wreck (whole broken hull) | 234×196 |
 
-This covers all 22 legacy ids that `bakeBossS5Sprites2x` produces. The rig is
+This covers all 22 legacy `boss_s5_*` ids. The rig is
 `src/render/bossVisualsCore/s5CryoCarrier.ts`. It uses `v8b_s5_pylon_wreck` for dead pylons.
 
 ## Overlay-only sprites
@@ -95,4 +95,4 @@ In the spec, the mirrors and the pump carry the non-atlas `liveSpriteId` `v8b_s5
 so the renderer's static part pass skips them. The counter-lance (`turret_rr`) keeps its aiming mortar frames and the
 Blizzard Turbine (`pylon_r`) keeps `v8b_s5_pylon_r` / `v8b_s5_pylon_wreck`.
 
-The QA gate is `tests/render/coreS5BossArtBible.test.ts`. It pins the SHA-256 hashes of the sheet and the manifest.
+The QA gate is `tests/render/artBibleCoreBosses.test.ts`. It pins the SHA-256 hashes of the sheet and the manifest.

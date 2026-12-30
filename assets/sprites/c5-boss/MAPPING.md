@@ -24,7 +24,7 @@ Sim sockets (read-only, `src/content/classic/bosses/c5HoverTank.ts`): core (0,2)
 to (±62,4). The pods glide in two deep slide channels cut across the deck, so they sit on the hull at every point of
 their travel. The test pins all of these against the sim definition.
 
-## Legacy mapping (all 19 `CLASSIC_C5_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 19 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

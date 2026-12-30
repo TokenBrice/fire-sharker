@@ -47,7 +47,8 @@ export function packSheet<T extends { readonly frame: Frame }>(
     if (at.size) newShelf();
     // Array.prototype.sort is stable, so equal heights keep their input order.
     for (const it of sort === 'height' ? [...group].sort((a, b) => b.frame.h - a.frame.h) : group) {
-      if (x + it.frame.w > width) newShelf();
+      if (it.frame.w > width) throw new Error(`packSheet: frame width ${it.frame.w} exceeds sheet width ${width}`);
+      if (x > 0 && x + it.frame.w > width) newShelf();
       at.set(it, { it, x, y });
       x += it.frame.w + gap;
       rowH = Math.max(rowH, it.frame.h);

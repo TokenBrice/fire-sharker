@@ -12,7 +12,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer
 const list = (...args) => git('ls-files', '-z', ...args).split('\0').filter(Boolean);
 const roots = /^(src|assets|public|scripts|tools|server|src-tauri)\//;
 const suite = /^tests\/([\s\S]+)\.test\.tsx?$/;
-const slow = /^tests\/(sim\/(classicCampaignLive|campaignClear|v07Balance|pacingDeadAir|pacingInvariants|overhauls\/flamer|determinism)|content\/(classicStages.*Live|classicStages[16]to|budgets))/;
+const slow = /^tests\/(sim\/(classicCampaignLive|campaignClear(?:Mastered)?|campaignContracts|v07Balance|pacingDeadAir|pacingInvariants|overhauls\/flamer|determinism)|content\/(classicStages.*Live|classicStages[16]to|budgets))/;
 const golden = 'tests/sim/determinism.test.ts';
 const smoke = 'PLAYWRIGHT_PORT=<port> pnpm test:smoke';
 const audit = 'CLASSIC_MIX_AUDIT=1 pnpm exec vitest run tests/audio/classicMix.test.ts';
@@ -86,8 +86,10 @@ function reverseImports(files) {
 const freeze = 'sim/v07Freeze';
 const rules = [
   [/^src\/sim\//, 'sim/v07Freeze sim/replay sim/determinism', 'pnpm freeze:sim if pins shift'],
-  [/^src\/sim\/systems\/(?:combat[^/]*|weapons\/[^/]+)\.ts$/, 'audio/effectRouting'],
+  [/^src\/sim\/systems\/(?:combat(?:\/.+|[^/]*)|weapons\/.+)\.ts$/, 'audio/effectRouting'],
+  [/^src\/sim\/systems\/combat(?:\/.+|[^/]*)\.ts$/, 'sim/hitboxContract'],
   [/^src\/content\//, 'sim/v07Freeze content/contentHashCoverage content/v07Catalog sim/determinism', 'pnpm balance:sweep for balance changes'],
+  [/^src\/render\/(?:renderer\.ts$|pipeline\/)/, 'content/enemyHitGeometry'],
   [/^src\/render\//, 'render/rendererFoundations', smoke + ' and pnpm gfx:capture'],
   [/^src\/(app\/|App\.tsx$)/, 'app/gameController', smoke],
   [/^src\/(ui\/|main\.tsx$|index\.css$)/, 'ui/arcadeUi ui/v07UiPolish', smoke + ' and owning E2E spec'],
@@ -118,7 +120,10 @@ const rules = [
   [/^tools\/(spritegen|pixelmask)\//, 'render/artBible* tools/nb3Bridge', 'Run the owning sprite build with --check'],
   [/^tools\/spritegen\/buildCoreBossDossiers7to10\.ts$/, 'ui/arcadeUi'],
   [/^tools\/gfx\/capture\.mjs$/, 'tools/gfxCapture tools/arenaCapture'],
-  [/^tools\/(artgen|uiart|gfx|simsize|reference|p1e)\//, 'tools/nb3Bridge tools/gfxMetrics', 'Run the owning generator with --check where supported'],
+  [/^tools\/artgen\/(?:w3bTileHelpers|pixellab_w3b_[^/]+)\.mjs$/,
+    'tools/pixellab tools/pngCheck tools/tilegen* render/stageTiles render/coreStageTiles render/artBibleClassicKits render/classicS6Terrain render/bulletContrast',
+    'node tools/artgen/pixellab_w3b_terrain_polish.mjs --check'],
+  [/^tools\/(artgen|uiart|gfx|simsize|reference)\//, 'tools/nb3Bridge tools/gfxMetrics', 'Run the owning generator with --check where supported'],
   [/^tools\/simsize\//, 'content/enemyHitGeometry'],
   [/^tools\/uiart\//, 'ui/titleArtManifest ui/r2Presentation ui/v8PolishP6'],
   [/^tools\/uiart\/build_pixel_font\.py$/, 'content/refitCardText'],

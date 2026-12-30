@@ -25,7 +25,7 @@ Pack-wide properties:
 Sim sockets (read-only, `src/content/classic/bosses/c6SuperBomber.ts`): core (0,10); outer leading-edge guns (±84,14);
 inner trailing-edge guns (±48,-16). The test checks them against both the sim definition and the generator's `SOCKETS`.
 
-## Legacy mapping (all 16 `CLASSIC_C6_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 16 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

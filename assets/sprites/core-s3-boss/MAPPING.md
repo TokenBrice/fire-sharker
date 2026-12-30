@@ -29,9 +29,9 @@ Pack-wide properties:
 - Oblique lift is 0.4 screen px per model px of height. Every roof is placed by its screen position, so parts land on their sim sockets.
 
 Sim sockets (read-only, `src/content/bosses.ts`): core (0,0) r20 · turrets fl (-28,20) · fr (28,20) · rl (-28,-20) · rr (28,-20), r12.
-`tests/render/coreS3BossArtBible.test.ts` checks them against the sim, the rig and the generator.
+`tests/render/artBibleCoreBosses.test.ts` checks them against the sim, the rig and the generator.
 
-## Legacy mapping (all 20 `boss_s3_*` ids of `SECTOR_3_SPRITE_IDS`)
+## Legacy mapping (all 20 `boss_s3_*` ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

@@ -71,4 +71,4 @@ colours (machine total stays 24).
 The hammer and the harpoon read differently at a glance: a wide blunt block against a narrow fork. Offsets are
 `V8_S4_PROWS` / `V8_S4_FIN_Y` in the rig.
 
-Runtime rig: `src/render/bossVisualsCore/s4Leviathan.ts` (`withV8CoreS4`). It always wraps the legacy spec.
+`BOSS_S4_VISUAL_SPEC` in `src/render/bossVisualsCore/s4Leviathan.ts` uses `v8S4Overlay` for the rig.

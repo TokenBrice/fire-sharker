@@ -91,38 +91,51 @@ function extractBalancedBlock(src, openIdx, openChar, closeChar) {
   throw new Error(`Unclosed ${openChar}...${closeChar} block starting at index ${openIdx}`);
 }
 
+// A moved declaration must fail here, before a partial pack list can be written.
+function requiredIndex(src, token, from, name) {
+  const index = src.indexOf(token, from);
+  if (index < 0) throw new Error(`genStagePacks: missing "${token}" while reading ${name}`);
+  return index;
+}
+
+function readTable(file, name, array = false) {
+  const src = readFileSync(path.join(ROOT, file), 'utf8');
+  const decl = new RegExp(`^(?:export )?const ${name}\\b[^=;]*=\\s*`, 'm').exec(src);
+  if (!decl) throw new Error(`genStagePacks: missing declaration for ${name} in ${file}`);
+  const start = decl.index + decl[0].length;
+  const open = array ? '[' : '{';
+  if (src[start] !== open) throw new Error(`genStagePacks: expected "${open}" after ${name} assignment in ${file}`);
+  return extractBalancedBlock(src, start, open, array ? ']' : '}');
+}
+
+function nonEmpty(out, name) {
+  if (!Object.keys(out).length) throw new Error(`genStagePacks: parsed no entries from ${name}`);
+  return out;
+}
+
 /** Parse `ENEMY_SPRITES` (enemyId -> legacy sprite id) from renderer.ts. */
 export function readEnemySpriteMap() {
-  const src = readFileSync(path.join(ROOT, 'src/render/renderer.ts'), 'utf8');
-  const decl = src.indexOf('export const ENEMY_SPRITES');
-  const open = src.indexOf('{', decl);
-  const block = extractBalancedBlock(src, open, '{', '}');
+  const block = readTable('src/render/renderer.ts', 'ENEMY_SPRITES');
   const out = {};
   for (const m of block.matchAll(/(enemy_[a-z0-9_]+)\s*:\s*'([a-z0-9_]+)'/g)) {
     out[m[1]] = m[2];
   }
-  return out;
+  return nonEmpty(out, 'ENEMY_SPRITES');
 }
 
 /** Parse `ENEMY_SPLIT_TURRETS` (enemyId -> turret sprite id) from renderer.ts. */
 export function readEnemySplitTurretMap() {
-  const src = readFileSync(path.join(ROOT, 'src/render/renderer.ts'), 'utf8');
-  const decl = src.indexOf('export const ENEMY_SPLIT_TURRETS');
-  const open = src.indexOf('{', decl);
-  const block = extractBalancedBlock(src, open, '{', '}');
+  const block = readTable('src/render/renderer.ts', 'ENEMY_SPLIT_TURRETS');
   const out = {};
   for (const m of block.matchAll(/(enemy_[a-z0-9_]+)\s*:\s*\{\s*id:\s*'([a-z0-9_]+)'/g)) {
     out[m[1]] = m[2];
   }
-  return out;
+  return nonEmpty(out, 'ENEMY_SPLIT_TURRETS');
 }
 
 /** Parse rig turret / linkedTurret / pulse / bank sprite ids per enemy from `V8_UNIT_RIGS` in v8Packs.ts. */
 export function readV8UnitRigSpriteTargets() {
-  const src = readFileSync(path.join(ROOT, 'src/render/sprites/v8Packs.ts'), 'utf8');
-  const decl = src.indexOf('export const V8_UNIT_RIGS');
-  const open = src.indexOf('{', src.indexOf('=', decl));
-  const block = extractBalancedBlock(src, open, '{', '}');
+  const block = readTable('src/render/sprites/v8Packs.ts', 'V8_UNIT_RIGS');
   const out = {};
   let i = 1;
   while (i < block.length - 1) {
@@ -148,15 +161,16 @@ export function readV8UnitRigSpriteTargets() {
     if (targets.length > 0) out[eid] = targets;
     i = objStart + entryBlock.length;
   }
-  return out;
+  return nonEmpty(out, 'V8_UNIT_RIGS');
 }
 
 /** Parse `huskKindForEnemyId` (enemyId -> legacy husk sprite id or `'none'`) from livingWorld.ts. */
 export function readEnemyHuskMap() {
   const src = readFileSync(path.join(ROOT, 'src/render/livingWorld.ts'), 'utf8');
-  const decl = src.indexOf('export function huskKindForEnemyId');
-  const switchIdx = src.indexOf('switch', decl);
-  const open = src.indexOf('{', switchIdx);
+  const name = 'huskKindForEnemyId';
+  const decl = requiredIndex(src, `export function ${name}`, 0, name);
+  const switchIdx = requiredIndex(src, 'switch', decl, name);
+  const open = requiredIndex(src, '{', switchIdx, name);
   const body = extractBalancedBlock(src, open, '{', '}');
   const out = {};
   let pending = [];
@@ -169,15 +183,12 @@ export function readEnemyHuskMap() {
       pending = [];
     }
   }
-  return out;
+  return nonEmpty(out, name);
 }
 
 /** Parse landmark pack directory per sector from `BUILTIN_KITS` in `src/render/terrain/stageTiles/registry.ts`. */
 export function readLandmarkPacksBySector() {
-  const src = readFileSync(path.join(ROOT, 'src/render/terrain/stageTiles/registry.ts'), 'utf8');
-  const decl = src.indexOf('const BUILTIN_KITS');
-  const arrStart = src.indexOf('[', src.indexOf('=', decl));
-  const arrBody = extractBalancedBlock(src, arrStart, '[', ']');
+  const arrBody = readTable('src/render/terrain/stageTiles/registry.ts', 'BUILTIN_KITS', true);
   const out = {};
   let depth = 0;
   let inStr = null;
@@ -212,7 +223,7 @@ export function readLandmarkPacksBySector() {
       const secMatch = kitBlock.match(/sectorId\s*:\s*'([a-z0-9_]+)'/);
       const lmDecl = kitBlock.indexOf('landmarks:');
       if (secMatch && lmDecl >= 0) {
-        const lmOpen = kitBlock.indexOf('{', lmDecl);
+        const lmOpen = requiredIndex(kitBlock, '{', lmDecl, 'BUILTIN_KITS landmarks');
         const lmBlock = extractBalancedBlock(kitBlock, lmOpen, '{', '}');
         const lmMatch = lmBlock.match(/assets\/sprites\/([a-z0-9_-]+)\/landmarks\.png/);
         if (lmMatch) out[secMatch[1]] = lmMatch[1];
@@ -224,7 +235,7 @@ export function readLandmarkPacksBySector() {
       depth--;
     }
   }
-  return out;
+  return nonEmpty(out, 'BUILTIN_KITS');
 }
 
 /** Read all existing pack manifests in `packs.json` order. */

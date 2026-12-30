@@ -83,7 +83,7 @@ unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains o
 
 ## Renderer contract
 
-`BOSS_S1_VISUAL_SPEC` in `src/render/bossVisuals.ts` is `withCoreS1V8(legacy)`, which always applies this rig:
+`BOSS_S1_VISUAL_SPEC` in `src/render/bossVisualsCore/s1Colossus.ts` uses `v8S1Overlay` for the rig.
 - The turrets aim (`aimsAtPlayer: true`).
 - The rig has no hull-bound shadow pieces: the overlay draws the shadow.
 - Track ruts are drawn at ±92.

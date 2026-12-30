@@ -21,7 +21,7 @@ function parse(source) {
   return file;
 }
 
-function initializer(source, name) {
+function initializer(source, name, optional = false) {
   const matches = [];
   function visit(node) {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) {
@@ -30,6 +30,7 @@ function initializer(source, name) {
     ts.forEachChild(node, visit);
   }
   visit(source);
+  if (optional && matches.length === 0) return undefined;
   if (matches.length !== 1 || !matches[0]) throw new Error(`Expected one ${name} initializer`);
   const value = matches[0];
   return ts.isAsExpression(value) ? value.expression : value;
@@ -67,14 +68,19 @@ export function readSimPins(contentText, goldenText) {
   return { content, sectors: goldens[0], classicStages: goldens[1] };
 }
 
-/** Pins of one pack: the row with `dir: '<pack>'` in the suite's single `PACKS` array literal. */
-export function readArtPins(sourceText, pack) {
-  const table = initializer(parse(sourceText), 'PACKS');
+function artRows(sourceText, pack, optional = false) {
+  const table = initializer(parse(sourceText), 'PACKS', optional);
+  if (!table) return []; // Some art-bible suites pin stage kits instead of packs.
   if (!ts.isArrayLiteralExpression(table)) throw new Error('Expected a PACKS array literal');
-  const rows = table.elements.map(properties).filter((row) => {
+  return table.elements.map(properties).filter((row) => {
     const dir = row.get('dir');
     return dir && ts.isStringLiteral(dir) && dir.text === pack;
   });
+}
+
+/** Pins of one pack in the suite's single PACKS array literal. */
+export function readArtPins(sourceText, pack) {
+  const rows = artRows(sourceText, pack);
   if (rows.length !== 1) throw new Error(`Expected one row for ${pack}`);
   return ['manifest', 'image'].map((name) => {
     const node = rows[0].get(name);
@@ -225,10 +231,7 @@ function findArtTest(pack) {
   const matches = readdirSync(resolve(ROOT, RENDER_TESTS))
     .filter((name) => /^artBible.*\.test\.ts$/.test(name))
     .map((name) => `${RENDER_TESTS}/${name}`)
-    .filter((path) => {
-      const source = read(path);
-      return source.includes('const PACKS') && source.includes(`dir: '${pack}'`);
-    });
+    .filter((path) => artRows(read(path), pack, true).length > 0);
   if (matches.length !== 1) {
     throw new Error(`No unique art pin test for ${pack}. Use a boss or unit pack with manifest/image pins; review stage and landmark pins manually.`);
   }

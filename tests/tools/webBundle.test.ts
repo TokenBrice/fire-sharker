@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkWebBundle, MAX_STARTUP_GZIP_BYTES } from '../../scripts/check-web-bundle.mjs';
-import { stripTilesetBuildMetadataPlugin } from '../../vite.config';
+import viteConfig, { stripTilesetBuildMetadataPlugin } from '../../vite.config';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const tempDirs: string[] = [];
@@ -36,6 +36,43 @@ afterEach(() => {
 });
 
 describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
+  it('makes circular warnings fatal in Rolldown and forwards other warnings', () => {
+    const options = viteConfig.build?.rolldownOptions;
+    expect(options?.checks?.circularDependency).toBe(true);
+    const onwarn = options?.onwarn;
+    if (!onwarn) throw new Error('Missing Rolldown warning handler');
+    const warn = vi.fn();
+    expect(() => onwarn({ code: 'CIRCULAR_DEPENDENCY', message: 'a -> b -> a' }, warn)).toThrow('a -> b -> a');
+    expect(() => onwarn({ message: 'Circular chunk: a -> b -> a' }, warn)).toThrow('Circular chunk');
+    const other = { code: 'OTHER', message: 'Unrelated warning' };
+    onwarn(other, warn);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(other);
+  });
+
+  it('rejects static cycles within lazy chunks, including re-exports and nested paths', () => {
+    const result = checkWebBundle(makeFixture({
+      'index.html': '<script type="module" src="./assets/index.js"></script>',
+      'assets/index.js': 'import("./a.js")',
+      'assets/a.js': 'export * from "./sub/b.js?hash"',
+      'assets/sub/b.js': 'import "../a.js#again"',
+    }));
+    expect(result.ok).toBe(false);
+    expect(result.violations).toHaveLength(1);
+    expect(result.violations[0]).toContain('Circular chunk dependency:');
+    expect(result.violations[0]).toContain('a.js');
+    expect(result.violations[0]).toContain('b.js');
+  });
+
+  it('allows shared dependencies and cycles broken by dynamic import', () => {
+    const result = checkWebBundle(makeFixture({
+      'index.html': '<script type="module" src="./assets/index.js"></script>',
+      'assets/index.js': 'import "./shared.js"; import "./a.js";',
+      'assets/a.js': 'import "./shared.js"; import("./index.js")',
+      'assets/shared.js': 'export {}',
+    }));
+    expect(result.violations).toEqual([]);
+  });
+
   it.each([
     '<html></html>',
     '<!--\n<script type="module" src="./assets/index.js"></script>\n-->',

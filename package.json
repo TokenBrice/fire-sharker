@@ -27,7 +27,7 @@
     "test:survival": "vitest run tests/sim/survivalInvariants.test.ts",
     "test:boss": "vitest run tests/sim/bossDismantle.test.ts",
     "test:coop": "vitest run tests/sim/coopContract.test.ts",
-    "test:campaign": "vitest run tests/sim/campaignClear.test.ts",
+    "test:campaign": "vitest run tests/sim/campaignClear.test.ts tests/sim/campaignClearMastered.test.ts tests/sim/campaignContracts.test.ts",
     "test:budgets": "vitest run tests/content/budgets.test.ts",
     "test:readability": "vitest run tests/render/readability.test.ts",
     "test:e2e": "playwright test",

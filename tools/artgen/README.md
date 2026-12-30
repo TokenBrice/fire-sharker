@@ -37,4 +37,4 @@ pays again, while an accepted job is recorded in `job.json` and resumed without 
 - `stages/*`: per-stage kits and landmarks. Tilegen configs and tests still import some, so check before moving any.
 - `run_*.mjs`, `build_terrain.mjs`, `build_s2_landmarks.mjs`, `build_core_s3_assets.mjs`, `build_sprites_and_evidence.mjs`: early passes, no `--check`.
 - Entry points use `isMain` from [`../gfx/cli.mjs`](../gfx/cli.mjs), so importing a script never runs it and a flag it does not support stops it before it writes.
-- `pixellab_w*.mjs`, `probe_w1e_16dir.mjs`: PixelLab wave lanes and the 16-direction probe. Some `--check` runs fail because later art replaced theirs.
+- `pixellab_w*.mjs` covers the historical PixelLab waves. Some `--check` runs fail because later art replaced theirs.

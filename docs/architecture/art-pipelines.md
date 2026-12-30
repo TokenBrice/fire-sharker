@@ -77,7 +77,7 @@ The later [P10 probe](../archive/plans/pixellab-p10-probe-verdict.md) rejected g
 * **Add a boss:**
   1. Build a Track L boss pack (`tools/spritegen/buildCoreS1Boss.ts` or `buildC4Boss.ts` as examples) and register it in `assets/sprites/packs.json`.
   2. Wire its `BossVisualSpec` and optional render-only `overlay(state, out)` hook under `src/render/bossVisualsCore/` or `src/render/bossVisualsClassic/` and `src/render/bossVisuals.ts`.
-  3. Add a per-boss art-bible test (`tests/render/*BossArtBible.test.ts`).
+  3. Add the boss to `PACKS` and test its rig in the matching suite under `tests/render/` (`artBibleClassicBosses.test.ts`, `artBibleCoreBosses.test.ts` for Core S1–S6, or `artBibleCoreS7toS10Bosses.test.ts`).
 * **Add a landmark:**
   1. Author or generate 1× landmark sprites locked to the stage palette, then run the unified 45° SE shadow pass (`tools/artgen/landmarkShadow.mjs`, `#0b0d1a @ 150`; see `tools/artgen/build_s2_landmarks.mjs` for an example) and emit `assets/sprites/<stage>-landmarks/{landmarks.png,manifest.json}`.
   2. Register the pack in `assets/sprites/packs.json` and the stage's `landmarks` block in `src/render/terrain/stageTiles/registry.ts`, place `v8_landmark_<type>` anchors in the stage's `tools/tilegen/stage/configs/<stage>.mjs`, and pin the hashes in `stageTiles.test.ts` / `coreStageTiles.test.ts`.

@@ -28,7 +28,7 @@ These are read-only, from `src/content/classic/bosses/c8Carrier.ts`, and the tes
 - core (0,2), radius 17: the centre lift over the hangar magazine.
 - four pop-up hatch silos at (±46,±58), radius 13: aircraft elevators lifting quad AA batteries.
 
-## Legacy mapping (all 16 `CLASSIC_C8_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 16 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

@@ -582,7 +582,7 @@ function floeDecal(size, salt) {
 }
 
 // ── Landmarks ───────────────────────────────────────────────────────────────────────────────────────────────────
-const SH_SNOW = { hex: '#0b4378', alpha: 178 }; // kit overlay pipe shadow (pinned by kitClassicS9.test.ts)
+const SH_SNOW = { hex: '#0b4378', alpha: 178 }; // kit overlay pipe shadow (pinned by artBibleClassicKits.test.ts)
 const SH_LM = { hex: LANDMARK_SHADOW_HEX, alpha: LANDMARK_SHADOW_ALPHA }; // a5 (#18): unified cool-neutral landmark shadow
 const SH_WATER = { hex: WATER[0], alpha: 170 };
 const SN3 = [SNOW[2], SNOW[4], SNOW[5]];

@@ -25,6 +25,7 @@ import {
   readEnemySplitTurretMap,
   readEnemySpriteMap,
   readLandmarkPacksBySector,
+  readV8UnitRigSpriteTargets,
 } from '../../tools/spritegen/genStagePacks.mjs';
 
 const ENEMY_IDS = new Set(['enemy_destroyer', 'enemy_rocket_battery']);
@@ -234,6 +235,24 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
       committedText,
       'assets/sprites/packs.json is out of date; run: node tools/spritegen/genStagePacks.mjs',
     ).toBe(derived.formatted);
+  });
+
+  it('genStagePacks finds every runtime unit rig sprite target', () => {
+    const parsed = readV8UnitRigSpriteTargets();
+    expect(Object.keys(parsed).length).toBeGreaterThan(0);
+    const expected: Record<string, string[]> = {};
+    for (const [id, rig] of Object.entries(V8_UNIT_RIGS)) {
+      if (!rig) continue;
+      const targets: string[] = [];
+      if (rig.turret) targets.push(rig.turret);
+      if (rig.linkedTurret) targets.push(rig.linkedTurret);
+      if (rig.pulse) {
+        for (let i = 0; i < rig.pulse.count; i++) targets.push(rig.pulse.base + i);
+      }
+      if (rig.bank) targets.push(rig.bank.from, rig.bank.base + 'bp1', rig.bank.base + 'bm1');
+      if (targets.length) expected[id] = targets;
+    }
+    expect(parsed).toEqual(expected);
   });
 
   it('genStagePacks source parsers agree 100% with runtime ENEMY_SPRITES, ENEMY_SPLIT_TURRETS, huskKindForEnemyId, and landmark kits', () => {

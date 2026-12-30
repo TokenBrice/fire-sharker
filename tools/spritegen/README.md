@@ -26,8 +26,9 @@ lit rims / dark creases at part edges → shadow-side outline (`#0b0d1a`) → si
 The builders share one sheet packer and pack writer (`pack.ts`); its layout is part of every committed sheet.
 
 Unit, boss, and landmark mesh definitions live under `units/`; direction frames re-render the rotated mesh so the
-top-left key light stays consistent in every frame. Packs are registered in `assets/sprites/packs.json`. QA & hash pins live in `tests/render/artBible.test.ts` and the per-boss
-`*BossArtBible.test.ts` suites (`pnpm freeze:art -- --pack <id> [--write]`).
+top-left key light stays consistent in every frame. Packs are registered in `assets/sprites/packs.json`. The `PACKS` tables in
+`tests/render/artBibleUnitPacks.test.ts`, `artBibleClassicBosses.test.ts`, `artBibleCoreBosses.test.ts` and
+`artBibleCoreS7toS10Bosses.test.ts` hold the unit and boss hash pins (`pnpm freeze:art -- --pack <id> [--write]`).
 
 ## PixelLab API limits
 

@@ -5,7 +5,7 @@ a plain build drops the `nb3_sources/` art; models in `tools/spritegen/units/c/`
 underframe in `units/c/railParts.ts`; roster and mapping in `units/c/roster.ts`). Contact sheets:
 `node tools/spritegen/sheetCRail.ts --crop` (sand, metal deck and snow, coupled train on a track). All sprites are
 `pixelScale` 1, ids `v8l_*`, conventions as in `s2-ground/MAPPING.md` (art faces down; 16-frame sets `d00` up,
-clockwise, the legacy id resolves to `d08`). Test: `tests/render/cRailPack.test.ts` (rules + hash pins).
+clockwise, the legacy id resolves to `d08`). Test: `tests/render/artBibleUnitPacks.test.ts` (rules + hash pins).
 
 ## Train livery
 

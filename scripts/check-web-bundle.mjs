@@ -6,6 +6,7 @@
 //    recursively traversed static JS `import`/`export ... from` graph, ignoring dynamic `import()`)
 //    must stay within the tight gzip ceiling and never eagerly load async combat/render/audio chunks.
 // 5. With `--post-strip`: `dist/` must contain zero `.map` files and zero `sourceMappingURL=` refs.
+// 6. Static imports between emitted chunks must be acyclic, including inside lazy groups.
 import fs from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
@@ -83,6 +84,36 @@ export function extractJsModuleSpecifiers(filePath, sourceText) {
 
   ts.forEachChild(sf, visit);
   return { staticSpecifiers, dynamicSpecifiers };
+}
+
+function localModulePath(file, specifier, distDir) {
+  const spec = specifier.split(/[?#]/)[0];
+  if (spec.startsWith('./') || spec.startsWith('../')) return path.resolve(path.dirname(file), spec);
+  if (spec.startsWith('/') && !spec.startsWith('//')) return path.resolve(distDir, spec.slice(1));
+  return null;
+}
+
+// Walk every chunk as a possible root. A dynamic import delays evaluation and is not a static edge.
+function checkChunkCycles(modules, distDir, violations) {
+  const done = new Set();
+  const active = new Set();
+  function visit(file) {
+    if (done.has(file)) return;
+    if (active.has(file)) {
+      const chain = [...active];
+      const cycle = [...chain.slice(chain.indexOf(file)), file].map(p => path.relative(distDir, p));
+      violations.push(`Circular chunk dependency: ${cycle.join(' -> ')}`);
+      return;
+    }
+    active.add(file);
+    for (const spec of modules.get(file).staticSpecifiers) {
+      const target = localModulePath(file, spec, distDir);
+      if (modules.has(target)) visit(target);
+    }
+    active.delete(file);
+    done.add(file);
+  }
+  for (const file of modules.keys()) visit(file);
 }
 
 /** @param {string} specifier */
@@ -222,6 +253,7 @@ export function checkWebBundle(options = {}) {
     }
   }
 
+  checkChunkCycles(jsSpecifiersByPath, distDir, violations);
   if (!files.some((f) => f.endsWith('.js'))) {
     violations.push('dist/ contains no JavaScript chunks (empty or incomplete build)');
   }
@@ -300,9 +332,8 @@ export function checkWebBundle(options = {}) {
         jsSpecifiersByPath.set(currentAbs, parsed);
       }
       for (const spec of parsed.staticSpecifiers) {
-        const cleanSpec = spec.split(/[?#]/)[0];
-        if (!cleanSpec.startsWith('./') && !cleanSpec.startsWith('../')) continue;
-        const target = path.resolve(path.dirname(currentAbs), cleanSpec);
+        const target = localModulePath(currentAbs, spec, distDir);
+        if (!target) continue;
         if (!enqueueStartupTarget(target, distRefOf(target), true)) {
           violations.push(`${path.relative(rootDir, currentAbs)} statically imports missing local module '${spec}'`);
         }

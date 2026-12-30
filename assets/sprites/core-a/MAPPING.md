@@ -4,7 +4,7 @@ One sheet, two tracks, built by `node tools/spritegen/buildCoreA.ts`, then
 `node tools/artgen/apply_nb3_pack.mjs --pack core-a` (mandatory: a plain build drops the `nb3_sources/` art; Track L
 models in `tools/spritegen/units/core/`, Track S grids in `tools/pixelmask/core-a/*.pm`, compiled through
 `tools/pixelmask/lib.mjs` inside the same build). All sprites `pixelScale` 1, `silhouette: true`. Tests:
-`tests/render/coreAPack.test.ts` (rules, hash pins, and a coverage audit of every legacy sprite Core S1-3 enemies draw
+`tests/render/artBibleUnitPacks.test.ts` (rules, hash pins, and a coverage audit of every legacy sprite Core S1-3 enemies draw
 across all listed packs). Evidence: `agents/graphics-review/wave4/r1/`.
 
 ## Ownership rule
@@ -78,4 +78,4 @@ node tools/pixelmask/core-a/drafts/boss_drone.mjs   # redraft the drone grids (o
 node tools/spritegen/buildCoreA.ts                  # sheet.png + manifest.json (both tracks)
 node tools/artgen/apply_nb3_pack.mjs --pack core-a  # mandatory: re-apply the nb3_sources/ overlays
 ```
-Then update the hash pins in `tests/render/coreAPack.test.ts`.
+Then update the hash pins in `tests/render/artBibleUnitPacks.test.ts`.

@@ -25,7 +25,7 @@ Pack-wide properties:
 Sim sockets (read-only, `src/content/bosses.ts`): core (0,0) · twin turrets fl/fr (±36,18), rl/rr (±38,-16) ·
 missile batteries aa_l/aa_r (±18,-22). The test pins them against both the sim and the generator's `SOCKETS`.
 
-## Legacy mapping (all 22 ids of `bakeBossS2Sprites2x`)
+## Legacy mapping (all 22 `boss_s2_*` ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|
@@ -66,5 +66,4 @@ unscaled (only rotation is allowed); no fractional `scaleX` / `scaleY` remains o
 
 ## Wiring
 
-`src/render/bossVisuals.ts` wraps the legacy `BOSS_S2_VISUAL_SPEC` literal in `withCoreS2V8(...)` (marked `k2`),
-which always applies the v0.8 rig.
+`BOSS_S2_VISUAL_SPEC` in `src/render/bossVisualsCore/coreS2Fortress.ts` uses `v8CoreS2Overlay` for the rig.

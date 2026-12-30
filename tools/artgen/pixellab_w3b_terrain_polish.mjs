@@ -95,7 +95,7 @@ export const PALS = {
 };
 
 const SEA_HEX = new Set([...P2.sea, ...P8.sea, ...P9.sea].map((h) => h.toLowerCase()));
-/** classic_s6 landmark pack colour law: terrain palette + units palette (kitClassicS6.test.ts). */
+/** classic_s6 landmark pack colour law: terrain palette + units palette (artBibleClassicKits.test.ts). */
 const S6_LM_ALLOWED = new Set([K, ...D6s, ...R6, ...O6, ...Object.values(ST6).flat(),
   ...Object.values(UNITS).filter(Array.isArray).flat()].map((h) => h.toLowerCase()));
 

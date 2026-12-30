@@ -98,6 +98,15 @@ export default defineConfig({
     // Keep Pixi intact to avoid initialization cycles across its class hierarchy.
     chunkSizeWarningLimit: 600,
     rolldownOptions: {
+      checks: { circularDependency: true },
+      onwarn(warning, warn) {
+        // Intercept cycles before Vite's default handler suppresses CIRCULAR_DEPENDENCY.
+        if (warning.code === 'CIRCULAR_DEPENDENCY' || warning.code?.startsWith('CIRCULAR_CHUNK') ||
+            /circular (?:chunk|dependency between chunks)/i.test(warning.message)) {
+          throw new Error(warning.message);
+        }
+        warn(warning);
+      },
       output: {
         // Static (non-dynamic) chunks, evaluated before the entry chunk, so each
         // group must only read other groups' bindings lazily. Groups are processed in

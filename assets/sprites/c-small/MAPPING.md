@@ -31,16 +31,16 @@ resolves to `d08` when the enemy is stationary.
 
 ## Roster
 
-| Legacy `EnemyId` | Legacy atlas id (bakery) | `c-small` ids | Canvas / anchor | Wiring | Design |
+| Legacy `EnemyId` | Legacy atlas id | `c-small` ids | Canvas / anchor | Wiring | Design |
 |---|---|---|---|---|---|
-| `enemy_carrier_ace` | `enemy_carrier_ace` (`bakery/enemiesS2S4.ts`) | `v8s_carrier_ace_d00..d15` | 28×28 / (14,14) | top-level `dirSets` (`replaces: enemy_carrier_ace`) | Navy carrier fighter (`ace_navy`): big radial cowl with yellow nose ring, inverted-gull "M" wing with a yellow band just inside the leading edge, yellow-tipped tailplane. |
-| `enemy_aegis_ace` | `enemy_aegis_ace` (`bakery/enemiesS5S6.ts`) | `v8s_aegis_ace_d00..d15` | 28×28 / (14,14) | `dirSets` (`replaces: enemy_aegis_ace`) | Heater-shield flying wing flying point-first: obsidian field (`aegis_obsidian`), brass rim band, forward brass chevron and spine (`brass_bronze`), horned flat trailing edge. |
-| `enemy_cryo_interceptor` | `enemy_cryo_interceptor` (`bakery/enemiesS5S6.ts`) | `v8s_cryo_interceptor_d00..d15` | 28×28 / (14,14) | `dirSets` (`replaces: enemy_cryo_interceptor`) | Forward-swept-wing arctic jet: ice-white (`cryo_ice`) with dark (`dark_metal`) anti-glare nose, wingtips, mid-span bands, tailplane tips and twin fins. |
-| `enemy_foundry_interceptor` | `enemy_foundry_interceptor` (`bakery/enemiesS2S4.ts`) | `v8s_foundry_interceptor_d00..d15` | 28×28 / (14,14) | `dirSets` (`replaces: enemy_foundry_interceptor`) | Heavy twin-engine industrial fighter: rust wing, fuselage and H-tail (`rust`), steel engine cowls fore and exhaust fairings aft, steel nose and fins, yellow hazard tips. |
-| `enemy_cryo_mine_drone` | `enemy_cryo_mine_drone` (`bakery/enemiesS5S6.ts`) | `v8s_cryo_mine_drone_0..3` | 20×20 / (10,10) | `_0` has `replaces: enemy_cryo_mine_drone`; the loop is driven by `V8_UNIT_RIGS.enemy_cryo_mine_drone.pulse` | Frost-white spiked mine (`cryo_ice` sphere, `crane_gunmetal` spikes) with a steel-ringed amber lamp (`core_amber`) pulsing dim → warm → flare → warm. |
+| `enemy_carrier_ace` | `enemy_carrier_ace` | `v8s_carrier_ace_d00..d15` | 28×28 / (14,14) | top-level `dirSets` (`replaces: enemy_carrier_ace`) | Navy carrier fighter (`ace_navy`): big radial cowl with yellow nose ring, inverted-gull "M" wing with a yellow band just inside the leading edge, yellow-tipped tailplane. |
+| `enemy_aegis_ace` | `enemy_aegis_ace` | `v8s_aegis_ace_d00..d15` | 28×28 / (14,14) | `dirSets` (`replaces: enemy_aegis_ace`) | Heater-shield flying wing flying point-first: obsidian field (`aegis_obsidian`), brass rim band, forward brass chevron and spine (`brass_bronze`), horned flat trailing edge. |
+| `enemy_cryo_interceptor` | `enemy_cryo_interceptor` | `v8s_cryo_interceptor_d00..d15` | 28×28 / (14,14) | `dirSets` (`replaces: enemy_cryo_interceptor`) | Forward-swept-wing arctic jet: ice-white (`cryo_ice`) with dark (`dark_metal`) anti-glare nose, wingtips, mid-span bands, tailplane tips and twin fins. |
+| `enemy_foundry_interceptor` | `enemy_foundry_interceptor` | `v8s_foundry_interceptor_d00..d15` | 28×28 / (14,14) | `dirSets` (`replaces: enemy_foundry_interceptor`) | Heavy twin-engine industrial fighter: rust wing, fuselage and H-tail (`rust`), steel engine cowls fore and exhaust fairings aft, steel nose and fins, yellow hazard tips. |
+| `enemy_cryo_mine_drone` | `enemy_cryo_mine_drone` | `v8s_cryo_mine_drone_0..3` | 20×20 / (10,10) | `_0` has `replaces: enemy_cryo_mine_drone`; the loop is driven by `V8_UNIT_RIGS.enemy_cryo_mine_drone.pulse` | Frost-white spiked mine (`cryo_ice` sphere, `crane_gunmetal` spikes) with a steel-ringed amber lamp (`core_amber`) pulsing dim → warm → flare → warm. |
 
 Renderer notes:
-- The four fighters are in `ROTATING_ENEMIES` (`renderer.ts`), so `placeDir` picks the pre-lit frame and draws it with
+- The four fighters are in `ROTATING_ENEMIES` (`src/render/vfx.ts`), so `placeDir` picks the pre-lit frame and draws it with
   `rotation = 0`. Their airborne shadow and hit flash use the frame's silhouette.
 - The mine drone is not in `ROTATING_ENEMIES` (it never turns), so it gets a 4-frame pulse instead of direction frames.
   `V8_UNIT_RIGS.enemy_cryo_mine_drone = { pulse: { base: 'v8s_cryo_mine_drone_', count: 4, shift: 3 } }` and a 4-line hook
@@ -85,4 +85,4 @@ node tools/pixelmask/draft-masks.mjs tools/pixelmask/c-small/drafts/<base>.mjs  
 node tools/pixelmask/compile-c-small.mjs                                       # sheet.png + manifest.json + lint
 node tools/pixelmask/render-c-small-sheets.mjs                                 # critique sheets -> agents/graphics-review/rollout/u4
 ```
-Then update the `c-small` hashes in `tests/render/artBible.test.ts`.
+Then update the `c-small` hashes in `tests/render/artBibleUnitPacks.test.ts`.

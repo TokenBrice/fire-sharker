@@ -13,7 +13,7 @@ ramps. Oblique lift is 0.4 screen px per model px of height, so the south walls 
 Sim truth (read-only, `src/content/enemies.ts`): one hitbox of radius 18 px around the unit centre, and every bullet
 spawns at the unit centre. So the **turret pivot is the unit centre** and every direction frame is anchored on it.
 
-## Legacy mapping (both `CLASSIC_S1_MINIBOSS_SPRITE_IDS`)
+## Legacy mapping (both miniboss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|

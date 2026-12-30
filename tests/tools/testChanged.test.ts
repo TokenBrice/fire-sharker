@@ -55,11 +55,33 @@ describe('test:changed', () => {
     ['tools/tilegen/stage/assemble.mjs', ['tools/tilegenClassic']],
     ['scripts/balance-sweep.mjs', ['tools/buildProbe']],
     ['scripts/probe-options.mjs', ['tools/testChanged']],
-    ['src/sim/systems/combat.ts', ['audio/effectRouting']],
+    ['src/sim/systems/combat.ts', ['audio/effectRouting', 'sim/hitboxContract']],
+    ['src/sim/systems/combatDamage.ts', ['audio/effectRouting', 'sim/hitboxContract']],
+    ['src/sim/systems/combat/hits.ts', ['audio/effectRouting', 'sim/hitboxContract']],
+    ['src/sim/systems/weapons/beam/hits.ts', ['audio/effectRouting']],
+    ['src/render/renderer.ts', ['content/enemyHitGeometry']],
+    ['src/render/pipeline/enemies.ts', ['content/enemyHitGeometry']],
     ['src/sim/systems/weapons/beam.ts', ['audio/effectRouting']],
   ])('selects readers for %s alone', (file, readers) => {
     const output = run(['--plan', '--full', '--files', file]);
     for (const reader of readers) expect(output).toContain('tests/' + reader + '.test.ts');
+  });
+
+  it.each(['w3bTileHelpers', 'pixellab_w3b_terrain_polish'])('checks Classic and Core terrain for %s', name => {
+    const output = plan('tools/artgen/' + name + '.mjs');
+    for (const reader of ['tools/pixellab', 'tools/pngCheck', 'tools/tilegenClassic', 'tools/tilegenCore', 'tools/tilegenStage',
+      'render/stageTiles', 'render/coreStageTiles', 'render/artBibleClassicKits', 'render/classicS6Terrain', 'render/bulletContrast']) {
+      expect(output).toContain('tests/' + reader + '.test.ts');
+    }
+  });
+
+  it('defers all campaign suites for combat changes', () => {
+    const output = plan('src/sim/systems/combat.ts');
+    const deferred = output.split('\n').find(line => line.startsWith('Deferred:'));
+    for (const name of ['campaignClear', 'campaignClearMastered', 'campaignContracts']) {
+      expect(deferred).toContain(name + '.test.ts');
+    }
+    expect(output).not.toMatch(/^pnpm exec vitest run .*campaign(?:Clear|Contracts)/m);
   });
 
   it.each(['tests/sim/v07Balance.test.ts', 'tests/sim/determinism.test.ts'])('runs edited slow suite %s in full', file => {

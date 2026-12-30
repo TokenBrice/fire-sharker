@@ -5,7 +5,7 @@ a plain build drops the `nb3_sources/` art; models in `tools/spritegen/units/c/`
 in `units/c/fortRoster.ts`, shared helpers in `units/c/fortParts.ts`). Contact sheets:
 `node tools/spritegen/sheetCFort.ts` (sand / grass / concrete / snow / metal deck; evidence in
 `agents/graphics-review/rollout/u1/`). All sprites are `pixelScale` 1, ids `v8l_*`, `contrast: 'punchy'` shading. Tests:
-`tests/render/cFortPack.test.ts` (rules + hash pins).
+`tests/render/artBibleUnitPacks.test.ts` (rules + hash pins).
 
 ## Conventions
 

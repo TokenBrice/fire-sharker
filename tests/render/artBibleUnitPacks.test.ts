@@ -322,6 +322,7 @@ describe.each(PACKS)('$dir art bible', (row) => {
     for (const target of [...m.aliases.values(), ...m.wrecks.values()]) expect(byId.has(target), target).toBe(true);
     expect(m.dirSets.size).toBe(manifest.dirSets.length);
     for (const ds of manifest.dirSets) {
+      expect(typeof ds.replaces === 'string' && ds.replaces.length > 0, ds.base).toBe(true);
       expect([8, 9, 16]).toContain(ds.count);
       expect(m.dirSets.get(ds.replaces), ds.base).toEqual({ base: ds.base, count: ds.count });
       expectOneFrame(pack, dirIds(ds.base, ds.count));
@@ -355,8 +356,11 @@ describe('s2-small roster', () => {
   const pack = loadPack('s2-small');
 
   it('direction sets and pickup loops are complete and swap in place', () => {
-    for (const ds of pack.manifest.dirSets) expect([9, 16]).toContain(ds.count);
-    for (const ds of pack.manifest.dirSets) expect(ds.base.startsWith('v8s_'), ds.base).toBe(true);
+    for (const ds of pack.manifest.dirSets) {
+      expect(typeof ds.replaces === 'string' && ds.replaces.length > 0, ds.base).toBe(true);
+      expect([9, 16]).toContain(ds.count);
+      expect(ds.base.startsWith('v8s_'), ds.base).toBe(true);
+    }
     for (const unit of ['scout_fighter', 'flank_interceptor', 'mirage_ace', 'dune_skimmer']) expectOneFrame(pack, dirIds(`v8s_${unit}`, 16));
     for (const [base, n] of [
       ['v8s_infantry_', 2], ['v8s_infantry_squad_', 2], ['v8s_pickup_power_', 4], ['v8s_pickup_bomb_', 4], ['v8s_pickup_medal_', 6],

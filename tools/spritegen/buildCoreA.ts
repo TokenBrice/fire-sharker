@@ -4,7 +4,7 @@
 //   Track L (units/core/*.ts, this renderer): the Sector 1 armoured freight train (`train_loco`, `train_flatcar_0/1`).
 //   Track S (tools/pixelmask/core-a/*.pm, compiled with tools/pixelmask/lib.mjs): the S-1 Colossus boss drone loop
 //   `v8s_boss_drone_0..3` (`_0` replaces `enemy_boss_drone`; V8_UNIT_RIGS.enemy_boss_drone.pulse steps the loop).
-// Mapping and coverage: assets/sprites/core-a/MAPPING.md. Tests: tests/render/coreAPack.test.ts (hash pins).
+// Mapping and coverage: assets/sprites/core-a/MAPPING.md. Tests: tests/render/artBibleUnitPacks.test.ts (hash pins).
 
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';

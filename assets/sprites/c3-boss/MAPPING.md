@@ -25,7 +25,7 @@ Sim sockets (read-only, `src/content/classic/bosses/c3Battleship.ts`):
 
 The test checks these against both the sim definition and the generator's `SOCKETS`.
 
-## Legacy mapping (all 17 `CLASSIC_C3_BOSS_SPRITE_IDS`)
+## Legacy mapping (all 17 boss sprite ids)
 
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|
