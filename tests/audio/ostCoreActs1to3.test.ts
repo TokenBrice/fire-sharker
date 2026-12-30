@@ -5,6 +5,7 @@ import { MAX_TEMPO_SCALE, MIN_TEMPO_SCALE, Sequencer, compileTrack, type Sequenc
 import { BGM_DEBRIEF } from '@audio/tracks/debrief';
 import {
   ALL_TRACK_IDS,
+  CLASSIC_TRACK_IDS,
   CORE_TRACK_IDS,
   TRACK_REGISTRY,
   getTrackDef,
@@ -37,6 +38,41 @@ import {
   trackSignature,
   type TrackRender,
 } from './harness';
+
+const OPENING_SECONDS = 3;
+
+/** Normal-speed DSP bounds over the first 3 s of a render, so a silent opening cannot hide behind later energy. */
+function expectOpeningDsp(id: TrackId, r: TrackRender): void {
+  // `TrackRender.ons` counts the whole render, so count the opening attacks in a sequencer-only pass.
+  let now = 0;
+  let ons = 0;
+  const seq = new Sequencer(
+    {
+      noteOn: (_channel, _patch, _note, _velocity, _pan, time) => {
+        if (time < OPENING_SECONDS) ons++;
+      },
+      noteOff: () => undefined,
+      cancelAll: () => undefined,
+    },
+    () => now,
+    { timers: null },
+  );
+  seq.register(getTrackDef(id));
+  seq.play(id);
+  for (; now < OPENING_SECONDS; now += 0.025) seq.tick();
+  expect(ons, `${id} opening noteOns`).toBeGreaterThan(10);
+
+  const frames = OPENING_SECONDS * SR;
+  for (const [ch, buf] of [['L', r.L], ['R', r.R]] as const) {
+    expect(buf.length, `${id}.${ch} covers the opening`).toBeGreaterThanOrEqual(frames);
+    const s = stats(buf.subarray(0, frames));
+    expect(s.finite, `${id}.${ch} opening finite`).toBe(true);
+    expect(s.peak, `${id}.${ch} opening headroom <= 0.95`).toBeLessThanOrEqual(0.95);
+    expect(s.rms, `${id}.${ch} opening audible`).toBeGreaterThan(0.02);
+  }
+}
+
+const SECTOR1_SET_TRACKS = ['bgm_sector1', 'bgm_boss1', 'bgm_debrief'] as const;
 
 describe('FM-rock tracks', () => {
   const cases: [string, TrackData, number, string, number, number, Set<number>][] = [
@@ -106,15 +142,8 @@ describe('FM-rock tracks', () => {
     expect(Math.sqrt(sum / n)).toBeGreaterThan(0.05);
   });
 
-  it.each(['bgm_sector1', 'bgm_boss1', 'bgm_debrief'] as const)('%s stays within strict DSP bounds through Sequencer + FmSynth', (id) => {
-    const r = renderThroughSequencer(getTrackDef(id), 3);
-    expect(r.ons, id).toBeGreaterThan(10);
-    for (const [ch, buf] of [['L', r.L], ['R', r.R]] as const) {
-      const s = stats(buf);
-      expect(s.finite, `${id}.${ch} finite`).toBe(true);
-      expect(s.peak, `${id}.${ch} headroom <= 0.95`).toBeLessThanOrEqual(0.95);
-      expect(s.rms, `${id}.${ch} audible`).toBeGreaterThan(0.02);
-    }
+  it.each(SECTOR1_SET_TRACKS)('%s stays within strict DSP bounds through Sequencer + FmSynth', (id) => {
+    expectOpeningDsp(id, renderThroughSequencer(getTrackDef(id), OPENING_SECONDS));
   });
 });
 
@@ -256,6 +285,7 @@ describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
     (id, track) => {
       const c = compileTrack(track);
       const r = renderThroughSequencer(track, 9);
+      expectOpeningDsp(id, r);
       expect(r.ons).toBeGreaterThan(100);
       // The 9 s pass leaves the intro and enters the loop.
       expect(r.position).toBeGreaterThan(c.loopStart);
@@ -363,6 +393,13 @@ const WT4C_STINGERS: readonly [TrackId, TrackData, number, number, Set<number>][
   ['bgm_gameover', BGM_GAMEOVER, 3, 5, scale('E', 'F#', 'G', 'A', 'B', 'C', 'D')],
 ];
 
+/** id, track, seconds rendered at normal speed. */
+const WT4C_RENDERS: readonly (readonly [TrackId, TrackData, number])[] = [
+  ...WT4C_LOOP_TRACKS.map(([id, track]) => [id, track, 8] as const),
+  ['bgm_victory', BGM_VICTORY, 5],
+  ['bgm_gameover', BGM_GAMEOVER, 4.5],
+];
+
 interface OnceRecorded {
   ons: number;
   readonly offs: number[];
@@ -412,6 +449,20 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
     // ZERO tracks share an identical pattern/signature hash across ALL 26 TrackIds.
     const signatures = ALL_TRACK_IDS.map((id) => trackSignature(getTrackDef(id)));
     expect(new Set(signatures).size).toBe(ALL_TRACK_IDS.length);
+  });
+
+  it('the three OST suites check the normal-speed opening of all 26 catalog tracks', () => {
+    // The tables below drive the `expectOpeningDsp` cases in this file. ostCoreActs4to5 and classicOst
+    // assert that their own render tables equal the other two shares.
+    const covered = [
+      ...SECTOR1_SET_TRACKS,
+      ...WT3C_TRACKS.map(([id]) => id),
+      ...WT4C_RENDERS.map(([id]) => id),
+      ...CORE_TRACK_IDS.filter((id) => /^bgm_(?:sector(?:[7-9]|10)|boss_sovereign)$/.test(id)),
+      ...CLASSIC_TRACK_IDS,
+    ].sort();
+    expect(covered).toEqual([...ALL_TRACK_IDS].sort());
+    expect(covered).toEqual(Object.keys(TRACK_REGISTRY).sort());
   });
 
   it('each new track has its documented tempo, key, form and section channelPatches', () => {
@@ -511,12 +562,9 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
     expect(BIOME_PATCHES.filter((p) => stingPatches.has(p)).length).toBeGreaterThanOrEqual(4);
   });
 
-  it.each([
-    ...WT4C_LOOP_TRACKS.map(([id, track]) => [id, track, 8] as const),
-    ['bgm_victory', BGM_VICTORY, 5] as const,
-    ['bgm_gameover', BGM_GAMEOVER, 4.5] as const,
-  ])('renders %s through Sequencer + FmSynth: finite, |sample| <= 1, peak <= 0.92, healthy RMS', (id, track, seconds) => {
+  it.each(WT4C_RENDERS)('renders %s through Sequencer + FmSynth: finite, |sample| <= 1, peak <= 0.92, healthy RMS', (id, track, seconds) => {
     const r = renderThroughSequencer(track, seconds);
+    expectOpeningDsp(id, r);
     expect(r.ons).toBeGreaterThan(40);
     for (const [name, buf] of [['L', r.L], ['R', r.R]] as const) {
       const s = stats(buf);

@@ -446,6 +446,8 @@ const BRACKET = new RegExp(String.raw`(?:\[|^|\*\/)\s*['"\x60]${MODIFIER.source}
 const OPTION = new RegExp(String.raw`[{,]\s*['"\x60]?${MODIFIER.source}['"\x60]?\s*[:/,}=]`);
 
 function mayHaveModifier(source: string): boolean {
+  // TypeScript skips NEL and ZWSP as whitespace, but the \s in the patterns below does not match them.
+  if (/[\u0085\u200B]/.test(source)) return true;
   // Let TypeScript decode escaped identifiers and literal keys.
   if (/\\u|(?:[{\[,]|\*\/|^)\s*['"\x60]\w*\\/m.test(source)) return true;
   return MODIFIER.test(source) && (MEMBER.test(source) || BRACKET.test(source) || OPTION.test(source));
@@ -548,6 +550,23 @@ describe('G-quarantine — AST scan of skip/todo/fixme/runIf(false)/options and 
       expect(mayHaveModifier(source), source).toBe(true);
     }
     expect(mayHaveModifier("it('only checks a value', fn)")).toBe(false);
+  });
+
+  it.each([['NEL', '\u0085'], ['ZWSP', '\u200B']])('catches modifiers separated by %s whitespace', (_name, ws) => {
+    for (const [source, kind] of [
+      [`it.${ws}skip('x', fn)`, 'skip'],
+      [`it[${ws}'skip'${ws}]('x', fn)`, 'skip'],
+      [`it('x', {${ws}skip: true }, fn)`, '{ skip: true }'],
+    ] as const) {
+      expect(mayHaveModifier(source), JSON.stringify(source)).toBe(true);
+      expect(scanSourceForQuarantine(source, 'synthetic.test.ts').callSites, JSON.stringify(source)).toEqual([
+        { file: 'synthetic.test.ts', line: 1, kind, title: 'x' },
+      ]);
+    }
+    for (const source of [`it.${ws}only('x', fn)`, `it[${ws}'only']('x', fn)`, `it('x', {${ws}only: true }, fn)`]) {
+      expect(mayHaveModifier(source), JSON.stringify(source)).toBe(true);
+      expect(scanSourceForQuarantine(source, 'synthetic.test.ts').onlyCount, JSON.stringify(source)).toBe(1);
+    }
   });
 
   it('every quarantined call site matches an exact ledger title (no untitled or unledgered skips)', () => {

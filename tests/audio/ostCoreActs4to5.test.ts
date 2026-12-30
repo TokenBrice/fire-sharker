@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PATCH_BANK } from '@audio/patches';
-import { compileTrack } from '@audio/sequencer';
-import { getTrackDef } from '@audio/tracks/registry';
+import { Sequencer, compileTrack } from '@audio/sequencer';
+import { CORE_TRACK_IDS, getTrackDef } from '@audio/tracks/registry';
 import { BGM_SECTOR7 } from '@audio/tracks/sector7';
 import { BGM_SECTOR8 } from '@audio/tracks/sector8';
 import { BGM_SECTOR9 } from '@audio/tracks/sector9';
@@ -19,6 +19,39 @@ import {
   stats,
   type TrackRender,
 } from './harness';
+
+const OPENING_SECONDS = 3;
+
+/** Normal-speed DSP bounds over the first 3 s of a render, so a silent opening cannot hide behind later energy. */
+function expectOpeningDsp(id: TrackId, r: TrackRender): void {
+  // `TrackRender.ons` counts the whole render, so count the opening attacks in a sequencer-only pass.
+  let now = 0;
+  let ons = 0;
+  const seq = new Sequencer(
+    {
+      noteOn: (_channel, _patch, _note, _velocity, _pan, time) => {
+        if (time < OPENING_SECONDS) ons++;
+      },
+      noteOff: () => undefined,
+      cancelAll: () => undefined,
+    },
+    () => now,
+    { timers: null },
+  );
+  seq.register(getTrackDef(id));
+  seq.play(id);
+  for (; now < OPENING_SECONDS; now += 0.025) seq.tick();
+  expect(ons, `${id} opening noteOns`).toBeGreaterThan(10);
+
+  const frames = OPENING_SECONDS * SR;
+  for (const [ch, buf] of [['L', r.L], ['R', r.R]] as const) {
+    expect(buf.length, `${id}.${ch} covers the opening`).toBeGreaterThanOrEqual(frames);
+    const s = stats(buf.subarray(0, frames));
+    expect(s.finite, `${id}.${ch} opening finite`).toBe(true);
+    expect(s.peak, `${id}.${ch} opening headroom <= 0.95`).toBeLessThanOrEqual(0.95);
+    expect(s.rms, `${id}.${ch} opening audible`).toBeGreaterThan(0.02);
+  }
+}
 
 const ACT45_STAGE_TRACKS: readonly [
   TrackId,
@@ -38,6 +71,12 @@ const ACT45_ALL_TRACKS: readonly (readonly [TrackId, TrackData, Set<number>])[] 
   ...ACT45_STAGE_TRACKS.map(([id, t, , , , allowed]) => [id, t, allowed] as const),
   ['bgm_boss_sovereign', BGM_BOSS_SOVEREIGN, scale('G', 'Ab', 'A', 'Bb', 'C', 'D', 'Eb', 'F#')],
 ];
+
+/** The tempo and opening checks share one normal-speed Sovereign render. */
+let sovereignRender: TrackRender | undefined;
+function sovereignAtNormalSpeed(): TrackRender {
+  return (sovereignRender ??= renderThroughSequencer(BGM_BOSS_SOVEREIGN, 6, 1));
+}
 
 function countMinor2ndClashes(track: TrackData): number {
   const c = compileTrack(track);
@@ -214,7 +253,7 @@ describe('Act IV–V YM2612 FM-Rock OST Overhaul (S7–S10 & Crimson Sovereign)'
   });
 
   it('bgm_boss_sovereign escalates cleanly with setTempoScale(1.15): faster steps AND note-offs, finite, bounded, healthy', () => {
-    const base = renderThroughSequencer(BGM_BOSS_SOVEREIGN, 6, 1);
+    const base = sovereignAtNormalSpeed();
     const fast = renderThroughSequencer(BGM_BOSS_SOVEREIGN, 6, 1.15);
     expect(fast.position / base.position).toBeGreaterThan(1.12);
     expect(fast.position / base.position).toBeLessThan(1.18);
@@ -232,14 +271,14 @@ describe('Act IV–V YM2612 FM-Rock OST Overhaul (S7–S10 & Crimson Sovereign)'
     }
   });
 
-  it.each(['bgm_sector7', 'bgm_sector8', 'bgm_sector9', 'bgm_sector10'] as const)('%s stays within strict DSP bounds through Sequencer + FmSynth', (id) => {
-    const r = renderThroughSequencer(getTrackDef(id), 3);
-    expect(r.ons, id).toBeGreaterThan(10);
-    for (const [ch, buf] of [['L', r.L], ['R', r.R]] as const) {
-      const s = stats(buf);
-      expect(s.finite, `${id}.${ch} finite`).toBe(true);
-      expect(s.peak, `${id}.${ch} headroom <= 0.95`).toBeLessThanOrEqual(0.95);
-      expect(s.rms, `${id}.${ch} audible`).toBeGreaterThan(0.02);
-    }
+  it('the opening checks cover every Act IV–V catalog track', () => {
+    // ostCoreActs1to3 uses the same rule to prove that the three OST suites cover all 26 tracks.
+    const act45 = CORE_TRACK_IDS.filter((id) => /^bgm_(?:sector(?:[7-9]|10)|boss_sovereign)$/.test(id));
+    expect(ACT45_ALL_TRACKS.map(([id]) => id)).toEqual(act45);
+  });
+
+  it.each(ACT45_ALL_TRACKS)('%s stays within strict DSP bounds through Sequencer + FmSynth', (id) => {
+    const r = id === 'bgm_boss_sovereign' ? sovereignAtNormalSpeed() : renderThroughSequencer(getTrackDef(id), OPENING_SECONDS);
+    expectOpeningDsp(id, r);
   });
 });

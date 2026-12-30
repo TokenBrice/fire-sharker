@@ -81,7 +81,7 @@ function renderStreamTrack(
   let psgUpdates = 0;
   const sink: SequencerSink = {
     noteOn: (channel, patch, note, velocity, pan, time) => {
-      fmNoteOns++;
+      if (time < seconds) fmNoteOns++;
       core.handleMessage({ type: 'noteOn', time, channel, patch, note, velocity, pan });
     },
     noteOff: (channel, time) => {
@@ -269,7 +269,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
     expect(seq.state).toBe('stopped');
   });
 
-  it('renders 2 seconds of clean, audible stereo audio through headless FmSynthCore + Sequencer for every Classic track', () => {
+  it('renders 3 seconds of clean, audible stereo audio through headless FmSynthCore + Sequencer for every Classic track', () => {
     const allClassic: readonly FmStreamTrackDef[] = [
       BGM_CLASSIC_S1,
       BGM_CLASSIC_S2,
@@ -281,16 +281,19 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       BGM_CLASSIC_GAMEOVER,
     ];
 
+    // The Core half of the catalog is covered in ostCoreActs1to3 and ostCoreActs4to5.
+    expect(allClassic.map((track) => track.id)).toEqual(CLASSIC_TRACK_IDS);
+
     for (const track of allClassic) {
-      const r = renderStreamTrack(track, 2.0);
+      const r = renderStreamTrack(track, 3);
       expect(r.fmNoteOns, `${track.id} FM noteOns`).toBeGreaterThan(10);
       expect(r.psgUpdates, `${track.id} PSG3 updates`).toBeGreaterThan(0);
 
       for (const [chName, buf] of [['L', r.L], ['R', r.R]] as const) {
         const s = bufferStats(buf);
         expect(s.finite, `${track.id}.${chName} finite`).toBe(true);
-        expect(s.peak, `${track.id}.${chName} peak <= 1`).toBeLessThanOrEqual(1.0);
-        expect(s.rms, `${track.id}.${chName} RMS > 0.01`).toBeGreaterThan(0.01);
+        expect(s.peak, `${track.id}.${chName} peak <= 0.95`).toBeLessThanOrEqual(0.95);
+        expect(s.rms, `${track.id}.${chName} RMS > 0.02`).toBeGreaterThan(0.02);
       }
     }
   });

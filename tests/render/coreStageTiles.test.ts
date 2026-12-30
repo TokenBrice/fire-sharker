@@ -66,6 +66,7 @@ interface TilesetFile extends StageTilesetJson {
 interface PackFile {
   readonly version: number;
   readonly image: string;
+  readonly imageSha256?: string;
   readonly sprites: readonly { id: string; x: number; y: number; w: number; h: number; pixelScale: number; silhouette: boolean }[];
 }
 
@@ -294,6 +295,7 @@ describe.each(CORE_STAGES)('$stage ($sectorId)', (spec) => {
     expect(sha(`assets/tiles/${stage}/tileset.json`)).toBe(hashes.tilesetJson);
     expect(sha(`assets/maps/${stage}.json`)).toBe(hashes.mapJson);
     expect(sha(`${lmDir}/${pack.image}`)).toBe(hashes.lmPng);
+    expect(pack.imageSha256).toBe(hashes.lmPng);
     expect(sha(`${lmDir}/manifest.json`)).toBe(hashes.lmManifest);
     if (stage === 'core_s9') expect(tileset.tileCount).toBeGreaterThanOrEqual(1_100);
   });

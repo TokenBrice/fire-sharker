@@ -67,7 +67,8 @@ shadow; lagoon shelves round every beach, semantic shallow (kind 1) as lagoon, a
 sea set-piece, free ones in every long gap, satellite lobes), lit/dark drop-off lips, reefs and sandbars, trench patches,
 tide pools for small enclosed water. Roles: a 20-colour ramp (`lagoonRolesFromRamp`, `LAGOON_ROLES`). Landmark rules may
 set `sea: true` (wholly on open water, `seaClear` px from land) and the config an `xScore(centreX, type, windowY)`.
-Without `layers` the sea is Stage 2's, byte for byte (`tests/tools/tilegenClassicS3.test.ts` checks both stages).
+Without `layers` the sea is Stage 2's. `tests/tools/tilegenClassic.test.ts` regenerates both stages and compares them with the
+committed files: JSON byte for byte, PNG pixel for pixel.
 
 ## Add a stage
 1. Commit the palette, kit and (optional) landmark pack above. Review the palette sheet first (plan §5.3).

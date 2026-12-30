@@ -649,6 +649,13 @@ const GRAZE_RING_DASHES = 16;
 // Last, mask the overlapping mint silhouettes under a translucent hull to preserve its livery.
 const PILOT_RIM_OFFSETS = [...ORDNANCE_OUTLINE_OFFSETS, [0, 0]] as const;
 
+/** Desert shutter bunker sprite per shutter pose (`shutterBunkerPose`). */
+export const DESERT_BUNKER_POSES = {
+  closed: 'enemy_desert_bunker_closed',
+  half: 'enemy_desert_bunker_half',
+  open: 'enemy_desert_bunker_open',
+} as const;
+
 export interface SplitTurretSpec {
   readonly id: SpriteId;
   /** Local turret ring offset along hull forward (+Y) in logical px. */
@@ -4341,12 +4348,7 @@ export class PixiRenderer {
       const hasShutter = enemyDef?.shutter !== undefined || enemyIdStr === 'enemy_desert_shutter_bunker';
       const pose = shutterBunkerPose(en.attackTimers[0], en.shutterOpen, hasShutter);
       if (enemyIdStr === 'enemy_desert_shutter_bunker') {
-        id =
-          pose === 'closed'
-            ? 'enemy_desert_bunker_closed'
-            : pose === 'half'
-              ? 'enemy_desert_bunker_half'
-              : 'enemy_desert_bunker_open';
+        id = DESERT_BUNKER_POSES[pose];
       } else {
         id = pose === 'closed' ? 'enemy_bunker_closed' : pose === 'half' ? 'enemy_bunker_half' : 'enemy_bunker_open';
       }

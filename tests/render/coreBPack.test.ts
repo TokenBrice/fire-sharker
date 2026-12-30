@@ -16,7 +16,7 @@ import { SECTOR_3 } from '../../src/content/sectors/sector3';
 import { SECTOR_4 } from '../../src/content/sectors/sector4';
 import { SECTOR_5 } from '../../src/content/sectors/sector5';
 import { SECTOR_6 } from '../../src/content/sectors/sector6';
-import { ENEMY_SPRITES, ENEMY_SPLIT_TURRETS } from '@render/renderer';
+import { DESERT_BUNKER_POSES, ENEMY_SPRITES, ENEMY_SPLIT_TURRETS } from '@render/renderer';
 import { huskKindForEnemyId } from '../../src/render/livingWorld';
 import { resolveV8Mapping, V8_UNIT_RIGS, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
 import { ROTATING_ENEMIES } from '../../src/render/vfx';
@@ -95,6 +95,7 @@ describe('v0.8 core-b: Core S4-S6 roster coverage', () => {
       expect(ENEMY_SPRITES[enemy], `ENEMY_SPRITES.${enemy}`).toBe(l.main[0]);
       expect(ENEMY_SPLIT_TURRETS[enemy]?.id, `ENEMY_SPLIT_TURRETS.${enemy}`).toBe(l.turret);
     }
+    expect(Object.values(DESERT_BUNKER_POSES)).toEqual(LEGACY.enemy_desert_shutter_bunker!.main);
     for (const [enemy, l] of Object.entries(LEGACY)) expect(ROTATING_ENEMIES.has(enemy), enemy).toBe(Boolean(l.rotating));
   });
 

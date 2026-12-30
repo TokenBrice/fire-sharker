@@ -45,7 +45,7 @@ const bulletLike = (r: number, g: number, b: number) => {
 };
 
 interface Sprite { id: string; x: number; y: number; w: number; h: number; anchorX: number; anchorY: number; layer: string; pixelScale: number; silhouette: boolean; tags: string[] }
-const lm = JSON.parse(readFileSync(resolve(ROOT, 'assets/sprites/classic_s8-landmarks/manifest.json'), 'utf8')) as { version: number; image: string; sprites: Sprite[] };
+const lm = JSON.parse(readFileSync(resolve(ROOT, 'assets/sprites/classic_s8-landmarks/manifest.json'), 'utf8')) as { version: number; image: string; imageSha256?: string; sprites: Sprite[] };
 const lmImg = png(`assets/sprites/classic_s8-landmarks/${lm.image}`);
 const ts = JSON.parse(readFileSync(resolve(ROOT, 'assets/tiles/classic_s8/tileset.json'), 'utf8')) as {
   sea: { size: number; variants: number; frames: number; patterns: string };
@@ -96,6 +96,7 @@ describe('classic_s8 landmark pack (assets/sprites/classic_s8-landmarks)', () =>
     const packs = JSON.parse(readFileSync(resolve(ROOT, 'assets/sprites/packs.json'), 'utf8')) as { packs: string[] };
     expect(packs.packs).toContain('classic_s8-landmarks');
     expect(lm.version).toBe(1);
+    expect(lm.imageSha256).toBe(sha(`assets/sprites/classic_s8-landmarks/${lm.image}`));
     expect(lm.sprites.length).toBeGreaterThanOrEqual(8);
     for (const s of lm.sprites) {
       expect(s.id.startsWith('v8p_lm_s8_'), s.id).toBe(true);

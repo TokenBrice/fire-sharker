@@ -71,12 +71,17 @@ function parse(fileName: string, sourceText: string): ts.SourceFile {
   return ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
 }
 
+/** `.ts`, `.tsx`, `.mts` and `.cts`, including their `.d.*` declaration forms. */
+function isTsSource(name: string): boolean {
+  return /\.(?:tsx|[cm]?ts)$/.test(name);
+}
+
 function listTsFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) out.push(...listTsFiles(full));
-    else if (/\.tsx?$/.test(entry) && !entry.endsWith('.d.ts')) out.push(full);
+    else if (isTsSource(entry)) out.push(full);
   }
   return out;
 }
@@ -96,7 +101,13 @@ function resolveContentModule(specifier: string, fromFile: string): string | nul
   }
   const normalized = path.normalize(absolute);
   if (!normalized.startsWith(CONTENT_DIR + path.sep)) return null;
-  return normalized.slice(CONTENT_DIR.length + 1).split(path.sep).join('/').replace(/\.tsx?$/, '').replace(/\/index$/, '');
+  // Drop the module extension (`.js` specifiers resolve to `.ts` sources) before the `/index` suffix.
+  return normalized
+    .slice(CONTENT_DIR.length + 1)
+    .split(path.sep)
+    .join('/')
+    .replace(/(?:\.d)?\.[cm]?[jt]sx?$/, '')
+    .replace(/\/index$/, '');
 }
 
 interface ContentImport {
@@ -482,6 +493,27 @@ describe('v0.7 strict CONTENT_HASH gate', () => {
   ] as const)('classifies %s', (source, names) => {
     const file = path.join(SIM_DIR, 'fixture.tsx');
     expect(contentImportsOfFile(file, parse(file, source))).toEqual([{ module: 'types', typeOnly: names.length === 0, names }]);
+  });
+
+  it.each([
+    "import type { PlaneHull } from '../content/planeHulls.js'",
+    "import type { PlaneHull } from '@content/planeHulls.js'",
+    "import { type PlaneHull } from '../content/planeHulls.js'",
+    "import { type PlaneHull } from '@content/planeHulls.js'",
+    "export type { PlaneHull } from '@content/planeHulls.mjs'",
+    "type T = import('../content/planeHulls.js').PlaneHull",
+    "type T = typeof import('../content/planeHulls.js')",
+    "type T = typeof import('@content/planeHulls.js')",
+    "type T = typeof import('@content/planeHulls.d.ts')",
+    "type T = typeof import('@content/planeHulls/index.js')",
+  ])('resolves the render-only module in %s', (source) => {
+    const file = path.join(SIM_DIR, 'fixture.ts');
+    expect(contentImportsOfFile(file, parse(file, source))).toEqual([{ module: 'planeHulls', typeOnly: true, names: [] }]);
+  });
+
+  it('enumerates module and declaration sources', () => {
+    for (const name of ['a.ts', 'a.tsx', 'a.mts', 'a.d.ts', 'a.d.mts']) expect(isTsSource(name), name).toBe(true);
+    for (const name of ['a.js', 'a.json', 'a.md']) expect(isTsSource(name), name).toBe(false);
   });
 
   it('limits runtime imports from types to the four pure helpers', () => {

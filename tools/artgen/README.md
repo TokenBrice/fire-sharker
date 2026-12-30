@@ -1,6 +1,8 @@
 # tools/artgen — NB3 and PixelLab art builders
 
-Offline builders turn committed 1× sources into packs. Only `--generate` modes call an online API; their raw output stays gitignored.
+These builders turn committed 1× sources into packs. Only the exact `--check` commands in the [Active](#active) table are
+guaranteed to be offline and read-only. Other modes can write committed assets or call a paid online API, and not every script
+that calls one needs a `--generate` flag (see [Historical](#historical)). Raw API output stays gitignored.
 
 ## Active
 
@@ -13,7 +15,10 @@ Offline builders turn committed 1× sources into packs. Only `--generate` modes 
 | `vfx/build_nb3_explosions.mjs` | Explosion frames | `--check` |
 | `../uiart/build_title_art.mjs` | Title screen art | `--check` |
 
-Run the matching apply script after every `tools/spritegen` or `tools/pixelmask` rebuild, or the pack loses its NB3 art.
+Some packs get their NB3 art from a separate overlay step. After rebuilding one of those with `tools/spritegen` or
+`tools/pixelmask`, run the matching apply script, or the pack loses its NB3 art. Skip it for the boss builders that read
+`nb3_sources/` themselves (listed in the [spritegen README](../spritegen/README.md)) and for `c-small`, which has no NB3
+overlay (see the [pixelmask README](../pixelmask/README.md)).
 
 Shared libraries: `nb3.mjs` (NB3 client, snapping, orphan cleanup), `clean.mjs` (palette lock, outlines, image audit),
 `landmarkShadow.mjs` (the 45° landmark shadow) and `pixellab.mjs` (cached PixelLab client; see the
@@ -22,6 +27,11 @@ Shared libraries: `nb3.mjs` (NB3 client, snapping, orphan cleanup), `clean.mjs` 
 ## Historical
 
 Kept for provenance. Do not run these to refresh art: many write by default and can overwrite newer committed assets.
+
+**Paid API warning:** every `run_*.mjs` entry point (`run_terrain_p1.mjs`, `run_terrain_p2.mjs`, `run_sprites_p1.mjs`,
+`run_s2.mjs`, `run_core_s3.mjs`, `run_r1a_sea.mjs`, `run_pass2_and_multiframe.mjs`) calls the paid PixelLab API as soon as it
+starts. There is no `--generate` flag, `--check` mode or confirmation. Only results already in the gitignored local cache are
+reused, so a fresh checkout pays for every job. The `stages/*_pixellab.mjs` scripts also generate without a flag.
 
 - `stages/*`: per-stage kits and landmarks. Tilegen configs and tests still import some, so check before moving any.
 - `run_*.mjs`, `build_terrain.mjs`, `build_s2_landmarks.mjs`, `build_core_s3_assets.mjs`, `build_sprites_and_evidence.mjs`: early passes, no `--check`.
