@@ -12,7 +12,7 @@ import { activeOverlay } from './visibility';
 import { DebriefOverlay } from './DebriefOverlay';
 import { DraftPickerOverlay } from './DraftPickerOverlay';
 import { PauseOverlay } from './PauseOverlay';
-import { SectorLoadErrorOverlay } from './SectorLoadErrorOverlay';
+import { SectorLoadErrorOverlay, type SectorLoadErrorOverlayProps } from './SectorLoadErrorOverlay';
 import type { RefitPilotInput } from './refitModel';
 
 /** Delay before showing the non-blocking `"LOADING STAGE..."` chip while sector packs warm. */
@@ -74,13 +74,16 @@ type RoomPauseControl = 'resume' | 'fullscreen' | 'leave';
 function RoomPausedDialog({
   room,
   actions,
+  localFault = false,
 }: {
   readonly room: NonNullable<HudSnapshot['online']>;
   readonly actions: GameActions;
+  /** This device stopped on an error after the wingmate finished, so the relay holds nothing on our behalf. */
+  readonly localFault?: boolean;
 }) {
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
-  const mine = room.held[room.pilot];
+  const mine = localFault || room.held[room.pilot];
   const canResume = mine && room.connected.every(Boolean) && room.status === 'playing';
   const slim = useSlimFlight();
   const showFullscreen = slim && typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
@@ -107,15 +110,8 @@ function RoomPausedDialog({
   });
 
   useEffect(() => {
-    if (mine && !canResume && nav.focusedIndex === 0 && leaveIndex >= 0) {
-      nav.setFocusedIndex(leaveIndex);
-      return;
-    }
-    const target = containerRef.current?.querySelector<HTMLElement>(`[data-nav-index="${nav.focusedIndex}"]`);
-    if (target && !target.hasAttribute('disabled') && document.activeElement !== target) {
-      target.focus({ preventScroll: true });
-    }
-  }, [mine, canResume, showFullscreen, nav.focusedIndex, leaveIndex, nav.setFocusedIndex, containerRef]);
+    if (mine && !canResume && nav.focusedIndex === 0) nav.setFocusedIndex(leaveIndex);
+  }, [mine, canResume, nav.focusedIndex, leaveIndex, nav.setFocusedIndex]);
 
   const itemFor = (control: RoomPauseControl, disabled = false) =>
     nav.getItemProps(controls.indexOf(control), { disabled });
@@ -125,7 +121,7 @@ function RoomPausedDialog({
       <div className="fs-room-card fs-deck-card">
         <h2>Room paused</h2>
         <p role="status">
-          {room.message || (mine ? 'Resume when you are ready.' : 'Waiting for your wingmate to resume.')}
+          {localFault ? 'This device hit an error. Resume, or leave the room.' : room.message || (mine ? 'Resume when you are ready.' : 'Waiting for your wingmate to resume.')}
         </p>
         <RoomStats room={room} />
         {mine && (
@@ -158,11 +154,14 @@ function RoomPausedDialog({
   );
 }
 
-function combatOverlaysEqual(
-  prev: { readonly snapshot: HudSnapshot; readonly actions: GameActions },
-  next: { readonly snapshot: HudSnapshot; readonly actions: GameActions },
-): boolean {
+export interface CombatOverlaysProps extends Pick<SectorLoadErrorOverlayProps, 'onLeaveFailedLoad' | 'hasSteppedCombat'> {
+  readonly snapshot: HudSnapshot;
+  readonly actions: GameActions;
+}
+
+function combatOverlaysEqual(prev: CombatOverlaysProps, next: CombatOverlaysProps): boolean {
   if (prev.actions !== next.actions) return false;
+  if (prev.onLeaveFailedLoad !== next.onLeaveFailedLoad || prev.hasSteppedCombat !== next.hasSteppedCombat) return false;
   if (prev.snapshot === next.snapshot) return true;
   return (
     activeOverlay(prev.snapshot) === null &&
@@ -178,10 +177,9 @@ function combatOverlaysEqual(
 export const CombatOverlays = memo(function CombatOverlays({
   snapshot,
   actions,
-}: {
-  readonly snapshot: HudSnapshot;
-  readonly actions: GameActions;
-}) {
+  onLeaveFailedLoad,
+  hasSteppedCombat,
+}: CombatOverlaysProps) {
   const room = snapshot.online;
   const overlay = activeOverlay(snapshot);
   const preparing = snapshot.preparingSector === true;
@@ -205,12 +203,13 @@ export const CombatOverlays = memo(function CombatOverlays({
 
   // A failed display or sector load needs its own Retry / Abort: resuming the room cannot fix it.
   if (room && snapshot.paused && !snapshot.debrief && overlay !== 'sectorLoadError') {
-    // A finished wingmate has already supplied the final input. Only a local
-    // reconnect can still block the trailing pilot.
-    if (room.status === 'playing' && room.finished[1 - room.pilot]) return loadingChip;
+    // A finished wingmate has already supplied the final input, so the relay no longer holds the
+    // trailing pilot. While both are connected, only a local frame fault can still pause this device.
+    const peerFinished = room.status === 'playing' && room.finished[1 - room.pilot] === true;
+    if (peerFinished && !room.connected.every(Boolean)) return loadingChip;
     return (
       <>
-        <RoomPausedDialog room={room} actions={actions} />
+        <RoomPausedDialog room={room} actions={actions} localFault={peerFinished} />
         {loadingChip}
       </>
     );
@@ -221,7 +220,14 @@ export const CombatOverlays = memo(function CombatOverlays({
       modal = <DebriefOverlay snapshot={snapshot} actions={actions} />;
       break;
     case 'sectorLoadError':
-      modal = <SectorLoadErrorOverlay snapshot={snapshot} actions={actions} />;
+      modal = (
+        <SectorLoadErrorOverlay
+          snapshot={snapshot}
+          actions={actions}
+          onLeaveFailedLoad={onLeaveFailedLoad}
+          hasSteppedCombat={hasSteppedCombat}
+        />
+      );
       break;
     case 'refit':
       // Keyed per bay (not per pick) so a co-op partner's pick never resets the other pilot's cursor.

@@ -24,6 +24,7 @@ import {
   type NavInputSource,
   type PlayerSlot,
 } from './useFocusNav';
+import { getModality } from './inputModality';
 
 /* ------------------------------------------------------------------ */
 /* Source → binding resolution (relocated verbatim)                    */
@@ -92,7 +93,7 @@ export interface PaneNavModel {
   /** Action fired when item `i` is confirmed (`null` = inert slot). */
   readonly actions: readonly (DraftAction | null)[];
   readonly disabled: readonly boolean[];
-  /** Grid column count (cards stack: 1 in 2P / N in 1P; SWAP drawer: 3). */
+  /** Rendered column count (cards: 1 stacked / N in a row; SWAP drawer: 3, or 2 on narrow touch panes). */
   readonly cols: number;
   /** Stable identity: a change resets this pilot's cursor (new step / reroll / swap open). */
   readonly key: string;
@@ -130,11 +131,11 @@ export function buildCardsPaneNav(
   return { kind: 'cards', actions, disabled, cols: Math.max(1, cols), key };
 }
 
-/** Inline 2×3 SWAP drawer: 6 bay tiles (`swap_0..5`, empty bays disabled) + Cancel + Skip. */
-export function buildSwapPaneNav(filledBays: number, key: string): PaneNavModel {
+/** Inline SWAP drawer: 6 bay tiles in `cols` columns (`swap_0..5`, empty bays disabled) + Cancel + Skip. */
+export function buildSwapPaneNav(filledBays: number, key: string, cols: number = SWAP_GRID_COLS): PaneNavModel {
   const actions: (DraftAction | null)[] = [...SWAP_ACTIONS, 'swap_cancel', 'swap_skip'];
   const disabled = actions.map((_, i) => i < SWAP_BAY_COUNT && i >= filledBays);
-  return { kind: 'swap', actions, disabled, cols: SWAP_GRID_COLS, key };
+  return { kind: 'swap', actions, disabled, cols: Math.max(1, cols), key };
 }
 
 /** `ready` (`READY — WAITING`) and `benched` panes: zero items, zero dispatch. */
@@ -195,13 +196,13 @@ export function stepPaneCursor(m: PaneNavModel, index: number, dir: NavDir): num
   return index;
 }
 
-/** Row partition of the pane: SWAP = `[0..2] [3..5] [cancel, skip]` (2×3); cards = `cols`-wide rows + Reroll row. */
+/** Row partition of the pane: SWAP = `cols`-wide bay rows + `[cancel, skip]`; cards = `cols`-wide rows + Reroll row. */
 export function layoutRows(m: PaneNavModel): number[][] {
   const rows: number[][] = [];
   if (m.kind === 'swap') {
-    for (let i = 0; i < SWAP_BAY_COUNT; i += SWAP_GRID_COLS) {
+    for (let i = 0; i < SWAP_BAY_COUNT; i += m.cols) {
       const row: number[] = [];
-      for (let j = i; j < Math.min(SWAP_BAY_COUNT, i + SWAP_GRID_COLS); j++) row.push(j);
+      for (let j = i; j < Math.min(SWAP_BAY_COUNT, i + m.cols); j++) row.push(j);
       rows.push(row);
     }
     rows.push([SWAP_CANCEL_INDEX, SWAP_SKIP_INDEX]);
@@ -257,6 +258,19 @@ function isInert(m: PaneNavModel): boolean {
   return m.kind === 'ready' || m.kind === 'benched' || m.actions.length === 0;
 }
 
+/**
+ * Keyboard travel moves a virtual cursor, so a card button focused earlier by Tab or a click must let go of native
+ * focus. Otherwise the modal trap would send this pilot's Enter to that button, which may be the other pilot's.
+ */
+function releaseCardFocus(): void {
+  if (typeof document === 'undefined' || getModality() !== 'keyboard') return;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.matches('[data-confirm-focused]')) return;
+  const root = active.closest<HTMLElement>('[aria-modal="true"]');
+  if (root) root.focus({ preventScroll: true });
+  if (document.activeElement === active) active.blur();
+}
+
 const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 function usePilotPane(
@@ -308,6 +322,7 @@ function usePilotPane(
     // Deterministic 4-way grid travel via the pure stepper so Reroll and SWAP Cancel/Skip are
     // reachable from every column in both 1P and 2P regardless of button alignment.
     onDirection: (i, dir) => {
+      releaseCardFocus();
       const next = stepPaneCursor(paneRef.current, i, dir);
       if (next !== i) setIndexRef.current(next);
       return true;

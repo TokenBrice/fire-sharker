@@ -1,7 +1,7 @@
 // Fire Sharker v0.8 — Title Screen Attract Curtain, Hero Key Art, Logo & Plane-Card Sprites.
 // Pure presentation: zero sim/controller state changes, respects reduced-motion & reduced-flash.
 import { useTouchLayout } from '../useTouchLayout';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -195,22 +195,22 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
   useModalFocusTrap(dialogRef, true);
+  // One curtain, one dismissal: a click, key and pad press can all land before it unmounts.
+  const dismissedRef = useRef(false);
+  const dismiss = useCallback((): void => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    onDismissRef.current();
+  }, []);
 
   useEffect(() => {
     startBtnRef.current?.focus({ preventScroll: true });
-    let dismissed = false;
-    const trigger = (): void => {
-      if (dismissed) return;
-      dismissed = true;
-      onDismissRef.current();
-    };
-
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
       if (!ATTRACT_CONFIRM_CODES.has(e.code)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      trigger();
+      dismiss();
     };
     window.addEventListener('keydown', onKeyDown, true);
 
@@ -232,7 +232,7 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
         const wasDown = prevPressed.get(i) ?? true; // ignore buttons held prior to mount
         prevPressed.set(i, down);
         if (down && !wasDown) {
-          trigger();
+          dismiss();
           return;
         }
       }
@@ -244,7 +244,7 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
       window.removeEventListener('keydown', onKeyDown, true);
       window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [dismiss]);
 
   return (
     <div
@@ -254,7 +254,7 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Fire Sharker"
-      onClick={onDismiss}
+      onClick={dismiss}
     >
       <div className="fs-v8-attract-art" aria-hidden="true">
         <V8HeroLayers />
@@ -271,7 +271,7 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
             data-testid="v8-attract-press-start"
             onClick={(e) => {
               e.stopPropagation();
-              onDismiss();
+              dismiss();
             }}
           >
             PRESS START

@@ -6,18 +6,24 @@ import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 export interface SectorLoadErrorOverlayProps {
   readonly snapshot: HudSnapshot;
   readonly actions: GameActions;
+  /** Leaves a failed load without deciding here whether the saved checkpoint survives. */
+  readonly onLeaveFailedLoad?: (() => void) | undefined;
+  /** Whether this session simulated any combat. A resumed run starts at a non-zero tick without having done so. */
+  readonly hasSteppedCombat?: boolean | undefined;
 }
 
-export function SectorLoadErrorOverlay({ snapshot: s, actions }: SectorLoadErrorOverlayProps) {
+export function SectorLoadErrorOverlay({ snapshot: s, actions, onLeaveFailedLoad, hasSteppedCombat }: SectorLoadErrorOverlayProps) {
   const err = s.sectorLoadError;
   const rendererFailed = err?.kind === 'renderer';
   const retrying = err?.retrying === true;
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
 
-  const returnToTitle = (): void => {
+  const abortsSortie = hasSteppedCombat ?? s.tick > 0;
+  const leave = (): void => {
     actions.playUiCue('ui_cancel');
-    if (s.tick > 0) actions.abortToFlightDeck();
+    if (onLeaveFailedLoad) onLeaveFailedLoad();
+    else if (s.tick > 0) actions.abortToFlightDeck();
     else actions.openTitle();
   };
 
@@ -27,7 +33,7 @@ export function SectorLoadErrorOverlay({ snapshot: s, actions }: SectorLoadError
     ignoreEscapeCancel: true,
     cancelOnRelease: true,
     onConfirm,
-    onCancel: returnToTitle,
+    onCancel: leave,
     onBlocked: () => actions.playUiCue('ui_error'),
     onFocusChange: () => actions.playUiCue('ui_nav'),
   });
@@ -97,16 +103,16 @@ export function SectorLoadErrorOverlay({ snapshot: s, actions }: SectorLoadError
             nav={nav.getItemProps(rendererFailed ? 1 : 2)}
             className="fs-btn-wide fs-btn-danger"
             testId="sector-load-title"
-            onActivate={returnToTitle}
+            onActivate={leave}
           >
-            <Icon name="abort" size={14} /> {s.tick > 0 ? 'ABORT SORTIE' : 'RETURN TO TITLE'}
+            <Icon name="abort" size={14} /> {abortsSortie ? 'ABORT SORTIE' : 'RETURN TO FLIGHT DECK'}
           </NavButton>
         </div>
 
         <PromptBar
           actions={[
             { intent: 'confirm', label: 'SELECT' },
-            { intent: 'cancel', label: 'TITLE', keys: ['X'] },
+            { intent: 'cancel', label: abortsSortie ? 'ABORT' : 'FLIGHT DECK', keys: ['X'] },
           ]}
         />
       </div>

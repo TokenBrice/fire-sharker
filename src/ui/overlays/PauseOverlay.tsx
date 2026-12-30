@@ -29,7 +29,7 @@ const PAUSE_ZONES: ZoneLinks = {
 
 export function SlimFullscreen({ actions }: { actions: GameActions }) {
   const slim = useSlimFlight();
-  if (!slim || !document.fullscreenEnabled) return null;
+  if (!slim || typeof document === 'undefined' || !document.fullscreenEnabled) return null;
   return (
     <button className="fs-btn" data-confirm-focused type="button" onClick={() => actions.toggleFullscreen()}>
       <Icon name="fullscreen" size={16} /> Fullscreen
@@ -142,9 +142,8 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
                 className={cx('fs-btn-wide', !coopBlocked && 'fs-btn-cta')}
                 testId="pause-resume"
                 {...(coopBlocked ? { ariaLabel: 'Resume blocked: reconnect 2P input' } : {})}
-                onActivate={() => {
-                  if (!coopBlocked) actions.setPaused(false);
-                }}
+                onActivate={resume}
+                onDisabledActivate={resume}
               >
                 {coopBlocked ? (
                   <>

@@ -18,6 +18,15 @@ type Props = {
 type Control = 'campaign' | 'create' | 'code' | 'join' | 'copy' | 'qr' | 'aircraft' | 'ready' | 'back';
 type Item = (control: Control, disabled?: boolean) => FocusNavItemProps;
 
+/** Invite link for `code` on this page. Sandboxed and file pages have an opaque origin, so `href` is the base. */
+export function roomInviteUrl(code: string, href: string): string {
+  const url = new URL(href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('room', code);
+  return url.href;
+}
+
 function Invitation({
   code,
   item,
@@ -27,9 +36,7 @@ function Invitation({
   item: Item;
   onFieldKeyDown: (e: ReactKeyboardEvent<HTMLElement>, nextControl: Control) => void;
 }) {
-  const url = new URL(location.pathname, location.origin);
-  url.searchParams.set('room', code);
-  const link = url.href;
+  const link = roomInviteUrl(code, location.href);
   const image = useMemo(() => {
     const qr = qrcode(0, 'M');
     qr.addData(link);
@@ -53,6 +60,7 @@ function Invitation({
       <div className="fs-room-row">
         <button
           {...item('copy')}
+          type="button"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(link);
@@ -152,6 +160,9 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
     }
   };
 
+  // A new room starts unready, even when it replaces the last one without leaving the lobby.
+  useEffect(() => setPending(false), [room?.code]);
+
   useEffect(() => {
     if (room?.status !== 'lobby') setPending(false);
     const backIdx = indexOf('back');
@@ -195,7 +206,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
                   <option value="classic">Classic</option>
                 </select>
               </label>
-              <button {...item('create')} className="fs-btn-cta" onClick={() => connect('', campaign)}>
+              <button {...item('create')} type="button" className="fs-btn-cta" onClick={() => connect('', campaign)}>
                 Create room
               </button>
             </section>
@@ -248,10 +259,10 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
               </label>
               <button
                 {...item('ready', localReady)}
+                type="button"
                 className="fs-btn-cta"
                 disabled={localReady}
-                onClick={(event) => {
-                  event.currentTarget.disabled = true;
+                onClick={() => {
                   setPending(true);
                   ready(weapon);
                 }}
@@ -262,7 +273,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
             </section>
           </>
         )}
-        <button {...item('back')} onClick={back}>{room && room.status !== 'ended' ? 'Leave room' : 'Back to Flight Deck'}</button>
+        <button {...item('back')} type="button" onClick={back}>{room && room.status !== 'ended' ? 'Leave room' : 'Back to Flight Deck'}</button>
       </article>
     </main>
   );

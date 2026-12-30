@@ -52,7 +52,7 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
         </header>
         <SettingsPanel settings={settings} actions={actions} idPrefix="options" nav={(row) => nav.getItemProps(row)} />
         {touch && (
-          <NavButton nav={nav.getItemProps(rows.length)} pressed={settings.defaultAutofire}
+          <NavButton nav={nav.getItemProps(rows.length)} role="switch" pressed={settings.defaultAutofire}
             testId="options-autofire" onActivate={() => actions.updateSettings({ defaultAutofire: !settings.defaultAutofire })}>
             Autofire on launch · {settings.defaultAutofire ? 'On' : 'Off'}
           </NavButton>

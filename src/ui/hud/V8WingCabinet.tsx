@@ -47,7 +47,7 @@ export interface ActiveBossDossier {
 
 /** Resolves the active boss tactical dossier for left-wing presentation (zero playfield obstruction). */
 export function resolveActiveBossDossier(
-  s: Pick<HudSnapshot, 'boss' | 'banner' | 'sectorId'>,
+  s: Pick<HudSnapshot, 'boss' | 'banner' | 'sectorId' | 'eliteActive'>,
 ): ActiveBossDossier | null {
   if ((s.boss.active || s.boss.warningBannerTicks > 0) && s.boss.bossId !== null) {
     return {
@@ -56,11 +56,13 @@ export function resolveActiveBossDossier(
       warning: s.boss.warningBannerTicks > 0 || s.banner?.kind === 'boss_warning',
     };
   }
-  if (s.banner?.kind === 'miniboss_caution' && s.sectorId === 'classic_s1') {
+  // The C1 tank is an elite, not a boss, so its card stays up for the fight that follows the caution banner.
+  const caution = s.banner?.kind === 'miniboss_caution';
+  if (s.sectorId === 'classic_s1' && (caution || s.eliteActive)) {
     return {
       bossId: 'boss_c1_heavy_tank',
       name: 'HEAVY SUPER-TANK',
-      warning: true,
+      warning: caution,
     };
   }
   return null;

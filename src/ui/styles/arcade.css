@@ -1626,7 +1626,7 @@
 }
 
 @media (max-width: 640px) {
-  .fs-cabinet { grid-template-columns: 1fr; grid-template-areas: 'stage' 'left' 'right'; }
+  .fs-cabinet { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'left' 'right'; }
 }
 
 /* Suppress all flash/strobe/chevron animations when reducedFlash is enabled */

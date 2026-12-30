@@ -132,6 +132,11 @@
   background: #02101b30;
   box-shadow: none;
 }
+/* The relative pad keeps its smaller dashed cursor from `touchSteering.css` while a finger is down. */
+.fs-cabinet[data-slim] .fs-touch-stick-zone[data-steering='relative'] .fs-touch-stick[data-active=true] {
+  width: min(78px, 75%);
+  border-style: dashed;
+}
 .fs-cabinet[data-slim] .fs-touch-stick-knob {
   width: 38%;
   border: 2px solid #ffdb90;

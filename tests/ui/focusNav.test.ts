@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { StrictMode, act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SOURCES,
   KEYBOARD_PRIMARY,
   gamepadSource,
+  useDualCursorNav,
   useFocusNav,
+  type FocusNavOptions,
   REPEAT_IDLE,
   REPEAT_INITIAL_MS,
   REPEAT_INTERVAL_MS,
@@ -28,7 +30,7 @@ import {
   type ZonedCandidate,
 } from '@ui/nav/useFocusNav';
 import { isLinuxXboxRawPad as platformIsLinuxXboxRawPad } from '@platform/inputPoller';
-import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, dispatchModality, modalityReducer, resetInputModality } from '@ui/nav/inputModality';
+import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, dispatchModality, getModality, modalityReducer, resetInputModality } from '@ui/nav/inputModality';
 import { createFakePad, installFakeRafAndPads } from './hudFixture';
 
 /** 3×3 grid of 100×60 cells with 20px gaps; key = row*3+col. */
@@ -872,5 +874,225 @@ describe('Phase 4 keyboard layout codes (AZERTY / QWERTZ / non-Latin), 4-way onD
     expect(document.documentElement.dataset.modality).toBe('gamepad');
     resetInputModality();
     expect(document.documentElement.dataset.modality).toBe('keyboard');
+  });
+});
+
+describe('useFocusNav / useDualCursorNav held input, focus and list-shape regressions', () => {
+  let cleanup: (() => void) | null = null;
+  afterEach(() => {
+    cleanup?.();
+    cleanup = null;
+    vi.unstubAllGlobals();
+    resetInputModality();
+  });
+
+  function mountNode(node: ReturnType<typeof createElement>) {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(node));
+    cleanup = () => {
+      act(() => root.unmount());
+      host.remove();
+    };
+    return { host, render: (next: ReturnType<typeof createElement>) => act(() => root.render(next)) };
+  }
+  const key = (k: string): KeyboardEvent => {
+    const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(e);
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true }));
+    });
+    return e;
+  };
+
+  interface MenuProps {
+    readonly items: readonly { readonly id: string; readonly disabled?: boolean; readonly zone?: string }[];
+    readonly nav?: Partial<FocusNavOptions>;
+    readonly onClick?: (id: string) => void;
+    readonly remount?: number;
+  }
+  function Menu({ items, nav: opts, onClick, remount = 0 }: MenuProps) {
+    const nav = useFocusNav({ itemCount: items.length, ...opts });
+    return createElement(
+      'div',
+      { 'data-cursor': nav.focusedIndex },
+      items.map((it, i) =>
+        createElement(
+          'button',
+          {
+            key: `${it.id}:${remount}`,
+            id: it.id,
+            type: 'button',
+            onClick: () => onClick?.(it.id),
+            ...nav.getItemProps(i, { disabled: it.disabled === true, ...(it.zone ? { zone: it.zone } : {}) }),
+          },
+          it.id,
+        ),
+      ),
+    );
+  }
+  const cursor = (host: HTMLElement): string | null => host.firstElementChild!.getAttribute('data-cursor');
+  const ABCD = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+
+  it('BUG-28: a direction held on mount, or on a pad that just appeared, waits for release', async () => {
+    const { pads, frames } = installFakeRafAndPads();
+    pads[0] = createFakePad(0, [13]);
+    const onDirection = vi.fn(() => true);
+    mountNode(createElement(Menu, { items: ABCD, nav: { onDirection } }));
+    await frames(3);
+    pads[1] = createFakePad(1, [13]);
+    await frames(3);
+    expect(onDirection).not.toHaveBeenCalled();
+    pads[0] = createFakePad(0, []);
+    await frames(1);
+    pads[0] = createFakePad(0, [13]);
+    await frames(1);
+    expect(onDirection).toHaveBeenCalledExactlyOnceWith(0, 'down');
+  });
+
+  it('BUG-28: a suspended menu stays bound but silent, and held input must be released after it resumes', async () => {
+    const { pads, frames } = installFakeRafAndPads();
+    pads[0] = createFakePad(0, []);
+    const onDirection = vi.fn(() => true);
+    const onConfirm = vi.fn();
+    const at = (suspended: boolean) => createElement(Menu, { items: ABCD, nav: { onDirection, onConfirm, suspended } });
+    const { render } = mountNode(at(true));
+    await frames(1);
+    pads[0] = createFakePad(0, [0, 13]);
+    await frames(2);
+    key('Enter');
+    render(at(false));
+    await frames(3);
+    expect(onDirection).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+    pads[0] = createFakePad(0, []);
+    await frames(1);
+    pads[0] = createFakePad(0, [0]);
+    await frames(1);
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it('BUG-27: Enter and Space belong to a focused button outside the menu, but Z still confirms', () => {
+    const onConfirm = vi.fn();
+    mountNode(createElement('div', null, createElement(Menu, { items: ABCD, nav: { onConfirm } }), createElement('button', { id: 'outside', type: 'button' })));
+    act(() => document.getElementById('outside')!.focus());
+    expect(key('Enter').defaultPrevented).toBe(false);
+    expect(key(' ').defaultPrevented).toBe(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+    key('z');
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it('BUG-30: shrinking onto a disabled tail lands on the nearest enabled item', () => {
+    const { host, render } = mountNode(createElement(Menu, { items: ABCD, nav: { initialIndex: 3 } }));
+    render(createElement(Menu, { items: [{ id: 'a' }, { id: 'b', disabled: true }], nav: { initialIndex: 3 } }));
+    expect(cursor(host)).toBe('0');
+    expect(document.getElementById('a')!.tabIndex).toBe(0);
+    expect(document.activeElement?.id).toBe('a');
+  });
+
+  it('BUG-30: a replaced node at the cursor is focused, without taking focus from another control', () => {
+    const at = (remount: number) =>
+      createElement('div', null, createElement(Menu, { items: ABCD, remount }), createElement('input', { id: 'field' }));
+    const { render } = mountNode(at(0));
+    expect(document.activeElement?.id).toBe('a');
+    render(at(1));
+    expect(document.activeElement?.id).toBe('a');
+    act(() => document.getElementById('field')!.focus());
+    render(at(2));
+    expect(document.activeElement?.id).toBe('field');
+  });
+
+  it('BUG-30: zone memory follows the item key, not its old index', () => {
+    const zoneLinks: ZoneLinks = { top: { down: 'low' }, low: { up: 'top' } };
+    const at = (ids: readonly string[]) =>
+      createElement(Menu, {
+        items: ids.map((id) => ({ id, zone: id.startsWith('t') ? 'top' : 'low' })),
+        nav: { zoneLinks, itemKeys: ids },
+      });
+    const { render } = mountNode(at(['l1', 't1', 't2', 't3']));
+    act(() => document.getElementById('t2')!.focus());
+    act(() => document.getElementById('l1')!.focus());
+    render(at(['l1', 't0', 't1', 't2', 't3']));
+    act(() => document.getElementById('l1')!.focus());
+    key('ArrowUp');
+    expect(document.activeElement?.id).toBe('t2');
+  });
+
+  it('BUG-70: confirming an aria-disabled item clicks it for feedback instead of confirming', () => {
+    const onConfirm = vi.fn();
+    const onClick = vi.fn();
+    mountNode(createElement(Menu, { items: [{ id: 'a', disabled: true }, { id: 'b' }], nav: { onConfirm }, onClick }));
+    key('Enter');
+    expect(onClick).toHaveBeenCalledExactlyOnceWith('a');
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('BUG-88: unmounted items leave no disabled flag behind', () => {
+    const onConfirm = vi.fn();
+    const { render } = mountNode(createElement(Menu, { items: [{ id: 'a' }, { id: 'b', disabled: true }], nav: { onConfirm } }));
+    render(createElement(Menu, { items: [{ id: 'a' }], nav: { onConfirm, itemCount: 2 } }));
+    act(() => document.getElementById('a')!.focus());
+    key('ArrowDown'); // no element at 1 any more, so nothing marks it disabled or takes the cursor
+    key('Enter');
+    expect(onConfirm).toHaveBeenLastCalledWith(0);
+  });
+
+  it('BUG-88: polls pads once per frame and not at all without sources', async () => {
+    const { frames } = installFakeRafAndPads();
+    const getGamepads = vi.fn(() => [null, null, null, null]);
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: getGamepads });
+    const { render } = mountNode(createElement(Menu, { items: ABCD }));
+    getGamepads.mockClear();
+    await frames(1);
+    expect(getGamepads).toHaveBeenCalledOnce();
+    const raf = vi.fn(() => 1);
+    render(createElement(Menu, { items: ABCD, nav: { sources: [] } }));
+    vi.stubGlobal('requestAnimationFrame', raf);
+    render(createElement(Menu, { items: ABCD, nav: { sources: [{ kind: 'none' }] } }));
+    expect(raf).not.toHaveBeenCalled();
+  });
+
+  function Dual({ start, rerollKey = 0 }: { readonly start?: readonly [number, number]; readonly rerollKey?: number }) {
+    const nav = useDualCursorNav({ itemCount: 4, rerollKey });
+    return createElement(
+      'div',
+      { ...nav.getContainerProps() },
+      [0, 1, 2, 3].map((i) =>
+        createElement('div', {
+          key: i,
+          ...nav.getItemProps(i),
+          onClick: () => start && nav.dispatch({ type: 'batch', actions: [{ type: 'setIndex', player: 'p1', index: start[0] }, { type: 'setIndex', player: 'p2', index: start[1] }] }),
+        }),
+      ),
+    );
+  }
+  const duo = (host: HTMLElement) =>
+    ['p1', 'p2'].map((p) => [...host.querySelectorAll('[role="option"]')].findIndex((el) => el.getAttribute(`data-${p}-cursor`) === 'true'));
+
+  it('BUG-01: dual cursors reset on a new reroll key only', () => {
+    const at = (rerollKey: number) => createElement(StrictMode, null, createElement(Dual, { start: [2, 1], rerollKey }));
+    const { host, render } = mountNode(at(0));
+    act(() => host.querySelector<HTMLElement>('[role="option"]')!.click());
+    expect(duo(host)).toEqual([2, 1]);
+    render(at(0));
+    expect(duo(host)).toEqual([2, 1]);
+    render(at(1));
+    expect(duo(host)).toEqual([0, 3]);
+  });
+
+  it('BUG-70: touch drags do not move the dual cursor or change modality', () => {
+    const { host } = mountNode(createElement(Dual, {}));
+    const target = host.querySelectorAll('[role="option"]')[2]!;
+    const swipe = (pointerType: string) =>
+      act(() => {
+        for (const v of [0, 40, 80]) target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType, clientX: v, clientY: v }));
+      });
+    swipe('touch');
+    expect(getModality()).toBe('keyboard');
+    expect(duo(host)[0]).toBe(0);
+    swipe('mouse');
+    expect(duo(host)[0]).toBe(2);
   });
 });

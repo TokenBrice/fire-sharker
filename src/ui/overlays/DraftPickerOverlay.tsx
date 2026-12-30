@@ -4,7 +4,7 @@
 // Reroll on Module / Crate steps only, an inline 306 px 2×3 SWAP drawer when a 7th module arrives, a
 // `READY — WAITING` pane when one co-op pilot finishes early and a `BENCHED` pane for `SittingOut` /
 // `Eliminated` pilots (zero dispatch). Geometry is pinned by `refitModel.REFIT_LAYOUT_PX` (2P ≤ 512 px).
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react';
 import type { CoopInputBannerState } from '@app/hudStore';
 import { SYSTEM_MODULES } from '@content/systemModules';
 import { TROPHY_BOONS, TROPHY_BOON_ORDER, type TrophyBoonDef, type TrophyBoonId } from '@content/trophyBoons';
@@ -32,6 +32,7 @@ import {
   type RefitBayView,
   type RefitPilotInput,
   type RefitPilotView,
+  type RefitTouchGrid,
   type StatDeltaView,
   type StepperStepView,
   type SwapBayView,
@@ -235,13 +236,38 @@ function layoutVars(view: RefitBayView): CSSProperties {
     '--rb-height': `${view.heightPx}px`,
     '--rb-modal-pad': `${L.modalPad}px`,
     '--rb-header': `${L.header}px`,
+    outline: 'none', // holds native focus, but the pilots' cursors are the visible ones
   } as CSSProperties;
+}
+
+const COARSE_QUERY = '(pointer: coarse)';
+const WIDE_QUERY = '(min-width: 680px)';
+
+/** Mirrors the media queries of `touchRefit.css`. */
+function readRefitTouchGrid(): RefitTouchGrid {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  if (window.matchMedia(COARSE_QUERY)?.matches !== true) return null;
+  return window.matchMedia(WIDE_QUERY)?.matches === true ? 'wide' : 'narrow';
+}
+
+function subscribeRefitTouchGrid(callback: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+  const queries = [window.matchMedia(COARSE_QUERY), window.matchMedia(WIDE_QUERY)];
+  for (const q of queries) q?.addEventListener?.('change', callback);
+  return () => {
+    for (const q of queries) q?.removeEventListener?.('change', callback);
+  };
+}
+
+function useRefitTouchGrid(): RefitTouchGrid {
+  return useSyncExternalStore(subscribeRefitTouchGrid, readRefitTouchGrid, () => null);
 }
 
 export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
   const { offer, pilots, onDraftAction, onBlocked, enabled = true, confirmDebounceMs = REFIT_CONFIRM_DEBOUNCE_MS } = props;
   const { modality } = useInputModality();
-  const view = useMemo(() => buildRefitBayView(offer, pilots, props.localPilot), [offer, pilots, props.localPilot]);
+  const touchGrid = useRefitTouchGrid();
+  const view = useMemo(() => buildRefitBayView(offer, pilots, props.localPilot, touchGrid), [offer, pilots, props.localPilot, touchGrid]);
   const coop = view.mode === 'coop';
   const bindings = useMemo<Readonly<Record<PlayerSlot, CoopNavBinding>>>(
     () => {
@@ -268,7 +294,12 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
     ...(onBlocked ? { onBlocked } : {}),
   });
   const modalRef = useRef<HTMLDivElement | null>(null);
-  useModalFocusTrap(modalRef, enabled && offer.active);
+  const modalActive = enabled && offer.active;
+  useModalFocusTrap(modalRef, modalActive);
+  // After the trap has recorded what to restore: take native focus off whatever combat control held it.
+  useEffect(() => {
+    if (modalActive) modalRef.current?.focus({ preventScroll: true });
+  }, [modalActive]);
   const localStep = view.layout === 'solo' ? view.pilots[props.localPilot ?? 0]?.nav.key : undefined;
   useLayoutEffect(() => {
     if (modalRef.current) modalRef.current.scrollTop = 0;
@@ -283,6 +314,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
     <div className="fs-rb-backdrop">
       <div
         ref={modalRef}
+        tabIndex={-1}
         className={cx('fs-rb', `is-${view.layout}`, view.waiting && 'is-waiting')}
         role="dialog"
         aria-modal="true"

@@ -11,7 +11,7 @@ import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { WEAPON_FAMILIES_BY_WEAPON, WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { MAX_SYSTEM_MODULES } from '@content/systemModules';
 import { MAX_WEAPON_LEVEL } from '@sim/constants';
-import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
+import { useFocusNav, useModalFocusTrap, type NavPointerMove, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
 import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
 import { v8PlaneSpriteUrl } from './V8TitleStage'; // p6 (§5.6)
@@ -208,8 +208,8 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
       : d.outcome === 'game_over' && d.sortieSelection.kind !== 'boss_practice'
         ? 'gameover'
         : null;
-  const showNoHit = d.outcome === 'victory' && d.sectorNoHit && !d.bossTimedOut;
-  const stamps = debriefEarnedStamps(d).filter((st) => st.kind !== 'no_hit' || showNoHit);
+  const stamps = debriefEarnedStamps(d);
+  const showNoHit = stamps.some((st) => st.kind === 'no_hit');
   const modeTag = sortieModeTag(d.sortieSelection, d.campaignMode, d.arcadePure);
   const boss = bossOutcomeLabel(d);
   const coop = d.mode === 'coop';
@@ -425,6 +425,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
               nav={openMeta ? nav.getItemProps(IDX_REPLAY, { zone: 'meta', disabled: !d.hasReplay }) : null}
               hasReplay={d.hasReplay}
               onDownload={() => actions.downloadReplay()}
+              onUnavailable={() => actions.playUiCue('ui_error')}
             />
           </div>
         </details>
@@ -447,14 +448,21 @@ function navAttrs(n: NavProps) {
     ref: n.ref,
     tabIndex: n.tabIndex,
     onFocus: n.onFocus,
-    onPointerMove: n.onPointerMove,
+    onPointerMove: (e: NavPointerMove) => {
+      if (e.pointerType !== 'touch') n.onPointerMove(e);
+    },
     'data-nav-index': n['data-nav-index'],
     'data-focused': n['data-focused'],
     'data-nav-zone': n['data-nav-zone'],
   };
 }
 
-function ReplayButton(p: { readonly nav: NavProps | null; readonly hasReplay: boolean; readonly onDownload: () => void }) {
+function ReplayButton(p: {
+  readonly nav: NavProps | null;
+  readonly hasReplay: boolean;
+  readonly onDownload: () => void;
+  readonly onUnavailable: () => void;
+}) {
   const label = (
     <>
       <Icon name="download" size={14} /> DOWNLOAD REPLAY (.json)
@@ -462,7 +470,14 @@ function ReplayButton(p: { readonly nav: NavProps | null; readonly hasReplay: bo
   );
   if (p.nav !== null) {
     return (
-      <NavButton nav={p.nav} disabled={!p.hasReplay} testId="debrief-replay" className="fs-btn-ghost" onActivate={p.onDownload}>
+      <NavButton
+        nav={p.nav}
+        disabled={!p.hasReplay}
+        testId="debrief-replay"
+        className="fs-btn-ghost"
+        onActivate={p.onDownload}
+        onDisabledActivate={p.onUnavailable}
+      >
         {label}
       </NavButton>
     );

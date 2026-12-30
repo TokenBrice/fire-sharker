@@ -561,6 +561,15 @@ export const PREVIEW_LEVELS: readonly PreviewLevel[] = [1, 2, 3, 4, 5, 6];
 
 /** Preview viewport: 1/3 of the 270×360 playfield → 90×120 logical px (drawn at integer 2×). */
 export const PREVIEW_DIV = 3;
+/** Half-width of a beam core in preview px, from the shot's real hit radius. */
+export const beamCoreHalfWidth = (radiusPx: number): number => Math.max(1, Math.round(radiusPx / PREVIEW_DIV));
+/** Outbound flight of a disc: whole steps plus one clipped step, so it reaches its exact range (sim `initChakramOutbound`). */
+function chakramOutbound(rangeFx: number, speedFx: number): { readonly ticks: number; readonly remPx: number } {
+  const speed = Math.max(1, speedFx);
+  const full = Math.trunc(rangeFx / speed);
+  const remFx = rangeFx - full * speed;
+  return { ticks: Math.max(1, remFx > 0 ? full + 1 : full), remPx: remFx / FX_SCALE };
+}
 export const PREVIEW_W = PLAYFIELD_W_PX / PREVIEW_DIV;
 export const PREVIEW_H = PLAYFIELD_H_PX / PREVIEW_DIV;
 
@@ -888,6 +897,8 @@ export interface PreviewShot {
   returnPhase: 0 | 1 | 2;
   /** Phase timer for `wpn_chakram` (outbound apex ticks → hover ticks → return ticks). */
   apexTicks: number;
+  /** Chakram: length of the final outbound step when range is not a whole number of steps (`0` = full step). */
+  outboundRemPx?: number;
   /** Carrier flag for N1 fuse / breach warheads. */
   readonly carrier: boolean;
 }
@@ -1030,7 +1041,8 @@ const FLAME_SMOKE_RADIUS_PX = 30;
 const CHAKRAM_WEAVE_AMP_PX = 20;
 const CHAKRAM_CURVE_WEAVE_AMP_PX = 26;
 const CHAKRAM_WEAVE_ANG_STEP = 10;
-const CHAKRAM_APEX_TOP_Y_PX = 14;
+/** Ceiling that forces the apex (matches sim `CHAKRAM_APEX_TOP_Y_FX = 3_072`). */
+const CHAKRAM_APEX_TOP_Y_PX = 12;
 /** Base apex hover pause (matches sim `CHAKRAM_DEFAULT_HOVER_TICKS = 3`). */
 const CHAKRAM_DEFAULT_HOVER_TICKS = 3;
 /** Apex Saw focused hover duration (matches sim `SAWLANCE II` = 21 ticks). */
@@ -1548,8 +1560,10 @@ export class PatternSim {
     if (s.trail.length > CHAKRAM_TRAIL_MAX) s.trail.shift();
 
     if (s.returnPhase === 0) {
-      s.x += s.vx;
-      s.y += s.vy;
+      const rem = s.outboundRemPx ?? 0;
+      const step = rem > 0 && s.age + 1 >= s.apexTicks ? rem / Math.max(1e-6, Math.hypot(s.vx, s.vy)) : 1;
+      s.x += s.vx * step;
+      s.y += s.vy * step;
       s.age++;
       if (s.bounces > 0 && (s.x < 4 || s.x > PLAYFIELD_W_PX - 4)) {
         s.x = s.x < 4 ? 8 - s.x : 2 * (PLAYFIELD_W_PX - 4) - s.x;
@@ -1727,7 +1741,7 @@ export class PatternSim {
       if (this.weaponId === 'wpn_chakram' && isGuillotineVolley && shotClass <= 1) {
         if (emittedGuillotineCore) return;
         emittedGuillotineCore = true;
-        const gApexTicks = Math.max(1, Math.trunc((CHAKRAM_GUILLOTINE_RANGE_PX * FX_SCALE) / Math.max(1, speedFx)));
+        const { ticks: gApexTicks, remPx: outboundRemPx } = chakramOutbound(CHAKRAM_GUILLOTINE_RANGE_PX * FX_SCALE, speedFx);
         this.shots.push(
           this.baseShot({
             x: this.playerX,
@@ -1747,6 +1761,7 @@ export class PatternSim {
             bounces,
             returnPhase: 0,
             apexTicks: gApexTicks,
+            outboundRemPx,
           }),
         );
         return;
@@ -1761,6 +1776,7 @@ export class PatternSim {
         let pierce = e.pierce + this.extraPierce;
         let shotMaxAge = maxAge;
         let apexTicks = 0;
+        let outboundRemPx = 0;
 
         if (this.weaponId === 'wpn_spread') {
           ang = (ANGLE_UP + fanOffset(spreadAng, e.count, i)) & ANGLE_MASK;
@@ -1816,7 +1832,7 @@ export class PatternSim {
           }
           ang = (ANGLE_UP + offsetAng) & ANGLE_MASK;
           kind = 'chakram_disc';
-          apexTicks = maxAge;
+          ({ ticks: apexTicks, remPx: outboundRemPx } = chakramOutbound(e.rangeFx, speedFx));
           shotMaxAge = apexTicks + 140;
           pierce = 99;
         } else {
@@ -1866,6 +1882,7 @@ export class PatternSim {
           bounces: this.weaponId === 'wpn_spread' || this.weaponId === 'wpn_chakram' ? bounces : 0,
           returnPhase: 0,
           apexTicks,
+          outboundRemPx,
           carrier: false,
         });
       }
@@ -1894,7 +1911,7 @@ export class PatternSim {
 
   private baseShot(
     over: Pick<PreviewShot, 'x' | 'y' | 'vx' | 'vy' | 'speed' | 'maxAge' | 'radius' | 'kind' | 'family' | 'feature'> &
-      Partial<Pick<PreviewShot, 'baseSpeed' | 'firedFocused' | 'pierce' | 'homingTargetIdx' | 'shotClass' | 'carrier' | 'hit' | 'fused' | 'bounces' | 'returnPhase' | 'apexTicks'>>,
+      Partial<Pick<PreviewShot, 'baseSpeed' | 'firedFocused' | 'pierce' | 'homingTargetIdx' | 'shotClass' | 'carrier' | 'hit' | 'fused' | 'bounces' | 'returnPhase' | 'apexTicks' | 'outboundRemPx'>>,
   ): PreviewShot {
     return {
       baseSpeed: over.speed,

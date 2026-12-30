@@ -9,7 +9,7 @@
 //                   + boiling 3-sphere fireball tip crowns (static 0° center + continuous back-and-forth side sweeps)
 //   - wpn_chakram : Kinetic Chakram — spinning Electric Cobalt-Steel piercing boomerang discs with apex hover & catch return glint
 //
-// • Auto-pauses while `document.hidden` · static long-exposure still under `prefers-reduced-motion` or `reducedFlash`.
+// • Pauses while `document.hidden` or `paused` · static long-exposure still under `prefers-reduced-motion` or `reducedFlash`.
 // • `autoMorph` + `ambientCycle`: smoothly climbs Lv 1 -> Lv 6 MAX (with subtle tier-up ring flash on Lv N -> N+1).
 // • `showLevelPills`: compact pointer-only `1..6` toggles (tabIndex −1, outside spatial nav).
 // • Overhauls: N1 `FUSE` (blinking fuse pips, burst / airburst / cluster nodes, plume & split fans), N2 `ANCHOR`
@@ -17,10 +17,10 @@
 //   surges (Rail Cannon slug, Dragon Breath wall, Breach Cannon surge band, MIRV circus).
 // • Before/after ghost: `previewUpgradeMask` (+ optional `baseUpgradeMask`) draws the baseline build faintly in
 //   ghost tint and ONLY the newly unlocked Overhaul trajectories at full brightness with a gold glow.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { WeaponId } from '@content/types';
 import { rasterizePlaneMask } from '@content/planeHulls';
-import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { MAX_WEAPON_LEVEL, PLAYFIELD_W_PX } from '@sim/constants';
 import {
   PREVIEW_DIV,
@@ -34,6 +34,7 @@ import {
   OVERHAUL_FEATURE,
   PatternSim,
   SPARK_LIFE,
+  beamCoreHalfWidth,
   flamerInitialTickForPrewarm,
   overhaulDelta,
   weaponReach,
@@ -79,6 +80,8 @@ export interface ShotPatternPreviewProps {
   readonly onLevelChange?: (level: PreviewLevel) => void;
   /** In-game Reduced Flash setting: switches to static long-exposure without hit flashes or rAF strobes. */
   readonly reducedFlash?: boolean;
+  /** Freeze the animation and level cycle, e.g. while a full-screen curtain covers the preview. */
+  readonly paused?: boolean;
   /** Optional inline cue displayed on the focused preview card (e.g. `Q/E · LB/RB: AUTO`). */
   readonly levelCue?: string | null;
   /** Integer CSS scale of the 90×120 logical canvas (default 2 → 180×240). */
@@ -118,6 +121,21 @@ const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/js
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function subscribeReducedMotion(callback: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+  query?.addEventListener?.('change', callback);
+  return () => query?.removeEventListener?.('change', callback);
+}
+
+const isDocumentHidden = (): boolean => typeof document !== 'undefined' && document.hidden;
+
+function subscribeVisibility(callback: () => void): () => void {
+  if (typeof document === 'undefined') return () => undefined;
+  document.addEventListener('visibilitychange', callback);
+  return () => document.removeEventListener('visibilitychange', callback);
 }
 
 /** Pure static-preview predicate: true when either in-game `reducedFlash` or OS reduced-motion is enabled. */
@@ -524,10 +542,10 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
         break;
       }
       case 'beam': {
-        // Monumental hollow-rail Emerald Prism Laser (core scales 6 -> 20 px across Lv 1..6)
+        // Monumental hollow-rail Emerald Prism Laser (core width follows the live hit radius)
         const isCore = s.shotClass === 1;
         const coreHalf = isCore
-          ? Math.max(1, Math.min(3, Math.round((sim.level >= 6 ? 20 : sim.level === 5 ? 17 : sim.level === 4 ? 14 : sim.level === 3 ? 12 : sim.level === 2 ? 7 : 6) / PREVIEW_DIV / 2)))
+          ? beamCoreHalfWidth(s.radius)
           : 0;
         const w = isCore ? coreHalf : Math.max(0, Math.round(s.radius / PREVIEW_DIV));
         ctx.fillStyle = '#0a5a2a';
@@ -1393,7 +1411,9 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   };
   const [morph, setMorph] = useState<PreviewLevel | null>(null);
   const [tierUpPulse, setTierUpPulse] = useState(false);
-  const prevLevelRef = useRef<PreviewLevel>(1);
+  const prevLevelRef = useRef<PreviewLevel | null>(null);
+  /** Advances and draws one display frame of the current sim (`null` = nothing to animate). */
+  const stepFrameRef = useRef<((elapsedMs: number) => void) | null>(null);
   const tierFlashRef = useRef(0);
   const flamerPhaseRef = useRef<{ weaponId: WeaponId; level: PreviewLevel; flamerTick: number } | null>(null);
   const cycleStateRef = useRef<{ weaponId: WeaponId; baseLevel: PreviewLevel; lv: PreviewLevel; maxHold: number } | null>(null);
@@ -1416,7 +1436,10 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     : newFeatures !== 0
       ? `base:${p.weaponId}:${level}:${baseMask}`
       : '';
-  const staticMode = shouldRenderStaticPreview(p.reducedFlash);
+  const osReducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
+  const staticMode = shouldRenderStaticPreview(p.reducedFlash, osReducedMotion);
+  const hidden = useSyncExternalStore(subscribeVisibility, isDocumentHidden, () => false);
+  const suspended = hidden || p.paused === true;
 
   // Auto-morph / ambient cycle Lv 1 <-> Lv 6 (paused when pinned or static/reducedFlash).
   const activeMorph = p.autoMorph === true && p.active === true;
@@ -1433,9 +1456,12 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     let maxHold = sameCycle ? prev.maxHold : 0;
     cycleStateRef.current = { weaponId: p.weaponId, baseLevel, lv, maxHold };
     if (!sameCycle) setMorph(null);
+    if (suspended) return; // keep the level shown and resume the cycle from it
     let interval: ReturnType<typeof setInterval> | undefined;
     const stepMs = activeMorph ? MORPH_STEP_MS : AMBIENT_STEP_MS;
-    const delayMs = activeMorph ? MORPH_DELAY_MS : AMBIENT_STEP_MS;
+    // Each level rebuilds the pattern sim, so neighbouring ambient cards take turns instead of stalling one frame.
+    const stagger = (Math.max(0, WEAPON_PLANE_ORDER.indexOf(p.weaponId)) * AMBIENT_STEP_MS) / WEAPON_PLANE_ORDER.length;
+    const delayMs = activeMorph ? MORPH_DELAY_MS : AMBIENT_STEP_MS + stagger;
 
     const advanceLevel = (): void => {
       if (lv >= MAX_WEAPON_LEVEL) {
@@ -1464,13 +1490,17 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
       clearTimeout(delay);
       if (interval !== undefined) clearInterval(interval);
     };
-  }, [cycling, activeMorph, baseLevel, p.weaponId]);
+  }, [cycling, suspended, activeMorph, baseLevel, p.weaponId]);
 
   // Subtle tier-up ring flash when morphing Lv N -> Lv N+1 (suppressed under reducedFlash/reducedMotion).
   useEffect(() => {
-    const prev = prevLevelRef.current;
+    const prev = prevLevelRef.current ?? level;
     prevLevelRef.current = level;
-    if (staticMode || level <= prev) return;
+    if (staticMode || level <= prev) {
+      tierFlashRef.current = 0;
+      setTierUpPulse(false);
+      return;
+    }
     tierFlashRef.current = TIER_FLASH_TICKS;
     setTierUpPulse(true);
     const t = setTimeout(() => setTierUpPulse(false), 280);
@@ -1517,18 +1547,10 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     // Keep a same-weapon ghost in Flamer sweep phase with the live sim (before/after tendrils overlap exactly).
     const ghost = ghostRef ? makeSim(ghostRef, ghostRef.weaponId === ref.weaponId ? preservedFlamer : undefined) : null;
     drawFrame(ctx, sim, ghost, tierFlashRef.current, newFeatures);
-    let raf = 0;
-    let last = performance.now();
     let acc = 0;
     const tickMs = 1000 / 60;
-    const frame = (now: number): void => {
-      raf = requestAnimationFrame(frame);
-      if (typeof document !== 'undefined' && document.hidden) {
-        last = now;
-        return;
-      }
-      acc += Math.min(100, now - last);
-      last = now;
+    stepFrameRef.current = (elapsedMs) => {
+      acc += Math.min(100, elapsedMs);
       let steps = 0;
       while (acc >= tickMs && steps < 4) {
         sim.step();
@@ -1544,14 +1566,26 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
         drawFrame(ctx, sim, ghost, tierFlashRef.current, newFeatures);
       }
     };
-    raf = requestAnimationFrame(frame);
     return () => {
-      cancelAnimationFrame(raf);
+      stepFrameRef.current = null;
       if (sim.weaponId === 'wpn_flamer') {
         flamerPhaseRef.current = { weaponId: sim.weaponId, level: sim.level, flamerTick: sim.flamerTick };
       }
     };
   }, [ref, ghostRef, scale, staticMode, p.reducedFlash, newFeatures]);
+
+  // Separate from the sim above, so pausing and resuming continues the same pattern.
+  useEffect(() => {
+    if (suspended || staticMode || !canAnimateCanvas()) return;
+    let last = performance.now();
+    const frame = (now: number): void => {
+      raf = requestAnimationFrame(frame);
+      stepFrameRef.current?.(now - last);
+      last = now;
+    };
+    let raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [suspended, staticMode]);
 
   const reach = useMemo(() => weaponReach(p.weaponId, level), [p.weaponId, level]);
   const topPct = (Math.max(0, PREVIEW_PLAYER_Y - reach.px) * 100) / (PREVIEW_H * PREVIEW_DIV);

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DebriefSummarySnapshot } from '@app/hudStore';
 import type { BossId } from '@content/types';
 import { CombatFrame } from '@ui/hud/CombatFrame';
-import { BOSS_DOSSIER_URLS, type BossDossierId } from '@ui/hud/V8WingCabinet';
+import { BOSS_DOSSIER_URLS, resolveActiveBossDossier, type BossDossierId } from '@ui/hud/V8WingCabinet';
 import { DEBRIEF_ENDING_URLS, DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { createDebriefFixture, createHudFixture, createMockActions } from './hudFixture';
 import { decodePng, isForbiddenMagenta, rgbToHex } from './pngTestUtil';
@@ -380,5 +380,17 @@ describe('R2-1C UI wiring: bezels, boss dossiers, and debrief ending plates', ()
     expect(R2_CSS).toContain('width: calc(240 * var(--px));');
     expect(R2_CSS).toContain('height: calc(68 * var(--px));');
     expect(R2_CSS).toMatch(/\.fs-r2-ending-scrim\s*\{[^}]*linear-gradient/);
+  });
+});
+
+describe('BUG-73: C1 mini-boss dossier', () => {
+  const at = (patch: Parameters<typeof createHudFixture>[0]) => resolveActiveBossDossier(createHudFixture({ sectorId: 'classic_s1', banner: null, ...patch }));
+  const caution = { kind: 'miniboss_caution', headline: 'CAUTION', ticksRemaining: 60 } as unknown as NonNullable<ReturnType<typeof createHudFixture>['banner']>;
+
+  it('stays up while the tank fights on after the caution banner fades', () => {
+    expect(at({ banner: caution })).toMatchObject({ bossId: 'boss_c1_heavy_tank', warning: true });
+    expect(at({ eliteActive: true })).toMatchObject({ bossId: 'boss_c1_heavy_tank', warning: false });
+    expect(at({ eliteActive: false })).toBeNull();
+    expect(at({ sectorId: 'classic_s2', eliteActive: true })).toBeNull();
   });
 });

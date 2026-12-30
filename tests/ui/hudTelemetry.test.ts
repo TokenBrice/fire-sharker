@@ -2,13 +2,16 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
-import { CombatFrame } from '@ui/hud/CombatFrame';
+import { CombatFrame, PilotPanel } from '@ui/hud/CombatFrame';
+import { useSlimFlight } from '@ui/hud/useSlimFlight';
 import { PRECISION_DODGE_DESC } from '@ui/format';
 import { useTouchLayout } from '@ui/useTouchLayout';
-import { createHudFixture, createPilotHudFixture } from './hudFixture';
+import { createHudFixture, createMockActions, createPilotHudFixture } from './hudFixture';
 
 vi.mock('@ui/useTouchLayout', () => ({ useTouchLayout: vi.fn(() => false) }));
 
@@ -219,5 +222,132 @@ describe('Combat telemetry', () => {
       act(() => root.unmount());
       host.remove();
     }
+  });
+});
+
+describe('BUG-73: touch alerts, budgets and Classic wording', () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  afterEach(() => {
+    vi.mocked(useTouchLayout).mockReturnValue(false);
+    vi.unstubAllGlobals();
+  });
+  const media = (matches: (query: string) => boolean) => {
+    const listeners = new Map<string, Set<() => void>>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() { return matches(query); },
+      addEventListener: (_: string, cb: () => void) => void (listeners.get(query) ?? listeners.set(query, new Set()).get(query)!).add(cb),
+      removeEventListener: (_: string, cb: () => void) => void listeners.get(query)?.delete(cb),
+    }));
+    return listeners;
+  };
+  const render = (snapshot: HudSnapshot) => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const canvasMountRef = { current: null };
+    const show = (s: HudSnapshot) => act(() => root.render(createElement(CombatFrame, { snapshot: s, actions: createMockActions(), canvasMountRef })));
+    show(snapshot);
+    return { host, show, done: () => { act(() => root.unmount()); host.remove(); } };
+  };
+
+  it.each([['SlimHud', true], ['TouchHud', false]] as const)('%s shows the degraded-assets alert with audio captions off', (_name, slim) => {
+    vi.mocked(useTouchLayout).mockReturnValue(true);
+    media((query) => slim && query.includes('max-aspect-ratio'));
+    const base = createHudFixture();
+    const settings = { ...base.profileV4.settings, audioAlertBanners: false };
+    const view = render(createHudFixture({ screen: 'combat', alertBanner: 'STAGE ART DEGRADED', banner: null, profileV4: { ...base.profileV4, settings } }));
+    try {
+      expect(view.host.querySelector('.fs-slim-hud') !== null).toBe(slim);
+      expect(view.host.textContent).toContain('STAGE ART DEGRADED');
+    } finally {
+      view.done();
+    }
+  });
+
+  it('useSlimFlight reads the current media query, not one cached by an earlier screen', () => {
+    const read = () => {
+      let slim: boolean | null = null;
+      const Probe = () => { slim = useSlimFlight(); return null; };
+      const root = createRoot(document.createElement('div'));
+      act(() => root.render(createElement(Probe)));
+      act(() => root.unmount());
+      return slim;
+    };
+    media(() => true);
+    expect(read()).toBe(true);
+    media(() => false);
+    expect(read()).toBe(false);
+  });
+
+  it('the F3 readout budgets VFX coverage at 50% (D-044)', () => {
+    const at = (vfxCoveragePct: number) =>
+      frame({ showF3Overlay: true, vfxCoveragePct }).textContent;
+    expect(at(45)).toContain('45.0% ≤ 50%');
+    expect(at(51)).toContain('51.0% > 50%');
+  });
+
+  it('Classic says STAGE in the sit-out plate and the default stage-start caption', () => {
+    const out = createPilotHudFixture(1, { status: 'SittingOut' });
+    const at = (campaignMode: 'core' | 'classic') => createHudFixture({ screen: 'combat', mode: 'coop', campaignMode, pilots: [createPilotHudFixture(0), out] });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    act(() => root.render(createElement(PilotPanel, { p: out, s: at('core') })));
+    expect(host.textContent).toContain('REJOINS NEXT SECTOR');
+    act(() => root.render(createElement(PilotPanel, { p: out, s: at('classic') })));
+    expect(host.textContent).toContain('REJOINS NEXT STAGE');
+    act(() => root.unmount());
+    const banner = { kind: 'sector_start', headline: 'GO', ticksRemaining: 60 } as unknown as NonNullable<HudSnapshot['banner']>;
+    expect(frame({ campaignMode: 'classic', banner }).textContent).toContain('[CHIME] STAGE START');
+    expect(frame({ campaignMode: 'core', banner }).textContent).toContain('[CHIME] SECTOR START');
+  });
+
+  it('refits the playfield when the pointer type changes, and an identical fit renders nothing', () => {
+    const listeners = media(() => false);
+    let renders = 0;
+    vi.mocked(useTouchLayout).mockImplementation(() => { renders++; return false; });
+    const view = render(createHudFixture({ screen: 'combat' }));
+    try {
+      const coarse = listeners.get('(pointer: coarse)')!;
+      expect(coarse.size).toBeGreaterThan(0);
+      const before = renders;
+      act(() => { for (const cb of coarse) cb(); window.dispatchEvent(new Event('resize')); });
+      expect(renders).toBe(before);
+      view.done();
+      expect(coarse.size).toBe(0);
+    } finally {
+      view.host.remove();
+    }
+  });
+});
+
+describe('BUG-71: narrow cabinet columns and the relative-steering cursor', () => {
+  const css = (file: string) => readFileSync(resolve(process.cwd(), 'src/ui', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('three cabinet tracks exist only above the 900px stacking breakpoint', () => {
+    const rules: { readonly media: string; readonly columns: string }[] = [];
+    let mediaQuery = '';
+    let depth = 0;
+    for (const m of css('styles/v8cabinet.css').matchAll(/([^{}]*)([{}])/g)) {
+      const text = m[1]!.trim();
+      if (m[2] === '{') {
+        if (text.startsWith('@media')) mediaQuery = text;
+        else if (text === '.fs-v8ui .fs-cabinet') rules.push({ media: mediaQuery, columns: '' });
+        depth++;
+      } else {
+        const last = rules.at(-1);
+        const columns = /grid-template-columns:([^;]+)/.exec(text)?.[1];
+        if (last && last.columns === '' && columns) rules[rules.length - 1] = { ...last, columns: columns.trim() };
+        if (--depth === 0) mediaQuery = '';
+      }
+    }
+    const tracked = rules.filter((r) => /minmax\(\d+px/.test(r.columns));
+    expect(tracked.length).toBeGreaterThan(0);
+    for (const r of tracked) expect(Number(/min-width:\s*(\d+)px/.exec(r.media)?.[1] ?? 0), r.media).toBeGreaterThan(900);
+  });
+
+  it('the slim relative stick keeps its dashed cursor while active', () => {
+    const rule = /\.fs-cabinet\[data-slim\] \.fs-touch-stick-zone\[data-steering='relative'\] \.fs-touch-stick\[data-active=true\]\s*\{([^}]*)\}/.exec(css('hud/slim.css'))?.[1];
+    expect(rule).toMatch(/width:\s*min\(78px, 75%\)/);
+    expect(rule).toMatch(/border-style:\s*dashed/);
   });
 });

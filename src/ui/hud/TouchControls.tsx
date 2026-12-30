@@ -19,6 +19,8 @@ type Props = {
   setMask: GameActions['setTouchMask'];
   slim?: boolean;
   watch?: GameActions['watchTouchZones'];
+  /** The host dropped all held input (WebGL context lost), so latched Focus and fingers must reset with it. */
+  captureLost?: boolean | undefined;
 };
 
 const COMPASS_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
@@ -26,15 +28,22 @@ const STASIS_ACTIVE_TICKS = Math.round(
   SYSTEM_MODULE_PARAMS.stasisGaugeMax / Math.max(1, SYSTEM_MODULE_PARAMS.stasisDrainPerTick),
 );
 
-function safeCapture(target: HTMLElement, pointerId: number): void {
+/** How long after a press ends its synthetic click may still arrive. */
+const CLICK_LATCH_MS = 700;
+
+/** Whether `target` now receives this pointer's release wherever it happens. */
+function safeCapture(target: HTMLElement, pointerId: number): boolean {
+  if (typeof target.setPointerCapture !== 'function') return false;
   try {
-    target.setPointerCapture?.(pointerId);
+    target.setPointerCapture(pointerId);
+    return true;
   } catch {
     // Synthetic or already-released pointers can throw NotFoundError.
+    return false;
   }
 }
 
-export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
+export function TouchControls({ pilot, setMask, slim = false, watch, captureLost = false }: Props) {
   const [relative] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('touch') === 'relative',
   );
@@ -48,6 +57,11 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   const padRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef<HTMLDivElement>(null);
+  /** Pointers without capture: their release is caught on the document instead. */
+  const uncaptured = useRef(new Set<number>());
+  const stopFallback = useRef<(() => void) | null>(null);
+  /** Control bit -> when its last press ended (`Infinity` while down), to swallow that press's own click. */
+  const clickLatch = useRef(new Map<number, number>());
 
   const readDirection = useCallback(() => travel.current?.consume() ?? 0, []);
 
@@ -98,8 +112,18 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
     }
   }, [slim]);
 
+  const dropUncaptured = useCallback((pointerId?: number) => {
+    if (pointerId === undefined) uncaptured.current.clear();
+    else uncaptured.current.delete(pointerId);
+    if (uncaptured.current.size > 0) return;
+    stopFallback.current?.();
+    stopFallback.current = null;
+  }, []);
+
   const reset = useCallback(() => {
     fingers.current.clear();
+    clickLatch.current.clear();
+    dropUncaptured();
     stickPointer.current = null;
     stickState.current = null;
     travel.current = null;
@@ -108,7 +132,14 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
     setHeldButtons(0);
     resetStickVisual();
     setMask(null);
-  }, [resetStickVisual, setMask]);
+  }, [dropUncaptured, resetStickVisual, setMask]);
+
+  const seenCaptureLost = useRef(captureLost);
+  useEffect(() => {
+    if (seenCaptureLost.current === captureLost) return;
+    seenCaptureLost.current = captureLost;
+    reset();
+  }, [captureLost, reset]);
 
   useEffect(() => {
     // A swipe can outlive this element when blur opens Pause. Claim its native
@@ -129,9 +160,42 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
     };
   }, [reset]);
 
-  function release(e: PointerEvent<HTMLElement>) {
-    const wasStick = stickPointer.current === e.pointerId;
-    const deleted = fingers.current.delete(e.pointerId);
+  function endPress(bit: number) {
+    if (clickLatch.current.has(bit)) clickLatch.current.set(bit, performance.now());
+  }
+
+  /** Whether this click belongs to a press that already acted on pointerdown. */
+  function isPressClick(bit: number): boolean {
+    const endedAt = clickLatch.current.get(bit);
+    clickLatch.current.delete(bit);
+    return endedAt !== undefined && performance.now() - endedAt < CLICK_LATCH_MS;
+  }
+
+  function capture(target: HTMLElement, pointerId: number) {
+    if (safeCapture(target, pointerId)) return;
+    uncaptured.current.add(pointerId);
+    if (stopFallback.current) return;
+    const doc = target.ownerDocument;
+    const onEnd = (e: globalThis.PointerEvent): void => {
+      if (uncaptured.current.has(e.pointerId)) releaseById(e.pointerId);
+    };
+    doc.addEventListener('pointerup', onEnd, true);
+    doc.addEventListener('pointercancel', onEnd, true);
+    stopFallback.current = () => {
+      doc.removeEventListener('pointerup', onEnd, true);
+      doc.removeEventListener('pointercancel', onEnd, true);
+    };
+  }
+
+  const release = (e: PointerEvent<HTMLElement>): void => releaseById(e.pointerId);
+
+  /** Idempotent: the element and the document fallback can both report one release. */
+  function releaseById(pointerId: number) {
+    dropUncaptured(pointerId);
+    const wasStick = stickPointer.current === pointerId;
+    const held = fingers.current.get(pointerId);
+    if (held !== undefined) endPress(held);
+    const deleted = fingers.current.delete(pointerId);
     if (wasStick) {
       stickPointer.current = null;
       stickState.current = null;
@@ -144,7 +208,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   function handleStickDown(e: PointerEvent<HTMLDivElement>) {
     if (stickPointer.current !== null || e.button !== 0) return;
     e.preventDefault();
-    safeCapture(e.currentTarget, e.pointerId);
+    capture(e.currentTarget, e.pointerId);
     const box = e.currentTarget.getBoundingClientRect();
     const next = startTouchStick(e.clientX - box.left, e.clientY - box.top, {
       width: box.width,
@@ -218,6 +282,7 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
           if (e.key !== ' ' && e.key !== 'Enter') return;
           e.preventDefault();
           e.stopPropagation();
+          clickLatch.current.delete(bit);
           if (blocked || e.repeat) return;
           fingers.current.set(-bit, bit);
           publish();
@@ -232,12 +297,14 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
         }}
         onClick={(e) => {
           // Real pointer presses already published on down. Hold controls (Fire) require a hold.
+          if (isPressClick(bit)) return;
           if (e.detail === 0 && !opts.hold && !blocked) publish(bit);
         }}
         onPointerDown={(e) => {
           e.preventDefault();
           if (blocked || e.button !== 0) return;
-          safeCapture(e.currentTarget, e.pointerId);
+          capture(e.currentTarget, e.pointerId);
+          clickLatch.current.set(bit, Infinity);
           fingers.current.set(e.pointerId, bit);
           publish();
         }}
@@ -303,13 +370,20 @@ export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
           onKeyDown={(e) => {
             if (e.key !== ' ' && e.key !== 'Enter') return;
             e.stopPropagation();
+            clickLatch.current.delete(BIT.FOCUS);
             if (e.repeat) e.preventDefault();
           }}
           onPointerDown={(e) => {
             e.preventDefault();
-            if (e.button === 0) toggleFocus();
+            if (e.button !== 0) return;
+            clickLatch.current.set(BIT.FOCUS, Infinity);
+            toggleFocus();
           }}
+          onPointerUp={() => endPress(BIT.FOCUS)}
+          onPointerCancel={() => endPress(BIT.FOCUS)}
+          onPointerLeave={() => endPress(BIT.FOCUS)}
           onClick={(e) => {
+            if (isPressClick(BIT.FOCUS)) return;
             if (e.detail === 0) toggleFocus();
           }}
         >

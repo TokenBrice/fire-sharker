@@ -200,7 +200,7 @@ export function debriefEarnedStamps(d: DebriefSummarySnapshot): DebriefStampView
       src: DEBRIEF_STAMP_ICONS.full_dismantle,
     });
   }
-  if (d.sectorNoHit) {
+  if (d.sectorNoHit && !d.bossTimedOut) {
     out.push({
       kind: 'no_hit',
       label: `${stageWord(d.campaignMode)} NO-HIT`,

@@ -44,7 +44,7 @@ import '../styles/r2Presentation.css';
 import './combatTelemetry.css';
 import { TouchControls } from './TouchControls';
 import { GuardPips } from './GuardPips';
-import { SlimHud } from './SlimHud';
+import { SlimHud, useTouchPress } from './SlimHud';
 import { useSlimFlight } from './useSlimFlight';
 import { fittedActiveModule, formatBombStock } from './activeModule';
 import { useTouchLayout } from '../useTouchLayout';
@@ -63,7 +63,8 @@ export const PIP_FRESH_TICKS = 20;
 /** Level-badge punch lifetime in sim ticks (~400 ms at 60 Hz). */
 export const LEVEL_PUNCH_TICKS = 24;
 const MAX_SHIP_PIPS = 6;
-const VFX_COVERAGE_BUDGET_PCT = 35;
+/** Dense-peak VFX coverage budget (D-044). */
+const VFX_COVERAGE_BUDGET_PCT = 50;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Unified 540×720 playfield display scaling
@@ -74,6 +75,17 @@ function isCoarsePointer(): boolean {
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches
+  );
+}
+
+function sameFit(a: PlayfieldDisplayFit, b: PlayfieldDisplayFit): boolean {
+  return (
+    a.displayW === b.displayW &&
+    a.displayH === b.displayH &&
+    a.logicalScale === b.logicalScale &&
+    a.outDevW === b.outDevW &&
+    a.outDevH === b.outDevH &&
+    a.isExactInteger === b.isExactInteger
   );
 }
 
@@ -91,19 +103,20 @@ function usePlayfieldDisplay(
     if (!el) return;
     const measure = (): void => {
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      setFit(fitPlayfieldDisplay(el.clientWidth, el.clientHeight, dpr, mode, { coarsePointer: isCoarsePointer() }));
+      const next = fitPlayfieldDisplay(el.clientWidth, el.clientHeight, dpr, mode, { coarsePointer: isCoarsePointer() });
+      setFit((prev) => (sameFit(prev, next) ? prev : next));
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
-    }
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    ro?.observe(el);
     window.addEventListener('resize', measure);
+    // Docking a mouse or folding a hybrid device changes the fit rules without resizing the well.
+    const coarse = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+    coarse?.addEventListener?.('change', measure);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
       window.removeEventListener('resize', measure);
+      coarse?.removeEventListener?.('change', measure);
     };
   }, [wellRef, mode]);
   return fit;
@@ -463,7 +476,7 @@ export const PilotPanel = memo(
       )}
       {p.status === 'SittingOut' && (
         <div className="fs-sitout" data-testid={`hud-sitout-${slot}`}>
-          {s.sortieSelection.kind === 'boss_practice' ? 'SITTING OUT · PRACTICE' : 'SITTING OUT · REJOINS NEXT SECTOR'}
+          {s.sortieSelection.kind === 'boss_practice' ? 'SITTING OUT · PRACTICE' : `SITTING OUT · REJOINS NEXT ${stageWord(s.campaignMode)}`}
         </div>
       )}
 
@@ -702,6 +715,7 @@ export const PilotPanel = memo(
     (prev.s.screen === 'combat') === (next.s.screen === 'combat') &&
     prev.s.arcadePure === next.s.arcadePure &&
     prev.s.mode === next.s.mode &&
+    prev.s.campaignMode === next.s.campaignMode &&
     prev.s.boss.active === next.s.boss.active &&
     prev.s.online?.pilot === next.s.online?.pilot &&
     prev.s.sortieSelection.kind === next.s.sortieSelection.kind &&
@@ -714,7 +728,7 @@ function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolea
   if (banner?.kind === 'miniboss_caution') return '[CHIME] CAUTION';
   if (banner?.kind === 'sector_clear') return `[FANFARE] ${classic ? 'STAGE' : 'SECTOR'} CLEAR`;
   if (banner?.kind === 'boss_phase') return '[CHIME] PHASE SHIFT';
-  if (banner?.kind === 'sector_start') return '[CHIME] SECTOR START';
+  if (banner?.kind === 'sector_start') return `[CHIME] ${classic ? 'STAGE' : 'SECTOR'} START`;
   return null;
 }
 
@@ -959,7 +973,7 @@ function DevReadout({ s }: { readonly s: HudSnapshot }) {
   );
 }
 
-function TouchHud({
+export function TouchHud({
   s,
   p1,
   actions,
@@ -980,6 +994,8 @@ function TouchHud({
   const stageCode = `${s.campaignMode === 'classic' ? 'C' : 'S'}${String(s.sectorIndex + 1).padStart(2, '0')}`;
   const sectorName = resolveSectorName(s).toUpperCase();
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+  const fullscreenPress = useTouchPress(() => actions.toggleFullscreen(), modalOpen);
+  const pausePress = useTouchPress(() => actions.setPaused(true), modalOpen);
 
   return (
     <div className="fs-touch-hud" data-testid="touch-hud">
@@ -1043,7 +1059,7 @@ function TouchHud({
               className="fs-touch-icon-btn"
               aria-label="Toggle fullscreen"
               disabled={modalOpen}
-              onClick={() => actions.toggleFullscreen()}
+              {...fullscreenPress}
             >
               <Icon name="fullscreen" size={16} />
             </button>
@@ -1052,7 +1068,7 @@ function TouchHud({
             type="button"
             className="fs-touch-pause-btn"
             disabled={modalOpen}
-            onClick={() => actions.setPaused(true)}
+            {...pausePress}
           >
             Pause
           </button>
@@ -1087,7 +1103,9 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const modalOpen = activeOverlay(s) !== null;
   const fieldShowsBanner = s.banner !== null || s.boss.warningBannerTicks > 0;
   const showWingAlert = !fieldShowsBanner && s.alertBanner !== null;
-  const wingCaption = showWingAlert && settings.audioAlertBanners ? s.alertBanner : null;
+  // Touch layouts have a single alert line, so it shows whether or not captions are on.
+  const touchAlert = showWingAlert ? s.alertBanner : null;
+  const wingCaption = settings.audioAlertBanners ? touchAlert : null;
   const bossDossier = resolveActiveBossDossier(s);
   const eliteAlert =
     Boolean(s.eliteActive) ||
@@ -1161,9 +1179,10 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       {touch && singleGrip && (
         <>
           {slim
-            ? <SlimHud s={s} pilot={localPilot} actions={actions} modalOpen={modalOpen} caption={wingCaption} />
-            : <TouchHud s={s} p1={localPilot} actions={actions} modalOpen={modalOpen} wingCaption={wingCaption} />}
-          {!modalOpen && <TouchControls pilot={localPilot} setMask={actions.setTouchMask} slim={slim} watch={actions.watchTouchZones} />}
+            ? <SlimHud s={s} pilot={localPilot} actions={actions} modalOpen={modalOpen} caption={touchAlert} />
+            : <TouchHud s={s} p1={localPilot} actions={actions} modalOpen={modalOpen} wingCaption={touchAlert} />}
+          {!modalOpen && <TouchControls pilot={localPilot} setMask={actions.setTouchMask} slim={slim} watch={actions.watchTouchZones}
+            captureLost={s.webglContextLost} />}
         </>
       )}
 

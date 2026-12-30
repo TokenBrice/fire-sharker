@@ -54,7 +54,7 @@ import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { promptGlyphs } from '@ui/kit';
 import { SETTING_ROWS, activateSetting, activeSettingRows, adjustSetting, stepFireOpacity, stepVolume } from '@ui/settings/SettingsPanel';
 import { ShipSchematic, SCHEMATIC_VIEWBOX, fxToSchematicUnits } from '@ui/viz/ShipSchematic';
-import { planeMiniSilhouette, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
+import { ShotPatternPreview, planeMiniSilhouette, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
 import { statSegments } from '@ui/viz/StatBar';
 import {
   OVERHAUL_CARD_VISUALS,
@@ -2286,5 +2286,105 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(pilotRenderSpy).toHaveBeenCalledTimes(2);
     expect(overlaysRenderSpy).toHaveBeenCalledTimes(2);
     expect(q(c, 'pause-overlay')).not.toBeNull();
+  });
+});
+
+describe('BUG-72: pattern preview lifecycle', () => {
+  const STEP_MS = 60_000;
+  let hidden = false;
+  let raf: ReturnType<typeof vi.fn>;
+
+  function setup() {
+    vi.useFakeTimers();
+    raf = vi.fn(() => 1);
+    vi.stubGlobal('requestAnimationFrame', raf);
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('TestBrowser');
+    const ctx = new Proxy({}, { get: (_t, k) => (k === 'globalAlpha' ? 1 : () => undefined), set: () => true });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as never);
+    hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'hidden');
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const preview = (patch: Partial<Parameters<typeof ShotPatternPreview>[0]> = {}) =>
+    createElement(ShotPatternPreview, { weaponId: 'wpn_spread', level: 1, ambientCycle: true, testId: 'spp', ...patch });
+  const show = (node: ReturnType<typeof createElement>) => act(() => root!.render(node));
+  const levelOf = (c: HTMLElement) => byId(c, 'spp').getAttribute('data-level');
+  const pulsing = (c: HTMLElement) => c.querySelector('.is-tierup') !== null;
+
+  it('schedules no frames or level steps while paused or hidden, then resumes', () => {
+    setup();
+    const c = mount(preview({ paused: true }));
+    act(() => vi.advanceTimersByTime(STEP_MS));
+    expect(raf).not.toHaveBeenCalled();
+    expect(levelOf(c)).toBe('1');
+
+    show(preview({ paused: false }));
+    expect(raf).toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(3_000));
+    const reached = levelOf(c);
+    expect(reached).not.toBe('1');
+
+    hidden = true;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    raf.mockClear();
+    act(() => vi.advanceTimersByTime(STEP_MS));
+    expect(raf).not.toHaveBeenCalled();
+    expect(levelOf(c)).toBe(reached);
+  });
+
+  it('the Flight Deck pauses every preview behind the attract screen', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/ui/overlays/WeaponSelectOverlay.tsx'), 'utf8');
+    expect(src).toContain('previewPaused={attractOpen}');
+    expect(src).toContain('paused={p.previewPaused}');
+  });
+
+  it('neighbouring ambient cards change level at different times', () => {
+    setup();
+    const changes = new Map<string, number>();
+    const start = Date.now();
+    mount(createElement('div', null, WEAPON_PLANE_ORDER.map((weaponId) =>
+      createElement(ShotPatternPreview, {
+        key: weaponId, weaponId, level: 1, ambientCycle: true,
+        onLevelChange: (level) => { if (level === 2 && !changes.has(weaponId)) changes.set(weaponId, Date.now() - start); },
+      }))));
+    for (let t = 0; t < 2_500; t += 25) act(() => vi.advanceTimersByTime(25));
+    expect(changes.size).toBe(WEAPON_PLANE_ORDER.length);
+    expect(new Set(changes.values()).size).toBe(WEAPON_PLANE_ORDER.length);
+  });
+
+  it('flashes only on a real level gain and never gets stuck', () => {
+    setup();
+    const c = mount(preview({ level: 4, ambientCycle: false }));
+    expect(pulsing(c)).toBe(false);
+    show(preview({ level: 5, ambientCycle: false }));
+    expect(pulsing(c)).toBe(true);
+    show(preview({ level: 2, ambientCycle: false }));
+    expect(pulsing(c)).toBe(false);
+    show(preview({ level: 3, ambientCycle: false }));
+    show(preview({ level: 3, ambientCycle: false, reducedFlash: true }));
+    show(preview({ level: 3, ambientCycle: false }));
+    expect(pulsing(c)).toBe(false);
+  });
+
+  it('switches to the still when the OS reduced-motion setting changes', () => {
+    setup();
+    let reduced = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return reduced; },
+      addEventListener: (_: string, cb: () => void) => listeners.add(cb),
+      removeEventListener: (_: string, cb: () => void) => listeners.delete(cb),
+    }));
+    const c = mount(preview());
+    expect(byId(c, 'spp').getAttribute('data-static')).toBe('false');
+    reduced = true;
+    act(() => { for (const cb of listeners) cb(); });
+    expect(byId(c, 'spp').getAttribute('data-static')).toBe('true');
   });
 });

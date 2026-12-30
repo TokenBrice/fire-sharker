@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameActions } from '@app/hudStore';
 import { InputPoller } from '@platform/inputPoller';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import { TouchControls } from '@ui/hud/TouchControls';
 import { SlimHud } from '@ui/hud/SlimHud';
+import { TouchHud } from '@ui/hud/CombatFrame';
 import { createHudFixture, createPilotHudFixture } from './hudFixture';
 
 let root: Root | null;
@@ -135,4 +136,109 @@ it('SlimHud Pause supports secondary-finger touch pointerup without double-firin
     pauseBtn.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true }));
   });
   expect(setPaused).toHaveBeenCalledTimes(2);
+});
+
+it.each(['throws', 'is missing'])('BUG-31: releases steering and Fire lifted outside the controls when pointer capture %s', (mode) => {
+  const pad = host.querySelector<HTMLElement>('.fs-touch-stick-zone')!;
+  const fire = host.querySelector<HTMLButtonElement>('[aria-label="Fire"]')!;
+  const down = (el: HTMLElement, id: number, x: number) => {
+    Object.defineProperty(el, 'setPointerCapture', {
+      configurable: true,
+      writable: true,
+      value: mode === 'throws' ? () => { throw new DOMException('gone', 'NotFoundError'); } : undefined,
+    });
+    act(() => void el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, bubbles: true, clientX: x })));
+  };
+  const removed = vi.spyOn(document, 'removeEventListener');
+  const lift = (type: string, id: number) => act(() => void document.dispatchEvent(new PointerEvent(type, { pointerId: id, bubbles: true })));
+  down(pad, 1, 20);
+  pointer(pad, 'pointermove', 110);
+  down(fire, 2, 0);
+  expect(input.consumeTickInput()).toBe(BIT.RIGHT | BIT.FIRE);
+  lift('pointerup', 9); // someone else's finger
+  expect(input.consumeTickInput()).toBe(BIT.RIGHT | BIT.FIRE);
+  lift('pointerup', 2);
+  expect(input.consumeTickInput()).toBe(BIT.RIGHT);
+  expect(fire.getAttribute('aria-pressed')).toBe('false');
+  expect(removed.mock.calls.some(([type]) => type === 'pointerup')).toBe(false);
+  lift('pointercancel', 1);
+  pointer(pad, 'pointermove', 200);
+  expect(input.consumeTickInput()).toBe(0);
+  expect(removed.mock.calls.some(([type]) => type === 'pointerup')).toBe(true);
+  removed.mockRestore();
+});
+
+it('BUG-31: one assistive press toggles Focus once and drops one bomb, and later clicks still work', () => {
+  const press = (el: HTMLElement) => {
+    pointer(el, 'pointerdown', 0, 5);
+    pointer(el, 'pointerup', 0, 5);
+    act(() => void el.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true })));
+  };
+  const focusBtn = host.querySelector<HTMLButtonElement>('[aria-label="Focus"]')!;
+  press(focusBtn);
+  expect(focusBtn.getAttribute('aria-pressed')).toBe('true');
+  act(() => focusBtn.click()); // screen-reader activation has no pointer events
+  expect(focusBtn.getAttribute('aria-pressed')).toBe('false');
+
+  const masks: (number | null)[] = [];
+  const record = setMask;
+  setMask = (mask, read) => { masks.push(mask); record(mask, read); };
+  render(false);
+  press(host.querySelector<HTMLButtonElement>('[aria-label="Bomb"]')!);
+  const rises = masks.filter((m, i) => ((m ?? 0) & BIT.BOMB) !== 0 && ((masks[i - 1] ?? 0) & BIT.BOMB) === 0);
+  expect(rises).toHaveLength(1);
+});
+
+it('BUG-31: losing and regaining the display clears Focus, and one tap arms it again', () => {
+  const pilot = createPilotHudFixture(0, { bombs: 1, maxBombs: 2, autofireEnabled: false });
+  const at = (captureLost: boolean) => act(() => root!.render(createElement(TouchControls, { pilot, setMask, captureLost })));
+  const focusBtn = () => host.querySelector<HTMLButtonElement>('[aria-label="Focus"]')!;
+  const tap = () => {
+    pointer(focusBtn(), 'pointerdown', 0, 7);
+    pointer(focusBtn(), 'pointerup', 0, 7);
+  };
+  at(false);
+  tap();
+  expect(focusBtn().getAttribute('aria-pressed')).toBe('true');
+  at(true);
+  at(false);
+  expect(focusBtn().getAttribute('aria-pressed')).toBe('false');
+  tap();
+  expect(focusBtn().getAttribute('aria-pressed')).toBe('true');
+  expect(input.consumeTickInput() & BIT.FOCUS).toBe(BIT.FOCUS);
+});
+
+describe('BUG-32: HUD buttons work for a second finger', () => {
+  const s = createHudFixture({ screen: 'combat' });
+  const huds = {
+    SlimHud: (actions: GameActions, modalOpen: boolean) => createElement(SlimHud, { s, pilot: s.pilots[0], actions, modalOpen, caption: null }),
+    TouchHud: (actions: GameActions, modalOpen: boolean) => createElement(TouchHud, { s, p1: s.pilots[0], actions, modalOpen, wingCaption: null }),
+  };
+  it.each([
+    ['SlimHud', '.fs-slim-pause', 'setPaused'],
+    ['TouchHud', '.fs-touch-pause-btn', 'setPaused'],
+    ['TouchHud', '.fs-touch-icon-btn', 'toggleFullscreen'],
+  ] as const)('%s %s', (hud, selector, action) => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    try {
+      const actions = { setPaused: vi.fn(), toggleFullscreen: vi.fn() };
+      act(() => root!.render(huds[hud](actions as unknown as GameActions, false)));
+      const button = host.querySelector<HTMLButtonElement>(selector)!;
+      button.getBoundingClientRect = () => new DOMRect(100, 0, 50, 50);
+      const touch = (type: string, x: number) =>
+        act(() => void button.dispatchEvent(new PointerEvent(type, { pointerId: 2, pointerType: 'touch', button: 0, bubbles: true, clientX: x, clientY: 20 })));
+      touch('pointerdown', 120);
+      touch('pointerup', 300); // slid off: cancelled
+      expect(actions[action]).not.toHaveBeenCalled();
+      touch('pointerdown', 120);
+      touch('pointerup', 120); // no click follows while the other thumb steers
+      expect(actions[action]).toHaveBeenCalledOnce();
+      act(() => void button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true })));
+      expect(actions[action]).toHaveBeenCalledOnce();
+      act(() => void button.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true })));
+      expect(actions[action]).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenEnabled');
+    }
+  });
 });

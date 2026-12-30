@@ -123,10 +123,14 @@ function wireWindow(): void {
     },
     { capture: true, passive: true },
   );
-  window.addEventListener('pointermove', (e) => dispatchModality({ type: 'pointerMove', x: e.clientX, y: e.clientY }), {
-    capture: true,
-    passive: true,
-  });
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      // A touch drag scrolls the menu; only its press (`pointerdown`) claims pointer modality.
+      if (e.pointerType !== 'touch') dispatchModality({ type: 'pointerMove', x: e.clientX, y: e.clientY });
+    },
+    { capture: true, passive: true },
+  );
   window.addEventListener('pointerdown', (e) => dispatchModality({ type: 'pointerDown', x: e.clientX, y: e.clientY }), {
     capture: true,
     passive: true,

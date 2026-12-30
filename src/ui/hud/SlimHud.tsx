@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from 'react';
+import { useRef, type MouseEvent, type PointerEvent } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { pIconsRequiredForNextTier } from '@sim/constants';
 import { Icon } from '../kit';
@@ -20,8 +20,36 @@ type Props = {
   caption: string | null;
 };
 
-export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
+/**
+ * Button handlers that also work for a second finger. While one thumb holds the steering stick, browsers send no
+ * `click` for other touches, so a touch acts on `pointerup` inside the button and its late click is skipped.
+ */
+export function useTouchPress(onPress: () => void, disabled: boolean) {
   const skipSyntheticClick = useRef(false);
+  return {
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>): void => {
+      if (e.pointerType !== 'touch') skipSyntheticClick.current = false;
+    },
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>): void => {
+      if (disabled || e.pointerType !== 'touch' || e.button !== 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 &&
+          (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
+        return;
+      }
+      skipSyntheticClick.current = true;
+      onPress();
+    },
+    onClick: (e: MouseEvent<HTMLButtonElement>): void => {
+      const skip = e.detail !== 0 && skipSyntheticClick.current;
+      skipSyntheticClick.current = false;
+      if (!skip && !disabled) onPress();
+    },
+  };
+}
+
+export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
+  const pausePress = useTouchPress(() => actions.setPaused(true), modalOpen);
   const max = p.weaponLevel >= p.maxWeaponLevel;
   const need = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
   const stage = (s.campaignMode === 'classic' ? 'C' : 'S') + String(s.sectorIndex + 1).padStart(2, '0');
@@ -29,30 +57,6 @@ export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
   const stock = formatBombStock(p);
   const score = formatCount(s.score);
   const hasAlerts = caption !== null || !s.audioUnlocked || s.storageWarning !== null || s.tabLockConflict;
-
-  function handlePausePointerDown(e: PointerEvent<HTMLButtonElement>) {
-    if (e.pointerType !== 'touch') skipSyntheticClick.current = false;
-  }
-
-  function handlePausePointerUp(e: PointerEvent<HTMLButtonElement>) {
-    if (modalOpen || e.pointerType !== 'touch' || e.button !== 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0 &&
-        (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
-      return;
-    }
-    skipSyntheticClick.current = true;
-    actions.setPaused(true);
-  }
-
-  function handlePauseClick(detail: number) {
-    if (detail !== 0 && skipSyntheticClick.current) {
-      skipSyntheticClick.current = false;
-      return;
-    }
-    skipSyntheticClick.current = false;
-    if (!modalOpen) actions.setPaused(true);
-  }
 
   return (
     <>
@@ -86,9 +90,7 @@ export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
           type="button"
           aria-label="Pause"
           disabled={modalOpen}
-          onPointerDown={handlePausePointerDown}
-          onPointerUp={handlePausePointerUp}
-          onClick={(e) => handlePauseClick(e.detail)}
+          {...pausePress}
         >
           <Icon name="pause" size={22} />
         </button>

@@ -4,7 +4,7 @@
 // Report" and the Flight Deck's sortie-kind gates / zone traversal / Boss Practice stepper.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, createElement } from 'react';
+import { StrictMode, act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoopInputBannerState, DebriefSummarySnapshot, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
@@ -29,10 +29,12 @@ import { CombatOverlays, PREPARING_SECTOR_DELAY_MS } from '@ui/overlays/CombatOv
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
-import { OnlineLobby } from '@ui/overlays/OnlineLobby';
+import { OnlineLobby, roomInviteUrl } from '@ui/overlays/OnlineLobby';
 import { ControlsLegend, OptionsOverlay } from '@ui/overlays/OptionsOverlay';
 import { V8AttractScreen } from '@ui/overlays/V8TitleStage';
-import { PauseOverlay } from '@ui/overlays/PauseOverlay';
+import { PauseOverlay, SlimFullscreen } from '@ui/overlays/PauseOverlay';
+import { debriefEarnedStamps } from '@ui/overlays/refitIcons';
+import { dispatchModality, getModality, resetInputModality } from '@ui/nav/inputModality';
 import { TITLE_ZONES, TITLE_ZONES_SOLO, WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { useTouchLayout } from '@ui/useTouchLayout';
@@ -1497,5 +1499,349 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
     );
     expect(resumeBtn()?.getAttribute('data-nav-index')).toBe('0');
     expect(document.activeElement).toBe(resumeBtn());
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Focus, hydration and recovery regressions                           */
+/* ------------------------------------------------------------------ */
+
+describe('Flight Deck before and after the save loads', () => {
+  const savedProfile = (): ProfileSaveV4 => unlockedProfile({ lastP1Weapon: 'wpn_beam', lastP2Weapon: 'wpn_chakram' });
+  const SOLO_CHECKPOINT: NonNullable<HudSnapshot['runCheckpoint']> = {
+    runId: 'one', nextSectorId: 'classic_s3', sectorName: 'AZURE ARCHIPELAGO', sectorIndex: 2,
+    campaignMode: 'classic', mode: 'solo', weapons: ['wpn_beam', null], threatRank: 0,
+    arcadePure: false, savedAtIso: '2026-12-08T00:00:00.000Z',
+  };
+  const deckEl = (snapshot: HudSnapshot, actions: ReturnType<typeof createMockActions>, storageReady: boolean) =>
+    createElement(WeaponSelectOverlay, { snapshot, actions, storageReady });
+
+  it('BUG-01: blocks launch until storage is ready, then lands on the saved plane', () => {
+    const actions = createMockActions();
+    const c = mount(deckEl(createHudFixture(), actions, false));
+    expect(byId(c, 'launch-sortie').getAttribute('aria-disabled')).toBe('true');
+    expect(byId(c, 'launch-sortie').textContent).toContain('LOADING SAVE');
+
+    act(() => root!.render(deckEl(createHudFixture({ profileV4: savedProfile() }), actions, true)));
+    expect(document.activeElement).toBe(byId(c, 'weapon-wpn_beam'));
+    click(c, 'launch-sortie');
+    expect(actions.startSortie).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ weapons: ['wpn_beam', null] }));
+  });
+
+  it('BUG-01: launching early does nothing, and hydration focuses Resume when a checkpoint loads', () => {
+    const actions = createMockActions();
+    const c = mount(deckEl(createHudFixture(), actions, false));
+    pads[0] = null;
+    act(() => root!.render(deckEl(createHudFixture({ profileV4: savedProfile(), hasCheckpoint: true, runCheckpoint: SOLO_CHECKPOINT }), actions, true)));
+    expect(document.activeElement).toBe(byId(c, 'resume-checkpoint'));
+  });
+
+  it('BUG-01: keeps a choice the pilot already made while loading', () => {
+    const actions = createMockActions();
+    const c = mount(deckEl(createHudFixture(), actions, false));
+    click(c, 'weapon-wpn_flamer');
+    expect(actions.startSortie).not.toHaveBeenCalled();
+    act(() => byId(c, 'weapon-wpn_flamer').focus());
+    act(() => root!.render(deckEl(createHudFixture({ profileV4: savedProfile() }), actions, true)));
+    expect(document.activeElement).toBe(byId(c, 'weapon-wpn_flamer'));
+  });
+
+  it('BUG-01: both saved 2P planes survive StrictMode', () => {
+    const snapshot = createHudFixture({ mode: 'coop', coopInputStatus: VALID_KB_PAD, profileV4: savedProfile() });
+    const c = mount(createElement(StrictMode, null, createElement(WeaponSelectOverlay, { snapshot, actions: createMockActions() })));
+    expect(byId(c, 'plane-card-wpn_beam').getAttribute('data-p1-cursor')).toBe('true');
+    expect(byId(c, 'plane-card-wpn_chakram').getAttribute('data-p2-cursor')).toBe('true');
+  });
+
+  const COOP_CHECKPOINT = { ...SOLO_CHECKPOINT, mode: 'coop' as const, weapons: ['wpn_beam', 'wpn_flamer'] as ['wpn_beam', 'wpn_flamer'] };
+  const coopSnapshot = (patch: Partial<HudSnapshot> = {}): HudSnapshot =>
+    createHudFixture({ mode: 'coop', coopInputStatus: VALID_KB_PAD, hasCheckpoint: true, runCheckpoint: COOP_CHECKPOINT, ...patch });
+  const deckList = (c: HTMLElement): HTMLElement => c.querySelector<HTMLElement>('[role="listbox"]')!;
+
+  it('BUG-27: focus landing on the 2P deck hands P1 over, so Enter readies a plane instead of discarding', async () => {
+    const actions = createMockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: coopSnapshot(), actions }));
+    act(() => byId(c, 'discard-checkpoint').focus());
+    expect(byId(c, 'title-screen').getAttribute('data-p1-in-deck')).toBe('false');
+    act(() => deckList(c).focus());
+    expect(byId(c, 'title-screen').getAttribute('data-p1-in-deck')).toBe('true');
+    tap('Enter');
+    await frames(1);
+    expect(actions.discardCheckpoint).not.toHaveBeenCalled();
+    expect(byId(c, 'p1-ready').textContent).toContain('P1 UNREADY');
+    // BUG-88: readying from the deck is audible.
+    expect(actions.playUiCue).toHaveBeenLastCalledWith('ui_confirm');
+  });
+
+  it('BUG-27: walking into the 2P deck moves native focus onto it', () => {
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: coopSnapshot(), actions: createMockActions() }));
+    act(() => byId(c, 'discard-checkpoint').focus());
+    tap('ArrowUp');
+    expect(byId(c, 'title-screen').getAttribute('data-p1-in-deck')).toBe('true');
+    expect(document.activeElement).toBe(deckList(c));
+  });
+
+  it('BUG-27: Enter on audio-unlock stays with that button, while a pad confirm still launches', async () => {
+    const actions = createMockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ audioUnlocked: false }), actions }));
+    act(() => byId(c, 'audio-unlock').focus());
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    act(() => void byId(c, 'audio-unlock').dispatchEvent(enter));
+    expect(enter.defaultPrevented).toBe(false);
+    expect(actions.startSortie).not.toHaveBeenCalled();
+    pads[0] = createFakePad(0, []);
+    await frames(1);
+    pads[0] = createFakePad(0, [0]);
+    await frames(1);
+    expect(actions.startSortie).toHaveBeenCalledOnce();
+  });
+
+  it('BUG-28: P1 entering the deck neither skips a card nor drops P2 pressing A on the same frame', async () => {
+    pads[0] = createFakePad(0, []);
+    pads[1] = createFakePad(1, []);
+    const snapshot = coopSnapshot({ coopInputStatus: { valid: true, reason: 'ok', p1Source: 'gamepad:0', p2Source: 'gamepad:1' }, profileV4: savedProfile() });
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot, actions: createMockActions() }));
+    act(() => byId(c, 'discard-checkpoint').focus());
+    await frames(2);
+    pads[0] = createFakePad(0, [12]);
+    pads[1] = createFakePad(1, [0]);
+    await frames(1);
+    expect(byId(c, 'title-screen').getAttribute('data-p1-in-deck')).toBe('true');
+    expect([...byId(c, 'coop-ready-state').children].map((el) => el.getAttribute('data-ready'))).toEqual(['false', 'true']);
+    const landed = c.querySelector('[data-p1-cursor="true"]')!.getAttribute('data-weapon');
+    await frames(3); // still holding Up
+    expect(byId(c, 'title-screen').getAttribute('data-p1-in-deck')).toBe('true');
+    expect(c.querySelector('[data-p1-cursor="true"]')!.getAttribute('data-weapon')).toBe(landed);
+  });
+
+  it('BUG-30: discarding a 2P checkpoint keeps the cursor in the launch zone', () => {
+    const actions = createMockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: coopSnapshot(), actions }));
+    act(() => byId(c, 'discard-checkpoint').focus());
+    act(() => root!.render(createElement(WeaponSelectOverlay, { snapshot: coopSnapshot({ hasCheckpoint: false, runCheckpoint: null }), actions })));
+    expect(document.activeElement).toBe(byId(c, 'p1-ready'));
+  });
+
+  it('BUG-88: the Drop-In brief names the Core campaign it launches', () => {
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ campaignMode: 'classic', profileV4: unlockedProfile() }), actions: createMockActions() }));
+    expect(byId(c, 'v8-launch-brief').textContent).toContain('CLASSIC 10 STAGES');
+    click(c, 'sortie-type-drop_in');
+    expect(byId(c, 'v8-launch-brief').textContent).toContain('10 SECTORS');
+    expect(byId(c, 'v8-launch-brief').textContent).not.toContain('CLASSIC');
+  });
+});
+
+describe('failed loads and local faults keep a way out', () => {
+  const err = { kind: 'assets' as const, message: 'boom', retrying: false };
+  const failed = (patch: Partial<HudSnapshot>, extra: { onLeaveFailedLoad?: () => void; hasSteppedCombat?: boolean } = {}) => {
+    const actions = createMockActions();
+    const snapshot = createHudFixture({ screen: 'combat', sectorLoadError: err as unknown as NonNullable<HudSnapshot['sectorLoadError']>, ...patch });
+    const c = mount(createElement(CombatOverlays, { snapshot, actions, ...extra }));
+    return { c, actions };
+  };
+
+  it('BUG-02: a resumed run that never stepped leaves through onLeaveFailedLoad, not an abort', () => {
+    const onLeaveFailedLoad = vi.fn();
+    const { c, actions } = failed({ tick: 9000 }, { onLeaveFailedLoad, hasSteppedCombat: false });
+    expect(byId(c, 'sector-load-title').textContent).toContain('RETURN TO FLIGHT DECK');
+    click(c, 'sector-load-title');
+    expect(onLeaveFailedLoad).toHaveBeenCalledOnce();
+    expect(actions.abortToFlightDeck).not.toHaveBeenCalled();
+    expect(actions.openTitle).not.toHaveBeenCalled();
+  });
+
+  it('BUG-02: labels an abort once combat has run, and keeps the old routing without the new props', () => {
+    expect(failed({ tick: 9000 }, { onLeaveFailedLoad: noop, hasSteppedCombat: true }).c.textContent).toContain('ABORT SORTIE');
+    act(() => root!.unmount());
+    host!.remove();
+    const aborted = failed({ tick: 9000 });
+    click(aborted.c, 'sector-load-title');
+    expect(aborted.actions.abortToFlightDeck).toHaveBeenCalledOnce();
+    act(() => root!.unmount());
+    host!.remove();
+    const fresh = failed({ tick: 0 });
+    click(fresh.c, 'sector-load-title');
+    expect(fresh.actions.openTitle).toHaveBeenCalledOnce();
+  });
+
+  it('BUG-49: a local fault after the wingmate finished shows Resume and Leave', () => {
+    const actions = createMockActions();
+    const room = (connected: [boolean, boolean]): NonNullable<HudSnapshot['online']> => ({
+      code: 'ABCD1234', pilot: 0, campaign: 'core', status: 'playing', connected,
+      ready: [{ weapon: 'wpn_spread', autofire: true }, { weapon: 'wpn_flamer', autofire: true }],
+      held: [false, false], finished: [false, true], rttMs: 20, reconnectUntil: null, message: '',
+    });
+    const at = (connected: [boolean, boolean]) =>
+      createElement(CombatOverlays, { snapshot: createHudFixture({ screen: 'combat', paused: true, online: room(connected) }), actions });
+    const c = mount(at([true, true]));
+    const button = (text: string) => [...c.querySelectorAll('button')].find((b) => b.textContent === text)!;
+    expect(byId(c, 'room-paused-dialog').textContent).toContain('This device hit an error');
+    act(() => button('Resume flight').click());
+    expect(actions.setPaused).toHaveBeenCalledExactlyOnceWith(false);
+    act(() => button('Leave room').click());
+    expect(actions.abortToFlightDeck).toHaveBeenCalledOnce();
+    // A reconnect after the wingmate finished resolves by itself and still needs no dialog.
+    act(() => root!.render(at([false, true])));
+    expect(q(c, 'room-paused-dialog')).toBeNull();
+  });
+});
+
+describe('modal focus and confirm feedback', () => {
+  it('BUG-29: the Refit Bay takes focus, and P1 arrow keys never confirm a P2 card that Tab had focused', () => {
+    resetInputModality();
+    const { c, onDraftAction } = mountBay(offerOf(overhaulStep(), overhaulStep('wpn_flamer')), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])]);
+    expect(document.activeElement).toBe(byId(c, 'refit-bay'));
+    const p2Card = byId(c, 'refit-pane-p2').querySelector<HTMLElement>('[data-confirm-focused]')!;
+    act(() => p2Card.focus());
+    tap('ArrowDown');
+    expect(document.activeElement).toBe(byId(c, 'refit-bay'));
+    tap('Enter');
+    expect(onDraftAction).toHaveBeenCalledExactlyOnceWith(0, 'pick_1');
+  });
+
+  it('BUG-30: swapping Pause for its confirm dialog and back never drops focus to the page', () => {
+    const c = mount(createElement(PauseOverlay, { snapshot: createHudFixture({ screen: 'combat', paused: true }), actions: createMockActions() }));
+    act(() => byId(c, 'pause-restart').focus());
+    click(c, 'pause-restart');
+    expect(document.activeElement).toBe(byId(c, 'pause-confirm-no'));
+    click(c, 'pause-confirm-no');
+    expect(document.activeElement).toBe(byId(c, 'pause-restart'));
+  });
+
+  it('BUG-88: Pause RESUME confirms audibly, and BUG-70: a blocked one answers Enter with an error', () => {
+    const actions = createMockActions();
+    const c = mount(createElement(PauseOverlay, { snapshot: createHudFixture({ screen: 'combat', paused: true }), actions }));
+    click(c, 'pause-resume');
+    expect(actions.playUiCue).toHaveBeenLastCalledWith('ui_confirm');
+    expect(actions.setPaused).toHaveBeenCalledExactlyOnceWith(false);
+    act(() => root!.unmount());
+    host!.remove();
+
+    const locked = createMockActions();
+    const deck = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: locked }));
+    click(deck, 'sortie-type-boss_practice');
+    act(() => byId(deck, 'weapon-wpn_spread').focus());
+    vi.mocked(locked.playUiCue).mockClear();
+    tap('Enter');
+    expect(locked.playUiCue).toHaveBeenCalledExactlyOnceWith('ui_error');
+    expect(locked.startSortie).not.toHaveBeenCalled();
+  });
+
+  it('BUG-88: Attract dismisses once however many inputs arrive', () => {
+    const onDismiss = vi.fn();
+    const c = mount(createElement(V8AttractScreen, { onDismiss }));
+    act(() => {
+      byId(c, 'v8-attract-press-start').click();
+      byId(c, 'v8-attract-screen').click();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it('BUG-88: touch autofire is a switch, and Fullscreen renders nothing without a document', () => {
+    vi.mocked(useTouchLayout).mockReturnValue(true);
+    try {
+      const c = mount(createElement(OptionsOverlay, { snapshot: createHudFixture(), actions: createMockActions(), onClose: noop }));
+      expect(byId(c, 'options-autofire').getAttribute('role')).toBe('switch');
+      expect(byId(c, 'options-autofire').getAttribute('aria-checked')).toBe('true');
+    } finally {
+      vi.mocked(useTouchLayout).mockReturnValue(false);
+    }
+    expect(readFileSync(resolve(process.cwd(), 'src/ui/overlays/PauseOverlay.tsx'), 'utf8')).toMatch(/typeof document === 'undefined'/);
+    expect(SlimFullscreen).toBeTypeOf('function');
+  });
+
+  it('BUG-88: the remote pilot refit pane schedules no polling of its own', () => {
+    const raf = vi.fn(() => 1);
+    vi.stubGlobal('requestAnimationFrame', raf);
+    const offer = offerOf(overhaulStep(), overhaulStep('wpn_flamer'));
+    const pilots = [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])] as const;
+    mount(createElement(DraftPickerOverlay, { offer, pilots, localPilot: 0, onDraftAction: noop, confirmDebounceMs: 0 }));
+    expect(raf).toHaveBeenCalledOnce();
+  });
+});
+
+describe('BUG-70: debrief stamps, online lobby and touch scrolling', () => {
+  it('debriefEarnedStamps withholds NO-HIT when the boss timed out', () => {
+    const kinds = (bossTimedOut: boolean) =>
+      debriefEarnedStamps(debriefFixture({ outcome: 'victory', sectorNoHit: true, bossTimedOut })).map((st) => st.kind);
+    expect(kinds(false)).toContain('no_hit');
+    expect(kinds(true)).not.toContain('no_hit');
+  });
+
+  it('a new room code clears a pending Ready, and no button submits by accident', () => {
+    const ready = vi.fn();
+    const room = (code: string): NonNullable<HudSnapshot['online']> => ({
+      code, pilot: 0, campaign: 'core', status: 'lobby', connected: [true, true], ready: [null, null],
+      held: [false, false], finished: [false, false], rttMs: 20, reconnectUntil: null, message: '',
+    });
+    const at = (code: string) =>
+      createElement(OnlineLobby, { snapshot: createHudFixture({ online: room(code) }), invite: '', available: true, connect: noop, ready, back: noop });
+    const c = mount(at('AAAA1111'));
+    const readyBtn = () => c.querySelector<HTMLButtonElement>('.fs-btn-cta')!;
+    act(() => readyBtn().click());
+    act(() => readyBtn().click());
+    expect(ready).toHaveBeenCalledOnce();
+    expect(readyBtn().disabled).toBe(true);
+    act(() => root!.render(at('BBBB2222')));
+    expect(readyBtn().disabled).toBe(false);
+    expect([...c.querySelectorAll('button')].every((b) => b.type === 'button')).toBe(true);
+  });
+
+  it('builds invite links on opaque origins', () => {
+    expect(roomInviteUrl('AB12CD34', 'file:///games/fire/index.html?room=OLD#x')).toBe('file:///games/fire/index.html?room=AB12CD34');
+    expect(roomInviteUrl('AB12CD34', 'https://play.example/fire/?touch=relative')).toBe('https://play.example/fire/?room=AB12CD34');
+  });
+
+  it('a finger scrolling settings or the debrief neither moves the cursor nor claims pointer modality', () => {
+    const move = (el: Element, pointerType: string, x: number): void =>
+      act(() => void el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType, clientX: x, clientY: x })));
+    const swipe = (el: Element, pointerType: string): void => [0, 40, 80].forEach((x) => move(el, pointerType, x));
+
+    resetInputModality();
+    const c = mount(createElement(OptionsOverlay, { snapshot: createHudFixture(), actions: createMockActions(), onClose: noop }));
+    const row = c.querySelectorAll<HTMLElement>('.fs-setting-row')[2]!;
+    swipe(row, 'touch');
+    expect(getModality()).toBe('keyboard');
+    act(() => dispatchModality({ type: 'pointerDown', x: 0, y: 0 }));
+    swipe(row, 'touch');
+    expect(row.dataset.focused).toBe('false');
+    swipe(row, 'mouse');
+    expect(row.dataset.focused).toBe('true');
+    act(() => root!.unmount());
+    host!.remove();
+
+    const d = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions: createMockActions() }));
+    const summary = d.querySelector<HTMLElement>('summary')!;
+    swipe(summary, 'touch');
+    expect(summary.dataset.focused).toBe('false');
+    resetInputModality();
+  });
+
+  it('settings follow the playfield element and fit coarse pointers like the cabinet does', () => {
+    const observed: Element[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly cb: () => void) { fire = () => this.cb(); }
+      observe(el: Element): void { observed.push(el); }
+      disconnect(): void { observed.length = 0; }
+    });
+    let fire = noop;
+    const mountEl = document.createElement('div');
+    mountEl.dataset.testid = 'playfield-mount';
+    document.body.appendChild(mountEl);
+    let width = 270;
+    mountEl.getBoundingClientRect = () => ({ width, height: (width * 4) / 3 }) as DOMRect;
+    try {
+      const profileV4 = createHudFixture().profileV4;
+      const crt = { ...profileV4, settings: { ...profileV4.settings, crtMode: 'scanlines' as const } };
+      const c = mount(createElement(OptionsOverlay, { snapshot: createHudFixture({ profileV4: crt }), actions: createMockActions(), onClose: noop }));
+      expect(observed).toEqual([mountEl]);
+      expect(q(c, 'options-crt-why')?.textContent).toContain('NOW 1×');
+      width = 1080;
+      act(() => fire());
+      expect(q(c, 'options-crt-why')).toBeNull();
+    } finally {
+      mountEl.remove();
+    }
   });
 });

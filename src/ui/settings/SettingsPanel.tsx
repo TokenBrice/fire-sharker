@@ -10,6 +10,7 @@ import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode
 import type { FocusNavItemProps } from '../nav/useFocusNav';
 import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL, fitPlayfieldDisplay } from '../format';
 import { Icon, cx } from '../kit';
+import { prefersTouchLayout } from '../useTouchLayout';
 
 export type SettingKey =
   | 'sound'
@@ -218,7 +219,7 @@ export function measureDeviceLogicalScale(mode: DisplayScaleMode): number {
     const r = mount.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) return Math.min((r.width * dpr) / LOGICAL_W, (r.height * dpr) / LOGICAL_H);
   }
-  const fit = fitPlayfieldDisplay(window.innerWidth, window.innerHeight, dpr, mode);
+  const fit = fitPlayfieldDisplay(window.innerWidth, window.innerHeight, dpr, mode, { coarsePointer: prefersTouchLayout() });
   return Math.min(fit.outDevW / LOGICAL_W, fit.outDevH / LOGICAL_H);
 }
 
@@ -228,7 +229,14 @@ function useDeviceLogicalScale(mode: DisplayScaleMode): number {
     const update = (): void => setScale(measureDeviceLogicalScale(mode));
     update();
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    // The playfield is refitted after the window resizes, so follow the element itself.
+    const mount = document.querySelector('[data-testid="playfield-mount"]');
+    const observer = mount && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (mount) observer?.observe(mount);
+    return () => {
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+    };
   }, [mode]);
   return scale;
 }
@@ -280,7 +288,10 @@ export function SettingsPanel(p: SettingsPanelProps) {
               ref={nav.ref}
               tabIndex={nav.tabIndex}
               onFocus={nav.onFocus}
-              onPointerMove={nav.onPointerMove}
+              onPointerMove={(e) => {
+                // Scrolling the panel with a finger must not walk the cursor through the rows.
+                if (e.pointerType !== 'touch') nav.onPointerMove(e);
+              }}
               data-nav-index={nav['data-nav-index']}
               data-focused={nav['data-focused']}
               data-nav-zone={nav['data-nav-zone']}

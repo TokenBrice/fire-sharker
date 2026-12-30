@@ -37,6 +37,7 @@ import {
   REFIT_MIN_FONT_PX,
   SWAP_DRAWER_PX,
   buildRefitBayView,
+  paneNavModel,
   computeRefitBayHeightPx,
   overhaulCardView,
   previewPilotStats,
@@ -966,6 +967,50 @@ describe('Phase 4 Refit Bay polish (debounce, 4-way nav, per-bay SWAP pairing, 0
     expect(v8Css).toContain(".fs-v8ui .fs-rb[data-modality='pointer'] .fs-rb-card:hover");
     expect(v8Css).toMatch(/\.fs-v8ui \.fs-root \.fs-rb \.has-cursor\s*\{[^}]*outline-color:\s*var\(--rb-cursor\);[^}]*outline-offset:\s*calc\(-1 \* var\(--px\)\)/);
     expect(v8Css).toContain('.fs-v8ui .fs-rb-hint.is-p1 { color: #ff7a70; }');
+  });
+});
+
+describe('BUG-69: cursor travel follows the touch grid', () => {
+  const pilots = [pilotInput('wpn_spread', SYSTEM_MODULE_ORDER.slice(0, 6)), null] as const;
+  const cards = refitState({ slotIndex: 1, moduleOptions: SYSTEM_MODULE_ORDER.slice(6, 9) });
+  const swap = { ...cards, pendingSwapModuleId: SYSTEM_MODULE_ORDER[6]! };
+  const navFor = (state: PilotRefitState, touch: 'narrow' | 'wide' | null) => buildRefitBayView(offerOf(state), pilots, undefined, touch).pilots[0]!.nav;
+
+  it('stacked cards: Down walks card by card before Reroll', () => {
+    const narrow = navFor(cards, 'narrow');
+    expect(layoutRows(narrow)).toEqual([[0], [1], [2], [3]]);
+    expect(stepPaneCursor(narrow, 0, 'down')).toBe(1);
+    for (const touch of ['wide', null] as const) expect(stepPaneCursor(navFor(cards, touch), 0, 'down')).toBe(3);
+  });
+
+  it('two-column SWAP bays: Down from bay 0 reaches bay 2', () => {
+    const narrow = navFor(swap, 'narrow');
+    expect(narrow.kind).toBe('swap');
+    expect(stepPaneCursor(narrow, 0, 'down')).toBe(2);
+    expect(stepPaneCursor(narrow, 1, 'right')).toBe(1);
+    expect(stepPaneCursor(narrow, 5, 'down')).toBe(SWAP_SKIP_INDEX);
+    for (const touch of ['wide', null] as const) expect(stepPaneCursor(navFor(swap, touch), 0, 'down')).toBe(3);
+  });
+
+  it('2P panes keep two bay columns on wide touch screens', () => {
+    const pane = buildRefitBayView(offerOf(swap), pilots).pilots[0]!.pane;
+    expect(paneNavModel(pane, 'coop', 'k', 6, 'wide').cols).toBe(2);
+    expect(paneNavModel(pane, 'coop', 'k', 6, null).cols).toBe(3);
+  });
+
+  it('the mounted bay reads the same media queries as touchRefit.css', () => {
+    const touchCss = readFileSync(resolve(__dirname, '../../src/ui/styles/touchRefit.css'), 'utf8');
+    expect(touchCss).toContain('@media (pointer: coarse) and (min-width: 680px)');
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      const { c } = mount(offerOf(cards), pilots);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      });
+      expect(c.querySelector('[data-focused="true"]')!.getAttribute('data-nav-index')).toBe('1');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

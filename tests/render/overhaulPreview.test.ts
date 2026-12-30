@@ -20,6 +20,7 @@ import { PLANE_HULLS } from '@content/planeHulls';
 import type { WeaponId } from '@content/types';
 import { ANCHOR_STATE, FUSE_MODE, SHOT_BEHAVIOR } from '@content/v07SimTypes';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { WEAPONS as WEAPONS_TABLE } from '@content/weapons';
 import {
   UPGRADE_CAPSTONE_MASK,
   WEAPON_UPGRADES,
@@ -37,9 +38,11 @@ import { dashTrailNozzles } from '@render/vfx';
 import {
   OVERHAUL_CARD_VISUALS,
   OVERHAUL_FEATURE,
+  PREVIEW_DIV,
   PREVIEW_PLAYER_X,
   PREVIEW_PLAYER_Y,
   PatternSim,
+  beamCoreHalfWidth,
   overhaulDelta,
   overhaulFamilyPicks,
   overhaulPreviewSpec,
@@ -908,6 +911,49 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
         expect(a[1]).toBe(b[1]);
         expect(a[1]).toBeGreaterThan(0);
       }
+    }
+  });
+});
+
+describe('BUG-72: preview geometry matches the weapon tables', () => {
+  it('Chakram discs reach their exact table range at every level', () => {
+    for (const { level, emitters } of WEAPONS_TABLE.wpn_chakram.tiers) {
+      const core = emitters.find((e) => (e.shotClass ?? 1) <= 1)!;
+      const sim = new PatternSim({ weaponId: 'wpn_chakram', level });
+      while (sim.shots.length === 0) sim.advance(1);
+      const disc = sim.shots.find((s) => s.shotClass <= 1)!;
+      let travelled = disc.age * disc.speed;
+      let { x, y } = disc;
+      for (let t = 0; t < 200 && disc.returnPhase === 0; t++) {
+        sim.advance(1);
+        travelled += Math.hypot(disc.x - x, disc.y - y);
+        ({ x, y } = disc);
+      }
+      expect(disc.returnPhase, `Lv ${level}`).toBe(1);
+      expect(y, `Lv ${level}`).toBeGreaterThan(12);
+      // The preview converts fixed-point angles once, so allow sub-pixel rounding only.
+      expect(Math.abs(travelled - core.rangeFx / FX_SCALE), `Lv ${level}`).toBeLessThan(0.25);
+    }
+  });
+
+  it('turns a disc around at the same 12 px ceiling as the sim', () => {
+    const sim = new PatternSim({ weaponId: 'wpn_chakram', level: 6 });
+    while (sim.shots.length === 0) sim.advance(1);
+    const disc = sim.shots[0]!;
+    const place = (y: number) => {
+      Object.assign(disc, { y: y + 1, vx: 0, vy: -1, age: 0, apexTicks: 100, returnPhase: 0, outboundRemPx: 0 });
+      sim.advance(1);
+      return disc.returnPhase;
+    };
+    expect(place(13)).toBe(0);
+    expect(place(12)).toBe(1);
+  });
+
+  it('beam cores are as wide as the beam that hits', () => {
+    for (const { level, emitters } of WEAPONS_TABLE.wpn_beam.tiers) {
+      const radiusPx = emitters.find((e) => e.shotClass === 1)!.hitboxRadiusFx / FX_SCALE;
+      const drawnPx = beamCoreHalfWidth(radiusPx) * PREVIEW_DIV;
+      expect(Math.abs(drawnPx - radiusPx), `Lv ${level}`).toBeLessThanOrEqual(PREVIEW_DIV / 2);
     }
   });
 });

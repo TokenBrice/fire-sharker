@@ -550,12 +550,29 @@ export function paneNavKey(offer: Pick<RefitOfferState, 'pickIndex'>, r: PilotRe
   return `${offer.pickIndex}:${r.slotIndex}:${r.moduleRerollCount}:${r.pendingSwapModuleId ?? '-'}:${kind}`;
 }
 
-export function paneNavModel(pane: RefitPaneView, mode: RefitMode, key: string, filledBays: number): PaneNavModel {
+/** Coarse-pointer viewport class that `touchRefit.css` lays the panes out for (`null` = mouse layout). */
+export type RefitTouchGrid = 'narrow' | 'wide' | null;
+
+/** Rendered card / SWAP bay columns, matching `refitBay.css` and `touchRefit.css`. */
+export function refitGridCols(mode: RefitMode, cardCount: number, touch: RefitTouchGrid): { readonly cards: number; readonly swap: number } {
+  return {
+    cards: mode === 'solo' && touch !== 'narrow' ? cardCount : 1,
+    swap: touch === null || (touch === 'wide' && mode === 'solo') ? 3 : 2,
+  };
+}
+
+export function paneNavModel(
+  pane: RefitPaneView,
+  mode: RefitMode,
+  key: string,
+  filledBays: number,
+  touch: RefitTouchGrid = null,
+): PaneNavModel {
   switch (pane.kind) {
     case 'cards':
-      return buildCardsPaneNav(pane.cards.length, pane.reroll, mode === 'solo' ? pane.cards.length : 1, key, pane.step === 'overhaul');
+      return buildCardsPaneNav(pane.cards.length, pane.reroll, refitGridCols(mode, pane.cards.length, touch).cards, key, pane.step === 'overhaul');
     case 'swap':
-      return buildSwapPaneNav(filledBays, key);
+      return buildSwapPaneNav(filledBays, key, refitGridCols(mode, 0, touch).swap);
     case 'ready':
     case 'benched':
       return buildInertPaneNav(pane.kind, key);
@@ -582,6 +599,7 @@ export function buildRefitBayView(
   offer: RefitOfferState,
   pilots: readonly [RefitPilotInput, RefitPilotInput | null],
   localPilot?: 0 | 1,
+  touch: RefitTouchGrid = null,
 ): RefitBayView {
   const mode: RefitMode = pilots[1] === null ? 'solo' : 'coop';
   // Online uses co-op rules and assignments but only the local pilot occupies the dialog.
@@ -601,7 +619,7 @@ export function buildRefitBayView(
       progress: pane.kind === 'benched' || r.slotQueue.length === 0 ? null : `STEP ${Math.min(r.slotIndex + 1, r.slotQueue.length)}/${r.slotQueue.length}`,
       bays: `BAYS ${Math.min(p.modules.length, MAX_SYSTEM_MODULES)}/${MAX_SYSTEM_MODULES}`,
       pane,
-      nav: paneNavModel(pane, layout, paneNavKey(offer, r, pane.kind), p.modules.length),
+      nav: paneNavModel(pane, layout, paneNavKey(offer, r, pane.kind), p.modules.length, touch),
     });
   });
   const kinds = views.map((v) => v.pane.kind);
