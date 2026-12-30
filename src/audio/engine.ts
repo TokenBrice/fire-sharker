@@ -15,6 +15,7 @@
  */
 import { SfxRouter, type BossWreckFrame } from './sfx';
 import { Sequencer, type Arrangement, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
+import { MAX_DECODED_STREAM_CACHE, StreamCache, streamAbortError } from './streamCache';
 import { CLASSIC_FM_PATCHES } from './tracks/classic/classicPatches';
 import { classicFallbackGain } from './tracks/classic/fallbackGain';
 import { CLASSIC_OST_OVERRIDES } from './tracks/classic/overrides';
@@ -30,6 +31,8 @@ import {
   type UiCueType,
   type WorkletInMessage,
 } from './types';
+
+export { CLASSIC_MUSIC_CACHE, MAX_DECODED_STREAM_CACHE, STREAM_FETCH_TIMEOUT_MS } from './streamCache';
 
 export interface AudioVolumes {
   readonly master: number;
@@ -57,14 +60,6 @@ export interface AudioEngineOptions {
 }
 
 export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, music: 0.7, sfx: 0.9, muted: false };
-/** Maximum decoded streaming AudioBuffers retained in RAM (LRU-2 eviction). */
-export const MAX_DECODED_STREAM_CACHE = 2;
-// C5 → C6 is the largest pair. With the clear cue, 234.7 s of stereo float PCM is ~86 MiB at 48 kHz.
-export const CLASSIC_MUSIC_CACHE = {
-  maxDecodedCache: 3,
-  maxDecodedBytes: 88 * 1024 * 1024,
-  prewarmClassic: true,
-} as const;
 
 const NEXT_CLASSIC_THEME: Partial<Record<TrackId, TrackId>> = {
   bgm_classic_s1: 'bgm_classic_s2',
@@ -73,10 +68,6 @@ const NEXT_CLASSIC_THEME: Partial<Record<TrackId, TrackId>> = {
   bgm_classic_s4: 'bgm_classic_s5',
   bgm_classic_s5: 'bgm_classic_s1',
 };
-
-function decodedBytes(buffer: AudioBuffer): number {
-  return (buffer.length ?? 0) * (buffer.numberOfChannels ?? 0) * Float32Array.BYTES_PER_ELEMENT;
-}
 
 /** Every URL that may supply `override`'s audio, in the order they are tried. */
 function candidateUrls(override: OggTrackOverride): readonly string[] {
@@ -91,8 +82,6 @@ function matchesUrl(override: OggTrackOverride | null, url: string): boolean {
 export const STREAM_FADE_S = 0.02;
 /** Click-free linear fade-in duration when resuming a streaming track mid-waveform (8 ms). */
 export const STREAM_RESUME_FADE_S = 0.008;
-/** Hard limit on one streaming candidate's fetch + decode before falling back to FM (15 s). */
-export const STREAM_FETCH_TIMEOUT_MS = 15_000;
 
 /** One-shot Classic endings (Victory, Game Over): the only streamed Classic tracks that never loop. */
 const CLASSIC_ENDING_TRACKS: readonly TrackId[] = CLASSIC_OST_OVERRIDES.filter(([, spec]) => !spec.loop).map(([id]) => id);
@@ -113,30 +102,9 @@ export function isClassicTrackId(id: TrackId | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith('bgm_classic_');
 }
 
-interface DecodeWaiter {
-  resolve(buffer: AudioBuffer): void;
-  reject(err: unknown): void;
-}
-
-/** One shared fetch + decode per URL. `waiters` counts the callers that still want the result. */
-interface InflightDecode {
-  readonly ctx: AudioContext;
-  readonly ctrl: AbortController | null;
-  readonly waiters: Set<DecodeWaiter>;
-  /** Cache generation of the latest caller. */
-  epoch: number | undefined;
-  /** The encoded bytes are in hand: `decodeAudioData` cannot be cancelled, so later callers reuse it. */
-  owned: boolean;
-  settle(buffer: AudioBuffer | null, err?: unknown): void;
-}
-
 interface GestureListeners {
   arm(): void;
   disarm(): void;
-}
-
-function abortError(): Error {
-  return new Error('Stream fetch aborted');
 }
 
 function isTestEnvironment(): boolean {
@@ -222,27 +190,20 @@ export class AudioEngine {
   private streamReady: Promise<void> | null = null;
   /** The paused track changed between FM and streaming, so resume must start the new source. */
   private restartOnResume = false;
-  private readonly maxDecodedCache: number;
-  private readonly maxDecodedBytes: number;
+  private readonly streamCache: StreamCache;
   private nextClassicTheme: TrackId | null = null;
-  private classicEpoch = 0;
-  private readonly decoded = new Map<string, AudioBuffer>();
-  private readonly classicDecodedUrls = new Set<string>();
-  private readonly inflightDecode = new Map<string, InflightDecode>();
-  private readonly prefetchedEncoded = new Map<string, ArrayBuffer>();
-  private readonly inflightPrefetch = new Map<string, Promise<ArrayBuffer | null>>();
-  private readonly backgroundFetchControllers = new Set<AbortController>();
 
   constructor(options: AudioEngineOptions = {}) {
     this.options = options;
-    this.maxDecodedCache =
+    const maxDecodedCache =
       options.maxDecodedCache !== undefined && Number.isFinite(options.maxDecodedCache)
         ? Math.max(1, Math.trunc(options.maxDecodedCache))
         : MAX_DECODED_STREAM_CACHE;
-    this.maxDecodedBytes =
+    const maxDecodedBytes =
       options.maxDecodedBytes !== undefined && Number.isFinite(options.maxDecodedBytes)
         ? Math.max(0, Math.trunc(options.maxDecodedBytes))
         : Infinity;
+    this.streamCache = new StreamCache(maxDecodedCache, maxDecodedBytes, () => this.ctx, (url) => this.cachePriority(url));
     this.volumes = { ...DEFAULT_VOLUMES, ...options.volumes };
     const sink: SequencerSink = {
       noteOn: (channel, patch, note, velocity, pan, time, generation) => {
@@ -298,25 +259,23 @@ export class AudioEngine {
   }
 
   get decodedCacheSize(): number {
-    return this.decoded.size;
+    return this.streamCache.decodedCacheSize;
   }
 
   get decodedCacheBytes(): number {
-    let bytes = 0;
-    for (const buffer of this.decoded.values()) bytes += decodedBytes(buffer);
-    return bytes;
+    return this.streamCache.decodedCacheBytes;
   }
 
   get decodedCacheKeys(): readonly string[] {
-    return Array.from(this.decoded.keys());
+    return this.streamCache.decodedCacheKeys;
   }
 
   get prefetchedEncodedSize(): number {
-    return this.prefetchedEncoded.size;
+    return this.streamCache.prefetchedEncodedSize;
   }
 
   get prefetchedEncodedKeys(): readonly string[] {
-    return Array.from(this.prefetchedEncoded.keys());
+    return this.streamCache.prefetchedEncodedKeys;
   }
 
   /** Current playback offset (seconds) of an active or paused streaming track. */
@@ -449,11 +408,7 @@ export class AudioEngine {
   private releaseGraph(): void {
     this.lifetime?.abort();
     this.lifetime = null;
-    for (const entry of [...this.inflightDecode.values()]) {
-      entry.ctrl?.abort();
-      entry.settle(null, abortError());
-    }
-    this.inflightDecode.clear();
+    this.streamCache.abortDecodes();
     if (this.node) this.releaseNode(this.node);
     this.node = null;
     this.master = null;
@@ -764,18 +719,13 @@ export class AudioEngine {
     this.gestures = null;
     this.trackLoadSeq++;
     this.abortStreamFetch();
-    this.abortBackgroundFetches();
     this.router.reset();
     this.router.setCoopMode(false);
     this.sequencer.stop();
     this.clearStreamState();
     this.stopStream(true, true);
-    this.decoded.clear();
-    this.classicDecodedUrls.clear();
-    this.prefetchedEncoded.clear();
-    this.inflightPrefetch.clear();
+    this.streamCache.clear();
     this.nextClassicTheme = null;
-    this.classicEpoch++;
     this.releaseGraph();
     this.unlocked = false;
     this.blurred = false;
@@ -831,7 +781,10 @@ export class AudioEngine {
 
   private setDesiredTrack(id: TrackId | null): void {
     this.desiredTrack = id;
-    if (id && !isClassicTrackId(id)) this.evictClassicCache();
+    if (id && !isClassicTrackId(id)) {
+      this.nextClassicTheme = null;
+      this.streamCache.evictClassic();
+    }
   }
 
   playMusic(id: TrackId, arrangement: Arrangement = 'full'): void {
@@ -1073,11 +1026,6 @@ export class AudioEngine {
     if (ctrl) ctrl.abort();
   }
 
-  private abortBackgroundFetches(): void {
-    for (const ctrl of this.backgroundFetchControllers) ctrl.abort();
-    this.backgroundFetchControllers.clear();
-  }
-
   private clearStreamState(): void {
     this.abortStreamFetch();
     this.restartOnResume = false;
@@ -1115,19 +1063,9 @@ export class AudioEngine {
     this.streamReady = this.startStream(id, override, offset);
   }
 
-  private getCachedBuffer(url: string): AudioBuffer | undefined {
-    const existing = this.decoded.get(url);
-    if (existing !== undefined) {
-      // Refresh recency for LRU eviction.
-      this.decoded.delete(url);
-      this.decoded.set(url, existing);
-    }
-    return existing;
-  }
-
   // Preserve LRU order within each priority, including when a stale decode finishes last.
   private cachePriority(url: string): number {
-    if (!this.options.prewarmClassic && this.maxDecodedBytes === Infinity) return 0;
+    if (!this.options.prewarmClassic && this.streamCache.maxDecodedBytes === Infinity) return 0;
     if (matchesUrl(this.streamOverride, url)) return 3;
     if (!this.options.prewarmClassic) return 0;
     if (this.nextClassicTheme && matchesUrl(this.sequencer.getOggOverride('bgm_classic_clear'), url)) return 2;
@@ -1135,58 +1073,16 @@ export class AudioEngine {
     return 0;
   }
 
-  private deleteDecodedUrl(url: string): void {
-    this.decoded.delete(url);
-    this.classicDecodedUrls.delete(url);
-  }
-
-  private putCachedBuffer(url: string, buffer: AudioBuffer, isClassic: boolean): void {
-    if (decodedBytes(buffer) > this.maxDecodedBytes) return;
-    this.decoded.delete(url);
-    this.decoded.set(url, buffer);
-    if (isClassic) this.classicDecodedUrls.add(url);
-    let bytes = this.decodedCacheBytes;
-    if (this.decoded.size <= this.maxDecodedCache && bytes <= this.maxDecodedBytes) return;
-    const oldestFirst = [...this.decoded].sort(([a], [b]) => this.cachePriority(a) - this.cachePriority(b));
-    // Plan the eviction first. A prewarm that cannot fit alongside playback should
-    // leave the previously warm buffers intact.
-    let count = 0;
-    for (const [key, victim] of oldestFirst) {
-      if (this.decoded.size - count <= this.maxDecodedCache && bytes <= this.maxDecodedBytes) break;
-      if (key === url) {
-        this.deleteDecodedUrl(url);
-        return;
-      }
-      bytes -= decodedBytes(victim);
-      count++;
-    }
-    for (const [key] of oldestFirst.slice(0, count)) this.deleteDecodedUrl(key);
-  }
-
-  private evictClassicCache(): void {
-    this.nextClassicTheme = null;
-    this.classicEpoch++;
-    this.abortBackgroundFetches();
-    this.prefetchedEncoded.clear();
-    this.inflightPrefetch.clear();
-    for (const url of [...this.classicDecodedUrls]) {
-      this.deleteDecodedUrl(url);
-    }
-  }
-
   private warmClassicTransition(id: TrackId): void {
     if (!this.options.prewarmClassic) return;
     if (id !== 'bgm_classic_clear') this.nextClassicTheme = NEXT_CLASSIC_THEME[id] ?? null;
     // Release stale Classic stage/clear buffers before returning on Victory/Game Over or allocating the next stage.
-    for (const url of [...this.decoded.keys()]) {
-      if (this.cachePriority(url) === 0) this.deleteDecodedUrl(url);
-    }
+    this.streamCache.evictUnprioritized();
     if (!this.nextClassicTheme) {
-      this.classicEpoch++;
-      this.abortBackgroundFetches();
+      this.streamCache.cancelBackground();
       return;
     }
-    const epoch = this.classicEpoch;
+    const epoch = this.streamCache.epoch;
     if (id !== 'bgm_classic_clear') void this.prewarmClassicBackground('bgm_classic_clear', epoch);
     void this.prewarmClassicBackground(this.nextClassicTheme, epoch);
     void this.prefetchClassicEndings(epoch);
@@ -1194,222 +1090,39 @@ export class AudioEngine {
 
   private async prewarmClassicBackground(id: TrackId, epoch: number): Promise<void> {
     const ctx = this.ctx;
-    if (!ctx || ctx.state === 'closed' || epoch !== this.classicEpoch) return;
+    if (!ctx || ctx.state === 'closed' || epoch !== this.streamCache.epoch) return;
     const override = this.sequencer.getOggOverride(id);
     if (!override || this.getCachedOverrideBuffer(override)) return;
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    if (ctrl) this.backgroundFetchControllers.add(ctrl);
     try {
-      await this.decodeWithFallbacks(ctx, id, override, ctrl?.signal, epoch);
+      await this.decodeWithFallbacks(ctx, id, override, this.streamCache.backgroundSignal, epoch);
     } catch {
       // Background prewarm failures stay silent; playback falls back on demand.
-    } finally {
-      if (ctrl) this.backgroundFetchControllers.delete(ctrl);
     }
   }
 
   private async prefetchClassicEndings(epoch: number): Promise<void> {
-    const isActive = (): boolean => epoch === this.classicEpoch && this.ctx !== null && this.ctx.state !== 'closed';
+    const isActive = (): boolean => epoch === this.streamCache.epoch && this.ctx !== null && this.ctx.state !== 'closed';
     for (const endingId of CLASSIC_ENDING_TRACKS) {
       if (!isActive()) return;
       const override = this.sequencer.getOggOverride(endingId);
       if (!override || this.getCachedOverrideBuffer(override)) continue;
       const candidates = candidateUrls(override);
-      if (candidates.some((u) => this.prefetchedEncoded.has(u))) continue;
+      if (candidates.some((u) => this.streamCache.hasPrefetched(u))) continue;
       for (const candidateUrl of candidates) {
         if (!isActive()) return;
-        const bytes = await this.prefetchEncodedCandidate(candidateUrl, epoch);
+        const bytes = await this.streamCache.prefetchEncodedCandidate(candidateUrl, epoch);
         if (bytes) break;
       }
     }
   }
 
-  private prefetchEncodedCandidate(candidateUrl: string, epoch: number): Promise<ArrayBuffer | null> {
-    const existing = this.prefetchedEncoded.get(candidateUrl);
-    if (existing) return Promise.resolve(existing);
-    const inflight = this.inflightPrefetch.get(candidateUrl);
-    if (inflight) return inflight;
-    if (typeof fetch !== 'function') return Promise.resolve(null);
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    if (ctrl) this.backgroundFetchControllers.add(ctrl);
-    const p = (async (): Promise<ArrayBuffer | null> => {
-      try {
-        const bytes = await this.fetchArrayBufferWithTimeout(candidateUrl, ctrl?.signal);
-        if (epoch === this.classicEpoch && this.ctx && this.ctx.state !== 'closed') {
-          this.prefetchedEncoded.set(candidateUrl, bytes);
-          return bytes;
-        }
-        return null;
-      } catch {
-        return null;
-      } finally {
-        if (ctrl) this.backgroundFetchControllers.delete(ctrl);
-      }
-    })();
-    this.inflightPrefetch.set(candidateUrl, p);
-    void p.finally(() => {
-      if (this.inflightPrefetch.get(candidateUrl) === p) this.inflightPrefetch.delete(candidateUrl);
-    });
-    return p;
-  }
-
-  private fetchArrayBufferWithTimeout(url: string, callerSignal?: AbortSignal): Promise<ArrayBuffer> {
-    if (typeof fetch !== 'function') {
-      return Promise.reject(new Error('fetch unavailable'));
-    }
-    const fetchCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    if (callerSignal?.aborted) return Promise.reject(abortError());
-    const onCallerAbort = (): void => {
-      fetchCtrl?.abort();
-    };
-    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
-    return new Promise<ArrayBuffer>((resolve, reject) => {
-      let settled = false;
-      const cleanup = (): void => {
-        clearTimeout(timeoutId);
-        callerSignal?.removeEventListener('abort', onCallerAbort);
-      };
-      const finishResolve = (bytes: ArrayBuffer): void => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve(bytes);
-      };
-      const finishReject = (err: unknown): void => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(err);
-      };
-      const timeoutId = setTimeout(() => {
-        fetchCtrl?.abort();
-        finishReject(new Error(`Stream fetch timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
-      }, STREAM_FETCH_TIMEOUT_MS);
-      try {
-        const req = fetchCtrl ? fetch(url, { signal: fetchCtrl.signal }) : fetch(url);
-        req.then((res) => {
-          if (!res.ok) {
-            finishReject(new Error(`HTTP ${res.status}`));
-            return;
-          }
-          res.arrayBuffer().then(finishResolve, finishReject);
-        }).catch(finishReject);
-      } catch (err) {
-        finishReject(err);
-      }
-    });
-  }
-
   private getCachedOverrideBuffer(override: OggTrackOverride): AudioBuffer | undefined {
     const candidates = candidateUrls(override);
     for (const url of candidates) {
-      const cached = this.getCachedBuffer(url);
+      const cached = this.streamCache.getCachedBuffer(url);
       if (cached) return cached;
     }
     return undefined;
-  }
-
-  private decodeCandidate(
-    ctx: AudioContext,
-    id: TrackId,
-    candidateUrl: string,
-    callerSignal?: AbortSignal,
-    expectedClassicEpoch?: number,
-  ): Promise<AudioBuffer> {
-    if (callerSignal?.aborted) return Promise.reject(abortError());
-    const cached = this.getCachedBuffer(candidateUrl);
-    if (cached) return Promise.resolve(cached);
-    const isClassic = isClassicTrackId(id);
-    const epoch = expectedClassicEpoch ?? (isClassic ? this.classicEpoch : undefined);
-    let entry = this.inflightDecode.get(candidateUrl);
-    if (entry && entry.ctx === ctx) {
-      entry.epoch = epoch;
-    } else {
-      if (!this.prefetchedEncoded.has(candidateUrl) && !this.inflightPrefetch.has(candidateUrl) && typeof fetch !== 'function') {
-        return Promise.reject(new Error('fetch unavailable'));
-      }
-      entry = this.beginDecode(ctx, candidateUrl, isClassic, epoch);
-    }
-    return this.joinDecode(candidateUrl, entry, callerSignal);
-  }
-
-  /** Wait on a shared decode. The last caller to abort cancels the fetch, but not a running decode. */
-  private joinDecode(url: string, entry: InflightDecode, callerSignal?: AbortSignal): Promise<AudioBuffer> {
-    return new Promise<AudioBuffer>((resolve, reject) => {
-      const onAbort = (): void => {
-        if (!entry.waiters.delete(waiter)) return;
-        if (entry.waiters.size === 0 && !entry.owned) {
-          if (this.inflightDecode.get(url) === entry) this.inflightDecode.delete(url);
-          entry.ctrl?.abort();
-        }
-        reject(abortError());
-      };
-      const waiter: DecodeWaiter = {
-        resolve: (buffer) => {
-          callerSignal?.removeEventListener('abort', onAbort);
-          resolve(buffer);
-        },
-        reject: (err) => {
-          callerSignal?.removeEventListener('abort', onAbort);
-          reject(err);
-        },
-      };
-      entry.waiters.add(waiter);
-      callerSignal?.addEventListener('abort', onAbort, { once: true });
-    });
-  }
-
-  private beginDecode(ctx: AudioContext, url: string, isClassic: boolean, epoch: number | undefined): InflightDecode {
-    let settled = false;
-    const entry: InflightDecode = {
-      ctx,
-      epoch,
-      ctrl: typeof AbortController !== 'undefined' ? new AbortController() : null,
-      waiters: new Set(),
-      owned: false,
-      settle: (buffer, err) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeoutId);
-        if (this.inflightDecode.get(url) === entry) this.inflightDecode.delete(url);
-        if (buffer && this.ctx === ctx && (entry.epoch === undefined || entry.epoch === this.classicEpoch)) {
-          this.putCachedBuffer(url, buffer, isClassic);
-        }
-        const waiters = [...entry.waiters];
-        entry.waiters.clear();
-        for (const waiter of waiters) {
-          if (buffer) waiter.resolve(buffer);
-          else waiter.reject(err);
-        }
-      },
-    };
-    // One deadline covers the fetch and the decode: a wedged codec must still reach the FM fallback.
-    const timeoutId = setTimeout(() => {
-      entry.ctrl?.abort();
-      entry.settle(null, new Error(`Stream load timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
-    }, STREAM_FETCH_TIMEOUT_MS);
-    this.inflightDecode.set(url, entry);
-    this.fetchAndDecode(url, entry).then(entry.settle, (err: unknown) => entry.settle(null, err));
-    return entry;
-  }
-
-  private async fetchAndDecode(url: string, entry: InflightDecode): Promise<AudioBuffer> {
-    let bytes = this.prefetchedEncoded.get(url);
-    const pendingPrefetch = bytes ? undefined : this.inflightPrefetch.get(url);
-    if (pendingPrefetch) {
-      bytes = (await pendingPrefetch) ?? undefined;
-      if (entry.ctrl?.signal.aborted) throw abortError();
-    }
-    const rawBytes = bytes ? bytes.slice(0) : await this.fetchArrayBufferWithTimeout(url, entry.ctrl?.signal);
-    if (this.ctx !== entry.ctx) throw abortError();
-    // An abort can lose the race with a finished download. Publish these bytes again unless
-    // a newer load has replaced them.
-    const current = this.inflightDecode.get(url);
-    if (current && current !== entry) throw abortError();
-    if (entry.waiters.size === 0 && entry.epoch !== undefined && entry.epoch !== this.classicEpoch) throw abortError();
-    this.inflightDecode.set(url, entry);
-    entry.owned = true;
-    return entry.ctx.decodeAudioData(rawBytes);
   }
 
   private async decodeWithFallbacks(
@@ -1420,11 +1133,12 @@ export class AudioEngine {
     expectedClassicEpoch?: number,
   ): Promise<AudioBuffer> {
     const candidates = candidateUrls(override);
+    const isClassic = isClassicTrackId(id);
     let lastErr: unknown = new Error('No stream URL candidates');
     for (const candidateUrl of candidates) {
-      if (callerSignal?.aborted || this.ctx !== ctx) throw abortError();
+      if (callerSignal?.aborted || this.ctx !== ctx) throw streamAbortError();
       try {
-        return await this.decodeCandidate(ctx, id, candidateUrl, callerSignal, expectedClassicEpoch);
+        return await this.streamCache.decodeCandidate(ctx, candidateUrl, isClassic, callerSignal, expectedClassicEpoch);
       } catch (err) {
         lastErr = err;
       }
