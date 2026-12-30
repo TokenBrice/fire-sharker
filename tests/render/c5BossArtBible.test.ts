@@ -151,7 +151,13 @@ describe('v0.8 art bible: Stage 5 boss pack (assets/sprites/c5-boss)', () => {
 
   it('replaces all 19 legacy Stage 5 boss sprites; each shield pod resolves through its own 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c5_core_bay', 'boss_c5_core_exposed', 'boss_c5_core_locked', 'boss_c5_hulk_split',
+      'boss_c5_hull', 'boss_c5_hull_scar_1', 'boss_c5_hull_scar_2', 'boss_c5_hull_scar_3', 'boss_c5_pod_l',
+      'boss_c5_pod_r', 'boss_c5_shutter_left', 'boss_c5_shutter_right', 'boss_c5_thruster_0',
+      'boss_c5_thruster_1', 'boss_c5_turbine_thruster_0', 'boss_c5_turbine_thruster_1',
+      'boss_c5_turbine_thruster_2', 'boss_c5_turret_wreck', 'boss_c5_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c5_podl', count: 9, replaces: 'boss_c5_pod_l' },
       { base: 'v8b_c5_podr', count: 9, replaces: 'boss_c5_pod_r' },

@@ -6,7 +6,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { RENDER_LAYERS } from '../../src/render/palette';
+import { HIGH_CONTRAST_MATRIX } from '../../src/render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  RENDER_LAYERS,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  type ColorMatrix,
+} from '../../src/render/palette';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -54,6 +62,19 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
   }
   return [(h + 360) % 360, mx === 0 ? 0 : d / mx, mx];
 }
+const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
+  ['raw', null],
+  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX],
+];
+/** Every colour + audit path (raw, CVD modes, high contrast) that lands in the enemy-bullet band. */
+const bandLeaks = (colours: Iterable<string>): string[] => [...colours].flatMap((c) => {
+  const n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return AUDIT_PATHS.filter(([, m]) => {
+    const [mr, mg, mb] = m ? applyColorMatrix(m, r, g, b) : [r, g, b];
+    return isInForbiddenBulletBand(mr, mg, mb);
+  }).map(([path]) => `${c} ${path}`);
+});
 
 function meanInteriorOklab(s: Sprite): readonly [number, number, number] {
   const toLin = (c: number) => {
@@ -82,7 +103,7 @@ interface Sprite { id: string; w: number; h: number; px: (x: number, y: number) 
 
 function stats(s: Sprite) {
   const colours = new Set<string>();
-  let orphans = 0, semi = 0, forbidden = 0, edge = 0, darkEdge = 0, litN = 0, litV = 0, shN = 0, shV = 0;
+  let orphans = 0, semi = 0, edge = 0, darkEdge = 0, litN = 0, litV = 0, shN = 0, shV = 0;
   let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
   for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
     const [r, g, b, a] = s.px(x, y);
@@ -90,8 +111,7 @@ function stats(s: Sprite) {
     if (a !== 255) semi++;
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
     colours.add(hex(r, g, b));
-    const [h, sat, v] = hsv(r, g, b);
-    if (h >= 280 && h <= 340 && sat > 0.55 && v > 0.55) forbidden++;
+    const v = hsv(r, g, b)[2];
     let same = false;
     for (let oy = -1; oy <= 1 && !same; oy++) for (let ox = -1; ox <= 1; ox++) {
       if (!ox && !oy) continue;
@@ -106,7 +126,7 @@ function stats(s: Sprite) {
     if (shadow && !lit) { shN++; shV += v; }
   }
   return {
-    colours, orphans, semi, forbidden, darkEdgeFrac: edge ? darkEdge / edge : 0,
+    colours, orphans, semi, darkEdgeFrac: edge ? darkEdge / edge : 0,
     litMean: litN ? litV / litN : 0, shadowMean: shN ? shV / shN : 0,
     bbox: [x1 - x0 + 1, y1 - y0 + 1] as [number, number],
   };
@@ -207,13 +227,13 @@ describe('v0.8 art bible: Stage 2 small pack (s2-small)', () => {
       const strays = [...st.colours].filter((c) => !ALLOWED.has(c));
       expect(strays, `${s.id} colours outside units.json ramps`).toEqual([]);
       expect(st.semi, `${s.id} semi-transparent pixels`).toBe(0);
-      expect(st.forbidden, `${s.id} bullet-band pixels`).toBe(0);
+      expect(bandLeaks(st.colours), `${s.id} bullet-band colours`).toEqual([]);
     }
   });
 
   it('asset hashes', () => {
     const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-    if (manifest.imageSha256 !== undefined) expect(sha(png)).toBe(manifest.imageSha256);
+    expect(sha(png)).toBe(manifest.imageSha256);
     const pin = PINNED[dir]!;
     expect(sha(manifestRaw), `${dir}/manifest.json`).toBe(pin.manifest);
     expect(sha(png), `${dir}/${manifest.image}`).toBe(pin.image);
@@ -287,7 +307,7 @@ describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
       expect(st.colours.size, `${s.id} colours`).toBeLessThanOrEqual(16);
       expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${s.id} colours outside units.json ramps`).toEqual([]);
       expect(st.semi, `${s.id} semi-transparent pixels`).toBe(0);
-      expect(st.forbidden, `${s.id} bullet-band pixels`).toBe(0);
+      expect(bandLeaks(st.colours), `${s.id} bullet-band colours`).toEqual([]);
       expect(st.litMean, `${s.id} lit edge brighter than shadow edge`).toBeGreaterThan(st.shadowMean);
     }
   });
@@ -397,7 +417,7 @@ describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
       expect(st.colours.size, `${e.id} colours`).toBeLessThanOrEqual(16);
       expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${e.id} colours outside units.json ramps`).toEqual([]);
       expect(st.semi, `${e.id} semi-transparent pixels`).toBe(0);
-      expect(st.forbidden, `${e.id} bullet-band pixels`).toBe(0);
+      expect(bandLeaks(st.colours), `${e.id} bullet-band colours`).toEqual([]);
       if (e.silhouette) {
         expect(st.litMean, `${e.id} lit edge brighter than shadow edge`).toBeGreaterThan(st.shadowMean);
         expect(st.darkEdgeFrac, `${e.id} selective dark edge`).toBeGreaterThan(0.3);
@@ -524,7 +544,7 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
       expect(st.colours.size, `${e.id} colours`).toBeLessThanOrEqual(16);
       expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${e.id} colours outside units.json ramps`).toEqual([]);
       expect(st.semi, `${e.id} semi-transparent pixels`).toBe(0);
-      expect(st.forbidden, `${e.id} bullet-band pixels`).toBe(0);
+      expect(bandLeaks(st.colours), `${e.id} bullet-band colours`).toEqual([]);
       if (e.id.includes('_prop_')) continue;
       expect(st.litMean, `${e.id} lit edge brighter than shadow edge`).toBeGreaterThan(st.shadowMean);
       expect(st.darkEdgeFrac, `${e.id} dark-edge fraction`).toBeGreaterThanOrEqual(0.3);

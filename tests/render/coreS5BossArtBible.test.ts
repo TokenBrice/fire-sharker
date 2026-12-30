@@ -140,7 +140,14 @@ describe('v0.8 art bible: Core Sector 5 boss pack (assets/sprites/core-s5-boss)'
 
   it('replaces all 22 legacy Sector 5 boss sprites; the four turrets resolve through two 16-direction sets', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_s5_core_bay', 'boss_s5_core_exposed', 'boss_s5_core_locked', 'boss_s5_hulk_split',
+      'boss_s5_hull', 'boss_s5_hull_scar_1', 'boss_s5_hull_scar_2', 'boss_s5_hull_scar_3',
+      'boss_s5_pylon_l', 'boss_s5_pylon_r', 'boss_s5_shutter_left', 'boss_s5_shutter_right',
+      'boss_s5_treads_0', 'boss_s5_treads_1', 'boss_s5_treads_2', 'boss_s5_treads_3', 'boss_s5_turret_fl',
+      'boss_s5_turret_fr', 'boss_s5_turret_rl', 'boss_s5_turret_rr', 'boss_s5_turret_wreck',
+      'boss_s5_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_s5_gun', count: 16, replaces: 'boss_s5_turret_fl' },
       { base: 'v8b_s5_gun', count: 16, replaces: 'boss_s5_turret_fr' },

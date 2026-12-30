@@ -151,7 +151,12 @@ describe('v0.8 art bible: Stage 6 boss pack (assets/sprites/c6-boss)', () => {
 
   it('replaces all 16 legacy Stage 6 boss sprites; the wing guns resolve through two 9-direction sets', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c6_core_bay', 'boss_c6_core_exposed', 'boss_c6_core_locked', 'boss_c6_hulk_split',
+      'boss_c6_hull', 'boss_c6_hull_scar_1', 'boss_c6_hull_scar_2', 'boss_c6_hull_scar_3',
+      'boss_c6_shutter_left', 'boss_c6_shutter_right', 'boss_c6_thruster_0', 'boss_c6_thruster_1',
+      'boss_c6_turret_wreck', 'boss_c6_turret_wreck_1', 'boss_c6_wing_gun_f', 'boss_c6_wing_gun_r',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c6_gunf', count: 9, replaces: 'boss_c6_wing_gun_f' },
       { base: 'v8b_c6_gunr', count: 9, replaces: 'boss_c6_wing_gun_r' },

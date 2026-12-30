@@ -149,7 +149,13 @@ describe('v0.8 art bible: Core Sector 1 boss pack (assets/sprites/core-s1-boss)'
 
   it('replaces all 20 legacy Sector 1 boss sprites; each turret resolves through its own 16-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_s1_core_bay', 'boss_s1_core_exposed', 'boss_s1_core_locked', 'boss_s1_hulk_split',
+      'boss_s1_hull', 'boss_s1_hull_scar_1', 'boss_s1_hull_scar_2', 'boss_s1_hull_scar_3',
+      'boss_s1_shutter_left', 'boss_s1_shutter_right', 'boss_s1_treads_0', 'boss_s1_treads_1',
+      'boss_s1_treads_2', 'boss_s1_treads_3', 'boss_s1_turret_fl', 'boss_s1_turret_fr', 'boss_s1_turret_rl',
+      'boss_s1_turret_rr', 'boss_s1_turret_wreck', 'boss_s1_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual(TURRET_KEYS.map((k) => ({ base: `v8b_s1_t${k}`, count: 16, replaces: `boss_s1_turret_${k}` })));
     const mapping = resolveV8Mapping([manifest], () => false);
     expect(mapping.aliases.get('boss_s1_hull')).toBe('v8b_s1_hull');

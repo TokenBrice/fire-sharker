@@ -6,6 +6,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { HIGH_CONTRAST_MATRIX } from '../../src/render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  type ColorMatrix,
+} from '../../src/render/palette';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -51,7 +59,19 @@ function hsv(h: string): [number, number, number] {
   if (d) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [(hue * 60 + 360) % 360, mx ? d / mx : 0, mx];
 }
-const inBulletBand = (h: string) => { const [hu, s, v] = hsv(h); return hu >= 280 && hu <= 340 && s > 0.55 && v > 0.55; };
+const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
+  ['raw', null],
+  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX],
+];
+/** Every colour + audit path (raw, CVD modes, high contrast) that lands in the enemy-bullet band. */
+const bandLeaks = (colours: Iterable<string>): string[] => [...colours].flatMap((c) => {
+  const n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return AUDIT_PATHS.filter(([, m]) => {
+    const [mr, mg, mb] = m ? applyColorMatrix(m, r, g, b) : [r, g, b];
+    return isInForbiddenBulletBand(mr, mg, mb);
+  }).map(([path]) => `${c} ${path}`);
+});
 function pixels(img: { width: number; data: Uint8Array }, x0: number, y0: number, w: number, h: number) {
   const out: { x: number; y: number; hex: string; a: number }[] = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -65,7 +85,7 @@ describe('Classic Stage 9 palette (assets/palettes/classic_s9.json)', () => {
   it('3 terrain sub-palettes of <= 15 colours + shared black, nothing in the bullet band', () => {
     expect(pal.stage).toBe('classic_s9');
     for (const sub of [pal.water, pal.ice, pal.ground]) expect(sub.length).toBeLessThanOrEqual(15);
-    for (const c of ALL) expect(inBulletBand(c), c).toBe(false);
+    expect(bandLeaks(ALL)).toEqual([]);
   });
   it('snow body is a calm cool ice-grey-white (V 0.78-0.86, not blinding) and ice shadows stay out of hue 280-340', () => {
     const snow = pal.ice.slice(0, 6), ice = pal.ice.slice(6);
@@ -127,12 +147,15 @@ describe('Classic Stage 9 terrain kit (assets/tiles/classic_s9)', () => {
   it('palette-locked: opaque pixels are stage colours, translucent pixels only the baked overlay shadow, no bullet band', () => {
     const allowedAlpha = new Set([0, 255]);
     for (const t of kit.tiles) {
+      const cols = new Set<string>();
       for (const p of pixels(kitImg, t.x, t.y, t.w, t.h)) {
-        if (p.a === 255) { expect(ALL.has(p.hex), `${t.id} ${p.hex}`).toBe(true); expect(inBulletBand(p.hex)).toBe(false); continue; }
+        if (p.a === 255) { cols.add(p.hex); continue; }
         if (allowedAlpha.has(p.a)) continue;
         expect(t.ground === 'overlay', `${t.id} translucent`).toBe(true);
         expect([p.hex, p.a]).toEqual([SHADOW_SNOW, 178]);
       }
+      expect([...cols].filter((c) => !ALL.has(c)), `${t.id} off-palette colours`).toEqual([]);
+      expect(bandLeaks(cols), `${t.id} bullet band`).toEqual([]);
       if (t.kind !== 'decal' && t.ground !== 'overlay') expect(pixels(kitImg, t.x, t.y, t.w, t.h).every((p) => p.a === 255), `${t.id} opaque`).toBe(true);
     }
   });
@@ -166,7 +189,8 @@ describe('Classic Stage 9 landmark pack (assets/sprites/classic_s9-landmarks)', 
       const opaque = px.filter((p) => p.a === 255);
       const cols = new Set(opaque.map((p) => p.hex));
       expect(cols.size).toBeLessThanOrEqual(15); // f4: <= 16 counting the baked shadow tint
-      for (const c of cols) { expect(ALL.has(c), `${s.id} ${c}`).toBe(true); expect(inBulletBand(c)).toBe(false); }
+      for (const c of cols) expect(ALL.has(c), `${s.id} ${c}`).toBe(true);
+      expect(bandLeaks(cols), `${s.id} bullet band`).toEqual([]);
       const shadow = px.filter((p) => p.a > 0 && p.a < 255);
       const tint = s.shadowTint === 'water' ? SHADOW_WATER : SHADOW_LM;
       for (const p of shadow) { expect(p.hex).toBe(tint); expect(p.a).toBe(150); }

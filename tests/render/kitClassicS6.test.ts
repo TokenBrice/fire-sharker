@@ -21,6 +21,7 @@ const PINNED: Record<string, string> = {
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
   'assets/tiles/classic_s6/dunes.png': 'a7884f976f973a2adf8dac9ef244a3fb3c44f1d29b7acc802c84c17183f8a8c6',
   'assets/tiles/classic_s6/dunes.json': '5cfcbd1662598c28dc509159f766a4abc1a9d9cd5def0fb5fa7894cc80a9c14d',
+  // BUG-38: W2.1 fixes classic_s6-landmarks/manifest.json imageSha256
   // pixellab-w3b: re-pinned classic_s6-landmarks (+4 desert landmarks = 11)
   'assets/sprites/classic_s6-landmarks/landmarks.png': '8128ac6cf5776c5ab21ce6e9b4afecb40a354141f51cdb575341ba4c0017dd8d',
   'assets/sprites/classic_s6-landmarks/manifest.json': '3debb6d8a64eedd274fcf8d4ab53d1f61604412720bfe1a9a8b2b484e7948693',

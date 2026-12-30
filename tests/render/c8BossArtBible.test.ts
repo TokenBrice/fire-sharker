@@ -152,7 +152,12 @@ describe('v0.8 art bible: Stage 8 boss pack (assets/sprites/c8-boss)', () => {
 
   it('replaces all 16 legacy Stage 8 boss sprites, and the four elevators resolve through one 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c8_core_bay', 'boss_c8_core_exposed', 'boss_c8_core_locked', 'boss_c8_hatch_l',
+      'boss_c8_hatch_r', 'boss_c8_hulk_split', 'boss_c8_hull', 'boss_c8_hull_scar_1', 'boss_c8_hull_scar_2',
+      'boss_c8_hull_scar_3', 'boss_c8_shutter_left', 'boss_c8_shutter_right', 'boss_c8_turret_wreck',
+      'boss_c8_turret_wreck_1', 'boss_c8_wake_0', 'boss_c8_wake_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c8_lift', count: 9, replaces: 'boss_c8_hatch_l' },
       { base: 'v8b_c8_lift', count: 9, replaces: 'boss_c8_hatch_r' },

@@ -3,13 +3,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
 import ts from 'typescript';
+import { parseOptions, UsageError } from './probe-options.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CONTENT_TEST = 'tests/sim/v07Freeze.test.ts';
 const GOLDEN_TEST = 'tests/sim/bots/campaignBots.ts';
 const RENDER_TESTS = 'tests/render';
+// Pinned by G-doc-pins in CONTENT_TEST. `--write` never edits Markdown.
+const CONTENT_HASH_DOCS = ['ARCHITECTURE.md', 'docs/verification.md', 'CORE_DESIGN.md'];
 const ART_BIBLE_PACKS = ['s2-small', 'c-small', 'v7-planes-jets', 'v7-planes-props'];
 
 function parse(source) {
@@ -69,7 +71,7 @@ export function readSimPins(contentText, goldenText) {
 function coreTable(pack) {
   if (!/^core-s(?:[789]|10)-(boss|units)$/.test(pack)) return null;
   return pack.endsWith('-units')
-    ? { file: 'coreS7toS10UnitsArtBible', table: 'UNIT_PACKS', fields: { image: 'expectedImageSha' } }
+    ? { file: 'coreS7toS10UnitsArtBible', table: 'UNIT_PACKS', fields: { manifest: 'manifestSha', image: 'expectedImageSha' } }
     : { file: 'coreS7toS10BossArtBible', table: 'CASES', fields: { manifest: 'manifestSha', image: 'imageSha' } };
 }
 
@@ -158,6 +160,12 @@ function writePins(files) {
   }
 }
 
+/** Reminder to print after a CONTENT_HASH write, or null when the hash did not change. */
+export function docPinReminder(pin, current) {
+  if (pin.value === current) return null;
+  return `Update CONTENT_HASH = ${formatPin(pin, current)} by hand in the same commit (G-doc-pins): ${CONTENT_HASH_DOCS.join(', ')}`;
+}
+
 async function freezeSim(write, reason) {
   const contentSource = read(CONTENT_TEST);
   const goldenSource = read(GOLDEN_TEST);
@@ -225,6 +233,8 @@ async function freezeSim(write, reason) {
     console.log(`Re-freeze justification: ${reason}`);
     // Keep the old content pin available for normalization if a golden write fails.
     writePins(files.toReversed());
+    const reminder = docPinReminder(pins.content, CONTENT_HASH);
+    if (reminder) console.log(reminder);
     return 0;
   } finally {
     await server.close();
@@ -233,6 +243,8 @@ async function freezeSim(write, reason) {
 
 /** True when the test declares `const DIR|PACK_DIR = resolve(ROOT, 'assets/sprites/<pack>')` in code (comments are ignored). */
 function ownsPack(text, pack) {
+  // Skip the AST parse for tests that never name the pack.
+  if (!text.includes(`assets/sprites/${pack}`)) return false;
   let owns = false;
   (function visit(node) {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && ['DIR', 'PACK_DIR'].includes(node.name.text)
@@ -286,18 +298,16 @@ function freezeArt(pack, write) {
 }
 
 async function main([mode, ...args]) {
-  // pnpm forwards its optional argument separator to the script.
-  if (args[0] === '--') args.shift();
-  const { values } = parseArgs({ args, options: {
+  const values = parseOptions(args, {
     write: { type: 'boolean' }, pack: { type: 'string' }, reason: { type: 'string' },
-  } });
+  });
   if (mode === 'sim' && values.pack === undefined && (values.reason === undefined || values.write)) {
     return freezeSim(values.write, values.reason?.trim());
   }
   if (mode === 'art' && values.reason === undefined && /^[a-z0-9][a-z0-9_-]*$/.test(values.pack ?? '')) {
     return freezeArt(values.pack, values.write);
   }
-  throw new Error('Usage: node scripts/freeze.mjs sim [--write --reason "<justification>"] | art --pack <id> [--write]');
+  throw new UsageError('Usage: node scripts/freeze.mjs sim [--write --reason "<justification>"] | art --pack <id> [--write]');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -305,6 +315,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
     console.error(error.message);
-    process.exitCode = 1;
+    process.exitCode = error instanceof UsageError ? 2 : 1;
   }
 }

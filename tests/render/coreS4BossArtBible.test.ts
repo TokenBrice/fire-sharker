@@ -158,7 +158,13 @@ describe('v0.8 art bible: Core Sector 4 boss pack (assets/sprites/core-s4-boss)'
 
   it('replaces all 20 legacy Sector 4 boss sprites; each turret resolves through a 16-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_s4_core_bay', 'boss_s4_core_exposed', 'boss_s4_core_locked', 'boss_s4_hulk_split',
+      'boss_s4_hull', 'boss_s4_hull_scar_1', 'boss_s4_hull_scar_2', 'boss_s4_hull_scar_3',
+      'boss_s4_shutter_left', 'boss_s4_shutter_right', 'boss_s4_treads_0', 'boss_s4_treads_1',
+      'boss_s4_treads_2', 'boss_s4_treads_3', 'boss_s4_turret_fl', 'boss_s4_turret_fr', 'boss_s4_turret_rl',
+      'boss_s4_turret_rr', 'boss_s4_turret_wreck', 'boss_s4_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_s4_tf', count: 16, replaces: 'boss_s4_turret_fl' },
       { base: 'v8b_s4_tf', count: 16, replaces: 'boss_s4_turret_fr' },

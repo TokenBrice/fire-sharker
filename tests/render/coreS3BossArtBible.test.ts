@@ -168,7 +168,13 @@ describe('v0.8 art bible: Core S3 boss pack (assets/sprites/core-s3-boss)', () =
 
   it('replaces all 20 legacy S3 boss sprites; cannons and racks resolve through 9-direction sets', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_s3_bogie_0', 'boss_s3_bogie_1', 'boss_s3_bogie_2', 'boss_s3_bogie_3', 'boss_s3_core_bay',
+      'boss_s3_core_exposed', 'boss_s3_core_locked', 'boss_s3_hulk_split', 'boss_s3_hull',
+      'boss_s3_hull_scar_1', 'boss_s3_hull_scar_2', 'boss_s3_hull_scar_3', 'boss_s3_shutter_left',
+      'boss_s3_shutter_right', 'boss_s3_turret_fl', 'boss_s3_turret_fr', 'boss_s3_turret_rl',
+      'boss_s3_turret_rr', 'boss_s3_turret_wreck', 'boss_s3_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_cs3_cannon', count: 9, replaces: 'boss_s3_turret_fl' },
       { base: 'v8b_cs3_cannon', count: 9, replaces: 'boss_s3_turret_fr' },

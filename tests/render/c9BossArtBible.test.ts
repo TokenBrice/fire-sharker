@@ -136,7 +136,13 @@ describe('v0.8 art bible: Stage 9 boss pack (assets/sprites/c9-boss)', () => {
 
   it('replaces all 18 legacy Stage 9 boss sprites; the deck guns resolve through one 16-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c9_core_bay', 'boss_c9_core_exposed', 'boss_c9_core_locked', 'boss_c9_escort_l',
+      'boss_c9_escort_r', 'boss_c9_gun_l', 'boss_c9_gun_r', 'boss_c9_hulk_split', 'boss_c9_hull',
+      'boss_c9_hull_scar_1', 'boss_c9_hull_scar_2', 'boss_c9_hull_scar_3', 'boss_c9_shutter_left',
+      'boss_c9_shutter_right', 'boss_c9_turret_wreck', 'boss_c9_turret_wreck_1', 'boss_c9_wake_0',
+      'boss_c9_wake_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c9_gun', count: 16, replaces: 'boss_c9_gun_l' },
       { base: 'v8b_c9_gun', count: 16, replaces: 'boss_c9_gun_r' },

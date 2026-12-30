@@ -146,7 +146,12 @@ describe('v0.8 art bible: Stage 3 boss pack (assets/sprites/c3-boss)', () => {
 
   it('replaces all 17 legacy Stage 3 boss sprites, and the four main turrets resolve through one 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c3_core_bay', 'boss_c3_core_exposed', 'boss_c3_core_locked', 'boss_c3_flak_l', 'boss_c3_flak_r',
+      'boss_c3_hatch', 'boss_c3_hulk_split', 'boss_c3_hull', 'boss_c3_hull_scar_1', 'boss_c3_hull_scar_2',
+      'boss_c3_hull_scar_3', 'boss_c3_shutter_left', 'boss_c3_shutter_right', 'boss_c3_turret_wreck',
+      'boss_c3_turret_wreck_1', 'boss_c3_wake_0', 'boss_c3_wake_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c3_turret', count: 9, replaces: 'boss_c3_flak_l' },
       { base: 'v8b_c3_turret', count: 9, replaces: 'boss_c3_flak_r' },

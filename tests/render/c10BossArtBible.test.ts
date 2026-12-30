@@ -159,7 +159,13 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
 
   it('replaces all 17 legacy Stage 10 boss sprites; bastion guns and the main gun resolve through 16-direction sets', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c10_bastion_f', 'boss_c10_bastion_r', 'boss_c10_core_bay', 'boss_c10_core_exposed',
+      'boss_c10_core_locked', 'boss_c10_hulk_split', 'boss_c10_hull', 'boss_c10_hull_scar_1',
+      'boss_c10_hull_scar_2', 'boss_c10_hull_scar_3', 'boss_c10_quad', 'boss_c10_shutter_left',
+      'boss_c10_shutter_right', 'boss_c10_thruster_0', 'boss_c10_thruster_1', 'boss_c10_turret_wreck',
+      'boss_c10_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c10_gun', count: 16, replaces: 'boss_c10_bastion_f' },
       { base: 'v8b_c10_gun', count: 16, replaces: 'boss_c10_bastion_r' },

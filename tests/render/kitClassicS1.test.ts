@@ -7,6 +7,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { HIGH_CONTRAST_MATRIX } from '../../src/render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  type ColorMatrix,
+} from '../../src/render/palette';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -40,7 +48,19 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
   }
   return [(h + 360) % 360, mx === 0 ? 0 : d / mx, mx];
 }
-const isBulletBand = (r: number, g: number, b: number) => { const [h, s, v] = hsv(r, g, b); return h >= 280 && h <= 340 && s > 0.55 && v > 0.55; };
+const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
+  ['raw', null],
+  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX],
+];
+/** Every colour + audit path (raw, CVD modes, high contrast) that lands in the enemy-bullet band. */
+const bandLeaks = (colours: Iterable<string>): string[] => [...colours].flatMap((c) => {
+  const n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return AUDIT_PATHS.filter(([, m]) => {
+    const [mr, mg, mb] = m ? applyColorMatrix(m, r, g, b) : [r, g, b];
+    return isInForbiddenBulletBand(mr, mg, mb);
+  }).map(([path]) => `${c} ${path}`);
+});
 const vOf = (h: string) => hsv(...rgbOf(h))[2];
 
 describe('classic_s1 palette', () => {
@@ -51,7 +71,7 @@ describe('classic_s1 palette', () => {
     for (const s of subs) expect(s.length).toBeLessThanOrEqual(15);
     expect(ALL.size).toBe(1 + subs.flat().length); // no duplicates
     expect(ALL.size).toBeLessThanOrEqual(48);
-    for (const h of ALL) expect(isBulletBand(...rgbOf(h))).toBe(false);
+    expect(bandLeaks(ALL)).toEqual([]);
   });
 
   it('keeps every touching material pair >= 0.2 V apart at mid-tone, sand bright and calm', () => {
@@ -203,10 +223,10 @@ describe('classic_s1 landmark pack', () => {
         }
         opaque++; ox += x; oy += y;
         cols.add(hex(r, g, b));
-        expect(isBulletBand(r, g, b), s.id).toBe(false);
         if (a(x - 1, y) < 255 || a(x + 1, y) < 255 || a(x, y - 1) < 255 || a(x, y + 1) < 255) { edge++; if (hsv(r, g, b)[2] < 0.22) dark++; }
       }
       expect(cols.size, s.id).toBeLessThanOrEqual(16);
+      expect(bandLeaks(cols), s.id).toEqual([]);
       expect(shadow, s.id).toBeGreaterThanOrEqual(20); // on pad-based pieces most of the shadow falls on the pad and is shaded inside the sprite
       expect(sx / shadow - ox / opaque, s.id).toBeGreaterThan(0.5); // shadow sits lower-right of the body
       expect(sy / shadow - oy / opaque, s.id).toBeGreaterThan(0.5);

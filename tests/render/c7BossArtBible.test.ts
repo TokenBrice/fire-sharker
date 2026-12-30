@@ -170,7 +170,13 @@ describe('v0.8 art bible: Stage 7 boss pack (assets/sprites/c7-boss)', () => {
 
   it('replaces all 20 legacy Stage 7 boss sprites; the glove turrets resolve through one 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c7_core_bay', 'boss_c7_core_exposed', 'boss_c7_core_locked', 'boss_c7_hulk_split',
+      'boss_c7_hull', 'boss_c7_hull_scar_1', 'boss_c7_hull_scar_2', 'boss_c7_hull_scar_3',
+      'boss_c7_shutter_left', 'boss_c7_shutter_right', 'boss_c7_thruster_0', 'boss_c7_thruster_1',
+      'boss_c7_thruster_2', 'boss_c7_thruster_3', 'boss_c7_turret_l', 'boss_c7_turret_r',
+      'boss_c7_turret_wreck', 'boss_c7_turret_wreck_1', 'boss_c7_wing_l', 'boss_c7_wing_r',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c7_turret', count: 9, replaces: 'boss_c7_turret_l' },
       { base: 'v8b_c7_turret', count: 9, replaces: 'boss_c7_turret_r' },

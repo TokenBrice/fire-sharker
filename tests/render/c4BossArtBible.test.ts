@@ -165,7 +165,13 @@ describe('v0.8 art bible: Stage 4 boss pack (assets/sprites/c4-boss)', () => {
 
   it('replaces every legacy Stage 4 boss sprite, and both rail cannons resolve through one 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c4_armor_l', 'boss_c4_armor_r', 'boss_c4_bogie_0', 'boss_c4_bogie_1', 'boss_c4_cannon_l',
+      'boss_c4_cannon_r', 'boss_c4_core_bay', 'boss_c4_core_exposed', 'boss_c4_core_locked',
+      'boss_c4_gun_car', 'boss_c4_gun_car_bogie_0', 'boss_c4_gun_car_bogie_1', 'boss_c4_hulk_split',
+      'boss_c4_hull', 'boss_c4_hull_scar_1', 'boss_c4_hull_scar_2', 'boss_c4_hull_scar_3',
+      'boss_c4_shutter_left', 'boss_c4_shutter_right', 'boss_c4_turret_wreck', 'boss_c4_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c4_cannon', count: 9, replaces: 'boss_c4_cannon_l' },
       { base: 'v8b_c4_cannon', count: 9, replaces: 'boss_c4_cannon_r' },

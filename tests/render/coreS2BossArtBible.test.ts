@@ -155,7 +155,13 @@ describe('v0.8 art bible: Core Sector 2 boss pack (assets/sprites/core-s2-boss)'
 
   it('replaces every legacy Core S2 boss sprite; the four twin turrets resolve through one 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_s2_aa_l', 'boss_s2_aa_r', 'boss_s2_core_bay', 'boss_s2_core_exposed', 'boss_s2_core_locked',
+      'boss_s2_hulk_split', 'boss_s2_hull', 'boss_s2_hull_scar_1', 'boss_s2_hull_scar_2',
+      'boss_s2_hull_scar_3', 'boss_s2_shutter_left', 'boss_s2_shutter_right', 'boss_s2_turret_fl',
+      'boss_s2_turret_fr', 'boss_s2_turret_rl', 'boss_s2_turret_rr', 'boss_s2_turret_wreck',
+      'boss_s2_turret_wreck_1', 'boss_s2_wake_0', 'boss_s2_wake_1', 'boss_s2_wake_2', 'boss_s2_wake_3',
+    ]);
     expect(manifest.dirSets).toEqual(['fl', 'fr', 'rl', 'rr'].map((s) => ({ base: `${P}turret`, count: 9, replaces: `boss_s2_turret_${s}` })));
     const mapping = resolveV8Mapping([manifest], () => false);
     expect(mapping.aliases.get('boss_s2_hull')).toBe(`${P}hull`);

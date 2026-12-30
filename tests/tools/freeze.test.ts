@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readArtPins, readSimPins, rewritePins } from '../../scripts/freeze.mjs';
 
@@ -67,7 +69,7 @@ const PINNED: Record<string, { manifest: string; image: string }> = {
   });
 });
 
-it('rewrites only the selected Core table row and respects image-only unit pins', () => {
+it('rewrites only the selected Core table row and reads manifest and image pins for bosses and units', () => {
   const old = 'a'.repeat(64);
   const current = 'b'.repeat(64);
   const source = `
@@ -75,13 +77,49 @@ const CASES = [
   { dir: 'core-s7-boss', manifestSha: '${old}', imageSha: '${old}' },
   { dir: 'core-s10-boss', manifestSha: '${old}', imageSha: '${old}' },
 ];
-const UNIT_PACKS = [{ dir: 'core-s8-units', expectedImageSha: '${old}' }];
+const UNIT_PACKS = [
+  { dir: 'core-s7-units', manifestSha: '${old}', expectedImageSha: '${old}' },
+  { dir: 'core-s8-units', manifestSha: '${old}', expectedImageSha: '${old}' },
+];
 `;
   const boss = readArtPins(source, 'core-s10-boss');
   expect(boss.map(p => p.name)).toEqual(['manifest', 'image']);
   expect(rewritePins(source, [{ pin: boss[0]!, current }])).toBe(
     source.replace(`'core-s10-boss', manifestSha: '${old}'`, `'core-s10-boss', manifestSha: '${current}'`),
   );
-  expect(readArtPins(source, 'core-s8-units').map(p => p.name)).toEqual(['image']);
+  const units = readArtPins(source, 'core-s7-units');
+  expect(units.map(p => p.name)).toEqual(['manifest', 'image']);
+  expect(rewritePins(source, units.map(pin => ({ pin, current })))).toBe(source.replace(
+    `'core-s7-units', manifestSha: '${old}', expectedImageSha: '${old}'`,
+    `'core-s7-units', manifestSha: '${current}', expectedImageSha: '${current}'`,
+  ));
+  expect(() => readArtPins(source.replace(`'core-s8-units', manifestSha: '${old}', `, "'core-s8-units', "), 'core-s8-units'))
+    .toThrow(/core-s8-units\/manifest/);
   expect(() => readArtPins(source, 'core-s9-units')).toThrow(/one row/);
+});
+
+describe('freeze CLI', () => {
+  it.each([
+    ['--pack', ['art', '--pack', 'core-s7-units', '--pack', 'core-s8-units']],
+    ['--reason', ['sim', '--write', '--reason', 'a', '--reason', 'b']],
+    ['--write', ['art', '--', '--write', '--pack', 'core-s7-units', '--write']],
+  ])('rejects a repeated %s with exit 2 before reading or writing pins', (flag, args) => {
+    const result = spawnSync(process.execPath, ['scripts/freeze.mjs', ...args], { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    expect(result.stderr).toContain(`Use ${flag} once.`);
+    expect(result.stdout).toBe('');
+    expect(result.status).toBe(2);
+  });
+
+  it('names every G-doc-pins document after a CONTENT_HASH write, and stays quiet otherwise', async () => {
+    const { docPinReminder } = await import(new URL('../../scripts/freeze.mjs', import.meta.url).href);
+    const { content } = readSimPins(contentText, goldenText);
+    const guard = readFileSync('tests/sim/v07Freeze.test.ts', 'utf8').split("describe('G-doc-pins")[1]!;
+    const docs = [.../for \(const rel of \[([^\]]+)\]/.exec(guard)![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    expect(docs).toHaveLength(3);
+    expect(docPinReminder(content, 4_000_001_000)).toBe(
+      `Update CONTENT_HASH = 4_000_001_000 by hand in the same commit (G-doc-pins): ${docs.join(', ')}`,
+    );
+    expect(docPinReminder(content, content.value)).toBeNull();
+  });
 });

@@ -6,7 +6,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { RENDER_LAYERS } from '../../src/render/palette';
+import { HIGH_CONTRAST_MATRIX } from '../../src/render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  RENDER_LAYERS,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  type ColorMatrix,
+} from '../../src/render/palette';
 import { resolveV8Mapping, V8_UNIT_RIGS, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
 import { ENEMIES } from '../../src/content/enemies';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -74,10 +82,23 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
   }
   return [(h + 360) % 360, mx === 0 ? 0 : d / mx, mx];
 }
+const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
+  ['raw', null],
+  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX],
+];
+/** Every colour + audit path (raw, CVD modes, high contrast) that lands in the enemy-bullet band. */
+const bandLeaks = (colours: Iterable<string>): string[] => [...colours].flatMap((c) => {
+  const n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return AUDIT_PATHS.filter(([, m]) => {
+    const [mr, mg, mb] = m ? applyColorMatrix(m, r, g, b) : [r, g, b];
+    return isInForbiddenBulletBand(mr, mg, mb);
+  }).map(([path]) => `${c} ${path}`);
+});
 
 function stats(e: Entry) {
   const colours = new Set<string>();
-  let orphans = 0, semi = 0, forbidden = 0, edge = 0, darkEdge = 0, litN = 0, litV = 0, shN = 0, shV = 0;
+  let orphans = 0, semi = 0, edge = 0, darkEdge = 0, litN = 0, litV = 0, shN = 0, shV = 0;
   let x0 = e.w, y0 = e.h, x1 = -1, y1 = -1;
   for (let y = 0; y < e.h; y++) for (let x = 0; x < e.w; x++) {
     const [r, g, b, a] = px(e, x, y);
@@ -85,8 +106,7 @@ function stats(e: Entry) {
     if (a !== 255) semi++;
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
     colours.add(hex(r, g, b));
-    const [h, s, v] = hsv(r, g, b);
-    if (h >= 280 && h <= 340 && s > 0.55 && v > 0.55) forbidden++;
+    const v = hsv(r, g, b)[2];
     let same = false;
     for (let oy = -1; oy <= 1 && !same; oy++) for (let ox = -1; ox <= 1; ox++) {
       if (!ox && !oy) continue;
@@ -100,7 +120,7 @@ function stats(e: Entry) {
     if (lit && !shadow) { litN++; litV += v; }
     if (shadow && !lit) { shN++; shV += v; }
   }
-  return { colours, orphans, semi, forbidden, darkEdgeFrac: edge ? darkEdge / edge : 0, lit: litN ? litV / litN - shV / Math.max(1, shN) : 0, bbox: [x1 - x0 + 1, y1 - y0 + 1] };
+  return { colours, orphans, semi, darkEdgeFrac: edge ? darkEdge / edge : 0, lit: litN ? litV / litN - shV / Math.max(1, shN) : 0, bbox: [x1 - x0 + 1, y1 - y0 + 1] };
 }
 
 describe('v0.8 c-rail pack', () => {
@@ -189,7 +209,7 @@ describe('v0.8 c-rail pack', () => {
       expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${e.id} off-ramp colours`).toEqual([]);
       expect(st.orphans, `${e.id} orphans`).toBe(0);
       expect(st.semi, `${e.id} semi-alpha`).toBe(0);
-      expect(st.forbidden, `${e.id} bullet band`).toBe(0);
+      expect(bandLeaks(st.colours), `${e.id} bullet band`).toEqual([]);
       expect(st.darkEdgeFrac, `${e.id} dark-edge fraction`).toBeGreaterThanOrEqual(0.35);
       expect(st.darkEdgeFrac, `${e.id} dark-edge fraction`).toBeLessThanOrEqual(0.85);
       if (e.layer === 'L2_GroundUnits') expect(st.lit, `${e.id} lit side`).toBeGreaterThan(0.08);

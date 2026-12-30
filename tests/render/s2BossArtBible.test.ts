@@ -145,7 +145,13 @@ describe('v0.8 art bible: Stage 2 boss pack (assets/sprites/s2-boss)', () => {
 
   it('replaces all 19 legacy Stage 2 boss sprites, and the turrets resolve through one 9-direction set', () => {
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual([
+      'boss_c2_core_bay', 'boss_c2_core_exposed', 'boss_c2_core_locked', 'boss_c2_crawler',
+      'boss_c2_hulk_split', 'boss_c2_hull', 'boss_c2_hull_scar_1', 'boss_c2_hull_scar_2',
+      'boss_c2_hull_scar_3', 'boss_c2_shutter_left', 'boss_c2_shutter_right', 'boss_c2_tread_armor_l',
+      'boss_c2_tread_armor_r', 'boss_c2_treads_0', 'boss_c2_treads_1', 'boss_c2_turret_l',
+      'boss_c2_turret_r', 'boss_c2_turret_wreck', 'boss_c2_turret_wreck_1',
+    ]);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c2_turret', count: 9, replaces: 'boss_c2_turret_l' },
       { base: 'v8b_c2_turret', count: 9, replaces: 'boss_c2_turret_r' },

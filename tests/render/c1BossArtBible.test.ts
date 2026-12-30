@@ -129,7 +129,7 @@ describe('v0.8 art bible: Stage 1 mini-boss pack (assets/sprites/c1-boss)', () =
 
   it('replaces both legacy Stage 1 mini-boss sprites; turret, damaged turret and gun are full 16-direction sets', () => {
     const replaced = new Set(manifest.sprites.map((e) => e.replaces).filter(Boolean));
-    expect(replaced.size).toBeGreaterThan(0);
+    expect([...replaced].sort()).toEqual(['enemy_classic_heavy_tank', 'enemy_classic_heavy_tank_husk']);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_c1_turret', count: 16, replaces: 'v8b_c1_turret' },
       { base: 'v8b_c1_turretx', count: 16, replaces: 'v8b_c1_turretx' },

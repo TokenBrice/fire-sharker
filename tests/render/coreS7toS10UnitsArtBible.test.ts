@@ -83,6 +83,7 @@ interface UnitPackCase {
   readonly dir: string;
   readonly prefix: string;
   readonly builderScript: string;
+  readonly manifestSha: string;
   readonly expectedImageSha: string;
   readonly expectedSpriteCount: number;
   readonly enemyIds: readonly string[];
@@ -96,6 +97,7 @@ const UNIT_PACKS: readonly UnitPackCase[] = [
     dir: 'core-s7-units',
     prefix: 'v8u_s7_',
     builderScript: 'tools/artgen/enemies/build_nb3_core_s7_units.mjs',
+    manifestSha: 'fcab13bc532ec97190ea94008cc35210d82044dfd8701e317c33be8fc5e0ccb8',
     expectedImageSha: '998506b11b6ee688cef95eb16c1556cf37300a16b8100a15d169b6405c9497a7',
     expectedSpriteCount: 37,
     enemyIds: Object.keys(CORE_S7_ENEMIES),
@@ -107,6 +109,7 @@ const UNIT_PACKS: readonly UnitPackCase[] = [
     dir: 'core-s8-units',
     prefix: 'v8u_s8_',
     builderScript: 'tools/artgen/enemies/build_nb3_core_s8_units.mjs',
+    manifestSha: '667cd73345cbcc0ad7132718f4ccd2b112b7c733ef353137b6143e9d4daded55',
     expectedImageSha: 'b2adba9a3b5c5c52a932228921e9684d892f0da2bae86309d599de54b088615b',
     expectedSpriteCount: 30,
     enemyIds: Object.keys(CORE_S8_ENEMIES),
@@ -118,6 +121,7 @@ const UNIT_PACKS: readonly UnitPackCase[] = [
     dir: 'core-s9-units',
     prefix: 'v8u_s9_',
     builderScript: 'tools/artgen/enemies/build_nb3_core_s9_units.mjs',
+    manifestSha: 'c3bc5b734d9353cee7f38ef2d1e75e883c22d92040619231d28fe8e8a9a68bdc',
     expectedImageSha: '6534e67aad994db198bf95dd5a0e5951a48347c3acdacd46cf481b1eab0ce601',
     expectedSpriteCount: 35,
     enemyIds: Object.keys(CORE_S9_ENEMIES),
@@ -129,6 +133,7 @@ const UNIT_PACKS: readonly UnitPackCase[] = [
     dir: 'core-s10-units',
     prefix: 'v8u_s10_',
     builderScript: 'tools/artgen/enemies/build_nb3_core_s10_units.mjs',
+    manifestSha: 'a89e70c1050839f6a55cb1d6fb3328b7887f7afd9e0748cdd61587a9ebec5273',
     expectedImageSha: 'bc6d33320df4e3a3d788ec8d5af440714e4c3ee92715196ea77421c0308cc968',
     expectedSpriteCount: 25,
     enemyIds: Object.keys(CORE_S10_ENEMIES),
@@ -202,14 +207,15 @@ describe('Core Sectors 7–10 Bespoke NB3 Unit Packs (D-081) — art-bible, dark
 
   for (const pack of UNIT_PACKS) {
     describe(`${pack.dir} (Core Sector ${pack.stage})`, () => {
-      const { packDir, manifest, pngRaw, sheet, byId } = loadUnitPack(pack.dir);
+      const { packDir, manifestRaw, manifest, pngRaw, sheet, byId } = loadUnitPack(pack.dir);
       const mapping = resolveV8Mapping([manifest as unknown as V8MappingManifest], isEnemyId);
 
-      it('has valid v1 manifest schema, MAPPING.md, committed 1x NB3 sources, exact sheet SHA-256 & complete dirSets', () => {
+      it('has valid v1 manifest schema, MAPPING.md, committed 1x NB3 sources, exact manifest + sheet SHA-256 & complete dirSets', () => {
         expect(existsSync(resolve(packDir, 'MAPPING.md')), `${pack.dir}/MAPPING.md exists`).toBe(true);
-        const actualSha = createHash('sha256').update(pngRaw).digest('hex');
-        expect(actualSha).toBe(pack.expectedImageSha);
-        expect(manifest.imageSha256).toBe(pack.expectedImageSha);
+        const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+        expect(sha(pngRaw)).toBe(manifest.imageSha256);
+        expect(sha(manifestRaw), `${pack.dir}/manifest.json`).toBe(pack.manifestSha);
+        expect(sha(pngRaw), `${pack.dir}/${manifest.image}`).toBe(pack.expectedImageSha);
         expect(manifest.version).toBe(1);
         expect(sheet.width).toBeLessThanOrEqual(512);
         expect(sheet.height).toBeLessThanOrEqual(512);
