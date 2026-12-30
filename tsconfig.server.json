@@ -7,6 +7,5 @@
     "checkJs": true,
     "noEmit": true
   },
-  "files": ["server/rooms.mjs", "server/cloudflare/worker.mjs"],
   "include": ["server/**/*.mjs", "server/**/*.d.mts"]
 }

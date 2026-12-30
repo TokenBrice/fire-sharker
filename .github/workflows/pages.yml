@@ -43,7 +43,8 @@ jobs:
           node -e '
             const fs = require("node:fs"), path = require("node:path");
             const exts = new Set([".js", ".mjs", ".cjs", ".css"]);
-            const re = /(?:\/\/[#@]\s*sourceMappingURL=[^\r\n]*|\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\/)\r?\n?/g;
+            const jsTrailer = /(?:^|\r?\n)[ \t]*(?:\/\/[#@]\s*sourceMappingURL=[^\r\n]*|\/\*[#@]\s*sourceMappingURL=(?:(?!\*\/)[\s\S])*\*\/)[ \t]*(?:\r?\n)?$/;
+            const cssTrailer = /(?:^|\r?\n|(?<=[};]))[ \t]*\/\*[#@]\s*sourceMappingURL=(?:(?!\*\/)[\s\S])*\*\/[ \t]*(?:\r?\n)?$/;
             const walk = (d) => {
               for (const e of fs.readdirSync(d, { withFileTypes: true })) {
                 const p = path.join(d, e.name);
@@ -51,7 +52,9 @@ jobs:
                 else if (e.name.endsWith(".map")) fs.rmSync(p);
                 else if (exts.has(path.extname(e.name))) {
                   const raw = fs.readFileSync(p, "utf8");
-                  const out = raw.replace(re, "");
+                  const trailer = path.extname(e.name) === ".css" ? cssTrailer : jsTrailer;
+                  let out = raw;
+                  while (trailer.test(out)) out = out.replace(trailer, "");
                   if (out !== raw) fs.writeFileSync(p, out, "utf8");
                 }
               }

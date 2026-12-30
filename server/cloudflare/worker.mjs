@@ -546,7 +546,7 @@ export class CoopRooms {
         void this.webSocketMessage(server, event.data);
       });
       server.addEventListener('close', (event) => {
-        void this.webSocketClose(server, event?.code, event?.reason, event?.wasClean);
+        void this.webSocketClose(server, event?.code, event?.reason);
       });
       server.addEventListener('error', () => {
         void this.webSocketError(server);

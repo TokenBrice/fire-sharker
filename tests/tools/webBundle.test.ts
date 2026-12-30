@@ -226,26 +226,49 @@ describe('production artifact transforms', () => {
     });
   });
 
-  it('runs the Pages stripper before verification, preserving code beside inline and block trailers', () => {
+  function stripPages(rootDir: string) {
     const pages = fs.readFileSync(path.join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
     const strip = /node -e '([\s\S]+?)'/.exec(pages);
     if (!strip) throw new Error('Missing Pages strip step');
     expect(strip.index).toBeGreaterThan(pages.indexOf('run: pnpm build'));
     expect(pages.indexOf('check-web-bundle.mjs --post-strip')).toBeGreaterThan(strip.index);
+    execFileSync(process.execPath, ['-e', strip[1]!], { cwd: rootDir });
+  }
+
+  it('strips only trailing source maps from Pages scripts and styles before verification', () => {
     const { rootDir, distDir } = makeFixture({
       'index.html': '<script type="module" src="./assets/index.js"></script>',
-      'assets/index.js': 'const a=1;//# sourceMappingURL=index.js.map\r\n',
+      'assets/index.js': 'const a=1;\r\n//# sourceMappingURL=index.js.map\r\n  //@ sourceMappingURL=second.map\r\n',
       'assets/index.js.map': '{}',
-      'assets/deep/lib.mjs': 'export default 2;//@sourceMappingURL=data:application/json;base64,AA==',
-      'assets/other.cjs': 'module.exports=3;/*# sourceMappingURL=other.cjs.map\n*/exports.b=4;',
+      'assets/deep/lib.mjs': 'export default 2;\n//@sourceMappingURL=data:application/json;base64,AA==',
+      'assets/other.cjs': 'module.exports=3;\n/*# sourceMappingURL=other.cjs.map\n*/',
       'a.css': 'body{}/*@ sourceMappingURL=a.css.map */',
     });
-    execFileSync(process.execPath, ['-e', strip[1]!], { cwd: rootDir });
+    stripPages(rootDir);
     const read = (file: string) => fs.readFileSync(path.join(distDir, file), 'utf8');
     expect(read('assets/index.js')).toBe('const a=1;');
     expect(read('assets/deep/lib.mjs')).toBe('export default 2;');
-    expect(read('assets/other.cjs')).toBe('module.exports=3;exports.b=4;');
+    expect(read('assets/other.cjs')).toBe('module.exports=3;');
     expect(read('a.css')).toBe('body{}');
     expect(checkWebBundle({ rootDir, distDir, postStrip: true }).violations).toEqual([]);
+  });
+
+  it.each([
+    ['a string', 'const msg = "//# sourceMappingURL=abc"; globalThis.loaded=true;', '\n//# sourceMappingURL=index.js.map\n'],
+    ['a line between statements', 'let a=1\n//# sourceMappingURL=b.map\nlet b=2\n', ''],
+    ['a block between statements', 'let a=1\n/*# sourceMappingURL=b.map */\nlet b=2', '\n/*# sourceMappingURL=index.js.map */'],
+    ['an inline JS comment', 'const a=1;//# sourceMappingURL=index.js.map\n', ''],
+  ])('preserves sourceMappingURL in %s and fails Pages verification', (_, code, trailer) => {
+    const { rootDir, distDir } = makeFixture({
+      'index.html': '<script type="module" src="./index.js"></script>',
+      'index.js': code + trailer,
+    });
+    stripPages(rootDir);
+    const out = fs.readFileSync(path.join(distDir, 'index.js'), 'utf8');
+    expect(out).toBe(code);
+    expect(() => new Function(out)).not.toThrow();
+    const result = checkWebBundle({ rootDir, distDir, postStrip: true });
+    expect(result.ok).toBe(false);
+    expect(result.violations.some(v => v.includes('sourceMappingURL='))).toBe(true);
   });
 });

@@ -39,12 +39,44 @@ describe('test:changed', () => {
     expect(output).toContain('stage/build.mjs classic_s6 --check');
   });
 
-  it('follows imports and defers slow suites without filtering the other tests by title', () => {
-    const output = plan('src/sim/math/fixed.ts', 'src/content/registry.ts');
+  it.each([
+    ['assets/ui/bosses/dossier_boss_s8_storm_kraken.png', ['render/coreS7toS10BossArtBible']],
+    ['src-tauri/icons/icon.ico', ['platform/appIcons']],
+    ['src-tauri/tauri.conf.json', ['platform/appIcons']],
+    ['index.html', ['platform/appIcons']],
+    ['tools/gfx/capture.mjs', ['tools/gfxCapture', 'tools/arenaCapture']],
+    ['tools/uiart/build_pixel_font.py', ['content/refitCardText']],
+    ['tools/spritegen/buildCoreBossDossiers7to10.ts', ['ui/arcadeUi']],
+    ['tools/tilegen/stage/configs/classic_s2.mjs', ['tools/tilegenClassic']],
+    ['tools/tilegen/stage/configs/classic_s3.mjs', ['tools/tilegenClassic']],
+    ['tools/tilegen/stage/configs/classic_s5.mjs', ['tools/tilegenClassic']],
+    ['tools/tilegen/stage/configs/classic_s7.mjs', ['tools/tilegenClassic']],
+    ['tools/tilegen/stage/configs/classic_s8.mjs', ['render/kitClassicS8', 'tools/tilegenClassic']],
+    ['tools/tilegen/stage/assemble.mjs', ['tools/tilegenClassic']],
+    ['scripts/balance-sweep.mjs', ['tools/buildProbe']],
+    ['scripts/probe-options.mjs', ['tools/testChanged']],
+    ['src/sim/systems/combat.ts', ['audio/effectRouting']],
+    ['src/sim/systems/weapons/beam.ts', ['audio/effectRouting']],
+  ])('selects readers for %s alone', (file, readers) => {
+    const output = run(['--plan', '--full', '--files', file]);
+    for (const reader of readers) expect(output).toContain('tests/' + reader + '.test.ts');
+  });
+
+  it.each(['tests/sim/v07Balance.test.ts', 'tests/sim/determinism.test.ts'])('runs edited slow suite %s in full', file => {
+    expect(plan(file).trim()).toBe('pnpm typecheck\npnpm exec vitest run ' + file);
+  });
+
+  it.each(['scripts/freeze.d.mts', 'tools/tilegen/stage/core.d.mts', 'tools/spritegen/buildCoreBossDossiers7to10.ts',
+    'tests/ui/arcadeUi.test.ts', 'index.html'])('queues typecheck for %s', file => {
+    expect(plan(file)).toContain('pnpm typecheck');
+  });
+
+  it('follows sim imports and defers slow suites without filtering the other tests by title', () => {
+    const output = plan('src/sim/math/fixed.ts');
     expect(output).toContain('pnpm check:boundaries\npnpm typecheck');
     const commands = output.split('\n').filter(line => line.startsWith('pnpm exec vitest'));
     expect(commands).toHaveLength(2);
-    for (const test of ['math', 'classicStages', 'v07Freeze', 'replay', 'contentHashCoverage', 'v07Catalog']) {
+    for (const test of ['math', 'classicStages', 'v07Freeze', 'replay']) {
       expect(commands[0]).toContain('/' + test + '.test.ts');
     }
     expect(commands[0]).not.toMatch(/ -t |campaignClear|determinism/);
@@ -53,6 +85,11 @@ describe('test:changed', () => {
     const full = run(['--files', 'src/sim/math/fixed.ts', '--dry-run', '--full', '--no-static']);
     expect(full).toContain('campaignClear.test.ts');
     expect(full).not.toMatch(/Deferred:|check:boundaries|typecheck/);
+  });
+
+  it('includes content contract checks for registry changes', () => {
+    const output = plan('src/content/registry.ts');
+    for (const test of ['contentHashCoverage', 'v07Catalog']) expect(output).toContain('/' + test + '.test.ts');
   });
 
   it('targets the relay, desktop packaging, generator imports and scripts', () => {
@@ -78,7 +115,11 @@ describe('test:changed', () => {
     run(['--base', 'invalid..ref', '--plan'], undefined, 2);
   });
 
-  it('rejects a successful Vitest invocation when the golden filter executes zero tests', () => {
+  it.each([['--files', 'README.md'], ['--base', 'HEAD']])('rejects repeated %s', (flag, value) => {
+    expect(run(['--plan', flag, value, flag + '=' + value], undefined, 2)).toContain('Use ' + flag + ' once.');
+  });
+
+  it('follows URL dependencies and rejects a golden filter executing zero tests', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'fs-empty-filter-'));
     try {
       execFileSync('git', ['init', '-q'], { cwd });
@@ -86,8 +127,11 @@ describe('test:changed', () => {
       writeFileSync(join(cwd, 'package.json'), '{"private":true}');
       mkdirSync(join(cwd, 'tests/sim'), { recursive: true });
       const file = 'tests/sim/determinism.test.ts';
-      writeFileSync(join(cwd, file), "import { it } from 'vitest'; it('other case', () => {});");
-      expect(run(['--files', file], cwd, 1)).toContain('No tests executed');
+      writeFileSync(join(cwd, 'tests/sim/input.ts'), '');
+      writeFileSync(join(cwd, file), "import { it } from 'vitest'; new URL('./input.ts', import.meta.url); it('other case', () => {});");
+      const output = run(['--no-static', '--files', 'tests/sim/input.ts'], cwd, 1);
+      expect(output).toContain('pnpm exec vitest run ' + file + ' -t golden');
+      expect(output).toContain('No tests executed');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

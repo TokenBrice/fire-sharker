@@ -40,6 +40,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   process.on('SIGTERM', shutdown);
 
   server.listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? '0.0.0.0', () => {
-    console.info('Co-op relay listening on port', server.address().port);
+    console.info('Co-op relay listening on port', /** @type {import('node:net').AddressInfo} */ (server.address()).port);
   });
 }

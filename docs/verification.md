@@ -28,7 +28,7 @@ For release, check that the Pages upload excludes `*.map`. Test production debug
 
 Run `pnpm test:changed --plan` (or `--dry-run`) to preview the static checks, Vitest commands, deferred suites and suggested follow-ups. Run `pnpm test:changed` to execute the selected checks for staged, unstaged and untracked files. Use `--base main` to include branch changes since the merge base, or `--files assets/maps/classic_s6.json,src/ui/kit.tsx` to select only those paths.
 
-By default the runner defers slow suites and runs affected determinism goldens separately. Use `--full` to include the deferred suites or `--no-static` to omit static checks. `pnpm test:changed --check-coverage` checks every tracked implementation and asset path against existing tests. Unmapped paths and missing tests fail selection. These focused checks supplement the wave and pre-push gates.
+Directly edited suites always run in full. By default the runner defers other slow suites and runs affected determinism goldens separately. Use `--full` to include the deferred suites or `--no-static` to omit static checks. `pnpm test:changed --check-coverage` checks every tracked implementation and asset path against existing tests. Unmapped paths and missing tests fail selection. These focused checks supplement the wave and pre-push gates.
 
 ## Choose checks by changed area
 
@@ -50,8 +50,6 @@ Use the paths below with `pnpm exec vitest run`.
 | `assets/tiles`, `assets/maps` | Matching `stageTiles` / `coreStageTiles` and stage-specific tests for RAM budgets, hashes and water/solid agreement. Run `node tools/tilegen/stage/build.mjs <stage> --check`, which compares without writing. Omit `--check` only to regenerate the stage. |
 | `tools`, `scripts` | See the [artgen](../tools/artgen/README.md) and [pixelmask](../tools/pixelmask/README.md) guides. Run the owning `tests/tools/` suite (for example `gfxMetrics` or `tilegen*`) and the touched generator's `--check` where supported. Some suites already run generators in `--check` mode; none regenerate art. A generator without `--check` writes on every run, so review its asset diff. |
 | Player-visible changes | `pnpm test:smoke` for Chromium boot-to-gameplay. Use the owning `tests/e2e/` Playwright spec for layout at `1280×720` and other supported viewports. Use the assigned `PLAYWRIGHT_PORT` and `--project=chromium` for direct Playwright runs. |
-
-The server typecheck currently reports eight errors. W2.1 needs Cloudflare types for `WebSocketPair` and `ResponseInit.webSocket`, a matching `webSocketClose` signature, a type for the Node socket heartbeat field `alive`, and an address check before reading `server.address().port`. The focused server gate surfaces these errors until those fixes land.
 
 For campaign changes, build and run `PLAYWRIGHT_PORT=4195 pnpm exec playwright test tests/e2e/v10.spec.ts --project=chromium`. It compares all ten Core replay hashes, walks the ten-boss Practice roster and checks each biome in WebGL. C1 has no end boss. Classic C2–C10 supply the other nine boss budgets.
 

@@ -2,9 +2,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { posix, relative, sep } from 'node:path';
-import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { pathAliases } from './path-aliases.mjs';
+import { parseOptions } from './probe-options.mjs';
 
 const aliases = new Map(Object.entries(pathAliases).map(([key, dir]) =>
   [key, relative(import.meta.dirname + '/..', dir).split(sep).join('/')]));
@@ -47,6 +47,9 @@ function reverseImports(files) {
   for (const file of files) {
     if (!/^(src|tests|scripts|tools)\/.*\.(?:[cm]?[jt]s|tsx)$/.test(file) || !existsSync(file)) continue;
     const code = readFileSync(file, 'utf8');
+    for (const [, spec] of code.matchAll(/\bnew\s+URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g)) {
+      edge(posix.join(posix.dirname(file), spec), file);
+    }
     for (const { fileName } of ts.preProcessFile(code, true, true).importedFiles) {
       const spec = fileName.split(/[?#]/)[0];
       const [prefix] = spec.split('/');
@@ -83,6 +86,7 @@ function reverseImports(files) {
 const freeze = 'sim/v07Freeze';
 const rules = [
   [/^src\/sim\//, 'sim/v07Freeze sim/replay sim/determinism', 'pnpm freeze:sim if pins shift'],
+  [/^src\/sim\/systems\/(?:combat[^/]*|weapons\/[^/]+)\.ts$/, 'audio/effectRouting'],
   [/^src\/content\//, 'sim/v07Freeze content/contentHashCoverage content/v07Catalog sim/determinism', 'pnpm balance:sweep for balance changes'],
   [/^src\/render\//, 'render/rendererFoundations', smoke + ' and pnpm gfx:capture'],
   [/^src\/(app\/|App\.tsx$)/, 'app/gameController', smoke],
@@ -102,21 +106,28 @@ const rules = [
   [/^assets\/tiles\/(pilot-p|sources)\//, 'render/stageTiles render/coreStageTiles tools/tilegen*'],
   [/^assets\/palettes\//, 'render/paletteBakery render/bulletContrast render/artBible render/coreS7toS10BossArtBible render/coreS7toS10UnitsArtBible'],
   [/^assets\/ui\//, 'ui/titleArtManifest ui/refitBayIcons ui/v8PolishP6 ui/r2Presentation platform/appIcons', 'node tools/uiart/build_r2_presentation.mjs --check'],
+  [/^assets\/ui\/bosses\/dossier_[^/]+\.png$/, 'render/coreS7toS10BossArtBible'],
   [/^assets\/vfx\//, 'render/v8Fx render/v8FxBeamSeeker render/v8TorchFx render/v07Baselines tools/nb3Bridge'],
   [/^public\/audio\/classic\//, 'audio/classicOst audio/musicMemory', audit],
-  [/^public\/[^/]+$/, 'platform/appIcons'],
+  [/^(?:public\/[^/]+|src-tauri\/icons\/icon\.ico|src-tauri\/tauri\.conf\.json|index\.html)$/, 'platform/appIcons'],
   [/^tools\/tilegen\//, 'tools/tilegen*', 'node tools/tilegen/stage/build.mjs <stage> --check'],
+  // Require the regeneration suite even if other tilegen* suites still match.
+  [/^tools\/tilegen\/stage\//, 'tools/tilegenClassic'],
+  [/^tools\/tilegen\/stage\/configs\/classic_s8\.mjs$/, 'render/kitClassicS8'],
   [/^tools\/(spritegen|pixelmask)\//, 'render/artBible tools/nb3Bridge', 'Run the owning sprite build with --check'],
+  [/^tools\/spritegen\/buildCoreBossDossiers7to10\.ts$/, 'ui/arcadeUi'],
+  [/^tools\/gfx\/capture\.mjs$/, 'tools/gfxCapture tools/arenaCapture'],
   [/^tools\/(artgen|uiart|gfx|simsize|reference|p1e)\//, 'tools/nb3Bridge tools/gfxMetrics', 'Run the owning generator with --check where supported'],
   [/^tools\/simsize\//, 'content/enemyHitGeometry'],
   [/^tools\/uiart\//, 'ui/titleArtManifest ui/r2Presentation ui/v8PolishP6'],
+  [/^tools\/uiart\/build_pixel_font\.py$/, 'content/refitCardText'],
   [/^scripts\/check-boundaries\./, 'tools/checkBoundaries'],
   [/^scripts\/check-web-bundle\./, 'tools/webBundle'],
   [/^scripts\/freeze\./, 'tools/freeze'],
   [/^scripts\/(sim-probe|balance-sweep|probe-options|path-aliases)\./, 'tools/simProbe'],
-  [/^scripts\/(build-probe|probe-options|path-aliases)\./, 'tools/buildProbe'],
+  [/^scripts\/(build-probe|balance-sweep|probe-options|path-aliases)\./, 'tools/buildProbe'],
   [/^scripts\/path-aliases\./, 'tools/checkBoundaries tools/testChanged'],
-  [/^scripts\/test-changed\./, 'tools/testChanged'],
+  [/^scripts\/(test-changed|probe-options)\./, 'tools/testChanged'],
   [/^server\//, 'platform/onlineRelay platform/cloudflareRelay platform/onlineRoom', 'PLAYWRIGHT_PORT=<port> pnpm exec playwright test tests/e2e/onlineCoop.spec.ts --project=chromium'],
   [/^src-tauri\//, 'platform/tauriHost', 'pnpm test:rust'],
   [/^src-tauri\/(Cargo\.(toml|lock)|tauri\.conf\.json)$/, freeze],
@@ -181,13 +192,10 @@ function run(args, plan) {
 }
 
 function main() {
-  const { values: opts } = parseArgs({
-    args: process.argv.slice(process.argv[2] === '--' ? 3 : 2),
-    options: {
-      base: { type: 'string' }, files: { type: 'string' }, plan: { type: 'boolean' },
-      'dry-run': { type: 'boolean' }, full: { type: 'boolean' },
-      'no-static': { type: 'boolean' }, 'check-coverage': { type: 'boolean' },
-    },
+  const opts = parseOptions(process.argv.slice(2), {
+    base: { type: 'string' }, files: { type: 'string' }, plan: { type: 'boolean' },
+    'dry-run': { type: 'boolean' }, full: { type: 'boolean' },
+    'no-static': { type: 'boolean' }, 'check-coverage': { type: 'boolean' },
   });
   if (opts.files !== undefined && opts.base !== undefined) throw Error('Choose --files or --base');
   const tracked = list();
@@ -212,10 +220,11 @@ function main() {
   const isSource = paths.some(p => config.test(p) || p.startsWith('src/'));
   if (!opts['no-static']) {
     if (isSource || paths.includes('scripts/check-boundaries.mjs')) commands.push(['check:boundaries']);
-    if (isSource) commands.push(['typecheck']);
+    if (isSource || paths.some(p => /^(?:tests|scripts|tools)\/.*\.(?:tsx?|d\.mts)$/.test(p))) commands.push(['typecheck']);
     if (paths.some(p => p.startsWith('server/') || p === 'tsconfig.server.json')) commands.push(['exec', 'tsc', '-p', 'tsconfig.server.json', '--noEmit']);
   }
-  const deferred = [...selected].filter(p => !opts.full && slow.test(p)).sort();
+  const changed = new Set(paths);
+  const deferred = [...selected].filter(p => !opts.full && !changed.has(p) && slow.test(p)).sort();
   for (const test of deferred) selected.delete(test);
   const vitest = ['exec', 'vitest', 'run'];
   if (selected.size) commands.push([...vitest, ...[...selected].sort()]);

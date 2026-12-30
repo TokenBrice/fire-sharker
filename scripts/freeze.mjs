@@ -289,7 +289,7 @@ function freezeArt(pack, write) {
   }));
   const files = [{ path, source, rows }];
   const drift = report(files);
-  if (manifest.imageSha256 !== undefined && manifest.imageSha256 !== digests.image) {
+  if (manifest.imageSha256 !== digests.image) {
     console.error(`${pack}/manifest.json imageSha256 differs from ${image}. Refresh the pack with its art generator first.`);
     return 1;
   }

@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readArtPins, readSimPins, rewritePins } from '../../scripts/freeze.mjs';
+import { docPinReminder, readArtPins, readSimPins, rewritePins } from '../../scripts/freeze.mjs';
 
 const contentText = `
 // const CONTENT_HASH_V07_REFREEZE_2 = 1_234_567;
@@ -101,8 +103,8 @@ const UNIT_PACKS = [
 describe('freeze CLI', () => {
   it.each([
     ['--pack', ['art', '--pack', 'core-s7-units', '--pack', 'core-s8-units']],
-    ['--reason', ['sim', '--write', '--reason', 'a', '--reason', 'b']],
-    ['--write', ['art', '--', '--write', '--pack', 'core-s7-units', '--write']],
+    ['--reason', ['sim', '--reason', 'a', '--reason', 'b']],
+    ['--write', ['art', '--', '--write', '--write']],
   ])('rejects a repeated %s with exit 2 before reading or writing pins', (flag, args) => {
     const result = spawnSync(process.execPath, ['scripts/freeze.mjs', ...args], { encoding: 'utf8' });
     if (result.error) throw result.error;
@@ -111,8 +113,37 @@ describe('freeze CLI', () => {
     expect(result.status).toBe(2);
   });
 
-  it('names every G-doc-pins document after a CONTENT_HASH write, and stays quiet otherwise', async () => {
-    const { docPinReminder } = await import(new URL('../../scripts/freeze.mjs', import.meta.url).href);
+  it('refuses to write changed pins when the manifest omits imageSha256', () => {
+    // The CLI resolves the repository relative to its own URL, independent of cwd.
+    const cwd = mkdtempSync(join(tmpdir(), 'fs-freeze-'));
+    try {
+      mkdirSync(join(cwd, 'scripts'));
+      for (const script of ['scripts/freeze.mjs', 'scripts/probe-options.mjs', 'scripts/path-aliases.mjs']) {
+        copyFileSync(script, join(cwd, script));
+      }
+      symlinkSync(resolve('node_modules'), join(cwd, 'node_modules'), 'junction');
+      const pack = 'core-s7-units';
+      const dir = join(cwd, 'assets/sprites', pack);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ image: 'sheet.png' }));
+      writeFileSync(join(dir, 'sheet.png'), 'fixture');
+      mkdirSync(join(cwd, 'tests/render'), { recursive: true });
+      const target = join(cwd, 'tests/render/coreS7toS10UnitsArtBible.test.ts');
+      const old = 'a'.repeat(64);
+      const source = `const UNIT_PACKS = [{ dir: '${pack}', manifestSha: '${old}', expectedImageSha: '${old}' }];`;
+      writeFileSync(target, source);
+      const result = spawnSync(process.execPath, ['scripts/freeze.mjs', 'art', '--pack', pack, '--write'], { cwd, encoding: 'utf8' });
+      if (result.error) throw result.error;
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('imageSha256');
+      expect(result.stdout).not.toContain('Wrote');
+      expect(readFileSync(target, 'utf8')).toBe(source);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it('names every G-doc-pins document after a CONTENT_HASH write, and stays quiet otherwise', () => {
     const { content } = readSimPins(contentText, goldenText);
     const guard = readFileSync('tests/sim/v07Freeze.test.ts', 'utf8').split("describe('G-doc-pins")[1]!;
     const docs = [.../for \(const rel of \[([^\]]+)\]/.exec(guard)![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]);
