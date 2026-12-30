@@ -1,0 +1,16 @@
+# Search hygiene for ripgrep (`rg`), `fd`, and agent code search.
+# Git tracking (`git status`, `git grep`), Vitest `fs.readFileSync`, and `pnpm` are unaffected.
+# Pass `rg --no-ignore` or an explicit path when auditing generated tiles, lockfiles, or archive docs.
+
+# Compiled single-line/compact stage terrain outputs (18.61 MB; max line 1.03 MB).
+# Keeps authored `assets/tiles/*/kit.json` (max line 625 B), stamp JSONs, and `assets/sprites/*/manifest.json` searchable.
+/assets/tiles/*/tileset.json
+/assets/maps/*.json
+
+# Generated dependency lockfiles (high hit noise on `version`, package names).
+/pnpm-lock.yaml
+/src-tauri/Cargo.lock
+
+# Historical plans and superseded dated audits (kept in Git and clickable from docs/decisions.md;
+# active pre-merge plans stay searchable in `/docs/plans/`).
+/docs/archive/

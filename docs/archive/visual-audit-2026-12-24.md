@@ -1,3 +1,7 @@
+> **Status:** Archived and superseded. Retained as dated audit evidence, not as open work.
+> **Resolution:** Waves G0–G4 landed on `main` across `4ac9efe3..fc0eef77`; see the [wave plan](../plans/visual-polish-waves.md).
+> **Current truth:** [ARCHITECTURE.md](../../ARCHITECTURE.md), [CORE_DESIGN.md](../../CORE_DESIGN.md) and the [decision ledger](../decisions.md).
+
 # Fire Sharker — 20-Stage & 19-Boss Visual Quality Audit (Cross-Reviewed)
 
 - **Audited Build:** `bb4056c6688d17ef175d2d1ae1485b8c88e45f72` (`main`, 2026-12-24)

@@ -4,7 +4,7 @@
 
 A vertical arcade shooter for touch, keyboard, and gamepad. Fly solo or play local co-op with a keyboard and a controller, or two controllers. Progress saves in this browser.
 
-Press Enter at the title screen, then select a plane to launch. Move with the arrow keys or WASD, fire with Space or Z, drop a bomb with X, and pause with Esc.
+Press Enter at the title screen, then select a plane to launch. Move with the arrow keys or WASD, fire with Space or Z, drop a bomb with X, and pause with Esc. Hold Shift for Focus, press V or E to use a fitted Active Module, and press T or Tab to toggle autofire.
 
 On a touchscreen, tap the title, choose a plane, and tap Launch. On tall phones, drag anywhere in the arena to bring up the floating stick. Use your other thumb for Focus, Bomb and any fitted actions. The buttons fade when a pilot or danger passes underneath and still respond to touch. Tap Pause to find Fullscreen on supported devices. Wider layouts have a separate steering pad on the left.
 
@@ -16,7 +16,7 @@ Focus also changes your shot with some weapon upgrades. With Cyan Shrike’s Cho
 
 ## Campaigns
 
-Choose from six planes and 20 playable stages. **Core** spans 10 sectors in five Acts, each sector with its own boss. Refit after S1–S8, with two Overhaul picks at S5. S9 leads straight to the finale. Destroy every hardpoint before defeating a Core boss to earn one of six Trophy Boons.
+Choose from six planes and 20 playable stages. **Core** spans 10 sectors in five Acts, each sector with its own boss. Refit after S1–S8, with two Overhaul picks at S5. S9 leads straight to the finale. Destroy every hardpoint by the time the last core falls on a Core boss to earn one of six Trophy Boons.
 
 **Classic** opens with a mini-boss stage and has nine end bosses from C2 through C10. Refit after each of the first nine stages. Both campaigns offer 23 System Modules with room for six per pilot. Arcade Pure skips refits.
 

@@ -2,7 +2,7 @@
 
 - **Worktree & Branch:** `/home/ahirice/Documents/git/fire-sharker-visual-polish` on `feat/visual-polish`
 - **Base SHA:** `1ee7193f341a2f47302345e937f19acc9804b5b8` (local `main`, post-Spawn-Separation)
-- **Source Audit:** [docs/visual-audit-2026-12-24.md](../visual-audit-2026-12-24.md) (5 Gemini Neon reviewers + `gpt-6.3-astra` high & `claude-opus-5-6` high cross-review)
+- **Source Audit:** [docs/archive/visual-audit-2026-12-24.md](../archive/visual-audit-2026-12-24.md) (5 Gemini Neon reviewers + `gpt-6.3-astra` high & `claude-opus-5-6` high cross-review)
 - **Parallel-Session Boundary (`feat/roster-v2-pods-chakram`):**
   - Keep **zero edits** to `src/sim/**`, `src/content/**` (preserving `CONTENT_HASH = 1_095_623_512` and `SIM_SCHEMA_VERSION = 9` identically so merging after the plane branch lands requires zero sim re-freeze or golden conflict), `src/platform/storageV4.ts`, `src/ui/overlays/WeaponSelectOverlay.tsx`, `src/ui/overlays/V8TitleStage.tsx`, `tests/ui/v07UiPolish.test.ts`, and `src/render/overhauls/**`.
   - Minimize diff surface in `src/ui/hud/V8WingCabinet.tsx` (the one shared UI file with the plane branch) to tiny, surgical hunks inside the tactical scope & dossier block.

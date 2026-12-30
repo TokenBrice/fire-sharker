@@ -77,7 +77,7 @@ Captures live under gitignored `agents/graphics-review/captures/audit-2026-12-24
 - `tests/sim/spawnSeparation.test.ts` (new permanent invariant guard covering all 20 stages + boss `spawnFromPart`)
 - `tests/sim/v07Freeze.test.ts` & `tests/sim/determinism.test.ts` (re-frozen via `pnpm freeze:sim -- --write --reason "..."` after reviewing full delta)
 - `docs/plans/spawn-separation-and-visual-audit.md` (integration record & visual audit synthesis)
-- `docs/visual-audit-2026-12-24.md` (durable consolidated visual audit report)
+- `docs/archive/visual-audit-2026-12-24.md` (durable consolidated visual audit report)
 
 ---
 
@@ -98,7 +98,7 @@ Captures live under gitignored `agents/graphics-review/captures/audit-2026-12-24
   - `W1A-3` (`1421c8c5`): `sector9.ts`, `sector10.ts`
   - `W1A-4` (`2ea996cb`): `classicStages1to5.ts`, `classicStages6to10.ts`
 - **Coordinator Integration (`cf270199`):**
-  - Fixed pre-existing `sector5.ts` seg4 Zeppelin hover overlap (`5_000 -> 7_200`), added `tests/sim/spawnSeparation.test.ts`, ran initial sim re-freeze (`3_458_662_157 -> 3_266_652_330`), and committed the cross-reviewed 20-stage / 19-boss visual audit ([docs/visual-audit-2026-12-24.md](../visual-audit-2026-12-24.md), audited by 5 parallel Gemini Neon reviewers + cross-reviewed by `gpt-6.3-astra` high & `claude-opus-5-6` high).
+  - Fixed pre-existing `sector5.ts` seg4 Zeppelin hover overlap (`5_000 -> 7_200`), added `tests/sim/spawnSeparation.test.ts`, ran initial sim re-freeze (`3_458_662_157 -> 3_266_652_330`), and committed the cross-reviewed 20-stage / 19-boss visual audit ([docs/archive/visual-audit-2026-12-24.md](../archive/visual-audit-2026-12-24.md), audited by 5 parallel Gemini Neon reviewers + cross-reviewed by `gpt-6.3-astra` high & `claude-opus-5-6` high).
 - **Cross-Model Code Review Follow-Up (`gpt-6.3-astra` high + `claude-opus-5-6` high on `cf270199`):**
   - **P0 resolved:** Fixed all 10 TypeScript errors in `tests/sim/spawnSeparation.test.ts` and expanded co-op coverage to all elastic-variant seeds.
   - **P1 resolved (`sector10.ts`):** Restored the locked seg5 Reactor Trench wall-clearance contract (`minHullClearPx >= 8 px`, verified by a permanent test in `spawnSeparation.test.ts`), moved seg4 Zeppelin on-screen (`atTick: 15, xFracBps: 7_900`, clearing the 52 px hull half-width), and eliminated all 6 re-introduced seg4/seg5 overlaps.
