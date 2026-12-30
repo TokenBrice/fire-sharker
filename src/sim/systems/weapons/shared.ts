@@ -58,7 +58,7 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { allocPlayerShot, enemyIntangible, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { allocPlayerShot, enemyIntangible, nextLiveBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
 import {
@@ -986,7 +986,9 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
     findOrdnance(xFx, yFx, radiusFx) {
       let best: EnemyBulletSlot | null = null;
       let bestDistSq = 0;
-      for (const b of world.pools.enemyBullets) {
+      const liveBullets = world.pools.enemyBullets;
+      for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+        const b = liveBullets[bi]!;
         if (!b.active || b.ordnanceKind === 'none') continue;
         if (!fxWithinRadius(xFx, yFx, b.x, b.y, radiusFx + b.radiusFx)) continue;
         const distSq = fxDistSq(b.x - xFx, b.y - yFx);
@@ -1208,7 +1210,9 @@ export function damageSegmentWith(
     }
   }
   if ((flags & SEGMENT_FLAG.ORDNANCE) !== 0) {
-    for (const b of world.pools.enemyBullets) {
+    const liveBullets = world.pools.enemyBullets;
+    for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+      const b = liveBullets[bi]!;
       if (!b.active || b.ordnanceKind === 'none') continue;
       if (segmentNearCircle(x0, y0, x1, y1, b.x, b.y, halfWidthFx + b.radiusFx)) ctx.cutOrdnance(p, b);
     }
@@ -1238,7 +1242,9 @@ export function findEnemyNearIn(world: WorldState, xFx: number, yFx: number, rad
 export function nearestOrdnanceToAnyPilotIn(world: WorldState, radiusFx: number): EnemyBulletSlot | null {
   let best: EnemyBulletSlot | null = null;
   let bestDistSq = 0;
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none') continue;
     for (const pl of world.players) {
       if (!pl.active || pl.status !== 'Alive') continue;
@@ -1906,7 +1912,9 @@ export function syncOrStepPilotOrbiters(
       if (onHit !== null) onHit(ctx, p, orbiter, e);
     }
     if (!orbiter.ordnanceBreaker) continue;
-    for (const b of ctx.world.pools.enemyBullets) {
+    const liveBullets = ctx.world.pools.enemyBullets;
+    for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+      const b = liveBullets[bi]!;
       if (!b.active || b.ordnanceKind === 'none') continue;
       if (!fxWithinRadius(orbiter.x, orbiter.y, b.x, b.y, orbiter.radiusFx + b.radiusFx)) continue;
       if (onOrdnance) onOrdnance(ctx, p, b);

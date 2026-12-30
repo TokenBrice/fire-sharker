@@ -59,7 +59,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -551,7 +551,9 @@ function teslaArc(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x0: number,
       if (air) ctx.jamEnemy(p, e, prm.jamTicks ?? 20, prm.jamScaleBps ?? 0);
     }
   }
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none') continue;
     if (segmentNear(x0, y0, x1, y1, b.x, b.y, halfW + b.radiusFx)) ctx.cutOrdnance(p, b);
   }

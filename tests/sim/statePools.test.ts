@@ -51,6 +51,7 @@ import {
   ENEMY_BULLET_DEFAULTS,
   ENEMY_DEFAULTS,
   HAZARD_DEFAULTS,
+  nextLiveBullet,
   PICKUP_DEFAULTS,
   PLAYER_SHOT_DEFAULTS,
   allocBossEnemy,
@@ -59,6 +60,7 @@ import {
   allocHazard,
   allocPickup,
   allocPlayerShot,
+  createPools,
   freeSlot,
 } from '@sim/state/pools';
 import { clearEvents, createEventRing, getEvents, pushEvent } from '@sim/state/events';
@@ -105,6 +107,35 @@ function poison(slot: object): void {
 }
 
 describe('sim pools', () => {
+  it('nextLiveBullet visits exactly the live slots in index order, including changes made mid-scan', () => {
+    const { enemyBullets: pool } = createPools();
+    const scan = (): number[] => {
+      const seen: number[] = [];
+      for (let i = nextLiveBullet(pool, 0); i < pool.length; i = nextLiveBullet(pool, i + 1)) seen.push(i);
+      return seen;
+    };
+    const plain = (): number[] => pool.flatMap((b, i) => (b.active ? [i] : []));
+    expect(scan()).toEqual([]);
+    for (const i of [0, 1, 31, 32, 63, 64, 1000, MAX_ENEMY_BULLETS - 1]) pool[i]!.active = true;
+    expect(scan()).toEqual(plain());
+    pool[31]!.active = false;
+    pool[31]!.active = false; // A repeated write must not flip the bit back.
+    pool[1000]!.active = false;
+    expect(scan()).toEqual([0, 1, 32, 63, 64, MAX_ENEMY_BULLETS - 1]);
+
+    const midScan: number[] = [];
+    for (let i = nextLiveBullet(pool, 0); i < pool.length; i = nextLiveBullet(pool, i + 1)) {
+      midScan.push(i);
+      if (i === 1) {
+        pool[32]!.active = false;
+        pool[40]!.active = true;
+        pool[0]!.active = false;
+      }
+    }
+    expect(midScan).toEqual([0, 1, 40, 63, 64, MAX_ENEMY_BULLETS - 1]);
+    expect(nextLiveBullet([...pool], 2)).toBe(40);
+  });
+
   it('counts bullet occupancy through direct cuts, repeated frees, clone and restore without scanning idle slots', () => {
     const world = makeWorld();
     allocEnemyBullet(world);

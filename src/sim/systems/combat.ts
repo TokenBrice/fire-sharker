@@ -77,6 +77,7 @@ import {
   enemyIntangible,
   enemyOnAirLayer,
   freeSlot,
+  nextLiveBullet,
   type EnemyBulletSlot,
   type EnemySlot,
   type HitSource,
@@ -388,7 +389,7 @@ function retireHeldOrdnanceOf(world: WorldState, holderUid: number): void {
 /** Frees every claw-held mine whose holder can no longer carry it: it died, left the field, or submerged. */
 function retireOrphanedHeldOrdnance(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active || b.heldByEnemyUid < 0) continue;
     const holder = findEnemySlotByUid(world, b.heldByEnemyUid);
@@ -535,7 +536,9 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
     findOrdnance(xFx, yFx, radiusFx) {
       let best: EnemyBulletSlot | null = null;
       let bestDistSq = 0;
-      for (const b of world.pools.enemyBullets) {
+      const liveBullets = world.pools.enemyBullets;
+      for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+        const b = at(liveBullets, bi);
         if (!b.active || b.ordnanceKind === 'none') continue;
         if (!fxWithinRadius(xFx, yFx, b.x, b.y, radiusFx + b.radiusFx)) continue;
         const dx = b.x - xFx;
@@ -695,7 +698,9 @@ function inBlast(cx: number, cy: number, radiusFx: number, x: number, y: number,
 
 /** Erases every enemy bullet and destructible ordnance round inside the blast (bound beams by their muzzle point). */
 function eraseBulletsInBlast(world: WorldState, p: PlayerState, cx: number, cy: number, radiusFx: number): void {
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = at(liveBullets, bi);
     if (!b.active || !inBlast(cx, cy, radiusFx, b.x, b.y, b.radiusFx)) continue;
     if (b.isBeam) {
       const cancelEv = pushEvent(world.events, 'beam_cancelled', world.tick, p.pilot);
@@ -1224,7 +1229,9 @@ function emitAt(world: WorldState, type: 'shield_shatter' | 'player_death' | 'pl
 
 /** Emits a 48 px zero-credit safety bullet-clear shockwave on hull death / respawn. */
 function emitDeathClearShockwave(world: WorldState, p: PlayerState): void {
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = at(liveBullets, bi);
     if (!b.active || b.isBeam) continue;
     if (fxWithinRadius(b.x, b.y, p.x, p.y, DEATH_CLEAR_RADIUS_FX)) b.active = false;
   }
@@ -1318,7 +1325,9 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
  */
 function detonateReactiveArmor(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
   const prm = SYSTEM_MODULE_PARAMS;
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = at(liveBullets, bi);
     if (!b.active || b.isBeam || b.ordnanceKind === 'none') continue;
     if (!fxWithinRadius(b.x, b.y, p.x, p.y, prm.reactiveArmorRadiusFx)) continue;
     b.active = false;
@@ -1364,7 +1373,9 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
   p.capacitorLockoutTicks = effectiveShatterLockoutTicks(p);
 
   // Immediate zero-credit shatter pulse, before graze or any later pass this tick (standard bullets only).
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = at(liveBullets, bi);
     if (!b.active || b.isBeam || b.ordnanceKind !== 'none') continue;
     if (fxWithinRadius(b.x, b.y, p.x, p.y, SHATTER_PULSE_R_FX)) b.active = false;
   }
@@ -2024,7 +2035,7 @@ function detonateOrdnanceBlast(
   }
   if (chainRadiusFx > 0) {
     const others = world.pools.enemyBullets;
-    for (let i = 0; i < others.length; i++) {
+    for (let i = nextLiveBullet(others, 0); i < others.length; i = nextLiveBullet(others, i + 1)) {
       const other = at(others, i);
       if (!other.active || other === b || other.ordnanceKind === 'none' || other.heldByEnemyUid >= 0) continue;
       if (!fxWithinRadius(bx, by, other.x, other.y, chainRadiusFx)) continue;
@@ -2055,7 +2066,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
 
   // Fuse-expired ordnance with blastRadiusFx > 0 detonates before per-pilot checks.
   const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active || b.telegraphTicks !== 0 || b.ordnanceKind === 'none') continue;
     if (b.ageTicks < b.maxAgeTicks) continue;
@@ -2080,7 +2091,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
     if (p.iFrames === 0) {
       let hitBullet: EnemyBulletSlot | null = null;
       let hitBulletIndex = -1;
-      for (let i = 0; i < bullets.length; i++) {
+      for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
         const b = at(bullets, i);
         if (!b.active || b.telegraphTicks !== 0) continue;
         if (!bulletTouchesPilot(p, b, hitR + b.radiusFx, swept)) continue;
@@ -2313,7 +2324,9 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
     const pilotBit = 1 << p.pilot;
     const grazeMaxBps = maxInt(world.rules.grazeMomentumMaxBps, threatRankDef(registry, world.rules.threatRank).grazeMomentumMaxBps);
     const moved = p.prevX !== p.x || p.prevY !== p.y;
-    for (const b of world.pools.enemyBullets) {
+    const liveBullets = world.pools.enemyBullets;
+    for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+      const b = at(liveBullets, bi);
       if (!b.active || b.telegraphTicks !== 0 || !b.grazeEligible) continue;
       if (!bulletTouchesPilot(p, b, grazeR + b.radiusFx, b.isBeam && moved)) continue;
       // Solid blast walls are real cover: a beam or bullet arriving through a live one pays no graze.
@@ -3330,7 +3343,7 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
   retireOrphanedHeldOrdnance(world);
   let solidWallChecked = false;
   let solidWallLive = false;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active || b.heldByEnemyUid < 0 || b.ordnanceKind === 'none') continue;
     if (!solidWallChecked) {
@@ -3388,7 +3401,7 @@ export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegist
   const enemies = world.pools.enemies;
   let solidWallChecked = false;
   let solidWallLive = false;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active || !b.isBeam || !b.friendlyFire || b.telegraphTicks > 0 || b.ageTicks <= 0) continue;
     if (!solidWallChecked) {

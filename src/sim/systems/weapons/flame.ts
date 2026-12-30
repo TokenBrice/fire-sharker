@@ -63,6 +63,7 @@ import {
   enemyIntangible,
   freeSlot,
   SLOW_FIELD_KIND,
+  nextLiveBullet,
   type EnemyBulletSlot,
   type EnemySlot,
   type HazardSlot,
@@ -658,7 +659,9 @@ function stepBackdraft(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: 
       damageSecondary(ctx, p, e, damage, 'shockwave');
     }
   }
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none') continue;
     const pulsed = pulseRadiusFx > 0 && fxWithinRadius(p.x, p.y, b.x, b.y, pulseRadiusFx + b.radiusFx);
     const shot = pulsed ? null : touchingFlame(ctx, p.pilot, b);

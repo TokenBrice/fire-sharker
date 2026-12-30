@@ -66,6 +66,7 @@ import {
   enemyIntangible,
   enemyJammedAt,
   freeSlot,
+  nextLiveBullet,
   type EnemyBulletSlot,
   type EnemySlot,
   type HazardSlot,
@@ -769,7 +770,9 @@ function beamHitsExit(b: EnemyBulletSlot, angle: number, x: number, y: number, r
 
 /** Step 5 advances projectiles and warnings before Step 7 checks the pushed pilot's stationary hit circle. */
 function wallExitThreatened(world: WorldState, x: number, y: number, hitR: number, ordnance?: ContentRegistry['ordnance']): boolean {
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = at(liveBullets, bi);
     if (!b.active || b.telegraphTicks > 1) continue;
     const radius = hitR + b.radiusFx;
     if (b.isBeam && b.lengthFx > 0) {

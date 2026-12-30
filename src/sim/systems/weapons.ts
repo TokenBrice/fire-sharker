@@ -10,7 +10,7 @@ import { getWeaponTier, type ContentRegistry } from '@content/types';
 import { BPS_ONE, CHILL_COOLDOWN_BPS, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { divTrunc, fxAimVelocity, fxAtan2, fxWithinRadius, maxInt, minInt, fxDistSq } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { allocPlayerShot, type EnemyBulletSlot } from '@sim/state/pools';
+import { allocPlayerShot, nextLiveBullet, type EnemyBulletSlot } from '@sim/state/pools';
 import { hasSystemFlag } from '@sim/state/pilotStats';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import {
@@ -114,7 +114,9 @@ function findInterceptTarget(world: WorldState, p: PlayerState, rangeFx: number)
   const partner = world.players[p.pilot === 0 ? 1 : 0];
   let best: EnemyBulletSlot | null = null;
   let bestDistSq = rangeFx * rangeFx + 1;
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0) continue;
     const own = guardDistSq(p, b, rangeFx);
     const other = guardDistSq(partner, b, rangeFx);

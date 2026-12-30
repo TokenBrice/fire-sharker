@@ -39,7 +39,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -485,7 +485,9 @@ function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankR
   const blastR = prm.splashRadiusFx ?? triggerR;
   const blast = scaleBps(volleySub, prm.nearDamageBps ?? 0);
   const shots = ctx.world.pools.playerShots;
-  for (const b of ctx.world.pools.enemyBullets) {
+  const liveBullets = ctx.world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = liveBullets[bi]!;
     if (!b.active || b.ordnanceKind === 'none') continue;
     for (const s of shots) {
       const pellet = s as V07ShotSlotView;

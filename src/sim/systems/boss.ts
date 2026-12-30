@@ -71,6 +71,7 @@ import {
   allocHazard,
   enemyIntangible,
   freeSlot,
+  nextLiveBullet,
   type EnemyBulletSlot,
   type EnemySlot,
   type HazardSlot,
@@ -679,7 +680,7 @@ function cancelBeamSlot(world: WorldState, bullets: EnemyBulletSlot[], index: nu
 export function syncBoundBossBeams(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
   const boss = world.boss;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active || !b.isBeam) continue;
 
@@ -801,7 +802,9 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
 
 /** True while any fixed-angle (`beamAngVelAng === 0`) boss or boss-part beam is telegraphing or active. */
 function bossHasFixedAngleBeam(world: WorldState): boolean {
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = at(liveBullets, bi);
     if (!b.active || !b.isBeam || !b.isBoss) continue;
     if (b.secondarySourceEnemyUid >= 0) continue; // S4 dual-core tether tracks both orbiting cores smoothly
     if (b.beamAngVelAng === 0) return true;
@@ -2083,7 +2086,9 @@ function fireAttack(
   const isBeamAttack = pattern === 'beam' || pattern === 'rail_line' || attack.isBeam === true;
   if (isBeamAttack) {
     let hasTelegraph = false;
-    for (const b of world.pools.enemyBullets) {
+    const liveBullets = world.pools.enemyBullets;
+    for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+      const b = at(liveBullets, bi);
       if (b.active && b.uid >= uidBefore && b.isBeam && b.telegraphTicks > 0) {
         hasTelegraph = true;
         break;
@@ -2349,7 +2354,7 @@ function releaseHeldMines(world: WorldState, holderUid: number): void {
 /** Full boss-outcome arena cleanup: beams, boss adds, boss hazards, wind, and Cryo chill. */
 function cleanupBossEncounterArena(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = at(bullets, i);
     if (!b.active) continue;
     if (b.isBeam) {

@@ -25,7 +25,7 @@ import {
   MAX_PLAYER_SHOTS,
   TICK_NEVER,
 } from '@sim/constants';
-import { fxSegmentHitsCircle, fxWithinRadius, maxInt, minInt } from '@sim/math/fixed';
+import { fxSegmentHitsCircle, fxWithinRadius, lowestSetBit, maxInt, minInt } from '@sim/math/fixed';
 
 /** `shield_cell`: Salvage Rig Capacitor cell (`value` = raw Capacitor units). */
 export type PickupKind = 'power' | 'medal' | 'bomb' | 'retrofit_crate' | 'medal_cache' | 'shield_cell';
@@ -714,10 +714,15 @@ function createSlots<S extends object>(capacity: number, table: KeyedDefaults<S>
 
 // All bullet retirements, including direct `active = false` writes and snapshot restores,
 // go through this shared accessor. Derived bookkeeping stays outside the serialized slot keys.
-interface BulletCounter { count: number }
+interface BulletCounter {
+  count: number;
+  /** One bit per slot, set while the slot is live. */
+  bits: Int32Array;
+}
 interface CountedBullet extends EnemyBulletSlot {
   live: boolean;
   counter: BulletCounter;
+  poolIndex: number;
 }
 
 const BULLET_ACTIVE = {
@@ -729,6 +734,7 @@ const BULLET_ACTIVE = {
     if (this.live === active) return;
     this.live = active;
     this.counter.count += active ? 1 : -1;
+    this.counter.bits[this.poolIndex >>> 5]! ^= 1 << (this.poolIndex & 31);
   },
 };
 
@@ -737,15 +743,43 @@ function createEnemyBullets(): EnemyBulletSlot[] {
   // Copy the complete data shape first. Adding dozens of fields one by one after the
   // accessor makes V8 use dictionary properties, slowing every per-tick bullet scan.
   const { active: _active, ...fields } = ENEMY_BULLET_DEFAULTS;
+  const bits = new Int32Array((MAX_ENEMY_BULLETS + 31) >>> 5);
+  const counter: BulletCounter = { count: 0, bits };
   const descriptors = {
     active: BULLET_ACTIVE,
     live: { value: false, writable: true },
-    counter: { value: { count: 0 } },
+    counter: { value: counter },
+    poolIndex: { value: 0 },
   };
   for (let i = 0; i < MAX_ENEMY_BULLETS; i++) {
+    descriptors.poolIndex = { value: i };
     pool.push(Object.defineProperties({ ...fields }, descriptors) as EnemyBulletSlot);
   }
-  return pool;
+  return Object.defineProperty(pool, 'liveBits', { value: bits });
+}
+
+/**
+ * Index of the first live bullet at or after `from`, or `pool.length` when there is none. Walks the live bits, so a
+ * per-tick scan skips idle slots without touching them. Order matches a plain index scan, and each call reads the
+ * current state, so bullets spawned or retired mid-loop behave as they do with an `active` check.
+ */
+export function nextLiveBullet(pool: readonly EnemyBulletSlot[], from: number): number {
+  const { liveBits } = pool as readonly EnemyBulletSlot[] & { readonly liveBits?: Int32Array };
+  if (liveBits === undefined) {
+    // Hand-built pools carry no live bits.
+    let i = from;
+    while (i < pool.length && !at(pool, i).active) i++;
+    return i;
+  }
+  let word = from >>> 5;
+  if (word >= liveBits.length) return pool.length;
+  let live = liveBits[word]! & (-1 << (from & 31));
+  while (live === 0) {
+    word++;
+    if (word >= liveBits.length) return pool.length;
+    live = liveBits[word]!;
+  }
+  return (word << 5) + lowestSetBit(live);
 }
 
 export function createPools(): SimPools {

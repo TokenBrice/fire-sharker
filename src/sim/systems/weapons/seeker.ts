@@ -55,7 +55,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -556,7 +556,9 @@ function stepPodCutters(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volle
     const px = p.podPosX[k]!;
     const py = p.podPosY[k]!;
     if (prm.cutsOrdnance === true) {
-      for (const b of ctx.world.pools.enemyBullets) {
+      const liveBullets = ctx.world.pools.enemyBullets;
+      for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+        const b = liveBullets[bi]!;
         if (!b.active || b.ordnanceKind === 'none') continue;
         if (fxWithinRadius(px, py, b.x, b.y, rangeFx + b.radiusFx)) ctx.cutOrdnance(p, b);
       }

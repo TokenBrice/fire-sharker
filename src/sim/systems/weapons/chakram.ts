@@ -87,7 +87,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import { SLOW_FIELD_KIND, enemyIntangible, type EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, enemyIntangible, nextLiveBullet, type EnemySlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { creditCapacitor } from '../capacitor';
 import { pushSlowField } from '../overhaulCore';
@@ -915,7 +915,9 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
 
   onAnchorPulse(ctx, p, shot) {
     // AEGIS II Slipstream Wake: cut all destructible ordnance inside the vortex on every pulse.
-    for (const b of ctx.world.pools.enemyBullets) {
+    const liveBullets = ctx.world.pools.enemyBullets;
+    for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+      const b = liveBullets[bi]!;
       if (!b.active || b.ordnanceKind === 'none') continue;
       if (!fxWithinRadius(shot.x, shot.y, b.x, b.y, shot.anchorRadiusFx + b.radiusFx)) continue;
       ctx.cutOrdnance(p, b);
@@ -1025,7 +1027,9 @@ export const CHAKRAM_BEHAVIOR: WeaponBehaviorHandler = {
           shot.apexTicks === 0 ? CHAKRAM_APEX_RETURN_STAMP + CHAKRAM_MIN_RETURN_CATCH_TICKS : shot.apexTicks + 1;
         if (shotRank2 >= 1) {
           const reflectDmg = scaleBps(shot.damageSub, BLADE_PARRY_REFLECT_DMG_BPS);
-          for (const b of ctx.world.pools.enemyBullets) {
+          const liveBullets = ctx.world.pools.enemyBullets;
+          for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+            const b = liveBullets[bi]!;
             if (!b.active || b.ordnanceKind === 'none') continue;
             if (!fxWithinRadius(shot.x, shot.y, b.x, b.y, shot.radiusFx + b.radiusFx + BLADE_PARRY_PAD_FX)) continue;
             const reflected = ctx.reflectOrdnance(p, b, reflectDmg);

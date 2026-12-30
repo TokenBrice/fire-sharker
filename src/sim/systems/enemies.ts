@@ -35,7 +35,7 @@ import {
   type FxVec2,
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
-import { allocEnemyBullet, enemyIntangible, freeSlot, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
+import { allocEnemyBullet, enemyIntangible, freeSlot, nextLiveBullet, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
 import { pushActiveSlowFields } from './actives';
 import { clearSlowFields, jamTimerAdvances } from './overhaulCore';
@@ -161,7 +161,7 @@ function isBeamAttackDef(attack: EnemyAttackDef): boolean {
 export function cancelBeamsForSource(world: WorldState, uid: number): number {
   const bullets = world.pools.enemyBullets;
   let cancelled = 0;
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = bullets[i] as EnemyBulletSlot;
     if (!b.active || !b.isBeam) continue;
     if (b.sourceEnemyUid === uid || (b.secondarySourceEnemyUid >= 0 && b.secondarySourceEnemyUid === uid)) {
@@ -936,7 +936,9 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
  */
 function spawnLinkFenceBeam(world: WorldState, e: EnemySlot, partner: EnemySlot, attack: EnemyAttackDef): void {
   // Staggered clocks (e.g. after JAM) can come due while the same pair is still charging or live.
-  for (const b of world.pools.enemyBullets) {
+  const liveBullets = world.pools.enemyBullets;
+  for (let bi = nextLiveBullet(liveBullets, 0); bi < liveBullets.length; bi = nextLiveBullet(liveBullets, bi + 1)) {
+    const b = liveBullets[bi]!;
     if (!b.active || !b.isBeam) continue;
     if (b.sourceEnemyUid === e.uid && b.secondarySourceEnemyUid === partner.uid) return;
     if (b.sourceEnemyUid === partner.uid && b.secondarySourceEnemyUid === e.uid) return;
@@ -1173,7 +1175,7 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, regi
       break;
     }
   }
-  for (let i = 0; i < bullets.length; i++) {
+  for (let i = nextLiveBullet(bullets, 0); i < bullets.length; i = nextLiveBullet(bullets, i + 1)) {
     const b = bullets[i] as EnemyBulletSlot;
     if (!b.active) continue;
     if (b.telegraphTicks > 0) {

@@ -87,6 +87,11 @@ export function absInt(a: number): number {
   return a < 0 ? -a : a;
 }
 
+/** Index (0..31) of the lowest set bit of a non-zero 32-bit word. */
+export function lowestSetBit(word: number): number {
+  return 31 - Math.clz32(word & -word);
+}
+
 /** Truncated integer division (toward zero). `divTrunc(a, 0)` saturates by sign of `a`. */
 export function divTrunc(a: number, b: number): number {
   if (b === 0) return a >= 0 ? FX_MAX : FX_MIN;
