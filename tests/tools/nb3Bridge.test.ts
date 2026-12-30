@@ -243,17 +243,19 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     expect(auditAsset(p2).colors.sort()).toEqual(['#08e8dc', '#93a4b8']);
   });
 
-  it('all 20 NB3 boss packs pass deterministic apply_nb3_boss --check byte-for-byte', () => {
-    const spritesDir = resolve(__dirname, '../../assets/sprites');
-    const nb3BossPacks = readdirSync(spritesDir)
-      .filter((d) => d.endsWith('-boss') && existsSync(resolve(spritesDir, d, 'nb3_sources')))
-      .sort();
+  const spritesDir = resolve(__dirname, '../../assets/sprites');
+  const nb3BossPacks = readdirSync(spritesDir)
+    .filter((d) => d.endsWith('-boss') && existsSync(resolve(spritesDir, d, 'nb3_sources')))
+    .sort();
+
+  it('finds all 20 NB3 boss packs', () => {
     expect(nb3BossPacks.length).toBe(20);
-    for (const pack of nb3BossPacks) {
-      const res = applyNb3BossPack(pack, { checkOnly: true });
-      expect(res.applied.length, `${pack} overlays`).toBeGreaterThanOrEqual(4);
-      expect(res.machineColors, `${pack} machine colors`).toBeLessThanOrEqual(32);
-    }
+  });
+
+  it.each(nb3BossPacks)('%s passes deterministic apply_nb3_boss --check byte-for-byte', (pack) => {
+    const res = applyNb3BossPack(pack, { checkOnly: true });
+    expect(res.applied.length, `${pack} overlays`).toBeGreaterThanOrEqual(4);
+    expect(res.machineColors, `${pack} machine colors`).toBeLessThanOrEqual(32);
   });
 
   it('all NB3 unit packs pass deterministic apply_nb3_pack --check byte-for-byte', () => {

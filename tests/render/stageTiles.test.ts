@@ -4,7 +4,7 @@
 // Adding a stage: register its kit (src/render/terrain/stageTiles/registry.ts) and add a row to STAGES below.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RENDER_W } from '@content/display';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { CLASSIC_SECTORS } from '@content/classic/index';
@@ -238,8 +238,6 @@ interface MapFile extends StageMapJson { readonly cols: number }
 interface PackFile { readonly version: number; readonly image: string; readonly sprites: { id: string; x: number; y: number; w: number; h: number; pixelScale: number }[] }
 
 describe('stage tile kit registry', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it('every expected stage is registered and every registered stage has expectations', () => {
     expect([...registeredStageTileKits()].sort()).toEqual(STAGES.map((s) => s.sectorId).sort());
   });
@@ -293,8 +291,7 @@ describe('stage tile kit registry', () => {
     }
   });
 
-  it('stages without a kit keep the legacy terrain with the flag on', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
+  it('stages without a kit keep the legacy terrain', () => {
     // t7: classic_s7 has a built-in kit now; temporarily unregister it to test the no-kit legacy fallback
     const builtin = stageTileKit('classic_s7')?.def;
     if (builtin) unregisterStageTileKit('classic_s7');
@@ -345,7 +342,9 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       const allowed = [palette.shared.black, ...st.subPalettes.flatMap((n) => palette[n]!)].map((c) => c.toLowerCase());
       expect(tileset.colors).toEqual(allowed);
       for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
-      for (const c of tiles) expect((c >= 1 && c <= allowed.length) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT)).toBe(true);
+      expect(tiles).toHaveLength(tileset.tileCount * 256);
+      const bad = tiles.findIndex(c => !(c >= 1 && c <= allowed.length || c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT));
+      expect(bad, `${sectorId} invalid tile code ${tiles[bad]} at byte ${bad}`).toBe(-1);
       expect(W0).toBeGreaterThanOrEqual(2);
       expect(W1).toBeLessThanOrEqual(allowed.length);
       expect(tileset.seaSpecial).toEqual([SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1]);
@@ -355,6 +354,7 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       const img = decodePng(read(`assets/tiles/${sectorId}/tileset.png`));
       const kit = stageTileKit(sectorId)!;
       const sea = decodeStageTiles(kit, { tileset, map: visualMap }).sea;
+      const colors = tileset.colors.map(hexRgb);
       for (let id = 0; id < tileset.tileCount; id++) {
         for (let q = 0; q < 256; q++) {
           const x = (id % tileset.sheetCols) * 16 + (q & 15);
@@ -362,7 +362,12 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
           const o = (y * img.width + x) * 4;
           const code = tiles[id * 256 + q]!;
           const pc = code >= SPECIAL_BASE ? resolveSea(sea, code, x, -y, 0) : code;
-          expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[pc - 1]!), 255]);
+          const rgb = colors[pc - 1];
+          if (!rgb || img.data[o] !== rgb[0] || img.data[o + 1] !== rgb[1] || img.data[o + 2] !== rgb[2] || img.data[o + 3] !== 255) {
+            const at = `${sectorId} tile ${id} at (${x},${y}) code ${code} -> ${pc}`;
+            expect(rgb, at).toBeDefined();
+            expect([...img.data.subarray(o, o + 4)], at).toEqual([...rgb!, 255]);
+          }
         }
       }
     });
@@ -385,21 +390,17 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
     });
 
     it('decoded stage fits the 2 MB RAM budget', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
-      try {
-        const data = await loadStageTiles(sectorId);
-        expect(data).not.toBeNull();
-        expect(stageTileRamBytes(data!)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      const data = await loadStageTiles(sectorId);
+      expect(data).not.toBeNull();
+      expect(stageTileRamBytes(data!)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
     });
 
     it('sea codes resolve to sea palette colours for every frame (patterns and lookup table)', () => {
       const sea = tileset.sea;
       const pat = b64(sea.patterns);
       expect(pat.length).toBe(SEA_ZONES * sea.variants * SEA_FRAMES * sea.size * sea.size);
-      for (const c of pat) expect(c >= W0 && c <= W1).toBe(true);
+      const bad = pat.findIndex(c => c < W0 || c > W1);
+      expect(bad, `${sectorId} sea pattern code ${pat[bad]} at byte ${bad} outside ${W0}..${W1}`).toBe(-1);
       expect(sea.lut.length).toBe(SPECIAL_COUNT * 4);
       for (const v of sea.lut) expect(v > 0 ? v >= W0 && v <= W1 : -v - 1 < SEA_ZONES).toBe(true);
       for (const g of sea.glint) expect(g >= W0 && g <= W1).toBe(true);
@@ -411,7 +412,8 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       expect(visualMap.cols).toBe(MAP_COLS);
       expect(visualMap.rows).toBe(SEM.rows + 1);
       expect(cells.length).toBe(visualMap.rows * MAP_COLS);
-      for (const c of cells) expect(c).toBeLessThan(tileset.tileCount);
+      const badCell = cells.findIndex(c => c >= tileset.tileCount);
+      expect(badCell, `${sectorId} tile ${cells[badCell]} at map cell ${badCell}`).toBe(-1);
     });
 
     it('every semantic cell centre keeps its water/solid class (100%, so every spawn and path cell)', () => {
@@ -455,7 +457,9 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
             const o = ((s.y + y) * img.width + s.x + x) * 4;
             if (img.data[o + 3]! < 255) continue;
             const [r, g, b] = [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!];
-            colours.add((r << 16) | (g << 8) | b);
+            const rgb = (r << 16) | (g << 8) | b;
+            if (colours.has(rgb)) continue;
+            colours.add(rgb);
             expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
             const [h, sat, v] = hsv(r, g, b);
             if (!st.hazardYellowOk?.test(s.id)) expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
@@ -517,8 +521,6 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
   });
 
   describe('runtime field', () => {
-    afterEach(() => vi.unstubAllGlobals());
-
     it('is used once the kit is decoded, for the built-in semantic grid only', async () => {
       await stageTileKitPending(sectorId);
       expect(getTerrainFieldForSector(sectorId, SEM)).toBeInstanceOf(StageTileField);
@@ -536,11 +538,12 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       const colours = new Set<number>();
       for (let y = 0; y < h; y += 2) {
         for (let x = 0; x < RENDER_W; x += 2) {
-          const c = u32[y * RENDER_W + x]!;
-          expect(allowed.has(c)).toBe(true);
-          expect(u32[y * RENDER_W + x + 1]).toBe(c);
-          expect(u32[(y + 1) * RENDER_W + x]).toBe(c);
-          expect(u32[(y + 1) * RENDER_W + x + 1]).toBe(c);
+          const i = y * RENDER_W + x;
+          const c = u32[i]!;
+          if (!allowed.has(c)) expect.fail(`${sectorId} off-palette colour ${c} at (${x},${y})`);
+          if (u32[i + 1] !== c || u32[i + RENDER_W] !== c || u32[i + RENDER_W + 1] !== c) {
+            expect([u32[i + 1], u32[i + RENDER_W], u32[i + RENDER_W + 1]], `${sectorId} block at (${x},${y})`).toEqual([c, c, c]);
+          }
           colours.add(c);
         }
       }

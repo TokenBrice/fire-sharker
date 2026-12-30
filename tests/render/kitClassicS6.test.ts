@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isInForbiddenBulletBand } from '../../src/render/palette';
+import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import { COLOR_BLIND_MATRICES, COLOR_BLIND_MODES, applyColorMatrix, isInForbiddenBulletBand, type ColorMatrix } from '@render/palette';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -55,6 +56,19 @@ const px = (img: { width: number; data: Uint8Array }, x: number, y: number): [st
   return [`#${[0, 1, 2].map((k) => img.data[o + k]!.toString(16).padStart(2, '0')).join('')}`, img.data[o + 3]!];
 };
 
+const auditPaths: readonly (readonly [string, ColorMatrix | null])[] = [
+  ['raw', null],
+  ...COLOR_BLIND_MODES.map(mode => [mode, COLOR_BLIND_MATRICES[mode]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX],
+];
+function checkColour(hex: string, label: string): void {
+  const rgb = hexRgb(hex);
+  for (const [path, matrix] of auditPaths) {
+    const [r, g, b] = matrix ? applyColorMatrix(matrix, ...rgb) : rgb;
+    expect(isInForbiddenBulletBand(r, g, b), `${label} ${hex} ${path}`).toBe(false);
+  }
+}
+
 describe('classic_s6 assets: pinned hashes', () => {
   it.each(Object.keys(PINNED))('%s matches its pinned hash', (p) => {
     expect(sha(p)).toBe(PINNED[p]);
@@ -66,7 +80,7 @@ describe('classic_s6 palette', () => {
     expect(new Set(terrain).size).toBe(terrain.length);
     expect(terrain.length).toBeLessThanOrEqual(48);
     for (const sub of [pal.sand, pal.ground, pal.oasis]) expect(sub.length).toBeLessThanOrEqual(15);
-    for (const c of terrain) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
+    for (const c of terrain) checkColour(c, 'terrain');
   });
 
   it('keeps the dune sand body bright (V 0.72-0.90) and every cast-shadow remap inside the palette and darker', () => {
@@ -99,14 +113,15 @@ describe('classic_s6 terrain kit', () => {
 
   it('every pixel is a palette colour; opaque kinds are fully opaque; overlays use only alpha 0 / 128 (shadow marker) / 255', () => {
     for (const t of kit.tiles) {
+      const violations: string[] = [];
       const opaque = ['base', 'piece', 'transition', 'wall', 'shadow'].includes(t.kind);
       for (let y = t.y; y < t.y + 16; y++) for (let x = t.x; x < t.x + 16; x++) {
         const [hex, a] = px(kitImg, x, y);
-        if (opaque) expect(a, `${t.id}@${x},${y}`).toBe(255);
-        else expect([0, 128, 255]).toContain(a);
-        if (a === 255) expect(TERRAIN.has(hex), `${t.id} ${hex}`).toBe(true);
-        if (a === 128) expect(hex).toBe(pal.shared.black);
+        if (opaque ? a !== 255 : a !== 0 && a !== 128 && a !== 255) violations.push(`${t.id}@${x},${y} alpha=${a}`);
+        if (a === 255 && !TERRAIN.has(hex)) violations.push(`${t.id}@${x},${y} off-palette ${hex}`);
+        if (a === 128 && hex !== pal.shared.black) violations.push(`${t.id}@${x},${y} shadow ${hex}`);
       }
+      expect(violations).toEqual([]);
     }
   });
 
@@ -172,8 +187,9 @@ describe('classic_s6 dune stamps', () => {
       let opaque = 0;
       for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) {
         const [hex, a] = px(dunesImg, x, y);
-        expect([0, 255]).toContain(a);
-        if (a) { opaque++; expect(sand.has(hex), `${s.id} ${hex}`).toBe(true); }
+        if (a === 0) continue;
+        if (a !== 255 || !sand.has(hex)) expect.fail(`${s.id}@${x},${y} expected opaque sand, got ${hex} alpha=${a}`);
+        opaque++;
       }
       expect(opaque).toBeGreaterThan(400);
     }
@@ -206,13 +222,13 @@ describe('classic_s6 landmark pack', () => {
       for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) {
         const [hex, a] = px(packImg, x, y);
         if (a === 255) {
+          n++;
+          if (colors.has(hex)) continue;
           colors.add(hex);
           expect(allowed.has(hex), `${s.id} ${hex}`).toBe(true);
-          expect(isInForbiddenBulletBand(...hexRgb(hex))).toBe(false);
-          n++;
+          checkColour(hex, `${s.id}@${x},${y}`);
         } else if (a > 0) {
-          expect(a).toBe(150);
-          expect(hex).toBe(pal.shared.black);
+          if (a !== 150 || hex !== pal.shared.black) expect.fail(`${s.id}@${x},${y} shadow ${hex} alpha=${a}`);
           shadow++;
           if (x - s.x > s.w / 2 || y - s.y > s.h / 2) shadowLowerRight++;
         }

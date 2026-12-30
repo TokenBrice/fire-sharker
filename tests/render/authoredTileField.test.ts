@@ -1,5 +1,6 @@
 import { Container } from 'pixi.js';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { setV8PackLoaderForTest } from '@render/sprites/v8Packs';
 import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
@@ -165,6 +166,16 @@ function buildShowcaseTilemap20x44(biomeId: SectorId = 'sec_1_emerald_foothills'
     biomeId,
   };
 }
+
+// The headless renderer mounts its own sprites. Resolve background prefetches locally.
+beforeAll(() => {
+  setV8PackLoaderForTest(async (dir) => ({
+    dir,
+    manifest: { version: 1, generator: 'test', image: 'sheet.png', sprites: [] },
+    sprites: new Map(),
+  }));
+  return () => setV8PackLoaderForTest(null);
+});
 
 describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Tilemap Queries)', () => {
   it('sampleSurface() accurately maps all 25 SemanticTileKinds to canonical SurfaceKinds and enforces water non-solid classification', () => {

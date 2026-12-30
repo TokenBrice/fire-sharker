@@ -2300,109 +2300,109 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
 
-  it('v0.8 2P Lv 6 L4_PlayerFire <= 50.0% opaque-core gate across ALL 6 planes (Unfocused AND FOCUS, incl. Bulwark+Backdraft & Fire Shark+Hydra Sweep+crowns+bulbs)', () => {
-    const backdraft = overhaulBit('wu_flame_backdraft_1') | overhaulBit('wu_flame_backdraft_2');
-    const hydraSweep = overhaulBit('wu_flamer_hydra_1');
-    const cases: readonly {
-      readonly label: string;
-      readonly weaponId: WeaponId;
-      readonly focus: boolean;
-      readonly upgradeMask?: number;
-    }[] = [
-      { label: 'wpn_spread Unfocused', weaponId: 'wpn_spread', focus: false },
-      { label: 'wpn_spread FOCUS', weaponId: 'wpn_spread', focus: true },
-      { label: 'wpn_flame Unfocused', weaponId: 'wpn_flame', focus: false },
-      { label: 'wpn_flame FOCUS', weaponId: 'wpn_flame', focus: true },
-      { label: 'wpn_flame + Backdraft Unfocused', weaponId: 'wpn_flame', focus: false, upgradeMask: backdraft },
-      { label: 'wpn_flame + Backdraft FOCUS', weaponId: 'wpn_flame', focus: true, upgradeMask: backdraft },
-      { label: 'wpn_beam Unfocused', weaponId: 'wpn_beam', focus: false },
-      { label: 'wpn_beam FOCUS', weaponId: 'wpn_beam', focus: true },
-      { label: 'wpn_seeker Unfocused', weaponId: 'wpn_seeker', focus: false },
-      { label: 'wpn_seeker FOCUS', weaponId: 'wpn_seeker', focus: true },
-      { label: 'wpn_flamer Unfocused', weaponId: 'wpn_flamer', focus: false },
-      { label: 'wpn_flamer FOCUS', weaponId: 'wpn_flamer', focus: true },
-      { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs Unfocused', weaponId: 'wpn_flamer', focus: false, upgradeMask: hydraSweep },
-      { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs FOCUS', weaponId: 'wpn_flamer', focus: true, upgradeMask: hydraSweep },
-      { label: 'wpn_chakram Unfocused', weaponId: 'wpn_chakram', focus: false },
-      { label: 'wpn_chakram FOCUS', weaponId: 'wpn_chakram', focus: true },
-    ];
+  const backdraft = overhaulBit('wu_flame_backdraft_1') | overhaulBit('wu_flame_backdraft_2');
+  const hydraSweep = overhaulBit('wu_flamer_hydra_1');
+  const fireCases: readonly {
+    readonly label: string;
+    readonly weaponId: WeaponId;
+    readonly focus: boolean;
+    readonly upgradeMask?: number;
+  }[] = [
+    { label: 'wpn_spread Unfocused', weaponId: 'wpn_spread', focus: false },
+    { label: 'wpn_spread FOCUS', weaponId: 'wpn_spread', focus: true },
+    { label: 'wpn_flame Unfocused', weaponId: 'wpn_flame', focus: false },
+    { label: 'wpn_flame FOCUS', weaponId: 'wpn_flame', focus: true },
+    { label: 'wpn_flame + Backdraft Unfocused', weaponId: 'wpn_flame', focus: false, upgradeMask: backdraft },
+    { label: 'wpn_flame + Backdraft FOCUS', weaponId: 'wpn_flame', focus: true, upgradeMask: backdraft },
+    { label: 'wpn_beam Unfocused', weaponId: 'wpn_beam', focus: false },
+    { label: 'wpn_beam FOCUS', weaponId: 'wpn_beam', focus: true },
+    { label: 'wpn_seeker Unfocused', weaponId: 'wpn_seeker', focus: false },
+    { label: 'wpn_seeker FOCUS', weaponId: 'wpn_seeker', focus: true },
+    { label: 'wpn_flamer Unfocused', weaponId: 'wpn_flamer', focus: false },
+    { label: 'wpn_flamer FOCUS', weaponId: 'wpn_flamer', focus: true },
+    { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs Unfocused', weaponId: 'wpn_flamer', focus: false, upgradeMask: hydraSweep },
+    { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs FOCUS', weaponId: 'wpn_flamer', focus: true, upgradeMask: hydraSweep },
+    { label: 'wpn_chakram Unfocused', weaponId: 'wpn_chakram', focus: false },
+    { label: 'wpn_chakram FOCUS', weaponId: 'wpn_chakram', focus: true },
+  ];
 
-    for (const c of cases) {
-      const world = lv6CoopWorld(0x5500, c.weaponId, c.upgradeMask ?? 0);
-      world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
-      world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
-      world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
-      world.players[1]!.y = world.players[1]!.prevY = 318 * FX_SCALE;
-      for (const p of world.players) {
-        p.weaponLevel = 6;
-        p.iFrames = 999;
-      }
+  it.each(fireCases)('2P Lv 6 L4_PlayerFire <= 50.0% opaque core for $label', (c) => {
+    const world = lv6CoopWorld(0x5500, c.weaponId, c.upgradeMask ?? 0);
+    world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
+    world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
+    world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
+    world.players[1]!.y = world.players[1]!.prevY = 318 * FX_SCALE;
+    for (const p of world.players) {
+      p.weaponLevel = 6;
+      p.iFrames = 999;
+    }
 
-      const vfx = new VfxSystem(0x5500);
-      const samples: PlayerShotRenderSample[] = [];
-      const mask = INPUT_BIT.FIRE | (c.focus ? INPUT_BIT.FOCUS : 0);
-      let maxRatio = 0;
-      let sawFlamerCrown = false;
-      let sawFlamerBulb = false;
+    const vfx = new VfxSystem(0x5500);
+    const samples: PlayerShotRenderSample[] = [];
+    const mask = INPUT_BIT.FIRE | (c.focus ? INPUT_BIT.FOCUS : 0);
+    let maxRatio = 0;
+    let sawFlamerCrown = false;
+    let sawFlamerBulb = false;
 
-      for (let t = 0; t < 110; t++) {
-        world.players[0]!.x = 84 * FX_SCALE;
-        world.players[0]!.y = 318 * FX_SCALE;
-        world.players[1]!.x = 186 * FX_SCALE;
-        world.players[1]!.y = 318 * FX_SCALE;
-        // For Backdraft, periodically spawn close-range non-boss targets (<= 128 px) so the cards fire live.
-        if (c.label.includes('Backdraft') && t >= 10 && t % 10 === 0) {
-          for (const px of [84, 186]) {
-            const eIdx = allocEnemy(world);
-            if (eIdx >= 0) {
-              const en = world.pools.enemies[eIdx]!;
-              en.active = true;
-              en.enemyId = 'enemy_infantry_squad';
-              en.x = px * FX_SCALE;
-              en.y = 240 * FX_SCALE;
-              en.vx = 0;
-              en.vy = 0;
-              en.radiusFx = 10 * FX_SCALE;
-              en.hpSub = 500;
-              en.maxHpSub = 500;
-              en.score = 100;
-              en.bossPartId = null;
-            }
+    for (let t = 0; t < 110; t++) {
+      world.players[0]!.x = 84 * FX_SCALE;
+      world.players[0]!.y = 318 * FX_SCALE;
+      world.players[1]!.x = 186 * FX_SCALE;
+      world.players[1]!.y = 318 * FX_SCALE;
+      // For Backdraft, periodically spawn close-range non-boss targets (<= 128 px) so the cards fire live.
+      if (c.label.includes('Backdraft') && t >= 10 && t % 10 === 0) {
+        for (const px of [84, 186]) {
+          const eIdx = allocEnemy(world);
+          if (eIdx >= 0) {
+            const en = world.pools.enemies[eIdx]!;
+            en.active = true;
+            en.enemyId = 'enemy_infantry_squad';
+            en.x = px * FX_SCALE;
+            en.y = 240 * FX_SCALE;
+            en.vx = 0;
+            en.vy = 0;
+            en.radiusFx = 10 * FX_SCALE;
+            en.hpSub = 500;
+            en.maxHpSub = 500;
+            en.score = 100;
+            en.bossPartId = null;
           }
         }
-        stepWorld(world, mask, mask, CONTENT_REGISTRY);
-        vfx.ingestEvents(world.events, world);
-        vfx.observeWorld(world);
-        vfx.step();
+      }
+      stepWorld(world, mask, mask, CONTENT_REGISTRY);
+      vfx.ingestEvents(world.events, world);
+      vfx.observeWorld(world);
+      vfx.step();
 
-        samplePlayerShots(world.pools.playerShots, 1, samples, world.players);
-        appendMuzzleSamples(vfx, world, 1, samples);
-        appendArcBoltSamples(vfx, samples);
+      samplePlayerShots(world.pools.playerShots, 1, samples, world.players);
+      appendMuzzleSamples(vfx, world, 1, samples);
+      appendArcBoltSamples(vfx, samples);
 
-        for (const sm of samples) {
-          if (sm.spriteId.startsWith('v8_shot_flamer_crown_')) sawFlamerCrown = true;
-          if (sm.spriteId.startsWith('v8_fx_flamer_bulb_')) sawFlamerBulb = true;
-        }
-
-        if (t >= 20) {
-          const cov = measurePlayerVfxCoverage(samples, baked);
-          maxRatio = Math.max(maxRatio, cov.coverageRatio);
-          expect(cov.coveredPx, `${c.label} tick ${t} (${(cov.coverageRatio * 100).toFixed(2)}%)`).toBeLessThanOrEqual(
-            PLAYER_FIRE_MAX_COVERAGE_PX,
-          );
-          expect(cov.withinBudget, `${c.label} tick ${t}`).toBe(true);
-        }
+      for (const sm of samples) {
+        if (sm.spriteId.startsWith('v8_shot_flamer_crown_')) sawFlamerCrown = true;
+        if (sm.spriteId.startsWith('v8_fx_flamer_bulb_')) sawFlamerBulb = true;
       }
 
-      const maxAllowedRatio = PLAYER_FIRE_MAX_COVERAGE_PX / (PLAYFIELD_W * PLAYFIELD_H);
-      expect(maxRatio, `${c.label} emitted visible fire`).toBeGreaterThan(0.01);
-      expect(maxRatio, `${c.label} max coverage <= ${(maxAllowedRatio * 100).toFixed(1)}%`).toBeLessThanOrEqual(maxAllowedRatio);
-      if (c.weaponId === 'wpn_flamer') {
-        expect(sawFlamerCrown, `${c.label} renders 3-orb boiling crowns`).toBe(true);
-        expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);
+      if (t >= 20) {
+        const cov = measurePlayerVfxCoverage(samples, baked);
+        maxRatio = Math.max(maxRatio, cov.coverageRatio);
+        expect(cov.coveredPx, `${c.label} tick ${t} (${(cov.coverageRatio * 100).toFixed(2)}%)`).toBeLessThanOrEqual(
+          PLAYER_FIRE_MAX_COVERAGE_PX,
+        );
+        expect(cov.withinBudget, `${c.label} tick ${t}`).toBe(true);
       }
     }
-    // Sanity check: all 17 v0.8 tiered + Roster v2 muzzle families exist in L4_PlayerFire
+
+    const maxAllowedRatio = PLAYER_FIRE_MAX_COVERAGE_PX / (PLAYFIELD_W * PLAYFIELD_H);
+    expect(maxRatio, `${c.label} emitted visible fire`).toBeGreaterThan(0.01);
+    expect(maxRatio, `${c.label} max coverage <= ${(maxAllowedRatio * 100).toFixed(1)}%`).toBeLessThanOrEqual(maxAllowedRatio);
+    if (c.weaponId === 'wpn_flamer') {
+      expect(sawFlamerCrown, `${c.label} renders 3-orb boiling crowns`).toBe(true);
+      expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);
+    }
+  });
+
+  it('keeps all 17 tiered and roster muzzle families in L4_PlayerFire', () => {
     for (const ids of [
       V8_SPREAD_MUZZLE_T1_IDS, V8_SPREAD_MUZZLE_T2_IDS, V8_SPREAD_MUZZLE_T3_IDS,
       V8_TORCH_MUZZLE_T1_IDS, V8_TORCH_MUZZLE_T2_IDS, V8_TORCH_MUZZLE_T3_IDS,
@@ -2414,84 +2414,6 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       for (const id of ids) expect(baked.get(id)?.layer, id).toBe('L4_PlayerFire');
     }
   });
-
-  /** The 12 legal 5-pick Overhaul builds (`<= 1` Capstone) as per-family rank allocations. */
-  const LEGAL_RANKS: readonly (readonly [number, number, number])[] = [
-    [3, 2, 0], [3, 0, 2], [2, 3, 0], [0, 3, 2], [2, 0, 3], [0, 2, 3],
-    [3, 1, 1], [1, 3, 1], [1, 1, 3],
-    [2, 2, 1], [2, 1, 2], [1, 2, 2],
-  ];
-  const rankMask = (ranks: readonly [number, number, number]): number => {
-    let m = 0;
-    for (let f = 0; f < 3; f++) for (let r = 1; r <= ranks[f]!; r++) m |= 1 << (f * 3 + r - 1);
-    return m;
-  };
-
-  /** Real-`stepWorld` static 2P Lv 6 worst-case coverage (px) for a weapon pairing on a shared build. */
-  const worstLv6CapstonePx = (p1Weapon: WeaponId, p2Weapon: WeaponId, mask: number): number => {
-    const snap = (w: WeaponId): PracticeBuildSnapshot | null => lv6Snapshot(w, mask);
-    const world = createWorldState(
-      createV07WorldInit({
-        contentHash: 0,
-        seed: 0x5500,
-        mode: 'coop',
-        sectorId: 'sec_1_emerald_foothills',
-        weapons: [p1Weapon, p2Weapon],
-        startWeaponLevel: 6,
-        initialAutofire: [true, true],
-        practiceSnapshot: [snap(p1Weapon), snap(p2Weapon)],
-      }),
-    );
-    for (const p of world.players) {
-      p.weaponLevel = 6;
-      p.iFrames = 999;
-    }
-    const vfx = new VfxSystem(0x5500);
-    const samples: PlayerShotRenderSample[] = [];
-    let worst = 0;
-    for (let t = 0; t < 110; t++) {
-      world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
-      world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
-      world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
-      world.players[1]!.y = world.players[1]!.prevY = 318 * FX_SCALE;
-      stepWorld(world, INPUT_BIT.FIRE, INPUT_BIT.FIRE, CONTENT_REGISTRY);
-      vfx.ingestEvents(world.events, world);
-      vfx.observeWorld(world);
-      vfx.step();
-      samplePlayerShots(world.pools.playerShots, 1, samples, world.players);
-      appendMuzzleSamples(vfx, world, 1, samples);
-      appendArcBoltSamples(vfx, samples);
-      if (t >= 20) worst = Math.max(worst, measurePlayerVfxCoverage(samples, baked).coveredPx);
-    }
-    return worst;
-  };
-
-  it.each([
-    ['Bulwark+Bulwark (headline)', 'wpn_flame', 'wpn_flame'],
-    ['Shrike+Shrike', 'wpn_spread', 'wpn_spread'],
-    ['Lancer+Lancer', 'wpn_beam', 'wpn_beam'],
-    ['Wasp+Wasp', 'wpn_seeker', 'wpn_seeker'],
-    ['Glaive+Glaive', 'wpn_chakram', 'wpn_chakram'],
-    ['Fire Shark+Fire Shark', 'wpn_flamer', 'wpn_flamer'],
-    ['Bulwark+Fire Shark', 'wpn_flame', 'wpn_flamer'],
-  ] as const)(
-    // v0.8 merge: v0.7's 35% / 34,020 px pin rewritten to the v0.8 §4 envelope (opaque core <= 50% = 48,600 px).
-    'v0.7 2P Lv 6 %s stays <= 50.0% opaque core (<= 48,600 px) on every legal Capstone build',
-    (label, p1Weapon, p2Weapon) => {
-      expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(48_600);
-      let rowWorst = 0;
-      for (const ranks of LEGAL_RANKS) {
-        const px = worstLv6CapstonePx(p1Weapon, p2Weapon, rankMask(ranks));
-        expect(px, `${label} ranks ${ranks.join('/')}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
-        rowWorst = Math.max(rowWorst, px);
-      }
-      // Sanity floor verifying the 2P Lv 6 scenario exercises heavy fire (Roster v2 reworked Wasp from
-      // large rockets to crisp Volt Wing-Pod bolts, placing Wasp+Wasp worst around ~3,930 px).
-      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(3_000);
-      expect(rowWorst / (PLAYFIELD_W * PLAYFIELD_H), `${label} <= 50.0%`).toBeLessThanOrEqual(0.5);
-    },
-    60_000,
-  );
 });
 
 describe('Phase 2 VFX, Active Cues, Wing Pods, Sparks & Boss Warning Backing Plate', () => {

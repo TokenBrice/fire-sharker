@@ -415,19 +415,26 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
       ['high_contrast', HIGH_CONTRAST_MATRIX],
     ] as const;
 
+    const seen = new Set<number>();
+    const violations: string[] = [];
     for (const [id, s] of v8Sprites) {
       for (let i = 0; i < s.rgba.length; i += 4) {
         if (s.rgba[i + 3]! < 16) continue;
         const r = s.rgba[i]!;
         const g = s.rgba[i + 1]!;
         const b = s.rgba[i + 2]!;
-        expect(isInForbiddenBulletBand(r, g, b), `${id} raw forbidden magenta`).toBe(false);
+        const rgb = (r << 16) | (g << 8) | b;
+        if (seen.has(rgb)) continue;
+        seen.add(rgb);
+        const at = `${id} (${(i / 4) % s.width},${Math.floor(i / 4 / s.width)})`;
+        if (isInForbiddenBulletBand(r, g, b)) violations.push(`${at} raw forbidden magenta`);
         for (const [label, mat] of matrices) {
           const [mr, mg, mb] = applyColorMatrix(mat, r, g, b);
-          expect(isInForbiddenBulletBand(mr, mg, mb), `${id} ${label} forbidden magenta`).toBe(false);
+          if (isInForbiddenBulletBand(mr, mg, mb)) violations.push(`${at} ${label} forbidden magenta`);
         }
       }
     }
+    expect(violations).toEqual([]);
   });
 
   it('packs into the Hybrid Core Atlas with emissive glow textures inside the <= 64 MB VRAM budget', () => {

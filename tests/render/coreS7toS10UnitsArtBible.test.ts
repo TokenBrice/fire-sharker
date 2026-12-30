@@ -42,6 +42,17 @@ const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
   ['high_contrast', HIGH_CONTRAST_MATRIX],
 ];
 
+it('keeps every units.json ramp safe across all five bullet-band audit paths', () => {
+  for (const col of ALLOWED) {
+    const rgb = parseInt(col.slice(1), 16);
+    const r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
+    for (const [pathName, mat] of AUDIT_PATHS) {
+      const [mr, mg, mb] = mat ? applyColorMatrix(mat, r, g, b) : [r, g, b];
+      expect(isInForbiddenBulletBand(mr, mg, mb), `${col} ${pathName}`).toBe(false);
+    }
+  }
+});
+
 interface UnitEntry {
   id: string;
   x: number;
@@ -145,7 +156,7 @@ function inspectSprite(sheet: { width: number; data: Uint8Array }, e: UnitEntry)
     const i = ((e.y + y) * sheet.width + e.x + x) * 4;
     return [sheet.data[i]!, sheet.data[i + 1]!, sheet.data[i + 2]!, sheet.data[i + 3]!];
   };
-  const colours = new Set<string>();
+  const colours = new Map<string, { r: number; g: number; b: number; x: number; y: number }>();
   let opaque = 0;
   let semi = 0;
   let orphans4 = 0;
@@ -158,7 +169,8 @@ function inspectSprite(sheet: { width: number; data: Uint8Array }, e: UnitEntry)
       if (a !== 255) semi++;
       opaque++;
       lumSum += luma601(r, g, b);
-      colours.add(hex(r, g, b));
+      const hx = hex(r, g, b);
+      if (!colours.has(hx)) colours.set(hx, { r, g, b, x, y });
       let same4 = false;
       let same8 = false;
       for (let oy = -1; oy <= 1; oy++) {
@@ -241,18 +253,12 @@ describe('Core Sectors 7–10 Bespoke NB3 Unit Packs (D-081) — art-bible, dark
           expect(st.orphans4, `${e.id} 0 4-connected orphans`).toBe(0);
           expect(st.orphans8, `${e.id} 0 8-connected orphans`).toBe(0);
           expect(st.colours.size, `${e.id} <= 16 colors`).toBeLessThanOrEqual(16);
-          for (const col of st.colours) {
+          // CVD is pointwise. Retain the first occurrence of each colour for diagnostics.
+          for (const [col, { r, g, b, x, y }] of st.colours) {
             expect(ALLOWED.has(col), `${e.id} off-palette ${col}`).toBe(true);
-          }
-          for (let y = 0; y < e.h; y++) {
-            for (let x = 0; x < e.w; x++) {
-              const i = ((e.y + y) * sheet.width + e.x + x) * 4;
-              if (!sheet.data[i + 3]) continue;
-              const [r, g, b] = [sheet.data[i]!, sheet.data[i + 1]!, sheet.data[i + 2]!];
-              for (const [pathName, mat] of AUDIT_PATHS) {
-                const [mr, mg, mb] = mat ? applyColorMatrix(mat, r, g, b) : [r, g, b];
-                expect(isInForbiddenBulletBand(mr, mg, mb), `${e.id} ${pathName} (${x},${y})`).toBe(false);
-              }
+            for (const [pathName, mat] of AUDIT_PATHS) {
+              const [mr, mg, mb] = mat ? applyColorMatrix(mat, r, g, b) : [r, g, b];
+              expect(isInForbiddenBulletBand(mr, mg, mb), `${e.id} ${pathName} (${x},${y})`).toBe(false);
             }
           }
         }

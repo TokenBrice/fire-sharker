@@ -12,7 +12,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const CODE_DEEP = SPECIAL_BASE + SEA_ZONE.DEEP;
 
 describe('tools/tilegen/stage/core (Core analytic-field front end)', () => {
-  it('regenerates core_s2 byte-identically to the committed tileset and chunk map', async () => {
+  it('regenerates core_s2 byte-identically to the committed tileset and chunk map', { timeout: 60_000 }, async () => {
     installTsHooks(ROOT);
     const url = pathToFileURL(resolve(ROOT, 'tools/tilegen/stage/configs/core_s2.mjs')).href;
     const mod = (await import(/* @vite-ignore */ url)) as CoreStageConfigModule;

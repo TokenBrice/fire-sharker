@@ -1,31 +1,8 @@
 /**
- * Fire Sharker v0.7 — Render Atlas VRAM & 2P L4 Coverage Baselines (Wave 3.2G migration).
- *
- * Originally the Phase 0 Seat 0C characterization oracle pinned on tag `v07-base` (`18de4a9`); migrated
- * in Wave 3.2G to the live v0.7 Wave 3.1D render stack:
- *   - The runtime Core Atlas (`bakeCoreAtlasSprites`, what `PixiRenderer` mounts) is the contracted
- *     222-sprite `bakeCoreSprites` manifest PLUS the 50 weapon-bound planes (`plane_<shortKey>_p{1|2}_<bank>`,
- *     5 planes x 2 pilots x 5 banks, `layer: 'L3_AirUnits'`).
- *   - Wave 3.3 (`v07/p3h-contract`) deleted the 46 legacy airframe sprites (40 `airframe_*` + 6 `plane_p*`),
- *     the baked L7 `hitbox_p1/p2` / `graze_ring` sprites and `pickup_salvage`.
- *   - v0.8 merge (wave 3 m0): the pins moved to the v0.8 envelope (IMPLEMENTATION_PLAN_V0.8.md §4). The static
- *     manifest gains v0.8's 26 three-phase enemy-bullet strobe / high-contrast frames (`bullet_enemy_<orb|med|
- *     diamond|needle>[_hc]_1..3`, `bullet_enemy_med`, `bullet_enemy_med_hc`): 222 -> 248, + 50 planes = 298.
- *     Pack: Albedo `592 / 1024` + Silhouette `298 / 512` (53 unique shapes = 28 + 25; P1/P2 alpha masks dedupe
- *     50 sprites -> 25 shapes) + v0.8's decoupled 512x512 Core runtime Emissive page = exact 6.00 MB Core VRAM.
- *
- * Cursor Y is measured from the packed texture frames (see `shelfCursorY`): the shelf packer stacks
- * shelves strictly top-down, so `max(frame.y + frame.height + ATLAS_GUTTER_PX)` over every packed
- * frame on a page is exactly the packer's `nextShelfY` after its last shelf.
- *
- * The 2P Lv 6 coverage rows mirror the real-`stepWorld` harness in `tests/render/readability.test.ts`:
- * both pilots launched through `createV07WorldInit` (weapon-bound planes, registry-derived `combatStats`),
- * parked static in the canonical side-by-side firing lanes (x = 84 px / 186 px, y = 318 px),
- * `INPUT_BIT.FIRE` every tick, and the composed L4 footprint (real shots + muzzle flares + arc bolts)
- * rasterized every tick from t >= 20 once both columns are fully grown. Gate: the v0.8 opaque-core envelope
- * `<= 50.0%` (`<= 48,600 px`, `PLAYER_FIRE_MAX_COVERAGE_PX`) across all 5 mirror pairings (headline
- * `Bulwark+Bulwark`) + `Bulwark+Fire Shark`. The exact per-row pins are re-measured on the v0.8 shot / rim art
- * (v0.7 pinned `<= 35.0%` / `34,020 px` on its own art).
+ * The procedural Core atlas packs 769 sprites into 7 MiB. The maximum frame bottom
+ * plus its gutter gives the shelf cursor because the packer stacks shelves top-down.
+ * L4 coverage uses real co-op volleys, muzzle flares and arc bolts at fixed positions
+ * for all six mirror pairings and Iron Bastion + Fire Shark.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -234,38 +211,7 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
   return { maxCoveredPx, maxCoverageRatio, maxActiveSamples };
 }
 
-/**
- * The 6 mandatory 2P Lv 6 rows: all 5 mirror pairings (headline `Bulwark+Bulwark`) plus the
- * `wpn_flame + wpn_flamer` (Torch Bulwark + Fire Shark) cross pairing. Each row is measured at base Lv 6
- * (mask 0) AND at every one of the 12 legal 5-pick Lv 6 Capstone builds (both pilots on the same build).
- * `baseMaxPx` / `rowMaxPx` are the exact measured worst-case composed L4 footprints (logical px), re-measured
- * on the v0.8 shot art (v0.7 pins, for reference: Shrike 20,239 / 23,996, Bulwark 27,025 / 27,363,
- * Lancer 21,153 / 26,714, Wasp 20,719 / 20,784, Fire Shark 19,928 / 21,207, Bulwark+Fire Shark 23,599 / 24,195).
- * Re-pinned at v0.8 §8 R1 and R2 (spawn lead-in, shifted early-tick spawns and split hit radii change live S1 targets
- * inside the 110-tick window; every build remains >16.5 pp under the 50.0% / 48,600 px ceiling), and at Wave 12
- * (2026-12-09: softened Core S1 seg0 opening HP 0.6x + inward lanes changes enemy survival inside ticks 0..109), and at
- * the v0.9 b1 re-freeze (e1 tighter Lv 4–6 Shrike fan: 15,171 / 17,955 -> 13,726 / 16,823; e2 Fire Shark wide flames:
- * 21,704 / 23,759 -> 19,826 / 23,049 and Bulwark+Fire Shark 18,327 / 19,877 -> 17,313 / 19,610), and at the v0.9 c1
- * re-freeze (Fire Shark flanks reach 210–230 px: 19,826 / 23,049 -> 21,384 / 24,585 and Bulwark+Fire Shark
- * 17,313 / 19,610 -> 18,030 / 20,008; still >24 pp under the 48,600 px ceiling), and at the v0.9 f1 re-freeze (Fire
- * Shark flanks drawn at their 16–18 px hit diameter instead of ~7 px: 21,384 / 24,585 -> 32,421 / 35,300 and
- * Bulwark+Fire Shark 18,030 / 20,008 -> 23,694 / 25,235; the Fire Shark mirror becomes the headline worst case,
- * 13.68 pp under the ceiling), and at Refit v2 W2 (new Capstone builds; base pins unchanged; worst builds: Shrike
- * 16,823 -> 15,064, Bulwark 15,992 -> 16,003, Lancer 27,239 -> 22,641, Wasp 9,467 -> 8,458, Fire Shark 35,300 -> 32,926,
- * Bulwark+Fire Shark 25,235 -> 24,339; the Fire Shark mirror stays the headline, 16.13 pp under the ceiling), and at
- * Overhauls v3 W8b (Shrike Slipstream Blades orbit 22–64 px with speed: worst Shrike build 15,064 -> 15,083; PL-7
- * two-bounce Mirror Walls and re-splitting prism rays: Lancer worst build 22,641 -> 22,671; Volt Wasp Escort Ring
- * builds with 2 escort micros per salvo and up to 10 picket micros: Wasp 8,458 -> 8,971 px = 9.23%, base unchanged;
- * Fire Shark: no unfocused, unbombed card widens a lane and Hydra's wider sweep leaves the playfield sooner, so every
- * Fire Shark build sits at or below base: Fire Shark 32,926 -> 32,421, Bulwark+Fire Shark 24,339 -> 23,694, both now
- * the base pin; Torch Bulwark: the −15% Scorched Earth reach and −25% Aegis Ring cone leave every Capstone build at or
- * under the plain Lv 6 footprint, Bulwark 16,003 -> 14,605 = base; the Fire Shark mirror stays the headline, 16.64 pp
- * under the ceiling), and at Overhauls v4 W10a (Torch Bulwark: Scorched Earth's −15% reach and the Aegis Ring's −25%
- * cone are gone, so Napalm / Aegis builds reach full length again: worst Bulwark build 14,605 -> 16,045 (16.5%), worst
- * Bulwark+Fire Shark build 23,694 -> 23,703; bases unchanged; the Fire Shark mirror stays the headline. PL-7: the
- * parked, unfocused pilots lose Strafe Prism's still −20%, so every worst build (all own REFR I) kills the S1 opener
- * sooner and fewer lanes split into prism rays: Lancer worst build 22,671 -> 22,638).
- */
+// Pin the plain Lv 6 footprint and the worst across base plus the 12 legal shared builds.
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
   p1Weapon: WeaponId,
@@ -273,20 +219,11 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  // W3 P1–P7 orbit/rearm/choke rework: Shrike 15,083 -> 15,079, Bulwark 16,053 -> 15,802, Wasp 8,843 -> 8,993, Bulwark+Fire Shark 23,430 -> 23,428.
-  // Phase 2 visual polish: `torchGoutFrame` 3-frame animation fix (`(uid * 3) % 3` always-zero bug) updates Bulwark (14,605/15,802 -> 14,717/15,909)
-  // and Bulwark+Fire Shark (23,428/26,319 -> 23,481/26,360); Volt Wasp launch clearance (`WASP_MUZZLE_DY` / `waspLaunchLift`) updates Wasp (7,766/8,993 -> 7,852/8,878).
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
-  // D-098 HG-9 Iron Bastion revamp + Playtest v2 mobile Flak Wall / Barrage rework: compact 1x metallic sabot shells & flak bursts inside 150–180 px cap (4,715 px worst = 4.85% of playfield).
   ['Iron Bastion+Iron Bastion (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 3_783, 4_715],
-  // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
-  // Phase 1 pre-release hardening (spawn lead-in final-tick guard): Lancer worst build 22,279 -> 22,321 (22.96%, >27 pp below 50% ceiling).
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
-  // Roster v2 + Phase 2 WASP_MUZZLE_DY = 12 alignment: Volt Wing-Pod bolts (3,580 base / 3,914 worst).
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_580, 3_914],
-  // Plane-parity W2B: Hydra +25% flank reach raises Fire Shark mirror worst build 31,951 -> 36,587 (37.64%) and Bulwark+Fire Shark 23,428 -> 26,319 (bases unchanged; still >12.3 pp below 48,600 ceiling).
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
-  // Roster v2 KX-6 Cobalt Glaive (wpn_chakram mirror): 4,948 base / 5,736 worst Capstone build (5.90% of playfield).
   ['Cobalt Glaive+Cobalt Glaive (wpn_chakram mirror)', 'wpn_chakram', 'wpn_chakram', 4_948, 5_736],
   ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_212, 21_004],
 ];
@@ -337,7 +274,9 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
       }
       // Exact pins: plain Lv 6 and the worst Capstone build of the row.
       expect(results[0]!.maxCoveredPx, `${label} base`).toBe(baseMaxPx);
-      expect(Math.max(...results.map((r) => r.maxCoveredPx)), `${label} worst build`).toBe(rowMaxPx);
+      const capstoneWorst = Math.max(...results.slice(1).map((r) => r.maxCoveredPx));
+      expect(capstoneWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(3_000);
+      expect(Math.max(results[0]!.maxCoveredPx, capstoneWorst), `${label} worst build`).toBe(rowMaxPx);
     },
     60_000,
   );

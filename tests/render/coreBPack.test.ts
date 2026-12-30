@@ -16,6 +16,7 @@ import { SECTOR_3 } from '../../src/content/sectors/sector3';
 import { SECTOR_4 } from '../../src/content/sectors/sector4';
 import { SECTOR_5 } from '../../src/content/sectors/sector5';
 import { SECTOR_6 } from '../../src/content/sectors/sector6';
+import { ENEMY_SPRITES, ENEMY_SPLIT_TURRETS } from '@render/renderer';
 import { huskKindForEnemyId } from '../../src/render/livingWorld';
 import { resolveV8Mapping, V8_UNIT_RIGS, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
 import { ROTATING_ENEMIES } from '../../src/render/vfx';
@@ -77,7 +78,6 @@ const mapping = resolveV8Mapping(
   (id) => Object.hasOwn(ENEMIES, id),
 );
 const spriteIds = new Set(loaded.flatMap((p) => p.m.sprites.map((s) => s.id)));
-const RENDERER = readFileSync(resolve(ROOT, 'src/render/renderer.ts'), 'utf8');
 
 describe('v0.8 core-b: Core S4-S6 roster coverage', () => {
   it('the S4-S6 first-appearance roster is exactly the audited list', () => {
@@ -91,9 +91,9 @@ describe('v0.8 core-b: Core S4-S6 roster coverage', () => {
 
   it('the legacy ids in the audit match the renderer and the husk table', () => {
     for (const [enemy, l] of Object.entries(LEGACY)) {
-      if (l.main.length === 1) expect(RENDERER.includes(`  ${enemy}: '${l.main[0]}',`), `ENEMY_SPRITES.${enemy}`).toBe(true);
-      for (const id of l.main) expect(RENDERER.includes(`'${id}'`), `${enemy} draws ${id}`).toBe(true);
-      if (l.turret) expect(RENDERER.includes(`  ${enemy}: { id: '${l.turret}'`), `ENEMY_SPLIT_TURRETS.${enemy}`).toBe(true);
+      // The bunker defaults to closed. All three poses are checked against the pack below.
+      expect(ENEMY_SPRITES[enemy], `ENEMY_SPRITES.${enemy}`).toBe(l.main[0]);
+      expect(ENEMY_SPLIT_TURRETS[enemy]?.id, `ENEMY_SPLIT_TURRETS.${enemy}`).toBe(l.turret);
     }
     for (const [enemy, l] of Object.entries(LEGACY)) expect(ROTATING_ENEMIES.has(enemy), enemy).toBe(Boolean(l.rotating));
   });

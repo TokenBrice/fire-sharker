@@ -85,14 +85,22 @@ function* pixels(s: { readonly rgba: Uint8ClampedArray }): Generator<readonly [n
 
 function violations(list: readonly RawBakedSprite[], test: (r: number, g: number, b: number) => boolean, m?: ColorMatrix): string[] {
   const out: string[] = [];
+  // The matrix also takes alpha. Cache the result while counting every offending pixel.
+  const audit = new Map<number, string | null>();
   for (const s of list) {
     let n = 0;
     let sample = '';
     for (const [r0, g0, b0, a0, idx] of pixels(s)) {
-      const [r, g, b] = m ? applyColorMatrix(m, r0, g0, b0, a0) : [r0, g0, b0];
-      if (test(r, g, b)) {
+      const key = (a0 << 24) | (r0 << 16) | (g0 << 8) | b0;
+      let violation = audit.get(key);
+      if (violation === undefined) {
+        const [r, g, b] = m ? applyColorMatrix(m, r0, g0, b0, a0) : [r0, g0, b0];
+        violation = test(r, g, b) ? `rgb(${r},${g},${b})` : null;
+        audit.set(key, violation);
+      }
+      if (violation) {
         n++;
-        if (!sample) sample = ` e.g. (${idx % s.width},${Math.floor(idx / s.width)}) rgb(${r},${g},${b})`;
+        if (!sample) sample = ` e.g. (${idx % s.width},${Math.floor(idx / s.width)}) ${violation}`;
       }
     }
     if (n > 0) out.push(`${s.id}: ${n}px${sample}`);
@@ -278,13 +286,13 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
     const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire' || V8_L5_WEAPON_FX_RE.test(s.id));
     expect(v8WeaponSprites.length).toBeGreaterThan(50);
     expect(v8WeaponSprites.some((s) => s.layer === 'L5_ExplosionsPickups' && V8_L5_WEAPON_FX_RE.test(s.id))).toBe(true);
+    const seen = new Set<number>();
     for (const sp of v8WeaponSprites) {
-      const seen = new Set<number>();
       for (const [r, g, b, a] of pixels(sp)) {
-        const key = (r << 16) | (g << 8) | b;
+        const key = (a << 24) | (r << 16) | (g << 8) | b;
         if (seen.has(key)) continue;
         seen.add(key);
-        checkRgb(`${sp.id}#${key.toString(16)}`, r, g, b, true, a);
+        checkRgb(`${sp.id}#${(key & 0xffffff).toString(16)}`, r, g, b, true, a);
       }
     }
     expect(weaponMinMargin, `5-path CVD/HC min margin from H 280-340 on all weapons (worst: ${worstDesc})`).toBeGreaterThanOrEqual(17.0);
@@ -454,6 +462,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
     try {
       const ids = [...CORE_SPRITE_IDS, ...V8_FX_SPRITE_IDS] as SpriteId[];
       const boxes: { id: string; x0: number; y0: number; x1: number; y1: number; src: unknown }[] = [];
+      const violations: string[] = [];
       let checkedEdges = 0;
       for (const id of ids) {
         const tex = hybrid.get(id);
@@ -473,6 +482,8 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
         });
         const buf = src.resource as Uint8ClampedArray;
         const W = src.width;
+        const sameTexel = (a: number, b: number) =>
+          buf[a] === buf[b] && buf[a + 1] === buf[b + 1] && buf[a + 2] === buf[b + 2] && buf[a + 3] === buf[b + 3];
         for (let x = f.x; x < f.x + f.width; x++) {
           for (const [gy, ey] of [
             [f.y - 1, f.y],
@@ -480,7 +491,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
           ] as const) {
             const g = (gy * W + x) * 4;
             const e = (ey * W + x) * 4;
-            expect([...buf.slice(g, g + 4)], `${id} y-gutter x=${x}`).toEqual([...buf.slice(e, e + 4)]);
+            if (!sameTexel(g, e)) violations.push(`${id} y-gutter x=${x}`);
           }
         }
         for (let y = f.y; y < f.y + f.height; y++) {
@@ -490,7 +501,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
           ] as const) {
             const g = (y * W + gx) * 4;
             const e = (y * W + ex) * 4;
-            expect([...buf.slice(g, g + 4)], `${id} x-gutter y=${y}`).toEqual([...buf.slice(e, e + 4)]);
+            if (!sameTexel(g, e)) violations.push(`${id} x-gutter y=${y}`);
           }
         }
         checkedEdges++;
@@ -500,9 +511,10 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
           const a = boxes[i]!;
           const b = boxes[j]!;
           if (a.src !== b.src) continue;
-          expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `gutter overlap ${a.id} vs ${b.id}`).toBe(false);
+          if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) violations.push(`gutter overlap ${a.id} vs ${b.id}`);
         }
       }
+      expect(violations).toEqual([]);
       expect(checkedEdges).toBe(ids.length);
     } finally {
       hybrid.destroy();

@@ -71,7 +71,7 @@ import {
   type V8BossRuntimeRead,
 } from '@render/renderer';
 import type { RawBakedSprite, SpriteId } from '@render/sprites/proceduralBakery';
-import { v8DirIndex, v8Frame } from '@render/sprites/v8Packs';
+import { setV8PackLoaderForTest, v8DirIndex, v8Frame } from '@render/sprites/v8Packs';
 import { DraftPickerOverlay, decodeBossTrophies } from '@ui/overlays/DraftPickerOverlay';
 import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -193,6 +193,16 @@ function createHeadlessRenderer(
   renderer.getHybridAtlas()!.mountSectorPack(sectorId, pack);
   return renderer;
 }
+
+// The headless renderer mounts its own sprites. Resolve background prefetches locally.
+beforeAll(() => {
+  setV8PackLoaderForTest(async (dir) => ({
+    dir,
+    manifest: { version: 1, generator: 'test', image: 'sheet.png', sprites: [] },
+    sprites: new Map(),
+  }));
+  return () => setV8PackLoaderForTest(null);
+});
 
 describe('Core V2 Boss Rig Compositor (D-081)', () => {
   afterEach(() => {
@@ -1511,7 +1521,7 @@ describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
   it('emits ZERO (0,0) origin chord segments on sweeping-beam telegraphs and rescue-beacon arcs', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const sectorId: SectorId = 'sec_6_sky_citadel';
-    const renderer = createHeadlessRenderer(sectorId, []);
+    const renderer = createHeadlessRenderer(sectorId, [makeSprite('rescue_beacon_0')]);
     try {
       const world = createWorldState(createV07WorldInit({ seed: 41, sectorId, weapons: ['wpn_flamer', null] }));
       // Spawn an active sweeping beam telegraph well away from (0, 0)
