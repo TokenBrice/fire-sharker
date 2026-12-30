@@ -1,8 +1,8 @@
 # Refit v2 — Build-Defining Modules and Overhauls
 
-Status: active · Owner: project owner (tokenbrice) · Integrator: the orchestrating agent
+Status: archived · Landed and superseded by later Overhaul and roster changes · Owner: project owner (tokenbrice) · Integrator: the orchestrating agent
 Base: `main` @ `05f189f` · Integration branch: `refit-v2`
-Decisions: [D-067 – D-074](../decisions.md) (new), D-051, D-054, D-055, D-032, D-049 (kept)
+Decisions: [D-067 – D-074](../../decisions.md) (new), D-051, D-054, D-055, D-032, D-049 (kept)
 
 ## 1. Goal
 

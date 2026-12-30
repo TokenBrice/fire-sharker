@@ -1,7 +1,7 @@
 # Pre-Release Hardening & Polish Plan
 
 - **Base branch / SHA:** `main` @ `f63a11004f9695c44e04a44ddca6ecfedcaaae1f`
-- **Protocol:** [docs/wave-protocol.md](../wave-protocol.md)
+- **Protocol:** [docs/wave-protocol.md](../../wave-protocol.md)
 - **Owner decisions confirmed 2026-12-19:**
   1. **D-043 & D-066:** Keep as-is (Classic semantic grids stay gameplay truth for release; keep `v01a` `p95 <= 2.0` frames gate strictly intact while eliminating multi-worker Playwright contention).
   2. **Threat-0 badges & Rail Feast + Split Charges:** Make Threat-0 badges strictly **per-plane** (via backward-compatible `clearedCampaignPlanes?: readonly WeaponId[]` on `ProfileSaveV4` while keeping `maxThreatClearedByPlane` clamped `0..5`). Scale Rail Feast fragment payout under Split Charges so two overclocked phase shifts equal 1 full bomb (2 half-charges).

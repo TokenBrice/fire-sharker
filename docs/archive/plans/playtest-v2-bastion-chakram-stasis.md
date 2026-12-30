@@ -48,7 +48,7 @@ Replaces the stationary "hold still to plant" Flak Beacons / Firewall:
   - **Coherent Draven lead (`±24 px`, `CHAKRAM_DRAVEN_OFFSET_FX = 6_144`):** Tracks horizontal strafe direction and holds that lead across brief `<= 18t` (`0.3 s`) pauses/vertical dodges; only alternates side every **`60t` (`1.0 s`)** when parked completely still (`stillTicks > 18`), keeping stationary turret catches at **0** (`24 px > 18 px` catch ring!).
   - **Wingspan-honest `18 px` catch ring (`CHAKRAM_CATCH_RADIUS_FX = 4_608`):** Touching the crescent wingtips catches the blade while parked shots still miss cleanly.
   - **Fair Tempo economy:** **`120t` (`2.0 s`) base hold** / **`180t` (`3.0 s`) Catch Chain**, plus **`18t` (`0.3 s`) base miss grace** / **`30t` (`0.5 s`) Catch Chain** after any core catch (preserving `1.375×` Tempo ceiling & `24t` step decay).
-  - **Clearer Draven pocket indicator ([render/overhauls/chakram.ts](../../src/render/overhauls/chakram.ts)):** `7 px` (`0.65` alpha) cobalt-white landing diamond + inner tick for up to **2 nearest incoming core blades** at pilot altitude (local only, calm & non-blinding).
+  - **Clearer Draven pocket indicator ([render/overhauls/chakram.ts](../../../src/render/overhauls/chakram.ts)):** `7 px` (`0.65` alpha) cobalt-white landing diamond + inner tick for up to **2 nearest incoming core blades** at pilot altitude (local only, calm & non-blinding).
 
 ---
 

@@ -2,17 +2,17 @@
 
 > **Base SHA:** `fd985bcd12e051c985ad8728123e845bb22c1aed` (`main`, 2026-12-19)
 > **Schema:** `SIM_SCHEMA_VERSION = 8` (no save, checkpoint, or replay format bump).
-> **Protocol:** Follows [wave-protocol.md](../wave-protocol.md) and [verification.md](../verification.md).
-> **Decisions:** Amends `D-067`, `D-075`, `D-076`, `D-077`, `D-078` in [decisions.md](../decisions.md).
+> **Protocol:** Follows [wave-protocol.md](../../wave-protocol.md) and [verification.md](../../verification.md).
+> **Decisions:** Amends `D-067`, `D-075`, `D-076`, `D-077`, `D-078` in [decisions.md](../../decisions.md).
 > **Non-negotiable:** Zero nerfs to `PL-7 Prism Lancer` (`wpn_beam`), `ARC`/Tesla, or existing 18 System Modules.
 
 ## 1. Problem Statement & Goals
 
 Threat 2 playtesting and a 5-agent read-only audit (270 campaigns, 84 isolated build trials, 675 geometry cases at `fd985bcd`) identified why `PL-7 Prism Lancer` clears Core Threat 2 cleanly (`8/12` matched Tesla draft, `12/12` pass S5) while `FS-2 Cyan Shrike` (`1/12`, `4/12` pass S5) and `HG-9 Torch Bulwark` (`3/12`, 5 boss deaths) fall behind:
 
-1. **`D-076` erases Focus convergence against bosses:** `overhaulBossHitScaleBps` ([shared.ts:609](../../src/sim/systems/weapons/shared.ts)) computes `T × E₀(d) / E₁(d)` using bare unfocused `E₀(d)`, crushing concentrated volleys back down (`Choke` Lv6 at `200 px`: `744.3 → 745.65` boss DPS even when extended to `300 px`).
+1. **`D-076` erases Focus convergence against bosses:** `overhaulBossHitScaleBps` ([shared.ts:609](../../../src/sim/systems/weapons/shared.ts)) computes `T × E₀(d) / E₁(d)` using bare unfocused `E₀(d)`, crushing concentrated volleys back down (`Choke` Lv6 at `200 px`: `744.3 → 745.65` boss DPS even when extended to `300 px`).
 2. **Boss floor asymmetry:** Lancer (`1.245–1.27×`) and Wasp (`1.25×`) get `+450..+700 bps` floor per card while Shrike (`1.13–1.22×`), Torch (`1.04–1.17×`), and Fire Shark (`1.025–1.145×`) carry `0..+200 bps` cards.
-3. **Threat 2 revenge asymmetry:** `trySpawnRevengeBullet` ([combat.ts:2648](../../src/sim/systems/combat.ts)) exempts `'arc'`, `'bomb'`, `'bomb_shrapnel'`, and `'ram'`, but not secondary Overhaul `'splash'`/`'burn'`/`'shockwave'` kills (Lancer `530` vs Shrike `1,688` / Fire Shark `1,730` / Torch `1,909` across S4/S5/S7/S9), and the `< 48 px` seal sits inside Shrike's `64 px` `Close Air Support` and Torch's `56 px` `Thermal Aegis`.
+3. **Threat 2 revenge asymmetry:** `trySpawnRevengeBullet` ([combat.ts:2648](../../../src/sim/systems/combat.ts)) exempts `'arc'`, `'bomb'`, `'bomb_shrapnel'`, and `'ram'`, but not secondary Overhaul `'splash'`/`'burn'`/`'shockwave'` kills (Lancer `530` vs Shrike `1,688` / Fire Shark `1,730` / Torch `1,909` across S4/S5/S7/S9), and the `< 48 px` seal sits inside Shrike's `64 px` `Close Air Support` and Torch's `56 px` `Thermal Aegis`.
 4. **Module × Chassis × Role asymmetry:** No module grants pierce (`weaponDamageBps: 0`). `Heavy Plating + Vector Thrusters` lets Lancer replicate Torch's 2-shield chassis (`736` speed, `448` hitbox, `+25%` Capacitor) while matching Shrike's speed with a smaller hitbox. Meanwhile `FLAK`, `BACKDRAFT`, and `ESCORT` gate Ranks I–II on enemy ordnance (only `4–37` emitters/sector), competing with `Point-Defense Drone`.
 5. **Threat 0 sweep blind spot:** `humanGates.ts` defaulted to Threat 0, and `humanBots.ts` skipped Focus past `120 px` (`2.6%` Focus rate on Shrike).
 

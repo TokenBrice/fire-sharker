@@ -2,7 +2,8 @@
 
 **Status:** OWNER-LOCKED (`2026-12-13`)  
 **Base SHA:** `c48e19b419c3f2f0319761d6c889b8b28a3eabcd` (`main`)  
-**Locked Decisions:** `D-079`, `D-080`, `D-081`, `D-082`, `D-083`, `D-084` (amending `D-012`, `D-016`, `D-025`, `D-038`, `D-039`, `D-050`, `D-072`, `D-076`) in [docs/decisions.md](../decisions.md).  
+**Locked Decisions:** `D-079`, `D-080`, `D-081`, `D-082`, `D-083`, `D-084` (amending `D-012`, `D-016`, `D-025`, `D-038`, `D-039`, `D-050`, `D-072`, `D-076`) in [docs/decisions.md](../../decisions.md).
+
 **Origin:** Synthesized from the 9-seat Heavy Council (`2× gpt-6.3-astra high`, `2× claude-opus-5-5 xhigh`, `2× gemini-4-neon xhigh`, `3× glm-5.4 high`) following full-clear playtest feedback (`24:30.1`, PL-7 Prism Lancer, Threat 0, 10 bosses).
 
 ---
@@ -92,7 +93,7 @@ Pure 60 Hz Q24.8 integer math (`fxSin`/`fxCos`/`fxMul`/`fxHypot`/`divTrunc`), ze
 
 ## 6. Optimal Wave Execution Order, File Ownership & Shared-File Protocol
 
-Following [docs/wave-protocol.md](../wave-protocol.md), every parallel wave uses isolated worktrees (`isolation: "worktree"`) with **100% disjoint owned paths**. The coordinator exclusively integrates shared registries (`src/content/registry.ts`, `assets/sprites/packs.json`, `src/content/enemyHitGeometry.ts`, `src/render/renderer.ts` final wiring) and runs approved freezes once per wave.
+Following [docs/wave-protocol.md](../../wave-protocol.md), every parallel wave uses isolated worktrees (`isolation: "worktree"`) with **100% disjoint owned paths**. The coordinator exclusively integrates shared registries (`src/content/registry.ts`, `assets/sprites/packs.json`, `src/content/enemyHitGeometry.ts`, `src/render/renderer.ts` final wiring) and runs approved freezes once per wave.
 
 ### Wave 0 — Core Engine, Rig Compositor & Trophy/Anti-Slop Foundation (`SIM_SCHEMA_VERSION 7 → 8`)
 *Dependency:* Base SHA `c48e19b` (plus this locked plan commit). Must land & pass tests before Waves 2–3.

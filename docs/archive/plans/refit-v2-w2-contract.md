@@ -1,5 +1,7 @@
 # Refit v2 — Wave 2 weapon-seat contract
 
+> Archived after Wave 2 landed at `5b92e899`. See the [current weapon interfaces](../../../src/sim/systems/weapons/behavior.ts) for live contracts.
+
 What W1 (Seat F1b) froze for the five W2 weapon seats. Plan: [refit-v2.md](refit-v2.md) §4 and §6. In W2,
 `src/sim/systems/weapons/shared.ts`, `behavior.ts`, `src/sim/state/*` and `combat.ts` are **frozen for weapon seats**.
 List any extra need in your handoff.

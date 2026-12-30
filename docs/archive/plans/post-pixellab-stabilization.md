@@ -2,8 +2,8 @@
 
 > **Base SHA:** `38d144fb030f6c6da2b0e209a9f2c6e5e57dc7d3` (`main`, 2026-12-18)\
 > **Schema:** `SIM_SCHEMA_VERSION = 8` (no save, checkpoint, or replay format bump).\
-> **Protocol:** Follows [wave-protocol.md](../wave-protocol.md) and [verification.md](../verification.md).\
-> **Decisions:** Locks `D-085`–`D-091`; amends `D-007`, `D-050`, `D-075`, `D-077`, `D-078`, `D-080`, `D-083`; reconciles stale `D-035` and `D-054` in [decisions.md](../decisions.md).
+> **Protocol:** Follows [wave-protocol.md](../../wave-protocol.md) and [verification.md](../../verification.md).\
+> **Decisions:** Locks `D-085`–`D-091`; amends `D-007`, `D-050`, `D-075`, `D-077`, `D-078`, `D-080`, `D-083`; reconciles stale `D-035` and `D-054` in [decisions.md](../../decisions.md).
 
 ## 1. Goals
 

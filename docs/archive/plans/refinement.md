@@ -1,6 +1,6 @@
 # Flight refinement
 
-Owner approved the [flight review](flight-review.md) and autonomous implementation on balance-v5 at 3559a3ece0283a1a376b6b73a47f884f4baa3237. The dispatch base is the documentation-only commit introducing this plan and review. Apply the [decision ledger](../decisions.md) throughout. No new permanent progression, plane or weapon. No publishing.
+Owner approved the [flight review](flight-review.md) and autonomous implementation on balance-v5 at 3559a3ece0283a1a376b6b73a47f884f4baa3237. The dispatch base is the documentation-only commit introducing this plan and review. Apply the [decision ledger](../../decisions.md) throughout. No new permanent progression, plane or weapon. No publishing.
 
 ## Roster
 

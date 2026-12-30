@@ -1,10 +1,12 @@
 # Fire Sharker vNext — Comprehensive Polish, Enhancement & Hardening Plan
 
+> Archived after v0.9.0 landed. See the [archive index](README.md#unverified-release-checks) for checks that still need external evidence.
+
 - **Audit Baseline:** `main` @ `a731ec866200b985a8482486b1c5523b3ed8bd09` (2026-12-25)
 - **Audit Fleet:** **50 read-only `xhigh` agents (50/50 completed, 0 failures)** — **30 × `gemini-4-neon` (`thought_level: "xhigh"`)** (`N01–N30`) + **20 × `claude-opus-5-6` (`effort: "xhigh"`)** (`O01–O20`), backed by fresh `HEAD` visual captures (`core-1to10`, `classic-1to10`, all 6 planes with D-100 liveries, 36 solo/co-op UI screens at `1280×720` & `1920×1080`), paired `gfx:metrics`, `CLASSIC_MIX_AUDIT=1`, `bulletContrast`, `v07Baselines`, `freeze:sim`, `enemyHitGeometry --check`, and `apply_nb3_{pack,boss} --all --check`.
 - **Release Mandate (STRICT):** Polish, bug fixing, hardening, visual/audio refinement, performance, test coverage, and documentation parity ONLY. **Zero new gameplay mechanics, zero new content, zero balance reworks, and zero `SIM_SCHEMA_VERSION` bump (preserve schema `10` and `ProfileSaveV4` seamlessly).**
 - **Locked Decisions Preserved:** `D-001`–`D-100` (with special scrutiny on recent `D-096`–`D-100` Roster v2, Iron Bastion, tap-once Stasis, and D-100 liveries).
-- **Protocol:** [docs/wave-protocol.md](../wave-protocol.md) & [docs/verification.md](../verification.md). Every concurrent editing wave uses isolated `worktree` lanes with strictly disjoint owned paths (`claude-opus-5-6` & `gemini-4-neon` at medium–high effort), followed by a 3-seat cross-model review committee (`claude-opus-5-6 xhigh + gemini-4-neon xhigh + gpt-6.3-astra high`).
+- **Protocol:** [docs/wave-protocol.md](../../wave-protocol.md) & [docs/verification.md](../../verification.md). Every concurrent editing wave uses isolated `worktree` lanes with strictly disjoint owned paths (`claude-opus-5-6` & `gemini-4-neon` at medium–high effort), followed by a 3-seat cross-model review committee (`claude-opus-5-6 xhigh + gemini-4-neon xhigh + gpt-6.3-astra high`).
 - **Target Release Version:** **`0.9.0`** (`package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`; `PROFILE_WRITER_BUILD` stays `'0.7.0'` for seamless `ProfileSaveV4` compatibility).
 
 ---
