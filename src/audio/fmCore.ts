@@ -61,6 +61,8 @@ export const ALG_CARRIERS: readonly (readonly number[])[] = [
 ];
 
 const CONTROL_PERIOD = 32;
+/** Generous MIDI note / transpose bound. Real pitches stay far inside it. */
+const NOTE_LIMIT = 256;
 const SILENCE = 1e-5;
 const MUSIC_HEADROOM = 0.36;
 const SFX_HEADROOM = 0.5;
@@ -439,10 +441,28 @@ export class FmSynthCore {
       case 'sfxTrigger': {
         const scaled = msg.time * this.sampleRate;
         const at = Number.isFinite(scaled) ? Math.round(scaled) : this.frame;
-        if (at <= this.frame) this.apply(msg, this.frame);
-        else this.enqueueMsg(at, msg);
+        if (at > this.frame) {
+          this.enqueueMsg(at, msg);
+          return;
+        }
+        // Events already queued for this frame were sent first.
+        this.dispatchDue();
+        this.apply(msg, this.frame);
         return;
       }
+    }
+  }
+
+  /** Apply every queued event due at or before the current frame, in FIFO order per frame. */
+  private dispatchDue(): void {
+    while (this.queueSize > 0 && (this.heap[0] as QueuedEvent).frame <= this.frame) {
+      const e = this.popEvent();
+      const { msg, step, sfx, gain, pitch, pan } = e;
+      e.msg = null;
+      e.step = null;
+      e.sfx = null;
+      if (msg) this.apply(msg, this.frame);
+      else if (step && sfx) this.playSfxStep(sfx, step, gain, pitch, pan, this.frame);
     }
   }
 
@@ -639,7 +659,8 @@ export class FmSynthCore {
         if (msg.channel < 0 || msg.channel >= MUSIC_VOICE_COUNT) return;
         const patch = this.patches[msg.patch];
         if (!patch) return;
-        const v = this.voices[msg.channel] as Voice;
+        const v = this.voices[msg.channel];
+        if (!v) return;
         this.startVoice(v, patch, msg.note, msg.velocity, msg.pan ?? 0, 0, '');
         v.generation = msg.generation ?? 0;
         v.offFrame =
@@ -658,7 +679,7 @@ export class FmSynthCore {
       case 'pitch': {
         const v = this.voices[msg.channel];
         if (v && v.active && v.isMusic) {
-          v.note = msg.note;
+          v.note = finiteClamp(msg.note, -NOTE_LIMIT, NOTE_LIMIT, v.note);
           this.updatePitch(v);
         }
         return;
@@ -692,7 +713,7 @@ export class FmSynthCore {
 
   private applyPsgNoise(att: number, divider: number, periodic: boolean, gain: number, pan: number): void {
     const v = this.voices[PSG_MUSIC_CHANNEL] as Voice;
-    const clampedAtt = Math.max(0, Math.min(15, Math.round(att)));
+    const clampedAtt = Math.round(finiteClamp(att, 0, 15, 15));
     if (clampedAtt >= 15) {
       if (v.active) this.deactivateVoice(v);
       v.psgDirect = false;
@@ -702,10 +723,10 @@ export class FmSynthCore {
       v.active = false;
       return;
     }
-    const panC = Math.max(-1, Math.min(1, pan));
+    const panC = finiteClamp(pan, -1, 1, 0);
     const angle = ((panC + 1) * Math.PI) / 4;
     const nextMode: 'white' | 'periodic' = periodic ? 'periodic' : 'white';
-    const nextRate = psgNoiseRate(divider);
+    const nextRate = psgNoiseRate(finiteClamp(divider, 1, Infinity, CLASSIC_PSG_DEFAULT_DIVIDER));
     if (!v.active || v.kind !== 'psg' || !v.psgDirect) {
       if (v.active || v.fadeFrames > 0) {
         v.fadeFromL = v.lastL;
@@ -750,7 +771,7 @@ export class FmSynthCore {
     v.psgAmp = PSG_VOLUME[clampedAtt] as number;
     v.psgEnv = v.psgAmp;
     v.psgGain = 1;
-    const g = Math.max(0, Math.min(1.5, gain)) * Math.SQRT2;
+    const g = finiteClamp(gain, 0, 1.5, CLASSIC_PSG_DEFAULT_GAIN) * Math.SQRT2;
     v.gainL = g * Math.cos(angle);
     v.gainR = g * Math.sin(angle);
   }
@@ -801,8 +822,9 @@ export class FmSynthCore {
     if (idx < 0) return -1;
     const v = this.voices[idx] as Voice;
     // Preserve authored stereo spreads (step.pan !== 0); apply positional event pan only when step.pan === 0.
-    const p = Math.max(-1, Math.min(1, step.pan === 0 ? pan : step.pan));
-    this.startVoice(v, patch, step.note + pitch, step.vel * gain, p, def.priority, def.id);
+    const p = step.pan === 0 ? pan : step.pan;
+    const note = step.note + finiteClamp(pitch, -NOTE_LIMIT, NOTE_LIMIT, 0);
+    this.startVoice(v, patch, note, step.vel * finiteClamp(gain, 0, Infinity, 1), p, def.priority, def.id);
     v.offFrame = now + Math.max(1, Math.round(step.dur * this.sampleRate));
     return idx;
   }
@@ -866,15 +888,15 @@ export class FmSynthCore {
     v.sfxId = sfxId;
     v.priority = priority;
     v.startOrder = ++this.allocCounter;
-    v.note = note;
+    v.note = finiteClamp(note, -NOTE_LIMIT, NOTE_LIMIT, 60);
     v.age = 0;
     v.ctrl = 0;
     const sweep = patch.pitchSweep;
     v.sweepSemis = sweep ? sweep.semitones : 0;
     v.sweepK = sweep && sweep.time > 0 ? Math.exp(-CONTROL_PERIOD / (sweep.time * sr)) : 0;
-    const panC = Math.max(-1, Math.min(1, pan));
+    const panC = finiteClamp(pan, -1, 1, 0);
     const angle = ((panC + 1) * Math.PI) / 4;
-    const vel = Math.max(0, Math.min(1.5, velocity));
+    const vel = finiteClamp(velocity, 0, 1.5, 1);
 
     if (patch.kind === 'fm') {
       v.kind = 'fm';
@@ -1080,20 +1102,7 @@ export class FmSynthCore {
     while (i < n) {
       // Dispatch every event due at or before this sample (sample-accurate).
       this.frame = base + i;
-      while (this.queueSize > 0 && (this.heap[0] as QueuedEvent).frame <= this.frame) {
-        const e = this.popEvent();
-        const msg = e.msg;
-        const step = e.step;
-        const sfx = e.sfx;
-        const gain = e.gain;
-        const pitch = e.pitch;
-        const pan = e.pan;
-        e.msg = null;
-        e.step = null;
-        e.sfx = null;
-        if (msg) this.apply(msg, this.frame);
-        else if (step && sfx) this.playSfxStep(sfx, step, gain, pitch, pan, this.frame);
-      }
+      this.dispatchDue();
       let end = n;
       if (this.queueSize > 0) {
         const next = (this.heap[0] as QueuedEvent).frame - base;
@@ -1322,7 +1331,15 @@ export class FmSynthCore {
 }
 
 function clampGain(g: number): number {
-  return Number.isFinite(g) ? Math.max(0, Math.min(2, g)) : 1;
+  return finiteClamp(g, 0, 2, 1);
+}
+
+/**
+ * Clamp `x` to `[lo, hi]`, or return `fallback` for NaN and ±Infinity. One non-finite voice
+ * parameter would otherwise poison the shared bus and mute every other voice on it.
+ */
+export function finiteClamp(x: number, lo: number, hi: number, fallback: number): number {
+  return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : fallback;
 }
 
 /** tanh soft clip with NaN / ±Infinity guard. Output always in [-1, 1]. */

@@ -294,3 +294,121 @@ it('R3-Opus #2/#4: does not repopulate cache when an in-flight Classic prewarm d
   expect(engine.decodedCacheBytes).toBe(15 * stereoSecond);
   await engine.dispose();
 });
+
+/** An unlocked engine whose fetches and decodes settle by hand. */
+async function heldMusic(options: AudioEngineOptions = CLASSIC_MUSIC_CACHE) {
+  const fetches: { url: string; signal: AbortSignal; respond(): void }[] = [];
+  const decodes: ((buffer: AudioBuffer) => void)[] = [];
+  const h = makeFakeContext({
+    initialState: 'running',
+    decodeAudioData: () => new Promise<AudioBuffer>((resolve) => { decodes.push(resolve); }),
+  });
+  stubWorkletNode();
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    new Promise((resolve, reject) => {
+      const signal = init.signal!;
+      signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      fetches.push({
+        url, signal,
+        respond: () => resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(durations[url] ?? 1) }),
+      });
+    }));
+  const engine = new AudioEngine({
+    ...options, createContext: () => h.ctx, workletUrl: 'stub', sequencerTimers: null,
+  });
+  await engine.unlock();
+  return { engine, h, fetches, decodes };
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+it('BUG-26: blur and focus during a decode reuse the same fetch and AudioBuffer', async () => {
+  const { engine, h, fetches, decodes } = await heldMusic({});
+  engine.setTrackOverride(stages[0], stages[0]);
+  engine.playMusic(stages[0]);
+  fetches[0]!.respond();
+  await settle();
+  expect(decodes).toHaveLength(1);
+
+  await engine.suspendForBlur();
+  await engine.resumeFromBlur();
+  await settle();
+  const buffer = decodedPcm(109);
+  decodes[0]!(buffer);
+  await settle();
+  expect(fetches).toHaveLength(1);
+  expect(decodes).toHaveLength(1);
+  expect(h.sources.map((source) => source.buffer)).toEqual([buffer]);
+  await engine.dispose();
+});
+
+it('BUG-26: one caller aborting does not cancel a fetch another caller still needs', async () => {
+  const { engine, fetches, decodes } = await heldMusic({});
+  engine.setTrackOverride(stages[0], stages[0]);
+  engine.setTrackOverride(stages[1], stages[1]);
+  engine.playMusic(stages[0]);
+  const prewarm = engine.prewarmTrack(stages[0]);
+  expect(fetches).toHaveLength(1);
+
+  engine.playMusic(stages[1]); // drops the foreground caller only
+  expect(fetches[0]!.signal.aborted).toBe(false);
+  fetches[0]!.respond();
+  await settle();
+  decodes[0]!(decodedPcm(109));
+  expect(await prewarm).toBe(true);
+
+  // Nobody else wants S2, so leaving it cancels the download.
+  engine.stopMusic();
+  expect(fetches[1]!.signal.aborted).toBe(true);
+  await engine.dispose();
+});
+
+it('BUG-26: a caller aborted during a pending prefetch neither decodes nor caches', async () => {
+  const { engine, fetches, decodes } = await heldMusic();
+  const [victory] = endings;
+  for (const id of [stages[0], victory]) engine.setTrackOverride(id, id);
+  engine.playMusic(stages[0]);
+  fetches[0]!.respond();
+  await settle();
+  decodes[0]!(decodedPcm(109));
+  await settle();
+  const prefetch = fetches.find((f) => f.url === victory)!;
+  expect(prefetch).toBeDefined();
+
+  engine.playMusic(victory); // waits on the prefetch
+  engine.stopMusic();
+  prefetch.respond();
+  await settle();
+  expect(decodes).toHaveLength(1);
+  expect(engine.decodedCacheKeys).not.toContain(victory);
+  expect(fetches.filter((f) => f.url === victory)).toHaveLength(1);
+  await engine.dispose();
+});
+
+it('BUG-68: a failed Game Over decode still releases the previous stage PCM', async () => {
+  const { engine, h, fetches, decodes } = await heldMusic();
+  const gameover = endings[1];
+  for (const id of [...tracks, gameover]) engine.setTrackOverride(id, id);
+  h.rawCtx.decodeAudioData = async (bytes: ArrayBuffer) => {
+    if (bytes.byteLength === durations[gameover]) throw new Error('corrupt ogg');
+    return decodedPcm(bytes.byteLength);
+  };
+  const pump = async (): Promise<void> => {
+    for (let i = 0; i < 6; i++) {
+      for (const f of fetches) f.respond();
+      await settle();
+    }
+  };
+  engine.playMusic(stages[4]);
+  await pump();
+  expect(engine.decodedCacheBytes).toBe(236 * stereoSecond);
+  engine.playMusic(gameover);
+  await pump();
+  expect(engine.sequencer.isStreaming).toBe(false);
+  expect(engine.getCurrentTrack()).toBe(gameover);
+  expect(engine.decodedCacheBytes).toBe(0);
+  expect(decodes).toHaveLength(0);
+  await engine.dispose();
+});

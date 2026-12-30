@@ -43,7 +43,11 @@ if (scope.AudioWorkletProcessor && scope.registerProcessor) {
 
     constructor() {
       super();
+      // Messages can arrive before the first `process()`. Schedule them on the host clock,
+      // or that block would jump past every delayed step at once.
+      this.core.frame = scope.currentFrame;
       this.port.onmessage = (e: MessageEvent<WorkletInMessage>): void => {
+        if (scope.currentFrame > this.core.frame) this.core.frame = scope.currentFrame;
         this.core.handleMessage(e.data);
       };
     }

@@ -122,3 +122,16 @@ describe('impact articulation', () => {
     expect(fresh.db - bed.db).toBeLessThan(7);
   });
 });
+
+it('BUG-88: the router never emits non-finite pan, gain or pitch', () => {
+  const triggers = new SfxRouter().route([
+    { type: 'player_shot_fired', weapon: 'wpn_seeker', value: Number.NaN, pan: Number.NaN },
+    { type: 'enemy_hit', chain: Number.NaN, xFx: Number.NaN },
+    { type: 'pickup_collected', kind: 'medal', chain: Number.NaN, pan: Number.POSITIVE_INFINITY },
+  ], 1).triggers;
+  expect(triggers.length).toBeGreaterThan(0);
+  for (const t of triggers) {
+    expect([t.gain, t.pitch, t.pan].every(Number.isFinite), t.sfx).toBe(true);
+    expect(Math.abs(t.pan)).toBeLessThanOrEqual(1);
+  }
+});

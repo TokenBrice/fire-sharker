@@ -16,6 +16,7 @@
  *
  * Pure TypeScript (no DOM) so it is shared with the worklet and headless tests.
  */
+import { finiteClamp } from './fmCore';
 import type { AudioSimEvent, DuckSpec, SfxCategory, SfxDef, SfxId, SfxStep } from './types';
 
 /** Backwards-compatible alias — all SFX ids are now unified in canonical `SfxId`. */
@@ -1644,7 +1645,7 @@ export class SfxRouter {
   private resolvePan(def: SfxDef, e: AudioSimEvent): number {
     const hasCenteredStep = def.steps.some((st) => st.pan === 0);
     return e.pan !== undefined
-      ? Math.max(-1, Math.min(1, e.pan))
+      ? finiteClamp(e.pan, -1, 1, 0)
       : hasCenteredStep
         ? panFromXFx(e.xFx)
         : 0;
@@ -1712,9 +1713,9 @@ export class SfxRouter {
     const res = this.result;
     res.triggers.push({
       sfx: id,
-      gain,
-      pitch,
-      pan,
+      gain: finiteClamp(gain, 0, Infinity, 1),
+      pitch: finiteClamp(pitch, -Infinity, Infinity, 0),
+      pan: finiteClamp(pan, -1, 1, 0),
       priority: def.priority,
     });
     if (def.duck) res.ducks.push(def.duck);

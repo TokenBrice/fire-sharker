@@ -14,7 +14,7 @@ import { BGM_CLASSIC_S3, BGM_CLASSIC_S4 } from '@audio/tracks/classic';
 import * as trackLoader from '@audio/tracks/loader';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
-import type { FmTrackDef } from '@audio/types';
+import type { FmTrackDef, WorkletInMessage } from '@audio/types';
 import { flushMicrotasks, makeFakeContext, preloadAllTracks, stubWorkletNode } from './harness';
 
 afterEach(() => {
@@ -804,5 +804,666 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       loadSpy.mockRestore();
       await engine.dispose();
     }
+  });
+});
+
+const okAudio = (bytes = 16): Response =>
+  ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(bytes) }) as unknown as Response;
+
+const pcm = (duration = 60): AudioBuffer =>
+  ({ duration, length: duration * 48_000, numberOfChannels: 2 }) as unknown as AudioBuffer;
+
+const blockedWorklet = () => ({
+  addModule: vi.fn(async () => {
+    throw new Error('worklet blocked');
+  }),
+});
+
+const makeEngine = (h: ReturnType<typeof makeFakeContext>): AudioEngine =>
+  new AudioEngine({ createContext: () => h.ctx, workletUrl: 'stub', sequencerTimers: null });
+
+/** `AudioWorkletNode` stub that keeps its instances so a test can crash or inspect them. */
+function stubTrackedWorkletNode() {
+  const nodes: { onprocessorerror: (() => void) | null; closed: boolean; messages: WorkletInMessage[] }[] = [];
+  vi.stubGlobal(
+    'AudioWorkletNode',
+    class {
+      onprocessorerror: (() => void) | null = null;
+      closed = false;
+      messages: WorkletInMessage[] = [];
+      port = {
+        postMessage: (msg: WorkletInMessage) => this.messages.push(msg),
+        close: () => {
+          this.closed = true;
+        },
+      };
+      constructor() {
+        nodes.push(this);
+      }
+      connect() {}
+      disconnect() {}
+    },
+  );
+  return nodes;
+}
+
+function fakePage(visibilityState: DocumentVisibilityState = 'visible') {
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { visibilityState });
+  return {
+    win,
+    doc,
+    attach: (engine: AudioEngine) => engine.attachLifecycle(win as unknown as Window, doc as unknown as Document),
+    show: (state: DocumentVisibilityState) => {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    },
+  };
+}
+
+describe('BUG-22: Classic streams without a worklet', () => {
+  it.each([false, true])('hands S1 -> clear -> S2 off without recursion (warm cache = %s)', async (warm) => {
+    vi.stubGlobal('fetch', async () => okAudio());
+    const h = makeFakeContext({ audioWorklet: blockedWorklet() });
+    const engine = makeEngine(h);
+    for (const id of ['bgm_classic_s1', 'bgm_classic_clear', 'bgm_classic_s2'] as const) {
+      engine.setTrackOverride(id, { url: `/${id}.ogg`, loop: true });
+    }
+    let screenTrack: 'bgm_classic_s1' | 'bgm_classic_clear' | 'bgm_classic_s2' = 'bgm_classic_s1';
+    const changes: boolean[] = [];
+    engine.onUnlockChange((unlocked) => {
+      changes.push(unlocked);
+      engine.playMusic(screenTrack); // the controller's playScreenMusic()
+    });
+    expect(await engine.unlock()).toBe(true);
+    expect(h.sources).toHaveLength(1);
+
+    for (const [i, next] of (['bgm_classic_clear', 'bgm_classic_s2'] as const).entries()) {
+      if (warm) expect(await engine.prewarmTrack(next)).toBe(true);
+      screenTrack = next;
+      changes.length = 0;
+      expect(() => engine.playMusic(next)).not.toThrow();
+      await flushMicrotasks(20);
+      expect(engine.sequencer.currentTrack).toBe(next);
+      expect(engine.sequencer.state).toBe('playing');
+      expect(engine.isUnlocked).toBe(true);
+      expect(h.sources).toHaveLength(i + 2);
+      expect(h.sources[i]!.stopped).toBe(true);
+      expect(h.sources[i + 1]!.stopped).toBe(false);
+      // A warm handoff never flashes the unlock prompt.
+      expect(changes).toEqual(warm ? [] : [false, true]);
+    }
+    await engine.dispose();
+  });
+});
+
+describe('BUG-23: AudioContext construction failure', () => {
+  it('rejects instead of throwing, then a later gesture builds the graph', async () => {
+    stubWorkletNode();
+    const h = makeFakeContext();
+    let attempts = 0;
+    const engine = new AudioEngine({
+      createContext: () => {
+        if (attempts++ === 0) throw new Error('no audio hardware');
+        return h.ctx;
+      },
+      workletUrl: 'stub',
+      sequencerTimers: null,
+    });
+    let result!: Promise<void>;
+    expect(() => {
+      result = engine.init();
+    }).not.toThrow();
+    await expect(result).rejects.toThrow('no audio hardware');
+    expect(engine.context).toBeNull();
+
+    const gestures = new EventTarget();
+    engine.attachUnlockListeners(gestures);
+    gestures.dispatchEvent(new Event('keydown'));
+    await vi.waitFor(() => expect(engine.isUnlocked).toBe(true));
+    expect(attempts).toBe(2);
+    await engine.dispose();
+  });
+
+  it('closes a context whose graph could not be built', async () => {
+    stubWorkletNode();
+    const broken = makeFakeContext();
+    broken.rawCtx.createDynamicsCompressor = () => {
+      throw new Error('no compressor');
+    };
+    const contexts = [broken, makeFakeContext()];
+    const engine = new AudioEngine({
+      createContext: () => contexts.shift()!.ctx,
+      workletUrl: 'stub',
+      sequencerTimers: null,
+    });
+    await expect(engine.init()).rejects.toThrow('no compressor');
+    expect(broken.rawCtx.state).toBe('closed');
+    expect(engine.context).toBeNull();
+    await expect(engine.init()).resolves.toBeUndefined();
+    await engine.dispose();
+  });
+});
+
+describe('BUG-25: blur while unlock() is pending', () => {
+  it('suspends again when resume() settles in a hidden tab, then plays on focus', async () => {
+    stubWorkletNode();
+    let settleResume!: () => void;
+    let defer = true;
+    const h = makeFakeContext({
+      resumeImpl: (ctx) =>
+        new Promise<void>((resolve) => {
+          settleResume = () => {
+            ctx.state = 'running';
+            resolve();
+          };
+          if (!defer) settleResume();
+        }),
+    });
+    const engine = makeEngine(h);
+    engine.playMusic('bgm_title');
+    const unlocking = engine.unlock();
+    await engine.suspendForBlur();
+    const suspendsBefore = h.suspendCalls;
+
+    settleResume();
+    h.rawCtx.dispatchStateChange();
+    expect(await unlocking).toBe(false);
+    expect(h.suspendCalls).toBe(suspendsBefore + 1);
+    expect(h.rawCtx.state).toBe('suspended');
+    expect(engine.isUnlocked).toBe(false);
+    expect(engine.sequencer.state).toBe('stopped');
+
+    defer = false;
+    await engine.resumeFromBlur();
+    expect(h.rawCtx.state).toBe('running');
+    expect(engine.isUnlocked).toBe(true);
+    expect(engine.sequencer.state).toBe('playing');
+    await engine.dispose();
+  });
+
+  it('does not unlock when the worklet finishes loading in a hidden tab', async () => {
+    stubWorkletNode();
+    let finishModule!: () => void;
+    const h = makeFakeContext({
+      audioWorklet: { addModule: () => new Promise<void>((resolve) => { finishModule = resolve; }) },
+    });
+    const engine = makeEngine(h);
+    engine.playMusic('bgm_title');
+    const unlocking = engine.unlock();
+    await flushMicrotasks();
+    await engine.suspendForBlur();
+    finishModule();
+    expect(await unlocking).toBe(false);
+    expect(engine.isUnlocked).toBe(false);
+    expect(engine.sequencer.state).toBe('stopped');
+    expect(h.rawCtx.state).toBe('suspended');
+    await engine.dispose();
+  });
+});
+
+describe('BUG-26: stream loading limits and disposal', () => {
+  it('clears the load timer when fetch() throws synchronously', async () => {
+    vi.useFakeTimers();
+    stubWorkletNode();
+    vi.stubGlobal('fetch', () => {
+      throw new TypeError('bad URL');
+    });
+    const engine = makeEngine(makeFakeContext());
+    await engine.unlock();
+    engine.setTrackOverride('bgm_classic_s1', '/s1.ogg');
+    const timersBefore = vi.getTimerCount();
+    expect(await engine.prewarmTrack('bgm_classic_s1')).toBe(false);
+    expect(vi.getTimerCount()).toBe(timersBefore);
+    await engine.dispose();
+  });
+
+  it('falls back to FM when decodeAudioData never settles', async () => {
+    vi.useFakeTimers();
+    stubWorkletNode();
+    vi.stubGlobal('fetch', async () => okAudio());
+    let finishDecode!: (buffer: AudioBuffer) => void;
+    const h = makeFakeContext({ decodeAudioData: () => new Promise((resolve) => { finishDecode = resolve; }) });
+    const engine = makeEngine(h);
+    await engine.unlock();
+    preloadAllTracks(engine);
+    engine.setTrackOverride('bgm_classic_s1', '/s1.ogg');
+    engine.playMusic('bgm_classic_s1');
+    await vi.advanceTimersByTimeAsync(STREAM_FETCH_TIMEOUT_MS - 1);
+    expect(engine.sequencer.isStreaming).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(engine.sequencer.state).toBe('playing');
+    expect(engine.sequencer.currentTrack).toBe('bgm_classic_s1');
+
+    // A decode that finishes after the deadline is dropped.
+    finishDecode(pcm());
+    await flushMicrotasks(20);
+    expect(engine.decodedCacheSize).toBe(0);
+    expect(h.sources).toHaveLength(0);
+    await engine.dispose();
+  });
+
+  it('dispose() aborts the worklet fallback fetch and never loads its result', async () => {
+    let signal: AbortSignal | undefined;
+    let respond!: (res: Response) => void;
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => { respond = resolve; });
+    });
+    const createUrl = vi.spyOn(URL, 'createObjectURL');
+    const audioWorklet = blockedWorklet();
+    const engine = new AudioEngine({
+      createContext: () => makeFakeContext({ audioWorklet }).ctx,
+      workletUrl: '/worklet.js',
+      sequencerTimers: null,
+    });
+    const init = engine.init().catch(() => undefined);
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await engine.dispose();
+    expect(signal!.aborted).toBe(true);
+    respond({ ok: true, text: async () => '// late' } as unknown as Response);
+    await init;
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(audioWorklet.addModule).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispose() aborts prewarmTrack() and leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    stubWorkletNode();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    });
+    const engine = makeEngine(makeFakeContext());
+    await engine.unlock();
+    engine.setTrackOverride('bgm_classic_s1', { url: '/s1.ogg', fallbackUrls: ['/s1.m4a'] });
+    const fetches = vi.fn(fetch);
+    vi.stubGlobal('fetch', fetches);
+    const prewarm = engine.prewarmTrack('bgm_classic_s1');
+    await flushMicrotasks();
+    await engine.dispose();
+    expect(await prewarm).toBe(false);
+    expect(signal!.aborted).toBe(true);
+    expect(fetches).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('BUG-67: interrupted contexts recover', () => {
+  it.each(['suspended', 'interrupted'])('re-arms one click when the OS leaves the context %s', async (state) => {
+    stubWorkletNode();
+    const h = makeFakeContext();
+    const engine = makeEngine(h);
+    const gestures = new EventTarget();
+    engine.attachUnlockListeners(gestures);
+    engine.playMusic('bgm_title');
+    await engine.unlock();
+    const changes: boolean[] = [];
+    engine.onUnlockChange((unlocked) => changes.push(unlocked));
+    const unlock = vi.spyOn(engine, 'unlock');
+    gestures.dispatchEvent(new Event('pointerdown'));
+    expect(unlock).not.toHaveBeenCalled(); // disarmed while healthy
+
+    h.rawCtx.state = state as AudioContextState;
+    h.rawCtx.dispatchStateChange();
+    expect(engine.isUnlocked).toBe(false);
+
+    gestures.dispatchEvent(new Event('pointerdown'));
+    expect(await unlock.mock.results[0]!.value).toBe(true);
+    expect(h.rawCtx.state).toBe('running');
+    expect(engine.sequencer.state).toBe('playing');
+    expect(changes).toEqual([true, false, true]);
+    gestures.dispatchEvent(new Event('keydown'));
+    expect(unlock).toHaveBeenCalledTimes(1);
+    await engine.dispose();
+  });
+
+  it('surfaces a rejected focus resume and continues from the paused position after one click', async () => {
+    stubWorkletNode();
+    let reject = false;
+    const h = makeFakeContext({
+      resumeImpl: async (ctx) => {
+        if (reject) throw new Error('interrupted');
+        ctx.state = 'running';
+      },
+    });
+    const engine = makeEngine(h);
+    const gestures = new EventTarget();
+    engine.attachUnlockListeners(gestures);
+    await engine.unlock();
+    engine.playMusic('bgm_title');
+    for (let i = 0; i < 40; i++) {
+      h.rawCtx.currentTime += 0.05;
+      engine.sequencer.tick();
+    }
+    const page = fakePage();
+    page.attach(engine);
+    page.win.dispatchEvent(new Event('blur'));
+    await flushMicrotasks();
+    const position = engine.sequencer.position;
+    expect(position).toBeGreaterThan(4);
+
+    reject = true;
+    page.win.dispatchEvent(new Event('focus'));
+    await flushMicrotasks(20);
+    expect(engine.isUnlocked).toBe(false);
+    expect(engine.sequencer.state).toBe('paused');
+
+    reject = false;
+    gestures.dispatchEvent(new Event('pointerdown'));
+    await flushMicrotasks(20);
+    expect(engine.isUnlocked).toBe(true);
+    expect(engine.sequencer.state).toBe('playing');
+    expect(engine.sequencer.position).toBeGreaterThanOrEqual(position);
+    await engine.dispose();
+  });
+
+  it('retries on the next focus and coalesces the visibility + focus pair', async () => {
+    stubWorkletNode();
+    const h = makeFakeContext();
+    const engine = makeEngine(h);
+    await engine.unlock();
+    engine.playMusic('bgm_title');
+    const page = fakePage();
+    page.attach(engine);
+    page.show('hidden');
+    await flushMicrotasks();
+    expect(h.rawCtx.state).toBe('suspended');
+    const resumes = h.resumeCalls;
+    page.show('visible');
+    page.win.dispatchEvent(new Event('focus'));
+    await flushMicrotasks(20);
+    expect(h.resumeCalls).toBe(resumes + 1);
+    expect(engine.sequencer.state).toBe('playing');
+
+    h.rawCtx.state = 'suspended';
+    h.rawCtx.dispatchStateChange();
+    expect(engine.isUnlocked).toBe(false);
+    page.win.dispatchEvent(new Event('focus'));
+    await flushMicrotasks(20);
+    expect(engine.isUnlocked).toBe(true);
+    await engine.dispose();
+  });
+
+  it('starts blurred in a background tab and does not spend worklet retries on focus', async () => {
+    stubWorkletNode();
+    const h = makeFakeContext({ initialState: 'running' });
+    const engine = makeEngine(h);
+    const page = fakePage('hidden');
+    engine.playMusic('bgm_title');
+    const init = engine.init();
+    page.attach(engine);
+    await init;
+    await flushMicrotasks();
+    expect(h.rawCtx.state).toBe('suspended');
+    expect(engine.isUnlocked).toBe(false);
+    page.show('visible');
+    await flushMicrotasks(20);
+    expect(engine.isUnlocked).toBe(true);
+    expect(engine.sequencer.state).toBe('playing');
+    await engine.dispose();
+
+    const audioWorklet = blockedWorklet();
+    const locked = makeFakeContext({ audioWorklet, resumeImpl: async () => undefined });
+    const lockedEngine = makeEngine(locked);
+    await lockedEngine.init().catch(() => undefined);
+    const lockedPage = fakePage();
+    lockedPage.attach(lockedEngine);
+    for (let i = 0; i < 5; i++) {
+      lockedPage.win.dispatchEvent(new Event('focus'));
+      await flushMicrotasks(20);
+    }
+    expect(audioWorklet.addModule).toHaveBeenCalledTimes(1);
+    await lockedEngine.dispose();
+  });
+});
+
+describe('BUG-68: worklet crash, closed context, overrides and lazy tracks', () => {
+  it('rebuilds a crashed processor, keeps the FM position, and gives up after repeated crashes', async () => {
+    const nodes = stubTrackedWorkletNode();
+    const addModule = vi.fn(async () => {});
+    const h = makeFakeContext({ audioWorklet: { addModule } });
+    const engine = makeEngine(h);
+    await engine.unlock();
+    engine.playMusic('bgm_title');
+    for (let i = 0; i < 40; i++) {
+      h.rawCtx.currentTime += 0.05;
+      engine.sequencer.tick();
+    }
+    nodes[0]!.onprocessorerror!();
+    const position = engine.sequencer.position;
+    expect(position).toBeGreaterThan(4);
+    await flushMicrotasks(20);
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]!.closed).toBe(true);
+    expect(addModule).toHaveBeenCalledTimes(1); // the scope already has the processor
+    expect(engine.isUnlocked).toBe(true);
+    expect(engine.sequencer.state).toBe('playing');
+    expect(engine.sequencer.position).toBeGreaterThanOrEqual(position);
+    for (let i = 0; i < 40; i++) {
+      h.rawCtx.currentTime += 0.05;
+      engine.sequencer.tick();
+    }
+    expect(nodes[1]!.messages.some((m) => m.type === 'batch' && m.messages.some((n) => n.type === 'noteOn'))).toBe(true);
+
+    nodes[1]!.onprocessorerror!();
+    await flushMicrotasks(20);
+    nodes[2]!.onprocessorerror!();
+    await flushMicrotasks(20);
+    expect(nodes).toHaveLength(3);
+    expect(engine.isUnlocked).toBe(false);
+    await engine.dispose();
+  });
+
+  it('dispose() closes the worklet port', async () => {
+    const nodes = stubTrackedWorkletNode();
+    const engine = makeEngine(makeFakeContext());
+    await engine.init();
+    await engine.dispose();
+    expect(nodes[0]!.closed).toBe(true);
+    expect(nodes[0]!.onprocessorerror).toBeNull();
+  });
+
+  it('builds a new context after the host closes the old one', async () => {
+    const nodes = stubTrackedWorkletNode();
+    const contexts = [makeFakeContext({ currentTime: 500 }), makeFakeContext({ currentTime: 0 })];
+    const [first, second] = contexts;
+    const engine = new AudioEngine({
+      createContext: () => contexts.shift()!.ctx,
+      workletUrl: 'stub',
+      sequencerTimers: null,
+    });
+    const gestures = new EventTarget();
+    engine.attachUnlockListeners(gestures);
+    await engine.unlock();
+    engine.playMusic('bgm_title');
+    engine.playUi('ui_nav');
+
+    first!.rawCtx.state = 'closed';
+    first!.rawCtx.dispatchStateChange();
+    expect(engine.isUnlocked).toBe(false);
+    gestures.dispatchEvent(new Event('keydown'));
+    await flushMicrotasks(20);
+    expect(engine.context).toBe(second!.ctx);
+    expect(nodes[0]!.closed).toBe(true);
+    expect(engine.isUnlocked).toBe(true);
+    expect(engine.sequencer.state).toBe('playing');
+    // The new clock starts at zero, so old SFX cooldowns must not carry over.
+    nodes[1]!.messages.length = 0;
+    engine.playUi('ui_nav');
+    expect(nodes[1]!.messages).toMatchObject([{ type: 'sfxTrigger', sfx: 'ui_nav' }]);
+    await engine.dispose();
+  });
+
+  it('sanitizes loop points before they reach the source node', async () => {
+    stubWorkletNode();
+    vi.stubGlobal('fetch', async () => okAudio());
+    const h = makeFakeContext();
+    const engine = makeEngine(h);
+    await engine.unlock();
+    engine.setTrackOverride('bgm_classic_s1', { url: '/s1.ogg', loop: true, loopStartSec: -3, loopEndSec: Number.NaN });
+    engine.setTrackOverride('bgm_classic_s2', { url: '/s2.ogg', loop: true, loopStartSec: 10, loopEndSec: 900 });
+    engine.playMusic('bgm_classic_s1');
+    await flushMicrotasks(20);
+    engine.playMusic('bgm_classic_s2');
+    await flushMicrotasks(20);
+    expect(h.sources.map((s) => [s.loopStart, s.loopEnd])).toEqual([[0, 0], [10, 60]]);
+    await engine.dispose();
+  });
+
+  it('setTrackOverride() leaves a Refit arrangement and paused music alone', async () => {
+    stubWorkletNode();
+    vi.stubGlobal('fetch', async () => okAudio());
+    const h = makeFakeContext();
+    const engine = makeEngine(h);
+    await engine.unlock();
+    preloadAllTracks(engine);
+    engine.playMusic('bgm_sector1', 'refit');
+    h.rawCtx.currentTime += 1;
+    engine.sequencer.tick();
+    const refitPosition = engine.sequencer.position;
+    expect(refitPosition).toBeGreaterThan(0);
+    engine.setTrackOverride('bgm_sector1', '/sector1.ogg');
+    expect(engine.sequencer.matches('bgm_sector1', 'refit')).toBe(true);
+    expect(engine.sequencer.position).toBe(refitPosition);
+    expect(engine.sequencer.isStreaming).toBe(false);
+
+    engine.playMusic('bgm_sector1');
+    await flushMicrotasks(20);
+    h.rawCtx.currentTime += 5;
+    engine.pauseMusic();
+    // Same source kind: swap in place and keep the offset.
+    engine.setTrackOverride('bgm_sector1', '/remaster.ogg');
+    await flushMicrotasks(20);
+    expect(engine.sequencer.state).toBe('paused');
+    expect(engine.streamOffsetSec).toBeCloseTo(5, 6);
+    expect(h.sources).toHaveLength(1);
+    engine.resumeMusic();
+    await flushMicrotasks(20);
+    expect(h.sources).toHaveLength(2);
+    expect(h.sources[1]!.startArgs).toEqual([[0, 5]]);
+    expect(engine.decodedCacheKeys).toContain('/remaster.ogg');
+
+    // Back to FM while paused: still paused, and resume plays the FM score.
+    engine.pauseMusic();
+    engine.setTrackOverride('bgm_sector1', null);
+    expect(engine.sequencer.state).toBe('paused');
+    engine.resumeMusic();
+    expect(engine.sequencer.state).toBe('playing');
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(h.sources).toHaveLength(2);
+    await engine.dispose();
+  });
+
+  it('setTrackOverride() starts the wanted Classic track when there is no worklet', async () => {
+    vi.stubGlobal('fetch', async () => okAudio());
+    const h = makeFakeContext({ audioWorklet: blockedWorklet() });
+    const engine = makeEngine(h);
+    engine.playMusic('bgm_classic_s1');
+    expect(await engine.unlock()).toBe(false);
+    engine.setTrackOverride('bgm_classic_s1', '/s1.ogg');
+    await flushMicrotasks(20);
+    expect(h.sources).toHaveLength(1);
+    expect(engine.isUnlocked).toBe(true);
+    await engine.dispose();
+  });
+
+  it('contains a throw from play() after a lazy track load', async () => {
+    stubWorkletNode();
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const engine = makeEngine(makeFakeContext());
+    try {
+      await engine.unlock();
+      const play = vi.spyOn(engine.sequencer, 'play').mockImplementation(() => {
+        throw new Error('bad score');
+      });
+      vi.spyOn(trackLoader, 'peekLoadedTrack').mockReturnValue(undefined);
+      vi.spyOn(trackLoader, 'loadTrackDef').mockResolvedValue(BGM_SECTOR2);
+      engine.playMusic('bgm_sector2');
+      await vi.waitFor(() => expect(play).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      await engine.dispose();
+    }
+  });
+});
+
+describe('BUG-88: gesture and stream-end edges', () => {
+  const tap = (target: EventTarget): void => {
+    for (const type of ['pointerdown', 'touchend', 'mousedown']) target.dispatchEvent(new Event(type));
+  };
+
+  it('one mobile tap spends one worklet attempt', async () => {
+    const audioWorklet = blockedWorklet();
+    const engine = makeEngine(makeFakeContext({ audioWorklet }));
+    const gestures = new EventTarget();
+    engine.attachUnlockListeners(gestures);
+    for (let taps = 1; taps <= 3; taps++) {
+      gestures.dispatchEvent(new Event('pointerdown'));
+      await flushMicrotasks(20); // the first attempt has already failed when the finger lifts
+      gestures.dispatchEvent(new Event('touchend'));
+      gestures.dispatchEvent(new Event('mousedown'));
+      await flushMicrotasks(20);
+      expect(audioWorklet.addModule).toHaveBeenCalledTimes(taps);
+    }
+    await engine.dispose();
+  });
+
+  it('still resumes on touchend when pointerdown carried no user activation', async () => {
+    stubWorkletNode();
+    let activated = false;
+    const h = makeFakeContext({
+      resumeImpl: async (ctx) => {
+        if (activated) ctx.state = 'running';
+        else throw new DOMException('no activation', 'NotAllowedError');
+      },
+    });
+    const engine = makeEngine(h);
+    const gestures = new EventTarget();
+    engine.attachUnlockListeners(gestures);
+    gestures.dispatchEvent(new Event('pointerdown'));
+    await flushMicrotasks(20);
+    expect(engine.isUnlocked).toBe(false);
+    activated = true;
+    gestures.dispatchEvent(new Event('touchend'));
+    await flushMicrotasks(20);
+    expect(engine.isUnlocked).toBe(true);
+    tap(gestures); // disarmed again
+    expect(h.resumeCalls).toBe(2);
+    await engine.dispose();
+  });
+
+  it('keeps music that a stream onended callback started', async () => {
+    stubWorkletNode();
+    vi.stubGlobal('fetch', async () => okAudio());
+    const h = makeFakeContext();
+    const engine = makeEngine(h);
+    await engine.unlock();
+    preloadAllTracks(engine);
+    engine.setTrackOverride('bgm_sector1', { url: '/sector1.ogg', loop: true });
+    expect(await engine.prewarmTrack('bgm_sector1')).toBe(true);
+    engine.setTrackOverride('bgm_victory', {
+      url: '/victory.ogg',
+      loop: false,
+      onended: () => engine.playMusic('bgm_sector1'),
+    });
+    engine.playMusic('bgm_victory');
+    await flushMicrotasks(20);
+    h.sources[0]!.onended!();
+    await flushMicrotasks(20);
+    expect(engine.getCurrentTrack()).toBe('bgm_sector1');
+    expect(engine.sequencer.currentTrack).toBe('bgm_sector1');
+    expect(engine.sequencer.state).toBe('playing');
+    // Started once, by the callback, and not stopped or relaunched by the track-end handler.
+    expect(h.sources).toHaveLength(2);
+    expect(h.sources[1]!.stopped).toBe(false);
+    await engine.dispose();
   });
 });

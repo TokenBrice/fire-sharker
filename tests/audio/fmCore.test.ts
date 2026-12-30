@@ -720,3 +720,84 @@ describe('Phase 3 FM/PSG DSP hardening regressions (N20-1, N20-2, N20-4, N20-5, 
     expect(p10Core.voices[0]!.released).toBe(true);
   });
 });
+
+describe('BUG-24: worklet clock before the first process()', () => {
+  it('schedules delayed SFX steps against currentFrame, not frame 0', async () => {
+    type Processor = {
+      port: { onmessage(event: { data: WorkletInMessage }): void };
+      process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
+    };
+    const register = vi.fn<(_name: string, _ctor: new () => Processor) => void>();
+    vi.resetModules();
+    vi.stubGlobal('AudioWorkletProcessor', class { port = {}; });
+    vi.stubGlobal('sampleRate', SR);
+    vi.stubGlobal('currentFrame', 48_000);
+    vi.stubGlobal('registerProcessor', register);
+    try {
+      await import('@audio/fmWorklet');
+      const processor = new register.mock.calls[0]![1]();
+      const core = (processor as unknown as { core: FmSynthCore }).core;
+      expect(core.frame).toBe(48_000);
+
+      vi.stubGlobal('currentFrame', 96_000); // the host kept running before the first message
+      processor.port.onmessage({
+        data: { type: 'sfxTrigger', time: 0, sfx: 'shield_shatter', gain: 1, pitch: 0, pan: 0 },
+      });
+      const delayed = SFX_BANK.shield_shatter.steps.filter((step) => step.at > 0).length;
+      expect(delayed).toBeGreaterThan(0);
+      expect(core.pendingEvents).toBe(delayed);
+      const started = core.voices.filter((v) => v.active);
+      expect(started).toHaveLength(SFX_BANK.shield_shatter.steps.length - delayed);
+      for (const v of started) expect(v.offFrame).toBeGreaterThan(96_000);
+
+      processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
+      expect(core.pendingEvents).toBe(delayed);
+      for (const v of started) expect(v.released).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('BUG-88: FIFO dispatch and non-finite parameters', () => {
+  it('applies events queued for the current frame before a later immediate message', () => {
+    const core = makeCore();
+    core.handleMessage({ type: 'noteOn', time: 128 / SR, channel: 0, patch: 'bass_slap', note: 45, velocity: 1 });
+    core.render(128);
+    expect(core.pendingEvents).toBe(1);
+    // Sent after the note-on, so it must release that note rather than run before it.
+    core.handleMessage({ type: 'noteOff', time: 0, channel: 0 });
+    expect(core.pendingEvents).toBe(0);
+    expect(core.voices[0]).toMatchObject({ active: true, note: 45, released: true });
+  });
+
+  it.each(['pan', 'gain', 'pitch'] as const)('a NaN SFX %s does not mute the other voices on the bus', (param) => {
+    const core = makeCore();
+    core.triggerSfx('shield_shatter');
+    core.handleMessage({ type: 'sfxTrigger', time: 0, sfx: 'ui_nav', gain: 1, pitch: 0, pan: 0, [param]: Number.NaN });
+    const s = stats(renderFrames(core, 4096, 'sfx'));
+    expect(s.finite).toBe(true);
+    expect(s.rms).toBeGreaterThan(0.005);
+    for (const v of core.voices) {
+      expect([v.gainL, v.gainR, v.note, v.lastL, v.lastR].every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('non-finite music and PSG parameters keep the music bus audible', () => {
+    const core = makeCore();
+    core.noteOn(0, 'bass_slap', 45, 1);
+    const bad = Number.NaN;
+    core.handleMessage({ type: 'noteOn', time: 0, channel: 1, patch: 'bass_slap', note: bad, velocity: bad, pan: bad });
+    core.handleMessage({ type: 'pitch', time: 0, channel: 1, note: bad });
+    core.handleMessage({ type: 'psgNoise', time: 0, att: 2, divider: bad, gain: bad, pan: bad });
+    expect(() => {
+      core.handleMessage({ type: 'noteOn', time: 0, channel: bad, patch: 'bass_slap', note: 45, velocity: 1 });
+    }).not.toThrow();
+    const s = stats(renderFrames(core, 4096));
+    expect(s.finite).toBe(true);
+    expect(s.rms).toBeGreaterThan(0.005);
+    for (const v of core.voices) {
+      expect([v.gainL, v.gainR, v.note, v.lastL, v.lastR].every(Number.isFinite)).toBe(true);
+    }
+  });
+});
