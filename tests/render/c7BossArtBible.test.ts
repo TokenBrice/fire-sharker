@@ -455,6 +455,12 @@ describe('boss_c7_bomber_trio v0.8 rig (render-only, behind ?v8art=1)', () => {
           partAlive: (id) => wreckAge < 0 && alive.includes(id),
           partInfo: info,
           bossVx: () => o.vx ?? 0.45 * Math.sin(t / 40),
+          setPartFrame: (partId, frame) => {
+            if (partId === WL || partId === WR) {
+              expect(known.has(frame), frame).toBe(true);
+              frames.add(frame);
+            }
+          },
         };
         v8C7Overlay(st, out);
         for (const q of out) {
@@ -462,7 +468,6 @@ describe('boss_c7_bomber_trio v0.8 rig (render-only, behind ?v8art=1)', () => {
           expect(Number.isFinite(q.x) && Number.isFinite(q.y) && q.alpha >= 0 && q.alpha <= 1, q.id).toBe(true);
           seen.add(q.id.replace(/_(d0)?\d+$/, ''));
         }
-        for (const p of BOSS_C7_VISUAL_SPEC.parts.slice(0, 2)) frames.add(p.liveSpriteId);
       }
     };
     const all = [WL, WR, TL, TR];
