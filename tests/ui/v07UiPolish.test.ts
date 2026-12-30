@@ -24,7 +24,7 @@ import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weapon
 import { practiceBuildLabel } from '@ui/buildModel';
 import { COMBAT_CONTROL_LABELS, sortieModeTag, stageWord } from '@ui/format';
 import { CombatFrame } from '@ui/hud/CombatFrame';
-import { Icon } from '@ui/kit';
+import { Icon, ICON_NAMES } from '@ui/kit';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { COMBAT_CONTROLS, ControlsOverlay, OptionsOverlay } from '@ui/overlays/OptionsOverlay';
@@ -283,9 +283,10 @@ describe('zero retired vocabulary in rendered markup (copy, classes, ids, icons)
   it('the icon set carries no retired glyphs (`overhaul` replaces `hammer`)', () => {
     const c = mount(createElement(Icon, { name: 'overhaul', size: 12 }));
     expect(c.querySelector('svg.fs-icon')).not.toBeNull();
-    const kitSrc = readFileSync(resolve(__dirname, '../../src/ui/kit.tsx'), 'utf8');
-    const icons = kitSrc.slice(kitSrc.indexOf('const ICONS = {'), kitSrc.indexOf('} as const;', kitSrc.indexOf('const ICONS = {')));
-    expect(icons).not.toMatch(/^\s{2}(hammer|hangar|craft|wingman|duo):/m);
+    expect(ICON_NAMES).toContain('overhaul');
+    for (const retired of ['hammer', 'hangar', 'craft', 'wingman', 'duo']) {
+      expect(ICON_NAMES).not.toContain(retired);
+    }
   });
 });
 

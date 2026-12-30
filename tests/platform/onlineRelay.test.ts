@@ -2,10 +2,13 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once, on } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
+import { CODE_TO_DRAFT_ACTION } from '@content/v07SimTypes';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { OnlineRoom, WATCHDOG_MS as CLIENT_WATCHDOG_MS } from '@platform/onlineRoom';
 import {
+  GRACE_MS,
   IDLE_LOBBY_TTL_MS,
   RELAY_WEAPONS,
   WATCHDOG_MS,
@@ -30,15 +33,28 @@ beforeEach(async () => {
   url = 'ws://127.0.0.1:' + address.port + '/coop';
 });
 afterEach(async () => {
-  for (const socket of sockets) socket.terminate();
+  roomsHandle.close();
+  const closed = [...sockets].map(async (socket) => {
+    if (socket.readyState === WebSocket.CLOSED) return;
+    const done = once(socket, 'close');
+    socket.terminate();
+    await done;
+  });
+  await Promise.all([...closed, closeServer(server)]);
+  for (const socket of sockets) expect(socket.readyState).toBe(WebSocket.CLOSED);
   sockets.clear();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
 });
+
+async function closeServer(target: ReturnType<typeof createServer>) {
+  await new Promise<void>((resolve, reject) => target.close((err) => err ? reject(err) : resolve()));
+  expect(target.listening).toBe(false);
+  expect(target.listenerCount('upgrade')).toBe(0);
+}
 
 async function peer(hello: object, targetUrl = url) {
   const socket = new WebSocket(targetUrl);
   sockets.add(socket);
-  const stream = on(socket, 'message');
+  const stream = on(socket, 'message', { close: ['close'] });
   await once(socket, 'open');
   const send = (m: object) => socket.send(JSON.stringify(m));
   send({ type: 'hello', version: 'test', ...hello });
@@ -74,7 +90,9 @@ it('reserves both seats, rejects other builds, and restores unacknowledged input
   expect(await host.read('event')).toMatchObject({ id: 1, pilot: 1, tick: 0 });
   guest.socket.terminate();
   await once(guest.socket, 'close');
+  expect(await host.read('state')).toMatchObject({ connected: [true, false] });
   host.send({ type: 'input', seq: 1, tick: 0, mask: 8 });
+  expect(await host.read('event')).toMatchObject({ id: 2, mask: 8 });
   const resumed = await peer({ code, token, cursor: 0 });
   expect(await resumed.read('seat')).toMatchObject({ pilot: 1, received: 1 });
   expect(await resumed.read('event')).toMatchObject({ id: 1, mask: 4 });
@@ -124,12 +142,49 @@ it.each([
 });
 
 async function waitUntil(predicate: () => boolean, timeoutMs = 1000) {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('Timed out waiting for condition');
+    if (performance.now() > deadline) throw new Error('Timed out waiting for condition');
     await new Promise((r) => setTimeout(r, 5));
   }
 }
+
+it('round-trips every draft action through OnlineRoom and uses the same watchdog and reconnect grace', async () => {
+  expect(CLIENT_WATCHDOG_MS).toBe(WATCHDOG_MS);
+  const callbacks = { changed: vi.fn(), launch: vi.fn(), draftAvailable: vi.fn(), ended: vi.fn() };
+  const host = new OnlineRoom(url, 'test', '', 'core', callbacks);
+  let guest: OnlineRoom | undefined;
+  try {
+    host.connect();
+    await waitUntil(() => host.view.status === 'lobby');
+    guest = new OnlineRoom(url, 'test', host.view.code, 'core', callbacks);
+    guest.connect();
+    await waitUntil(() => guest?.view.status === 'lobby');
+    host.ready('wpn_spread', true);
+    guest.ready('wpn_beam', true);
+    await waitUntil(() => !host.blocked && guest?.blocked === false);
+
+    // Exercise both private draft validators over the wire, including the sender's echo.
+    for (const action of CODE_TO_DRAFT_ACTION) {
+      callbacks.draftAvailable.mockClear();
+      host.pick(0, action);
+      await waitUntil(() => callbacks.draftAvailable.mock.calls.length === 2);
+      for (const room of [host, guest]) {
+        expect(room.takeDrafts(0)).toMatchObject([{ pilot: 0, action }]);
+      }
+    }
+
+    vi.spyOn(Date, 'now').mockReturnValue(clock);
+    roomsHandle.close();
+    await waitUntil(() => host.view.status === 'reconnecting' && guest?.view.status === 'reconnecting');
+    expect(host.view.reconnectUntil).toBe(clock + GRACE_MS);
+    expect(callbacks.ended).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+    guest?.close(false);
+    host.close(false);
+  }
+});
 
 it('immediately drops unstarted empty rooms on close and sweeps finished disconnected rooms', async () => {
   // Unstarted empty room drops immediately when sole pilot closes.
@@ -153,8 +208,9 @@ it('immediately drops unstarted empty rooms on close and sweeps finished disconn
   }
   host.send({ type: 'finished', tick: 100, finalStateHash: 7 });
   guest.send({ type: 'finished', tick: 100, finalStateHash: 7 });
-  await host.read('state');
+  // Wait for both completion messages to reach the relay before disconnecting either pilot.
   await guest.read('state');
+  expect(await guest.read('state')).toMatchObject({ finished: [true, true] });
   host.socket.terminate();
   await once(host.socket, 'close');
   expect(roomsHandle.roomCount()).toBe(1);
@@ -187,13 +243,16 @@ it('expires idle connected unstarted lobbies after IDLE_LOBBY_TTL_MS', async () 
 it('allows tokenless lobby refresh reclaim before start and blocks it after start', async () => {
   const host = await peer({});
   const { code } = await host.read('seat');
-  host.send({ type: 'ready', weapon: 'wpn_chakram', autofire: true });
   await host.read('state');
+  host.send({ type: 'ready', weapon: 'wpn_chakram', autofire: true });
+  expect(await host.read('state')).toMatchObject({ ready: [{ weapon: 'wpn_chakram' }, null] });
 
   const guest = await peer({ code });
   const { token: oldToken } = await guest.read('seat');
+  expect(await host.read('state')).toMatchObject({ connected: [true, true] });
   guest.socket.terminate();
   await once(guest.socket, 'close');
+  expect(await host.read('state')).toMatchObject({ connected: [true, false] });
   expect(roomsHandle.roomCount()).toBe(1);
 
   // Guest refreshes in the lobby without a token and reclaims pilot 1 with a fresh token.
@@ -213,6 +272,7 @@ it('allows tokenless lobby refresh reclaim before start and blocks it after star
   }
   refreshed.socket.terminate();
   await once(refreshed.socket, 'close');
+  expect(await host.read('state')).toMatchObject({ connected: [true, false] });
   const hijack = await peer({ code });
   expect((await hijack.read('end')).reason).toMatch(/seats are taken/);
 });
@@ -272,12 +332,12 @@ it('rejects binary WebSocket frames with 1008 and enforces maxSockets with HTTP 
     await once(first, 'open');
 
     const overflow = new WebSocket(cappedUrl, { headers: { origin: 'https://allowed.example' } });
-    const [_req, res] = await once(overflow, 'unexpected-response');
-    expect((res as { statusCode?: number }).statusCode).toBe(503);
+    sockets.add(overflow);
+    await expect(once(overflow, 'open')).rejects.toThrow('Unexpected server response: 503');
     first.terminate();
   } finally {
     cappedRooms.close();
-    await new Promise<void>((resolve) => cappedServer.close(() => resolve()));
+    await closeServer(cappedServer);
   }
 });
 

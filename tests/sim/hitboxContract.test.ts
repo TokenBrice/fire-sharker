@@ -194,6 +194,8 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
     let pilotHitboxCalls = 0;
     const hitRInits: string[] = [];
     const visit = (node: ts.Node): void => {
+      // An unrelated call can wrap a collision predicate or a hitbox read.
+      ts.forEachChild(node, visit);
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'pilotHitboxRadiusFx') {
         pilotHitboxCalls += 1;
       }
@@ -227,7 +229,6 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
         expect(usesLiteral, `${at} literal radius`).toBe(false);
         checked.push(at);
       }
-      ts.forEachChild(node, visit);
     };
     visit(sf);
     // 4 hitbox reads: the push-out pad, the Ramming Prow dash sweep, the ordnance blast test and the Step 7 core-hitbox pass.

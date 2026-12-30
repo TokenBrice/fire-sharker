@@ -5,7 +5,6 @@
 // past a small tolerance, pin every emitter / linked-mount offset to the drawn sockets in `V8_UNIT_RIGS`, and assert
 // zero timeline events have their spawn lead-in capped by `atTick` / `atScrollPx`.
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_SECTORS } from '@content/classic';
 import { ENEMIES } from '@content/enemies';
@@ -13,10 +12,10 @@ import { ENEMY_ART_GEOMETRY, SHOT_HIT_FACTOR_BPS } from '@content/enemyHitGeomet
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { EnemyId, LinkedTurretMountDef } from '@content/types';
 import { resolveSectorDef } from '@content/types';
+import { V8_UNIT_RIGS } from '@render/sprites/v8Packs';
 import { spawnLeadIn } from '@sim/systems/timeline';
 import type { WorldState } from '@sim/state/world';
 import {
-  ROOT,
   SHOT_HIT_FACTOR_BPS as TOOL_FACTOR_BPS,
   TABLE_PATH,
   checkTableStatus,
@@ -134,18 +133,13 @@ describe('v0.8 R2 enemy hit geometry table', () => {
 type Px = readonly [number, number];
 type RigSocketKey = 'turretRings' | 'linkedSockets' | 'muzzleSockets';
 
-/** `V8_UNIT_RIGS` socket lists parsed from the render source (tests may read it; content may not import it). */
-function rigSockets(enemyId: string, key: RigSocketKey): Px[] {
-  const src = readFileSync(path.join(ROOT, 'src', 'render', 'sprites', 'v8Packs.ts'), 'utf8');
-  const start = src.indexOf(`  ${enemyId}: {`, src.indexOf('export const V8_UNIT_RIGS'));
-  expect(start, `${enemyId} rig`).toBeGreaterThan(0);
-  const nextEnemy = src.indexOf('\n  enemy_', start + 1);
-  const endObj = src.indexOf('\n};', start + 1);
-  const stop = nextEnemy > 0 && nextEnemy < endObj ? nextEnemy : endObj;
-  const body = src.slice(start, stop);
-  const m = new RegExp(`${key}: \\[((?:\\[-?\\d+, -?\\d+\\],? ?)+)\\]`).exec(body);
-  expect(m, `${enemyId} ${key}`).not.toBeNull();
-  return [...m![1]!.matchAll(/\[(-?\d+), (-?\d+)\]/g)].map((g) => [Number(g[1]), Number(g[2])] as const);
+function rigSockets(enemyId: EnemyId, key: RigSocketKey): readonly Px[] {
+  const sockets = V8_UNIT_RIGS[enemyId]?.[key];
+  if (!sockets?.length) throw new Error(`Missing ${enemyId} ${key}`);
+  for (const [x, y] of sockets) {
+    expect(Number.isInteger(x) && Number.isInteger(y), `${enemyId} ${key} (${x}, ${y})`).toBe(true);
+  }
+  return sockets;
 }
 
 function hasSocket(sockets: readonly Px[], xFx: number, yFx: number): boolean {
@@ -202,7 +196,7 @@ describe('v0.8 R1/R2 per-emitter bullet origins', () => {
   });
 
   it('linked landship / cruiser pods sit on their hull rig sockets everywhere they are authored', () => {
-    const sockets: Partial<Record<EnemyId, Px[]>> = {
+    const sockets: Partial<Record<EnemyId, readonly Px[]>> = {
       enemy_heavy_landship: rigSockets('enemy_heavy_landship', 'linkedSockets'),
       enemy_heavy_cruiser: rigSockets('enemy_heavy_cruiser', 'linkedSockets'),
     };

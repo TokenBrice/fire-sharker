@@ -196,6 +196,7 @@ const ICONS = {
   ),
 } as const;
 
+export const ICON_NAMES = Object.keys(ICONS) as readonly (keyof typeof ICONS)[];
 export type IconName = keyof typeof ICONS;
 
 export function Icon(p: { readonly name: IconName; readonly size?: number; readonly className?: string; readonly title?: string }) {

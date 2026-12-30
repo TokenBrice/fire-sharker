@@ -2,9 +2,6 @@ import { test, expect, type Page } from '@playwright/test';
 import { decodeReplayJson } from '../../src/sim/replay';
 import { generateGoldenReplayJson, GOLDEN_REPLAY_SEED } from '../sim/bots/sector1Bots';
 
-const GOLDEN_JSON = generateGoldenReplayJson(GOLDEN_REPLAY_SEED);
-const GOLDEN_REPLAY = decodeReplayJson(GOLDEN_JSON);
-
 function attachStrictCollectors(page: Page) {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
@@ -32,6 +29,8 @@ function attachStrictCollectors(page: Page) {
 
 test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
   test('v0.1a-G1: browser replay matches Node golden finalStateHash bit-identically', async ({ page }) => {
+    const GOLDEN_JSON = generateGoldenReplayJson(GOLDEN_REPLAY_SEED);
+    const GOLDEN_REPLAY = decodeReplayJson(GOLDEN_JSON);
     const collectors = attachStrictCollectors(page);
 
     await page.goto('/');
