@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, rgbToHsv } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const RAW = join(REPO_ROOT, 'agents/graphics-review/captures/w8-q2-raw');
 const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s4.json'), 'utf8'));
@@ -63,6 +64,7 @@ for (let v = 0; v < 4; v++) {
   tileImgs.push(makeSandVariant(v));
 }
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 for (const spec of PAIRS) {
   const dir = join(RAW, spec.cacheKey);
   const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
@@ -185,4 +187,5 @@ if (pv > 0) {
   mkdirSync(dir, { recursive: true });
   writePng(join(dir, 'core_s4-kit-3x.png'), scaleNearest(sheet, 3));
   writePng(join(dir, 'core_s4-materials-3x.png'), scaleNearest(matSheet, 3));
+}
 }

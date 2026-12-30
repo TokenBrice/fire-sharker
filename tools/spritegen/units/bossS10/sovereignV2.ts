@@ -17,8 +17,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { checkSpriteSheet, encodePng, pngPixelsEqual, readPng, scaleNearest, writePng } from '../../../gfx/png.mjs';
-import { BOSS_PL_SRC_DIR, composePlDossierSource } from '../../../uiart/build_r2_presentation.mjs';
+import { checkSpriteSheet, decodePng, readPng, scaleNearest, writePng } from '../../../gfx/png.mjs';
 import {
   buildPaletteEntries,
   countOrphanPixels,
@@ -79,8 +78,6 @@ export const PACK_DIR = resolve(REPO_ROOT, 'assets/sprites/core-s10-boss');
 export const NB3_SRC_DIR = join(PACK_DIR, 'nb3_sources');
 export const RAW_BOSS_DIR = join(NB3_RAW_ROOT, 'core-s10', 'boss');
 export const PREVIEW_DIR = join(NB3_RAW_ROOT, 'core-s10', 'previews');
-export const DOSSIER_PATH = resolve(REPO_ROOT, 'assets/ui/bosses/dossier_boss_s10_crimson_sovereign.png');
-export const DOSSIER_SRC_PATH = resolve(REPO_ROOT, 'assets/ui/bosses/sources/dossier_boss_s10_crimson_sovereign.png');
 
 const UNITS = loadPaletteFile(join(REPO_ROOT, 'assets/palettes/units.json'));
 const OUTLINE = UNITS.shared.outline.toLowerCase(); // #0b0d1a
@@ -932,7 +929,7 @@ function makeSparkYellow(k: number): Frame {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NB3 Raw Ingestion -> Committed 1x `nb3_sources/` + Tactical 64x40 Dossier
+// NB3 Raw Ingestion -> Committed 1x `nb3_sources/`
 // ─────────────────────────────────────────────────────────────────────────────
 
 const NB3_PLATE_IDS = [
@@ -1063,304 +1060,6 @@ export function ingestBossRawPlates(): void {
     writePng(join(NB3_SRC_DIR, `${id}.png`), cleanZeroOrphans(plates[id]!));
   }
   console.log(`Ingested ${NB3_PLATE_IDS.length} NB3 boss plates -> ${NB3_SRC_DIR}`);
-
-  // Also build S10 64x40 tactical dossier from raw NB3 dossier plate!
-  buildS10DossierFromRaw();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// S10 64x40 Tactical Dossier (Exact S1-S6 navy grid + red L-brackets, <=16 colors, gold <=20%)
-// ─────────────────────────────────────────────────────────────────────────────
-
-const DOSSIER_W = 64;
-const DOSSIER_H = 40;
-const SCOPE_BASE = '#11151e';
-const GRID_COL = '#1a2030';
-const RIM_HI = '#38445a';
-const RIM_LO = '#1a2030';
-const TICK_COL = '#252c39';
-const RETICLE_RED = '#e2483a';
-
-function keepLargestComponent(img: RgbaImg): RgbaImg {
-  const { width: w, height: h, data } = img;
-  const vis = new Uint8Array(w * h);
-  const q = new Int32Array(w * h);
-  let bestPixels: number[] = [];
-  for (let start = 0; start < w * h; start++) {
-    if (vis[start] || data[start * 4 + 3]! < 128) continue;
-    let head = 0, tail = 0;
-    vis[start] = 1;
-    q[tail++] = start;
-    while (head < tail) {
-      const i = q[head++]!;
-      const x = i % w, y = (i - x) / w;
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const ni = ny * w + nx;
-        if (!vis[ni] && data[ni * 4 + 3]! >= 128) {
-          vis[ni] = 1;
-          q[tail++] = ni;
-        }
-      }
-    }
-    if (tail > bestPixels.length) {
-      bestPixels = Array.from(q.subarray(0, tail));
-    }
-  }
-  const out = new Uint8Array(w * h * 4);
-  for (const i of bestPixels) {
-    const o = i * 4;
-    out[o] = data[o]!; out[o + 1] = data[o + 1]!; out[o + 2] = data[o + 2]!; out[o + 3] = 255;
-  }
-  return { width: w, height: h, data: out };
-}
-
-function buildS10DossierFromRaw(): void {
-  const raw: RgbaImg = decodeImageAny(join(RAW_BOSS_DIR, 'dossier_sovereign_raw.jpg'));
-  // Flood-key dark navy background (#0b0d1a) and isolate the central flagship silhouette
-  // (keeping only the largest connected component so we stamp our exact symmetric 6-prism halo cleanly!)
-  const keyed: RgbaImg = floodKeyBackground(raw, { tol: 10, seedRgb: [11, 13, 26] });
-  const mainShip = keepLargestComponent(keyed);
-  const cropped: RgbaImg = cropToAlpha(mainShip, { alphaThreshold: 128, pad: 0 });
-
-  // Curated 10-color flagship palette (leaves 6 frame colors => strictly <= 16 total colors!).
-  // Uses #7a1420 / #b8202a / #ff8a5a (distinct from #e2483a L-brackets) and restrained gold <= 20%.
-  const DOSSIER_BOSS_PAL = [
-    '#262844', '#474b72', '#677284', '#a2adbb', // obsidian-steel flagship armor (no interior #0b0d1a holes!)
-    '#7a1420', '#b8202a', '#ff8a5a',            // imperial crimson wings & prow
-    '#e0821c', '#fff0a8',                       // core_amber solar core & prism glow
-    '#c99c46',                                  // restrained brass_bronze trim (<= 20% gold!)
-  ];
-  const entries = buildPaletteEntries(DOSSIER_BOSS_PAL);
-
-  // Safe inset box x in [7..56] (50 px), y in [5..34] (30 px), leaving 1px outline margin => 48x28 max interior.
-  const SAFE_X0 = 7, SAFE_X1 = 56, SAFE_Y0 = 5, SAFE_Y1 = 34;
-  const fitW = 32;
-  const fitH = 26;
-
-  const snapped: RgbaImg = chromaSalientSnap(cropped, fitW, fitH, entries, {
-    lWeight: 1.08,
-    chromaWeight: 1.65,
-    saliencyChroma: 44,
-    saliencyLuma: 205,
-    alphaCoverage: 0.34,
-    zeroOrphans: false,
-  });
-  const symShip = symmetrizePlate(snapped, entries);
-
-  // 1. Build exact S1-S6 tactical radar scope backdrop
-  const cx = DOSSIER_W >> 1, cy = DOSSIER_H >> 1;
-  const colors = new Array<string>(DOSSIER_W * DOSSIER_H);
-  for (let y = 0; y < DOSSIER_H; y++) {
-    for (let x = 0; x < DOSSIER_W; x++) {
-      const isVignette = y <= 5 || y >= DOSSIER_H - 6 || x <= 4 || x >= DOSSIER_W - 5;
-      let col = isVignette ? OUTLINE : SCOPE_BASE;
-      if (!isVignette && ((x - cx) % 12 === 0 || (y - cy) % 10 === 0)) col = GRID_COL;
-      if (y === cy && (x === 3 || x === 4 || x === DOSSIER_W - 4 || x === DOSSIER_W - 5)) col = TICK_COL;
-      colors[y * DOSSIER_W + x] = col;
-    }
-  }
-
-  // 2. Composite flagship strictly centered inside SAFE box
-  const ox = Math.floor((DOSSIER_W - fitW) / 2);
-  const oy = Math.floor((DOSSIER_H - fitH) / 2);
-  const bossMask = new Uint8Array(DOSSIER_W * DOSSIER_H);
-  for (let y = 0; y < fitH; y++) {
-    for (let x = 0; x < fitW; x++) {
-      const si = (y * fitW + x) * 4;
-      if (symShip.data[si + 3]! < 128) continue;
-      const dx = ox + x, dy = oy + y;
-      if (dx < SAFE_X0 + 1 || dx > SAFE_X1 - 1 || dy < SAFE_Y0 + 1 || dy > SAFE_Y1 - 1) continue;
-      const hx = rgbToHex(symShip.data[si]!, symShip.data[si + 1]!, symShip.data[si + 2]!);
-      if (hx === OUTLINE) continue;
-      colors[dy * DOSSIER_W + dx] = hx;
-      bossMask[dy * DOSSIER_W + dx] = 1;
-    }
-  }
-
-  // Crisp glowing central solar core on the flagship (4x4 #e0821c + 2x2 #fff0a8 center -> zero orphans!)
-  for (let dy = -2; dy <= 1; dy++) {
-    for (let dx = -2; dx <= 1; dx++) {
-      const tx = cx + dx, ty = cy - 1 + dy;
-      const inner = dx >= -1 && dx <= 0 && dy >= -1 && dy <= 0;
-      colors[ty * DOSSIER_W + tx] = inner ? '#fff0a8' : '#e0821c';
-      bossMask[ty * DOSSIER_W + tx] = 1;
-    }
-  }
-
-  // Stamp 6 razor-sharp symmetric orbiting Royal Prism Satellites forming a hexagonal halo (2x2 clean blocks!)
-  const prismOffsets: readonly [number, number][] = [
-    [-19, -12], [17, -12], [-23, -1], [21, -1], [-17, 10], [15, 10],
-  ];
-  for (const [px, py] of prismOffsets) {
-    const x0 = cx + px, y0 = cy + py;
-    for (let j = 0; j < 2; j++) {
-      for (let i = 0; i < 2; i++) {
-        const tx = x0 + i, ty = y0 + j;
-        if (tx >= SAFE_X0 + 1 && tx <= SAFE_X1 - 1 && ty >= SAFE_Y0 + 1 && ty <= SAFE_Y1 - 1) {
-          colors[ty * DOSSIER_W + tx] = j === 0 ? '#fff0a8' : '#e0821c';
-          bossMask[ty * DOSSIER_W + tx] = 1;
-        }
-      }
-    }
-  }
-
-  // 1px #0b0d1a silhouette outline around boss & satellites (strictly inside SAFE box)
-  for (let y = SAFE_Y0 + 1; y <= SAFE_Y1 - 1; y++) {
-    for (let x = SAFE_X0 + 1; x <= SAFE_X1 - 1; x++) {
-      if (!bossMask[y * DOSSIER_W + x]) continue;
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= SAFE_X0 && nx <= SAFE_X1 && ny >= SAFE_Y0 && ny <= SAFE_Y1 && !bossMask[ny * DOSSIER_W + nx]) {
-          colors[ny * DOSSIER_W + nx] = OUTLINE;
-        }
-      }
-    }
-  }
-
-  // Clean orphans + consolidate interior 4-connected islands (area <= 3) so tinyCompFrac <= 0.25
-  const bgProt = new Uint8Array(DOSSIER_W * DOSSIER_H);
-  for (let y = 0; y < DOSSIER_H; y++) {
-    for (let x = 0; x < DOSSIER_W; x++) {
-      if (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1) bgProt[y * DOSSIER_W + x] = 1;
-    }
-  }
-  consolidateS10DossierColors(colors);
-  cleanDossierOrphans(colors, bgProt);
-  const srcImg = dossierColorsToImg(colors);
-  mkdirSync(resolve(REPO_ROOT, 'assets/ui/bosses/sources'), { recursive: true });
-  writePng(DOSSIER_SRC_PATH, srcImg);
-}
-
-/** Connect 8-connected 1px #0b0d1a outline around boss & prisms and consolidate interior <=3px islands. */
-export function consolidateS10DossierColors(colors: string[]): void {
-  const SAFE_X0 = 7, SAFE_X1 = 56, SAFE_Y0 = 5, SAFE_Y1 = 34;
-  const bgSet = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL]);
-  const bossMask = new Uint8Array(DOSSIER_W * DOSSIER_H);
-  for (let y = SAFE_Y0; y <= SAFE_Y1; y++) {
-    for (let x = SAFE_X0; x <= SAFE_X1; x++) {
-      if (!bgSet.has(colors[y * DOSSIER_W + x]!)) bossMask[y * DOSSIER_W + x] = 1;
-    }
-  }
-  for (let y = SAFE_Y0 + 1; y <= SAFE_Y1 - 1; y++) {
-    for (let x = SAFE_X0 + 1; x <= SAFE_X1 - 1; x++) {
-      if (!bossMask[y * DOSSIER_W + x]) continue;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nx = x + dx, ny = y + dy;
-          if (nx >= SAFE_X0 && nx <= SAFE_X1 && ny >= SAFE_Y0 && ny <= SAFE_Y1 && !bossMask[ny * DOSSIER_W + nx]) {
-            colors[ny * DOSSIER_W + nx] = OUTLINE;
-          }
-        }
-      }
-    }
-  }
-  for (let pass = 0; pass < 4; pass++) {
-    const vis = new Uint8Array(DOSSIER_W * DOSSIER_H);
-    let changed = 0;
-    for (let start = 0; start < DOSSIER_W * DOSSIER_H; start++) {
-      if (vis[start]) continue;
-      const c = colors[start]!;
-      const comp: number[] = [start];
-      vis[start] = 1;
-      for (let h = 0; h < comp.length; h++) {
-        const i = comp[h]!;
-        const x = i % DOSSIER_W, y = (i - x) / DOSSIER_W;
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const nx = x + dx, ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= DOSSIER_W || ny >= DOSSIER_H) continue;
-          const ni = ny * DOSSIER_W + nx;
-          if (!vis[ni] && colors[ni] === c) { vis[ni] = 1; comp.push(ni); }
-        }
-      }
-      if (comp.length > 3 || bgSet.has(c)) continue;
-      const nbrs = new Map<string, number>();
-      for (const i of comp) {
-        const x = i % DOSSIER_W, y = (i - x) / DOSSIER_W;
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const nx = x + dx, ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= DOSSIER_W || ny >= DOSSIER_H) continue;
-          const nh = colors[ny * DOSSIER_W + nx]!;
-          if (nh === c || bgSet.has(nh)) continue;
-          nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
-        }
-      }
-      if (nbrs.size === 0) continue;
-      let best = c, bestN = -1;
-      for (const [nh, cnt] of nbrs) {
-        if (cnt > bestN || (cnt === bestN && nh < best)) { best = nh; bestN = cnt; }
-      }
-      if (best !== c) {
-        for (const i of comp) colors[i] = best;
-        changed++;
-      }
-    }
-    if (changed === 0) break;
-  }
-}
-
-function cleanDossierOrphans(colors: string[], protectedMask: Uint8Array): void {
-  const nbs4 = (i: number) => [
-    ...(i % DOSSIER_W ? [i - 1] : []),
-    ...(i % DOSSIER_W !== DOSSIER_W - 1 ? [i + 1] : []),
-    ...(i >= DOSSIER_W ? [i - DOSSIER_W] : []),
-    ...(i < DOSSIER_W * (DOSSIER_H - 1) ? [i + DOSSIER_W] : []),
-  ];
-  for (let pass = 0; pass < 10; pass++) {
-    let changed = false;
-    for (let i = 0; i < colors.length; i++) {
-      if (protectedMask[i]) continue;
-      const c = colors[i]!;
-      const ns = nbs4(i);
-      if (ns.some((j) => colors[j] === c)) continue;
-      const votes = new Map<string, number>();
-      for (const j of ns) votes.set(colors[j]!, (votes.get(colors[j]!) ?? 0) + 1);
-      let best = c, bestN = -1;
-      for (const [k, v] of votes) {
-        if (v > bestN || (v === bestN && k < best)) { best = k; bestN = v; }
-      }
-      if (best !== c) { colors[i] = best; changed = true; }
-    }
-    if (!changed) break;
-  }
-}
-
-function dossierColorsToImg(colors: readonly string[]): RgbaImg {
-  const data = new Uint8Array(DOSSIER_W * DOSSIER_H * 4);
-  for (let i = 0; i < colors.length; i++) {
-    const [r, g, b] = hexToRgb(colors[i]!);
-    data[i * 4] = r; data[i * 4 + 1] = g; data[i * 4 + 2] = b; data[i * 4 + 3] = 255;
-  }
-  return { width: DOSSIER_W, height: DOSSIER_H, data };
-}
-
-export function frameS10Dossier(srcImg: RgbaImg): RgbaImg {
-  const colors = new Array<string>(DOSSIER_W * DOSSIER_H);
-  for (let i = 0; i < colors.length; i++) {
-    const o = i * 4;
-    colors[i] = rgbToHex(srcImg.data[o]!, srcImg.data[o + 1]!, srcImg.data[o + 2]!);
-  }
-  const prot = new Uint8Array(DOSSIER_W * DOSSIER_H);
-  const put = (x: number, y: number, col: string) => {
-    const i = y * DOSSIER_W + x;
-    colors[i] = col;
-    prot[i] = 1;
-  };
-  for (let x = 0; x < DOSSIER_W; x++) { put(x, 0, OUTLINE); put(x, DOSSIER_H - 1, OUTLINE); }
-  for (let y = 0; y < DOSSIER_H; y++) { put(0, y, OUTLINE); put(DOSSIER_W - 1, y, OUTLINE); }
-  for (let x = 1; x < DOSSIER_W - 1; x++) { put(x, 1, RIM_HI); put(x, DOSSIER_H - 2, RIM_LO); }
-  for (let y = 1; y < DOSSIER_H - 1; y++) { put(1, y, RIM_HI); put(DOSSIER_W - 2, y, RIM_LO); }
-  const brackets = [
-    [[3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [3, 5]],
-    [[DOSSIER_W - 4, 3], [DOSSIER_W - 5, 3], [DOSSIER_W - 6, 3], [DOSSIER_W - 7, 3], [DOSSIER_W - 4, 4], [DOSSIER_W - 4, 5]],
-    [[3, DOSSIER_H - 4], [4, DOSSIER_H - 4], [5, DOSSIER_H - 4], [6, DOSSIER_H - 4], [3, DOSSIER_H - 5], [3, DOSSIER_H - 6]],
-    [[DOSSIER_W - 4, DOSSIER_H - 4], [DOSSIER_W - 5, DOSSIER_H - 4], [DOSSIER_W - 6, DOSSIER_H - 4], [DOSSIER_W - 7, DOSSIER_H - 4], [DOSSIER_W - 4, DOSSIER_H - 5], [DOSSIER_W - 4, DOSSIER_H - 6]],
-  ] as const;
-  for (const pts of brackets) for (const [bx, by] of pts) put(bx, by, RETICLE_RED);
-  cleanDossierOrphans(colors, prot);
-  return dossierColorsToImg(colors);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1715,98 +1414,16 @@ function buildBossMappingMd(
   ].join('\n');
 }
 
-export function verifyS10Dossier(): { uniqueColors: number; orphans: number; bossPx: number; goldRatioBoss: number; goldRatioTotal: number } {
-  const img: RgbaImg = readPng(DOSSIER_PATH);
-  if (img.width !== 64 || img.height !== 40) throw new Error(`Dossier size ${img.width}x${img.height} !== 64x40`);
-  const a = auditAsset(img);
-  if (a.semiAlphaPixels !== 0) throw new Error(`Dossier has ${a.semiAlphaPixels} semi-alpha px`);
-  if (a.forbiddenMagenta !== 0) throw new Error(`Dossier has ${a.forbiddenMagenta} magenta px`);
-  if (a.orphans !== 0) throw new Error(`Dossier has ${a.orphans} orphans`);
-  if (a.uniqueColors > 16) throw new Error(`Dossier has ${a.uniqueColors} > 16 colors`);
-
-  const bgCols = new Set(['#0b0d1a', '#11151e', '#1a2030', '#252c39', '#38445a', '#e2483a']);
-  const goldCols = new Set<string>();
-  for (const k of ['brass_bronze', 'livery_ochre', 'pickup_gold', 'marking_yellow']) {
-    for (const c of UNITS[k] as string[]) goldCols.add(c.toLowerCase());
-  }
-  const rgbAt = (x: number, y: number) => {
-    const o = (y * 64 + x) * 4;
-    return [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!] as const;
-  };
-  const eq = (x: number, y: number, exp: readonly [number, number, number], label: string) => {
-    const got = rgbAt(x, y);
-    if (got[0] !== exp[0] || got[1] !== exp[1] || got[2] !== exp[2]) {
-      throw new Error(`Dossier ${label} at (${x},${y}): got [${got}], expected [${exp}]`);
-    }
-  };
-  eq(0, 0, [11, 13, 26], 'outer border');
-  eq(2, 2, [11, 13, 26], 'vignette bg');
-  eq(8, 10, [26, 32, 48], 'radar grid');
-  eq(3, 3, [0xe2, 0x48, 0x3a], 'TL L-bracket');
-  eq(60, 36, [0xe2, 0x48, 0x3a], 'BR L-bracket');
-
-  let bossPx = 0, goldPx = 0;
-  for (let y = 0; y < 40; y++) {
-    for (let x = 0; x < 64; x++) {
-      const [r, g, b] = rgbAt(x, y);
-      const hx = rgbToHex(r, g, b);
-      if (x >= 2 && x <= 61 && y >= 2 && y <= 37 && !bgCols.has(hx)) {
-        if (x < 7 || x > 56 || y < 5 || y > 34) {
-          throw new Error(`Dossier boss pixel (${x},${y}) ${hx} outside safe inset [7..56]x[5..34]`);
-        }
-        bossPx++;
-        if (goldCols.has(hx)) goldPx++;
-      }
-    }
-  }
-  if (bossPx <= 400) throw new Error(`Dossier bossPx ${bossPx} <= 400`);
-  const goldRatioBoss = goldPx / bossPx;
-  const goldRatioTotal = goldPx / (64 * 40);
-  if (goldRatioBoss > 0.2 || goldRatioTotal > 0.2) {
-    throw new Error(`Dossier gold ratio too high: boss=${goldRatioBoss.toFixed(3)}, total=${goldRatioTotal.toFixed(3)}`);
-  }
-  return { uniqueColors: a.uniqueColors, orphans: a.orphans, bossPx, goldRatioBoss, goldRatioTotal };
-}
-
 export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolean; preview?: boolean } = {}): void {
   if (opts.ingestRaw) {
     ingestBossRawPlates();
   }
   const built = buildSovereignV2Pack();
-  // Check the legacy NB3 source independently of the W3A PixelLab portrait.
-  const dossierSrcRaw = readPng(DOSSIER_SRC_PATH);
-  const dossierSrcColors = new Array<string>(DOSSIER_W * DOSSIER_H);
-  for (let i = 0; i < dossierSrcColors.length; i++) {
-    const o = i * 4;
-    dossierSrcColors[i] = rgbToHex(dossierSrcRaw.data[o]!, dossierSrcRaw.data[o + 1]!, dossierSrcRaw.data[o + 2]!);
-  }
-  const bgProt = new Uint8Array(DOSSIER_W * DOSSIER_H);
-  for (let y = 0; y < DOSSIER_H; y++) {
-    for (let x = 0; x < DOSSIER_W; x++) {
-      if (x < 7 || x > 56 || y < 5 || y > 34) bgProt[y * DOSSIER_W + x] = 1;
-    }
-  }
-  consolidateS10DossierColors(dossierSrcColors);
-  cleanDossierOrphans(dossierSrcColors, bgProt);
-  const dossierSrc = dossierColorsToImg(dossierSrcColors);
-  const dossierSrcPng = encodePng(dossierSrc);
-  const portrait = readPng(join(BOSS_PL_SRC_DIR, 'boss_s10_crimson_sovereign.png'));
-  const dossierFinalPng = encodePng(frameS10Dossier(composePlDossierSource(portrait)));
-
-  const dossiers = [[DOSSIER_SRC_PATH, dossierSrcPng], [DOSSIER_PATH, dossierFinalPng]] as const;
   if (opts.check) {
     checkSpriteSheet('core-s10-boss', readFileSync(join(PACK_DIR, 'sheet.png')), built.png,
       readFileSync(join(PACK_DIR, 'manifest.json'), 'utf8'), built.manifestStr);
     if (readFileSync(join(PACK_DIR, 'MAPPING.md'), 'utf8') !== built.mappingMd) throw new Error('core-s10-boss/MAPPING.md differs');
-    for (const [path, png] of dossiers) {
-      const result = pngPixelsEqual(readFileSync(path), png);
-      if (!result.equal) throw new Error(`${path}: ${result.reason}`);
-    }
-    const dAudit = verifyS10Dossier();
-    console.log(
-      `dossier audit: colors=${dAudit.uniqueColors}/16, orphans=${dAudit.orphans}, bossPx=${dAudit.bossPx}, ` +
-      `goldBoss=${(dAudit.goldRatioBoss * 100).toFixed(1)}%`,
-    );
+    console.log(`[check] core-s10-boss IDENTICAL (${built.stats.spriteCount} sprites, rebuilt sha256=${built.stats.imageSha256})`);
     return;
   }
 
@@ -1814,23 +1431,15 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
   writeFileSync(join(PACK_DIR, 'sheet.png'), built.png);
   writeFileSync(join(PACK_DIR, 'manifest.json'), built.manifestStr);
   writeFileSync(join(PACK_DIR, 'MAPPING.md'), built.mappingMd);
-  for (const [path, png] of dossiers) {
-    if (!existsSync(path) || !pngPixelsEqual(readFileSync(path), png).equal) writeFileSync(path, png);
-  }
-  const dAudit = verifyS10Dossier();
 
   if (opts.preview) {
     mkdirSync(PREVIEW_DIR, { recursive: true });
-    writePng(join(PREVIEW_DIR, 'core-s10-boss-dossier-6x.png'), scaleNearest(readPng(DOSSIER_PATH), 6));
+    writePng(join(PREVIEW_DIR, 'core-s10-boss-2x.png'), scaleNearest(decodePng(built.png), 2));
   }
 
   console.log(
     `boss_s10_crimson_sovereign: ${built.stats.spriteCount} sprites, ${built.stats.width}x${built.stats.height}, ` +
     `machineColors=${built.stats.machineColors}/32, maxBig=${built.stats.maxColorsBig}/24, maxSmall=${built.stats.maxColorsSmall}/16, ` +
     `sha256=${built.stats.imageSha256}`,
-  );
-  console.log(
-    `dossier_boss_s10_crimson_sovereign: colors=${dAudit.uniqueColors}/16, orphans=${dAudit.orphans}, ` +
-    `bossPx=${dAudit.bossPx}, goldBoss=${(dAudit.goldRatioBoss * 100).toFixed(1)}%`,
   );
 }

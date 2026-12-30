@@ -30,6 +30,7 @@ import {
   trimAlpha,
 } from '../landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = join(ROOT, 'assets/sprites/classic_s7-landmarks');
@@ -192,6 +193,7 @@ function processNewLandmark(spec) {
   return { name: spec.name, raw: `pixellab:${spec.raw}`, img, colors };
 }
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 // Read kept sprites from existing committed landmarks.png + manifest.json
 const prevManifest = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'));
 const prevPng = readPng(join(OUT, prevManifest.image));
@@ -278,4 +280,5 @@ if (prevIdx !== -1 && process.argv[prevIdx + 1]) {
   writeFileSync(join(dir, 'landmarks-1x.png'), encodePng(bg));
   writeFileSync(join(dir, 'landmarks-3x.png'), encodePng(scaleNearest(bg, 3)));
   console.log('preview ->', dir);
+}
 }

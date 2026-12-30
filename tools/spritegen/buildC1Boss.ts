@@ -16,6 +16,9 @@ import {
 } from './units/bossC1/tank.ts';
 import { O } from './units/bossC1/parts.ts';
 import { capFrame, cleanOrphans, damageTurret, fxFrames, overlayOf, paintDamage, paintWreck } from './units/bossC1/fx.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c1-boss');
@@ -86,7 +89,7 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {

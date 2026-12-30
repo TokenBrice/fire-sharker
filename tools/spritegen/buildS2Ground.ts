@@ -14,6 +14,9 @@ import { render, type Decal, type Frame, type RenderSpec } from './render.ts';
 import type { Mesh } from './mesh.ts';
 import { dirRotation } from './units/s2/parts.ts';
 import { ROSTER } from './units/s2/roster.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/s2-ground');
@@ -79,7 +82,7 @@ export function buildItems(): { items: Out[]; dirSets: { base: string; count: nu
   return { items, dirSets };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const { items, dirSets } = buildItems();
   // Shelf-pack into one sheet (fixed order → deterministic bytes), 1 px gutter.
   const SHEET_W = 512, GAP = 1;

@@ -10,20 +10,21 @@ pnpm gfx:capture -- --stages classic-s6,core-s5 --checkpoints mid --viewport 128
 pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 4   # 12 frames, 4 sim ticks apart
 ```
 Flags: `--out dir`, `--port 4195` (see below), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--no-iframes` (clear invuln frames before screenshots so planes render without invuln-blink dim), `--fast-forward`
-(legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark), `--p2-weapon <id>`, `--level 1..4`, `--upgrade-mask <int>`. Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s10`.
-`--port` sets the port of capture's own `vite preview`. The default is `4195`, and `4173` is refused because Playwright uses it by default.
-Capture never reads `PLAYWRIGHT_PORT`: that variable only moves the Playwright suites (`pnpm test:smoke`, `pnpm verify:fast`). For parallel captures, give each its own `--port`.
+(legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark), `--p2-weapon <id>`, `--level 1..6`, `--upgrade-mask <int>`. Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s10`.
+`--port` sets the port of capture's own `vite preview`. Without it capture uses `PLAYWRIGHT_PORT`, then `4195`. `4173` is always refused because Playwright uses it by default.
+For parallel captures, give each its own `--port`.
 With `--terrain-only`, capture also writes `<stage>-<cp>-terrain.png` and `-film-NN-terrain.png` beside the usual images.
 The renderer hides combat and redraws at the same frozen tick, then restores combat before the page screenshot or next step.
 The manifest records `terrainOnlyCompanions` and `holdFire`. A missing bridge method, changed tick or missing companion fails capture.
-Use a fresh label for each run and check the manifest for failures before measuring. Reusing directories can leave stale PNGs.
+Use a fresh label for each run. Reusing a directory leaves stale PNGs, which `gfx:metrics --assert` rejects.
 
-Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (tick, segment, scroll).
+Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (per frame: tick, segment, scroll, every PNG written in `files`, and the tick of each `filmstrip` image).
 
 Capture requires a free preview port and a build (`dist/index.html`) at least as recent as `index.html`, `vite.config.ts` and every file in `src/`, `assets/` and `public/`.
 Run `pnpm build` to refresh it, or pass `--allow-stale` to inspect an older build deliberately.
 Capture continues after a checkpoint error and records errors in the manifest's `failures` array.
 It exits 1 if any checkpoint fails, any requested canvas, page, or filmstrip PNG is missing, or the selection has no applicable checkpoints (Classic S1 has no boss capture).
+Ctrl-C or `SIGTERM` records the interruption in the manifest, closes the browser and server, and exits 130 or 143.
 
 The page clock is frozen and stepped by hand (Playwright fake timers). CSS animations in the cabinet can still vary in full-page screenshots outside the arena sequence.
 Mid/late and `arena` approach on Classic stages purge active transient entities (non-boss enemies, enemy bullets, player shots, pickups, and non-permanent hazards) before teleporting the scroll cursor instead of fast-forwarding (no wave pile-up and no opening-wave ground units ghosting onto destination terrain; waves in the skipped span do not spawn).
@@ -81,6 +82,8 @@ Per frame on the playfield resampled to 270x360 (refs: 240x210 native crop): S m
 unique colours, macro/micro σV and ratio, macro chroma σ. `--match` selects files (default `canvas`). Frame tags for `--assert`
 (mixed-land / open-sea / industrial / bright) live in `STAGE_TAGS` and `OPEN_SEA` in `metrics.mjs`; boss frames are skipped.
 `--assert` exits 1 if no matching, tagged non-boss frame is available to check.
+In a directory with a capture `manifest.json` it also exits 1 if the manifest records a failure, a measured PNG is not listed in it, or a listed one is missing.
+Unknown flags and a run without input exit 2.
 Only `start`, `mid` and `late` frames (and their filmstrips) carry tags. `--assert` skips `arena` (`<stage>-boss-*`), `setpieces`, `seg<N>` and `mech` frames,
 so a directory holding only those exits 1 with "no applicable tagged frames found". Capture `start,mid,late` alongside them, or run metrics without `--assert`.
 For `arena` and `setpieces` the automatic check is capture itself, which exits 1 on a missed tick or a missing frame. Review the art by eye.
@@ -110,12 +113,12 @@ pnpm gfx:sheet -- v8s_plane_flamer_p1_ --pack v7-planes-props --bg '#6f8f4a'
 pnpm gfx:sheet -- bullet_enemy_ --core --cols 8
 pnpm gfx:sheet -- v8s_ --pack s2-ground,s2-air --over agents/graphics-review/captures/baseline/classic-s2-mid-canvas.png --cols 10
 ```
-Args are sprite ids or id prefixes (matched against sprite id and pack `replaces`). `--pack <id[,id...]|all>` slices committed packs from `assets/sprites/packs.json` directly; `--core` (or omitting `--pack`) bakes core/FX sprites from `proceduralBakery.ts`. Writes `sheet-1x.png` (native scale), `sheet-4x.png`, `sheet.json`.
+Args are sprite ids or id prefixes (matched against sprite id and pack `replaces`). `--pack <id[,id...]|all>` slices committed packs from `assets/sprites/packs.json` directly; `--core` (or omitting `--pack`) bakes core/FX sprites from `proceduralBakery.ts`, the only mode that starts Vite. `--bg` takes `#rrggbb`. Writes `sheet-1x.png` (native scale), `sheet-4x.png`, `sheet.json`.
 
 ## Comparison board
 ```
 pnpm gfx:compare -- --ours agents/graphics-review/captures/baseline --ref <ref-original dir> [--match mid-canvas] [--pairs classic-s6-mid:fireshark_md_demo_3]
 ```
-Writes `board.html` (relative image paths) with captions and metric rows under each pair; open it in a browser.
+`--pairs` takes file stems, not paths. Writes `board.html` (relative image paths) with captions and metric rows under each pair; open it in a browser.
 
 Unit tests for the metric maths: `tests/tools/gfxMetrics.test.ts`.

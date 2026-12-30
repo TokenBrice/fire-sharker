@@ -8,8 +8,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, resampleNearest, scaleNearest, writePng } from '../gfx/png.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const opt: Record<string, string> = {};
 for (let i = 0; i < args.length; i++) if (args[i]!.startsWith('--')) opt[args[i]!.slice(2)] = args[++i] ?? '';
@@ -112,3 +115,4 @@ for (const b of boards) { sheet.data.set(b.data, yy * W * 4); yy += b.height + 2
 writePng(resolve(OUT, 'sheet-1x.png'), sheet);
 writePng(resolve(OUT, 'sheet-4x.png'), scaleNearest(sheet, 4));
 console.log(`packs ${packs.map(([l]) => l).join(',')} -> ${OUT}/sheet-{1x,4x}.png`);
+}

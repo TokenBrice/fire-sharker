@@ -4,9 +4,9 @@
 // Ours: canvas PNGs are resampled (nearest) to the logical 270x360 playfield, macro block 18 px (1/15 width).
 // --ref frames are original Mega Drive captures: 4x-scaled 320x224, playfield = left 240 native cols, bottom caption
 // rows dropped -> 240x210 native, macro block 16 px (also 1/15 width), so "macro" means the same world size.
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { isMain } from './cli.mjs';
 import { readPng, resampleNearest } from './png.mjs';
 
 export const LOGICAL_W = 270, LOGICAL_H = 360;
@@ -64,7 +64,8 @@ export function computeMetrics(img, opts = {}) {
     S[i] = mx > 0 ? (mx - mn) / mx : 0; V[i] = mx; op1[i] = r - g; op2[i] = bl - (r + g) / 2;
     if (opts.mask && opts.mask[i]) continue;
     keptS[kept] = S[i]; keptV[kept] = V[i]; kept++;
-    if (V[i] > 0.6) above++;
+    // Compared as integers: V is a float32, where 153 / 255 rounds to just above 0.6.
+    if (Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) > 153) above++;
     bins[Math.floor(r * 7.999) * 64 + Math.floor(g * 7.999) * 8 + Math.floor(bl * 7.999)]++;
     uniq.add((data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]);
   }
@@ -197,6 +198,29 @@ function collect(inputs, match) {
   return out;
 }
 
+/**
+ * Problems that make `files` unfit for `--assert`, from the capture manifest next to them. A PNG the manifest does not
+ * list is left over from an earlier run, and a listed one that is missing or a recorded failure means the run is not
+ * complete. Directories without a manifest have nothing to check. `selects` tells which file names were asked for.
+ */
+export function manifestProblems(files, dirs, selects) {
+  const problems = [];
+  for (const dir of new Set([...dirs, ...files.map((f) => dirname(f))].map((d) => resolve(d)))) {
+    const path = join(dir, 'manifest.json');
+    if (!existsSync(path)) continue;
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    for (const failure of manifest.failures ?? []) problems.push(`${path} records a capture failure: ${failure}`);
+    // Captures made before frames listed their files: derive the still images from the frame name.
+    const listed = new Set((manifest.frames ?? []).flatMap((f) => f.files ?? [`${f.name}-canvas.png`, `${f.name}-terrain.png`]));
+    for (const file of files) if (resolve(dirname(file)) === dir && !listed.has(basename(file))) problems.push(`${file} is not in ${path} (left over from an earlier capture?)`);
+    if (!dirs.some((d) => resolve(d) === dir)) continue;
+    for (const frame of manifest.frames ?? []) {
+      for (const name of frame.files ?? []) if (selects(name) && !existsSync(join(dir, name))) problems.push(`${join(dir, name)} is listed in the manifest but missing`);
+    }
+  }
+  return problems;
+}
+
 export function measureFiles(files, kind, paired = false) {
   return files.flatMap((file) => {
     const name = basename(file, '.png').replace(/-(canvas|terrain)$/, '');
@@ -230,17 +254,15 @@ function report(rows, summary) {
   return sections.join('\n\n');
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const BOOL_FLAGS = ['--assert', '--lit', '--summary', '--paired', '--terrain-only'];
+if (isMain(import.meta.url, { flags: BOOL_FLAGS, values: ['--ref', '--ref-match', '--match', '--md', '--json'], positionals: true })) {
   const args = process.argv.slice(2).filter((a) => a !== '--'), opt = {}, inputs = [];
   for (let i = 0; i < args.length; i++) {
-    if (['--assert', '--lit', '--summary', '--paired', '--terrain-only'].includes(args[i])) opt[args[i].slice(2)] = true;
-    else if (args[i].startsWith('--')) {
-      const value = args[i + 1];
-      if (value === undefined || value.startsWith('--')) { console.error(`missing value for ${args[i]}`); process.exit(2); }
-      opt[args[i].slice(2)] = value; i++;
-    }
+    if (BOOL_FLAGS.includes(args[i])) opt[args[i].slice(2)] = true;
+    else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
     else inputs.push(args[i]);
   }
+  if (!inputs.length && (opt.assert || !opt.ref)) { console.error('no input: pass a capture directory or PNG files'); process.exit(2); }
   if (opt.paired && opt['terrain-only']) { console.error('choose --paired or --terrain-only'); process.exit(2); }
   const match = opt.match ?? (opt['terrain-only'] ? '-terrain.png' : 'canvas');
   const suffix = opt.paired ? '-canvas.png' : opt['terrain-only'] ? '-terrain.png' : '';
@@ -254,6 +276,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (opt.md) writeFileSync(opt.md, `${md}\n`);
   if (opt.json) writeFileSync(opt.json, `${JSON.stringify(rows, null, 2)}\n`);
   if (opt.assert) {
+    const problems = manifestProblems(files, inputs.filter((p) => statSync(p).isDirectory()), (name) => name.includes(match) && name.endsWith(suffix || '.png'));
+    for (const problem of problems) console.error(`FAIL ${problem}`);
     let checked = 0, bad = 0;
     for (const r of ours) {
       const tag = frameTag(r.name);
@@ -267,7 +291,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(1);
     }
     const tests = opt.lit ? '1-3 (lit)' : '1-4 (pre-light)';
-    console.error(bad ? `${bad} frame(s) failed plan §3.3 tests ${tests}` : `all tagged frames pass plan §3.3 tests ${tests}`);
-    process.exit(bad ? 1 : 0);
+    console.error(bad ? `${bad} frame(s) failed plan §3.3 tests ${tests}` : `all ${checked} tagged frames pass plan §3.3 tests ${tests}`);
+    process.exit(bad || problems.length ? 1 : 0);
   }
 }

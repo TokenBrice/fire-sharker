@@ -21,7 +21,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, readPng, writePng } from '../gfx/png.mjs';
+import { isMain } from '../gfx/cli.mjs';
+import { decodePng, encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
   hexToRgb,
@@ -1716,21 +1717,31 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
   const mismatches = [];
   // `only` = bezels | endings | bosses: every section is still built and gated, but only that section is written/checked.
   const sectionDir = { bezels: 'assets/ui/bezel/', endings: 'assets/ui/debrief/', bosses: 'assets/ui/bosses/' }[only];
+  /**
+   * Returns the digest the manifest must record. PNGs are compared by pixels, so in check mode that is the digest of the
+   * committed bytes; the exact JSON comparison then fails on a stale committed `outputSha256`.
+   */
   const verifyOrWrite = (filePath, expectedBuf, label) => {
-    if (sectionDir && !label.startsWith(sectionDir)) return;
-    if (check) {
-      if (!existsSync(filePath)) {
-        mismatches.push(`missing: ${label}`);
-        return;
-      }
-      const actual = readFileSync(filePath);
-      if (!actual.equals(expectedBuf)) {
-        mismatches.push(`drift: ${label} (expected ${sha256(expectedBuf).slice(0, 12)}, actual ${sha256(actual).slice(0, 12)})`);
-      }
-    } else {
+    const expectedSha = sha256(expectedBuf);
+    if (sectionDir && !label.startsWith(sectionDir)) return expectedSha;
+    if (!check) {
       mkdirSync(dirname(filePath), { recursive: true });
       writeFileSync(filePath, expectedBuf);
+      return expectedSha;
     }
+    if (!existsSync(filePath)) {
+      mismatches.push(`missing: ${label}`);
+      return expectedSha;
+    }
+    const actual = readFileSync(filePath);
+    if (label.endsWith('.png')) {
+      const pixels = pngPixelsEqual(actual, expectedBuf);
+      if (pixels.equal) return sha256(actual);
+      mismatches.push(`drift: ${label} (${pixels.reason})`);
+    } else if (!actual.equals(expectedBuf)) {
+      mismatches.push(`drift: ${label} (expected ${expectedSha.slice(0, 12)}, actual ${sha256(actual).slice(0, 12)})`);
+    }
+    return expectedSha;
   };
 
   // 1. Bezels
@@ -1755,7 +1766,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
 
     const outBuf = encodePng(finalImg);
     const outPath = join(BEZEL_DIR, `${spec.id}.png`);
-    verifyOrWrite(outPath, outBuf, `assets/ui/bezel/${spec.id}.png`);
+    const outputSha256 = verifyOrWrite(outPath, outBuf, `assets/ui/bezel/${spec.id}.png`);
     bezelImgs.push(finalImg);
     bezelEntries.push({
       id: spec.id,
@@ -1772,7 +1783,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
       meanLuminance709: Number(luma.mean709.toFixed(4)),
       meanLuminance601: Number(luma.mean601.toFixed(4)),
       sourceSha256: sha256(srcBuf),
-      outputSha256: sha256(outBuf),
+      outputSha256,
     });
   }
   const bezelManifest = {
@@ -1805,7 +1816,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
 
     const outBuf = encodePng(finalImg);
     const outPath = join(DEBRIEF_DIR, `${spec.id}.png`);
-    verifyOrWrite(outPath, outBuf, `assets/ui/debrief/${spec.id}.png`);
+    const outputSha256 = verifyOrWrite(outPath, outBuf, `assets/ui/debrief/${spec.id}.png`);
     endingImgs.push(finalImg);
     endingEntries.push({
       id: spec.id,
@@ -1819,7 +1830,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
       forbiddenMagenta: audit.forbiddenMagenta,
       orphans: audit.orphans,
       sourceSha256: sha256(srcBuf),
-      outputSha256: sha256(outBuf),
+      outputSha256,
     });
   }
   const endingsManifest = {
@@ -1863,7 +1874,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
 
     const outBuf = encodePng(finalImg);
     const outPath = join(BOSS_DIR, `${fileBase}.png`);
-    verifyOrWrite(outPath, outBuf, `assets/ui/bosses/${fileBase}.png`);
+    const outputSha256 = verifyOrWrite(outPath, outBuf, `assets/ui/bosses/${fileBase}.png`);
     dossierImgs.push(finalImg);
     dossierEntries.push({
       bossId: spec.bossId,
@@ -1881,7 +1892,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
       tinyCompFrac: Number(frag.tinyCompFrac.toFixed(4)),
       tinyPxFrac: Number(frag.tinyPxFrac.toFixed(4)),
       sourceSha256: sha256(srcBuf),
-      outputSha256: sha256(outBuf),
+      outputSha256,
     });
   }
   const dossiersManifest = {
@@ -1899,7 +1910,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
       throw new Error(`--check failed with ${mismatches.length} mismatch(es):\n  - ${mismatches.join('\n  - ')}`);
     }
     console.log(
-      `[OK] R2-1C presentation verified byte-for-byte: ${bezelEntries.length} bezels, ${endingEntries.length} endings, ${dossierEntries.length} boss dossiers.`,
+      `[OK] R2-1C presentation verified (PNG pixels, digests, exact manifests): ${bezelEntries.length} bezels, ${endingEntries.length} endings, ${dossierEntries.length} boss dossiers.`,
     );
   } else {
     if (writeQa) {
@@ -1917,7 +1928,7 @@ export function buildAll({ check = false, writeQa = false, only = null } = {}) {
 // CLI Entry (guarded with fileURLToPath)
 // ─────────────────────────────────────────────────────────────────────────────
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, { flags: ['--check', '--generate', '--compose-bosses', '--qa', '--force'], values: ['--only'] })) {
   const args = new Set(process.argv.slice(2));
   const check = args.has('--check');
   const generate = args.has('--generate');

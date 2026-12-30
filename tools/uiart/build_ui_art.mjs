@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { isMain } from '../gfx/cli.mjs';
 import { readPng, writePng } from '../gfx/png.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -524,7 +525,10 @@ const files = {
   'icon-module.png': extractPackSprite('s2-small', 'v8s_pickup_salvage_0'),
 };
 
-for (const [name, im] of Object.entries(files)) {
-  writePng(join(OUT, name), im);
-  console.log(`assets/ui/${name} ${im.width}x${im.height}`);
+// There is no --check: the committed HUD icons have drifted from `s2-small` (BUG-134), so a run is always a rewrite.
+if (isMain(import.meta.url, {})) {
+  for (const [name, im] of Object.entries(files)) {
+    writePng(join(OUT, name), im);
+    console.log(`assets/ui/${name} ${im.width}x${im.height}`);
+  }
 }

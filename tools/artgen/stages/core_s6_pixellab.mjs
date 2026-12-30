@@ -11,6 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const G6_RAW = join(DEFAULT_RAW_DIR, 'core_s6');
 const G6_BUDGET = 350;
@@ -229,7 +230,7 @@ function spent() {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('core_s6_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const only = process.argv.slice(2);
   for (const job of JOBS) {
     if (only.length && !only.includes(job.cacheKey)) continue;

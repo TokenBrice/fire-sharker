@@ -40,6 +40,7 @@ import {
   LANDMARK_SHADOW_TIERS,
   trimAlpha,
 } from './landmarkShadow.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -949,26 +950,32 @@ function runBuild({ check = false, previewDir = null } = {}) {
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
-const args = process.argv.slice(2);
-const has = (f) => args.includes(f);
-const flagVal = (f) => (has(f) ? args[args.indexOf(f) + 1] : null);
-const positional = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--preview');
+if (isMain(import.meta.url, {
+  flags: ['--extract-preserved', '--include-s3-preserved', '--generate', '--sheets', '--curate', '--check'],
+  values: ['--preview'],
+  positionals: true,
+})) {
+  const args = process.argv.slice(2);
+  const has = (f) => args.includes(f);
+  const flagVal = (f) => (has(f) ? args[args.indexOf(f) + 1] : null);
+  const positional = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--preview');
 
-if (has('--extract-preserved')) {
-  extractPreserved(has('--include-s3-preserved'));
-} else if (has('--generate')) {
-  await runGenerate(positional);
-} else if (has('--sheets')) {
-  const keys = positional.length ? positional : JOBS.map((j) => j.cacheKey);
-  for (const k of keys) {
-    const sp = buildContactSheet(k);
-    if (sp) console.log(`  sheet -> ${sp}`);
+  if (has('--extract-preserved')) {
+    extractPreserved(has('--include-s3-preserved'));
+  } else if (has('--generate')) {
+    await runGenerate(positional);
+  } else if (has('--sheets')) {
+    const keys = positional.length ? positional : JOBS.map((j) => j.cacheKey);
+    for (const k of keys) {
+      const sp = buildContactSheet(k);
+      if (sp) console.log(`  sheet -> ${sp}`);
+    }
+  } else if (has('--curate')) {
+    runCurate(positional);
+  } else if (has('--check')) {
+    runBuild({ check: true });
+  } else {
+    const pv = flagVal('--preview');
+    runBuild({ check: false, previewDir: pv ? resolve(pv) : null });
   }
-} else if (has('--curate')) {
-  runCurate(positional);
-} else if (has('--check')) {
-  runBuild({ check: true });
-} else {
-  const pv = flagVal('--preview');
-  runBuild({ check: false, previewDir: pv ? resolve(pv) : null });
 }

@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const R1A_BUDGET = 110;
 const MIN_SUBSCRIPTION_LEFT = 40;
@@ -47,19 +48,21 @@ function spentSoFar() {
   return n;
 }
 
-const only = process.argv.slice(2);
-for (const job of JOBS) {
-  if (only.length && !only.includes(job.cacheKey)) continue;
-  if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) {
-    console.log(`cached ${job.cacheKey}`);
-    continue;
+if (isMain(import.meta.url, { positionals: true })) {
+  const only = process.argv.slice(2);
+  for (const job of JOBS) {
+    if (only.length && !only.includes(job.cacheKey)) continue;
+    if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) {
+      console.log(`cached ${job.cacheKey}`);
+      continue;
+    }
+    const spent = spentSoFar();
+    if (spent + job.cost > R1A_BUDGET) throw new Error(`budget: ${spent} spent, ${job.cacheKey} would exceed ${R1A_BUDGET}`);
+    const bal = await getBalance();
+    if (!(bal.subscription?.generations >= job.cost + MIN_SUBSCRIPTION_LEFT)) throw new Error('subscription balance too low: stopping before USD credit is touched');
+    const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body, mode: job.mode });
+    for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
+    console.log(`generated ${job.cacheKey}: ${meta.files.length} files; r1a spent ${spentSoFar()}`);
   }
-  const spent = spentSoFar();
-  if (spent + job.cost > R1A_BUDGET) throw new Error(`budget: ${spent} spent, ${job.cacheKey} would exceed ${R1A_BUDGET}`);
-  const bal = await getBalance();
-  if (!(bal.subscription?.generations >= job.cost + MIN_SUBSCRIPTION_LEFT)) throw new Error('subscription balance too low: stopping before USD credit is touched');
-  const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body, mode: job.mode });
-  for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
-  console.log(`generated ${job.cacheKey}: ${meta.files.length} files; r1a spent ${spentSoFar()}`);
+  console.log(`r1a generations spent: ${spentSoFar()}`);
 }
-console.log(`r1a generations spent: ${spentSoFar()}`);

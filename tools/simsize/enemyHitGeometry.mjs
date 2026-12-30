@@ -13,6 +13,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { decodePng } from '../gfx/png.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -41,6 +42,25 @@ export function readEnemySpriteMap(root = ROOT) {
   return map;
 }
 
+const DEF_TOKEN = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/.*|\/\*[\s\S]*?\*\/|[{}]|\bhitboxRadiusFx:\s*([0-9_]+)/g;
+
+/** Enemy id -> authored `hitboxRadiusFx` in one content module. Only the def's own property counts, not a nested one. */
+export function parseEnemyHitboxRadii(src) {
+  const out = {};
+  for (const m of src.matchAll(/^[ \t]+(enemy_[a-z0-9_]+): \{\s*id: '\1',/gm)) {
+    // Walk the def's braces (skipping strings and comments), so nested objects before the radius do not end it early.
+    let depth = 0;
+    DEF_TOKEN.lastIndex = src.indexOf('{', m.index);
+    for (let t; (t = DEF_TOKEN.exec(src)) !== null; ) {
+      if (t[0] === '{') depth++;
+      else if (t[0] === '}') depth--;
+      else if (t[1] !== undefined && depth === 1) out[m[1]] = Number(t[1].replace(/_/g, ''));
+      if (depth === 0) break;
+    }
+  }
+  return out;
+}
+
 /**
  * Authored `hitboxRadiusFx` per enemy (the body-contact radius), merged from `src/content/enemies.ts` and every
  * per-sector module `src/content/enemies/*.ts` (sorted; a later file wins an id clash). Throws when an `ENEMY_SPRITES`
@@ -57,10 +77,7 @@ export function readEnemyHitboxRadii(root = ROOT) {
   ];
   const out = {};
   for (const file of files) {
-    const src = readFileSync(file, 'utf8');
-    for (const m of src.matchAll(/^[ \t]+(enemy_[a-z0-9_]+): \{\s*id: '\1',[^}]*?hitboxRadiusFx: ([0-9_]+)/gms)) {
-      out[m[1]] = Number(m[2].replace(/_/g, ''));
-    }
+    Object.assign(out, parseEnemyHitboxRadii(readFileSync(file, 'utf8')));
   }
   const missing = Object.keys(readEnemySpriteMap(root)).filter((id) => out[id] === undefined);
   if (missing.length > 0) {
@@ -250,8 +267,9 @@ export function checkTableStatus(current, art) {
   const drift = [];
   const maxLines = Math.max(curLines.length, genLines.length);
   for (let i = 0; i < maxLines; i++) {
-    const cur = curLines[i] ?? '';
-    const gen = genLines[i] ?? '';
+    // No `?? ''`: a missing line and an extra blank one are different.
+    const cur = curLines[i];
+    const gen = genLines[i];
     if (cur === gen) continue;
     const m = /^  (enemy_[a-z0-9_]+): /.exec(gen) ?? /^  (enemy_[a-z0-9_]+): /.exec(cur);
     drift.push(m?.[1] ?? `line ${i + 1}`);
@@ -259,8 +277,7 @@ export function checkTableStatus(current, art) {
   return { ok: drift.length === 0, drift };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain(import.meta.url, { flags: ['--check'] })) {
   const art = measureEnemyArt();
   const text = renderTable(art);
   if (process.argv.includes('--check')) {

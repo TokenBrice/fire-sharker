@@ -7,18 +7,21 @@
 // Usage:
 //   node tools/spritegen/buildCoreS7Landmarks.ts --ingest   # raw NB3 -> nb3_sources/ -> landmarks.png + manifest.json
 //   node tools/spritegen/buildCoreS7Landmarks.ts            # deterministic offline rebuild
-//   node tools/spritegen/buildCoreS7Landmarks.ts --check    # verify byte-identical offline rebuild
+//   node tools/spritegen/buildCoreS7Landmarks.ts --check    # verify pixels + manifest against an offline rebuild (read-only)
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { isForbiddenMagenta, rgbToHsv } from '../artgen/clean.mjs';
 import { recastSilhouetteShadow } from '../artgen/landmarkShadow.mjs';
 import { auditAsset, decodeImageAny, floodKeyBackground, NB3_RAW_ROOT } from '../artgen/nb3.mjs';
 import { keyChromaGreen, snapHighResToUnit } from '../artgen/enemies/build_nb3_core_s7_units.mjs';
 import { ngon, prism, type Mesh } from './mesh.ts';
 import { render, type Decal } from './render.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--ingest', '--check'], values: ['--preview'] });
 
 export interface Landmark {
   type: string;
@@ -219,14 +222,8 @@ function packAndWriteLandmarks(
   const manBuf = Buffer.from(JSON.stringify(manifest, null, 1) + '\n', 'utf8');
 
   if (checkOnly) {
-    const diskPng = existsSync(join(dir, manifest.image)) ? readFileSync(join(dir, manifest.image)) : null;
-    const diskMan = existsSync(join(dir, 'manifest.json')) ? readFileSync(join(dir, 'manifest.json')) : null;
-    if (!diskPng || Buffer.compare(diskPng, png) !== 0) {
-      throw new Error(`core_s${n}-landmarks/landmarks.png differs from deterministic offline rebuild`);
-    }
-    if (!diskMan || Buffer.compare(diskMan, manBuf) !== 0) {
-      throw new Error(`core_s${n}-landmarks/manifest.json differs from deterministic offline rebuild`);
-    }
+    checkSpriteSheet(`core_s${n}-landmarks`, readFileSync(join(dir, manifest.image)), png,
+      readFileSync(join(dir, 'manifest.json'), 'utf8'), manBuf.toString(), manifest.image);
     console.log(`[CHECK OK] core_s${n}-landmarks: ${sprites.length} landmarks ${width}x${height} sha256=${manifest.imageSha256}`);
     return;
   }
@@ -300,7 +297,7 @@ function buildS7Landmarks({ checkOnly = false } = {}) {
   packAndWriteLandmarks(7, S7_LM_DIR, images, 'tools/spritegen/buildCoreS7Landmarks.ts v4 (NB3 + PixelLab W2C)', { checkOnly });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const args = process.argv.slice(2);
   if (args.includes('--ingest')) ingestS7Nb3Landmarks();
   buildS7Landmarks({ checkOnly: args.includes('--check') });

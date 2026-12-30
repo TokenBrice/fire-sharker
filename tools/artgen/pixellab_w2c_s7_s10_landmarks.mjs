@@ -19,6 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import {
   analyzeImage,
@@ -598,7 +599,7 @@ const args = process.argv.slice(2);
 const has = (f) => args.includes(f);
 const positional = args.filter((a) => !a.startsWith('--'));
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url, { flags: ['--generate', '--sheets', '--curate', '--build', '--check'], positionals: true })) {
   if (has('--generate')) {
     await runGenerate(positional);
   } else if (has('--sheets')) {
@@ -610,7 +611,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     runCurate(positional);
   } else if (has('--check')) {
     const bad = validateSources() + runBuilders(true);
-    console.log(bad ? `[w2c] CHECK FAILED (${bad})` : '[w2c] CHECK OK: 24 PixelLab sources valid, 4 packs byte-identical');
+    console.log(bad ? `[w2c] CHECK FAILED (${bad})` : '[w2c] CHECK OK: 24 PixelLab sources valid, 4 packs match');
     process.exit(bad ? 1 : 0);
   } else {
     const bad = validateSources();

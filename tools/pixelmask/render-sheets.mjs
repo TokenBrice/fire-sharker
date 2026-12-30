@@ -5,6 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, writePng, scaleNearest } from '../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites } from './lib.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -170,6 +171,7 @@ function parseArgs(argv) {
   return args;
 }
 
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const args = parseArgs(process.argv);
 const palette = loadUnitsPalette(PALETTE_PATH);
 const sprites = compileAllSprites(SPRITES_DIR, palette);
@@ -329,4 +331,5 @@ if (args.compareOut) {
     writePng(args.compareOut, comp);
     console.log(`Wrote PRIVATE gunboat compare -> ${args.compareOut}`);
   }
+}
 }

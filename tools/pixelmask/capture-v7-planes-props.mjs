@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, writePng, resampleNearest } from '../gfx/png.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CANVAS = '[data-testid="playfield-mount"] canvas';
@@ -21,6 +22,8 @@ const out = resolve(ROOT, arg('out', 'agents/graphics-review/wave4/p2/ingame'));
 const planes = arg('planes', 'wpn_flamer,wpn_flame').split(',');
 const query = arg('query', '');
 const shotsWanted = arg('shots', 'calm,level,focus,bankL,bankR,edges,lv6').split(',');
+
+if (isMain(import.meta.url, { values: ['--port', '--out', '--planes', '--query', '--shots'] })) { // body not indented, to keep blame on this one-off script
 mkdirSync(out, { recursive: true });
 
 if (!existsSync(join(ROOT, 'dist/index.html'))) throw new Error('dist/ missing: run `pnpm build` first');
@@ -103,4 +106,5 @@ try {
   writeFileSync(join(out, 'manifest.json'), JSON.stringify({ query, port, seed: 7, sector: 'classic_s2', frames: log }, null, 2) + '\n');
   await browser.close();
   server.kill();
+}
 }

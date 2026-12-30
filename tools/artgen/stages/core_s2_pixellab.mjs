@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { P4_RAW, runJobs } from './classic_s8_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export { P4_RAW };
 
@@ -76,6 +77,6 @@ export const JOBS = [
   ),
 ];
 
-if (process.argv[1] && process.argv[1].endsWith('core_s2_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   await runJobs(JOBS, process.argv.slice(2));
 }

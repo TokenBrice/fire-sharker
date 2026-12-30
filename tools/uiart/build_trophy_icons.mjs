@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { hexToRgb, loadPaletteFile, oklabDistSq, rgbToHex, rgbToOklab } from '../artgen/clean.mjs';
 import { auditAsset } from '../artgen/nb3.mjs';
 
@@ -212,13 +212,16 @@ export function main({ check = false, contact = false } = {}) {
     }
 
     const buf = encodePng(icon);
-    const hash = sha256(buf);
+    let hash = sha256(buf);
     const rel = `assets/ui/refit/${id}.png`;
     const outPath = join(ROOT, rel);
     if (check) {
       if (!existsSync(outPath)) throw new Error(`Missing ${rel}`);
-      const disk = sha256(readFileSync(outPath));
-      if (disk !== hash) throw new Error(`Mismatch ${rel}: disk ${disk} vs built ${hash}`);
+      const diskBuf = readFileSync(outPath);
+      const pixels = pngPixelsEqual(diskBuf, buf);
+      if (!pixels.equal) throw new Error(`Mismatch ${rel}: ${pixels.reason}`);
+      // The manifest comparison below then requires the committed digest to cover the committed bytes.
+      hash = sha256(diskBuf);
     } else {
       writePng(outPath, icon);
     }

@@ -24,6 +24,9 @@ import {
 } from './units/bossC7/parts.ts';
 import { blit, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { blank, cleanOrphans } from './units/bossC3/lib.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c7-boss');
@@ -52,7 +55,7 @@ function studyScene(v: 'A' | 'B', banks: Readonly<Record<Ship, -1 | 0 | 1>> = { 
   return city;
 }
 
-if (process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   const a = studyScene('A'), b = studyScene('B');
   const a2 = studyScene('A', { lead: 1, wl: -1, wr: 1 });
@@ -212,7 +215,6 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-const MAIN = import.meta.url === `file://${process.argv[1]}`;
 if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);

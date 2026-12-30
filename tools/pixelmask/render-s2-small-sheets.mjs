@@ -7,6 +7,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, writePng, scaleNearest } from '../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites } from './lib.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -229,6 +230,7 @@ function parseArgs(argv) {
   return args;
 }
 
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const args = parseArgs(process.argv);
 mkdirSync(args.outDir, { recursive: true });
 const palette = loadUnitsPalette(PALETTE_PATH);
@@ -414,4 +416,5 @@ if (args.compareOut) {
   blitAlpha(comp, refs1, ours1.width + 24, ours6.height + refs6.height + 24, 1);
   writePng(args.compareOut, comp);
   console.log(`Wrote PRIVATE comparison sheet (DO NOT COMMIT) -> ${args.compareOut}`);
+}
 }

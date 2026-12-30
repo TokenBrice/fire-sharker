@@ -28,6 +28,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { registerHooks } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { encodePng, readPng, writePng } from '../gfx/png.mjs';
 import { hexToRgb, oklabDistSq, rgbToHex, rgbToHsv, rgbToOklab, selectPaletteColors } from './clean.mjs';
 import { auditAsset } from './nb3.mjs';
@@ -561,12 +562,16 @@ function modeZoom(id, list) {
   console.log(p);
 }
 
-const argv = process.argv.slice(2);
-const ids = argv.filter((a) => !a.startsWith('--'));
-if (argv.includes('--generate')) await modeGenerate(ids);
-else if (argv.includes('--sheets')) modeSheets(ids);
-else if (argv.includes('--curate')) modeCurate(ids);
-else if (argv.includes('--preview')) modePreview();
-else if (argv.includes('--zoom')) modeZoom(ids[0], ids[1]);
-else if (argv.includes('--dry')) for (const j of JOBS) { const b = jobBody(j, null); console.log(`${j.key} seed ${b.seed} pal ${b.target_palette.colors.length} | ${b.description.length} chars`); }
-else modeBuildCheck(argv.includes('--check'));
+if (isMain(import.meta.url, {
+  flags: ['--generate', '--sheets', '--curate', '--preview', '--zoom', '--dry', '--build', '--check'], positionals: true,
+})) {
+  const argv = process.argv.slice(2);
+  const ids = argv.filter((a) => !a.startsWith('--'));
+  if (argv.includes('--generate')) await modeGenerate(ids);
+  else if (argv.includes('--sheets')) modeSheets(ids);
+  else if (argv.includes('--curate')) modeCurate(ids);
+  else if (argv.includes('--preview')) modePreview();
+  else if (argv.includes('--zoom')) modeZoom(ids[0], ids[1]);
+  else if (argv.includes('--dry')) for (const j of JOBS) { const b = jobBody(j, null); console.log(`${j.key} seed ${b.seed} pal ${b.target_palette.colors.length} | ${b.description.length} chars`); }
+  else modeBuildCheck(argv.includes('--check'));
+}

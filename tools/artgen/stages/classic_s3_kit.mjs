@@ -20,8 +20,11 @@ import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta } from '.
 import { REPO_ROOT } from '../pixellab.mjs';
 import { K3_RAW } from './classic_s3_pixellab.mjs';
 import { buildWaterSheet, S3_WATER_STYLE } from './classic_s3_water.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/classic_s3.json';
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 const K = P.shared.black;
 const SEA = Object.fromEntries(['SH', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'L0', 'L1', 'L2', 'L3', 'L4', 'R0', 'R1', 'R2', 'R3', 'B0', 'B1', 'F0', 'F1'].map((r, i) => [r, P.sea[i]]));
@@ -311,3 +314,4 @@ writeFileSync(join(outDir, 'water.json'), `${JSON.stringify({
   blocks: water.index,
 }, null, 1)}\n`);
 console.log(`kit: ${index.length} tiles (${sheet.width}x${sheet.height}); water: ${water.index.length} blocks`);
+}

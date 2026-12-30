@@ -26,6 +26,9 @@ import { cleanOrphans, dirRot16 } from './units/bossS4/lib.ts';
 import {
   CORE_SPEC, SHUTTER_SPEC, TURRET_SPEC, TURRET_WRECK_SPEC, coreMesh, shutterMesh, turretMesh, turretWreckMesh,
 } from './units/bossS4/parts.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet', '--ground'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s4-boss');
@@ -237,7 +240,7 @@ export function buildPack(): { png: Uint8Array; manifestText: string; count: num
   return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, count: items.length };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { png, manifestText, count } = buildPack();
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
@@ -245,7 +248,7 @@ if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('-
   console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   const a = studyScene('A'), b = studyScene('B');
   writePng(`${out}/studies-A-B-1x.png`, row([a.sil, a.scene, greyscale(a.scene), b.sil, b.scene, greyscale(b.scene)], 6));
@@ -309,7 +312,7 @@ function sceneOf(state: State, k: number, byId: Map<string, BuildItem>): Img {
   return g;
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   const { items } = buildItems();
   const byId = new Map(items.map((i) => [i.id, i]));

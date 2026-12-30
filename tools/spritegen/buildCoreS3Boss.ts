@@ -23,6 +23,9 @@ import {
   CORE_SPEC, DOOR_SPEC_L, DOOR_SPEC_R, DRIVE_FRAMES, DRIVE_SPEC, HOOD_SPEC, PIT_SPEC, TURRET_SPEC,
   cannonMesh, coreMesh, doorMesh, driveAt, driveMesh, hoodMesh, pitMesh, rackMesh,
 } from './units/bossS3/parts.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet', '--label'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s3-boss');
@@ -170,6 +173,24 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
+/** The pack before its NB3 overlays, exactly as the build writes it. */
+export function buildPack(): { png: Uint8Array; manifestText: string; count: number } {
+  const { items, dirSets } = buildItems();
+  const { png, placed } = packSheet(items);
+  const manifest = {
+    version: 1,
+    generator: GENERATOR,
+    image: 'sheet.png',
+    imageSha256: createHash('sha256').update(png).digest('hex'),
+    dirSets,
+    sprites: placed.map(({ it, x, y }) => ({
+      id: it.id, x, y, w: it.frame.w, h: it.frame.h, anchorX: it.anchorX, anchorY: it.anchorY, layer: it.layer, pixelScale: 1,
+      silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
+    })),
+  };
+  return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, count: items.length };
+}
+
 /** Playfield position of the boss origin (hover y 90; x on the centre track). */
 const BX = 135, BY = 90;
 /** Studies sit the boss lower so the whole machine shows (the game draws it at y 90, its stacks touching the top edge). */
@@ -234,27 +255,15 @@ function studyScene(v: 'A' | 'B'): { scene: Img; sil: Img } {
   return { scene, sil };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
-  const { items, dirSets } = buildItems();
-  const { png, placed } = packSheet(items);
-  const manifest = {
-    version: 1,
-    generator: GENERATOR,
-    image: 'sheet.png',
-    imageSha256: createHash('sha256').update(png).digest('hex'),
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id, x, y, w: it.frame.w, h: it.frame.h, anchorX: it.anchorX, anchorY: it.anchorY, layer: it.layer, pixelScale: 1,
-      silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
-    })),
-  };
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+  const { png, manifestText, count } = buildPack();
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), manifestText);
+  console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
 }
 
-if (process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   const a = studyScene('A'), b = studyScene('B');
   writePng(`${out}/studies-A-B-1x.png`, row([a.sil, a.scene, greyscale(a.scene), b.sil, b.scene, greyscale(b.scene)], 6));
@@ -262,7 +271,7 @@ if (process.argv.includes('--studies')) {
   console.log('studies ->', out);
 }
 
-if (process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   const label = process.argv.includes('--label') ? process.argv[process.argv.indexOf('--label') + 1]! : 'sheet';
   const { items } = buildItems();

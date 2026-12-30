@@ -9,10 +9,12 @@ import { writePng } from '../../gfx/png.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
 import { DESERT, HARDSTAND, PALETTE_JSON, ROCK, SHARED_BLACK } from './classic_s1_palette.mjs';
 import { concrete, sand, tarmac, tileImage } from './classic_s1_tiles.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const P2_BUDGET = 250;
 const MIN_LEFT = 20;
 
+if (isMain(import.meta.url, { positionals: true })) { // body not indented, to keep blame on this one-off script
 // Ensure S1 palette & reference tiles exist
 writeFileSync(join(REPO_ROOT, 'assets/palettes/classic_s1.json'), `${JSON.stringify(PALETTE_JSON, null, 2)}\n`);
 mkdirSync(DEFAULT_RAW_DIR, { recursive: true });
@@ -214,3 +216,4 @@ for (const job of todo) {
 }
 await Promise.all(runs);
 console.log(`p2 generations spent total: ${spentSoFar()}/${P2_BUDGET}`);
+}

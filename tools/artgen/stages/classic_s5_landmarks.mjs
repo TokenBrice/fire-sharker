@@ -11,8 +11,11 @@ import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta, rgbToHsv
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { G5_RAW, Q6_RAW } from './classic_s5_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/classic_s5.json';
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 const K = P.shared.black;
 const OLIVE = P.olive.slice(0, 5);
@@ -267,3 +270,4 @@ writeFileSync(join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 
 
 console.log(`Built classic_s5-landmarks (${SHEET_W}x${SHEET_H}, ${placements.length} sprites):`);
 for (const p of placements) console.log(`  v8p_lm_s5_${p.type.padEnd(16)} ${p.img.width}x${p.img.height} cols=${p.colorsCount} shadow=${p.shadowPx}`);
+}

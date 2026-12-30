@@ -1,18 +1,19 @@
 // Unit tests for the Core sector stage-pipeline front end (`tools/tilegen/stage/core.mjs`, task b1).
-// Verifies deterministic byte-identical regeneration of Core S2, chunk-join seam cleanliness (loopable filler
+// Verifies deterministic regeneration of Core S2 (PNG pixels, JSON bytes), chunk-join seam cleanliness (loopable filler
 // top/bottom join & non-loop island chunk open-sea seam boundaries), and 100% checkPoint agreement.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MAP_COLS, SPECIAL_BASE, SEA_ZONE } from '@render/terrain/stageTiles/geometry';
+import { pngPixelsEqual } from '../../tools/gfx/png.mjs';
 import { assembleCoreStage, installTsHooks, type CoreStageConfigModule } from '../../tools/tilegen/stage/core.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const CODE_DEEP = SPECIAL_BASE + SEA_ZONE.DEEP;
 
 describe('tools/tilegen/stage/core (Core analytic-field front end)', () => {
-  it('regenerates core_s2 byte-identically to the committed tileset and chunk map', { timeout: 60_000 }, async () => {
+  it('regenerates core_s2 pixel- and JSON-identically to the committed tileset and chunk map', { timeout: 60_000 }, async () => {
     installTsHooks(ROOT);
     const url = pathToFileURL(resolve(ROOT, 'tools/tilegen/stage/configs/core_s2.mjs')).href;
     const mod = (await import(/* @vite-ignore */ url)) as CoreStageConfigModule;
@@ -20,7 +21,8 @@ describe('tools/tilegen/stage/core (Core analytic-field front end)', () => {
     expect((stats.agreement as { centreWaterSolid: number }).centreWaterSolid).toBe(1);
     for (const [rel, bytes] of Object.entries(files)) {
       const disk = readFileSync(resolve(ROOT, rel));
-      expect(Buffer.compare(disk, bytes), rel).toBe(0);
+      if (rel.endsWith('.png')) expect(pngPixelsEqual(disk, Buffer.from(bytes)), rel).toEqual({ equal: true });
+      else expect(Buffer.compare(disk, bytes), rel).toBe(0);
     }
   });
 

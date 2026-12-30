@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { encodePng, scaleNearest } from '../gfx/png.mjs';
 import { box, ngon, prism, rect, type Mesh, type P2 } from './mesh.ts';
 import { render, type Decal, type Frame, type RenderSpec } from './render.ts';
@@ -483,4 +484,4 @@ function buildAll() {
   }
 }
 
-buildAll();
+if (isMain(import.meta.url, { values: ['--preview'] })) buildAll();

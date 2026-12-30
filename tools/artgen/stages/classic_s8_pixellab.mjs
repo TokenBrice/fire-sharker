@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const P4_RAW = join(DEFAULT_RAW_DIR, 'p4');
 export const P4_BUDGET = 300;
@@ -209,6 +210,6 @@ export async function runJobs(jobs, only = []) {
   console.log(`p4 total generations spent: ${p4Spent()} / ${P4_BUDGET}`);
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s8_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   await runJobs(JOBS, process.argv.slice(2));
 }

@@ -20,19 +20,21 @@
 //   --build (default)          Offline deterministic rebuild from committed sources only (no API, no `agents/`):
 //                              validates every `pl_sources/*.png`, then runs `buildCoreS{1,2,3}Boss.ts` and
 //                              re-composites the committed NB3 overlays with `bosses/apply_nb3_boss.mjs`.
-//   --check                    Rebuilds into the working tree, compares `sheet.png` + `manifest.json` byte-for-byte
-//                              with the committed files, restores them, and exits non-zero on any drift.
+//   --check                    Rebuilds in memory (writes nothing) and exits non-zero when the sheet pixels, the
+//                              committed digest or the manifest differ from the committed files.
 //   --preview                  4× sprite strip + 3× in-context composites (new parts on the live NB3 hulls) under
 //                              `agents/pixellab-upgrade/w2a/preview/`.
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, readPng, writePng } from '../gfx/png.mjs';
-import { PL_PARTS as S1_PARTS } from '../spritegen/buildCoreS1Boss.ts';
-import { PL_PARTS as S2_PARTS } from '../spritegen/buildCoreS2Boss.ts';
-import { PL_PARTS as S3_PARTS } from '../spritegen/buildCoreS3Boss.ts';
+import { isMain } from '../gfx/cli.mjs';
+import { checkSpriteSheet, decodePng, readPng, writePng } from '../gfx/png.mjs';
+import { applyNb3BossPack, overlayNb3Sources } from './bosses/apply_nb3_boss.mjs';
+import { PL_PARTS as S1_PARTS, buildPack as buildS1 } from '../spritegen/buildCoreS1Boss.ts';
+import { PL_PARTS as S2_PARTS, buildPack as buildS2 } from '../spritegen/buildCoreS2Boss.ts';
+import { PL_PARTS as S3_PARTS, buildPack as buildS3 } from '../spritegen/buildCoreS3Boss.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 export const RAW_DIR = join(REPO_ROOT, 'agents', 'pixellab-upgrade', 'w2a');
@@ -50,9 +52,9 @@ for (const v of Object.values(UNITS)) if (Array.isArray(v)) for (const c of v) U
 // ── Packs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PACKS = [
-  { n: 1, name: 'core-s1-boss', builder: 'tools/spritegen/buildCoreS1Boss.ts', parts: S1_PARTS, hull: 'v8b_s1_hull', bg: [64, 98, 58] },
-  { n: 2, name: 'core-s2-boss', builder: 'tools/spritegen/buildCoreS2Boss.ts', parts: S2_PARTS, hull: 'v8b_cs2_hull', bg: [18, 52, 84] },
-  { n: 3, name: 'core-s3-boss', builder: 'tools/spritegen/buildCoreS3Boss.ts', parts: S3_PARTS, hull: 'v8b_cs3_hull', bg: [54, 44, 38] },
+  { n: 1, name: 'core-s1-boss', builder: 'tools/spritegen/buildCoreS1Boss.ts', parts: S1_PARTS, buildPack: buildS1, hull: 'v8b_s1_hull', bg: [64, 98, 58] },
+  { n: 2, name: 'core-s2-boss', builder: 'tools/spritegen/buildCoreS2Boss.ts', parts: S2_PARTS, buildPack: buildS2, hull: 'v8b_cs2_hull', bg: [18, 52, 84] },
+  { n: 3, name: 'core-s3-boss', builder: 'tools/spritegen/buildCoreS3Boss.ts', parts: S3_PARTS, buildPack: buildS3, hull: 'v8b_cs3_hull', bg: [54, 44, 38] },
 ];
 const packDir = (p) => join(REPO_ROOT, 'assets', 'sprites', p.name);
 const srcDir = (p) => join(packDir(p), 'pl_sources');
@@ -187,116 +189,49 @@ function laneSpent() {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const ENDPOINT = '/generate-image-v2';
+/** `/generate-image-v2` jobs regularly outlive the client's default 300 s poll. */
+const POLL = { intervalMs: 5000, timeoutMs: 25 * 60 * 1000 };
+const requestOf = (j) => ({ cacheKey: j.cacheKey, endpoint: ENDPOINT, body: j.body(), rawDir: RAW_DIR });
+
 /**
- * Loads the shared client (`./pixellab.mjs`, unchanged on disk) with its own `apiFetch` / `pollBackgroundJob`
- * additionally exported through an in-memory module load hook (credentials stay inside the client). Jobs are then
- * POSTed with their `background_job_id` persisted to `<cacheKey>/job.json` before polling, so a job that outlives the
- * client's fixed 300 s poll, or a killed process, is resumed by id (GET only) instead of being re-submitted and paid
- * twice.
+ * Runs one job through the shared client, which records an accepted POST in `job.json`. Every attempt re-reads that
+ * state, so once the POST is accepted a retry only polls and downloads and never pays twice.
  */
-async function loadApi() {
-  const { registerHooks } = await import('node:module');
-  const target = new URL('./pixellab.mjs', import.meta.url).href;
-  registerHooks({
-    load(url, context, nextLoad) {
-      const r = nextLoad(url, context);
-      if (url !== target) return r;
-      return { ...r, source: `${String(r.source)}\nexport { apiFetch as __w2aApiFetch, pollBackgroundJob as __w2aPollBackgroundJob };\n` };
-    },
-  });
-  return import('./pixellab.mjs');
-}
-
-/** Resumes a timed-out `/generate-image-v2` job: long poll, ledger the usage, save candidates + meta like the client. */
-async function recoverJob(api, j, jobId) {
-  console.log(`    -> polling background job ${jobId} for ${j.cacheKey} (up to 25 min)`);
-  const job = await api.__w2aPollBackgroundJob(jobId, { intervalMs: 5000, timeoutMs: 25 * 60 * 1000 });
-  const dir = join(RAW_DIR, j.cacheKey);
-  const usage = job.usage ? [job.usage] : [];
-  for (const u of usage) {
-    appendFileSync(ledgerPath(), `${JSON.stringify({ ts: new Date().toISOString(), cacheKey: j.cacheKey, endpoint: '/generate-image-v2:job', usage: u })}\n`);
-    if (u.type !== 'generations') throw new Error(`ABORT: usage type ${u.type} on ${j.cacheKey}`);
-  }
-  const images = job.last_response?.images;
-  if (!Array.isArray(images)) throw new Error(`ABORT: unexpected resumed job response on ${j.cacheKey}`);
-  const files = [];
-  for (let i = 0; i < images.length; i++) {
-    const item = images[i];
-    const p = join(dir, `raw_${i}.png`);
-    const b64 = typeof item === 'string' ? (item.startsWith('http') ? null : item) : item?.base64;
-    const url = typeof item === 'string' ? (item.startsWith('http') ? item : null) : item?.url;
-    if (b64) writeFileSync(p, Buffer.from(b64.includes(',') ? b64.split(',').pop() : b64, 'base64'));
-    else if (url) {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`download failed (${res.status}) for ${j.cacheKey}#${i}`);
-      writeFileSync(p, Buffer.from(await res.arrayBuffer()));
-    } else continue;
-    files.push(p);
-  }
-  const meta = { cacheKey: j.cacheKey, endpoint: '/generate-image-v2', mode: 'async-image', createdAt: new Date().toISOString(), usage, files, jobId };
-  writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
-  return meta;
-}
-
 async function runJob(j, api) {
-  const dir = join(RAW_DIR, j.cacheKey);
-  const metaPath = join(dir, 'meta.json');
-  const jobPath = join(dir, 'job.json');
-  if (existsSync(metaPath)) {
-    console.log(`  [cache] ${j.cacheKey}`);
-    return JSON.parse(readFileSync(metaPath, 'utf8'));
-  }
-  if (existsSync(jobPath)) {
-    // A previous run POSTed this job (and may have been billed) but died before saving it: resume, never re-POST.
-    const meta = await recoverJob(api, j, JSON.parse(readFileSync(jobPath, 'utf8')).jobId);
-    console.log(`    -> ${meta.files.length} candidates (resumed), usage ${JSON.stringify(meta.usage)} | lane ${laneSpent()}/${LANE_CAP}`);
-    return meta;
-  }
+  const request = requestOf(j);
   for (let attempt = 0; attempt <= 4; attempt++) {
-    const spent = laneSpent();
-    if (spent + j.cost > LANE_CAP) throw new Error(`ABORT: lane cap (${spent} + ${j.cost} > ${LANE_CAP}) before ${j.cacheKey}`);
-    const bal = await api.getBalance();
-    const left = Number(bal.subscription?.generations ?? 0);
-    const usd = bal.credits?.usd;
-    if (!(left >= j.cost + MIN_LEFT)) throw new Error(`ABORT: subscription ${left} < ${j.cost} + ${MIN_LEFT} before ${j.cacheKey}`);
-    if (api.usd0 !== undefined && usd !== api.usd0) throw new Error(`ABORT: USD credit changed (${api.usd0} -> ${usd})`);
-    console.log(`  [gen] ${j.cacheKey} (guard ${j.cost}) | lane ${spent}/${LANE_CAP} | sub ${left.toFixed(1)} | usd ${usd}`);
+    const { meta: cached, job } = api.cacheState(request);
+    if (cached) {
+      console.log(`  [cache] ${j.cacheKey}`);
+      return cached;
+    }
+    if (job) {
+      console.log(`  [resume] ${j.cacheKey} (already posted, GET only)`);
+    } else {
+      const spent = laneSpent();
+      if (spent + j.cost > LANE_CAP) throw new Error(`ABORT: lane cap (${spent} + ${j.cost} > ${LANE_CAP}) before ${j.cacheKey}`);
+    }
     try {
-      let meta;
-      if (api.__w2aApiFetch) {
-        const body = j.body();
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, 'request.json'), JSON.stringify({ endpoint: '/generate-image-v2', body }, null, 2));
-        const initial = await api.__w2aApiFetch('/generate-image-v2', { method: 'POST', body });
-        if (initial?.usage) {
-          appendFileSync(ledgerPath(), `${JSON.stringify({ ts: new Date().toISOString(), cacheKey: j.cacheKey, endpoint: '/generate-image-v2', usage: initial.usage })}\n`);
-          if (initial.usage.type !== 'generations') throw new Error(`ABORT: usage type ${initial.usage.type} on ${j.cacheKey}`);
-        }
-        if (!initial?.background_job_id) throw new Error(`ABORT: no background_job_id for ${j.cacheKey}`);
-        writeFileSync(jobPath, JSON.stringify({ jobId: initial.background_job_id, postedAt: new Date().toISOString() }, null, 2));
-        meta = await recoverJob(api, j, initial.background_job_id);
-      } else {
-        meta = await api.generateCached({ cacheKey: j.cacheKey, endpoint: '/generate-image-v2', mode: 'async-image', body: j.body(), rawDir: RAW_DIR });
+      if (!job) {
+        const bal = await api.getBalance();
+        const left = Number(bal.subscription?.generations ?? 0);
+        const usd = bal.credits?.usd;
+        if (!(left >= j.cost + MIN_LEFT)) throw new Error(`ABORT: subscription ${left} < ${j.cost} + ${MIN_LEFT} before ${j.cacheKey}`);
+        if (api.usd0 !== undefined && usd !== api.usd0) throw new Error(`ABORT: USD credit changed (${api.usd0} -> ${usd})`);
+        console.log(`  [gen] ${j.cacheKey} (guard ${j.cost}) | lane ${laneSpent()}/${LANE_CAP} | sub ${left.toFixed(1)} | usd ${usd}`);
       }
+      const meta = await api.generateCached({ ...request, mode: 'async-image', poll: POLL });
       for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`ABORT: usage type ${u.type} on ${j.cacheKey}`);
       console.log(`    -> ${meta.files?.length ?? 0} candidates, usage ${JSON.stringify(meta.usage)} | lane ${laneSpent()}/${LANE_CAP}`);
       return meta;
     } catch (err) {
-      const timedOut = String(err?.message).match(/background job (\S+) timed out/);
-      if (timedOut && api.__w2aPollBackgroundJob) {
-        const meta = await recoverJob(api, j, timedOut[1]);
-        console.log(`    -> ${meta.files.length} candidates (resumed), usage ${JSON.stringify(meta.usage)} | lane ${laneSpent()}/${LANE_CAP}`);
-        return meta;
-      }
       const status = err?.status ?? 0;
       const retryable = status === 429 || (status >= 500 && status < 600);
-      if (retryable && attempt < 4) {
-        const ms = 4000 * 2 ** attempt;
-        console.log(`    -> HTTP ${status}, retry ${attempt + 1}/4 in ${ms} ms`);
-        await sleep(ms);
-        continue;
-      }
-      throw err;
+      if (!retryable || attempt === 4) throw err;
+      const ms = 4000 * 2 ** attempt;
+      console.log(`    -> HTTP ${status}, retry ${attempt + 1}/4 in ${ms} ms`);
+      await sleep(ms);
     }
   }
   throw new Error(`unreachable: ${j.cacheKey}`);
@@ -602,19 +537,18 @@ function build() {
   }
 }
 
+/** Read-only: rebuilds each pack in memory and compares it with the committed sheet and manifest. */
 function check() {
-  const outs = PACKS.flatMap((p) => ['sheet.png', 'manifest.json'].map((f) => join(packDir(p), f)));
-  const before = new Map(outs.map((f) => [f, readFileSync(f)]));
-  const drift = [];
-  try {
-    build();
-    for (const f of outs) if (!readFileSync(f).equals(before.get(f))) drift.push(f.slice(REPO_ROOT.length + 1));
-  } finally {
-    for (const [f, b] of before) writeFileSync(f, b);
+  const problems = validateSources();
+  if (problems.length) throw new Error(`pl_sources invalid:\n  ${problems.join('\n  ')}`);
+  for (const p of PACKS) {
+    const { png, manifestText } = overlayNb3Sources(p.name, p.buildPack());
+    const read = (f, enc) => readFileSync(join(packDir(p), f), enc);
+    checkSpriteSheet(p.name, read('sheet.png'), png, read('manifest.json', 'utf8'), manifestText);
+    const r = applyNb3BossPack(p.name, { checkOnly: true });
+    console.log(`  ${p.name}: rebuild matches, ${r.applied.length} NB3 overlay(s), image=${r.sha256}`);
   }
-  for (const p of PACKS) console.log(`  ${run('tools/artgen/bosses/apply_nb3_boss.mjs', [p.name, '--check'])}`);
-  if (drift.length) throw new Error(`committed outputs differ from the deterministic rebuild: ${drift.join(', ')}`);
-  console.log('[OK] W2A sources valid; sheet.png + manifest.json byte-identical to the rebuild for core-s1/s2/s3-boss');
+  console.log('[OK] W2A sources valid; sheet pixels, digests and manifests match the rebuild for core-s1/s2/s3-boss');
 }
 
 // ── Preview ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -659,22 +593,32 @@ function preview() {
 
 // ── CLI ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const argv = process.argv.slice(2);
-const mode = argv.find((a) => a.startsWith('--')) ?? '--build';
-const rest = argv.filter((a) => !a.startsWith('--'));
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const MODES = ['--generate', '--dry', '--sheets', '--curate', '--build', '--check', '--preview'];
+if (isMain(import.meta.url, { flags: [...MODES, '--resume'], positionals: true })) {
+  const argv = process.argv.slice(2);
+  const modes = MODES.filter((m) => argv.includes(m));
+  const mode = modes[0] ?? '--build';
+  const rest = argv.filter((a) => !a.startsWith('--'));
+  if (modes.length > 1 || (argv.includes('--resume') && mode !== '--generate') || (rest.length && !['--generate', '--sheets', '--curate'].includes(mode))) {
+    console.error(`usage: node tools/artgen/pixellab_w2a_boss_s1_s3.mjs [${MODES.join('|')}] (IDs only with --generate, --sheets or --curate)`);
+    process.exit(2);
+  }
   if (mode === '--generate') {
-    const api = await loadApi();
+    const api = await import('./pixellab.mjs');
     const b0 = await api.getBalance();
     console.log(`[W2A] balance ${b0.subscription?.generations} gens, usd ${b0.credits?.usd}, lane spent ${laneSpent()}/${LANE_CAP}`);
-    const wrapped = { getBalance: api.getBalance, generateCached: api.generateCached, usd0: b0.credits?.usd, __w2aApiFetch: api.__w2aApiFetch, __w2aPollBackgroundJob: api.__w2aPollBackgroundJob };
+    const wrapped = { ...api, usd0: b0.credits?.usd };
     // `--resume <cacheKey> <jobId>`: finish a job a previous run lost to the client's poll timeout (no new generation).
     if (argv.includes('--resume')) {
       const [key, jobId] = rest;
       const j = JOBS.find((q) => q.cacheKey === key);
       if (!j || !jobId) throw new Error('usage: --generate --resume <cacheKey> <jobId>');
       if (existsSync(join(RAW_DIR, key, 'meta.json'))) throw new Error(`${key} already cached`);
-      const meta = await recoverJob(wrapped, j, jobId);
+      // The job was submitted with the request saved next to it, so only the ID has to be recorded.
+      mkdirSync(join(RAW_DIR, key), { recursive: true });
+      writeFileSync(join(RAW_DIR, key, 'job.json'), JSON.stringify({ jobId, postedAt: new Date().toISOString() }, null, 2));
+      if (!api.cacheState(requestOf(j)).job) throw new Error(`${key}: the saved request differs from the current job definition`);
+      const meta = await api.generateCached({ ...requestOf(j), mode: 'async-image', poll: POLL });
       console.log(`    -> ${meta.files.length} candidates (resumed), usage ${JSON.stringify(meta.usage)} | lane ${laneSpent()}/${LANE_CAP}`);
       console.log(`    sheet ${contactSheet(j)}`);
       rest.length = 0;
@@ -704,10 +648,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log('[OK] W2A build complete');
   } else if (mode === '--check') {
     check();
-  } else if (mode === '--preview') {
-    preview();
   } else {
-    console.error('usage: node tools/artgen/pixellab_w2a_boss_s1_s3.mjs [--generate|--sheets|--curate|--build|--check|--preview] [ids...]');
-    process.exit(1);
+    preview();
   }
 }

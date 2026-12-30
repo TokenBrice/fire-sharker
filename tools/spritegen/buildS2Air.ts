@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { encodePng } from '../gfx/png.mjs';
 import { render, type Frame } from './render.ts';
 import { RED_BLIMP_SPEC, redBlimpFrame } from './units/redBlimp.ts';
@@ -169,7 +170,9 @@ const manifest = {
   })),
 };
 
-mkdirSync(OUT_DIR, { recursive: true });
-writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-console.log(`${items.length} sprites (${dirSets.length} dirSets) -> ${OUT_DIR}/sheet.png (${SHEET_W}x${SHEET_H})`);
+if (isMain(import.meta.url, {})) {
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  console.log(`${items.length} sprites (${dirSets.length} dirSets) -> ${OUT_DIR}/sheet.png (${SHEET_W}x${SHEET_H})`);
+}

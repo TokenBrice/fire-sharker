@@ -35,6 +35,15 @@ export function loadUnitsPalette(palettePath) {
   return { raw, byRef, rampOfHex };
 }
 
+/** `x, y` as two integers. `Number('')` is 0, so a missing token has to be caught here rather than by NaN checks. */
+function parseIntPair(text, where, what) {
+  const tokens = text.split(',').map((s) => s.trim());
+  if (tokens.length !== 2 || !tokens.every((t) => /^-?\d+$/.test(t))) {
+    throw new Error(`${where}: invalid ${what} "${text}" (expected two integers "x, y")`);
+  }
+  return tokens.map(Number);
+}
+
 /**
  * Parse a .pm pixel-mask source file.
  *
@@ -109,10 +118,7 @@ export function parsePmFile(filePath) {
     }
     if (trimmed.startsWith('patch:')) {
       section = 'patch';
-      const coords = trimmed.slice('patch:'.length).trim().split(',').map((s) => Number(s.trim()));
-      if (coords.length !== 2 || coords.some(Number.isNaN)) {
-        throw new Error(`${filePath}:${lineNo + 1}: invalid patch header`);
-      }
+      const coords = parseIntPair(trimmed.slice('patch:'.length).trim(), `${filePath}:${lineNo + 1}`, 'patch header');
       currentPatch = { x: coords[0], y: coords[1], rows: [] };
       meta.patches.push(currentPatch);
       continue;
@@ -127,7 +133,7 @@ export function parsePmFile(filePath) {
       if (key === 'id') meta.id = val;
       else if (key === 'layer') meta.layer = val;
       else if (key === 'anchor') {
-        const [ax, ay] = val.split(',').map((s) => Number(s.trim()));
+        const [ax, ay] = parseIntPair(val, `${filePath}:${lineNo + 1}`, 'anchor');
         meta.anchorX = ax;
         meta.anchorY = ay;
       } else if (key === 'silhouette') meta.silhouette = val === 'true';
@@ -160,10 +166,7 @@ export function parsePmFile(filePath) {
       if (eq < 1) throw new Error(`${filePath}:${lineNo + 1}: invalid override "${trimmed}"`);
       const left = trimmed.slice(0, eq).trim();
       const chars = trimmed.slice(eq + 1).trim();
-      const [xs, ys] = left.split(',').map((s) => Number(s.trim()));
-      if (Number.isNaN(xs) || Number.isNaN(ys)) {
-        throw new Error(`${filePath}:${lineNo + 1}: invalid override coords "${left}"`);
-      }
+      const [xs, ys] = parseIntPair(left, `${filePath}:${lineNo + 1}`, 'override coords');
       meta.overrides.push({ x: xs, y: ys, chars });
     } else {
       throw new Error(`${filePath}:${lineNo + 1}: unexpected line outside section: "${trimmed}"`);

@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import {
   hexToRgb,
   loadPaletteFile,
@@ -772,9 +772,7 @@ function main() {
     extractAllSources(onlyWeapons);
   }
 
-  mkdirSync(REFIT_DIR, { recursive: true });
-  const existingManifest =
-    checkOnly && existsSync(MANIFEST_PATH) ? JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) : null;
+  if (!checkOnly) mkdirSync(REFIT_DIR, { recursive: true });
 
   const sourcesManifest = [];
   const iconsManifest = [];
@@ -876,20 +874,17 @@ function main() {
       }
 
       const buf = encodePng(iconImg);
-      const hash = sha256Buf(buf);
+      let hash = sha256Buf(buf);
       const rel = `overhaul_${id}.png`;
       const outPath = join(REFIT_DIR, rel);
 
       if (checkOnly) {
         if (!existsSync(outPath)) throw new Error(`Missing ${outPath}`);
-        const diskHash = sha256Buf(readFileSync(outPath));
-        if (diskHash !== hash) {
-          throw new Error(`Mismatch ${rel}: disk ${diskHash} vs built ${hash}`);
-        }
-        const mEntry = existingManifest?.icons?.find((e) => e.id === id);
-        if (mEntry?.outputSha256 !== hash) {
-          throw new Error(`Manifest SHA mismatch for ${rel}`);
-        }
+        const diskBuf = readFileSync(outPath);
+        const pixels = pngPixelsEqual(diskBuf, buf);
+        if (!pixels.equal) throw new Error(`Mismatch ${rel}: ${pixels.reason}`);
+        // The manifest comparison below then requires the committed digest to cover the committed bytes.
+        hash = sha256Buf(diskBuf);
       } else {
         writePng(outPath, iconImg);
       }

@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT, generateCached, getBalance } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const Q4_RAW_ROOT = join(REPO_ROOT, 'agents/graphics-review/captures/q4-raw');
 export const Q4_C10_RAW = join(Q4_RAW_ROOT, 'classic_s10');
@@ -147,7 +148,7 @@ export const JOBS = [
   ),
 ];
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s10_q4_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const wanted = process.argv.slice(2);
   const list = wanted.length ? JOBS.filter((j) => wanted.includes(j.cacheKey)) : JOBS;
   for (const job of list) {

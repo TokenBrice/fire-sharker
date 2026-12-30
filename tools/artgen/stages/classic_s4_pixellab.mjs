@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const G4_RAW = join(DEFAULT_RAW_DIR, 'g4');
 export const G4_BUDGET = 300;
@@ -215,7 +216,7 @@ export function spent() {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s4_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const only = process.argv.slice(2);
   const todo = JOBS.filter((j) => (!only.length || only.includes(j.cacheKey)));
   const bal = await getBalance();

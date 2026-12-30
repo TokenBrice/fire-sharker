@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb } from '../clean.mjs';
 import { REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const RAW_DIR = join(REPO_ROOT, 'agents/graphics-review/captures/w7-p3-raw');
 const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s9.json'), 'utf8'));
@@ -311,8 +312,10 @@ function applyAssets() {
   console.log(`classic_s9-landmarks updated (remapped ${lmRemapped} brown rock px in nunatak to basalt)`);
 }
 
-const cmd = process.argv[2] ?? 'gen';
-if (cmd === 'gen') await runGen(process.argv.slice(3));
-else if (cmd === 'inspect') inspectRaw();
-else if (cmd === 'apply') applyAssets();
-else { console.error('usage: classic_s9_p3.mjs gen|inspect|apply'); process.exit(2); }
+if (isMain(import.meta.url)) {
+  const cmd = process.argv[2] ?? 'gen';
+  if (cmd === 'gen') await runGen(process.argv.slice(3));
+  else if (cmd === 'inspect') inspectRaw();
+  else if (cmd === 'apply') applyAssets();
+  else { console.error('usage: classic_s9_p3.mjs gen|inspect|apply'); process.exit(2); }
+}

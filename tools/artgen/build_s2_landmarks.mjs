@@ -11,6 +11,7 @@ import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { addHardCastShadow, buildPaletteEntries, cleanImage, hexToRgb, rgbToHsv } from './clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, recastSilhouetteShadow } from './landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const s2 = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s2.json'), 'utf8'));
 const units = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
@@ -199,6 +200,8 @@ function codedHarbourGantry() {
 }
 
 const dir = join(REPO_ROOT, 'assets/sprites/pilot-landmarks');
+
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const hasRaw = SPECS.every((s) => existsSync(join(DEFAULT_RAW_DIR, s.raw)));
 const committedMan = !hasRaw && existsSync(join(dir, 'manifest.json'))
   ? JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))
@@ -290,3 +293,4 @@ writeFileSync(join(dirOut, 'manifest.json'), `${JSON.stringify(manifest, null, 1
 console.log(JSON.stringify(manifest.sprites.map((s) => `${s.id} ${s.w}x${s.h} ${s.colors}c`)));
 const pv = process.argv.indexOf('--preview');
 if (pv > 0) writePng(join(process.argv[pv + 1], 'landmarks-4x.png'), scaleNearest(sheet, 4));
+}

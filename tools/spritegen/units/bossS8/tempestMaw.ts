@@ -3,21 +3,14 @@
 //
 // Ingests raw Nano Banana 3 plates from `agents/graphics-review/nb3-raw/core-s8/boss/` into
 // committed 1x PNGs under `assets/sprites/core-s8-boss/nb3_sources/`, then deterministically
-// packs `sheet.png` (<= 1024x1024), `manifest.json`, `MAPPING.md`, and the 64x40 Tempest Maw
-// tactical dossier (`assets/ui/bosses/{sources/,}dossier_boss_s8_storm_kraken.png`).
+// packs `sheet.png` (<= 1024x1024), `manifest.json` and `MAPPING.md`. The 64x40 tactical dossier belongs to
+// `tools/spritegen/buildCoreBossDossiers7to10.ts`.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { decodePng, encodePng, readPng, scaleNearest, writePng } from '../../../gfx/png.mjs';
-import {
-  buildPaletteEntries,
-  hexToRgb,
-  loadPaletteFile,
-  rgbToHex,
-  rgbToHsv,
-  rgbToOklab,
-} from '../../../artgen/clean.mjs';
+import { checkSpriteSheet, decodePng, readPng, scaleNearest, writePng } from '../../../gfx/png.mjs';
+import { buildPaletteEntries, hexToRgb, loadPaletteFile, rgbToHsv, rgbToOklab } from '../../../artgen/clean.mjs';
 import {
   NB3_RAW_ROOT,
   REPO_ROOT,
@@ -45,8 +38,6 @@ const PACK_DIR = resolve(REPO_ROOT, 'assets/sprites/core-s8-boss');
 const NB3_SRC_DIR = join(PACK_DIR, 'nb3_sources');
 const RAW_DIR = join(NB3_RAW_ROOT, 'core-s8/boss');
 const QA_DIR = join(NB3_RAW_ROOT, 'core-s8/qa');
-const DOSSIER_DIR = resolve(REPO_ROOT, 'assets/ui/bosses');
-const DOSSIER_SRC_DIR = join(DOSSIER_DIR, 'sources');
 
 const UNITS = loadPaletteFile(join(REPO_ROOT, 'assets/palettes/units.json')) as Record<string, unknown>;
 const OUTLINE = ((UNITS.shared as { outline: string }).outline).toLowerCase();
@@ -105,7 +96,6 @@ for (const [name, list, cap] of [
 const MANTLE_ENTRIES = buildPaletteEntries(PAL_MANTLE);
 const PART_ENTRIES = buildPaletteEntries(PAL_PART);
 const WRECK_ENTRIES = buildPaletteEntries(PAL_WRECK);
-const SCAR_ENTRIES = buildPaletteEntries(PAL_SCAR);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Core Pixel Helpers
@@ -897,298 +887,6 @@ function makeSilhouette(img: RgbaImg): RgbaImg {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// S8 Tactical Dossier (64x40, exact S1-S6 navy radar grid + red L-brackets)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function blitSprite(dst: RgbaImg, src: RgbaImg, cx: number, cy: number, flipX = false): void {
-  const ox = Math.round(cx - src.width / 2);
-  const oy = Math.round(cy - src.height / 2);
-  for (let y = 0; y < src.height; y++) {
-    const dy = oy + y;
-    if (dy < 0 || dy >= dst.height) continue;
-    for (let x = 0; x < src.width; x++) {
-      const sx = flipX ? src.width - 1 - x : x;
-      const so = (y * src.width + sx) * 4;
-      if (src.data[so + 3]! < 128) continue;
-      const dx = ox + x;
-      if (dx < 0 || dx >= dst.width) continue;
-      const doff = (dy * dst.width + dx) * 4;
-      dst.data[doff] = src.data[so]!;
-      dst.data[doff + 1] = src.data[so + 1]!;
-      dst.data[doff + 2] = src.data[so + 2]!;
-      dst.data[doff + 3] = 255;
-    }
-  }
-}
-
-function consolidateDossierIslands(
-  img: RgbaImg,
-  { maxArea = 3, passes = 4, bgHexes, protectHexes }: { maxArea?: number; passes?: number; bgHexes: Set<string>; protectHexes: Set<string> },
-): RgbaImg {
-  const { width: w, height: h } = img;
-  const out = img.data.slice();
-  const qx = new Int32Array(w * h);
-  const qy = new Int32Array(w * h);
-  for (let pass = 0; pass < passes; pass++) {
-    const vis = new Uint8Array(w * h);
-    let changed = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const idx = y * w + x;
-        if (vis[idx]) continue;
-        const o = idx * 4;
-        if (out[o + 3]! < 128) continue;
-        const r = out[o]!, g = out[o + 1]!, b = out[o + 2]!;
-        const hx = rgbToHex(r, g, b);
-        let head = 0, tail = 0;
-        qx[tail] = x; qy[tail] = y; tail++;
-        vis[idx] = 1;
-        while (head < tail) {
-          const cx = qx[head]!, cy = qy[head]!; head++;
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            const nx = cx + dx, ny = cy + dy;
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            const ni = ny * w + nx;
-            if (vis[ni]) continue;
-            const no = ni * 4;
-            if (out[no + 3]! < 128) continue;
-            if (out[no] === r && out[no + 1] === g && out[no + 2] === b) {
-              vis[ni] = 1; qx[tail] = nx; qy[tail] = ny; tail++;
-            }
-          }
-        }
-        if (tail > maxArea || protectHexes.has(hx)) continue;
-        const nbrs = new Map<string, number>();
-        const allNbrs = new Map<string, number>();
-        for (let k = 0; k < tail; k++) {
-          const cx = qx[k]!, cy = qy[k]!;
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            const nx = cx + dx, ny = cy + dy;
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            const no = (ny * w + nx) * 4;
-            if (out[no + 3]! < 128) continue;
-            if (out[no] === r && out[no + 1] === g && out[no + 2] === b) continue;
-            const nh = rgbToHex(out[no]!, out[no + 1]!, out[no + 2]!);
-            allNbrs.set(nh, (allNbrs.get(nh) ?? 0) + 1);
-            if (!bgHexes.has(nh)) nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
-          }
-        }
-        const pool = nbrs.size > 0 ? nbrs : allNbrs;
-        if (pool.size === 0) continue;
-        let bestHex: string | null = null, bestCnt = -1;
-        for (const [nh, cnt] of pool.entries()) {
-          if (cnt > bestCnt) { bestCnt = cnt; bestHex = nh; }
-        }
-        if (bestHex) {
-          const [nr, ng, nb] = hexToRgb(bestHex);
-          for (let k = 0; k < tail; k++) {
-            const po = (qy[k]! * w + qx[k]!) * 4;
-            out[po] = nr!; out[po + 1] = ng!; out[po + 2] = nb!;
-          }
-          changed++;
-        }
-      }
-    }
-    if (changed === 0) break;
-  }
-  return { width: w, height: h, data: out };
-}
-
-export function buildTempestMawDossier(spritesById: Map<string, RgbaImg>): { source: RgbaImg; final: RgbaImg } {
-  // Assemble full Tempest Maw silhouette: mantle + open eye + 6 articulated tentacle arms splayed outward!
-  const CW = 260, CH = 160;
-  const comp: RgbaImg = { width: CW, height: CH, data: new Uint8Array(CW * CH * 4) };
-  const cx = CW / 2, cy = CH / 2 - 4;
-
-  const link = (d: number) => spritesById.get(`v8b_s8_tentacle_link_d${String(d).padStart(2, '0')}`)!;
-  const base = spritesById.get('v8b_s8_tentacle_base')!;
-  const knuckle = spritesById.get('v8b_s8_tentacle_knuckle')!;
-  const lasher = spritesById.get('v8b_s8_claw_lasher')!;
-  const grappler = spritesById.get('v8b_s8_claw_grappler_open')!;
-  const siphon = spritesById.get('v8b_s8_claw_siphon')!;
-  const mantle = spritesById.get('v8b_s8_kraken_mantle')!;
-  const eyeOpen = spritesById.get('v8b_s8_eye_open')!;
-
-  // 6 splayed articulated arms (left & right mirrors: upper lasher, mid grappler, lower siphon)
-  for (const s of [-1, 1] as const) {
-    // Upper lasher arm sweeping wide outward & down
-    blitSprite(comp, base, cx + s * 46, cy - 2);
-    blitSprite(comp, link(s < 0 ? 12 : 4), cx + s * 66, cy - 10);
-    blitSprite(comp, knuckle, cx + s * 84, cy - 6);
-    blitSprite(comp, link(s < 0 ? 10 : 6), cx + s * 98, cy + 8);
-    blitSprite(comp, lasher, cx + s * 106, cy + 28, s < 0);
-
-    // Mid mine-grappler arm curving outward
-    blitSprite(comp, base, cx + s * 44, cy + 20);
-    blitSprite(comp, link(s < 0 ? 11 : 5), cx + s * 64, cy + 26);
-    blitSprite(comp, knuckle, cx + s * 78, cy + 40);
-    blitSprite(comp, grappler, cx + s * 82, cy + 58, s < 0);
-
-    // Lower maelstrom siphon arm curving down-outward
-    blitSprite(comp, base, cx + s * 32, cy + 40);
-    blitSprite(comp, link(s < 0 ? 9 : 7), cx + s * 44, cy + 54);
-    blitSprite(comp, siphon, cx + s * 48, cy + 68, s < 0);
-  }
-  // Mantle on top + wide-open radiant cyan eye-lens!
-  blitSprite(comp, mantle, cx, cy);
-  blitSprite(comp, eyeOpen, cx, cy + 22);
-
-  const tight = cropToAlpha(comp, { alphaThreshold: 128, pad: 0 }) as RgbaImg;
-  const W = 64, H = 40;
-  const maxW = 52, maxH = 30;
-  const scale = Math.min(maxW / tight.width, maxH / tight.height);
-  const tw = Math.max(16, Math.round(tight.width * scale));
-  const th = Math.max(12, Math.round(tight.height * scale));
-
-  // Strict 8-color dossier boss palette (+ 4 bg + 3 frame = 15 <= 16 total colors!)
-  const bossPal = buildPaletteEntries([
-    '#0b0d1a',
-    '#141c2c', '#26344c', '#3e5270', '#607a98', '#9ab4cc', // storm navy armor
-    '#c99c46', '#f2d482',                                  // brass crown & rings
-    '#22b4e0', '#b8f6ff',                                  // glowing cyan kraken eye & claws
-  ]);
-  const sprData = new Uint8Array(tw * th * 4);
-  for (let ty = 0; ty < th; ty++) {
-    const sy0 = Math.floor((ty * tight.height) / th);
-    const sy1 = Math.max(sy0 + 1, Math.ceil(((ty + 1) * tight.height) / th));
-    for (let tx = 0; tx < tw; tx++) {
-      const sx0 = Math.floor((tx * tight.width) / tw);
-      const sx1 = Math.max(sx0 + 1, Math.ceil(((tx + 1) * tight.width) / tw));
-      let opaque = 0, total = 0;
-      const score = new Map<string, number>();
-      for (let sy = sy0; sy < Math.min(tight.height, sy1); sy++) {
-        for (let sx = sx0; sx < Math.min(tight.width, sx1); sx++) {
-          total++;
-          const so = (sy * tight.width + sx) * 4;
-          if (tight.data[so + 3]! < 128) continue;
-          opaque++;
-          const e = nearestEntry(tight.data[so]!, tight.data[so + 1]!, tight.data[so + 2]!, bossPal, 1.15, 1.45);
-          const wv = e.hex === OUTLINE ? 0.50 : (e.hex === '#22b4e0' || e.hex === '#b8f6ff') ? 2.4 : e.hex === '#c99c46' || e.hex === '#f2d482' ? 1.65 : 1.0;
-          score.set(e.hex, (score.get(e.hex) ?? 0) + wv);
-        }
-      }
-      if (opaque / Math.max(1, total) < 0.34) continue;
-      let bestHx = OUTLINE, bestW = -1;
-      for (const [hx, wv] of score) if (wv > bestW) { bestW = wv; bestHx = hx; }
-      const [r, g, b] = hexToRgb(bestHx);
-      const doff = (ty * tw + tx) * 4;
-      sprData[doff] = r!; sprData[doff + 1] = g!; sprData[doff + 2] = b!; sprData[doff + 3] = 255;
-    }
-  }
-  const bossSpr = forceZeroOrphans({ width: tw, height: th, data: sprData });
-
-  // Exact S1-S6 dark-navy tactical radar-scope backdrop
-  const bg: RgbaImg = { width: W, height: H, data: new Uint8Array(W * H * 4) };
-  const setBg = (img: RgbaImg, x: number, y: number, hex: string) => {
-    if (x < 0 || y < 0 || x >= img.width || y >= img.height) return;
-    const [r, g, b] = hexToRgb(hex);
-    const o = (y * img.width + x) * 4;
-    img.data[o] = r!; img.data[o + 1] = g!; img.data[o + 2] = b!; img.data[o + 3] = 255;
-  };
-  const deepNavy = '#0b0d1a';
-  const scopeBase = '#11151e';
-  const scopeMid = '#1a2030';
-  const gridCol = '#252c39';
-  const rcx = Math.floor(W / 2), rcy = Math.floor(H / 2);
-
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const isVignette = y <= 5 || y >= H - 6 || x <= 4 || x >= W - 5;
-      let col = isVignette ? deepNavy : scopeBase;
-      if (!isVignette && ((x - rcx) % 12 === 0 || (y - rcy) % 10 === 0)) col = scopeMid;
-      if (y === rcy && (x === 3 || x === 4 || x === W - 4 || x === W - 5)) col = gridCol;
-      setBg(bg, x, y, col);
-    }
-  }
-  const ox = Math.floor((W - tw) / 2);
-  const oy = Math.floor((H - th) / 2);
-  // 1px #0b0d1a silhouette outline + (+2,+2) drop shadow
-  for (let y = 0; y < th; y++) {
-    for (let x = 0; x < tw; x++) {
-      if (bossSpr.data[(y * tw + x) * 4 + 3]! < 128) continue;
-      setBg(bg, ox + x + 2, oy + y + 2, deepNavy);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        setBg(bg, ox + x + dx, oy + y + dy, OUTLINE);
-      }
-    }
-  }
-  for (let y = 0; y < th; y++) {
-    for (let x = 0; x < tw; x++) {
-      const so = (y * tw + x) * 4;
-      if (bossSpr.data[so + 3]! < 128) continue;
-      const tx = ox + x, ty = oy + y;
-      if (tx < 2 || ty < 2 || tx >= W - 2 || ty >= H - 2) continue;
-      const doff = (ty * W + tx) * 4;
-      bg.data[doff] = bossSpr.data[so]!;
-      bg.data[doff + 1] = bossSpr.data[so + 1]!;
-      bg.data[doff + 2] = bossSpr.data[so + 2]!;
-      bg.data[doff + 3] = 255;
-    }
-  }
-  const bgHexes = new Set([deepNavy, scopeBase, scopeMid, gridCol]);
-  const source = consolidateDossierIslands(forceZeroOrphans(bg), {
-    maxArea: 3,
-    passes: 4,
-    bgHexes,
-    protectHexes: new Set([...bgHexes, '#22b4e0', '#b8f6ff']),
-  });
-
-  // Exact S1-S6 outer border + gunmetal bevel + red #e2483a L-brackets
-  const fin: RgbaImg = { width: W, height: H, data: source.data.slice() };
-  const retCol = '#e2483a';
-  const rimHi = '#38445a';
-  const rimLo = '#1a2030';
-  for (let x = 0; x < W; x++) { setBg(fin, x, 0, OUTLINE); setBg(fin, x, H - 1, OUTLINE); }
-  for (let y = 0; y < H; y++) { setBg(fin, 0, y, OUTLINE); setBg(fin, W - 1, y, OUTLINE); }
-  for (let x = 1; x < W - 1; x++) { setBg(fin, x, 1, rimHi); setBg(fin, x, H - 2, rimLo); }
-  for (let y = 1; y < H - 1; y++) { setBg(fin, 1, y, rimHi); setBg(fin, W - 2, y, rimLo); }
-  const brackets = [
-    [[3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [3, 5]],
-    [[W - 4, 3], [W - 5, 3], [W - 6, 3], [W - 7, 3], [W - 4, 4], [W - 4, 5]],
-    [[3, H - 4], [4, H - 4], [5, H - 4], [6, H - 4], [3, H - 5], [3, H - 6]],
-    [[W - 4, H - 4], [W - 5, H - 4], [W - 6, H - 4], [W - 7, H - 4], [W - 4, H - 5], [W - 4, H - 6]],
-  ] as const;
-  for (const pts of brackets) for (const [bx, by] of pts) setBg(fin, bx, by, retCol);
-
-  const final = forceZeroOrphans(fin);
-  // Enforce <= 16 colors on final dossier (collapse rarest non-protected color if > 16)
-  const finalCapped = capColors(final, 16, new Set([OUTLINE, retCol, rimHi, rimLo, scopeBase, scopeMid, '#22b4e0', '#b8f6ff', '#c99c46']));
-  return { source, final: forceZeroOrphans(finalCapped) };
-}
-
-function capColors(img: RgbaImg, maxColors: number, protect: Set<string>): RgbaImg {
-  const { width: w, height: h } = img;
-  const data = img.data.slice();
-  for (;;) {
-    const counts = new Map<string, number>();
-    for (let i = 0; i < w * h; i++) {
-      const o = i * 4;
-      if (data[o + 3]! < 128) continue;
-      const hx = rgbToHex(data[o]!, data[o + 1]!, data[o + 2]!);
-      counts.set(hx, (counts.get(hx) ?? 0) + 1);
-    }
-    if (counts.size <= maxColors) return { width: w, height: h, data };
-    let rare = '', rareN = Infinity;
-    for (const [hx, n] of counts) {
-      if (protect.has(hx)) continue;
-      if (n < rareN || (n === rareN && hx < rare)) { rare = hx; rareN = n; }
-    }
-    if (!rare) return { width: w, height: h, data };
-    const kept = [...counts.keys()].filter((k) => k !== rare);
-    const keptEntries = buildPaletteEntries(kept);
-    const [rr, rg, rb] = hexToRgb(rare);
-    const repl = nearestEntry(rr!, rg!, rb!, keptEntries, 1.15, 1.25);
-    for (let i = 0; i < w * h; i++) {
-      const o = i * 4;
-      if (data[o + 3]! < 128) continue;
-      if (data[o] === rr && data[o + 1] === rg && data[o + 2] === rb) {
-        data[o] = repl.rgb[0]; data[o + 1] = repl.rgb[1]; data[o + 2] = repl.rgb[2];
-      }
-    }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Committed Source Registry (All NB3-derived 1x sprites)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1435,7 +1133,7 @@ function buildBossMappingMd(manifest: { imageSha256: string; sprites: { id: stri
 }
 
 export function writeTempestMawPack({ checkOnly = false } = {}): void {
-  const { items, dirSets, spritesById, audits } = buildTempestMawItems();
+  const { items, dirSets, audits } = buildTempestMawItems();
   const { png, placed } = packSheet(items, 1024);
   const sheetDecoded = decodePng(png) as RgbaImg;
   if (sheetDecoded.width > 1024 || sheetDecoded.height > 1024) {
@@ -1467,47 +1165,23 @@ export function writeTempestMawPack({ checkOnly = false } = {}): void {
   const manifestJson = JSON.stringify(manifest, null, 1) + '\n';
   const mappingMd = buildBossMappingMd(manifest);
 
-  // Build & audit 64x40 Tempest Maw tactical dossier
-  const { source: dossierSrc, final: dossierFin } = buildTempestMawDossier(spritesById);
-  const dSrcAudit = auditStrict('dossier_source', dossierSrc, 16);
-  const dFinAudit = auditStrict('dossier_final', dossierFin, 16);
-  const dossierSrcPng = encodePng(dossierSrc);
-  const dossierFinPng = encodePng(dossierFin);
-
   const sheetPath = join(PACK_DIR, 'sheet.png');
   const manifestPath = join(PACK_DIR, 'manifest.json');
   const mappingPath = join(PACK_DIR, 'MAPPING.md');
-  const dSrcPath = join(DOSSIER_SRC_DIR, 'dossier_boss_s8_storm_kraken.png');
-  const dFinPath = join(DOSSIER_DIR, 'dossier_boss_s8_storm_kraken.png');
 
   if (checkOnly) {
-    if (Buffer.compare(readFileSync(sheetPath), Buffer.from(png)) !== 0) {
-      throw new Error(`core-s8-boss/sheet.png drifted (expected sha ${sha})`);
-    }
-    if (readFileSync(manifestPath, 'utf8') !== manifestJson) {
-      throw new Error('core-s8-boss/manifest.json drifted');
-    }
-    if (Buffer.compare(readFileSync(dSrcPath), Buffer.from(dossierSrcPng)) !== 0) {
-      throw new Error('dossier source drifted');
-    }
-    if (Buffer.compare(readFileSync(dFinPath), Buffer.from(dossierFinPng)) !== 0) {
-      throw new Error('dossier final drifted');
-    }
-    console.log(`[check] core-s8-boss & dossier IDENTICAL (${items.length} sprites, ${sheetDecoded.width}x${sheetDecoded.height}, sha256=${sha})`);
+    checkSpriteSheet('core-s8-boss', readFileSync(sheetPath), png, readFileSync(manifestPath, 'utf8'), manifestJson);
+    console.log(`[check] core-s8-boss IDENTICAL (${items.length} sprites, ${sheetDecoded.width}x${sheetDecoded.height}, rebuilt sha256=${sha})`);
     return;
   }
 
   mkdirSync(PACK_DIR, { recursive: true });
-  mkdirSync(DOSSIER_SRC_DIR, { recursive: true });
   writeFileSync(sheetPath, png);
   writeFileSync(manifestPath, manifestJson);
   writeFileSync(mappingPath, mappingMd);
-  writeFileSync(dSrcPath, dossierSrcPng);
-  writeFileSync(dFinPath, dossierFinPng);
 
   mkdirSync(QA_DIR, { recursive: true });
   writePng(join(QA_DIR, 'core-s8-boss-2x.png'), scaleNearest(sheetDecoded, 2));
-  writePng(join(QA_DIR, 'dossier-s8-4x.png'), scaleNearest(dossierFin, 4));
 
   const maxHullCols = audits.get('v8b_s8_kraken_mantle')!.uniqueColors;
   const maxPartCols = Math.max(
@@ -1515,6 +1189,6 @@ export function writeTempestMawPack({ checkOnly = false } = {}): void {
       .map((id) => audits.get(id)!.uniqueColors),
   );
   console.log(
-    `[build] core-s8-boss: ${items.length} sprites, ${sheetDecoded.width}x${sheetDecoded.height}, mantleCols=${maxHullCols}, maxPartCols=${maxPartCols}, dossierCols=${dFinAudit.uniqueColors} (src=${dSrcAudit.uniqueColors}), 0 orphans, 0 semiAlpha, 0 magenta, sha256=${sha}`,
+    `[build] core-s8-boss: ${items.length} sprites, ${sheetDecoded.width}x${sheetDecoded.height}, mantleCols=${maxHullCols}, maxPartCols=${maxPartCols}, 0 orphans, 0 semiAlpha, 0 magenta, sha256=${sha}`,
   );
 }

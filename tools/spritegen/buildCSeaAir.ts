@@ -22,6 +22,9 @@ import { GLACIER_GUNSHIP_SPEC, glacierGunshipFrame } from './units/c/glacierGuns
 import {
   TORPEDO_BOMBER_PROP_SPEC, TORPEDO_BOMBER_SPEC, torpedoBomberBank, torpedoBomberDir, torpedoBomberPropFrame,
 } from './units/c/torpedoBomber.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/c-seaair');
@@ -101,7 +104,7 @@ export function buildItems(): { items: Out[]; dirSets: { base: string; count: 16
   return { items, dirSets };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const { items, dirSets } = buildItems();
   const SHEET_W = 512, GAP = 1;
   let x = 0, y = 0, rowH = 0;

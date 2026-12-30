@@ -18,6 +18,7 @@ import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta, rgbToHsv, snapDownscale } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, recastSilhouetteShadow, trimAlpha } from '../landmarkShadow.mjs';
 import { Q4_C10_RAW } from './classic_s10_q4_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = join(ROOT, 'assets/sprites/classic_s10-landmarks');
@@ -29,6 +30,7 @@ const [F0, F1, F2, F3, F4, M0, M1, M2, M3, M4, M5, M6, R0, R1, R2] = P.iron;
 const [BN0, BN1, BN2, BN3] = P.structures.banner;
 const SHADOW_RGB = hexToRgb(LANDMARK_SHADOW_HEX);
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 // Snapshot existing committed sheet BEFORE overwriting so preserved sprites stay idempotent.
 const prevManifest = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'));
 const prevSheet = readPng(join(OUT, prevManifest.image));
@@ -205,3 +207,4 @@ for (let y = 0; y < sheetH; y++) {
   }
 }
 writePng(join(previewDir, 'classic_s10-landmarks-3x.png'), scaleNearest(bg, 3));
+}

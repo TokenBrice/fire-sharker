@@ -12,6 +12,7 @@ import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb } from '../clean.mjs';
 import { LANDMARK_SHADOW_TIERS, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const RAW = join(REPO_ROOT, 'agents/graphics-review/captures/w8-q2-raw');
 const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s5.json'), 'utf8'));
@@ -328,7 +329,9 @@ function buildLandmarks(previewDir) {
   }
 }
 
-const pvIdx = process.argv.indexOf('--preview');
-const pvDir = pvIdx >= 0 ? resolve(process.argv[pvIdx + 1]) : null;
-buildKitAndMaterials(pvDir);
-if (!process.argv.includes('--kit-only')) buildLandmarks(pvDir);
+if (isMain(import.meta.url, { flags: ['--kit-only'], values: ['--preview'] })) {
+  const pvIdx = process.argv.indexOf('--preview');
+  const pvDir = pvIdx >= 0 ? resolve(process.argv[pvIdx + 1]) : null;
+  buildKitAndMaterials(pvDir);
+  if (!process.argv.includes('--kit-only')) buildLandmarks(pvDir);
+}

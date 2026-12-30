@@ -5,15 +5,17 @@
 // the safe inset x in [7..56], y in [5..34], 1px #0b0d1a outline ring, zero corner-bracket overlap). This script then
 // applies the exact frame (bevel #38445a/#1a2030, crimson targeting brackets #e2483a), caps every dossier to <= 16
 // unique colours, and updates assets/ui/bosses/dossiers.manifest.json with the locked canonical display labels.
-// S10 gold (<= 20%) is enforced on the curated source by tools/artgen/pixellab_w3a_dossiers.mjs.
+// This is the only writer and verifier of the S7–S10 dossiers; the boss pack builders do not touch them. S10 gold (<= 20%)
+// is enforced on the curated source by tools/artgen/pixellab_w3a_dossiers.mjs.
 //
 //   node tools/spritegen/buildCoreBossDossiers7to10.ts           # write the 4 dossiers + manifest entries
-//   node tools/spritegen/buildCoreBossDossiers7to10.ts --check   # verify them byte-for-byte (read-only)
+//   node tools/spritegen/buildCoreBossDossiers7to10.ts --check   # verify them against the committed files (read-only)
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { countOrphanPixels, hexToRgb, oklabDistSq, rgbToOklab } from '../artgen/clean.mjs';
-import { decodePng, encodePng } from '../gfx/png.mjs';
+import { isMain } from '../gfx/cli.mjs';
+import { decodePng, encodePng, pngPixelsEqual } from '../gfx/png.mjs';
 import {
   BOSS_DIR,
   BOSS_PL_SRC_DIR,
@@ -150,75 +152,87 @@ function sha256(buf: Buffer) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-const manifest = JSON.parse(readFileSync(DOSSIERS_MANIFEST_PATH, 'utf8')) as {
-  dossiers: Array<{
-    bossId: string;
-    name: string;
-    source: string;
-    uniqueColors: number;
-    semiAlphaPixels: number;
-    forbiddenMagenta: number;
-    orphans: number;
-    tinyCompFrac: number;
-    tinyPxFrac: number;
-    sourceSha256: string;
-    outputSha256: string;
-  }>;
-};
+interface DossierEntry {
+  bossId: string;
+  name: string;
+  source: string;
+  uniqueColors: number;
+  semiAlphaPixels: number;
+  forbiddenMagenta: number;
+  orphans: number;
+  tinyCompFrac: number;
+  tinyPxFrac: number;
+  sourceSha256: string;
+  outputSha256: string;
+}
 
-const check = process.argv.includes('--check');
-const drift: string[] = [];
-const emit = (path: string, buf: Buffer, label: string) => {
-  if (!check) writeFileSync(path, buf);
-  else if (!readFileSync(path).equals(buf)) drift.push(label);
-};
+function run(check: boolean): void {
+  const manifestText = readFileSync(DOSSIERS_MANIFEST_PATH, 'utf8');
+  const manifest = JSON.parse(manifestText) as { dossiers: DossierEntry[] };
+  const drift: string[] = [];
 
-for (const bossId of Object.keys(CANONICAL_NAMES)) {
-  const fileName = `dossier_${bossId}.png`;
-  const plRel = `assets/ui/bosses/pl_sources/${bossId}.png`;
-  const plBuf = readFileSync(join(BOSS_PL_SRC_DIR, `${bossId}.png`));
-  const src = composePlDossierSource(decodePng(plBuf));
-  const srcColors: string[] = [];
-  for (let i = 0; i < W * H; i++) {
-    srcColors.push(`#${[src.data[i * 4]!, src.data[i * 4 + 1]!, src.data[i * 4 + 2]!].map((v) => v.toString(16).padStart(2, '0')).join('')}`);
-  }
-  const outColors = applyFrame(srcColors);
-  const outImg = toImage(outColors);
-  const outPng = encodePng(outImg);
-  emit(join(BOSS_DIR, fileName), outPng, `assets/ui/bosses/${fileName}`);
-
-  const uniqueColors = new Set(outColors).size;
-  const orphans = countOrphanPixels(outImg);
-  const frag = measureFragmentation(outImg, { maxArea: 3 });
-  if (uniqueColors > 16) throw new Error(`${fileName}: ${uniqueColors} colours > 16`);
-  if (orphans !== 0) throw new Error(`${fileName}: ${orphans} orphans`);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const c = outColors[y * W + x]!;
-    const frameOrScope = c === OUTLINE || c === SCOPE_BASE || c === GRID_COL || c === TICK_COL || c === RIM_HI || c === RETICLE_RED;
-    const inFrameBand = x < 2 || x > W - 3 || y < 2 || y > H - 3;
-    if (!frameOrScope && !inFrameBand && (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1)) {
-      throw new Error(`${fileName}: boss pixel (${x},${y}) outside the safe inset`);
+  for (const bossId of Object.keys(CANONICAL_NAMES)) {
+    const fileName = `dossier_${bossId}.png`;
+    const plRel = `assets/ui/bosses/pl_sources/${bossId}.png`;
+    const plBuf = readFileSync(join(BOSS_PL_SRC_DIR, `${bossId}.png`));
+    const src = composePlDossierSource(decodePng(plBuf));
+    const srcColors: string[] = [];
+    for (let i = 0; i < W * H; i++) {
+      srcColors.push(`#${[src.data[i * 4]!, src.data[i * 4 + 1]!, src.data[i * 4 + 2]!].map((v) => v.toString(16).padStart(2, '0')).join('')}`);
     }
+    const outColors = applyFrame(srcColors);
+    const outImg = toImage(outColors);
+
+    const uniqueColors = new Set(outColors).size;
+    const orphans = countOrphanPixels(outImg);
+    const frag = measureFragmentation(outImg, { maxArea: 3 });
+    if (uniqueColors > 16) throw new Error(`${fileName}: ${uniqueColors} colours > 16`);
+    if (orphans !== 0) throw new Error(`${fileName}: ${orphans} orphans`);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = outColors[y * W + x]!;
+      const frameOrScope = c === OUTLINE || c === SCOPE_BASE || c === GRID_COL || c === TICK_COL || c === RIM_HI || c === RETICLE_RED;
+      const inFrameBand = x < 2 || x > W - 3 || y < 2 || y > H - 3;
+      if (!frameOrScope && !inFrameBand && (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1)) {
+        throw new Error(`${fileName}: boss pixel (${x},${y}) outside the safe inset`);
+      }
+    }
+
+    // Pixels decide drift, because zlib versions encode the same pixels differently. The digest covers the file on disk.
+    const path = join(BOSS_DIR, fileName);
+    const outPng = encodePng(outImg);
+    const diskPng = existsSync(path) ? readFileSync(path) : null;
+    const pixels = diskPng ? pngPixelsEqual(diskPng, outPng) : { equal: false, reason: 'missing' };
+    if (!pixels.equal) {
+      if (check) drift.push(`assets/ui/bosses/${fileName}: ${pixels.reason}`);
+      else writeFileSync(path, outPng);
+    }
+
+    const entry = manifest.dossiers.find((d) => d.bossId === bossId);
+    if (!entry) throw new Error(`${bossId} missing from dossiers.manifest.json`);
+    entry.name = CANONICAL_NAMES[bossId]!;
+    entry.source = plRel;
+    entry.uniqueColors = uniqueColors;
+    entry.semiAlphaPixels = 0;
+    entry.forbiddenMagenta = 0;
+    entry.orphans = orphans;
+    entry.tinyCompFrac = Number(frag.tinyCompFrac.toFixed(4));
+    entry.tinyPxFrac = Number(frag.tinyPxFrac.toFixed(4));
+    entry.sourceSha256 = sha256(plBuf);
+    entry.outputSha256 = sha256(pixels.equal && diskPng ? diskPng : outPng);
+    console.log(fileName, { uniqueColors, orphans, tinyComp: frag.tinyCompFrac.toFixed(4), name: CANONICAL_NAMES[bossId] });
   }
 
-  const entry = manifest.dossiers.find((d) => d.bossId === bossId);
-  if (!entry) throw new Error(`${bossId} missing from dossiers.manifest.json`);
-  entry.name = CANONICAL_NAMES[bossId]!;
-  entry.source = plRel;
-  entry.uniqueColors = uniqueColors;
-  entry.semiAlphaPixels = 0;
-  entry.forbiddenMagenta = 0;
-  entry.orphans = orphans;
-  entry.tinyCompFrac = Number(frag.tinyCompFrac.toFixed(4));
-  entry.tinyPxFrac = Number(frag.tinyPxFrac.toFixed(4));
-  entry.sourceSha256 = sha256(plBuf);
-  entry.outputSha256 = sha256(outPng);
-  console.log(fileName, { uniqueColors, orphans, tinyComp: frag.tinyCompFrac.toFixed(4), name: CANONICAL_NAMES[bossId] });
+  const nextText = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (!check) {
+    writeFileSync(DOSSIERS_MANIFEST_PATH, nextText);
+    return;
+  }
+  if (nextText !== manifestText) drift.push('assets/ui/bosses/dossiers.manifest.json: fields or digests differ');
+  if (drift.length) {
+    console.error(`[S7-S10 dossiers] --check drift:\n  - ${drift.join('\n  - ')}`);
+    process.exit(1);
+  }
+  console.log('[S7-S10 dossiers] verified (pixels, digests and manifest)');
 }
 
-emit(DOSSIERS_MANIFEST_PATH, Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`), 'assets/ui/bosses/dossiers.manifest.json');
-if (drift.length) {
-  console.error(`[S7-S10 dossiers] --check drift:\n  - ${drift.join('\n  - ')}`);
-  process.exit(1);
-}
-if (check) console.log('[S7-S10 dossiers] verified byte-for-byte');
+if (isMain(import.meta.url, { flags: ['--check'] })) run(process.argv.includes('--check'));

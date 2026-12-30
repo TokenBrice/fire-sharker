@@ -38,6 +38,8 @@ export const AIR_SHADOW_PX: readonly [number, number];
 export const GROUND_SHADOW_PX: readonly [number, number];
 export const SHOT_HIT_FACTOR_BPS: number;
 export function readEnemySpriteMap(root?: string): Record<string, string>;
+/** Authored `hitboxRadiusFx` per enemy defined in one content module's source text. */
+export function parseEnemyHitboxRadii(src: string): Record<string, number>;
 export function readEnemyHitboxRadii(root?: string): Record<string, number>;
 export function shotHitRadiusFx(minDimPx: number, hitboxRadiusFx: number): number;
 export function loadPackFrames(root?: string): {

@@ -14,7 +14,9 @@ import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta, rgbToHsv } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, recastSilhouetteShadow, trimAlpha } from '../landmarkShadow.mjs';
 import { P4_RAW } from './classic_s8_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = join(ROOT, 'assets/sprites/core_s2-landmarks');
 const P = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/core_s2.json'), 'utf8'));
@@ -294,3 +296,4 @@ if (args.includes('--preview')) {
 }
 console.log(`${manifest.sprites.length} Core S2 landmarks -> ${OUT}/landmarks.png (${sheetW}x${sheetH})`);
 for (const p of placed) console.log(`  v8p_lm_cs2_${p.type}: ${p.w}x${p.h}, ${p.colors} cols, ${p.shadowPx} sh px`);
+}

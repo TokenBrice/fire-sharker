@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT, generateCached, getBalance } from '../pixellab.mjs';
 import { Q5_BUDGET, Q5_RAW, spentQ5 } from './classic_s4_q5_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const MIN_SUBSCRIPTION_LEFT = 40;
 
@@ -88,7 +89,7 @@ const JOBS = [
   },
 ];
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s7_q5_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const only = process.argv.slice(2);
   const todo = JOBS.filter((j) => !only.length || only.includes(j.cacheKey));
   const bal = await getBalance();

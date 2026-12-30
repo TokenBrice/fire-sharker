@@ -12,8 +12,11 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMain } from '../../../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const key = process.argv[2];
 const spec = (await import(pathToFileURL(resolve(HERE, `${key}.mjs`)).href)).default;
 const OUT = resolve(HERE, '..');
@@ -242,3 +245,4 @@ for (const [bankName, bank] of Object.entries(BANKS)) {
   else writePm(id, bankName, grid);
 }
 if (!process.argv.includes('--dump')) console.log(`drafted ${spec.idBase}_{bm2,bm1,b0,bp1,bp2}`);
+}

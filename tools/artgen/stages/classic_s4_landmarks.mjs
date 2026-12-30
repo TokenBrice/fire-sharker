@@ -14,6 +14,7 @@ import { buildPaletteEntries, cleanImage } from '../clean.mjs';
 import { LANDMARK_SHADOW_TIERS, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { G4_RAW } from './classic_s4_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s4.json'), 'utf8'));
 const K = P.shared.black;
@@ -91,6 +92,7 @@ function countOpaqueColors(img) {
   return s.size;
 }
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const built = SPECS.map((spec) => {
   const src = readPng(join(G4_RAW, spec.raw));
   const pal = buildPaletteEntries(uniq(spec.colors));
@@ -179,4 +181,5 @@ if (pi >= 0 && process.argv[pi + 1]) {
     for (let c = 0; c < 3; c++) bg.data[i + c] = Math.round(bg.data[i + c] * (1 - a) + sheet.data[i + c] * a);
   }
   writePng(process.argv[pi + 1], scaleNearest(bg, 3));
+}
 }

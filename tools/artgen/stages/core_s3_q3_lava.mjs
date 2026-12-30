@@ -9,7 +9,9 @@ import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { hexToRgb } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { CS3_Q3_RAW } from './core_s3_q3_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const pal = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s3.json'), 'utf8'));
 const SLAG_HEX = pal.sea.slice(1, 7); // D0..D5
 const SLAG_RGB = SLAG_HEX.map(hexToRgb);
@@ -132,6 +134,7 @@ for (let v = 0; v < 4; v++) {
 }
 
 const outPath = join(REPO_ROOT, 'assets/tiles/core_s3/slag_variants.png');
+
 writePng(outPath, sheet);
 console.log(`Wrote ${outPath} (192x48, 4 angular/flowing seamless variants)`);
 
@@ -156,4 +159,5 @@ if (previewIdx >= 0 && process.argv[previewIdx + 1]) {
     }
   }
   writePng(join(dir, 'cs3_slag_stack_r2_2x.png'), scaleNearest(stack, 2));
+}
 }

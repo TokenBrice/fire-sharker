@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import { hexToRgb, loadPaletteFile, rgbToHex } from '../artgen/clean.mjs';
 import { auditAsset, eliminateAllOrphans } from '../artgen/nb3.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const UI_DIR = join(ROOT, 'assets/ui');
@@ -549,4 +550,6 @@ function main() {
   }
 }
 
-main();
+if (isMain(import.meta.url, { flags: ['--check'] })) {
+  main();
+}

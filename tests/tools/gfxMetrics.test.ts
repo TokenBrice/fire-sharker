@@ -28,6 +28,12 @@ describe('gfx metrics maths', () => {
     expect(m.microV).toBe(0);
   });
 
+  it('counts a pixel as bright from 154 up, compared as an integer', () => {
+    const bright = (v: number) => computeMetrics(image(18, 18, () => [v, v, v]), { block: 18 }).fracV60;
+    expect(bright(153)).toBe(0);
+    expect(bright(154)).toBe(1);
+  });
+
   it('18 px black/white blocks are pure macro contrast', () => {
     const m = computeMetrics(image(54, 72, (x, y) => (((x / 18) | 0) + ((y / 18) | 0)) % 2 === 0 ? BLACK : WHITE), { block: 18 });
     expect(m.macroV).toBeCloseTo(0.5, 6);
@@ -111,6 +117,41 @@ describe('gfx --assert checks (plan §3.3 tests 1-4)', () => {
     if (status === 1) expect(result.stderr).toContain('no applicable tagged frames found');
   });
 
+  it('exits 2 without input, on an unknown flag and on a flag without its value', () => {
+    for (const args of [[], ['--assert'], ['--ref', '.', '--assert'], ['.', '--asert'], ['.', '--json']]) {
+      expect(spawnSync(process.execPath, ['tools/gfx/metrics.mjs', ...args], { encoding: 'utf8' }).status, args.join(' ')).toBe(2);
+    }
+  });
+
+  it('--assert holds a captured directory to its manifest', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gfx-manifest-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const red = encodePng(image(1, 1, () => [255, 0, 0]));
+    const save = (name: string) => writeFileSync(join(dir, `${name}.png`), red);
+    const run = (manifest: object) => {
+      writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest));
+      return spawnSync(process.execPath, ['tools/gfx/metrics.mjs', dir, '--assert'], { encoding: 'utf8' });
+    };
+    const frame = { name: 'classic-s3-start', files: ['classic-s3-start-page.png', 'classic-s3-start-canvas.png', 'classic-s3-start-film-00-canvas.png'] };
+    save('classic-s3-start-canvas');
+    save('classic-s3-start-film-00-canvas');
+    expect(run({ frames: [frame], failures: [] }).status).toBe(0);
+    expect(run({ frames: [{ name: 'classic-s3-start' }], failures: [] }).stderr).toContain('film-00-canvas.png is not in');
+
+    const failed = run({ frames: [frame], failures: ['classic-s3 mid: boom'] });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain('records a capture failure: classic-s3 mid: boom');
+
+    const missing = run({ frames: [{ ...frame, files: [...frame.files, 'classic-s3-start-film-01-canvas.png'] }], failures: [] });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('is listed in the manifest but missing');
+
+    save('classic-s3-late-canvas');
+    const stale = run({ frames: [frame], failures: [] });
+    expect(stale.status).toBe(1);
+    expect(stale.stderr).toContain('classic-s3-late-canvas.png is not in');
+  });
+
   it('passes a Fire-Shark-like land frame and fails the grey-clamped baseline look', () => {
     expect(checkFrame({ ...good, meanS: 0.6499 }, { type: 'open-sea' })).toEqual(['T1 sea S 0.6499 < 0.65']);
     expect(checkFrame(good, { type: 'mixed-land', bright: true })).toEqual([]);
@@ -188,5 +229,28 @@ describe('terrain and combat measurement', () => {
     expect(rows()[0].combat).toEqual({
       changedFraction: 1 / (270 * 360), meanAbsDeltaV: 1, clearBlocks: 299, background: { macroV: 0, microV: 0 },
     });
+  });
+});
+
+describe('sheet and compare command lines', () => {
+  it('compare refuses paths in --pairs and unknown flags', () => {
+    const run = (...args: string[]) => spawnSync(process.execPath, ['tools/gfx/compare.mjs', '--ours', '.', '--ref', '.', ...args], { encoding: 'utf8' });
+    for (const pairs of ['../x', '../x:y', 'x:../y', 'a/b:c', 'x']) expect(run('--pairs', pairs).status, pairs).toBe(2);
+    expect(run('--pairs', '../x:y').stderr).toContain('invalid --pairs entry');
+    expect(run('--piars', 'a:b').status).toBe(2);
+  });
+
+  it('sheet slices a committed pack without loading Vite and validates --bg', () => {
+    const out = mkdtempSync(join(tmpdir(), 'gfx-sheet-'));
+    onTestFinished(() => rmSync(out, { recursive: true, force: true }));
+    const noVite = `data:text/javascript,${encodeURIComponent(
+      "import { registerHooks } from 'node:module'; registerHooks({ resolve(s, c, next) { if (s === 'vite') throw new Error('vite was imported'); return next(s, c); } });",
+    )}`;
+    const run = (...args: string[]) => spawnSync(process.execPath, ['--import', noVite, 'tools/gfx/sheet.mjs', ...args, '--out', out], { encoding: 'utf8' });
+    const packed = run('v8s_pickup_power_', '--pack', 's2-small', '--bg', '#102030');
+    expect(packed.status, packed.stderr).toBe(0);
+    expect([...decodePng(readFileSync(join(out, 'sheet-1x.png'))).data.subarray(0, 4)]).toEqual([0x10, 0x20, 0x30, 255]);
+    expect(run('v8s_pickup_power_', '--core').stderr).toContain('vite was imported');
+    for (const bg of ['red', '#12345', '#1234567', '123456']) expect(run('v8s_pickup_power_', '--pack', 's2-small', '--bg', bg).status, bg).toBe(2);
   });
 });

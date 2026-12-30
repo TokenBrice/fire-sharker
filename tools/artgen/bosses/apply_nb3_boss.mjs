@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../../gfx/cli.mjs';
 import { checkSpriteSheet, decodePng, encodePng, pngPixelsEqual, readPng } from '../../gfx/png.mjs';
 import { rgbToHex } from '../clean.mjs';
 import { auditAsset, REPO_ROOT } from '../nb3.mjs';
@@ -35,6 +35,24 @@ for (const v of Object.values(UNITS)) {
 
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
+}
+
+/** `pack` from a boss builder's `buildPack()` with the committed `nb3_sources` painted in, in memory. */
+export function overlayNb3Sources(packName, pack) {
+  const manifest = JSON.parse(pack.manifestText);
+  const sheet = decodePng(Buffer.from(pack.png));
+  const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
+  const dir = resolve(REPO_ROOT, 'assets/sprites', packName, 'nb3_sources');
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.png')).sort()) {
+    const e = byId.get(f.replace(/\.png$/, ''));
+    if (!e) throw new Error(`${packName}: nb3_sources/${f} has no sprite`);
+    const ov = readPng(join(dir, f));
+    if (ov.width !== e.w || ov.height !== e.h) throw new Error(`${packName}/${f}: size drift`);
+    for (let y = 0; y < e.h; y++) sheet.data.set(ov.data.subarray(y * e.w * 4, (y + 1) * e.w * 4), ((e.y + y) * sheet.width + e.x) * 4);
+  }
+  const png = encodePng(sheet);
+  manifest.imageSha256 = sha256(png);
+  return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, manifest, sheet };
 }
 
 export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 24, maxMachineColors = 32 } = {}) {
@@ -274,7 +292,7 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+if (isMain(import.meta.url, { flags: ['--check', '--all'], positionals: true })) {
   const args = process.argv.slice(2);
   const checkOnly = args.includes('--check');
   const all = args.includes('--all');

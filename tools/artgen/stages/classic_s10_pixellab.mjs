@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s10.json'), 'utf8'));
 const K = PAL.shared.black;
@@ -151,26 +152,28 @@ const JOBS = [
   ),
 ];
 
-const wanted = process.argv.slice(2);
-const runList = wanted.length ? JOBS.filter((j) => wanted.includes(j.cacheKey)) : JOBS;
+if (isMain(import.meta.url, {})) {
+  const wanted = process.argv.slice(2);
+  const runList = wanted.length ? JOBS.filter((j) => wanted.includes(j.cacheKey)) : JOBS;
 
-for (const job of runList) {
-  const cached = existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'));
-  if (cached) {
-    console.log(`CACHED ${job.cacheKey}`);
-    continue;
+  for (const job of runList) {
+    const cached = existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'));
+    if (cached) {
+      console.log(`CACHED ${job.cacheKey}`);
+      continue;
+    }
+    const bal = await getBalance();
+    const avail = Number(bal?.subscription?.generations ?? 0);
+    const spent = spentSoFar();
+    console.log(`BALANCE before ${job.cacheKey}: sub=${avail} gens, t10_spent=${spent}/${T10_BUDGET}`);
+    if (avail - job.cost < MIN_LEFT) {
+      throw new Error(`Aborting: subscription generations (${avail}) would drop below ${MIN_LEFT}`);
+    }
+    if (spent + job.cost > T10_BUDGET) {
+      throw new Error(`Aborting: t10 spend (${spent} + ${job.cost}) would exceed budget ${T10_BUDGET}`);
+    }
+    const res = await generateCached(job);
+    console.log(`DONE ${job.cacheKey}:`, JSON.stringify({ files: res.files?.length ?? res.savedFiles?.length ?? 0, usage: res.usage }));
   }
-  const bal = await getBalance();
-  const avail = Number(bal?.subscription?.generations ?? 0);
-  const spent = spentSoFar();
-  console.log(`BALANCE before ${job.cacheKey}: sub=${avail} gens, t10_spent=${spent}/${T10_BUDGET}`);
-  if (avail - job.cost < MIN_LEFT) {
-    throw new Error(`Aborting: subscription generations (${avail}) would drop below ${MIN_LEFT}`);
-  }
-  if (spent + job.cost > T10_BUDGET) {
-    throw new Error(`Aborting: t10 spend (${spent} + ${job.cost}) would exceed budget ${T10_BUDGET}`);
-  }
-  const res = await generateCached(job);
-  console.log(`DONE ${job.cacheKey}:`, JSON.stringify({ files: res.files?.length ?? res.savedFiles?.length ?? 0, usage: res.usage }));
+  console.log(`Total t10 subscription generations spent: ${spentSoFar()} / ${T10_BUDGET}`);
 }
-console.log(`Total t10 subscription generations spent: ${spentSoFar()} / ${T10_BUDGET}`);

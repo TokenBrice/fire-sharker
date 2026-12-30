@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isMain } from '../../gfx/cli.mjs';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { addHardCastShadow, analyzeImage, buildPaletteEntries, cleanImage, hexToRgb, rgbToOklab } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_K, LANDMARK_SHADOW_TIERS, heightShadowLen, recastSilhouetteShadow } from '../landmarkShadow.mjs';
@@ -1176,6 +1177,14 @@ async function build(args) {
 }
 
 // ── Evidence (mock screens with live shots/bullets baked by the game's own FX bakery) ───────────────────────────
+/** Committed pack sprite that replaces legacy atlas id `replaces` (the procedural bakery no longer draws the pickups). */
+function packSprite(pack, replaces) {
+  const dir = join(REPO_ROOT, 'assets/sprites', pack);
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  const s = manifest.sprites.find((e) => e.replaces === replaces);
+  if (!s) throw new Error(`${pack}: no sprite replaces ${replaces}`);
+  return crop(readPng(join(dir, manifest.image)), s.x, s.y, s.w, s.h);
+}
 async function bakeFx() {
   const { createServer } = await import('vite');
   const vite = await createServer({ root: REPO_ROOT, appType: 'custom', server: { middlewareMode: true }, logLevel: 'error' });
@@ -1191,7 +1200,7 @@ async function bakeFx() {
       for (let y = 0; y < o.height; y++) for (let x = 0; x < o.width; x++) o.data.set(im.data.subarray(((y * 2 + 1) * im.width + x * 2 + 1) * 4, ((y * 2 + 1) * im.width + x * 2 + 1) * 4 + 4), (y * o.width + x) * 4);
       return o;
     };
-    return { shot: take('v8_shot_spread_lv3_0'), side: take('v8_shot_spread_side_lv3_0'), shot6: take('v8_shot_spread_lv6_0'), bullet: take('bullet_enemy_orb'), bulletMed: take('bullet_enemy_med'), pickup: take('pickup_p') };
+    return { shot: take('v8_shot_spread_lv3_0'), side: take('v8_shot_spread_side_lv3_0'), shot6: take('v8_shot_spread_lv6_0'), bullet: take('bullet_enemy_orb'), bulletMed: take('bullet_enemy_med'), pickup: packSprite('s2-small', 'pickup_p') };
   } finally { await vite.close(); }
 }
 function overlayFx(img, fx, salt) {
@@ -1285,7 +1294,7 @@ function patchLandmarks() {
   console.log(manifest.sprites.map((s) => `${s.id} ${s.w}x${s.h} ${s.colors}c`).join(', '));
 }
 
-const cmd = process.argv[1] && process.argv[1].endsWith('classic_s9.mjs') ? process.argv[2] : undefined;
+const cmd = isMain(import.meta.url) ? (process.argv[2] ?? '') : undefined;
 if (cmd === 'gen') await gen(process.argv.slice(3));
 else if (cmd === 'build') await build(process.argv.slice(3));
 else if (cmd === 'retone') retoneKit();

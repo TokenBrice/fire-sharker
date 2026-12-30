@@ -22,6 +22,9 @@ import {
   CORE_SPEC, LIFT_SPEC, LIFT_WRECK_SPEC, PIT_DEPTHS, PIT_SPEC, RADAR_SPEC, SHUTTER_SPEC,
   coreDecals, coreMesh, liftDecals, liftMesh, liftPitMesh, liftRing, liftWreckMesh, radarMesh, shutterDecals, shutterMesh,
 } from './units/bossC8/parts.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c8-boss');
@@ -178,7 +181,7 @@ function studyScene(v: Variant): { scene: Img; sil: Img } {
   return { scene, sil: silScene };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && !process.argv.some((a) => a.startsWith('--'))) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -198,7 +201,7 @@ if (import.meta.url === `file://${process.argv[1]}` && !process.argv.some((a) =>
   console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
 }
 
-if (process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   mkdirSync(out, { recursive: true });
   const a = studyScene('A'), b = studyScene('B');
@@ -237,7 +240,7 @@ export function sceneOf(state: 'full' | 'closed' | 'mid' | 'near' | 'wreck', k: 
   return sea;
 }
 
-if (process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   mkdirSync(out, { recursive: true });
   const { items } = buildItems();

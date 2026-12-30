@@ -13,6 +13,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLANES, BANKS } from './geometry.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SS = 4; // subsamples per px
@@ -311,37 +312,40 @@ const TITLES = {
   shrike: 'FS-2 Cyan Shrike (wpn_spread)',
   chakram: 'KX-6 Cobalt Glaive (wpn_chakram)',
 };
-const only = new Set(process.argv.slice(2));
-const OUT = resolve(HERE, 'sprites');
-mkdirSync(OUT, { recursive: true });
-const attach = {};
-for (const def of Object.values(PLANES)) {
-  if (only.size && !only.has(def.key)) continue;
-  const plane = { ...def, livery: 'livery_red', title: TITLES[def.key] };
-  const frames = {};
-  for (const [bank, deg] of Object.entries(BANKS)) {
-    const buf = splat(plane, deg);
-    frames[bank] = finish(downsample(buf, shade(buf)), plane);
+
+if (isMain(import.meta.url, { positionals: true })) {
+  const only = new Set(process.argv.slice(2));
+  const OUT = resolve(HERE, 'sprites');
+  mkdirSync(OUT, { recursive: true });
+  const attach = {};
+  for (const def of Object.values(PLANES)) {
+    if (only.size && !only.has(def.key)) continue;
+    const plane = { ...def, livery: 'livery_red', title: TITLES[def.key] };
+    const frames = {};
+    for (const [bank, deg] of Object.entries(BANKS)) {
+      const buf = splat(plane, deg);
+      frames[bank] = finish(downsample(buf, shade(buf)), plane);
+    }
+    // common canvas across the five banks
+    let x0 = G, y0 = G, x1 = -1, y1 = -1;
+    for (const f of Object.values(frames)) for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) if (f[y][x]) {
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    const anchor = [O - x0, O - y0];
+    attach[def.key] = {};
+    for (const [bank, f] of Object.entries(frames)) {
+      const crop = f.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1));
+      const id = `v8s_jet_${def.key}_p1_${bank}`;
+      writePm(resolve(OUT, `${id}.pm`), id, plane, bank, crop, anchor);
+      // nozzle attach points after roll + perspective (logical px from the anchor)
+      const th = (BANKS[bank] * Math.PI) / 180;
+      attach[def.key][bank] = def.nozzles.map(([nx, ny]) => {
+        const z = 1.7;
+        const xr = nx * Math.cos(th) + z * Math.sin(th), zr = -nx * Math.sin(th) + z * Math.cos(th);
+        return [Number((xr * (D / (D - (zr - Z_REF)))).toFixed(1)), ny];
+      });
+    }
+    console.log(`${def.key}: canvas ${x1 - x0 + 1}x${y1 - y0 + 1} anchor ${anchor}`);
   }
-  // common canvas across the five banks
-  let x0 = G, y0 = G, x1 = -1, y1 = -1;
-  for (const f of Object.values(frames)) for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) if (f[y][x]) {
-    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-  }
-  const anchor = [O - x0, O - y0];
-  attach[def.key] = {};
-  for (const [bank, f] of Object.entries(frames)) {
-    const crop = f.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1));
-    const id = `v8s_jet_${def.key}_p1_${bank}`;
-    writePm(resolve(OUT, `${id}.pm`), id, plane, bank, crop, anchor);
-    // nozzle attach points after roll + perspective (logical px from the anchor)
-    const th = (BANKS[bank] * Math.PI) / 180;
-    attach[def.key][bank] = def.nozzles.map(([nx, ny]) => {
-      const z = 1.7;
-      const xr = nx * Math.cos(th) + z * Math.sin(th), zr = -nx * Math.sin(th) + z * Math.cos(th);
-      return [Number((xr * (D / (D - (zr - Z_REF)))).toFixed(1)), ny];
-    });
-  }
-  console.log(`${def.key}: canvas ${x1 - x0 + 1}x${y1 - y0 + 1} anchor ${anchor}`);
+  console.log(JSON.stringify(attach));
 }
-console.log(JSON.stringify(attach));

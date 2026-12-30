@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
@@ -842,120 +843,121 @@ function writeCompositePreview(built) {
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────────────────────────────────
-const args = new Set(process.argv.slice(2));
-const fromRaw = args.has('--from-raw');
-const checkMode = args.has('--check');
-const previewMode = args.has('--preview');
+if (isMain(import.meta.url, { flags: ['--from-raw', '--check', '--preview'] })) {
+  const args = new Set(process.argv.slice(2));
+  const fromRaw = args.has('--from-raw');
+  const checkMode = args.has('--check');
+  const previewMode = args.has('--preview');
+  if (checkMode && (fromRaw || previewMode)) throw new Error('--check writes nothing, so it cannot be combined with --from-raw or --preview');
 
-if (fromRaw) {
-  console.log('Re-cleaning raw Nano Banana 3 sources into assets/ui/title/sources/nb3_*.png...');
-  cleanRawSources();
-}
-
-mkdirSync(OUT_DIR, { recursive: true });
-mkdirSync(PLANES_DIR, { recursive: true });
-
-const built = {};
-const logo = buildTitleLogo();
-built['logo.png'] = logo;
-built['hero-sea.png'] = buildHeroSea();
-built['hero-coast.png'] = buildHeroCoast();
-built['hero-smoke.png'] = buildHeroSmoke();
-const { planes, flames } = buildHeroPlanesAndFlames();
-built['hero-planes.png'] = planes;
-built['hero-flame-0.png'] = flames[0];
-built['hero-flame-1.png'] = flames[1];
-built['hero-flame-2.png'] = flames[2];
-
-for (const card of PLANE_CARDS) {
-  built[`planes/${card.weaponId}_p1.png`] = extractPlaneCardSprite(card.pack, card.p1, card.fx, card.fxOffsets);
-  built[`planes/${card.weaponId}_p2.png`] = extractPlaneCardSprite(card.pack, card.p2, card.fx, card.fxOffsets);
-}
-
-const allowedSet = new Set(ALL_HEX.map((h) => h.toLowerCase()));
-const heroColors = new Set();
-let heroMagenta = 0;
-let heroOffPalette = 0;
-let heroSemiAlpha = 0;
-for (const key of ['hero-sea.png', 'hero-coast.png', 'hero-smoke.png', 'hero-planes.png', 'hero-flame-0.png', 'hero-flame-1.png', 'hero-flame-2.png', 'logo.png']) {
-  const st = analyzeImage(built[key]);
-  for (const c of st.colorSet) {
-    heroColors.add(c);
-    if (!allowedSet.has(c)) heroOffPalette++;
+  if (fromRaw) {
+    console.log('Re-cleaning raw Nano Banana 3 sources into assets/ui/title/sources/nb3_*.png...');
+    cleanRawSources();
   }
-  heroMagenta += st.forbiddenMagenta;
-  heroSemiAlpha += st.semiAlpha;
-}
-if (heroOffPalette > 0 || heroMagenta > 0 || heroSemiAlpha > 0 || heroColors.size > 48) {
-  throw new Error(
-    `Palette law violation: colors=${heroColors.size}/48 offPalette=${heroOffPalette} magenta=${heroMagenta} semiAlpha=${heroSemiAlpha}`,
-  );
-}
 
-if (previewMode) {
-  writeCompositePreview(built);
-}
+  const built = {};
+  const logo = buildTitleLogo();
+  built['logo.png'] = logo;
+  built['hero-sea.png'] = buildHeroSea();
+  built['hero-coast.png'] = buildHeroCoast();
+  built['hero-smoke.png'] = buildHeroSmoke();
+  const { planes, flames } = buildHeroPlanesAndFlames();
+  built['hero-planes.png'] = planes;
+  built['hero-flame-0.png'] = flames[0];
+  built['hero-flame-1.png'] = flames[1];
+  built['hero-flame-2.png'] = flames[2];
 
-if (checkMode) {
-  const manifestPath = join(OUT_DIR, 'manifest.json');
-  const existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  let mismatches = 0;
+  for (const card of PLANE_CARDS) {
+    built[`planes/${card.weaponId}_p1.png`] = extractPlaneCardSprite(card.pack, card.p1, card.fx, card.fxOffsets);
+    built[`planes/${card.weaponId}_p2.png`] = extractPlaneCardSprite(card.pack, card.p2, card.fx, card.fxOffsets);
+  }
+
+  const allowedSet = new Set(ALL_HEX.map((h) => h.toLowerCase()));
+  const heroColors = new Set();
+  let heroMagenta = 0;
+  let heroOffPalette = 0;
+  let heroSemiAlpha = 0;
+  for (const key of ['hero-sea.png', 'hero-coast.png', 'hero-smoke.png', 'hero-planes.png', 'hero-flame-0.png', 'hero-flame-1.png', 'hero-flame-2.png', 'logo.png']) {
+    const st = analyzeImage(built[key]);
+    for (const c of st.colorSet) {
+      heroColors.add(c);
+      if (!allowedSet.has(c)) heroOffPalette++;
+    }
+    heroMagenta += st.forbiddenMagenta;
+    heroSemiAlpha += st.semiAlpha;
+  }
+  if (heroOffPalette > 0 || heroMagenta > 0 || heroSemiAlpha > 0 || heroColors.size > 48) {
+    throw new Error(
+      `Palette law violation: colors=${heroColors.size}/48 offPalette=${heroOffPalette} magenta=${heroMagenta} semiAlpha=${heroSemiAlpha}`,
+    );
+  }
+
+  if (previewMode) {
+    writeCompositePreview(built);
+  }
+
+  if (checkMode) {
+    const manifestPath = join(OUT_DIR, 'manifest.json');
+    const existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    let mismatches = 0;
+    for (const [rel, im] of Object.entries(built)) {
+      const fullPath = join(OUT_DIR, rel);
+      if (!existsSync(fullPath)) {
+        console.error(`MISSING ${rel}`);
+        mismatches++;
+        continue;
+      }
+      const diskBuf = readFileSync(fullPath);
+      const eq = pngPixelsEqual(diskBuf, encodePng(im));
+      if (!eq.equal) {
+        console.error(`PIXEL MISMATCH ${rel}: ${eq.reason}`);
+        mismatches++;
+        continue;
+      }
+      const got = createHash('sha256').update(diskBuf).digest('hex');
+      const expected = existing.assets[rel]?.sha256;
+      if (got !== expected) {
+        console.error(`MISMATCH ${rel}: got ${got}, expected ${expected}`);
+        mismatches++;
+      }
+    }
+    if (mismatches > 0) process.exit(1);
+    console.log(`Title art --check passed (${Object.keys(built).length} assets, ${heroColors.size} hero+logo colours <= 48, 0 magenta).`);
+    process.exit(0);
+  }
+
+  mkdirSync(PLANES_DIR, { recursive: true });
+  const manifestAssets = {};
   for (const [rel, im] of Object.entries(built)) {
     const fullPath = join(OUT_DIR, rel);
-    if (!existsSync(fullPath)) {
-      console.error(`MISSING ${rel}`);
-      mismatches++;
-      continue;
+    const nextBuf = encodePng(im);
+    if (!(existsSync(fullPath) && pngPixelsEqual(readFileSync(fullPath), nextBuf).equal)) {
+      writeFileSync(fullPath, nextBuf);
     }
-    const diskBuf = readFileSync(fullPath);
-    const eq = pngPixelsEqual(diskBuf, encodePng(im));
-    if (!eq.equal) {
-      console.error(`PIXEL MISMATCH ${rel}: ${eq.reason}`);
-      mismatches++;
-      continue;
-    }
-    const got = createHash('sha256').update(diskBuf).digest('hex');
-    const expected = existing.assets[rel]?.sha256;
-    if (got !== expected) {
-      console.error(`MISMATCH ${rel}: got ${got}, expected ${expected}`);
-      mismatches++;
-    }
+    const st = analyzeImage(im);
+    manifestAssets[rel] = {
+      width: im.width,
+      height: im.height,
+      uniqueColors: st.uniqueColors,
+      forbiddenMagenta: st.forbiddenMagenta,
+      sha256: sha256File(fullPath),
+    };
+    console.log(`  assets/ui/title/${rel} ${im.width}x${im.height} (${st.uniqueColors} cols, ${st.forbiddenMagenta} magenta)`);
   }
-  if (mismatches > 0) process.exit(1);
-  console.log(`Title art --check passed (${Object.keys(built).length} assets, ${heroColors.size} hero+logo colours <= 48, 0 magenta).`);
-  process.exit(0);
-}
 
-const manifestAssets = {};
-for (const [rel, im] of Object.entries(built)) {
-  const fullPath = join(OUT_DIR, rel);
-  const nextBuf = encodePng(im);
-  if (!(existsSync(fullPath) && pngPixelsEqual(readFileSync(fullPath), nextBuf).equal)) {
-    writeFileSync(fullPath, nextBuf);
-  }
-  const st = analyzeImage(im);
-  manifestAssets[rel] = {
-    width: im.width,
-    height: im.height,
-    uniqueColors: st.uniqueColors,
-    forbiddenMagenta: st.forbiddenMagenta,
-    sha256: sha256File(fullPath),
+  const manifest = {
+    version: 2,
+    task: 'wA-title-hero',
+    generator: 'tools/uiart/build_title_art.mjs',
+    paletteFile: 'assets/ui/title/palette.json',
+    paletteLimit: 48,
+    heroAndLogoUniqueColors: heroColors.size,
+    heroAndLogoForbiddenMagenta: heroMagenta,
+    heroLogicalSize: { width: HERO_W, height: HERO_H },
+    logoLogicalSize: { width: logo.width, height: logo.height },
+    planeCardLogicalSize: { width: 46, height: 48 },
+    assets: manifestAssets,
   };
-  console.log(`  assets/ui/title/${rel} ${im.width}x${im.height} (${st.uniqueColors} cols, ${st.forbiddenMagenta} magenta)`);
+  writeFileSync(join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  console.log(`\nManifest written: ${heroColors.size} unique hero+logo colours (limit 48), ${heroMagenta} forbidden magenta.`);
 }
-
-const manifest = {
-  version: 2,
-  task: 'wA-title-hero',
-  generator: 'tools/uiart/build_title_art.mjs',
-  paletteFile: 'assets/ui/title/palette.json',
-  paletteLimit: 48,
-  heroAndLogoUniqueColors: heroColors.size,
-  heroAndLogoForbiddenMagenta: heroMagenta,
-  heroLogicalSize: { width: HERO_W, height: HERO_H },
-  logoLogicalSize: { width: logo.width, height: logo.height },
-  planeCardLogicalSize: { width: 46, height: 48 },
-  assets: manifestAssets,
-};
-writeFileSync(join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`\nManifest written: ${heroColors.size} unique hero+logo colours (limit 48), ${heroMagenta} forbidden magenta.`);

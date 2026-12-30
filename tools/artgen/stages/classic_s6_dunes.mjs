@@ -11,7 +11,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, writePng } from '../../gfx/png.mjs';
+import { isMain } from '../../gfx/cli.mjs';
+import { encodePng, readPng, writePng, pngPixelsEqual } from '../../gfx/png.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
@@ -265,18 +266,19 @@ export function retoneKitS6() {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s6_dunes.mjs')) {
+if (isMain(import.meta.url, { flags: ['--check', '--retone'] })) {
+  const check = process.argv.includes('--check');
   if (process.argv.includes('--retone')) {
+    if (check) throw new Error('--retone rewrites kit.png and cannot be combined with --check');
     console.log(`retone kit.png: ${retoneKitS6()} px`);
   }
-  const files = dunesFiles();
   let bad = 0;
-  for (const [rel, buf] of Object.entries(files)) {
-    if (process.argv.includes('--check')) {
-      const same = Buffer.compare(readFileSync(join(ROOT, rel)), buf) === 0;
-      console.log(`${same ? 'identical' : 'DIFFERS  '} ${rel}`);
-      if (!same) bad++;
-    } else writeFileSync(join(ROOT, rel), buf);
+  for (const [rel, buf] of Object.entries(dunesFiles())) {
+    if (!check) { writeFileSync(join(ROOT, rel), buf); continue; }
+    const disk = readFileSync(join(ROOT, rel));
+    const same = rel.endsWith('.png') ? pngPixelsEqual(disk, buf).equal : disk.equals(buf);
+    console.log(`${same ? 'identical' : 'DIFFERS  '} ${rel}`);
+    if (!same) bad++;
   }
   process.exit(bad ? 1 : 0);
 }

@@ -1,7 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { encodePng, manifestMatchesWithoutImageSha, pngPixelsEqual } from '../../tools/gfx/png.mjs';
+import { flagProblem } from '../../tools/gfx/cli.mjs';
+import { checkSpriteSheet, decodePng, encodePng, manifestMatchesWithoutImageSha, pngPixelsEqual } from '../../tools/gfx/png.mjs';
 
 // Recompress the single IDAT emitted by encodePng, keeping its chunk length and CRC valid.
 function recompress(png: Buffer, level: number): Buffer {
@@ -51,4 +54,84 @@ describe('offline PNG checks', () => {
     expect(manifestMatchesWithoutImageSha(manifest(disk), manifest(rebuilt, 2), disk).equal).toBe(false);
     expect(manifestMatchesWithoutImageSha('{"x":1,"y":2}', '{"y":2,"x":1}', disk).equal).toBe(true);
   });
+
+  it('checkSpriteSheet accepts another compression level but no pixel, digest or manifest text change', () => {
+    const check = (diskManifest: string, rebuiltPng = rebuilt, rebuiltManifest = manifest(rebuiltPng)) =>
+      () => checkSpriteSheet('demo', disk, rebuiltPng, diskManifest, rebuiltManifest);
+    expect(check(manifest(disk))).not.toThrow();
+
+    const data = image.data.slice();
+    data[4 * 40] = 97;
+    const flipped = encodePng({ ...image, data });
+    expect(check(manifest(disk), flipped)).toThrow('demo/sheet.png: 1 RGBA bytes differ');
+    expect(check(manifest(rebuilt))).toThrow('imageSha256 does not match the committed PNG');
+    expect(check(manifest(disk), rebuilt, manifest(rebuilt, 2))).toThrow('manifest fields differ');
+    expect(check(manifest(disk), rebuilt, `${manifest(rebuilt)}\n`)).toThrow('JSON text differs');
+  });
+
+  it('rejects empty dimensions and pixel data longer than the header allows', () => {
+    const withHeader = (width: number, height: number) => {
+      const png = Buffer.from(disk);
+      png.writeUInt32BE(width, 16);
+      png.writeUInt32BE(height, 20);
+      png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+      return png;
+    };
+    expect(decodePng(withHeader(32, 16)).width).toBe(32);
+    for (const [w, h] of [[0, 0], [0, 16], [32, 0]] as const) expect(() => decodePng(withHeader(w, h))).toThrow('invalid PNG dimensions');
+    expect(() => decodePng(withHeader(4, 4))).toThrow();
+    expect(() => decodePng(withHeader(100_000, 100_000))).toThrow('PNG too large');
+  });
+});
+
+describe('generator command lines', () => {
+  // Read-only: Node refuses every write, so a tool that gets past its argument check fails with ERR_ACCESS_DENIED.
+  const readOnly = (...args: string[]) =>
+    spawnSync(process.execPath, ['--no-warnings', '--permission', '--allow-fs-read=*', ...args], { encoding: 'utf8' });
+
+  it('finds unknown flags, missing values and stray arguments', () => {
+    const spec = { flags: ['--build'], values: ['--only'], optional: ['--preview'] };
+    expect(flagProblem(['--build', '--only', 'a', '--preview', '--', '--only=b'], spec)).toBeNull();
+    expect(flagProblem(['--check'], spec)).toContain('--check is not supported');
+    expect(flagProblem(['--biuld'], spec)).toBe('unknown flag --biuld');
+    expect(flagProblem(['--only', '--build'], spec)).toBe('--only needs a value');
+    expect(flagProblem(['stray'], spec)).toBe('unexpected argument stray');
+    expect(flagProblem(['stray'], { positionals: true })).toBeNull();
+  });
+
+  it('refuses an unsupported --check before writing anything', () => {
+    const tools = [
+      'tools/artgen/pixellab_w1a_core_s1.mjs', 'tools/uiart/build_ui_art.mjs',
+      'tools/spritegen/buildS2Air.ts', 'tools/spritegen/buildC8Boss.ts',
+      ...readdirSync('tools/pixelmask').filter((f) => /^compile.*\.mjs$/.test(f)).map((f) => `tools/pixelmask/${f}`),
+    ];
+    for (const tool of tools) {
+      const result = readOnly(tool, '--check');
+      expect(result.status, `${tool}: ${result.stderr}`).toBe(2);
+      expect(result.stderr).toContain('--check is not supported');
+    }
+  }, 60_000);
+
+  it('refuses unknown flags in every sprite builder', () => {
+    const builders = readdirSync('tools/spritegen').filter((f) => /^build.*\.ts$/.test(f));
+    expect(builders.length).toBeGreaterThan(30);
+    for (const tool of builders) expect(readOnly(`tools/spritegen/${tool}`, '--chekc').status, tool).toBe(2);
+  }, 60_000);
+
+  it('imports generators without running them', () => {
+    const urls = ['spritegen/buildS2Air.ts', 'spritegen/buildC8Boss.ts', 'pixelmask/compile.mjs', 'pixelmask/compile-v7-planes-props.mjs',
+      'uiart/build_ui_art.mjs', 'uiart/build_title_art.mjs', 'uiart/build_overhaul_icons.mjs', 'tilegen/stage/build.mjs', 'gfx/sheet.mjs', 'gfx/compare.mjs']
+      .map((f) => new URL(`../../tools/${f}`, import.meta.url).href);
+    const result = readOnly('--input-type=module', '-e', `for (const u of ${JSON.stringify(urls)}) await import(u);`);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('');
+  }, 60_000);
+
+  it('rejects stage names that are not plain identifiers', () => {
+    for (const stage of ['../../../tmp/evil', 'configs/classic_s2', '', 'Classic_S2']) {
+      const result = readOnly('tools/tilegen/stage/build.mjs', stage);
+      expect(result.status, stage).toBe(2);
+      expect(result.stderr).toContain('invalid stage');
+    }
+  }, 30_000);
 });

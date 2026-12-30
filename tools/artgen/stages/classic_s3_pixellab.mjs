@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const K3_RAW = join(DEFAULT_RAW_DIR, 'k3');
 const K3_BUDGET = 105;
@@ -113,7 +114,7 @@ function spent() {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s3_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const only = process.argv.slice(2);
   for (const job of JOBS) {
     if (only.length && !only.includes(job.cacheKey)) continue;

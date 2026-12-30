@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { writePng } from '../../gfx/png.mjs';
 import { hexToRgb } from '../clean.mjs';
 import { REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const Q2_RAW_DIR = join(REPO_ROOT, 'agents/graphics-review/captures/w8-q2-raw');
 const TOTAL_Q2_BUDGET = 450;
@@ -47,6 +48,7 @@ function writeRefs() {
   writePng(join(Q2_RAW_DIR, 'q2_cs5_ref_sea16.png'), makeTile(SEA[2], seaAccents));
 }
 
+if (isMain(import.meta.url, { positionals: true })) { // body not indented, to keep blame on this one-off script
 writeRefs();
 const ref = (name) => pngFileToApiImage(join(Q2_RAW_DIR, name));
 
@@ -209,3 +211,4 @@ if (todo.length) {
 }
 const balAfter = await getBalance();
 console.log(`[q2 core_s5] done; q2 spent=${totalQ2Spent()}/${TOTAL_Q2_BUDGET}; sub left=${Math.floor(balAfter.subscription?.generations ?? 0)}`);
+}

@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_RAW_DIR, generateCached, getBalance } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s7.json'), 'utf8'));
@@ -131,45 +132,47 @@ function spentSoFar() {
   return n;
 }
 
-const only = process.argv.slice(2);
-const todo = JOBS.filter((j) => (!only.length || only.includes(j.cacheKey)));
+if (isMain(import.meta.url, { positionals: true })) {
+  const only = process.argv.slice(2);
+  const todo = JOBS.filter((j) => (!only.length || only.includes(j.cacheKey)));
 
-let reserved = spentSoFar();
-const bal = await getBalance();
-let left = bal.subscription?.generations ?? 0;
-console.log(`t7 spent ${reserved}/${T7_BUDGET}; subscription left ${Math.floor(left)}`);
+  let reserved = spentSoFar();
+  const bal = await getBalance();
+  let left = bal.subscription?.generations ?? 0;
+  console.log(`t7 spent ${reserved}/${T7_BUDGET}; subscription left ${Math.floor(left)}`);
 
-const runs = [];
-for (const job of todo) {
-  if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) {
-    console.log(`cached ${job.cacheKey}`);
-    continue;
+  const runs = [];
+  for (const job of todo) {
+    if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) {
+      console.log(`cached ${job.cacheKey}`);
+      continue;
+    }
+    if (reserved + job.cost > T7_BUDGET) {
+      console.log(`SKIP ${job.cacheKey}: would exceed t7 budget (${reserved}+${job.cost} > ${T7_BUDGET})`);
+      continue;
+    }
+    if (left - job.cost < MIN_LEFT) {
+      console.log(`STOP ${job.cacheKey}: subscription would drop below ${MIN_LEFT}`);
+      break;
+    }
+    reserved += job.cost;
+    left -= job.cost;
+    runs.push(
+      (async () => {
+        const meta = await generateCached({
+          cacheKey: job.cacheKey,
+          endpoint: job.endpoint,
+          body: job.body,
+          mode: job.mode,
+        });
+        for (const u of meta.usage ?? []) {
+          if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
+        }
+        console.log(`generated ${job.cacheKey}: ${meta.files.length} files, usage ${JSON.stringify(meta.usage)}`);
+      })().catch((e) => console.log(`FAILED ${job.cacheKey}: ${e.message}`)),
+    );
   }
-  if (reserved + job.cost > T7_BUDGET) {
-    console.log(`SKIP ${job.cacheKey}: would exceed t7 budget (${reserved}+${job.cost} > ${T7_BUDGET})`);
-    continue;
-  }
-  if (left - job.cost < MIN_LEFT) {
-    console.log(`STOP ${job.cacheKey}: subscription would drop below ${MIN_LEFT}`);
-    break;
-  }
-  reserved += job.cost;
-  left -= job.cost;
-  runs.push(
-    (async () => {
-      const meta = await generateCached({
-        cacheKey: job.cacheKey,
-        endpoint: job.endpoint,
-        body: job.body,
-        mode: job.mode,
-      });
-      for (const u of meta.usage ?? []) {
-        if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
-      }
-      console.log(`generated ${job.cacheKey}: ${meta.files.length} files, usage ${JSON.stringify(meta.usage)}`);
-    })().catch((e) => console.log(`FAILED ${job.cacheKey}: ${e.message}`)),
-  );
+  await Promise.all(runs);
+  const balAfter = await getBalance();
+  console.log(`t7 total generations spent: ${spentSoFar()}; subscription remaining: ${Math.floor(balAfter.subscription?.generations ?? 0)}`);
 }
-await Promise.all(runs);
-const balAfter = await getBalance();
-console.log(`t7 total generations spent: ${spentSoFar()}; subscription remaining: ${Math.floor(balAfter.subscription?.generations ?? 0)}`);

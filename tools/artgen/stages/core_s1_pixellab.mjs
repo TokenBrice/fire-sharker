@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const CS1_RAW = join(DEFAULT_RAW_DIR, 'core_s1');
 const CS1_BUDGET = 200;
@@ -146,7 +147,7 @@ function maybeExtractMeadowRef() {
   console.log(`extracted ref_meadow16.png from ${pureLower.file}`);
 }
 
-if (process.argv[1] && process.argv[1].endsWith('core_s1_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const only = process.argv.slice(2);
   for (const job of JOBS) {
     maybeExtractMeadowRef();

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 import { encodePng, scaleNearest } from '../gfx/png.mjs';
 import { render, type Frame } from './render.ts';
 import { PLAYER_SPEC, playerFrame } from './units/player.ts';
@@ -118,21 +119,24 @@ const manifest = {
     layer: it.layer, pixelScale: 1, silhouette: it.silhouette, tags: it.tags, ...(it.extra ?? {}),
   })),
 };
-mkdirSync(OUT_DIR, { recursive: true });
-writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png (${SHEET_W}x${SHEET_H})`);
 
-const previewIdx = process.argv.indexOf('--preview');
-if (previewIdx > 0) {
-  const dir = resolve(process.argv[previewIdx + 1] ?? '.');
-  const sheet = { width: SHEET_W, height: SHEET_H, data };
-  const bg = new Uint8Array(data.length);
-  for (let i = 0; i < SHEET_W * SHEET_H; i++) {
-    const a = data[i * 4 + 3]!;
-    bg.set(a ? data.subarray(i * 4, i * 4 + 4) : [111, 143, 74, 255], i * 4);
+if (isMain(import.meta.url, { values: ['--preview'] })) {
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png (${SHEET_W}x${SHEET_H})`);
+
+  const previewIdx = process.argv.indexOf('--preview');
+  if (previewIdx > 0) {
+    const dir = resolve(process.argv[previewIdx + 1] ?? '.');
+    const sheet = { width: SHEET_W, height: SHEET_H, data };
+    const bg = new Uint8Array(data.length);
+    for (let i = 0; i < SHEET_W * SHEET_H; i++) {
+      const a = data[i * 4 + 3]!;
+      bg.set(a ? data.subarray(i * 4, i * 4 + 4) : [111, 143, 74, 255], i * 4);
+    }
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(resolve(dir, 'preview-1x.png'), encodePng({ ...sheet, data: bg }));
+    writeFileSync(resolve(dir, 'preview-6x.png'), encodePng(scaleNearest({ ...sheet, data: bg }, 6)));
   }
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(resolve(dir, 'preview-1x.png'), encodePng({ ...sheet, data: bg }));
-  writeFileSync(resolve(dir, 'preview-6x.png'), encodePng(scaleNearest({ ...sheet, data: bg }, 6)));
 }

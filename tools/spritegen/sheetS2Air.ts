@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PACK_DIR = resolve(ROOT, 'assets/sprites/s2-air');
@@ -20,6 +21,7 @@ interface Entry {
 }
 interface Manifest { image: string; sprites: Entry[] }
 
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const man = JSON.parse(readFileSync(resolve(PACK_DIR, 'manifest.json'), 'utf8')) as Manifest;
 const sheet = readPng(resolve(PACK_DIR, man.image)) as Img;
 const byId = new Map(man.sprites.map((s) => [s.id, s]));
@@ -177,3 +179,4 @@ mkdirSync(OUT_DIR, { recursive: true });
 }
 
 // The Stage 2 boss moved to assets/sprites/s2-boss (v0.8 r1b); its previews come from that pack's evidence.
+}

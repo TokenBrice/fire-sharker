@@ -13,8 +13,11 @@ import { readPng, writePng, scaleNearest } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { Q5_RAW } from './classic_s4_q5_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/classic_s4.json';
+
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 const K = P.shared.black;
 const CHASM = P.chasm;
@@ -237,4 +240,5 @@ console.log(`Wrote ${kitDir}/q5_materials.png (192x64)`);
 const pi = process.argv.indexOf('--preview');
 if (pi >= 0 && process.argv[pi + 1]) {
   writePng(process.argv[pi + 1], scaleNearest(sheet, 3));
+}
 }

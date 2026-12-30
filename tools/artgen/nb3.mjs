@@ -1047,8 +1047,17 @@ export function recolorSpriteByRamps(img, hexMap) {
 
 function loadGeminiApiKey() {
   if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
-  if (process.env.GEMINI_API_KEY_FILE && existsSync(process.env.GEMINI_API_KEY_FILE)) {
-    return readFileSync(process.env.GEMINI_API_KEY_FILE, 'utf8').trim();
+  const keyFile = process.env.GEMINI_API_KEY_FILE;
+  if (keyFile) {
+    // Falling back to .env.local here would bill a different account than the one that was asked for.
+    let key;
+    try {
+      key = readFileSync(keyFile, 'utf8').trim();
+    } catch (err) {
+      throw new Error(`GEMINI_API_KEY_FILE is set but ${keyFile} is not readable (${err.code})`);
+    }
+    if (!key) throw new Error(`GEMINI_API_KEY_FILE is set but ${keyFile} is empty`);
+    return key;
   }
   const envPath = resolve(REPO_ROOT, '.env.local');
   if (!existsSync(envPath)) return null;

@@ -32,6 +32,7 @@ import {
   eliminateAllOrphans,
   floodKeyBackground,
 } from '../nb3.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PACK_ID = 'core-s8-units';
 const PACK_DIR = resolve(REPO_ROOT, 'assets/sprites', PACK_ID);
@@ -1123,12 +1124,14 @@ function buildPack({ checkOnly = false } = {}) {
   );
 }
 
-const args = new Set(process.argv.slice(2));
-if (args.has('--ingest')) {
-  ingestRawPlates();
-  buildPack({ checkOnly: false });
-} else if (args.has('--check')) {
-  buildPack({ checkOnly: true });
-} else {
-  buildPack({ checkOnly: false });
+if (isMain(import.meta.url, { flags: ['--ingest', '--check'] })) {
+  const args = new Set(process.argv.slice(2));
+  if (args.has('--ingest')) {
+    ingestRawPlates();
+    buildPack({ checkOnly: false });
+  } else if (args.has('--check')) {
+    buildPack({ checkOnly: true });
+  } else {
+    buildPack({ checkOnly: false });
+  }
 }

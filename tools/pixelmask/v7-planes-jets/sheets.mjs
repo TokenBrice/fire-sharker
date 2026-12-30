@@ -9,12 +9,15 @@ import { fileURLToPath } from 'node:url';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites } from '../lib.mjs';
 import { withVariants } from './variants.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
 const palette = loadUnitsPalette(resolve(ROOT, 'assets/palettes/units.json'));
 
 const args = { out: resolve(ROOT, 'agents/graphics-review/wave4/p1'), prefix: '', only: 'all' };
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--out') args.out = resolve(process.argv[++i]);
@@ -151,4 +154,5 @@ if (args.only === 'all' || args.only === 'film') {
     if (!ex.length) continue;
     out(`${k}-exhaust-6x.png`, contactSheet(ex.map(img), 6, 12, 14, false));
   }
+}
 }

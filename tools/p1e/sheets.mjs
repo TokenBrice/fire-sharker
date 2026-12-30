@@ -8,8 +8,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { writePng, scaleNearest } from '../gfx/png.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+if (isMain(import.meta.url, { values: ['--out'] })) { // body not indented, to keep blame on this one-off script
 const outArgIdx = process.argv.indexOf('--out');
 const OUT = resolve(ROOT, outArgIdx >= 0 && process.argv[outArgIdx + 1] ? process.argv[outArgIdx + 1] : 'agents/graphics-review/phase1/p1e');
 mkdirSync(OUT, { recursive: true });
@@ -148,4 +151,5 @@ try {
   console.log(`Wrote p1e contact-sheet filmstrips -> ${OUT}`);
 } finally {
   await vite.close();
+}
 }

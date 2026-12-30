@@ -21,6 +21,9 @@ import {
   coreMesh, hatchMesh, radarMesh, secondaryMesh, shutterMesh, turretMesh, turretWreckMesh,
 } from './units/bossC3/parts.ts';
 import { seaImage } from './units/bossC3/sea.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--study-a', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c3-boss');
@@ -145,7 +148,7 @@ function studyScene(v: 'A' | 'B'): { scene: Img; sil: Img } {
   return { scene, sil: silScene };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('--studies') && !process.argv.includes('--study-a')) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--study-a')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -165,7 +168,7 @@ if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('-
   console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const si = process.argv.indexOf('--studies');
   if (si >= 0) {
     const out = process.argv[si + 1]!;
@@ -176,7 +179,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('studies ->', out);
   }
 }
-if (process.argv.includes('--study-a')) {
+if (MAIN && process.argv.includes('--study-a')) {
   const out = process.argv[process.argv.indexOf('--study-a') + 1]!;
   const a = studyScene('A');
   writePng(`${out}/A-3x.png`, scale(a.scene, 3));
@@ -213,7 +216,7 @@ function sceneOf(state: 'full' | 'mid' | 'near' | 'wreck', k: number, byId: Map<
   return sea;
 }
 
-if (process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   const { items } = buildItems();
   const byId = new Map(items.map((i) => [i.id, i]));

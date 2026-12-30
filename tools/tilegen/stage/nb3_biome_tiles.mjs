@@ -106,6 +106,7 @@ export function loadNb3BiomeTexture(root, relPath, P, targetCodes, opts = {}) {
 
   if (effectiveMode === 'exact') {
     for (const key of uniqueRgb.keys()) {
+      if (!exactByRgbKey.has(key)) throw new Error(`${relPath}: #${key.toString(16).padStart(6, '0')} is not one of the target colours (mode 'exact')`);
       keyToRank.set(key, exactByRgbKey.get(key));
     }
   } else if (effectiveMode === 'nearest') {

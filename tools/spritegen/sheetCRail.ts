@@ -11,8 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { dirRotation } from './units/s2/parts.ts';
 import { PREVIEW, RAIL_SHADOW } from './units/c/roster.ts';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const opt: Record<string, string> = {};
 for (let i = 0; i < args.length; i++) if (args[i]!.startsWith('--')) opt[args[i]!.slice(2)] = args[i + 1]?.startsWith('--') === false ? args[++i]! : '1';
@@ -146,3 +149,4 @@ if (opt.crop) {
   writePng(resolve(OUT, `train${tag}-3x.png`), scaleNearest(crop, 3));
 }
 console.log(`-> ${OUT}/sheet${tag}-{1x,3x}.png`);
+}

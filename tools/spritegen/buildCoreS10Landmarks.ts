@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
   countOrphanPixels,
@@ -37,6 +37,9 @@ import {
   REPO_ROOT,
   snapSeamlessPalette,
 } from '../artgen/nb3.mjs';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--ingest-raw', '--check', '--preview'] });
 
 const LM_DIR = resolve(REPO_ROOT, 'assets/sprites/core_s10-landmarks');
 const LM_SRC_DIR = join(LM_DIR, 'sources');
@@ -333,7 +336,7 @@ function buildLandmarksFromSources() {
   return { sheet, png, manifest, manifestStr };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const args = new Set(process.argv.slice(2));
   if (args.has('--ingest-raw')) {
     ingestRawLandmarksAndTiles();
@@ -341,15 +344,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const built = buildLandmarksFromSources();
 
   if (args.has('--check')) {
-    const chk = (rel: string, expected: Uint8Array | Buffer) => {
-      const p = join(LM_DIR, rel);
-      const ok = existsSync(p) && Buffer.compare(readFileSync(p), expected) === 0;
-      console.log(`${ok ? 'identical' : 'DIFFERS  '} assets/sprites/core_s10-landmarks/${rel}`);
-      return ok;
-    };
-    const ok1 = chk('landmarks.png', built.png);
-    const ok2 = chk('manifest.json', Buffer.from(built.manifestStr, 'utf8'));
-    process.exit(ok1 && ok2 ? 0 : 1);
+    checkSpriteSheet('core_s10-landmarks', readFileSync(join(LM_DIR, 'landmarks.png')), built.png,
+      readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'), built.manifestStr, 'landmarks.png');
+    console.log(`[check] core_s10-landmarks IDENTICAL (${built.manifest.sprites.length} landmarks)`);
+    process.exit(0);
   }
 
   mkdirSync(LM_DIR, { recursive: true });

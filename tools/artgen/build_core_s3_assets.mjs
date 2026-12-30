@@ -13,7 +13,9 @@ import { addHardCastShadow, buildPaletteEntries, cleanImage, hexToRgb, rgbToHsv 
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX } from './landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT } from './pixellab.mjs';
 import { buildTrackLLandmarks } from '../spritegen/buildCoreS3Landmarks.ts';
+import { isMain } from '../gfx/cli.mjs';
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const pal = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s3.json'), 'utf8'));
 const K = pal.shared.black;
 
@@ -262,6 +264,7 @@ function tile3x3(img) {
 const slagImg = buildSlagTexture();
 const basaltImg = buildBasaltTexture();
 const tilesDir = join(REPO_ROOT, 'assets/tiles/core_s3');
+
 mkdirSync(tilesDir, { recursive: true });
 writePng(join(tilesDir, 'slag_tex.png'), slagImg);
 writePng(join(tilesDir, 'basalt_tex.png'), basaltImg);
@@ -284,3 +287,4 @@ if (args.includes('--preview')) {
 console.log('Wrote assets/tiles/core_s3/{slag_tex,basalt_tex}.png (48x48 seamless, palette-locked)');
 console.log(`Wrote ${lm.manifest.sprites.length} Core S3 hybrid landmarks -> ${lmDir}/landmarks.png (${lm.sheet.width}x${lm.sheet.height})`);
 for (const p of lm.placed) console.log(`  v8p_lm_cs3_${p.type} [${p.source}]: ${p.w}x${p.h}, ${p.colors} colours`);
+}

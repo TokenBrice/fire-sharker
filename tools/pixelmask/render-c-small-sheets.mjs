@@ -8,12 +8,15 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, writePng } from '../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites } from './lib.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
 const palette = loadUnitsPalette(resolve(ROOT, 'assets/palettes/units.json'));
 
 const args = { out: resolve(ROOT, 'agents/graphics-review/rollout/u4'), prefix: '', only: 'all' };
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--out') args.out = resolve(process.argv[++i]);
@@ -189,4 +192,5 @@ if (args.only === 'all' || args.only === 'film') {
     const frames = mineFrames.map(img);
     out('mine-pulse-filmstrip-6x.png', filmstrip(frames, groundBy.snow, 6, 4, 24));
   }
+}
 }

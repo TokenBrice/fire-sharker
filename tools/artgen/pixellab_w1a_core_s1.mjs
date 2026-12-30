@@ -21,6 +21,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isMain } from '../gfx/cli.mjs';
 import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import {
   addHardCastShadow,
@@ -1067,31 +1068,34 @@ function runBuild(previewDir = null) {
 }
 
 // ── CLI ──
-const args = process.argv.slice(2);
-const flagVal = (f) => {
-  const i = args.indexOf(f);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
-};
+// There is no --check: a build rewrites the committed core_s1 kit and landmark files.
+if (isMain(import.meta.url, { flags: ['--generate', '--sheets', '--curate', '--build'], values: ['--preview'], positionals: process.argv.includes('--generate') })) {
+  const args = process.argv.slice(2);
+  const flagVal = (f) => {
+    const i = args.indexOf(f);
+    return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
+  };
 
-if (args.includes('--generate')) {
-  const only = args.filter((a) => !a.startsWith('--'));
-  const todo = JOBS.filter((j) => !only.length || only.includes(j.cacheKey));
-  if (!todo.length) {
-    console.error(`No matching jobs for: ${only.join(', ')}`);
-    process.exit(2);
+  if (args.includes('--generate')) {
+    const only = args.filter((a) => !a.startsWith('--'));
+    const todo = JOBS.filter((j) => !only.length || only.includes(j.cacheKey));
+    if (!todo.length) {
+      console.error(`No matching jobs for: ${only.join(', ')}`);
+      process.exit(2);
+    }
+    const startBal = await getBalance();
+    console.log(`[w1a] start | laneSpent=${laneSpent()}/${LANE_BUDGET} | sub=${(startBal.subscription?.generations ?? 0).toFixed(1)} | usd=${startBal.credits?.usd ?? '?'}`);
+    for (const job of todo) {
+      await runJobSafe(job);
+    }
+    buildAllSheets();
+    const endBal = await getBalance();
+    console.log(`[w1a] done  | laneSpent=${laneSpent()}/${LANE_BUDGET} | sub=${(endBal.subscription?.generations ?? 0).toFixed(1)} | usd=${endBal.credits?.usd ?? '?'}`);
+  } else if (args.includes('--sheets')) {
+    buildAllSheets();
+  } else if (args.includes('--curate')) {
+    runCurate();
+  } else {
+    runBuild(flagVal('--preview'));
   }
-  const startBal = await getBalance();
-  console.log(`[w1a] start | laneSpent=${laneSpent()}/${LANE_BUDGET} | sub=${(startBal.subscription?.generations ?? 0).toFixed(1)} | usd=${startBal.credits?.usd ?? '?'}`);
-  for (const job of todo) {
-    await runJobSafe(job);
-  }
-  buildAllSheets();
-  const endBal = await getBalance();
-  console.log(`[w1a] done  | laneSpent=${laneSpent()}/${LANE_BUDGET} | sub=${(endBal.subscription?.generations ?? 0).toFixed(1)} | usd=${endBal.credits?.usd ?? '?'}`);
-} else if (args.includes('--sheets')) {
-  buildAllSheets();
-} else if (args.includes('--curate')) {
-  runCurate();
-} else {
-  runBuild(flagVal('--preview'));
 }

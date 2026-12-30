@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
   hexToRgb,
@@ -33,6 +33,9 @@ import {
   eliminateAllOrphans,
   floodKeyBackground,
 } from '../artgen/nb3.mjs';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--ingest', '--check'] });
 
 interface RgbaImg {
   width: number;
@@ -309,12 +312,8 @@ function buildS8Landmarks({ checkOnly = false } = {}): void {
   const manifestJson = JSON.stringify(manifest, null, 1) + '\n';
 
   if (checkOnly) {
-    if (Buffer.compare(readFileSync(join(OUT_DIR, 'landmarks.png')), Buffer.from(png)) !== 0) {
-      throw new Error(`core_s8-landmarks/landmarks.png drifted (expected sha ${sha})`);
-    }
-    if (readFileSync(join(OUT_DIR, 'manifest.json'), 'utf8') !== manifestJson) {
-      throw new Error('core_s8-landmarks/manifest.json drifted');
-    }
+    checkSpriteSheet('core_s8-landmarks', readFileSync(join(OUT_DIR, 'landmarks.png')), png,
+      readFileSync(join(OUT_DIR, 'manifest.json'), 'utf8'), manifestJson, 'landmarks.png');
     console.log(`[check] core_s8-landmarks IDENTICAL (${sprites.length} landmarks, ${width}x${height}, sha256=${sha})`);
     return;
   }
@@ -329,7 +328,7 @@ function buildS8Landmarks({ checkOnly = false } = {}): void {
   for (const s of sprites) console.log(`  ${s.id}: ${s.w}x${s.h} (${s.colors} colours)`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const args = new Set(process.argv.slice(2));
   if (args.has('--ingest')) {
     ingestNb3Hulks();

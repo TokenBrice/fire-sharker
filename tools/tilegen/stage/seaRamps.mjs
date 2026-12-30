@@ -5,6 +5,7 @@
 // Run to render the weave in every ramp side by side:  node tools/tilegen/stage/seaRamps.mjs <out dir>
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isMain } from '../../gfx/cli.mjs';
 import { encodePng, scaleNearest } from '../../gfx/png.mjs';
 import { SEA_FRAMES, SEA_ZONE } from '../../../src/render/terrain/stageTiles/geometry.ts';
 import { rgbOf } from '../palette.mjs';
@@ -37,7 +38,7 @@ export function rampPanel(ramp, w = 96, h = 144) {
   return img;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url, { positionals: true })) {
   const out = resolve(process.argv[2] ?? '.');
   mkdirSync(out, { recursive: true });
   const panels = Object.values(SEA_RAMPS).map((r) => rampPanel(r));

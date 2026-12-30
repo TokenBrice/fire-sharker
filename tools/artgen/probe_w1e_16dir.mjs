@@ -38,6 +38,7 @@ import {
 } from './clean.mjs';
 import { trimAlpha } from './landmarkShadow.mjs';
 import { REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 export const RAW_DIR = join(REPO_ROOT, 'agents', 'pixellab-upgrade', 'w1e');
 const SHEETS_DIR = join(RAW_DIR, 'sheets');
@@ -1338,23 +1339,25 @@ function runBuild() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CLI
-// ─────────────────────────────────────────────────────────────────────────────
+if (isMain(import.meta.url, { flags: ['--balance', '--generate'], values: ['--stage'] })) {
+  // CLI
+  // ─────────────────────────────────────────────────────────────────────────────
 
-const args = process.argv.slice(2);
-const has = (f) => args.includes(f);
-const getArg = (f, def = null) => {
-  const i = args.indexOf(f);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : def;
-};
+  const args = process.argv.slice(2);
+  const has = (f) => args.includes(f);
+  const getArg = (f, def = null) => {
+    const i = args.indexOf(f);
+    return i >= 0 && i + 1 < args.length ? args[i + 1] : def;
+  };
 
-if (has('--balance')) {
-  const bal = await getBalance();
-  console.log(JSON.stringify(bal, null, 2));
-} else if (has('--generate')) {
-  const stage = getArg('--stage', 'all');
-  await generateStage(stage);
-  runBuild();
-} else {
-  runBuild();
+  if (has('--balance')) {
+    const bal = await getBalance();
+    console.log(JSON.stringify(bal, null, 2));
+  } else if (has('--generate')) {
+    const stage = getArg('--stage', 'all');
+    await generateStage(stage);
+    runBuild();
+  } else {
+    runBuild();
+  }
 }

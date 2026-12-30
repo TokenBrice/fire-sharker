@@ -16,6 +16,6 @@ export function readPng(path: string): RgbaImage;
 export function writePng(path: string, img: RgbaImage): void;
 export function pngPixelsEqual(bufA: Buffer, bufB: Buffer): PngPixelCompareResult;
 export function manifestMatchesWithoutImageSha(diskJsonStr: string, rebuiltJsonStr: string, diskPngBuf: Buffer): { equal: boolean; reason?: string };
-export function checkSpriteSheet(pack: string, diskPng: Buffer, rebuiltPng: Buffer, diskManifest: string, rebuiltManifest: string): void;
+export function checkSpriteSheet(pack: string, diskPng: Buffer, rebuiltPng: Buffer, diskManifest: string, rebuiltManifest: string, image?: string): void;
 export function resampleNearest(img: RgbaImage, outW: number, outH: number, box?: { x: number; y: number; w: number; h: number }): RgbaImage;
 export function scaleNearest(img: RgbaImage, k: number): RgbaImage;

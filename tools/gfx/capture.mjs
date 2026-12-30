@@ -15,12 +15,13 @@
 //     [--no-iframes]     clear pilot iFrames before screenshots so planes render without invuln-blink dim
 //     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer (MK-I Fire Shark,
 //                        whose v0.8 art loads via `v7-planes-props` pack `replaces` and `src/render/sprites/v8PlaneRigs.ts`).
-//     [--level 4] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
+//     [--level 4 (1..6)] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
 //                        every pilot (debug-bridge world write: `players[i].upgradeMask`; card bits from content/weaponUpgrades).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from './cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CANVAS = '[data-testid="playfield-mount"] canvas';
@@ -196,8 +197,9 @@ export function recipe(short, cp) {
 }
 const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
 
-export function parseArgs(argv) {
-  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '', weapon: 'wpn_flamer', level: 4, 'upgrade-mask': 0 };
+/** `PLAYWRIGHT_PORT` is the port a parallel agent was given, so it stands in for a missing `--port`. */
+export function parseArgs(argv, env = process.env) {
+  const o = { label: 'baseline', port: env.PLAYWRIGHT_PORT || 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '', weapon: 'wpn_flamer', level: 4, 'upgrade-mask': 0 };
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) throw new Error(`unexpected argument: ${argv[i]}`);
     const k = argv[i].slice(2);
@@ -212,17 +214,17 @@ export function parseArgs(argv) {
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
   o.level = Number(o.level); o.upgradeMask = Number(o['upgrade-mask']);
-  if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) throw new Error('--port must be an integer in 1..65535');
+  if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) throw new Error('--port (or PLAYWRIGHT_PORT) must be an integer in 1..65535');
   if (!Number.isSafeInteger(o.seed)) throw new Error('--seed must be an integer');
-  if (!Number.isInteger(o.level) || o.level < 1 || o.level > 4) throw new Error('--level must be an integer in 1..4');
+  if (!Number.isInteger(o.level) || o.level < 1 || o.level > 6) throw new Error('--level must be an integer in 1..6');
   if (!Number.isInteger(o.upgradeMask) || o.upgradeMask < 0) throw new Error('--upgrade-mask must be a non-negative integer');
   if (!VALID_WEAPONS.has(o.weapon)) throw new Error(`unknown --weapon: ${o.weapon}`);
   if (o['p2-weapon'] !== undefined && !VALID_WEAPONS.has(o['p2-weapon'])) throw new Error(`unknown --p2-weapon: ${o['p2-weapon']}`);
-  o.stageList = o.stages === 'all' ? [...CLASSIC, ...CORE_SHORT] : o.stages === 'classic' ? CLASSIC : o.stages === 'core' ? CORE_SHORT : o.stages.split(',');
+  o.stageList = o.stages === 'all' ? [...CLASSIC, ...CORE_SHORT] : o.stages === 'classic' ? CLASSIC : o.stages === 'core' ? CORE_SHORT : o.stages.split(',').map((s) => s.trim()).filter(Boolean);
+  const unknownStages = o.stageList.filter((s) => !CLASSIC.includes(s) && !CORE_SHORT.includes(s));
+  if (unknownStages.length || !o.stageList.length) throw new Error(`unknown --stages: ${unknownStages.join(', ') || '(empty)'} (classic-s1..s10, core-s1..s10, all, classic or core)`);
   const rawCheckpoints = o.checkpoints.split(',').map((cp) => cp.trim()).filter(Boolean);
-  const expandedCheckpoints = new Set(o.stageList.flatMap((short) =>
-    CLASSIC.includes(short) || CORE_SHORT.includes(short) ? expandCheckpoints(short, rawCheckpoints) : rawCheckpoints,
-  ));
+  const expandedCheckpoints = new Set(o.stageList.flatMap((short) => expandCheckpoints(short, rawCheckpoints)));
   if (!Number.isInteger(o.filmstrip) || o.filmstrip < 0) throw new Error('--filmstrip must be a non-negative integer');
   if (!Number.isInteger(o.step) || o.step < 1) throw new Error('--step must be a positive integer');
   if (o.wait !== undefined) {
@@ -322,6 +324,32 @@ export async function advanceClassicScroll(page, scrollPx, { tickTo, teleport = 
   return false;
 }
 
+/** World ticks the segment clock may stand still (hit-stop, takeoff, a refit draft) before the run counts as stuck. */
+const SEGMENT_STALL_TICKS = 1200;
+
+/**
+ * Run until segment `seg` is exactly at `target`, and return that state. Hit-stop and takeoff can pause the segment
+ * clock. Never save a later segment under the requested name.
+ */
+export async function reachSegmentTick(page, seg, target, tickTo) {
+  let progress = null;
+  for (;;) {
+    const state = await page.evaluate(() => {
+      const { tick, timeline: t } = window.__FIRE_SHARKER__.getWorldState();
+      return { tick, seg: t.segmentIndex, segmentTick: t.segmentTick };
+    });
+    if (state.seg !== seg || state.segmentTick > target) {
+      throw new Error(`missed seg${seg}@${target} at seg${state.seg}@${state.segmentTick}`);
+    }
+    if (state.segmentTick === target) return state;
+    if (progress?.segmentTick !== state.segmentTick) progress = state;
+    else if (state.tick - progress.tick >= SEGMENT_STALL_TICKS) {
+      throw new Error(`seg${seg} stalled at segment tick ${state.segmentTick} for ${state.tick - progress.tick} ticks (target ${target})`);
+    }
+    await tickTo(state.tick + Math.min(300, target - state.segmentTick));
+  }
+}
+
 /** Drive the actual scroll_map -> boss transition. Hit-stop advances the world tick but freezes scroll. */
 export async function captureArena(page, endPx, tickTo, shot) {
   const state = () => page.evaluate(() => {
@@ -377,7 +405,7 @@ export async function captureArena(page, endPx, tickTo, shot) {
   await shot('wreck', { ...wreck, wreckAgeTicks });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   await main(parseArgs(process.argv.slice(2).filter((a) => a !== '--')));
 }
 
@@ -394,22 +422,45 @@ async function main(o) {
     mode: o['fast-forward'] ? 'fast-forward' : 'teleport', holdFire: Boolean(o['hold-fire']),
     terrainOnlyCompanions: Boolean(o['terrain-only']), frames: [], failures: [],
   };
+  let interrupted = false;
   function fail(message) {
+    if (interrupted) return; // only fallout from the browser closing under a running checkpoint
     manifest.failures.push(message);
     console.error('FAIL', message);
     process.exitCode = 1;
   }
+  const writeManifest = () => writeFileSync(join(o.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   let browser;
+  let closing;
+  /** Browser first: the preview server cannot finish closing while the page still holds connections to it. */
+  const close = () => (closing ??= (async () => {
+    try {
+      await browser?.close();
+    } finally {
+      await server.close();
+    }
+  })());
+  const interrupt = (signal) => {
+    fail(`interrupted by ${signal}`);
+    interrupted = true;
+    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    writeManifest();
+    void close().catch(() => {}).then(() => process.exit());
+  };
+  process.once('SIGINT', interrupt);
+  process.once('SIGTERM', interrupt);
   try {
-    browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
     await capture(browser, o, manifest, fail);
   } catch (e) {
     fail(e.message);
   }
   try {
-    writeFileSync(join(o.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    writeManifest();
   } finally {
-    await Promise.all([browser?.close(), server.close()]);
+    await close();
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', interrupt);
   }
 }
 
@@ -480,20 +531,6 @@ async function capture(browser, o, manifest, fail) {
       return s && s.screen === 'combat' && s.sectorId === id && s.tick >= minTick && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas'));
     }, { id: sectorId, minTick });
   }
-  // Hit-stop and takeoff can pause the segment clock. Never save a later segment under the requested name.
-  async function reachSegmentTick(seg, target) {
-    for (;;) {
-      const state = await page.evaluate(() => {
-        const { tick, timeline: t } = window.__FIRE_SHARKER__.getWorldState();
-        return { tick, seg: t.segmentIndex, segmentTick: t.segmentTick };
-      });
-      if (state.seg !== seg || state.segmentTick > target) {
-        throw new Error(`missed seg${seg}@${target} at seg${state.seg}@${state.segmentTick}`);
-      }
-      if (state.segmentTick === target) return state;
-      await tickTo(state.tick + Math.min(300, target - state.segmentTick));
-    }
-  }
   /** Move the scroll cursor forward by `px` instead of simulating it (no-op when `px <= 0`). */
   const teleport = (px) => teleportScroll(page, px);
   async function fastForward(px) { // legacy path: 10x scroll speed, every wave spawns at once
@@ -545,12 +582,18 @@ async function capture(browser, o, manifest, fail) {
     const current = await info();
     if (targetFrame && current?.tick !== targetFrame.tick) throw new Error(`tick changed during ${name}`);
     const i = { ...targetFrame, ...current };
-    manifest.frames.push({ name, ...i });
+    // `files` lists what was really written, so a check can tell these PNGs from leftovers of an earlier run.
+    const written = (file) => (o['terrain-only'] ? [file, terrainFile(file)] : [file]);
+    const entry = { name, ...i, files: [`${name}-page.png`, ...written(`${name}-canvas.png`)] };
+    if (filmstrip.length) entry.filmstrip = [];
+    manifest.frames.push(entry);
     console.log(name, JSON.stringify(i));
     if (filmstrip.length) {
       for (const file of filmstrip) {
         await tickTo((await worldTick()) + o.step);
         await captureCanvas(file);
+        entry.filmstrip.push({ file, tick: await worldTick() });
+        entry.files.push(...written(file));
       }
       console.log(`${name}: ${o.filmstrip} filmstrip frames, ${o.step} ticks apart`, JSON.stringify(await info()));
     }
@@ -573,13 +616,14 @@ async function capture(browser, o, manifest, fail) {
             await captureArena(page, r.endPx, tickTo, (label, details) =>
               shot(`${short}-boss-${label}`, label === 'approach' ? cp : null, details, short));
           } finally {
-            await style.evaluate((node) => node.remove());
+            // Must not replace the error that got us here, for example when the page is gone.
+            await style.evaluate((node) => node.remove()).catch((e) => fail(`${short} ${cp}: arena style not removed: ${e.message}`));
           }
           continue;
         }
         if (r.segmentTick !== undefined) {
           await launch(sectorOf(short), r.seg, 0);
-          const frame = await reachSegmentTick(r.seg, r.segmentTick);
+          const frame = await reachSegmentTick(page, r.seg, r.segmentTick, tickTo);
           await shot(`${short}-${cp}`, cp, frame, short);
           continue;
         }

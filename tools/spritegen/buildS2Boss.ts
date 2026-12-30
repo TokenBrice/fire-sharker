@@ -18,6 +18,9 @@ import {
 } from './units/bossC2Crane.ts';
 import { DAMAGE_SPOTS, paintDamage } from './units/bossC2CraneFx.ts';
 import * as FX from './units/bossC2CraneFx.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/s2-boss');
@@ -160,7 +163,7 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {

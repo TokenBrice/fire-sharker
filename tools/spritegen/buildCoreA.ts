@@ -16,6 +16,9 @@ import { render, type Frame } from './render.ts';
 import { deorphan } from './units/c/common.ts';
 import { FREIGHT_LOCO_SPEC, freightLoco, freightLocoDecals } from './units/core/freightLoco.ts';
 import { FREIGHT_CAR_SPEC, tankCar, tarpCar } from './units/core/freightCars.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/core-a');
@@ -53,7 +56,7 @@ export function buildItems(): Item[] {
   return items;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const items = buildItems();
   const SHEET_W = 128, GAP = 1;
   let x = 0, y = 0, rowH = 0;

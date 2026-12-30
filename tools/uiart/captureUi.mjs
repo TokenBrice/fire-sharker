@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -29,6 +30,8 @@ function checkBuild(allowStale) {
 }
 
 let server, browser;
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 try {
   const defaults = {
     port: '4341', out: 'agents/graphics-review/captures/ui', query: '', viewports: '1920x1080',
@@ -169,4 +172,5 @@ try {
   process.exitCode = 1;
 } finally {
   await Promise.all([browser?.close(), server?.close()]);
+}
 }

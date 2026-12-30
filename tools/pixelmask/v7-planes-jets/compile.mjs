@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { writePng } from '../../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites, packSprites, lintSprite } from '../lib.mjs';
 import { withVariants } from './variants.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
@@ -33,30 +34,33 @@ for (const [key, legacy] of Object.entries(KEYS)) {
 }
 
 const { image, manifest } = packSprites(sprites, 256, 1);
-mkdirSync(OUT_DIR, { recursive: true });
-const pngPath = resolve(OUT_DIR, 'sheet.png');
-writePng(pngPath, image);
-manifest.imageSha256 = createHash('sha256').update(readFileSync(pngPath)).digest('hex');
-const text = JSON.stringify(manifest, null, 2) + '\n';
-writeFileSync(resolve(OUT_DIR, 'manifest.json'), text);
-console.log(`Compiled ${sprites.length} sprites -> ${OUT_DIR}/sheet.png (${image.width}x${image.height})`);
-console.log(`  sheet.png     sha256: ${manifest.imageSha256}`);
-console.log(`  manifest.json sha256: ${createHash('sha256').update(text).digest('hex')}`);
 
-let warnings = 0;
-for (const s of sprites) {
-  const m = lintSprite(s);
-  const flags = [];
-  if (m.colors > 16) flags.push(`COLORS=${m.colors}>16`);
-  if (m.forbidden > 0) flags.push(`FORBIDDEN=${m.forbidden}`);
-  const fx = s.id.includes('exhaust');
-  if (!fx && (m.darkEdgeFrac < 0.3 || m.darkEdgeFrac > 0.8)) flags.push(`DARK_EDGE=${m.darkEdgeFrac}`);
-  if (!fx && m.litBias < 0) flags.push(`LIT_BIAS=${m.litBias}`);
-  if (flags.length) warnings++;
-  console.log(
-    `  ${m.id.padEnd(28)} canvas=${m.canvas.padEnd(6)} bbox=${m.bbox.padEnd(6)} cols=${String(m.colors).padStart(2)} ` +
-      `darkEdge=${m.darkEdgeFrac.toFixed(2)} tlV=${m.tlV.toFixed(2)} brV=${m.brV.toFixed(2)}` +
-      (flags.length ? `  [WARN: ${flags.join(', ')}]` : ''),
-  );
+if (isMain(import.meta.url, {})) {
+  mkdirSync(OUT_DIR, { recursive: true });
+  const pngPath = resolve(OUT_DIR, 'sheet.png');
+  writePng(pngPath, image);
+  manifest.imageSha256 = createHash('sha256').update(readFileSync(pngPath)).digest('hex');
+  const text = JSON.stringify(manifest, null, 2) + '\n';
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), text);
+  console.log(`Compiled ${sprites.length} sprites -> ${OUT_DIR}/sheet.png (${image.width}x${image.height})`);
+  console.log(`  sheet.png     sha256: ${manifest.imageSha256}`);
+  console.log(`  manifest.json sha256: ${createHash('sha256').update(text).digest('hex')}`);
+
+  let warnings = 0;
+  for (const s of sprites) {
+    const m = lintSprite(s);
+    const flags = [];
+    if (m.colors > 16) flags.push(`COLORS=${m.colors}>16`);
+    if (m.forbidden > 0) flags.push(`FORBIDDEN=${m.forbidden}`);
+    const fx = s.id.includes('exhaust');
+    if (!fx && (m.darkEdgeFrac < 0.3 || m.darkEdgeFrac > 0.8)) flags.push(`DARK_EDGE=${m.darkEdgeFrac}`);
+    if (!fx && m.litBias < 0) flags.push(`LIT_BIAS=${m.litBias}`);
+    if (flags.length) warnings++;
+    console.log(
+      `  ${m.id.padEnd(28)} canvas=${m.canvas.padEnd(6)} bbox=${m.bbox.padEnd(6)} cols=${String(m.colors).padStart(2)} ` +
+        `darkEdge=${m.darkEdgeFrac.toFixed(2)} tlV=${m.tlV.toFixed(2)} brV=${m.brV.toFixed(2)}` +
+        (flags.length ? `  [WARN: ${flags.join(', ')}]` : ''),
+    );
+  }
+  if (warnings) console.log(`Lint summary: ${warnings} sprite(s) flagged for review.`);
 }
-if (warnings) console.log(`Lint summary: ${warnings} sprite(s) flagged for review.`);

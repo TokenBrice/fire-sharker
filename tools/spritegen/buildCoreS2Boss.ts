@@ -32,6 +32,9 @@ import {
   batteryDoorsMesh, batteryMesh, batteryWreckMesh, coreMesh, radarMesh, secondaryMesh, shutterMesh, turretMesh, turretWreckMesh,
 } from './units/bossS2/parts.ts';
 import { seaImage, type SeaKind } from './units/bossS2/sea.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s2-boss');
@@ -165,6 +168,24 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
+/** The pack before its NB3 overlays, exactly as the build writes it. */
+export function buildPack(): { png: Uint8Array; manifestText: string; count: number } {
+  const { items, dirSets } = buildItems();
+  const { png, placed } = packSheet(items);
+  const manifest = {
+    version: 1,
+    generator: GENERATOR,
+    image: 'sheet.png',
+    imageSha256: createHash('sha256').update(png).digest('hex'),
+    dirSets,
+    sprites: placed.map(({ it, x, y }) => ({
+      id: it.id, x, y, w: it.frame.w, h: it.frame.h, anchorX: it.anchorX, anchorY: it.anchorY, layer: it.layer, pixelScale: 1,
+      silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
+    })),
+  };
+  return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, count: items.length };
+}
+
 /** Playfield position of the boss origin (hoverYFx 23,040 = 90 px). */
 const BX = 135, BY = 96;
 
@@ -190,10 +211,9 @@ function studyScene(v: 'A' | 'B', sea: SeaKind): { scene: Img; sil: Img } {
   return { scene, sil: silScene };
 }
 
-const isMain = import.meta.url === `file://${process.argv[1]}`;
 const flag = (k: string) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1]! : null; };
 
-if (isMain && flag('--studies')) {
+if (MAIN && flag('--studies')) {
   const out = flag('--studies')!;
   mkdirSync(out, { recursive: true });
   const crop = (im: Img) => { const o = { width: 270, height: 200, data: im.data.slice(0, 270 * 200 * 4) }; return o; };
@@ -205,24 +225,12 @@ if (isMain && flag('--studies')) {
   const a = studyScene('A', 'legacy'), b = studyScene('B', 'legacy');
   writePng(`${out}/studies-A-B-3x.png`, scale(row([crop(a.scene), crop(b.scene)], 4), 3));
   console.log('studies ->', out);
-} else if (isMain && !flag('--sheet')) {
-  const { items, dirSets } = buildItems();
-  const { png, placed } = packSheet(items);
-  const manifest = {
-    version: 1,
-    generator: GENERATOR,
-    image: 'sheet.png',
-    imageSha256: createHash('sha256').update(png).digest('hex'),
-    dirSets,
-    sprites: placed.map(({ it, x, y }) => ({
-      id: it.id, x, y, w: it.frame.w, h: it.frame.h, anchorX: it.anchorX, anchorY: it.anchorY, layer: it.layer, pixelScale: 1,
-      silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
-    })),
-  };
+} else if (MAIN && !flag('--sheet')) {
+  const { png, manifestText, count } = buildPack();
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), manifestText);
+  console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
 }
 
 // ── Evidence: contact sheet of states composited over both seas (own art only) ────────────────────────────────────
@@ -258,7 +266,7 @@ function sceneOf(state: 'full' | 'mid' | 'near' | 'wreck', k: number, byId: Map<
   return img;
 }
 
-if (isMain && flag('--sheet')) {
+if (MAIN && flag('--sheet')) {
   const out = flag('--sheet')!;
   mkdirSync(out, { recursive: true });
   const { items } = buildItems();

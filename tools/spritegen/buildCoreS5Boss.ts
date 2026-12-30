@@ -25,6 +25,9 @@ import {
 } from './units/bossS5/parts.ts';
 import { arcticImage } from './units/bossS5/snow.ts';
 import { cleanOrphans } from './units/bossS5/lib.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--check'], values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s5-boss');
@@ -192,7 +195,6 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-const main = import.meta.url === `file://${process.argv[1]}`;
 /** The PixelLab builder needs the pre-overlay frames. The CLI builds the final pack. */
 export function buildPack(withNb3 = false): { png: Uint8Array; manifestText: string; count: number } {
   const { items, dirSets } = buildItems();
@@ -228,7 +230,7 @@ export function buildPack(withNb3 = false): { png: Uint8Array; manifestText: str
   return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, count: items.length };
 }
 
-if (main && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { png, manifestText, count } = buildPack(true);
   const sheet = resolve(OUT_DIR, 'sheet.png');
   const manifest = resolve(OUT_DIR, 'manifest.json');
@@ -268,7 +270,7 @@ function studyScene(v: Variant): { scene: Img; sil: Img } {
   return { scene, sil };
 }
 
-if (main && process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   const a = studyScene('A'), b = studyScene('B');
   writePng(`${out}/studies-A-B-1x.png`, row([a.sil, a.scene, greyscale(a.scene), b.sil, b.scene, greyscale(b.scene)], 6));
@@ -316,7 +318,7 @@ export function sceneOf(state: 'full' | 'mid' | 'near' | 'wreck', k: number, byI
   return img;
 }
 
-if (main && process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   const { items } = buildItems();
   const byId = new Map(items.map((i) => [i.id, i]));

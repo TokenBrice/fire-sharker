@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng, readPng } from '../../gfx/png.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, heightShadowLen, recastSilhouetteShadow } from '../landmarkShadow.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
@@ -296,7 +297,7 @@ export function landmarkFiles() {
   return { png, manifest: Buffer.from(`${JSON.stringify(manifest, null, 1)}\n`), sha: createHash('sha256').update(png).digest('hex') };
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s6_landmarks.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const { png, manifest } = landmarkFiles();
   writeFileSync(join(LM_DIR, 'landmarks.png'), png);
   writeFileSync(join(LM_DIR, 'manifest.json'), manifest);

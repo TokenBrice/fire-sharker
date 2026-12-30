@@ -6,7 +6,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
+if (isMain(import.meta.url, { positionals: true })) { // body not indented, to keep blame on this one-off script
 const S2A_BUDGET = 220;
 const MIN_SUBSCRIPTION_LEFT = 40;
 
@@ -101,3 +103,4 @@ for (const job of JOBS) {
   console.log(`generated ${job.cacheKey}: ${meta.files.length} files; s2a spent ${spentSoFar()}`);
 }
 console.log(`s2a generations spent: ${spentSoFar()}`);
+}

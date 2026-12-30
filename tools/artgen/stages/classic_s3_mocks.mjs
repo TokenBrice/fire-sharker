@@ -10,7 +10,9 @@ import { REPO_ROOT } from '../pixellab.mjs';
 import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
 import { distanceField } from '../../tilegen/stage/sea.mjs';
 import { applyRoles, hexRgb, KIND, paintWater, ROLE_HEX } from './classic_s3_water.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const OUT = process.argv[2] ?? join(REPO_ROOT, 'agents/graphics-review/rollout/k3');
 const FW = 270, FH = 360, TS = 16;
 const TC = 17, TR = 23; // 272 x 368 tile canvas, cropped to the field
@@ -239,7 +241,7 @@ function hstack(ims, gap = 4, bg = [24, 24, 32]) {
   return out;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s3_mocks.mjs')) {
+{
   const screens = { ocean: screenOcean(), coast: screenCoast(), lagoon: screenLagoon() };
   const s2 = stage2Frame();
   const shots = Object.fromEntries(Object.entries(screens).map(([k, s]) => [k, render(s)]));
@@ -274,4 +276,5 @@ if (process.argv[1] && process.argv[1].endsWith('classic_s3_mocks.mjs')) {
   writePng(join(OUT, 'landmarks-over-terrain-3x.png'), scaleNearest(lmSheet, 3));
   for (const [k, s] of Object.entries(screens)) console.log(k, JSON.stringify(s.stats));
   void ROLE_HEX;
+}
 }

@@ -2,16 +2,17 @@
 // Rebuild assets/sprites/core-s7-boss with Node's TypeScript stripping.
 // Packs the Nano Banana 3 Obsidian Ouroboros articulated drill-wyrm plates + runtime-referenced
 // volcanic FX sprites (pruning all dead legacy Behemoth hull/turrets/kilns/treads/dirSets).
+// The 64x40 dossier belongs to buildCoreBossDossiers7to10.ts.
 //
 // Usage:
 //   node tools/spritegen/buildCoreS7Boss.ts --ingest   # raw NB3 -> nb3_sources/ -> sheet.png + manifest.json
 //   node tools/spritegen/buildCoreS7Boss.ts            # deterministic offline rebuild from nb3_sources/
-//   node tools/spritegen/buildCoreS7Boss.ts --check    # verify byte-identical offline rebuild
+//   node tools/spritegen/buildCoreS7Boss.ts --check    # verify sheet pixels + manifest against an offline rebuild (read-only)
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { auditAsset } from '../artgen/nb3.mjs';
-import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { packSheet, type BuildItem } from './buildCoreS1Boss.ts';
 import type { Frame } from './render.ts';
 import { blank, hash, setPx } from './units/bossS6/lib.ts';
@@ -29,11 +30,12 @@ import {
 } from './units/bossS7/damage.ts';
 import { heat } from './units/bossS7/metalwork.ts';
 import {
-  buildOuroborosDossier,
-  ingestOuroborosDossierSource,
   ingestOuroborosSources,
   OUROBOROS_NB3_DIR,
 } from './units/bossS7/ouroboros.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--ingest', '--check'], values: ['--preview'] });
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const DIR = resolve(ROOT, 'assets/sprites/core-s7-boss');
@@ -323,15 +325,10 @@ export const buildItems = () => {
 
 function runCli() {
   const args = process.argv.slice(2);
-  if (args.includes('--ingest')) {
-    ingestOuroborosSources();
-    ingestOuroborosDossierSource();
-  }
+  if (args.includes('--ingest')) ingestOuroborosSources();
   const checkOnly = args.includes('--check');
   const pvIdx = args.indexOf('--preview');
   const previewPath = pvIdx >= 0 ? resolve(args[pvIdx + 1]!) : null;
-  const dossierPvIdx = args.indexOf('--dossier-preview');
-  const dossierPreviewPath = dossierPvIdx >= 0 ? resolve(args[dossierPvIdx + 1]!) : null;
 
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items, 1024);
@@ -359,16 +356,8 @@ function runCli() {
   const manPath = resolve(DIR, 'manifest.json');
 
   if (checkOnly) {
-    const diskPng = existsSync(sheetPath) ? readFileSync(sheetPath) : null;
-    const diskMan = existsSync(manPath) ? readFileSync(manPath) : null;
-    if (!diskPng || Buffer.compare(diskPng, png) !== 0) {
-      throw new Error(`core-s7-boss/sheet.png differs from deterministic offline rebuild`);
-    }
-    if (!diskMan || Buffer.compare(diskMan, manBuf) !== 0) {
-      throw new Error(`core-s7-boss/manifest.json differs from deterministic offline rebuild`);
-    }
-    console.log(`[CHECK OK] core-s7-boss: ${items.length} sprites, 1024x${maxY}, sheet=${imgSha}, manifest=${manSha}`);
-    if (args.includes('--dossier')) buildOuroborosDossier({ checkOnly: true });
+    checkSpriteSheet('core-s7-boss', readFileSync(sheetPath), png, readFileSync(manPath, 'utf8'), manBuf.toString());
+    console.log(`[CHECK OK] core-s7-boss: ${items.length} sprites, 1024x${maxY}, rebuilt sheet=${imgSha}, manifest=${manSha}`);
     return;
   }
 
@@ -379,9 +368,6 @@ function runCli() {
     writePng(previewPath, scaleNearest(readPng(sheetPath), 2));
   }
   console.log(`boss_s7_magma_behemoth (Obsidian Ouroboros) ${items.length} sprites 1024x${maxY} sheet=${imgSha} manifest=${manSha}`);
-  if (args.includes('--ingest') || args.includes('--dossier') || dossierPreviewPath) {
-    buildOuroborosDossier({ checkOnly: false, previewPath: dossierPreviewPath });
-  }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) runCli();
+if (MAIN) runCli();

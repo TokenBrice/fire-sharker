@@ -5,13 +5,13 @@
 // Usage:
 //   node tools/spritegen/buildCoreS9Landmarks.ts --from-raw   # snap raw NB3 plates -> nb3_sources/ + pack sheet
 //   node tools/spritegen/buildCoreS9Landmarks.ts              # 100% offline deterministic rebuild
-//   node tools/spritegen/buildCoreS9Landmarks.ts --check      # verify byte-identical offline rebuild & art-bible gates
+//   node tools/spritegen/buildCoreS9Landmarks.ts --check      # verify pixels + manifest against an offline rebuild (read-only) & art-bible gates
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest } from '../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest } from '../gfx/png.mjs';
 import { buildPaletteEntries, hexToRgb, isForbiddenMagenta, rgbToHex, rgbToHsv, rgbToOklab } from '../artgen/clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_RGB, recastSilhouetteShadow } from '../artgen/landmarkShadow.mjs';
 import {
@@ -23,6 +23,9 @@ import {
   NB3_RAW_ROOT,
   REPO_ROOT,
 } from '../artgen/nb3.mjs';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--from-raw', '--check'] });
 
 const DIR = fileURLToPath(new URL('../../assets/sprites/core_s9-landmarks/', import.meta.url));
 const NB3_SRC_DIR = join(DIR, 'nb3_sources');
@@ -300,11 +303,9 @@ function main() {
   const manPath = join(DIR, 'manifest.json');
 
   if (args.includes('--check')) {
-    const samePng = existsSync(imgPath) && Buffer.compare(readFileSync(imgPath), png) === 0;
-    const sameMan = existsSync(manPath) && Buffer.compare(readFileSync(manPath), manifestBytes) === 0;
-    console.log(`${samePng ? 'identical' : 'DIFFERS  '} assets/sprites/core_s9-landmarks/landmarks.png`);
-    console.log(`${sameMan ? 'identical' : 'DIFFERS  '} assets/sprites/core_s9-landmarks/manifest.json`);
-    process.exit(samePng && sameMan ? 0 : 1);
+    checkSpriteSheet('core_s9-landmarks', readFileSync(imgPath), png, readFileSync(manPath, 'utf8'), manifestBytes.toString(), manifestObj.image);
+    console.log(`[check] core_s9-landmarks IDENTICAL (${manifestObj.sprites.length} landmarks)`);
+    return;
   }
 
   mkdirSync(DIR, { recursive: true });
@@ -316,4 +317,4 @@ function main() {
   for (const s of manifestObj.sprites) console.log(`  ${s.id}: ${s.w}x${s.h} (${s.colors} colours)`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (MAIN) main();

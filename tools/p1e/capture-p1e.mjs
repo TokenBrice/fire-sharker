@@ -12,10 +12,13 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = 4205;
 const CANVAS = '[data-testid="playfield-mount"] canvas';
+
+if (isMain(import.meta.url, { values: ['--out'] })) { // body not indented, to keep blame on this one-off script
 const outArgIdx = process.argv.indexOf('--out');
 const OUT = resolve(ROOT, outArgIdx >= 0 && process.argv[outArgIdx + 1] ? process.argv[outArgIdx + 1] : 'agents/graphics-review/phase1/p1e');
 mkdirSync(OUT, { recursive: true });
@@ -239,4 +242,5 @@ try {
 } finally {
   await browser.close();
   server.kill();
+}
 }

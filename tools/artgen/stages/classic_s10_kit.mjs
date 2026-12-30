@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, hexToRgb, quantiseToPalette, removeOrphanPixels } from '../clean.mjs';
 import { Q4_C10_RAW } from './classic_s10_q4_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = join(ROOT, 'assets/tiles/classic_s10');
@@ -87,6 +88,8 @@ const [e3r, e3g, e3b] = hexToRgb(E3);
 
 // 1. Cleaned Wang tileset (q4_c10_ts_scorched_rubble) — strictly tone-locked to [E0, E1, E2, E3]
 const wangDir = join(Q4_C10_RAW, 'q4_c10_ts_scorched_rubble');
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const meta = JSON.parse(readFileSync(join(wangDir, 'meta.json'), 'utf8'));
 const byMask = new Map();
 for (const entry of meta.tiles) {
@@ -212,3 +215,4 @@ writeFileSync(join(OUT, 'kit.json'), `${JSON.stringify({
 mkdirSync('/tmp/q4-sheets', { recursive: true });
 writePng('/tmp/q4-sheets/c10-kit-r2-3x.png', scaleNearest(sheet, 3));
 console.log(`classic_s10 kit R2: ${indexTiles.length} organic tiles (${W}x${H})`);
+}

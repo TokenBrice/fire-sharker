@@ -15,6 +15,7 @@ import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS } fro
 import { REPO_ROOT } from '../pixellab.mjs';
 import { K3_RAW } from './classic_s3_pixellab.mjs';
 import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s3.json'), 'utf8'));
 const K = P.shared.black;
@@ -332,7 +333,7 @@ export const LANDMARKS = [
 ];
 
 // ── pack ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-if (process.argv[1] && process.argv[1].endsWith('classic_s3_landmarks.mjs')) {
+if (isMain(import.meta.url, {})) {
   const PAD = 2;
   let x = PAD, y = PAD, rowH = 0, W = 0;
   const placed = LANDMARKS.map((s) => {

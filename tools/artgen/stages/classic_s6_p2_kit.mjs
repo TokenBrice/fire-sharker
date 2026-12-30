@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { oklabDistSq, rgbToOklab } from '../clean.mjs';
 import { DEFAULT_RAW_DIR } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
@@ -33,6 +34,8 @@ const REMAP = new Map([
 
 const kitJsonPath = join(ROOT, 'assets/tiles/classic_s6/kit.json');
 const kitPngPath = join(ROOT, 'assets/tiles/classic_s6/kit.png');
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const kit = JSON.parse(readFileSync(kitJsonPath, 'utf8'));
 const img = readPng(kitPngPath);
 
@@ -186,3 +189,4 @@ for (const entry of kit.tiles) {
 
 writePng(kitPngPath, img);
 console.log(`classic_s6 kit updated: remapped ${remapped} px, replaced ${replaced} darkreg/shale tiles`);
+}

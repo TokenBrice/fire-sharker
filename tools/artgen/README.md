@@ -30,9 +30,11 @@ Kept for provenance. Do not run these to refresh art: many write by default and 
 
 **Paid API warning:** every `run_*.mjs` entry point (`run_terrain_p1.mjs`, `run_terrain_p2.mjs`, `run_sprites_p1.mjs`,
 `run_s2.mjs`, `run_core_s3.mjs`, `run_r1a_sea.mjs`, `run_pass2_and_multiframe.mjs`) calls the paid PixelLab API as soon as it
-starts. There is no `--generate` flag, `--check` mode or confirmation. Only results already in the gitignored local cache are
-reused, so a fresh checkout pays for every job. The `stages/*_pixellab.mjs` scripts also generate without a flag.
+starts. There is no `--generate` flag, `--check` mode or confirmation, and unknown flags exit 2. Only results already in the
+gitignored local cache are reused, so a fresh checkout pays for every job. The cache is keyed by request: changing a job's body
+pays again, while an accepted job is recorded in `job.json` and resumed without a second payment. The `stages/*_pixellab.mjs` scripts also generate without a flag.
 
 - `stages/*`: per-stage kits and landmarks. Tilegen configs and tests still import some, so check before moving any.
 - `run_*.mjs`, `build_terrain.mjs`, `build_s2_landmarks.mjs`, `build_core_s3_assets.mjs`, `build_sprites_and_evidence.mjs`: early passes, no `--check`.
+- Entry points use `isMain` from [`../gfx/cli.mjs`](../gfx/cli.mjs), so importing a script never runs it and a flag it does not support stops it before it writes.
 - `pixellab_w*.mjs`, `probe_w1e_16dir.mjs`: PixelLab wave lanes and the 16-direction probe. Some `--check` runs fail because later art replaced theirs.

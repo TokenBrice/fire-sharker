@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateCached, getBalance, REPO_ROOT } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const units = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
 const s2 = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s2.json'), 'utf8'));
@@ -174,7 +175,9 @@ async function main() {
   console.log(`Finished Sprites/Landmarks Pass 1. Balance: ${b1.subscription.generations.toFixed(1)} gens (spent ${(b0.subscription.generations - b1.subscription.generations).toFixed(1)} gens, USD: $${b1.credits.usd})`);
 }
 
-main().catch((err) => {
-  console.error(err.message);
-  process.exit(1);
-});
+if (isMain(import.meta.url, {})) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}

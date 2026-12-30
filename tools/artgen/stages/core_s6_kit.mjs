@@ -21,8 +21,11 @@ import {
 } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { G6_RAW } from './core_s6_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/core_s6.json';
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 
 const SKY_VOID = P.sky.slice(0, 5);   // S0..S4 (#08122b .. #2452a6)
@@ -340,3 +343,4 @@ writeFileSync(
 mkdirSync('/tmp/g6_inspect', { recursive: true });
 writePng('/tmp/g6_inspect/core_s6-kit-3x.png', scaleNearest(sheet, 3));
 console.log(`Built core_s6 kit: ${indexTiles.length} tiles (${sheet.width}x${sheet.height})`);
+}

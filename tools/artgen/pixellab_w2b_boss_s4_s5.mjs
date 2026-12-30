@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { decodePng, encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, decodePng, encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { buildPaletteEntries, isForbiddenMagenta, oklabDistSq, rgbToHex, rgbToHsv, rgbToOklab } from './clean.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -617,24 +617,11 @@ function runCurate(ids) {
 // ── Build / check (offline: committed pl_sources + nb3_sources only) ──────────────────────────────────────────────────
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-/** Rebuild one pack in memory exactly as `buildCoreS{4,5}Boss.ts` + `apply_nb3_boss.mjs` write it. */
+/** One pack as `buildCoreS{4,5}Boss.ts` + `apply_nb3_boss.mjs` write it. */
 async function rebuildInMemory(k) {
+  const { overlayNb3Sources } = await import('./bosses/apply_nb3_boss.mjs');
   const mod = await import(pathToFileURL(join(REPO_ROOT, PACKS[k].builder)).href);
-  const { png, manifestText } = mod.buildPack();
-  const manifest = JSON.parse(manifestText);
-  const sheet = decodePng(Buffer.from(png));
-  const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
-  const nb3 = join(packDir(k), 'nb3_sources');
-  for (const f of readdirSync(nb3).filter((x) => x.endsWith('.png')).sort()) {
-    const e = byId.get(f.replace(/\.png$/, ''));
-    if (!e) throw new Error(`${PACKS[k].name}: nb3_sources/${f} has no sprite`);
-    const ov = readPng(join(nb3, f));
-    if (ov.width !== e.w || ov.height !== e.h) throw new Error(`${PACKS[k].name}/${f}: size drift`);
-    for (let y = 0; y < e.h; y++) sheet.data.set(ov.data.subarray(y * e.w * 4, (y + 1) * e.w * 4), ((e.y + y) * sheet.width + e.x) * 4);
-  }
-  const outPng = encodePng(sheet);
-  manifest.imageSha256 = sha256(outPng);
-  return { png: outPng, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, manifest, sheet };
+  return overlayNb3Sources(PACKS[k].name, mod.buildPack());
 }
 
 async function runBuild() {
@@ -653,13 +640,12 @@ async function runCheck() {
     const dir = packDir(k);
     const { png, manifestText, manifest } = await rebuildInMemory(k);
     const curPng = readFileSync(join(dir, 'sheet.png'));
-    const curMan = readFileSync(join(dir, 'manifest.json'));
-    const okPng = Buffer.compare(Buffer.from(png), curPng) === 0;
-    const okMan = Buffer.compare(Buffer.from(manifestText), curMan) === 0;
-    if (!okPng || !okMan) bad++;
+    const curMan = readFileSync(join(dir, 'manifest.json'), 'utf8');
+    let drift = '';
+    try { checkSpriteSheet(PACKS[k].name, curPng, png, curMan, manifestText); } catch (err) { drift = err.message; bad++; }
     const r = applyNb3BossPack(PACKS[k].name, { checkOnly: true });
     const ids = manifest.sprites.filter((e) => readdirSync(join(dir, 'pl_sources')).includes(`${e.id}.png`));
-    console.log(`[check] ${PACKS[k].name}: sheet ${okPng ? 'OK' : 'DRIFT'} (${sha256(curPng)}), manifest ${okMan ? 'OK' : 'DRIFT'} (${sha256(curMan)}), ` +
+    console.log(`[check] ${PACKS[k].name}: ${drift ? `DRIFT (${drift})` : 'OK'}, sheet ${sha256(curPng)}, manifest ${sha256(curMan)}, ` +
       `NB3 check OK (${r.applied.length} overlays, machineColors=${r.machineColors}), pl parts: ${ids.map((e) => `${e.id} ${e.w}x${e.h}`).join(', ')}`);
   }
   if (bad) throw new Error(`${bad} pack(s) differ from the deterministic rebuild: run --build`);

@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const MASTER_DIR = resolve(REPO_ROOT, 'assets/ui/icon');
@@ -28,6 +29,7 @@ const MASTER_RGBA = resolve(MASTER_DIR, 'icon-1024.png');
 const MASTER_MASKABLE = resolve(MASTER_DIR, 'icon-maskable-1024.png');
 const MASTER_SVG = resolve(MASTER_DIR, 'icon.svg');
 
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 for (const req of [MASTER_RGBA, MASTER_MASKABLE, MASTER_SVG]) {
   if (!existsSync(req)) {
     throw new Error(`Missing master icon asset: ${req}`);
@@ -147,3 +149,4 @@ print("Generated all web, PWA, and Tauri v2 icons successfully.")
 execFileSync('python3', ['-c', py, MASTER_RGBA, MASTER_MASKABLE, PUBLIC_DIR, TAURI_ICONS_DIR], {
   stdio: 'inherit',
 });
+}

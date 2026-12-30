@@ -9,8 +9,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../../../gfx/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const key = process.argv[2];
 const CFG = {
   // fuseHalf: half-width of the hull zone (px) whose outline is kept; slide: feature shift per bank step;
@@ -86,3 +89,4 @@ for (const [name, bank] of [['bm2', -2], ['bm1', -1], ['bp1', 1], ['bp2', 2]]) {
   writeFileSync(pmPath(name), lines.join('\n'));
 }
 console.log(`rolled ${key} b0 -> bm2, bm1, bp1, bp2`);
+}

@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const T3_BUDGET = 100;
 const MIN_SUBSCRIPTION_LEFT = 500;
@@ -103,23 +104,25 @@ function spentSoFar() {
   return n;
 }
 
-const only = process.argv.slice(2);
-for (const job of JOBS) {
-  if (only.length && !only.includes(job.cacheKey)) continue;
-  if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) {
-    console.log(`cached ${job.cacheKey}`);
-    continue;
+if (isMain(import.meta.url, { positionals: true })) {
+  const only = process.argv.slice(2);
+  for (const job of JOBS) {
+    if (only.length && !only.includes(job.cacheKey)) continue;
+    if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) {
+      console.log(`cached ${job.cacheKey}`);
+      continue;
+    }
+    const spent = spentSoFar();
+    if (spent + job.cost > T3_BUDGET) throw new Error(`budget: ${spent} spent, ${job.cacheKey} would exceed ${T3_BUDGET}`);
+    const bal = await getBalance();
+    if (!(bal.subscription?.generations >= job.cost + MIN_SUBSCRIPTION_LEFT)) {
+      throw new Error(`subscription balance too low (${bal.subscription?.generations}): stopping before USD credit is touched`);
+    }
+    console.log(`calling PixelLab ${job.cacheKey} (balance=${bal.subscription.generations}, spent=${spent})...`);
+    const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body, mode: job.mode });
+    for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
+    console.log(`generated ${job.cacheKey}: ${meta.files.length} files; t3 spent ${spentSoFar()}`);
   }
-  const spent = spentSoFar();
-  if (spent + job.cost > T3_BUDGET) throw new Error(`budget: ${spent} spent, ${job.cacheKey} would exceed ${T3_BUDGET}`);
-  const bal = await getBalance();
-  if (!(bal.subscription?.generations >= job.cost + MIN_SUBSCRIPTION_LEFT)) {
-    throw new Error(`subscription balance too low (${bal.subscription?.generations}): stopping before USD credit is touched`);
-  }
-  console.log(`calling PixelLab ${job.cacheKey} (balance=${bal.subscription.generations}, spent=${spent})...`);
-  const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body, mode: job.mode });
-  for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
-  console.log(`generated ${job.cacheKey}: ${meta.files.length} files; t3 spent ${spentSoFar()}`);
+  const endBal = await getBalance();
+  console.log(`t3 total generations spent: ${spentSoFar()} | remaining subscription: ${endBal.subscription?.generations}`);
 }
-const endBal = await getBalance();
-console.log(`t3 total generations spent: ${spentSoFar()} | remaining subscription: ${endBal.subscription?.generations}`);

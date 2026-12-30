@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const Q5_RAW = join(DEFAULT_RAW_DIR, 'q5');
 export const Q5_BUDGET = 300;
@@ -89,7 +90,7 @@ export function spentQ5() {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s4_q5_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   const plateauRef = ensurePlateauRef();
   const JOBS = [
     tileset(

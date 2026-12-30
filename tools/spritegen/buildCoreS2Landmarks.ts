@@ -13,6 +13,9 @@ import { fileURLToPath } from 'node:url';
 import { encodePng, scaleNearest } from '../gfx/png.mjs';
 import { box, lathe, ngon, prism, rect, type Mesh, type P2 } from './mesh.ts';
 import { render, type Decal, type Frame, type RenderSpec } from './render.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--preview'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/core_s2-landmarks');
@@ -383,7 +386,7 @@ function buildAll() {
   return { png, manifest, sheet: { width: sheetW, height: sheetH, data } };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const { png, manifest, sheet } = buildAll();
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, 'landmarks.png'), png);

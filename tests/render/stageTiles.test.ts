@@ -104,7 +104,7 @@ const STAGES: readonly StageExpect[] = [
       '5a89f3342087a8058d508be250be90e3b06a8cd540bf55f40bc6bef603d35d29',
       // pixellab-w3b: re-pinned classic_s6-landmarks (11 sprites)
       '8128ac6cf5776c5ab21ce6e9b4afecb40a354141f51cdb575341ba4c0017dd8d',
-      '3debb6d8a64eedd274fcf8d4ab53d1f61604412720bfe1a9a8b2b484e7948693',
+      '482c8e57fd7884bcac5c736f56676ceeeae7f26eaba92084f58ad49913f47e75',
       // end pixellab-w3b
     ],
     landmarks: { min: 11, max: 15, types: 6 },

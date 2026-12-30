@@ -13,6 +13,9 @@ import { encodePng } from '../../../gfx/png.mjs';
 import { lathe, ngon, type Mesh, type P2 } from '../../mesh.ts';
 import { render, silhouette, type RenderSpec } from '../../render.ts';
 import { M, disc, sbox, slab } from './parts.ts';
+import { isMain } from '../../../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url);
 
 const GM = M('crane_gunmetal');
 const OX = M('crane_oxide');
@@ -62,7 +65,7 @@ export function studyB(): Mesh {
 
 export const STUDY_SPEC: RenderSpec = { w: 100, h: 124, ax: 50, ay: 58, coverage: 7, contrast: 'punchy', oblique: 0.4, shadowReach: 120, edgeStep: 0.8, noCrease: ['core_amber'] };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const out = resolve(process.argv[2] ?? '.');
   mkdirSync(out, { recursive: true });
   for (const [name, mesh] of [['A', studyA()], ['B', studyB()]] as const) {

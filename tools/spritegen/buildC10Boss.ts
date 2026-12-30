@@ -23,6 +23,9 @@ import {
   coreDecals, coreMesh, quadDecals, quadMesh, quadWreckMesh, shutterMesh, turretDecals, turretMesh, turretWreckMesh,
 } from './units/bossC10/parts.ts';
 import { hullB, hullC } from './units/bossC10/studies.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet', '--floor', '--tag'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
@@ -127,7 +130,7 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -181,7 +184,7 @@ export function bulletsOver(img: Img): Img {
   return o;
 }
 
-if (process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = argOf('--studies')!;
   const cap = argOf('--floor');
   const floors = [citadelFloor(), ...(cap ? [capturedFloor(cap)] : [])];
@@ -238,7 +241,7 @@ export function sceneOf(state: State, floor: Img, byId: Map<string, BuildItem>, 
   return scene;
 }
 
-if (process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = argOf('--sheet')!;
   const cap = argOf('--floor');
   const { items } = buildItems();

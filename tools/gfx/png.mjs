@@ -8,6 +8,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const CHANNELS = { 0: 1, 2: 3, 4: 2, 6: 4 };
+/** Far above any sheet or capture here (8192x8192 RGBA), but small enough to refuse a hostile header. */
+const MAX_RAW_BYTES = 8192 * (8192 * 4 + 1);
 const STRICT_ALLOWED_CHUNKS = new Set(['IHDR', 'IDAT', 'IEND']);
 
 export function decodePng(buf, opts = {}) {
@@ -29,6 +31,7 @@ export function decodePng(buf, opts = {}) {
     if (type === 'IHDR') {
       if (len !== 13) throw new Error('invalid IHDR length');
       width = body.readUInt32BE(0); height = body.readUInt32BE(4); ctype = body[9];
+      if (width === 0 || height === 0) throw new Error(`invalid PNG dimensions ${width}x${height}`);
       if (body[8] !== 8 || body[12] !== 0 || !(ctype in CHANNELS)) throw new Error('unsupported PNG (need 8-bit, non-interlaced, gray/RGB/RGBA)');
       sawIhdr = true;
     } else if (type === 'IDAT') idat.push(body);
@@ -38,8 +41,11 @@ export function decodePng(buf, opts = {}) {
   if (!sawIhdr || !sawIend) throw new Error('incomplete PNG (missing IHDR or IEND)');
   if (strict && off !== buf.length) throw new Error('trailing bytes after IEND');
   const bpp = CHANNELS[ctype], stride = width * bpp;
-  const raw = inflateSync(Buffer.concat(idat));
-  if (raw.length !== (stride + 1) * height) throw new Error(`invalid PNG scanline length (${raw.length} !== ${(stride + 1) * height})`);
+  const rawLength = (stride + 1) * height;
+  if (rawLength > MAX_RAW_BYTES) throw new Error(`PNG too large (${width}x${height})`);
+  // The header fixes the size, so a longer stream is corrupt or a decompression bomb.
+  const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: rawLength });
+  if (raw.length !== rawLength) throw new Error(`invalid PNG scanline length (${raw.length} !== ${rawLength})`);
   const px = new Uint8Array(stride * height);
   for (let y = 0; y < height; y++) {
     const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
@@ -98,11 +104,17 @@ export function manifestMatchesWithoutImageSha(diskJsonStr, rebuiltJsonStr, disk
   }
 }
 
-export function checkSpriteSheet(pack, diskPng, rebuiltPng, diskManifest, rebuiltManifest) {
+/**
+ * Verify a committed sheet and manifest against a rebuild: pixels must match, the committed digest must cover the
+ * committed PNG, and apart from the digest value the manifest text must be identical. Throws on the first mismatch.
+ */
+export function checkSpriteSheet(pack, diskPng, rebuiltPng, diskManifest, rebuiltManifest, image = 'sheet.png') {
   const pixels = pngPixelsEqual(diskPng, rebuiltPng);
-  if (!pixels.equal) throw new Error(`${pack}/sheet.png: ${pixels.reason}`);
+  if (!pixels.equal) throw new Error(`${pack}/${image}: ${pixels.reason}`);
   const manifest = manifestMatchesWithoutImageSha(diskManifest, rebuiltManifest, diskPng);
   if (!manifest.equal) throw new Error(`${pack}/manifest.json: ${manifest.reason}`);
+  const withoutSha = (text) => String(text).replace(/("imageSha256":\s*")[0-9a-f]{64}"/, '$1"');
+  if (withoutSha(diskManifest) !== withoutSha(rebuiltManifest)) throw new Error(`${pack}/manifest.json: JSON text differs`);
 }
 
 function chunk(type, body) {

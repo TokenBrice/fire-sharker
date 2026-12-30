@@ -16,8 +16,11 @@ import { readPng, writePng, scaleNearest } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta, snapDownscale } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { G5_RAW, Q6_RAW } from './classic_s5_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/classic_s5.json';
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 const K = P.shared.black;
 const SEA = P.sea;
@@ -345,3 +348,4 @@ const SCRATCH = join(REPO_ROOT, 'agents', 'q6_sheets');
 mkdirSync(SCRATCH, { recursive: true });
 writePng(join(SCRATCH, 'kit_clean_3x.png'), scaleNearest(sheet, 3));
 console.log(`Built assets/tiles/classic_s5/kit.{png,json}: ${indexTiles.length} tiles (${sheet.width}x${sheet.height})`);
+}

@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../../../gfx/cli.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const W = 24, H = 24, AX = 12, AY = 12, SS = 6;
@@ -154,20 +155,22 @@ const KEY = { plate: 'abcd', red: 'efgh', arm: 'ijk', well: 'lm', blur: 'uv', bl
 const legend = ['  . = transparent', '  o = shared.outline'];
 for (const [mat, keys] of Object.entries(KEY)) MATS[mat].tones.forEach((t, i) => legend.push(`  ${keys[i]} = ${MATS[mat].ramp}[${t}]`));
 
-for (let k = 0; k < 4; k++) {
-  const id = `v8s_boss_drone_${k}`;
-  const p = join(OUT, `${id}.pm`);
-  const gridText = 'grid:\n' + draft(k).map((r) => '  ' + r).join('\n') + '\n';
-  let tail = '';
-  if (existsSync(p)) {
-    const s = readFileSync(p, 'utf8');
-    const oi = s.search(/\n(patch:|overrides:)/);
-    if (oi >= 0) tail = '\n' + s.slice(oi + 1);
+if (isMain(import.meta.url, {})) {
+  for (let k = 0; k < 4; k++) {
+    const id = `v8s_boss_drone_${k}`;
+    const p = join(OUT, `${id}.pm`);
+    const gridText = 'grid:\n' + draft(k).map((r) => '  ' + r).join('\n') + '\n';
+    let tail = '';
+    if (existsSync(p)) {
+      const s = readFileSync(p, 'utf8');
+      const oi = s.search(/\n(patch:|overrides:)/);
+      if (oi >= 0) tail = '\n' + s.slice(oi + 1);
+    }
+    const head = `id: ${id}\nlayer: L3_AirUnits\nanchor: ${AX}, ${AY}\nsilhouette: true\ntags: enemy, air, boss_drone, pulse_${k}\n` +
+      (k === 0 ? 'replaces: enemy_boss_drone\n' : '') +
+      `\n# r1 Core S1 boss drone, rotor frame ${k} of 4 (V8_UNIT_RIGS.enemy_boss_drone.pulse). Grid drafted by\n` +
+      `# drafts/boss_drone.mjs; hand corrections go under overrides:.\n\nlegend:\n${legend.join('\n')}\n\n`;
+    writeFileSync(p, head + gridText + tail);
+    console.log(id + '\n' + draft(k).join('\n'));
   }
-  const head = `id: ${id}\nlayer: L3_AirUnits\nanchor: ${AX}, ${AY}\nsilhouette: true\ntags: enemy, air, boss_drone, pulse_${k}\n` +
-    (k === 0 ? 'replaces: enemy_boss_drone\n' : '') +
-    `\n# r1 Core S1 boss drone, rotor frame ${k} of 4 (V8_UNIT_RIGS.enemy_boss_drone.pulse). Grid drafted by\n` +
-    `# drafts/boss_drone.mjs; hand corrections go under overrides:.\n\nlegend:\n${legend.join('\n')}\n\n`;
-  writeFileSync(p, head + gridText + tail);
-  console.log(id + '\n' + draft(k).join('\n'));
 }

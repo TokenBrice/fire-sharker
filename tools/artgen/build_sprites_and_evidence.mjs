@@ -17,7 +17,9 @@ import {
   loadPaletteFile,
 } from './clean.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const unitsPal = loadPaletteFile(join(REPO_ROOT, 'assets/palettes/units.json'));
 const s2Pal = loadPaletteFile(join(REPO_ROOT, 'assets/palettes/classic_s2.json'));
 const uniq = (a) => [...new Set(a)];
@@ -219,6 +221,7 @@ const cleanedUnits = unitSpecs.map((spec) => {
 
 const unitPack = packStrip(cleanedUnits, 2);
 const unitDir = join(REPO_ROOT, 'assets/sprites/pilot-p');
+
 mkdirSync(unitDir, { recursive: true });
 writePng(join(unitDir, 'sprites.png'), unitPack.sheet);
 writeFileSync(
@@ -535,3 +538,4 @@ console.log('=== UNITS ===');
 for (const u of unitPack.entries) console.log(u.id.padEnd(24), `${u.w}x${u.h}`, u.layer, u.metrics);
 console.log('=== LANDMARKS ===');
 for (const l of lmPack.entries) console.log(l.id.padEnd(24), `${l.w}x${l.h}`, l.layer, l.metrics);
+}

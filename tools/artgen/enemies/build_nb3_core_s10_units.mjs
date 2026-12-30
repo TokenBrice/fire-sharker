@@ -26,6 +26,7 @@ import {
   NB3_RAW_ROOT,
   REPO_ROOT,
 } from '../nb3.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const RAW_DIR = join(NB3_RAW_ROOT, 'core-s10', 'units');
 const PACK_DIR = join(REPO_ROOT, 'assets/sprites/core-s10-units');
@@ -920,41 +921,43 @@ function buildMappingMarkdown(manifest, audits) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CLI Entrypoint
-// ─────────────────────────────────────────────────────────────────────────────
+if (isMain(import.meta.url, { flags: ['--ingest-raw', '--check', '--preview'] })) {
+  // CLI Entrypoint
+  // ─────────────────────────────────────────────────────────────────────────────
 
-const args = new Set(process.argv.slice(2));
-if (args.has('--ingest-raw')) {
-  ingestRawPlates();
+  const args = new Set(process.argv.slice(2));
+  if (args.has('--ingest-raw')) {
+    ingestRawPlates();
+  }
+
+  const built = buildPackFromSources();
+
+  if (args.has('--check')) {
+    const sheet = readFileSync(join(PACK_DIR, 'sheet.png'));
+    const manifest = readFileSync(join(PACK_DIR, 'manifest.json'), 'utf8');
+    checkSpriteSheet('core-s10-units', sheet, built.png, manifest, built.manifestStr);
+    console.log('identical assets/sprites/core-s10-units/sheet.png');
+    console.log('identical assets/sprites/core-s10-units/manifest.json');
+    const sameMapping = readFileSync(join(PACK_DIR, 'MAPPING.md')).equals(Buffer.from(built.mappingMd));
+    console.log(`${sameMapping ? 'identical' : 'DIFFERS  '} assets/sprites/core-s10-units/MAPPING.md`);
+    process.exit(sameMapping ? 0 : 1);
+  }
+
+  mkdirSync(PACK_DIR, { recursive: true });
+  writeFileSync(join(PACK_DIR, 'sheet.png'), built.png);
+  writeFileSync(join(PACK_DIR, 'manifest.json'), built.manifestStr);
+  writeFileSync(join(PACK_DIR, 'MAPPING.md'), built.mappingMd);
+
+  if (args.has('--preview')) {
+    mkdirSync(PREVIEW_DIR, { recursive: true });
+    writePng(join(PREVIEW_DIR, 'core-s10-units-sheet-4x.png'), scaleNearest(built.sheet, 4));
+  }
+
+  const maxCols = Math.max(...built.audits.map((a) => a.uniqueColors));
+  const maxOrphans = Math.max(...built.audits.map((a) => a.orphans));
+  const maxMagenta = Math.max(...built.audits.map((a) => a.forbiddenMagenta));
+  console.log(
+    `core-s10-units: ${built.manifest.sprites.length} sprites, ${built.sheet.width}x${built.sheet.height}, ` +
+    `maxColors=${maxCols}, orphans=${maxOrphans}, magenta=${maxMagenta}, sha256=${built.manifest.imageSha256}`,
+  );
 }
-
-const built = buildPackFromSources();
-
-if (args.has('--check')) {
-  const sheet = readFileSync(join(PACK_DIR, 'sheet.png'));
-  const manifest = readFileSync(join(PACK_DIR, 'manifest.json'), 'utf8');
-  checkSpriteSheet('core-s10-units', sheet, built.png, manifest, built.manifestStr);
-  console.log('identical assets/sprites/core-s10-units/sheet.png');
-  console.log('identical assets/sprites/core-s10-units/manifest.json');
-  const sameMapping = readFileSync(join(PACK_DIR, 'MAPPING.md')).equals(Buffer.from(built.mappingMd));
-  console.log(`${sameMapping ? 'identical' : 'DIFFERS  '} assets/sprites/core-s10-units/MAPPING.md`);
-  process.exit(sameMapping ? 0 : 1);
-}
-
-mkdirSync(PACK_DIR, { recursive: true });
-writeFileSync(join(PACK_DIR, 'sheet.png'), built.png);
-writeFileSync(join(PACK_DIR, 'manifest.json'), built.manifestStr);
-writeFileSync(join(PACK_DIR, 'MAPPING.md'), built.mappingMd);
-
-if (args.has('--preview')) {
-  mkdirSync(PREVIEW_DIR, { recursive: true });
-  writePng(join(PREVIEW_DIR, 'core-s10-units-sheet-4x.png'), scaleNearest(built.sheet, 4));
-}
-
-const maxCols = Math.max(...built.audits.map((a) => a.uniqueColors));
-const maxOrphans = Math.max(...built.audits.map((a) => a.orphans));
-const maxMagenta = Math.max(...built.audits.map((a) => a.forbiddenMagenta));
-console.log(
-  `core-s10-units: ${built.manifest.sprites.length} sprites, ${built.sheet.width}x${built.sheet.height}, ` +
-  `maxColors=${maxCols}, orphans=${maxOrphans}, magenta=${maxMagenta}, sha256=${built.manifest.imageSha256}`,
-);

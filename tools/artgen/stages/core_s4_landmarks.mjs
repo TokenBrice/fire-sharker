@@ -13,6 +13,7 @@ import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { addHardCastShadow, buildPaletteEntries, cleanImage, hexToRgb, rgbToHsv } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, trimAlpha } from '../landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s4.json'), 'utf8'));
 const UNITS = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
@@ -87,6 +88,8 @@ function scrubHazardYellow(img) {
 }
 
 const sprites = [];
+
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 for (const spec of SPECS) {
   let raw = trimAlpha(readPng(join(DEFAULT_RAW_DIR, spec.raw)));
   if (spec.targetMax) raw = fitMaxDim(raw, spec.targetMax);
@@ -173,4 +176,5 @@ if (pv > 0) {
   const dir = resolve(process.argv[pv + 1]);
   mkdirSync(dir, { recursive: true });
   writePng(join(dir, 'core_s4-landmarks-4x.png'), scaleNearest(sheet, 4));
+}
 }

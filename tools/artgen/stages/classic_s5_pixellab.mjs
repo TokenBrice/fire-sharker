@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const G5_RAW = join(DEFAULT_RAW_DIR, 'g5');
 export const Q6_RAW = join(DEFAULT_RAW_DIR, 'q6');
@@ -387,7 +388,7 @@ export function spent(rawDir = G5_RAW) {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('classic_s5_pixellab.mjs')) {
+if (isMain(import.meta.url, { flags: ['--q6'], positionals: true })) {
   const args = process.argv.slice(2);
   const useQ6 = args.includes('--q6') || args.some((a) => a.startsWith('q6_'));
   const only = args.filter((a) => a !== '--q6');

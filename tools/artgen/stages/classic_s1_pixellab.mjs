@@ -11,6 +11,7 @@ import { DEFAULT_RAW_DIR, generateCached, getBalance, pngFileToApiImage } from '
 import { readFileSync as readJson } from 'node:fs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { DESERT, HARDSTAND, ROCK, SHARED_BLACK } from './classic_s1_palette.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const UNITS = JSON.parse(readJson(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
 
@@ -127,25 +128,27 @@ function spentSoFar() {
 
 export { JOBS, image, spentSoFar };
 
-const only = process.argv.slice(2);
-const todo = JOBS.filter((j) => (!only.length || only.includes(j.cacheKey)));
-// Reserve budget for every requested job up front, then run them concurrently.
-let reserved = spentSoFar();
-const runs = [];
-const bal = await getBalance();
-let left = bal.subscription?.generations ?? 0;
-console.log(`k1 spent ${reserved}; subscription left ${Math.floor(left)}`);
-for (const job of todo) {
-  if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) { console.log(`cached ${job.cacheKey}`); continue; }
-  if (reserved + job.cost > K1_BUDGET) { console.log(`SKIP ${job.cacheKey}: would exceed k1 budget (${reserved}+${job.cost})`); continue; }
-  if (left - job.cost <= MIN_LEFT) { console.log(`STOP ${job.cacheKey}: subscription would drop to ${left - job.cost}`); break; }
-  reserved += job.cost;
-  left -= job.cost;
-  runs.push((async () => {
-    const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body, mode: job.mode });
-    for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
-    console.log(`generated ${job.cacheKey}: ${meta.files.length} files, usage ${JSON.stringify(meta.usage)}`);
-  })().catch((e) => console.log(`FAILED ${job.cacheKey}: ${e.message}`)));
+if (isMain(import.meta.url, { positionals: true })) {
+  const only = process.argv.slice(2);
+  const todo = JOBS.filter((j) => (!only.length || only.includes(j.cacheKey)));
+  // Reserve budget for every requested job up front, then run them concurrently.
+  let reserved = spentSoFar();
+  const runs = [];
+  const bal = await getBalance();
+  let left = bal.subscription?.generations ?? 0;
+  console.log(`k1 spent ${reserved}; subscription left ${Math.floor(left)}`);
+  for (const job of todo) {
+    if (existsSync(join(DEFAULT_RAW_DIR, job.cacheKey, 'meta.json'))) { console.log(`cached ${job.cacheKey}`); continue; }
+    if (reserved + job.cost > K1_BUDGET) { console.log(`SKIP ${job.cacheKey}: would exceed k1 budget (${reserved}+${job.cost})`); continue; }
+    if (left - job.cost <= MIN_LEFT) { console.log(`STOP ${job.cacheKey}: subscription would drop to ${left - job.cost}`); break; }
+    reserved += job.cost;
+    left -= job.cost;
+    runs.push((async () => {
+      const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body, mode: job.mode });
+      for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
+      console.log(`generated ${job.cacheKey}: ${meta.files.length} files, usage ${JSON.stringify(meta.usage)}`);
+    })().catch((e) => console.log(`FAILED ${job.cacheKey}: ${e.message}`)));
+  }
+  await Promise.all(runs);
+  console.log(`k1 generations spent: ${spentSoFar()}`);
 }
-await Promise.all(runs);
-console.log(`k1 generations spent: ${spentSoFar()}`);

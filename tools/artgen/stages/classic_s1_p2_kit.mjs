@@ -11,6 +11,7 @@ import { buildPaletteEntries, oklabDistSq, rgbToOklab } from '../clean.mjs';
 import { DEFAULT_RAW_DIR } from '../pixellab.mjs';
 import { C, CODE_OF, HEX, PALETTE_JSON, RGB } from './classic_s1_palette.mjs';
 import { NE, NW, ROOT, SE, SW, T, at, codesToImage, concrete, hash01, quadUpper, sand, tarmac, tile } from './classic_s1_tiles.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const SAND_CODES = new Set([C.S0, C.S1, C.S2]);
 const SAND_OR_SHADE = new Set([C.S0, C.S1, C.S2, C.SD, C.SD2]);
@@ -18,6 +19,7 @@ const inT = (x, y) => x >= 0 && y >= 0 && x < T && y < T;
 const clampT = (v) => (v < 0 ? 0 : v >= T ? T - 1 : v);
 const px = (t, x, y) => t[clampT(y) * T + clampT(x)];
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 // Write updated palette JSON first
 writeFileSync(join(ROOT, 'assets/palettes/classic_s1.json'), `${JSON.stringify(PALETTE_JSON, null, 2)}\n`);
 
@@ -431,4 +433,5 @@ if (pi > 0) {
   mkdirSync(dir, { recursive: true });
   writePng(join(dir, 'kit-3x.png'), scaleNearest(sheet, 3));
   writePng(join(dir, 'spires-3x.png'), scaleNearest(spireSheet, 3));
+}
 }

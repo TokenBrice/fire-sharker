@@ -10,7 +10,9 @@ import { join } from 'node:path';
 import { readPng, writePng, scaleNearest } from '../gfx/png.mjs';
 import { cleanImage, buildPaletteEntries, loadPaletteFile, hexToRgb } from './clean.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT } from './pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const pal = loadPaletteFile(join(REPO_ROOT, 'assets/palettes/classic_s2.json'));
 
 // Strict sub-palette definitions derived exclusively from assets/palettes/classic_s2.json
@@ -432,6 +434,7 @@ const entries = collectTiles();
 const { sheet, index } = packTileset(entries);
 
 const outDir = join(REPO_ROOT, 'assets/tiles/pilot-p');
+
 mkdirSync(outDir, { recursive: true });
 writePng(join(outDir, 'classic_s2.png'), sheet);
 writeFileSync(
@@ -481,3 +484,4 @@ console.log(
     2,
   ),
 );
+}

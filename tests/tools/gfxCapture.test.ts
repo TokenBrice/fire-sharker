@@ -4,7 +4,7 @@ import { stepWorld } from '@sim/step';
 import { createV07WorldInit, createWorldFromV07Init } from '../sim/bots/campaignBots';
 
 const cli = new URL('../../tools/gfx/capture.mjs', import.meta.url).href;
-const { advanceClassicScroll, captureArena, expandCheckpoints, parseArgs, purgeTransientEntitiesForTeleport, recipe, teleportScroll } = await import(/* @vite-ignore */ cli);
+const { advanceClassicScroll, captureArena, expandCheckpoints, parseArgs, purgeTransientEntitiesForTeleport, reachSegmentTick, recipe, teleportScroll } = await import(/* @vite-ignore */ cli);
 
 describe('purgeTransientEntitiesForTeleport', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -270,6 +270,39 @@ describe('Core setpieces checkpoint expansion and recipes', () => {
     expect(recipe('core-s2', 'late').segmentKind).toBe('fixed_set_piece');
     expect(recipe('core-s10', 'mid').segmentKind).toBe('elastic_transit');
     expect(recipe('core-s10', 'late').segmentKind).toBe('fixed_set_piece');
+  });
+
+  it('validates --stages up front and accepts weapon levels 1 to 6', () => {
+    expect(parseArgs(['--stages', 'classic-s2, core-s1']).stageList).toEqual(['classic-s2', 'core-s1']);
+    expect(() => parseArgs(['--stages', 'classic-s2,classic-s11'])).toThrow('unknown --stages: classic-s11');
+    expect(() => parseArgs(['--stages', ','])).toThrow('unknown --stages: (empty)');
+    expect(parseArgs(['--level', '6']).level).toBe(6);
+    for (const level of ['0', '7', '2.5']) expect(() => parseArgs(['--level', level]), level).toThrow('--level must be an integer in 1..6');
+  });
+
+  it('takes the port from --port, then PLAYWRIGHT_PORT, then 4195, and always refuses 4173', () => {
+    expect(parseArgs([], {}).port).toBe(4195);
+    expect(parseArgs([], { PLAYWRIGHT_PORT: '' }).port).toBe(4195);
+    expect(parseArgs([], { PLAYWRIGHT_PORT: '4950' }).port).toBe(4950);
+    expect(parseArgs(['--port', '4951'], { PLAYWRIGHT_PORT: '4950' }).port).toBe(4951);
+    expect(() => parseArgs([], { PLAYWRIGHT_PORT: '4173' })).toThrow('port 4173 is reserved');
+    expect(() => parseArgs(['--port', '4173'], {})).toThrow('port 4173 is reserved');
+    expect(() => parseArgs([], { PLAYWRIGHT_PORT: 'abc' })).toThrow('PLAYWRIGHT_PORT');
+  });
+
+  it('reaches a segment tick through pauses but gives up on a stalled segment clock', async () => {
+    const world = { tick: 0, timeline: { segmentIndex: 2, segmentTick: 0 } };
+    vi.stubGlobal('window', { __FIRE_SHARKER__: { getWorldState: () => world } });
+    const page = { evaluate: (fn: () => unknown) => Promise.resolve(fn()) };
+    const run = (advance: (tick: number) => boolean) => {
+      Object.assign(world, { tick: 0, timeline: { segmentIndex: 2, segmentTick: 0 } });
+      return reachSegmentTick(page, 2, 300, (target: number) => {
+        while (world.tick < target) if (advance(world.tick++)) world.timeline.segmentTick++;
+      });
+    };
+    await expect(run((tick) => tick < 50 || tick >= 650)).resolves.toMatchObject({ segmentTick: 300, tick: 900 });
+    await expect(run((tick) => tick < 100)).rejects.toThrow('seg2 stalled at segment tick 100');
+    vi.unstubAllGlobals();
   });
 
   it('validates --wait in parseArgs (rejects non-integer, negative, and empty values)', () => {

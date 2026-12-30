@@ -12,8 +12,11 @@ import { readPng, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { P4_RAW } from './classic_s8_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/classic_s8.json';
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 const K = P.shared.black;
 
@@ -268,3 +271,4 @@ writeFileSync(
   }, null, 2)}\n`,
 );
 console.log(`classic_s8 kit: ${tilesJson.length} tiles (${sheet.width}x${sheet.height}) -> assets/tiles/classic_s8/kit.{png,json}`);
+}

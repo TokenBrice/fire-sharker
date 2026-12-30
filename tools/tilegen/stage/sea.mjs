@@ -144,8 +144,9 @@ function weaveB(x, y, f, variant) {
 let slivers = null;
 function crestSlivers() {
   if (slivers) return slivers;
-  slivers = [];
-  for (let i = 0; i < 16 && slivers.length < 24; i++) {
+  // Cached only once complete: a throw half-way must not leave a short list for the next call.
+  const found = [];
+  for (let i = 0; i < 16 && found.length < 24; i++) {
     const f = join(RAW, `r1a_crest_shapes_v1/raw_${i}.png`);
     if (!existsSync(f)) throw new Error(`candidate C needs ${f}`);
     const img = readPng(f);
@@ -169,11 +170,12 @@ function crestSlivers() {
       const x0 = Math.min(...comp.map((c) => c[0])), y0 = Math.min(...comp.map((c) => c[1]));
       if (Math.max(...comp.map((c) => c[0])) - x0 > 5 || Math.max(...comp.map((c) => c[1])) - y0 > 3) continue;
       const top = Math.max(...comp.map((c) => c[2]));
-      slivers.push(comp.map(([cx, cy]) => [cx - x0, cy - y0, 'D4']));
-      if (slivers.length >= 24) break;
+      found.push(comp.map(([cx, cy]) => [cx - x0, cy - y0, 'D4']));
+      if (found.length >= 24) break;
     }
   }
-  if (slivers.length < 8) throw new Error('too few crest slivers');
+  if (found.length < 8) throw new Error('too few crest slivers');
+  slivers = found;
   return slivers;
 }
 /** Per variant: crest slivers on a jittered 12 px lattice (about half the cells), drifting [0,1,1,0] px down-right. */

@@ -19,10 +19,11 @@
 // The stage configs (tools/tilegen/stage/configs/{classic_s2,classic_s6,core_s8,core_s9,core_s10}.mjs) import the
 // pure helpers below (`loadCodeImage`, `loadWangStrip`, `wangComposer`, `W3B`); importing this module never touches the
 // PixelLab client: it is loaded lazily in --generate only. Credentials are never read here (./pixellab.mjs owns them).
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { checkSpriteSheet, encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries, cleanImage, hexToRgb, measureSeamError, oklabDistSq, quantiseToPalette,
   removeOrphanPixels, repairTileSeams, rgbToHsv, rgbToOklab,
@@ -1036,14 +1037,16 @@ export function buildLandmarkPack() {
       throw new Error(`${sp.id}: pack law (colours ${a.colors}, opaque ${a.opaque}, shadow ${shadow}, lowerRight ${(lowerRight / shadow).toFixed(2)})`);
     }
   }
+  const png = encodePng(sheet);
   const manifest = {
     ...man,
+    imageSha256: createHash('sha256').update(png).digest('hex'),
     generator: `${man.generator.replace(/ \+ pixellab_w3b_terrain_polish\.mjs.*$/, '')} + pixellab_w3b_terrain_polish.mjs (w3b: rock_arch, temple_ruin, palm_grove, hoodoos)`,
     sprites,
   };
   return {
     files: {
-      'assets/sprites/classic_s6-landmarks/landmarks.png': encodePng(sheet),
+      'assets/sprites/classic_s6-landmarks/landmarks.png': png,
       'assets/sprites/classic_s6-landmarks/manifest.json': Buffer.from(`${JSON.stringify(manifest, null, 1)}\n`),
     },
     sheet,
@@ -1108,14 +1111,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const r of rows) console.log(`source ${r.file.padEnd(40)} ${r.size.padEnd(6)} colours=${r.colors} dither=${(r.dither * 100).toFixed(1)}%${r.seam !== undefined ? ` seam=${r.seam}` : ''}`);
     const { files, sprites } = buildLandmarkPack();
     if (has('--check')) {
-      let bad = 0;
-      for (const [rel, bytes] of Object.entries(files)) {
-        const p = join(REPO_ROOT, rel);
-        const same = existsSync(p) && Buffer.compare(readFileSync(p), bytes) === 0;
-        console.log(`${same ? 'identical' : 'DIFFERS  '} ${rel}`);
-        if (!same) bad++;
-      }
-      process.exit(bad ? 1 : 0);
+      const dir = join(REPO_ROOT, 'assets/sprites/classic_s6-landmarks');
+      checkSpriteSheet('classic_s6-landmarks', readFileSync(join(dir, 'landmarks.png')), files['assets/sprites/classic_s6-landmarks/landmarks.png'],
+        readFileSync(join(dir, 'manifest.json'), 'utf8'), files['assets/sprites/classic_s6-landmarks/manifest.json'].toString(), 'landmarks.png');
+      console.log('[w3b --check] classic_s6-landmarks: pixels, digest and manifest match');
+      process.exit(0);
     }
     for (const [rel, bytes] of Object.entries(files)) writeFileSync(join(REPO_ROOT, rel), bytes);
     console.log(`[w3b --build] classic_s6-landmarks: ${sprites.map((s) => `${s.id.replace('v8p_lm_s6_', '')} ${s.w}x${s.h}`).join(', ')}`);

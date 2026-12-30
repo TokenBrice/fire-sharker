@@ -7,10 +7,35 @@
 import type { Frame } from '../../render.ts';
 import { alphaAt, blank, cleanOrphans, hash, rampAt, setPx } from './lib.ts';
 
-export { crashBurst, flame, glow, lamp, shadowFrom, smokePuff, snowPuff, sparks } from '../bossC9/fx.ts';
+export { crashBurst, flame, glow, lamp, smokePuff, snowPuff, sparks } from '../bossC9/fx.ts';
 
 const ICE = 'cryo_frost'; // #1a2848 #3d5a86 #6f93bd #b4d0e8 #eef6fc
 const IVORY = 'livery_ivory';
+
+/**
+ * Detached ground shadow from a hull frame: solid core, a dithered 2 px soft edge (pixel-crisp). S5 keeps this local
+ * copy because the committed sheet has the dithered edge, while C9 moved to a solid silhouette.
+ */
+export function shadowFrom(f: Frame, grow = 2): Frame {
+  const P = grow + 1;
+  const out = blank(f.w + P * 2, f.h + P * 2);
+  const inside = (x: number, y: number) => alphaAt(f, x - P, y - P);
+  for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) {
+    let d = 99;
+    if (inside(x, y)) {
+      // distance to the outside (0 = edge pixel)
+      d = 0;
+      for (let r = 1; r <= 2; r++) if (inside(x - r, y) && inside(x + r, y) && inside(x, y - r) && inside(x, y + r)) d = r;
+      if (d >= 2) setPx(out, x, y, 'navy_hull', 0);
+      else if (d === 1 || (x + y) % 2 === 0) setPx(out, x, y, 'navy_hull', 0);
+      continue;
+    }
+    let near = false;
+    for (let oy = -grow; oy <= grow && !near; oy++) for (let ox = -grow; ox <= grow; ox++) if (Math.abs(ox) + Math.abs(oy) <= grow && inside(x + ox, y + oy)) { near = true; break; }
+    if (near && (x + y) % 2 === 0 && (x % 2 === 0 || inside(x - 1, y) || inside(x, y - 1))) setPx(out, x, y, 'navy_hull', 0);
+  }
+  return out;
+}
 
 /** Crop a full hull frame to a screen rect (relative to the hull anchor), keeping its pixels exactly. */
 export function cropFrame(f: Frame, ax: number, ay: number, r: readonly [number, number, number, number]): { frame: Frame; ax: number; ay: number } {

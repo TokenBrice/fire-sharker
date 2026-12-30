@@ -28,6 +28,9 @@ import {
   coreMesh, dir16, escTurretMesh, fanMesh, fanSpec, gunMesh, gunWreckMesh, shutterMesh,
 } from './units/bossC9/parts.ts';
 import { snowImage } from './units/bossC9/snow.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c9-boss');
@@ -180,8 +183,7 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-const main = import.meta.url === `file://${process.argv[1]}`;
-if (main && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -224,7 +226,7 @@ function studyScene(v: Variant): { scene: Img; sil: Img } {
   return { scene, sil };
 }
 
-if (main && process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   const a = studyScene('A'), b = studyScene('B');
   writePng(`${out}/studies-A-B-1x.png`, row([a.sil, a.scene, greyscale(a.scene), b.sil, b.scene, greyscale(b.scene)], 6));
@@ -299,7 +301,7 @@ export function sceneOf(state: 'full' | 'one' | 'near' | 'wreck', k: number, byI
   return img;
 }
 
-if (main && process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   const { items } = buildItems();
   const byId = new Map(items.map((i) => [i.id, i]));

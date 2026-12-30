@@ -1,8 +1,10 @@
 // Thin PixelLab API v2 client with runtime credential loading, disk caching, and usage ledger.
 // Never logs, prints, commits, or saves auth headers or secrets.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -10,6 +12,13 @@ export const DEFAULT_RAW_DIR = join(REPO_ROOT, 'agents', 'graphics-review', 'pha
 
 const API_HOST = 'api.pixellab.ai';
 const API_BASE = `https://${API_HOST}/v2`;
+/** Generated assets are only downloaded from PixelLab's own domain; URLs in API responses are untrusted input. */
+const ASSET_DOMAIN = 'pixellab.ai';
+const MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024;
+/** Synchronous endpoints render inside the POST, so it gets a longer limit than status and result GETs. */
+const POST_TIMEOUT_MS = 300_000;
+const GET_TIMEOUT_MS = 60_000;
+const SAFE_KEY = /^[A-Za-z0-9._-]+$/;
 
 const ENV_CANDIDATES = [
   join(REPO_ROOT, '.env.local'),
@@ -68,7 +77,15 @@ function assertSafeApiUrl(urlStr) {
   return u.toString();
 }
 
-async function apiFetch(path, { method = 'GET', body = undefined, base = API_BASE } = {}) {
+/** Removes the loaded credential (and any bearer token) from text that may end up in an error or a log. */
+function redact(text) {
+  let out = String(text);
+  const secret = cachedAuthHeader?.replace(/^Bearer\s+/i, '');
+  if (secret) out = out.replaceAll(secret, '[redacted]');
+  return out.replace(/Bearer\s+[^\s"',]+/gi, 'Bearer [redacted]');
+}
+
+export async function apiFetch(path, { method = 'GET', body = undefined, base = API_BASE, timeoutMs = method === 'GET' ? GET_TIMEOUT_MS : POST_TIMEOUT_MS } = {}) {
   const url = assertSafeApiUrl(`${base}${path.startsWith('/') ? path : `/${path}`}`);
   const headers = {
     Authorization: loadAuthHeader(),
@@ -79,8 +96,17 @@ async function apiFetch(path, { method = 'GET', body = undefined, base = API_BAS
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  const res = await fetch(url, { method, headers, body: payload });
-  const text = await res.text();
+  let res;
+  let text;
+  try {
+    res = await fetch(url, { method, headers, body: payload, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    text = await res.text();
+  } catch (cause) {
+    // No `cause`: fetch can quote an invalid Authorization header value in its message.
+    const err = new Error(redact(`PixelLab API ${method} ${path} failed: ${cause?.name ?? 'Error'}: ${cause?.message ?? cause}`));
+    err.network = true;
+    throw err;
+  }
   let json = null;
   try {
     json = text ? JSON.parse(text) : null;
@@ -91,9 +117,9 @@ async function apiFetch(path, { method = 'GET', body = undefined, base = API_BAS
     const detail = json?.detail
       ? typeof json.detail === 'string'
         ? json.detail
-        : JSON.stringify(json.detail).slice(0, 300)
-      : text.slice(0, 300);
-    const err = new Error(`PixelLab API ${method} ${path} failed (${res.status}): ${detail}`);
+        : JSON.stringify(json.detail)
+      : text;
+    const err = new Error(`PixelLab API ${method} ${path} failed (${res.status}): ${redact(detail).slice(0, 300)}`);
     err.status = res.status;
     err.quotaOrBilling = res.status === 402 || res.status === 429 || /credit|quota|balance|billing|limit/i.test(detail);
     throw err;
@@ -101,12 +127,33 @@ async function apiFetch(path, { method = 'GET', body = undefined, base = API_BAS
   return json;
 }
 
-async function downloadBinary(urlStr) {
-  const res = await fetch(urlStr);
+/** Downloads one generated asset. The URL comes from an API response, so host, size, time and redirects are bounded. */
+export async function downloadBinary(urlStr, { timeoutMs = GET_TIMEOUT_MS, maxBytes = MAX_DOWNLOAD_BYTES } = {}) {
+  let url;
+  try {
+    url = new URL(urlStr);
+  } catch {
+    throw new Error('Refusing to download an asset from an invalid URL');
+  }
+  const host = url.hostname;
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || (host !== ASSET_DOMAIN && !host.endsWith(`.${ASSET_DOMAIN}`))) {
+    throw new Error(`Refusing to download an asset from ${url.protocol}//${url.host} (https on ${ASSET_DOMAIN} only)`);
+  }
+  // Never attach the API credential here: asset URLs are public or pre-signed.
+  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) {
     throw new Error(`Download failed (${res.status}) for asset URL`);
   }
-  return Buffer.from(await res.arrayBuffer());
+  const tooLarge = () => new Error(`Download exceeds ${maxBytes} bytes for asset URL`);
+  if (Number(res.headers.get('content-length')) > maxBytes) throw tooLarge();
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of res.body ?? []) {
+    total += chunk.length;
+    if (total > maxBytes) throw tooLarge();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 export async function getBalance() {
@@ -129,14 +176,29 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function pollBackgroundJob(jobId, { intervalMs = 3000, timeoutMs = 300000 } = {}) {
+/** Path segment for an ID returned by the API. */
+function idSegment(id, what) {
+  if (typeof id !== 'string' || !id) throw new Error(`PixelLab response has no ${what}`);
+  return encodeURIComponent(id);
+}
+
+/** Polls by GET only. Rate limits, server errors and network failures are retried until the deadline. */
+export async function pollBackgroundJob(jobId, { intervalMs = 3000, timeoutMs = 300000 } = {}) {
+  const path = `/background-jobs/${idSegment(jobId, 'background_job_id')}`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const job = await apiFetch(`/background-jobs/${jobId}`, { method: 'GET' });
-    if (job.status === 'completed') return job;
-    if (job.status === 'failed') {
-      const msg = job.last_response ? JSON.stringify(job.last_response).slice(0, 300) : 'unknown failure';
-      throw new Error(`PixelLab background job ${jobId} failed: ${msg}`);
+    let job = null;
+    try {
+      job = await apiFetch(path, { method: 'GET' });
+    } catch (err) {
+      if (!err.network && err.status !== 429 && !(err.status >= 500)) throw err;
+    }
+    if (job?.status === 'completed') return job;
+    if (job?.status === 'failed') {
+      const msg = job.last_response ? redact(JSON.stringify(job.last_response)).slice(0, 300) : 'unknown failure';
+      const err = new Error(`PixelLab background job ${jobId} failed: ${msg}`);
+      err.jobFailed = true;
+      throw err;
     }
     await sleep(intervalMs);
   }
@@ -156,11 +218,61 @@ function sanitizeRequestForDisk(endpoint, body) {
   return { endpoint, base: API_BASE, body: clean };
 }
 
-function saveBase64Png(outPath, b64) {
-  mkdirSync(dirname(outPath), { recursive: true });
-  const cleanB64 = b64.includes(',') ? b64.split(',').pop() : b64;
-  writeFileSync(outPath, Buffer.from(cleanB64, 'base64'));
+const requestHash = (endpoint, body) =>
+  createHash('sha256').update(JSON.stringify({ endpoint, body: sanitizeRequestForDisk(endpoint, body).body })).digest('hex');
+
+/** `dir/<prefix><key><suffix>` for a key we did not choose (cache key, storage key, rotation name). */
+function keyedPath(dir, key, { prefix = '', suffix = '' } = {}) {
+  if (typeof key !== 'string' || !SAFE_KEY.test(key) || /^\.+$/.test(key)) throw new Error(`Unsafe PixelLab key: ${JSON.stringify(key)}`);
+  const root = resolve(dir);
+  const path = resolve(root, `${prefix}${key}${suffix}`);
+  if (!path.startsWith(root + sep)) throw new Error(`PixelLab key escapes its directory: ${JSON.stringify(key)}`);
+  return path;
 }
+
+/** Write then rename, so an interrupted run never leaves a truncated file that a later run trusts. */
+function writeFileAtomic(path, data) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, data);
+  renameSync(tmp, path);
+}
+const writeJson = (path, value) => writeFileAtomic(path, JSON.stringify(value, null, 2));
+const readJson = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null);
+
+const decodeBase64 = (b64) => Buffer.from(b64.includes(',') ? b64.split(',').pop() : b64, 'base64');
+
+/** PNG bytes from any shape the API uses for an image: base64 string, URL string, `{ base64 }` or `{ url }`. */
+async function imageBytes(item) {
+  const value = typeof item === 'string' ? item : (item?.base64 ?? item?.url);
+  if (typeof value !== 'string' || !value) throw new Error('PixelLab response has an empty image');
+  const bytes = /^https?:/i.test(value) ? await downloadBinary(value) : decodeBase64(value);
+  if (!bytes.length) throw new Error('PixelLab response has an empty image');
+  return bytes;
+}
+
+/**
+ * What is on disk for a request: `meta` when it is finished, `job` when it was POSTed but not finished. Neither one
+ * needs another paid POST. Entries for a different request body are ignored.
+ */
+export function cacheState({ cacheKey, endpoint, body, rawDir = DEFAULT_RAW_DIR }) {
+  const dir = keyedPath(rawDir, cacheKey);
+  const hash = requestHash(endpoint, body);
+  const matching = (name) => {
+    const entry = readJson(join(dir, name));
+    if (!entry) return null;
+    // Entries written before request hashes existed: use the saved request, or trust them when there is none.
+    const request = entry.requestHash ? null : readJson(join(dir, 'request.json'));
+    const entryHash = entry.requestHash ?? (request ? requestHash(request.endpoint, request.body) : hash);
+    return entryHash === hash ? entry : null;
+  };
+  const meta = matching('meta.json');
+  const job = matching('job.json');
+  // Lane scripts leave `{ jobId }` behind after finishing, so next to a finished entry it is not pending.
+  return { dir, hash, meta, job: meta && job && !job.initial ? null : job };
+}
+
+const GENERATE_MODES = new Set(['sync-image', 'async-image', 'tileset', 'tiles-pro', 'map-object', 'object-8dir']);
+const inFlight = new Map();
 
 /**
  * Generate or load a cached asset from PixelLab.
@@ -172,105 +284,118 @@ function saveBase64Png(outPath, b64) {
  * - 'tiles-pro': POST /create-tiles-pro returns `{ background_job_id, tile_id }`, then GET /tiles-pro/{tile_id}
  * - 'map-object': POST /map-objects returns `{ background_job_id, object_id }`, then GET /map-objects/{object_id}
  * - 'object-8dir': POST /create-8-direction-object returns `{ background_job_id, object_id }`, then GET /objects/{object_id}
+ *
+ * An accepted POST is recorded in `job.json` before anything else, so a later failure never pays twice: calling again
+ * with the same body resumes that job with GETs. A different body starts a new job. `poll` overrides the
+ * `pollBackgroundJob` interval and timeout.
  */
-export async function generateCached({
+export async function generateCached(options) {
+  const dir = keyedPath(options.rawDir ?? DEFAULT_RAW_DIR, options.cacheKey);
+  // Calls for one key run one after another, so the second sees the first one's cache instead of paying again.
+  const previous = inFlight.get(dir) ?? Promise.resolve();
+  const run = previous.then(() => generateOnce(options));
+  const settled = run.catch(() => {});
+  inFlight.set(dir, settled);
+  try {
+    return await run;
+  } finally {
+    if (inFlight.get(dir) === settled) inFlight.delete(dir);
+  }
+}
+
+async function generateOnce({
   cacheKey,
   endpoint,
   body,
   mode = 'sync-image',
   rawDir = DEFAULT_RAW_DIR,
   force = false,
+  poll = {},
 }) {
-  const dir = join(rawDir, cacheKey);
-  const metaPath = join(dir, 'meta.json');
-  const reqPath = join(dir, 'request.json');
+  if (!GENERATE_MODES.has(mode)) throw new Error(`Unknown generateCached mode: ${mode}`);
+  const { dir, hash, meta: cached, job: pending } = cacheState({ cacheKey, endpoint, body, rawDir });
+  if (!force && cached) return cached;
 
-  if (!force && existsSync(metaPath)) {
-    return JSON.parse(readFileSync(metaPath, 'utf8'));
+  const jobPath = join(dir, 'job.json');
+  let state = pending;
+  if (state && !state.initial) {
+    // job.json from a lane script's own runner: `{ jobId, postedAt }`.
+    state = { ...state, requestHash: hash, initial: { background_job_id: state.jobId } };
+  }
+  if (!state) {
+    mkdirSync(dir, { recursive: true });
+    // An unfinished job for another request body may already be paid for, so keep its ID.
+    if (existsSync(jobPath)) renameSync(jobPath, join(dir, `job.${Date.now()}.json`));
+    const initial = await apiFetch(endpoint, { method: 'POST', body });
+    if (!initial) throw new Error(`PixelLab API POST ${endpoint} returned no JSON`);
+    state = { requestHash: hash, endpoint, mode, postedAt: new Date().toISOString(), initial };
+    // First thing after acceptance: from here on a retry or a new process resumes with GETs.
+    writeJson(jobPath, state);
+    // `request.json` identifies entries that have no hash, so it must not name this request while a stale one is there.
+    if (!cached) rmSync(join(dir, 'meta.json'), { force: true });
+    writeJson(join(dir, 'request.json'), sanitizeRequestForDisk(endpoint, body));
+    if (initial.usage) recordUsage(rawDir, cacheKey, endpoint, initial.usage);
+    if (initial.enhance_usage) recordUsage(rawDir, cacheKey, `${endpoint}:enhance`, initial.enhance_usage);
   }
 
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(reqPath, JSON.stringify(sanitizeRequestForDisk(endpoint, body), null, 2));
-
-  const initial = await apiFetch(endpoint, { method: 'POST', body });
-  const usageRecords = [];
-  if (initial.usage) {
-    usageRecords.push(initial.usage);
-    recordUsage(rawDir, cacheKey, endpoint, initial.usage);
-  }
-  if (initial.enhance_usage) {
-    usageRecords.push(initial.enhance_usage);
-    recordUsage(rawDir, cacheKey, `${endpoint}:enhance`, initial.enhance_usage);
-  }
-
+  const { initial } = state;
+  const usageRecords = [initial.usage, initial.enhance_usage].filter(Boolean);
   const savedFiles = [];
+  const save = async (path, item) => {
+    writeFileAtomic(path, await imageBytes(item));
+    savedFiles.push(path);
+    return path;
+  };
+  const finishJob = async () => {
+    let job;
+    try {
+      job = await pollBackgroundJob(initial.background_job_id, poll);
+    } catch (err) {
+      // A failed job can never complete, so the next call has to start over.
+      if (err.jobFailed) rmSync(jobPath, { force: true });
+      throw err;
+    }
+    if (job.usage) {
+      usageRecords.push(job.usage);
+      if (!state.jobUsageRecorded) {
+        recordUsage(rawDir, cacheKey, `${endpoint}:job`, job.usage);
+        state.jobUsageRecorded = true;
+        writeJson(jobPath, state);
+      }
+    }
+    return job;
+  };
   let extraMeta = {};
 
   if (mode === 'sync-image') {
-    if (initial.image?.base64) {
-      const p = join(dir, 'raw.png');
-      saveBase64Png(p, initial.image.base64);
-      savedFiles.push(p);
+    if (initial.image) {
+      await save(join(dir, 'raw.png'), initial.image);
     } else if (Array.isArray(initial.images)) {
-      initial.images.forEach((im, i) => {
-        const p = join(dir, `raw_${i}.png`);
-        saveBase64Png(p, im.base64 || im);
-        savedFiles.push(p);
-      });
+      for (const [i, im] of initial.images.entries()) await save(join(dir, `raw_${i}.png`), im);
     } else {
       throw new Error(`Unexpected sync-image response keys: ${Object.keys(initial).join(', ')}`);
     }
     extraMeta = { enhanced_prompt: initial.enhanced_prompt ?? null };
   } else if (mode === 'async-image') {
-    const job = await pollBackgroundJob(initial.background_job_id);
-    if (job.usage) {
-      usageRecords.push(job.usage);
-      recordUsage(rawDir, cacheKey, `${endpoint}:job`, job.usage);
-    }
-    const lr = job.last_response || {};
+    const lr = (await finishJob()).last_response || {};
     if (Array.isArray(lr.images)) {
-      for (let i = 0; i < lr.images.length; i++) {
-        const item = lr.images[i];
-        const p = join(dir, `raw_${i}.png`);
-        if (typeof item === 'string') {
-          if (item.startsWith('http')) writeFileSync(p, await downloadBinary(item));
-          else saveBase64Png(p, item);
-        } else if (item?.base64) {
-          saveBase64Png(p, item.base64);
-        } else if (item?.url) {
-          writeFileSync(p, await downloadBinary(item.url));
-        }
-        savedFiles.push(p);
-      }
-    } else if (lr.image?.base64) {
-      const p = join(dir, 'raw.png');
-      saveBase64Png(p, lr.image.base64);
-      savedFiles.push(p);
-    } else if (lr.image_url) {
-      const p = join(dir, 'raw.png');
-      writeFileSync(p, await downloadBinary(lr.image_url));
-      savedFiles.push(p);
+      for (const [i, im] of lr.images.entries()) await save(join(dir, `raw_${i}.png`), im);
+    } else if (lr.image || lr.image_url) {
+      await save(join(dir, 'raw.png'), lr.image ?? lr.image_url);
     } else {
       throw new Error(`Unexpected async-image last_response keys: ${Object.keys(lr).join(', ')}`);
     }
     extraMeta = { jobId: initial.background_job_id };
   } else if (mode === 'tileset') {
     const tilesetId = initial.tileset_id;
-    const job = await pollBackgroundJob(initial.background_job_id);
-    if (job.usage) {
-      usageRecords.push(job.usage);
-      recordUsage(rawDir, cacheKey, `${endpoint}:job`, job.usage);
-    }
-    const result = await apiFetch(`/tilesets/${tilesetId}`, { method: 'GET' });
+    await finishJob();
+    const result = await apiFetch(`/tilesets/${idSegment(tilesetId, 'tileset_id')}`, { method: 'GET' });
     const tilesMeta = [];
     const tiles = result.tileset?.tiles || [];
     for (let i = 0; i < tiles.length; i++) {
       const t = tiles[i];
       const p = join(dir, `tile_${String(i).padStart(2, '0')}.png`);
-      if (t.image?.base64) {
-        saveBase64Png(p, t.image.base64);
-        savedFiles.push(p);
-      }
+      if (t.image?.base64) await save(p, t.image);
       tilesMeta.push({
         index: i,
         id: t.id ?? null,
@@ -289,19 +414,11 @@ export async function generateCached({
     };
   } else if (mode === 'tiles-pro') {
     const tileId = initial.tile_id;
-    const job = await pollBackgroundJob(initial.background_job_id);
-    if (job.usage) {
-      usageRecords.push(job.usage);
-      recordUsage(rawDir, cacheKey, `${endpoint}:job`, job.usage);
-    }
-    const result = await apiFetch(`/tiles-pro/${tileId}`, { method: 'GET' });
-    const urls = result.storage_urls || {};
+    await finishJob();
+    const result = await apiFetch(`/tiles-pro/${idSegment(tileId, 'tile_id')}`, { method: 'GET' });
     const tilesMeta = [];
-    for (const [k, url] of Object.entries(urls)) {
-      const p = join(dir, `${k}.png`);
-      writeFileSync(p, await downloadBinary(url));
-      savedFiles.push(p);
-      tilesMeta.push({ key: k, file: p });
+    for (const [k, url] of Object.entries(result.storage_urls || {})) {
+      tilesMeta.push({ key: k, file: await save(keyedPath(dir, k, { suffix: '.png' }), { url }) });
     }
     extraMeta = {
       tile_id: tileId,
@@ -311,60 +428,36 @@ export async function generateCached({
     };
   } else if (mode === 'map-object') {
     const objectId = initial.object_id;
-    const job = await pollBackgroundJob(initial.background_job_id);
-    if (job.usage) {
-      usageRecords.push(job.usage);
-      recordUsage(rawDir, cacheKey, `${endpoint}:job`, job.usage);
-    }
-    const result = await apiFetch(`/map-objects/${objectId}`, { method: 'GET' });
-    const p = join(dir, 'raw.png');
-    if (result.image?.base64) {
-      saveBase64Png(p, result.image.base64);
-      savedFiles.push(p);
-    } else if (result.storage_url || result.image_url) {
-      writeFileSync(p, await downloadBinary(result.storage_url || result.image_url));
-      savedFiles.push(p);
-    } else {
-      throw new Error(`Unexpected map-object response keys: ${Object.keys(result).join(', ')}`);
-    }
+    await finishJob();
+    const result = await apiFetch(`/map-objects/${idSegment(objectId, 'object_id')}`, { method: 'GET' });
+    const image = result.image?.base64 ? result.image : (result.storage_url ?? result.image_url);
+    if (!image) throw new Error(`Unexpected map-object response keys: ${Object.keys(result).join(', ')}`);
+    await save(join(dir, 'raw.png'), image);
     extraMeta = { object_id: objectId };
-  } else if (mode === 'object-8dir') {
+  } else {
     const objectId = initial.object_id;
-    const job = await pollBackgroundJob(initial.background_job_id);
-    if (job.usage) {
-      usageRecords.push(job.usage);
-      recordUsage(rawDir, cacheKey, `${endpoint}:job`, job.usage);
-    }
-    const result = await apiFetch(`/objects/${objectId}`, { method: 'GET' });
-    const rotUrls = result.rotation_urls || result.rotations || {};
+    await finishJob();
+    const result = await apiFetch(`/objects/${idSegment(objectId, 'object_id')}`, { method: 'GET' });
     const rotFiles = {};
-    for (const [dirName, val] of Object.entries(rotUrls)) {
-      const p = join(dir, `dir_${dirName}.png`);
-      if (typeof val === 'string' && val.startsWith('http')) {
-        writeFileSync(p, await downloadBinary(val));
-        savedFiles.push(p);
-        rotFiles[dirName] = p;
-      } else if (val?.base64) {
-        saveBase64Png(p, val.base64);
-        savedFiles.push(p);
-        rotFiles[dirName] = p;
-      }
+    for (const [dirName, val] of Object.entries(result.rotation_urls || result.rotations || {})) {
+      if (val) rotFiles[dirName] = await save(keyedPath(dir, dirName, { prefix: 'dir_', suffix: '.png' }), val);
     }
     extraMeta = { object_id: objectId, rotations: rotFiles, rawKeys: Object.keys(result) };
-  } else {
-    throw new Error(`Unknown generateCached mode: ${mode}`);
   }
+  if (!savedFiles.length) throw new Error(`PixelLab ${mode} response for ${cacheKey} has no images`);
 
   const meta = {
     cacheKey,
     endpoint,
     mode,
+    requestHash: hash,
     createdAt: new Date().toISOString(),
     usage: usageRecords,
     files: savedFiles,
     ...extraMeta,
   };
-  writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+  writeJson(join(dir, 'meta.json'), meta);
+  rmSync(jobPath, { force: true });
   return meta;
 }
 
@@ -377,7 +470,7 @@ export function pngFileToApiImage(pngPath) {
 }
 
 // CLI entrypoint: `node tools/artgen/pixellab.mjs balance`
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, { positionals: true })) {
   const cmd = process.argv[2] || 'balance';
   if (cmd === 'balance') {
     const bal = await getBalance();

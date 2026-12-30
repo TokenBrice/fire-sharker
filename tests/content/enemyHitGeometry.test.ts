@@ -20,6 +20,8 @@ import {
   TABLE_PATH,
   checkTableStatus,
   measureEnemyArt,
+  parseEnemyHitboxRadii,
+  renderTable,
 } from '../../tools/simsize/enemyHitGeometry.mjs';
 
 const FX = 256;
@@ -65,6 +67,32 @@ describe('v0.8 R2 enemy hit geometry table', () => {
     const failed = checkTableStatus(current, mutated);
     expect(failed.ok).toBe(false);
     expect(failed.drift).toContain('enemy_missile_corvette');
+  });
+
+  it('tool --check rejects extra or missing trailing lines', () => {
+    const table = renderTable(measured);
+    expect(checkTableStatus(table, measured).ok).toBe(true);
+    expect(checkTableStatus(`${table}\n`, measured).ok).toBe(false);
+    expect(checkTableStatus(`${table}\n\n`, measured).ok).toBe(false);
+    expect(checkTableStatus(table.slice(0, -1), measured).ok).toBe(false);
+  });
+
+  it('reads the authored radius past nested objects, strings and comments', () => {
+    const src = `export const X = {
+  enemy_nested: {
+    id: 'enemy_nested',
+    name: 'Brace } in a string',
+    // brace } in a comment
+    drops: { table: { hitboxRadiusFx: 1 } },
+    hitboxRadiusFx: 2_560,
+  },
+  enemy_without_radius: {
+    id: 'enemy_without_radius',
+    drops: { hitboxRadiusFx: 5 },
+  },
+  enemy_flat: { id: 'enemy_flat', hitboxRadiusFx: 768 },
+};`;
+    expect(parseEnemyHitboxRadii(src)).toEqual({ enemy_nested: 2560, enemy_flat: 768 });
   });
 
   it('uses the tool\'s shot-hit factor (D5 band 40-45 %)', () => {

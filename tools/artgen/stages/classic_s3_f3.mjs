@@ -17,6 +17,7 @@ import { readPng, writePng } from '../../gfx/png.mjs';
 import { hexToRgb, oklabDistSq, rgbToOklab } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, normalizeShadowTint } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_FILE = join(REPO_ROOT, 'assets/palettes/classic_s3.json');
 const KIT_PNG = join(REPO_ROOT, 'assets/tiles/classic_s3/kit.png');
@@ -109,30 +110,32 @@ function radioMast(P, w, h) {
   return out;
 }
 
-const old = JSON.parse(readFileSync(PAL_FILE, 'utf8'));
-const { P, map } = newPalette(old);
-writeFileSync(PAL_FILE, `${JSON.stringify(P, null, 2)}\n`);
-const unique = new Set([P.shared.black, ...P.sea, ...P.vegetation, ...P.ground, ...Object.values(P.structures).flat()]);
-console.log(`palette: ${unique.size} unique colours; remap ${JSON.stringify(map)}`);
+if (isMain(import.meta.url, {})) {
+  const old = JSON.parse(readFileSync(PAL_FILE, 'utf8'));
+  const { P, map } = newPalette(old);
+  writeFileSync(PAL_FILE, `${JSON.stringify(P, null, 2)}\n`);
+  const unique = new Set([P.shared.black, ...P.sea, ...P.vegetation, ...P.ground, ...Object.values(P.structures).flat()]);
+  console.log(`palette: ${unique.size} unique colours; remap ${JSON.stringify(map)}`);
 
-const kit = readPng(KIT_PNG);
-console.log(`kit: ${remap(kit, SAND)} px`);
-writePng(KIT_PNG, kit);
-const water = readPng(WATER_PNG);
-console.log(`water: ${remap(water, BAR)} px`);
-writePng(WATER_PNG, water);
+  const kit = readPng(KIT_PNG);
+  console.log(`kit: ${remap(kit, SAND)} px`);
+  writePng(KIT_PNG, kit);
+  const water = readPng(WATER_PNG);
+  console.log(`water: ${remap(water, BAR)} px`);
+  writePng(WATER_PNG, water);
 
-const manifest = JSON.parse(readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'));
-const sheet = normalizeShadowTint(readPng(join(LM_DIR, manifest.image)));
-console.log(`landmarks: ${remap(sheet, map)} px`);
-const mast = manifest.sprites.find((s) => s.id === 'v8p_lm_s3_radio_mast');
-const m = radioMast(P, mast.w, mast.h);
-for (let y = 0; y < mast.h; y++) sheet.data.set(m.data.subarray(y * mast.w * 4, (y + 1) * mast.w * 4), ((mast.y + y) * sheet.width + mast.x) * 4);
-for (const s of manifest.sprites) {
-  const set = new Set();
-  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const o = ((s.y + y) * sheet.width + s.x + x) * 4; if (sheet.data[o + 3] === 255) set.add(hexOf(sheet.data[o], sheet.data[o + 1], sheet.data[o + 2])); }
-  s.colors = set.size;
+  const manifest = JSON.parse(readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'));
+  const sheet = normalizeShadowTint(readPng(join(LM_DIR, manifest.image)));
+  console.log(`landmarks: ${remap(sheet, map)} px`);
+  const mast = manifest.sprites.find((s) => s.id === 'v8p_lm_s3_radio_mast');
+  const m = radioMast(P, mast.w, mast.h);
+  for (let y = 0; y < mast.h; y++) sheet.data.set(m.data.subarray(y * mast.w * 4, (y + 1) * mast.w * 4), ((mast.y + y) * sheet.width + mast.x) * 4);
+  for (const s of manifest.sprites) {
+    const set = new Set();
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const o = ((s.y + y) * sheet.width + s.x + x) * 4; if (sheet.data[o + 3] === 255) set.add(hexOf(sheet.data[o], sheet.data[o + 1], sheet.data[o + 2])); }
+    s.colors = set.size;
+  }
+  manifest.generator = 'tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded) + tools/artgen/stages/classic_s3_f3.mjs (palette fold, sand, mast wires)';
+  writePng(join(LM_DIR, manifest.image), sheet);
+  writeFileSync(join(LM_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
 }
-manifest.generator = 'tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded) + tools/artgen/stages/classic_s3_f3.mjs (palette fold, sand, mast wires)';
-writePng(join(LM_DIR, manifest.image), sheet);
-writeFileSync(join(LM_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);

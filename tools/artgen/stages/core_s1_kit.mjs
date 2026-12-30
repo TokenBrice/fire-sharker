@@ -8,8 +8,11 @@ import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { CS1_RAW } from './core_s1_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const PAL_PATH = 'assets/palettes/core_s1.json';
+
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
 const K = P.shared.black;
 const PINE = P.foliage.slice(0, 6);    // [0..5] deep cool blue-green spruce/pine
@@ -398,4 +401,5 @@ if (previewIdx >= 0 && process.argv[previewIdx + 1]) {
     });
     writePng(join(dir, `${key}-raw-2x.png`), scaleNearest(strip, 2));
   }
+}
 }

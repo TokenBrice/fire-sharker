@@ -27,6 +27,9 @@ import {
   fullMesh, hullDecals, hullMesh, outerMesh, podAt, sweepOf, type Variant,
 } from './units/bossS6/ship.ts';
 import { skyImage } from './units/bossS6/sky.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { flags: ['--parts', '--pylons'], values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s6-boss');
@@ -224,7 +227,6 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: Hh, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-const isMain = import.meta.url === `file://${process.argv[1]}`;
 
 /** A study magenta enemy bullet (white core, dark rim), the same signature the game uses. */
 function bullet(img: Img, x: number, y: number, r = 4): void {
@@ -258,7 +260,7 @@ function studyScene(v: Variant): { scene: Img; sil: Img; grey: Img } {
   return { scene, sil, grey: greyscale(scene) };
 }
 
-if (isMain && process.argv.includes('--studies')) {
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   mkdirSync(out, { recursive: true });
   const st = (['A', 'B', 'C'] as const).map((v) => studyScene(v));
@@ -268,7 +270,7 @@ if (isMain && process.argv.includes('--studies')) {
   console.log('studies ->', out);
 }
 
-if (isMain && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -349,7 +351,7 @@ function sceneOf(state: State, k: number, byId: Map<string, BuildItem>): Img {
   return img;
 }
 
-if (isMain && process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   mkdirSync(out, { recursive: true });
   const { items } = buildItems();

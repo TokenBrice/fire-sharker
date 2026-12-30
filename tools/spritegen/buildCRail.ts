@@ -12,6 +12,9 @@ import { encodePng } from '../gfx/png.mjs';
 import { render, type Frame } from './render.ts';
 import { dirRotation } from './units/s2/parts.ts';
 import { ROSTER } from './units/c/roster.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/c-rail');
@@ -53,7 +56,7 @@ export function buildItems(): { items: Out[]; dirSets: { base: string; count: nu
   return { items, dirSets };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (MAIN) {
   const { items, dirSets } = buildItems();
   const SHEET_W = 512, GAP = 1;
   let x = 0, y = 0, rowH = 0;

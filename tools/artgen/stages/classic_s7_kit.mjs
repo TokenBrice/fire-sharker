@@ -14,6 +14,7 @@ import {
   removeOrphanPixels,
 } from '../clean.mjs';
 import { DEFAULT_RAW_DIR } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s7.json'), 'utf8'));
@@ -27,6 +28,7 @@ const K = PAL.shared.black;
 const GRASS_PAL = buildPaletteEntries([GR[0], GR[1], GR[2], GR[3]]);
 const CANOPY_PAL = buildPaletteEntries([K, ...GR]);
 
+if (isMain(import.meta.url, { values: ['--preview'] })) { // body not indented, to keep blame on this one-off script
 const meta = JSON.parse(readFileSync(join(RAW, 'meta.json'), 'utf8'));
 const bit = (v) => (v === 'upper' ? 1 : 0);
 
@@ -109,4 +111,5 @@ if (prevIdx !== -1 && process.argv[prevIdx + 1]) {
   const dir = resolve(process.argv[prevIdx + 1]);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'kit-4x.png'), encodePng(scaleNearest(sheet, 4)));
+}
 }

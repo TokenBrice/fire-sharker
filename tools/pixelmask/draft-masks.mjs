@@ -8,7 +8,9 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isMain } from '../gfx/cli.mjs';
 
+if (isMain(import.meta.url)) { // body not indented, to keep blame on this one-off script
 const specPath = resolve(process.argv[2]);
 const spec = (await import(pathToFileURL(specPath).href)).default;
 const outDir = resolve(dirname(specPath), '..');
@@ -87,4 +89,5 @@ for (const [suffix, deg] of spec.angles ?? [['m00', 0], ['m01', 22.5], ['m02', 4
   }
   writeFileSync(p, text);
   console.log(`${p}\n${rows.join('\n')}\n`);
+}
 }

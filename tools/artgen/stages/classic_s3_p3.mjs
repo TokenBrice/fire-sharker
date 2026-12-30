@@ -11,6 +11,7 @@ import { hexToRgb } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s3.json'), 'utf8'));
 const K = P.shared.black;
@@ -351,6 +352,8 @@ function coralArchIslet() {
 
 // ── Repack assets/sprites/classic_s3-landmarks ───────────────────────────────────────────────────────────────────
 const LM_DIR = join(REPO_ROOT, 'assets/sprites/classic_s3-landmarks');
+
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 const oldMan = JSON.parse(readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'));
 const oldImg = readPng(join(LM_DIR, oldMan.image));
 
@@ -427,3 +430,4 @@ const manifest = {
 writePng(join(LM_DIR, 'landmarks.png'), sheet);
 writeFileSync(join(LM_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
 console.log(manifest.sprites.map((s) => `${s.id} ${s.w}x${s.h} ${s.colors}c`).join('\n'));
+}

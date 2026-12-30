@@ -3,16 +3,15 @@
 //
 // Builds all Gatekeeper NB3 structural plates (from committed 1x `nb3_sources/` offline, or snapped from
 // gitignored `agents/graphics-review/nb3-raw/core-s9/boss/` via `--from-raw`), surgical diff-scar tiers,
-// diagonal-split livery-preserving wreck + 3 detached chunks, full VFX kit (including 6-frame fire/smoke/soot),
-// and the 64x40 S1-S6 framed Gatekeeper tactical dossier.
+// diagonal-split livery-preserving wreck + 3 detached chunks, and the full VFX kit (including 6-frame fire/smoke/soot).
+// The 64x40 dossier belongs to `tools/spritegen/buildCoreBossDossiers7to10.ts`.
 //
 // Zero edits to `tools/spritegen/units/bossS7/*`; imports read-only VFX helpers from `bossS7/damage.ts`.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { encodePng, readPng, scaleNearest } from '../../../gfx/png.mjs';
-import { buildPaletteEntries, countOrphanPixels, hexToRgb, loadPaletteFile, oklabDistSq, rgbToHex, rgbToOklab } from '../../../artgen/clean.mjs';
+import { buildPaletteEntries, hexToRgb, loadPaletteFile, rgbToHex, rgbToOklab } from '../../../artgen/clean.mjs';
 import {
   auditAsset,
   cropRect,
@@ -44,9 +43,6 @@ export const PACK_DIR = resolve(REPO_ROOT, 'assets/sprites/core-s9-boss');
 export const NB3_SOURCES_DIR = join(PACK_DIR, 'nb3_sources');
 const RAW_BOSS_DIR = join(NB3_RAW_ROOT, 'core-s9/boss');
 const QA_DIR = join(NB3_RAW_ROOT, 'core-s9/qa');
-
-export const DOSSIER_SRC_PATH = resolve(REPO_ROOT, 'assets/ui/bosses/sources/dossier_boss_s9_aegis_monolith.png');
-export const DOSSIER_OUT_PATH = resolve(REPO_ROOT, 'assets/ui/bosses/dossier_boss_s9_aegis_monolith.png');
 
 const UNITS = loadPaletteFile(join(REPO_ROOT, 'assets/palettes/units.json')) as Record<string, unknown>;
 const OUTLINE = (UNITS.shared as { outline: string }).outline.toLowerCase(); // #0b0d1a
@@ -943,7 +939,7 @@ function fire6(k: number): Frame {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Offline Deterministic Pack Builder + Gatekeeper 64x40 Tactical Dossier
+// Offline Deterministic Pack Builder
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function buildGatekeeperPack(): {
@@ -1053,323 +1049,7 @@ export function buildGatekeeperPack(): {
   return { items, dirSets: [], sourceImgs };
 }
 
-/**
- * Build the 64x40 S1-S6 exact tactical dossier for **The Gatekeeper** (full-width modular bastion with
- * sliding blast-wall slabs, side-trench rail carriages, iron portcullis & central piston reactor keep).
- */
-export function buildGatekeeperDossier(sourceImgs: Map<string, Img>): {
-  srcPng: Uint8Array;
-  outPng: Uint8Array;
-  audit: { uniqueColors: number; orphans: number; bossPx: number; forbiddenMagenta: number; semiAlphaPixels: number };
-} {
-  const W = 64, H = 40;
-  const SCOPE_BASE = '#11151e';
-  const GRID_COL = '#1a2030';
-  const RIM_HI = '#38445a';
-  const RIM_LO = '#1a2030';
-  const TICK_COL = '#252c39';
-  const RETICLE_RED = '#e2483a';
-  const SAFE_X0 = 7, SAFE_X1 = 56, SAFE_Y0 = 5, SAFE_Y1 = 34;
-
-  // Compose Gatekeeper arena formation on high-res 250x140 canvas directly from our NB3 plates!
-  const CW = 250, CH = 140;
-  const comp = new Uint8Array(CW * CH * 4);
-  const blitComp = (img: Img, cx: number, cy: number) => {
-    const ox = Math.round(cx - img.width / 2);
-    const oy = Math.round(cy - img.height / 2);
-    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
-      const so = (y * img.width + x) * 4;
-      if (img.data[so + 3]! < 128) continue;
-      const dx = ox + x, dy = oy + y;
-      if (dx < 0 || dy < 0 || dx >= CW || dy >= CH) continue;
-      const doff = (dy * CW + dx) * 4;
-      comp[doff] = img.data[so]!; comp[doff + 1] = img.data[so + 1]!; comp[doff + 2] = img.data[so + 2]!; comp[doff + 3] = 255;
-    }
-  };
-
-  // Full-width modular bastion composition:
-  //  - Upper steel walkway bars connecting left/right side rail carriages to central vault
-  for (let y = 42; y <= 62; y++) for (let x = 28; x <= 222; x++) {
-    const doff = (y * CW + x) * 4;
-    const c = hexToRgb(y < 46 || y > 58 ? '#252c39' : '#414a5a');
-    comp[doff] = c[0]!; comp[doff + 1] = c[1]!; comp[doff + 2] = c[2]!; comp[doff + 3] = 255;
-  }
-  blitComp(sourceImgs.get('v8b_s9_portcullis_leaf_closed')!, 74, 52);
-  blitComp(sourceImgs.get('v8b_s9_portcullis_leaf_closed')!, 176, 52);
-  blitComp(sourceImgs.get('v8b_s9_reactor_vault')!, 125, 58);
-  blitComp(sourceImgs.get('v8b_s9_piston_core_2')!, 125, 58);
-  blitComp(sourceImgs.get('v8b_s9_rail_carriage')!, 28, 66);
-  blitComp(sourceImgs.get('v8b_s9_rail_carriage')!, 222, 66);
-  blitComp(sourceImgs.get('v8b_s9_blast_wall_slab')!, 84, 114);
-  blitComp(sourceImgs.get('v8b_s9_blast_wall_slab')!, 166, 114);
-
-  // Measure tight bounding box of composed Gatekeeper formation
-  let minX = CW, maxX = 0, minY = CH, maxY = 0;
-  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
-    if (comp[(y * CW + x) * 4 + 3]! >= 128) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-  }
-
-  // Exact S1-S6 tactical scope background
-  const colors = new Array<string>(W * H);
-  const cxW = W >> 1, cyH = H >> 1;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const isVignette = y <= 5 || y >= H - 6 || x <= 4 || x >= W - 5;
-    let col = isVignette ? OUTLINE : SCOPE_BASE;
-    if (!isVignette && ((x - cxW) % 12 === 0 || (y - cyH) % 10 === 0)) col = GRID_COL;
-    if (y === cyH && (x === 3 || x === 4 || x === W - 4 || x === W - 5)) col = TICK_COL;
-    colors[y * W + x] = col;
-  }
-
-  // Fit inside safe inset leaving 1px outline margin inside [7..56] x [5..34]
-  const DOSSIER_BOSS_PAL = [
-    '#252c39', '#414a5a', '#677284', '#a2adbb', // gunmetal bastion
-    '#946d2e', '#c99c46', '#f0c020',            // brass & hazard chevron gold
-    '#e0821c', '#fff0a8', '#22b4e0', '#b8f6ff', // piston core amber & spotlight/coil cyan
-  ].map((h) => ({ hex: h, lab: rgbToOklab(...hexToRgb(h)) }));
-
-  const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  const maxFitW = (SAFE_X1 - SAFE_X0 + 1) - 2; // 48
-  const maxFitH = (SAFE_Y1 - SAFE_Y0 + 1) - 2; // 28
-  const scale = Math.max(bw / maxFitW, bh / maxFitH);
-  const midSrcX = (minX + maxX + 1) / 2, midSrcY = (minY + maxY + 1) / 2;
-  const dstCx = (SAFE_X0 + SAFE_X1) / 2, dstCy = (SAFE_Y0 + SAFE_Y1) / 2;
-
-  const bossMask = new Uint8Array(W * H);
-  for (let y = SAFE_Y0 + 1; y <= SAFE_Y1 - 1; y++) {
-    for (let x = SAFE_X0 + 1; x <= SAFE_X1 - 1; x++) {
-      const sx0 = midSrcX + (x - dstCx - 0.5) * scale;
-      const sy0 = midSrcY + (y - dstCy - 0.5) * scale;
-      const xStart = Math.max(0, Math.floor(sx0));
-      const xEnd = Math.min(CW, Math.ceil(sx0 + scale));
-      const yStart = Math.max(0, Math.floor(sy0));
-      const yEnd = Math.min(CH, Math.ceil(sy0 + scale));
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let j = yStart; j < yEnd; j++) for (let k = xStart; k < xEnd; k++) {
-        const p = (j * CW + k) * 4;
-        if (comp[p + 3]! < 128) continue;
-        r += comp[p]! ** 2; g += comp[p + 1]! ** 2; b += comp[p + 2]! ** 2; n++;
-      }
-      const area = Math.max(1, (xEnd - xStart) * (yEnd - yStart));
-      if (n < area * 0.30) continue;
-      const idx = y * W + x;
-      bossMask[idx] = 1;
-      const boost = (v: number) => Math.min(255, Math.sqrt(v / n) * 1.1);
-      const lab = rgbToOklab(boost(r), boost(g), boost(b));
-      let best = DOSSIER_BOSS_PAL[0]!.hex, bestD = Infinity;
-      for (const c of DOSSIER_BOSS_PAL) {
-        const d = oklabDistSq(lab, c.lab, 0.95);
-        if (d < bestD) { best = c.hex; bestD = d; }
-      }
-      colors[idx] = best;
-    }
-  }
-
-  // Crisp 1px #0b0d1a outline strictly inside SAFE box
-  for (let y = SAFE_Y0 + 1; y <= SAFE_Y1 - 1; y++) for (let x = SAFE_X0 + 1; x <= SAFE_X1 - 1; x++) {
-    if (!bossMask[y * W + x]) continue;
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < SAFE_X0 || nx > SAFE_X1 || ny < SAFE_Y0 || ny > SAFE_Y1) continue;
-      if (!bossMask[ny * W + nx]) colors[ny * W + nx] = OUTLINE;
-    }
-  }
-
-  // Crisp Gatekeeper iconographic accents inside silhouette:
-  //  - Central blazing piston core emblem at (31..32, 16..18)
-  //  - Twin spotlight cyan dots on foreground sliding blast-wall slabs
-  //  - Crisp yellow hazard chevron ticks on foreground blast walls
-  const stamp = (x: number, y: number, w: number, h: number, hx: string) => {
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) {
-      if (i < SAFE_X0 + 1 || i > SAFE_X1 - 1 || j < SAFE_Y0 + 1 || j > SAFE_Y1 - 1) continue;
-      colors[j * W + i] = hx;
-      bossMask[j * W + i] = 1;
-    }
-  };
-  stamp(29, 15, 6, 6, OUTLINE);
-  stamp(30, 16, 4, 4, '#e0821c');
-  stamp(31, 17, 2, 2, '#fff0a8');
-  // Twin blast-wall spotlight emitters & chevron bumper bars
-  stamp(22, 27, 3, 2, '#22b4e0');
-  stamp(23, 27, 2, 1, '#b8f6ff');
-  stamp(39, 27, 3, 2, '#22b4e0');
-  stamp(40, 27, 2, 1, '#b8f6ff');
-  for (const bx of [19, 25, 35, 41]) {
-    stamp(bx, 31, 4, 1, '#f0c020');
-  }
-
-  const locked = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL, RIM_HI, RETICLE_RED, '#e0821c', '#fff0a8', '#22b4e0', '#f0c020']);
-  const capColors = (arr: string[], maxC: number) => {
-    for (;;) {
-      const counts = new Map<string, number>();
-      for (const c of arr) counts.set(c, (counts.get(c) ?? 0) + 1);
-      if (counts.size <= maxC) return;
-      let rare = '', rareN = Infinity;
-      for (const [h, n] of counts) {
-        if (locked.has(h)) continue;
-        if (n < rareN || (n === rareN && h < rare)) { rare = h; rareN = n; }
-      }
-      if (!rare) return;
-      const rLab = rgbToOklab(...hexToRgb(rare));
-      let best = OUTLINE, bestD = Infinity;
-      for (const h of counts.keys()) {
-        if (h === rare) continue;
-        const d = oklabDistSq(rLab, rgbToOklab(...hexToRgb(h)), 1.0);
-        if (d < bestD || (d === bestD && h < best)) { best = h; bestD = d; }
-      }
-      for (let i = 0; i < arr.length; i++) if (arr[i] === rare) arr[i] = best;
-    }
-  };
-  const scrubDossierOrphans = (arr: string[], prot: Uint8Array) => {
-    for (let pass = 0; pass < 12; pass++) {
-      let changed = 0;
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        const i = y * W + x;
-        if (prot[i]) continue;
-        const c = arr[i]!;
-        const nbs: number[] = [];
-        if (x > 0) nbs.push(i - 1);
-        if (x < W - 1) nbs.push(i + 1);
-        if (y > 0) nbs.push(i - W);
-        if (y < H - 1) nbs.push(i + W);
-        if (nbs.some((j) => arr[j] === c)) continue;
-        const votes = new Map<string, number>();
-        for (const j of nbs) votes.set(arr[j]!, (votes.get(arr[j]!) ?? 0) + 1);
-        let best = c, bestN = -1;
-        for (const [k, v] of votes) {
-          if (v > bestN || (v === bestN && k < best)) { best = k; bestN = v; }
-        }
-        if (best !== c) { arr[i] = best; changed++; }
-      }
-      if (!changed) break;
-    }
-  };
-
-  const consolidateIslands = (arr: string[], bgSet: Set<string>, protSet: Set<string>, maxArea = 3, passes = 4) => {
-    for (let pass = 0; pass < passes; pass++) {
-      const vis = new Uint8Array(W * H);
-      let changed = 0;
-      for (let start = 0; start < W * H; start++) {
-        if (vis[start]) continue;
-        const c = arr[start]!;
-        const comp: number[] = [start];
-        vis[start] = 1;
-        for (let h = 0; h < comp.length; h++) {
-          const i = comp[h]!;
-          const x = i % W, y = (i - x) / W;
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            const nx = x + dx, ny = y + dy;
-            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-            const ni = ny * W + nx;
-            if (!vis[ni] && arr[ni] === c) { vis[ni] = 1; comp.push(ni); }
-          }
-        }
-        if (comp.length > maxArea || protSet.has(c)) continue;
-        const nbrs = new Map<string, number>();
-        const allNbrs = new Map<string, number>();
-        for (const i of comp) {
-          const x = i % W, y = (i - x) / W;
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            const nx = x + dx, ny = y + dy;
-            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-            const nh = arr[ny * W + nx]!;
-            if (nh === c) continue;
-            allNbrs.set(nh, (allNbrs.get(nh) ?? 0) + 1);
-            if (!bgSet.has(nh)) nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
-          }
-        }
-        const pool = nbrs.size > 0 ? nbrs : allNbrs;
-        if (pool.size === 0) continue;
-        let best = c, bestN = -1;
-        for (const [nh, cnt] of pool) {
-          if (cnt > bestN || (cnt === bestN && nh < best)) { best = nh; bestN = cnt; }
-        }
-        if (best !== c) {
-          for (const i of comp) arr[i] = best;
-          changed++;
-        }
-      }
-      if (changed === 0) break;
-    }
-  };
-
-  capColors(colors, 14);
-  const dossierBgSet = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL]);
-  const dossierProtSet = new Set([...dossierBgSet, '#e0821c', '#fff0a8', '#22b4e0', '#b8f6ff', '#f0c020']);
-  consolidateIslands(colors, dossierBgSet, dossierProtSet, 3, 4);
-  const bgProt = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1) bgProt[y * W + x] = 1;
-  }
-  scrubDossierOrphans(colors, bgProt);
-  const srcColors = colors.slice();
-
-  // Apply exact S1-S6 frame + crimson targeting L-brackets
-  const outColors = srcColors.slice();
-  const frameProt = new Uint8Array(W * H);
-  const putF = (x: number, y: number, col: string) => {
-    const i = y * W + x;
-    outColors[i] = col;
-    frameProt[i] = 1;
-  };
-  for (let x = 0; x < W; x++) { putF(x, 0, OUTLINE); putF(x, H - 1, OUTLINE); }
-  for (let y = 0; y < H; y++) { putF(0, y, OUTLINE); putF(W - 1, y, OUTLINE); }
-  for (let x = 1; x < W - 1; x++) { putF(x, 1, RIM_HI); putF(x, H - 2, RIM_LO); }
-  for (let y = 1; y < H - 1; y++) { putF(1, y, RIM_HI); putF(W - 2, y, RIM_LO); }
-  const brackets = [
-    [[3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [3, 5]],
-    [[W - 4, 3], [W - 5, 3], [W - 6, 3], [W - 7, 3], [W - 4, 4], [W - 4, 5]],
-    [[3, H - 4], [4, H - 4], [5, H - 4], [6, H - 4], [3, H - 5], [3, H - 6]],
-    [[W - 4, H - 4], [W - 5, H - 4], [W - 6, H - 4], [W - 7, H - 4], [W - 4, H - 5], [W - 4, H - 6]],
-  ] as const;
-  for (const pts of brackets) for (const [bx, by] of pts) putF(bx, by, RETICLE_RED);
-
-  capColors(outColors, 16);
-  scrubDossierOrphans(outColors, frameProt);
-
-  const toImg = (arr: readonly string[]): Img => {
-    const d = new Uint8Array(W * H * 4);
-    for (let i = 0; i < W * H; i++) {
-      const rgb = hexToRgb(arr[i]!);
-      d[i * 4] = rgb[0]!; d[i * 4 + 1] = rgb[1]!; d[i * 4 + 2] = rgb[2]!; d[i * 4 + 3] = 255;
-    }
-    return { width: W, height: H, data: d };
-  };
-  const srcImg = toImg(srcColors);
-  const outImg = toImg(outColors);
-  const bgCols = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL, RIM_HI, RETICLE_RED]);
-  let bossPx = 0;
-  for (let y = 2; y <= H - 3; y++) for (let x = 2; x <= W - 3; x++) {
-    const c = outColors[y * W + x]!;
-    if (!bgCols.has(c)) {
-      if (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1) {
-        throw new Error(`Gatekeeper dossier pixel (${x},${y}) violates safe inset [7..56]x[5..34]`);
-      }
-      bossPx++;
-    }
-  }
-  const aOut = auditAsset(outImg);
-  if (aOut.uniqueColors > 16 || aOut.orphans > 0 || aOut.forbiddenMagenta > 0 || aOut.semiAlphaPixels > 0 || bossPx <= 400) {
-    throw new Error(`Gatekeeper dossier failed audit: ${JSON.stringify({ ...aOut, bossPx })}`);
-  }
-  return {
-    srcPng: encodePng(srcImg),
-    outPng: encodePng(outImg),
-    audit: {
-      uniqueColors: aOut.uniqueColors,
-      orphans: aOut.orphans,
-      bossPx,
-      forbiddenMagenta: aOut.forbiddenMagenta,
-      semiAlphaPixels: aOut.semiAlphaPixels,
-    },
-  };
-}
-
-export function writeGatekeeperQa(sheet: Img, dossierImg: Img): void {
+export function writeGatekeeperQa(sheet: Img): void {
   mkdirSync(QA_DIR, { recursive: true });
   const up = scaleNearest(sheet, 2);
   const bg = new Uint8Array(up.width * up.height * 4);
@@ -1383,7 +1063,6 @@ export function writeGatekeeperQa(sheet: Img, dossierImg: Img): void {
     }
   }
   writeFileSync(join(QA_DIR, 'core_s9_boss_2x.png'), encodePng({ width: up.width, height: up.height, data: bg }));
-  writeFileSync(join(QA_DIR, 'dossier_s9_4x.png'), encodePng(scaleNearest(dossierImg, 4)));
 }
 
 export function auditGatekeeperItems(items: readonly BuildItem[]): {

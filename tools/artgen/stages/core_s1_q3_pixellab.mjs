@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance } from '../pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 export const CS1_Q3_RAW = join(DEFAULT_RAW_DIR, 'core_s1_q3');
 const Q3_S1_BUDGET = 120;
@@ -67,7 +68,7 @@ function spentSoFar() {
   return n;
 }
 
-if (process.argv[1] && process.argv[1].endsWith('core_s1_q3_pixellab.mjs')) {
+if (isMain(import.meta.url, { positionals: true })) {
   mkdirSync(CS1_Q3_RAW, { recursive: true });
   const only = process.argv.slice(2);
   for (const job of JOBS) {

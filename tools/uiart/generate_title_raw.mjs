@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, generateCached, getBalance, REPO_ROOT } from '../artgen/pixellab.mjs';
+import { isMain } from '../gfx/cli.mjs';
 
 const RAW_DIR = join(DEFAULT_RAW_DIR, 'g9-title');
 const PAL_JSON = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/ui/title/palette.json'), 'utf8'));
@@ -142,12 +143,14 @@ async function runJobs(jobs, rawDir = RAW_DIR) {
   console.log(`Ending balance: ${b1.subscription.generations.toFixed(1)} gens (used this run: ${used.toFixed(1)} gens, USD: $${b1.credits.usd})`);
 }
 
-const mode = process.argv[2] || 'batch1';
-if (mode === 'batch1' || mode === 'all') {
-  await runJobs(BATCH1);
-} else if (mode === 'q1_smoke') {
-  await runJobs(BATCH_Q1_SMOKE, join(DEFAULT_RAW_DIR, 'q1-title'));
-} else {
-  console.error(`Unknown batch: ${mode}`);
-  process.exit(1);
+if (isMain(import.meta.url)) {
+  const mode = process.argv[2] || 'batch1';
+  if (mode === 'batch1' || mode === 'all') {
+    await runJobs(BATCH1);
+  } else if (mode === 'q1_smoke') {
+    await runJobs(BATCH_Q1_SMOKE, join(DEFAULT_RAW_DIR, 'q1-title'));
+  } else {
+    console.error(`Unknown batch: ${mode}`);
+    process.exit(1);
+  }
 }

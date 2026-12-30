@@ -35,6 +35,7 @@ import {
 } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { Q4_CS6_RAW } from './core_s6_q4_pixellab.mjs';
+import { isMain } from '../../gfx/cli.mjs';
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s6.json'), 'utf8'));
 const K = P.shared.black;
@@ -47,6 +48,7 @@ const AMBER = P.citadel.slice(9, 11);
 const OUT_DIR = join(REPO_ROOT, 'assets/sprites/core_s6-landmarks');
 const PREFIX = 'v8p_lm_cs6_';
 
+if (isMain(import.meta.url, {})) { // body not indented, to keep blame on this one-off script
 // Snapshot existing committed sheet BEFORE overwriting so preserved sprites stay 100% idempotent across reruns.
 const prevManifest = JSON.parse(readFileSync(join(OUT_DIR, 'manifest.json'), 'utf8'));
 const prevSheet = readPng(join(OUT_DIR, prevManifest.image));
@@ -344,3 +346,4 @@ writePng(join(PREVIEW_DIR, 'core_s6-landmarks-3x.png'), scaleNearest(prev, 3));
 
 console.log(`Built ${sprites.length} core_s6 landmarks (${sheetW}x${sheetH}, sha256=${imageSha256.slice(0, 12)})`);
 for (const s of sprites) console.log(`  ${s.id}: ${s.w}x${s.h}, ${s.colors} cols`);
+}

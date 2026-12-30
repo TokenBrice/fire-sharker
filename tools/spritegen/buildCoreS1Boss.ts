@@ -26,6 +26,9 @@ import {
   aaMesh, coreMesh, shutterMesh, turretMesh, turretWreckMesh, type TurretKey,
 } from './units/bossS1/parts.ts';
 import { BX, BY, studyScene } from './units/bossS1/studies.ts';
+import { isMain } from '../gfx/cli.mjs';
+
+const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s1-boss');
@@ -175,9 +178,8 @@ export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Ui
   return { png: encodePng({ width: sheetW, height: H, data }), placed: items.map((it) => byItem.get(it)!) };
 }
 
-const main = import.meta.url === `file://${process.argv[1]}`;
-
-if (main && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+/** The pack before its NB3 overlays, exactly as the build writes it. */
+export function buildPack(): { png: Uint8Array; manifestText: string; count: number } {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = {
@@ -191,13 +193,19 @@ if (main && !process.argv.includes('--studies') && !process.argv.includes('--she
       silhouette: it.silhouette, tags: it.tags, ...(it.replaces ? { replaces: it.replaces } : {}), ...(it.extra ?? {}),
     })),
   };
-  mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, count: items.length };
 }
 
-if (main && process.argv.includes('--studies')) {
+
+if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
+  const { png, manifestText, count } = buildPack();
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(resolve(OUT_DIR, 'sheet.png'), png);
+  writeFileSync(resolve(OUT_DIR, 'manifest.json'), manifestText);
+  console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
+}
+
+if (MAIN && process.argv.includes('--studies')) {
   const out = process.argv[process.argv.indexOf('--studies') + 1]!;
   const a = studyScene('A'), b = studyScene('B'), p = studyScene('A', 'plate');
   writePng(`${out}/studies-A-B-1x.png`, row([a.sil, a.scene, greyscale(a.scene), b.sil, b.scene, greyscale(b.scene), p.scene], 6));
@@ -242,7 +250,7 @@ function sceneOf(state: State, k: number, byId: Map<string, BuildItem>, kind: 'v
   return g;
 }
 
-if (main && process.argv.includes('--sheet')) {
+if (MAIN && process.argv.includes('--sheet')) {
   const out = process.argv[process.argv.indexOf('--sheet') + 1]!;
   const { items } = buildItems();
   const byId = new Map(items.map((i) => [i.id, i]));
