@@ -131,8 +131,6 @@ export interface RawBakedSprite {
 export interface CoreBakeOptions {
   /** Include the v0.8 1× FX sprites (default `true`). */
   readonly includeV8Fx?: boolean;
-  /** Accepted for older callers and ignored: normal maps are no longer baked. */
-  readonly includeNormals?: false;
 }
 
 const coreSpritesCache = new Map<boolean, ReadonlyMap<SpriteId, RawBakedSprite>>();

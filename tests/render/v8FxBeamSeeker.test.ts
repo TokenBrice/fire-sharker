@@ -60,7 +60,7 @@ import { stepWorld } from '@sim/step';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 
 const sprites = bakeV8FxSprites1x();
-const baked = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+const baked = bakeCoreSprites({ includeV8Fx: true });
 
 function shot(overrides: Partial<PlayerShotSlot>): PlayerShotSlot {
   return {

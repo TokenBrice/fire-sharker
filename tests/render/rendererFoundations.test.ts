@@ -527,7 +527,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       trainBaked.set(raw.id, raw);
     }
 
-    const hybrid = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(bakeCoreSprites());
     try {
       hybrid.mountSectorPack('sec_1_emerald_foothills', trainBaked);
       for (const id of trainBaked.keys()) {
@@ -1955,7 +1955,7 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
     for (let f = 0; f < 4; f++) {
       expect(isRuntimeEmissiveSpriteId(`v8_fx_spread_burst_${f}`)).toBe(true);
     }
-    const atlas = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
+    const atlas = createHybridSpriteAtlas(bakeCoreSprites());
     try {
       for (let f = 0; f < 4; f++) {
         expect(atlas.entry(`v8_fx_spread_burst_${f}`).emissiveTexture, `v8_fx_spread_burst_${f}`).not.toBeNull();
@@ -2036,8 +2036,8 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
     p.podPosX[0] = 100 * FX_SCALE;
     p.podPosY[0] = 220 * FX_SCALE;
 
-    const baked = bakeCoreSprites({ includeNormals: false });
-    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const baked = bakeCoreSprites();
+    const atlas = createHybridSpriteAtlas(baked);
     const renderer = new PixiRenderer({ baked, latencyMarker: false });
     try {
       const view = renderer as unknown as {
@@ -2117,8 +2117,8 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
     const world = createWorldState(createV07WorldInit({
       contentHash: 0, seed: 11, mode: 'solo', sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_spread', null],
     }));
-    const baked = bakeCoreSprites({ includeNormals: false });
-    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const baked = bakeCoreSprites();
+    const atlas = createHybridSpriteAtlas(baked);
     const renderer = new PixiRenderer({ baked, latencyMarker: false });
     try {
       const view = renderer as unknown as {
@@ -2625,7 +2625,7 @@ it('applies pre-mount Foundry origins and restores an explicit zero on reset chu
     tileset: JSON.parse(readFileSync(resolve(__dirname, '../../assets/tiles/core_s3/tileset.json'), 'utf8')) as StageTilesetJson,
     map: JSON.parse(readFileSync(resolve(__dirname, '../../assets/maps/core_s3.json'), 'utf8')) as CoreStageMapJson,
   }) });
-  const renderer = new PixiRenderer({ baked: bakeCoreSprites({ includeNormals: false }) });
+  const renderer = new PixiRenderer({ baked: bakeCoreSprites() });
   try {
     await renderer.prepareSector(id, 1850, 1200);
     expect((renderer.getTerrainField() as CoreStageTileField)['foundryOrigin']).toBe(1200);

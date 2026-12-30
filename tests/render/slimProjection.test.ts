@@ -59,8 +59,8 @@ describe('Slim projection', () => {
       p.podPosY[k] = (200 + (k + 1) * 12) * FX_SCALE;
       p.podAimAng[k] = 768;
     }
-    const baked = bakeCoreSprites({ includeNormals: false });
-    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const baked = bakeCoreSprites();
+    const atlas = createHybridSpriteAtlas(baked);
     const renderer = new PixiRenderer({ baked, latencyMarker: false });
     try {
       const view = renderer as unknown as {
@@ -103,8 +103,8 @@ describe('Slim projection', () => {
     p.podPosY[0] = 360 * FX_SCALE; // > 356 -> triggers compact bottom-edge pip
     p.podAimAng[0] = 768; // straight up (aimRad = 0)
 
-    const baked = bakeCoreSprites({ includeNormals: false });
-    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const baked = bakeCoreSprites();
+    const atlas = createHybridSpriteAtlas(baked);
     const renderer = new PixiRenderer({ baked, latencyMarker: false });
     try {
       const sy = 1.5;
@@ -154,7 +154,7 @@ describe('Slim projection', () => {
       startWeaponLevel: 2,
       initialAutofire: [false, false],
     });
-    const baked = bakeCoreSprites({ includeNormals: false });
+    const baked = bakeCoreSprites();
     const stubPx = new Uint8ClampedArray(16 * 16 * 4).fill(255);
     baked.set('husk_tank_heavy', {
       id: 'husk_tank_heavy',
@@ -176,7 +176,7 @@ describe('Slim projection', () => {
       layer: 'L2_GroundUnits',
       pixelScale: 1,
     });
-    const atlas = createHybridSpriteAtlas(baked, { includeNormals: false });
+    const atlas = createHybridSpriteAtlas(baked);
     const renderer = new PixiRenderer({ baked, latencyMarker: false });
     try {
       const sy = 1.5;

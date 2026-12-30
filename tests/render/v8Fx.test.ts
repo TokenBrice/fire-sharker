@@ -435,8 +435,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
   });
 
   it('packs into the Hybrid Core Atlas with emissive glow textures inside the <= 64 MB VRAM budget', () => {
-    const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
-    const hybrid = createHybridSpriteAtlas(coreWithV8, { includeNormals: false });
+    const coreWithV8 = bakeCoreSprites({ includeV8Fx: true });
+    const hybrid = createHybridSpriteAtlas(coreWithV8);
     try {
       expect(hybrid.coreVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
       expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
@@ -651,7 +651,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     expect(frames.size).toBe(3);
 
     // Worst-case 2P Lv6 wpn_spread simulation with v8Art = true must stay strictly <= 50% (48,600 logical px)
-    const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    const coreWithV8 = bakeCoreSprites({ includeV8Fx: true });
     // v0.7 merge: launched through v0.7's `createV07WorldInit` (weapon-bound planes, registry-derived stats).
     const world = createWorldState(
       createV07WorldInit({
@@ -684,7 +684,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
 
   // p1: wave 7 polish invariants (Flamer solo peak <= 18% since v0.9 f1, side/tail fade, Spread Lv6 far-field fade)
   it('p1: keeps solo Lv6 Flamer peak playfield coverage <= 18%, draws flanks full to their tail fade, fades Spread Lv6 past 120 px', () => {
-    const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    const coreWithV8 = bakeCoreSprites({ includeV8Fx: true });
     const world = createWorldState(
       createV07WorldInit({
         contentHash: 0,

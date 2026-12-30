@@ -194,7 +194,7 @@ describe('v0.8 lazy per-stage pack map (Phase 6)', () => {
       ['legacy_boss', mk('legacy_boss', 30)],
       ['v8_boss', mk('v8_boss', 40)],
     ]);
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(core);
     try {
       hybrid.setAliases(new Map([['legacy_player', 'v8_player'], ['legacy_boss', 'v8_boss']]));
       // Before mounting sector, only the core alias is active
@@ -472,7 +472,7 @@ it('honours a sector sprite that disables its matching core silhouette', () => {
     id, width: 4, height: 4, pixelScale: 1, anchorX: 0.5, anchorY: 0.5,
     layer: 'L2_GroundUnits', silhouette: true, rgba: new Uint8ClampedArray(64).fill(255),
   };
-  const atlas = createHybridSpriteAtlas(new Map([[id, sprite]]), { includeNormals: false });
+  const atlas = createHybridSpriteAtlas(new Map([[id, sprite]]));
   try {
     expect(atlas.silhouette(id)).not.toBeNull();
     atlas.mountSectorPack('classic_s2', new Map([[id, { ...sprite, silhouette: false }]]));

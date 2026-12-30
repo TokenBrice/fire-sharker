@@ -1191,7 +1191,7 @@ async function bakeFx() {
   try {
     const fx = await vite.ssrLoadModule('/src/render/sprites/bakery/v8Fx.ts');
     const bakery = await vite.ssrLoadModule('/src/render/sprites/proceduralBakery.ts');
-    const all = new Map([...bakery.bakeCoreSprites({ includeNormals: false }), ...fx.bakeV8FxSprites1x()]);
+    const all = new Map([...bakery.bakeCoreSprites(), ...fx.bakeV8FxSprites1x()]);
     const take = (id) => {
       const s = all.get(id);
       const im = { width: s.width, height: s.height, data: new Uint8Array(s.rgba) };

@@ -95,7 +95,7 @@ if (isMain(import.meta.url)) {
     });
     try {
       const bakery = await vite.ssrLoadModule('/src/render/sprites/proceduralBakery.ts');
-      for (const [id, s] of bakery.bakeCoreSprites({ includeNormals: false })) baked.set(id, s);
+      for (const [id, s] of bakery.bakeCoreSprites()) baked.set(id, s);
     } finally {
       await vite.close();
     }

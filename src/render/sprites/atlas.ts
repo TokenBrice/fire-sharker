@@ -16,7 +16,7 @@
  */
 
 import { BufferImageSource, Rectangle, Texture } from 'pixi.js';
-import type { CoreBakeOptions, RawBakedSprite, SpriteId } from './proceduralBakery';
+import type { RawBakedSprite, SpriteId } from './proceduralBakery';
 import { isV8BeamSeekerEmissiveId } from './bakery/v8Fx'; // x1
 // a1: dev-only legacy sprite lookup audit helper
 import { isV8NativeSpriteId, LEGACY_AUDIT_LAYERS, type LegacyLookupRecord } from '../v8LegacyAudit';
@@ -970,10 +970,9 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   }
 }
 
-/** Create the runtime Hybrid Core + Lazy Sector Pack `SpriteAtlas` (the options argument is accepted and ignored). */
+/** Create the runtime Hybrid Core + Lazy Sector Pack `SpriteAtlas`. */
 export function createHybridSpriteAtlas<K extends string = SpriteId>(
   coreBaked: ReadonlyMap<K, AtlasBakedInput>,
-  _opts?: Pick<CoreBakeOptions, 'includeNormals'>,
 ): HybridSpriteAtlas {
   return new HybridPixiSpriteAtlas(coreBaked);
 }

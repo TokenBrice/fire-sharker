@@ -310,7 +310,7 @@ describe('wave4 x2 — D-098 Iron Bastion gunmetal+brass FX & Overhaul variants'
   });
 
   it('keeps Iron Bastion compact (lesson L4): Lv 6 solo mean coverage <= 9%, 2P Lv 6 inside the opaque-core budget', () => {
-    const core = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    const core = bakeCoreSprites({ includeV8Fx: true });
     const lv6 = coverage('wpn_flame', 6, false, true, core);
     const coop6 = coverage('wpn_flame', 6, true, true, core);
     const lv1 = coverage('wpn_flame', 1, false, true, core);

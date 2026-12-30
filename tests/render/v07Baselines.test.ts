@@ -66,8 +66,8 @@ function shelfCursorY(frames: Iterable<Rectangle>): number {
 
 describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy enemies/planes/2× shots)', () => {
   it('packs all 522 runtime code-painted Core sprites into 6.00 MiB (1 Albedo + 1 Silhouette + 1 Emissive, 0 Normals)', () => {
-    const core = bakeCoreAtlasSprites({ includeNormals: false });
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
+    const core = bakeCoreAtlasSprites();
+    const hybrid = createHybridSpriteAtlas(core);
     try {
       expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
       for (const id of CORE_SPRITE_IDS) expect(core.has(id as SpriteId), id).toBe(true);
@@ -109,14 +109,14 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
       };
       for (const s of m.sprites) if (s.replaces) replaced.add(s.replaces);
     }
-    const core = bakeCoreSprites({ includeNormals: false });
+    const core = bakeCoreSprites();
     expect(PLANE_SPRITE_IDS).toHaveLength(60);
     for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id), id).toBe(true);
 
     expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
     expect(CORE_SPRITE_IDS).toHaveLength(53);
     expect(CORE_SPRITE_IDS.filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
-    expect([...bakeCoreAtlasSprites({ includeNormals: false }).keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
+    expect([...bakeCoreAtlasSprites().keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...baked.keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
   });
 });

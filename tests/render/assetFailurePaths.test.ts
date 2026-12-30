@@ -142,13 +142,13 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
 
   it('P1-A: resolveAvailableEnemySprite is total (no dead legacy fallbacks) and drawEnemies draws hazard placeholder at unit bounds logging once per id', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const core = bakeCoreAtlasSprites({ includeNormals: false });
+    const core = bakeCoreAtlasSprites();
     const placeholder = core.get(MISSING_SPRITE_PLACEHOLDER_ID);
     expect(placeholder).toBeDefined();
     expect(placeholder!.width).toBe(32);
     expect(placeholder!.height).toBe(32);
 
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(core);
     try {
       expect(resolveAvailableEnemySprite(hybrid, 'enemy_tank_light')).toBe(MISSING_SPRITE_PLACEHOLDER_ID);
       expect(resolveAvailableEnemySprite(hybrid, 'enemy_gunboat')).toBe(MISSING_SPRITE_PLACEHOLDER_ID);

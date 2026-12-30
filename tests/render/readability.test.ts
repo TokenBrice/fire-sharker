@@ -996,7 +996,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     }
 
     // Core emissive atlas packs weapon cores, muzzles, explosion flash frames (0..2), coronas & afterburners
-    const coreHybrid = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
+    const coreHybrid = createHybridSpriteAtlas(bakeCoreSprites());
     try {
       for (const id of [
         V8_TORCH_GOUT_IDS[3][0],
@@ -2367,7 +2367,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
 
 describe('Phase 2 VFX, Active Cues, Wing Pods, Sparks & Boss Warning Backing Plate', () => {
   it('bakes neutral tintable spark streaks (R===G===B) and neutral titanium/gold Lv 3–4 wing pods (zero clashing DEB_RED_LIT)', () => {
-    const core = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    const core = bakeCoreSprites({ includeV8Fx: true });
     for (const id of V8_SPARK_IDS) {
       const sp = core.get(id)!;
       expect(sp).toBeDefined();

@@ -168,7 +168,7 @@ describe('v0.8 a1 — #16 Dev-only legacy sprite lookup audit helper', () => {
       ['v8s_boss_drone_0', dummyBaked('v8s_boss_drone_0', 'L3_AirUnits')],
       ['hud_pip', dummyBaked('hud_pip', 'L8_InWorldHUD')],
     ]);
-    const atlas = createHybridSpriteAtlas(core, { includeNormals: false });
+    const atlas = createHybridSpriteAtlas(core);
     atlas.setV8SpriteIds(new Set(['v8s_boss_drone_0']));
     atlas.setAliases(new Map([['enemy_boss_drone', 'v8s_boss_drone_0']]));
 

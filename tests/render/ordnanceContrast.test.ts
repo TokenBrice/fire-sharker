@@ -85,7 +85,7 @@ const mix = (top: Rgb, alpha: number, bg: Rgb): Rgb => [
   Math.round(top[2] * alpha + bg[2] * (1 - alpha)),
 ];
 
-const baked = bakeProceduralSprites({ includeNormals: false });
+const baked = bakeProceduralSprites();
 const ordnance: RawBakedSprite[] = Object.values(V8_ORDNANCE_IDS).map((id) => {
   const s = baked.get(id);
   if (!s) throw new Error(`missing ${id}`);

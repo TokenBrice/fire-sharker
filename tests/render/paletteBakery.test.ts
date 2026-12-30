@@ -70,7 +70,7 @@ import {
   type SpriteId,
 } from '@render/sprites/proceduralBakery';
 
-const baked = bakeProceduralSprites({ includeNormals: false });
+const baked = bakeProceduralSprites();
 const all = [...baked.values()];
 const bullets = all.filter((s) => s.layer === 'L6_EnemyBullets');
 const nonBullets = all.filter((s) => s.layer !== 'L6_EnemyBullets');
@@ -120,10 +120,10 @@ describe('code-painted Core bakery & geometry contracts', () => {
     expect(CORE_SPRITE_IDS).toHaveLength(53);
     expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 
-    const coreOnly = bakeCoreSprites({ includeNormals: false, includeV8Fx: false });
+    const coreOnly = bakeCoreSprites({ includeV8Fx: false });
     expect([...coreOnly.keys()].sort()).toEqual([...CORE_SPRITE_IDS].sort());
 
-    const again = bakeCoreAtlasSprites({ includeNormals: false });
+    const again = bakeCoreAtlasSprites();
     expect(again.size).toBe(baked.size);
 
     for (const s of all) {
@@ -176,7 +176,7 @@ describe('code-painted Core bakery & geometry contracts', () => {
   });
 
   it('packs the code-painted Core Atlas cleanly inside 1 Albedo page + 1 Silhouette page well under the VRAM budget', () => {
-    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites({ includeNormals: false }), { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites());
     try {
       const coreSources = hybrid.pageSources;
       const albedoPages = coreSources.filter((s) => s.label.includes('albedo'));
@@ -444,7 +444,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
   });
 
   it('P1-3 restored: Core atlas frames are inset by ATLAS_GUTTER_PX, padded boxes never overlap, and gutters extrude edge texels', () => {
-    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites({ includeNormals: false }), { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites());
     try {
       const ids = [...CORE_SPRITE_IDS, ...V8_FX_SPRITE_IDS] as SpriteId[];
       const boxes: { id: string; x0: number; y0: number; x1: number; y1: number; src: unknown }[] = [];
@@ -508,8 +508,8 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
   });
 
   it('memoizes bakeCoreAtlasSprites across calls and blits sliceManifestSprites directly from the decoded sheet', () => {
-    const first = bakeCoreAtlasSprites({ includeNormals: false });
-    const second = bakeCoreAtlasSprites({ includeNormals: false });
+    const first = bakeCoreAtlasSprites();
+    const second = bakeCoreAtlasSprites();
     expect(first).not.toBe(second); // distinct Map views so caller Map mutations cannot corrupt cache
     expect(first.size).toBe(second.size);
     for (const [id, entry] of first) {
@@ -543,7 +543,7 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
     expect(sp.sheetX).toBe(4);
     expect(sp.sheetWidth).toBe(8);
 
-    const hybrid = createHybridSpriteAtlas(first, { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(first);
     try {
       hybrid.mountSectorPack('sec_1_emerald_foothills', sliced);
       const tex = hybrid.get('v8_direct_blit_test');
