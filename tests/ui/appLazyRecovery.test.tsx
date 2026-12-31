@@ -501,9 +501,9 @@ describe('App lazy UI chunk Suspense & resettable recovery (R5-Astra #2 & #3)', 
     window.__FIRE_SHARKER__!.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 82 });
     const world = window.__FIRE_SHARKER__!.getWorldState()!;
     world.tick = 9_000;
-    const internal = seeder as unknown as { commitSectorCheckpoint(w: typeof world): void; readonly storageQueue: Promise<void> };
+    const internal = seeder as unknown as { commitSectorCheckpoint(w: typeof world): void; readonly saves: { readonly queuedWrites: Promise<void> } };
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.saves.queuedWrites;
     seeder.dispose();
 
     let controller!: GameController;

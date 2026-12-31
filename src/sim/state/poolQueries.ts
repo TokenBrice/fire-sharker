@@ -2,16 +2,12 @@
  * Read-only pool queries and predicates: the live-bullet scan, enemy presence / jam / MARK checks and slow-field
  * coverage. Holds no mutator, so read-only consumers (render, audio, ui) may value-import this module.
  */
-import { fxSegmentHitsCircle, fxWithinRadius, lowestSetBit, maxInt, minInt } from '@sim/math/fixed';
+import { at, fxSegmentHitsCircle, fxWithinRadius, lowestSetBit, maxInt, minInt } from '@sim/math/fixed';
 import type { EnemyBulletSlot, EnemySlot, SlowFieldSlot } from './pools';
 
 export const SLOW_FIELD_KIND = { CIRCLE: 0, SEGMENT: 1 } as const;
 /** Slow fields never drop an enemy bullet below 40% speed. */
 export const SLOW_FIELD_MIN_SCALE_BPS = 4_000;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 export type LiveBitsPool = readonly EnemyBulletSlot[] & { readonly liveBits?: Int32Array };
 

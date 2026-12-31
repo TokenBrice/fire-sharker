@@ -17,6 +17,7 @@ import type {
   WeaponId,
   WeaponLevel,
 } from '@content/types';
+import { at } from '@sim/math/fixed';
 import {
   BOSS_RESERVED_SLOTS,
   MAX_ENEMIES,
@@ -656,10 +657,6 @@ export interface PoolHost {
 
 type Defaults<S> = Readonly<Record<keyof S, unknown>>;
 type Keys<S extends object> = readonly (keyof S & string)[];
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 /**
  * `Object.keys(defaults)` cached once at module load per defaults table so every `resetSlot`

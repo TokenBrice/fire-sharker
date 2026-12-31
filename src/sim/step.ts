@@ -6,7 +6,7 @@
 import { resolveCampaignOrder, resolveSectorDef, type ContentRegistry } from '@content/types';
 import {
   CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
-import { divTrunc } from '@sim/math/fixed';
+import { at, divTrunc } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot, nextLiveBullet } from '@sim/state/pools';
 import {
@@ -51,10 +51,6 @@ const SECTOR_REDEPLOY_Y_FX = 76_800;
 const COOP_REDEPLOY_SPREAD_FX = 6_144;
 /** Full-Clear Campaign Bonus (pure Score). */
 const FULL_CLEAR_BONUS_SCORE = 500;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 function isActiveOrFunded(p: PlayerState): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');

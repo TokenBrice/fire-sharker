@@ -797,14 +797,9 @@ export class GameController implements GameActions {
     }
   }
 
-  /** A checkpoint request and its write barrier, also used by the lazy UI recovery harness. */
-  private commitSectorCheckpoint(world: WorldState): Promise<void> {
+  /** Commit a sector checkpoint for the current world state. */
+  private commitSectorCheckpoint(world: WorldState): void {
     this.saves.commitSectorCheckpoint(world);
-    return this.storageQueue;
-  }
-
-  private get storageQueue(): Promise<void> {
-    return this.saves.queuedWrites;
   }
 
   /** Banks a first boss reach immediately (Boss Practice unlock survives an abort). */

@@ -56,7 +56,7 @@ async function launch(options: DirectCombatOptions = {}) {
   const host = game as unknown as {
     audio: AudioEngine;
     display: { renderer: PixiRenderer };
-    storageQueue: Promise<void>;
+    saves: { readonly queuedWrites: Promise<void> };
     loop: { stop(): void; isPaused(): boolean };
     onStep(): void;
     applyOnlineDrafts(): void;
@@ -186,10 +186,10 @@ it('waits for warmup without playing a bay loop in Arcade Pure', async () => {
 it('restores the interlude when resuming a checkpoint inside Refit', async () => {
   const { host, seq, advance, choose } = await launch();
   advance();
-  await host.storageQueue;
+  await host.saves.queuedWrites;
   game.openTitle();
   game.resumeCheckpoint();
-  await host.storageQueue;
+  await host.saves.queuedWrites;
   expect(game.hudStore.getSnapshot().phase).toBe('RefitOffer');
   expect(seq.matches('bgm_sector2', 'refit')).toBe(true);
   choose();
