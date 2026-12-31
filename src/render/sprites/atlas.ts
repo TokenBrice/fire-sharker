@@ -17,7 +17,7 @@
 
 import { BufferImageSource, Rectangle, Texture } from 'pixi.js';
 import type { RawBakedSprite, SpriteId } from './proceduralBakery';
-import { isV8BeamSeekerEmissiveId } from './bakery/v8Fx'; // x1
+import { isV8BeamSeekerEmissiveId } from './bakery/v8fx/ids'; // x1
 // a1: dev-only legacy sprite lookup audit helper
 import { isV8NativeSpriteId, LEGACY_AUDIT_LAYERS, type LegacyLookupRecord } from '../v8LegacyAudit';
 // end a1

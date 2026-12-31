@@ -10,7 +10,7 @@ import type { Graphics, Sprite } from 'pixi.js';
 import { moduleMaskBit } from '@content/systemModules';
 import { FX_SCALE, INPUT_BIT, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import type { PlayerState, WorldState } from '@sim/state/world';
-import { RUNTIME_COLORS } from './vfx';
+import { RUNTIME_COLORS } from './vfx/runtimeColors';
 
 export interface ModuleFxFrame {
   world: Readonly<WorldState>;

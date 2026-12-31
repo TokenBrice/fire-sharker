@@ -3,7 +3,7 @@
 //   MARK: volt reticle on enemies marked by a local pilot (`enemyMarkedByAt`).
 //   SLOW: faint cool underlay below a slowed enemy bullet (top of L5, under the unchanged L6 bullet sprite).
 import type { Graphics } from 'pixi.js';
-import { RUNTIME_COLORS } from '../vfx';
+import { RUNTIME_COLORS } from '../vfx/runtimeColors';
 
 const JAM_STROKE = { width: 1, color: RUNTIME_COLORS.jamSpark.color, alpha: 1 };
 const JAM_FILL = { color: RUNTIME_COLORS.jamSparkHot.color, alpha: 1 };

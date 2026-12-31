@@ -164,9 +164,9 @@ export function readV8UnitRigSpriteTargets() {
   return nonEmpty(out, 'V8_UNIT_RIGS');
 }
 
-/** Parse `huskKindForEnemyId` (enemyId -> legacy husk sprite id or `'none'`) from livingWorld.ts. */
+/** Parse `huskKindForEnemyId` (enemyId -> legacy husk sprite id or `'none'`) from groundAftermath.ts. */
 export function readEnemyHuskMap() {
-  const src = readFileSync(path.join(ROOT, 'src/render/livingWorld.ts'), 'utf8');
+  const src = readFileSync(path.join(ROOT, 'src/render/livingWorld/groundAftermath.ts'), 'utf8');
   const name = 'huskKindForEnemyId';
   const decl = requiredIndex(src, `export function ${name}`, 0, name);
   const switchIdx = requiredIndex(src, 'switch', decl, name);
