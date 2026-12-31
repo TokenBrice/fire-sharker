@@ -17,7 +17,7 @@
  *  (b) Full 10-Stage arc (`classic_s1 -> ... -> classic_s10 -> Victory`) across ALL 6 WEAPON-BOUND PLANES: every
  *      plane clears all 10 stages & all 9 unique bosses into `Victory` + `trueClear` with ZERO boss timeouts,
  *      all 9 Classic Refit Bays auto-resolved, pure Score banked at every sector hand-over, and bit-identical
- *      replay determinism (JSON + FSHK + `verifyReplay`) on `wpn_spread` & `wpn_seeker`.
+ *      replay determinism (JSON + FSHK + `verifyReplay`) on `wpn_spread`, `wpn_seeker` & `wpn_beam`.
  *  (c) All-10-Stage Live Tilemap Alignment & Smoke Gate: 300 ticks of every Classic stage with zero NaN, every
  *      live ground spawn sitting on its authored landmark tile (WATER for sea hulls, BRIDGE for destructible
  *      bridges, solid land `>= 2` for vehicles / bunkers / hangars / depots) and every linked multi-turret pod
@@ -58,7 +58,7 @@ const CAMPAIGN_MAX_TICKS = 120_000;
 export const SMOKE_TICKS = 300;
 const SMOKE_LINKED_WELD_TICKS = 120;
 const SMOKE_MAX_TICKS = 4_000;
-const REPLAY_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_seeker'];
+const REPLAY_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_seeker', 'wpn_beam'];
 /** Canonical boss arc: Stage 1 has 2 mini-bosses & NO end boss (`null`); Stages 2–10 each field a unique Classic boss. */
 const EXPECTED_BOSS_IDS: readonly (BossId | null)[] = CLASSIC_STAGE_META.map((meta) => meta.bossId);
 const UNIQUE_BOSS_IDS: readonly BossId[] = [
@@ -510,8 +510,8 @@ function testForPlane(weaponId: WeaponId) {
   });
 }
 
-// Balance the two double-recorded planes across workers and keep the full roster covered.
-const SHARD_A: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_chakram'];
+// Balance the three double-recorded planes across workers and keep the full roster covered.
+const SHARD_A: readonly WeaponId[] = ['wpn_spread', 'wpn_flamer', 'wpn_chakram'];
 
 export function describeClassicFlights(shard: 'A' | 'B'): void {
   const weapons = WEAPON_PLANE_ORDER.filter((weaponId) => SHARD_A.includes(weaponId) === (shard === 'A'));

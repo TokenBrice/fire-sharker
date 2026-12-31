@@ -83,6 +83,16 @@ it.each([['--typo', '1'], ['--weapon', 'wpn_missing'], ['--bot', 'expert'], ['--
   },
 );
 
+it.each([
+  ['--stage', 'classic_s1,classic_s2,classic_s1', '"classic_s1"'], ['--seeds', '7,8,07', '7'],
+  ['--weapon', 'wpn_beam,wpn_beam', '"wpn_beam"'], ['--bot', 'average,average', '"average"'],
+])('rejects a repeated sim probe value in %s %s', (flag, value, repeated) => {
+  const run = probe(...(flag === '--stage' ? [] : ['--stage', 'classic_s1']), flag, value);
+  expect(run.status, run.stderr).toBe(2);
+  expect(run.stderr).toContain(`Duplicate ${flag} value ${repeated}.`);
+  expect(run.stdout).toBe('');
+});
+
 it('classifies a timed-out boss before the Victory phase', () => {
   const vite = `export function createServer() {
     return {

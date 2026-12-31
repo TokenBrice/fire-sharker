@@ -1,0 +1,35 @@
+#!/bin/sh
+# Pushes to main need a full `pnpm verify:v1:stamp` on the exact commit, because Pages CI runs only the
+# freeze pins and the build. Docs and workflow pushes pass. Install once with `pnpm hooks:install`.
+set -u
+
+if [ "${SKIP_VERIFY_HOOK:-}" = 1 ]; then
+  echo 'pre-push: WARNING: SKIP_VERIFY_HOOK=1, pushing without the verify:v1 check.' >&2
+  exit 0
+fi
+
+exempt='^(.*\.md|\.ignore|\.github/workflows/.*|docs/.*|\.agents/skills/.*|\.claude/skills)$'
+stamp=$(cat "$(git rev-parse --git-dir)/.verify-v1-sha" 2>/dev/null)
+
+while read -r _ local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  case $local_sha in *[!0]*) ;; *) continue ;; esac # Deletion.
+  [ "$local_sha" = "$stamp" ] && continue
+
+  # A new branch, or a remote commit missing here, leaves nothing to compare: treat it as code.
+  # Without renames, moving code into docs/ still lists the old path. Quoted odd names never match.
+  if files=$(git diff --name-only --no-renames "$remote_sha" "$local_sha" -- 2>/dev/null); then
+    code=$(printf '%s\n' "$files" | grep -v '^$' | grep -Ev "$exempt")
+    if [ -z "$code" ]; then
+      echo 'pre-push: docs/workflow-only push to main, verify:v1 not required.' >&2
+      continue
+    fi
+    echo 'pre-push: changes that need verification:' >&2
+    printf '%s\n' "$code" | head -n 10 | sed 's/^/  /' >&2
+  fi
+
+  echo "pre-push: no verify:v1 stamp for $local_sha." >&2
+  echo 'Run PLAYWRIGHT_PORT=4195 pnpm verify:v1:stamp (or SKIP_VERIFY_HOOK=1 to bypass).' >&2
+  exit 1
+done
+exit 0

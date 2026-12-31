@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -18,7 +18,8 @@ function plan(...files: string[]) {
 
 describe('test:changed', () => {
   it('maps every tracked implementation, tool and asset to existing tests', () => {
-    const tracked = execFileSync('git', ['ls-files', '-z', 'src', 'assets', 'public', 'scripts', 'tools', 'server', 'src-tauri']);
+    const tracked = execFileSync('git', ['ls-files', '-z', 'src', 'assets', 'public', 'scripts', 'tools', 'server', 'src-tauri',
+      '.github', '.githooks', '.agents', '.claude']);
     expect(run(['--check-coverage'])).toContain(tracked.toString().split('\0').length - 1 + ' tracked files mapped');
   });
 
@@ -64,6 +65,10 @@ describe('test:changed', () => {
     ['src/render/pipeline/renderHelpers.ts', ['render/v8PackMapping']],
     ['src/render/livingWorld/groundAftermath.ts', ['render/v8PackMapping']],
     ['src/sim/systems/weapons/beam.ts', ['audio/effectRouting']],
+    ['scripts/tsc7.mjs', ['tools/checkBoundaries']],
+    ['.githooks/pre-push', ['tools/testChanged']],
+    ['.github/workflows/ci-checks.yml', ['tools/webBundle', 'sim/v07Freeze']],
+    ['.github/workflows/release-parity.yml', ['tools/webBundle', 'sim/v07Freeze']],
   ])('selects readers for %s alone', (file, readers) => {
     const output = run(['--plan', '--full', '--files', file]);
     for (const reader of readers) expect(output).toContain('tests/' + reader + '.test.ts');
@@ -97,13 +102,13 @@ describe('test:changed', () => {
   it('defers all campaign suites for combat changes', () => {
     const output = plan('src/sim/systems/combat.ts');
     const deferred = output.split('\n').find(line => line.startsWith('Deferred:'));
-    for (const name of ['campaignClear', 'campaignClearMastered', 'campaignContracts']) {
+    for (const name of ['campaignClear', 'campaignClearMastered', 'campaignContracts', 'v07BalanceOverhaulDpsA', 'v07BalanceOverhaulDpsB']) {
       expect(deferred).toContain(name + '.test.ts');
     }
     expect(output).not.toMatch(/^pnpm exec vitest run .*campaign(?:Clear|Contracts)/m);
   });
 
-  it.each(['tests/sim/v07Balance.test.ts', 'tests/sim/determinism.test.ts'])('runs edited slow suite %s in full', file => {
+  it.each(['tests/sim/v07Balance.test.ts', 'tests/sim/v07BalanceOverhaulDpsA.test.ts', 'tests/sim/v07BalanceOverhaulDpsB.test.ts', 'tests/sim/determinism.test.ts'])('runs edited slow suite %s in full', file => {
     expect(plan(file).trim()).toBe('pnpm typecheck\npnpm exec vitest run ' + file);
   });
 
@@ -136,16 +141,17 @@ describe('test:changed', () => {
   it('targets the relay, desktop packaging, generator imports and scripts', () => {
     const output = plan('server/roomCore.mjs', 'src-tauri/Cargo.toml', 'tools/spritegen/units/bossC1/fx.ts',
       'tools/tilegen/stage/build.mjs', 'tools/gfx/metrics.mjs', 'scripts/check-boundaries.mjs');
-    expect(output).toContain('pnpm exec tsc -p tsconfig.server.json --noEmit');
+    expect(output).toContain('pnpm exec node node_modules/typescript/bin/tsc -p tsconfig.server.json --noEmit');
     expect(output).toContain('pnpm test:rust');
     expect(output).toContain('pnpm check:boundaries');
+    expect(plan('scripts/tsc7.mjs')).toContain('pnpm check:boundaries\npnpm typecheck');
     for (const test of ['onlineRoom', 'onlineRelay', 'cloudflareRelay', 'tauriHost', 'v07Freeze', 'artBibleClassicBosses', 'tilegenCore', 'gfxMetrics', 'checkBoundaries']) {
       expect(output).toContain('/' + test + '.test.ts');
     }
   });
 
   it('allows docs-only changes while protecting document pins and build configuration', () => {
-    expect(plan('README.md', 'docs/archive/plans/example.md')).toContain('No checks selected');
+    expect(plan('README.md', 'docs/archive/plans/example.md', '.agents/skills/verify-and-freeze/SKILL.md', '.claude/skills')).toContain('No checks selected');
     expect(plan('docs/verification.md').trim()).toBe('pnpm exec vitest run tests/sim/v07Freeze.test.ts');
     expect(plan('.github/workflows/pages.yml')).toContain('tests/tools/webBundle.test.ts');
   }, 60_000);
@@ -218,4 +224,55 @@ describe('test:changed', () => {
       rmSync(cwd, { recursive: true, force: true });
     }
   });
+});
+
+it('exposes the shared skills to Claude Code', () => {
+  expect(realpathSync('.claude/skills')).toBe(realpathSync('.agents/skills'));
+  for (const name of ['verify-and-freeze', 'art-pipeline-check', 'sim-perf-and-probes', 'e2e-and-capture']) {
+    expect(existsSync('.claude/skills/' + name + '/SKILL.md'), name).toBe(true);
+  }
+});
+
+it('pre-push requires a verify:v1 stamp for code pushed to main only', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'fs-pre-push-'));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+  function commit(file: string) {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), file);
+    git('add', '.');
+    git('commit', '-qm', file);
+    return git('rev-parse', 'HEAD');
+  }
+  function push(local: string, remote: string, ref = 'refs/heads/main', skip = '') {
+    const { status, stderr } = spawnSync(resolve('.githooks/pre-push'), ['origin', 'url'], {
+      cwd, encoding: 'utf8', input: `refs/heads/x ${local} ${ref} ${remote}\n`, env: { ...process.env, SKIP_VERIFY_HOOK: skip },
+    });
+    return { status, stderr };
+  }
+  const zero = '0'.repeat(40);
+  const blocked = { status: 1, stderr: expect.stringContaining('Run PLAYWRIGHT_PORT=4195 pnpm verify:v1:stamp (or SKIP_VERIFY_HOOK=1 to bypass).') };
+  try {
+    git('init', '-q');
+    const base = commit('src/a.ts');
+    commit('docs/note.txt');
+    commit('.agents/skills/x/SKILL.md');
+    const docs = commit('.github/workflows/x.yml');
+    git('mv', 'src/a.ts', 'docs/a.ts');
+    git('commit', '-qm', 'move');
+    const moved = git('rev-parse', 'HEAD');
+
+    expect(push(docs, base)).toEqual({ status: 0, stderr: expect.stringContaining('docs/workflow-only') });
+    expect(push(moved, docs)).toEqual(blocked);
+    expect(push(moved, zero)).toEqual(blocked);
+    expect(push(moved, 'f'.repeat(40))).toEqual(blocked);
+    expect(push(moved, docs, 'refs/heads/topic')).toEqual({ status: 0, stderr: '' });
+    expect(push(zero, docs)).toEqual({ status: 0, stderr: '' });
+    expect(push(moved, docs, undefined, '1')).toEqual({ status: 0, stderr: expect.stringContaining('WARNING') });
+    writeFileSync(join(cwd, '.git/.verify-v1-sha'), docs + '\n');
+    expect(push(moved, docs)).toEqual(blocked);
+    writeFileSync(join(cwd, '.git/.verify-v1-sha'), moved + '\n');
+    expect(push(moved, docs)).toEqual({ status: 0, stderr: '' });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

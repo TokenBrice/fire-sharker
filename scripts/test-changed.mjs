@@ -10,7 +10,7 @@ const aliases = new Map(Object.entries(pathAliases).map(([key, dir]) =>
   [key, relative(import.meta.dirname + '/..', dir).split(sep).join('/')]));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 << 20 });
 const list = (...args) => git('ls-files', '-z', ...args).split('\0').filter(Boolean);
-const roots = /^(src|assets|public|scripts|tools|server|src-tauri)\//;
+const roots = /^(src|assets|public|scripts|tools|server|src-tauri|\.github|\.githooks|\.agents|\.claude)\//;
 const suite = /^tests\/([\s\S]+)\.test\.tsx?$/;
 const slow = /^tests\/(sim\/(classicCampaignLive|campaignClear(?:Mastered)?|campaignContracts|v07Balance|pacingDeadAir|pacingInvariants|overhauls\/flamer|determinism)|content\/(classicStages.*Live|classicStages[16]to|budgets))/;
 const golden = 'tests/sim/determinism.test.ts';
@@ -132,12 +132,13 @@ const rules = [
   [/^tools\/uiart\//, 'ui/titleArtManifest ui/r2Presentation ui/v8PolishP6'],
   [/^tools\/uiart\/build_pixel_font\.py$/, 'content/refitCardText'],
   [/^scripts\/check-boundaries\./, 'tools/checkBoundaries'],
+  [/^scripts\/tsc7\./, 'tools/checkBoundaries', 'pnpm build'],
   [/^scripts\/check-web-bundle\./, 'tools/webBundle'],
   [/^scripts\/freeze\./, 'tools/freeze'],
   [/^scripts\/(sim-probe|balance-sweep|probe-options|path-aliases)\./, 'tools/simProbe'],
   [/^scripts\/(build-probe|balance-sweep|probe-options|path-aliases)\./, 'tools/buildProbe'],
   [/^scripts\/path-aliases\./, 'tools/checkBoundaries tools/testChanged'],
-  [/^scripts\/(test-changed|probe-options)\./, 'tools/testChanged'],
+  [/^(?:scripts\/(?:test-changed|probe-options)\.|\.githooks\/)/, 'tools/testChanged'],
   [/^server\//, 'platform/onlineRelay platform/cloudflareRelay platform/onlineRoom', 'PLAYWRIGHT_PORT=<port> pnpm exec playwright test tests/e2e/onlineCoop.spec.ts --project=chromium'],
   [/^src-tauri\//, 'platform/tauriHost', 'pnpm test:rust'],
   [/^src-tauri\/(Cargo\.(toml|lock)|tauri\.conf\.json)$/, freeze],
@@ -173,7 +174,7 @@ function planner(files) {
     if (pack && !pack.endsWith('-landmarks')) notes.add('pnpm freeze:art -- --pack ' + pack);
     const stage = /^assets\/(?:tiles|maps)\/((?:classic|core)_s\d+)\b/.exec(file);
     if (stage) notes.add('node tools/tilegen/stage/build.mjs ' + stage[1] + ' --check');
-    if (!selected.size && !/^(docs\/|[^/]+\.md$|\.gitignore$|\.ignore$)/.test(file)) throw Error('Unmapped path: ' + file);
+    if (!selected.size && !/^(docs\/|\.agents\/skills\/|\.claude\/skills$|[^/]+\.md$|\.gitignore$|\.ignore$)/.test(file)) throw Error('Unmapped path: ' + file);
     return { selected, notes };
   };
 }
@@ -223,11 +224,12 @@ function main() {
     return 0;
   }
   const commands = [];
-  const isSource = paths.some(p => config.test(p) || p.startsWith('src/'));
+  const isSource = paths.some(p => config.test(p) || p.startsWith('src/') || p === 'scripts/tsc7.mjs');
   if (!opts['no-static']) {
     if (isSource || paths.includes('scripts/check-boundaries.mjs')) commands.push(['check:boundaries']);
     if (isSource || paths.some(p => /^(?:tests|scripts|tools)\/.*\.(?:tsx?|d\.mts)$/.test(p))) commands.push(['typecheck']);
-    if (paths.some(p => p.startsWith('server/') || p === 'tsconfig.server.json')) commands.push(['exec', 'tsc', '-p', 'tsconfig.server.json', '--noEmit']);
+    // Not .bin/tsc: that is TypeScript 7, whose strict default rejects this non-strict config.
+    if (paths.some(p => p.startsWith('server/') || p === 'tsconfig.server.json')) commands.push(['exec', 'node', 'node_modules/typescript/bin/tsc', '-p', 'tsconfig.server.json', '--noEmit']);
   }
   const changed = new Set(paths);
   const deferred = [...selected].filter(p => !opts.full && !changed.has(p) && slow.test(p)).sort();

@@ -1,9 +1,9 @@
-/** Classic C1–C5 baseline bot, including the boss-free C1 and a capped C5 Victory. */
+/** Classic C1–C5 baseline bot, including the boss-free C1 and a capped C5 Victory. `classicCampaignLive` owns determinism. */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { DraftCommand } from '@content/v07SimTypes';
 import { stepWorld } from '@sim/step';
-import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { createWorldState, type WorldState } from '@sim/state/world';
 import { initSectorTimeline } from '@sim/systems/timeline';
 import { campaignBotInput, createV07WorldInit, pickRefitOfferForBot } from '../sim/bots/campaignBots';
 import type { BossId, CampaignSectorId, ContentRegistry, WeaponId } from '@content/types';
@@ -38,8 +38,6 @@ interface RunResult {
   readonly world: WorldState;
   readonly stages: readonly StageTelemetry[];
   readonly draftCommands: readonly DraftCommand[];
-  readonly finalHash: number;
-  readonly finalSerialized: Readonly<Record<string, unknown>>;
 }
 
 function launchClassicRun(registry: ContentRegistry, weaponId: WeaponId, maxSectorIndex: number, seed: number): WorldState {
@@ -198,7 +196,7 @@ function runBaselineBot(
     }
   }
   flushStage(world.tick);
-  return { world, stages, draftCommands, finalHash: computeStateHash(world), finalSerialized: serializeWorldState(world) };
+  return { world, stages, draftCommands };
 }
 
 describe('Classic Stages 1–5 — live baseline playtest (FS-2 Cyan Shrike)', () => {
@@ -234,7 +232,7 @@ describe('Classic Stages 1–5 — live baseline playtest (FS-2 Cyan Shrike)', (
   });
 
   for (const weaponId of ['wpn_spread', 'wpn_beam'] as const) {
-    it(`continuous Stage 1 -> Stage 5 (baseline ${weaponId}) clears all 5 stages, both S1 mini-bosses & all 4 bosses with ZERO timeouts, bit-identical across 2 runs`, { timeout: 300_000 }, () => {
+    it(`continuous Stage 1 -> Stage 5 (baseline ${weaponId}) clears all 5 stages, both S1 mini-bosses & all 4 bosses with ZERO timeouts`, { timeout: 300_000 }, () => {
       const first = runBaselineBot(CONTENT_REGISTRY, weaponId, 4, 20261207, 70_000);
       const summary = first.stages
         .map(
@@ -275,14 +273,6 @@ describe('Classic Stages 1–5 — live baseline playtest (FS-2 Cyan Shrike)', (
       expect(first.world.economy.score, `${weaponId} pure Score banked`).toBeGreaterThan(0);
       // C1 Overhaul, C2 Module, C3 Overhaul, C4 Module + each Zeppelin crate: the deterministic Refit Bays all resolved.
       expect(first.draftCommands.length, `${weaponId} Refit Bay commands`).toBeGreaterThanOrEqual(4);
-
-      // Bit-identical determinism check
-      const second = runBaselineBot(CONTENT_REGISTRY, weaponId, 4, 20261207, 70_000);
-      expect(second.world.phase, `${weaponId} ${summary}`).toBe('Victory');
-      expect(second.world.tick, `${weaponId} deterministic clear tick`).toBe(first.world.tick);
-      expect(second.stages, `${weaponId} deterministic telemetry`).toEqual(first.stages);
-      expect(second.finalHash, `${weaponId} deterministic final hash`).toBe(first.finalHash);
-      expect(second.finalSerialized, `${weaponId} deterministic serialized state`).toEqual(first.finalSerialized);
     });
   }
 });

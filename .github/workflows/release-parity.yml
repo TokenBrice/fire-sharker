@@ -1,0 +1,81 @@
+name: Release parity
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Checks a release tag. Nothing is published here.
+jobs:
+  release-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - name: Match the tag, package.json, tauri.conf.json, Cargo.toml and Cargo.lock versions
+        run: |
+          node -e '
+            const read = (file) => require("node:fs").readFileSync(file, "utf8");
+            const { GITHUB_REF_NAME: ref = "", GITHUB_REF_TYPE: type } = process.env;
+            const versions = {
+              "package.json": JSON.parse(read("package.json")).version,
+              "tauri.conf.json": JSON.parse(read("src-tauri/tauri.conf.json")).version,
+              "Cargo.toml": /^\[package\][^[]*?^version = "([^"]+)"/m.exec(read("src-tauri/Cargo.toml"))?.[1],
+              "Cargo.lock": /^name = "fire-sharker"\r?\nversion = "([^"]+)"/m.exec(read("src-tauri/Cargo.lock"))?.[1],
+            };
+            if (type === "tag" && /^v\d+\.\d+\.\d+/.test(ref)) versions.tag = ref.slice(1);
+            console.table(versions);
+            const expected = versions["package.json"];
+            if (!expected || Object.values(versions).some((v) => v !== expected)) {
+              console.error("Release versions differ");
+              process.exit(1);
+            }
+          '
+      - run: npm install --global pnpm@10.28.2
+      # Cache discovery runs pnpm store path, so enable it only after installing pnpm.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/test-changed.mjs --check-coverage
+      - run: pnpm exec vitest run tests/sim/v07Freeze.test.ts
+      - run: pnpm exec vitest run tests/sim/determinism.test.ts -t golden
+      - run: pnpm build
+      - name: Strip source maps as pages.yml does
+        run: |
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const exts = new Set([".js", ".mjs", ".cjs", ".css"]);
+            const jsTrailer = /(?:^|\r?\n)[ \t]*(?:\/\/[#@]\s*sourceMappingURL=[^\r\n]*|\/\*[#@]\s*sourceMappingURL=(?:(?!\*\/)[\s\S])*\*\/)[ \t]*(?:\r?\n)?$/;
+            const cssTrailer = /(?:^|\r?\n|(?<=[};]))[ \t]*\/\*[#@]\s*sourceMappingURL=(?:(?!\*\/)[\s\S])*\*\/[ \t]*(?:\r?\n)?$/;
+            const walk = (d) => {
+              for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                const p = path.join(d, e.name);
+                if (e.isDirectory()) walk(p);
+                else if (e.name.endsWith(".map")) fs.rmSync(p);
+                else if (exts.has(path.extname(e.name))) {
+                  const raw = fs.readFileSync(p, "utf8");
+                  const trailer = path.extname(e.name) === ".css" ? cssTrailer : jsTrailer;
+                  let out = raw;
+                  while (trailer.test(out)) out = out.replace(trailer, "");
+                  if (out !== raw) fs.writeFileSync(p, out, "utf8");
+                }
+              }
+            };
+            walk("dist");
+          '
+      - name: Verify stripped bundle
+        run: node scripts/check-web-bundle.mjs --post-strip
+      - run: sudo apt-get update && sudo apt-get install --yes libwebkit2gtk-4.1-dev
+      - uses: dtolnay/rust-toolchain@532739a547c01aa70c7d8df1c06fd72b37f86102 # 1.90
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib

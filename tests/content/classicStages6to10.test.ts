@@ -1,9 +1,9 @@
-/** Classic C6–C10 live baseline, welded mounts, movement and campaign completion. */
+/** Classic C6–C10 live baseline, welded mounts, movement and campaign completion. `classicCampaignLive` owns determinism. */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { DraftCommand } from '@content/v07SimTypes';
 import { stepWorld } from '@sim/step';
-import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { createWorldState, type WorldState } from '@sim/state/world';
 import { initSectorTimeline } from '@sim/systems/timeline';
 import { campaignBotInput, createV07WorldInit, pickRefitOfferForBot } from '../sim/bots/campaignBots';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -280,16 +280,6 @@ describe('W2-ClassicStages6to10 — live baseline bot: classic_s6 -> classic_s10
       expect(first.world.economy.score, `${weaponId} pure Score banked`).toBeGreaterThan(0);
       // C6 Module, C7 Overhaul, C8 Module (+ crate), C9 Overhaul: every post-stage Refit Bay resolved.
       expect(first.draftCommands.length, `${weaponId} post-stage & zeppelin drafts`).toBeGreaterThanOrEqual(4);
-
-      // Bit-identical determinism across 2 independent runs.
-      const second = runCampaign(registry, weaponId);
-      expect(second.world.phase, weaponId).toBe('Victory');
-      expect(second.world.tick, weaponId).toBe(first.world.tick);
-      expect(second.stages, weaponId).toEqual(first.stages);
-      expect(second.draftCommands, weaponId).toEqual(first.draftCommands);
-      expect(second.deaths, weaponId).toBe(first.deaths);
-      expect(computeStateHash(second.world), weaponId).toBe(computeStateHash(first.world));
-      expect(serializeWorldState(second.world), weaponId).toEqual(serializeWorldState(first.world));
 
       if (process.env.TEST_TELEMETRY === '1') {
         console.log(

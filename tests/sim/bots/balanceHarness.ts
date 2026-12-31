@@ -1,28 +1,17 @@
 /**
- * Fire Sharker — Headless Balance Measurement & Counterfactual Sweep Harness (`balanceHarness.ts`).
+ * Fire Sharker — Headless Balance Measurement Harness (`balanceHarness.ts`).
  *
  * Test-side only (zero edits under `src/`). Runs `HumanBotController` (or existing `campaignBots`) across
  * Core 6-sector and Classic 10-stage campaigns, collecting per-stage and per-boss telemetry, enemy TTK
  * distributions, on-screen enemy accumulation, death location distributions, and arrival builds vs par.
- *
- * Counterfactual sweeps override `ContentRegistry` in memory (never mutating `CONTENT_REGISTRY` or `src/`).
  */
-import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
-import { ENEMIES } from '@content/enemies';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
   isClassicSectorId,
   resolveSectorDef,
-  type BossDef,
   type BossId,
   type CampaignSectorId,
-  type ClassicSectorId,
-  type ContentRegistry,
-  type EnemyDef,
-  type EnemyId,
   type SectorDef,
-  type SectorId,
-  type SpawnEventDef,
   type WeaponId,
 } from '@content/types';
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
@@ -556,192 +545,5 @@ export function runHumanTelemetry(
     deathInBoss,
     deathPhaseLabel,
     stages,
-  };
-}
-
-/* ------------------------------------------------------------------ */
-/* Test-side counterfactual ContentRegistry builders (ZERO src edits)  */
-/* ------------------------------------------------------------------ */
-
-function isExemptFromCoreHpScale(ev: SpawnEventDef): boolean {
-  const def = ENEMIES[ev.enemyId];
-  const drop = ev.guaranteedDrop ?? def.guaranteedDrop;
-  if (ev.enemyId === 'enemy_retrofit_zeppelin') return true;
-  if (drop === 'power' || drop === 'retrofit_crate') return true;
-  if (def.tags.includes('supply')) return true;
-  return (
-    drop === 'medal_cache' &&
-    (ev.path === 'hover_then_leave' || (ev.enemyId === 'enemy_rail_locomotive' && ev.path === 'rail' && ev.xFracBps === 5_000))
-  );
-}
-
-export interface CoreSweepOverrides {
-  /** Combat `hpScaleBps` per Core sector (replaces non-exempt, non-miniBoss combat waves). */
-  readonly sectorHpScaleBps?: Partial<Record<SectorId, number>>;
-  /** Optional explicit override for Core S1 seg0 (default: keeps 6_000 if unset, or scales proportionally if specified). */
-  readonly s1Seg0HpScaleBps?: number;
-  /** Optional mini-boss `hpScaleBps` per Core sector. */
-  readonly miniBossHpScaleBps?: Partial<Record<SectorId, number>>;
-  /** Optional boss `bossHpMultBps` per Core or Classic sector. */
-  readonly bossHpMultBps?: Partial<Record<CampaignSectorId, number>>;
-  /** Optional boss `timeoutTicks` override (for testing longer Classic boss fights without hitting 90s timeout). */
-  readonly bossTimeoutTicks?: Partial<Record<BossId, number>>;
-  /** Optional enemy fire cooldown multiplier (bps; e.g. 12_000 = 20% slower enemy fire rate). */
-  readonly enemyFireCooldownMultBps?: number;
-  /** Optional stage enemy count multiplier (bps; e.g. 8_000 = 20% fewer spawned units in count>1 waves). */
-  readonly waveCountMultBps?: number;
-  /** Optional extra `power` drop added to early fixed segment per Core sector (for testing P-drop pacing). */
-  readonly extraPowerDropsPerSector?: number;
-}
-
-/**
- * Returns a shallow-cloned `ContentRegistry` with test-side balance overrides applied.
- * Never mutates `CONTENT_REGISTRY`.
- */
-export function buildCounterfactualRegistry(
-  overrides: CoreSweepOverrides,
-  base: ContentRegistry = CONTENT_REGISTRY,
-): ContentRegistry {
-  const sectors: Record<SectorId, SectorDef<SectorId>> = { ...base.sectors };
-  const classicSectors: Record<ClassicSectorId, SectorDef<ClassicSectorId>> = {
-    ...(base.classicSectors ?? CLASSIC_SECTORS),
-  };
-  let bosses: Record<BossId, BossDef> = { ...base.bosses };
-  let enemies: Record<EnemyId, EnemyDef> = { ...base.enemies };
-
-  if (overrides.enemyFireCooldownMultBps !== undefined && overrides.enemyFireCooldownMultBps !== 10_000) {
-    const mult = overrides.enemyFireCooldownMultBps;
-    const nextEnemies: Record<string, EnemyDef> = {};
-    for (const [id, def] of Object.entries(base.enemies)) {
-      nextEnemies[id] = {
-        ...def,
-        attacks: def.attacks.map((a) => ({
-          ...a,
-          cooldownTicks: Math.max(15, Math.round((a.cooldownTicks * mult) / 10_000)),
-        })),
-      };
-    }
-    enemies = nextEnemies as Record<EnemyId, EnemyDef>;
-  }
-
-  if (overrides.bossTimeoutTicks !== undefined) {
-    const nextBosses: Record<string, BossDef> = { ...bosses };
-    for (const [bossId, timeoutTicks] of Object.entries(overrides.bossTimeoutTicks)) {
-      if (timeoutTicks === undefined) continue;
-      const b = nextBosses[bossId];
-      if (b) nextBosses[bossId] = { ...b, timeoutTicks };
-    }
-    bosses = nextBosses as Record<BossId, BossDef>;
-  }
-
-  const rewriteEvents = (
-    events: readonly SpawnEventDef[],
-    sectorId: SectorId,
-    segIndex: number,
-  ): SpawnEventDef[] => {
-    const scaleTarget =
-      sectorId === 'sec_1_emerald_foothills' && segIndex === 0 && overrides.s1Seg0HpScaleBps !== undefined
-        ? overrides.s1Seg0HpScaleBps
-        : overrides.sectorHpScaleBps?.[sectorId];
-    const miniTarget = overrides.miniBossHpScaleBps?.[sectorId];
-    const countMult = overrides.waveCountMultBps;
-
-    let addedPower = 0;
-    const extraPowerGoal = segIndex === 0 ? (overrides.extraPowerDropsPerSector ?? 0) : 0;
-
-    return events.map((ev) => {
-      let nextEv: SpawnEventDef = ev;
-      if (ev.isMiniBoss === true) {
-        if (miniTarget !== undefined) nextEv = { ...nextEv, hpScaleBps: miniTarget };
-      } else if (scaleTarget !== undefined && !isExemptFromCoreHpScale(ev)) {
-        // Keep S1 seg0 at its authored 6_000 if caller did not explicitly override s1Seg0HpScaleBps and scaleTarget > 6_000
-        if (
-          sectorId === 'sec_1_emerald_foothills' &&
-          segIndex === 0 &&
-          overrides.s1Seg0HpScaleBps === undefined &&
-          ev.hpScaleBps === 6_000
-        ) {
-          // preserve seg0 softening unless scaleTarget is even lower
-          if (scaleTarget < 6_000) nextEv = { ...nextEv, hpScaleBps: scaleTarget };
-        } else {
-          nextEv = { ...nextEv, hpScaleBps: scaleTarget };
-        }
-      }
-      if (
-        countMult !== undefined &&
-        countMult !== 10_000 &&
-        !isExemptFromCoreHpScale(ev) &&
-        ev.isMiniBoss !== true &&
-        ev.count > 1
-      ) {
-        const newCount = Math.max(1, Math.round((ev.count * countMult) / 10_000));
-        if (newCount !== ev.count) nextEv = { ...nextEv, count: newCount };
-      }
-      if (
-        addedPower < extraPowerGoal &&
-        nextEv.enemyId === 'enemy_scout_fighter' &&
-        nextEv.guaranteedDrop === undefined
-      ) {
-        addedPower += 1;
-        nextEv = { ...nextEv, guaranteedDrop: 'power' };
-      }
-      return nextEv;
-    });
-  };
-
-  for (const sectorId of base.sectorOrder) {
-    const sec = base.sectors[sectorId];
-    const hasHpChange =
-      overrides.sectorHpScaleBps?.[sectorId] !== undefined ||
-      (sectorId === 'sec_1_emerald_foothills' && overrides.s1Seg0HpScaleBps !== undefined) ||
-      overrides.miniBossHpScaleBps?.[sectorId] !== undefined ||
-      overrides.waveCountMultBps !== undefined ||
-      (overrides.extraPowerDropsPerSector ?? 0) > 0;
-    const bossMult = overrides.bossHpMultBps?.[sectorId];
-
-    if (!hasHpChange && bossMult === undefined) continue;
-
-    const newSegments = hasHpChange
-      ? sec.segments.map((seg) => {
-          if (seg.kind === 'fixed_set_piece') {
-            return { ...seg, events: rewriteEvents(seg.events, sectorId, seg.index) };
-          }
-          if (seg.kind === 'elastic_transit') {
-            const mapSw = (sw: (typeof seg.fillerSubWaves)[number]) => ({
-              ...sw,
-              variants: sw.variants.map((v) => ({ ...v, events: rewriteEvents(v.events, sectorId, seg.index) })),
-            });
-            return {
-              ...seg,
-              fillerSubWaves: seg.fillerSubWaves.map(mapSw),
-              finalSubWave: mapSw(seg.finalSubWave),
-            };
-          }
-          return seg;
-        })
-      : sec.segments;
-
-    sectors[sectorId] = {
-      ...sec,
-      segments: newSegments,
-      ...(bossMult !== undefined ? { bossHpMultBps: bossMult } : {}),
-    };
-  }
-
-  if (overrides.bossHpMultBps !== undefined) {
-    for (const cid of CLASSIC_SECTOR_ORDER) {
-      const bossMult = overrides.bossHpMultBps[cid];
-      if (bossMult === undefined) continue;
-      const csec = classicSectors[cid];
-      classicSectors[cid] = { ...csec, bossHpMultBps: bossMult };
-    }
-  }
-
-  return {
-    ...base,
-    sectors,
-    classicSectors,
-    bosses,
-    enemies,
   };
 }

@@ -1,0 +1,107 @@
+name: CI checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+# Pull request gates. Publishing stays in pages.yml, and pnpm verify:v1 remains the local gate before pushing to main.
+jobs:
+  contracts-and-goldens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - run: npm install --global pnpm@10.28.2
+      # Cache discovery runs pnpm store path, so enable it only after installing pnpm.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:boundaries
+      - run: pnpm typecheck
+      - run: pnpm typecheck:ts5
+      # Not `pnpm exec tsc`: that resolves to TypeScript 7, whose strict default rejects this non-strict config.
+      - run: node ./node_modules/typescript/bin/tsc -p tsconfig.server.json --noEmit
+      - run: >-
+          pnpm exec vitest run
+          tests/sim/v07Freeze.test.ts
+          tests/tools/checkBoundaries.test.ts
+          tests/tools/webBundle.test.ts
+          tests/tools/freeze.test.ts
+          tests/tools/testChanged.test.ts
+          tests/tools/tilegenCore.test.ts
+          tests/content/contentHashCoverage.test.ts
+      - run: pnpm exec vitest run tests/sim/determinism.test.ts -t golden
+      - run: pnpm build:bundle
+
+  engine-floor-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22.22.2', '24.15.0', '26.13.1']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm install --global pnpm@10.28.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:boundaries
+      - run: pnpm typecheck
+      - run: >-
+          pnpm exec vitest run
+          tests/sim/v07Freeze.test.ts
+          tests/tools/checkBoundaries.test.ts
+          tests/tools/webBundle.test.ts
+          tests/tools/freeze.test.ts
+          tests/tools/tilegenCore.test.ts
+      - run: pnpm build:bundle
+
+  rust-storage-lib:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+      - name: Detect desktop shell changes
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- src-tauri .github/workflows/ci-checks.yml; then
+            echo 'rust=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'rust=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.rust == 'true'
+        run: sudo apt-get update && sudo apt-get install --yes libwebkit2gtk-4.1-dev
+      - if: steps.changes.outputs.rust == 'true'
+        uses: dtolnay/rust-toolchain@532739a547c01aa70c7d8df1c06fd72b37f86102 # 1.90
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib

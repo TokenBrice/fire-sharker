@@ -21,6 +21,12 @@ function readOptions(args) {
   return values;
 }
 
+function unique(flag, values) {
+  const repeated = values.find((value, i) => values.indexOf(value) !== i);
+  if (repeated !== undefined) throw new UsageError(`Duplicate ${flag} value ${JSON.stringify(repeated)}. List each value once.`);
+  return values;
+}
+
 function outcome(phase, bossTimedOut) {
   if (bossTimedOut) return 'boss_timeout';
   if (phase === 'Victory') return 'clear';
@@ -35,14 +41,16 @@ export function resolveOptions(flags, { catalog, orders }) {
 
   const selected = flags.stage === undefined
     ? orders[choice('--campaign', flags.campaign, Object.keys(orders))]
-    : flags.stage.split(',').map(id => choice('--stage', id, stages));
+    : unique('--stage', flags.stage.split(',').map(id => choice('--stage', id, stages)));
   const seedValues = flags.seeds === undefined ? [flags.seed ?? '7'] : flags.seeds.split(',');
   const seedFlag = flags.seeds === undefined ? '--seed' : '--seeds';
-  const seeds = new Set(seedValues.map(s => integer(seedFlag, s, 0, 0xffffffff)));
+  const seeds = unique(seedFlag, seedValues.map(s => integer(seedFlag, s, 0, 0xffffffff)));
   const maxTicks = flags.ticks === undefined ? undefined : integer('--ticks', flags.ticks, 1, Number.MAX_SAFE_INTEGER);
+  // These take one value, so a list is invalid either way. Name a repeat before choice() rejects the whole string.
+  for (const flag of ['bot', 'weapon']) unique('--' + flag, (flags[flag] ?? '').split(','));
   const bot = choice('--bot', flags.bot ?? 'baseline', bots);
   const weapon = choice('--weapon', flags.weapon ?? 'wpn_spread', catalog.planes);
-  return { stages: new Set(selected), seeds, maxTicks, bot, weapon };
+  return { stages: selected, seeds, maxTicks, bot, weapon };
 }
 
 async function probe(flags) {

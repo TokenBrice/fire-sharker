@@ -35,7 +35,7 @@ function hex32(value: number): string {
   return `0x${(value >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-/** Node-generated 1,000-tick single-sector golden replays (built once per worker). */
+/** Node-generated 1,000-tick single-sector golden replays. */
 function buildSectorReplays() {
   return ALL_SECTORS.map((sectorId) => {
     const json = generateSectorGoldenReplayJson(sectorId, { ticks: 1_000 });
@@ -194,13 +194,17 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
   });
-  test('v10-G1: Cross-engine 10-sector bit-identical determinism (Node vs Chromium & Firefox)', async ({ page }) => {
+  test('v10-G1: Cross-engine 10-sector bit-identical determinism (frozen GOLDEN_SECTOR_HASHES vs Node vs Chromium & Firefox)', async ({ page }) => {
     const collectors = await attachStrictCollectors(page);
     const sectorReplays = buildSectorReplays();
 
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
+    // Compared after the loop, so a stale golden table never hides a cross-engine mismatch.
+    const nodeHashes: Record<string, string> = {};
+    const browserHashes: Record<string, string> = {};
+    const frozenHashes: Record<string, string> = {};
     for (const { sectorId, json, decoded } of sectorReplays) {
       expect(decoded.formatVersion, `${sectorId} ReplayFileV4 formatVersion`).toBe(4);
       // Node self-consistency: regenerating the replay reproduces the exact same final hash.
@@ -217,26 +221,7 @@ test.describe('v1.0 Full Campaign, 10-Biome WebGL2, Flight Deck, Drop-In & Boss 
       expect(report.expectedHash, `${sectorId} expectedHash`).toBe(decoded.finalStateHash);
       expect(report.finalStateHash, `${sectorId} finalStateHash`).toBe(decoded.finalStateHash);
       expect(report.tick, `${sectorId} tick count`).toBeGreaterThanOrEqual(900);
-    }
 
-    collectors.assertClean();
-  });
-
-  // Frozen-golden half of the old v10-G1, isolated so the cross-engine gate above stays green on its own.
-  // Expected values are read live from `GOLDEN_SECTOR_HASHES`, so Golden Re-Freeze #1 (Wave 3.3) only has
-  // to update `tests/sim/bots/campaignBots.ts` — nothing in this spec.
-  test('v10-G1-Frozen: All 10 sectors match the frozen GOLDEN_SECTOR_HASHES in Node, Chromium & Firefox', async ({ page }) => {
-    const collectors = await attachStrictCollectors(page);
-    const sectorReplays = buildSectorReplays();
-
-    await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
-
-    const nodeHashes: Record<string, string> = {};
-    const browserHashes: Record<string, string> = {};
-    const frozenHashes: Record<string, string> = {};
-    for (const { sectorId, json, decoded } of sectorReplays) {
-      const report = await page.evaluate((payload) => window.__FIRE_SHARKER__!.runReplayJson(payload), json);
       nodeHashes[sectorId] = hex32(decoded.finalStateHash);
       browserHashes[sectorId] = hex32(report.actualHash);
       frozenHashes[sectorId] = hex32(GOLDEN_SECTOR_HASHES[sectorId]);
