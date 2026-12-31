@@ -281,12 +281,12 @@ describe('check-web-bundle guard & CI/build hardening (P5-C)', () => {
     expect(postStripFail.violations.some((v) => v.includes('sourceMappingURL='))).toBe(true);
   });
 
-  it('pins packageManager and 0.9.0 version in package.json, pnpm caching + --post-strip in pages.yml, and Tauri sourcemap opt-out in vite.config.ts', () => {
+  it('pins packageManager and 0.9.1 version in package.json, pnpm caching + --post-strip in pages.yml, and Tauri sourcemap opt-out in vite.config.ts', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       readonly version: string;
       readonly packageManager?: string;
     };
-    expect(pkg.version).toBe('0.9.0');
+    expect(pkg.version).toBe('0.9.1');
     expect(pkg.packageManager).toBe('pnpm@10.28.2');
 
     const pagesYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
