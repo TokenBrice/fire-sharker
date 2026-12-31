@@ -26,6 +26,7 @@ for (const [width, height] of [[344, 720], [390, 844], [430, 932], [780, 360], [
       await expect(launch).toBeInViewport({ ratio: 1 });
       const tip = detail.getByTestId('touch-deck-tip');
       await expect(tip).toBeInViewport({ ratio: 1 });
+      await expect(button).toHaveCSS('transform', 'none');
       const detailBox = await detail.boundingBox();
       const launchBox = await page.getByTestId('launch-zone').boundingBox();
       expect(detailBox!.y + detailBox!.height).toBeLessThanOrEqual(launchBox!.y + 1);

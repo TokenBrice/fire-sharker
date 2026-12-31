@@ -280,6 +280,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     // Reload from IndexedDB and verify the banked pure-arcade records persist cleanly.
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+    await page.waitForFunction(() => window.__FIRE_SHARKER__!.getHud().storageReady === true);
     const restored = await page.evaluate(() => {
       const profile = window.__FIRE_SHARKER__!.getHud().profileV4;
       return {

@@ -8,8 +8,8 @@
  *  2. Abort-to-title -> new sortie & Core <-> Classic switch while an outgoing stage's PNGs resolve late.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
-import { strictTest as test } from './helpers';
+import { expect, test, type Page, type Request } from '@playwright/test';
+import { attachStrictCollectors, strictTest } from './helpers';
 
 const PACKS_JSON = JSON.parse(
   readFileSync(new URL('../../assets/sprites/packs.json', import.meta.url), 'utf8'),
@@ -95,7 +95,7 @@ async function waitForCombat(page: Page, sectorId: string, minTick = 10): Promis
 }
 
 test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression', () => {
-  test('overlapping Classic S8 -> Core S5 load with late S8 PNGs still mounts every Core S5 pack, tile kit, and 0 errors', async ({
+  strictTest('overlapping Classic S8 -> Core S5 load with late S8 PNGs still mounts every Core S5 pack, tile kit, and 0 errors', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -175,6 +175,22 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
   test('abort-to-title -> new sortie and Core <-> Classic switch while outgoing loads complete late', async ({
     page,
   }) => {
+    // Only filter the collector's requestfailed listener. The page and all other listeners stay intact.
+    let abortingToTitle = false;
+    const collectors = await attachStrictCollectors(new Proxy(page, {
+      get(target, key) {
+        if (key !== 'on') return Reflect.get(target, key);
+        return (event: string, listener: (request: Request) => void) => {
+          if (event !== 'requestfailed') return Reflect.apply(target.on, target, [event, listener]);
+          return target.on('requestfailed', request => {
+            if (abortingToTitle && request.failure()?.errorText === 'net::ERR_ABORTED' &&
+                request.resourceType() === 'fetch' && request.method() === 'GET' &&
+                /^\/audio\/classic\/bgm_classic_\w+\.ogg$/.test(new URL(request.url()).pathname)) return;
+            listener(request);
+          });
+        };
+      },
+    }));
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__), undefined, { timeout: 20_000 });
@@ -209,8 +225,11 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
       await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
       await page.getByTestId('pause-abort').click();
       await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
+      // Returning to the title cancels the outgoing Classic track prewarms.
+      abortingToTitle = true;
       await page.getByTestId('pause-confirm-yes').click();
       await expect(page.getByTestId('flight-deck')).toBeVisible({ timeout: 10_000 });
+      abortingToTitle = false;
 
       // 2. Start a fresh Core S2 sortie while releasing S8's stale PNGs mid-boot.
       await page.evaluate(() => {
@@ -263,5 +282,6 @@ test.describe('v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression'
     expect(classicDiag.active).toBe('classic_s2');
     expect(classicDiag.tile).toBe(true);
     expect(classicDiag.packs).toEqual(expectedPacks('classic_s2'));
+    collectors.assertClean();
   });
 });

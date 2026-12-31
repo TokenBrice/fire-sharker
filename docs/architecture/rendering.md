@@ -7,9 +7,9 @@
 ### 4.1 Playfield, Backbuffer, Scale Modes & Presentation Policy
 Author world art at **1 art px = 1 logical px**. The `270×360` playfield uses a `540×720` backbuffer (`RENDER_SCALE = 2` in `src/content/display.ts`). Snap terrain, landmarks, craters and ground units to even backbuffer coordinates. Interpolate airborne motion at 120/144 Hz. The extra resolution supports text, glow and CRT.
 
-The well fills the cabinet height. Borders and the in-field boss bar (`CombatFrame.tsx`) overlay the field. Titles and audio alerts sit in the wings.
+The well fills the cabinet height. Borders and the in-field boss bar (`src/ui/hud/BossStrip.tsx` inside `CombatFrame.tsx`) overlay the field. Titles and audio alerts sit in the wings.
 
-`fitPlayfieldDisplay` (`src/ui/format.ts`) and `applyCanvasPresentation` (`src/render/renderer.ts`) implement three modes.
+`fitPlayfieldDisplay` (`src/ui/format.ts`) and `applyCanvasPresentation` (`src/render/pipeline/presentation.ts`) implement three modes.
 
 * `auto` (default) chooses the largest whole device-pixel multiple of the logical field. Switch to a sharp fractional fit above 15% waste, or 5% on coarse pointers at DPR ≥ 2 (D-104). At 720/768/800p use 2×, 900p 2.5×, 1008p 2.8×, 1080p 3×, 1440p 4× and 2160p 6×. Older `sharp_fit` saves migrate once (`DISPLAY_SCALE_MODE_REV = 1`).
 * `sharp_fit` fills `.fs-well` at 3:4, snapping down within 3% of a whole backbuffer multiple.
@@ -94,7 +94,7 @@ The Core S2 wake follows a short history of hull positions. Texture views of the
 | Decoded active stage tileset RAM | `≤ 2 MB` (`STAGE_TILE_RAM_CAP`) | `tests/render/stageTiles.test.ts`, `tests/render/coreStageTiles.test.ts` |
 | Terrain colour ceiling & bullet separation | `S ≤ 0.90, V ≤ 0.90`; OKLab `ΔE ≥ 12` across 5 CVD paths; `chromaGate` `270°–350°` → `280°–340°` clear | `tests/render/{biomes,paletteBakery,bulletContrast,shaders,artBibleClassicKits}.test.ts` |
 | Player-fire alpha & opaque-core coverage | `1.0` solo / `0.85` 2P × `0.5–1.0` setting; `≤ 50%` (`48,600 px`, `alpha ≥ 224`) + tighter per-weapon L4 guards | `src/render/palette.ts`, `tests/render/{readability,v07Baselines}.test.ts`, `tests/e2e/{v01b,v02}.spec.ts` |
-| Scorch alpha / Air shadow alpha | `≤ 0.70` / `0.62` | `src/render/palette.ts`, `src/render/renderer.ts`, `tests/render/{livingWorld,readability}.test.ts` |
+| Scorch alpha / Air shadow alpha | `≤ 0.70` / `0.62` | `src/render/palette.ts`, `src/render/pipeline/renderHelpers.ts`, `tests/render/{livingWorld,readability}.test.ts` |
 | Software-GL input-to-frame latency | `p95 ≤ 2.0` frames | `tests/e2e/v01a.spec.ts` |
 | CRT activation floor | `≥ 3×` logical (`CRT_MIN_LOGICAL_SCALE = 3`) with the present pass active (software WebGL only under explicit `high`) | `tests/render/crtPresent.test.ts`, `tests/ui/crtSettingRow.test.ts` |
 | Art-bible & sprite/tile/title hashes | Pinned SHA-256 + 100% semantic/analytic water-solid agreement | `tests/render/{artBible*,stageTiles,coreStageTiles}.test.ts`, `tests/ui/{titleArtManifest,v8PolishP6}.test.ts` |

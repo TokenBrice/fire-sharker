@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import ts from 'typescript';
 import { expect, it } from 'vitest';
 
 const check = (cwd: string) => spawnSync(process.execPath, ['scripts/check-boundaries.mjs'], { cwd, encoding: 'utf8' });
@@ -337,6 +338,42 @@ it('rejects sequencer imports from tracks and every consumer layer leak except u
   }
   const ok = checkSources({ 'ui/ok.ts': ["import type { X } from '@app/mod'"], 'app/mod.ts': [] });
   expect(ok.status, ok.stderr).toBe(0);
+});
+
+it.each([
+  ['poolQueries.ts', [
+    'SLOW_FIELD_KIND', 'SLOW_FIELD_MIN_SCALE_BPS', 'nextLiveBullet', 'enemyIntangible', 'enemyOnAirLayer',
+    'enemyJammedAt', 'enemyMarkedByAt', 'segmentFieldCovers', 'slowFieldScaleAt',
+  ]],
+  ['worldTypes.ts', [
+    'BOSS_DUEL_STATE', 'DEFAULT_WORLD_RULES', 'isPilotInSortie', 'isInBossVictoryGrace', 'OVERHAUL_REG_COUNT',
+  ]],
+])('pins the read-only runtime exports of %s', (file, expected) => {
+  const path = join('src/sim/state', file);
+  const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest);
+  const names: string[] = [];
+  for (const node of source.statements) {
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) continue;
+    if (ts.isExportDeclaration(node)) {
+      if (node.isTypeOnly) continue;
+      // A wildcard could expose new mutators without another change here.
+      if (!node.exportClause || !ts.isNamedExports(node.exportClause)) expect.fail(node.getText(source));
+      for (const item of node.exportClause.elements) if (!item.isTypeOnly) names.push(item.name.text);
+      continue;
+    }
+    if (ts.isExportAssignment(node)) expect.fail(node.getText(source));
+    const modifiers = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+    if (!modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword)) expect.fail(node.getText(source));
+    if (ts.isVariableStatement(node)) {
+      for (const decl of node.declarationList.declarations) names.push(decl.name.getText(source));
+    } else if (ts.isFunctionDeclaration(node) && node.name) {
+      names.push(node.name.text);
+    } else {
+      expect.fail(node.getText(source));
+    }
+  }
+  expect(names.sort()).toEqual(expected.sort());
 });
 
 it('limits read-only consumers to pool queries: pools.ts is type-only for them, even for a read-only binding', () => {

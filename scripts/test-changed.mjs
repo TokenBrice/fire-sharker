@@ -45,6 +45,10 @@ function reverseImports(files) {
     graph.get(from).add(to);
   }
   for (const file of files) {
+    // genStagePacks reads these tables as source text, so its importers need an explicit edge.
+    if (/^src\/render\/(?:pipeline\/renderHelpers|livingWorld\/groundAftermath)\.ts$/.test(file)) {
+      edge(file, 'tools/spritegen/genStagePacks.mjs');
+    }
     if (!/^(src|tests|scripts|tools)\/.*\.(?:[cm]?[jt]s|tsx)$/.test(file) || !existsSync(file)) continue;
     const code = readFileSync(file, 'utf8');
     for (const [, spec] of code.matchAll(/\bnew\s+URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g)) {

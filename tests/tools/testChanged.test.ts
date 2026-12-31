@@ -61,10 +61,29 @@ describe('test:changed', () => {
     ['src/sim/systems/weapons/beam/hits.ts', ['audio/effectRouting']],
     ['src/render/renderer.ts', ['content/enemyHitGeometry']],
     ['src/render/pipeline/enemies.ts', ['content/enemyHitGeometry']],
+    ['src/render/pipeline/renderHelpers.ts', ['render/v8PackMapping']],
+    ['src/render/livingWorld/groundAftermath.ts', ['render/v8PackMapping']],
     ['src/sim/systems/weapons/beam.ts', ['audio/effectRouting']],
   ])('selects readers for %s alone', (file, readers) => {
     const output = run(['--plan', '--full', '--files', file]);
     for (const reader of readers) expect(output).toContain('tests/' + reader + '.test.ts');
+  });
+
+  it('selects genStagePacks readers even without a runtime import of either source table', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'fs-stage-packs-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd });
+      const reader = 'tests/tools/genStagePacks.test.ts';
+      const inputs = ['src/render/pipeline/renderHelpers.ts', 'src/render/livingWorld/groundAftermath.ts'];
+      for (const file of [...inputs, 'tools/spritegen/genStagePacks.mjs', reader,
+        'tests/render/rendererFoundations.test.ts', 'tests/content/enemyHitGeometry.test.ts']) {
+        mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        writeFileSync(join(cwd, file), file === reader ? "import '../../tools/spritegen/genStagePacks.mjs';" : '');
+      }
+      for (const file of inputs) expect(run(['--plan', '--files', file], cwd)).toContain(reader);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it.each(['w3bTileHelpers', 'pixellab_w3b_terrain_polish'])('checks Classic and Core terrain for %s', name => {
