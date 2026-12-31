@@ -40,7 +40,7 @@ import {
   buildInertPaneNav,
   buildSwapPaneNav,
   type PaneNavModel,
-} from '../nav/coopNav';
+} from '../nav/refitPaneNav';
 
 /* ------------------------------------------------------------------ */
 /* Inputs                                                              */

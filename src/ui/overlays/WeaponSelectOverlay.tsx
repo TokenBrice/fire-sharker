@@ -9,11 +9,11 @@
 //              chassis rule + 6 Threat Clear badges)
 //   launch   : [READY] [SWAP P1/P2 INPUTS] (2P) · [LAUNCH] · optional [RESUME] [DISCARD] checkpoint
 //
-// Hybrid 2P navigation: the strip / launch zones run one `useFocusNav` cursor on P1's sources only; the deck
-// runs `useDualCursorNav` with `coopNavBindings`. P1 hands off UP-from-deck → submode and DOWN-from-submode →
+// Hybrid 2P navigation (`useFlightDeckNav.ts`; pure rules in `flightDeckModel.ts`): the strip / launch zones run one
+// `useFocusNav` cursor on P1's sources only; the deck runs `useDualCursorNav` with `coopNavBindings`. P1 hands off UP-from-deck → submode and DOWN-from-submode →
 // deck (and DOWN-from-deck → launch, UP-from-launch → deck). P2 lives in the deck. A READY-locked pilot never
 // detaches: hand-offs and strip changes leave its choice and lock untouched. Zero tick-0 modals.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import type { BossId, WeaponId } from '@content/types';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -21,7 +21,7 @@ import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { STRINGS_EN } from '@content/strings.en';
 import { THREAT_RANKS } from '@content/threatRanks';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
-import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER, type DoctrineKitId } from '@content/doctrineKits';
+import { DOCTRINE_KITS, type DoctrineKitId } from '@content/doctrineKits';
 import {
   DROP_IN_ACTS,
   getAllThreatClearBadges,
@@ -29,20 +29,10 @@ import {
   getPracticeSnapshotForPlane,
   getUnlockedBossPracticeIds,
   isDropInActUnlocked,
+  type DropInActNumber,
 } from '@content/profileAccess';
 import { FX_SCALE } from '@sim/constants';
-import {
-  NO_INPUT,
-  nearestEnabledIndex,
-  useDualCursorNav,
-  useFocusNav,
-  type NavDir,
-  type NavHandoff,
-  type NavInputSource,
-  type PlayerSlot,
-  type ZoneLinks,
-} from '../nav/useFocusNav';
-import { coopNavBindings } from '../nav/coopNav';
+import type { FocusNavItemProps, PlayerSlot, useDualCursorNav } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
 import { ROMAN, THREAT_BADGE_TOTAL, WEAPON_HUE } from '../format';
 import { practiceBuildLabel } from '../buildModel';
@@ -51,6 +41,20 @@ import { ShotPatternPreview } from '../viz/ShotPatternPreview';
 import { weaponReach } from '../viz/patternModel'; // p6 (#12)
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { ControlsOverlay, OptionsOverlay } from './OptionsOverlay';
+import {
+  SORTIE_KINDS,
+  bossName,
+  buildFlightDeckItems,
+  buildSortieOptions,
+  cycleKit,
+  dropInActDef,
+  effectiveCampaign,
+  flightDeckKind,
+  kitsForPlane,
+  sortieLockReason,
+  type FlightDeckKind,
+} from './flightDeckModel';
+import { useFlightDeckNav } from './useFlightDeckNav';
 import {
   V8AttractScreen,
   V8PlaneBay,
@@ -63,6 +67,8 @@ import {
 import { useTouchLayout } from '../useTouchLayout';
 import '../styles/touchDeck.css';
 
+export { TITLE_ZONES, TITLE_ZONES_SOLO, cycleKit, kitsForPlane, type FlightDeckKind } from './flightDeckModel';
+
 export interface WeaponSelectOverlayProps {
   readonly openOnline?: () => void;
   readonly snapshot: HudSnapshot;
@@ -70,31 +76,6 @@ export interface WeaponSelectOverlayProps {
   /** False until the saved profile and checkpoint have loaded. Launch stays blocked meanwhile. */
   readonly storageReady?: boolean;
 }
-
-/** The six Flight Deck focus zones (2P vertical strip order). */
-export const TITLE_ZONES: ZoneLinks = {
-  top: { down: 'mode' },
-  mode: { up: 'top', down: 'campaign' },
-  campaign: { up: 'mode', down: 'submode' },
-  submode: { up: 'campaign', down: 'deck' },
-  deck: { up: 'submode', down: 'launch' },
-  launch: { up: 'deck' },
-};
-
-/** Solo Flight Deck focus zones: adds horizontal `mode <-> campaign` links matching the 2-col strip layout. */
-export const TITLE_ZONES_SOLO: ZoneLinks = {
-  ...TITLE_ZONES,
-  mode: { up: 'top', right: 'campaign', down: 'campaign' },
-  campaign: { up: 'mode', left: 'mode', down: 'submode' },
-};
-
-export type FlightDeckKind = 'campaign' | 'drop_in' | 'boss_practice';
-
-const SORTIE_KINDS: readonly { readonly kind: FlightDeckKind; readonly label: string }[] = [
-  { kind: 'campaign', label: 'CAMPAIGN' },
-  { kind: 'drop_in', label: 'DROP-IN' },
-  { kind: 'boss_practice', label: 'BOSS PRACTICE' },
-];
 
 const TOUCH_FLIGHT_GUIDE: Record<WeaponId, { name: string; tip: string }> = {
   wpn_seeker: { name: 'WASP', tip: 'Sweep trailing pods and Focus to lock.' },
@@ -104,22 +85,6 @@ const TOUCH_FLIGHT_GUIDE: Record<WeaponId, { name: string; tip: string }> = {
   wpn_flame: { name: 'BASTION', tip: 'Get close. Shells burst at half screen.' },
   wpn_chakram: { name: 'GLAIVE', tip: 'Catch returning discs to build tempo.' },
 };
-
-const DECK_COUNT = WEAPON_PLANE_ORDER.length;
-const NO_SOURCES: readonly NavInputSource[] = [NO_INPUT];
-
-/** The 3 Doctrine Kits of a plane, in catalogue order. */
-export function kitsForPlane(weaponId: WeaponId): readonly DoctrineKitId[] {
-  return DOCTRINE_KIT_ORDER.filter((id) => DOCTRINE_KITS[id].weaponId === weaponId);
-}
-
-/** Cycle a plane's kit selection by `step` (wraps). */
-export function cycleKit(weaponId: WeaponId, current: DoctrineKitId | undefined, step: -1 | 1): DoctrineKitId {
-  const kits = kitsForPlane(weaponId);
-  const idx = current !== undefined ? kits.indexOf(current) : -1;
-  const base = idx < 0 ? 0 : idx;
-  return kits[(base + step + kits.length) % kits.length] as DoctrineKitId;
-}
 
 /** Plane speed in px/tick with two decimals (`moveSpeedFx` is Q24.8). */
 export function formatPlaneSpeed(moveSpeedFx: number): string {
@@ -131,23 +96,12 @@ export function formatHitbox(hitboxRadiusFx: number): string {
   return (hitboxRadiusFx / FX_SCALE).toFixed(2);
 }
 
-function bossName(id: BossId): string {
-  return (STRINGS_EN.bosses as Readonly<Record<string, { readonly name: string }>>)[id]?.name ?? id;
-}
-
 function sectorName(id: string): string {
   return (STRINGS_EN.sectors as Readonly<Record<string, { readonly name: string }>>)[id]?.name ?? id;
 }
 
-
-
 type Sheet = 'options' | 'controls' | null;
 type KitSel = Readonly<Record<PlayerSlot, Partial<Record<WeaponId, DoctrineKitId>>>>;
-
-interface ItemDef {
-  readonly key: string;
-  readonly zone: keyof typeof TITLE_ZONES & string;
-}
 
 export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageReady = true }: WeaponSelectOverlayProps) {
   const profile = s.profileV4;
@@ -155,20 +109,17 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   const coop = s.mode === 'coop';
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const checkpoint = s.runCheckpoint;
-  const hasCheckpoint = checkpoint !== null;
   const resumeBlocked = checkpoint !== null && isCoopInputBlocked(checkpoint.mode, s.coopInputStatus);
   const campaignMode = s.campaignMode;
   const arcadePure = profile.arcadePureDefault;
 
   const [sheet, setSheet] = useState<Sheet>(null);
   const [attractOpen, setAttractOpen] = useState<boolean>(() => shouldStartV8Attract()); // q1
-  const [kind, setKind] = useState<FlightDeckKind>(() =>
-    s.sortieSelection.kind === 'drop_in' || s.sortieSelection.kind === 'boss_practice' ? s.sortieSelection.kind : 'campaign',
-  );
+  const [kind, setKind] = useState<FlightDeckKind>(() => flightDeckKind(s.sortieSelection.kind));
   const maxThreat = getMaxSelectableThreatRank(profile);
   const [threatPick, setThreatPick] = useState<number>(() => (s.sortieSelection.kind === 'campaign' ? s.sortieSelection.threatRank : 0));
   const threatRank = Math.min(threatPick, maxThreat);
-  const [dropInAct, setDropInAct] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [dropInAct, setDropInAct] = useState<DropInActNumber>(1);
   const unlockedBosses = getUnlockedBossPracticeIds(profile);
   const [bossPick, setBossPick] = useState<BossId | null>(null);
   const practiceBoss: BossId | null =
@@ -181,200 +132,29 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   const touch = useTouchLayout();
   const touchDeck = touch && !coop;
   const showThreatPicker = !touchDeck || maxThreat > 0;
-  const [soloPick, setSoloPick] = useState<number>(() => Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon)));
-  const [p1InDeck, setP1InDeck] = useState(() => !hasCheckpoint);
   const [hover, setHover] = useState<number | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
 
   const kitsRelevant = !arcadePure && kind !== 'campaign';
-  const dropInDef = DROP_IN_ACTS.find((d) => d.act === dropInAct) ?? DROP_IN_ACTS[0]!;
-  const dropInLocked = kind === 'drop_in' && !isDropInActUnlocked(profile, dropInAct);
-  const practiceLocked = kind === 'boss_practice' && practiceBoss === null;
-  let lockReason: string | null = null;
-  if (dropInLocked) {
-    const req = dropInDef.requiresBossId;
-    lockReason = `ACT ${ROMAN[dropInAct]} LOCKED · CLEAR ${req !== null ? bossName(req).toUpperCase() : 'THE PREVIOUS ACT'}`;
-  } else if (practiceLocked) {
-    lockReason = 'BOSS PRACTICE LOCKED · REACH ANY BOSS';
-  }
+  const dropInDef = dropInActDef(dropInAct);
+  const lockReason = sortieLockReason(profile, kind, dropInAct, practiceBoss);
+  const sortieCampaign = effectiveCampaign(kind, campaignMode);
+  const cue = actions.playUiCue;
 
-  /* ---------------------------------------------------------------- */
-  /* Dual-cursor deck (2P)                                              */
-  /* ---------------------------------------------------------------- */
-
-  const bindings = useMemo(() => coopNavBindings(s.coopInputStatus), [s.coopInputStatus]);
-  const navEnabled = sheet === null && !attractOpen;
   const dismissAttract = useCallback((): void => {
     markV8AttractDismissed();
     actions.playUiCue('ui_confirm');
     setAttractOpen(false);
   }, [actions]);
-  // Both pilots stay bound while P1 walks between the strip and the deck, so nobody's held input is reset.
-  const p1DrivesDeck = coop && p1InDeck;
-  const p1DeckSources = coop ? bindings.p1.sources : NO_SOURCES;
-  const p2DeckSources = coop ? bindings.p2.sources : NO_SOURCES;
-
-  // Forward-declared bridge so `onEdge` (dual) and `onAlt2` can drive the single cursor / mode toggle.
-  const focusBridge = useRef<{ toZone(zone: 'submode' | 'launch'): void; toggleMode(): void }>({
-    toZone: () => undefined,
-    toggleMode: () => undefined,
-  });
-
-  const handoff = useRef<NavHandoff>({ handledKey: null }).current;
-  /** Only aircraft choices and READY actions take precedence over the saved aircraft. */
-  const userInteractedRef = useRef(false);
-
-  const deck = useDualCursorNav({
-    itemCount: DECK_COUNT,
-    enabled: navEnabled && coop,
-    wrap: false,
-    p1Sources: p1DeckSources,
-    p2Sources: p2DeckSources,
-    p1Active: p1DrivesDeck,
-    handoff,
-    onConfirm: () => {
-      userInteractedRef.current = true;
-      actions.playUiCue('ui_confirm');
-    },
-    onCancel: () => actions.playUiCue('ui_cancel'),
-    onEdge: (player: PlayerSlot, dir: NavDir) => {
-      if (player === 'p1' && (dir === 'up' || dir === 'down')) {
-        actions.playUiCue('ui_nav');
-        focusBridge.current.toZone(dir === 'up' ? 'submode' : 'launch');
-        return;
-      }
-      actions.playUiCue('ui_error');
-    },
-    onTab: (player, step) => {
-      if (!kitsRelevant) return;
-      const idx = deckRef.current.state[player].index;
-      const weaponId = WEAPON_PLANE_ORDER[idx];
-      if (weaponId === undefined) return;
-      actions.playUiCue('ui_nav');
-      setKitSel((prev) => ({ ...prev, [player]: { ...prev[player], [weaponId]: cycleKit(weaponId, prev[player][weaponId], step) } }));
-    },
-    onAlt2: (player) => {
-      if (player === 'p1') focusBridge.current.toggleMode();
-    },
-  });
-  const deckRef = useRef(deck);
-  deckRef.current = deck;
-
-  // Detect actual cursor moves while loading, excluding the automatic hand-off on a mode change.
-  const deckDefaults = useRef({ p1: deck.state.p1.index, p2: deck.state.p2.index });
-  useEffect(() => {
-    const defaults = deckDefaults.current;
-    if (!storageReady && (deck.state.p1.index !== defaults.p1 || deck.state.p2.index !== defaults.p2)) {
-      userInteractedRef.current = true;
-    }
-  }, [storageReady, deck.state.p1.index, deck.state.p2.index]);
-
-  // Seed both deck cursors from the saved planes once they have loaded.
-  const seeded = useRef(false);
-  const seededAtRender = seeded.current;
-  useEffect(() => {
-    if (seeded.current || !storageReady) return;
-    seeded.current = true;
-    if (userInteractedRef.current) return;
-    const p1 = Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon));
-    const p2 = Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP2Weapon ?? profile.lastP1Weapon));
-    deck.dispatch({ type: 'batch', actions: [
-      { type: 'setIndex', player: 'p1', index: p1 },
-      { type: 'setIndex', player: 'p2', index: p2 },
-    ] });
-  }, [deck, storageReady, profile.lastP1Weapon, profile.lastP2Weapon]);
-
-  const p1Index = coop ? deck.state.p1.index : soloPick;
-  const p2Index = deck.state.p2.index;
-  const p1Weapon = WEAPON_PLANE_ORDER[p1Index] ?? 'wpn_seeker';
-  const p2Weapon = WEAPON_PLANE_ORDER[p2Index] ?? p1Weapon;
-  const p1Ready = deck.state.p1.confirmed;
-  const p2Ready = deck.state.p2.confirmed;
-  const bothReady = p1Ready && p2Ready;
 
   const kitFor = (player: PlayerSlot, weaponId: WeaponId): DoctrineKitId =>
     kitSel[player][weaponId] ?? (kitsForPlane(weaponId)[0] as DoctrineKitId);
-
-  /* ---------------------------------------------------------------- */
-  /* Single-cursor item registry                                        */
-  /* ---------------------------------------------------------------- */
-
-  const items: ItemDef[] = [];
-  for (const id of WEAPON_PLANE_ORDER) items.push({ key: `deck:${id}`, zone: 'deck' });
-  if (coop) {
-    items.push({ key: 'launch:ready', zone: 'launch' });
-    items.push({ key: 'launch:swap', zone: 'launch' });
-  }
-  items.push({ key: 'launch:go', zone: 'launch' });
-  if (hasCheckpoint) {
-    items.push({ key: 'launch:resume', zone: 'launch' });
-    items.push({ key: 'launch:discard', zone: 'launch' });
-  }
-  if (s.upgradeNotice !== null) items.push({ key: 'top:notice', zone: 'top' });
-  if (openOnline && !touch) items.push({ key: 'top:online', zone: 'top' });
-  items.push({ key: 'top:options', zone: 'top' });
-  items.push({ key: 'top:controls', zone: 'top' });
-  items.push({ key: 'mode:toggle', zone: 'mode' });
-  for (const k of SORTIE_KINDS) items.push({ key: `mode:${k.kind}`, zone: 'mode' });
-  items.push({ key: 'campaign:core', zone: 'campaign' });
-  items.push({ key: 'campaign:classic', zone: 'campaign' });
-  items.push({ key: 'sub:arcade', zone: 'submode' });
-  if (kind === 'campaign') {
-    if (showThreatPicker) {
-      for (const def of THREAT_RANKS) items.push({ key: `sub:threat:${def.rank}`, zone: 'submode' });
-    }
-  } else if (kind === 'drop_in') {
-    for (const def of DROP_IN_ACTS) items.push({ key: `sub:act:${def.act}`, zone: 'submode' });
-  } else if (practiceBoss !== null) {
-    items.push({ key: 'sub:boss', zone: 'submode' });
-    items.push({ key: 'sub:phase', zone: 'submode' });
-    if (!arcadePure) items.push({ key: 'sub:lastbuild', zone: 'submode' });
-  }
-  if (kitsRelevant) for (let i = 0; i < 3; i++) items.push({ key: `sub:kit:${i}`, zone: 'submode' });
-
-  const keys = items.map((it) => it.key);
-  const keySig = keys.join('|');
-  const indexOfKey = (key: string): number => keys.indexOf(key);
-  const zoneOfKey = (key: string): string => items.find((it) => it.key === key)?.zone ?? '';
-
-  /* ---------------------------------------------------------------- */
-  /* Actions                                                            */
-  /* ---------------------------------------------------------------- */
-
-  const cue = actions.playUiCue;
-  /** Drop-In always flies the Core campaign, whatever the campaign strip shows. */
-  const sortieCampaign = kind === 'drop_in' ? 'core' : campaignMode;
-  const launchBlocked = !storageReady || coopBlocked || lockReason !== null || (coop && !bothReady);
-
-  const launch = (soloWeapon?: WeaponId): void => {
-    if (launchBlocked) {
-      cue('ui_error');
-      return;
-    }
-    cue('ui_confirm');
-    const w1: WeaponId = coop ? p1Weapon : (soloWeapon ?? p1Weapon);
-    const w2: WeaponId | null = coop ? p2Weapon : null;
-    actions.startSortie({
-      weapons: [w1, w2],
-      mode: s.mode,
-      campaignMode: sortieCampaign,
-      runKind: kind,
-      arcadePure,
-      threatRank: kind === 'campaign' ? threatRank : 0,
-      doctrineKits: kitsRelevant ? [kitFor('p1', w1), w2 !== null ? kitFor('p2', w2) : null] : [null, null],
-      useLastBuild: kind === 'boss_practice' && !arcadePure && useLastBuild,
-      ...(kind === 'boss_practice' && practiceBoss !== null ? { practiceBossId: practiceBoss, practicePhase } : {}),
-      ...(kind === 'drop_in' ? { startSectorId: dropInDef.sectorId } : {}),
-    });
-  };
 
   const toggleMode = (): void => {
     cue('ui_confirm');
     if (touch && openOnline && !coop) openOnline();
     else actions.setCoopMode(!coop);
   };
-  focusBridge.current.toggleMode = toggleMode;
-
   const cycleBoss = (step: -1 | 1): void => {
     if (unlockedBosses.length === 0 || practiceBoss === null) return;
     const i = unlockedBosses.indexOf(practiceBoss);
@@ -386,194 +166,74 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
     cue('ui_nav');
     setPhasePick((practicePhase - 1 + step + phaseCount) % phaseCount + 1);
   };
-  const cycleP1Kit = (step: -1 | 1): void => {
+  const cyclePlaneKit = (player: PlayerSlot, weaponId: WeaponId, step: -1 | 1): void => {
     if (!kitsRelevant) return;
     cue('ui_nav');
-    setKitSel((prev) => ({ ...prev, p1: { ...prev.p1, [p1Weapon]: cycleKit(p1Weapon, prev.p1[p1Weapon], step) } }));
+    setKitSel((prev) => ({ ...prev, [player]: { ...prev[player], [weaponId]: cycleKit(weaponId, prev[player][weaponId], step) } }));
   };
 
-  /* ---------------------------------------------------------------- */
-  /* Single cursor (strip + launch; deck too in solo)                   */
-  /* ---------------------------------------------------------------- */
-
-  const initialKey = hasCheckpoint ? 'launch:resume' : `deck:${profile.lastP1Weapon}`;
-  const focusEnabled = navEnabled && !p1DrivesDeck;
-  const keysRef = useRef(keys);
-  keysRef.current = keys;
-
-  const quietFocus = useRef(false);
-  const nav = useFocusNav({
-    itemCount: keys.length,
-    itemKeys: keys,
-    enabled: navEnabled,
-    suspended: p1DrivesDeck,
-    handoff,
-    ...(coop ? { sources: bindings.p1.sources } : {}),
-    initialIndex: Math.max(0, indexOfKey(initialKey)),
-    zoneLinks: coop ? TITLE_ZONES : TITLE_ZONES_SOLO,
+  const {
+    deck, focusedIndex, setFocusedIndex, p1InDeck, enterDeck, p1Index, p1Weapon, p2Weapon, launchBlocked, itemNav, toggleP1Ready, pickCard,
+  } = useFlightDeckNav({
+    snapshot: s,
+    cue,
+    storageReady,
+    enabled: sheet === null && !attractOpen,
+    keys: buildFlightDeckItems({
+      coop,
+      hasCheckpoint: checkpoint !== null,
+      hasNotice: s.upgradeNotice !== null,
+      hasOnline: openOnline !== undefined && !touch,
+      kind,
+      arcadePure,
+      showThreatPicker,
+      hasPracticeBoss: practiceBoss !== null,
+    }),
+    sortieBlocked: !storageReady || coopBlocked || lockReason !== null,
+    resumeBlocked,
+    maxThreat,
     onConfirm,
-    onTab: (step) => {
-      const key = keysRef.current[navRef.current.focusedIndex] ?? '';
-      if (key === 'sub:boss') cycleBoss(step);
-      else if (key === 'sub:phase') cyclePhase(step);
-      else cycleP1Kit(step);
-    },
-    onAlt2: toggleMode,
-    onBlocked: () => cue('ui_error'),
-    onFocusChange: index => {
-      if (quietFocus.current) return;
-      if (!coop && index < DECK_COUNT && index !== soloPick) userInteractedRef.current = true;
-      cue('ui_nav');
+    onToggleMode: toggleMode,
+    onCycleBoss: cycleBoss,
+    onCyclePhase: cyclePhase,
+    onCycleKit: cyclePlaneKit,
+    onHydrate: () => {
+      const sel = s.sortieSelection;
+      setKind(flightDeckKind(sel.kind));
+      setThreatPick(sel.kind === 'campaign' ? sel.threatRank : 0);
     },
   });
-  const navRef = useRef(nav);
-  navRef.current = nav;
-  const { focusedIndex, setFocusedIndex, resetZoneMemory } = nav;
+  const p1Ready = deck.state.p1.confirmed;
+  const p2Ready = deck.state.p2.confirmed;
 
-  // Keep the cursor on the same logical item when the item list reshapes (mode / kind / checkpoint changes).
-  const focusMemo = useRef<{ sig: string; key: string }>({ sig: keySig, key: keys[focusedIndex] ?? '' });
-  const lastStripKey = useRef<string | null>(null);
-  const itemBlocked = (key: string): boolean => {
-    if (key === 'launch:go') return launchBlocked;
-    if (key === 'launch:resume') return resumeBlocked;
-    return key.startsWith('sub:threat:') && Number(key.slice('sub:threat:'.length)) > maxThreat;
-  };
-  /** Where the cursor goes when its item left the list: same zone if anything there can take it, else the deck. */
-  const indexAfterVanish = (zone: string): number => {
-    const preferred = zone === 'submode' ? ['sub:arcade'] : zone === 'launch' && coop ? ['launch:ready'] : zone === 'launch' ? ['launch:resume', 'launch:go'] : [];
-    for (const key of preferred) if (keys.includes(key) && !itemBlocked(key)) return keys.indexOf(key);
-    const inZone = nearestEnabledIndex(focusedIndex, keys.length, (i) => items[i]!.zone !== zone || itemBlocked(keys[i]!));
-    return inZone ?? p1Index;
-  };
-  useLayoutEffect(() => {
-    const memo = focusMemo.current;
-    if (memo.sig !== keySig) {
-      const at = keys.indexOf(memo.key);
-      if (at >= 0 && at !== focusedIndex) {
-        focusMemo.current = { sig: keySig, key: memo.key };
-        setFocusedIndex(at);
-        return;
-      }
-      if (at < 0) {
-        const prefix = memo.key.split(':')[0] ?? '';
-        const zone = prefix === 'sub' ? 'submode' : prefix;
-        resetZoneMemory(zone);
-        const target = indexAfterVanish(zone);
-        focusMemo.current = { sig: keySig, key: keys[target] ?? '' };
-        setFocusedIndex(target);
-        return;
-      }
+  const launch = (w1: WeaponId = p1Weapon): void => {
+    if (launchBlocked) {
+      cue('ui_error');
+      return;
     }
-    const key = keys[focusedIndex] ?? '';
-    focusMemo.current = { sig: keySig, key };
-    if (key.startsWith('sub:')) lastStripKey.current = key;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keySig captures `keys`
-  }, [keySig, focusedIndex, setFocusedIndex, resetZoneMemory, hasCheckpoint]);
-
-  // Saved selections arrived after the first render: show them, unless the pilot already started choosing.
-  const hydrated = useRef(storageReady);
-  // The effects below still see the old cursors during the commit that seeds the saved choices.
-  const hydratingNow = !hydrated.current && storageReady;
-  useEffect(() => {
-    if (hydrated.current || !storageReady) return;
-    hydrated.current = true;
-    if (userInteractedRef.current) return;
-    const sel = s.sortieSelection;
-    setKind(sel.kind === 'drop_in' || sel.kind === 'boss_practice' ? sel.kind : 'campaign');
-    setThreatPick(sel.kind === 'campaign' ? sel.threatRank : 0);
-    setSoloPick(Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon)));
-    setP1InDeck(coop && !hasCheckpoint);
-    quietFocus.current = true;
-    setFocusedIndex(indexOfKey(initialKey));
-    quietFocus.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on the first hydrated snapshot
-  }, [storageReady]);
-
-  // Solo: the selected plane follows the cursor through the deck.
-  useEffect(() => {
-    if (!coop && focusedIndex < DECK_COUNT) setSoloPick(focusedIndex);
-  }, [coop, focusedIndex]);
-
-  // 2P hand-off: the single cursor entering the deck (DOWN from submode / UP from launch) gives P1 to the
-  // dual cursor. `setIndex` is ignored for a READY-locked pilot, so a lock never detaches.
-  useEffect(() => {
-    if (hydratingNow || !coop || p1InDeck || !focusEnabled || focusedIndex >= DECK_COUNT) return;
-    deckDefaults.current.p1 = focusedIndex;
-    deck.dispatch({ type: 'setIndex', player: 'p1', index: focusedIndex });
-    setP1InDeck(true);
-  }, [hydratingNow, coop, p1InDeck, focusEnabled, focusedIndex, deck]);
-
-  // While P1 drives the deck, mirror its card into the single cursor (zone memory / hand-back target).
-  useEffect(() => {
-    if (!seededAtRender || !coop || !p1InDeck || deck.state.p1.index === focusedIndex) return;
-    quietFocus.current = true;
-    setFocusedIndex(deck.state.p1.index);
-    quietFocus.current = false;
-  }, [seededAtRender, coop, p1InDeck, deck.state.p1.index, focusedIndex, setFocusedIndex]);
-
-  // Leaving 2P: the single cursor owns everything again.
-  useEffect(() => {
-    if (!coop) setP1InDeck(false);
-  }, [coop]);
-
-  focusBridge.current.toZone = useCallback(
-    (zone: 'submode' | 'launch') => {
-      const ks = keysRef.current;
-      let target = -1;
-      if (zone === 'submode') {
-        const last = lastStripKey.current;
-        target = last !== null ? ks.indexOf(last) : -1;
-        if (target < 0) target = ks.indexOf('sub:arcade');
-      } else {
-        target = ks.indexOf(launchBlocked ? 'launch:ready' : 'launch:go');
-      }
-      if (target < 0) return;
-      setP1InDeck(false);
-      setFocusedIndex(target);
-    },
-    [setFocusedIndex, launchBlocked],
-  );
-
-  const itemNav = (key: string, disabled = false) =>
-    nav.getItemProps(Math.max(0, indexOfKey(key)), { zone: zoneOfKey(key), disabled });
+    cue('ui_confirm');
+    actions.startSortie(buildSortieOptions({
+      weapons: [w1, coop ? p2Weapon : null],
+      campaignMode,
+      kind,
+      arcadePure,
+      threatRank,
+      kitFor,
+      useLastBuild,
+      practiceBoss,
+      practicePhase,
+      dropInAct,
+    }));
+  };
 
   const openSheet = (next: Sheet): void => {
     cue('ui_confirm');
     setSheet(next);
   };
 
-  const toggleP1Ready = (): void => {
-    userInteractedRef.current = true;
-    if (deck.state.p1.confirmed) {
-      cue('ui_cancel');
-      deck.dispatch({ type: 'cancel', player: 'p1' });
-    } else {
-      cue('ui_confirm');
-      deck.dispatch({ type: 'confirm', player: 'p1' });
-    }
-  };
-
   const onDeckActivate = (i: number): void => {
-    const weaponId = WEAPON_PLANE_ORDER[i] as WeaponId;
-    if (!coop) {
-      userInteractedRef.current = true;
-      setSoloPick(i);
-      if (!touch) launch(weaponId);
-      return;
-    }
-    // Pointer / P1 confirm on a card: move P1 there (unless locked) and toggle READY.
-    if (deck.state.p1.confirmed && deck.state.p1.choice === i) {
-      cue('ui_cancel');
-      deck.dispatch({ type: 'cancel', player: 'p1' });
-      return;
-    }
-    if (!deck.state.p1.confirmed) {
-      userInteractedRef.current = true;
-      cue('ui_confirm');
-      deck.dispatch({ type: 'batch', actions: [{ type: 'setIndex', player: 'p1', index: i }, { type: 'confirm', player: 'p1' }] });
-    } else {
-      cue('ui_error');
-    }
+    pickCard(i);
+    if (!coop && !touch) launch(WEAPON_PLANE_ORDER[i]);
   };
 
   /* ---------------------------------------------------------------- */
@@ -599,7 +259,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
     : coop
     ? coopBlocked
       ? 'NEED 2P INPUT'
-      : !bothReady
+      : !(p1Ready && p2Ready)
         ? `WAITING · ${p1Ready ? '' : 'P1 '}${p2Ready ? '' : 'P2 '}READY`.replace('  ', ' ')
         : 'LAUNCH 2P'
     : lockReason !== null
@@ -933,8 +593,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
           aria-label="Aircraft"
           {...(coop ? deck.getContainerProps() : {})}
           onFocus={(e) => {
-            // Tab or a click landed on the listbox itself: P1's input has to follow it here.
-            if (coop && e.target === e.currentTarget) setP1InDeck(true);
+            if (coop && e.target === e.currentTarget) enterDeck();
           }}
         >
           {touchDeck && (
@@ -959,7 +618,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
           )}
           {WEAPON_PLANE_ORDER.map((id, i) => {
             if (touchDeck && id !== p1Weapon) return null;
-            const p1Here = coop ? deck.state.p1.index === i : soloPick === i;
+            const p1Here = p1Index === i;
             const p2Here = coop && deck.state.p2.index === i;
             const p1Locked = coop && deck.state.p1.confirmed && deck.state.p1.choice === i;
             const p2Locked = coop && deck.state.p2.confirmed && deck.state.p2.choice === i;
@@ -987,7 +646,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
                 previewPaused={attractOpen}
                 onBlocked={() => {
                   // A different card can still be selected while launch is waiting for storage.
-                  if (!storageReady && i !== soloPick) setFocusedIndex(i);
+                  if (!storageReady && i !== p1Index) setFocusedIndex(i);
                   cue('ui_error');
                 }}
                 onHover={(on) => setHover((h) => (on ? i : h === i ? null : h))}
@@ -999,7 +658,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
 
         {/* ---------------- launch ---------------- */}
         <section className="fs-fd-launch" aria-label="Launch" data-testid="launch-zone">
-          {!coop && !hasCheckpoint && (
+          {!coop && checkpoint === null && (
             <span className="fs-v8-launch-brief" data-testid="v8-launch-brief" aria-hidden="true">
               <b className="fs-v8-launch-plane">
                 {WEAPON_PLANES[p1Weapon].code} · {WEAPON_PLANES[p1Weapon].callsign.toUpperCase()}
@@ -1127,7 +786,7 @@ function PlaneCard(p: {
   readonly index: number;
   readonly coop: boolean;
   readonly dualProps: ReturnType<ReturnType<typeof useDualCursorNav>['getItemProps']> | null;
-  readonly nav: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
+  readonly nav: FocusNavItemProps;
   readonly focused: boolean;
   readonly active: boolean;
   readonly p1Here: boolean;

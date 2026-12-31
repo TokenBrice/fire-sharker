@@ -950,6 +950,33 @@ describe('useFocusNav / useDualCursorNav held input, focus and list-shape regres
     expect(duo(host)).toEqual([2, 1]);
   });
 
+  it('measures the cards once when both pilots move in the same frame, and again on the next move', async () => {
+    const { pads, frames } = installFakeRafAndPads();
+    const { host } = mountNode(createElement(Dual, {}));
+    const cards = [...host.querySelectorAll<HTMLElement>('[role="option"]')];
+    const measure = vi.fn();
+    let gap = 100;
+    cards.forEach((el, i) => {
+      el.getBoundingClientRect = () => {
+        measure();
+        return { left: i * gap, top: 0, width: 80, height: 80 } as DOMRect;
+      };
+    });
+    const press = async (p1: readonly number[], p2: readonly number[]): Promise<void> => {
+      pads[0] = createFakePad(0, p1);
+      pads[1] = createFakePad(1, p2);
+      await frames(1);
+    };
+    await press([], []);
+    await press([15], [14]);
+    expect(duo(host)).toEqual([1, 2]);
+    expect(measure).toHaveBeenCalledTimes(cards.length);
+    await press([], []);
+    gap = -100; // the layout flipped, so a stale measurement would move right onto card 2
+    await press([15], []);
+    expect(duo(host)).toEqual([0, 2]);
+  });
+
   it('BUG-70: touch drags do not move the dual cursor or change modality', () => {
     const { host } = mountNode(createElement(Dual, {}));
     const target = host.querySelectorAll('[role="option"]')[2]!;
