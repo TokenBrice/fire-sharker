@@ -656,12 +656,12 @@ export class Sequencer {
     return this.trackId === id && this.arrangement === arrangement;
   }
 
-  play(id: TrackId, arrangement: Arrangement = 'full'): void {
-    if (this.matches(id, arrangement) && this._state === 'playing') return;
+  play(id: TrackId, arrangement: Arrangement = 'full', source: 'auto' | 'fm' = 'auto'): void {
     // Resolve and validate the target track / refit arrangement BEFORE stopping or mutating
     // `trackId` / `arrangement`, so any throw leaves the previous playing state intact.
-    const override = arrangement === 'full' ? this.oggOverrides.get(id) : undefined;
+    const override = source === 'auto' && arrangement === 'full' ? this.oggOverrides.get(id) : undefined;
     const useStreamOverride = Boolean(override && this.sink.playStream);
+    if (this.matches(id, arrangement) && this._state === 'playing' && this.streaming === useStreamOverride) return;
     let nextTrack: CompiledTrack | null = null;
     let nextStreamTrack: CompiledStreamTrack | null = null;
     if (!useStreamOverride) {

@@ -14,6 +14,12 @@ Classic streaming uses an 88 MiB decoded PCM cache with up to three entries. Pro
 * [tracks/catalog.ts](../../src/audio/tracks/catalog.ts) defines the 18 Core and 8 Classic track IDs, including the Classic stage-clear cue and the shared Debrief theme, and maps sectors and bosses to tracks. [tracks/loader.ts](../../src/audio/tracks/loader.ts) loads each track definition on demand. `tracks/registry.ts` is the eager full table used by tests.
 * SFX voice limits and retrigger cooldowns keep heavy danmaku clean; Carpet Run and Split Charges bombs keep the standard bomb cue.
 
+### Classic soundtrack provenance
+
+The eight Ogg Vorbis files in [public/audio/classic](../../public/audio/classic/) are from the 1990 *Fire Shark* Mega Drive / Genesis soundtrack. Commit `d4e824237` added the five stage themes and two endings. Commit `f7d9cd6d0` added the clear cue. The repository records no redistribution license for these recordings. Permission remains unverified.
+
+The clear cue uses one of two identical channels, encoded at 44.1 kHz with `libvorbis -q:a 3`. Its 1,137,998 samples preserve the original loop points. [classicOst](../../tests/audio/classicOst.test.ts) checks the assets and FM/PSG headroom. [classicMix](../../tests/audio/classicMix.test.ts) checks fallback loudness parity.
+
 ---
 
 ## 6. Platform, Persistence & App Layer

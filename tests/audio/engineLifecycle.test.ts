@@ -366,6 +366,7 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       sequencerTimers: null,
     });
     await engine.unlock();
+    preloadAllTracks(engine);
     engine.setTrackOverride('bgm_classic_s1', '/classic/hung.ogg');
     engine.playMusic('bgm_classic_s1');
     expect(signals).toHaveLength(1);
@@ -380,13 +381,13 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
     expect(engine.sequencer.isStreaming).toBe(false);
     expect(engine.sequencer.state).toBe('playing');
 
-    // Re-registering override retries cleanly (inflightDecode was cleared).
+    // The next play retries without re-registering the override.
     vi.stubGlobal('fetch', async () => ({
       ok: true,
       status: 200,
       arrayBuffer: async () => new ArrayBuffer(16),
     }));
-    engine.setTrackOverride('bgm_classic_s1', '/classic/hung.ogg');
+    engine.playMusic('bgm_classic_s1');
     await flushMicrotasks();
     expect(engine.sequencer.isStreaming).toBe(true);
     expect(h.sources).toHaveLength(1);
@@ -470,9 +471,9 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
 
     // Pause at +5s, then resume mid-waveform -> 8 ms linear fade-in from 0 to 0.96!
     h.rawCtx.currentTime = 15;
-    engine.pauseMusic();
+    await engine.suspendForBlur();
     h.rawCtx.currentTime = 20;
-    engine.resumeMusic();
+    await engine.resumeFromBlur();
     await flushMicrotasks();
     const resumeStreamGain = h.gains.at(-1)!;
     expect(resumeStreamGain.gain.setValueAtTimeCalls).toEqual([[0, 20]]);
@@ -790,15 +791,6 @@ describe('AudioEngine lifecycle, streaming & sequencer hardening (P3-A)', () => 
       await flushMicrotasks();
       expect(engine.getCurrentTrack()).toBeNull();
       expect(engine.sequencer.state).toBe('stopped');
-
-      // Guard: pauseMusic() while OS-suspended with deferred load must NOT restart on ctx statechange.
-      h.rawCtx.state = 'suspended';
-      engine.playMusic('bgm_sector6');
-      engine.pauseMusic();
-      h.rawCtx.state = 'running';
-      h.rawCtx.dispatchStateChange();
-      await flushMicrotasks();
-      expect(engine.sequencer.state).toBe('stopped');
     } finally {
       peekSpy.mockRestore();
       loadSpy.mockRestore();
@@ -865,7 +857,9 @@ describe('BUG-22: Classic streams without a worklet', () => {
   it.each([false, true])('hands S1 -> clear -> S2 off without recursion (warm cache = %s)', async (warm) => {
     vi.stubGlobal('fetch', async () => okAudio());
     const h = makeFakeContext({ audioWorklet: blockedWorklet() });
-    const engine = makeEngine(h);
+    const engine = new AudioEngine({
+      createContext: () => h.ctx, workletUrl: 'stub', sequencerTimers: null, prewarmClassic: warm, maxDecodedCache: 3,
+    });
     for (const id of ['bgm_classic_s1', 'bgm_classic_clear', 'bgm_classic_s2'] as const) {
       engine.setTrackOverride(id, { url: `/${id}.ogg`, loop: true });
     }
@@ -879,7 +873,10 @@ describe('BUG-22: Classic streams without a worklet', () => {
     expect(h.sources).toHaveLength(1);
 
     for (const [i, next] of (['bgm_classic_clear', 'bgm_classic_s2'] as const).entries()) {
-      if (warm) expect(await engine.prewarmTrack(next)).toBe(true);
+      if (warm) {
+        await flushMicrotasks(20);
+        expect(engine.decodedCacheKeys).toContain(`/${next}.ogg`);
+      }
       screenTrack = next;
       changes.length = 0;
       expect(() => engine.playMusic(next)).not.toThrow();
@@ -1002,6 +999,179 @@ describe('BUG-25: blur while unlock() is pending', () => {
   });
 });
 
+describe('Classic stream retries and codec detection', () => {
+  const id = 'bgm_classic_s1';
+  const url = '/classic/s1.ogg';
+
+  async function ready(h = makeFakeContext()) {
+    stubWorkletNode();
+    const engine = makeEngine(h);
+    await engine.unlock();
+    preloadAllTracks(engine);
+    engine.setTrackOverride(id, url);
+    return engine;
+  }
+
+  it('plays FM once on network failure and retries the same stage even if its alternate was missing', async () => {
+    const fetches = vi.fn()
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValue(okAudio());
+    vi.stubGlobal('fetch', fetches);
+    const h = makeFakeContext();
+    const engine = await ready(h);
+    engine.setTrackOverride(id, { url, fallbackUrls: ['/classic/s1.m4a'] });
+    engine.playMusic(id);
+    await flushMicrotasks(20);
+    expect(engine.sequencer.currentTrack).toBe(id);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    await engine.suspendForBlur();
+    await engine.resumeFromBlur();
+    expect(fetches).toHaveBeenCalledTimes(2);
+    engine.playMusic(id);
+    await flushMicrotasks(20);
+    expect(fetches.mock.calls.map(([path]) => path)).toEqual([url, '/classic/s1.m4a', url]);
+    expect(h.sources).toHaveLength(1);
+    await engine.dispose();
+  });
+
+  it.each([404, 410, 503])('retains only retryable overrides after HTTP %i', async (status) => {
+    const fetches = vi.fn().mockResolvedValueOnce(new Response(null, { status })).mockResolvedValue(okAudio());
+    vi.stubGlobal('fetch', fetches);
+    const engine = await ready();
+    engine.playMusic(id);
+    await flushMicrotasks(20);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    engine.stopMusic();
+    engine.playMusic(id);
+    await flushMicrotasks(20);
+    expect(fetches).toHaveBeenCalledTimes(status === 503 ? 2 : 1);
+    expect(engine.sequencer.isStreaming).toBe(status === 503);
+    await engine.dispose();
+  });
+
+  it.each(['NotSupportedError', 'EncodingError'])('handles decoder %s without guessing about truncated bytes', async (name) => {
+    vi.stubGlobal('fetch', async () => okAudio());
+    const engine = await ready(makeFakeContext({
+      decodeAudioData: async () => { throw new DOMException('decode failed', name); },
+    }));
+    engine.playMusic(id);
+    await flushMicrotasks(20);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(Boolean(engine.sequencer.getOggOverride(id))).toBe(name === 'EncodingError');
+    await engine.dispose();
+  });
+
+  it('resets the inactivity timer on each chunk and decodes the bytes in order after 28 seconds', async () => {
+    vi.useFakeTimers();
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(new ReadableStream<Uint8Array>({ start(c) { body = c; } }));
+    vi.stubGlobal('fetch', async () => response);
+    const decode = vi.fn(async (_bytes: ArrayBuffer) => pcm());
+    const engine = await ready(makeFakeContext({ decodeAudioData: decode }));
+    engine.playMusic(id);
+    await vi.advanceTimersByTimeAsync(14_000);
+    body.enqueue(Uint8Array.of(1, 2));
+    await vi.advanceTimersByTimeAsync(14_000);
+    body.enqueue(Uint8Array.of(3));
+    body.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decode).toHaveBeenCalledExactlyOnceWith(Uint8Array.of(1, 2, 3).buffer);
+    expect(engine.sequencer.isStreaming).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await engine.dispose();
+  });
+
+  it('falls back 15 seconds after the last nonempty chunk and keeps the override', async () => {
+    vi.useFakeTimers();
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(new ReadableStream<Uint8Array>({ start(c) { body = c; } }));
+    vi.stubGlobal('fetch', async () => response);
+    const engine = await ready();
+    engine.playMusic(id);
+    await vi.advanceTimersByTimeAsync(10_000);
+    body.enqueue(Uint8Array.of(1));
+    await vi.advanceTimersByTimeAsync(STREAM_FETCH_TIMEOUT_MS - 1);
+    body.enqueue(new Uint8Array());
+    expect(engine.sequencer.isStreaming).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(engine.sequencer.getOggOverride(id)?.url).toBe(url);
+    body.close();
+    await engine.dispose();
+  });
+
+  it('shares an ending prefetch timeout with playback and retries only on the next play', async () => {
+    vi.useFakeTimers();
+    stubWorkletNode();
+    const fetches = vi.fn()
+      .mockResolvedValueOnce(okAudio())
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue(okAudio());
+    vi.stubGlobal('fetch', fetches);
+    const h = makeFakeContext();
+    const engine = new AudioEngine({
+      createContext: () => h.ctx, workletUrl: 'stub', sequencerTimers: null, prewarmClassic: true,
+    });
+    await engine.unlock();
+    preloadAllTracks(engine);
+    const ending = 'bgm_classic_victory';
+    engine.setTrackOverride(id, url);
+    engine.setTrackOverride(ending, '/victory.ogg');
+    engine.playMusic(id);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetches).toHaveBeenCalledTimes(2);
+    engine.playMusic(ending);
+    await vi.advanceTimersByTimeAsync(STREAM_FETCH_TIMEOUT_MS - 1000);
+    expect(engine.sequencer.currentTrack).toBe(ending);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(fetches).toHaveBeenCalledTimes(2);
+    engine.playMusic(ending);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.sources).toHaveLength(2);
+    expect(fetches).toHaveBeenCalledTimes(3);
+    await engine.dispose();
+  });
+
+  it('bounds the entire fetch when the body has no reader', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async () => {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      return { ok: true, body: {}, arrayBuffer: () => new Promise(() => {}) };
+    });
+    const engine = await ready();
+    engine.playMusic(id);
+    await vi.advanceTimersByTimeAsync(STREAM_FETCH_TIMEOUT_MS);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(engine.sequencer.getOggOverride(id)?.url).toBe(url);
+    await engine.dispose();
+  });
+
+  it.each(['audio/mpeg', 'audio/mp4', '', 'audio/ogg; codecs="vorbis"'])(
+    'preflights Vorbis when the only positive canPlayType result is "%s"', async (supported) => {
+      vi.stubGlobal('Audio', class {
+        canPlayType(type: string) { return type === supported ? 'probably' : ''; }
+      });
+      const fetches = vi.fn(async (_path: string) => okAudio());
+      vi.stubGlobal('fetch', fetches);
+      const engine = await ready();
+      const skip = supported === 'audio/mpeg' || supported === 'audio/mp4';
+      engine.playMusic(id);
+      await flushMicrotasks(20);
+      expect(fetches).toHaveBeenCalledTimes(skip ? 0 : 1);
+      expect(engine.sequencer.isStreaming).toBe(!skip);
+      expect(engine.sequencer.state).toBe('playing');
+      if (skip) {
+        engine.setTrackOverride(id, { url: url + '?v=2', fallbackUrls: ['/s1.m4a'] });
+        await flushMicrotasks(20);
+        expect(fetches.mock.calls.map(([path]) => path)).toEqual(['/s1.m4a']);
+        expect(engine.sequencer.isStreaming).toBe(true);
+      }
+      await engine.dispose();
+    },
+  );
+});
+
 describe('BUG-26: stream loading limits and disposal', () => {
   it('clears the load timer when fetch() throws synchronously', async () => {
     vi.useFakeTimers();
@@ -1013,7 +1183,8 @@ describe('BUG-26: stream loading limits and disposal', () => {
     await engine.unlock();
     engine.setTrackOverride('bgm_classic_s1', '/s1.ogg');
     const timersBefore = vi.getTimerCount();
-    expect(await engine.prewarmTrack('bgm_classic_s1')).toBe(false);
+    engine.playMusic('bgm_classic_s1');
+    await flushMicrotasks(20);
     expect(vi.getTimerCount()).toBe(timersBefore);
     await engine.dispose();
   });
@@ -1068,7 +1239,7 @@ describe('BUG-26: stream loading limits and disposal', () => {
     expect(audioWorklet.addModule).toHaveBeenCalledTimes(1);
   });
 
-  it('dispose() aborts prewarmTrack() and leaves no timer behind', async () => {
+  it('dispose() aborts a pending stream without trying its fallback or leaking a timer', async () => {
     vi.useFakeTimers();
     stubWorkletNode();
     let signal: AbortSignal | undefined;
@@ -1083,10 +1254,10 @@ describe('BUG-26: stream loading limits and disposal', () => {
     engine.setTrackOverride('bgm_classic_s1', { url: '/s1.ogg', fallbackUrls: ['/s1.m4a'] });
     const fetches = vi.fn(fetch);
     vi.stubGlobal('fetch', fetches);
-    const prewarm = engine.prewarmTrack('bgm_classic_s1');
+    engine.playMusic('bgm_classic_s1');
     await flushMicrotasks();
     await engine.dispose();
-    expect(await prewarm).toBe(false);
+    await flushMicrotasks(20);
     expect(signal!.aborted).toBe(true);
     expect(fetches).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
@@ -1335,24 +1506,24 @@ describe('BUG-68: worklet crash, closed context, overrides and lazy tracks', () 
     engine.playMusic('bgm_sector1');
     await flushMicrotasks(20);
     h.rawCtx.currentTime += 5;
-    engine.pauseMusic();
+    await engine.suspendForBlur();
     // Same source kind: swap in place and keep the offset.
     engine.setTrackOverride('bgm_sector1', '/remaster.ogg');
     await flushMicrotasks(20);
     expect(engine.sequencer.state).toBe('paused');
     expect(engine.streamOffsetSec).toBeCloseTo(5, 6);
     expect(h.sources).toHaveLength(1);
-    engine.resumeMusic();
+    await engine.resumeFromBlur();
     await flushMicrotasks(20);
     expect(h.sources).toHaveLength(2);
     expect(h.sources[1]!.startArgs).toEqual([[0, 5]]);
     expect(engine.decodedCacheKeys).toContain('/remaster.ogg');
 
     // Back to FM while paused: still paused, and resume plays the FM score.
-    engine.pauseMusic();
+    await engine.suspendForBlur();
     engine.setTrackOverride('bgm_sector1', null);
     expect(engine.sequencer.state).toBe('paused');
-    engine.resumeMusic();
+    await engine.resumeFromBlur();
     expect(engine.sequencer.state).toBe('playing');
     expect(engine.sequencer.isStreaming).toBe(false);
     expect(h.sources).toHaveLength(2);
@@ -1486,7 +1657,8 @@ describe('BUG-88: gesture and stream-end edges', () => {
     await engine.unlock();
     preloadAllTracks(engine);
     engine.setTrackOverride('bgm_sector1', { url: '/sector1.ogg', loop: true });
-    expect(await engine.prewarmTrack('bgm_sector1')).toBe(true);
+    engine.playMusic('bgm_sector1');
+    await flushMicrotasks(20);
     engine.setTrackOverride('bgm_victory', {
       url: '/victory.ogg',
       loop: false,
@@ -1494,14 +1666,14 @@ describe('BUG-88: gesture and stream-end edges', () => {
     });
     engine.playMusic('bgm_victory');
     await flushMicrotasks(20);
-    h.sources[0]!.onended!();
+    h.sources[1]!.onended!();
     await flushMicrotasks(20);
     expect(engine.getCurrentTrack()).toBe('bgm_sector1');
     expect(engine.sequencer.currentTrack).toBe('bgm_sector1');
     expect(engine.sequencer.state).toBe('playing');
     // Started once, by the callback, and not stopped or relaunched by the track-end handler.
-    expect(h.sources).toHaveLength(2);
-    expect(h.sources[1]!.stopped).toBe(false);
+    expect(h.sources).toHaveLength(3);
+    expect(h.sources[2]!.stopped).toBe(false);
     await engine.dispose();
   });
 });

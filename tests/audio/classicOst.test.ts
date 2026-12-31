@@ -1119,14 +1119,19 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       totalBytes += stat.size;
       const fd = fs.openSync(fullPath, 'r');
       try {
-        const header = Buffer.alloc(4);
-        fs.readSync(fd, header, 0, 4, 0);
-        expect(header.toString('ascii'), `${file} OggS magic header`).toBe('OggS');
+        const header = Buffer.alloc(44);
+        fs.readSync(fd, header, 0, header.length, 0);
+        expect(header.toString('ascii', 0, 4), `${file} OggS magic header`).toBe('OggS');
+        // The first Ogg page contains the Vorbis identification packet.
+        const packet = 27 + header[26]!;
+        expect(header.toString('ascii', packet + 1, packet + 7)).toBe('vorbis');
+        expect(header[packet + 11], file).toBe(file === 'bgm_classic_clear.ogg' ? 1 : 2);
+        expect(header.readUInt32LE(packet + 12), file).toBe(44100);
       } finally {
         fs.closeSync(fd);
       }
     }
-    // Compact browser-friendly footprint (<= 16 MiB total across all 8 stereo 44.1 kHz Ogg Vorbis tracks).
+    // Compact browser-friendly footprint (<= 16 MiB total across all 8 44.1 kHz Ogg Vorbis tracks).
     expect(totalBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
   });
 

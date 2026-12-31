@@ -7,7 +7,7 @@ export const CLASSIC_MUSIC_CACHE = {
   prewarmClassic: true,
 } as const;
 
-/** Hard limit on one streaming candidate's fetch + decode before falling back to FM (15 s). */
+/** Maximum download inactivity, or time waiting on a wedged decoder. */
 export const STREAM_FETCH_TIMEOUT_MS = 15_000;
 
 function decodedBytes(buffer: AudioBuffer): number {
@@ -25,6 +25,7 @@ interface InflightDecode {
   epoch: number | undefined;
   /** The encoded bytes are in hand: `decodeAudioData` cannot be cancelled, so later callers reuse it. */
   owned: boolean;
+  decodeTimer?: ReturnType<typeof setTimeout>;
   settle(buffer: AudioBuffer | null, err?: unknown): void;
 }
 
@@ -36,30 +37,71 @@ function controller(): AbortController | null {
   return typeof AbortController !== 'undefined' ? new AbortController() : null;
 }
 
+/** Only a missing asset or an explicit unsupported-codec result is conclusive. */
+export class PermanentStreamError extends Error {}
+
+async function readStream(body: ReadableStream<Uint8Array>, progress: () => void): Promise<ArrayBuffer> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.byteLength) continue;
+      progress();
+      length += value.byteLength;
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes.buffer;
+}
+
 function fetchArrayBufferWithTimeout(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   if (typeof fetch !== 'function') return Promise.reject(new Error('fetch unavailable'));
   if (signal?.aborted) return Promise.reject(streamAbortError());
   const ctrl = controller();
-  const abort = (): void => ctrl?.abort();
-  signal?.addEventListener('abort', abort, { once: true });
   return new Promise<ArrayBuffer>((resolve, reject) => {
+    let timeoutId: ReturnType<typeof setTimeout>;
+    let finished = false;
     const cleanup = (): void => {
+      finished = true;
       clearTimeout(timeoutId);
       signal?.removeEventListener('abort', abort);
+    };
+    const abort = (): void => {
+      cleanup();
+      ctrl?.abort();
+    };
+    const resetTimer = (): void => {
+      if (finished) return;
+      clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        abort();
+        reject(new Error(`Stream fetch timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
+      }, STREAM_FETCH_TIMEOUT_MS);
     };
     const fail = (err: unknown): void => {
       cleanup();
       reject(err);
     };
-    const timeoutId = setTimeout(() => {
-      abort();
-      fail(new Error(`Stream fetch timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
-    }, STREAM_FETCH_TIMEOUT_MS);
+    signal?.addEventListener('abort', abort, { once: true });
+    resetTimer();
     try {
       const request = ctrl ? fetch(url, { signal: ctrl.signal }) : fetch(url);
       request.then((res) => {
+        if (res.status === 404 || res.status === 410) return fail(new PermanentStreamError(`HTTP ${res.status}`));
         if (!res.ok) return fail(new Error(`HTTP ${res.status}`));
-        res.arrayBuffer().then((bytes) => {
+        const body = typeof res.body?.getReader === 'function' ? readStream(res.body, resetTimer) : res.arrayBuffer();
+        body.then((bytes) => {
           cleanup();
           resolve(bytes);
         }, fail);
@@ -190,11 +232,10 @@ export class StreamCache {
       if (epoch !== this.classicEpoch || !ctx || ctx.state === 'closed') return null;
       this.prefetchedEncoded.set(url, bytes);
       return bytes;
-    }, () => null);
-    this.inflightPrefetch.set(url, pending);
-    void pending.finally(() => {
+    }).finally(() => {
       if (this.inflightPrefetch.get(url) === pending) this.inflightPrefetch.delete(url);
     });
+    this.inflightPrefetch.set(url, pending);
     return pending;
   }
 
@@ -253,8 +294,12 @@ export class StreamCache {
       settle: (buffer, err) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timeoutId);
-        if (this.inflightDecode.get(url) === entry) this.inflightDecode.delete(url);
+        clearTimeout(entry.decodeTimer);
+        if (this.inflightDecode.get(url) === entry) {
+          this.inflightDecode.delete(url);
+          // A prefetched ending may be truncated. A retry needs fresh encoded bytes.
+          if (!buffer && entry.owned) this.prefetchedEncoded.delete(url);
+        }
         if (buffer && this.getContext() === ctx && (entry.epoch === undefined || entry.epoch === this.classicEpoch)) {
           this.putCachedBuffer(url, buffer, isClassic);
         }
@@ -263,11 +308,6 @@ export class StreamCache {
         for (const waiter of waiters) waiter(buffer, err);
       },
     };
-    // One deadline covers the fetch and the decode: a wedged codec must still reach the FM fallback.
-    const timeoutId = setTimeout(() => {
-      entry.ctrl?.abort();
-      entry.settle(null, new Error(`Stream load timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
-    }, STREAM_FETCH_TIMEOUT_MS);
     this.inflightDecode.set(url, entry);
     this.fetchAndDecode(url, entry).then(entry.settle, (err: unknown) => entry.settle(null, err));
     return entry;
@@ -289,6 +329,16 @@ export class StreamCache {
     if (entry.waiters.size === 0 && entry.epoch !== undefined && entry.epoch !== this.classicEpoch) throw streamAbortError();
     this.inflightDecode.set(url, entry);
     entry.owned = true;
-    return entry.ctx.decodeAudioData(rawBytes);
+    // The download (including a shared ending prefetch) has its own inactivity timer.
+    entry.decodeTimer = setTimeout(() => {
+      entry.settle(null, new Error(`Stream decode timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
+    }, STREAM_FETCH_TIMEOUT_MS);
+    try {
+      return await entry.ctx.decodeAudioData(rawBytes);
+    } catch (err) {
+      // EncodingError can also mean truncated data. Retry that on the next play.
+      if (err instanceof Error && err.name === 'NotSupportedError') throw new PermanentStreamError(err.message);
+      throw err;
+    }
   }
 }

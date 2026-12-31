@@ -75,15 +75,14 @@ it('plays all ten stages and clear cues from warm buffers after the initial star
 });
 
 it('evicts by decoded PCM bytes before the count cap and protects paused music from speculative loads', async () => {
-  const { engine, started } = await music({ maxDecodedCache: 7, maxDecodedBytes: 140 * stereoSecond });
+  const { engine, started } = await music({ prewarmClassic: true, maxDecodedCache: 7, maxDecodedBytes: 140 * stereoSecond });
   engine.playMusic(stages[0]);
   await vi.waitFor(() => expect(started).toEqual([109]));
-  engine.pauseMusic();
-  expect(await engine.prewarmTrack(clear)).toBe(true);
-  expect(await engine.prewarmTrack(stages[1])).toBe(false);
+  await engine.suspendForBlur();
+  await settle();
   expect(engine.decodedCacheKeys).toEqual([stages[0], clear]);
   expect(engine.decodedCacheBytes).toBe(135 * stereoSecond);
-  engine.resumeMusic();
+  await engine.resumeFromBlur();
   expect(started).toEqual([109, 109]);
   await engine.dispose();
 });
@@ -92,8 +91,8 @@ it('resumes an oversized stream without caching it or fetching it again', async 
   const { engine, started, fetched } = await music({ maxDecodedBytes: stereoSecond });
   engine.playMusic(stages[0]);
   await vi.waitFor(() => expect(started).toEqual([109]));
-  engine.pauseMusic();
-  engine.resumeMusic();
+  await engine.suspendForBlur();
+  await engine.resumeFromBlur();
   expect(engine.decodedCacheBytes).toBe(0);
   expect(started).toEqual([109, 109]);
   expect(fetched).toEqual([stages[0]]);
@@ -101,21 +100,37 @@ it('resumes an oversized stream without caching it or fetching it again', async 
 });
 
 it('keeps the next theme and clear cue when an unrelated decode completes late', async () => {
-  const { engine, started } = await music();
+  const { engine, h, fetches, decodes } = await heldMusic();
+  for (const id of tracks) engine.setTrackOverride(id, id);
+  engine.playMusic(stages[2]);
+  fetches[0]!.respond();
+  await settle();
   engine.playMusic(stages[4]);
-  await vi.waitFor(() => expect(engine.decodedCacheSize).toBe(3));
-  expect(await engine.prewarmTrack(stages[2])).toBe(false);
+  fetches[1]!.respond();
+  await settle();
+  decodes[1]!(decodedPcm(101));
+  await settle();
+  for (const f of fetches.slice(2)) f.respond();
+  await settle();
+  decodes[2]!(decodedPcm(26));
+  decodes[3]!(decodedPcm(109));
+  await settle();
+  decodes[0]!(decodedPcm(90));
+  await settle();
+  expect(engine.decodedCacheKeys).not.toContain(stages[2]);
   engine.playMusic(clear);
   engine.playMusic(stages[0]);
-  expect(started).toEqual([101, 26, 109]);
+  expect(h.sources.map(s => s.buffer!.duration)).toEqual([101, 26, 109]);
   await engine.dispose();
 });
 
 it('evicts multiple older buffers when a larger theme fits only by itself', async () => {
   const { engine } = await music({ maxDecodedCache: 7, maxDecodedBytes: 110 * stereoSecond });
-  expect(await engine.prewarmTrack(stages[1])).toBe(true);
-  expect(await engine.prewarmTrack(clear)).toBe(true);
-  expect(await engine.prewarmTrack(stages[0])).toBe(true);
+  for (const id of [stages[1], clear, stages[0]] as const) {
+    engine.playMusic(id);
+    await settle();
+    expect(engine.decodedCacheKeys).toContain(id);
+  }
   expect(engine.decodedCacheKeys).toEqual([stages[0]]);
   expect(engine.decodedCacheBytes).toBe(109 * stereoSecond);
   await engine.dispose();
@@ -345,23 +360,27 @@ it('BUG-26: blur and focus during a decode reuse the same fetch and AudioBuffer'
 });
 
 it('BUG-26: one caller aborting does not cancel a fetch another caller still needs', async () => {
-  const { engine, fetches, decodes } = await heldMusic({});
-  engine.setTrackOverride(stages[0], stages[0]);
-  engine.setTrackOverride(stages[1], stages[1]);
-  engine.playMusic(stages[0]);
-  const prewarm = engine.prewarmTrack(stages[0]);
-  expect(fetches).toHaveLength(1);
-
-  engine.playMusic(stages[1]); // drops the foreground caller only
-  expect(fetches[0]!.signal.aborted).toBe(false);
+  const { engine, fetches, decodes } = await heldMusic();
+  for (const id of [stages[4], stages[0], stages[1]] as const) engine.setTrackOverride(id, id);
+  engine.playMusic(stages[4]);
   fetches[0]!.respond();
   await settle();
-  decodes[0]!(decodedPcm(109));
-  expect(await prewarm).toBe(true);
+  decodes[0]!(decodedPcm(101));
+  await settle();
+  expect(fetches[1]!.url).toBe(stages[0]); // S5 starts the next-stage prewarm.
+  engine.playMusic(stages[0]);
+  expect(fetches).toHaveLength(2);
+  engine.playMusic(stages[1]); // drops the foreground caller only
+  expect(fetches[1]!.signal.aborted).toBe(false);
+  fetches[1]!.respond();
+  await settle();
+  decodes[1]!(decodedPcm(109));
+  await settle();
+  expect(engine.decodedCacheKeys).toContain(stages[0]);
 
   // Nobody else wants S2, so leaving it cancels the download.
   engine.stopMusic();
-  expect(fetches[1]!.signal.aborted).toBe(true);
+  expect(fetches[2]!.signal.aborted).toBe(true);
   await engine.dispose();
 });
 

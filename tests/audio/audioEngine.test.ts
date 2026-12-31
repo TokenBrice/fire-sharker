@@ -475,7 +475,7 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
     }
   });
 
-  it('Classic OST streaming: enforces 1.0x playbackRate lock, override gain, stale-fetch race guard, pause/resume offset preservation, prewarm cache, and silent FM fallback', async () => {
+  it('Classic OST streaming: enforces 1.0x playbackRate lock, override gain, stale-fetch race guard, pause/resume offset preservation, decoded cache, and silent FM fallback', async () => {
     expect(isClassicTrackId('bgm_classic_s1')).toBe(true);
     expect(isClassicTrackId('bgm_classic_clear')).toBe(true);
     expect(isClassicTrackId('bgm_classic_gameover')).toBe(true);
@@ -586,13 +586,13 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
       // s1 started at currentTime=5.0 (offset 0), advance to currentTime=100.0 => elapsed=95.0s
       // With loop [10..90] (length 80s): 10 + ((95 - 10) % 80) = 15.0s!
       rawCtx.currentTime = 100.0;
-      engine.pauseMusic();
+      await engine.suspendForBlur();
       expect(s1Src.stopped).toBe(true);
       expect(engine.streamOffsetSec).toBeCloseTo(15.0, 6);
 
       // Advance clock 30s while paused — resume MUST start from exact saved offset 15.0s!
       rawCtx.currentTime = 130.0;
-      engine.resumeMusic();
+      await engine.resumeFromBlur();
       await flushMicrotasks(10);
       expect(sources).toHaveLength(3);
       const resumedSrc = sources[2]!;
@@ -634,12 +634,6 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
       expect(engine.sequencer.isStreaming).toBe(false);
       expect(engine.sequencer.state).toBe('playing');
 
-      // 5. prewarmTrack() caches a track without starting playback, and maxDecodedCache: 7 retains all cached buffers!
-      engine.setTrackOverride('bgm_classic_s4', { url: '/audio/classic/bgm_classic_s4.ogg', loop: true });
-      const sourcesBeforePrewarm = sources.length;
-      expect(await engine.prewarmTrack('bgm_classic_s4')).toBe(true);
-      expect(sources.length).toBe(sourcesBeforePrewarm);
-      expect(engine.decodedCacheKeys).toContain('/audio/classic/bgm_classic_s4.ogg');
       expect(engine.decodedCacheKeys).toContain('/audio/classic/slow_s1.ogg');
       expect(engine.decodedCacheKeys).toContain('/audio/classic/bgm_classic_s2.ogg');
 
@@ -690,7 +684,7 @@ describe('AudioEngine event routing, pause ducking & wreck clock', () => {
     await withWorklet(async (engine, posted, _ctx, gains) => {
       const [master, , , sfx] = gains;
       const event = ev('evolution_proc', { kind: 'breach_beacon' });
-      engine.setMuted(true);
+      engine.setVolumes({ muted: true });
       engine.handleEvents([event]);
       expect(master?.value).toBe(0);
       engine.setVolumes({ muted: false, sfx: 0.25 });
