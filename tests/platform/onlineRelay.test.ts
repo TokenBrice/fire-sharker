@@ -239,6 +239,54 @@ it('holds a lone host lobby for the reconnect grace, seats a guest meanwhile, th
   expect((await late.read('end')).reason).toMatch(/not found or expired/);
 });
 
+it('expires a late host on join, before any sweep runs', async () => {
+  for (const [late, accepted] of [[0, true], [1, false]] as const) {
+    const host = await peer({});
+    const { code, token } = await host.read('seat');
+    // The guest's state packet proves that the relay has seen the host leave.
+    const guest = await peer({ code });
+    await guest.read('state');
+    host.socket.terminate();
+    while (((await guest.read('state')).connected as boolean[])[0]) { /* wait for the disconnect */ }
+    for (let waited = 0; waited < GRACE_MS + late; ) {
+      const step = Math.min(10_000, GRACE_MS + late - waited);
+      clock += step;
+      waited += step;
+      guest.send({ type: 'ping', t: clock });
+      await guest.read('pong');
+    }
+    const before = roomsHandle.roomCount();
+    const returned = await peer({ code, token, cursor: 0 });
+    if (accepted) {
+      expect(await returned.read('seat')).toMatchObject({ pilot: 0, code, token });
+      expect(roomsHandle.roomCount()).toBe(before);
+    } else {
+      expect((await returned.read('seat', 'end')).reason).toMatch(/not found or expired/);
+      expect((await guest.read('end')).reason).toMatch(/expired after disconnection/);
+      expect(roomsHandle.roomCount()).toBe(before - 1);
+    }
+  }
+});
+
+it('expires a lone host who returns after the grace without a sweep', async () => {
+  const host = await peer({});
+  const { code, token } = await host.read('seat');
+  host.socket.terminate();
+  await once(host.socket, 'close');
+  // The relay may see the close a little later, so retry until the seat has been offline for the full grace.
+  await waitUntilAsync(async () => {
+    clock += GRACE_MS + 1;
+    const late = await peer({ code, token, cursor: 0 });
+    const packet = await late.read('seat', 'end');
+    if (packet.type === 'seat') {
+      late.socket.terminate();
+      await once(late.socket, 'close');
+    }
+    expect(packet.reason).toMatch(/not found or expired/);
+  });
+  expect(roomsHandle.roomCount()).toBe(0);
+});
+
 it('drops a lobby at once when its host leaves on purpose', async () => {
   const host = await peer({});
   await host.read('seat');
@@ -676,6 +724,17 @@ describe('per-IP caps', () => {
       for (const headers of refused) {
         await expect(peer({}, target, headers), JSON.stringify(headers)).rejects.toThrow('429');
       }
+    });
+  });
+
+  it('falls back to Forwarded when X-Forwarded-For is malformed', async () => {
+    await withRelay({ maxSocketsPerIp: 1, trustProxy: true }, async (target) => {
+      const headers = { ...from('invalid'), forwarded: 'for=198.51.100.7' };
+      await peer({}, target, headers);
+      await expect(peer({}, target, headers)).rejects.toThrow('429');
+      await expect(peer({}, target, from('198.51.100.7'))).rejects.toThrow('429');
+      // The socket address was never charged.
+      await peer({}, target);
     });
   });
 

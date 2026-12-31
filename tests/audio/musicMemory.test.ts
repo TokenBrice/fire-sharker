@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { AudioEngine, CLASSIC_MUSIC_CACHE, type AudioEngineOptions } from '@audio/engine';
+import { StreamCache } from '@audio/streamCache';
 import { makeFakeContext, stubWorkletNode } from './harness';
 
 const stages = ['bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5'] as const;
@@ -430,4 +431,58 @@ it('BUG-68: a failed Game Over decode still releases the previous stage PCM', as
   expect(engine.decodedCacheBytes).toBe(0);
   expect(decodes).toHaveLength(0);
   await engine.dispose();
+});
+
+/** A bare cache over bodies that stall forever and a fetch that ignores its abort signal. */
+function stalledCache() {
+  const signals: AbortSignal[] = [];
+  const cancelled: number[] = [];
+  let stall = true;
+  const { ctx } = makeFakeContext({ decodeAudioData: async (bytes) => decodedPcm(bytes.byteLength) });
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    const index = signals.push(init.signal!) - 1;
+    return new Response(stall
+      ? new ReadableStream<Uint8Array>({ cancel: () => { cancelled.push(index); } })
+      : new Uint8Array(28));
+  });
+  const cache = new StreamCache(3, Infinity, () => ctx, () => 0);
+  return { cache, ctx, signals, cancelled, recover: () => { stall = false; } };
+}
+
+it('W4F-A: a play right after cancelBackground() ignores the cancelled prefetch and fetches again', async () => {
+  const { cache, ctx, signals, cancelled, recover } = stalledCache();
+  const prefetch = cache.prefetchEncodedCandidate(endings[0], cache.epoch).catch((err: Error) => err.message);
+  await settle();
+  recover();
+  cache.cancelBackground();
+  const buffer = await cache.decodeCandidate(ctx, endings[0], true);
+  expect(buffer.duration).toBe(28);
+  expect(await prefetch).toBe('Stream fetch aborted');
+  expect(signals).toHaveLength(2);
+  expect(signals[0]!.aborted).toBe(true);
+  expect(cancelled).toEqual([0]);
+});
+
+it('W4F-A: a play already waiting on a prefetch survives cancelBackground(), unless it was aborted too', async () => {
+  const { cache, ctx, signals, recover } = stalledCache();
+  void cache.prefetchEncodedCandidate(endings[0], cache.epoch).catch(() => undefined);
+  const play = cache.decodeCandidate(ctx, endings[0], true);
+  await settle();
+  expect(signals).toHaveLength(1);
+  recover();
+  cache.cancelBackground();
+  expect((await play).duration).toBe(28);
+  expect(signals).toHaveLength(2);
+
+  const aborted = stalledCache();
+  const caller = new AbortController();
+  void aborted.cache.prefetchEncodedCandidate(endings[0], aborted.cache.epoch).catch(() => undefined);
+  const dropped = aborted.cache.decodeCandidate(aborted.ctx, endings[0], true, caller.signal);
+  const rejected = expect(dropped).rejects.toThrow('Stream fetch aborted');
+  await settle();
+  caller.abort();
+  aborted.cache.cancelBackground();
+  await rejected;
+  await settle();
+  expect(aborted.signals).toHaveLength(1);
 });

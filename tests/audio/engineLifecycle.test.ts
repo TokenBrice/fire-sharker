@@ -1050,6 +1050,47 @@ describe('Classic stream retries and codec detection', () => {
     await engine.dispose();
   });
 
+  it.each([404, 410, 503])('cancels the body and aborts the request after HTTP %i', async (status) => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    let signal!: AbortSignal;
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      signal = init.signal!;
+      return new Response(new ReadableStream({ cancel }), { status });
+    });
+    const engine = await ready();
+    engine.playMusic(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.sequencer.isStreaming).toBe(false);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await engine.dispose();
+  });
+
+  it('stopMusic() cancels a stalled body, and one that arrives after the abort', async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const respond: ((res: Response) => void)[] = [];
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { respond.push(resolve); }));
+    const stalled = (): Response => new Response(new ReadableStream({ cancel }));
+    const engine = await ready();
+    engine.playMusic(id);
+    respond[0]!(stalled());
+    await vi.advanceTimersByTimeAsync(0);
+    engine.stopMusic();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    engine.playMusic(id);
+    engine.stopMusic();
+    respond[1]!(stalled());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    await engine.dispose();
+  });
+
   it.each(['NotSupportedError', 'EncodingError'])('handles decoder %s without guessing about truncated bytes', async (name) => {
     vi.stubGlobal('fetch', async () => okAudio());
     const engine = await ready(makeFakeContext({
@@ -1097,7 +1138,8 @@ describe('Classic stream retries and codec detection', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(engine.sequencer.isStreaming).toBe(false);
     expect(engine.sequencer.getOggOverride(id)?.url).toBe(url);
-    body.close();
+    // The timeout cancelled the body, so the download cannot continue unheard.
+    expect(() => body.close()).toThrow('closed');
     await engine.dispose();
   });
 

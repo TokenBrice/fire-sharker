@@ -40,8 +40,7 @@ function controller(): AbortController | null {
 /** Only a missing asset or an explicit unsupported-codec result is conclusive. */
 export class PermanentStreamError extends Error {}
 
-async function readStream(body: ReadableStream<Uint8Array>, progress: () => void): Promise<ArrayBuffer> {
-  const reader = body.getReader();
+async function readStream(reader: ReadableStreamDefaultReader<Uint8Array>, progress: () => void): Promise<ArrayBuffer> {
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
@@ -72,12 +71,24 @@ function fetchArrayBufferWithTimeout(url: string, signal?: AbortSignal): Promise
   return new Promise<ArrayBuffer>((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout>;
     let finished = false;
+    let body: ReadableStream<Uint8Array> | null = null;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     const cleanup = (): void => {
       finished = true;
       clearTimeout(timeoutId);
-      signal?.removeEventListener('abort', abort);
+      signal?.removeEventListener('abort', onAbort);
     };
-    const abort = (): void => {
+    const fail = (err: unknown): void => {
+      cleanup();
+      reject(err);
+      ctrl?.abort();
+      // Rejects when the stream already failed or `arrayBuffer()` holds its lock. The fetch abort covers both.
+      (reader ?? body)?.cancel?.()?.catch(() => undefined);
+    };
+    const onAbort = (): void => {
+      // A stalled read may never settle by itself.
+      if (reader) return fail(streamAbortError());
+      // A pending fetch rejects on abort, unless it lost the race and still delivers usable bytes.
       cleanup();
       ctrl?.abort();
     };
@@ -85,23 +96,22 @@ function fetchArrayBufferWithTimeout(url: string, signal?: AbortSignal): Promise
       if (finished) return;
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
-        abort();
-        reject(new Error(`Stream fetch timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
+        fail(new Error(`Stream fetch timed out after ${STREAM_FETCH_TIMEOUT_MS}ms: ${url}`));
       }, STREAM_FETCH_TIMEOUT_MS);
     };
-    const fail = (err: unknown): void => {
-      cleanup();
-      reject(err);
-    };
-    signal?.addEventListener('abort', abort, { once: true });
+    signal?.addEventListener('abort', onAbort, { once: true });
     resetTimer();
     try {
       const request = ctrl ? fetch(url, { signal: ctrl.signal }) : fetch(url);
       request.then((res) => {
+        body = res.body;
         if (res.status === 404 || res.status === 410) return fail(new PermanentStreamError(`HTTP ${res.status}`));
         if (!res.ok) return fail(new Error(`HTTP ${res.status}`));
-        const body = typeof res.body?.getReader === 'function' ? readStream(res.body, resetTimer) : res.arrayBuffer();
-        body.then((bytes) => {
+        const streams = typeof body?.getReader === 'function';
+        if (finished && streams) return fail(streamAbortError());
+        reader = streams ? body!.getReader() : null;
+        const download = reader ? readStream(reader, resetTimer) : res.arrayBuffer();
+        download.then((bytes) => {
           cleanup();
           resolve(bytes);
         }, fail);
@@ -159,12 +169,13 @@ export class StreamCache {
     this.classicEpoch++;
     this.background?.abort();
     this.background = null;
+    // Their fetches are aborted, so a play starting now must not join one.
+    this.inflightPrefetch.clear();
   }
 
   evictClassic(): void {
     this.cancelBackground();
     this.prefetchedEncoded.clear();
-    this.inflightPrefetch.clear();
     for (const url of this.classicDecodedUrls) this.deleteDecodedUrl(url);
   }
 
@@ -317,7 +328,13 @@ export class StreamCache {
     let bytes = this.prefetchedEncoded.get(url);
     const pendingPrefetch = bytes ? undefined : this.inflightPrefetch.get(url);
     if (pendingPrefetch) {
-      bytes = (await pendingPrefetch) ?? undefined;
+      const epoch = this.classicEpoch;
+      try {
+        bytes = (await pendingPrefetch) ?? undefined;
+      } catch (err) {
+        // A prefetch cancelled under a waiting play says nothing about the file, so fetch it again.
+        if (epoch === this.classicEpoch) throw err;
+      }
       if (entry.ctrl?.signal.aborted) throw streamAbortError();
     }
     const rawBytes = bytes ? bytes.slice(0) : await fetchArrayBufferWithTimeout(url, entry.ctrl?.signal);

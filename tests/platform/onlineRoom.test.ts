@@ -387,6 +387,51 @@ it('stops retrying after 120 seconds when the relay keeps seating the pilot but 
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('gives up within 120 seconds when a seated relay answers pings but never sends state', () => {
+  const { ws, room, ended } = startRoom();
+  ws.close();
+  const deadline = room.view.reconnectUntil!;
+  let opened: Socket = ws;
+  for (let second = 1; second <= 300 && room.view.status === 'reconnecting'; second++) {
+    vi.advanceTimersByTime(1000);
+    if (room.view.status !== 'reconnecting') break;
+    if (Socket.latest !== opened) {
+      opened = Socket.latest;
+      opened.onopen();
+      opened.receive(seat);
+    }
+    if (second % 10 === 0 && opened.readyState === Socket.OPEN) opened.receive({ type: 'pong', t: 0 });
+  }
+  expect(ended).toHaveBeenCalledExactlyOnceWith('Connection timed out. Create a new room.');
+  expect(Date.now()).toBeLessThanOrEqual(deadline);
+  expect(Socket.all.every((socket) => socket.readyState !== Socket.OPEN)).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('allows eight seconds between seat and state, then keeps the seated transport open', () => {
+  const { ws, room } = startRoom(false);
+  ws.onopen();
+  vi.advanceTimersByTime(7000);
+  ws.receive(seat);
+  vi.advanceTimersByTime(7000);
+  // A repeated seat must not extend the deadline.
+  ws.receive(seat);
+  ws.receive(playing);
+  vi.advanceTimersByTime(10_000);
+  expect(ws.closeCalls).toBe(0);
+  room.close();
+
+  const stalled = startRoom(false);
+  stalled.ws.onopen();
+  stalled.ws.receive(seat);
+  vi.advanceTimersByTime(7000);
+  stalled.ws.receive(seat);
+  vi.advanceTimersByTime(1000);
+  expect(stalled.ws.closeCalls).toBe(1);
+  expect(stalled.room.view.status).toBe('reconnecting');
+  stalled.room.close();
+});
+
 it('starts a fresh retry budget once state arrives', () => {
   const { ws, room } = startRoom();
   ws.close();

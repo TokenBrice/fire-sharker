@@ -190,6 +190,15 @@ export function createRoomHub(options = {}) {
     return !room.start && room.slots.some((p) => p?.ws);
   }
 
+  // Checked on join as well as by the sweep, so a late arrival cannot win the race against the next sweep.
+  function reconnectExpired(room, t) {
+    return room.slots.some((p) => p && !p.finished && !p.ws && t - p.lastSeen > GRACE_MS);
+  }
+
+  function endExpired(room) {
+    end(room, 'Room expired after disconnection.');
+  }
+
   function disconnectSeat(room, targetSeat, t) {
     targetSeat.ws = null;
     targetSeat.disconnected = true;
@@ -279,11 +288,8 @@ export function createRoomHub(options = {}) {
         changed = true;
         continue;
       }
-      const unfinishedOfflineExpired = room.slots.some(
-        (p) => p && !p.finished && !p.ws && t - p.lastSeen > GRACE_MS,
-      );
-      if (unfinishedOfflineExpired) {
-        end(room, 'Room expired after disconnection.');
+      if (reconnectExpired(room, t)) {
+        endExpired(room);
         changed = true;
       }
     }
@@ -550,6 +556,10 @@ export function createRoomHub(options = {}) {
           if (connOptions.ip !== undefined) creations.set(connOptions.ip, [...recentCreations(connOptions.ip, t), t]);
         } else {
           room = typeof m.code === 'string' ? rooms.get(m.code.trim().toUpperCase()) : undefined;
+          if (room && reconnectExpired(room, t)) {
+            endExpired(room);
+            room = undefined;
+          }
           if (!room) return reject('Room not found or expired.');
           if (room.version !== m.version) return reject('Game versions differ. Refresh both devices.');
         }

@@ -62,7 +62,7 @@ A room that goes idle saves its last inputs before it can hibernate. If Cloudfla
 
 Alternatively, run one persistent Node process with `pnpm install --frozen-lockfile` and `pnpm coop:relay`. The relay reads `PORT` (default 8787) and `HOST` (default 0.0.0.0), serves `/health`, and accepts WebSocket upgrades at `/coop`. Put the relay behind HTTPS with WebSocket upgrades enabled, set `COOP_ORIGINS=https://tokenbrice.github.io` (comma-separated for multiple origins), set `VITE_COOP_URL` to `wss://<your-host>/coop`, and rebuild Pages.
 
-Behind a reverse proxy, also set `TRUST_PROXY=1`. Otherwise the relay sees every player as the proxy's address and they share one set of limits. The relay then uses the last `X-Forwarded-For` (or `Forwarded`) entry, the one your proxy appends. Leave it unset when clients connect directly, because they could forge the header.
+Behind a reverse proxy, also set `TRUST_PROXY=1`. Otherwise the relay sees every player as the proxy's address and they share one set of limits. The relay then uses the last `X-Forwarded-For` entry, or the last `Forwarded` entry when the first header has no valid address. The proxy must append the client's address to `X-Forwarded-For` or overwrite the header, and strip any `Forwarded` header it does not set itself, so clients cannot forge the address. Leave it unset when clients connect directly, because they could forge the header.
 
 | Variable | Default | Limit per IP address (per /64 for IPv6) |
 | --- | --- | --- |

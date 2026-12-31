@@ -1087,6 +1087,19 @@ describe('a corrupt live profile_v4 is archived and reset (BUG-113)', () => {
     expect(noticeKinds(storage)).toEqual(['corrupt_reset']);
   });
 
+  it('IndexedDB: a throwing mutator rolls the reset back and reports nothing', async () => {
+    await seedIndexedDb(PROFILE_DB_VERSION, { [PROFILE_V4_KEY]: damaged });
+    const storage = track(await createStorageAdapterV4({ tauriBridge: null }));
+    await expect(storage.commitProfileMutation(() => { throw new Error('mutator failed'); })).rejects.toThrow('mutator failed');
+    expect(storage.upgradeNotices).toEqual([]);
+    expect((await readRawIndexedDb()).records).toEqual({ [PROFILE_V4_KEY]: damaged });
+
+    // A refused mutation still commits the reset, so that one is reported.
+    expect((await storage.commitProfileMutation(() => null)).ok).toBe(false);
+    expect(noticeKinds(storage)).toEqual(['corrupt_reset']);
+    expect((await readRawIndexedDb()).records[PROFILE_V4_CORRUPT_KEY]).toEqual(damaged);
+  });
+
   it('IndexedDB: the version upgrade archives a damaged profile_v4 too', async () => {
     await seedIndexedDb(3, { [PROFILE_V4_KEY]: damaged });
     const storage = track(await createStorageAdapterV4({ tauriBridge: null }));
@@ -1118,6 +1131,19 @@ describe('a corrupt live profile_v4 is archived and reset (BUG-113)', () => {
     expect(reopened.upgradeNotices).toEqual([]);
     expect(mock.envelope().profileCorrupt).toEqual(damaged);
     expect(mock.writeCount).toBe(2);
+  });
+
+  it('Tauri: an envelope the native side recovered from its backup loads without a reset', async () => {
+    const mock = new MockFileStore();
+    const checkpoint = makeCheckpointV4('survivor');
+    const profile = { ...createDefaultProfileV4('2026-12-08T00:00:00.000Z'), lastP1Weapon: 'wpn_beam' as const };
+    mock.primary = JSON.stringify({ formatVersion: FILE_STORE_FORMAT_VERSION_V4, profile, checkpoint, profileCorrupt: damaged });
+    const storage = track(await createStorageAdapterV4({ tauriBridge: mock.bridge }));
+    expect(await storage.loadProfile()).toEqual(profile);
+    expect(await storage.loadCheckpoint(LIVE)).toEqual(checkpoint);
+    expect(storage.upgradeNotices).toEqual([]);
+    await storage.commitProfileMutation((p) => ({ ...p, lastP1Weapon: 'wpn_flamer' }));
+    expect(mock.envelope()).toMatchObject({ profileCorrupt: damaged, checkpoint: { runId: 'survivor' } });
   });
 
   it('Tauri: when the archive cannot be written the damaged file stays untouched', async () => {

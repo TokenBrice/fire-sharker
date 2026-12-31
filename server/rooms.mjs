@@ -35,12 +35,10 @@ function clientIp(req, trustProxy) {
   let address = null;
   if (trustProxy) {
     // Node joins repeated `X-Forwarded-For` and `Forwarded` headers with commas.
-    const forwardedFor = req.headers['x-forwarded-for'];
-    address = forwardedFor
-      ? proxyAddress(String(forwardedFor).split(',').at(-1))
-      : proxyAddress(
-          /(?:^|;)\s*for\s*=\s*("?)([^";]+)\1/i.exec(String(req.headers.forwarded ?? '').split(',').at(-1))?.[2],
-        );
+    const last = (name) => String(req.headers[name] ?? '').split(',').at(-1);
+    address =
+      proxyAddress(last('x-forwarded-for')) ??
+      proxyAddress(/(?:^|;)\s*for\s*=\s*("?)([^";]+)\1/i.exec(last('forwarded'))?.[2]);
   }
   return quotaKeyForIp(address ?? req.socket?.remoteAddress ?? 'unknown');
 }

@@ -7,6 +7,7 @@ import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import { deserializeWorldState, validateResumedWorld } from '@sim/state/world';
 import {
+  CORRUPT_RESET_NOTICE_V4,
   RETIRED_LEGACY_CHECKPOINT_NOTICE_V4,
   createDefaultProfileV4,
   createStorageAdapterV4,
@@ -525,7 +526,9 @@ export class StorageCoordinator {
       const notice = storage.upgradeNotices.find((n) => n.detail.length > 0);
       if (notice !== undefined) {
         this.upgradeNotice =
-          notice.kind === 'newer_build_detected' ? newerBuildWarningV4(notice.detail) : notice.detail;
+          notice.kind === 'newer_build_detected' ? newerBuildWarningV4(notice.detail)
+          : notice.kind === 'corrupt_reset' ? CORRUPT_RESET_NOTICE_V4
+          : notice.detail;
       }
     }
   }

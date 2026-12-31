@@ -12,7 +12,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tempfile::NamedTempFile;
 
 pub const STORE_FILE_NAME: &str = "fire_sharker_store.json";
@@ -69,12 +69,25 @@ fn json_positive_safe_int(v: &Value) -> Option<u64> {
 /// Mirror decodeFileStoreV4: raw saves and exports are valid migration inputs.
 /// A newer version must reach the TypeScript rollback guard intact.
 fn is_valid_store(raw: &str) -> bool {
-    let Ok(Value::Object(doc)) = serde_json::from_str::<Value>(raw) else {
-        return false;
-    };
-    let versioned = |record: &Value| {
-        record.get("schemaVersion").and_then(json_positive_safe_int).is_some()
-    };
+    parse_object(raw).is_some_and(|doc| is_valid_doc(&doc))
+}
+
+fn parse_object(raw: &str) -> Option<Map<String, Value>> {
+    match serde_json::from_str(raw) {
+        Ok(Value::Object(doc)) => Some(doc),
+        _ => None,
+    }
+}
+
+fn versioned(record: &Value) -> bool {
+    record.get("schemaVersion").and_then(json_positive_safe_int).is_some()
+}
+
+fn format_version(doc: &Map<String, Value>) -> Option<u64> {
+    doc.get("formatVersion").and_then(json_positive_safe_int)
+}
+
+fn is_valid_doc(doc: &Map<String, Value>) -> bool {
     if let Some(version) = doc.get("formatVersion") {
         let Some(version) = json_positive_safe_int(version) else { return false };
         if version > 4 {
@@ -88,7 +101,61 @@ fn is_valid_store(raw: &str) -> bool {
     if doc.get("format").and_then(Value::as_str) == Some("fire_sharker_save") {
         return doc.get("save").is_some_and(versioned);
     }
-    versioned(&Value::Object(doc))
+    doc.get("schemaVersion").and_then(json_positive_safe_int).is_some()
+}
+
+/// The parsed primary when it is a v4 envelope whose only invalid record is `profile`.
+fn damaged_profile_envelope(raw: &str) -> Option<Map<String, Value>> {
+    let mut doc = parse_object(raw)?;
+    if format_version(&doc) != Some(4) {
+        return None;
+    }
+    let slot = doc.get_mut("profile").filter(|profile| !profile.is_null() && !versioned(profile))?;
+    let damaged = slot.take();
+    if !is_valid_doc(&doc) {
+        return None;
+    }
+    doc.insert("profile".to_string(), damaged);
+    Some(doc)
+}
+
+/// The save record of a validated store. The TypeScript codec migrates any known version found under
+/// `profile`, so a backup from before the v4 envelope still counts.
+fn take_saved_profile(mut doc: Map<String, Value>) -> Option<Value> {
+    if doc.contains_key("formatVersion") {
+        return ["profile", "squadron"]
+            .iter()
+            .find_map(|key| doc.remove(*key).filter(|record| !record.is_null()));
+    }
+    if doc.get("format").and_then(Value::as_str) == Some("fire_sharker_save") {
+        return doc.remove("save");
+    }
+    Some(Value::Object(doc))
+}
+
+/// Read-only recovery for a primary with nothing wrong but its `profile`. Nothing is written here: the
+/// next TypeScript commit makes the result durable, and `write_atomic` never promotes this primary.
+///
+/// A healthy backup supplies the profile, the damaged one moves to `profileCorrupt`, and the primary keeps
+/// its checkpoint because it was always written after the backup. Without such a backup the primary is
+/// returned untouched, so TypeScript archives the profile, resets it and tells the player.
+fn recover_damaged_profile(raw: String, mut doc: Map<String, Value>, backup: StoredDoc) -> String {
+    let StoredDoc::Text(bak) = backup else { return raw };
+    let Some(mut bak_doc) = parse_object(&bak).filter(is_valid_doc) else { return raw };
+    let bak_format = format_version(&bak_doc);
+    if bak_format.is_some_and(|version| version > 4) {
+        // Unknown layout: it must reach the TypeScript rollback guard intact.
+        return bak;
+    }
+    let bak_checkpoint = bak_format.and_then(|_| bak_doc.remove("checkpoint"));
+    let Some(profile) = take_saved_profile(bak_doc) else { return raw };
+    if let Some(damaged) = doc.insert("profile".to_string(), profile) {
+        doc.insert("profileCorrupt".to_string(), damaged);
+    }
+    if doc.get("checkpoint").is_none_or(Value::is_null) {
+        doc.insert("checkpoint".to_string(), bak_checkpoint.unwrap_or(Value::Null));
+    }
+    Value::Object(doc).to_string()
 }
 
 enum StoredDoc {
@@ -160,10 +227,18 @@ fn sync_dir(_dir: &Path) {}
 /// A missing or corrupt (including non-UTF-8) primary recovers from the validated
 /// `.bak`; if `.bak` is corrupt or absent when primary is damaged, the error is
 /// surfaced so the caller never mistakes a damaged store for an empty one.
+/// A primary that is damaged only in its `profile` keeps its other records: see `recover_damaged_profile`.
 fn read_store(dir: &Path) -> Result<Option<String>, String> {
     let primary = dir.join(STORE_FILE_NAME);
     let backup = backup_path(&primary);
-    match read_optional(&primary)? {
+    let stored = match read_optional(&primary)? {
+        StoredDoc::Text(raw) => match damaged_profile_envelope(&raw) {
+            Some(doc) => return Ok(Some(recover_damaged_profile(raw, doc, read_optional(&backup)?))),
+            None => StoredDoc::Text(raw),
+        },
+        other => other,
+    };
+    match stored {
         StoredDoc::Text(raw) if is_valid_store(&raw) => Ok(Some(raw)),
         StoredDoc::Missing => match read_optional(&backup)? {
             StoredDoc::Text(bak) if is_valid_store(&bak) => Ok(Some(bak)),
@@ -375,8 +450,9 @@ mod tests {
         store.write_atomic(valid).unwrap();
         store.write_atomic(V2).unwrap();
         for bad in [
-            "{}", r#"{"formatVersion":4}"#, r#"{"formatVersion":4,"profile":[]}"#,
-            r#"{"formatVersion":4,"profile":{}}"#, r#"{"formatVersion":4,"checkpoint":"bad"}"#,
+            "{}", r#"{"formatVersion":4}"#,
+            r#"{"formatVersion":4,"checkpoint":"bad"}"#,
+            r#"{"formatVersion":4,"profile":{},"checkpoint":"bad"}"#, r#"{"formatVersion":3,"profile":{}}"#,
             r#"{"formatVersion":"4","squadron":null}"#,
         ] {
             fs::write(&primary, bad).unwrap();
@@ -385,6 +461,100 @@ mod tests {
             store.write_atomic(V2).unwrap();
             assert_eq!(fs::read_to_string(backup_path(&primary)).unwrap(), valid);
         }
+    }
+
+    const DAMAGED: &str = r#"{"formatVersion":4,"profile":{"schemaVersion":"four","salvage":9},"checkpoint":{"schemaVersion":4,"runId":"new"},"squadron":null}"#;
+
+    fn json(raw: &str) -> Value {
+        serde_json::from_str(raw).unwrap()
+    }
+
+    fn read_json(store: &TestStore) -> Value {
+        json(&store.read().unwrap().unwrap())
+    }
+
+    #[test]
+    fn damaged_profile_without_a_healthy_backup_reaches_typescript_untouched() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        let backup = backup_path(&primary);
+        for profile in [r#"{"schemaVersion":"four"}"#, r#"{"schemaVersion":0}"#, "{}", "[]", r#""{\"schemaVer""#] {
+            let raw = format!(r#"{{"formatVersion":4,"profile":{profile},"checkpoint":{{"schemaVersion":4}}}}"#);
+            fs::write(&primary, &raw).unwrap();
+            assert_eq!(store.read(), Ok(Some(raw)));
+        }
+        fs::write(&primary, DAMAGED).unwrap();
+        // Corrupt, equally damaged, or holding no profile at all.
+        for bad in ["{ torn", DAMAGED, r#"{"formatVersion":4,"profile":null,"checkpoint":null}"#] {
+            fs::write(&backup, bad).unwrap();
+            assert_eq!(store.read(), Ok(Some(DAMAGED.to_string())));
+        }
+        fs::write(&backup, b"\xff\xfe").unwrap();
+        assert_eq!(store.read(), Ok(Some(DAMAGED.to_string())));
+        assert_eq!(fs::read_to_string(&primary).unwrap(), DAMAGED);
+    }
+
+    #[test]
+    fn damaged_profile_takes_the_backup_profile_and_keeps_the_newer_checkpoint() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        let healthy = r#"{"formatVersion":4,"profile":{"schemaVersion":4,"salvage":7},"checkpoint":{"schemaVersion":4,"runId":"old"}}"#;
+        fs::write(backup_path(&primary), healthy).unwrap();
+        fs::write(&primary, DAMAGED).unwrap();
+        let mut expected = json(DAMAGED);
+        expected["profileCorrupt"] = expected["profile"].take();
+        expected["profile"] = json(healthy)["profile"].take();
+        assert_eq!(read_json(&store), expected);
+        assert_eq!(expected["checkpoint"]["runId"], "new");
+        // Reading changes nothing on disk.
+        assert_eq!(fs::read_to_string(&primary).unwrap(), DAMAGED);
+
+        // A primary without a checkpoint takes the backup's.
+        for checkpoint in ["", r#","checkpoint":null"#] {
+            fs::write(&primary, format!(r#"{{"formatVersion":4,"profile":[]{checkpoint}}}"#)).unwrap();
+            let doc = read_json(&store);
+            assert_eq!(doc["profile"]["salvage"], 7);
+            assert_eq!(doc["checkpoint"]["runId"], "old");
+            assert_eq!(doc["profileCorrupt"], json("[]"));
+        }
+    }
+
+    #[test]
+    fn damaged_profile_recovers_from_older_backup_formats_but_never_rewrites_a_newer_one() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        fs::write(&primary, DAMAGED).unwrap();
+        for bak in [
+            V1.to_string(),
+            format!(r#"{{"format":"fire_sharker_save","save":{V1}}}"#),
+            format!(r#"{{"formatVersion":3,"squadron":{V1},"checkpoint":null}}"#),
+        ] {
+            fs::write(backup_path(&primary), &bak).unwrap();
+            let doc = read_json(&store);
+            assert_eq!(doc["profile"], json(V1), "{bak}");
+            assert_eq!(doc["checkpoint"]["runId"], "new");
+        }
+        let newer = r#"{"formatVersion":5,"vault":[1]}"#;
+        fs::write(backup_path(&primary), newer).unwrap();
+        assert_eq!(store.read(), Ok(Some(newer.to_string())));
+    }
+
+    #[test]
+    fn a_damaged_profile_is_never_written_or_promoted_to_the_backup() {
+        let store = temp_store();
+        let primary = store.dir.join(STORE_FILE_NAME);
+        let backup = backup_path(&primary);
+        store.write_atomic(V1).unwrap();
+        assert!(store.write_atomic(DAMAGED).unwrap_err().contains("invalid envelope"));
+        assert_eq!(fs::read_to_string(&primary).unwrap(), V1);
+
+        store.write_atomic(V2).unwrap();
+        fs::write(&primary, DAMAGED).unwrap();
+        let recovered = store.read().unwrap().unwrap();
+        store.write_atomic(&recovered).unwrap();
+        assert_eq!(fs::read_to_string(&primary).unwrap(), recovered);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), V1);
+        assert_eq!(store.read(), Ok(Some(recovered)));
     }
 
     #[test]

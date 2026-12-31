@@ -186,8 +186,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   }
   const memStorage = (): MemoryStorageAdapterV4 => new QuietMemoryStorageV4();
 
-  /** Overwrites `run_checkpoint` straight inside the live IndexedDB (behind the adapter's back). */
-  async function seedRawCheckpoint(raw: unknown): Promise<void> {
+  /** Overwrites one record straight inside the live IndexedDB (behind the adapter's back). */
+  async function seedRawRecord(key: string, raw: unknown): Promise<void> {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open(PROFILE_DB_NAME);
       req.onsuccess = () => resolve(req.result);
@@ -195,12 +195,14 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     });
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(PROFILE_STORE_NAME, 'readwrite');
-      tx.objectStore(PROFILE_STORE_NAME).put(raw, RUN_CHECKPOINT_KEY);
+      tx.objectStore(PROFILE_STORE_NAME).put(raw, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
     db.close();
   }
+
+  const seedRawCheckpoint = (raw: unknown): Promise<void> => seedRawRecord(RUN_CHECKPOINT_KEY, raw);
 
   /** Flight Deck launch: awaits the in-flight profile commit a `setCampaignMode` / `selectWeapon` enqueued. */
   async function launch(c: GameController, opts: Parameters<GameController['startSortie']>[0]): Promise<WorldState> {
@@ -894,6 +896,17 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c2.actions.dismissUpgradeNotice();
     expect(c2.hudStore.getSnapshot().upgradeNotice).toBeNull();
     expect((await launch(c2, { mode: 'solo', weapons: ['wpn_spread', null], seed: 57 })).timeline.sectorId).toBe('sec_1_emerald_foothills');
+  });
+
+  it('a damaged profile is reported in plain words, without the schema diagnostic', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    c.dispose();
+    controllers.pop();
+    await seedRawRecord(PROFILE_V4_KEY, { schemaVersion: 'four' });
+
+    const c2 = await bootOverDb({ disableRenderer: true });
+    expect(internalsOf(c2).storage!.upgradeNotices).toMatchObject([{ kind: 'corrupt_reset' }]);
+    expect(c2.hudStore.getSnapshot().upgradeNotice).toBe('Your save was damaged and has been reset. A backup copy was kept.');
   });
 
   /* ──────────────────────────────────────────────────────────────────────── */

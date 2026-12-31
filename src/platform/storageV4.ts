@@ -152,6 +152,9 @@ export function newerBuildWarningV4(detail: string): string {
   return `Save data was written by a newer Fire Sharker build (${detail}) — your existing save is protected from changes. Update Fire Sharker to continue.`;
 }
 
+/** Player-facing text for a `corrupt_reset` notice; its `detail` is only a diagnostic. */
+export const CORRUPT_RESET_NOTICE_V4 = 'Your save was damaged and has been reset. A backup copy was kept.';
+
 /* ------------------------------------------------------------------ */
 /* Errors                                                              */
 /* ------------------------------------------------------------------ */
@@ -455,7 +458,14 @@ function newerBuildNotice(detail: string): V4UpgradeNotice {
   return { kind: 'newer_build_detected', detail };
 }
 
-interface CheckpointTx extends TxHandle {
+/** Queues a notice that is published only if the transaction commits. */
+type NoticeSink = (notice: V4UpgradeNotice) => void;
+
+interface NoticeTx extends TxHandle {
+  readonly notice: NoticeSink;
+}
+
+interface CheckpointTx extends NoticeTx {
   retire(decoded: DecodedCheckpointV4, raw: unknown): void;
 }
 
@@ -504,33 +514,44 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     this.upgradeNotices.push(notice);
   }
 
-  /** Keep notices local to each attempt, including when IndexedDB retries a transaction. */
-  private async checkpointTransaction<T>(runId: string | null, body: (tx: CheckpointTx) => Promise<T>): Promise<T> {
+  /**
+   * Keeps notices local to each attempt, including when IndexedDB retries a transaction, so one that
+   * aborts or throws reports nothing. `runId` runs the transaction under that run's lease.
+   */
+  private async noticeTransaction<T>(runId: string | null, body: (tx: NoticeTx) => Promise<T>): Promise<T> {
     const attempt = async (tx: TxHandle) => {
+      const notices: V4UpgradeNotice[] = [];
+      const result = await body({ ...tx, notice: (n) => notices.push(n) });
+      return { result, notices };
+    };
+    const committed = runId
+      ? await this.leaseTransaction(runId, attempt)
+      : await this.store.transaction('readwrite', attempt);
+    for (const n of committed.notices) this.pushNotice(n);
+    return committed.result;
+  }
+
+  private async checkpointTransaction<T>(runId: string | null, body: (tx: CheckpointTx) => Promise<T>): Promise<T> {
+    const committed = await this.noticeTransaction(runId, async (tx) => {
       let legacy = false;
-      let notice: V4UpgradeNotice | null = null;
       const result = await body({
         ...tx,
         retire(decoded, raw) {
           if (decoded.kind === 'retire' && decoded.reason === 'legacy') {
             legacy = true;
-            notice = {
+            tx.notice({
               kind: 'retired_legacy_checkpoint',
               detail: `run_checkpoint schemaVersion ${String(decoded.schemaVersion)} retired on the v0.7 upgrade`,
-            };
+            });
           } else if (decoded.kind === 'valid' ||
                      (decoded.kind === 'retire' && decoded.reason === 'stale' && isPriorSimCheckpoint(raw))) {
-            notice = contentMismatchCheckpointRetireNotice();
+            tx.notice(contentMismatchCheckpointRetireNotice());
           }
         },
       });
-      return { result, legacy, notice };
-    };
-    const committed = runId
-      ? await this.leaseTransaction(runId, attempt)
-      : await this.store.transaction('readwrite', attempt);
+      return { result, legacy };
+    });
     if (committed.legacy) this.retiredLegacyCheckpoint = true;
-    if (committed.notice) this.pushNotice(committed.notice);
     return committed.result;
   }
 
@@ -540,9 +561,10 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
 
   /**
    * Already-v4 stores can still have only the read-only squadron archive. An unreadable `'profile_v4'` is
-   * archived and reset to defaults in the caller's transaction; `reset = false` only reads (readonly callers).
+   * archived and reset to defaults in the caller's transaction, which reports it through `onReset`; `null`
+   * only reads (readonly callers).
    */
-  protected async readStoredProfile(tx: TxHandle, reset = true): Promise<
+  private async readStoredProfile(tx: TxHandle, onReset: NoticeSink | null): Promise<
     | { readonly profile: ProfileSaveV4 | null; readonly newer: false }
     | { readonly profile: null; readonly newer: true; readonly error: NewerBuildDetectedError }
   > {
@@ -558,24 +580,24 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       return { profile: null, newer: true, error: new NewerBuildDetectedError(detail, res.futureSchemaVersion ?? null) };
     }
     const stored = seedLegacyZeroThreatPlanesV4(res.profile);
-    if (reset && !legacy && res.sourceVersion === 'corrupt') {
+    if (onReset !== null && !legacy && res.sourceVersion === 'corrupt') {
       await tx.put(PROFILE_V4_CORRUPT_KEY, raw);
       await tx.put(PROFILE_V4_KEY, stored);
-      this.pushNotice({ kind: 'corrupt_reset', detail: res.warnings.join('; ') });
+      onReset({ kind: 'corrupt_reset', detail: res.warnings.join('; ') });
     }
     return { profile: stored, newer: false };
   }
 
   async loadProfile(): Promise<ProfileSaveV4 | null> {
     return this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => (await this.readStoredProfile(tx)).profile),
+      this.noticeTransaction(null, async (tx) => (await this.readStoredProfile(tx, tx.notice)).profile),
     );
   }
 
   async saveProfile(profile: ProfileSaveV4): Promise<void> {
     await this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => {
-        const stored = await this.readStoredProfile(tx);
+      this.noticeTransaction(null, async (tx) => {
+        const stored = await this.readStoredProfile(tx, tx.notice);
         if (stored.newer) throw stored.error;
         await tx.put(PROFILE_V4_KEY, normalizeProfileV4(profile));
       }),
@@ -584,8 +606,8 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
 
   async commitProfileMutation(mutator: (current: ProfileSaveV4) => ProfileSaveV4 | null): Promise<ProfileMutationResult> {
     return this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => {
-        const stored = await this.readStoredProfile(tx);
+      this.noticeTransaction(null, async (tx) => {
+        const stored = await this.readStoredProfile(tx, tx.notice);
         const current = seedLegacyZeroThreatPlanesV4(stored.profile ?? createDefaultProfileV4());
         if (stored.newer) return { ok: false, profile: current, reason: 'newer_build' };
         const candidate = mutator(current);
@@ -602,7 +624,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       this.store.transaction('readonly', async (tx) => {
         const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
         if (decoded.kind !== 'valid') return null;
-        const stored = await this.readStoredProfile(tx, false);
+        const stored = await this.readStoredProfile(tx, null);
         if (stored.newer || isSettled(stored.profile, decoded.checkpoint)) return null;
         return decoded.checkpoint;
       }),
@@ -616,7 +638,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (raw === undefined) return { action: 'none' as const };
         const decoded = decodeCheckpointV4(raw);
         if (decoded.kind === 'future') return { action: 'future' as const, decoded };
-        const stored = await this.readStoredProfile(tx, false);
+        const stored = await this.readStoredProfile(tx, null);
         if (stored.newer) return { action: 'none' as const };
         if (
           decoded.kind === 'valid' &&
@@ -644,7 +666,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           this.noteNewerBuild(futureCheckpointDetail(decoded));
           return null;
         }
-        const stored = await this.readStoredProfile(tx);
+        const stored = await this.readStoredProfile(tx, tx.notice);
         if (stored.newer) return null;
         let incompatibleValid = false;
         if (decoded.kind === 'valid') {
@@ -690,7 +712,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     next: RunCheckpointV4,
     callerProfile: ProfileSaveV4,
   ): Promise<CheckpointCommitResultV4> {
-    const stored = await this.readStoredProfile(tx);
+    const stored = await this.readStoredProfile(tx, tx.notice);
     const base = stored.profile ?? callerProfile;
     if (stored.newer) return { ok: false, conflict: 'newer_build', profile: base };
 
@@ -736,10 +758,10 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
 
   async commitSortieSettlement(req: SettlementCommitRequestV4): Promise<ProfileSaveV4> {
     const settled = await this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => {
+      this.noticeTransaction(null, async (tx) => {
         const raw = await tx.get(RUN_CHECKPOINT_KEY);
         const decoded = raw === undefined ? null : decodeCheckpointV4(raw);
-        const stored = await this.readStoredProfile(tx);
+        const stored = await this.readStoredProfile(tx, tx.notice);
         if (stored.newer) throw stored.error;
         if (stored.profile !== null && stored.profile.settledRunIds.includes(req.runId)) return stored.profile; // strict no-op
         if (!req.rewardsEnabled) {
@@ -774,14 +796,14 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
 
   async deleteCheckpoint(runId: string): Promise<void> {
     await this.enqueue(() =>
-      this.store.transaction('readwrite', async (tx) => {
+      this.noticeTransaction(null, async (tx) => {
         const raw = await tx.get(RUN_CHECKPOINT_KEY);
         if (raw === undefined) return;
         const decoded = decodeCheckpointV4(raw);
         if (decoded.kind === 'future') return;
         const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
         if (ownerRunId !== runId) return;
-        const stored = await this.readStoredProfile(tx);
+        const stored = await this.readStoredProfile(tx, tx.notice);
         if (stored.newer) return;
         if (!(await this.verifyLease(tx, runId))) throw new RunLeaseConflictError(runId);
         const profile = stored.profile ?? createDefaultProfileV4();
@@ -800,10 +822,10 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
   }
 
   async consumeCheckpointForResume(runId: string, expected?: CheckpointExpectationV4): Promise<RunCheckpointV4 | null> {
-    return this.enqueue(() => this.leaseTransaction(runId, async (tx) => {
+    return this.enqueue(() => this.noticeTransaction(runId, async (tx) => {
       const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
       const cp = decoded.kind === 'valid' ? decoded.checkpoint : null;
-      const stored = await this.readStoredProfile(tx);
+      const stored = await this.readStoredProfile(tx, tx.notice);
       if (!cp || cp.ownerRunId !== runId || stored.newer || isSettled(stored.profile, cp) ||
           (expected && (expected.simSchemaVersion !== cp.simSchemaVersion || expected.contentHash !== cp.contentHash))) {
         this.lastResumeRejection = 'missing';

@@ -369,8 +369,8 @@ export class OnlineRoom {
           this.end(packet.reason);
           break;
         case 'seat':
-          clearTimeout(this.timeout);
-          this.timeout = undefined;
+          // Pongs keep the watchdog quiet, so only `state` may cancel this deadline.
+          if (!this.connectionSeated) this.armHandshakeTimeout(ws);
           this.connectionSeated = true;
           this.token = packet.token;
           this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
@@ -405,6 +405,8 @@ export class OnlineRoom {
         case 'state': {
           // A seat alone is not recovery: a relay that drops before every `state` must run out of retries.
           this.retryUntil = 0;
+          clearTimeout(this.timeout);
+          this.timeout = undefined;
           const { campaign, ready, connected, held, start, finished = [false, false], reconnectMs } = packet;
           this.view = {
             ...this.view,
