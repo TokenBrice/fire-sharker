@@ -24,7 +24,8 @@ extras) → semantic grid (`classicTilemaps.ts`) smoothed onto the 16 px vertex 
 - `assets/tiles/<stage>/kit.{png,json}`: cleaned PixelLab tiles, same index format as `assets/tiles/pilot-p/classic_s2.json`
   (`tiles[]`: `id, x, y, w:16, h:16, material, variant, kind: base|transition, transitionPair: '<lower>_<upper>', maskBits`
   with NW=1 NE=2 SW=4 SE=8, set = upper). Colours must be exact palette colours (or set `kit.nearest: true`). Sea pixels
-  of any sea-ramp colour become plain water; the woven sea repaints all water.
+  of any sea-ramp colour become plain water; the woven sea repaints all water. A dry stage (no sea tile codes) ships an empty
+  `sea.patterns`; the runtime rejects an empty one on any stage that has sea codes.
 - `assets/sprites/<stage>-landmarks/` (manifest v1, top-left anchored, baked shadow alpha < 255) — optional.
 
 ## NB3 biome overlays

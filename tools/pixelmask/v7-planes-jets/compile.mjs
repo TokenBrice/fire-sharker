@@ -2,14 +2,15 @@
 // p1 (v7-planes-jets): compile tools/pixelmask/v7-planes-jets/sprites/*.pm -> assets/sprites/v7-planes-jets/
 // sheet.png + manifest.json (schema v1). P1 bank frames are authored; P2 frames are the P1 grids recoloured by
 // ramp (variants.mjs); exhaust flicker frames are authored. Every P1/P2 bank frame `replaces` its v0.7 plane id.
+// `--check` verifies the committed pack, NB3 overlay included, without writing.
 import { createHash } from 'node:crypto';
-import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { writePng } from '../../gfx/png.mjs';
+import { encodePng } from '../../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites, packSprites, lintSprite } from '../lib.mjs';
 import { withVariants } from './variants.mjs';
 import { isMain } from '../../gfx/cli.mjs';
+import { writeOrCheckPack } from '../../spritegen/nb3Pack.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
@@ -35,16 +36,10 @@ for (const [key, legacy] of Object.entries(KEYS)) {
 
 const { image, manifest } = packSprites(sprites, 256, 1);
 
-if (isMain(import.meta.url, {})) {
-  mkdirSync(OUT_DIR, { recursive: true });
-  const pngPath = resolve(OUT_DIR, 'sheet.png');
-  writePng(pngPath, image);
-  manifest.imageSha256 = createHash('sha256').update(readFileSync(pngPath)).digest('hex');
-  const text = JSON.stringify(manifest, null, 2) + '\n';
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), text);
-  console.log(`Compiled ${sprites.length} sprites -> ${OUT_DIR}/sheet.png (${image.width}x${image.height})`);
-  console.log(`  sheet.png     sha256: ${manifest.imageSha256}`);
-  console.log(`  manifest.json sha256: ${createHash('sha256').update(text).digest('hex')}`);
+if (isMain(import.meta.url, { check: true })) {
+  const png = encodePng(image);
+  manifest.imageSha256 = createHash('sha256').update(png).digest('hex');
+  writeOrCheckPack(OUT_DIR, png, `${JSON.stringify(manifest, null, 2)}\n`, `${sprites.length} sprites (${image.width}x${image.height})`);
 
   let warnings = 0;
   for (const s of sprites) {

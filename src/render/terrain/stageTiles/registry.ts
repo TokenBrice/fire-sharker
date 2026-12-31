@@ -28,6 +28,7 @@ export interface StageTilesetJson {
   /** base64, tileCount × 256 codes */
   readonly tiles: string;
   readonly waterCodes?: readonly [number, number]; // b1: Core water/solid classification
+  /** `patterns` is base64, or '' when no tile uses a sea code (>= SPECIAL_BASE). */
   readonly sea: { readonly size: number; readonly variants: number; readonly patterns: string; readonly lut: readonly number[]; readonly glint: readonly number[] };
 }
 
@@ -628,7 +629,9 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
     palette32[i + 1] = (0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff)) >>> 0;
   }
   const sj = tileset.sea;
-  const patterns = b64(sj.patterns, sj.size * sj.size * sj.variants * SEA_FRAMES * SEA_ZONES);
+  // Dry stages ship no weave. Any other length is an error, and so is a sea code with nothing to resolve against.
+  if (sj.patterns === '' && tiles.some(code => code >= SPECIAL_BASE)) throw new Error('Missing sea patterns for sea tile codes');
+  const patterns = sj.patterns === '' ? new Uint8Array(0) : b64(sj.patterns, sj.size * sj.size * sj.variants * SEA_FRAMES * SEA_ZONES);
   if (!Array.isArray(sj.lut) || sj.lut.length !== SPECIAL_COUNT * SEA_FRAMES) throw new Error('Invalid sea lookup length');
   // resolveSea reads a direct palette index or -(zone + 1) for every frame. Zero marks unused slots.
   const validCodes = new Uint8Array(256);

@@ -43,6 +43,27 @@ describe('tilegen stage pipeline smoke (template config, synthetic kit)', () => 
   });
 });
 
+describe('edgeDist', () => {
+  it('measures to the nearest lower pixel around (x, y) and prefers the south-east side on ties', async () => {
+    const { edgeDist, quadUpper } = await tool('tilegen/stage/coded.mjs');
+    const land = (x: number, y: number) => x >= 4 && x < 12 && y >= 4 && y < 12;
+    const at = (x: number, y: number, max = 3) => edgeDist(land, x, y, max);
+    expect(at(4, 8)).toMatchObject({ d: 1, sx: -1 }); // west edge
+    expect(at(8, 4)).toMatchObject({ d: 1, sy: -1 }); // north edge
+    expect(at(11, 8)).toMatchObject({ d: 1, sx: 1 }); // east edge
+    expect(at(8, 11)).toMatchObject({ d: 1, sy: 1 }); // south edge
+    expect(at(11, 11)).toEqual({ d: 1, sx: 1, sy: 1 });
+    expect(at(6, 8)).toMatchObject({ d: 3, sx: -3 });
+    expect(at(8, 8)).toEqual({ d: 99, sx: 0, sy: 0 });
+    // Wang mask 3 (both north corners upper): the shaded lip runs along the south edge of every column, seams included.
+    const north = (x: number, y: number) => quadUpper(3, x, y);
+    for (let x = 0; x < 16; x++) {
+      expect(edgeDist(north, x, 7, 2), `x ${x}`).toEqual({ d: 1, sx: 1, sy: 1 });
+      expect(edgeDist(north, x, 0, 2).d, `x ${x}`).toBe(99);
+    }
+  });
+});
+
 describe('strict source parsing', () => {
   it("texture mode 'exact' throws on a colour outside the targets, 'auto' falls back to ranks", async () => {
     const { loadNb3BiomeTexture } = await tool('tilegen/stage/nb3_biome_tiles.mjs');

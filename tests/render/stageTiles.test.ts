@@ -74,7 +74,7 @@ const STAGES: readonly StageExpect[] = [
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
     hashes: [ // P2-E (N03-6): stripped #e8c282 pad on s1_wreck, flipped middle runway crater, feathered tarmac_patch, softened nb3_s1_basalt contrast
       '5b9642a398f9ddfd00b7eef3c82f3c3bc7747b2e6b9ef17b144dbdd19258ce91',
-      '930c26fd04866e82b80a2bd0011ac1999de8a7f79140787ff405b5f88b764349',
+      'd8ccd0b6ded834df57876926351f9716de90e42ad4784b67fc0d2a23f24bec28',
       'f95ad795e600c807c83c5f2a9a38c938c773793a92a79780f532dd6b44688cd3',
       '18580f18399f31b19d0cf221719b0c83a01258a4567522a4325c6bfd2cb9fbab',
       '1a7acdee4e2aa35d3fa33e986d559569195e4e932cad13a1528664f0a80ca3d4',
@@ -108,7 +108,7 @@ const STAGES: readonly StageExpect[] = [
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
     hashes: [ // pixellab-w3b: re-pinned classic_s6 after 2 calm sand patches + 4 new landmarks
       '0839c1bbd57429eb2c4e053c92dcaee2dfcb9946e50138bb7fb3413b2594abbe',
-      'b4be7ca897adf0415d2d4dccab4d145e73281525773bb4df1a562699bdbc50c0',
+      '91654b062f67fb2b157da972af0f687804a1ba3209e3aafb0bbc3650edd39538',
       '5a89f3342087a8058d508be250be90e3b06a8cd540bf55f40bc6bef603d35d29',
       // pixellab-w3b: re-pinned classic_s6-landmarks (11 sprites)
       '8128ac6cf5776c5ab21ce6e9b4afecb40a354141f51cdb575341ba4c0017dd8d',
@@ -126,7 +126,7 @@ const STAGES: readonly StageExpect[] = [
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
     hashes: [ // v0.9.0 Phase 2: synced classic_s9 tileset/map with committed G4-C landmarks so tilegen --check passes 20/20
       '4f3d6902ec1067f8bbc6627aa0677f94807e6a29134e6ec87e3f68e178ecbae9',
-      '84fa116378059127e1164af72802e6fb09523070b49446188ae8888e717fda44',
+      'be04a9d09f01f77445cf1146bb87555756161071655af560100b9124b9e667f1',
       'b625d0b1d54a33e5434cffc66c35d67ba95d574d06f79cdbd4fcd6786b961cbb',
       // G4-C: re-pinned classic_s9-landmarks (upgraded supply_huts, snowcat_wreck & mast shed/tank)
       '6abc0b4455700f12badcacd7edf7c3e8d01180ccbefa6a8f66968825c95df316',
@@ -406,7 +406,10 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
     it('sea codes resolve to sea palette colours for every frame (patterns and lookup table)', () => {
       const sea = tileset.sea;
       const pat = b64(sea.patterns);
-      expect(pat.length).toBe(SEA_ZONES * sea.variants * SEA_FRAMES * sea.size * sea.size);
+      const dry = ['classic_s1', 'classic_s6', 'classic_s9'].includes(sectorId);
+      expect(tiles.some(c => c >= SPECIAL_BASE)).toBe(!dry);
+      if (dry) expect(sea.patterns).toBe(''); // no sea code reads the weave, so none is shipped
+      else expect(pat.length).toBe(SEA_ZONES * sea.variants * SEA_FRAMES * sea.size * sea.size);
       const bad = pat.findIndex(c => c < W0 || c > W1);
       expect(bad, `${sectorId} sea pattern code ${pat[bad]} at byte ${bad} outside ${W0}..${W1}`).toBe(-1);
       expect(sea.lut.length).toBe(SPECIAL_COUNT * 4);
@@ -681,6 +684,24 @@ it('rejects malformed RGB strings, out-of-range palette references and unresolve
   const patterns = Buffer.from(tileset.sea.patterns, 'base64');
   patterns[0] = tileset.colors.length + 1;
   expect(() => decode({ sea: { ...tileset.sea, patterns: patterns.toString('base64') } })).toThrow(/pattern/);
+});
+
+it('accepts empty sea patterns only on a stage without sea codes', async () => {
+  const load = async (id: string) => {
+    const kit = stageTileKit(id)!;
+    const { tileset, map } = await kit.def.load();
+    return { tileset, decode: (patch: Partial<StageTilesetJson>) => decodeStageTiles(kit, { tileset: { ...tileset, ...patch }, map }) };
+  };
+  const wet = await load('classic_s2'), dry = await load('classic_s1');
+  expect(dry.decode({}).sea.patterns).toHaveLength(0);
+  expect(() => wet.decode({ sea: { ...wet.tileset.sea, patterns: '' } })).toThrow('Missing sea patterns');
+  const bytes = Buffer.from(dry.tileset.tiles, 'base64');
+  bytes[bytes.length - 1] = SPECIAL_BASE;
+  expect(() => dry.decode({ tiles: bytes.toString('base64') })).toThrow('Missing sea patterns');
+  for (const patterns of ['AQEB', wet.tileset.sea.patterns.slice(4)]) {
+    for (const { tileset, decode } of [wet, dry]) expect(() => decode({ sea: { ...tileset.sea, patterns } })).toThrow(/length/);
+  }
+  for (const patterns of [undefined, null]) expect(() => dry.decode({ sea: { ...dry.tileset.sea, patterns: patterns as never } })).toThrow(/length/);
 });
 
 it('rejects malformed dimensions, truncated data and out-of-range tile indices without caching', async () => {

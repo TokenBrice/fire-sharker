@@ -12,7 +12,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../gfx/png.mjs';
 import { mapMesh, rotZ, type Mesh } from './mesh.ts';
-import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
+import { bossManifest, type BuildItem, manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, type Frame, type RenderSpec } from './render.ts';
 import { SHIPS, WING_SCALE, airframeA, airframeB, banked, paintSilverPanels, scaled, shipScale, specOf, type Ship } from './units/bossC7/airframe.ts';
 import { cityImage } from './units/bossC7/city.ts';
@@ -26,7 +27,7 @@ import { blit, greyscale, row, scale, shadow, type Img } from './units/bossC3/co
 import { blank, cleanOrphans } from './units/bossC3/lib.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
+const MAIN = isMain(import.meta.url, { check: true, values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c7-boss');
@@ -187,6 +188,5 @@ if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--she
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = bossManifest(GENERATOR, png, dirSets, placed);
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png (${png.length} bytes)`);
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites (${png.length} bytes)`);
 }

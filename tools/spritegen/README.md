@@ -14,7 +14,9 @@ node tools/spritegen/genStagePacks.mjs
 ```
 
 **The apply step is mandatory.** These builders write the plain mesh render and drop the committed NB3 art in the pack's `nb3_sources/`; the apply
-script puts it back. Verify with `--check` on the same apply command, or `--all --check` for every pack. Exceptions: the `core-s5-boss` and
+script puts it back. Verify the whole result with `--check` on the builder (`node tools/spritegen/buildC4Boss.ts --check`): it renders in memory,
+adds the overlay and compares with the committed pack without writing (`nb3Pack.ts`; `buildC9Boss.ts` does not support it yet). `--check` on the
+apply command, or `--all --check` for every pack, verifies the overlay alone. Exceptions: the `core-s5-boss` and
 `core-s7-boss` to `core-s10-boss` builders read `nb3_sources/` themselves. Each pack's `MAPPING.md` gives its exact rebuild commands.
 
 Pipeline (`render.ts`): `mesh.ts` low-poly parts with material ids (ramp names from `assets/palettes/units.json`) →

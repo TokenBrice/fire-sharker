@@ -19,7 +19,7 @@ import {
   sampleNavalLandmarkAtWorld,
 } from '../../../../src/render/terrain/sector2Ocean.ts';
 import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
-import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
+import { concreteSlab, edgeDist, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
 import { loadNb3MacroTiles } from '../nb3_sea_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
@@ -44,20 +44,6 @@ function organicUpper(mask, x, y, r = 6.5) {
   return quadUpper(mask, x, y, r);
 }
 
-function edgeDist(fn, mask, x, y, max) {
-  let best = 99;
-  let sx = 0;
-  let sy = 0;
-  for (let dy = -max; dy <= max; dy++) {
-    for (let dx = -max; dx <= max; dx++) {
-      if (fn(mask, x + dx, y + dy)) continue;
-      const d = Math.max(Math.abs(dx), Math.abs(dy));
-      if (d < best || (d === best && dx + dy > sx + sy)) { best = d; sx = dx; sy = dy; }
-    }
-  }
-  return { d: best, sx, sy };
-}
-
 function wangSeaSand(sandTile, mask) {
   const t = new Uint8Array(256).fill(CODE.DEEP);
   for (let y = 0; y < T; y++) {
@@ -75,7 +61,7 @@ function wangSandScrub(A, sandTile, scrubTile, mask) {
     for (let x = 0; x < T; x++) {
       const p = y * T + x;
       if (up(x, y)) {
-        const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
+        const { d, sx, sy } = edgeDist(up, x, y, 2);
         if (d === 1 && sx + sy > 0) t[p] = A[5];
         else if (d === 1 && sx + sy < 0) t[p] = A[9];
         else t[p] = scrubTile[p];
@@ -94,7 +80,7 @@ function wangSandRock(A, sandTile, rockTile, mask) {
     for (let x = 0; x < T; x++) {
       const p = y * T + x;
       if (up(x, y)) {
-        const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
+        const { d, sx, sy } = edgeDist(up, x, y, 2);
         if (d === 1 && sx + sy > 0) t[p] = A[10];
         else if (d === 2 && sx + sy > 0) t[p] = A[11];
         else if (d === 1) t[p] = A[13];
@@ -115,7 +101,7 @@ function wangGroundFort(paving, mask, lowerTile, shadowCode, deepShadowCode) {
     for (let x = 0; x < T; x++) {
       const p = y * T + x;
       if (up(x, y)) {
-        const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
+        const { d, sx, sy } = edgeDist(up, x, y, 2);
         if (d === 1 && sx + sy > 0) t[p] = paving.wall;
         else if (d === 2 && sx + sy > 0) t[p] = paving.face;
         else if (d === 1) t[p] = paving.kerbLit;
@@ -137,7 +123,7 @@ function wangSeaFort(paving, mask) {
     for (let x = 0; x < T; x++) {
       const p = y * T + x;
       if (up(x, y)) {
-        const { d, sx, sy } = edgeDist(up, mask, x, y, 3);
+        const { d, sx, sy } = edgeDist(up, x, y, 3);
         if (d === 1 && sx + sy > 0) t[p] = paving.wall;
         else if (d === 2 && sx + sy > 0) t[p] = paving.recess;
         else if (d === 3 && sx + sy > 0) t[p] = paving.face;

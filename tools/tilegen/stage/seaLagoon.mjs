@@ -1,5 +1,5 @@
 // Lagoon sea layers for the stage pipeline (first made for Classic Stage 3, the tropical archipelago; motifs from the
-// k3 water style, tools/artgen/stages/classic_s3_water.mjs, which now imports them from here). A stage opts in with
+// retired k3 water style). A stage opts in with
 // `water.layers: lagoonLayers(params)` in its config; Stage 2 never does, so its sea is unchanged.
 //
 // Same machinery as the Stage 2 sea (sea.mjs): the deep basket weave (`weaveA`), world-space 48 px pattern zones with

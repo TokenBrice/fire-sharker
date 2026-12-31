@@ -1,4 +1,6 @@
 export interface FlagSpec {
+  /** Accept a read-only `--check`, only as the sole argument. */
+  check?: boolean;
   flags?: readonly string[];
   values?: readonly string[];
   optional?: readonly string[];

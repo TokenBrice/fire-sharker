@@ -5,15 +5,15 @@
 // also emitted as its P2 (White / Pale Steel + Cyan-Teal trim; wave 7 task p6) twin by swapping legend ramps only
 // (identical masks, so the Core silhouette dedup still holds): livery_red -> pale steel/teal, cream recognition
 // bands -> vivid cyan/teal. Shark teeth, canopy, steel and outline are shared. `--preview <dir>` also writes contact
-// sheets over Stage 2 ground crops.
+// sheets over Stage 2 ground crops. `--check` verifies the committed pack, NB3 overlay included, without writing.
 import { createHash } from 'node:crypto';
-import { writeFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
 import { isMain } from '../gfx/cli.mjs';
-import { writePng, readPng, scaleNearest } from '../gfx/png.mjs';
+import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites, packSprites, lintSprite } from './lib.mjs';
+import { writeOrCheckPack } from '../spritegen/nb3Pack.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -50,32 +50,13 @@ function readSources() {
   return files;
 }
 
-/** The compiler reads a directory, so the sources go through a scratch one that is always removed. */
-function compileSources() {
-  const files = readSources();
-  const palette = loadUnitsPalette(PALETTE_PATH);
-  const work = mkdtempSync(join(tmpdir(), 'pm-v7-planes-props-'));
-  try {
-    for (const [name, text] of files) writeFileSync(join(work, name), text);
-    return compileAllSprites(work, palette);
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}
-
-if (isMain(import.meta.url, { values: ['--preview'] })) {
-  const sprites = compileSources();
+if (isMain(import.meta.url, { check: true, values: ['--preview'] })) {
+  const sprites = compileAllSprites(readSources(), loadUnitsPalette(PALETTE_PATH));
   const { image, manifest } = packSprites(sprites, 256, 1);
 
-  mkdirSync(OUT_DIR, { recursive: true });
-  const pngPath = resolve(OUT_DIR, 'sheet.png');
-  writePng(pngPath, image);
-  manifest.imageSha256 = createHash('sha256').update(readFileSync(pngPath)).digest('hex');
-  const manifestText = JSON.stringify(manifest, null, 2) + '\n';
-  writeFileSync(resolve(OUT_DIR, 'manifest.json'), manifestText);
-  console.log(`Compiled ${sprites.length} sprites -> ${pngPath} (${image.width}x${image.height})`);
-  console.log(`  sheet.png sha256 ${manifest.imageSha256}`);
-  console.log(`  manifest  sha256 ${createHash('sha256').update(manifestText).digest('hex')}`);
+  const png = encodePng(image);
+  manifest.imageSha256 = createHash('sha256').update(png).digest('hex');
+  writeOrCheckPack(OUT_DIR, png, `${JSON.stringify(manifest, null, 2)}\n`, `${sprites.length} sprites (${image.width}x${image.height})`);
 
   for (const s of sprites) {
     const m = lintSprite(s);

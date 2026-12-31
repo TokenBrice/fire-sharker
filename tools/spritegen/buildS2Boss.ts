@@ -6,7 +6,8 @@
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
+import { bossManifest, type BuildItem, manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, RAMPS, type Frame } from './render.ts';
 import {
   BOOM_SPEC, CASEMATE_SPEC, CORE_SPEC, CRAWLER_SPEC, HOOK_SPEC, HULL_SPEC, RADAR_SPEC, SHUTTER_SPEC, TRACK_SPEC,
@@ -18,7 +19,7 @@ import { DAMAGE_SPOTS, paintDamage } from './units/bossC2CraneFx.ts';
 import * as FX from './units/bossC2CraneFx.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, {});
+const MAIN = isMain(import.meta.url, { check: true });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/s2-boss');
@@ -132,6 +133,5 @@ if (MAIN) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = bossManifest(GENERATOR, png, dirSets, placed);
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites`);
 }

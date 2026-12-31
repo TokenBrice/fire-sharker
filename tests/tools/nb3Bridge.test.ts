@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyNb3BossPack } from '../../tools/artgen/bosses/apply_nb3_boss.mjs';
@@ -19,6 +19,7 @@ import {
   wrapRivetedBezel,
   type RgbaImg,
 } from '../../tools/artgen/nb3.mjs';
+import { decodePng, encodePng } from '../../tools/gfx/png.mjs';
 
 function makeImg(w: number, h: number, fillHex: string | null = null): RgbaImg {
   const data = new Uint8Array(w * h * 4);
@@ -262,6 +263,42 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     for (const pack of listNb3UnitPacks()) {
       const res = applyNb3UnitPack(pack, { checkOnly: true });
       expect(res.applied.length, `${pack} unit overlays`).toBeGreaterThan(0);
+    }
+  });
+
+  // Every builder whose pack needs the separate NB3 overlay step; c9-boss's builder has no --check yet.
+  const REPO = resolve(__dirname, '../..');
+  const compositeBuilders = ['spritegen', 'pixelmask', 'pixelmask/v7-planes-jets']
+    .flatMap((dir) => readdirSync(resolve(REPO, 'tools', dir)).map((f) => `tools/${dir}/${f}`))
+    .filter((f) => /\/(build|compile).*\.(ts|mjs)$/.test(f) && readFileSync(resolve(REPO, f), 'utf8').includes('writeOrCheckPack('));
+
+  it('covers the 23 base builders with a composite --check', () => expect(compositeBuilders).toHaveLength(23));
+
+  // One per kind: vehicle units, a boss, a boss with PixelLab parts, and both .pm compilers.
+  it.each([
+    'tools/spritegen/buildCoreA.ts', 'tools/spritegen/buildC1Boss.ts', 'tools/spritegen/buildCoreS4Boss.ts',
+    'tools/pixelmask/compile-s2-small.mjs', 'tools/pixelmask/compile-v7-planes-props.mjs',
+  ])('%s --check verifies base render + NB3 overlay with no write permission', (tool) => {
+    expect(compositeBuilders).toContain(tool);
+    const out = execFileSync(process.execPath, ['--no-warnings', '--permission', '--allow-fs-read=*', tool, '--check'], { cwd: REPO, encoding: 'utf8' });
+    expect(out).toContain('[CHECK OK]');
+  }, 60_000);
+
+  it('composite checks reject a base render or manifest that no longer matches the committed pack', () => {
+    for (const [pack, apply] of [['core-a', applyNb3UnitPack], ['c1-boss', applyNb3BossPack]] as const) {
+      const dir = resolve(spritesDir, pack);
+      const png = readFileSync(resolve(dir, 'sheet.png'));
+      const manifestText = readFileSync(resolve(dir, 'manifest.json'), 'utf8');
+      const check = (base: { png: Uint8Array; manifestText: string }) => () => apply(pack, { checkOnly: true, base });
+      expect(check({ png, manifestText })).not.toThrow();
+      const overlaid = new Set(readdirSync(resolve(dir, 'nb3_sources')).map((f) => f.replace('.png', '')));
+      const plain = (JSON.parse(manifestText) as { sprites: { id: string; x: number; y: number; w: number; h: number }[] }).sprites.find((s) => !overlaid.has(s.id));
+      const sheet = decodePng(png);
+      // A pixel outside every overlay: the gutter below/right of a sprite, or a sprite with no overlay of its own.
+      const at = plain ? (plain.y * sheet.width + plain.x) * 4 : sheet.data.length - 4;
+      sheet.data.set([11, 13, 26, sheet.data[at + 3] ? 0 : 255], at);
+      expect(check({ png: encodePng(sheet), manifestText }), `${pack} pixel`).toThrow('RGBA bytes differ');
+      expect(check({ png, manifestText: manifestText.replace(/"anchorX": (\d+)/, '"anchorX": 9$1') }), `${pack} anchor`).toThrow('manifest fields differ');
     }
   });
 

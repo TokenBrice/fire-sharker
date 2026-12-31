@@ -1,17 +1,17 @@
-// Fire Sharker v0.8 (tasks h1 + a6) — code-generated arcade-cabinet UI art + sprite-pack icon extraction
-// for `?v8art=1` (assets/ui/*.png).
+// Fire Sharker v0.8 (tasks h1 + a6) — code-generated arcade-cabinet UI art (assets/ui/*.png).
 //
 // Everything is drawn at 1 art px and scaled by CSS with `image-rendering: pixelated`, so every bezel plate,
 // panel rivet, icon, and pixel-font dot shares ONE integer viewport pixel scale (`--px`: 2px @ 720p/800p/900p,
-// 3px @ 1080p, 4px @ 1440p). Colours come from assets/palettes/units.json ramps + #0b0d1a outline, plus direct
-// 1:1 extracts from the committed v0.8 sprite packs (assets/sprites/s2-small/sheet.png).
+// 3px @ 1080p, 4px @ 1440p). Colours come from assets/palettes/units.json ramps + #0b0d1a outline.
+// The 8 HUD pickup icons were extracted from `s2-small` before its NB3 repaint and are now committed sources.
 //
-//   node tools/uiart/build_ui_art.mjs        (deterministic; rewrites assets/ui/*.png)
+//   node tools/uiart/build_ui_art.mjs            (deterministic; rewrites the generated assets/ui/*.png)
+//   node tools/uiart/build_ui_art.mjs --check    (read-only; compares pixels with the committed files)
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { isMain } from '../gfx/cli.mjs';
-import { readPng, writePng } from '../gfx/png.mjs';
+import { encodePng, pngPixelsEqual, readPng, writePng } from '../gfx/png.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'assets/ui');
@@ -332,46 +332,6 @@ const GLYPH_PLAY = [
   '.#.....',
 ];
 
-/** Extract a sprite from a committed v0.8 sprite pack (exact 1:1 pixels, tight-cropped to alpha > 0). */
-function extractPackSprite(packName, spriteId, { desaturateOff = false } = {}) {
-  const packDir = join(ROOT, 'assets/sprites', packName);
-  const manifest = JSON.parse(readFileSync(join(packDir, 'manifest.json'), 'utf8'));
-  const entry = manifest.sprites.find((s) => s.id === spriteId);
-  if (!entry) throw new Error(`Missing sprite ${spriteId} in pack ${packName}`);
-  const sheet = readPng(join(packDir, manifest.image));
-  let minX = entry.w, maxX = -1, minY = entry.h, maxY = -1;
-  for (let y = 0; y < entry.h; y++) {
-    for (let x = 0; x < entry.w; x++) {
-      const a = sheet.data[((entry.y + y) * sheet.width + (entry.x + x)) * 4 + 3];
-      if (a > 0) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  const tw = maxX - minX + 1;
-  const th = maxY - minY + 1;
-  const out = img(tw, th);
-  const gunDark = [hex(OUTLINE), hex(GUN[0]), hex(GUN[1]), hex(GUN[2])];
-  for (let y = 0; y < th; y++) {
-    for (let x = 0; x < tw; x++) {
-      const si = ((entry.y + minY + y) * sheet.width + (entry.x + minX + x)) * 4;
-      const r = sheet.data[si], g = sheet.data[si + 1], b = sheet.data[si + 2], a = sheet.data[si + 3];
-      if (a === 0) continue;
-      if (desaturateOff) {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const c = lum < 30 ? gunDark[0] : lum < 95 ? gunDark[1] : lum < 175 ? gunDark[2] : gunDark[3];
-        out.set(x, y, c);
-      } else {
-        out.set(x, y, [r, g, b, a]);
-      }
-    }
-  }
-  return out;
-}
-
 // ── p6 (#18): Cabinet Wing Filler Plates (144px wide, exact 1:1 --px integer scale) ──────────────────────
 /** Draw a heavy bolted cabinet chassis panel with recessed inner frame and 4 corner rivets. */
 function cabinetChassis(W, H) {
@@ -514,21 +474,29 @@ const files = {
   // p6 (#18): HUD wing filler cabinet plates
   'wing-speaker.png': wingSpeakerPlate(),
   'wing-avionics.png': wingAvionicsPlate(),
-  // Direct 1:1 sprite-pack icons from assets/sprites/s2-small/sheet.png
-  'bomb.png': extractPackSprite('s2-small', 'v8s_pickup_bomb_0'),
-  'bomb-off.png': extractPackSprite('s2-small', 'v8s_pickup_bomb_0', { desaturateOff: true }),
-  'icon-power.png': extractPackSprite('s2-small', 'v8s_pickup_power_0'),
-  'icon-1up.png': extractPackSprite('s2-small', 'v8s_pickup_1up_0'),
-  'icon-1up-off.png': extractPackSprite('s2-small', 'v8s_pickup_1up_0', { desaturateOff: true }),
-  'icon-medal.png': extractPackSprite('s2-small', 'v8s_pickup_medal_0'),
-  'icon-overhaul.png': extractPackSprite('s2-small', 'v8s_pickup_blueprint_0'),
-  'icon-module.png': extractPackSprite('s2-small', 'v8s_pickup_salvage_0'),
 };
 
-// There is no --check: the committed HUD icons have drifted from `s2-small` (BUG-134), so a run is always a rewrite.
-if (isMain(import.meta.url, {})) {
+/** HUD icons whose committed PNGs are the only source: verified, never written (pinned in tests/render/uiAssetsPin.test.ts). */
+const committedIcons = [
+  'bomb', 'bomb-off', 'icon-1up', 'icon-1up-off', 'icon-medal', 'icon-module', 'icon-overhaul', 'icon-power',
+];
+
+if (isMain(import.meta.url, { flags: ['--check'] })) {
+  const check = process.argv.includes('--check');
+  const drift = [];
   for (const [name, im] of Object.entries(files)) {
-    writePng(join(OUT, name), im);
-    console.log(`assets/ui/${name} ${im.width}x${im.height}`);
+    if (check) {
+      const { equal, reason } = pngPixelsEqual(readFileSync(join(OUT, name)), encodePng(im));
+      if (!equal) drift.push(`${name}: ${reason}`);
+    } else {
+      writePng(join(OUT, name), im);
+      console.log(`assets/ui/${name} ${im.width}x${im.height}`);
+    }
   }
+  for (const name of committedIcons) readPng(join(OUT, `${name}.png`)); // throws if missing or corrupt
+  if (drift.length) {
+    console.error(`--check failed:\n  - ${drift.join('\n  - ')}`);
+    process.exit(1);
+  }
+  if (check) console.log(`[CHECK OK] ${Object.keys(files).length} generated and ${committedIcons.length} committed UI PNGs`);
 }

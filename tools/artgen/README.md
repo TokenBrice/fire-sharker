@@ -1,8 +1,8 @@
 # tools/artgen — NB3 and PixelLab art builders
 
 These builders turn committed 1× sources into packs. Only the exact `--check` commands in the [Active](#active) table are
-guaranteed to be offline and read-only. Other modes can write committed assets or call a paid online API, and not every script
-that calls one needs a `--generate` flag (see [Historical](#historical)). Raw API output stays gitignored.
+guaranteed to be offline and read-only. Other modes can write committed assets or call a paid online API (see
+[Historical](#historical)). Raw API output stays gitignored.
 
 ## Active
 
@@ -28,13 +28,12 @@ Shared libraries: `nb3.mjs` (NB3 client, snapping, orphan cleanup), `clean.mjs` 
 
 Kept for provenance. Do not run these to refresh art: many write by default and can overwrite newer committed assets.
 
-**Paid API warning:** every `run_*.mjs` entry point (`run_terrain_p1.mjs`, `run_terrain_p2.mjs`, `run_sprites_p1.mjs`,
-`run_s2.mjs`, `run_core_s3.mjs`, `run_r1a_sea.mjs`, `run_pass2_and_multiframe.mjs`) calls the paid PixelLab API as soon as it
-starts. There is no `--generate` flag, `--check` mode or confirmation, and unknown flags exit 2. Only results already in the
-gitignored local cache are reused, so a fresh checkout pays for every job. The cache is keyed by request: changing a job's body
-pays again, while an accepted job is recorded in `job.json` and resumed without a second payment. The `stages/*_pixellab.mjs` scripts also generate without a flag.
+**Paid API:** the `pixellab_w*.mjs` scripts call the paid PixelLab API only with `--generate`. Results already in the gitignored
+local cache are reused, so a fresh checkout pays for every job. The cache is keyed by request: changing a job's body pays again,
+while an accepted job is recorded in `job.json` and resumed without a second payment.
 
-- `stages/*`: per-stage kits and landmarks. Tilegen configs and tests still import some, so check before moving any.
-- `run_*.mjs`, `build_terrain.mjs`, `build_s2_landmarks.mjs`, `build_core_s3_assets.mjs`, `build_sprites_and_evidence.mjs`: early passes, no `--check`.
+- `stages/*`: coded stage kits and landmark passes. Tilegen configs and tests still import most of them, so check before moving any.
 - Entry points use `isMain` from [`../gfx/cli.mjs`](../gfx/cli.mjs), so importing a script never runs it and a flag it does not support stops it before it writes.
 - `pixellab_w*.mjs` covers the historical PixelLab waves. Some `--check` runs fail because later art replaced theirs.
+- The first-pass scripts (`run_*`, the first stage kits and their PixelLab jobs) were removed once their output was committed. Asset manifests may
+  still name them as provenance; read them in git history.

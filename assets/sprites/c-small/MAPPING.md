@@ -83,6 +83,5 @@ Ids, canvases, anchors and frame counts unchanged. No new ramps.
 ```sh
 node tools/pixelmask/draft-masks.mjs tools/pixelmask/c-small/drafts/<base>.mjs   # only to redraft a mask grid
 node tools/pixelmask/compile-c-small.mjs                                       # sheet.png + manifest.json + lint
-node tools/pixelmask/render-c-small-sheets.mjs                                 # critique sheets -> agents/graphics-review/rollout/u4
 ```
 Then update the `c-small` hashes in `tests/render/artBibleUnitPacks.test.ts`.

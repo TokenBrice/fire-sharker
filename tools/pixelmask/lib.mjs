@@ -70,8 +70,7 @@ function parseIntPair(text, where, what) {
  *   overrides:
  *     <x>, <y> = <chars>       ('!' erases to transparent)
  */
-export function parsePmFile(filePath) {
-  const text = readFileSync(filePath, 'utf8');
+export function parsePmFile(filePath, text = readFileSync(filePath, 'utf8')) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const meta = {
     filePath,
@@ -665,15 +664,16 @@ function relightAircraftTopLeft(cells, w, h, palette) {
   return smoothed;
 }
 
-/** Compile all .pm files in a directory into resolved pixel grids + RGBA buffers. */
-export function compileAllSprites(spritesDir, palette) {
-  const files = readdirSync(spritesDir)
+/** Compile all .pm files of a directory (or a Map of file name -> text) into resolved pixel grids + RGBA buffers. */
+export function compileAllSprites(source, palette) {
+  const texts = source instanceof Map ? source : null;
+  const files = (texts ? [...texts.keys()] : readdirSync(source))
     .filter((f) => f.endsWith('.pm'))
     .sort();
 
   const parsed = new Map();
   for (const f of files) {
-    const pm = parsePmFile(join(spritesDir, f));
+    const pm = texts ? parsePmFile(f, texts.get(f)) : parsePmFile(join(source, f));
     if (parsed.has(pm.id)) throw new Error(`Duplicate sprite id: ${pm.id}`);
     parsed.set(pm.id, pm);
   }

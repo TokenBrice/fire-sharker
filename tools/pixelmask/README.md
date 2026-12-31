@@ -26,7 +26,7 @@ grid:
 
 ## Build
 
-Compile, **then apply the NB3 overlay**. The compilers always write and drop NB3 art.
+Compile, **then apply the NB3 overlay**. Without `--check`, the compilers write the pack and drop its NB3 art.
 
 ```
 node tools/pixelmask/compile-s2-small.mjs && node tools/artgen/apply_nb3_pack.mjs --pack s2-small
@@ -36,10 +36,10 @@ node tools/spritegen/buildCoreA.ts && node tools/artgen/apply_nb3_pack.mjs --pac
 node tools/pixelmask/compile-c-small.mjs    # no NB3 overlay
 ```
 
-Verify with `node tools/artgen/apply_nb3_pack.mjs --all --check`, then review pins with `pnpm freeze:art -- --pack <id>`.
+Every command above except `compile-c-small.mjs` also takes `--check` on its own: it compiles in memory, adds the overlay and compares the
+result with the committed pack without writing. `node tools/artgen/apply_nb3_pack.mjs --all --check` checks the overlays alone. Then review pins with `pnpm freeze:art -- --pack <id>`.
 
 ## Other scripts
 
 - **Drafting:** `draft-masks.mjs`, `v7-planes-jets/draft.mjs`, `*/drafts/`.
-- **Review only:** `render-{c,s2}-small-sheets.mjs`, `v7-planes-jets/{sheets,capture-coop}.mjs`, `capture-v7-planes-props.mjs`.
-- **Historical:** `compile.mjs` and `render-sheets.mjs` target the deleted `pilot-s` pack. Do not run `compile.mjs`: it recreates it. Keep `sprites/*.pm`; the review renderers read them.
+- **Review only:** `v7-planes-jets/capture-coop.mjs`, `capture-v7-planes-props.mjs`.

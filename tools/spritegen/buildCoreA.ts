@@ -10,14 +10,15 @@ import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileAllSprites, loadUnitsPalette } from '../pixelmask/lib.mjs';
-import { manifestText, packSheet, writePack } from './pack.ts';
+import { manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, type Frame } from './render.ts';
 import { deorphan } from './units/c/common.ts';
 import { FREIGHT_LOCO_SPEC, freightLoco, freightLocoDecals } from './units/core/freightLoco.ts';
 import { FREIGHT_CAR_SPEC, tankCar, tarpCar } from './units/core/freightCars.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, {});
+const MAIN = isMain(import.meta.url, { check: true });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/core-a');
@@ -68,6 +69,5 @@ if (MAIN) {
       layer: it.layer, pixelScale: 1, silhouette: true, tags: it.tags, ...it.extra,
     })),
   };
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png (${width}x${height})`);
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites (${width}x${height})`);
 }

@@ -7,9 +7,13 @@ import { fileURLToPath } from 'node:url';
  * First problem with `argv` under `spec`, or null. `flags` take no value, `values` require one and `optional` may take
  * one, both written `--flag value`. `inline` lists the flags the tool reads as `--flag=value`; that form is refused for
  * every other flag, because a tool that looks for `--flag` would silently ignore it. Positional arguments are refused
- * unless `positionals` is set. A bare `--` (pnpm's separator) is ignored.
+ * unless `positionals` is set. A bare `--` (pnpm's separator) is ignored. `check` accepts a read-only `--check` on its own
+ * only, for builders whose other flags select a different, writing mode.
  */
-export function flagProblem(argv, { flags = [], values = [], optional = [], inline = [], positionals = false } = {}) {
+export function flagProblem(argv, { check = false, flags = [], values = [], optional = [], inline = [], positionals = false } = {}) {
+  if (check && argv.includes('--check')) {
+    return argv.every((arg) => arg === '--check' || arg === '--') ? null : '--check takes no other arguments';
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--' || flags.includes(arg)) continue;

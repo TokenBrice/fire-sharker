@@ -3,7 +3,7 @@
 //
 // Builds the 6 Refit Bay trophy-chip emblems (`assets/ui/refit/trophy_<TrophyBoonId>.png`) from the committed 16x16
 // 1x PixelLab sources (`assets/ui/refit/sources/trophy_<TrophyBoonId>.png`, curated by
-// tools/artgen/pixellab_w3d_trophy_capstone.mjs) and writes `assets/ui/refit/trophies.manifest.json`:
+// the retired tools/artgen/pixellab_w3d_trophy_capstone.mjs) and writes `assets/ui/refit/trophies.manifest.json`:
 //   - every silhouette edge pixel (an opaque pixel with a transparent or off-canvas 4-neighbour) becomes the
 //     `#0b0d1a` outer rim, so the emblem separates cleanly from the gold chip and the steel pane head; diagonal rim
 //     steps are bridged through their outer corner so the rim is 4-connected;

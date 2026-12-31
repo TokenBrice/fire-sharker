@@ -117,7 +117,7 @@ let texB = null;
 function textureB() {
   if (texB) return texB;
   const f = join(RAW, 'r1a_sea_weave_v1/raw_0.png');
-  if (!existsSync(f)) throw new Error(`candidate B needs the cached PixelLab texture ${f} (node tools/artgen/run_r1a_sea.mjs)`);
+  if (!existsSync(f)) throw new Error(`candidate B needs the cached PixelLab texture ${f} (its generator was retired)`);
   const img = readPng(f);
   const n = 60, off = 2; // drop the 1-2 px frame PixelLab draws round the image
   const g = new Float64Array(n * n);

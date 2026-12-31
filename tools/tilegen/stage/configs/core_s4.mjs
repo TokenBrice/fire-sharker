@@ -21,7 +21,7 @@ import {
 } from '../../../../src/render/terrain/sector4Dune.ts';
 import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
-import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
+import { concreteSlab, edgeDist, quadUpper, seaQuay } from '../coded.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
 import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE, distanceField, rolesFromRamp } from '../sea.mjs';
@@ -43,16 +43,6 @@ const K_CONCRETE = 4;
 const T = 16;
 
 // ── Geometry helpers ───────────────────────────────────────────────────────────────────────────────────────────────
-
-function edgeDist(fn, mask, x, y, max) {
-  let best = 99, sx = 0, sy = 0;
-  for (let dy = -max; dy <= max; dy++) for (let dx = -max; dx <= max; dx++) {
-    if (fn(mask, x + dx, y + dy)) continue;
-    const d = Math.max(Math.abs(dx), Math.abs(dy));
-    if (d < best || (d === best && dx + dy > sx + sy)) { best = d; sx = dx; sy = dy; }
-  }
-  return { d: best, sx, sy };
-}
 
 function pNoise64(x, y, cell, salt) {
   const xm = ((x % 64) + 64) % 64, ym = ((y % 64) + 64) % 64, g = 64 / cell;
@@ -164,7 +154,7 @@ function wangSandBastion(paving, sandTile, mask, shDeep, shMid) {
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
     const p = y * T + x;
     if (up(x, y)) {
-      const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
+      const { d, sx, sy } = edgeDist(up, x, y, 2);
       if (d === 1 && sx + sy > 0) t[p] = paving.wall;
       else if (d === 2 && sx + sy > 0) t[p] = paving.face;
       else if (d === 1) t[p] = paving.kerbLit;

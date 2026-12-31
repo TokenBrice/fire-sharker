@@ -29,20 +29,25 @@ export function quadUpper(mask, x, y, r = 3) {
   return up;
 }
 
-/** Distance (px, 1 = touching) from an upper pixel to the nearest lower pixel within `max`, plus the side it lies on. */
-function edgeInfo(mask, x, y, max) {
+/**
+ * Chebyshev distance (px, 1 = touching, 99 = none) from (x, y) to the nearest pixel within `max` where `up(x, y)` is
+ * false, plus the offset it lies at (ties go to the south-east). `up` must accept coordinates `max` px outside the tile.
+ */
+export function edgeDist(up, x, y, max) {
   let best = 99;
   let sx = 0;
   let sy = 0;
   for (let dy = -max; dy <= max; dy++) {
     for (let dx = -max; dx <= max; dx++) {
-      if (quadUpper(mask, x + dx, y + dy)) continue;
+      if (up(x + dx, y + dy)) continue;
       const d = Math.max(Math.abs(dx), Math.abs(dy));
       if (d < best || (d === best && dx + dy > sx + sy)) { best = d; sx = dx; sy = dy; }
     }
   }
   return { d: best, sx, sy };
 }
+
+const edgeInfo = (mask, x, y, max) => edgeDist((px, py) => quadUpper(mask, px, py), x, y, max);
 
 const tile = () => new Uint8Array(T * T);
 

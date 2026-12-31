@@ -95,8 +95,8 @@ const CORE_STAGES = [
     corridors: [...valleyProfiles, [0, 1_080, 2_120, 3_200, 4_140, 5_280, 6_120, 7_020]],
     runs, blitRow2x: 80, blitSegment: 0,
     hashes: {
-      tilesetPng: 'a4ad75db326a38243980c589c07320868ea897b36191ccb17fc96819528efe28',
-      tilesetJson: '3fa74679fa21dd0b2618559700126ebb954f9a956f1ec5933653d4acd9e72417',
+      tilesetPng: '0d8872687566479bd24d36ca4e98f0fe68f88cac0938a2b53b04bd5159351175',
+      tilesetJson: 'd5d63f15c31cf9cf34a23aab8cbae906fd958fa99b4f035ebbad324e7c26bc3d',
       mapJson: 'abc577d9102b59444e31f19ea8d44263afa30714154c3fb06d8a400414da4512',
       lmPng: '3329b0ac6675fec01ef30cfe145a9b98feac1933c1b47911c9da2c9060e55a33',
       lmManifest: '25fc78dee267048bd1b27d529e866f204d7af4aad421350c4fc8d799fc9cfde1',
@@ -110,8 +110,8 @@ const CORE_STAGES = [
     corridors: [regular, fractional, long, short],
     runs, blitRow2x: 800, blitSegment: 1,
     hashes: {
-      tilesetPng: '9fd8dbab254ac46ded091f7a273deb57d82b63d8c07e8470efddc91af7297c96',
-      tilesetJson: '904833a1ca15aa993d8fdaf93ea10d5e1c7ea737922e114c50e5b413148b2702',
+      tilesetPng: '42b11854d2376624b033fcb2a4bb39704d2241b7d173147ac2f1c288382d67bd',
+      tilesetJson: '150bbf09756fc578093121bb0a6e65cb8596382ea65b3e54be86b174738cf10f',
       mapJson: 'd9e0470c70ed6e00c89a316b1183618607a26198b80377d76ac4fb9bd2aca505',
       lmPng: '9baf0aa0db8ce86b86cfd6845e9a8dc124cf3117b93916bb8590d79082bbf7c8',
       lmManifest: '753a57b07a385abff1c286d6e6082886dbd124047f9a5ce3239e4c7c341511bb',
@@ -141,8 +141,8 @@ const CORE_STAGES = [
     corridors: [regular, fractional, long],
     runs, blitRow2x: 920, blitSegment: 0,
     hashes: {
-      tilesetPng: '6329f7985f7d91dc93bb8781fd536aed190d31dd167c01c0f82f5139855aa8dc',
-      tilesetJson: '62a168012614bb44db33798966a425e4098eb6d2e9f921a14b86e116571958d7',
+      tilesetPng: '55d22465b52b6c2657cb0906ec04ff1aefafb8092bf559c16a1f8abb6d71c4fb',
+      tilesetJson: 'd0c8e9f5bf5c06871ab47d01aceeb22ff9942f0ff3349ca6a138bd3da56a7acc',
       mapJson: '0c0214d4df0715d5f7002df81159a8ccf051b6ea72a5124621547053fb39126b',
       lmPng: '0b7b5d2637847088b220926e4b46ad5ee6f70778e4881c06ad06ad0ac05a768d',
       lmManifest: '0039598efb41ef553bbf20ea1b5288bfbac0900a24e9dff7e591a22b081318f8',
@@ -157,8 +157,8 @@ const CORE_STAGES = [
     runs: [runs[0], runs[1], runs[2], { seed: 5050, style: 'mastered' }],
     blitRow2x: 80, blitSegment: 0,
     hashes: {
-      tilesetPng: '180b464f12136f82a081a2a31ca2f92ca4c56500b8d26a608994209342969754',
-      tilesetJson: '9209822a97438e412b62c0796ecf88b43117a7f5fe558e454fa118c5bfb25a7b',
+      tilesetPng: 'cf6c3c376103a5df5cad648882615ae5111f4271617fe867e47c65cc76cb1fdc',
+      tilesetJson: '1b81d2758b5cb2d7c2cc30a85e795f08efbec0e83013502cd9fd86177cd20372',
       mapJson: 'f4cd3e10ecb3dbf42e7d82b8a26ac7c57e07d3aa98114ef63bc4af49cfa4c325',
       lmPng: '007d9a55a254a8c64005ddd92cc812e6891878b24346398491ec4beffea67cd7',
       lmManifest: '0699b5b525df301bc76cfaf2b3b4a6277642a5e57fd54acf4eb43c4a76f89a56',

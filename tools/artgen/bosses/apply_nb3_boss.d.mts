@@ -2,6 +2,8 @@ import type { RgbaImage } from '../../gfx/metrics.mjs';
 
 export interface ApplyNb3BossOptions {
   checkOnly?: boolean;
+  /** In-memory base render to overlay instead of the committed sheet and manifest. */
+  base?: { png: Uint8Array; manifestText: string };
   maxHullColors?: number;
   maxMachineColors?: number;
 }

@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../gfx/cli.mjs';
-import { manifestText, packSheet, writePack } from './pack.ts';
+import { manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, type Frame } from './render.ts';
 import { RED_BLIMP_SPEC, redBlimpFrame } from './units/redBlimp.ts';
 import { ZEPPELIN_SPEC, zeppelinFrame } from './units/zeppelin.ts';
@@ -143,7 +144,6 @@ const manifest = {
   })),
 };
 
-if (isMain(import.meta.url, {})) {
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites (${dirSets.length} dirSets) -> ${OUT_DIR}/sheet.png (${width}x${height})`);
+if (isMain(import.meta.url, { check: true })) {
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites (${dirSets.length} dirSets) (${width}x${height})`);
 }

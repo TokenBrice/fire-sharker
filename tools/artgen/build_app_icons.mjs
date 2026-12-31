@@ -7,7 +7,7 @@
 //   - `assets/ui/icon/icon.svg`               (scalable vector favicon twin)
 //
 // And deterministically emits every web, PWA, workspace-discovery, and Tauri v2 desktop icon:
-//   - `public/favicon.svg`, `public/favicon.ico`, `public/favicon.png`,
+//   - `public/favicon.svg`, `public/favicon.ico`,
 //     `public/favicon-16x16.png`, `public/favicon-32x32.png`,
 //     `public/apple-touch-icon.png`, `public/icon-192.png`,
 //     `public/icon-512.png`, `public/icon-512-maskable.png`
@@ -105,7 +105,6 @@ def write_icns(dest: pathlib.Path, chunks: list[tuple[bytes, bytes]]) -> None:
 p16 = save_resized(master_rgba, 16, public_dir / "favicon-16x16.png")
 p32 = save_resized(master_rgba, 32, public_dir / "favicon-32x32.png")
 p48 = png_bytes(master_rgba.resize((48, 48), Image.Resampling.LANCZOS))
-save_resized(master_rgba, 256, public_dir / "favicon.png")
 write_ico(public_dir / "favicon.ico", [(16, p16), (32, p32), (48, p48)])
 
 save_resized(master_maskable, 180, public_dir / "apple-touch-icon.png")

@@ -75,7 +75,6 @@ describe('Fire Sharker app icons & favicons contract', () => {
 
     expect(readPngHeader('public/favicon-16x16.png')).toEqual({ width: 16, height: 16, colorType: 6 });
     expect(readPngHeader('public/favicon-32x32.png')).toEqual({ width: 32, height: 32, colorType: 6 });
-    expect(readPngHeader('public/favicon.png')).toEqual({ width: 256, height: 256, colorType: 6 });
     expect(readPngHeader('public/icon-192.png')).toEqual({ width: 192, height: 192, colorType: 6 });
     expect(readPngHeader('public/icon-512.png')).toEqual({ width: 512, height: 512, colorType: 6 });
     // Apple touch icon and maskable icon stay opaque (colorType 2 = RGB) so OS masks never show black corners.

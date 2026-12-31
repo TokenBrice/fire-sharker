@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Compile tools/pixelmask/s2-small/*.pm -> assets/sprites/s2-small/sheet.png + manifest.json
+// (then apply the NB3 overlay). `--check` verifies the committed pack, overlay included, without writing.
 import { createHash } from 'node:crypto';
-import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { writePng } from '../gfx/png.mjs';
+import { encodePng } from '../gfx/png.mjs';
 import { loadUnitsPalette, compileAllSprites, packSprites, lintSprite } from './lib.mjs';
 import { isMain } from '../gfx/cli.mjs';
+import { writeOrCheckPack } from '../spritegen/nb3Pack.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -21,7 +22,7 @@ const DIR_SETS_SPEC = [
   { base: 'v8s_dune_skimmer', count: 16, replaces: 'enemy_dune_skimmer' },
 ];
 
-if (isMain(import.meta.url, {})) {
+if (isMain(import.meta.url, { check: true })) {
   const palette = loadUnitsPalette(PALETTE_PATH);
   const sprites = compileAllSprites(SPRITES_DIR, palette);
   const ids = new Set(sprites.map((s) => s.id));
@@ -36,20 +37,9 @@ if (isMain(import.meta.url, {})) {
 
   const { image, manifest } = packSprites(sprites, 512, 1, { dirSets: activeDirSets });
 
-  mkdirSync(OUT_DIR, { recursive: true });
-  const pngPath = resolve(OUT_DIR, 'sheet.png');
-  const manifestPath = resolve(OUT_DIR, 'manifest.json');
-  writePng(pngPath, image);
-  const pngBuf = readFileSync(pngPath);
-  const imageSha256 = createHash('sha256').update(pngBuf).digest('hex');
-  manifest.imageSha256 = imageSha256;
-  const manifestText = JSON.stringify(manifest, null, 2) + '\n';
-  writeFileSync(manifestPath, manifestText);
-  const manifestSha256 = createHash('sha256').update(manifestText).digest('hex');
-
-  console.log(`Compiled ${sprites.length} sprites (${activeDirSets.length} dirSets) -> ${OUT_DIR}/sheet.png (${image.width}x${image.height})`);
-  console.log(`  sheet.png     sha256: ${imageSha256}`);
-  console.log(`  manifest.json sha256: ${manifestSha256}`);
+  const png = encodePng(image);
+  manifest.imageSha256 = createHash('sha256').update(png).digest('hex');
+  writeOrCheckPack(OUT_DIR, png, `${JSON.stringify(manifest, null, 2)}\n`, `${sprites.length} sprites, ${activeDirSets.length} dirSets (${image.width}x${image.height})`);
 
   let warnings = 0;
   for (const s of sprites) {

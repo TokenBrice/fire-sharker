@@ -9,7 +9,8 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writePng } from '../gfx/png.mjs';
-import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
+import { bossManifest, type BuildItem, manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, silhouette, type Frame } from './render.ts';
 import { blit, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import {
@@ -25,7 +26,7 @@ import {
 import { sandImage } from './units/bossC6/sand.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
+const MAIN = isMain(import.meta.url, { check: true, values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c6-boss');
@@ -152,8 +153,7 @@ if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--she
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = bossManifest(GENERATOR, png, dirSets, placed);
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites`);
 }
 
 // ── Evidence: studies and contact sheets over the golden dunes (own art only) ────────────────────────────────────────

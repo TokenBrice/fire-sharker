@@ -55,7 +55,12 @@ export function overlayNb3Sources(packName, pack) {
   return { png, manifestText: `${JSON.stringify(manifest, null, 1)}\n`, manifest, sheet };
 }
 
-export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 24, maxMachineColors = 32 } = {}) {
+/**
+ * Overlay a boss pack's committed `nb3_sources`. The base sheet and manifest are the committed ones, or `base`
+ * (`{ png, manifestText }`, a builder's in-memory render). `checkOnly` compares the result with the committed pack and
+ * writes nothing.
+ */
+export function applyNb3BossPack(packName, { checkOnly = false, base, maxHullColors = 24, maxMachineColors = 32 } = {}) {
   const packDir = resolve(REPO_ROOT, 'assets/sprites', packName);
   const srcDir = join(packDir, 'nb3_sources');
   const manifestPath = join(packDir, 'manifest.json');
@@ -65,10 +70,10 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   }
 
   const manifestRaw = readFileSync(manifestPath, 'utf8');
-  const manifest = JSON.parse(manifestRaw);
+  const manifest = JSON.parse(base?.manifestText ?? manifestRaw);
   const sheetPath = join(packDir, manifest.image);
   const origSheetBuf = readFileSync(sheetPath);
-  const sheet = decodePng(origSheetBuf);
+  const sheet = decodePng(base ? Buffer.from(base.png) : origSheetBuf);
   const byId = new Map(manifest.sprites.map((s) => [s.id, s]));
   for (const s of manifest.sprites) {
     if (!Number.isInteger(s.x) || !Number.isInteger(s.y) || !Number.isInteger(s.w) || !Number.isInteger(s.h)
@@ -253,7 +258,9 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   const nextSheetBuf = encodePng({ width: sheet.width, height: sheet.height, data: nextData });
   const nextSha = sha256(nextSheetBuf);
 
-  if (checkOnly) {
+  if (checkOnly && base) {
+    checkSpriteSheet(packName, origSheetBuf, nextSheetBuf, manifestRaw, `${JSON.stringify({ ...manifest, imageSha256: nextSha }, null, 1)}\n`);
+  } else if (checkOnly) {
     // Independent of the on-disk manifest: the committed digest must describe the committed PNG,
     // the re-blitted overlays must reproduce it pixel for pixel, and every sprite rect must fit
     // the decoded sheet (validated above). Never derive the expected manifest from the disk one.
@@ -269,9 +276,11 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
       const built = buildSovereignV2Pack();
       checkSpriteSheet(packName, origSheetBuf, built.png, manifestRaw, built.manifestStr);
     }
+  }
+  if (checkOnly) {
     return {
       packName,
-      sha256: manifest.imageSha256,
+      sha256: sha256(origSheetBuf),
       manifestSha256: sha256(Buffer.from(manifestRaw, 'utf8')),
       machineColors: reportedMachineColors,
       applied,

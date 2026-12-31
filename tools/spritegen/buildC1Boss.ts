@@ -6,7 +6,8 @@
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
+import { bossManifest, type BuildItem, manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, type Frame } from './render.ts';
 import {
   GUN_SPEC, HULL_SPEC, PIVOT_LIFT, TURRET_SPEC, WRECK_SPEC, TURRET_Z1,
@@ -16,7 +17,7 @@ import { O } from './units/bossC1/parts.ts';
 import { capFrame, cleanOrphans, damageTurret, fxFrames, overlayOf, paintDamage, paintWreck } from './units/bossC1/fx.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, {});
+const MAIN = isMain(import.meta.url, { check: true });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c1-boss');
@@ -91,6 +92,5 @@ if (MAIN) {
   const { items, dirSets } = buildItems();
   const { png, placed } = packSheet(items);
   const manifest = bossManifest(GENERATOR, png, dirSets, placed);
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites -> ${OUT_DIR}/sheet.png`);
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites`);
 }

@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSpriteSheet, encodePng, readPng } from '../gfx/png.mjs';
+import { checkSpriteSheet, decodePng, encodePng, readPng } from '../gfx/png.mjs';
 import { isForbiddenMagenta } from './clean.mjs';
 import { auditAsset, REPO_ROOT } from './nb3.mjs';
 
@@ -49,7 +49,12 @@ function readPackConfig(sourcesDir) {
   return { ...defaults, ...JSON.parse(readFileSync(cfgPath, 'utf8')) };
 }
 
-export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
+/**
+ * Overlay a pack's committed `nb3_sources`. The base sheet and manifest are the committed ones, or `base`
+ * (`{ png, manifestText }`, a builder's in-memory render). `checkOnly` compares the result with the committed pack and
+ * writes nothing.
+ */
+export function applyNb3UnitPack(packName, { checkOnly = false, base } = {}) {
   const packDir = resolve(SPRITES_DIR, packName);
   const sourcesDir = resolve(packDir, 'nb3_sources');
   const manPath = resolve(packDir, 'manifest.json');
@@ -59,11 +64,12 @@ export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
   }
 
   const cfg = readPackConfig(sourcesDir);
-  const rawManText = readFileSync(manPath, 'utf8');
+  const diskManText = readFileSync(manPath, 'utf8');
+  const rawManText = base?.manifestText ?? diskManText;
   const manifest = JSON.parse(rawManText);
   const sheetPath = resolve(packDir, manifest.image);
   const origSheetBuf = readFileSync(sheetPath);
-  const sheet = readPng(sheetPath);
+  const sheet = decodePng(base ? Buffer.from(base.png) : origSheetBuf);
   const byId = new Map(manifest.sprites.map((s) => [s.id, s]));
 
   const files = readdirSync(sourcesDir)
@@ -186,8 +192,8 @@ export function applyNb3UnitPack(packName, { checkOnly = false } = {}) {
   const nextManSha = sha256(nextManBuf);
 
   if (checkOnly) {
-    checkSpriteSheet(packName, origSheetBuf, nextSheetBuf, rawManText, nextManText);
-    return { pack: packName, applied, imageSha256: manifest.imageSha256, manifestSha256: sha256(Buffer.from(rawManText)) };
+    checkSpriteSheet(packName, origSheetBuf, nextSheetBuf, diskManText, nextManText);
+    return { pack: packName, applied, imageSha256: sha256(origSheetBuf), manifestSha256: sha256(Buffer.from(diskManText)) };
   }
 
   writeFileSync(sheetPath, nextSheetBuf);

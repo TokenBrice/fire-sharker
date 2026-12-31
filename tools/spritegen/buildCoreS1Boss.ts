@@ -12,7 +12,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng } from '../gfx/png.mjs';
-import { bossManifest, type BuildItem, manifestText, packSheet, writePack } from './pack.ts';
+import { bossManifest, type BuildItem, manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, type Frame } from './render.ts';
 import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { DAMAGE_SPOTS, WRECK_SPEC, finishWreck, paintDamage, wreckMesh } from './units/bossS1/damage.ts';
@@ -28,7 +29,7 @@ import {
 import { BX, BY, studyScene } from './units/bossS1/studies.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, { values: ['--studies', '--sheet'] });
+const MAIN = isMain(import.meta.url, { check: true, values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/core-s1-boss');
@@ -157,8 +158,7 @@ export function buildPack(): { png: Uint8Array; manifestText: string; count: num
 
 if (MAIN && !process.argv.includes('--studies') && !process.argv.includes('--sheet')) {
   const { png, manifestText, count } = buildPack();
-  writePack(OUT_DIR, png, manifestText);
-  console.log(`${count} sprites -> ${OUT_DIR}/sheet.png`);
+  writeOrCheckPack(OUT_DIR, png, manifestText, `${count} sprites`);
 }
 
 if (MAIN && process.argv.includes('--studies')) {

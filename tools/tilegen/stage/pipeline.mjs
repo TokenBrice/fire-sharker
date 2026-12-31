@@ -122,6 +122,7 @@ export function encodeTilesetV3({ stage, paletteFile, P, W8, sea, weave, generat
   const seaFx = { size: PAT, variants: VARIANTS, patterns, lut, glint: sea.glint, glintCell: W8.glintCell, glintChance: W8.glintChance };
   const tileBytes = new Uint8Array(tiles.length * 256);
   tiles.forEach((t, id) => tileBytes.set(t, id * 256));
+  const usesSea = tileBytes.some((c) => c >= SPECIAL_BASE); // a dry stage never reads the weave, so it ships none
   const sheetRows = Math.ceil(tiles.length / SHEET_COLS);
   const sheet = { width: SHEET_COLS * 16, height: sheetRows * 16, data: new Uint8Array(SHEET_COLS * 16 * sheetRows * 16 * 4) };
   /** Static sheet colour of a code: specials show their frame-0 colour at the sheet position (for review only). */
@@ -144,7 +145,7 @@ export function encodeTilesetV3({ stage, paletteFile, P, W8, sea, weave, generat
     colors: P.hex.slice(1).map((h) => h.toLowerCase()),
     waterCodes: sea.waterCodes,
     seaSpecial: [SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1],
-    sea: { size: PAT, variants: VARIANTS, frames: SEA_FRAMES, glint: seaFx.glint, lut: Array.from(lut), patterns: b64(patterns) },
+    sea: { size: PAT, variants: VARIANTS, frames: SEA_FRAMES, glint: seaFx.glint, lut: Array.from(lut), patterns: usesSea ? b64(patterns) : '' },
     names,
     tiles: b64(tileBytes),
   };

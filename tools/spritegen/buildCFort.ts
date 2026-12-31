@@ -8,14 +8,15 @@
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { manifestText, packSheet, writePack } from './pack.ts';
+import { manifestText, packSheet } from './pack.ts';
+import { writeOrCheckPack } from './nb3Pack.ts';
 import { render, type Frame } from './render.ts';
 import { dirRotation } from './units/s2/parts.ts';
 import { FORT_ROSTER } from './units/c/fortRoster.ts';
 import { deorphan } from './units/c/common.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, {});
+const MAIN = isMain(import.meta.url, { check: true });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/c-fort');
@@ -104,6 +105,5 @@ if (MAIN) {
       layer: it.layer, pixelScale: 1, silhouette: it.layer === 'L2_GroundUnits', tags: it.tags, ...it.extra,
     })),
   };
-  writePack(OUT_DIR, png, manifestText(manifest));
-  console.log(`${items.length} sprites, ${dirSets.length} dirSets -> ${OUT_DIR}/sheet.png (${width}x${height})`);
+  writeOrCheckPack(OUT_DIR, png, manifestText(manifest), `${items.length} sprites, ${dirSets.length} dirSets (${width}x${height})`);
 }

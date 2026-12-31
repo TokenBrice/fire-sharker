@@ -23,7 +23,7 @@ import {
 } from '../../../../src/render/terrain/sector5Arctic.ts';
 import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
-import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
+import { concreteSlab, edgeDist, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
 import { placeLandmarks } from '../landmarks.mjs';
 import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
@@ -218,23 +218,13 @@ const S5_PACK_AVOID_BANDS = [
 const S5_GAUNTLET_AVOID_BANDS = buildGroundColumnAvoidBands(S5_SEG4_GROUND_SPAWNS, 35 * T, 1);
 const S5_CITADEL_AVOID_BANDS = buildGroundColumnAvoidBands(S5_SEG6_GROUND_SPAWNS, 35 * T, 1);
 
-function edgeDist(fn, mask, x, y, max) {
-  let best = 99, sx = 0, sy = 0;
-  for (let dy = -max; dy <= max; dy++) for (let dx = -max; dx <= max; dx++) {
-    if (fn(mask, x + dx, y + dy)) continue;
-    const d = Math.max(Math.abs(dx), Math.abs(dy));
-    if (d < best || (d === best && dx + dy > sx + sy)) { best = d; sx = dx; sy = dy; }
-  }
-  return { d: best, sx, sy };
-}
-
 function wangSeaBunker(paving, mask) {
   const t = seaQuay(paving, mask, CODE);
   const up = (x, y) => quadUpper(mask, x, y, 2.5);
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
     const p = y * T + x;
     if (up(x, y)) {
-      const { d, sx, sy } = edgeDist(up, mask, x, y, 3);
+      const { d, sx, sy } = edgeDist(up, x, y, 3);
       if (d === 1 && sx + sy > 0) t[p] = paving.wall;
       else if (d === 2 && sx + sy > 0) t[p] = paving.recess;
       else if (d === 3 && sx + sy > 0) t[p] = paving.face;
@@ -701,7 +691,7 @@ export function define({ P }) {
       generator: 'tools/tilegen/stage/core@1',
       sources: (weave) => [
         'src/render/terrain/sector5Arctic.ts (sec_5_frostbound_perimeter analytic field)',
-        'assets/tiles/core_s5/kit.json + q2_materials.png (q2 PixelLab Frozen Sea pack-ice floes, pressure ridges, icebergs)',
+        'assets/tiles/core_s5/kit.json (q2 PixelLab Frozen Sea pack-ice floes, pressure ridges, icebergs)',
         'tools/tilegen/stage/configs/core_s5.mjs (Voronoi chamfered pack-ice floes, E-W black-water leads, pressure ridges, icebergs)',
         `tools/tilegen/stage/sea.mjs (arctic dark weave ${weave})`,
       ],

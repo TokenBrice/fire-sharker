@@ -6,4 +6,4 @@ export interface UnitPackApplyResult {
 }
 
 export function listNb3UnitPacks(): string[];
-export function applyNb3UnitPack(packName: string, opts?: { checkOnly?: boolean }): UnitPackApplyResult;
+export function applyNb3UnitPack(packName: string, opts?: { checkOnly?: boolean; base?: { png: Uint8Array; manifestText: string } }): UnitPackApplyResult;

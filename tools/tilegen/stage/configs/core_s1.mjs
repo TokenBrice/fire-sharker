@@ -22,9 +22,9 @@ import {
   ROAD_SHOULDER_HALF_WIDTH,
   apronBlend,
   riverEnvelope,
-} from '../../../../src/render/terrain/sectorTerrainField.ts';
+} from '../../../../src/render/terrain/baseTerrainField.ts';
 import { ORIGIN_X, SEA_ZONE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
-import { concreteSlab, quadUpper } from '../coded.mjs';
+import { concreteSlab, edgeDist, quadUpper } from '../coded.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
 import { canopyAndMeadow } from '../land.mjs';
 import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
@@ -177,20 +177,6 @@ function riverLayers() {
 
 // ── 2. Coded exact-geometry transition helpers (river waterline & fortress parapets) ─────────────────────────────
 
-function edgeDist(fn, mask, x, y, max) {
-  let best = 99;
-  let sx = 0;
-  let sy = 0;
-  for (let dy = -max; dy <= max; dy++) {
-    for (let dx = -max; dx <= max; dx++) {
-      if (fn(mask, x + dx, y + dy)) continue;
-      const d = Math.max(Math.abs(dx), Math.abs(dy));
-      if (d < best || (d === best && dx + dy > sx + sy)) { best = d; sx = dx; sy = dy; }
-    }
-  }
-  return { d: best, sx, sy };
-}
-
 /** River -> Golden Bank Wang tile using the PixelLab bank texture (smoothed further by paintRiverCoast). */
 function wangRiverBank(mask, bankTile) {
   const t = new Uint8Array(256).fill(CODE.DEEP);
@@ -210,7 +196,7 @@ function wangRiverRock(E, K, mask, rockTile) {
     for (let x = 0; x < T; x++) {
       const p = y * T + x;
       if (up(x, y)) {
-        const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
+        const { d, sx, sy } = edgeDist(up, x, y, 2);
         if (d === 1 && sx + sy > 0) t[p] = K;
         else if (d === 2 && sx + sy > 0) t[p] = E[6];
         else if (d === 1) t[p] = E[12];
@@ -230,7 +216,7 @@ function wangGroundDeck(paving, shadowNear, shadowFar, mask, lowerTile) {
     for (let x = 0; x < T; x++) {
       const p = y * T + x;
       if (up(x, y)) {
-        const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
+        const { d, sx, sy } = edgeDist(up, x, y, 2);
         if (d === 1 && sx + sy > 0) t[p] = paving.wall;
         else if (d === 2 && sx + sy > 0) t[p] = paving.face;
         else if (d === 1) t[p] = paving.kerbLit;
