@@ -6,11 +6,11 @@
  *   (3) Shield Relay projection (`EnemyDef.shieldRelay` → `EnemySlot.shieldedByUid`),
  *   (4) Directional Armor / Reflector stances (`EnemyDef.directionalArmor` → `EnemySlot.stanceTicks` / `poseAngle1024`),
  *   (5) Returning / Split-on-Death ordnance (`EnemyDef.splitOnDeath`; returning rounds fly in `enemies.ts`, chain
- *       splash resolves in `combat.ts`),
+ *       splash resolves in `combatCollisions.ts`),
  *   (6) Stage Vector / Vortex fields (`FixedSetPieceSegmentDef.hazardEvents` → `WorldState.stageWindForceFx` + hazards),
  *   (7) Acquisition cones, destructible `onDeathTrigger` props & lethal trench walls (`FixedSetPieceSegmentDef.trench`).
  * Solid blast walls (`BossPhaseDef.solidWalls` and stage doors) slide, keep their 48 px corridors and push the
- * pilot here; shot blocking and lethal trench contact resolve where shots and pilots collide (`combat.ts`), and
+ * pilot here; shot blocking resolves in `combatDamage.ts`, lethal trench contact in `combatCollisions.ts`, and
  * the same walls are real enemy cover (`segmentHitsSolidWall`: no spotlight lock, bullet or beam passes a live one).
  * This module never imports the combat / boss / enemy steppers (they call into it), so no value cycle can form.
  */
@@ -45,6 +45,7 @@ import {
 import {
   ANGLE_DOWN,
   absInt,
+  at,
   clampInt,
   divTrunc,
   fxAimVelocity,
@@ -139,10 +140,6 @@ const STAGE_HAZARD_KINDS: ReadonlySet<string> = new Set([
   'solid_wall',
   'trench_wall',
 ]);
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 /** Signed smallest angular difference `a - b` in Angle1024 units (`-512..511`). */
 function angDiff(a: number, b: number): number {
@@ -1318,7 +1315,7 @@ function isStageSlagZone(h: Readonly<HazardSlot>): boolean {
 /**
  * Two `trench_wall` hazards hug the field edges and narrow around the centre from `startHalfWFx` to
  * `endHalfWFx` over `rampTicks`. `budgetRemainingSub` carries the side (-1 left / +1 right); contact is lethal in
- * `combat.ts` once the telegraph grace has elapsed. The opening is the authored `2 · halfW`, clamped only to
+ * `combatCollisions.ts` once the telegraph grace has elapsed. The opening is the authored `2 · halfW`, clamped only to
  * `[TRENCH_MIN_CORRIDOR_FX, PLAYFIELD_W_FX]` (S10: 240 px → 120 px) — independent of the solid-wall corridors.
  */
 function stepTrench(world: WorldState, registry: ContentRegistry): void {

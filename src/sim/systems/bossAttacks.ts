@@ -26,6 +26,7 @@ import {
   PLAYFIELD_W_FX,
 } from '@sim/constants';
 import {
+  at,
   clampInt,
   divTrunc,
   fxAimVelocityInto,
@@ -104,10 +105,6 @@ const BREAK_CHAIN_BURST_DELAY_TICKS = 30;
 /** D-084 T5 chaining part-break: detonation ring radius (24 px) and its fragment linger after the burst. */
 const BREAK_CHAIN_BURST_RADIUS_FX = 6_144;
 const BREAK_CHAIN_BURST_LINGER_TICKS = 12;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 /* ------------------------------------------------------------------ */
 /* Origin-Readability Law: post-motion bound beam sync                 */
@@ -1097,7 +1094,7 @@ export function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef
 
 /**
  * (f) Mine-grappling claws: a claw holds a destructible mine at its tip for `holdTicks`; a fuse or contact
- * detonation deals `damageSub` to the holder, and a player shot that destroys it deals × 3 (`combat.ts`).
+ * detonation deals `damageSub` to the holder, and a player shot that destroys it deals × 3 (`combatDamage.ts`).
  */
 export function stepGrabOrdnance(world: WorldState, registry: ContentRegistry, bossDef: BossDef): void {
   const enemies = world.pools.enemies;
@@ -1169,7 +1166,7 @@ export function stepGrabOrdnance(world: WorldState, registry: ContentRegistry, b
   }
 }
 
-/** D-084 T3+: the `combat.ts` revenge backstop: an alive pilot within 48 px of a break never eats a point-blank volley. */
+/** D-084 T3+: the `combatDamage.ts` revenge backstop: an alive pilot within 48 px of a break never eats a point-blank volley. */
 function pilotWithinBreakRevengeSafeguard(world: WorldState, x: number, y: number): boolean {
   for (const pilot of world.players) {
     if (!pilot.active || pilot.status !== 'Alive') continue;

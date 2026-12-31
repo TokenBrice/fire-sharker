@@ -3,7 +3,7 @@
  *
  * Five weapon-bound aircraft carry distinct immutable hitboxes (`pilotHitboxRadiusFx(p)`, §2.1):
  * Wasp `384` (1.50 px), Lancer `448` (1.75 px), Shrike `448` (1.75 px), Fire Shark `512` (2.00 px),
- * Bulwark `576` (2.25 px). Every pilot-collision site in `combat.ts` (point bullets, capsule beams,
+ * Bulwark `576` (2.25 px). Every pilot-collision site in `combatCollisions.ts` (point bullets, capsule beams,
  * air-boss hull boxes / pods and the post-shatter `isClearOfAirBossObstacles` push-out) routes its
  * radius through the per-pilot `combatStats.hitboxRadiusFx`; no System Module ever changes it.
  */
@@ -31,7 +31,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const SYSTEMS_DIR = path.join(ROOT, 'src', 'sim', 'systems');
 const CONSTANTS_PATH = path.join(ROOT, 'src', 'sim', 'constants.ts');
 const PX = FX_SCALE;
-/** Post-shatter push-out clearance pad beyond the pilot hitbox (`BOSS_PUSH_CLEARANCE_FX` in `combat.ts`, 4 px). */
+/** Post-shatter push-out clearance pad beyond the pilot hitbox (`BOSS_PUSH_CLEARANCE_FX` in `combatCollisions.ts`, 4 px). */
 const PUSH_PAD_FX = 1_024;
 
 /** The five aircraft in canonical Flight Deck order with their locked hitbox radii (Fx and hundredths of a px). */

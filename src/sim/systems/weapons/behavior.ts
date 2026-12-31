@@ -295,7 +295,7 @@ export interface V07ShotSpawnSpec {
 /* ------------------------------------------------------------------ */
 
 /**
- * Callbacks the behaviors use to touch the world. The live implementation lives in `combat.ts`
+ * Callbacks the behaviors use to touch the world. The live implementation lives in `combatContext.ts`
  * (`getLiveOverhaulContext`: secondary damage with the boss rail, non-boss splash, burn, arc chain, ordnance cutting).
  */
 export interface V07ShotEmitterContext {

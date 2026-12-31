@@ -37,7 +37,7 @@ import {
   usesHalfCharges,
 } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
-import { isPilotInSortie } from '@sim/state/worldTypes';
+import { isInBossVictoryGrace, isPilotInSortie } from '@sim/state/worldTypes';
 import { creditCapacitor } from './capacitor';
 import { isPilotFocused } from './movement';
 import { threatRankDef } from './threat';
@@ -446,10 +446,7 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
   let cratePickup = false;
   let crateInVictoryGrace = false;
   const pickups = world.pools.pickups;
-  const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln &&
-    !world.boss.timedOut &&
-    (world.boss.defeated || world.boss.bossId === null);
+  const inBossVictoryGrace = isInBossVictoryGrace(world);
 
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];

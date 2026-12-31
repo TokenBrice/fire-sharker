@@ -28,6 +28,11 @@ const BPS_ONE_BIG = BigInt(BPS_ONE);
 const SCALE_BPS_FAST_LIMIT = 4_503_599_627_370_496;
 const UINT32_RANGE = 0x1_0000_0000;
 
+/** Unchecked array read for an index the caller has already bounded. */
+export function at<T>(arr: readonly T[], index: number): T {
+  return arr[index] as T;
+}
+
 export function fxFromInt(n: number): Fx {
   return n * FX_SCALE;
 }

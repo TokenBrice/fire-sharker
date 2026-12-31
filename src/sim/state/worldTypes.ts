@@ -164,7 +164,7 @@ export interface PlayerState {
   wingmanFireTimer: number;
   wingmanPhase: number;
   hijackCooldownTicks: number;
-  /* ---- Refit v2 Warheads (combat.ts) ---- */
+  /* ---- Refit v2 Warheads (combatBombs.ts) ---- */
   /** Carpet Run in flight: blasts still to land, ticks to the next one, its centre and the per-blast climb. */
   carpetBlastsLeft: number;
   carpetTimer: number;
@@ -457,7 +457,7 @@ export interface WorldState {
 }
 
 /** Pilots still in the sortie: power icons and kill capacitor credit reach them. */
-export function isPilotInSortie(p: Readonly<PlayerState>): boolean {
+export function isPilotInSortie(p: Readonly<Pick<PlayerState, 'active' | 'status'>>): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
 }
 

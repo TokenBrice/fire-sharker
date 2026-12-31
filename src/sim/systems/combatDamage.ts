@@ -23,6 +23,7 @@ import {
 } from '@sim/constants';
 import {
   absInt,
+  at,
   divTrunc,
   fxAimVelocityInto,
   fxAtan2,
@@ -110,10 +111,6 @@ const REVENGE_BULLET_MAX_AGE_TICKS = 600;
 const HELD_ORDNANCE_SHOT_RADIUS_FX = 4_096;
 /** Friendly-Fire Rail Bait: a hostile `friendlyFire` beam chews × 8 of its own damage into every boss part it crosses. */
 const FRIENDLY_FIRE_BOSS_PART_MULT_BPS = 80_000;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 /* ------------------------------------------------------------------ */
 /* Step 9 Pass 1 — Player damage & kills                               */

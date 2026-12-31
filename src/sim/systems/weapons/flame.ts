@@ -602,7 +602,7 @@ function touchingFlame(ctx: V07ShotEmitterContext, pilot: 0 | 1, b: EnemyBulletS
  *
  * Returns `true` when the pilot/shot owns BASTION I+ and the intercept was handled (Rank II+ reflects non-mine
  * ordnance; otherwise cuts and triggers the 24 px air burst); returns `false` without mutating `b` if BASTION is
- * unowned or `b` is not live ordnance so callers such as `combat.ts:stepOrdnanceIntercepts` can fall through.
+ * unowned or `b` is not live ordnance so callers such as `combatDamage.ts:stepOrdnanceIntercepts` can fall through.
  */
 export function interceptBackdraft(
   ctx: V07ShotEmitterContext,

@@ -25,6 +25,7 @@ import {
 } from '@sim/constants';
 import {
   absInt,
+  at,
   clampInt,
   divTrunc,
   fxAimVelocityInto,
@@ -52,10 +53,6 @@ export const MAX_BOSS_SLEW_FX = 384;
 const TRACK_RUNAWAY_SPEED_MULT = 2;
 /** Floor for an independent body's travel toward its target (2 px/t), so a slow `speedFx` never crawls off its dock. */
 const MIN_DETACHED_BODY_STEP_FX = 512;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 /** True iff `uid` belongs to one of the active boss's `role: 'core'` parts. */
 export function isBossCoreUid(boss: BossRuntimeState, uid: number): boolean {

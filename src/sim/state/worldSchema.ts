@@ -22,7 +22,7 @@ import {
   SIM_SCHEMA_VERSION,
   TICK_NEVER,
 } from '@sim/constants';
-import { divFloor, maxInt } from '@sim/math/fixed';
+import { at, divFloor, maxInt } from '@sim/math/fixed';
 import type { RngState } from '@sim/math/rng';
 import {
   ENEMY_BULLET_DEFAULTS,
@@ -450,10 +450,6 @@ export type SerializedWorldState = Readonly<Record<string, unknown>>;
 
 const FNV_OFFSET_BASIS = 2166136261;
 const UINT32_RANGE = 4294967296;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 function field(fields: Readonly<Record<string, SchemaNode>>, key: string): SchemaNode {
   return fields[key] as SchemaNode;

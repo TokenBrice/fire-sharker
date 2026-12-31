@@ -1,5 +1,5 @@
-// Pure Pixi-free simulation geometry helpers shared between `src/app/` and `src/render/renderer.ts`.
-// Keeping these out of `renderer.ts` prevents Flight Deck startup from pulling PixiJS or bakery chunks.
+// Pure Pixi-free simulation geometry helpers shared between `src/app/`, `src/render/renderer.ts` and `src/render/pipeline/`.
+// Keeping these out of the renderer modules prevents Flight Deck startup from pulling PixiJS or bakery chunks.
 import type { BossDef } from '@content/types';
 import type { SimEvent } from '@sim/state/events';
 import type { EnemyBulletSlot, EnemySlot } from '@sim/state/pools';

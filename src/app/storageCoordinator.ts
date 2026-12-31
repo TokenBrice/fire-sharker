@@ -355,12 +355,22 @@ export class StorageCoordinator {
 
   async flushPendingStorage(): Promise<void> {
     if (this.deferredWrites.length > 0) await this.whenStorageReady();
-    await this.drainStorageQueues();
-    if (this.pendingFailedSettlements.size > 0) {
-      await this.retryPendingFailedSettlements();
+    let retried = false;
+    let queue: Promise<void>;
+    let settle: Promise<void> | null;
+    // Captured before the drain: a write or settlement that arrives at any later await starts another pass.
+    // The caller's close deadline bounds the wait, and failed settlements are retried once per flush.
+    do {
+      queue = this.storageQueue;
+      settle = this.settlePromise;
       await this.drainStorageQueues();
-    }
-    if (this.storage !== null) await this.storage.flush();
+      if (!retried && this.pendingFailedSettlements.size > 0) {
+        retried = true;
+        await this.retryPendingFailedSettlements();
+        await this.drainStorageQueues();
+      }
+      if (this.storage !== null) await this.storage.flush();
+    } while (this.storageQueue !== queue || this.settlePromise !== settle);
     // Only unresolved reward-bearing settlements block window close; non-settlement warnings never trap close.
     const unresolvedSettlements: Array<[StorageErrorScope, Error]> = [];
     for (const [scope, err] of this.unresolvedStorageErrors.entries()) {

@@ -29,7 +29,7 @@ import {
   SECTOR_CLEAR_GRACE_TICKS,
   TICK_NEVER,
 } from '@sim/constants';
-import { clampInt, divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { at, clampInt, divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocBossEnemy, freeSlot, nextLiveBullet } from '@sim/state/pools';
 import { trophyBoonMagnitude } from '@sim/state/pilotStats';
@@ -64,10 +64,6 @@ import { initSummonTimers, releaseThermalAura } from './bossAttacks';
 
 const BOSS_ENTRY_Y_FX = -12_288;
 const BOSS_ENTRY_TICKS = 120;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 const bossSectorHpMultCache = new WeakMap<ContentRegistry, Map<BossId, number>>();
 
@@ -907,7 +903,7 @@ export function stepPartRegrowth(world: WorldState, registry: ContentRegistry, b
   }
 }
 
-/** (f) A hardpoint with `regrow` starts its regrowth countdown when it breaks (`combat.ts` kill settlement). */
+/** (f) A hardpoint with `regrow` starts its regrowth countdown when it breaks (`combatDamage.ts` kill settlement). */
 export function armBossPartRegrowth(world: WorldState, registry: ContentRegistry, partId: BossPartId): void {
   const boss = world.boss;
   if (boss.bossId === null) return;

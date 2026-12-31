@@ -5,6 +5,7 @@
 import type { ContentRegistry } from '@content/types';
 import { BOSS_CORE_ARMOR_MULT_BPS, BPS_ONE, FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import {
+  at,
   clampInt,
   divTrunc,
   fxCos,
@@ -35,10 +36,6 @@ import { cutOrdnanceWith } from './weapons/shared';
 /** Arc boss-part hop ceiling (<= 12% per hop, <= 1 boss hop per chain) matching the v0.6 contract. */
 const ARC_BOSS_PART_MAX_BPS = 1_200;
 const ARC_SEEN_MAX = 16;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 export function bossCoreArmorMultBps(world: WorldState, registry: ContentRegistry): number {
   const bossId = world.boss.bossId;

@@ -14,6 +14,7 @@ import {
 } from '@sim/constants';
 import {
   absInt,
+  at,
   clampInt,
   divTrunc,
   fxAimVelocityInto,
@@ -79,10 +80,6 @@ import {
 export { isBossCoreUid, partForm, snapshotBossArmorAtTickStart, isBossPartSurfacing } from './bossRig';
 export { syncBoundBossBeams, computeCatapultSpawnX, fireBossPartBreakRevenge, bossPartBreaksAtThreat } from './bossAttacks';
 export { rescaleCoopBossForSoloSurvivor, spawnBoss, settleBossOutcome, armBossPartRegrowth } from './bossLifecycle';
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 function bossAttackCooldownTicks(world: WorldState, registry: ContentRegistry, baseCooldownTicks: number): number {
   const threatCdBps = threatRankDef(registry, world.rules.threatRank).attackCooldownBps;

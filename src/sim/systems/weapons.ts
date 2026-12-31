@@ -13,6 +13,7 @@ import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, nextLiveBullet, type EnemyBulletSlot } from '@sim/state/pools';
 import { hasSystemFlag } from '@sim/state/pilotStats';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { isInBossVictoryGrace } from '@sim/state/worldTypes';
 import {
   WEAPON_BEHAVIORS,
   applyOverhaulCadence,
@@ -174,11 +175,7 @@ export function stepPlayerWeapons(
   ctx: V07ShotEmitterContext,
 ): void {
   // Victory Dance Sim Contract & Runway Takeoff Intro: ceasefire during grace / rollout.
-  const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln &&
-    !world.boss.timedOut &&
-    (world.boss.defeated || world.boss.bossId === null);
-  const ceasefire = inBossVictoryGrace || runwayLocked(world, registry);
+  const ceasefire = isInBossVictoryGrace(world) || runwayLocked(world, registry);
 
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive') continue;

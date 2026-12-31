@@ -242,19 +242,33 @@ export class FileTxStoreV4 implements TxStore {
       const committed = await this.ensureLoaded();
       // A shallow copy isolates the candidate: `get` / `put` clone every value, so records are never mutated in place.
       const candidate: FileRecords = new Map(committed);
+      let active = true;
+      const assertUsable = (write: boolean): void => {
+        if (!active) throw new Error('Storage transaction handle used after its transaction settled');
+        if (write && mode === 'readonly') throw new Error('Storage transaction is readonly');
+      };
       const handle: TxHandle = {
         get: async (key) => {
+          assertUsable(false);
           const v = candidate.get(key);
           return v === undefined ? undefined : structuredClone(v);
         },
         put: async (key, val) => {
+          assertUsable(true);
           candidate.set(key, structuredClone(val));
         },
         delete: async (key) => {
+          assertUsable(true);
           candidate.delete(key);
         },
       };
-      const value = await body(handle);
+      let value: T;
+      try {
+        value = await body(handle);
+      } finally {
+        // The candidate may become the committed records, so an escaped handle must never reach it again.
+        active = false;
+      }
       if (mode === 'readwrite') {
         const json = serializeFileStoreV4(candidate);
         // An unchanged candidate (e.g. a refused mutation) needs no disk round-trip.

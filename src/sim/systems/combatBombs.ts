@@ -19,6 +19,7 @@ import {
   SYSTEM_MODULE_PARAMS,
 } from '@sim/constants';
 import {
+  at,
   clampInt,
   divTrunc,
   fxAimVelocityInto,
@@ -54,9 +55,6 @@ const BOMB_ENEMY_DAMAGE_SUB = 60_000;
 /** Blast centre projects 2 px forward per held tick (60 px on a full 30 t hold). */
 const BOMB_HOLD_PROJECTION_FX = 512;
 
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 export const COMBAT_AIM_A: FxVec2 = { vx: 0, vy: 0 };
 const COMBAT_AIM_B: FxVec2 = { vx: 0, vy: 0 };
 

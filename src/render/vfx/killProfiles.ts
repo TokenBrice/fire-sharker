@@ -14,7 +14,7 @@ import {
 
 export type ExplosionStage = 'small' | 'medium' | 'large';
 
-/** Enemies whose sprite turns to face its velocity (mirrors `renderer.ts` so death silhouette flashes match). */
+/** Enemies whose sprite turns to face its velocity (shared with `pipeline/unitRenderer.ts` so death silhouette flashes match). */
 export const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
   'enemy_cinder_kamikaze',
   'enemy_light_tank',

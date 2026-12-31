@@ -51,7 +51,7 @@ interface ControllerInternals {
   lastReplay: { inputs: number[] } | null;
   flushPendingStorage(): Promise<void>;
   readonly settlePromise: Promise<void> | null;
-  readonly storageQueue: Promise<void>;
+  readonly queuedWrites: Promise<void>;
   readonly profileWriteQueue: Promise<void>;
   readonly activeLaunchSpec: LaunchRunSpecV4 | null;
   checkpoint: RunCheckpointV4 | null;
@@ -82,7 +82,7 @@ function internalsOf(c: GameController): ControllerInternals {
       readonly lastLaunch: { spec: LaunchRunSpecV4 } | null;
     };
     readonly saves: Pick<ControllerInternals,
-      'storageQueue' | 'profileWriteQueue' | 'settlePromise' | 'checkpoint' | 'storage' | 'pendingFailedSettlements' |
+      'queuedWrites' | 'profileWriteQueue' | 'settlePromise' | 'checkpoint' | 'storage' | 'pendingFailedSettlements' |
       'lostLeaseRunId' | 'flushPendingStorage' | 'setScopedStorageWarning'
     >;
     readonly display: ControllerInternals['display'] & Pick<ControllerInternals, 'renderer' | 'preparingSector' | 'preparedSectorId'>;
@@ -97,7 +97,7 @@ function internalsOf(c: GameController): ControllerInternals {
     set paused(value) { host.run.paused = value; },
     get runId() { return host.run.runId; },
     get checkpoint() { return saves.checkpoint; },
-    get storageQueue() { return saves.storageQueue; },
+    get queuedWrites() { return saves.queuedWrites; },
     get profileWriteQueue() { return saves.profileWriteQueue; },
     get settlePromise() { return saves.settlePromise; },
     commitSectorCheckpoint: world => host.commitSectorCheckpoint(world),
@@ -207,7 +207,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const internal = internalsOf(c);
     c.actions.startSortie(opts);
     await internal.profileWriteQueue;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     for (let i = 0; i < 20 && dbg().getWorldState() === null; i++) await Promise.resolve();
     const world = dbg().getWorldState();
     if (world === null) throw new Error('sortie did not launch');
@@ -223,7 +223,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     addScore(world, 1_000, CONTENT_REGISTRY);
     internal.stepWorldOnce(world, 0, 0);
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(dbg().getSnapshot().hasCheckpoint).toBe(true);
     return { c, internal, world };
   }
@@ -260,7 +260,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     for (let i = 0; i < 400 && world.phase !== 'Victory'; i++) internal.stepWorldOnce(world, 0, 0);
     expect(world.phase).toBe('Victory');
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
 
     const snap = dbg().getSnapshot();
     expect(snap.debrief?.outcome).toBe('victory');
@@ -323,7 +323,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     }
     world.players[0].active = true;
     await internalsOf(c).handleSortieEnd('game_over');
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
 
     const snap = dbg().getSnapshot();
     expect(snap.debrief?.outcome).toBe('game_over');
@@ -341,7 +341,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     addScore(dbg().getWorldState()!, 900, CONTENT_REGISTRY);
     c.actions.abortToFlightDeck();
     await internalsOf(c).settlePromise;
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
 
     const snap = dbg().getSnapshot();
     expect(snap.screen).toBe('title');
@@ -363,7 +363,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     world.rules = { ...world.rules, runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', rewardsEnabled: false, maxSectorIndex: 0 };
     addScore(world, 5_000, CONTENT_REGISTRY);
     await internalsOf(c).handleSortieEnd('victory');
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
     const snap = dbg().getSnapshot();
     expect(snap.debrief).toMatchObject({ outcome: 'victory', runKind: 'boss_practice', rewardsBanked: false, highScoreRank: null, score: 5_000 });
     expect(JSON.stringify(snap.profileV4)).toBe(before);
@@ -379,7 +379,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(world.players[0].moduleRerollsRemaining).toBe(0);
     addScore(world, 3_000, CONTENT_REGISTRY);
     await internalsOf(c).handleSortieEnd('victory');
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
     const snap = dbg().getSnapshot();
     expect(snap.debrief?.arcadePure).toBe(true);
     expect(snap.profileV4.highScores[0]).toMatchObject({ score: 3_000, weaponId: 'wpn_flamer', sector: 1 });
@@ -394,7 +394,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(world.players[0].modules.length).toBeGreaterThan(0);
     addScore(world, 4_000, CONTENT_REGISTRY);
     await internalsOf(c).handleSortieEnd('abort');
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
     const snap = dbg().getSnapshot();
     expect(snap.profileV4.practiceSnapshots.wpn_spread).toEqual({
       weaponId: 'wpn_spread',
@@ -463,7 +463,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const settle = internal.settlePromise;
     expect(settle).not.toBeNull();
     await settle;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     const snap = c.hudStore.getSnapshot();
     expect(snap.screen).toBe('title');
     expect(snap.hasCheckpoint).toBe(false);
@@ -481,7 +481,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(await internal.storage!.peekCheckpoint()).not.toBeNull();
     c.actions.discardCheckpoint();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await internal.storage!.peekCheckpoint()).toBeNull();
     // The discarded run is tombstoned so it can never be paid later; nothing else moves.
     const after = (await internal.storage!.loadProfile())!;
@@ -497,7 +497,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const firstRunId = internal.runId;
     c.actions.restartSortie();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await Promise.resolve();
     const snap = c.hudStore.getSnapshot();
     expect(snap.screen).toBe('combat');
@@ -515,13 +515,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new RunLeaseConflictError(internal.runId));
     if (!abortFirst) {
       await internal.handleSortieEnd('game_over');
-      await internal.storageQueue;
+      await internal.queuedWrites;
     }
     c.abortToFlightDeck();
     await internal.flushPendingStorage();
     expect(c.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true });
     c.discardCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await storage.peekCheckpoint()).toBeNull();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
   });
@@ -550,7 +550,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk full'));
     c.actions.restartSortie();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(dbg().getWorldState()).toBe(world);
     expect(dbg().getSnapshot().storageWarning).toContain('disk full');
     expect(dbg().getSnapshot().debrief?.rewardsBanked).toBe(false);
@@ -586,7 +586,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(claim).toHaveBeenCalled();
     c.actions.discardCheckpoint();
     resolve();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(dbg().getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: false });
     expect(dbg().getWorldState()).toBeNull();
     expect(await storage.peekCheckpoint()).toBeNull();
@@ -601,11 +601,11 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       .mockRejectedValueOnce(new Error('read failure'))
       .mockResolvedValueOnce({ ...internal.checkpoint!, worldSnapshot: {} });
     c.actions.resumeCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await storage.peekCheckpoint()).not.toBeNull();
     expect(dbg().getSnapshot().hasCheckpoint).toBe(true);
     c.actions.resumeCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await storage.peekCheckpoint()).toBeNull();
     expect((await storage.loadProfile())?.settledRunIds).toContain(internal.runId);
     expect(dbg().getSnapshot().hasCheckpoint).toBe(false);
@@ -617,7 +617,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.openTitle();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
     await launch(c, { mode: 'solo', weapons: ['wpn_beam', null], seed: 99 });
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await internal.storage!.peekCheckpoint()).toBeNull();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
     const profile = (await internal.storage!.loadProfile())!;
@@ -635,7 +635,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     addScore(world, 1_000, CONTENT_REGISTRY);
     internal.stepWorldOnce(world, 0, 0);
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     // Replace the stored record with a foreign owner's checkpoint behind the controller's back.
     const mine = (await internal.storage!.peekCheckpoint())!;
     const foreign: RunCheckpointV4 = { ...mine, ownerRunId: 'run_foreign', runId: 'run_foreign', paidThroughSector: 1, nextSectorId: 'sec_2_azure_armada' };
@@ -644,7 +644,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // The live run tries to checkpoint → rejected with the explicit conflict, never overwriting the foreign record.
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await internal.storage!.peekCheckpoint()).toMatchObject({ ownerRunId: 'run_foreign' });
     expect(c.hudStore.getSnapshot().storageWarning).toMatch(/older run checkpoint is still saved/);
     expect(internal.checkpoint?.ownerRunId).toBe('run_foreign');
@@ -653,7 +653,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Aborting the live run pays it but leaves the foreign checkpoint intact and resumable.
     c.actions.abortToFlightDeck();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
     expect(c.hudStore.getSnapshot().runCheckpoint?.nextSectorId).toBe('sec_2_azure_armada');
     expect(await internal.storage!.peekCheckpoint()).toMatchObject({ ownerRunId: 'run_foreign' });
@@ -661,7 +661,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // Discarding retires the foreign record explicitly.
     c.actions.discardCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(await internal.storage!.peekCheckpoint()).toBeNull();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
     expect(c.hudStore.getSnapshot().tabLockConflict).toBe(false);
@@ -679,7 +679,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     internal1.sectorClears = [{ sectorId: 'sec_3_foundry_rail', ticks: 1234 }];
     initSectorTimeline(world1, 'sec_4_scorched_dune', 3, CONTENT_REGISTRY);
     internal1.stepWorldOnce(world1, 0, 0);
-    await internal1.storageQueue;
+    await internal1.queuedWrites;
     const stored = (await storage.peekCheckpoint())!;
     const runId = internal1.runId;
     c1.dispose();
@@ -690,7 +690,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(before.hasCheckpoint).toBe(true);
     expect(before.runCheckpoint).toMatchObject({ runId, sectorName: 'Scorched Dune Bastion', sectorIndex: 3, campaignMode: 'core', weapons: ['wpn_flamer', null] });
     c2.actions.resumeCheckpoint();
-    await internal2.storageQueue;
+    await internal2.queuedWrites;
     const world2 = dbg().getWorldState()!;
     expect(c2.hudStore.getSnapshot().screen).toBe('combat');
     expect(internal2.runId).toBe(runId);
@@ -709,7 +709,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Retry after a resume relaunches the same (frozen) launch spec with a fresh seed.
     c2.actions.restartSortie();
     await internal2.settlePromise;
-    await internal2.storageQueue;
+    await internal2.queuedWrites;
     const relaunched = dbg().getWorldState()!;
     expect(relaunched.timeline.sectorId).toBe('sec_3_foundry_rail');
     expect(relaunched.players[0].weaponId).toBe('wpn_flamer');
@@ -735,17 +735,17 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // 2. Restart Boss Practice → still preserved.
     c.actions.restartSortie();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await Promise.resolve();
     await assertIntact();
     // 3. Abort Boss Practice to the Flight Deck → still resumable.
     c.actions.abortToFlightDeck();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await assertIntact();
     // 4. Resuming the preserved Campaign checkpoint succeeds cleanly.
     c.actions.resumeCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().screen).toBe('combat');
     expect(internal.runId).toBe(campaignRunId);
     expect(dbg().getWorldState()!.players[0].weaponId).toBe('wpn_spread');
@@ -758,7 +758,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 56 });
     const internal = internalsOf(c);
     internal.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     const live = (await internal.storage!.peekCheckpoint())!;
     const { schemaVersion: _schema, ...rest } = live;
     const legacy = { ...rest, schemaVersion: 3, retrofitCommands: [], bankedRewards: {} };
@@ -907,7 +907,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.selectWeapon(1, 'wpn_seeker');
     c.actions.setCampaignMode('classic');
     c.actions.setArcadePureDefault(true);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     const p = c.hudStore.getSnapshot().profileV4;
     expect(p).toMatchObject({ lastP1Weapon: 'wpn_flamer', lastP2Weapon: 'wpn_seeker', lastCampaignMode: 'classic', arcadePureDefault: true });
     expect(c.hudStore.getSnapshot()).toMatchObject({ campaignMode: 'classic', arcadePure: true, pilots: [{ weaponId: 'wpn_flamer' }, { weaponId: 'wpn_seeker' }] });
@@ -916,13 +916,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(c.hudStore.getSnapshot().profileV4.lastP1Weapon).toBe('wpn_flamer');
 
     c.actions.setCoopMode(true);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().profileV4.coopModeEnabled).toBe(true);
     expect(c.hudStore.getSnapshot().mode).toBe('coop');
     expect(c.hudStore.getSnapshot().coopInputStatus.valid).toBe(false); // no second source in jsdom
     // Launching the Classic campaign with the remembered planes updates the durable picks.
     c.actions.setCoopMode(false);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await launch(c, { mode: 'solo', weapons: ['wpn_beam', null], campaignMode: 'classic', seed: 10 });
     expect(c.hudStore.getSnapshot().profileV4).toMatchObject({ lastP1Weapon: 'wpn_beam', lastCampaignMode: 'classic' });
     // The HUD `settings` alias and `profileV4` identity are stable across pushes.
@@ -941,7 +941,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     c.actions.setCoopMode(true);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().coopInputStatus.valid).toBe(false);
     const playUi = vi.spyOn(internal.audio, 'playUi');
     c.actions.startSortie({ mode: 'coop', weapons: ['wpn_spread', 'wpn_beam'] });
@@ -1349,7 +1349,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(c.hudStore.getSnapshot().boss.active).toBe(true);
     expect(c.hudStore.getSnapshot().banner?.kind).toBe('boss_warning');
     await internalsOf(c).handleSortieEnd('abort');
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
     expect(c.hudStore.getSnapshot().profileV4.reachedBossIds).toContain('boss_s2_dreadnought');
     expect(c.hudStore.getSnapshot().profileV4.clearedBossIds).not.toContain('boss_s2_dreadnought');
     c.actions.openTitle();
@@ -1404,7 +1404,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       const worldA = dbg().getWorldState()!;
       addScore(worldA, 1_200, CONTENT_REGISTRY);
       internalA.commitSectorCheckpoint(worldA);
-      await internalA.storageQueue;
+      await internalA.queuedWrites;
       const ownerRunId = internalA.runId;
       expect(await storageA.peekCheckpoint()).toMatchObject({ ownerRunId, nextSectorId: 'sec_1_emerald_foothills' });
       const dbgA = dbg(); // Tab A's own bridge (Tab B re-mounts the global alias below)
@@ -1418,7 +1418,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       expect(snapB0.runCheckpoint?.nextSectorId).toBe('sec_1_emerald_foothills');
 
       tabB.actions.discardCheckpoint();
-      await internalB.storageQueue;
+      await internalB.queuedWrites;
       expect(await storageB.peekCheckpoint()).toMatchObject({ ownerRunId });
       expect((await storageB.loadProfile())!.settledRunIds).not.toContain(ownerRunId);
       const snapB = tabB.hudStore.getSnapshot();
@@ -1428,19 +1428,19 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       expect(internalB.checkpoint?.ownerRunId).toBe(ownerRunId);
       // Tab B cannot resume the lease either.
       tabB.actions.resumeCheckpoint();
-      await internalB.storageQueue;
+      await internalB.queuedWrites;
       expect(tabB.hudStore.getSnapshot().screen).toBe('title');
       expect(tabB.hudStore.getSnapshot().tabLockConflict).toBe(true);
 
       // Tab A keeps its lease (a further checkpoint write stays clean) and settles with the FULL payout.
       internalA.commitSectorCheckpoint(worldA);
-      await internalA.storageQueue;
+      await internalA.queuedWrites;
       expect(tabA.hudStore.getSnapshot().storageWarning).toBeNull();
       expect(tabA.hudStore.getSnapshot().tabLockConflict).toBe(false);
       addScore(worldA, 800, CONTENT_REGISTRY);
       await dbgA.forceSettleSector1ForTest({ fullDismantle: true });
       await internalA.settlePromise;
-      await internalA.storageQueue;
+      await internalA.queuedWrites;
       const snapA = tabA.hudStore.getSnapshot();
       expect(snapA.debrief?.outcome).toBe('victory');
       expect(snapA.debrief?.score).toBeGreaterThanOrEqual(2_000);
@@ -1449,7 +1449,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       expect(await storageA.peekCheckpoint()).toBeNull();
       // Tab B now sees the settled save (no checkpoint) after its next refresh.
       tabB.actions.discardCheckpoint();
-      await internalB.storageQueue;
+      await internalB.queuedWrites;
       expect(tabB.hudStore.getSnapshot().tabLockConflict).toBe(false);
       expect(tabB.hudStore.getSnapshot().hasCheckpoint).toBe(false);
     } finally {
@@ -1493,7 +1493,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Unrelated succeeding writes (a settings toggle, a plane pick) never clear the unresolved payout error.
     c.actions.updateSettings({ muted: true });
     c.actions.selectWeapon(0, 'wpn_beam');
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().settings.muted).toBe(true);
     expect(c.hudStore.getSnapshot().storageWarning).toContain('disk full on payout');
     await expect(closeHandler!()).rejects.toThrow('disk full on payout');
@@ -1570,6 +1570,50 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(persisted.settings.muted).toBe(true);
   });
 
+  it.each(['lands', 'fails'])('close-flush started on an idle queue waits for an abort settlement queued a microtask later (write %s)', async (result) => {
+    let closeHandler!: () => Promise<void>;
+    const hostWindow: HostWindowAdapter = {
+      toggleFullscreen: vi.fn(async () => true),
+      isFullscreen: vi.fn(async () => false),
+      saveTextFile: vi.fn(async () => undefined),
+      bindCloseFlush: vi.fn((fn) => {
+        closeHandler = fn;
+        return () => undefined;
+      }),
+    };
+    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: memStorage() });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 503 });
+    const runId = internal.runId;
+    await internal.queuedWrites;
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const realCommit = internal.storage!.commitSortieSettlement.bind(internal.storage!);
+    const commit = vi.spyOn(internal.storage!, 'commitSortieSettlement').mockImplementation(async (req) => {
+      await gate;
+      if (result === 'fails') throw new Error('disk full on close');
+      return realCommit(req);
+    });
+
+    let closed = false;
+    const close = closeHandler().finally(() => { closed = true; });
+    close.catch(() => undefined);
+    queueMicrotask(() => c.abortToFlightDeck());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(closed).toBe(false);
+
+    release();
+    if (result === 'fails') {
+      await expect(close).rejects.toThrow('disk full on close');
+      expect(commit).toHaveBeenCalledTimes(2); // the settlement itself, then one bounded retry
+    } else {
+      await close;
+      expect((await internal.storage!.loadProfile())!.settledRunIds).toContain(runId);
+    }
+  });
+
   it('WT3-Rem P1-3: interleaved profile mutation + updateSettings stays monotonic (no toggle flicker) and a failed trailing write rolls back HUD & services', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
@@ -1616,7 +1660,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(c.hudStore.getSnapshot().settings.reducedFlash).toBe(true);
     expect(observed).toEqual([true, true]);
     resolveSecond();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     unsubscribe();
     expect(observed).toEqual([true, true, true]);
     const persisted = (await internal.storage!.loadProfile())!;
@@ -1633,7 +1677,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const prevDeadzone = c.hudStore.getSnapshot().settings.stickDeadzone;
     vi.spyOn(internal.storage!, 'commitProfileMutation').mockRejectedValueOnce(new Error('settings boom'));
     c.actions.updateSettings({ muted: true, stickDeadzone: 0.35, reducedFlash: false });
-    await internal.storageQueue;
+    await internal.queuedWrites;
     const afterFail = c.hudStore.getSnapshot().settings;
     expect(afterFail.muted).toBe(false);
     expect(afterFail.reducedFlash).toBe(true);
@@ -1709,13 +1753,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Checkpoint Resume from Title (after unmount) stays paused until mountCanvas + prepareSector finish.
     addScore(dbg().getWorldState()!, 500, CONTENT_REGISTRY);
     internal.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     c.mountCanvas(null);
     c.actions.openTitle();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
     prepareSectorSpy.mockClear();
     c.actions.resumeCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().screen).toBe('combat');
     expect(internal.loop.isPaused()).toBe(true);
     deferInit = false;
@@ -1787,13 +1831,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal.loop.isPaused()).toBe(false);
     expect(prepareSector).toHaveBeenCalledTimes(1);
     // The hand-off checkpoint is durable: the HUD publishes it once the queued write lands.
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot()).toMatchObject({ hasCheckpoint: true, runCheckpoint: { nextSectorId: 'sec_2_azure_armada' } });
 
     // Path 6: a skipped bay (Arcade Pure) advances S1 → S2 straight to Playing with the same single pre-warm.
     c.actions.abortToFlightDeck();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     asyncMode = false;
     await launch(c, { mode: 'solo', weapons: ['wpn_spread', null], arcadePure: true, seed: 60 });
     const worldB = dbg().getWorldState()!;
@@ -2027,7 +2071,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Boss Practice skips `sector_start` (the boss warning is the first banner).
     c.actions.abortToFlightDeck();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'] });
     const pw = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', weapons: ['wpn_spread', null] });
     internal.stepWorldOnce(pw, 0, 0);
@@ -2081,7 +2125,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(c.hudStore.getSnapshot().screen).toBe('title');
     releaseSettle();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     for (let i = 0; i < 4; i++) await Promise.resolve();
     expect(c.hudStore.getSnapshot().screen).toBe('title');
     expect(dbg().getWorldState()).toBeNull();
@@ -2106,7 +2150,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.openTitle();
     releaseSecond();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     for (let i = 0; i < 4; i++) await Promise.resolve();
     expect(c.hudStore.getSnapshot().screen).toBe('title');
     expect(dbg().getWorldState()).toBeNull();
@@ -2130,7 +2174,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.startSortie({ mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter' });
     expect(dbg().getWorldState()).toBeNull();
     releasePick();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     for (let i = 0; i < 4; i++) await Promise.resolve();
     const world = dbg().getWorldState()!;
     expect(world.players[0].weaponId).toBe('wpn_flamer');
@@ -2157,7 +2201,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     await secondStarted; // the pick commit is in flight, startSortie is parked behind it
     c.actions.openTitle();
     releaseSecond();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     for (let i = 0; i < 4; i++) await Promise.resolve();
     expect(c.hudStore.getSnapshot().screen).toBe('title');
     expect(dbg().getWorldState()).toBeNull();
@@ -2290,12 +2334,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     dbg().startDirectCombat({ mode: 'coop', p2Weapon: 'wpn_beam' });
     const internal = internalsOf(c);
     internal.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     c.actions.restartSortie();
     expect(internal.settlePromise).toBeNull();
     c.actions.openTitle();
     c.actions.resumeCheckpoint();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(dbg().getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: true, coopInputStatus: { valid: false } });
   });
 
@@ -2789,7 +2833,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const settleSpy = vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk offline'));
     c.actions.abortToFlightDeck();
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await Promise.resolve();
     // Non-lease failure on abort restores the resumable checkpoint on the Flight Deck.
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
@@ -2807,11 +2851,11 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     addScore(dbg().getWorldState()!, 3_300, CONTENT_REGISTRY);
     const spy2 = vi.spyOn(storage, 'commitSortieSettlement').mockRejectedValueOnce(new Error('io glitch'));
     await internal.handleSortieEnd('victory');
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().debrief?.rewardsBanked).toBe(false);
     spy2.mockRestore();
     c.actions.openTitle();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect((await storage.loadProfile())?.settledRunIds).toContain(run2);
     expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
   });
@@ -2830,7 +2874,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Simulate death dropping P1 back to Lv 1 before settlement.
     world.players[0].weaponLevel = 1;
     await internal.handleSortieEnd('game_over');
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().profileV4.practiceSnapshots.wpn_spread).toMatchObject({
       weaponId: 'wpn_spread',
       weaponLevel: 5,
@@ -2856,7 +2900,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     w2.players[1].weaponLevel = 2;
     addScore(w2, 5_000, CONTENT_REGISTRY);
     await int2.handleSortieEnd('victory');
-    await int2.storageQueue;
+    await int2.queuedWrites;
     const p2 = c2.hudStore.getSnapshot().profileV4;
     expect(p2.lastP1Weapon).toBe('wpn_chakram');
     expect(p2.highScores[0]?.weaponId).toBe('wpn_chakram');
@@ -2913,7 +2957,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       expect(c.hudStore.getSnapshot().storageWarning).toContain('longer than expected');
       releaseCommit();
       await endPromise;
-      await internal.storageQueue;
+      await internal.queuedWrites;
       expect(c.hudStore.getSnapshot().debrief).toMatchObject({ outcome: 'victory', rewardsBanked: true, highScoreRank: 1 });
       expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
     } finally {
@@ -2935,13 +2979,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const storage = internal.storage!;
     vi.spyOn(storage, 'commitProfileMutation').mockRejectedValueOnce(new Error('settings io error'));
     c.actions.updateSettings({ muted: true });
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().storageWarning).toContain('settings io error');
     // O13-3: non-settlement error must NOT reject flushPendingStorage.
     await expect(internal.flushPendingStorage()).resolves.toBeUndefined();
     // Next settings save clears the scoped settings warning.
     c.actions.updateSettings({ muted: true });
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
 
     // N23-3: updateSettings surfaces res.reason === 'newer_build'.
@@ -2951,7 +2995,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       reason: 'newer_build',
     });
     c.actions.updateSettings({ reducedFlash: true });
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().storageWarning).toContain('newer build');
 
     // 3. O13-2 / N23-1: selectWeapon materializes legacy Threat-0 clearedCampaignPlanes before changing lastP1Weapon.
@@ -2961,7 +3005,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       reachedBossIds: ['boss_s10_crimson_sovereign'],
     });
     c.actions.selectWeapon(0, 'wpn_spread');
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().profileV4.lastP1Weapon).toBe('wpn_spread');
     expect(c.hudStore.getSnapshot().profileV4.clearedCampaignPlanes).toEqual(['wpn_beam']);
 
@@ -2990,7 +3034,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // 7. N22-8: runCheckpoint HUD object is cached while checkpoint ref is unchanged.
     internal.commitSectorCheckpoint(dropInWorld);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     const cpHud1 = c.hudStore.getSnapshot().runCheckpoint;
     c.actions.setPaused(true);
     const cpHud2 = c.hudStore.getSnapshot().runCheckpoint;
@@ -3058,7 +3102,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     try {
       c.connectRoom('', 'core');
       releaseProfile();
-      await internal.storageQueue;
+      await internal.queuedWrites;
       await Promise.resolve();
       expect(c.hudStore.getSnapshot().screen).toBe('title');
       expect(dbg().getWorldState()).toBeNull();
@@ -3215,7 +3259,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(cRecover.hudStore.getSnapshot().profileV4.updatedAtIso).toBe(new Date(0).toISOString());
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 911 });
     internalRecover.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internalRecover.storageQueue;
+    await internalRecover.queuedWrites;
     const afterMerge = (await preSeeded.loadProfile())!;
     expect(afterMerge.lastP1Weapon).toBe('wpn_beam');
     expect(afterMerge.lastP2Weapon).toBe('wpn_flamer');
@@ -3239,7 +3283,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const internalEpoch = internalsOf(cEpoch);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 913 });
     internalEpoch.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internalEpoch.storageQueue;
+    await internalEpoch.queuedWrites;
     loadSpyEpoch.mockRestore();
     const afterEpochMerge = (await preSeededEpoch.loadProfile())!;
     expect(afterEpochMerge.settings.muted).toBe(true);
@@ -3250,14 +3294,14 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const leaseStorage = internalLease.storage!;
     vi.spyOn(leaseStorage, 'commitSortieSettlement').mockRejectedValueOnce(new RunLeaseConflictError(internalLease.runId));
     await internalLease.handleSortieEnd('game_over');
-    await internalLease.storageQueue;
+    await internalLease.queuedWrites;
     expect(cLease.hudStore.getSnapshot().storageWarning).toContain('Checkpoint ownership changed');
     cLease.actions.openTitle();
     expect(cLease.hudStore.getSnapshot().storageWarning).toBeNull();
 
     // Resume clears a lease-conflict warning raised on Flight Deck after abort.
     cLease.actions.resumeCheckpoint();
-    await internalLease.storageQueue;
+    await internalLease.queuedWrites;
     expect(cLease.hudStore.getSnapshot().screen).toBe('combat');
     vi.spyOn(leaseStorage, 'commitSortieSettlement').mockRejectedValueOnce(new RunLeaseConflictError(internalLease.runId));
     cLease.actions.abortToFlightDeck();
@@ -3265,7 +3309,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(cLease.hudStore.getSnapshot().screen).toBe('title');
     expect(cLease.hudStore.getSnapshot().storageWarning).toContain('Checkpoint ownership changed');
     cLease.actions.resumeCheckpoint();
-    await internalLease.storageQueue;
+    await internalLease.queuedWrites;
     expect(cLease.hudStore.getSnapshot().screen).toBe('combat');
     expect(cLease.hudStore.getSnapshot().storageWarning).toBeNull();
 
@@ -3564,7 +3608,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(c.hudStore.getSnapshot().settings.muted).toBe(true);
     open();
     await booting;
-    await internalsOf(c).storageQueue;
+    await internalsOf(c).queuedWrites;
     const expected = { lastP1Weapon: 'wpn_beam', lastP2Weapon: 'wpn_flamer', settings: { muted: true } };
     expect(c.hudStore.getSnapshot().profileV4).toMatchObject(expected);
     expect(await storage.loadProfile()).toMatchObject(expected);
@@ -3576,7 +3620,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     initSectorTimeline(world, 'sec_3_foundry_rail', 2, CONTENT_REGISTRY);
     world.tick = 9_000;
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     const runId = internal.runId;
     c.dispose();
 
@@ -3591,7 +3635,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const settle = vi.spyOn(storage, 'commitSortieSettlement');
     const release = vi.spyOn(storage, 'releaseRunLock');
     c2.actions.resumeCheckpoint();
-    await internalsOf(c2).storageQueue;
+    await internalsOf(c2).queuedWrites;
     c2.mountCanvas(document.createElement('div'));
     await vi.waitFor(() => expect(c2.hudStore.getSnapshot().sectorLoadError).not.toBeNull());
     expect(c2.hudStore.getSnapshot()).toMatchObject({ tick: 9_000, hasSteppedCombat: false });
@@ -3605,7 +3649,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect((await storage.peekCheckpoint())?.ownerRunId).toBe(runId);
 
     c2.actions.resumeCheckpoint();
-    await internalsOf(c2).storageQueue;
+    await internalsOf(c2).queuedWrites;
     expect(dbg().getWorldState()?.tick).toBe(9_000);
     expect(internalsOf(c2).runId).toBe(runId);
 
@@ -3613,7 +3657,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     internalsOf(c2).stepWorldOnce(dbg().getWorldState()!, 0, 0);
     c2.leaveFailedLoad();
     await internalsOf(c2).settlePromise;
-    await internalsOf(c2).storageQueue;
+    await internalsOf(c2).queuedWrites;
     expect(settle).toHaveBeenCalledOnce();
     expect(await storage.peekCheckpoint()).toBeNull();
   });
@@ -3629,7 +3673,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       const runId = internal.runId;
       internal.stepWorldOnce(dbg().getWorldState()!, 0, 0);
       internal.commitSectorCheckpoint(dbg().getWorldState()!);
-      await internal.storageQueue;
+      await internal.queuedWrites;
       tabA.releaseRunLock(runId);
       first.dispose();
 
@@ -3638,7 +3682,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       const release = vi.spyOn(tabA, 'releaseRunLock');
       vi.spyOn(tabA, 'deleteCheckpoint').mockRejectedValueOnce(new Error('disk offline'));
       c.actions.discardCheckpoint();
-      await internalsOf(c).storageQueue;
+      await internalsOf(c).queuedWrites;
       await settleTasks();
       expect(release).toHaveBeenCalledWith(runId);
       expect((tabA as unknown as { lease: unknown }).lease).toBeNull();
@@ -3727,7 +3771,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1503 });
     internal.stepWorldOnce(dbg().getWorldState()!, 0, 0);
     internal.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(log).toEqual([...runs, 'checkpoint']);
     expect(internal.pendingFailedSettlements.size).toBe(0);
   });
@@ -3739,7 +3783,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const commit = vi.spyOn(storage, 'commitSectorCheckpoint');
     commit.mockResolvedValueOnce({ ok: false, conflict: 'already_settled', profile } as never);
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await settleTasks();
     expect(c.hudStore.getSnapshot().storageWarning).toContain('already settled');
     expect(internal.lostLeaseRunId).toBeNull();
@@ -3747,7 +3791,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     commit.mockResolvedValueOnce({ ok: false, conflict: 'tab_lock', profile } as never);
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await settleTasks();
     expect(internal.lostLeaseRunId).toBe(internal.runId);
     expect(internal.loop.isPaused()).toBe(true);
@@ -3779,13 +3823,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     internal.stepWorldOnce(world, 0, 0);
     tamper(world);
     internal.commitSectorCheckpoint(world);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     c.dispose();
 
     const c2 = await bootFresh({ disableRenderer: true, storage });
     expect(c2.hudStore.getSnapshot().hasCheckpoint).toBe(true);
     c2.actions.resumeCheckpoint();
-    await internalsOf(c2).storageQueue;
+    await internalsOf(c2).queuedWrites;
     expect(dbg().getWorldState()).toBeNull();
     expect(c2.hudStore.getSnapshot()).toMatchObject({ screen: 'title', hasCheckpoint: false });
     expect(c2.hudStore.getSnapshot().storageWarning).toContain('could not be restored');
@@ -3818,7 +3862,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 1711 });
     internal.stepWorldOnce(dbg().getWorldState()!, 0, 0);
     internal.commitSectorCheckpoint(dbg().getWorldState()!);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
     const adapter = internal.storage as unknown as { lease: { runId: string } | null; heartbeat: unknown };
     const storedLease = () => withProfileStore('readonly', (store) => store.get('run_checkpoint_lease'));
@@ -3842,7 +3886,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     await withProfileStore('readwrite', (store) => store.put(newer, PROFILE_V4_KEY));
     if (when === 'first attempt') await internal.handleSortieEnd('victory');
     c.actions.openTitle();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await settleTasks();
 
     expect(internal.pendingFailedSettlements.size).toBe(0);
@@ -3870,7 +3914,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // The edit shows at once, before either write has run.
     expect(c.hudStore.getSnapshot().profileV4.coopModeEnabled).toBe(true);
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await settleTasks();
 
     expect(write).toHaveBeenCalledOnce();
@@ -3881,7 +3925,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // The same edit sticks once its own write lands.
     c.actions.setCoopMode(true);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect((await storage.loadProfile())?.coopModeEnabled).toBe(true);
   });
 
@@ -3894,7 +3938,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     await withProfileStore('readwrite', (store) => store.put(newer, PROFILE_V4_KEY));
 
     await internal.handleSortieEnd('victory');
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().debrief).toMatchObject({ rewardsBanked: false, highScoreRank: null, score: 2_000 });
     expect(c.hudStore.getSnapshot().storageWarning).toContain('newer build');
     expect(internal.pendingFailedSettlements.size).toBe(0);
@@ -3911,7 +3955,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     await internal.handleSortieEnd('game_over');
     expect(internal.pendingFailedSettlements.size).toBe(1);
     c.actions.openTitle();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await settleTasks();
     expect(settle).toHaveBeenCalledTimes(2);
     expect(internal.pendingFailedSettlements.size).toBe(0);
@@ -3935,7 +3979,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const seen: boolean[] = [];
     const unsubscribe = c.hudStore.subscribe(() => seen.push(c.hudStore.getSnapshot().settings.muted));
     write.open();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     unsubscribe();
     expect(seen).not.toContain(false);
     const expected = { coopModeEnabled: false, settings: { muted: true, audioAlertBanners: false } };
@@ -3945,7 +3989,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // With no later write to correct it, the refused edit still has to leave the deck by itself.
     vi.spyOn(storage, 'commitProfileMutation').mockRejectedValueOnce(new Error('disk offline'));
     c.actions.setCoopMode(true);
-    await internal.storageQueue;
+    await internal.queuedWrites;
     await settleTasks();
     expect(c.hudStore.getSnapshot().profileV4.coopModeEnabled).toBe(false);
   });
@@ -3970,7 +4014,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       seen.push(settings.muted && arcadePureDefault);
     });
     write.open();
-    await internal.storageQueue;
+    await internal.queuedWrites;
     unsubscribe();
     expect(seen).not.toContain(false);
     expect(c.hudStore.getSnapshot().profileV4).toMatchObject({ coopModeEnabled: true, arcadePureDefault: true, settings: { muted: true } });
@@ -4044,7 +4088,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     world.phase = 'Victory';
     (c as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
     await internal.settlePromise;
-    await internal.storageQueue;
+    await internal.queuedWrites;
     expect(c.hudStore.getSnapshot().debrief).toMatchObject({ outcome: 'victory', rewardsBanked: true, score: 1_500 });
     expect((await internal.storage!.loadProfile())?.settledRunIds).toContain(internal.runId);
   });

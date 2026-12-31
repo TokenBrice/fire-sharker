@@ -36,6 +36,7 @@ import {
 import {
   ANGLE_UP,
   absInt,
+  at,
   clampInt,
   fxAimVelocityInto,
   fxCos,
@@ -101,10 +102,6 @@ const SHIELD_RAM_DAMAGE_SUB = 2_500;
 const SHIELD_RAM_PUSH_FX = 6_144; // 24 px
 const BOSS_PUSH_CLEARANCE_FX = 1_024; // 4 px beyond core hitbox
 const ENEMY_PUSH_TOP_MARGIN_FX = 4_096;
-
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
-}
 
 /**
  * A part under a surfacing cue (`3 -> 2 -> 0`) can already be shot, but it never hurts or ejects a ship flying over

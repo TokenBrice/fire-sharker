@@ -11,7 +11,7 @@
  *                   after expiry it refills 3/tick over 300t (5.0 s). Grazes inside pay 2×, the partner's too
  *                   (`stasisGrazeMultAt`). Drops cleanly on death.
  *   Hijack Tether — tap: captures the nearest light non-boss air craft within 80 px as an ordinary kill and flies it
- *                   as a wingman (`stepHijackWingmen` in `combat.ts`: 360t escort fire at non-boss targets, then a
+ *                   as a wingman (`stepHijackWingmen` in `combatBombs.ts`: 360t escort fire at non-boss targets, then a
  *                   straight-up ram whose boss-part hit goes through the bomb cap, D-073). 420t cooldown from the
  *                   capture; a tap with no target costs nothing.
  *

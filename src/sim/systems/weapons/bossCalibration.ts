@@ -99,7 +99,7 @@ export function bossBudgetSubPerWindow(tables: V07WeaponTables, p: V07PilotWeapo
 
 /**
  * Clean 60-tick sliding bucket: a window opened at tick `T` covers exactly `T .. T + 59` and the next hit at
- * `T + 60` opens a fresh window (no 61-tick off-by-one like `combat.ts:408`'s `tick + 1` start stamp).
+ * `T + 60` opens a fresh window (no 61-tick off-by-one, as a `tick + 1` start stamp would give).
  * Returns the allowed damage (≤ `proposedDmgSub`) and accumulates it into the window.
  */
 export function applyOverhaulBossBudget(
@@ -251,8 +251,8 @@ export function overhaulBossConditionBps(
  * `T(mask, condition) × E(0) / E(mask)` of its emitted damage, applied as two factors so the peak-state factor stays a
  * cacheable function of geometry: this one, `T(condition) / T(peak)`, right after `hitDamageSub` (before armor), and
  * `overhaulBossHitScaleBps` (`T(peak) × E(0) / E(mask)`) after armor. Returns `dmgSub` unchanged at the peak, and for
- * every mask whose floor equals its peak. `combat.ts` calls it for every non-Module shot with `upgradeMask !== 0` on a
- * boss part.
+ * every mask whose floor equals its peak. `combatDamage.ts` calls it for every non-Module shot with
+ * `upgradeMask !== 0` on a boss part.
  */
 export function overhaulBossConditionDamageSub(
   ctx: V07ShotEmitterContext,

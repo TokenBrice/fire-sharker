@@ -39,6 +39,7 @@ import { clampInt, minInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, createRng, hash32, nextInt } from '@sim/math/rng';
 import { MAX_SHIELD_CHARGES_V4 } from '@sim/state/pilotStats';
 import type { PilotStatus } from '@sim/state/world';
+import { isPilotInSortie } from '@sim/state/worldTypes';
 import { clampPilotResourcesToStats, derivePilotStats, modulesByOrdinal, rebaseModuleResources } from '@sim/systems/pilotStatsMut';
 
 /* ------------------------------------------------------------------ */
@@ -177,7 +178,7 @@ export function createEmptyRefitOfferState(): RefitOfferState {
 
 /** `Alive`, `PendingDeathbomb` and `DownedBeacon` pilots participate; `SittingOut` / `Eliminated` / inactive forfeit. */
 export function isPilotRefitEligible(p: RefitPilotView): boolean {
-  return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
+  return isPilotInSortie(p);
 }
 
 /**

@@ -89,6 +89,7 @@ import {
   buildV3SquadronSave,
   serializeTauriEnvelope,
 } from './fixtures/v07';
+import { FileTxStoreV4, tauriFileStoreBridgeV4, type TxHandle } from '../../src/platform/storage/v4TauriFile';
 import { MockFileStore, cleanup, deleteDb, noticeKinds, readRawIndexedDb, seedIndexedDb, track } from './helpers/storageTestHelpers';
 
 /* ------------------------------------------------------------------ */
@@ -1190,6 +1191,38 @@ describe('TauriFileStorageV4 — format-2 / format-3 envelopes → format 4', ()
     await expect(TauriFileStorageV4.open(mockFmt.bridge)).rejects.toThrow(/store format version 5/);
     expect(mockFmt.primary).toBe(newerDoc);
     expect(mockFmt.writeCount).toBe(0);
+  });
+
+  it.each(['returned', 'threw'])('rejects a transaction handle used after its callback %s', async (exit) => {
+    const mock = new MockFileStore();
+    const store = new FileTxStoreV4(tauriFileStoreBridgeV4(mock.bridge));
+    const checkpoint = { runId: 'committed' };
+    await store.transaction('readwrite', (tx) => tx.put(RUN_CHECKPOINT_KEY, checkpoint));
+    let escaped!: TxHandle;
+    const run = store.transaction('readwrite', async (tx) => {
+      escaped = tx;
+      await tx.put(RUN_CHECKPOINT_KEY, checkpoint);
+      if (exit === 'threw') throw new Error('callback failed');
+    });
+    if (exit === 'threw') await expect(run).rejects.toThrow('callback failed');
+    else await run;
+    await expect(escaped.get(RUN_CHECKPOINT_KEY)).rejects.toThrow(/after its transaction settled/);
+    await expect(escaped.put(RUN_CHECKPOINT_KEY, { runId: 'escaped' })).rejects.toThrow(/after its transaction settled/);
+    await expect(escaped.delete(RUN_CHECKPOINT_KEY)).rejects.toThrow(/after its transaction settled/);
+    expect(await store.transaction('readonly', (tx) => tx.get(RUN_CHECKPOINT_KEY))).toEqual(checkpoint);
+    expect(mock.envelope().checkpoint).toEqual(checkpoint);
+    expect(mock.writeCount).toBe(1);
+  });
+
+  it('rejects writes inside a readonly desktop transaction', async () => {
+    const mock = new MockFileStore();
+    const store = new FileTxStoreV4(tauriFileStoreBridgeV4(mock.bridge));
+    const checkpoint = { runId: 'committed' };
+    await store.transaction('readwrite', (tx) => tx.put(RUN_CHECKPOINT_KEY, checkpoint));
+    await expect(store.transaction('readonly', (tx) => tx.put(RUN_CHECKPOINT_KEY, { runId: 'other' }))).rejects.toThrow(/readonly/);
+    await expect(store.transaction('readonly', (tx) => tx.delete(RUN_CHECKPOINT_KEY))).rejects.toThrow(/readonly/);
+    expect(await store.transaction('readonly', (tx) => tx.get(RUN_CHECKPOINT_KEY))).toEqual(checkpoint);
+    expect(mock.writeCount).toBe(1);
   });
 
   it('rolls back a failed desktop payout and retries the build and score in one write', async () => {

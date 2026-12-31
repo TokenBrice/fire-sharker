@@ -27,6 +27,7 @@ import type { TrophyBoonDef, TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponId } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { isInBossVictoryGrace } from '@sim/state/worldTypes';
 
 const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
 const STRAFE_MASK = INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
@@ -97,12 +98,8 @@ export function stepPlayerMovement(
   const inTakeoff = world.timeline.takeoffTicksRemaining > 0;
   if (inTakeoff) takeoffLockedTick.set(world, world.tick);
   else takeoffLockedTick.delete(world);
-  const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln &&
-    !world.boss.timedOut &&
-    (world.boss.defeated || world.boss.bossId === null);
   const victorySteeringLocked =
-    inBossVictoryGrace && world.timeline.sectorClearGraceTicks <= VICTORY_AUTOPILOT_LOCK_TICKS;
+    isInBossVictoryGrace(world) && world.timeline.sectorClearGraceTicks <= VICTORY_AUTOPILOT_LOCK_TICKS;
   // A live boss crosswind outranks the stage crosswind (`WorldState.stageWindForceFx`, Core V2 primitive 6).
   const bossWind =
     world.boss.active &&

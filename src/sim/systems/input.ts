@@ -10,6 +10,7 @@ import { maxInt } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { effectiveMaxShieldCharges, effectiveMinRechargeTicks } from '@sim/state/pilotStats';
 import { INPUT_BIT, type WorldState } from '@sim/state/world';
+import { isInBossVictoryGrace } from '@sim/state/worldTypes';
 import { dispatchActiveModule, tickActiveTimers } from './actives';
 
 export interface InputFrame {
@@ -63,10 +64,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
   held[0] = 0;
   held[1] = 0;
   const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
-  const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln &&
-    !world.boss.timedOut &&
-    (world.boss.defeated || world.boss.bossId === null);
+  const inBossVictoryGrace = isInBossVictoryGrace(world);
 
   for (let i = 0; i < 2; i++) {
     const pilot = i as 0 | 1;

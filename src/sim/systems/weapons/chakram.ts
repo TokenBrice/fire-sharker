@@ -171,7 +171,7 @@ const SHOT_OFFSCREEN_MARGIN_FX = 8_192;
 export const CHAKRAM_MIN_RETURN_CATCH_TICKS = 3;
 /**
  * Phase 2 `apexTicks` stamp of an apex turnaround. A deflected disc enters Phase 2 with `apexTicks === 0` instead
- * (`deflectOutboundChakram` in `combat.ts`) and is catch-eligible from its first return tick, so a point-blank
+ * (`deflectOutboundChakram` in `combatDamage.ts`) and is catch-eligible from its first return tick, so a point-blank
  * deflection never flies through the pilot uncaught.
  */
 const CHAKRAM_APEX_RETURN_STAMP = 1;
@@ -229,7 +229,7 @@ export function isCoreDisc(shot: V07ShotSlotView): boolean {
 
 /**
  * Aims a returning Kinetic Chakram disc straight at `plane`'s current position at turnaround (`ANGLE_DOWN` when
- * `plane` is not Alive). Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
+ * `plane` is not Alive). Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combatDamage.ts`).
  */
 export function aimCommittedReturn(
   shot: V07ShotSlotView,
@@ -391,7 +391,7 @@ function fireSawlanceConditionBps(tables: V07WeaponTables, p: V07PilotWeaponView
 
 /**
  * Return flight speed (Fx/t) of a returning Chakram disc, applying Return Lance and Ricochet Slingshot bonuses.
- * Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combat.ts`).
+ * Shared by apex turnaround (`stepPilot`) and solid-cover deflection (`combatDamage.ts`).
  */
 export function computeReturnSpeedFx(tables: V07WeaponTables, shot: V07ShotSlotView): number {
   let speed = CHAKRAM_BASE_RETURN_SPEED_FX;
@@ -438,7 +438,7 @@ function plantWakeAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot
 
 /**
  * Transitions a primary disc into Phase 1 (Apex Hover) and plants a Slipstream Wake anchor if owned. `fromApexStop`
- * discounts the stop tick already spent at the apex; impact turnarounds (`onShotHit`, `combat.ts`) leave it `false`.
+ * discounts the stop tick already spent at the apex; impact turnarounds (`onShotHit`, `combatDamage.ts`) leave it `false`.
  */
 export function enterApexHover(
   ctx: V07ShotEmitterContext,
