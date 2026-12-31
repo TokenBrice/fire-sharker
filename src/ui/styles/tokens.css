@@ -1,10 +1,4 @@
-/* ==========================================================================
-   Fire Sharker v0.2 — "FLIGHT DECK" design tokens
-   Military flight-deck consoles over a drafting-grid backdrop: steel plates, hard
-   1px rules, target-lock focus brackets. One amber CTA per screen; crimson is
-   reserved for danger / 1P; violet for rare accents.
-   ========================================================================== */
-
+/* Cabinet palette and integer pixel scale. Normal vision uses the shipped arcade colours. */
 :root {
   /* Scale unit: 1px at 960px tall, up to 1.25px on tall cabinets. */
   --u: clamp(1px, calc(100svh / 960), 1.25px);
@@ -19,49 +13,176 @@
   --t-h1: 42px;
   --t-hero: clamp(56px, 7.5vw, 112px);
 
-  --font-display: 'Sharker Pixel', ui-monospace, monospace;
-  --font-mono: 'Sharker Pixel Compact', 'Sharker Pixel', ui-monospace, monospace;
-
-  /* Surfaces (deep navy steel) */
-  --bg-0: #060a0f;
-  --bg-1: #0b1118;
-  --bg-2: #111a24;
-  --surface: #15202c;
-  --surface-hi: #1d2b3a;
-  --surface-lo: #0f1720;
-  --steel: #2a3b4d;
-  --steel-hi: #5f7c97;
-  --well-0: #03060a;
-
-  /* Ink */
-  --ink-0: #e9f0f6;
-  --ink-1: #98a9bb;
-  --ink-2: #5c6d80;
-
-  /* Signal colours */
-  --focus: #eaf6ff;
-  --lock: #3fd6f0;
-  --cta: #f5b324;
-  --cta-hi: #ffd25e;
-  --cta-ink: #1a1000;
-  --danger: #e03c3c;
-  --ok: #2ee58d;
-  --info: #3fd6f0;
-  --lime: #b8ef3a;
+  /* surfaces: crane_gunmetal ramp */
+  --bg-0: #0b0d14;
+  --bg-1: #11151e;
+  --bg-2: #1b212d;
+  --surface: #252c39;
+  --surface-hi: #414a5a;
+  --surface-lo: #181d28;
+  --steel: #414a5a;
+  --steel-hi: #677284;
+  --well-0: #0f0c0a;
+  /* ink: canvas_cream (boosted legibility for secondary/off states) */
+  --ink-0: #f2e8cc;
+  --ink-1: #d4c8ab;
+  --ink-2: #a89c82;
+  /* signals: brass_bronze / pickup_gold / livery_red / pickup_emerald / core_amber */
+  --focus: #fff0a0;
+  --lock: #f2c42c;
+  --cta: #f2c42c;
+  --cta-hi: #fff0a0;
+  --cta-ink: #1a1208;
+  --danger: #e2483a;
+  --ok: #50c862;
+  --info: #f2d482;
+  --lime: #a8f000;
   --cobalt: #4294ff;
   --cobalt-bright: #8cc4ff;
   --cobalt-dim: #1c4ba8;
-  --frag: #b98cff;
-  --p1-c: #e03c3c;
-  --p2-c: #f0a020;
-
-  --drafting-grid: rgb(63 214 240 / 0.07);
-  --drafting-grid-strong: rgb(63 214 240 / 0.14);
+  --frag: #e09048;
+  --warn: #f2c42c;
+  --warn-ink: #fff0a0;
+  --warn-surface: #3a290c;
+  --trophy: #ffd25e;
+  --overclock: #ffe27a;
+  --overclock-rim: #ff4d5a;
+  --overclock-fill: #e03131;
+  --signal-cyan: #20e6dc;
+  --action-ink: #1a1000;
+  --gain: #a8f494;
+  --loss: #ff8a5a;
+  --boss-hp: #e2483a;
+  --danger-ink: #ffb6b6;
+  --danger-pulse: #ff8383;
+  --danger-surface: #441522;
+  --ok-ink: #c8ffbe;
+  --ok-surface: #14321c;
+  --p1-c: #e2483a;
+  --p1-bright: #ff7a70;
+  --p1-fill: #e2483a;
+  --p2-bright: #48d0f4;
   --hard-shadow: 2px 2px 0 #000;
+  /* p6 (#13): P2 cool cyan-steel accent matching White / Pale Steel + Cyan livery */
+  --p2-c: #22b4e0;
+  --v8-p2-0: #0e2438;
+  --v8-p2-1: #0c6890;
+  --v8-p2-3: #58d8f0;
+  --v8-p2-4: #eaf8ff;
+  --drafting-grid: transparent;
+  --drafting-grid-strong: transparent;
+
+  --v8-outline: #0b0d1a;
+  --v8-brass-0: #1e150a;
+  --v8-brass-1: #5c431e;
+  --v8-brass-2: #946d2e;
+  --v8-brass-3: #c99c46;
+  --v8-red-1: #7a1420;
+  --v8-red-2: #b8202a;
+  --v8-cream-hi: #fffaf0;
+  --v8-gun-4: #a2adbb;
+  --v8-screen: #120f0d;
+  --v8-track: #1e2432;
+
+  /* Unified pixel fonts everywhere — zero fallback to non-pixel Chakra Petch / JetBrains Mono */
+  --font-pixel: 'Sharker Pixel', ui-monospace, monospace;
+  --font-compact: 'Sharker Pixel Compact', 'Sharker Pixel', ui-monospace, monospace;
+  --font-display: var(--font-pixel);
+  --font-mono: var(--font-compact);
+
+  /* Single unified viewport pixel unit */
+  --px: 2px;
+  --bz: var(--px);
+  --hx: var(--px);
+
+  /* Pixel-font sizes snapped strictly to --px */
+  --f-sm: calc(8 * var(--px));
+  --f-md: calc(10 * var(--px));
+  --f-lg: calc(20 * var(--px));
+
+  --v8-plate: url('../../../assets/ui/bezel-plate.png');
+  --v8-hazard: url('../../../assets/ui/hazard.png');
+  --v8-rivet: url('../../../assets/ui/rivet.png');
 }
 
-/* Color-vision-deficiency & High-Contrast UI token overrides (`data-cvd` on `.fs-root`). */
-[data-cvd='high_contrast'],
+@media (min-height: 1000px) and (min-width: 1680px) {
+  :root { --px: 3px; }
+}
+@media (min-height: 1360px) and (min-width: 2200px) {
+  :root { --px: 4px; }
+}
+
+/* The mode is set on the shell and again on the active deck or cabinet.
+   Resolve dependent colours here so they use the local palette, not :root's. */
+[data-cvd]:not([data-cvd='off']) {
+  --bg-0: #060911;
+  --bg-1: #0a101a;
+  --bg-2: #101924;
+  --surface: #141e2a;
+  --surface-hi: #202b38;
+  --surface-lo: #0c131d;
+  --steel: #516478;
+  --steel-hi: #879eb6;
+  --well-0: #050810;
+  --ink-0: #f6faff;
+  --ink-1: #d8e4ef;
+  --ink-2: #adbed0;
+  --focus: #ffffff;
+  --cta: var(--warn);
+  --warn-ink: var(--warn);
+  --warn-surface: var(--bg-0);
+  --trophy: var(--warn);
+  --overclock: var(--cta-hi);
+  --overclock-rim: var(--danger);
+  --overclock-fill: var(--v8-red-2);
+  --signal-cyan: var(--info);
+  --action-ink: var(--cta-ink);
+  --cta-hi: #fff6c2;
+  --cta-ink: #080808;
+  --lock: var(--warn);
+  --gain: var(--ok);
+  --loss: var(--danger);
+  --boss-hp: var(--danger);
+  --p1-c: var(--danger);
+  --p2-c: var(--ok);
+  --p1-bright: var(--p1-c);
+  --p2-bright: var(--p2-c);
+  --p1-fill: var(--v8-red-2);
+  --danger-ink: var(--danger);
+  --danger-pulse: var(--danger);
+  --ok-ink: var(--ok);
+  --danger-surface: var(--bg-0);
+  --ok-surface: var(--bg-0);
+  --v8-red-1: color-mix(in srgb, var(--danger) 22%, black);
+  --v8-red-2: color-mix(in srgb, var(--danger) 38%, black);
+  --v8-p2-1: color-mix(in srgb, var(--p2-c) 34%, black);
+  --v8-p2-3: var(--p2-c);
+  --v8-p2-4: var(--ink-0);
+  --v8-cream-hi: #ffffff;
+  --v8-brass-3: var(--warn);
+  --v8-screen: var(--bg-0);
+  --v8-track: var(--surface-lo);
+  --cobalt: #83bcff;
+  --cobalt-bright: #c8e5ff;
+
+  --card-surface: var(--surface);
+  --card-hover: var(--surface-hi);
+  --readout-surface: var(--bg-0);
+  --control-hover: var(--surface-hi);
+  --danger-hover: var(--v8-red-2);
+  --alert-ink: var(--danger);
+
+  /* Compact controls have distinct normal-vision tints on translucent wells. */
+  --touch-lime: var(--lime);
+  --touch-ink: var(--ink-0);
+  --touch-muted: var(--ink-1);
+  --touch-surface: var(--surface-lo);
+  --touch-danger: var(--danger);
+  --touch-ok: var(--ok);
+  --touch-info: var(--info);
+  --touch-warn: var(--warn);
+}
+
 .fs-root[data-cvd='high_contrast'] {
   --bg-0: #000000;
   --bg-1: #05070c;
@@ -74,43 +195,28 @@
   --ink-0: #ffffff;
   --ink-1: #e6f0fa;
   --ink-2: #b8c8da;
-  --focus: #ffffff;
-  --lock: #5ce8ff;
-  --cta: #ffd83d;
-  --cta-hi: #fff2a6;
-  --cta-ink: #000000;
-  --danger: #ff5c5c;
+  --danger: #ff8585;
   --ok: #4dff9e;
   --info: #5ce8ff;
+  --warn: #ffd83d;
   --lime: #d2ff4d;
-  --cobalt: #62b0ff;
-  --cobalt-bright: #b4dbff;
-  --p1-c: #ff5c5c;
   --p2-c: #48dcff;
 }
 
-[data-cvd='deuteranopia'],
 .fs-root[data-cvd='deuteranopia'],
-[data-cvd='protanopia'],
 .fs-root[data-cvd='protanopia'] {
-  /* Red-green CVD: separate danger/P1 (vermilion-orange) from ok/P2 (sky-cyan). */
-  --danger: #ff6a2b;
-  --ok: #38c8ff;
-  --info: #78dcff;
-  --cta: #ffd83d;
+  --danger: #ff9554;
+  --ok: #55d4ff;
+  --info: #91ddff;
+  --warn: #ffe16b;
   --lime: #ffe45e;
-  --p1-c: #ff6a2b;
-  --p2-c: #38c8ff;
 }
 
-[data-cvd='tritanopia'],
 .fs-root[data-cvd='tritanopia'] {
-  /* Blue-yellow CVD: separate danger/P1 (vivid rose-red) from ok/info/P2 (bright cyan-teal). */
-  --danger: #ff4769;
-  --ok: #2ee5d0;
-  --info: #3ce6e6;
-  --cta: #ff9c59;
+  --danger: #ff819a;
+  --ok: #4af1d4;
+  --info: #93f6ff;
+  --warn: #ffba82;
+  --lime: #89ffe4;
   --cobalt: #3ce6e6;
-  --p1-c: #ff4769;
-  --p2-c: #3ce6e6;
 }

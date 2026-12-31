@@ -692,9 +692,29 @@ describe('Debrief Sortie Report (Score, records, build — zero meta-currency)',
     expect(c.querySelectorAll('[data-testid="debrief-build-p1"], [data-testid="debrief-build-p2"]')).toHaveLength(2);
   });
 
+  it('blocks both taps and keyboard confirms for the first 250 ms of Debrief', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const actions = createMockActions();
+      const snapshot = createHudFixture({ screen: 'combat', debrief: debriefFixture() });
+      const c = mount(createElement(DebriefOverlay, { snapshot, actions }));
+      tap('Enter');
+      act(() => { vi.advanceTimersByTime(249); });
+      click(c, 'debrief-again');
+      click(c, 'debrief-flight-deck');
+      expect(actions.openTitle).not.toHaveBeenCalled();
+      expect(actions.restartSortie).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(1); });
+      tap('Enter');
+      expect(actions.openTitle).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('RETURN TO FLIGHT DECK / RETRY route through openTitle / restartSortie; replay + hash tuck into a disclosure', () => {
     const actions = createMockActions();
-    const c = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions }));
+    const c = mount(createElement(DebriefOverlay, { confirmDebounceMs: 0, snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions }));
     const details = byId(c, 'debrief-hash').closest('details');
     expect(details).not.toBeNull();
     expect(byId(c, 'debrief-hash').textContent).toBe('0xDEADBEEF');
@@ -755,6 +775,30 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     expect(actions.startSortie).not.toHaveBeenCalled();
     click(c, 'launch-sortie');
     expect(actions.startSortie).not.toHaveBeenCalled();
+  });
+
+  it('remembers Act, boss and phase across deck remounts and drops unavailable choices', () => {
+    const actions = createMockActions();
+    const deck = (key: number, profileV4 = unlockedProfile()) =>
+      createElement(WeaponSelectOverlay, { key, snapshot: createHudFixture({ profileV4 }), actions });
+    const c = mount(deck(1));
+    click(c, 'sortie-type-drop_in');
+    click(c, 'dropin-act-3');
+    click(c, 'sortie-type-boss_practice');
+    click(c, 'practice-boss');
+    click(c, 'practice-phase');
+    act(() => root!.render(deck(2)));
+    click(c, 'sortie-type-drop_in');
+    expect(byId(c, 'dropin-act-3').getAttribute('aria-pressed')).toBe('true');
+    click(c, 'sortie-type-boss_practice');
+    expect(byId(c, 'practice-boss').querySelector('[data-boss]')?.getAttribute('data-boss')).toBe('boss_s4_twin_leviathan');
+    expect(byId(c, 'practice-phase').textContent).toContain('PH 2');
+    act(() => root!.render(deck(3, unlockedProfile({ clearedBossIds: [], reachedBossIds: ['boss_s1_colossus'] }))));
+    click(c, 'sortie-type-drop_in');
+    expect(byId(c, 'dropin-act-1').getAttribute('aria-pressed')).toBe('true');
+    click(c, 'sortie-type-boss_practice');
+    expect(byId(c, 'practice-boss').textContent).toContain('COLOSSUS');
+    expect(byId(c, 'practice-phase').textContent).toContain('PH 1');
   });
 
   it('Drop-In sub-picker: Act I–III pills with PAR stage names, unlock gates and launch sector', () => {
@@ -1419,21 +1463,76 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
     expect(document.activeElement).toBe(leaveBtn);
   });
 
-  it('R4-Neon #2: CVD [data-cvd] --lime/--cobalt overrides outrank .fs-root and v8cabinet accent classes consume CSS variables', () => {
+  it('computes distinct AA signals on cabinet surfaces and carries them into every HUD and Refit', () => {
+    const style = document.createElement('style');
+    const sheets = ['styles/tokens', 'styles/v8chrome', 'styles/v8deck', 'styles/v8combat', 'styles/refitBay', 'styles/touch', 'hud/slim'];
+    style.textContent = sheets.map(name => readFileSync(resolve(__dirname, '../../src/ui', name + '.css'), 'utf8')).join('\n');
+    const cabinet = document.createElement('div');
+    cabinet.className = 'fs-root fs-cabinet';
+    cabinet.innerHTML = `
+      <span class="fs-badge tone-crimson"></span>
+      <span class="fs-plane-cursor is-p1"></span>
+      <span class="fs-boss-hp tone-crimson"></span>
+      <div class="fs-rb-backdrop"><span class="fs-rb-bay-loss is-gain"></span></div>
+      <div class="fs-slim-readouts"><span data-locked="true"></span></div>`;
+    document.head.append(style);
+    document.body.append(cabinet);
+    const luminance = (hex: string) => {
+      expect(hex).toMatch(/^#[a-f0-9]{6}$/i);
+      return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+        const v = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+        return sum + weight * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      }, 0);
+    };
+    const css = (selector: string) => getComputedStyle(cabinet.querySelector(selector)!);
+    const signals = ['danger', 'ok', 'warn', 'p1-c', 'p2-c', 'gain', 'loss', 'boss-hp', 'ink-0', 'ink-1', 'ink-2'];
+    try {
+      cabinet.dataset.cvd = 'off';
+      const off = getComputedStyle(cabinet);
+      const normal = Object.fromEntries([...signals, 'surface'].map(name => [name, off.getPropertyValue('--' + name)]));
+      expect(normal.danger).toBe('#e2483a');
+      expect(normal.surface).toBe('#252c39');
+      for (const mode of ['deuteranopia', 'protanopia', 'tritanopia', 'high_contrast']) {
+        cabinet.dataset.cvd = mode;
+        const computed = getComputedStyle(cabinet);
+        const token = (name: string) => computed.getPropertyValue('--' + name);
+        expect(token('surface')).not.toBe(normal.surface);
+        for (const name of signals) {
+          expect(token(name)).not.toBe(normal[name]);
+          const ratio = (luminance(token(name)) + 0.05) / (luminance(token('surface-hi')) + 0.05);
+          expect(ratio, mode + ' ' + name).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(token('p1-c')).not.toBe(token('p2-c'));
+        expect(css('.fs-boss-hp').getPropertyValue('--tone')).toBe(token('boss-hp'));
+        expect(css('.fs-rb-backdrop').getPropertyValue('--rb-loss')).toBe(token('loss'));
+        expect(css('.fs-rb-backdrop').getPropertyValue('--rb-p2')).toBe(token('p2-c'));
+        const rgb = (hex: string) => 'rgb(' + hex.slice(1).match(/../g)!.map(v => parseInt(v, 16)).join(', ') + ')';
+        expect(css('.fs-badge').color).toBe(rgb(token('danger')));
+        expect(css('.fs-plane-cursor').color).toBe(rgb(token('p1-c')));
+        expect(css('.fs-rb-bay-loss').color).toBe(rgb(token('gain')));
+        expect(css('[data-locked]').borderTopColor).toBe(rgb(token('danger')));
+      }
+      expect(style.textContent).toContain('.fs-touch-cap.tone-crimson .fs-touch-cap-fill { background: var(--touch-danger,');
+    } finally {
+      cabinet.remove();
+      style.remove();
+    }
+  });
+
+  it('R4-Neon #2: CVD [data-cvd] --lime/--cobalt overrides outrank .fs-root and cabinet accent classes consume CSS variables', () => {
     const tokensCss = readFileSync(resolve(__dirname, '../../src/ui/styles/tokens.css'), 'utf8');
-    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
-    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    const chromeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/v8chrome.css'), 'utf8');
 
     for (const mode of ['high_contrast', 'deuteranopia', 'protanopia', 'tritanopia'] as const) {
       expect(tokensCss).toContain(`.fs-root[data-cvd='${mode}']`);
     }
-    const fsRootBlock = /\.fs-root\s*\{([^}]*)\}/.exec(arcadeCss)?.[1] ?? '';
+    const fsRootBlock = /\.fs-root\s*\{([^}]*)\}/.exec(chromeCss)?.[1] ?? '';
     expect(fsRootBlock).not.toMatch(/--lime\s*:/);
     expect(fsRootBlock).not.toMatch(/--cobalt\s*:/);
 
-    expect(v8Css).toMatch(/\.fs-v8ui \.hue-lime\s*\{[^}]*--hue:\s*var\(--lime\)/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt(?:,\s*#4294ff)?\)/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.tone-cobalt\s*\{[^}]*--tone:\s*var\(--cobalt\);[^}]*color:\s*var\(--cobalt\)/);
+    expect(chromeCss).toMatch(/\.hue-lime\s*\{[^}]*--hue:\s*var\(--lime\)/);
+    expect(chromeCss).toMatch(/\.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt(?:,\s*#4294ff)?\)/);
+    expect(chromeCss).toMatch(/\.tone-cobalt\s*\{[^}]*--tone:\s*var\(--cobalt\);[^}]*color:\s*var\(--cobalt\)/);
   });
 
   it('R4-Neon #5: RoomPausedDialog cancels on X release only and re-syncs DOM focus when mine flips at the same focusedIndex', () => {
@@ -1782,6 +1881,31 @@ describe('BUG-70: debrief stamps, online lobby and touch scrolling', () => {
       debriefEarnedStamps(debriefFixture({ outcome: 'victory', sectorNoHit: true, bossTimedOut })).map((st) => st.kind);
     expect(kinds(false)).toContain('no_hit');
     expect(kinds(true)).not.toContain('no_hit');
+  });
+
+  it('requires explicit confirmation to leave a connected room, including gamepad B', async () => {
+    const back = vi.fn();
+    const online: NonNullable<HudSnapshot['online']> = {
+      code: 'AAAA1111', pilot: 1, campaign: 'core', status: 'lobby', connected: [true, true], ready: [null, null],
+      held: [false, false], finished: [false, false], rttMs: 12, reconnectUntil: null, message: '',
+    };
+    pads[0] = createFakePad(0, []);
+    const c = mount(createElement(OnlineLobby, {
+      snapshot: createHudFixture({ online }), invite: '', available: true, connect: noop, ready: noop, back,
+    }));
+    await frames();
+    tap('Escape');
+    expect(document.activeElement?.textContent).toBe('Stay in room');
+    tap('x');
+    expect(c.querySelector('[role="alertdialog"]')).toBeNull();
+    pads[0] = createFakePad(0, [1]);
+    await frames(2);
+    expect(document.activeElement?.textContent).toBe('Stay in room');
+    tap('Enter');
+    tap('x');
+    expect(back).not.toHaveBeenCalled();
+    act(() => c.querySelector<HTMLButtonElement>('[role="alertdialog"] button:last-child')!.click());
+    expect(back).toHaveBeenCalledOnce();
   });
 
   it('a new room code clears a pending Ready, and no button submits by accident', () => {

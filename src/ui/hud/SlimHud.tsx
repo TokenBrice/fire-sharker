@@ -3,6 +3,7 @@ import { pIconsRequiredForNextTier } from '@sim/constants';
 import { Icon } from '../kit';
 import { formatCount, medalProgress } from '../format';
 import { formatBombStock } from './activeModule';
+import { PartnerStatus, TouchTempo } from './TouchHud';
 import { GuardPips } from './GuardPips';
 import { BezelBadges } from './BezelBadges';
 import { useTouchPress } from './touchButton';
@@ -15,12 +16,13 @@ import './slim.css';
 type Props = {
   s: HudSnapshot;
   pilot: PilotHudSnapshot;
+  partner?: PilotHudSnapshot | null;
   actions: GameActions;
   modalOpen: boolean;
   caption: string | null;
 };
 
-export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
+export function SlimHud({ s, pilot: p, partner, actions, modalOpen, caption }: Props) {
   const pausePress = useTouchPress(() => actions.setPaused(true), modalOpen);
   const max = p.weaponLevel >= p.maxWeaponLevel;
   const need = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
@@ -51,11 +53,14 @@ export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
             </span>
           </span>
           <span className="fs-slim-level" aria-label={'Level ' + p.weaponLevel + (max ? ' max' : ', ' + p.pIconsInTier + ' of ' + need + ' power icons')}>
-            {max ? 'MAX' : 'LV ' + p.weaponLevel}
+            <span className="fs-slim-tier">{max ? 'MAX' : 'LV ' + p.weaponLevel}<TouchTempo pilot={p} /></span>
             <span>{(p.focusCoastTicks ?? 0) > 0 ? 'COAST' : p.focusHeld ? 'FOCUS' : max ? '' : Math.min(p.pIconsInTier, need) + '/' + need + ' P'}</span>
           </span>
-          {p.maxBombs > 0 && <span className="fs-slim-stock" aria-label={stock + ' bombs'}><img src={bomb} alt="" />{stock}</span>}
-          <span className="fs-slim-medals" aria-label={'1UP medals ' + progress}><img src={medal} alt="" />{progress}</span>
+          {partner && <PartnerStatus pilot={partner} />}
+          <span className="fs-slim-supplies">
+            {p.maxBombs > 0 && <span className="fs-slim-stock" aria-label={stock + ' bombs'}><img src={bomb} alt="" />{stock}</span>}
+            <span className="fs-slim-medals" aria-label={'1UP medals ' + progress}><img src={medal} alt="" />{progress}</span>
+          </span>
         </section>
         <button
           className="fs-slim-pause"

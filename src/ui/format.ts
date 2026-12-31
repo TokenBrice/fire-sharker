@@ -8,7 +8,7 @@ export type { WeaponLevel } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import type { PilotStatus } from '@sim/state/world';
 import type { V07CampaignMode } from '@content/v07SimTypes';
-import { BPS_ONE, EXTEND_RAW_MEDAL_MILESTONES, MAX_EXTENDS_PER_SORTIE, MAX_WEAPON_LEVEL, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
+import { BPS_ONE, EXTEND_RAW_MEDAL_MILESTONES, MAX_EXTENDS_PER_SORTIE, MAX_WEAPON_LEVEL, MAX_WING_PODS, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
 export { pIconsRequiredForNextTier };
 
 /** Weapon identity colour token (matches the 6-path CVD-verified in-playfield shot hue families). */
@@ -378,7 +378,9 @@ export function weaponStreamCount(id: WeaponId, level: number): number {
 
 /** `"5-WAY"` / `"4-PLUME"` / `"5-LANE"` geometry label. */
 export function weaponPatternLabel(id: WeaponId, level: number): string {
-  return `${weaponStreamCount(id, level)}-${PATTERN_UNIT[id]}`;
+  // Volt Wasp fires twin bolts at high levels, but the number of active pods caps at four.
+  const count = id === 'wpn_seeker' ? Math.min(clampLevel(level), MAX_WING_PODS) : weaponStreamCount(id, level);
+  return `${count}-${PATTERN_UNIT[id]}`;
 }
 
 /** Total emitted DPS (HP/s, no falloff) at `level`: Σ(damageSub × count) × 60 / cooldown / 100. */

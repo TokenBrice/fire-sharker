@@ -168,15 +168,15 @@ const TROPHY_CHIP_STYLE: CSSProperties = {
   fontSize: '11px',
   lineHeight: 1,
   letterSpacing: '0.04em',
-  color: '#1a1000',
+  color: 'var(--action-ink)',
   background: 'var(--rb-gold)',
   border: '1px solid #000',
 };
 
 /** Overclock highlight: hotter gold chip with a crimson rim. */
 const TROPHY_CHIP_OVERCLOCK_STYLE: CSSProperties = {
-  background: '#ffe27a',
-  boxShadow: 'inset 0 0 0 1px #ff4d5a',
+  background: 'var(--overclock)',
+  boxShadow: 'inset 0 0 0 1px var(--overclock-rim)',
 };
 
 /** Crowded 2P strip: emblem-only chip (the abbreviation stays in the DOM / tooltip, visually hidden). */
@@ -219,7 +219,7 @@ const TROPHY_OVERCLOCK_STYLE: CSSProperties = {
   letterSpacing: '0.04em',
   whiteSpace: 'nowrap',
   color: '#fff',
-  background: '#e03131',
+  background: 'var(--overclock-fill)',
   border: '1px solid #000',
 };
 

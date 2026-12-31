@@ -541,7 +541,8 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
     expect(weaponLevelDelta('wpn_beam', 5, 6)).toMatchObject({ to: 6, isMax: true, pattern: '5-LANE' });
     expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-SHELL');
     expect(weaponPatternLabel('wpn_flamer', 6)).toBe('6-STREAM');
-    expect(weaponPatternLabel('wpn_seeker', 4)).toBe('6-POD');
+    expect([1, 2, 3, 4, 5, 6].map(level => weaponPatternLabel('wpn_seeker', level)))
+      .toEqual(['1-POD', '2-POD', '3-POD', '4-POD', '4-POD', '4-POD']);
     expect(weaponPatternLabel('wpn_chakram', 1)).toBe('1-DISC');
   });
 
@@ -1489,7 +1490,7 @@ describe('Core V2 boss form pips & Refit Bay trophy strip (Council 1 P1)', () =>
   });
 
   it('styles the pips inside the 8 px row height (active amber) and disables their glow under reducedFlash', () => {
-    const css = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8combat.css'), 'utf8');
     expect(css).toMatch(/\.fs-boss-form-pips \{ display: inline-flex; flex: none; align-items: center; gap: 3px; height: 8px; \}/);
     expect(css).toMatch(/\.fs-boss-form-pips i\.is-active \{ background: var\(--amber\); animation: fs-form-pip-glow/);
     expect(css).toMatch(/\[data-reduced-flash='on'\] \.fs-boss-form-pips i\.is-active,/);
@@ -1882,8 +1883,8 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(gauge.classList.contains('tone-amber')).toBe(true);
     expect(byId(c, 'boss-armor').textContent).toBe('CORE SEALED');
 
-    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
-    expect(v8Css).toContain('.fs-v8ui .fs-boss-hp.is-dormant');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8combat.css'), 'utf8');
+    expect(v8Css).toContain('.fs-boss-hp.is-dormant');
   });
 
   it('suppresses green AIRSPACE CLR on V8WingCabinet during elite/caution alerts and provides dark banner backing plates', () => {
@@ -1954,8 +1955,8 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(alertMarkup).toContain('CAUTION // ELITE');
     expect(alertMarkup).toContain('is-alert');
 
-    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-boss-phase-banner\s*\{[^}]*background:\s*rgb\(/);
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8combat.css'), 'utf8');
+    expect(v8Css).toMatch(/\.fs-boss-phase-banner\s*\{[^}]*background:\s*rgb\(/);
   });
 
   it('keeps the AUTO stance slot mounted when autofire is off so toggling autofire causes zero vertical HUD jump', () => {
@@ -2014,16 +2015,16 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(bestCampaign.textContent).toContain('BEST CAMPAIGN');
     expect(bestCampaign.textContent).toContain('/ BEST 14:28.2');
 
-    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8chrome.css'), 'utf8');
     const r2Css = readFileSync(resolve(__dirname, '../../src/ui/styles/r2Presentation.css'), 'utf8');
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row > span\s*\{[^}]*white-space:\s*nowrap/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row > span\s*\{[^}]*flex-shrink:\s*0/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-ledger-row\.is-clock-row > b\s*\{/);
-    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-fit:\s*contain/);
-    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*object-position:\s*center/);
-    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-img\s*\{[^}]*filter:\s*brightness\(/);
-    expect(r2Css).toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*background:\s*#0c101b;/);
-    expect(r2Css).not.toMatch(/\.fs-v8ui \.fs-r2-dossier-frame\s*\{[^}]*radial-gradient/);
+    expect(v8Css).toMatch(/\.fs-ledger-row > span\s*\{[^}]*white-space:\s*nowrap/);
+    expect(v8Css).toMatch(/\.fs-ledger-row > span\s*\{[^}]*flex-shrink:\s*0/);
+    expect(v8Css).toMatch(/\.fs-ledger-row\.is-clock-row > b\s*\{/);
+    expect(r2Css).toMatch(/\.fs-r2-dossier-img\s*\{[^}]*object-fit:\s*contain/);
+    expect(r2Css).toMatch(/\.fs-r2-dossier-img\s*\{[^}]*object-position:\s*center/);
+    expect(r2Css).toMatch(/\.fs-r2-dossier-img\s*\{[^}]*filter:\s*brightness\(/);
+    expect(r2Css).toMatch(/\.fs-r2-dossier-frame\s*\{[^}]*background:\s*#0c101b;/);
+    expect(r2Css).not.toMatch(/\.fs-r2-dossier-frame\s*\{[^}]*radial-gradient/);
     for (const darkBoss of ['boss_s7_magma_behemoth', 'boss_s9_aegis_monolith', 'boss_s10_crimson_sovereign', 'boss_c10_mega_fortress'] as const) {
       expect(r2Css).toContain(`[data-boss-id='${darkBoss}']`);
       const markup = renderToStaticMarkup(
@@ -2062,20 +2063,21 @@ describe('G1-UI surgical fixes (sealed boss HP, radar elite alert, stable AUTO s
     expect(WEAPON_BLURB.wpn_flamer).toContain('3–6 streams');
 
     const tokensCss = readFileSync(resolve(__dirname, '../../src/ui/styles/tokens.css'), 'utf8');
-    const arcadeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
-    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
+    const chromeCss = readFileSync(resolve(__dirname, '../../src/ui/styles/v8chrome.css'), 'utf8');
+    const deckCss = readFileSync(resolve(__dirname, '../../src/ui/styles/v8deck.css'), 'utf8');
+    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8combat.css'), 'utf8');
     const r2Css = readFileSync(resolve(__dirname, '../../src/ui/styles/r2Presentation.css'), 'utf8');
     for (const mode of ['high_contrast', 'deuteranopia', 'protanopia', 'tritanopia'] as const) {
       expect(tokensCss).toContain(`[data-cvd='${mode}']`);
     }
-    expect(arcadeCss).toMatch(/\.fs-pause \.fs-run-pilot\.is-coop \.fs-build-chips \{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-plane-preview \.fs-spp-lv\s*\{\s*top:\s*4px;\s*bottom:\s*auto;/);
-    expect(v8Css).toContain('width: calc(46 * var(--px));');
-    expect(v8Css).toContain('height: calc(44 * var(--px));');
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-audio-caption\s*\{[^}]*text-shadow:\s*none/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-banner\s*\{/);
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-v8-wing-cab\.is-left\.has-dossier \.fs-v8-cab-plate\.is-speaker/);
-    expect(r2Css).toMatch(/\.fs-v8ui \.fs-debrief-head\.has-stamps \.fs-r2-ending-plate\s*\{[^}]*mask-image:\s*linear-gradient/);
+    expect(chromeCss).toMatch(/\.fs-pause \.fs-run-pilot\.is-coop \.fs-build-chips \{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/);
+    expect(deckCss).toMatch(/\.fs-plane-preview \.fs-spp-lv\s*\{\s*top:\s*4px;\s*bottom:\s*auto;/);
+    expect(chromeCss).toContain('width: calc(46 * var(--px));');
+    expect(chromeCss).toContain('height: calc(44 * var(--px));');
+    expect(v8Css).toMatch(/\.fs-audio-caption\s*\{[^}]*text-shadow:\s*none/);
+    expect(chromeCss).toMatch(/\.fs-banner\s*\{/);
+    expect(v8Css).toMatch(/\.fs-v8-wing-cab\.is-left\.has-dossier \.fs-v8-cab-plate\.is-speaker/);
+    expect(r2Css).toMatch(/\.fs-debrief-head\.has-stamps \.fs-r2-ending-plate\s*\{[^}]*mask-image:\s*linear-gradient/);
   });
 
   it('R5-Neon #3 & #4: PilotPanel and CombatOverlays React.memo comparators skip renders on unrelated combat HUD updates', () => {

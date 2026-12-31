@@ -40,8 +40,8 @@ import { moduleBayLabel, overhaulFamilyPills, overhaulPillLabel } from '../build
 import { BezelBadges } from './BezelBadges';
 import { V8WingCabinet, resolveActiveBossDossier } from './V8WingCabinet'; // p6 (#18) + R2-1C
 import { activeOverlay } from '../overlays/visibility';
+import '../styles/v8combat.css';
 import '../styles/r2Presentation.css';
-import './combatTelemetry.css';
 import { TouchControls } from './TouchControls';
 import { GuardPips } from './GuardPips';
 import { SlimHud } from './SlimHud';
@@ -761,6 +761,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const slim = touch && singleGrip && portraitPhone;
   const fieldSize = slim ? { width: '100%', height: '100%' } : { width: displayFit.displayW, height: displayFit.displayH };
   const localPilot = s.pilots[s.online?.pilot ?? 0];
+  const partner = coop && s.online ? (s.online.pilot === 0 ? p2 : p1) : null;
   const modalOpen = activeOverlay(s) !== null;
   const fieldShowsBanner = s.banner !== null || s.boss.warningBannerTicks > 0;
   const showWingAlert = !fieldShowsBanner && s.alertBanner !== null;
@@ -840,8 +841,8 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       {touch && singleGrip && (
         <>
           {slim
-            ? <SlimHud s={s} pilot={localPilot} actions={actions} modalOpen={modalOpen} caption={touchAlert} />
-            : <TouchHud s={s} p1={localPilot} actions={actions} modalOpen={modalOpen} wingCaption={touchAlert} />}
+            ? <SlimHud s={s} pilot={localPilot} partner={partner} actions={actions} modalOpen={modalOpen} caption={touchAlert} />
+            : <TouchHud s={s} p1={localPilot} partner={partner} actions={actions} modalOpen={modalOpen} wingCaption={touchAlert} />}
           {!modalOpen && <TouchControls pilot={localPilot} setMask={actions.setTouchMask} slim={slim} watch={actions.watchTouchZones}
             captureLost={s.webglContextLost} />}
         </>
@@ -911,7 +912,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       {s.webglContextLost && (
         <div role="status" className="fs-alert tone-amber"
           style={{ position: 'absolute', inset: '4% 0 auto', zIndex: 60, textAlign: 'center',
-            background: '#101621', padding: '8px', pointerEvents: 'none' }}>
+            background: 'var(--readout-surface, #101621)', padding: '8px', pointerEvents: 'none' }}>
           Display interrupted. Restoring graphics…
         </div>
       )}

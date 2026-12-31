@@ -13,7 +13,7 @@
 // `useFocusNav` cursor on P1's sources only; the deck runs `useDualCursorNav` with `coopNavBindings`. P1 hands off UP-from-deck → submode and DOWN-from-submode →
 // deck (and DOWN-from-deck → launch, UP-from-launch → deck). P2 lives in the deck. A READY-locked pilot never
 // detaches: hand-offs and strip changes leave its choice and lock untouched. Zero tick-0 modals.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import type { BossId, WeaponId } from '@content/types';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -103,6 +103,9 @@ function sectorName(id: string): string {
 type Sheet = 'options' | 'controls' | null;
 type KitSel = Readonly<Record<PlayerSlot, Partial<Record<WeaponId, DoctrineKitId>>>>;
 
+// Keep the sub-pickers for this controller's lifetime without writing them to the save.
+const deckPicks = new WeakMap<GameActions, { act: DropInActNumber; boss: BossId | null; phase: number }>();
+
 export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageReady = true }: WeaponSelectOverlayProps) {
   const profile = s.profileV4;
   const settings = profile.settings;
@@ -119,14 +122,22 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline, storageR
   const maxThreat = getMaxSelectableThreatRank(profile);
   const [threatPick, setThreatPick] = useState<number>(() => (s.sortieSelection.kind === 'campaign' ? s.sortieSelection.threatRank : 0));
   const threatRank = Math.min(threatPick, maxThreat);
-  const [dropInAct, setDropInAct] = useState<DropInActNumber>(1);
+  const remembered = deckPicks.get(actions);
+  const [dropInAct, setDropInAct] = useState<DropInActNumber>(() =>
+    remembered && isDropInActUnlocked(profile, remembered.act) ? remembered.act : 1,
+  );
   const unlockedBosses = getUnlockedBossPracticeIds(profile);
-  const [bossPick, setBossPick] = useState<BossId | null>(null);
+  const [bossPick, setBossPick] = useState<BossId | null>(remembered?.boss ?? null);
   const practiceBoss: BossId | null =
     bossPick !== null && unlockedBosses.includes(bossPick) ? bossPick : (unlockedBosses[0] ?? null);
   const phaseCount = practiceBoss === null ? 1 : Math.max(1, Math.min(3, CONTENT_REGISTRY.bosses[practiceBoss].phases.length));
-  const [phasePick, setPhasePick] = useState(1);
+  const [phasePick, setPhasePick] = useState(() => remembered?.boss === practiceBoss ? remembered.phase : 1);
   const practicePhase = Math.min(phasePick, phaseCount) as 1 | 2 | 3;
+  useEffect(() => {
+    // A locked Act can still be previewed, but should never be restored as a launch target.
+    const act = isDropInActUnlocked(profile, dropInAct) ? dropInAct : deckPicks.get(actions)?.act ?? 1;
+    deckPicks.set(actions, { act, boss: practiceBoss, phase: practicePhase });
+  }, [actions, profile, dropInAct, practiceBoss, practicePhase]);
   const [useLastBuild, setUseLastBuild] = useState(false);
   const [kitSel, setKitSel] = useState<KitSel>({ p1: {}, p2: {} });
   const touch = useTouchLayout();

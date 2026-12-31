@@ -5,7 +5,7 @@
   justify-items: center;
   align-items: safe center;
   padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-  background: var(--v8-gun-0);
+  background: var(--bg-1);
   color: var(--v8-cream-hi);
 }
 .fs-room-card {
@@ -21,7 +21,7 @@
   margin: 0;
 }
 .fs-room-card h1 {
-  color: var(--v8-brass-4);
+  color: var(--info);
 }
 .fs-room-card section,
 .fs-room-card form,
@@ -32,7 +32,7 @@
 .fs-room-card section,
 .fs-room-card form {
   padding-top: 12px;
-  border-top: 1px solid var(--v8-gun-3);
+  border-top: 1px solid var(--steel-hi);
 }
 .fs-room-card input,
 .fs-room-card select,
@@ -43,8 +43,8 @@
   padding: 6px 10px;
   max-width: 100%;
   color: var(--v8-cream-hi);
-  background: var(--v8-gun-1);
-  border: 2px outset var(--v8-gun-3);
+  background: var(--surface);
+  border: 2px outset var(--steel-hi);
 }
 .fs-room-card button,
 .fs-room-card summary {
@@ -54,7 +54,7 @@
   opacity: 0.65;
 }
 .fs-room-card .fs-btn-cta {
-  background: var(--v8-brass-4);
+  background: var(--info);
   color: var(--v8-outline);
 }
 .fs-room-row {

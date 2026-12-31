@@ -250,6 +250,40 @@ describe('BUG-73: touch alerts, budgets and Classic wording', () => {
     return { host, show, done: () => { act(() => root.unmount()); host.remove(); } };
   };
 
+  it.each([true, false])('keeps the online partner distinct from local Tempo (slim=%s)', slim => {
+    vi.mocked(useTouchLayout).mockReturnValue(true);
+    media(query => slim && query.includes('max-aspect-ratio'));
+    const online: NonNullable<HudSnapshot['online']> = {
+      code: 'ABCD1234', pilot: 1, campaign: 'core', status: 'playing', connected: [true, true], ready: [null, null],
+      held: [false, false], finished: [false, false], rttMs: 20, reconnectUntil: null, message: '',
+    };
+    const remote = createPilotHudFixture(0, { weaponId: 'wpn_beam', status: 'Alive' });
+    const local = createPilotHudFixture(1, { weaponId: 'wpn_chakram', kineticTempo: 3, status: 'Alive' });
+    const s = createHudFixture({ screen: 'combat', mode: 'coop', online, pilots: [remote, local] });
+    const view = render(s);
+    try {
+      const hud = view.host.querySelector(slim ? '.fs-slim-hud' : '.fs-touch-hud')!;
+      const partner = () => hud.querySelector('.fs-touch-partner');
+      expect(partner()?.textContent).toBe('P1 ACTIVE');
+      expect(hud.querySelector('[aria-label="Kinetic Tempo 3 of 5"]')?.children).toHaveLength(5);
+      expect(hud.querySelectorAll('.fs-touch-tempo .is-on')).toHaveLength(3);
+      view.show({ ...s, pilots: [{ ...remote, status: 'DownedBeacon', beaconRemainingTicks: 121 }, { ...local, kineticTempo: 5 }] });
+      expect(partner()?.textContent).toBe('P1 RESCUE 2.1s');
+      expect(partner()?.getAttribute('role')).toBe('alert');
+      expect(hud.querySelectorAll('.fs-touch-tempo .is-on')).toHaveLength(5);
+      view.show({ ...s, pilots: [{ ...remote, status: 'SittingOut' }, { ...local, kineticTempo: 0 }] });
+      expect(partner()?.textContent).toBe('P1 SITTING OUT');
+      expect(hud.querySelectorAll('.fs-touch-tempo .is-on')).toHaveLength(0);
+      view.show({ ...s, online: { ...online, pilot: 0 } });
+      expect(partner()?.textContent).toBe('P2 ACTIVE');
+      expect(hud.querySelector('.fs-touch-tempo')).toBeNull();
+      view.show({ ...s, mode: 'solo', online: null });
+      expect(partner()).toBeNull();
+    } finally {
+      view.done();
+    }
+  });
+
   it.each([['SlimHud', true], ['TouchHud', false]] as const)('%s shows the degraded-assets alert with audio captions off', (_name, slim) => {
     vi.mocked(useTouchLayout).mockReturnValue(true);
     media((query) => slim && query.includes('max-aspect-ratio'));
@@ -327,11 +361,11 @@ describe('BUG-71: narrow cabinet columns and the relative-steering cursor', () =
     const rules: { readonly media: string; readonly columns: string }[] = [];
     let mediaQuery = '';
     let depth = 0;
-    for (const m of css('styles/v8cabinet.css').matchAll(/([^{}]*)([{}])/g)) {
+    for (const m of css('styles/v8combat.css').matchAll(/([^{}]*)([{}])/g)) {
       const text = m[1]!.trim();
       if (m[2] === '{') {
         if (text.startsWith('@media')) mediaQuery = text;
-        else if (text === '.fs-v8ui .fs-cabinet') rules.push({ media: mediaQuery, columns: '' });
+        else if (text === '.fs-cabinet') rules.push({ media: mediaQuery, columns: '' });
         depth++;
       } else {
         const last = rules.at(-1);

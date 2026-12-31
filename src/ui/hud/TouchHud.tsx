@@ -1,8 +1,8 @@
 // Touch status bar for a single local pilot when the slim portrait-phone HUD does not apply.
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
-import { pIconsRequiredForNextTier } from '@sim/constants';
+import { CHAKRAM_TEMPO_MAX_STACKS, pIconsRequiredForNextTier } from '@sim/constants';
 import { Icon, cx } from '../kit';
-import { WEAPON_HUE, formatCount, medalProgress, pipStates, stageWord } from '../format';
+import { WEAPON_HUE, formatCount, formatSeconds, medalProgress, pilotStatusLabel, pipStates, stageWord } from '../format';
 import { BezelBadges } from './BezelBadges';
 import { GuardPips } from './GuardPips';
 import { formatBombStock } from './activeModule';
@@ -12,15 +12,38 @@ export function resolveSectorName(s: HudSnapshot): string {
   return s.sectorName.length > 0 ? s.sectorName : s.sectorId;
 }
 
+export function PartnerStatus({ pilot }: { pilot: PilotHudSnapshot }) {
+  const rescue = pilot.status === 'DownedBeacon';
+  const { label, tone } = pilotStatusLabel(pilot.status);
+  return (
+    <span className="fs-touch-partner" data-status={pilot.status} data-tone={tone} role={rescue ? 'alert' : 'status'}>
+      <b>P{pilot.pilot + 1}{rescue && ' RESCUE'}</b>{' '}
+      {rescue ? <strong role="timer" aria-live="off">{formatSeconds(pilot.beaconRemainingTicks)}</strong> : <strong>{label}</strong>}
+    </span>
+  );
+}
+
+export function TouchTempo({ pilot }: { pilot: PilotHudSnapshot }) {
+  if (pilot.weaponId !== 'wpn_chakram') return null;
+  const pips = pipStates(pilot.kineticTempo ?? 0, CHAKRAM_TEMPO_MAX_STACKS);
+  return (
+    <span className="fs-touch-tempo" role="img" aria-label={`Kinetic Tempo ${pips.filter(Boolean).length} of ${pips.length}`}>
+      {pips.map((on, i) => <i key={i} className={on ? 'is-on' : undefined} />)}
+    </span>
+  );
+}
+
 export function TouchHud({
   s,
   p1,
+  partner,
   actions,
   modalOpen,
   wingCaption,
 }: {
   readonly s: HudSnapshot;
   readonly p1: PilotHudSnapshot;
+  readonly partner?: PilotHudSnapshot | null;
   readonly actions: GameActions;
   readonly modalOpen: boolean;
   readonly wingCaption: string | null;
@@ -49,6 +72,7 @@ export function TouchHud({
             <span className="fs-touch-sector-name">{sectorName}</span>
           </span>
           <span className={cx('fs-touch-lv', `hue-${WEAPON_HUE[p1.weaponId]}`, isMax && 'is-max')}>
+            <TouchTempo pilot={p1} />
             {isMax ? 'MAX' : `LV${p1.weaponLevel}`}
             {!isMax && <small className="fs-touch-p">{clampedP}/{pNeed}P</small>}
           </span>
@@ -112,6 +136,7 @@ export function TouchHud({
             Pause
           </button>
         </div>
+        {partner && <PartnerStatus pilot={partner} />}
         {wingCaption && (
           <span className="fs-touch-caption" role="status" aria-live="polite">
             {wingCaption}

@@ -1,0 +1,1261 @@
+/* Shot pattern preview */
+.fs-spp { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; }
+.fs-spp-view {
+  position: relative;
+  width: var(--spp-w, 180px);
+  height: var(--spp-h, 240px);
+  max-width: 100%;
+  background: var(--well);
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--line);
+}
+.fs-spp-view > canvas { width: 100%; height: 100%; }
+.fs-spp-reach {
+  position: absolute;
+  right: 4px;
+  translate: 0 -50%;
+  color: var(--hue, var(--cyan));
+  pointer-events: none;
+  white-space: nowrap;
+}
+.fs-spp-lv {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  color: var(--ink);
+  pointer-events: none;
+  z-index: 1;
+}
+.fs-spp-lv.is-tierup {
+  animation: fs-spp-tierup 0.28s steps(3, end);
+}
+@keyframes fs-spp-tierup {
+  0% {
+    transform: scale(1.22);
+    background: var(--hue, var(--cyan));
+    color: #05080c;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ==========================================================================
+   Title — the Flight Deck
+   ========================================================================== */
+
+.fs-frame {
+  position: relative;
+  margin: auto;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+.fs-topbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; min-width: 0; }
+.fs-marquee { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fs-marquee-title {
+  display: flex;
+  gap: 0.22em;
+  margin: 0;
+  font: 700 var(--t-hero)/0.86 var(--font-display);
+  letter-spacing: 0.02em;
+  font-size: clamp(44px, min(7.5vw, 9svh), 112px);
+  filter: drop-shadow(3px 3px 0 #000);
+}
+.fs-topbar-actions { display: flex; gap: 8px; flex: none; }
+
+.fs-title-mode {
+  flex-direction: column;
+}
+.fs-sortie-kicker { margin-left: 4px; }
+.fs-sortie-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.fs-sortie-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.fs-sortie-sub-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fs-sortie-sub-info b { color: var(--ink); }
+.fs-title-mode .fs-coop-warning { flex: 1 1 360px; }
+.fs-title.is-coop .fs-title-mode { box-shadow: inset 0 0 0 1px var(--p2); }
+
+/* Flight Deck Classic 10-Stage Campaign Switcher */
+.fs-campaign-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.fs-root .fs-campaign-pill[data-focused='true'],
+.fs-root .fs-campaign-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.fs-frame.fs-title-frame {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+}
+.fs-deck {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  min-height: 0;
+}
+.fs-wcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  transition: translate 0.12s steps(2, end);
+}
+.fs-wcard.is-blocked { filter: saturate(0.4); }
+.fs-wcard-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fs-wcard-idx {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  font: 700 var(--t-label)/1 var(--font-mono);
+  color: var(--hue, var(--ink));
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+.fs-wcard-titles { display: flex; flex-direction: column; min-width: 0; }
+.fs-wcard-name { margin: 0; font: 700 clamp(18px, 1.7vw, 24px)/0.95 var(--font-display); letter-spacing: 0.04em; color: var(--hue, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-wcard-full { font: 700 var(--t-micro)/1.2 var(--font-mono); letter-spacing: 0.08em; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-wcard.hue-crimson .fs-statbar.tone-crimson { --tone: var(--scarlet); }
+.fs-wcard-preview { flex: 1 1 0; min-height: 112px; }
+.fs-wcard-preview .fs-spp-view { flex: 1 1 0; width: 100%; height: auto; min-height: 0; background: transparent; box-shadow: none; }
+.fs-wcard-preview .fs-spp-view > canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--line);
+}
+.fs-wcard-launch { width: 100%; min-height: calc(34 * var(--u)); font-size: var(--t-label); letter-spacing: 0.14em; }
+
+/* Flight Deck checkpoint row */
+.fs-checkpoint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: rgb(46 229 141 / 0.06);
+  border: 1px solid var(--emerald);
+}
+.fs-checkpoint-tag { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font: 700 var(--t-label)/1.2 var(--font-mono); letter-spacing: 0.1em; color: var(--emerald); }
+.fs-statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 28px; }
+.fs-statusbar .fs-prompt-bar { margin-left: auto; }
+.fs-bezel-badges.is-inline { flex: 1 1 auto; }
+.fs-bezel-badges.is-inline .fs-banner { padding-top: 3px; padding-bottom: 3px; }
+
+/* ---- Flight Deck frame ---- */
+.fs-fd-top-mid { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: center; }
+
+.fs-fd-notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-root .fs-fd-notice-close { min-height: 22px; padding: 2px 6px; }
+
+/* ---- strip (mode · campaign · submode) ---- */
+.fs-root .fs-sub-pill[aria-disabled='true'] { cursor: not-allowed; opacity: 0.55; }
+.fs-root .fs-fd-stepper { gap: 6px; }
+.fs-fd-stepper-value { min-width: 4ch; text-align: center; }
+.fs-root .fs-fd-kit { letter-spacing: 0.04em; }
+.fs-fd-kit-label { margin-left: 4px; }
+.fs-fd-strip [data-focused='true'] { outline: 2px solid var(--focus, var(--cursor)); outline-offset: 1px; }
+
+/* ---- deck ---- */
+.fs-fd-deck.is-dual:focus { outline: none; }
+/* Header: [idx | callsign] over a full-width `CODE · PILLAR` line, so no card truncates at 1280×720
+   (solo or 2P). The P1/P2 cursor tags live in the visual well, never in the title row. */
+.fs-plane-card .fs-wcard-head {
+  grid-template-areas: 'idx name' 'full full';
+}
+
+.fs-wcard-code { font-weight: 700; color: var(--hue, var(--ink)); }
+
+.fs-plane-saved {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  font: 700 11px/1.2 var(--font-mono);
+  color: var(--amber);
+  background: rgb(3 6 10 / 0.85);
+  border: 1px solid var(--amber);
+  pointer-events: none;
+}
+
+.fs-plane-cursor.is-p1 { color: var(--p1); }
+
+.fs-plane-cursor.is-locked { color: #000; }
+.fs-plane-cursor.is-p1.is-locked { background: var(--p1); border-color: var(--p1); }
+.fs-plane-card.is-p1-locked .fs-wcard-launch { background: var(--p1-fill); color: #fff; }
+
+.fs-plane-preview.fs-wcard-preview { min-height: 0; height: 100%; gap: 0; }
+.fs-plane-preview .fs-spp-view { flex: 1 1 0; width: 100%; height: 100%; min-height: 0; }
+
+.fs-plane-threat b { margin-left: auto; color: var(--amber); }
+.fs-plane-threat-cells { display: inline-flex; gap: 2px; }
+
+.fs-plane-kits { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.fs-plane-kit { font: 700 11px/1.2 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-dim); }
+.fs-plane-kit.is-p1 { color: var(--cyan); }
+.fs-title.is-coop .fs-plane-kit.is-p1 { color: var(--p1); }
+.fs-plane-kit.is-p2 { color: var(--p2); }
+.fs-plane-kit.is-last::before { content: '★ '; color: var(--amber); }
+
+/* ---- launch ---- */
+.fs-fd-launch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.fs-root .fs-fd-launch .fs-btn-ghost { min-height: 28px; padding: 3px 10px; }
+.fs-fd-ready { display: inline-flex; gap: 4px; }
+
+.fs-fd-ready-pill.is-p1.is-on { color: #fff; background: var(--p1-fill); border: 1px solid #000; }
+
+.fs-fd-checkpoint { display: inline-flex; align-items: center; gap: 8px; padding-left: 10px; border-left: 1px solid var(--line); }
+.fs-fd-checkpoint .fs-checkpoint-tag { margin-right: 0; font-size: 11px; }
+.fs-root .fs-fd-checkpoint .fs-btn { min-height: 28px; padding: 3px 10px; }
+
+@media (max-height: 800px) {
+  .fs-wcard-preview { min-height: 84px; }
+  .fs-sortie-sub { gap: 4px 8px; }
+  .fs-campaign-strip { gap: 4px 8px; }
+  .fs-marquee-title { font-size: clamp(36px, 7svh, 64px); }
+  .fs-fd-frame .fs-marquee { gap: 2px; }
+  .fs-fd-strip .fs-mode-toggle { min-height: 24px; }
+  .fs-fd-strip .fs-mode-toggle .fs-seg { padding: 2px 9px; }
+}
+@media (max-width: 1100px) {
+  .fs-deck { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fs-frame { min-height: min(100svh - 24px, 940px); }
+}
+@media (max-width: 900px) {
+  .fs-deck { grid-template-columns: 1fr; }
+  .fs-topbar { flex-wrap: wrap; }
+  .fs-wcard-preview { flex: none; height: 200px; }
+  .fs-fd-top-mid { justify-content: flex-start; }
+}
+
+.fs-fd-top-mid { flex: 1 1 0; }
+/* ── Flight Deck (title / plane select): warm arcade cabinet, 100% pixel font, crisp active pills ── */
+.fs-shell { display: grid; place-items: center; overflow: auto; padding: calc(3 * var(--px)) 0; }
+.fs-frame,
+.fs-frame.fs-fd-frame {
+  width: min(100% - calc(12 * var(--px)), calc(624 * var(--px)));
+  height: min(100svh - calc(6 * var(--px)), calc(366 * var(--px)));
+  gap: calc(4 * var(--px));
+  padding: calc(5 * var(--px)) calc(7 * var(--px)) calc(4 * var(--px));
+  border: calc(7 * var(--px)) solid transparent;
+  border-image: url('../../../assets/ui/plate-frame.png') 7 fill / calc(7 * var(--px)) stretch;
+  background: none;
+  box-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 rgb(11 13 26 / 0.85);
+  image-rendering: pixelated;
+}
+/* plate-frame already draws exact --px corner rivets; hide duplicate corner spans */
+.fs-frame-corner { display: none; }
+
+.fs-fd-frame .fs-marquee-title {
+  font: 800 var(--f-lg)/1 var(--font-pixel);
+  letter-spacing: 0.04em;
+  gap: 0.25em;
+  filter: drop-shadow(calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline));
+}
+.fs-marquee-title span:first-child {
+  color: transparent;
+  background-image: linear-gradient(180deg, var(--v8-cream-hi) 0 0.25em, #ffd84d 0.25em 0.55em, #e0821c 0.55em 1em);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.fs-marquee-title span + span {
+  color: transparent;
+  background-image: linear-gradient(180deg, #ffd8c0 0 0.25em, var(--loss) 0.25em 0.55em, var(--danger) 0.55em 1em);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.fs-marquee-kicker {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--info);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-fd-badgecount {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  padding: calc(2 * var(--px)) calc(4 * var(--px));
+  color: var(--cta-hi);
+  background: #2b1f0a;
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-brass-3);
+}
+.fs-fd-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 520px;
+  padding: 2px 2px 2px 8px;
+  color: var(--amber);
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  border: var(--px) solid var(--v8-brass-3);
+  background: #23190a;
+}
+
+/* Mode / campaign / submode strip */
+.fs-title-mode,
+.fs-fd-strip,
+.fs-fd-launch {
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) var(--surface-hi);
+}
+.fs-fd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  min-height: calc(12 * var(--px));
+  gap: calc(2 * var(--px)) calc(4 * var(--px));
+}
+.fs-campaign-strip,
+.fs-sortie-sub { padding-top: calc(2 * var(--px)); border-top: var(--px) solid var(--surface-hi); }
+.fs-mode-toggle { padding: var(--px); }
+.fs-seg {
+  padding: var(--px) calc(4 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--ink-1);
+  background: var(--bg-1);
+  border: var(--px) solid var(--v8-outline);
+  text-shadow: none;
+}
+.fs-seg.on { color: var(--v8-cream-hi); background: var(--v8-red-2); text-shadow: var(--px) var(--px) 0 var(--v8-outline); }
+.fs-seg.is-p2.on { color: var(--v8-p2-4); background: var(--v8-p2-1); text-shadow: var(--px) var(--px) 0 var(--v8-outline); }
+
+/* FIX: Active Flight Deck sortie/campaign/threat pills — crisp dark ink on bright gold, ZERO dark shadow smudge! */
+.fs-root .fs-sortie-pill,
+.fs-root .fs-sub-pill,
+.fs-root .fs-campaign-pill {
+  min-height: calc(12 * var(--px));
+  padding: var(--px) calc(4 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--ink-0);
+  background: var(--surface);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 var(--steel-hi), var(--px) var(--px) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-root .fs-sortie-pill:hover,
+.fs-root .fs-sub-pill:hover { background: var(--surface-hi); }
+.fs-root .fs-sortie-pill.is-active,
+.fs-root .fs-sub-pill.is-active,
+.fs-root .fs-campaign-pill.is-classic.is-active {
+  color: var(--v8-brass-0);
+  background: var(--cta);
+  text-shadow: none;
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--cta-hi),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-brass-2),
+    var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-root .fs-sub-pill.is-hot.is-active {
+  color: var(--v8-cream-hi);
+  background: var(--v8-red-2);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-root .fs-fd-arcade.is-active {
+  color: var(--v8-brass-0);
+  background: var(--frag);
+  text-shadow: none;
+}
+.fs-root .fs-sortie-pill.is-locked,
+.fs-root .fs-sub-pill.is-locked {
+  color: var(--ink-2);
+  background: var(--bg-1);
+  text-shadow: none;
+  box-shadow: inset var(--px) var(--px) 0 var(--surface);
+}
+.fs-sortie-sub-info,
+.fs-fd-hint {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--ink-1);
+}
+
+/* Flight Deck plane cards: riveted warm gunmetal + pixel typography */
+.fs-wcard,
+.fs-plane-card {
+  gap: calc(2 * var(--px));
+  padding: calc(3 * var(--px)) calc(3 * var(--px)) calc(4 * var(--px));
+  background: linear-gradient(180deg, var(--surface) 0, var(--card-surface, #161b26) 75%);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow:
+    inset 0 0 0 var(--px) var(--surface-hi),
+    inset 0 calc(2 * var(--px)) 0 var(--hue, var(--v8-brass-3)),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+}
+.fs-wcard.is-active {
+  box-shadow:
+    inset 0 0 0 var(--px) var(--hue, var(--cta)),
+    inset 0 calc(2 * var(--px)) 0 var(--hue, var(--cta)),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+  translate: 0 calc(-1 * var(--px));
+}
+
+.fs-plane-card .fs-wcard-name {
+  grid-area: name;
+  font: 400 var(--f-md)/1 var(--font-pixel);
+  letter-spacing: 0;
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+
+.fs-plane-preview .fs-spp-view > canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  background: var(--readout-surface, #0d0b0a);
+  box-shadow: 0 0 0 var(--px) var(--v8-outline), 0 0 0 calc(2 * var(--px)) var(--surface-hi);
+}
+.fs-spp-reach,
+.fs-spp-lv {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  padding: var(--px) calc(2 * var(--px));
+  background: rgb(11 13 26 / 0.9);
+  border: var(--px) solid var(--hue, var(--v8-brass-3));
+}
+.fs-spp-lv.is-max {
+  color: var(--action-ink);
+  background: var(--amber);
+  border-color: var(--v8-outline);
+}
+/* 2×2 stat grid: label + value side-by-side so HITBOX / SPEED / SHIELD / BOMBS never ellipsize */
+.fs-plane-stats dt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-3);
+}
+.fs-plane-stats dd {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0;
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  color: var(--v8-cream-hi);
+}
+.fs-plane-stats dd.is-none { color: var(--loss); }
+
+.fs-plane-threat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--ink-1);
+}
+.fs-plane-threat-cell {
+  display: block;
+  width: calc(5 * var(--px));
+  height: calc(5 * var(--px));
+  background: var(--v8-track);
+  border: var(--px) solid var(--surface-hi);
+}
+.fs-plane-threat-cell.is-lit { background: var(--cta); border-color: var(--v8-outline); }
+
+.fs-plane-cursor {
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  background: rgb(3 6 10 / 0.85);
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border-width: var(--px);
+}
+.fs-fd-ready-pill {
+  padding: 3px 7px;
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+  border: 1px dashed var(--line);
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border-width: var(--px);
+}
+
+/* ==========================================================================
+   Fire Sharker v0.8 (tasks g9 + q1, owner decision D12) — Full-Screen Arcade
+   Attract / PRESS START Screen, >=45% Flight Deck Key-Art Banner, Swept-Fin
+   Logo with Dark Scrim Plate, Compact Sortie Bar & Filled Launch Readout
+   ========================================================================== */
+
+/* Integer key-art pixel unit `--art-px`: guarantees 100% viewport fill at pure integer scale
+   across 1280x720 (2x), 1280x800 (2x), 1600x900 (3x), 1920x1080 (3x), and 2560x1440 (4x). */
+:root {
+  --art-px: var(--px);
+}
+@media (min-width: 1400px) and (max-width: 1679px) {
+  :root { --art-px: 3px; }
+}
+
+.fs-shell.fs-title {
+  padding: 0;
+}
+.fs-frame.fs-fd-frame {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 100%;
+  height: 100svh;
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
+  gap: calc(1 * var(--px));
+  padding: calc(1 * var(--px)) calc(4 * var(--px)) calc(1 * var(--px));
+  border-width: calc(2 * var(--px));
+  border-image: url('../../../assets/ui/plate-frame.png') 7 fill / calc(2 * var(--px)) stretch;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+/* Keep all Flight Deck interactive zones cleanly above the hero key-art backdrop */
+.fs-fd-frame > :not(.fs-v8-hero) {
+  position: relative;
+  z-index: 2;
+}
+
+/* ── Layered Hero Key Art stage (exact 1 art px = 1 --art-px integer scale) ── */
+.fs-v8-hero {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #010c1f;
+  image-rendering: pixelated;
+}
+.fs-v8-hero-stage {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(640 * var(--art-px));
+  height: calc(400 * var(--art-px));
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+}
+.fs-v8-layer,
+.fs-v8-planes-img,
+.fs-v8-flame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  max-width: none;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+.fs-v8-layer {
+  width: calc(640 * var(--art-px));
+  height: calc(400 * var(--art-px));
+}
+.fs-v8-layer.is-sea {
+  animation: fs-v8-drift-sea 22s ease-in-out infinite alternate;
+}
+.fs-v8-layer.is-coast {
+  animation: fs-v8-drift-coast 22s ease-in-out infinite alternate;
+}
+.fs-v8-layer.is-smoke {
+  animation: fs-v8-drift-smoke 16s ease-in-out infinite alternate;
+}
+.fs-v8-layer-planes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(640 * var(--art-px));
+  height: calc(220 * var(--art-px));
+  animation: fs-v8-bob-planes 6s ease-in-out infinite alternate;
+}
+/* Co-op Flight Deck adds the 2P input strip, shortening the hero banner; nudge the planes+flame layer
+   on exact integer --art-px steps so the starboard wing clears THREAT CLEARS and the flame stays framed. */
+.fs-flightdeck.is-coop .fs-v8-layer-planes {
+  top: calc(-18 * var(--art-px));
+  left: calc(-28 * var(--art-px));
+}
+.fs-v8-planes-img,
+.fs-v8-flame {
+  width: calc(640 * var(--art-px));
+  height: calc(220 * var(--art-px));
+}
+
+/* Crisp 3-frame pixel-stepped flamethrower flicker (frame 0 stays visible when reduced) */
+.fs-v8-flame.is-f0 { opacity: 1; animation: fs-v8-flame-f0 0.36s steps(1, end) infinite; }
+.fs-v8-flame.is-f1 { opacity: 0; animation: fs-v8-flame-f1 0.36s steps(1, end) infinite; }
+.fs-v8-flame.is-f2 { opacity: 0; animation: fs-v8-flame-f2 0.36s steps(1, end) infinite; }
+
+/* Flight Deck safe-area scrim: completely open across the >=45% header banner, darkens strictly below it */
+.fs-v8-hero-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0,
+    transparent 43svh,
+    rgb(7 11 22 / 0.62) 48svh,
+    rgb(7 11 22 / 0.78) 100%
+  );
+}
+
+/* Vertical sea/coast drift uses the 40px seamless sea headroom (400px vs 360px) so ZERO edge gaps ever show! */
+@keyframes fs-v8-drift-sea {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, calc(-5 * var(--art-px)), 0); }
+}
+@keyframes fs-v8-drift-coast {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, calc(-2 * var(--art-px)), 0); }
+}
+@keyframes fs-v8-drift-smoke {
+  from { transform: translate3d(calc(-4 * var(--art-px)), calc(2 * var(--art-px)), 0); }
+  to { transform: translate3d(calc(5 * var(--art-px)), calc(-3 * var(--art-px)), 0); }
+}
+@keyframes fs-v8-bob-planes {
+  from { transform: translate3d(calc(-2 * var(--art-px)), calc(-2 * var(--art-px)), 0); }
+  to { transform: translate3d(calc(3 * var(--art-px)), calc(2 * var(--art-px)), 0); }
+}
+@keyframes fs-v8-flame-f0 {
+  0%, 33.32% { opacity: 1; }
+  33.33%, 100% { opacity: 0; }
+}
+@keyframes fs-v8-flame-f1 {
+  0%, 33.32% { opacity: 0; }
+  33.33%, 66.65% { opacity: 1; }
+  66.66%, 100% { opacity: 0; }
+}
+@keyframes fs-v8-flame-f2 {
+  0%, 66.65% { opacity: 0; }
+  66.66%, 100% { opacity: 1; }
+}
+
+/* ── Full-Screen Arcade ATTRACT / PRESS START Curtain (q1) ──────────────────── */
+.fs-v8-attract {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  cursor: pointer;
+  background: #010c1f;
+  image-rendering: pixelated;
+  user-select: none;
+}
+.fs-v8-attract-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* At 1600x900 (3x art-px = 1920x1200), nudge stage up gently so dusk horizon, planes, harbor & all 3 warships frame cleanly */
+@media (min-width: 1400px) and (max-width: 1679px) {
+  .fs-v8-attract-art .fs-v8-hero-stage,
+  .fs-v8-hero .fs-v8-hero-stage {
+    top: calc(-6 * var(--art-px));
+  }
+}
+.fs-v8-attract-ui {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: calc(12 * var(--art-px)) calc(18 * var(--art-px)) calc(16 * var(--art-px));
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.fs-v8-attract-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.fs-v8-attract-top .fs-v8-logo-wrap {
+  width: calc(234 * var(--art-px));
+  height: calc(66 * var(--art-px));
+}
+.fs-v8-attract-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(5 * var(--art-px));
+  padding-bottom: calc(2 * var(--art-px));
+}
+.fs-v8-attract-bottom .fs-v8-press-start {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: calc(4 * var(--art-px)) calc(12 * var(--art-px));
+  font: 800 calc(10 * var(--art-px))/1 var(--font-pixel);
+  letter-spacing: 0.12em;
+  color: var(--cta-hi);
+  background: rgb(7 10 22 / 0.90);
+  border: var(--art-px) solid var(--cta);
+  box-shadow:
+    inset var(--art-px) var(--art-px) 0 rgb(255 240 160 / 0.35),
+    0 0 0 var(--art-px) var(--v8-outline),
+    calc(2 * var(--art-px)) calc(2 * var(--art-px)) 0 var(--v8-outline);
+  text-shadow: var(--art-px) var(--art-px) 0 var(--v8-outline);
+}
+.fs-v8-attract-hint {
+  padding: calc(2 * var(--art-px)) calc(6 * var(--art-px));
+  font: 400 calc(8 * var(--art-px))/1 var(--font-compact);
+  letter-spacing: 0.06em;
+  color: var(--v8-cream-hi);
+  background: rgb(7 10 22 / 0.78);
+  border: var(--art-px) solid var(--v8-outline);
+  text-shadow: var(--art-px) var(--art-px) 0 var(--v8-outline);
+}
+.fs-v8-attract-meta {
+  font: 400 calc(8 * var(--art-px))/1 var(--font-compact);
+  letter-spacing: 0.04em;
+  color: var(--info);
+  text-shadow:
+    var(--art-px) var(--art-px) 0 var(--v8-outline),
+    calc(-1 * var(--art-px)) 0 0 var(--v8-outline),
+    0 calc(-1 * var(--art-px)) 0 var(--v8-outline);
+}
+
+/* ── Flight Deck Hero Showcase Header (takes all remaining height >=45% via grid row 1 `1fr`, hero plane 100% inside frame) ── */
+.fs-fd-top {
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: calc(4 * var(--px));
+  row-gap: calc(2 * var(--px));
+  align-items: start;
+  padding: calc(3 * var(--px)) calc(2 * var(--px)) calc(2 * var(--px));
+}
+.fs-fd-top .fs-marquee {
+  flex: none;
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(3 * var(--px));
+}
+.fs-fd-top .fs-topbar-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  gap: calc(3 * var(--px));
+}
+.fs-fd-top .fs-fd-top-mid {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  justify-self: end;
+  align-self: end;
+  justify-content: flex-end;
+  gap: calc(3 * var(--px));
+}
+
+/* Keep semantic <h1> in DOM for accessibility/tests while displaying the crisp pixel-art logotype */
+.fs-fd-frame .fs-marquee:has(.fs-v8-logo-wrap) .fs-marquee-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fs-v8-logo-wrap {
+  position: relative;
+  isolation: isolate;
+  width: calc(234 * var(--px));
+  height: calc(66 * var(--px));
+  flex: none;
+  image-rendering: pixelated;
+}
+/* #15 Rich dark vignette scrim strictly behind the FIRE SHARKER lettering so chrome & orange flame fills pop over busy art */
+.fs-v8-logo-wrap::before {
+  content: '';
+  position: absolute;
+  inset: calc(-8 * var(--px)) calc(-12 * var(--px)) calc(-9 * var(--px)) calc(-12 * var(--px));
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 56% 58% at 48% 54%,
+      rgb(5 8 18 / 0.92) 0%,
+      rgb(5 8 18 / 0.80) 54%,
+      rgb(5 8 18 / 0.42) 78%,
+      transparent 100%
+    );
+}
+.fs-v8-logo-img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+/* Subtle diagonal specular glint sweep masked strictly to the pixel-art logo silhouette */
+.fs-v8-logo-glint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  -webkit-mask-image: var(--v8-logo-mask);
+  mask-image: var(--v8-logo-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  overflow: hidden;
+}
+.fs-v8-logo-glint::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -40%;
+  width: calc(28 * var(--px));
+  background: linear-gradient(
+    90deg,
+    transparent 0,
+    rgb(255 250 240 / 0.16) 28%,
+    rgb(255 250 240 / 0.62) 50%,
+    rgb(255 240 160 / 0.18) 72%,
+    transparent 100%
+  );
+  transform: skewX(-24deg);
+  animation: fs-v8-logo-glint 5.6s linear infinite;
+}
+@keyframes fs-v8-logo-glint {
+  0%, 74% { left: -35%; opacity: 0; }
+  76% { opacity: 1; }
+  94% { left: 120%; opacity: 1; }
+  96%, 100% { left: 120%; opacity: 0; }
+}
+
+.fs-fd-top .fs-marquee-kicker {
+  white-space: nowrap;
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  background: rgb(7 10 22 / 0.86);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) rgb(201 156 70 / 0.42);
+  color: var(--v8-cream-hi);
+}
+.fs-v8-press-start {
+  display: inline-block;
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  font: 800 var(--f-sm)/1 var(--font-pixel);
+  letter-spacing: 0.06em;
+  color: var(--cta-hi);
+  background: rgb(11 13 26 / 0.88);
+  border: var(--px) solid var(--v8-brass-3);
+  box-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  white-space: nowrap;
+  animation: fs-v8-blink 1.2s steps(2, start) infinite;
+}
+@keyframes fs-v8-blink {
+  0%, 62% { opacity: 1; }
+  63%, 100% { opacity: 0.32; }
+}
+
+.fs-fd-top .fs-topbar-actions .fs-btn {
+  min-height: calc(13 * var(--px));
+  padding: calc(1 * var(--px)) calc(4 * var(--px));
+  background: rgb(18 23 34 / 0.92);
+}
+.fs-fd-top .fs-fd-badgecount {
+  background: rgb(28 20 8 / 0.92);
+}
+
+/* ── Compact 2-Row Sortie Strip & Filled Launch Bar (eliminates empty right voids & leaves >=45% for banner) ── */
+.fs-title-mode,
+.fs-fd-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: calc(4 * var(--px));
+  row-gap: calc(1 * var(--px));
+  align-items: center;
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  background: rgb(10 13 22 / 0.90);
+}
+.fs-title.is-coop .fs-fd-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(1 * var(--px));
+}
+.fs-fd-strip .fs-fd-row {
+  min-height: calc(9 * var(--px));
+  gap: calc(1 * var(--px)) calc(3 * var(--px));
+  min-width: 0;
+}
+.fs-fd-strip .fs-campaign-strip {
+  padding-top: 0;
+  padding-left: calc(4 * var(--px));
+  border-top: 0;
+  border-left: var(--px) solid var(--surface-hi);
+}
+.fs-title.is-coop .fs-fd-strip .fs-campaign-strip {
+  padding-left: 0;
+  padding-top: calc(1 * var(--px));
+  border-left: 0;
+  border-top: var(--px) solid var(--surface-hi);
+}
+.fs-fd-strip .fs-coop-warning {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--px) calc(3 * var(--px));
+  gap: calc(2 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fs-fd-strip .fs-coop-warning > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fs-fd-strip .fs-coop-sources { display: none; }
+.fs-fd-strip .fs-sortie-sub {
+  grid-column: 1 / -1;
+  padding-top: calc(1 * var(--px));
+  border-top: var(--px) solid var(--surface-hi);
+}
+.fs-root .fs-fd-strip .fs-sortie-pill,
+.fs-root .fs-fd-strip .fs-sub-pill,
+.fs-root .fs-fd-strip .fs-campaign-pill {
+  min-height: calc(9 * var(--px));
+  padding: var(--px) calc(3 * var(--px));
+}
+
+.fs-fd-launch {
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  gap: calc(3 * var(--px));
+  background: rgb(10 13 22 / 0.92);
+}
+.fs-v8-launch-brief {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3 * var(--px));
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--ink-1);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8-launch-plane {
+  font-weight: 400;
+  color: var(--cta);
+}
+.fs-v8-launch-sep {
+  color: var(--steel-hi);
+}
+.fs-root .fs-fd-go {
+  margin-left: auto;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  min-height: calc(10 * var(--px));
+  padding: var(--px) calc(5 * var(--px));
+}
+
+/* ── Plane-Select Cards: 6-card row at 1280×720 (~206 px each, ZERO internal scroll!) leaving >=45% for the key-art banner ── */
+.fs-fd-deck { align-items: stretch; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: calc(2 * var(--px)); }
+.fs-plane-card {
+  gap: var(--px);
+  padding: calc(1 * var(--px)) calc(2 * var(--px)) calc(1 * var(--px));
+  overflow: hidden;
+  background: linear-gradient(180deg, rgb(32 39 52 / 0.94) 0, rgb(16 20 30 / 0.96) 82%);
+}
+.fs-plane-card > .fs-wcard-head,
+.fs-plane-card > .fs-plane-stats,
+.fs-plane-card > .fs-plane-rule,
+.fs-plane-card > .fs-plane-threat,
+.fs-plane-card > .fs-plane-kits,
+.fs-plane-card > .fs-wcard-launch {
+  flex: none;
+}
+.fs-plane-card .fs-wcard-launch {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  min-height: calc(9 * var(--px));
+  padding: var(--px) calc(3 * var(--px));
+  margin-top: 0;
+}
+.fs-plane-card .fs-wcard-launch[data-focused='true']::after {
+  inset: calc(-1 * var(--px));
+}
+.fs-plane-stats { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--px); }
+.fs-plane-stats > div {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--px);
+  background: var(--readout-surface, #0d0b0a);
+  border: var(--px) solid var(--surface-hi);
+  padding: 0 var(--px);
+  line-height: 1;
+}
+.fs-plane-stats dt,
+.fs-plane-stats dd {
+  font-size: max(11px, calc(7 * var(--px)));
+  line-height: 1;
+}
+.fs-root .fs-plane-rule {
+  align-self: stretch;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  padding: var(--px) var(--px);
+  font-size: max(11px, calc(7 * var(--px)));
+  line-height: 1;
+}
+.fs-plane-card .fs-wcard-full {
+  grid-area: full;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--ink-1);
+  font-size: max(11px, calc(7 * var(--px)));
+}
+.fs-plane-preview .fs-spp-lv {
+  top: 4px;
+  bottom: auto;
+  font-size: max(11px, calc(7 * var(--px)));
+  padding: var(--px);
+}
+
+.fs-plane-cursors {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: inline-flex;
+  gap: 3px;
+  pointer-events: none;
+  z-index: 6;
+}
+.fs-v8-plane-bay {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--hue, var(--cta)) 20%, transparent) 0, transparent 70%),
+    repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.03) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.03) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    #0b0e18;
+  box-shadow:
+    inset 0 0 0 var(--px) var(--surface-hi),
+    0 0 0 var(--px) var(--v8-outline);
+  image-rendering: pixelated;
+}
+.fs-v8-plane-bay.is-active {
+  background:
+    radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--hue, var(--cta)) 32%, transparent) 0, transparent 74%),
+    repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.04) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.04) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    #0e1320;
+  box-shadow:
+    inset 0 0 0 var(--px) color-mix(in srgb, var(--hue, var(--cta)) 75%, var(--surface-hi)),
+    0 0 0 var(--px) var(--v8-outline);
+}
+.fs-v8-plane-sprite {
+  display: block;
+  width: calc(56 * var(--px));
+  height: calc(38 * var(--px));
+  flex: none;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(var(--px) calc(2 * var(--px)) 0 rgb(6 8 16 / 0.75));
+}
+/* In 2P co-op when both pilots highlight the same card, keep total spread <= 6 art px (±3 art px) so both 56x38 portraits fit unclipped inside the 62-art-px bay on exact integer --px coordinates */
+.fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-primary {
+  position: relative;
+  z-index: 2;
+  transform: translate(calc(-3 * var(--px)), 0);
+}
+.fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-wingman-p2 {
+  position: absolute;
+  z-index: 1;
+  transform: translate(calc(3 * var(--px)), 0);
+  opacity: 0.92;
+}
+
+.fs-fd-frame .fs-statusbar {
+  min-height: 22px;
+  flex: none;
+  padding: var(--px) calc(3 * var(--px));
+  background: rgb(10 12 20 / 0.88);
+  border: var(--px) solid var(--v8-outline);
+}
+.fs-fd-frame .fs-prompt-bar {
+  min-height: calc(9 * var(--px));
+}
+
+/* ── Reduced-motion & reduced-flash: freeze EVERY title attract animation cleanly to static ── */
+[data-reduced-flash='on'] .fs-v8-layer,
+[data-reduced-flash='on'] .fs-v8-layer-planes,
+[data-reduced-flash='on'] .fs-v8-flame,
+[data-reduced-flash='on'] .fs-v8-logo-glint::after,
+[data-reduced-flash='on'] .fs-v8-press-start {
+  animation: none !important;
+}
+[data-reduced-flash='on'] .fs-v8-flame.is-f0 { opacity: 1 !important; }
+[data-reduced-flash='on'] .fs-v8-flame.is-f1,
+[data-reduced-flash='on'] .fs-v8-flame.is-f2 { opacity: 0 !important; }
+[data-reduced-flash='on'] .fs-v8-logo-glint::after { opacity: 0 !important; }
+[data-reduced-flash='on'] .fs-v8-press-start { opacity: 1 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-v8-layer,
+  .fs-v8-layer-planes,
+  .fs-v8-flame,
+  .fs-v8-logo-glint::after,
+  .fs-v8-press-start {
+    animation: none !important;
+  }
+  .fs-v8-flame.is-f0 { opacity: 1 !important; }
+  .fs-v8-flame.is-f1,
+  .fs-v8-flame.is-f2 { opacity: 0 !important; }
+  .fs-v8-logo-glint::after { opacity: 0 !important; }
+  .fs-v8-press-start { opacity: 1 !important; }
+}
+
+/* ── #12 Flight Deck: REACH tag cleanly in card header row 1, full-width title + role on row 2 ── */
+.fs-plane-card .fs-spp-reach { display: none; }
+.fs-plane-card .fs-wcard-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: calc(2 * var(--px));
+  row-gap: var(--px);
+}
+.fs-plane-card .fs-wcard-idx {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border: var(--px) solid var(--surface-hi);
+  background: var(--readout-surface, #0d0b0a);
+  grid-column: 1;
+  grid-row: 1;
+  min-width: calc(11 * var(--px));
+  height: calc(9 * var(--px));
+}
+.fs-v8-reach-tag {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  padding: var(--px) calc(2 * var(--px));
+  color: var(--hue, var(--info));
+  background: var(--readout-surface, #0b0e18);
+  border: var(--px) solid color-mix(in srgb, var(--hue, var(--v8-brass-3)) 72%, var(--v8-outline));
+  box-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  white-space: nowrap;
+}
+.fs-plane-card .fs-wcard-titles {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--px);
+  min-width: 0;
+}
+.fs-plane-visual {
+  position: relative;
+  /* clearance for the preview's REACH tag, which straddles the reach line (half above at 100% reach) */
+  display: grid;
+  flex: none;
+  margin-top: 0;
+  height: calc(39 * var(--px));
+  min-height: calc(39 * var(--px));
+  grid-template-columns: minmax(calc(58 * var(--px)), 1fr) calc(33 * var(--px));
+  gap: calc(2 * var(--px));
+}
+/* #13 Flight Deck 2P cyan-steel cursors & ready pills */
+.fs-plane-cursor.is-p2 {
+  color: var(--v8-p2-3);
+  border-color: var(--p2-c);
+  background: rgb(14 36 56 / 0.92);
+}
+.fs-plane-cursor.is-p2.is-locked {
+  color: var(--v8-p2-4);
+  background: var(--v8-p2-1);
+  border-color: var(--v8-p2-3);
+}
+.fs-fd-ready-pill.is-p2.is-on {
+  border: 1px solid #000;
+  color: var(--v8-p2-4);
+  background: var(--v8-p2-1);
+  border-color: var(--v8-p2-3);
+}
+.fs-plane-card.has-p2 {
+  box-shadow:
+    inset 0 0 0 calc(2 * var(--px)) var(--p2-c),
+    inset 0 calc(2 * var(--px)) 0 var(--hue, var(--v8-p2-3)),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+}
+.fs-plane-card.has-p1.has-p2 {
+  /* Split 2-art-px ring (1px P1 outer + 1px P2 inner) fits strictly inside the 2px card padding with zero text overlap */
+  box-shadow:
+    inset 0 0 0 var(--px) var(--p1-c),
+    inset 0 0 0 calc(2 * var(--px)) var(--p2-c),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+}

@@ -29,6 +29,7 @@ export const DEBRIEF_ENDING_URLS: Readonly<Record<DebriefEndingKind, string>> = 
 export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
   readonly actions: GameActions;
+  readonly confirmDebounceMs?: number;
 }
 
 function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; readonly sub: string; readonly tone: 'emerald' | 'crimson' | 'amber' } {
@@ -169,7 +170,13 @@ function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly
   );
 }
 
-export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
+export function DebriefOverlay({ snapshot: s, actions, confirmDebounceMs = 250 }: DebriefOverlayProps) {
+  const [confirmBlocked, setConfirmBlocked] = useState(confirmDebounceMs > 0);
+  useEffect(() => {
+    if (!confirmBlocked) return;
+    const timer = window.setTimeout(() => setConfirmBlocked(false), confirmDebounceMs);
+    return () => window.clearTimeout(timer);
+  }, [confirmBlocked, confirmDebounceMs]);
   const { containerRef, onConfirm } = useClickOnConfirm();
   const d = s.debrief;
   useModalFocusTrap(containerRef, d !== null);
@@ -218,7 +225,15 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
       aria-modal="true"
       aria-labelledby="debrief-title"
       data-testid="debrief-overlay"
+      aria-disabled={confirmBlocked || undefined}
       onPointerDown={() => setSkip(true)}
+      onClickCapture={(event) => {
+        // Covers native clicks, taps and the virtual cursor’s synthesized click.
+        if (confirmBlocked) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
     >
       <div className="fs-modal-card fs-deck-card is-wide fs-debrief">
         <header

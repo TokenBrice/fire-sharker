@@ -1,6 +1,6 @@
 /* Portrait, single-grip combat. The camera inset and the rail share space
    vertically. Never add the two heights together. */
-.fs-v8ui .fs-cabinet[data-slim] {
+.fs-cabinet[data-slim] {
   --rail: clamp(28px, min(9.63vw, 4.13dvh), 53px);
   --cut: env(safe-area-inset-top, 0px);
   --edge: max(var(--rail), var(--cut));
@@ -12,11 +12,11 @@
   display: block;
   padding: 0;
   overflow: hidden;
-  background: #0c1522;
+  background: var(--touch-surface, #0c1522);
   isolation: isolate;
   overscroll-behavior: none;
 }
-.fs-v8ui .fs-cabinet[data-slim] :is(.fs-stage, .fs-touch-stick-zone) {
+.fs-cabinet[data-slim] :is(.fs-stage, .fs-touch-stick-zone) {
   position: absolute;
   inset: var(--edge) 0 0;
   height: auto;
@@ -29,12 +29,12 @@
   background: none;
   box-shadow: none;
 }
-.fs-v8ui .fs-cabinet[data-slim] .fs-stage { grid-area: auto; z-index: 0; }
-.fs-v8ui .fs-cabinet[data-slim] .fs-well { grid-template: minmax(0,1fr) / minmax(0,1fr); }
-.fs-v8ui .fs-cabinet[data-slim] .fs-playfield { border: none; box-shadow: none; }
-.fs-v8ui .fs-cabinet[data-slim] .fs-playfield-frame::before,
-.fs-v8ui .fs-cabinet[data-slim] .fs-playfield-frame::after { display: none; }
-.fs-v8ui .fs-cabinet[data-slim] .fs-boss-strip {
+.fs-cabinet[data-slim] .fs-stage { grid-area: auto; z-index: 0; }
+.fs-cabinet[data-slim] .fs-well { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.fs-cabinet[data-slim] .fs-playfield { border: none; box-shadow: none; }
+.fs-cabinet[data-slim] .fs-playfield-frame::before,
+.fs-cabinet[data-slim] .fs-playfield-frame::after { display: none; }
+.fs-cabinet[data-slim] .fs-boss-strip {
   top: calc(var(--cut) + var(--rail) - var(--edge));
   padding-inline-end: 12px;
 }
@@ -47,8 +47,8 @@
   display: flex;
   padding: 0 max(44px, 11.3vw) 0 env(safe-area-inset-left);
   pointer-events: none;
-  color: #eef7ff;
-  background: linear-gradient(#081524ed, #081525cd);
+  color: var(--touch-ink, #eef7ff);
+  background: linear-gradient(var(--touch-surface, #081524ed), var(--touch-surface, #081525cd));
   box-shadow: inset 0 -1px #daa355b0;
   font: clamp(12px, 4.25vw, 19px)/1 var(--font-compact);
   transition: opacity 110ms linear;
@@ -60,7 +60,9 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.fs-slim-readouts > span {
+.fs-slim-readouts .fs-slim-supplies { display: contents; }
+.fs-slim-readouts > span,
+.fs-slim-supplies > span {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -70,21 +72,22 @@
   box-shadow: inset -1px 0 #ffffff26;
 }
 .fs-slim-readouts img { width: clamp(13px,4.3vw,20px); image-rendering: pixelated; }
-.fs-slim-score { color: #afc6d8; font-size: clamp(11px,3.5vw,16px); }
-.fs-slim-score b { font: clamp(14px,5.1vw,23px)/1 var(--font-compact); color: #ffcf69; }
+.fs-slim-score { color: var(--touch-muted, #afc6d8); font-size: clamp(11px,3.5vw,16px); }
+.fs-slim-score b { font: clamp(14px,5.1vw,23px)/1 var(--font-compact); color: var(--touch-warn, #ffcf69); }
 .fs-slim-score[data-long=true] { flex-direction: column; gap: 1px; }
 .fs-slim-score[data-long=true] b { font-size: clamp(11px,3.5vw,16px); }
 .fs-slim-readouts .fs-touch-shield-pips { gap: 2px; margin: 0 2px; }
 .fs-slim-readouts .fs-touch-pip { width: 7px; height: 7px; }
 .fs-slim-readouts .fs-touch-cap-track { width: 6.7vw; flex: none; height: 6px; }
-.fs-slim-readouts .fs-touch-cap-fill { background: #7fe4f0; }
-.fs-slim-readouts [data-locked=true] { border-color: #ff7a88; }
-.fs-slim-readouts [data-locked=true] .fs-touch-cap-fill { background: #ff7a88; }
-.fs-slim-readouts .fs-slim-level { flex-direction: column; gap: 1px; color: #81e9ff; font-size: clamp(11px,3.85vw,17px); }
-.fs-slim-level span { color: #e0edfc; font-size: clamp(11px,3.45vw,15px); }
+.fs-slim-readouts .fs-touch-cap-fill { background: var(--touch-info, #7fe4f0); }
+.fs-slim-readouts [data-locked=true] { border-color: var(--touch-danger, #ff7a88); }
+.fs-slim-readouts [data-locked=true] .fs-touch-cap-fill { background: var(--touch-danger, #ff7a88); }
+.fs-slim-readouts .fs-slim-level { flex-direction: column; gap: 1px; color: var(--touch-info, #81e9ff); font-size: clamp(11px,3.85vw,17px); }
+.fs-slim-level > span:not(.fs-slim-tier) { color: var(--touch-ink, #e0edfc); font-size: clamp(11px,3.45vw,15px); }
+.fs-slim-tier { display: inline-flex; align-items: center; gap: 2px; }
 .fs-slim-level span:empty { display: none; }
-.fs-slim-stock { color: #ffc4a9; }
-.fs-slim-medals { color: #ffdb85; }
+.fs-slim-stock { color: var(--touch-warn, #ffc4a9); }
+.fs-slim-medals { color: var(--touch-warn, #ffdb85); }
 .fs-slim-hud .fs-slim-pause {
   position: absolute;
   top: 0;
@@ -93,7 +96,7 @@
   touch-action: manipulation;
   background: transparent;
   border: 0;
-  color: #fff2c7;
+  color: var(--touch-ink, #fff2c7);
   width: max(44px, 11.3vw);
   height: max(44px, var(--rail));
   padding: 0;
@@ -106,7 +109,7 @@
   position: absolute;
   inset: 0 0 auto;
   height: calc(var(--rail) - 1px);
-  background: #1c2d40cc;
+  background: var(--touch-surface, #1c2d40cc);
   z-index: -1;
 }
 .fs-slim-pause > * { margin-top: calc((var(--rail) - 22px) / 2); }
@@ -124,7 +127,7 @@
 .fs-slim-hud:is([data-near=threat],[data-near=plane]) { opacity: .48; transition: none; }
 
 /* A gesture owns its pointer until lift, even after crossing a button. */
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-stick-zone { grid-area: auto; z-index: 1; overflow: hidden; }
+.fs-cabinet[data-slim] .fs-touch-stick-zone { grid-area: auto; z-index: 1; overflow: hidden; }
 .fs-cabinet[data-slim] .fs-touch-stick[data-active=false] { visibility: hidden; }
 .fs-cabinet[data-slim] .fs-touch-stick[data-active=true] {
   width: clamp(96px, 29vw, 126px);
@@ -139,7 +142,7 @@
 }
 .fs-cabinet[data-slim] .fs-touch-stick-knob {
   width: 38%;
-  border: 2px solid #ffdb90;
+  border: 2px solid var(--touch-warn, #ffdb90);
   color: transparent;
   background: #ffd67655;
   box-shadow: none;
@@ -147,7 +150,7 @@
 .fs-cabinet[data-slim] .fs-touch-stick-tick { display: none; }
 .fs-cabinet[data-slim] .fs-touch-stick-dir { opacity: .6; }
 
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-actions {
+.fs-cabinet[data-slim] .fs-touch-actions {
   position: absolute;
   z-index: 2;
   grid-area: auto;
@@ -158,7 +161,7 @@
   padding: 0;
   pointer-events: none;
 }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn {
+.fs-cabinet[data-slim] .fs-touch-btn {
   position: absolute;
   right: 0;
   bottom: 3.7vw;
@@ -168,8 +171,8 @@
   min-height: 0;
   border-radius: 50%;
   border: 1.5px solid var(--accent);
-  color: #fff7e6;
-  background: #071927a6;
+  color: var(--touch-ink, #fff7e6);
+  background: var(--touch-surface, #071927a6);
   box-shadow: 0 0 0 1.5px #060e1bbb, inset 0 0 0 2.5px #020f1b50, inset 0 0 0 3.5px #caeaff41;
   text-shadow: 0 1px 2px #07101d,1px 0 1px #07101d;
   padding: 0;
@@ -183,28 +186,52 @@
 .fs-cabinet[data-slim] .fs-touch-btn-sub { color: var(--accent); font-size: clamp(11px,3.25vw,14px); }
 .fs-cabinet[data-slim] .fs-touch-btn.is-boost .fs-touch-btn-sub { gap: 1px; }
 .fs-cabinet[data-slim] .fs-touch-btn.is-boost img { width: 12px; height: 12px; }
-.fs-v8ui .fs-cabinet[data-slim] .is-bomb { --accent: #ff9979; background: #301321a6; }
-.fs-v8ui .fs-cabinet[data-slim] .is-focus { --accent: #8edbff; right: var(--pitch); bottom: 0; }
-.fs-v8ui .fs-cabinet[data-slim] .is-fire { --accent: #ffdc70; right: var(--pitch); bottom: var(--pitch); }
-.fs-v8ui .fs-cabinet[data-slim] .is-boost { --accent: #9dfba0; bottom: calc(var(--pitch) + 3.7vw); }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn[aria-disabled=true] { opacity: .5; pointer-events: none; }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],[data-active=true],:active) {
+.fs-cabinet[data-slim] .is-bomb { --accent: var(--touch-danger, #ff9979); background: var(--touch-surface, #301321a6); }
+.fs-cabinet[data-slim] .is-focus { --accent: var(--touch-info, #8edbff); right: var(--pitch); bottom: 0; }
+.fs-cabinet[data-slim] .is-fire { --accent: var(--touch-warn, #ffdc70); right: var(--pitch); bottom: var(--pitch); }
+.fs-cabinet[data-slim] .is-boost { --accent: var(--touch-ok, #9dfba0); bottom: calc(var(--pitch) + 3.7vw); }
+.fs-cabinet[data-slim] .fs-touch-btn[aria-disabled=true] { opacity: .5; pointer-events: none; }
+.fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],[data-active=true],:active) {
   opacity: .94;
   background: color-mix(in srgb,var(--accent) 73%,transparent);
   color: #081727;
   text-shadow: none;
 }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],[data-active=true],:active) .fs-touch-btn-sub { color: inherit; }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) {
+.fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],[data-active=true],:active) .fs-touch-btn-sub { color: inherit; }
+.fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) {
   transition: none;
   background: transparent;
-  color: #fff7e6;
+  color: var(--touch-ink, #fff7e6);
   box-shadow: none;
   text-shadow: none;
   opacity: .27;
 }
-.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) .fs-touch-btn-sub { color: var(--accent); }
+.fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) .fs-touch-btn-sub { color: var(--accent); }
 .fs-cabinet[data-slim] .fs-touch-btn[data-near=plane] > span { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn, .fs-slim-hud { transition: none; }
+  .fs-cabinet[data-slim] .fs-touch-btn, .fs-slim-hud { transition: none; }
 }
+
+/* Online flight shares the rail between two pilots. Stack stock and medals
+   inside one cell, keeping the original rail and Pause hit target intact. */
+.is-online .fs-slim-readouts > span {
+  gap: 2px;
+  padding-inline: 1px;
+  font-size: clamp(11px, min(3.4vw, var(--rail) / 2 - 1px), 16px);
+}
+.is-online .fs-slim-readouts .fs-slim-supplies,
+.is-online .fs-slim-readouts .fs-touch-partner {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-block: 0;
+}
+.is-online .fs-slim-supplies > span {
+  flex: none;
+  padding: 0;
+  gap: 2px;
+  box-shadow: none;
+}
+.is-online .fs-slim-supplies img { width: 1em; height: 1em; object-fit: contain; }
+.is-online .fs-slim-status .fs-guard-pips { gap: 2px; }
+.is-online .fs-slim-status .fs-touch-cap-track { width: 4vw; }

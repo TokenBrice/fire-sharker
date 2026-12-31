@@ -49,11 +49,6 @@ import {
 
 const CSS_PATH = resolve(__dirname, '../../src/ui/styles/refitBay.css');
 const CSS = readFileSync(CSS_PATH, 'utf8');
-/** The shipped cabinet skin's Refit Bay rules, which win over `refitBay.css` wherever both declare a property. */
-const V8_REFIT_CSS = (readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .match(/[^{}]*\.fs-rb[^{}]*\{[^{}]*\}/g) ?? []).join('\n');
-
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
@@ -250,7 +245,7 @@ describe('Refit Bay height budget (1280×720)', () => {
   it('CSS enforces font-size ≥ 11px on every declaration and clips overflow', () => {
     const sizes: number[] = [];
     const decl = /(?:^|[;{\s])font(-size)?\s*:\s*([^;}]+)/g;
-    for (const [, longhand, raw] of `${CSS}\n${V8_REFIT_CSS}`.matchAll(decl)) {
+    for (const [, longhand, raw] of CSS.matchAll(decl)) {
       const value = raw!.trim();
       if (longhand === undefined && value.startsWith('inherit')) continue;
       const px = /(\d+(?:\.\d+)?)px/.exec(value);
@@ -637,6 +632,26 @@ describe('asymmetric 2P per-pane navigation', () => {
     expect(disconnected.p1.hint).toBe('INPUT DISCONNECTED · RECONNECT PAD');
   });
 
+  it('2P keyboard Tab then Enter confirms only the focused pilot, including rapid traversal', () => {
+    const { c, onDraftAction } = mount(
+      offerOf(overhaulStep('wpn_spread'), overhaulStep('wpn_flamer')),
+      [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])],
+    );
+    for (let i = 0; i < 4; i++) tap('Tab');
+    expect(document.activeElement).toBe(q(c, 'refit-card-p2-0'));
+    // The native focus move can precede the React commit for the virtual cursor.
+    act(() => {
+      tap('Tab');
+      tap('Enter');
+    });
+    expect(onDraftAction.mock.calls).toEqual([[1, 'pick_1']]);
+    tap('Tab');
+    tap('Tab');
+    expect(document.activeElement).toBe(q(c, 'refit-card-p1-0'));
+    tap('Enter');
+    expect(onDraftAction.mock.calls).toEqual([[1, 'pick_1'], [0, 'pick_0']]);
+  });
+
   it('P1 navigates the SWAP drawer while P2 picks an Overhaul card (independent inputs)', () => {
     const offer = offerOf(swapStep('sys_focus_knife_edge', 2), overhaulStep('wpn_flamer'));
     const { c, onDraftAction } = mount(offer, [pilotInput('wpn_spread', SHRIKE_FULL), pilotInput('wpn_flamer', [])]);
@@ -961,12 +976,10 @@ describe('Phase 4 Refit Bay polish (debounce, 4-way nav, per-bay SWAP pairing, 0
     expect(q(c, 'refit-bay')!.getAttribute('data-modality')).toBe('pointer');
     act(() => resetInputModality());
 
-    const v8Css = readFileSync(resolve(__dirname, '../../src/ui/styles/v8cabinet.css'), 'utf8');
     expect(CSS).not.toMatch(/^\.fs-rb-card:hover/m);
-    expect(v8Css).not.toMatch(/\.fs-v8ui \.fs-rb-card:hover/);
-    expect(v8Css).toContain(".fs-v8ui .fs-rb[data-modality='pointer'] .fs-rb-card:hover");
-    expect(v8Css).toMatch(/\.fs-v8ui \.fs-root \.fs-rb \.has-cursor\s*\{[^}]*outline-color:\s*var\(--rb-cursor\);[^}]*outline-offset:\s*calc\(-1 \* var\(--px\)\)/);
-    expect(v8Css).toContain('.fs-v8ui .fs-rb-hint.is-p1 { color: #ff7a70; }');
+    expect(CSS).toContain(".fs-rb[data-modality='pointer'] .fs-rb-card:hover");
+    expect(CSS).toMatch(/\.fs-root \.fs-rb \.has-cursor\s*\{[^}]*outline-color:\s*var\(--rb-cursor\);[^}]*outline-offset:\s*calc\(-1 \* var\(--px\)\)/);
+    expect(CSS).toContain('.fs-rb-hint.is-p1 { color: var(--p1-bright); }');
   });
 });
 

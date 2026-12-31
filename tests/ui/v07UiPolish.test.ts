@@ -37,9 +37,10 @@ import { createDebriefFixture, createHudFixture, createMockActions, createPilotH
 const RETIRED = /salvage|hangar|\bpoms?\b|boon|hammer|mirror|liver(?:y|ies)|contract|blueprint|retrofit/i;
 
 const STYLES_DIR = resolve(__dirname, '../../src/ui/styles');
-const ARCADE_CSS = readFileSync(resolve(STYLES_DIR, 'arcade.css'), 'utf8');
+const DECK_CSS = readFileSync(resolve(STYLES_DIR, 'v8deck.css'), 'utf8');
+const COMBAT_CSS = readFileSync(resolve(STYLES_DIR, 'v8combat.css'), 'utf8');
 const REFIT_CSS = readFileSync(resolve(STYLES_DIR, 'refitBay.css'), 'utf8');
-const V8_CSS = readFileSync(resolve(STYLES_DIR, 'v8cabinet.css'), 'utf8');
+const CHROME_CSS = readFileSync(resolve(STYLES_DIR, 'v8chrome.css'), 'utf8');
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -306,8 +307,8 @@ describe('stylesheets', () => {
     return out;
   };
 
-  it('every literal px font size is ≥ 11 px (arcade.css + refitBay.css + v8cabinet.css)', () => {
-    const sizes = [...pxFonts(ARCADE_CSS), ...pxFonts(REFIT_CSS), ...pxFonts(V8_CSS)];
+  it('every literal px font size is ≥ 11 px across all cabinet areas', () => {
+    const sizes = [...pxFonts(DECK_CSS), ...pxFonts(COMBAT_CSS), ...pxFonts(REFIT_CSS), ...pxFonts(CHROME_CSS)];
     expect(sizes.length).toBeGreaterThan(50);
     expect(sizes.filter((n) => n < 11)).toEqual([]);
   });
@@ -316,13 +317,13 @@ describe('stylesheets', () => {
     const tokens = readFileSync(resolve(STYLES_DIR, 'tokens.css'), 'utf8');
     expect(tokens).toMatch(/--t-micro:\s*11px;/);
     expect(tokens).toMatch(/--cobalt:\s*#4294ff;/);
-    expect(ARCADE_CSS).toMatch(/grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-    expect(V8_CSS).toMatch(/\.fs-v8ui \.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt,\s*#4294ff\)/);
-    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-fd-deck\s*\{[^}]*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
+    expect(DECK_CSS).toMatch(/grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
+    expect(CHROME_CSS).toMatch(/\.hue-cobalt\s*\{[^}]*--hue:\s*var\(--cobalt,\s*#4294ff\)/);
+    expect(DECK_CSS).toMatch(/\.fs-fd-deck\s*\{[^}]*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
   });
 
   it('no dead Hangar-era selectors survive', () => {
-    for (const css of [ARCADE_CSS, REFIT_CSS]) {
+    for (const css of [DECK_CSS, REFIT_CSS, COMBAT_CSS, CHROME_CSS]) {
       const selectors = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+(?=\{)/g) ?? [];
       const bad = selectors.filter((sel) =>
         /\.(?:fs-)?(?:hangar|salvage|pom|hammer|sponsor|bp-|blueprint|exchange|funnel|currency|cost|xp\b|evo-card|airframe-card|tier-cell|vbar|budget|retrofit|rf-)/.test(sel),
@@ -514,9 +515,9 @@ describe('Debrief build summary', () => {
   });
 
   it('build row keeps the CSS-driven 2-column chip grid beside the score column', () => {
-    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-debrief-build \.fs-run-pilot \.fs-build-chips \{[^}]*repeat\(2/);
-    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-debrief-build\.is-coop \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(V8_CSS).toMatch(/\.fs-v8ui \.fs-debrief-body \{[^}]*grid-template-areas:\s*'stats side' 'build side'/);
+    expect(CHROME_CSS).toMatch(/\.fs-debrief-build \.fs-run-pilot \.fs-build-chips \{[^}]*repeat\(2/);
+    expect(CHROME_CSS).toMatch(/\.fs-debrief-build\.is-coop \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(CHROME_CSS).toMatch(/\.fs-debrief-body \{[^}]*grid-template-areas:\s*'stats side' 'build side'/);
   });
 });
 

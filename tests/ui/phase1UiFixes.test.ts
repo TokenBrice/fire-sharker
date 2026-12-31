@@ -143,7 +143,7 @@ describe('Refit Bay (solo)', () => {
 describe('debrief', () => {
   it('RETRY restarts the last launch through restartSortie (never a bare startSortie)', () => {
     const actions = createMockActions();
-    const c = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: createDebriefFixture() }), actions }));
+    const c = mount(createElement(DebriefOverlay, { confirmDebounceMs: 0, snapshot: createHudFixture({ screen: 'combat', debrief: createDebriefFixture() }), actions }));
     expect(q(c, 'debrief-again')?.textContent).toContain('RETRY');
     click(c, 'debrief-again');
     expect(actions.restartSortie).toHaveBeenCalledTimes(1);

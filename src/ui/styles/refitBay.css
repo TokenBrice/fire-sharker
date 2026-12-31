@@ -1,7 +1,7 @@
 /* ==========================================================================
    Fire Sharker v0.7 — Combined Refit Bay (DraftPickerOverlay)
    16-bit military-arcade console: dark steel plates, hard 1px rules, crisp
-   cursor rings. P1 Crimson #ff4d5a / P2 Amber #ffb833, Capstone gold rim.
+   cursor rings. P1 crimson / P2 cyan, Capstone gold rim.
 
    GEOMETRY CONTRACT — every `--rb-*` pixel height below mirrors
    `refitModel.REFIT_LAYOUT_PX` / `SWAP_DRAWER_PX` 1:1 (parity pinned by
@@ -11,8 +11,6 @@
    ========================================================================== */
 
 .fs-rb-backdrop {
-  --rb-gold: #ffd25e;
-
   /* Mirrors REFIT_LAYOUT_PX (px) */
   --rb-modal-pad: 12px;
   --rb-header: 40px;
@@ -42,6 +40,23 @@
   place-items: center;
   padding: 16px;
   overflow: hidden;
+  --rb-px: 2px;
+  --rb-steel-0: var(--bg-1);
+  --rb-steel-1: var(--surface-lo);
+  --rb-steel-2: var(--surface);
+  --rb-steel-3: var(--card-hover, #364052);
+  --rb-rule: var(--surface-hi);
+  --rb-rule-hi: var(--v8-brass-3);
+  --rb-ink-0: var(--ink-0);
+  --rb-ink-1: var(--ink-1);
+  --rb-ink-2: var(--ink-2);
+  --rb-lock: var(--lock);
+  --rb-gold: var(--trophy);
+  --rb-p1: var(--p1-c);
+  --rb-p2: var(--p2-bright);
+  --rb-gain: var(--gain);
+  --rb-loss: var(--loss);
+  background: repeating-conic-gradient(rgb(11 13 26 / 0.9) 0 25%, rgb(17 21 30 / 0.72) 0 50%) 0 0 / calc(2 * var(--px)) calc(2 * var(--px));
 }
 
 .fs-rb {
@@ -52,9 +67,24 @@
   width: min(1180px, 100%);
   height: var(--rb-height, auto);
   max-height: calc(100svh - 32px);
-  /* 1px border is part of the modal-pad budget (box-sizing: border-box). */
+  /* 2px border is part of the modal-pad budget (box-sizing: border-box). */
   overflow: hidden;
   color: var(--rb-ink-0);
+  padding: calc(var(--rb-modal-pad) - 2px) 16px;
+  font-family: var(--font-compact);
+  background:
+    var(--v8-rivet) 6px 6px / 8px 8px no-repeat,
+    var(--v8-rivet) calc(100% - 6px) 6px / 8px 8px no-repeat,
+    var(--v8-rivet) 6px calc(100% - 6px) / 8px 8px no-repeat,
+    var(--v8-rivet) calc(100% - 6px) calc(100% - 6px) / 8px 8px no-repeat,
+    linear-gradient(180deg, var(--card-surface, #2b3242), var(--bg-2));
+  border: 2px solid var(--v8-outline);
+  box-shadow:
+    inset 0 0 0 2px var(--steel-hi),
+    inset 2px 2px 0 2px var(--v8-gun-4),
+    inset 0 0 0 4px var(--v8-outline),
+    4px 4px 0 rgb(11 13 26 / 0.85);
+  image-rendering: pixelated;
 }
 .fs-rb.is-solo { width: min(980px, 100%); }
 .fs-rb *,
@@ -74,6 +104,9 @@
 .fs-rb-title {
   margin: 0;
   white-space: nowrap;
+  font: 800 20px/1 var(--font-pixel);
+  letter-spacing: 0.06em;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
 }
 .fs-rb-stepper {
   display: flex;
@@ -88,6 +121,11 @@
 .fs-rb-step-chip {
   padding: 4px 8px;
   white-space: nowrap;
+  font: 400 16px/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--rb-ink-1);
+  background: var(--bg-1);
+  border: 2px solid var(--surface-hi);
 }
 .fs-rb-step-dot { width: 8px; height: 8px; box-shadow: 0 0 0 1px #000; }
 .fs-rb-step-dot.is-p1 { background: var(--rb-p1); }
@@ -110,6 +148,7 @@
   flex-direction: column;
   gap: var(--rb-pane-gap);
   overflow: hidden;
+  background-color: var(--readout-surface, rgb(15 12 10 / 0.55));
 }
 .fs-rb-pane-head {
   flex: none;
@@ -123,18 +162,28 @@
 }
 .fs-rb-pane.is-p1 .fs-rb-pane-head { border-left-color: var(--rb-p1); }
 .fs-rb-pane.is-p2 .fs-rb-pane-head { border-left-color: var(--rb-p2); }
-.fs-rb-tag { letter-spacing: 0.06em; }
+.fs-rb-tag { letter-spacing: 0.06em; font: 400 16px/1 var(--font-compact); }
 .fs-rb-tag.is-p1 { color: var(--rb-p1); }
 .fs-rb-tag.is-p2 { color: var(--rb-p2); }
-.fs-rb-plane { letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; }
+.fs-rb-plane {
+  letter-spacing: 0.08em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 16px/1 var(--font-compact);
+  color: var(--v8-cream-hi);
+}
 .fs-rb-progress,
-.fs-rb-bays { letter-spacing: 0.06em; }
+.fs-rb-bays {
+  letter-spacing: 0.06em;
+  font: 400 16px/1 var(--font-compact);
+  color: var(--info);
+}
 .fs-rb-progress { margin-left: auto; }
 
 /* ---------- Cards ---------- */
 .fs-rb-cards { flex: none; display: flex; flex-direction: column; gap: var(--rb-card-gap); }
-.fs-rb.is-solo .fs-rb-cards { flex-direction: row; height: var(--rb-card-1p); }
-.fs-rb.is-solo .fs-rb-cards > .fs-rb-card { flex: 1 1 0; min-width: 0; height: var(--rb-card-1p); }
+.fs-rb.is-solo .fs-rb-cards { flex-direction: row; height: var(--rb-card-1p); gap: 4px; }
+.fs-rb.is-solo .fs-rb-card { flex: 1 1 0; min-width: 0; height: var(--rb-card-1p); }
 
 .fs-rb-card {
   position: relative;
@@ -152,10 +201,13 @@
   font: inherit;
   outline: none;
   transition: border-color 60ms steps(2);
+  border: 2px solid var(--surface-hi);
+  background: var(--card-surface, #161b26);
+  box-shadow: inset 0 0 0 2px var(--v8-outline), 2px 2px 0 var(--v8-outline);
 }
 .fs-rb-card:focus-visible { border-color: var(--rb-lock); }
 
-/* Cursor rings (P1 crimson / P2 amber), shared across cards, reroll, bays and drawer buttons. */
+/* Cursor rings (P1 crimson / P2 cyan), shared across cards, reroll, bays and drawer buttons. */
 .fs-rb .has-cursor { outline: 2px solid var(--rb-cursor); outline-offset: -2px; }
 .fs-rb .cursor-p1 { --rb-cursor: var(--rb-p1); }
 .fs-rb .cursor-p2 { --rb-cursor: var(--rb-p2); }
@@ -175,9 +227,13 @@
   align-items: center;
   height: 16px;
   padding: 0 6px;
+  font: 400 16px/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-0);
+  background: var(--info);
 }
 .fs-rb-pips { display: inline-flex; gap: 3px; }
-.fs-rb-rank { letter-spacing: 0.08em; }
+.fs-rb-rank { letter-spacing: 0.08em; font: 400 16px/1 var(--font-compact); color: var(--rb-ink-1); }
 .fs-rb-next { font: 400 16px/1 var(--font-compact); color: var(--rb-ink-0); }
 .fs-rb-next > span { color: var(--rb-lock); }
 .fs-rb-card-top .fs-rb-next { margin-left: auto; }
@@ -187,14 +243,19 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font: 400 16px/16px var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-cream-hi);
 }
-.fs-rb-card-sub { letter-spacing: 0.02em; }
+.fs-rb-card-sub { letter-spacing: 0.02em; font: 400 16px/16px var(--font-compact); color: var(--info); }
 .fs-rb-card-sum {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+  font: 400 16px/16px var(--font-compact);
+  color: var(--rb-ink-1);
 }
 .fs-rb.is-solo .fs-rb-card-sum { -webkit-line-clamp: 4; line-clamp: 4; }
 .fs-rb-card-replaces { font: 700 11px/14px var(--font-mono); color: var(--rb-lock); letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -203,7 +264,7 @@
 .fs-rb-pair-warning { color: var(--rb-loss); }
 .fs-rb-card-body { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
 .fs-rb-card-body.is-row { flex-direction: row; align-items: flex-start; gap: 10px; }
-.fs-rb-card-body.is-row .fs-rb-card-sum { min-width: 0; }
+.fs-rb-card-body.is-row .fs-rb-card-sum { min-width: 0; flex: 0 1 auto; }
 .fs-rb-stats { flex: none; display: flex; flex-direction: column; gap: 5px; width: 200px; }
 .fs-rb.is-solo .fs-rb-stats { width: 100%; }
 .fs-rb-stats .fs-statbar { grid-template-columns: 66px minmax(0, 1fr) 44px; gap: 6px; }
@@ -239,6 +300,7 @@
   letter-spacing: 0.18em;
   border: 1px dashed var(--rb-rule-hi);
   background: var(--rb-steel-1);
+  font: 800 20px/1 var(--font-pixel);
 }
 .fs-rb-banner.is-ready { color: var(--rb-gain); border-color: color-mix(in srgb, var(--rb-gain) 55%, #000); }
 .fs-rb-banner.is-benched { color: var(--rb-ink-2); }
@@ -268,6 +330,7 @@
   border: 1px solid var(--rb-rule);
   white-space: nowrap;
   overflow: hidden;
+  padding: 0 9px;
 }
 .fs-rb-swap-label { font: 700 11px/1 var(--font-mono); color: var(--rb-ink-1); }
 .fs-rb-swap-name { font: 700 15px/18px var(--font-display); overflow: hidden; text-overflow: ellipsis; }
@@ -294,6 +357,8 @@
   cursor: pointer;
   font: inherit;
   outline: none;
+  gap: 2px;
+  padding: 3px 5px;
 }
 .fs-rb[data-modality='pointer'] .fs-rb-bay:hover:not(:disabled) { background: var(--rb-steel-3); border-color: var(--rb-rule-hi); }
 .fs-rb-bay:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
@@ -355,4 +420,230 @@
 @media (prefers-reduced-motion: reduce) {
   .fs-rb-card,
   .fs-rb .has-cursor { transition: none; }
+}
+
+/* Scale fixed-height Refit Bay cleanly onto the exact 1080p (3px) and 1440p (4px) pixel grids */
+@media (min-height: 1000px) and (min-width: 1680px) {
+  .fs-rb { transform: scale(1.5); transform-origin: center; }
+}
+@media (min-height: 1360px) and (min-width: 2200px) {
+  .fs-rb { transform: scale(2); transform-origin: center; }
+}
+.fs-rb-head { position: relative; border-bottom-color: transparent; }
+.fs-rb-head::after { height: 6px; bottom: 0; background-size: 16px 16px; box-shadow: 0 0 0 2px var(--v8-outline); }
+
+.fs-rb-step-arrow { font: 400 16px/1 var(--font-compact); color: var(--v8-brass-3); }
+
+.fs-rb-step.is-active .fs-rb-step-chip {
+  color: var(--v8-brass-0);
+  background: var(--cta);
+  border-color: var(--v8-outline);
+  box-shadow: inset 2px 2px 0 var(--cta-hi);
+}
+.fs-rb-step.is-done .fs-rb-step-chip {
+  color: var(--gain);
+  border-color: var(--ok);
+}
+
+.fs-rb-pane-head {
+  background: linear-gradient(180deg, var(--surface-hi) 0 50%, var(--surface) 50% 100%);
+  border-left-width: 4px;
+  box-shadow: inset 0 -2px 0 var(--v8-outline);
+}
+
+.fs-rb[data-modality='pointer'] .fs-rb-card:hover { border-color: var(--v8-brass-3); background: var(--card-hover, #202736); }
+.fs-root .fs-rb .has-cursor { outline-color: var(--rb-cursor); outline-offset: calc(-1 * var(--px)); }
+.fs-root .fs-rb .has-cursor::after { display: none; }
+.fs-rb-hint.is-p1 { color: var(--p1-bright); }
+.fs-rb-pane-head,
+.fs-rb-swap-in { align-items: center; line-height: 1; }
+.fs-rb-card.is-capstone {
+  border-color: var(--cta);
+  box-shadow: inset 0 0 0 2px var(--v8-outline), inset 0 0 0 4px rgb(242 196 44 / 0.35), 2px 2px 0 var(--v8-outline);
+}
+/* Warm arcade category & family badges (zero cold purple/neon cyan!) */
+
+.fs-rb-badge.is-family { background: var(--frag); color: var(--v8-brass-0); }
+.fs-rb-badge.is-capstone { background: var(--cta); color: var(--v8-brass-0); }
+.fs-rb-badge.cat-hull { background: #8cb8d8; color: var(--bg-1); }
+.fs-rb-badge.cat-active { background: var(--info); color: var(--v8-brass-0); }
+.fs-rb-badge.cat-warhead { background: var(--loss); color: var(--v8-brass-0); }
+.fs-rb-badge.cat-focus { background: var(--gain); color: var(--bg-1); }
+.fs-rb-badge.cat-tactical { background: var(--ink-1); color: var(--bg-1); }
+.fs-rb-pips i { width: 10px; height: 10px; background: var(--v8-track); box-shadow: inset 0 0 0 2px var(--v8-outline); }
+.fs-rb-pips i.is-on { background: var(--cta); }
+
+.fs-rb-prim { font: 400 16px/1 var(--font-compact); color: var(--info); }
+
+.fs-rb-reroll,
+.fs-rb-swap-btn {
+  font: 400 16px/1 var(--font-compact);
+  letter-spacing: 0;
+  border: 2px solid var(--v8-outline);
+  background: linear-gradient(180deg, var(--surface-hi) 0 50%, var(--surface) 50% 100%);
+  box-shadow: inset 2px 2px 0 var(--steel-hi), 2px 2px 0 var(--v8-outline);
+}
+
+.fs-rb-benched-badge,
+.fs-rb-benched-why,
+.fs-rb-swap-label,
+.fs-rb-swap-name,
+.fs-rb-swap-hint,
+.fs-rb-bay-num,
+.fs-rb-bay-name,
+.fs-rb-bay-loss,
+.fs-rb-swap-warn,
+.fs-rb-hint {
+  font-family: var(--font-compact);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.fs-rb-stats .fs-statbar-label,
+.fs-rb-stats .fs-statbar-value { font: 400 16px/1 var(--font-compact); }
+
+/* ── §5.5 Refit Bay: 28×28 bespoke pixel-art Overhaul / Module icons (56px = exact 2× @720p, 3× @1080p, 4× @1440p) ── */
+.fs-v8-rb-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.fs-v8-rb-icon {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
+  image-rendering: pixelated;
+}
+.fs-v8-rb-icon.is-capstone {
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
+}
+.fs-v8-rb-icon > img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  image-rendering: pixelated;
+}
+.fs-v8-rb-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.fs-v8-rb-delta {
+  flex: none;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 2px solid var(--surface);
+}
+.fs-v8-rb-delta .fs-statbar {
+  grid-template-columns: 60px minmax(0, 1fr) 48px;
+  gap: 6px;
+}
+.fs-v8-rb-delta .fs-statbar-label,
+.fs-v8-rb-delta .fs-statbar-value {
+  font: 400 16px/1 var(--font-compact);
+}
+/* 2P cards are 96px tall: tighten vertical pad 8px->6px so the crisp 56×56 (exact 2×/3×/4×) icon never clips */
+.fs-rb.is-coop .fs-rb-card {
+  padding: 6px 10px;
+}
+.fs-rb.is-coop .fs-v8-rb-icon {
+  width: 56px;
+  height: 56px;
+}
+.fs-rb.is-coop .fs-v8-rb-delta { display: none; }
+
+.fs-rb.is-solo .fs-rb-card-body {
+  flex: 1 1 0;
+  justify-content: space-between;
+}
+/* Bespoke 16×16 mini module icons in SWAP drawer rendered at 32×32 (exact 2× @720p, 3× @1080p, 4× @1440p; preserves 306px drawer contract) */
+.fs-v8-rb-swap-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
+  image-rendering: pixelated;
+}
+.fs-v8-rb-swap-icon > img,
+.fs-v8-rb-bay-icon {
+  display: block;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.fs-rb.is-solo .fs-rb-swap-grid {
+  column-gap: 8px;
+}
+.fs-rb.is-coop .fs-rb-swap-in {
+  gap: 5px;
+  padding: 0 5px;
+}
+.fs-rb.is-coop .fs-rb-swap-grid {
+  column-gap: 4px;
+}
+/* Card text fit (tests/e2e/refitTextFit.spec.ts): no slot may cut its text.
+   - Solo Capstone top row: FAMILY + pips + RANK III + CAPSTONE + primitive overflowed the 288 px card and cut the
+     primitive label; the pips and the CAPSTONE badge already say rank III, so the rank text yields.
+   - 2P Module card: the REPLACES line sat 8 px below the 96 px card under a 2-line summary; drop the copy gaps
+     and fit its 11 px text in a 12 px line.
+   - 2P SWAP header: the incoming Module name wraps onto a second line (44 px row) instead of "AFTERBURNER THR…". */
+.fs-rb.is-solo .fs-rb-card-top { gap: 6px; }
+.fs-rb.is-solo .fs-rb-card.is-capstone .fs-rb-rank { display: none; }
+.fs-rb.is-coop .fs-rb-card.is-module .fs-v8-rb-copy { gap: 0; }
+.fs-rb.is-coop .fs-rb-card-replaces { line-height: 12px; }
+.fs-rb.is-coop .fs-rb-swap-name {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 18px;
+}
+
+.fs-rb-bay-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  flex: none;
+}
+.fs-rb-bay-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.fs-rb-bay-meta .fs-rb-bay-num {
+  line-height: 11px;
+  white-space: nowrap;
+}
+.fs-rb-bay-meta .fs-rb-badge {
+  display: block;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 3px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

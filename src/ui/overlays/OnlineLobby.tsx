@@ -17,7 +17,7 @@ type Props = {
   back(): void;
 };
 
-type Control = 'campaign' | 'create' | 'code' | 'join' | 'copy' | 'qr' | 'aircraft' | 'ready' | 'back';
+type Control = 'campaign' | 'create' | 'code' | 'join' | 'copy' | 'qr' | 'aircraft' | 'ready' | 'back' | 'stay' | 'leave';
 type Item = (control: Control, disabled?: boolean) => FocusNavItemProps;
 
 /** Invite link for `code` on this page. Sandboxed and file pages have an opaque origin, so `href` is the base. */
@@ -96,15 +96,23 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
 
   const showJoinCreate = (!room || room.status === 'ended') && available;
   const showLobby = room?.status === 'lobby';
+  const connected = showLobby && room.connected[1 - room.pilot];
+  const [leaveCode, setLeaveCode] = useState<string | null>(null);
+  const confirming = connected && leaveCode === room.code;
+  const requestLeave = () => connected ? setLeaveCode(room.code) : back();
+  useEffect(() => {
+    if (!connected || leaveCode !== room?.code) setLeaveCode(null);
+  }, [connected, room?.code, leaveCode]);
   const showInvite = showLobby && room.pilot === 0;
   const mountedControls = useMemo<readonly Control[]>(() => {
+    if (confirming) return ['stay', 'leave'];
     const list: Control[] = [];
     if (showJoinCreate) list.push('campaign', 'create', 'code', 'join');
     if (showInvite) list.push('copy', 'qr');
     if (showLobby) list.push('aircraft', 'ready');
     list.push('back');
     return list;
-  }, [showJoinCreate, showInvite, showLobby]);
+  }, [confirming, showJoinCreate, showInvite, showLobby]);
 
   const indexOf = (control: Control): number => mountedControls.indexOf(control);
   const initialControl: Control = showJoinCreate ? (invite ? 'join' : 'create') : showLobby && !localReady ? 'ready' : 'back';
@@ -114,7 +122,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
     itemCount: mountedControls.length,
     initialIndex: initial,
     onConfirm,
-    onCancel: back,
+    onCancel: confirming ? () => setLeaveCode(null) : requestLeave,
     onAdjust(index, dir) {
       const control = mountedControls[index];
       if (control === 'campaign') setCampaign(campaign === 'core' ? 'classic' : 'core');
@@ -166,6 +174,10 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
   useEffect(() => setPending(false), [room?.code]);
 
   useEffect(() => {
+    if (confirming) {
+      setFocusedIndex(indexOf('stay'));
+      return;
+    }
     if (room?.status !== 'lobby') setPending(false);
     const backIdx = indexOf('back');
     if (room?.status === 'connecting' || (room?.status === 'lobby' && localReady)) {
@@ -177,7 +189,20 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
       setFocusedIndex(initial);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on room state & mounted layout
-  }, [room?.status, localReady, initial, mountedControls, setFocusedIndex]);
+  }, [confirming, room?.status, localReady, initial, mountedControls, setFocusedIndex]);
+
+  if (confirming) {
+    return (
+      <main className="fs-room-screen" ref={containerRef}>
+        <article className="fs-room-card fs-deck-card" role="alertdialog" aria-labelledby="leave-room-title">
+          <h1 id="leave-room-title">Leave room?</h1>
+          <p>Your wingmate is connected. Leaving will end the room for both pilots.</p>
+          <button {...item('stay')} type="button" onClick={() => setLeaveCode(null)}>Stay in room</button>
+          <button {...item('leave')} type="button" onClick={back}>Leave room</button>
+        </article>
+      </main>
+    );
+  }
 
   const join = () => {
     const valid = /^[0-9A-F]{8}$/.test(code.trim());
@@ -276,7 +301,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
             </section>
           </>
         )}
-        <button {...item('back')} type="button" onClick={back}>{room && room.status !== 'ended' ? 'Leave room' : 'Back to Flight Deck'}</button>
+        <button {...item('back')} type="button" onClick={requestLeave}>{room && room.status !== 'ended' ? 'Leave room' : 'Back to Flight Deck'}</button>
       </article>
     </main>
   );

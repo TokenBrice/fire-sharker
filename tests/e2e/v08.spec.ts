@@ -2,7 +2,7 @@
  * Fire Sharker v0.8 — Phase 6 Default-Look E2E Verification.
  *
  * Boots the production bundle with NO query string and verifies that:
- *  - v0.8 UI skin (`fs-v8ui`), hero Flight Deck, CRT settings row, and automated attract-skip are active
+ *  - v0.8 cabinet chrome, hero Flight Deck, CRT settings row, and automated attract-skip are active
  *  - v0.8 lazy sprite packs and stage tile terrain are active on both Classic (`classic_s1`, `classic_s2`)
  *    and Core (`sec_1_emerald_foothills`) with ZERO unaliased legacy sprite lookups on gameplay layers L1–L6
  *  - VRAM stays inside the default lazy-pack sentinels (`atlas <= 40 MB`, `total <= 56 MB`, plan §4 hard cap 64/128 MB)
@@ -37,7 +37,7 @@ const MAX_TOTAL_VRAM_BYTES = 56 * 1024 * 1024;
 const BOOT_TO_PLAYABLE_CI_BOUND_MS = 5_000;
 
 test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
-  test('v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, fs-v8ui, zero legacy lookups, VRAM <= 40/56 MB, non-blank Classic S2 & Core S1', async ({
+  test('v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, cabinet chrome, zero legacy lookups, VRAM <= 40/56 MB, non-blank Classic S2 & Core S1', async ({
     page,
   }, testInfo) => {
     const collectors = await attachStrictCollectors(page);
@@ -52,9 +52,10 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     // Attract screen must stay automatically skipped under Playwright automation.
     await expect(page.getByTestId('v8-attract-screen')).toHaveCount(0);
 
-    // Document root carries `fs-v8ui` by default, and v0.8 Flight Deck art + CRT settings row are active.
-    const hasV8RootClass = await page.evaluate(() => document.documentElement.classList.contains('fs-v8ui'));
-    expect(hasV8RootClass, 'documentElement carries fs-v8ui class by default').toBe(true);
+    // Chrome and deck styles are present before the first combat import.
+    await expect(page.getByTestId('flight-deck')).toHaveCSS('--px', '2px');
+    const columns = await page.locator('.fs-fd-deck').evaluate(el => getComputedStyle(el).gridTemplateColumns);
+    expect(columns.split(' ')).toHaveLength(6);
     await expect(page.getByTestId('v8-title-hero')).toBeVisible();
     await expect(page.getByTestId('v8-title-logo')).toBeVisible();
 

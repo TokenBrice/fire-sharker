@@ -409,10 +409,11 @@ export function useModalFocusTrap(containerRef: RefObject<HTMLElement | null>, e
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const root = containerRef.current;
       if (!root) return;
-      // A Tab-focused button may belong to a different virtual cursor, or none at all.
+      // Native Tab focus is synchronous. The virtual cursor can belong to another
+      // pilot or still reflect the previous card until React commits the focus update.
       const button = document.activeElement;
       if ((e.key === 'Enter' || e.key === ' ') && button instanceof HTMLButtonElement &&
-          root.contains(button) && button.matches('[data-confirm-focused]:not([data-focused="false"])')) {
+          root.contains(button) && button.matches('[data-confirm-focused]')) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.repeat) button.click();

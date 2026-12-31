@@ -1,9 +1,9 @@
-// v0.8 task h1 (D12): flag-gated shaded pixel lettering, floating banner views and the UI skin switch.
+// v0.8 task h1 (D12): shaded pixel lettering and floating banner views.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { measureText, rasterizeText, v8ShadeTones, V8_SHADE_SPLIT } from '@render/pixelFont';
 import { ArcadeBannerSystem, V8_BANNER_SLIDE_TICKS, v8FloatingBanner } from '@render/arcadeBanners';
 import { V04_PRESENTATION } from '@render/palette';
-import { applyV8UiRootClass, V8_UI_ROOT_CLASS } from '../../src/ui/v8ui';
+import { readFileSync } from 'node:fs';
 
 const px = (r: { width: number; rgba: Uint8ClampedArray }, x: number, y: number): number => {
   const i = (y * r.width + x) * 4;
@@ -64,11 +64,8 @@ describe('v0.8 floating banners (h1)', () => {
   });
 });
 
-describe('v0.8 UI skin (h1)', () => {
-  it('applies the root class unconditionally', () => {
-    const classes = new Set<string>();
-    const fake = { classList: { add: (c: string) => classes.add(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } as unknown as Element;
-    applyV8UiRootClass(fake);
-    expect(classes.has(V8_UI_ROOT_CLASS)).toBe(true);
-  });
+it('shares shaded lettering between cabinet chrome and combat headings', () => {
+  const chrome = readFileSync('src/ui/styles/v8chrome.css', 'utf8');
+  expect(chrome).toMatch(/\.fs-boss-name,\s*\.fs-hud-banner-head\s*\{[^}]*background-clip: text/);
+  expect(readFileSync('src/ui/styles/v8combat.css', 'utf8')).toMatch(/\.fs-boss-name\s*\{[^}]*--sh-mid:/);
 });
