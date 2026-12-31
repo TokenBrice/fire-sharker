@@ -1,5 +1,6 @@
 import { FX_SCALE, PLAYFIELD_H_PX, PLAYFIELD_W_PX } from '@sim/constants';
-import { enemyOnAirLayer, nextLiveBullet, type HazardSlot } from '@sim/state/pools';
+import { enemyOnAirLayer, nextLiveBullet } from '@sim/state/poolQueries';
+import type { HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import { computeCapsuleBeamEndpoints } from '@render/simGeometry';
 import type { TouchZone } from './hudStore';

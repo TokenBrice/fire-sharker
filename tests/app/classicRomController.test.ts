@@ -48,7 +48,23 @@ interface ControllerInternals {
 }
 
 function internalsOf(c: GameController): ControllerInternals {
-  return c as unknown as ControllerInternals;
+  // Keep live reads across launch, resume and return to the Flight Deck.
+  const host = c as unknown as Pick<ControllerInternals, 'audio' | 'commitSectorCheckpoint' | 'stepWorldOnce' | 'handleSortieEnd'> & {
+    readonly run: { runId: string };
+    readonly saves: Pick<ControllerInternals, 'storageQueue' | 'profileWriteQueue' | 'settlePromise' | 'checkpoint'>;
+  };
+  const { saves } = host;
+  return {
+    audio: host.audio,
+    get runId() { return host.run.runId; },
+    get checkpoint() { return saves.checkpoint; },
+    get storageQueue() { return saves.storageQueue; },
+    get profileWriteQueue() { return saves.profileWriteQueue; },
+    get settlePromise() { return saves.settlePromise; },
+    commitSectorCheckpoint: world => host.commitSectorCheckpoint(world),
+    stepWorldOnce: (world, p1, p2) => host.stepWorldOnce(world, p1, p2),
+    handleSortieEnd: outcome => host.handleSortieEnd(outcome),
+  };
 }
 
 const dbg = () => window.__FIRE_SHARKER__!;

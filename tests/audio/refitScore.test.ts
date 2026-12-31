@@ -55,7 +55,7 @@ async function launch(options: DirectCombatOptions = {}) {
   await game.init();
   const host = game as unknown as {
     audio: AudioEngine;
-    renderer: PixiRenderer;
+    display: { renderer: PixiRenderer };
     storageQueue: Promise<void>;
     loop: { stop(): void; isPaused(): boolean };
     onStep(): void;
@@ -68,7 +68,7 @@ async function launch(options: DirectCombatOptions = {}) {
   const seq = host.audio.sequencer;
   const prepare = vi.fn<() => void | Promise<void>>();
   const error = vi.fn<() => SectorLoadError | null>(() => null);
-  host.renderer = {
+  host.display.renderer = {
     prepareSector: prepare, getLastSectorLoadError: error, resetVfx() {}, onSimTick() {}, dispose() {},
   } as unknown as PixiRenderer;
   window.__FIRE_SHARKER__!.startDirectCombat({ maxSectorIndex: 9, seed: 7, ...options });

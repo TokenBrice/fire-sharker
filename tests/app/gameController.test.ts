@@ -39,6 +39,13 @@ import type { PixiRenderer } from '@render/renderer';
 import { CombatOverlays } from '@ui/overlays/CombatOverlays';
 
 interface ControllerInternals {
+  readonly display: {
+    raiseSectorLoadError(error: unknown): void;
+    finishSectorPrewarm(id: string): void;
+    probeStaleDeploy(): Promise<void>;
+  };
+  setScopedStorageWarning(scope: string, message: string): void;
+  paused: boolean;
   maxMedalChainBps: number;
   sectorClears: { sectorId: CampaignSectorId; ticks: number }[];
   lastReplay: { inputs: number[] } | null;
@@ -66,7 +73,56 @@ interface ControllerInternals {
 }
 
 function internalsOf(c: GameController): ControllerInternals {
-  return c as unknown as ControllerInternals;
+  // Keep live reads across launch, resume and return to the Flight Deck.
+  type Services = Pick<ControllerInternals,
+    'audio' | 'loop' | 'inputPoller' | 'commitSectorCheckpoint' | 'stepWorldOnce' | 'handleSortieEnd' | 'playScreenMusic'
+  >;
+  const host = c as unknown as Services & {
+    readonly run: Pick<ControllerInternals, 'runId' | 'paused' | 'maxMedalChainBps' | 'sectorClears' | 'lastReplay'> & {
+      readonly lastLaunch: { spec: LaunchRunSpecV4 } | null;
+    };
+    readonly saves: Pick<ControllerInternals,
+      'storageQueue' | 'profileWriteQueue' | 'settlePromise' | 'checkpoint' | 'storage' | 'pendingFailedSettlements' |
+      'lostLeaseRunId' | 'flushPendingStorage' | 'setScopedStorageWarning'
+    >;
+    readonly display: ControllerInternals['display'] & Pick<ControllerInternals, 'renderer' | 'preparingSector' | 'preparedSectorId'>;
+    readonly projection: Pick<ControllerInternals, 'bossHud'>;
+  };
+  const { saves } = host;
+  return {
+    audio: host.audio,
+    display: host.display,
+    setScopedStorageWarning: (scope, message) => saves.setScopedStorageWarning(scope, message),
+    get paused() { return host.run.paused; },
+    set paused(value) { host.run.paused = value; },
+    get runId() { return host.run.runId; },
+    get checkpoint() { return saves.checkpoint; },
+    get storageQueue() { return saves.storageQueue; },
+    get profileWriteQueue() { return saves.profileWriteQueue; },
+    get settlePromise() { return saves.settlePromise; },
+    commitSectorCheckpoint: world => host.commitSectorCheckpoint(world),
+    stepWorldOnce: (world, p1, p2) => host.stepWorldOnce(world, p1, p2),
+    handleSortieEnd: outcome => host.handleSortieEnd(outcome),
+    loop: host.loop,
+    inputPoller: host.inputPoller,
+    playScreenMusic: () => host.playScreenMusic(),
+    get maxMedalChainBps() { return host.run.maxMedalChainBps; },
+    set maxMedalChainBps(value) { host.run.maxMedalChainBps = value; },
+    get sectorClears() { return host.run.sectorClears; },
+    set sectorClears(value) { host.run.sectorClears = value; },
+    get lastReplay() { return host.run.lastReplay; },
+    get activeLaunchSpec() { return host.run.lastLaunch?.spec ?? null; },
+    get storage() { return saves.storage; },
+    get pendingFailedSettlements() { return saves.pendingFailedSettlements; },
+    get lostLeaseRunId() { return saves.lostLeaseRunId; },
+    set checkpoint(value) { saves.checkpoint = value; },
+    flushPendingStorage: () => saves.flushPendingStorage(),
+    get renderer() { return host.display.renderer; },
+    set renderer(value) { host.display.renderer = value; },
+    get preparedSectorId() { return host.display.preparedSectorId; },
+    get preparingSector() { return host.display.preparingSector; },
+    bossHud: world => host.projection.bossHud(world),
+  };
 }
 
 function makePad(index: number): GamepadLike {
@@ -2211,9 +2267,9 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('reports the final tick and unsigned simulation hash to the relay', async () => {
-    const { internal, world } = await bootWithBankedCheckpoint();
+    const { c, internal, world } = await bootWithBankedCheckpoint();
     const finished = vi.fn();
-    Object.assign(internal, { online: { finished, close: vi.fn(), view: { pilot: 1 } } });
+    Object.assign(c, { online: { finished, close: vi.fn(), view: { pilot: 1 } } });
     const hash = computeStateHash(world);
     await internal.handleSortieEnd('victory');
     expect(finished).toHaveBeenCalledWith(world.tick, hash >>> 0);
@@ -2315,7 +2371,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal.loop.isPaused()).toBe(true);
     c.setPaused(false);
     const hold = vi.fn();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, false], finished: [false, false] } } });
+    Object.assign(c, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, false], finished: [false, false] } } });
     change(true);
     expect(internal.loop.isPaused()).toBe(true);
     expect(dbg().getSnapshot().paused).toBe(false);
@@ -2325,7 +2381,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(dbg().getSnapshot().webglContextLost).toBe(false);
     // A pre-existing hold (e.g. pause/blur before GPU loss) must not be lifted by context restore.
     hold.mockClear();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, true], finished: [false, false] } } });
+    Object.assign(c, { online: { close: vi.fn(), hold, view: { pilot: 1, held: [false, true], finished: [false, false] } } });
     change(true);
     change(false);
     expect(hold).not.toHaveBeenCalled();
@@ -2461,7 +2517,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       pilot: 0, held: [true, false], finished: [false, false], connected: [true, true],
       status: 'playing', message: '', rttMs: null, reconnectUntil: null,
     };
-    Object.assign(c, { paused: true, online: { close: vi.fn(), hold: vi.fn(), view } });
+    internalsOf(c).paused = true;
+    Object.assign(c, { online: { close: vi.fn(), hold: vi.fn(), view } });
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
@@ -2784,7 +2841,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     //    and ONLY pilot 1's practice build (never overwriting partner's plane snapshot).
     const c2 = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const int2 = internalsOf(c2);
-    (int2 as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: () => void; finished: () => void; close: () => void } }).online = {
+    (c2 as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: () => void; finished: () => void; close: () => void } }).online = {
       view: { pilot: 1, finished: [false, false], held: [false, false], campaign: 'core' },
       hold: vi.fn(),
       finished: vi.fn(),
@@ -3015,13 +3072,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // O12-7: raiseSectorLoadError calls online.hold(true) and finishSectorPrewarm releases with online.hold(false).
     const holdSpy = vi.fn();
-    (internal as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: typeof holdSpy; close: () => void } }).online = {
+    (c as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: typeof holdSpy; close: () => void } }).online = {
       view: { pilot: 0, finished: [false, false], held: [false, false], campaign: 'core' },
       hold: holdSpy,
       close: vi.fn(),
     };
     dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_beam', seed: 910 });
-    (internal as unknown as { raiseSectorLoadError(e: unknown): void }).raiseSectorLoadError({
+    internal.display.raiseSectorLoadError({
       sectorId: 'sec_1_emerald_foothills',
       kind: 'assets',
       message: 'missing pack',
@@ -3029,17 +3086,17 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       tileKitFailed: false,
     });
     expect(holdSpy).toHaveBeenCalledWith(true);
-    (internal as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
+    internal.display.finishSectorPrewarm('sec_1_emerald_foothills');
     expect(holdSpy).toHaveBeenCalledWith(false);
 
     // R4-Opus #4: raiseSectorLoadError does not hold/unhold when the local pilot already manually paused.
     holdSpy.mockClear();
-    (internal as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: typeof holdSpy; close: () => void } }).online = {
+    (c as unknown as { online: { view: { pilot: 0 | 1; finished: [boolean, boolean]; held: [boolean, boolean]; campaign: 'core' }; hold: typeof holdSpy; close: () => void } }).online = {
       view: { pilot: 0, finished: [false, false], held: [true, false], campaign: 'core' },
       hold: holdSpy,
       close: vi.fn(),
     };
-    (internal as unknown as { raiseSectorLoadError(e: unknown): void }).raiseSectorLoadError({
+    internal.display.raiseSectorLoadError({
       sectorId: 'sec_1_emerald_foothills',
       kind: 'assets',
       message: 'missing pack',
@@ -3047,7 +3104,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       tileKitFailed: false,
     });
     expect(holdSpy).not.toHaveBeenCalled();
-    (internal as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
+    internal.display.finishSectorPrewarm('sec_1_emerald_foothills');
     expect(holdSpy).not.toHaveBeenCalled();
 
     // R4b-Opus #1: pack failure during WebGL context loss still takes onlineSectorLoadHold so context restore
@@ -3080,7 +3137,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       hold: overlapHoldSpy,
       close: vi.fn(),
     };
-    (internalOverlap as unknown as { online: typeof overlapOnline }).online = overlapOnline;
+    (cOverlap as unknown as { online: typeof overlapOnline }).online = overlapOnline;
     dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_beam', seed: 915 });
     cOverlap.mountCanvas(document.createElement('div'));
     await new Promise<void>((res) => setTimeout(res, 0));
@@ -3090,7 +3147,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(overlapHoldSpy).toHaveBeenLastCalledWith(true);
     expect(overlapOnline.view.held[0]).toBe(true);
     // 2. Sector pack failure during context loss -> takes onlineSectorLoadHold too.
-    (internalOverlap as unknown as { raiseSectorLoadError(e: unknown): void }).raiseSectorLoadError({
+    internalOverlap.display.raiseSectorLoadError({
       sectorId: 'sec_1_emerald_foothills',
       kind: 'assets',
       message: 'missing pack',
@@ -3102,15 +3159,15 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     contextListener!(false);
     expect(overlapHoldSpy).not.toHaveBeenCalledWith(false);
     // 4. Sector prewarm succeeds -> now releases the hold.
-    (internalOverlap as unknown as { finishSectorPrewarm(id: string): void }).finishSectorPrewarm('sec_1_emerald_foothills');
+    internalOverlap.display.finishSectorPrewarm('sec_1_emerald_foothills');
     expect(overlapHoldSpy).toHaveBeenCalledWith(false);
 
     // R4b-Opus #3 & R4b-Neon #1: setPaused(false) in online mode clears runtime_error warning before online.hold(false).
-    (internalOverlap as unknown as { setScopedStorageWarning(s: string, m: string): void }).setScopedStorageWarning(
+    internalOverlap.setScopedStorageWarning(
       'runtime_error',
       'Runtime error paused the game (kaboom).',
     );
-    (internalOverlap as unknown as { pushSnapshot(): void }).pushSnapshot();
+    (cOverlap as unknown as { pushSnapshot(): void }).pushSnapshot();
     expect(cOverlap.hudStore.getSnapshot().storageWarning).toContain('kaboom');
     overlapHoldSpy.mockClear();
     cOverlap.actions.setPaused(false);
@@ -3216,7 +3273,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const cFatal = await bootFresh({ disableRenderer: true, storage: memStorage() });
-      const internalFatal = internalsOf(cFatal);
+      const internalFatal = cFatal;
       dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', seed: 912 });
       const loop = (internalFatal as unknown as { loop: { frame: (t: number) => void; isPaused: () => boolean } }).loop;
       const origStep = (internalFatal as unknown as { onStep: () => void }).onStep;
@@ -3958,7 +4015,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.mountCanvas(document.createElement('div'));
     await vi.waitFor(() => expect(internal.preparingSector).toBe(false));
     const hold = vi.fn();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished: [false, false], status: 'playing' } } });
+    Object.assign(c, { online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished: [false, false], status: 'playing' } } });
     change(true);
     expect(hold).toHaveBeenLastCalledWith(true);
     // The room closes while the GPU is still lost, so nobody is left to answer the hold.
@@ -3985,7 +4042,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const world = dbg().getWorldState()!;
     addScore(world, 1_500, CONTENT_REGISTRY);
     world.phase = 'Victory';
-    (internal as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
+    (c as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
     await internal.settlePromise;
     await internal.storageQueue;
     expect(c.hudStore.getSnapshot().debrief).toMatchObject({ outcome: 'victory', rewardsBanked: true, score: 1_500 });
@@ -4019,8 +4076,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'coop', p2Weapon: 'wpn_beam', seed: 1903 });
     const hold = vi.fn();
-    Object.assign(internal, { online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished: [false, true], status: 'playing' } } });
-    (internal as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
+    Object.assign(c, { online: { close: vi.fn(), hold, view: { pilot: 0, held: [false, false], finished: [false, true], status: 'playing' } } });
+    (c as unknown as { handleLoopFatalError(err: unknown): void }).handleLoopFatalError(new Error('kaboom'));
     expect(hold).not.toHaveBeenCalled();
     expect(c.hudStore.getSnapshot()).toMatchObject({ screen: 'combat', paused: true });
     expect(c.hudStore.getSnapshot().storageWarning).toContain('kaboom');
@@ -4083,7 +4140,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     try {
       const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
       vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
-      const probe = () => (c as unknown as { probeStaleDeploy(): Promise<void> }).probeStaleDeploy();
+      const probe = () => internalsOf(c).display.probeStaleDeploy();
       const older = probe();
       const newer = probe();
       replies[1]!(page('/assets/index-new.js'));
@@ -4115,7 +4172,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
   it('BUG-85: only the live run\'s own checkpoint counts as one an abort would clear', async () => {
     const { c, internal } = await bootWithBankedCheckpoint({ seed: 2104 });
-    const push = () => (internal as unknown as { pushSnapshot(): void }).pushSnapshot();
+    const push = () => (c as unknown as { pushSnapshot(): void }).pushSnapshot();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(true);
     internal.checkpoint = { ...internal.checkpoint!, runId: 'run_other', ownerRunId: 'run_other' };
     push();
