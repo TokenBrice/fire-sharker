@@ -3,8 +3,8 @@ name = "fire-sharker"
 version = "0.9.1"
 description = "Fire Sharker desktop shell (additive Tauri v2 packaging)"
 edition = "2021"
-# Minimum required by the locked tauri-plugin-single-instance dependency.
-rust-version = "1.90"
+# Minimum required by the locked tauri 2.13 / gtk 0.19 dependencies.
+rust-version = "1.92"
 
 [lib]
 name = "fire_sharker_lib"

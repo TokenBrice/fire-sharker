@@ -77,5 +77,5 @@ jobs:
       - name: Verify stripped bundle
         run: node scripts/check-web-bundle.mjs --post-strip
       - run: sudo apt-get update && sudo apt-get install --yes libwebkit2gtk-4.1-dev
-      - uses: dtolnay/rust-toolchain@532739a547c01aa70c7d8df1c06fd72b37f86102 # 1.90
+      - uses: dtolnay/rust-toolchain@8cab4547655b62d0ed0d7dbbfdf65b310593c75c # 1.92
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
