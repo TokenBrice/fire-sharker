@@ -1,4 +1,3 @@
-import { useRef, type MouseEvent, type PointerEvent } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { pIconsRequiredForNextTier } from '@sim/constants';
 import { Icon } from '../kit';
@@ -6,6 +5,7 @@ import { formatCount, medalProgress } from '../format';
 import { formatBombStock } from './activeModule';
 import { GuardPips } from './GuardPips';
 import { BezelBadges } from './BezelBadges';
+import { useTouchPress } from './touchButton';
 import life1 from '../../../assets/ui/life-p1.png';
 import life2 from '../../../assets/ui/life-p2.png';
 import bomb from '../../../assets/ui/bomb.png';
@@ -19,34 +19,6 @@ type Props = {
   modalOpen: boolean;
   caption: string | null;
 };
-
-/**
- * Button handlers that also work for a second finger. While one thumb holds the steering stick, browsers send no
- * `click` for other touches, so a touch acts on `pointerup` inside the button and its late click is skipped.
- */
-export function useTouchPress(onPress: () => void, disabled: boolean) {
-  const skipSyntheticClick = useRef(false);
-  return {
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>): void => {
-      if (e.pointerType !== 'touch') skipSyntheticClick.current = false;
-    },
-    onPointerUp: (e: PointerEvent<HTMLButtonElement>): void => {
-      if (disabled || e.pointerType !== 'touch' || e.button !== 0) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 &&
-          (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
-        return;
-      }
-      skipSyntheticClick.current = true;
-      onPress();
-    },
-    onClick: (e: MouseEvent<HTMLButtonElement>): void => {
-      const skip = e.detail !== 0 && skipSyntheticClick.current;
-      skipSyntheticClick.current = false;
-      if (!skip && !disabled) onPress();
-    },
-  };
-}
 
 export function SlimHud({ s, pilot: p, actions, modalOpen, caption }: Props) {
   const pausePress = useTouchPress(() => actions.setPaused(true), modalOpen);

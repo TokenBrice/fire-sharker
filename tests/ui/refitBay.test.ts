@@ -20,15 +20,15 @@ import {
   buildCardsPaneNav,
   buildInertPaneNav,
   buildSwapPaneNav,
-  coopNavBindings,
-  formatPaneHint,
   layoutRows,
   paneActionAt,
   paneCancelAction,
   stepPaneCursor,
-} from '@ui/nav/coopNav';
+} from '@ui/nav/refitPaneNav';
+import { coopNavBindings } from '@ui/nav/coopNav';
 import { dispatchModality, resetInputModality } from '@ui/nav/inputModality';
 import { DraftPickerOverlay, REFIT_CONFIRM_DEBOUNCE_MS } from '@ui/overlays/DraftPickerOverlay';
+import { formatPaneHint } from '@ui/overlays/useCoopRefitNav';
 import { missingGlyphs, textWidthPx } from '../content/refitCardTextFit';
 import {
   REFIT_BUDGET_HARD_PX,

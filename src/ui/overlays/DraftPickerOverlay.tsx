@@ -14,16 +14,8 @@ import { StatBar } from '../viz/StatBar';
 import { cx } from '../kit';
 import { useInputModality } from '../nav/inputModality';
 import { useModalFocusTrap, type PlayerSlot } from '../nav/useFocusNav';
-import {
-  SOLO_NAV_BINDING,
-  SWAP_CANCEL_INDEX,
-  SWAP_SKIP_INDEX,
-  coopNavBindings,
-  formatPaneHint,
-  useAsymmetricCoopRefitNav,
-  type CoopNavBinding,
-  type PilotPaneCursor,
-} from '../nav/coopNav';
+import { coopNavBindings, type CoopNavBinding } from '../nav/coopNav';
+import { SWAP_CANCEL_INDEX, SWAP_SKIP_INDEX } from '../nav/refitPaneNav';
 import {
   REFIT_LAYOUT_PX,
   buildRefitBayView,
@@ -37,6 +29,7 @@ import {
   type StepperStepView,
   type SwapBayView,
 } from './refitModel';
+import { SOLO_NAV_BINDING, formatPaneHint, useAsymmetricCoopRefitNav, type PilotPaneCursor } from './useCoopRefitNav';
 import { REFIT_MODULE_ICONS, REFIT_MODULE_MINI_ICONS, REFIT_OVERHAUL_ICONS, REFIT_TROPHY_ICONS } from './refitIcons';
 import '../styles/refitBay.css';
 import '../styles/touchRefit.css';

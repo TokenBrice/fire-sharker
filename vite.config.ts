@@ -163,7 +163,7 @@ export default defineConfig({
             {
               name: 'ui-combat',
               includeDependenciesRecursively: false,
-              test: /[\\/]src[\\/]ui[\\/](?:hud[\\/](?:CombatFrame|V8WingCabinet|SlimHud|TouchControls|touchStickMath|useSlimFlight|useTouchZones|activeModule|GuardPips|slim|combatTelemetry|touchSteering)\.(?:ts|tsx|css)$|overlays[\\/](?:CombatOverlays|DebriefOverlay|DraftPickerOverlay|PauseOverlay|SectorLoadErrorOverlay|refitIcons|refitModel|visibility)\.(?:ts|tsx)$|styles[\\/](?:r2Presentation|refitBay|touchRefit)\.css$)/,
+              test: /[\\/]src[\\/]ui[\\/](?:hud[\\/](?:CombatFrame|V8WingCabinet|SlimHud|TouchHud|BossStrip|TouchControls|touchButton|touchStickMath|useSlimFlight|useTouchZones|activeModule|GuardPips|slim|combatTelemetry|touchSteering)\.(?:ts|tsx|css)$|overlays[\\/](?:CombatOverlays|DebriefOverlay|DraftPickerOverlay|PauseOverlay|SectorLoadErrorOverlay|refitIcons|refitModel|useCoopRefitNav|visibility)\.(?:ts|tsx)$|nav[\\/]refitPaneNav\.ts$|styles[\\/](?:r2Presentation|refitBay|touchRefit)\.css$)/,
             },
             { name: 'ui', test: /[\\/]src[\\/]ui[\\/]/ },
           ],

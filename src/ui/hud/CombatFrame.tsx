@@ -9,7 +9,7 @@
 //
 // Otherwise only `children` (modal overlays: pause / Refit Bay / debrief) may cover the playfield.
 import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
 import { STRINGS_EN } from '@content/strings.en';
 import { CHAKRAM_TEMPO_MAX_STACKS, MAX_EXTENDS_PER_SORTIE, pIconsRequiredForNextTier } from '@sim/constants';
@@ -44,10 +44,14 @@ import '../styles/r2Presentation.css';
 import './combatTelemetry.css';
 import { TouchControls } from './TouchControls';
 import { GuardPips } from './GuardPips';
-import { SlimHud, useTouchPress } from './SlimHud';
+import { SlimHud } from './SlimHud';
+import { BossStrip } from './BossStrip';
+import { TouchHud, resolveSectorName } from './TouchHud';
 import { useSlimFlight } from './useSlimFlight';
 import { fittedActiveModule, formatBombStock } from './activeModule';
 import { useTouchLayout } from '../useTouchLayout';
+
+export { TouchHud } from './TouchHud';
 
 export interface CombatFrameProps {
   readonly snapshot: HudSnapshot;
@@ -262,10 +266,6 @@ function usePowerPipTrack(p: PilotHudSnapshot, s: HudSnapshot): PowerPipTrack {
 // ─────────────────────────────────────────────────────────────────────────────
 // Telemetry blocks
 // ─────────────────────────────────────────────────────────────────────────────
-
-function resolveSectorName(s: HudSnapshot): string {
-  return s.sectorName.length > 0 ? s.sectorName : s.sectorId;
-}
 
 function modeBadgeFor(s: HudSnapshot): { readonly text: string; readonly tone: 'violet' | 'cyan' | 'crimson' } | null {
   const sel = s.sortieSelection;
@@ -722,234 +722,6 @@ export const PilotPanel = memo(
     pilotHudEqual(prev.p, next.p, next.s.mode === 'coop'),
 );
 
-function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean, classic: boolean): string | null {
-  if (banner?.audioCaption !== undefined && banner.audioCaption.length > 0) return banner.audioCaption;
-  if (banner?.kind === 'boss_warning' || bossWarning) return '[KLAXON] BOSS WARNING';
-  if (banner?.kind === 'miniboss_caution') return '[CHIME] CAUTION';
-  if (banner?.kind === 'sector_clear') return `[FANFARE] ${classic ? 'STAGE' : 'SECTOR'} CLEAR`;
-  if (banner?.kind === 'boss_phase') return '[CHIME] PHASE SHIFT';
-  if (banner?.kind === 'sector_start') return `[CHIME] ${classic ? 'STAGE' : 'SECTOR'} START`;
-  return null;
-}
-
-const BossStrip = memo(
-  function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: HudSnapshot }) {
-  const banner = s.banner;
-  const showCaptions = s.profileV4.settings.audioAlertBanners;
-  const isBossWarning = banner?.kind === 'boss_warning' || boss.warningBannerTicks > 0;
-  const audioCaption = showCaptions ? (defaultBannerCaption(banner, isBossWarning, s.campaignMode === 'classic') ?? s.alertBanner) : null;
-
-  if (!boss.active || boss.bossId === null) {
-    if (isBossWarning) {
-      return (
-        <div className="fs-boss-strip is-banner" role="region" aria-label="Boss warning">
-          <div className="fs-boss-warning fs-banner-chevrons" role="alert" data-testid="hud-banner" data-banner-kind="boss_warning">
-            <span className="fs-boss-warning-text">
-              <Icon name="warning" size={14} /> {banner?.headline ?? 'WARNING! WARNING! WARNING!'} <Icon name="warning" size={14} />
-              {banner?.subtitle !== undefined && <small className="fs-boss-warning-sub">{banner.subtitle}</small>}
-            </span>
-            {audioCaption !== null && (
-              <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
-                {audioCaption}
-              </span>
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    if (banner !== null) {
-      const isCaution = banner.kind === 'miniboss_caution';
-      return (
-        <div
-          className={cx('fs-boss-strip is-banner', `kind-${banner.kind}`, isCaution && 'fs-banner-chevrons')}
-          role="status"
-          aria-live="polite"
-          data-testid="hud-banner"
-          data-banner-kind={banner.kind}
-        >
-          <div className="fs-hud-banner-body">
-            {isCaution && <Icon name="warning" size={14} />}
-            <strong className="fs-hud-banner-head">{banner.headline}</strong>
-            {banner.subtitle !== undefined && <span className="fs-hud-banner-sub">{banner.subtitle}</span>}
-          </div>
-          {audioCaption !== null && (
-            <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
-              {audioCaption}
-            </span>
-          )}
-        </div>
-      );
-    }
-
-    // Idle: nothing over the playfield. The sector title lives in the wing ScoreBlock and the
-    // alert / audio caption in the left wing foot.
-    return null;
-  }
-  const hpPct = ratioPercent(boss.coreHpSub, boss.coreMaxHpSub);
-  const nonCoreParts = boss.parts.filter((part) => part.role !== 'core');
-  // Dense strips (S7–S10) drop the `OPT ` prefix: the teal optional chip already carries the meaning, and the
-  // extra 4 characters on every unguarded chip push `ARMOR ACTIVE` off the right edge.
-  const compactChips = boss.parts.length > 5;
-  const cores = boss.cores.map(core => {
-    const part = boss.parts.find(candidate => candidate.id === core.id);
-    // HP rounds down to 0% even while the last sliver of a core is alive.
-    const destroyed = part?.state === 'destroyed';
-    const dormant = part?.state === 'dormant';
-    return { ...core, destroyed, dormant, armored: !destroyed && !dormant && core.armorActive, group: part?.armorGroup };
-  });
-  const split = cores.length > 1;
-  const dormant = cores[0]?.dormant;
-  const armored = cores[0]?.armored ?? boss.armorActive;
-  const remaining = Math.max(0, boss.timeoutTicks - boss.elapsedTicks);
-  const urgent = remaining <= 15 * 60;
-  // a6: settle the in-playfield boss bar after entrance so it never hides large boss art (flag-gated in CSS)
-  const settled = boss.elapsedTicks >= 150 && !urgent && !isBossWarning && banner === null;
-  // end a6
-  return (
-    <div
-      className={cx('fs-boss-strip', settled && 'is-settled')}
-      role="region"
-      aria-label="Boss telemetry"
-      data-testid="boss-bar"
-      data-boss-settled={settled ? 'true' : 'false'}
-    >
-      {isBossWarning && (
-        <div className="fs-boss-warning fs-banner-chevrons" role="alert" data-testid="hud-banner" data-banner-kind="boss_warning">
-          <span className="fs-boss-warning-text">
-            <Icon name="warning" size={14} /> {banner?.headline ?? 'WARNING! WARNING! WARNING!'} <Icon name="warning" size={14} />
-            {banner?.subtitle !== undefined && <small className="fs-boss-warning-sub">{banner.subtitle}</small>}
-          </span>
-          {audioCaption !== null && (
-            <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
-              {audioCaption}
-            </span>
-          )}
-        </div>
-      )}
-      {!isBossWarning && banner !== null && (
-        <div
-          className={cx('fs-boss-phase-banner', `kind-${banner.kind}`)}
-          role="status"
-          aria-live="polite"
-          data-testid="hud-banner"
-          data-banner-kind={banner.kind}
-        >
-          <strong>{banner.headline}</strong>
-          {banner.subtitle !== undefined && <span>{banner.subtitle}</span>}
-          {audioCaption !== null && (
-            <span className="fs-audio-caption" data-testid="hud-audio-caption">
-              {audioCaption}
-            </span>
-          )}
-        </div>
-      )}
-      <div className="fs-boss-row fs-boss-summary">
-        <span className="fs-boss-name">{(STRINGS_EN.bosses[boss.bossId]?.name ?? boss.bossId).toUpperCase()}</span>
-        <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
-        {boss.formCount > 1 && <BossFormPips formIndex={boss.formIndex} formCount={boss.formCount} />}
-        {split ? (
-          cores.map((core, idx) => (
-            <Gauge
-              key={core.id}
-              percent={core.hpPct}
-              tone={core.armored ? 'amber' : 'crimson'}
-              segments={15}
-              label={`Boss core ${idx + 1} HP (${core.destroyed ? 'destroyed' : core.dormant ? 'sealed' : core.armored ? 'armored' : 'exposed'})`}
-              className={cx('fs-boss-hp', core.armored ? 'is-armored' : 'is-exposed')}
-              testId={idx === 0 ? 'boss-core-hp' : `boss-core-hp-${idx}`}
-              data-armor={core.armored ? 'active' : 'broken'}
-            />
-          ))
-        ) : (
-          <Gauge
-            percent={dormant ? hpPct : (cores[0]?.hpPct ?? hpPct)}
-            tone={dormant || armored ? 'amber' : 'crimson'}
-            segments={30}
-            label={`Boss core HP (${dormant ? 'sealed' : armored ? 'armored' : 'exposed'})`}
-            className={cx('fs-boss-hp', dormant ? 'is-dormant' : armored ? 'is-armored' : 'is-exposed')}
-            testId="boss-core-hp"
-            data-armor={dormant ? 'sealed' : armored ? 'active' : 'broken'}
-          />
-        )}
-        <span className={cx('fs-boss-timer', urgent && 'is-urgent')} data-testid="boss-timer">
-          {formatCountdown(remaining)}
-        </span>
-      </div>
-      <div className="fs-boss-row fs-boss-parts">
-        <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
-          {nonCoreParts.map(part => {
-            const phTag = part.state === 'dormant' ? `PH${(part.activeFromPhase ?? 1) + 1}` : null;
-            const guard = cores.findIndex(core => (core.armored || core.dormant) && core.group === part.armorGroup);
-            const optional = part.state === 'alive' && guard < 0;
-            const escaped = part.state === 'escaped';
-            const status = escaped ? 'escaped' : part.state === 'destroyed' ? 'destroyed' : phTag ? `dormant until ${phTag}`
-              : optional ? 'does not guard a core, destroy for Full Dismantle' : `guards core ${guard + 1}`;
-            return (
-              <span
-                key={part.id}
-                role="listitem"
-                className={cx('fs-hardpoint', escaped ? 'is-escaped' : part.state === 'alive' ? 'is-up' : phTag ? 'is-dormant' : 'is-down', optional && 'is-optional')}
-                data-state={part.state}
-                aria-label={`${part.label} ${status}`}
-              >
-                {optional && !compactChips && <span className="fs-hardpoint-opt">OPT </span>}{part.label}
-                {escaped && ' ESCAPED'}
-                {phTag !== null && <span className="fs-hardpoint-ph">{phTag}</span>}
-              </span>
-            );
-          })}
-        </span>
-        {boss.presenceLabel ? (
-          <Badge tone="cyan" testId="boss-presence" className="fs-boss-presence">{boss.presenceLabel}</Badge>
-        ) : split ? (
-          <span className="fs-core-states" data-testid="boss-armor">
-            {cores.map((core, index) => (
-              <Badge key={core.id} tone={core.destroyed ? 'off' : core.armored ? 'amber' : 'emerald'}>
-                {index + 1} {core.destroyed ? 'DOWN' : core.dormant ? 'SEALED' : core.armored ? 'ARMOR' : 'OPEN'}
-              </Badge>
-            ))}
-          </span>
-        ) : dormant ? (
-          <Badge tone="amber" testId="boss-armor">CORE SEALED</Badge>
-        ) : armored ? (
-          <Badge tone="amber" testId="boss-armor">ARMOR ACTIVE</Badge>
-        ) : (
-          <Badge tone="emerald" pulse testId="boss-armor" className="fs-boss-armor-broken">
-            ARMOR BROKEN!
-          </Badge>
-        )}
-      </div>
-    </div>
-  );
-  },
-  (prev, next) =>
-    prev.boss === next.boss &&
-    prev.s.banner === next.s.banner &&
-    prev.s.alertBanner === next.s.alertBanner &&
-    prev.s.campaignMode === next.s.campaignMode &&
-    prev.s.profileV4.settings.audioAlertBanners === next.s.profileV4.settings.audioAlertBanners,
-);
-
-/** Multi-form boss progress on row 1 beside `PH n` (D-045: zero added strip height): active gold, defeated dim, upcoming slate. */
-function BossFormPips({ formIndex, formCount }: { readonly formIndex: number; readonly formCount: number }) {
-  return (
-    <span
-      className="fs-boss-form-pips"
-      role="img"
-      aria-label={`Form ${formIndex + 1} of ${formCount}`}
-      title={`Form ${formIndex + 1} of ${formCount}`}
-      data-testid="boss-form-pips"
-      data-form-index={formIndex}
-      data-form-count={formCount}
-    >
-      {Array.from({ length: formCount }, (_, i) => (
-        <i key={i} className={i < formIndex ? 'is-done' : i === formIndex ? 'is-active' : 'is-next'} />
-      ))}
-    </span>
-  );
-}
-
 function DevReadout({ s }: { readonly s: HudSnapshot }) {
   const over = s.vfxCoveragePct > VFX_COVERAGE_BUDGET_PCT;
   return (
@@ -970,117 +742,6 @@ function DevReadout({ s }: { readonly s: HudSnapshot }) {
       )}
       <div className="fs-dim">TICK {s.tick}</div>
     </section>
-  );
-}
-
-export function TouchHud({
-  s,
-  p1,
-  actions,
-  modalOpen,
-  wingCaption,
-}: {
-  readonly s: HudSnapshot;
-  readonly p1: PilotHudSnapshot;
-  readonly actions: GameActions;
-  readonly modalOpen: boolean;
-  readonly wingCaption: string | null;
-}) {
-  const isMax = p1.weaponLevel >= p1.maxWeaponLevel;
-  const pNeed = pIconsRequiredForNextTier(p1.weaponLevel, p1.maxWeaponLevel);
-  const clampedP = Math.min(Math.max(0, p1.pIconsInTier), pNeed);
-  const lockout = p1.capacitorLockoutTicks > 0;
-  const capTone = lockout ? 'crimson' : p1.capacitorPercent >= 100 ? 'cyan' : 'emerald';
-  const stageCode = `${s.campaignMode === 'classic' ? 'C' : 'S'}${String(s.sectorIndex + 1).padStart(2, '0')}`;
-  const sectorName = resolveSectorName(s).toUpperCase();
-  const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
-  const fullscreenPress = useTouchPress(() => actions.toggleFullscreen(), modalOpen);
-  const pausePress = useTouchPress(() => actions.setPaused(true), modalOpen);
-
-  return (
-    <div className="fs-touch-hud" data-testid="touch-hud">
-      <section className="fs-touch-hud-stats" aria-label="Sortie status">
-        <div className="fs-touch-stat-row is-primary">
-          {s.online && <strong>P{s.online.pilot + 1}</strong>}
-          <span className="fs-touch-score" aria-label={`Score ${s.score}`}>
-            {formatCount(s.score)}
-          </span>
-          <span className="fs-touch-stage" aria-label={`${stageWord(s.campaignMode)} ${s.sectorIndex + 1}`}>
-            <b>{stageCode}</b>
-            <span className="fs-touch-sector-name">{sectorName}</span>
-          </span>
-          <span className={cx('fs-touch-lv', `hue-${WEAPON_HUE[p1.weaponId]}`, isMax && 'is-max')}>
-            {isMax ? 'MAX' : `LV${p1.weaponLevel}`}
-            {!isMax && <small className="fs-touch-p">{clampedP}/{pNeed}P</small>}
-          </span>
-        </div>
-
-        <div className="fs-touch-stat-row is-vitals">
-          <span className="fs-touch-metric">
-            <span className="fs-touch-k">LIVES</span> <b>{p1.lives}</b>
-          </span>
-          <span className="fs-touch-metric fs-touch-shields">
-            <span className="fs-touch-k">SH</span>
-            <span className="fs-touch-shield-pips" aria-label={`${p1.shieldCharges} of ${p1.maxShieldCharges} shield charges`}>
-              {pipStates(p1.shieldCharges, p1.maxShieldCharges).map((on, i) => (
-                <span key={i} className={cx('fs-touch-pip', on && 'is-on')} />
-              ))}
-            </span>
-            <GuardPips pilot={p1} />
-          </span>
-          <span
-            className={cx('fs-touch-cap', `tone-${capTone}`, lockout && 'is-locked')}
-            aria-label={`Capacitor ${p1.capacitorPercent}%`}
-          >
-            <span className="fs-touch-cap-track" aria-hidden="true">
-              <span className="fs-touch-cap-fill" style={{ width: `${Math.min(100, Math.max(0, p1.capacitorPercent))}%` }} />
-            </span>
-            <span className="fs-touch-cap-pct">{lockout ? 'LCK' : `${p1.capacitorPercent}%`}</span>
-          </span>
-          {p1.maxBombs > 0 ? (
-            <span className="fs-touch-metric is-bombs">
-              <span className="fs-touch-k">B</span> <b>{formatBombStock(p1)}</b>
-            </span>
-          ) : (
-            <span className="fs-touch-metric is-nobay">NO BAY</span>
-          )}
-        </div>
-        <div className="fs-touch-stat-row fs-touch-progress">
-          <span>1UP · MEDALS {medalProgress(s.rawMedals, s.extendsAwarded)}</span>
-          <span data-focus={p1.focusHeld ? 'on' : 'off'}>{(p1.focusCoastTicks ?? 0) > 0 ? 'COAST' : p1.focusHeld ? 'FOCUS ON' : 'TAP FOCUS'}</span>
-        </div>
-      </section>
-
-      <div className="fs-touch-hud-ctrl" aria-label="Cabinet controls">
-        <div className="fs-touch-ctrl-btns">
-          {canFullscreen && (
-            <button
-              type="button"
-              className="fs-touch-icon-btn"
-              aria-label="Toggle fullscreen"
-              disabled={modalOpen}
-              {...fullscreenPress}
-            >
-              <Icon name="fullscreen" size={16} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="fs-touch-pause-btn"
-            disabled={modalOpen}
-            {...pausePress}
-          >
-            Pause
-          </button>
-        </div>
-        {wingCaption && (
-          <span className="fs-touch-caption" role="status" aria-live="polite">
-            {wingCaption}
-          </span>
-        )}
-        <BezelBadges snapshot={s} actions={actions} />
-      </div>
-    </div>
   );
 }
 
