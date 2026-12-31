@@ -19,6 +19,13 @@ export const ORIGIN_Y = 8;
 /** Tile row j of map row 0. */
 export const FIRST_TILE_ROW = -1;
 
+/** Rows of the animated sea ring: the 360 px field plus 8 px of shake padding at each end. */
+export const SEA_RING_ROWS = 376;
+/** Initial glint undo entries of the sea ring (three 32-bit arrays; grows only on glint-dense seas). */
+export const GLINT_UNDO_ENTRIES = 128;
+/** Composed rows a Core field keeps: the full sea ring plus a margin, so a weave repaint composes nothing twice. */
+export const CORE_LINE_CACHE = 384;
+
 // Lattice material ids are per stage (`tools/tilegen/stage/configs/<stage>.mjs`); the runtime never reads them.
 
 /** Wang corner bits (a set bit = the corner holds the pair's upper material). */

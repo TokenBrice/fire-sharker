@@ -1998,3 +1998,18 @@ it.each([new Sector2OceanField(), new Sector3FoundryField()])('ignores bomb blas
   vfx.living.handleBombBlast(bridge.centerX, 180, bridge.worldY - 180, world);
   expect(vfx.living.destroyedBridgeIds.size).toBe(0);
 });
+
+it('emits no damage smoke from a unit that is submerged, diving or away', () => {
+  const puffs = (state: Partial<{ submergedState: number; bossPresence: number }>): number => {
+    const world = makeWorld(5);
+    Object.assign(world.pools.enemies[spawnGroundUnit(world, 'enemy_light_tank', 135, 120)]!, { hpSub: 500 }, state);
+    const vfx = new VfxSystem(world.runSeed);
+    for (let t = 0; t < 20; t++) {
+      vfx.observeWorld(world);
+      vfx.step();
+    }
+    return vfx.smokePuffs.filter((p) => p.active).length;
+  };
+  expect(puffs({})).toBeGreaterThan(0);
+  expect([puffs({ submergedState: 1 }), puffs({ bossPresence: 1 }), puffs({ bossPresence: 3 })]).toEqual([0, 0, 0]);
+});

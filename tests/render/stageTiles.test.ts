@@ -13,16 +13,19 @@ import { createWorldFromV07Init, createV07WorldInit } from '../sim/bots/campaign
 import { RENDER_W } from '@content/display';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { CLASSIC_SECTORS } from '@content/classic/index';
-import type { ClassicSectorId, ScrollSpawnEventDef } from '@content/types';
+import type { ClassicSectorId, ScrollSpawnEventDef, SectorId } from '@content/types';
 import { biomeForSector } from '@render/biomes';
 import { isInForbiddenBulletBand } from '@render/palette';
 import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
 import { AuthoredTileTerrainField } from '@render/terrain/authoredTileField';
-import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, forEachGlint, locatePixel, resolveSea } from '@render/terrain/stageTiles/geometry';
+import { MAP_COLS, SEA_FRAMES, SEA_RING_ROWS, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, forEachGlint, locatePixel, resolveSea } from '@render/terrain/stageTiles/geometry';
 import {
-  STAGE_TILE_RAM_CAP, decodeStageTiles, decodedStageTileSector, loadStageTiles, peekStageTileData, registerStageTileKit, registeredStageTileKits,
-  setStageTileRetryDelayMsForTest, stageTileKit, stageTileKitPending, stageTileRamBytes, unregisterStageTileKit, type StageMapJson, type StageTilesetJson,
+  STAGE_TILE_RAM_CAP, consumeStageTileData, decodeStageTiles, decodedStageTileSector, loadStageTiles, peekStageTileData, prefetchStageTiles,
+  registerStageTileKit, registeredCoreStageTileKits, registeredStageTileKits, releaseStageTileCaches,
+  setStageTileRetryDelayMsForTest, stageTileKit, stageTileKitPending, stageTileRamBytes, unregisterStageTileKit, type StageLandmark, type StageMapJson, type StageTilesetJson,
 } from '@render/terrain/stageTiles/registry';
+import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
+import { SeaLight } from '@render/terrain/stageTiles/seaLight';
 import { StageTileField, stageRowAt } from '@render/terrain/stageTiles/stageTileField';
 import { StageTileOverlay, landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -394,7 +397,7 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       expect(worst).toBeLessThanOrEqual(0.1);
     });
 
-    it('decoded stage fits the 2 MB RAM budget', async () => {
+    it('live stage arrays fit the RAM budget', async () => {
       const data = await loadStageTiles(sectorId);
       expect(data).not.toBeNull();
       expect(stageTileRamBytes(data!)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
@@ -718,4 +721,100 @@ it.each(['classic_s1', 'classic_s2'] as const)('allocates sea resources only for
   } finally {
     overlay.destroy();
   }
+});
+
+describe('live terrain memory and row cache', () => {
+  /** Distinct typed-array bytes reachable through plain data, arrays, maps and the sea light (not Pixi objects). */
+  function liveBytes(...roots: object[]): number {
+    const buffers = new Set<ArrayBufferLike>(), seen = new Set<unknown>();
+    const visit = (v: unknown, root = false): void => {
+      if (ArrayBuffer.isView(v)) { buffers.add(v.buffer); return; }
+      if (v === null || typeof v !== 'object' || seen.has(v)) return;
+      const plain = Array.isArray(v) || v instanceof Map || v instanceof SeaLight || Object.getPrototypeOf(v) === Object.prototype;
+      if (!root && !plain) return;
+      seen.add(v);
+      for (const child of v instanceof Map ? v.values() : Object.values(v)) visit(child);
+    };
+    for (const r of roots) visit(r, true);
+    // The semantic grids are content: all ten stay loaded whichever stage is active.
+    for (const map of Object.values(CLASSIC_TILEMAPS)) if (ArrayBuffer.isView(map.tiles)) buffers.delete(map.tiles.buffer);
+    return [...buffers].reduce((sum, b) => sum + b.byteLength, 0);
+  }
+  const all = [...registeredStageTileKits(), ...registeredCoreStageTileKits().filter(id => !registeredStageTileKits().includes(id))];
+
+  it('covers all 20 stages', () => expect(all).toHaveLength(20));
+
+  it.each(all)('%s: stageTileRamBytes equals the bytes a mounted field and overlay hold', async id => {
+    const data = (await loadStageTiles(id))!;
+    const field = data.core
+      ? new CoreStageTileField(getTerrainFieldForSector(id as SectorId), data)
+      : new StageTileField(id as ClassicSectorId, CLASSIC_TILEMAPS[id as ClassicSectorId], data);
+    const overlay = new StageTileOverlay(field);
+    try {
+      for (let px = 0; px < 640; px += 40) overlay.update(px, px, null);
+      expect(stageTileRamBytes(data)).toBe(liveBytes(data, field, overlay));
+      expect(stageTileRamBytes(data)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
+    } finally {
+      overlay.destroy();
+    }
+  });
+
+  it.each(['classic_s5', 'classic_s10'] as const)('%s: a scrolling 376-row sweep keeps a row-cache hit rate >= 0.95', async id => {
+    const data = (await loadStageTiles(id))!;
+    const field = new StageTileField(id, CLASSIC_TILEMAPS[id], data);
+    const keys = field['rowKeys'];
+    const sweep = (top: number): number => {
+      let hits = 0;
+      for (let wy = top; wy < top + SEA_RING_ROWS; wy++) {
+        const { row } = stageRowAt(wy, Infinity);
+        if (keys[row % keys.length] === row) hits++;
+        field.rowCodesAt(wy);
+      }
+      return hits / SEA_RING_ROWS;
+    };
+    sweep(0); // cold fill
+    let worst = 1;
+    for (let top = 1; top <= 640; top++) worst = Math.min(worst, sweep(top));
+    expect(worst).toBeGreaterThanOrEqual(0.95);
+  });
+
+  it('keeps at most the active stage plus one prefetched stage', async () => {
+    releaseStageTileCaches();
+    const ids = ['classic_s6', 'classic_s10'] as const;
+    const loads = ids.map(id => vi.spyOn(stageTileKit(id)!.def, 'load'));
+    const prefetch = async (i: 0 | 1) => {
+      prefetchStageTiles(ids[i]);
+      await loads[i]!.mock.results.at(-1)!.value;
+      await new Promise(done => setTimeout(done)); // let the decode land in the prefetch slot
+    };
+    try {
+      const active = await loadStageTiles('classic_s5');
+      await prefetch(0);
+      await prefetch(0);
+      expect(loads[0]).toHaveBeenCalledTimes(1); // resident
+      await prefetch(1);
+      await prefetch(0);
+      expect(loads[0]).toHaveBeenCalledTimes(2); // S10 had evicted it
+      expect(peekStageTileData('classic_s5')).toBe(active);
+      expect(consumeStageTileData('classic_s6')).not.toBeNull();
+      expect(loads[0]).toHaveBeenCalledTimes(2);
+      expect([decodedStageTileSector(), peekStageTileData('classic_s5'), consumeStageTileData('classic_s10')]).toEqual(['classic_s6', null, null]);
+    } finally {
+      for (const l of loads) l.mockRestore();
+      releaseStageTileCaches();
+    }
+  });
+
+  it('culls landmarks by their real foot row, y - h + 1', async () => {
+    const data = (await loadStageTiles('classic_s5'))!;
+    const field = new StageTileField('classic_s5', CLASSIC_TILEMAPS.classic_s5, data);
+    const l = data.landmarks[0]!, foot = l.y - l.h + 1;
+    const visible = (min: number, max: number) => {
+      const out: StageLandmark[] = [];
+      field.queryVisibleLandmarks(min, max, out);
+      return out.includes(l);
+    };
+    expect([visible(foot - 9, foot - 1), visible(foot - 9, foot)]).toEqual([false, true]);
+    expect([visible(l.y, l.y + 9), visible(l.y + 1, l.y + 9)]).toEqual([true, false]);
+  });
 });

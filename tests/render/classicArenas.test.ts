@@ -3,9 +3,8 @@ import { CLASSIC_TILEMAPS, classicStageTotalScrollPx } from '@content/classic/cl
 import { RENDER_W } from '@content/display';
 import { biomeForSector } from '@render/biomes';
 import { SPECIAL_BASE, TILE, resolveSea } from '@render/terrain/stageTiles/geometry';
-import { loadStageTiles, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
+import { loadStageTiles } from '@render/terrain/stageTiles/registry';
 import { StageTileField, composeStageRow } from '@render/terrain/stageTiles/stageTileField';
-import { stageSeaLight } from '@render/terrain/stageTiles/seaLight';
 import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
 
 it('refreshes animated canal water and restores the exact production colors on a paused frame', async () => {
@@ -63,9 +62,6 @@ describe.each(sectors)('%s boss arena', sector => {
     expect(lines.size).toBeGreaterThan(64);
     expect(field.rowCodesAt(start + 361)).toEqual(first);
     expect(field.rowCodesAt(start - 1)).toEqual(terminal.subarray(0, 272));
-    const light = stageSeaLight(sector, data.palette32);
-    const extra = Object.values(light ?? {}).reduce<number>((s, v) => s + (ArrayBuffer.isView(v) ? v.byteLength : 0), 0);
-    expect(stageTileRamBytes(data) + extra).toBeLessThan(STAGE_TILE_RAM_CAP);
   });
 
   it('matches continuous scroll in direct entry without moving the semantic map', async () => {

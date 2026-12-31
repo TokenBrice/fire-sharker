@@ -89,7 +89,7 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
       const rot = (r * Math.PI) / 8;
       const f = render(rotZ(escortMesh(s), rot), ESC_ROT_SPEC);
       overlayInto(f, paintDamage(f, 3, ESC_ROT_SPEC.ax, ESC_ROT_SPEC.ay, ESC_DAMAGE, ESC_TEARS, escGeo, rot));
-      push(`v8b_c9_spin_${k}_r${pad(r)}`, f, ESC_ROT_SPEC.ax, ESC_ROT_SPEC.ay, ['spin', 'direction'], { silhouette: false, extra: { dir: r, dirs: 16 } });
+      push(`v8b_c9_spin_${k}_r${pad(r)}`, f, ESC_ROT_SPEC.ax, ESC_ROT_SPEC.ay, ['spin', 'direction'], { extra: { dir: r, dirs: 16 } });
     }
     const slew = k === 'a' ? -2.3 : 2.0;
     const ew = renderWreck(escortWreckMesh(s, slew), ESC_WRECK_SPEC, k === 'a' ? 5 : 6);

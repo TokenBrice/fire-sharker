@@ -26,7 +26,15 @@ export const CLASSIC_ARENAS: Readonly<Partial<Record<string, ArenaRow>>> = Objec
   ARENAS.map(({ stageId, paint }) => [stageId, paint]),
 );
 
-// The sea overlay revisits 376 logical rows whenever the weave changes.
-// Keep those bands hot, including partially visible tiles at both ends.
 export const SEA_ARENAS: ReadonlySet<string> = new Set(ARENAS.filter(({ sea }) => sea).map(({ stageId }) => stageId));
-export const EXTRA_SEA_BANDS = 18;
+
+/** Dry arenas whose approach still has animated water. */
+const WET_APPROACHES: ReadonlySet<string> = new Set(['classic_s5', 'classic_s10']);
+
+/**
+ * Composed 16 px map rows a Classic field keeps. The sea overlay revisits 376 logical rows (up to 25 bands) whenever
+ * the weave changes, so every stage with water keeps those bands hot.
+ */
+export function classicRowCacheBands(sectorId: string): number {
+  return SEA_ARENAS.has(sectorId) ? 26 : WET_APPROACHES.has(sectorId) ? 24 : 8;
+}

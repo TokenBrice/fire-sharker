@@ -214,6 +214,7 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
 }
 
 // Pin the plain Lv 6 footprint and the worst across base plus the 12 legal shared builds.
+// Rotated shots use the drawn placement (rounded centre, `minTop` and `maxBottom` clips), not the raw sample.
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
   p1Weapon: WeaponId,
@@ -221,13 +222,13 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_079],
-  ['Iron Bastion+Iron Bastion (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 3_783, 4_715],
+  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_773, 15_132],
+  ['Iron Bastion+Iron Bastion (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 3_792, 4_731],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_321],
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_580, 3_914],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 36_587],
-  ['Cobalt Glaive+Cobalt Glaive (wpn_chakram mirror)', 'wpn_chakram', 'wpn_chakram', 4_948, 5_736],
-  ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_212, 21_004],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 3_580, 3_920],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 30_585, 35_097],
+  ['Cobalt Glaive+Cobalt Glaive (wpn_chakram mirror)', 'wpn_chakram', 'wpn_chakram', 4_948, 5_791],
+  ['Iron Bastion+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 17_543, 20_310],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -284,11 +285,11 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
   );
 
   // v0.9 f1: was Lancer+Lancer at 27,239 px (28.02%) until the Fire Shark flanks were drawn at their hit diameter.
-  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 36,587 px (37.64%) — 12.36 pp of headroom', () => {
+  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 35,097 px (36.11%) — 13.89 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
     const headline = worstOf('wpn_flamer', 'wpn_flamer');
-    expect(headline).toBe(36_587);
-    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3764, 3);
+    expect(headline).toBe(35_097);
+    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3611, 3);
     // Every other mandatory row sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {
       if (p1Weapon === 'wpn_flamer' && p2Weapon === 'wpn_flamer') continue;

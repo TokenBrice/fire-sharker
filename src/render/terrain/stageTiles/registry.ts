@@ -13,8 +13,12 @@
 import type { SectorTilemapDef } from '@content/types';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { fetchAsset, withLoadTimeout } from '../../loadTimeout';
-import { GLINT_CELL, GLINT_CHANCE, MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, TILE, type SeaFx } from './geometry';
-import { EXTRA_SEA_BANDS, SEA_ARENAS } from './arenas';
+import {
+  CORE_LINE_CACHE, GLINT_CELL, GLINT_CHANCE, GLINT_UNDO_ENTRIES, MAP_COLS, SEA_FRAMES, SEA_RING_ROWS, SEA_ZONES, SPECIAL_BASE,
+  SPECIAL_COUNT, TILE, type SeaFx,
+} from './geometry';
+import { classicRowCacheBands } from './arenas';
+import { stageSeaLightBytes } from './seaLight';
 
 /** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
 export interface StageTilesetJson {
@@ -707,18 +711,29 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
   };
 }
 
-/**
- * Plan §5.3 RAM budget metric (≤ 2 MB per active stage): the tileset counted as if decoded to RGBA8 (conservative:
- * it stays 1-byte codes on the CPU) plus the map cells and the sea patterns, which are only ever read as codes.
- */
-export const STAGE_TILE_RAM_CAP = 2 * 1024 * 1024;
-export function stageTileRamBytes(data: StageTileData): number {
-  let chunkBytes = 0; // b1: include decoded Core chunk cell buffers in the 2 MB active-stage cap
-  if (data.core) for (const ch of data.core.chunks.values()) chunkBytes += ch.cells.byteLength;
-  const arenaBytes = SEA_ARENAS.has(data.sectorId) ? EXTRA_SEA_BANDS * (MAP_COLS * TILE * TILE + 4) : 0;
-  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length + data.cells.byteLength + chunkBytes + arenaBytes;
-}
+/** RAM budget per active stage. The largest stage (Classic S5) holds about 1.27 MiB. */
+export const STAGE_TILE_RAM_CAP = Math.floor(1.31 * 1024 * 1024);
 
+/**
+ * CPU typed-array bytes an active stage holds: the decoded kit, the field's composed-row cache and, for animated seas,
+ * the overlay's RGBA ring, glint undo log and light map. Excludes the semantic tilemaps, which `content/` keeps loaded for
+ * every stage.
+ */
+export function stageTileRamBytes(data: StageTileData): number {
+  const { core, sea } = data;
+  const rowBytes = MAP_COLS * TILE;
+  let bytes = data.tiles.byteLength + data.palette32.byteLength + data.cells.byteLength + sea.patterns.byteLength + sea.lut.byteLength;
+  if (core) {
+    for (const ch of core.chunks.values()) bytes += ch.cells.byteLength;
+    bytes += (core.overlayShadow?.remap.byteLength ?? 0) + CORE_LINE_CACHE * (rowBytes + 4) + rowBytes;
+  } else {
+    bytes += classicRowCacheBands(data.sectorId) * (rowBytes * TILE + 4);
+  }
+  if (data.kit.options.animateSea) {
+    bytes += SEA_RING_ROWS * rowBytes * 4 + GLINT_UNDO_ENTRIES * 12 + stageSeaLightBytes(data.sectorId);
+  }
+  return bytes;
+}
 
 /** Decoded data of `sectorId` if it is the currently decoded stage. */
 export function peekStageTileData(sectorId: string): StageTileData | null {

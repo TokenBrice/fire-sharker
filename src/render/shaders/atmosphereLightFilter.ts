@@ -197,23 +197,32 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
         const coreLight = resolveBossCoreLightOverride(bossSpec, c, boss.phaseIndex, boss.enrageVariant);
         let coreXLogical = bxLogical + coreSpec.offsetX;
         let coreYLogical = byLogical + coreSpec.offsetY;
+        let depthScale = 1;
+        let depthAlpha = 1;
         for (let i = 0; i < Math.min(BOSS_RESERVED_SLOTS, enemies.length); i++) {
           const en = enemies[i]!;
           if (en.active && en.bossPartId === coreSpec.corePartId) {
             coreXLogical = bxLogical + (en.x - boss.x) / FX_SCALE;
             coreYLogical = byLogical + (en.y - boss.y) / FX_SCALE;
+            // A dimmed underpass hull (S6) sinks its core light with it: same transform as `SpritePool.dimSubmerged`.
+            if (en.bossPresence === 3 && bossSpec.submergedHullAlpha) {
+              depthScale = bossSpec.submergedHullScale ?? 1;
+              depthAlpha = bossSpec.submergedHullAlpha;
+              coreXLogical = bxLogical + (coreXLogical - bxLogical) * depthScale;
+              coreYLogical = byLogical + (coreYLogical - byLogical) * depthScale;
+            }
             break;
           }
         }
         buffer.push(
           coreXLogical * RENDER_SCALE + shakeXPx,
           coreYLogical * RENDER_SCALE + shakeYPx,
-          coreSpec.coreLightRadius2x,
+          coreSpec.coreLightRadius2x * depthScale,
           1.0,
           coreLight.rgb[0],
           coreLight.rgb[1],
           coreLight.rgb[2],
-          coreLight.intensity * openT * pulse * flashScale,
+          coreLight.intensity * openT * pulse * flashScale * depthAlpha,
           cap,
         );
       }

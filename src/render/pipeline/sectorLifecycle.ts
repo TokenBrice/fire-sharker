@@ -29,6 +29,7 @@ import { StageTileField, isStageTileTerrain } from '../terrain/stageTiles/stageT
 import { TerrainRibbon } from '../terrain/terrainRibbon';
 import type { BiomeTerrainField, SectorTilemapDef } from '../terrain/types';
 import { isV8AuditQueryEnabled } from '../v8LegacyAudit';
+import { releasePlayerFireRT } from './playerFirePass';
 import { fx } from './renderHelpers';
 import { clearGraphicsIfNonEmpty } from './spritePool';
 import type { PixiRenderer } from '../renderer';
@@ -472,6 +473,7 @@ export function executeSectorSwap(
 
   // Step (b): destroy(false) & null dynamic split-hulk and sliding-shutter sub-textures
   ctx.destroyBossDynamicTextures();
+  releasePlayerFireRT(ctx);
 
   // Step (c): Purge sector-scoped decals & living-world aftermath
   ctx.vfx.clearSectorAftermath();

@@ -17,6 +17,7 @@ import {
 } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
 import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
+import { enemyIntangible } from '@sim/state/poolQueries';
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PilotStatus, WorldState } from '@sim/state/world';
 import { ArcadeBannerSystem, BOSS_WARNING_TICKS } from './arcadeBanners';
@@ -1224,7 +1225,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       const scrollPx = this.lastScrollPx;
       // 1. Damaged-enemy smoke trail (<50% HP steady smoke, <25% HP denser dark smoke)
       for (const en of world.pools.enemies) {
-        if (!en.active || en.hpSub <= 0) continue;
+        if (!en.active || en.hpSub <= 0 || enemyIntangible(en)) continue;
         const dmgTier = enemyDamageTier(en.hpSub, en.maxHpSub);
         if (dmgTier === 0) continue;
         const period = dmgTier === 2 ? 5 : 9;

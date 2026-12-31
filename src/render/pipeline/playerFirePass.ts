@@ -15,6 +15,7 @@ import {
   RUNTIME_COLORS, appendArcBoltSamples, appendMuzzleSamples, appendV8FlamerRibbonStitches, measurePlayerVfxCoverage,
   samplePlayerShots,
 } from '../vfx';
+import { computeRotatedShotPlacementInto, type RotatedShotPlacement } from '../vfx/playerFireSampler';
 import { MISSING_SPRITE_PLACEHOLDER_ID, pilotPoses } from './renderHelpers';
 import { clearGraphicsIfNonEmpty, safeAtlasEntry, spritePixelScale } from './spritePool';
 import type { PixiRenderer } from '../renderer';
@@ -88,6 +89,8 @@ export function isFlamerDragonCoreShot(shot: Readonly<PlayerShotSlot>): boolean 
   return dx * dx + dy * dy <= FLAMER_DRAGON_CORE_RANGE_SQ_FX;
 }
 
+const rotatedPlacementScratch: RotatedShotPlacement = { cx: 0, cy: 0, width: 0, height: 0, boundX: 0, boundY: 0 };
+
 export interface CoverageReadout {
   readonly coveredPx: number;
   readonly coverageRatio: number;
@@ -132,6 +135,7 @@ export function drawPlayerFire(ctx: PixiRenderer, world: Readonly<WorldState>, s
   emissivePool.begin();
 
   const r = ctx.shotRectScratch;
+  const q = rotatedPlacementScratch;
   let minX: number = RENDER_W;
   let minY: number = RENDER_H;
   let maxX = 0;
@@ -156,41 +160,10 @@ export function drawPlayerFire(ctx: PixiRenderer, world: Readonly<WorldState>, s
     const glowAlpha = coreAddAlpha * sa * sa * (crossed ? 0.32 : 1);
     const rot = sample.rotation ?? 0;
     if (rot !== 0) {
-      const cx = Math.round(sample.x * RENDER_SCALE);
-      let cy = Math.round(sample.y * RENDER_SCALE);
-      let rw = width * RENDER_SCALE;
-      let rh = height * RENDER_SCALE;
-      const cos = Math.abs(Math.cos(rot));
-      const sin = Math.abs(Math.sin(rot));
-      let boundY = (sin * rw + cos * rh) * 0.5;
-      if (Number.isFinite(sample.minTop)) {
-        const minTopPx = sample.minTop * RENDER_SCALE;
-        if (cy - boundY < minTopPx) {
-          const bottom = cy + boundY;
-          const availH = bottom - minTopPx;
-          if (availH <= 0) continue;
-          const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
-          rw = Math.max(1, rw * k);
-          rh = Math.max(1, rh * k);
-          boundY = (sin * rw + cos * rh) * 0.5;
-          cy = Math.ceil(minTopPx + boundY);
-        }
-      }
-      if (maxBottom !== null) {
-        const maxBotPx = maxBottom * RENDER_SCALE;
-        if (cy + boundY > maxBotPx) {
-          const top = cy - boundY;
-          const availH = maxBotPx - top;
-          if (availH <= 0) continue;
-          const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
-          rw = Math.max(1, rw * k);
-          rh = Math.max(1, rh * k);
-          boundY = (sin * rw + cos * rh) * 0.5;
-          cy = Math.floor(maxBotPx - boundY);
-        }
-      }
-      const halfW = Math.ceil((cos * rw + sin * rh) * 0.5);
-      const halfH = Math.ceil(boundY);
+      if (!computeRotatedShotPlacementInto(sample, e.width, e.height, ps, RENDER_SCALE, maxBottom, q)) continue;
+      const { cx, cy, width: rw, height: rh } = q;
+      const halfW = Math.ceil(q.boundX);
+      const halfH = Math.ceil(q.boundY);
       if (cx - halfW < minX) minX = cx - halfW;
       if (cy - halfH < minY) minY = cy - halfH;
       if (cx + halfW > maxX) maxX = cx + halfW;
@@ -399,6 +372,18 @@ function ensurePlayerFireRT(ctx: PixiRenderer): RenderTexture {
     ctx.playerFireSprite.texture = ctx.playerFireCropTex;
   }
   return ctx.playerFireRT;
+}
+
+/** Free the lazy co-op / dimmed-fire RT (~1.55 MB) and its crop. The next frame that needs it allocates a new one. */
+export function releasePlayerFireRT(ctx: PixiRenderer): void {
+  if (!ctx.playerFireRT) return;
+  ctx.playerFireSprite.texture = Texture.EMPTY;
+  ctx.playerFireSprite.visible = false;
+  ctx.playerFireRenderOpts.target = Texture.EMPTY;
+  ctx.playerFireCropTex?.destroy(false);
+  ctx.playerFireCropTex = null;
+  ctx.playerFireRT.destroy(true);
+  ctx.playerFireRT = null;
 }
 
 /** Refit v2: clears the L4d overhaul layer and runs every weapon seat's draw hook once. */

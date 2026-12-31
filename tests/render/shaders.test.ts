@@ -14,9 +14,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { BOSS_RESERVED_SLOTS, FX_SCALE } from '@sim/constants';
+import { allocBossEnemy } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import {
   BOSS_S1_VISUAL_SPEC,
+  BOSS_S6_VISUAL_SPEC,
   registerBossVisualSpec,
   unregisterBossVisualSpec,
   type BossVisualSpec,
@@ -508,6 +510,31 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     } finally {
       unregisterBossVisualSpec(twinBossId);
     }
+  });
+
+  it('sinks the S6 core light with the dimmed underpass hull, about the boss origin', () => {
+    const spec = BOSS_S6_VISUAL_SPEC, core = spec.cores[0]!;
+    const world = makeTestWorld('solo', 9);
+    Object.assign(world.boss, { active: true, bossId: spec.bossId, x: 135 * FX_SCALE, y: 220 * FX_SCALE });
+    const slot = world.pools.enemies[allocBossEnemy(world)]!;
+    Object.assign(slot, { bossPartId: core.corePartId, hpSub: 100, maxHpSub: 100, x: 145 * FX_SCALE, y: 240 * FX_SCALE });
+    const light = (presence: 0 | 3) => {
+      slot.bossPresence = presence;
+      const buf = new SharedLightBuffer();
+      expect(packDynamicLights(buf, {
+        world, explosions: [], scrollPx: 0, vfxTick: 4, bossShutterOpenT: 1,
+        bossCores: [{ corePartId: core.corePartId, armorGroup: 0, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: slot.uid, alive: true }],
+        alpha: 1, shakeXPx: 0, shakeYPx: 0, maxLights: MAX_DYNAMIC_LIGHTS, reducedFlash: false,
+      })).toBe(1);
+      return [...buf.posRad.slice(0, 3), buf.colorInt[3]!] as const;
+    };
+    const [x, y, radius, intensity] = light(0);
+    expect([x, y]).toEqual([145 * RENDER_SCALE, 240 * RENDER_SCALE]);
+    const dip = light(3), k = spec.submergedHullScale!;
+    expect(dip[0]).toBeCloseTo((135 + 10 * k) * RENDER_SCALE, 3);
+    expect(dip[1]).toBeCloseTo((220 + 20 * k) * RENDER_SCALE, 3);
+    expect(dip[2]).toBeCloseTo(radius! * k, 3);
+    expect(dip[3]).toBeCloseTo(intensity! * spec.submergedHullAlpha!, 4);
   });
 
   it('prioritizes large > medium > small explosions (capped at 5) and groups player fire per pilot', () => {

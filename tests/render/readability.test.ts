@@ -152,12 +152,14 @@ import {
   appendArcBoltSamples,
   appendMuzzleSamples,
   measurePlayerVfxCoverage,
+  rasterizePlayerVfxMaskNative,
   playerShotSpriteId,
   rasterizePlayerVfxMask,
   samplePlayerShots,
   shotScreenRect,
   type PlayerShotRenderSample,
 } from '@render/vfx';
+import { computeRotatedShotPlacementInto } from '@render/vfx/playerFireSampler';
 
 const baked = bakeProceduralSprites();
 const FILTERS: readonly (readonly [string, ColorMatrix])[] = [
@@ -429,6 +431,37 @@ describe('v01b coverage measurer semantics', () => {
     expect(edge).toBeGreaterThan(0);
     expect(edge).toBeLessThan(full);
     expect(measurePlayerVfxCoverage([shot(PLAYFIELD_W + 30, PLAYFIELD_H + 30)], baked).coveredPx).toBe(0);
+  });
+
+  it('covers rotated shots where the L4 pass draws them: rounded centre, clipped at the nose and the top', () => {
+    const solid: RawBakedSprite = {
+      ...(baked.get(TEST_SHOT_ID) as RawBakedSprite), width: 8, height: 40, pixelScale: 1, rgba: new Uint8ClampedArray(8 * 40 * 4).fill(255),
+    };
+    const map = new Map([[TEST_SHOT_ID, solid]]);
+    const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H * 4);
+    const w = PLAYFIELD_W * 2;
+    const place = { cx: 0, cy: 0, width: 0, height: 0, boundX: 0, boundY: 0 };
+    for (const [minTop, maxBottom] of [[-Infinity, null], [-Infinity, 185], [172, null]] as const) {
+      const s: PlayerShotRenderSample = { ...shot(100.3, 180.3), rotation: 0.5, minTop, maxBottom };
+      expect(computeRotatedShotPlacementInto(s, 8, 40, 1, 2, maxBottom, place)).toBe(true);
+      expect(place.cx).toBe(201);
+      if (minTop === -Infinity && maxBottom === null) expect(place).toMatchObject({ cy: 361, width: 16, height: 80 });
+      expect(rasterizePlayerVfxMaskNative([s], map, mask)).toBeGreaterThan(0);
+      let x0 = w, x1 = 0, y0 = PLAYFIELD_H * 2, y1 = 0;
+      mask.forEach((lit, i) => {
+        if (!lit) return;
+        x0 = Math.min(x0, i % w); x1 = Math.max(x1, i % w + 1);
+        y0 = Math.min(y0, Math.floor(i / w)); y1 = Math.max(y1, Math.floor(i / w) + 1);
+      });
+      expect(Math.abs(x0 - (place.cx - place.boundX))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(x1 - (place.cx + place.boundX))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(y0 - (place.cy - place.boundY))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(y1 - (place.cy + place.boundY))).toBeLessThanOrEqual(1.5);
+      if (maxBottom !== null) expect(y1).toBeLessThanOrEqual(maxBottom * 2);
+      expect(y0).toBeGreaterThanOrEqual(minTop * 2);
+    }
+    const hidden = { ...shot(100, 180), rotation: 0.5, maxBottom: 100 };
+    expect(rasterizePlayerVfxMaskNative([hidden], map, mask)).toBe(0);
   });
 
   it('budget threshold is 48,600 px (50% of 97,200) measured on opaque core pixels only', () => {

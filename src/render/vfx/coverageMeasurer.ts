@@ -9,7 +9,10 @@ import {
   RENDER_W,
 } from '../palette';
 import type { RawBakedSprite, SpriteId } from '../sprites/proceduralBakery';
-import { type PlayerShotRenderSample, type MutableScreenRect, computeShotPlacementInto } from './playerFireSampler';
+import {
+  type MutableScreenRect, type PlayerShotRenderSample, type RotatedShotPlacement,
+  computeRotatedShotPlacementInto, computeShotPlacementInto,
+} from './playerFireSampler';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Headless Player-Fire Coverage Measurer
@@ -27,6 +30,7 @@ export interface CoverageStats {
 
 const coverageMask2x = new Uint8Array(RENDER_AREA_PX);
 const rasterRectScratch: MutableScreenRect = { left: 0, top: 0, width: 0, height: 0 };
+const rotatedScratch: RotatedShotPlacement = { cx: 0, cy: 0, width: 0, height: 0, boundX: 0, boundY: 0 };
 
 /**
  * Rasterize the exact `L4_PlayerFire` footprint into either a logical `270 × 360` (`97,200`)
@@ -52,38 +56,14 @@ export function rasterizePlayerVfxMask(
     if (rot !== 0) {
       const sampleAlpha = shot.alpha ?? 1; // p1
       if (sampleAlpha < 0.3) continue; // p1: exclude faint light-heat shimmer beyond ±80 px / wispy tail tip; 0.70 side streams still count 100%
-      const logicalW = sprite.width / ps;
-      const logicalH = sprite.height / ps;
-      let width = Math.max(1, Math.round(logicalW * shot.scaleX)) * scaleMul;
-      let height = Math.max(1, Math.round(logicalH * shot.scaleY)) * scaleMul;
-      const cx = shot.x * scaleMul;
-      let cy = shot.y * scaleMul;
+      if (!computeRotatedShotPlacementInto(shot, sprite.width, sprite.height, ps, scaleMul, shot.maxBottom, rotatedScratch)) continue;
+      const { cx, cy, width, height, boundX, boundY } = rotatedScratch;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
-      const absCos = Math.abs(cos);
-      const absSin = Math.abs(sin);
-      let hw = width * 0.5;
-      let hh = height * 0.5;
-      let boundY = absSin * hw + absCos * hh;
-      let minTopPx = -Infinity;
-      if (Number.isFinite(shot.minTop)) {
-        minTopPx = shot.minTop * scaleMul;
-        if (cy - boundY < minTopPx) {
-          const bottom = cy + boundY;
-          const availH = bottom - minTopPx;
-          if (availH <= 0) continue;
-          const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
-          width = Math.max(1, width * k);
-          height = Math.max(1, height * k);
-          hw = width * 0.5;
-          hh = height * 0.5;
-          boundY = absSin * hw + absCos * hh;
-          cy = Math.ceil(minTopPx + boundY);
-        }
-      }
-      const boundX = absCos * hw + absSin * hh;
+      const hw = width * 0.5;
+      const hh = height * 0.5;
       const x0 = Math.max(0, Math.floor(cx - boundX));
-      const y0 = Math.max(0, Number.isFinite(minTopPx) ? Math.ceil(minTopPx) : 0, Math.floor(cy - boundY));
+      const y0 = Math.max(0, Math.floor(cy - boundY));
       const x1 = Math.min(maskW, Math.ceil(cx + boundX));
       const y1 = Math.min(maskH, Math.ceil(cy + boundY));
       for (let y = y0; y < y1; y++) {

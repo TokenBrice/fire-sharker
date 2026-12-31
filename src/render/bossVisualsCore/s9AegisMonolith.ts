@@ -40,10 +40,13 @@ const CARRIAGES = [
   { partId: 'boss_s9_carriage_r', side: 1, fallbackX: 74, fallbackY: 12 },
 ] as const;
 
+/** The reactor core and its defeat sockets sit 2 px south of the root, as in `coreS9.ts`. */
+const CORE_Y = 2;
+
 const PORTCULLIS_LEAVES = [
-  { partId: 'boss_s9_portcullis_l', fallbackX: -36, fallbackY: 44 },
-  { partId: 'boss_s9_portcullis_c', fallbackX: 0, fallbackY: 46 },
-  { partId: 'boss_s9_portcullis_r', fallbackX: 36, fallbackY: 44 },
+  { partId: 'boss_s9_portcullis_l', fallbackX: -36, fallbackY: 20 },
+  { partId: 'boss_s9_portcullis_c', fallbackX: 0, fallbackY: 20 },
+  { partId: 'boss_s9_portcullis_r', fallbackX: 36, fallbackY: 20 },
 ] as const;
 
 const SPOTLIGHTS = [
@@ -89,7 +92,7 @@ const cores: BossVisualSpec['cores'] = [
     corePartId: CORE_ID,
     armorGroup: 0,
     offsetX: 0,
-    offsetY: 0,
+    offsetY: CORE_Y,
     // Animated `v8b_s9_piston_core_0..2` is rendered exclusively by `v8S9Overlay` (zero double render).
     lockedSpriteId: '' as SpriteId,
     baySpriteId: '' as SpriteId,
@@ -184,7 +187,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     }
 
     const coreAlive = s.partAlive(CORE_ID);
-    const [cx, cy] = partOffset(s, CORE_ID, 0, 0);
+    const [cx, cy] = partOffset(s, CORE_ID, 0, CORE_Y);
     // Restrict exposed glow & wide-open `piston_core_2` strictly to `leavesAlive === 0` (never while ARMOR ACTIVE).
     const exposed = leavesAlive === 0;
     const pulse = 0.5 + 0.5 * Math.sin(t / (exposed ? 4 : 7));
@@ -362,7 +365,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const rx = 38 + drift * 0.76;
       const ry = 10 + drift * 0.3;
       const px = drift * 0.14;
-      const py = 36 + drift * 0.62;
+      const py = 20 + drift * 0.62;
       const rotL = -Math.min(0.45, u * 0.012);
       const rotR = Math.min(0.45, u * 0.012);
       const rotP = Math.min(0.55, u * 0.016);
@@ -381,7 +384,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     } else {
       // Pre-split vault collapse: flaring unstable piston core & sparking side rails
       const k = (tick >> 1) & 3;
-      pushSprite(out, 'corona', 0, 0, 'top', { alpha: (0.65 + 0.3 * Math.sin(t / 2)) * fade, additive: true });
+      pushSprite(out, 'corona', 0, CORE_Y, 'top', { alpha: (0.65 + 0.3 * Math.sin(t / 2)) * fade, additive: true });
       pushSprite(out, `rail_spark_${k}`, -44, 6, 'top', { alpha: 0.9 * fade, additive: true });
       pushSprite(out, `rail_spark_${(k + 2) & 3}`, 44, -6, 'top', { alpha: 0.9 * fade, additive: true });
     }
@@ -431,18 +434,18 @@ export const BOSS_S9_VISUAL_SPEC: BossVisualSpec = {
   shadowParts: [],
   trackRuts: [],
   arcSocketOffsets: [
-    [0, 0],
+    [0, CORE_Y],
     [-74, 12],
     [74, 12],
-    [-36, 44],
-    [0, 46],
-    [36, 44],
+    [-36, 20],
+    [0, 20],
+    [36, 20],
     [-100, -30],
     [100, -30],
   ],
   chainBlastPoints: [
-    [-74, 12], [-100, -30], [-36, 44], [-34, -20], [-26, 24], [-14, -36], [0, 46],
-    [0, 0], [14, -36], [26, 24], [34, -20], [36, 44], [100, -30], [74, 12],
+    [-74, 12], [-100, -30], [-36, 20], [-34, -20], [-26, 24], [-14, -36], [0, 20],
+    [0, CORE_Y], [14, -36], [26, 24], [34, -20], [36, 20], [100, -30], [74, 12],
   ],
   overlay: v8S9Overlay,
   hulkWhole: true,

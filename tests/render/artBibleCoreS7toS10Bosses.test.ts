@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
+import { FX_SCALE } from '@sim/constants';
 import type { BossId } from '@content/types';
 import {
   BOSS_S7_VISUAL_SPEC,
@@ -478,6 +479,17 @@ describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSe
       lastPartOffset: (id) => (id === 'boss_s9_carriage_l' ? [-86, 48] : null),
     }, s9Out);
     expect(s9Out.some((o) => o.id === 'v8b_s9_rail_carriage_wreck' && o.x === -86 && o.y === 48)).toBe(true);
+
+    // Without a live pose, the portcullis leaves and the reactor core fall back to their sim offsets.
+    const parts = BOSSES.boss_s9_aegis_monolith.parts;
+    const simOffset = (id: string) => {
+      const p = parts.find((part) => part.id === id)!;
+      return [p.offsetXFx / FX_SCALE, p.offsetYFx / FX_SCALE];
+    };
+    const leaves = s9Out.filter((o) => o.layer === 'top' && o.id.startsWith('v8b_s9_portcullis_leaf_')).map((o) => [o.x, o.y]);
+    expect(leaves).toEqual(['l', 'c', 'r'].map((side) => simOffset(`boss_s9_portcullis_${side}`)));
+    const s9Core = BOSS_S9_VISUAL_SPEC.cores[0]!;
+    expect([s9Core.offsetX, s9Core.offsetY]).toEqual(simOffset(s9Core.corePartId));
 
     // S10 3-form isolation: Form 1 emits zero Form 0 dreadnought / Form 2 ace sprites; Form 2 emits zero Form 0/1 hull sprites.
     const f1Out: BossOverlaySprite[] = [];

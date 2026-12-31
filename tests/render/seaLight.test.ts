@@ -7,8 +7,8 @@ import {
 import { Sector2OceanField } from '@render/terrain/sector2Ocean';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
 import { MAP_COLS, SEA_FRAMES, SEA_ZONE, SPECIAL_BASE, TILE, rowSouthWorldY, resolveSea } from '@render/terrain/stageTiles/geometry';
-import { loadStageTiles, registeredStageTileKits, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
-import { AZURE_LIGHT, TEMPEST_LIGHT, SeaLight, stageSeaLight } from '@render/terrain/stageTiles/seaLight';
+import { loadStageTiles, registeredStageTileKits } from '@render/terrain/stageTiles/registry';
+import { AZURE_LIGHT, TEMPEST_LIGHT, SeaLight, stageSeaLight, stageSeaLightBytes } from '@render/terrain/stageTiles/seaLight';
 import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
@@ -105,7 +105,7 @@ describe('Azure Armada sea light', () => {
       overlay.update(640, 0, null);
       expect(Buffer.from(pixels).equals(shifted)).toBe(true);
       const cpuBytes = Object.values(light).reduce((sum, v) => sum + (ArrayBuffer.isView(v) ? v.byteLength : 0), 0);
-      expect(stageTileRamBytes(data) + cpuBytes).toBeLessThan(STAGE_TILE_RAM_CAP);
+      expect(stageSeaLightBytes(id)).toBe(cpuBytes);
     } finally {
       overlay.destroy();
     }
@@ -140,15 +140,20 @@ function perceive(hex: number, path: Path, filtered = false): Rgb {
   return oklab([channel(0), channel(3), channel(6)]);
 }
 
-describe('open water palette', () => {
-  it('fits the stage colour budget without using bullet hues', () => {
-    expect(new Set([...data.palette32.slice(1), ...swatches]).size).toBeLessThanOrEqual(48);
-    for (const c of AZURE_LIGHT) expect(isInForbiddenBulletBand(...hexToRgb(c))).toBe(false);
+const rgbHex = (c: number) => ((c & 255) << 16) | (c & 0xff00) | ((c >>> 16) & 255);
+describe.each([
+  ['sec_2_azure_armada', AZURE_LIGHT],
+  ['sec_8_tempest_trench', TEMPEST_LIGHT],
+] as const)('open water palette (%s)', (sector, ramp) => {
+  it('fits the stage colour budget without using bullet hues', async () => {
+    const { palette32 } = (await loadStageTiles(sector))!;
+    expect(new Set([...Array.from(palette32.slice(1), rgbHex), ...ramp]).size).toBeLessThanOrEqual(48);
+    for (const c of ramp) expect(isInForbiddenBulletBand(...hexToRgb(c))).toBe(false);
   });
 
   for (const path of ['raw', ...COLOR_BLIND_MODES, 'high_contrast'] as const) {
     it(`keeps enemy bullets at least 12 OKLab units from every new swatch (${path})`, () => {
-      for (const c of AZURE_LIGHT) {
+      for (const c of ramp) {
         const a = perceive(c, path, true);
         for (const body of [ENEMY_BULLET.outerGlow, ENEMY_BULLET.body]) {
           const b = perceive(body, path);
@@ -223,12 +228,13 @@ describe('Classic maritime lighting', () => {
     }
     expect(changed).toBeGreaterThan(0);
     const cpuBytes = Object.values(ocean).reduce<number>((sum, v) => sum + (ArrayBuffer.isView(v) ? v.byteLength : 0), 0);
-    expect(stageTileRamBytes(kit) + cpuBytes).toBeLessThan(STAGE_TILE_RAM_CAP);
+    expect(stageSeaLightBytes(sector)).toBe(cpuBytes);
   });
 
   it('leaves molten slag and arctic ice alone', () => {
     expect(stageSeaLight('sec_3_foundry_rail', data.palette32)).toBeNull();
     expect(stageSeaLight('classic_s9', data.palette32)).toBeNull();
+    expect(stageSeaLightBytes('sec_3_foundry_rail') + stageSeaLightBytes('classic_s9')).toBe(0);
   });
 });
 

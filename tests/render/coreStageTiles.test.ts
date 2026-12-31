@@ -267,8 +267,8 @@ function checkSeams(field: CoreStageTileField, sectorId: string, profiles: reado
         const lms: StageLandmark[] = [];
         field.queryVisibleLandmarks(trWy, trWy + 128, lms);
         for (const l of lms) {
-          const wyBot = l.y - l.h;
-          expect(wyBot < trWy || wyBot >= trWy + 128, `landmark ${l.id} bled into seg ${seg} transition span`).toBe(true);
+          const foot = l.y - l.h + 1;
+          expect(foot < trWy || foot >= trWy + 128, `landmark ${l.id} bled into seg ${seg} transition span`).toBe(true);
         }
       }
     }
@@ -332,7 +332,7 @@ describe.each(CORE_STAGES)('$stage ($sectorId)', (spec) => {
       }
     });
 
-    it('no tile exceeds 10% checkerboard dither and decoded stage fits 2 MB RAM cap', async () => {
+    it('no tile exceeds 10% checkerboard dither and the live stage fits the RAM cap', async () => {
       let worst = 0;
       for (let id = 0; id < tileset.tileCount; id++) {
         const t = (x: number, y: number): number => tiles[id * 256 + y * 16 + x]!;
@@ -1384,5 +1384,22 @@ it('keeps static sky tile codes without an animated sea texture', async () => {
     expect(data.sea.patterns.length).toBeGreaterThan(0);
   } finally {
     overlay.destroy();
+  }
+});
+
+it('culls Core landmarks by their real foot row, y - h + 1', async () => {
+  const id = 'sec_1_emerald_foothills';
+  const field = new CoreStageTileField(getTerrainFieldForSector(id), (await loadStageTiles(id))!);
+  const query = (min: number, max: number): StageLandmark[] => {
+    const out: StageLandmark[] = [];
+    field.queryVisibleLandmarks(min, max, out);
+    return out.map((l) => ({ ...l }));
+  };
+  const all = query(0, 2000);
+  expect(all.length).toBeGreaterThan(0);
+  for (const l of all) {
+    const foot = l.y - l.h + 1;
+    const has = (min: number, max: number) => query(min, max).some((o) => o.id === l.id && o.x === l.x && o.y === l.y);
+    expect([has(foot - 9, foot - 1), has(foot - 9, foot), has(l.y, l.y + 9), has(l.y + 1, l.y + 9)]).toEqual([false, true, true, false]);
   }
 });

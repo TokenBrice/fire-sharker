@@ -494,7 +494,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -514,7 +514,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -534,7 +534,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -554,7 +554,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -574,7 +574,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -594,7 +594,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -614,7 +614,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -634,7 +634,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -654,7 +654,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -674,7 +674,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -694,7 +694,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -714,7 +714,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -734,7 +734,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -754,7 +754,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -774,7 +774,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -794,7 +794,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1222,7 +1222,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1242,7 +1242,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1262,7 +1262,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1282,7 +1282,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1302,7 +1302,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1322,7 +1322,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1342,7 +1342,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1362,7 +1362,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1382,7 +1382,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1402,7 +1402,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1422,7 +1422,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1442,7 +1442,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1462,7 +1462,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1482,7 +1482,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1502,7 +1502,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",
@@ -1522,7 +1522,7 @@
    "anchorY": 52,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
-   "silhouette": false,
+   "silhouette": true,
    "tags": [
     "boss",
     "boss_c9",

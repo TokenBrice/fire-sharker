@@ -25,6 +25,7 @@ import type {
 import { screenYToWorldY } from '../types';
 import { paintFoundryYard } from './foundryVista';
 import {
+  CORE_LINE_CACHE as LINE_CACHE,
   FOAM_STEPS,
   MAP_COLS,
   ORIGIN_X,
@@ -47,7 +48,6 @@ import { TerraceBlitter, type StageTileTerrain } from './stageTileField';
 import { terrainPalette } from './visibility';
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per logical row (1 px cropped each side)
-const LINE_CACHE = 384; // covers full 376-row sea overlay + margin (eliminates 32-row thrash)
 const EMPTY_LINE = -0x80000000; // Int32 key outside the world. MIN_SAFE_INTEGER wraps to row 1.
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
@@ -555,16 +555,14 @@ export class CoreStageTileField implements StageTileTerrain {
           for (let j = 0; j < ch.landmarks.length; j++) {
             const l = ch.landmarks[j]!;
             const wyTop = baseY + l.y;
-            const wyBot = wyTop - l.h;
-            const foot = wyBot + 1;
-            if (wyTop < minWy || (sp.worldAnchored ? wyBot : foot) > maxWy) continue;
-            if (!sp.worldAnchored && (foot < sp.startWy || foot >= sp.endWy)) continue;
-            // t4 (append): keep world-anchored filler landmarks inside their own span and out of later replace-mode spans
-            if (sp.worldAnchored && (wyBot < sp.startWy || wyBot >= sp.endWy)) continue;
+            const foot = wyTop - l.h + 1;
+            if (wyTop < minWy || foot > maxWy) continue;
+            if (foot < sp.startWy || foot >= sp.endWy) continue;
+            // t4 (append): keep filler landmarks out of later replace-mode spans
             let suppressed = false;
             for (let b = i + 1; b < this.baseSpans.length; b++) {
               const rep = this.baseSpans[b]!;
-              if (rep.chunk.id !== ch.id && wyBot >= rep.startWy && wyBot < rep.endWy) {
+              if (rep.chunk.id !== ch.id && foot >= rep.startWy && foot < rep.endWy) {
                 suppressed = true;
                 break;
               }
@@ -572,10 +570,10 @@ export class CoreStageTileField implements StageTileTerrain {
             if (suppressed) continue;
             // end t4
             // Suppress periodic filler landmarks that would enter inside an overlay island span
-            // (only when bottom >= overlay startWy so an already-visible landmark never pops on seam crossing).
+            // (only when the foot >= overlay startWy so an already-visible landmark never pops on seam crossing).
             for (let o = 0; o < this.overlaySpans.length; o++) {
               const ov = this.overlaySpans[o]!;
-              if (wyBot >= ov.startWy && wyBot < ov.endWy + 16) {
+              if (foot >= ov.startWy && foot < ov.endWy + 16) {
                 suppressed = true;
                 break;
               }

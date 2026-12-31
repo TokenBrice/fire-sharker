@@ -16,7 +16,7 @@ import { AuthoredTileTerrainField } from '../authoredTileField';
 import type { BiomeTerrainField, PaintTerraceRowsParams, TerrainStamp } from '../types';
 import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, SPECIAL_BASE, TILE, resolveSea, rowSouthWorldY } from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
-import { CLASSIC_ARENAS, EXTRA_SEA_BANDS, SEA_ARENAS, type ArenaRow } from './arenas';
+import { CLASSIC_ARENAS, SEA_ARENAS, classicRowCacheBands, type ArenaRow } from './arenas';
 import type { ColorBlindMode } from '../../filters';
 import { terrainPalette } from './visibility';
 
@@ -43,7 +43,6 @@ export function isStageTileTerrain(field: BiomeTerrainField | null | undefined):
 }
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per row (1 px cropped each side)
-const ROW_CACHE = 8;
 
 /** Palette code of composed-row code `code` at composed column `px` and worldY `wy`, animation frame `frame`. */
 export function stageCode(data: StageTileData, code: number, px: number, wy: number, frame: number): number {
@@ -121,7 +120,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
     this.arena = CLASSIC_ARENAS[data.sectorId];
     const wet = SEA_ARENAS.has(data.sectorId);
     this.dryFromY = this.arena && !wet ? rowSouthWorldY(data.rows) : Infinity;
-    this.rowKeys = new Int32Array(ROW_CACHE + (wet ? EXTRA_SEA_BANDS : 0)).fill(-1);
+    this.rowKeys = new Int32Array(classicRowCacheBands(data.sectorId)).fill(-1);
     for (let i = 0; i < this.rowKeys.length; i++) this.rowBufs.push(new Uint8Array(ROW_W * TILE));
   }
 
@@ -191,7 +190,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
     const lms = this.data.landmarks;
     for (let i = 0; i < lms.length; i++) {
       const l = lms[i]!;
-      if (l.y < minWy || l.y - l.h > maxWy) continue;
+      if (l.y < minWy || l.y - l.h + 1 > maxWy) continue;
       out.push(l);
     }
     return out.length;

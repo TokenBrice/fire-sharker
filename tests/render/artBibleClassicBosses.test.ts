@@ -129,7 +129,7 @@ const PACKS: readonly BossRow[] = [
   },
   {
     dir: 'c9-boss',
-    manifest: '770831727d79470fc2d6d95ec8d8d77b9f35cd6b8201a171a71cfd7c5d368fa2',
+    manifest: '3c284fa82b27ddcb7dba0d1266ee809dd18a4764841a09a993befae11965cb31',
     image: '9e46922e59e0791f88fa18ef0c42ff3e281e56ba5611a4a551454f64b5ec632c',
     prefix: 'v8b_c9_',
     structure: (e) => untagged('fx', 'scar', 'core', 'fan', 'spin', 'hulk', 'wreck', 'shutter')(e) && !e.id.includes('eturret'),
@@ -1194,8 +1194,7 @@ describe('c9-boss: boss_c9_hovercraft_trio', () => {
         partPose: (id: string, o: BossPartPose) => { if (!alive.includes(id)) return false; o.dx = id === L ? -80 : 76; o.dy = 20; o.hpSub = escortHp; return true; },
       };
       v8C9Overlay(st, out);
-      // the spin-out frames are packed without a silhouette
-      expectOverlay(pack, out, { flat: /_spin_/ });
+      expectOverlay(pack, out);
       for (const o of out) seen.add(o.id);
       return out;
     };

@@ -186,14 +186,15 @@ const CORE_PACK_DIRS: readonly string[] =
   (PACK_LIST as { readonly corePacks?: readonly string[] }).corePacks ?? PACK_LIST.packs;
 
 // Packs referenced by >= 2 stages (shared enemy sheets, ~4.5 MB total CPU RAM) are cached across stage swaps;
-// single-stage boss & landmark packs are released when leaving a stage so CPU RAM stays bounded.
+// boss packs (even `c1-boss`, which Classic S1 and S6 share) and single-stage landmark packs are released when leaving
+// a stage so CPU RAM stays bounded.
 const SHARED_STAGE_PACK_DIRS: ReadonlySet<string> = (() => {
   const counts = new Map<string, number>();
   for (const dirs of Object.values(STAGE_PACKS_MAP)) {
     for (const d of dirs) counts.set(d, (counts.get(d) ?? 0) + 1);
   }
   const out = new Set<string>();
-  for (const [d, c] of counts) if (c >= 2) out.add(d);
+  for (const [d, c] of counts) if (c >= 2 && !d.endsWith('-boss')) out.add(d);
   return out;
 })();
 

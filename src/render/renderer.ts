@@ -48,7 +48,9 @@ import {
 import {
   drawEnemyBullets, drawFxAndPickups, drawModuleHooks, drawOverhaulPrimitives, drawTelegraphs, drawThermalFlak,
 } from './pipeline/combatPassRenderer';
-import { type CoverageReadout, drawOverhaulHooks, drawPlayerFire, getLastCoverageStats } from './pipeline/playerFirePass';
+import {
+  type CoverageReadout, drawOverhaulHooks, drawPlayerFire, getLastCoverageStats, releasePlayerFireRT,
+} from './pipeline/playerFirePass';
 import {
   type FilterWiringInspection, type LayerMap, type RendererDiagnostics, type RendererVramMetrics, applyAccessibility,
   applyCanvasPresentation, attachContextListeners, disposePresentation, doInit, getRenderDiagnostics, getVramMetrics,
@@ -883,6 +885,7 @@ export class PixiRenderer {
     this.takeoffOverpassGraphics.visible = false;
     this.shotSamples.length = 0;
     this.coverageDirty = true;
+    releasePlayerFireRT(this);
     if (sectorId !== undefined && sectorId !== this.activeSectorId) {
       this.prepareSector(sectorId, 0);
     } else {
@@ -1110,12 +1113,7 @@ export class PixiRenderer {
     destroyBossDynamicTextures(this);
     this.slagFragments.clear();
     this.napalmHazardScroll.clear();
-    this.playerFireSprite.texture = Texture.EMPTY;
-    this.playerFireCropTex?.destroy(false);
-    this.playerFireCropTex = null;
-    this.playerFireRenderOpts.target = Texture.EMPTY;
-    this.playerFireRT?.destroy(true);
-    this.playerFireRT = null;
+    releasePlayerFireRT(this);
     this.playerFireContainer.removeFromParent();
     this.root.destroy({ children: true });
     if (!this.playerFireContainer.destroyed) {

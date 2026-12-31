@@ -8,9 +8,10 @@ export const AZURE_LIGHT = [
 ] as const;
 
 // Tempest Trench (Core S8). Storm-slate navy swells with turquoise backwash and cold seafoam crests.
+// Seven steps reuse the tileset's own sea colours, so the stage stays within its 48 terrain colours.
 export const TEMPEST_LIGHT = [
-  0x050e1c, 0x071526, 0x091d31, 0x0b263d, 0x0d3048, 0x103c54,
-  0x13485e, 0x165467, 0x1a6170, 0x206f78, 0x2a7a7c, 0x9cd9d4,
+  0x050e1c, 0x071322, 0x091d31, 0x0b263d, 0x0d3347, 0x103c54,
+  0x104659, 0x165768, 0x1a6170, 0x20727b, 0x2b777a, 0x9cd9d4,
 ] as const;
 
 // Baked light levels (hex), one sample per tile corner, north to south. The long
@@ -90,6 +91,13 @@ const HEIGHT = SWELL.length * TILE;
 const DEEP = SPECIAL_BASE + SEA_ZONE.DEEP;
 const DARK = SPECIAL_BASE + SEA_ZONE.DARK;
 
+/** CPU bytes held by the `SeaLight` that `stageSeaLight` builds for `sectorId` (0 without one). */
+export function stageSeaLightBytes(sectorId: string): number {
+  const azure = sectorId === 'sec_2_azure_armada';
+  if (!azure && sectorId !== 'sec_8_tempest_trench' && CLASSIC_SEAS[sectorId] === undefined) return 0;
+  return (azure ? WIDTH : WIDTH >> 1) * HEIGHT + HEIGHT + 32 * 16 * 4; // levels, drift, colours
+}
+
 const NOISE_WIDTH = WIDTH / 4 + 1; // finest ripple spans four columns
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -110,7 +118,7 @@ export class SeaLight {
   private readonly colours = new Uint32Array(32 * 16);
 
   constructor(ramp: readonly number[] & { length: 12 }, private readonly phaseRows = 0, private readonly xShift: 0 | 1 = 0) {
-    // Classic kits (especially C5) need the smaller light map to fit 2 MiB.
+    // Classic kits (especially C5) need the smaller light map to fit the stage RAM cap.
     // Pair horizontal light samples, keeping the weave, foam and animation at 1×.
     this.stride = WIDTH >> xShift;
     this.levels = new Uint8Array(this.stride * HEIGHT);

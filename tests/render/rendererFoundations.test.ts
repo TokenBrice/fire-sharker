@@ -2461,6 +2461,49 @@ describe('P2-A renderer polish, emissives, state sprites, pods, Victory Dance & 
     }
   });
 
+  it('frees playerFireRT on resetVfx() and on a sector swap, then allocates it again on demand', async () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_1_emerald_foothills' });
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, playerFireOpacity: 0.7 });
+      const world = createWorldState(createV07WorldInit({
+        contentHash: 0, seed: 1, mode: 'solo', sectorId: 'sec_1_emerald_foothills',
+        weapons: ['wpn_spread', 'wpn_spread'], startWeaponLevel: 1, initialAutofire: [false, false],
+      }));
+      const shot = world.pools.playerShots[0]!;
+      Object.assign(shot, { active: true, weaponId: 'wpn_spread', weaponLevel: 1 });
+      shot.x = shot.prevX = shot.originX = 135 * FX_SCALE;
+      shot.y = shot.prevY = shot.originY = 200 * FX_SCALE;
+      const priv = renderer as unknown as {
+        playerFireRT: { source: { destroyed: boolean } } | null;
+        playerFireSprite: { visible: boolean };
+        atlas: unknown;
+        drawPlayerFire(world: WorldState, alpha: number, atlas: unknown, app: unknown): void;
+      };
+      const allocate = () => {
+        priv.drawPlayerFire(world, 1, priv.atlas, { renderer: { render: vi.fn() } });
+        expect(priv.playerFireSprite.visible).toBe(true);
+        return priv.playerFireRT!;
+      };
+      for (const release of [
+        () => renderer.resetVfx(2),
+        () => renderer.prepareSector('sec_2_azure_armada', 0),
+      ]) {
+        const { source } = allocate();
+        expect(source.destroyed).toBe(false);
+        await release();
+        expect(source.destroyed).toBe(true);
+        expect(priv.playerFireRT).toBeNull();
+        expect(priv.playerFireSprite.visible).toBe(false);
+      }
+      expect(allocate().source.destroyed).toBe(false);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
   it('Phase 5 perf contracts: Solo playerFireRT bypass + lazy RT alloc, additive pools, dead smokeGraphics removal, F3 throttle, spriteWriter pooling & prefetchSector', async () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const renderer = new PixiRenderer({ latencyMarker: false });

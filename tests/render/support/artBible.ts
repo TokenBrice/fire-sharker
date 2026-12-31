@@ -338,16 +338,14 @@ export const simOffset = (def: { readonly parts: readonly SimPart[] }, unit = 25
 interface OverlayExceptions {
   /** Legacy ids the overlay may draw although the pack maps them from another sprite. */
   readonly known?: ReadonlySet<string>;
-  /** Shadow sprites packed without a silhouette. */
-  readonly flat?: RegExp;
 }
 /** Overlay output is drawable: sprites from this pack, finite positions, alpha 0..1, a silhouette behind every shadow. */
-export function expectOverlay({ byId, manifest }: Pack, out: readonly BossOverlaySprite[], { known, flat }: OverlayExceptions = {}): void {
+export function expectOverlay({ byId, manifest }: Pack, out: readonly BossOverlaySprite[], { known }: OverlayExceptions = {}): void {
   for (const o of out) {
     const e = byId.get(o.id) ?? (known?.has(o.id) ? manifest.sprites.find((s) => s.replaces === o.id) : undefined);
     expect(e, o.id).toBeDefined();
     expect(Number.isFinite(o.x) && Number.isFinite(o.y) && o.alpha >= 0 && o.alpha <= 1, o.id).toBe(true);
-    if (o.layer === 'shadow' && !flat?.test(o.id)) expect(e?.silhouette, `${o.id} shadow needs a silhouette`).toBe(true);
+    if (o.layer === 'shadow') expect(e?.silhouette, `${o.id} shadow needs a silhouette`).toBe(true);
   }
 }
 

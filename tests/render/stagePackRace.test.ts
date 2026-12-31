@@ -178,6 +178,15 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
     expect(calls.get('classic_s8-landmarks')).toBe(1);
   });
 
+  it('releases c1-boss between its two stages instead of pinning it', async () => {
+    const load = vi.fn(async (dir: string) => makeSyntheticPack(dir));
+    setV8PackLoaderForTest(load);
+    for (const id of ['classic_s1', 'classic_s2', 'classic_s6']) await loadV8StagePacks(id);
+    expect(stagePackDirsForSector('classic_s1')).toContain('c1-boss');
+    expect(stagePackDirsForSector('classic_s6')).toContain('c1-boss');
+    expect(load.mock.calls.filter(([dir]) => dir === 'c1-boss')).toHaveLength(2);
+  });
+
   it('promotes prefetched terrain, evicts outgoing data, and blocks superseded retries', async () => {
     const gate = deferred<StageTileSources>();
     const slow = vi.fn(() => gate.promise);

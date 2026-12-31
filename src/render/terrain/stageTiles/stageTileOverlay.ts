@@ -14,14 +14,16 @@ import { remapRgbaForVision } from './visibility';
 import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
 import { V8_PACK_MAX_RETRIES, decodePngSheet } from '../../sprites/v8Packs';
-import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
+import {
+  GLINT_UNDO_ENTRIES, MAP_COLS, ORIGIN_X, SEA_RING_ROWS, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea,
+} from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
 import { stageSeaLight, type SeaLight } from './seaLight';
 import type { StageTileTerrain } from './stageTileField'; // b1: accept both Classic StageTileField and CoreStageTileField
 
-const PAD = 8; // logical rows above/below the field (screen shake)
 const BUF_W = MAP_COLS * TILE;
-const BUF_H = PLAYFIELD_H + 2 * PAD;
+const BUF_H = SEA_RING_ROWS;
+const PAD = (BUF_H - PLAYFIELD_H) / 2; // logical rows above/below the field (screen shake)
 const GLINT_ZONES = new Set<number>([SPECIAL_BASE + SEA_ZONE.DEEP, SPECIAL_BASE + SEA_ZONE.DARK, SPECIAL_BASE + SEA_ZONE.SHELF]);
 /** Bounded fallback landmark pack load attempts (1 initial + `V8_PACK_MAX_RETRIES` retries). */
 export const STAGE_LANDMARK_PACK_MAX_ATTEMPTS = 1 + V8_PACK_MAX_RETRIES;
@@ -144,9 +146,9 @@ export class StageTileOverlay {
     this.light = null;
     if (this.kit.options.animateSea) {
       this.seaPx = new Uint32Array(BUF_W * BUF_H);
-      this.glintUndoIdx = new Int32Array(128);
-      this.glintUndoWy = new Int32Array(128);
-      this.glintUndoColor = new Uint32Array(128);
+      this.glintUndoIdx = new Int32Array(GLINT_UNDO_ENTRIES);
+      this.glintUndoWy = new Int32Array(GLINT_UNDO_ENTRIES);
+      this.glintUndoColor = new Uint32Array(GLINT_UNDO_ENTRIES);
       this.light = stageSeaLight(data.sectorId, this.palette);
       this.seaSource = new BufferImageSource({
         resource: new Uint8Array(this.seaPx.buffer),
@@ -513,8 +515,8 @@ export class StageTileOverlay {
     this.updateSea(top, tick);
 
     const visibleCount = this.field.queryVisibleLandmarks(
-      top - 8,
-      top + PLAYFIELD_H + 8,
+      top - PAD,
+      top + PLAYFIELD_H - 1 + PAD,
       this.landmarkScratch,
       true,
     );
@@ -530,7 +532,6 @@ export class StageTileOverlay {
     for (let i = 0; i < visibleCount; i++) {
       const l = this.landmarkScratch[i]!;
       const y = top + PLAYFIELD_H - 1 - l.y;
-      if (y > PLAYFIELD_H + 8 || y + l.h < -8) continue;
       const spriteId = this.cachedLandmarkSpriteId(l.id);
       if (!resolveLandmarkTextureInto(spriteId, atlas, this.ownPack, art)) continue;
       const sp = this.landmarkSprites[used++]!;

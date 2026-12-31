@@ -1087,6 +1087,66 @@ export function computeShotPlacementInto(
 
 export { computeShotPlacementInto as shotScreenRectInto };
 
+/** Rotated shot: centre, unrotated size and axis-aligned half extents, in `scaleMul` px. */
+export interface RotatedShotPlacement {
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  boundX: number;
+  boundY: number;
+}
+
+/**
+ * Destination of a rotated sample (centre anchor), shared by the L4 pass and the coverage measurer so both cover the
+ * same pixels. `minTop` and `maxBottom` shrink the shot uniformly, keeping its free edge. Returns false when it is
+ * entirely clipped.
+ */
+export function computeRotatedShotPlacementInto(
+  sample: PlayerShotRenderSample,
+  spriteW: number,
+  spriteH: number,
+  pixelScale: 1 | 2,
+  scaleMul: number,
+  maxBottom: number | null,
+  out: RotatedShotPlacement,
+): boolean {
+  const rot = sample.rotation ?? 0;
+  const cos = Math.abs(Math.cos(rot));
+  const sin = Math.abs(Math.sin(rot));
+  let cy = Math.round(sample.y * scaleMul);
+  let width = Math.max(1, Math.round((spriteW / pixelScale) * sample.scaleX)) * scaleMul;
+  let height = Math.max(1, Math.round((spriteH / pixelScale) * sample.scaleY)) * scaleMul;
+  let boundY = (sin * width + cos * height) * 0.5;
+  const minTopPx = sample.minTop * scaleMul;
+  if (cy - boundY < minTopPx) {
+    const availH = cy + boundY - minTopPx;
+    if (availH <= 0) return false;
+    const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
+    width = Math.max(1, width * k);
+    height = Math.max(1, height * k);
+    boundY = (sin * width + cos * height) * 0.5;
+    cy = Math.ceil(minTopPx + boundY);
+  }
+  const maxBottomPx = maxBottom === null ? Infinity : maxBottom * scaleMul;
+  if (cy + boundY > maxBottomPx) {
+    const availH = maxBottomPx - (cy - boundY);
+    if (availH <= 0) return false;
+    const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
+    width = Math.max(1, width * k);
+    height = Math.max(1, height * k);
+    boundY = (sin * width + cos * height) * 0.5;
+    cy = Math.floor(maxBottomPx - boundY);
+  }
+  out.cx = Math.round(sample.x * scaleMul);
+  out.cy = cy;
+  out.width = width;
+  out.height = height;
+  out.boundX = (cos * width + sin * height) * 0.5;
+  out.boundY = boundY;
+  return true;
+}
+
 /**
  * Integer destination rect of a sample. The renderer places each L4 sprite with anchor 0
  * at `(left, top)` and size `width × height`, so this IS the on-screen footprint (also
