@@ -16,6 +16,8 @@ export const HELLO_TIMEOUT_MS = 10_000;
 export const IDLE_LOBBY_TTL_MS = 10 * 60_000;
 export const WATCHDOG_MS = 20_000;
 export const MAX_SOCKETS = 2048;
+export const DEFAULT_CREATE_LIMIT = 10;
+export const DEFAULT_CREATE_WINDOW_MS = 60_000;
 const MAX_ROOMS = 512;
 const MAX_HISTORY = 512;
 const MAX_MSG_PER_SEC = 360;
@@ -67,11 +69,41 @@ export function parseAllowedOrigins(raw) {
   return list.map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 }
 
+/** Collapses an IPv6 address to its /64, the block one subscriber controls. Other values pass through. */
+export function quotaKeyForIp(ip) {
+  const address = ip.toLowerCase().split('%')[0];
+  if (!address.includes(':')) return address;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+  if (mapped) return mapped[1];
+  const halves = address.split('::');
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves[1] ? halves[1].split(':') : [];
+  // A trailing dotted quad (`64:ff9b::192.0.2.1`) fills two groups.
+  const tailGroups = tail.length + (tail.at(-1)?.includes('.') ? 1 : 0);
+  const zeros = halves.length === 2 ? Math.max(0, 8 - head.length - tailGroups) : 0;
+  const prefix = [...head, ...Array(zeros).fill('0'), ...tail].slice(0, 4);
+  if (halves.length > 2 || prefix.length < 4 || !prefix.every((g) => /^[0-9a-f]{1,4}$/.test(g))) {
+    return address;
+  }
+  return prefix.map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+export function parsePositiveInt(raw, fallback) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 /**
  * Creates a room hub managing up to 512 in-memory 2-pilot lockstep rooms.
  *
  * Each connected transport passes a lightweight socket adapter:
  *   `{ isOpen(): boolean, send(text: string): void, close(code?: number): void, terminate(): void }`
+ *
+ * `onStateChange(structural)` reports every change a snapshot must hold. `structural` is `false` only for
+ * accepted input and hash commands, the 60 Hz traffic a durable host may save on a heartbeat.
+ *
+ * Connections attached with an `ip` are held to `maxRoomsPerIp` live rooms and `createLimit` new rooms per
+ * `createWindowMs`.
  */
 export function createRoomHub(options = {}) {
   const now = options.now ?? (() => Date.now());
@@ -82,9 +114,27 @@ export function createRoomHub(options = {}) {
   const onStateChange = options.onStateChange;
   const rooms = new Map();
   const unseated = new Set();
+  const maxRoomsPerIp = options.maxRoomsPerIp ?? Infinity;
+  const createLimit = options.createLimit ?? DEFAULT_CREATE_LIMIT;
+  const createWindowMs = options.createWindowMs ?? DEFAULT_CREATE_WINDOW_MS;
+  /** Creation times inside the current window, oldest first, by client address. */
+  const creations = new Map();
 
-  function notifyStateChange() {
-    onStateChange?.();
+  function notifyStateChange(structural = true) {
+    onStateChange?.(structural);
+  }
+
+  function recentCreations(ip, t) {
+    return (creations.get(ip) ?? []).filter((ts) => t - ts < createWindowMs);
+  }
+
+  function creationRefusal(ip, t) {
+    if (ip === undefined) return null;
+    let live = 0;
+    for (const room of rooms.values()) if (room.ownerIp === ip) live++;
+    if (live >= maxRoomsPerIp) return 'Too many open rooms from this network. Close one and try again.';
+    if (recentCreations(ip, t).length >= createLimit) return 'Too many room creations. Try again later.';
+    return null;
   }
 
   function sendJson(socket, data) {
@@ -130,9 +180,14 @@ export function createRoomHub(options = {}) {
     for (const p of room.slots) sendJson(p?.ws, packet);
   }
 
-  // Only unfinished pilots in a started game need a reconnect window.
+  // Every unfinished pilot gets a reconnect window, including a lone host who left the app to share the code.
   function canDiscardRoom(room) {
-    return room.slots.every((p) => !p || (!p.ws && (!room.start || p.finished)));
+    return room.slots.every((p) => !p || (!p.ws && p.finished));
+  }
+
+  // The idle timeout is for pilots who stay connected. Once all are offline, the reconnect window decides.
+  function lobbyCanIdle(room) {
+    return !room.start && room.slots.some((p) => p?.ws);
   }
 
   function disconnectSeat(room, targetSeat, t) {
@@ -219,7 +274,7 @@ export function createRoomHub(options = {}) {
         changed = true;
         continue;
       }
-      if (!room.start && t - room.lastLobbyActivityAt > IDLE_LOBBY_TTL_MS) {
+      if (lobbyCanIdle(room) && t - room.lastLobbyActivityAt > IDLE_LOBBY_TTL_MS) {
         end(room, 'Room expired due to inactivity.');
         changed = true;
         continue;
@@ -231,6 +286,12 @@ export function createRoomHub(options = {}) {
         end(room, 'Room expired after disconnection.');
         changed = true;
       }
+    }
+
+    for (const ip of creations.keys()) {
+      const recent = recentCreations(ip, t);
+      if (recent.length > 0) creations.set(ip, recent);
+      else creations.delete(ip);
     }
 
     if (changed) notifyStateChange();
@@ -251,7 +312,7 @@ export function createRoomHub(options = {}) {
         consider(now());
         continue;
       }
-      if (!room.start) consider(room.lastLobbyActivityAt + IDLE_LOBBY_TTL_MS + 1);
+      if (lobbyCanIdle(room)) consider(room.lastLobbyActivityAt + IDLE_LOBBY_TTL_MS + 1);
       for (const p of room.slots) {
         if (!p) continue;
         if (p.ws) {
@@ -278,7 +339,7 @@ export function createRoomHub(options = {}) {
         start: room.start,
         campaign: room.campaign,
         serial: room.serial,
-        history: room.history,
+        history: room.history.slice(),
         hashes: Array.from(room.hashes.entries()),
         slots: room.slots.map((p) =>
           p
@@ -452,6 +513,8 @@ export function createRoomHub(options = {}) {
           if (connOptions.allowCreate === false) return reject('Room not found or expired.');
           if (m.token) return reject('Seat expired.');
           if (rooms.size >= MAX_ROOMS) return reject('All rooms are busy. Try again later.');
+          const refusal = creationRefusal(connOptions.ip, t);
+          if (refusal) return reject(refusal);
           let code;
           if (strictRoutedCode) {
             if (
@@ -481,8 +544,10 @@ export function createRoomHub(options = {}) {
             serial: 0,
             history: [],
             hashes: new Map(),
+            ownerIp: connOptions.ip,
           };
           rooms.set(code, room);
+          if (connOptions.ip !== undefined) creations.set(connOptions.ip, [...recentCreations(connOptions.ip, t), t]);
         } else {
           room = typeof m.code === 'string' ? rooms.get(m.code.trim().toUpperCase()) : undefined;
           if (!room) return reject('Room not found or expired.');
@@ -630,7 +695,7 @@ export function createRoomHub(options = {}) {
         return reject('Game input sequence mismatch.');
       }
       seat.received = m.seq;
-      notifyStateChange();
+      notifyStateChange(m.type === 'draft');
       sendJson(socket, { type: 'ack', seq: m.seq });
     }
 

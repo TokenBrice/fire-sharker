@@ -45,7 +45,6 @@ import { seedLegacyZeroThreatPlanesV4, type RunCheckpointV4, type StorageV4Servi
 import type { PixiRenderer } from '@render/renderer';
 import type { AudioSimEvent } from '@audio/types';
 import { AudioEngine, CLASSIC_MUSIC_CACHE } from '@audio/engine';
-import { isTauriRuntime } from '@platform/tauriBridge';
 import { trackForBoss, trackForSector } from '@audio/tracks/catalog';
 import { CLASSIC_OST_OVERRIDES, CLASSIC_OST_OVERRIDE_GAIN } from '@audio/tracks/classic/overrides';
 import { buildLaunchSpec, freshSeed, isWeaponId, type SortieLaunch } from './launchSpec';
@@ -201,6 +200,7 @@ export class GameController implements GameActions {
       retrySectorLoad: () => this.retrySectorLoad(),
       continueWithDegradedAssets: () => this.continueWithDegradedAssets(),
       abortToFlightDeck: () => this.abortToFlightDeck(),
+      saveAndExitToFlightDeck: () => this.saveAndExitToFlightDeck(),
       leaveFailedLoad: () => this.leaveFailedLoad(),
       openTitle: () => this.openTitle(),
       setTouchMask: (mask, readDirection) => this.setTouchMask(mask, readDirection),
@@ -395,6 +395,8 @@ export class GameController implements GameActions {
       // Discard input timestamps captured while paused or awaiting sector pre-warm.
       this.display.lastSeenInputMs = Math.max(this.display.lastSeenInputMs, this.inputPoller.getLastInputEventMs());
       this.display.pendingInputEventMs = -1;
+      // Nor may a press made while the stage loaded fire on its first tick.
+      this.inputPoller.suppressHeldEdges();
     }
   }
 
@@ -1004,12 +1006,7 @@ export class GameController implements GameActions {
         } else this.pushSnapshot();
       },
     });
-    // Packaged Tauri origins do not host a same-origin /coop relay.
-    if (isTauriRuntime() && !import.meta.env.VITE_COOP_URL) {
-      this.online.view = { ...this.online.view, status: 'ended', message: 'Online rooms are unavailable in this desktop build.' };
-    } else {
-      this.online.connect();
-    }
+    this.online.connect();
     this.pushSnapshot();
   }
 
@@ -1201,6 +1198,24 @@ export class GameController implements GameActions {
     if (this.run.world !== null && (this.run.world.phase === 'Playing' || this.run.world.phase === 'RefitOffer')) {
       void this.handleSortieEnd('abort');
     }
+    this.leaveCombat();
+  }
+
+  /**
+   * Save & Exit: leaves an offline campaign run without settling it. Its last sector checkpoint stays on
+   * disk and only the lease is released, so nothing is banked until the resumed run ends.
+   */
+  saveAndExitToFlightDeck(): void {
+    const { world, runId, settling } = this.run;
+    if (
+      this.screen !== 'combat' || this.online || world === null || world.rules.runKind !== 'campaign' || settling ||
+      (world.phase !== 'Playing' && world.phase !== 'RefitOffer') ||
+      this.saves.lostLeaseRunId === runId || this.saves.needsRetry(runId) || !this.saves.hasCheckpointForRun(runId)
+    ) {
+      this.audio.playUi('ui_error');
+      return;
+    }
+    this.saves.parkRun(runId);
     this.leaveCombat();
   }
 

@@ -22,7 +22,6 @@ export interface TauriWindowBridge {
   isFullscreen(): Promise<boolean>;
   /** Closes the window without re-firing `onCloseRequested` (used after a clean flush). */
   destroy(): Promise<void>;
-  close(): Promise<void>;
   onCloseRequested(handler: (event: TauriCloseRequestedEvent) => void | Promise<void>): Promise<TauriUnlistenFn>;
 }
 
@@ -71,7 +70,6 @@ export function getTauriBridge(win: unknown = globalThis): TauriRuntimeBridge | 
       'setFullscreen',
       'isFullscreen',
       'destroy',
-      'close',
       'onCloseRequested',
     ]);
     return current === null ? null : { core, window: current };

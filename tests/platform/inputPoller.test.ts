@@ -93,7 +93,7 @@ describe('InputPoller — bit layout', () => {
     });
     expect(ALL_SIM_INPUT_BITS).toBe(0x3ff);
     expect(EDGE_LATCH_MASK).toBe(BOMB | SWAP | ACTIVE | AUTOFIRE_TOGGLE);
-    expect(DEFAULT_STICK_DEADZONE).toBe(0.25);
+    expect(DEFAULT_STICK_DEADZONE).toBe(0.15);
   });
 });
 
@@ -372,9 +372,9 @@ describe('InputPoller — pause (UI-only)', () => {
 });
 
 describe('InputPoller — gamepad', () => {
-  it('applies stick deadzone filtering (default 0.25, configurable)', () => {
+  it('applies stick deadzone filtering (default 0.15, configurable)', () => {
     const h = makeHarness();
-    h.setPads([makePad(0, [], [0.2, 0.1])]);
+    h.setPads([makePad(0, [], [0.1, 0.1])]);
     h.poller.update();
     expect(h.poller.consumeTickInput(1)).toBe(0);
 
@@ -1426,11 +1426,11 @@ describe('InputPoller — hardening (modifiers, editable targets, pause, deadloc
     h.setPads([makePad(0, [0])]);
     expect(h.poller.consumeTickInput(0)).toBe(FIRE);
 
-    // Deadzone clamping: NaN/Infinity fall back to default (0.25), >0.95 clamps to 0.95, <0 clamps to 0.
+    // Deadzone clamping: NaN/Infinity fall back to default (0.15), >0.95 clamps to 0.95, <0 clamps to 0.
     h.poller.setDeadzone(Number.NaN);
-    h.setPads([makePad(0, [], [0.3, 0])]);
-    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
     h.setPads([makePad(0, [], [0.2, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
+    h.setPads([makePad(0, [], [0.1, 0])]);
     expect(h.poller.consumeTickInput(0)).toBe(0);
 
     h.poller.setDeadzone(2.5);
@@ -1535,6 +1535,36 @@ describe('InputPoller — input ownership across lifecycle changes', () => {
     expect(poller.consumeTickInput()).toBe(0);
     poller.onKeyDown('KeyZ');
     expect(poller.consumeTickInput()).toBe(FIRE);
+  });
+
+  it('suppressHeldEdges drops edge presses until release and keeps directions, fire and focus', () => {
+    const h = makeHarness();
+    const { poller } = h;
+    poller.setMode('solo');
+    poller.onKeyDown('KeyC'); // tapped: only the latch remembers it
+    poller.onKeyUp('KeyC');
+    poller.onKeyDown('KeyX');
+    poller.onKeyDown('KeyZ');
+    poller.setTouchMask(ACTIVE | RIGHT);
+    h.setPads([makePad(0, [1, 12])]); // pressed but never sampled yet
+    poller.suppressHeldEdges();
+    expect(poller.consumeTickInput()).toBe(FIRE | RIGHT | UP);
+    expect(poller.consumeTickInput()).toBe(FIRE | RIGHT | UP);
+
+    // Released and pressed again, each source works at once.
+    poller.onKeyUp('KeyX');
+    poller.setTouchMask(RIGHT);
+    h.setPads([makePad(0, [12])]);
+    expect(poller.consumeTickInput()).toBe(FIRE | RIGHT | UP);
+    poller.setTouchMask(ACTIVE | RIGHT);
+    expect(poller.consumeTickInput()).toBe(FIRE | RIGHT | UP | ACTIVE);
+    poller.setTouchMask(RIGHT);
+    h.setPads([makePad(0, [1, 12])]);
+    expect(poller.consumeTickInput()).toBe(FIRE | RIGHT | UP | BOMB);
+    h.setPads([makePad(0, [12])]);
+    poller.consumeTickInput();
+    poller.onKeyDown('KeyX');
+    expect(poller.consumeTickInput()).toBe(FIRE | RIGHT | UP | BOMB);
   });
 
   it.each(['MetaLeft', 'MetaRight'])('clears keys whose release was swallowed by %s', (code) => {

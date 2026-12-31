@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getPathname } from './roomCore.mjs';
+import { getPathname, parsePositiveInt } from './roomCore.mjs';
 import { attachRooms } from './rooms.mjs';
 
 /** Returns the validated TCP port, or null when `raw` is not an integer in 0..65535. */
@@ -12,7 +12,18 @@ function parsePort(raw) {
   return /^\d+$/.test(text) && port <= 65535 ? port : null;
 }
 
-export function createRelayServer(allowedOrigins = process.env.COOP_ORIGINS, options) {
+/** Unset or invalid limits fall back to the defaults in `rooms.mjs`. */
+function optionsFromEnv(env = process.env) {
+  return {
+    trustProxy: env.TRUST_PROXY === '1',
+    maxSocketsPerIp: parsePositiveInt(env.COOP_MAX_SOCKETS_PER_IP, undefined),
+    maxRoomsPerIp: parsePositiveInt(env.COOP_MAX_ROOMS_PER_IP, undefined),
+    createLimit: parsePositiveInt(env.COOP_CREATE_LIMIT, undefined),
+    createWindowMs: parsePositiveInt(env.COOP_CREATE_WINDOW_MS, undefined),
+  };
+}
+
+export function createRelayServer(allowedOrigins = process.env.COOP_ORIGINS, options = optionsFromEnv()) {
   const server = createServer((req, res) => {
     const ok = getPathname(req.url) === '/health';
     res.writeHead(ok ? 200 : 404, { 'Content-Type': 'text/plain' });

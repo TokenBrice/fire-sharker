@@ -3,6 +3,7 @@ export const HELLO_TIMEOUT_MS: number;
 export const IDLE_LOBBY_TTL_MS: number;
 export const WATCHDOG_MS: number;
 export const MAX_ROOM_SOCKETS: number;
+export const SNAPSHOT_HEARTBEAT_MS: number;
 
 export interface CoopWorkerEnv {
   readonly COOP_ORIGINS?: string | undefined;

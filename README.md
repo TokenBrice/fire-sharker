@@ -54,6 +54,21 @@ The static client stays on GitHub Pages. Clients on GitHub Pages show the room s
    gh workflow run pages.yml
    ```
 
+Storage writes fit the Free plan's 100,000 rows a day. The relay saves a room at once when it changes structurally (create, join, ready, start, refit pick, hold, disconnect, reconnect, finish). Combat inputs alone are saved at most every 2 seconds, about 2,000 rows an hour with alarms instead of one or more rows per input. Incoming messages are now the tighter limit: Cloudflare bills 20 WebSocket messages as one of the plan's 100,000 daily requests, so two pilots sending 60 inputs a second each use about 21,600 an hour, or roughly 4.5 hours of play a day across all rooms.
+
+A room that goes idle saves its last inputs before it can hibernate. If Cloudflare restarts the object mid-combat, for example during `wrangler deploy`, up to 2 seconds of inputs can be lost. The pilots are then told that the room ended; they never continue out of sync.
+
 #### Standalone Node process
 
 Alternatively, run one persistent Node process with `pnpm install --frozen-lockfile` and `pnpm coop:relay`. The relay reads `PORT` (default 8787) and `HOST` (default 0.0.0.0), serves `/health`, and accepts WebSocket upgrades at `/coop`. Put the relay behind HTTPS with WebSocket upgrades enabled, set `COOP_ORIGINS=https://tokenbrice.github.io` (comma-separated for multiple origins), set `VITE_COOP_URL` to `wss://<your-host>/coop`, and rebuild Pages.
+
+Behind a reverse proxy, also set `TRUST_PROXY=1`. Otherwise the relay sees every player as the proxy's address and they share one set of limits. The relay then uses the last `X-Forwarded-For` (or `Forwarded`) entry, the one your proxy appends. Leave it unset when clients connect directly, because they could forge the header.
+
+| Variable | Default | Limit per IP address (per /64 for IPv6) |
+| --- | --- | --- |
+| `COOP_MAX_SOCKETS_PER_IP` | 32 | Open connections; more are refused with HTTP 429 |
+| `COOP_MAX_ROOMS_PER_IP` | 16 | Open rooms |
+| `COOP_CREATE_LIMIT` | 10 | Rooms created per window |
+| `COOP_CREATE_WINDOW_MS` | 60000 | Length of that window |
+
+On both relays, a host who leaves the app to share the invite keeps an unstarted room for two minutes.

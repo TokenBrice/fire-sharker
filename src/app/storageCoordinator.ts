@@ -593,6 +593,18 @@ export class StorageCoordinator {
     this.storage?.releaseRunLock(runId);
   }
 
+  /** `runId` owns the saved checkpoint and no other tab holds it. */
+  hasCheckpointForRun(runId: string): boolean {
+    const cp = this.checkpoint;
+    return cp !== null && !this.tabLockConflict && (cp.ownerRunId || cp.runId) === runId;
+  }
+
+  /** Hands an unsettled run back to the Flight Deck. Queued, so a checkpoint still being written lands under its lease first. */
+  parkRun(runId: string): void {
+    void this.enqueueStorageRead(async () => this.releaseRunLock(runId));
+    void this.refreshResumableCheckpoint().then(() => this.host.pushSnapshot());
+  }
+
   clearOwnedCheckpoint(runId: string): void {
     if (this.checkpoint && (this.checkpoint.ownerRunId || this.checkpoint.runId) === runId) this.checkpoint = null;
   }

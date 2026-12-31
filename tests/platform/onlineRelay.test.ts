@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { once, on } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { CODE_TO_DRAFT_ACTION } from '@content/v07SimTypes';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
@@ -13,6 +13,7 @@ import {
   RELAY_WEAPONS,
   WATCHDOG_MS,
   attachRooms,
+  type AttachRoomsOptions,
   type AttachedRooms,
 } from '../../server/rooms.mjs';
 
@@ -51,8 +52,8 @@ async function closeServer(target: ReturnType<typeof createServer>) {
   expect(target.listenerCount('upgrade')).toBe(0);
 }
 
-async function peer(hello: object, targetUrl = url) {
-  const socket = new WebSocket(targetUrl);
+async function peer(hello: object, targetUrl = url, headers: Record<string, string> = {}) {
+  const socket = new WebSocket(targetUrl, { headers });
   sockets.add(socket);
   const stream = on(socket, 'message', { close: ['close'] });
   await once(socket, 'open');
@@ -61,12 +62,12 @@ async function peer(hello: object, targetUrl = url) {
   return {
     socket,
     send,
-    async read(type: string): Promise<Record<string, unknown>> {
+    async read(...types: string[]): Promise<Record<string, unknown>> {
       for (;;) {
         const message = await stream.next();
         if (message.done) throw new Error('Room closed');
         const packet = JSON.parse(String(message.value[0]));
-        if (packet.type === type) return packet;
+        if (types.includes(packet.type)) return packet;
       }
     },
   };
@@ -149,6 +150,19 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 1000) {
   }
 }
 
+/** Retries `attempt` until it stops throwing. */
+async function waitUntilAsync<T>(attempt: () => Promise<T>, timeoutMs = 1000): Promise<T> {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (performance.now() > deadline) throw error;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }
+}
+
 it('round-trips every draft action through OnlineRoom and uses the same watchdog and reconnect grace', async () => {
   expect(CLIENT_WATCHDOG_MS).toBe(WATCHDOG_MS);
   const callbacks = { changed: vi.fn(), launch: vi.fn(), draftAvailable: vi.fn(), ended: vi.fn() };
@@ -186,16 +200,54 @@ it('round-trips every draft action through OnlineRoom and uses the same watchdog
   }
 });
 
-it('immediately drops unstarted empty rooms on close and sweeps finished disconnected rooms', async () => {
-  // Unstarted empty room drops immediately when sole pilot closes.
-  const lone = await peer({});
-  await lone.read('seat');
-  expect(roomsHandle.roomCount()).toBe(1);
-  lone.socket.terminate();
-  await once(lone.socket, 'close');
-  await waitUntil(() => roomsHandle.roomCount() === 0);
-  expect(roomsHandle.roomCount()).toBe(0);
+it('holds a lone host lobby for the reconnect grace, seats a guest meanwhile, then deletes it', async () => {
+  const host = await peer({});
+  const { code, token } = await host.read('seat');
+  // A long wait before switching apps must not shorten the grace.
+  for (let elapsed = 0; elapsed < IDLE_LOBBY_TTL_MS - 10_000; elapsed += 10_000) {
+    clock += 10_000;
+    host.send({ type: 'ping', t: clock });
+    await host.read('pong');
+  }
+  host.socket.terminate();
+  await once(host.socket, 'close');
+  // The guest arrives while the host is still away and learns how long the host has left.
+  let guest = await peer({ code });
+  expect(await guest.read('seat')).toMatchObject({ pilot: 1 });
+  expect(await guest.read('state')).toMatchObject({ connected: [false, true], reconnectMs: GRACE_MS });
+  guest.socket.terminate();
+  await once(guest.socket, 'close');
 
+  clock += GRACE_MS;
+  roomsHandle.sweep();
+  expect(roomsHandle.roomCount()).toBe(1);
+  const returned = await peer({ code, token, cursor: 0 });
+  expect(await returned.read('seat')).toMatchObject({ pilot: 0, code, token });
+  guest = await peer({ code });
+  expect(await guest.read('seat')).toMatchObject({ pilot: 1 });
+  guest.socket.terminate();
+  returned.socket.terminate();
+  await Promise.all([once(guest.socket, 'close'), once(returned.socket, 'close')]);
+
+  // The relay sees each close on its own schedule, so keep the clock moving until both seats have expired.
+  await waitUntil(() => {
+    clock += GRACE_MS + 1;
+    roomsHandle.sweep();
+    return roomsHandle.roomCount() === 0;
+  });
+  const late = await peer({ code, token, cursor: 0 });
+  expect((await late.read('end')).reason).toMatch(/not found or expired/);
+});
+
+it('drops a lobby at once when its host leaves on purpose', async () => {
+  const host = await peer({});
+  await host.read('seat');
+  host.send({ type: 'leave' });
+  await once(host.socket, 'close');
+  expect(roomsHandle.roomCount()).toBe(0);
+});
+
+it('sweeps finished disconnected rooms', async () => {
   // Finished room drops immediately once all occupied seats are finished and disconnected.
   const host = await peer({});
   const { code } = await host.read('seat');
@@ -564,4 +616,103 @@ it.each(['abc', '65536', '-1', '80.5', '0x50'])('refuses to start with PORT=%s',
   const [exitCode] = await once(child, 'close');
   expect(exitCode).toBe(1);
   expect(stderr).toContain(`Invalid PORT "${port}"`);
+});
+
+describe('per-IP caps', () => {
+  /** Runs `body` against its own relay on the shared test clock. */
+  async function withRelay(options: AttachRoomsOptions, body: (url: string, rooms: AttachedRooms) => Promise<void>) {
+    const relayServer = createServer();
+    const rooms = attachRooms(relayServer, undefined, { now: () => clock, sweepIntervalMs: 60_000, ...options });
+    relayServer.listen(0, '127.0.0.1');
+    await once(relayServer, 'listening');
+    try {
+      const addr = relayServer.address();
+      if (!addr || typeof addr === 'string') throw new Error('Expected TCP port');
+      await body(`ws://127.0.0.1:${addr.port}/coop`, rooms);
+    } finally {
+      rooms.close();
+      await closeServer(relayServer);
+    }
+  }
+  const from = (ip: string) => ({ 'x-forwarded-for': ip });
+
+  it('refuses sockets over the per-IP cap with 429 and frees the slot on close', async () => {
+    await withRelay({ maxSocketsPerIp: 1 }, async (target) => {
+      const first = await peer({}, target);
+      await first.read('seat');
+      // A spoofed proxy header must not buy a second slot.
+      for (const headers of [{}, from('198.51.100.7'), { forwarded: 'for=198.51.100.7' }]) {
+        await expect(peer({}, target, headers)).rejects.toThrow('Unexpected server response: 429');
+      }
+      first.socket.terminate();
+      await waitUntilAsync(() => peer({}, target));
+    });
+  });
+
+  it('separates clients by the address the trusted proxy appended', async () => {
+    await withRelay({ maxSocketsPerIp: 1, trustProxy: true }, async (target) => {
+      const accepted = [
+        from('198.51.100.7'),
+        // Only the last entry comes from the proxy. The client chose the rest.
+        from('198.51.100.7, 198.51.100.8'),
+        from('198.51.100.9:4711'),
+        from('2001:db8:1:2::1'),
+        { forwarded: 'for=198.51.100.7, for=192.0.2.1;proto=https;by=10.0.0.1' },
+        { forwarded: 'proto=https; For="[2001:db8:1:3::1]:4711"' },
+        // No usable header: the socket address counts.
+        from('unknown'),
+      ];
+      for (const headers of accepted) await peer({}, target, headers);
+      const refused = [
+        from('203.0.113.1, 198.51.100.7'),
+        from('198.51.100.9'),
+        from('::ffff:198.51.100.8'),
+        // One subscriber controls a whole IPv6 /64.
+        from('2001:db8:1:2:ffff::9'),
+        { forwarded: 'for=192.0.2.1' },
+        from('2001:db8:1:3::2'),
+        {},
+      ];
+      for (const headers of refused) {
+        await expect(peer({}, target, headers), JSON.stringify(headers)).rejects.toThrow('429');
+      }
+    });
+  });
+
+  it('caps live rooms per IP, counting a lobby held for its host, but never joins', async () => {
+    await withRelay({ maxRoomsPerIp: 1, trustProxy: true }, async (target, rooms) => {
+      const host = await peer({}, target, from('198.51.100.7'));
+      const { code } = await host.read('seat');
+      host.socket.terminate();
+      await once(host.socket, 'close');
+      const second = await peer({}, target, from('198.51.100.7'));
+      const closed = once(second.socket, 'close');
+      expect((await second.read('end')).reason).toMatch(/Too many open rooms/);
+      expect((await closed)[0]).toBe(1008);
+      expect(await (await peer({ code }, target, from('198.51.100.7'))).read('seat')).toMatchObject({ code, pilot: 1 });
+      await (await peer({}, target, from('198.51.100.8'))).read('seat');
+      expect(rooms.roomCount()).toBe(2);
+    });
+  });
+
+  it('caps new rooms per IP inside the window and restores the allowance after it', async () => {
+    await withRelay({ createLimit: 2, createWindowMs: 5_000 }, async (target) => {
+      const create = async () => {
+        const host = await peer({}, target);
+        const packet = await host.read('seat', 'end');
+        if (packet.type === 'seat') {
+          host.send({ type: 'leave' });
+          await once(host.socket, 'close');
+        }
+        return packet;
+      };
+      expect((await create()).type).toBe('seat');
+      clock += 1_000;
+      expect((await create()).type).toBe('seat');
+      expect((await create()).reason).toMatch(/Too many room creations/);
+      clock += 4_000;
+      expect((await create()).type).toBe('seat');
+      expect((await create()).reason).toMatch(/Too many room creations/);
+    });
+  });
 });

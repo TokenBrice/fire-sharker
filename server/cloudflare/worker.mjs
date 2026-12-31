@@ -2,6 +2,8 @@
 // Shares the exact room protocol with `server/rooms.mjs` via `server/roomCore.mjs`.
 // Uses per-room DO routing, WebSocket Hibernation API, Alarms, and SQLite grace snapshots.
 import {
+  DEFAULT_CREATE_LIMIT,
+  DEFAULT_CREATE_WINDOW_MS,
   GRACE_MS,
   HELLO_TIMEOUT_MS,
   IDLE_LOBBY_TTL_MS,
@@ -9,18 +11,23 @@ import {
   createRoomHub,
   defaultRandomHex,
   parseAllowedOrigins,
+  parsePositiveInt,
+  quotaKeyForIp,
 } from '../roomCore.mjs';
 
 export { GRACE_MS, HELLO_TIMEOUT_MS, IDLE_LOBBY_TTL_MS, WATCHDOG_MS };
 
 /** Per-room cap: two pilots plus reconnects and refreshes still waiting on hello. */
 export const MAX_ROOM_SOCKETS = 16;
+/**
+ * Longest that accepted inputs and hashes wait for a durable save. Every other room change is saved before
+ * its packets leave.
+ */
+export const SNAPSHOT_HEARTBEAT_MS = 2_000;
 
 const SNAPSHOT_KEY = 'room_snapshot_v1';
 const QUOTA_KEY = 'create_quota_v1';
 const ROOM_CODE_RE = /^[0-9A-F]{8}$/;
-const DEFAULT_CREATE_LIMIT = 10;
-const DEFAULT_CREATE_WINDOW_MS = 60_000;
 const MAX_CREATE_ATTEMPTS = 8;
 const INTERNAL_HEADER_MODE = 'x-coop-room-mode';
 const INTERNAL_HEADER_CODE = 'x-coop-room-code';
@@ -32,30 +39,6 @@ function textResponse(body, status, extraHeaders = undefined) {
     status,
     headers: { 'content-type': 'text/plain; charset=utf-8', ...extraHeaders },
   });
-}
-
-function parsePositiveInt(raw, fallback) {
-  const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : fallback;
-}
-
-/** Collapses an IPv6 address to its /64, the block one subscriber controls. Other values pass through. */
-function quotaKeyForIp(ip) {
-  const address = ip.toLowerCase().split('%')[0];
-  if (!address.includes(':')) return address;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
-  if (mapped) return mapped[1];
-  const halves = address.split('::');
-  const head = halves[0] ? halves[0].split(':') : [];
-  const tail = halves[1] ? halves[1].split(':') : [];
-  // A trailing dotted quad (`64:ff9b::192.0.2.1`) fills two groups.
-  const tailGroups = tail.length + (tail.at(-1)?.includes('.') ? 1 : 0);
-  const zeros = halves.length === 2 ? Math.max(0, 8 - head.length - tailGroups) : 0;
-  const prefix = [...head, ...Array(zeros).fill('0'), ...tail].slice(0, 4);
-  if (halves.length > 2 || prefix.length < 4 || !prefix.every((g) => /^[0-9a-f]{1,4}$/.test(g))) {
-    return address;
-  }
-  return prefix.map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
 }
 
 /** `x-forwarded-for` is client-controlled unless a trusted proxy sets it, so it needs `TRUST_XFF=1`. */
@@ -161,9 +144,15 @@ export class CoopRooms {
     this.hydrated = false;
     this.hydrating = null;
     this.snapshotDirty = false;
+    /** The unsaved change must be stored before its packets leave, not on the next heartbeat. */
+    this.snapshotUrgent = false;
+    /** Room state already acknowledged to pilots but newer than storage. A failed save rolls back to it. */
+    this.unsaved = null;
+    this.savedAt = null;
+    this.heartbeat = null;
     this.alarmAt = null;
     this.closingSockets = new WeakSet();
-    // Everything the hub emits queues here and reaches the wire only after `commit` persists it.
+    // Everything the hub emits queues here and reaches the wire only after `commit` accepts the change.
     this.activeOutbox = [];
     this.opLock = Promise.resolve();
     this.quotaExpiry = null;
@@ -174,8 +163,9 @@ export class CoopRooms {
         now: this.now,
         useInternalTimers: false,
         strictRoutedCode: true,
-        onStateChange: () => {
+        onStateChange: (structural) => {
           this.snapshotDirty = true;
+          this.snapshotUrgent ||= structural;
         },
       });
     this.hub = this.createHub();
@@ -195,7 +185,8 @@ export class CoopRooms {
   }
 
   /**
-   * Applies a synchronous hub mutation, persists it, then releases the packets it produced.
+   * Applies a synchronous hub mutation, persists it (inputs and hashes wait for the heartbeat), then
+   * releases the packets it produced.
    * Must run inside `runExclusive` (or hydration), so no other operation can interleave.
    */
   async commit(work, { reschedule = false, forceAlarm = false, offender = null } = {}) {
@@ -219,9 +210,9 @@ export class CoopRooms {
   }
 
   /**
-   * After a failed save the hub is ahead of storage, and acknowledging a retry would lose the command.
-   * Drop the in-memory room so the next event reloads the last saved snapshot, and close the socket whose
-   * command was refused so its client reconnects and retransmits.
+   * After a failed save the hub is ahead of what was acknowledged, and acknowledging a retry would lose the
+   * command. Drop the in-memory room so the next event reloads the last acknowledged state, and close the
+   * socket whose command was refused so its client reconnects and retransmits.
    */
   discardUnsaved(offender) {
     const orphaned = typeof this.ctx?.getWebSockets === 'function' ? [] : [...this.connections.keys()];
@@ -233,6 +224,7 @@ export class CoopRooms {
     this.connections.clear();
     this.activeOutbox = [];
     this.snapshotDirty = false;
+    this.snapshotUrgent = false;
     this.hydrated = false;
     this.hub = this.createHub();
     for (const server of offender ? new Set([offender, ...orphaned]) : orphaned) {
@@ -340,8 +332,13 @@ export class CoopRooms {
     this.hydrating = (async () => {
       const storage = this.ctx?.storage;
       if (storage && typeof storage.get === 'function') {
-        const snap = await storage.get(SNAPSHOT_KEY);
+        const snap = this.unsaved ?? (await storage.get(SNAPSHOT_KEY));
         if (snap) this.hub.importSnapshot(snap);
+        // The acknowledged tail still has to reach storage.
+        if (this.unsaved) {
+          this.snapshotDirty = true;
+          this.armHeartbeat();
+        }
         const quota = await storage.get(QUOTA_KEY);
         if (quota && Array.isArray(quota.timestamps) && quota.timestamps.length > 0 && Number.isFinite(quota.windowMs)) {
           this.quotaExpiry = quota.timestamps[0] + quota.windowMs + 1;
@@ -447,12 +444,21 @@ export class CoopRooms {
     }
   }
 
-  /** Saves the room if it changed. `snapshotDirty` clears only once storage has accepted the write. */
-  async flushState() {
+  /**
+   * Saves the room if it changed. Inputs and hashes alone wait until `SNAPSHOT_HEARTBEAT_MS` after the last
+   * save. `snapshotDirty` clears only once storage has accepted the write.
+   */
+  async flushState(force = false) {
     if (!this.snapshotDirty) return false;
     const storage = this.ctx?.storage;
+    const snap = storage ? this.hub.exportSnapshot() : null;
+    const sinceSave = this.savedAt === null ? Infinity : this.now() - this.savedAt;
+    if (!force && !this.snapshotUrgent && sinceSave >= 0 && sinceSave < SNAPSHOT_HEARTBEAT_MS) {
+      this.unsaved = snap;
+      this.armHeartbeat();
+      return false;
+    }
     if (storage) {
-      const snap = this.hub.exportSnapshot();
       if (snap) {
         await storage.put(SNAPSHOT_KEY, snap);
       } else {
@@ -460,7 +466,31 @@ export class CoopRooms {
       }
     }
     this.snapshotDirty = false;
+    this.snapshotUrgent = false;
+    this.unsaved = null;
+    this.savedAt = this.now();
+    clearTimeout(this.heartbeat);
+    this.heartbeat = null;
     return true;
+  }
+
+  /**
+   * Saves the tail once traffic stops. A pending timer also keeps the Durable Object from hibernating, so
+   * the unsaved state cannot be dropped by an idle eviction.
+   */
+  armHeartbeat() {
+    if (this.heartbeat !== null) return;
+    this.heartbeat = setTimeout(() => {
+      this.heartbeat = null;
+      void this.runExclusive(async () => {
+        await this.ensureHydrated();
+        await this.flushState(true);
+      }).catch(() => {
+        // The room in memory is still what the pilots were told, so keep it and retry the save.
+        this.armHeartbeat();
+      });
+    }, SNAPSHOT_HEARTBEAT_MS);
+    this.heartbeat?.unref?.();
   }
 
   markAttachmentClosed(server) {

@@ -18,5 +18,7 @@ declare global {
 declare module 'ws' {
   interface WebSocket {
     alive?: boolean;
+    /** Client address the per-IP caps count. */
+    ip?: string;
   }
 }

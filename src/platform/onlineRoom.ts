@@ -1,6 +1,7 @@
 import type { WeaponId } from '@content/types';
 import { DRAFT_ACTION_CODE, type DraftAction } from '@content/v07SimTypes';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { isTauriRuntime } from './tauriBridge';
 
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const WATCHDOG_MS = 20_000;
@@ -163,10 +164,13 @@ function validatePacket(
   }
 }
 
+/** The relay URL, or `null` where rooms are unavailable. Static and packaged desktop hosts serve no `/coop`. */
 export function roomEndpoint(): string | null {
   const configured = import.meta.env?.VITE_COOP_URL;
   if (configured) return configured;
   if (typeof location === 'undefined' || location.hostname.endsWith('.github.io')) return null;
+  // Packaged desktop pages load from `tauri://localhost`, or `http(s)://tauri.localhost` on Windows.
+  if (isTauriRuntime() || location.hostname === 'tauri.localhost' || !location.protocol.startsWith('http')) return null;
   return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/coop';
 }
 
@@ -367,7 +371,6 @@ export class OnlineRoom {
         case 'seat':
           clearTimeout(this.timeout);
           this.timeout = undefined;
-          this.retryUntil = 0;
           this.connectionSeated = true;
           this.token = packet.token;
           this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
@@ -400,6 +403,8 @@ export class OnlineRoom {
           }
           break;
         case 'state': {
+          // A seat alone is not recovery: a relay that drops before every `state` must run out of retries.
+          this.retryUntil = 0;
           const { campaign, ready, connected, held, start, finished = [false, false], reconnectMs } = packet;
           this.view = {
             ...this.view,

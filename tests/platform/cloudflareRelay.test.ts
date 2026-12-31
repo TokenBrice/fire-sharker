@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker, {
   CoopRooms,
   GRACE_MS,
   HELLO_TIMEOUT_MS,
   IDLE_LOBBY_TTL_MS,
   MAX_ROOM_SOCKETS,
+  SNAPSHOT_HEARTBEAT_MS,
   WATCHDOG_MS,
   createWorker,
 } from '../../server/cloudflare/worker.mjs';
@@ -702,7 +703,7 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     expect(guest.next('end').reason).toMatch(/out of sync/);
   });
 
-  it('persists ordered input, draft, and unmatched hash before ack so live DO wake preserves sequence, history, and hash continuity', async () => {
+  it('persists drafts and heartbeat saves before ack so live DO wake preserves sequence, history, and hash continuity', async () => {
     let clock = 400_000;
     const { connect, getDo, evictDo, serverOf } = createTestEnv({ now: () => clock });
 
@@ -729,19 +730,25 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     };
 
     // Ordered input + draft + unmatched hash with NO hold or disconnect in between.
+    // Inputs inside the heartbeat window are acknowledged without a save.
     await host.send({ type: 'input', seq: 1, tick: 0, mask: 4 });
     expect(host.next('ack')).toEqual({ type: 'ack', seq: 1 });
-    expect(order.indexOf('storage.put')).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf('storage.put')).toBeLessThan(order.indexOf('host.send:ack'));
-
     await guest.send({ type: 'input', seq: 1, tick: 0, mask: 8 });
     expect(guest.next('ack')).toEqual({ type: 'ack', seq: 1 });
+    expect(order).not.toContain('storage.put');
 
+    // A draft is saved, together with those inputs, before anyone hears about it.
+    order.length = 0;
     await host.send({ type: 'draft', seq: 2, tick: 0, action: 'pick_0' });
     expect(host.next('ack')).toEqual({ type: 'ack', seq: 2 });
+    expect(order).toEqual(['storage.put', 'host.send:event', 'host.send:ack']);
 
+    // So is the first command past the heartbeat.
+    order.length = 0;
+    clock += SNAPSHOT_HEARTBEAT_MS;
     await host.send({ type: 'hash', seq: 3, tick: 0, hash: 0x12345678 });
     expect(host.next('ack')).toEqual({ type: 'ack', seq: 3 });
+    expect(order).toEqual(['storage.put', 'host.send:ack']);
 
     // Wake a hibernated DO while BOTH sockets remain open (no hold/disconnect occurred).
     evictDo(code);
@@ -1181,8 +1188,8 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
       let writes = 0;
       storage.beforeWrite = () => sleep(writes++ === 0 ? 15 : 0);
       await Promise.all([
-        say(hostServer, { type: 'input', seq: 1, tick: 0, mask: 4 }),
-        say(guestServer, { type: 'input', seq: 1, tick: 0, mask: 8 }),
+        say(hostServer, { type: 'draft', seq: 1, tick: 0, action: 'pick_0' }),
+        say(guestServer, { type: 'draft', seq: 1, tick: 0, action: 'pick_1' }),
       ]);
       for (const peer of [host, guest]) {
         expect(peer.drain('event')).toMatchObject([{ id: 1, pilot: 0 }, { id: 2, pilot: 1 }]);
@@ -1193,17 +1200,17 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
     it('never acknowledges a command whose save failed, and accepts it again after a reconnect', async () => {
       const t = createTestEnv();
       const { host, guest, code, hostToken, storage, hostServer, guestServer, say, snapshot } = await launch(t);
-      const input = { type: 'input', seq: 1, tick: 0, mask: 4 };
+      const draft = { type: 'draft', seq: 1, tick: 0, action: 'pick_0' };
       storage.beforeWrite = async (op) => {
         await sleep(1);
         if (op === 'put') throw new Error('Simulated storage failure');
       };
-      const failed = say(hostServer, input);
-      const queuedRetry = say(hostServer, input);
+      const failed = say(hostServer, draft);
+      const queuedRetry = say(hostServer, draft);
       await expect(failed).rejects.toThrow('Simulated storage failure');
       await expect(queuedRetry).rejects.toThrow('Simulated storage failure');
       storage.beforeWrite = undefined;
-      await say(hostServer, input);
+      await say(hostServer, draft);
       expect(host.drain('ack')).toEqual([]);
       expect(guest.drain('event')).toEqual([]);
       expect(hostServer.closedCode).toBe(1000);
@@ -1212,9 +1219,34 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
 
       const resumed = await t.connect({ code, token: hostToken, cursor: 0 });
       expect(resumed.next('seat')).toMatchObject({ pilot: 0, received: 0 });
-      await resumed.send(input);
+      await resumed.send(draft);
       expect(resumed.next('ack')).toEqual({ type: 'ack', seq: 1 });
-      expect(guest.drain('event')).toMatchObject([{ id: 1, pilot: 0, mask: 4 }]);
+      expect(guest.drain('event')).toMatchObject([{ id: 1, pilot: 0, action: 'pick_0' }]);
+    });
+
+    it('rolls a failed save back to the last acknowledged command, not to the older saved snapshot', async () => {
+      const t = createTestEnv();
+      const { host, guest, code, hostToken, storage, hostServer, guestServer, say, snapshot } = await launch(t);
+      await say(hostServer, { type: 'input', seq: 1, tick: 0, mask: 4 });
+      await say(guestServer, { type: 'input', seq: 1, tick: 0, mask: 8 });
+      expect(host.next('ack')).toEqual({ type: 'ack', seq: 1 });
+      expect(snapshot().rooms[0]!.serial).toBe(0);
+
+      storage.beforeWrite = (op) => {
+        if (op === 'put') throw new Error('Simulated storage failure');
+      };
+      const draft = { type: 'draft', seq: 2, tick: 1, action: 'pick_0' };
+      await expect(say(hostServer, draft)).rejects.toThrow('Simulated storage failure');
+      expect(hostServer.closedCode).toBe(1000);
+      storage.beforeWrite = undefined;
+
+      const resumed = await t.connect({ code, token: hostToken, cursor: 2 });
+      expect(resumed.next('seat')).toMatchObject({ pilot: 0, received: 1 });
+      await resumed.send(draft);
+      expect(resumed.next('ack')).toEqual({ type: 'ack', seq: 2 });
+      expect(guest.drain('event').at(-1)).toMatchObject({ id: 3, pilot: 0, action: 'pick_0' });
+      await say(guestServer, { type: 'input', seq: 2, tick: 1, mask: 8 });
+      expect(guest.next('ack')).toEqual({ type: 'ack', seq: 2 });
     });
 
     it('keeps the other pilot attached when deleting the room fails', async () => {
@@ -1318,6 +1350,147 @@ describe('Cloudflare Worker + Durable Object co-op relay', () => {
       expect(storage.map.size).toBe(0);
       expect(storage.alarmAt).toBeNull();
     });
+  });
+
+  describe('snapshot write throttling (BUG-97)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const snapshotWrites = (storage: FakeStorage) => storage.puts.filter((key) => key === SNAPSHOT_KEY).length;
+
+    it('cuts steady-state input writes by more than 99%, to one save per heartbeat', async () => {
+      let clock = 100_000;
+      const { host, guest, storage, snapshot } = await launch(createTestEnv({ now: () => clock }));
+      storage.puts.length = 0;
+      const ticks = 3_600;
+      const startedAt = clock;
+      for (let tick = 0, seq = 0; tick < ticks; tick++) {
+        clock += 17;
+        seq++;
+        await host.send({ type: 'input', tick, mask: 4, seq });
+        await guest.send({ type: 'input', tick, mask: 5, seq });
+        if ((tick + 1) % 300 === 0 && tick + 1 < ticks) {
+          seq++;
+          for (const pilot of [host, guest]) await pilot.send({ type: 'hash', tick: tick + 1, hash: 7, seq });
+        }
+      }
+      expect(guest.drain('event').at(-1)).toMatchObject({ id: ticks * 2 });
+      const writes = snapshotWrites(storage);
+      expect(writes).toBeGreaterThanOrEqual(Math.floor((clock - startedAt) / (SNAPSHOT_HEARTBEAT_MS + 17)));
+      expect(writes).toBeLessThanOrEqual(Math.ceil((clock - startedAt) / SNAPSHOT_HEARTBEAT_MS));
+      expect(writes / (ticks * 2)).toBeLessThan(0.01);
+      // Storage never trails the room by more than one heartbeat of two-pilot input.
+      expect(ticks * 2 - snapshot().rooms[0]!.serial).toBeLessThanOrEqual((SNAPSHOT_HEARTBEAT_MS / 17) * 2 + 2);
+    });
+
+    it('saves every structural room event at once, inside the heartbeat window', async () => {
+      const clock = 100_000;
+      const t = createTestEnv({ now: () => clock });
+      const host = await t.connect({});
+      const code = String(host.next('seat').code);
+      const { storage } = t.getDo(code).ctx;
+      let hostSeq = 0;
+      let guest: Awaited<ReturnType<typeof t.connect>> | undefined;
+      let guestToken = '';
+      expect(snapshotWrites(storage)).toBe(1);
+      const steps: [string, () => Promise<unknown>][] = [
+        ['join', async () => {
+          guest = await t.connect({ code });
+          guestToken = String(guest.next('seat').token);
+        }],
+        ['host ready', () => host.send(ready)],
+        ['guest ready and start', () => guest!.send(ready)],
+        ['hold', () => host.send({ type: 'hold', value: true })],
+        ['release', () => host.send({ type: 'hold', value: false })],
+        ['draft', () => host.send({ type: 'draft', seq: ++hostSeq, tick: 0, action: 'pick_0' })],
+        ['disconnect', () => guest!.close()],
+        ['reconnect', async () => {
+          guest = await t.connect({ code, token: guestToken, cursor: 0 });
+        }],
+        ['finished', () => host.send({ type: 'finished', tick: 0, finalStateHash: 1 })],
+      ];
+      for (const [label, step] of steps) {
+        // Unsaved input precedes each event, so the event itself has to force the save.
+        if (hostSeq > 0) await host.send({ type: 'input', seq: ++hostSeq, tick: hostSeq - 2, mask: 0 });
+        storage.puts.length = 0;
+        await step();
+        expect(snapshotWrites(storage), label).toBe(1);
+        expect(storage.map.get(SNAPSHOT_KEY), label).toEqual(t.getDo(code).instance.hub.exportSnapshot());
+      }
+      // An error ends the room and removes its snapshot at once.
+      await guest!.send({ type: 'input', seq: 99, tick: 0, mask: 0 });
+      expect(host.next('end').reason).toBe('Missing command.');
+      expect(storage.map.has(SNAPSHOT_KEY)).toBe(false);
+    });
+
+    it('saves the tail once traffic stops, retries a failed save, then lets the DO hibernate', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const t = createTestEnv({ now: () => 100_000 });
+      const { host, guest, code, guestToken, storage, hostServer, guestServer, snapshot } = await launch(t);
+      expect(vi.getTimerCount()).toBe(0);
+      await host.send({ type: 'input', seq: 1, tick: 0, mask: 4 });
+      await guest.send({ type: 'input', seq: 1, tick: 0, mask: 8 });
+      expect(snapshot().rooms[0]!.serial).toBe(0);
+      expect(vi.getTimerCount()).toBe(1);
+
+      storage.beforeWrite = () => {
+        throw new Error('Simulated storage failure');
+      };
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_HEARTBEAT_MS);
+      expect(snapshot().rooms[0]!.serial).toBe(0);
+      expect([hostServer.closedCode, guestServer.closedCode]).toEqual([null, null]);
+      storage.beforeWrite = undefined;
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_HEARTBEAT_MS);
+      expect(snapshot().rooms[0]!.serial).toBe(2);
+      // A pending timer blocks hibernation, so none may remain after the save.
+      expect(vi.getTimerCount()).toBe(0);
+
+      t.evictDo(code);
+      await host.send({ type: 'input', seq: 2, tick: 1, mask: 1 });
+      expect(guest.drain('event').at(-1)).toMatchObject({ id: 3, pilot: 0, tick: 1 });
+      await guest.close();
+      const resumed = await t.connect({ code, token: guestToken, cursor: 0 });
+      expect(resumed.drain('event')).toMatchObject([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    });
+
+    it('ends the room instead of desyncing when a crash loses inputs since the last heartbeat', async () => {
+      const t = createTestEnv({ now: () => 100_000 });
+      const { host, guest, code, guestToken } = await launch(t);
+      await host.send({ type: 'input', seq: 1, tick: 0, mask: 4 });
+      await guest.send({ type: 'input', seq: 1, tick: 0, mask: 8 });
+      host.drain('ack');
+      guest.drain('ack');
+      t.evictDo(code);
+      const resumed = await t.connect({ code, token: guestToken, cursor: 2 });
+      expect(resumed.next('end').reason).toBe('Reconnect window expired.');
+      await host.send({ type: 'input', seq: 2, tick: 1, mask: 4 });
+      expect(host.next('end').reason).toBe('Missing command.');
+      expect(guest.next('end').reason).toBe('Missing command.');
+      expect(t.getDo(code).instance.hub.roomCount()).toBe(0);
+    });
+  });
+
+  it('holds a lone host lobby for the reconnect grace across eviction, then deletes it by alarm', async () => {
+    let clock = 100_000;
+    const t = createTestEnv({ now: () => clock });
+    const host = await t.connect({});
+    const seat = host.next('seat');
+    const code = String(seat.code);
+    const { storage } = t.getDo(code).ctx;
+    await host.close();
+    expect(storage.alarmAt).toBe(clock + GRACE_MS + 1);
+    t.evictDo(code);
+
+    clock += GRACE_MS;
+    const returned = await t.connect({ code, token: seat.token, cursor: 0 });
+    expect(returned.next('seat')).toMatchObject({ pilot: 0, code, token: seat.token });
+    await returned.close();
+    const evicted = t.evictDo(code);
+    clock = storage.alarmAt!;
+    await evicted.instance.alarm();
+    expect(evicted.instance.hub.roomCount()).toBe(0);
+    expect(storage.map.size).toBe(0);
+    expect(storage.alarmAt).toBeNull();
   });
 
   describe('write amplification and quotas (BUG-17)', () => {

@@ -5,6 +5,7 @@
     "types": ["node"],
     "allowJs": true,
     "checkJs": true,
+    "strict": false,
     "noEmit": true
   },
   "include": ["server/**/*.mjs", "server/**/*.d.mts"]

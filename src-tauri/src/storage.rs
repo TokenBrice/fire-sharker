@@ -140,10 +140,17 @@ fn backup_path(primary: &Path) -> PathBuf {
     primary.with_file_name(name)
 }
 
-/// Directory-entry durability (POSIX only; Windows has no portable equivalent).
+/// Best-effort directory-entry durability (POSIX only; Windows has no portable equivalent).
+///
+/// It runs after the file was fsynced and atomically renamed into place, so the new document is
+/// already the one every reader sees. Failing here must not fail the write: the caller would roll
+/// `FileTxStoreV4.committedJson` back to a document the disk no longer holds. At worst a power loss
+/// brings back the previous complete file, so a failure is only logged.
 #[cfg(unix)]
 fn sync_dir(dir: &Path) {
-    let _ = File::open(dir).and_then(|d| d.sync_all());
+    if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
+        eprintln!("warning: could not sync directory {}: {e}", dir.display());
+    }
 }
 
 #[cfg(not(unix))]
@@ -180,7 +187,7 @@ fn read_store(dir: &Path) -> Result<Option<String>, String> {
 }
 
 /// Primary temp file → fsync → atomic fsynced `.bak` replacement of the validated
-/// primary → atomic primary replace → dir sync.
+/// primary → atomic primary replace → best-effort dir sync.
 fn write_atomic(dir: &Path, payload: &str) -> Result<(), String> {
     check_size("store payload", payload.len() as u64, MAX_STORE_BYTES)?;
     if !is_valid_store(payload) {
@@ -261,33 +268,23 @@ fn is_windows_reserved_stem(name: &str) -> bool {
         .is_some_and(|port| matches!(port, "¹" | "²" | "³") || matches!(port.as_bytes(), [b'1'..=b'9']))
 }
 
-/// Accepts a bare file name only. `Path::file_name` strips any POSIX directory
-/// component so the result is always written inside `exports/`; backslashes,
-/// colons (drive / ADS), Windows-illegal characters, trailing dots/spaces,
-/// control characters, Windows reserved device stems and names over
-/// `MAX_EXPORT_NAME_BYTES` are rejected on every host so the rule is identical on Windows and POSIX.
+/// Accepts a bare file name only, so the result is always written inside `exports/`. Path
+/// separators, colons (drive / ADS), Windows-illegal characters, trailing dots/spaces, control
+/// characters, Windows reserved device stems and names over `MAX_EXPORT_NAME_BYTES` are
+/// rejected on every host so the rule is identical on Windows and POSIX.
 fn sanitize_basename(filename: &str) -> Result<String, String> {
+    // Trailing dots also cover the special names `.` and `..`.
     if filename.is_empty()
-        || filename.contains(['\\', ':'])
-        || filename.ends_with(['/', '.', ' '])
+        || filename.len() > MAX_EXPORT_NAME_BYTES
+        || filename.ends_with(['.', ' '])
+        || filename.chars().any(|c| {
+            c.is_control() || matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':' | '/' | '\\')
+        })
+        || is_windows_reserved_stem(filename)
     {
         return Err(format!("export_file: unsafe file name {filename:?}"));
     }
-    match Path::new(filename).file_name().and_then(|s| s.to_str()) {
-        Some(name)
-            if !name.is_empty()
-                && name.len() <= MAX_EXPORT_NAME_BYTES
-                && !name.ends_with(['.', ' '])
-                && !name.chars().any(|c| {
-                    c.is_control()
-                        || matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':' | '/' | '\\')
-                })
-                && !is_windows_reserved_stem(name) =>
-        {
-            Ok(name.to_string())
-        }
-        _ => Err(format!("export_file: unsafe file name {filename:?}")),
-    }
+    Ok(filename.to_string())
 }
 
 #[cfg(test)]
@@ -433,12 +430,16 @@ mod tests {
     }
 
     #[test]
-    fn export_sanitizes_basename_and_writes_atomically() {
+    fn export_rejects_paths_and_writes_atomically() {
         let store = temp_store();
-        let saved = store.export_file("../../etc/passwd.json", "{}").unwrap();
+        let saved = store.export_file("passwd.json", "{}").unwrap();
         assert!(saved.ends_with(&format!("{EXPORTS_DIR_NAME}/passwd.json")), "{saved}");
         assert_eq!(fs::read_to_string(&saved).unwrap(), "{}");
-        for bad in ["", "  ", "..", ".", "a\\b.json", "C:evil.json", "ads:stream.json", "nul\u{0}.json"] {
+        for bad in [
+            "../../etc/passwd.json", "/etc/passwd.json", "a/b.json", "./a.json", "a.json/", "/",
+            "..\\a.json", "\\\\host\\a.json",
+            "", "  ", "..", ".", "a\\b.json", "C:evil.json", "ads:stream.json", "nul\u{0}.json",
+        ] {
             assert!(store.export_file(bad, "{}").is_err(), "{bad:?} must be rejected");
         }
         assert_eq!(fs::read_dir(store.dir.join(EXPORTS_DIR_NAME)).unwrap().count(), 1);
@@ -450,7 +451,7 @@ mod tests {
         let reserved = [
             "CON", "con", "Con.json", "PRN", "prn.txt", "AUX", "aux.log", "NUL", "nul.json",
             "NUL.foo.bar", "CON .txt", "COM1", "com5.json", "COM9", "LPT1", "lpt4.txt",
-            "LPT9.json", "../../etc/CON.json", "CONIN$", "conout$.txt", "COM¹", "com².json", "COM³",
+            "LPT9.json", "CONIN$", "conout$.txt", "COM¹", "com².json", "COM³",
             "LPT¹.txt", "lpt²", "LPT³",
         ];
         for bad in reserved {

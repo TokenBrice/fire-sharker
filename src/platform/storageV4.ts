@@ -24,6 +24,7 @@ import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import {
   LEGACY_SQUADRON_SAVE_KEY,
   NewerBuildDetectedError,
+  PROFILE_V4_CORRUPT_KEY,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
   appendSettledRunIdV4,
@@ -79,6 +80,7 @@ export {
   LEGACY_SQUADRON_BACKUP_V2_KEY,
   LEGACY_SQUADRON_SAVE_KEY,
   NewerBuildDetectedError,
+  PROFILE_V4_CORRUPT_KEY,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
   WRITER_BUILD_V4,
@@ -536,8 +538,11 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     this.pushNotice(newerBuildNotice(detail));
   }
 
-  /** Already-v4 stores can still have only the read-only squadron archive. */
-  protected async readStoredProfile(tx: TxHandle): Promise<
+  /**
+   * Already-v4 stores can still have only the read-only squadron archive. An unreadable `'profile_v4'` is
+   * archived and reset to defaults in the caller's transaction; `reset = false` only reads (readonly callers).
+   */
+  protected async readStoredProfile(tx: TxHandle, reset = true): Promise<
     | { readonly profile: ProfileSaveV4 | null; readonly newer: false }
     | { readonly profile: null; readonly newer: true; readonly error: NewerBuildDetectedError }
   > {
@@ -552,12 +557,18 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       this.noteNewerBuild(detail);
       return { profile: null, newer: true, error: new NewerBuildDetectedError(detail, res.futureSchemaVersion ?? null) };
     }
-    return { profile: seedLegacyZeroThreatPlanesV4(res.profile), newer: false };
+    const stored = seedLegacyZeroThreatPlanesV4(res.profile);
+    if (reset && !legacy && res.sourceVersion === 'corrupt') {
+      await tx.put(PROFILE_V4_CORRUPT_KEY, raw);
+      await tx.put(PROFILE_V4_KEY, stored);
+      this.pushNotice({ kind: 'corrupt_reset', detail: res.warnings.join('; ') });
+    }
+    return { profile: stored, newer: false };
   }
 
   async loadProfile(): Promise<ProfileSaveV4 | null> {
     return this.enqueue(() =>
-      this.store.transaction('readonly', async (tx) => (await this.readStoredProfile(tx)).profile),
+      this.store.transaction('readwrite', async (tx) => (await this.readStoredProfile(tx)).profile),
     );
   }
 
@@ -591,7 +602,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
       this.store.transaction('readonly', async (tx) => {
         const decoded = decodeCheckpointV4(await tx.get(RUN_CHECKPOINT_KEY));
         if (decoded.kind !== 'valid') return null;
-        const stored = await this.readStoredProfile(tx);
+        const stored = await this.readStoredProfile(tx, false);
         if (stored.newer || isSettled(stored.profile, decoded.checkpoint)) return null;
         return decoded.checkpoint;
       }),
@@ -605,7 +616,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (raw === undefined) return { action: 'none' as const };
         const decoded = decodeCheckpointV4(raw);
         if (decoded.kind === 'future') return { action: 'future' as const, decoded };
-        const stored = await this.readStoredProfile(tx);
+        const stored = await this.readStoredProfile(tx, false);
         if (stored.newer) return { action: 'none' as const };
         if (
           decoded.kind === 'valid' &&
@@ -919,6 +930,7 @@ function openDatabaseV4(options?: StorageV4AdapterOptions): Promise<OpenDatabase
             if (plan.profile !== null) {
               for (const n of plan.notices) notices.push(n);
               store.put(plan.profile, PROFILE_V4_KEY);
+              if (plan.corruptProfile !== undefined) store.put(plan.corruptProfile, PROFILE_V4_CORRUPT_KEY);
             }
             // Legacy keys (squadron_save, *_backup_v1/v2) are deliberately NOT rewritten: read-only archives.
             if (rawCp !== undefined) {

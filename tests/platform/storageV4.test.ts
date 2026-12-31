@@ -39,6 +39,7 @@ import {
   PROFILE_DB_NAME,
   PROFILE_STORE_NAME,
   PROFILE_DB_VERSION,
+  PROFILE_V4_CORRUPT_KEY,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
   TauriFileStorageV4,
@@ -681,7 +682,7 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
         keyBindings: { p1_fire: ['KeyZ', 1, null], pause: 'Escape' },
       },
     }).profile.settings;
-    expect(clamped.stickDeadzone).toBe(1);
+    expect(clamped.stickDeadzone).toBe(0.95);
     expect(clamped.masterVolume).toBe(0);
     expect(clamped.musicVolume).toBe(0.6);
     expect(clamped.sfxVolume).toBe(0.8);
@@ -1040,6 +1041,93 @@ describe('IndexedDBStorageV4 — non-destructive DB v1/v2/v3 → v4 upgrades', (
     expect(raw.records[LEGACY_SQUADRON_SAVE_KEY]).toBe(TRUNCATED_V2_SAVE_JSON);
     expect(bytes(raw.records[LEGACY_SQUADRON_BACKUP_V1_KEY])).toBe(bytes(buildV1SquadronSave()));
     expect(raw.records[RUN_CHECKPOINT_KEY]).toBeUndefined();
+  });
+});
+
+/* ================================================================== */
+/* BUG-113 — corrupt live 'profile_v4'                                 */
+/* ================================================================== */
+
+describe('a corrupt live profile_v4 is archived and reset (BUG-113)', () => {
+  const damaged = { ...createDefaultProfileV4(), schemaVersion: 'four', highScores: [{ score: 9_000 }] };
+
+  it.each<[string, unknown]>([['truncated JSON', '{"schemaVersion":4,"sett'], ['a bad schemaVersion', damaged]])(
+    'IndexedDB: %s keeps the raw payload, resets durably and reports once', async (_name, raw) => {
+      const checkpoint = makeCheckpointV4('survivor');
+      await seedIndexedDb(PROFILE_DB_VERSION, { [PROFILE_V4_KEY]: raw, [RUN_CHECKPOINT_KEY]: checkpoint });
+      const storage = track(await createStorageAdapterV4({ tauriBridge: null }));
+      // Readonly paths look at the damaged record without touching it.
+      expect(await storage.peekCheckpoint()).toEqual(checkpoint);
+      expect(await storage.loadCheckpoint(LIVE)).toEqual(checkpoint);
+      expect((await readRawIndexedDb()).records[PROFILE_V4_KEY]).toEqual(raw);
+      expect(storage.upgradeNotices).toEqual([]);
+
+      const profile = (await storage.loadProfile())!;
+      expect(profile).toEqual(createDefaultProfileV4(profile.updatedAtIso));
+      expect(storage).toMatchObject({ isDurable: true, durabilityWarning: null });
+      expect(noticeKinds(storage)).toEqual(['corrupt_reset']);
+      expect((await readRawIndexedDb()).records).toEqual({
+        [PROFILE_V4_KEY]: profile, [PROFILE_V4_CORRUPT_KEY]: raw, [RUN_CHECKPOINT_KEY]: checkpoint,
+      });
+
+      expect((await storage.commitProfileMutation((p) => ({ ...p, lastP1Weapon: 'wpn_beam' }))).ok).toBe(true);
+      storage.close();
+      const reopened = track(await createStorageAdapterV4({ tauriBridge: null }));
+      expect((await reopened.loadProfile())!.lastP1Weapon).toBe('wpn_beam');
+      expect(reopened.upgradeNotices).toEqual([]);
+      expect((await readRawIndexedDb()).records[PROFILE_V4_CORRUPT_KEY]).toEqual(raw);
+    });
+
+  it('IndexedDB: a write that meets the damaged record first archives it in the same transaction', async () => {
+    await seedIndexedDb(PROFILE_DB_VERSION, { [PROFILE_V4_KEY]: damaged });
+    const storage = track(await createStorageAdapterV4({ tauriBridge: null }));
+    const next = { ...createDefaultProfileV4('2026-12-08T00:00:00.000Z'), lastP1Weapon: 'wpn_beam' as const };
+    await storage.saveProfile(next);
+    expect((await readRawIndexedDb()).records).toEqual({ [PROFILE_V4_KEY]: next, [PROFILE_V4_CORRUPT_KEY]: damaged });
+    expect(noticeKinds(storage)).toEqual(['corrupt_reset']);
+  });
+
+  it('IndexedDB: the version upgrade archives a damaged profile_v4 too', async () => {
+    await seedIndexedDb(3, { [PROFILE_V4_KEY]: damaged });
+    const storage = track(await createStorageAdapterV4({ tauriBridge: null }));
+    expect(noticeKinds(storage)).toEqual(['corrupt_reset']);
+    const { records } = await readRawIndexedDb();
+    expect(records[PROFILE_V4_CORRUPT_KEY]).toEqual(damaged);
+    expect(records[PROFILE_V4_KEY]).toMatchObject({ schemaVersion: 4, highScores: [] });
+  });
+
+  it('Tauri: the archive is written with the reset and survives later writes and restarts', async () => {
+    const mock = new MockFileStore();
+    const checkpoint = makeCheckpointV4('survivor');
+    const envelope = {
+      formatVersion: FILE_STORE_FORMAT_VERSION_V4, profile: damaged, checkpoint, squadron: null, backupV1: null, backupV2: null,
+    };
+    mock.primary = JSON.stringify(envelope);
+    const storage = track(await createStorageAdapterV4({ tauriBridge: mock.bridge }));
+    expect(storage).toMatchObject({ isDurable: true, durabilityWarning: null });
+    expect(noticeKinds(storage)).toEqual(['corrupt_reset']);
+    expect(mock.writeCount).toBe(1);
+    const profile = await storage.loadProfile();
+    expect(mock.envelope()).toEqual({ ...envelope, profile, profileCorrupt: damaged });
+    expect(profile).toEqual(createDefaultProfileV4(profile!.updatedAtIso));
+
+    expect((await storage.commitProfileMutation((p) => ({ ...p, lastP1Weapon: 'wpn_beam' }))).ok).toBe(true);
+    storage.close();
+    const reopened = track(await createStorageAdapterV4({ tauriBridge: mock.bridge }));
+    expect((await reopened.loadProfile())!.lastP1Weapon).toBe('wpn_beam');
+    expect(reopened.upgradeNotices).toEqual([]);
+    expect(mock.envelope().profileCorrupt).toEqual(damaged);
+    expect(mock.writeCount).toBe(2);
+  });
+
+  it('Tauri: when the archive cannot be written the damaged file stays untouched', async () => {
+    const mock = new MockFileStore();
+    const before = JSON.stringify({ formatVersion: FILE_STORE_FORMAT_VERSION_V4, profile: damaged });
+    mock.primary = before;
+    mock.failNextWrite = true;
+    const storage = track(await createStorageAdapterV4({ tauriBridge: mock.bridge }));
+    expect(storage).toMatchObject({ isDurable: false, durabilityWarning: FILE_STORE_UPGRADE_FALLBACK_WARNING_V4 });
+    expect(mock.primary).toBe(before);
   });
 });
 

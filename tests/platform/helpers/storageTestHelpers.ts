@@ -6,6 +6,7 @@ import {
   LEGACY_SQUADRON_SAVE_KEY,
   PROFILE_DB_NAME,
   PROFILE_STORE_NAME,
+  PROFILE_V4_CORRUPT_KEY,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
   type StorageV4Service,
@@ -45,7 +46,7 @@ export async function seedIndexedDb(version: number, entries: Readonly<Record<st
   db.close();
 }
 
-const RAW_KEYS = [PROFILE_V4_KEY, RUN_CHECKPOINT_KEY, LEGACY_SQUADRON_SAVE_KEY, LEGACY_SQUADRON_BACKUP_V1_KEY, LEGACY_SQUADRON_BACKUP_V2_KEY] as const;
+const RAW_KEYS = [PROFILE_V4_KEY, PROFILE_V4_CORRUPT_KEY, RUN_CHECKPOINT_KEY, LEGACY_SQUADRON_SAVE_KEY, LEGACY_SQUADRON_BACKUP_V1_KEY, LEGACY_SQUADRON_BACKUP_V2_KEY] as const;
 
 export async function readRawIndexedDb(version?: number): Promise<{ version: number; records: Record<string, unknown> }> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {

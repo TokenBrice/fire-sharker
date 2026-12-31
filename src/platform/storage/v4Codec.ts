@@ -49,12 +49,15 @@ import type {
 } from '@content/v07SimTypes';
 import { UPGRADE_MASK_ALL } from '@content/weaponUpgrades';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { DEFAULT_STICK_DEADZONE, MAX_STICK_DEADZONE } from '../inputPoller';
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
 export const PROFILE_V4_KEY = 'profile_v4';
+/** Raw payload of the last `'profile_v4'` that could not be read, kept when the live record is reset. */
+export const PROFILE_V4_CORRUPT_KEY = 'profile_v4_corrupt';
 export const RUN_CHECKPOINT_KEY = 'run_checkpoint';
 /** Legacy V1/V2/V3 `squadron_save` — preserved untouched as a read-only archive. */
 export const LEGACY_SQUADRON_SAVE_KEY = 'squadron_save';
@@ -359,7 +362,7 @@ export function createDefaultSettingsV4(): UserSettingsSave {
     colorBlindMode: 'off',
     audioAlertBanners: true,
     defaultAutofire: true,
-    stickDeadzone: 0.15,
+    stickDeadzone: DEFAULT_STICK_DEADZONE,
     masterVolume: 0.8,
     musicVolume: 0.6,
     sfxVolume: 0.8,
@@ -372,12 +375,12 @@ export function createDefaultSettingsV4(): UserSettingsSave {
   };
 }
 
-function unitInterval(raw: unknown, fallback: number, issue: (detail: string) => void, field: string): number {
+function unitInterval(raw: unknown, fallback: number, issue: (detail: string) => void, field: string, max = 1): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {
     issue(`settings.${field} is not a number`);
     return fallback;
   }
-  return Math.min(1, Math.max(0, raw));
+  return Math.min(max, Math.max(0, raw));
 }
 
 /** v0.8 player-fire opacity: clamped to 50–100% and rounded to 0.01; absent/corrupt falls back to 100%. */
@@ -432,7 +435,7 @@ function migrateSettingsV4(raw: unknown, issue: (detail: string) => void): UserS
     colorBlindMode: enumOr(s.colorBlindMode, COLOR_BLIND_MODES_V4, defaults.colorBlindMode, 'colorBlindMode'),
     audioAlertBanners: boolOr(s.audioAlertBanners, defaults.audioAlertBanners),
     defaultAutofire: boolOr(s.defaultAutofire, defaults.defaultAutofire),
-    stickDeadzone: unitInterval(s.stickDeadzone, defaults.stickDeadzone, issue, 'stickDeadzone'),
+    stickDeadzone: unitInterval(s.stickDeadzone, defaults.stickDeadzone, issue, 'stickDeadzone', MAX_STICK_DEADZONE),
     masterVolume: unitInterval(s.masterVolume, defaults.masterVolume, issue, 'masterVolume'),
     musicVolume: unitInterval(s.musicVolume, defaults.musicVolume, issue, 'musicVolume'),
     sfxVolume: unitInterval(s.sfxVolume, defaults.sfxVolume, issue, 'sfxVolume'),
@@ -762,6 +765,8 @@ type ProfileUpgradePlanV4 =
       readonly profile: ProfileSaveV4 | null;
       readonly notices: readonly V4UpgradeNotice[];
       readonly migrated: boolean;
+      /** Unreadable `'profile_v4'` payload the caller must archive under `PROFILE_V4_CORRUPT_KEY` with the reset. */
+      readonly corruptProfile?: unknown;
     }
   | { readonly kind: 'newer_build'; readonly detail: string; readonly futureVersion: number | null };
 
@@ -777,7 +782,11 @@ export function planProfileUpgradeV4(rawLegacy: unknown, rawProfile: unknown, at
       return { kind: 'newer_build', detail: `profile schemaVersion ${String(existing.futureSchemaVersion)}`, futureVersion: existing.futureSchemaVersion ?? null };
     }
     const notice = migrationNoticeV4(existing);
-    return { kind: 'ok', profile: existing.profile, notices: notice === null ? [] : [notice], migrated: false };
+    const corrupt = existing.sourceVersion === 'corrupt';
+    return {
+      kind: 'ok', profile: existing.profile, notices: notice === null ? [] : [notice], migrated: corrupt,
+      ...(corrupt ? { corruptProfile: rawProfile } : {}),
+    };
   }
   if (rawLegacy === undefined) return { kind: 'ok', profile: null, notices: [], migrated: false };
   const fromLegacy = extractProfileV4FromLegacy(rawLegacy, atIso);

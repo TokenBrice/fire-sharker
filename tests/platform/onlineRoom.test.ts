@@ -331,6 +331,75 @@ it('has no implicit room endpoint outside a browser', () => {
   }
 });
 
+it.each([
+  ['http://localhost:4173/', 'ws://localhost:4173/coop'],
+  ['https://192.168.1.20:4173/', 'wss://192.168.1.20:4173/coop'],
+  ['https://tokenbrice.github.io/fire-sharker/', null],
+  ['http://tauri.localhost/', null],
+  ['https://tauri.localhost/', null],
+  ['tauri://localhost/', null],
+])('resolves the room endpoint of %s as %s', (page, endpoint) => {
+  // Node parses `tauri:` as a non-special scheme, but still fills `hostname` and `protocol` as WebKit does.
+  vi.stubGlobal('location', new URL(page));
+  vi.stubEnv('VITE_COOP_URL', '');
+  try {
+    expect(roomEndpoint()).toBe(endpoint);
+    vi.stubEnv('VITE_COOP_URL', 'wss://relay.example/coop');
+    expect(roomEndpoint()).toBe('wss://relay.example/coop');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('has no implicit room endpoint in a Tauri window, whatever its origin', () => {
+  const noop = () => undefined;
+  vi.stubGlobal('location', new URL('http://localhost:4173/'));
+  vi.stubGlobal('__TAURI__', {
+    core: { invoke: noop },
+    window: { getCurrentWindow: () => ({ setFullscreen: noop, isFullscreen: noop, destroy: noop, onCloseRequested: noop }) },
+  });
+  vi.stubEnv('VITE_COOP_URL', '');
+  try {
+    expect(roomEndpoint()).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('stops retrying after 120 seconds when the relay keeps seating the pilot but never sends state', () => {
+  const { ws, room, ended } = startRoom();
+  ws.close();
+  const deadline = room.view.reconnectUntil!;
+  expect(deadline).toBe(Date.now() + 120_000);
+  let attempts = 0;
+  while (room.view.status === 'reconnecting' && attempts < 500) {
+    vi.advanceTimersByTime(1000);
+    if (room.view.status !== 'reconnecting') break;
+    attempts++;
+    expect(room.view.reconnectUntil).toBe(deadline);
+    Socket.latest.onopen();
+    Socket.latest.receive(seat);
+    Socket.latest.close();
+  }
+  expect(room.view.status).toBe('ended');
+  expect(ended).toHaveBeenCalledExactlyOnceWith('Connection timed out. Create a new room.');
+  expect(Date.now()).toBe(deadline);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('starts a fresh retry budget once state arrives', () => {
+  const { ws, room } = startRoom();
+  ws.close();
+  vi.advanceTimersByTime(1000);
+  Socket.latest.onopen();
+  Socket.latest.receive(seat);
+  Socket.latest.receive(playing);
+  vi.advanceTimersByTime(5000);
+  Socket.latest.close();
+  expect(room.view.reconnectUntil).toBe(Date.now() + 120_000);
+  room.close();
+});
+
 it.each([playing, draft, { type: 'ack', seq: 0 }])('rejects $type before receiving a seat', (packet) => {
   const { ws, room, ended, launch, draftAvailable } = startRoom(false);
   ws.onopen();

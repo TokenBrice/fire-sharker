@@ -9,6 +9,7 @@ import {
   LEGACY_SQUADRON_BACKUP_V2_KEY,
   LEGACY_SQUADRON_SAVE_KEY,
   NewerBuildDetectedError,
+  PROFILE_V4_CORRUPT_KEY,
   PROFILE_V4_KEY,
   RUN_CHECKPOINT_KEY,
   SAVE_EXPORT_FORMAT_V4,
@@ -21,7 +22,7 @@ import {
   planProfileUpgradeV4,
 } from './v4Codec';
 
-/** On-disk desktop envelope version written by this build (`{ formatVersion: 4, profile, checkpoint, squadron, backupV1, backupV2 }`). */
+/** On-disk desktop envelope version written by this build (`{ formatVersion: 4, profile, checkpoint, squadron, backupV1, backupV2, profileCorrupt? }`). */
 export const FILE_STORE_FORMAT_VERSION_V4 = 4;
 /** Legacy desktop envelope versions (`{ formatVersion: 2 | 3, squadron, checkpoint, backupV1, backupV2? }`) this build upgrades in place. */
 export const FILE_STORE_FORMAT_VERSIONS_LEGACY: readonly number[] = [2, 3];
@@ -91,6 +92,8 @@ function serializeFileStoreV4(records: FileRecords): string {
     squadron: records.get(LEGACY_SQUADRON_SAVE_KEY) ?? null,
     backupV1: records.get(LEGACY_SQUADRON_BACKUP_V1_KEY) ?? null,
     backupV2: records.get(LEGACY_SQUADRON_BACKUP_V2_KEY) ?? null,
+    // Omitted by `JSON.stringify` unless a damaged profile was archived.
+    profileCorrupt: records.get(PROFILE_V4_CORRUPT_KEY),
   });
 }
 
@@ -160,8 +163,10 @@ function decodeFileStoreV4(raw: string | null): DecodedFileStoreV4 {
     checkpoint = present(parsed.checkpoint);
     const backupV1 = present(parsed.backupV1);
     const backupV2 = present(parsed.backupV2);
+    const profileCorrupt = present(parsed.profileCorrupt);
     if (backupV1 !== undefined) records.set(LEGACY_SQUADRON_BACKUP_V1_KEY, backupV1);
     if (backupV2 !== undefined) records.set(LEGACY_SQUADRON_BACKUP_V2_KEY, backupV2);
+    if (profileCorrupt !== undefined) records.set(PROFILE_V4_CORRUPT_KEY, profileCorrupt);
     envelopeIsV4 = parsed.formatVersion === FILE_STORE_FORMAT_VERSION_V4;
     needsRewrite = !envelopeIsV4;
   } else if (parsed.format === SAVE_EXPORT_FORMAT_V4) {
@@ -175,6 +180,7 @@ function decodeFileStoreV4(raw: string | null): DecodedFileStoreV4 {
   if (plan.kind === 'newer_build') throw new NewerBuildDetectedError(plan.detail, plan.futureVersion);
   const notices: V4UpgradeNotice[] = [...plan.notices];
   if (plan.profile !== null) records.set(PROFILE_V4_KEY, plan.profile);
+  if (plan.corruptProfile !== undefined) records.set(PROFILE_V4_CORRUPT_KEY, plan.corruptProfile);
   if (plan.migrated) needsRewrite = true;
   // The raw legacy record is the archive: stored verbatim, never normalized.
   if (legacy !== undefined) records.set(LEGACY_SQUADRON_SAVE_KEY, legacy);

@@ -90,7 +90,7 @@ export interface GamepadLike {
   readonly id?: string;
 }
 
-export const DEFAULT_STICK_DEADZONE = 0.25;
+export const DEFAULT_STICK_DEADZONE = 0.15;
 export const MAX_STICK_DEADZONE = 0.95;
 export const ANALOG_TRIGGER_THRESHOLD = 0.15;
 export const ANALOG_TRIGGER_RELEASE_THRESHOLD = 0.10;
@@ -273,6 +273,8 @@ export class InputPoller {
   private touchHeld = 0;
   private readTouchDirection: (() => number) | undefined;
   private touchEdges = 0;
+  /** Touch edge bits suppressed until released. */
+  private touchSuppressed = 0;
   private readonly heldCodes = new Set<string>();
   private readonly heldPauseCodes = new Set<string>();
   private readonly suppressedCodes = new Set<string>();
@@ -336,12 +338,14 @@ export class InputPoller {
       this.readTouchDirection = undefined;
       this.touchHeld = 0;
       this.touchEdges = 0;
+      this.touchSuppressed = 0;
       return;
     }
     const pressed = mask & ~this.touchHeld;
     this.touchEdges |= pressed & EDGE_LATCH_MASK;
     if (pressed) this.lastInputEventMs = this.now();
     this.touchHeld = mask;
+    this.touchSuppressed &= mask;
     this.readTouchDirection = readDirection;
   }
 
@@ -536,6 +540,35 @@ export class InputPoller {
       const heldRawAxes = (this.padPrevRawAxisBits.get(index) ?? 0) | liveAxes;
       this.padSuppressedAxisBits.set(index, (this.padSuppressedAxisBits.get(index) ?? 0) | heldRawAxes);
       this.padHeld.set(index, 0);
+    }
+  }
+
+  /**
+   * Stage entry: drop BOMB / SWAP / ACTIVE / AUTOFIRE presses made while the stage was loading, and
+   * suppress the ones still held until release, so none fires on the first tick. Held directions,
+   * fire and focus carry over.
+   */
+  suppressHeldEdges(): void {
+    this.latchedEdges.fill(0);
+    this.touchEdges = 0;
+    this.touchSuppressed = this.touchHeld & EDGE_LATCH_MASK;
+    for (const code of this.heldCodes) {
+      if (!this.keyToActions.get(code)?.some((a) => a !== 'pause' && (ACTION_BITS[a] & EDGE_LATCH_MASK) !== 0)) continue;
+      this.heldCodes.delete(code);
+      this.suppressedCodes.add(code);
+    }
+    for (const pad of this.getGamepads()) {
+      if (!pad?.connected) continue;
+      const isXboxRaw = isLinuxXboxRawPad(pad);
+      const buttonBits = isXboxRaw ? RAW_GAMEPAD_BUTTON_BITS : STANDARD_GAMEPAD_BUTTON_BITS;
+      const raw = readPadButtons(pad, !isXboxRaw, this.padPrevRawButtons.get(pad.index) ?? 0);
+      let edges = 0;
+      for (let button = 0; button < 32; button++) {
+        if (((buttonBits[button] ?? 0) & EDGE_LATCH_MASK) !== 0) edges |= raw & (1 << button);
+      }
+      this.padSuppressedButtons.set(pad.index, (this.padSuppressedButtons.get(pad.index) ?? 0) | edges);
+      this.padPrevButtons.set(pad.index, (this.padPrevButtons.get(pad.index) ?? 0) & ~edges);
+      this.padHeld.set(pad.index, (this.padHeld.get(pad.index) ?? 0) & ~EDGE_LATCH_MASK);
     }
   }
 
@@ -850,7 +883,7 @@ export class InputPoller {
     let mask = 0;
     if (this.mode === 'solo') {
       if (pilot === 0) {
-        mask = this.readKeyboardMask() | this.touchHeld | this.touchEdges;
+        mask = this.readKeyboardMask() | (this.touchHeld & ~this.touchSuppressed) | this.touchEdges;
         this.touchEdges = 0;
         // Consume bounded relative travel once per local tick, even on catch-up frames.
         if (this.readTouchDirection) {

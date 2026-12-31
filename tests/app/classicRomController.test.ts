@@ -596,7 +596,6 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(snap.profileV4.lastP2Weapon).toBe('wpn_beam');
     expect(snap.profileV4.arcadePureDefault).toBe(true);
     expect(snap.arcadePure).toBe(true);
-    expect(snap.settings).toBe(snap.profileV4.settings); // `settings` aliases `profileV4.settings`
     expect(snap.pilots[0].weaponId).toBe('wpn_flamer');
     const json = dbg().exportProfileJson();
     expect(dbg().importProfileJson(json)).toEqual(snap.profileV4);

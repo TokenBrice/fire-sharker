@@ -382,6 +382,7 @@ interface HudInputs {
   saves: Required<Pick<HudSnapshot, 'storageReady' | 'upgradeNotice' | 'tabLockConflict' | 'storageWarning'>> & {
     profile: ProfileSaveV4;
     checkpoint: RunCheckpointV4 | null;
+    hasCheckpointForRun(runId: string): boolean;
   };
   display: Required<Pick<HudSnapshot, 'preparingSector' | 'sectorLoadError' | 'webglContextLost' | 'showF3Overlay' |
     'vfxCoveragePx' | 'vfxCoveragePct' | 'fps'>> & {
@@ -676,7 +677,7 @@ export class HudProjection {
   private hasOwnedCheckpoint({ run, saves }: HudInputs): boolean {
     const cp = saves.checkpoint;
     if (cp === null || run.world === null || run.world.rules.runKind === 'boss_practice') return cp !== null;
-    return !saves.tabLockConflict && (cp.ownerRunId || cp.runId) === run.runId;
+    return saves.hasCheckpointForRun(run.runId);
   }
 
   /** Builds a HUD snapshot; when `pure` is true, avoids mutating any throttle or cache fields. */
@@ -714,7 +715,6 @@ export class HudProjection {
       storageReady: saves.storageReady,
       hasSteppedCombat: world !== null && world.tick > run.entryTick,
       phase,
-      worldPhase: phase,
       paused: run.paused,
       webglContextLost: display.webglContextLost,
       preparingSector: input.screen === 'combat' && display.preparingSector && display.sectorLoadError === null,
@@ -752,7 +752,6 @@ export class HudProjection {
       banner: run.combat.activeBanner !== null ? { ...run.combat.activeBanner } : null,
       debrief: run.debrief,
       profileV4: profile,
-      settings: profile.settings,
       hasCheckpoint: this.hasOwnedCheckpoint(input),
       runCheckpoint: this.checkpointHud(saves.checkpoint, pure),
       upgradeNotice: saves.upgradeNotice,

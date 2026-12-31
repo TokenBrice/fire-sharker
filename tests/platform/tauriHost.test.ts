@@ -67,7 +67,6 @@ interface BridgeMocks {
   setFullscreen: Mock<(fullscreen: boolean) => Promise<void>>;
   isFullscreen: Mock<() => Promise<boolean>>;
   destroy: Mock<() => Promise<void>>;
-  close: Mock<() => Promise<void>>;
   onCloseRequested: Mock<(handler: CloseHandler) => Promise<() => void>>;
   getCurrentWindow: Mock<() => TauriWindowBridge>;
 }
@@ -79,7 +78,6 @@ function createMockBridge(): { bridge: TauriRuntimeBridge; mocks: BridgeMocks; t
     setFullscreen: vi.fn<(fullscreen: boolean) => Promise<void>>(async () => undefined),
     isFullscreen: vi.fn<() => Promise<boolean>>(async () => false),
     destroy: vi.fn<() => Promise<void>>(async () => undefined),
-    close: vi.fn<() => Promise<void>>(async () => undefined),
     onCloseRequested: vi.fn<(handler: CloseHandler) => Promise<() => void>>(async () => () => undefined),
     getCurrentWindow: vi.fn<() => TauriWindowBridge>(),
   };
@@ -87,7 +85,6 @@ function createMockBridge(): { bridge: TauriRuntimeBridge; mocks: BridgeMocks; t
     setFullscreen: mocks.setFullscreen,
     isFullscreen: mocks.isFullscreen,
     destroy: mocks.destroy,
-    close: mocks.close,
     onCloseRequested: mocks.onCloseRequested,
   };
   mocks.getCurrentWindow.mockReturnValue(window);
@@ -334,7 +331,6 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
     expect(flush).toHaveBeenCalledTimes(1);
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
-    expect(mocks.close).not.toHaveBeenCalled();
     expect(onFlushTimeout).not.toHaveBeenCalled();
     cleanup();
     expect(unlisten).toHaveBeenCalledTimes(1);
@@ -378,7 +374,6 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     await closing;
     expect(flush).toHaveBeenCalledTimes(1);
     expect(mocks.destroy).not.toHaveBeenCalled();
-    expect(mocks.close).not.toHaveBeenCalled();
     expect(onFlushTimeout).toHaveBeenCalledTimes(1);
     expect(CLOSE_FLUSH_TIMEOUT_MS).toBe(1500);
   });
@@ -646,7 +641,6 @@ describe('desktop packaging contract — src-tauri/capabilities/default.json', (
     'core:window:allow-set-fullscreen',
     'core:window:allow-is-fullscreen',
     'core:window:allow-destroy',
-    'core:window:allow-close',
   ];
   const EVENT_PERMISSIONS = ['core:event:allow-listen', 'core:event:allow-unlisten'];
 
@@ -672,7 +666,7 @@ describe('desktop packaging contract — src-tauri/capabilities/default.json', (
 
   it('maps 1:1 onto the JS API tauriBridge.ts resolves: window.* -> core:window:allow-*, onCloseRequested -> event listen/unlisten', () => {
     const cap = readJson<CapabilityFile>('src-tauri/capabilities/default.json');
-    for (const method of ['setFullscreen', 'isFullscreen', 'destroy', 'close']) {
+    for (const method of ['setFullscreen', 'isFullscreen', 'destroy']) {
       const permission = `core:window:allow-${method.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
       expect(cap.permissions).toContain(permission);
     }
@@ -720,7 +714,7 @@ describe('desktop bridge and room transport', () => {
   it('requires the native command and window APIs before selecting desktop behavior', () => {
     const core = { invoke: vi.fn() };
     const win = {
-      setFullscreen: vi.fn(), isFullscreen: vi.fn(), destroy: vi.fn(), close: vi.fn(), onCloseRequested: vi.fn(),
+      setFullscreen: vi.fn(), isFullscreen: vi.fn(), destroy: vi.fn(), onCloseRequested: vi.fn(),
     };
     expect(isTauriRuntime({ __TAURI__: { core } })).toBe(false);
     expect(getTauriBridge({ __TAURI__: { core, window: { getCurrentWindow: () => win } } })).toEqual({ core, window: win });

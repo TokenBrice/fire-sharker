@@ -300,8 +300,8 @@ export interface HudSnapshot {
   /** `true` once this session simulated a tick of the current run. A resumed run enters at a non-zero tick. */
   readonly hasSteppedCombat?: boolean;
   readonly phase: RunPhase;
-  /** Alias of `phase` for the Refit Bay routing (`'RefitOffer'`). */
-  readonly worldPhase: RunPhase;
+  /** Never populated; read `phase`. Kept until the `tests/ui` fixtures stop setting it. */
+  readonly worldPhase?: RunPhase;
   readonly paused: boolean;
   readonly webglContextLost?: boolean;
   /** `true` while a sector's sprite/tile packs are asynchronously warming before combat resumes. */
@@ -334,8 +334,11 @@ export interface HudSnapshot {
   readonly debrief: DebriefSummarySnapshot | null;
   /** Canonical v0.7 profile (`'profile_v4'`). */
   readonly profileV4: ProfileSaveV4;
-  /** Convenience alias of `profileV4.settings`. */
-  readonly settings: UserSettingsSave;
+  /**
+   * Never populated; read `profileV4.settings`. Kept until the `tests/ui` fixtures stop reading it. `any`
+   * because they spread it: spreading an optional `UserSettingsSave` would make each of its fields optional.
+   */
+  readonly settings?: any;
   readonly hasCheckpoint: boolean;
   readonly runCheckpoint: RunCheckpointHud | null;
   /** `RETIRED_LEGACY_CHECKPOINT_NOTICE_V4` (or another one-shot storage upgrade notice) until dismissed. */
@@ -379,6 +382,8 @@ export interface GameActions {
   continueWithDegradedAssets(): void;
   /** Abort the run (settled as `abort`) and return to the Flight Deck. */
   abortToFlightDeck(): void;
+  /** Leave a campaign run that has a saved checkpoint, unsettled, so the Flight Deck can resume it later. */
+  readonly saveAndExitToFlightDeck?: () => void;
   /** Leave a sortie that failed to load. A run that never stepped here keeps its saved checkpoint. */
   leaveFailedLoad?(): void;
   /** Return to the Flight Deck (post-Debrief). */
@@ -782,7 +787,6 @@ function combatSnapshotEqual(a: HudSnapshot, b: HudSnapshot): boolean {
     a.storageReady === b.storageReady &&
     a.hasSteppedCombat === b.hasSteppedCombat &&
     a.phase === b.phase &&
-    a.worldPhase === b.worldPhase &&
     a.paused === b.paused &&
     a.webglContextLost === b.webglContextLost &&
     a.preparingSector === b.preparingSector &&
@@ -806,7 +810,6 @@ function combatSnapshotEqual(a: HudSnapshot, b: HudSnapshot): boolean {
     a.eliteActive === b.eliteActive &&
     a.debrief === b.debrief &&
     a.profileV4 === b.profileV4 &&
-    a.settings === b.settings &&
     a.hasCheckpoint === b.hasCheckpoint &&
     a.runCheckpoint === b.runCheckpoint &&
     a.upgradeNotice === b.upgradeNotice &&
