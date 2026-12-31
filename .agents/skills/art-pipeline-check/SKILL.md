@@ -9,5 +9,5 @@ description: Check Fire Sharker sprite, tile, map and dossier changes. Use befor
 - After rebuilding a pack with an NB3 overlay, always re-apply it with `tools/artgen/apply_nb3_pack.mjs` or `tools/artgen/bosses/apply_nb3_boss.mjs`.
 - Tiles: `node tools/tilegen/stage/build.mjs <stage> --check`. PNGs compare by pixels (`pngPixelsEqual`), JSON by bytes. Without `--check` it writes.
 - `tools/spritegen/buildCoreBossDossiers7to10.ts` owns the Core S7–S10 boss dossiers.
-- PixelLab: read the [API limits](../../../tools/spritegen/README.md#pixellab-api-limits) first. `tools/artgen/run_*.mjs` calls the paid API on start, with no confirmation.
+- PixelLab: read the [API limits](../../../tools/spritegen/README.md#pixellab-api-limits) first. `tools/artgen/pixellab_w*.mjs` calls the paid API unless run with `--check` or `--build`.
 - Then follow [verify-and-freeze](../verify-and-freeze/SKILL.md) for hashes and hit geometry.

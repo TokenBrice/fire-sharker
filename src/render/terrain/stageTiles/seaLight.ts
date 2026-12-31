@@ -113,11 +113,15 @@ function ripple(noise: Uint8Array, x: number, y: number, period: number): number
 export class SeaLight {
   private readonly levels: Uint8Array;
   private readonly stride: number;
+  private readonly phaseRows: number;
+  private readonly xShift: 0 | 1;
   private readonly drift = new Int8Array(HEIGHT);
   // Half-step light level × authored palette code (standard deep/dark ramps use 2..8).
   private readonly colours = new Uint32Array(32 * 16);
 
-  constructor(ramp: readonly number[] & { length: 12 }, private readonly phaseRows = 0, private readonly xShift: 0 | 1 = 0) {
+  constructor(ramp: readonly number[] & { length: 12 }, phaseRows = 0, xShift: 0 | 1 = 0) {
+    this.phaseRows = phaseRows;
+    this.xShift = xShift;
     // Classic kits (especially C5) need the smaller light map to fit the stage RAM cap.
     // Pair horizontal light samples, keeping the weave, foam and animation at 1×.
     this.stride = WIDTH >> xShift;

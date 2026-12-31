@@ -264,7 +264,7 @@ describe('HUD weapon tier telemetry', () => {
       screen: 'combat',
       pilots: [p1, base.pilots[1]],
       banner: { kind: 'boss_warning', headline: 'WARNING!', subtitle: 'BOSS APPROACHING', ticksRemaining: 120, totalTicks: 150 },
-      profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true, colorBlindMode: 'deuteranopia', audioAlertBanners: true } },
+      profileV4: { ...base.profileV4, settings: { ...base.profileV4.settings, reducedFlash: true, colorBlindMode: 'deuteranopia', audioAlertBanners: true } },
     });
     const c = mount(createElement(CombatFrame, { snapshot: snap, actions: createMockActions(), canvasMountRef: { current: null } }));
     const rootEl = q(c, 'combat-frame');

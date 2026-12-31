@@ -300,8 +300,6 @@ export interface HudSnapshot {
   /** `true` once this session simulated a tick of the current run. A resumed run enters at a non-zero tick. */
   readonly hasSteppedCombat?: boolean;
   readonly phase: RunPhase;
-  /** Never populated; read `phase`. Kept until the `tests/ui` fixtures stop setting it. */
-  readonly worldPhase?: RunPhase;
   readonly paused: boolean;
   readonly webglContextLost?: boolean;
   /** `true` while a sector's sprite/tile packs are asynchronously warming before combat resumes. */
@@ -334,11 +332,6 @@ export interface HudSnapshot {
   readonly debrief: DebriefSummarySnapshot | null;
   /** Canonical v0.7 profile (`'profile_v4'`). */
   readonly profileV4: ProfileSaveV4;
-  /**
-   * Never populated; read `profileV4.settings`. Kept until the `tests/ui` fixtures stop reading it. `any`
-   * because they spread it: spreading an optional `UserSettingsSave` would make each of its fields optional.
-   */
-  readonly settings?: any;
   readonly hasCheckpoint: boolean;
   readonly runCheckpoint: RunCheckpointHud | null;
   /** `RETIRED_LEGACY_CHECKPOINT_NOTICE_V4` (or another one-shot storage upgrade notice) until dismissed. */

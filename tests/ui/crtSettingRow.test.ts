@@ -49,7 +49,7 @@ describe('c1 — CRT FILTER settings row', () => {
     expect(activeSettingRows()).toEqual(SETTING_ROWS);
     expect(SETTING_ROWS).toHaveLength(13);
     expect(SETTING_ROWS.indexOf('crt')).toBe(SETTING_ROWS.indexOf('scaling') + 1);
-    const s = createHudFixture().settings;
+    const s = createHudFixture().profileV4.settings;
     expect(adjustSetting({ ...s, crtMode: 'off' }, 'crt', 1)).toEqual({ crtMode: 'scanlines' });
     expect(adjustSetting({ ...s, crtMode: 'scanlines' }, 'crt', 1)).toEqual({ crtMode: 'crt' });
     expect(adjustSetting({ ...s, crtMode: 'crt' }, 'crt', 1)).toEqual({ crtMode: 'off' });
@@ -61,7 +61,7 @@ describe('c1 — CRT FILTER settings row', () => {
 
   it('renders the row with its value and a focusable nav slot by default', () => {
     setSearch('');
-    const s = createHudFixture().settings;
+    const s = createHudFixture().profileV4.settings;
     const off = html({ ...s, crtMode: 'off' });
     expect(off).toMatch(/data-testid="pause-crt"[^>]*data-setting="crt"/);
     expect(off).toContain('CRT FILTER');
@@ -80,7 +80,7 @@ describe('c1 — CRT FILTER settings row', () => {
     expect(crtInactiveReason('crt', 'auto', 2)).toBe('OFF BELOW 3× SCALE (NOW 2×)');
     expect(crtInactiveReason('crt', 'retro', 4)).toBe('OFF IN RETRO GRAPHICS');
     // jsdom window is 1024×768 at dpr 1 → 2× logical: the row shows the note.
-    const s = createHudFixture().settings;
+    const s = createHudFixture().profileV4.settings;
     const out = html({ ...s, crtMode: 'scanlines' });
     expect(out).toMatch(/fs-setting-value is-on">SCANLINES</);
     expect(out).toMatch(/data-testid="pause-crt-why">OFF BELOW 3× SCALE/);

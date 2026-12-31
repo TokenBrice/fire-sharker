@@ -266,13 +266,13 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     }
   });
 
-  // Every builder whose pack needs the separate NB3 overlay step; c9-boss's builder has no --check yet.
+  // Every builder whose pack needs the separate NB3 overlay step (all 24 base builders).
   const REPO = resolve(__dirname, '../..');
   const compositeBuilders = ['spritegen', 'pixelmask', 'pixelmask/v7-planes-jets']
     .flatMap((dir) => readdirSync(resolve(REPO, 'tools', dir)).map((f) => `tools/${dir}/${f}`))
     .filter((f) => /\/(build|compile).*\.(ts|mjs)$/.test(f) && readFileSync(resolve(REPO, f), 'utf8').includes('writeOrCheckPack('));
 
-  it('covers the 23 base builders with a composite --check', () => expect(compositeBuilders).toHaveLength(23));
+  it('covers all 24 base builders with a composite --check', () => expect(compositeBuilders).toHaveLength(24));
 
   // One per kind: vehicle units, a boss, a boss with PixelLab parts, and both .pm compilers.
   it.each([

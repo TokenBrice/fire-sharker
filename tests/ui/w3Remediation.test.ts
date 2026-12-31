@@ -338,7 +338,7 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
     expect(shouldRenderStaticPreview(false, true)).toBe(true);
 
     const base = createHudFixture();
-    const rfSnap = createHudFixture({ profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true } } });
+    const rfSnap = createHudFixture({ profileV4: { ...base.profileV4, settings: { ...base.profileV4.settings, reducedFlash: true } } });
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: rfSnap, actions: createMockActions() }));
     for (const id of Object.keys(WEAPON_PLANES) as (keyof typeof WEAPON_PLANES)[]) {
       expect(q(c, `preview-${id}`)?.getAttribute('data-static'), id).toBe('true');

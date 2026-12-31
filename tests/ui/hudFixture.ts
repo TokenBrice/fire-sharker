@@ -2,8 +2,8 @@
 //
 // Mirrors `src/app/hudStore.ts` (Wave 3.1C): two screens (`title` Flight Deck / `combat`), one
 // weapon-bound aircraft per pilot (`weaponId`, `upgradeMask`, `modules`, `combatStats`), the Refit
-// Bay (`refitOffer`), a pure Score debrief and the canonical `ProfileSaveV4` (`settings` aliases
-// `profileV4.settings`). Zero `saveV3` / `airframeId` / `salvage` / Hangar fields.
+// Bay (`refitOffer`), a pure Score debrief and the canonical `ProfileSaveV4`. Zero `saveV3` / `airframeId` /
+// `salvage` / Hangar fields.
 import { act } from 'react';
 import { vi } from 'vitest';
 import {
@@ -24,15 +24,13 @@ export function createPilotHudFixture(pilot: 0 | 1, patch: Partial<PilotHudSnaps
 
 /**
  * Default snapshot: Flight Deck (`screen: 'title'`) over a fresh Sector 1 solo campaign with a closed
- * Refit Bay, no debrief / banner / checkpoint and a default `ProfileSaveV4`. `patch.profileV4` (when
- * given) also drives `settings` unless patched explicitly.
+ * Refit Bay, no debrief / banner / checkpoint and a default `ProfileSaveV4`.
  */
 export function createHudFixture(patch: Partial<HudSnapshot> = {}): HudSnapshot {
   const profileV4 = patch.profileV4 ?? createDefaultProfileV4();
   return {
     screen: 'title',
     phase: 'Playing',
-    worldPhase: 'Playing',
     paused: false,
     mode: 'solo',
     campaignMode: 'core',
@@ -73,7 +71,6 @@ export function createHudFixture(patch: Partial<HudSnapshot> = {}): HudSnapshot 
     banner: null,
     debrief: null,
     profileV4,
-    settings: profileV4.settings,
     hasCheckpoint: false,
     runCheckpoint: null,
     upgradeNotice: null,
@@ -159,6 +156,7 @@ export function createMockActions(): GameActions {
     discardCheckpoint: vi.fn(),
     restartSortie: vi.fn(),
     abortToFlightDeck: vi.fn(),
+    saveAndExitToFlightDeck: vi.fn(),
     retrySectorLoad: vi.fn(),
     continueWithDegradedAssets: vi.fn(),
     openTitle: vi.fn(),

@@ -455,7 +455,7 @@ describe('blocked 2P launches + Pause disconnect warning', () => {
 
 function pausedSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
   const base = createHudFixture();
-  const settings = { ...base.settings, masterVolume: 0.5, muted: false };
+  const settings = { ...base.profileV4.settings, masterVolume: 0.5, muted: false };
   return createHudFixture({ screen: 'combat', paused: true, profileV4: { ...base.profileV4, settings }, ...patch });
 }
 
@@ -483,6 +483,19 @@ describe('Pause (2-column command modal)', () => {
     act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ runKind: 'boss_practice' }), actions })));
     expect(byId(c, 'abort-note').textContent).toContain('PRACTICE ENDS');
     expect(byId(c, 'abort-note').textContent).not.toContain('BANKED');
+  });
+
+  it('offers SAVE & EXIT only for offline campaign runs with a saved checkpoint', () => {
+    const actions = createMockActions();
+    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot({ hasCheckpoint: false }), actions }));
+    expect(q(c, 'pause-save-exit')).toBeNull();
+    act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ hasCheckpoint: true, runKind: 'boss_practice' }), actions })));
+    expect(q(c, 'pause-save-exit')).toBeNull();
+    act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ hasCheckpoint: true, runKind: 'campaign' }), actions })));
+    expect(q(c, 'pause-save-exit')).not.toBeNull();
+    click(c, 'pause-save-exit');
+    expect(actions.saveAndExitToFlightDeck).toHaveBeenCalledOnce();
+    expect(actions.abortToFlightDeck).not.toHaveBeenCalled();
   });
 
   it('←/→ on a focused settings row adjusts the value in place (no nav move)', () => {
@@ -570,7 +583,7 @@ describe('Pause (2-column command modal)', () => {
     const base = createHudFixture({ screen: 'combat' });
     const snap = createHudFixture({
       ...base,
-      profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true, colorBlindMode: 'deuteranopia' } },
+      profileV4: { ...base.profileV4, settings: { ...base.profileV4.settings, reducedFlash: true, colorBlindMode: 'deuteranopia' } },
     });
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions: createMockActions() }));
     const rootEl = c.firstElementChild!;
@@ -1159,7 +1172,7 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
     const actions = createMockActions();
     const base = createHudFixture();
     const snap = createHudFixture({
-      profileV4: { ...base.profileV4, settings: { ...base.settings, crtMode: 'scanlines', graphicsQuality: 'balanced' } },
+      profileV4: { ...base.profileV4, settings: { ...base.profileV4.settings, crtMode: 'scanlines', graphicsQuality: 'balanced' } },
     });
     const c = mount(createElement(OptionsOverlay, { snapshot: snap, actions, onClose: vi.fn() }));
     const graphicsRow = byId(c, 'options-graphics');

@@ -354,7 +354,6 @@ describe('overlay routing (exactly one modal owns the cabinet)', () => {
     const refit = createHudFixture({
       screen: 'combat',
       phase: 'RefitOffer',
-      worldPhase: 'RefitOffer',
       paused: true,
       refitOffer: {
         active: true,
@@ -659,7 +658,7 @@ describe('viz + settings helpers', () => {
   });
 
   it('settings: 13 rows (including crt) with fireOpacity, audioAlerts, graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
-    const s = createHudFixture().settings;
+    const s = createHudFixture().profileV4.settings;
     expect(SETTING_ROWS).toHaveLength(13);
     expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'crt', 'hitbox', 'shake', 'flash', 'fireOpacity', 'audioAlerts', 'colorblind']);
     expect(adjustSetting({ ...s, playerFireOpacity: 1 }, 'fireOpacity', 1)).toBeNull();
@@ -1328,7 +1327,7 @@ describe('Classic HUD/Pause safety & preview modes', () => {
       sectorIndex: 0,
       sectorName: 'EMERALD HARBOR',
       sectorActIndex: 1,
-      profileV4: { ...createHudFixture().profileV4, settings: { ...createHudFixture().settings, masterVolume: 0.5, muted: false } },
+      profileV4: { ...createHudFixture().profileV4, settings: { ...createHudFixture().profileV4.settings, masterVolume: 0.5, muted: false } },
     });
     const el = mount(
       createElement(
@@ -1420,7 +1419,7 @@ describe('Classic HUD/Pause safety & preview modes', () => {
     expect(shouldRenderStaticPreview(false, false)).toBe(false);
     expect(shouldRenderStaticPreview(false, true)).toBe(true);
     const base = createHudFixture();
-    const rfSnap = createHudFixture({ profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true } } });
+    const rfSnap = createHudFixture({ profileV4: { ...base.profileV4, settings: { ...base.profileV4.settings, reducedFlash: true } } });
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: rfSnap, actions: createMockActions() }));
     for (const id of WEAPON_PLANE_ORDER) expect(q(c, `preview-${id}`)?.getAttribute('data-static'), id).toBe('true');
     expect(c.querySelector('[data-testid="flight-deck"]')?.closest('[data-reduced-flash]')?.getAttribute('data-reduced-flash')).toBe('on');

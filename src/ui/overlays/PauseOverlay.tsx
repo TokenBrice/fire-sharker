@@ -40,9 +40,13 @@ export function SlimFullscreen({ actions }: { actions: GameActions }) {
 export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   const settings = s.profileV4.settings;
   const coop = s.mode === 'coop';
-  // Menu: Resume, Restart, Abort (+ SWAP P1/P2 INPUTS in co-op), then the settings rows.
-  const IDX_SWAP = 3;
-  const IDX_SETTINGS = coop ? 4 : 3;
+  const canSaveExit = s.hasCheckpoint && !s.online && s.runKind === 'campaign' && typeof actions.saveAndExitToFlightDeck === 'function';
+  // Menu: Resume, Restart, [Save & Exit (mid-campaign checkpoint)], Abort, [Swap P1/P2 (co-op)], then settings.
+  let nextIdx = 2;
+  const IDX_SAVE_EXIT = canSaveExit ? nextIdx++ : -1;
+  const IDX_ABORT = nextIdx++;
+  const IDX_SWAP = coop ? nextIdx++ : -1;
+  const IDX_SETTINGS = nextIdx;
   const [confirming, setConfirming] = useState<'restart' | 'abort' | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
@@ -157,7 +161,20 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
               <NavButton nav={nav.getItemProps(1, { zone: 'menu' })} className="fs-btn-wide" testId="pause-restart" onActivate={() => setConfirming('restart')}>
                 <Icon name="restart" size={14} /> {STRINGS_EN.pause.restart}
               </NavButton>
-              <NavButton nav={nav.getItemProps(2, { zone: 'menu' })} className="fs-btn-wide fs-btn-danger" testId="pause-abort" onActivate={() => setConfirming('abort')}>
+              {canSaveExit && (
+                <NavButton
+                  nav={nav.getItemProps(IDX_SAVE_EXIT, { zone: 'menu' })}
+                  className="fs-btn-wide"
+                  testId="pause-save-exit"
+                  onActivate={() => {
+                    actions.playUiCue('ui_confirm');
+                    actions.saveAndExitToFlightDeck?.();
+                  }}
+                >
+                  <Icon name="play" size={14} /> SAVE &amp; EXIT TO FLIGHT DECK
+                </NavButton>
+              )}
+              <NavButton nav={nav.getItemProps(IDX_ABORT, { zone: 'menu' })} className="fs-btn-wide fs-btn-danger" testId="pause-abort" onActivate={() => setConfirming('abort')}>
                 <Icon name="abort" size={14} /> ABORT TO FLIGHT DECK
               </NavButton>
               {coop && (
