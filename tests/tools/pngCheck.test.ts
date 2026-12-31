@@ -107,6 +107,12 @@ describe('generator command lines', () => {
     expect(flagProblem(['--check', '--sheet', 'out'], spec)).toBe('--check takes no other arguments');
   });
 
+  it.each(['--sheet', '--studies'])('refuses C9 --check with %s before writing PNGs', flag => {
+    const result = readOnly('tools/spritegen/buildC9Boss.ts', '--check', flag, 'out');
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stderr).toContain('--check takes no other arguments');
+  });
+
   it('accepts --flag=value only for flags listed as inline', () => {
     const spec = { flags: ['--build'], values: ['--only'], optional: ['--preview'], inline: ['--group'] };
     expect(flagProblem(['--group=a=b', '--build'], spec)).toBeNull();

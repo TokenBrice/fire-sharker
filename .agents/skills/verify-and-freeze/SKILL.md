@@ -7,7 +7,7 @@ description: Choose Fire Sharker checks while editing, before a push or for a re
 
 - While editing: `pnpm test:changed --plan`, then `pnpm test:changed`. Run any deferred suites it prints. Map: [verification.md](../../../docs/verification.md).
 - Before pushing to `main`: commit, then `PLAYWRIGHT_PORT=<free> pnpm verify:v1`. With the hook (`pnpm hooks:install`), use `verify:v1:stamp` on a clean tree.
-- Sim drift: inspect `pnpm freeze:sim`, then `pnpm freeze:sim -- --write --reason "<why>"` for an agreed change. Update the pins in `ARCHITECTURE.md`, `CORE_DESIGN.md` and `docs/verification.md` by hand in the same commit.
+- Sim drift: inspect `pnpm freeze:sim`, then `pnpm freeze:sim -- --write --reason "<why>"` for an agreed change. `--write` updates `CONTENT_HASH` in [Core gates](../../../docs/verification.md#core-gates) alongside the test pins.
 - Art drift: `pnpm freeze:art -- --pack <id>`, then add `--write`. If enemy geometry moved, run `node tools/simsize/enemyHitGeometry.mjs --check`.
-- Schema and replay-format pins need manual review. Never edit an expected hash just to pass.
+- Review schema and replay-format changes separately and edit approved pins in `docs/verification.md` by hand. Never edit an expected hash just to pass.
 - Leave no `.only` and no entries in `tests/QUARANTINE.md`.

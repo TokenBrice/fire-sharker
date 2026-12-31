@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pushes to main need a full `pnpm verify:v1:stamp` on the exact commit, because Pages CI runs only the
-# freeze pins and the build. Docs and workflow pushes pass. Install once with `pnpm hooks:install`.
+# freeze pins and the build. Other docs and workflow pushes pass. Install once with `pnpm hooks:install`.
 set -u
 
 if [ "${SKIP_VERIFY_HOOK:-}" = 1 ]; then
@@ -8,7 +8,6 @@ if [ "${SKIP_VERIFY_HOOK:-}" = 1 ]; then
   exit 0
 fi
 
-exempt='^(.*\.md|\.ignore|\.github/workflows/.*|docs/.*|\.agents/skills/.*|\.claude/skills)$'
 stamp=$(cat "$(git rev-parse --git-dir)/.verify-v1-sha" 2>/dev/null)
 
 while read -r _ local_sha remote_ref remote_sha; do
@@ -19,7 +18,13 @@ while read -r _ local_sha remote_ref remote_sha; do
   # A new branch, or a remote commit missing here, leaves nothing to compare: treat it as code.
   # Without renames, moving code into docs/ still lists the old path. Quoted odd names never match.
   if files=$(git diff --name-only --no-renames "$remote_sha" "$local_sha" -- 2>/dev/null); then
-    code=$(printf '%s\n' "$files" | grep -v '^$' | grep -Ev "$exempt")
+    code=$(printf '%s\n' "$files" | while IFS= read -r path; do
+      case "$path" in
+        (docs/verification.md|tests/QUARANTINE.md) ;; # Pages checks both in v07Freeze.
+        (''|*.md|.ignore|.github/workflows/*|docs/*|.agents/skills/*|.claude/skills) continue ;;
+      esac
+      printf '%s\n' "$path"
+    done)
     if [ -z "$code" ]; then
       echo 'pre-push: docs/workflow-only push to main, verify:v1 not required.' >&2
       continue

@@ -642,10 +642,13 @@ function cargoPackageVersion(toml: string): string | undefined {
 describe('G-doc-pins — verification guide & desktop manifests match live schema, CONTENT_HASH and release version (O20-4 / Q6)', () => {
   const formattedHash = String(CONTENT_HASH).replace(/\B(?=(\d{3})+(?!\d))/g, '_');
 
-  it('docs/verification.md quotes the live schema, replay format and content hash exactly once', () => {
+  it('Core gates in docs/verification.md quotes the live schema, replay format and content hash exactly once', () => {
     const text = readFileSync(path.join(ROOT, 'docs/verification.md'), 'utf8');
+    const sections = text.split(/^## Core gates[ \t]*$/m);
+    expect(sections, 'Expected one Core gates section').toHaveLength(2);
+    const core = sections[1]!.split(/^## /m, 1)[0]!;
     for (const [name, value] of Object.entries({ SIM_SCHEMA_VERSION, REPLAY_FORMAT_VERSION, CONTENT_HASH: formattedHash })) {
-      const pins = text.match(new RegExp('`' + name + ' = [^`]+`', 'g'));
+      const pins = core.match(new RegExp('`' + name + ' = [^`]+`', 'g'));
       expect(pins, name).toEqual([`\`${name} = ${value}\``]);
     }
   });

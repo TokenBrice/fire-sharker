@@ -1,6 +1,6 @@
 // Fire Sharker v0.7 — 2-column Pause command modal (combat && paused && no Refit Bay && no debrief).
 //
-// Left  : RESUME / RESTART SORTIE / ABORT TO FLIGHT DECK / SWAP P1/P2 INPUTS (co-op) + the shared
+// Left  : RESUME / RESTART SORTIE / SAVE & EXIT / ABORT / SWAP P1/P2 INPUTS (co-op) + the shared
 //         `SettingsPanel` (audio & accessibility, reading `profileV4.settings`).
 // Right : live Run Summary (sector, score, multiplier, plane + Lv 1..6, Overhaul family pills and
 //         System Modules per pilot), the abort note and the controls reference.
@@ -47,7 +47,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   const IDX_ABORT = nextIdx++;
   const IDX_SWAP = coop ? nextIdx++ : -1;
   const IDX_SETTINGS = nextIdx;
-  const [confirming, setConfirming] = useState<'restart' | 'abort' | null>(null);
+  const [confirming, setConfirming] = useState<'restart' | 'save_exit' | 'abort' | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
@@ -86,15 +86,23 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   });
 
   if (confirming) {
-    const isAbort = confirming === 'abort';
+    const { title, note, accept } = {
+      restart: { title: 'RESTART SORTIE?', note: STRINGS_EN.pause.confirmRestart, accept: actions.restartSortie },
+      abort: { title: 'ABORT SORTIE?', note: STRINGS_EN.pause.confirmQuit, accept: actions.abortToFlightDeck },
+      save_exit: {
+        title: 'SAVE & EXIT?',
+        note: `You keep the last ${stageWord(s.campaignMode).toLowerCase()}-start checkpoint. All progress since then will be lost.`,
+        accept: () => { if (canSaveExit) actions.saveAndExitToFlightDeck?.(); },
+      },
+    }[confirming];
     return (
-      <div className="fs-modal" ref={containerRef} role="alertdialog" aria-modal="true" aria-labelledby="pause-confirm" data-testid="pause-confirm">
+      <div className="fs-modal" ref={containerRef} role="alertdialog" aria-modal="true" aria-labelledby="pause-confirm" aria-describedby="pause-confirm-note" data-testid="pause-confirm">
         <div className="fs-modal-card fs-deck-card is-narrow">
           <h2 id="pause-confirm" className="fs-modal-title tone-amber">
-            <Icon name="warning" size={22} /> {isAbort ? 'ABORT SORTIE?' : 'RESTART SORTIE?'}
+            <Icon name="warning" size={22} /> {title}
           </h2>
-          <p className="fs-modal-note">{isAbort ? STRINGS_EN.pause.confirmQuit : STRINGS_EN.pause.confirmRestart}</p>
-          {isAbort && <AbortNote snapshot={s} />}
+          <p id="pause-confirm-note" className="fs-modal-note">{note}</p>
+          {confirming === 'abort' && <AbortNote snapshot={s} />}
           <div className="fs-row">
             <NavButton
               nav={nav.getItemProps(0)}
@@ -102,8 +110,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
               testId="pause-confirm-yes"
               onActivate={() => {
                 setConfirming(null);
-                if (isAbort) actions.abortToFlightDeck();
-                else actions.restartSortie();
+                accept();
               }}
             >
               {STRINGS_EN.pause.yes}
@@ -166,10 +173,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
                   nav={nav.getItemProps(IDX_SAVE_EXIT, { zone: 'menu' })}
                   className="fs-btn-wide"
                   testId="pause-save-exit"
-                  onActivate={() => {
-                    actions.playUiCue('ui_confirm');
-                    actions.saveAndExitToFlightDeck?.();
-                  }}
+                  onActivate={() => setConfirming('save_exit')}
                 >
                   <Icon name="play" size={14} /> SAVE &amp; EXIT TO FLIGHT DECK
                 </NavButton>
@@ -322,7 +326,10 @@ function AbortNote({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
       <Badge tone="crimson">ABORT</Badge> THE RUN ENDS AND YOUR SCORE IS BANKED.{' '}
       {banked ? (
         <>
-          <Badge tone="emerald">CHECKPOINT</Badge> THIS RUN’S {stageWord(s.campaignMode)} CHECKPOINT IS CLEARED.
+          YOUR {stageWord(s.campaignMode)} CHECKPOINT IS CLEARED.
+          {!s.online && s.runKind === 'campaign' && (
+            <> <Badge tone="emerald">SAVE &amp; EXIT</Badge> KEEPS THAT CHECKPOINT.</>
+          )}
         </>
       ) : (
         <>NO {stageWord(s.campaignMode)} CHECKPOINT SAVED YET.</>

@@ -5,7 +5,7 @@ import type { HudSnapshot } from '@app/hudStore';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { WeaponId } from '@content/types';
 import { useClickOnConfirm } from '../kit';
-import { useFocusNav, type FocusNavItemProps } from '../nav/useFocusNav';
+import { useFocusNav, useModalFocusTrap, type FocusNavItemProps } from '../nav/useFocusNav';
 import '../styles/online.css';
 
 type Props = {
@@ -99,10 +99,8 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
   const connected = showLobby && room.connected[1 - room.pilot];
   const [leaveCode, setLeaveCode] = useState<string | null>(null);
   const confirming = connected && leaveCode === room.code;
+  useModalFocusTrap(containerRef, confirming);
   const requestLeave = () => connected ? setLeaveCode(room.code) : back();
-  useEffect(() => {
-    if (!connected || leaveCode !== room?.code) setLeaveCode(null);
-  }, [connected, room?.code, leaveCode]);
   const showInvite = showLobby && room.pilot === 0;
   const mountedControls = useMemo<readonly Control[]>(() => {
     if (confirming) return ['stay', 'leave'];
@@ -180,7 +178,11 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
     }
     if (room?.status !== 'lobby') setPending(false);
     const backIdx = indexOf('back');
-    if (room?.status === 'connecting' || (room?.status === 'lobby' && localReady)) {
+    if (leaveCode !== null) {
+      // The wingmate disconnected or the room changed while the dialog was open.
+      setLeaveCode(null);
+      setFocusedIndex(backIdx);
+    } else if (room?.status === 'connecting' || (room?.status === 'lobby' && localReady)) {
       if (backIdx >= 0) setFocusedIndex(backIdx);
     } else if (room?.status === 'lobby') {
       const readyIdx = indexOf('ready');
@@ -194,7 +196,7 @@ export function OnlineLobby({ snapshot, invite, available, connect, ready, back 
   if (confirming) {
     return (
       <main className="fs-room-screen" ref={containerRef}>
-        <article className="fs-room-card fs-deck-card" role="alertdialog" aria-labelledby="leave-room-title">
+        <article className="fs-room-card fs-deck-card" role="alertdialog" aria-modal="true" aria-labelledby="leave-room-title">
           <h1 id="leave-room-title">Leave room?</h1>
           <p>Your wingmate is connected. Leaving will end the room for both pilots.</p>
           <button {...item('stay')} type="button" onClick={() => setLeaveCode(null)}>Stay in room</button>

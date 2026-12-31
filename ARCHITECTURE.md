@@ -14,7 +14,7 @@
 | Simulation | Zero-dependency TypeScript (`src/sim/`) | Q24.8 `Int32` fixed point, 1024-entry trig LUT, seeded PRNG streams, preallocated pools, 60 Hz fixed step |
 | Content | Pure integer data tables (`src/content/`) | Everything the sim imports is hashed into `CONTENT_HASH` |
 | Rendering | PixiJS v8 (WebGL2) (`src/render/`) | `270×360` playfield inside a `540×720` backbuffer, 1 art px = 1 logical px committed sprite packs & stage tiles + 1× FX bakery, 9 fixed layers, optional CRT pass |
-| UI | React 19 + plain CSS (`src/ui/`) | Arcade-cabinet skin (`v8cabinet.css`, unified `--px` pixel scale, `Sharker Pixel` bitmap fonts), Attract curtain, Flight Deck, HUD sidebars, in-field boss bar, Refit Bay, Pause, Debrief, Options; gamepad-first focus nav |
+| UI | React 19 + plain CSS (`src/ui/`) | Arcade-cabinet skin (`v8chrome.css`, `v8deck.css`, `v8combat.css`, `refitBay.css`, unified `--px` pixel scale, `Sharker Pixel` bitmap fonts), Attract curtain, Flight Deck, HUD sidebars, in-field boss bar, Refit Bay, Pause, Debrief, Options; gamepad-first focus nav |
 | Audio | WebAudio + same-origin `AudioWorklet` 4-op FM + PSG (`src/audio/`) | YM2612-style OST and event-driven SFX |
 | Persistence | IndexedDB (web) / JSON file envelope (Tauri) (`src/platform/`) | `ProfileSaveV4` + `RunCheckpointV4`, `PROFILE_DB_VERSION = 4` |
 | Tests | Vitest (unit / sim / content / render / ui / app) + Playwright E2E | `tests/QUARANTINE.md` must stay empty |

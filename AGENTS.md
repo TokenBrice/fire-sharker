@@ -38,9 +38,9 @@ Use `pnpm test:changed --plan` to preview affected checks, including asset reade
 
 Use the pointer skills in `.agents/skills/` for task-specific guides. Run `pnpm typecheck` (TS 7) and use `pnpm typecheck:ts5` for TS 5.9 parity. The remaining `test:*` aliases are `test:campaign`, `test:changed`, `test:rust` and `test:smoke`. Run other suites directly with Vitest or Playwright.
 
-Run `pnpm verify:fast` per wave. It uses `pnpm test:changed` and fast Chromium smoke (`pnpm test:smoke` includes `--no-deps`). Before landing or pushing code, content, assets, tools or tests to `main`, run `pnpm verify:v1` locally on the exact commit with a free `PLAYWRIGHT_PORT`. Run `pnpm verify:release` for a release. Both explicitly run `chromium-timing` first among browser checks (D-066).
+Run `pnpm verify:fast` per wave. It uses `pnpm test:changed` and fast Chromium smoke (`pnpm test:smoke` includes `--no-deps`). Before landing or pushing code, content, assets, tools or tests to `main`, run `pnpm verify:v1` locally on the exact commit with a free `PLAYWRIGHT_PORT`. Run `pnpm verify:release` for a release. `verify:v1` explicitly runs `--project=chromium-timing` before smoke. In `verify:release`, the Playwright `chromium` project depends on `chromium-timing`, so timing runs first (D-066).
 
-Install the local hook with `pnpm hooks:install`. Use `pnpm verify:v1:stamp` for the verified SHA. See [local gates and CI](docs/verification.md#local-first-testing-vs-github-ci) for `ci-checks.yml`, `release-parity.yml` and [Pages](.github/workflows/pages.yml). For docs-only or workflow-only commits, run `v07Freeze` + `pnpm build` when build-adjacent and record skips and reasons. Preserve exit codes with `set -o pipefail` or save the log and report the gate's status.
+Install the local hook with `pnpm hooks:install`. Run `pnpm verify:v1:stamp` on a clean worktree. Changes to `docs/verification.md` or `tests/QUARANTINE.md` also require a stamp for pushes to `main`. See [local gates and CI](docs/verification.md#local-first-testing-vs-github-ci) for `ci-checks.yml`, `release-parity.yml` and [Pages](.github/workflows/pages.yml). For docs-only or workflow-only commits, run `v07Freeze` + `pnpm build` when build-adjacent and record skips and reasons. Preserve exit codes with `set -o pipefail` or save the log and report the gate's status.
 
 ## Probes and visuals
 

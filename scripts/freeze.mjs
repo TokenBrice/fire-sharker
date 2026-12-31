@@ -145,20 +145,20 @@ function writePins(files) {
   const dir = mkdtempSync(resolve(ROOT, '.freeze-'));
   const installed = [];
   try {
-    for (const { path, source, next } of updates) {
-      writeFileSync(resolve(dir, basename(path)), next);
-      writeFileSync(resolve(dir, basename(path) + '.old'), source);
+    for (const [i, { source, next }] of updates.entries()) {
+      writeFileSync(resolve(dir, `${i}.next`), next);
+      writeFileSync(resolve(dir, `${i}.old`), source);
     }
     for (const { path, source } of updates) {
       if (read(path) !== source) throw new Error(`${path} changed during the run. Review it and retry.`);
     }
-    for (const { path } of updates) {
-      renameSync(resolve(dir, basename(path)), resolve(ROOT, path));
-      installed.push(path);
+    for (const [i, { path }] of updates.entries()) {
+      renameSync(resolve(dir, `${i}.next`), resolve(ROOT, path));
+      installed.push({ i, path });
     }
   } catch (error) {
-    for (const path of installed.reverse()) {
-      renameSync(resolve(dir, basename(path) + '.old'), resolve(ROOT, path));
+    for (const { i, path } of installed.reverse()) {
+      renameSync(resolve(dir, `${i}.old`), resolve(ROOT, path));
     }
     throw error;
   } finally {
@@ -172,14 +172,18 @@ function writePins(files) {
 
 /** Only the canonical inline code span is writable. Schema and replay pins stay manual. */
 export function readDocPin(source) {
-  const matches = [...source.matchAll(/`CONTENT_HASH = ([^`]*)`/g)];
+  const headings = [...source.matchAll(/^## Core gates[ \t]*$/gm)];
+  if (headings.length !== 1) throw new Error(`Expected one Core gates section in ${VERIFICATION}`);
+  const start = headings[0].index;
+  const section = source.slice(start).split(/\n## /, 1)[0];
+  const matches = [...section.matchAll(/`CONTENT_HASH = ([^`]*)`/g)];
   if (matches.length !== 1) throw new Error(`Expected one CONTENT_HASH pin in ${VERIFICATION}`);
   const [span, literal] = matches[0];
   const value = Number(literal.replaceAll('_', ''));
   if (value !== (value >>> 0) || literal !== formatContentHash(value)) {
     throw new Error(`Invalid CONTENT_HASH pin in ${VERIFICATION}`);
   }
-  return { name: 'CONTENT_HASH', value, literal, start: matches[0].index + span.indexOf(literal) };
+  return { name: 'CONTENT_HASH', value, literal, start: start + matches[0].index + span.indexOf(literal) };
 }
 
 async function freezeSim(write, reason) {

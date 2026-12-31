@@ -5,6 +5,8 @@
  * Writes one JSON line per independent stage/seed run, in the requested order.
  * Each stage starts at its arrival par (level 1 for stage one).
  */
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { choice, integer, loadProbeCatalog, parseOptions, UsageError, withSimViteServer } from './probe-options.mjs';
 
 function readOptions(args) {
@@ -93,7 +95,7 @@ async function probe(flags) {
   });
 }
 
-if (import.meta.main) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const start = performance.now();
     await probe(readOptions(process.argv.slice(2)));

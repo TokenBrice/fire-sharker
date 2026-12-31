@@ -26,7 +26,7 @@
     "test:smoke": "playwright test tests/e2e/smoke.spec.ts --project=chromium --no-deps",
     "verify:fast": "pnpm test:changed && pnpm build && pnpm test:smoke",
     "verify:v1": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build:bundle && pnpm exec playwright test --project=chromium-timing && pnpm test:smoke",
-    "verify:v1:stamp": "pnpm verify:v1 && git rev-parse HEAD > \"$(git rev-parse --git-dir)/.verify-v1-sha\"",
+    "verify:v1:stamp": "require_clean_worktree() { state=$(git status --porcelain --untracked-files=normal) && test -z \"$state\" || { echo 'Verification requires a clean worktree.' >&2; return 1; }; }; require_clean_worktree && sha=$(git rev-parse HEAD) && pnpm verify:v1 && require_clean_worktree && test \"$(git rev-parse HEAD)\" = \"$sha\" && dir=$(git rev-parse --git-dir) && printf '%s\\n' \"$sha\" > \"$dir/.verify-v1-sha\"",
     "verify:release": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build:bundle && pnpm exec playwright test --project=chromium",
     "hooks:install": "git config core.hooksPath .githooks",
     "gfx:capture": "node tools/gfx/capture.mjs",

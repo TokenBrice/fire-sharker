@@ -440,7 +440,6 @@
 @media (max-height: 800px) {
   .fs-debrief-stats,
   .fs-debrief-side { gap: 6px; }
-  .fs-pause .fs-section-head { margin: 0 0 3px; }
   .fs-settings-group[data-group-head]:not(:first-child) { margin-top: 2px; }
   .fs-run-summary { gap: 4px; }
   .fs-pause .fs-controls { gap: 1px; }
@@ -481,6 +480,7 @@ body,
 .hue-cyan { --hue: #20e6dc; }
 .tone-cyan { --tone: var(--signal-cyan); color: var(--signal-cyan); }
 .hue-emerald { --hue: #2ee58d; }
+[data-cvd]:not([data-cvd='off']) .hue-emerald { --hue: var(--ok); }
 .hue-lime { --hue: var(--lime); }
 .hue-amber { --hue: #f2ca38; --hue-bright: #fff099; --hue-dim: #566272; }
 .hue-crimson { --hue: #f25c19; }

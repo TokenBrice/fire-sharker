@@ -1422,5 +1422,11 @@
 @keyframes fs-rescue { 50% { box-shadow: inset 0 0 0 2px var(--warn); } }
 [data-reduced-flash='on'] .fs-touch-partner { animation: none !important; }
 .fs-touch-tempo { display: inline-flex; gap: 1px; align-self: center; }
-.fs-touch-tempo i { width: 3px; height: 7px; background: var(--steel-hi); }
-.fs-touch-tempo .is-on { background: var(--cobalt-bright); }
+.fs-touch-tempo i {
+  box-sizing: border-box;
+  width: 4px;
+  height: 7px;
+  background-color: var(--bg-0);
+  border: 1px solid var(--steel-hi);
+}
+.fs-touch-tempo .is-on { background-color: var(--info); border-color: var(--info); }

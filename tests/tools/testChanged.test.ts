@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -46,7 +46,7 @@ describe('test:changed', () => {
     ['src-tauri/tauri.conf.json', ['platform/appIcons']],
     ['index.html', ['platform/appIcons']],
     ['tools/gfx/capture.mjs', ['tools/gfxCapture', 'tools/arenaCapture']],
-    ['tools/uiart/build_pixel_font.py', ['content/refitCardText']],
+    ['tools/uiart/build_pixel_font.py', ['content/refitCardText', 'render/uiAssetsPin']],
     ['tools/spritegen/buildCoreBossDossiers7to10.ts', ['ui/arcadeUi']],
     ['tools/tilegen/stage/configs/classic_s2.mjs', ['tools/tilegenClassic']],
     ['tools/tilegen/stage/configs/classic_s3.mjs', ['tools/tilegenClassic']],
@@ -68,7 +68,7 @@ describe('test:changed', () => {
     ['scripts/tsc7.mjs', ['tools/checkBoundaries']],
     ['.githooks/pre-push', ['tools/testChanged']],
     ['.github/workflows/ci-checks.yml', ['tools/webBundle', 'sim/v07Freeze']],
-    ['.github/workflows/release-parity.yml', ['tools/webBundle', 'sim/v07Freeze']],
+    ['.github/workflows/release-parity.yml', ['tools/webBundle', 'sim/v07Freeze', 'tools/testChanged']],
   ])('selects readers for %s alone', (file, readers) => {
     const output = run(['--plan', '--full', '--files', file]);
     for (const reader of readers) expect(output).toContain('tests/' + reader + '.test.ts');
@@ -272,7 +272,62 @@ it('pre-push requires a verify:v1 stamp for code pushed to main only', () => {
     expect(push(moved, docs)).toEqual(blocked);
     writeFileSync(join(cwd, '.git/.verify-v1-sha'), moved + '\n');
     expect(push(moved, docs)).toEqual({ status: 0, stderr: '' });
+    const guide = commit('docs/verification.md');
+    expect(push(guide, moved)).toEqual(blocked);
+    const ledger = commit('tests/QUARANTINE.md');
+    expect(push(ledger, guide)).toEqual(blocked);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+it('stamps only the clean, unchanged commit that passed verification', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'fs-stamp-'));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const stamp = join(cwd, '.git/.verify-v1-sha');
+  const marker = join(cwd, '.git/ran-verify');
+  const script = JSON.parse(readFileSync('package.json', 'utf8')).scripts['verify:v1:stamp'];
+  // Run the real package script, stubbing only the expensive verification command.
+  const runStamp = (during: string) => spawnSync('sh', ['-c', `
+    pnpm() { test "$1" = verify:v1 && touch .git/ran-verify && ${during}; }
+    ${script}
+  `], { cwd, encoding: 'utf8' });
+  try {
+    git('init', '-q');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'test@example.org');
+    git('config', 'commit.gpgsign', 'false');
+    git('commit', '--allow-empty', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    writeFileSync(join(cwd, 'dirty'), 'untracked');
+    expect(runStamp('true').status).toBe(1);
+    expect(existsSync(marker)).toBe(false);
+    rmSync(join(cwd, 'dirty'));
+    expect(runStamp('touch dirty && git add dirty').status).toBe(1);
+    expect(existsSync(marker)).toBe(true);
+    expect(existsSync(stamp)).toBe(false);
+    git('rm', '-qf', 'dirty');
+    expect(runStamp('git commit --allow-empty -qm moved').status).toBe(1);
+    expect(git('rev-parse', 'HEAD')).not.toBe(base);
+    expect(existsSync(stamp)).toBe(false);
+    expect(runStamp('false').status).toBe(1);
+    expect(existsSync(stamp)).toBe(false);
+    expect(runStamp('true').status).toBe(0);
+    expect(readFileSync(stamp, 'utf8').trim()).toBe(git('rev-parse', 'HEAD'));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it('requires the exact release tag while allowing manual branch dispatch', () => {
+  const workflow = readFileSync('.github/workflows/release-parity.yml', 'utf8');
+  const script = workflow.match(/node -e '([\s\S]*?)\n\s*'/)![1]!;
+  const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+  const check = (type: string, ref: string) => spawnSync(process.execPath, ['-e', script], {
+    env: { ...process.env, GITHUB_REF_TYPE: type, GITHUB_REF_NAME: ref },
+  }).status;
+  expect(check('branch', 'main')).toBe(0);
+  expect(check('tag', 'v' + version)).toBe(0);
+  expect(check('tag', 'v0.9.x')).toBe(1);
+  expect(check('tag', 'x' + version)).toBe(1);
 });

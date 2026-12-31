@@ -492,9 +492,20 @@ describe('Pause (2-column command modal)', () => {
     act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ hasCheckpoint: true, runKind: 'boss_practice' }), actions })));
     expect(q(c, 'pause-save-exit')).toBeNull();
     act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ hasCheckpoint: true, runKind: 'campaign' }), actions })));
-    expect(q(c, 'pause-save-exit')).not.toBeNull();
+    expect(byId(c, 'abort-note').textContent).toContain('SAVE & EXIT');
     click(c, 'pause-save-exit');
+    expect(byId(c, 'pause-confirm').textContent).toContain('SAVE & EXIT?');
+    expect(byId(c, 'pause-confirm').textContent).toContain('last sector-start checkpoint');
+    expect(byId(c, 'pause-confirm').textContent).toContain('All progress since then will be lost');
+    expect(actions.playUiCue).not.toHaveBeenCalledWith('ui_confirm');
+    click(c, 'pause-confirm-no');
+    expect(actions.saveAndExitToFlightDeck).not.toHaveBeenCalled();
+    act(() => root!.render(createElement(PauseOverlay, { snapshot: pausedSnapshot({ hasCheckpoint: true, campaignMode: 'classic' }), actions })));
+    click(c, 'pause-save-exit');
+    expect(byId(c, 'pause-confirm').textContent).toContain('last stage-start checkpoint');
+    click(c, 'pause-confirm-yes');
     expect(actions.saveAndExitToFlightDeck).toHaveBeenCalledOnce();
+    expect(actions.restartSortie).not.toHaveBeenCalled();
     expect(actions.abortToFlightDeck).not.toHaveBeenCalled();
   });
 
@@ -1479,11 +1490,20 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
   it('computes distinct AA signals on cabinet surfaces and carries them into every HUD and Refit', () => {
     const style = document.createElement('style');
     const sheets = ['styles/tokens', 'styles/v8chrome', 'styles/v8deck', 'styles/v8combat', 'styles/refitBay', 'styles/touch', 'hud/slim'];
-    style.textContent = sheets.map(name => readFileSync(resolve(__dirname, '../../src/ui', name + '.css'), 'utf8')).join('\n');
+    // Apply the short-screen and coarse pointer rules that jsdom cannot select itself.
+    style.textContent = sheets.map(name => readFileSync(resolve(__dirname, '../../src/ui', name + '.css'), 'utf8')).join('\n')
+      .replace('@media (pointer: coarse) {', '@media screen {')
+      .replaceAll('@media (max-height: 800px) {', '@media screen {');
     const cabinet = document.createElement('div');
     cabinet.className = 'fs-root fs-cabinet';
     cabinet.innerHTML = `
       <span class="fs-badge tone-crimson"></span>
+      <div class="fs-pause"><h3 class="fs-section-head"></h3></div>
+      <span class="hue-emerald"></span>
+      <button class="fs-touch-btn is-bomb"></button>
+      <button class="fs-touch-btn is-focus"></button>
+      <button class="fs-touch-btn is-boost"></button>
+      <span class="fs-touch-tempo"><i></i><i class="is-on"></i></span>
       <span class="fs-plane-cursor is-p1"></span>
       <span class="fs-boss-hp tone-crimson"></span>
       <div class="fs-rb-backdrop"><span class="fs-rb-bay-loss is-gain"></span></div>
@@ -1505,10 +1525,26 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
       const normal = Object.fromEntries([...signals, 'surface'].map(name => [name, off.getPropertyValue('--' + name)]));
       expect(normal.danger).toBe('#e2483a');
       expect(normal.surface).toBe('#252c39');
-      for (const mode of ['deuteranopia', 'protanopia', 'tritanopia', 'high_contrast']) {
+      expect(css('.fs-section-head').marginBottom).toBe('6px');
+      for (const mode of ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast']) {
         cabinet.dataset.cvd = mode;
         const computed = getComputedStyle(cabinet);
         const token = (name: string) => computed.getPropertyValue('--' + name);
+        const rgb = (hex: string) => 'rgb(' + hex.slice(1).match(/../g)!.map(v => parseInt(v, 16)).join(', ') + ')';
+        const empty = css('.fs-touch-tempo i');
+        const filled = css('.fs-touch-tempo .is-on');
+        expect(empty.backgroundColor, mode).toBe(rgb(token('bg-0')));
+        expect(empty.borderTopColor, mode).toBe(rgb(token('steel-hi')));
+        expect(filled.backgroundColor, mode).toBe(rgb(token('info')));
+        expect(filled.borderTopColor, mode).toBe(filled.backgroundColor);
+        expect((luminance(token('info')) + 0.05) / (luminance(token('bg-0')) + 0.05), mode).toBeGreaterThanOrEqual(4.5);
+        if (mode === 'off') continue;
+        expect(css('.hue-emerald').getPropertyValue('--hue')).toBe(token('ok'));
+        for (const [button, signal] of [['bomb', 'danger'], ['focus', 'info'], ['boost', 'ok']] as const) {
+          const style = css('.fs-touch-btn.is-' + button);
+          expect(style.borderTopColor, mode + ' ' + button).toBe(rgb(token(signal)));
+          expect(style.getPropertyValue('--touch-accent')).toBe(token(signal));
+        }
         expect(token('surface')).not.toBe(normal.surface);
         for (const name of signals) {
           expect(token(name)).not.toBe(normal[name]);
@@ -1519,7 +1555,6 @@ describe('Phase 4 overlays: Debrief Q2, Attract ARIA, Settings ARIA, CombatOverl
         expect(css('.fs-boss-hp').getPropertyValue('--tone')).toBe(token('boss-hp'));
         expect(css('.fs-rb-backdrop').getPropertyValue('--rb-loss')).toBe(token('loss'));
         expect(css('.fs-rb-backdrop').getPropertyValue('--rb-p2')).toBe(token('p2-c'));
-        const rgb = (hex: string) => 'rgb(' + hex.slice(1).match(/../g)!.map(v => parseInt(v, 16)).join(', ') + ')';
         expect(css('.fs-badge').color).toBe(rgb(token('danger')));
         expect(css('.fs-plane-cursor').color).toBe(rgb(token('p1-c')));
         expect(css('.fs-rb-bay-loss').color).toBe(rgb(token('gain')));
@@ -1919,6 +1954,32 @@ describe('BUG-70: debrief stamps, online lobby and touch scrolling', () => {
     expect(back).not.toHaveBeenCalled();
     act(() => c.querySelector<HTMLButtonElement>('[role="alertdialog"] button:last-child')!.click());
     expect(back).toHaveBeenCalledOnce();
+  });
+
+  it('traps Tab in the leave dialog and restores Back when the wingmate disconnects', () => {
+    const back = vi.fn();
+    const lobby = (connected: boolean) => createElement(OnlineLobby, {
+      snapshot: createHudFixture({ online: {
+        code: 'AAAA1111', pilot: 1, campaign: 'core', status: 'lobby', connected: [connected, true], ready: [null, null],
+        held: [false, false], finished: [false, false], rttMs: 12, reconnectUntil: null, message: '',
+      } }),
+      invite: '', available: true, connect: noop, ready: noop, back,
+    });
+    const c = mount(lobby(true));
+    tap('Escape');
+    const dialog = c.querySelector('[role="alertdialog"]')!;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const [stay, leave] = dialog.querySelectorAll('button');
+    expect(document.activeElement).toBe(stay);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true })); });
+    expect(document.activeElement).toBe(leave);
+    tap('Tab');
+    expect(document.activeElement).toBe(stay);
+    act(() => root!.render(lobby(false)));
+    expect(c.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(c.querySelector('article > button:last-child'));
+    expect(document.activeElement?.textContent).toBe('Leave room');
+    expect(back).not.toHaveBeenCalled();
   });
 
   it('a new room code clears a pending Ready, and no button submits by accident', () => {

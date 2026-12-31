@@ -129,7 +129,7 @@ const rules = [
     'node tools/artgen/pixellab_w3b_terrain_polish.mjs --check'],
   [/^tools\/(artgen|uiart|gfx|simsize|reference)\//, 'tools/nb3Bridge tools/gfxMetrics', 'Run the owning generator with --check where supported'],
   [/^tools\/simsize\//, 'content/enemyHitGeometry'],
-  [/^tools\/uiart\//, 'ui/titleArtManifest ui/r2Presentation ui/v8PolishP6'],
+  [/^tools\/uiart\//, 'ui/titleArtManifest ui/r2Presentation ui/v8PolishP6 render/uiAssetsPin'],
   [/^tools\/uiart\/build_pixel_font\.py$/, 'content/refitCardText'],
   [/^scripts\/check-boundaries\./, 'tools/checkBoundaries'],
   [/^scripts\/tsc7\./, 'tools/checkBoundaries', 'pnpm build'],
@@ -139,6 +139,7 @@ const rules = [
   [/^scripts\/(build-probe|balance-sweep|probe-options|path-aliases)\./, 'tools/buildProbe'],
   [/^scripts\/path-aliases\./, 'tools/checkBoundaries tools/testChanged'],
   [/^(?:scripts\/(?:test-changed|probe-options)\.|\.githooks\/)/, 'tools/testChanged'],
+  [/^(?:package\.json|\.github\/workflows\/release-parity\.yml)$/, 'tools/testChanged'],
   [/^server\//, 'platform/onlineRelay platform/cloudflareRelay platform/onlineRoom', 'PLAYWRIGHT_PORT=<port> pnpm exec playwright test tests/e2e/onlineCoop.spec.ts --project=chromium'],
   [/^src-tauri\//, 'platform/tauriHost', 'pnpm test:rust'],
   [/^src-tauri\/(Cargo\.(toml|lock)|tauri\.conf\.json)$/, freeze],
@@ -228,7 +229,7 @@ function main() {
   if (!opts['no-static']) {
     if (isSource || paths.includes('scripts/check-boundaries.mjs')) commands.push(['check:boundaries']);
     if (isSource || paths.some(p => /^(?:tests|scripts|tools)\/.*\.(?:tsx?|d\.mts)$/.test(p))) commands.push(['typecheck']);
-    // Not .bin/tsc: that is TypeScript 7, whose strict default rejects this non-strict config.
+    // Match the explicit TypeScript 5.9 server check in ci-checks.yml.
     if (paths.some(p => p.startsWith('server/') || p === 'tsconfig.server.json')) commands.push(['exec', 'node', 'node_modules/typescript/bin/tsc', '-p', 'tsconfig.server.json', '--noEmit']);
   }
   const changed = new Set(paths);

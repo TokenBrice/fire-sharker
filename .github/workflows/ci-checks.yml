@@ -35,7 +35,7 @@ jobs:
       - run: pnpm check:boundaries
       - run: pnpm typecheck
       - run: pnpm typecheck:ts5
-      # Not `pnpm exec tsc`: that resolves to TypeScript 7, whose strict default rejects this non-strict config.
+      # Select TypeScript 5.9 explicitly for the server parity check.
       - run: node ./node_modules/typescript/bin/tsc -p tsconfig.server.json --noEmit
       - run: >-
           pnpm exec vitest run
@@ -78,6 +78,8 @@ jobs:
           tests/tools/checkBoundaries.test.ts
           tests/tools/webBundle.test.ts
           tests/tools/freeze.test.ts
+          tests/tools/simProbe.test.ts
+          tests/tools/buildProbe.test.ts
           tests/tools/tilegenCore.test.ts
       - run: pnpm build:bundle
 

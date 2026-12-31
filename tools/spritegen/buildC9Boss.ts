@@ -2,6 +2,7 @@
 // tools/spritegen/buildC9Boss.ts — Classic Stage 9 boss pack (`boss_c9_hovercraft_trio`, v0.8 b9): three Track L arctic
 // assault hovercraft plus their code-painted boss-only FX. Writes assets/sprites/c9-boss/{sheet.png,manifest.json}.
 //   node tools/spritegen/buildC9Boss.ts                    # build the pack
+//   node tools/spritegen/buildC9Boss.ts --check            # verify the composite without writing
 //   node tools/spritegen/buildC9Boss.ts --studies <dir>    # two full-size design studies A/B over the snowfield
 //   node tools/spritegen/buildC9Boss.ts --sheet <dir>      # contact sheet of states over the snowfield
 // Deterministic: no randomness beyond a fixed integer hash.
@@ -30,7 +31,7 @@ import {
 import { snowImage } from './units/bossC9/snow.ts';
 import { isMain } from '../gfx/cli.mjs';
 
-const MAIN = isMain(import.meta.url, { flags: ['--check'], values: ['--studies', '--sheet'] });
+const MAIN = isMain(import.meta.url, { check: true, values: ['--studies', '--sheet'] });
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT_DIR = resolve(ROOT, 'assets/sprites/c9-boss');

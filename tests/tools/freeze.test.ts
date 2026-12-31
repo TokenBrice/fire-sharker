@@ -36,12 +36,21 @@ describe('freeze sim pins', () => {
     ])).toBe(goldenText.replace('0X000A_BCDE', '0X0000_CDEF').replace('0xab_cd_ef01', '0xfe_dc_ba98'));
   });
 
-  it('rejects missing, ambiguous or malformed verification pins before writing', () => {
+  it('rejects missing, duplicate, malformed and misplaced Core gates pins', () => {
+    const heading = '## Core gates\n';
     const span = '`CONTENT_HASH = 123`';
-    expect(() => readDocPin('')).toThrow(/verification/);
-    expect(() => readDocPin(span + span)).toThrow(/verification/);
-    expect(() => readDocPin('`CONTENT_HASH = 12_3`')).toThrow(/verification/);
-    expect(rewritePins(span, [{ pin: readDocPin(span), current: 1234 }])).toBe('`CONTENT_HASH = 1_234`');
+    for (const source of [span, heading, heading + span + span, heading + '`CONTENT_HASH = 12_3`',
+      span + '\n' + heading, heading + '## History\n' + span, heading + span + '\n' + heading]) {
+      expect(() => readDocPin(source), source).toThrow(/verification/);
+    }
+  });
+
+  it('rewrites only the Core gates pin at its full document offset', () => {
+    const span = '`CONTENT_HASH = 123`';
+    const before = span + '\r\n## Core gates\r\n### Pins\r\n';
+    const after = '\r\n## History\r\n' + span;
+    const guide = before + span + after;
+    expect(rewritePins(guide, [{ pin: readDocPin(guide), current: 1234 }])).toBe(before + '`CONTENT_HASH = 1_234`' + after);
   });
 
   it('rejects missing, duplicate, and nonliteral pins', () => {
@@ -150,7 +159,7 @@ describe('freeze CLI', () => {
       const doc = join(cwd, 'docs/verification.md');
       const content = join(cwd, 'tests/sim/v07Freeze.test.ts');
       const golden = join(cwd, 'tests/sim/bots/campaignBots.ts');
-      const guide = 'History 1_234_567\n`SIM_SCHEMA_VERSION = 6`, `REPLAY_FORMAT_VERSION = 4`, `CONTENT_HASH = 1_234_567`.\n';
+      const guide = 'History 1_234_567\n## Core gates\n`SIM_SCHEMA_VERSION = 6`, `REPLAY_FORMAT_VERSION = 4`, `CONTENT_HASH = 1_234_567`.\n';
       writeFileSync(content, contentText);
       writeFileSync(golden, goldenText + `
         export function generateSectorGoldenReplay(id) {

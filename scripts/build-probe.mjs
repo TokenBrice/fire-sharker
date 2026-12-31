@@ -8,6 +8,8 @@
  * distinct damaging projectiles, hits include repeat impacts. Condition samples count calibrated boss hits,
  * conditionHitTicks counts ticks with any positive contribution. Flat builds have a null meanConditionBps.
  */
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { choice, integer, loadProbeCatalog, parseOptions, UsageError, withSimViteServer } from './probe-options.mjs';
 
 function readOptions(args) {
@@ -75,7 +77,7 @@ async function probe(flags) {
   });
 }
 
-if (import.meta.main) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     await probe(readOptions(process.argv.slice(2)));
   } catch (err) {

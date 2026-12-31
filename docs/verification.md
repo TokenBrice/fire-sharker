@@ -4,17 +4,17 @@ Run the owning checks while editing. Run `pnpm verify:fast` per wave (`pnpm test
 
 ## Local-first testing vs. GitHub CI
 
-- Install the local pre-push hook with `pnpm hooks:install`. Use `pnpm verify:v1:stamp` for the commit that passes verification. A new SHA needs fresh verification.
+- Install the local pre-push hook with `pnpm hooks:install`. Run `pnpm verify:v1:stamp` on a clean worktree. It records the starting SHA only if verification passes, the worktree is still clean and `HEAD` is unchanged. A new SHA needs fresh verification.
 - `ci-checks.yml` covers automated checks and `release-parity.yml` covers release verification. Keep the local pre-push gate even when CI passes.
 - **Pages CI ([pages.yml](../.github/workflows/pages.yml)) is intentionally minimal** so Pages deploys stay fast (~1 minute). It runs `pnpm install --frozen-lockfile`, `tests/sim/v07Freeze.test.ts` (schema/replay/`CONTENT_HASH`/quarantine/no-`.only` pins), and `pnpm build` (boundaries, sim + full typecheck, Vite bundle, web-bundle check). It then strips `*.map` files and source-map comments and re-checks the bundle with `node scripts/check-web-bundle.mjs --post-strip`. It does **not** run full Vitest or Playwright.
 - **Pre-push gate (mandatory locally):** Never push changes touching `src/`, `assets/`, `public/`, `server/`, `src-tauri/`, `tools/`, `scripts/`, `tests/`, `package.json`, lockfiles, or build/test configs to `main` without running `pnpm verify:v1` locally (with a free `PLAYWRIGHT_PORT`) on the exact commit being pushed and confirming exit status `0`. For player-visible changes beyond boot-to-gameplay, also run the owning `tests/e2e/` Playwright spec locally. `verify:v1` does not compile or test Rust, so also run `cargo test --manifest-path src-tauri/Cargo.toml` for `src-tauri/` changes. If a follow-up commit lands after running `verify:v1`, re-run the required gate on the new `HEAD` before pushing.
-- **Docs-only or workflow-only commits:** Commits touching only Markdown docs or `.github/workflows/` may skip full Vitest and Playwright; run `pnpm exec vitest run tests/sim/v07Freeze.test.ts && pnpm build` when anything build-adjacent changes and record what was skipped and why. Run `v07Freeze` after editing this guide. Its `G-doc-pins` case reads the three live literals only from [Core gates](#core-gates).
+- **Docs-only or workflow-only commits:** The hook requires a stamp for `docs/verification.md` and `tests/QUARANTINE.md` because Pages checks both. Other changes confined to Markdown docs or `.github/workflows/` may skip full Vitest and Playwright. Run `pnpm exec vitest run tests/sim/v07Freeze.test.ts && pnpm build` when anything build-adjacent changes and record what was skipped and why. Run `v07Freeze` after editing this guide. Its `G-doc-pins` case reads the three live literals only from [Core gates](#core-gates).
 
 ## Release and browser checks
 
 Use a free `PLAYWRIGHT_PORT` for every run. `PLAYWRIGHT_PORT=4195 pnpm verify:release` runs boundaries, typecheck, full Vitest, `pnpm build:bundle`, timing and full Chromium.
 
-For quick feedback, `pnpm test:smoke` includes `--no-deps` and skips timing. Both `pnpm verify:v1` and `pnpm verify:release` explicitly run [Playwright](../playwright.config.ts) project `chromium-timing` (`v01a.spec.ts`, one worker) before smoke or full Chromium respectively. The D-066 input latency gate remains mandatory at p95 ≤ 2.0 frames. Diagnose it with `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium-timing`.
+For quick feedback, `pnpm test:smoke` includes `--no-deps` and skips timing. `pnpm verify:v1` explicitly runs `--project=chromium-timing` (`v01a.spec.ts`, one worker) before smoke. In `pnpm verify:release`, [Playwright](../playwright.config.ts) runs `chromium-timing` first because the full `chromium` project depends on it. The D-066 input latency gate remains mandatory at p95 ≤ 2.0 frames. Diagnose it with `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium-timing`.
 
 For release, check that the Pages upload excludes `*.map`. Test production debug writes on a remote origin without the query flag and with `?debug=1`. Loopback preview allows writes by default, so a successful local E2E run alone cannot establish remote gating.
 
@@ -23,7 +23,7 @@ For release, check that the Pages upload excludes `*.map`. Test production debug
 Record the release SHA, device or deployment, and result for each [external check](archive/plans/README.md#unverified-release-checks). Local emulation leaves hardware checks open.
 
 - [ ] Obtain trademark clearance for “Fire Sharker” before public release. Confirm [PixelLab v2 provenance](architecture/art-pipelines.md#provenance-and-release-review) covers static art only.
-- [ ] Deploy the Cloudflare Worker relay with `npx wrangler deploy --config server/cloudflare/wrangler.jsonc`. Record the deployed version and fly a fresh two-device online co-op sortie with KX-6 Cobalt Glaive.
+- [ ] **Deploying the Cloudflare relay ends active online sorties.** Deploy the Cloudflare Worker relay with `npx wrangler deploy --config server/cloudflare/wrangler.jsonc`. Record the deployed version and fly a fresh two-device online co-op sortie with KX-6 Cobalt Glaive.
 - [ ] Test touch steering and controls on real Android and iOS devices. Check thumb reach, sustained performance, heat and Safari behaviour.
 - [ ] Exercise menus and flight with Steam Deck controls and a physical gamepad. Check audio quality and output latency on hardware.
 - [ ] Launch packaged Tauri under strict CSP without `unsafe-eval` and confirm Pixi 8.23 renders. Review fresh Core, Classic, six-plane, co-op snow and UI captures without forced invulnerability.

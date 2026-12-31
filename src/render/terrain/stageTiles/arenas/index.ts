@@ -32,8 +32,8 @@ export const SEA_ARENAS: ReadonlySet<string> = new Set(ARENAS.filter(({ sea }) =
 const WET_APPROACHES: ReadonlySet<string> = new Set(['classic_s5', 'classic_s10']);
 
 /**
- * Composed 16 px map rows a Classic field keeps. The sea overlay revisits 376 logical rows (up to 25 bands) whenever
- * the weave changes, so every stage with water keeps those bands hot.
+ * Classic fields cache 26 composed 16 px bands for wet arenas, 24 for dry arenas with wet approaches
+ * (classic_s5 and classic_s10), and 8 for fully dry stages.
  */
 export function classicRowCacheBands(sectorId: string): number {
   return SEA_ARENAS.has(sectorId) ? 26 : WET_APPROACHES.has(sectorId) ? 24 : 8;

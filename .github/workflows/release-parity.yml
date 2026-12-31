@@ -31,10 +31,10 @@ jobs:
               "Cargo.toml": /^\[package\][^[]*?^version = "([^"]+)"/m.exec(read("src-tauri/Cargo.toml"))?.[1],
               "Cargo.lock": /^name = "fire-sharker"\r?\nversion = "([^"]+)"/m.exec(read("src-tauri/Cargo.lock"))?.[1],
             };
-            if (type === "tag" && /^v\d+\.\d+\.\d+/.test(ref)) versions.tag = ref.slice(1);
             console.table(versions);
+            if (type === "tag") console.log("Release tag", ref);
             const expected = versions["package.json"];
-            if (!expected || Object.values(versions).some((v) => v !== expected)) {
+            if (!expected || (type === "tag" && ref !== "v" + expected) || Object.values(versions).some((v) => v !== expected)) {
               console.error("Release versions differ");
               process.exit(1);
             }
