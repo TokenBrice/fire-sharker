@@ -92,6 +92,7 @@ const CONTENT_SIM_VALUES = new Set([
   'src/sim/math/fixed.ts',
 ]);
 
+/** Mutator-free sim modules. `state/pools.ts` allocates and frees slots, so consumers may only import its types. */
 const READONLY_SIM_VALUE_ALLOWLIST = new Set([
   ...CONTENT_SIM_VALUES,
   'src/sim/math/rng.ts',
@@ -99,22 +100,6 @@ const READONLY_SIM_VALUE_ALLOWLIST = new Set([
   'src/sim/state/poolQueries.ts',
   'src/sim/state/worldTypes.ts',
 ]);
-
-const READONLY_POOL_VALUES = new Set([
-  'enemyIntangible', 'enemyJammedAt', 'enemyMarkedByAt', 'SLOW_FIELD_MIN_SCALE_BPS', 'slowFieldScaleAt',
-  'nextLiveBullet',
-]);
-
-function isReadonlySimImport(node, targetRel) {
-  if (targetRel !== 'src/sim/state/pools.ts') return READONLY_SIM_VALUE_ALLOWLIST.has(targetRel);
-  // Only explicit named bindings can guarantee no pool mutator escapes.
-  const bindings = ts.isImportDeclaration(node) && !node.importClause?.name
-    ? node.importClause?.namedBindings
-    : ts.isExportDeclaration(node) ? node.exportClause : undefined;
-  if (!bindings || !(ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) return false;
-  const values = bindings.elements.filter(el => !el.isTypeOnly);
-  return values.length > 0 && values.every(el => READONLY_POOL_VALUES.has((el.propertyName ?? el.name).text));
-}
 
 /** Read-only consumers of the sim. None may import another consumer or app/, except the listed type-only layers. */
 const CONSUMER_LAYERS = {
@@ -408,7 +393,7 @@ for (const filePath of files) {
 
     const consumer = CONSUMER_LAYERS[layer];
     if (consumer) {
-      if (targetLayer === 'sim' && !isTypeOnly && !isReadonlySimImport(node, targetRel)) {
+      if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
         report(sf, node, consumer.simRule,
           `${layer}/ cannot value-import mutable sim logic '${targetRel}' (use import type or read-only helpers)`);
       }

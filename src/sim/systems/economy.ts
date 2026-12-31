@@ -37,9 +37,12 @@ import {
   usesHalfCharges,
 } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { isPilotInSortie } from '@sim/state/worldTypes';
 import { creditCapacitor } from './capacitor';
 import { isPilotFocused } from './movement';
 import { threatRankDef } from './threat';
+
+export { isPilotInSortie };
 
 /** Gentle downward drift for spawned pickups (0.625 px/tick). */
 const PICKUP_DRIFT_VY = 160;
@@ -255,11 +258,6 @@ export function applyPowerIconToPilot(
     return 'leveled';
   }
   return 'progress';
-}
-
-/** Pilots still in the sortie: power icons and kill capacitor credit reach them. */
-export function isPilotInSortie(p: PlayerState): boolean {
-  return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
 }
 
 /**

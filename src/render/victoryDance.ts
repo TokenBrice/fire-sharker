@@ -21,7 +21,10 @@
 import { PLANE_HULLS } from '@content/planeHulls';
 import { FX_SCALE, PLAYFIELD_H_PX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { isInBossVictoryGrace } from '@sim/state/worldTypes';
 import { bankSideScale, type BankIdx } from './sprites/bakery/weaponPlanes';
+
+export { isInBossVictoryGrace };
 
 export type VictoryDancePhase =
   | 'inactive'
@@ -113,15 +116,6 @@ function easeInOutCubic(t: number): number {
 function easeOutCubic(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
   return 1 - (1 - c) * (1 - c) * (1 - c);
-}
-
-/** True iff the world is in a genuine boss-defeated or no-end-boss victory grace window (never on boss timeout!). */
-export function isInBossVictoryGrace(world: Readonly<WorldState>): boolean {
-  return (
-    world.timeline.sectorClearInvuln &&
-    !world.boss.timedOut &&
-    (world.boss.defeated || world.boss.bossId === null)
-  );
 }
 
 /** Classify the exact choreography phase for integer/fractional `age ∈ [0..179]`. */

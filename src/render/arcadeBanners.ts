@@ -19,7 +19,7 @@ import { bossBannerSubtitle, bossPhaseBannerHeadline, miniBossBannerSubtitle, se
 import type { BossId, SectorId } from '@content/types';
 import { SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import type { SimEvent } from '@sim/state/events';
-import { nextLiveBullet } from '@sim/state/pools';
+import { nextLiveBullet } from '@sim/state/poolQueries';
 import type { WorldState } from '@sim/state/world';
 import { V04_PRESENTATION, type RenderLayerId } from './palette';
 

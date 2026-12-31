@@ -3,7 +3,7 @@
 // `src/content/enemyHitGeometry.ts` (IMPLEMENTATION_PLAN_V0.8.md §2 D5, §8).
 //
 // Read-only inputs: `assets/sprites/packs.json`, each listed pack's `manifest.json` + sheet PNG, the `ENEMY_SPRITES` map
-// in `src/render/renderer.ts` (sim enemy id -> legacy atlas id that the packs `replaces`) and the authored
+// in `src/render/pipeline/renderHelpers.ts` (sim enemy id -> legacy atlas id that the packs `replaces`) and the authored
 // `hitboxRadiusFx` in `src/content/enemies.ts` + every per-sector module in `src/content/enemies/`.
 // The sim never imports render or assets: it only reads the generated integer table. `tests/content/
 // enemyHitGeometry.test.ts` re-runs `measureEnemyArt()` and fails when the table drifts from the art.
@@ -19,7 +19,7 @@ import { decodePng } from '../gfx/png.mjs';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const TABLE_PATH = path.join(ROOT, 'src', 'content', 'enemyHitGeometry.ts');
 
-/** Air shadows are drawn this far to the lower-right (`AIR_SHADOW_OFFSET_X/Y`, renderer.ts). */
+/** Air shadows are drawn this far to the lower-right (`AIR_SHADOW_OFFSET_X/Y`, renderHelpers.ts). */
 export const AIR_SHADOW_PX = [22, 26];
 /** Largest ground contact / structure shadow in V8_UNIT_RIGS (c1 tank 7,9; structures 7,8). */
 export const GROUND_SHADOW_PX = [8, 9];
@@ -33,9 +33,9 @@ const FX = 256;
 
 /** `ENEMY_SPRITES` (sim enemy id -> legacy atlas id) parsed from the renderer source. */
 export function readEnemySpriteMap(root = ROOT) {
-  const src = readFileSync(path.join(root, 'src', 'render', 'renderer.ts'), 'utf8');
+  const src = readFileSync(path.join(root, 'src', 'render', 'pipeline', 'renderHelpers.ts'), 'utf8');
   const start = src.indexOf('export const ENEMY_SPRITES');
-  if (start < 0) throw new Error('ENEMY_SPRITES not found in renderer.ts');
+  if (start < 0) throw new Error('ENEMY_SPRITES not found in renderHelpers.ts');
   const end = src.indexOf('};', start);
   const map = {};
   for (const m of src.slice(start, end).matchAll(/(enemy_[a-z0-9_]+): '([a-z0-9_]+)'/g)) map[m[1]] = m[2];

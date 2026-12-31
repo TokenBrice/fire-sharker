@@ -339,19 +339,40 @@ it('rejects sequencer imports from tracks and every consumer layer leak except u
   expect(ok.status, ok.stderr).toBe(0);
 });
 
+it('limits read-only consumers to pool queries: pools.ts is type-only for them, even for a read-only binding', () => {
+  const layers = ['audio', 'platform', 'render', 'ui'];
+  const targets = { 'sim/state/pools.ts': [], 'sim/state/poolQueries.ts': [] };
+  const lines = [
+    "import { nextLiveBullet } from '@sim/state/pools'",
+    "import { nextLiveBullet, type EnemySlot } from '@sim/state/pools'",
+    "export { enemyIntangible } from '@sim/state/pools'",
+  ];
+  const rejected = checkSources({ ...targets, ...Object.fromEntries(layers.map(layer => [`${layer}/leak.ts`, lines])) });
+  expect(rejected.status).toBe(1);
+  for (const layer of layers) {
+    const rule = layer === 'ui' ? 'UI_SIM_LEAK' : 'READONLY_CONSUMER';
+    lines.forEach((line, i) => expect(rejected.stderr, line).toMatch(new RegExp(`src/${layer}/leak\\.ts:${i + 1}:\\d+ \\[${rule}\\]`)));
+  }
+  const allowed = checkSources({ ...targets, ...Object.fromEntries(layers.map(layer => [`${layer}/ok.ts`, [
+    "import { nextLiveBullet } from '@sim/state/poolQueries'", "import type { EnemySlot } from '@sim/state/pools'",
+  ]])) });
+  expect(allowed.status, allowed.stderr).toBe(0);
+});
+
 it('permits scoped self, named pool queries, type declarations, integer content and local styles', () => {
   const result = checkSources({
     'main.tsx': ["import './App'", "import './index.css'", "import './ui/site.css'"],
     'ui/ok.tsx': ["import '../../assets/ui/theme.css'", "import './site.css'", "import type { Foo } from '@sim/step'"],
     'render/ok.ts': [
-      "import { nextLiveBullet as next, type EnemySlot, enemyMarkedByAt } from '@sim/state/pools.js'",
-      "export { enemyIntangible } from '@sim/state/pools'", "import type * as World from '@sim/state/world'",
+      "import { nextLiveBullet as next, enemyMarkedByAt } from '@sim/state/poolQueries.js'",
+      "export { enemyIntangible } from '@sim/state/poolQueries'", "import type * as World from '@sim/state/world'",
       "(import.meta.glob as any)('../../assets/sprites/*.json')",
     ],
     'content/ok.ts': ["import '@sim/constants'", "import '@sim/math/fixed'", 'const mask = 0xFE'],
     'sim/constants.ts': [],
     'sim/math/fixed.ts': ['const half = 1 / 2'],
     'sim/state/pools.ts': [],
+    'sim/state/poolQueries.ts': [],
     'sim/ok.ts': [
       'function local() { const self = 1; return () => self }',
       'const read = (self: number) => ({ self })',

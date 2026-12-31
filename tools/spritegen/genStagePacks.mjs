@@ -42,7 +42,7 @@ export const SECTOR_BOSS_PACK = {
   sec_10_apex_overlord: 'core-s10-boss',
 };
 
-/** Shutter-bunker poses drawn dynamically in renderer.ts based on shutter cadence. */
+/** Shutter-bunker poses drawn dynamically in pipeline/unitRenderer.ts based on shutter cadence. */
 export const SHUTTER_POSE_SPRITES = {
   enemy_shutter_bunker: ['enemy_bunker_closed', 'enemy_bunker_half', 'enemy_bunker_open'],
   enemy_desert_shutter_bunker: [
@@ -113,9 +113,9 @@ function nonEmpty(out, name) {
   return out;
 }
 
-/** Parse `ENEMY_SPRITES` (enemyId -> legacy sprite id) from renderer.ts. */
+/** Parse `ENEMY_SPRITES` (enemyId -> legacy sprite id) from pipeline/renderHelpers.ts. */
 export function readEnemySpriteMap() {
-  const block = readTable('src/render/renderer.ts', 'ENEMY_SPRITES');
+  const block = readTable('src/render/pipeline/renderHelpers.ts', 'ENEMY_SPRITES');
   const out = {};
   for (const m of block.matchAll(/(enemy_[a-z0-9_]+)\s*:\s*'([a-z0-9_]+)'/g)) {
     out[m[1]] = m[2];
@@ -123,9 +123,9 @@ export function readEnemySpriteMap() {
   return nonEmpty(out, 'ENEMY_SPRITES');
 }
 
-/** Parse `ENEMY_SPLIT_TURRETS` (enemyId -> turret sprite id) from renderer.ts. */
+/** Parse `ENEMY_SPLIT_TURRETS` (enemyId -> turret sprite id) from pipeline/renderHelpers.ts. */
 export function readEnemySplitTurretMap() {
-  const block = readTable('src/render/renderer.ts', 'ENEMY_SPLIT_TURRETS');
+  const block = readTable('src/render/pipeline/renderHelpers.ts', 'ENEMY_SPLIT_TURRETS');
   const out = {};
   for (const m of block.matchAll(/(enemy_[a-z0-9_]+)\s*:\s*\{\s*id:\s*'([a-z0-9_]+)'/g)) {
     out[m[1]] = m[2];
