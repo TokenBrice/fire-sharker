@@ -62,7 +62,7 @@ The [v0.8 provenance record](../archive/plans/IMPLEMENTATION_PLAN_V0.8.md) limit
 
 The later [P10 probe](../archive/plans/pixellab-p10-probe-verdict.md) rejected generated multi-frame units. The tested eight-direction tool lacked a 90° overhead view and a 16-direction mode. Rotation changed silhouettes and turret alignment. Only a static north-facing base passed conditionally. Use Track L or S for directional frames.
 
-**Before any public release, check trademark clearance for “Fire Sharker”.** The provenance record leaves clearance open.
+**Before any public release, obtain and record trademark clearance for “Fire Sharker”.** Clearance remains open in the provenance record. Confirm static-only PixelLab use and sign off the art on real Android and iOS touch devices and Steam Deck/gamepad hardware. Record those results and the live Cloudflare relay flight in the [external release checklist](../verification.md#external-release-checklist).
 
 ### 4.12 How to Add Content (Stages, Units, Bosses, Landmarks)
 * **Add a stage:**

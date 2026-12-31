@@ -1,30 +1,44 @@
 # Verification gates
 
-Run the owning checks while editing. Run `pnpm verify:fast` per wave (fast contract tests, build and Chromium smoke) and `pnpm verify:v1` on the exact commit SHA before landing or pushing to `main` (boundaries, types, full Vitest, build and smoke). Record exact commands, exit status and SHA in the handoff or report.
+Run the owning checks while editing. Run `pnpm verify:fast` per wave (`pnpm test:changed`, build and fast Chromium smoke) and `pnpm verify:v1` on the exact commit SHA before landing or pushing to `main` (boundaries, types, full Vitest, build, timing and smoke). Record exact commands, exit status and SHA in the handoff or report.
 
 ## Local-first testing vs. GitHub CI
 
-- **GitHub CI ([pages.yml](../.github/workflows/pages.yml)) is intentionally minimal** so Pages deploys stay fast (~1 minute). It runs `pnpm install --frozen-lockfile`, `tests/sim/v07Freeze.test.ts` (schema/replay/`CONTENT_HASH`/quarantine/no-`.only` pins), and `pnpm build` (boundaries, sim + full typecheck, Vite bundle, web-bundle check). It then strips `*.map` files and source-map comments and re-checks the bundle with `node scripts/check-web-bundle.mjs --post-strip`. It does **not** run full Vitest or Playwright.
+- Install the local pre-push hook with `pnpm hooks:install`. Use `pnpm verify:v1:stamp` for the commit that passes verification. A new SHA needs fresh verification.
+- `ci-checks.yml` covers automated checks and `release-parity.yml` covers release verification. Keep the local pre-push gate even when CI passes.
+- **Pages CI ([pages.yml](../.github/workflows/pages.yml)) is intentionally minimal** so Pages deploys stay fast (~1 minute). It runs `pnpm install --frozen-lockfile`, `tests/sim/v07Freeze.test.ts` (schema/replay/`CONTENT_HASH`/quarantine/no-`.only` pins), and `pnpm build` (boundaries, sim + full typecheck, Vite bundle, web-bundle check). It then strips `*.map` files and source-map comments and re-checks the bundle with `node scripts/check-web-bundle.mjs --post-strip`. It does **not** run full Vitest or Playwright.
 - **Pre-push gate (mandatory locally):** Never push changes touching `src/`, `assets/`, `public/`, `server/`, `src-tauri/`, `tools/`, `scripts/`, `tests/`, `package.json`, lockfiles, or build/test configs to `main` without running `pnpm verify:v1` locally (with a free `PLAYWRIGHT_PORT`) on the exact commit being pushed and confirming exit status `0`. For player-visible changes beyond boot-to-gameplay, also run the owning `tests/e2e/` Playwright spec locally. `verify:v1` does not compile or test Rust, so also run `cargo test --manifest-path src-tauri/Cargo.toml` for `src-tauri/` changes. If a follow-up commit lands after running `verify:v1`, re-run the required gate on the new `HEAD` before pushing.
-- **Docs-only or workflow-only commits:** Commits touching only Markdown docs or `.github/workflows/` may skip full Vitest and Playwright; run `pnpm exec vitest run tests/sim/v07Freeze.test.ts && pnpm build` when anything build-adjacent changes and record what was skipped and why. Always run `v07Freeze` after editing `ARCHITECTURE.md`, `CORE_DESIGN.md` or this file: its `G-doc-pins` case requires the exact schema, replay-format and content-hash literals in all three, and Pages CI fails without them.
+- **Docs-only or workflow-only commits:** Commits touching only Markdown docs or `.github/workflows/` may skip full Vitest and Playwright; run `pnpm exec vitest run tests/sim/v07Freeze.test.ts && pnpm build` when anything build-adjacent changes and record what was skipped and why. Run `v07Freeze` after editing this guide. Its `G-doc-pins` case reads the three live literals only from [Core gates](#core-gates).
 
 ## Release and browser checks
 
-Use a free port for every run. The release command is `PLAYWRIGHT_PORT=4195 pnpm verify:release`. It runs boundaries, typecheck, full Vitest, `pnpm build:bundle` and the full Chromium suite once each. Keep the timing dependency enabled.
+Use a free `PLAYWRIGHT_PORT` for every run. `PLAYWRIGHT_PORT=4195 pnpm verify:release` runs boundaries, typecheck, full Vitest, `pnpm build:bundle`, timing and full Chromium.
 
-[Playwright](../playwright.config.ts) runs `v01a.spec.ts` first in `chromium-timing` with one worker. Chromium excludes that spec from its regular workers. The input latency limit remains p95 ≤ 2.0 frames (D-066). Diagnose timing alone with `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium-timing`.
+For quick feedback, `pnpm test:smoke` includes `--no-deps` and skips timing. Both `pnpm verify:v1` and `pnpm verify:release` explicitly run [Playwright](../playwright.config.ts) project `chromium-timing` (`v01a.spec.ts`, one worker) before smoke or full Chromium respectively. The D-066 input latency gate remains mandatory at p95 ≤ 2.0 frames. Diagnose it with `PLAYWRIGHT_PORT=4195 pnpm exec playwright test --project=chromium-timing`.
 
 For release, check that the Pages upload excludes `*.map`. Test production debug writes on a remote origin without the query flag and with `?debug=1`. Loopback preview allows writes by default, so a successful local E2E run alone cannot establish remote gating.
 
+### External release checklist
+
+Record the release SHA, device or deployment, and result for each [external check](archive/plans/README.md#unverified-release-checks). Local emulation leaves hardware checks open.
+
+- [ ] Obtain trademark clearance for “Fire Sharker” before public release. Confirm [PixelLab v2 provenance](architecture/art-pipelines.md#provenance-and-release-review) covers static art only.
+- [ ] Deploy the Cloudflare Worker relay with `npx wrangler deploy --config server/cloudflare/wrangler.jsonc`. Record the deployed version and fly a fresh two-device online co-op sortie with KX-6 Cobalt Glaive.
+- [ ] Test touch steering and controls on real Android and iOS devices. Check thumb reach, sustained performance, heat and Safari behaviour.
+- [ ] Exercise menus and flight with Steam Deck controls and a physical gamepad. Check audio quality and output latency on hardware.
+- [ ] Launch packaged Tauri under strict CSP without `unsafe-eval` and confirm Pixi 8.23 renders. Review fresh Core, Classic, six-plane, co-op snow and UI captures without forced invulnerability.
+
 ## Core gates
 
-- `pnpm check:boundaries && pnpm typecheck` checks the import law and strict types, including the sim-only `tsconfig.sim.json`.
+- `pnpm check:boundaries && pnpm typecheck` checks the import law and strict types (TS 7), including the sim-only `tsconfig.sim.json`. Run `pnpm typecheck:ts5` for TS 5.9 parity.
 - `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins `SIM_SCHEMA_VERSION = 10`, `REPLAY_FORMAT_VERSION = 4` and `CONTENT_HASH = 2_607_620_420`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.
 - Keep retired mechanics out of live code. For cleanup touching legacy symbols, search `src/` for the specific identifiers and inspect the storage migration references. The registry freeze and UI polish suites guard the retired tables and rendered vocabulary.
 - Full Vitest takes about four minutes, with `classicCampaignLive` usually the longest suite. Use `pnpm test:changed` for focused work. It includes asset readers that `vitest related` and `--changed` miss.
 - Preserve the gate's exit code. Set `set -o pipefail` before piping output or save the log and capture the gate's exit status before printing it.
 
 ## Focused checks
+
+The pointer skills in `.agents/skills/` direct you to the owning guides. The retained aliases are `pnpm test:campaign`, `pnpm test:changed`, `pnpm test:rust` and `pnpm test:smoke`. For other suites use `pnpm exec vitest run <path>` or `pnpm exec playwright test <path> --project=chromium`.
 
 Run `pnpm test:changed --plan` (or `--dry-run`) to preview the static checks, Vitest commands, deferred suites and suggested follow-ups. Run `pnpm test:changed` to execute the selected checks for staged, unstaged and untracked files. Use `--base main` to include branch changes since the merge base, or `--files assets/maps/classic_s6.json,src/ui/kit.tsx` to select only those paths.
 
@@ -58,7 +72,7 @@ For campaign changes, build and run `PLAYWRIGHT_PORT=4195 pnpm exec playwright t
 - Use `pnpm sim:probe -- <args>` for headless stage metrics. When piping JSONL, run `node scripts/sim-probe.mjs` directly to avoid pnpm's banner.
 - **Balance changes (D-078):** any change to weapon tables, chassis speed or shields, Overhaul or Module values, enemy HP, or waves must run `pnpm balance:sweep` (both campaigns, `average` bot, 48 seeds; about 15 minutes on 16 cores) and the opt-in human gates (`HUMAN_BALANCE_GATES=1 pnpm exec vitest run tests/sim/humanBalance.test.ts tests/sim/humanBalanceCore.test.ts`). Add the Core T2 boss sweep with `pnpm balance:sweep -- --campaign core --threat 2 --seeds 12`. Record clears, boss times and timeouts alongside T0 in the plan or handoff. The analytic gates (`v07Balance`, `v07TtkEnvelope`) assume idealized aim and cannot see standoff geometry, so they never sign off a balance change alone.
 - Run `pnpm build` then `pnpm gfx:capture` for player-visible evidence. The visual harness also has `pnpm gfx:metrics`, `pnpm gfx:sheet` and `pnpm gfx:compare`. Capture uses `--port`, then `PLAYWRIGHT_PORT`, then `4195`, and always refuses `4173`. Give parallel captures distinct `--port`s. See the [gfx README](../tools/gfx/README.md).
-- For intentional changes to frozen values, inspect `pnpm freeze:sim` or `pnpm freeze:art -- --pack <id>` before applying `--write`. Re-run owning guards after applying the freeze. `pnpm freeze:sim -- --write` does not edit Markdown: update the `G-doc-pins` literals in `ARCHITECTURE.md`, `CORE_DESIGN.md` and this file in the same commit. For wave integration, follow the [wave protocol](wave-protocol.md).
+- For intentional changes to frozen values, inspect `pnpm freeze:sim` or `pnpm freeze:art -- --pack <id>` before applying `--write`. Re-run owning guards after applying the freeze. `pnpm freeze:sim -- --write --reason "<why>"` updates the `CONTENT_HASH` in [Core gates](#core-gates) alongside the test and golden pins. Review schema and replay compatibility separately and edit approved version pins by hand. For wave integration, follow the [wave protocol](wave-protocol.md).
 
 ### Flight refinement diagnostics
 

@@ -236,7 +236,7 @@ See [Rendering](docs/architecture/rendering.md) for scale, draw order, effects a
 
 ## 9. Release Invariants
 
-* Preserve `SIM_SCHEMA_VERSION = 10`, `REPLAY_FORMAT_VERSION = 4` and `CONTENT_HASH = 2_607_620_420`. All 20 [golden replays](tests/sim/determinism.test.ts) must match.
+* Preserve the [schema, replay format and content hash pins](docs/verification.md#core-gates). All 20 [golden replays](tests/sim/determinism.test.ts) must match.
 * Keep all 72 builds within the §4.3 damage band at floor and peak. No card may lower the floor. [Boss kill times](tests/content/v07TtkEnvelope.test.ts) must fall inside (12, 70) seconds or (12, 110) for S10 and C10. Allow no live balance timeouts.
 * Keep the [shield recharge floor](src/content/systemModules.ts), two-shield cap, six Module bays and one Active limit. Modules deal no weapon damage. No graze or Capacitor credit during invulnerability, no JAM on boss cores and no bullet slowing below 40% speed.
 * Meet the [rendering limits](docs/architecture/rendering.md#410-technical-envelope--enforcement-map) for memory, bullet separation and co-op fire coverage. Preserve the §7 cabinet layout and keep retired meta vocabulary out of the UI.

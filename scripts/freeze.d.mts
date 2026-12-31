@@ -13,7 +13,7 @@ export function readSimPins(contentText: string, goldenText: string): {
 
 export function readArtPins(sourceText: string, pack: string): Pin<string>[];
 
-export function docPinReminder(pin: Pin<number>, current: number): string | null;
+export function readDocPin(source: string): Pin<number>;
 
 export function rewritePins(source: string, rows: readonly (
   { pin: Pin<number>; current: number } | { pin: Pin<string>; current: string }

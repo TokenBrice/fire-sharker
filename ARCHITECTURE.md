@@ -67,9 +67,7 @@ The [boundary checker](scripts/check-boundaries.mjs) enforces these rules across
 
 ### Canonical Contract Pins
 
-`SIM_SCHEMA_VERSION = 10` · `REPLAY_FORMAT_VERSION = 4` · `CONTENT_HASH = 2_607_620_420`
-
-[Sim constants](src/sim/constants.ts) define schema and format. The [content registry](src/content/registry.ts) hashes `BASE_CONTENT`. [G-doc-pins](tests/sim/v07Freeze.test.ts) requires these exact literals here, in [Core Design §9](CORE_DESIGN.md#9-release-invariants) and in [verification](docs/verification.md). Update all three by hand in the same commit after an approved change. Check replay and checkpoint compatibility before changing either version.
+[Core gates](docs/verification.md#core-gates) lists the live schema, replay format and content hash checked by [G-doc-pins](tests/sim/v07Freeze.test.ts). [Sim constants](src/sim/constants.ts) define both versions. Check replay and checkpoint compatibility before changing either. The [content registry](src/content/registry.ts) hashes `BASE_CONTENT`.
 
 Run `pnpm freeze:sim` to inspect drift in the content hash and [20 golden replays](tests/sim/determinism.test.ts). See [simulation and replay](docs/architecture/sim-and-replay.md) for the hash boundary and re-freeze history.
 
@@ -94,6 +92,6 @@ Run `pnpm freeze:sim` to inspect drift in the content hash and [20 golden replay
 
 ## 8. Verification Gates
 
-Playwright isolates the unchanged v01a latency check in the single-worker `chromium-timing` dependency. The release workflow (`pnpm verify:release`) includes full Chromium E2E coverage.
+Playwright isolates the unchanged v01a latency check in the single-worker `chromium-timing` project. The release workflow (`pnpm verify:release`) includes full Chromium E2E coverage.
 
 See [Verification gates](docs/verification.md) for release checks and targeted suites by changed area.

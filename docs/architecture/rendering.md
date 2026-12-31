@@ -85,6 +85,9 @@ The Core S2 wake follows a short history of hull positions. Texture views of the
 * **Art-bible mechanical checks (`tests/render/artBible*.test.ts`):** `1×` logical density, fixed top-left 45° key light (consistent across direction frames), pack-specific colour limits (16 opaque colours per unit sprite, up to 32 on large boss parts, up to 48 authored terrain colours per stage), palette/ramp membership, selective `#0b0d1a` shadow-side outlines (`darkEdge ∈ [0.45, 0.75]`), zero orphan pixels, zero forbidden-magenta pixels, and pinned SHA-256 hashes.
 
 ### 4.10 Technical Envelope & Enforcement Map
+
+D-065 sets hard release ceilings of 64 MB for the desktop atlas, 128 MB total for the extended renderer and 24 MB for each terrain pack. D-081 catches regressions earlier with the default lazy packs. Both Classic and Core E2E check **40 MB atlas and 56 MB total** in each campaign. Exceeding either sentinel fails E2E even below the release ceilings.
+
 | Limit | Value | Enforced In |
 |---|---|---|
 | Logical playfield / backbuffer | `270×360` / `540×720` | `src/sim/constants.ts`, `src/content/display.ts`, `tests/render/rendererFoundations.test.ts` |

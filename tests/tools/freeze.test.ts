@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { docPinReminder, readArtPins, readSimPins, rewritePins } from '../../scripts/freeze.mjs';
+import { readArtPins, readDocPin, readSimPins, rewritePins } from '../../scripts/freeze.mjs';
 
 const contentText = `
 // const CONTENT_HASH_V07_REFREEZE_2 = 1_234_567;
@@ -34,6 +34,14 @@ describe('freeze sim pins', () => {
       { pin: sectors[0]!, current: 10 },
       { pin: sectors[1]!, current: 0xfedc_ba98 },
     ])).toBe(goldenText.replace('0X000A_BCDE', '0X0000_CDEF').replace('0xab_cd_ef01', '0xfe_dc_ba98'));
+  });
+
+  it('rejects missing, ambiguous or malformed verification pins before writing', () => {
+    const span = '`CONTENT_HASH = 123`';
+    expect(() => readDocPin('')).toThrow(/verification/);
+    expect(() => readDocPin(span + span)).toThrow(/verification/);
+    expect(() => readDocPin('`CONTENT_HASH = 12_3`')).toThrow(/verification/);
+    expect(rewritePins(span, [{ pin: readDocPin(span), current: 1234 }])).toBe('`CONTENT_HASH = 1_234`');
   });
 
   it('rejects missing, duplicate, and nonliteral pins', () => {
@@ -84,6 +92,14 @@ const PACKS: readonly BossRow[] = [
   });
 });
 
+function installFreezeCli(cwd: string) {
+  mkdirSync(join(cwd, 'scripts'));
+  for (const script of ['scripts/freeze.mjs', 'scripts/probe-options.mjs', 'scripts/path-aliases.mjs']) {
+    copyFileSync(script, join(cwd, script));
+  }
+  symlinkSync(resolve('node_modules'), join(cwd, 'node_modules'), 'junction');
+}
+
 describe('freeze CLI', () => {
   it.each([
     ['--pack', ['art', '--pack', 'core-s7-units', '--pack', 'core-s8-units']],
@@ -101,11 +117,7 @@ describe('freeze CLI', () => {
     // The CLI resolves the repository relative to its own URL, independent of cwd.
     const cwd = mkdtempSync(join(tmpdir(), 'fs-freeze-'));
     try {
-      mkdirSync(join(cwd, 'scripts'));
-      for (const script of ['scripts/freeze.mjs', 'scripts/probe-options.mjs', 'scripts/path-aliases.mjs']) {
-        copyFileSync(script, join(cwd, script));
-      }
-      symlinkSync(resolve('node_modules'), join(cwd, 'node_modules'), 'junction');
+      installFreezeCli(cwd);
       const pack = 'core-s7-units';
       const dir = join(cwd, 'assets/sprites', pack);
       mkdirSync(dir, { recursive: true });
@@ -128,14 +140,44 @@ describe('freeze CLI', () => {
     }
   });
 
-  it('names every G-doc-pins document after a CONTENT_HASH write, and stays quiet otherwise', () => {
-    const { content } = readSimPins(contentText, goldenText);
-    const guard = readFileSync('tests/sim/v07Freeze.test.ts', 'utf8').split("describe('G-doc-pins")[1]!;
-    const docs = [.../for \(const rel of \[([^\]]+)\]/.exec(guard)![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]);
-    expect(docs).toHaveLength(3);
-    expect(docPinReminder(content, 4_000_001_000)).toBe(
-      `Update CONTENT_HASH = 4_000_001_000 by hand in the same commit (G-doc-pins): ${docs.join(', ')}`,
-    );
-    expect(docPinReminder(content, content.value)).toBeNull();
+  it('writes the verification hash alongside the sim pin without touching other literals', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'fs-freeze-'));
+    try {
+      for (const dir of ['src/content', 'tests/sim/bots', 'docs']) {
+        mkdirSync(join(cwd, dir), { recursive: true });
+      }
+      installFreezeCli(cwd);
+      const doc = join(cwd, 'docs/verification.md');
+      const content = join(cwd, 'tests/sim/v07Freeze.test.ts');
+      const golden = join(cwd, 'tests/sim/bots/campaignBots.ts');
+      const guide = 'History 1_234_567\n`SIM_SCHEMA_VERSION = 6`, `REPLAY_FORMAT_VERSION = 4`, `CONTENT_HASH = 1_234_567`.\n';
+      writeFileSync(content, contentText);
+      writeFileSync(golden, goldenText + `
+        export function generateSectorGoldenReplay(id) {
+          return { finalStateHash: GOLDEN_SECTOR_HASHES[id] ?? GOLDEN_CLASSIC_STAGE_HASHES[id] };
+        }
+      `);
+      writeFileSync(join(cwd, 'src/content/registry.ts'), `
+        export const CONTENT_HASH = 4_000_001_000;
+        export const CONTENT_REGISTRY = { sectorOrder: ['core_1', 'core_2'], classicSectorOrder: ['classic_s1'] };
+      `);
+      const run = () => spawnSync(process.execPath, ['scripts/freeze.mjs', 'sim', '--write', '--reason', 'fixture'], {
+        cwd, encoding: 'utf8',
+      });
+      writeFileSync(doc, guide + guide);
+      const rejected = run();
+      expect(rejected.status).toBe(1);
+      expect(rejected.stderr).toContain('docs/verification.md');
+      expect(readFileSync(content, 'utf8')).toBe(contentText);
+      expect(readFileSync(doc, 'utf8')).toBe(guide + guide);
+
+      writeFileSync(doc, guide);
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(doc, 'utf8')).toBe(guide.replace('CONTENT_HASH = 1_234_567', 'CONTENT_HASH = 4_000_001_000'));
+      expect(readFileSync(content, 'utf8')).toBe(contentText.replace('1_234_567; // freeze', '4_000_001_000; // freeze'));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

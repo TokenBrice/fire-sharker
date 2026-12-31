@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -10,8 +10,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CONTENT_TEST = 'tests/sim/v07Freeze.test.ts';
 const GOLDEN_TEST = 'tests/sim/bots/campaignBots.ts';
 const RENDER_TESTS = 'tests/render';
-// Pinned by G-doc-pins in CONTENT_TEST. `--write` never edits Markdown.
-const CONTENT_HASH_DOCS = ['ARCHITECTURE.md', 'docs/verification.md', 'CORE_DESIGN.md'];
+const VERIFICATION = 'docs/verification.md';
 
 function parse(source) {
   const file = ts.createSourceFile('pins.ts', source, ts.ScriptTarget.Latest, true);
@@ -91,9 +90,14 @@ export function readArtPins(sourceText, pack) {
   });
 }
 
+function formatContentHash(value) {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '_');
+}
+
 function formatPin(pin, value) {
   if (typeof value === 'string') return value;
   const prefix = /^0x/i.exec(pin.literal)?.[0] ?? '';
+  if (pin.name === 'CONTENT_HASH' && !prefix) return formatContentHash(value);
   let digits = value.toString(prefix ? 16 : 10);
   if (/[A-F]/.test(pin.literal) || prefix === '0X') digits = digits.toUpperCase();
   if (prefix) digits = digits.padStart(pin.literal.slice(2).replaceAll('_', '').length, '0');
@@ -136,26 +140,54 @@ function report(files) {
 function writePins(files) {
   const updates = files.map((file) => ({ ...file, next: rewritePins(file.source, file.rows) }))
     .filter(({ source, next }) => next !== source);
-  for (const { path, source } of updates) {
-    if (read(path) !== source) throw new Error(`${path} changed during the run. Review it and retry.`);
+  if (!updates.length) return;
+  // Stage the whole batch before replacing any file. Rename is atomic per file.
+  const dir = mkdtempSync(resolve(ROOT, '.freeze-'));
+  const installed = [];
+  try {
+    for (const { path, source, next } of updates) {
+      writeFileSync(resolve(dir, basename(path)), next);
+      writeFileSync(resolve(dir, basename(path) + '.old'), source);
+    }
+    for (const { path, source } of updates) {
+      if (read(path) !== source) throw new Error(`${path} changed during the run. Review it and retry.`);
+    }
+    for (const { path } of updates) {
+      renameSync(resolve(dir, basename(path)), resolve(ROOT, path));
+      installed.push(path);
+    }
+  } catch (error) {
+    for (const path of installed.reverse()) {
+      renameSync(resolve(dir, basename(path) + '.old'), resolve(ROOT, path));
+    }
+    throw error;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  for (const { path, rows, next } of updates) {
+  for (const { path, rows } of updates) {
     const changed = rows.filter(({ pin, current }) => pin.value !== current).map(({ pin }) => pin.name);
-    writeFileSync(resolve(ROOT, path), next);
     console.log(`Wrote ${path} (${changed.join(', ')})`);
   }
 }
 
-/** Reminder to print after a CONTENT_HASH write, or null when the hash did not change. */
-export function docPinReminder(pin, current) {
-  if (pin.value === current) return null;
-  return `Update CONTENT_HASH = ${formatPin(pin, current)} by hand in the same commit (G-doc-pins): ${CONTENT_HASH_DOCS.join(', ')}`;
+/** Only the canonical inline code span is writable. Schema and replay pins stay manual. */
+export function readDocPin(source) {
+  const matches = [...source.matchAll(/`CONTENT_HASH = ([^`]*)`/g)];
+  if (matches.length !== 1) throw new Error(`Expected one CONTENT_HASH pin in ${VERIFICATION}`);
+  const [span, literal] = matches[0];
+  const value = Number(literal.replaceAll('_', ''));
+  if (value !== (value >>> 0) || literal !== formatContentHash(value)) {
+    throw new Error(`Invalid CONTENT_HASH pin in ${VERIFICATION}`);
+  }
+  return { name: 'CONTENT_HASH', value, literal, start: matches[0].index + span.indexOf(literal) };
 }
 
 async function freezeSim(write, reason) {
   const contentSource = read(CONTENT_TEST);
   const goldenSource = read(GOLDEN_TEST);
   const pins = readSimPins(contentSource, goldenSource);
+  const docSource = read(VERIFICATION);
+  const docPin = readDocPin(docSource);
   const { createServer } = await import('vite');
   const server = await createServer({
     root: ROOT,
@@ -185,6 +217,9 @@ async function freezeSim(write, reason) {
       { path: CONTENT_TEST, source: contentSource, rows: [{ pin: pins.content, current: CONTENT_HASH }] },
       { path: GOLDEN_TEST, source: goldenSource, rows: goldenRows },
     ];
+    if (docPin.value !== CONTENT_HASH) {
+      files.push({ path: VERIFICATION, source: docSource, rows: [{ pin: docPin, current: CONTENT_HASH, name: VERIFICATION }] });
+    }
     if (!report(files)) return 0;
 
     const changed = goldenRows.filter(({ pin, current }) => pin.value !== current);
@@ -219,8 +254,6 @@ async function freezeSim(write, reason) {
     console.log(`Re-freeze justification: ${reason}`);
     // Keep the old content pin available for normalization if a golden write fails.
     writePins(files.toReversed());
-    const reminder = docPinReminder(pins.content, CONTENT_HASH);
-    if (reminder) console.log(reminder);
     return 0;
   } finally {
     await server.close();
